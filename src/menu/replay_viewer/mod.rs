@@ -4,7 +4,8 @@
 //! the mode, `viewer_slot` the replay, `hold_car_revs` 1 while it runs.
 //!
 //! Then the replay is opened (`race::open_viewed_replay`; failing: the end), with no camera edit,
-//! `last_race_viewed` whether it is the last race's, the stage loaded (`race::viewer_load_stage`), the list set up
+//! `last_race_viewed` whether it is the last race's, the stage loaded (`race::viewer_load_stage`),
+//! the replay mode put to playing (`replay_frames::VIEWER_MODE`, for the still frames), the list set up
 //! (`viewer_list`: no sound, shown, not leaving, the clocks, item 6), the pending key dropped and
 //! the items marked (`menu::replay_viewer::mark_items`). Each frame after (shown by `screens::run_frame`
 //! with `menu::replay_viewer::frame`): the clocks, a key (`menu::list_take_key`); the game quitting ends
@@ -271,6 +272,12 @@ fn view(race: &'static Race, o: Owners<'static>, start: Start) -> Result<Viewed,
     race.viewer_buffers().camera_edit.set(0);
     replay.replay_view().last_race_viewed.set(slot == LAST_RACE);
     viewer_load_stage::viewer_load_stage(race, o)?;
+    // The replay is the race shown from here on, its still frames as well as its play: before it
+    // is first played too, its cars are stepped as a playing replay's and the views laid out as its
+    // blocks say (else as the race the game last held: the players' own views, whatever the
+    // layout).
+    race.course
+        .set_replay_mode(rc2k_core::drive::replay_frames::VIEWER_MODE);
     let list = &o.race.replay.replay_view().viewer_list;
     race.shared.replay_file().viewer_sound.set(0);
     list_state.write().list_answer = 1;

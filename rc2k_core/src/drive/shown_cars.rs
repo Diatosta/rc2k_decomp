@@ -8,7 +8,8 @@ use crate::Invalid;
 pub struct ShownSetup {
     /// The players (views).
     pub players: u32,
-    /// The replay's mode (2 playing: the views are laid out by `layout`).
+    /// The replay's mode (2 playing, the replay viewer's: the views are laid out by `layout`,
+    /// `replay_frames::draws_replay`).
     pub replay_mode: u32,
     /// The playing replay's layout (1 .. 5), the replay frame head's byte +5: 1 one
     /// view of car 1, 2 two views with split 1 (side by side), 3 two views with split 2; 4 and 5
@@ -86,9 +87,10 @@ impl ShownCars {
             .and_then(|l| shown(l, s.player_count as usize))
             .filter(|shown| !matches!(shown, Shown::Player(_)));
         let group = parts.filter(|shown| matches!(shown, Shown::Group { .. }));
-        let split_replay = s.replay_mode == 2 && group.is_some();
+        let laid_out = crate::drive::replay_frames::draws_replay(s.replay_mode);
+        let split_replay = laid_out && group.is_some();
         self.split_first = 0;
-        if s.replay_mode == 2 {
+        if laid_out {
             let (views, first, second, split) = match (parts, s.layout) {
                 // A group of players, each in its part: as in the race.
                 (Some(Shown::Group { first, count, .. }), _) => (
@@ -122,7 +124,7 @@ impl ShownCars {
             self.split = split;
         }
         // A replay playing shows the cars its layout names, whether or not the link is still up.
-        let network = network && s.replay_mode != 2;
+        let network = network && !laid_out;
         if network {
             self.cars = [s.local_car, 0];
         }
@@ -135,7 +137,7 @@ impl ShownCars {
         if self.views != 1 && !network {
             self.listed[self.cars[1] as usize] = 1;
         }
-        if (s.replay_mode != 2 || split_replay) && !network {
+        if (!laid_out || split_replay) && !network {
             for view in 2..self.views {
                 self.listed[car(self.split_first + view) as usize] = view;
             }
@@ -258,6 +260,24 @@ mod tests {
         c.choose(&eight, 0).unwrap();
         assert_eq!((c.cars, c.views, c.split_first), ([4, 5], 4, 4));
         assert_eq!(c.listed[3..].to_vec(), vec![u32::MAX, 0, 1, 2, 3]);
+        // The layout is the viewer's only in its mode: in a race's (recording, or none before
+        // any) the views are the players', whatever the layout.
+        use crate::drive::replay_frames::{RECORDING, VIEWER_MODE};
+        for (replay_mode, views, cars) in [
+            (VIEWER_MODE, 4, [4, 5]),
+            (RECORDING, 1, [0, 0]),
+            (0, 1, [0, 0]),
+        ] {
+            c.choose(
+                &ShownSetup {
+                    replay_mode,
+                    ..eight
+                },
+                0,
+            )
+            .unwrap();
+            assert_eq!((c.cars, c.views), (cars, views), "mode {replay_mode}");
+        }
         c.choose(
             &ShownSetup {
                 layout: 10,
