@@ -2,7 +2,6 @@
 //! the light at a place and the face corners' colours.
 
 use crate::Invalid;
-use crate::race::layouts::VIEWS_MOST;
 
 /// Whether a race car's lights are drawn: it has lights, it is drawn (any car in modes 0 and 2,
 /// else the shown car), and the shown car is not standing nor hidden; each asked only when needed.
@@ -134,41 +133,29 @@ pub fn cars_together(run_kind: u32) -> bool {
     matches!(run_kind, 0 | 2)
 }
 
-/// The cars the views of a split screen show, in the views' order (at most `VIEWS_MOST`).
+/// The cars of a network race's players (on this machine and the others), bit n for car n; the
+/// computer's cars are not among them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ViewCars {
-    cars: [u32; VIEWS_MOST],
-    count: usize,
+pub struct PlayerCars(pub u8);
+
+impl PlayerCars {
+    /// How many players there are.
+    fn count(self) -> u32 {
+        self.0.count_ones()
+    }
+
+    /// Whether `car` is a player's.
+    fn has(self, car: u32) -> bool {
+        car < u8::BITS && self.0 & (1 << car) != 0
+    }
 }
 
-impl ViewCars {
-    /// The cars of `views` views, view `n`'s `car(n)`; refused past `VIEWS_MOST` views (before
-    /// any is asked), or as `car` refuses.
-    pub fn try_from_fn<E: From<Invalid>>(
-        views: u32,
-        mut car: impl FnMut(usize) -> Result<u32, E>,
-    ) -> Result<Self, E> {
-        let count = views as usize;
-        if count > VIEWS_MOST {
-            return Err(Invalid("more views than a split screen has").into());
-        }
-        let mut cars = [0; VIEWS_MOST];
-        for (n, held) in cars.iter_mut().enumerate().take(count) {
-            *held = car(n)?;
-        }
-        Ok(Self { cars, count })
-    }
-
-    /// The views' cars; refused past `VIEWS_MOST` views.
-    pub fn new(cars: &[u32]) -> Result<Self, Invalid> {
-        let views = u32::try_from(cars.len()).unwrap_or(u32::MAX);
-        Self::try_from_fn(views, |n| Ok(cars[n]))
-    }
-
-    /// Whether a view shows `car`.
-    pub fn shows(&self, car: u32) -> bool {
-        self.cars[..self.count].contains(&car)
-    }
+/// A network race's replay as a view of it is drawn: how many views the screen is split into, and
+/// the race's players' cars.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NetworkReplay {
+    pub views: u32,
+    pub players: PlayerCars,
 }
 
 /// The cars whose lamps light what a view shows: the road (the headlights' pools on it) and the
@@ -181,24 +168,26 @@ pub enum LampCars {
     One(u32),
     /// A race's players' cars: its first so many (the players' cars come before the computer's).
     FirstPlayers(u32),
-    /// A network race's replay split between players: the cars the views show, each lit as a
-    /// player's car of a split-screen race of them.
-    Shown(ViewCars),
+    /// A network race's replay split between players: every player's car of the race, shown in
+    /// a view or not, each lit as a player's car of a split-screen race (where every car on the
+    /// road is a player's and lights it).
+    Players(PlayerCars),
 }
 
 impl LampCars {
     /// The rule for a view: in a network race this machine's car (`network_car`); in a network
-    /// race's replay its views' cars (`replay_views`), or with one view the car it follows (the
-    /// drawn view's, `drawn_view_car`); else the race's players (`players`, asked only then).
+    /// race's replay (`network_replay`) split between players its players' cars, or with one view
+    /// the car it follows (the drawn view's, `drawn_view_car`); else the race's players
+    /// (`players`, asked only then).
     pub fn of_view(
         network_car: Option<u32>,
-        replay_views: Option<ViewCars>,
+        network_replay: Option<NetworkReplay>,
         drawn_view_car: impl FnOnce() -> u32,
         players: impl FnOnce() -> u32,
     ) -> Self {
-        match (network_car, replay_views) {
+        match (network_car, network_replay) {
             (Some(car), _) => Self::One(car),
-            (None, Some(views)) if views.count > 1 => Self::Shown(views),
+            (None, Some(replay)) if replay.views > 1 => Self::Players(replay.players),
             (None, Some(_)) => Self::One(drawn_view_car()),
             (None, None) => Self::FirstPlayers(players()),
         }
@@ -209,7 +198,7 @@ impl LampCars {
         match self {
             Self::One(_) => 1,
             Self::FirstPlayers(count) => count,
-            Self::Shown(views) => views.count as u32,
+            Self::Players(cars) => cars.count(),
         }
     }
 
@@ -218,7 +207,7 @@ impl LampCars {
         match self {
             Self::One(lit) => car == lit,
             Self::FirstPlayers(count) => car < count,
-            Self::Shown(views) => views.shows(car),
+            Self::Players(cars) => cars.has(car),
         }
     }
 
@@ -367,39 +356,50 @@ mod tests {
 
     #[test]
     fn lamp_cars_in_network_replays() {
-        let views = |cars: &[u32]| ViewCars::new(cars).unwrap();
+        let replay = |views: u32, players: u8| NetworkReplay {
+            views,
+            players: PlayerCars(players),
+        };
         // Followed in one view: the followed car alone (the drawn view's).
-        let followed = LampCars::of_view(None, Some(views(&[5])), || 5, || unreachable!());
+        let followed = LampCars::of_view(None, Some(replay(1, 0xFF)), || 5, || unreachable!());
         assert_eq!(followed, LampCars::One(5));
         assert_eq!(lit(followed, false, None, 0, 5), [5]);
-        // A group split between four players: each of the four in every view where the cars
-        // share the road, whichever view; the others (also those before the group) never.
+        // Eight players split four by four: every player's car in every view where the cars share
+        // the road, the cars of the views not shown too (players' cars of the race all the same),
+        // whichever view; only the view's own car elsewhere.
         let group = LampCars::of_view(
             None,
-            Some(views(&[4, 5, 6, 7])),
+            Some(replay(4, 0xFF)),
             || unreachable!(),
             || unreachable!(),
         );
-        assert_eq!(group, LampCars::Shown(views(&[4, 5, 6, 7])));
+        assert_eq!(group, LampCars::Players(PlayerCars(0xFF)));
         for view_car in 4..8 {
-            assert_eq!(lit(group, false, None, 0, view_car), [4, 5, 6, 7]);
+            assert_eq!(
+                lit(group, false, None, 0, view_car),
+                [0, 1, 2, 3, 4, 5, 6, 7]
+            );
             assert_eq!(lit(group, false, None, 1, view_car), [view_car]);
         }
-        assert_eq!(lit(group, false, Some(6), 2, 4), [4, 5, 7]);
-        // A pair: both cars in both views.
-        let pair = LampCars::of_view(None, Some(views(&[0, 1])), || 0, || 1);
+        // An object is not lit by its own car's lamps.
+        assert_eq!(lit(group, false, Some(6), 2, 4), [0, 1, 2, 3, 4, 5, 7]);
+        // Five players and three computer cars: the computer's light nothing without the option.
+        let five = LampCars::of_view(None, Some(replay(3, 0x1F)), || 0, || unreachable!());
+        assert_eq!(lit(five, false, None, 0, 1), [0, 1, 2, 3, 4]);
+        assert_eq!(lit(five, true, Some(0), 0, 1), [1, 2, 3, 4, 5, 6, 7]);
+        // A pair of two players: both cars in both views.
+        let pair = LampCars::of_view(None, Some(replay(2, 0b11)), || 0, || 1);
         assert_eq!(lit(pair, false, None, 0, 1), [0, 1]);
         // A network race and a race keep their rules.
         assert_eq!(
-            LampCars::of_view(Some(3), Some(views(&[0, 1])), || 0, || 4),
+            LampCars::of_view(Some(3), Some(replay(2, 0xFF)), || 0, || 4),
             LampCars::One(3)
         );
         assert_eq!(
             LampCars::of_view(None, None, || unreachable!(), || 4),
             LampCars::FirstPlayers(4)
         );
-        assert!(ViewCars::new(&[0, 1, 2, 3, 4]).is_err());
-        assert!(views(&[2, 3, 4]).shows(4) && !views(&[2, 3, 4]).shows(5));
+        assert!(PlayerCars(0b100).has(2) && !PlayerCars(0b100).has(3) && !PlayerCars(0xFF).has(8));
     }
 
     #[test]

@@ -5,7 +5,7 @@ use crate::errors::{BadInput, Refused};
 use crate::race::owner_course::CourseReads;
 use crate::race::trap::Trap;
 use crate::race::view_scratch::DrawCtx;
-use rc2k_core::race::lights::{LampCars, ViewCars};
+use rc2k_core::race::lights::{LampCars, NetworkReplay, PlayerCars};
 
 /// Sets the cars' light modes: the shown car (`shown_car`) is the drawn view's car
 /// (`crate::test_support::own::race().shared.view.view_cars[drawn_view]`); every car's state bits
@@ -195,25 +195,24 @@ pub(super) fn car_light_on_point(
 }
 
 /// Whose lamps light what drawn view `drawn_view` shows (`LampCars::of_view`): in a network game
-/// this machine's car (`net_race`); in a replay of a network race (`lights_follow_view`) the cars
-/// its views show, or with one view the car it follows; else the race's players. Refused: more
-/// views than four.
+/// this machine's car (`net_race`); in a replay of a network race
+/// (`network_replay_players`) split between players every player's car, or with one view the car
+/// it follows; else the race's players. Refused: players past the eight cars.
 pub fn lamp_cars(
     race_view: crate::race::view_store::DrawnViewRef<'_>,
     net_race: Option<rc2k_core::net::net_race::NetRace>,
     drawn_view: u32,
 ) -> Result<LampCars, BadInput> {
-    let replay_views = if net_race.is_none() && race_view.lights_follow_view() != 0 {
-        Some(ViewCars::try_from_fn(race_view.views(), |n| {
-            race_view.view_car_number(n)
-        })?)
-    } else {
-        None
-    };
+    let players = u8::try_from(race_view.network_replay_players())
+        .map_err(|_| BadInput("a network replay's players past the eight cars"))?;
+    let network_replay = (net_race.is_none() && players != 0).then(|| NetworkReplay {
+        views: race_view.views(),
+        players: PlayerCars(players),
+    });
     let trap = Trap::new();
     let lamps = LampCars::of_view(
         net_race.map(|n| n.player),
-        replay_views,
+        network_replay,
         || trap.keep_read(race_view.drawn_view_car(drawn_view)),
         || race_view.players(),
     );

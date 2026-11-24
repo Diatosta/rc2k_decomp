@@ -21,6 +21,7 @@
 //! pasting and camera editing work on them unchanged.
 
 use crate::race::layouts;
+use crate::race::lights::PlayerCars;
 use crate::race::replay::HEADER_MAGIC;
 
 /// The header's first dword of a replay of this format, "RC2R".
@@ -628,6 +629,14 @@ impl Extension {
             .fold(0, |m, (n, _)| m | 1 << n)
     }
 
+    /// A network race's (one with cars recorded by their states: driven on other machines) human
+    /// players' cars, bit n for car n (at most `MAX_CARS`, as read); none for a race of one
+    /// machine.
+    pub fn network_players(&self) -> Option<PlayerCars> {
+        (self.state_mask() != 0)
+            .then(|| PlayerCars(self.player_cars().into_iter().fold(0, |m, n| m | 1 << n)))
+    }
+
     /// The car numbers of the human players, in order.
     pub fn player_cars(&self) -> Vec<usize> {
         self.cars
@@ -1079,6 +1088,8 @@ mod tests {
         assert_eq!(Extension::parse(&more), Some(ext.clone()));
         assert_eq!(ext.state_mask(), 0b110);
         assert_eq!(ext.player_cars(), vec![0, 1]);
+        // A network race: its players' cars, not the computer's.
+        assert_eq!(ext.network_players(), Some(PlayerCars(0b11)));
         assert!(!ext.old_format_holds());
         assert_eq!(Extension::parse(&bytes[..bytes.len() - 40]), None);
     }
@@ -1186,6 +1197,8 @@ mod tests {
         let mut net = local(3, 1);
         net.cars[1].flags = flag::PLAYER | flag::STATES;
         assert_eq!(net.split_players(), 3);
+        assert_eq!(net.network_players(), Some(PlayerCars(0b111)));
+        assert_eq!(four.network_players(), None);
         // Players that are not the first cars cannot be split (the views show cars by number).
         net.cars.swap(0, 3);
         assert_eq!(net.split_players(), 0);

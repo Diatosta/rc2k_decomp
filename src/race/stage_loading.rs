@@ -53,7 +53,7 @@ pub fn load_stage(race: &'static Race, o: crate::owners::Owners<'static>) -> Res
         crate::gfx::show_picture_file::show_picture_file(o, &o.menus.texts.loading_pcx)?;
         crate::race::loading_bar_frame::picture_shown();
     }
-    race.shared.view.get().lights_follow_view.set(0u32);
+    race.shared.view.get().network_replay_players.set(0u32);
     race.replay.replay_frames_mut().last_kept = u32::MAX;
     crate::logfile::load_times::mark("wake car sounds");
     crate::race::sounds::wake_car_sounds(race, o.sound, o.audio, &o.system.session.picture_clock)?;

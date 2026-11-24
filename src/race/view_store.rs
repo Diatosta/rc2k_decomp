@@ -45,9 +45,10 @@ pub const CORNER_UV_OFFSETS: [u32; 32] = [
 
 /// The race's views and counts.
 pub struct RaceView {
-    /// Not 0 while a replay of a network race is viewed: the headlights then light the road
-    /// for the drawn view's car (`race::frame_draw::lights`), as a network race's for its own.
-    pub lights_follow_view: PlainDword,
+    /// While a replay of a network race is viewed, its players' cars (bit n for car n; never 0
+    /// then), else 0: whose headlights light the road and the objects
+    /// (`race::frame_draw::lamp_cars`).
+    pub network_replay_players: PlainDword,
     /// The lamps wanted; only the debug watch list reads it.
     pub lamps_wanted: PlainDword,
     /// Each view on (`race::draw_race_scene`, `race::show_replay_still`).
@@ -88,7 +89,7 @@ pub struct DrawnView {
     players: u32,
     views: u32,
     race_cars: u32,
-    lights_follow_view: u32,
+    network_replay_players: u32,
     view_cars: [u32; 2],
     view_blocks: [u32; 2],
     split_first: u32,
@@ -133,12 +134,12 @@ impl DrawnViewRef<'_> {
         }
     }
 
-    /// Not 0 while a network race's replay lights the road for the car followed
-    /// (`RaceView::lights_follow_view`).
-    pub fn lights_follow_view(self) -> u32 {
+    /// The players' cars of the network race whose replay is viewed, bit n for car n; 0 for
+    /// none viewed (`RaceView::network_replay_players`).
+    pub fn network_replay_players(self) -> u32 {
         match self {
-            Self::Store(v) => v.lights_follow_view.get(),
-            Self::Copy(v) => v.lights_follow_view,
+            Self::Store(v) => v.network_replay_players.get(),
+            Self::Copy(v) => v.network_replay_players,
         }
     }
 
@@ -188,7 +189,7 @@ const AFTER_KINDS: [u32; 159] = [
 impl RaceView {
     pub const fn new() -> Self {
         Self {
-            lights_follow_view: PlainDword::new(0),
+            network_replay_players: PlainDword::new(0),
             lamps_wanted: PlainDword::new(0),
             view_on: [const { PlainDword::new(0) }; 2],
             player_options: [const { PlainDword::new(0) }; 2],
@@ -224,7 +225,7 @@ impl RaceView {
             players: self.split_parts(),
             views: self.views.get(),
             race_cars: self.race_cars.get(),
-            lights_follow_view: self.lights_follow_view.get(),
+            network_replay_players: self.network_replay_players.get(),
             view_cars: std::array::from_fn(|n| self.view_cars[n].get()),
             view_blocks: std::array::from_fn(|n| self.view_blocks[n].get()),
             split_first: self.split_first.get(),
@@ -240,7 +241,7 @@ impl RaceView {
         if let Some(kind) = SURFACE_KINDS.get(n) {
             return Ok(*kind);
         }
-        // The dword's place in the old record, whose first dword was `lights_follow_view`.
+        // The dword's place in the old record, whose first dword is now `network_replay_players`.
         let place = n + 1;
         let pair = |cells: &[PlainDword; 2], first: usize| cells[place - first].get();
         let word = match place {
