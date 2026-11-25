@@ -34,12 +34,13 @@ pub(super) fn begin_quads(
         };
         let uv = [(a, b), (c, b), (c, d), (a, d)];
         for (k, (u, v)) in uv.into_iter().enumerate() {
-            let at = &buffer.vertices[k];
-            at.rhw.set(rhw);
-            at.colour.set(0xFFFF_FFFF);
-            at.specular.set(0);
-            at.u.set(u);
-            at.v.set(v);
+            let mut vertices = buffer.write();
+            let at = &mut vertices[k];
+            at.rhw = rhw;
+            at.colour = 0xFFFF_FFFF;
+            at.specular = 0;
+            at.u = u;
+            at.v = v;
         }
         scene
             .scratch

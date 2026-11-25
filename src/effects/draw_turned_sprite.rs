@@ -58,13 +58,14 @@ pub fn draw_turned_sprite(
         let cos = crate::math::engine_tables::cosine(engine_tables, angle as usize);
         let sq = x87::turned_sprite_floats(place, k, size as i32, sin, cos);
         for n in 0..4 {
-            let v = &buffer.vertices[n];
-            v.colour.set(colour);
-            v.u.set(x87::loaded(SPRITE_UV.uv[2 * n]));
-            v.v.set(x87::loaded(SPRITE_UV.uv[2 * n + 1]));
-            v.z.set(sq[1]);
-            v.x.set(sq[10 + n]);
-            v.y.set(sq[6 + n]);
+            let mut vertices = buffer.write();
+            let v = &mut vertices[n];
+            v.colour = colour;
+            v.u = x87::loaded(SPRITE_UV.uv[2 * n]);
+            v.v = x87::loaded(SPRITE_UV.uv[2 * n + 1]);
+            v.z = sq[1];
+            v.x = sq[10 + n];
+            v.y = sq[6 + n];
         }
         // The half sides as floats in the cells that hold whole numbers for the other sprites.
         for (n, v) in sq[2..6].iter().enumerate() {

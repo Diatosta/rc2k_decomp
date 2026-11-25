@@ -15,8 +15,8 @@ pub(super) fn set_quad_uvs(
         crate::scene::depth_test_off::depth_test_off(scene.scratch.game_scratch());
         for n in 0..4 {
             let values = effects.blocks.corner_slopes.borrow().slopes[SET_RECORD].values;
-            buffer.vertices[n].u.set(values[2 * n]);
-            buffer.vertices[n].v.set(values[2 * n + 1]);
+            buffer.write()[n].u = values[2 * n];
+            buffer.write()[n].v = values[2 * n + 1];
         }
     }
 }

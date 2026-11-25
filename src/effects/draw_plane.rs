@@ -149,18 +149,20 @@ pub fn draw_plane(
     let word = |off: u32| u32::from(entry.words[off as usize / 2].get());
     let uv_k = effects.frame.draw_work.borrow().uv_k;
     for (n, (u, v)) in UV_WORDS.into_iter().enumerate() {
-        let vertex = &buffer.vertices[n];
-        vertex.u.set(x87::int_times(word(u) as i32, uv_k));
-        vertex.v.set(x87::int_times(word(v) as i32, uv_k));
+        let mut vertices = buffer.write();
+        let vertex = &mut vertices[n];
+        vertex.u = x87::int_times(word(u) as i32, uv_k);
+        vertex.v = x87::int_times(word(v) as i32, uv_k);
     }
     for n in 0..4 {
-        let vertex = &buffer.vertices[n];
-        vertex.u.set(x87::loaded(PLANE_TUNING.places[n][0]));
-        vertex.v.set(x87::loaded(PLANE_TUNING.places[n][1]));
+        let mut vertices = buffer.write();
+        let vertex = &mut vertices[n];
+        vertex.u = x87::loaded(PLANE_TUNING.places[n][0]);
+        vertex.v = x87::loaded(PLANE_TUNING.places[n][1]);
     }
     let light: u32 = ctx.view.light.borrow().view_light;
-    for item in buffer.vertices.iter().take(4) {
-        item.colour.set(light);
+    for item in buffer.write().iter_mut().take(4) {
+        item.colour = light;
     }
     for item in effects.kinds.plane_quad.borrow().corners.iter().take(4) {
         if x87::bits_at_or_below(item[2], race.course.numbers.k4096_a.get()) {
@@ -174,19 +176,17 @@ pub fn draw_plane(
     ];
     for n in 0..4 {
         let c = effects.kinds.plane_quad.borrow().corners[n];
-        let vertex = &buffer.vertices[n];
-        vertex.x.set(c[0]);
-        vertex.y.set(c[1]);
+        let mut vertices = buffer.write();
+        let vertex = &mut vertices[n];
+        vertex.x = c[0];
+        vertex.y = c[1];
         let depth = c[2];
-        vertex.z.set(bh::stf(
-            (bh::ld(depth) + bh::ld(kind) + bh::ld(PLANE_TUNING.lifts[n])) * bh::ld(z_k),
-        ));
+        vertex.z =
+            bh::stf((bh::ld(depth) + bh::ld(kind) + bh::ld(PLANE_TUNING.lifts[n])) * bh::ld(z_k));
     }
-    for n in 0..4 {
+    for (n, rhw_k) in PLANE_TUNING.rhw_k.into_iter().enumerate() {
         let depth = effects.kinds.plane_quad.borrow().corners[n][2];
-        buffer.vertices[n]
-            .rhw
-            .set(x87::reciprocal_times(depth, PLANE_TUNING.rhw_k[n]));
+        buffer.write()[n].rhw = x87::reciprocal_times(depth, rhw_k);
     }
     crate::effects::clip_quad::draw_fan(buffer, scene);
     crate::scene::depth_test_on::depth_test_on(ctx.part);

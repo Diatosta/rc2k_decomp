@@ -17,7 +17,7 @@ pub fn polygon(
     buffer: &PolygonVertices,
 ) -> smallvec::SmallVec<[Vertex; INLINE_VERTICES]> {
     let count = poly.scalars.borrow().polygon_vertex_count as usize;
-    let vertices = &buffer.vertices;
+    let vertices = buffer.read();
     if count > vertices.len() {
         crate::program_log::log(&format!(
             "d3d::draw_fan_unclipped: a polygon of {count} vertices, the buffer holds {}",
@@ -30,14 +30,7 @@ pub fn polygon(
     }
     vertices[..count]
         .iter()
-        .map(|v| {
-            crate::d3d::wire_vertex(
-                [v.x.get(), v.y.get(), v.z.get(), v.rhw.get()],
-                v.colour.get(),
-                v.specular.get(),
-                [v.u.get(), v.v.get()],
-            )
-        })
+        .map(|v| crate::d3d::wire_vertex([v.x, v.y, v.z, v.rhw], v.colour, v.specular, [v.u, v.v]))
         .collect()
 }
 

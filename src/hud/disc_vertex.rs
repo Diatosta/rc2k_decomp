@@ -45,24 +45,24 @@ impl Entry {
     }
 }
 
-fn place(h: &HudBlock, entry: u32, vertex: &Vertex) {
+fn place(h: &HudBlock, entry: u32, vertex: &mut Vertex) {
     let [u, v, x, y] = x87_1(&Entry::of(h, entry as usize));
-    vertex.u.set(u);
-    vertex.v.set(v);
-    vertex.x.set(x);
-    vertex.y.set(y);
+    vertex.u = u;
+    vertex.v = v;
+    vertex.x = x;
+    vertex.y = y;
 }
 
 /// Ring entry `entry` into `vertex`.
-pub fn disc_vertex(hud: &Hud, entry: u32, vertex: &Vertex) -> Result<(), Refused> {
+pub fn disc_vertex(hud: &Hud, entry: u32, vertex: &mut Vertex) -> Result<(), Refused> {
     if entry >= ENTRIES {
         return Err(BadInput("a disc entry past the ring").into());
     }
     {
         place(&hud.block, entry, vertex);
         let colour = (hud.block.quad.alpha << 24) | 0xFF_FFFF;
-        vertex.colour.set(colour);
-        vertex.specular.set(0);
+        vertex.colour = colour;
+        vertex.specular = 0;
     }
     Ok(())
 }

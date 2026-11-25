@@ -52,6 +52,13 @@ impl<const N: usize> PlainFloats<N> {
     }
 
     /// The elements as cells (the runs of the records' copies).
+    #[cfg_attr(
+        not(test),
+        allow(
+            dead_code,
+            reason = "only the old cell machinery reads it (`memory::cells`)"
+        )
+    )]
     pub(crate) fn cells(&self) -> &[Cell<u32>] {
         self.0.as_array_of_cells()
     }

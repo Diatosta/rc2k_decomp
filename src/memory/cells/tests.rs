@@ -244,42 +244,6 @@ fn new_start<const N: usize>(
     out
 }
 
-/// The derived `SameShape` of a record over a kind of cells copies and merges as the derived
-/// `Cells` copy and merge do.
-#[test]
-fn same_shape_records_match_the_run_copies() {
-    use crate::memory::session::{CellKind, PlainCells, PlainDword, PlainFloat};
-    #[derive(rc2k_derive::Cells)]
-    struct Shape<K: CellKind> {
-        scale: K::Float,
-        count: K::Dword,
-        place: [K::Dword; 3],
-        place_f: [K::Float; 3],
-        kind: K::Dword,
-    }
-    let make = || Shape::<PlainCells> {
-        scale: PlainFloat::new(8.0),
-        count: PlainDword::new(0),
-        place: [const { PlainDword::new(0) }; 3],
-        place_f: [const { PlainFloat::new(0.0) }; 3],
-        kind: PlainDword::new(1),
-    };
-    for seed in 1..6 {
-        let (from, start, a, b) = (make(), make(), make(), make());
-        varied(&from, seed);
-        varied(&start, seed ^ 0x55);
-        varied(&a, seed + 9);
-        varied(&b, seed + 9);
-        a.merge_changes(&from, &start);
-        from.merge_cells_to(&start, &b);
-        assert_eq!(bytes_of(&a), bytes_of(&b));
-        let (c, d) = (make(), make());
-        c.copy_from(&from);
-        from.copy_cells_to(&d);
-        assert_eq!(bytes_of(&c), bytes_of(&d));
-    }
-}
-
 #[test]
 fn a_record_without_a_fixed_layout_is_copied_merged_and_visited_by_field() {
     use crate::memory::session::{Byte, Dword, Word};

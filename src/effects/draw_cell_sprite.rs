@@ -99,9 +99,9 @@ pub(super) fn draw_cell_sprite(
     }
     let fogged = fog_at(view.fog, ring.work.borrow().whole)?;
     let colour = (alpha & 0xFF00_0000) | crate::effects::ring_entries::entry(ring, entry)?.car_tag;
-    for item in buffer.vertices.iter().take(4) {
-        item.specular.set(fogged);
-        item.colour.set(colour);
+    for item in buffer.write().iter_mut().take(4) {
+        item.specular = fogged;
+        item.colour = colour;
     }
     effects.frame.draw_work.borrow_mut().sprite_half[0] = size;
     let at = cell << 4;
@@ -112,8 +112,8 @@ pub(super) fn draw_cell_sprite(
         .into_iter()
         .enumerate()
     {
-        buffer.vertices[n].u.set(u);
-        buffer.vertices[n].v.set(v);
+        buffer.write()[n].u = u;
+        buffer.write()[n].v = v;
     }
     square(
         scene.scratch.front_end_polygon(),
@@ -138,7 +138,6 @@ pub(super) fn draw_cell_sprite(
 
 use crate::effects::blocks_store::CornerSlopes;
 use crate::effects::frame_state_store::DrawWork;
-use crate::effects::plain::st_cell;
 use crate::math::engine_tables::{cosine, sine};
 use crate::math::x87_float as bh;
 
@@ -212,10 +211,10 @@ fn square_x87(
     let t1 = t0 / bh::ld(dw.turned[2]);
     let t2 = bh::ld(dw.turned[2]);
     let t3 = t2 * bh::ld(dw.z_k);
-    st_cell(&buffer.vertices[0].z, t3);
-    st_cell(&buffer.vertices[1].z, t3);
-    st_cell(&buffer.vertices[2].z, t3);
-    st_cell(&buffer.vertices[3].z, t3);
+    buffer.write()[0].z = f32::from_bits(bh::st(t3));
+    buffer.write()[1].z = f32::from_bits(bh::st(t3));
+    buffer.write()[2].z = f32::from_bits(bh::st(t3));
+    buffer.write()[3].z = f32::from_bits(bh::st(t3));
     let t4 = bh::int(dw.sprite_half[0] as i32);
     let t5 = t4 * t1;
     dw.sprite_half[0] = bh::st(t5);
@@ -253,22 +252,22 @@ fn square_x87(
     let t30 = -t29;
     let t31 = t30 + crate::math::x87_float::ld(front.window.borrow().view_centre[1]);
     let t32 = t31 - bh::ld(dw.sprite_half[1]);
-    st_cell(&buffer.vertices[0].y, t32);
+    buffer.write()[0].y = f32::from_bits(bh::st(t32));
     let t33 = t31 - bh::ld(dw.sprite_half[3]);
-    st_cell(&buffer.vertices[1].y, t33);
+    buffer.write()[1].y = f32::from_bits(bh::st(t33));
     let t34 = t31 + bh::ld(dw.sprite_half[1]);
-    st_cell(&buffer.vertices[2].y, t34);
+    buffer.write()[2].y = f32::from_bits(bh::st(t34));
     let t35 = t31 + bh::ld(dw.sprite_half[3]);
-    st_cell(&buffer.vertices[3].y, t35);
+    buffer.write()[3].y = f32::from_bits(bh::st(t35));
     let t36 = t28 + crate::math::x87_float::ld(front.window.borrow().view_centre[0]);
     let t37 = t36 - bh::ld(dw.sprite_half[0]);
-    st_cell(&buffer.vertices[0].x, t37);
+    buffer.write()[0].x = f32::from_bits(bh::st(t37));
     let t38 = t36 - bh::ld(dw.sprite_half[2]);
-    st_cell(&buffer.vertices[1].x, t38);
+    buffer.write()[1].x = f32::from_bits(bh::st(t38));
     let t39 = t36 + bh::ld(dw.sprite_half[0]);
-    st_cell(&buffer.vertices[2].x, t39);
+    buffer.write()[2].x = f32::from_bits(bh::st(t39));
     let t40 = t36 + bh::ld(dw.sprite_half[2]);
-    st_cell(&buffer.vertices[3].x, t40);
+    buffer.write()[3].x = f32::from_bits(bh::st(t40));
     t9
 }
 

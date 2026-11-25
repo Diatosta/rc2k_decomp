@@ -157,11 +157,6 @@ pub trait Outside: submit_polygon::Outside {
     fn state(&mut self, state: u32, value: u32);
 }
 
-/// The vertex buffer's vertex `n` (the polygon has at most as many vertices: checked).
-fn out(buffer: &PolygonVertices, n: usize) -> &crate::d3d::vertices_store::Vertex {
-    &buffer.vertices[n]
-}
-
 /// An entry of the polygon: its number in the work table and the entry.
 type Listed<'w> = (u32, &'w PolygonEntry);
 
@@ -272,21 +267,20 @@ fn place_with<R: x87_float::Rounds>(
     let mirror_at = window.borrow().view_centre[0];
     for (n, &(_, entry)) in entries.iter().enumerate() {
         let vertex = entry.record.get();
-        let out = out(buffer, n);
         let field = |offset: u32| crate::scene::point_records::vertex(part, quad, vertex, offset);
         let mut x = x87::add_with(r, field(0x0C), x_offset);
         let depth = x87::mul_with(r, field(0x18), depth_factor);
-        out.y.set(x87::add_with(r, field(0x1C), y_offset));
-        out.z.set(depth);
-        out.rhw.set(x87::reciprocal_times_with(
-            r,
-            depth,
-            crate::race::overlay_store::W_FACTOR,
-        ));
+        let y = x87::add_with(r, field(0x1C), y_offset);
+        let rhw = x87::reciprocal_times_with(r, depth, crate::race::overlay_store::W_FACTOR);
         if mirrored && entries.len() > 2 {
             x = x87::mirrored_with(r, x, mirror_at, x_offset);
         }
-        out.x.set(x);
+        // The polygon has at most as many vertices as the buffer: checked.
+        let out = &mut buffer.write()[n];
+        out.y = y;
+        out.z = depth;
+        out.rhw = rhw;
+        out.x = x;
     }
 }
 
@@ -297,11 +291,11 @@ fn copy_set(buffer: &PolygonVertices, entries: &[Listed], set: Set) {
         Set::B => (0x10, 0x2C),
     };
     for (n, &(_, entry)) in entries.iter().enumerate() {
-        let out = out(buffer, n);
-        out.u.set(x87::loaded(entry.word(uv)));
-        out.v.set(x87::loaded(entry.word(uv + 4)));
-        out.colour.set(entry.word(colour));
-        out.specular.set(entry.word(colour + 4));
+        let out = &mut buffer.write()[n];
+        out.u = x87::loaded(entry.word(uv));
+        out.v = x87::loaded(entry.word(uv + 4));
+        out.colour = entry.word(colour);
+        out.specular = entry.word(colour + 4);
     }
 }
 
@@ -412,7 +406,7 @@ pub fn draw_polygon(
         return Err(BadInput("a polygon of no vertices, or of too many"));
     }
     let buffer = &part.vertices;
-    if count as usize > buffer.vertices.len() {
+    if count as usize > buffer.read().len() {
         return Err(BadInput(
             "a polygon of more vertices than the vertex buffer holds",
         ));
@@ -445,13 +439,12 @@ pub fn draw_polygon(
         let (from, alpha): (u32, u32) = (poly.scalars.borrow().fade_from, face.borrow().fade_alpha);
         let uv = crate::race::vars_store::FADE_UV;
         for (n, &(_, entry)) in entries.iter().enumerate() {
-            let out = out(buffer, n);
+            let out = &mut buffer.write()[n];
             let by = entry.fog.get() as u32;
-            out.colour
-                .set(faded(from, 0x10, by) & 0xFF_FFFF | alpha << 24);
-            out.specular.set(0xFF00_0000);
-            out.u.set(f32::from_bits(uv[0]));
-            out.v.set(f32::from_bits(uv[1]));
+            out.colour = faded(from, 0x10, by) & 0xFF_FFFF | alpha << 24;
+            out.specular = 0xFF00_0000;
+            out.u = f32::from_bits(uv[0]);
+            out.v = f32::from_bits(uv[1]);
         }
         poly.scalars.borrow_mut().texture_page = FADE_TEXTURE;
         face.borrow_mut().polygon_mode = 7u32;

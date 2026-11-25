@@ -15,7 +15,6 @@
 use crate::d3d::vertices_store::Vertex;
 use crate::errors::{BadInput, Refused};
 use crate::math::x87;
-use crate::memory::session::{CellKind, DwordLike, FloatLike};
 
 /// A vertex's coordinate the edge is tested on.
 #[derive(Clone, Copy)]
@@ -25,10 +24,10 @@ enum Axis {
 }
 
 impl Axis {
-    fn get<K: CellKind>(self, v: &Vertex<K>) -> f32 {
+    fn get(self, v: &Vertex) -> f32 {
         match self {
-            Axis::X => v.x.get(),
-            Axis::Y => v.y.get(),
+            Axis::X => v.x,
+            Axis::Y => v.y,
         }
     }
 
@@ -72,29 +71,29 @@ struct Corner {
 
 impl Corner {
     /// The vertex's drawn fields.
-    fn of<K: CellKind>(v: &Vertex<K>) -> Corner {
+    fn of(v: &Vertex) -> Corner {
         Corner {
-            x: v.x.get(),
-            y: v.y.get(),
-            z: v.z.get(),
-            rhw: v.rhw.get(),
-            u: v.u.get(),
-            v: v.v.get(),
-            colour: v.colour.get(),
-            specular: v.specular.get(),
+            x: v.x,
+            y: v.y,
+            z: v.z,
+            rhw: v.rhw,
+            u: v.u,
+            v: v.v,
+            colour: v.colour,
+            specular: v.specular,
         }
     }
 
     /// Writes the drawn fields into the vertex.
-    fn put<K: CellKind>(self, v: &Vertex<K>) {
-        v.x.set(self.x);
-        v.y.set(self.y);
-        v.z.set(self.z);
-        v.rhw.set(self.rhw);
-        v.u.set(self.u);
-        v.v.set(self.v);
-        v.colour.set(self.colour);
-        v.specular.set(self.specular);
+    fn put(self, v: &mut Vertex) {
+        v.x = self.x;
+        v.y = self.y;
+        v.z = self.z;
+        v.rhw = self.rhw;
+        v.u = self.u;
+        v.v = self.v;
+        v.colour = self.colour;
+        v.specular = self.specular;
     }
 
     fn lerp(self, to: Corner, t: f32) -> Corner {
@@ -169,32 +168,13 @@ fn clip_to_part(
         x + window.borrow().view_size[0] as f32,
         y + window.borrow().view_size[1] as f32,
     ];
-    let polygon: Vec<Corner> = buffer.vertices[..4]
-        .iter()
-        .map(|v| Corner {
-            x: v.x.get(),
-            y: v.y.get(),
-            z: v.z.get(),
-            rhw: v.rhw.get(),
-            u: v.u.get(),
-            v: v.v.get(),
-            colour: v.colour.get(),
-            specular: v.specular.get(),
-        })
-        .collect();
+    let polygon: Vec<Corner> = buffer.read()[..4].iter().map(Corner::of).collect();
     let cut = cut_to_rectangle(polygon, rect);
     if cut.len() < 3 {
         return true;
     }
-    for (c, v) in cut.iter().zip(buffer.vertices.iter()) {
-        v.x.set(c.x);
-        v.y.set(c.y);
-        v.z.set(c.z);
-        v.rhw.set(c.rhw);
-        v.u.set(c.u);
-        v.v.set(c.v);
-        v.colour.set(c.colour);
-        v.specular.set(c.specular);
+    for (c, v) in cut.iter().zip(buffer.write().iter_mut()) {
+        c.put(v);
     }
     scene
         .scratch
@@ -218,7 +198,6 @@ pub fn clip_quad(
         if settings == 0 {
             return Err(BadInput("null marks settings").into());
         }
-        let q = &buffer.vertices;
         let marks = effects.settings()?;
         let mode = marks.marks_layout.get();
         if effects
@@ -234,6 +213,7 @@ pub fn clip_quad(
         let (edge, coord, other, below) = EDGES[mode as usize - 1];
         let line = effects.clipping.clip.borrow().edges[edge];
         // The test of vertex k: inside (the floats compared by their bits).
+        let q = buffer.read();
         let t = |k: usize| -> bool {
             let v = coord.get(&q[k]);
             if below {
@@ -288,11 +268,7 @@ pub fn clip_quad(
         let d = edi.wrapping_sub(1) & 3;
         for (inside, outside) in [(esi, c), (edi, d)] {
             let (s, o) = (&q[inside], &q[outside]);
-            let pairs = [
-                [other.get(s), other.get(o)],
-                [s.u.get(), o.u.get()],
-                [s.v.get(), o.v.get()],
-            ];
+            let pairs = [[other.get(s), other.get(o)], [s.u, o.u], [s.v, o.v]];
             let v = x87::clip_lerp3_floats(line, coord.get(o), coord.get(s), pairs);
             let mut w = Corner::of(o);
             coord.set_corner(&mut w, line);
@@ -302,7 +278,8 @@ pub fn clip_quad(
             work[built] = w;
             built += 1;
         }
-        for (from, to) in work.iter().zip(q.iter()).take(built) {
+        drop(q);
+        for (from, to) in work.iter().zip(buffer.write().iter_mut()).take(built) {
             from.put(to);
         }
         let count = built as u32;

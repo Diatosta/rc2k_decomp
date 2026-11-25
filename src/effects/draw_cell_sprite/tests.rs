@@ -198,22 +198,20 @@ fn square_x87_matches() {
     recorded_writes("effects.draw_cell_sprite.square_x87", &SPEC, |b| {
         with_laid::<std::cell::RefCell<DrawWork>, _>(b[2], |dw| {
             with_laid::<std::cell::RefCell<CornerSlopes>, _>(b[2], |cs| {
-                let vertices: Vec<(
-                    &dyn crate::memory::session::Cell32,
-                    crate::effects::asm_test::Operand,
-                )> = [
+                let words: Vec<_> = [
                     0x0, 0x4, 0x8, 0x20, 0x24, 0x28, 0x40, 0x44, 0x48, 0x60, 0x64, 0x68,
                 ]
                 .into_iter()
-                .map(|o| {
-                    (
-                        vertex_cell(o) as &dyn crate::memory::session::Cell32,
-                        b[1].wrapping_add(o),
-                    )
-                })
+                .map(|o| (vertex_cell(o), b[1].wrapping_add(o)))
                 .collect();
                 let tables = b[1].wrapping_add(0xC3544);
-                let mut cells = vertices;
+                let mut cells: Vec<(
+                    &dyn crate::memory::session::Cell32,
+                    crate::effects::asm_test::Operand,
+                )> = words
+                    .iter()
+                    .map(|(word, at)| (word as &dyn crate::memory::session::Cell32, *at))
+                    .collect();
                 let sine_entry = SineEntry(b[4].number() / 4);
                 let cosine_entry = SineEntry(b[4].number() / 4 + 0x400);
                 cells.push((&sine_entry, tables.wrapping_add(b[4].number())));

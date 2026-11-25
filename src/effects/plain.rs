@@ -4,8 +4,8 @@
 
 use crate::math::x87_float::{self as bh, X};
 
-// The three cell helpers go by bits: the x87 loads and stores the exact image, `ldi_cell`
-// reads a whole number held in the cell.
+// The two cell helpers go by bits: the x87 loads the exact image, `ldi_cell` reads a whole
+// number held in the cell.
 
 /// A float cell (a typed record's field) loaded as the x87 loads a dword float.
 pub(crate) fn ld_cell(cell: &impl crate::memory::session::Cell32) -> X {
@@ -15,11 +15,6 @@ pub(crate) fn ld_cell(cell: &impl crate::memory::session::Cell32) -> X {
 /// A dword cell (a typed record's field) loaded as a whole number.
 pub(crate) fn ldi_cell(cell: &impl crate::memory::session::Cell32) -> X {
     bh::int(cell.bits() as i32)
-}
-
-/// Stores into a float cell (a typed record's field) as the x87 stores a dword float.
-pub(crate) fn st_cell(cell: &impl crate::memory::session::Cell32, x: X) {
-    cell.set_bits(bh::st(x));
 }
 
 /// `len` bytes at byte `offset` of a buffer; past its end the program ends naming it.

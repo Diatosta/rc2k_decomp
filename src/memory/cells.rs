@@ -7,6 +7,12 @@
 //! `checkpoints_store::run_on` walk runs. `ByteView::field_path` is for the tests.
 
 #![allow(unsafe_code)]
+// No record is copied, merged or visited through these traits outside the tests any more (the
+// last generic record was `Vertex`); they and their derives go with the last `Cells` derive.
+#![cfg_attr(
+    not(test),
+    allow(dead_code, reason = "only the tests use the old cell machinery")
+)]
 
 use crate::errors::BadInput;
 use std::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, Ordering::Relaxed};

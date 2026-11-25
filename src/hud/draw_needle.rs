@@ -37,9 +37,14 @@ pub fn draw_needle(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Refused
         .into_iter()
         .enumerate()
     {
-        let vertex = &pen.vertices.vertices[n];
         let point = [extended(y), extended(x)].map(to_f64);
-        crate::hud::turned_vertex::turned_vertex(pen.engine_tables, hud, vertex, angle, point);
+        crate::hud::turned_vertex::turned_vertex(
+            pen.engine_tables,
+            hud,
+            &mut pen.vertices.write()[n],
+            angle,
+            point,
+        );
     }
     pen.polygons.scalars.borrow_mut().polygon_vertex_count = 4u32;
     crate::hud::add_polygon::add_polygon(frame, hud, pen)

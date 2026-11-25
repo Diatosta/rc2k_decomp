@@ -135,14 +135,14 @@ pub(super) fn draw_flat_triangle(
     let buffer = &part.vertices;
     // 1.0 at x, y of each of the three vertices; 0.0 at the rest of their floats (z, rhw, u, v) and
     // the specular.
-    for vertex in &buffer.vertices[..3] {
-        vertex.x.set(1.0f32);
-        vertex.y.set(1.0f32);
-        vertex.z.set(0.0);
-        vertex.u.set(0.0);
-        vertex.v.set(0.0);
-        vertex.rhw.set(0.0);
-        vertex.specular.set(0);
+    for vertex in &mut buffer.write()[..3] {
+        vertex.x = 1.0;
+        vertex.y = 1.0;
+        vertex.z = 0.0;
+        vertex.u = 0.0;
+        vertex.v = 0.0;
+        vertex.rhw = 0.0;
+        vertex.specular = 0;
     }
     scene
         .scratch

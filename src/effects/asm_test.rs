@@ -825,15 +825,41 @@ fn run_writes<R: std::fmt::Debug>(
 
 /// The vertex float at byte `off` of the vertices (x, y, z, u or v of a vertex).
 #[cfg(test)]
-pub(super) fn vertex_cell(off: usize) -> &'static crate::memory::session::PlainFloat {
-    let v = &crate::d3d::vertices_store::VERTICES.vertices[off / 32];
+pub(super) fn vertex_cell(off: usize) -> VertexWord {
     match off % 32 {
-        0x0 => &v.x,
-        0x4 => &v.y,
-        0x8 => &v.z,
-        0x18 => &v.u,
-        0x1C => &v.v,
+        0x0 | 0x4 | 0x8 | 0x18 | 0x1C => VertexWord(off),
         _ => panic!("not a tested vertex field"),
+    }
+}
+
+/// One float of the test buffer's vertices, by its byte offset (x, y, z, u or v of a vertex).
+#[cfg(test)]
+pub(super) struct VertexWord(usize);
+
+#[cfg(test)]
+impl crate::memory::session::Cell32 for VertexWord {
+    fn bits(&self) -> u32 {
+        let v = crate::d3d::vertices_store::VERTICES.read()[self.0 / 32];
+        match self.0 % 32 {
+            0x0 => v.x.to_bits(),
+            0x4 => v.y.to_bits(),
+            0x8 => v.z.to_bits(),
+            0x18 => v.u.to_bits(),
+            _ => v.v.to_bits(),
+        }
+    }
+
+    fn set_bits(&self, bits: u32) {
+        let mut vertices = crate::d3d::vertices_store::VERTICES.write();
+        let v = &mut vertices[self.0 / 32];
+        let value = f32::from_bits(bits);
+        match self.0 % 32 {
+            0x0 => v.x = value,
+            0x4 => v.y = value,
+            0x8 => v.z = value,
+            0x18 => v.u = value,
+            _ => v.v = value,
+        }
     }
 }
 
@@ -843,6 +869,7 @@ pub(super) fn vertex_cell(off: usize) -> &'static crate::memory::session::PlainF
 /// (32-bit builds) would quiet a signalling NaN.
 #[cfg(test)]
 pub(super) fn staged_vertices<R>(at: Operand, offsets: &[usize], f: impl FnOnce() -> R) -> R {
+    use crate::memory::session::Cell32;
     let host = |off: usize| (at + off).at(0, 4).cast::<u32>();
     let saved: Vec<u32> = offsets.iter().map(|&o| vertex_cell(o).bits()).collect();
     for &o in offsets {

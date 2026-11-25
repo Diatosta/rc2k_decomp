@@ -43,9 +43,9 @@ pub(crate) fn quad_of(
 ) -> Result<(), Refused> {
     let buffer = &part.vertices;
     let corners = quad_corners(rect);
-    for (k, [x, y]) in corners.into_iter().enumerate() {
-        buffer.vertices[k].x.set(x);
-        buffer.vertices[k].y.set(y);
+    for (vertex, [x, y]) in buffer.write().iter_mut().zip(corners) {
+        vertex.x = x;
+        vertex.y = y;
     }
     quad_words(buffer, colour);
     quad_tail(buffer, uv, panel, system, spread);

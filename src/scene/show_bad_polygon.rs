@@ -6,5 +6,5 @@ pub fn show_bad_polygon(
     buffer: &crate::d3d::vertices_store::PolygonVertices,
     screen: &crate::memory::session::Screen,
 ) -> Result<(), BadInput> {
-    crate::scene::log_bad_polygon::log_bad_polygon(view, screen, &buffer.vertices)
+    crate::scene::log_bad_polygon::log_bad_polygon(view, screen, &buffer.read()[..])
 }

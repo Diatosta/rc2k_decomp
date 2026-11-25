@@ -56,20 +56,21 @@ pub fn draw_flare_part(
             effects.frame.draw_work.borrow_mut().sides[n] = side;
         }
         let colour = (alpha << 24) | colour;
-        for item in buffer.vertices.iter().take(4) {
-            item.colour.set(colour);
+        for item in buffer.write().iter_mut().take(4) {
+            item.colour = colour;
         }
         let entry = &effects.blocks.corners.corners[corner as usize];
         let word = |off: u32| u32::from(entry.words[off as usize / 2].get());
         let uv_k = effects.frame.draw_work.borrow().uv_k;
         for (n, (u, v)) in UV_WORDS.into_iter().enumerate() {
-            let vertex = &buffer.vertices[n];
-            vertex.u.set(x87::int_times(word(u) as i32, uv_k));
-            vertex.v.set(x87::int_times(word(v) as i32, uv_k));
+            let mut vertices = buffer.write();
+            let vertex = &mut vertices[n];
+            vertex.u = x87::int_times(word(u) as i32, uv_k);
+            vertex.v = x87::int_times(word(v) as i32, uv_k);
         }
         let [cx, cy] = centre.map(rounded_value);
-        buffer.vertices[4].x.set(cx);
-        buffer.vertices[4].y.set(cy);
+        buffer.write()[4].x = cx;
+        buffer.write()[4].y = cy;
         let across = abs16(word(4), word(0));
         let along = abs16(word(0xA), word(2));
         let ratio = x87::int_ratio(along as i32, across as i32);
@@ -95,11 +96,12 @@ pub fn draw_flare_part(
             effects.frame.draw_work.borrow().z_k,
         );
         for (n, (x, y)) in corners.into_iter().enumerate() {
-            let vertex = &buffer.vertices[n];
+            let mut vertices = buffer.write();
+            let vertex = &mut vertices[n];
             let [tx, ty] = x87::turn_about(x, y, sin, cos, cx, cy);
-            vertex.x.set(tx);
-            vertex.y.set(ty);
-            vertex.z.set(depth);
+            vertex.x = tx;
+            vertex.y = ty;
+            vertex.z = depth;
         }
         let cleared = effects.frame.view_vars.borrow().cleared.wrapping_add(1);
         effects.frame.view_vars.borrow_mut().cleared = cleared;

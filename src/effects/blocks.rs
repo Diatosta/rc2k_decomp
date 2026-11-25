@@ -108,11 +108,12 @@ pub fn scale_corners(
                 for h in 0..2 {
                     let v = x87::int_times(word(o + 2 * h as u32) as i32, scale);
                     values[2 * k + h] = v.to_bits();
-                    let vertex = &buffer.vertices[k];
+                    let mut vertices = buffer.write();
+                    let vertex = &mut vertices[k];
                     if h == 0 {
-                        vertex.u.set(v);
+                        vertex.u = v;
                     } else {
-                        vertex.v.set(v);
+                        vertex.v = v;
                     }
                 }
             }

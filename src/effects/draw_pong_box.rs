@@ -55,21 +55,20 @@ pub(super) fn draw_pong_box(
         .into_iter()
         .enumerate()
     {
-        buffer.vertices[n].u.set(u);
-        buffer.vertices[n].v.set(w);
+        buffer.write()[n].u = u;
+        buffer.write()[n].v = w;
     }
     corners(pong, fl, &v);
     if x87::compare_status(fl.tables.borrow().corners[0][2], pong.rules.near) == 0x100 {
         return;
     }
     projected(scene.scratch.front_end_polygon(), buffer, fl);
-    for item in buffer.vertices.iter().take(4) {
-        item.colour.set(0xFFFF_FFFFu32);
+    for item in buffer.write().iter_mut().take(4) {
+        item.colour = 0xFFFF_FFFFu32;
     }
     crate::effects::clip_quad::draw_fan(buffer, scene);
 }
 
-use crate::effects::plain::st_cell;
 use crate::effects::windscreen_flakes_store::WindscreenFlakeTables;
 use crate::math::x87_float as bh;
 
@@ -188,33 +187,33 @@ fn projected_x87(
     let t10 = t7 * bh::ld(sq.corners[0][0]);
     let t11 = -t9;
     let t12 = t11 + crate::math::x87_float::ld(front.window.borrow().view_centre[1]);
-    st_cell(&buffer.vertices[0].y, t12);
+    buffer.write()[0].y = f32::from_bits(bh::st(t12));
     let t13 = t10 + crate::math::x87_float::ld(front.window.borrow().view_centre[0]);
-    st_cell(&buffer.vertices[0].x, t13);
+    buffer.write()[0].x = f32::from_bits(bh::st(t13));
     let t14 = bh::ld(sq.corners[1][1]);
     let t15 = t14 * t5;
     let t16 = t5 * bh::ld(sq.corners[1][0]);
     let t17 = -t15;
     let t18 = t17 + crate::math::x87_float::ld(front.window.borrow().view_centre[1]);
-    st_cell(&buffer.vertices[1].y, t18);
+    buffer.write()[1].y = f32::from_bits(bh::st(t18));
     let t19 = t16 + crate::math::x87_float::ld(front.window.borrow().view_centre[0]);
-    st_cell(&buffer.vertices[1].x, t19);
+    buffer.write()[1].x = f32::from_bits(bh::st(t19));
     let t20 = bh::ld(sq.corners[2][1]);
     let t21 = t20 * t3;
     let t22 = t3 * bh::ld(sq.corners[2][0]);
     let t23 = -t21;
     let t24 = t23 + crate::math::x87_float::ld(front.window.borrow().view_centre[1]);
-    st_cell(&buffer.vertices[2].y, t24);
+    buffer.write()[2].y = f32::from_bits(bh::st(t24));
     let t25 = t22 + crate::math::x87_float::ld(front.window.borrow().view_centre[0]);
-    st_cell(&buffer.vertices[2].x, t25);
+    buffer.write()[2].x = f32::from_bits(bh::st(t25));
     let t26 = bh::ld(sq.corners[3][1]);
     let t27 = t26 * t1;
     let t28 = t1 * bh::ld(sq.corners[3][0]);
     let t29 = -t27;
     let t30 = t29 + crate::math::x87_float::ld(front.window.borrow().view_centre[1]);
-    st_cell(&buffer.vertices[3].y, t30);
+    buffer.write()[3].y = f32::from_bits(bh::st(t30));
     let t31 = t28 + crate::math::x87_float::ld(front.window.borrow().view_centre[0]);
-    st_cell(&buffer.vertices[3].x, t31);
+    buffer.write()[3].x = f32::from_bits(bh::st(t31));
     let t32 = bh::ld(sq.corners[0][2]);
     let t33 = t32 * bh::ld(sq.inverse);
     let t34 = bh::ld(sq.corners[1][2]);
@@ -223,10 +222,10 @@ fn projected_x87(
     let t37 = t36 * bh::ld(sq.inverse);
     let t38 = bh::ld(sq.corners[3][2]);
     let t39 = t38 * bh::ld(sq.inverse);
-    st_cell(&buffer.vertices[3].z, t39);
-    st_cell(&buffer.vertices[2].z, t37);
-    st_cell(&buffer.vertices[1].z, t35);
-    st_cell(&buffer.vertices[0].z, t33);
+    buffer.write()[3].z = f32::from_bits(bh::st(t39));
+    buffer.write()[2].z = f32::from_bits(bh::st(t37));
+    buffer.write()[1].z = f32::from_bits(bh::st(t35));
+    buffer.write()[0].z = f32::from_bits(bh::st(t33));
 }
 
 #[cfg(test)]

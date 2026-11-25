@@ -67,36 +67,37 @@ pub(super) fn draw_view_backdrop(
     let top = view.polygon.window.borrow().view_offset[1];
     view.quad.borrow_mut().corners[4] = top;
     view.quad.borrow_mut().corners[5] = top.wrapping_add(view.polygon.window.borrow().view_size[1]);
-    let v = &buffer.vertices;
+    let mut v = buffer.write();
     let x0 = int_and_one(reads.course(), view.quad.borrow().corners[0], false);
-    v[0].x.set(x0);
-    v[3].x.set(x0);
+    v[0].x = x0;
+    v[3].x = x0;
     let x1 = int_and_one(reads.course(), view.quad.borrow().corners[1], true);
-    v[1].x.set(x1);
-    v[2].x.set(x1);
+    v[1].x = x1;
+    v[2].x = x1;
     let y0 = int_and_one(reads.course(), view.quad.borrow().corners[4], false);
-    v[0].y.set(y0);
-    v[1].y.set(y0);
+    v[0].y = y0;
+    v[1].y = y0;
     let y1 = int_and_one(reads.course(), view.quad.borrow().corners[5], true);
-    v[2].y.set(y1);
-    v[3].y.set(y1);
+    v[2].y = y1;
+    v[3].y = y1;
     let (a, b) = (reads.numbers.k256.get(), reads.numbers.k65536.get());
-    for vertex in &v[..4] {
-        vertex.u.set(int_over_two(view.quad.borrow().uv[0], a, b));
+    for vertex in &mut v[..4] {
+        vertex.u = int_over_two(view.quad.borrow().uv[0], a, b);
     }
-    for vertex in &v[..4] {
-        vertex.v.set(int_over_two(view.quad.borrow().uv[4], a, b));
+    for vertex in &mut v[..4] {
+        vertex.v = int_over_two(view.quad.borrow().uv[4], a, b);
     }
-    for vertex in &v[..4] {
-        vertex.colour.set(0xFF00_0000);
+    for vertex in &mut v[..4] {
+        vertex.colour = 0xFF00_0000;
     }
     // The depth, 1/w and specular are set to 0 here, so that the backdrop does not hang on what
     // the buffer held from the drawing before it (the mirror is drawn on a thread of its own).
-    for vertex in &v[..4] {
-        vertex.z.set(0.0);
-        vertex.rhw.set(0.0);
-        vertex.specular.set(0);
+    for vertex in &mut v[..4] {
+        vertex.z = 0.0;
+        vertex.rhw = 0.0;
+        vertex.specular = 0;
     }
+    drop(v);
     // The count in the view's own polygon work.
     view.polygon.scalars.borrow_mut().polygon_vertex_count = 4;
     crate::scene::glow_render_states::glow_render_states(part);

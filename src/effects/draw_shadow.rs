@@ -185,16 +185,17 @@ pub(super) fn draw_shadow_with(
     let word = |off: u32| u32::from(entry.words[off as usize / 2].get());
     let uv_k = effects.frame.draw_work.borrow().uv_k;
     for (n, (u, v)) in UV_WORDS.into_iter().enumerate() {
-        let vertex = &buffer.vertices[n];
-        vertex.u.set(x87::int_times(word(u) as i32, uv_k));
-        vertex.v.set(x87::int_times(word(v) as i32, uv_k));
+        let mut vertices = buffer.write();
+        let vertex = &mut vertices[n];
+        vertex.u = x87::int_times(word(u) as i32, uv_k);
+        vertex.v = x87::int_times(word(v) as i32, uv_k);
     }
     let mut c = masks.surface.borrow().lives_by_level[8] | 0xFF00_0000;
     let half = |shift: u32| ((!(c >> shift) & 0xFF) >> 1) << shift;
     let (r, gr, bl) = (half(16), half(8), half(0));
     c = c.wrapping_add(r).wrapping_add(gr).wrapping_add(bl);
-    for item in buffer.vertices.iter().take(4) {
-        item.colour.set(c);
+    for item in buffer.write().iter_mut().take(4) {
+        item.colour = c;
     }
     let q = sh.quad.borrow();
     for item in q.corners.iter().take(4) {
@@ -207,11 +208,12 @@ pub(super) fn draw_shadow_with(
     let q = sh.quad.borrow();
     let z_k = effects.frame.draw_work.borrow().z_k;
     for n in 0..4 {
-        let vertex = &buffer.vertices[n];
-        vertex.x.set(q.corners[n][0]);
-        vertex.y.set(q.corners[n][1]);
+        let mut vertices = buffer.write();
+        let vertex = &mut vertices[n];
+        vertex.x = q.corners[n][0];
+        vertex.y = q.corners[n][1];
         let depth = x87::sub_mul(q.corners[n][2], sh.consts.lifts[n], z_k);
-        vertex.z.set(depth);
+        vertex.z = depth;
     }
     crate::effects::clip_quad::draw_fan(buffer, ctx.scene);
     Ok(())

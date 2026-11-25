@@ -10,11 +10,10 @@ pub(super) fn set_batch_depth(hud: &Hud, buffer: &PolygonVertices) {
     {
         let rhw = x87::loaded(hud.block.rhw);
         let depth = x87::loaded(hud.block.depth);
-        for item in buffer.vertices.iter().take(4) {
-            let v = &item;
-            v.rhw.set(rhw);
-            v.specular.set(0);
-            v.z.set(depth);
+        for v in buffer.write().iter_mut().take(4) {
+            v.rhw = rhw;
+            v.specular = 0;
+            v.z = depth;
         }
     }
 }

@@ -96,12 +96,13 @@ pub fn run_rain(
         // which the handheld's GL clipped the streaks away by.
         let rhw = weather.rain_rules.rhw;
         for (n, colour) in COLOURS.into_iter().enumerate() {
-            let v = &buffer.vertices[n];
-            v.rhw.set(rhw);
-            v.colour.set(colour);
-            v.specular.set(0);
-            v.u.set(0.0);
-            v.v.set(0.0);
+            let mut vertices = buffer.write();
+            let v = &mut vertices[n];
+            v.rhw = rhw;
+            v.colour = colour;
+            v.specular = 0;
+            v.u = 0.0;
+            v.v = 0.0;
         }
         scene
             .scratch

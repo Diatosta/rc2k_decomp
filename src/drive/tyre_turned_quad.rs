@@ -14,7 +14,7 @@ use crate::race::tyre_store::TyreChange;
 /// The turn's arithmetic: `ty` the tyre change's variables (the constants and results), `gauge`
 /// the input device's gauge, `d` the rectangle (floats), `v` the vertices, `two_pi` the scratch
 /// float's bits holding 2 pi.
-fn turn(ty: &mut TyreChange, gauge: u32, d: [f32; 4], v: &[Vertex], two_pi: u32) {
+fn turn(ty: &mut TyreChange, gauge: u32, d: [f32; 4], v: &mut [Vertex], two_pi: u32) {
     let angle = int(gauge as i32) * ld(ty.gauge_unit) * ld(two_pi);
     let (sin, cos) = angle.sin_cos();
     ty.turn_cos = stf(cos);
@@ -25,17 +25,17 @@ fn turn(ty: &mut TyreChange, gauge: u32, d: [f32; 4], v: &[Vertex], two_pi: u32)
     ty.half_w_sin = stf(ld(d[2]) * ld(ty.turn_sin));
     let (wheel_x, wheel_y) = (int(ty.wheel[0] as i32), int(ty.wheel[1] as i32));
     let x = -ld(ty.half_w_cos) + ld(d[0]) + wheel_x;
-    v[2].x.set(stf(x));
-    v[0].x.set(stf(x + ld(ty.half_h_sin)));
+    v[2].x = stf(x);
+    v[0].x = stf(x + ld(ty.half_h_sin));
     let x = ld(ty.half_w_cos) + ld(d[0]) + wheel_x;
-    v[3].x.set(stf(x));
-    v[1].x.set(stf(x + ld(ty.half_h_sin)));
+    v[3].x = stf(x);
+    v[1].x = stf(x + ld(ty.half_h_sin));
     let y = -ld(ty.half_w_sin) + ld(d[1]) + wheel_y;
-    v[2].y.set(stf(y));
-    v[0].y.set(stf(y + ld(ty.neg_half_h_cos)));
+    v[2].y = stf(y);
+    v[0].y = stf(y + ld(ty.neg_half_h_cos));
     let y = ld(ty.half_w_sin) + ld(d[1]) + wheel_y;
-    v[3].y.set(stf(y));
-    v[1].y.set(stf(y + ld(ty.neg_half_h_cos)));
+    v[3].y = stf(y);
+    v[1].y = stf(y + ld(ty.neg_half_h_cos));
 }
 
 /// The texture rectangle `uv`, the screen rectangle `rect`, the colour `colour`, the input device
@@ -60,7 +60,7 @@ pub fn tyre_turned_quad(
         &mut shared.tyre_change_mut(),
         device.gauge.get(),
         rect,
-        &buffer.vertices[..4],
+        &mut buffer.write()[..4],
         system.machine().scratch.get(),
     );
     quad_words(buffer, colour);
@@ -169,9 +169,21 @@ mod reference_vectors {
                 file.input(&t_a[..4]);
                 let expected = file.results(&before, || unreachable!("replayed"));
                 let floats: [f32; 4] = std::array::from_fn(|k| f32::from_bits(get(&d_b, 4 * k)));
-                // SAFETY: the buffer is four vertices' (`0x90` bytes), aligned.
-                let vertices = unsafe { &*v_b.as_ptr().cast::<[Vertex; 4]>() };
-                turn(&mut ty_b, get(&e_b, 0x4EC), floats, vertices, get(&t_b, 0));
+                let mut vertices: [Vertex; 4] = std::array::from_fn(|k| {
+                    Vertex::from_words(std::array::from_fn(|w| get(&v_b, 32 * k + 4 * w)))
+                });
+                turn(
+                    &mut ty_b,
+                    get(&e_b, 0x4EC),
+                    floats,
+                    &mut vertices,
+                    get(&t_b, 0),
+                );
+                for (k, vertex) in vertices.iter().enumerate() {
+                    for (w, word) in vertex.words().into_iter().enumerate() {
+                        put(&mut v_b, 32 * k + 4 * w, word);
+                    }
+                }
                 let (want_ty, want_v) = expected.split_at(WINDOW_END);
                 let mut places: Vec<(&str, usize, &[u8], &[u8])> = Vec::new();
                 for off in (WINDOW..WINDOW_END).step_by(4) {

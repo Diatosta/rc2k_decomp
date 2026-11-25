@@ -382,6 +382,13 @@ impl<const N: usize> Bytes<N> {
     }
 
     /// Its atomics (the cells' copies, `cells::CellRef`).
+    #[cfg_attr(
+        not(test),
+        allow(
+            dead_code,
+            reason = "only the old cell machinery reads it (`memory::cells`)"
+        )
+    )]
     pub fn atomics(&self) -> &[AtomicU8] {
         &self.0
     }
@@ -484,6 +491,13 @@ impl Loose {
     }
 
     /// Its atomics (the cells' copies, `cells::CellRef`).
+    #[cfg_attr(
+        not(test),
+        allow(
+            dead_code,
+            reason = "only the old cell machinery reads it (`memory::cells`)"
+        )
+    )]
     pub fn atomics(&self) -> &[AtomicU8] {
         &self.0
     }
@@ -845,6 +859,13 @@ impl<const N: usize> PlainBytes<N> {
     }
 
     /// Its cells (the cells' copies, `cells::CellRef`).
+    #[cfg_attr(
+        not(test),
+        allow(
+            dead_code,
+            reason = "only the old cell machinery reads it (`memory::cells`)"
+        )
+    )]
     pub(crate) fn cells(&self) -> &[Cell<u8>] {
         &self.0
     }
@@ -982,76 +1003,6 @@ impl DwordLike for Cell<u32> {
     fn set(&self, value: u32) {
         Cell::set(self, value);
     }
-}
-
-/// A signed cell read and written as a number, shared (`Int`) or the game thread's
-/// (`PlainInt`); its bits through `Cell32`.
-pub trait IntLike: Cell32 {
-    fn get(&self) -> i32;
-    fn set(&self, value: i32);
-}
-
-impl IntLike for Int {
-    fn get(&self) -> i32 {
-        Int::get(self)
-    }
-    fn set(&self, value: i32) {
-        Int::set(self, value);
-    }
-}
-
-impl IntLike for PlainInt {
-    fn get(&self) -> i32 {
-        PlainInt::get(self)
-    }
-    fn set(&self, value: i32) {
-        PlainInt::set(self, value);
-    }
-}
-
-/// A float cell read and written as a number, shared (`Float`) or the game thread's
-/// (`PlainFloat`); its bits through `Cell32`.
-pub trait FloatLike: Cell32 {
-    fn get(&self) -> f32;
-    fn set(&self, value: f32);
-}
-
-impl FloatLike for Float {
-    fn get(&self) -> f32 {
-        Float::get(self)
-    }
-    fn set(&self, value: f32) {
-        Float::set(self, value);
-    }
-}
-
-impl FloatLike for PlainFloat {
-    fn get(&self) -> f32 {
-        PlainFloat::get(self)
-    }
-    fn set(&self, value: f32) {
-        PlainFloat::set(self, value);
-    }
-}
-
-/// The kind of cells a record is made of. Only the plain cells (`PlainCells`) are used now;
-/// the records are written over a kind `K` (as `Car<K>`, `Vertex<K>`) from the time a view's
-/// copy of its car was atomic, and could be written over plain cells alone.
-pub trait CellKind {
-    type Dword: crate::memory::cells::Cells + DwordLike + Cell32;
-    type Float: crate::memory::cells::Cells + FloatLike;
-    type Int: crate::memory::cells::Cells + IntLike;
-    type Bytes<const N: usize>: crate::memory::cells::Cells;
-}
-
-/// The game thread's cells (`PlainDword`, `PlainFloat`, `PlainBytes`).
-pub struct PlainCells;
-
-impl CellKind for PlainCells {
-    type Dword = PlainDword;
-    type Float = PlainFloat;
-    type Int = PlainInt;
-    type Bytes<const N: usize> = PlainBytes<N>;
 }
 
 static GAME_THREAD: std::sync::OnceLock<std::thread::ThreadId> = std::sync::OnceLock::new();

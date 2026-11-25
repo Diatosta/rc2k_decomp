@@ -107,12 +107,13 @@ pub fn draw_mark_slots(
         let word = |off: u32| u32::from(corner.words[off as usize / 2].get());
         let uv_k = effects.frame.draw_work.borrow().uv_k;
         for (n, (u, v)) in UV_WORDS.into_iter().enumerate() {
-            let vertex = &buffer.vertices[n];
-            vertex.u.set(x87::int_times(word(u) as i32, uv_k));
-            vertex.v.set(x87::int_times(word(v) as i32, uv_k));
+            let mut vertices = buffer.write();
+            let vertex = &mut vertices[n];
+            vertex.u = x87::int_times(word(u) as i32, uv_k);
+            vertex.v = x87::int_times(word(v) as i32, uv_k);
         }
-        for item in buffer.vertices.iter().take(4) {
-            item.colour.set(0xFFFF_FFFFu32);
+        for item in buffer.write().iter_mut().take(4) {
+            item.colour = 0xFFFF_FFFFu32;
         }
         if x87::bits_at_or_below(x, race.course.numbers.k4096_a.get()) {
             continue;
@@ -152,11 +153,12 @@ pub fn draw_mark_slots(
         let depth = x87::mul(x, effects.frame.draw_work.borrow().z_k);
         let rhw = x87::reciprocal_times(x, effects.blocks.slot_tuning.borrow().rhw_k);
         for (n, (vx, vy)) in corners.into_iter().enumerate() {
-            let vertex = &buffer.vertices[n];
-            vertex.x.set(vx);
-            vertex.y.set(vy);
-            vertex.z.set(depth);
-            vertex.rhw.set(rhw);
+            let mut vertices = buffer.write();
+            let vertex = &mut vertices[n];
+            vertex.x = vx;
+            vertex.y = vy;
+            vertex.z = depth;
+            vertex.rhw = rhw;
         }
         crate::effects::clip_quad::draw_fan(buffer, scene);
     }

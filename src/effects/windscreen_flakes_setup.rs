@@ -43,17 +43,17 @@ pub(super) fn setup_with(
         for (value, state) in STATES {
             set_render_state(scene.scratch.game_scratch(), value, state);
         }
-        for item in buffer.vertices.iter().take(4) {
-            item.rhw.set(x87::from_int(0x100));
+        for item in buffer.write().iter_mut().take(4) {
+            item.rhw = x87::from_int(0x100);
         }
-        for item in buffer.vertices.iter().take(4) {
-            item.colour.set(0xFFFF_FFFFu32);
-            item.specular.set(0xFF00_0000u32);
+        for item in buffer.write().iter_mut().take(4) {
+            item.colour = 0xFFFF_FFFFu32;
+            item.specular = 0xFF00_0000u32;
         }
         let [a, b, c, d] = places;
         for (n, (u, v)) in [(a, b), (c, b), (c, d), (a, d)].into_iter().enumerate() {
-            buffer.vertices[n].u.set(u);
-            buffer.vertices[n].v.set(v);
+            buffer.write()[n].u = u;
+            buffer.write()[n].v = v;
         }
         scene
             .scratch

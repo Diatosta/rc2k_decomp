@@ -162,9 +162,7 @@ fn streak(
             &mut en.last_place[2]
         })?;
     }
-    buffer.vertices[0]
-        .specular
-        .set(fog_at(fog, entry(ring, e)?.last_place[2].to_bits())?);
+    buffer.write()[0].specular = fog_at(fog, entry(ring, e)?.last_place[2].to_bits())?;
     let i = x87::int_times_to_int(entry(ring, e)?.life as i32, entry(ring, e)?.alpha_fade);
     ring.work.borrow_mut().whole = i as u32;
     let colour = colour_at(&effects.masks, ring, i as usize, effects);

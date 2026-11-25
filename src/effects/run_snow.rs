@@ -79,12 +79,13 @@ pub fn run_snow(
         let [u0, v0, u1, v1] = l.borrow().uv;
         let uv = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)];
         for (n, (u, v)) in uv.into_iter().enumerate() {
-            let at = &buffer.vertices[n];
-            at.rhw.set(rhw);
-            at.colour.set(light);
-            at.specular.set(0u32);
-            at.u.set(u);
-            at.v.set(v);
+            let mut vertices = buffer.write();
+            let at = &mut vertices[n];
+            at.rhw = rhw;
+            at.colour = light;
+            at.specular = 0u32;
+            at.u = u;
+            at.v = v;
         }
         scene
             .scratch

@@ -57,8 +57,8 @@ pub(super) fn draw_ribbon(
         // A whole number in the float cell.
         effects.frame.draw_work.borrow_mut().half[0] = f32::from_bits(width >> 1);
         let colour = (alpha << 24) | colour;
-        for item in buffer.vertices.iter().take(4) {
-            item.colour.set(colour);
+        for item in buffer.write().iter_mut().take(4) {
+            item.colour = colour;
         }
         let at = cell << 4;
         let place =
@@ -68,8 +68,8 @@ pub(super) fn draw_ribbon(
             .into_iter()
             .enumerate()
         {
-            buffer.vertices[n].u.set(u);
-            buffer.vertices[n].v.set(v);
+            buffer.write()[n].u = u;
+            buffer.write()[n].v = v;
         }
         for depth in [
             effects.frame.draw_work.borrow().turned[2],
@@ -95,7 +95,6 @@ pub(super) fn draw_ribbon(
 }
 
 use crate::effects::frame_state_store::{DrawWork, ViewVars};
-use crate::effects::plain::st_cell;
 use crate::math::x87_float as bh;
 use crate::math::x87_float::ld;
 
@@ -165,36 +164,36 @@ fn ribbon_x87(
     vv.second_end_half_width[1] = bh::stf(t42);
     let t43 = bh::ld(dw.turned[0]);
     let t44 = t43 - bh::ld(vv.first_end_half_width[0]);
-    st_cell(&buffer.vertices[0].x, t44);
+    buffer.write()[0].x = f32::from_bits(bh::st(t44));
     let t45 = bh::ld(dw.turned[1]);
     let t46 = t45 - bh::ld(vv.first_end_half_width[1]);
-    st_cell(&buffer.vertices[0].y, t46);
+    buffer.write()[0].y = f32::from_bits(bh::st(t46));
     let t47 = bh::ld(dw.turned[0]);
     let t48 = t47 + bh::ld(vv.first_end_half_width[0]);
-    st_cell(&buffer.vertices[1].x, t48);
+    buffer.write()[1].x = f32::from_bits(bh::st(t48));
     let t49 = bh::ld(dw.turned[1]);
     let t50 = t49 + bh::ld(vv.first_end_half_width[1]);
-    st_cell(&buffer.vertices[1].y, t50);
+    buffer.write()[1].y = f32::from_bits(bh::st(t50));
     let t51 = bh::ld(dw.second[0]);
     let t52 = t51 + bh::ld(vv.second_end_half_width[0]);
-    st_cell(&buffer.vertices[2].x, t52);
+    buffer.write()[2].x = f32::from_bits(bh::st(t52));
     let t53 = bh::ld(dw.second[1]);
     let t54 = t53 + bh::ld(vv.second_end_half_width[1]);
-    st_cell(&buffer.vertices[2].y, t54);
+    buffer.write()[2].y = f32::from_bits(bh::st(t54));
     let t55 = bh::ld(dw.second[0]);
     let t56 = t55 - bh::ld(vv.second_end_half_width[0]);
-    st_cell(&buffer.vertices[3].x, t56);
+    buffer.write()[3].x = f32::from_bits(bh::st(t56));
     let t57 = bh::ld(dw.second[1]);
     let t58 = t57 - bh::ld(vv.second_end_half_width[1]);
-    st_cell(&buffer.vertices[3].y, t58);
+    buffer.write()[3].y = f32::from_bits(bh::st(t58));
     let t59 = bh::ld(dw.turned[2]);
     let t60 = t59 * bh::ld(dw.z_k);
-    st_cell(&buffer.vertices[0].z, t60);
-    st_cell(&buffer.vertices[1].z, t60);
+    buffer.write()[0].z = f32::from_bits(bh::st(t60));
+    buffer.write()[1].z = f32::from_bits(bh::st(t60));
     let t61 = bh::ld(dw.second[2]);
     let t62 = t61 * bh::ld(dw.z_k);
-    st_cell(&buffer.vertices[2].z, t62);
-    st_cell(&buffer.vertices[3].z, t62);
+    buffer.write()[2].z = f32::from_bits(bh::st(t62));
+    buffer.write()[3].z = f32::from_bits(bh::st(t62));
 }
 
 #[cfg(test)]

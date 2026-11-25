@@ -50,11 +50,14 @@ pub fn add_polygon(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Refused
                 part,
             )
         };
-        let vertices = || pen.vertices.vertices.iter().take(count as usize);
         let span = |of: fn(&crate::d3d::vertices_store::Vertex) -> f32| {
-            vertices().fold((f32::MAX, f32::MIN), |(low, high), v| {
-                (low.min(of(v)), high.max(of(v)))
-            })
+            pen.vertices
+                .read()
+                .iter()
+                .take(count as usize)
+                .fold((f32::MAX, f32::MIN), |(low, high), v| {
+                    (low.min(of(v)), high.max(of(v)))
+                })
         };
         // On a screen wider than 4:3 the layout keeps its shape and the piece keeps to an edge
         // or the middle; the divider of two players one above the other is stretched over the
@@ -66,23 +69,23 @@ pub fn add_polygon(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Refused
             hud_box: crate::hud::box_ratio::get(),
             virtual_screen: (hud.block.virtual_screen[0], hud.block.virtual_screen[1]),
             marker_k: [hud.block.marker_k[0], hud.block.marker_k[1]],
-            x_span: span(|v| v.x.get()),
-            y_span: span(|v| v.y.get()),
+            x_span: span(|v| v.x),
+            y_span: span(|v| v.y),
             in_part: part.is_some(),
             one_player: part.is_none()
                 && batch::Layout::of(frame.panel.borrow().players) == batch::Layout::Single,
         });
         // Pieces that are already in screen pixels are left where they are.
         if !placement.keeps_pixels() {
-            for v in vertices() {
-                v.x.set(placement.x(v.x.get()));
-                v.y.set(placement.y(v.y.get()));
+            for v in pen.vertices.write().iter_mut().take(count as usize) {
+                v.x = placement.x(v.x);
+                v.y = placement.y(v.y);
             }
         }
         if let Some(part) = part {
-            for v in vertices() {
-                v.x.set(v.x.get() + part.x as f32);
-                v.y.set(v.y.get() + part.y as f32);
+            for v in pen.vertices.write().iter_mut().take(count as usize) {
+                v.x += part.x as f32;
+                v.y += part.y as f32;
             }
         }
         if flushes {
@@ -95,19 +98,19 @@ pub fn add_polygon(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Refused
         // Room for them was checked above (the batch holds 0x400 vertices).
         for (from, to) in pen
             .vertices
-            .vertices
+            .read()
             .iter()
             .zip(&mut hud.block.vertices[vc as usize..])
             .take(count as usize)
         {
-            to.x = from.x.get();
-            to.y = from.y.get();
-            to.z = from.z.get();
-            to.rhw = from.rhw.get();
-            to.colour = from.colour.get();
-            to.specular = from.specular.get();
-            to.u = from.u.get();
-            to.v = from.v.get();
+            to.x = from.x;
+            to.y = from.y;
+            to.z = from.z;
+            to.rhw = from.rhw;
+            to.colour = from.colour;
+            to.specular = from.specular;
+            to.u = from.u;
+            to.v = from.v;
         }
         let ic = hud.block.index_count;
         let indices = batch::polygon_indices(vc, count);

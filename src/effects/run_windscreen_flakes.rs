@@ -59,8 +59,8 @@ fn run(
         crate::effects::windscreen_flakes_setup::windscreen_flakes_setup(buffer, fl, scene);
         let [a, b, c, d] = fl.state.borrow().run_places;
         for (n, (u, v)) in [(a, b), (c, b), (c, d), (a, d)].into_iter().enumerate() {
-            buffer.vertices[n].u.set(u);
-            buffer.vertices[n].v.set(v);
+            buffer.write()[n].u = u;
+            buffer.write()[n].v = v;
         }
         if setup.kind_floats.borrow().running != 0 {
             windscreen_flakes_spawn(shared, drops, fl, effects)?;

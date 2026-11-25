@@ -74,7 +74,6 @@ pub(super) fn draw_rain_streak(
     Ok(())
 }
 
-use crate::effects::plain::st_cell;
 use crate::math::x87_float as bh;
 
 /// `turn`'s arithmetic as plain Rust on the x87 model, in the same order.
@@ -199,26 +198,26 @@ fn project_x87(
     r.depth_scale = f32::from_bits(bh::st(t21));
     let t38 = bh::ld(r.second[2]);
     let t39 = t38 * bh::ld(r.depth_scale);
-    st_cell(&buffer.vertices[0].z, t39);
-    st_cell(&buffer.vertices[1].z, t39);
-    st_cell(&buffer.vertices[2].z, t39);
-    st_cell(&buffer.vertices[3].z, t39);
+    buffer.write()[0].z = f32::from_bits(bh::st(t39));
+    buffer.write()[1].z = f32::from_bits(bh::st(t39));
+    buffer.write()[2].z = f32::from_bits(bh::st(t39));
+    buffer.write()[3].z = f32::from_bits(bh::st(t39));
     let t40 = bh::ld(r.ends[0][0]);
-    st_cell(&buffer.vertices[0].x, t40);
+    buffer.write()[0].x = f32::from_bits(bh::st(t40));
     let t41 = t40 - bh::ld(r.edge_a[0]);
-    st_cell(&buffer.vertices[1].x, t41);
+    buffer.write()[1].x = f32::from_bits(bh::st(t41));
     let t42 = bh::ld(r.ends[1][0]);
-    st_cell(&buffer.vertices[3].x, t42);
+    buffer.write()[3].x = f32::from_bits(bh::st(t42));
     let t43 = t42 - bh::ld(r.edge_b[0]);
-    st_cell(&buffer.vertices[2].x, t43);
+    buffer.write()[2].x = f32::from_bits(bh::st(t43));
     let t44 = bh::ld(r.ends[0][1]);
-    st_cell(&buffer.vertices[0].y, t44);
+    buffer.write()[0].y = f32::from_bits(bh::st(t44));
     let t45 = t44 - bh::ld(r.edge_a[1]);
-    st_cell(&buffer.vertices[1].y, t45);
+    buffer.write()[1].y = f32::from_bits(bh::st(t45));
     let t46 = bh::ld(r.ends[1][1]);
-    st_cell(&buffer.vertices[3].y, t46);
+    buffer.write()[3].y = f32::from_bits(bh::st(t46));
     let t47 = t46 - bh::ld(r.edge_b[1]);
-    st_cell(&buffer.vertices[2].y, t47);
+    buffer.write()[2].y = f32::from_bits(bh::st(t47));
 }
 
 #[cfg(test)]

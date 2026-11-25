@@ -53,12 +53,12 @@ fn square(
         &weather.snow_light.borrow(),
     );
     // The scratch holds four vertices' records, eight dwords each.
-    for (vertex, w) in buffer.vertices.iter().zip(w.as_chunks::<8>().0) {
+    for (vertex, w) in buffer.write().iter_mut().zip(w.as_chunks::<8>().0) {
         let w = w.map(f32::from_bits);
-        vertex.x.set(w[0]);
-        vertex.y.set(w[1]);
-        vertex.z.set(w[2]);
-        vertex.u.set(w[6]);
+        vertex.x = w[0];
+        vertex.y = w[1];
+        vertex.z = w[2];
+        vertex.u = w[6];
     }
 }
 
@@ -135,14 +135,14 @@ pub(super) fn draw_snow(
                         return Err(BadInput("a snow fade index past the table").into());
                     }
                     let colour = snow_light.borrow().fade_colours[index as usize];
-                    for item in buffer.vertices.iter().take(4) {
-                        item.colour.set(colour);
+                    for item in buffer.write().iter_mut().take(4) {
+                        item.colour = colour;
                     }
                 }
                 square(scene.scratch.front_end_polygon(), buffer, weather, 4 * k);
                 let [top, bottom] = snow_light.borrow().v;
-                for (n, vertex) in buffer.vertices.iter().enumerate().take(4) {
-                    vertex.v.set(if n < 2 { top } else { bottom });
+                for (n, vertex) in buffer.write().iter_mut().enumerate().take(4) {
+                    vertex.v = if n < 2 { top } else { bottom };
                 }
                 if !clip_quad(buffer, scene, effects)? {
                     draw_fan(buffer, scene);

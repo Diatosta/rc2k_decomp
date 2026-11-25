@@ -22,12 +22,11 @@ pub fn set_render_state(part: &crate::scene::scratch_store::PartScratch, value: 
 
 /// The quads' fixed words: z 0, rhw 1.0, the colour, the specular 0.
 pub(super) fn quad_words(buffer: &PolygonVertices, colour: u32) {
-    for item in buffer.vertices.iter().take(4) {
-        let v = &item;
-        v.z.set(0.0);
-        v.rhw.set(1.0);
-        v.colour.set(colour);
-        v.specular.set(0);
+    for v in buffer.write().iter_mut().take(4) {
+        v.z = 0.0;
+        v.rhw = 1.0;
+        v.colour = colour;
+        v.specular = 0;
     }
 }
 
@@ -45,7 +44,7 @@ pub(super) fn quad_tail(
     quad_tail_math_in(
         panel,
         uv,
-        &buffer.vertices[..4],
+        &mut buffer.write()[..4],
         [
             session.screen.get().width.get(),
             session.screen.get().height.get(),
@@ -62,7 +61,7 @@ pub(super) fn quad_tail(
 fn quad_tail_math_in(
     panel: &ViewerPanelBlock,
     rect: [u32; 4],
-    vertices: &[Vertex],
+    vertices: &mut [Vertex],
     screen: [u32; 2],
     scratch: &PlainDword,
     spread: Spread,
@@ -71,41 +70,39 @@ fn quad_tail_math_in(
     let texel = ld(panel.texel_scale.get());
     let (left, right) = (x * texel, (x + width) * texel);
     let (top, bottom) = (y * texel, (y + height) * texel);
-    for (corner, vertex) in vertices[..4].iter().enumerate() {
+    for (corner, vertex) in vertices[..4].iter_mut().enumerate() {
         let at_right = corner % 2 == 1;
         let at_bottom = corner >= 2;
-        vertex.u.set(stf(if at_right { right } else { left }));
-        vertex.v.set(stf(if at_bottom { bottom } else { top }));
+        vertex.u = stf(if at_right { right } else { left });
+        vertex.v = stf(if at_bottom { bottom } else { top });
     }
     scratch.set(st(
         int(screen[0] as i32) * ld(panel.reciprocal_width_800.get())
     ));
     if spread != Spread::Fill && rc2k_core::hud::anchor::is_wide(screen[0], screen[1]) {
         // A screen wider than 4:3: the quad keeps its shape and lies by its spread.
-        let xs = vertices[..4].iter().map(|v| f64::from(v.x.get()));
+        let xs = vertices[..4].iter().map(|v| f64::from(v.x));
         let (left, right) = xs.fold((f64::MAX, f64::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)));
         let (factor, shift) = spread.across_quad(screen[0], screen[1], left, right);
-        for vertex in &vertices[..4] {
-            vertex
-                .x
-                .set((f64::from(vertex.x.get()) * factor + shift) as f32);
+        for vertex in &mut vertices[..4] {
+            vertex.x = (f64::from(vertex.x) * factor + shift) as f32;
         }
     } else {
-        for vertex in &vertices[..4] {
-            vertex.x.set(stf(ld(vertex.x.get()) * ld(scratch.get())));
+        for vertex in &mut vertices[..4] {
+            vertex.x = stf(ld(vertex.x) * ld(scratch.get()));
         }
     }
     scratch.set(st(
         int(screen[1] as i32) * ld(panel.reciprocal_height_600.get())
     ));
-    for vertex in &vertices[..4] {
-        vertex.y.set(stf(ld(vertex.y.get()) * ld(scratch.get())));
+    for vertex in &mut vertices[..4] {
+        vertex.y = stf(ld(vertex.y) * ld(scratch.get()));
     }
 }
 
 /// The tail's arithmetic on the game's panel (the tests').
 #[cfg(test)]
-fn quad_tail_math(rect: [u32; 4], vertices: &[Vertex], screen: [u32; 2], scratch: &PlainDword) {
+fn quad_tail_math(rect: [u32; 4], vertices: &mut [Vertex], screen: [u32; 2], scratch: &PlainDword) {
     quad_tail_math_in(
         crate::test_support::own::race().viewer_panel(),
         rect,
@@ -118,7 +115,7 @@ fn quad_tail_math(rect: [u32; 4], vertices: &[Vertex], screen: [u32; 2], scratch
 
 /// The draw (`d3d::draw_vertex_strip`) of 4 vertices.
 pub fn draw(part: &crate::scene::scratch_store::PartScratch) -> Result<(), Refused> {
-    crate::d3d::draw_vertex_strip::draw_vertex_strip(part, &part.vertices.vertices, 4)?;
+    crate::d3d::draw_vertex_strip::draw_vertex_strip(part, &part.vertices.read()[..], 4)?;
     Ok(())
 }
 
@@ -181,19 +178,27 @@ mod reference_vectors {
             ],
             ulps: 0,
             plain: |a| {
+                let words = crate::test_support::vectors::block_vectors::at(a[1]).cast::<u32>();
                 // SAFETY: the buffers are the operands' (a rectangle's four dwords, four
-                // vertices, the screen's two, the scratch dword), lent and aligned.
-                let (rect, verts, screen, scratch) = unsafe {
+                // vertices of eight dwords, the screen's two, the scratch dword), lent and aligned.
+                let (rect, mut verts, screen, scratch) = unsafe {
                     (
                         *(crate::test_support::vectors::block_vectors::at(a[0]) as *const [u32; 4]),
-                        &*(crate::test_support::vectors::block_vectors::at(a[1])
-                            as *const [Vertex; 4]),
+                        std::array::from_fn::<Vertex, 4, _>(|k| {
+                            Vertex::from_words(std::array::from_fn(|w| words.add(8 * k + w).read()))
+                        }),
                         *(crate::test_support::vectors::block_vectors::at(a[2]) as *const [u32; 2]),
                         &*(crate::test_support::vectors::block_vectors::at(a[3])
                             as *const PlainDword),
                     )
                 };
-                quad_tail_math(rect, verts, screen, scratch);
+                quad_tail_math(rect, &mut verts, screen, scratch);
+                for (k, vertex) in verts.iter().enumerate() {
+                    for (w, word) in vertex.words().into_iter().enumerate() {
+                        // SAFETY: as above; the operand's vertices are written.
+                        unsafe { words.add(8 * k + w).write(word) };
+                    }
+                }
             },
         }];
         sparse("drive.tyre_parts", &blocks, 1500, 205);
