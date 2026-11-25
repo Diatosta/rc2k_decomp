@@ -6,8 +6,8 @@ use crate::strings::locale::notice_kind;
 
 pub fn set_up(net: &Net, strings: &crate::strings::owner::Strings) {
     let vars = &net.vars;
-    if notice_kind(strings) == 2 && net.setup().most_players.get() as i32 > 4 {
-        net.setup().most_players.set(4);
+    if notice_kind(strings) == 2 && net.setup().vals().most_players as i32 > 4 {
+        net.setup().vals_mut().most_players = 4;
     }
     vars.event
         .set(crate::platform::sync::create_event(false, false));

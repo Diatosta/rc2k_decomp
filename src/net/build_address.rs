@@ -22,8 +22,8 @@ pub(super) fn build_address(
     }
     let guid = crate::net::tables::with_connection(link, connection_number, |c| c.provider)?;
     elements::clear(net);
-    net.address().address.set(0);
-    net.address().address_size.set(0);
+    net.address().vals_mut().address = 0;
+    net.address().vals_mut().address_size = 0;
     vars.receiver.posting.set(0);
     let provider = address::provider(|_| -> Result<bool, Refused> {
         Ok(crate::net::store::SP_TCPIP == guid)
@@ -42,8 +42,8 @@ pub(super) fn build_address(
                 .ok_or(BadInput("a host address without its end"))? as u32;
             let size = address::host_address_size(length) as usize;
             add_address_element(net, &crate::net::store::AID_INET, &host[..size]);
-            if address::has_port(net.setup().port.get()) {
-                let port = net.setup().port.get().to_le_bytes();
+            if address::has_port(net.setup().vals().port) {
+                let port = net.setup().vals().port.to_le_bytes();
                 add_address_element(
                     net,
                     &crate::net::store::AID_INET_PORT,
@@ -61,14 +61,14 @@ pub(super) fn build_address(
     }
     let parts = elements::elements(net);
     let (result, size) =
-        crate::net::dp_objects::create_compound_address(&parts, net.address().address_size.get());
-    net.address().address_size.set(size);
+        crate::net::dp_objects::create_compound_address(&parts, net.address().vals().address_size);
+    net.address().vals_mut().address_size = size;
     if result != address::BUFFER_TOO_SMALL {
         return Ok(false);
     }
-    crate::net::tables::count(link, net.address().address_size.get())?;
+    crate::net::tables::count(link, net.address().vals().address_size)?;
     let made = crate::net::dp_objects::compound_address(&parts);
-    let fits = made.len() as u32 <= net.address().address_size.get();
+    let fits = made.len() as u32 <= net.address().vals().address_size;
     link.tables().with(|t| t.address = made)?;
     Ok(fits)
 }

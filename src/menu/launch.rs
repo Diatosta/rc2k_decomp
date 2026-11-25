@@ -177,7 +177,7 @@ impl Kept {
         Ok(Kept {
             machine_name: setup.machine_name.read(),
             host_address: setup.host_address.read(),
-            port: setup.port.get(),
+            port: setup.vals().port,
             player_name: names.read_at(0, NAME_LEN, "player 1's name")?,
         })
     }
@@ -186,7 +186,7 @@ impl Kept {
         let setup = o.net.setup();
         setup.machine_name.write(&self.machine_name);
         setup.host_address.write(&self.host_address);
-        setup.port.set(self.port);
+        setup.vals_mut().port = self.port;
         // The room was read whole above.
         let _ =
             o.menus
@@ -236,7 +236,7 @@ fn run_net_game(o: Owners<'static>, launch: &NetLaunch) -> Result<(), Refused> {
         setup.machine_name.write(&padded(name));
     }
     if let Some(port) = launch.port {
-        setup.port.set(u32::from(port));
+        setup.vals_mut().port = u32::from(port);
     }
     // The only connection offered is TCP/IP; as the saved one it is taken without the list.
     setup.saved_connection.write(&crate::net::store::SP_TCPIP);

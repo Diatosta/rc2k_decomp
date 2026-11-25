@@ -77,7 +77,7 @@ fn link(o: Owners<'static>, how: How) -> Result<Way, Refused> {
         why("the connection could not be made");
         return Ok(Way::Message(NO_CONNECTION));
     }
-    if net.lobby().mode.get() == 1 {
+    if net.lobby().vals().mode == 1 {
         vars.own.set_state(vars.own.state().with(State::HOST));
         return Ok(if hosting::hosting(o, lines)? {
             Way::On
@@ -160,7 +160,7 @@ fn run(o: crate::owners::Owners<'static>, mode: u32, how: How) -> Result<(), Ref
         true,
         2,
     );
-    net.lobby().mode.set(mode);
+    net.lobby().vals_mut().mode = mode;
     let menus = o.menus;
     take_player_settings::take_player_settings(race, &menus.play.slots);
     // The first car took the first player's controls.
@@ -182,9 +182,9 @@ fn run(o: crate::owners::Owners<'static>, mode: u32, how: How) -> Result<(), Ref
                 net.take_waiting_chat();
             }
             vars.receiver.sync.set(0);
-            net.lobby().sequence.set(0x80);
-            net.lobby().after_race.set(0);
-            net.lobby().replay_kept.set(0);
+            net.lobby().vals_mut().sequence = 0x80;
+            net.lobby().vals_mut().after_race = 0;
+            net.lobby().vals_mut().replay_kept = 0;
             loop {
                 vars.all_raced.set(0);
                 vars.race_over.set(0);

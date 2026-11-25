@@ -48,7 +48,7 @@ pub(super) fn host_session(
     net.joined()
         .joined_name
         .write(&net.setup().machine_name.read());
-    net.joined().joined_most.set(net.setup().most_players.get());
+    *net.joined().joined_most.borrow_mut() = net.setup().vals().most_players;
     net.joined()
         .joined_user_values
         .write(&net.setup().session_user_values.read());
@@ -58,7 +58,7 @@ pub(super) fn host_session(
     let desc = net.link.session_desc();
     desc.flags.set(0x44);
     put_bytes(&desc.application, &crate::net::store::APP_GUID);
-    desc.max_players.set(net.setup().most_players.get());
+    desc.max_players.set(net.setup().vals().most_players);
     // The name goes to `open` as text (the description's pointer is left 0).
     put_bytes(&desc.user, &net.setup().session_user_values.read());
     finish(

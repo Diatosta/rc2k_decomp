@@ -15,11 +15,11 @@ pub(super) fn race_wait(
     vars.own.update(|r| r.set_race_time(u32::MAX));
     let now = crate::clock::tick_count::tick_count(clock);
     if (now
-        .wrapping_sub(net.lobby().listed_at.get())
+        .wrapping_sub(net.lobby().vals().listed_at)
         .wrapping_sub(1000) as i32)
         >= 0
     {
-        net.lobby().listed_at.set(now);
+        net.lobby().vals_mut().listed_at = now;
         crate::net::list_players::refresh_players(net)?;
     }
     if vars.own.state().is_host() {

@@ -10,9 +10,9 @@ use rc2k_core::net::message::{Message, Payload};
 
 /// Sends `payload` as the next race message.
 pub(super) fn send_payload(net: &Net, payload: Payload) -> Result<(), Refused> {
-    let sequence = inbox::next_sequence(net.lobby().sequence.get());
+    let sequence = inbox::next_sequence(net.lobby().vals().sequence);
     let message = Message::Race { sequence, payload }.encode_for_send()?;
-    net.lobby().sequence.set(sequence);
+    net.lobby().vals_mut().sequence = sequence;
     net.lobby()
         .send_buffer
         .write_at(0, &message, "the send buffer")?;

@@ -35,7 +35,7 @@ pub(super) fn join_session(
     net.joined()
         .joined_name
         .write_at(0, &s.name, "the joined session")?;
-    net.joined().joined_most.set(s.max_players);
+    *net.joined().joined_most.borrow_mut() = s.max_players;
     net.joined()
         .joined_user_values
         .write_at(0, &s.user, "the joined session")?;

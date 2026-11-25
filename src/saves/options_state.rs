@@ -404,9 +404,9 @@ fn pieces_of(o: Owners<'static>) -> [Field<'static>; 69] {
         Field::Dword(&o.sound.menu.options.music_volume),                // the music volume
         Field::Dword(&o.sound.menu.options.race_music_volume),           // the race music's volume
         buffer_field(&net.setup().machine_name),                         // the machine's name
-        Field::Dword(&net.setup().most_players),                          // the most players a hosted session takes
+        Field::Value { get: Box::new(|| net.setup().vals().most_players), set: Box::new(|v| net.setup().vals_mut().most_players = v) },                          // the most players a hosted session takes
         buffer_field(&net.setup().host_address),                         // the host's address (TCP/IP)
-        Field::Dword(&net.setup().port),                                  // the TCP/IP port
+        Field::Value { get: Box::new(|| net.setup().vals().port), set: Box::new(|v| net.setup().vals_mut().port = v) },                                  // the TCP/IP port
         buffer_field(&net.setup().saved_connection),                     // the saved connection's GUID
         Field::Dword(&saves.save_games.kept_a),                         // a saved-games word kept in the file and read by no other code
         Field::Dword(&saves.save_games.kept_b),                         // a saved-games word kept in the file and read by no other code

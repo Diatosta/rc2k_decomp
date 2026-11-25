@@ -40,11 +40,11 @@ pub fn sync(
     }
     let now = crate::clock::tick_count::tick_count(clock);
     if (now
-        .wrapping_sub(net.lobby().sync_clock.get())
+        .wrapping_sub(net.lobby().vals().sync_clock)
         .wrapping_sub(1000) as i32)
         >= 0
     {
-        net.lobby().sync_clock.set(now);
+        net.lobby().vals_mut().sync_clock = now;
         // Counted up with `jb` at the end: at least one turn.
         let mut n = 0;
         loop {
@@ -96,7 +96,7 @@ fn step_item(
         let value = list_state.read().choice.wrapping_add(step);
         list_state.write().choice = value;
         let c = list_state.read().choice;
-        if c == 1 && net.lobby().car_item.get() != 1 {
+        if c == 1 && net.lobby().vals().car_item != 1 {
             continue;
         }
         if c == 2 && vars.stage_item.get() != 1 {
@@ -123,7 +123,7 @@ pub(super) fn lobby_loop(o: Owners<'static>) -> Result<u32, Refused> {
     let list_state = &o.menus.list;
     net.race_slot.set_players(0);
     net.race_slot.set_bots(0);
-    net.lobby().racing.set(0);
+    net.lobby().vals_mut().racing = 0;
     // The last race's loading figures do not show in the next.
     crate::net::loading::clear();
     crate::net::progress::clear();
@@ -131,20 +131,20 @@ pub(super) fn lobby_loop(o: Owners<'static>) -> Result<u32, Refused> {
     let now = system.session.key_clock.ticks.get();
     list_state.write().move_clock = now;
     list_state.write().key_clock = now;
-    net.lobby().edit.edited.set(u32::MAX);
+    net.lobby().edit.vals_mut().edited = u32::MAX;
     // A key still held from the race's last screen (Enter) is not an Enter on the chat item,
     // which would open the chat before anyone asked for it.
     settle_keys(o.input);
     list_state.write().choice = 3;
     let tick = crate::clock::tick_count::tick_count(&system.session.picture_clock);
-    net.lobby().listed_at.set(tick);
-    net.lobby().sync_clock.set(tick);
+    net.lobby().vals_mut().listed_at = tick;
+    net.lobby().vals_mut().sync_clock = tick;
     net.vars.sync_first.set(1);
     net.vars
         .receiver
         .sync
         .set(net.vars.receiver.sync.get().wrapping_add(1));
-    net.lobby().car_item.set(1);
+    net.lobby().vals_mut().car_item = 1;
     net.vars.stage_item.set(1);
     if !net.vars.own.state().is_host() {
         net.vars.stage_item.set(0);
@@ -158,11 +158,11 @@ pub(super) fn lobby_loop(o: Owners<'static>) -> Result<u32, Refused> {
         }
         let tick = crate::clock::tick_count::tick_count(&system.session.picture_clock);
         if (tick
-            .wrapping_sub(net.lobby().listed_at.get())
+            .wrapping_sub(net.lobby().vals().listed_at)
             .wrapping_sub(1000) as i32)
             >= 0
         {
-            net.lobby().listed_at.set(tick);
+            net.lobby().vals_mut().listed_at = tick;
             // A failed listing is never reported here (`refresh_players` drops the result;
             // kept as is).
             crate::net::list_players::refresh_players(net)?;
@@ -170,11 +170,11 @@ pub(super) fn lobby_loop(o: Owners<'static>) -> Result<u32, Refused> {
         list_state.write().frame_clock = system.session.key_clock.ticks.get();
         let key = list_key(list_state, o.input)?;
         let mut moved = false;
-        if net.lobby().edit.edited.get() != u32::MAX {
+        if net.lobby().edit.vals().edited != u32::MAX {
             crate::net::chat_key::chat_key(o.strings, net, key, o.gfx)?;
         } else {
             let ready = net.vars.own.state().is_ready();
-            let replay_kept = net.lobby().replay_kept.get() == 1;
+            let replay_kept = net.lobby().vals().replay_kept == 1;
             let choice = list_state.read().choice;
             if !ready && (key == 0x66 || key == 0x6B) {
                 // Up and down change between the bottom row and the one above it.
@@ -195,7 +195,7 @@ pub(super) fn lobby_loop(o: Owners<'static>) -> Result<u32, Refused> {
                 moved = true;
             } else if !ready && key == 0x69 {
                 step_item(list_state, net, &net.vars, u32::MAX);
-                if net.lobby().after_race.get() == 1 && (list_state.read().choice as i32) < 1 {
+                if net.lobby().vals().after_race == 1 && (list_state.read().choice as i32) < 1 {
                     list_state.write().choice = 1;
                 }
                 if (list_state.read().choice as i32) < 0 {
@@ -262,7 +262,7 @@ pub(super) fn lobby_loop(o: Owners<'static>) -> Result<u32, Refused> {
                         crate::net::bots::toggle_own_start(net)?;
                         moved = true;
                     }
-                    screens::SAVE_REPLAY_ITEM if net.lobby().replay_kept.get() == 1 => {
+                    screens::SAVE_REPLAY_ITEM if net.lobby().vals().replay_kept == 1 => {
                         // The last race's replay into a slot chosen (the viewer's screens).
                         let viewed = crate::menu::replay_viewer::replay_mode::replay_mode(
                             o.race,
@@ -282,7 +282,7 @@ pub(super) fn lobby_loop(o: Owners<'static>) -> Result<u32, Refused> {
                     _ => {}
                 }
             } else if key == 0x0F {
-                net.lobby().show_gaps.set(net.lobby().show_gaps.get() ^ 1);
+                net.lobby().vals_mut().show_gaps = net.lobby().vals().show_gaps ^ 1;
                 moved = true;
             } else if key == 1 {
                 list_state.write().choice = u32::MAX;
@@ -324,7 +324,7 @@ pub(super) fn lobby_loop(o: Owners<'static>) -> Result<u32, Refused> {
                 net.vars.player_block_or_end(n).record.state()
             })
         {
-            net.lobby().after_race.set(0);
+            net.lobby().vals_mut().after_race = 0;
             crate::net::disable_new_players::enable_new_players(net);
         }
         if system.session.flags.quitting.is_set() {

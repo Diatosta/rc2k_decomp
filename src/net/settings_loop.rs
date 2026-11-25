@@ -10,20 +10,20 @@ const LAST: u32 = 6;
 pub fn settings_loop(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
     let (net, system) = (o.net, o.system);
     let list_state = &o.menus.list;
-    net.lobby().mode.set(0);
+    net.lobby().vals_mut().mode = 0;
     crate::net::show_background::show_background(o)?;
     crate::net::settings_done::settings_done(o, &crate::race::viewer_screen_store::NET_TEXTS)?;
     let now = system.session.key_clock.ticks.get();
     list_state.write().move_clock = now;
     list_state.write().key_clock = now;
-    net.settings().edit.edited.set(u32::MAX);
+    net.settings().edit.vals_mut().edited = u32::MAX;
     list_state.write().choice = 0;
     loop {
         run_frame(o, || crate::net::settings_frame::settings_frame(o))?;
         list_state.write().frame_clock = system.session.key_clock.ticks.get();
         let key = list_key(list_state, o.input)?;
         let mut moved = false;
-        if net.settings().edit.edited.get() != u32::MAX {
+        if net.settings().edit.vals().edited != u32::MAX {
             crate::net::setting_key::setting_key(o.strings, list_state, net, key, o.gfx)?;
         } else {
             match key {

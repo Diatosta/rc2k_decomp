@@ -37,16 +37,14 @@ pub(super) fn setting_key(
                     &net.settings().most_players_text.read(),
                 )
             };
-            net.setup().most_players.set(chat::most_players(
-                number,
-                crate::strings::locale::notice_kind(strings),
-            ));
+            net.setup().vals_mut().most_players =
+                chat::most_players(number, crate::strings::locale::notice_kind(strings));
         }
         chat::PORT => {
             let number = crate::settings::parse_number::parse_number(
                 &net.settings().most_players_text.read(),
             );
-            net.setup().port.set(chat::port(number));
+            net.setup().vals_mut().port = chat::port(number);
         }
         chat::PASSWORD => {
             crate::net::password::set(&net.settings().most_players_text.read());

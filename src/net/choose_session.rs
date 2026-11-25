@@ -80,20 +80,17 @@ pub(super) fn choose_session(
     list_state.write().key_clock = now;
     list_state.write().choice = 0;
     list_state.write().choice_before = 0;
-    net.sessions()
-        .listed_at
-        .set(crate::clock::tick_count::tick_count(
-            &system.session.picture_clock,
-        ));
+    net.sessions().vals_mut().listed_at =
+        crate::clock::tick_count::tick_count(&system.session.picture_clock);
     loop {
         run_frame(o, || crate::net::sessions_frame::sessions_frame(o))?;
         let tick = crate::clock::tick_count::tick_count(&system.session.picture_clock);
         if (tick
-            .wrapping_sub(net.sessions().listed_at.get())
+            .wrapping_sub(net.sessions().vals().listed_at)
             .wrapping_sub(1000) as i32)
             >= 0
         {
-            net.sessions().listed_at.set(tick);
+            net.sessions().vals_mut().listed_at = tick;
             if !refresh(o, lines)? {
                 list_state.write().choice = 0xFFFF_FFFE;
                 return Ok(list_state.read().choice);

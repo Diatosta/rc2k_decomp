@@ -19,7 +19,7 @@ pub(super) fn lets_rally(o: Owners<'static>) -> Result<bool, Refused> {
         true,
         2,
     );
-    net.lobby().racing.set(1);
+    net.lobby().vals_mut().racing = 1;
     let own = net.vars.player_block(net.race_slot.player())?.record.get();
     race.shared.state.data_mut().settings.race_mode = 1;
     race.shared.state.data_mut().settings.run_kind = 0;
@@ -32,7 +32,7 @@ pub(super) fn lets_rally(o: Owners<'static>) -> Result<bool, Refused> {
     let Some(first) = record::first_not_host(net.race_slot.players(), state) else {
         return Ok(true);
     };
-    net.lobby().first_host.set(first);
+    net.lobby().vals_mut().first_host = first;
     // The host's computer drivers, known before the sound objects are made for the cars.
     net.race_slot.set_bots(crate::net::bots::listed_count(net));
     crate::sound::stop_music::stop_music(o);
@@ -42,8 +42,8 @@ pub(super) fn lets_rally(o: Owners<'static>) -> Result<bool, Refused> {
     crate::sound::set_up_race_sounds::set_up_race_sounds(o)?;
     crate::net::set_up_race::set_up_race(race, &net.vars, o)?;
     let tick = crate::clock::tick_count::tick_count(&o.system.session.picture_clock);
-    net.lobby().listed_at.set(tick);
-    net.lobby().sync_clock.set(tick);
+    net.lobby().vals_mut().listed_at = tick;
+    net.lobby().vals_mut().sync_clock = tick;
     net.vars.sync_first.set(1);
     crate::net::list_players::refresh_players(net)?;
     // The race's time and whether the car did not finish; Escape leaves the second 1.
@@ -72,9 +72,8 @@ pub(super) fn lets_rally(o: Owners<'static>) -> Result<bool, Refused> {
     if not_finished != 0 {
         return Ok(true);
     }
-    net.lobby()
-        .replay_kept
-        .set(u8::from(race.shared.replay_file().replay_closed.get() == 1));
+    net.lobby().vals_mut().replay_kept =
+        u8::from(race.shared.replay_file().replay_closed.get() == 1);
     crate::net::race_over::race_over(net, time)?;
     Ok(false)
 }

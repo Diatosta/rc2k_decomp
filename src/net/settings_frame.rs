@@ -27,7 +27,7 @@ pub(super) fn settings_frame(o: crate::owners::Owners<'static>) -> Result<(), Re
         /// A text built for the screen (the password: its stars, or itself while typed).
         Shown(Vec<u8>),
     }
-    let password = if net.settings().edit.edited.get() == rc2k_core::net::chat::PASSWORD {
+    let password = if net.settings().edit.vals().edited == rc2k_core::net::chat::PASSWORD {
         let text = net.settings().most_players_text.read();
         text[..text.iter().position(|&b| b == 0).unwrap_or(text.len())].to_vec()
     } else {
@@ -36,11 +36,11 @@ pub(super) fn settings_frame(o: crate::owners::Owners<'static>) -> Result<(), Re
     for (item, (label, value)) in [
         (0x163, Value::Text((&net.settings().saved_name).into())),
         (0x164, Value::Text((&net.setup().machine_name).into())),
-        (0x165, Value::Number(net.setup().most_players.get())),
+        (0x165, Value::Number(net.setup().vals().most_players)),
         (0x166, Value::Text((&net.setup().host_address).into())),
         (
             rc2k_core::strings::own::id::NETWORK_PORT,
-            Value::Number(rc2k_core::net::chat::shown_port(net.setup().port.get())),
+            Value::Number(rc2k_core::net::chat::shown_port(net.setup().vals().port)),
         ),
         (
             rc2k_core::strings::own::id::NETWORK_PASSWORD,
@@ -51,7 +51,7 @@ pub(super) fn settings_frame(o: crate::owners::Owners<'static>) -> Result<(), Re
     .enumerate()
     {
         let item = item as u32;
-        if net.settings().edit.edited.get() == item {
+        if net.settings().edit.vals().edited == item {
             crate::input::typed_text::note_field_y(y as i32);
         }
         y = setting_label(o, net, label, item, y)?;

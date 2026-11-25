@@ -65,7 +65,7 @@ pub(super) fn lobby_frame(o: crate::owners::Owners<'static>) -> Result<(), Refus
     draw_bots_label(o, &mut canvas)?;
     if net.race_slot.players() != 0 {
         let sorted = crate::net::sort_players::sort_players(net)?;
-        let gaps = net.lobby().show_gaps.get() == 1;
+        let gaps = net.lobby().vals().show_gaps == 1;
         let (first_time, first_total) = (sorted[0].record.race_time(), sorted[0].record.total());
         for n in 0..net.race_slot.players() {
             let block = &sorted[n as usize];
@@ -179,8 +179,8 @@ pub(super) fn lobby_frame(o: crate::owners::Owners<'static>) -> Result<(), Refus
     crate::net::chat_input_line::chat_input_line(o, &net.lobby().chat_input.text(), 3, y)?;
     // The two rows of buttons, each drawn right to left: the bottom row, and above it the
     // settings and (when the last network race's replay is kept) the button that saves it.
-    let replay_kept = net.lobby().replay_kept.get() == 1;
-    let car_item = net.lobby().car_item.get();
+    let replay_kept = net.lobby().vals().replay_kept == 1;
+    let car_item = net.lobby().vals().car_item;
     let rows = [
         (
             BOTTOM_ROW_Y,

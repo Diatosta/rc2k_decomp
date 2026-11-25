@@ -14,7 +14,7 @@ pub(super) fn list_players(net: &Net) -> Result<bool, Refused> {
         return Ok(false);
     }
     crate::net::dp_objects::set_player_data(link.dplay(), link.player_id(), &vars.own.bytes());
-    if net.lobby().racing.get() != 1 {
+    if net.lobby().vals().racing != 1 {
         net.race_slot.set_players(0);
         let result = crate::net::dp_objects::enum_players(
             link.dplay(),
@@ -32,12 +32,12 @@ pub(super) fn list_players(net: &Net) -> Result<bool, Refused> {
         return Err(BadInput("more than eight players").into());
     }
     for n in 0..players {
-        net.lobby().data_size.set(0x10);
+        net.lobby().vals_mut().data_size = 0x10;
         let player = vars.player_block(n)?;
         let mut data = [0u8; 0x10];
         let (result, size) =
             crate::net::dp_objects::get_player_data(link.dplay(), player.id.get(), &mut data);
-        net.lobby().data_size.set(size);
+        net.lobby().vals_mut().data_size = size;
         if result == 0 {
             player.record.set_bytes(&data[..size as usize]);
         }

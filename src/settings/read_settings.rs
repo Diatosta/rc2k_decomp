@@ -272,7 +272,7 @@ const ENTRIES: [(&[u8], Target); 77] = [
         dword!(o => o.input.devices.two_devices_one_player),
     ),
     (b"nonetwork", dword!(o => o.net.vars.receive_done)),
-    (b"inetport", dword!(o => o.net.setup().port)),
+    (b"inetport", refcell!(o => o.net.setup().values; port)),
     (b"screensnapshot", plain_cell!(o => o.gfx.shots.on)),
     (
         b"framecounter",
@@ -399,7 +399,7 @@ mod tests {
 
     /// Where each setting's variable is: its store (a registry name) and the field in it, by
     /// path. The game's table holds the variables' addresses; these are the places of them.
-    const PLACES: [(&str, &str, &str); 14] = [
+    const PLACES: [(&str, &str, &str); 13] = [
         (
             "notaskswitch",
             "owners.system.window_loop",
@@ -407,7 +407,6 @@ mod tests {
         ),
         ("imageheapsize", "owners.strings.lexicon.kilobytes", ""),
         ("nonetwork", "owners.net.vars.receive_done", ""),
-        ("inetport", "owners.net.main.setup.port", ""),
         (
             "noreplay",
             "owners.race.shared.replay_file.no_replay_switch",

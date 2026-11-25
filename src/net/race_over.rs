@@ -12,6 +12,6 @@ pub fn race_over(net: &Net, time: u32) -> Result<(), Refused> {
         r.set_total(total);
     });
     net.vars.own.set_state(net.vars.own.state().raced());
-    net.lobby().after_race.set(1);
+    net.lobby().vals_mut().after_race = 1;
     crate::net::list_players::refresh_players(net)
 }

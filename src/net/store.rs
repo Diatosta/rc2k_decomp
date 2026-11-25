@@ -23,8 +23,10 @@
 //! - Game thread only (`LobbyVars`): `mode`, `sequence`, `first_host`, `send_buffer`,
 //!   `show_gaps`, `data_size`, `racing`, `after_race`, `sync_clock`.
 
+use std::cell::{Ref, RefCell, RefMut};
+
 use crate::memory::plain_buffer::PlainBuffer;
-use crate::memory::session::{Byte, Bytes, Dword, Flag, PlainByte, PlainDword, Word, with_runs};
+use crate::memory::session::{Byte, Bytes, Dword, Flag, Word, with_runs};
 use crate::net::shared_bytes::SharedBytes;
 use rc2k_core::net::inbox::Inbox;
 use rc2k_core::net::players::State;
@@ -395,22 +397,41 @@ impl SessionDesc {
 pub struct Editing {
     /// The text of the item edited (none: nothing is edited).
     pub edit_text: crate::net::begin_edit::EditedTextCell,
-    /// The item edited (-1: none).
-    pub edited: PlainDword,
-    /// The widest the edited text may be.
-    pub edit_width: PlainDword,
+    /// The item edited and the widest the text may be (`EditValues`).
+    pub values: RefCell<EditValues>,
     /// The font the edited text is measured with.
     pub edit_font: crate::gfx::typefaces::FontCell,
     /// The edited text as it was before the edit, put back by Escape.
     pub text_before_edit: PlainBuffer<64>,
 }
 
+/// What a text edit keeps as plain values.
+#[derive(Clone, rc2k_derive::PlainRecord)]
+pub struct EditValues {
+    /// The item edited (-1: none).
+    pub edited: u32,
+    /// The widest the edited text may be.
+    pub edit_width: u32,
+}
+
 impl Editing {
+    /// The edit's values, to read: no write borrow may be held.
+    pub fn vals(&self) -> Ref<'_, EditValues> {
+        self.values.borrow()
+    }
+
+    /// The edit's values, to write: no other borrow may be held.
+    pub fn vals_mut(&self) -> RefMut<'_, EditValues> {
+        self.values.borrow_mut()
+    }
+
     pub const fn new() -> Self {
         Self {
             edit_text: crate::net::begin_edit::EditedTextCell::new(),
-            edited: PlainDword::new(0),
-            edit_width: PlainDword::new(0),
+            values: RefCell::new(EditValues {
+                edited: 0,
+                edit_width: 0,
+            }),
             // 0 in the image: the first font's number; read only once an edit has set it.
             edit_font: crate::gfx::typefaces::FontCell::new(
                 crate::gfx::typefaces::FontId::numbered(0),
@@ -442,14 +463,33 @@ impl SettingsScreen {
 
 /// The sessions list screen's state, the game thread's.
 pub struct SessionsScreen {
+    /// The sessions' plain values (`SessionsValues`).
+    pub values: RefCell<SessionsValues>,
+}
+
+/// The sessions list's plain values.
+#[derive(Clone, rc2k_derive::PlainRecord)]
+pub struct SessionsValues {
     /// The time of the sessions' last listing.
-    pub listed_at: PlainDword,
+    pub listed_at: u32,
+}
+
+impl SessionsScreen {
+    /// The values, to read: no write borrow may be held.
+    pub fn vals(&self) -> Ref<'_, SessionsValues> {
+        self.values.borrow()
+    }
+
+    /// The values, to write: no other borrow may be held.
+    pub fn vals_mut(&self) -> RefMut<'_, SessionsValues> {
+        self.values.borrow_mut()
+    }
 }
 
 impl SessionsScreen {
     pub const fn new() -> Self {
         Self {
-            listed_at: PlainDword::new(0),
+            values: RefCell::new(SessionsValues { listed_at: 0 }),
         }
     }
 }
@@ -461,29 +501,48 @@ pub struct SetupVars {
     pub player_name: PlainBuffer<32>,
     /// The machine's name (kept in `var\ral.dat`).
     pub machine_name: PlainBuffer<64>,
-    /// The most players a hosted session takes (kept).
-    pub most_players: PlainDword,
     /// The four values of the game's own in a hosted session's description: a fixed mark
     /// (the second's bit 0 says the session is this game's). Nobody types them and nothing
     /// compares them as a password.
     pub session_user_values: PlainBuffer<16>,
     /// The host's address (TCP/IP), kept.
     pub host_address: PlainBuffer<64>,
-    /// The TCP/IP port (the `inetport` setting, kept).
-    pub port: PlainDword,
+    /// The most players a hosted session takes and the TCP/IP port (`SetupValues`).
+    pub values: RefCell<SetupValues>,
     /// The saved connection's GUID (kept).
     pub saved_connection: PlainBuffer<16>,
 }
 
+/// This machine's kept network settings.
+#[derive(Clone, rc2k_derive::PlainRecord)]
+pub struct SetupValues {
+    /// The most players a hosted session takes (kept).
+    pub most_players: u32,
+    /// The TCP/IP port (the `inetport` setting, kept).
+    pub port: u32,
+}
+
 impl SetupVars {
+    /// The kept settings, to read: no write borrow may be held.
+    pub fn vals(&self) -> Ref<'_, SetupValues> {
+        self.values.borrow()
+    }
+
+    /// The kept settings, to write: no other borrow may be held.
+    pub fn vals_mut(&self) -> RefMut<'_, SetupValues> {
+        self.values.borrow_mut()
+    }
+
     pub const fn new() -> Self {
         Self {
             player_name: PlainBuffer::new([0; 32]),
             machine_name: PlainBuffer::new([0; 64]),
-            most_players: PlainDword::new(0x8),
             session_user_values: PlainBuffer::new(with_runs::<16>(&[(0, b"\x17\x00\x00\x00\x01")])),
             host_address: PlainBuffer::new([0; 64]),
-            port: PlainDword::new(0),
+            values: RefCell::new(SetupValues {
+                most_players: 0x8,
+                port: 0,
+            }),
             saved_connection: PlainBuffer::new([0; 16]),
         }
     }
@@ -491,20 +550,39 @@ impl SetupVars {
 
 /// The address being built for a connection, the game thread's.
 pub struct AddressVars {
+    /// The address being built's plain values (`AddressValues`).
+    pub values: RefCell<AddressValues>,
+}
+
+/// The address being built's plain values.
+#[derive(Clone, rc2k_derive::PlainRecord)]
+pub struct AddressValues {
     /// The address elements added.
-    pub elements: PlainDword,
+    pub elements: u32,
     /// The compound address (0: it is kept in `net::link::Link`'s tables).
-    pub address: PlainDword,
+    pub address: u32,
     /// The compound address's size.
-    pub address_size: PlainDword,
+    pub address_size: u32,
 }
 
 impl AddressVars {
+    /// The values, to read: no write borrow may be held.
+    pub fn vals(&self) -> Ref<'_, AddressValues> {
+        self.values.borrow()
+    }
+
+    /// The values, to write: no other borrow may be held.
+    pub fn vals_mut(&self) -> RefMut<'_, AddressValues> {
+        self.values.borrow_mut()
+    }
+
     pub const fn new() -> Self {
         Self {
-            elements: PlainDword::new(0),
-            address: PlainDword::new(0),
-            address_size: PlainDword::new(0),
+            values: RefCell::new(AddressValues {
+                elements: 0,
+                address: 0,
+                address_size: 0,
+            }),
         }
     }
 }
@@ -516,7 +594,7 @@ pub struct JoinedVars {
     /// Its name.
     pub joined_name: PlainBuffer<64>,
     /// Its most players.
-    pub joined_most: PlainDword,
+    pub joined_most: RefCell<u32>,
     /// Its description's four values of the game's own (the host's mark).
     pub joined_user_values: PlainBuffer<16>,
 }
@@ -526,7 +604,7 @@ impl JoinedVars {
         Self {
             joined: PlainBuffer::new([0; 16]),
             joined_name: PlainBuffer::new([0; 64]),
-            joined_most: PlainDword::new(0),
+            joined_most: RefCell::new(0),
             joined_user_values: PlainBuffer::new([0; 16]),
         }
     }
@@ -538,33 +616,49 @@ pub struct LobbyScreen {
     pub edit: Editing,
     /// What this player types into the chat.
     pub chat_input: PlainBuffer<64>,
-    /// The time of the players' last listing.
-    pub listed_at: PlainDword,
-    /// The lobby's car item can be chosen.
-    pub car_item: PlainDword,
-    /// 0 the settings, 1 host, 2 join, 3 lobby.
-    pub mode: PlainDword,
-    /// The first player not the host.
-    pub first_host: PlainDword,
     /// The message being sent.
     pub send_buffer: PlainBuffer<256>,
+    /// The lobby's plain values (`LobbyValues`).
+    pub values: RefCell<LobbyValues>,
+}
+
+/// The lobby screen's plain values.
+#[derive(Clone, rc2k_derive::PlainRecord)]
+pub struct LobbyValues {
+    /// The time of the players' last listing.
+    pub listed_at: u32,
+    /// The lobby's car item can be chosen.
+    pub car_item: u32,
+    /// 0 the settings, 1 host, 2 join, 3 lobby.
+    pub mode: u32,
+    /// The first player not the host.
+    pub first_host: u32,
     /// Times shown as gaps.
-    pub show_gaps: PlainDword,
+    pub show_gaps: u32,
     /// The size of the player data listed.
-    pub data_size: PlainDword,
+    pub data_size: u32,
     /// Back in the lobby after a race.
-    pub after_race: PlainDword,
+    pub after_race: u32,
     /// The players are not listed again.
-    pub racing: PlainDword,
+    pub racing: u32,
     /// The time of the last sync message.
-    pub sync_clock: PlainDword,
+    pub sync_clock: u32,
     /// The sequence byte of the messages sent.
-    pub sequence: PlainByte,
+    pub sequence: u8,
     /// 1 when the last network race's replay is kept and can be saved from the lobby.
-    pub replay_kept: PlainByte,
-    /// Two bytes that fill the record's last dword (`Cells` takes no padding); nothing
-    /// reads or writes them.
-    pub _pad_cells: PlainBuffer<2>,
+    pub replay_kept: u8,
+}
+
+impl LobbyScreen {
+    /// The values, to read: no write borrow may be held.
+    pub fn vals(&self) -> Ref<'_, LobbyValues> {
+        self.values.borrow()
+    }
+
+    /// The values, to write: no other borrow may be held.
+    pub fn vals_mut(&self) -> RefMut<'_, LobbyValues> {
+        self.values.borrow_mut()
+    }
 }
 
 impl LobbyScreen {
@@ -572,19 +666,20 @@ impl LobbyScreen {
         Self {
             edit: Editing::new(),
             chat_input: PlainBuffer::new([0; 64]),
-            listed_at: PlainDword::new(0),
-            car_item: PlainDword::new(0x1),
-            mode: PlainDword::new(0x3),
-            first_host: PlainDword::new(0),
             send_buffer: PlainBuffer::new([0; 256]),
-            show_gaps: PlainDword::new(0),
-            data_size: PlainDword::new(0),
-            after_race: PlainDword::new(0),
-            racing: PlainDword::new(0),
-            sync_clock: PlainDword::new(0),
-            sequence: PlainByte::new(128),
-            replay_kept: PlainByte::new(0),
-            _pad_cells: PlainBuffer::new([0; 2]),
+            values: RefCell::new(LobbyValues {
+                listed_at: 0,
+                car_item: 0x1,
+                mode: 0x3,
+                first_host: 0,
+                show_gaps: 0,
+                data_size: 0,
+                after_race: 0,
+                racing: 0,
+                sync_clock: 0,
+                sequence: 128,
+                replay_kept: 0,
+            }),
         }
     }
 }
@@ -760,32 +855,51 @@ impl NetShared {
 
 /// `net::draw_button`'s arguments and measurements, the game thread's.
 pub struct Button {
+    /// The values (`ButtonValues`).
+    pub values: RefCell<ButtonValues>,
+}
+
+/// `net::draw_button`'s arguments and measurements.
+#[derive(Clone, rc2k_derive::PlainRecord)]
+pub struct ButtonValues {
     /// `net::draw_button`'s string.
-    pub text: PlainDword,
+    pub text: u32,
     /// Its flags.
-    pub flags: PlainDword,
+    pub flags: u32,
     /// Its x.
-    pub x: PlainDword,
+    pub x: u32,
     /// Its y.
-    pub y: PlainDword,
+    pub y: u32,
     /// Its width.
-    pub width: PlainDword,
+    pub width: u32,
     /// Its frame's tiles.
-    pub tiles: PlainDword,
+    pub tiles: u32,
     /// Its item.
-    pub item: PlainDword,
+    pub item: u32,
 }
 
 impl Button {
+    /// The values, to read: no write borrow may be held.
+    pub fn vals(&self) -> Ref<'_, ButtonValues> {
+        self.values.borrow()
+    }
+
+    /// The values, to write: no other borrow may be held.
+    pub fn vals_mut(&self) -> RefMut<'_, ButtonValues> {
+        self.values.borrow_mut()
+    }
+
     pub const fn new() -> Self {
         Button {
-            text: PlainDword::new(0),
-            flags: PlainDword::new(0),
-            x: PlainDword::new(0),
-            y: PlainDword::new(0),
-            width: PlainDword::new(0),
-            tiles: PlainDword::new(0),
-            item: PlainDword::new(0),
+            values: RefCell::new(ButtonValues {
+                text: 0,
+                flags: 0,
+                x: 0,
+                y: 0,
+                width: 0,
+                tiles: 0,
+                item: 0,
+            }),
         }
     }
 }

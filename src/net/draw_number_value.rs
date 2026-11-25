@@ -16,7 +16,7 @@ pub(super) fn draw_number_value(
 ) -> Result<u32, Refused> {
     let net = o.net;
     // The logic is in `rc2k_core::net::screens` (`number_value`, `Number`, `NOTHING`).
-    let shown = screens::number_value(item == net.settings().edit.edited.get(), number);
+    let shown = screens::number_value(item == net.settings().edit.vals().edited, number);
     let text = if shown == Number::Typed {
         crate::memory::place::BytePlace::from(&net.settings().most_players_text)
             .text("a setting's text")?

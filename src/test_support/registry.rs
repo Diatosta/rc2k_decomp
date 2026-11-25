@@ -525,14 +525,6 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
         listed!("owners.net.vars.sync_first", &o.net.vars.sync_first,),
         listed!("owners.net.vars.synced", &o.net.vars.synced,),
         listed!(
-            "owners.net.main.settings.edit.edited",
-            on_game(&o.net.main.get().settings.edit.edited),
-        ),
-        listed!(
-            "owners.net.main.settings.edit.edit_width",
-            on_game(&o.net.main.get().settings.edit.edit_width),
-        ),
-        listed!(
             "owners.net.main.settings.edit.text_before_edit",
             on_buffer(&o.net.main.get().settings.edit.text_before_edit),
         ),
@@ -545,20 +537,12 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
             on_buffer(&o.net.main.get().settings.saved_name),
         ),
         listed!(
-            "owners.net.main.sessions.listed_at",
-            on_game(&o.net.main.get().sessions.listed_at),
-        ),
-        listed!(
             "owners.net.main.setup.player_name",
             on_buffer(&o.net.main.get().setup.player_name),
         ),
         listed!(
             "owners.net.main.setup.machine_name",
             on_buffer(&o.net.main.get().setup.machine_name),
-        ),
-        listed!(
-            "owners.net.main.setup.most_players",
-            on_game(&o.net.main.get().setup.most_players),
         ),
         listed!(
             "owners.net.main.setup.session_user_values",
@@ -569,24 +553,8 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
             on_buffer(&o.net.main.get().setup.host_address),
         ),
         listed!(
-            "owners.net.main.setup.port",
-            on_game(&o.net.main.get().setup.port),
-        ),
-        listed!(
             "owners.net.main.setup.saved_connection",
             on_buffer(&o.net.main.get().setup.saved_connection),
-        ),
-        listed!(
-            "owners.net.main.address.elements",
-            on_game(&o.net.main.get().address.elements),
-        ),
-        listed!(
-            "owners.net.main.address.address",
-            on_game(&o.net.main.get().address.address),
-        ),
-        listed!(
-            "owners.net.main.address.address_size",
-            on_game(&o.net.main.get().address.address_size),
         ),
         listed!(
             "owners.net.main.joined.joined",
@@ -597,20 +565,8 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
             on_buffer(&o.net.main.get().joined.joined_name),
         ),
         listed!(
-            "owners.net.main.joined.joined_most",
-            on_game(&o.net.main.get().joined.joined_most),
-        ),
-        listed!(
             "owners.net.main.joined.joined_user_values",
             on_buffer(&o.net.main.get().joined.joined_user_values),
-        ),
-        listed!(
-            "owners.net.main.lobby.edit.edited",
-            on_game(&o.net.main.get().lobby.edit.edited),
-        ),
-        listed!(
-            "owners.net.main.lobby.edit.edit_width",
-            on_game(&o.net.main.get().lobby.edit.edit_width),
         ),
         listed!(
             "owners.net.main.lobby.edit.text_before_edit",
@@ -621,73 +577,38 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
             on_buffer(&o.net.main.get().lobby.chat_input),
         ),
         listed!(
-            "owners.net.main.lobby.listed_at",
-            on_game(&o.net.main.get().lobby.listed_at),
-        ),
-        listed!(
-            "owners.net.main.lobby.car_item",
-            on_game(&o.net.main.get().lobby.car_item),
-        ),
-        listed!(
-            "owners.net.main.lobby.mode",
-            on_game(&o.net.main.get().lobby.mode),
-        ),
-        listed!(
-            "owners.net.main.lobby.first_host",
-            on_game(&o.net.main.get().lobby.first_host),
-        ),
-        listed!(
             "owners.net.main.lobby.send_buffer",
             on_buffer(&o.net.main.get().lobby.send_buffer),
         ),
         listed!(
-            "owners.net.main.lobby.show_gaps",
-            on_game(&o.net.main.get().lobby.show_gaps),
+            "owners.net.main.settings.edit",
+            on_plain(&o.net.main.get().settings.edit.values),
         ),
         listed!(
-            "owners.net.main.lobby.data_size",
-            on_game(&o.net.main.get().lobby.data_size),
+            "owners.net.main.lobby.edit",
+            on_plain(&o.net.main.get().lobby.edit.values),
         ),
         listed!(
-            "owners.net.main.lobby.after_race",
-            on_game(&o.net.main.get().lobby.after_race),
+            "owners.net.main.sessions",
+            on_plain(&o.net.main.get().sessions.values),
         ),
         listed!(
-            "owners.net.main.lobby.racing",
-            on_game(&o.net.main.get().lobby.racing),
+            "owners.net.main.setup",
+            on_plain(&o.net.main.get().setup.values),
         ),
         listed!(
-            "owners.net.main.lobby.sync_clock",
-            on_game(&o.net.main.get().lobby.sync_clock),
+            "owners.net.main.address",
+            on_plain(&o.net.main.get().address.values),
         ),
         listed!(
-            "owners.net.main.lobby.sequence",
-            on_game(&o.net.main.get().lobby.sequence),
+            "owners.net.main.joined.joined_most",
+            on_plain(&o.net.main.get().joined.joined_most),
         ),
         listed!(
-            "owners.net.main.lobby.replay_kept",
-            on_game(&o.net.main.get().lobby.replay_kept),
+            "owners.net.main.lobby",
+            on_plain(&o.net.main.get().lobby.values),
         ),
-        listed!(
-            "owners.net.main.lobby._pad_cells",
-            on_buffer(&o.net.main.get().lobby._pad_cells),
-        ),
-        listed!("owners.net.button.text", on_game(&o.net.button.get().text),),
-        listed!(
-            "owners.net.button.flags",
-            on_game(&o.net.button.get().flags),
-        ),
-        listed!("owners.net.button.x", on_game(&o.net.button.get().x),),
-        listed!("owners.net.button.y", on_game(&o.net.button.get().y),),
-        listed!(
-            "owners.net.button.width",
-            on_game(&o.net.button.get().width),
-        ),
-        listed!(
-            "owners.net.button.tiles",
-            on_game(&o.net.button.get().tiles),
-        ),
-        listed!("owners.net.button.item", on_game(&o.net.button.get().item),),
+        listed!("owners.net.button", on_plain(&o.net.button.get().values),),
         listed!(
             "owners.saves.save_games.kept_a",
             on_game(&o.saves.save_games.kept_a),

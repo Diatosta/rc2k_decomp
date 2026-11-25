@@ -40,10 +40,10 @@ fn a_message_is_sent_as_its_sequence_byte_and_its_bytes() {
     assert_eq!(sent(&net, 4), [0x81, b'a', b'b', b'c']);
     assert!(send_message(&net, &[0x22, b'h']).is_ok());
     assert_eq!(sent(&net, 3), [0x82, 0x22, b'h']);
-    net.lobby().sequence.set(0xFF);
+    net.lobby().vals_mut().sequence = 0xFF;
     assert!(send_message(&net, &[7]).is_ok());
     assert_eq!(sent(&net, 2), [0x80, 7]);
-    assert_eq!(net.lobby().sequence.get(), 0x80);
+    assert_eq!(net.lobby().vals().sequence, 0x80);
     assert!(send_message(&net, &[9; 0x100]).is_err());
     assert_eq!(sent(&net, 2), [0x80, 7]);
     assert!(send_message(&net, &[9; 0xFF]).is_ok());
@@ -260,9 +260,9 @@ fn the_options_network_fields_have_their_bytes() {
     let read: Vec<Vec<u8>> = ours.iter().map(|p| p.read().unwrap()).collect();
     let (name, players, host, port, guid) = (
         net.setup().machine_name.read(),
-        net.setup().most_players.get(),
+        net.setup().vals().most_players,
         net.setup().host_address.read(),
-        net.setup().port.get(),
+        net.setup().vals().port,
         net.setup().saved_connection.read(),
     );
     for (piece, bytes) in ours.iter().zip(&before) {
