@@ -12,7 +12,7 @@ pub fn maybe_compile_lexicon(
     strings: &crate::strings::owner::Strings,
     scratch: &crate::files::scratch::Scratch,
 ) -> Result<(), Refused> {
-    let level = strings.lexicon.recompile_level.get();
+    let level = strings.settings().recompile_level;
     if rc2k_core::strings::lexicon::recompile_wanted(level, plus_key) {
         compile_lexicon(strings, scratch)?;
     }

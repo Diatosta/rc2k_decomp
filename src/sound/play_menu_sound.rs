@@ -30,11 +30,11 @@ pub fn play_menu_sound(
     let Some((next, pick)) = menu_sound(
         sound,
         tick_count(picture_clock),
-        sounds.menu.next_sound_time.get().get(),
+        *sounds.menu.next_sound_time.get().borrow(),
     ) else {
         return;
     };
-    sounds.menu.next_sound_time.get().set(next);
+    *sounds.menu.next_sound_time.get().borrow_mut() = next;
     let Some((sound, volume)) = pick else {
         return;
     };

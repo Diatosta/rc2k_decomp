@@ -4,7 +4,7 @@
 /// Whether the hours are always written (the setting is 1). The network's lobby sets it for a
 /// while.
 pub fn show_hours(strings: &crate::strings::owner::Strings) -> bool {
-    strings.text.show_hours.get() == 1
+    strings.settings().show_hours == 1
 }
 
 pub fn append_time(hundredths: u32, show_hours: bool) -> Vec<u8> {

@@ -104,6 +104,27 @@ macro_rules! plain {
     };
 }
 
+/// `refcell!(o => o.owner.store; field)`: a field of a plain record held in a `RefCell` as a
+/// `Target` (each borrow lasts the one statement).
+macro_rules! refcell {
+    ($o:ident => $store:expr; $($field:tt)+) => {
+        Target::Plain {
+            get: {
+                fn get($o: Owners<'static>) -> u32 {
+                    $store.borrow().$($field)+
+                }
+                get
+            },
+            set: {
+                fn set($o: Owners<'static>, number: u32) {
+                    $store.borrow_mut().$($field)+ = number;
+                }
+                set
+            },
+        }
+    };
+}
+
 /// `work_dword!(o => field)`: a field of the race's work variables as a `Target`.
 macro_rules! work_dword {
     ($o:ident => $($field:tt)+) => {
@@ -216,7 +237,10 @@ const ENTRIES: [(&[u8], Target); 77] = [
         b"force3dfogging",
         plain_cell!(o => o.gfx.d3d.cards.get().force_fogging),
     ),
-    (b"textflashmode", dword!(o => o.strings.text.blend_mode)),
+    (
+        b"textflashmode",
+        refcell!(o => o.strings.settings; blend_mode),
+    ),
     (
         b"videomodemain",
         plain_cell!(o => o.gfx.display.mode.menu_mode),
@@ -324,7 +348,7 @@ const ENTRIES: [(&[u8], Target); 77] = [
     (b"patchgripgravel", work_dword!(o => patches[12])),
     (
         b"lexcontrol",
-        dword!(o => o.strings.lexicon.recompile_level),
+        refcell!(o => o.strings.settings; recompile_level),
     ),
     (
         b"sparksmode",
@@ -372,14 +396,13 @@ mod tests {
 
     /// Where each setting's variable is: its store (a registry name) and the field in it, by
     /// path. The game's table holds the variables' addresses; these are the places of them.
-    const PLACES: [(&str, &str, &str); 17] = [
+    const PLACES: [(&str, &str, &str); 15] = [
         (
             "notaskswitch",
             "owners.system.window_loop",
             ".no_task_switch",
         ),
         ("imageheapsize", "owners.strings.lexicon.kilobytes", ""),
-        ("textflashmode", "owners.strings.text.blend_mode", ""),
         ("nopngdecode", "owners.gfx.png.setting", ""),
         ("nonetwork", "owners.net.vars.receive_done", ""),
         ("inetport", "owners.net.main.setup.port", ""),
@@ -420,7 +443,6 @@ mod tests {
             "owners.race.replay.viewer_panel.untyped_tail",
             "",
         ),
-        ("lexcontrol", "owners.strings.lexicon.recompile_level", ""),
         ("sparksmode", "owners.menus.screens.event", ".sparks_mode"),
     ];
 

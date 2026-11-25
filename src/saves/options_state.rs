@@ -420,10 +420,10 @@ fn pieces_of(o: Owners<'static>) -> [Field<'static>; 69] {
             get: Box::new(|| race.shared.tyre_change().record),
             set: Box::new(|time| race.shared.tyre_change_mut().record = time),
         },
-        Field::Dword(&saves.files.options_kept[0]),                                   // four dwords nothing else reads
-        Field::Dword(&saves.files.options_kept[1]),
-        Field::Dword(&saves.files.options_kept[2]),
-        Field::Dword(&saves.files.options_kept[3]),
+        Field::Value { get: Box::new(|| saves.files.options_kept.borrow()[0]), set: Box::new(|v| saves.files.options_kept.borrow_mut()[0] = v) },                                   // four dwords nothing else reads
+        Field::Value { get: Box::new(|| saves.files.options_kept.borrow()[1]), set: Box::new(|v| saves.files.options_kept.borrow_mut()[1] = v) },
+        Field::Value { get: Box::new(|| saves.files.options_kept.borrow()[2]), set: Box::new(|v| saves.files.options_kept.borrow_mut()[2] = v) },
+        Field::Value { get: Box::new(|| saves.files.options_kept.borrow()[3]), set: Box::new(|v| saves.files.options_kept.borrow_mut()[3] = v) },
         Field::Player(&menus.play.slots.records[0]),                 // the four players' records
         Field::Player(&menus.play.slots.records[1]),
         Field::Player(&menus.play.slots.records[2]),

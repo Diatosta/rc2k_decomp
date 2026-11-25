@@ -27,7 +27,7 @@ pub fn blend_font(
     b: impl Into<FontRef>,
 ) -> Result<(), BadInput> {
     let (a, b) = (a.into(), b.into());
-    let mode: u32 = strings.text.blend_mode.get();
+    let mode: u32 = strings.settings().blend_mode;
     let (from_a, t) = rc2k_core::strings::text::pulse(time, half_pulse, mode == 2);
     let (from, to) = if from_a { (a, b) } else { (b, a) };
     // The palettes are read after the copy, so if the second font is the blended font itself, its

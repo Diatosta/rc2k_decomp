@@ -3,7 +3,7 @@
 
 use std::cell::RefCell;
 
-use crate::memory::session::{GameThread, PlainDword};
+use crate::memory::session::GameThread;
 use crate::sound::sets_store::{
     CueLists, MenuSounds, SoundKinds, SoundRequest, SoundSets, SpotVoices, SurfaceSets,
 };
@@ -33,8 +33,8 @@ pub struct RaceSoundState {
     pub surface_sets: GameThread<SurfaceSets>,
     pub spot_voices: GameThread<SpotVoices>,
     pub car_stream: GameThread<RefCell<CarStream>>,
-    /// 1 at start; the race's sounds switched.
-    pub sounds_on: GameThread<PlainDword>,
+    /// Whether the race's sounds are on: true from the start, and nothing switches it.
+    pub sounds_on: bool,
 }
 
 impl RaceSoundState {
@@ -53,7 +53,7 @@ impl RaceSoundState {
             surface_sets: GameThread::new(SurfaceSets::new()),
             spot_voices: GameThread::new(SpotVoices::new()),
             car_stream: GameThread::new(RefCell::new(CarStream::new())),
-            sounds_on: GameThread::new(PlainDword::new(1)),
+            sounds_on: true,
         }
     }
 
@@ -73,14 +73,14 @@ impl RaceSoundState {
 /// thread reads them).
 pub struct MenuSoundState {
     /// The clock the next menu sound may be heard at.
-    pub next_sound_time: GameThread<PlainDword>,
+    pub next_sound_time: GameThread<RefCell<u32>>,
     pub options: SoundOptions,
 }
 
 impl MenuSoundState {
     pub const fn new() -> Self {
         MenuSoundState {
-            next_sound_time: GameThread::new(PlainDword::new(0)),
+            next_sound_time: GameThread::new(RefCell::new(0)),
             options: SoundOptions::new(),
         }
     }

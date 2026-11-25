@@ -453,10 +453,7 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
             "owners.race.shared.random.state",
             &o.race.shared.random.state
         ),
-        listed!(
-            "owners.strings.text.show_hours",
-            on_game(&o.strings.text.show_hours),
-        ),
+        listed!("owners.strings.settings", on_plain(&o.strings.settings)),
         listed!(
             "owners.strings.text.buffer",
             on_buffer(&o.strings.text.buffer.text),
@@ -464,10 +461,6 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
         listed!(
             "owners.strings.text.seal_text",
             on_buffer(&o.strings.text.seal_text),
-        ),
-        listed!(
-            "owners.strings.lexicon.recompile_level",
-            on_game(&o.strings.lexicon.recompile_level),
         ),
         listed!(
             "owners.strings.language.locale",
@@ -487,10 +480,6 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
             on_buffer(&o.strings.lexicon.empty_message),
         ),
         listed!(
-            "owners.strings.language.units",
-            on_game(&o.strings.language.units)
-        ),
-        listed!(
             "owners.strings.lexicon.work",
             on_buffer(&o.strings.lexicon.work),
         ),
@@ -508,10 +497,6 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
         listed!(
             "owners.gfx.fonts.blended_palette",
             on_game(&o.gfx.fonts.blended_palette),
-        ),
-        listed!(
-            "owners.strings.text.blend_mode",
-            on_game(&o.strings.text.blend_mode),
         ),
         listed!("files.state.PATHS", &crate::files::state::PATHS),
         listed!("fatal.state.CODE", &crate::fatal::state::CODE),
@@ -766,7 +751,7 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
         listed!("owners.system.clocks", on_game(o.system.clocks()),),
         listed!(
             "owners.saves.files.options_kept",
-            on_game(&o.saves.files.options_kept),
+            on_plain(&o.saves.files.options_kept),
         ),
         listed!(
             "owners.input.keyboard.silent_keys",
@@ -790,11 +775,11 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
         ),
         listed!(
             "owners.sound.menu.next_sound_time",
-            on_game(o.sound.menu.next_sound_time.get()),
+            on_plain(o.sound.menu.next_sound_time.get()),
         ),
         listed!(
             "owners.sound.race.sounds_on",
-            on_game(o.sound.race.sounds_on.get()),
+            on_plain_fixed(&o.sound.race.sounds_on),
         ),
         listed!(
             "owners.menus.play.slots.pointers",

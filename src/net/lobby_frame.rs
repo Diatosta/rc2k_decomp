@@ -109,9 +109,7 @@ pub(super) fn lobby_frame(o: crate::owners::Owners<'static>) -> Result<(), Refus
                 o.menus,
             )?;
             x += 0x48;
-            let show_hours = &o.strings.text.show_hours;
-            let kept_hours = show_hours.get();
-            show_hours.set(1);
+            let kept_hours = std::mem::replace(&mut strings.settings_mut().show_hours, 1);
             let time = block.record.race_time();
             if time == players::NO_TIME {
                 // A player still racing shows how far through the stage it is, when that has
@@ -158,7 +156,7 @@ pub(super) fn lobby_frame(o: crate::owners::Owners<'static>) -> Result<(), Refus
                     o.gfx,
                 )
             }?;
-            show_hours.set(kept_hours);
+            strings.settings_mut().show_hours = kept_hours;
             y = y.wrapping_add(NAME_FONT.object(&o.gfx.fonts.typefaces).line_height.get());
         }
     }

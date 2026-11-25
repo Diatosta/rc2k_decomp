@@ -6,11 +6,11 @@ pub use rc2k_core::math::units::{Figure, Units};
 /// 0 = imperial, non-zero = metric. The game stores Celsius and miles. Set by the language
 /// (`load_language`) and player 1's choice (`menu::take_player1_units`, `menu::options_loop`).
 pub fn units(strings: &crate::strings::owner::Strings) -> u32 {
-    strings.language.units.get()
+    strings.settings().units
 }
 
 pub fn set_units(strings: &crate::strings::owner::Strings, units: u32) {
-    strings.language.units.set(units);
+    strings.settings_mut().units = units;
 }
 
 /// The setting as the core's `Units`; refused past 1 (the label tables have two entries).

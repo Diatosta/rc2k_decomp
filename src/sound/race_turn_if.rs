@@ -7,7 +7,7 @@ pub(super) fn race_turn_if(
     o: crate::owners::Owners<'static>,
     race: &crate::race::owner::Race,
 ) -> Result<bool, Refused> {
-    if o.sound.race.sounds_on.get().get() == 0 {
+    if !o.sound.race.sounds_on {
         return Ok(false);
     }
     crate::sound::race_turn::race_turn(o, race)?;

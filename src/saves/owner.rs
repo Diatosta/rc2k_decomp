@@ -1,8 +1,9 @@
 //! The saves' owner: the saved games' and best times' stores in one struct, handed by reference
 //! to the code that uses them.
 
+use std::cell::RefCell;
+
 use crate::memory::plain_buffer::PlainBuffer;
-use crate::memory::session::PlainDword;
 use crate::saves::best_times::BestTables;
 use crate::saves::best_times_store::{BestTimes, RallyTimes};
 use crate::saves::preview_store::SavegamePreview;
@@ -17,7 +18,7 @@ pub struct Files {
     /// Four dwords the options file keeps (the third is -1 at start; here and in
     /// `saves::save_options`); nothing else of the game reads them (a table of the developers'
     /// variables names the first). The fifth is a gap.
-    pub options_kept: [PlainDword; 5],
+    pub options_kept: RefCell<[u32; 5]>,
 }
 
 impl Files {
@@ -25,13 +26,7 @@ impl Files {
         Files {
             savegame_template: PlainBuffer::new(*b"savedata\\savegame\\svgame00\0"),
             options_path: PlainBuffer::new(*b"var\\ral.dat\0"),
-            options_kept: [
-                PlainDword::new(0),
-                PlainDword::new(0),
-                PlainDword::new(0xFFFF_FFFF),
-                PlainDword::new(0),
-                PlainDword::new(0),
-            ],
+            options_kept: RefCell::new([0, 0, 0xFFFF_FFFF, 0, 0]),
         }
     }
 }
