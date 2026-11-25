@@ -5,11 +5,11 @@ use crate::audio::own::AudioOwn;
 
 /// The property set released, and the room asked for and the room set back to 6.
 pub(super) fn release_eax(state: &AudioOwn) {
-    let object = state.eax_properties.get();
+    let object = state.vars().eax_properties;
     if object != 0 {
         crate::platform::sound::release(object);
-        state.eax_properties.set(0);
-        state.eax_room.set(6);
-        state.eax_room_set.set(6);
+        state.vars_mut().eax_properties = 0;
+        state.vars_mut().eax_room = 6;
+        state.vars_mut().eax_room_set = 6;
     }
 }

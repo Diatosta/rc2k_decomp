@@ -17,9 +17,7 @@ pub fn fill_buffer(state: &AudioOwn, v: &Voice) -> Result<bool, Refused> {
         let Ok(locked) = ds::lock(v.buffer, 0, v.length, 0) else {
             return Ok(false);
         };
-        for (cell, part) in state.locked_parts.iter().zip(locked) {
-            cell.set(part);
-        }
+        state.vars_mut().locked_parts = locked;
         // The copies from the data's start (an id: `audio::sample_data`) into the parts.
         let (first, second) = fill_copies(0, locked);
         let copies: Vec<Vec<u8>> = std::iter::once(first)

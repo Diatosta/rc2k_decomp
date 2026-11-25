@@ -7,7 +7,7 @@ use crate::errors::Refused;
 /// The setting's KB (0: one) taken on its list.
 pub(super) fn take_sample_buffer(state: &AudioOwn) {
     let size = rc2k_core::audio::levels::sample_buffer_size(state.sample_buffer_kb.get());
-    state.sample_buffer_size.set(size);
+    state.vars_mut().sample_buffer_size = size;
     // Rust's memory (`audio::sample_data`), counted as the game's block was.
     state
         .sample_data
@@ -21,14 +21,14 @@ pub(super) fn free_sample_buffer(state: &AudioOwn) -> Result<(), Refused> {
     state
         .sample_data
         .free(crate::audio::sample_data::Buffer::Work);
-    state.sample_buffer_size.set(0);
-    state.sample_buffer.set(0);
+    state.vars_mut().sample_buffer_size = 0;
+    state.vars_mut().sample_buffer = 0;
     Ok(())
 }
 
 /// The primary buffer played looping; a failure is logged.
 pub(super) fn play_primary(state: &AudioOwn) {
-    let p = state.primary_buffer.get();
+    let p = state.vars().primary_buffer;
     if p == 0 {
         return;
     }
@@ -40,7 +40,7 @@ pub(super) fn play_primary(state: &AudioOwn) {
 
 /// The primary buffer stopped.
 pub(super) fn stop_primary(state: &AudioOwn) {
-    let p = state.primary_buffer.get();
+    let p = state.vars().primary_buffer;
     if p != 0 {
         crate::platform::sound::stop(p);
     }
@@ -48,9 +48,9 @@ pub(super) fn stop_primary(state: &AudioOwn) {
 
 /// The listener released and forgotten.
 pub(super) fn release_sound_listener(state: &AudioOwn) {
-    let l = state.sound_listener.get();
+    let l = state.vars().sound_listener;
     if l != 0 {
         crate::platform::sound::release(l);
-        state.sound_listener.set(0);
+        state.vars_mut().sound_listener = 0;
     }
 }

@@ -59,14 +59,11 @@ pub fn audio_thread(inputs: AudioInputs<'_>) -> Result<(), Refused> {
     if started {
         set_mode::set_mode(audio, system, audio.state.menu_sound_mode.get())?;
         set_priority(0xF);
-        audio
-            .state
-            .audio_turn_tick
-            .set(tick_count(&system.session.picture_clock));
+        audio.state.vars_mut().audio_turn_tick = tick_count(&system.session.picture_clock);
         loop {
-            let last = audio.state.audio_turn_tick.get();
+            let last = audio.state.vars().audio_turn_tick;
             let now = tick_count(&system.session.picture_clock);
-            audio.state.audio_turn_tick.set(now);
+            audio.state.vars_mut().audio_turn_tick = now;
             // What is left of the turn's length, or less when the game's thread waits for the
             // commands it queued.
             crate::sound::queue::pause_between_turns(

@@ -19,7 +19,7 @@ pub fn set_up_primary_mixer(audio: &AudioThread, system: &System) -> Result<bool
     }
     let failed = || close_primary_mixer(audio, system).map(|_| false);
     crate::audio::sound_device::release_primary(&audio.state);
-    let ds = audio.state.direct_sound.get();
+    let ds = audio.state.vars().direct_sound;
     if crate::platform::sound::set_cooperative_level(
         ds,
         system.session.host.window.get(),
@@ -43,15 +43,16 @@ pub fn set_up_primary_mixer(audio: &AudioThread, system: &System) -> Result<bool
     audio.state.sound_mode.set(mode);
     let wave = audio.state.wave_format.get();
     let rate = wave.samples_per_second;
-    audio.state.mix_rate.set(rate);
+    audio.state.vars_mut().mix_rate = rate;
     let (most, shift) = mixer_figures(rate, wave.block_align as u32);
-    audio.state.mix_most.set(most);
-    audio.state.mix_shift.set(shift);
-    audio.state.play_cursor.set(0);
-    audio.state.write_cursor.set(most);
+    audio.state.vars_mut().mix_most = most;
+    audio.state.vars_mut().mix_shift = shift;
+    audio.state.vars_mut().play_cursor = 0;
+    audio.state.vars_mut().write_cursor = most;
     let caps = &audio.state.primary_caps;
     caps.set_u32(0, 0x14);
-    match crate::platform::sound::buffer_caps(audio.state.primary_buffer.get()) {
+    let primary = audio.state.vars().primary_buffer;
+    match crate::platform::sound::buffer_caps(primary) {
         Ok((flags, bytes)) => {
             for (n, value) in [(4, flags), (8, bytes), (0xC, 0), (0x10, 0)] {
                 caps.set_u32(n, value);
@@ -64,7 +65,7 @@ pub fn set_up_primary_mixer(audio: &AudioThread, system: &System) -> Result<bool
             return failed();
         }
     }
-    audio.state.primary_size.set(caps.get_u32(8));
+    audio.state.vars_mut().primary_size = caps.get_u32(8);
     crate::audio::clear_channels::clear_channels(audio);
     Ok(true)
 }
@@ -103,12 +104,12 @@ pub fn close_primary_mixer(audio: &AudioThread, system: &System) -> Result<bool,
     let state = &audio.state;
     crate::audio::clear_channels::clear_channels(audio);
     if !rc2k_core::audio::buffers::remakes_primary(state.sound_mode.get(), || {
-        state.direct_sound.get()
+        state.vars().direct_sound
     }) {
         return Ok(false);
     }
     crate::audio::sound_device::release_primary(state);
-    let ds = state.direct_sound.get();
+    let ds = state.vars().direct_sound;
     crate::platform::sound::set_cooperative_level(ds, system.session.host.window.get(), 3);
     Ok(!crate::audio::primary::make_primary(audio, system)?)
 }

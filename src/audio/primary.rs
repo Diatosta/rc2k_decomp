@@ -10,7 +10,7 @@ const MODE_3D: u32 = crate::audio::voices::MODE_3D;
 
 /// The first index of the volume table whose volume is at least `volume` (signed), or 0x40.
 pub fn volume_index(state: &AudioOwn, volume: i32) -> u32 {
-    let table: [i32; 0x40] = std::array::from_fn(|n| state.volume_table[n].get() as i32);
+    let table: [i32; 0x40] = std::array::from_fn(|n| state.vars().volume_table[n] as i32);
     rc2k_core::audio::samples::volume_index(volume, &table)
 }
 
@@ -18,7 +18,7 @@ pub fn volume_index(state: &AudioOwn, volume: i32) -> u32 {
 /// primary buffer or it failed.
 pub(super) fn set_primary_format(state: &AudioOwn, mode: u32, rate: u32) -> Result<bool, Refused> {
     {
-        let p = state.primary_buffer.get();
+        let p = state.vars().primary_buffer;
         if p == 0 {
             return Ok(false);
         }
@@ -36,14 +36,14 @@ pub fn open_listener(state: &AudioOwn, has_fpu: u32) -> Result<bool, Refused> {
     {
         Some(code) => code,
         None => {
-            let p = state.primary_buffer.get();
+            let p = state.vars().primary_buffer;
             match crate::platform::sound::query_interface(p, state.iid_listener.get_u32(0)) {
                 Ok(listener) => {
-                    state.sound_listener.set(listener);
+                    state.vars_mut().sound_listener = listener;
                     return Ok(true);
                 }
                 Err(r) => {
-                    state.sound_listener.set(0);
+                    state.vars_mut().sound_listener = 0;
                     r as u32
                 }
             }
@@ -66,7 +66,7 @@ pub fn make_primary(
 ) -> Result<bool, Refused> {
     use crate::audio::make_buffer::BufferDescription;
     let state = &audio.state;
-    let ds = state.direct_sound.get();
+    let ds = state.vars().direct_sound;
     if ds == 0 {
         return Ok(false);
     }
@@ -78,19 +78,15 @@ pub fn make_primary(
     });
     let description = state.buffer_description.get();
     // (Its format is 0: the device's own.)
-    state
-        .primary_buffer
-        .set(crate::platform::sound::create_sound_buffer(
-            description.flags,
-            description.bytes,
-            None,
-        ));
-    if let Ok(volume) = crate::platform::sound::volume(state.primary_buffer.get()) {
-        state.primary_volume_kept.set(volume as u32);
+    state.vars_mut().primary_buffer =
+        crate::platform::sound::create_sound_buffer(description.flags, description.bytes, None);
+    let primary = state.vars().primary_buffer;
+    if let Ok(volume) = crate::platform::sound::volume(primary) {
+        state.vars_mut().primary_volume_kept = volume as u32;
     }
     crate::audio::sound_device::set_primary_format(state, state.sound_mode.get())?;
     let (volume, stored) = master_volume(state.master_volume.get(), || {
-        volume_index(state, state.primary_volume_kept.get() as i32)
+        volume_index(state, state.vars().primary_volume_kept as i32)
     });
     if stored {
         state.master_volume.set(volume);

@@ -33,22 +33,22 @@ pub(super) fn update_voices(audio: &AudioThread) -> Result<(), Refused> {
         return Ok(());
     }
     let mut l = Lists {
-        playing: audio.state.playing_voices.get(),
-        stopping: audio.state.stopping_voices.get(),
+        playing: audio.state.vars().playing_voices,
+        stopping: audio.state.vars().stopping_voices,
         channels_used: audio.state.channels_used.get(),
         channel_count: 0,
     };
     let mut room = Room {
-        asked: audio.state.eax_room.get(),
-        set: audio.state.eax_room_set.get(),
-        commit: audio.state.commit_3d.get(),
+        asked: audio.state.vars().eax_room,
+        set: audio.state.vars().eax_room_set,
+        commit: audio.state.vars().commit_3d,
     };
     let store = |l: &Lists, room: &Room| {
-        audio.state.playing_voices.set(l.playing);
-        audio.state.stopping_voices.set(l.stopping);
+        audio.state.vars_mut().playing_voices = l.playing;
+        audio.state.vars_mut().stopping_voices = l.stopping;
         audio.state.channels_used.set(l.channels_used);
-        audio.state.eax_room_set.set(room.set);
-        audio.state.commit_3d.set(room.commit);
+        audio.state.vars_mut().eax_room_set = room.set;
+        audio.state.vars_mut().commit_3d = room.commit;
     };
     let mut pool = GamePool::new(audio);
     // No step reads what the update changes (the room's step reads the room asked).

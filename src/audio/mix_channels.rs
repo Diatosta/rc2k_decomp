@@ -9,9 +9,9 @@ pub(super) fn mix_channels_in_game(state: &AudioOwn, bytes: u32) -> Result<(), R
     mix_channels(
         state,
         bytes,
-        state.mix_shift.get(),
+        state.vars().mix_shift,
         // The first channel's id.
         1,
-        state.channel_count.get(),
+        state.vars().channel_count,
     )
 }

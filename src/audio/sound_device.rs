@@ -63,19 +63,24 @@ pub(super) fn open_sound_in_game(
 /// buffer released and forgotten.
 pub fn release_primary(state: &AudioOwn) {
     {
-        let p = state.primary_buffer.get();
+        let p = state.vars().primary_buffer;
         if p == 0 {
             return;
         }
         stop_primary(state);
         use rc2k_core::audio::device::{NO_KEPT_VOLUME, kept_volume};
-        if let Some(volume) = kept_volume(state.primary_volume_kept.get()) {
-            crate::platform::sound::set_volume(state.primary_buffer.get(), volume as i32);
-            state.primary_volume_kept.set(NO_KEPT_VOLUME);
+        // (The kept volume is read first: a borrow in the condition would live through the block.)
+        let (kept, buffer) = {
+            let vars = state.vars();
+            (vars.primary_volume_kept, vars.primary_buffer)
+        };
+        if let Some(volume) = kept_volume(kept) {
+            crate::platform::sound::set_volume(buffer, volume as i32);
+            state.vars_mut().primary_volume_kept = NO_KEPT_VOLUME;
         }
         release_listener(state);
-        crate::platform::sound::release(state.primary_buffer.get());
-        state.primary_buffer.set(0);
+        crate::platform::sound::release(state.vars().primary_buffer);
+        state.vars_mut().primary_buffer = 0;
     }
 }
 
@@ -84,7 +89,7 @@ pub fn release_primary(state: &AudioOwn) {
 pub fn read_caps(state: &AudioOwn) -> Result<bool, Refused> {
     let caps = &state.sound_caps;
     {
-        let ds = state.direct_sound.get();
+        let ds = state.vars().direct_sound;
         if ds == 0 {
             return Err(BadInput("no DirectSound to ask (the original calls through 0)").into());
         }
@@ -126,12 +131,12 @@ pub fn read_caps(state: &AudioOwn) -> Result<bool, Refused> {
 /// DirectSound's cooperative level 1 (normal), released, forgotten.
 pub(super) fn close_sound(state: &AudioOwn, system: &System) -> Result<(), Refused> {
     {
-        let ds = state.direct_sound.get();
+        let ds = state.vars().direct_sound;
         if ds != 0 {
             log_text(CLOSE_TEXT, true);
             crate::platform::sound::set_cooperative_level(ds, system.session.host.window.get(), 1);
-            crate::platform::sound::release(state.direct_sound.get());
-            state.direct_sound.set(0);
+            crate::platform::sound::release(state.vars().direct_sound);
+            state.vars_mut().direct_sound = 0;
         }
     }
     Ok(())
@@ -173,14 +178,14 @@ impl rc2k_core::audio::device::Opening for Open<'_> {
         // A failed `DirectSoundCreate` leaves its out-variable as it was.
         match (self.create)(guid) {
             Ok(device) => {
-                self.state.direct_sound.set(device);
+                self.state.vars_mut().direct_sound = device;
                 crate::platform::sound::OK
             }
             Err(r) => r,
         }
     }
     fn cooperate(&mut self) -> i32 {
-        let ds = self.state.direct_sound.get();
+        let ds = self.state.vars().direct_sound;
         crate::platform::sound::set_cooperative_level(ds, self.system.session.host.window.get(), 3)
     }
 }
@@ -209,7 +214,7 @@ pub fn open_sound(
 pub fn reopen_sound(state: &AudioOwn, system: &'static System) -> Result<bool, Refused> {
     if !rc2k_core::audio::device::needs_reopen(
         state.sound_mode.get(),
-        state.opened_sound_mode.get(),
+        state.vars().opened_sound_mode,
     ) {
         return Ok(false);
     }

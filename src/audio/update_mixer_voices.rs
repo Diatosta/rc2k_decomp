@@ -17,16 +17,16 @@ use rc2k_core::audio::voices::Lists;
 /// The lists as the mixer's turn reads them (no channel count).
 fn lists(state: &AudioOwn) -> Lists {
     Lists {
-        playing: state.playing_voices.get(),
-        stopping: state.stopping_voices.get(),
+        playing: state.vars().playing_voices,
+        stopping: state.vars().stopping_voices,
         channels_used: state.channels_used.get(),
         channel_count: 0,
     }
 }
 
 fn store(state: &AudioOwn, l: &Lists) {
-    state.playing_voices.set(l.playing);
-    state.stopping_voices.set(l.stopping);
+    state.vars_mut().playing_voices = l.playing;
+    state.vars_mut().stopping_voices = l.stopping;
     state.channels_used.set(l.channels_used);
 }
 
@@ -34,7 +34,7 @@ fn store(state: &AudioOwn, l: &Lists) {
 pub(super) fn update_mixer_voices(audio: &AudioThread) -> Result<(), Refused> {
     let state = &audio.state;
     use rc2k_core::audio::mixer_voices::{after_mix, before_mix};
-    let rate = state.mix_rate.get();
+    let rate = state.vars().mix_rate;
     let mode = state.sound_mode.get();
     let mut pool = GamePool::new(audio);
     let mut l = lists(state);

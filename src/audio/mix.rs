@@ -5,42 +5,38 @@
 
 use crate::audio::own::AudioOwn;
 use crate::errors::Refused;
-use crate::memory::session::PlainDword;
 
 /// True for no failure.
 pub fn mix(state: &AudioOwn) -> Result<bool, Refused> {
     use crate::platform::sound as ds;
     {
-        let primary = state.primary_buffer.get();
-        let old = state.play_cursor.get();
+        let primary = state.vars().primary_buffer;
+        let old = state.vars().play_cursor;
         match ds::current_position(primary) {
-            Ok((play, _)) => state.play_cursor.set(play),
+            Ok((play, _)) => state.vars_mut().play_cursor = play,
             Err(_) => return Ok(false),
         }
         use rc2k_core::audio::streams::{cursor_moved, round};
-        let size = state.primary_size.get();
+        let size = state.vars().primary_size;
         let Some((bytes, write_at)) =
-            cursor_moved(old, state.play_cursor.get(), size, state.mix_most.get())
+            cursor_moved(old, state.vars().play_cursor, size, state.vars().mix_most)
         else {
             return Ok(true);
         };
         if let Some(at) = write_at {
-            state.write_cursor.set(at);
+            state.vars_mut().write_cursor = at;
         }
         crate::audio::mix_channels::mix_channels_in_game(state, bytes)?;
-        match ds::lock(primary, state.write_cursor.get(), bytes, 0) {
+        let write_cursor = state.vars().write_cursor;
+        match ds::lock(primary, write_cursor, bytes, 0) {
             Ok(parts) => {
-                for (cell, part) in state.locked_parts.iter().zip(parts) {
-                    cell.set(part);
-                }
+                state.vars_mut().locked_parts = parts;
             }
             Err(_) => return Ok(false),
         }
-        state
-            .write_cursor
-            .set(round(bytes.wrapping_add(state.write_cursor.get()), size));
+        state.vars_mut().write_cursor = round(bytes.wrapping_add(state.vars().write_cursor), size);
         crate::audio::write_mix::write_mix_in_game(state)?;
-        let r = ds::unlock(primary, state.locked_parts.each_ref().map(PlainDword::get));
+        let r = ds::unlock(primary, state.vars().locked_parts);
         if r != 0 {
             return Ok(false);
         }

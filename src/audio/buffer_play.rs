@@ -56,7 +56,7 @@ pub(super) fn stop_buffer(v: &Voice) -> Result<i32, Refused> {
 
 /// The 3D listener's `CommitDeferredSettings`.
 pub(super) fn commit_3d(state: &AudioOwn) -> Result<i32, Refused> {
-    let object = state.sound_listener.get();
+    let object = state.vars().sound_listener;
     if object == 0 {
         return Err(BadInput("no 3D listener").into());
     }

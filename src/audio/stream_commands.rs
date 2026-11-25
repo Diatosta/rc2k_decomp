@@ -137,7 +137,7 @@ pub fn music_command(
     action: StreamAction,
 ) -> Result<(), Refused> {
     let mut m = rc2k_core::audio::streams::Music {
-        next_tune: state.next_tune.get(),
+        next_tune: state.vars().next_tune,
         no_music: state.no_music.get(),
         turn: state.tune_turn.get(),
     };
@@ -147,7 +147,7 @@ pub fn music_command(
         path: Some(StreamPath::Music(&state.music_path)),
     };
     let done = rc2k_core::audio::streams::music_command(&mut p, &mut m, tune, next, volume, action);
-    state.next_tune.set(m.next_tune);
+    state.vars_mut().next_tune = m.next_tune;
     state.tune_turn.set(m.turn);
     done
 }

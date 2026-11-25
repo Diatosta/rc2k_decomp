@@ -25,10 +25,10 @@ pub(super) fn free_voices(audio: &AudioThread) -> Result<(), Refused> {
         audio.sample_records.set_first_voice(n, 0);
     }
     crate::audio::clear_channels::clear_channels(audio);
-    audio.state.commit_3d.set(0);
+    audio.state.vars_mut().commit_3d = 0;
     audio.state.channels_used.set(0);
-    audio.state.playing_voices.set(0);
-    audio.state.stopping_voices.set(0);
+    audio.state.vars_mut().playing_voices = 0;
+    audio.state.vars_mut().stopping_voices = 0;
     crate::memory::free_list::free_list(&audio.state.sample_memory)?;
     // The kept samples with it (and every data id: no voice is left).
     audio.state.sample_data.forget_all();

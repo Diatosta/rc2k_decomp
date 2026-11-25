@@ -3,9 +3,9 @@
 use crate::audio::own::AudioOwn;
 
 pub(super) fn release_voice_manager(state: &AudioOwn) {
-    let object = state.voice_manager.get();
+    let object = state.vars().voice_manager;
     if object != 0 {
         crate::platform::sound::release(object);
-        state.voice_manager.set(0);
+        state.vars_mut().voice_manager = 0;
     }
 }

@@ -95,7 +95,7 @@ pub(super) fn volume_level(
     let state = &audio.state;
     let levels = &audio.levels;
     Ok(match code {
-        1 => state.unit_volume_factor.get(),
+        1 => state.vars().unit_volume_factor,
         2 => levels.race_effects_volume.get(),
         3 => levels.codriver_voice_volume.get(),
         4 => levels.engine_volume.get(),

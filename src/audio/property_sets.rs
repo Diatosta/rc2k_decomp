@@ -5,7 +5,7 @@
 
 use crate::audio::own::AudioOwn;
 use crate::errors::{BadInput, Refused};
-use crate::memory::session::{Dword, PlainDword};
+use crate::memory::session::Dword;
 
 /// What a property set the platform made would need (it makes none).
 const NO_SETS: &str = "a DirectSound property set (the platform offers none)";
@@ -16,21 +16,44 @@ pub struct Opening<'a> {
     /// The `ignore...` setting.
     pub setting: &'a Dword,
     /// Where the property set goes.
-    pub object: &'a PlainDword,
+    pub object: Object,
+}
+
+/// Where an opened property set is kept.
+#[derive(Clone, Copy)]
+pub enum Object {
+    VoiceManager,
+    Eax,
+}
+
+impl Object {
+    fn get(self, state: &AudioOwn) -> u32 {
+        match self {
+            Object::VoiceManager => state.vars().voice_manager,
+            Object::Eax => state.vars().eax_properties,
+        }
+    }
+
+    fn set(self, state: &AudioOwn, value: u32) {
+        match self {
+            Object::VoiceManager => state.vars_mut().voice_manager = value,
+            Object::Eax => state.vars_mut().eax_properties = value,
+        }
+    }
 }
 
 impl<'a> Opening<'a> {
     pub(super) fn voice_manager(state: &'a AudioOwn) -> Self {
         Self {
             setting: &state.ignore_dsv_setting,
-            object: &state.voice_manager,
+            object: Object::VoiceManager,
         }
     }
 
     pub fn eax(state: &'a AudioOwn) -> Self {
         Self {
             setting: &state.ignore_eax_setting,
-            object: &state.eax_properties,
+            object: Object::Eax,
         }
     }
 }
@@ -73,7 +96,7 @@ pub(super) fn open_property_set(
     o: &Opening,
     holder: Holder,
 ) -> Result<bool, Refused> {
-    if o.setting.is_set() || o.object.is_set() {
+    if o.setting.is_set() || o.object.get(state) != 0 {
         return Ok(false);
     }
     let buffer = holder.read(state)?;
@@ -82,11 +105,11 @@ pub(super) fn open_property_set(
     }
     match crate::platform::sound::query_interface(buffer, state.iid_property_set.get_u32(0)) {
         Err(_) => {
-            o.object.set(0);
+            o.object.set(state, 0);
             Ok(false)
         }
         Ok(set) => {
-            o.object.set(set);
+            o.object.set(state, set);
             Err(BadInput(NO_SETS).into())
         }
     }
@@ -96,7 +119,7 @@ pub(super) fn open_property_set(
 pub(super) fn set_eax_room(state: &AudioOwn, room: u32) -> Result<(), Refused> {
     // The room's entry lies inside the table; a room past it is refused.
     rc2k_core::audio::levels::eax_room_offset(room)?;
-    let p = state.eax_properties.get();
+    let p = state.vars().eax_properties;
     if p != 0 {
         // The reverb's property 0 set with the room's 0x10 bytes.
         return Err(BadInput(NO_SETS).into());

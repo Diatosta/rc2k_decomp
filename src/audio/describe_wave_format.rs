@@ -27,8 +27,8 @@ const _: () = assert!(std::mem::size_of::<WaveFormat>() == WAVE_FORMAT_LEN);
 pub fn wave_format(state: &AudioOwn, format: u32, frequency: u32) -> Result<WaveFormat, Refused> {
     use crate::audio::samples::flags;
     use rc2k_core::audio::samples::FormatError;
-    let bits = flags(&state.sample_bits_flags);
-    let channels = flags(&state.sample_channel_flags);
+    let bits = flags(&state.vars().sample_bits_flags);
+    let channels = flags(&state.vars().sample_channel_flags);
     match rc2k_core::audio::samples::wave_format(format, frequency, &bits, &channels) {
         Ok(w) => Ok(WaveFormat {
             tag: 1,

@@ -7,7 +7,7 @@ use crate::errors::{BadInput, Refused};
 
 /// The volume table's entry `n`, for the core.
 pub fn volumes(state: &AudioOwn, n: u32) -> u32 {
-    state.volume_table[n as usize].get()
+    state.vars().volume_table[n as usize]
 }
 
 fn buffer(v: &Voice) -> Result<u32, Refused> {

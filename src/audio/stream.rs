@@ -82,7 +82,7 @@ pub fn start_stream(
     // Checked before anything is done: the volume it sets.
     let volume = volume_of(state, s.volume)?;
     let failed = |s: &mut AudioStream| stop_stream(s).map(|_| false);
-    let ds = state.direct_sound.get();
+    let ds = state.vars().direct_sound;
     if ds == 0 {
         return failed(s);
     }
@@ -90,10 +90,10 @@ pub fn start_stream(
     // block was.
     use crate::audio::sample_data::Buffer;
     let data = &state.sample_data;
-    if state.stream_header.get() == 0 {
+    if state.vars().stream_header == 0 {
         data.take(Buffer::Header, HEADER_LEN);
         crate::memory::count_owned(&state.stream_header_memory, HEADER_LEN);
-        state.stream_header.set(1);
+        state.vars_mut().stream_header = 1;
     }
     data.with_buffer(Buffer::Header, |b| b[..HEADER_LEN as usize].fill(0));
     let path_text = path()?;
@@ -152,9 +152,7 @@ pub fn feed_stream(state: &AudioOwn, s: &mut AudioStream) -> Result<bool, Refuse
     let Ok(parts) = crate::platform::sound::lock(b, s.write_at, moved, 0) else {
         return failed(s);
     };
-    for (cell, part) in state.locked_parts.iter().zip(parts) {
-        cell.set(part);
-    }
+    state.vars_mut().locked_parts = parts;
     s.advance(moved);
     // The parts read outside the buffer's lock, then copied in as far as they were written (a short
     // read without silence leaves the rest as it was).

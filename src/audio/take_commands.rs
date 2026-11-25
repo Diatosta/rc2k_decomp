@@ -24,7 +24,7 @@ pub fn take_commands(
                 crate::audio::start_voice::start_voice(audio, start.sound as i32, &start)?;
             }
             Command::Room(room) => {
-                audio.state.eax_room.set(room);
+                audio.state.vars_mut().eax_room = room;
             }
             Command::Load(list) => {
                 audio.state.sound_list_loaded.set(list);

@@ -7,5 +7,5 @@ use crate::errors::Refused;
 
 /// On the game's variables.
 pub fn in_game(state: &AudioOwn) -> Result<(), Refused> {
-    set_eax_room(state, state.eax_room.get())
+    set_eax_room(state, state.vars().eax_room)
 }

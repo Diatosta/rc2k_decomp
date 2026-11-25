@@ -5,14 +5,13 @@
 use crate::audio::mixer::*;
 use crate::audio::own::AudioOwn;
 use crate::errors::Refused;
-use crate::memory::session::PlainDword;
 
 pub(super) fn write_mix_in_game(state: &AudioOwn) -> Result<(), Refused> {
-    let parts = state.locked_parts.each_ref().map(PlainDword::get);
+    let parts = state.vars().locked_parts;
     write_mix(
         state,
         state.sound_mode.get(),
-        state.primary_buffer.get(),
+        state.vars().primary_buffer,
         parts,
     )
 }

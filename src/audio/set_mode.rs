@@ -36,7 +36,7 @@ pub fn set_mode(
         [caps.get_u32(0x24), caps.get_u32(0x28)],
         [caps.get_u32(0x3C), caps.get_u32(0x40)],
     );
-    audio.state.channel_count.set(channels);
+    audio.state.vars_mut().channel_count = channels;
     let ok = !sd::reopen_sound(&audio.state, system)?
         && crate::audio::primary::make_primary(audio, system)?;
     if ok {
@@ -44,13 +44,10 @@ pub fn set_mode(
         // No pause before playing (the sound card of 1999 needed a second's wait on every start
         // and every change of the sound mode).
         crate::audio::thread_parts::play_primary(&audio.state);
-        audio
-            .state
-            .opened_sound_mode
-            .set(audio.state.sound_mode.get());
+        audio.state.vars_mut().opened_sound_mode = audio.state.sound_mode.get();
         sd::log_text(OK_TEXT, true);
     } else {
-        audio.state.opened_sound_mode.set(0);
+        audio.state.vars_mut().opened_sound_mode = 0;
         sd::log_text(FAIL_TEXT, true);
     }
     crate::system::restore_window::restore_window();

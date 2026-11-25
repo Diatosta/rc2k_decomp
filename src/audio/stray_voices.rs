@@ -6,7 +6,6 @@
 
 use crate::audio::own::AudioOwn;
 use crate::audio::voices::{VOICES, voice_of};
-use crate::memory::session::PlainDword;
 use crate::program_log::log;
 use std::collections::HashSet;
 use std::sync::Mutex;
@@ -20,9 +19,9 @@ static TURNS: AtomicU32 = AtomicU32::new(0);
 static LOGGED: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 
 /// A list's voices, from the head `head` holds (at most the pool's count).
-fn list(state: &AudioOwn, head: &PlainDword) -> HashSet<u32> {
+fn list(state: &AudioOwn, head: u32) -> HashSet<u32> {
     let mut out = HashSet::new();
-    let mut at = head.get();
+    let mut at = head;
     while at != 0 && out.len() <= VOICES as usize && out.insert(at) {
         at = voice_of(state, at).next;
     }
@@ -32,8 +31,8 @@ fn list(state: &AudioOwn, head: &PlainDword) -> HashSet<u32> {
 /// The voices on the playing and stopping lists (the debug UI's, on the audio thread).
 pub fn on_lists(state: &AudioOwn) -> (u32, u32) {
     (
-        list(state, &state.playing_voices).len() as u32,
-        list(state, &state.stopping_voices).len() as u32,
+        list(state, state.vars().playing_voices).len() as u32,
+        list(state, state.vars().stopping_voices).len() as u32,
     )
 }
 
@@ -46,8 +45,8 @@ pub fn check(state: &AudioOwn) {
         return;
     }
     let (playing, stopping) = (
-        list(state, &state.playing_voices),
-        list(state, &state.stopping_voices),
+        list(state, state.vars().playing_voices),
+        list(state, state.vars().stopping_voices),
     );
     let listed: HashSet<u32> = playing.union(&stopping).copied().collect();
     let count = state.voice_count.get().min(VOICES);

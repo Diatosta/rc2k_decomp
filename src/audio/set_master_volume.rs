@@ -4,7 +4,7 @@
 use crate::audio::own::AudioOwn;
 
 pub(super) fn set_master_volume(state: &AudioOwn, volume: u32) {
-    let buffer = state.primary_buffer.get();
+    let buffer = state.vars().primary_buffer;
     if buffer == 0 {
         return;
     }

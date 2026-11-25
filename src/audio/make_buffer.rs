@@ -38,7 +38,7 @@ pub fn make_buffer(state: &AudioOwn, at: u32, holder: Holder) -> Result<bool, Re
     if mode & MODE_OWN_BUFFERS == 0 {
         return Ok(true);
     }
-    let ds = state.direct_sound.get();
+    let ds = state.vars().direct_sound;
     if ds == 0 {
         return Ok(false);
     }
@@ -92,7 +92,7 @@ pub fn make_buffer(state: &AudioOwn, at: u32, holder: Holder) -> Result<bool, Re
             }
             crate::audio::buffer_settings::set_buffer_place(v)?;
             crate::audio::set_buffer_min_distance::set_buffer_min_distance(v)?;
-            state.commit_3d.set(1);
+            state.vars_mut().commit_3d = 1;
             if mode & MODE_HARDWARE_3D != 0 {
                 holder = stored_buffer_3d(state, at, v);
                 crate::audio::open_voice_manager::open_voice_manager(state, holder)?;

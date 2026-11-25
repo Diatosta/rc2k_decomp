@@ -9,7 +9,7 @@
 use crate::audio::own::{AudioOwn, AudioThread};
 use crate::audio::voices::*;
 use crate::errors::Refused;
-use crate::memory::session::{Plain, PlainDword};
+use crate::memory::session::Plain;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -68,8 +68,8 @@ pub(super) fn read_sample(
                 &&*file,
                 read.bytes_read.unwrap_or(0),
                 &mut core,
-                &flags(&state.sample_bits_flags),
-                &flags(&state.sample_channel_flags),
+                &flags(&state.vars().sample_bits_flags),
+                &flags(&state.vars().sample_channel_flags),
             )
         });
         let found = found?;
@@ -90,11 +90,8 @@ pub(super) fn read_sample(
 }
 
 /// A table of two {flag, value} entries, as the core takes it.
-pub fn flags(table: &[PlainDword; 4]) -> rc2k_core::audio::samples::FormatBitTable {
-    [
-        (table[0].get(), table[1].get()),
-        (table[2].get(), table[3].get()),
-    ]
+pub fn flags(table: &[u32; 4]) -> rc2k_core::audio::samples::FormatBitTable {
+    [(table[0], table[1]), (table[2], table[3])]
 }
 
 /// The game's: the work buffer and the sample file.
@@ -103,7 +100,7 @@ pub(super) fn read_sample_in_game(state: &AudioOwn, path: &[u8]) -> Result<bool,
         state,
         path,
         crate::audio::sample_data::Buffer::Work,
-        state.sample_buffer_size.get(),
+        state.vars().sample_buffer_size,
         &state.sample_file,
     )
 }
