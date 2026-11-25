@@ -7,6 +7,7 @@ use crate::memory::plain_buffer::PlainBuffer;
 use core::cell::RefCell;
 
 /// Which ground picture's name is chosen.
+#[derive(Clone, rc2k_derive::PlainRecord)]
 pub struct GroundChoice {
     /// Which of the six names (0 .. 5)
     pub ground: u32,
@@ -426,6 +427,7 @@ impl KindBoxes {
 }
 
 /// The edges' scales and once-only mark.
+#[derive(Clone, rc2k_derive::PlainRecord)]
 pub struct EdgeScalars {
     /// What the settings' `setting_to_scale` is multiplied by (`effects::scale_setting`; 1.0).
     pub factor: f32,

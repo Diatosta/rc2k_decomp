@@ -3,9 +3,20 @@
 //! path rather than by address. Nothing in production uses it.
 //!
 //! The list is the stores' own (`listed_stores`); a repeated name is found at its first entry.
+//!
+//! A store of plain fields (a `PlainRecord` in a `RefCell`, or a fixed one) is listed with
+//! `on_plain(&store)` (`on_plain_fixed(&field)` for a record nothing writes): its paths are the
+//! record's own field paths as the walk of `PlainRecord::visit` reports them (`.figures[2]`, an
+//! array's run as its element 0), its bytes the fields' little-endian ones, a float by its bits.
+//! A test then reaches it by name like any store (`state::walk`, `Snapshot::of`), and nothing
+//! but the record's derive is written per store. To list one: derive
+//! `Clone, rc2k_derive::PlainRecord` on its record and add one `listed!(name, on_plain(..))`
+//! line; the record's holder must be reachable as `&'static` from the owners.
 
 use crate::memory::cells::Cells;
+use crate::memory::plain_record::PlainRecord;
 use crate::owners::Owners;
+use crate::test_support::plain_paths;
 
 /// One store of the list: its name, the store, and how many of its first bytes are the
 /// game's where that is known (a store's record may be rounded up past the game's last byte).
@@ -141,6 +152,127 @@ impl<S: Cells> Walk for OnGame<S> {
     fn first_field(&self) -> &'static str {
         self.first
     }
+}
+
+/// Where a plain record is held: read as a copy, put back whole (refused where nothing may
+/// write it).
+trait Holder: 'static {
+    type Record: PlainRecord;
+    fn read(&self) -> Self::Record;
+    fn write(&self, record: Self::Record) -> bool;
+}
+
+impl<T: PlainRecord + 'static> Holder for std::cell::RefCell<T> {
+    type Record = T;
+
+    fn read(&self) -> T {
+        self.borrow().clone()
+    }
+
+    fn write(&self, record: T) -> bool {
+        *self.borrow_mut() = record;
+        true
+    }
+}
+
+/// A record no code writes after start-up: listed to be read, never put back.
+struct Fixed<T: 'static>(&'static T);
+
+impl<T: PlainRecord + 'static> Holder for Fixed<T> {
+    type Record = T;
+
+    fn read(&self) -> T {
+        self.0.clone()
+    }
+
+    fn write(&self, _record: T) -> bool {
+        false
+    }
+}
+
+/// A game-thread plain record as a listed store (see the module doc).
+struct OnPlain<H: Holder + 'static> {
+    holder: &'static H,
+}
+
+#[allow(
+    unsafe_code,
+    reason = "the registry's stores are shared as the owners are"
+)]
+// SAFETY: as `GameThread`: the data is reached only after the game-thread check.
+unsafe impl<H: Holder> Sync for OnPlain<H> {}
+
+impl<H: Holder> OnPlain<H> {
+    /// Where in the record's flat bytes the field `path` starts (the whole record: the start).
+    fn start(record: &H::Record, path: &str) -> Option<usize> {
+        if path.is_empty() {
+            Some(0)
+        } else {
+            plain_paths::flat_offset(record, path)
+        }
+    }
+}
+
+impl<H: Holder> Walk for OnPlain<H> {
+    fn path_bytes(&self, path: &str) -> Option<Vec<u8>> {
+        crate::memory::session::assert_game_thread();
+        plain_paths::bytes(&self.holder.read(), path)
+    }
+
+    fn set_path_bytes(&self, path: &str, bytes: &[u8]) -> bool {
+        crate::memory::session::assert_game_thread();
+        let mut record = self.holder.read();
+        plain_paths::set_bytes(&mut record, path, bytes) && self.holder.write(record)
+    }
+
+    fn range_bytes(&self, path: &str, length: usize) -> Vec<u8> {
+        crate::memory::session::assert_game_thread();
+        let record = self.holder.read();
+        let flat = plain_paths::flat_bytes(&record);
+        match Self::start(&record, path) {
+            Some(from) => flat[from..flat.len().min(from + length)].to_vec(),
+            None => Vec::new(),
+        }
+    }
+
+    fn set_range_bytes(&self, path: &str, bytes: &[u8]) -> bool {
+        crate::memory::session::assert_game_thread();
+        let mut record = self.holder.read();
+        let mut flat = plain_paths::flat_bytes(&record);
+        let Some(from) = Self::start(&record, path).filter(|from| from + bytes.len() <= flat.len())
+        else {
+            return false;
+        };
+        flat[from..from + bytes.len()].copy_from_slice(bytes);
+        plain_paths::set_flat_bytes(&mut record, &flat);
+        self.holder.write(record)
+    }
+
+    fn first_addr(&self, _path: &str) -> Option<usize> {
+        None
+    }
+
+    fn keep(&self) -> Box<dyn Fn() + '_> {
+        crate::memory::session::assert_game_thread();
+        let copy = self.holder.read();
+        Box::new(move || {
+            // A fixed record refuses the write: it is not put back, it never changed.
+            self.holder.write(copy.clone());
+        })
+    }
+}
+
+/// A game-thread `RefCell` of a plain record as a listed store.
+fn on_plain<T: PlainRecord + 'static>(
+    cell: &'static std::cell::RefCell<T>,
+) -> &'static OnPlain<std::cell::RefCell<T>> {
+    Box::leak(Box::new(OnPlain { holder: cell }))
+}
+
+/// A plain record nothing writes as a listed store (read by path, never put back).
+fn on_plain_fixed<T: PlainRecord + 'static>(record: &'static T) -> &'static OnPlain<Fixed<T>> {
+    let holder: &'static Fixed<T> = Box::leak(Box::new(Fixed(record)));
+    Box::leak(Box::new(OnPlain { holder }))
 }
 
 /// A game-thread byte buffer (`PlainBuffer`) as a listed store: the path is always the whole
@@ -637,6 +769,10 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
             on_game(&o.saves.files.options_kept),
         ),
         listed!(
+            "owners.input.keyboard.silent_keys",
+            on_plain_fixed(&o.input.keyboard().silent_keys),
+        ),
+        listed!(
             "owners.input.keyboard.compose",
             on_buffer(&o.input.keyboard().compose),
         ),
@@ -850,6 +986,18 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
         ),
         listed!("owners.race.shared.state", &o.race.shared.state,),
         listed!(
+            "owners.effects.masks.edge_settings.scalars",
+            on_plain(&o.race.effects.get().masks.edge_settings.scalars),
+        ),
+        listed!(
+            "owners.effects.masks.ground_names.choice",
+            on_plain(&o.race.effects.get().masks.ground_names.choice),
+        ),
+        listed!(
+            "owners.race.physics.gear",
+            on_plain(o.race.physics.gear_cell()),
+        ),
+        listed!(
             "owners.effects.masks.edge_settings.path",
             on_buffer(&o.race.effects.get().masks.edge_settings.path),
         ),
@@ -906,6 +1054,61 @@ pub fn listed() -> &'static [Entry] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A plain store is walked by the record's field paths, written whole or by a range, put
+    /// back by a snapshot; a fixed one is read only.
+    #[test]
+    fn plain_stores_are_reached_by_field_path() {
+        use crate::test_support::state::{Snapshot, walk};
+        let _g = crate::test_support::test_lock();
+        let scalars = "owners.effects.masks.edge_settings.scalars";
+        let snapshot = Snapshot::of(&[scalars, "owners.race.physics.gear"]);
+        let store = walk(scalars);
+        assert_eq!(
+            store.path_bytes(".factor"),
+            Some(1.0f32.to_le_bytes().to_vec())
+        );
+        assert_eq!(store.path_bytes(".done"), Some(vec![0]));
+        assert_eq!(
+            store.path_bytes(".scale[1]"),
+            Some(1000.0f32.to_le_bytes().to_vec())
+        );
+        assert!(store.set_path_bytes(".done", &[1]));
+        assert!(store.set_path_bytes(".scale[2]", &5.0f32.to_le_bytes()));
+        assert!(!store.set_path_bytes(".scale[2]", &[1]));
+        assert!(!store.set_path_bytes(".nothing", &[1, 2, 3, 4]));
+        assert_eq!(store.path_bytes(".done"), Some(vec![1]));
+        let mut bytes = store.range_bytes(".scale[1]", 8);
+        assert_eq!(bytes.len(), 8);
+        bytes[..4].copy_from_slice(&7.0f32.to_le_bytes());
+        assert!(store.set_range_bytes(".scale[1]", &bytes));
+        assert_eq!(
+            store.path_bytes(".scale[1]"),
+            Some(7.0f32.to_le_bytes().to_vec())
+        );
+        assert!(!store.set_range_bytes(".scale[1]", &[0; 64]));
+        let gear = walk("owners.race.physics.gear");
+        assert!(gear.set_path_bytes(".figures[3]", &9.0f32.to_le_bytes()));
+        assert_eq!(
+            gear.path_bytes(".figures[3]"),
+            Some(9.0f32.to_le_bytes().to_vec())
+        );
+        snapshot.restore();
+        assert_eq!(store.path_bytes(".done"), Some(vec![0]));
+        assert_eq!(
+            store.path_bytes(".scale[1]"),
+            Some(1000.0f32.to_le_bytes().to_vec())
+        );
+        assert_eq!(
+            gear.path_bytes(".figures[3]"),
+            Some(0.0f32.to_le_bytes().to_vec())
+        );
+
+        let silent = walk("owners.input.keyboard.silent_keys");
+        assert_eq!(silent.path_bytes("[3]"), Some(18u32.to_le_bytes().to_vec()));
+        assert!(!silent.set_path_bytes("[3]", &[0; 4]));
+        assert_eq!(silent.path_bytes("[3]"), Some(18u32.to_le_bytes().to_vec()));
+    }
 
     /// A store's game range is not empty; a store that starts inside a record names a field the
     /// record has.

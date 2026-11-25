@@ -88,6 +88,12 @@ impl Physics {
         self.main.get().gear.borrow()
     }
 
+    /// The gearbox figures' cell, for the test registry.
+    #[cfg(test)]
+    pub fn gear_cell(&self) -> &RefCell<GearFigures> {
+        &self.main.get().gear
+    }
+
     /// The gearbox figures, to write: no other borrow may be held.
     pub fn gear_mut(&self) -> RefMut<'_, GearFigures> {
         self.main.get().gear.borrow_mut()

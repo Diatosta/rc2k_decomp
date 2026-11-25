@@ -88,6 +88,25 @@ primitive! {
     f32 => |a, b| a.to_bits() == b.to_bits(),
 }
 
+/// A flag: one byte, 0 or 1, as a cell of one byte holds it.
+impl PlainRecord for bool {
+    fn merge_changes(&mut self, now: &Self, start: &Self) {
+        if now != start {
+            *self = *now;
+        }
+    }
+
+    #[cfg(test)]
+    fn fill(&mut self, bytes: &[u8], at: &mut usize) {
+        *self = bytes[*at] != 0;
+        *at += 1;
+    }
+
+    fn visit(&self, visitor: &mut dyn CellVisitor) {
+        visitor.leaf(&[u8::from(*self)]);
+    }
+}
+
 impl<T: PlainRecord, const N: usize> PlainRecord for [T; N] {
     fn merge_changes(&mut self, now: &Self, start: &Self) {
         for ((to, now), start) in self.iter_mut().zip(now).zip(start) {

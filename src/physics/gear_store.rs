@@ -4,7 +4,7 @@
 //! game's own.
 
 /// The figures, held by the game's thread (`race::owner_physics::Physics::gear`).
-#[derive(Clone)]
+#[derive(Clone, rc2k_derive::PlainRecord)]
 pub struct GearFigures {
     /// The engine figure above which the gearbox shifts up (`physics::auto_gearbox`,
     /// `physics::manual_gearbox`, `physics::pick_start_gear`).
