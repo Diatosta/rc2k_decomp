@@ -22,15 +22,13 @@ use crate::scene::owner::Scene;
 
 const MOST_CARS: i32 = 8;
 
-/// The cars' blocks, the last first (none for a count of 0 or less).
-fn blocks(effects: &crate::effects::owner::Effects) -> Result<Vec<&'static CarEffects>, Refused> {
+/// The cars' blocks' places among the settings' cars, the last first (none for a count of 0 or
+/// less).
+fn blocks(effects: &crate::effects::owner::Effects) -> Result<Vec<usize>, Refused> {
     let marks = effects.settings()?;
     Ok({
-        let count = marks.cars_copy.get() as i32;
-        (0..count.clamp(0, MOST_CARS) as u32)
-            .rev()
-            .map(|n| &marks.cars[n as usize])
-            .collect()
+        let count = marks.cars_copy as i32;
+        (0..count.clamp(0, MOST_CARS) as usize).rev().collect()
     })
 }
 
@@ -40,7 +38,7 @@ fn changed(b: &CarEffects) -> bool {
     b.factors
         .iter()
         .zip(&b.kept_factors)
-        .any(|(f, kept)| f.bits() != kept.bits())
+        .any(|(f, kept)| f.to_bits() != kept.to_bits())
 }
 
 /// A block's objects' first points (in the object points) and their count.
@@ -56,7 +54,7 @@ fn points(course: &Course, scene: &Scene, b: &CarEffects) -> Result<(u32, u32, i
                     .slot_value(SlotTable::FirstPoint, id as usize),
             )
         };
-        let (a, c) = (b.object.get(), b.second_object.get());
+        let (a, c) = (b.object, b.second_object);
         (
             first(a),
             first(c),
@@ -78,19 +76,20 @@ fn refusal(
 ) -> Result<Option<&'static str>, Refused> {
     let marks = effects.settings()?;
     Ok({
-        if marks.cars_copy.get() as i32 > MOST_CARS {
+        if marks.cars_copy as i32 > MOST_CARS {
             return Ok(Some("more than 8 cars"));
         }
         let base: u32 = course.lists.borrow().object_points;
         let room: u32 = course.lists.borrow().object_points_room;
         for b in blocks(effects)? {
+            let b = &marks.cars[b];
             if !changed(b) {
                 continue;
             }
-            if b.object.get() >= SLOTS || b.second_object.get() >= SLOTS {
+            if b.object >= SLOTS || b.second_object >= SLOTS {
                 return Ok(Some("an object past 0xFF"));
             }
-            if b.point_block.get() == 0 {
+            if b.point_block == 0 {
                 return Ok(Some("a null base point list"));
             }
             let (a, c, n) = points(course, scene, b)?;
@@ -98,8 +97,7 @@ fn refusal(
                 return Ok(Some("a negative point count: the loop runs on"));
             }
             if n > 0
-                && crate::effects::lines::block_point(paths, b.point_block.get(), n as u32 - 1)
-                    .is_err()
+                && crate::effects::lines::block_point(paths, b.point_block, n as u32 - 1).is_err()
             {
                 return Ok(Some("a base point list shorter than the object's points"));
             }
@@ -125,18 +123,22 @@ pub fn morph_object_points(
         return Err(BadInput(why).into());
     }
     {
-        for b in blocks(effects)? {
-            b.morph_kept.set(b.morph_start.get());
-            if !changed(b) {
-                continue;
+        for at in blocks(effects)? {
+            {
+                let mut marks = effects.settings_mut()?;
+                let b = &mut marks.cars[at];
+                b.morph_kept = b.morph_start;
+                if !changed(b) {
+                    continue;
+                }
+                b.morph_kept = 0xFFFF_FFFF;
+                b.kept_factors = b.factors;
             }
-            b.morph_kept.set(0xFFFF_FFFF);
-            for k in 0..8 {
-                let v = b.factors[k].get();
-                b.kept_factors[k].set(v);
-            }
+            // The blend below reads the block and writes the object points, not the settings.
+            let marks = effects.settings()?;
+            let b = &marks.cars[at];
             let (a, c, n) = points(course, scene, b)?;
-            let points = b.point_block.get();
+            let points = b.point_block;
             for k in 0..n.max(0) as u32 {
                 let (to, from) = (a + 12 * k, c + 12 * k);
                 let base = crate::effects::lines::block_point(paths, points, k)?;

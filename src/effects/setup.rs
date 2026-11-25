@@ -76,7 +76,7 @@ pub(super) fn tick_clock(
         c.before = last;
         c.last = clock;
         let marks = crate::effects::setup::effects_settings(effects)?;
-        let ticks = if marks.other_marks_shown.get() == 1 {
+        let ticks = if marks.other_marks_shown == 1 {
             clock.wrapping_sub(last)
         } else {
             0
@@ -219,6 +219,7 @@ pub(super) fn make_noise_curve(
 /// the one record the settings flag stands for); refused while it is not set.
 pub fn effects_settings(
     effects: &crate::effects::owner::Effects,
-) -> Result<&'static crate::race::effects_settings_store::EffectsSettings, BadInput> {
+) -> Result<std::cell::Ref<'static, crate::race::effects_settings_store::EffectsSettings>, BadInput>
+{
     effects.settings()
 }

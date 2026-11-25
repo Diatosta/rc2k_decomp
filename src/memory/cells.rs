@@ -1206,6 +1206,9 @@ macro_rules! zero_cells {
     )* };
 }
 zero_cells!(
+    u32 = 0,
+    i32 = 0,
+    f32 = 0.0,
     crate::memory::session::Dword = crate::memory::session::Dword::new(0),
     crate::memory::session::Float = crate::memory::session::Float::new(0.0),
     crate::memory::session::Int = crate::memory::session::Int::new(0),
@@ -1290,20 +1293,6 @@ plain_record!(
     rc2k_core::screens::car_pages::CarDescription = 0x78,
     rc2k_core::menu::player::Player = 0x28C,
 );
-
-/// A record whose every byte is a cell, written by byte offset through its own cells
-/// (`store_cells`): the tests' reference for the typed writes.
-#[cfg(test)]
-pub trait Store {
-    fn store(&self, offset: usize, from: &[u8]) -> Result<(), BadInput>;
-}
-
-#[cfg(test)]
-impl<T: ByteView> Store for T {
-    fn store(&self, offset: usize, from: &[u8]) -> Result<(), BadInput> {
-        store_cells(self, offset, from)
-    }
-}
 
 /// The bytes of a cell's value, as many as it is wide.
 fn cell_bytes(cell: CellRef) -> [u8; 4] {
@@ -1431,12 +1420,6 @@ pub fn boxed_zeroed_cells<T: Cells>() -> Box<T> {
     // SAFETY: as `zeroed_cells`: `T` is made of cells over plain integers (`Cells`), so the
     // all-zero value is valid.
     unsafe { Box::<T>::new_zeroed().assume_init() }
-}
-
-/// `value` written at byte `offset` of `store` (a run past the store is refused).
-#[cfg(test)]
-pub fn store_value<T: Plain>(store: &dyn Store, offset: usize, value: T) -> Result<(), BadInput> {
-    store.store(offset, bytes_of(&value))
 }
 
 #[cfg(test)]

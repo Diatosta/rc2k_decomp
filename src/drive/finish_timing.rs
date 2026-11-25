@@ -71,7 +71,7 @@ fn timing_from(race: &Race, now: u32, scene: &crate::scene::owner::Scene) {
         late
     };
     if late && finished {
-        race.effects_settings().race_done.set(1);
+        race.effects_settings_mut().race_done = 1;
     }
 }
 

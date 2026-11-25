@@ -61,10 +61,10 @@ pub fn run_rain(
     let rain = &weather.rain;
     {
         let marks = effects.settings()?;
-        if marks.marks_layout.get() >= ENTRIES {
+        if marks.marks_layout >= ENTRIES {
             return Err(BadInput("a rain view entry past the five").into());
         }
-        let mut drops = marks.rain_drops.get() as i32;
+        let mut drops = marks.rain_drops as i32;
         rain.borrow_mut().drops = drops as u32;
         if drops == 0 {
             rain.borrow_mut().drawn = 0;
@@ -76,14 +76,8 @@ pub fn run_rain(
         }
         {
             let mut r = rain.borrow_mut();
-            r.view_matrix = marks
-                .listener_turn
-                .each_ref()
-                .map(crate::memory::session::PlainFloat::get);
-            r.view_place = marks
-                .listener_place
-                .each_ref()
-                .map(crate::memory::session::PlainDword::get);
+            r.view_matrix = marks.listener_turn;
+            r.view_place = marks.listener_place;
         }
         crate::effects::place_rain_view::place_rain_view(weather);
         crate::scene::depth_buffer_on::depth_buffer(part, false);
@@ -114,8 +108,8 @@ pub fn run_rain(
             crate::effects::drift_offsets::drift_offsets(race, weather, effects);
         }
         let marks = effects.settings()?;
-        let e = marks.marks_layout.get() as usize;
-        if marks.own_marks_shown.get() != 0 || setup.kind_floats.borrow().running != 0 {
+        let e = marks.marks_layout as usize;
+        if marks.own_marks_shown != 0 || setup.kind_floats.borrow().running != 0 {
             box_moved(weather, e);
         }
         for n in 0..3 {
@@ -162,7 +156,7 @@ pub fn run_rain(
                 buffer, weather, place, scene, effects,
             )?;
             let marks = effects.settings()?;
-            if marks.other_marks_shown.get() != 0 {
+            if marks.other_marks_shown != 0 {
                 let mut r = rain.borrow_mut();
                 for n in 0..3 {
                     r.kept[n][k] = x87::to_int(r.turned[n]) as u32;

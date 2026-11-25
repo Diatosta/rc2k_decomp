@@ -28,7 +28,7 @@ pub(super) fn flare_frame(
         );
         crate::scene::depth_test_off::depth_test_off(part);
         let marks = effects.settings()?;
-        if marks.listener_figures[0].get() != 0 {
+        if marks.listener_figures[0] != 0 {
             crate::effects::draw_lens_flare::draw_lens_flare(
                 engine_tables,
                 buffer,

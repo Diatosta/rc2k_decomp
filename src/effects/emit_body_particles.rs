@@ -19,22 +19,22 @@ const PACE: u32 = 0x386A0;
 /// The first part (see the header), written.
 fn prepare(
     ring: &Ring,
-    record: &MarkRecord,
-    object: &CarEffects,
+    record: &mut MarkRecord,
+    object: &mut CarEffects,
     effects: &crate::effects::owner::Effects,
 ) -> Result<(), Refused> {
     {
-        let size = x87::int_times_to_int(object.rate.get() as i32, effects.setup.floats.three);
-        object.rate.set(size as u32);
-        record.pace.set(record.pace.get().wrapping_add(PACE));
+        let size = x87::int_times_to_int(object.rate as i32, effects.setup.floats.three);
+        object.rate = size as u32;
+        record.pace = record.pace.wrapping_add(PACE);
         effects.kinds.emitter.borrow_mut().record = 2;
-        let flip = record.flip.get() ^ 1;
-        record.flip.set(flip);
+        let flip = record.flip ^ 1;
+        record.flip = flip;
         if flip & 1 == 0 {
             effects.kinds.emitter.borrow_mut().record = 3;
         }
-        record.driven_speed.set(0.0);
-        let chance = x87::mul_to_int(&record.chance, effects.setup.floats.fixed_16_scale);
+        record.driven_speed = 0.0;
+        let chance = x87::mul_to_int(record.chance, effects.setup.floats.fixed_16_scale);
         ring.work.borrow_mut().whole = chance as u32;
         let r = next_c5_plain(&mut effects.kinds.emitter.borrow_mut().body_random);
         if ((r & 0xFFFF) as i32) < chance {
@@ -47,11 +47,11 @@ fn prepare(
 /// `record` is the body's record, `object` the car's object.
 pub(super) fn emit_body_particles(
     effects: &Effects,
-    record: &MarkRecord,
-    object: &CarEffects,
+    record: &mut MarkRecord,
+    object: &mut CarEffects,
 ) -> Result<(), Refused> {
     {
         prepare(&effects.ring, record, object, effects)?;
-        emit(effects, Table::Body, record.kind.get(), record, object)
+        emit(effects, Table::Body, record.kind, record, object)
     }
 }

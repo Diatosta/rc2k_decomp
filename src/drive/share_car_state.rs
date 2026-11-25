@@ -17,11 +17,10 @@ use crate::race::owner::Race;
 use crate::sound::store::SoundObjectCell;
 use rc2k_core::drive::sharing;
 
-use crate::memory::session::{PlainDword, PlainFloat};
 use crate::race::light_records_store::LightRecord;
 
 /// A whole-number field of the effects' car record.
-type RecordWord = fn(&CarEffects) -> &PlainDword;
+type RecordWord = fn(&mut CarEffects) -> &mut u32;
 /// A float field of a car block.
 type BlockFloat = fn(&Car) -> f32;
 /// A field of a light record.
@@ -32,17 +31,17 @@ type LightField = fn(&LightRecord) -> &u32;
 #[derive(Clone, Copy)]
 enum Move {
     Word(RecordWord, fn(&Car) -> u32),
-    Float(fn(&CarEffects) -> &PlainFloat, BlockFloat),
+    Float(fn(&mut CarEffects) -> &mut f32, BlockFloat),
     /// A float of a vector the block keeps whole.
-    Part(fn(&CarEffects) -> &PlainFloat, BlockFloat),
+    Part(fn(&mut CarEffects) -> &mut f32, BlockFloat),
 }
 
 impl Move {
     /// The block's field into the record's.
-    fn apply(self, o: &CarEffects, car: &Car) {
+    fn apply(self, o: &mut CarEffects, car: &Car) {
         match self {
-            Move::Word(r, b) => r(o).set(b(car)),
-            Move::Float(r, b) | Move::Part(r, b) => r(o).set(b(car)),
+            Move::Word(r, b) => *r(o) = b(car),
+            Move::Float(r, b) | Move::Part(r, b) => *r(o) = b(car),
         }
     }
 }
@@ -50,7 +49,7 @@ impl Move {
 /// The field `$field` of the effects' record number `$i` (the four wheels, then the body 4).
 macro_rules! rec {
     ($i:expr, $field:ident) => {
-        |o: &CarEffects| &o.records[$i].$field
+        |o: &mut CarEffects| &mut o.records[$i].$field
     };
 }
 
@@ -63,10 +62,10 @@ macro_rules! blk {
 
 /// The light record's (record field, light record field) moves.
 const LIGHT_MOVES: [(RecordWord, LightField); 4] = [
-    (|o| &o.axles[2], |l| &l.axles[2]),
-    (|o| &o.axles[3], |l| &l.axles[3]),
-    (|o| &o.axles[0], |l| &l.axles[0]),
-    (|o| &o.axles[1], |l| &l.axles[1]),
+    (|o| &mut o.axles[2], |l| &l.axles[2]),
+    (|o| &mut o.axles[3], |l| &l.axles[3]),
+    (|o| &mut o.axles[0], |l| &l.axles[0]),
+    (|o| &mut o.axles[1], |l| &l.axles[1]),
 ];
 
 /// (record field, block field) moves after the light record: the four wheels' flags, second
@@ -137,116 +136,115 @@ fn light_record(race: &Race, car: &Car) -> Result<u32, Refused> {
 }
 
 /// The Rust core: block `car` (the block's number `block`), record `o` (the marks' car record),
-/// sound object `p`, the scratch dword `scratch`.
+/// sound object `p`.
 fn share_car_state_at(
     race: &Race,
     car: &mut Car,
     block: usize,
-    o: &CarEffects,
+    o: &mut CarEffects,
     p: &SoundObjectCell,
-    scratch: &PlainDword,
 ) -> Result<(), Refused> {
     let n = light_record(race, car)?;
     if let Some(count) = sharing::count_down(car.reset_marker) {
-        o.reset_wait.set(1);
+        o.reset_wait = 1;
         car.reset_marker = count;
     }
-    o.gear_notice.set(p.borrow().gear_notice);
+    o.gear_notice = p.borrow().gear_notice;
     p.borrow_mut().gear_notice = 0;
     let from = crate::race::view_store::LEVEL_FROM.get();
     let step = race.course.numbers.four.get();
-    for (level, gauge) in o.levels.iter().zip([&car.engine_heat, &car.engine_damage]) {
-        level.set(0);
+    for (level, gauge) in o
+        .levels
+        .iter_mut()
+        .zip([&car.engine_heat, &car.engine_damage])
+    {
+        *level = 0;
         if compare_full(gauge.to_bits(), from) & 0x100 == 0 {
             let v = bh::to_int((bh::ld(gauge.to_bits()) - bh::ld(from)) / bh::ld(step));
-            scratch.set(v as u32);
-            level.set(sharing::level(v));
+            *level = sharing::level(v);
         }
     }
-    o.tag.set(car.light_colour);
+    o.tag = car.light_colour;
     let light = race.light_records().read(|l| l.records[n as usize].clone());
     for (r, l) in LIGHT_MOVES {
-        r(o).set(*l(&light));
+        *r(o) = *l(&light);
     }
     o.set_block(crate::race::blocks_store::block_handle_of(block));
-    o.engine_speed.set(x87::loaded(car.engine_speed));
-    o.model.set(n);
+    o.engine_speed = x87::loaded(car.engine_speed);
+    o.model = n;
     for m in MOVES_A {
         m.apply(o, car);
     }
     for (records, first) in QUADS {
         let (a, bb, c) = (first(car), car.local_velocity[0], car.local_velocity[2]);
         for wheel in records {
-            let w = &o.records[wheel];
-            w.driven_speed.set(a);
-            w.local_velocity_x.set(bb);
-            w.local_velocity_y.set(0);
-            w.local_velocity_z.set(c);
+            let w = &mut o.records[wheel];
+            w.driven_speed = a;
+            w.local_velocity_x = bb;
+            w.local_velocity_y = 0;
+            w.local_velocity_z = c;
         }
     }
     for (k, r) in WHEELS.into_iter().enumerate() {
-        r(o).set(car.wheel_surface_a[k]);
+        *r(o) = car.wheel_surface_a[k];
     }
     for (k, r) in WHEELS.into_iter().enumerate() {
         if sharing::wheel_cleared(car.wheel_squeeze[k].to_bits(), car.parts_present, k as u32) {
-            r(o).set(0);
+            *r(o) = 0;
         }
     }
-    o.records[4].kind.set(0);
-    o.records[4].under_kind.set(0);
+    o.records[4].kind = 0;
+    o.records[4].under_kind = 0;
     let zero = x87::loaded(0);
-    for cell in &o.morph_floats {
-        cell.set(zero);
-    }
-    o.morph_start.set(zero.to_bits());
+    o.morph_floats.fill(zero);
+    o.morph_start = zero.to_bits();
     if car.contact_found != 0 {
         for m in MOVES_B {
             m.apply(o, car);
         }
-        for (cell, v) in o.records[4].place.iter().zip([
+        for (cell, v) in o.records[4].place.iter_mut().zip([
             car.contact_point_x,
             car.contact_point_ground,
             car.contact_point_z,
         ]) {
-            cell.set(x87::from_int(v as i32));
+            *cell = x87::from_int(v as i32);
         }
-        o.records[4].size.set(f32::from_bits(car.contact_value));
+        o.records[4].size = f32::from_bits(car.contact_value);
     }
-    for (cell, mark) in o.factors.iter().zip(car.impact_octant_marks) {
-        cell.set(mark);
+    for (cell, mark) in o.factors.iter_mut().zip(car.impact_octant_marks) {
+        *cell = mark;
     }
-    let kept_from = o.face_sums.each_ref().map(PlainDword::get);
-    let mut kept = kept_from;
+    let mut kept = o.face_sums;
     sharing::fill_holes(&mut kept);
     for (cell, v) in car.part_wake_counts.iter_mut().zip(kept) {
         *cell = v;
     }
     for (cell, to) in o.slot_sums.iter().zip(slot_cells(car)) {
-        *to = cell.get();
+        *to = *cell;
     }
     for (cell, to) in o.kind_sums.iter().zip(kind_cells(car)) {
-        *to = cell.get();
+        *to = *cell;
     }
     Ok(())
 }
 
 /// The car block of car `block` (as `RaceShared::race_car_or_end` names it), its record
-/// `record`, its sound object `sound`.
+/// `record` (the place of its record among the settings' cars), its sound object `sound`.
 pub fn share_car_state(
     race: &Race,
     block: usize,
-    record: &CarEffects,
+    record: usize,
     sound: &SoundObjectCell,
 ) -> Result<(), Refused> {
     let index = race.shared.race_index_or_end(block);
+    // Nothing the step calls reads the settings.
+    let mut settings = race.effects_settings_mut();
     share_car_state_at(
         race,
         &mut race.shared.car_blocks_mut().cars[index],
         index,
-        record,
+        &mut settings.cars[record],
         sound,
-        // A local for a scratch dword nothing reads.
-        &PlainDword::new(0),
     )
 }
 
@@ -254,11 +252,11 @@ pub fn share_car_state(
 mod tests {
     use super::*;
     use crate::physics::car_offsets_1999::{bytes_1999, car_with_1999_bytes, load_1999};
-    use crate::race::effects_settings_store::EFFECTS_SETTINGS;
     use crate::race::light_records_store::LightRecords;
 
-    fn rec_off(o: &CarEffects, f: RecordWord) -> usize {
-        core::ptr::from_ref(f(o)).addr() - core::ptr::from_ref(o).addr()
+    fn rec_off(o: &mut CarEffects, f: RecordWord) -> usize {
+        let base = core::ptr::from_ref(&*o).addr();
+        core::ptr::from_ref(f(o)).addr() - base
     }
 
     /// A car whose every dword holds its own 1999 offset: a selector's value names the field.
@@ -270,14 +268,15 @@ mod tests {
         f(c).to_bits() as usize
     }
 
-    fn move_offs(o: &CarEffects, c: &Car, m: Move) -> (usize, usize) {
+    fn move_offs(o: &mut CarEffects, c: &Car, m: Move) -> (usize, usize) {
+        let base = core::ptr::from_ref(&*o).addr();
         let (r, b) = match m {
             Move::Word(r, b) => (core::ptr::from_ref(r(o)).addr(), b(c) as usize),
             Move::Float(r, b) | Move::Part(r, b) => {
                 (core::ptr::from_ref(r(o)).addr(), b(c).to_bits() as usize)
             }
         };
-        (r - core::ptr::from_ref(o).addr(), b)
+        (r - base, b)
     }
 
     fn at(car: &Car, offset: usize) -> u32 {
@@ -314,7 +313,8 @@ mod tests {
 
     #[test]
     fn the_tables_sit_where_the_original_moved_them() {
-        let o = &EFFECTS_SETTINGS.cars[0];
+        let mut record = CarEffects::zeroed();
+        let o = &mut record;
         let car = &offset_car();
         let records = LightRecords::new();
         let light = &records.records[0];
@@ -356,11 +356,10 @@ mod tests {
         for ((records, first), (offsets, bo)) in QUADS.into_iter().zip(quads) {
             assert_eq!(blk_off(car, first), bo);
             for (wheel, base) in records.into_iter().zip([offsets[0], offsets[0] + 0x48]) {
+                let base_addr = core::ptr::from_ref(&*o).addr();
                 let w = &o.records[wheel];
-                let at =
-                    |f: &PlainDword| core::ptr::from_ref(f).addr() - core::ptr::from_ref(o).addr();
-                let atf =
-                    |f: &PlainFloat| core::ptr::from_ref(f).addr() - core::ptr::from_ref(o).addr();
+                let at = |f: &u32| core::ptr::from_ref(f).addr() - base_addr;
+                let atf = |f: &f32| core::ptr::from_ref(f).addr() - base_addr;
                 assert_eq!(atf(&w.driven_speed), base);
                 assert_eq!(atf(&w.local_velocity_x), base + 4);
                 assert_eq!(at(&w.local_velocity_y), base + 8);

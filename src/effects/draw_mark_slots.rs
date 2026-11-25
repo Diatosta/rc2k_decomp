@@ -49,10 +49,13 @@ pub fn draw_mark_slots(
         return Err(BadInput(why).into());
     }
     // The first car record's `gear_notice` and `model`.
-    let first = &effects.settings()?.cars[0];
-    if first.gear_notice.get() != 0 {
+    let (gear_notice, model) = {
+        let first = &effects.settings()?.cars[0];
+        (first.gear_notice, first.model)
+    };
+    if gear_notice != 0 {
         crate::effects::add_mark_slot::add_mark_slot(
-            first.model.get(),
+            model,
             crate::effects::mark_slots::VIEW_PLACE_MATRIX,
             effects,
         );

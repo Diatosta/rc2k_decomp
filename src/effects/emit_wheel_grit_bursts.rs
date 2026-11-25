@@ -13,8 +13,6 @@
 //! null wheel, a null object, car or matrix where read.
 
 use crate::effects::emit_wheel_grit_bursts_store::BurstTuning;
-use crate::effects::emitters::car_with_matrix;
-use crate::effects::emitters::emitting_car;
 use crate::effects::emitters::*;
 use crate::effects::owner::Effects;
 use crate::errors::{BadInput, Refused};
@@ -101,11 +99,11 @@ fn strength(
         let scale = effects.setup.floats.thirty_two;
         let tuning = set.tuning.borrow();
         if n == 0 {
-            x87::times_kept_abs_to_int(&wheel.local_velocity_x, tuning.strength_k, scale)
+            x87::times_kept_abs_to_int(wheel.local_velocity_x, tuning.strength_k, scale)
         } else {
             x87::blend_kept_abs_to_int(
-                &wheel.driven_speed,
-                &wheel.local_velocity_z,
+                wheel.driven_speed,
+                wheel.local_velocity_z,
                 tuning.blend_k[0],
                 tuning.blend_k[1],
                 scale,
@@ -117,7 +115,7 @@ fn strength(
 /// The entries each half would make, worked out without writing.
 fn counts(effects: &Effects, set: &BurstSet<'_>, wheel: &MarkRecord) -> Result<[u32; 2], Refused> {
     Ok({
-        let flags2 = wheel.flags2.get();
+        let flags2 = wheel.flags2;
         if flags2 >> 6 == 0 {
             return Ok([0; 2]);
         }
@@ -142,13 +140,14 @@ pub fn refusal(
     effects: &Effects,
     set: &BurstSet<'_>,
     wheel: &MarkRecord,
+    object: &CarEffects,
 ) -> Result<Option<&'static str>, Refused> {
     Ok({
-        if wheel.flags2.get() >> 6 == 0 {
+        if wheel.flags2 >> 6 == 0 {
             return Ok(None);
         }
         let [a, b] = counts(effects, set, wheel)?;
-        if a + b > 0 && !car_with_matrix(effects)? {
+        if a + b > 0 && !effects.has_whole(object) {
             return Ok(Some("a null object, car or matrix"));
         }
         None
@@ -172,10 +171,10 @@ pub(super) fn emit_bursts_with(
 ) -> Result<(), Refused> {
     let (paths, ring) = (&effects.paths, &effects.ring);
     {
-        if let Some(why) = refusal(effects, set, wheel)? {
+        if let Some(why) = refusal(effects, set, wheel, object)? {
             return Err(BadInput(why).into());
         }
-        let flags2 = wheel.flags2.get();
+        let flags2 = wheel.flags2;
         if flags2 >> 6 == 0 {
             return Ok(());
         }
@@ -187,7 +186,7 @@ pub(super) fn emit_bursts_with(
             if (r.rotate_right(16) & 0xFF) as i32 >= rate {
                 continue;
             }
-            let car = emitting_car(effects)?;
+            let car = object;
             let k = effects.setup.floats.burst_direction_k;
             let s = ring.work.borrow().strength[h.strength];
             let scale = h.scaled.then_some(effects.setup.floats.half);
@@ -205,7 +204,7 @@ pub(super) fn emit_bursts_with(
                 if ring.work.borrow().count == MOST_TAKEN {
                     return Ok(());
                 }
-                let e = take_entry(ring, effects, object.tag.get() & 0xFF_FFFF, h.kind)?;
+                let e = take_entry(ring, effects, object.tag & 0xFF_FFFF, h.kind)?;
                 let slot = crate::effects::ring_entries::Slot::new(ring, e);
                 let d = ring.work.borrow().direction.map(f32::to_bits);
                 let (out, _) = crate::effects::spread_point::spread_point(
@@ -230,9 +229,9 @@ pub(super) fn emit_bursts_with(
                     ((flags2 & 0x3F) << 4) + (r.rotate_right(17) & 3),
                 )?;
                 let tk = effects.setup.floats.minus_eighth;
-                slot.put(|en| &mut en.push[2], x87::mul(&car.motion[2], tk))?;
-                slot.put(|en| &mut en.push[1], x87::mul(&car.motion[1], tk))?;
-                slot.put(|en| &mut en.push[0], x87::mul(&car.motion[0], tk))?;
+                slot.put(|en| &mut en.push[2], x87::mul(car.motion[2], tk))?;
+                slot.put(|en| &mut en.push[1], x87::mul(car.motion[1], tk))?;
+                slot.put(|en| &mut en.push[0], x87::mul(car.motion[0], tk))?;
                 for n in 0..3 {
                     slot.put(|en| &mut en.spare[n], 0)?;
                 }
@@ -242,7 +241,7 @@ pub(super) fn emit_bursts_with(
                 let place: [f32; 3] = crate::effects::try_from_fn(|k| {
                     let k4 = 4 * k as u32;
                     Ok(x87::less_plus_int_times(
-                        &wheel.place[k4 as usize / 4],
+                        wheel.place[k4 as usize / 4],
                         matrix_float(m, 0x30 + k4)?,
                         h.sides[k],
                         side as i32,

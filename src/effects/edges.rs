@@ -60,8 +60,7 @@ pub(super) fn load_edges(
         }
         masks.edge_settings.scalars.borrow_mut().done = true;
     }
-    let marks = effects.settings()?;
-    marks.light_point_a_negated[0].set(SETTING_VALUE);
+    effects.settings_mut()?.light_point_a_negated[0] = SETTING_VALUE;
     let kind = clamped(effects.kinds.marks_kind.get());
     masks
         .edge_settings
@@ -129,8 +128,7 @@ pub(super) fn load_kind_data(
 ) -> Result<(), Refused> {
     let (masks, drops) = (&effects.masks, &effects.windscreen_drops);
     {
-        let marks = effects.settings()?;
-        let kind = marks.mark_car_file_number.get();
+        let kind = effects.settings()?.mark_car_file_number;
         effects.kinds.marks_kind.set(kind);
         crate::logfile::load_times::mark("edges: scale kinds");
         load_edges(race, masks, drops, scene, gfx, effects, system)?;

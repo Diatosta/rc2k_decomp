@@ -7,7 +7,6 @@ use crate::effects::paths_store::Paths;
 use crate::errors::{BadInput, Refused};
 use crate::math::x87;
 use crate::memory::owned::Owned;
-use crate::memory::session::PlainDword;
 use crate::race::effects_settings_store::{CarEffects, EffectsSettings};
 use crate::race::owner_course::Course;
 use crate::scene::object_slots_store::SlotTable;
@@ -21,7 +20,7 @@ const _: () = assert!(crate::race::effects_settings_store::CAR_BLOCK + 0x60 == c
 /// The lines of two faces (`from`, `to`): for each of `from`'s points (the point numbers in the
 /// 0x10-byte entries after the face's header) the length to `to`'s, added to the whole number at
 /// `sum`.
-fn lines(course: &Course, from: u32, to: u32, sum: &PlainDword) -> Result<(), Refused> {
+fn lines(course: &Course, from: u32, to: u32, sum: &mut u32) -> Result<(), Refused> {
     lines_with(course, from, to, sum, x87_length)?;
     Ok(())
 }
@@ -36,7 +35,7 @@ fn lines_with(
     course: &Course,
     from: u32,
     to: u32,
-    sum: &PlainDword,
+    sum: &mut u32,
     length: fn([i32; 3], i32) -> i32,
 ) -> Result<(), Refused> {
     {
@@ -54,7 +53,7 @@ fn lines_with(
                 course.stage.object_points.point(p)?,
                 course.stage.object_points.point(q)?,
             );
-            sum.set(length(d.map(|v| v as i32), sum.get() as i32) as u32);
+            *sum = length(d.map(|v| v as i32), *sum as i32) as u32;
             n += 1;
         }
     }
@@ -68,15 +67,21 @@ fn measure_slot_lines(
     course: &Course,
     from: u32,
     to: u32,
-    block: &CarEffects,
+    block: &mut CarEffects,
 ) -> Result<(), Refused> {
     {
         for k in 0..core::SLOTS {
             if core::slot_takes(
-                block.slot_kinds[k as usize].get(),
+                block.slot_kinds[k as usize],
                 course.stage.object_faces.byte(from + 7)?,
             ) {
-                lines_with(course, from, to, &block.slot_sums[k as usize], x87_length)?;
+                lines_with(
+                    course,
+                    from,
+                    to,
+                    &mut block.slot_sums[k as usize],
+                    x87_length,
+                )?;
             }
         }
     }
@@ -91,22 +96,24 @@ fn measure_kind_lines(
     course: &Course,
     from: u32,
     to: u32,
-    block: &CarEffects,
+    block: &mut CarEffects,
 ) -> Result<(), Refused> {
     {
         for k in 0..core::KINDS {
             if core::kind_takes(
-                block.kinds[k as usize].get(),
+                block.kinds[k as usize],
                 course.stage.object_faces.byte(from + 6)?,
                 course.stage.object_faces.byte(from + 0xB)?,
             ) {
-                let count = &block.kind_counts[k as usize];
-                count.set(
-                    count
-                        .get()
-                        .wrapping_add(course.stage.object_faces.word(from)?),
-                );
-                lines_with(course, from, to, &block.kind_sums[k as usize], x87_length)?;
+                let count = &mut block.kind_counts[k as usize];
+                *count = count.wrapping_add(course.stage.object_faces.word(from)?);
+                lines_with(
+                    course,
+                    from,
+                    to,
+                    &mut block.kind_sums[k as usize],
+                    x87_length,
+                )?;
             }
         }
     }
@@ -114,7 +121,7 @@ fn measure_kind_lines(
 }
 
 /// The game's tables for `core::measured`: the settings' blocks and the objects' faces.
-struct GameBlocks<'a>(&'static EffectsSettings, crate::effects::Sticky, &'a Scene);
+struct GameBlocks<'a>(&'a EffectsSettings, crate::effects::Sticky, &'a Scene);
 
 impl GameBlocks<'_> {
     /// Block `k`; a block past the eighth is refused.
@@ -128,12 +135,12 @@ impl GameBlocks<'_> {
 
 impl core::Blocks for GameBlocks<'_> {
     fn marked(&self, k: u32) -> bool {
-        self.1.take(self.block(k).map(|b| b.morph_kept.get())) != 0
+        self.1.take(self.block(k).map(|b| b.morph_kept)) != 0
     }
     fn objects(&self, k: u32) -> [u32; 2] {
         [
-            self.1.take(self.block(k).map(|b| b.object.get())),
-            self.1.take(self.block(k).map(|b| b.second_object.get())),
+            self.1.take(self.block(k).map(|b| b.object)),
+            self.1.take(self.block(k).map(|b| b.second_object)),
         ]
     }
     fn face_count(&self, object: u32) -> u32 {
@@ -160,8 +167,8 @@ fn measured(
     every: bool,
 ) -> Result<Vec<(u32, u32, u32, u32)>, Refused> {
     let marks = effects.settings()?;
-    let count = marks.cars_copy.get();
-    let game = GameBlocks(marks, Default::default(), scene);
+    let count = marks.cars_copy;
+    let game = GameBlocks(&marks, Default::default(), scene);
     let blocks = core::measured(count, every, &game, FACES);
     game.1.done()?;
     let blocks = blocks?;
@@ -191,11 +198,12 @@ pub fn measure_lines(
     effects: &crate::effects::owner::Effects,
 ) -> Result<(), Refused> {
     {
-        let marks = effects.settings()?;
         let every = paths.lines_work.borrow().every == 1;
         let blocks = measured(scene, effects, every)?;
         paths.lines_work.borrow_mut().any = 0u32;
-        let count = marks.cars_copy.get() as i32;
+        // Nothing below reads the settings but through this borrow.
+        let mut marks = effects.settings_mut()?;
+        let count = marks.cars_copy as i32;
         let mut todo = blocks.into_iter().peekable();
         for k in (0..count.max(0) as u32).rev() {
             let Some(&(number, first_a, first_b, faces)) = todo.peek() else {
@@ -204,28 +212,22 @@ pub fn measure_lines(
             if number != k {
                 continue;
             }
-            let block = &marks.cars[k as usize];
+            let block = &mut marks.cars[k as usize];
             todo.next();
             if !every {
                 paths.lines_work.borrow_mut().any = 1u32;
             }
-            for cell in &block.face_sums {
-                cell.set(0);
-            }
-            for cell in &block.slot_sums {
-                cell.set(0);
-            }
-            for n in 0..0x11 {
-                block.kind_sums[n].set(0);
-                block.kind_counts[n].set(0);
-            }
+            block.face_sums = [0; 6];
+            block.slot_sums = [0; 8];
+            block.kind_sums = [0; 0x11];
+            block.kind_counts = [0; 0x11];
             for n in 0..(faces as i32).max(0) as u32 {
                 let from: u32 = crate::scene::objects::face(faces_table, (first_a + n) as usize);
                 let to: u32 = crate::scene::objects::face(faces_table, (first_b + n) as usize);
                 if course.stage.object_faces.byte(from + 6)? == 0x1C {
                     let kind = course.stage.object_faces.byte(from + 0xB)? as u32;
                     if (1..=6).contains(&kind) {
-                        lines(course, from, to, &block.face_sums[kind as usize - 1])?;
+                        lines(course, from, to, &mut block.face_sums[kind as usize - 1])?;
                     }
                 }
                 measure_slot_lines(course, from, to, block)?;
@@ -233,26 +235,26 @@ pub fn measure_lines(
             }
             if paths.lines_work.borrow().shares == 1 {
                 let hundred = effects.setup.floats.hundred;
-                let share = |at: &PlainDword, of: &PlainDword| {
+                let share = |at: &mut u32, of: u32| {
                     // A share of nothing (no line of that kind measured) is the x87's
                     // integer indefinite, 0x80000000, which the marks then read as the sum
                     // (no division is made: it would give a NaN).
-                    let left = if of.get() == 0 {
+                    let left = if of == 0 {
                         i32::MIN
                     } else {
-                        x87::share_left_to_int(at.get() as i32, of.get() as i32, hundred)
+                        x87::share_left_to_int(*at as i32, of as i32, hundred)
                     };
-                    at.set(left as u32);
+                    *at = left as u32;
                 };
-                for (sum, of) in block.face_sums.iter().zip(&block.face_shares) {
+                for (sum, of) in block.face_sums.iter_mut().zip(block.face_shares) {
                     share(sum, of);
                 }
                 x87::finit();
                 for n in (0..8).rev() {
-                    share(&block.slot_sums[n], &block.slot_shares[n]);
+                    share(&mut block.slot_sums[n], block.slot_shares[n]);
                 }
                 for n in (0..0x11).rev() {
-                    share(&block.kind_sums[n], &block.kind_shares[n]);
+                    share(&mut block.kind_sums[n], block.kind_shares[n]);
                 }
             }
         }
@@ -277,26 +279,23 @@ fn measure_starting_sums(
     paths.lines_work.borrow_mut().every = 1u32;
     paths.lines_work.borrow_mut().shares = 0u32;
     measure_lines(course, faces_table, paths, scene, effects)?;
-    let marks = effects.settings()?;
-    let count = marks.cars_copy.get() as i32;
+    let mut marks = effects.settings_mut()?;
+    let count = marks.cars_copy as i32;
     for k in (0..count.max(0) as u32).rev() {
-        let block = &marks.cars[k as usize];
-        for (share, sum) in block.face_shares.iter().zip(&block.face_sums) {
-            share.set(sum.get());
-        }
-        for sum in &block.face_sums {
-            sum.set(0);
-        }
+        let block = &mut marks.cars[k as usize];
+        block.face_shares = block.face_sums;
+        block.face_sums = [0; 6];
         for (sums, shares) in [
-            (&block.slot_sums[..], &block.slot_shares[..]),
-            (&block.kind_sums[..], &block.kind_shares[..]),
+            (&mut block.slot_sums[..], &mut block.slot_shares[..]),
+            (&mut block.kind_sums[..], &mut block.kind_shares[..]),
         ] {
-            for (sum, share) in sums.iter().zip(shares).rev() {
-                share.set(sum.get());
-                sum.set(0);
+            for (sum, share) in sums.iter_mut().zip(shares).rev() {
+                *share = *sum;
+                *sum = 0;
             }
         }
     }
+    drop(marks);
     paths.lines_work.borrow_mut().every = 0u32;
     paths.lines_work.borrow_mut().shares = 1u32;
     Ok(())
@@ -334,9 +333,9 @@ fn copy_block_points(
     scene: &crate::scene::owner::Scene,
 ) -> Result<(), Refused> {
     {
-        let object = block.object.get();
+        let object = block.object;
         core::check_object(object)?;
-        let to = block_points(paths, block.point_block.get())?;
+        let to = block_points(paths, block.point_block)?;
         let count = scene.objects.slots.borrow().point_counts[object as usize] as i32;
         let first: u32 = scene.objects.slots.borrow().first_point[object as usize];
         let mut from = first
@@ -368,19 +367,21 @@ pub(super) fn set_up_blocks(
 ) -> Result<(), Refused> {
     measured(scene, effects, true)?;
     measure_starting_sums(course, faces_table, paths, scene, effects)?;
-    let marks = effects.settings()?;
-    let count = marks.cars_copy.get() as i32;
+    let count = effects.settings()?.cars_copy as i32;
     for k in (0..count.max(0) as u32).rev() {
-        let block = &marks.cars[k as usize];
-        for cell in block.factors.iter().chain(&block.kept_factors) {
+        let object = {
+            let mut marks = effects.settings_mut()?;
+            let block = &mut marks.cars[k as usize];
             // All ones: a NaN fills the factors.
-            cell.set_bits(u32::MAX);
-        }
+            block.factors = [f32::from_bits(u32::MAX); 8];
+            block.kept_factors = [f32::from_bits(u32::MAX); 8];
+            block.object
+        };
         let points: u32 = scene
             .objects
             .slots
             .borrow()
-            .slot_value(SlotTable::PointCounts, block.object.get() as usize);
+            .slot_value(SlotTable::PointCounts, object as usize);
         let bytes = points
             .checked_mul(12)
             .ok_or(BadInput("a block's point count that wraps"))?;
@@ -388,17 +389,22 @@ pub(super) fn set_up_blocks(
             .block_points
             .get(k as usize)
             .ok_or(BadInput("more than 8 settings blocks"))?;
-        table.take(&block.points_list, bytes, vec![[0; 3]; points as usize])?;
+        table.take(
+            &effects.car_points_list(k as usize)?,
+            bytes,
+            vec![[0; 3]; points as usize],
+        )?;
         let taken = k + 1;
         paths.morph_taken.set(taken);
-        block.point_block.set(taken);
-        copy_block_points(course, paths, block, scene)?;
-        for (factor, start) in block
+        effects.settings_mut()?.cars[k as usize].point_block = taken;
+        copy_block_points(course, paths, &effects.settings()?.cars[k as usize], scene)?;
+        let mut marks = effects.settings_mut()?;
+        for (factor, start) in marks.cars[k as usize]
             .factors
-            .iter()
+            .iter_mut()
             .zip(crate::effects::lines_store::BLOCK_START)
         {
-            factor.set(x87::loaded(start));
+            *factor = x87::loaded(start);
         }
     }
     Ok(())

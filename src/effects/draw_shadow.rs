@@ -21,7 +21,6 @@ use crate::effects::owner::Effects;
 use crate::errors::{BadInput, Refused};
 use crate::math::matrix3::{Axis, extended, rounded_value, turn_matrix3_plain, turnable};
 use crate::math::x87;
-use crate::memory::session::PlainFloat;
 use crate::scene::cross_product3::cross_plain;
 use crate::scene::rotate_point::rotate_point_by;
 use crate::scene::vector3::normalise_plain;
@@ -34,7 +33,7 @@ pub struct Shadow<'a> {
     /// The quad is lifted along it.
     pub up: &'a core::cell::Cell<f32>,
     /// The settings' field the angle comes from.
-    pub field: fn(&EffectsSettings) -> &PlainFloat,
+    pub field: fn(&EffectsSettings) -> f32,
 }
 
 /// `draw_shadow`'s.
@@ -43,7 +42,7 @@ pub fn first(effects: &Effects) -> Shadow<'_> {
         quad: &effects.kinds.shadow_quad,
         consts: &CONSTS_2,
         up: &effects.kinds.shadow_extra.extra,
-        field: |marks| &marks.engine_speed_scaled_copy,
+        field: |marks| marks.engine_speed_scaled_copy,
     }
 }
 
@@ -53,7 +52,7 @@ pub fn second(effects: &Effects) -> Shadow<'_> {
         quad: &effects.kinds.overlay_quad,
         consts: &CONSTS_1,
         up: &effects.kinds.overlay_extras.extra,
-        field: |marks| &marks.engine_speed_copy,
+        field: |marks| marks.engine_speed_copy,
     }
 }
 
@@ -67,7 +66,7 @@ fn angle(sh: &Shadow, effects: &crate::effects::owner::Effects) -> Result<[u8; 1
         let marks = effects.settings()?;
         let q = sh.quad.borrow();
         let split = q.low;
-        let v = (sh.field)(marks).get();
+        let v = (sh.field)(&marks);
         if x87::bits_at_or_below(split, v) {
             x87::less_times_plus_negated_80(v, split, q.slope, q.middle)
         } else {

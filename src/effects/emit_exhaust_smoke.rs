@@ -12,8 +12,6 @@
 //! anything) a null object, a null car or matrix, and a model past the table's 34 entries, when an
 //! entry is made.
 
-use crate::effects::emitters::car_with_matrix;
-use crate::effects::emitters::emitting_car;
 use crate::effects::emitters::*;
 use crate::effects::owner::Effects;
 use crate::effects::particles_store::Particles;
@@ -36,10 +34,10 @@ fn refusal(
     Ok({
         // The ring full: nothing more is read.
         next_entry(ring)?;
-        if !car_with_matrix(effects)? {
+        if !effects.has_whole(object) {
             return Ok(Some("a null g_marksCar or matrix"));
         }
-        if object.model.get() >= MODELS {
+        if object.model >= MODELS {
             return Ok(Some("a car model past flt_769312's 34 entries"));
         }
         None
@@ -59,10 +57,10 @@ pub fn emit_exhaust_smoke(
     if next_entry(ring)?.is_none() {
         return Ok(());
     }
-    let model = object.model.get() as usize;
-    let e = take_entry(ring, effects, object.tag.get() & 0xFF_FFFF, 0xD)?;
+    let model = object.model as usize;
+    let e = take_entry(ring, effects, object.tag & 0xFF_FFFF, 0xD)?;
     let slot = crate::effects::ring_entries::Slot::new(ring, e);
-    let car = emitting_car(effects)?;
+    let car = object;
     let cells = &car.whole(&*effects.car_parts()?)?;
     let mut set = particles.kind13_set.borrow_mut();
     let t: [f32; 3] = {
@@ -83,7 +81,7 @@ pub fn emit_exhaust_smoke(
     slot.put(|en| &mut en.ground_y, y_less)?;
     slot.put(|en| &mut en.place[2], z)?;
     let one = effects.setup.floats.one;
-    let s = x87::one_less_inverse(&object.engine_speed, set.strength_k, one);
+    let s = x87::one_less_inverse(object.engine_speed, set.strength_k, one);
     ring.work.borrow_mut().whole = s.to_bits();
     let motion: [f32; 3] = crate::effects::try_from_fn(|k| {
         Ok(x87::mul2(
@@ -124,7 +122,7 @@ pub fn emit_exhaust_smoke(
     slot.put(|en| &mut en.car, effects.kinds.emitter.borrow().car)?;
     let size = x87::times_plus_to_int(set.size_k[0], s, set.size_k[1]);
     slot.put(|en| &mut en.size_goal, size as u32)?;
-    slot.put(|en| &mut en.car_pace, car.pace.get())?;
+    slot.put(|en| &mut en.car_pace, car.pace)?;
     slot.put(
         |en| &mut en.size,
         x87::int_times(size, set.size_k[2]).to_bits(),

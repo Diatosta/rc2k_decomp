@@ -33,7 +33,7 @@ pub(super) fn windscreen_drops_drift(
         let second: u32 = hex.moved;
         hex.moved = 1;
         if second != 0 {
-            view_moved_x87(&mut hex, m, &effects.setup.clock.borrow());
+            view_moved_x87(&mut hex, &m, &effects.setup.clock.borrow());
             let view = frame.view_kept.borrow().view_place;
             for col in 0..3usize {
                 let v = [view[col], view[4 + col], view[8 + col]];
@@ -56,12 +56,12 @@ pub(super) fn windscreen_drops_drift(
             let turn = hex.turn;
             drift_back_x87(&mut hex, drops, &turn, &mut temps, &kept);
         }
-        move_kept_x87(&mut hex, m, &effects.setup.clock.borrow());
+        move_kept_x87(&mut hex, &m, &effects.setup.clock.borrow());
     }
     for (k, v) in [
-        marks.listener_car_place[0].get(),
-        marks.listener_car_place[1].get(),
-        marks.listener_car_place[2].get(),
+        marks.listener_car_place[0],
+        marks.listener_car_place[1],
+        marks.listener_car_place[2],
     ]
     .into_iter()
     .enumerate()
@@ -75,13 +75,13 @@ pub(super) fn windscreen_drops_drift(
 /// constant), less the last move, plus the last move times the drift's decay, as plain Rust on
 /// the x87 model, in the same order.
 fn view_moved_x87(hex: &mut WindscreenDropVars, m: &EffectsSettings, c: &MarksClock) {
-    let t0 = ld_cell(&m.listener_car_place[0]);
+    let t0 = ld_word(m.listener_car_place[0]);
     let t1 = t0 - bh::ld(hex.kept_place[0]);
     let t2 = t1 * bh::ld(c.reciprocal);
-    let t3 = ld_cell(&m.listener_car_place[1]);
+    let t3 = ld_word(m.listener_car_place[1]);
     let t4 = t3 - bh::ld(hex.kept_place[1]);
     let t5 = t4 * bh::ld(c.reciprocal);
-    let t6 = ld_cell(&m.listener_car_place[2]);
+    let t6 = ld_word(m.listener_car_place[2]);
     let t7 = t6 - bh::ld(hex.kept_place[2]);
     let t8 = t7 * bh::ld(c.reciprocal);
     hex.view_move[2] = stf(t8);
@@ -184,13 +184,13 @@ fn drift_back_x87(
 
 /// `move_kept`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn move_kept_x87(hex: &mut WindscreenDropVars, m: &EffectsSettings, c: &MarksClock) {
-    let t0 = ld_cell(&m.listener_car_place[0]);
+    let t0 = ld_word(m.listener_car_place[0]);
     let t1 = t0 - bh::ld(hex.kept_place[0]);
     let t2 = t1 * bh::ld(c.reciprocal);
-    let t3 = ld_cell(&m.listener_car_place[1]);
+    let t3 = ld_word(m.listener_car_place[1]);
     let t4 = t3 - bh::ld(hex.kept_place[1]);
     let t5 = t4 * bh::ld(c.reciprocal);
-    let t6 = ld_cell(&m.listener_car_place[2]);
+    let t6 = ld_word(m.listener_car_place[2]);
     let t7 = t6 - bh::ld(hex.kept_place[2]);
     let t8 = t7 * bh::ld(c.reciprocal);
     hex.kept_move[2] = stf(t8);
@@ -198,7 +198,7 @@ fn move_kept_x87(hex: &mut WindscreenDropVars, m: &EffectsSettings, c: &MarksClo
     hex.kept_move[0] = stf(t2);
 }
 
-use crate::effects::plain::ld_cell;
+use crate::effects::plain::ld_word;
 
 #[cfg(test)]
 mod tests;

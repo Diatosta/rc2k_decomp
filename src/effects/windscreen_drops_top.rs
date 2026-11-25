@@ -15,7 +15,7 @@
 //! anything.
 
 use crate::effects::mask_store::Masks;
-use crate::effects::plain::ldi_cell;
+use crate::effects::plain::ldi_word;
 use crate::effects::setup_store::MarksClock;
 use crate::effects::windscreen_drop_state_store::WindscreenDropWork;
 use crate::effects::windscreen_drop_vars_store::{WindscreenDropVars, WindscreenDrops};
@@ -45,10 +45,16 @@ pub fn windscreen_drops_top(
         hex.buffer = 0;
         // The ease (by the ticks), the rate, the place and the first axis from the settings,
         // and the first axis's length over its divisor into the first share.
-        frame_axes_x87(&mut hex, &mut work, drops, m, &effects.setup.clock.borrow());
+        frame_axes_x87(
+            &mut hex,
+            &mut work,
+            drops,
+            &m,
+            &effects.setup.clock.borrow(),
+        );
         normalise_axis(&mut work.axes, 0);
         // The second axis, its length over its divisor into the second share.
-        frame_up_x87(&hex, &mut work, m);
+        frame_up_x87(&hex, &mut work, &m);
         let axes = &mut work.axes;
         normalise_axis(axes, 1);
         put_axis(axes, 2, cross_plain(&axis_of(axes, 1), &axis_of(axes, 0)));
@@ -56,7 +62,7 @@ pub fn windscreen_drops_top(
         put_axis(axes, 1, cross_plain(&axis_of(axes, 0), &axis_of(axes, 2)));
         // The place again as floats into the drops' `place`, and its way dotted with the third
         // axis into `facing`.
-        frame_place_x87(&mut hex, m);
+        frame_place_x87(&mut hex, &m);
         normalise_plain(&mut hex.place);
         frame_facing_x87(&hex, &work, drops);
     }
@@ -99,7 +105,7 @@ pub fn windscreen_drops_top(
             crate::effects::windscreen_drops_frame::draw_batch(scene, gfx)?;
         }
         let marks = effects.settings()?;
-        if marks.windscreen_wet.get() != 0 && effects.setup.kind_floats.borrow().running != 0 {
+        if marks.windscreen_wet != 0 && effects.setup.kind_floats.borrow().running != 0 {
             crate::effects::windscreen_drops::windscreen_drops_step(masks, drops)?;
         }
     }
@@ -145,23 +151,23 @@ fn frame_axes_x87(
     let t0 = bh::ld(hex.top_k[0]);
     let t1 = t0 * crate::math::x87_float::int(c.frame_ticks as i32);
     hex.ease = stf(t1);
-    let t2 = ldi_cell(&m.windscreen_drops_rate_factor);
+    let t2 = ldi_word(m.windscreen_drops_rate_factor);
     let t3 = t2 * bh::ld(hex.top_k[1]);
     drops.state.borrow_mut().rate = stf(t3);
-    let t4 = ldi_cell(&m.light_point_b_negated[0]);
-    let t5 = ldi_cell(&m.light_point_b_negated[1]);
-    let t6 = ldi_cell(&m.light_point_b_negated[2]);
+    let t4 = ldi_word(m.light_point_b_negated[0]);
+    let t5 = ldi_word(m.light_point_b_negated[1]);
+    let t6 = ldi_word(m.light_point_b_negated[2]);
     work.place[2] = stf(t6);
     work.place[1] = stf(t5);
     work.place[0] = stf(t4);
-    let t7 = ldi_cell(&m.light_point_b[0]);
-    let t8 = t7 - ldi_cell(&m.light_point_b_negated[0]);
+    let t7 = ldi_word(m.light_point_b[0]);
+    let t8 = t7 - ldi_word(m.light_point_b_negated[0]);
     work.axes[0] = stf(t8);
-    let t9 = ldi_cell(&m.light_point_b[1]);
-    let t10 = t9 - ldi_cell(&m.light_point_b_negated[1]);
+    let t9 = ldi_word(m.light_point_b[1]);
+    let t10 = t9 - ldi_word(m.light_point_b_negated[1]);
     work.axes[1] = stf(t10);
-    let t11 = ldi_cell(&m.light_point_b[2]);
-    let t12 = t11 - ldi_cell(&m.light_point_b_negated[2]);
+    let t11 = ldi_word(m.light_point_b[2]);
+    let t12 = t11 - ldi_word(m.light_point_b_negated[2]);
     work.axes[2] = stf(t12);
     let t13 = bh::ld(work.axes[0]);
     let t14 = t13 * t13;
@@ -178,14 +184,14 @@ fn frame_axes_x87(
 
 /// `frame_up`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn frame_up_x87(hex: &WindscreenDropVars, work: &mut WindscreenDropWork, m: &EffectsSettings) {
-    let t0 = ldi_cell(&m.light_point_a_negated[0]);
-    let t1 = t0 - ldi_cell(&m.light_point_b_negated[0]);
+    let t0 = ldi_word(m.light_point_a_negated[0]);
+    let t1 = t0 - ldi_word(m.light_point_b_negated[0]);
     work.axes[3] = stf(t1);
-    let t2 = ldi_cell(&m.light_point_a_negated[1]);
-    let t3 = t2 - ldi_cell(&m.light_point_b_negated[1]);
+    let t2 = ldi_word(m.light_point_a_negated[1]);
+    let t3 = t2 - ldi_word(m.light_point_b_negated[1]);
     work.axes[4] = stf(t3);
-    let t4 = ldi_cell(&m.light_point_a_negated[2]);
-    let t5 = t4 - ldi_cell(&m.light_point_b_negated[2]);
+    let t4 = ldi_word(m.light_point_a_negated[2]);
+    let t5 = t4 - ldi_word(m.light_point_b_negated[2]);
     work.axes[5] = stf(t5);
     let t6 = bh::ld(work.axes[3]);
     let t7 = t6 * t6;
@@ -202,11 +208,11 @@ fn frame_up_x87(hex: &WindscreenDropVars, work: &mut WindscreenDropWork, m: &Eff
 
 /// `frame_place`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn frame_place_x87(hex: &mut WindscreenDropVars, m: &EffectsSettings) {
-    let t0 = ldi_cell(&m.light_point_b_negated[0]);
+    let t0 = ldi_word(m.light_point_b_negated[0]);
     hex.place[0] = stf(t0);
-    let t1 = ldi_cell(&m.light_point_b_negated[1]);
+    let t1 = ldi_word(m.light_point_b_negated[1]);
     hex.place[1] = stf(t1);
-    let t2 = ldi_cell(&m.light_point_b_negated[2]);
+    let t2 = ldi_word(m.light_point_b_negated[2]);
     hex.place[2] = stf(t2);
 }
 

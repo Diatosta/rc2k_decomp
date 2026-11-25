@@ -119,8 +119,9 @@ pub struct Setup {
     pub clock: core::cell::RefCell<MarksClock>,
     pub settings: SettingsPointer,
     /// The race's settings record `init_marks` was handed, what `Effects::settings` gives.
-    pub marks:
-        core::cell::Cell<Option<&'static crate::race::effects_settings_store::EffectsSettings>>,
+    pub marks: core::cell::Cell<
+        Option<&'static core::cell::RefCell<crate::race::effects_settings_store::EffectsSettings>>,
+    >,
     /// The race's car blocks, handed with `marks`: the cars' records name their blocks by
     /// handle (`CarEffects::whole`).
     pub car_blocks: core::cell::Cell<

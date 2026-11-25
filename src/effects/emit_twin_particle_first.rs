@@ -13,8 +13,6 @@
 //! level past the lives table's 9 entries (the life would be read past the table).
 
 use crate::effects::emit_twin_particle_first_store::TwinTuning;
-use crate::effects::emitters::car_with_matrix;
-use crate::effects::emitters::emitting_car;
 use crate::effects::emitters::*;
 use crate::effects::jitter_point::jitter_point;
 use crate::effects::owner::Effects;
@@ -49,7 +47,7 @@ pub(super) fn nineteenth(effects: &Effects) -> TwinSet<'_> {
 /// writing.
 fn makes(ring: &Ring, set: &TwinSet<'_>, object: &CarEffects) -> Result<bool, Refused> {
     Ok({
-        let level = object.levels[set.level].get() as i32;
+        let level = object.levels[set.level] as i32;
         let r = set
             .tuning
             .borrow()
@@ -71,10 +69,10 @@ pub fn refusal(
         if !makes(ring, set, object)? {
             return Ok(None);
         }
-        if !car_with_matrix(effects)? {
+        if !effects.has_whole(object) {
             return Ok(Some("a null g_marksCar or matrix"));
         }
-        if object.levels[set.level].get() >= LEVELS {
+        if object.levels[set.level] >= LEVELS {
             return Ok(Some("a level past the level table's 9 entries"));
         }
         None
@@ -98,21 +96,21 @@ pub(super) fn emit_twin(
     if let Some(why) = refusal(effects, ring, set, object)? {
         return Err(BadInput(why).into());
     }
-    let level = object.levels[set.level].get();
+    let level = object.levels[set.level];
     particles.twin_state.borrow_mut().level = level;
     let mut tuning = set.tuning.borrow_mut();
     let r = next_c5_plain(&mut tuning.chance_random);
     if (r.rotate_right(16) & 7) as i32 >= level as i32 {
         return Ok(());
     }
-    let motion: [u32; 3] = crate::memory::session::read_bits(&object.motion);
+    let motion: [u32; 3] = object.motion.map(f32::to_bits);
     particles.twin_state.borrow_mut().motion = motion;
     if next_entry(ring)?.is_none() {
         return Ok(());
     }
-    let e = take_entry(ring, effects, object.tag.get() & 0xFF_FFFF, set.kind)?;
+    let e = take_entry(ring, effects, object.tag & 0xFF_FFFF, set.kind)?;
     let slot = crate::effects::ring_entries::Slot::new(ring, e);
-    let car = emitting_car(effects)?;
+    let car = object;
     let cells = &car.whole(&*effects.car_parts()?)?;
     let [x, y, y_less, z] = x87::turned_place_f32(
         particles.twin_state.borrow().point,

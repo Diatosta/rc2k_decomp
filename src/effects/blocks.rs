@@ -6,7 +6,6 @@ use crate::effects::particles_store::Particles;
 use crate::effects::ring_store::Ring;
 use crate::errors::{BadInput, Refused};
 use crate::math::x87;
-use crate::memory::session::PlainFloat;
 
 const PLACES_LEN: u32 = 0x7024;
 const RING_LEN: u32 = 0x4C000;
@@ -145,24 +144,24 @@ pub(super) fn reset_settings_blocks(
     effects: &crate::effects::owner::Effects,
 ) -> Result<(), Refused> {
     {
-        let marks = effects.settings()?;
+        let mut marks = effects.settings_mut()?;
         for n in (0..SETTINGS_BLOCKS).rev() {
-            let car = &marks.cars[n as usize];
+            let car = &mut marks.cars[n as usize];
             for (cell, v) in car
                 .motion
-                .iter()
-                .chain(&car.steps[0])
+                .iter_mut()
+                .chain(&mut car.steps[0])
                 .zip(effects.kinds.emitter.borrow().settings_start)
             {
-                cell.set(x87::loaded(v));
+                *cell = x87::loaded(v);
             }
-            let last = car.steps[0].each_ref().map(PlainFloat::get);
-            for steps in &car.steps[1..] {
-                for (cell, v) in steps.iter().zip(last) {
-                    cell.set(v);
+            let last = car.steps[0];
+            for steps in &mut car.steps[1..] {
+                for (cell, v) in steps.iter_mut().zip(last) {
+                    *cell = v;
                 }
             }
-            car.reset_wait.set(8);
+            car.reset_wait = 8;
         }
     }
     Ok(())

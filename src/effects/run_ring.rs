@@ -18,7 +18,6 @@ use crate::effects::ring_store::{Entry, RingKinds};
 use crate::effects::setup_store::MarksClock;
 use crate::effects::tuning_store::MarksFloats;
 use crate::errors::{BadInput, Refused};
-use crate::math::cell_x87::CellX87;
 use crate::math::matrix3::extended;
 use crate::math::x87;
 use crate::race::effects_settings_store::{CarEffects, EffectsSettings};
@@ -33,7 +32,7 @@ fn entry_flag(marks: &EffectsSettings, tag: u32) -> Result<u32, BadInput> {
     marks
         .cars
         .get((tag / record) as usize)
-        .map(|car| car.streaks_on.get())
+        .map(|car| car.streaks_on)
         .ok_or(BadInput("a ring entry's tag past the cars"))
 }
 
@@ -45,7 +44,7 @@ fn k(cell: &f32) -> u32 {
 fn entry_car(
     en: &Entry,
     effects: &crate::effects::owner::Effects,
-) -> Result<&'static CarEffects, Refused> {
+) -> Result<std::cell::Ref<'static, CarEffects>, Refused> {
     effects
         .car_record(en.car)
         .ok_or_else(|| BadInput("a ring entry without its car").into())
@@ -70,7 +69,7 @@ fn whole_of(
     effects
         .car_parts()
         .ok()
-        .and_then(|blocks| blocks.of(car.whole_block.get()).map(|b| b.whole_matrix))
+        .and_then(|blocks| blocks.of(car.whole_block).map(|b| b.whole_matrix))
         .ok_or(BadInput("a ring entry without its object"))
 }
 
@@ -241,7 +240,8 @@ fn at_place(en: &Entry) -> Result<[[u8; 10]; 3], Refused> {
 
 /// The settings' flag for the entry.
 fn shown(effects: &crate::effects::owner::Effects, en: &Entry) -> Result<bool, Refused> {
-    Ok(entry_flag(effects.settings()?, en.emitter_tag)? != 0)
+    let marks = effects.settings()?;
+    Ok(entry_flag(&marks, en.emitter_tag)? != 0)
 }
 
 /// The alpha (top byte) as a whole number (through `RingWork.whole`).
@@ -353,13 +353,13 @@ fn outside_and_away(
 ) -> Result<bool, Refused> {
     Ok({
         let car = entry_car(en, effects)?;
-        box_(ring, en, &whole_of(car, effects)?, car);
+        box_(ring, en, &whole_of(&car, effects)?, &car);
         let outside = (en.box_limit[0] as i32) < (ring.work.borrow().extent[0] as i32)
             || (en.box_limit[1] as i32) < (ring.work.borrow().extent[1] as i32);
         if !outside {
             return Ok(false);
         }
-        facing(ring, car, effects);
+        facing(ring, &car, effects);
         crate::math::x87::bits_at_or_below(ring.work.borrow().facing, 0.0)
     })
 }
@@ -559,15 +559,15 @@ fn pull_toward(
     {
         let car = entry_car(en, effects)?;
         let mut length = [0u8; 10];
-        pull_length(ring, en, &whole_of(car, effects)?, &mut length);
+        pull_length(ring, en, &whole_of(&car, effects)?, &mut length);
         if ring.work.borrow().near.is_sign_negative() {
             return Ok(());
         }
-        pull_facing(ring, car, &length, effects);
+        pull_facing(ring, &car, &length, effects);
         if crate::math::x87::bits_at_or_below(ring.work.borrow().facing, 0.0) {
             return Ok(());
         }
-        pull_strength(ring, en, car, effects);
+        pull_strength(ring, en, &car, effects);
         if (ring.work.borrow().whole as i32) > (setup.floats.pull_limit) {
             en.size_factor = x87::loaded(setup.floats.fixed_16_scale);
         }
@@ -625,7 +625,8 @@ fn boxed_kind(
             view,
         )?;
     }
-    box_place(ring, en, entry_car(en, effects)?);
+    let car = entry_car(en, effects)?;
+    box_place(ring, en, &car);
     let mut outside = (en.box_limit[0] as i32) < (ring.work.borrow().extent[0] as i32);
     if !outside && both {
         outside = (en.box_limit[1] as i32) < (ring.work.borrow().extent[1] as i32);
@@ -782,12 +783,12 @@ pub(super) fn run_ring(
     })
 }
 
-use crate::effects::plain::ldi_cell;
+use crate::effects::plain::ldi_word;
 use crate::math::x87_float as bh;
 
 /// A float of a car record in the settings, loaded onto the x87 model's stack.
-fn car_float(cell: &impl crate::memory::session::Cell32) -> bh::X {
-    cell.ld()
+fn car_float(cell: &f32) -> bh::X {
+    bh::ld(*cell)
 }
 
 /// The car's 3 x 3 turning matrix (the record's `matrix`, 4 floats a row): cell `n`.
@@ -916,7 +917,7 @@ fn pull_facing_x87(car: &CarEffects, l: &[u8; 10], f: &MarksFloats, w: &mut Ring
     let t6 = bh::ld(w.away[2]);
     let t7 = t1 * t6;
     w.away[2] = bh::stf(t7);
-    let t8 = ldi_cell(&car.pace);
+    let t8 = ldi_word(car.pace);
     let t9 = bh::ld(f.one) / t8;
     let t10 = car_float(&car.motion[0]);
     let t11 = t10 * t9;
@@ -949,7 +950,7 @@ fn pull_strength_x87(
     w: &mut RingWork,
     rk: &RingKinds,
 ) {
-    let t0 = ldi_cell(&car.pace);
+    let t0 = ldi_word(car.pace);
     let t1 = t0 * bh::ld(rk.near_scale);
     let t2 = t1 + bh::ld(f.one);
     let t3 = bh::ld(f.one) / t2;

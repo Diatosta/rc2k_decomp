@@ -41,10 +41,10 @@ pub fn run_snow(
     let (snow, l) = (&weather.snow, &weather.snow_light);
     {
         let marks = effects.settings()?;
-        l.borrow_mut().kept = marks.snow_light_words[1].get();
+        l.borrow_mut().kept = marks.snow_light_words[1];
         turn_light(frame, &view.view_matrix, weather);
         crate::effects::make_fade_colours::make_fade_colours(view.light, weather, effects);
-        let mut flakes = marks.snow_flakes.get() as i32;
+        let mut flakes = marks.snow_flakes as i32;
         snow.borrow_mut().flakes = flakes as u32;
         if flakes == 0 {
             snow.borrow_mut().flag = 0;
@@ -57,10 +57,10 @@ pub fn run_snow(
         {
             let mut s = snow.borrow_mut();
             for n in 0..9 {
-                s.view_matrix[n] = marks.listener_turn[n].get();
+                s.view_matrix[n] = marks.listener_turn[n];
             }
             for n in 0..3 {
-                s.view_place[n] = marks.listener_place[n].get();
+                s.view_place[n] = marks.listener_place[n];
             }
         }
         crate::effects::place_snow_view::place_snow_view(weather);
@@ -98,7 +98,7 @@ pub fn run_snow(
         snow.borrow_mut().inverse = inverse;
         let marks = effects.settings()?;
         let clock = race.shared.run().scene_clock;
-        if marks.other_marks_shown.get() != 0 {
+        if marks.other_marks_shown != 0 {
             let (last_clock, fall) = {
                 let s = snow.borrow();
                 (s.last_clock, s.fall)

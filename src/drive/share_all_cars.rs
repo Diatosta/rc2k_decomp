@@ -11,24 +11,17 @@ use crate::drive::put_back_lead_car_values::put_back_lead_car_values;
 use crate::drive::set_listener::set_listener;
 use crate::drive::share_car_state::share_car_state;
 use crate::errors::{BadInput, Refused};
-use crate::race::effects_settings_store::CarEffects;
 use crate::race::mud::car_file_number;
 use crate::race::owner::Race;
 use crate::sound::owner::Sound;
 use rc2k_core::drive::sharing;
 
-fn cars<'a>(
-    race: &'a Race,
+/// Each car's number, the place of its record among the settings' cars, and its sound object.
+fn cars(
+    race: &Race,
     sound: &'static Sound,
-) -> Result<
-    [(
-        usize,
-        &'a CarEffects,
-        &'static crate::sound::store::SoundObjectCell,
-    ); 8],
-    BadInput,
-> {
-    let records = race.car_records()?;
+) -> Result<[(usize, usize, &'static crate::sound::store::SoundObjectCell); 8], BadInput> {
+    let records = race.car_record_indices()?;
     Ok(std::array::from_fn(|n| {
         (n, records[n], &sound.race.objects.get()[n])
     }))
@@ -66,15 +59,15 @@ pub fn share_all_cars(
         race.shared.work_mut().current_car = n as u32;
         share_car_state(race, block, record, sound)?;
     }
-    let first_record = race.car_record(race.shared.own_car_number(net_race.get()))?;
-    race.effects_settings().sound_objects_shown.set(0u32);
+    let first_record = race.car_record_index(race.shared.own_car_number(net_race.get()))?;
+    race.effects_settings_mut().sound_objects_shown = 0;
     let reading = crate::scene::reading::Reading::new();
     let (shown, _) = sharing::cars_shown(race.shared.own_car(net_race.get()).car_kind, || {
-        reading.keep(Ok(first_record.face_sums[0].get()))
+        reading.keep(Ok(race.effects_settings().cars[first_record].face_sums[0]))
     });
     reading.finish()?;
     if shown {
-        race.effects_settings().sound_objects_shown.set(1u32);
+        race.effects_settings_mut().sound_objects_shown = 1;
     }
     put_back_lead_car_values(&mut race.shared.own_car_mut(net_race.get()), &race.frame);
     Ok(())

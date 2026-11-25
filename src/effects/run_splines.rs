@@ -24,12 +24,12 @@ fn step_made(
     paths: &Paths,
     half: u32,
 ) -> Result<(), Refused> {
-    let marks = effects.settings()?;
+    let mut marks = effects.settings_mut()?;
     {
         let mut m = paths.spline_head.borrow().made as i32;
         let h = half as i32;
-        if marks.spline_handbrake.get() != 0 {
-            marks.spline_gear_changed.set(0);
+        if marks.spline_handbrake != 0 {
+            marks.spline_gear_changed = 0;
             if m < 0x80 {
                 m = m.wrapping_add(h);
                 if m > 0x80 {
@@ -41,10 +41,10 @@ fn step_made(
                     m = 0x80;
                 }
             }
-        } else if marks.spline_gear_changed.get() != 0 {
+        } else if marks.spline_gear_changed != 0 {
             m = m.wrapping_add(h);
             if m > 0xFF {
-                marks.spline_gear_changed.set(0);
+                marks.spline_gear_changed = 0;
                 m = 0;
             }
         } else if m != 0 {

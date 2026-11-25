@@ -35,10 +35,10 @@ const MODELS: u32 = 34;
 fn cars(effects: &crate::effects::owner::Effects) -> Result<Vec<usize>, Refused> {
     let marks = effects.settings()?;
     Ok({
-        if marks.other_marks_shown.get() != 1 {
+        if marks.other_marks_shown != 1 {
             return Ok(Vec::new());
         }
-        let count = marks.cars_copy.get() as i32;
+        let count = marks.cars_copy as i32;
         (0..count.clamp(0, MOST_CARS as i32 + 1) as u32)
             .rev()
             .map(|n| n as usize)
@@ -56,7 +56,7 @@ fn refusal(
         if settings == 0 {
             return Ok(Some("null marks settings"));
         }
-        if marks.other_marks_shown.get() == 1 && marks.cars_copy.get() as i32 > MOST_CARS as i32 {
+        if marks.other_marks_shown == 1 && marks.cars_copy as i32 > MOST_CARS as i32 {
             return Ok(Some("more than 8 cars"));
         }
         for n in cars(effects)? {
@@ -64,7 +64,7 @@ fn refusal(
             if !effects.has_whole(car) || !effects.has_parts(car) {
                 return Ok(Some("a car's null matrix or vector"));
             }
-            if car.model.get() >= MODELS {
+            if car.model >= MODELS {
                 return Ok(Some("a car model past the cars' 34"));
             }
         }
@@ -84,44 +84,43 @@ pub fn cars_particles(effects: &Effects) -> Result<(), Refused> {
         let tag_k = effects.kinds.emitter.borrow().tag_k;
         effects.kinds.emitter.borrow_mut().tag =
             bh::to_int(bh::int(n as i32) * bh::int(tag_k)) as u32;
-        let car = &effects.settings()?.cars[n as usize];
         effects.kinds.emitter.borrow_mut().car = car_handle(n as usize);
+        // The car's record is written to from here to the end of its turn, and the emitters
+        // below read it as the `car` they are handed: none of them takes the settings itself.
+        let mut settings = effects.settings_mut()?;
+        let car = &mut settings.cars[n as usize];
         let whole = &car.whole(&*effects.car_parts()?)?;
-        adjugate_matrix(whole, &car.matrix);
+        adjugate_matrix(whole, &mut car.matrix);
         for (to, from) in [(3, 2), (2, 1), (1, 0)] {
             for k in 0..3 {
-                car.steps[to][k].set(car.steps[from][k].get());
+                car.steps[to][k] = car.steps[from][k];
             }
         }
         for k in 0..3 {
-            car.steps[0][k].set(x87::sub(
-                matrix_float(whole, 0x30 + 4 * k as u32)?,
-                &car.last_place[k],
-            ));
+            car.steps[0][k] =
+                x87::sub(matrix_float(whole, 0x30 + 4 * k as u32)?, car.last_place[k]);
         }
         let mean_k = effects.setup.floats.quarter;
         for k in 0..3 {
-            car.motion[k].set(x87::sum4_times(
-                &car.steps[0][k],
-                &car.steps[1][k],
-                &car.steps[2][k],
-                &car.steps[3][k],
+            car.motion[k] = x87::sum4_times(
+                car.steps[0][k],
+                car.steps[1][k],
+                car.steps[2][k],
+                car.steps[3][k],
                 mean_k,
-            ));
+            );
         }
-        for (k, cell) in car.last_place.iter().enumerate().take(3) {
-            cell.set(matrix_float(whole, 0x30 + 4 * k as u32)?);
+        for (k, cell) in car.last_place.iter_mut().enumerate().take(3) {
+            *cell = matrix_float(whole, 0x30 + 4 * k as u32)?;
         }
         let [k1, k2, k3] = effects.kinds.emitter.borrow().rate_k.map(f32::to_bits);
         let one = effects.setup.floats.one;
         let (length, rate) = x87::length_and_rate(car.motion.each_ref(), k1, k2, one, k3);
-        car.pace.set(length as u32);
-        car.rate.set(rate as u32);
-        if car.reset_wait.get() != 0 {
-            for cell in &car.motion {
-                cell.set(0.0);
-            }
-            car.pace.set(0);
+        car.pace = length as u32;
+        car.rate = rate as u32;
+        if car.reset_wait != 0 {
+            car.motion = [0.0; 3];
+            car.pace = 0;
         }
         let parts = &car.parts(&*effects.car_parts()?)?;
         let up = effects.kinds.emitter.borrow().up.map(f32::to_bits);
@@ -160,7 +159,7 @@ pub fn cars_particles(effects: &Effects) -> Result<(), Refused> {
             x87::product_difference(b[0], across[1], b[1], across[0]),
         ];
         effects.kinds.emitter.borrow_mut().side_a = a;
-        let model = car.model.get();
+        let model = car.model;
         let looks = {
             let head = paths.spline_head.borrow();
             [
@@ -170,8 +169,8 @@ pub fn cars_particles(effects: &Effects) -> Result<(), Refused> {
         };
         effects.kinds.emitter.borrow_mut().looks[0] = looks[0];
         effects.kinds.emitter.borrow_mut().looks[1] = looks[1];
-        if car.reset_wait.get() != 0 {
-            car.reset_wait.set(car.reset_wait.get().wrapping_sub(1));
+        if car.reset_wait != 0 {
+            car.reset_wait = car.reset_wait.wrapping_sub(1);
         } else {
             emit_car_particles(effects, car)?;
         }

@@ -588,10 +588,13 @@ mod tests {
 
     #[test]
     fn car_records_resolve_to_their_places() {
+        let race = crate::test_support::own::race();
         for k in 0..8 {
+            let at = race.car_record_index(k).unwrap();
+            assert_eq!(race.car_record_indices().unwrap()[k], at);
             assert!(std::ptr::eq(
-                crate::test_support::own::race().car_records().unwrap()[k],
-                crate::test_support::own::race().car_record(k).unwrap()
+                &raw const *race.car_record(k).unwrap(),
+                &raw const race.effects_settings().cars[at]
             ));
         }
         assert!(crate::test_support::own::race().car_record(8).is_err());

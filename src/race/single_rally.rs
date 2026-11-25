@@ -394,9 +394,7 @@ fn single_rally(
     step(Call::StopMusic)?;
     step(Call::SetRaceScreenMode)?;
     step(Call::ShowLoadingPicture)?;
-    race.effects_settings()
-        .after_loading_copy
-        .set(event.read().sparks_mode);
+    race.effects_settings_mut().after_loading_copy = event.read().sparks_mode;
 
     // The stage's entry in the track list: the tracks, then the pack's closing -1.
     let stage = settings.stage.get();

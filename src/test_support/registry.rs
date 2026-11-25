@@ -830,7 +830,7 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
         ),
         listed!(
             "owners.race.replay.marks_settings",
-            on_game(o.race.replay.viewer_and_kinds.marks_settings.get()),
+            on_plain(o.race.replay.viewer_and_kinds.marks_settings.get()),
         ),
         listed!(
             "owners.race.replay.viewer_panel.untyped_tail",

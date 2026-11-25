@@ -156,7 +156,7 @@ pub(super) fn turn_all_shapes(
     use crate::effects::turns::{smooth_pair, smooth_steps};
     {
         let marks = effects.settings()?;
-        let count = marks.object_count.get();
+        let count = marks.object_count;
         // Each shape's step (its `ease_step`), the index of its first angle in the tuning's
         // turn angles, its end (`work.steps`) and the switch that picks the second result.
         let all_steps = {
@@ -370,7 +370,7 @@ pub(super) fn make_shape_sets(
             return Err(BadInput("a marks' kind of 0x22 or more").into());
         }
         let marks = effects.settings()?;
-        let count = marks.object_count.get();
+        let count = marks.object_count;
         if count > 19 {
             return Err(BadInput("more than 19 shape objects").into());
         }

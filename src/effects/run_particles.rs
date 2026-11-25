@@ -229,8 +229,7 @@ pub fn run_particles(
         return Err(BadInput("no marks settings").into());
     }
     {
-        let marks = effects.settings()?;
-        if marks.race_done.get() == 0 {
+        if effects.settings()?.race_done == 0 {
             return Ok(());
         }
         crate::effects::set_quad_uvs::set_quad_uvs(buffer, scene, effects);

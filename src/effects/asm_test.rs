@@ -260,12 +260,15 @@ pub(super) fn floats_at<const N: usize>(mk: Operand, start: usize) -> [f32; N] {
 }
 
 /// Runs `f` on the marks' settings record at the test address `base` (an operand with
-/// `lo: 0, hi: 0x2768`), as `with_copy`.
+/// `lo: 0, hi: 0x2768`), as `with_laid`.
 pub(super) fn with_settings<R>(
     base: Operand,
     f: impl FnOnce(&crate::race::effects_settings_store::EffectsSettings) -> R,
 ) -> R {
-    with_copy(base, START, f)
+    crate::effects::asm_layout::with_laid::<
+        std::cell::RefCell<crate::race::effects_settings_store::EffectsSettings>,
+        R,
+    >(base, |settings| f(&settings.borrow()))
 }
 
 struct Rng(u64);

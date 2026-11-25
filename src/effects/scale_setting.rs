@@ -21,7 +21,7 @@ pub fn scale_setting(
             return Err(BadInput("no marks settings").into());
         }
         let marks = effects.settings()?;
-        let n = marks.setting_to_scale.get() as i32;
+        let n = marks.setting_to_scale as i32;
         fl.state.borrow_mut().scaled_setting =
             x87::int_times(n, masks.edge_settings.scalars.borrow().factor);
     }

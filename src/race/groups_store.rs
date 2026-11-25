@@ -18,7 +18,7 @@ pub struct ViewerAndKinds {
     /// `race::viewer_screen_store`.
     pub viewer_panel: GameThread<ViewerPanelBlock>,
     /// `race::effects_settings_store`.
-    pub marks_settings: GameThread<EffectsSettings>,
+    pub marks_settings: GameThread<std::cell::RefCell<EffectsSettings>>,
 }
 
 /// The view variables and the 52 view records after them.
@@ -35,7 +35,7 @@ impl ViewerAndKinds {
     pub const fn new() -> Self {
         ViewerAndKinds {
             viewer_panel: GameThread::new(ViewerPanelBlock::new()),
-            marks_settings: GameThread::new(EffectsSettings::new()),
+            marks_settings: GameThread::new(std::cell::RefCell::new(EffectsSettings::new())),
         }
     }
 }

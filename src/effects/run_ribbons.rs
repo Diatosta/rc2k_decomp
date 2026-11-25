@@ -99,7 +99,7 @@ fn refusal(
             if e == 0 || entry(ring, e)?.prev == 0 || entry(ring, e)?.next == 0 {
                 return Ok(Some("a null ring entry or link"));
             }
-            if marks.cars[0].streaks_on.get() != 0 && entry(ring, e)?.kind == STREAK {
+            if marks.cars[0].streaks_on != 0 && entry(ring, e)?.kind == STREAK {
                 let life = entry(ring, e)?.life;
                 if life >= ticks
                     && x87::compare_status(entry(ring, e)?.place[1], entry(ring, e)?.ground_y)
@@ -151,7 +151,7 @@ fn streak(
     effects.frame.draw_work.borrow_mut().second[2] = entry(ring, e)?.last_place[2];
     turn_place(view_matrix, ring, e, effects);
     let marks = effects.settings()?;
-    if marks.own_marks_shown.get() != 0 || marks.other_marks_shown.get() == 1 {
+    if marks.own_marks_shown != 0 || marks.other_marks_shown == 1 {
         set(ring, e, effects.frame.draw_work.borrow().turned[0], |en| {
             &mut en.last_place[0]
         })?;
@@ -196,7 +196,7 @@ pub fn run_ribbons(
     }
     walk_ring(ring, |e| {
         // The settings' streak switch: the first car record's `streaks_on`.
-        Ok(effects.settings()?.cars[0].streaks_on.get() != 0
+        Ok(effects.settings()?.cars[0].streaks_on != 0
             && entry(ring, e)?.kind == STREAK
             && streak(buffer, &view_matrix, ring, e, scene, effects, fog)?)
     })

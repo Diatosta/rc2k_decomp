@@ -33,8 +33,8 @@ pub fn init_marks(
     let paths = &effects.paths;
     {
         // Every read of the settings is a field of the race's record.
-        let marks = race.effects_settings();
-        if marks.mark_car_file_number.get() >= KINDS {
+        let marks = race.effects_settings_cell();
+        if marks.borrow().mark_car_file_number >= KINDS {
             return Err(BadInput("a marks kind of 0x22 or more").into());
         }
         effects.setup.marks.set(Some(marks));
@@ -68,7 +68,7 @@ pub fn init_marks(
         blocks::allocate_ring(&effects.particles, ring)?;
         crate::logfile::load_times::mark("set_up_blocks");
         lines::set_up_blocks(course, race.faces(), paths, scene, effects)?;
-        marks.fresh_marks_flags[1].set(1);
+        marks.borrow_mut().fresh_marks_flags[1] = 1;
         effects.setup.clock.borrow_mut().settings_copies = [1; 2];
         crate::logfile::load_times::mark("tick_clock");
         setup::tick_clock(&race.shared, effects)?;

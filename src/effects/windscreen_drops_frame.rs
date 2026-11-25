@@ -144,7 +144,7 @@ pub fn windscreen_drops_frame(
         }
         let marks = effects.settings()?;
         let live: u32 = drops.state.borrow().live;
-        if (live as i32) < marks.windscreen_drops_wanted.get() as i32
+        if (live as i32) < marks.windscreen_drops_wanted as i32
             && setup.kind_floats.borrow().running != 0
         {
             crate::effects::windscreen_drops_spawn::windscreen_drops_spawn(drops, effects)?;

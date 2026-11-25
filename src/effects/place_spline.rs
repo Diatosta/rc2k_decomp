@@ -47,7 +47,7 @@ pub fn place_spline(
     {
         let k = paths.spline_constants.place_k;
         let [a, b, c, d] = records(n);
-        let (abc, dsize) = sizes(&marks.listener_scale, k[0], k[1]);
+        let (abc, dsize) = sizes(marks.listener_scale, k[0], k[1]);
         for r in [a, b, c] {
             r.put(paths, 0x24, abc)?;
         }

@@ -28,7 +28,7 @@ pub fn swap_mask(
         return Err(BadInput("no marks settings").into());
     }
     let marks = effects.settings()?;
-    let switch = marks.sound_objects_shown.get();
+    let switch = marks.sound_objects_shown;
     let Some(second) = masks::swapped(switch, masks.blocks.borrow().seen) else {
         return Ok(());
     };

@@ -52,23 +52,24 @@ pub fn init_mark_step(
             race.shared.view.get().players.get()
         };
         crate::logfile::load_times::mark("car fields");
-        let records = race.car_records()?;
+        let records = race.car_record_indices()?;
         // `check_cars` holds the count to 8 before `record` is asked.
         let record = |n: u32| records[n as usize];
         race::check_cars(count, |n| race.shared.work().has_car_block(n as usize))?;
-        race.effects_settings()
-            .cars_copy
-            .set(race.shared.view.get().race_cars.get());
         // The one object the effects' shapes are made from: the player's car (the first car,
         // not a joined machine's).
         let own = race.shared.own_car_number(net.race_slot.get()) as u32;
-        race.effects_settings().first_object.set(0x50 + 0x14 * own);
-        race.effects_settings().object_count.set(1);
         let file = crate::race::mud::car_file_number(
             race.kind_tables(),
             race.shared.own_car(net.race_slot.get()).car_kind,
         );
-        race.effects_settings().mark_car_file_number.set(file);
+        {
+            let mut settings = race.effects_settings_mut();
+            settings.cars_copy = race.shared.view.get().race_cars.get();
+            settings.first_object = 0x50 + 0x14 * own;
+            settings.object_count = 1;
+            settings.mark_car_file_number = file;
+        }
         for n in 0..count {
             let kind = race.shared.race_car_or_end(n as usize).car_kind as i32;
             let bad = crate::effects::Sticky::default();
@@ -76,14 +77,15 @@ pub fn init_mark_step(
                 bad.take(kind_row_word(race.light_records(), kind, group))
             });
             bad.done()?;
-            let car = record(n);
-            car.object.set(fields.object);
-            car.second_object.set(fields.second_object);
-            for (cell, v) in car.slot_kinds.iter().zip(fields.slot_kinds) {
-                cell.set(v);
+            let mut settings = race.effects_settings_mut();
+            let car = &mut settings.cars[record(n)];
+            car.object = fields.object;
+            car.second_object = fields.second_object;
+            for (cell, v) in car.slot_kinds.iter_mut().zip(fields.slot_kinds) {
+                *cell = v;
             }
-            for (cell, v) in car.kinds.iter().zip(fields.kinds) {
-                cell.set(v);
+            for (cell, v) in car.kinds.iter_mut().zip(fields.kinds) {
+                *cell = v;
             }
         }
         // The file number is also `init_marks`' seed.

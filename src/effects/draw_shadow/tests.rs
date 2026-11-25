@@ -26,9 +26,9 @@ fn with_shadow<R>(
                 consts,
                 up: &up,
                 field: if l.3 == 0x26A0 {
-                    |marks| &marks.engine_speed_copy
+                    |marks| marks.engine_speed_copy
                 } else {
-                    |marks| &marks.engine_speed_scaled_copy
+                    |marks| marks.engine_speed_scaled_copy
                 },
             });
             mk.put(l.2.wrapping_sub(START), &up.get().to_le_bytes());

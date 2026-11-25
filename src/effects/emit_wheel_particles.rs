@@ -23,7 +23,7 @@ use crate::race::effects_settings_store::{CarEffects, MarkRecord};
 /// The chance and the random it would be met by, worked out without writing.
 fn chance(effects: &Effects, wheel: &MarkRecord) -> Result<(i32, u32), Refused> {
     Ok({
-        let chance = x87::mul_to_int(&wheel.chance, effects.setup.floats.fixed_16_scale);
+        let chance = x87::mul_to_int(wheel.chance, effects.setup.floats.fixed_16_scale);
         let r = effects
             .kinds
             .emitter
@@ -54,7 +54,7 @@ pub fn emit(
     effects: &Effects,
     table: Table,
     kind: u32,
-    wheel: &MarkRecord,
+    wheel: &mut MarkRecord,
     object: &CarEffects,
 ) -> Result<(), Refused> {
     let (masks, particles, ring) = (&effects.masks, &effects.particles, &effects.ring);
@@ -84,7 +84,7 @@ pub fn emit(
 /// `wheel` is the wheel's record, `object` the car's object.
 pub(super) fn emit_wheel_particles(
     effects: &Effects,
-    wheel: &MarkRecord,
+    wheel: &mut MarkRecord,
     object: &CarEffects,
 ) -> Result<(), Refused> {
     {
@@ -94,6 +94,6 @@ pub(super) fn emit_wheel_particles(
         if copies(chance, r) {
             wheel.take_surface();
         }
-        emit(effects, Table::Wheel, wheel.kind.get(), wheel, object)
+        emit(effects, Table::Wheel, wheel.kind, wheel, object)
     }
 }

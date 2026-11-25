@@ -547,7 +547,7 @@ pub fn run_view_marks(
         return Ok(());
     }
     let view = ctx.view.drawn_view(race);
-    let records = race.car_records()?;
+    let records = race.car_record_indices()?;
     check_view_marks(
         u32::from(race.shared.view_car(view as usize).is_some()),
         |b| u32::from(records.get(b as usize).is_some()),
@@ -558,15 +558,18 @@ pub fn run_view_marks(
         ctx.reads.vars.scene_switch(),
         race.physics.split_tables().still,
     );
-    race.effects_settings().other_marks_shown.set(other);
-    race.effects_settings().own_marks_shown.set(own);
+    {
+        let mut settings = race.effects_settings_mut();
+        settings.other_marks_shown = other;
+        settings.own_marks_shown = own;
+    }
     let layout_at = layout_index(view, ctx.reads.vars.split());
     // The marks' layout number: the two-player layouts' table has none for a larger split's views.
     let layout = crate::race::frame_store::VIEW_LAYOUTS
         .get(layout_at as usize)
         .copied()
         .unwrap_or(0);
-    race.effects_settings().marks_layout.set(layout);
+    race.effects_settings_mut().marks_layout = layout;
     let whole = crate::scene::matrix::matrix_of(
         &ctx.reads
             .car_parts
@@ -583,9 +586,9 @@ pub fn run_view_marks(
     )?;
     let first = first_word(ctx.reads.vars.run_kind());
     for b in 0..CAR_RECORDS {
-        race.car_record(b as usize)?.streaks_on.set(first);
+        race.car_record_mut(b as usize)?.streaks_on = first;
     }
-    race.car_record(view as usize)?.streaks_on.set(1);
+    race.car_record_mut(view as usize)?.streaks_on = 1;
     let centre = (
         ctx.view.polygon.window.borrow().view_centre[0],
         ctx.view.polygon.window.borrow().view_centre[1],

@@ -2262,10 +2262,7 @@ pub static GROUPS: &[Group] = &[
                 "Window",
                 "window",
                 Shown::Whole,
-                indexed_cell!(
-                    |o| o.race.replay.viewer_and_kinds,
-                    marks_settings.cars[0].face_sums[0]
-                ),
+                indexed_cell!(|o| o.race.effects_settings(), cars[0].face_sums[0]),
                 false,
                 (0, 0),
             ),
@@ -2273,10 +2270,7 @@ pub static GROUPS: &[Group] = &[
                 "Part 1, shown",
                 "part 1n",
                 Shown::Whole,
-                indexed_cell!(
-                    |o| o.race.replay.viewer_and_kinds,
-                    marks_settings.cars[0].slot_kinds[0]
-                ),
+                indexed_cell!(|o| o.race.effects_settings(), cars[0].slot_kinds[0]),
                 false,
                 (0, 0),
             ),
@@ -2284,10 +2278,7 @@ pub static GROUPS: &[Group] = &[
                 "Part 2, shown",
                 "part 2n",
                 Shown::Whole,
-                indexed_cell!(
-                    |o| o.race.replay.viewer_and_kinds,
-                    marks_settings.cars[0].slot_kinds[1]
-                ),
+                indexed_cell!(|o| o.race.effects_settings(), cars[0].slot_kinds[1]),
                 false,
                 (0, 0),
             ),
@@ -2295,10 +2286,7 @@ pub static GROUPS: &[Group] = &[
                 "Part 3, shown",
                 "part 3n",
                 Shown::Whole,
-                indexed_cell!(
-                    |o| o.race.replay.viewer_and_kinds,
-                    marks_settings.cars[0].slot_kinds[2]
-                ),
+                indexed_cell!(|o| o.race.effects_settings(), cars[0].slot_kinds[2]),
                 false,
                 (0, 0),
             ),
@@ -2306,10 +2294,7 @@ pub static GROUPS: &[Group] = &[
                 "Part 4, shown",
                 "part 4n",
                 Shown::Whole,
-                indexed_cell!(
-                    |o| o.race.replay.viewer_and_kinds,
-                    marks_settings.cars[0].slot_kinds[3]
-                ),
+                indexed_cell!(|o| o.race.effects_settings(), cars[0].slot_kinds[3]),
                 false,
                 (0, 0),
             ),
@@ -2317,10 +2302,7 @@ pub static GROUPS: &[Group] = &[
                 "Part 5, shown",
                 "part 5n",
                 Shown::Whole,
-                indexed_cell!(
-                    |o| o.race.replay.viewer_and_kinds,
-                    marks_settings.cars[0].slot_kinds[4]
-                ),
+                indexed_cell!(|o| o.race.effects_settings(), cars[0].slot_kinds[4]),
                 false,
                 (0, 0),
             ),
@@ -2328,10 +2310,7 @@ pub static GROUPS: &[Group] = &[
                 "Part 6, shown",
                 "part 6n",
                 Shown::Whole,
-                indexed_cell!(
-                    |o| o.race.replay.viewer_and_kinds,
-                    marks_settings.cars[0].slot_kinds[5]
-                ),
+                indexed_cell!(|o| o.race.effects_settings(), cars[0].slot_kinds[5]),
                 false,
                 (0, 0),
             ),
@@ -2339,10 +2318,7 @@ pub static GROUPS: &[Group] = &[
                 "Part 7, shown",
                 "part 7n",
                 Shown::Whole,
-                indexed_cell!(
-                    |o| o.race.replay.viewer_and_kinds,
-                    marks_settings.cars[0].slot_kinds[6]
-                ),
+                indexed_cell!(|o| o.race.effects_settings(), cars[0].slot_kinds[6]),
                 false,
                 (0, 0),
             ),
@@ -2356,8 +2332,8 @@ pub static GROUPS: &[Group] = &[
                 "whlspnfx",
                 Shown::Float,
                 indexed_cell!(
-                    |o| o.race.replay.viewer_and_kinds,
-                    marks_settings.cars[0].records[0].local_velocity_x
+                    |o| o.race.effects_settings(),
+                    cars[0].records[0].local_velocity_x
                 ),
                 false,
                 (0, 0),
@@ -2367,8 +2343,8 @@ pub static GROUPS: &[Group] = &[
                 "whlspnfx",
                 Shown::Float,
                 indexed_cell!(
-                    |o| o.race.replay.viewer_and_kinds,
-                    marks_settings.cars[0].records[1].local_velocity_x
+                    |o| o.race.effects_settings(),
+                    cars[0].records[1].local_velocity_x
                 ),
                 false,
                 (0, 0),
@@ -2378,8 +2354,8 @@ pub static GROUPS: &[Group] = &[
                 "whlspnfx",
                 Shown::Float,
                 indexed_cell!(
-                    |o| o.race.replay.viewer_and_kinds,
-                    marks_settings.cars[0].records[2].local_velocity_x
+                    |o| o.race.effects_settings(),
+                    cars[0].records[2].local_velocity_x
                 ),
                 false,
                 (0, 0),
@@ -2389,8 +2365,8 @@ pub static GROUPS: &[Group] = &[
                 "whlspnfx",
                 Shown::Float,
                 indexed_cell!(
-                    |o| o.race.replay.viewer_and_kinds,
-                    marks_settings.cars[0].records[3].local_velocity_x
+                    |o| o.race.effects_settings(),
+                    cars[0].records[3].local_velocity_x
                 ),
                 false,
                 (0, 0),
@@ -2400,8 +2376,8 @@ pub static GROUPS: &[Group] = &[
                 "whlspnfz",
                 Shown::Float,
                 indexed_cell!(
-                    |o| o.race.replay.viewer_and_kinds,
-                    marks_settings.cars[0].records[0].local_velocity_z
+                    |o| o.race.effects_settings(),
+                    cars[0].records[0].local_velocity_z
                 ),
                 false,
                 (0, 0),
@@ -2411,8 +2387,8 @@ pub static GROUPS: &[Group] = &[
                 "whlspnfz",
                 Shown::Float,
                 indexed_cell!(
-                    |o| o.race.replay.viewer_and_kinds,
-                    marks_settings.cars[0].records[1].local_velocity_z
+                    |o| o.race.effects_settings(),
+                    cars[0].records[1].local_velocity_z
                 ),
                 false,
                 (0, 0),
@@ -2422,8 +2398,8 @@ pub static GROUPS: &[Group] = &[
                 "whlspnfz",
                 Shown::Float,
                 indexed_cell!(
-                    |o| o.race.replay.viewer_and_kinds,
-                    marks_settings.cars[0].records[2].local_velocity_z
+                    |o| o.race.effects_settings(),
+                    cars[0].records[2].local_velocity_z
                 ),
                 false,
                 (0, 0),
@@ -2433,8 +2409,8 @@ pub static GROUPS: &[Group] = &[
                 "whlspnfz",
                 Shown::Float,
                 indexed_cell!(
-                    |o| o.race.replay.viewer_and_kinds,
-                    marks_settings.cars[0].records[3].local_velocity_z
+                    |o| o.race.effects_settings(),
+                    cars[0].records[3].local_velocity_z
                 ),
                 false,
                 (0, 0),
@@ -2444,8 +2420,8 @@ pub static GROUPS: &[Group] = &[
                 "whlspnfx",
                 Shown::Float,
                 indexed_cell!(
-                    |o| o.race.replay.viewer_and_kinds,
-                    marks_settings.cars[1].records[0].local_velocity_x
+                    |o| o.race.effects_settings(),
+                    cars[1].records[0].local_velocity_x
                 ),
                 false,
                 (0, 0),
@@ -2455,8 +2431,8 @@ pub static GROUPS: &[Group] = &[
                 "whlspnfx",
                 Shown::Float,
                 indexed_cell!(
-                    |o| o.race.replay.viewer_and_kinds,
-                    marks_settings.cars[1].records[1].local_velocity_x
+                    |o| o.race.effects_settings(),
+                    cars[1].records[1].local_velocity_x
                 ),
                 false,
                 (0, 0),
@@ -2466,8 +2442,8 @@ pub static GROUPS: &[Group] = &[
                 "whlspnfx",
                 Shown::Float,
                 indexed_cell!(
-                    |o| o.race.replay.viewer_and_kinds,
-                    marks_settings.cars[1].records[2].local_velocity_x
+                    |o| o.race.effects_settings(),
+                    cars[1].records[2].local_velocity_x
                 ),
                 false,
                 (0, 0),
@@ -2477,8 +2453,8 @@ pub static GROUPS: &[Group] = &[
                 "whlspnfx",
                 Shown::Float,
                 indexed_cell!(
-                    |o| o.race.replay.viewer_and_kinds,
-                    marks_settings.cars[1].records[3].local_velocity_x
+                    |o| o.race.effects_settings(),
+                    cars[1].records[3].local_velocity_x
                 ),
                 false,
                 (0, 0),
@@ -2488,8 +2464,8 @@ pub static GROUPS: &[Group] = &[
                 "whlspnfz",
                 Shown::Float,
                 indexed_cell!(
-                    |o| o.race.replay.viewer_and_kinds,
-                    marks_settings.cars[1].records[0].local_velocity_z
+                    |o| o.race.effects_settings(),
+                    cars[1].records[0].local_velocity_z
                 ),
                 false,
                 (0, 0),
@@ -2499,8 +2475,8 @@ pub static GROUPS: &[Group] = &[
                 "whlspnfz",
                 Shown::Float,
                 indexed_cell!(
-                    |o| o.race.replay.viewer_and_kinds,
-                    marks_settings.cars[1].records[1].local_velocity_z
+                    |o| o.race.effects_settings(),
+                    cars[1].records[1].local_velocity_z
                 ),
                 false,
                 (0, 0),
@@ -2510,8 +2486,8 @@ pub static GROUPS: &[Group] = &[
                 "whlspnfz",
                 Shown::Float,
                 indexed_cell!(
-                    |o| o.race.replay.viewer_and_kinds,
-                    marks_settings.cars[1].records[2].local_velocity_z
+                    |o| o.race.effects_settings(),
+                    cars[1].records[2].local_velocity_z
                 ),
                 false,
                 (0, 0),
@@ -2521,8 +2497,8 @@ pub static GROUPS: &[Group] = &[
                 "whlspnfz",
                 Shown::Float,
                 indexed_cell!(
-                    |o| o.race.replay.viewer_and_kinds,
-                    marks_settings.cars[1].records[3].local_velocity_z
+                    |o| o.race.effects_settings(),
+                    cars[1].records[3].local_velocity_z
                 ),
                 false,
                 (0, 0),
@@ -2964,10 +2940,7 @@ pub static GROUPS: &[Group] = &[
                 "Mark's car file",
                 "c w c c",
                 Shown::Whole,
-                store_cell!(
-                    |o| o.race.replay.viewer_and_kinds,
-                    marks_settings.mark_car_file_number
-                ),
+                store_cell!(|o| o.race.effects_settings(), mark_car_file_number),
                 false,
                 (0, 0),
             ),
@@ -3052,10 +3025,7 @@ pub static GROUPS: &[Group] = &[
                 "Listener near",
                 "commu.hd",
                 Shown::Whole,
-                store_cell!(
-                    |o| o.race.replay.viewer_and_kinds,
-                    marks_settings.listener_near
-                ),
+                store_cell!(|o| o.race.effects_settings(), listener_near),
                 false,
                 (0, 0),
             ),
@@ -3151,10 +3121,7 @@ pub static GROUPS: &[Group] = &[
                 "Sound objects shown",
                 "gumbo",
                 Shown::Whole,
-                store_cell!(
-                    |o| o.race.replay.viewer_and_kinds,
-                    marks_settings.sound_objects_shown
-                ),
+                store_cell!(|o| o.race.effects_settings(), sound_objects_shown),
                 false,
                 (0, 0),
             ),

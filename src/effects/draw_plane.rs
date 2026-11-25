@@ -15,7 +15,7 @@
 //! corner past the mark corners table, before anything.
 
 use crate::effects::kind_store::QuadWork;
-use crate::effects::plain::ldi_cell;
+use crate::effects::plain::ldi_word;
 use crate::effects::windscreen_drop_vars_store::WindscreenDrops;
 use crate::effects::windscreen_flakes_store::WindscreenFlakes;
 use crate::errors::{BadInput, Refused};
@@ -108,12 +108,12 @@ pub fn draw_plane(
     use crate::scene::set_render_state::set_render_state;
     let m = effects.settings()?;
     let corner: u32 = effects.kinds.plane_quad.borrow().corner;
-    plane_axes(fl, m);
+    plane_axes(fl, &m);
     {
         let mut tables = fl.tables.borrow_mut();
         normalise_plain(&mut tables.axes[0]);
     }
-    plane_up(fl, m);
+    plane_up(fl, &m);
     {
         let mut tables = fl.tables.borrow_mut();
         let axes = &mut tables.axes;
@@ -123,7 +123,7 @@ pub fn draw_plane(
         axes[1] = cross_plain(&axes[0], &axes[2]);
     }
     crate::effects::scale_axes::scale_axes(fl);
-    plane_place(drops, m);
+    plane_place(drops, &m);
     normalise_plain(&mut drops.hex.borrow_mut().place);
     plane_facing(drops, fl);
     if !drops.state.borrow().facing.is_sign_negative() {
@@ -203,23 +203,23 @@ fn plane_axes_x87(
     sq: &mut WindscreenFlakeTables,
     pt: &PlaneTuning,
 ) {
-    let t0 = ldi_cell(&m.windscreen_flakes_rate_factor);
+    let t0 = ldi_word(m.windscreen_flakes_rate_factor);
     let t1 = t0 * bh::ld(pt.rate_k);
     sti.rate = f32::from_bits(bh::st(t1));
-    let t2 = ldi_cell(&m.light_point_b_negated[0]);
-    let t3 = ldi_cell(&m.light_point_b_negated[1]);
-    let t4 = ldi_cell(&m.light_point_b_negated[2]);
+    let t2 = ldi_word(m.light_point_b_negated[0]);
+    let t3 = ldi_word(m.light_point_b_negated[1]);
+    let t4 = ldi_word(m.light_point_b_negated[2]);
     sq.place[2] = f32::from_bits(bh::st(t4));
     sq.place[1] = f32::from_bits(bh::st(t3));
     sq.place[0] = f32::from_bits(bh::st(t2));
-    let t5 = ldi_cell(&m.light_point_b[0]);
-    let t6 = t5 - ldi_cell(&m.light_point_b_negated[0]);
+    let t5 = ldi_word(m.light_point_b[0]);
+    let t6 = t5 - ldi_word(m.light_point_b_negated[0]);
     sq.axes[0][0] = f32::from_bits(bh::st(t6));
-    let t7 = ldi_cell(&m.light_point_b[1]);
-    let t8 = t7 - ldi_cell(&m.light_point_b_negated[1]);
+    let t7 = ldi_word(m.light_point_b[1]);
+    let t8 = t7 - ldi_word(m.light_point_b_negated[1]);
     sq.axes[0][1] = f32::from_bits(bh::st(t8));
-    let t9 = ldi_cell(&m.light_point_b[2]);
-    let t10 = t9 - ldi_cell(&m.light_point_b_negated[2]);
+    let t9 = ldi_word(m.light_point_b[2]);
+    let t10 = t9 - ldi_word(m.light_point_b_negated[2]);
     sq.axes[0][2] = f32::from_bits(bh::st(t10));
     let t11 = bh::ld(sq.axes[0][0]);
     let t12 = t11 * t11;
@@ -236,14 +236,14 @@ fn plane_axes_x87(
 
 /// `plane_up`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn plane_up_x87(m: &EffectsSettings, sq: &mut WindscreenFlakeTables, pt: &PlaneTuning) {
-    let t0 = ldi_cell(&m.light_point_a_negated[0]);
-    let t1 = t0 - ldi_cell(&m.light_point_b_negated[0]);
+    let t0 = ldi_word(m.light_point_a_negated[0]);
+    let t1 = t0 - ldi_word(m.light_point_b_negated[0]);
     sq.axes[1][0] = f32::from_bits(bh::st(t1));
-    let t2 = ldi_cell(&m.light_point_a_negated[1]);
-    let t3 = t2 - ldi_cell(&m.light_point_b_negated[1]);
+    let t2 = ldi_word(m.light_point_a_negated[1]);
+    let t3 = t2 - ldi_word(m.light_point_b_negated[1]);
     sq.axes[1][1] = f32::from_bits(bh::st(t3));
-    let t4 = ldi_cell(&m.light_point_a_negated[2]);
-    let t5 = t4 - ldi_cell(&m.light_point_b_negated[2]);
+    let t4 = ldi_word(m.light_point_a_negated[2]);
+    let t5 = t4 - ldi_word(m.light_point_b_negated[2]);
     sq.axes[1][2] = f32::from_bits(bh::st(t5));
     let t6 = bh::ld(sq.axes[1][0]);
     let t7 = t6 * t6;
@@ -260,11 +260,11 @@ fn plane_up_x87(m: &EffectsSettings, sq: &mut WindscreenFlakeTables, pt: &PlaneT
 
 /// `plane_place`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn plane_place_x87(drops: &WindscreenDrops, m: &EffectsSettings) {
-    let t0 = ldi_cell(&m.light_point_b_negated[0]);
+    let t0 = ldi_word(m.light_point_b_negated[0]);
     drops.hex.borrow_mut().place[0] = bh::stf(t0);
-    let t1 = ldi_cell(&m.light_point_b_negated[1]);
+    let t1 = ldi_word(m.light_point_b_negated[1]);
     drops.hex.borrow_mut().place[1] = bh::stf(t1);
-    let t2 = ldi_cell(&m.light_point_b_negated[2]);
+    let t2 = ldi_word(m.light_point_b_negated[2]);
     drops.hex.borrow_mut().place[2] = bh::stf(t2);
 }
 

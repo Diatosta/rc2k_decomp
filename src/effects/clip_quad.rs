@@ -199,7 +199,7 @@ pub fn clip_quad(
             return Err(BadInput("null marks settings").into());
         }
         let marks = effects.settings()?;
-        let mode = marks.marks_layout.get();
+        let mode = marks.marks_layout;
         if effects
             .clipping
             .cut_to_part

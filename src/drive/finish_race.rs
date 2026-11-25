@@ -41,7 +41,7 @@ fn set_var(race: &Race, v: Var, value: u32) {
         Var::D6238CC => vars.race_level.set(value),
         Var::D6238D0 => vars.race_stage.set(value),
         Var::D64BB18 => race.replay.finish_mut().no_place = value,
-        Var::D5C2F88 => race.effects_settings().race_done.set(value),
+        Var::D5C2F88 => race.effects_settings_mut().race_done = value,
         // View record 6's first two angles (the finish camera's).
         Var::D606744 => race.frame.view_and_records.borrow_mut().records[6].angles[0] = value,
         Var::D606748 => race.frame.view_and_records.borrow_mut().records[6].angles[1] = value,

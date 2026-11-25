@@ -87,12 +87,12 @@ pub fn race_init(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), R
     indent_by(race_steps::LOG_INDENT);
     for _ in 0..race_steps::SETTLING_STEPS {
         { crate::drive::race_cars_step::race_cars_step(o, race) }?;
-        race.effects_settings().other_marks_shown.set(1);
+        race.effects_settings_mut().other_marks_shown = 1;
         {
             let view = crate::drive::set_listener::ListenerView::before_any_view(race, scene);
             crate::drive::share_all_cars::share_all_cars(race, sound, scene, view, &o.net.race_slot)
         }?;
-        race.effects_settings().other_marks_shown.set(0);
+        race.effects_settings_mut().other_marks_shown = 0;
         crate::effects::frame_marks::frame_marks(race, scene, effects)?;
         // No view of the race drawn yet (`EffectsView::before_any_view`).
         let view = crate::effects::run_frame::EffectsView::before_any_view(race, scene);
