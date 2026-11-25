@@ -70,6 +70,7 @@ pub fn tyre_screen(
             tyre.turning_rect,
         )
     };
+    let scales = race.viewer_panel().quad_scales();
     let part = scene.scratch.game_scratch();
     set_texture(part, device_texture);
     for (value, state) in STATES {
@@ -79,7 +80,7 @@ pub fn tyre_screen(
         panel_texture,
         panel,
         0xFF_FFFF,
-        race.viewer_panel(),
+        scales,
         system,
         part,
         // The dark backdrop fills the whole screen.
@@ -89,7 +90,7 @@ pub fn tyre_screen(
         wheel_texture,
         wheel,
         0xFF_FFFF,
-        race.viewer_panel(),
+        scales,
         system,
         part,
         Spread::Centred,
@@ -101,7 +102,7 @@ pub fn tyre_screen(
         0xFF_FFFF,
         device,
         system,
-        race.viewer_panel(),
+        scales,
         part,
     )?;
     crate::drive::tyre_screen_parts::tyre_screen_parts(race, scene, system)

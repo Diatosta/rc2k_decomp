@@ -10,7 +10,6 @@
 //! the switch lights dimmed by the block's camera byte 5 (0: the second, 1: the first).
 
 use crate::errors::Refused;
-use crate::memory::session::PlainDword;
 use crate::race::owner::Race;
 use crate::text::draw_text::GameCanvas;
 const FONT_A: crate::gfx::typefaces::FontId = crate::gfx::typefaces::fonts::PANEL_A;
@@ -143,66 +142,56 @@ pub(super) fn draw_viewer_panel(
     )?;
     let (first, second) = switch_lights(camera_5);
     let white = 0x00FF_FFFF;
-    let quad = |colour: u32| {
+    // `uv` is the texture's rectangle, `rect` the screen's; the panel keeps the last drawn.
+    let quad = |uv: [u32; 4], rect: [u32; 4], colour: u32| {
         use rc2k_core::hud::anchor::Spread;
         // Player 1's pieces at the left edge, player 2's light and name from the middle (where
         // their row's half begins), the total time at the right edge.
-        let spread = match race.viewer_panel().screen_rect[0].get() {
+        let spread = match rect[0] {
             x if x < 0x190 => Spread::Left,
             x if x < 0x2B8 => Spread::Centred,
             _ => Spread::Right,
         };
-        crate::drive::tyre_quad::tyre_quad(
-            race.viewer_panel()
-                .texture_rect
-                .each_ref()
-                .map(crate::memory::session::PlainDword::get),
-            &race.viewer_panel().screen_rect,
+        let scales = {
+            let mut panel = race.viewer_panel_mut();
+            panel.texture_rect = uv;
+            panel.screen_rect = rect;
+            panel.quad_scales()
+        };
+        crate::drive::tyre_quad::quad_of(
+            uv,
+            rect,
             colour,
-            race.viewer_panel(),
+            scales,
             system,
             scene.scratch.game_scratch(),
             spread,
         )
     };
-    // `texture_rect`: the texture's rectangle; `screen_rect`: the screen's.
-    let (uv, rect) = (
-        &race.viewer_panel().texture_rect,
-        &race.viewer_panel().screen_rect,
-    );
-    let set = |cells: &[PlainDword; 4], v: [u32; 4]| {
-        for (cell, x) in cells.iter().zip(v) {
-            cell.set(x);
-        }
-    };
-    let add = |cell: &PlainDword, v: u32| cell.set(cell.get().wrapping_add(v));
-    set(uv, [0, 0, 0xC8, 0x32]);
-    set(rect, [4, 2, 0x64, 0x19]);
-    quad(white)?;
-    uv[1].set(0x32);
-    race.viewer_panel().screen_rect[0].set(0x2B8);
-    quad(white)?;
-    set(uv, [0xDC, 0, 0x1A, 0x1A]);
-    set(rect, [1, 0x20, 0xD, 0xD]);
-    quad(first)?;
-    uv[1].set(0x1E);
-    race.viewer_panel().screen_rect[0].set(0x191);
-    quad(second)?;
-    set(uv, [0, 0x64, 0x100, 0x1A]);
-    set(rect, [0x11, 0x20, 0x80, 0xD]);
-    quad(first)?;
+    let (mut uv, mut rect) = ([0, 0, 0xC8, 0x32], [4, 2, 0x64, 0x19]);
+    quad(uv, rect, white)?;
+    uv[1] = 0x32;
+    rect[0] = 0x2B8;
+    quad(uv, rect, white)?;
+    (uv, rect) = ([0xDC, 0, 0x1A, 0x1A], [1, 0x20, 0xD, 0xD]);
+    quad(uv, rect, first)?;
+    uv[1] = 0x1E;
+    rect[0] = 0x191;
+    quad(uv, rect, second)?;
+    (uv, rect) = ([0, 0x64, 0x100, 0x1A], [0x11, 0x20, 0x80, 0xD]);
+    quad(uv, rect, first)?;
     for _ in 0..2 {
-        add(&uv[1], 0x1A);
-        add(&rect[0], 0x78);
-        quad(first)?;
+        uv[1] = uv[1].wrapping_add(0x1A);
+        rect[0] = rect[0].wrapping_add(0x78);
+        quad(uv, rect, first)?;
     }
-    uv[1].set(0xB2);
-    race.viewer_panel().screen_rect[0].set(0x1A1);
-    quad(second)?;
+    uv[1] = 0xB2;
+    rect[0] = 0x1A1;
+    quad(uv, rect, second)?;
     for _ in 0..2 {
-        add(&uv[1], 0x1A);
-        add(&rect[0], 0x78);
-        quad(second)?;
+        uv[1] = uv[1].wrapping_add(0x1A);
+        rect[0] = rect[0].wrapping_add(0x78);
+        quad(uv, rect, second)?;
     }
     Ok(())
 }

@@ -51,7 +51,7 @@ pub fn tyre_turned_quad(
     colour: u32,
     device: &InputDevice,
     system: &crate::system::owner::System,
-    panel: &crate::race::viewer_screen_store::ViewerPanelBlock,
+    scales: crate::race::viewer_screen_store::QuadScales,
     part: &crate::scene::scratch_store::PartScratch,
 ) -> Result<(), Refused> {
     let buffer = &part.vertices;
@@ -64,7 +64,7 @@ pub fn tyre_turned_quad(
         system.machine().scratch.get(),
     );
     quad_words(buffer, colour);
-    quad_tail(buffer, uv, panel, system, Spread::Centred);
+    quad_tail(buffer, uv, scales, system, Spread::Centred);
     draw(part)
 }
 

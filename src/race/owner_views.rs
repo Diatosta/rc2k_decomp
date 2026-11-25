@@ -11,7 +11,7 @@ use crate::race::light_records_store::LightRecordsRef;
 use crate::race::owner::Race;
 use crate::race::replay_work_store::ReplayWork;
 use crate::race::viewer_buffers_store::ViewerBuffers;
-use crate::race::viewer_screen_store::ViewerPanelBlock;
+use crate::race::viewer_screen_store::ViewerPanel;
 use crate::scene::faces_store::FacesRef;
 use crate::scene::polygon_store::PolygonTablesRef;
 use std::cell::{Ref, RefMut};
@@ -69,8 +69,13 @@ impl Race {
     }
 
     /// The viewer's panel.
-    pub fn viewer_panel(&self) -> &ViewerPanelBlock {
-        &self.replay.viewer_and_kinds.viewer_panel
+    pub fn viewer_panel(&self) -> std::cell::Ref<'_, ViewerPanel> {
+        self.replay.viewer_and_kinds.viewer_panel.get().borrow()
+    }
+
+    /// The viewer's panel, to write: no other borrow may be held.
+    pub fn viewer_panel_mut(&self) -> std::cell::RefMut<'_, ViewerPanel> {
+        self.replay.viewer_and_kinds.viewer_panel.get().borrow_mut()
     }
 
     /// The viewer's buffers.

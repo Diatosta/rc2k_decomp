@@ -17,7 +17,7 @@ pub(super) fn play_replay_range(
     let replay = &race.replay;
     use crate::race::race_end;
     crate::drive::replay_frame_marks::replay_frame_marks(race)?;
-    if race.viewer_panel().replay_recording.get() != 1 {
+    if race.viewer_panel().replay_recording != 1 {
         crate::race::sounds::start_race_sounds(sound, o.audio, &o.system.session.picture_clock)?;
     }
     crate::race::play_movie::play_movie(race, o)?;

@@ -165,12 +165,12 @@ fn set_seal_key_first(o: Owners<'static>, number: u32) {
 
 /// `wrreplayenable`: `ViewerAndKinds.viewer_panel.untyped_tail[0]` (unaligned, in the viewer panel's tail).
 fn set_developer_keys(o: Owners<'static>, number: u32) {
-    o.race.viewer_panel().set_developer_keys(number);
+    o.race.viewer_panel_mut().set_developer_keys(number);
 }
 
 /// `wrreplayrate`: `ViewerAndKinds.viewer_panel.untyped_tail[1]` (unaligned, in the viewer panel's tail).
 fn set_picture_rate(o: Owners<'static>, number: u32) {
-    o.race.viewer_panel().set_picture_rate(number);
+    o.race.viewer_panel_mut().set_picture_rate(number);
 }
 
 /// The settings file.
@@ -436,13 +436,13 @@ mod tests {
         ),
         (
             "wrreplayenable",
-            "owners.race.replay.viewer_panel.untyped_tail",
-            "",
+            "owners.race.replay.viewer_panel",
+            ".untyped_tail",
         ),
         (
             "wrreplayrate",
-            "owners.race.replay.viewer_panel.untyped_tail",
-            "",
+            "owners.race.replay.viewer_panel",
+            ".untyped_tail",
         ),
         ("sparksmode", "owners.menus.screens.event", ".sparks_mode"),
     ];
@@ -627,8 +627,8 @@ mod tests {
                     }
                 }
                 let [keys, rate] = start_unaligned;
-                o.race.viewer_panel().set_developer_keys(keys);
-                o.race.viewer_panel().set_picture_rate(rate);
+                o.race.viewer_panel_mut().set_developer_keys(keys);
+                o.race.viewer_panel_mut().set_picture_rate(rate);
             }
         }
         assert_eq!(dword_values(o), start);

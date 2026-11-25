@@ -101,15 +101,17 @@ pub(super) fn draw_viewer_item(
         return Ok(());
     }
     let replay = &race.replay;
-    let panel = race.viewer_panel();
     use rc2k_core::race::viewer::{centred, item_colour};
     let uv = picture(race, replay, index)?;
     let place = place(replay, index)?;
     let width = (uv[2] as i32).unsigned_abs();
-    panel.item_place[2].set(width);
-    panel.item_place[0].set(centred(place[0], place[2], width));
-    panel.item_place[1].set(place[1]);
-    panel.item_place[3].set(place[3]);
+    let item_place = [
+        centred(place[0], place[2], width),
+        place[1],
+        width,
+        place[3],
+    ];
+    race.viewer_panel_mut().item_place = item_place;
     let colour = item_colour(
         item.first.get(),
         index == list_state.read().choice && !crate::race::render_row::selected(race),
@@ -121,22 +123,24 @@ pub(super) fn draw_viewer_item(
                 .wrapping_sub(list_state.read().move_clock)
         },
     );
-    crate::drive::tyre_quad::tyre_quad(
+    crate::drive::tyre_quad::quad_of(
         uv,
-        &panel.item_place,
+        item_place,
         colour,
-        panel,
+        race.viewer_panel().quad_scales(),
         system,
         scene.scratch.game_scratch(),
         Spread::Centred,
     )?;
     // The pieces in the item's colour, each stretched from its rectangle of the atlas onto its
     // place on the picture.
-    let (left, top) = (panel.item_place[0].get(), panel.item_place[1].get());
+    let (left, top) = (item_place[0], item_place[1]);
     for piece in overlay(race, replay, index)?.pieces {
         let [x, y, ..] = match piece.source {
             Source::Own => uv,
-            Source::CarPicture(n) => panel.switch_picture(SwitchTable::B.number(), n)?,
+            Source::CarPicture(n) => race
+                .viewer_panel()
+                .switch_picture(SwitchTable::B.number(), n)?,
         };
         let [rx, ry, rw, rh] = piece.rect;
         let [px, py, w, h] = piece.place;
@@ -144,7 +148,7 @@ pub(super) fn draw_viewer_item(
             [x + rx, y + ry, rw, rh],
             [left.wrapping_add(px), top.wrapping_add(py), w, h],
             colour,
-            panel,
+            race.viewer_panel().quad_scales(),
             system,
             scene.scratch.game_scratch(),
             Spread::Centred,

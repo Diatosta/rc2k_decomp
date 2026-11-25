@@ -70,12 +70,10 @@ fn fill(
     height: u32,
     gfx: &crate::gfx::owner::Gfx,
 ) -> Result<(), Refused> {
-    let panel = race.viewer_panel();
-    for (cell, v) in panel.texture_rect.iter().zip([x, y, width, height]) {
-        cell.set(v);
-    }
+    let rect = [x, y, width, height];
+    race.viewer_panel_mut().texture_rect = rect;
     crate::gfx::rect::fill_rect(
-        panel.texture_rect.each_ref().map(|c| c.get() as i32),
+        rect.map(|v| v as i32),
         0,
         crate::gfx::rect::Palette::Of(&[crate::memory::session::PlainDword::new(0)]),
         gfx,

@@ -886,8 +886,7 @@ pub fn shot_frame_drawn(race: &Race, picture_clock: &crate::clock::tick_count::P
     if !shots_on() {
         return;
     }
-    let panel = race.viewer_panel();
-    if picture_clock.started.get() == 1 && panel.replay_recording.get() != 1 {
+    if picture_clock.started.get() == 1 && race.viewer_panel().replay_recording != 1 {
         picture_clock
             .clock
             .set(picture_clock.clock.get().wrapping_add(10));

@@ -4,7 +4,6 @@
 use crate::race::owner::Race;
 
 pub fn stop_frame_pictures(race: &Race, clock: &crate::clock::tick_count::PictureClock) {
-    let panel = race.viewer_panel();
-    panel.replay_recording.set(0);
+    race.viewer_panel_mut().replay_recording = 0;
     clock.started.set(0);
 }

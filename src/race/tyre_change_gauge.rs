@@ -34,7 +34,7 @@ fn constants(race: &Race) -> [f32; 5] {
         tyre.time_scale,
         tyre.gauge_unit,
         tyre.log_two_ten,
-        race.viewer_panel().one.get(),
+        race.viewer_panel().one,
     ]
 }
 
@@ -130,7 +130,6 @@ pub fn tyre_change_gauge(o: Owners<'static>, start: bool, player: u32) -> Result
 mod reference_vectors {
     use super::*;
     use crate::race::asm_test::{Rng, at_each_control_word};
-    use crate::race::viewer_screen_store::VIEWER_PANEL;
     use crate::test_support::own::race;
     use crate::test_support::vectors::{Recorder, word};
 
@@ -142,7 +141,7 @@ mod reference_vectors {
             tyre.time_scale,
             tyre.gauge_unit,
             tyre.log_two_ten,
-            VIEWER_PANEL.one.get(),
+            race().viewer_panel().one,
         ]
     }
 
@@ -153,7 +152,7 @@ mod reference_vectors {
         tyre.time_scale = v[1];
         tyre.gauge_unit = v[2];
         tyre.log_two_ten = v[3];
-        VIEWER_PANEL.one.set(v[4]);
+        race().viewer_panel_mut().one = v[4];
     }
 
     /// The five constants as they were, put back when dropped.

@@ -7,7 +7,7 @@ use crate::errors::Refused;
 
 use crate::math::x87_float::{int, ld, st, stf};
 use crate::memory::session::PlainDword;
-use crate::race::viewer_screen_store::ViewerPanelBlock;
+use crate::race::viewer_screen_store::QuadScales;
 pub use rc2k_core::hud::anchor::Spread;
 
 /// `d3d::set_texture` on `part`.
@@ -31,18 +31,18 @@ pub(super) fn quad_words(buffer: &PolygonVertices, colour: u32) {
 }
 
 /// The quads' shared tail: the texture places from the rectangle `uv` (x, y, w, h, whole
-/// numbers) times the panel's texel scale, and the corners scaled to the screen (width and
-/// height times the panel's two smaller scales, through the machine's scratch float).
+/// numbers) times the texel scale, and the corners scaled to the screen (width and
+/// height times the two reciprocal scales, through the machine's scratch float).
 pub(super) fn quad_tail(
     buffer: &PolygonVertices,
     uv: [u32; 4],
-    panel: &ViewerPanelBlock,
+    scales: QuadScales,
     system: &crate::system::owner::System,
     spread: Spread,
 ) {
     let session = &system.session;
     quad_tail_math_in(
-        panel,
+        scales,
         uv,
         &mut buffer.write()[..4],
         [
@@ -59,7 +59,7 @@ pub(super) fn quad_tail(
 /// screen size (whole numbers), `scratch` the float the screen scales pass through (stored as
 /// a single).
 fn quad_tail_math_in(
-    panel: &ViewerPanelBlock,
+    scales: QuadScales,
     rect: [u32; 4],
     vertices: &mut [Vertex],
     screen: [u32; 2],
@@ -67,7 +67,7 @@ fn quad_tail_math_in(
     spread: Spread,
 ) {
     let [x, y, width, height] = rect.map(|n| int(n as i32));
-    let texel = ld(panel.texel_scale.get());
+    let texel = ld(scales.texel);
     let (left, right) = (x * texel, (x + width) * texel);
     let (top, bottom) = (y * texel, (y + height) * texel);
     for (corner, vertex) in vertices[..4].iter_mut().enumerate() {
@@ -76,9 +76,7 @@ fn quad_tail_math_in(
         vertex.u = stf(if at_right { right } else { left });
         vertex.v = stf(if at_bottom { bottom } else { top });
     }
-    scratch.set(st(
-        int(screen[0] as i32) * ld(panel.reciprocal_width_800.get())
-    ));
+    scratch.set(st(int(screen[0] as i32) * ld(scales.reciprocal_width)));
     if spread != Spread::Fill && rc2k_core::hud::anchor::is_wide(screen[0], screen[1]) {
         // A screen wider than 4:3: the quad keeps its shape and lies by its spread.
         let xs = vertices[..4].iter().map(|v| f64::from(v.x));
@@ -92,19 +90,19 @@ fn quad_tail_math_in(
             vertex.x = stf(ld(vertex.x) * ld(scratch.get()));
         }
     }
-    scratch.set(st(
-        int(screen[1] as i32) * ld(panel.reciprocal_height_600.get())
-    ));
+    scratch.set(st(int(screen[1] as i32) * ld(scales.reciprocal_height)));
     for vertex in &mut vertices[..4] {
         vertex.y = stf(ld(vertex.y) * ld(scratch.get()));
     }
 }
 
-/// The tail's arithmetic on the game's panel (the tests').
+/// The tail's arithmetic on the game's scales (the tests').
 #[cfg(test)]
 fn quad_tail_math(rect: [u32; 4], vertices: &mut [Vertex], screen: [u32; 2], scratch: &PlainDword) {
     quad_tail_math_in(
-        crate::test_support::own::race().viewer_panel(),
+        crate::test_support::own::race()
+            .viewer_panel()
+            .quad_scales(),
         rect,
         vertices,
         screen,

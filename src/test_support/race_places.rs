@@ -14,9 +14,9 @@ use std::sync::OnceLock;
 /// `(offset, store, field path)`, sorted by offset.
 #[rustfmt::skip]
 const FIELDS: &[(usize, &str, &str)] = &[
-    (0x1C2C64, "owners.race.replay.viewer_panel.texel_scale", ""),
-    (0x1C2C68, "owners.race.replay.viewer_panel.reciprocal_width_800", ""),
-    (0x1C2C6C, "owners.race.replay.viewer_panel.reciprocal_height_600", ""),
+    (0x1C2C64, "owners.race.replay.viewer_panel", ".texel_scale"),
+    (0x1C2C68, "owners.race.replay.viewer_panel", ".reciprocal_width_800"),
+    (0x1C2C6C, "owners.race.replay.viewer_panel", ".reciprocal_height_600"),
     (0x1C5CFC, "owners.race.course.numbers", ".hundredth_a"),
     (0x1C5D00, "owners.race.course.numbers", ".two_and_a_quarter"),
     (0x1C5D14, "owners.race.course.numbers", ".hundred"),

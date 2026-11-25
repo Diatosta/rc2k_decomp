@@ -727,48 +727,8 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
             on_plain(o.race.replay.viewer_and_kinds.marks_settings.get()),
         ),
         listed!(
-            "owners.race.replay.viewer_panel.untyped_tail",
-            on_game(
-                &o.race
-                    .replay
-                    .viewer_and_kinds
-                    .viewer_panel
-                    .get()
-                    .untyped_tail
-            ),
-        ),
-        listed!(
-            "owners.race.replay.viewer_panel.texel_scale",
-            on_game(
-                &o.race
-                    .replay
-                    .viewer_and_kinds
-                    .viewer_panel
-                    .get()
-                    .texel_scale
-            ),
-        ),
-        listed!(
-            "owners.race.replay.viewer_panel.reciprocal_width_800",
-            on_game(
-                &o.race
-                    .replay
-                    .viewer_and_kinds
-                    .viewer_panel
-                    .get()
-                    .reciprocal_width_800
-            ),
-        ),
-        listed!(
-            "owners.race.replay.viewer_panel.reciprocal_height_600",
-            on_game(
-                &o.race
-                    .replay
-                    .viewer_and_kinds
-                    .viewer_panel
-                    .get()
-                    .reciprocal_height_600
-            ),
+            "owners.race.replay.viewer_panel",
+            on_plain(o.race.replay.viewer_and_kinds.viewer_panel.get()),
         ),
         listed!(
             "owners.race.shared.replay_file",
