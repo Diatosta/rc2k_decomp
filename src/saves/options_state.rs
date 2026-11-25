@@ -11,12 +11,8 @@ use crate::memory::session::{DwordLike, PlayerSlot, Run};
 use crate::menu::player::Player;
 use crate::owners::Owners;
 use crate::records::stages_store::{RECORD_LEN, Record};
-use crate::saves::best_times_store::TimeEntry;
 use rc2k_core::options::Options;
 use std::sync::atomic::Ordering::Relaxed;
-
-/// A best-time entry's name field, in bytes.
-const NAME_LEN: usize = 0x20;
 
 /// The options as the game's stores hold them now.
 pub fn capture(o: Owners<'static>) -> Result<Options, Refused> {
@@ -178,8 +174,6 @@ pub(crate) enum Field<'a> {
     Player(&'a dyn PlayerSlot),
     /// Records of the stage tables.
     Records(&'a [Record]),
-    /// Best-time entries.
-    TimeEntries(&'a [TimeEntry]),
 }
 
 /// Where a field's values go to, or come from: the file's bytes, in order.
@@ -294,37 +288,13 @@ impl Move for Take<'_> {
     }
 }
 
-/// A best-time entry's fields, in the file's order.
-fn time_entry(entry: &TimeEntry, m: &mut impl Move) -> Result<(), BadInput> {
-    for field in [
-        &entry.unread_0,
-        &entry.player,
-        &entry.nation,
-        entry.name_id.file_dword(),
-        &entry.car,
-        &entry.stage_time,
-        &entry.rally_time,
-        &entry.group,
-    ] {
-        m.dword(field)?;
+/// Rally `n`'s best times as a field: the table's twenty entries in the file's bytes.
+fn rally_field(saves: &crate::saves::owner::Saves, n: usize) -> Field<'_> {
+    Field::Bytes {
+        len: 20 * rc2k_core::saves::entries::TIME_LEN,
+        get: Box::new(move || saves.rally_times.table_bytes(n)),
+        set: Box::new(move |bytes| saves.rally_times.set_table_bytes(n, bytes)),
     }
-    m.bytes(NAME_LEN, &|| entry.name.read().to_vec(), &|bytes| {
-        let mut name = [0u8; NAME_LEN];
-        name.copy_from_slice(bytes);
-        entry.name.write(&name);
-    })?;
-    m.dword(&entry.is_player)?;
-    m.dword(&entry.figure)?;
-    for field in entry
-        .unread_48
-        .iter()
-        .chain([&entry.unread_50])
-        .chain(&entry.unread_54)
-        .chain(&entry.checkpoints)
-    {
-        m.dword(field)?;
-    }
-    Ok(())
 }
 
 impl Field<'_> {
@@ -335,7 +305,6 @@ impl Field<'_> {
             Self::Bytes { len, .. } => *len,
             Self::Player(_) => size_of::<Player>(),
             Self::Records(records) => records.len() * RECORD_LEN as usize,
-            Self::TimeEntries(entries) => entries.len() * TimeEntry::FILE_LEN,
         }
     }
 
@@ -346,7 +315,6 @@ impl Field<'_> {
             Self::Bytes { len, get, set } => m.bytes(*len, get, set),
             Self::Player(player) => m.player(*player),
             Self::Records(records) => records.iter().try_for_each(|record| m.words(record)),
-            Self::TimeEntries(entries) => entries.iter().try_for_each(|entry| time_entry(entry, m)),
         }
     }
 
@@ -486,12 +454,12 @@ fn pieces_of(o: Owners<'static>) -> [Field<'static>; 69] {
         Field::Records(&tables.events[9].records),
         Field::Records(&tables.events[10].records),
         Field::Records(&tables.events[11].records),
-        Field::TimeEntries(&saves.rally_times.rallies[0]),                  // the six rallies' best times
-        Field::TimeEntries(&saves.rally_times.rallies[1]),
-        Field::TimeEntries(&saves.rally_times.rallies[2]),
-        Field::TimeEntries(&saves.rally_times.rallies[3]),
-        Field::TimeEntries(&saves.rally_times.rallies[4]),
-        Field::TimeEntries(&saves.rally_times.rallies[5]),
+        rally_field(saves, 0),                  // the six rallies' best times
+        rally_field(saves, 1),
+        rally_field(saves, 2),
+        rally_field(saves, 3),
+        rally_field(saves, 4),
+        rally_field(saves, 5),
         names(0),                                               // the four players' names
         names(1),
         names(2),

@@ -37,7 +37,7 @@ pub fn save_settings_in_game(o: Owners<'static>) {
         return;
     }
     let tables = &o.saves.best_times;
-    if [tables.allocated.get(), tables.loaded.get()] != [1, 1] {
+    if !tables.is_ready() {
         return;
     }
     let done = crate::saves::list_car_numbers::list_car_numbers_in(o.menus)

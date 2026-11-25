@@ -21,7 +21,7 @@ pub fn draw_section_best_times(
     if section >= SECTIONS {
         return Err(BadInput("a section past the six best-times tables").into());
     }
-    let table = saves.rally_times.table(section as usize)?;
+    let table = saves.rally_times.table(section as usize)?.borrow();
     // The logic is in `rc2k_core::screens::best_scores::section_best_times`.
     use rc2k_core::screens::best_scores::SectionRow;
     // The rallies' tables are the game's (`RALLY_TIMES`), not blocks.
@@ -29,7 +29,7 @@ pub fn draw_section_best_times(
     let names: [crate::screens::game_screen::HeldText; 10] = {
         let mut held = Vec::with_capacity(10);
         for e in &table[..10] {
-            held.push(crate::screens::game_screen::held_field(&e.name)?);
+            held.push(crate::screens::game_screen::held_bytes(&e.head.name)?);
         }
         held.try_into()
             .map_err(|_| BadInput("ten best times' names"))?
@@ -38,10 +38,10 @@ pub fn draw_section_best_times(
         let e = &table[n];
         SectionRow {
             name: names[n],
-            time: e.rally_time.get(),
-            nation: e.nation.get(),
-            car: e.car.get(),
-            player: e.is_player.get() == 1,
+            time: e.head.rally_time,
+            nation: e.head.nation,
+            car: e.head.car,
+            player: e.head.mark == 1,
         }
     });
     rc2k_core::screens::best_scores::section_best_times(

@@ -161,6 +161,17 @@ pub(super) fn held_field(
     })
 }
 
+/// A name in a field of a typed entry (a best time's `name`), held for drawing; refused without
+/// its NUL inside the field or past the held room.
+pub(super) fn held_bytes(field: &[u8]) -> Result<HeldText, crate::errors::BadInput> {
+    held_name(
+        field
+            .iter()
+            .position(|&b| b == 0)
+            .map(|nul| field[..=nul].to_vec()),
+    )
+}
+
 /// A table of slot names the screens list: 0x20-byte names one after the other.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SlotNames {

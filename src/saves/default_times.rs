@@ -116,7 +116,7 @@ pub fn read_record(
 #[derive(Clone, Copy)]
 pub enum Target<'a> {
     Stages(&'a crate::memory::owned::Owned<rc2k_core::saves::entries::StageTimes>),
-    Rally(&'a [crate::saves::best_times_store::TimeEntry; 20]),
+    Rally(&'a std::cell::RefCell<[rc2k_core::saves::entries::BestTime; 20]>),
 }
 
 /// Writes what a function of the time tables worked out: its blocks into `tables` (the
@@ -141,11 +141,19 @@ pub fn apply(
                     Ok::<_, BadInput>(())
                 })??,
                 Target::Rally(table) => {
+                    let rally = block.time_at == 0x18;
+                    let mut table = table.borrow_mut();
                     for (n, e) in block.entries.iter().enumerate() {
-                        table
-                            .get(block.first + n)
-                            .ok_or(BadInput("a made-up time past its table"))?
-                            .fill_made_up(e, block.time_at)?;
+                        let entry = table
+                            .get_mut(block.first + n)
+                            .ok_or(BadInput("a made-up time past its table"))?;
+                        if !rally && block.time_at != 0x14 {
+                            return Err(BadInput("a made-up time written at neither time field"));
+                        }
+                        if e.driver.name.len() > rc2k_core::saves::entries::NAME_ROOM {
+                            return Err(BadInput("a made-up name longer than the name field"));
+                        }
+                        entry.fill_made_up(e, rally);
                     }
                 }
             }

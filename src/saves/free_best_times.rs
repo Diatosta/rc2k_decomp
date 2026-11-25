@@ -13,7 +13,7 @@ use crate::saves::owner::Saves;
 pub fn free_best_times(best_times: &BestTimes, tables: &BestTables) -> Result<(), BadInput> {
     free_list(best_times.list())?;
     tables.give_back_all();
-    best_times.allocated.set(0);
+    best_times.state_mut().allocated = false;
     Ok(())
 }
 

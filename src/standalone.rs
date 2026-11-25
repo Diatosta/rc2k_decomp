@@ -256,7 +256,7 @@ pub fn leave_on_close(o: Owners<'static>) -> ! {
     // A render made the program's own way of drawing (its size, its clock): it saves nothing.
     if !crate::video::active()
         && !crate::saves::delete_all::deleted()
-        && [tables.allocated.get(), tables.loaded.get()] == [1, 1]
+        && tables.is_ready()
         && let Err(e) = crate::saves::save_game_data::save_in_game(o, saves)
     {
         log(&format!(

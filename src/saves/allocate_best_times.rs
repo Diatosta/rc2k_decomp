@@ -37,14 +37,13 @@ pub fn allocate_best_times(
     records: RecordTable,
 ) -> Result<(), Refused> {
     let list = best_times.list();
-    if best_times.allocated.get() == 1 {
+    if best_times.state().allocated {
         return Ok(());
     }
     let sizes = sizes(count_stages(stages, records)?);
-    best_times.allocated.set(1);
+    best_times.state_mut().allocated = true;
     for (n, size) in sizes.into_iter().enumerate() {
-        let place = &best_times.tables[n];
-        place.size.set(size);
+        best_times.state_mut().tables[n].size = size;
         tables.typed(n).take(list, size)?;
     }
     Ok(())

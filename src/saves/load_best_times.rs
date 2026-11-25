@@ -58,6 +58,6 @@ pub fn load_game_best_times(saves: &Saves, system: &System) -> Result<bool, Refu
         }
     }
     close(file);
-    best_times.loaded.set(1);
+    best_times.state_mut().loaded = true;
     Ok(true)
 }

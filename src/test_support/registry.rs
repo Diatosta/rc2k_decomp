@@ -699,12 +699,8 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
             on_list(&o.saves.best_times.memory),
         ),
         listed!(
-            "owners.saves.best_times.allocated",
-            on_game(&o.saves.best_times.allocated),
-        ),
-        listed!(
-            "owners.saves.best_times.loaded",
-            on_game(&o.saves.best_times.loaded),
+            "owners.saves.best_times.state",
+            on_plain(o.saves.best_times.state_cell()),
         ),
         listed!(
             "owners.system.start.texts.version",
