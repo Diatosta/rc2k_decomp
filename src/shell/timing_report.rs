@@ -106,8 +106,11 @@ pub fn report_timing(system: &System) {
                     quads::ATLAS_CLEARS.load(Relaxed),
                 ));
             }
+            // The stages are timed only when `RC2K_STAGE_TIMES` asks (`debug::timing::logged`).
             #[cfg(phone)]
-            phone_line(system, seconds, frames - f0);
+            if crate::debug::timing::logged() {
+                phone_line(system, seconds, frames - f0);
+            }
             // The handheld's: where the time goes, and the samples so far.
             #[cfg(handheld)]
             {
@@ -116,7 +119,7 @@ pub fn report_timing(system: &System) {
                     std::sync::Mutex::new(([0; timing::STAGES], [0; timing::STAGES], 0));
                 let (nanos, runs) = timing::counts();
                 let ticks = timing::ticks();
-                if let Ok(mut was) = WAS.lock() {
+                if let (true, Ok(mut was)) = (timing::logged(), WAS.lock()) {
                     let ms = |n: usize| (nanos[n] - was.0[n]) / 1_000_000;
                     let times = |n: usize| runs[n] - was.1[n];
                     log(&format!(

@@ -4,28 +4,9 @@
 #![allow(unsafe_code)]
 
 #[cfg(target_arch = "x86")]
-pub use core::arch::x86::{__cpuid, _rdtsc};
+pub use core::arch::x86::__cpuid;
 #[cfg(target_arch = "x86_64")]
-pub use core::arch::x86_64::{__cpuid, _rdtsc};
-
-/// The processor's time-stamp counter.
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-pub fn rdtsc() -> u64 {
-    // SAFETY: `rdtsc` only reads the counter; every x86 the game builds for has it.
-    unsafe { _rdtsc() }
-}
-
-/// The handheld has no such counter: the clock at 1.5 GHz, what its processor runs at.
-#[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
-pub fn rdtsc() -> u64 {
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    START
-        .get_or_init(std::time::Instant::now)
-        .elapsed()
-        .as_nanos() as u64
-        * 3
-        / 2
-}
+pub use core::arch::x86_64::__cpuid;
 
 #[cfg(windows)]
 use windows_sys::Win32::System::Diagnostics::Debug::CONTEXT;

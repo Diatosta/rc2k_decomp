@@ -56,7 +56,7 @@ pub fn note_tick() {
     TICKS.fetch_add(1, Relaxed);
 }
 
-#[cfg(any(debug_ui, handheld, target_os = "android", target_os = "ios"))]
+#[cfg(any(debug_ui, handheld, phone))]
 pub fn ticks() -> u32 {
     TICKS.load(Relaxed)
 }
@@ -87,14 +87,38 @@ pub(super) fn ground_searches() -> (u32, u32) {
     )
 }
 
-/// A stage begins: the clock, only while the UI is open; on the handheld and the phones always,
-/// as their periodic log lines (`platform::timing`) report the stages.
+/// Whether the handheld's and the phones' log lines report the stages (`RC2K_STAGE_TIMES` set
+/// in the environment); read once. The debug window never exists there.
+#[cfg(any(handheld, phone))]
+pub fn logged() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("RC2K_STAGE_TIMES").is_some())
+}
+
+/// The stages are timed: while the debug window is open, and on the handheld and the phones when
+/// their log reports the stages. Otherwise play reads no clock for them.
+#[inline]
+fn timing() -> bool {
+    #[cfg(any(handheld, phone))]
+    return logged();
+    #[cfg(not(any(handheld, phone)))]
+    crate::debug::imgui_sdl::is_open()
+}
+
+/// A stage begins: the clock, only while the stages are timed.
 #[inline]
 pub fn start() -> Option<Instant> {
-    #[cfg(any(handheld, target_os = "android", target_os = "ios"))]
-    return Some(Instant::now());
-    #[cfg(not(any(handheld, target_os = "android", target_os = "ios")))]
-    crate::debug::imgui_sdl::is_open().then(Instant::now)
+    timing().then(Instant::now)
+}
+
+/// The nanoseconds since the first call, modulo 2^32 (wraps in 4.3 s: only differences of
+/// nearby readings mean anything), only while the debug window is open: the effects' time shares
+/// on its page read it.
+#[inline]
+pub fn clock_low() -> Option<u32> {
+    static EPOCH: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    crate::debug::imgui_sdl::is_open()
+        .then(|| EPOCH.get_or_init(Instant::now).elapsed().as_nanos() as u32)
 }
 
 /// A stage ends (`begun` is `start`'s).
@@ -107,7 +131,7 @@ pub fn stop(stage: Stage, begun: Option<Instant>) {
 }
 
 /// Each stage's nanoseconds and runs so far.
-#[cfg(any(debug_ui, handheld, target_os = "android", target_os = "ios"))]
+#[cfg(any(debug_ui, handheld, phone))]
 pub fn counts() -> ([u64; STAGES], [u64; STAGES]) {
     (
         std::array::from_fn(|n| NANOS[n].load(Relaxed)),

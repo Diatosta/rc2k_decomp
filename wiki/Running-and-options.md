@@ -399,6 +399,7 @@ The rest are diagnostics for people working on the code. They change nothing unl
 | `RC2K_GPU_CUT` | A list of names (`fog`, `alpha`, `tex`, `blend`, ...): each removes one kind of GPU work, to see what it costs. The picture is wrong under a cut. |
 | `RC2K_GPU_TIME` | A number n: every n-th frame, measure how long the GPU still needed after the last command. |
 | `RC2K_GL_BENCH`, `RC2K_BREAKS_DUMP`, `RC2K_SEETHRU_AREA`, `RC2K_SEETHRU_DUMP` | Measurements of the handheld's OpenGL ES drawing. |
+| `RC2K_STAGE_TIMES` | Handheld and phone builds: add the game's stage times (logic, scene, sound) to the log's five-second lines. Unset, no clock is read for them. The debug window's Profiler tab times them whenever it is open. |
 | `RC2K_MIX_WAV` | With a remote build: the sound mixed in a race (fixed 20 ms turns, as `RC2K_MIX_HASH`) written to this WAV file (16-bit stereo, 44100 Hz), to listen to without an audio device. |
 | `RC2K_SIM_HASH`, `RC2K_SIM_CHUNKS`, `RC2K_FAN_HASH`, `RC2K_SOUND_HASH`, `RC2K_MIX_HASH`, `RC2K_COURSE_HASH` | Log a running hash of the simulation, the drawing commands, the sound commands, the mixed sound or the loaded course, to compare two runs. |
 | `RC2K_DIR` | Web build only: the folder the game's files are in. |
