@@ -114,7 +114,7 @@ pub struct ResetInputs<'a> {
     pub course: &'a Course,
     pub work: &'a DrawArc<RaceWork>,
     pub shared: &'a RaceShared,
-    pub vars: &'a RaceVars,
+    pub vars: &'a RefCell<RaceVars>,
     pub view: &'a RaceView,
     /// The finish state's "no place" switch.
     pub no_place: u32,
@@ -128,7 +128,7 @@ pub struct ResetInputs<'a> {
 pub struct CollisionInputs<'a> {
     pub contact: ContactInputs<'a>,
     pub matrices: &'a DrawPlain<SceneMatrices>,
-    pub vars: &'a RaceVars,
+    pub vars: &'a RefCell<RaceVars>,
     pub view: &'a RaceView,
 }
 
@@ -150,7 +150,7 @@ pub struct CheckpointInputs<'a> {
     pub shared: &'a RaceShared,
     pub tables: &'a DrawArc<PhysicsTables>,
     pub work: &'a DrawArc<RaceWork>,
-    pub vars: &'a RaceVars,
+    pub vars: &'a RefCell<RaceVars>,
     pub frame_work: &'a FrameWorkStore,
     /// The finish state's "no place" switch.
     pub no_place: u32,
@@ -164,7 +164,7 @@ pub struct LightingInputs<'a> {
     pub course: &'a Course,
     pub search: &'a RefCell<GroundSearch>,
     pub probe: &'a RefCell<GroundProbe>,
-    pub vars: &'a RaceVars,
+    pub vars: &'a RefCell<RaceVars>,
     pub polygon_tables: crate::scene::polygon_store::PolygonTablesRef<'a>,
 }
 
@@ -178,7 +178,7 @@ pub struct WheelInputs<'a> {
     pub shared: &'a RaceShared,
     pub probes: &'a RefCell<ProbeLists>,
     pub view: &'a RaceView,
-    pub vars: &'a RaceVars,
+    pub vars: &'a RefCell<RaceVars>,
 }
 
 /// What the moving slots read: the slots and their scratch places, the physics numbers, the

@@ -26,7 +26,7 @@ pub(super) fn init_overlay(race: &Race, scene: &crate::scene::owner::Scene) -> R
         // Logic in `rc2k_core::race::panel::{overlay_parts, half_length, OVERLAY_SIZES,
         // OVERLAY_CLEARED}`; the miles the x87's.
         use rc2k_core::race::panel::{OVERLAY_CLEARED, OVERLAY_SIZES, half_length, overlay_parts};
-        let (found, parts) = overlay_parts(race.shared.vars.get().checkpoint_count.get(), || {
+        let (found, parts) = overlay_parts(race.shared.vars().checkpoint_count, || {
             race.physics.split_tables().split_colour_count
         })?;
         if let Some(count) = found {

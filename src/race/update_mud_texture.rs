@@ -17,9 +17,8 @@
 //! refusals (the counts, the throws and the random state are put back).
 
 use crate::errors::Refused;
-use crate::math::cell_x87::CellX87;
+use crate::math::cell_x87::PlainX87;
 use crate::math::x87_float::{int, to_int};
-use crate::memory::session::{PlainDword, PlainFloat};
 use crate::physics::flow::c0;
 use crate::race::muddy_texel::texture_and_mud;
 use crate::race::owner::Race;
@@ -27,30 +26,26 @@ use crate::race::owner_course::Course;
 use crate::race::splash_mud::{LAST_SPLASHED, splash_mud};
 use crate::race::throw_mud_texel::{LAST_THROWN, throw_mud_texel};
 
-/// `f` rounded to a whole number into `t`.
-fn round_units(f: &PlainFloat, t: &PlainDword) {
-    t.set(to_int(f.ld()) as u32);
+/// `f` rounded to a whole number.
+fn round_units(f: f32) -> u32 {
+    to_int(f.ld()) as u32
 }
 
-/// `u` whole units taken off the float `a`.
-fn subtract_units(a: &PlainFloat, u: &PlainDword) {
-    a.st(a.ld() - int(u.get() as i32));
-}
-
-/// The units of a float count: `from` rounded into `to`, which is then read back as a float
-/// and set to 0 when negative. Returns it.
-fn whole_units(course: &Course, from: &PlainFloat, to: &PlainDword) -> i32 {
-    round_units(from, to);
+/// The units of a float count: `from` rounded to a whole number, read back as a float and set
+/// to 0 when negative.
+fn whole_units(course: &Course, from: f32) -> u32 {
+    let units = round_units(from);
     let zero = course.numbers.zero.get();
-    if c0(to.get(), zero) {
-        to.set(zero.to_bits());
+    if c0(units, zero) {
+        zero.to_bits()
+    } else {
+        units
     }
-    to.get() as i32
 }
 
-/// `units` taken off the float `at`.
-fn take_units(at: &PlainFloat, units: &PlainDword) {
-    subtract_units(at, units);
+/// `units` whole units taken off the float `at`.
+fn take_units(at: &mut f32, units: u32) {
+    at.st(at.ld() - int(units as i32));
 }
 
 pub fn update_mud_texture(
@@ -68,7 +63,7 @@ pub fn update_mud_texture(
     let value = frame.panel.borrow().texture_changes.wrapping_add(0x1_0000);
     frame.panel.borrow_mut().texture_changes = value;
     let texture = textures.first_textures()[256].wrapping_add(n);
-    race.shared.vars.get().mud_locked.set(texture);
+    race.shared.vars_mut().mud_locked = texture;
     if texture == 0 {
         return Ok(());
     }
@@ -76,71 +71,67 @@ pub fn update_mud_texture(
         return Ok(());
     }
     // The throws.
-    let throws = whole_units(
-        &race.course,
-        &race.shared.vars.get().mud_thrown_in[k],
-        &race.shared.vars.get().mud_throws,
-    );
-    let count: u32 = race.shared.vars.get().mud_thrown_counts[k].get();
+    let thrown = race.shared.vars().mud_thrown_in[k];
+    let throws = whole_units(&race.course, thrown);
+    race.shared.vars_mut().mud_throws = throws;
+    let throws = throws as i32;
+    let count: u32 = race.shared.vars().mud_thrown_counts[k];
     if count <= LAST_THROWN {
         let over = (count & 0xFFFF).wrapping_add(throws as u32);
         if (over.wrapping_sub(0x100_0000) as i32) >= 0 {
             let over = over.wrapping_sub(0x100_0000);
-            race.shared
-                .vars
-                .get()
-                .mud_throws
-                .set((throws as u32).wrapping_sub(over));
+            race.shared.vars_mut().mud_throws = (throws as u32).wrapping_sub(over);
         }
-        take_units(
-            &race.shared.vars.get().mud_thrown_in[k],
-            &race.shared.vars.get().mud_throws,
-        );
-        let throws = race.shared.vars.get().mud_throws.get() as i32;
+        {
+            let mut vars = race.shared.vars_mut();
+            let units = vars.mud_throws;
+            take_units(&mut vars.mud_thrown_in[k], units);
+        }
+        let throws = race.shared.vars().mud_throws as i32;
         if throws > 0 {
             let mut done = 0u32;
             loop {
                 throw_mud_texel(race, scene, gfx, system)?;
                 done = done.wrapping_add(1);
-                if done == race.shared.vars.get().mud_throws.get() {
+                if done == race.shared.vars().mud_throws {
                     break;
                 }
             }
         }
     }
     // The splashes.
-    whole_units(
-        &race.course,
-        &race.shared.vars.get().mud_splashes_in[k],
-        &race.shared.vars.get().mud_splashes,
-    );
-    if race.shared.vars.get().mud_splash_counts[k].get() < LAST_SPLASHED {
-        take_units(
-            &race.shared.vars.get().mud_splashes_in[k],
-            &race.shared.vars.get().mud_splashes,
-        );
-        let splashes = race.shared.vars.get().mud_splashes.get() as i32;
+    let splashed = race.shared.vars().mud_splashes_in[k];
+    race.shared.vars_mut().mud_splashes = whole_units(&race.course, splashed);
+    if race.shared.vars().mud_splash_counts[k] < LAST_SPLASHED {
+        {
+            let mut vars = race.shared.vars_mut();
+            let units = vars.mud_splashes;
+            take_units(&mut vars.mud_splashes_in[k], units);
+        }
+        let splashes = race.shared.vars().mud_splashes as i32;
         if splashes > 0 {
             let mut done = 0u32;
             loop {
-                if race.shared.vars.get().mud_splash_counts[k].get() >= LAST_SPLASHED {
+                if race.shared.vars().mud_splash_counts[k] >= LAST_SPLASHED {
                     break;
                 }
                 splash_mud(&race.shared, &race.course.stage.mud, scene, gfx, system)?;
                 done = done.wrapping_add(1);
-                if done == race.shared.vars.get().mud_splashes.get() {
+                if done == race.shared.vars().mud_splashes {
                     break;
                 }
             }
         }
     }
-    crate::d3d::unlock_texture::unlock_texture(gfx, race.shared.vars.get().mud_locked.get())?;
+    crate::d3d::unlock_texture::unlock_texture(gfx, race.shared.vars().mud_locked)?;
     Ok(())
 }
 
 #[cfg(test)]
 mod reference_vectors {
     use super::*;
+    use crate::math::x87_mem::HostCell;
+    use crate::memory::session::Cell32;
     use crate::test_support::vectors::block_vectors::{Block, In, Operand, Out, sparse};
 
     #[test]
@@ -160,10 +151,8 @@ mod reference_vectors {
                 ],
                 ulps: 0,
                 plain: |a| {
-                    round_units(
-                        crate::math::x87_mem::view::<PlainFloat>(a[0], 0),
-                        crate::math::x87_mem::view::<PlainDword>(a[1], 0),
-                    );
+                    let from = f32::from_bits(HostCell(a[0]).bits());
+                    HostCell(a[1]).set_bits(round_units(from));
                 },
             },
             Block {
@@ -180,10 +169,9 @@ mod reference_vectors {
                 ],
                 ulps: 0,
                 plain: |a| {
-                    subtract_units(
-                        crate::math::x87_mem::view::<PlainFloat>(a[0], 0),
-                        crate::math::x87_mem::view::<PlainDword>(a[1], 0),
-                    );
+                    let mut at = f32::from_bits(HostCell(a[0]).bits());
+                    take_units(&mut at, HostCell(a[1]).bits());
+                    HostCell(a[0]).set_bits(at.to_bits());
                 },
             },
         ];

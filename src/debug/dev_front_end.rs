@@ -66,9 +66,9 @@ fn set_up_race(race: &Race) -> Result<(), Refused> {
     let s = &SETTINGS;
     let car = s.car.load(Relaxed);
     let gears = s.gears.load(Relaxed);
-    shared.vars.get().stage_number.set(s.course.load(Relaxed));
-    shared.vars.get().race_car_kinds[0].set(car);
-    shared.vars.get().race_car_kinds[1].set((car + 1) % 0x17);
+    shared.vars_mut().stage_number = s.course.load(Relaxed);
+    shared.vars_mut().race_car_kinds[0] = car;
+    shared.vars_mut().race_car_kinds[1] = (car + 1) % 0x17;
     // The two blocks' start slots. The set-up figures and tyres stay the player's
     // (`copy_settings_in`; the developers' front end set defaults here).
     for (block, slot) in race.car_blocks_mut().cars[..2].iter_mut().zip([1, 2]) {
@@ -77,15 +77,15 @@ fn set_up_race(race: &Race) -> Result<(), Refused> {
     for block in &mut race.car_blocks_mut().cars[..2] {
         block.camera_view = 4;
     }
-    shared.vars.get().car_colours[0].set(gears);
-    shared.vars.get().car_colours[1].set(gears);
-    shared.vars.get().mip_setting.set(s.mips.load(Relaxed));
-    shared.vars.get().run_kind.set(s.mode.load(Relaxed));
-    shared.vars.get().direction.set(s.direction.load(Relaxed));
+    shared.vars_mut().car_colours[0] = gears;
+    shared.vars_mut().car_colours[1] = gears;
+    shared.vars_mut().mip_setting = s.mips.load(Relaxed);
+    shared.vars_mut().run_kind = s.mode.load(Relaxed);
+    shared.vars_mut().direction = s.direction.load(Relaxed);
     shared.view.get().race_cars.set(s.cars.load(Relaxed) + 1);
     shared.view.get().players.set(s.screens.load(Relaxed) + 1);
-    shared.vars.get().race_level.set(s.rally.load(Relaxed));
-    shared.vars.get().race_stage.set(s.stage.load(Relaxed));
+    shared.vars_mut().race_level = s.rally.load(Relaxed);
+    shared.vars_mut().race_stage = s.stage.load(Relaxed);
     // What a race's start had left of the last, in both blocks: the damage and wear gauges
     // (the neutral gear's wear too, which the network race's clearing leaves).
     for block in &mut race.car_blocks_mut().cars[..2] {
@@ -161,7 +161,7 @@ fn test_course(o: Owners<'static>) -> Result<(), Refused> {
         // yet, that is nowhere, and the first search ends the game.
         let course = SETTINGS.course.load(Relaxed);
         crate::debug::screens::place_free_play(
-            !crate::debug::screens::raced() || race.shared.vars.get().stage_number.get() != course,
+            !crate::debug::screens::raced() || race.shared.vars().stage_number != course,
         );
         // The player's settings, as a race from the menus; then this tab's.
         crate::race::settings_copy::copy_settings_in(race, o.gfx, &o.saves.best_tables)?;

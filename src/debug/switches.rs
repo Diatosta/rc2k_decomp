@@ -8,10 +8,10 @@ use crate::race::owner::Race;
 use dear_imgui_rs::Ui;
 
 /// A tick box over a switch of 0 and 1, with the key it had and what it does.
-fn tick(ui: &Ui, key: u32, name: &str, cell: &crate::memory::session::PlainDword, about: &str) {
-    let mut on = cell.is_set();
+fn tick(ui: &Ui, key: u32, name: &str, value: &mut u32, about: &str) {
+    let mut on = *value != 0;
     if ui.checkbox(format!("{key}: {name}"), &mut on) {
-        cell.set(u32::from(on));
+        *value = u32::from(on);
     }
     ui.same_line();
     ui.text_disabled(about);
@@ -20,37 +20,40 @@ fn tick(ui: &Ui, key: u32, name: &str, cell: &crate::memory::session::PlainDword
 /// The tab.
 pub fn tab(race: &Race, ui: &Ui) {
     let shared = &race.shared;
-    let words = &shared.vars.get().settings_words;
+    let mut words = shared.vars().settings_words;
+    let mut mip_setting = shared.vars().mip_setting;
+    let words_before = words;
+    let mip_before = mip_setting;
     ui.text_disabled("Numbered by the keypad key each had");
     tick(
         ui,
         1,
         "Mipmaps' setting",
-        &shared.vars.get().mip_setting,
+        &mut mip_setting,
         "the mipmaps: the software rasteriser and the OpenGL renderer read smaller texture levels when on (the GPU API renderer draws alike)",
     );
     ui.text_disabled("2: a switch nothing reads");
     ui.text_disabled("3: the processor's extensions: one path now, nothing to switch");
-    tick(ui, 4, "Car shadows", &words[2], "race::car_shadow");
+    tick(ui, 4, "Car shadows", &mut words[2], "race::car_shadow");
     tick(
         ui,
         5,
         "Faces' shine",
-        &words[1],
+        &mut words[1],
         "scene::draw_object_face, a reading",
     );
     tick(
         ui,
         6,
         "Setting 0",
-        &words[0],
+        &mut words[0],
         "the lens flare: `listener_figures[0]` gates and fades `draw_lens_flare`",
     );
     ui.text("7: See-through windows: none, the viewed car, all cars");
     for (name, value) in [("0", 0), ("1", 1), ("2", 2)] {
         ui.same_line();
-        if ui.radio_button_bool(name, words[3].get() == value) {
-            words[3].set(value);
+        if ui.radio_button_bool(name, words[3] == value) {
+            words[3] = value;
         }
     }
     ui.same_line();
@@ -59,20 +62,25 @@ pub fn tab(race: &Race, ui: &Ui) {
         ui,
         8,
         "All cars' lamps light objects",
-        &words[4],
+        &mut words[4],
         "scene::add_car_lights: only other cars' lamps change; needs rivals, at night",
     );
     let marks_before = shared.switches.borrow().view_marks_on;
-    let view_marks_on = crate::memory::session::PlainDword::new(marks_before);
+    let mut view_marks_on = marks_before;
     tick(
         ui,
         9,
         "View marks",
-        &view_marks_on,
+        &mut view_marks_on,
         "the effects on the view (race::frame_views); a stage's load sets it on",
     );
-    if view_marks_on.get() != marks_before {
-        shared.switches.borrow_mut().view_marks_on = view_marks_on.get();
+    if view_marks_on != marks_before {
+        shared.switches.borrow_mut().view_marks_on = view_marks_on;
+    }
+    if words != words_before || mip_setting != mip_before {
+        let mut vars = shared.vars_mut();
+        vars.settings_words = words;
+        vars.mip_setting = mip_setting;
     }
     let clear = &crate::scene::set_object_light::CLEAR_KIND_2_STRENGTH;
     let mut on = clear.load(std::sync::atomic::Ordering::Relaxed);

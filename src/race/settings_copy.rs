@@ -210,6 +210,22 @@ macro_rules! var {
             },
         }
     };
+    (@vars $($f:tt)+) => {
+        $crate::race::settings_copy::StepOperand::Plain {
+            get: {
+                fn get(o: &$crate::owners::Owners<'static>) -> u32 {
+                    o.race.shared.vars().$($f)+
+                }
+                get
+            },
+            set: {
+                fn set(o: &$crate::owners::Owners<'static>, value: u32) {
+                    o.race.shared.vars_mut().$($f)+ = value;
+                }
+                set
+            },
+        }
+    };
     (@o $($f:tt)+) => {
         $crate::race::settings_copy::StepOperand::Owned({
             fn f<'a>(o: &'a $crate::owners::Owners<'a>) -> &'a dyn $crate::memory::session::DwordLike {
@@ -365,7 +381,7 @@ fn players(race: &Race) -> Vec<(usize, RaceCar)> {
 /// The front end's settings into the race's (`copy_settings_in`), in the log's order.
 fn copy_in(race: &Race, gfx: &Gfx, fx: &mut impl Effects) -> Result<(), Refused> {
     let shared = &race.shared;
-    let (vars, view) = (shared.vars.get(), shared.view.get());
+    let view = shared.view.get();
     fx.text(RULE, true);
     fx.text("COPY GRAHAM TO SHAUN", true);
 
@@ -374,55 +390,58 @@ fn copy_in(race: &Race, gfx: &Gfx, fx: &mut impl Effects) -> Result<(), Refused>
         let data = shared.state.data();
         (data.settings.clone(), data.results.clone())
     };
-    vars.no_replay.set(settings.no_replay);
-    vars.rivals.set(settings.rivals);
-    vars.race_car_kinds[0].set(settings.car_kind_current);
-    vars.race_car_kinds[1].set(settings.car_kind_first);
-    view.players.set(settings.race_mode);
-    vars.split.set(settings.kept);
-    vars.stage_number.set(settings.stage);
-    vars.direction.set(settings.direction);
-    vars.race_level.set(results.race_level);
-    vars.race_stage.set(results.race_stage);
-    // The race's stage counts from 0, the front end's from 1.
-    vars.race_stage.set(vars.race_stage.get().wrapping_sub(1));
-    vars.run_kind.set(settings.run_kind);
-    view.race_cars.set(view.players.get());
-    // Players 3 and 4 (a split screen of more than two): their kinds and tyres.
     {
+        let mut vars = shared.vars_mut();
+        vars.no_replay = settings.no_replay;
+        vars.rivals = settings.rivals;
+        vars.race_car_kinds[0] = settings.car_kind_current;
+        vars.race_car_kinds[1] = settings.car_kind_first;
+        view.players.set(settings.race_mode);
+        vars.split = settings.kept;
+        vars.stage_number = settings.stage;
+        vars.direction = settings.direction;
+        vars.race_level = results.race_level;
+        // The race's stage counts from 0, the front end's from 1.
+        vars.race_stage = results.race_stage.wrapping_sub(1);
+        vars.run_kind = settings.run_kind;
+        view.race_cars.set(view.players.get());
+        // Players 3 and 4 (a split screen of more than two): their kinds and tyres.
         let data = shared.state.data();
         for (k, kind) in vars.race_car_kinds[..seats(race)]
-            .iter()
+            .iter_mut()
             .enumerate()
             .skip(2)
         {
-            kind.set(data.car_kind(k));
+            *kind = data.car_kind(k);
         }
-        for (k, tyre) in vars.car_tyres[..seats(race)].iter().enumerate() {
-            tyre.set(data.car(k).tyre);
+        for (k, tyre) in vars.car_tyres[..seats(race)].iter_mut().enumerate() {
+            *tyre = data.car(k).tyre;
         }
+        vars.mip_setting = gfx.display.choices.mipmapping.get();
+        vars.set_graphics_options(&settings.visual_options());
     }
-    vars.mip_setting.set(gfx.display.choices.mipmapping.get());
-    vars.set_graphics_options(&settings.visual_options());
 
-    let cells: [(&str, &dyn crate::memory::session::DwordLike); 14] = [
-        ("[shaunnumplayers]", &view.players),
-        ("[shaunsplitmode]", &vars.split),
-        ("[shauntracknum]", &vars.stage_number),
-        ("[shauncrsdirec]", &vars.direction),
-        ("[shaunrallynumber]", &vars.race_level),
-        ("[shaunstagenumber]", &vars.race_stage),
-        ("[shaungmode]", &vars.run_kind),
-        ("[shaunnumcars]", &view.race_cars),
-        ("[shaunmipmapping]", &vars.mip_setting),
-        ("[shaunlensflare]", &vars.settings_words[0]),
-        ("[shaunreflections]", &vars.settings_words[1]),
-        ("[shauncarshadow]", &vars.settings_words[2]),
-        ("[shauncardetail]", &vars.settings_words[3]),
-        ("[shaunheadlights]", &vars.settings_words[4]),
-    ];
-    for (label, cell) in cells {
-        logged_int(fx, label, cell.get());
+    let logged: [(&str, u32); 14] = {
+        let vars = shared.vars();
+        [
+            ("[shaunnumplayers]", view.players.get()),
+            ("[shaunsplitmode]", vars.split),
+            ("[shauntracknum]", vars.stage_number),
+            ("[shauncrsdirec]", vars.direction),
+            ("[shaunrallynumber]", vars.race_level),
+            ("[shaunstagenumber]", vars.race_stage),
+            ("[shaungmode]", vars.run_kind),
+            ("[shaunnumcars]", view.race_cars.get()),
+            ("[shaunmipmapping]", vars.mip_setting),
+            ("[shaunlensflare]", vars.settings_words[0]),
+            ("[shaunreflections]", vars.settings_words[1]),
+            ("[shauncarshadow]", vars.settings_words[2]),
+            ("[shauncardetail]", vars.settings_words[3]),
+            ("[shaunheadlights]", vars.settings_words[4]),
+        ]
+    };
+    for (label, value) in logged {
+        logged_int(fx, label, value);
     }
 
     // The car blocks' settings. The brake-like settings are percentages: below 0 is 0,
@@ -443,8 +462,9 @@ fn copy_in(race: &Race, gfx: &Gfx, fx: &mut impl Effects) -> Result<(), Refused>
         let balance = &mut race.car_blocks_mut().cars[0].brake_balance;
         *balance = 0x100u32.wrapping_sub(*balance);
     }
-    for (car, colour) in vars.car_colours[..seats(race)].iter().enumerate() {
-        colour.set(shared.state.controls[car].gearing.get());
+    for car in 0..seats(race) {
+        let colours = shared.state.controls[car].gearing.get();
+        shared.vars_mut().car_colours[car] = colours;
     }
     for (k, s) in players(race) {
         race.car_blocks_mut().cars[k].start_slot_value = s.race_number;

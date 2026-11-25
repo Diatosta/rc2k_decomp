@@ -43,7 +43,7 @@ fn place_with(
     turns: Turns,
     second: &dyn Fn() -> [i32; 3],
 ) {
-    let figures = if shared.vars.get().split.get() == SECOND_RECORD_MODE {
+    let figures = if shared.vars().split == SECOND_RECORD_MODE {
         &lights_data.place_second
     } else {
         &lights_data.place_usual

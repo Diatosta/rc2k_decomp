@@ -35,7 +35,7 @@ fn step(
 ) -> Result<(), Refused> {
     let speed = crate::math::x87::loaded(shared.car().drive_speed_a);
     shared.car_mut().local_velocity.set_at(2, speed);
-    crate::physics::count_down_timers::count_down_timers(&mut shared.car_mut(), shared.vars.get());
+    crate::physics::count_down_timers::count_down_timers(&mut shared.car_mut(), &shared.vars());
     crate::physics::gearbox_step::gearbox_step(&course.numbers, shared, figures)?;
     crate::physics::engine_torque::engine_torque(course, shared, scene);
     let gear = shared.car().gear;

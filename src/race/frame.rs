@@ -185,8 +185,8 @@ pub fn race_keys(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
                 crate::race::split_layout::cycle(players);
                 return Ok(());
             }
-            let (split, counter) = split_flip(shared.vars.get().split.get());
-            shared.vars.get().split.set(split);
+            let (split, counter) = split_flip(shared.vars().split);
+            shared.vars_mut().split = split;
             set_both_counters(race, counter);
         }
         Some(k @ (Key::VolumeDown | Key::VolumeUp)) => {

@@ -26,7 +26,6 @@
 //! (what was written by then is put back).
 
 use crate::errors::{BadInput, Refused};
-use crate::math::cell_x87::CellX87;
 use crate::math::cell_x87::PlainX87;
 use crate::math::x87_float::to_int;
 use crate::math::x87_float::{int, ld, st};
@@ -428,9 +427,9 @@ fn x87_7(c: &WheelInputs<'_>, scene: &crate::scene::owner::Scene, car: &mut Car)
     let t27 = c.tables.borrow().surface_blends[9].ld();
     c.tables.borrow_mut().wheel_drag[1].st(t27);
     let t28 = c.tables.borrow().surface_blends[14].ld();
-    c.vars.mud_scale_a[0].st(t28);
+    c.vars.borrow_mut().mud_scale_a[0].st(t28);
     let t29 = c.tables.borrow().surface_blends[19].ld();
-    c.vars.mud_scale_a[1].st(t29);
+    c.vars.borrow_mut().mud_scale_a[1].st(t29);
 }
 
 #[cfg(test)]

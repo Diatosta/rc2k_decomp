@@ -26,7 +26,7 @@ pub(super) fn gearbox_step(
     use rc2k_core::physics::gearbox::{GearboxTurn, gearbox_turn};
     let turn = gearbox_turn(
         shared.car().finish_flag,
-        || shared.vars.get().run_kind.get(),
+        || shared.vars().run_kind,
         || shared.car().run_ticks,
         || shared.car().driver_kind,
         || shared.car().input_keys,

@@ -31,24 +31,20 @@ pub fn pause_until_key(race: &Race, o: crate::owners::Owners<'static>) -> Result
         take_key(input);
     }
     stop_race_sounds(o)?;
-    shared.vars.get().scene_switch.set(1);
+    shared.vars_mut().scene_switch = 1;
     for c in 0..2 {
         race.car_blocks_mut().cars[c as usize].notice_id = 0xCB;
         race.car_blocks_mut().cars[c as usize].notice_time_b = 0;
         race.car_blocks_mut().cars[c as usize].notice_time = u32::MAX;
     }
-    shared.vars.get().pause_wait.set(0x1E);
+    shared.vars_mut().pause_wait = 0x1E;
     // Entered from the wait held, or from a turn.
     let mut hold = true;
     loop {
         if hold {
-            let wait = shared.vars.get().pause_wait.get();
+            let wait = shared.vars().pause_wait;
             if race_ticks::held_wait(wait) != wait {
-                shared
-                    .vars
-                    .get()
-                    .pause_wait
-                    .set(race_ticks::held_wait(wait));
+                shared.vars_mut().pause_wait = race_ticks::held_wait(wait);
             }
         }
         take_key(input);
@@ -59,12 +55,9 @@ pub fn pause_until_key(race: &Race, o: crate::owners::Owners<'static>) -> Result
         }
         hold = false;
         input_update(o);
-        if shared.vars.get().pause_wait.get() != 0 {
-            shared
-                .vars
-                .get()
-                .pause_wait
-                .set(shared.vars.get().pause_wait.get() - 1);
+        let wait = shared.vars().pause_wait;
+        if wait != 0 {
+            shared.vars_mut().pause_wait = wait - 1;
             continue;
         }
         race_keys(race, o)?;
@@ -77,7 +70,7 @@ pub fn pause_until_key(race: &Race, o: crate::owners::Owners<'static>) -> Result
         race.car_blocks_mut().cars[c as usize].notice_id = 0;
         race.car_blocks_mut().cars[c as usize].notice_last = 0;
     }
-    shared.vars.get().scene_switch.set(0);
+    shared.vars_mut().scene_switch = 0;
     wake_car_sounds(race, o.sound, o.audio, &o.system.session.picture_clock)?;
     take_key(input);
     race.car_blocks_mut().cars[0].input_keys = 0;

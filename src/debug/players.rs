@@ -119,7 +119,7 @@ fn write_log(menus: &Menus, race: &Race) {
     }
     log(&format!(
         "shaungmode: {}",
-        figure(race.shared.vars.get().run_kind.get())
+        figure(race.shared.vars().run_kind)
     ));
     for car in 0..CARS {
         log(&format!("car {}", car + 1));
@@ -167,7 +167,7 @@ pub fn tab(menus: &Menus, race: &Race, ui: &Ui) {
     ui.same_line();
     ui.text(format!(
         "shaungmode (run kind): {}",
-        figure(race.shared.vars.get().run_kind.get())
+        figure(race.shared.vars().run_kind)
     ));
     if ui.collapsing_header(
         "Cars (the race dump)",

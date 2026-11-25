@@ -251,7 +251,7 @@ fn steps(
         if status_above(status) {
             rolling_drag_forces(car, physics_tables, &scratch);
         }
-        if vars.run_kind.get() != 1 && (car.run_ticks.wrapping_sub(0x320) as i32) < 0 {
+        if vars.run_kind != 1 && (car.run_ticks.wrapping_sub(0x320) as i32) < 0 {
             car.drive_speed_a = 0.0;
             car.drive_speed_b = 0.0;
         }

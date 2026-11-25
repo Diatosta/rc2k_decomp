@@ -33,7 +33,7 @@ pub fn reset_request(race: &Race, scene: &crate::scene::owner::Scene) -> Result<
     }
     if !reset_held(
         race_owner.shared.car().input_keys,
-        race_owner.shared.vars.get().run_kind.get(),
+        race_owner.shared.vars().run_kind,
         || c0(race_owner.shared.car().speed, RESET_SPEED_LIMIT),
     ) {
         if race_owner.shared.car().reset_key_count != 0 {

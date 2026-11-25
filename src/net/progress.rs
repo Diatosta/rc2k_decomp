@@ -61,10 +61,7 @@ pub fn text(share: u8) -> Vec<u8> {
 /// 128th step.
 pub fn send(race: &Race, net: &Net) {
     let car = race.shared.car();
-    let share = stage_share(
-        car.checkpoint,
-        race.shared.vars.get().checkpoint_count.get(),
-    );
+    let share = stage_share(car.checkpoint, race.shared.vars().checkpoint_count);
     let changed = SENT.swap(u32::from(share), Ordering::SeqCst) != u32::from(share);
     if changed || car.step_clock & REPEAT_MASK == 3 {
         crate::net::dplay_send::dplay_send(

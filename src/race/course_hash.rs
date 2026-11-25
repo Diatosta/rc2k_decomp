@@ -272,7 +272,7 @@ pub fn log_hashes(
         return;
     }
     let data = &race.course.stage.course;
-    let stage = race.shared.vars.get().stage_number.get();
+    let stage = race.shared.vars().stage_number;
     let say = |store: &str, hash: String| {
         crate::program_log::log(&format!("course hash {stage} {after} {store}: {hash}"));
     };
@@ -536,50 +536,49 @@ pub fn log_mask_hashes(
 /// only ever held their starting values) as runs of those.
 #[cfg(feature = "remote")]
 fn race_vars_hash(v: &crate::race::vars_store::RaceVars) -> u64 {
-    use crate::memory::session::{PlainDword, PlainFloat};
-    let dwords = |cells: &[PlainDword]| cells.iter().map(PlainDword::get).collect::<Vec<u32>>();
-    let floats = |cells: &[PlainFloat]| cells.iter().map(PlainFloat::bits).collect::<Vec<u32>>();
+    let dwords = |words: &[u32]| words.to_vec();
+    let floats = |floats: &[f32]| floats.iter().map(|f| f.to_bits()).collect::<Vec<u32>>();
     let runs: Vec<(&str, Vec<u32>)> = vec![
-        (".scene_switch", vec![v.scene_switch.get()]),
-        (".pause_wait", vec![v.pause_wait.get()]),
-        (".kept_scale", vec![v.kept_scale.bits()]),
-        (".race_ticks", vec![v.race_ticks.get()]),
+        (".scene_switch", vec![v.scene_switch]),
+        (".pause_wait", vec![v.pause_wait]),
+        (".kept_scale", vec![v.kept_scale.to_bits()]),
+        (".race_ticks", vec![v.race_ticks]),
         (".car_tyres[0]", dwords(&v.car_tyres)),
         (".face_mark", vec![0; 1]),
         (".face_number", vec![0; 1]),
-        (".line_face_total", vec![v.line_face_total.get()]),
-        (".checkpoint_count", vec![v.checkpoint_count.get()]),
-        (".last_checkpoint", vec![v.last_checkpoint.get()]),
-        (".line_face_kind", vec![v.line_face_kind.get()]),
+        (".line_face_total", vec![v.line_face_total]),
+        (".checkpoint_count", vec![v.checkpoint_count]),
+        (".last_checkpoint", vec![v.last_checkpoint]),
+        (".line_face_kind", vec![v.line_face_kind]),
         (".replay_camera_counts[0]", dwords(&v.replay_camera_counts)),
         (".surface_shares[0]", dwords(&v.surface_shares)),
-        (".map_anchor_count", vec![v.map_anchor_count.get()]),
-        (".stage_number", vec![v.stage_number.get()]),
-        (".direction", vec![v.direction.get()]),
+        (".map_anchor_count", vec![v.map_anchor_count]),
+        (".stage_number", vec![v.stage_number]),
+        (".direction", vec![v.direction]),
         (".race_car_kinds[0]", dwords(&v.race_car_kinds)),
         (".car_colours[0]", dwords(&v.car_colours)),
-        (".mip_setting", vec![v.mip_setting.get()]),
-        (".run_kind", vec![v.run_kind.get()]),
-        (".split", vec![v.split.get()]),
+        (".mip_setting", vec![v.mip_setting]),
+        (".run_kind", vec![v.run_kind]),
+        (".split", vec![v.split]),
         (".settings_words[0]", dwords(&v.settings_words)),
-        (".rivals", vec![v.rivals.get()]),
-        (".no_replay", vec![v.no_replay.get()]),
-        (".race_level", vec![v.race_level.get()]),
-        (".race_stage", vec![v.race_stage.get()]),
+        (".rivals", vec![v.rivals]),
+        (".no_replay", vec![v.no_replay]),
+        (".race_level", vec![v.race_level]),
+        (".race_stage", vec![v.race_stage]),
         (".start_numbers[0]", dwords(&v.start_numbers)),
         (".mud_turn_a[0]", dwords(&v.mud_turn_a)),
         (".mud_turn_b[0]", dwords(&v.mud_turn_b)),
-        (".mud_throws", vec![v.mud_throws.get()]),
-        (".mud_splashes", vec![v.mud_splashes.get()]),
+        (".mud_throws", vec![v.mud_throws]),
+        (".mud_splashes", vec![v.mud_splashes]),
         (".mud_colours[0]", dwords(&v.mud_colours)),
-        (".mud_extra_sum", vec![v.mud_extra_sum.get()]),
-        (".mud_packed", vec![v.mud_packed.get()]),
-        (".mud_column", vec![v.mud_column.get()]),
-        (".mud_row", vec![v.mud_row.get()]),
+        (".mud_extra_sum", vec![v.mud_extra_sum]),
+        (".mud_packed", vec![v.mud_packed]),
+        (".mud_column", vec![v.mud_column]),
+        (".mud_row", vec![v.mud_row]),
         (".mud", vec![0]),
-        (".mud_locked", vec![v.mud_locked.get()]),
-        (".mud_frames", vec![v.mud_frames.get()]),
-        (".mud_texture", vec![v.mud_texture.get()]),
+        (".mud_locked", vec![v.mud_locked]),
+        (".mud_frames", vec![v.mud_frames]),
+        (".mud_texture", vec![v.mud_texture]),
         (".mud_thrown_in[0]", floats(&v.mud_thrown_in)),
         (".mud_splashes_in[0]", floats(&v.mud_splashes_in)),
         (".mud_thrown_counts[0]", dwords(&v.mud_thrown_counts)),
@@ -602,7 +601,7 @@ fn race_vars_hash(v: &crate::race::vars_store::RaceVars) -> u64 {
         (".quad_vertices[0]", vec![0; 32]),
     ];
     runs.iter().fold(
-        byte_run_hash(".mud_path", &v.mud_path.read()),
+        byte_run_hash(".mud_path", &v.mud_path),
         |sum, (path, run)| sum.wrapping_add(dword_run_hash(path, run)),
     )
 }
@@ -614,7 +613,7 @@ pub fn log_started_hashes(race: &crate::race::owner::Race) {
     if !on() {
         return;
     }
-    let stage = race.shared.vars.get().stage_number.get();
+    let stage = race.shared.vars().stage_number;
     let say = |store: &str, hash: u64| {
         crate::program_log::log(&format!("course hash {stage} started {store}: {hash:016x}"));
     };
@@ -623,7 +622,7 @@ pub fn log_started_hashes(race: &crate::race::owner::Race) {
         race.checkpoints()
             .read(crate::race::checkpoints_store::Checkpoints::hash),
     );
-    say("race_vars", race_vars_hash(race.shared.vars.get()));
+    say("race_vars", race_vars_hash(&race.shared.vars()));
     say(
         "texture_rows",
         TEXTURE_HASH.load(std::sync::atomic::Ordering::Relaxed),

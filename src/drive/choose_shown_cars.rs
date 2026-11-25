@@ -23,7 +23,7 @@ fn choose_at(
     players: &[usize],
     heard_cars: u32,
 ) -> Result<(), Refused> {
-    let (view, vars) = (race.shared.view.get(), race.shared.vars.get());
+    let view = race.shared.view.get();
     let mut player_cars = [0u32; 8];
     for (to, &car) in player_cars.iter_mut().zip(players) {
         *to = car as u32;
@@ -38,7 +38,7 @@ fn choose_at(
         local_car: view.local_car.get(),
         heard_cars,
     };
-    let split = vars.split.get();
+    let split = race.shared.vars().split;
     let mut shown = ShownCars {
         split,
         ..ShownCars::default()
@@ -49,7 +49,7 @@ fn choose_at(
     view.views.set(shown.views);
     view.split_first.set(shown.split_first);
     if shown.split != split {
-        vars.split.set(shown.split);
+        race.shared.vars_mut().split = shown.split;
     }
     // The views' blocks kept by handle (`blocks_store::block_ref`).
     // (the cars are below eight: `choose` refuses a network car above 7)

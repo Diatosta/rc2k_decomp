@@ -19,13 +19,10 @@ pub fn race_tick(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), R
         crate::race::blend::note_tick(race);
         return Ok(());
     }
-    race.shared
-        .vars
-        .get()
-        .race_ticks
-        .set(race.shared.vars.get().race_ticks.get().wrapping_add(1));
+    let ticks = race.shared.vars().race_ticks.wrapping_add(1);
+    race.shared.vars_mut().race_ticks = ticks;
     if !rc2k_core::drive::race_ticks::tick_runs(
-        race.shared.vars.get().race_ticks.get(),
+        race.shared.vars().race_ticks,
         race.shared.view.get().after_credits.get(),
     ) {
         return Ok(());

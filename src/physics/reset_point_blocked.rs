@@ -18,7 +18,7 @@ pub fn reset_point_blocked(
     line_places::reset_point_blocked(
         block.driver_kind,
         tables.reset_candidate,
-        || vars.checkpoint_count.get(),
+        || vars.checkpoint_count,
         || block.reset_checkpoint,
     )
     .carry()

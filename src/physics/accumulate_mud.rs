@@ -8,7 +8,6 @@
 
 use crate::math::x87;
 use crate::memory::plain_floats::FloatRow;
-use crate::memory::session::PlainFloat;
 use crate::physics::car_store::Car;
 use crate::physics::flow::ZERO_BITS as ZERO;
 use crate::race::kind_store::KindTables;
@@ -24,7 +23,7 @@ fn below(s: u32, zero: u32) -> bool {
 }
 
 /// One half: `speed` (None with the switch set) held, scaled, added to the four at `to`.
-fn add_mud(speed: Option<u32>, f1: &PlainFloat, f2: &PlainFloat, to: &[PlainFloat; 4]) {
+fn add_mud(speed: Option<u32>, f1: f32, f2: f32, to: &mut [f32; 4]) {
     let mut held = 0;
     if let Some(s) = speed {
         held = s;
@@ -34,30 +33,29 @@ fn add_mud(speed: Option<u32>, f1: &PlainFloat, f2: &PlainFloat, to: &[PlainFloa
     }
     let scaled = x87::mul2(held, f1, f2).to_bits();
     for cell in to {
-        cell.set(x87::add(cell, scaled));
+        *cell = x87::add(*cell, scaled);
     }
 }
 
 /// The exact version, for `physics::car_physics_step`.
-pub fn accumulate_mud(car: &Car, vars: &RaceVars, kinds: &KindTables) {
+pub fn accumulate_mud(car: &Car, vars: &mut RaceVars, kinds: &KindTables) {
     let kind = car.car_kind;
     if kind >= 0x22 || kinds.kind_gets_mud[kind as usize] == 0 {
         return;
     }
     let still = car.all_wheels_off != 0;
     let drive = || x87::loaded(car.drive_speed_a).to_bits();
-    let v = &vars;
     add_mud(
         (!still).then(drive),
-        &v.mud_scale_a[0],
-        &v.mud_scale_b[0],
-        &v.mud_thrown_in,
+        vars.mud_scale_a[0],
+        vars.mud_scale_b[0],
+        &mut vars.mud_thrown_in,
     );
     let slip = || x87::sub(car.drive_speed_a, car.local_velocity.bits_at(2)).to_bits();
     add_mud(
         (!still).then(slip),
-        &v.mud_scale_a[1],
-        &v.mud_scale_b[1],
-        &v.mud_splashes_in,
+        vars.mud_scale_a[1],
+        vars.mud_scale_b[1],
+        &mut vars.mud_splashes_in,
     );
 }

@@ -12,9 +12,9 @@ use crate::race::tables_store::Listed;
 
 /// The eight car blocks (fixed; `car_blocks` lists them), 0xFE0 apart. Player n's (0, 1) kind, tyre
 /// and colours word: `car_kinds[n]`, `car_tyres[n]`, `car_colours[n]`.
-fn player_kinds(shared: &RaceShared, n: usize) -> [&dyn crate::memory::session::DwordLike; 3] {
-    let v = shared.vars.get();
-    [&v.race_car_kinds[n], &v.car_tyres[n], &v.car_colours[n]]
+fn player_kinds(shared: &RaceShared, n: usize) -> [u32; 3] {
+    let v = shared.vars();
+    [v.race_car_kinds[n], v.car_tyres[n], v.car_colours[n]]
 }
 /// The text the digits are read from (`car_data_text`, 0x708 bytes).
 pub const TEXT_LEN: usize = 0x708;
@@ -90,7 +90,7 @@ fn reset_car_blocks(race: &Race) -> Result<(), BadInput> {
             }
         }
         for n in 0..BLOCK_COUNT as usize {
-            race.car_blocks_mut().cars[n].car_kind = shared.vars.get().race_car_kinds[n].get();
+            race.car_blocks_mut().cars[n].car_kind = shared.vars().race_car_kinds[n];
         }
     }
     Ok(())
@@ -105,7 +105,7 @@ pub fn drop_absent_player(race: &Race) {
         let out = {
             let blocks = race.car_blocks();
             rc2k_core::race::cars::absent_player(
-                shared.vars.get().run_kind.get(),
+                shared.vars().run_kind,
                 || shared.view.get().players.get(),
                 |n| blocks.cars[n as usize].stop_state != 0,
             )
@@ -133,7 +133,7 @@ fn set_player_car_kinds(race: &Race) {
         let car = &mut blocks.cars[n];
         let to = [&mut car.car_kind, &mut car.tyre_kind, &mut car.gearbox_kind];
         for (to, from) in to.into_iter().zip(player_kinds(shared, n)) {
-            *to = from.get();
+            *to = from;
         }
     }
 }
@@ -206,7 +206,7 @@ pub(super) fn read_stage_car_numbers(race: &Race) -> Result<(), Refused> {
     let found = rc2k_core::race::stage::stage_car_numbers(
         &text_data(&race.shared),
         len,
-        race.shared.vars.get().stage_number.get(),
+        race.shared.vars().stage_number,
     )?;
     let mut total = 0u32;
     for (k, &n) in found.numbers.iter().enumerate() {
@@ -227,7 +227,7 @@ pub(super) fn auto_set_up_car(race: &Race, car: &mut Car) -> Result<(), Refused>
     let course = &race.course;
     {
         // Logic in `rc2k_core::race::cars::set_up_pick`.
-        let stage: u32 = race.shared.vars.get().stage_number.get();
+        let stage: u32 = race.shared.vars().stage_number;
         let pick = rc2k_core::race::cars::set_up_pick(stage)?;
         car.brake_balance = 0x80;
         car.steering_sensitivity = 0x80;
@@ -393,7 +393,7 @@ const TIME_WORDS: [&std::ffi::CStr; 8] = [
 pub fn set_car_times(race: &Race, scene: &crate::scene::owner::Scene) -> Result<(), Refused> {
     let w = |n: usize| TIME_WORDS[n];
     {
-        let stage: u32 = race.shared.vars.get().stage_number.get();
+        let stage: u32 = race.shared.vars().stage_number;
         let count: u32 = race.physics.split_tables().split_colour_count;
         if stage < rc2k_core::race::stage::UNTIMED_STAGES
             && (count == 0 || count as usize > MOST_NUMBERS)
@@ -403,7 +403,7 @@ pub fn set_car_times(race: &Race, scene: &crate::scene::owner::Scene) -> Result<
         // Logic in `rc2k_core::race::stage::{timed_kind, rally_of, difficulty}`; the factor's
         // float steps stay the x87's (whole numbers rounded from them).
         use rc2k_core::race::stage::{difficulty, rally_of, timed_kind};
-        let kind = timed_kind(race.shared.vars.get().race_car_kinds[0].get() as i32);
+        let kind = timed_kind(race.shared.vars().race_car_kinds[0] as i32);
         let factor =
             crate::math::x87::loaded(race.shared.tables().kind_time_factors[kind as usize]);
         race.physics.split_tables_mut().kind_factor = factor;
@@ -495,7 +495,7 @@ const ARCADE_WORDS: [&std::ffi::CStr; 8] = [
 /// tables would be read past), before anything.
 pub(super) fn set_up_mode_2_cars(race: &Race) -> Result<(), Refused> {
     let w = |n: usize| ARCADE_WORDS[n];
-    let rally: u32 = race.shared.vars.get().race_level.get();
+    let rally: u32 = race.shared.vars().race_level;
     // The arcade tables hold six by rally (`arcade_cars_by_rally` ..) or stage
     // (`arcade_best_place_by_stage`), back to back: an index past them reads on into the next.
     let pick = |table: Listed, n: u32| race.shared.tables().dword_from(table, n as usize);
@@ -508,7 +508,7 @@ pub(super) fn set_up_mode_2_cars(race: &Race) -> Result<(), Refused> {
     text(w(1), false);
     number(rally, false);
     text(w(2), false);
-    let stage_in: u32 = race.shared.vars.get().race_stage.get();
+    let stage_in: u32 = race.shared.vars().race_stage;
     number(stage_in, false);
     race.shared.tables_mut().arcade_cars = cars;
     race.shared.tables_mut().start_share_last =
@@ -612,7 +612,7 @@ pub fn set_up_cars(
     net_race: &rc2k_core::net::net_race::NetRaceSlot,
 ) -> Result<(), Refused> {
     text(c"gamemode", false);
-    number(race.shared.vars.get().run_kind.get(), true);
+    number(race.shared.vars().run_kind, true);
     // Logic in `rc2k_core::race::cars::cars_steps`.
     use rc2k_core::race::cars::{CarsStep, cars_steps};
     for n in 0..2 {
@@ -620,7 +620,8 @@ pub fn set_up_cars(
             field.set(&mut *race.shared.race_car_mut(n as usize)?, v);
         }
     }
-    for &step in cars_steps(race.shared.vars.get().run_kind.get()) {
+    let run_kind = race.shared.vars().run_kind;
+    for &step in cars_steps(run_kind) {
         match step {
             CarsStep::Numbers => read_stage_car_numbers(race)?,
             CarsStep::Times => set_car_times(race, scene)?,
@@ -670,10 +671,10 @@ pub fn opponent_kinds(shared: &RaceShared, first: u32) -> Result<Vec<u32>, BadIn
 /// anything, a first kind with fewer than three such kinds.
 fn choose_arcade_opponents(shared: &RaceShared) -> Result<(), Refused> {
     use crate::race::race_shell::{index_of_kind, kind_unusable};
-    if shared.vars.get().run_kind.get() != 2 {
+    if shared.vars().run_kind != 2 {
         return Ok(());
     }
-    let first: u32 = shared.vars.get().race_car_kinds[0].get();
+    let first: u32 = shared.vars().race_car_kinds[0];
     if opponent_kinds(shared, first)?.len() < 3 {
         return Err(BadInput("fewer than three opponents can be drawn").into());
     }
@@ -686,7 +687,7 @@ fn choose_arcade_opponents(shared: &RaceShared) -> Result<(), Refused> {
     number(first_place, true);
     shared.run_mut().noise_state = shared.tables().noise_seed;
     let mut taken = vec![first];
-    for (n, at) in shared.vars.get().race_car_kinds[1..4].iter().enumerate() {
+    for n in 0..3 {
         let (kind, place) = loop {
             let random = if n == 0 {
                 crate::scene::next_noise::next_noise(shared)
@@ -706,7 +707,7 @@ fn choose_arcade_opponents(shared: &RaceShared) -> Result<(), Refused> {
             break (kind, place);
         };
         taken.push(kind);
-        at.set(kind);
+        shared.vars_mut().race_car_kinds[n + 1] = kind;
         text(OPPONENT_WORDS[2 * n + 2], false);
         number(kind, false);
         text(OPPONENT_WORDS[2 * n + 3], false);
@@ -720,7 +721,7 @@ fn choose_arcade_opponents(shared: &RaceShared) -> Result<(), Refused> {
 /// seven after).
 pub fn set_up_arcade_cars(race: &Race) -> Result<(), Refused> {
     let shared = &race.shared;
-    if shared.vars.get().run_kind.get() == 2 {
+    if shared.vars().run_kind == 2 {
         text(SETUP_ARCADE_WORD, true);
         let indent = crate::logfile::write_line::state::INDENT.atomic();
         indent.fetch_add(3, std::sync::atomic::Ordering::Relaxed);
@@ -729,7 +730,7 @@ pub fn set_up_arcade_cars(race: &Race) -> Result<(), Refused> {
         shared.view.get().race_cars.set(4u32);
     }
     for n in 0..8 {
-        race.car_blocks_mut().cars[n].car_kind = shared.vars.get().race_car_kinds[n].get();
+        race.car_blocks_mut().cars[n].car_kind = shared.vars().race_car_kinds[n];
     }
     Ok(())
 }

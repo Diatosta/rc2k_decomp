@@ -205,7 +205,7 @@ impl<'s> Lent<'s> {
             number_vars: crate::memory::session::PlainRead::lend(&race.course.number_vars, scope),
             switches: crate::memory::session::PlainRead::lend(&race.shared.switches, scope),
             checkpoints: crate::memory::session::ArcRead::lend(&race.shared.checkpoints, scope),
-            vars: race.shared.vars.get().drawn(),
+            vars: race.shared.vars().drawn(),
             view: race.shared.view.get().drawn(),
             work: crate::memory::session::ArcRead::lend(&race.shared.work, scope),
             physics_tables: crate::memory::session::ArcRead::lend(
@@ -475,7 +475,7 @@ impl<'a> DrawReads<'a> {
             number_vars: crate::race::numbers_store::NumberVarsRef::Store(&race.course.number_vars),
             switches: crate::race::switches_store::FrameSwitchesRef::Store(&race.shared.switches),
             checkpoints: race.shared.checkpoints(),
-            vars: crate::race::vars_store::DrawnVarsRef::Store(race.shared.vars.get()),
+            vars: crate::race::vars_store::DrawnVarsRef::Store(race.shared.vars_cell()),
             view: crate::race::view_store::DrawnViewRef::Store(race.shared.view.get()),
             work: crate::race::work_store::RaceWorkRef::Store(&race.shared.work),
             physics_tables: crate::memory::drawn_table::DrawnTable::Store(

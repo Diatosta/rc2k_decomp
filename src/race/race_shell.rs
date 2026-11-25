@@ -155,16 +155,16 @@ pub fn set_start_states(
             return Err(BadInput("a chosen car past the eight").into());
         }
         let first_kind: u32 = if one {
-            shared.vars.get().race_car_kinds[chosen as usize].get()
+            shared.vars().race_car_kinds[chosen as usize]
         } else {
-            shared.vars.get().race_car_kinds[0].get()
+            shared.vars().race_car_kinds[0]
         };
         let v = start_value(physics, first_kind);
         frame.panel.borrow_mut().start_values[0] = v;
-        let v = start_value(physics, shared.vars.get().race_car_kinds[1].get());
+        let v = start_value(physics, shared.vars().race_car_kinds[1]);
         frame.panel.borrow_mut().start_values[1] = v;
         if one {
-            shared.vars.get().split.set(0u32);
+            shared.vars_mut().split = 0u32;
             let kind = shared.race_car(chosen as usize)?.car_kind;
             if !flagged(race, kind) {
                 settle_state(&mut shared.race_car_mut(chosen as usize)?.camera_view);
@@ -172,8 +172,8 @@ pub fn set_start_states(
             return Ok(());
         }
         let two = shared.view.get().players.get() == 2;
-        let held = rc2k_core::race::cars::held_split(two, shared.vars.get().split.get() as i32);
-        shared.vars.get().split.set(held as u32);
+        let held = rc2k_core::race::cars::held_split(two, shared.vars().split as i32);
+        shared.vars_mut().split = held as u32;
         let kind_0: u32 = race.car_blocks().cars[0].car_kind;
         if !flagged(race, kind_0) || shared.view.get().players.get() >= 2 {
             settle_state(&mut race.car_blocks_mut().cars[0].camera_view);
@@ -194,7 +194,8 @@ pub(super) fn store_results_by_mode(race: &Race) {
     let shared = &race.shared;
     // Logic in `rc2k_core::race::cars::margin`.
     use rc2k_core::race::cars::margin;
-    match shared.vars.get().run_kind.get() {
+    let run_kind = shared.vars().run_kind;
+    match run_kind {
         2 => {
             let (time_left, place, stage_time) = {
                 let cars = race.car_blocks();

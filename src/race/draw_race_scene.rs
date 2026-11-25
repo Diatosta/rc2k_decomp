@@ -606,7 +606,7 @@ pub fn draw_race_scene(race: &Race, o: crate::owners::Owners<'static>) -> Result
             true,
         )?;
     } else {
-        let side_by_side = race.shared.vars.get().split.get() == 1;
+        let side_by_side = race.shared.vars().split == 1;
         // The views' parts of the screen: the two players' split, or for more the layout shown
         // (`split_layout::shown_split`).
         let split = if views > 2 {

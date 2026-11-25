@@ -23,7 +23,7 @@ fn car_step(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refuse
         crate::physics::gear_input_rules::gear_input_rules(
             &mut race.shared.car_mut(),
             &mut race.shared.run_mut().gear_inputs,
-            race.shared.vars.get(),
+            &race.shared.vars(),
         );
         crate::physics::car_physics_step::car_physics_step(o, race)?;
     }

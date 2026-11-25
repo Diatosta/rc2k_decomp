@@ -783,8 +783,8 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
             on_game(o.race.course.grip_change()),
         ),
         listed!(
-            "owners.race.shared.vars.mud_scale_a",
-            on_game(&o.race.shared.vars.get().mud_scale_a),
+            "owners.race.shared.vars",
+            on_plain(o.race.shared.vars_cell()),
         ),
         listed!(
             "owners.race.shared.state",

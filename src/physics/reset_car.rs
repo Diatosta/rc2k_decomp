@@ -46,11 +46,11 @@ fn blocked(
 pub fn reset_car(c: &ResetInputs<'_>, scene: &crate::scene::owner::Scene) -> Result<(), Refused> {
     scene.line_and_shake_mut().line_place = c.shared.car().reset_checkpoint;
     scene.line_and_shake_mut().line_fraction = 0;
-    if c.vars.run_kind.get() == 2 {
+    if c.vars.borrow().run_kind == 2 {
         let mut free = false;
         for offset in reset_offsets() {
             c.tables.borrow_mut().reset_offset = offset;
-            if !blocked(c.vars, c.tables, &c.shared.car_blocks(), scene) {
+            if !blocked(&c.vars.borrow(), c.tables, &c.shared.car_blocks(), scene) {
                 free = true;
                 break;
             }

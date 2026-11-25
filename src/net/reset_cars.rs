@@ -31,8 +31,8 @@ pub(super) fn reset_cars(race: &Race) -> Result<(), crate::errors::BadInput> {
         }
         clear_car_state(&mut block)?;
     }
-    race.shared.vars.get().race_level.set(0);
-    race.shared.vars.get().race_stage.set(0);
+    race.shared.vars_mut().race_level = 0;
+    race.shared.vars_mut().race_stage = 0;
     Ok(())
 }
 

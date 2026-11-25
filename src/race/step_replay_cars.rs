@@ -38,7 +38,7 @@ pub fn step_replay_cars(o: crate::owners::Owners<'static>, race: &Race) -> Resul
                     RunStep::GearRules => crate::physics::gear_input_rules::gear_input_rules(
                         &mut race.shared.car_mut(),
                         &mut race.shared.run_mut().gear_inputs,
-                        race.shared.vars.get(),
+                        &race.shared.vars(),
                     ),
                     RunStep::Steering => steer_inputs::steer_inputs(race, scene),
                     RunStep::Pedals => pedal_inputs::pedal_inputs(race),

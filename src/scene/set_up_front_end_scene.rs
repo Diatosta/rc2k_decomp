@@ -84,7 +84,7 @@ pub fn set_up_front_end_scene_in(o: crate::owners::Owners<'static>) -> Result<()
     let course = &race.course;
     // The menus' textures always have one level: the mipmapping option is the races' (each race
     // copies it in again from its settings), so the last race's value does not carry over here.
-    shared.vars.get().mip_setting.set(0);
+    shared.vars_mut().mip_setting = 0;
     crate::logfile::load_times::begin("front end scene: loading picture");
     crate::menu::show_loading_picture::show_loading_picture_in(o)?;
     crate::logfile::load_times::phase("front end scene: textures made");
@@ -164,7 +164,7 @@ pub fn set_up_front_end_scene_in(o: crate::owners::Owners<'static>) -> Result<()
     colours(course, 0x7F);
     shared.switches.borrow_mut().scene_set_up = 1u32;
     fill_light_tables(scene, race)?;
-    shared.vars.get().settings_words[1].set(1u32);
+    shared.vars_mut().settings_words[1] = 1u32;
     crate::logfile::load_times::end();
     Ok(())
 }

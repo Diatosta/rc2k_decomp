@@ -96,8 +96,8 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
     ph::feel_ground::feel_ground(&inputs.ground(), &mut race.shared.car_mut())?;
     ph::start_skid_mark::start_skid_mark(&mut race.shared.car_mut());
     ph::probe_and_keep::probe_and_keep(&inputs.ground(), &mut race.shared.car_mut())?;
-    ph::ease_car_value::ease_car_value(&mut race.shared.car_mut(), race.shared.vars.get());
-    ph::count_down_timers::count_down_timers(&mut race.shared.car_mut(), race.shared.vars.get());
+    ph::ease_car_value::ease_car_value(&mut race.shared.car_mut(), &race.shared.vars());
+    ph::count_down_timers::count_down_timers(&mut race.shared.car_mut(), &race.shared.vars());
     ph::wheel_surfaces::wheel_surfaces(&inputs.wheels(), scene, &mut race.shared.car_mut())?;
     ph::surface_noise::surface_noise(
         crate::race::prefs_store::StagePrefsRef::Store(&race.course.stage_prefs),
@@ -137,7 +137,7 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
     );
     ph::drive_wheels_step::drive_wheels_step(
         &race.course,
-        race.shared.vars.get(),
+        &race.shared.vars(),
         &mut race.shared.physics_tables_mut(),
         race.physics.wheel_work(),
         &mut race.shared.car_mut(),
@@ -297,7 +297,7 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
     ph::count_down_notice::count_down_notice(&mut race.shared.car_mut());
     ph::accumulate_mud::accumulate_mud(
         &race.shared.car(),
-        race.shared.vars.get(),
+        &mut race.shared.vars_mut(),
         race.kind_tables(),
     );
     x87_1(race, race.course.numbers.half);

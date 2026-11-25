@@ -62,10 +62,10 @@ pub fn show_replay_still(race: &Race, o: crate::owners::Owners<'static>) -> Resu
     race.shared.view.get().view_on[0].set(0);
     race.shared.view.get().view_on[1].set(0);
     race.frame.frame_work.borrow_mut().drawing = 1;
-    let kept = race.shared.vars.get().scene_switch.get();
-    race.shared.vars.get().scene_switch.set(1);
+    let kept = race.shared.vars().scene_switch;
+    race.shared.vars_mut().scene_switch = 1;
     crate::race::draw_race_scene::draw_race_scene(race, o)?;
-    race.shared.vars.get().scene_switch.set(kept);
+    race.shared.vars_mut().scene_switch = kept;
     race.frame.frame_work.borrow_mut().drawing = 0;
     race.frame.frame_work.borrow_mut().replay_still_on = 0;
     race.physics.split_tables_mut().still = 0;

@@ -13,6 +13,7 @@ use crate::race::owner_shared::RaceShared;
 use crate::race::vars_store::RaceVars;
 use crate::race::view_store::RaceView;
 use crate::race::work_store::RaceWork;
+use std::cell::RefCell;
 
 /// The race's pieces the contact steps touch.
 #[derive(Clone, Copy)]
@@ -24,7 +25,7 @@ pub struct StepInputs<'a> {
     pub tables: &'a DrawArc<PhysicsTables>,
     pub work: &'a DrawArc<RaceWork>,
     pub shared: &'a RaceShared,
-    pub vars: &'a RaceVars,
+    pub vars: &'a RefCell<RaceVars>,
     pub view: &'a RaceView,
     /// Set while the replay steps to a still (`ReplayFrames::step_first`).
     pub step_first: u32,
@@ -41,7 +42,7 @@ impl<'a> StepInputs<'a> {
             tables: &race.shared.physics_tables,
             work: &race.shared.work,
             shared: &race.shared,
-            vars: race.shared.vars.get(),
+            vars: race.shared.vars_cell(),
             view: race.shared.view.get(),
             step_first: race.replay.replay_frames().step_first,
             replay: &race.replay,

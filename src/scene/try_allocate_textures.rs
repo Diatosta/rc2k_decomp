@@ -61,7 +61,7 @@ impl rc2k_core::scene::textures::TextureMemory for GameMemory<'_> {
         level_size(&self.scene.texture_levels(), level as usize)
     }
     fn mips(&self) -> u32 {
-        self.shared.vars.get().mip_setting.get()
+        self.shared.vars().mip_setting
     }
     fn level_mips(&self, level: u32) -> u32 {
         self.scene.texture_levels().level_mips[level as usize]

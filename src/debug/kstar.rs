@@ -361,7 +361,7 @@ fn checkpoint_place(race: &Race, n: usize) -> Option<[i32; 3]> {
 
 /// Mode 0xC: 25 checkpoints around the car's, heights less its own.
 fn heights(race: &Race, ui: &Ui) {
-    let count = race.shared.vars.get().checkpoint_count.get() as usize;
+    let count = race.shared.vars().checkpoint_count as usize;
     let here = first_car(race).checkpoint as usize;
     let Some(own) = checkpoint_place(race, here).map(|p| p[1]) else {
         ui.text("No checkpoints");
@@ -381,7 +381,7 @@ fn heights(race: &Race, ui: &Ui) {
 
 /// Mode 0x12: the checkpoints' line from above and the car on it.
 fn course_map(race: &Race, ui: &Ui) {
-    let count = race.shared.vars.get().checkpoint_count.get() as usize;
+    let count = race.shared.vars().checkpoint_count as usize;
     let places: Vec<[i32; 3]> = (0..count)
         .step_by((count / 2000).max(1))
         .filter_map(|n| checkpoint_place(race, n))

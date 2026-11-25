@@ -101,8 +101,8 @@ pub fn reset_car_race_state(race: &Race) -> Result<(), BadInput> {
 /// look that would run past the list.
 pub fn first_check_checkpoint(course: &Course, shared: &RaceShared) -> Result<u32, Refused> {
     // Logic in `rc2k_core::race::checkpoints::first_check_checkpoint`.
-    let count: u32 = shared.vars.get().checkpoint_count.get();
-    let last = || shared.vars.get().last_checkpoint.get();
+    let count: u32 = shared.vars().checkpoint_count;
+    let last = || shared.vars().last_checkpoint;
     let trap = Trap::new();
     let look = rc2k_core::race::checkpoints::first_check_checkpoint(count, last, |n| {
         let face: u32 = crate::race::checkpoints_store::face(shared.checkpoints(), n as usize);

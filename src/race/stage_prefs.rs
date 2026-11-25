@@ -33,7 +33,7 @@ pub(super) fn load_prefs(race: &Race) -> Result<(), Refused> {
         let read = crate::files::read_whole_file::read_whole_file_len(&path, &mut file)?;
         prefs.overlay(&file[..read]);
     }
-    let stage = race.shared.vars.get().stage_number.get();
+    let stage = race.shared.vars().stage_number;
     prefs.swap_stage_texture(stage);
     prefs.tweak_stage(stage);
     prefs.clear_precipitation_range(race.shared.work().no_precipitation != 0);

@@ -7,12 +7,12 @@ use crate::errors::{BadInput, Refused};
 use crate::math::cell_x87::CellX87;
 use crate::math::x87;
 use crate::math::x87_float as bh;
-use crate::memory::session::{PlainDword, PlainFloat};
+use crate::memory::session::PlainFloat;
 use crate::race::best_line_store::{Along, BestLine, CameraSet, Leftovers, MapPlace};
 use crate::race::checkpoints_store::Checkpoints;
 use crate::race::owner::Race;
-use crate::race::owner_shared::RaceShared;
 use crate::race::trap::Trap;
+use crate::race::vars_store::RaceVars;
 use std::cell::RefCell;
 
 /// The number of entries `checkpoint_faces` and the lists after it have room for.
@@ -485,16 +485,16 @@ fn store_best_line(
     scene: &crate::scene::owner::Scene,
     line: &BestLine,
 ) -> Result<(), Refused> {
-    let vars = race.shared.vars.get();
+    let mut vars = race.shared.vars_mut();
     let mut tables = race.shared.checkpoints.borrow_mut();
-    vars.line_face_kind.set(line.line_face_kind);
+    vars.line_face_kind = line.line_face_kind;
     for (k, &face) in line.faces.iter().enumerate() {
         write_n(&mut tables.checkpoint_faces, k as u32, face)?;
     }
-    vars.line_face_total.set(line.checkpoint_count);
-    vars.checkpoint_count.set(line.checkpoint_count);
+    vars.line_face_total = line.checkpoint_count;
+    vars.checkpoint_count = line.checkpoint_count;
     if let Some(last) = line.last_checkpoint {
-        vars.last_checkpoint.set(last);
+        vars.last_checkpoint = last;
     }
     if let Some(along) = &line.along {
         for &(place, angle) in &along.angles {
@@ -507,7 +507,7 @@ fn store_best_line(
             write_n(&mut tables.distances, k as u32, distance)?;
         }
         tables.line_length = along.distances[along.distances.len() - 1];
-        vars.map_anchor_count.set(along.map_anchors);
+        vars.map_anchor_count = along.map_anchors;
         for place in &along.map {
             write_n(&mut tables.map_x, place.checkpoint, place.x)?;
             write_n(&mut tables.map_y, place.checkpoint, place.y)?;
@@ -516,13 +516,13 @@ fn store_best_line(
             for (e, &face) in cameras.faces.iter().enumerate() {
                 write_n((set.list)(&mut tables), e as u32, face)?;
             }
-            (set.count)(&race.shared).set(cameras.faces.len() as u32);
+            *(set.count)(&mut vars) = cameras.faces.len() as u32;
             for (c, &nearest) in cameras.nearest.iter().enumerate() {
                 write_n((set.nearest)(&mut tables), c as u32, nearest)?;
             }
         }
-        for (cell, &share) in vars.surface_shares.iter().zip(&along.surface_shares) {
-            cell.set(share);
+        for (to, &share) in vars.surface_shares.iter_mut().zip(&along.surface_shares) {
+            *to = share;
         }
     }
     let left = &line.leftovers;
@@ -536,7 +536,7 @@ fn store_best_line(
 #[derive(Clone, Copy)]
 struct Cameras {
     list: for<'a> fn(&'a mut Checkpoints) -> &'a mut [u32],
-    count: for<'a> fn(&'a RaceShared) -> &'a PlainDword,
+    count: for<'a> fn(&'a mut RaceVars) -> &'a mut u32,
     nearest: for<'a> fn(&'a mut Checkpoints) -> &'a mut [u32],
 }
 
@@ -545,12 +545,12 @@ fn cameras() -> [Cameras; 2] {
     [
         Cameras {
             list: |tables| &mut tables.replay_cameras_1,
-            count: |shared| &shared.vars.get().replay_camera_counts[0],
+            count: |vars| &mut vars.replay_camera_counts[0],
             nearest: |tables| &mut tables.nearest_camera_1,
         },
         Cameras {
             list: |tables| &mut tables.replay_cameras_2,
-            count: |shared| &shared.vars.get().replay_camera_counts[1],
+            count: |vars| &mut vars.replay_camera_counts[1],
             nearest: |tables| &mut tables.nearest_camera_2,
         },
     ]
@@ -587,9 +587,9 @@ pub(super) fn build_best_line(
     text(c"best line completed", true);
     let summary = [
         (c"dir", race.shared.work().stage_direction),
-        (c": numblo", race.shared.vars.get().line_face_total.get()),
-        (c"numsorted", race.shared.vars.get().checkpoint_count.get()),
-        (c"numsortedm1", race.shared.vars.get().last_checkpoint.get()),
+        (c": numblo", race.shared.vars().line_face_total),
+        (c"numsorted", race.shared.vars().checkpoint_count),
+        (c"numsortedm1", race.shared.vars().last_checkpoint),
     ];
     for (n, (at, value)) in summary.into_iter().enumerate() {
         text(at, false);

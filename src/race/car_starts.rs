@@ -209,11 +209,11 @@ pub fn start_car(
         car.brake = 0;
         car.handbrake = 0;
     }
-    if c.vars.run_kind.get() != 4 || crate::debug::screens::free_play_placed() {
+    if c.vars.borrow().run_kind != 4 || crate::debug::screens::free_play_placed() {
         // The start's pure parts are in `rc2k_core::race::start`.
         use rc2k_core::race::start::{side_offset, start_checkpoint, starts_aside};
         let first = crate::race::race_init::first_check_checkpoint(c.course, c.shared)?;
-        let mode: u32 = c.vars.run_kind.get();
+        let mode: u32 = c.vars.borrow().run_kind;
         let place = start_checkpoint(first, mode, c.work.borrow().current_car);
         scene.line_and_shake_mut().line_place = place;
         scene.line_and_shake_mut().line_fraction = 0;
@@ -226,7 +226,7 @@ pub fn start_car(
             move_turned(c.course, c.shared, 0, 0xFFFE_0000);
             let side = starts_aside(
                 u32::from(net_race.is_on()),
-                || c.vars.run_kind.get(),
+                || c.vars.borrow().run_kind,
                 || c.view.players.get(),
             );
             if side {

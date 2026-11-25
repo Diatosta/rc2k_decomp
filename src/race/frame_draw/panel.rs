@@ -61,9 +61,7 @@ pub fn panel_players(race: &Race) -> Result<(), BadInput> {
     let frame = &race.frame;
     use rc2k_core::race::frame::{PanelPlayers, panel_players};
     {
-        let step = panel_players(shared.vars.get().run_kind.get(), || {
-            shared.view.get().players.get()
-        });
+        let step = panel_players(shared.vars().run_kind, || shared.view.get().players.get());
         if step == PanelPlayers::Kept {
             return Ok(());
         }
@@ -325,7 +323,7 @@ fn network_disc_cars(race: &Race) {
         )
     };
     let mut shown = 0u32;
-    if count > 1 && race.shared.vars.get().checkpoint_count.get() >= 2 {
+    if count > 1 && race.shared.vars().checkpoint_count >= 2 {
         let at = |n: usize| {
             let car = race.shared.race_car(n).ok()?;
             crate::race::map_scroll::map_position(race, &car).ok()
@@ -355,7 +353,7 @@ fn network_disc_cars(race: &Race) {
 /// The place car `car` shows from its kept `two_car_place` (`places::shown_place`).
 fn shown_place(race: &Race, car: usize, kept: u32) -> u32 {
     rc2k_core::drive::places::shown_place(
-        race.shared.vars.get().run_kind.get(),
+        race.shared.vars().run_kind,
         race.shared.view.get().players.get(),
         car,
         kept,
@@ -383,7 +381,7 @@ fn split_disc_cars(race: &Race) -> Result<(), BadInput> {
         let car = race.shared.race_car(car).ok()?;
         crate::race::map_scroll::map_position(race, &car).ok()
     };
-    let enough = race.shared.vars.get().checkpoint_count.get() >= 2;
+    let enough = race.shared.vars().checkpoint_count >= 2;
     let cars = (0..players)
         .map(|p| view.view_number(p))
         .collect::<Result<SmallVec<[_; 4]>, _>>()?;
@@ -558,7 +556,7 @@ pub fn wake_part_sounds(race: &Race, sound: &crate::sound::owner::Sound) -> Resu
 pub fn panel_neighbours(race: &Race) -> Result<(), Refused> {
     let frame = &race.frame;
     let shared = &race.shared;
-    if shared.vars.get().run_kind.get() != 2 {
+    if shared.vars().run_kind != 2 {
         return Ok(());
     }
     let a = race.frame.cars.car(shared.view.get().view_number(0)?)?;
@@ -789,7 +787,7 @@ pub(super) fn check_panel_neighbours(
     cars: &crate::race::frame_view::FrameCars,
     shared: &RaceShared,
 ) -> Result<(), Refused> {
-    if shared.vars.get().run_kind.get() != 2 {
+    if shared.vars().run_kind != 2 {
         return Ok(());
     }
     let place = cars

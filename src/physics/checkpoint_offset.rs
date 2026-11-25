@@ -23,7 +23,7 @@ pub fn checkpoint_offset(
     car: &mut Car,
 ) -> Result<(), Refused> {
     let c = car.checkpoint;
-    if checkpoint_ahead(c, vars.checkpoint_count.get())?.is_none() {
+    if checkpoint_ahead(c, vars.checkpoint_count)?.is_none() {
         car.checkpoint_offset[0] = 0;
         car.checkpoint_offset[1] = 0;
         return Ok(());

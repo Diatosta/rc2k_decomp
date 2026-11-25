@@ -16,12 +16,5 @@ pub fn tyre_change_screen(
         return Ok(());
     }
     let shared = &race.shared;
-    crate::drive::tyre_screen::tyre_screen(
-        race,
-        shared.vars.get().split.get(),
-        0,
-        input,
-        system,
-        scene,
-    )
+    crate::drive::tyre_screen::tyre_screen(race, shared.vars().split, 0, input, system, scene)
 }

@@ -14,7 +14,7 @@ pub fn kind_is_hidden(
     // Logic: `rc2k_core::scene::kinds::kind_is_hidden`.
     let settings = rc2k_core::scene::kinds::HideSettings {
         switch: shared.work().in_credits != 0,
-        mode: shared.vars.get().run_kind.get(),
+        mode: shared.vars().run_kind,
     };
     Ok(rc2k_core::scene::kinds::kind_is_hidden(
         settings,

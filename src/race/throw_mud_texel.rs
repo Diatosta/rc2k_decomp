@@ -23,15 +23,14 @@ pub(super) fn throw_mud_texel(
     let shared = &race.shared;
     let n = texture_and_mud(&race.shared, &race.course.stage.mud)?;
     // `mud_thrown_counts` holds each texture's count (the texture is 0 .. 3).
-    let count_cell = &shared.vars.get().mud_thrown_counts[n as usize];
-    let count: u32 = count_cell.get();
+    let count: u32 = shared.vars().mud_thrown_counts[n as usize];
     if count >= LAST_THROWN {
         return Ok(());
     }
-    count_cell.set(count + 1);
+    shared.vars_mut().mud_thrown_counts[n as usize] = count + 1;
     muddy_texel(race, count, scene, gfx, system)?;
-    let (sum, carried) = rc2k_core::race::mud::extra_throw(shared.vars.get().mud_extra_sum.get());
-    shared.vars.get().mud_extra_sum.set(sum);
+    let (sum, carried) = rc2k_core::race::mud::extra_throw(shared.vars().mud_extra_sum);
+    shared.vars_mut().mud_extra_sum = sum;
     if !carried {
         return Ok(());
     }

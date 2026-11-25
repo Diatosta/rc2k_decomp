@@ -28,7 +28,7 @@ fn held(
     n: u32,
     k: u32,
 ) -> u32 {
-    let i = driver::held_index(n, k, shared.vars.get().checkpoint_count.get());
+    let i = driver::held_index(n, k, shared.vars().checkpoint_count);
     table(shared.checkpoints(), i as usize)
 }
 
@@ -86,7 +86,7 @@ pub fn drive_computer_car(race: &Race, scene: &crate::scene::owner::Scene) -> Re
             race.shared.work().driver_tilt_limit,
         ) & 0x100
             == 0;
-    if reaches && race.shared.vars.get().checkpoint_count.get() == 0 {
+    if reaches && race.shared.vars().checkpoint_count == 0 {
         return Err(BadInput("no checkpoints (the tables' indices would be -1)").into());
     }
     // Held to the end: nothing called below reads the race's work variables.

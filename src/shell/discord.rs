@@ -63,10 +63,10 @@ fn key_of(o: Owners<'static>) -> Key {
         } else {
             0
         },
-        run_kind: race.shared.vars.get().run_kind.get(),
+        run_kind: race.shared.vars().run_kind,
         event_type: event.event_type,
         event_kind: event.event_kind,
-        stage: race.shared.vars.get().stage_number.get(),
+        stage: race.shared.vars().stage_number,
         car: crate::menu::player::player(o.menus, 0).map_or(u32::MAX, |p| p.get().car_number),
         level: o.menus.play.arcade.read().level,
     }

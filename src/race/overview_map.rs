@@ -59,7 +59,7 @@ fn map_pixel(map: &GameMap, wide: usize, black: u32, (x, y): (u32, u32)) -> Opti
 /// overview picture; with two checkpoints at least.
 pub fn update(race: &Race, gfx: &crate::gfx::owner::Gfx) -> Result<(), Refused> {
     crate::race::map_scroll::scroll_refuses(race)?;
-    if race.shared.vars.get().checkpoint_count.get() < 2 {
+    if race.shared.vars().checkpoint_count < 2 {
         race.frame.panel.borrow_mut().overview_on = 0;
         return Ok(());
     }

@@ -291,46 +291,19 @@ const IMPACT_MARKS: [CarFloat; 8] = [
 /// The race's settings that are logged after the copy: the log text and the variable.
 const SHAUN_LOGS: [(&CStr, StepOperand); 14] = [
     (c"[shaunnumplayers]", var!(@race shared.view.get().players)),
-    (c"[shaunsplitmode]", var!(@race shared.vars.get().split)),
-    (
-        c"[shauntracknum]",
-        var!(@race shared.vars.get().stage_number),
-    ),
-    (c"[shauncrsdirec]", var!(@race shared.vars.get().direction)),
-    (
-        c"[shaunrallynumber]",
-        var!(@race shared.vars.get().race_level),
-    ),
-    (
-        c"[shaunstagenumber]",
-        var!(@race shared.vars.get().race_stage),
-    ),
-    (c"[shaungmode]", var!(@race shared.vars.get().run_kind)),
+    (c"[shaunsplitmode]", var!(@vars split)),
+    (c"[shauntracknum]", var!(@vars stage_number)),
+    (c"[shauncrsdirec]", var!(@vars direction)),
+    (c"[shaunrallynumber]", var!(@vars race_level)),
+    (c"[shaunstagenumber]", var!(@vars race_stage)),
+    (c"[shaungmode]", var!(@vars run_kind)),
     (c"[shaunnumcars]", var!(@race shared.view.get().race_cars)),
-    (
-        c"[shaunmipmapping]",
-        var!(@race shared.vars.get().mip_setting),
-    ),
-    (
-        c"[shaunlensflare]",
-        var!(@race shared.vars.get().settings_words[0]),
-    ),
-    (
-        c"[shaunreflections]",
-        var!(@race shared.vars.get().settings_words[1]),
-    ),
-    (
-        c"[shauncarshadow]",
-        var!(@race shared.vars.get().settings_words[2]),
-    ),
-    (
-        c"[shauncardetail]",
-        var!(@race shared.vars.get().settings_words[3]),
-    ),
-    (
-        c"[shaunheadlights]",
-        var!(@race shared.vars.get().settings_words[4]),
-    ),
+    (c"[shaunmipmapping]", var!(@vars mip_setting)),
+    (c"[shaunlensflare]", var!(@vars settings_words[0])),
+    (c"[shaunreflections]", var!(@vars settings_words[1])),
+    (c"[shauncarshadow]", var!(@vars settings_words[2])),
+    (c"[shauncardetail]", var!(@vars settings_words[3])),
+    (c"[shaunheadlights]", var!(@vars settings_words[4])),
 ];
 
 /// The steps in building: pushes, and jumps patched to where they land.
@@ -421,7 +394,7 @@ pub fn graham_to_shaun() -> Vec<Step<StepOperand>> {
     b.push(Store(CarCell(0, |c| (&mut c.brake_balance).into())));
     for (car, colour) in CAR_COLOURS.into_iter().enumerate() {
         b.push(Load(Cell(&shared.state.controls[car].gearing)));
-        b.push(Store(RaceVar(colour)));
+        b.push(Store(colour));
     }
     for car in 0..2 {
         b.push(Copy(
@@ -475,85 +448,55 @@ pub fn graham_to_shaun() -> Vec<Step<StepOperand>> {
 
 /// The front end's settings that the race's variables overwrite first (`graham_to_shaun`).
 static HEAD_IN: [Step<StepOperand>; 21] = [
+    Copy(var!(@vars no_replay), var!(@state settings.no_replay)),
+    Copy(var!(@vars rivals), var!(@state settings.rivals)),
     Copy(
-        var!(@race shared.vars.get().no_replay),
-        var!(@state settings.no_replay),
-    ),
-    Copy(
-        var!(@race shared.vars.get().rivals),
-        var!(@state settings.rivals),
-    ),
-    Copy(
-        var!(@race shared.vars.get().race_car_kinds[0]),
+        var!(@vars race_car_kinds[0]),
         var!(@state settings.car_kind_current),
     ),
     Copy(
-        var!(@race shared.vars.get().race_car_kinds[1]),
+        var!(@vars race_car_kinds[1]),
         var!(@state settings.car_kind_first),
     ),
     Copy(
         var!(@race shared.view.get().players),
         var!(@state settings.race_mode),
     ),
-    Copy(
-        var!(@race shared.vars.get().split),
-        var!(@state settings.kept),
-    ),
-    Copy(
-        var!(@race shared.vars.get().stage_number),
-        var!(@state settings.stage),
-    ),
-    Copy(
-        var!(@race shared.vars.get().direction),
-        var!(@state settings.direction),
-    ),
-    Copy(
-        var!(@race shared.vars.get().race_level),
-        var!(@state results.race_level),
-    ),
-    Copy(
-        var!(@race shared.vars.get().race_stage),
-        var!(@state results.race_stage),
-    ),
-    Dec(var!(@race shared.vars.get().race_stage)),
-    Copy(
-        var!(@race shared.vars.get().run_kind),
-        var!(@state settings.run_kind),
-    ),
+    Copy(var!(@vars split), var!(@state settings.kept)),
+    Copy(var!(@vars stage_number), var!(@state settings.stage)),
+    Copy(var!(@vars direction), var!(@state settings.direction)),
+    Copy(var!(@vars race_level), var!(@state results.race_level)),
+    Copy(var!(@vars race_stage), var!(@state results.race_stage)),
+    Dec(var!(@vars race_stage)),
+    Copy(var!(@vars run_kind), var!(@state settings.run_kind)),
     Copy(
         var!(@race shared.view.get().race_cars),
         var!(@race shared.view.get().players),
     ),
+    Copy(var!(@vars car_tyres[0]), var!(@state settings.cars[0].tyre)),
+    Copy(var!(@vars car_tyres[1]), var!(@state settings.cars[1].tyre)),
     Copy(
-        var!(@race shared.vars.get().car_tyres[0]),
-        var!(@state settings.cars[0].tyre),
-    ),
-    Copy(
-        var!(@race shared.vars.get().car_tyres[1]),
-        var!(@state settings.cars[1].tyre),
-    ),
-    Copy(
-        var!(@race shared.vars.get().mip_setting),
+        var!(@vars mip_setting),
         var!(@gfx display.choices.mipmapping),
     ),
     Copy(
-        var!(@race shared.vars.get().settings_words[0]),
+        var!(@vars settings_words[0]),
         var!(@state settings.lens_flare),
     ),
     Copy(
-        var!(@race shared.vars.get().settings_words[1]),
+        var!(@vars settings_words[1]),
         var!(@state settings.reflections),
     ),
     Copy(
-        var!(@race shared.vars.get().settings_words[2]),
+        var!(@vars settings_words[2]),
         var!(@state settings.car_shadows),
     ),
     Copy(
-        var!(@race shared.vars.get().settings_words[3]),
+        var!(@vars settings_words[3]),
         var!(@state settings.car_detail),
     ),
     Copy(
-        var!(@race shared.vars.get().settings_words[4]),
+        var!(@vars settings_words[4]),
         var!(@state settings.headlights),
     ),
 ];
@@ -659,10 +602,7 @@ pub fn shaun_to_graham() -> Vec<Step<StepOperand>> {
 }
 
 /// The race variable of each of the two cars' colours, and of each player's options.
-const CAR_COLOURS: [fn(&Race) -> &dyn DwordLike; 2] = [
-    |race| &race.shared.vars.get().car_colours[0],
-    |race| &race.shared.vars.get().car_colours[1],
-];
+const CAR_COLOURS: [StepOperand; 2] = [var!(@vars car_colours[0]), var!(@vars car_colours[1])];
 const PLAYER_OPTIONS: [fn(&Race) -> &dyn DwordLike; 2] = [
     |race| &race.shared.view.get().player_options[0],
     |race| &race.shared.view.get().player_options[1],

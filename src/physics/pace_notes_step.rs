@@ -40,7 +40,7 @@ pub fn pace_notes_step(
     car: &mut Car,
 ) -> Result<(), Refused> {
     let (physics, numbers, frame_work) = (c.physics, c.numbers, &c.frame_work);
-    let (work, vars) = (c.work, c.vars);
+    let work = c.work;
     let hold_car_revs = c.shared.replay_file().hold_car_revs;
     let scene_clock = c.shared.run().scene_clock;
     if !calling(
@@ -57,7 +57,11 @@ pub fn pace_notes_step(
         numbers.eight,
         ONE_F32,
     );
-    let target = call_target(car.reset_checkpoint, ahead, vars.checkpoint_count.get());
+    let target = call_target(
+        car.reset_checkpoint,
+        ahead,
+        c.vars.borrow().checkpoint_count,
+    );
     if let Some((last, _)) = calls(target, car.last_pace_call) {
         car.last_pace_call = last;
         let mut checkpoint = last;

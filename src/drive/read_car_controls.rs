@@ -26,7 +26,7 @@ fn computer(shared: &RaceShared, net: &crate::net::owner::Net) -> bool {
     net.race_slot.is_bot(shared.work().current_car)
         || computer_drives(
             shared.work().in_credits != 0,
-            || shared.vars.get().run_kind.get(),
+            || shared.vars().run_kind,
             || shared.car().driver_kind,
         )
 }
@@ -40,7 +40,7 @@ pub fn read_car_controls(
 
     let course = &race.course;
     if computer(&race_owner.shared, net)
-        && race_owner.shared.vars.get().checkpoint_count.get() == 0
+        && race_owner.shared.vars().checkpoint_count == 0
         && race_owner.shared.car().run_ticks >= 0x320
     {
         // `drive_computer_car`'s refusal, before anything here is written.

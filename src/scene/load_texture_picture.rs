@@ -79,12 +79,10 @@ pub fn load_texture_picture(
         log_nul(b"grav", false, 1);
         // Eight cars' gravel switches; the car is under the race's cars, which every
         // write holds to eight (`init_texture_levels` holds them again at each stage).
-        let gravel = shared
-            .vars
-            .get()
+        let gravel = *shared
+            .vars()
             .car_tyres
             .get(car as usize)
-            .map(crate::memory::session::PlainDword::get)
             .ok_or(BadInput("a car past the eight tyre switches"))?;
         log_int(gravel as i32, false, 1);
         if takes_gravel(gravel)

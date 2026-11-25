@@ -27,7 +27,7 @@ fn car_step(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refuse
         crate::physics::gear_input_rules::gear_input_rules(
             &mut race.shared.car_mut(),
             &mut race.shared.run_mut().gear_inputs,
-            race.shared.vars.get(),
+            &race.shared.vars(),
         );
         crate::drive::steer_inputs::steer_inputs(race, scene);
         crate::drive::pedal_inputs::pedal_inputs(race);

@@ -2430,7 +2430,7 @@ pub static GROUPS: &[Group] = &[
                 "Split",
                 "shaunspl",
                 Shown::Hex,
-                store_cell!(|o| o.race.shared.vars.get(), split),
+                store_cell!(|o| o.race.shared.vars(), split),
                 false,
                 (468, 46),
             ),

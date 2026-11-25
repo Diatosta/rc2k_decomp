@@ -68,7 +68,7 @@ pub fn rank_split_time(
         .flatten();
     let rivals = match replayed {
         Some(rivals) => rivals,
-        None => race_rivals(shared.vars.get(), &o.saves.best_tables)?,
+        None => race_rivals(&shared.vars(), &o.saves.best_tables)?,
     };
     fill_rival_table(split_tables, &rivals);
     for k in 0..5 {

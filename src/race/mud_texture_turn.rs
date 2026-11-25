@@ -19,17 +19,14 @@ pub(super) fn mud_texture_turn(
     texture_and_mud(&race.shared, &race.course.stage.mud)?;
     let [red, green, blue] = mud_colour(&race.course);
     // Logic in `rc2k_core::race::mud::packed_colour`.
-    race.shared
-        .vars
-        .get()
-        .mud_packed
-        .set(rc2k_core::race::mud::packed_colour([red, green, blue]));
-    for turn in [
-        &race.shared.vars.get().mud_turn_a,
-        &race.shared.vars.get().mud_turn_b,
-    ] {
-        turn[1].set(turn[0].get());
-        turn[0].set(0);
+    {
+        let mut guard = race.shared.vars_mut();
+        let vars = &mut *guard;
+        vars.mud_packed = rc2k_core::race::mud::packed_colour([red, green, blue]);
+        for turn in [&mut vars.mud_turn_a, &mut vars.mud_turn_b] {
+            turn[1] = turn[0];
+            turn[0] = 0;
+        }
     }
     crate::race::update_mud_texture::update_mud_texture(race, scene, gfx, system)
 }

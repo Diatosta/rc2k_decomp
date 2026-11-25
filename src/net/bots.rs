@@ -113,7 +113,7 @@ fn place_like_arcade(
     let places = bots::arcade_places(
         &checkpoints,
         count,
-        shared.vars.get().checkpoint_count.get(),
+        shared.vars().checkpoint_count,
         race.physics.split_tables().split_colour_count,
     );
     let c = crate::physics::step_inputs::StepInputs::of(race).reset();

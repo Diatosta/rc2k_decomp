@@ -15,8 +15,8 @@ pub(super) fn setting_get(race: &Race, s: rc2k_core::race::replay::Setting) -> u
         Seed => shared.tables().noise_seed,
         StartPlace => shared.tables().start_place,
         ArcadeCars => shared.tables().arcade_cars,
-        Stage => shared.vars.get().stage_number.get(),
-        Mode => shared.vars.get().run_kind.get(),
+        Stage => shared.vars().stage_number,
+        Mode => shared.vars().run_kind,
         Players => shared.view.get().players.get(),
         Cars => shared.view.get().race_cars.get(),
         Kind(n) => race.car_blocks().cars[n as usize].car_kind,
@@ -32,8 +32,8 @@ pub(super) fn setting_set(race: &Race, s: rc2k_core::race::replay::Setting, valu
         Seed => shared.tables_mut().noise_seed = value,
         StartPlace => shared.tables_mut().start_place = value,
         ArcadeCars => shared.tables_mut().arcade_cars = value,
-        Stage => shared.vars.get().stage_number.set(value),
-        Mode => shared.vars.get().run_kind.set(value),
+        Stage => shared.vars_mut().stage_number = value,
+        Mode => shared.vars_mut().run_kind = value,
         Players => shared.view.get().players.set(value),
         Cars => shared.view.get().race_cars.set(value),
         Kind(n) => race.car_blocks_mut().cars[n as usize].car_kind = value,
@@ -311,7 +311,7 @@ fn tidy_stage(
     race.course.set_in_race(false);
     crate::scene::workers::set_game_part_racing(&scene.scratch, false);
     audio.racing.set(false);
-    let kept_scale = race.shared.vars.get().kept_scale.get();
+    let kept_scale = race.shared.vars().kept_scale;
     race.frame
         .view_and_records
         .borrow_mut()
@@ -383,7 +383,7 @@ pub(super) fn run_race(o: crate::owners::Owners<'static>) -> Result<(), Refused>
     race.course.set_replay_mode(1u32);
     crate::race::settings_copy::copy_settings_in(race, o.gfx, &o.saves.best_tables)?;
     crate::race::race_cars::set_up_arcade_cars(race)?;
-    race.shared.vars.get().settings_words[1].set(1u32);
+    race.shared.vars_mut().settings_words[1] = 1u32;
     crate::race::race_shell::set_start_states(race, &o.net.race_slot)?;
     crate::race::stage_loading::load_stage(race, o)?;
     record_replay_header(race);

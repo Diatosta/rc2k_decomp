@@ -32,7 +32,7 @@ pub(super) fn find_car_checkpoint(
         search.x = at.0;
         search.z = at.1;
     }
-    if shared.vars.get().checkpoint_count.get() == 0 {
+    if shared.vars().checkpoint_count == 0 {
         return Ok(0);
     }
     let (from, to) = progress::near_window(car.checkpoint);

@@ -37,7 +37,7 @@ const CORNERS: [[f32; 3]; 8] = [
 
 pub fn car_collisions(c: &CollisionInputs<'_>, car: &mut Car) -> Result<(), Refused> {
     let (work, car_now) = (c.contact.work, car);
-    if !matches!(c.vars.run_kind.get(), 0 | 2) {
+    if !matches!(c.vars.borrow().run_kind, 0 | 2) {
         return Ok(());
     }
     let n = cars(c.view);

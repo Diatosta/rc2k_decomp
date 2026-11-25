@@ -153,8 +153,8 @@ fn begin_level(
     let scene = o.scene;
     s.log(Word::Start);
     s.indent(3);
-    let mut direction: u32 = race.shared.vars.get().direction.get();
-    if [0x1F, 0x22, 0x51].contains(&race.shared.vars.get().stage_number.get()) {
+    let mut direction: u32 = race.shared.vars().direction;
+    if [0x1F, 0x22, 0x51].contains(&race.shared.vars().stage_number) {
         direction ^= 1;
     }
     race.shared.work_mut().stage_direction = direction;
@@ -195,7 +195,7 @@ fn load_course_data(
     s.log(Word::LoadTextureInfo);
     s.indent(3);
     level::load_texture_info(&race.course, scene)?;
-    level::set_course_number(race.shared.vars.get().stage_number.get(), race, scene)?;
+    level::set_course_number(race.shared.vars().stage_number, race, scene)?;
     s.mark(6)?;
     s.indent(-3);
     s.step(

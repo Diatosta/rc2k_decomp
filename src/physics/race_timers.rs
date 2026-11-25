@@ -34,7 +34,7 @@ pub(super) fn race_timers(o: crate::owners::Owners<'static>, race: &Race) -> Res
         0.0
     };
     shared.physics_tables_mut().weight = timer_rate(finished, factor);
-    let run = timer_run(shared.vars.get().run_kind.get());
+    let run = timer_run(shared.vars().run_kind);
     if run == TimerRun::None {
         return Ok(());
     }

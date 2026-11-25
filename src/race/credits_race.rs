@@ -26,13 +26,9 @@ pub fn credits_race(race: &'static Race, o: crate::owners::Owners<'static>) -> R
     race.shared.work_mut().in_credits = 1;
     let word = |n: usize| &WORDS[n];
     crate::logfile::log_write::log_nul(word(0), false, 1);
-    log_int(race.shared.vars.get().stage_number.get() as i32, false, 1);
+    log_int(race.shared.vars().stage_number as i32, false, 1);
     crate::logfile::log_write::log_nul(word(1), false, 1);
-    log_int(
-        race.shared.vars.get().race_car_kinds[0].get() as i32,
-        true,
-        1,
-    );
+    log_int(race.shared.vars().race_car_kinds[0] as i32, true, 1);
     crate::race::stage_loading::load_stage(race, o)?;
     crate::race::frame_text::roll_credits(
         crate::strings::append_string_by_id::StringOwners::of(o),

@@ -16,7 +16,7 @@ use crate::race::owner_shared::RaceShared;
 use crate::race::vars_store::RaceVars;
 
 fn count(shared: &RaceShared) -> Result<u32, Refused> {
-    let n: u32 = shared.vars.get().checkpoint_count.get();
+    let n: u32 = shared.vars().checkpoint_count;
     if n > MOST_CHECKS {
         return Err(BadInput("more checkpoints than the lists hold").into());
     }
@@ -97,7 +97,7 @@ fn distance_to_checkpoint(
     scene: &crate::scene::owner::Scene,
 ) -> Result<(), Refused> {
     // The distance is the x87's.
-    let count: u32 = vars.checkpoint_count.get();
+    let count: u32 = vars.checkpoint_count;
     if !rc2k_core::race::checkpoints::on_line(c, count) {
         scene.draw_work_mut().scratch = u32::MAX;
         return Ok(());
@@ -163,7 +163,7 @@ pub fn nearest_checkpoint_in(
                 physics,
                 course,
                 shared.checkpoints(),
-                shared.vars.get(),
+                &shared.vars(),
                 c,
                 scene,
             )?;
@@ -219,8 +219,8 @@ fn measure_held(
     if !crate::race::course_places::held(data) || !crate::race::scene_points::held(data) {
         return Ok(());
     }
-    let (checkpoints, vars) = (shared.checkpoints(), shared.vars.get());
-    let count: u32 = vars.checkpoint_count.get();
+    let checkpoints = shared.checkpoints();
+    let count: u32 = shared.vars().checkpoint_count;
     let (x, z) = place;
     // With rounding to nearest the distance is `round(sqrt(dx^2 + dz^2))` in plain doubles,
     // rising with the sum: a checkpoint whose sum is at least (nearest + 1)^2 cannot be kept,

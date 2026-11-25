@@ -33,7 +33,7 @@ pub(super) fn cars_of_race(
     };
     let mut entries = Vec::with_capacity(cars);
     for car in 0..cars {
-        let kind = race.shared.vars.get().race_car_kinds[car].get();
+        let kind = race.shared.vars().race_car_kinds[car];
         let player = car < players;
         let (flags, name) = if player && network {
             let own = car as u32 == net.race_slot.player();
@@ -64,8 +64,7 @@ pub(super) fn cars_of_race(
     }
     // The rivals the race ranks split times against, for a replay played back later.
     let rivals =
-        crate::physics::fill_rival_table::race_rivals(race.shared.vars.get(), &saves.best_tables)
-            .ok();
+        crate::physics::fill_rival_table::race_rivals(&race.shared.vars(), &saves.best_tables).ok();
     // The league table the race compares split times against (a time trial's, a championship's).
     let league = {
         let league = race.course.league();

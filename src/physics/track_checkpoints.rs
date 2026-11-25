@@ -35,7 +35,7 @@ pub fn track_checkpoints(
         crate::physics::checkpoint_offset::checkpoint_offset(
             c.shared.buffers.engine_tables(),
             c.course,
-            c.vars,
+            &c.vars.borrow(),
             c.checkpoints,
             car,
         )

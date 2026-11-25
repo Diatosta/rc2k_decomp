@@ -121,9 +121,9 @@ pub fn init_texture_levels(race: &Race, o: crate::owners::Owners<'static>) -> Re
                 },
                 other_levels,
                 |car| {
-                    let kinds = &shared.vars.get().race_car_kinds;
+                    let kinds = shared.vars().race_car_kinds;
                     let own = shared.own_car_number(o.net.race_slot.get());
-                    car as usize == own || kinds[car as usize].get() == kinds[own].get()
+                    car as usize == own || kinds[car as usize] == kinds[own]
                 },
             )
         }

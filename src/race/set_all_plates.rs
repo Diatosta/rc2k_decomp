@@ -45,7 +45,7 @@ pub fn set_all_plates(
     for car in 0..cars {
         let first = crate::scene::known_kind_picture::known_kind_picture(
             race.kind_tables(),
-            shared.vars.get().race_car_kinds[car as usize].get(),
+            shared.vars().race_car_kinds[car as usize],
         );
         for picture in car_pictures(first) {
             pictures[at] = picture;

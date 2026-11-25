@@ -23,7 +23,7 @@ pub(super) fn shown_layout(shared: &RaceShared) -> u32 {
             // Three or four players: the larger split screen's layout, by their count.
             views.min(4)
         } else {
-            shared.vars.get().split.get()
+            shared.vars().split
         }
     }
 }

@@ -42,7 +42,7 @@ pub(super) fn map_tiles(
 
 /// What `scroll_map` reads through the course: refused before anything.
 pub(super) fn scroll_refuses(race: &Race) -> Result<(), Refused> {
-    if race.shared.vars.get().checkpoint_count.get() >= 2
+    if race.shared.vars().checkpoint_count >= 2
         && (!crate::race::course_places::held(&race.course.stage.course)
             || !crate::race::scene_points::held(&race.course.stage.course))
     {
@@ -164,7 +164,7 @@ fn scroll_map_with(
         .copied()
         .ok_or(BadInput("a map picture past the four"))?;
     car.map_redrawn = 0;
-    if race.shared.vars.get().checkpoint_count.get() < 2 {
+    if race.shared.vars().checkpoint_count < 2 {
         return Ok(());
     }
     place_on_map(race, car)?;

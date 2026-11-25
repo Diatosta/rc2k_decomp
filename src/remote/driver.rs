@@ -372,7 +372,7 @@ fn state(o: &Owners<'static>, course: &Course) -> String {
         CAR.splits_passed,
         CAR.finish_flag,
         CAR.stuck_count,
-        race.shared.vars.get().checkpoint_count.get(),
+        race.shared.vars().checkpoint_count,
         at,
         CAR.map_place[0] as i32,
         CAR.map_place[1] as i32,

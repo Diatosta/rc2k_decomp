@@ -32,7 +32,7 @@ pub struct RaceShared {
     /// The checkpoint tables: shared with the drawing parts copy-on-write.
     pub checkpoints: DrawArc<Checkpoints>,
     /// One copy: no drawing part writes it.
-    pub vars: crate::memory::session::GameThread<RaceVars>,
+    vars: GameThread<RefCell<RaceVars>>,
     /// One copy: no drawing part writes it.
     pub view: GameThread<RaceView>,
     /// One copy: no drawing part writes it.
@@ -81,7 +81,7 @@ impl RaceShared {
             state: RaceState::new(),
             buffers: Buffers::new(),
             checkpoints: DrawArc::new(Checkpoints::new),
-            vars: crate::memory::session::GameThread::new(RaceVars::new()),
+            vars: GameThread::new(RefCell::new(RaceVars::new())),
             view: GameThread::new(RaceView::new()),
             switches: DrawPlain::new(FrameSwitches::new()),
             physics_tables: DrawArc::new(PhysicsTables::new),
@@ -103,6 +103,23 @@ impl RaceShared {
                 run: RefCell::new(PhysicsRun::new()),
             }),
         }
+    }
+
+    /// The race's variables, read: no write borrow may be held.
+    pub fn vars(&self) -> Ref<'_, RaceVars> {
+        self.vars.get().borrow()
+    }
+
+    /// The race's variables, to write: no other borrow may be held (read what the new value
+    /// needs into a local first).
+    pub fn vars_mut(&self) -> RefMut<'_, RaceVars> {
+        self.vars.get().borrow_mut()
+    }
+
+    /// The race's variables' cell, for readers that borrow it as they use it
+    /// (`DrawnVarsRef::Store`, the physics steps) and the test registry.
+    pub fn vars_cell(&self) -> &RefCell<RaceVars> {
+        self.vars.get()
     }
 
     /// The checkpoint tables, on the game's thread.

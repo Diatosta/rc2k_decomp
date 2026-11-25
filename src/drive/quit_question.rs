@@ -49,15 +49,15 @@ pub fn quit_question(race: &Race, o: crate::owners::Owners<'static>) -> Result<u
     stop_race_sounds(o)?;
     // A button from before the question answers nothing.
     crate::input::menu_pad::take_answer(input);
-    shared.vars.get().scene_switch.set(1);
+    shared.vars_mut().scene_switch = 1;
     let (best_frame, _) = race_ticks::best_frame(race.car_blocks().cars[0].step_clock);
     if race_ticks::keeps_frame(best_frame, replay.replay_frames().last_kept) {
         replay.replay_frames_mut().last_kept = best_frame;
     }
-    let kind = race_ticks::quit_notice(shared.vars.get().no_replay.get() != 0);
+    let kind = race_ticks::quit_notice(shared.vars().no_replay != 0);
     // With pictures for the answers the question is drawn here, over the frame, with them in the
     // text; the race's own notice then stays off.
-    let third = shared.vars.get().no_replay.get() != 0 && shared.vars.get().run_kind.get() != 2;
+    let third = shared.vars().no_replay != 0 && shared.vars().run_kind != 2;
     let inline = Inline::of(o, kind, third);
     for c in 0..8 {
         race.car_blocks_mut().cars[c as usize].notice_id = if inline.is_some() { 0 } else { kind };
@@ -81,8 +81,8 @@ pub fn quit_question(race: &Race, o: crate::owners::Owners<'static>) -> Result<u
         };
         match race_ticks::quit_answer(
             key_answer,
-            shared.vars.get().run_kind.get(),
-            shared.vars.get().no_replay.get() != 0,
+            shared.vars().run_kind,
+            shared.vars().no_replay != 0,
         ) {
             Some(answer) => break answer,
             None => {
@@ -104,7 +104,7 @@ pub fn quit_question(race: &Race, o: crate::owners::Owners<'static>) -> Result<u
         car.notice_id = 0;
         car.notice_last = 0;
     }
-    shared.vars.get().scene_switch.set(0);
+    shared.vars_mut().scene_switch = 0;
     wake_car_sounds(race, o.sound, o.audio, &o.system.session.picture_clock)?;
     for c in 0..8 {
         race.car_blocks_mut().cars[c as usize].input_keys = 0;

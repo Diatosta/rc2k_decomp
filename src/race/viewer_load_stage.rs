@@ -69,8 +69,7 @@ pub fn viewer_load_stage(race: &'static Race, o: Owners<'static>) -> Result<(), 
         }
         // The player's graphics options, as a race takes them (`settings_copy::copy_settings_in`).
         shared
-            .vars
-            .get()
+            .vars_mut()
             .set_graphics_options(&o.menus.options.snapshot().visual());
         // The sound module's `one_player` takes the header's setting too.
         sound
