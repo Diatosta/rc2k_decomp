@@ -257,6 +257,17 @@ impl SettingsHead {
         self.car_detail.set(options.car_detail);
         self.headlights.set(options.headlights);
     }
+
+    /// The visual options the race is set up with.
+    pub fn visual_options(&self) -> VisualOptions {
+        VisualOptions {
+            lens_flare: self.lens_flare.get(),
+            reflections: self.reflections.get(),
+            car_shadows: self.car_shadows.get(),
+            car_detail: self.car_detail.get(),
+            headlights: self.headlights.get(),
+        }
+    }
 }
 
 /// The race's settings as the front end keeps them ("Graham's" variables, which

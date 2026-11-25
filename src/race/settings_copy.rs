@@ -362,11 +362,7 @@ fn copy_in(race: &Race, gfx: &Gfx, fx: &mut impl Effects) -> Result<(), Refused>
         tyre.set(shared.state.car(k).tyre.get());
     }
     vars.mip_setting.set(gfx.display.choices.mipmapping.get());
-    vars.settings_words[0].set(settings.lens_flare.get());
-    vars.settings_words[1].set(settings.reflections.get());
-    vars.settings_words[2].set(settings.car_shadows.get());
-    vars.settings_words[3].set(settings.car_detail.get());
-    vars.settings_words[4].set(settings.headlights.get());
+    vars.set_graphics_options(&settings.visual_options());
 
     let cells: [(&str, &dyn crate::memory::session::DwordLike); 14] = [
         ("[shaunnumplayers]", &view.players),

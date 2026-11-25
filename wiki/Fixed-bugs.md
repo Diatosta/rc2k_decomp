@@ -1093,3 +1093,12 @@ has the same fixed addresses, but its network mode could not be run here to see 
 - **In game**: until the replay was first played, the viewer showed the first car alone whatever the car item chose (the second car, the two cars together, and here the further players, the pairs and the groups in each of their arrangements); a replay played once in the session, or launched with `--replay`, showed the choice at once.
 - **Seen or read**: seen in play (a replay opened from the menus at the game's start and after a race, the car item gone round while paused); the original's own viewer read in the converted code, which kept its order (not run in the original).
 - **Fix**: the viewer puts the replay mode to playing once the replay is opened and its stage loaded (`rc2k_core::drive::replay_frames::VIEWER_MODE`), so its still frames are stepped and laid out as its play; the layout's rule is `replay_frames::draws_replay`.
+
+## The replay viewer ignored the graphics options
+
+*Original*: `race::viewer_load_stage`, `race::copy_settings_in`. *Fixed*: 2026-11-25.
+
+- **What**: a race takes the graphics options (lens flare, reflections, car shadows, the cars' see-through windows, the headlights option "all cars") into the race's own variables when it is set up; the replay viewer loads its stage without that step, so it drew with whatever those variables held: their first values (no see-through windows, the players' lamps alone) when no race had been run since the game started, else the last race's, with reflections forced on by the menus' 3D.
+- **In game**: the same replay looked different opened at the game's start and after a race: with the headlights option "all cars" and see-through windows for all cars, at the start the cars were dark and flat (no other car's lamps on them, no windows) and the road dimmer; after a race they were lit and detailed.
+- **Seen or read**: seen in play (a night replay opened at the start and after a race); read in the original's order, kept by the converted code.
+- **Fix**: the viewer sets the race's graphics options from the player's options when it loads the replay's stage (`RaceVars::set_graphics_options`, the same as a race's set-up), so a replay looks the same however it was opened.

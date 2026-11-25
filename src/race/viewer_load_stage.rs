@@ -6,7 +6,9 @@
 //! `RaceState.settings.run_kind`, `one_player`, `car_kind_current`, `car_kind_first` and both
 //! cars' `codriver_sex`; both cars' `controller` are set to 0 and `race_mode` to the players'
 //! count; the co-driver's door goes into `RaceState.settings.cars[0].race_number` and the cars'
-//! block, logged as "doornr="). Then the race's sounds are set up
+//! block, logged as "doornr="). The race's graphics options (`RaceVars::settings_words`) are the
+//! player's (the options pages'), as a race's are, so that a replay looks the same opened at the
+//! game's start or after a race. Then the race's sounds are set up
 //! (`race::set_up_race_sound_objects`, `sound::set_up_race_sounds`), the fonts built unless there
 //! are some (`gfx::build_fonts`, `viewer_fonts_built` 1), the header read in
 //! (`race::read_replay_header`), the stage loaded (`race::load_stage`), the sounds reset
@@ -66,6 +68,11 @@ pub fn viewer_load_stage(race: &'static Race, o: Owners<'static>) -> Result<(), 
         for (to, from) in settings(race) {
             to.set(from);
         }
+        // The player's graphics options, as a race takes them (`settings_copy::copy_settings_in`).
+        shared
+            .vars
+            .get()
+            .set_graphics_options(&o.menus.options.snapshot().visual());
         // The sound module's `one_player` takes the header's setting too.
         sound
             .threads

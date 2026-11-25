@@ -192,6 +192,20 @@ pub struct RaceVars {
 }
 
 impl RaceVars {
+    /// The graphics options the race is drawn with (`settings_words`, in their order).
+    pub fn set_graphics_options(&self, options: &crate::race::state_store::VisualOptions) {
+        let words = [
+            options.lens_flare,
+            options.reflections,
+            options.car_shadows,
+            options.car_detail,
+            options.headlights,
+        ];
+        for (word, value) in self.settings_words.iter().zip(words) {
+            word.set(value);
+        }
+    }
+
     /// What the drawing parts read, as it stands.
     pub fn drawn(&self) -> DrawnVars {
         DrawnVars {
