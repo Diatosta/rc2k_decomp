@@ -56,7 +56,7 @@ pub fn device_command(
                     // touch screen's controls, or the controller last used.
                     #[cfg(phone)]
                     if n == 0 {
-                        let controls = &race.shared.state.car(0).controls;
+                        let controls = &race.shared.state.controls[0];
                         controls
                             .controller
                             .set(crate::platform::touch::player_one_controller(
@@ -69,27 +69,23 @@ pub fn device_command(
                         system,
                         n,
                         device(&input.devices, n)?,
-                        &race.shared.state.car(n).controls,
+                        &race.shared.state.controls[n],
                     )?;
                 }
                 Reading(n, on) => device(&input.devices, n)?.reading.set(on as u32),
                 SecondApart => {
-                    if race.shared.state.settings.cars[0].controls.controller.get()
-                        == race.shared.state.settings.cars[1].controls.controller.get()
+                    if race.shared.state.controls[0].controller.get()
+                        == race.shared.state.controls[1].controller.get()
                     {
-                        race.shared.state.settings.cars[1]
-                            .controls
-                            .controller
-                            .set(0);
+                        race.shared.state.controls[1].controller.set(0);
                     }
                 }
                 ApartFrom(n) => {
                     let state = &race.shared.state;
-                    let controller = state.car(n).controls.controller.get();
-                    if (0..n)
-                        .any(|earlier| state.car(earlier).controls.controller.get() == controller)
+                    let controller = state.controls[n].controller.get();
+                    if (0..n).any(|earlier| state.controls[earlier].controller.get() == controller)
                     {
-                        state.car(n).controls.controller.set(0);
+                        state.controls[n].controller.set(0);
                     }
                 }
                 BeginEffects => crate::input::begin_effects::begin_effects(

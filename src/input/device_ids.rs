@@ -135,7 +135,7 @@ pub fn source_changed(
     if !in_race || input.devices.race_players.get() > 1 {
         return;
     }
-    let controls = &race.shared.state.car(0).controls;
+    let controls = &race.shared.state.controls[0];
     let now = controls.controller.get();
     let wanted = crate::platform::touch::player_one_controller(&listed(input), now);
     if wanted == now {

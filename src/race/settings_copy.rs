@@ -403,7 +403,7 @@ fn copy_in(race: &Race, gfx: &Gfx, fx: &mut impl Effects) -> Result<(), Refused>
         *balance = 0x100u32.wrapping_sub(*balance);
     }
     for (car, colour) in vars.car_colours[..seats(race)].iter().enumerate() {
-        colour.set(shared.state.car(car).controls.gearing.get());
+        colour.set(shared.state.controls[car].gearing.get());
     }
     for (k, s) in players(race) {
         race.car_blocks_mut().cars[k].start_slot_value = s.race_number.get();

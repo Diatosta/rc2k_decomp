@@ -79,8 +79,8 @@ pub fn viewer_load_stage(race: &'static Race, o: Owners<'static>) -> Result<(), 
             .shared
             .one_player
             .set(race.replay_work().header_one_player);
-        shared.state.settings.cars[0].controls.controller.set(0);
-        shared.state.settings.cars[1].controls.controller.set(0);
+        shared.state.controls[0].controller.set(0);
+        shared.state.controls[1].controller.set(0);
         shared
             .state
             .settings

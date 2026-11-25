@@ -1,7 +1,7 @@
 //! The race's settings and results as the front end keeps them: the mode, the stage, the
-//! direction, the two players' settings (`RaceCar`) and the two cars' results (`RaceResult`).
-//! `#[repr(C)]` structs of atomic cells, one static. Ends in unreferenced bytes up to the damage
-//! model.
+//! direction, the players' settings (`RaceCar`) and the cars' results (`RaceResult`), held by the
+//! game's thread (`RaceData`), and beside them the players' controls (`PlayerControls`), atomic
+//! cells the input thread reads and writes too.
 
 use crate::memory::session::{Bytes, Dword, GameThread, PlainDword, PlainFloat};
 
@@ -25,12 +25,11 @@ const fn sparse<const N: usize>(runs: &[(usize, &[u8])]) -> [u8; N] {
 /// binding's (key byte 0x5C), left as the store's start value (0) and read as it is.
 pub const UNSET_BINDING: usize = 9;
 
-/// The first part of one player's settings as the race variables keep them (0x16C bytes each, the
-/// controls (`PlayerControls`) the last 0x6C of them): copies of fields of the player's record
-/// (`Player`), in the record's order less the words the race does not take. Only the game's
-/// thread reaches it. Field docs name the record's field.
+/// One player's settings as the race variables keep them, less the controls
+/// (`PlayerControls`): copies of fields of the player's record (`Player`), in the record's order
+/// less the words the race does not take. Field docs name the record's field.
 #[cfg_attr(test, derive(rc2k_derive::Cells))]
-pub struct RaceCarOwn {
+pub struct RaceCar {
     /// `Player.tyre`.
     pub tyre: PlainDword,
     /// `Player.brake_balance`.
@@ -74,10 +73,10 @@ pub struct RaceCarOwn {
     pub view: PlainDword,
 }
 
-/// The controls of one player's settings (the last 0x6C bytes of the record, from
-/// `Player.controller`): the input thread reads them to set a device up and makes the second
-/// player's controller none when it is the first's (`input::device_command`), so they are atomic
-/// cells beside the game thread's own part.
+/// The controls of one player's settings (the record from `Player.controller` on): the input
+/// thread reads them to set a device up and makes the second player's controller none when it is
+/// the first's (`input::device_command`), so they are atomic cells beside the game thread's
+/// part.
 #[cfg_attr(test, repr(C))]
 #[cfg_attr(test, derive(rc2k_derive::Cells))]
 pub struct PlayerControls {
@@ -112,23 +111,6 @@ impl PlayerControls {
     pub fn recorded_bindings(&self) -> impl Iterator<Item = &Dword> {
         let (head, tail) = self.bindings.split_at(UNSET_BINDING);
         head.iter().chain(&tail[1..])
-    }
-}
-
-/// One player's settings as the race variables keep them: the game thread's own fields and the
-/// controls both threads reach. The own fields read through the record (`car.tyre`).
-#[cfg_attr(test, derive(rc2k_derive::Cells))]
-pub struct RaceCar {
-    /// The fields only the game's thread reaches.
-    pub own: GameThread<RaceCarOwn>,
-    /// The controls, `Player.controller` on.
-    pub controls: PlayerControls,
-}
-
-impl core::ops::Deref for RaceCar {
-    type Target = RaceCarOwn;
-    fn deref(&self) -> &RaceCarOwn {
-        &self.own
     }
 }
 
@@ -187,10 +169,11 @@ impl RaceResult {
     }
 }
 
-/// The first twenty words of the race's settings: the mode, the stage, the direction and the
-/// options, which only the game's thread reaches.
+/// The race's settings as the front end keeps them ("Graham's" variables, which
+/// `race::copy_settings_in` copies to the race's ("Shaun's")): the mode, the stage, the direction,
+/// the options and the first two players' settings.
 #[cfg_attr(test, derive(rc2k_derive::Cells))]
-pub struct SettingsHead {
+pub struct RaceSettings {
     /// 1 in the A8 game, the new simulation unlocked (`menu::apply_cheats`).
     pub a8_game: PlainDword,
     /// A copy of the standings summary (`ChampView.summary`): 1 while the summary
@@ -236,6 +219,9 @@ pub struct SettingsHead {
     /// The headlights option (all cars' lamps), copied from
     /// `MenuOptions.headlights`.
     pub headlights: PlainDword,
+    /// The players' settings: [0] the current player's (the "second set"), [1] player 1's (the
+    /// "first set").
+    pub cars: [RaceCar; 2],
 }
 
 /// The visual options the player chose on the options pages.
@@ -248,7 +234,7 @@ pub struct VisualOptions {
     pub headlights: u32,
 }
 
-impl SettingsHead {
+impl RaceSettings {
     /// Takes the visual options the player chose on the options pages.
     pub fn set_visual_options(&self, options: &VisualOptions) {
         self.lens_flare.set(options.lens_flare);
@@ -267,25 +253,6 @@ impl SettingsHead {
             car_detail: self.car_detail.get(),
             headlights: self.headlights.get(),
         }
-    }
-}
-
-/// The race's settings as the front end keeps them ("Graham's" variables, which
-/// `race::copy_settings_in` copies to the race's ("Shaun's")): the mode, the stage, the direction,
-/// the two players' settings. The head's fields read through the record (`settings.stage`).
-#[cfg_attr(test, derive(rc2k_derive::Cells))]
-pub struct RaceSettings {
-    /// The mode, the stage, the direction and the options.
-    pub inline: GameThread<SettingsHead>,
-    /// The players' settings: [0] the current player's (the "second set"), [1] player 1's (the
-    /// "first set").
-    pub cars: [RaceCar; 2],
-}
-
-impl core::ops::Deref for RaceSettings {
-    type Target = SettingsHead;
-    fn deref(&self) -> &SettingsHead {
-        &self.inline
     }
 }
 
@@ -332,6 +299,8 @@ pub struct RaceResults {
 /// first two players' so that theirs stay as the game laid them out.
 #[cfg_attr(test, derive(rc2k_derive::Cells))]
 pub struct RaceMore {
+    /// Players 3 and 4's settings, beside the first two's.
+    pub cars: [RaceCar; 2],
     pub car_kinds: [PlainDword; 2],
     pub results: [RaceResult; 2],
     pub service_spent: [PlainDword; 2],
@@ -339,28 +308,40 @@ pub struct RaceMore {
     pub flags: [PlainDword; 2],
 }
 
-/// The race's settings and results.
+/// What the game's thread keeps of the race's settings and results.
 #[cfg_attr(test, derive(rc2k_derive::Cells))]
-pub struct RaceState {
+pub struct RaceData {
     /// The race's settings as the front end keeps them ("Graham's" variables).
     pub settings: RaceSettings,
     /// The race's results.
-    pub results: GameThread<RaceResults>,
-    /// Unreferenced bytes.
-    pub _gap_75b10c: Bytes<564>,
+    pub results: RaceResults,
     /// Players 3 and 4's.
-    pub more: GameThread<RaceMore>,
-    /// Players 3 and 4's settings, beside the first two's: the input thread reads their controls
-    /// (`input::device_command`), so they are shared cells as theirs are.
-    pub more_cars: [RaceCar; 2],
+    pub more: RaceMore,
 }
 
-impl RaceState {
+/// The race's settings and results: the game thread's data and the players' controls.
+#[cfg_attr(test, derive(rc2k_derive::Cells))]
+pub struct RaceState {
+    /// The players' controls, the current player's first, then player 1's, then 3 and 4's: the
+    /// input thread reads and writes them (`input::device_command`).
+    pub controls: [PlayerControls; 4],
+    /// The rest, which only the game's thread reaches.
+    pub inline: GameThread<RaceData>,
+}
+
+impl core::ops::Deref for RaceState {
+    type Target = RaceData;
+    fn deref(&self) -> &RaceData {
+        &self.inline
+    }
+}
+
+impl RaceData {
     /// Player `k`'s settings: 0 the current player's, 1 player 1's, then 3 and 4's (`k` below 4).
     pub fn car(&self, k: usize) -> &RaceCar {
         match k {
             0 | 1 => &self.settings.cars[k],
-            _ => &self.more_cars[k - 2],
+            _ => &self.more.cars[k - 2],
         }
     }
 
@@ -417,57 +398,59 @@ const SECOND_KEYS: [u8; 12] = [
     0x4f, 0x50, 0x4d, 0x51, 0x52, 0x4e, 0x53, 0x4a, 0x48, 0x49, 0x4c, 0x4b,
 ];
 
-/// A race car's settings as the game starts them: the player's race number and the keys.
-const fn starting_car(race_number: u32, keys: &[u8; 12]) -> RaceCar {
+/// A race car's settings as the game starts them: the player's race number.
+const fn starting_car(race_number: u32) -> RaceCar {
     RaceCar {
-        own: GameThread::new(RaceCarOwn {
-            tyre: PlainDword::new(0),
-            brake_balance: PlainDword::new(0x32),
-            ride_height: PlainDword::new(0x32),
-            suspension_stiffness: PlainDword::new(0x32),
-            steering_sensitivity: PlainDword::new(0x32),
-            gear_ratio: PlainDword::new(2),
-            damage: [const { PlainDword::new(0) }; 13],
-            wear: [const { PlainDword::new(0) }; 36],
-            map_area: PlainDword::new(0),
-            rear_mirror: PlainDword::new(0),
-            rev_counter: PlainDword::new(0),
-            metric_units: PlainDword::new(0),
-            message_display: PlainDword::new(0),
-            car_info: PlainDword::new(1),
-            progress_bar: PlainDword::new(1),
-            driver_info: PlainDword::new(1),
-            pace_notes: PlainDword::new(1),
-            race_number: PlainDword::new(race_number),
-            codriver_sex: PlainDword::new(0),
-            view: PlainDword::new(1),
-        }),
-        controls: PlayerControls {
-            controller: Dword::new(0),
-            gearing: Dword::new(0),
-            sensitivity_level: Dword::new(0),
-            axis_codes: Dword::new(0x2011000),
-            controller_mode: Dword::new(0),
-            end_zone_pct: Dword::new(0),
-            centre_dead_zone_pct: Dword::new(0xa),
-            strength: Dword::new(0),
-            _unused_4c: Dword::new(0),
-            bindings: [
-                Dword::new(0x200),
-                Dword::new(0x100),
-                Dword::new(0x400),
-                Dword::new(0x800),
-                Dword::new(0x201),
-                Dword::new(0x101),
-                Dword::new(2),
-                Dword::new(0),
-                Dword::new(0),
-                Dword::new(0),
-                Dword::new(0),
-                Dword::new(0),
-            ],
-            keys: Bytes::new(sparse::<12>(&[(0x0, keys)])),
-        },
+        tyre: PlainDword::new(0),
+        brake_balance: PlainDword::new(0x32),
+        ride_height: PlainDword::new(0x32),
+        suspension_stiffness: PlainDword::new(0x32),
+        steering_sensitivity: PlainDword::new(0x32),
+        gear_ratio: PlainDword::new(2),
+        damage: [const { PlainDword::new(0) }; 13],
+        wear: [const { PlainDword::new(0) }; 36],
+        map_area: PlainDword::new(0),
+        rear_mirror: PlainDword::new(0),
+        rev_counter: PlainDword::new(0),
+        metric_units: PlainDword::new(0),
+        message_display: PlainDword::new(0),
+        car_info: PlainDword::new(1),
+        progress_bar: PlainDword::new(1),
+        driver_info: PlainDword::new(1),
+        pace_notes: PlainDword::new(1),
+        race_number: PlainDword::new(race_number),
+        codriver_sex: PlainDword::new(0),
+        view: PlainDword::new(1),
+    }
+}
+
+/// A player's controls as the game starts them: the keys.
+const fn starting_controls(keys: &[u8; 12]) -> PlayerControls {
+    PlayerControls {
+        controller: Dword::new(0),
+        gearing: Dword::new(0),
+        sensitivity_level: Dword::new(0),
+        axis_codes: Dword::new(0x2011000),
+        controller_mode: Dword::new(0),
+        end_zone_pct: Dword::new(0),
+        centre_dead_zone_pct: Dword::new(0xa),
+        strength: Dword::new(0),
+        _unused_4c: Dword::new(0),
+        bindings: [
+            Dword::new(0x200),
+            Dword::new(0x100),
+            Dword::new(0x400),
+            Dword::new(0x800),
+            Dword::new(0x201),
+            Dword::new(0x101),
+            Dword::new(2),
+            Dword::new(0),
+            Dword::new(0),
+            Dword::new(0),
+            Dword::new(0),
+            Dword::new(0),
+        ],
+        keys: Bytes::new(sparse::<12>(&[(0x0, keys)])),
     }
 }
 
@@ -487,8 +470,14 @@ impl RaceState {
     /// The starting values.
     pub const fn new() -> Self {
         RaceState {
-            settings: RaceSettings {
-                inline: GameThread::new(SettingsHead {
+            controls: [
+                starting_controls(&FIRST_KEYS),
+                starting_controls(&SECOND_KEYS),
+                starting_controls(&SECOND_KEYS),
+                starting_controls(&SECOND_KEYS),
+            ],
+            inline: GameThread::new(RaceData {
+                settings: RaceSettings {
                     a8_game: PlainDword::new(0),
                     rivals: PlainDword::new(0),
                     stage: PlainDword::new(0),
@@ -509,67 +498,34 @@ impl RaceState {
                     car_shadows: PlainDword::new(0),
                     car_detail: PlainDword::new(0),
                     headlights: PlainDword::new(0),
-                }),
-                cars: [
-                    starting_car(0x61, &FIRST_KEYS),
-                    starting_car(0x60, &SECOND_KEYS),
-                ],
-            },
-            results: GameThread::new(RaceResults {
-                race_stage: PlainDword::new(0),
-                race_level: PlainDword::new(0),
-                figure_ffc: PlainDword::new(0),
-                figure_000: PlainDword::new(0),
-                service_spent_current: PlainDword::new(0),
-                service_spent_first: PlainDword::new(0),
-                hud_bits_current: PlainDword::new(0xffffffff),
-                hud_bits_first: PlainDword::new(0xffffffff),
-                flags_current: PlainDword::new(0),
-                flags_first: PlainDword::new(0),
-                results: [const { starting_result() }; 2],
-                stage_index: PlainDword::new(0),
-                finish_player: PlainDword::new(1),
-                finish_kind: PlainDword::new(0),
-                finished: PlainDword::new(0),
+                    cars: [starting_car(0x61), starting_car(0x60)],
+                },
+                results: RaceResults {
+                    race_stage: PlainDword::new(0),
+                    race_level: PlainDword::new(0),
+                    figure_ffc: PlainDword::new(0),
+                    figure_000: PlainDword::new(0),
+                    service_spent_current: PlainDword::new(0),
+                    service_spent_first: PlainDword::new(0),
+                    hud_bits_current: PlainDword::new(0xffffffff),
+                    hud_bits_first: PlainDword::new(0xffffffff),
+                    flags_current: PlainDword::new(0),
+                    flags_first: PlainDword::new(0),
+                    results: [const { starting_result() }; 2],
+                    stage_index: PlainDword::new(0),
+                    finish_player: PlainDword::new(1),
+                    finish_kind: PlainDword::new(0),
+                    finished: PlainDword::new(0),
+                },
+                more: RaceMore {
+                    cars: [starting_car(0x5F), starting_car(0x5E)],
+                    car_kinds: [const { PlainDword::new(0) }; 2],
+                    results: [const { starting_result() }; 2],
+                    service_spent: [const { PlainDword::new(0) }; 2],
+                    hud_bits: [const { PlainDword::new(0xffffffff) }; 2],
+                    flags: [const { PlainDword::new(0) }; 2],
+                },
             }),
-            _gap_75b10c: Bytes::new(sparse::<564>(&[
-                (0x8, &[0x78, 0x56, 0x34, 0x12]),
-                (
-                    0x16,
-                    &[
-                        0x32, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x8f, 0x40, 0x00, 0x00,
-                        0x00, 0x00, 0x00, 0xf0, 0xee, 0x40, 0x00, 0x00, 0x80, 0x43, 0x00, 0x00,
-                        0x00, 0x00, 0x00, 0x00, 0x80, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                        0x90, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xa0, 0x40, 0x00, 0x00,
-                        0x00, 0x00, 0x00, 0x00, 0xb0, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                        0xf0, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf0, 0x41, 0x00, 0x00,
-                        0x00, 0x00, 0x00, 0x00, 0xe0, 0x41, 0xce, 0xfa, 0x1d, 0xac, 0x00, 0x00,
-                        0x80, 0x37, 0xce, 0xfa, 0x1d, 0xac, 0x33, 0xe3, 0xea, 0x3b, 0x35, 0x20,
-                        0x99, 0x3f, 0x00, 0x00, 0x00, 0x00, 0xce, 0xfa, 0x1d, 0xac, 0x78, 0x56,
-                        0x34, 0x12, 0x78, 0x56, 0x34, 0x12, 0x78, 0x56, 0x34, 0x12, 0x78, 0x56,
-                        0x34, 0x12, 0x78, 0x56, 0x34, 0x12, 0x78, 0x56, 0x34, 0x12, 0x78, 0x56,
-                        0x34, 0x12, 0x78, 0x56, 0x34, 0x12,
-                    ],
-                ),
-                (
-                    0xc8,
-                    &[
-                        0x30, 0x00, 0x00, 0x00, 0x00, 0x00, 0x20, 0xbc, 0xbe, 0x4d, 0x00, 0x00,
-                        0x8c, 0x42,
-                    ],
-                ),
-            ])),
-            more: GameThread::new(RaceMore {
-                car_kinds: [const { PlainDword::new(0) }; 2],
-                results: [const { starting_result() }; 2],
-                service_spent: [const { PlainDword::new(0) }; 2],
-                hud_bits: [const { PlainDword::new(0xffffffff) }; 2],
-                flags: [const { PlainDword::new(0) }; 2],
-            }),
-            more_cars: [
-                starting_car(0x5F, &SECOND_KEYS),
-                starting_car(0x5E, &SECOND_KEYS),
-            ],
         }
     }
 }

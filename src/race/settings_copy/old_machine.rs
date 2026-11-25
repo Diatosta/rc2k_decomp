@@ -420,9 +420,7 @@ pub fn graham_to_shaun() -> Vec<Step<StepOperand>> {
     b.push(SubEax(CarCell(0, |c| (&mut c.brake_balance).into())));
     b.push(Store(CarCell(0, |c| (&mut c.brake_balance).into())));
     for (car, colour) in CAR_COLOURS.into_iter().enumerate() {
-        b.push(Load(Cell(
-            &shared.state.settings.cars[car].controls.gearing,
-        )));
+        b.push(Load(Cell(&shared.state.controls[car].gearing)));
         b.push(Store(RaceVar(colour)));
     }
     for car in 0..2 {

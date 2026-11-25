@@ -50,23 +50,20 @@ fn copy_player_settings(p: &Player, state: &RaceState) {
     car.race_number.set(p.race_number);
     car.codriver_sex.set(p.codriver_sex);
     car.view.set(p.view);
-    car.controls.controller.set(p.controller);
-    car.controls.gearing.set(p.gearing);
-    car.controls.sensitivity_level.set(p.sensitivity_level);
-    car.controls
-        .axis_codes
-        .set(u32::from_le_bytes(p.axis_codes));
-    car.controls.controller_mode.set(p.controller_mode);
-    car.controls.end_zone_pct.set(p.end_zone_pct);
-    car.controls
-        .centre_dead_zone_pct
-        .set(p.centre_dead_zone_pct);
-    car.controls.strength.set(p.strength);
-    for (cell, word) in car.controls.recorded_bindings().zip(p.bindings.words()) {
+    let controls = &state.controls[0];
+    controls.controller.set(p.controller);
+    controls.gearing.set(p.gearing);
+    controls.sensitivity_level.set(p.sensitivity_level);
+    controls.axis_codes.set(u32::from_le_bytes(p.axis_codes));
+    controls.controller_mode.set(p.controller_mode);
+    controls.end_zone_pct.set(p.end_zone_pct);
+    controls.centre_dead_zone_pct.set(p.centre_dead_zone_pct);
+    controls.strength.set(p.strength);
+    for (cell, word) in controls.recorded_bindings().zip(p.bindings.words()) {
         cell.set(word);
     }
     for (n, b) in p.keys.iter().enumerate() {
-        car.controls.keys.set(n, *b);
+        controls.keys.set(n, *b);
     }
     let r = &state.results;
     r.service_spent_current.set(p.service_spent);

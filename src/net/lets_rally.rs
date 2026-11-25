@@ -29,8 +29,7 @@ pub(super) fn lets_rally(o: Owners<'static>) -> Result<bool, Refused> {
         .settings
         .car_kind_current
         .set(own.byte(record::CAR) as u32);
-    race.shared.state.settings.cars[0]
-        .controls
+    race.shared.state.controls[0]
         .gearing
         .set(own.byte(record::COLOURS) as u32);
     let state = |n: u32| net.vars.player_block_or_end(n).record.state();
