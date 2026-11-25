@@ -36,7 +36,11 @@ pub(super) fn layout_1(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Ref
     }
     keep_layout(hud);
     white_opaque(hud, texture::ICONS);
+    // Each player's start lights are centred on their own half: a light at the very middle of its
+    // half (width odd or even) must not fall to the half's right edge or left one.
+    keep(hud, Keep::PartMiddle);
     icons::icons(frame, hud, pen, &icons::LAYOUT_1)?;
+    keep_layout(hud);
     white_opaque(hud, texture::NEEDLES_AND_DIGITS);
     if f1 & 0x20 != 0 {
         scaled(frame, hud, pen, 0x49, 7, 0x223)?;
