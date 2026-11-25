@@ -318,8 +318,6 @@ impl PhysicsTables {
 }
 
 #[cfg(test)]
-mod old_cells;
-#[cfg(test)]
 mod tests;
 #[cfg(test)]
 pub mod words;
