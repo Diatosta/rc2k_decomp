@@ -10,7 +10,6 @@ use crate::race::owner_frame::Frame;
 use crate::race::owner_physics::Physics;
 use crate::race::owner_replay::Replay;
 use crate::race::owner_shared::RaceShared;
-use crate::race::tables_store::RaceTables;
 use crate::race::vars_store::RaceVars;
 use crate::race::view_store::RaceView;
 use crate::race::work_store::RaceWork;
@@ -27,7 +26,6 @@ pub struct StepInputs<'a> {
     pub shared: &'a RaceShared,
     pub vars: &'a RaceVars,
     pub view: &'a RaceView,
-    pub race_tables: &'a RaceTables,
     /// Set while the replay steps to a still (`ReplayFrames::step_first`).
     pub step_first: u32,
     pub replay: &'a Replay,
@@ -45,7 +43,6 @@ impl<'a> StepInputs<'a> {
             shared: &race.shared,
             vars: race.shared.vars.get(),
             view: race.shared.view.get(),
-            race_tables: race.shared.tables(),
             step_first: race.replay.replay_frames().step_first,
             replay: &race.replay,
         }

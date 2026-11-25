@@ -3,7 +3,6 @@
 //! `view_shift_b` goes into `camera_zoom`, and between `view_shift_c` and `view_shift_d`, times
 //! `k65536`, negated and rounded, into `camera_offset_z`.
 
-use crate::math::cell_x87::CellX87;
 use crate::math::cell_x87::PlainX87;
 use crate::math::x87_float::to_int;
 use crate::math::x87_float::{X, ld};
@@ -35,7 +34,7 @@ fn x87_1(shared: &RaceShared) {
     let t0 = X(1.0);
     let t1 = shared.tables().view_share.ld();
     let t2 = t0 - t1;
-    shared.tables().view_share.st(t2);
+    shared.tables_mut().view_share.st(t2);
 }
 
 /// The game's x87 arithmetic as plain Rust over `X`, on the variables
@@ -48,7 +47,7 @@ fn x87_2(c: &CameraInputs<'_>, car: &mut Car) {
     let t0 = ld(camera.view_shift_b);
     let t1 = ld(camera.view_shift_a);
     let t2 = t0 - t1;
-    let t3 = c.race_tables.view_share.ld();
+    let t3 = c.shared.tables().view_share.ld();
     let t4 = t2 * t3;
     let t5 = ld(camera.view_shift_a);
     let t6 = t4 + t5;
@@ -56,7 +55,7 @@ fn x87_2(c: &CameraInputs<'_>, car: &mut Car) {
     let t7 = ld(camera.view_shift_d);
     let t8 = ld(camera.view_shift_c);
     let t9 = t7 - t8;
-    let t10 = c.race_tables.view_share.ld();
+    let t10 = c.shared.tables().view_share.ld();
     let t11 = t9 * t10;
     let t12 = ld(camera.view_shift_c);
     let t13 = t11 + t12;

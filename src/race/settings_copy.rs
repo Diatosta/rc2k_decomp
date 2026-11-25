@@ -153,7 +153,7 @@ macro_rules! car_bits {
     };
 }
 
-/// `var!(@o field ..)`: a dword of one of the owners as a `StepOperand` (a `fn` item, as `car!`);
+/// `var!(@tables field)`: a dword of the race's start and tables record. `var!(@o field ..)`: a dword of one of the owners as a `StepOperand` (a `fn` item, as `car!`);
 /// `var!(@gfx field ..)` one of the graphics owner's, `var!(@race field ..)` one of the race's.
 macro_rules! var {
     (@plain $($store:ident).+; $($f:tt)+) => {
@@ -183,6 +183,22 @@ macro_rules! var {
             set: {
                 fn set(o: &$crate::owners::Owners<'static>, value: u32) {
                     o.race.shared.state.data_mut().$($f)+ = value;
+                }
+                set
+            },
+        }
+    };
+    (@tables $f:ident) => {
+        $crate::race::settings_copy::StepOperand::Plain {
+            get: {
+                fn get(o: &$crate::owners::Owners<'static>) -> u32 {
+                    o.race.shared.tables().$f
+                }
+                get
+            },
+            set: {
+                fn set(o: &$crate::owners::Owners<'static>, value: u32) {
+                    o.race.shared.tables_mut().$f = value;
                 }
                 set
             },
@@ -317,11 +333,7 @@ fn log_cars(race: &Race, fx: &mut impl Effects) {
 /// The arcade positions, logged at the end of both copies.
 fn log_arcade_positions(race: &Race, fx: &mut impl Effects) {
     let shared = &race.shared;
-    logged_int(
-        fx,
-        "[arcadestartposition]",
-        shared.tables().start_place.get(),
-    );
+    logged_int(fx, "[arcadestartposition]", shared.tables().start_place);
     logged_int(
         fx,
         "[car1.arcadeposition]",
@@ -466,7 +478,7 @@ fn copy_in(race: &Race, gfx: &Gfx, fx: &mut impl Effects) -> Result<(), Refused>
         let flags = shared.state.data().flags(car);
         race.car_blocks_mut().cars[car].parts_present = flags;
     }
-    shared.tables().start_place.set(results.figure_000);
+    shared.tables_mut().start_place = results.figure_000;
     race.car_blocks_mut().cars[0].mode2_place = results.figure_000;
 
     log_cars(race, fx);

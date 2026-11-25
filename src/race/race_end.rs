@@ -12,9 +12,9 @@ pub(super) fn setting_get(race: &Race, s: rc2k_core::race::replay::Setting) -> u
     let shared = &race.shared;
     use rc2k_core::race::replay::Setting::*;
     match s {
-        Seed => shared.tables().noise_seed.get(),
-        StartPlace => shared.tables().start_place.get(),
-        ArcadeCars => shared.tables().arcade_cars.get(),
+        Seed => shared.tables().noise_seed,
+        StartPlace => shared.tables().start_place,
+        ArcadeCars => shared.tables().arcade_cars,
         Stage => shared.vars.get().stage_number.get(),
         Mode => shared.vars.get().run_kind.get(),
         Players => shared.view.get().players.get(),
@@ -29,9 +29,9 @@ pub(super) fn setting_set(race: &Race, s: rc2k_core::race::replay::Setting, valu
     let shared = &race.shared;
     use rc2k_core::race::replay::Setting::*;
     match s {
-        Seed => shared.tables().noise_seed.set(value),
-        StartPlace => shared.tables().start_place.set(value),
-        ArcadeCars => shared.tables().arcade_cars.set(value),
+        Seed => shared.tables_mut().noise_seed = value,
+        StartPlace => shared.tables_mut().start_place = value,
+        ArcadeCars => shared.tables_mut().arcade_cars = value,
         Stage => shared.vars.get().stage_number.set(value),
         Mode => shared.vars.get().run_kind.set(value),
         Players => shared.view.get().players.set(value),
@@ -377,10 +377,7 @@ pub(super) fn run_race(o: crate::owners::Owners<'static>) -> Result<(), Refused>
     if race.shared.state.data().results.race_stage == 0
         && race.shared.state.data().settings.run_kind == 2
     {
-        race.shared
-            .tables()
-            .noise_seed
-            .set(race.shared.random.next_random());
+        race.shared.tables_mut().noise_seed = race.shared.random.next_random();
     }
     race.shared.switches.borrow_mut().editor_mode = 0u32;
     race.course.set_replay_mode(1u32);

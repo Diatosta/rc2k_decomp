@@ -63,7 +63,7 @@ pub struct RaceShared {
 /// What only the game's thread reaches among the shared stores (no drawing part and no other
 /// thread touches them).
 struct SharedMain {
-    tables: RaceTables,
+    tables: RefCell<RaceTables>,
     tyre_change: RefCell<TyreChange>,
     replay_file: ReplayFileBlock,
     replays: Replays,
@@ -95,7 +95,7 @@ impl RaceShared {
             every_car_heard: std::sync::atomic::AtomicBool::new(false),
             random: crate::math::next_random::Randoms::new(),
             main: GameThread::new(SharedMain {
-                tables: RaceTables::new(),
+                tables: RefCell::new(RaceTables::new()),
                 tyre_change: RefCell::new(TyreChange::new()),
                 replay_file: ReplayFileBlock::new(),
                 replays: Replays::new(),
@@ -178,7 +178,19 @@ impl RaceShared {
         self.main.get().run.borrow_mut()
     }
 
-    pub fn tables(&self) -> &RaceTables {
+    /// The start and tables work, read: no write borrow may be held.
+    pub fn tables(&self) -> Ref<'_, RaceTables> {
+        self.main.get().tables.borrow()
+    }
+
+    /// The start and tables work, to write: no other borrow may be held.
+    pub fn tables_mut(&self) -> RefMut<'_, RaceTables> {
+        self.main.get().tables.borrow_mut()
+    }
+
+    /// The start and tables work's cell, for the test registry.
+    #[cfg(test)]
+    pub fn tables_cell(&self) -> &RefCell<RaceTables> {
         &self.main.get().tables
     }
 

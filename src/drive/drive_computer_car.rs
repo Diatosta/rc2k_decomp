@@ -209,7 +209,7 @@ pub fn drive_computer_car(race: &Race, scene: &crate::scene::owner::Scene) -> Re
     if driver::eased(want) {
         w.driver_wanted_speed = int_toward_to_int(
             want as i32,
-            race.shared.tables().computer_ease_speed.get(),
+            race.shared.tables().computer_ease_speed,
             w.driver_start_blend,
         ) as u32;
     }

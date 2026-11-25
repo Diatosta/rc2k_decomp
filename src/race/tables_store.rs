@@ -1,109 +1,103 @@
 //! The start and tables work: the stage time factors, the arcade mode's tables by rally and stage
 //! (cars, places, car types and numbers), the cars data text read in place, the noise seed, the
 //! start and pace cars' values, the car kind order, and the camera's share and ground-turn
-//! variables. `#[repr(C)]`, laid over the race block bytes.
+//! variables, as plain values of one record the race's shared group holds.
 
-use crate::memory::cells::ZeroCells;
-use crate::memory::session::{PlainDword, PlainFloat};
-
-#[derive(rc2k_derive::ZeroCells)]
+#[derive(Clone, rc2k_derive::PlainRecord)]
 pub struct RaceTables {
     /// The factor by section for the last three record times (`menu::scale_stage_times`).
-    pub stage_time_factors_last: [PlainFloat; 6],
+    pub stage_time_factors_last: [f32; 6],
     /// The factor by section for the first record time (`menu::scale_stage_times`).
-    pub stage_time_factors_first: [PlainFloat; 6],
+    pub stage_time_factors_first: [f32; 6],
     /// The arcade cars count by rally (`race::set_up_mode_2_cars`).
-    pub arcade_cars_by_rally: [PlainDword; 6],
+    pub arcade_cars_by_rally: [u32; 6],
     /// The best place wanted by arcade stage (six stages); `race::set_up_mode_2_cars` copies
     /// the stage's entry to `best_place`.
-    pub arcade_best_place_by_stage: [PlainDword; 6],
+    pub arcade_best_place_by_stage: [u32; 6],
     /// The share a car gets on the last start place by arcade rally (six rallies);
     /// `race::set_up_mode_2_cars` copies the rally's entry to `start_share_last`.
-    pub start_share_last_by_rally: [PlainDword; 6],
+    pub start_share_last_by_rally: [u32; 6],
     /// The share on the first start place by arcade rally; copied to `start_share_first` by
     /// `race::set_up_mode_2_cars`.
-    pub start_share_first_by_rally: [PlainDword; 6],
+    pub start_share_first_by_rally: [u32; 6],
     /// The time percentage by difficulty level (`race::race_cars` prints it); 36 entries.
-    pub time_percentages: [PlainDword; 36],
+    pub time_percentages: [u32; 36],
     /// 0x17 floats by car kind (`race::race_cars`).
-    pub kind_time_factors: [PlainFloat; 23],
+    pub kind_time_factors: [f32; 23],
     /// `car_data_text` and the two bytes after it: the cars data text, 0x708 bytes, read
     /// in place (`race::read_stage_car_numbers`, `race::race_cars`).
-    pub car_data_text: [PlainDword; 450],
+    pub car_data_text: [u32; 450],
     /// The step of the start blend (`drive::start_blend`).
-    pub start_blend_step: PlainFloat,
+    pub start_blend_step: f32,
     /// Scale of the push apart of the pace cars (`drive::start_cars_behind`).
-    pub pace_push_scale: PlainFloat,
+    pub pace_push_scale: f32,
     /// The float 30.0, never written: the speed
     /// `drive::drive_computer_car` eases the computer's wanted speed toward (`int_toward_to_int`).
     /// It is also slot 0 of the cars-by-place table that runs on into `arcade_car_kinds`
     /// (`race::panel_neighbours` reads `[place]` and `[place + 1]`): only a place of 0 would read
     /// the 30.0 as a car (refused there).
-    pub computer_ease_speed: PlainDword,
+    pub computer_ease_speed: u32,
     /// Each car's type 1 .. 3, 89 rooms; also the cars by start
     /// (`race::set_up_mode_2_cars`, `drive::start_cars_behind`, `race::panel_neighbours`).
-    pub arcade_car_kinds: [PlainDword; 89],
+    pub arcade_car_kinds: [u32; 89],
     /// Read as the number at place -1 by `race::panel_neighbours`; `arcade_car_numbers`
     /// follows it.
-    pub number_before_first: PlainDword,
+    pub number_before_first: u32,
     /// Each car's number by start (`race::set_up_mode_2_cars`, `drive::start_cars_behind`,
     /// `drive::start_car_on_line`, `race::panel_neighbours`).
-    pub arcade_car_numbers: [PlainDword; 90],
+    pub arcade_car_numbers: [u32; 90],
     /// The noise seed (`race::set_up_mode_2_cars`, `race::race_end`, `race::credits_race`).
-    pub noise_seed: PlainDword,
+    pub noise_seed: u32,
     /// The start in use (`drive::start_car_on_line`, `drive::start_cars_behind`).
-    pub start_slot: PlainDword,
+    pub start_slot: u32,
     /// The share of the last start place (`lo` of
     /// `rc2k_core::drive::start_places::start_share`, which blends it to `start_share_first` by the
     /// start's place); set by `race::set_up_mode_2_cars`.
-    pub start_share_last: PlainFloat,
+    pub start_share_last: f32,
     /// The share of the first start place (`hi` of `start_share`); set by
     /// `race::set_up_mode_2_cars`.
-    pub start_share_first: PlainFloat,
+    pub start_share_first: f32,
     /// The start's share (`drive::start_car_on_line`).
-    pub start_share: PlainFloat,
+    pub start_share: f32,
     /// The start speed, loaded as a float (`drive::start_car_on_line`,
     /// `drive::start_cars_behind`).
-    pub start_speed: PlainFloat,
+    pub start_speed: f32,
     /// "NUM arcadecars", the starts count (`race::set_up_mode_2_cars`,
     /// `race::panel_neighbours`, `drive::start_cars_behind`).
-    pub arcade_cars: PlainDword,
+    pub arcade_cars: u32,
     /// Unused; it only keeps the layout.
-    pub reserved_b7c: PlainDword,
+    pub reserved_b7c: u32,
     /// "arc start pos (1-n)" (`race::set_up_mode_2_cars`, `race::settings_copy`,
     /// `race::race_shell`).
-    pub start_place: PlainDword,
+    pub start_place: u32,
     /// "bestpos" (`race::set_up_mode_2_cars`).
-    pub best_place: PlainDword,
+    pub best_place: u32,
     /// The first pace car's start (`drive::start_cars_behind`).
-    pub pace_start_a: PlainDword,
+    pub pace_start_a: u32,
     /// The second pace car's start (`drive::start_cars_behind`). Written with the three
     /// before it as a run.
-    pub pace_start_b: PlainDword,
+    pub pace_start_b: u32,
     /// The first pace car's distance (`drive::start_cars_behind`).
-    pub pace_distance_a: PlainDword,
+    pub pace_distance_a: u32,
     /// The second pace car's distance (`drive::start_cars_behind`).
-    pub pace_distance_b: PlainDword,
+    pub pace_distance_b: u32,
     /// The gap at which the lead has passed a pace car (`drive::start_cars_behind`).
-    pub pace_pass_gap: PlainDword,
+    pub pace_pass_gap: u32,
     /// The gap a pace car is moved by (`drive::start_cars_behind`).
-    pub pace_back_gap: PlainDword,
+    pub pace_back_gap: u32,
     /// The sum of the two gaps (`drive::start_cars_behind`).
-    pub pace_gap_sum: PlainDword,
+    pub pace_gap_sum: u32,
     /// The order of the car kinds, 0x22 entries (the last two overlap `view_share` and
     /// `camera_turn_step`); `race::index_of_kind` searches it.
-    pub kind_order: [PlainDword; 32],
+    pub kind_order: [u32; 32],
     /// The share of a view change done (`physics::ease_view_angles`, `ease_view_blend`,
     /// `physics::camera_view`).
-    pub view_share: PlainFloat,
+    pub view_share: f32,
     /// The camera's turn step, -1 or 0x4000000 and down (`physics::camera_avoid_ground`).
-    pub camera_turn_step: PlainDword,
+    pub camera_turn_step: u32,
     /// 0 / -1 flag set by the camera's ground check (`physics::camera_avoid_ground`).
-    pub camera_ground_flag: PlainDword,
+    pub camera_ground_flag: u32,
 }
-
-// SAFETY: every field is a cell over a plain integer (`session`'s cells and records of
-// them): any bit pattern is a valid value.
 
 /// The tables the start set-up and the panel read by an index that may run past the table
 /// (`RaceTables::dword_from`), numbered by their place among the fields from `arcade_cars_by_rally`
@@ -125,43 +119,75 @@ impl RaceTables {
     /// Dword `n` of the table `from`. `n` is not held to the table's end: reading goes on through
     /// the fields after the table in order, to the end of the record (`n` past that is refused).
     pub fn dword_from(&self, from: Listed, n: usize) -> Result<u32, crate::errors::BadInput> {
-        let fields: [&dyn crate::memory::session::Run; 34] = [
-            &self.arcade_cars_by_rally,
-            &self.arcade_best_place_by_stage,
-            &self.start_share_last_by_rally,
-            &self.start_share_first_by_rally,
-            &self.time_percentages,
-            &self.kind_time_factors,
-            &self.car_data_text,
-            &self.start_blend_step,
-            &self.pace_push_scale,
-            &self.computer_ease_speed,
-            &self.arcade_car_kinds,
-            &self.number_before_first,
-            &self.arcade_car_numbers,
-            &self.noise_seed,
-            &self.start_slot,
-            &self.start_share_last,
-            &self.start_share_first,
-            &self.start_share,
-            &self.start_speed,
-            &self.arcade_cars,
-            &self.reserved_b7c,
-            &self.start_place,
-            &self.best_place,
-            &self.pace_start_a,
-            &self.pace_start_b,
-            &self.pace_distance_a,
-            &self.pace_distance_b,
-            &self.pace_pass_gap,
-            &self.pace_back_gap,
-            &self.pace_gap_sum,
-            &self.kind_order,
-            &self.view_share,
-            &self.camera_turn_step,
-            &self.camera_ground_flag,
+        let fields: [Run<'_>; 34] = [
+            Run::Words(&self.arcade_cars_by_rally),
+            Run::Words(&self.arcade_best_place_by_stage),
+            Run::Words(&self.start_share_last_by_rally),
+            Run::Words(&self.start_share_first_by_rally),
+            Run::Words(&self.time_percentages),
+            Run::Floats(&self.kind_time_factors),
+            Run::Words(&self.car_data_text),
+            Run::Floats(std::slice::from_ref(&self.start_blend_step)),
+            Run::Floats(std::slice::from_ref(&self.pace_push_scale)),
+            Run::Words(std::slice::from_ref(&self.computer_ease_speed)),
+            Run::Words(&self.arcade_car_kinds),
+            Run::Words(std::slice::from_ref(&self.number_before_first)),
+            Run::Words(&self.arcade_car_numbers),
+            Run::Words(std::slice::from_ref(&self.noise_seed)),
+            Run::Words(std::slice::from_ref(&self.start_slot)),
+            Run::Floats(std::slice::from_ref(&self.start_share_last)),
+            Run::Floats(std::slice::from_ref(&self.start_share_first)),
+            Run::Floats(std::slice::from_ref(&self.start_share)),
+            Run::Floats(std::slice::from_ref(&self.start_speed)),
+            Run::Words(std::slice::from_ref(&self.arcade_cars)),
+            Run::Words(std::slice::from_ref(&self.reserved_b7c)),
+            Run::Words(std::slice::from_ref(&self.start_place)),
+            Run::Words(std::slice::from_ref(&self.best_place)),
+            Run::Words(std::slice::from_ref(&self.pace_start_a)),
+            Run::Words(std::slice::from_ref(&self.pace_start_b)),
+            Run::Words(std::slice::from_ref(&self.pace_distance_a)),
+            Run::Words(std::slice::from_ref(&self.pace_distance_b)),
+            Run::Words(std::slice::from_ref(&self.pace_pass_gap)),
+            Run::Words(std::slice::from_ref(&self.pace_back_gap)),
+            Run::Words(std::slice::from_ref(&self.pace_gap_sum)),
+            Run::Words(&self.kind_order),
+            Run::Floats(std::slice::from_ref(&self.view_share)),
+            Run::Words(std::slice::from_ref(&self.camera_turn_step)),
+            Run::Words(std::slice::from_ref(&self.camera_ground_flag)),
         ];
-        crate::memory::session::read_runs(&fields[from as usize..], n, "the race tables")
+        let mut n = n;
+        for run in &fields[from as usize..] {
+            if n < run.len() {
+                return Ok(run.word(n));
+            }
+            n -= run.len();
+        }
+        Err(crate::errors::BadInput(
+            "a read of the race tables past the end of the record",
+        ))
+    }
+}
+
+/// A run of the record's dwords, whole numbers or floats.
+enum Run<'a> {
+    Words(&'a [u32]),
+    Floats(&'a [f32]),
+}
+
+impl Run<'_> {
+    fn len(&self) -> usize {
+        match self {
+            Run::Words(w) => w.len(),
+            Run::Floats(f) => f.len(),
+        }
+    }
+
+    /// Dword `n` of the run, a float as its bits.
+    fn word(&self, n: usize) -> u32 {
+        match self {
+            Run::Words(w) => w[n],
+            Run::Floats(f) => f[n].to_bits(),
+        }
     }
 }
 
@@ -287,20 +313,42 @@ const KIND_ORDER: [u32; 32] = [
 impl RaceTables {
     pub const fn new() -> Self {
         Self {
-            stage_time_factors_last: PlainFloat::array(STAGE_TIME_FACTORS_LAST),
-            stage_time_factors_first: PlainFloat::array(STAGE_TIME_FACTORS_FIRST),
-            arcade_cars_by_rally: PlainDword::array(ARCADE_CARS_BY_RALLY),
-            arcade_best_place_by_stage: PlainDword::array(ARCADE_BEST_PLACE_BY_STAGE),
-            start_share_last_by_rally: PlainDword::array(START_SHARE_LAST_BY_RALLY),
-            start_share_first_by_rally: PlainDword::array(START_SHARE_FIRST_BY_RALLY),
-            time_percentages: PlainDword::array(TIME_PERCENTAGES),
-            kind_time_factors: PlainFloat::array(KIND_TIME_FACTORS),
-            car_data_text: PlainDword::array(CAR_DATA_TEXT),
-            start_blend_step: PlainFloat::new(-0.02),
-            pace_push_scale: PlainFloat::new(0.05),
-            computer_ease_speed: PlainDword::new(0x41F00000),
-            kind_order: PlainDword::array(KIND_ORDER),
-            ..ZeroCells::ZERO
+            stage_time_factors_last: STAGE_TIME_FACTORS_LAST,
+            stage_time_factors_first: STAGE_TIME_FACTORS_FIRST,
+            arcade_cars_by_rally: ARCADE_CARS_BY_RALLY,
+            arcade_best_place_by_stage: ARCADE_BEST_PLACE_BY_STAGE,
+            start_share_last_by_rally: START_SHARE_LAST_BY_RALLY,
+            start_share_first_by_rally: START_SHARE_FIRST_BY_RALLY,
+            time_percentages: TIME_PERCENTAGES,
+            kind_time_factors: KIND_TIME_FACTORS,
+            car_data_text: CAR_DATA_TEXT,
+            start_blend_step: -0.02,
+            pace_push_scale: 0.05,
+            computer_ease_speed: 0x41F00000,
+            arcade_car_kinds: [0; 89],
+            number_before_first: 0,
+            arcade_car_numbers: [0; 90],
+            noise_seed: 0,
+            start_slot: 0,
+            start_share_last: 0.0,
+            start_share_first: 0.0,
+            start_share: 0.0,
+            start_speed: 0.0,
+            arcade_cars: 0,
+            reserved_b7c: 0,
+            start_place: 0,
+            best_place: 0,
+            pace_start_a: 0,
+            pace_start_b: 0,
+            pace_distance_a: 0,
+            pace_distance_b: 0,
+            pace_pass_gap: 0,
+            pace_back_gap: 0,
+            pace_gap_sum: 0,
+            kind_order: KIND_ORDER,
+            view_share: 0.0,
+            camera_turn_step: 0,
+            camera_ground_flag: 0,
         }
     }
 }
@@ -318,7 +366,7 @@ mod run_on_tests {
             .stage_time_factors_last
             .iter()
             .chain(&tables.stage_time_factors_first)
-            .map(|f| f.get().to_bits())
+            .map(|f| f.to_bits())
             .chain((0..).map_while(|n| tables.dword_from(Listed::ArcadeCarsByRally, n).ok()))
             .collect();
         let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
@@ -334,19 +382,20 @@ mod run_on_tests {
     /// record is refused.
     #[test]
     fn dword_from_reads_the_tables_and_refuses_far_past_them() {
-        let t = Box::new(RaceTables::new());
-        let tables: [(Listed, &[PlainDword]); 4] = [
-            (Listed::ArcadeCarsByRally, &t.arcade_cars_by_rally),
-            (Listed::BestPlaceByStage, &t.arcade_best_place_by_stage),
-            (Listed::StartShareLastByRally, &t.start_share_last_by_rally),
-            (
-                Listed::StartShareFirstByRally,
-                &t.start_share_first_by_rally,
-            ),
-        ];
-        for (listed, table) in tables {
-            for (n, cell) in table.iter().enumerate() {
-                cell.set(0x8000 + n as u32);
+        let mut t = Box::new(RaceTables::new());
+        for n in 0..6 {
+            t.arcade_cars_by_rally[n] = 0x8000 + n as u32;
+            t.arcade_best_place_by_stage[n] = 0x8000 + n as u32;
+            t.start_share_last_by_rally[n] = 0x8000 + n as u32;
+            t.start_share_first_by_rally[n] = 0x8000 + n as u32;
+        }
+        for listed in [
+            Listed::ArcadeCarsByRally,
+            Listed::BestPlaceByStage,
+            Listed::StartShareLastByRally,
+            Listed::StartShareFirstByRally,
+        ] {
+            for n in 0..6 {
                 assert_eq!(t.dword_from(listed, n).ok(), Some(0x8000 + n as u32), "{n}");
             }
             assert!(t.dword_from(listed, 1 << 20).is_err());
@@ -356,9 +405,11 @@ mod run_on_tests {
     /// The kind order is read by index from its first entry.
     #[test]
     fn kind_order_reads_the_entries() {
-        let t = Box::new(RaceTables::new());
-        for (k, cell) in t.kind_order.iter().enumerate() {
-            cell.set(0x300 + k as u32);
+        let mut t = Box::new(RaceTables::new());
+        for (k, entry) in t.kind_order.iter_mut().enumerate() {
+            *entry = 0x300 + k as u32;
+        }
+        for k in 0..t.kind_order.len() {
             assert_eq!(
                 t.dword_from(Listed::KindOrder, k).ok(),
                 Some(0x300 + k as u32)

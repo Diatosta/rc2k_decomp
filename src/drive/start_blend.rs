@@ -27,7 +27,7 @@ fn blend_at(race: &Race, car: &mut Car, lead_checkpoint: u32, scratch: &mut u32)
         n = 100;
     }
     *scratch = n;
-    car.start_blend_share = x87::int_times(n as i32, &race.shared.tables().start_blend_step);
+    car.start_blend_share = x87::int_times(n as i32, race.shared.tables().start_blend_step);
     car.start_blend = bh::stf(
         bh::ld(car.start_share.to_bits())
             + bh::ld(car.start_blend_share.to_bits())

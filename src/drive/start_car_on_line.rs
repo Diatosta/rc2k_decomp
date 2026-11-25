@@ -31,7 +31,7 @@ pub fn start_car_on_line(
     distance: u32,
     scene: &crate::scene::owner::Scene,
 ) -> Result<(), Refused> {
-    let start = race.shared.tables().start_slot.get();
+    let start = race.shared.tables().start_slot;
     start_places::check_start(start)?;
     race.shared.car_mut().start_slot_value = car_number(&race.shared, start as usize)?;
     race.shared.car_mut().driver_kind = start_places::STARTED_MODE;
@@ -46,12 +46,12 @@ pub fn start_car_on_line(
     scene.line_and_shake_mut().line_fraction = checkpoint;
     let share = start_places::start_share(
         start as i32,
-        race.shared.tables().arcade_cars.get() as i32,
+        race.shared.tables().arcade_cars as i32,
         race.course.numbers.one.get(),
-        race.shared.tables().start_share_first.get(),
-        race.shared.tables().start_share_last.get(),
+        race.shared.tables().start_share_first,
+        race.shared.tables().start_share_last,
     );
-    race.shared.tables().start_share.set(share);
+    race.shared.tables_mut().start_share = share;
     race.shared.car_mut().start_share = share;
     crate::race::start_place::place_car_on_line(&race.shared, &race.course, scene)?;
     crate::race::car_starts::reset_car_motion(
@@ -60,7 +60,7 @@ pub fn start_car_on_line(
     )?;
     race.shared.car_mut().local_velocity[0] = 0.0;
     race.shared.car_mut().local_velocity[1] = 0.0;
-    race.shared.car_mut().local_velocity[2] = x87::loaded(&race.shared.tables().start_speed);
+    race.shared.car_mut().local_velocity[2] = x87::loaded(race.shared.tables().start_speed);
     let m = race.shared.car().crash_matrix;
     let out = rotate_point(
         &m,

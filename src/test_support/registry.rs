@@ -1006,6 +1006,10 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
             on_plain(o.race.physics.gear_cell()),
         ),
         listed!(
+            "owners.race.shared.tables",
+            on_plain(o.race.shared.tables_cell()),
+        ),
+        listed!(
             "owners.effects.masks.edge_settings.path",
             on_buffer(&o.race.effects.get().masks.edge_settings.path),
         ),

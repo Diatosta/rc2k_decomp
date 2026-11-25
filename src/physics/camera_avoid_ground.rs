@@ -86,17 +86,16 @@ fn turn_back(
     scene: &crate::scene::owner::Scene,
     car: &mut Car,
 ) -> Result<(), Refused> {
-    c.race_tables
-        .camera_turn_step
-        .set(camera_ground::FIRST_TURN_STEP);
+    c.shared.tables_mut().camera_turn_step = camera_ground::FIRST_TURN_STEP;
     loop {
         scene.draw_work_mut().camera_heading_saved = car.camera_heading;
         scene.draw_work_mut().camera_saved = car.camera_ground_faces;
         let mut stepped_back = false;
+        let turn_step = c.shared.tables().camera_turn_step;
         if let Some(step) = camera_ground::turn_step(
             scene.draw_work().camera_heading_kept,
             car.camera_heading,
-            c.race_tables.camera_turn_step.get(),
+            turn_step,
         ) {
             car.camera_heading = car.camera_heading.wrapping_add(step);
             place(
@@ -117,8 +116,9 @@ fn turn_back(
             car.camera_heading = scene.draw_work().camera_heading_saved;
             car.camera_ground_faces = scene.draw_work().camera_saved;
         }
-        let (next, last) = camera_ground::next_turn_step(c.race_tables.camera_turn_step.get());
-        c.race_tables.camera_turn_step.set(next);
+        let turn_step = c.shared.tables().camera_turn_step;
+        let (next, last) = camera_ground::next_turn_step(turn_step);
+        c.shared.tables_mut().camera_turn_step = next;
         if last {
             return Ok(());
         }
@@ -134,8 +134,11 @@ pub fn steps(
     car: &mut Car,
 ) -> Result<(), Refused> {
     crate::physics::ease_view_turn::ease_view_turn(&mut c.camera.borrow_mut(), c.step_first, car);
-    c.race_tables.camera_ground_flag.set(0);
-    c.race_tables.camera_turn_step.set(u32::MAX);
+    {
+        let mut tables = c.shared.tables_mut();
+        tables.camera_ground_flag = 0;
+        tables.camera_turn_step = u32::MAX;
+    }
     scene.draw_work_mut().camera_heading_kept = car.camera_heading;
     place(
         c.camera,
@@ -176,7 +179,7 @@ pub fn steps(
         }
     }
     // Clear of the ground by the pitch.
-    c.race_tables.camera_ground_flag.set(u32::MAX);
+    c.shared.tables_mut().camera_ground_flag = u32::MAX;
     place(
         c.camera,
         c.lights_data,

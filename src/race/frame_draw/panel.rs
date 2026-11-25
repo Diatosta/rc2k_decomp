@@ -585,7 +585,7 @@ pub fn panel_neighbours(race: &Race) -> Result<(), Refused> {
     frame.panel.borrow_mut().view_a.time = a.time_left.get().wrapping_mul(10);
     use rc2k_core::race::frame::neighbour_number;
     let number = behind.car_kind.get();
-    let back = neighbour_number(place == shared.tables().arcade_cars.get(), number);
+    let back = neighbour_number(place == shared.tables().arcade_cars, number);
     frame.panel.borrow_mut().view_a.back = back;
     let number_behind = on(Listed::ArcadeCarNumbers, place)?;
     car_label(&mut frame.overlay_mut().label_behind, number_behind, back);

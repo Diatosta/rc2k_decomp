@@ -210,7 +210,7 @@ pub(super) fn store_results_by_mode(race: &Race) {
                 data.results.figure_000 = place;
                 data.results.results[0].time = stage_time;
             }
-            shared.tables().start_place.set(place);
+            shared.tables_mut().start_place = place;
         }
         0 => {
             let total = physics.split_tables().stage_car_total;

@@ -154,7 +154,7 @@ fn test_course(o: Owners<'static>) -> Result<(), Refused> {
     let race = o.race;
     round_a_race(o, || {
         race.course.set_replay_mode(1);
-        race.shared.tables().noise_seed.set(0x1234_5678);
+        race.shared.tables_mut().noise_seed = 0x1234_5678;
         race.physics.split_tables_mut().arcade_kind = 2;
         race.shared.switches.borrow_mut().editor_mode = 0;
         // Free play leaves the car where it was: on another course, or with no race

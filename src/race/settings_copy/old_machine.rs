@@ -562,10 +562,7 @@ static HEAD_IN: [Step<StepOperand>; 21] = [
 static FLAGS_IN: [Step<StepOperand>; 4] = [
     Copy(car!(0, parts_present), var!(@state results.flags_current)),
     Copy(car!(1, parts_present), var!(@state results.flags_first)),
-    Copy(
-        var!(@race shared.tables().start_place),
-        var!(@state results.figure_000),
-    ),
+    Copy(var!(@tables start_place), var!(@state results.figure_000)),
     Copy(car!(0, mode2_place), var!(@state results.figure_000)),
 ];
 
@@ -578,7 +575,7 @@ static TAIL_IN: [Step<StepOperand>; 15] = [
     Load(var!(@state results.results[1].result)),
     Store(car!(1, stop_state)),
     Text(c"[arcadestartposition]", false),
-    Value(var!(@race shared.tables().start_place), Kind::Int),
+    Value(var!(@tables start_place), Kind::Int),
     Text(c"[car1.arcadeposition]", false),
     Value(car!(0, mode2_place), Kind::Int),
     Text(c"[onerace.car1arcadeposition]", false),
@@ -592,7 +589,7 @@ static TAIL_IN: [Step<StepOperand>; 15] = [
 /// The arcade positions logged at the end of the copy back.
 static TAIL_OUT: [Step<StepOperand>; 6] = [
     Text(c"[arcadestartposition]", false),
-    Value(var!(@race shared.tables().start_place), Kind::Int),
+    Value(var!(@tables start_place), Kind::Int),
     Text(c"[car1.arcadeposition]", false),
     Value(car!(0, mode2_place), Kind::Int),
     Text(c"[onerace.car1arcadeposition]", false),

@@ -6,7 +6,7 @@
 //! steps `share_done` and `record` run on plain floats (`rc2k_core::physics::camera_view`). The
 //! names of the variables (mode, place, turns, a view's figures) are a reading.
 
-use crate::math::cell_x87::CellX87;
+use crate::math::cell_x87::PlainX87;
 use crate::math::x87_float::int;
 use crate::memory::session::DrawArc;
 use crate::physics::car_store::Car;
@@ -47,7 +47,7 @@ fn x87_1(shared: &RaceShared, done: u32, change_time: u32) {
     let t0 = int(done as i32);
     let t1 = int(change_time as i32);
     let t2 = t0 / t1;
-    shared.tables().view_share.st(t2);
+    shared.tables_mut().view_share.st(t2);
 }
 
 #[cfg(test)]

@@ -601,8 +601,6 @@ fn work_field(path: &str) -> Option<WorkBits> {
     }
 }
 
-/// The start and tables work (not walked by path: its one place here is `view_share`).
-const TABLES: &str = "owners.race.shared.tables";
 /// The race's work variables (a plain record, not walked): its one place here is `patch_factors[1]`.
 const WORK: &str = "owners.race.shared.work";
 
@@ -874,10 +872,6 @@ fn store_bytes(name: &str, path: &str) -> Option<Vec<u8>> {
         let word = tables.word_mut(path)?;
         return Some(word.bits().to_le_bytes().to_vec());
     }
-    if name == TABLES && path == ".view_share" {
-        let share = super::own::race().shared.tables().view_share.get();
-        return Some(share.to_bits().to_le_bytes().to_vec());
-    }
     if name == VIEW {
         let (get, _) = view_field(path)?;
         return Some(
@@ -1033,14 +1027,6 @@ fn set_store_bytes(name: &str, path: &str, bytes: &[u8]) -> bool {
             return false;
         };
         slot.set_bits(u32::from_le_bytes(word));
-        return true;
-    }
-    if name == TABLES && path == ".view_share" {
-        let Ok(word) = <[u8; 4]>::try_from(bytes) else {
-            return false;
-        };
-        let share = &super::own::race().shared.tables().view_share;
-        share.set(f32::from_bits(u32::from_le_bytes(word)));
         return true;
     }
     if name == VIEW {
