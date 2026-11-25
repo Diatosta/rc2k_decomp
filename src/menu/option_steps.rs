@@ -85,7 +85,7 @@ pub(super) fn step_texture_setting(
 ) {
     let v = rc2k_core::menu::steps::texture(options.read().car_detail, up);
     options.write().car_detail = v;
-    race.shared.state.settings.car_detail.set(v);
+    race.shared.state.data_mut().settings.car_detail = v;
 }
 
 /// Which start-section number a pick steps, in the flow's plain values.

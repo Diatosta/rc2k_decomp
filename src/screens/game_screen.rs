@@ -5,7 +5,6 @@
 use crate::errors::{BadInput, Refused};
 use crate::gfx::blit_glyph::BlitCall;
 use crate::gfx::typefaces::FontRef;
-use crate::memory::session::DwordLike;
 use crate::menu::owner::Menus;
 use crate::owners::Owners;
 use crate::race::owner::Race;
@@ -42,8 +41,8 @@ impl GameFont for MenuFont {
 /// A family's work variable: the game state it reports to, if any.
 /// Where a screen keeps a value for the next screen to read.
 enum Slot {
-    /// A cell of a store.
-    Cell(&'static dyn DwordLike),
+    /// The race settings' stage word.
+    Stage,
     /// The drawing work's `button_x`.
     ButtonX,
     /// The drawing work's `button_y`.
@@ -60,12 +59,6 @@ enum Slot {
     Score,
     /// The place `n` of the players' order in the results (`results.order`).
     Order(usize),
-}
-
-impl<T: DwordLike> From<&'static T> for Slot {
-    fn from(cell: &'static T) -> Slot {
-        Slot::Cell(cell)
-    }
 }
 
 trait GameWork: Copy {
@@ -608,7 +601,7 @@ impl<F: GameFont, W: GameWork, T: GameText> Screen for GameScreen<'_, F, W, T> {
 
     fn keep(&mut self, work: W, value: u32) {
         match work.cell(self.menus, self.owners.race) {
-            Some(Slot::Cell(cell)) => cell.set(value),
+            Some(Slot::Stage) => self.owners.race.shared.state.data_mut().settings.stage = value,
             Some(Slot::ButtonX) => self.menus.screens.draw_work.write().button_x = value,
             Some(Slot::ButtonY) => self.menus.screens.draw_work.write().button_y = value,
             Some(Slot::ChampRow) => self.menus.screens.loop_flags.write().champ_row = value,
@@ -667,10 +660,10 @@ impl GameFont for rc2k_core::screens::stage_panel::Font {
 }
 
 impl GameWork for rc2k_core::screens::stage_panel::Work {
-    fn cell(self, _menus: &'static Menus, race: &'static Race) -> Option<Slot> {
+    fn cell(self, _menus: &'static Menus, _race: &'static Race) -> Option<Slot> {
         use rc2k_core::screens::stage_panel::Work as W;
         match self {
-            W::Entry34 => Some((&race.shared.state.settings.stage).into()),
+            W::Entry34 => Some(Slot::Stage),
         }
     }
 }

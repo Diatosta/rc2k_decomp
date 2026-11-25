@@ -412,7 +412,7 @@ pub fn graham_to_shaun() -> Vec<Step<StepOperand>> {
         }
         b.push(Copy(
             CarCell(car, |c| (&mut c.gear_ratio_setting).into()),
-            settings(|r| &r.gear_ratio),
+            settings(|r| &mut r.gear_ratio),
         ));
     }
     // The first car's brake balance is turned round: 0x100 less itself.
@@ -426,17 +426,17 @@ pub fn graham_to_shaun() -> Vec<Step<StepOperand>> {
     for car in 0..2 {
         b.push(Copy(
             CarCell(car, |c| (&mut c.start_slot_value).into()),
-            Setting(car, |r| &r.race_number),
+            Setting(car, |r| &mut r.race_number),
         ));
     }
     for car in 0..2 {
-        b.push(Load(Setting(car, |r| &r.view)));
+        b.push(Load(Setting(car, |r| &mut r.view)));
         b.push(Store(CarCell(car, |c| (&mut c.camera_view).into())));
         b.push(Store(CarCell(car, |c| (&mut c.camera_blend_view).into())));
     }
     let hud_bits = [
-        var!(@race shared.state.results.hud_bits_current),
-        var!(@race shared.state.results.hud_bits_first),
+        var!(@state results.hud_bits_current),
+        var!(@state results.hud_bits_first),
     ];
     b.push(Text(c"[onerace.car1overbits]", false));
     b.push(Value(hud_bits[0], Kind::Int));
@@ -477,48 +477,48 @@ pub fn graham_to_shaun() -> Vec<Step<StepOperand>> {
 static HEAD_IN: [Step<StepOperand>; 21] = [
     Copy(
         var!(@race shared.vars.get().no_replay),
-        var!(@race shared.state.settings.no_replay),
+        var!(@state settings.no_replay),
     ),
     Copy(
         var!(@race shared.vars.get().rivals),
-        var!(@race shared.state.settings.rivals),
+        var!(@state settings.rivals),
     ),
     Copy(
         var!(@race shared.vars.get().race_car_kinds[0]),
-        var!(@race shared.state.settings.car_kind_current),
+        var!(@state settings.car_kind_current),
     ),
     Copy(
         var!(@race shared.vars.get().race_car_kinds[1]),
-        var!(@race shared.state.settings.car_kind_first),
+        var!(@state settings.car_kind_first),
     ),
     Copy(
         var!(@race shared.view.get().players),
-        var!(@race shared.state.settings.race_mode),
+        var!(@state settings.race_mode),
     ),
     Copy(
         var!(@race shared.vars.get().split),
-        var!(@race shared.state.settings.kept),
+        var!(@state settings.kept),
     ),
     Copy(
         var!(@race shared.vars.get().stage_number),
-        var!(@race shared.state.settings.stage),
+        var!(@state settings.stage),
     ),
     Copy(
         var!(@race shared.vars.get().direction),
-        var!(@race shared.state.settings.direction),
+        var!(@state settings.direction),
     ),
     Copy(
         var!(@race shared.vars.get().race_level),
-        var!(@race shared.state.results.race_level),
+        var!(@state results.race_level),
     ),
     Copy(
         var!(@race shared.vars.get().race_stage),
-        var!(@race shared.state.results.race_stage),
+        var!(@state results.race_stage),
     ),
     Dec(var!(@race shared.vars.get().race_stage)),
     Copy(
         var!(@race shared.vars.get().run_kind),
-        var!(@race shared.state.settings.run_kind),
+        var!(@state settings.run_kind),
     ),
     Copy(
         var!(@race shared.view.get().race_cars),
@@ -526,11 +526,11 @@ static HEAD_IN: [Step<StepOperand>; 21] = [
     ),
     Copy(
         var!(@race shared.vars.get().car_tyres[0]),
-        var!(@race shared.state.settings.cars[0].tyre),
+        var!(@state settings.cars[0].tyre),
     ),
     Copy(
         var!(@race shared.vars.get().car_tyres[1]),
-        var!(@race shared.state.settings.cars[1].tyre),
+        var!(@state settings.cars[1].tyre),
     ),
     Copy(
         var!(@race shared.vars.get().mip_setting),
@@ -538,60 +538,51 @@ static HEAD_IN: [Step<StepOperand>; 21] = [
     ),
     Copy(
         var!(@race shared.vars.get().settings_words[0]),
-        var!(@race shared.state.settings.lens_flare),
+        var!(@state settings.lens_flare),
     ),
     Copy(
         var!(@race shared.vars.get().settings_words[1]),
-        var!(@race shared.state.settings.reflections),
+        var!(@state settings.reflections),
     ),
     Copy(
         var!(@race shared.vars.get().settings_words[2]),
-        var!(@race shared.state.settings.car_shadows),
+        var!(@state settings.car_shadows),
     ),
     Copy(
         var!(@race shared.vars.get().settings_words[3]),
-        var!(@race shared.state.settings.car_detail),
+        var!(@state settings.car_detail),
     ),
     Copy(
         var!(@race shared.vars.get().settings_words[4]),
-        var!(@race shared.state.settings.headlights),
+        var!(@state settings.headlights),
     ),
 ];
 
 /// The cars' part flags and the arcade start place into the results.
 static FLAGS_IN: [Step<StepOperand>; 4] = [
-    Copy(
-        car!(0, parts_present),
-        var!(@race shared.state.results.flags_current),
-    ),
-    Copy(
-        car!(1, parts_present),
-        var!(@race shared.state.results.flags_first),
-    ),
+    Copy(car!(0, parts_present), var!(@state results.flags_current)),
+    Copy(car!(1, parts_present), var!(@state results.flags_first)),
     Copy(
         var!(@race shared.tables().start_place),
-        var!(@race shared.state.results.figure_000),
+        var!(@state results.figure_000),
     ),
-    Copy(
-        car!(0, mode2_place),
-        var!(@race shared.state.results.figure_000),
-    ),
+    Copy(car!(0, mode2_place), var!(@state results.figure_000)),
 ];
 
 /// The end of the copy: the players' absences cleared, the results into the cars' stop states, the
 /// arcade positions logged, the league table copied.
 static TAIL_IN: [Step<StepOperand>; 15] = [
     Call(routine(Routine::ClearPlayerAbsences)),
-    Load(var!(@race shared.state.results.results[0].result)),
+    Load(var!(@state results.results[0].result)),
     Store(car!(0, stop_state)),
-    Load(var!(@race shared.state.results.results[1].result)),
+    Load(var!(@state results.results[1].result)),
     Store(car!(1, stop_state)),
     Text(c"[arcadestartposition]", false),
     Value(var!(@race shared.tables().start_place), Kind::Int),
     Text(c"[car1.arcadeposition]", false),
     Value(car!(0, mode2_place), Kind::Int),
     Text(c"[onerace.car1arcadeposition]", false),
-    Value(var!(@race shared.state.results.figure_000), Kind::Int),
+    Value(var!(@state results.figure_000), Kind::Int),
     Call(routine(Routine::CopyLeagueTable)),
     Text(c"COPY GRAHAM TO SHAUN", true),
     Text(c"-------------------------------------", true),
@@ -605,7 +596,7 @@ static TAIL_OUT: [Step<StepOperand>; 6] = [
     Text(c"[car1.arcadeposition]", false),
     Value(car!(0, mode2_place), Kind::Int),
     Text(c"[onerace.car1arcadeposition]", false),
-    Value(var!(@race shared.state.results.figure_000), Kind::Int),
+    Value(var!(@state results.figure_000), Kind::Int),
 ];
 
 /// The steps of `copy_settings_out` (the race's settings back to the front end's); skipped while
@@ -621,11 +612,11 @@ pub fn shaun_to_graham() -> Vec<Step<StepOperand>> {
         0,
     ));
     b.push(Copy(
-        var!(@race shared.state.results.hud_bits_current),
+        var!(@state results.hud_bits_current),
         CarCell(0, |c| (&mut c.option_bits).into()),
     ));
     b.push(Copy(
-        var!(@race shared.state.results.hud_bits_first),
+        var!(@state results.hud_bits_first),
         CarCell(1, |c| (&mut c.option_bits).into()),
     ));
     for car in 0..2 {
@@ -640,9 +631,9 @@ pub fn shaun_to_graham() -> Vec<Step<StepOperand>> {
     for car in 0..2 {
         b.push(Load(CarCell(car, |c| (&mut c.stop_state).into())));
         b.push(Store(if car == 0 {
-            var!(@race shared.state.results.results[0].result)
+            var!(@state results.results[0].result)
         } else {
-            var!(@race shared.state.results.results[1].result)
+            var!(@state results.results[1].result)
         }));
     }
     for car in 0..2 {
@@ -652,11 +643,11 @@ pub fn shaun_to_graham() -> Vec<Step<StepOperand>> {
         ));
     }
     b.push(Copy(
-        var!(@race shared.state.results.flags_current),
+        var!(@state results.flags_current),
         CarCell(0, |c| (&mut c.parts_present).into()),
     ));
     b.push(Copy(
-        var!(@race shared.state.results.flags_first),
+        var!(@state results.flags_first),
         CarCell(1, |c| (&mut c.parts_present).into()),
     ));
     b.car_logs();

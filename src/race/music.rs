@@ -6,7 +6,7 @@ use crate::race::owner_shared::RaceShared;
 
 pub(super) fn game_music(shared: &RaceShared, o: crate::owners::Owners<'static>) {
     // Logic in `rc2k_core::race::music::race_tune`.
-    let second: u32 = shared.state.results.finished.get();
+    let second: u32 = shared.state.data().results.finished;
     crate::sound::senders::play_tune(o, rc2k_core::race::music::race_tune(second));
 }
 

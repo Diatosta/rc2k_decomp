@@ -5,9 +5,9 @@
 //! `e:\rally5\bin` file.
 
 use crate::errors::Refused;
-use crate::memory::session::DwordLike;
 use crate::owners::Owners;
 use crate::race::owner::Race;
+use crate::race::state_store::{Word, state_word};
 use crate::scene::owner::Scene;
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
@@ -107,20 +107,19 @@ fn round_a_race(
     // with no engine heard); the menus' own put back after.
     let s = &SETTINGS;
     let car = s.car.load(Relaxed);
-    let settings = &shared.state.settings;
-    let menus: [(&dyn DwordLike, u32); 6] = [
-        (&settings.car_kind_current, car),
-        (&settings.car_kind_first, (car + 1) % 0x17),
-        (&settings.run_kind, s.mode.load(Relaxed)),
-        (&settings.race_mode, s.screens.load(Relaxed) + 1),
-        (&settings.cars[0].codriver_sex, 0),
-        (&settings.cars[1].codriver_sex, 1),
+    let menus: [(Word, u32); 6] = [
+        (state_word!(settings.car_kind_current), car),
+        (state_word!(settings.car_kind_first), (car + 1) % 0x17),
+        (state_word!(settings.run_kind), s.mode.load(Relaxed)),
+        (state_word!(settings.race_mode), s.screens.load(Relaxed) + 1),
+        (state_word!(settings.cars[0].codriver_sex), 0),
+        (state_word!(settings.cars[1].codriver_sex), 1),
     ];
-    let kept = menus.map(|(cell, _)| cell.get());
+    let kept = menus.map(|(word, _)| shared.state.word(word));
     // The player's HUD, keys and set-up, before the tab's own over them.
     crate::race::single_rally::player_settings_in(o.menus, o.race)?;
-    for (cell, v) in menus {
-        cell.set(v);
+    for (word, v) in menus {
+        shared.state.set_word(word, v);
     }
     use crate::race::single_rally::{Call, step};
     use crate::race::{race_end, race_shell, stage_free};
@@ -144,8 +143,8 @@ fn round_a_race(
     step(o, Call::SetUpFrontEndScene)?;
     step(o, Call::SetUpEngine)?;
     step(o, Call::TakeKey)?;
-    for ((cell, _), v) in menus.into_iter().zip(kept) {
-        cell.set(v);
+    for ((word, _), v) in menus.into_iter().zip(kept) {
+        shared.state.set_word(word, v);
     }
     Ok(())
 }
@@ -186,14 +185,15 @@ fn finish_sequence(o: Owners<'static>) -> Result<(), Refused> {
         let s = &SETTINGS;
         let car = s.car.load(Relaxed);
         race.course.set_replay_mode(1);
-        let results = &race.shared.state.results;
         race.replay.finish_mut().no_place = 1;
-        results
-            .stage_index
-            .set(s.course.load(Relaxed).saturating_sub(1).min(5));
-        results.finish_kind.set(car);
-        results.finish_player.set(0x45);
-        results.finished.set(car & 1);
+        {
+            let mut data = race.shared.state.data_mut();
+            let results = &mut data.results;
+            results.stage_index = s.course.load(Relaxed).saturating_sub(1).min(5);
+            results.finish_kind = car;
+            results.finish_player = 0x45;
+            results.finished = car & 1;
+        }
         let result = crate::drive::finish_race::finish_race(race, o);
         race.replay.finish_mut().no_place = 0;
         result

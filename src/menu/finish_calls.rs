@@ -1,9 +1,8 @@
 use crate::errors::Fault;
 use crate::errors::{BadInput, Refused};
-use crate::memory::session::DwordLike;
 use crate::menu::owner::Menus;
 use crate::owners::Owners;
-use crate::race::owner::Race;
+use crate::race::state_store::{Word, state_word};
 use rc2k_core::menu::finish::{self, Racer, Step, Var};
 
 /// The game for `rc2k_core::menu::finish`: the variables, the finders and the steps. `racer` is
@@ -59,16 +58,16 @@ impl Game<'_> {
     }
 }
 
-/// The variables that are in static cells.
-fn cell(race: &Race, v: Var) -> Option<&dyn DwordLike> {
+/// The variables that are words of the race's state.
+fn word(v: Var) -> Option<Word> {
     Some(match v {
-        Var::On => &race.shared.state.results.finished,
-        Var::Kept => &race.shared.state.settings.kept,
-        Var::Leader => &race.shared.state.settings.a8_game,
-        Var::SetUpCar => &race.shared.state.results.finish_player,
-        Var::SetUpDriver => &race.shared.state.results.finish_kind,
-        Var::SetUpDriver2 => &race.shared.state.settings.car_kind_current,
-        Var::SetUpSection => &race.shared.state.results.stage_index,
+        Var::On => state_word!(results.finished),
+        Var::Kept => state_word!(settings.kept),
+        Var::Leader => state_word!(settings.a8_game),
+        Var::SetUpCar => state_word!(results.finish_player),
+        Var::SetUpDriver => state_word!(results.finish_kind),
+        Var::SetUpDriver2 => state_word!(settings.car_kind_current),
+        Var::SetUpSection => state_word!(results.stage_index),
         _ => return None,
     })
 }
@@ -82,8 +81,8 @@ impl finish::Finish for Game<'_> {
             Var::RacerNumber | Var::RacerCar => self.racer_get(v),
             Var::Section => menus.screens.event.read().section,
             Var::EventMode => menus.play.champ_view.read().event_mode,
-            _ => match cell(self.owners.race, v) {
-                Some(cell) => cell.get(),
+            _ => match word(v) {
+                Some(word) => self.owners.race.shared.state.word(word),
                 None => unreachable!("the racer's fields are not at an address"),
             },
         }
@@ -95,8 +94,8 @@ impl finish::Finish for Game<'_> {
             Var::RacerNumber | Var::RacerCar => self.fault.ok(Err(RACER_SET)),
             Var::Section => menus.screens.event.write().section = value,
             Var::EventMode => menus.play.champ_view.write().event_mode = value,
-            _ => match cell(self.owners.race, v) {
-                Some(cell) => cell.set(value),
+            _ => match word(v) {
+                Some(word) => self.owners.race.shared.state.set_word(word, value),
                 None => unreachable!("the racer's fields are not at an address"),
             },
         }

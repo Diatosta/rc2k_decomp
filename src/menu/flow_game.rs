@@ -3,7 +3,6 @@
 //! list handed on to the car choice.
 
 use crate::errors::{BadInput, FatalError, Fault, Refused};
-use crate::memory::session::DwordLike;
 use crate::menu::event_flow::*;
 use crate::menu::event_store::EventWord;
 use crate::menu::lists_store::CarList;
@@ -11,7 +10,6 @@ use crate::menu::owner::Menus;
 use crate::menu::screen_id::ScreenId;
 use crate::menu::screen_loop::{Entry, run_screen};
 use crate::menu::standings::Which;
-use crate::race::owner::Race;
 use crate::records::stages_store::RecordRef;
 use rc2k_core::menu::flow::{self, Picture, Var};
 use rc2k_core::menu::leaving::Switch;
@@ -138,9 +136,9 @@ impl PlainField {
 }
 
 /// Where a variable is.
-enum Place<'a> {
-    /// A variable of the front end's or the physics block's.
-    Cell(&'a dyn DwordLike),
+enum Place {
+    /// The race result word of car `k` (the race state's).
+    RaceResult(usize),
     /// A field of a store of plain values.
     Plain(PlainField),
     /// Player n's field.
@@ -151,8 +149,7 @@ enum Place<'a> {
     Refused(&'static str),
 }
 
-fn place(race: &Race, v: Var) -> Place<'_> {
-    use Place::Cell;
+fn place(v: Var) -> Place {
     match v {
         Var::Answer => Place::Plain(PlainField::Answer),
         Var::PlayerCount => Place::Plain(PlainField::Event(EventWord::PlayerCount)),
@@ -163,9 +160,9 @@ fn place(race: &Race, v: Var) -> Place<'_> {
         Var::Round => Place::Plain(PlainField::Round),
         Var::Qualifies => Place::Plain(PlainField::Event(EventWord::TrialQualifies)),
         Var::ServiceDue => Place::Plain(PlainField::Event(EventWord::ServiceDue)),
-        Var::RaceResult => Cell(&race.shared.state.results.results[0].result),
-        Var::RaceResult2 => Cell(&race.shared.state.results.results[1].result),
-        Var::RaceResultOf(k) => Cell(&race.shared.state.result(k as usize).result),
+        Var::RaceResult => Place::RaceResult(0),
+        Var::RaceResult2 => Place::RaceResult(1),
+        Var::RaceResultOf(k) => Place::RaceResult(k as usize),
         Var::CarListKind => Place::Plain(PlainField::CarListKind),
         Var::Cheats => Place::Plain(PlainField::Cheats),
         // The eight cleared figures are the four totals before the stage, then the four totals.
@@ -212,8 +209,8 @@ impl flow::Game for Game<'_> {
     type Error = Refused;
 
     fn get(&mut self, v: Var) -> u32 {
-        match place(self.owners.race, v) {
-            Place::Cell(cell) => cell.get(),
+        match place(v) {
+            Place::RaceResult(k) => self.owners.race.shared.state.data().result(k).result,
             Place::Plain(field) => field.get(self.menus),
             Place::Player(n, field) => *field.of(&mut player(self.menus, n).get()),
             Place::Refused(why) => {
@@ -228,8 +225,16 @@ impl flow::Game for Game<'_> {
     }
 
     fn set(&mut self, v: Var, value: u32) {
-        match place(self.owners.race, v) {
-            Place::Cell(cell) => cell.set(value),
+        match place(v) {
+            Place::RaceResult(k) => {
+                self.owners
+                    .race
+                    .shared
+                    .state
+                    .data_mut()
+                    .result_mut(k)
+                    .result = value;
+            }
             Place::Plain(field) => field.set(self.menus, value),
             Place::Player(n, field) => player(self.menus, n).update(|q| *field.of(q) = value),
             Place::Refused(why) => {
@@ -560,7 +565,6 @@ mod tests {
     fn the_cleared_figures_are_the_totals_before_the_stage_then_the_totals() {
         let _lock = crate::test_support::test_lock();
         let menus = crate::test_support::own::menus();
-        let race = crate::test_support::own::race();
         let figures = || -> Vec<(u32, u32)> {
             let results = menus.play.results.read();
             results
@@ -571,7 +575,7 @@ mod tests {
         };
         let kept = menus.play.results.read().players;
         for k in 0..8u32 {
-            match place(race, Var::Cleared(k)) {
+            match place(Var::Cleared(k)) {
                 Place::Plain(field) => field.set(menus, 0x100 + k),
                 _ => panic!("cleared figure {k} is not a plain field"),
             }
@@ -587,6 +591,6 @@ mod tests {
                 (0x103, 0x107)
             ]
         );
-        assert!(matches!(place(race, Var::Cleared(8)), Place::Refused(_)));
+        assert!(matches!(place(Var::Cleared(8)), Place::Refused(_)));
     }
 }

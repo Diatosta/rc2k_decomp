@@ -85,7 +85,7 @@ pub fn copy_league_table(
     use rc2k_core::race::results::league;
     {
         // The standings summary (`settings.rivals` 1 while it is there).
-        if race.shared.state.settings.rivals.get() == 0 {
+        if race.shared.state.data().settings.rivals == 0 {
             return Ok(());
         }
         let rows = tables.summary.with(|t| t.rows.map(|r| r.dwords()))?;
@@ -196,52 +196,46 @@ pub(super) fn store_results_by_mode(race: &Race) {
     use rc2k_core::race::cars::margin;
     match shared.vars.get().run_kind.get() {
         2 => {
-            shared
-                .state
-                .results
-                .figure_ffc
-                .set(race.car_blocks().cars[0].time_left);
-            let v = race.car_blocks().cars[0].mode2_place;
-            shared.state.results.figure_000.set(v);
-            shared.tables().start_place.set(v);
-            shared.state.results.results[0]
-                .time
-                .set(race.car_blocks().cars[0].stage_time);
+            let (time_left, place, stage_time) = {
+                let cars = race.car_blocks();
+                (
+                    cars.cars[0].time_left,
+                    cars.cars[0].mode2_place,
+                    cars.cars[0].stage_time,
+                )
+            };
+            {
+                let mut data = shared.state.data_mut();
+                data.results.figure_ffc = time_left;
+                data.results.figure_000 = place;
+                data.results.results[0].time = stage_time;
+            }
+            shared.tables().start_place.set(place);
         }
         0 => {
-            shared.state.results.results[0]
-                .time
-                .set(race.car_blocks().cars[0].stage_time);
-            shared.state.results.results[1]
-                .time
-                .set(race.car_blocks().cars[1].stage_time);
             let total = physics.split_tables().stage_car_total;
-            shared.state.results.results[0]
-                .word
-                .set(margin(total, race.car_blocks().cars[0].stage_time));
-            shared.state.results.results[1]
-                .word
-                .set(margin(total, race.car_blocks().cars[1].stage_time));
+            let times: [u32; 4] = std::array::from_fn(|k| race.car_blocks().cars[k].stage_time);
+            let mut data = shared.state.data_mut();
+            data.results.results[0].time = times[0];
+            data.results.results[1].time = times[1];
+            data.results.results[0].word = margin(total, times[0]);
+            data.results.results[1].word = margin(total, times[1]);
             // The third and fourth players of a larger split screen.
-            for k in 2..(shared.view.get().players.get() as usize).min(4) {
-                let time = race.car_blocks().cars[k].stage_time;
-                shared.state.result(k).time.set(time);
-                shared.state.result(k).word.set(margin(total, time));
+            let players = (shared.view.get().players.get() as usize).min(4);
+            for (k, &time) in times.iter().enumerate().take(players).skip(2) {
+                let result = data.result_mut(k);
+                result.time = time;
+                result.word = margin(total, time);
             }
         }
         1 | 3 => {
-            shared.state.results.results[0]
-                .time
-                .set(race.car_blocks().cars[0].stage_time);
-            shared.state.results.results[1]
-                .time
-                .set(race.car_blocks().cars[1].stage_time);
-            for k in 2..(shared.view.get().players.get() as usize).min(4) {
-                shared
-                    .state
-                    .result(k)
-                    .time
-                    .set(race.car_blocks().cars[k].stage_time);
+            let times: [u32; 4] = std::array::from_fn(|k| race.car_blocks().cars[k].stage_time);
+            let mut data = shared.state.data_mut();
+            data.results.results[0].time = times[0];
+            data.results.results[1].time = times[1];
+            let players = (shared.view.get().players.get() as usize).min(4);
+            for (k, &time) in times.iter().enumerate().take(players).skip(2) {
+                data.result_mut(k).time = time;
             }
         }
         _ => {}

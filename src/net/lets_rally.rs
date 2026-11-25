@@ -21,14 +21,10 @@ pub(super) fn lets_rally(o: Owners<'static>) -> Result<bool, Refused> {
     );
     net.lobby().racing.set(1);
     let own = net.vars.player_block(net.race_slot.player())?.record.get();
-    race.shared.state.settings.race_mode.set(1);
-    race.shared.state.settings.run_kind.set(0);
+    race.shared.state.data_mut().settings.race_mode = 1;
+    race.shared.state.data_mut().settings.run_kind = 0;
     // The logic is in `rc2k_core::net::record` (`CAR`, `COLOURS`, `first_not_host`).
-    race.shared
-        .state
-        .settings
-        .car_kind_current
-        .set(own.byte(record::CAR) as u32);
+    race.shared.state.data_mut().settings.car_kind_current = own.byte(record::CAR) as u32;
     race.shared.state.controls[0]
         .gearing
         .set(own.byte(record::COLOURS) as u32);

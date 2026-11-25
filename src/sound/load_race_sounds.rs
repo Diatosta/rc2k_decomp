@@ -83,7 +83,7 @@ pub fn load_race_sounds(
         kind if kind < KINDS => Ok(kind as usize),
         _ => Err(BadInput("a car's kind past the table of sound sets")),
     };
-    let replay = race.shared.state.results.finished.is_set();
+    let replay = race.shared.state.data().results.finished != 0;
     let (count, other_count) = (
         sound.threads.shared.one_player.get(),
         sound.threads.shared.count.get(),

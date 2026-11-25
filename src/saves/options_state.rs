@@ -454,7 +454,10 @@ fn pieces_of(o: Owners<'static>) -> [Field<'static>; 69] {
             get: Box::new(|| menus.screens.flow.read().kept),
             set: Box::new(|kept| menus.screens.flow.write().kept = kept),
         },
-        Field::Dword(&race.shared.state.settings.a8_game),               // the race settings' first word
+        Field::Value {                                          // the race settings' first word
+            get: Box::new(|| race.shared.state.data().settings.a8_game),
+            set: Box::new(|a8_game| race.shared.state.data_mut().settings.a8_game = a8_game),
+        },
         Field::Bytes {                                          // the arcade levels won, a byte each
             len: 6,
             get: Box::new(|| menus.play.arcade.read().levels_won[..6].to_vec()),

@@ -984,7 +984,11 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
             "owners.race.shared.vars.mud_scale_a",
             on_game(&o.race.shared.vars.get().mud_scale_a),
         ),
-        listed!("owners.race.shared.state", &o.race.shared.state,),
+        listed!(
+            "owners.race.shared.state",
+            on_plain(o.race.shared.state.data_cell()),
+        ),
+        listed!("owners.race.shared.controls", &o.race.shared.state.controls),
         listed!(
             "owners.effects.masks.edge_settings.scalars",
             on_plain(&o.race.effects.get().masks.edge_settings.scalars),

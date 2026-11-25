@@ -73,7 +73,7 @@ pub fn apply_cheats(
             write_list(second_list(&menus.cars.lists), &second.cars);
         }
         if a.stores {
-            race.shared.state.settings.a8_game.set(1u32);
+            race.shared.state.data_mut().settings.a8_game = 1u32;
         }
         for bit in a.logged {
             log(CHEATS[bit].0.to_bytes());

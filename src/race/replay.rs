@@ -144,8 +144,8 @@ fn copy_header_settings_of(
     work: &mut ReplayWork,
 ) -> Result<(), BadInput> {
     let shared = &race.shared;
-    let settings = &shared.state.settings;
-    let car = &settings.cars[0];
+    let data = shared.state.data();
+    let (settings, car) = (&data.settings, &data.settings.cars[0]);
     let [_, patches @ ..] = shared.work().patches;
     // (bytes, place in the sealed header, value)
     let cells: [(usize, usize, u32); 30] = [
@@ -166,21 +166,21 @@ fn copy_header_settings_of(
                     .expect("four bytes"),
             ),
         ),
-        (1, 0x32, settings.car_kind_current.get()),
-        (1, 0x33, settings.stage.get()),
-        (1, 0x34, settings.direction.get()),
-        (1, 0x35, settings.run_kind.get()),
-        (1, 0x36, car.race_number.get()),
-        (1, 0x37, car.view.get()),
+        (1, 0x32, settings.car_kind_current),
+        (1, 0x33, settings.stage),
+        (1, 0x34, settings.direction),
+        (1, 0x35, settings.run_kind),
+        (1, 0x36, car.race_number),
+        (1, 0x37, car.view),
         (4, 0x9, shared.replay_file().season_code.get()),
         (4, 0x2E, menus.play.cheats.read().cheats),
         (1, 0x40, shared.state.controls[0].gearing.get()),
-        (1, 0x41, car.gear_ratio.get()),
-        (1, 0x42, car.tyre.get()),
-        (1, 0x43, car.brake_balance.get()),
-        (1, 0x44, car.steering_sensitivity.get()),
-        (1, 0x45, car.ride_height.get()),
-        (1, 0x46, car.suspension_stiffness.get()),
+        (1, 0x41, car.gear_ratio),
+        (1, 0x42, car.tyre),
+        (1, 0x43, car.brake_balance),
+        (1, 0x44, car.steering_sensitivity),
+        (1, 0x45, car.ride_height),
+        (1, 0x46, car.suspension_stiffness),
         (1, 0x47, shared.work().patch_switch()),
         (1, 0x48, patches[0]),
         (1, 0x49, patches[1]),
@@ -200,7 +200,7 @@ fn copy_header_settings_of(
     }
     // The viewer's first car number, kept outside the header.
     let door = &mut work.after_header[0];
-    *door = *door & !0xFF | (car.race_number.get() & 0xFF);
+    *door = *door & !0xFF | (car.race_number & 0xFF);
     Ok(())
 }
 
@@ -394,7 +394,7 @@ pub fn open_replay(race: &Race, o: crate::owners::Owners<'static>) -> Result<(),
     if !replays_on(
         shared.replay_file().replays_on.get(),
         shared.replay_file().no_replay_switch.get(),
-        shared.state.settings.no_replay.get(),
+        shared.state.data().settings.no_replay,
     ) {
         return Ok(());
     }
@@ -414,8 +414,8 @@ pub fn open_replay(race: &Race, o: crate::owners::Owners<'static>) -> Result<(),
     {
         let mut w = race.replay_work_mut();
         w.header_one_player = o.sound.threads.shared.one_player.get();
-        w.header_codriver_sex_0 = shared.state.settings.cars[0].codriver_sex.get();
-        w.header_codriver_sex_1 = shared.state.settings.cars[1].codriver_sex.get();
+        w.header_codriver_sex_0 = shared.state.data().settings.cars[0].codriver_sex;
+        w.header_codriver_sex_1 = shared.state.data().settings.cars[1].codriver_sex;
         w.patches_in_header = 6;
         for (to, from) in w.header_patches.iter_mut().zip(shared.work().patches) {
             *to = from;
@@ -486,6 +486,7 @@ mod header_tests {
     const LOCALE: &str = "owners.strings.language.locale";
     const SEASON_CODE: &str = "owners.race.shared.replay_file.season_code";
     const STATE: &str = "owners.race.shared.state";
+    const CONTROLS: &str = "owners.race.shared.controls";
     #[derive(Clone, Copy)]
     enum Dest {
         /// At a byte of the sealed header part.
@@ -530,7 +531,7 @@ mod header_tests {
         (1, Sealed(0x37), STATE, Cell(".settings.cars[0].view")),
         (4, Sealed(0x9), SEASON_CODE, Cell("")),
         (4, Sealed(0x2E), "", Cheats),
-        (1, Sealed(0x40), STATE, Cell(".controls[0].gearing")),
+        (1, Sealed(0x40), CONTROLS, Cell("[0].gearing")),
         (1, Sealed(0x41), STATE, Cell(".settings.cars[0].gear_ratio")),
         (1, Sealed(0x42), STATE, Cell(".settings.cars[0].tyre")),
         (
@@ -609,28 +610,30 @@ mod header_tests {
     fn the_typed_copy_makes_the_header_the_old_loop_made() {
         let _g = crate::test_support::test_lock();
         let shared = &race().shared;
-        let settings = &shared.state.settings;
-        let car = &settings.cars[0];
-        let cells: Vec<&dyn DwordLike> = vec![
-            &settings.stage,
-            &settings.run_kind,
-            &settings.car_kind_current,
-            &settings.direction,
-            &car.race_number,
-            &car.view,
+        use crate::race::state_store::state_word;
+        let words = [
+            state_word!(settings.stage),
+            state_word!(settings.run_kind),
+            state_word!(settings.car_kind_current),
+            state_word!(settings.direction),
+            state_word!(settings.cars[0].race_number),
+            state_word!(settings.cars[0].view),
+            state_word!(settings.cars[0].gear_ratio),
+            state_word!(settings.cars[0].tyre),
+            state_word!(settings.cars[0].brake_balance),
+            state_word!(settings.cars[0].steering_sensitivity),
+            state_word!(settings.cars[0].ride_height),
+            state_word!(settings.cars[0].suspension_stiffness),
+        ];
+        let cells: [&dyn DwordLike; 2] = [
             &shared.state.controls[0].gearing,
-            &car.gear_ratio,
-            &car.tyre,
-            &car.brake_balance,
-            &car.steering_sensitivity,
-            &car.ride_height,
-            &car.suspension_stiffness,
             &shared.replay_file().season_code,
         ];
         let kept_patches = shared.work().patches;
         let locale = &crate::test_support::own::strings().language.locale;
         let header = &shared.replays().header;
-        let kept_cells: Vec<u32> = cells.iter().map(|c| c.get()).collect();
+        let kept_words = words.map(|w| shared.state.word(w));
+        let kept_cells = cells.map(DwordLike::get);
         let kept_cheats = menus().play.cheats.read().cheats;
         let kept_locale = locale.get(8);
         let kept_header: Vec<u8> = (0..16).map(|i| header.get(i)).collect();
@@ -640,6 +643,9 @@ mod header_tests {
         };
         for seed in 1..=8u64 {
             let mut state = seed;
+            for w in words {
+                shared.state.set_word(w, next(&mut state) as u32);
+            }
             for c in &cells {
                 c.set(next(&mut state) as u32);
             }
@@ -671,6 +677,9 @@ mod header_tests {
             let new = run(true);
             assert_eq!(old, new, "seed {seed}");
             assert_ne!(old[..64], [0xAAAA_AAAA; 64], "seed {seed}: nothing copied");
+        }
+        for (w, v) in words.into_iter().zip(kept_words) {
+            shared.state.set_word(w, v);
         }
         for (c, v) in cells.iter().zip(kept_cells) {
             c.set(v);

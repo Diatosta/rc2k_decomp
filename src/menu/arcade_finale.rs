@@ -17,25 +17,13 @@ pub fn arcade_finale(o: Owners<'static>) -> Result<(), Refused> {
     let (menus, sound, race) = (o.menus, o.sound, o.race);
     let play = &menus.play;
     let first = play.slots.records[0].get();
-    race.shared
-        .state
-        .results
-        .finish_player
-        .set(first.race_number);
-    race.shared.state.results.finish_kind.set(first.car_number);
-    race.shared
-        .state
-        .settings
-        .car_kind_current
-        .set(first.car_number);
-    race.shared.state.settings.kept.set(0);
+    race.shared.state.data_mut().results.finish_player = first.race_number;
+    race.shared.state.data_mut().results.finish_kind = first.car_number;
+    race.shared.state.data_mut().settings.car_kind_current = first.car_number;
+    race.shared.state.data_mut().settings.kept = 0;
     let level = play.arcade.read().level;
-    race.shared
-        .state
-        .results
-        .stage_index
-        .set(rc2k_core::menu::arcade::levels_left(level));
-    race.shared.state.results.finished.set(0);
+    race.shared.state.data_mut().results.stage_index = rc2k_core::menu::arcade::levels_left(level);
+    race.shared.state.data_mut().results.finished = 0;
     crate::race::sound_tables::set_up_race_sound_objects(
         o,
         &crate::race::sound_tables::ObjectVars::of(sound),

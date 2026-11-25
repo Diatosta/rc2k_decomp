@@ -687,16 +687,11 @@ impl GameAnswers<'_> {
         let selection = crate::screens::draw_stage_records::selection_in(menus, system)?
             .ok_or(BadInput("no stage tables for the choice"))?;
         let track = crate::records::trakpak_entry::track_of(stages, selection.record)?;
-        self.o
-            .race
-            .shared
-            .state
-            .settings
-            .stage
-            .set(track.get(stages, TrackField::Stage)?);
+        self.o.race.shared.state.data_mut().settings.stage =
+            track.get(stages, TrackField::Stage)?;
         // The direction: the arcade's set runs each stage the other way (the screen writes it as
         // it draws the chosen stage, as it does the stage).
-        self.o.race.shared.state.settings.direction.set(place.group);
+        self.o.race.shared.state.data_mut().settings.direction = place.group;
         Ok(())
     }
 }

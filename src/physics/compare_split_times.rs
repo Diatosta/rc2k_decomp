@@ -64,11 +64,13 @@ pub fn compare_split_times(
     }
     let current = work.current_car;
     // The players' cars (the first four); the computer's have no record.
-    let times = match current {
-        0..=3 => state.result(current as usize),
-        _ => return Ok(()),
-    };
+    if current > 3 {
+        return Ok(());
+    }
     // From the record's data on, and no further than the record.
-    times.set_split_time(car.splits_recorded as usize, time)?;
+    state
+        .data_mut()
+        .result_mut(current as usize)
+        .set_split_time(car.splits_recorded as usize, time)?;
     Ok(())
 }

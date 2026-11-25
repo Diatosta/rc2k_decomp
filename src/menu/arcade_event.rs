@@ -1,5 +1,4 @@
 use crate::errors::Refused;
-use crate::memory::session::DwordLike;
 use crate::menu::event_flow::{set_switch, switch_is_set};
 use crate::menu::event_store::EventWord;
 use crate::menu::lists_store::CarList;
@@ -7,7 +6,7 @@ use crate::menu::owner::Menus;
 use crate::menu::results_store::ResultsData;
 use crate::menu::screen_id::ScreenId;
 use crate::menu::screen_loop::{Entry, run_screen};
-use crate::race::owner::Race;
+use crate::race::state_store::{Word, state_word};
 use rc2k_core::menu::arcade_event::{self as arcade, Step, Var};
 use rc2k_core::menu::leaving::Switch;
 
@@ -22,15 +21,15 @@ struct Game<'a> {
     answer: Option<crate::menu::launch::CarAnswer<'a>>,
 }
 
-/// The variables that are in the physics block.
-fn cell(race: &Race, v: Var) -> Option<&dyn DwordLike> {
+/// The variables that are words of the race's state.
+fn word(v: Var) -> Option<Word> {
     Some(match v {
-        Var::RaceStage => &race.shared.state.results.race_stage,
-        Var::RaceLevel => &race.shared.state.results.race_level,
-        Var::CheatSwitch => &race.shared.state.settings.direction,
-        Var::RaceResult => &race.shared.state.results.results[0].result,
-        Var::RaceFigureFFC => &race.shared.state.results.figure_ffc,
-        Var::RaceFigure000 => &race.shared.state.results.figure_000,
+        Var::RaceStage => state_word!(results.race_stage),
+        Var::RaceLevel => state_word!(results.race_level),
+        Var::CheatSwitch => state_word!(settings.direction),
+        Var::RaceResult => state_word!(results.results[0].result),
+        Var::RaceFigureFFC => state_word!(results.figure_ffc),
+        Var::RaceFigure000 => state_word!(results.figure_000),
         _ => return None,
     })
 }
@@ -81,8 +80,8 @@ impl arcade::Arcade for Game<'_> {
             Var::PlayerCount => return EventWord::PlayerCount.get(&menus.screens.event),
             _ => {}
         }
-        match cell(self.owners.race, v) {
-            Some(cell) => cell.get(),
+        match word(v) {
+            Some(word) => self.owners.race.shared.state.word(word),
             None => *figure(&mut menus.play.results.write(), v),
         }
     }
@@ -100,8 +99,8 @@ impl arcade::Arcade for Game<'_> {
             Var::Current => EventWord::CurrentPlayer.set(&menus.screens.event, value),
             Var::EventMode => EventWord::EventKind.set(&menus.screens.event, value),
             Var::PlayerCount => EventWord::PlayerCount.set(&menus.screens.event, value),
-            _ => match cell(self.owners.race, v) {
-                Some(cell) => cell.set(value),
+            _ => match word(v) {
+                Some(word) => self.owners.race.shared.state.set_word(word, value),
                 None => *figure(&mut menus.play.results.write(), v) = value,
             },
         }

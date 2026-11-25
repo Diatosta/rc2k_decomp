@@ -53,7 +53,7 @@ pub fn draw_selected_stage_menu(
         return Err(BadInput("there is no current menu: the original writes through null").into());
     };
     item_0.set(group_title);
-    race.shared.state.settings.direction.set(sel.group);
+    race.shared.state.data_mut().settings.direction = sel.group;
     item_1.set(table_title);
 
     build_second_heading(o, sel.record)?;

@@ -277,7 +277,7 @@ fn brake_value(race: &Race, n: usize) -> u32 {
     let course = &race.course;
     // Logic in `rc2k_core::race::cars::held_brake` (the product the x87's).
     rc2k_core::race::cars::held_brake(
-        race.shared.state.car(n).steering_sensitivity.get() as i32,
+        race.shared.state.data().car(n).steering_sensitivity as i32,
         |v| crate::math::x87::int_times_to_int(v, course.numbers.brake_scale) as u32,
     )
 }
@@ -325,14 +325,12 @@ fn set_up_mode_1_cars(race: &Race) -> Result<(), BadInput> {
         reset_car_blocks(race)?;
         drop_absent_player(race);
         set_player_car_kinds(race);
-        for (n, from) in [
-            &shared.state.results.service_spent_current,
-            &shared.state.results.service_spent_first,
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            race.car_blocks_mut().cars[n].stage_time = from.get();
+        let spent = {
+            let data = shared.state.data();
+            [data.service_spent(0), data.service_spent(1)]
+        };
+        for (n, from) in spent.into_iter().enumerate() {
+            race.car_blocks_mut().cars[n].stage_time = from;
         }
     }
     Ok(())

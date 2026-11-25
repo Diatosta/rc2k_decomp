@@ -47,7 +47,7 @@ fn timing_from(race: &Race, now: u32, scene: &crate::scene::owner::Scene) {
         let numbers = race.course.numbers;
         (numbers.thousand.get(), numbers.half.get())
     };
-    let finished = race.shared.state.results.finished.get() != 0;
+    let finished = race.shared.state.data().results.finished != 0;
     let late = {
         let mut finish = race.replay.finish_mut();
         let since = now.wrapping_sub(finish.start_clock);

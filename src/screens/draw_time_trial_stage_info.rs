@@ -41,7 +41,7 @@ pub fn draw_time_trial_stage_info(
         TITLE_X,
         GROUP_TITLE_Y,
     )?;
-    race.shared.state.settings.direction.set(sel.group);
+    race.shared.state.data_mut().settings.direction = sel.group;
     label(
         crate::strings::append_string_by_id::StringOwners::of(o),
         canvas,

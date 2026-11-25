@@ -31,7 +31,7 @@ pub fn note_locked_item_3(o: crate::owners::Owners<'static>) -> Result<(), Refus
         rc2k_core::screens::locked::item_3(
             o.menus.play.cheats.read().cheats,
             o.menus.screens.loop_flags.read().item,
-            o.race.shared.state.settings.a8_game.get(),
+            o.race.shared.state.data().settings.a8_game,
         ),
     )
 }

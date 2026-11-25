@@ -42,7 +42,7 @@ pub fn finish_run(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), 
         sound.race.objects.get()[0].borrow_mut().revs = 0;
         input_update(o);
         crate::drive::finish_timing::finish_timing(race, scene, &o.system.session.picture_clock);
-        let n = race.shared.state.results.finished.get();
+        let n = race.shared.state.data().results.finished;
         if n > 1 {
             return Err(BadInput("a finish length past the table's two").into());
         }

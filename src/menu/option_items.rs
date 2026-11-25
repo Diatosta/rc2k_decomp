@@ -282,23 +282,19 @@ pub fn switch(o: Owners<'static>, which: OptionSwitch) -> Result<(), Refused> {
         ),
         OptionSwitch::LensFlare => (
             var!(@plain menus.options; lens_flare),
-            copy(var!(@o race.shared.state.settings.lens_flare
-            )),
+            copy(var!(@state settings.lens_flare)),
         ),
         OptionSwitch::Reflections => (
             var!(@plain menus.options; reflections),
-            copy(var!(@o race.shared.state.settings.reflections
-            )),
+            copy(var!(@state settings.reflections)),
         ),
         OptionSwitch::CarShadows => (
             var!(@plain menus.options; car_shadows),
-            copy(var!(@o race.shared.state.settings.car_shadows
-            )),
+            copy(var!(@state settings.car_shadows)),
         ),
         OptionSwitch::Headlights => (
             var!(@plain menus.options; headlights),
-            copy(var!(@o race.shared.state.settings.headlights
-            )),
+            copy(var!(@state settings.headlights)),
         ),
         OptionSwitch::Ds3d => (var!(@plain menus.options; ds3d), Kind::SwitchAudio),
         OptionSwitch::Eax => (var!(@plain menus.options; eax), Kind::SwitchAudio),

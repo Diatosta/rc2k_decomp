@@ -79,13 +79,13 @@ pub fn finish_race(race: &'static Race, o: crate::owners::Owners<'static>) -> Re
     race_owner.shared.vars.get().stage_number.set(
         replay
             .finish()
-            .finish_stage(race_owner.shared.state.results.stage_index.get() as usize)?,
+            .finish_stage(race_owner.shared.state.data().results.stage_index as usize)?,
     );
     race_owner.shared.vars.get().race_car_kinds[0]
-        .set(race_owner.shared.state.results.finish_kind.get());
+        .set(race_owner.shared.state.data().results.finish_kind);
     race.car_blocks_mut().cars[0].car_kind = race_owner.shared.vars.get().race_car_kinds[0].get();
     race.car_blocks_mut().cars[0].start_slot_value =
-        race_owner.shared.state.results.finish_player.get();
+        race_owner.shared.state.data().results.finish_player;
     log_line(c"----------------------");
     log_line(c"CALLING FINISH ROUTINE");
     log_text(c"[shauntracknum]");

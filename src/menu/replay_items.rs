@@ -12,7 +12,7 @@ pub(super) fn replay_item_a(
     race: &'static crate::race::owner::Race,
     o: crate::owners::Owners<'static>,
 ) -> Result<(), Refused> {
-    if race.shared.state.settings.no_replay.get() != 1
+    if race.shared.state.data().settings.no_replay != 1
         && race.shared.replay_file().replay_closed.get() == 1
     {
         return crate::menu::replay_viewer::replay_mode::replay_mode(race, o, Mode::LastRace)
@@ -34,7 +34,7 @@ pub(super) fn replay_item_b(
     race: &'static crate::race::owner::Race,
     o: crate::owners::Owners<'static>,
 ) -> Result<(), Refused> {
-    if race.shared.state.settings.no_replay.get() != 1 {
+    if race.shared.state.data().settings.no_replay != 1 {
         crate::menu::replay_viewer::replay_mode::replay_mode(race, o, Mode::SaveLast)?;
     }
     Ok(())

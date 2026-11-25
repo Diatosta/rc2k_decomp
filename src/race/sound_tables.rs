@@ -219,7 +219,7 @@ fn set_up_objects(
         let players = if both_cars {
             2
         } else {
-            sound_players(shared.state.settings.race_mode.get())
+            sound_players(shared.state.data().settings.race_mode)
         };
         sound.threads.shared.one_player.set(players);
         // The split screen's third and fourth cars have objects of their own, as the first two.
@@ -228,13 +228,13 @@ fn set_up_objects(
         } else if both_cars {
             2
         } else {
-            heard_players(shared.state.settings.race_mode.get())
+            heard_players(shared.state.data().settings.race_mode)
         };
         let (count, arcade) = if every_car.is_some() {
             // Every car has its own object, none shares the computers' two voices.
             (heard, false)
         } else {
-            sound_objects(heard, shared.state.settings.run_kind.get())
+            sound_objects(heard, shared.state.data().settings.run_kind)
         };
         // The co-driver speaks to each player of a split screen of three or four (not in the
         // arcade, whose objects past the second are the computers' cars', nor in a replay, whose
@@ -265,13 +265,13 @@ fn set_up_objects(
         let player_cars = sound.race.sounds().player_cars;
         let first = crate::sound::store::SoundObject::of(sound, player_cars[0])?;
         first.borrow_mut().sound_offset = 0;
-        first.borrow_mut().kind = shared.state.settings.car_kind_current.get();
-        first.borrow_mut().cue_queue.first = shared.state.settings.cars[0].codriver_sex.get();
+        first.borrow_mut().kind = shared.state.data().settings.car_kind_current;
+        first.borrow_mut().cue_queue.first = shared.state.data().settings.cars[0].codriver_sex;
         if sound.threads.shared.one_player.get() != 1 {
             let second = crate::sound::store::SoundObject::of(sound, player_cars[1])?;
             second.borrow_mut().sound_offset = 1;
-            second.borrow_mut().kind = shared.state.settings.car_kind_first.get();
-            second.borrow_mut().cue_queue.first = shared.state.settings.cars[1].codriver_sex.get();
+            second.borrow_mut().kind = shared.state.data().settings.car_kind_first;
+            second.borrow_mut().cue_queue.first = shared.state.data().settings.cars[1].codriver_sex;
         }
         for k in 2..heard as usize {
             let extra = crate::sound::store::SoundObject::of(sound, k as u32)?;
@@ -282,8 +282,8 @@ fn set_up_objects(
                 extra.borrow_mut().kind = kinds[k];
                 extra.borrow_mut().cue_queue.first = 0;
             } else {
-                extra.borrow_mut().kind = shared.state.car_kind(k).get();
-                extra.borrow_mut().cue_queue.first = shared.state.car(k).codriver_sex.get();
+                extra.borrow_mut().kind = shared.state.data().car_kind(k);
+                extra.borrow_mut().cue_queue.first = shared.state.data().car(k).codriver_sex;
             }
         }
         for o in v.objects {

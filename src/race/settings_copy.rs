@@ -11,11 +11,10 @@ use crate::gfx::owner::Gfx;
 use crate::math::x87;
 #[cfg(test)]
 use crate::memory::session::Dword;
-use crate::memory::session::{DwordLike, PlainDword};
+use crate::memory::session::DwordLike;
 use crate::owners::Owners;
 use crate::physics::car_store::Car;
 use crate::race::owner::Race;
-use crate::race::owner_shared::RaceShared;
 use crate::race::state_store::RaceCar;
 #[cfg(test)]
 #[cfg(test)]
@@ -82,11 +81,11 @@ impl StepOperand {
             #[cfg(test)]
             Cell(cell) => cell.get(),
             #[cfg(test)]
-            Setting(n, f) => f(&o.race.shared.state.settings.cars[n]).get(),
+            Setting(n, f) => *f(&mut o.race.shared.state.data_mut().settings.cars[n]),
             #[cfg(test)]
-            ResultSecs(n) => o.race.shared.state.results.results[n].secs.bits(),
+            ResultSecs(n) => o.race.shared.state.data().results.results[n].secs.to_bits(),
             #[cfg(test)]
-            ResultMark(n, k) => o.race.shared.state.results.results[n].impact_marks[k].get(),
+            ResultMark(n, k) => o.race.shared.state.data().results.results[n].impact_marks[k],
             CarCell(n, f) => f(&mut o.race.car_blocks_mut().cars[n]).bits(),
             #[cfg(test)]
             CarWordAt(n, f) => *f(&mut o.race.car_blocks_mut().cars[n]),
@@ -104,11 +103,15 @@ impl StepOperand {
             #[cfg(test)]
             Cell(cell) => cell.set(v),
             #[cfg(test)]
-            Setting(n, f) => f(&o.race.shared.state.settings.cars[n]).set(v),
+            Setting(n, f) => *f(&mut o.race.shared.state.data_mut().settings.cars[n]) = v,
             #[cfg(test)]
-            ResultSecs(n) => o.race.shared.state.results.results[n].secs.set_bits(v),
+            ResultSecs(n) => {
+                o.race.shared.state.data_mut().results.results[n].secs = f32::from_bits(v);
+            }
             #[cfg(test)]
-            ResultMark(n, k) => o.race.shared.state.results.results[n].impact_marks[k].set(v),
+            ResultMark(n, k) => {
+                o.race.shared.state.data_mut().results.results[n].impact_marks[k] = v;
+            }
             CarCell(n, f) => f(&mut o.race.car_blocks_mut().cars[n]).set_bits(v),
             #[cfg(test)]
             CarWordAt(n, f) => *f(&mut o.race.car_blocks_mut().cars[n]) = v,
@@ -164,6 +167,22 @@ macro_rules! var {
             set: {
                 fn set(o: &$crate::owners::Owners<'static>, value: u32) {
                     o.$($store).+.write().$($f)+ = value;
+                }
+                set
+            },
+        }
+    };
+    (@state $($f:tt)+) => {
+        $crate::race::settings_copy::StepOperand::Plain {
+            get: {
+                fn get(o: &$crate::owners::Owners<'static>) -> u32 {
+                    o.race.shared.state.data().$($f)+
+                }
+                get
+            },
+            set: {
+                fn set(o: &$crate::owners::Owners<'static>, value: u32) {
+                    o.race.shared.state.data_mut().$($f)+ = value;
                 }
                 set
             },
@@ -311,55 +330,59 @@ fn log_arcade_positions(race: &Race, fx: &mut impl Effects) {
     logged_int(
         fx,
         "[onerace.car1arcadeposition]",
-        shared.state.results.figure_000.get(),
+        shared.state.data().results.figure_000,
     );
 }
 
 use crate::race::race_cars::seats;
 
 /// The race's players in order (0 the current player's, 1 player 1's, then 3 and 4's when the split
-/// screen has them): the number and the settings (the car block is `car_blocks().cars[number]`).
-fn players(race: &Race) -> impl Iterator<Item = (usize, &crate::race::state_store::RaceCar)> {
-    (0..seats(race)).map(|k| (k, race.shared.state.car(k)))
+/// screen has them): the number and a copy of the settings (the car block is
+/// `car_blocks().cars[number]`).
+fn players(race: &Race) -> Vec<(usize, RaceCar)> {
+    let data = race.shared.state.data();
+    (0..seats(race)).map(|k| (k, data.car(k).clone())).collect()
 }
 
 /// The front end's settings into the race's (`copy_settings_in`), in the log's order.
 fn copy_in(race: &Race, gfx: &Gfx, fx: &mut impl Effects) -> Result<(), Refused> {
     let shared = &race.shared;
-    let (settings, results, vars, view) = (
-        &shared.state.settings,
-        &shared.state.results,
-        shared.vars.get(),
-        shared.view.get(),
-    );
+    let (vars, view) = (shared.vars.get(), shared.view.get());
     fx.text(RULE, true);
     fx.text("COPY GRAHAM TO SHAUN", true);
 
     // The race's variables take the front end's settings first.
-    vars.no_replay.set(settings.no_replay.get());
-    vars.rivals.set(settings.rivals.get());
-    vars.race_car_kinds[0].set(settings.car_kind_current.get());
-    vars.race_car_kinds[1].set(settings.car_kind_first.get());
-    view.players.set(settings.race_mode.get());
-    vars.split.set(settings.kept.get());
-    vars.stage_number.set(settings.stage.get());
-    vars.direction.set(settings.direction.get());
-    vars.race_level.set(results.race_level.get());
-    vars.race_stage.set(results.race_stage.get());
+    let (settings, results) = {
+        let data = shared.state.data();
+        (data.settings.clone(), data.results.clone())
+    };
+    vars.no_replay.set(settings.no_replay);
+    vars.rivals.set(settings.rivals);
+    vars.race_car_kinds[0].set(settings.car_kind_current);
+    vars.race_car_kinds[1].set(settings.car_kind_first);
+    view.players.set(settings.race_mode);
+    vars.split.set(settings.kept);
+    vars.stage_number.set(settings.stage);
+    vars.direction.set(settings.direction);
+    vars.race_level.set(results.race_level);
+    vars.race_stage.set(results.race_stage);
     // The race's stage counts from 0, the front end's from 1.
     vars.race_stage.set(vars.race_stage.get().wrapping_sub(1));
-    vars.run_kind.set(settings.run_kind.get());
+    vars.run_kind.set(settings.run_kind);
     view.race_cars.set(view.players.get());
     // Players 3 and 4 (a split screen of more than two): their kinds and tyres.
-    for (k, kind) in vars.race_car_kinds[..seats(race)]
-        .iter()
-        .enumerate()
-        .skip(2)
     {
-        kind.set(shared.state.car_kind(k).get());
-    }
-    for (k, tyre) in vars.car_tyres[..seats(race)].iter().enumerate() {
-        tyre.set(shared.state.car(k).tyre.get());
+        let data = shared.state.data();
+        for (k, kind) in vars.race_car_kinds[..seats(race)]
+            .iter()
+            .enumerate()
+            .skip(2)
+        {
+            kind.set(data.car_kind(k));
+        }
+        for (k, tyre) in vars.car_tyres[..seats(race)].iter().enumerate() {
+            tyre.set(data.car(k).tyre);
+        }
     }
     vars.mip_setting.set(gfx.display.choices.mipmapping.get());
     vars.set_graphics_options(&settings.visual_options());
@@ -387,15 +410,15 @@ fn copy_in(race: &Race, gfx: &Gfx, fx: &mut impl Effects) -> Result<(), Refused>
     // The car blocks' settings. The brake-like settings are percentages: below 0 is 0,
     // 100 or more is 0x100 (full), else the setting x 2.56 (the x87's product, rounded).
     let brake_scale = race.course.numbers.brake_scale.get();
-    for (k, s) in players(race) {
+    for (k, mut s) in players(race) {
         let c = &mut race.car_blocks_mut().cars[k];
         for (field, setting) in SETTING_BRAKES {
-            let held = rc2k_core::race::cars::held_brake(setting(s).get() as i32, |v| {
+            let held = rc2k_core::race::cars::held_brake(*setting(&mut s) as i32, |v| {
                 x87::int_times_to_int(v, brake_scale) as u32
             });
             *field(c) = held;
         }
-        c.gear_ratio_setting = s.gear_ratio.get();
+        c.gear_ratio_setting = s.gear_ratio;
     }
     // The first car's brake balance is turned round: 0x100 less itself.
     {
@@ -406,17 +429,16 @@ fn copy_in(race: &Race, gfx: &Gfx, fx: &mut impl Effects) -> Result<(), Refused>
         colour.set(shared.state.controls[car].gearing.get());
     }
     for (k, s) in players(race) {
-        race.car_blocks_mut().cars[k].start_slot_value = s.race_number.get();
+        race.car_blocks_mut().cars[k].start_slot_value = s.race_number;
     }
     for (k, s) in players(race) {
         let c = &mut race.car_blocks_mut().cars[k];
-        c.camera_view = s.view.get();
-        c.camera_blend_view = s.view.get();
+        c.camera_view = s.view;
+        c.camera_blend_view = s.view;
     }
 
-    let hud_bits = [&results.hud_bits_current, &results.hud_bits_first];
-    logged_int(fx, "[onerace.car1overbits]", hud_bits[0].get());
-    logged_int(fx, "[onerace.car2overbits]", hud_bits[1].get());
+    logged_int(fx, "[onerace.car1overbits]", results.hud_bits_current);
+    logged_int(fx, "[onerace.car2overbits]", results.hud_bits_first);
     // The head-up display's option bits: the results' word, unless it is -1 (all ones);
     // then the bits are made from the player's own on/off settings.
     for (car, _) in players(race) {
@@ -429,31 +451,30 @@ fn copy_in(race: &Race, gfx: &Gfx, fx: &mut impl Effects) -> Result<(), Refused>
 
     // The gauges: the front end keeps them as whole numbers, the cars as floats (converted exactly
     // as the x87 does, so large numbers round as they always did).
-    for (car, s) in players(race) {
+    for (car, mut s) in players(race) {
+        let marks = shared.state.data().result(car).impact_marks;
         let c = &mut race.car_blocks_mut().cars[car];
         for (gauge, setting) in GAUGES {
-            *gauge(c) = x87::from_int(setting(s).get() as i32);
+            *gauge(c) = x87::from_int(*setting(&mut s) as i32);
         }
-        for (mark, saved) in c
-            .impact_octant_marks
-            .iter_mut()
-            .zip(result_marks(shared, car))
-        {
-            *mark = f32::from_bits(saved.get());
+        for (mark, saved) in c.impact_octant_marks.iter_mut().zip(marks) {
+            *mark = f32::from_bits(saved);
         }
     }
 
     for car in 0..seats(race) {
-        race.car_blocks_mut().cars[car].parts_present = shared.state.flags(car).get();
+        let flags = shared.state.data().flags(car);
+        race.car_blocks_mut().cars[car].parts_present = flags;
     }
-    shared.tables().start_place.set(results.figure_000.get());
-    race.car_blocks_mut().cars[0].mode2_place = results.figure_000.get();
+    shared.tables().start_place.set(results.figure_000);
+    race.car_blocks_mut().cars[0].mode2_place = results.figure_000;
 
     log_cars(race, fx);
 
     fx.clear_player_absences(race);
     for (car, _) in players(race) {
-        race.car_blocks_mut().cars[car].stop_state = shared.state.result(car).result.get();
+        let result = shared.state.data().result(car).result;
+        race.car_blocks_mut().cars[car].stop_state = result;
     }
     log_arcade_positions(race, fx);
     fx.copy_league_table(race)?;
@@ -472,36 +493,38 @@ fn copy_out(race: &Race, fx: &mut impl Effects) -> Result<(), Refused> {
         fx.text("SKIPPING - REPLAY!", true);
     } else {
         for car in 0..seats(race) {
-            shared
-                .state
-                .hud_bits(car)
-                .set(race.car_blocks().cars[car].option_bits);
+            let bits = race.car_blocks().cars[car].option_bits;
+            *shared.state.data_mut().hud_bits_mut(car) = bits;
         }
         // The gauges back to whole numbers (rounded as the x87's control
         // word says, to the nearest by default), the impact marks' bits as they are.
-        for (car, s) in players(race) {
+        for car in 0..seats(race) {
             let mut c = race.car_blocks().cars[car].clone();
+            let mut data = shared.state.data_mut();
             for (gauge, setting) in GAUGES {
-                setting(s).set(x87::to_int(*gauge(&mut c)) as u32);
+                *setting(data.car_mut(car)) = x87::to_int(*gauge(&mut c)) as u32;
             }
-            for (mark, saved) in c.impact_octant_marks.iter().zip(result_marks(shared, car)) {
-                saved.set(mark.to_bits());
+            for (saved, mark) in data
+                .result_mut(car)
+                .impact_marks
+                .iter_mut()
+                .zip(&c.impact_octant_marks)
+            {
+                *saved = mark.to_bits();
             }
         }
         fx.store_results_by_mode(race);
-        for (car, _) in players(race) {
-            let c = &race.car_blocks().cars[car];
-            shared.state.result(car).result.set(c.stop_state);
-        }
-        for (car, _) in players(race) {
-            let c = &race.car_blocks().cars[car];
-            shared.state.result(car).secs.set(x87::loaded(c.top_speed));
+        for car in 0..seats(race) {
+            let stop_state = race.car_blocks().cars[car].stop_state;
+            shared.state.data_mut().result_mut(car).result = stop_state;
         }
         for car in 0..seats(race) {
-            shared
-                .state
-                .flags(car)
-                .set(race.car_blocks().cars[car].parts_present);
+            let top_speed = race.car_blocks().cars[car].top_speed;
+            shared.state.data_mut().result_mut(car).secs = x87::loaded(top_speed);
+        }
+        for car in 0..seats(race) {
+            let parts_present = race.car_blocks().cars[car].parts_present;
+            *shared.state.data_mut().flags_mut(car) = parts_present;
         }
         log_cars(race, fx);
         log_arcade_positions(race, fx);
@@ -511,64 +534,59 @@ fn copy_out(race: &Race, fx: &mut impl Effects) -> Result<(), Refused> {
     Ok(())
 }
 
-/// Car `car`'s eight impact marks in the results record (`results[car].impact_marks`).
-fn result_marks(shared: &RaceShared, car: usize) -> &[PlainDword; 8] {
-    &shared.state.result(car).impact_marks
-}
-
 /// A float of a car block, picked by field.
 type CarFloat = for<'a> fn(&'a mut Car) -> &'a mut f32;
 /// A dword of a car block, picked by field.
 type CarWord = fn(&mut Car) -> &mut u32;
 /// A word of a player's settings record in the race's variables, picked by field.
-type SettingWord = fn(&RaceCar) -> &PlainDword;
+type SettingWord = fn(&mut RaceCar) -> &mut u32;
 
 /// The race's car blocks and the front end's per-car settings records: the 43 gauges of a
 /// car (damage and wear), each with the settings word it is kept in.
 const GAUGES: [(CarFloat, SettingWord); 43] = [
-    (|c| &mut c.engine_damage, |r| &r.damage[0]),
-    (|c| &mut c.exhaust_damage, |r| &r.damage[2]),
-    (|c| &mut c.electrics_damage, |r| &r.damage[3]),
-    (|c| &mut c.turbo_damage, |r| &r.damage[4]),
-    (|c| &mut c.cooling_damage, |r| &r.damage[6]),
-    (|c| &mut c.steering_damage, |r| &r.damage[7]),
-    (|c| &mut c.clutch_damage, |r| &r.damage[8]),
-    (|c| &mut c.differential_damage, |r| &r.damage[10]),
-    (|c| &mut c.overall_suspension_damage, |r| &r.wear[27]),
-    (|c| &mut c.tyre_wear, |r| &r.wear[35]),
-    (|c| &mut c.brake_damage, |r| &r.wear[30]),
-    (|c| &mut c.lights_damage, |r| &r.wear[22]),
-    (|c| &mut c.gearbox_damage, |r| &r.wear[9]),
-    (|c| &mut c.body_damage, |r| &r.damage[1]),
-    (|c| &mut c.gear_wear[0], |r| &r.wear[0]),
-    (|c| &mut c.gear_wear[2], |r| &r.wear[2]),
-    (|c| &mut c.gear_wear[3], |r| &r.wear[3]),
-    (|c| &mut c.gear_wear[4], |r| &r.wear[4]),
-    (|c| &mut c.gear_wear[5], |r| &r.wear[5]),
-    (|c| &mut c.gear_wear[6], |r| &r.wear[6]),
-    (|c| &mut c.gear_wear[7], |r| &r.wear[7]),
-    (|c| &mut c.gear_wear[8], |r| &r.wear[8]),
-    (|c| &mut c.wheel_hit_damage[0], |r| &r.wear[10]),
-    (|c| &mut c.wheel_hit_damage[1], |r| &r.wear[11]),
-    (|c| &mut c.wheel_hit_damage[2], |r| &r.wear[12]),
-    (|c| &mut c.wheel_hit_damage[3], |r| &r.wear[13]),
-    (|c| &mut c.body_hit_damage, |r| &r.wear[14]),
-    (|c| &mut c.light_damage[0], |r| &r.wear[16]),
-    (|c| &mut c.light_damage[1], |r| &r.wear[17]),
-    (|c| &mut c.light_damage[2], |r| &r.wear[18]),
-    (|c| &mut c.light_damage[3], |r| &r.wear[19]),
-    (|c| &mut c.light_damage[4], |r| &r.wear[20]),
-    (|c| &mut c.light_damage[5], |r| &r.wear[21]),
-    (|c| &mut c.suspension_damage[0], |r| &r.wear[23]),
-    (|c| &mut c.suspension_damage[1], |r| &r.wear[24]),
-    (|c| &mut c.suspension_damage[2], |r| &r.wear[25]),
-    (|c| &mut c.suspension_damage[3], |r| &r.wear[26]),
-    (|c| &mut c.brake_wear_a, |r| &r.wear[28]),
-    (|c| &mut c.brake_wear_b, |r| &r.wear[29]),
-    (|c| &mut c.tyre_wears[0], |r| &r.wear[31]),
-    (|c| &mut c.tyre_wears[1], |r| &r.wear[32]),
-    (|c| &mut c.tyre_wears[2], |r| &r.wear[33]),
-    (|c| &mut c.tyre_wears[3], |r| &r.wear[34]),
+    (|c| &mut c.engine_damage, |r| &mut r.damage[0]),
+    (|c| &mut c.exhaust_damage, |r| &mut r.damage[2]),
+    (|c| &mut c.electrics_damage, |r| &mut r.damage[3]),
+    (|c| &mut c.turbo_damage, |r| &mut r.damage[4]),
+    (|c| &mut c.cooling_damage, |r| &mut r.damage[6]),
+    (|c| &mut c.steering_damage, |r| &mut r.damage[7]),
+    (|c| &mut c.clutch_damage, |r| &mut r.damage[8]),
+    (|c| &mut c.differential_damage, |r| &mut r.damage[10]),
+    (|c| &mut c.overall_suspension_damage, |r| &mut r.wear[27]),
+    (|c| &mut c.tyre_wear, |r| &mut r.wear[35]),
+    (|c| &mut c.brake_damage, |r| &mut r.wear[30]),
+    (|c| &mut c.lights_damage, |r| &mut r.wear[22]),
+    (|c| &mut c.gearbox_damage, |r| &mut r.wear[9]),
+    (|c| &mut c.body_damage, |r| &mut r.damage[1]),
+    (|c| &mut c.gear_wear[0], |r| &mut r.wear[0]),
+    (|c| &mut c.gear_wear[2], |r| &mut r.wear[2]),
+    (|c| &mut c.gear_wear[3], |r| &mut r.wear[3]),
+    (|c| &mut c.gear_wear[4], |r| &mut r.wear[4]),
+    (|c| &mut c.gear_wear[5], |r| &mut r.wear[5]),
+    (|c| &mut c.gear_wear[6], |r| &mut r.wear[6]),
+    (|c| &mut c.gear_wear[7], |r| &mut r.wear[7]),
+    (|c| &mut c.gear_wear[8], |r| &mut r.wear[8]),
+    (|c| &mut c.wheel_hit_damage[0], |r| &mut r.wear[10]),
+    (|c| &mut c.wheel_hit_damage[1], |r| &mut r.wear[11]),
+    (|c| &mut c.wheel_hit_damage[2], |r| &mut r.wear[12]),
+    (|c| &mut c.wheel_hit_damage[3], |r| &mut r.wear[13]),
+    (|c| &mut c.body_hit_damage, |r| &mut r.wear[14]),
+    (|c| &mut c.light_damage[0], |r| &mut r.wear[16]),
+    (|c| &mut c.light_damage[1], |r| &mut r.wear[17]),
+    (|c| &mut c.light_damage[2], |r| &mut r.wear[18]),
+    (|c| &mut c.light_damage[3], |r| &mut r.wear[19]),
+    (|c| &mut c.light_damage[4], |r| &mut r.wear[20]),
+    (|c| &mut c.light_damage[5], |r| &mut r.wear[21]),
+    (|c| &mut c.suspension_damage[0], |r| &mut r.wear[23]),
+    (|c| &mut c.suspension_damage[1], |r| &mut r.wear[24]),
+    (|c| &mut c.suspension_damage[2], |r| &mut r.wear[25]),
+    (|c| &mut c.suspension_damage[3], |r| &mut r.wear[26]),
+    (|c| &mut c.brake_wear_a, |r| &mut r.wear[28]),
+    (|c| &mut c.brake_wear_b, |r| &mut r.wear[29]),
+    (|c| &mut c.tyre_wears[0], |r| &mut r.wear[31]),
+    (|c| &mut c.tyre_wears[1], |r| &mut r.wear[32]),
+    (|c| &mut c.tyre_wears[2], |r| &mut r.wear[33]),
+    (|c| &mut c.tyre_wears[3], |r| &mut r.wear[34]),
 ];
 
 /// The log names of the gauges in `GAUGES` (`[carN.name]`).
@@ -620,24 +638,31 @@ const GAUGE_NAMES: [&str; 43] = [
 
 /// The settings words of a car that are held to 0 .. 0x100 (`Brake`), then the gear ratio.
 const SETTING_BRAKES: [(CarWord, SettingWord); 4] = [
-    (|c| &mut c.steering_sensitivity, |r| &r.steering_sensitivity),
-    (|c| &mut c.brake_balance, |r| &r.brake_balance),
-    (|c| &mut c.ride_height, |r| &r.ride_height),
-    (|c| &mut c.suspension_stiffness, |r| &r.suspension_stiffness),
+    (
+        |c| &mut c.steering_sensitivity,
+        |r| &mut r.steering_sensitivity,
+    ),
+    (|c| &mut c.brake_balance, |r| &mut r.brake_balance),
+    (|c| &mut c.ride_height, |r| &mut r.ride_height),
+    (
+        |c| &mut c.suspension_stiffness,
+        |r| &mut r.suspension_stiffness,
+    ),
 ];
 
 /// Car `car`'s HUD pieces as a race takes them in: the results' word, unless it is -1 (all ones);
 /// then the bits are made from the player's own on/off settings.
 fn hud_bits_of(race: &Race, car: usize) -> u32 {
-    let shared = &race.shared;
-    let bits = shared.state.hud_bits(car).get();
+    let (bits, mut player) = {
+        let data = race.shared.state.data();
+        (data.hud_bits(car), data.car(car).clone())
+    };
     if bits != 0xFFFF_FFFF {
         return bits;
     }
-    let player = shared.state.car(car);
     OPTION_BITS
         .iter()
-        .filter(|(setting, _)| setting(player).get() != 0)
+        .filter(|(setting, _)| *setting(&mut player) != 0)
         .fold(0, |bits, (_, bit)| bits | bit)
 }
 
@@ -665,15 +690,15 @@ pub fn player_hud_bits(p: &crate::menu::player::Player) -> u32 {
 
 /// The head-up display's option bits: the settings word and the bit it sets.
 const OPTION_BITS: [(SettingWord, u32); 9] = [
-    (|r| &r.map_area, 0x10),
-    (|r| &r.rear_mirror, 0x8),
-    (|r| &r.rev_counter, 0x1),
-    (|r| &r.message_display, 0x4),
-    (|r| &r.driver_info, 0x2),
-    (|r| &r.metric_units, 0x100),
-    (|r| &r.progress_bar, 0x40),
-    (|r| &r.car_info, 0x20),
-    (|r| &r.pace_notes, 0x80),
+    (|r| &mut r.map_area, 0x10),
+    (|r| &mut r.rear_mirror, 0x8),
+    (|r| &mut r.rev_counter, 0x1),
+    (|r| &mut r.message_display, 0x4),
+    (|r| &mut r.driver_info, 0x2),
+    (|r| &mut r.metric_units, 0x100),
+    (|r| &mut r.progress_bar, 0x40),
+    (|r| &mut r.car_info, 0x20),
+    (|r| &mut r.pace_notes, 0x80),
 ];
 
 #[cfg(test)]

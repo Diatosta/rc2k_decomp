@@ -14,12 +14,12 @@
 
 use crate::errors::Fault;
 use crate::errors::{BadInput, Refused};
-use crate::memory::session::DwordLike;
+
 use crate::menu::drivers_store::IN_EVENT;
 use crate::menu::owner::{Cars, Play, Screens};
 use crate::menu::standings::*;
 use crate::owners::Owners;
-use crate::race::owner::Race;
+use crate::race::state_store::{Word, state_word};
 use rc2k_core::menu::event_races::{self as races, PICKED, Step, Var};
 
 /// The game for `rc2k_core::menu::event_races`: the variables at their addresses, the
@@ -52,13 +52,13 @@ impl<'a> Game<'a> {
     }
 }
 
-/// The variables that are in the physics block.
-fn cell(race: &Race, v: Var) -> &dyn DwordLike {
+/// The variables that are words of the race's state.
+fn word(v: Var) -> Word {
     match v {
-        Var::CheatSwitch => &race.shared.state.settings.direction,
-        Var::RaceKept => &race.shared.state.settings.kept,
-        Var::Result => &race.shared.state.results.results[0].result,
-        Var::Result2 => &race.shared.state.results.results[1].result,
+        Var::CheatSwitch => state_word!(settings.direction),
+        Var::RaceKept => state_word!(settings.kept),
+        Var::Result => state_word!(results.results[0].result),
+        Var::Result2 => state_word!(results.results[1].result),
         Var::Cheats => unreachable!("the cheats are plain fields, `get` and `set` handle them"),
         Var::Kept => unreachable!("the kept word is a plain field, `get` and `set` handle it"),
         Var::GoesOn | Var::Current => {
@@ -78,7 +78,7 @@ impl races::EventRaces for Game<'_> {
             Var::Current => return self.screens.event.read().current_player,
             _ => {}
         }
-        cell(self.owners.race, v).get()
+        self.owners.race.shared.state.word(word(v))
     }
 
     fn set(&mut self, v: Var, value: u32) {
@@ -87,7 +87,7 @@ impl races::EventRaces for Game<'_> {
             Var::Kept => self.screens.flow.write().kept = value,
             Var::GoesOn => self.screens.event.write().event_goes_on = value,
             Var::Current => self.screens.event.write().current_player = value,
-            _ => cell(self.owners.race, v).set(value),
+            _ => self.owners.race.shared.state.set_word(word(v), value),
         }
     }
 
@@ -123,15 +123,11 @@ impl races::EventRaces for Game<'_> {
             Step::RaceInfo => {
                 // The summary's variable: 1 while it is there (the race reads it:
                 // `RACE_STATE.settings.rivals`).
-                race.shared
-                    .state
-                    .settings
-                    .rivals
-                    .set(play.champ_view.read().summary);
-                race.shared.state.settings.stage.set(
-                    self.pack
-                        .stage(&self.owners.system.records().stage_tables)?,
-                );
+                race.shared.state.data_mut().settings.rivals = play.champ_view.read().summary;
+                let stage = self
+                    .pack
+                    .stage(&self.owners.system.records().stage_tables)?;
+                race.shared.state.data_mut().settings.stage = stage;
             }
             Step::Race { next } => {
                 crate::race::single_rally_race::single_rally_race(self.owners, u32::from(next), 1)?;

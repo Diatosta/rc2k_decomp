@@ -9,14 +9,11 @@
 
 use crate::errors::{BadInput, FatalError, Refused};
 use crate::memory::session::Bytes;
-use crate::memory::session::DwordLike;
-#[cfg(test)]
-use crate::memory::session::PlainDword;
 use crate::menu::owner::Menus;
 #[cfg(test)]
 use crate::owners::Owners;
 use crate::race::owner::Race;
-use crate::race::state_store::{PlayerControls, RaceCar, RaceResult};
+use crate::race::state_store::{PlayerControls, RaceCar, RaceData, RaceResult};
 use rc2k_core::menu::player::{Player, TAKES_PART};
 
 /// A player's record.
@@ -66,103 +63,40 @@ fn set_current(o: Owners<'static>, value: u32) {
 fn set_switch(o: Owners<'static>, value: u32) {
     o.menus.play.arcade.write().scene_let_go = value;
 }
-#[cfg(test)]
-fn stage(o: Owners<'static>) -> &'static PlainDword {
-    &o.race.shared.state.settings.stage
-}
-#[cfg(test)]
-fn race_kept(o: Owners<'static>) -> &'static PlainDword {
-    &o.race.shared.state.settings.kept
-}
-#[cfg(test)]
-fn result(o: Owners<'static>) -> &'static PlainDword {
-    &o.race.shared.state.results.results[0].result
-}
-#[cfg(test)]
-fn result_2(o: Owners<'static>) -> &'static PlainDword {
-    &o.race.shared.state.results.results[1].result
-}
-/// One player's side of the race variables: the car's settings and the results it leaves.
-/// `first_side` is player 1's, `current_side` the current player's.
+/// One player's side of the race variables: the player's number (its settings, car kind, result
+/// and words in the race's data) and its controls, which the input thread reads too. Player 1's
+/// side is 1, the current player's 0.
 struct Side<'a> {
-    car: &'a RaceCar,
-    /// The player's controls, which the input thread reads too.
+    k: usize,
     controls: &'a PlayerControls,
-    /// `RaceState.settings.car_kind_current` or `car_kind_first`: the record's `car_number`.
-    car_kind: &'a dyn DwordLike,
-    /// The record's `service_spent`.
-    service_spent: &'a dyn DwordLike,
-    /// The record's `state_flags`.
-    flags: &'a dyn DwordLike,
-    /// `RaceState.results.hud_bits_current` or `hud_bits_first`: the record's `hud_bits`.
-    hud_bits: &'a dyn DwordLike,
-    /// The car's result, and the 0x20 bytes of its `impact_marks`.
-    result: &'a RaceResult,
-}
-/// Player 1's side.
-fn first_side(race: &Race) -> Side<'_> {
-    let (settings, results) = (&race.shared.state.settings, &race.shared.state.results);
-    Side {
-        car: &settings.cars[1],
-        controls: &race.shared.state.controls[1],
-        car_kind: &settings.car_kind_first,
-        service_spent: &results.service_spent_first,
-        flags: &results.flags_first,
-        hud_bits: &results.hud_bits_first,
-        result: &results.results[1],
-    }
-}
-/// The current player's side.
-fn current_side(race: &Race) -> Side<'_> {
-    let (settings, results) = (&race.shared.state.settings, &race.shared.state.results);
-    Side {
-        car: &settings.cars[0],
-        controls: &race.shared.state.controls[0],
-        car_kind: &settings.car_kind_current,
-        service_spent: &results.service_spent_current,
-        flags: &results.flags_current,
-        hud_bits: &results.hud_bits_current,
-        result: &results.results[0],
-    }
 }
 
 /// Player `k`'s side (0 the current player's, 1 player 1's, 2 and 3 the split screen's third and
 /// fourth).
 fn side(race: &Race, k: usize) -> Side<'_> {
-    match k {
-        0 => current_side(race),
-        1 => first_side(race),
-        _ => {
-            let state = &race.shared.state;
-            Side {
-                car: state.car(k),
-                controls: &state.controls[k],
-                car_kind: state.car_kind(k),
-                service_spent: state.service_spent(k),
-                flags: state.flags(k),
-                hud_bits: state.hud_bits(k),
-                result: state.result(k),
-            }
-        }
+    Side {
+        k,
+        controls: &race.shared.state.controls[k],
     }
 }
 
-/// Car `car`'s four rally-time words and the word after them.
-#[cfg(test)]
-fn rally_time_words(
-    o: Owners<'static>,
-    car: usize,
-) -> ([&'static PlainDword; 4], &'static PlainDword) {
-    let wear = &o.race.shared.state.settings.cars[car].wear;
-    ([&wear[10], &wear[11], &wear[12], &wear[13]], &wear[14])
+/// Player 1's side.
+fn first_side(race: &Race) -> Side<'_> {
+    side(race, 1)
 }
-#[cfg(test)]
-fn outcome_first(o: Owners<'static>) -> &'static RaceResult {
-    &o.race.shared.state.results.results[1]
+
+/// The current player's side.
+fn current_side(race: &Race) -> Side<'_> {
+    side(race, 0)
 }
+
+/// Car `car`'s four rally-time words (set to `times`) and the word after them (set to `extra`).
 #[cfg(test)]
-fn outcome_current(o: Owners<'static>) -> &'static RaceResult {
-    &o.race.shared.state.results.results[0]
+fn set_rally_times(o: Owners<'static>, car: usize, times: [u32; 4], extra: u32) {
+    let mut data = o.race.shared.state.data_mut();
+    let wear = &mut data.settings.cars[car].wear;
+    wear[10..14].copy_from_slice(&times);
+    wear[14] = extra;
 }
 
 /// The fatal error of a track number not in the list.
@@ -210,103 +144,101 @@ fn take_keys(p: &Player, keys: &Bytes<12>) {
 /// the damage and wear. The car's `wear[9]` (from `damage[12]`) and the first side's `view` (from
 /// `view`, then `second_view`) are not written here: a later write replaces them, so only that
 /// one is made.
-fn take_player(p: &Player, side: &Side, condition: bool) {
-    let car = side.car;
-    side.car_kind.set(p.car_number);
-    side.service_spent.set(p.service_spent);
-    side.flags.set(p.state_flags);
-    side.hud_bits.set(p.hud_bits as u32);
-    car.tyre.set(p.tyre);
-    car.brake_balance.set(p.brake_balance);
-    car.ride_height.set(p.ride_height);
-    car.suspension_stiffness.set(p.suspension_stiffness);
-    car.steering_sensitivity.set(p.steering_sensitivity);
-    car.gear_ratio.set(p.gear_ratio);
-    car.map_area.set(p.map_area);
-    car.rear_mirror.set(p.rear_mirror);
-    car.rev_counter.set(p.rev_counter);
-    car.message_display.set(p.message_display);
-    car.car_info.set(p.car_info);
-    car.driver_info.set(p.driver_info);
-    car.progress_bar.set(p.progress_bar);
-    car.pace_notes.set(p.pace_notes);
-    car.metric_units.set(p.metric_units);
-    car.race_number.set(p.race_number);
-    car.codriver_sex.set(p.codriver_sex);
-    car.view.set(p.view);
+fn take_player(p: &Player, data: &mut RaceData, side: &Side, condition: bool) {
+    let k = side.k;
+    *data.car_kind_mut(k) = p.car_number;
+    *data.service_spent_mut(k) = p.service_spent;
+    *data.flags_mut(k) = p.state_flags;
+    *data.hud_bits_mut(k) = p.hud_bits as u32;
+    let car = data.car_mut(k);
+    car.tyre = p.tyre;
+    car.brake_balance = p.brake_balance;
+    car.ride_height = p.ride_height;
+    car.suspension_stiffness = p.suspension_stiffness;
+    car.steering_sensitivity = p.steering_sensitivity;
+    car.gear_ratio = p.gear_ratio;
+    car.map_area = p.map_area;
+    car.rear_mirror = p.rear_mirror;
+    car.rev_counter = p.rev_counter;
+    car.message_display = p.message_display;
+    car.car_info = p.car_info;
+    car.driver_info = p.driver_info;
+    car.progress_bar = p.progress_bar;
+    car.pace_notes = p.pace_notes;
+    car.metric_units = p.metric_units;
+    car.race_number = p.race_number;
+    car.codriver_sex = p.codriver_sex;
+    car.view = p.view;
     take_controls(p, side.controls);
     if condition {
         // Record damage words 0 .. 12 and 13 (the word 12 has no variable).
-        for (cell, &word) in car.damage.iter().zip(&p.damage[..12]) {
-            cell.set(word);
-        }
-        car.damage[12].set(p.damage[13]);
+        car.damage[..12].copy_from_slice(&p.damage[..12]);
+        car.damage[12] = p.damage[13];
         let wear = p.parts_wear.iter().chain(&p.tyre_wear);
-        for (cell, &word) in car.wear.iter().zip(wear) {
-            cell.set(word);
+        for (cell, &word) in car.wear.iter_mut().zip(wear) {
+            *cell = word;
         }
     }
 }
 
 /// The 0x20 bytes (`impact_marks`) of a record into a result.
-fn take_block(p: &Player, result: &RaceResult) {
-    for (cell, &word) in result.impact_marks.iter().zip(&p.impact_marks) {
-        cell.set(word);
-    }
+fn take_block(p: &Player, data: &mut RaceData, side: &Side) {
+    data.result_mut(side.k).impact_marks = p.impact_marks;
 }
 
 /// The total a record keeps in `damage[1]`: a tenth of the sum of the car's four times, and a
 /// tenth of six times the extra word. A division by 10 cannot fail, so there is no error path.
 fn total(car: &RaceCar) -> u32 {
     let sum = car.wear[10]
-        .get()
-        .wrapping_add(car.wear[11].get())
-        .wrapping_add(car.wear[12].get())
-        .wrapping_add(car.wear[13].get());
-    (sum / 10).wrapping_add(car.wear[14].get().wrapping_mul(6) / 10)
+        .wrapping_add(car.wear[11])
+        .wrapping_add(car.wear[12])
+        .wrapping_add(car.wear[13]);
+    (sum / 10).wrapping_add(car.wear[14].wrapping_mul(6) / 10)
 }
 
 /// A side's variables back into its record. The damage words are written from the car's damage
 /// first, then `damage[1]` is replaced by the total and `damage[5]`, `[9]`, `[11]` and `[13]` by
 /// the wear words 22, 27, 30 and 35; `damage[12]` takes `wear[9]`. The earlier writes of `[13]`
 /// are overwritten, as they always were.
-fn give_player(p: &mut Player, side: &Side) {
-    let car = side.car;
-    p.hud_bits = side.hud_bits.get() as i32;
-    p.state_flags = side.flags.get();
-    for (word, cell) in p.damage.iter_mut().zip(&car.damage[..12]) {
-        *word = cell.get();
-    }
-    p.damage[12] = car.wear[9].get();
-    p.damage[13] = car.damage[12].get();
+fn give_player(p: &mut Player, data: &RaceData, side: &Side) {
+    let car = data.car(side.k);
+    p.hud_bits = data.hud_bits(side.k) as i32;
+    p.state_flags = data.flags(side.k);
+    p.damage[..12].copy_from_slice(&car.damage[..12]);
+    p.damage[12] = car.wear[9];
+    p.damage[13] = car.damage[12];
     let wear = p.parts_wear.iter_mut().chain(&mut p.tyre_wear);
-    for (word, cell) in wear.zip(&car.wear) {
-        *word = cell.get();
+    for (word, &cell) in wear.zip(&car.wear) {
+        *word = cell;
     }
-    for (word, cell) in p.impact_marks.iter_mut().zip(&side.result.impact_marks) {
-        *word = cell.get();
-    }
+    p.impact_marks = data.result(side.k).impact_marks;
     p.damage[1] = total(car);
-    p.damage[9] = car.wear[27].get();
-    p.damage[13] = car.wear[35].get();
-    p.damage[11] = car.wear[30].get();
-    p.damage[5] = car.wear[22].get();
-    p.codriver_sex = car.codriver_sex.get();
-    p.view = car.view.get();
+    p.damage[9] = car.wear[27];
+    p.damage[13] = car.wear[35];
+    p.damage[11] = car.wear[30];
+    p.damage[5] = car.wear[22];
+    p.codriver_sex = car.codriver_sex;
+    p.view = car.view;
+}
+
+/// A side's variables and its car's outcome back into its record.
+fn give_side(p: &mut Player, data: &RaceData, side: &Side) {
+    give_player(p, data, side);
+    give_outcome(p, data.result(side.k));
 }
 
 /// A car's outcome into its record: a result of -1 or -2 sets the time to 0x36EE80 and the entry
 /// to 6 (out); any other copies the time, the result word, the seconds rounded times 10
 /// (`figure`) and the 0x40 bytes of data (`best_line`).
 fn give_outcome(p: &mut Player, result: &RaceResult) {
-    let r = result.result.get();
+    let r = result.result;
     if r == -2i32 as u32 || r == -1i32 as u32 {
         p.time = 0x36EE80;
         p.entry = 6;
     } else {
-        p.time = result.time.get();
-        p.result_word = result.word.get();
-        let secs = crate::math::x87::to_int(&result.secs) as u32;
+        p.time = result.time;
+        p.result_word = result.word;
+        let secs = crate::math::x87::to_int(result.secs) as u32;
         p.figure = secs.wrapping_mul(10);
         p.best_line = result.data_bytes();
     }
@@ -343,7 +275,7 @@ fn finish(
     race: &Race,
     step: &mut dyn FnMut(Call) -> Result<(), Refused>,
 ) -> Result<(), Refused> {
-    menus.screens.flow.write().kept = race.shared.state.settings.kept.get();
+    menus.screens.flow.write().kept = race.shared.state.data().settings.kept;
     step(Call::PlayTune3)
 }
 
@@ -351,16 +283,23 @@ fn finish(
 /// HUD, the keys, the set-up, ...), without their damage and wear.
 #[cfg(debug_ui)]
 pub fn player_settings_in(menus: &Menus, race: &Race) -> Result<(), Refused> {
-    let results = &race.shared.state.results.results;
     let (first_side, current_side) = (first_side(race), current_side(race));
     // As `single_rally`'s start: the last race's outcome, else the car starts out of it.
-    results[0].result.set(0);
-    results[1].result.set(0);
+    {
+        let mut data = race.shared.state.data_mut();
+        data.results.results[0].result = 0;
+        data.results.results[1].result = 0;
+    }
     let first = player(menus, 1)?.get();
     take_controls(&first, first_side.controls);
     take_keys(&first, &first_side.controls.keys);
     let current = player(menus, menus.screens.event.read().current_player)?.get();
-    take_player(&current, &current_side, false);
+    take_player(
+        &current,
+        &mut race.shared.state.data_mut(),
+        &current_side,
+        false,
+    );
     take_keys(&current, &current_side.controls.keys);
     Ok(())
 }
@@ -373,10 +312,7 @@ fn single_rally(
     step: &mut dyn FnMut(Call) -> Result<(), Refused>,
 ) -> Result<(), Refused> {
     let (race, menus, system) = (o.race, o.menus, o.system);
-    let (settings, results) = (
-        &race.shared.state.settings,
-        &race.shared.state.results.results,
-    );
+    let state = &race.shared.state;
     let event = &menus.screens.event;
     let arcade = &menus.play.arcade;
     let (first_side, current_side) = (first_side(race), current_side(race));
@@ -388,21 +324,24 @@ fn single_rally(
     if kind == 3 {
         step(Call::CopyRallyTimes)?;
     }
-    settings.rivals.set(menus.play.champ_view.read().summary);
-    arcade.write().scene_let_go = start;
-    settings.run_kind.set(kind);
-    for result in results {
-        result.result.set(0);
+    {
+        let mut data = state.data_mut();
+        data.settings.rivals = menus.play.champ_view.read().summary;
+        arcade.write().scene_let_go = start;
+        data.settings.run_kind = kind;
+        for result in &mut data.results.results {
+            result.result = 0;
+        }
+        data.settings.kept = 0;
+        data.settings.race_mode = 1;
     }
-    settings.kept.set(0);
-    settings.race_mode.set(1);
     step(Call::StopMusic)?;
     step(Call::SetRaceScreenMode)?;
     step(Call::ShowLoadingPicture)?;
     race.effects_settings_mut().after_loading_copy = event.read().sparks_mode;
 
     // The stage's entry in the track list: the tracks, then the pack's closing -1.
-    let stage = settings.stage.get();
+    let stage = state.data().settings.stage;
     let pack = &system.records().stage_tables.trak_pak;
     let mut at = 0;
     let entry = loop {
@@ -423,9 +362,13 @@ fn single_rally(
         }
     };
     // The entry's temperature and wind into the race variables.
-    settings.track_1c.set(entry.temperature.get());
-    settings.track_20.set(entry.wind.get());
-    settings.set_visual_options(&menus.options.snapshot().visual());
+    {
+        let mut data = state.data_mut();
+        data.settings.track_1c = entry.temperature.get();
+        data.settings.track_20 = entry.wind.get();
+        data.settings
+            .set_visual_options(&menus.options.snapshot().visual());
+    }
     let first = player(menus, 1)?.get();
     take_controls(&first, first_side.controls);
     take_keys(&first, &first_side.controls.keys);
@@ -439,42 +382,51 @@ fn single_rally(
         2
     };
     if one_car {
-        settings.kept.set(menus.screens.flow.read().kept);
-        settings.race_mode.set(split_players);
-        if first.entry != TAKES_PART {
-            results[1].result.set(u32::MAX);
+        {
+            let mut data = state.data_mut();
+            data.settings.kept = menus.screens.flow.read().kept;
+            data.settings.race_mode = split_players;
+            if first.entry != TAKES_PART {
+                data.results.results[1].result = u32::MAX;
+            }
+            take_player(&first, &mut data, &first_side, true);
+            take_block(&first, &mut data, &first_side);
+            data.car_mut(first_side.k).view = first.second_view;
         }
-        take_player(&first, &first_side, true);
-        take_block(&first, first_side.result);
-        first_side.car.view.set(first.second_view);
         event.write().current_player = 0;
         // The third and fourth players of a larger split screen, as the first.
         for k in 2..split_players as usize {
             let p = player(menus, k as u32)?.get();
             let extra = side(race, k);
-            if p.entry != TAKES_PART {
-                extra.result.result.set(u32::MAX);
+            {
+                let mut data = state.data_mut();
+                if p.entry != TAKES_PART {
+                    data.result_mut(k).result = u32::MAX;
+                }
+                take_player(&p, &mut data, &extra, true);
+                take_block(&p, &mut data, &extra);
+                data.car_mut(k).view = p.second_view;
             }
-            take_player(&p, &extra, true);
-            take_block(&p, extra.result);
-            extra.car.view.set(p.second_view);
             take_keys(&p, &extra.controls.keys);
         }
     } else if player(menus, event.read().current_player)?.get().entry != TAKES_PART {
         // The current player's record is not in use: no race.
-        results[0].result.set(u32::MAX);
+        state.data_mut().results.results[0].result = u32::MAX;
         return finish(menus, race, step);
     }
 
     // The current player's record (player 0 after an event's one-car race).
     let rec = player(menus, event.read().current_player)?.get();
-    if rec.entry != TAKES_PART {
-        results[0].result.set(u32::MAX);
-    }
-    take_player(&rec, &current_side, true);
-    take_block(&rec, current_side.result);
-    if settings.race_mode.get() >= 2 {
-        settings.cars[0].view.set(rec.second_view);
+    {
+        let mut data = state.data_mut();
+        if rec.entry != TAKES_PART {
+            data.results.results[0].result = u32::MAX;
+        }
+        take_player(&rec, &mut data, &current_side, true);
+        take_block(&rec, &mut data, &current_side);
+        if data.settings.race_mode >= 2 {
+            data.settings.cars[0].view = rec.second_view;
+        }
     }
     take_keys(&rec, &current_side.controls.keys);
 
@@ -494,9 +446,9 @@ fn single_rally(
     }
 
     // The race.
-    settings.no_replay.set(0);
+    state.data_mut().settings.no_replay = 0;
     if !one_car && event.read().player_count != 1 {
-        settings.no_replay.set(1);
+        state.data_mut().settings.no_replay = 1;
     }
     step(Call::SetUpRaceSoundObjects)?;
     step(Call::SetUpRaceSounds)?;
@@ -511,23 +463,15 @@ fn single_rally(
 
     // The outcome back into the records.
     if one_car {
-        player(menus, 1)?.update(|p| {
-            give_player(p, &first_side);
-            give_outcome(p, first_side.result);
-        });
+        player(menus, 1)?.update(|p| give_side(p, &state.data(), &first_side));
         for k in 2..split_players as usize {
             let extra = side(race, k);
-            player(menus, k as u32)?.update(|p| {
-                give_player(p, &extra);
-                give_outcome(p, extra.result);
-            });
+            player(menus, k as u32)?.update(|p| give_side(p, &state.data(), &extra));
         }
         event.write().current_player = 0;
     }
-    player(menus, event.read().current_player)?.update(|p| {
-        give_player(p, &current_side);
-        give_outcome(p, current_side.result);
-    });
+    player(menus, event.read().current_player)?
+        .update(|p| give_side(p, &state.data(), &current_side));
 
     if arcade.read().scene_let_go != 1 {
         step(Call::SetUpEngine)?;
@@ -619,6 +563,7 @@ mod vector_tests {
     use crate::test_support::state::{Snapshot, walk};
 
     const STATE: &str = "owners.race.shared.state";
+    const CONTROLS: &str = "owners.race.shared.controls";
     /// The arcade store is plain fields: its one range here, `scene_let_go`, is read and
     /// written by hand.
     const ARCADE: &str = "owners.menus.play.arcade";
@@ -784,37 +729,37 @@ mod vector_tests {
         ("owners.race.shared.state", ".settings.cars[0].race_number", 0, 0x4),
         ("owners.race.shared.state", ".settings.cars[0].codriver_sex", 0, 0x4),
         ("owners.race.shared.state", ".settings.cars[0].view", 0, 0x4),
-        ("owners.race.shared.state", ".controls[0].controller", 0, 0x4),
-        ("owners.race.shared.state", ".controls[0].gearing", 0, 0x4),
-        ("owners.race.shared.state", ".controls[0].sensitivity_level", 0, 0x4),
-        ("owners.race.shared.state", ".controls[0].axis_codes", 0, 0x4),
-        ("owners.race.shared.state", ".controls[0].controller_mode", 0, 0x4),
-        ("owners.race.shared.state", ".controls[0].end_zone_pct", 0, 0x4),
-        ("owners.race.shared.state", ".controls[0].centre_dead_zone_pct", 0, 0x4),
-        ("owners.race.shared.state", ".controls[0].strength", 0, 0x4),
-        ("owners.race.shared.state", ".controls[0].bindings[0]", 0, 0x4),
-        ("owners.race.shared.state", ".controls[0].bindings[1]", 0, 0x4),
-        ("owners.race.shared.state", ".controls[0].bindings[2]", 0, 0x4),
-        ("owners.race.shared.state", ".controls[0].bindings[3]", 0, 0x4),
-        ("owners.race.shared.state", ".controls[0].bindings[4]", 0, 0x4),
-        ("owners.race.shared.state", ".controls[0].bindings[5]", 0, 0x4),
-        ("owners.race.shared.state", ".controls[0].bindings[6]", 0, 0x4),
-        ("owners.race.shared.state", ".controls[0].bindings[7]", 0, 0x4),
-        ("owners.race.shared.state", ".controls[0].bindings[8]", 0, 0x4),
-        ("owners.race.shared.state", ".controls[0].bindings[10]", 0, 0x4),
-        ("owners.race.shared.state", ".controls[0].bindings[11]", 0, 0x4),
-        ("owners.race.shared.state", ".controls[0].keys", 0, 0x1),
-        ("owners.race.shared.state", ".controls[0].keys", 1, 0x1),
-        ("owners.race.shared.state", ".controls[0].keys", 2, 0x1),
-        ("owners.race.shared.state", ".controls[0].keys", 3, 0x1),
-        ("owners.race.shared.state", ".controls[0].keys", 4, 0x1),
-        ("owners.race.shared.state", ".controls[0].keys", 5, 0x1),
-        ("owners.race.shared.state", ".controls[0].keys", 6, 0x1),
-        ("owners.race.shared.state", ".controls[0].keys", 7, 0x1),
-        ("owners.race.shared.state", ".controls[0].keys", 8, 0x1),
-        ("owners.race.shared.state", ".controls[0].keys", 9, 0x1),
-        ("owners.race.shared.state", ".controls[0].keys", 10, 0x1),
-        ("owners.race.shared.state", ".controls[0].keys", 11, 0x1),
+        ("owners.race.shared.controls", "[0].controller", 0, 0x4),
+        ("owners.race.shared.controls", "[0].gearing", 0, 0x4),
+        ("owners.race.shared.controls", "[0].sensitivity_level", 0, 0x4),
+        ("owners.race.shared.controls", "[0].axis_codes", 0, 0x4),
+        ("owners.race.shared.controls", "[0].controller_mode", 0, 0x4),
+        ("owners.race.shared.controls", "[0].end_zone_pct", 0, 0x4),
+        ("owners.race.shared.controls", "[0].centre_dead_zone_pct", 0, 0x4),
+        ("owners.race.shared.controls", "[0].strength", 0, 0x4),
+        ("owners.race.shared.controls", "[0].bindings[0]", 0, 0x4),
+        ("owners.race.shared.controls", "[0].bindings[1]", 0, 0x4),
+        ("owners.race.shared.controls", "[0].bindings[2]", 0, 0x4),
+        ("owners.race.shared.controls", "[0].bindings[3]", 0, 0x4),
+        ("owners.race.shared.controls", "[0].bindings[4]", 0, 0x4),
+        ("owners.race.shared.controls", "[0].bindings[5]", 0, 0x4),
+        ("owners.race.shared.controls", "[0].bindings[6]", 0, 0x4),
+        ("owners.race.shared.controls", "[0].bindings[7]", 0, 0x4),
+        ("owners.race.shared.controls", "[0].bindings[8]", 0, 0x4),
+        ("owners.race.shared.controls", "[0].bindings[10]", 0, 0x4),
+        ("owners.race.shared.controls", "[0].bindings[11]", 0, 0x4),
+        ("owners.race.shared.controls", "[0].keys", 0, 0x1),
+        ("owners.race.shared.controls", "[0].keys", 1, 0x1),
+        ("owners.race.shared.controls", "[0].keys", 2, 0x1),
+        ("owners.race.shared.controls", "[0].keys", 3, 0x1),
+        ("owners.race.shared.controls", "[0].keys", 4, 0x1),
+        ("owners.race.shared.controls", "[0].keys", 5, 0x1),
+        ("owners.race.shared.controls", "[0].keys", 6, 0x1),
+        ("owners.race.shared.controls", "[0].keys", 7, 0x1),
+        ("owners.race.shared.controls", "[0].keys", 8, 0x1),
+        ("owners.race.shared.controls", "[0].keys", 9, 0x1),
+        ("owners.race.shared.controls", "[0].keys", 10, 0x1),
+        ("owners.race.shared.controls", "[0].keys", 11, 0x1),
         ("owners.race.shared.state", ".settings.cars[1].tyre", 0, 0x4),
         ("owners.race.shared.state", ".settings.cars[1].brake_balance", 0, 0x4),
         ("owners.race.shared.state", ".settings.cars[1].ride_height", 0, 0x4),
@@ -882,37 +827,37 @@ mod vector_tests {
         ("owners.race.shared.state", ".settings.cars[1].race_number", 0, 0x4),
         ("owners.race.shared.state", ".settings.cars[1].codriver_sex", 0, 0x4),
         ("owners.race.shared.state", ".settings.cars[1].view", 0, 0x4),
-        ("owners.race.shared.state", ".controls[1].controller", 0, 0x4),
-        ("owners.race.shared.state", ".controls[1].gearing", 0, 0x4),
-        ("owners.race.shared.state", ".controls[1].sensitivity_level", 0, 0x4),
-        ("owners.race.shared.state", ".controls[1].axis_codes", 0, 0x4),
-        ("owners.race.shared.state", ".controls[1].controller_mode", 0, 0x4),
-        ("owners.race.shared.state", ".controls[1].end_zone_pct", 0, 0x4),
-        ("owners.race.shared.state", ".controls[1].centre_dead_zone_pct", 0, 0x4),
-        ("owners.race.shared.state", ".controls[1].strength", 0, 0x4),
-        ("owners.race.shared.state", ".controls[1].bindings[0]", 0, 0x4),
-        ("owners.race.shared.state", ".controls[1].bindings[1]", 0, 0x4),
-        ("owners.race.shared.state", ".controls[1].bindings[2]", 0, 0x4),
-        ("owners.race.shared.state", ".controls[1].bindings[3]", 0, 0x4),
-        ("owners.race.shared.state", ".controls[1].bindings[4]", 0, 0x4),
-        ("owners.race.shared.state", ".controls[1].bindings[5]", 0, 0x4),
-        ("owners.race.shared.state", ".controls[1].bindings[6]", 0, 0x4),
-        ("owners.race.shared.state", ".controls[1].bindings[7]", 0, 0x4),
-        ("owners.race.shared.state", ".controls[1].bindings[8]", 0, 0x4),
-        ("owners.race.shared.state", ".controls[1].bindings[10]", 0, 0x4),
-        ("owners.race.shared.state", ".controls[1].bindings[11]", 0, 0x4),
-        ("owners.race.shared.state", ".controls[1].keys", 0, 0x1),
-        ("owners.race.shared.state", ".controls[1].keys", 1, 0x1),
-        ("owners.race.shared.state", ".controls[1].keys", 2, 0x1),
-        ("owners.race.shared.state", ".controls[1].keys", 3, 0x1),
-        ("owners.race.shared.state", ".controls[1].keys", 4, 0x1),
-        ("owners.race.shared.state", ".controls[1].keys", 5, 0x1),
-        ("owners.race.shared.state", ".controls[1].keys", 6, 0x1),
-        ("owners.race.shared.state", ".controls[1].keys", 7, 0x1),
-        ("owners.race.shared.state", ".controls[1].keys", 8, 0x1),
-        ("owners.race.shared.state", ".controls[1].keys", 9, 0x1),
-        ("owners.race.shared.state", ".controls[1].keys", 10, 0x1),
-        ("owners.race.shared.state", ".controls[1].keys", 11, 0x1),
+        ("owners.race.shared.controls", "[1].controller", 0, 0x4),
+        ("owners.race.shared.controls", "[1].gearing", 0, 0x4),
+        ("owners.race.shared.controls", "[1].sensitivity_level", 0, 0x4),
+        ("owners.race.shared.controls", "[1].axis_codes", 0, 0x4),
+        ("owners.race.shared.controls", "[1].controller_mode", 0, 0x4),
+        ("owners.race.shared.controls", "[1].end_zone_pct", 0, 0x4),
+        ("owners.race.shared.controls", "[1].centre_dead_zone_pct", 0, 0x4),
+        ("owners.race.shared.controls", "[1].strength", 0, 0x4),
+        ("owners.race.shared.controls", "[1].bindings[0]", 0, 0x4),
+        ("owners.race.shared.controls", "[1].bindings[1]", 0, 0x4),
+        ("owners.race.shared.controls", "[1].bindings[2]", 0, 0x4),
+        ("owners.race.shared.controls", "[1].bindings[3]", 0, 0x4),
+        ("owners.race.shared.controls", "[1].bindings[4]", 0, 0x4),
+        ("owners.race.shared.controls", "[1].bindings[5]", 0, 0x4),
+        ("owners.race.shared.controls", "[1].bindings[6]", 0, 0x4),
+        ("owners.race.shared.controls", "[1].bindings[7]", 0, 0x4),
+        ("owners.race.shared.controls", "[1].bindings[8]", 0, 0x4),
+        ("owners.race.shared.controls", "[1].bindings[10]", 0, 0x4),
+        ("owners.race.shared.controls", "[1].bindings[11]", 0, 0x4),
+        ("owners.race.shared.controls", "[1].keys", 0, 0x1),
+        ("owners.race.shared.controls", "[1].keys", 1, 0x1),
+        ("owners.race.shared.controls", "[1].keys", 2, 0x1),
+        ("owners.race.shared.controls", "[1].keys", 3, 0x1),
+        ("owners.race.shared.controls", "[1].keys", 4, 0x1),
+        ("owners.race.shared.controls", "[1].keys", 5, 0x1),
+        ("owners.race.shared.controls", "[1].keys", 6, 0x1),
+        ("owners.race.shared.controls", "[1].keys", 7, 0x1),
+        ("owners.race.shared.controls", "[1].keys", 8, 0x1),
+        ("owners.race.shared.controls", "[1].keys", 9, 0x1),
+        ("owners.race.shared.controls", "[1].keys", 10, 0x1),
+        ("owners.race.shared.controls", "[1].keys", 11, 0x1),
         ("owners.race.shared.state", ".results.service_spent_current", 0, 0x4),
         ("owners.race.shared.state", ".results.service_spent_first", 0, 0x4),
         ("owners.race.shared.state", ".results.hud_bits_current", 0, 0x4),
@@ -934,10 +879,11 @@ mod vector_tests {
     ];
 
     /// The stores the test writes.
-    const STORES: [&str; 3] = [
+    const STORES: [&str; 4] = [
         "owners.menus.play.slots.pointers",
         "owners.race.replay.marks_settings",
         "owners.race.shared.state",
+        "owners.race.shared.controls",
     ];
 
     struct Rng(u64);
@@ -1055,11 +1001,17 @@ mod vector_tests {
             }
             match place {
                 1 => set_summary(o, self.rng.next()),
-                3 => stage(o).set(c.stage),
+                3 => o.race.shared.state.data_mut().settings.stage = c.stage,
                 4 => set_after_loading(o, self.rng.next()),
                 7 => {
                     // The race changes everything the results are copied from.
-                    let (kept, kept_2) = (result(o).get(), result_2(o).get());
+                    let (kept, kept_2) = {
+                        let data = o.race.shared.state.data();
+                        (
+                            data.results.results[0].result,
+                            data.results.results[1].result,
+                        )
+                    };
                     // The state's words from the lens flare setting to the results' stage, in the
                     // order the game kept them: the options and the first car's settings, its
                     // controls, the second car's settings and controls, the results' words before
@@ -1068,44 +1020,39 @@ mod vector_tests {
                         .flat_map(|_| self.rng.next().to_le_bytes())
                         .collect();
                     let mut rest = &words[..];
-                    for (path, len) in [
-                        (".settings.lens_flare", 74 * 4),
-                        (".controls[0].controller", 24 * 4),
-                        (".settings.cars[1].tyre", 67 * 4),
-                        (".controls[1].controller", 24 * 4),
-                        (".results.race_stage", 66 * 4),
+                    for (store, path, len) in [
+                        (STATE, ".settings.lens_flare", 74 * 4),
+                        (CONTROLS, "[0].controller", 24 * 4),
+                        (STATE, ".settings.cars[1].tyre", 67 * 4),
+                        (CONTROLS, "[1].controller", 24 * 4),
+                        (STATE, ".results.race_stage", 66 * 4),
                     ] {
                         let (piece, after) = rest.split_at(len);
-                        write_range(STATE, path, 0, piece);
+                        write_range(store, path, 0, piece);
                         rest = after;
                     }
                     assert!(rest.is_empty());
-                    for ((times, extra), sums, e) in [
-                        (rally_time_words(o, 1), c.sums, c.extra),
-                        (rally_time_words(o, 0), c.sums_2, c.extra_2),
-                    ] {
+                    for (car, sums, e) in [(1, c.sums, c.extra), (0, c.sums_2, c.extra_2)] {
                         let v: [u32; 4] = match sums {
                             1 => [0; 4],
                             2 => [1, u32::MAX, 0, 0],
                             3 => [3, 0, 2, 1],
                             _ => [(); 4].map(|_| self.rng.next()),
                         };
-                        for (a, v) in times.iter().zip(v) {
-                            a.set(v);
-                        }
-                        extra.set(e);
+                        set_rally_times(o, car, v, e);
                     }
-                    result(o).set(c.result.unwrap_or(kept));
-                    result_2(o).set(c.result_2.unwrap_or(kept_2));
-                    outcome_current(o).secs.set(f32::from_bits(c.secs));
-                    outcome_first(o).secs.set(f32::from_bits(c.secs_2));
+                    let mut data = o.race.shared.state.data_mut();
+                    data.results.results[0].result = c.result.unwrap_or(kept);
+                    data.results.results[1].result = c.result_2.unwrap_or(kept_2);
+                    data.results.results[0].secs = f32::from_bits(c.secs);
+                    data.results.results[1].secs = f32::from_bits(c.secs_2);
                 }
                 9 => {
                     if let Some(s) = c.switch_after {
                         set_switch(o, s);
                     }
                 }
-                13 => race_kept(o).set(self.rng.next()),
+                13 => o.race.shared.state.data_mut().settings.kept = self.rng.next(),
                 _ => {}
             }
             Ok(())

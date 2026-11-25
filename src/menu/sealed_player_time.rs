@@ -27,7 +27,7 @@ pub(super) fn sealed_player_time(
             p.get().time,
             [
                 p.get().car_number as u8,
-                race.shared.state.settings.run_kind.get() as u8,
+                race.shared.state.data().settings.run_kind as u8,
                 byte as u8,
             ],
         )

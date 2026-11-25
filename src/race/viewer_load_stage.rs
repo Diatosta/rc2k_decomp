@@ -17,26 +17,25 @@
 //! (`input::take_key`).
 
 use crate::errors::Refused;
-use crate::memory::session::DwordLike;
 use crate::owners::Owners;
 use crate::race::owner::Race;
+use crate::race::state_store::{Word, state_word};
 
 const DOOR_TEXT: &std::ffi::CStr = c"doornr=";
 
 /// The header's settings as (to, from).
-fn settings(race: &Race) -> [(&dyn DwordLike, u32); 5] {
-    let shared = &race.shared;
+fn settings(race: &Race) -> [(Word, u32); 5] {
     let work = race.replay_work();
     [
-        (&shared.state.settings.run_kind, work.header_mode),
-        (&shared.state.settings.car_kind_current, work.header_kind_0),
-        (&shared.state.settings.car_kind_first, work.header_kind_1),
+        (state_word!(settings.run_kind), work.header_mode),
+        (state_word!(settings.car_kind_current), work.header_kind_0),
+        (state_word!(settings.car_kind_first), work.header_kind_1),
         (
-            &shared.state.settings.cars[0].codriver_sex,
+            state_word!(settings.cars[0].codriver_sex),
             work.header_codriver_sex_0,
         ),
         (
-            &shared.state.settings.cars[1].codriver_sex,
+            state_word!(settings.cars[1].codriver_sex),
             work.header_codriver_sex_1,
         ),
     ]
@@ -66,7 +65,7 @@ pub fn viewer_load_stage(race: &'static Race, o: Owners<'static>) -> Result<(), 
 
         crate::menu::show_loading_picture::show_loading_picture_in(o)?;
         for (to, from) in settings(race) {
-            to.set(from);
+            shared.state.set_word(to, from);
         }
         // The player's graphics options, as a race takes them (`settings_copy::copy_settings_in`).
         shared
@@ -81,14 +80,10 @@ pub fn viewer_load_stage(race: &'static Race, o: Owners<'static>) -> Result<(), 
             .set(race.replay_work().header_one_player);
         shared.state.controls[0].controller.set(0);
         shared.state.controls[1].controller.set(0);
-        shared
-            .state
-            .settings
-            .race_mode
-            .set(sound.threads.shared.one_player.get());
+        shared.state.data_mut().settings.race_mode = sound.threads.shared.one_player.get();
         // The door number is the low byte of the first dword of `after_header`.
         let door = race.replay_work().after_header[0] & 0xFF;
-        shared.state.settings.cars[0].race_number.set(door);
+        shared.state.data_mut().settings.cars[0].race_number = door;
         race.car_blocks_mut().cars[0].start_slot_value = door;
         crate::logfile::log_write::log_nul(&DOOR_TEXT, false, 1);
         crate::logfile::log_int::log_int(door as i32, true, 1);

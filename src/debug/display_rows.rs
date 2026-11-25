@@ -2374,7 +2374,7 @@ pub static GROUPS: &[Group] = &[
                 "Players (network)",
                 "or.numpl",
                 Shown::Hex,
-                store_cell!(|o| o.race.shared.state, settings.race_mode),
+                store_cell!(|o| o.race.shared.state.data(), settings.race_mode),
                 false,
                 (468, 4),
             ),

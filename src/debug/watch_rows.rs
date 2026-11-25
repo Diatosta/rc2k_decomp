@@ -16,7 +16,7 @@ pub static GROUPS: &[Group] = &[
                 "or.steer",
                 Shown::Whole,
                 indexed_cell!(
-                    |o| o.race.shared.state,
+                    |o| o.race.shared.state.data(),
                     settings.cars[0].steering_sensitivity
                 ),
                 false,
@@ -47,7 +47,7 @@ pub static GROUPS: &[Group] = &[
                 "Split mode, wanted",
                 "g spmode",
                 Shown::Whole,
-                store_cell!(|o| o.race.shared.state, settings.kept),
+                store_cell!(|o| o.race.shared.state.data(), settings.kept),
                 false,
                 (0, 0),
             ),
@@ -55,7 +55,7 @@ pub static GROUPS: &[Group] = &[
                 "Players, wanted",
                 "g nump",
                 Shown::Whole,
-                store_cell!(|o| o.race.shared.state, settings.race_mode),
+                store_cell!(|o| o.race.shared.state.data(), settings.race_mode),
                 false,
                 (0, 0),
             ),
