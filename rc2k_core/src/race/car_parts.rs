@@ -145,6 +145,30 @@ pub fn parts_shown(shown: u32) -> bool {
 /// The matrices kept in the block: the four wheels', the car's turn and its place.
 pub const KEPT_MATRICES: u32 = 6;
 
+/// How far behind the view's plane a car's place may lie and its body still be drawn.
+pub const BEHIND_MARGIN: u32 = 0x4_0000;
+
+/// How far to the side of the view's cone a car's place may lie and its body still be drawn.
+pub const SIDE_MARGIN: u32 = 0x8_0000;
+
+/// Whether a car's body is drawn from its place in the view (`x` across, `depth` ahead, whole
+/// numbers): not when its place lies more than `BEHIND_MARGIN` behind the view, nor when |x| less
+/// `SIDE_MARGIN` reaches the depth (a 4:3 view's cone to the sides). On a view wider than 4:3
+/// (`widening` above 1, `scene::view_window::side_widening`) the cone to the sides is as much
+/// wider: the depth times `widening`, as for the course's faces. The car's lamps and shadow are
+/// drawn by tests of their own.
+pub fn body_in_sight(x: u32, depth: u32, widening: f32) -> bool {
+    let behind = (depth.wrapping_add(BEHIND_MARGIN) as i32) < 0;
+    if behind {
+        return false;
+    }
+    let side = (x as i32).wrapping_abs().wrapping_sub(SIDE_MARGIN as i32);
+    if widening > 1.0 {
+        return f64::from(side) < f64::from(depth as i32) * f64::from(widening);
+    }
+    (side.wrapping_sub(depth as i32)) < 0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -208,5 +232,30 @@ mod tests {
         assert!(check_part_cars(2, |n| n).is_err());
         assert!(check_part_cars(2, |_| 1).is_ok());
         assert!(parts_shown(1) && !parts_shown(0));
+    }
+
+    #[test]
+    fn body_sight() {
+        let neg = |v: i32| v as u32;
+        // Behind: up to the margin behind the view's plane it is drawn.
+        assert!(body_in_sight(0, neg(-0x4_0000), 1.0));
+        assert!(!body_in_sight(0, neg(-0x4_0001), 1.0));
+        assert!(!body_in_sight(0, neg(-0x4_0001), 3.0));
+        // A 4:3 view: |x| less the margin below the depth, either side.
+        assert!(body_in_sight(0x18_0000, 0x10_0001, 1.0));
+        assert!(!body_in_sight(0x18_0000, 0x10_0000, 1.0));
+        assert!(!body_in_sight(neg(-0x18_0000), 0x10_0000, 1.0));
+        assert!(body_in_sight(0, 0, 1.0));
+        // A view twice as wide as 4:3: the cone to the sides twice as wide.
+        assert!(body_in_sight(0x18_0000, 0x10_0000, 2.0));
+        assert!(body_in_sight(neg(-0x27_0000), 0x10_0000, 2.0));
+        assert!(!body_in_sight(0x28_0000, 0x10_0000, 2.0));
+        // 4:3 and narrower keep the test exactly as it was.
+        for (x, depth) in [(0x8_0000, 1), (0x8_0001, 1), (0x10_0000, 0x8_0000)] {
+            assert_eq!(
+                body_in_sight(x, depth, 1.0),
+                x as i32 - 0x8_0000 < depth as i32
+            );
+        }
     }
 }

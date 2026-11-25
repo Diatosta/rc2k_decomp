@@ -476,9 +476,10 @@ pub(super) fn draw_car_shined(
 
 /// Draws car `entry` & 7 (into `drawn_car`; `car_light` gets its `light_colour`): its place is
 /// turned by `view_matrix` (`scene::rotate_point`) into `car_kept` .. `car_depth`. It is drawn
-/// (`draw_car_shined`, counted in `cars_drawn`) unless behind (depth + 0x40000 below 0) or aside
-/// (|x| - 0x80000 not below the depth), and those are not counted. Refused (before anything): a car
-/// without its block.
+/// (`draw_car_shined`, counted in `cars_drawn`) only when its body is in sight
+/// (`rc2k_core::race::car_parts::body_in_sight`: not behind, not aside of the view's cone, which
+/// is wider on a view wider than 4:3); those out of sight are not counted. Refused (before
+/// anything): a car without its block.
 pub fn draw_car_entry(
     ctx: &crate::race::view_scratch::DrawCtx<'_>,
     entry: u32,
@@ -505,16 +506,9 @@ pub fn draw_car_entry(
     ctx.view.cars.borrow_mut().car_kept[0] = place[0];
     ctx.view.cars.borrow_mut().car_kept[1] = place[1];
     ctx.view.cars.borrow_mut().car_depth = place[2];
-    let depth = place[2];
-    let mut x = place[0];
-    if below(depth, 0xFFFC_0000) {
-        return Ok(());
-    }
-    if (x as i32) < 0 {
-        x = x.wrapping_neg();
-    }
-    x = x.wrapping_sub(0x8_0000);
-    if !below(x, depth) {
+    // The cone to the sides is as much wider as the view is wider than 4:3.
+    let widening = crate::race::frame_draw::side_widening(ctx.reads, ctx.view);
+    if !rc2k_core::race::car_parts::body_in_sight(place[0], place[2], widening) {
         return Ok(());
     }
     let drawn = ctx.view.cars.borrow().cars_drawn;

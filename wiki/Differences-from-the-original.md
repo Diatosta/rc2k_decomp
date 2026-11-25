@@ -107,7 +107,8 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
   three and four players' split screens each map disc shows the other players' cars as markers in
   their stage-bar colours (not the computer's), placed for its own player's car; three
   and four players' HUDs are the one-player HUD in each part, laid out by the part's own shape and kept inside the box. The messages of the race (the question to retire, "get ready" and the others) show in every part, centred on it, for two players side by side on a wide screen as for three and four. The course is not cut at the sides
-  by the 4:3 view's cone. The loading screen, the roadside tyre change and the replay viewer keep
+  by the 4:3 view's cone, nor are the cars' bodies (a car toward a side of a wide view is drawn
+  whole, not as its lamps and shadow alone). The loading screen, the roadside tyre change and the replay viewer keep
   their 4:3 shape in the middle: the loading picture has the menus' blurred wash beside it, the
   tyre change's dark backdrop and the replay viewer's bars span the whole width.
 - **A window you can resize.** In window mode the window can be dragged to any size (320 x 240 at
