@@ -47,9 +47,9 @@ pub fn init_mark_step(
         // In a network race the session's car count is 1 but this machine's car may be any:
         // every car's record is needed, or a joined machine's own has no marks.
         let count: u32 = if net.race_slot.is_on() {
-            race.shared.view.get().race_cars.get()
+            race.shared.view().race_cars
         } else {
-            race.shared.view.get().players.get()
+            race.shared.view().players
         };
         crate::logfile::load_times::mark("car fields");
         let records = race.car_record_indices()?;
@@ -65,7 +65,7 @@ pub fn init_mark_step(
         );
         {
             let mut settings = race.effects_settings_mut();
-            settings.cars_copy = race.shared.view.get().race_cars.get();
+            settings.cars_copy = race.shared.view().race_cars;
             settings.first_object = 0x50 + 0x14 * own;
             settings.object_count = 1;
             settings.mark_car_file_number = file;

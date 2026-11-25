@@ -115,7 +115,7 @@ pub struct ResetInputs<'a> {
     pub work: &'a DrawArc<RaceWork>,
     pub shared: &'a RaceShared,
     pub vars: &'a RefCell<RaceVars>,
-    pub view: &'a RaceView,
+    pub view: &'a RefCell<RaceView>,
     /// The finish state's "no place" switch.
     pub no_place: u32,
     pub matrices: &'a DrawPlain<SceneMatrices>,
@@ -129,7 +129,7 @@ pub struct CollisionInputs<'a> {
     pub contact: ContactInputs<'a>,
     pub matrices: &'a DrawPlain<SceneMatrices>,
     pub vars: &'a RefCell<RaceVars>,
-    pub view: &'a RaceView,
+    pub view: &'a RefCell<RaceView>,
 }
 
 /// What the clear-place search reads: the reset chain it ends in and the collision steps it
@@ -177,7 +177,7 @@ pub struct WheelInputs<'a> {
     pub course: &'a Course,
     pub shared: &'a RaceShared,
     pub probes: &'a RefCell<ProbeLists>,
-    pub view: &'a RaceView,
+    pub view: &'a RefCell<RaceView>,
     pub vars: &'a RefCell<RaceVars>,
 }
 

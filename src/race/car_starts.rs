@@ -227,7 +227,7 @@ pub fn start_car(
             let side = starts_aside(
                 u32::from(net_race.is_on()),
                 || c.vars.borrow().run_kind,
-                || c.view.players.get(),
+                || c.view.borrow().players,
             );
             if side {
                 move_turned(
@@ -276,7 +276,7 @@ pub fn start_cars(
     net_race: &rc2k_core::net::net_race::NetRaceSlot,
 ) -> Result<(), Refused> {
     let shared = &race.shared;
-    let cars: u32 = shared.view.get().race_cars.get();
+    let cars: u32 = shared.view().race_cars;
     if cars == 0 || cars > MOST_CARS {
         return Err(BadInput("no cars or more than eight").into());
     }

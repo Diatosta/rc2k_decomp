@@ -47,7 +47,7 @@ fn car_step(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refuse
 pub fn replay_step(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refused> {
     let (sound, scene) = (o.sound, o.scene);
     let shared = &race.shared;
-    race_steps::check_cars(shared.view.get().race_cars.get())?;
+    race_steps::check_cars(shared.view().race_cars)?;
     crate::drive::choose_shown_cars::choose_shown_cars_in(race, o.net)?;
     crate::drive::keep_replay_frame::keep_replay_frame(race)?;
     crate::drive::play_replay_frame::play_replay_frame(race, o.system)?;
@@ -61,7 +61,7 @@ pub fn replay_step(o: crate::owners::Owners<'static>, race: &Race) -> Result<(),
     race.car_blocks_mut().cars[0].previous_step_clock = value;
     race_steps::each_car(
         || shared.work().current_car,
-        || shared.view.get().race_cars.get(),
+        || shared.view().race_cars,
         |n| shared.work_mut().current_car = n,
         || car_step(o, race),
     )?;

@@ -5,7 +5,7 @@
 //! over randomised states.
 
 use super::*;
-use crate::memory::session::{Dword, DwordLike};
+use crate::memory::session::Dword;
 use crate::test_support::own::race;
 use Step::*;
 use StepOperand::{CarFloatAt, CarWordAt};
@@ -290,14 +290,14 @@ const IMPACT_MARKS: [CarFloat; 8] = [
 
 /// The race's settings that are logged after the copy: the log text and the variable.
 const SHAUN_LOGS: [(&CStr, StepOperand); 14] = [
-    (c"[shaunnumplayers]", var!(@race shared.view.get().players)),
+    (c"[shaunnumplayers]", var!(@view players)),
     (c"[shaunsplitmode]", var!(@vars split)),
     (c"[shauntracknum]", var!(@vars stage_number)),
     (c"[shauncrsdirec]", var!(@vars direction)),
     (c"[shaunrallynumber]", var!(@vars race_level)),
     (c"[shaunstagenumber]", var!(@vars race_stage)),
     (c"[shaungmode]", var!(@vars run_kind)),
-    (c"[shaunnumcars]", var!(@race shared.view.get().race_cars)),
+    (c"[shaunnumcars]", var!(@view race_cars)),
     (c"[shaunmipmapping]", var!(@vars mip_setting)),
     (c"[shaunlensflare]", var!(@vars settings_words[0])),
     (c"[shaunreflections]", var!(@vars settings_words[1])),
@@ -355,11 +355,11 @@ impl Builder {
             }
             if car == 0 {
                 skip = Some(self.here());
-                self.push(JumpIfNot(var!(@race shared.view.get().players), 0x2, 0));
+                self.push(JumpIfNot(var!(@view players), 0x2, 0));
             }
         }
         if let Some(at) = skip {
-            self.0[at] = JumpIfNot(var!(@race shared.view.get().players), 0x2, self.here());
+            self.0[at] = JumpIfNot(var!(@view players), 0x2, self.here());
         }
     }
 }
@@ -426,7 +426,7 @@ pub fn graham_to_shaun() -> Vec<Step<StepOperand>> {
         }
         b.0[jump] = JumpIfEaxNot(0xFFFF_FFFF, b.here());
         b.push(Store(CarCell(car, |c| (&mut c.option_bits).into())));
-        b.push(Store(RaceVar(PLAYER_OPTIONS[car])));
+        b.push(Store(PLAYER_OPTIONS[car]));
     }
     for car in 0..2 {
         for (field, setting) in GAUGES {
@@ -458,10 +458,7 @@ static HEAD_IN: [Step<StepOperand>; 21] = [
         var!(@vars race_car_kinds[1]),
         var!(@state settings.car_kind_first),
     ),
-    Copy(
-        var!(@race shared.view.get().players),
-        var!(@state settings.race_mode),
-    ),
+    Copy(var!(@view players), var!(@state settings.race_mode)),
     Copy(var!(@vars split), var!(@state settings.kept)),
     Copy(var!(@vars stage_number), var!(@state settings.stage)),
     Copy(var!(@vars direction), var!(@state settings.direction)),
@@ -469,10 +466,7 @@ static HEAD_IN: [Step<StepOperand>; 21] = [
     Copy(var!(@vars race_stage), var!(@state results.race_stage)),
     Dec(var!(@vars race_stage)),
     Copy(var!(@vars run_kind), var!(@state settings.run_kind)),
-    Copy(
-        var!(@race shared.view.get().race_cars),
-        var!(@race shared.view.get().players),
-    ),
+    Copy(var!(@view race_cars), var!(@view players)),
     Copy(var!(@vars car_tyres[0]), var!(@state settings.cars[0].tyre)),
     Copy(var!(@vars car_tyres[1]), var!(@state settings.cars[1].tyre)),
     Copy(
@@ -603,7 +597,5 @@ pub fn shaun_to_graham() -> Vec<Step<StepOperand>> {
 
 /// The race variable of each of the two cars' colours, and of each player's options.
 const CAR_COLOURS: [StepOperand; 2] = [var!(@vars car_colours[0]), var!(@vars car_colours[1])];
-const PLAYER_OPTIONS: [fn(&Race) -> &dyn DwordLike; 2] = [
-    |race| &race.shared.view.get().player_options[0],
-    |race| &race.shared.view.get().player_options[1],
-];
+const PLAYER_OPTIONS: [StepOperand; 2] =
+    [var!(@view player_options[0]), var!(@view player_options[1])];

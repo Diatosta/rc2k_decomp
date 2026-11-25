@@ -44,8 +44,8 @@ pub fn show_frame(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), 
         &race.shared,
         crate::clock::tick_count::tick_count(&system.session.picture_clock),
     );
-    let time = clock.wrapping_sub(race.shared.view.get().clock_base.get());
-    race.shared.view.get().frame_time.set(time);
+    let time = clock.wrapping_sub(race.shared.view().clock_base);
+    race.shared.view_mut().frame_time = time;
     crate::race::measure_frame_rate::measure_frame_rate(race, scene);
     Ok(())
 }

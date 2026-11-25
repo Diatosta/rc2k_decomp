@@ -26,7 +26,7 @@ pub struct StepInputs<'a> {
     pub work: &'a DrawArc<RaceWork>,
     pub shared: &'a RaceShared,
     pub vars: &'a RefCell<RaceVars>,
-    pub view: &'a RaceView,
+    pub view: &'a RefCell<RaceView>,
     /// Set while the replay steps to a still (`ReplayFrames::step_first`).
     pub step_first: u32,
     pub replay: &'a Replay,
@@ -43,7 +43,7 @@ impl<'a> StepInputs<'a> {
             work: &race.shared.work,
             shared: &race.shared,
             vars: race.shared.vars_cell(),
-            view: race.shared.view.get(),
+            view: race.shared.view_cell(),
             step_first: race.replay.replay_frames().step_first,
             replay: &race.replay,
         }

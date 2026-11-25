@@ -17,8 +17,8 @@ pub(super) fn setting_get(race: &Race, s: rc2k_core::race::replay::Setting) -> u
         ArcadeCars => shared.tables().arcade_cars,
         Stage => shared.vars().stage_number,
         Mode => shared.vars().run_kind,
-        Players => shared.view.get().players.get(),
-        Cars => shared.view.get().race_cars.get(),
+        Players => shared.view().players,
+        Cars => shared.view().race_cars,
         Kind(n) => race.car_blocks().cars[n as usize].car_kind,
         GameOver(n) => race.car_blocks().cars[n as usize].stop_state,
     }
@@ -34,8 +34,8 @@ pub(super) fn setting_set(race: &Race, s: rc2k_core::race::replay::Setting, valu
         ArcadeCars => shared.tables_mut().arcade_cars = value,
         Stage => shared.vars_mut().stage_number = value,
         Mode => shared.vars_mut().run_kind = value,
-        Players => shared.view.get().players.set(value),
-        Cars => shared.view.get().race_cars.set(value),
+        Players => shared.view_mut().players = value,
+        Cars => shared.view_mut().race_cars = value,
         Kind(n) => race.car_blocks_mut().cars[n as usize].car_kind = value,
         GameOver(n) => race.car_blocks_mut().cars[n as usize].stop_state = value,
     }
@@ -353,8 +353,8 @@ fn tidy_everything_as(
     s.log(EVERYTHING_WORDS[5]);
     s.indent(3);
     reset_race_sounds(&SoundVars::game(sound), o)?;
-    shared.view.get().view_on[0].set(1u32);
-    shared.view.get().view_on[1].set(1u32);
+    shared.view_mut().view_on[0] = 1u32;
+    shared.view_mut().view_on[1] = 1u32;
     s.indent(-3);
     s.log(EVERYTHING_WORDS[6]);
     s.log(EVERYTHING_WORDS[7]);
@@ -388,7 +388,7 @@ pub(super) fn run_race(o: crate::owners::Owners<'static>) -> Result<(), Refused>
     crate::race::stage_loading::load_stage(race, o)?;
     record_replay_header(race);
     crate::race::replay::open_replay(race, o)?;
-    race.shared.view.get().after_credits.set(0u32);
+    race.shared.view_mut().after_credits = 0u32;
     crate::drive::play_race::play_race(race, o)?;
     crate::race::replay::close_replay(race, o.system)?;
     tidy_everything(race, o)?;

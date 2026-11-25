@@ -21,7 +21,7 @@ pub fn set_all_plates(
     use rc2k_core::race::stage_objects::{
         CAR_PICTURE_KINDS, FIXED_PICTURES, PREF_PIECES, car_pictures, check_picture_cars,
     };
-    let cars: u32 = shared.view.get().race_cars.get();
+    let cars: u32 = shared.view().race_cars;
     check_picture_cars(cars)?;
     let mut places = scene.texture_places_mut();
     let pictures = &mut places.kind_pictures;

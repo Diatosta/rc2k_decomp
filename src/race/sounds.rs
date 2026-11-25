@@ -52,7 +52,7 @@ pub fn wake_car_sounds(
     if shared.work().in_credits != 0 {
         return Ok(());
     }
-    let cars: u32 = shared.view.get().race_cars.get();
+    let cars: u32 = shared.view().race_cars;
     if cars >= MOST_CARS {
         return Err(BadInput("0x10000 cars or more").into());
     }

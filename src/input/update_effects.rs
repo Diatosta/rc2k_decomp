@@ -23,7 +23,7 @@ pub struct Vars<'a> {
     pub one_player: &'a Dword,
     pub count: &'a Dword,
     pub devices: &'a [Dword; 4],
-    pub views: &'a [crate::memory::session::PlainDword; 2],
+    pub views: [u32; 2],
     pub objects: &'a [crate::sound::store::SoundObjectCell; 8],
     pub two_devices: &'a Dword,
     /// The race's players: the third and fourth (a larger split screen) have their cars' blocks, sound
@@ -41,10 +41,10 @@ impl<'a> Vars<'a> {
             one_player: &sound.threads.shared.one_player,
             count: &sound.threads.shared.count,
             devices: &input.devices.input_devices,
-            views: &race.shared.view.get().view_blocks,
+            views: race.shared.view().view_blocks,
             objects: sound.race.objects.get(),
             two_devices: &input.devices.two_devices_one_player,
-            players: race.shared.view.get().players.get(),
+            players: race.shared.view().players,
             car_blocks: &race.shared.car_blocks,
         }
     }
@@ -64,10 +64,7 @@ fn update_effects_with(input: &Input, system: &System, v: &Vars<'_>) -> Result<(
         // (the force feedback is for the first two players' devices)
         devices: [v.devices[0].get(), v.devices[1].get()],
         // The view blocks by handle (the core only passes them on).
-        views: v
-            .views
-            .each_ref()
-            .map(crate::memory::session::PlainDword::get),
+        views: v.views,
         one_players_devices: v.two_devices.is_set(),
     };
     let loaded = loads(&p, |device| {

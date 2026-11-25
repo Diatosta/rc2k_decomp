@@ -110,11 +110,7 @@ pub fn viewer_load_stage(race: &'static Race, o: Owners<'static>) -> Result<(), 
         crate::race::viewer_palettes::viewer_palettes(shared, scene, gfx, o.system)?;
         // A network race's replay is lit by its players' cars (`frame_draw::lamp_cars`).
         let players = race.replay.v2().lock().network_players();
-        shared
-            .view
-            .get()
-            .network_replay_players
-            .set(players.map_or(0, |cars| u32::from(cars.0)));
+        shared.view_mut().network_replay_players = players.map_or(0, |cars| u32::from(cars.0));
         shared.replay_file_mut().viewer_stage_loaded = 1;
     }
     crate::input::take_key::take_key(o.input);

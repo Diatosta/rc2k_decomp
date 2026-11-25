@@ -37,10 +37,8 @@ const SLOTS: u32 = 0x400;
 
 /// The two view blocks, or the refusal.
 fn view_blocks(shared: &RaceShared) -> Result<[usize; 2], Refused> {
-    let (Ok(first), Ok(second)) = (
-        shared.view.get().view_number(0),
-        shared.view.get().view_number(1),
-    ) else {
+    let (Ok(first), Ok(second)) = (shared.view().view_number(0), shared.view().view_number(1))
+    else {
         return Err(BadInput("a null view block").into());
     };
     Ok([first, second])
@@ -91,7 +89,7 @@ fn load_car(
     crate::race::frame::load_view_car(
         &race.shared.work(),
         crate::memory::drawn_table::DrawnTable::Store(&race.shared.car_blocks),
-        race.shared.view.get().into(),
+        race.shared.view_cell().into(),
         car,
         scratch.main_view(car),
     )
@@ -255,7 +253,7 @@ fn draw_view(
     load_car(o.race, &o.scene.scratch, car)?;
     fetch_value(
         o.race,
-        o.race.shared.view.get().into(),
+        o.race.shared.view_cell().into(),
         o.scene.scratch.main_view(car),
     )?;
     // Only the first two players have mirrors (a third's and fourth's slots hold their views).
@@ -263,7 +261,7 @@ fn draw_view(
     if has_mirror {
         fetch_value(
             o.race,
-            o.race.shared.view.get().into(),
+            o.race.shared.view_cell().into(),
             o.scene.scratch.mirror(car),
         )?;
     }
@@ -400,12 +398,12 @@ fn draw_players_beside(
     };
     crate::scene::workers::draw_side_by_side(o.lent(), &slots, part, |n| match pieces[n] {
         Piece::Scene(p) => {
-            o.race.shared.view.get().drawn_view.set(p as u32);
+            o.race.shared.view_mut().drawn_view = p as u32;
             own(
                 p,
                 o.scene.scratch.main_view(p),
                 None,
-                o.race.shared.view.get().into(),
+                o.race.shared.view_cell().into(),
             )?;
             o.scene.scratch.main_view(p).hand_off.put(o.race);
             view_drawn(o.race, o.scene, o.system, p, false)?;
@@ -437,7 +435,7 @@ fn set_hud_flags(race: &Race, blocks: &[usize], views: u32) -> Result<(), Refuse
     {
         for n in 2..4 {
             if (n as u32) < views {
-                let block = race.shared.view.get().view_number(n)?;
+                let block = race.shared.view().view_number(n)?;
                 let bits = race.frame.cars.car(block)?.option_bits.get();
                 race.frame.panel.borrow_mut().hud_flags[n] = bits;
             } else {
@@ -449,7 +447,7 @@ fn set_hud_flags(race: &Race, blocks: &[usize], views: u32) -> Result<(), Refuse
     // first two (a replay's still frame turns both off).
     for n in 0..4 {
         let switch = rc2k_core::race::view::hud_switch_of(n);
-        if race.shared.view.get().view_on[switch].get() == 0 {
+        if race.shared.view().view_on[switch] == 0 {
             race.frame.panel.borrow_mut().hud_flags[n] = 0;
         }
     }
@@ -498,7 +496,7 @@ pub fn draw_race_scene(race: &Race, o: crate::owners::Owners<'static>) -> Result
     check_light_texture_slots(race, scene)?;
     crate::drive::choose_shown_cars::choose_shown_cars_in(race, o.net)?;
     // The split screen's further views show their own player's car; each is on.
-    let views = race.shared.view.get().views.get();
+    let views = race.shared.view().views;
     race.frame
         .many_views
         .store(views > 2, std::sync::atomic::Ordering::Relaxed);
@@ -549,14 +547,11 @@ pub fn draw_race_scene(race: &Race, o: crate::owners::Owners<'static>) -> Result
     for (value, state) in [(4, 0x15), (1, 0x1C), (5, 0x13), (6, 0x14), (1, 0x1B)] {
         set_render_state(part, value, state);
     }
-    race.shared
-        .view
-        .get()
-        .clock_base
-        .set(crate::scene::restart_clock::restart_clock(
-            &race.shared,
-            crate::clock::tick_count::tick_count(&system.session.picture_clock),
-        ));
+    let clock_base = crate::scene::restart_clock::restart_clock(
+        &race.shared,
+        crate::clock::tick_count::tick_count(&system.session.picture_clock),
+    );
+    race.shared.view_mut().clock_base = clock_base;
     // The window of the whole screen: the front end's (the loading bar, the HUD, the effects) and
     // the views' (a view's own is set again before it is drawn).
     for window in [
@@ -594,8 +589,8 @@ pub fn draw_race_scene(race: &Race, o: crate::owners::Owners<'static>) -> Result
     if race.replay.no_place() == 0 {
         crate::race::frame_draw::set_up_panel(race)?;
     }
-    if race.shared.view.get().views.get() == 1 {
-        race.shared.view.get().drawn_view.set(0);
+    if race.shared.view().views == 1 {
+        race.shared.view_mut().drawn_view = 0;
         draw_view(
             owners,
             o.gfx,
@@ -663,7 +658,7 @@ pub fn draw_race_scene(race: &Race, o: crate::owners::Owners<'static>) -> Result
             )?;
         } else {
             for view in 0..views.clamp(2, 4) {
-                race.shared.view.get().drawn_view.set(view);
+                race.shared.view_mut().drawn_view = view;
                 player(
                     view,
                     o.scene.scratch.main_view(view as usize),

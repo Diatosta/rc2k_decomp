@@ -31,12 +31,12 @@ pub fn draw_view_strips(overlay: &Overlay) -> Result<(), Refused> {
     }
     {
         if race.shared.replay_file().hold_car_revs == 0 {
-            if flashing(&race.shared, race.shared.view.get().view_blocks[0].get())? {
+            if flashing(&race.shared, race.shared.view().view_blocks[0])? {
                 scratch.polygon.scalars.borrow_mut().polygon_textures[0] = TEXTURES[0];
                 draw_view_strip(overlay, shown_layout(&race.shared))?;
             }
             if shown_layout(&race.shared) != 0
-                && flashing(&race.shared, race.shared.view.get().view_blocks[1].get())?
+                && flashing(&race.shared, race.shared.view().view_blocks[1])?
             {
                 scratch.polygon.scalars.borrow_mut().polygon_textures[0] = TEXTURES[1];
                 draw_view_strip(

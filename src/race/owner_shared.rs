@@ -34,7 +34,7 @@ pub struct RaceShared {
     /// One copy: no drawing part writes it.
     vars: GameThread<RefCell<RaceVars>>,
     /// One copy: no drawing part writes it.
-    pub view: GameThread<RaceView>,
+    view: GameThread<RefCell<RaceView>>,
     /// One copy: no drawing part writes it.
     pub switches: DrawPlain<FrameSwitches>,
     /// One copy: the drawing only reads it.
@@ -82,7 +82,7 @@ impl RaceShared {
             buffers: Buffers::new(),
             checkpoints: DrawArc::new(Checkpoints::new),
             vars: GameThread::new(RefCell::new(RaceVars::new())),
-            view: GameThread::new(RaceView::new()),
+            view: GameThread::new(RefCell::new(RaceView::new())),
             switches: DrawPlain::new(FrameSwitches::new()),
             physics_tables: DrawArc::new(PhysicsTables::new),
             car: GameThread::new(RefCell::new(Car::new())),
@@ -120,6 +120,23 @@ impl RaceShared {
     /// (`DrawnVarsRef::Store`, the physics steps) and the test registry.
     pub fn vars_cell(&self) -> &RefCell<RaceVars> {
         self.vars.get()
+    }
+
+    /// The race's views and counts, read: no write borrow may be held.
+    pub fn view(&self) -> Ref<'_, RaceView> {
+        self.view.get().borrow()
+    }
+
+    /// The race's views and counts, to write: no other borrow may be held (read what the new
+    /// value needs into a local first).
+    pub fn view_mut(&self) -> RefMut<'_, RaceView> {
+        self.view.get().borrow_mut()
+    }
+
+    /// The views' cell, for readers that borrow it as they use it (`DrawnViewRef::Store`, the
+    /// physics steps) and the test registry.
+    pub fn view_cell(&self) -> &RefCell<RaceView> {
+        self.view.get()
     }
 
     /// The checkpoint tables, on the game's thread.
@@ -363,8 +380,8 @@ impl RaceShared {
 
     /// The number of view `n`'s block (None for none).
     pub fn view_index(&self, n: usize) -> Option<usize> {
-        match self.view.get().view_blocks.get(n) {
-            Some(block) => CarBlocks::index_of(block.get()),
+        match self.view().view_blocks.get(n) {
+            Some(block) => CarBlocks::index_of(*block),
             // The further views of a split screen show their own player's car.
             None if n < 4 => CarBlocks::index_of(crate::race::blocks_store::block_handle(n)),
             None => None,
@@ -397,7 +414,7 @@ impl RaceShared {
     /// machine the cockpit's effects, the mud and the listener follow its car, not the host's).
     pub fn own_car_number(&self, net_race: Option<NetRace>) -> usize {
         if net_race.is_some() {
-            let local = self.view.get().local_car.get() as usize;
+            let local = self.view().local_car as usize;
             if local < 8 { local } else { 0 }
         } else {
             0

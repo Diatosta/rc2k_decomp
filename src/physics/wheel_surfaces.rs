@@ -118,7 +118,7 @@ fn steps(
             car.wheel_surface_blend[cc] = 0.0;
             let kind_index = info_byte(c.shared.buffers.polygon_tables(), t2, 0x2C)?;
             // The index is a byte: past the four kinds it reads on (a slip kept as is).
-            let kind = c.view.surface_kind(kind_index as usize)?;
+            let kind = c.view.borrow().surface_kind(kind_index as usize)?;
             if kind != 5 && kind != 4 && car.wheel_surface_b[cc] != 0 && face_byte(0x21)? != 0 {
                 let (x, y, z) = if probes.probe_face_flip[cc] == 1 {
                     (face_byte(0x25)?, face_byte(0x24)?, face_byte(0x23)?)

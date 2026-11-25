@@ -34,11 +34,11 @@ fn car_step(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refuse
 pub fn race_cars_step(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refused> {
     let scene = o.scene;
     let shared = &race.shared;
-    race_steps::check_cars(shared.view.get().race_cars.get())?;
+    race_steps::check_cars(shared.view().race_cars)?;
     crate::drive::choose_shown_cars::choose_shown_cars_in(race, o.net)?;
     race_steps::each_car(
         || shared.work().current_car,
-        || shared.view.get().race_cars.get(),
+        || shared.view().race_cars,
         |n| shared.work_mut().current_car = n,
         || car_step(o, race),
     )?;

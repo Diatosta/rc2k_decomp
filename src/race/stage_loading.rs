@@ -53,7 +53,7 @@ pub fn load_stage(race: &'static Race, o: crate::owners::Owners<'static>) -> Res
         crate::gfx::show_picture_file::show_picture_file(o, &o.menus.texts.loading_pcx)?;
         crate::race::loading_bar_frame::picture_shown();
     }
-    race.shared.view.get().network_replay_players.set(0u32);
+    race.shared.view_mut().network_replay_players = 0u32;
     race.replay.replay_frames_mut().last_kept = u32::MAX;
     crate::logfile::load_times::mark("wake car sounds");
     crate::race::sounds::wake_car_sounds(race, o.sound, o.audio, &o.system.session.picture_clock)?;
@@ -92,7 +92,7 @@ pub fn load_stage(race: &'static Race, o: crate::owners::Owners<'static>) -> Res
     log();
     indent(3);
     crate::logfile::load_times::phase("load_stage: create controls");
-    crate::race::create_controls::create_controls(input, race.shared.view.get().players.get());
+    crate::race::create_controls::create_controls(input, race.shared.view().players);
     indent(-3);
     log();
     indent(3);
@@ -116,8 +116,8 @@ pub fn load_stage(race: &'static Race, o: crate::owners::Owners<'static>) -> Res
     }
     race.shared.switches.borrow_mut().scene_set_up = 1;
     race.shared.switches.borrow_mut().view_marks_on = 1;
-    race.shared.view.get().view_on[0].set(1);
-    race.shared.view.get().view_on[1].set(1);
+    race.shared.view_mut().view_on[0] = 1;
+    race.shared.view_mut().view_on[1] = 1;
     indent(-3);
     log();
     log();

@@ -71,7 +71,7 @@ pub fn load_texture_picture(
         number,
         texture,
         || scene.textures.first_textures()[0x100], // Textures::first_textures[256],
-        || shared.view.get().race_cars.get(),
+        || shared.view().race_cars,
     );
     if let Some(car) = car {
         log_nul(b"carnum", false, 1);

@@ -21,7 +21,7 @@ pub fn players_all_out(
         let players = if let Some(net_race) = net_race.get() {
             Players::Chosen(net_race.player)
         } else {
-            Players::First(shared.view.get().players.get())
+            Players::First(shared.view().players)
         };
         let all = players_all_out(players, out)?;
         trap.finish()?;
@@ -45,14 +45,11 @@ fn set_both_counters(race: &Race, value: u32) {
 }
 
 /// The view car `n`'s number: `view_cars`, `RaceView::view_cars[1]`, `local_car`.
-pub fn view_car(
-    view: &crate::race::view_store::RaceView,
-    n: usize,
-) -> &crate::memory::session::PlainDword {
+pub fn view_car(view: &crate::race::view_store::RaceView, n: usize) -> u32 {
     match n {
-        0 => &view.view_cars[0],
-        1 => &view.view_cars[1],
-        2 => &view.local_car,
+        0 => view.view_cars[0],
+        1 => view.view_cars[1],
+        2 => view.local_car,
         _ => panic!("a view car past the third"),
     }
 }
@@ -106,7 +103,7 @@ fn player_car(race: &Race, player: usize) -> Result<Option<std::cell::RefMut<'_,
     if player < 2 {
         return Ok(Some(shared.view_car_or_end_mut(player)));
     }
-    if player >= shared.view.get().players.get() as usize {
+    if player >= shared.view().players as usize {
         return Ok(None);
     }
     Ok(Some(
@@ -176,7 +173,7 @@ pub fn race_keys(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
             }
         }
         Some(Key::Split) => {
-            let players = shared.view.get().players.get();
+            let players = shared.view().players;
             if players == 1 {
                 return Ok(());
             }

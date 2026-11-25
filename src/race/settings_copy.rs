@@ -46,8 +46,6 @@ pub enum StepOperand {
     CarFloatAt(usize, CarFloat),
     /// A dword of one of the owners (`var!(@o menus.options.lens_flare)`).
     Owned(for<'a> fn(&'a Owners<'a>) -> &'a dyn DwordLike),
-    /// A dword of the race's (`var!(@race shared.vars.direction)`).
-    RaceVar(fn(&Race) -> &dyn DwordLike),
     /// A field of a store of plain values, read and written by functions
     /// (`var!(@plain menus.options; lens_flare)`).
     Plain {
@@ -56,7 +54,7 @@ pub enum StepOperand {
     },
 }
 use crate::memory::plain_place::WordMut;
-use StepOperand::{CarCell, Owned, Plain, RaceVar};
+use StepOperand::{CarCell, Owned, Plain};
 #[cfg(test)]
 use StepOperand::{CarFloatAt, CarWordAt};
 #[cfg(test)]
@@ -92,7 +90,6 @@ impl StepOperand {
             #[cfg(test)]
             CarFloatAt(n, f) => f(&mut o.race.car_blocks_mut().cars[n]).to_bits(),
             Owned(f) => f(o).get(),
-            RaceVar(f) => f(o.race).get(),
             Plain { get, .. } => get(o),
         }
     }
@@ -118,7 +115,6 @@ impl StepOperand {
             #[cfg(test)]
             CarFloatAt(n, f) => *f(&mut o.race.car_blocks_mut().cars[n]) = f32::from_bits(v),
             Owned(f) => f(o).set(v),
-            RaceVar(f) => f(o.race).set(v),
             Plain { set, .. } => set(o, v),
         }
     }
@@ -154,7 +150,7 @@ macro_rules! car_bits {
 }
 
 /// `var!(@tables field)` / `var!(@replay_file field)`: a dword of the race's start and tables record / of the replay file's state (`@shared read, write, field`: through the race's shared accessors). `var!(@o field ..)`: a dword of one of the owners as a `StepOperand` (a `fn` item, as `car!`);
-/// `var!(@gfx field ..)` one of the graphics owner's, `var!(@race field ..)` one of the race's.
+/// `var!(@gfx field ..)` one of the graphics owner's; `var!(@vars field ..)` / `var!(@view field ..)` a field of the race's variables / views.
 macro_rules! var {
     (@plain $($store:ident).+; $($f:tt)+) => {
         $crate::race::settings_copy::StepOperand::Plain {
@@ -226,18 +222,26 @@ macro_rules! var {
             },
         }
     };
+    (@view $($f:tt)+) => {
+        $crate::race::settings_copy::StepOperand::Plain {
+            get: {
+                fn get(o: &$crate::owners::Owners<'static>) -> u32 {
+                    o.race.shared.view().$($f)+
+                }
+                get
+            },
+            set: {
+                fn set(o: &$crate::owners::Owners<'static>, value: u32) {
+                    o.race.shared.view_mut().$($f)+ = value;
+                }
+                set
+            },
+        }
+    };
     (@o $($f:tt)+) => {
         $crate::race::settings_copy::StepOperand::Owned({
             fn f<'a>(o: &'a $crate::owners::Owners<'a>) -> &'a dyn $crate::memory::session::DwordLike {
                 &o.$($f)+
-            }
-            f
-        })
-    };
-    (@race $($f:tt)+) => {
-        $crate::race::settings_copy::StepOperand::RaceVar({
-            fn f(race: &$crate::race::owner::Race) -> &dyn $crate::memory::session::DwordLike {
-                &race.$($f)+
             }
             f
         })
@@ -346,7 +350,7 @@ fn log_cars(race: &Race, fx: &mut impl Effects) {
             fx.float(*mark);
         }
         // Car 2's lines are logged only when the race has exactly two players.
-        if car == 0 && shared.view.get().players.get() != 2 {
+        if car == 0 && shared.view().players != 2 {
             break;
         }
     }
@@ -381,7 +385,6 @@ fn players(race: &Race) -> Vec<(usize, RaceCar)> {
 /// The front end's settings into the race's (`copy_settings_in`), in the log's order.
 fn copy_in(race: &Race, gfx: &Gfx, fx: &mut impl Effects) -> Result<(), Refused> {
     let shared = &race.shared;
-    let view = shared.view.get();
     fx.text(RULE, true);
     fx.text("COPY GRAHAM TO SHAUN", true);
 
@@ -396,7 +399,7 @@ fn copy_in(race: &Race, gfx: &Gfx, fx: &mut impl Effects) -> Result<(), Refused>
         vars.rivals = settings.rivals;
         vars.race_car_kinds[0] = settings.car_kind_current;
         vars.race_car_kinds[1] = settings.car_kind_first;
-        view.players.set(settings.race_mode);
+        shared.view_mut().players = settings.race_mode;
         vars.split = settings.kept;
         vars.stage_number = settings.stage;
         vars.direction = settings.direction;
@@ -404,7 +407,8 @@ fn copy_in(race: &Race, gfx: &Gfx, fx: &mut impl Effects) -> Result<(), Refused>
         // The race's stage counts from 0, the front end's from 1.
         vars.race_stage = results.race_stage.wrapping_sub(1);
         vars.run_kind = settings.run_kind;
-        view.race_cars.set(view.players.get());
+        let players = shared.view().players;
+        shared.view_mut().race_cars = players;
         // Players 3 and 4 (a split screen of more than two): their kinds and tyres.
         let data = shared.state.data();
         for (k, kind) in vars.race_car_kinds[..seats(race)]
@@ -424,14 +428,14 @@ fn copy_in(race: &Race, gfx: &Gfx, fx: &mut impl Effects) -> Result<(), Refused>
     let logged: [(&str, u32); 14] = {
         let vars = shared.vars();
         [
-            ("[shaunnumplayers]", view.players.get()),
+            ("[shaunnumplayers]", shared.view().players),
             ("[shaunsplitmode]", vars.split),
             ("[shauntracknum]", vars.stage_number),
             ("[shauncrsdirec]", vars.direction),
             ("[shaunrallynumber]", vars.race_level),
             ("[shaunstagenumber]", vars.race_stage),
             ("[shaungmode]", vars.run_kind),
-            ("[shaunnumcars]", view.race_cars.get()),
+            ("[shaunnumcars]", shared.view().race_cars),
             ("[shaunmipmapping]", vars.mip_setting),
             ("[shaunlensflare]", vars.settings_words[0]),
             ("[shaunreflections]", vars.settings_words[1]),
@@ -482,8 +486,8 @@ fn copy_in(race: &Race, gfx: &Gfx, fx: &mut impl Effects) -> Result<(), Refused>
     for (car, _) in players(race) {
         let bits = hud_bits_of(race, car);
         race.car_blocks_mut().cars[car].option_bits = bits;
-        if let Some(options) = view.player_options.get(car) {
-            options.set(bits);
+        if let Some(options) = shared.view_mut().player_options.get_mut(car) {
+            *options = bits;
         }
     }
 
@@ -878,7 +882,7 @@ mod tests {
                     c.set(rng.word());
                 }
                 let start = snapshot(&cells);
-                branches[0] += u32::from(race.shared.view.get().players.get() == 2);
+                branches[0] += u32::from(race.shared.view().players == 2);
                 branches[1] += u32::from(race.shared.replay_file().hold_car_revs != 0);
 
                 let mut old_log = Capture::default();

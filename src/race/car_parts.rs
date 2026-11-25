@@ -184,7 +184,7 @@ pub(super) fn ready_car_parts(
 ) -> Result<(), Refused> {
     let frame = &race.frame;
     use rc2k_core::race::car_parts::{check_part_cars, parts_shown};
-    let count = race.shared.view.get().race_cars.get();
+    let count = race.shared.view().race_cars;
     check_part_cars(count, |n| {
         u32::from(race.shared.work().has_car_block(n as usize))
     })?;

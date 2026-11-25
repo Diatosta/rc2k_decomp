@@ -34,7 +34,7 @@ pub fn car_input_words(
     // to list them by: their devices are their own numbers.
     if device == NO_DEVICE
         && !net.race_slot.is_on()
-        && (2..race_owner.shared.view.get().players.get()).contains(&car)
+        && (2..race_owner.shared.view().players).contains(&car)
     {
         device = car;
     }

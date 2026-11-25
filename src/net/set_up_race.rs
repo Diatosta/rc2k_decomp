@@ -50,11 +50,7 @@ pub fn set_up_race(
     let bots = rc2k_core::net::bots::count(crate::net::bots::host_setting(o.net), players);
     o.net.race_slot.set_bots(bots);
     let cars = players + bots;
-    race.shared
-        .view
-        .get()
-        .local_car
-        .set(o.net.race_slot.player());
+    race.shared.view_mut().local_car = o.net.race_slot.player();
     for n in 0..players {
         let record = vars.player_block(n)?.record.get();
         let seat = record::seat(|n| record.byte(n));
@@ -78,8 +74,8 @@ pub fn set_up_race(
         v.start_numbers[car] = number;
     }
     race.shared.vars_mut().run_kind = 0;
-    race.shared.view.get().race_cars.set(cars);
-    race.shared.view.get().players.set(1);
+    race.shared.view_mut().race_cars = cars;
+    race.shared.view_mut().players = 1;
     race.shared.switches.borrow_mut().editor_mode = 0;
     crate::net::reset_cars::reset_cars(race)?;
     crate::race::race_cars::set_up_arcade_cars(race)?;
@@ -102,8 +98,8 @@ pub fn set_up_race(
     for (label, value) in COUNTS {
         log_bytes(label.to_bytes(), false, 1);
         let value = match value {
-            Count::RaceCars => race.shared.view.get().race_cars.get(),
-            Count::Players => race.shared.view.get().players.get(),
+            Count::RaceCars => race.shared.view().race_cars,
+            Count::Players => race.shared.view().players,
             Count::LocalPlayer => o.net.race_slot.player(),
             Count::Kind(n) => race.shared.vars().race_car_kinds[n],
         };

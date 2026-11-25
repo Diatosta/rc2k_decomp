@@ -12,9 +12,9 @@ pub(super) fn record_inputs_if(race: &Race, net: &Net) -> Result<(), crate::erro
         shared.work().current_car,
         || {
             if net.race_slot.is_on() {
-                shared.view.get().race_cars.get()
+                shared.view().race_cars
             } else {
-                shared.view.get().players.get()
+                shared.view().players
             }
         },
     );

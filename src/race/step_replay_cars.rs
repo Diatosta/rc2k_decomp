@@ -20,7 +20,7 @@ pub fn step_replay_cars(o: crate::owners::Owners<'static>, race: &Race) -> Resul
     use rc2k_core::race::viewer_flow::{
         RUN_STEPS, RunStep, car_block, car_runs, check_replay_cars, next_car,
     };
-    check_replay_cars(shared.view.get().race_cars.get())?;
+    check_replay_cars(shared.view().race_cars)?;
     choose_shown_cars::choose_shown_cars_in(race, o.net)?;
     shared.work_mut().current_car = 0;
     loop {
@@ -56,7 +56,7 @@ pub fn step_replay_cars(o: crate::owners::Owners<'static>, race: &Race) -> Resul
         }
         store_car::store_car(shared)?;
         replay_v2_step::after_step(race)?;
-        let (next, done) = next_car(shared.work().current_car, shared.view.get().race_cars.get());
+        let (next, done) = next_car(shared.work().current_car, shared.view().race_cars);
         shared.work_mut().current_car = next;
         if done {
             break;

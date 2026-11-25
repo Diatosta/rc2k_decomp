@@ -52,7 +52,7 @@ fn note_unbelievable(player: u32) {
 
 pub fn apply_message(race: &Race, net: &Net, player: u32, message: &[u8]) -> Result<(), BadInput> {
     log_int(net.race_slot.player() as i32, false, 1);
-    log_int(race.shared.view.get().local_car.get() as i32, false, 1);
+    log_int(race.shared.view().local_car as i32, false, 1);
     log_int(
         *message.first().ok_or(BadInput("a received message"))? as i32,
         false,

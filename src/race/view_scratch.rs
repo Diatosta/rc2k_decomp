@@ -264,7 +264,7 @@ impl ViewScratch {
     /// it before each is drawn).
     pub fn drawn_view(&self, race: &crate::race::owner::Race) -> u32 {
         match self.number() {
-            4 => race.shared.view.get().drawn_view.get(),
+            4 => race.shared.view().drawn_view,
             // With more than two players the four slots are the players' views (no mirrors).
             n if race
                 .frame

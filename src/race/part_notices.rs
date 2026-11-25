@@ -14,7 +14,7 @@ const TOP: i32 = 132;
 
 /// The block of the car part `view` shows.
 fn car_of(race: &Race, view: usize) -> Option<usize> {
-    let number = race.shared.view.get().view_number(view).ok()?;
+    let number = race.shared.view().view_number(view).ok()?;
     (number < race.car_blocks().cars.len()).then_some(number)
 }
 
@@ -22,7 +22,7 @@ fn car_of(race: &Race, view: usize) -> Option<usize> {
 /// the first two (`race::update_name_plates`): the asked notice becomes the shown one, so the next
 /// one in the car's queue can follow.
 pub(super) fn take_asked(race: &Race) {
-    let views = race.shared.view.get().views.get();
+    let views = race.shared.view().views;
     if views <= 2 {
         return;
     }
@@ -45,7 +45,7 @@ pub(super) fn take_asked(race: &Race) {
 
 /// Draws each part's notice, while its flash is on, over the frame (the surface locked).
 pub fn draw(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
-    let views = race.shared.view.get().views.get();
+    let views = race.shared.view().views;
     if views <= 2 || race.shared.replay_file().hold_car_revs != 0 {
         return Ok(());
     }

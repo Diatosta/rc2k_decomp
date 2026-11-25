@@ -670,10 +670,7 @@ fn profiler(o: &Owners<'static>, ui: &Ui) {
         "Physics",
         &[
             ("Ticks a frame", format!("{:.1}", t.ticks)),
-            (
-                "Cars in the race",
-                format!("{}", shared.view.get().race_cars.get()),
-            ),
+            ("Cars in the race", format!("{}", shared.view().race_cars)),
         ],
     );
     section(

@@ -17,7 +17,7 @@ const PLAYERS: u32 = 3;
 /// Whether the race is three players on a screen whose layout shown (`split_layout::shown_split`:
 /// a replay's group in its own arrangement) leaves a part free for the map.
 pub fn wanted(race: &Race) -> bool {
-    let players = race.shared.view.get().players.get();
+    let players = race.shared.view().players;
     players == PLAYERS
         && crate::race::split_layout::shown_split(race, players)
             .is_some_and(|split| split.free_part(players, (SIDE, SIDE)).is_some())

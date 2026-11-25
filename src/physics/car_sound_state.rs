@@ -37,10 +37,10 @@ fn shares(numbers: &Numbers, shared: &RaceShared, so: &crate::sound::store::Soun
 /// block), else the work car, or the followed car while every car of a replay is heard in one
 /// view.
 fn listener(shared: &RaceShared) -> Option<[f32; 3]> {
-    if shared.view.get().players.get() == 1 {
+    if shared.view().players == 1 {
         shared
             .car_blocks()
-            .of(shared.view.get().view_blocks[0].get())
+            .of(shared.view().view_blocks[0])
             .map(|block| block.camera_position)
     } else {
         Some(

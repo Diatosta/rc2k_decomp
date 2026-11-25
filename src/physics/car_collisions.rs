@@ -20,7 +20,7 @@ use crate::scene::matrix::{PLACED_BASE, matrix_of, placed, product, store_matrix
 
 /// The cars looked at: the race's car count, at least one (the loop runs once).
 fn cars(view: &RaceView) -> u32 {
-    view.race_cars.get().max(1)
+    view.race_cars.max(1)
 }
 
 /// The eight corners of the box around a car, in its own frame (the sign of each axis by corner).
@@ -40,7 +40,7 @@ pub fn car_collisions(c: &CollisionInputs<'_>, car: &mut Car) -> Result<(), Refu
     if !matches!(c.vars.borrow().run_kind, 0 | 2) {
         return Ok(());
     }
-    let n = cars(c.view);
+    let n = cars(&c.view.borrow());
     if n > 8 {
         return Err(BadInput("more than eight cars (g_carBlocks' room)").into());
     }

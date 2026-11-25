@@ -20,7 +20,7 @@ fn load_frame(race: &Race) {
 pub fn show_replay_still(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), Refused> {
     let scene = o.scene;
     use crate::drive::*;
-    if !(1..=8).contains(&race.shared.view.get().race_cars.get()) {
+    if !(1..=8).contains(&race.shared.view().race_cars) {
         return Err(BadInput("a cars' count of 0 or past 8").into());
     }
     race.physics.split_tables_mut().still = 1;
@@ -55,12 +55,12 @@ pub fn show_replay_still(race: &Race, o: crate::owners::Owners<'static>) -> Resu
         store_car::store_car(&race.shared)?;
         let next = race.shared.work().current_car.wrapping_add(1);
         race.shared.work_mut().current_car = next;
-        if race.shared.work().current_car == race.shared.view.get().race_cars.get() {
+        if race.shared.work().current_car == race.shared.view().race_cars {
             break;
         }
     }
-    race.shared.view.get().view_on[0].set(0);
-    race.shared.view.get().view_on[1].set(0);
+    race.shared.view_mut().view_on[0] = 0;
+    race.shared.view_mut().view_on[1] = 0;
     race.frame.frame_work.borrow_mut().drawing = 1;
     let kept = race.shared.vars().scene_switch;
     race.shared.vars_mut().scene_switch = 1;

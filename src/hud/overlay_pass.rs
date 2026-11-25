@@ -16,7 +16,7 @@ use crate::race::owner_shared::RaceShared;
 /// screen (fixed: `wiki/Fixed-bugs.md`, "Split-screen divider left in a replay").
 pub(super) fn shown_layout(shared: &RaceShared) -> u32 {
     {
-        let views = shared.view.get().views.get();
+        let views = shared.view().views;
         if views == 1 {
             0
         } else if views > 2 {
@@ -53,7 +53,7 @@ pub fn overlay_pass(
         race.frame.panel.borrow().hud_flags[0],
         race.frame.panel.borrow().hud_flags[1],
     ];
-    if race.shared.view.get().views.get() == 2 {
+    if race.shared.view().views == 2 {
         for n in 0..2 {
             if race.frame.cars.car(n)?.view_covered.get() != 0 {
                 let value = race.frame.panel.borrow().hud_flags[n] & 0x40;

@@ -23,7 +23,10 @@ fn choose_at(
     players: &[usize],
     heard_cars: u32,
 ) -> Result<(), Refused> {
-    let view = race.shared.view.get();
+    let (view_players, layout, local_car) = {
+        let view = race.shared.view();
+        (view.players, view.view_switch, view.local_car)
+    };
     let mut player_cars = [0u32; 8];
     for (to, &car) in player_cars.iter_mut().zip(players) {
         *to = car as u32;
@@ -31,11 +34,11 @@ fn choose_at(
     let setup = ShownSetup {
         player_cars,
         player_count: players.len().min(8) as u32,
-        players: view.players.get(),
+        players: view_players,
         replay_mode: race.course.replay_mode(),
-        layout: view.view_switch.get(),
+        layout,
         network: u32::from(network),
-        local_car: view.local_car.get(),
+        local_car,
         heard_cars,
     };
     let split = race.shared.vars().split;
@@ -44,17 +47,21 @@ fn choose_at(
         ..ShownCars::default()
     };
     shown.choose(&setup, 0)?;
-    view.view_cars[0].set(shown.cars[0]);
-    view.view_cars[1].set(shown.cars[1]);
-    view.views.set(shown.views);
-    view.split_first.set(shown.split_first);
+    {
+        let mut view = race.shared.view_mut();
+        view.view_cars = [shown.cars[0], shown.cars[1]];
+        view.views = shown.views;
+        view.split_first = shown.split_first;
+        // The views' blocks kept by handle (`blocks_store::block_ref`).
+        // (the cars are below eight: `choose` refuses a network car above 7)
+        view.view_blocks = [
+            crate::race::blocks_store::BLOCK_TAG | shown.cars[0],
+            crate::race::blocks_store::BLOCK_TAG | shown.cars[1],
+        ];
+    }
     if shown.split != split {
         race.shared.vars_mut().split = shown.split;
     }
-    // The views' blocks kept by handle (`blocks_store::block_ref`).
-    // (the cars are below eight: `choose` refuses a network car above 7)
-    view.view_blocks[0].set(crate::race::blocks_store::BLOCK_TAG | shown.cars[0]);
-    view.view_blocks[1].set(crate::race::blocks_store::BLOCK_TAG | shown.cars[1]);
     *listed = shown.listed;
     Ok(())
 }

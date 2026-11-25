@@ -82,8 +82,8 @@ fn set_up_race(race: &Race) -> Result<(), Refused> {
     shared.vars_mut().mip_setting = s.mips.load(Relaxed);
     shared.vars_mut().run_kind = s.mode.load(Relaxed);
     shared.vars_mut().direction = s.direction.load(Relaxed);
-    shared.view.get().race_cars.set(s.cars.load(Relaxed) + 1);
-    shared.view.get().players.set(s.screens.load(Relaxed) + 1);
+    shared.view_mut().race_cars = s.cars.load(Relaxed) + 1;
+    shared.view_mut().players = s.screens.load(Relaxed) + 1;
     shared.vars_mut().race_level = s.rally.load(Relaxed);
     shared.vars_mut().race_stage = s.stage.load(Relaxed);
     // What a race's start had left of the last, in both blocks: the damage and wear gauges
@@ -171,7 +171,7 @@ fn test_course(o: Owners<'static>) -> Result<(), Refused> {
         stage_loading::load_stage(race, o)?;
         race_end::record_replay_header(race);
         replay::open_replay(race, o)?;
-        race.shared.view.get().after_credits.set(0);
+        race.shared.view_mut().after_credits = 0;
         crate::drive::play_race::play_race(race, o)?;
         replay::close_replay(race, o.system)?;
         race_end::tidy_everything(race, o)
@@ -216,8 +216,8 @@ fn last_replay(o: Owners<'static>) -> Result<(), Refused> {
     let course = &race.course;
     round_a_race(o, || {
         course.set_replay_mode(2);
-        shared.view.get().player_options[0].set(u32::MAX);
-        shared.view.get().player_options[1].set(u32::MAX);
+        shared.view_mut().player_options[0] = u32::MAX;
+        shared.view_mut().player_options[1] = u32::MAX;
         let result = crate::menu::replay_viewer::replay_mode::replay_mode(
             race,
             o,

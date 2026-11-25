@@ -82,7 +82,7 @@ fn reset_car_blocks(race: &Race) -> Result<(), BadInput> {
     let shared = &race.shared;
     use rc2k_core::race::cars::CAR_BLOCKS as BLOCK_COUNT;
     {
-        let cars: u32 = shared.view.get().race_cars.get();
+        let cars: u32 = shared.view().race_cars;
         for n in 0..BLOCK_COUNT {
             let mut car = shared.race_car_mut(n as usize)?;
             for (field, v) in reset_block(n, cars, physics.split_tables().stage_numbers[0]) {
@@ -106,7 +106,7 @@ pub fn drop_absent_player(race: &Race) {
             let blocks = race.car_blocks();
             rc2k_core::race::cars::absent_player(
                 shared.vars().run_kind,
-                || shared.view.get().players.get(),
+                || shared.view().players,
                 |n| blocks.cars[n as usize].stop_state != 0,
             )
         };
@@ -121,7 +121,7 @@ pub fn drop_absent_player(race: &Race) {
 /// The players' slots the race sets up: the two first players' always, and players 3 and 4's when
 /// the split screen has them.
 pub fn seats(race: &Race) -> usize {
-    (race.shared.view.get().players.get() as usize).clamp(2, 4)
+    (race.shared.view().players as usize).clamp(2, 4)
 }
 
 /// Sets the players' blocks' `car_kind`, `tyre_kind` and `gearbox_kind`
@@ -294,7 +294,7 @@ fn set_up_mode_0_cars(
 ) -> Result<(), Refused> {
     {
         // Logic in `rc2k_core::race::cars::{every_car_set_up, held_brake}`.
-        let cars: u32 = race.shared.view.get().race_cars.get();
+        let cars: u32 = race.shared.view().race_cars;
         let all = rc2k_core::race::cars::every_car_set_up(net_race.is_on(), cars)?;
         reset_car_blocks(race)?;
         if !all {
@@ -341,9 +341,9 @@ fn set_up_mode_1_cars(race: &Race) -> Result<(), BadInput> {
 fn set_up_mode_4_cars(race: &Race) -> Result<(), BadInput> {
     let shared = &race.shared;
     {
-        shared.view.get().race_cars.set(1u32);
-        shared.view.get().players.set(1u32);
-        shared.view.get().views.set(1u32);
+        shared.view_mut().race_cars = 1u32;
+        shared.view_mut().players = 1u32;
+        shared.view_mut().views = 1u32;
         reset_car_blocks(race)?;
         drop_absent_player(race);
         set_player_car_kinds(race);
@@ -531,9 +531,9 @@ pub(super) fn set_up_mode_2_cars(race: &Race) -> Result<(), Refused> {
     number(race.shared.tables().best_place, false);
     text(w(5), false);
     number(race.shared.tables().start_place, true);
-    race.shared.view.get().views.set(1u32);
-    race.shared.view.get().players.set(1u32);
-    race.shared.view.get().race_cars.set(4u32);
+    race.shared.view_mut().views = 1u32;
+    race.shared.view_mut().players = 1u32;
+    race.shared.view_mut().race_cars = 4u32;
     reset_car_blocks(race)?;
     drop_absent_player(race);
     for n in 1..4 {
@@ -550,7 +550,7 @@ pub(super) fn set_up_mode_2_cars(race: &Race) -> Result<(), Refused> {
     for car in 0..cars {
         let kind = loop {
             let first: u32 = race.car_blocks().cars[0].start_slot_value;
-            let second = (race.shared.view.get().players.get() != 1)
+            let second = (race.shared.view().players != 1)
                 .then(|| race.car_blocks().cars[1].start_slot_value);
             number_next = arcade_number(number_next, first, second);
             let (_, kind) = arcade_type_draw(next_noise(&race.shared), car);
@@ -727,7 +727,7 @@ pub fn set_up_arcade_cars(race: &Race) -> Result<(), Refused> {
         indent.fetch_add(3, std::sync::atomic::Ordering::Relaxed);
         choose_arcade_opponents(shared)?;
         indent.fetch_sub(3, std::sync::atomic::Ordering::Relaxed);
-        shared.view.get().race_cars.set(4u32);
+        shared.view_mut().race_cars = 4u32;
     }
     for n in 0..8 {
         race.car_blocks_mut().cars[n].car_kind = shared.vars().race_car_kinds[n];

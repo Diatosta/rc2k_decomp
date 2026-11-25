@@ -58,7 +58,7 @@ pub fn write_replay_frames(
         buffers.block[1] = buffers.block[1] & !0xFF00 | u32::from(v) << 8;
     } else if race.replay_work().header_one_player != 1 {
         // the header's byte 5 (the second dword's second byte)
-        let views = race.shared.view.get().views.get();
+        let views = race.shared.view().views;
         let v2 = race.viewer_buffers().v2;
         let v = if v2 && views > 2 {
             // A split-screen race opens its replay split as it was raced: every player, in the

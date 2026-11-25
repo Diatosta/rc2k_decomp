@@ -53,7 +53,7 @@ pub fn load_hud_car_icons(
     if crate::race::viewer::splits_past_two(race) && net_race.get().is_none() {
         // Three or more players: every car a part may show (a replay's groups show the fifth to
         // the eighth too), at half size, four to a row's place.
-        let cars = (shared.view.get().race_cars.get() as usize).min(car_icons::CARS as usize);
+        let cars = (shared.view().race_cars as usize).min(car_icons::CARS as usize);
         for n in 0..cars {
             let number = car_icon_number(race, race.car_blocks().cars[n].car_kind);
             car_icons::check_numbers([number, 0])?;

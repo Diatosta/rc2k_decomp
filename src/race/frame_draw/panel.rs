@@ -61,7 +61,7 @@ pub fn panel_players(race: &Race) -> Result<(), BadInput> {
     let frame = &race.frame;
     use rc2k_core::race::frame::{PanelPlayers, panel_players};
     {
-        let step = panel_players(shared.vars().run_kind, || shared.view.get().players.get());
+        let step = panel_players(shared.vars().run_kind, || shared.view().players);
         if step == PanelPlayers::Kept {
             return Ok(());
         }
@@ -78,7 +78,7 @@ pub fn panel_players(race: &Race) -> Result<(), BadInput> {
                 .view_car(n)
                 .ok_or(BadInput("a view without its car block"))?
                 .two_car_place;
-            Ok(shown_place(race, shared.view.get().view_number(n)?, kept))
+            Ok(shown_place(race, shared.view().view_number(n)?, kept))
         };
         frame.panel.borrow_mut().view_a.place = field(0)?;
         frame.panel.borrow_mut().view_b.place = field(1)?;
@@ -305,7 +305,7 @@ fn put_shown(panel: &mut Panel, first: bool, k: usize, value: u32) {
 /// same figure as the first view's distance).
 fn network_car_distances(race: &Race, unit: f32, miles: f32, from: u32) -> Result<(), BadInput> {
     let count = race.frame.panel.borrow().network_cars.min(8) as usize;
-    let own = race.shared.view.get().view_number(0)? as u32;
+    let own = race.shared.view().view_number(0)? as u32;
     race.frame.panel.borrow_mut().network_own = own;
     car_distances(race, count, unit, miles, from)
 }
@@ -354,7 +354,7 @@ fn network_disc_cars(race: &Race) {
 fn shown_place(race: &Race, car: usize, kept: u32) -> u32 {
     rc2k_core::drive::places::shown_place(
         race.shared.vars().run_kind,
-        race.shared.view.get().players.get(),
+        race.shared.view().players,
         car,
         kept,
     )
@@ -371,7 +371,7 @@ fn panel_split_players(race: &Race, players: usize) {
 /// Computer cars are not shown. With one player the discs keep what `network_disc_cars` made (the
 /// first) or show nothing (the others).
 fn split_disc_cars(race: &Race) -> Result<(), BadInput> {
-    let view = race.shared.view.get();
+    let view = race.shared.view();
     let players = (view.split_parts() as usize).min(4);
     if players < 2 {
         race.frame.panel.borrow_mut().disc_cars_more = [0; 3];
@@ -434,10 +434,7 @@ fn car_distances(
     use rc2k_core::race::panel::{distance_shown, travelled};
     for n in 0..count.min(8) {
         // Part `n` shows the car `view_number(n)`: the same car but in a group of players.
-        let car = race
-            .frame
-            .cars
-            .car(race.shared.view.get().view_number(n)?)?;
+        let car = race.frame.cars.car(race.shared.view().view_number(n)?)?;
         let at = |n: u32| {
             crate::race::checkpoints_store::distance_run_on(race.checkpoints(), n as usize)
         };
@@ -453,11 +450,11 @@ pub fn panel_values_plain(race: &Race) -> Result<(), BadInput> {
     {
         // A split screen of more than two players: each player's values for the HUD of the
         // player's part, taken the way the first view's are, before the two views' own.
-        let players = race.shared.view.get().split_parts() as usize;
+        let players = race.shared.view().split_parts() as usize;
         if players > 2 {
             for n in 0..players.min(4) {
                 // The part's own player's car (the first to the fourth, or those of a group).
-                let car = race.shared.view.get().view_number(n)?;
+                let car = race.shared.view().view_number(n)?;
                 panel_half(race, car, true)?;
                 let place = shown_place(race, car, race.frame.cars.car(car)?.two_car_place.get());
                 let mut panel = race.frame.panel.borrow_mut();
@@ -466,12 +463,12 @@ pub fn panel_values_plain(race: &Race) -> Result<(), BadInput> {
                 panel.part_cars[n] = car as u32;
             }
         }
-        panel_half(race, race.shared.view.get().view_number(0)?, true)?;
-        panel_half(race, race.shared.view.get().view_number(1)?, false)?;
+        panel_half(race, race.shared.view().view_number(0)?, true)?;
+        panel_half(race, race.shared.view().view_number(1)?, false)?;
         split_disc_cars(race)?;
         // A split screen of more than two players shows each player's progress on its own part's
         // bar (`hud::layout_many`), from the same distances the network markers use.
-        let players = race.shared.view.get().split_parts() as usize;
+        let players = race.shared.view().split_parts() as usize;
         panel_split_players(race, players);
         if players > 2 {
             let (unit, miles) = (
@@ -494,7 +491,7 @@ pub fn panel_values_plain(race: &Race) -> Result<(), BadInput> {
 /// read.
 pub fn wake_part_sounds(race: &Race, sound: &crate::sound::owner::Sound) -> Result<(), Refused> {
     let shared = &race.shared;
-    let cars = shared.view.get().race_cars.get().max(1);
+    let cars = shared.view().race_cars.max(1);
     if cars > 8 {
         return Err(BadInput("more than eight race cars").into());
     }
@@ -559,7 +556,7 @@ pub fn panel_neighbours(race: &Race) -> Result<(), Refused> {
     if shared.vars().run_kind != 2 {
         return Ok(());
     }
-    let a = race.frame.cars.car(shared.view.get().view_number(0)?)?;
+    let a = race.frame.cars.car(shared.view().view_number(0)?)?;
     let place = a.mode2_place.get();
     // The place indexes unchecked: the cars by place start at `computer_ease_speed` (slot 0, the
     // float 30.0) and run on into `arcade_car_kinds`; the numbers' `number_before_first` is the
@@ -611,7 +608,7 @@ pub fn panel_motion_plain(race: &Race) -> Result<(), BadInput> {
             race.course.numbers.k65536.get(),
         );
         for view in 0..2 {
-            let b = race.shared.view.get().view_number(view)?;
+            let b = race.shared.view().view_number(view)?;
             let car = &race.car_blocks().cars[b];
             let mut out = [0; 3];
             out[0] = motion(car.map_picture_place[0] as i32, half, small).to_bits();
@@ -626,16 +623,16 @@ pub fn panel_motion_plain(race: &Race) -> Result<(), BadInput> {
             }
         }
         // A split screen of three or four: the further players' maps move with their cars too.
-        let players = race.shared.view.get().split_parts() as usize;
+        let players = race.shared.view().split_parts() as usize;
         for n in 2..players.min(4) {
-            let car = &race.car_blocks().cars[race.shared.view.get().view_number(n)?];
+            let car = &race.car_blocks().cars[race.shared.view().view_number(n)?];
             let mut out = [0; 3];
             out[0] = motion(car.map_picture_place[0] as i32, half, small).to_bits();
             out[1] = motion(car.map_picture_place[1] as i32, half, small).to_bits();
             let turn = heading_turn(
                 race.frame
                     .cars
-                    .car(race.shared.view.get().view_number(n)?)?
+                    .car(race.shared.view().view_number(n)?)?
                     .car_heading
                     .get(),
             );
@@ -660,9 +657,9 @@ pub fn panel_marks(race: &Race) -> Result<(), BadInput> {
             }
         }
         // The split screen's third and fourth views have signs of their own, when they are shown.
-        let views = race.shared.view.get().views.get().clamp(2, 4) as usize;
+        let views = race.shared.view().views.clamp(2, 4) as usize;
         for view in 0..views {
-            let b = race.shared.view.get().view_number(view)?;
+            let b = race.shared.view().view_number(view)?;
             let offset = race.frame.cars.car(b)?.car_event_position.get();
             let count = race.frame.cars.car(b)?.car_event_count.get();
             let codes = &race.frame.cars.car(b)?.car_event_codes;
@@ -742,7 +739,7 @@ fn both_countdown_lights(race: &Race) -> Result<(), BadInput> {
     let frame = &race.frame;
     {
         for view in 0..2 {
-            countdown_lights(frame, view, race.shared.view.get().view_number(view)?)?;
+            countdown_lights(frame, view, race.shared.view().view_number(view)?)?;
         }
     }
     Ok(())
@@ -755,7 +752,7 @@ pub fn check_split_colours(race: &Race) -> Result<(), Refused> {
         let n = race
             .frame
             .cars
-            .car(race.shared.view.get().view_number(view)?)?
+            .car(race.shared.view().view_number(view)?)?
             .splits_passed
             .get();
         rc2k_core::race::frame::check_split_colours(fill, n)?;
@@ -769,7 +766,7 @@ pub fn check_split_colours(race: &Race) -> Result<(), Refused> {
 fn both_split_colours(race: &Race) -> Result<(), Refused> {
     check_split_colours(race)?;
     for view in 0..2 {
-        let car = race.shared.view.get().view_number(view)?;
+        let car = race.shared.view().view_number(view)?;
         let count = race.physics.split_tables().split_colour_count;
         let mut overlay = race.frame.overlay_mut();
         let buffer = if view == 0 {
@@ -790,10 +787,7 @@ pub(super) fn check_panel_neighbours(
     if shared.vars().run_kind != 2 {
         return Ok(());
     }
-    let place = cars
-        .car(shared.view.get().view_number(0)?)?
-        .mode2_place
-        .get();
+    let place = cars.car(shared.view().view_number(0)?)?.mode2_place.get();
     // The cars by place (from `computer_ease_speed`, see `panel_neighbours`) at the place and the
     // one after.
     for n in [place, place.wrapping_add(1)] {

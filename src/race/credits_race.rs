@@ -39,7 +39,7 @@ pub fn credits_race(race: &'static Race, o: crate::owners::Owners<'static>) -> R
         o.system,
         o.audio,
     )?;
-    race.shared.view.get().after_credits.set(0);
+    race.shared.view_mut().after_credits = 0;
     crate::drive::play_race::play_race(race, o)?;
     race.shared.work_mut().in_credits = 0;
     crate::race::race_end::tidy_everything(race, o)

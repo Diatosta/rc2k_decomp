@@ -325,8 +325,7 @@ pub fn note_open(path: &[u8]) {
 /// The car `state` reports: the viewed car's block in a race. With several cars the work car
 /// holds whichever was stepped last between frames.
 fn driven_car(race: &Race, course: &Course) -> crate::physics::car_store::Car {
-    let viewed =
-        crate::race::blocks_store::CarBlocks::index_of(race.shared.view.get().view_blocks[0].get());
+    let viewed = crate::race::blocks_store::CarBlocks::index_of(race.shared.view().view_blocks[0]);
     match viewed {
         Some(n) if course.in_race() => race.car_blocks().cars[n].clone(),
         _ => race.shared.car().clone(),
@@ -335,8 +334,7 @@ fn driven_car(race: &Race, course: &Course) -> crate::physics::car_store::Car {
 
 /// Sets the driven car's time left (the car `driven_car` names).
 fn set_driven_time_left(race: &Race, course: &Course, value: u32) {
-    let viewed =
-        crate::race::blocks_store::CarBlocks::index_of(race.shared.view.get().view_blocks[0].get());
+    let viewed = crate::race::blocks_store::CarBlocks::index_of(race.shared.view().view_blocks[0]);
     match viewed {
         Some(n) if course.in_race() => race.car_blocks_mut().cars[n].time_left = value,
         _ => race.shared.car_mut().time_left = value,
@@ -409,7 +407,7 @@ fn state(o: &Owners<'static>, course: &Course) -> String {
 
 /// The cars of the race in progress.
 fn race_cars(race: &Race) -> Vec<crate::physics::car_store::Car> {
-    let n = (race.shared.view.get().race_cars.get() as usize).min(8);
+    let n = (race.shared.view().race_cars as usize).min(8);
     race.car_blocks().cars[..n].to_vec()
 }
 

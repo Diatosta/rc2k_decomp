@@ -171,11 +171,11 @@ pub fn set_start_states(
             }
             return Ok(());
         }
-        let two = shared.view.get().players.get() == 2;
+        let two = shared.view().players == 2;
         let held = rc2k_core::race::cars::held_split(two, shared.vars().split as i32);
         shared.vars_mut().split = held as u32;
         let kind_0: u32 = race.car_blocks().cars[0].car_kind;
-        if !flagged(race, kind_0) || shared.view.get().players.get() >= 2 {
+        if !flagged(race, kind_0) || shared.view().players >= 2 {
             settle_state(&mut race.car_blocks_mut().cars[0].camera_view);
             settle_state(&mut race.car_blocks_mut().cars[1].camera_view);
         }
@@ -222,7 +222,7 @@ pub(super) fn store_results_by_mode(race: &Race) {
             data.results.results[0].word = margin(total, times[0]);
             data.results.results[1].word = margin(total, times[1]);
             // The third and fourth players of a larger split screen.
-            let players = (shared.view.get().players.get() as usize).min(4);
+            let players = (shared.view().players as usize).min(4);
             for (k, &time) in times.iter().enumerate().take(players).skip(2) {
                 let result = data.result_mut(k);
                 result.time = time;
@@ -234,7 +234,7 @@ pub(super) fn store_results_by_mode(race: &Race) {
             let mut data = shared.state.data_mut();
             data.results.results[0].time = times[0];
             data.results.results[1].time = times[1];
-            let players = (shared.view.get().players.get() as usize).min(4);
+            let players = (shared.view().players as usize).min(4);
             for (k, &time) in times.iter().enumerate().take(players).skip(2) {
                 data.result_mut(k).time = time;
             }

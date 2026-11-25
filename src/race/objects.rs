@@ -197,7 +197,7 @@ fn set_object_kinds(race: &Race, scene: &crate::scene::owner::Scene) -> Result<(
     }
 
     scene.texture_levels_mut().slot_kinds[64] = race.shared.switches.borrow().kept_kind;
-    let cars: u32 = race.shared.view.get().race_cars.get();
+    let cars: u32 = race.shared.view().race_cars;
     if cars == 0 {
         return Ok(());
     }

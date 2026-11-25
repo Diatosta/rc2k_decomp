@@ -15,19 +15,16 @@ use crate::race::owner_shared::RaceShared;
 use rc2k_core::net::net_race::NetRace;
 
 /// Whether the pause binding is down for a view's car (the key word's bit 0x40).
-fn pause_down(
-    shared: &RaceShared,
-    view: &crate::memory::session::PlainDword,
-) -> Result<bool, BadInput> {
+fn pause_down(shared: &RaceShared, view_block: u32) -> Result<bool, BadInput> {
     let blocks = shared.car_blocks();
-    let car = blocks.of(view.get()).ok_or(BadInput("a view's block"))?;
+    let car = blocks.of(view_block).ok_or(BadInput("a view's block"))?;
     Ok(car.input_keys & 0x40 != 0)
 }
 
 /// Whether the third or fourth player's pause binding is down (a split screen of three or four
 /// players: their cars' blocks; the first two are the views').
 fn more_players_pause_down(race: &Race) -> bool {
-    let players = race.shared.view.get().players.get().min(4) as usize;
+    let players = race.shared.view().players.min(4) as usize;
     (2..players).any(|n| race.car_blocks().cars[n].input_keys & 0x40 != 0)
 }
 
@@ -89,7 +86,7 @@ fn put_answer(race: &Race, net: &crate::net::owner::Net, answer: u32) -> Result<
         net_player_car(net_race, shared)?.stop_state = answer;
         return Ok(());
     }
-    let players = shared.view.get().players.get();
+    let players = shared.view().players;
     let seats = crate::race::race_cars::seats(race);
     for car in 0..seats {
         race.car_blocks_mut().cars[car].stop_state = answer;
@@ -208,9 +205,12 @@ pub fn race_loop(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
                     return Ok(());
                 }
             }
-            let binding_down = pause_down(&race.shared, &race.shared.view.get().view_blocks[0])?
-                || (race.shared.view.get().views.get() != 1
-                    && pause_down(&race.shared, &race.shared.view.get().view_blocks[1])?)
+            let (view_blocks, views) = {
+                let view = race.shared.view();
+                (view.view_blocks, view.views)
+            };
+            let binding_down = pause_down(&race.shared, view_blocks[0])?
+                || (views != 1 && pause_down(&race.shared, view_blocks[1])?)
                 || more_players_pause_down(race);
             let binding_pressed = pause_binding.pressed(binding_down);
             if devices.keys_pressed.get(1) != 0 || binding_pressed {
@@ -236,7 +236,7 @@ pub fn race_loop(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
             // quit it (the car did not finish).
             if crate::net::left::session_ended() {
                 race.shared
-                    .race_car_mut(race.shared.view.get().local_car.get() as usize)?
+                    .race_car_mut(race.shared.view().local_car as usize)?
                     .stop_state = u32::MAX;
                 return Ok(());
             }

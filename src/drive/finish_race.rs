@@ -22,7 +22,7 @@ fn log_number(v: u32) {
 /// Writes a finish routine variable: a word of the race's shared state, a drawing store's plain
 /// cell (the finish routine's own variables, the view records), or a field of its owner.
 fn set_var(race: &Race, v: Var, value: u32) {
-    let (mut vars, view) = (race.shared.vars_mut(), race.shared.view.get());
+    let mut vars = race.shared.vars_mut();
     match v {
         Var::D60101C => race.physics.split_tables_mut().arcade_kind = value,
         Var::D621514 => race.shared.switches.borrow_mut().editor_mode = value,
@@ -30,8 +30,8 @@ fn set_var(race: &Race, v: Var, value: u32) {
         Var::D6235FC => vars.car_tyres[0] = value,
         Var::RaceMode => vars.run_kind = value,
         Var::D6238A4 => vars.split = value,
-        Var::RaceCars => view.players.set(value),
-        Var::D63DB90 => view.race_cars.set(value),
+        Var::RaceCars => race.shared.view_mut().players = value,
+        Var::D63DB90 => race.shared.view_mut().race_cars = value,
         Var::D6238A8 => vars.settings_words[0] = value,
         Var::D6238AC => vars.settings_words[1] = value,
         Var::D6238B0 => vars.settings_words[2] = value,
@@ -45,7 +45,7 @@ fn set_var(race: &Race, v: Var, value: u32) {
         // View record 6's first two angles (the finish camera's).
         Var::D606744 => race.frame.view_and_records.borrow_mut().records[6].angles[0] = value,
         Var::D606748 => race.frame.view_and_records.borrow_mut().records[6].angles[1] = value,
-        Var::D63DB84 => view.after_credits.set(value),
+        Var::D63DB84 => race.shared.view_mut().after_credits = value,
     }
 }
 

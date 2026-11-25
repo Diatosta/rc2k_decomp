@@ -61,7 +61,7 @@ pub(super) fn engine_sound(
     shared: &RaceShared,
     sound: &crate::sound::owner::Sound,
 ) -> Result<(), Refused> {
-    if shared.view.get().players.get() == 1 && shared.view_car(0).is_none() {
+    if shared.view().players == 1 && shared.view_car(0).is_none() {
         return Err(crate::errors::BadInput("a null view block").into());
     }
     run(&mut shared.car_mut(), numbers);

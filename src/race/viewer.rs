@@ -100,7 +100,7 @@ pub fn splits_past_two(race: &Race) -> bool {
     } else {
         0
     };
-    rc2k_core::race::layouts::splits_past_two(race.shared.view.get().players.get(), viewed_group)
+    rc2k_core::race::layouts::splits_past_two(race.shared.view().players, viewed_group)
 }
 
 /// A camera button's player and the car that player drives.

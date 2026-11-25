@@ -23,13 +23,13 @@ pub(super) fn cars_of_race(
     menus: &crate::menu::owner::Menus,
     saves: &crate::saves::owner::Saves,
 ) -> Extension {
-    let view = race.shared.view.get();
-    let cars = (view.race_cars.get() as usize).clamp(1, MAX_CARS);
+    let view = race.shared.view();
+    let cars = (view.race_cars as usize).clamp(1, MAX_CARS);
     let network = net.race_slot.is_on();
     let players = if network {
         net.race_slot.players() as usize
     } else {
-        view.players.get() as usize
+        view.players as usize
     };
     let mut entries = Vec::with_capacity(cars);
     for car in 0..cars {

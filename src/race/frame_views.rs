@@ -322,10 +322,8 @@ pub(super) fn forget_view_textures(
     use rc2k_core::race::view_steps::{
         FORGET_COST, FORGET_ORDER, Forget, MIRROR_BIT, MIRROR_COST, check_slots, forgets, mirror_on,
     };
-    let (Ok(first), Ok(second)) = (
-        shared.view.get().view_number(0),
-        shared.view.get().view_number(1),
-    ) else {
+    let (Ok(first), Ok(second)) = (shared.view().view_number(0), shared.view().view_number(1))
+    else {
         return Err(BadInput("a view without its car block").into());
     };
     let blocks = [first, second];

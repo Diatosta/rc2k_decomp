@@ -181,8 +181,8 @@ pub fn render(race: &'static Race, o: Owners<'static>) -> Result<(), Refused> {
         from,
         to,
         hud_bits: crate::drive::replay_cameras::shown_hud().unwrap_or([
-            race.shared.view.get().player_options[0].get(),
-            race.shared.view.get().player_options[1].get(),
+            race.shared.view().player_options[0],
+            race.shared.view().player_options[1],
         ]),
     };
     crate::menu::replay_viewer::render_progress::run(o, &job);

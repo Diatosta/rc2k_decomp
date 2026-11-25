@@ -208,18 +208,18 @@ pub(super) fn scroll_maps(
         if third_only {
             0
         } else {
-            race.shared.view.get().views.get()
+            race.shared.view().views
         },
     );
     for &v in views {
-        let car = view_car(race.shared.view.get(), v).get() & 7;
+        let car = view_car(&race.shared.view(), v) & 7;
         if !race.shared.work().has_car_block(car as usize) {
             return Err(BadInput("a view car without its block").into());
         }
     }
     scroll_refuses(race)?;
     for &v in views {
-        let n = view_car(race.shared.view.get(), v).get();
+        let n = view_car(&race.shared.view(), v);
         let mut car = race
             .shared
             .race_car_or_mut((n & 7) as usize, "a view car's block")?;
@@ -227,10 +227,10 @@ pub(super) fn scroll_maps(
     }
     // A split screen of three or four: the further players' maps, each in a texture of its own.
     if !third_only {
-        let players = race.shared.view.get().split_parts().min(4) as usize;
+        let players = race.shared.view().split_parts().min(4) as usize;
         for n in 2..players {
             let mut car = race.shared.race_car_or_mut(
-                race.shared.view.get().view_number(n)?,
+                race.shared.view().view_number(n)?,
                 "a further player's car block",
             )?;
             scroll_map_with(race, &mut car, n, |car| {

@@ -23,7 +23,7 @@ pub fn race_tick(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), R
     race.shared.vars_mut().race_ticks = ticks;
     if !rc2k_core::drive::race_ticks::tick_runs(
         race.shared.vars().race_ticks,
-        race.shared.view.get().after_credits.get(),
+        race.shared.view().after_credits,
     ) {
         return Ok(());
     }

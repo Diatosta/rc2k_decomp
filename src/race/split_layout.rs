@@ -39,7 +39,7 @@ pub fn chosen(players: u32) -> Option<Split> {
 /// the race's layout chosen (`chosen`).
 pub fn shown_split(race: &Race, views: u32) -> Option<Split> {
     if rc2k_core::drive::replay_frames::draws_replay(race.course.replay_mode()) {
-        let layout = u8::try_from(race.shared.view.get().view_switch.get()).ok();
+        let layout = u8::try_from(race.shared.view().view_switch).ok();
         if let Some(Shown::Group { split, .. }) =
             layout.and_then(|layout| crate::race::viewer::layout_shown(race, layout))
         {

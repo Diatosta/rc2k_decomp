@@ -66,7 +66,7 @@ impl<'a> ListenerView<'a> {
         let frame = &race.frame;
         let kept = *frame.view_kept.borrow();
         Self {
-            drawn_view: race.shared.view.get().drawn_view.get(),
+            drawn_view: race.shared.view().drawn_view,
             view_matrix: kept.view_matrix,
             view_turn_matrix: kept.view_turn_matrix,
             view_place: frame.view_and_records.borrow().view_vars.view_place,

@@ -90,12 +90,13 @@ pub fn add_skid_point(race: &Race, slot: &mut u32) -> Result<(), Refused> {
 
 /// What `lay_skidmarks` reads: the cars' blocks.
 fn cars_refuse(shared: &RaceShared) -> Result<(), Refused> {
-    for n in 0..shared.view.get().race_cars.get().min(8) {
+    let race_cars = shared.view().race_cars;
+    for n in 0..race_cars.min(8) {
         if !shared.work().has_car_block(n as usize) {
             return Err(BadInput("a race car without its block").into());
         }
     }
-    if shared.view.get().race_cars.get() > 8 {
+    if shared.view().race_cars > 8 {
         return Err(BadInput("more than eight race cars").into());
     }
     Ok(())
@@ -111,7 +112,7 @@ pub fn lay_skidmarks(race: &Race) -> Result<(), Refused> {
     let shared = &race.shared;
     use crate::race::skidmarks::int_80;
     cars_refuse(&race.shared)?;
-    let count = shared.view.get().race_cars.get();
+    let count = shared.view().race_cars;
     if count == 0 {
         return Ok(());
     }

@@ -79,8 +79,8 @@ pub fn init_texture_levels(race: &Race, o: crate::owners::Owners<'static>) -> Re
     // Logic: `rc2k_core::scene::texture_levels::{held_cars, set_levels}`.
     use crate::logfile::log_int::log_int;
     use rc2k_core::scene::texture_levels::{ExtraRuns, KindSlots, held_cars, set_levels};
-    let cars = held_cars(shared.view.get().race_cars.get());
-    shared.view.get().race_cars.set(cars);
+    let cars = held_cars(shared.view().race_cars);
+    shared.view_mut().race_cars = cars;
     crate::scene::reset_texture_tables::reset_texture_tables(scene);
     crate::logfile::log_write::log_nul(&COUNT_TEXT, false, 1);
     log_int(cars as i32, true, 1);
@@ -113,7 +113,7 @@ pub fn init_texture_levels(race: &Race, o: crate::owners::Owners<'static>) -> Re
                     video: &mut levels.video_levels,
                 },
                 cars,
-                shared.view.get().players.get() == 1,
+                shared.view().players == 1,
                 &kinds,
                 ExtraRuns {
                     framed: shared.switches.borrow().editor_mode != 0,

@@ -145,5 +145,5 @@ fn log_send(race: &Race, net: &owner::Net, text: &std::ffi::CStr) {
     use crate::logfile::log_int::log_int;
     crate::logfile::log_write::log_nul(&text, false, 1);
     log_int(net.race_slot.player() as i32, false, 1);
-    log_int(race.shared.view.get().local_car.get() as i32, true, 1);
+    log_int(race.shared.view().local_car as i32, true, 1);
 }
