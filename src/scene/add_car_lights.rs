@@ -2,9 +2,8 @@
 //!
 //! Calls `scene::add_car_light` for each race car whose lamps light what the drawn view shows,
 //! by the road's rule (`race::frame_draw::lamp_cars`, `rc2k_core::race::lights::LampCars`): one
-//! car's lamps alone (a network race's own car, a network race's replay followed in one view), or
-//! the players' cars but the car being drawn (the drawn-car light cell), every car's with the
-//! headlights option "all cars".
+//! car's lamps alone (a network race's own car), or the players' cars but the car being drawn
+//! (the drawn-car light cell), every car's with the headlights option "all cars".
 //!
 //! Refuses no cars or more than the eight blocks.
 
@@ -29,7 +28,7 @@ pub fn add_car_lights(
     if cars == 0 || cars > BLOCKS {
         return Err(BadInput("no cars, or more than their blocks").into());
     }
-    let lamps = crate::race::frame_draw::lamp_cars(reads.view, net_race, view)?;
+    let lamps = crate::race::frame_draw::lamp_cars(reads.view, net_race)?;
     let all = reads.vars.settings_word(4) == 1;
     for car in 0..cars {
         let reading = crate::scene::reading::Reading::new();

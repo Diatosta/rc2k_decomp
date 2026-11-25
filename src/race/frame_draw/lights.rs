@@ -5,7 +5,7 @@ use crate::errors::{BadInput, Refused};
 use crate::race::owner_course::CourseReads;
 use crate::race::trap::Trap;
 use crate::race::view_scratch::DrawCtx;
-use rc2k_core::race::lights::{LampCars, NetworkReplay, PlayerCars};
+use rc2k_core::race::lights::{LampCars, PlayerCars};
 
 /// Sets the cars' light modes: the shown car (`shown_car`) is the drawn view's car
 /// (`crate::test_support::own::race().shared.view.view_cars[drawn_view]`); every car's state bits
@@ -194,30 +194,22 @@ pub(super) fn car_light_on_point(
     Ok(())
 }
 
-/// Whose lamps light what drawn view `drawn_view` shows (`LampCars::of_view`): in a network game
-/// this machine's car (`net_race`); in a replay of a network race
-/// (`network_replay_players`) split between players every player's car, or with one view the car
-/// it follows; else the race's players. Refused: players past the eight cars.
+/// Whose lamps light what a view shows (`LampCars::of_view`): in a network game this machine's
+/// car (`net_race`); in a replay of a network race every player's car
+/// (`network_replay_players`), in every view; else the race's players. Refused: players past the
+/// eight cars.
 pub fn lamp_cars(
     race_view: crate::race::view_store::DrawnViewRef<'_>,
     net_race: Option<rc2k_core::net::net_race::NetRace>,
-    drawn_view: u32,
 ) -> Result<LampCars, BadInput> {
     let players = u8::try_from(race_view.network_replay_players())
         .map_err(|_| BadInput("a network replay's players past the eight cars"))?;
-    let network_replay = (net_race.is_none() && players != 0).then(|| NetworkReplay {
-        views: race_view.views(),
-        players: PlayerCars(players),
-    });
-    let trap = Trap::new();
-    let lamps = LampCars::of_view(
+    let network_replay = (net_race.is_none() && players != 0).then_some(PlayerCars(players));
+    Ok(LampCars::of_view(
         net_race.map(|n| n.player),
         network_replay,
-        || trap.keep_read(race_view.drawn_view_car(drawn_view)),
         || race_view.players(),
-    );
-    trap.finish()?;
-    Ok(lamps)
+    ))
 }
 
 /// The cars' headlights on the lit place: the cars `lamp_cars` names, every car's when
@@ -233,7 +225,7 @@ pub(super) fn car_lights_on_point(
     let (race_work, race_vars, race_view) = (reads.work, reads.vars, reads.view);
     let cars: u32 = race_view.race_cars();
     let all = race_vars.settings_word(4) == 1;
-    let lamps = lamp_cars(race_view, net_race, drawn_view)?;
+    let lamps = lamp_cars(race_view, net_race)?;
     for n in 0..cars {
         let trap = Trap::new();
         let lit = lamps.light(

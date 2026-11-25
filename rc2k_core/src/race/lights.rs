@@ -150,45 +150,34 @@ impl PlayerCars {
     }
 }
 
-/// A network race's replay as a view of it is drawn: how many views the screen is split into, and
-/// the race's players' cars.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NetworkReplay {
-    pub views: u32,
-    pub players: PlayerCars,
-}
-
 /// The cars whose lamps light what a view shows: the road (the headlights' pools on it) and the
 /// lit objects (the cars, the scenery). The headlights option "all cars" adds every other car
 /// (`LampCars::light`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LampCars {
-    /// One car's: on a network race's machine, its own car; in a network race's replay shown in
-    /// one view, the car followed, as its machine lit it.
+    /// One car's: on a network race's machine, its own car.
     One(u32),
     /// A race's players' cars: its first so many (the players' cars come before the computer's).
     FirstPlayers(u32),
-    /// A network race's replay split between players: every player's car of the race, shown in
-    /// a view or not, each lit as a player's car of a split-screen race (where every car on the
-    /// road is a player's and lights it).
+    /// A network race's replay, shown in one view or split: every player's car of the race, shown
+    /// in a view or not, each lit as a player's car of a split-screen race (where every car on the
+    /// road is a player's and lights it). The replay is watched as a race of all its players, not
+    /// from one of its machines.
     Players(PlayerCars),
 }
 
 impl LampCars {
     /// The rule for a view: in a network race this machine's car (`network_car`); in a network
-    /// race's replay (`network_replay`) split between players its players' cars, or with one view
-    /// the car it follows (the drawn view's, `drawn_view_car`); else the race's players
-    /// (`players`, asked only then).
+    /// race's replay its players' cars (`network_replay`), whatever the views; else the race's
+    /// players (`players`, asked only then).
     pub fn of_view(
         network_car: Option<u32>,
-        network_replay: Option<NetworkReplay>,
-        drawn_view_car: impl FnOnce() -> u32,
+        network_replay: Option<PlayerCars>,
         players: impl FnOnce() -> u32,
     ) -> Self {
         match (network_car, network_replay) {
             (Some(car), _) => Self::One(car),
-            (None, Some(replay)) if replay.views > 1 => Self::Players(replay.players),
-            (None, Some(_)) => Self::One(drawn_view_car()),
+            (None, Some(cars)) => Self::Players(cars),
             (None, None) => Self::FirstPlayers(players()),
         }
     }
@@ -356,47 +345,34 @@ mod tests {
 
     #[test]
     fn lamp_cars_in_network_replays() {
-        let replay = |views: u32, players: u8| NetworkReplay {
-            views,
-            players: PlayerCars(players),
-        };
-        // Followed in one view: the followed car alone (the drawn view's).
-        let followed = LampCars::of_view(None, Some(replay(1, 0xFF)), || 5, || unreachable!());
-        assert_eq!(followed, LampCars::One(5));
-        assert_eq!(lit(followed, false, None, 0, 5), [5]);
-        // Eight players split four by four: every player's car in every view where the cars share
-        // the road, the cars of the views not shown too (players' cars of the race all the same),
-        // whichever view; only the view's own car elsewhere.
-        let group = LampCars::of_view(
-            None,
-            Some(replay(4, 0xFF)),
-            || unreachable!(),
-            || unreachable!(),
-        );
-        assert_eq!(group, LampCars::Players(PlayerCars(0xFF)));
-        for view_car in 4..8 {
+        let eight = PlayerCars(0xFF);
+        // Every player's car in every view where the cars share the road, in one view as split
+        // between players, the cars not shown in a view too; only the view's own car elsewhere.
+        let lamps = LampCars::of_view(None, Some(eight), || unreachable!());
+        assert_eq!(lamps, LampCars::Players(eight));
+        for view_car in 0..8 {
             assert_eq!(
-                lit(group, false, None, 0, view_car),
+                lit(lamps, false, None, 0, view_car),
                 [0, 1, 2, 3, 4, 5, 6, 7]
             );
-            assert_eq!(lit(group, false, None, 1, view_car), [view_car]);
+            assert_eq!(lit(lamps, false, None, 1, view_car), [view_car]);
         }
         // An object is not lit by its own car's lamps.
-        assert_eq!(lit(group, false, Some(6), 2, 4), [0, 1, 2, 3, 4, 5, 7]);
+        assert_eq!(lit(lamps, false, Some(6), 2, 4), [0, 1, 2, 3, 4, 5, 7]);
         // Five players and three computer cars: the computer's light nothing without the option.
-        let five = LampCars::of_view(None, Some(replay(3, 0x1F)), || 0, || unreachable!());
+        let five = LampCars::of_view(None, Some(PlayerCars(0x1F)), || unreachable!());
         assert_eq!(lit(five, false, None, 0, 1), [0, 1, 2, 3, 4]);
         assert_eq!(lit(five, true, Some(0), 0, 1), [1, 2, 3, 4, 5, 6, 7]);
-        // A pair of two players: both cars in both views.
-        let pair = LampCars::of_view(None, Some(replay(2, 0b11)), || 0, || 1);
+        // Two players: both cars.
+        let pair = LampCars::of_view(None, Some(PlayerCars(0b11)), || unreachable!());
         assert_eq!(lit(pair, false, None, 0, 1), [0, 1]);
         // A network race and a race keep their rules.
         assert_eq!(
-            LampCars::of_view(Some(3), Some(replay(2, 0xFF)), || 0, || 4),
+            LampCars::of_view(Some(3), Some(eight), || unreachable!()),
             LampCars::One(3)
         );
         assert_eq!(
-            LampCars::of_view(None, None, || unreachable!(), || 4),
+            LampCars::of_view(None, None, || 4),
             LampCars::FirstPlayers(4)
         );
         assert!(PlayerCars(0b100).has(2) && !PlayerCars(0b100).has(3) && !PlayerCars(0xFF).has(8));
