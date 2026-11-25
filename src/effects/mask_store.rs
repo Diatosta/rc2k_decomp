@@ -4,14 +4,20 @@
 //! cell and the layout stays as listed.
 
 use crate::memory::plain_buffer::PlainBuffer;
-use crate::memory::session::{PlainDword, PlainFlag, PlainFloat};
+use core::cell::RefCell;
+
+/// Which ground picture's name is chosen.
+pub struct GroundChoice {
+    /// Which of the six names (0 .. 5)
+    pub ground: u32,
+    /// The offset of the chosen name in `GroundNames::names` (set by `load_mask_pictures`)
+    pub ground_path: u32,
+}
 
 /// The ground picture's name.
 pub struct GroundNames {
-    /// Which of the six names (0 .. 5)
-    pub ground: PlainDword,
-    /// The offset of the chosen name in `names` (set by `load_mask_pictures`)
-    pub ground_path: PlainDword,
+    /// Which name is chosen.
+    pub choice: RefCell<GroundChoice>,
     /// `files\m\snow1.pcx`, `mud1`, `dust1`, `mud1`, `mud1`, `gumbo0`, each NUL-ended, then
     /// zeros
     pub names: PlainBuffer<160>,
@@ -21,8 +27,10 @@ pub struct GroundNames {
 impl GroundNames {
     pub const fn new() -> Self {
         GroundNames {
-            ground: PlainDword::new(0x0),
-            ground_path: PlainDword::new(0x0),
+            choice: RefCell::new(GroundChoice {
+                ground: 0,
+                ground_path: 0,
+            }),
             names: PlainBuffer::new([
                 0x66, 0x69, 0x6C, 0x65, 0x73, 0x5C, 0x6D, 0x5C, 0x73, 0x6E, 0x6F, 0x77, 0x31, 0x2E,
                 0x70, 0x63, 0x78, 0x00, 0x66, 0x69, 0x6C, 0x65, 0x73, 0x5C, 0x6D, 0x5C, 0x6D, 0x75,
@@ -417,37 +425,41 @@ impl KindBoxes {
     }
 }
 
-/// The edges' scales, once-only mark and picture path.
-pub struct EdgeSettings {
+/// The edges' scales and once-only mark.
+pub struct EdgeScalars {
     /// What the settings' `setting_to_scale` is multiplied by (`effects::scale_setting`; 1.0).
-    pub factor: PlainFloat,
+    pub factor: f32,
     /// Set once `effects::load_edges` has scaled the kinds' records.
-    pub done: PlainFlag,
+    pub done: bool,
     /// 65536.0, 1000.0, 90.0: the kinds' records are scaled by the first over the second,
     /// and their floats taken from the third.
-    pub scale: [PlainFloat; 3],
+    pub scale: [f32; 3],
+    /// 0.0175 (degrees to radians), the shape tilt's scale.
+    pub tilt_scale: f32,
+}
+
+/// The edges' scales, once-only mark and picture path.
+pub struct EdgeSettings {
+    /// The scales and the once-only mark.
+    pub scalars: RefCell<EdgeScalars>,
     /// `files\m\edge00.pcx` and its NUL: the edge picture's path (the kind's two digits at bytes 12
     /// and 13).
     pub path: PlainBuffer<20>,
-    /// 0.0175 (degrees to radians), the shape tilt's scale (a float's bits).
-    pub tilt_scale: PlainDword,
 }
 
 impl EdgeSettings {
     pub const fn new() -> Self {
         EdgeSettings {
-            factor: PlainFloat::new(1.0),
-            done: PlainFlag::new(false),
-            scale: [
-                PlainFloat::new(65536.0),
-                PlainFloat::new(1000.0),
-                PlainFloat::new(90.0),
-            ],
+            scalars: RefCell::new(EdgeScalars {
+                factor: 1.0,
+                done: false,
+                scale: [65536.0, 1000.0, 90.0],
+                tilt_scale: f32::from_bits(0x3C8EFA35),
+            }),
             path: PlainBuffer::new([
                 0x66, 0x69, 0x6C, 0x65, 0x73, 0x5C, 0x6D, 0x5C, 0x65, 0x64, 0x67, 0x65, 0x30, 0x30,
                 0x2E, 0x70, 0x63, 0x78, 0x00, 0x00,
             ]),
-            tilt_scale: PlainDword::new(0x3C8EFA35),
         }
     }
 }

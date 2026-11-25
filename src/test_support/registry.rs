@@ -858,32 +858,8 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
         ),
         listed!("owners.race.shared.state", &o.race.shared.state,),
         listed!(
-            "owners.effects.masks.edge_settings.factor",
-            on_game(&o.race.effects.get().masks.edge_settings.factor),
-        ),
-        listed!(
-            "owners.effects.masks.edge_settings.done",
-            on_game(&o.race.effects.get().masks.edge_settings.done),
-        ),
-        listed!(
-            "owners.effects.masks.edge_settings.scale",
-            on_game(&o.race.effects.get().masks.edge_settings.scale),
-        ),
-        listed!(
             "owners.effects.masks.edge_settings.path",
             on_buffer(&o.race.effects.get().masks.edge_settings.path),
-        ),
-        listed!(
-            "owners.effects.masks.edge_settings.tilt_scale",
-            on_game(&o.race.effects.get().masks.edge_settings.tilt_scale),
-        ),
-        listed!(
-            "owners.effects.masks.ground_names.ground",
-            on_game(&o.race.effects.get().masks.ground_names.ground),
-        ),
-        listed!(
-            "owners.effects.masks.ground_names.ground_path",
-            on_game(&o.race.effects.get().masks.ground_names.ground_path),
         ),
         listed!(
             "owners.effects.masks.ground_names.names",

@@ -108,7 +108,7 @@ fn mask(
             &masks
                 .ground_names
                 .names
-                .text_from(masks.ground_names.ground_path.get() as usize),
+                .text_from(masks.ground_names.choice.borrow().ground_path as usize),
             gfx,
             system,
         )?;
@@ -137,7 +137,7 @@ pub(super) fn load_mask_pictures(
     effects: &crate::effects::owner::Effects,
     system: &crate::system::owner::System,
 ) -> Result<(), Refused> {
-    let ground: i32 = masks.ground_names.ground.get() as i32;
+    let ground: i32 = masks.ground_names.choice.borrow().ground as i32;
     if ground >= NAMES {
         return Err(BadInput("a ground past the six names").into());
     }
@@ -155,7 +155,7 @@ pub(super) fn load_mask_pictures(
         }
         name += 1;
     }
-    masks.ground_names.ground_path.set(name as u32);
+    masks.ground_names.choice.borrow_mut().ground_path = name as u32;
     // The masks and the picture copy are Rust's, counted on their lists.
     for (mask, bordered) in [(Mask::Plain, false), (Mask::Bordered, true)] {
         let list = MaskBlockList::new(&masks.blocks, bordered);
