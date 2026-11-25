@@ -77,7 +77,8 @@ pub fn follow(o: crate::owners::Owners<'static>, now: u64) {
     let (gfx, system) = (o.gfx, o.system);
     let display = &gfx.display;
     let race = display.mode.race_mode.get();
-    let Some(mode) = crate::gfx::monitor_sizes::race_mode_for(&display.modes, race, size.0, size.1)
+    let Some(mode) =
+        crate::gfx::monitor_sizes::race_mode_for(&display.modes.borrow(), race, size.0, size.1)
     else {
         log("platform: the window's new size cannot be kept (no number left for it)");
         return;

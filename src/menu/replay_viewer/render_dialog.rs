@@ -34,10 +34,10 @@ fn page_sizes(o: Owners<'static>) -> Vec<(u32, u32)> {
             }
         }
     } else {
-        let modes = &o.gfx.display.modes;
+        let modes = o.gfx.display.modes.borrow();
         let table: Vec<(u32, u32)> = (0..8)
             .map(|n| {
-                let size = modes.sizes[2 * n + 1].get();
+                let size = modes.sizes[2 * n + 1];
                 (size & 0xFFFF, size >> 16)
             })
             .filter(|&(w, h)| w > 0 && h > 0)

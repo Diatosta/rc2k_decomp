@@ -128,13 +128,13 @@ pub fn choose_screen_modes(
         // check (`gfx::mark_3d_modes`).
         use rc2k_core::gfx::screen_modes::{Lookup, at_32_bits, choose, look_up};
         let display = &gfx_display;
-        let modes = &display.modes;
         let table = crate::gfx::modes::Modes::TABLE_AT;
         let works = |mode: u32| {
-            let entries = modes.entries(table, modes.count.get());
+            let modes = display.modes.borrow();
+            let entries = modes.entries(table, modes.count);
             matches!(look_up(entries, mode), Lookup::Found(_))
         };
-        let listed = |bits: u32| modes.lists_bits(bits);
+        let listed = |bits: u32| display.modes.borrow().lists_bits(bits);
         // The screen has 32 bits a pixel: a kept 16-bit mode is the same size at 32.
         let (menu, race) = (
             at_32_bits(display.mode.menu_mode.get()),
@@ -193,7 +193,7 @@ fn mode_size(gfx: &Gfx, mode: u32) -> Option<(u32, u32)> {
     if let Some(size) = crate::gfx::monitor_sizes::size_of_mode(mode) {
         return Some(size);
     }
-    let size = gfx.display.modes.value_of(
+    let size = gfx.display.modes.borrow().value_of(
         rc2k_core::gfx::screen_modes::at_32_bits(mode) & 0xFF,
         Modes::SIZES_AT,
         8,
@@ -353,7 +353,7 @@ fn set_mode_variables(
     system: &System,
 ) -> Result<ModeSizes, String> {
     use crate::gfx::modes::Modes;
-    let modes = &gfx.display.modes;
+    let modes = gfx.display.modes.borrow();
     let (width, height) = mode_size(gfx, mode).ok_or("a screen size that is not known")?;
     let bits = modes
         .value_of(mode & 0xF00, Modes::PIXEL_KINDS_AT, 2)
@@ -361,6 +361,7 @@ fn set_mode_variables(
     let kind = modes
         .value_of(mode & 0xF_0000, Modes::KINDS_AT, 3)
         .ok_or("a kind that is not known")?;
+    drop(modes);
     let bytes = bits >> 3;
     // Every texture is given back before the screen changes; the game loads again what it needs (a
     // trial's 0x40 more found the pool full). A race's own frame being re-made keeps them: the

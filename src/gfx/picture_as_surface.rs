@@ -44,7 +44,11 @@ fn surface_of(
 pub fn picture_as_surface(gfx: &crate::gfx::owner::Gfx) -> Result<(), Refused> {
     // The surface is the picture buffer by its number (`gfx::surface::Target::Picture`),
     // the surface's pixels 0 (no address).
-    let block = surface_of(&gfx.display.modes, gfx.pictures.picture.flags.get(), 0)?;
+    let block = surface_of(
+        &gfx.display.modes.borrow(),
+        gfx.pictures.picture.flags.get(),
+        0,
+    )?;
     let s = &gfx.drawing.draw_surface;
     s.width.set(block[0]);
     s.height.set(block[1]);

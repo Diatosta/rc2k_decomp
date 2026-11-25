@@ -21,13 +21,13 @@ pub(super) fn try_screen_mode(
     gfx.card.upload.trying.set(1);
     let works = (|| -> Result<bool, Refused> {
         use rc2k_core::gfx::screen_modes::{Lookup, look_up};
-        let count: u32 = display.modes.count.get();
-        match look_up(
-            display
-                .modes
-                .entries(crate::gfx::modes::Modes::TABLE_AT, count),
+        let modes = display.modes.borrow();
+        let found = look_up(
+            modes.entries(crate::gfx::modes::Modes::TABLE_AT, modes.count),
             mode,
-        ) {
+        );
+        drop(modes);
+        match found {
             Lookup::NoBits | Lookup::Missing => return Ok(false),
             Lookup::Found(_) => {}
         }

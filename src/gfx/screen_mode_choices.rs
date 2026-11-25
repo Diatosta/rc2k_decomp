@@ -86,9 +86,9 @@ fn modes_of(display: &Display, kind: u32) -> Option<Vec<usize>> {
     if kind > 1 {
         return None;
     }
-    let modes = &display.modes;
-    let bits = modes.kind_bits[kind as usize].get();
-    let (mut at, mut left) = first_with_bits(modes, bits, Modes::TABLE_AT, modes.count.get())?;
+    let modes = display.modes.borrow();
+    let bits = modes.kind_bits[kind as usize];
+    let (mut at, mut left) = first_with_bits(&modes, bits, Modes::TABLE_AT, modes.count)?;
     let mut found = Vec::new();
     loop {
         found.push(at);
@@ -97,7 +97,7 @@ fn modes_of(display: &Display, kind: u32) -> Option<Vec<usize>> {
             break;
         }
         // The mode table's entries are two dwords each (`Modes::table`).
-        match first_with_bits(modes, bits, at + 2, left - 1) {
+        match first_with_bits(&modes, bits, at + 2, left - 1) {
             Some(next) => (at, left) = next,
             None => break,
         }
@@ -123,7 +123,7 @@ pub fn screen_mode_choices(
     } else {
         mc::kind_of_race(
             display.mode.race_mode.get(),
-            display.modes.kind_bits[0].get(),
+            display.modes.borrow().kind_bits[0],
         )
     };
     let rebuilding = !made || !try_choice;
@@ -153,9 +153,9 @@ pub fn screen_mode_choices(
                 return failed();
             }
             let mode = mc::tried_mode(
-                display.modes.kind_bits[kind as usize].get(),
+                display.modes.borrow().kind_bits[kind as usize],
                 list_mode(display, place)?,
-                display.modes.third_bits[third as usize].get(),
+                display.modes.borrow().third_bits[third as usize],
             );
             let tried = crate::gfx::try_screen_mode::try_screen_mode(gfx, system, d3d, mode)?;
             let worked =
@@ -197,19 +197,22 @@ fn rebuild(
         return Ok(false);
     };
     let mut all = Vec::new();
-    for &at in &modes {
-        let mode = display.modes.dword(at)?;
-        let (size_key, kind_key) = mc::keys(mode);
-        let size = entry_of(&display.modes, size_key, Modes::SIZES_AT, 8)?;
-        let kind = entry_of(&display.modes, kind_key, Modes::PIXEL_KINDS_AT, 2)?;
-        // The entries' second dwords: the size's two halves, the kind's figure.
-        let size_halves = display.modes.dword(size + 1)?;
-        all.push(mc::Listed {
-            width: size_halves & 0xFFFF,
-            height: size_halves >> 16,
-            figure: display.modes.dword(kind + 1)?,
-            mode,
-        });
+    {
+        let table = display.modes.borrow();
+        for &at in &modes {
+            let mode = table.dword(at)?;
+            let (size_key, kind_key) = mc::keys(mode);
+            let size = entry_of(&table, size_key, Modes::SIZES_AT, 8)?;
+            let kind = entry_of(&table, kind_key, Modes::PIXEL_KINDS_AT, 2)?;
+            // The entries' second dwords: the size's two halves, the kind's figure.
+            let size_halves = table.dword(size + 1)?;
+            all.push(mc::Listed {
+                width: size_halves & 0xFFFF,
+                height: size_halves >> 16,
+                figure: table.dword(kind + 1)?,
+                mode,
+            });
+        }
     }
     // The sizes beyond the game's table: the monitor's modes, the usual sizes that fit its
     // desktop and the size set by hand, each as the first mode's kind with a size of its own.
@@ -323,10 +326,11 @@ fn rebuild(
     let race = display.mode.race_mode.get();
     let failed = std::cell::Cell::new(None);
     let (place, third) = mc::race_place(&listed, race, || {
-        entry_or_past(&display.modes, mc::third_key(race), Modes::KINDS_AT, 3)
+        let table = display.modes.borrow();
+        entry_or_past(&table, mc::third_key(race), Modes::KINDS_AT, 3)
             // (a third's entry: the race mode's key may be none of the three, then the place past
             // `kinds` is `other_tables`' first entry)
-            .and_then(|e| display.modes.dword(e + 1))
+            .and_then(|e| table.dword(e + 1))
             .unwrap_or_else(|e| {
                 failed.set(Some(e));
                 0

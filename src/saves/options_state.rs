@@ -121,7 +121,7 @@ pub fn apply(o: Owners<'static>, options: &Options) -> Result<(), Refused> {
     if let Some((w, h)) = wanted {
         let race = o.gfx.display.mode.race_mode.get();
         if let Some(mode) =
-            crate::gfx::monitor_sizes::race_mode_for(&o.gfx.display.modes, race, w, h)
+            crate::gfx::monitor_sizes::race_mode_for(&o.gfx.display.modes.borrow(), race, w, h)
         {
             o.gfx.display.mode.race_mode.set(mode);
         }

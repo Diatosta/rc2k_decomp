@@ -1,6 +1,8 @@
 //! Module gfx's owner: the module's state in one struct, handed by reference to the code that runs
 //! it in place of global stores.
 
+use std::cell::RefCell;
+
 use crate::d3d::owner::D3d;
 use crate::gfx::bar_store::BarVars;
 use crate::gfx::blit::Blitter;
@@ -59,7 +61,7 @@ impl Png {
 /// The screen modes: the mode table, the chosen modes and the graphics
 /// settings' choices.
 pub struct Display {
-    pub modes: Modes,
+    pub modes: RefCell<Modes>,
     pub mode: ScreenMode,
     pub choices: ScreenChoices,
 }
@@ -67,7 +69,7 @@ pub struct Display {
 impl Display {
     pub const fn new() -> Self {
         Display {
-            modes: Modes::new(),
+            modes: RefCell::new(Modes::new()),
             mode: ScreenMode::new(),
             choices: ScreenChoices::new(),
         }

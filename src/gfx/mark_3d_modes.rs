@@ -29,7 +29,7 @@ pub fn mark_3d_modes(
     if system.session.host.has_fpu.get() != 1 {
         return Ok(());
     }
-    let count: u32 = display.modes.count.get();
+    let count: u32 = display.modes.borrow().count;
     if count > MODES_ROOM {
         return Err(BadInput("more screen modes than the table has room for").into());
     }
@@ -43,14 +43,12 @@ pub fn mark_3d_modes(
     }
     cards.fog_state.set(1);
     cards.mips.set(1);
-    let before: Vec<rc2k_core::system::tables::Entry> = (0..count as usize)
-        .map(|n| {
-            [
-                display.modes.table[2 * n].get(),
-                display.modes.table[2 * n + 1].get(),
-            ]
-        })
-        .collect();
+    let before: Vec<rc2k_core::system::tables::Entry> = {
+        let modes = display.modes.borrow();
+        (0..count as usize)
+            .map(|n| [modes.table[2 * n], modes.table[2 * n + 1]])
+            .collect()
+    };
     let mut marked = before.clone();
     rc2k_core::gfx::screen_modes::mark_3d(
         &mut marked,
@@ -58,10 +56,11 @@ pub fn mark_3d_modes(
         display.mode.depth_bits.get(),
         display.mode.depth_extra.get(),
     );
+    let mut modes = display.modes.borrow_mut();
     for (n, e) in marked.into_iter().enumerate() {
         if e != before[n] {
-            display.modes.table[2 * n].set(e[0]);
-            display.modes.table[2 * n + 1].set(e[1]);
+            modes.table[2 * n] = e[0];
+            modes.table[2 * n + 1] = e[1];
         }
     }
     Ok(())
