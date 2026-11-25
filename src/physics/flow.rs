@@ -80,6 +80,16 @@ impl<T: FloatView + ?Sized> FloatPlace for &T {
     }
 }
 
+/// A word that holds a float's bits.
+impl FloatPlace for &mut u32 {
+    fn float(&self) -> f32 {
+        f32::from_bits(**self)
+    }
+    fn set_float(&mut self, x: f32) {
+        **self = x.to_bits();
+    }
+}
+
 impl FloatPlace for &mut f32 {
     fn float(&self) -> f32 {
         **self

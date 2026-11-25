@@ -32,7 +32,6 @@ use crate::physics::figures::{
     GRIP_EASE_STEP, GRIP_FACTOR, GRIP_FRONT_DRIVE, GRIP_REAR_DRIVE, GRIP_SLOW_SPEED,
     SIDE_GRIP_SHARE,
 };
-use crate::physics::flow::FloatView;
 use crate::physics::flow::{
     ZERO_BITS as ZERO, abs_below_or_unordered, c3, ease_zero, hold_high, hold_high_plain,
     hold_high_to, hold_low_bits, hold_low_plain, hold_low_to, negate, negated,
@@ -59,11 +58,10 @@ pub fn drive_grip_forces(
     scene: &crate::scene::owner::Scene,
 ) {
     // The work value the steps below pass through; each is stored before it is read.
-    let scratch = crate::memory::session::PlainDword::new(0);
     let kind = car.drive_kind;
     // The share of `wall_hit_timer` out of 50, from 1, held 0 ..= 1.
-    scratch.set(0x32);
-    lever_share_from_timer(car, tables, numbers, &scratch);
+    let mut scratch = 0x32u32;
+    lever_share_from_timer(car, tables, numbers, scratch);
     hold_low_plain(&mut tables.lever_share, f32::from_bits(ZERO));
     hold_high_plain(&mut tables.lever_share, numbers.one.get());
     car.grip_forces[0] = 0.0;
@@ -80,7 +78,7 @@ pub fn drive_grip_forces(
             GRIP_FACTOR[0]
         };
         grip_limit_for(car, tables, factor);
-        scratch.set_float(car.grip_forces[0]);
+        scratch = car.grip_forces[0].to_bits();
         // The first grip force held to +-the limit (the value negated in place between).
         hold_high(&mut car.grip_forces[0], &tables.grip_limit);
         negate(&mut car.grip_forces[0]);
@@ -93,13 +91,13 @@ pub fn drive_grip_forces(
             car.grip_forces[0] = 0.0;
         }
         if car.input_keys & 0x1000 != 0 {
-            if scratch.get() == 0 {
+            if scratch == 0 {
                 car.steering = 0;
             } else {
-                divide_into_scratch(car.grip_forces[0], scratch.float(), &scratch);
-                hold_high(&scratch, &numbers.one);
-                hold_low_bits(&scratch, ZERO);
-                scale_steering(car, &scratch);
+                divide_into_scratch(car.grip_forces[0], f32::from_bits(scratch), &mut scratch);
+                hold_high(&mut scratch, &numbers.one);
+                hold_low_bits(&mut scratch, ZERO);
+                scale_steering(car, scratch);
             }
         }
     }
@@ -113,28 +111,28 @@ pub fn drive_grip_forces(
     }
     car.grip_forces[3] = 0.0;
     if kind == 0 {
-        ground_speed_into_scratch(car, &scratch);
-        hold_high_to(&scratch, numbers.grip_ramp.get());
+        ground_speed_into_scratch(car, &mut scratch);
+        hold_high_to(&mut scratch, numbers.grip_ramp.get());
         lean_force(
             car,
             numbers,
             engine_tables,
             steer_index(car) as usize,
-            &scratch,
+            scratch,
         );
     }
     // The engine braking.
     let braking_word = if kind != 0 {
-        braking_count_geared(car, tables, numbers, &scratch);
+        braking_count_geared(car, tables, numbers, &mut scratch);
         ((car.brake.wrapping_sub(car.throttle) as i32 >> 1) as u32)
             .wrapping_add(0x80)
-            .wrapping_add(scratch.get())
+            .wrapping_add(scratch)
             .wrapping_add(car.handbrake)
     } else {
-        braking_count_neutral(car, tables, &scratch);
+        braking_count_neutral(car, tables, &mut scratch);
         0x100u32
             .wrapping_sub(car.throttle)
-            .wrapping_add(scratch.get())
+            .wrapping_add(scratch)
             .wrapping_add(car.handbrake)
     };
     tables.grip_drive_word = braking_word as i32;
@@ -157,15 +155,19 @@ pub fn drive_grip_forces(
     car.grip_forces[2] = 0.0;
     if kind == 1 {
         abs_speed_into_work(car, scene);
-        let work_float = crate::memory::session::PlainFloat::new(scene.draw_work().work_float_a);
-        hold_high_to(&work_float, numbers.grip_slip_limit.get());
-        scene.draw_work_mut().work_float_a = work_float.get();
+        let mut work_float = scene.draw_work().work_float_a;
+        hold_high_to(&mut work_float, numbers.grip_slip_limit.get());
+        scene.draw_work_mut().work_float_a = work_float;
         yaw_share_from_limit(numbers, scene);
-        scratch.set(x87::loaded(car.drive_slip_speed).to_bits());
+        scratch = x87::loaded(car.drive_slip_speed).to_bits();
         // Held to ±`GRIP_FORCE_LIMIT`.
-        hold_high_to(&scratch, numbers.grip_force_limit.get());
-        hold_low_to(&scratch, negated(numbers.grip_force_limit.get()));
-        divide_into_scratch(scratch.float(), numbers.grip_force_limit.get(), &scratch);
+        hold_high_to(&mut scratch, numbers.grip_force_limit.get());
+        hold_low_to(&mut scratch, negated(numbers.grip_force_limit.get()));
+        divide_into_scratch(
+            f32::from_bits(scratch),
+            numbers.grip_force_limit.get(),
+            &mut scratch,
+        );
         yaw_force(
             car,
             tables,
@@ -173,7 +175,7 @@ pub fn drive_grip_forces(
             engine_tables,
             steer_index(car) as usize,
             scene,
-            &scratch,
+            scratch,
         );
     }
     // The sum, and the yaw twist on the rear wheels.
@@ -187,7 +189,7 @@ pub fn drive_grip_forces(
     let old = car.eased_yaw_spin.to_bits();
     grip_change.set(x87::sub(old, car.grip_force_sum));
     ease_zero(grip_change, GRIP_EASE_STEP);
-    ease_yaw_twist(car, tables, numbers, grip_change, old, &scratch);
+    ease_yaw_twist(car, tables, numbers, grip_change, old, &mut scratch);
 }
 
 // ---- the x87 arithmetic ----
@@ -210,14 +212,9 @@ fn steer_sine_force(
 /// The game's x87 arithmetic as plain Rust over `X`, on the variables
 /// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
 /// `[lever_share] = -((int [wall_hit_timer] / int [scratch]) - [one])`
-fn lever_share_from_timer(
-    car: &Car,
-    tables: &mut PhysicsTables,
-    numbers: &Numbers,
-    scratch: &crate::memory::session::PlainDword,
-) {
+fn lever_share_from_timer(car: &Car, tables: &mut PhysicsTables, numbers: &Numbers, scratch: u32) {
     let t0 = int(car.wall_hit_timer as i32);
-    let t1 = int(scratch.get() as i32);
+    let t1 = int(scratch as i32);
     let t2 = t0 / t1;
     let t3 = numbers.one.ld();
     let t4 = t2 - t3;
@@ -243,7 +240,7 @@ fn grip_limit_for(car: &Car, tables: &mut PhysicsTables, f: f32) {
 /// The game's x87 arithmetic as plain Rust over `X`, on the variables
 /// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
 /// `[scratch] = [rc + o0] / [rc + o1]`
-fn divide_into_scratch(o0: f32, o1: f32, scratch: &crate::memory::session::PlainDword) {
+fn divide_into_scratch(o0: f32, o1: f32, scratch: &mut u32) {
     let t0 = crate::math::x87_float::ld(o0);
     let t1 = crate::math::x87_float::ld(o1);
     let t2 = t0 / t1;
@@ -253,7 +250,7 @@ fn divide_into_scratch(o0: f32, o1: f32, scratch: &crate::memory::session::Plain
 /// The game's x87 arithmetic as plain Rust over `X`, on the variables
 /// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
 /// `int [steering] = [scratch] * int [steering]`
-fn scale_steering(car: &mut Car, scratch: &crate::memory::session::PlainDword) {
+fn scale_steering(car: &mut Car, scratch: u32) {
     let t0 = scratch.ld();
     let t1 = int(car.steering as i32);
     let t2 = t0 * t1;
@@ -261,7 +258,7 @@ fn scale_steering(car: &mut Car, scratch: &crate::memory::session::PlainDword) {
 }
 
 /// One straight x87 run as plain Rust over `X`.
-fn ground_speed_into_scratch(car: &Car, scratch: &crate::memory::session::PlainDword) {
+fn ground_speed_into_scratch(car: &Car, scratch: &mut u32) {
     let t0 = car.local_velocity.ld(0);
     let t1 = t0 * t0;
     let t2 = car.local_velocity.ld(2);
@@ -279,7 +276,7 @@ fn lean_force(
     numbers: &Numbers,
     engine_tables: EngineTablesRef,
     e: usize,
-    scratch: &crate::memory::session::PlainDword,
+    scratch: u32,
 ) {
     let t0 = numbers.grip_ramp.ld();
     let t1 = scratch.ld();
@@ -308,27 +305,23 @@ fn braking_count_geared(
     car: &Car,
     tables: &mut PhysicsTables,
     numbers: &Numbers,
-    scratch: &crate::memory::session::PlainDword,
+    scratch: &mut u32,
 ) {
     let t0 = tables.handling[1].ld();
     let t1 = int(car.brake as i32);
     let t2 = t0 * t1;
     let t3 = numbers.one_and_a_half.ld();
     let t4 = t2 * t3;
-    scratch.set(to_int(t4) as u32);
+    *scratch = to_int(t4) as u32;
 }
 
 /// One straight x87 run as plain Rust over `X`.
-fn braking_count_neutral(
-    car: &Car,
-    tables: &mut PhysicsTables,
-    scratch: &crate::memory::session::PlainDword,
-) {
+fn braking_count_neutral(car: &Car, tables: &mut PhysicsTables, scratch: &mut u32) {
     let t0 = tables.handling[1].ld();
     let t1 = int(car.brake as i32);
     let t2 = t0 * t1;
     let t3 = t2 + t2;
-    scratch.set(to_int(t3) as u32);
+    *scratch = to_int(t3) as u32;
 }
 
 /// One straight x87 run as plain Rust over `X`.
@@ -375,7 +368,7 @@ fn yaw_force(
     engine_tables: EngineTablesRef,
     e: usize,
     scene: &crate::scene::owner::Scene,
-    scratch: &crate::memory::session::PlainDword,
+    scratch: u32,
 ) {
     let t0 = crate::math::x87_float::ld(crate::math::engine_tables::sine(engine_tables, e));
     let t1 = tables.spec_grip.ld();
@@ -412,7 +405,7 @@ fn ease_yaw_twist(
     numbers: &Numbers,
     grip_change: &crate::memory::session::PlainFloat,
     o: u32,
-    scratch: &crate::memory::session::PlainDword,
+    scratch: &mut u32,
 ) {
     let t0 = grip_change.ld();
     let t1 = car.grip_force_sum.ld();

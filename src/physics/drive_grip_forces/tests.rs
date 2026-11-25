@@ -6,6 +6,14 @@ use crate::test_support::own::race;
 use crate::test_support::own::scene;
 use crate::test_support::vectors::block_vectors::{Block, In, Operand, Out, sparse};
 
+/// `f` on the scene's scratch word as a plain value, put back after it.
+fn on_scratch(f: impl FnOnce(&mut u32)) {
+    let scene = scene();
+    let mut scratch = scene.draw_work().scratch;
+    f(&mut scratch);
+    scene.draw_work_mut().scratch = scratch;
+}
+
 fn blocks() -> Vec<Block> {
     vec![
         Block {
@@ -89,7 +97,7 @@ fn blocks() -> Vec<Block> {
                     &race().shared.car(),
                     &mut race().shared.physics_tables_mut(),
                     &crate::test_support::race_places::numbers(),
-                    &crate::test_support::own::scene().scratch_cell(),
+                    crate::test_support::own::scene().draw_work().scratch,
                 );
             },
         },
@@ -127,12 +135,13 @@ fn blocks() -> Vec<Block> {
             }],
             ulps: 0,
             plain: |_| {
-                let scratch = scene().scratch_cell();
-                divide_into_scratch(
-                    crate::test_support::own::race().shared.car().grip_forces[0],
-                    scratch.float(),
-                    &scratch,
-                );
+                on_scratch(|scratch| {
+                    divide_into_scratch(
+                        crate::test_support::own::race().shared.car().grip_forces[0],
+                        f32::from_bits(*scratch),
+                        scratch,
+                    );
+                });
             },
         },
         Block {
@@ -145,7 +154,7 @@ fn blocks() -> Vec<Block> {
             plain: |_| {
                 scale_steering(
                     &mut race().shared.car_mut(),
-                    &crate::test_support::own::scene().scratch_cell(),
+                    crate::test_support::own::scene().draw_work().scratch,
                 );
             },
         },
@@ -157,10 +166,9 @@ fn blocks() -> Vec<Block> {
             }],
             ulps: 0,
             plain: |_| {
-                ground_speed_into_scratch(
-                    &race().shared.car(),
-                    &crate::test_support::own::scene().scratch_cell(),
-                );
+                on_scratch(|scratch| {
+                    ground_speed_into_scratch(&race().shared.car(), scratch);
+                });
             },
         },
         Block {
@@ -191,7 +199,7 @@ fn blocks() -> Vec<Block> {
                     &crate::test_support::race_places::numbers(),
                     race().engine_tables(),
                     a[2],
-                    &crate::test_support::own::scene().scratch_cell(),
+                    crate::test_support::own::scene().draw_work().scratch,
                 );
             },
         },
@@ -223,7 +231,7 @@ fn blocks() -> Vec<Block> {
                     &crate::test_support::race_places::numbers(),
                     race().engine_tables(),
                     a[2],
-                    &crate::test_support::own::scene().scratch_cell(),
+                    crate::test_support::own::scene().draw_work().scratch,
                 );
             },
         },
@@ -255,7 +263,7 @@ fn blocks() -> Vec<Block> {
                     &crate::test_support::race_places::numbers(),
                     race().engine_tables(),
                     a[2],
-                    &crate::test_support::own::scene().scratch_cell(),
+                    crate::test_support::own::scene().draw_work().scratch,
                 );
             },
         },
@@ -267,12 +275,14 @@ fn blocks() -> Vec<Block> {
             }],
             ulps: 0,
             plain: |_| {
-                braking_count_geared(
-                    &race().shared.car(),
-                    &mut race().shared.physics_tables_mut(),
-                    &crate::test_support::race_places::numbers(),
-                    &crate::test_support::own::scene().scratch_cell(),
-                );
+                on_scratch(|scratch| {
+                    braking_count_geared(
+                        &race().shared.car(),
+                        &mut race().shared.physics_tables_mut(),
+                        &crate::test_support::race_places::numbers(),
+                        scratch,
+                    );
+                });
             },
         },
         Block {
@@ -283,11 +293,13 @@ fn blocks() -> Vec<Block> {
             }],
             ulps: 0,
             plain: |_| {
-                braking_count_neutral(
-                    &race().shared.car(),
-                    &mut race().shared.physics_tables_mut(),
-                    &crate::test_support::own::scene().scratch_cell(),
-                );
+                on_scratch(|scratch| {
+                    braking_count_neutral(
+                        &race().shared.car(),
+                        &mut race().shared.physics_tables_mut(),
+                        scratch,
+                    );
+                });
             },
         },
         Block {
@@ -344,14 +356,15 @@ fn blocks() -> Vec<Block> {
             }],
             ulps: 0,
             plain: |_| {
-                let scratch = scene().scratch_cell();
-                divide_into_scratch(
-                    scratch.float(),
-                    crate::test_support::race_places::numbers()
-                        .grip_force_limit
-                        .get(),
-                    &scratch,
-                );
+                on_scratch(|scratch| {
+                    divide_into_scratch(
+                        f32::from_bits(*scratch),
+                        crate::test_support::race_places::numbers()
+                            .grip_force_limit
+                            .get(),
+                        scratch,
+                    );
+                });
             },
         },
         Block {
@@ -383,7 +396,7 @@ fn blocks() -> Vec<Block> {
                     race().engine_tables(),
                     a[1],
                     crate::test_support::own::scene(),
-                    &crate::test_support::own::scene().scratch_cell(),
+                    crate::test_support::own::scene().draw_work().scratch,
                 );
             },
         },
@@ -416,7 +429,7 @@ fn blocks() -> Vec<Block> {
                     race().engine_tables(),
                     a[1],
                     crate::test_support::own::scene(),
-                    &crate::test_support::own::scene().scratch_cell(),
+                    crate::test_support::own::scene().draw_work().scratch,
                 );
             },
         },
@@ -449,7 +462,7 @@ fn blocks() -> Vec<Block> {
                     race().engine_tables(),
                     a[1],
                     crate::test_support::own::scene(),
-                    &crate::test_support::own::scene().scratch_cell(),
+                    crate::test_support::own::scene().draw_work().scratch,
                 );
             },
         },
@@ -502,14 +515,16 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                ease_yaw_twist(
-                    &mut race().shared.car_mut(),
-                    &mut race().shared.physics_tables_mut(),
-                    &crate::test_support::race_places::numbers(),
-                    race().course.grip_change(),
-                    HostCell(a[1]).bits(),
-                    &crate::test_support::own::scene().scratch_cell(),
-                );
+                on_scratch(|scratch| {
+                    ease_yaw_twist(
+                        &mut race().shared.car_mut(),
+                        &mut race().shared.physics_tables_mut(),
+                        &crate::test_support::race_places::numbers(),
+                        race().course.grip_change(),
+                        HostCell(a[1]).bits(),
+                        scratch,
+                    );
+                });
             },
         },
     ]
