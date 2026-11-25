@@ -34,7 +34,9 @@ pub fn mix(state: &AudioOwn) -> Result<bool, Refused> {
             }
             Err(_) => return Ok(false),
         }
-        state.vars_mut().write_cursor = round(bytes.wrapping_add(state.vars().write_cursor), size);
+        // Read before the write borrow: the right side's borrow would last the whole statement.
+        let cursor = state.vars().write_cursor;
+        state.vars_mut().write_cursor = round(bytes.wrapping_add(cursor), size);
         crate::audio::write_mix::write_mix_in_game(state)?;
         let r = ds::unlock(primary, state.vars().locked_parts);
         if r != 0 {
