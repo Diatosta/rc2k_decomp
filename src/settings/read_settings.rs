@@ -253,7 +253,10 @@ const ENTRIES: [(&[u8], Target); 77] = [
         b"v3driverfix",
         plain_cell!(o => o.scene.drawing.v3_driver_fix.get()),
     ),
-    (b"nopngdecode", dword!(o => o.gfx.png.setting)),
+    (
+        b"nopngdecode",
+        refcell!(o => o.gfx.pictures.state; png_setting),
+    ),
     (b"nojoy", dword!(o => o.input.devices.no_joysticks)),
     (b"joymode", dword!(o => o.input.devices.joy_mode)),
     (b"joycode", dword!(o => o.input.devices.joy_code)),
@@ -396,14 +399,13 @@ mod tests {
 
     /// Where each setting's variable is: its store (a registry name) and the field in it, by
     /// path. The game's table holds the variables' addresses; these are the places of them.
-    const PLACES: [(&str, &str, &str); 15] = [
+    const PLACES: [(&str, &str, &str); 14] = [
         (
             "notaskswitch",
             "owners.system.window_loop",
             ".no_task_switch",
         ),
         ("imageheapsize", "owners.strings.lexicon.kilobytes", ""),
-        ("nopngdecode", "owners.gfx.png.setting", ""),
         ("nonetwork", "owners.net.vars.receive_done", ""),
         ("inetport", "owners.net.main.setup.port", ""),
         (

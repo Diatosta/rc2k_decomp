@@ -258,10 +258,7 @@ mod tests {
                 png_file: gfx.png.file.values(),
                 png_header: gfx.png.header.values(),
                 planes: gfx.pictures.planes.read().to_vec(),
-                registry: crate::test_support::state::Snapshot::of(&[
-                    "owners.gfx.pictures.showing",
-                    "owners.gfx.png.setting",
-                ]),
+                registry: crate::test_support::state::Snapshot::of(&["owners.gfx.pictures.state"]),
             }
         }
 

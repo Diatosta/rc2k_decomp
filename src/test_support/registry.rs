@@ -513,15 +513,7 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
             "owners.strings.lexicon.list",
             on_list(&o.strings.lexicon.memory.memory),
         ),
-        listed!("owners.gfx.png.setting", on_game(&o.gfx.png.setting),),
-        listed!(
-            "owners.gfx.pictures.showing",
-            on_game(&o.gfx.pictures.showing),
-        ),
-        listed!(
-            "owners.gfx.drawing.row_table",
-            on_game(&o.gfx.drawing.row_table),
-        ),
+        listed!("owners.gfx.pictures.state", on_plain(&o.gfx.pictures.state),),
         listed!("owners.net.vars.receive_done", &o.net.vars.receive_done,),
         listed!("owners.net.vars.chat", &o.net.vars.chat,),
         listed!("owners.net.vars.chat_line", &o.net.vars.chat_line,),

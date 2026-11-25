@@ -27,7 +27,7 @@ pub fn read_picture_file(
         return lenient(read_pcx(&text, gfx), &text);
     }
     let text = swap_missing_extension(path)?;
-    match reader(ending(&text)?, png.setting.get()) {
+    match reader(ending(&text)?, gfx.pictures.state().png_setting) {
         Reader::PngThenPcx => {
             // A file the PNG reader refuses is damaged, not missing: not tried as a PCX.
             match read_png(png, &text, gfx, system) {

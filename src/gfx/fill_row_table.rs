@@ -10,8 +10,8 @@ pub(super) const ROW_TABLE_ROOM: u32 = 602;
 
 /// The address the table holds for a row.
 pub(super) fn row_address(row: u32, gfx: &crate::gfx::owner::Gfx) -> u32 {
-    match gfx.drawing.row_table.get(row as usize) {
-        Some(cell) => cell.get(),
+    match gfx.pictures.state().row_table.get(row as usize) {
+        Some(&address) => address,
         None => crate::fatal::raise::end(
             "gfx::row_address",
             BadInput("a row past the row table's 602"),
@@ -28,17 +28,18 @@ pub(super) fn fill_row_table(
     if rows == 0 || rows > ROW_TABLE_ROOM {
         return Err(BadInput("a row count the row table has no room for"));
     }
-    for (cell, address) in gfx
-        .drawing
-        .row_table
-        .iter()
-        .zip(rc2k_core::gfx::pixels::row_table(
-            first,
-            step,
-            rows as usize,
-        ))
+    for (slot, address) in
+        gfx.pictures
+            .state_mut()
+            .row_table
+            .iter_mut()
+            .zip(rc2k_core::gfx::pixels::row_table(
+                first,
+                step,
+                rows as usize,
+            ))
     {
-        cell.set(address);
+        *slot = address;
     }
     Ok(())
 }

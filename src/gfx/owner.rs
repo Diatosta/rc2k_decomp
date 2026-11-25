@@ -44,8 +44,6 @@ use crate::memory::session::PlainDword;
 pub struct Png {
     pub file: PngFile,
     pub header: PngHeader,
-    /// The `nopngdecode` setting (`var\ral.cfg`): 0 = PNG files are read.
-    pub setting: PlainDword,
 }
 
 impl Png {
@@ -53,7 +51,6 @@ impl Png {
         Png {
             file: PngFile::new(),
             header: PngHeader::new(),
-            setting: PlainDword::new(0),
         }
     }
 }
@@ -97,20 +94,46 @@ pub struct Pictures {
     pub pcx: Pcx,
     /// The planes of the row being written (a buffer, zero at the start).
     pub planes: PlainBuffer<PLANES_LEN>,
-    /// 1 while a picture is being shown.
-    pub showing: PlainDword,
+    /// The picture loader's plain values (`PictureState`).
+    pub state: RefCell<PictureState>,
     /// The picture buffers (`gfx::picture`).
     pub buffers: PictureBuffers,
 }
 
+/// The picture loader's plain values, which the game's thread alone reads and writes (each borrow
+/// lasts one statement or one loop).
+#[derive(Clone, rc2k_derive::PlainRecord)]
+pub struct PictureState {
+    /// The `nopngdecode` setting (`var\ral.cfg`): 0 = PNG files are read.
+    pub png_setting: u32,
+    /// 1 while a picture is being shown.
+    pub showing: u32,
+    /// Each row of a picture (602 of them), zero at the start: its offset in the decoded buffer.
+    pub row_table: [u32; ROW_TABLE_ROOM as usize],
+}
+
 impl Pictures {
+    /// The loader's values, to read: no write borrow may be held.
+    pub fn state(&self) -> std::cell::Ref<'_, PictureState> {
+        self.state.borrow()
+    }
+
+    /// The loader's values, to write: no other borrow may be held.
+    pub fn state_mut(&self) -> std::cell::RefMut<'_, PictureState> {
+        self.state.borrow_mut()
+    }
+
     pub const fn new() -> Self {
         Pictures {
             picture: Picture::new(),
             decoder: Decoder::new(),
             pcx: Pcx::new(),
             planes: PlainBuffer::new([0; PLANES_LEN]),
-            showing: PlainDword::new(0),
+            state: RefCell::new(PictureState {
+                png_setting: 0,
+                showing: 0,
+                row_table: [0; ROW_TABLE_ROOM as usize],
+            }),
             buffers: PictureBuffers::new(),
         }
     }
@@ -157,8 +180,6 @@ pub struct Drawing {
     /// `d3d::device::Handles` while the game's thread waits.
     pub draw_surface: DrawSurface,
     pub surfaces: Surfaces,
-    /// Each row of a picture (602 of them), zero at the start: its offset in the decoded buffer.
-    pub row_table: [PlainDword; ROW_TABLE_ROOM as usize],
     /// n / 3 for the sums of three components (zero until filled).
     pub thirds: PlainBuffer<TABLE_LEN>,
     /// The picture buffer's number while it is the surface (`gfx::picture_as_surface`), else 0.
@@ -172,7 +193,6 @@ impl Drawing {
             bar: BarVars::new(),
             draw_surface: DrawSurface::new(),
             surfaces: Surfaces::new(),
-            row_table: [const { PlainDword::new(0) }; ROW_TABLE_ROOM as usize],
             thirds: PlainBuffer::new([0; TABLE_LEN]),
             on_picture: std::sync::atomic::AtomicU32::new(0),
         }
