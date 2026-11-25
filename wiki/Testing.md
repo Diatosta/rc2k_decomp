@@ -96,7 +96,10 @@ Other commands: `key`, `up`, `press` (a key, then wait for the screen to change)
 The comment at the top of the script lists them all.
 
 On a PC the script runs the game on a **copy** of an installed game's `var` and `savedata`, so
-a test run does not touch your options and saves. The installed game is looked for in
+a test run does not touch your options and saves. The copy is silent, with no window (unless
+`SDL_VIDEODRIVER` names one) and blind to the machine's controllers, so no sound or rumble
+reaches whoever is using the machine; `RC2K_REMOTE_LOUD=1` keeps the calling shell's own
+settings, for a test about sound or controllers. The installed game is looked for in
 `~/.local/share/rally-championship` (`~/rally` on a Mac), or the folder named in
 `RC2K_REMOTE_INSTALLED`; the working copy is in `~/.cache/rc2k_remote`, or `RC2K_REMOTE_HOME`.
 

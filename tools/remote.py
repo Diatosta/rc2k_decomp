@@ -339,6 +339,14 @@ def start(software, fresh, profile=False, game_args=()):
         if os.environ.get('RC2K_REMOTE_NET_PORT'):
             set_network_port(f'{GAME}/var/rc2k.toml', int(os.environ['RC2K_REMOTE_NET_PORT']))
         env = dict(os.environ, RC2K_REMOTE=FOLDER, RC2K_STEAM_OFF='1')  # a test copy never starts Steam's library
+        # A test copy is silent, windowless and blind to the machine's controllers (no sound or
+        # rumble reaching whoever uses the machine), whatever the calling shell exports;
+        # RC2K_REMOTE_LOUD=1 keeps the caller's own settings, for a test about sound or pads.
+        if os.environ.get('RC2K_REMOTE_LOUD') != '1':
+            env.update(SDL_AUDIODRIVER='dummy',
+                       SDL_JOYSTICK_IGNORE_DEVICES_EXCEPT='0x0000/0x0000',
+                       SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT='0x0000/0x0000')
+            env.setdefault('SDL_VIDEODRIVER', 'offscreen')
         if software:
             env['RC2K_RENDERER'] = 'software'
         if os.environ.get('RC2K_FAIL_RENDERER'):
