@@ -282,7 +282,8 @@ pub(super) fn lobby_loop(o: Owners<'static>) -> Result<u32, Refused> {
                     _ => {}
                 }
             } else if key == 0x0F {
-                net.lobby().vals_mut().show_gaps = net.lobby().vals().show_gaps ^ 1;
+                let show_gaps = net.lobby().vals().show_gaps ^ 1;
+                net.lobby().vals_mut().show_gaps = show_gaps;
                 moved = true;
             } else if key == 1 {
                 list_state.write().choice = u32::MAX;

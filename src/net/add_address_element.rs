@@ -5,7 +5,8 @@ use crate::net::dp_objects::Element;
 use crate::net::owner::Net;
 /// The element of type `data_type` with `data`.
 pub(super) fn add_address_element(net: &Net, data_type: &[u8; 16], data: &[u8]) {
-    net.address().vals_mut().elements = net.address().vals().elements.wrapping_add(1);
+    let elements = net.address().vals().elements.wrapping_add(1);
+    net.address().vals_mut().elements = elements;
     net.link.push_element((*data_type, data.to_vec()));
 }
 
