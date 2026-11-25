@@ -637,10 +637,6 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
             on_game(&o.saves.files.options_kept),
         ),
         listed!(
-            "owners.input.keyboard.silent_keys",
-            on_game(&o.input.keyboard().silent_keys),
-        ),
-        listed!(
             "owners.input.keyboard.compose",
             on_buffer(&o.input.keyboard().compose),
         ),
@@ -655,10 +651,6 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
         listed!(
             "owners.input.keyboard.key_names",
             on_buffer(&o.input.keyboard().key_names),
-        ),
-        listed!(
-            "owners.input.keyboard.unused",
-            on_game(&o.input.keyboard()._unused_826c),
         ),
         listed!(
             "owners.sound.menu.next_sound_time",
