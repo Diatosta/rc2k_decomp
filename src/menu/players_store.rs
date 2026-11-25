@@ -1,8 +1,7 @@
-//! The four player slots: each player's `Player` record of 0x28C bytes, the table of the
-//! records' addresses (nothing reads it) and the players' names, the one value the front end owns
+//! The four player slots: each player's `Player` record of 0x28C bytes and the players' names, the one value the front end owns
 //! of the players and lends to the net, save and race code. (The cars are in `CarTable`.)
 
-use crate::memory::session::{GameThread, PlainDword, with_runs};
+use crate::memory::session::{GameThread, with_runs};
 use crate::menu::names_store::Names;
 use rc2k_core::menu::player::Player;
 use std::cell::RefCell;
@@ -44,12 +43,10 @@ impl crate::memory::session::PlayerSlot for PlayerRecord {
     }
 }
 
-/// The four players: records, their table and names.
+/// The four players: records and names.
 pub struct PlayerSlots {
     /// The players' records (settings, and the state of each player's car).
     pub records: [PlayerRecord; 4],
-    /// The records' file addresses, player 1 first; read by nothing.
-    pub pointers: [PlainDword; 4],
     /// The players' names, and the other texts kept with them.
     pub names: Names,
 }
@@ -279,20 +276,12 @@ impl PlayerSlots {
                     ),
                 ]))),
             ],
-            pointers: [
-                PlainDword::new(0x755A4C),
-                PlainDword::new(0x755CD8),
-                PlainDword::new(0x755F64),
-                PlainDword::new(0x7561F0),
-            ],
             names: Names::new(),
         }
     }
 }
 
-/// Links each player's name to its player (the image's records held the old links). The
-/// table of the records' addresses keeps the image's: nothing reads it, the
-/// players are reached by number.
+/// Links each player's name to its player (players are reached by number).
 pub fn point_players(menus: &crate::menu::owner::Menus) {
     for (n, player) in menus.play.slots.records.iter().enumerate() {
         player.update(|p| p.set_name_player(n));

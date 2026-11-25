@@ -628,7 +628,7 @@ mod vector_tests {
     /// The memory the function and its calls' stand-ins read and write: (store, field, byte of the
     /// field's cells to start at, bytes).
     #[rustfmt::skip]
-    const RANGES: [(&str, &str, usize, usize); 247] = [
+    const RANGES: [(&str, &str, usize, usize); 246] = [
         ("owners.menus.screens.event", ".sparks_mode", 0, 0x4),
         ("owners.menus.screens.event", ".player_count", 0, 0x4),
         ("owners.menus.screens.event", ".event_kind", 0, 0x4),
@@ -643,7 +643,6 @@ mod vector_tests {
         ("owners.menus.play.slots.records", "[1]", 0, 0x28c),
         ("owners.menus.play.slots.records", "[2]", 0, 0x28c),
         ("owners.menus.play.slots.records", "[3]", 0, 0x28c),
-        ("owners.menus.play.slots.pointers", "[0]", 0, 0x10),
         ("owners.menus.play.arcade", ".scene_let_go", 0, 0x4),
         ("owners.menus.play.champ_view", ".summary", 0, 0x4),
         ("owners.race.replay.marks_settings", ".after_loading_copy", 0, 0x4),
@@ -879,8 +878,7 @@ mod vector_tests {
     ];
 
     /// The stores the test writes.
-    const STORES: [&str; 4] = [
-        "owners.menus.play.slots.pointers",
+    const STORES: [&str; 3] = [
         "owners.race.replay.marks_settings",
         "owners.race.shared.state",
         "owners.race.shared.controls",
@@ -942,12 +940,22 @@ mod vector_tests {
         crate::test_support::hash(&ranges_bytes())
     }
 
-    /// The ranges' bytes (`players`, read by nothing, holds the records' numbers: the cases set
-    /// them so).
+    /// Whether the range is the last record, after which a table of four dwords (the players'
+    /// record addresses, gone) stood in the ranges: the recorded digests and the recorded draws
+    /// of the cases' random bytes still count it.
+    fn is_before_removed_table(name: &str, path: &str) -> bool {
+        (name, path) == ("owners.menus.play.slots.records", "[3]")
+    }
+
+    /// The ranges' bytes, as the recorded digests count them.
     fn ranges_bytes() -> Vec<u8> {
         let mut out = Vec::new();
         for (name, path, skip, len) in RANGES {
             out.extend_from_slice(&read_range(name, path, skip, len));
+            if is_before_removed_table(name, path) {
+                // The removed table's four dwords, 0 .. 3 as the cases set them.
+                out.extend((0u32..4).flat_map(u32::to_le_bytes));
+            }
         }
         out
     }
@@ -1066,9 +1074,12 @@ mod vector_tests {
         for (name, path, skip, len) in RANGES {
             let bytes: Vec<u8> = (0..len).map(|_| rng.next() as u8).collect();
             write_range(name, path, skip, &bytes);
+            if is_before_removed_table(name, path) {
+                // The draws of the removed table stay, so that every later range keeps its bytes.
+                (0..0x10).for_each(|_| _ = rng.next());
+            }
         }
         for (k, r) in play.slots.records.iter().enumerate() {
-            play.slots.pointers[k].set(k as u32);
             set_field(r, 0xD0, c.d0[k]).expect("the record is there");
         }
         set_event_mode(o, c.mode);

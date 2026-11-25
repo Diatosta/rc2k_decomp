@@ -695,10 +695,6 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
             on_plain_fixed(&o.sound.race.sounds_on),
         ),
         listed!(
-            "owners.menus.play.slots.pointers",
-            on_game(&o.menus.play.slots.pointers),
-        ),
-        listed!(
             "owners.saves.best_times.list",
             on_list(&o.saves.best_times.memory),
         ),

@@ -109,20 +109,24 @@ fn check_cells<T: Cells>(record: &T, name: &str) {
     assert_eq!(flatten(&*to), expected, "{name}: merge_changes");
 }
 
-macro_rules! cells_stores {
-    ($($store:expr,)*) => {
-        $( check_cells(&$store, stringify!($store)); )*
-    };
-}
-
 #[test]
-fn every_store_s_cells_tile_it_and_copy_as_raw_copies_do() {
-    let menus = crate::test_support::own::menus();
-    let _race = crate::test_support::own::race();
-    let _lock = crate::test_support::test_lock();
-    cells_stores! {
-        menus.play.slots.pointers,
+fn a_record_s_cells_tile_it_and_copy_as_raw_copies_do() {
+    use crate::memory::session::{Byte, Dword, Word};
+    #[repr(C)]
+    #[derive(rc2k_derive::Cells)]
+    struct Record {
+        a: Dword,
+        b: [Word; 3],
+        c: [Byte; 6],
+        d: [Dword; 4],
     }
+    let record = Record {
+        a: Dword::new(1),
+        b: [Word::new(2), Word::new(3), Word::new(4)],
+        c: [0u8; 6].map(Byte::new),
+        d: [0u32; 4].map(Dword::new),
+    };
+    check_cells(&record, "Record");
 }
 
 #[test]
