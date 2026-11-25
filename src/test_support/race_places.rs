@@ -8,7 +8,6 @@ use crate::drive::finish_store::Finish;
 use crate::physics::camera_store::CameraWork;
 use crate::physics::contact_store::{ContactWork, ProbeLists};
 use crate::physics::ground_query::GroundSearch;
-use crate::physics::wheel_work::WheelWork;
 use crate::race::groups_store::ViewAndRecords;
 use std::sync::OnceLock;
 
@@ -699,21 +698,6 @@ fn contact_word<'a>(work: &'a mut ContactWork, path: &str) -> Option<&'a mut u32
     array.get_mut(index)
 }
 
-/// The drive's working figures (plain fields, not cells): their registry name.
-const WHEEL_WORK: &str = "owners.race.physics.wheel_work";
-
-/// The word of the drive's working figures at `path` (`.name[index]`).
-fn wheel_word<'a>(work: &'a mut WheelWork, path: &str) -> Option<&'a mut u32> {
-    let (name, index) = path.strip_suffix(']')?.rsplit_once('[')?;
-    let array = match name {
-        ".wheel_slips" => &mut work.wheel_slips[..],
-        ".drive_forces" => &mut work.drive_forces[..],
-        ".drive_slip" => &mut work.drive_slip[..],
-        _ => return None,
-    };
-    array.get_mut(index.parse::<usize>().ok()?)
-}
-
 /// The registry name the game's float constants are read under.
 const NUMBERS: &str = "owners.race.course.numbers";
 
@@ -839,10 +823,6 @@ fn store_bytes(name: &str, path: &str) -> Option<Vec<u8>> {
     if name == COURSE_WORK {
         let mut work = *super::own::race().course.course.borrow();
         return Some(course_word(&mut work, path)?.to_le_bytes().to_vec());
-    }
-    if name == WHEEL_WORK {
-        let mut work = super::own::race().physics.wheel_work().borrow().clone();
-        return Some(wheel_word(&mut work, path)?.to_le_bytes().to_vec());
     }
     if name == FINISH {
         let (get, _) = finish_field(path)?;
@@ -970,17 +950,6 @@ fn set_store_bytes(name: &str, path: &str, bytes: &[u8]) -> bool {
         };
         let mut work = super::own::race().course.course.borrow_mut();
         let Some(slot) = course_word(&mut work, path) else {
-            return false;
-        };
-        *slot = u32::from_le_bytes(word);
-        return true;
-    }
-    if name == WHEEL_WORK {
-        let Ok(word) = <[u8; 4]>::try_from(bytes) else {
-            return false;
-        };
-        let mut work = super::own::race().physics.wheel_work().borrow_mut();
-        let Some(slot) = wheel_word(&mut work, path) else {
             return false;
         };
         *slot = u32::from_le_bytes(word);

@@ -994,6 +994,10 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
             on_plain(&o.race.effects.get().masks.ground_names.choice),
         ),
         listed!(
+            "owners.race.physics.wheel_work",
+            on_plain(o.race.physics.wheel_work()),
+        ),
+        listed!(
             "owners.race.physics.gear",
             on_plain(o.race.physics.gear_cell()),
         ),

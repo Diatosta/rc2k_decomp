@@ -4,7 +4,7 @@
 //! routine at a time (`Physics::wheel_work`).
 
 /// The drive's working figures; each is written by the step before it is read.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, rc2k_derive::PlainRecord)]
 pub struct WheelWork {
     /// |front / rear wheel speed - the car's| (`physics::drive_wheels_step`).
     pub wheel_slips: [u32; 2],
