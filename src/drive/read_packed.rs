@@ -42,7 +42,7 @@ fn read(
         }
         let mut bytes = vec![0u8; count as usize];
         let (n, ok) = read_slice(file, &mut bytes);
-        race.viewer_buffers()
+        race.viewer_buffers_mut()
             .put_in_block(0, &bytes[..n as usize], "a replay block read")?;
         return Ok((n, !ok, None));
     };
@@ -52,7 +52,9 @@ fn read(
     if !ok {
         return Ok((n, true, None));
     }
-    let out =
-        crate::drive::unpack_rle::unpack_rle(race.viewer_buffers(), &work.files.buffer.read())?;
+    let out = crate::drive::unpack_rle::unpack_rle(
+        &mut race.viewer_buffers_mut(),
+        &work.files.buffer.read(),
+    )?;
     Ok((out, false, Some(out == 0)))
 }

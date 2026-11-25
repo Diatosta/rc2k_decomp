@@ -603,11 +603,7 @@ pub fn shaun_to_graham() -> Vec<Step<StepOperand>> {
     b.push(Text(c"-------------------------------------", true));
     b.push(Text(c"COPY SHAUN TO GRAHAM", true));
     let skip = b.here();
-    b.push(JumpIfNot(
-        var!(@race shared.replay_file().hold_car_revs),
-        0x0,
-        0,
-    ));
+    b.push(JumpIfNot(var!(@replay_file hold_car_revs), 0x0, 0));
     b.push(Copy(
         var!(@state results.hud_bits_current),
         CarCell(0, |c| (&mut c.option_bits).into()),
@@ -653,11 +649,7 @@ pub fn shaun_to_graham() -> Vec<Step<StepOperand>> {
     }
     let over = b.here();
     b.push(Jump(0));
-    b.0[skip] = JumpIfNot(
-        var!(@race shared.replay_file().hold_car_revs),
-        0x0,
-        b.here(),
-    );
+    b.0[skip] = JumpIfNot(var!(@replay_file hold_car_revs), 0x0, b.here());
     b.push(Text(c"SKIPPING - REPLAY!", true));
     b.0[over] = Jump(b.here());
     b.push(Text(c"COPY SHAUN TO GRAHAM", true));

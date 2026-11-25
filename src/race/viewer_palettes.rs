@@ -21,26 +21,13 @@ pub fn viewer_palettes(
     system: &crate::system::owner::System,
 ) -> Result<(), BadInput> {
     let textures = &scene.textures;
-    // The textures and slots kept, as (to, from).
-    for (to, from) in [
-        (
-            &shared.replay_file().viewer_first_texture_a,
-            textures.first_textures()[212],
-        ),
-        (
-            &shared.replay_file().viewer_list_texture,
-            textures.kinds.borrow().kind_first_slots[212],
-        ),
-        (
-            &shared.replay_file().viewer_panel_texture,
-            textures.first_textures()[201],
-        ),
-        (
-            &shared.replay_file().viewer_device_texture,
-            textures.kinds.borrow().kind_first_slots[201],
-        ),
-    ] {
-        to.set(from);
+    // The textures and slots kept.
+    {
+        let mut file = shared.replay_file_mut();
+        file.viewer_first_texture_a = textures.first_textures()[212];
+        file.viewer_list_texture = textures.kinds.borrow().kind_first_slots[212];
+        file.viewer_panel_texture = textures.first_textures()[201];
+        file.viewer_device_texture = textures.kinds.borrow().kind_first_slots[201];
     }
     for font in PALETTES {
         font.object(&gfx.fonts.typefaces)

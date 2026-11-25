@@ -6,18 +6,10 @@ use crate::race::owner::Race;
 
 pub fn keep_undo(race: &Race) {
     let shared = &race.shared;
-    let buffers = race.viewer_buffers();
-    // Cell by cell, as `rc2k_core::race::viewer_flow::copy_tables`.
-    buffers
-        .undo_blocks
-        .set(shared.replay_file().index.block_count.get());
-    for (k, (to, from)) in buffers
-        .undo_places
-        .iter()
-        .zip(&shared.replay_file().index.block_places)
-        .enumerate()
-    {
-        to.set(from.get());
-        buffers.undo_cameras[k].set(buffers.block_cameras.get_u32(4 * k));
-    }
+    let file = shared.replay_file();
+    let mut buffers = race.viewer_buffers_mut();
+    // Dword by dword, as `rc2k_core::race::viewer_flow::copy_tables`.
+    buffers.undo_blocks = file.index.block_count;
+    buffers.undo_places = file.index.block_places;
+    buffers.undo_cameras = buffers.block_cameras;
 }

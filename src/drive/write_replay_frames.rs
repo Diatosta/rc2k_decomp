@@ -34,44 +34,44 @@ pub fn write_replay_frames(
     net: &crate::net::owner::Net,
 ) -> Result<(), Refused> {
     let replay = &race.replay;
-    if !race.shared.replay_file().replay_open.is_set() {
+    if !race.shared.replay_file().replay_open {
         return Ok(());
     }
-    race.shared.replay_file().index.frame_count.set(
-        race.shared
-            .replay_file()
-            .index
-            .frame_count
-            .get()
-            .wrapping_add(0x64),
-    );
+    {
+        let mut file = race.shared.replay_file_mut();
+        file.index.frame_count = file.index.frame_count.wrapping_add(0x64);
+    }
     replay.replay_view().frames_in_block.set(0x64);
-    race.viewer_buffers().block[0].set(0);
-    race.viewer_buffers().block[1].set(0);
+    {
+        let mut buffers = race.viewer_buffers_mut();
+        buffers.block[0] = 0;
+        buffers.block[1] = 0;
+    }
     if net.race_slot.is_on() {
         // A network race's replay opens on this machine's car.
-        let cell = &race.viewer_buffers().block[1];
-        let v = if race.viewer_buffers().v2.is_set() {
+        let mut buffers = race.viewer_buffers_mut();
+        let v = if buffers.v2 {
             rc2k_core::race::replay_v2::layout_of_player(net.race_slot.player()) as u8
         } else {
             network_view(net.race_slot.player())
         };
-        cell.set(cell.get() & !0xFF00 | u32::from(v) << 8);
+        buffers.block[1] = buffers.block[1] & !0xFF00 | u32::from(v) << 8;
     } else if race.replay_work().header_one_player != 1 {
         // the header's byte 5 (the second dword's second byte)
-        let cell = &race.viewer_buffers().block[1];
         let views = race.shared.view.get().views.get();
-        let v = if race.viewer_buffers().v2.is_set() && views > 2 {
+        let v2 = race.viewer_buffers().v2;
+        let v = if v2 && views > 2 {
             // A split-screen race opens its replay split as it was raced: every player, in the
             // layout chosen as the block was raced.
             split_screen_layout(views)? as i8
         } else {
-            written_view((cell.get() >> 8) as u8 as i8)
+            written_view((race.viewer_buffers().block[1] >> 8) as u8 as i8)
         };
-        cell.set(cell.get() & !0xFF00 | u32::from(v as u8) << 8);
+        let mut buffers = race.viewer_buffers_mut();
+        buffers.block[1] = buffers.block[1] & !0xFF00 | u32::from(v as u8) << 8;
     }
     { crate::race::replay::write_replay_block(race, system, replay) }?;
-    race.viewer_buffers().block_used.set(0);
+    race.viewer_buffers_mut().block_used = 0;
     replay.replay_view().frames_in_block.set(0);
     Ok(())
 }

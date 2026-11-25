@@ -208,8 +208,8 @@ fn end(race: &'static Race, o: Owners<'static>) -> Result<(), Refused> {
     crate::drive::replay_cameras::set_shown_hud(None);
     crate::race::close_viewed_replay::close_viewed_replay(race)?;
     crate::race::viewer_tidy_stage::viewer_tidy_stage(race, o)?;
-    race.shared.replay_file().viewer_stopped.set(false);
-    race.shared.replay_file().hold_car_revs.set(0);
+    race.shared.replay_file_mut().viewer_stopped = false;
+    race.shared.replay_file_mut().hold_car_revs = 0;
     Ok(())
 }
 
@@ -236,8 +236,8 @@ fn view(race: &'static Race, o: Owners<'static>, start: Start) -> Result<Viewed,
     );
     crate::race::render_row::select(race, false);
     crate::race::viewer_tip::reset(race);
-    race.shared.replay_file().viewer_mode.set(mode as u32);
-    race.shared.replay_file().hold_car_revs.set(1);
+    race.shared.replay_file_mut().viewer_mode = mode as u32;
+    race.shared.replay_file_mut().hold_car_revs = 1;
     replay.replay_view().viewer_only_shown.set(0);
     let slot = match (mode, launched) {
         (_, Some(slot)) => slot,
@@ -249,7 +249,7 @@ fn view(race: &'static Race, o: Owners<'static>, start: Start) -> Result<Viewed,
                 return Ok(Viewed::Nothing);
             }
             if saving {
-                race.shared.replay_file().viewer_slot.set(slot);
+                race.shared.replay_file_mut().viewer_slot = slot;
                 let saved = save_last_replay::save_last_replay(race, o.system, slot)?;
                 return Ok(if saved {
                     Viewed::Nothing
@@ -260,8 +260,8 @@ fn view(race: &'static Race, o: Owners<'static>, start: Start) -> Result<Viewed,
             slot
         }
     };
-    race.shared.replay_file().viewer_slot.set(slot);
-    race.shared.replay_file().viewer_stopped.set(true);
+    race.shared.replay_file_mut().viewer_slot = slot;
+    race.shared.replay_file_mut().viewer_stopped = true;
     let opened = open_viewed_replay::open_viewed_replay(race, o.system, slot)?;
     if opened.failed() {
         if opened == open_viewed_replay::Opened::Damaged {
@@ -269,7 +269,7 @@ fn view(race: &'static Race, o: Owners<'static>, start: Start) -> Result<Viewed,
         }
         return Ok(Viewed::Nothing);
     }
-    race.viewer_buffers().camera_edit.set(0);
+    race.viewer_buffers_mut().camera_edit = 0;
     replay.replay_view().last_race_viewed.set(slot == LAST_RACE);
     viewer_load_stage::viewer_load_stage(race, o)?;
     // The replay is the race shown from here on, its still frames as well as its play: before it
@@ -279,7 +279,7 @@ fn view(race: &'static Race, o: Owners<'static>, start: Start) -> Result<Viewed,
     race.course
         .set_replay_mode(rc2k_core::drive::replay_frames::VIEWER_MODE);
     let list = &o.race.replay.replay_view().viewer_list;
-    race.shared.replay_file().viewer_sound.set(0);
+    race.shared.replay_file_mut().viewer_sound = 0;
     list_state.write().list_answer = 1;
     list_state.write().list_leave = 0;
     let now = session.key_clock.ticks.get();
@@ -337,10 +337,10 @@ fn view(race: &'static Race, o: Owners<'static>, start: Start) -> Result<Viewed,
         if key != 0 {
             replay.replay_view().escape_count.set(0);
         }
-        if !race.shared.replay_file().viewer_stopped.is_set() {
+        if !race.shared.replay_file().viewer_stopped {
             let ended = step_viewed_replay::step_viewed_replay(race, system)?;
             if ended || key != 0 {
-                race.shared.replay_file().viewer_stopped.set(true);
+                race.shared.replay_file_mut().viewer_stopped = true;
             }
             continue;
         }
@@ -357,8 +357,8 @@ fn view(race: &'static Race, o: Owners<'static>, start: Start) -> Result<Viewed,
             mark(race, list_state, list, key)?;
         }
         // The menu sound asked for.
-        let sound = race.shared.replay_file().viewer_sound.get();
-        race.shared.replay_file().viewer_sound.set(0);
+        let sound = race.shared.replay_file().viewer_sound;
+        race.shared.replay_file_mut().viewer_sound = 0;
         crate::sound::play_menu_sound::play_menu_sound(
             o.sound,
             o.audio,
@@ -394,7 +394,7 @@ fn stopped_key(
     if o.gfx.shots.on.get() != 0 && key == 0x52 {
         crate::gfx::take_screenshot::take_screenshot(o.gfx, o.system)?;
     }
-    if race.viewer_buffers().camera_edit.get() != 0 {
+    if race.viewer_buffers().camera_edit != 0 {
         return Ok(match key {
             0x68 => Next::Action(0x1E),
             0x69 => Next::Action(0x1F),
@@ -410,7 +410,7 @@ fn stopped_key(
         BESIDE_RENDER, KEY_DOWN, KEY_ENTER, KEY_LEFT, KEY_RIGHT, KEY_UP,
     };
     let render_here = crate::menu::replay_viewer::render_row::OFFERED
-        && race.shared.replay_file().index.block_count.get() != 0;
+        && race.shared.replay_file().index.block_count != 0;
     let beside = |key: u8| {
         let item = BESIDE_RENDER[usize::from(key == KEY_RIGHT)];
         let first = list.item(item).first.get();
@@ -487,7 +487,7 @@ fn stopped_key(
     {
         return Ok(Next::Action(action));
     }
-    if race.shared.replay_file().viewer_editing.get() == 0 {
+    if race.shared.replay_file().viewer_editing == 0 {
         return Ok(Next::Sound);
     }
     Ok(KEYS

@@ -65,10 +65,10 @@ pub struct RaceShared {
 struct SharedMain {
     tables: RefCell<RaceTables>,
     tyre_change: RefCell<TyreChange>,
-    replay_file: ReplayFileBlock,
+    replay_file: RefCell<ReplayFileBlock>,
     replays: Replays,
     /// `race::viewer_buffers_store`: the replay viewer's buffers.
-    viewer: ViewerBuffers,
+    viewer: RefCell<ViewerBuffers>,
     /// The race's clocks and input words. Borrowed for one statement at a time; the drawing
     /// parts read the scene clock from the copy their scope was opened with.
     run: RefCell<PhysicsRun>,
@@ -97,9 +97,9 @@ impl RaceShared {
             main: GameThread::new(SharedMain {
                 tables: RefCell::new(RaceTables::new()),
                 tyre_change: RefCell::new(TyreChange::new()),
-                replay_file: ReplayFileBlock::new(),
+                replay_file: RefCell::new(ReplayFileBlock::new()),
                 replays: Replays::new(),
-                viewer: ViewerBuffers::new(),
+                viewer: RefCell::new(ViewerBuffers::new()),
                 run: RefCell::new(PhysicsRun::new()),
             }),
         }
@@ -204,7 +204,18 @@ impl RaceShared {
         self.main.get().tyre_change.borrow_mut()
     }
 
-    pub fn replay_file(&self) -> &ReplayFileBlock {
+    /// The replay's file state and index, read: no write borrow may be held.
+    pub fn replay_file(&self) -> Ref<'_, ReplayFileBlock> {
+        self.main.get().replay_file.borrow()
+    }
+
+    /// The replay's file state and index, to write: no other borrow may be held.
+    pub fn replay_file_mut(&self) -> RefMut<'_, ReplayFileBlock> {
+        self.main.get().replay_file.borrow_mut()
+    }
+
+    /// The replay file's cell, for the settings table and the test registry.
+    pub fn replay_file_cell(&self) -> &RefCell<ReplayFileBlock> {
         &self.main.get().replay_file
     }
 
@@ -212,8 +223,14 @@ impl RaceShared {
         &self.main.get().replays
     }
 
-    pub fn viewer_buffers(&self) -> &ViewerBuffers {
-        &self.main.get().viewer
+    /// The replay viewer's buffers, read: no write borrow may be held.
+    pub fn viewer_buffers(&self) -> Ref<'_, ViewerBuffers> {
+        self.main.get().viewer.borrow()
+    }
+
+    /// The replay viewer's buffers, to write: no other borrow may be held.
+    pub fn viewer_buffers_mut(&self) -> RefMut<'_, ViewerBuffers> {
+        self.main.get().viewer.borrow_mut()
     }
 
     /// The number of car `n`'s block, refused for a value that names no block (see

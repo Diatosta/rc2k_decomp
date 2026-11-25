@@ -101,9 +101,6 @@ impl<const N: usize> crate::math::cells::Words for PlainFloats<N> {
     fn bits(&self, n: usize) -> u32 {
         self.bits_at(n)
     }
-    fn count(&self) -> usize {
-        N
-    }
 }
 
 impl<const N: usize> crate::math::cells::Cells for PlainFloats<N> {

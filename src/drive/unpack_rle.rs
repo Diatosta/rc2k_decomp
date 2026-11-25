@@ -9,7 +9,7 @@ use rc2k_core::drive::rle;
 
 /// From the packed bytes into the replay block: the bytes written. Bytes past the block are refused
 /// before anything.
-pub fn unpack_rle(buffers: &ViewerBuffers, packed: &[u8]) -> Result<u32, Refused> {
+pub fn unpack_rle(buffers: &mut ViewerBuffers, packed: &[u8]) -> Result<u32, Refused> {
     // The bytes come in order; they are put in one write (the core checks the whole first).
     let mut out: Vec<u8> = Vec::new();
     let written = rle::unpack_rle(packed, |k, b| {

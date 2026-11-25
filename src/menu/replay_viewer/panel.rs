@@ -31,10 +31,7 @@ pub(super) fn draw_viewer_panel(
     let text_stores = &strings.text;
     let shared = &race.shared;
     use rc2k_core::race::viewer_flow::{camera_name, replay_length, shown_time, switch_lights};
-    if !crate::d3d::lock_texture::lock_texture_in(
-        gfx,
-        shared.replay_file().viewer_panel_texture.get(),
-    )? {
+    if !crate::d3d::lock_texture::lock_texture_in(gfx, shared.replay_file().viewer_panel_texture)? {
         return Ok(());
     }
     // The surface is cleared row by row. A height of 0 is refused (the loop would run 2^32 times).
@@ -90,7 +87,7 @@ pub(super) fn draw_viewer_panel(
     ));
     text(FONT_B, 4, 8)?;
     string(0x1A5, FONT_C, 0x60, 0x19)?;
-    append_time(replay_length(shared.replay_file().index.block_count.get()));
+    append_time(replay_length(shared.replay_file().index.block_count));
     text(FONT_D, 0x60, 0x21)?;
     // The two cameras' names, three times each, 0xD lower and 0x78 to the left.
     let mut y = 0x32;
@@ -130,17 +127,14 @@ pub(super) fn draw_viewer_panel(
     }
     string(0x560, FONT_E, 0x75, 0)?;
     string(0x561, FONT_E, 0x75, 0xF)?;
-    crate::d3d::unlock_texture::unlock_texture(
-        gfx,
-        shared.replay_file().viewer_panel_texture.get(),
-    )?;
+    crate::d3d::unlock_texture::unlock_texture(gfx, shared.replay_file().viewer_panel_texture)?;
     crate::d3d::copy_to_device_texture::copy_to_device_texture(
-        shared.replay_file().viewer_panel_texture.get(),
-        shared.replay_file().viewer_device_texture.get(),
+        shared.replay_file().viewer_panel_texture,
+        shared.replay_file().viewer_device_texture,
     );
     crate::d3d::set_texture::set_texture(
         scene.scratch.game_scratch(),
-        shared.replay_file().viewer_device_texture.get(),
+        shared.replay_file().viewer_device_texture,
     );
     // The quads.
     let camera_5 = crate::race::viewer::camera_byte_at(

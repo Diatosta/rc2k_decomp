@@ -13,7 +13,7 @@ pub(super) fn replay_item_a(
     o: crate::owners::Owners<'static>,
 ) -> Result<(), Refused> {
     if race.shared.state.data().settings.no_replay != 1
-        && race.shared.replay_file().replay_closed.get() == 1
+        && race.shared.replay_file().replay_closed == 1
     {
         return crate::menu::replay_viewer::replay_mode::replay_mode(race, o, Mode::LastRace)
             .map(|_| ());

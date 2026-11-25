@@ -120,7 +120,7 @@ pub fn draw_button(
 /// written. Cancelling the dialog changes nothing.
 pub fn render(race: &'static Race, o: Owners<'static>) -> Result<(), Refused> {
     let replay = &race.replay;
-    let blocks = race.shared.replay_file().index.block_count.get();
+    let blocks = race.shared.replay_file().index.block_count;
     if blocks == 0 {
         return Ok(());
     }
@@ -132,8 +132,8 @@ pub fn render(race: &'static Race, o: Owners<'static>) -> Result<(), Refused> {
     let name = file_name(&crate::platform::os::local_time());
     let out = folder.join(&name);
     let (mark_in, mark_out) = (
-        race.viewer_buffers().mark_in.get(),
-        race.viewer_buffers().mark_out.get(),
+        race.viewer_buffers().mark_in,
+        race.viewer_buffers().mark_out,
     );
     let marks = (mark_in, mark_out) != rc2k_core::race::viewer_flow::opened_marks(blocks);
     let target = crate::menu::replay_viewer::render_dialog::Target {

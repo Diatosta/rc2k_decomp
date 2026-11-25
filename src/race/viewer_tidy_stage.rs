@@ -16,12 +16,12 @@ pub fn viewer_tidy_stage(race: &Race, o: Owners<'static>) -> Result<(), Refused>
     let shared = &race.shared;
     // The fonts' switch is read after the first steps.
     use rc2k_core::race::viewer_flow::{TIDY_AFTER, TIDY_FIRST, TidyStep, frees_fonts, tidies};
-    if tidies(shared.replay_file().viewer_stage_loaded.get()) {
-        shared.replay_file().viewer_stage_loaded.set(0);
+    if tidies(shared.replay_file().viewer_stage_loaded) {
+        shared.replay_file_mut().viewer_stage_loaded = 0;
         for step in TIDY_FIRST {
             run(race, o, step)?;
         }
-        if frees_fonts(shared.replay_file().viewer_fonts_built.get()) {
+        if frees_fonts(shared.replay_file().viewer_fonts_built) {
             run(race, o, TidyStep::FreeFonts)?;
         }
         for step in TIDY_AFTER {

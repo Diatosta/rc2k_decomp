@@ -153,7 +153,7 @@ macro_rules! car_bits {
     };
 }
 
-/// `var!(@tables field)`: a dword of the race's start and tables record. `var!(@o field ..)`: a dword of one of the owners as a `StepOperand` (a `fn` item, as `car!`);
+/// `var!(@tables field)` / `var!(@replay_file field)`: a dword of the race's start and tables record / of the replay file's state (`@shared read, write, field`: through the race's shared accessors). `var!(@o field ..)`: a dword of one of the owners as a `StepOperand` (a `fn` item, as `car!`);
 /// `var!(@gfx field ..)` one of the graphics owner's, `var!(@race field ..)` one of the race's.
 macro_rules! var {
     (@plain $($store:ident).+; $($f:tt)+) => {
@@ -189,16 +189,22 @@ macro_rules! var {
         }
     };
     (@tables $f:ident) => {
+        var!(@shared tables, tables_mut, $f)
+    };
+    (@replay_file $f:ident) => {
+        var!(@shared replay_file, replay_file_mut, $f)
+    };
+    (@shared $read:ident, $write:ident, $f:ident) => {
         $crate::race::settings_copy::StepOperand::Plain {
             get: {
                 fn get(o: &$crate::owners::Owners<'static>) -> u32 {
-                    o.race.shared.tables().$f
+                    o.race.shared.$read().$f
                 }
                 get
             },
             set: {
                 fn set(o: &$crate::owners::Owners<'static>, value: u32) {
-                    o.race.shared.tables_mut().$f = value;
+                    o.race.shared.$write().$f = value;
                 }
                 set
             },
@@ -501,7 +507,7 @@ fn copy_out(race: &Race, fx: &mut impl Effects) -> Result<(), Refused> {
     let shared = &race.shared;
     fx.text(RULE, true);
     fx.text("COPY SHAUN TO GRAHAM", true);
-    if shared.replay_file().hold_car_revs.get() != 0 {
+    if shared.replay_file().hold_car_revs != 0 {
         fx.text("SKIPPING - REPLAY!", true);
     } else {
         for car in 0..seats(race) {
@@ -853,7 +859,7 @@ mod tests {
                 }
                 let start = snapshot(&cells);
                 branches[0] += u32::from(race.shared.view.get().players.get() == 2);
-                branches[1] += u32::from(race.shared.replay_file().hold_car_revs.get() != 0);
+                branches[1] += u32::from(race.shared.replay_file().hold_car_revs != 0);
 
                 let mut old_log = Capture::default();
                 let old_result = old_machine::run(race, &mut old_log, steps);

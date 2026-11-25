@@ -16,7 +16,7 @@ pub fn credits_race(race: &'static Race, o: crate::owners::Owners<'static>) -> R
     let frame = &race.frame;
     crate::program_log::log("race::credits_race: the demonstration starts");
     race.course.set_replay_mode(0);
-    race.shared.replay_file().hold_car_revs.set(0);
+    race.shared.replay_file_mut().hold_car_revs = 0;
     race.shared.tables_mut().noise_seed = 0x1234_5678;
     race.physics.split_tables_mut().arcade_kind = 2;
     race.shared.switches.borrow_mut().editor_mode = 0;

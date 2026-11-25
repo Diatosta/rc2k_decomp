@@ -106,7 +106,7 @@ fn steps(race: &Race) -> Result<(), Refused> {
     // and 7) and has the fifth to the eighth follow the camera kept for them while the replay is
     // open (the one an unedited block names, until chosen in the viewer).
     use rc2k_core::race::layouts::{CameraSource, camera_source};
-    let cars = if race.viewer_buffers().extra_tape.is_set() {
+    let cars = if race.viewer_buffers().extra_tape {
         rc2k_core::race::replay_v2::MAX_CARS
     } else {
         2
@@ -114,10 +114,9 @@ fn steps(race: &Race) -> Result<(), Refused> {
     for c in 0..cars {
         let (byte, last_frame) = match camera_source(c) {
             Some(CameraSource::Head(byte)) => (head_byte(race, byte), LastFrame::Car(c)),
-            Some(CameraSource::Live(n)) => (
-                race.viewer_buffers().live_cameras[n].get(),
-                LastFrame::Live(n),
-            ),
+            Some(CameraSource::Live(n)) => {
+                (race.viewer_buffers().live_cameras[n], LastFrame::Live(n))
+            }
             None => return Err(BadInput("a camera of a car past the eighth").into()),
         };
         camera_of(race, c, byte, last_frame)?;

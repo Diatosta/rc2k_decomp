@@ -57,7 +57,7 @@ pub fn viewer_load_stage(race: &'static Race, o: Owners<'static>) -> Result<(), 
     let shared = &race.shared;
     use crate::race::{race_end, race_shell, sound_tables, stage_free, stage_loading};
     crate::remote::shots_loading(race, o.race.effects.get(), &o.system.session.picture_clock);
-    if shared.replay_file().replay_open.is_set() {
+    if shared.replay_file().replay_open {
         stage_free::render3d_tidy(race, &scene.scratch)?;
         stage_free::objects_tidy(race, &scene.scratch)?;
         race_end::release_textures(o.scene, o.gfx);
@@ -103,7 +103,7 @@ pub fn viewer_load_stage(race: &'static Race, o: Owners<'static>) -> Result<(), 
         crate::sound::set_up_race_sounds::set_up_race_sounds(o)?;
         if gfx.fonts.font_block.palettes.get() == 0 {
             crate::gfx::build_fonts::build_fonts_in(gfx, o.system, o.strings)?;
-            shared.replay_file().viewer_fonts_built.set(1);
+            shared.replay_file_mut().viewer_fonts_built = 1;
         }
         crate::race::read_replay_header::read_replay_header(race);
         { stage_loading::load_stage(race, o) }?;
@@ -116,7 +116,7 @@ pub fn viewer_load_stage(race: &'static Race, o: Owners<'static>) -> Result<(), 
             .get()
             .network_replay_players
             .set(players.map_or(0, |cars| u32::from(cars.0)));
-        shared.replay_file().viewer_stage_loaded.set(1);
+        shared.replay_file_mut().viewer_stage_loaded = 1;
     }
     crate::input::take_key::take_key(o.input);
     Ok(())

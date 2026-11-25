@@ -10,7 +10,7 @@ use rc2k_core::drive::replay_frames::{PLAYING, RECORDING};
 use rc2k_core::race::replay_v2::{CarState, MAX_CARS, STEPS};
 
 pub fn after_step(race: &Race) -> Result<(), BadInput> {
-    if !race.viewer_buffers().v2.is_set() {
+    if !race.viewer_buffers().v2 {
         return Ok(());
     }
     let mode = race.course.replay_mode();

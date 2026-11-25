@@ -74,8 +74,13 @@ impl Race {
     }
 
     /// The viewer's buffers.
-    pub fn viewer_buffers(&self) -> &ViewerBuffers {
+    pub fn viewer_buffers(&self) -> std::cell::Ref<'_, ViewerBuffers> {
         self.shared.viewer_buffers()
+    }
+
+    /// The viewer's buffers, to write: no other borrow may be held.
+    pub fn viewer_buffers_mut(&self) -> std::cell::RefMut<'_, ViewerBuffers> {
+        self.shared.viewer_buffers_mut()
     }
 
     /// The gear figures.

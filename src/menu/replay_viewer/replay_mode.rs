@@ -14,7 +14,7 @@ pub fn replay_mode(
     mode: Mode,
 ) -> Result<Viewed, Refused> {
     // The logic is in `rc2k_core::race::viewer_flow::views_replay`.
-    if rc2k_core::race::viewer_flow::views_replay(race.shared.replay_file().replay_closed.get()) {
+    if rc2k_core::race::viewer_flow::views_replay(race.shared.replay_file().replay_closed) {
         return crate::menu::replay_viewer::replay_viewer(race, o, mode);
     }
     Ok(Viewed::Nothing)

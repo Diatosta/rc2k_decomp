@@ -69,7 +69,7 @@ pub(super) fn seal_stage_time(race: &Race) -> Result<(), BadInput> {
             || race.car_blocks().cars[0].stage_time,
             key,
         );
-        race.shared.replay_file().index.seal.set(sealed);
+        race.shared.replay_file_mut().index.seal = sealed;
     }
     Ok(())
 }

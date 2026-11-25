@@ -46,7 +46,7 @@ pub(super) fn take_asked(race: &Race) {
 /// Draws each part's notice, while its flash is on, over the frame (the surface locked).
 pub fn draw(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
     let views = race.shared.view.get().views.get();
-    if views <= 2 || race.shared.replay_file().hold_car_revs.get() != 0 {
+    if views <= 2 || race.shared.replay_file().hold_car_revs != 0 {
         return Ok(());
     }
     let Some(split) = crate::race::split_layout::shown_split(race, views) else {

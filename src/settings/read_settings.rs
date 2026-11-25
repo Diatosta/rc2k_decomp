@@ -283,11 +283,11 @@ const ENTRIES: [(&[u8], Target); 77] = [
     ),
     (
         b"noreplay",
-        dword!(o => o.race.shared.replay_file().no_replay_switch),
+        refcell!(o => o.race.shared.replay_file_cell(); no_replay_switch),
     ),
     (
         b"replaykeys",
-        dword!(o => o.race.shared.replay_file().viewer_editing),
+        refcell!(o => o.race.shared.replay_file_cell(); viewer_editing),
     ),
     (
         b"logfile",
@@ -320,7 +320,7 @@ const ENTRIES: [(&[u8], Target); 77] = [
     (b"noprecipitation", work_dword!(o => no_precipitation)),
     (
         b"seasoncode",
-        dword!(o => o.race.shared.replay_file().season_code),
+        refcell!(o => o.race.shared.replay_file_cell(); season_code),
     ),
     (
         b"noautoneutral",
@@ -409,13 +409,13 @@ mod tests {
         ("nonetwork", "owners.net.vars.receive_done", ""),
         (
             "noreplay",
-            "owners.race.shared.replay_file.no_replay_switch",
-            "",
+            "owners.race.shared.replay_file",
+            ".no_replay_switch",
         ),
         (
             "replaykeys",
-            "owners.race.shared.replay_file.viewer_editing",
-            "",
+            "owners.race.shared.replay_file",
+            ".viewer_editing",
         ),
         ("logfile", "logfile.write_line.state.LEVEL", ""),
         ("nofmv", "owners.system.machine", ".no_fmv"),
@@ -426,8 +426,8 @@ mod tests {
         ),
         (
             "seasoncode",
-            "owners.race.shared.replay_file.season_code",
-            "",
+            "owners.race.shared.replay_file",
+            ".season_code",
         ),
         (
             "noautoneutral",

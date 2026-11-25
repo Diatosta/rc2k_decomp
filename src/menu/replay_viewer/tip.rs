@@ -16,7 +16,7 @@ use rc2k_core::strings::own::id;
 
 /// Where the highlight is now.
 fn highlight(race: &Race, choice: u32) -> Highlight {
-    let editing = race.viewer_buffers().camera_edit.get();
+    let editing = race.viewer_buffers().camera_edit;
     if editing != 0 {
         Highlight::Editing(editing)
     } else if render_row::selected(race) {

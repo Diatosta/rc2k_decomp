@@ -12,10 +12,6 @@ pub trait Words {
     fn float(&self, n: usize) -> f32 {
         f32::from_bits(self.bits(n))
     }
-    /// How many words there are (unbounded for a run at an address).
-    fn count(&self) -> usize {
-        usize::MAX
-    }
 }
 
 /// A run of 32-bit cells, read and written by index.
@@ -33,18 +29,12 @@ impl<const N: usize> Words for [f32; N] {
     fn bits(&self, n: usize) -> u32 {
         self[n].to_bits()
     }
-    fn count(&self) -> usize {
-        N
-    }
 }
 
 /// A plain array of words.
 impl<const N: usize> Words for [u32; N] {
     fn bits(&self, n: usize) -> u32 {
         self[n]
-    }
-    fn count(&self) -> usize {
-        N
     }
 }
 
@@ -53,17 +43,11 @@ impl Words for [f32] {
     fn bits(&self, n: usize) -> u32 {
         self[n].to_bits()
     }
-    fn count(&self) -> usize {
-        self.len()
-    }
 }
 
 impl<C: Cell32> Words for [C] {
     fn bits(&self, n: usize) -> u32 {
         self[n].bits()
-    }
-    fn count(&self) -> usize {
-        self.len()
     }
 }
 
@@ -76,9 +60,6 @@ impl<C: Cell32> Cells for [C] {
 impl<C: Cell32, const N: usize> Words for [C; N] {
     fn bits(&self, n: usize) -> u32 {
         self[n].bits()
-    }
-    fn count(&self) -> usize {
-        N
     }
 }
 
@@ -93,9 +74,6 @@ impl<const N: usize> Words for crate::memory::session::Bytes<N> {
     fn bits(&self, n: usize) -> u32 {
         self.get_u32(4 * n)
     }
-    fn count(&self) -> usize {
-        N / 4
-    }
 }
 
 impl<const N: usize> Cells for crate::memory::session::Bytes<N> {
@@ -108,9 +86,6 @@ impl<const N: usize> Cells for crate::memory::session::Bytes<N> {
 impl<const N: usize> Words for crate::memory::session::PlainBytes<N> {
     fn bits(&self, n: usize) -> u32 {
         self.get_u32(4 * n)
-    }
-    fn count(&self) -> usize {
-        N / 4
     }
 }
 
@@ -125,9 +100,6 @@ impl<const N: usize> Words for crate::memory::plain_buffer::PlainBuffer<N> {
     fn bits(&self, n: usize) -> u32 {
         self.get_u32(4 * n)
     }
-    fn count(&self) -> usize {
-        N / 4
-    }
 }
 
 impl<const N: usize> Cells for crate::memory::plain_buffer::PlainBuffer<N> {
@@ -139,9 +111,6 @@ impl<const N: usize> Cells for crate::memory::plain_buffer::PlainBuffer<N> {
 impl<T: Words + ?Sized> Words for &T {
     fn bits(&self, n: usize) -> u32 {
         (**self).bits(n)
-    }
-    fn count(&self) -> usize {
-        (**self).count()
     }
 }
 

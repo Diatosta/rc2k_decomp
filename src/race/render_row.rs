@@ -72,7 +72,7 @@ pub fn play_range(
     to: Option<u32>,
     o: Owners<'static>,
 ) -> Result<(), Refused> {
-    let blocks = race.shared.replay_file().index.block_count.get();
+    let blocks = race.shared.replay_file().index.block_count;
     let start = (from / 100).min(blocks.saturating_sub(1));
     let end = to
         .map_or(blocks, |t| t.div_ceil(100).min(blocks))

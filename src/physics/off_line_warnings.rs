@@ -14,7 +14,6 @@ use crate::physics::car_store::Car;
 use crate::physics::figures::{OFF_LINE_DISTANCE, OFF_LINE_WORD};
 use crate::physics::tables_store::PhysicsTables;
 use crate::race::frame_store::FrameWorkStore;
-use crate::race::replay_file_store::ReplayFileBlock;
 use crate::race::work_store::RaceWork;
 use rc2k_core::physics::progress::{
     LAST_CHECKPOINT, OFF_LINE_CUE, TURNED_CUE, Warnings, cue_due, off_line, spread,
@@ -46,7 +45,7 @@ fn store(car: &mut Car, w: &Warnings) {
 pub fn off_line_warnings(
     frame_work: &FrameWorkStore,
     work: &RaceWork,
-    replay_file: &ReplayFileBlock,
+    hold_car_revs: u32,
     physics_tables: &PhysicsTables,
     checkpoints: crate::race::checkpoints_store::CheckpointsRef,
     car: &mut Car,
@@ -74,7 +73,7 @@ pub fn off_line_warnings(
         OFF_LINE_WORD,
     );
     store(car, &w);
-    if replay_file.hold_car_revs.get() != 0 {
+    if hold_car_revs != 0 {
         return Ok(());
     }
     for (count, time, cue) in [

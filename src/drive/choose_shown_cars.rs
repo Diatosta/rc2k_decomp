@@ -63,7 +63,7 @@ fn choose_at(
 pub fn choose_shown_cars_in(race: &Race, net: &crate::net::owner::Net) -> Result<(), Refused> {
     let network = net.race_slot.is_on();
     // A replay of the own format names players in its layouts (`rc2k_core::race::replay_v2`).
-    let (players, heard) = if race.viewer_buffers().v2.is_set() {
+    let (players, heard) = if race.viewer_buffers().v2 {
         let v2 = race.replay.v2().lock();
         let ext = v2.ext.as_ref();
         (

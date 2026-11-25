@@ -230,24 +230,6 @@ pub fn read_runs(runs: &[&dyn Run], n: usize, what: &str) -> Result<u32, crate::
     Ok(run.bits(i))
 }
 
-/// The bytes of `runs` laid end to end, from byte `at`, into `to` (little-endian within each
-/// dword, as the game's records are read). A byte past the last run is refused, and logged.
-pub fn read_run_bytes(
-    runs: &[&dyn Run],
-    at: usize,
-    to: &mut [u8],
-    what: &str,
-) -> Result<(), crate::errors::BadInput> {
-    for (k, out) in to.iter_mut().enumerate() {
-        let byte = at.checked_add(k).ok_or(crate::errors::BadInput(
-            "a byte past the fields of its record",
-        ))?;
-        let (run, i) = locate(runs, byte / 4, what)?;
-        *out = run.bits(i).to_le_bytes()[byte % 4];
-    }
-    Ok(())
-}
-
 /// `read_runs`' write.
 pub fn write_runs(
     runs: &[&dyn Run],

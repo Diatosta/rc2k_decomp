@@ -113,7 +113,7 @@ pub(super) fn draw_viewer_item(
     let colour = item_colour(
         item.first.get(),
         index == list_state.read().choice && !crate::race::render_row::selected(race),
-        || race.viewer_buffers().camera_edit.get() != 0,
+        || race.viewer_buffers().camera_edit != 0,
         || {
             list_state
                 .read()

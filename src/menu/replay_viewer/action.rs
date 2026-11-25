@@ -55,9 +55,9 @@ pub fn viewer_action(
         Action::Goto(goto) => {
             let block = goto_block(goto, |v| match v {
                 Var::Block => replay.replay_view().replay_block.get(),
-                Var::Blocks => race.shared.replay_file().index.block_count.get(),
-                Var::MarkIn => race.viewer_buffers().mark_in.get(),
-                Var::MarkOut => race.viewer_buffers().mark_out.get(),
+                Var::Blocks => race.shared.replay_file().index.block_count,
+                Var::MarkIn => race.viewer_buffers().mark_in,
+                Var::MarkOut => race.viewer_buffers().mark_out,
             });
             // Whether the frame could be read is not looked at.
             crate::drive::read_replay_frame_0::read_replay_frame_0(race, o.system, block)?;
@@ -65,21 +65,17 @@ pub fn viewer_action(
         Action::MarkIn => {
             if mark_in_here(
                 replay.replay_view().replay_block.get(),
-                race.viewer_buffers().mark_out.get(),
+                race.viewer_buffers().mark_out,
             ) {
-                race.viewer_buffers()
-                    .mark_in
-                    .set(replay.replay_view().replay_block.get());
+                race.viewer_buffers_mut().mark_in = replay.replay_view().replay_block.get();
             }
         }
         Action::MarkOut => {
             if mark_out_here(
                 replay.replay_view().replay_block.get(),
-                race.viewer_buffers().mark_in.get(),
+                race.viewer_buffers().mark_in,
             ) {
-                race.viewer_buffers()
-                    .mark_out
-                    .set(replay.replay_view().replay_block.get());
+                race.viewer_buffers_mut().mark_out = replay.replay_view().replay_block.get();
             }
         }
         Action::FrameBack => {
@@ -93,7 +89,7 @@ pub fn viewer_action(
             let (block, frame) = frame_on(
                 replay.replay_view().replay_block.get(),
                 replay.replay_view().replay_frame.get(),
-                race.shared.replay_file().index.block_count.get(),
+                race.shared.replay_file().index.block_count,
             );
             read_at(race, o.system, block, frame)?;
         }
@@ -120,7 +116,7 @@ pub fn viewer_action(
         Action::Undo { end_edit } => {
             crate::race::undo_edit::undo_edit(race, o.system)?;
             if end_edit {
-                race.viewer_buffers().camera_edit.set(0);
+                race.viewer_buffers_mut().camera_edit = 0;
             }
         }
         Action::AnotherReplay => another_replay(race, o)?,
@@ -134,7 +130,7 @@ pub fn viewer_action(
         Action::Flip { byte } => {
             crate::race::keep_undo::keep_undo(race);
             let block = replay.replay_view().replay_block.get();
-            if block != race.shared.replay_file().index.block_count.get() {
+            if block != race.shared.replay_file().index.block_count {
                 let at = crate::race::viewer::camera_byte(byte.wrapping_add(block.wrapping_mul(8)));
                 let old: u8 = at.read(race, "a replay block's camera byte")?;
                 at.write(race, old ^ 1, "a replay block's camera byte")?;
@@ -144,13 +140,13 @@ pub fn viewer_action(
         Action::EditAndStep { camera, back } => {
             crate::race::edit_camera::edit_camera(race, camera);
             crate::race::edit_camera::step_camera(race, if back { -1 } else { 1 })?;
-            race.viewer_buffers().camera_edit.set(0);
+            race.viewer_buffers_mut().camera_edit = 0;
         }
         Action::Edit { camera } => crate::race::edit_camera::edit_camera(race, camera),
         Action::Step { back } => {
             crate::race::edit_camera::step_camera(race, if back { -1 } else { 1 })?;
         }
-        Action::EndEdit => race.viewer_buffers().camera_edit.set(0),
+        Action::EndEdit => race.viewer_buffers_mut().camera_edit = 0,
         Action::Pictures { time } => {
             crate::race::start_frame_pictures::start_frame_pictures(
                 race,
@@ -180,7 +176,7 @@ fn read_at(race: &Race, system: &System, block: u32, frame: u32) -> Result<(), R
 /// Whether the view (the cars shown) can be changed in this replay.
 pub fn views_choosable(race: &Race) -> bool {
     // A replay of the own format goes through its players: with two or more there is a choice.
-    if race.viewer_buffers().v2.is_set()
+    if race.viewer_buffers().v2
         && let Some(ext) = race.replay.v2().lock().ext.as_ref()
     {
         return ext.layouts_choosable();
@@ -196,19 +192,19 @@ fn cycle_byte(race: &Race, byte: usize) -> Result<(), Refused> {
     let replay = &race.replay;
     crate::race::keep_undo::keep_undo(race);
     let block = replay.replay_view().replay_block.get();
-    if block == race.shared.replay_file().index.block_count.get() {
+    if block == race.shared.replay_file().index.block_count {
         return Ok(());
     }
     let at = crate::race::viewer::camera_byte((byte as u32).wrapping_add(block.wrapping_mul(8)));
     let old: u8 = at.read(race, "a replay block's camera byte")?;
     let whole_cycle = race.replay_work().header_one_player == 1;
     // The players beyond two of a replay with the extra tape each add a layout of their own car.
-    let extra_cars = if race.viewer_buffers().extra_tape.is_set() {
+    let extra_cars = if race.viewer_buffers().extra_tape {
         race.replay_work().header_players.saturating_sub(2).min(2)
     } else {
         0
     };
-    let own_layout = (byte == 5 && race.viewer_buffers().v2.is_set())
+    let own_layout = (byte == 5 && race.viewer_buffers().v2)
         .then(|| {
             let v2 = race.replay.v2().lock();
             v2.ext.as_ref().map(|ext| ext.next_layout(old))
@@ -225,9 +221,9 @@ fn cycle_byte(race: &Race, byte: usize) -> Result<(), Refused> {
 fn cut(race: &Race, system: &System) -> Result<(), Refused> {
     let shared = &race.shared;
     let Some((first, second)) = rc2k_core::race::viewer::cut_marks(
-        race.viewer_buffers().mark_in.get(),
-        race.viewer_buffers().mark_out.get(),
-        shared.replay_file().index.block_count.get(),
+        race.viewer_buffers().mark_in,
+        race.viewer_buffers().mark_out,
+        shared.replay_file().index.block_count,
     )?
     else {
         return Ok(());
@@ -236,24 +232,17 @@ fn cut(race: &Race, system: &System) -> Result<(), Refused> {
     let Some(count) = crate::race::copy_marked::copy_marked(race)? else {
         return Err(crate::errors::BadInput("a cut whose marks do not copy").into());
     };
-    shared.replay_file().index.block_count.set(
-        shared
-            .replay_file()
-            .index
-            .block_count
-            .get()
-            .wrapping_sub(count),
-    );
-    let rest = (shared.replay_file().index.block_count.get() + count) - second;
-    use crate::race::viewer::{clear_cells, move_cells};
-    for table in [
-        &shared.replay_file().index.block_places as &dyn crate::math::cells::Cells,
-        &race.viewer_buffers().block_cameras,
-    ] {
+    let mut file = shared.replay_file_mut();
+    file.index.block_count = file.index.block_count.wrapping_sub(count);
+    let rest = (file.index.block_count + count) - second;
+    use crate::race::viewer::{clear_cells, move_within};
+    let mut buffers = race.viewer_buffers_mut();
+    for table in [&mut file.index.block_places, &mut buffers.block_cameras] {
         let (first, second, rest) = (2 * first as usize, 2 * second as usize, 2 * rest as usize);
-        move_cells(table, first, table, second, rest)?;
+        move_within(table, first, second, rest)?;
         clear_cells(table, first + rest, 2 * count as usize)?;
     }
+    drop((file, buffers));
     crate::race::reset_marks::reset_marks(race, system)
 }
 
@@ -261,10 +250,10 @@ fn cut(race: &Race, system: &System) -> Result<(), Refused> {
 fn paste(race: &Race, system: &System) -> Result<(), Refused> {
     let replay = &race.replay;
     let shared = &race.shared;
-    let clip = race.viewer_buffers().clip_blocks.get();
+    let clip = race.viewer_buffers().clip_blocks;
     let (block, blocks) = (
         replay.replay_view().replay_block.get(),
-        shared.replay_file().index.block_count.get(),
+        shared.replay_file().index.block_count,
     );
     if !rc2k_core::race::viewer::pastes(clip, blocks, block)? {
         return Ok(());
@@ -272,23 +261,21 @@ fn paste(race: &Race, system: &System) -> Result<(), Refused> {
     crate::race::keep_undo::keep_undo(race);
     // The blocks from the one shown are moved up by the clipboard's count, from the top down:
     // the move may overlap itself.
-    use crate::race::viewer::{move_cells, move_cells_back};
-    let v = race.viewer_buffers();
+    use crate::race::viewer::{move_cells, move_within};
+    let mut file = shared.replay_file_mut();
+    let mut buffers = race.viewer_buffers_mut();
+    let v = &mut *buffers;
     let (at, clip_dwords) = (2 * block as usize, 2 * clip as usize);
     let tables = [
-        (
-            &shared.replay_file().index.block_places as &dyn crate::math::cells::Cells,
-            &v.clip_places,
-        ),
-        (&v.block_cameras, &v.clip_cameras),
+        (&mut file.index.block_places, &v.clip_places),
+        (&mut v.block_cameras, &v.clip_cameras),
     ];
-    for (table, _) in tables {
-        move_cells_back(table, at + clip_dwords, at, 2 * (blocks - block) as usize)?;
-    }
     for (table, clipped) in tables {
+        move_within(table, at + clip_dwords, at, 2 * (blocks - block) as usize)?;
         move_cells(table, at, clipped, 0, clip_dwords)?;
     }
-    shared.replay_file().index.block_count.set(blocks + clip);
+    file.index.block_count = blocks + clip;
+    drop((file, buffers));
     crate::race::reset_marks::reset_marks(race, system)
 }
 
@@ -303,13 +290,13 @@ fn another_replay(race: &'static Race, o: Owners<'static>) -> Result<(), Refused
     loop {
         let slot = crate::menu::replay_slot_loop::replay_slot_loop(o, false)?;
         if slot == u32::MAX {
-            if shared.replay_file().replay_open.is_set() {
+            if shared.replay_file().replay_open {
                 return crate::race::viewer_load_stage::viewer_load_stage(race, o);
             }
             o.menus.list.write().list_leave = 1;
             return Ok(());
         }
-        shared.replay_file().viewer_slot.set(slot);
+        shared.replay_file_mut().viewer_slot = slot;
         crate::race::close_viewed_replay::close_viewed_replay(race)?;
         use crate::race::open_viewed_replay::Opened;
         match crate::race::open_viewed_replay::open_viewed_replay(race, o.system, slot)? {
@@ -325,17 +312,17 @@ fn another_replay(race: &'static Race, o: Owners<'static>) -> Result<(), Refused
 fn save(race: &'static Race, o: Owners<'static>, back: bool) -> Result<(), Refused> {
     let replay = &race.replay;
     let shared = &race.shared;
-    if shared.replay_file().index.block_count.get() == 0 {
+    if shared.replay_file().index.block_count == 0 {
         return Ok(());
     }
-    let slot = if back && shared.replay_file().viewer_slot.get() < 100 {
-        shared.replay_file().viewer_slot.get()
+    let slot = if back && shared.replay_file().viewer_slot < 100 {
+        shared.replay_file().viewer_slot
     } else {
         let slot = crate::race::choose_save_slot::choose_save_slot(race, o)?;
         if slot == u32::MAX {
             return Ok(());
         }
-        shared.replay_file().viewer_slot.set(slot);
+        shared.replay_file_mut().viewer_slot = slot;
         slot
     };
     if !crate::race::save_viewed_replay::save_viewed_replay(race, o.system, slot)? {

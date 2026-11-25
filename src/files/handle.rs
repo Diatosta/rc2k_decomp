@@ -111,12 +111,6 @@ pub fn read_slice(file: u32, into: &mut [u8]) -> (u32, bool) {
     }
 }
 
-/// `write` from dwords (their bytes in order).
-pub fn write_cells(file: u32, cells: &[impl crate::memory::session::Cell32]) -> (u32, bool) {
-    let bytes: Vec<u8> = cells.iter().flat_map(|c| c.bits().to_le_bytes()).collect();
-    write_slice(file, &bytes)
-}
-
 /// (the bytes written, whether all of them were): one `WriteFile`, from a Rust buffer.
 pub fn write_slice(file: u32, from: &[u8]) -> (u32, bool) {
     let count = from.len() as u32;

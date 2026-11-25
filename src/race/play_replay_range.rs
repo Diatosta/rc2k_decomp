@@ -26,14 +26,13 @@ pub(super) fn play_replay_range(
     let key = crate::input::take_key::take_key(o.input) as u32 & 0xFF;
     replay.replay_view().key_after_play.set(key);
     replay.replay_view().wait_key_release.set(1);
-    if race.shared.replay_file().index.block_count.get() <= replay.replay_view().replay_block.get()
-    {
+    if race.shared.replay_file().index.block_count <= replay.replay_view().replay_block.get() {
         replay
             .replay_view()
             .replay_block
-            .set(race.shared.replay_file().index.block_count.get());
+            .set(race.shared.replay_file().index.block_count);
         replay.replay_view().replay_frame.set(0);
     }
-    race.shared.replay_file().viewer_stopped.set(true);
+    race.shared.replay_file_mut().viewer_stopped = true;
     Ok(())
 }

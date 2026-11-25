@@ -21,12 +21,12 @@ use crate::race::owner::Race;
 pub(super) fn viewer_frame(o: Owners<'static>) -> Result<bool, Refused> {
     let (system, gfx, race) = (o.system, o.gfx, o.race);
     let replay = &race.replay;
-    if race.shared.replay_file().replay_at_end.is_set() {
+    if race.shared.replay_file().replay_at_end {
         crate::gfx::clear_back_surface::clear_back_surface(gfx, system)?;
     }
     // Beginning the scene cannot fail.
     crate::d3d::device::begin_layer(&o.gfx.d3d, o.scene.scratch.game_scratch());
-    if !race.shared.replay_file().replay_at_end.is_set() {
+    if !race.shared.replay_file().replay_at_end {
         crate::drive::replay_frame_marks::replay_frame_marks(race)?;
         crate::race::show_replay_still::show_replay_still(race, o)?;
     }
@@ -36,7 +36,7 @@ pub(super) fn viewer_frame(o: Owners<'static>) -> Result<bool, Refused> {
         crate::d3d::device::end_layer(&o.gfx.d3d);
         crate::race::viewer_snapshot::viewer_snapshot(gfx, o.system)?;
     } else {
-        let stopped_now = race.shared.replay_file().viewer_stopped.is_set();
+        let stopped_now = race.shared.replay_file().viewer_stopped;
         if stopped_now {
             stopped(race, o)?;
         }
@@ -61,7 +61,7 @@ fn stopped(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
     let shared = &race.shared;
     use rc2k_core::race::viewer_flow::{LIST_STATES, bar_places, mark_x, place_x};
     let part = o.scene.scratch.game_scratch();
-    crate::d3d::set_texture::set_texture(part, shared.replay_file().viewer_list_texture.get());
+    crate::d3d::set_texture::set_texture(part, shared.replay_file().viewer_list_texture);
     for (value, state) in LIST_STATES {
         crate::d3d::set_render_state::set_render_state(part, value, state);
     }
@@ -139,7 +139,7 @@ fn stopped(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
         quad_spread(uv, rect, colour, spread)
     };
     quad(&v.frame_picture_rect, &v.bar_frame_rect, 0xFF_FFFF)?;
-    let blocks = shared.replay_file().index.block_count.get();
+    let blocks = shared.replay_file().index.block_count;
     if blocks != 0 {
         let (w, x) = (
             race.viewer_panel().bar_rect[2].get(),
@@ -147,8 +147,8 @@ fn stopped(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
         );
         let [first, second, here] = bar_places(
             (
-                race.viewer_buffers().mark_in.get(),
-                race.viewer_buffers().mark_out.get(),
+                race.viewer_buffers().mark_in,
+                race.viewer_buffers().mark_out,
             ),
             replay.replay_view().replay_block.get(),
             replay.replay_view().replay_frame.get(),

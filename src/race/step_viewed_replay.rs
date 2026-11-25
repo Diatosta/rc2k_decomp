@@ -17,21 +17,23 @@ pub fn step_viewed_replay(race: &Race, system: &System) -> Result<bool, Refused>
     let shared = &race.shared;
     let stop = |at_end: bool| {
         if at_end {
-            shared.replay_file().replay_at_end.set(true);
+            shared.replay_file_mut().replay_at_end = true;
         }
         true
     };
     use rc2k_core::race::viewer::{Step, step};
-    let open = shared.replay_file().replay_open.is_set();
+    let open = shared.replay_file().replay_open;
     let (block, frame) = (
         replay.replay_view().replay_block.get(),
         replay.replay_view().replay_frame.get(),
     );
+    // The block count is read before the match: its arms write the file state.
+    let blocks = shared.replay_file().index.block_count;
     let (block, frame) = match step(
         open,
         block,
         frame,
-        shared.replay_file().index.block_count.get(),
+        blocks,
         replay.replay_view().play_end.get(),
     ) {
         Step::Closed | Step::AtLast { .. } => return Ok(stop(true)),

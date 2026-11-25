@@ -11,7 +11,7 @@ use crate::race::owner::Race;
 pub fn save_replay_cars(race: &Race) {
     let frame = gather(&race.car_blocks().cars, &race.shared.work());
     race.replay.staging_mut().set_start(&frame);
-    if race.viewer_buffers().v2.is_set() {
+    if race.viewer_buffers().v2 {
         let mut v2 = race.replay.v2().lock();
         v2.tail.keyframes = gather_tail(&race.car_blocks().cars);
         v2.tail.tape = [[[0; 2]; 4]; 100];

@@ -17,9 +17,9 @@ pub fn edit_camera(race: &Race, camera: u32) {
     crate::race::keep_undo::keep_undo(race);
     if rc2k_core::race::viewer_flow::edits_camera(
         replay.replay_view().replay_block.get(),
-        race.shared.replay_file().index.block_count.get(),
+        race.shared.replay_file().index.block_count,
     ) {
-        race.viewer_buffers().camera_edit.set(camera);
+        race.viewer_buffers_mut().camera_edit = camera;
     }
 }
 
@@ -31,14 +31,14 @@ fn name_of(race: &Race, camera: u8) -> u16 {
 pub fn step_camera(race: &Race, step: i8) -> Result<(), Refused> {
     let replay = &race.replay;
     let block = replay.replay_view().replay_block.get();
-    if block == race.shared.replay_file().index.block_count.get() {
+    if block == race.shared.replay_file().index.block_count {
         return Ok(());
     }
     // The camera edited is the one of the car shown: the first or second, or in a replay with the
     // extra tape the camera of the car a layout shows alone (the third to the eighth).
     let edited = 0u32
         .wrapping_sub(1)
-        .wrapping_add(race.viewer_buffers().camera_edit.get());
+        .wrapping_add(race.viewer_buffers().camera_edit);
     let shown = crate::race::viewer::shown_camera(race, block, edited)?;
     let old = shown.read(race)?;
     use rc2k_core::race::viewer::{camera_skipped, every_camera, step_camera};
@@ -52,7 +52,7 @@ pub fn step_camera(race: &Race, step: i8) -> Result<(), Refused> {
         // The choice for a car the blocks hold no byte for lasts for the viewing: it is the
         // camera from here on, with nothing to spread.
         crate::race::viewer::ShownCamera::Live(n) => {
-            race.viewer_buffers().live_cameras[n].set(u32::from(new_camera));
+            race.viewer_buffers_mut().live_cameras[n] = u32::from(new_camera);
             return Ok(());
         }
     };
