@@ -66,13 +66,13 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
         &race.course,
         &mut race.shared.physics_tables_mut(),
         &mut race.shared.car_mut(),
-        race.gear(),
+        &mut race.gear_mut(),
     )?;
     ph::make_gear_ratios::make_gear_ratios(
         &race.shared.car(),
         &mut race.shared.physics_tables_mut(),
         &race.course.numbers,
-        race.gear(),
+        &race.gear(),
     )?;
     ph::store_motion_length::store_motion_length(&mut race.shared.car_mut());
     ph::set_handling::set_handling(
@@ -117,8 +117,8 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
         &race.course.numbers,
     );
     ph::set_downforce::set_downforce(&race.shared.car(), &mut race.shared.physics_tables_mut());
-    ph::gearbox_step::gearbox_step(&race.course.numbers, &race.shared, race.gear())?;
-    { ph::drive_force::drive_force(&race.course, &race.shared, race.gear(), scene) }?;
+    ph::gearbox_step::gearbox_step(&race.course.numbers, &race.shared, &race.gear())?;
+    { ph::drive_force::drive_force(&race.course, &race.shared, &race.gear(), scene) }?;
     // The side speed held within the limit.
     let value = race.shared.car().local_velocity.at(0);
     race.shared.car_mut().side_speed_held = value;
@@ -144,8 +144,8 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
         scene,
     )?;
     ph::settle_drive_speeds::settle_drive_speeds(&race.course.numbers, &race.shared)?;
-    ph::free_rev_in_neutral::free_rev_in_neutral(&race.course, &race.shared, race.gear(), scene);
-    ph::free_rev_clutch::free_rev_clutch(&race.course, &race.shared, race.gear(), scene)?;
+    ph::free_rev_in_neutral::free_rev_in_neutral(&race.course, &race.shared, &race.gear(), scene);
+    ph::free_rev_clutch::free_rev_clutch(&race.course, &race.shared, &race.gear(), scene)?;
     // The engine's speed held.
     if race.shared.car().brake == 0 {
         hold_low(

@@ -67,8 +67,13 @@ impl Race {
     }
 
     /// The gear figures.
-    pub fn gear(&self) -> &GearFigures {
+    pub fn gear(&self) -> std::cell::Ref<'_, GearFigures> {
         self.physics.gear()
+    }
+
+    /// The gear figures, to write: no other borrow may be held.
+    pub fn gear_mut(&self) -> std::cell::RefMut<'_, GearFigures> {
+        self.physics.gear_mut()
     }
 
     /// The replay's work area.

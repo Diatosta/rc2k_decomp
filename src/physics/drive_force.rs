@@ -35,7 +35,7 @@ pub(super) fn drive_force(
         );
         tables.drive_torque = mul_div2(
             tables.drive_ratio,
-            &gear_figures.drive_torque_figure,
+            gear_figures.drive_torque_figure,
             tables.gear_ratios[(gear + 1) as usize],
             course.numbers.k10000,
         );

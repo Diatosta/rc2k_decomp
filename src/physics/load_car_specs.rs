@@ -15,7 +15,7 @@
 //! read, kind 2 into `camera_drop`).
 
 use crate::errors::Refused;
-use crate::math::cell_x87::{CellX87, PlainX87};
+use crate::math::cell_x87::PlainX87;
 use crate::math::x87;
 use crate::math::x87_float::to_int;
 use crate::math::x87_float::{int, ld};
@@ -61,7 +61,7 @@ pub fn load_car_specs(
     course: &Course,
     physics_tables: &mut PhysicsTables,
     car: &mut Car,
-    gear_figures: &GearFigures,
+    gear_figures: &mut GearFigures,
 ) -> Result<(), Refused> {
     let kind = car.car_kind;
     let spec = record(car_specs, car);
@@ -71,9 +71,9 @@ pub fn load_car_specs(
     if below(car.engine_speed_limit, course.numbers.thousand.get()) {
         car.engine_speed_limit = x87::loaded(course.numbers.thousand);
     }
-    for figure in &gear_figures.figures {
-        if below(figure.get(), course.numbers.eight.get()) {
-            figure.set(x87::loaded(course.numbers.eight));
+    for figure in &mut gear_figures.figures {
+        if below(*figure, course.numbers.eight.get()) {
+            *figure = x87::loaded(course.numbers.eight);
         }
     }
     words(physics_tables, spec);
@@ -96,7 +96,7 @@ fn load_figures_and_shift_points(
     car: &mut Car,
     tables: &mut PhysicsTables,
     numbers: &Numbers,
-    gear_figures: &GearFigures,
+    gear_figures: &mut GearFigures,
     s: &CarSpec,
 ) {
     let t0 = int(s.figures[0] as i32);

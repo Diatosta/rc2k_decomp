@@ -118,7 +118,7 @@ fn start_line(
         revs_speed(car, tables)?;
         let over = over_top(car).to_bits();
         car.engine_speed = kept;
-        if !below(over, gear_figures.shift_up_point.get()) {
+        if !below(over, gear_figures.shift_up_point) {
             return Ok(Shift::Up);
         }
     }
@@ -130,13 +130,13 @@ fn start_line(
         return Ok(Shift::Done);
     };
     let (rb, rc) = (ratio(tables, gear)?, ratio(tables, lower)?);
-    if mul_div_status(over, rb, rc, &gear_figures.shift_ratio_figure) & 0x100 == 0 {
+    if mul_div_status(over, rb, rc, gear_figures.shift_ratio_figure) & 0x100 == 0 {
         return Ok(Shift::Done);
     }
     let point = if shifts::down_point_clutch(car.brake) {
-        gear_figures.shift_down_clutch_point.get()
+        gear_figures.shift_down_clutch_point
     } else {
-        gear_figures.shift_down_point.get()
+        gear_figures.shift_down_point
     };
     if !below(over, point) {
         return Ok(Shift::Done);

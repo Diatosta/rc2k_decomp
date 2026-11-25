@@ -13,7 +13,6 @@
 //! written is put back.
 
 use crate::errors::{BadInput, Refused};
-use crate::math::cell_x87::CellX87;
 use crate::math::cell_x87::PlainX87;
 use crate::math::x87_float::int;
 use crate::memory::plain_floats::FloatRowMut;
@@ -72,12 +71,10 @@ fn step(
 fn steps(
     course: &Course,
     shared: &RaceShared,
-    figures: &GearFigures,
+    figures: &mut GearFigures,
     scene: &crate::scene::owner::Scene,
 ) -> Result<(), Refused> {
-    for mark in &figures.test_marks {
-        mark.set(0);
-    }
+    figures.test_marks = [0; 3];
     shared.car_mut().drive_speed_a = 0.0;
     shared.car_mut().drive_speed_b = 0.0;
     shared.car_mut().engine_speed = 0.0;
@@ -85,23 +82,17 @@ fn steps(
     shared.car_mut().gearbox_kind = 1;
     for n in 0..STEPS {
         step(course, shared, figures, scene)?;
-        if figures.test_marks[0].get() == 0
-            && !c0(shared.car().drive_speed_a, &figures.test_limits[0])
-        {
-            figures.test_marks[0].set(n);
+        if figures.test_marks[0] == 0 && !c0(shared.car().drive_speed_a, figures.test_limits[0]) {
+            figures.test_marks[0] = n;
         }
-        if figures.test_marks[1].get() == 0
-            && !c0(shared.car().drive_speed_a, &figures.test_limits[1])
-        {
-            figures.test_marks[1].set(n);
+        if figures.test_marks[1] == 0 && !c0(shared.car().drive_speed_a, figures.test_limits[1]) {
+            figures.test_marks[1] = n;
         }
         if n % 20 == 0 {
             let slot = (n / 20) as usize;
-            figures.test_speeds[slot].set(crate::math::x87::mul(
-                shared.car().drive_speed_a,
-                course.numbers.two_and_a_quarter,
-            ));
-            figures.test_gears[slot].set(shared.car().gear);
+            figures.test_speeds[slot] =
+                crate::math::x87::mul(shared.car().drive_speed_a, course.numbers.two_and_a_quarter);
+            figures.test_gears[slot] = shared.car().gear;
         }
     }
     x87_3(&shared.car(), figures, &course.numbers);
@@ -111,7 +102,7 @@ fn steps(
 pub fn acceleration_run(
     course: &Course,
     shared: &RaceShared,
-    figures: &GearFigures,
+    figures: &mut GearFigures,
     scene: &crate::scene::owner::Scene,
 ) -> Result<(), Refused> {
     steps(course, shared, figures, scene)
@@ -160,7 +151,7 @@ fn x87_2(car: &mut Car, tables: &PhysicsTables, numbers: &Numbers) -> crate::mat
 }
 
 /// One straight x87 run as plain Rust over `X`.
-fn x87_3(car: &Car, figures: &GearFigures, numbers: &Numbers) {
+fn x87_3(car: &Car, figures: &mut GearFigures, numbers: &Numbers) {
     let t0 = car.drive_speed_a.ld();
     let t1 = numbers.two_and_a_quarter.ld();
     let t2 = t0 * t1;

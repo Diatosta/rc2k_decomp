@@ -131,7 +131,7 @@ pub fn load_object(
     for (group, &offset) in groups.iter_mut().zip(&GROUPS) {
         *group = race
             .light_records()
-            .group_at(race.physics.gear(), known, offset)?;
+            .group_at(&race.physics.gear(), known, offset)?;
     }
     let masks = car_masks(groups, known);
     let (car, part) = (

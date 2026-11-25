@@ -74,7 +74,7 @@ fn tests(
         gear,
         || car.all_wheels_off != 0,
         || car.brake != 0,
-        || !below(over, gear_figures.shift_up_point.get()),
+        || !below(over, gear_figures.shift_up_point),
         || !below(car.local_velocity.at(2), AUTO_GEAR_SPEED_DOWN),
         || {
             let over = over_top(car).to_bits();
@@ -82,13 +82,13 @@ fn tests(
                 return Ok(false);
             }
             let (rb, rl) = (ratio(tables, gear)?, ratio(tables, gear.wrapping_sub(1))?);
-            if mul_div_status(over, rb, rl, &gear_figures.shift_ratio_figure) & 0x100 == 0 {
+            if mul_div_status(over, rb, rl, gear_figures.shift_ratio_figure) & 0x100 == 0 {
                 return Ok(false);
             }
             let point = if shifts::down_point_clutch(car.brake) {
-                gear_figures.shift_down_clutch_point.get()
+                gear_figures.shift_down_clutch_point
             } else {
-                gear_figures.shift_down_point.get()
+                gear_figures.shift_down_point
             };
             Ok(below(over, point))
         },

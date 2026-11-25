@@ -714,29 +714,51 @@ fn wheel_word<'a>(work: &'a mut WheelWork, path: &str) -> Option<&'a mut u32> {
     array.get_mut(index.parse::<usize>().ok()?)
 }
 
-/// The gearbox figures (plain cells, not walked): their registry name.
+/// The gearbox figures (plain fields, not walked): their registry name.
 const GEAR: &str = "owners.race.physics.gear";
 
-/// The gearbox figures' cell at `path`.
-fn gear_cell<'a>(
-    gear: &'a crate::physics::gear_store::GearFigures,
+/// The gearbox figure at `path`.
+fn gear_word<'a>(
+    gear: &'a mut crate::physics::gear_store::GearFigures,
     path: &str,
-) -> Option<&'a dyn crate::memory::session::Cell32> {
+) -> Option<GearWord<'a>> {
     Some(match path {
-        ".shift_up_point" => &gear.shift_up_point,
-        ".shift_down_point" => &gear.shift_down_point,
-        ".shift_down_clutch_point" => &gear.shift_down_clutch_point,
-        ".shift_ratio_figure" => &gear.shift_ratio_figure,
-        ".drive_torque_figure" => &gear.drive_torque_figure,
-        ".figures[0]" => &gear.figures[0],
-        ".figures[1]" => &gear.figures[1],
-        ".figures[2]" => &gear.figures[2],
-        ".figures[3]" => &gear.figures[3],
-        ".test_marks[0]" => &gear.test_marks[0],
-        ".test_marks[1]" => &gear.test_marks[1],
-        ".test_marks[2]" => &gear.test_marks[2],
+        ".shift_up_point" => GearWord::Float(&mut gear.shift_up_point),
+        ".shift_down_point" => GearWord::Float(&mut gear.shift_down_point),
+        ".shift_down_clutch_point" => GearWord::Float(&mut gear.shift_down_clutch_point),
+        ".shift_ratio_figure" => GearWord::Float(&mut gear.shift_ratio_figure),
+        ".drive_torque_figure" => GearWord::Float(&mut gear.drive_torque_figure),
+        ".figures[0]" => GearWord::Float(&mut gear.figures[0]),
+        ".figures[1]" => GearWord::Float(&mut gear.figures[1]),
+        ".figures[2]" => GearWord::Float(&mut gear.figures[2]),
+        ".figures[3]" => GearWord::Float(&mut gear.figures[3]),
+        ".test_marks[0]" => GearWord::Word(&mut gear.test_marks[0]),
+        ".test_marks[1]" => GearWord::Word(&mut gear.test_marks[1]),
+        ".test_marks[2]" => GearWord::Word(&mut gear.test_marks[2]),
         _ => return None,
     })
+}
+
+/// A gearbox figure: a float or a whole word.
+enum GearWord<'a> {
+    Float(&'a mut f32),
+    Word(&'a mut u32),
+}
+
+impl GearWord<'_> {
+    fn bits(&self) -> u32 {
+        match self {
+            GearWord::Float(f) => f.to_bits(),
+            GearWord::Word(w) => **w,
+        }
+    }
+
+    fn set_bits(&mut self, bits: u32) {
+        match self {
+            GearWord::Float(f) => **f = f32::from_bits(bits),
+            GearWord::Word(w) => **w = bits,
+        }
+    }
 }
 
 /// The registry name the game's float constants are read under.
@@ -870,8 +892,8 @@ fn store_bytes(name: &str, path: &str) -> Option<Vec<u8>> {
         return Some(wheel_word(&mut work, path)?.to_le_bytes().to_vec());
     }
     if name == GEAR {
-        let cell = gear_cell(super::own::race().physics.gear(), path)?;
-        return Some(cell.bits().to_le_bytes().to_vec());
+        let mut gear = super::own::race().physics.gear().clone();
+        return Some(gear_word(&mut gear, path)?.bits().to_le_bytes().to_vec());
     }
     if name == FINISH {
         let (get, _) = finish_field(path)?;
@@ -1019,10 +1041,11 @@ fn set_store_bytes(name: &str, path: &str, bytes: &[u8]) -> bool {
         let Ok(word) = <[u8; 4]>::try_from(bytes) else {
             return false;
         };
-        let Some(cell) = gear_cell(super::own::race().physics.gear(), path) else {
+        let mut gear = super::own::race().physics.gear_mut();
+        let Some(mut slot) = gear_word(&mut gear, path) else {
             return false;
         };
-        cell.set_bits(u32::from_le_bytes(word));
+        slot.set_bits(u32::from_le_bytes(word));
         return true;
     }
     if name == FINISH {

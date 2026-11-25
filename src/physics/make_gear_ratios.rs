@@ -39,8 +39,8 @@ pub(super) fn make_gear_ratios(
     let i = car.gear_ratio_setting as i32;
     let limit = car.engine_speed_limit;
     let top = n as i32;
-    ratios[at(top)] = lerp_int_over2(figures[3].get(), figures[1].get(), k, i, d, limit);
-    ratios[at(1)] = lerp_int_over2(figures[2].get(), figures[0].get(), k, i, d, limit);
+    ratios[at(top)] = lerp_int_over2(figures[3], figures[1], k, i, d, limit);
+    ratios[at(1)] = lerp_int_over2(figures[2], figures[0], k, i, d, limit);
     let step = gear_step_80(ratios[at(top)], ratios[at(1)], top, one);
     let mut acc = extended(ratios[at(1)]);
     for gear in 2..=5 {

@@ -21,7 +21,7 @@ fn blocks() -> Vec<Block> {
             plain: |a| {
                 x87_1(
                     &mut race().shared.physics_tables_mut(),
-                    race().gear(),
+                    &race().gear(),
                     &crate::test_support::race_places::numbers(),
                     view::<crate::memory::session::PlainFloat>(a[1], 0).get(),
                 );
@@ -68,7 +68,7 @@ fn blocks() -> Vec<Block> {
             plain: |_| {
                 x87_3(
                     &race().shared.car(),
-                    race().gear(),
+                    &mut race().gear_mut(),
                     &crate::test_support::race_places::numbers(),
                 );
             },

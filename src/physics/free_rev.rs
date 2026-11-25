@@ -6,7 +6,6 @@
 //!
 //! The x87 run is plain Rust over `X` (`math/x87_float.rs`).
 
-use crate::math::cell_x87::CellX87;
 use crate::math::cell_x87::PlainX87;
 use crate::math::x87;
 use crate::math::x87_float::int;
@@ -129,7 +128,7 @@ mod reference_vectors {
                     &crate::test_support::race_places::numbers(),
                     &mut race().shared.physics_tables_mut(),
                     &mut race().shared.car_mut(),
-                    race().gear(),
+                    &race().gear(),
                 );
                 crate::test_support::own::scene().draw_work_mut().scratch = drag;
             },

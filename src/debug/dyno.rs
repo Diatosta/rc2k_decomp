@@ -138,7 +138,7 @@ fn torque(race: &Race, scene: &Scene) {
         let gear = shared.car().gear;
         tables.drive_torque = mul_div2(
             tables.drive_ratio,
-            &race.gear().drive_torque_figure,
+            race.gear().drive_torque_figure,
             tables.gear_ratios[(gear + 1) as usize],
             course.numbers.k10000,
         );
@@ -186,10 +186,9 @@ fn measure(race: &Race, scene: &Scene) -> Option<Measured> {
     if limit.is_nan() || limit <= 0.0 || count == 0 {
         return None;
     }
-    let figure = |f: &dyn crate::memory::session::FloatLike| f.get();
-    let up = figure(&race.gear().shift_up_point);
-    let clutch = figure(&race.gear().shift_down_clutch_point);
-    let down = figure(&race.gear().shift_down_point);
+    let up = race.gear().shift_up_point;
+    let clutch = race.gear().shift_down_clutch_point;
+    let down = race.gear().shift_down_point;
     let (air, rolling) = (
         course.numbers.air_drag.get(),
         course.numbers.rolling_drag.get(),
@@ -331,7 +330,7 @@ pub fn tab(race: &Race, scene: &Scene, ui: &Ui) {
         .iter()
         .zip(&race.gear().test_gears)
         .enumerate()
-        .map(|(n, (s, g))| (n as f32, s.get(), (g.get() as usize).min(6)))
+        .map(|(n, (s, g))| (n as f32, *s, (*g as usize).min(6)))
         .collect();
     let top = samples.iter().map(|s| s.1).fold(0.0_f32, f32::max);
     if top > 0.0 {

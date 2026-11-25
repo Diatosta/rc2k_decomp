@@ -18,7 +18,7 @@ pub fn acceleration_figures(
     car_specs: &CarSpecs,
     course: &Course,
     shared: &RaceShared,
-    gear: &GearFigures,
+    gear: &mut GearFigures,
     scene: &crate::scene::owner::Scene,
 ) -> Result<(), Refused> {
     crate::physics::load_car_specs::load_car_specs(
@@ -44,7 +44,7 @@ pub fn acceleration_figures(
         shared.car().engine_speed,
         shared.car().gearbox_kind,
     );
-    shared.car_mut().engine_power_factor = gear.test_power_factor.get();
+    shared.car_mut().engine_power_factor = gear.test_power_factor;
     acceleration_run::acceleration_run(course, shared, gear, scene)?;
     let (a, b, speed, gear, engine, kind) = kept;
     shared.car_mut().drive_speed_a = a;
