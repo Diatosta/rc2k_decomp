@@ -7,6 +7,7 @@ use crate::race::owner::Race;
 use crate::race::owner_frame::Frame;
 use crate::race::owner_shared::RaceShared;
 use crate::race::trap::Trap;
+use smallvec::SmallVec;
 
 /// Sets the view window to the whole screen: `view_size` / `SceneDraw.view_size[1]` the screen's
 /// size, `view_offset` / `SceneDraw.view_offset[1]` 0, `view_zoom` 0x100. The first view's
@@ -341,7 +342,7 @@ pub(super) fn forget_view_textures(
         u32::from(frame.frame_work.borrow().mirror_wanted),
         frame.frame_work.borrow().mirror_switch,
     );
-    let mut slots: Vec<u32> = FORGET_ORDER
+    let mut slots: SmallVec<[u32; 7]> = FORGET_ORDER
         .iter()
         .map(|&(f, _)| source(f))
         .filter(|&(switch, _)| forgets(switch))

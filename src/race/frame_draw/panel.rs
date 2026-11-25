@@ -6,6 +6,7 @@ use crate::race::owner_frame::Frame;
 use crate::race::owner_shared::RaceShared;
 use crate::race::panel_store::{Marks, Panel};
 use crate::race::tables_store::Listed;
+use smallvec::SmallVec;
 
 /// The panel's seven-byte label " CAR nn" for the neighbouring car: `car_number`'s two digits (tens
 /// and units, each + '0' as a byte), or seven spaces when `neighbour` is -1 (no car there). The
@@ -41,7 +42,7 @@ pub fn split_colours(
     if n as i32 <= 0 {
         return Ok(());
     }
-    let splits: Vec<u32> = block.split_times[..n as usize]
+    let splits: SmallVec<[u32; 64]> = block.split_times[..n as usize]
         .iter()
         .map(crate::memory::session::Dword::get)
         .collect();
@@ -385,7 +386,7 @@ fn split_disc_cars(race: &Race) -> Result<(), BadInput> {
     let enough = race.shared.vars.get().checkpoint_count.get() >= 2;
     let cars = (0..players)
         .map(|p| view.view_number(p))
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<Result<SmallVec<[_; 4]>, _>>()?;
     // The first view's disc and the three others', worked on as copies and put back at the end.
     let (mut discs, mut all_offsets) = {
         let panel = race.frame.panel.borrow();

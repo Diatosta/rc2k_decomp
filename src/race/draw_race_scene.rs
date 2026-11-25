@@ -32,6 +32,7 @@ use crate::race::owner_shared::RaceShared;
 use crate::race::view_scratch::{ViewScratch, filter_input};
 use crate::scene::owner::Scene;
 use crate::system::owner::System;
+use smallvec::SmallVec;
 const SLOTS: u32 = 0x400;
 
 /// The two view blocks, or the refusal.
@@ -362,7 +363,8 @@ fn draw_players_beside(
         player(p as u32, view, window);
         fetch_value(o.race, race_view, view)
     };
-    let mut pieces = Vec::new();
+    // A view and its mirror for each of up to four players: no heap in the usual race.
+    let mut pieces: SmallVec<[Piece; 8]> = SmallVec::new();
     for p in 0..players {
         pieces.push(Piece::Scene(p));
         if mirrored(o.race, p) {
@@ -371,14 +373,14 @@ fn draw_players_beside(
     }
     // The view slot each piece draws, and the filter switches each scene starts from (the front
     // end's, read here on the game's thread, before the parts).
-    let slots: Vec<usize> = pieces
+    let slots: SmallVec<[usize; 8]> = pieces
         .iter()
         .map(|piece| match *piece {
             Piece::Scene(p) => p,
             Piece::Mirror(p) => 2 + p,
         })
         .collect();
-    let filters: Vec<[u32; 3]> = slots
+    let filters: SmallVec<[[u32; 3]; 8]> = slots
         .iter()
         .map(|&slot| filter_input(&o.scene.scratch, slot))
         .collect();
