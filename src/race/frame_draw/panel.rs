@@ -78,7 +78,8 @@ pub fn panel_players(race: &Race) -> Result<(), BadInput> {
                 .view_car(n)
                 .ok_or(BadInput("a view without its car block"))?
                 .two_car_place;
-            Ok(shown_place(race, shared.view().view_number(n)?, kept))
+            let number = shared.view().view_number(n)?;
+            Ok(shown_place(race, number, kept))
         };
         frame.panel.borrow_mut().view_a.place = field(0)?;
         frame.panel.borrow_mut().view_b.place = field(1)?;
@@ -463,8 +464,13 @@ pub fn panel_values_plain(race: &Race) -> Result<(), BadInput> {
                 panel.part_cars[n] = car as u32;
             }
         }
-        panel_half(race, race.shared.view().view_number(0)?, true)?;
-        panel_half(race, race.shared.view().view_number(1)?, false)?;
+        // Each view's number read on its own: the halves are drawn with the race in hand.
+        let numbers = [
+            race.shared.view().view_number(0)?,
+            race.shared.view().view_number(1)?,
+        ];
+        panel_half(race, numbers[0], true)?;
+        panel_half(race, numbers[1], false)?;
         split_disc_cars(race)?;
         // A split screen of more than two players shows each player's progress on its own part's
         // bar (`hud::layout_many`), from the same distances the network markers use.

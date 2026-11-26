@@ -15,6 +15,7 @@ pub fn tyre_change_screen(
     ) {
         return Ok(());
     }
-    let shared = &race.shared;
-    crate::drive::tyre_screen::tyre_screen(race, shared.vars().split, 0, input, system, scene)
+    // Read on its own: the screen draws race frames, which write the race's variables.
+    let split = race.shared.vars().split;
+    crate::drive::tyre_screen::tyre_screen(race, split, 0, input, system, scene)
 }

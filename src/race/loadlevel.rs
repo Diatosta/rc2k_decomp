@@ -195,7 +195,9 @@ fn load_course_data(
     s.log(Word::LoadTextureInfo);
     s.indent(3);
     level::load_texture_info(&race.course, scene)?;
-    level::set_course_number(race.shared.vars().stage_number, race, scene)?;
+    // Read on its own: the call is handed the race, whose variables it may write.
+    let stage_number = race.shared.vars().stage_number;
+    level::set_course_number(stage_number, race, scene)?;
     s.mark(6)?;
     s.indent(-3);
     s.step(
