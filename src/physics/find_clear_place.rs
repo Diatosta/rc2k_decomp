@@ -49,7 +49,7 @@ pub fn steps(
     let car = &mut *work_car;
     let contact = c.collisions.contact.contact;
     let factor = extended(CLEAR_PLACE_SHARE);
-    crate::physics::scale_vector::scale_vector_plain(&mut car.velocity, factor);
+    crate::physics::scale_vector::scale_vector(&mut car.velocity, factor);
     {
         crate::physics::restore_saved_car::restore_saved_car(
             car,

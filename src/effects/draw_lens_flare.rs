@@ -59,7 +59,7 @@ pub fn draw_lens_flare(
     {
         let mut parts = effects.frame.flare_parts.borrow_mut();
         parts.unit = [x87::loaded(dx), x87::loaded(dy), 0.0];
-        crate::scene::vector3::normalise_plain(&mut parts.unit);
+        crate::scene::vector3::normalise(&mut parts.unit);
     }
     let length = crate::math::x87::float_hypot(dx, dy);
     effects.frame.draw_frame.borrow_mut().flare_length = length;

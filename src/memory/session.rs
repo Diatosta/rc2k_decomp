@@ -76,6 +76,11 @@ pub fn read_bits<C: Cell32, const N: usize>(cells: &[C; N]) -> [u32; N] {
     std::array::from_fn(|k| cells[k].bits())
 }
 
+/// The floats of a run of cells (`Cell32`).
+pub fn read_floats<C: Cell32, const N: usize>(cells: &[C; N]) -> [f32; N] {
+    std::array::from_fn(|k| f32::from_bits(cells[k].bits()))
+}
+
 /// One of the game's floats: an atomic cell holding its bits.
 #[repr(transparent)]
 pub struct Float(AtomicU32);
@@ -236,7 +241,7 @@ pub trait Cell32 {
     fn set_bits(&self, bits: u32);
 }
 
-/// A cell by reference (a list of `&dyn Cell32` is a run of cells: `math::cells`).
+/// A cell by reference.
 impl<T: Cell32 + ?Sized> Cell32 for &T {
     fn bits(&self) -> u32 {
         (**self).bits()

@@ -12,7 +12,7 @@ use crate::memory::plain_floats::FloatRow;
 use crate::race::numbers_store::Numbers;
 use crate::race::owner_shared::RaceShared;
 use crate::scene::matrix::Matrix;
-use crate::scene::rotate_point::rotate_point_by;
+use crate::scene::rotate_point::rotate_point;
 
 /// The exact x87 version (for `physics::sound_on_bit`).
 pub(super) fn place_car_sound(
@@ -31,7 +31,7 @@ pub(super) fn place_car_sound(
         d(shared.car().position.bits_at(1), listener.bits_at(1)),
         d(shared.car().position.bits_at(2), listener.bits_at(2)),
     ];
-    let out = rotate_point_by(&shared.heard_turn.get().turn(view_turn), p);
+    let out = rotate_point(&shared.heard_turn.get().turn(view_turn), p);
     let k = numbers.one_over_65536.get();
     for (n, e) in out.iter().enumerate() {
         so.borrow_mut().place_b[n] = rounded_value(ext_times(*e, k));

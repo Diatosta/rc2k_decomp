@@ -22,8 +22,8 @@ use crate::errors::{BadInput, Refused};
 use crate::math::matrix3::{Axis, extended, rounded_value, turn_matrix3_plain, turnable};
 use crate::math::x87;
 use crate::scene::cross_product3::cross_plain;
-use crate::scene::rotate_point::rotate_point_by;
-use crate::scene::vector3::normalise_plain;
+use crate::scene::rotate_point::rotate_point;
+use crate::scene::vector3::normalise;
 
 /// A shadow's variables (the typed statics of `effects::kind_store`: the second shadow's,
 /// `effects::draw_overlays`'s, are set 1's, the first's set 2's) and its x87 blocks.
@@ -133,12 +133,12 @@ pub(super) fn draw_shadow_with(
         for n in 0..2 {
             q.frame[n] = q.sides[n];
         }
-        normalise_plain(&mut q.frame[0]);
-        normalise_plain(&mut q.frame[1]);
+        normalise(&mut q.frame[0]);
+        normalise(&mut q.frame[1]);
         q.frame[2] = cross_plain(&q.frame[0], &q.frame[1]);
         q.frame[1] = cross_plain(&q.frame[2], &q.frame[0]);
-        normalise_plain(&mut q.frame[1]);
-        normalise_plain(&mut q.frame[2]);
+        normalise(&mut q.frame[1]);
+        normalise(&mut q.frame[2]);
     }
     let a = angle(sh, effects)?;
     {
@@ -167,14 +167,14 @@ pub(super) fn draw_shadow_with(
     corners_x87(sh);
     {
         let mut q = sh.quad.borrow_mut();
-        normalise_plain(&mut q.way);
+        normalise(&mut q.way);
     }
     corners_in_x87(sh);
     let view = race.frame.matrices.borrow().listener_matrix;
     {
         let mut q = sh.quad.borrow_mut();
         for item in q.corners.iter_mut().take(4) {
-            let turned = rotate_point_by(&view, (*item).map(extended));
+            let turned = rotate_point(&view, (*item).map(extended));
             for (k, v) in turned.into_iter().enumerate() {
                 item[k] = rounded_value(v);
             }

@@ -5,8 +5,6 @@
 //! recorded vectors (`data/vectors`).
 
 use crate::errors::{BadInput, Refused};
-#[cfg(test)]
-use crate::math::cells::Cells;
 use crate::math::x87_float::{self as bh, ONE, Rounds, X, f80, from_f80, ld, st, stf};
 
 /// `multiply_matrices3` on plain floats: `a` x `b` (the product has its own cells, as when no
@@ -26,60 +24,40 @@ pub fn multiply_matrices3_plain(a: &[f32; 9], b: &[f32; 9]) -> [f32; 9] {
 }
 
 #[cfg(test)]
-/// `math::x87::row_times_column` for 3 x 3 matrices: `a`'s first three cells times `b`'s
-/// cells 0, 3 and 6, p1 + (p2 + p3), before it is stored; at the rounding `r`.
-fn row_times_column<R: Rounds>(
-    r: R,
-    a: &(impl Cells + ?Sized),
-    b: &(impl Cells + ?Sized),
-) -> R::Reg {
-    let p = |k: usize| r.ld(a.float(k)) * r.ld(b.float(3 * k));
+/// `math::x87::row_times_column` for 3 x 3 matrices: `a`'s first three floats times `b`'s
+/// floats 0, 3 and 6 (as bits), p1 + (p2 + p3), before it is stored; at the rounding `r`.
+fn row_times_column<R: Rounds>(r: R, a: &[u32], b: &[u32]) -> R::Reg {
+    let p = |k: usize| r.ld(f32::from_bits(a[k])) * r.ld(f32::from_bits(b[3 * k]));
     let (p1, p2, p3) = (p(0), p(1), p(2));
     p1 + (p2 + p3)
 }
 
 /// `row_times_column` stored, as its bits (the frozen comparison's).
 #[cfg(test)]
-pub(crate) fn row_times_column_3(a: &(impl Cells + ?Sized), b: &(impl Cells + ?Sized)) -> u32 {
+pub(crate) fn row_times_column_3(a: &[u32], b: &[u32]) -> u32 {
     bh::at_rounding!(|r| r.st(row_times_column(r, a, b)))
 }
 
 #[cfg(test)]
-/// Cells holding whole numbers (a point's three dwords).
-trait WholeCells: Cells {
-    /// Cell `n` as the whole number it holds.
-    fn whole(&self, n: usize) -> i32 {
-        self.bits(n) as i32
-    }
-    /// Cell `n` set to the whole number `value`.
-    fn set_whole(&self, n: usize, value: i32) {
-        self.set_bits(n, value as u32);
-    }
-}
-
-#[cfg(test)]
-impl<C: Cells + ?Sized> WholeCells for C {}
-
-#[cfg(test)]
-/// A point of three whole numbers at cells `from + 3 n` turned by the matrix `m` into cells
-/// `to + 3 n`: x m0 + (y m1 + z m2), x m3 + (y m4 + z m5), y m7 + (x m6 + z m8), each
-/// rounded to a whole number as made (`to` may be `from`).
+/// A point of three whole numbers at cells `from + 3 n` turned by the matrix `m` (floats, as
+/// bits) into cells `to + 3 n`: x m0 + (y m1 + z m2), x m3 + (y m4 + z m5), y m7 + (x m6 + z m8),
+/// each rounded to a whole number as made (`to` may be `from`).
 pub(crate) fn turn_int_point(
-    from: &(impl Cells + ?Sized),
-    m: &(impl Cells + ?Sized),
-    to: &(impl Cells + ?Sized),
+    from: &[std::cell::Cell<u32>],
+    m: &[u32],
+    to: &[std::cell::Cell<u32>],
     n: usize,
 ) {
     bh::at_rounding!(|r| {
-        let int = |k: usize| r.int(from.whole(3 * n + k));
+        let int = |k: usize| r.int(from[3 * n + k].get() as i32);
         let (x, y, z) = (int(0), int(1), int(2));
-        let c = |k: usize| r.ld(m.float(k));
+        let c = |k: usize| r.ld(f32::from_bits(m[k]));
         let first = x * c(0) + (y * c(1) + z * c(2));
-        to.set_whole(3 * n, r.to_int(first));
+        to[3 * n].set(r.to_int(first) as u32);
         let second = x * c(3) + (y * c(4) + z * c(5));
-        to.set_whole(3 * n + 1, r.to_int(second));
+        to[3 * n + 1].set(r.to_int(second) as u32);
         let third = y * c(7) + (x * c(6) + z * c(8));
-        to.set_whole(3 * n + 2, r.to_int(third));
+        to[3 * n + 2].set(r.to_int(third) as u32);
     });
 }
 
@@ -184,9 +162,9 @@ fn turn_values(angle: [u8; 10]) -> [X; 9] {
 }
 
 #[cfg(test)]
-fn turn(stores: Stores, angle: [u8; 10], m: &(impl Cells + ?Sized)) {
+fn turn(stores: Stores, angle: [u8; 10], m: &[std::cell::Cell<u32>]) {
     for (cell, value) in stores.into_iter().zip(turn_values(angle)) {
-        m.set_float(cell, stf(value));
+        m[cell].set(stf(value).to_bits());
     }
 }
 

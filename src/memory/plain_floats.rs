@@ -93,19 +93,6 @@ impl<const N: usize> SameShape<PlainFloats<N>> for PlainFloats<N> {
     }
 }
 
-/// The row's elements by index, as the helpers on runs of cells take them.
-impl<const N: usize> crate::math::cells::Words for PlainFloats<N> {
-    fn bits(&self, n: usize) -> u32 {
-        self.bits_at(n)
-    }
-}
-
-impl<const N: usize> crate::math::cells::Cells for PlainFloats<N> {
-    fn set_bits(&self, n: usize, bits: u32) {
-        self.set_bits_at(n, bits);
-    }
-}
-
 /// A snapshot's atomic row of words takes the row's words (`race::frame_view`).
 impl<C: crate::memory::session::Cell32, const N: usize> SameShape<[C; N]> for PlainFloats<N> {
     fn copy_cells_to(&self, to: &[C; N]) {

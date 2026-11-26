@@ -10,7 +10,7 @@ use crate::race::owner_course::CourseReads;
 use crate::race::view_vars_store::ViewVars;
 use crate::race::work_store::RaceWork;
 use crate::scene::draw_described_object::{DescribedMatrix, Description};
-use crate::scene::matrix::{Matrix, matrix_of, product};
+use crate::scene::matrix::{Matrix, product};
 use crate::scene::view_matrices::ViewMatrices;
 
 /// The drawn car's turn (`placed_matrices`, the block's `place_matrix`), the view's own.
@@ -245,9 +245,9 @@ pub fn draw_car(ctx: &crate::race::view_scratch::DrawCtx<'_>, car: usize) -> Res
     {
         let mut cars = ctx.view.cars.borrow_mut();
         cars.part_matrices = c.part_matrices;
-        cars.car_turn = matrix_of(&c.place_matrix);
+        cars.car_turn = c.place_matrix;
     }
-    ctx.view.matrices.borrow_mut().body_turn_matrix = matrix_of(&c.body_matrix);
+    ctx.view.matrices.borrow_mut().body_turn_matrix = c.body_matrix;
     ctx.view.cars.borrow_mut().groups_which = c.mode_on;
     let model = ctx.reads.frame_cars.car(car)?.car_kind.get();
     ctx.view.matrices.borrow_mut().known_object = model;
@@ -494,7 +494,7 @@ pub fn draw_car_entry(
     ctx.view.vars.borrow_mut().drawn_car = n;
     ctx.view.state.borrow_mut().drawn_car = n;
     ctx.view.light.borrow_mut().car_light = ctx.reads.frame_cars.car(car)?.light_colour.get();
-    let t = crate::scene::rotate_point::rotate_point_by(
+    let t = crate::scene::rotate_point::rotate_point(
         &ctx.view.matrices.borrow().view_matrix,
         [
             int_80(ctx.reads.frame_cars.car(car)?.position[0].get()),

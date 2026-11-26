@@ -22,7 +22,7 @@ use crate::errors::{BadInput, Refused};
 use crate::math::x87;
 use crate::race::effects_settings_store::EffectsSettings;
 use crate::scene::cross_product3::cross_plain;
-use crate::scene::vector3::normalise_plain;
+use crate::scene::vector3::normalise;
 
 /// Each vertex's texture place: the corner entry's word offsets (u, v).
 const UV_WORDS: [(u32, u32); 4] = [(0xC, 0xE), (8, 0xA), (0, 2), (4, 6)];
@@ -111,20 +111,20 @@ pub fn draw_plane(
     plane_axes(fl, &m);
     {
         let mut tables = fl.tables.borrow_mut();
-        normalise_plain(&mut tables.axes[0]);
+        normalise(&mut tables.axes[0]);
     }
     plane_up(fl, &m);
     {
         let mut tables = fl.tables.borrow_mut();
         let axes = &mut tables.axes;
-        normalise_plain(&mut axes[1]);
+        normalise(&mut axes[1]);
         axes[2] = cross_plain(&axes[1], &axes[0]);
-        normalise_plain(&mut axes[2]);
+        normalise(&mut axes[2]);
         axes[1] = cross_plain(&axes[0], &axes[2]);
     }
     crate::effects::scale_axes::scale_axes(fl);
     plane_place(drops, &m);
-    normalise_plain(&mut drops.hex.borrow_mut().place);
+    normalise(&mut drops.hex.borrow_mut().place);
     plane_facing(drops, fl);
     if !drops.state.borrow().facing.is_sign_negative() {
         return Ok(());

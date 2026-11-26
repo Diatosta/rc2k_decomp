@@ -18,7 +18,7 @@ fn one(base: usize, off: usize) -> &'static PlainFloat {
 
 /// The three floats' bits.
 fn bits(cells: &[PlainFloat; 3]) -> [u32; 3] {
-    crate::math::cells::load(cells)
+    crate::memory::session::read_bits(cells)
 }
 
 /// Three buffer floats set to the bits `v`.

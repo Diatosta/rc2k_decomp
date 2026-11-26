@@ -21,7 +21,7 @@ use crate::errors::Refused;
 use crate::math::x87;
 use crate::race::effects_settings_store::EffectsSettings;
 use crate::scene::cross_product3::cross_plain;
-use crate::scene::vector3::normalise_plain;
+use crate::scene::vector3::normalise;
 
 /// The rate (`WindscreenFlakeTiming.rate`), the place and the first axis from the settings, its
 /// length over `WindscreenFlakeState.length_divisors[0]` into `WindscreenFlakeTables.lengths[0]`.
@@ -66,20 +66,20 @@ pub fn windscreen_flakes_frame(
     frame_axes(fl, &m);
     {
         let mut tables = fl.tables.borrow_mut();
-        normalise_plain(&mut tables.axes[0]);
+        normalise(&mut tables.axes[0]);
     }
     frame_up(fl, &m);
     {
         let mut tables = fl.tables.borrow_mut();
         let axes = &mut tables.axes;
-        normalise_plain(&mut axes[1]);
+        normalise(&mut axes[1]);
         axes[2] = cross_plain(&axes[1], &axes[0]);
-        normalise_plain(&mut axes[2]);
+        normalise(&mut axes[2]);
         axes[1] = cross_plain(&axes[0], &axes[2]);
     }
     crate::effects::scale_axes::scale_axes(fl);
     frame_place(drops, &m);
-    normalise_plain(&mut drops.hex.borrow_mut().place);
+    normalise(&mut drops.hex.borrow_mut().place);
     frame_facing(drops, fl);
     if !drops.state.borrow().facing.is_sign_negative() {
         return Ok(());

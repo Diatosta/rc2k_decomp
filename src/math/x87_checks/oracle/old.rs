@@ -716,8 +716,8 @@ pub fn int_times_plus_and_negated(a: i32, b: u32, c: u32) -> (u32, u32) {
 }
 
 /// The matrix in `m`'s cells, as far as a turn reads it (the first 15 dwords).
-fn matrix_at(m: &(impl crate::math::cells::Words + ?Sized)) -> [u32; 15] {
-    crate::math::cells::load(m)
+fn matrix_at(m: &[f32]) -> [u32; 15] {
+    std::array::from_fn(|n| m[n].to_bits())
 }
 
 /// The point (a, b, c) (a on top of the x87 stack) by the matrix at `m` (its rows 0x10
@@ -739,13 +739,7 @@ fn matrix_turn(m: &[u32; 15], a: bh::X, b: bh::X, c: bh::X, translate: bool) -> 
 /// `effects::emit_exhaust_smoke`'s point: (-t0 k, (t1 - d) k, t2 k) turned by the matrix at `m`
 /// (its rows 0x10 apart), placed by the matrix's fourth row and the place taken off again; then
 /// x, y, y less `lift`, z.
-pub(super) fn turned_place_less(
-    t: [u32; 3],
-    k: u32,
-    d: u32,
-    lift: u32,
-    m: &(impl crate::math::cells::Words + ?Sized),
-) -> [u32; 4] {
+pub(super) fn turned_place_less(t: [u32; 3], k: u32, d: u32, lift: u32, m: &[f32]) -> [u32; 4] {
     let kf = bh::ld(k);
     let a = -bh::ld(t[0]) * kf;
     let b = (bh::ld(t[1]) - bh::ld(d)) * kf;
@@ -781,11 +775,7 @@ pub fn mul_80(a: u32, b: u32) -> [u8; 10] {
 
 /// The point (p0, p1, p2) turned and placed by the matrix at `m`; then x, y, y less
 /// `lift`, z.
-pub fn turned_place(
-    p: [u32; 3],
-    lift: u32,
-    m: &(impl crate::math::cells::Words + ?Sized),
-) -> [u32; 4] {
+pub fn turned_place(p: [u32; 3], lift: u32, m: &[f32]) -> [u32; 4] {
     let [x, y, z] = matrix_turn(
         &matrix_at(m),
         bh::ld(p[0]),
@@ -826,12 +816,8 @@ pub fn normalised3(p: [u32; 3], one: u32) -> [u32; 3] {
 
 /// `effects::cars_particles`'s third side: the cross product of (p0, p1, p2) and the vector at `w`
 /// (unrounded) turned by the transposed matrix at `m` (rows 0x10 apart).
-pub fn crossed_turned(
-    p: [u32; 3],
-    w: &(impl crate::math::cells::Words + ?Sized),
-    m: &(impl crate::math::cells::Words + ?Sized),
-) -> [u32; 3] {
-    let [w0, w1, w2]: [u32; 3] = crate::math::cells::load(w);
+pub fn crossed_turned(p: [u32; 3], w: &[f32], m: &[f32]) -> [u32; 3] {
+    let [w0, w1, w2] = [w[0].to_bits(), w[1].to_bits(), w[2].to_bits()];
     let (w0, w1, w2) = (bh::ld(w0), bh::ld(w1), bh::ld(w2));
     let (p0, p1, p2) = (bh::ld(p[0]), bh::ld(p[1]), bh::ld(p[2]));
     let cz = p0 * w1 - p1 * w0;
@@ -916,7 +902,7 @@ pub fn toward(a: u32, b: u32, r: u32) -> u32 {
 
 /// `effects::draw_particle`'s turn: the point p (x, y, z, 80 bits) by the matrix at m read by
 /// columns, each (m[c] x + (m[c+4] y + m[c+8] z)) + m[c+12]; the three rounded.
-pub fn column_turn(p: &[[u8; 10]; 3], m: &(impl crate::math::cells::Words + ?Sized)) -> [u32; 3] {
+pub fn column_turn(p: &[[u8; 10]; 3], m: &[f32]) -> [u32; 3] {
     let [x, y, z] = {
         matrix_turn(
             &matrix_at(m),

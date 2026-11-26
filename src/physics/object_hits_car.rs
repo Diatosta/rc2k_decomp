@@ -66,7 +66,7 @@ pub fn object_hits_car(
                     return false;
                 }
             };
-            let turned = crate::scene::rotate_point::rotate_point_by(
+            let turned = crate::scene::rotate_point::rotate_point(
                 &c.sound.matrices.borrow().object_turn_matrix,
                 [x, y, z],
             );

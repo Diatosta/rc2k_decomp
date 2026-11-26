@@ -58,7 +58,7 @@ fn draw_slot_object(
     ctx.view.light.borrow_mut().light_turns[1] = ctx.reads.stage_prefs.read(|p| p.sun_height);
     ctx.view.light.borrow_mut().view_kind = 1;
     ctx.view.light.borrow_mut().light_kind = 2;
-    ctx.view.matrices.borrow_mut().object_turn_matrix = matrix::matrix_of(&slot.matrix);
+    ctx.view.matrices.borrow_mut().object_turn_matrix = slot.matrix;
     let place = [
         slot.place[0],
         slot.place[1].wrapping_add(slot.draw_height_offset),

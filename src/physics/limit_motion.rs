@@ -13,7 +13,7 @@ use crate::math::matrix3::rounded_value;
 use crate::math::x87_float::compare;
 use crate::physics::car_store::Car;
 use crate::physics::figures::{SPIN_LIMIT, VELOCITY_LIMIT};
-use crate::physics::scale_vector::scale_vector_plain;
+use crate::physics::scale_vector::scale_vector;
 use crate::physics::tables_store::PhysicsTables;
 use crate::physics::vector_length::vector_length;
 use std::cmp::Ordering;
@@ -57,7 +57,7 @@ pub fn limit_motion(car: &mut Car, tables: &PhysicsTables) {
         matches!(top.partial_cmp(&length), Some(Ordering::Less)) || top.is_nan() || length.is_nan();
     if past {
         let factor = crate::math::x87::div_80(top, length);
-        scale_vector_plain(&mut car.velocity, factor);
-        scale_vector_plain(&mut car.local_velocity, factor);
+        scale_vector(&mut car.velocity, factor);
+        scale_vector(&mut car.local_velocity, factor);
     }
 }

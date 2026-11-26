@@ -569,12 +569,11 @@ pub fn run_view_marks(
         .copied()
         .unwrap_or(0);
     race.effects_settings_mut().marks_layout = layout;
-    let whole = crate::scene::matrix::matrix_of(
-        &ctx.reads
-            .car_parts
-            .car(ctx.reads.view.view_number(view as usize)?)
-            .whole_matrix,
-    );
+    let whole = ctx
+        .reads
+        .car_parts
+        .car(ctx.reads.view.view_number(view as usize)?)
+        .whole_matrix;
     race.frame.view_kept.borrow_mut().view_place = whole;
     crate::drive::share_all_cars::share_all_cars(
         race,

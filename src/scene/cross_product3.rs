@@ -6,18 +6,19 @@
 //! arithmetic is the x87's, in `X` (`math/x87_float.rs`); the tests compare against recorded
 //! vectors (`data/vectors`).
 
-#[cfg(test)]
-use crate::math::cells::Cells;
 use crate::math::x87_float::{ld, stf};
+#[cfg(test)]
+use std::cell::Cell;
 
 /// The three products-differences, each stored as made: an output over an input is read back
 /// as it then is. Only the differential test keeps this form; callers use `cross_plain`.
 #[cfg(test)]
-pub fn cross(a: &(impl Cells + ?Sized), b: &(impl Cells + ?Sized), o: &(impl Cells + ?Sized)) {
-    let (a, b) = (|k| ld(a.float(k)), |k| ld(b.float(k)));
-    o.set_float(0, stf(a(1) * b(2) - a(2) * b(1)));
-    o.set_float(1, stf(a(2) * b(0) - a(0) * b(2)));
-    o.set_float(2, stf(a(0) * b(1) - a(1) * b(0)));
+pub fn cross(a: &[Cell<u32>], b: &[Cell<u32>], o: &[Cell<u32>]) {
+    let float = |cell: &Cell<u32>| f32::from_bits(cell.get());
+    let (a, b) = (|k: usize| ld(float(&a[k])), |k: usize| ld(float(&b[k])));
+    o[0].set(stf(a(1) * b(2) - a(2) * b(1)).to_bits());
+    o[1].set(stf(a(2) * b(0) - a(0) * b(2)).to_bits());
+    o[2].set(stf(a(0) * b(1) - a(1) * b(0)).to_bits());
 }
 
 /// `cross` of two plain vectors into a third, the same steps (the output is none of the inputs).
@@ -34,7 +35,6 @@ pub fn cross_plain(a: &[f32; 3], b: &[f32; 3]) -> [f32; 3] {
 mod reference_vectors {
     use super::*;
     use crate::test_support::vectors::{Differential, Kind, Rng, differential};
-    use std::cell::Cell;
 
     /// dwords 0..3 a, 3..6 b, 6..9 the result, 9 the mode
     fn fill(rng: &mut Rng, m: &mut [u32; 10]) {

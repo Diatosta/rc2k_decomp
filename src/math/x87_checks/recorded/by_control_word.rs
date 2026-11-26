@@ -5,15 +5,9 @@
 //! NaN equal to any NaN, a status word's C3 / C2 / C0; a few within an ulp or two).
 
 mod diff {
-    use crate::test_support::frozen::Digests;
-    use std::cell::Cell;
-
-    /// A test buffer's dwords as cells.
-    fn cells_of(words: &[u32]) -> Vec<Cell<u32>> {
-        words.iter().map(|&w| Cell::new(w)).collect()
-    }
     use crate::math::x87::{control_word, set_control_word};
     use crate::math::x87_checks::recorded::plain;
+    use crate::test_support::frozen::Digests;
 
     /// Cases per function and control word.
     const CASES: u32 = 20_000;
@@ -315,7 +309,7 @@ mod diff {
                 .feed("scale_record", &plain::scale_record_bits(r, a, b));
 
             let m = matrix(&mut t.rng);
-            let mc = cells_of(&m);
+            let mc = m.map(f32::from_bits);
             let (p, k, d, lift) = (t.rng.a3(), t.rng.fl(), t.rng.fl(), t.rng.fl());
             let got = plain::turned_place_less(p, k, d, lift, &mc[..]);
             t.sets.feed(
@@ -330,14 +324,14 @@ mod diff {
             );
 
             let w = t.rng.a3();
-            let got = plain::crossed_turned(p, &cells_of(&w)[..], &mc[..]);
+            let got = plain::crossed_turned(p, &w.map(f32::from_bits), &mc);
             t.sets.feed(
                 "crossed_turned",
                 &crate::math::x87_checks::recorded::AsBits::into_bits(got),
             );
 
             let p80 = t.rng.p80();
-            let got = plain::column_turn(&p80, &mc[..]).map(f32::to_bits);
+            let got = crate::math::x87::column_turn_by(&p80, &mc).map(f32::to_bits);
             t.sets.feed("column_turn", &got);
         }
     }

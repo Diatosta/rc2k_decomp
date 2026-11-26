@@ -3,7 +3,6 @@
 //! the operations in `x87`), on which replays depend bit for bit.
 
 pub(crate) mod cell_x87;
-pub(crate) mod cells;
 pub(crate) mod check_hash;
 pub(crate) mod engine_tables;
 pub(crate) mod matrix3;

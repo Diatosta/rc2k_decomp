@@ -114,12 +114,9 @@ fn steps(c: &ContactInputs<'_>, car: &mut Car) -> Result<(), Refused> {
         )
     };
     // Made and read within this contact.
-    let car_up = PlainFloat::array([0.0; 3]);
+    let car_up = up.map(rounded_value);
     let up_dot = PlainFloat::new(0.0);
     let ground_scale = PlainFloat::new(0.0);
-    for (k, e) in up.iter().enumerate() {
-        car_up[k].set(rounded_value(*e));
-    }
     let normal = c.contact.borrow().contact_normal;
     up_dot.set_float(neg_rounded(dot(bits_of(&car_up), normal)));
     let slide_limit = x87_1(&up_dot, &c.tables.borrow(), c.numbers);

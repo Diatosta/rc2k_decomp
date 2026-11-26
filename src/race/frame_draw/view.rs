@@ -332,7 +332,7 @@ fn view_own_matrices(
     car: &mut crate::physics::car_store::ViewCar,
     mirrored: bool,
 ) -> Result<(), BadInput> {
-    use crate::scene::matrix::{matrix_of, multiply_matrices};
+    use crate::scene::matrix::multiply_matrices;
     use crate::scene::view_matrix::{Axis, inverted_turn, set_fine_turn};
     if mirrored {
         {
@@ -343,7 +343,7 @@ fn view_own_matrices(
     }
     let view: u32 = car.camera_view;
     if view <= 3 {
-        m.borrow_mut().view_turn_matrix = inverted_turn(course, &matrix_of(&car.crash_matrix));
+        m.borrow_mut().view_turn_matrix = inverted_turn(course, &car.crash_matrix);
     } else {
         m.borrow_mut().view_turn_matrix = crate::race::matrices_store::identity_matrix();
         for angles in [[0usize, 1, 2], [3, 4, 5]] {
@@ -467,7 +467,7 @@ pub fn camera_view(
         let mut kept = m.borrow_mut();
         kept.turned_matrix = crate::scene::matrix::product(
             &crate::race::matrices_store::mirror_work_matrix(),
-            &crate::scene::matrix::matrix_of(&view.car.borrow().crash_matrix),
+            &view.car.borrow().crash_matrix,
             kept.turned_matrix,
         );
         kept.view_turn_copy =
@@ -607,7 +607,7 @@ fn place_sun(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), Refused
     );
     // The direction and the turned point are locals: nothing reads `FrameWork.sun_floats` or
     // `sun_points`.
-    let turned = crate::scene::rotate_point::rotate_point_by(
+    let turned = crate::scene::rotate_point::rotate_point(
         &ctx.view.matrices.borrow().made_object_matrix,
         [to_tbyte(dir[0]), to_tbyte(dir[1]), to_tbyte(dir[2])],
     );

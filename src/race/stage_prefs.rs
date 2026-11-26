@@ -111,7 +111,7 @@ pub fn get_mat_crash(
     car: &mut Car,
 ) {
     use crate::scene::matrix::{
-        TURN_X_BASE, TURN_Y_BASE, TURN_Z_BASE, matrix_of, product, turned_x, turned_y, turned_z_16,
+        TURN_X_BASE, TURN_Y_BASE, TURN_Z_BASE, product, turned_x, turned_y, turned_z_16,
     };
     let turns =
         rc2k_core::race::stage_objects::crash_turns([car.car_heading, car.car_pitch, car.car_roll]);
@@ -123,6 +123,6 @@ pub fn get_mat_crash(
         kept.lit_matrix = product(&turn_z, &turn_x, kept.lit_matrix);
         kept.lit_matrix
     };
-    let crash = product(&lit, &turn_y, matrix_of(&car.crash_matrix));
+    let crash = product(&lit, &turn_y, car.crash_matrix);
     car.crash_matrix = crash;
 }

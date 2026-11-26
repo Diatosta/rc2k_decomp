@@ -17,7 +17,7 @@ use crate::physics::step_families::SoundInputs;
 use crate::race::frame_store::FrameWorkStore;
 use crate::race::numbers_store::Numbers;
 use crate::scene::matrix::Matrix;
-use crate::scene::rotate_point::rotate_point_by;
+use crate::scene::rotate_point::rotate_point;
 use crate::sound::store::SoundObjectCell;
 use rc2k_core::physics::sound_places::{FIRST, PLAY, SECOND, Slot};
 
@@ -54,7 +54,7 @@ pub fn place(
             None => car_part(here, listener),
         }
     };
-    let out = rotate_point_by(&heard_turn.turn(view_turn), [part(0), part(1), part(2)]);
+    let out = rotate_point(&heard_turn.turn(view_turn), [part(0), part(1), part(2)]);
     let k = numbers.one_over_65536.get();
     out.map(|e| rounded_value(ext_times(e, k)))
 }

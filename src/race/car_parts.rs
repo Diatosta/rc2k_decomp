@@ -7,7 +7,7 @@ use crate::errors::{BadInput, Refused};
 use crate::physics::figures::GROUND_DROP;
 use crate::race::owner::Race;
 use crate::scene::matrix::{
-    PLACED_BASE, TURN_X_BASE, TURN_Y_BASE, matrix_of, placed, product, turned_x, turned_y,
+    PLACED_BASE, TURN_X_BASE, TURN_Y_BASE, placed, product, turned_x, turned_y,
 };
 
 /// The five axle values (`rc2k_core::race::car_parts::axles`) from the model's record
@@ -86,7 +86,8 @@ fn car_part_matrices(
     scene.object_work_mut().part_values[2] = c.shown_steering;
     scene.object_work_mut().part_values[0] = p.driven_wheel_turns[0].get();
     scene.object_work_mut().part_values[1] = p.driven_wheel_turns[1].get();
-    race.frame.matrices.borrow_mut().body_turn_matrix = matrix_of(&p.crash_matrix);
+    race.frame.matrices.borrow_mut().body_turn_matrix =
+        crate::memory::session::read_floats(&p.crash_matrix);
     for (weight, force) in scene
         .object_work_mut()
         .part_weights

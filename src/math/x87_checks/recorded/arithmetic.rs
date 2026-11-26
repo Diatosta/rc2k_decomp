@@ -9,6 +9,7 @@ use super::{AsBits, ROUNDING_MODES};
 use crate::math::x87::set_control_word;
 use crate::math::x87_float::{X, f80, from_f80};
 use crate::test_support::frozen::{Canon, Digests};
+use std::cell::Cell;
 
 /// Seeded generator (xorshift64*).
 struct G(u64);
@@ -347,12 +348,7 @@ fn pointer_functions() {
         unsafe { plain::row_times_column(a.as_ptr(), b.as_ptr(), p.as_mut_ptr()) };
         feed("row_times_column", &p);
         let mut p = vec![0xAAAA_AAAAu32];
-        let cells = |v: &[u32]| {
-            v.iter()
-                .map(|&x| crate::memory::session::Dword::new(x))
-                .collect::<Vec<_>>()
-        };
-        p[0] = crate::math::matrix3::row_times_column_3(&cells(&a)[..], &cells(&m)[..]);
+        p[0] = crate::math::matrix3::row_times_column_3(&a, &m);
         feed("row_times_column_3", &p);
 
         let (x, start) = (g.f(), g.f());
@@ -402,14 +398,9 @@ fn pointer_functions_to_int() {
         let pt = [g.i(), g.i(), g.i()];
         let mat: Vec<u32> = (0..9).map(|_| g.f()).collect();
         let mut p = vec![0x5555_5555i32; 3];
-        let cells = |v: &[u32]| {
-            v.iter()
-                .map(|&x| crate::memory::session::Dword::new(x))
-                .collect::<Vec<_>>()
-        };
-        let turn = |from: &[crate::memory::session::Dword],
-                    to: &[crate::memory::session::Dword]| {
-            crate::math::matrix3::turn_int_point(from, &cells(&mat)[..], to, 0);
+        let cells = |v: &[u32]| v.iter().map(|&x| Cell::new(x)).collect::<Vec<_>>();
+        let turn = |from: &[Cell<u32>], to: &[Cell<u32>]| {
+            crate::math::matrix3::turn_int_point(from, &mat, to, 0);
         };
         let (from, to) = (cells(&pt.map(|x| x as u32)), cells(&[0x5555_5555; 3]));
         turn(&from, &to);

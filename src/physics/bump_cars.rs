@@ -24,7 +24,7 @@ use crate::race::numbers_store::Numbers;
 use crate::math::matrix3::{extended, rounded_value};
 use crate::math::x87::loaded;
 use crate::math::x87_float::int;
-use crate::physics::scale_vector::scale_vector_plain;
+use crate::physics::scale_vector::scale_vector;
 use crate::physics::vector_length::vector_length;
 use crate::scene::rotate_point::rotate_point;
 
@@ -80,7 +80,7 @@ fn steps(
         &other_car.position,
     );
     let factor = extended(c.numbers.three.get());
-    scale_vector_plain(&mut push, factor);
+    scale_vector(&mut push, factor);
     add_push(car, &push, &mut other_car.velocity);
     turn_speed(other_car);
     turn_speed(car);

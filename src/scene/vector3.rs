@@ -3,25 +3,12 @@
 //! Plain Rust (the x87's arithmetic in `X`, `math/x87_float.rs`); the tests compare against
 //! recorded vectors (`data/vectors`).
 
-use crate::math::cells::Cells;
 use crate::math::x87_float::{ONE, compare, ld, stf};
 use crate::math::x87_mem::{Base, cells, fld, fnstsw, fstp80};
 
 /// `scene::normalise_vector3`: the three floats each times 1 over their length (the root of the
 /// squares, the last two added first).
-pub fn normalise(v: &(impl Cells + ?Sized)) {
-    let f = |k| ld(v.float(k));
-    let (x, y, z) = (f(0), f(1), f(2));
-    let length = (x * x + (y * y + z * z)).sqrt();
-    let t10 = ONE / length;
-    let (x, y, z) = (f(0) * t10, f(1) * t10, f(2) * t10);
-    v.set_float(2, stf(z));
-    v.set_float(1, stf(y));
-    v.set_float(0, stf(x));
-}
-
-/// `normalise` on three plain floats, the same steps.
-pub fn normalise_plain(v: &mut [f32; 3]) {
+pub fn normalise(v: &mut [f32; 3]) {
     let f = |k: usize| ld(v[k]);
     let (x, y, z) = (f(0), f(1), f(2));
     let length = (x * x + (y * y + z * z)).sqrt();
@@ -77,8 +64,8 @@ pub fn angle_between_vectors_plain(
 ) -> [u8; 10] {
     let mut angle = crate::math::x87::loaded(work.borrow().cosine_start);
     let mut step = crate::math::x87::loaded(work.borrow().cosine_step);
-    normalise_plain(b);
-    normalise_plain(a);
+    normalise(b);
+    normalise(a);
     let dot = crate::math::matrix3::rounded(dot_product3(a.map(f32::to_bits), b.map(f32::to_bits)));
     let half: u32 = work.borrow().cosine_half;
     for _ in 0..16 {

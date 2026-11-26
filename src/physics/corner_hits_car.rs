@@ -29,7 +29,7 @@ pub(super) struct CornerWork {
     /// The corner turned and scaled (written by every test; `bump_cars` reads the last one).
     pub corner_turned: [PlainFloat; 3],
     /// The matrix between the cars.
-    pub matrix: [PlainFloat; 24],
+    pub matrix: [f32; 16],
 }
 
 impl CornerWork {
@@ -37,7 +37,7 @@ impl CornerWork {
         Self {
             corner_in: PlainFloat::array([0.0; 3]),
             corner_turned: PlainFloat::array([0.0; 3]),
-            matrix: PlainFloat::array([0.0; 24]),
+            matrix: [0.0; 16],
         }
     }
 }

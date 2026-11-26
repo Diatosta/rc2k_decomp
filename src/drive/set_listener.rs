@@ -146,7 +146,7 @@ pub fn set_listener(
             int_80(f[first + 1], false),
             int_80(f[first + 2], false),
         ];
-        let r = crate::scene::rotate_point::rotate_point_by(&made, p);
+        let r = crate::scene::rotate_point::rotate_point(&made, p);
         for (cell, e) in out.iter_mut().zip(r.iter()) {
             *cell = ext_to_int(*e) as u32;
         }

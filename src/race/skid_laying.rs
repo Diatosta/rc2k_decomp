@@ -150,7 +150,7 @@ pub fn lay_skidmarks(race: &Race) -> Result<(), Refused> {
                 0xFFFF_EAAB
             };
             let t = crate::scene::rotate_point::rotate_point(
-                &car.crash_matrix,
+                &crate::memory::session::read_floats(&car.crash_matrix),
                 [int_80(side), zero, zero],
             );
             for (i, v) in t.into_iter().enumerate() {

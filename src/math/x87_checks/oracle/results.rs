@@ -6,7 +6,6 @@
 use super::old;
 use crate::math::x87_checks::inputs::{assert_same, each_rounding};
 use crate::math::x87_checks::plain as x87;
-use crate::memory::session::Dword;
 
 fn f(bits: u32) -> f32 {
     f32::from_bits(bits)
@@ -315,10 +314,10 @@ fn column_turn() {
     each_rounding(219, |rng| {
         let p = [0; 3].map(|_| x87::to_tbyte(rng.float()));
         let matrix: [u32; 16] = std::array::from_fn(|_| rng.float());
-        let cells = matrix.map(Dword::new);
-        let old = old::column_turn(&p, &cells);
+        let floats = matrix.map(f32::from_bits);
+        let old = old::column_turn(&p, &floats);
         assert_same!(
-            triple(x87::column_turn(&p, &cells)),
+            triple(x87::column_turn_by(&p, &floats)),
             old,
             "{p:x?} {matrix:x?}"
         );

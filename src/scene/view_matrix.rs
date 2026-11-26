@@ -4,10 +4,8 @@
 //! cosine out (`fsincos`), where `scene::set_turn_x` and `_y` look sixteen bits up in
 //! tables; the first two write the same matrices as those.
 
-use crate::math::cells::{Cells, Off, Words};
 use crate::math::x87;
 use crate::math::x87_float as bh;
-use crate::memory::session::PlainFloat;
 use crate::race::owner_course::CourseReads;
 use crate::scene::matrix;
 use crate::scene::matrix::Matrix;
@@ -55,83 +53,54 @@ pub fn set_fine_turn(course: CourseReads<'_>, matrices: &ViewMatrices, axis: Axi
     }
 }
 
-/// `scene::unit_vector`: three floats made one long, into `out`; all 0 when their length compares
-/// equal to `Numbers.zero` (0, or no number). Minus zero made zero. Returns the length.
-pub fn unit_vector(
-    course: CourseReads<'_>,
-    from: &(impl crate::math::cells::Words + ?Sized),
-    out: &(impl Cells + ?Sized),
-) -> u32 {
+/// `scene::unit_vector`: three floats made one long; all 0 when their length compares equal to
+/// `Numbers.zero` (0, or no number). Minus zero made zero. Returns the vector and the length.
+pub fn unit_vector(course: CourseReads<'_>, from: [f32; 3]) -> ([f32; 3], u32) {
     // `x87::length`: sqrt(x x + (y y + z z)).
-    let (x, y, z) = (
-        bh::ld(from.float(0)),
-        bh::ld(from.float(1)),
-        bh::ld(from.float(2)),
-    );
+    let [x, y, z] = from.map(bh::ld);
     let length = bh::st((x * x + (y * y + z * z)).sqrt());
     if x87::equal_or_unordered(length, course.numbers.zero.get()) {
-        for n in 0..3 {
-            out.set_float(n, 0.0);
+        return ([0.0; 3], length);
+    }
+    let unit = from.map(|part| {
+        let value = x87::div(part, length);
+        if value == 0.0 && value.is_sign_negative() {
+            0.0
+        } else {
+            value
         }
-        return length;
-    }
-    for n in 0..3 {
-        out.set_float(n, x87::div(from.float(n), length));
-    }
-    for n in 0..3 {
-        let v = out.float(n);
-        if v == 0.0 && v.is_sign_negative() {
-            out.set_float(n, 0.0);
-        }
-    }
-    length
+    });
+    (unit, length)
 }
 
-/// `scene::cross_product`: `out` = `b` x `c`, written part
-/// by part.
-pub fn cross_product(
-    b: &(impl Cells + ?Sized),
-    c: &(impl Cells + ?Sized),
-    out: &(impl Cells + ?Sized),
-) {
-    let [x, y, z] = cross_of(b, c);
-    out.set_float(0, x);
-    out.set_float(1, y);
-    out.set_float(2, z);
-}
-
-/// `b` x `c` as three floats (the part `cross_product` writes).
-pub fn cross_of(b: &(impl Words + ?Sized), c: &(impl Words + ?Sized)) -> [f32; 3] {
-    let part = |x: usize, y: usize| {
-        x87::product_difference(c.float(x), b.float(y), b.float(x), c.float(y))
-    };
+/// `b` x `c` as three floats, each part a product less a product.
+pub fn cross_of(b: &[f32], c: &[f32]) -> [f32; 3] {
+    let part = |x: usize, y: usize| x87::product_difference(c[x], b[y], b[x], c[y]);
     [part(2, 1), part(0, 2), part(1, 0)]
 }
 
 /// `scene::square_matrix`: a turning's three rows made one long and at right angles again, from its
-/// third row and its second. Returns the second `unit_vector`'s length. The work is a local, so
-/// that views drawn beside each other do not work in each other's rows.
-pub fn square_matrix(course: CourseReads<'_>, at: &(impl Cells + ?Sized)) -> u32 {
-    let squared = [const { PlainFloat::new(0.0) }; 0x10];
-    let (first, second, third) = (Off(&squared, 0), Off(&squared, 4), Off(&squared, 8));
-    unit_vector(course, &Off(at, 8), &third);
-    cross_product(&Off(at, 4), &third, &first);
-    let length = unit_vector(course, &first, &first);
-    cross_product(&third, &first, &second);
-    crate::math::cells::copy_cells(&squared, at, 0x10);
+/// third row and its second; the fourth row and column come out 0. Returns the second
+/// `unit_vector`'s length.
+pub fn square_matrix(course: CourseReads<'_>, at: &mut [f32; 16]) -> u32 {
+    let mut squared = [0.0f32; 16];
+    let third = unit_vector(course, [at[8], at[9], at[10]]).0;
+    let first = cross_of(&[at[4], at[5], at[6]], &third);
+    let (first, length) = unit_vector(course, first);
+    let second = cross_of(&third, &first);
+    squared[0..3].copy_from_slice(&first);
+    squared[4..7].copy_from_slice(&second);
+    squared[8..11].copy_from_slice(&third);
+    *at = squared;
     length
 }
 
-/// `scene::invert_turn`: the turning at `from` undone, into `out`: its nine
-/// floats' cofactors laid out the other way round, then squared. Returns `square_matrix`'s length.
-pub fn invert_turn(
-    course: CourseReads<'_>,
-    from: &(impl crate::math::cells::Words + ?Sized),
-    out: &(impl Cells + ?Sized),
-) -> u32 {
+/// `scene::invert_turn`: the turning `from` undone, into `out`: its nine floats' cofactors laid
+/// out the other way round, then squared. Returns `square_matrix`'s length.
+pub fn invert_turn(course: CourseReads<'_>, from: &[f32], out: &mut [f32; 16]) -> u32 {
     let mut m = [0f32; 9];
     for (n, value) in m.iter_mut().enumerate() {
-        *value = x87::loaded(from.float((n / 3) * 4 + n % 3));
+        *value = x87::loaded(from[(n / 3) * 4 + n % 3]);
     }
     let [a, b, c, d, e, f, g, h, i] = m;
     let plain = x87::product_difference;
@@ -148,7 +117,7 @@ pub fn invert_turn(
         plain(a, e, b, d),
     ];
     for (n, value) in made.into_iter().enumerate() {
-        out.set_float((n / 3) * 4 + n % 3, x87::loaded(value));
+        out[(n / 3) * 4 + n % 3] = x87::loaded(value);
     }
     square_matrix(course, out)
 }
@@ -156,10 +125,9 @@ pub fn invert_turn(
 /// `invert_turn` on matrices as values: the turning of `from` undone (every float of the result
 /// is set, so the result does not depend on what the matrix it replaces held).
 pub fn inverted_turn(course: CourseReads<'_>, from: &matrix::Matrix) -> matrix::Matrix {
-    let from: [PlainFloat; 16] = from.map(PlainFloat::new);
-    let out = [const { PlainFloat::new(0.0) }; 16];
-    invert_turn(course, &from, &out);
-    matrix::matrix_of(&out)
+    let mut out = [0.0f32; 16];
+    invert_turn(course, from, &mut out);
+    out
 }
 
 /// `scene::set_view_matrices`, working in `scratch` (the front end's).

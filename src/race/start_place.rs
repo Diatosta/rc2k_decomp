@@ -308,7 +308,6 @@ pub fn nearest_checkpoint_at(
 pub fn invert_car_matrix(course: &Course, car: &mut Car) {
     let crash = car.crash_matrix;
     // The matrix's last length it works out is of no use here.
-    let _ = crate::math::cells::via_cells(&mut car.car_inverse_matrix, |inverse| {
-        crate::scene::view_matrix::invert_turn(course.reads(), &crash, inverse)
-    });
+    let _ =
+        crate::scene::view_matrix::invert_turn(course.reads(), &crash, &mut car.car_inverse_matrix);
 }

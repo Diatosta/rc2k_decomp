@@ -20,7 +20,7 @@ use crate::physics::car_store::Car;
 use crate::race::numbers_store::Numbers;
 use crate::race::owner_shared::RaceShared;
 use crate::scene::matrix::Matrix;
-use crate::scene::rotate_point::rotate_point_by;
+use crate::scene::rotate_point::rotate_point;
 
 /// The shares into the voices; the integer steps between are in Rust.
 fn shares(numbers: &Numbers, shared: &RaceShared, so: &crate::sound::store::SoundObjectCell) {
@@ -81,12 +81,12 @@ pub fn car_sound_state(
         d(shared.car().position.bits_at(2), l.bits_at(2)),
     ];
     let m = shared.heard_turn.get().turn(view_turn);
-    let out = rotate_point_by(&m, place);
+    let out = rotate_point(&m, place);
     let k = numbers.one_over_65536.get();
     for (i, e) in out.iter().enumerate() {
         so.borrow_mut().place[i] = rounded_value(ext_times(*e, k));
     }
-    let out = rotate_point_by(
+    let out = rotate_point(
         &m,
         [
             extended(shared.car().crash_matrix.at(8)),

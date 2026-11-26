@@ -14,7 +14,7 @@ use crate::physics::car_store::Car;
 use crate::physics::vector_length::vector_length;
 use crate::race::matrices_store::SceneMatrices;
 use crate::race::owner_course::Course;
-use crate::scene::matrix::{matrix_of, product};
+use crate::scene::matrix::{product, store_matrix};
 use crate::scene::view_matrix::{square_matrix, unit_vector};
 
 pub fn spin_matrix(course: &Course, matrices: &DrawPlain<SceneMatrices>, car: &mut Car) {
@@ -22,15 +22,17 @@ pub fn spin_matrix(course: &Course, matrices: &DrawPlain<SceneMatrices>, car: &m
     // Tested as a dword: any bit set (a NaN too) means a spin.
     if car.spin_length.to_bits() != 0 {
         let lists = course.turn_work();
-        let turn = &lists.turn_matrix;
-        unit_vector(course.reads(), &car.spin, &lists.spin_axis);
+        let (axis, _) = unit_vector(course.reads(), car.spin);
+        for (cell, part) in lists.spin_axis.iter().zip(axis) {
+            cell.set(part);
+        }
         lists
             .spin_angle
             .set(x87::mul(car.spin_length, course.numbers.step_time.get()));
-        axis_turn_matrix(course, turn);
-        square_matrix(course.reads(), turn);
-        let crash = matrix_of(&car.crash_matrix);
-        let turn_now = matrix_of(turn);
+        let mut turn_now = axis_turn_matrix(course);
+        square_matrix(course.reads(), &mut turn_now);
+        store_matrix(&lists.turn_matrix, &turn_now);
+        let crash = car.crash_matrix;
         let mut kept = matrices.borrow_mut();
         // Only the first three columns are worked out; the fourth stays what the last copy left.
         let crashed = product(&crash, &turn_now, kept.turned_matrix);
@@ -38,7 +40,5 @@ pub fn spin_matrix(course: &Course, matrices: &DrawPlain<SceneMatrices>, car: &m
         drop(kept);
         car.crash_matrix = crashed;
     }
-    crate::math::cells::via_cells(&mut car.crash_matrix, |cells| {
-        square_matrix(course.reads(), cells)
-    });
+    square_matrix(course.reads(), &mut car.crash_matrix);
 }

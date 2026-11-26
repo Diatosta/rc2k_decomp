@@ -25,7 +25,7 @@ use crate::math::x87_float::{self as bh, stf};
 use crate::race::effects_settings_store::EffectsSettings;
 use crate::race::owner_frame::Frame;
 use crate::scene::cross_product3::cross_plain;
-use crate::scene::vector3::normalise_plain;
+use crate::scene::vector3::normalise;
 
 const POINTS: u32 = 0x30;
 
@@ -63,7 +63,7 @@ pub fn windscreen_drops_top(
         // The place again as floats into the drops' `place`, and its way dotted with the third
         // axis into `facing`.
         frame_place_x87(&mut hex, &m);
-        normalise_plain(&mut hex.place);
+        normalise(&mut hex.place);
         frame_facing_x87(&hex, &work, drops);
     }
     if !drops.state.borrow().facing.is_sign_negative() {
@@ -136,7 +136,7 @@ fn put_axis(axes: &mut [f32; 9], n: usize, v: [f32; 3]) {
 /// Axis `n` normalised in place.
 fn normalise_axis(axes: &mut [f32; 9], n: usize) {
     let mut v = axis_of(axes, n);
-    normalise_plain(&mut v);
+    normalise(&mut v);
     put_axis(axes, n, v);
 }
 

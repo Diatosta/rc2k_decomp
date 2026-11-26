@@ -5,10 +5,10 @@
 //! rows and columns and moved by the fourth row's first three floats.
 //! The two turning matrices keep their other floats (an identity's).
 
-use crate::math::cells::Cells;
 use crate::math::engine_tables::EngineTablesRef;
 use crate::math::x87;
 use crate::math::x87_float as bh;
+use crate::memory::session::PlainFloat;
 use crate::scene::project_point::rotate_at;
 use crate::scene::view_matrices::MatrixValues;
 
@@ -46,15 +46,10 @@ pub const TURN_Z_BASE: Matrix = ones_at(&[10, 15]);
 /// The placed matrix before its place is set: `placed`'s base.
 pub const PLACED_BASE: Matrix = ones_at(&[0, 5, 10, 15]);
 
-/// The sixteen floats `cells` hold.
-pub fn matrix_of(cells: &(impl crate::math::cells::Words + ?Sized)) -> Matrix {
-    std::array::from_fn(|n| cells.float(n))
-}
-
 /// `matrix` into the sixteen cells `cells`.
-pub fn store_matrix(cells: &(impl Cells + ?Sized), matrix: &Matrix) {
-    for (n, &value) in matrix.iter().enumerate() {
-        cells.set_float(n, value);
+pub fn store_matrix(cells: &[PlainFloat; 16], matrix: &Matrix) {
+    for (cell, &value) in cells.iter().zip(matrix) {
+        cell.set(value);
     }
 }
 
