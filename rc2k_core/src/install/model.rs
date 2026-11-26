@@ -138,8 +138,6 @@ pub struct Edit {
     pub most: u8,
     /// The string id of the text Enter puts in when the text is blank.
     pub default_text: u16,
-    /// The kind of the font its text is drawn in.
-    pub font_kind: u8,
     /// The widest the text may be, in pixels.
     pub width: u16,
     /// The text, without a NUL.
@@ -158,10 +156,28 @@ pub enum Kind {
     },
     /// A text, in the font of `font_kind`; `ends_line` ends its line after the text.
     Text {
-        font_kind: u8,
+        font_kind: TextKind,
         ends_line: bool,
     },
     Edit(Edit),
+}
+
+/// The kinds of text the pages are set in: each has its fonts (by the item's marks) and the font
+/// it is measured in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextKind {
+    /// A link's text.
+    Link,
+    /// An edit's label.
+    Label,
+    /// The page's title.
+    Title,
+    /// A heading text: the drive page's, the folder page's.
+    Heading,
+    /// A note under the folder field, and the not-enough-room lines.
+    Note,
+    /// The text of an edit's field.
+    Field,
 }
 
 /// A box of the page: items are placed in it. `None` is the page's own box, the title's.
@@ -266,7 +282,7 @@ impl Item {
         )
     }
 
-    fn text(text: u16, font_kind: u8) -> Item {
+    fn text(text: u16, font_kind: TextKind) -> Item {
         Item::new(
             Kind::Text {
                 font_kind,
@@ -304,8 +320,6 @@ pub struct Facts {
     pub same_version: bool,
     /// An installation is recorded.
     pub installed: bool,
-    /// The update script's entry: the string id the main page's first item shows.
-    pub update_entry: Option<u16>,
     /// The languages found.
     pub languages: u32,
     /// The drives listed.
@@ -316,9 +330,6 @@ pub struct Facts {
     pub folder_most: u8,
     pub folder_width: u16,
 }
-
-/// The string id of the update script's second item.
-const UPDATE_TITLE: u16 = 0xBD;
 
 /// A page: its title and items.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -338,7 +349,7 @@ pub use super::pieces::Owner;
 pub fn build(list: List, facts: &Facts) -> Result<PageDef, Invalid> {
     let (title, items) = match list {
         List::Language => (0x9B, language_items()),
-        List::Main => (0x95, main_items(facts.update_entry)),
+        List::Main => (0x95, main_items()),
         List::Drives8 | List::Drives16 | List::DrivesMore => {
             (0x9A, drive_items(list, facts.drives as usize)?)
         }
@@ -350,7 +361,7 @@ pub fn build(list: List, facts: &Facts) -> Result<PageDef, Invalid> {
         list,
         title,
         items,
-        title_item: Item::text(0, 9).in_box(0),
+        title_item: Item::text(0, TextKind::Title).in_box(0),
     };
     page.apply_marks(facts)?;
     Ok(page)
@@ -364,18 +375,13 @@ fn language_items() -> Vec<Item> {
     items
 }
 
-fn main_items(update_entry: Option<u16>) -> Vec<Item> {
-    let mut items = vec![
+fn main_items() -> Vec<Item> {
+    vec![
         Item::link(0x96, Answer::Install),
         Item::link(0x97, Answer::OpenInstalled),
         Item::link(0x98, Answer::Uninstall),
         Item::link(0x99, Answer::Back),
-    ];
-    if let Some(entry) = update_entry {
-        items[0] = Item::text(entry, 0x0C);
-        items[1].text = UPDATE_TITLE;
-    }
-    items
+    ]
 }
 
 fn drive_items(list: List, drives: usize) -> Result<Vec<Item>, Invalid> {
@@ -383,7 +389,7 @@ fn drive_items(list: List, drives: usize) -> Result<Vec<Item>, Invalid> {
         return Err(Invalid("more drives than the drive page's list holds"));
     }
     let mut items = vec![
-        Item::text(0x9D, 0x0C).in_box(7),
+        Item::text(0x9D, TextKind::Heading).in_box(7),
         Item::link(0xBF, Answer::Back).in_box(8),
     ];
     for k in 0..drives {
@@ -407,7 +413,6 @@ fn folder_items(facts: &Facts) -> Vec<Item> {
             shows_caret: true,
             most: facts.folder_most,
             default_text: 0xA0,
-            font_kind: 0x0B,
             width: facts.folder_width,
             text: Vec::new(),
             backup: Vec::new(),
@@ -415,19 +420,19 @@ fn folder_items(facts: &Facts) -> Vec<Item> {
         0,
     );
     vec![
-        Item::text(0x9E, 0x0C),
+        Item::text(0x9E, TextKind::Heading),
         edit,
-        Item::text(0xAA, 0x0A),
-        Item::text(0xAC, 0x0A),
-        Item::text(0xAD, 0x0A),
-        Item::text(0xAB, 0x0A),
+        Item::text(0xAA, TextKind::Note),
+        Item::text(0xAC, TextKind::Note),
+        Item::text(0xAD, TextKind::Note),
+        Item::text(0xAB, TextKind::Note),
     ]
 }
 
 fn ending_line(text: u16) -> Item {
     Item::new(
         Kind::Text {
-            font_kind: 0x0A,
+            font_kind: TextKind::Note,
             ends_line: true,
         },
         text,
@@ -535,10 +540,6 @@ impl PageDef {
                 }
                 if !facts.installed {
                     self.items[2].marks.unusable = true;
-                }
-                if self.items[1].text == UPDATE_TITLE {
-                    self.items[1].marks.unusable = false;
-                    self.items[2].marks.hidden = true;
                 }
             }
             List::Folder => {
@@ -767,7 +768,6 @@ mod tests {
         Facts {
             same_version: true,
             installed: true,
-            update_entry: None,
             languages: 3,
             drives: 3,
             path_problem: PathProblem::None,
@@ -888,18 +888,6 @@ mod tests {
         )
         .unwrap();
         assert_eq!(marks(&main), [0, 0x80, 0x80, 0]);
-        let update = build(
-            List::Main,
-            &Facts {
-                same_version: false,
-                update_entry: Some(0x1006),
-                ..facts()
-            },
-        )
-        .unwrap();
-        assert_eq!(marks(&update), [0, 0, 0x40, 0]);
-        assert!(matches!(update.items[0].kind, Kind::Text { .. }));
-        assert_eq!(update.items[1].text, 0xBD);
         let folder = build(
             List::Folder,
             &Facts {

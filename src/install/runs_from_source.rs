@@ -16,7 +16,7 @@ pub(super) fn scratch_put(at: usize, text: &[u8]) -> Result<(), BadInput> {
     crate::files::state::PATHS.write_at(at, text, "the scratch path")
 }
 
-pub(super) fn scratch_bytes() -> Result<Vec<u8>, BadInput> {
+fn scratch_bytes() -> Result<Vec<u8>, BadInput> {
     crate::files::state::PATHS.read_at(0, SCRATCH_ROOM, "the scratch path")
 }
 

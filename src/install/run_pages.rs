@@ -83,7 +83,6 @@ mod tests {
         let facts = Facts {
             same_version: true,
             installed: true,
-            update_entry: None,
             languages: 3,
             drives: 5,
             path_problem: PathProblem::None,

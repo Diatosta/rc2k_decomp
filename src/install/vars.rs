@@ -9,7 +9,6 @@
 use crate::gfx::typefaces::{FontId, fonts};
 use crate::install::page_links::PageLink;
 use crate::memory::plain_buffer::PlainBuffer;
-use crate::memory::session::with_runs;
 pub use rc2k_core::install::model::PathProblem;
 use rc2k_core::install::script;
 use std::cell::{Cell, RefCell};
@@ -285,79 +284,25 @@ pub struct InstallerPages {
     pub bar: [i32; 4],
     /// Its frame.
     pub frame: [i32; 4],
-    /// The page's fonts (links to the font objects).
-    pub fonts: [PageLink; 25],
-    /// Font by mark, 8 bytes a kind (`install::lay_out_pieces`, from the fifth byte).
-    pub kind_fonts: [u8; 108],
 }
 
 impl InstallerPages {
     pub const fn new() -> Self {
         InstallerPages {
-            texts: [StringRecord::new(0x1A9, 0xAF, fonts::TITLE, 0xAF), StringRecord::new(0x1A9, 0xFA, fonts::CAPTION_A, 0xB0)],
+            texts: [
+                StringRecord::new(0x1A9, 0xAF, fonts::TITLE, 0xAF),
+                StringRecord::new(0x1A9, 0xFA, fonts::CAPTION_A, 0xB0),
+            ],
             msg_error: [StringRecord::new(0x1A9, 0x15E, fonts::TITLE, 0xB1)],
             msg_cancel: [StringRecord::new(0x1A9, 0x190, fonts::TITLE, 0xB3)],
             remove_strings: [StringRecord::new(0x1A9, 0x12C, fonts::TITLE, 0xBA)],
-            bar_glyphs_list: [GlyphRecord::new(0xE1, 0x12C, 0, PageLink::blended_palette()), GlyphRecord::new(0x1A9, 0x12C, 1, PageLink::blended_palette())],
+            bar_glyphs_list: [
+                GlyphRecord::new(0xE1, 0x12C, 0, PageLink::blended_palette()),
+                GlyphRecord::new(0x1A9, 0x12C, 1, PageLink::blended_palette()),
+            ],
             bar: [0xE0, 0x12B, 0x192, 0x1F],
             frame: [0xDF, 0x12A, 0x194, 0x21],
-            fonts: [
-                PageLink::none(),
-                PageLink::of_font(fonts::MEASURE_23),
-                PageLink::of_font(fonts::MEASURE),
-                PageLink::of_font(fonts::MEASURE),
-                PageLink::of_font(FontId::numbered(53)),
-                PageLink::of_font(FontId::numbered(54)),
-                PageLink::of_font(FontId::numbered(52)),
-                PageLink::of_font(FontId::numbered(50)),
-                PageLink::of_font(fonts::ITEM_GREY),
-                PageLink::of_font(FontId::numbered(49)),
-                PageLink::of_font(fonts::ARCADE_BUTTON_PULSE),
-                PageLink::of_font(fonts::STAGE_ITEM_B),
-                PageLink::of_font(fonts::CAPTION_B),
-                PageLink::of_font(fonts::VALUES),
-                PageLink::of_font(fonts::LABELS),
-                PageLink::of_font(fonts::HEADING_23),
-                PageLink::of_font(fonts::LIST),
-                PageLink::of_font(fonts::ITEM_PLAIN),
-                PageLink::of_font(fonts::TITLE),
-                PageLink::of_font(fonts::LIST),
-                PageLink::of_font(fonts::ITEM_PLAIN),
-                PageLink::of_font(fonts::TITLE),
-                PageLink::of_font(fonts::ARCADE_BUTTON),
-                PageLink::of_font(fonts::STAGE_TITLE),
-                PageLink::of_font(fonts::CAPTION_A),
-            ],
-            kind_fonts: with_runs::<108>(&[(0, b"\x12\x00\t\x0c\x00\x02\x00\x1e\x17\x00\x08\x0b\x01\x02\x00\x1e\n\x00\x07\x10\x02\x02\x00\x1e"), (32, b"\x12\x00\t\x0c\x00\x02\x00\x1e"), (64, b"\x0c\x00\t\x12\x00\x02\x00\x1e\x15\x00\x15\x15\x00\x03\x00,\x0c\x00\x0c\x0c\x00\x02\x00\x1e\x12\x00\x12\x12\x00\x02\x00\x1e\x18\x00\x18\x18\x00\x02\x00\x1e\t")]),
         }
-    }
-}
-
-impl InstallerPages {
-    /// The byte `index` of `kind_fonts` (8 bytes a font kind); an index past the table ends
-    /// the program as every checked installer read does.
-    pub(super) fn kind_font(install: &crate::install::owner::Install, index: u32) -> u8 {
-        if index >= 108 {
-            crate::install::installer::refuse(crate::errors::BadInput(
-                "a font kind past the installer's table",
-            ));
-        }
-        install.pages.kind_fonts[index as usize]
-    }
-
-    /// Where font `index` of the page's fonts is (the table keeps links to the font objects). A
-    /// slot that names no font object (the unused slot 0, an index off the table) is refused.
-    pub fn font_of(
-        install: &crate::install::owner::Install,
-        index: u32,
-    ) -> Result<crate::gfx::typefaces::FontId, crate::errors::BadInput> {
-        let link = install
-            .pages
-            .fonts
-            .get(index as usize)
-            .ok_or(crate::errors::BadInput("a page font past the table"))?;
-        link.font()
-            .map_err(|_| crate::errors::BadInput("a page font that is no font object"))
     }
 }
 

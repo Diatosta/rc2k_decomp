@@ -62,7 +62,7 @@ pub fn run_installer(
     }
     let first = rc2k_core::install::flow::first_step(install.flags.updating.get());
     i::run_pages::run_pages(install, o, first)?;
-    if install.flags.installing.get() && install.vars.running_from_cd.get() == 1 {
+    if install.flags.installing.get() && install.vars.running_from_cd.get() {
         let drawn = draw_locked(o.gfx, o.system, || {
             copy_picture(o.gfx, o.system)?;
             draw_string(

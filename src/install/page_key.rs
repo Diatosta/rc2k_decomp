@@ -10,24 +10,18 @@ use rc2k_core::install::items::SCREENSHOT_KEY;
 use rc2k_core::install::model::{self, Kind, PageDef};
 
 /// The host of the folder field's keys, for the page's edit item (the folder's).
-fn host(
-    o: crate::owners::Owners<'static>,
-    install: &'static crate::install::owner::Install,
-    def: &PageDef,
-) -> FolderHost {
-    let (font_kind, most) = def
+fn host(o: crate::owners::Owners<'static>, def: &PageDef) -> FolderHost {
+    let most = def
         .items
         .iter()
         .find_map(|item| match &item.kind {
-            Kind::Edit(edit) => Some((edit.font_kind, edit.most)),
+            Kind::Edit(edit) => Some(edit.most),
             _ => None,
         })
         .unwrap_or_default();
     FolderHost {
         so: crate::strings::append_string_by_id::StringOwners::of(o),
-        install,
         gfx: o.gfx,
-        font_kind,
         most,
     }
 }
@@ -55,7 +49,7 @@ pub(super) fn page_key(
     if highlight as usize >= def.items.len() {
         return Err(BadInput("an item past the items of a list").into());
     }
-    let keyed = def.key(highlight, key, &mut host(o, install, def))?;
+    let keyed = def.key(highlight, key, &mut host(o, def))?;
     if keyed.noted {
         list_state.write().key_taken = 1;
     }
@@ -88,7 +82,6 @@ pub(super) fn page_key(
 /// meanwhile, see `input::typed_text`).
 pub(super) fn type_into_edit(
     o: crate::owners::Owners<'static>,
-    install: &'static crate::install::owner::Install,
     def: &mut PageDef,
 ) -> Result<(), Refused> {
     let highlight = o.menus.list.read().choice;
@@ -100,7 +93,7 @@ pub(super) fn type_into_edit(
     }
     let queued = crate::input::typed_text::take();
     for &c in &queued.chars {
-        let mut host = host(o, install, def);
+        let mut host = host(o, def);
         def.key(highlight, 0x100 | u32::from(c), &mut host)?;
         o.menus.list.write().key_taken = 1;
     }

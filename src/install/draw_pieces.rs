@@ -6,21 +6,10 @@
 use crate::errors::{BadInput, Refused};
 use crate::install::installer::{draw_string, draw_text, push_string_by_id, store_text};
 use crate::install::lay_out_pieces::{Piece, item_of};
-use crate::install::vars::InstallerPages;
+use crate::install::page_fonts::{MEASURING_FONT, drawing_font};
 use crate::strings::owner::Strings;
-use rc2k_core::install::model::{Kind, Marks, PageDef};
+use rc2k_core::install::model::{Kind, PageDef, TextKind};
 use rc2k_core::install::pieces::{self, Way};
-
-fn font(
-    install: &crate::install::owner::Install,
-    index: u32,
-) -> Result<crate::gfx::typefaces::FontId, BadInput> {
-    crate::install::vars::InstallerPages::font_of(install, index)
-}
-
-fn colour(install: &crate::install::owner::Install, marks: Marks, kind: u32) -> u32 {
-    InstallerPages::kind_font(install, pieces::colour_at(marks, kind)) as u32
-}
 
 /// `path` kept whole when it and the `caret` after it fit in `widest` pixels (`width` measures a
 /// text); else its end with "..." in place of the start, as much of the end as fits, so the caret
@@ -58,7 +47,6 @@ fn fit_path_end(path: &[u8], caret: &[u8], widest: u32, width: impl Fn(&[u8]) ->
 
 pub(super) fn draw_pieces(
     so: crate::strings::append_string_by_id::StringOwners<'static>,
-    install: &'static crate::install::owner::Install,
     def: &PageDef,
     laid: &[Piece],
     strings: &'static Strings,
@@ -75,7 +63,7 @@ pub(super) fn draw_pieces(
                 draw_string(
                     so,
                     piece.text as u32,
-                    font(install, colour(install, marks, font_kind))?,
+                    drawing_font(font_kind, marks)?,
                     x,
                     y,
                     gfx,
@@ -85,7 +73,7 @@ pub(super) fn draw_pieces(
                 let Kind::Edit(edit) = &item_of(def, piece)?.kind else {
                     return Err(BadInput("an edit piece of an item that is no edit").into());
                 };
-                let edit_font = font(install, colour(install, marks, u32::from(edit.font_kind)))?;
+                let edit_font = drawing_font(TextKind::Field, marks)?;
                 let mut text = edit.text.clone();
                 let mut caret = Vec::new();
                 let with_caret = pieces::caret(marks, edit.editing, edit.shows_caret);
@@ -95,7 +83,7 @@ pub(super) fn draw_pieces(
                 if SHOWN_BY_ITS_END {
                     // The folder's path is shown by its end when it is longer than the field,
                     // measured with the measuring font of the field's kind.
-                    let measuring = crate::install::page_state::edit_font(install, edit.font_kind)?;
+                    let measuring = MEASURING_FONT;
                     text = fit_path_end(&text, &caret, u32::from(edit.width), |t| {
                         let mut t = t.to_vec();
                         t.push(0);
@@ -132,13 +120,7 @@ pub(super) fn draw_pieces(
                 }
                 text.push(0);
                 store_text(&strings.text.buffer.text, &text);
-                draw_text(
-                    font(install, colour(install, marks, u32::from(font_kind)))?,
-                    &text,
-                    x,
-                    y,
-                    gfx,
-                )?;
+                draw_text(drawing_font(font_kind, marks)?, &text, x, y, gfx)?;
             }
         }
     }

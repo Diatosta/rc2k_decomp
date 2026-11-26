@@ -342,6 +342,8 @@ pub mod fonts {
     pub const BUTTON_DIM: FontId = FontId::numbered(33);
     /// The font the name editors measure with.
     pub const MEASURE: FontId = FontId::numbered(36);
+    /// The installer's links that cannot be chosen.
+    pub const INSTALLER_UNUSABLE: FontId = FontId::numbered(49);
     /// The caption font blended towards (`blend_font`).
     pub const CAPTION_B: FontId = FontId::numbered(37);
     /// The stage choice's second look.

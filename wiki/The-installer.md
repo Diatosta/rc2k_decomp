@@ -20,13 +20,12 @@ Start-up reads two things in `read_command_line_and_install_state` (`src/standal
 command line (`system::read_command_line`) and whatever record of an installation exists
 (`src/install/read_record.rs`, `src/install/record.rs`).
 
-`system::main_loop` then runs the installer instead of the front end if any of these holds:
+`system::main_loop` then runs the installer instead of the front end if either of these holds:
 
 | Condition | Meaning | Checked by |
 | --- | --- | --- |
 | The folder has the game's data but no installation record | The program was started in the CD's files (or a copy of them). | `install::record::is_source_folder` |
 | The command line has `-u` | Uninstall the installation in this folder. | `install.flags.updating` |
-| The installer was set up by start-up | The original's route in for an update. | `src/install/check_at_start.rs` |
 
 "The CD's files" means a folder holding the disc's contents, with its `FILES` folder. It does
 not have to be a CD: a copy on the hard disk works the same, and that is the expected way to
@@ -96,7 +95,7 @@ until one leads nowhere.
 | Language (the first step of an installation) | a language | Main |
 | | back | the installer ends |
 | Main | install | Drive (Windows), Folder (elsewhere) |
-| | play / update | the installed copy opened, or the update copied; the installer ends |
+| | play | the installed copy opened; the installer ends |
 | | uninstall | Removal |
 | | back | the installer ends |
 | Drive | a drive | Folder |
@@ -202,7 +201,7 @@ removed after the program ends.
 | Records the installation in the registry | `var/install.cfg` in the installed folder. |
 | Asks for the kind of installation | Always the full installation. |
 | Offers DirectX set-up and registration | Neither. |
-| Copies an update from the Clio's disc; installs without pages with `-i` and `-p` | Neither: the Clio's car is offered when its file is among the game's files, and the installer always shows its pages. |
+| Copies an update from the Clio's disc (the main page then offers it); installs without pages with `-i` and `-p` | Neither: the Clio's car is offered when its file is among the game's files, and the installer always shows its pages. |
 | Adds Start menu items through the Windows shell's old program-group interface | Ordinary shortcuts (or the system's equivalent). |
 | "Uninstall" runs the program from the CD | Runs the installed program with `-u`. |
 | Registers the game for network lobbies | Not done; network play uses its own protocol ([Network play](Network-play)). |

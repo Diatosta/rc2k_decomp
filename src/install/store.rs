@@ -18,10 +18,10 @@ pub const CLIO_FILE: &[u8] = b"files\\b\\obj0570.ro3";
 const CREDITS_LEN: usize = 27 + 27 + 837 + 1;
 
 pub struct InstallVars {
-    /// 1 when the game runs from the CD (`install::check_at_start`).
-    pub running_from_cd: Cell<u32>,
-    /// 1 when the Clio's car file is there.
-    pub has_clio: Cell<u32>,
+    /// The game runs from the CD (`install::check_at_start`).
+    pub running_from_cd: Cell<bool>,
+    /// The Clio's car file is there.
+    pub has_clio: Cell<bool>,
     /// The credits' texts, from the first (a letter, `umlaut`, the writer's name), the car's
     /// name "renault clio sport V6 (A7)" and the Clio's descriptions on.
     pub credits: PlainBuffer<CREDITS_LEN>,
@@ -30,8 +30,8 @@ pub struct InstallVars {
 impl InstallVars {
     pub const fn new() -> Self {
         InstallVars {
-            running_from_cd: Cell::new(0),
-            has_clio: Cell::new(0),
+            running_from_cd: Cell::new(false),
+            has_clio: Cell::new(false),
             credits: PlainBuffer::new(with_runs::<CREDITS_LEN>(&[
                 (0, b"\xe5\x00umlaut\x00\xa7\x00Craig Griffiths"),
                 (27, b"renault clio sport V6 (A7)"),

@@ -2,7 +2,7 @@
 
 use crate::errors::BadInput;
 use crate::files::drive_type::drive_type;
-use crate::install::normalise_path::{current_directory, normalised_bytes};
+use crate::install::normalise_path::current_directory;
 use crate::logfile::write_line::log_text;
 
 pub trait Outside {
@@ -15,10 +15,6 @@ pub trait Outside {
     /// Reads the installation's record (`install::record`) into the installer's names.
     fn read_installed(&mut self);
     // The same for the game and for a test:
-    /// `install::normalise_path`: the path as written (with its NUL), None when not taken.
-    fn normalise_path(&mut self, path: &[u8]) -> Result<Option<Vec<u8>>, BadInput> {
-        normalised_bytes(path, &mut || current_directory())
-    }
     /// The current directory with a `\` after it (and its NUL), if it could be had.
     fn current_directory(&mut self) -> Result<Option<Vec<u8>>, BadInput> {
         let Some(mut directory) = current_directory()? else {

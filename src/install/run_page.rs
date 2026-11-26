@@ -144,10 +144,9 @@ pub fn run_page(
         }
         i::show_backdrop::show_backdrop(o)?;
         loop {
-            let mut laid = i::lay_out_pieces::lay_out_pieces(install, &def)?;
+            let mut laid = i::lay_out_pieces::lay_out_pieces(&def)?;
             i::measure_pieces::measure_pieces(
                 crate::strings::append_string_by_id::StringOwners::of(o),
-                install,
                 &def,
                 &mut laid,
                 strings,
@@ -159,7 +158,6 @@ pub fn run_page(
                 copy_picture(o.gfx, system)?;
                 i::draw_pieces::draw_pieces(
                     crate::strings::append_string_by_id::StringOwners::of(o),
-                    install,
                     &def,
                     &laid,
                     strings,
@@ -185,7 +183,7 @@ pub fn run_page(
                 list_state.write().choice = chosen;
                 key = ENTER;
             }
-            i::page_key::type_into_edit(o, install, &mut def)?;
+            i::page_key::type_into_edit(o, &mut def)?;
             if key as u8 != 0 && key & 0x80 == 0 {
                 let mut again = 0;
                 loop {

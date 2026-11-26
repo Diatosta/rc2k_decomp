@@ -5,21 +5,13 @@
 use crate::errors::{BadInput, Refused};
 use crate::install::installer::{measure_string, measure_text, push_string_by_id, store_text};
 use crate::install::lay_out_pieces::{Piece, item_of};
-use crate::install::vars::InstallerPages;
+use crate::install::page_fonts::{FIELD_HEIGHT, MEASURING_FONT};
 use crate::strings::owner::Strings;
 use rc2k_core::install::model::{Kind, PageDef};
-use rc2k_core::install::pieces::{self, Way};
-
-fn font_of(
-    install: &crate::install::owner::Install,
-    index: u32,
-) -> Result<crate::gfx::typefaces::FontId, BadInput> {
-    crate::install::vars::InstallerPages::font_of(install, index)
-}
+use rc2k_core::install::pieces::Way;
 
 pub(super) fn measure_pieces(
     so: crate::strings::append_string_by_id::StringOwners<'static>,
-    install: &'static crate::install::owner::Install,
     def: &PageDef,
     laid: &mut [Piece],
     strings: &'static Strings,
@@ -33,25 +25,15 @@ pub(super) fn measure_pieces(
         // The pieces left count as the x the measures start at.
         let left = count - k;
         let (width, high) = match piece.role.way() {
-            Way::String { font_kind } => {
-                let font =
-                    InstallerPages::kind_font(install, pieces::measure_colour_at(font_kind)) as u32;
-                measure_string(so, piece.text as u32, font_of(install, font)?, left, gfx)?
-            }
+            Way::String { .. } => measure_string(so, piece.text as u32, MEASURING_FONT, left, gfx)?,
             Way::Edit => {
                 let Kind::Edit(edit) = &item_of(def, piece)?.kind else {
                     return Err(BadInput("an edit piece of an item that is no edit").into());
                 };
-                let font_height =
-                    InstallerPages::kind_font(install, 7 + 8 * u32::from(edit.font_kind)) as u32;
-                (u32::from(edit.width), font_height)
+                (u32::from(edit.width), FIELD_HEIGHT)
             }
             Way::Text => {
-                let Kind::Text {
-                    font_kind,
-                    ends_line,
-                } = item_of(def, piece)?.kind
-                else {
+                let Kind::Text { ends_line, .. } = item_of(def, piece)?.kind else {
                     return Err(BadInput("a text piece of an item that is no text").into());
                 };
                 let mut text = Vec::new();
@@ -61,10 +43,7 @@ pub(super) fn measure_pieces(
                 }
                 text.push(0);
                 store_text(&strings.text.buffer.text, &text);
-                let font =
-                    InstallerPages::kind_font(install, pieces::measure_colour_at(font_kind as u32))
-                        as u32;
-                measure_text(font_of(install, font)?, &text, left, gfx)?
+                measure_text(MEASURING_FONT, &text, left, gfx)?
             }
         };
         piece.width = width;

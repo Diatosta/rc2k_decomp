@@ -49,6 +49,7 @@ mod name_tables;
 mod open_installed;
 mod open_installer;
 mod page_actions;
+pub(crate) mod page_fonts;
 mod page_key;
 mod page_links;
 mod page_state;

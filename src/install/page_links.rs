@@ -6,7 +6,7 @@
 //! - `FONT`: a font of the font block, by number (`gfx::typefaces::FontId`);
 //! - `BLENDED_PALETTE`: the blended palette (the install bar's glyphs).
 //!
-//! 0 is no link. A kind resolves only as itself: a font link is no palette.
+//! A kind resolves only as itself: a font link is no palette.
 
 use crate::errors::BadInput;
 use crate::gfx::typefaces::FontId;
@@ -23,11 +23,6 @@ pub struct PageLink(u32);
 impl PageLink {
     pub(super) const fn of_font(font: FontId) -> Self {
         Self((FONT << KIND_SHIFT) | font.number())
-    }
-
-    /// No link.
-    pub(super) const fn none() -> Self {
-        Self(0)
     }
 
     pub const fn blended_palette() -> Self {

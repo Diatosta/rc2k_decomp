@@ -60,10 +60,7 @@ fn run(o: Owners<'static>) -> Result<(), Refused> {
     // A program in the download folder installs from it (`install::record`); and with
     // `-u` (`flags.updating`) it uninstalls where it is: its record is in the installed folder, so
     // the uninstall runs from there.
-    if install.flags.update_entry.get().is_some()
-        || crate::install::record::is_source_folder()
-        || install.flags.updating.get()
-    {
+    if crate::install::record::is_source_folder() || install.flags.updating.get() {
         crate::install::run_installer::run_installer(install, o)?;
         return quit_and_leave(SlotOwners::of(o));
     }

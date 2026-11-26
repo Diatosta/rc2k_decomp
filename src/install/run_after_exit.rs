@@ -44,7 +44,7 @@ pub fn run_after_exit(
     }
     // The refusal, before anything.
     let from_cd = install.vars.running_from_cd.get();
-    if installing && from_cd == 1 && system.start().command_line.program_len.get() >= ROOM {
+    if installing && from_cd && system.start().command_line.program_len.get() >= ROOM {
         return Err(BadInput("a command line's program of 0x100 bytes or more").into());
     }
     // The Start menu items: the program's shell shortcuts.

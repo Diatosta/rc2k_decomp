@@ -36,7 +36,6 @@ pub(super) fn facts(install: &Install) -> Facts {
     Facts {
         same_version: install.run.same_version.get(),
         installed: install.names.status.get() != 0,
-        update_entry: install.flags.update_entry.get(),
         languages: install.names.language_count.get(),
         drives: install.run.drive_count.get(),
         path_problem: install.run.path_problem.get(),
@@ -63,22 +62,11 @@ pub(super) fn store_typed_text(install: &Install, text: &[u8]) {
     install.paths.typed.set_from(TEXT_AT, text);
 }
 
-/// The font of an edit's kind.
-pub(super) fn edit_font(
-    install: &Install,
-    font_kind: u8,
-) -> Result<crate::gfx::typefaces::FontId, crate::errors::BadInput> {
-    let font = crate::install::vars::InstallerPages::kind_font(install, 5 + 8 * font_kind as u32);
-    crate::install::vars::InstallerPages::font_of(install, u32::from(font))
-}
-
 /// What the folder field's keys ask of the installer: the width of a text in the field's font,
 /// the strings, the system's first folder.
 pub(super) struct FolderHost {
     pub so: crate::strings::append_string_by_id::StringOwners<'static>,
-    pub install: &'static Install,
     pub gfx: &'static crate::gfx::owner::Gfx,
-    pub font_kind: u8,
     pub most: u8,
 }
 
@@ -92,7 +80,7 @@ impl EditHost for FolderHost {
         let limit = u32::from(self.most)
             .wrapping_add(TEXT_AT as u32)
             .wrapping_add(1);
-        let font = edit_font(self.install, self.font_kind)?;
+        let font = crate::install::page_fonts::MEASURING_FONT;
         let (width, _) = crate::install::installer::measure_text(font, &measured, limit, self.gfx)?;
         Ok(width)
     }

@@ -39,7 +39,7 @@ pub(super) fn set_up_front_end(o: crate::owners::Owners<'static>) -> Result<(), 
         default_checkpoint_times, default_class_times, default_stage_times,
         default_stage_times_alt,
     };
-    if o.install.vars.has_clio.get() == 1 {
+    if o.install.vars.has_clio.get() {
         crate::menu::add_clio_car::add_clio_car(menus)?;
     }
     crate::menu::link_player_names::link_player_names(menus)?;
