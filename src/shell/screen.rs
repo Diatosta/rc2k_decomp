@@ -194,9 +194,11 @@ pub fn monitor_modes() -> sdl::DisplayModes {
     }
     // The panel has one size, which the handheld (no window system) does not ask for.
     #[cfg(all(handheld, not(test)))]
+    use crate::platform::handheld::SCREEN as SCREEN_SIZE;
+    #[cfg(all(handheld, not(test)))]
     return (
-        vec![(handheld::SCREEN.0, handheld::SCREEN.1, 60.0)],
-        Some(handheld::SCREEN),
+        vec![(SCREEN_SIZE.0, SCREEN_SIZE.1, 60.0)],
+        Some(SCREEN_SIZE),
     );
     #[cfg(test)]
     return (Vec::new(), None);
