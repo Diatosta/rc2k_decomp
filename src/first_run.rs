@@ -63,8 +63,12 @@ fn staging_folder() -> PathBuf {
     base.join("rally-championship-source")
 }
 
+/// How far the work on what was picked is, as the progress page shows it: what is being done,
+/// and the bytes done of the bytes to do (0 to do: not known).
+type Progress<'a> = &'a mut dyn FnMut(&'static str, u64, u64);
+
 /// The zip at `path` unpacked into `into`: every safe name, stored or deflated.
-fn unpack(path: &Path, into: &Path) -> Result<(), String> {
+fn unpack(path: &Path, into: &Path, progress: Progress) -> Result<(), String> {
     use std::io::{Read, Seek, SeekFrom};
     let name = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
     let mut file = std::fs::File::open(path).map_err(|e| name(&e))?;
@@ -82,7 +86,11 @@ fn unpack(path: &Path, into: &Path) -> Result<(), String> {
         .read_to_end(&mut directory)
         .map_err(|e| name(&e))?;
     let entries = game_data::entries_of(&directory, count).map_err(|e| name(&e))?;
+    let total: u64 = entries.iter().map(|e| e.size).sum();
+    let mut done = 0u64;
     for entry in entries {
+        progress(UNPACKING, done, total);
+        done += entry.size;
         let Some(parts) = game_data::safe_parts(&entry.name) else {
             continue;
         };
@@ -120,14 +128,15 @@ fn unpack(path: &Path, into: &Path) -> Result<(), String> {
         }
         std::fs::write(&target, data).map_err(|e| name(&e))?;
     }
+    progress(UNPACKING, total, total);
     Ok(())
 }
 
 /// The folder the game goes on in for what was picked, with its kind; a zip is unpacked.
-fn game_folder(picked: &Path) -> Result<(PathBuf, Kind), String> {
+fn game_folder(picked: &Path, progress: Progress) -> Result<(PathBuf, Kind), String> {
     let folder = if picked.is_file() {
         let into = staging_folder();
-        unpack(picked, &into)?;
+        unpack(picked, &into, progress)?;
         // The copy of a file the Android picker named is not kept: it is as big as the game.
         #[cfg(target_os = "android")]
         if picked.file_name().is_some_and(|n| n == "picked.zip") {
@@ -181,11 +190,17 @@ fn make_player_folders() -> Result<(), String> {
 
 /// What the picker gave as a path: Android's picker names a `content://` address, copied to a
 /// file beside the game's folder first (and the folders it cannot name are refused).
-fn local_copy(picked: &str) -> Result<String, String> {
+#[cfg_attr(
+    not(target_os = "android"),
+    allow(unused_variables, reason = "only Android's copy reports progress")
+)]
+fn local_copy(picked: &str, progress: Progress) -> Result<String, String> {
     #[cfg(target_os = "android")]
     if picked.starts_with("content://") {
         let to = staging_folder().join("picked.zip");
-        let size = crate::platform::ffi::sdl::copy_content(picked, &to)?;
+        let size = crate::platform::ffi::sdl::copy_content(picked, &to, &mut |done, total| {
+            progress(COPYING, done, total)
+        })?;
         eprintln!(
             "rc2k: the picked file ({size} bytes) is copied to {}",
             to.display()
@@ -219,7 +234,7 @@ pub(super) fn find_game_data(given: Option<&str>) {
     // The app's folder held a zip of the game's folder: the game is the folder just inside.
     #[cfg(target_os = "android")]
     if message.is_empty()
-        && let Ok((folder, _)) = game_folder(Path::new("."))
+        && let Ok((folder, _)) = game_folder(Path::new("."), &mut |_, _, _| {})
         && std::env::set_current_dir(&folder).is_ok()
     {
         eprintln!("rc2k: the game's data is in {}", folder.display());
@@ -249,18 +264,11 @@ pub(super) fn find_game_data(given: Option<&str>) {
                 }
             },
         };
-        let picked = match local_copy(&picked) {
-            Ok(path) => path,
-            Err(why) => {
-                eprintln!("rc2k: {why}");
-                if given.is_some() {
-                    std::process::exit(1);
-                }
-                message = why;
-                continue;
-            }
-        };
-        match game_folder(Path::new(&picked)) {
+        let prepared = with_progress(move |progress| {
+            let picked = local_copy(&picked, progress)?;
+            game_folder(Path::new(&picked), progress)
+        });
+        match prepared {
             Ok((folder, kind)) => {
                 let entered = std::env::set_current_dir(&folder);
                 eprintln!(
@@ -348,6 +356,112 @@ fn leave_note() {
     }
 }
 
+/// The progress page's names of the work.
+#[cfg_attr(
+    not(target_os = "android"),
+    allow(dead_code, reason = "only Android copies a picked file first")
+)]
+const COPYING: &str = "Copying the zip";
+const UNPACKING: &str = "Unpacking the zip";
+
+/// How long the work runs before the progress page is shown: a folder picked is ready at once,
+/// and no window flashes for it.
+const PROGRESS_AFTER: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// `work` run on a thread of its own while a page shows how far it is (the copy of a picked file
+/// and the unpacking of a zip take a while), so the program is not taken for stuck; its result.
+/// Without a window (none can be made, or iOS, whose first run shows no page) it runs here.
+fn with_progress<T: Send + 'static>(work: impl FnOnce(Progress) -> T + Send + 'static) -> T {
+    use std::sync::{Arc, Mutex, PoisonError};
+    let state: Arc<Mutex<(&'static str, u64, u64)>> = Arc::new(Mutex::new(("", 0, 0)));
+    let shared = Arc::clone(&state);
+    let worker = std::thread::spawn(move || {
+        work(&mut |stage, done, total| {
+            *shared.lock().unwrap_or_else(PoisonError::into_inner) = (stage, done, total);
+        })
+    });
+    let started = std::time::Instant::now();
+    while !worker.is_finished() && started.elapsed() < PROGRESS_AFTER {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    if !worker.is_finished() && !cfg!(target_os = "ios") {
+        show_progress(&worker, &state);
+    }
+    worker
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
+/// The progress page, drawn until `worker` ends (nothing when no window can be made).
+fn show_progress<T>(
+    worker: &std::thread::JoinHandle<T>,
+    state: &std::sync::Mutex<(&'static str, u64, u64)>,
+) {
+    use crate::platform::ffi::sdl;
+    if !sdl::init_video() {
+        return;
+    }
+    let Some(window) = sdl::create_window(c"Rally Championship", 960, 540) else {
+        return;
+    };
+    let Some(renderer) = sdl::create_renderer(window) else {
+        return;
+    };
+    let scale = page_scale(window);
+    renderer.set_scale(scale);
+    let started = std::time::Instant::now();
+    let bar = [40.0, 140.0, 400.0, 16.0];
+    while !worker.is_finished() {
+        // Nothing is asked here: the events are taken so the system sees the program answer.
+        while sdl::poll_event().is_some() {}
+        let (stage, done, total) = *state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let white = [240, 240, 240];
+        renderer.clear([24, 28, 40]);
+        renderer.text(white, 40.0, 30.0, "Rally Championship");
+        // A dot that moves while the work goes on, even on one large file.
+        let dots = ".".repeat(1 + (started.elapsed().as_millis() / 400 % 3) as usize);
+        renderer.text(white, 40.0, 110.0, &format!("{stage}{dots}"));
+        renderer.fill([50, 56, 72], bar);
+        const MB: u64 = 1 << 20;
+        if total > 0 {
+            let part = (done.min(total) as f32 / total as f32) * bar[2];
+            renderer.fill([60, 80, 140], [bar[0], bar[1], part, bar[3]]);
+            renderer.text(
+                white,
+                40.0,
+                166.0,
+                &format!(
+                    "{} of {} MB ({}%)",
+                    done / MB,
+                    total / MB,
+                    done.min(total) * 100 / total
+                ),
+            );
+        } else {
+            renderer.text(white, 40.0, 166.0, &format!("{} MB", done / MB));
+        }
+        renderer.text(
+            white,
+            40.0,
+            200.0,
+            "Please wait: this takes a minute or so.",
+        );
+        renderer.present();
+        std::thread::sleep(std::time::Duration::from_millis(33));
+    }
+    sdl::destroy(window, renderer);
+}
+
+/// The pages' scale: 480 by 270 units, as large as the window allows (2 pixels a unit on the
+/// 960 x 540 window of a desktop).
+fn page_scale(window: crate::platform::ffi::sdl::Window) -> f32 {
+    window
+        .pixel_size()
+        .map_or(2.0, |(_, height)| (height as f32 / 270.0).max(1.0))
+}
+
 /// The page: where the game's data is. The path picked, dropped or None when it is closed.
 #[cfg(not(target_os = "ios"))]
 fn page(message: &str) -> Option<String> {
@@ -358,11 +472,7 @@ fn page(message: &str) -> Option<String> {
     }
     let window = sdl::create_window(c"Rally Championship", 960, 540)?;
     let renderer = sdl::create_renderer(window)?;
-    // The page is 480 by 270 units, as large as the window allows (2 pixels a unit on the
-    // 960 x 540 window of a desktop).
-    let scale = window
-        .pixel_size()
-        .map_or(2.0, |(_, height)| (height as f32 / 270.0).max(1.0));
+    let scale = page_scale(window);
     renderer.set_scale(scale);
     // The buttons in the page's units.
     let folder = [40.0, 150.0, 190.0, 30.0];

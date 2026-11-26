@@ -58,7 +58,8 @@ The program does not have to be among the CD's files. Started in a folder with n
 it opens a page that asks for the game's folder or a zip of it (pick one, or drop it on the
 window); `--game-data <folder or zip>` names it on the command line. What it finds decides
 what happens next: the CD's files start the installer, an installed game is played where it
-is ([Running and options](Running-and-options)).
+is ([Running and options](Running-and-options)). A zip is unpacked first (a page shows how
+far it is); its layout is the one [Android's zip](Android#the-zip) has.
 
 ### Where the game goes
 

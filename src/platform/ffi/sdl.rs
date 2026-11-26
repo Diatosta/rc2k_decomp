@@ -1446,9 +1446,14 @@ pub fn show_open_dialog(window: Window, folder: bool) {
 }
 
 /// What a picked `content://` address (Android's file picker) holds, copied to the file `to`
-/// through SDL's own reading of it; the length copied.
+/// through SDL's own reading of it, `progress` told the bytes copied and the length (0: not
+/// known) as it goes; the length copied.
 #[cfg(target_os = "android")]
-pub fn copy_content(uri: &str, to: &std::path::Path) -> Result<u64, String> {
+pub fn copy_content(
+    uri: &str,
+    to: &std::path::Path,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<u64, String> {
     use std::io::Write;
     let name = std::ffi::CString::new(uri).map_err(|e| e.to_string())?;
     // SAFETY: a NUL-ended name that lives over the call; null (failure) checked.
@@ -1457,6 +1462,8 @@ pub fn copy_content(uri: &str, to: &std::path::Path) -> Result<u64, String> {
         return Err(format!("{uri} cannot be opened"));
     }
     let mut out = std::fs::File::create(to).map_err(|e| format!("{}: {e}", to.display()))?;
+    // SAFETY: the stream just opened. Negative when the length is not known: 0 then.
+    let length = u64::try_from(unsafe { SDL_GetIOSize(stream) }).unwrap_or(0);
     let mut buffer = vec![0u8; 1 << 20];
     let mut total = 0u64;
     let result = loop {
@@ -1469,6 +1476,7 @@ pub fn copy_content(uri: &str, to: &std::path::Path) -> Result<u64, String> {
             break Err(format!("{}: {e}", to.display()));
         }
         total += got as u64;
+        progress(total, length);
     };
     // SAFETY: the stream opened above, closed once.
     unsafe { SDL_CloseIO(stream) };

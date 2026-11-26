@@ -38,16 +38,46 @@ The app does not install the game and has no installer: it plays a game folder k
 private storage (`files/game`), which file managers cannot reach on current Android. There are
 two ways in.
 
-**On the device, from a zip.** Make a zip of the game's folder (`files`, and `var` and
-`savedata` if you have them; the folder may be one level inside the zip) and copy it to the
-device. Started with no game data, the app shows a page with two buttons; tap "Pick a zip
-file" and choose the zip in Android's file picker. The app copies it into its storage, unpacks
-it there and goes on into the game. The game is found by `files/d/gfx/jade.bun`, at the zip's
-top or in a folder just inside it; the CD's or the download's layout works as well as an
-installed game's. The folders for the saves and the settings (`savedata` and its folders,
-`var`) are made when the game's folder has none. (Folders cannot be picked on Android, and the
-page says so.) A zip larger than 4 GB, or an encrypted one, is not read. If it fails, the second way is the one to fall
-back on.
+**On the device, from a zip.** Make a zip of the game's folder (see [The zip](#the-zip)
+below) and copy it to the device, for example into Downloads. Started with no game data, the
+app shows a page with two buttons; tap "Pick a zip file" and choose the zip in Android's file
+picker. Then:
+
+1. The app copies the zip into its own storage (`files/game/picked.zip`): Android's picker
+   gives only a stream to read, not a file.
+2. It unpacks the zip there, into `files/game`, and deletes the copy. A page shows what is
+   being done, a bar and the megabytes done; a 600 MB zip takes about half a minute.
+3. It looks for the game in `files/game` and in each folder just inside it, and plays the
+   game where it is: nothing is installed or copied further. The folders for the saves and
+   the settings (`savedata` and its folders, `var`) are made there when the zip had none.
+
+The zip on the device's own storage is not used again and can be deleted. The next start goes
+straight into the game. (Folders cannot be picked on Android, and the page says so.) If it
+fails, the second way is the one to fall back on.
+
+#### The zip
+
+The game is found by one file, `files/d/gfx/jade.bun`, which must be at the top of the zip or
+in one folder just inside it; a folder deeper than that is not looked into. Either of these
+works:
+
+```
+game.zip                      game.zip
+├── files/                    └── RC2k/              (any name)
+│   ├── d/gfx/jade.bun            ├── files/
+│   └── ...                       │   ├── d/gfx/jade.bun
+├── savedata/   (optional)        │   └── ...
+└── var/        (optional)        ├── savedata/      (optional)
+                                  └── var/           (optional)
+```
+
+- **What to zip:** the CD's or the download's files, or an installed game's folder (with its
+  `var` and `savedata`, to bring the settings and saves along). Names are found whatever their
+  case (`FILES`, `Files`).
+- **Not read:** a zip of 4 GB or more (zip64), an encrypted zip, or one compressed by another
+  way than "store" or "deflate" (the usual ones are both). A file in it over 1 GB is refused.
+- **A common mistake** is one folder too many, as in `game.zip/Rally/RC2k/files/...`: zip the
+  folder that holds `files`, or the files inside it.
 
 **From a computer, with `adb`.** This is the way the project's automated tests use. It needs a package
 made debuggable, which the released one is not (so that no other app with `adb` rights can read
