@@ -813,8 +813,17 @@ impl<T> DrawArc<T> {
     /// The `Arc`, made if it is not yet.
     fn shared(&self) -> std::cell::RefMut<'_, std::sync::Arc<T>> {
         std::cell::RefMut::map(self.arc.get().borrow_mut(), |held| {
-            held.get_or_insert_with(|| std::sync::Arc::new((self.make)()))
+            held.get_or_insert_with(|| self.make_arc())
         })
+    }
+
+    /// The record made (first use only). Out of line: a record of hundreds of KB made inline
+    /// would grow the stack frame of every `borrow` and `shared`, and the frame's stack probe
+    /// (one write per 4 KB page) would run on every call, not only the first.
+    #[cold]
+    #[inline(never)]
+    fn make_arc(&self) -> std::sync::Arc<T> {
+        std::sync::Arc::new((self.make)())
     }
 
     /// The record, read, on the game's thread outside a drawing scope.
