@@ -2,8 +2,16 @@
 
 use super::*;
 
-/// Each texture sent in a flush with where its bytes lie in the transfer buffer.
-type Placed = Vec<(TextureNote, u32)>;
+/// The lists one flush fills, kept in the `Gpu` and cleared (not made again) for the next.
+#[derive(Default)]
+pub(super) struct FlushScratch {
+    /// The textures to send with their bytes (and smaller levels).
+    uploads: Vec<(TextureNote, Vec<u8>)>,
+    /// Each batch's pipeline.
+    pipelines: Vec<Pipeline>,
+    /// Each texture sent, with where its bytes lie in the transfer buffer.
+    placed: Vec<(TextureNote, u32)>,
+}
 
 /// What one flush works on: planned first, then sent in the passes below.
 struct Flush {
@@ -33,18 +41,31 @@ impl Gpu {
         commands: &CommandList,
     ) -> Result<(), String> {
         let flush = self.plan_flush(canvas, rows, commands)?;
-        let uploads = self.stage_textures(&flush)?;
-        let (pipelines, placed) = self.fill_transfers(&flush, canvas, &uploads)?;
-        // Every handle is ours and alive; the offsets are within the buffers (the sums above);
-        // the command buffer is submitted before the end of this function.
-        let buffer = self.device.acquire_command_buffer()?;
-        self.copy_pass(&buffer, &flush, &placed);
-        self.render_passes(&buffer, &flush, &pipelines);
-        buffer.submit()?;
+        let mut scratch = std::mem::take(&mut self.scratch);
+        let drawn = self.send_and_draw(&flush, canvas, &mut scratch);
+        self.scratch = scratch;
+        drawn?;
         for &(first, last) in &flush.runs {
             mark_unwritten(&mut canvas[first * flush.stride..(last + 1) * flush.stride]);
         }
         Ok(())
+    }
+
+    /// The flush's textures staged, its buffers filled and its passes submitted.
+    fn send_and_draw(
+        &mut self,
+        flush: &Flush,
+        canvas: &[u8],
+        scratch: &mut FlushScratch,
+    ) -> Result<(), String> {
+        self.stage_textures(flush, &mut scratch.uploads)?;
+        self.fill_transfers(flush, canvas, scratch)?;
+        // Every handle is ours and alive; the offsets are within the buffers (the sums above);
+        // the command buffer is submitted before the end of this function.
+        let buffer = self.device.acquire_command_buffer()?;
+        self.copy_pass(&buffer, flush, &scratch.placed);
+        self.render_passes(&buffer, flush, &scratch.pipelines);
+        buffer.submit()
     }
 
     /// The flush's inputs gathered and the targets it needs made.
@@ -116,9 +137,14 @@ impl Gpu {
     }
 
     /// The textures the batches use that the GPU does not hold up to date, as the bytes to send
-    /// (with their smaller levels), and the room for them; a texture of another size is made.
-    fn stage_textures(&mut self, flush: &Flush) -> Result<Vec<(TextureNote, Vec<u8>)>, String> {
-        let mut uploads: Vec<(TextureNote, Vec<u8>)> = Vec::new();
+    /// (with their smaller levels) put in `uploads`, and the room for them; a texture of another
+    /// size is made.
+    fn stage_textures(
+        &mut self,
+        flush: &Flush,
+        uploads: &mut Vec<(TextureNote, Vec<u8>)>,
+    ) -> Result<(), String> {
+        uploads.clear();
         for note in &flush.batches.textures {
             let up_to_date = self
                 .textures
@@ -143,7 +169,7 @@ impl Gpu {
             flush.vertex_bytes.max(1),
             (flush.vertex_bytes as usize + upload_bytes).max(1) as u32,
         )?;
-        for (note, _) in &uploads {
+        for (note, _) in uploads.iter() {
             let fits = self
                 .textures
                 .get(&note.pixels)
@@ -168,33 +194,39 @@ impl Gpu {
                 }
             }
         }
-        Ok(uploads)
+        Ok(())
     }
 
     /// The pipelines the batches need, and the vertices, the textures' bytes and the canvas's
     /// written rows put into the transfer buffers: the pipelines (made first, as making one in
-    /// a render pass would keep `self` borrowed) and where each texture's bytes lie.
+    /// a render pass would keep `self` borrowed) and where each texture's bytes lie, in
+    /// `scratch`.
     fn fill_transfers(
         &mut self,
         flush: &Flush,
         canvas: &[u8],
-        uploads: &[(TextureNote, Vec<u8>)],
-    ) -> Result<(Vec<Pipeline>, Placed), String> {
-        let mut pipelines = Vec::with_capacity(flush.batches.batches.len());
+        scratch: &mut FlushScratch,
+    ) -> Result<(), String> {
+        let FlushScratch {
+            uploads,
+            pipelines,
+            placed,
+        } = scratch;
+        pipelines.clear();
         for batch in &flush.batches.batches {
             pipelines.push(self.pipeline(cut_key(batch.pipeline, flush.cuts))?);
         }
         let vertex_data: &[u8] = sdl_gpu::words_as_bytes(&flush.batches.vertices);
         self.fill_transfer(self.transfer, 0, vertex_data)?;
         let mut at = vertex_data.len();
-        let mut placed = Vec::with_capacity(uploads.len());
-        for (note, bytes) in uploads {
+        placed.clear();
+        for (note, bytes) in uploads.iter() {
             self.fill_transfer(self.transfer, at, bytes)?;
             placed.push((*note, at as u32));
             at += bytes.len();
         }
         let stride = flush.stride;
-        let parts: Vec<(usize, &[u8])> = flush
+        let parts: smallvec::SmallVec<[(usize, &[u8]); 4]> = flush
             .runs
             .iter()
             .map(|&(first, last)| (first * stride, &canvas[first * stride..(last + 1) * stride]))
@@ -208,7 +240,7 @@ impl Gpu {
             crate::render::CANVAS_UPLOAD_BYTES
                 .fetch_add(sent as u64, std::sync::atomic::Ordering::Relaxed);
         }
-        Ok((pipelines, placed))
+        Ok(())
     }
 
     /// The copy pass: vertices, textures (with their levels), the background, the canvas's

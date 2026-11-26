@@ -16,6 +16,15 @@ struct BatchState {
     scissored: bool,
 }
 
+/// The buffers `fill_vertex_layers` works in, kept from one flush to the next.
+#[derive(Default)]
+pub(super) struct LayerScratch {
+    /// Each batch texture's array and layer, packed.
+    places: Vec<u32>,
+    /// Each vertex's two passes' places.
+    layers: Vec<[u32; 2]>,
+}
+
 impl Default for BatchState {
     fn default() -> BatchState {
         BatchState {
@@ -277,7 +286,9 @@ impl Gpu {
     }
 
     /// The batches' vertices, second passes and layers sent to their buffers.
-    fn send_scene_vertices(&self, batches: &Batches) {
+    fn send_scene_vertices(&mut self, batches: &Batches) {
+        let mut scratch = std::mem::take(&mut self.layer_scratch);
+        self.fill_vertex_layers(batches, &mut scratch);
         let gl = &self.gl;
         gl.bind_vertex_array(self.scene_array);
         gl.bind_buffer(ARRAY_BUFFER, self.vertices);
@@ -285,7 +296,8 @@ impl Gpu {
         gl.bind_buffer(ARRAY_BUFFER, self.seconds);
         gl.buffer_data(ARRAY_BUFFER, &batches.seconds, 0x88E0);
         gl.bind_buffer(ARRAY_BUFFER, self.layers);
-        gl.buffer_data(ARRAY_BUFFER, &self.vertex_layers(batches), 0x88E0);
+        gl.buffer_data(ARRAY_BUFFER, &scratch.layers, 0x88E0);
+        self.layer_scratch = scratch;
     }
 
     /// One batch drawn: its pipeline's states, its program and values, its textures and
@@ -414,17 +426,15 @@ impl Gpu {
     }
 
     /// Each vertex's passes' arrays and layers (`unit_of`, the texture's layer), two
-    /// sixteen-bit numbers each, as the scene's attribute 7 reads them.
-    pub(super) fn vertex_layers(&self, batches: &Batches) -> Vec<[u32; 2]> {
-        let places: Vec<u32> = batches
-            .textures
-            .iter()
-            .map(|note| {
-                self.textures.get(&note.pixels).map_or(0, |t| {
-                    u32::from(unit_of((t.width, t.height))) | (t.layer as u32) << 16
-                })
+    /// sixteen-bit numbers each, as the scene's attribute 7 reads them, written into `scratch`.
+    fn fill_vertex_layers(&self, batches: &Batches, scratch: &mut LayerScratch) {
+        scratch.places.clear();
+        scratch.places.extend(batches.textures.iter().map(|note| {
+            self.textures.get(&note.pixels).map_or(0, |t| {
+                u32::from(unit_of((t.width, t.height))) | (t.layer as u32) << 16
             })
-            .collect();
+        }));
+        let places = &scratch.places;
         let place = |n: u16| {
             if n == NO_TEXTURE {
                 0
@@ -432,11 +442,13 @@ impl Gpu {
                 places.get(n as usize).copied().unwrap_or(0)
             }
         };
-        batches
-            .vertex_textures
-            .iter()
-            .map(|&[first, second]| [place(first), place(second)])
-            .collect()
+        scratch.layers.clear();
+        scratch.layers.extend(
+            batches
+                .vertex_textures
+                .iter()
+                .map(|&[first, second]| [place(first), place(second)]),
+        );
     }
 
     /// The key's states that differ from `was`'s (all of them without one).

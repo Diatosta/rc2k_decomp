@@ -164,6 +164,8 @@ pub struct Gpu {
     scene_frag: Shader,
     overlay: Pipeline,
     pipelines: HashMap<PipelineKey, Pipeline>,
+    /// The lists a flush fills, kept from one flush to the next.
+    scratch: draw::FlushScratch,
     /// By `linear as usize + 2 * clamp as usize + 4 * mips as usize`.
     samplers: [Sampler; 8],
     /// Whether textures are made with their smaller levels: set the first time a batch asks for
@@ -219,6 +221,7 @@ impl Gpu {
             scene_frag: Shader::NONE,
             overlay: Pipeline::NONE,
             pipelines: HashMap::new(),
+            scratch: draw::FlushScratch::default(),
             samplers: [Sampler::NONE; 8],
             mip_levels: false,
             nearest: Sampler::NONE,

@@ -274,6 +274,8 @@ pub struct Gpu {
     /// The arrays hold their smaller levels (from the first batch that asked for them on).
     mip_levels: bool,
     empty_array: u32,
+    /// The vertex layers' buffers, kept between flushes.
+    layer_scratch: draw::LayerScratch,
     /// The menu's wash texture (its size and number), once one has been sent.
     wash: Option<(u32, (i32, i32))>,
     scene_array: u32,
@@ -411,6 +413,7 @@ impl Gpu {
             arrays: HashMap::new(),
             mip_levels: false,
             empty_array: 0,
+            layer_scratch: draw::LayerScratch::default(),
             wash: None,
             scene_array: 0,
             samplers: [0; 8],

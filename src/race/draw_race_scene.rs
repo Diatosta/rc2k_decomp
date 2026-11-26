@@ -429,18 +429,14 @@ fn check_light_texture_slots(race: &Race, scene: &Scene) -> Result<(), Refused> 
 /// view whose HUD switch is off (`view::hud_switch_of`) has none.
 fn set_hud_flags(race: &Race, blocks: &[usize], views: u32) -> Result<(), Refused> {
     for (n, block) in blocks.iter().copied().enumerate().take(4) {
-        let bits = race.frame.cars.car(block)?.option_bits.get();
-        race.frame.panel.borrow_mut().hud_flags[n] = bits;
+        take_hud_flags(race, n, block)?;
     }
-    {
-        for n in 2..4 {
-            if (n as u32) < views {
-                let block = race.shared.view().view_number(n)?;
-                let bits = race.frame.cars.car(block)?.option_bits.get();
-                race.frame.panel.borrow_mut().hud_flags[n] = bits;
-            } else {
-                race.frame.panel.borrow_mut().hud_flags[n] = 0;
-            }
+    for n in 2..4 {
+        if (n as u32) < views {
+            let block = race.shared.view().view_number(n)?;
+            take_hud_flags(race, n, block)?;
+        } else {
+            race.frame.panel.borrow_mut().hud_flags[n] = 0;
         }
     }
     // A view whose HUD switch is off shows no HUD; a split's further parts follow a switch of the
@@ -451,6 +447,13 @@ fn set_hud_flags(race: &Race, blocks: &[usize], views: u32) -> Result<(), Refuse
             race.frame.panel.borrow_mut().hud_flags[n] = 0;
         }
     }
+    Ok(())
+}
+
+/// View `n`'s hud flags set to the option bits of the car in `block`.
+fn take_hud_flags(race: &Race, n: usize, block: usize) -> Result<(), Refused> {
+    let bits = race.frame.cars.car(block)?.option_bits.get();
+    race.frame.panel.borrow_mut().hud_flags[n] = bits;
     Ok(())
 }
 
@@ -474,29 +477,41 @@ fn assign_light_textures(race: &Race, scene: &Scene) -> Result<(), Refused> {
 
 /// Draws the race frame (see the header).
 pub fn draw_race_scene(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), Refused> {
-    let (input, system, scene) = (o.input, o.system, o.scene);
     let owners = Owners {
         race,
-        scene,
-        system,
+        scene: o.scene,
+        system: o.system,
         net: o.net,
         sound: o.sound,
-        input,
+        input: o.input,
     };
-    let frame = &race.frame;
-    // Drawn outside the views' parts: on the game's thread's part.
-    let part = o.scene.scratch.game_scratch();
-    use crate::scene::set_render_state::set_render_state;
-    use crate::sound::race_sound_tick::race_sound_tick;
     // Declared before the snapshot: the blend is in the blocks while the snapshot is taken and
     // until the drawing is over.
     let blended = crate::race::blend::Blended::new(race);
     let _cars = crate::race::frame_view::Held::take(race);
     let blocks = view_blocks(&race.shared)?;
-    check_light_texture_slots(race, scene)?;
+    check_light_texture_slots(race, o.scene)?;
     crate::drive::choose_shown_cars::choose_shown_cars_in(race, o.net)?;
-    // The split screen's further views show their own player's car; each is on.
     let views = race.shared.view().views;
+    prepare_view_state(race, o, &blocks, views)?;
+    prepare_render_state(race, o)?;
+    set_full_windows(race, o, views);
+    prepare_textures(race, o, &blended)?;
+    draw_views(owners, o, views)?;
+    finish_scene(race, o)?;
+    blended.finish(o.scene)
+}
+
+/// The views' state for the frame: the split screen's flag, the hud flags, the cars drawn
+/// counts, the light masks, the panel's flat flag and the mirror wanted.
+fn prepare_view_state(
+    race: &Race,
+    o: crate::owners::Owners<'static>,
+    blocks: &[usize; 2],
+    views: u32,
+) -> Result<(), Refused> {
+    let scene = o.scene;
+    // The split screen's further views show their own player's car; each is on.
     race.frame
         .many_views
         .store(views > 2, std::sync::atomic::Ordering::Relaxed);
@@ -504,7 +519,7 @@ pub fn draw_race_scene(race: &Race, o: crate::owners::Owners<'static>) -> Result
         // A view slot that was a mirror in an earlier race keeps its mirror flag: the players'
         // views are never mirrors, or the camera looks back from the car.
         for view in 0..views as usize {
-            o.scene
+            scene
                 .scratch
                 .main_view(view)
                 .polygon
@@ -513,13 +528,13 @@ pub fn draw_race_scene(race: &Race, o: crate::owners::Owners<'static>) -> Result
                 .view_mirrored = 0;
         }
     }
-    set_hud_flags(race, &blocks, views)?;
+    set_hud_flags(race, blocks, views)?;
     // `cars_drawn` is counted in each view's own state.
     for slot in [
-        o.scene.scratch.main_view(0),
-        o.scene.scratch.main_view(1),
-        o.scene.scratch.mirror(0),
-        o.scene.scratch.mirror(1),
+        scene.scratch.main_view(0),
+        scene.scratch.main_view(1),
+        scene.scratch.mirror(0),
+        scene.scratch.mirror(1),
     ] {
         slot.cars.borrow_mut().cars_drawn = 0;
     }
@@ -536,11 +551,19 @@ pub fn draw_race_scene(race: &Race, o: crate::owners::Owners<'static>) -> Result
         race.frame.frame_work.borrow_mut().mirror_wanted = wanted;
     }
     scene.objects.tables.borrow_mut().d3d_drawing_on = 1;
+    Ok(())
+}
+
+/// The frame's sound turn, the filters, the render states every view starts from and the clock.
+fn prepare_render_state(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), Refused> {
+    use crate::scene::set_render_state::set_render_state;
+    // Drawn outside the views' parts: on the game thread's part.
+    let part = o.scene.scratch.game_scratch();
     // The frame's one sound turn (`sound::race_turn`, when 20 ms of the scene clock have passed
-    // since the last): the clock moves only here (`restart_clock` above and in `show_frame` after
+    // since the last): the clock moves only here (`restart_clock` below and in `show_frame` after
     // the present), so it is due at most once a frame. It hears the previous frame's sound spots.
     let begun = crate::debug::timing::start();
-    race_sound_tick(frame, o)?;
+    crate::sound::race_sound_tick::race_sound_tick(&race.frame, o)?;
     crate::debug::timing::stop(crate::debug::timing::Stage::SoundTick, begun);
     // `shine` from `shine_from`: each view's from it (`race::draw_view_scene`).
     crate::scene::set_filters::set_filters(race, part);
@@ -549,28 +572,42 @@ pub fn draw_race_scene(race: &Race, o: crate::owners::Owners<'static>) -> Result
     }
     let clock_base = crate::scene::restart_clock::restart_clock(
         &race.shared,
-        crate::clock::tick_count::tick_count(&system.session.picture_clock),
+        crate::clock::tick_count::tick_count(&o.system.session.picture_clock),
     );
     race.shared.view_mut().clock_base = clock_base;
-    // The window of the whole screen: the front end's (the loading bar, the HUD, the effects) and
-    // the views' (a view's own is set again before it is drawn).
-    for window in [
-        &o.scene.scratch.front_end_polygon().window,
-        &o.scene.scratch.main_view(0).polygon.window,
-        &o.scene.scratch.main_view(1).polygon.window,
-    ] {
-        crate::race::frame_views::full_view_window(race, scene, system, window);
+    Ok(())
+}
+
+/// The window of the whole screen: the front end's (the loading bar, the HUD, the effects) and
+/// the views' (a view's own is set again before it is drawn).
+fn set_full_windows(race: &Race, o: crate::owners::Owners<'static>, views: u32) {
+    let scratch = &o.scene.scratch;
+    let windows = [
+        &scratch.front_end_polygon().window,
+        &scratch.main_view(0).polygon.window,
+        &scratch.main_view(1).polygon.window,
+    ];
+    for window in windows {
+        crate::race::frame_views::full_view_window(race, o.scene, o.system, window);
     }
-    if views > 2 {
-        for view in 2..views as usize {
-            crate::race::frame_views::full_view_window(
-                race,
-                scene,
-                system,
-                &o.scene.scratch.main_view(view).polygon.window,
-            );
-        }
+    for view in 2..views as usize {
+        crate::race::frame_views::full_view_window(
+            race,
+            o.scene,
+            o.system,
+            &scratch.main_view(view).polygon.window,
+        );
     }
+}
+
+/// The level's draw settings, the cars' parts, the maps and the textures the views draw with
+/// made ready, and the panel set up.
+fn prepare_textures(
+    race: &Race,
+    o: crate::owners::Owners<'static>,
+    blended: &crate::race::blend::Blended,
+) -> Result<(), Refused> {
+    let (scene, system) = (o.scene, o.system);
     // The level's draw distance and fog settings, once for the frame: the views and the mirrors
     // only read them.
     crate::race::frame_draw::draw_distance_settings(&race.course);
@@ -580,7 +617,7 @@ pub fn draw_race_scene(race: &Race, o: crate::owners::Owners<'static>) -> Result
     })?;
     race.frame.panel.borrow_mut().texture_changes = 0;
     crate::race::frame_views::forget_view_textures(race, scene, system, o.gfx)?;
-    crate::race::mud_frame::mud_frame(race, scene, o.gfx, o.system)?;
+    crate::race::mud_frame::mud_frame(race, scene, o.gfx, system)?;
     race.frame.frame_work.borrow_mut().kind_textures_done = 0;
     crate::scene::assign_kind_textures::assign_kind_textures(scene)?;
     assign_light_textures(race, scene)?;
@@ -589,9 +626,19 @@ pub fn draw_race_scene(race: &Race, o: crate::owners::Owners<'static>) -> Result
     if race.replay.no_place() == 0 {
         crate::race::frame_draw::set_up_panel(race)?;
     }
+    Ok(())
+}
+
+/// The views drawn: the one whole view, or the split screen's parts.
+fn draw_views(
+    owners: Owners<'_>,
+    o: crate::owners::Owners<'static>,
+    views: u32,
+) -> Result<(), Refused> {
+    let race = owners.race;
     if race.shared.view().views == 1 {
         race.shared.view_mut().drawn_view = 0;
-        draw_view(
+        return draw_view(
             owners,
             o.gfx,
             o.race.effects.get(),
@@ -599,24 +646,22 @@ pub fn draw_race_scene(race: &Race, o: crate::owners::Owners<'static>) -> Result
             0,
             0,
             true,
-        )?;
+        );
+    }
+    let side_by_side = race.shared.vars().split == 1;
+    // The views' parts of the screen: the two players' split, or for more the layout shown
+    // (`split_layout::shown_split`).
+    let split = if views > 2 {
+        crate::race::split_layout::shown_split(race, views)
     } else {
-        let side_by_side = race.shared.vars().split == 1;
-        // The views' parts of the screen: the two players' split, or for more the layout shown
-        // (`split_layout::shown_split`).
-        let split = if views > 2 {
-            crate::race::split_layout::shown_split(race, views)
-        } else {
-            rc2k_core::race::view::Split::of(2, side_by_side)
-        };
-        // A player's half of the screen. (The store's drawn view is set on the game thread only:
-        // the parts read their slot's, `ViewScratch::drawn_view`.) With `reads` (the drawing stores
-        // as the caller reads them) the view's window set; without, nothing.
-        let player = |view: u32,
-                      scratch: &ViewScratch,
-                      reads: Option<crate::scene::workers::DrawReads<'_>>| {
-            // Only the view's own scene sets its window: its mirror and its overlays only read
-            // it.
+        rc2k_core::race::view::Split::of(2, side_by_side)
+    };
+    // A player's half of the screen. (The store's drawn view is set on the game thread only: the
+    // parts read their slot's, `ViewScratch::drawn_view`.) With `reads` (the drawing stores as
+    // the caller reads them) the view's window set; without, nothing.
+    let player =
+        |view: u32, scratch: &ViewScratch, reads: Option<crate::scene::workers::DrawReads<'_>>| {
+            // Only the view's own scene sets its window: its mirror and its overlays only read it.
             let Some(reads) = reads else {
                 return;
             };
@@ -647,39 +692,45 @@ pub fn draw_race_scene(race: &Race, o: crate::owners::Owners<'static>) -> Result
                 &crate::race::vars_store::SCALE_FACTOR,
             );
         };
-        if crate::scene::workers::players_beside() {
-            draw_players_beside(
-                owners,
-                o.gfx,
-                o.race.effects.get(),
-                &o.menus.play.cheats,
-                views.clamp(2, 4) as usize,
-                &player,
-            )?;
-        } else {
-            for view in 0..views.clamp(2, 4) {
-                race.shared.view_mut().drawn_view = view;
-                player(
-                    view,
-                    o.scene.scratch.main_view(view as usize),
-                    Some(crate::scene::workers::DrawReads::on_game_thread(
-                        owners.lent(),
-                    )),
-                );
-                draw_view(
-                    owners,
-                    o.gfx,
-                    o.race.effects.get(),
-                    &o.menus.play.cheats,
-                    view as usize,
-                    view as usize,
-                    false,
-                )?;
-            }
-        }
+    if crate::scene::workers::players_beside() {
+        return draw_players_beside(
+            owners,
+            o.gfx,
+            o.race.effects.get(),
+            &o.menus.play.cheats,
+            views.clamp(2, 4) as usize,
+            &player,
+        );
     }
-    crate::race::frame_views::load_first_car(&race.shared)?;
+    for view in 0..views.clamp(2, 4) {
+        race.shared.view_mut().drawn_view = view;
+        player(
+            view,
+            o.scene.scratch.main_view(view as usize),
+            Some(crate::scene::workers::DrawReads::on_game_thread(
+                owners.lent(),
+            )),
+        );
+        draw_view(
+            owners,
+            o.gfx,
+            o.race.effects.get(),
+            &o.menus.play.cheats,
+            view as usize,
+            view as usize,
+            false,
+        )?;
+    }
+    Ok(())
+}
+
+/// What follows the views: the batches flushed, the sounds shared, the HUD, the skidmarks, the
+/// name plates and the tyre change screen.
+fn finish_scene(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), Refused> {
     use crate::race::frame_flush::flush_batch;
+    use crate::scene::set_render_state::set_render_state;
+    let part = o.scene.scratch.game_scratch();
+    crate::race::frame_views::load_first_car(&race.shared)?;
     flush_batch(o.scene, part, false);
     flush_batch(o.scene, part, true);
     crate::race::frame_draw::share_sound_spots(race, o.sound)?;
@@ -701,13 +752,13 @@ pub fn draw_race_scene(race: &Race, o: crate::owners::Owners<'static>) -> Result
     crate::race::name_plates::update_name_plates(
         crate::strings::append_string_by_id::StringOwners::of(o),
         race,
-        scene,
+        o.scene,
         o.gfx,
         o.strings,
     )?;
     crate::race::part_notices::take_asked(race);
     if race.course.replay_mode() != 2 {
-        crate::drive::tyre_change_screen::tyre_change_screen(race, input, system, scene)?;
+        crate::drive::tyre_change_screen::tyre_change_screen(race, o.input, o.system, o.scene)?;
     }
-    blended.finish(scene)
+    Ok(())
 }
