@@ -64,8 +64,10 @@ timeout 5 "${R[@]}" state || fail "game does not answer"
 step() { # name keys...
   local n=$1; shift
   sleep 1.5
-  timeout 20 "${R[@]}" shot $n >/dev/null || fail "shot $n"
-  for k in "$@"; do timeout 10 "${R[@]}" key $k 120 >/dev/null || fail "key $k"; sleep 0.4; done
+  # A quick copy (the files in the page cache) can be over, and the game ended, between two pages.
+  done_already() { [ -f "$INSTALLDIR/var/install.cfg" ]; }
+  timeout 20 "${R[@]}" shot $n >/dev/null || { done_already && return 0; fail "shot $n"; }
+  for k in "$@"; do timeout 10 "${R[@]}" key $k 120 >/dev/null || { done_already && return 0; fail "key $k"; }; sleep 0.4; done
 }
 # The pages (src/install): main page ("install" highlighted), then Return accepts each page
 # (language, folder = the default $XDG_DATA_HOME/rally-championship, marks, finish).
