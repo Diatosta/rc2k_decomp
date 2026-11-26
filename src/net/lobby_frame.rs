@@ -269,7 +269,7 @@ fn draw_chosen_stage(
 ) -> Result<(), Refused> {
     use crate::records::stages_store::TrackField;
     let net = o.net;
-    let stages = &o.system.records().stage_tables;
+    let stages = &o.system.records().stage_tables();
     let chosen = (0..net.race_slot.players())
         .map(|n| net.vars.player_block_or_end(n))
         .find(|block| block.record.state().is_host())

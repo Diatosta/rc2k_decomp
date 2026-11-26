@@ -3,8 +3,9 @@
 //! records (66 and the -1 that ends them), the twelve events' tables (seven records and a -1
 //! each), then 0xB2 bytes nothing names.
 //!
-//! The records, the pack and the tail are cells of the values they hold, by name. The lists are
-//! constants of handles (`Listed`, `StageList`, `RecordTable`, `TimesVariable`). The old
+//! The records, the pack and the tail are plain fields of the values they hold, by name, in one
+//! record (`StageTables`) that the system keeps in a cell (`system::owner::Records`). The lists
+//! are constants of handles (`Listed`, `StageList`, `RecordTable`, `TimesVariable`). The old
 //! layout's order survives as one explicit chain (`Piece::ORDER`): a read past a piece's end
 //! goes on into the next piece (a track number from the player's files, `records::trakpak_entry`;
 //! the record kind scan, `menu::next_record_kind`), each piece read as the dwords it held there
@@ -12,58 +13,57 @@
 //! addresses are kept only in the tests, as the oracle of the chain's order.
 
 use crate::errors::BadInput;
-use crate::memory::plain_buffer::PlainBuffer;
-use crate::memory::session::{PlainDword, PlainInt, Run};
 use crate::menu::champ_store::TimesVariable;
 use crate::screens::game_screen::Held;
 
 /// A record (0xA4 bytes in the options file): a stage, a service area, a rally's end or a
 /// welcome (`tag`), with its two record holders.
+#[derive(Clone, Copy)]
 pub struct Record {
     /// 0 a stage, 1 a service area, 3 or 4 a rally's end, 5 a welcome, -1 a table's end.
-    pub tag: PlainDword,
+    pub tag: u32,
     /// The track's entry in the track pack (`records::trakpak_entry`).
-    pub track: PlainDword,
+    pub track: u32,
     /// The track pack's id.
-    pub pack_id: PlainDword,
+    pub pack_id: u32,
     /// What a service area hands its step (`Var::ServiceRecordC`); 1 on a stage.
-    pub service_figure: PlainDword,
+    pub service_figure: u32,
     /// The time of day it starts at (hhmm).
-    pub hhmm: PlainDword,
+    pub hhmm: u32,
     /// A service area's time (`Var::ServiceTime`); a small number on a stage.
-    pub service_time: PlainDword,
+    pub service_time: u32,
     /// The four classes' times (`menu::calc_cpu_times`; the made-up times
     /// read the first and last, `saves::default_times`).
-    pub class_times: [PlainDword; 4],
+    pub class_times: [u32; 4],
     /// Read by no code by name (a read on through the tables reaches it).
-    pub unread_28: PlainDword,
+    pub unread_28: u32,
     /// The time trial's record holder's top speed (or figure).
-    pub time_trial_speed: PlainDword,
+    pub time_trial_speed: u32,
     /// The fastest record holder's speed (or figure, signed: `menu::bests::takes_record`).
-    pub fastest_speed: PlainDword,
+    pub fastest_speed: u32,
     /// The race's stage (`RACE_STATE.settings.stage`), the time a bonus counts from.
-    pub race_stage: PlainDword,
+    pub race_stage: u32,
     /// The stage's name string.
-    pub name: PlainDword,
+    pub name: u32,
     /// Which ten entries of a stage table are the stage's best times.
-    pub event_slot: PlainDword,
+    pub event_slot: u32,
     /// The stage's number.
-    pub number: PlainDword,
+    pub number: u32,
     /// The two points on the map its markers go at, (x, y) each
     /// (`gfx::blit_marker_pair`).
-    pub markers: [[PlainInt; 2]; 2],
+    pub markers: [[i32; 2]; 2],
     /// The fastest record holder's name (no NUL when it fills its bytes).
-    pub fastest_name: PlainBuffer<HOLDER_NAME_LEN>,
+    pub fastest_name: [u8; HOLDER_NAME_LEN],
     /// The fastest record holder's nationality.
-    pub fastest_nation: PlainDword,
+    pub fastest_nation: u32,
     /// The fastest record holder's car.
-    pub fastest_car: PlainDword,
+    pub fastest_car: u32,
     /// The time trial's record holder's name (set by `menu::keep_stage_best`).
-    pub time_trial_name: PlainBuffer<HOLDER_NAME_LEN>,
+    pub time_trial_name: [u8; HOLDER_NAME_LEN],
     /// The time trial's record holder's nationality.
-    pub time_trial_nation: PlainDword,
+    pub time_trial_nation: u32,
     /// The time trial's record holder's car.
-    pub time_trial_car: PlainDword,
+    pub time_trial_car: u32,
 }
 
 /// A record's two record holders.
@@ -96,195 +96,153 @@ pub struct HolderRow {
     pub speed: u32,
 }
 
-/// One dword of a record in the old layout's order: a cell, or four bytes of a name.
-enum RecordWord<'a> {
-    Dword(&'a PlainDword),
-    Int(&'a PlainInt),
-    Name(&'a PlainBuffer<HOLDER_NAME_LEN>, usize),
-}
-
-impl RecordWord<'_> {
-    fn get(&self) -> u32 {
-        match self {
-            RecordWord::Dword(cell) => cell.get(),
-            RecordWord::Int(cell) => cell.get() as u32,
-            RecordWord::Name(name, at) => name.get_u32(*at),
-        }
-    }
-
-    fn set(&self, value: u32) {
-        match self {
-            RecordWord::Dword(cell) => cell.set(value),
-            RecordWord::Int(cell) => cell.set(value as i32),
-            RecordWord::Name(name, at) => name.set_u32(*at, value),
-        }
-    }
-}
-
 impl Record {
     /// The dwords a record has.
     pub const WORDS: usize = 41;
 
     /// The tag.
     pub fn tag(&self) -> u32 {
-        self.tag.get()
+        self.tag
     }
 
     /// The track's entry in the track pack.
     pub fn track(&self) -> u32 {
-        self.track.get()
+        self.track
     }
 
     /// The track pack's id.
     pub fn pack_id(&self) -> u32 {
-        self.pack_id.get()
+        self.pack_id
     }
 
     /// The time of day it starts at (hhmm).
     pub fn hhmm(&self) -> u32 {
-        self.hhmm.get()
+        self.hhmm
     }
 
     /// The four classes' times.
     pub fn class_times(&self) -> [u32; 4] {
-        self.class_times.each_ref().map(PlainDword::get)
+        self.class_times
     }
 
     /// The race's stage.
     pub fn race_stage(&self) -> u32 {
-        self.race_stage.get()
+        self.race_stage
     }
 
     /// The stage's name string.
     pub fn name(&self) -> u32 {
-        self.name.get()
+        self.name
     }
 
     /// Which ten entries of a stage table are the stage's best times.
     pub fn event_slot(&self) -> u32 {
-        self.event_slot.get()
+        self.event_slot
     }
 
     /// The stage's number.
     pub fn number(&self) -> u32 {
-        self.number.get()
-    }
-
-    /// Holder `h`'s cells: nationality, car, speed and name.
-    fn holder_cells(
-        &self,
-        h: Holder,
-    ) -> (
-        &PlainDword,
-        &PlainDword,
-        &PlainDword,
-        &PlainBuffer<HOLDER_NAME_LEN>,
-    ) {
-        match h {
-            Holder::Fastest => (
-                &self.fastest_nation,
-                &self.fastest_car,
-                &self.fastest_speed,
-                &self.fastest_name,
-            ),
-            Holder::TimeTrial => (
-                &self.time_trial_nation,
-                &self.time_trial_car,
-                &self.time_trial_speed,
-                &self.time_trial_name,
-            ),
-        }
+        self.number
     }
 
     /// One of its two record holders: nationality, car and speed (or figure, signed:
     /// `menu::bests::takes_record`).
     pub fn holder(&self, h: Holder) -> HolderRow {
-        let (nation, car, speed, _) = self.holder_cells(h);
-        HolderRow {
-            nation: nation.get(),
-            car: car.get(),
-            speed: speed.get(),
+        match h {
+            Holder::Fastest => HolderRow {
+                nation: self.fastest_nation,
+                car: self.fastest_car,
+                speed: self.fastest_speed,
+            },
+            Holder::TimeTrial => HolderRow {
+                nation: self.time_trial_nation,
+                car: self.time_trial_car,
+                speed: self.time_trial_speed,
+            },
         }
     }
 
     /// A record holder's name (the bytes as kept: no NUL when it fills them).
     pub(super) fn holder_name(&self, h: Holder) -> [u8; HOLDER_NAME_LEN] {
-        let (.., name) = self.holder_cells(h);
-        std::array::from_fn(|k| name.get(k))
+        match h {
+            Holder::Fastest => self.fastest_name,
+            Holder::TimeTrial => self.time_trial_name,
+        }
     }
 
     /// Makes `row` and `name` (at most `HOLDER_NAME_LEN` bytes; written without a NUL, the
     /// bytes after it kept) its holder `h`.
-    pub fn set_holder(&self, h: Holder, row: &HolderRow, name: &[u8]) {
-        let (nation, car, speed, name_cells) = self.holder_cells(h);
-        nation.set(row.nation);
-        car.set(row.car);
-        speed.set(row.speed);
-        for (k, &b) in name.iter().enumerate() {
-            name_cells.set(k, b);
-        }
+    pub fn set_holder(&mut self, h: Holder, row: &HolderRow, name: &[u8]) {
+        let (nation, car, speed, kept) = match h {
+            Holder::Fastest => (
+                &mut self.fastest_nation,
+                &mut self.fastest_car,
+                &mut self.fastest_speed,
+                &mut self.fastest_name,
+            ),
+            Holder::TimeTrial => (
+                &mut self.time_trial_nation,
+                &mut self.time_trial_car,
+                &mut self.time_trial_speed,
+                &mut self.time_trial_name,
+            ),
+        };
+        *nation = row.nation;
+        *car = row.car;
+        *speed = row.speed;
+        kept[..name.len()].copy_from_slice(name);
     }
 
     /// The two points on the map its markers go at (`gfx::blit_marker_pair`).
     pub fn markers(&self) -> [(i32, i32); 2] {
-        self.markers.each_ref().map(|[x, y]| (x.get(), y.get()))
+        self.markers.map(|[x, y]| (x, y))
     }
 
-    /// Its dwords in the options file's order: the one place
-    /// that knows the record's byte layout.
-    fn words(&self) -> [RecordWord<'_>; Record::WORDS] {
-        use RecordWord::{Dword as D, Int as I, Name as N};
-        let [[x0, y0], [x1, y1]] = &self.markers;
-        let [t0, t1, t2, t3] = &self.class_times;
-        let (fastest, time_trial) = (&self.fastest_name, &self.time_trial_name);
-        [
-            D(&self.tag),
-            D(&self.track),
-            D(&self.pack_id),
-            D(&self.service_figure),
-            D(&self.hhmm),
-            D(&self.service_time),
-            D(t0),
-            D(t1),
-            D(t2),
-            D(t3),
-            D(&self.unread_28),
-            D(&self.time_trial_speed),
-            D(&self.fastest_speed),
-            D(&self.race_stage),
-            D(&self.name),
-            D(&self.event_slot),
-            D(&self.number),
-            I(x0),
-            I(y0),
-            I(x1),
-            I(y1),
-            N(fastest, 0),
-            N(fastest, 4),
-            N(fastest, 8),
-            N(fastest, 12),
-            N(fastest, 16),
-            N(fastest, 20),
-            N(fastest, 24),
-            N(fastest, 28),
-            D(&self.fastest_nation),
-            D(&self.fastest_car),
-            N(time_trial, 0),
-            N(time_trial, 4),
-            N(time_trial, 8),
-            N(time_trial, 12),
-            N(time_trial, 16),
-            N(time_trial, 20),
-            N(time_trial, 24),
-            N(time_trial, 28),
-            D(&self.time_trial_nation),
-            D(&self.time_trial_car),
-        ]
+    /// Its dwords in the options file's order: the one place that knows the record's byte
+    /// layout.
+    pub fn to_words(self) -> [u32; Record::WORDS] {
+        let mut v = [0; Record::WORDS];
+        let [[x0, y0], [x1, y1]] = self.markers;
+        let [t0, t1, t2, t3] = self.class_times;
+        v[..21].copy_from_slice(&[
+            self.tag,
+            self.track,
+            self.pack_id,
+            self.service_figure,
+            self.hhmm,
+            self.service_time,
+            t0,
+            t1,
+            t2,
+            t3,
+            self.unread_28,
+            self.time_trial_speed,
+            self.fastest_speed,
+            self.race_stage,
+            self.name,
+            self.event_slot,
+            self.number,
+            x0 as u32,
+            y0 as u32,
+            x1 as u32,
+            y1 as u32,
+        ]);
+        for (k, bytes) in self.fastest_name.as_chunks::<4>().0.iter().enumerate() {
+            v[21 + k] = u32::from_le_bytes(*bytes);
+        }
+        v[29] = self.fastest_nation;
+        v[30] = self.fastest_car;
+        for (k, bytes) in self.time_trial_name.as_chunks::<4>().0.iter().enumerate() {
+            v[31 + k] = u32::from_le_bytes(*bytes);
+        }
+        v[39] = self.time_trial_nation;
+        v[40] = self.time_trial_car;
+        v
     }
 
     /// Its bytes as the old layout and the options file hold them.
     fn image_bytes(&self) -> impl Iterator<Item = u8> {
-        self.words().into_iter().flat_map(|w| w.get().to_le_bytes())
+        self.to_words().into_iter().flat_map(u32::to_le_bytes)
     }
 
     /// The dword at byte `at` of the record, for callers that name a field by its offset
@@ -293,65 +251,53 @@ impl Record {
         if !at.is_multiple_of(4) {
             return Err(BadInput("a record's field off a dword"));
         }
-        self.words()
+        self.to_words()
             .get(at as usize / 4)
-            .map(RecordWord::get)
+            .copied()
             .ok_or(BadInput("a record's field past its end"))
     }
 
     /// The record of the options file's dwords `v`.
-    const fn new(v: [u32; Record::WORDS]) -> Self {
-        const fn name(v: &[u32; Record::WORDS], first: usize) -> PlainBuffer<HOLDER_NAME_LEN> {
+    pub const fn from_words(v: [u32; Record::WORDS]) -> Self {
+        const fn name(v: &[u32; Record::WORDS], first: usize) -> [u8; HOLDER_NAME_LEN] {
             let mut bytes = [0; HOLDER_NAME_LEN];
             let mut k = 0;
             while k < HOLDER_NAME_LEN {
                 bytes[k] = v[first + k / 4].to_le_bytes()[k % 4];
                 k += 1;
             }
-            PlainBuffer::new(bytes)
-        }
-        const fn d(v: &[u32; Record::WORDS], k: usize) -> PlainDword {
-            PlainDword::new(v[k])
-        }
-        const fn i(v: &[u32; Record::WORDS], k: usize) -> PlainInt {
-            PlainInt::new(v[k] as i32)
+            bytes
         }
         Self {
-            tag: d(&v, 0),
-            track: d(&v, 1),
-            pack_id: d(&v, 2),
-            service_figure: d(&v, 3),
-            hhmm: d(&v, 4),
-            service_time: d(&v, 5),
-            class_times: [d(&v, 6), d(&v, 7), d(&v, 8), d(&v, 9)],
-            unread_28: d(&v, 10),
-            time_trial_speed: d(&v, 11),
-            fastest_speed: d(&v, 12),
-            race_stage: d(&v, 13),
-            name: d(&v, 14),
-            event_slot: d(&v, 15),
-            number: d(&v, 16),
-            markers: [[i(&v, 17), i(&v, 18)], [i(&v, 19), i(&v, 20)]],
+            tag: v[0],
+            track: v[1],
+            pack_id: v[2],
+            service_figure: v[3],
+            hhmm: v[4],
+            service_time: v[5],
+            class_times: [v[6], v[7], v[8], v[9]],
+            unread_28: v[10],
+            time_trial_speed: v[11],
+            fastest_speed: v[12],
+            race_stage: v[13],
+            name: v[14],
+            event_slot: v[15],
+            number: v[16],
+            markers: [[v[17] as i32, v[18] as i32], [v[19] as i32, v[20] as i32]],
             fastest_name: name(&v, 21),
-            fastest_nation: d(&v, 29),
-            fastest_car: d(&v, 30),
+            fastest_nation: v[29],
+            fastest_car: v[30],
             time_trial_name: name(&v, 31),
-            time_trial_nation: d(&v, 39),
-            time_trial_car: d(&v, 40),
+            time_trial_nation: v[39],
+            time_trial_car: v[40],
         }
     }
-}
 
-/// A record as the old layout's 41 dwords (the options file's walk, the read on).
-impl Run for Record {
-    fn count(&self) -> usize {
-        Record::WORDS
-    }
-    fn bits(&self, i: usize) -> u32 {
-        self.words()[i].get()
-    }
-    fn set_bits(&self, i: usize, v: u32) {
-        self.words()[i].set(v);
+    /// Dword `i` of the record set to `value`.
+    pub fn set_word(&mut self, i: usize, value: u32) {
+        let mut words = self.to_words();
+        words[i] = value;
+        *self = Self::from_words(words);
     }
 }
 
@@ -361,26 +307,21 @@ pub const RECORD_LEN: u32 = 0xA4;
 const _: () = assert!(Record::WORDS * 4 == RECORD_LEN as usize);
 
 /// An event's table: seven records and the -1 that ends them.
+#[derive(Clone, Copy)]
 pub struct EventRecords {
     pub records: [Record; 7],
-    pub end: PlainDword,
+    pub end: u32,
 }
 
-/// An event's table as the old layout's dwords: the records', then the end mark.
-impl Run for EventRecords {
-    fn count(&self) -> usize {
-        self.records.count() + 1
-    }
-    fn bits(&self, i: usize) -> u32 {
+impl EventRecords {
+    /// The dwords of the table in the old layout: the records', then the end mark.
+    const WORDS: usize = 7 * Record::WORDS + 1;
+
+    /// Its dword `i`.
+    fn word(&self, i: usize) -> u32 {
         match self.records.get(i / Record::WORDS) {
-            Some(record) => record.bits(i % Record::WORDS),
-            None => self.end.get(),
-        }
-    }
-    fn set_bits(&self, i: usize, v: u32) {
-        match self.records.get(i / Record::WORDS) {
-            Some(record) => record.set_bits(i % Record::WORDS, v),
-            None => self.end.set(v),
+            Some(record) => record.to_words()[i % Record::WORDS],
+            None => self.end,
         }
     }
 }
@@ -388,36 +329,37 @@ impl Run for EventRecords {
 /// A track's entry in the track pack (0x40 bytes in the old layout; fields read from
 /// `screens::stage_panel`, `menu::calc_cpu_times`, `menu::run_event_races` and
 /// `race::single_rally`).
+#[derive(Clone, Copy)]
 pub struct TrackEntry {
     /// The track's name (a string id; also the first word `race::single_rally`
     /// checks for the pack's closing -1).
-    pub name: PlainDword,
+    pub name: u32,
     /// 0 in all 36 entries and read by no code (probably a spare word between the
     /// name and the duration).
-    pub unread_zero_04: PlainDword,
+    pub unread_zero_04: u32,
     /// The index into `MenuLists::durations`.
-    pub duration: PlainDword,
+    pub duration: u32,
     /// The stage's length.
-    pub length: PlainDword,
+    pub length: u32,
     /// The description's string id.
-    pub description: PlainDword,
+    pub description: u32,
     /// The weather.
-    pub weather: PlainDword,
+    pub weather: u32,
     /// 1 in all 36 entries and read by no code (probably a spare word after the
     /// weather).
-    pub unread_one_18: PlainDword,
+    pub unread_one_18: u32,
     /// The temperature (signed on the panel, a plain dword in the race's settings).
-    pub temperature: PlainDword,
+    pub temperature: u32,
     /// The wind.
-    pub wind: PlainDword,
+    pub wind: u32,
     /// The four surfaces.
-    pub surfaces: [PlainDword; 4],
+    pub surfaces: [u32; 4],
     /// The stage number (what `race::single_rally` looks the entry up by).
-    pub stage: PlainDword,
+    pub stage: u32,
     /// The stage's number on the panel.
-    pub number: PlainDword,
+    pub number: u32,
     /// 1 when the number's label is the singular.
-    pub number_label_one: PlainDword,
+    pub number_label_one: u32,
 }
 
 /// A field of a track's entry, by name (`records::trakpak_entry::Track::get`).
@@ -473,92 +415,76 @@ impl TrackEntry {
     /// The dwords an entry has.
     pub const WORDS: usize = 16;
 
-    fn words(&self) -> [&PlainDword; TrackEntry::WORDS] {
-        let [s0, s1, s2, s3] = &self.surfaces;
+    /// Its dwords in the file's order.
+    pub fn to_words(self) -> [u32; TrackEntry::WORDS] {
+        let [s0, s1, s2, s3] = self.surfaces;
         [
-            &self.name,
-            &self.unread_zero_04,
-            &self.duration,
-            &self.length,
-            &self.description,
-            &self.weather,
-            &self.unread_one_18,
-            &self.temperature,
-            &self.wind,
+            self.name,
+            self.unread_zero_04,
+            self.duration,
+            self.length,
+            self.description,
+            self.weather,
+            self.unread_one_18,
+            self.temperature,
+            self.wind,
             s0,
             s1,
             s2,
             s3,
-            &self.stage,
-            &self.number,
-            &self.number_label_one,
+            self.stage,
+            self.number,
+            self.number_label_one,
         ]
     }
 
     pub fn get(&self, field: TrackField) -> u32 {
-        self.words()[field.word()].get()
+        self.to_words()[field.word()]
     }
-}
 
-/// A track's entry as the old layout's 16 dwords (the read on past the pack).
-impl Run for TrackEntry {
-    fn count(&self) -> usize {
-        TrackEntry::WORDS
-    }
-    fn bits(&self, i: usize) -> u32 {
-        self.words()[i].get()
-    }
-    fn set_bits(&self, i: usize, v: u32) {
-        self.words()[i].set(v);
-    }
-}
-
-const fn track(v: [u32; 16]) -> TrackEntry {
-    TrackEntry {
-        name: PlainDword::new(v[0]),
-        unread_zero_04: PlainDword::new(v[1]),
-        duration: PlainDword::new(v[2]),
-        length: PlainDword::new(v[3]),
-        description: PlainDword::new(v[4]),
-        weather: PlainDword::new(v[5]),
-        unread_one_18: PlainDword::new(v[6]),
-        temperature: PlainDword::new(v[7]),
-        wind: PlainDword::new(v[8]),
-        surfaces: [
-            PlainDword::new(v[9]),
-            PlainDword::new(v[10]),
-            PlainDword::new(v[11]),
-            PlainDword::new(v[12]),
-        ],
-        stage: PlainDword::new(v[13]),
-        number: PlainDword::new(v[14]),
-        number_label_one: PlainDword::new(v[15]),
+    /// The entry of the file's dwords `v`.
+    const fn from_words(v: [u32; 16]) -> Self {
+        TrackEntry {
+            name: v[0],
+            unread_zero_04: v[1],
+            duration: v[2],
+            length: v[3],
+            description: v[4],
+            weather: v[5],
+            unread_one_18: v[6],
+            temperature: v[7],
+            wind: v[8],
+            surfaces: [v[9], v[10], v[11], v[12]],
+            stage: v[13],
+            number: v[14],
+            number_label_one: v[15],
+        }
     }
 }
 
 /// The track pack: the link, the pack's id, its name, the count, the entries
 /// (`records::trakpak_entry`, `race::single_rally`) and a -1.
 pub struct TrakPak {
-    pub link: PlainDword,
-    pub pack_id: PlainDword,
+    pub link: u32,
+    pub pack_id: u32,
     /// "Track Pack 1".
-    pub name: PlainBuffer<0x28>,
-    pub count: PlainDword,
+    pub name: [u8; 0x28],
+    pub count: u32,
     pub tracks: [TrackEntry; 36],
-    pub end: PlainDword,
+    pub end: u32,
 }
 
-/// The stages' tables' cells (the lists are constants: `GROUP_LISTS` and the others).
+/// The stages' tables (the lists are constants: `GROUP_LISTS` and the others).
 pub struct StageTables {
     /// The track pack.
     pub trak_pak: TrakPak,
     /// The championship's records.
     pub championship: [Record; 66],
-    pub championship_end: PlainDword,
+    pub championship_end: u32,
     /// The events' tables.
     pub events: [EventRecords; 12],
     /// Bytes nothing names.
-    pub tail: PlainBuffer<TAIL_LEN>,
+    pub tail: [u8; TAIL_LEN],
 }
 
 /// The tail's bytes.
@@ -727,17 +653,17 @@ impl Piece {
 
     fn count(self, t: &StageTables) -> usize {
         match self {
-            Piece::PackHead => 3 + t.trak_pak.name.count(),
-            Piece::Tracks => t.trak_pak.tracks.count(),
+            Piece::PackHead => 3 + t.trak_pak.name.len() / 4,
+            Piece::Tracks => t.trak_pak.tracks.len() * TrackEntry::WORDS,
             Piece::PackEnd | Piece::ChampionshipEnd => 1,
             Piece::ResultTables => RESULT_TABLES.len(),
             Piece::GroupLists => GROUP_LISTS.len(),
             Piece::GroupListA => GROUP_LIST_A.len(),
             Piece::GroupListB => GROUP_LIST_B.len(),
             Piece::LevelTables => LEVEL_TABLES.len(),
-            Piece::Championship => t.championship.count(),
-            Piece::Events => t.events.count(),
-            Piece::Tail => t.tail.count(),
+            Piece::Championship => t.championship.len() * Record::WORDS,
+            Piece::Events => t.events.len() * EventRecords::WORDS,
+            Piece::Tail => t.tail.len() / 4,
         }
     }
 
@@ -753,28 +679,39 @@ impl Piece {
         let pack = &t.trak_pak;
         match self {
             Piece::PackHead => match i {
-                0 => pack.link.get(),
-                1 => pack.pack_id.get(),
-                _ if i - 2 < pack.name.count() => pack.name.get_u32(4 * (i - 2)),
-                _ => pack.count.get(),
+                0 => pack.link,
+                1 => pack.pack_id,
+                _ if i - 2 < pack.name.len() / 4 => {
+                    let at = 4 * (i - 2);
+                    u32::from_le_bytes([
+                        pack.name[at],
+                        pack.name[at + 1],
+                        pack.name[at + 2],
+                        pack.name[at + 3],
+                    ])
+                }
+                _ => pack.count,
             },
-            Piece::Tracks => pack.tracks.bits(i),
-            Piece::PackEnd => pack.end.get(),
+            Piece::Tracks => pack.tracks[i / TrackEntry::WORDS].to_words()[i % TrackEntry::WORDS],
+            Piece::PackEnd => pack.end,
             Piece::ResultTables => RESULT_TABLES[i].image_word(),
             Piece::GroupLists => GROUP_LISTS[i].image_name(),
             Piece::GroupListA => GROUP_LIST_A[i].image_word(),
             Piece::GroupListB => GROUP_LIST_B[i].image_word(),
             Piece::LevelTables => LEVEL_TABLES[i].image_word(),
-            Piece::Championship => t.championship.bits(i),
-            Piece::ChampionshipEnd => t.championship_end.get(),
-            Piece::Events => t.events.bits(i),
-            Piece::Tail => t.tail.get_u32(4 * i),
+            Piece::Championship => t.championship[i / Record::WORDS].to_words()[i % Record::WORDS],
+            Piece::ChampionshipEnd => t.championship_end,
+            Piece::Events => t.events[i / EventRecords::WORDS].word(i % EventRecords::WORDS),
+            Piece::Tail => {
+                let at = 4 * i;
+                u32::from_le_bytes([t.tail[at], t.tail[at + 1], t.tail[at + 2], t.tail[at + 3]])
+            }
         }
     }
 
     fn byte(self, t: &StageTables, k: usize) -> u8 {
         match self {
-            Piece::Tail => t.tail.get(k),
+            Piece::Tail => t.tail[k],
             _ => self.word(t, k / 4).to_le_bytes()[k % 4],
         }
     }
@@ -832,19 +769,19 @@ impl rc2k_core::strings::bytes::Bytes for BytesOn<'_> {
 
 impl StageTables {
     pub const fn new() -> Self {
-        let mut tracks = [const { track([0; 16]) }; 36];
+        let mut tracks = [TrackEntry::from_words([0; 16]); 36];
         let mut n = 0;
         while n < 36 {
-            tracks[n] = track(TRACK_ROWS[n]);
+            tracks[n] = TrackEntry::from_words(TRACK_ROWS[n]);
             n += 1;
         }
-        let mut championship = [const { Record::new([0; Record::WORDS]) }; 66];
+        let mut championship = [Record::from_words([0; Record::WORDS]); 66];
         let mut n = 0;
         while n < 66 {
-            championship[n] = Record::new(CHAMPIONSHIP_ROWS[n]);
+            championship[n] = Record::from_words(CHAMPIONSHIP_ROWS[n]);
             n += 1;
         }
-        let mut events = [const { EventRecords::new([[0; Record::WORDS]; 7]) }; 12];
+        let mut events = [EventRecords::new([[0; Record::WORDS]; 7]); 12];
         let mut n = 0;
         while n < 12 {
             events[n] = EventRecords::new(EVENT_ROWS[n]);
@@ -852,17 +789,17 @@ impl StageTables {
         }
         StageTables {
             trak_pak: TrakPak {
-                link: PlainDword::new(0x0),
-                pack_id: PlainDword::new(0x0),
-                name: PlainBuffer::new(PACK_NAME),
-                count: PlainDword::new(0x24),
+                link: 0x0,
+                pack_id: 0x0,
+                name: PACK_NAME,
+                count: 0x24,
                 tracks,
-                end: PlainDword::new(0xffffffff),
+                end: 0xffffffff,
             },
             championship,
-            championship_end: PlainDword::new(0xffffffff),
+            championship_end: 0xffffffff,
             events,
-            tail: PlainBuffer::new(TAIL_BYTES),
+            tail: TAIL_BYTES,
         }
     }
 }
@@ -870,15 +807,15 @@ impl StageTables {
 impl EventRecords {
     /// An event's table of `rows` and the -1 that ends it.
     const fn new(rows: [[u32; Record::WORDS]; 7]) -> Self {
-        let mut records = [const { Record::new([0; Record::WORDS]) }; 7];
+        let mut records = [Record::from_words([0; Record::WORDS]); 7];
         let mut n = 0;
         while n < 7 {
-            records[n] = Record::new(rows[n]);
+            records[n] = Record::from_words(rows[n]);
             n += 1;
         }
         EventRecords {
             records,
-            end: PlainDword::new(0xffffffff),
+            end: 0xffffffff,
         }
     }
 }
@@ -1783,10 +1720,39 @@ impl RecordTable {
         }
     }
 
-    fn end(self, stages: &StageTables) -> &PlainDword {
+    fn end(self, stages: &StageTables) -> u32 {
         match self {
-            RecordTable::Championship => &stages.championship_end,
-            RecordTable::Event(k) => &stages.events[k].end,
+            RecordTable::Championship => stages.championship_end,
+            RecordTable::Event(k) => stages.events[k].end,
+        }
+    }
+
+    /// Its rows, to write.
+    pub fn rows_mut(self, stages: &mut StageTables) -> &mut [Record] {
+        match self {
+            RecordTable::Championship => &mut stages.championship,
+            RecordTable::Event(k) => &mut stages.events[k].records,
+        }
+    }
+
+    /// Its rows (without the end mark) as the options file holds them.
+    pub fn rows_bytes(self, stages: &StageTables) -> Vec<u8> {
+        self.rows(stages)
+            .iter()
+            .flat_map(Record::image_bytes)
+            .collect()
+    }
+
+    /// Its rows set from the options file's bytes.
+    pub fn set_rows_bytes(self, stages: &mut StageTables, bytes: &[u8]) {
+        for (row, at) in self
+            .rows_mut(stages)
+            .iter_mut()
+            .zip(bytes.chunks(RECORD_LEN as usize))
+        {
+            *row = Record::from_words(std::array::from_fn(|k| {
+                u32::from_le_bytes([at[4 * k], at[4 * k + 1], at[4 * k + 2], at[4 * k + 3]])
+            }));
         }
     }
 
@@ -1800,7 +1766,7 @@ impl RecordTable {
         self.rows(stages)
             .iter()
             .flat_map(Record::image_bytes)
-            .chain(self.end(stages).get().to_le_bytes())
+            .chain(self.end(stages).to_le_bytes())
             .collect()
     }
 
@@ -1840,10 +1806,18 @@ impl RecordRef {
         Held::new(text).ok_or(BadInput("a record holder's name past its room"))
     }
 
+    /// The record, to write; refused for the end mark.
+    pub fn record_mut(self, stages: &mut StageTables) -> Result<&mut Record, BadInput> {
+        self.table
+            .rows_mut(stages)
+            .get_mut(self.index)
+            .ok_or(BadInput("a table's end mark read as a record"))
+    }
+
     /// Its tag (the end mark's: -1).
     pub fn tag(self, stages: &StageTables) -> u32 {
         self.record(stages)
-            .map_or(self.table.end(stages).get(), Record::tag)
+            .map_or(self.table.end(stages), Record::tag)
     }
 
     /// Its dword at byte `at` (the end mark's tag only).
@@ -1923,7 +1897,7 @@ mod tests {
 
     #[test]
     fn holders_are_written_by_name() {
-        let record = Record::new([0x5555_5555; 41]);
+        let mut record = Record::from_words([0x5555_5555; 41]);
         let row = HolderRow {
             nation: 1,
             car: 2,
@@ -1948,7 +1922,7 @@ mod tests {
     #[test]
     fn record_fields_keep_the_old_offsets() {
         let v: [u32; 41] = std::array::from_fn(|k| 0x0101_0000 * (k as u32 + 1) + k as u32);
-        let r = Record::new(v);
+        let mut r = Record::from_words(v);
         assert_eq!(
             (r.tag(), r.track(), r.pack_id(), r.hhmm()),
             (v[0], v[1], v[2], v[4])
@@ -1958,7 +1932,7 @@ mod tests {
             (r.race_stage(), r.name(), r.event_slot(), r.number()),
             (v[13], v[14], v[15], v[16])
         );
-        assert_eq!((r.service_figure.get(), r.service_time.get()), (v[3], v[5]));
+        assert_eq!((r.service_figure, r.service_time), (v[3], v[5]));
         assert_eq!(
             r.markers(),
             [(v[17] as i32, v[18] as i32), (v[19] as i32, v[20] as i32)]
@@ -1983,8 +1957,8 @@ mod tests {
         assert_eq!(r.image_bytes().collect::<Vec<_>>(), image);
         for (k, &word) in v.iter().enumerate() {
             assert_eq!(r.word_at(4 * k as u32), Ok(word));
-            assert_eq!(r.bits(k), word);
-            r.set_bits(k, !word);
+            assert_eq!(r.to_words()[k], word);
+            r.set_word(k, !word);
             assert_eq!(r.word_at(4 * k as u32), Ok(!word));
         }
         assert!(r.word_at(0xA4).is_err() && r.word_at(2).is_err());
@@ -1993,7 +1967,7 @@ mod tests {
     #[test]
     fn records_stay_in_their_table() {
         let _g = crate::test_support::test_lock();
-        let t = &crate::test_support::own::system().records().stage_tables;
+        let t = &*crate::test_support::own::system().records().stage_tables();
         let champ = RecordTable::Championship;
         assert_eq!(champ.row(t, 66).map(|r| r.index), Ok(66), "the end mark");
         assert!(champ.row(t, 67).is_err());
@@ -2084,26 +2058,22 @@ mod chain_tests {
     /// at their old places (numbered cells, read back by name).
     #[test]
     fn a_read_on_reaches_the_fields_in_the_images_order() {
-        let t = Box::new(StageTables::new());
+        let mut t = Box::new(StageTables::new());
         let mut n = 0u32;
         let mut next = || {
             n += 1;
             0x5000_0000 + n
         };
-        for entry in &t.trak_pak.tracks {
-            for k in 0..TrackEntry::WORDS {
-                entry.set_bits(k, next());
-            }
+        for entry in &mut t.trak_pak.tracks {
+            *entry = TrackEntry::from_words(std::array::from_fn(|_| next()));
         }
-        t.trak_pak.end.set(next());
+        t.trak_pak.end = next();
         for record in t
             .championship
-            .iter()
-            .chain(t.events.iter().flat_map(|e| &e.records))
+            .iter_mut()
+            .chain(t.events.iter_mut().flat_map(|e| &mut e.records))
         {
-            for k in 0..Record::WORDS {
-                record.set_bits(k, next());
-            }
+            *record = Record::from_words(std::array::from_fn(|_| next()));
         }
         // By the old address: what each named place holds.
         let at = |address: usize| -> Option<u32> {
@@ -2121,25 +2091,28 @@ mod chain_tests {
                         2 => TrackField::Duration,
                         3 => TrackField::Length,
                         13 => TrackField::Stage,
-                        _ => return Some(t.trak_pak.tracks[d / 16].bits(d % 16)),
+                        _ => return Some(t.trak_pak.tracks[d / 16].to_words()[d % 16]),
                     })
                 }
-                a if a < lists => t.trak_pak.end.get(),
+                a if a < lists => t.trak_pak.end,
                 a if a < champ => OLD_LISTS[(a - lists) / 4],
                 a if a < 0x737FBE => {
                     let d = (a - champ) / 4;
                     t.championship[d / 41].word_at(4 * (d % 41) as u32).unwrap()
                 }
-                a if a < events => t.championship_end.get(),
+                a if a < events => t.championship_end,
                 a if a < tail => {
                     let d = (a - events) / 4;
                     let event = &t.events[d / 288];
                     match event.records.get((d % 288) / 41) {
                         Some(r) => r.word_at(4 * (d % 288 % 41) as u32).unwrap(),
-                        None => event.end.get(),
+                        None => event.end,
                     }
                 }
-                a if a + 4 <= END => t.tail.get_u32(a - tail),
+                a if a + 4 <= END => {
+                    let at = a - tail;
+                    u32::from_le_bytes(t.tail[at..at + 4].try_into().unwrap())
+                }
                 _ => return None,
             })
         };
@@ -2158,7 +2131,7 @@ mod chain_tests {
         }
         for k in [len - 2, len - 1] {
             let tail = k - (0x73B5C2 - 0x735576);
-            assert_eq!(t.byte_on(Piece::Championship, k), Some(t.tail.get(tail)));
+            assert_eq!(t.byte_on(Piece::Championship, k), Some(t.tail[tail]));
         }
         assert_eq!(t.byte_on(Piece::Championship, len), None);
     }
@@ -2170,29 +2143,27 @@ mod image_bytes_tests {
 
     fn dump(t: &StageTables) -> Vec<u8> {
         let mut out = Vec::new();
-        let mut run = |r: &dyn Run| {
-            for i in 0..r.count() {
-                out.extend(r.bits(i).to_le_bytes());
-            }
-        };
-        run(&t.trak_pak.link);
-        run(&t.trak_pak.pack_id);
-        run(&t.trak_pak.name);
-        run(&t.trak_pak.count);
+        let mut words = |w: &[u32]| out.extend(w.iter().flat_map(|w| w.to_le_bytes()));
+        words(&[t.trak_pak.link, t.trak_pak.pack_id]);
+        for chunk in t.trak_pak.name.as_chunks::<4>().0 {
+            words(&[u32::from_le_bytes(*chunk)]);
+        }
+        words(&[t.trak_pak.count]);
         for e in &t.trak_pak.tracks {
-            run(e);
+            words(&e.to_words());
         }
-        run(&t.trak_pak.end);
+        words(&[t.trak_pak.end]);
         for r in &t.championship {
-            run(r);
+            words(&r.to_words());
         }
-        run(&t.championship_end);
+        words(&[t.championship_end]);
         for e in &t.events {
-            run(e);
+            for r in &e.records {
+                words(&r.to_words());
+            }
+            words(&[e.end]);
         }
-        for i in 0..TAIL_LEN {
-            out.push(t.tail.get(i));
-        }
+        out.extend(t.tail);
         out
     }
 

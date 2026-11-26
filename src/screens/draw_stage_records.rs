@@ -38,13 +38,13 @@ pub fn selection_in(menus: &Menus, system: &System) -> Result<Option<Selection>,
     let sub: u32 = screens.event.read().stage.sub;
     let table = system
         .records()
-        .stage_tables
+        .stage_tables()
         .group_event_table(group, sub)?;
     Ok(Some(Selection {
         group,
         sub,
         table,
-        record: crate::records::stages_store::row(&system.records().stage_tables, table, index)?,
+        record: crate::records::stages_store::row(&system.records().stage_tables(), table, index)?,
     }))
 }
 
@@ -107,11 +107,13 @@ pub(super) fn draw_records_rows(
         };
         // The stage record is the game's.
         let held = record
-            .record(&system.records().stage_tables)?
+            .record(&system.records().stage_tables())?
             .holder(rows.holder);
         let top = Holder {
             nation: held.nation,
-            name: HeldText::Held(record.holder_text(&system.records().stage_tables, rows.holder)?),
+            name: HeldText::Held(
+                record.holder_text(&system.records().stage_tables(), rows.holder)?,
+            ),
             car: held.car,
             figure: held.speed,
         };

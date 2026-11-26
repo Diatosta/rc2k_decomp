@@ -28,11 +28,16 @@ pub(super) fn event_stage(
     screens: &Screens,
     system: &System,
 ) -> Result<(RecordRef, u32), crate::errors::BadInput> {
-    let table = system.records().stage_tables.championship();
+    let table = system.records().stage_tables().championship();
     let section: u32 = screens.event.read().section;
     let index: u32 = screens.event.read().stage_in_section;
     Ok((
-        find_record_in(&system.records().stage_tables, table, index as i32, section)?,
+        find_record_in(
+            &system.records().stage_tables(),
+            table,
+            index as i32,
+            section,
+        )?,
         section,
     ))
 }
@@ -45,13 +50,13 @@ pub(super) fn event_title(
     event: &EventState,
     system: &System,
 ) -> Result<u32, crate::errors::BadInput> {
-    let table = system.records().stage_tables.championship();
+    let table = system.records().stage_tables().championship();
     let section: u32 = event.read().section;
-    let first = find_record_in(&system.records().stage_tables, table, 0, section)?;
+    let first = find_record_in(&system.records().stage_tables(), table, 0, section)?;
     if champ.read().event_mode == 0x13 {
         section_title(lists, section)
     } else {
-        Ok(first.record(&system.records().stage_tables)?.name())
+        Ok(first.record(&system.records().stage_tables())?.name())
     }
 }
 

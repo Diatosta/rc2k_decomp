@@ -116,13 +116,17 @@ pub(super) fn draw_stage_body_in(
     // The logic is in `rc2k_core::screens::stage_panel::body`.
     use rc2k_core::screens::stage_panel::{Entry, Font};
     // The two markers on the map.
-    for call in marker_calls(gfx, menus, record.record(&o.system.records().stage_tables)?) {
+    for call in marker_calls(
+        gfx,
+        menus,
+        record.record(&o.system.records().stage_tables())?,
+    ) {
         canvas.blit_glyph(call)?;
     }
     let entry = || -> Result<Entry, Refused> {
         // By name: past the pack's 36 entries the number reads on into what follows it
         // (`trakpak_entry::Track::get`), and every field here may be reached so.
-        let stages = &o.system.records().stage_tables;
+        let stages = &o.system.records().stage_tables();
         let track = track_of(stages, record)?;
         let fault = crate::errors::Fault::default();
         let f = |field: TrackField| fault.ok(track.get(stages, field));
@@ -156,7 +160,7 @@ pub(super) fn draw_stage_body_in(
     let mut screen = PanelScreen::new(canvas, o);
     rc2k_core::screens::stage_panel::body(
         &mut screen,
-        record.record(&o.system.records().stage_tables)?.hhmm(),
+        record.record(&o.system.records().stage_tables())?.hhmm(),
         &entry,
         units(o.strings),
         heading,
@@ -198,7 +202,9 @@ pub(super) fn draw_records_from(
 ) -> Result<bool, Refused> {
     let best = best_of(
         table,
-        record.record(&system.records().stage_tables)?.event_slot(),
+        record
+            .record(&system.records().stage_tables())?
+            .event_slot(),
     )?;
     draw_stage_records(o, system, &best, canvas)
 }

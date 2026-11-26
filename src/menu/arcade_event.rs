@@ -157,13 +157,12 @@ impl arcade::Arcade for Game<'_> {
             Step::ResultsLoop => self.screen(ScreenId::ArcadeResults)?,
             Step::KeepStageBest => {
                 // The stage's record in the level's table.
-                let stages = &self.owners.system.records().stage_tables;
-                let level = stages.level_table(play.arcade.read().level)?;
-                a::keep_arcade_stage_best(
-                    menus,
-                    stages,
-                    level.row(stages, play.arcade.read().stage)?,
-                )?;
+                let record = {
+                    let stages = self.owners.system.records().stage_tables();
+                    let level = stages.level_table(play.arcade.read().level)?;
+                    level.row(&stages, play.arcade.read().stage)?
+                };
+                a::keep_arcade_stage_best(menus, self.owners.system, record)?;
             }
             Step::CheckStageTime => a::check_arcade_stage_time(menus, self.owners.system, tables)?,
             Step::ClearTimeMarks => a::clear_arcade_time_marks(play, self.owners.system, tables)?,

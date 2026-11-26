@@ -17,7 +17,7 @@ use crate::system::owner::System;
 
 /// The record tables that get made-up records: the championship's and the twelve events'.
 fn record_tables(system: &System) -> [crate::records::stages_store::RecordTable; 13] {
-    let t = &system.records().stage_tables;
+    let t = &system.records().stage_tables();
     let mut all = [t.championship(); 13];
     for (n, k) in [5, 4, 3, 2, 1, 0, 6, 7, 8, 9, 10, 11]
         .into_iter()
@@ -60,8 +60,8 @@ pub(super) fn set_up_front_end(o: crate::owners::Owners<'static>) -> Result<(), 
     allocate_best_times::allocate_best_times(
         best_times,
         &saves.best_tables,
-        &system.records().stage_tables,
-        system.records().stage_tables.championship(),
+        &system.records().stage_tables(),
+        system.records().stage_tables().championship(),
     )?;
     // Every table is typed now (`saves::best_times`): none is copied; the summary's
     // variable says it is there, for the race's rivals.
@@ -119,7 +119,7 @@ pub(super) fn set_up_front_end(o: crate::owners::Owners<'static>) -> Result<(), 
                 crate::strings::append_string_by_id::StringOwners::of(o),
                 menus,
                 &o.race.shared.random,
-                &system.records().stage_tables,
+                &mut system.records().stage_tables_mut(),
                 table,
             )?;
         }

@@ -273,7 +273,7 @@ pub struct StageTimes {
 
 fn champ_records(menus: &Menus, system: &System) -> Result<RecordTable, BadInput> {
     let screens = &menus.screens;
-    system.records().stage_tables.group_event_table(
+    system.records().stage_tables().group_event_table(
         screens.event.read().stage.group,
         screens.event.read().stage.sub,
     )
@@ -293,7 +293,7 @@ fn champ_table<'t>(
 fn rally_records(menus: &Menus, system: &System) -> Result<RecordTable, BadInput> {
     system
         .records()
-        .stage_tables
+        .stage_tables()
         .level_table(menus.play.arcade.read().level)
 }
 
@@ -329,8 +329,8 @@ pub(super) fn draw_times_heading(
     // The logic is in `rc2k_core::screens::best_scores::heading`.
     {
         let base = (p.records)(menus, system)?;
-        let id = base.title(&system.records().stage_tables)?;
-        let record = base.row(&system.records().stage_tables, (p.record)(menus))?;
+        let id = base.title(&system.records().stage_tables())?;
+        let record = base.row(&system.records().stage_tables(), (p.record)(menus))?;
         let line = || -> Result<Vec<u8>, Refused> {
             stage_line_without_nul(
                 crate::strings::append_string_by_id::StringOwners::of(o),
@@ -376,8 +376,8 @@ pub fn draw_stage_times(
     }
     draw_times_heading(o, system, p, canvas)?;
     let group = base
-        .row(&system.records().stage_tables, (p.record)(menus))?
-        .record(&system.records().stage_tables)?
+        .row(&system.records().stage_tables(), (p.record)(menus))?
+        .record(&system.records().stage_tables())?
         .event_slot();
     let keep = if p.rally { Keep::Below4 } else { Keep::Nothing };
     draw_time_rows(o, table, group as usize, keep, canvas)?;
@@ -444,8 +444,8 @@ pub fn record_at(
     index: u32,
 ) -> Result<RecordRef, crate::errors::BadInput> {
     crate::records::find_record::find_record_in(
-        &system.records().stage_tables,
-        system.records().stage_tables.championship(),
+        &system.records().stage_tables(),
+        system.records().stage_tables().championship(),
         index as i32,
         menus.screens.event.read().section,
     )
@@ -457,8 +457,8 @@ pub(super) fn section_there(
     system: &System,
 ) -> Result<bool, crate::errors::BadInput> {
     crate::records::find_record::has_section(
-        &system.records().stage_tables,
-        system.records().stage_tables.championship(),
+        &system.records().stage_tables(),
+        system.records().stage_tables().championship(),
         menus.screens.event.read().section,
         0x400,
     )
@@ -486,7 +486,7 @@ pub fn draw_record_heading(
                 menus.screens.event.read().section,
             )?
         } else {
-            first.record(&system.records().stage_tables)?.name()
+            first.record(&system.records().stage_tables())?.name()
         };
         let record = record_at(menus, system, menus.screens.event.read().stage_in_section)?;
         let line = || -> Result<Vec<u8>, Refused> {
@@ -517,11 +517,13 @@ pub fn draw_record_times(
     let record = record_at(menus, system, menus.screens.event.read().stage_in_section)?;
     // The record's fields are read at once (nothing drawn in between writes them).
     let fastest = record
-        .record(&system.records().stage_tables)?
+        .record(&system.records().stage_tables())?
         .holder(Holder::Fastest);
     let (top_speed, times_at, nation, car) = (
         fastest.speed,
-        record.record(&system.records().stage_tables)?.event_slot(),
+        record
+            .record(&system.records().stage_tables())?
+            .event_slot(),
         fastest.nation,
         fastest.car,
     );
@@ -536,7 +538,7 @@ pub fn draw_record_times(
     rc2k_core::screens::best_scores::fastest(
         &mut ScoresScreen::new(canvas, o),
         nation,
-        HeldText::Held(record.holder_text(&system.records().stage_tables, Holder::Fastest)?),
+        HeldText::Held(record.holder_text(&system.records().stage_tables(), Holder::Fastest)?),
         car,
         &speed,
     )

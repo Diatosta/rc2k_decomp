@@ -7,10 +7,10 @@
 
 use crate::errors::{BadInput, Refused};
 use crate::memory::plain_buffer::PlainBuffer;
-use crate::memory::session::{DwordLike, PlayerSlot, Run};
+use crate::memory::session::{DwordLike, PlayerSlot};
 use crate::menu::player::Player;
 use crate::owners::Owners;
-use crate::records::stages_store::{RECORD_LEN, Record};
+use crate::records::stages_store::{RECORD_LEN, RecordTable};
 use rc2k_core::options::Options;
 use std::sync::atomic::Ordering::Relaxed;
 
@@ -172,15 +172,11 @@ pub(crate) enum Field<'a> {
     },
     /// A player's record.
     Player(&'a dyn PlayerSlot),
-    /// Records of the stage tables.
-    Records(&'a [Record]),
 }
 
 /// Where a field's values go to, or come from: the file's bytes, in order.
 trait Move {
     fn dword(&mut self, field: &dyn DwordLike) -> Result<(), BadInput>;
-    /// The dwords of a run (a record), each in turn.
-    fn words(&mut self, run: &dyn Run) -> Result<(), BadInput>;
     /// A dword of a plain store.
     fn value(&mut self, get: &dyn Fn() -> u32, set: &dyn Fn(u32)) -> Result<(), BadInput>;
     fn bytes(
@@ -203,13 +199,6 @@ impl Move for Put {
 
     fn value(&mut self, get: &dyn Fn() -> u32, _: &dyn Fn(u32)) -> Result<(), BadInput> {
         self.0.extend_from_slice(&get().to_le_bytes());
-        Ok(())
-    }
-
-    fn words(&mut self, run: &dyn Run) -> Result<(), BadInput> {
-        for i in 0..run.count() {
-            self.0.extend_from_slice(&run.bits(i).to_le_bytes());
-        }
         Ok(())
     }
 
@@ -261,13 +250,6 @@ impl Move for Take<'_> {
         Ok(())
     }
 
-    fn words(&mut self, run: &dyn Run) -> Result<(), BadInput> {
-        for i in 0..run.count() {
-            run.set_bits(i, Take::dword(self)?);
-        }
-        Ok(())
-    }
-
     fn bytes(
         &mut self,
         len: usize,
@@ -288,6 +270,19 @@ impl Move for Take<'_> {
     }
 }
 
+/// A table's records as a field: their dwords in the options file's bytes (without the table's
+/// end mark).
+fn records_field(system: &crate::system::owner::System, table: RecordTable) -> Field<'_> {
+    let rows = table.rows(&system.records().stage_tables()).len();
+    Field::Bytes {
+        len: rows * RECORD_LEN as usize,
+        get: Box::new(move || table.rows_bytes(&system.records().stage_tables())),
+        set: Box::new(move |bytes| {
+            table.set_rows_bytes(&mut system.records().stage_tables_mut(), bytes);
+        }),
+    }
+}
+
 /// Rally `n`'s best times as a field: the table's twenty entries in the file's bytes.
 fn rally_field(saves: &crate::saves::owner::Saves, n: usize) -> Field<'_> {
     Field::Bytes {
@@ -304,7 +299,6 @@ impl Field<'_> {
             Self::Dword(_) | Self::Value { .. } => 4,
             Self::Bytes { len, .. } => *len,
             Self::Player(_) => size_of::<Player>(),
-            Self::Records(records) => records.len() * RECORD_LEN as usize,
         }
     }
 
@@ -314,7 +308,6 @@ impl Field<'_> {
             Self::Value { get, set } => m.value(get, set),
             Self::Bytes { len, get, set } => m.bytes(*len, get, set),
             Self::Player(player) => m.player(*player),
-            Self::Records(records) => records.iter().try_for_each(|record| m.words(record)),
         }
     }
 
@@ -344,7 +337,6 @@ fn pieces_of(o: Owners<'static>) -> [Field<'static>; 69] {
 
     let work = &menus.options;
     let numbers = &menus.cars.numbers;
-    let tables = &system.records().stage_tables;
     let names = |n: usize| Field::Bytes {
         len: 0x20,
         get: Box::new(move || menus.play.slots.names.player_names.read()[0x20 * n..][..0x20].to_vec()),
@@ -441,19 +433,19 @@ fn pieces_of(o: Owners<'static>) -> [Field<'static>; 69] {
             get: Box::new(|| numbers.second_bytes()),
             set: Box::new(|bytes| numbers.set_second(bytes)),
         },
-        Field::Records(&tables.championship),              // the championship's records
-        Field::Records(&tables.events[5].records),          // the events' record tables, in the file's order
-        Field::Records(&tables.events[4].records),
-        Field::Records(&tables.events[3].records),
-        Field::Records(&tables.events[2].records),
-        Field::Records(&tables.events[1].records),
-        Field::Records(&tables.events[0].records),
-        Field::Records(&tables.events[6].records),
-        Field::Records(&tables.events[7].records),
-        Field::Records(&tables.events[8].records),
-        Field::Records(&tables.events[9].records),
-        Field::Records(&tables.events[10].records),
-        Field::Records(&tables.events[11].records),
+        records_field(system, RecordTable::Championship),              // the championship's records
+        records_field(system, RecordTable::Event(5)),          // the events' record tables, in the file's order
+        records_field(system, RecordTable::Event(4)),
+        records_field(system, RecordTable::Event(3)),
+        records_field(system, RecordTable::Event(2)),
+        records_field(system, RecordTable::Event(1)),
+        records_field(system, RecordTable::Event(0)),
+        records_field(system, RecordTable::Event(6)),
+        records_field(system, RecordTable::Event(7)),
+        records_field(system, RecordTable::Event(8)),
+        records_field(system, RecordTable::Event(9)),
+        records_field(system, RecordTable::Event(10)),
+        records_field(system, RecordTable::Event(11)),
         rally_field(saves, 0),                  // the six rallies' best times
         rally_field(saves, 1),
         rally_field(saves, 2),

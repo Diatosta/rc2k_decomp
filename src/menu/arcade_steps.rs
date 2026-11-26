@@ -39,7 +39,7 @@ fn stage_record(play: &Play, system: &System) -> Result<RecordRef, Refused> {
     if level > 5 || stage > 6 {
         return Err(BadInput("an arcade level past 5 or stage past 6").into());
     }
-    let stages = &system.records().stage_tables;
+    let stages = &system.records().stage_tables();
     Ok(crate::records::stages_store::row(
         stages,
         stages.level_table(level)?,
@@ -56,7 +56,7 @@ fn with_course_times<R>(
     f: impl FnOnce(&mut rc2k_core::saves::entries::Times) -> R,
 ) -> Result<R, Refused> {
     let course = stage_record(play, system)?
-        .record(&system.records().stage_tables)?
+        .record(&system.records().stage_tables())?
         .event_slot() as usize;
     Ok(tables
         .course_times
@@ -92,16 +92,20 @@ fn current(menus: &Menus) -> Result<(u32, crate::menu::standings::PlayerCell<'_>
 /// `menu::keep_arcade_stage_best`; `record` is the caller's stage record.
 pub fn keep_arcade_stage_best(
     menus: &Menus,
-    stages: &crate::records::stages_store::StageTables,
+    system: &System,
     record: RecordRef,
 ) -> Result<(), Refused> {
     let (_, player) = current(menus)?;
     let figure = player.get().figure;
-    if bests::takes_record(figure, record.record(stages)?.holder(Holder::Fastest).speed) {
+    let speed = record
+        .record(&system.records().stage_tables())?
+        .holder(Holder::Fastest)
+        .speed;
+    if bests::takes_record(figure, speed) {
         name_player(&player.get())?;
         let (row, name) = crate::menu::standings::as_holder(&menus.play, &player.get())?;
         record
-            .record(stages)?
+            .record_mut(&mut system.records().stage_tables_mut())?
             .set_holder(Holder::Fastest, &row, &name);
     }
     Ok(())
@@ -167,7 +171,9 @@ pub(super) fn enter_arcade_stage_time(
     with_course_times(&menus.play, system, tables, |_| ())?;
     let (_, player) = current(menus)?;
     name_player(&player.get())?;
-    let course = record.record(&system.records().stage_tables)?.event_slot();
+    let course = record
+        .record(&system.records().stage_tables())?
+        .event_slot();
     let cheats = menus.play.cheats.read().cheats;
     let sealed = crate::menu::sealed_player_time::sealed_player_time(menus, race, course)?;
     let seal = bests::Seal { cheats, sealed };

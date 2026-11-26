@@ -109,7 +109,7 @@ pub fn stage_options_texts(o: Owners<'static>) -> Result<(), Refused> {
         menus.play.champ_view.read().shown_stage.group,
     );
     let text = &menus.text_buffers;
-    let stages = &o.system.records().stage_tables;
+    let stages = &o.system.records().stage_tables();
     stage_refuses(stages, a, b)?;
     // The logic is in `rc2k_core::screens::page_values` (the items and the caption).
     use rc2k_core::screens::page_values::{stage_options_caption, stage_options_items};
@@ -128,7 +128,7 @@ pub fn stage_options_texts(o: Owners<'static>) -> Result<(), Refused> {
         b,
         menus.play.champ_view.read().shown_stage.number,
     )?;
-    set_item(items, 3, base.title(&o.system.records().stage_tables)?)?;
+    set_item(items, 3, base.title(&o.system.records().stage_tables())?)?;
     stage_line(
         crate::strings::append_string_by_id::StringOwners::of(o),
         text,
@@ -157,7 +157,7 @@ pub fn stage_choice_texts(o: Owners<'static>) -> Result<(), Refused> {
         menus.screens.event.read().stage.sub,
     );
     let text = &menus.text_buffers;
-    let stages = &o.system.records().stage_tables;
+    let stages = &o.system.records().stage_tables();
     stage_refuses(stages, a, b)?;
     // Item 1 of the "menu" the head points to (the labels; kept as is).
     let item_1 = crate::menu::menus_store::labels_slot(
@@ -177,7 +177,7 @@ pub fn stage_choice_texts(o: Owners<'static>) -> Result<(), Refused> {
         .tables
         .menus
         .labels
-        .set_dword(item_1, base.title(&o.system.records().stage_tables)?)?;
+        .set_dword(item_1, base.title(&o.system.records().stage_tables())?)?;
     stage_line(
         crate::strings::append_string_by_id::StringOwners::of(o),
         text,

@@ -25,7 +25,9 @@ pub(super) fn enter_time_trial_best(
     stage_times(menus, system, tables)?; // a stage the tables do not give: refused
     let p = current_player(menus)?;
     let name_id = name_id_of(&p.get())?;
-    let slot = record.record(&system.records().stage_tables)?.event_slot();
+    let slot = record
+        .record(&system.records().stage_tables())?
+        .event_slot();
     let cheats = menus.play.cheats.read().cheats;
     let sealed = crate::menu::sealed_player_time::sealed_player_time(menus, race, slot)?;
     // The logic is in `rc2k_core::saves::entries::BestTime::enter`, then `rank_time_trial_best`.

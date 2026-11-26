@@ -55,13 +55,13 @@ pub fn record(
     tables: &crate::saves::best_times::BestTables,
 ) -> Result<RecordRef, BadInput> {
     current_event(screens, system, tables)?;
-    let table = system.records().stage_tables.championship();
+    let table = system.records().stage_tables().championship();
     let (section, index): (u32, u32) = (
         screens.event.read().section,
         screens.event.read().stage_in_section,
     );
     crate::records::find_record::find_record_in(
-        &system.records().stage_tables,
+        &system.records().stage_tables(),
         table,
         index as i32,
         section,
@@ -79,10 +79,10 @@ pub fn check(
 ) -> Result<(u32, usize, u32), Refused> {
     let classes = crate::menu::event_store::CLASSES;
     let count = walked(cars)?;
-    let times = rec.record(&system.records().stage_tables)?.class_times();
+    let times = rec.record(&system.records().stage_tables())?.class_times();
     let (times, _) = scaled(race, times, held_section(screens));
-    let length = crate::records::trakpak_entry::track_of(&system.records().stage_tables, rec)?
-        .length(&system.records().stage_tables)?;
+    let length = crate::records::trakpak_entry::track_of(&system.records().stage_tables(), rec)?
+        .length(&system.records().stage_tables())?;
     if length.wrapping_mul(100) == 0 {
         return Err(DIVIDE_BY_ZERO.into());
     }
@@ -117,7 +117,7 @@ pub fn calc_cpu_times(
     let (classes, count, length) = check(cars, screens, system, race, rec)?;
     crate::logfile::log_write::log_nul(&TEXTS[0], true, 1);
     for (k, t) in rec
-        .record(&system.records().stage_tables)?
+        .record(&system.records().stage_tables())?
         .class_times()
         .into_iter()
         .enumerate()
@@ -126,7 +126,7 @@ pub fn calc_cpu_times(
     }
     crate::menu::scale_stage_times::scale_stage_times(
         screens,
-        &system.records().stage_tables,
+        &system.records().stage_tables(),
         rec,
         race,
     )?;

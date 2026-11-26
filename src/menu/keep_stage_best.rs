@@ -24,7 +24,7 @@ pub fn keep_stage_best(
     if !bests::takes_record(
         figure,
         record
-            .record(&system.records().stage_tables)?
+            .record(&system.records().stage_tables())?
             .holder(Holder::TimeTrial)
             .speed,
     ) {
@@ -33,7 +33,7 @@ pub fn keep_stage_best(
     name_player(&p.get())?;
     let (row, name) = crate::menu::standings::as_holder(&menus.play, &p.get())?;
     record
-        .record(&system.records().stage_tables)?
+        .record_mut(&mut system.records().stage_tables_mut())?
         .set_holder(Holder::TimeTrial, &row, &name);
     Ok(())
 }

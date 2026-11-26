@@ -80,14 +80,24 @@ impl Work {
 }
 
 pub struct Records {
-    pub stage_tables: StageTables,
+    stage_tables: std::cell::RefCell<StageTables>,
 }
 
 impl Records {
     pub const fn new() -> Self {
         Records {
-            stage_tables: StageTables::new(),
+            stage_tables: std::cell::RefCell::new(StageTables::new()),
         }
+    }
+
+    /// The stages' tables.
+    pub fn stage_tables(&self) -> std::cell::Ref<'_, StageTables> {
+        self.stage_tables.borrow()
+    }
+
+    /// The stages' tables, to write: no other borrow may be held.
+    pub fn stage_tables_mut(&self) -> std::cell::RefMut<'_, StageTables> {
+        self.stage_tables.borrow_mut()
     }
 }
 

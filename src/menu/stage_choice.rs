@@ -27,7 +27,7 @@ pub(super) fn draw_stage_map(o: Owners<'static>) -> Result<(), Refused> {
     use crate::gfx::convert_picture::convert_picture_now_in;
     use crate::gfx::load_picture_with_overlay::load_picture_with_overlay_in;
     use crate::gfx::picture_as_surface::picture_as_surface;
-    let stages = &system.records().stage_tables;
+    let stages = &system.records().stage_tables();
     let mode: u32 = menus.play.champ_view.read().stage_mode;
     let record = match mode {
         2 => {

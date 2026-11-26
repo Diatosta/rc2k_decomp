@@ -235,13 +235,13 @@ pub(super) fn current_event(
     system: &System,
     tables: &BestTables,
 ) -> Result<usize, BadInput> {
-    let table = system.records().stage_tables.championship();
+    let table = system.records().stage_tables().championship();
     let section: u32 = screens.event.read().section;
     let index: u32 = screens.event.read().stage_in_section;
     if section >= 64
         || index >= 64
         || !crate::records::find_record::has_section(
-            &system.records().stage_tables,
+            &system.records().stage_tables(),
             table,
             section,
             600,
@@ -250,12 +250,14 @@ pub(super) fn current_event(
         return Err(BadInput("a record past the table"));
     }
     let record = crate::records::find_record::find_record_in(
-        &system.records().stage_tables,
+        &system.records().stage_tables(),
         table,
         index as i32,
         section,
     )?;
-    let event = record.record(&system.records().stage_tables)?.event_slot() as usize;
+    let event = record
+        .record(&system.records().stage_tables())?
+        .event_slot() as usize;
     if !tables.stage_times.with(|t| event < t.stages.len())? {
         return Err(BadInput("an event past the stages' best times"));
     }

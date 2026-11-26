@@ -532,7 +532,7 @@ fn find_stage(o: Owners<'static>, launch: &Launch) -> Result<Place, Refused> {
         .stage
         .as_ref()
         .ok_or(BadInput("a launch of a stage choice without a stage"))?;
-    let stages = &o.system.records().stage_tables;
+    let stages = &o.system.records().stage_tables();
     let group = match &launch.stage_set {
         None => 0,
         Some(choice) => {
@@ -676,7 +676,7 @@ impl GameAnswers<'_> {
             .stage
             .ok_or(BadInput("a stage answered with none chosen"))?;
         let (menus, system) = (self.o.menus, self.o.system);
-        let stages = &system.records().stage_tables;
+        let stages = &system.records().stage_tables();
         {
             let mut event = menus.screens.event.write();
             event.stage.group = place.group;

@@ -220,7 +220,7 @@ impl flow::Game for Game<'_> {
             Place::Record(offset) => self.fault.ok(self
                 .record
                 .ok_or(BadInput("a record field read before a record was found"))
-                .and_then(|r| r.word_at(&self.owners.system.records().stage_tables, offset))),
+                .and_then(|r| r.word_at(&self.owners.system.records().stage_tables(), offset))),
         }
     }
 
@@ -291,7 +291,7 @@ impl flow::Game for Game<'_> {
             C::A8Welcome => m::a8_welcome::a8_welcome(self.owners)?,
             C::FindRecord { section, index } => {
                 use crate::records::find_record::{find_record_in, has_section};
-                let stages = &self.owners.system.records().stage_tables;
+                let stages = &self.owners.system.records().stage_tables();
                 let table = stages.championship();
                 // A section past the table's end is refused.
                 if !has_section(stages, table, section, 600)? {

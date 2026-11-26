@@ -30,7 +30,7 @@ pub fn draw_itinerary(
         if !section_there(menus, system)? {
             return Err(crate::errors::BadInput("a section past the record table").into());
         }
-        let stages = &system.records().stage_tables;
+        let stages = &system.records().stage_tables();
         let first = record_at(menus, system, 0)?;
         let heading = if menus.play.champ_view.read().event_mode == 0x13 {
             crate::screens::stage_panel::section_title(

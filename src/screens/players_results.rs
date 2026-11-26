@@ -131,7 +131,7 @@ pub fn draw_players_results(
             base,
             stage,
             speeds,
-        } = prepare(o, menus, results, layout, &system.records().stage_tables)?;
+        } = prepare(o, menus, results, layout, &system.records().stage_tables())?;
         let mut rows = Vec::new();
         for (row, (p, speed)) in players.iter().zip(speeds).enumerate() {
             rows.push(Row {
@@ -150,7 +150,7 @@ pub fn draw_players_results(
             });
         }
         let page = Page {
-            section: base.title(&system.records().stage_tables)?,
+            section: base.title(&system.records().stage_tables())?,
             stage,
             units_set: crate::strings::units::units(o.strings) != 0,
             show_hours: crate::strings::append_time::show_hours(o.strings),

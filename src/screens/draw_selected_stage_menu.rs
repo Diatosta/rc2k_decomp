@@ -24,7 +24,7 @@ pub(super) fn menu_titles(
     };
     Ok(Some((
         group_title(sel.group)?,
-        sel.table.title(&system.records().stage_tables)?,
+        sel.table.title(&system.records().stage_tables())?,
     )))
 }
 

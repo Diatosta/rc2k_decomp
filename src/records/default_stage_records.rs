@@ -41,7 +41,7 @@ pub fn default_stage_records(
     so: crate::strings::append_string_by_id::StringOwners<'_>,
     menus: &Menus,
     random: &Randoms,
-    stages: &StageTables,
+    stages: &mut StageTables,
     table: RecordTable,
 ) -> Result<(), Refused> {
     if table
@@ -66,9 +66,10 @@ pub fn default_stage_records(
         if both.iter().any(|(_, name)| name.len() > HOLDER_NAME_LEN) {
             return Err(BadInput("a driver's name past a record holder's 0x20 bytes").into());
         }
-        made.push((record, both));
+        made.push((n, both));
     }
-    for (record, [(first, first_name), (time_trial, time_trial_name)]) in made {
+    for (n, [(first, first_name), (time_trial, time_trial_name)]) in made {
+        let record = &mut table.rows_mut(stages)[n];
         record.set_holder(Holder::Fastest, &first, &first_name);
         record.set_holder(Holder::TimeTrial, &time_trial, &time_trial_name);
     }

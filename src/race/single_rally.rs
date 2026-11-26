@@ -342,30 +342,34 @@ fn single_rally(
 
     // The stage's entry in the track list: the tracks, then the pack's closing -1.
     let stage = state.data().settings.stage;
-    let pack = &system.records().stage_tables.trak_pak;
-    let mut at = 0;
-    let entry = loop {
-        let entry = pack
-            .tracks
-            .get(at)
-            .ok_or(BadInput("a track past the pack"))?;
-        if entry.stage.get() == stage {
-            break entry;
-        }
-        at += 1;
-        let next_first = match pack.tracks.get(at) {
-            Some(next) => next.name.get(),
-            None => pack.end.get(),
+    let (temperature, wind) = {
+        let stages = system.records().stage_tables();
+        let pack = &stages.trak_pak;
+        let mut at = 0;
+        let entry = loop {
+            let entry = pack
+                .tracks
+                .get(at)
+                .ok_or(BadInput("a track past the pack"))?;
+            if entry.stage == stage {
+                break entry;
+            }
+            at += 1;
+            let next_first = match pack.tracks.get(at) {
+                Some(next) => next.name,
+                None => pack.end,
+            };
+            if next_first == u32::MAX {
+                return Err(UNKNOWN_TRACK.into());
+            }
         };
-        if next_first == u32::MAX {
-            return Err(UNKNOWN_TRACK.into());
-        }
+        (entry.temperature, entry.wind)
     };
     // The entry's temperature and wind into the race variables.
     {
         let mut data = state.data_mut();
-        data.settings.track_1c = entry.temperature.get();
-        data.settings.track_20 = entry.wind.get();
+        data.settings.track_1c = temperature;
+        data.settings.track_20 = wind;
         data.settings
             .set_visual_options(&menus.options.snapshot().visual());
     }
@@ -1087,25 +1091,26 @@ mod vector_tests {
         set_current(o, c.current);
         // The track list: the stage's number in its entry; -1 at the start of the entry the list
         // ends at.
-        let tracks = &o.system.records().stage_tables.trak_pak.tracks;
-        for (k, track) in tracks.iter().take(6).enumerate() {
+        let mut stages = o.system.records().stage_tables_mut();
+        let tracks = &mut stages.trak_pak.tracks;
+        for (k, track) in tracks.iter_mut().take(6).enumerate() {
             let mut id = rng.next();
             if id == c.stage {
                 id ^= 1;
             }
-            track.stage.set(id);
+            track.stage = id;
             if k > 0 {
                 let mut s = rng.next();
                 if s == u32::MAX {
                     s = 0;
                 }
-                track.name.set(s);
+                track.name = s;
             }
         }
         if c.found {
-            tracks[c.entry].stage.set(c.stage);
+            tracks[c.entry].stage = c.stage;
         } else {
-            tracks[c.entry].name.set(u32::MAX);
+            tracks[c.entry].name = u32::MAX;
         }
     }
 
@@ -1238,11 +1243,11 @@ mod vector_tests {
         let kept_tracks: Vec<(u32, u32)> = Owners::the()
             .system
             .records()
-            .stage_tables
+            .stage_tables()
             .trak_pak
             .tracks
             .iter()
-            .map(|track| (track.stage.get(), track.name.get()))
+            .map(|track| (track.stage, track.name))
             .collect();
         let kept_records = Owners::the()
             .menus
@@ -1276,10 +1281,17 @@ mod vector_tests {
             results += (places.contains(&7) && c.result == Some(u32::MAX)) as u32;
         }
         kept.restore();
-        let tracks = &Owners::the().system.records().stage_tables.trak_pak.tracks;
-        for (track, &(stage, name)) in tracks.iter().zip(&kept_tracks) {
-            track.stage.set(stage);
-            track.name.set(name);
+        for (track, &(stage, name)) in Owners::the()
+            .system
+            .records()
+            .stage_tables_mut()
+            .trak_pak
+            .tracks
+            .iter_mut()
+            .zip(&kept_tracks)
+        {
+            track.stage = stage;
+            track.name = name;
         }
         for (record, saved) in Owners::the()
             .menus

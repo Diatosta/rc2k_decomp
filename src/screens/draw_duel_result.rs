@@ -51,7 +51,7 @@ pub fn draw_duel_result(
     if p1.get().name_player().is_none() || p2.get().name_player().is_none() {
         return Err(BadInput("player 1 or 2 without a name").into());
     }
-    let (base, record) = records(screens, &system.records().stage_tables)?;
+    let (base, record) = records(screens, &system.records().stage_tables())?;
     let stage = crate::screens::page_settings::stage_line_bytes(
         crate::strings::append_string_by_id::StringOwners::of(o),
         0x482,
@@ -89,7 +89,7 @@ pub fn draw_duel_result(
     rc2k_core::screens::duel_result::duel_result(
         &mut crate::screens::game_screen::GameScreen::<_, _, crate::screens::game_screen::HeldText>::new(canvas, o),
         &players,
-        base.title(&system.records().stage_tables)?,
+        base.title(&system.records().stage_tables())?,
         &stage,
         &figures,
         crate::strings::append_time::show_hours(o.strings),

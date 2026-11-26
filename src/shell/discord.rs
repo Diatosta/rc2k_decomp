@@ -108,12 +108,12 @@ fn situation_of(o: Owners<'static>, key: &Key) -> Situation {
     let stage = o
         .system
         .records()
-        .stage_tables
+        .stage_tables()
         .trak_pak
         .tracks
         .iter()
-        .find(|track| track.stage.get() == key.stage)
-        .and_then(|track| stage_name(track.name.get()));
+        .find(|track| track.stage == key.stage)
+        .and_then(|track| stage_name(track.name));
     let car = if key.network != 0 || key.replay {
         None
     } else {

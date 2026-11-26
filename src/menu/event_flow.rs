@@ -90,10 +90,10 @@ pub fn stage_record(menus: &Menus, system: &System) -> Result<RecordRef, BadInpu
     }
     let stages = system
         .records()
-        .stage_tables
+        .stage_tables()
         .group_event_table(kind, event.read().stage.sub)?;
     crate::records::stages_store::row(
-        &system.records().stage_tables,
+        &system.records().stage_tables(),
         stages,
         event.read().stage.number,
     )
@@ -112,7 +112,9 @@ pub fn stage_times<'t>(
     } else {
         &tables.time_trial_times
     };
-    let stage = record.record(&system.records().stage_tables)?.event_slot() as usize;
+    let stage = record
+        .record(&system.records().stage_tables())?
+        .event_slot() as usize;
     if !table.with(|t| stage < t.stages.len())? {
         return Err(BadInput("a stage past its best times table"));
     }

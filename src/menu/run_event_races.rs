@@ -126,7 +126,7 @@ impl races::EventRaces for Game<'_> {
                 race.shared.state.data_mut().settings.rivals = play.champ_view.read().summary;
                 let stage = self
                     .pack
-                    .stage(&self.owners.system.records().stage_tables)?;
+                    .stage(&self.owners.system.records().stage_tables())?;
                 race.shared.state.data_mut().settings.stage = stage;
             }
             Step::Race { next } => {
@@ -201,7 +201,7 @@ pub fn run_event_races(o: Owners<'static>) -> Result<(), Refused> {
     let reset_only = { play.champ_view.read().reset_times } == 1;
     let rec = crate::menu::calc_cpu_times::record(screens, o.system, &o.saves.best_tables)?;
     crate::menu::calc_cpu_times::check(cars, screens, o.system, o.race, rec)?;
-    let pack = crate::records::trakpak_entry::track_of(&o.system.records().stage_tables, rec)?;
+    let pack = crate::records::trakpak_entry::track_of(&o.system.records().stage_tables(), rec)?;
     let mut game = Game {
         cars,
         screens,

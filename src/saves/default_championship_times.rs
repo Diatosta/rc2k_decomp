@@ -25,7 +25,7 @@ pub fn default_championship_times(
 ) -> Result<(), Refused> {
     let screens = &menus.screens;
     {
-        let tables = &system.records().stage_tables;
+        let tables = &system.records().stage_tables();
         let records_at = tables.championship();
         let stages = count_stages(tables, records_at)?;
         let count = records(tables, records_at)?;

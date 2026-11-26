@@ -80,7 +80,7 @@ pub fn draw_stage_results(o: Owners<'static>, canvas: &mut dyn Canvas) -> Result
     let menus = o.menus;
     let champ = &menus.play.champ_view;
     let menu = menus.screens.loop_flags.menu.get().ok();
-    let stages = &o.system.records().stage_tables;
+    let stages = &o.system.records().stage_tables();
     let (base, record) = records(champ, stages)?;
     let table = times_table(champ, stages, &o.saves.best_tables)?;
     let (Some(table), Some(menu)) = (table, menu) else {
@@ -90,7 +90,7 @@ pub fn draw_stage_results(o: Owners<'static>, canvas: &mut dyn Canvas) -> Result
         (champ.read().switches.records_set ^ 1) & (champ.read().switches.records_alt ^ 1);
     let fastest = if both_off == 1 {
         crate::records::find_stage_record::find_stage_record(
-            &o.system.records().stage_tables,
+            &o.system.records().stage_tables(),
             stages.championship(),
             champ.read().shown_stage.group,
             champ.read().shown_stage.number,
@@ -106,7 +106,7 @@ pub fn draw_stage_results(o: Owners<'static>, canvas: &mut dyn Canvas) -> Result
     let mut speed = crate::strings::append_speed::append_speed(
         crate::strings::append_string_by_id::StringOwners::of(o),
         fastest
-            .record(&o.system.records().stage_tables)?
+            .record(&o.system.records().stage_tables())?
             .holder(holder)
             .speed,
         true,
@@ -122,7 +122,7 @@ pub fn draw_stage_results(o: Owners<'static>, canvas: &mut dyn Canvas) -> Result
         return Err(BadInput("a stage line past its buffer").into());
     }
     let slot = record
-        .record(&o.system.records().stage_tables)?
+        .record(&o.system.records().stage_tables())?
         .event_slot() as usize;
     let ten = table
         .with(|t| t.stages.get(slot).copied())?
@@ -157,11 +157,11 @@ pub fn draw_stage_results(o: Owners<'static>, canvas: &mut dyn Canvas) -> Result
             0x19D
         },
     )?;
-    set_item(3, base.title(&o.system.records().stage_tables)?)?;
+    set_item(3, base.title(&o.system.records().stage_tables())?)?;
     menus
         .text_buffers
         .stage_result_value
-        .set(record.record(&o.system.records().stage_tables)?.track());
+        .set(record.record(&o.system.records().stage_tables())?.track());
     menus
         .text_buffers
         .stage_heading
@@ -182,11 +182,11 @@ pub fn draw_stage_results(o: Owners<'static>, canvas: &mut dyn Canvas) -> Result
         .collect();
     speed.pop();
     let held = fastest
-        .record(&o.system.records().stage_tables)?
+        .record(&o.system.records().stage_tables())?
         .holder(holder);
     let fastest = Fastest {
         nation: held.nation,
-        name: HeldText::Held(fastest.holder_text(&o.system.records().stage_tables, holder)?),
+        name: HeldText::Held(fastest.holder_text(&o.system.records().stage_tables(), holder)?),
         car: held.car,
         speed,
     };

@@ -22,9 +22,9 @@ pub(super) fn heading_text(
     label: u32,
 ) -> Result<Vec<u8>, Refused> {
     let fault = crate::errors::Fault::default();
-    let stages = &o.system.records().stage_tables;
+    let stages = &o.system.records().stage_tables();
     let name = || -> Result<u32, Refused> { Ok(track_of(stages, record)?.name(stages)?) };
-    let number = record.record(&o.system.records().stage_tables)?.number();
+    let number = record.record(&o.system.records().stage_tables())?.number();
     let line = stage_line(
         &mut |id| fault.ok(string_bytes(o, id)),
         label,
@@ -51,11 +51,11 @@ pub(super) fn draw_stage_heading(
     record: RecordRef,
     canvas: &mut dyn Canvas,
 ) -> Result<bool, Refused> {
-    let stages = &o.system.records().stage_tables;
+    let stages = &o.system.records().stage_tables();
     let name = || -> Result<u32, Refused> { Ok(track_of(stages, record)?.name(stages)?) };
     rc2k_core::screens::stage_panel::heading(
         &mut PanelScreen::new(canvas, o),
-        record.record(&o.system.records().stage_tables)?.number(),
+        record.record(&o.system.records().stage_tables())?.number(),
         &name,
     )
 }

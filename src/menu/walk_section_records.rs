@@ -24,10 +24,10 @@ fn record_at(
     system: &System,
     index: u32,
 ) -> Result<RecordRef, crate::errors::BadInput> {
-    let table = system.records().stage_tables.championship();
+    let table = system.records().stage_tables().championship();
     let section: u32 = menus.screens.event.read().section;
     crate::records::find_record::find_record_in(
-        &system.records().stage_tables,
+        &system.records().stage_tables(),
         table,
         index as i32,
         section,
@@ -49,7 +49,7 @@ fn walk(
     let fault = Fault::default();
     let walked = rc2k_core::menu::section_walk::walk(
         index,
-        |i| fault.ok(record_at(menus, system, i).map(|r| r.tag(&system.records().stage_tables))),
+        |i| fault.ok(record_at(menus, system, i).map(|r| r.tag(&system.records().stage_tables()))),
         |i| {
             crate::menu::calc_cpu_times::check(
                 &menus.cars,

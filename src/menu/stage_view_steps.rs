@@ -34,13 +34,13 @@ use rc2k_core::menu::stage_screens;
 
 /// The record `index` / `section` pick.
 fn stage_record(screens: &Screens, system: &System) -> Result<RecordRef, Refused> {
-    let table = system.records().stage_tables.championship();
+    let table = system.records().stage_tables().championship();
     let section = screens.event.read().section;
-    if !has_section(&system.records().stage_tables, table, section, 600)? {
+    if !has_section(&system.records().stage_tables(), table, section, 600)? {
         return Err(BadInput("a section past the record table").into());
     }
     Ok(find_record_in(
-        &system.records().stage_tables,
+        &system.records().stage_tables(),
         table,
         screens.event.read().stage_in_section as i32,
         section,
@@ -58,7 +58,7 @@ fn small_section(menus: &Menus) -> Result<u32, Refused> {
 }
 
 pub fn count_stage_pages(screens: &Screens, system: &System) -> Result<(), Refused> {
-    let stages = &system.records().stage_tables;
+    let stages = &system.records().stage_tables();
     let record = stage_record(screens, system)?;
     let fault = Fault::default();
     let n = rc2k_core::menu::event::stage_pages(|k| {
@@ -77,7 +77,7 @@ pub fn play_stage_speech(o: crate::owners::Owners<'static>) -> Result<(), Refuse
     if championship(&menus.play.champ_view) {
         let fault = std::cell::Cell::new(None);
         let at = stage_screens::stage_speech(
-            record.record(&system.records().stage_tables)?.track(),
+            record.record(&system.records().stage_tables())?.track(),
             |n| {
                 menus.lists.stage_speech(n as usize).unwrap_or_else(|e| {
                     fault.set(Some(e));
