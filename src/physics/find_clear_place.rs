@@ -33,7 +33,7 @@ fn try_place(
     crate::physics::crossed_edge::check(&contact.ground.probes.borrow())?;
     crate::physics::crossed_edge::steps(contact, car)?;
     crate::physics::wall_contacts::check(car)?;
-    crate::physics::wall_contacts::steps(contact, scene, car)?;
+    crate::physics::wall_contacts::steps(contact, car)?;
     { crate::physics::car_collisions::car_collisions(&c.collisions, car) }?;
     crate::physics::face_contacts_around::face_contacts_around(contact, scene, car)
 }

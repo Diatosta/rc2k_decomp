@@ -59,12 +59,12 @@ fn flat_way(from: &[u32], to: &[u32]) -> [f32; 3] {
 }
 
 /// The vector `from` made one long, through the work vector and `race::normalise_work_vector`.
-fn normalised(race: &Race, scene: &crate::scene::owner::Scene, from: &[f32]) -> [f32; 3] {
+fn normalised(race: &Race, from: &[f32]) -> [f32; 3] {
     let mut scratch = race.frame.scratch_mut();
     for k in 0..3 {
         scratch.work_vector[k] = from[k].to_bits();
     }
-    normalise_work_vector(&race.course.numbers, &mut scratch, scene);
+    normalise_work_vector(&race.course.numbers, &mut scratch);
     std::array::from_fn(|k| f32::from_bits(scratch.work_vector[k]))
 }
 
@@ -78,7 +78,7 @@ fn slot_point(slot: u32) -> Result<std::ops::Range<usize>, BadInput> {
     Ok(at..at + 4)
 }
 
-pub fn drive_computer_car(race: &Race, scene: &crate::scene::owner::Scene) -> Result<(), Refused> {
+pub fn drive_computer_car(race: &Race) -> Result<(), Refused> {
     let course = &race.course;
     let reaches = race.shared.car().run_ticks >= driver::FIRST_STEP
         && compare_full(
@@ -253,11 +253,11 @@ pub fn drive_computer_car(race: &Race, scene: &crate::scene::owner::Scene) -> Re
     w.driver_to[1] = 0;
     let flat = flat_way(&w.driver_from, &w.driver_to);
     w.driver_flat[..3].copy_from_slice(&flat);
-    let unit = normalised(race, scene, &w.driver_flat);
+    let unit = normalised(race, &w.driver_flat);
     w.driver_flat_unit[..3].copy_from_slice(&unit);
     let ahead = cross_of(&w.driver_flat_unit, &w.driver_vector);
     w.driver_ahead[..3].copy_from_slice(&ahead);
-    let ahead = normalised(race, scene, &w.driver_ahead);
+    let ahead = normalised(race, &w.driver_ahead);
     w.driver_ahead[..3].copy_from_slice(&ahead);
     let (k1, k2) = (w.driver_speed_scale, course.numbers.k65536.get());
     w.driver_step_x = mul2_to_int(w.driver_ahead[0], k1, k2) as u32;
@@ -270,7 +270,7 @@ pub fn drive_computer_car(race: &Race, scene: &crate::scene::owner::Scene) -> Re
     w.driver_points_now[here.start + 1] = 0;
     let way = flat_way(&w.driver_points_now[here], &w.driver_to);
     w.driver_way[..3].copy_from_slice(&way);
-    let unit = normalised(race, scene, &w.driver_way);
+    let unit = normalised(race, &w.driver_way);
     w.driver_way_unit[..3].copy_from_slice(&unit);
     w.driver_side[2] = x87::loaded(race.shared.car().crash_matrix.at(10));
     w.driver_side[0] = x87::negated(race.shared.car().crash_matrix.at(2));

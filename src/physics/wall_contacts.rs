@@ -44,11 +44,7 @@ fn after(c: &ContactInputs<'_>, car: &mut Car) -> Result<(), Refused> {
 
 /// The steps, not guarded (`check` before).
 // Core: `rc2k_core::physics::walls::walk`.
-pub fn steps(
-    c: &ContactInputs<'_>,
-    scene: &crate::scene::owner::Scene,
-    car: &mut Car,
-) -> Result<(), Refused> {
+pub fn steps(c: &ContactInputs<'_>, car: &mut Car) -> Result<(), Refused> {
     // The faces of the probe point looked at last: the met one's when a wall is met.
     let faces = std::cell::Cell::new(WallFaces { before: 0, now: 0 });
     let walked = walls::walk(car.probe_count, |k| {
@@ -75,7 +71,7 @@ pub fn steps(
             car.contact_point.set_at(0, car.probe_point_x[k]);
             car.contact_point.set_at(1, car.probe_point_y[k]);
             car.contact_point.set_at(2, car.probe_point_z[k]);
-            crate::physics::wall_edge_contact::steps(c, scene, faces.get(), probe, car)?;
+            crate::physics::wall_edge_contact::steps(c, faces.get(), probe, car)?;
             if let Some(hit) = rc2k_core::physics::walls::raised_hit(
                 f32::from_bits(c.contact.borrow().contact_speed_length),
                 car.contact_depth,
@@ -91,7 +87,7 @@ pub fn steps(
             car.contact_point.set_at(0, car.local_velocity.at(0));
             car.contact_point.set_at(1, car.local_velocity.at(1));
             car.contact_point.set_at(2, car.local_velocity.at(2));
-            crate::physics::wall_push_back::steps(c, scene, car)?;
+            crate::physics::wall_push_back::steps(c, car)?;
             after(c, car)
         }
     }
@@ -102,11 +98,7 @@ pub fn check(car: &Car) -> Result<(), Refused> {
     Ok(walls::check_probe_count(car.probe_count)?)
 }
 
-pub fn wall_contacts(
-    c: &ContactInputs<'_>,
-    scene: &crate::scene::owner::Scene,
-    car: &mut Car,
-) -> Result<(), Refused> {
+pub fn wall_contacts(c: &ContactInputs<'_>, car: &mut Car) -> Result<(), Refused> {
     check(car)?;
-    steps(c, scene, car)
+    steps(c, car)
 }

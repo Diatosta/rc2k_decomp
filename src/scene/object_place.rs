@@ -15,12 +15,11 @@
 //! objects and the cars each set them before the matrix and the light read them), and the front
 //! end's menu draws all go through the front end's slot (`DrawingScratch::front_end`), so what its
 //! set-ups leave (`set_up_carousel`, `prepare_menu_scene`, `set_up_lit_engine`, the main menu's
-//! loop) is what its shown car and highlighted object read. The physics' contact tests keep
-//! `ObjectWork.size` as their own (`face_contact` writes it before `object_turn_matrix` reads it);
-//! `ObjectWork.place` and `ObjectWork.light_strength` are read by none now. `angles` too: no
-//! reading of the drawing found other than the same view's last write; `ObjectWork.angles` stays
-//! the physics' own (`physics::face_contact`, `race::get_mat_crash`,
-//! `physics::object_turn_matrix`).
+//! loop) is what its shown car and highlighted object read. The physics' contact tests keep the
+//! object's size and angles as their own (`ContactWork::object_size`, `object_angles`:
+//! `face_contact` writes them before `object_turn_matrix` reads them); `ObjectWork.place` and
+//! `ObjectWork.light_strength` are read by none now. `angles` too: no reading of the drawing found
+//! other than the same view's last write.
 
 use crate::race::plain_slot::{Merge, PlainSlot, merge_run, merge_value};
 
@@ -215,8 +214,7 @@ mod tests {
     #[test]
     fn begins_as_the_stores_did() {
         let o = ObjectPlaceValues::new();
-        let work = crate::scene::object_store::ObjectWork::new();
-        assert_eq!(o.position.to_vec(), work.object_position.to_vec());
+        assert_eq!(o.position, [0, 0, 0]);
         assert_eq!(o.face_depth, 0);
         assert_eq!(o.car_switches, 0);
         assert_eq!(o.turned_place, [0, 0, 0]);

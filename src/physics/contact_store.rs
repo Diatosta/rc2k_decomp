@@ -56,6 +56,11 @@ pub struct ContactWork {
     pub face_speed: u32,
     /// The point over the scale, three floats' bits.
     pub object_point_scaled: [u32; 3],
+    /// The face's object's turns about x, y and z (`physics::face_contact` sets them,
+    /// `object_turn_matrix` reads them).
+    pub object_angles: [u32; 3],
+    /// The face's object's size, 16 for natural (`physics::face_contact`, `object_turn_matrix`).
+    pub object_size: u32,
 }
 
 impl ContactWork {
@@ -83,6 +88,8 @@ impl ContactWork {
             face_angle: 0,
             face_speed: 0,
             object_point_scaled: [0; 3],
+            object_angles: [0; 3],
+            object_size: 0,
         }
     }
 }

@@ -77,7 +77,6 @@ pub struct WallFaces {
 // Core: `rc2k_core::physics::walls::shared_edge` (the edge's heading stays x87).
 pub fn steps(
     c: &ContactInputs<'_>,
-    scene: &crate::scene::owner::Scene,
     faces: WallFaces,
     probe: u32,
     car: &mut Car,
@@ -86,7 +85,7 @@ pub fn steps(
     let wall_corners = corners(c.course, faces.before)?;
     let (shared, to, from) = walls::shared_edge(|j| wall_corners[j], face_corners);
     if !shared {
-        return crate::physics::wall_push_back::steps(c, scene, car);
+        return crate::physics::wall_push_back::steps(c, car);
     }
     // Along the edge.
     let n = probe;

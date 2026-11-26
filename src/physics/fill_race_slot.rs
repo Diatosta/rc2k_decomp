@@ -42,32 +42,22 @@ pub fn fill_race_slot(
         )
     };
     let out = rotate_point(&car.crash_matrix, [i(0), i(1), i(2)]);
-    for (k, e) in out.iter().enumerate() {
-        let n = ext_to_int(*e) as u32;
-        scene.object_work_mut().object_position[k] = n;
+    // The middle turned, whole numbers.
+    let turned = out.map(|e| ext_to_int(e) as u32);
+    for (k, n) in turned.into_iter().enumerate() {
         slot.place[k] = n.wrapping_add(car.position.bits_at(k));
     }
     slot.car_word = car.probe_point_face[4];
     slot.age = car.step_clock;
     slot.matrix = car.crash_matrix;
-    slot.motion[0] = int_mul_add(
-        scene.object_work().object_position[0] as i32,
-        k,
-        car.velocity.bits_at(0),
-        None,
-    );
+    slot.motion[0] = int_mul_add(turned[0] as i32, k, car.velocity.bits_at(0), None);
     slot.motion[1] = int_mul_add(
-        scene.object_work().object_position[1] as i32,
+        turned[1] as i32,
         k,
         car.velocity.bits_at(1),
         Some(numbers.two.bits()),
     );
-    slot.motion[2] = int_mul_add(
-        scene.object_work().object_position[2] as i32,
-        k,
-        car.velocity.bits_at(2),
-        None,
-    );
+    slot.motion[2] = int_mul_add(turned[2] as i32, k, car.velocity.bits_at(2), None);
     for (k, spin) in slot.spin.iter_mut().enumerate() {
         *spin = car.spin.at(k);
     }

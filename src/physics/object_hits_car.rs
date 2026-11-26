@@ -33,7 +33,6 @@ pub fn object_hits_car(
             c.shared.buffers.engine_tables(),
             c.contact,
             c.sound.matrices,
-            scene,
         )
     }?;
     let count = objects.slots.borrow().point_counts[number as usize];

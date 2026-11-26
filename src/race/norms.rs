@@ -22,15 +22,9 @@ pub fn normalised(numbers: &Numbers, v: [u32; 3]) -> ([u32; 3], u32) {
     (v, length.to_bits())
 }
 
-/// Makes `work_vector` one long (`normalised`); the length goes into `scratch`.
-pub fn normalise_work_vector(
-    numbers: &Numbers,
-    scratch: &mut FrameScratch,
-    scene: &crate::scene::owner::Scene,
-) {
-    let (v, length) = normalised(numbers, scratch.work_vector);
-    scratch.work_vector = v;
-    scene.draw_work_mut().scratch = length;
+/// Makes `work_vector` one long (`normalised`).
+pub fn normalise_work_vector(numbers: &Numbers, scratch: &mut FrameScratch) {
+    scratch.work_vector = normalised(numbers, scratch.work_vector).0;
 }
 
 /// A triangle's normal worked out from its points.

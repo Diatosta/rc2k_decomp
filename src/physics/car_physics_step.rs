@@ -198,11 +198,7 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
         ph::feel_ground::feel_ground(&inputs.ground(), &mut race.shared.car_mut())?;
 
         ph::crossed_edge::crossed_edge(&inputs.contact(sound), &mut race.shared.car_mut())?;
-        ph::wall_contacts::wall_contacts(
-            &inputs.contact(sound),
-            scene,
-            &mut race.shared.car_mut(),
-        )?;
+        ph::wall_contacts::wall_contacts(&inputs.contact(sound), &mut race.shared.car_mut())?;
         ph::ground_contact::ground_contact(&inputs.contact(sound), &mut race.shared.car_mut())?;
         {
             ph::car_collisions::car_collisions(

@@ -109,10 +109,14 @@ pub fn steps(
     if contacts::object_tried(face_byte(0x25)?, c.work.borrow().stage_direction, object).is_err() {
         return Ok(());
     }
-    for (k, o) in [8u32, 0xC, 0x10].iter().enumerate() {
-        scene.object_work_mut().angles[k] = contacts::turn_word(face_byte(*o)?);
+    let angles = [8u32, 0xC, 0x10].map(|o| face_byte(o).map(contacts::turn_word));
+    {
+        let mut work = c.contact.borrow_mut();
+        for (k, angle) in angles.into_iter().enumerate() {
+            work.object_angles[k] = angle?;
+        }
+        work.object_size = face_byte(0x18)?;
     }
-    scene.object_work_mut().size = face_byte(0x18)?;
     // The face is both the record and the object here.
     let (inside, point) =
         { crate::physics::scene_point_hits_car::scene_point_hits_car(c, face, car) }?;
@@ -141,7 +145,7 @@ pub fn steps(
         let face_object = c.contact.borrow().face_object;
         let (reach, _) = contacts::reach(
             scene.loaded_slots().radii[face_object as usize],
-            scene.object_work().size,
+            c.contact.borrow().object_size,
         );
         if contacts::out_of_reach(reach, distance) {
             return Ok(());
@@ -180,7 +184,7 @@ pub fn steps(
         scratch.work_vector = [0.0f32.to_bits(); 3];
     }
     scratch.work_vector[1] = 0;
-    normalise_work_vector(c.numbers, &mut scratch, scene);
+    normalise_work_vector(c.numbers, &mut scratch);
     let normal = scratch.work_vector;
     drop(scratch);
     {

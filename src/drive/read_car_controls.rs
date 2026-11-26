@@ -129,7 +129,7 @@ pub fn read_car_controls(
     {
         race_owner.shared.work_mut().driver_start_blend = 1.0f32;
     }
-    drive_computer_car(race, scene)?;
+    drive_computer_car(race)?;
     {
         let w = race_owner.shared.work();
         let mut run = race_owner.shared.run_mut();
