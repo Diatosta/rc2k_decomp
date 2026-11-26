@@ -5,6 +5,7 @@
 //! palette, 0x300 bytes, is the end of the file.
 
 use crate::files::stream::Stream;
+use crate::gfx::picture_error::{PictureError, PictureFailure};
 use crate::memory::plain_buffer::PlainBuffer;
 use std::cell::Cell;
 
@@ -45,45 +46,58 @@ impl Pcx {
     }
 }
 
-/// The header zeroed and the file's first 0x80 bytes read into it (`files::read_file`): whether the
-/// read worked.
-pub fn read_header(
-    path: &[u8],
-    gfx: &crate::gfx::owner::Gfx,
-) -> Result<bool, crate::errors::BadInput> {
+/// The header zeroed and the file's first 0x80 bytes read into it (`files::read_file`); fails
+/// when the file is missing or the read does not work.
+pub fn read_header(path: &[u8], gfx: &crate::gfx::owner::Gfx) -> Result<(), PictureError> {
     let mut header = [0u8; HEADER_LEN];
-    let ok = crate::files::read_file::read_file_into(path, &mut header, 0)?.ok;
+    let read = crate::files::read_file::read_file_into(path, &mut header, 0)?;
     gfx.pictures.pcx.header.write(&header);
-    Ok(ok)
+    if read.ok {
+        Ok(())
+    } else if read.bytes_read.is_none() {
+        Err(PictureFailure::Missing.into())
+    } else {
+        Err(PictureFailure::HeaderUnreadable.into())
+    }
 }
 
-/// The header read through `stream` (`files::read_stream_block`): whether it worked. The bytes past
-/// A short read stay as they were.
+/// The header read through `stream` (`files::read_stream_block`); fails when the read does not
+/// work. The bytes past a short read stay as they were.
 pub(super) fn read_stream_header(
     stream: &mut Stream,
     gfx: &crate::gfx::owner::Gfx,
-) -> Result<bool, crate::errors::BadInput> {
+) -> Result<(), PictureError> {
     let pictures = &gfx.pictures;
     let mut header = pictures.pcx.header.read();
     let failed = crate::files::read_stream_block::read_stream_block(stream, &mut header)?.1;
     pictures.pcx.header.write(&header);
-    Ok(!failed)
+    if failed {
+        return Err(PictureFailure::HeaderUnreadable.into());
+    }
+    Ok(())
 }
 
-/// `path` opened as the stream (mode 0), `rows` run on it, the stream closed: whether all three
-/// worked.
+/// `path` opened as the stream (mode 0), `rows` run on it, the stream closed; fails when any of
+/// the three does.
 pub(super) fn on_stream(
     path: &[u8],
-    rows: impl FnOnce(&mut Stream) -> Result<bool, crate::errors::BadInput>,
-) -> Result<bool, crate::errors::BadInput> {
+    rows: impl FnOnce(&mut Stream) -> Result<(), PictureError>,
+) -> Result<(), PictureError> {
     use crate::files::{close_stream::close_stream, open_stream::open_stream};
     crate::files::stream::with_stream(|stream| {
-        if !open_stream(stream, path, 0)? {
-            return Ok(false);
+        if let Err(failure) = open_stream(stream, path, 0)? {
+            // The system's reason is logged here: `picture_error::was_read` logs every failure
+            // but this one, which it takes for a file that is not there.
+            crate::files::log_failure("opening the picture", path, &failure);
+            return Err(PictureFailure::Missing.into());
         }
         let rows = rows(stream);
         let closed = close_stream(stream)?;
-        Ok(rows? && closed)
+        rows?;
+        closed.map_err(|failure| {
+            crate::files::log_failure("closing the picture", path, &failure);
+            PictureFailure::CloseFailed.into()
+        })
     })
 }
 

@@ -3,6 +3,7 @@
 
 use crate::errors::BadInput;
 use crate::install::outside::Outside;
+use rc2k_core::install::state::InstallState;
 use std::cmp::Ordering;
 
 /// The path buffer the checks build in (`files::numbered_path`'s, 0x100 bytes).
@@ -37,7 +38,7 @@ pub fn source_against_directory(
     outside: &mut dyn Outside,
 ) -> Result<Option<Ordering>, BadInput> {
     outside.read_installed();
-    if install.names.status.get() != 1 || install.names.source.is_empty() {
+    if install.names.status.get() != InstallState::Installed || install.names.source.is_empty() {
         return Ok(None);
     }
     let Some(directory) = outside.current_directory()? else {

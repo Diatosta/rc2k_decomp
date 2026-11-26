@@ -41,16 +41,11 @@ fn found_path(search: &[u8]) -> Result<Vec<u8>, Refused> {
 fn walk(install: &'static crate::install::owner::Install, folder: &[u8]) -> Result<(), Refused> {
     let mut folder = resolve_path(folder)?;
     if !folder.is_empty() {
-        let (used, scan) = install
-            .folders
-            .with(|t| (t.push(folder.clone()), t.names.len() as u32))?;
-        install.run.dir_cursor.set(used);
-        install.run.dir_scan.set(scan);
-        install
-            .run
-            .dir_count
-            .set(install.run.dir_count.get().wrapping_add(1));
+        install.folders.with(|t| t.push(folder.clone()))?;
     }
+    // The folders listed so far have been searched (this one is being); the next to search is
+    // the first one the search adds.
+    let mut scan = crate::install::name_tables::count(&install.folders)?;
     loop {
         // list the folder
         let mut search_text = folder.clone();
@@ -75,11 +70,6 @@ fn walk(install: &'static crate::install::owner::Install, folder: &[u8]) -> Resu
                     if real {
                         let name = found_path(&search_text)?;
                         let used = install.folders.with(|t| t.push(name))?;
-                        install.run.dir_cursor.set(used);
-                        install
-                            .run
-                            .dir_count
-                            .set(install.run.dir_count.get().wrapping_add(1));
                         // The room used in the folders table.
                         if used >= DIRS_ROOM {
                             return Err(fatal(0x80AF_2201));
@@ -88,11 +78,6 @@ fn walk(install: &'static crate::install::owner::Install, folder: &[u8]) -> Resu
                 } else {
                     let name = found_path(&search_text)?;
                     let used = install.files.with(|t| t.push(name))?;
-                    install.run.file_cursor.set(used);
-                    install
-                        .run
-                        .file_count
-                        .set(install.run.file_count.get().wrapping_add(1));
                     // The room used in the files table.
                     if used >= FILES_ROOM {
                         return Err(fatal(0x80AF_2202));
@@ -105,7 +90,6 @@ fn walk(install: &'static crate::install::owner::Install, folder: &[u8]) -> Resu
         }
         close_search();
         // the next folder from the scan (its number in the folders' table)
-        let scan = install.run.dir_scan.get();
         let Some(next) = install
             .folders
             .with(|t| t.names.get(scan as usize).cloned())?
@@ -116,7 +100,7 @@ fn walk(install: &'static crate::install::owner::Install, folder: &[u8]) -> Resu
             break;
         }
         folder = next;
-        install.run.dir_scan.set(scan.wrapping_add(1));
+        scan = scan.wrapping_add(1);
     }
     Ok(())
 }
@@ -138,16 +122,6 @@ mod tests {
     fn a_tree_is_listed_into_the_tables() {
         let _lock = crate::test_support::test_lock();
         let figures = crate::memory::figures();
-        let kept: Vec<u32> = [
-            &crate::test_support::own::install().run.dir_count,
-            &crate::test_support::own::install().run.file_count,
-            &crate::test_support::own::install().run.dir_scan,
-            &crate::test_support::own::install().run.dir_cursor,
-            &crate::test_support::own::install().run.file_cursor,
-        ]
-        .iter()
-        .map(|d| d.get())
-        .collect();
         let dir = std::env::temp_dir().join(format!("rc2k_tree_{}", std::process::id()));
         std::fs::create_dir_all(dir.join("a").join("b")).unwrap();
         for f in ["z.txt", "a/x.txt", "a/b/y.txt"] {
@@ -164,15 +138,6 @@ mod tests {
             .files
             .take(list, 0x40100, NameTable::default())
             .unwrap();
-        for d in [
-            &crate::test_support::own::install().run.dir_count,
-            &crate::test_support::own::install().run.file_count,
-            &crate::test_support::own::install().run.dir_scan,
-            &crate::test_support::own::install().run.dir_cursor,
-            &crate::test_support::own::install().run.file_cursor,
-        ] {
-            d.set(0);
-        }
         super::list_folder_tree(crate::test_support::own::install(), &root).unwrap();
         let joined = |parts: &[&str]| {
             let mut p = root.clone();
@@ -201,27 +166,10 @@ mod tests {
         assert_eq!(files, want);
         let bytes = |names: &[Vec<u8>]| names.iter().map(|n| n.len() as u32 + 1).sum::<u32>();
         assert_eq!((folder_bytes, file_bytes), (bytes(&folders), bytes(&files)));
-        assert_eq!(crate::test_support::own::install().run.dir_count.get(), 3);
-        assert_eq!(crate::test_support::own::install().run.file_count.get(), 3);
-        assert_eq!(
-            crate::test_support::own::install().run.dir_cursor.get(),
-            folder_bytes
-        );
+        assert_eq!((folders.len(), files.len()), (3, 3));
         crate::test_support::own::install().folders.give_back();
         crate::test_support::own::install().files.give_back();
         crate::memory::with_figures(|f| *f = figures);
-        for (d, v) in [
-            &crate::test_support::own::install().run.dir_count,
-            &crate::test_support::own::install().run.file_count,
-            &crate::test_support::own::install().run.dir_scan,
-            &crate::test_support::own::install().run.dir_cursor,
-            &crate::test_support::own::install().run.file_cursor,
-        ]
-        .iter()
-        .zip(kept)
-        {
-            d.set(v);
-        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -3,6 +3,7 @@
 
 use crate::errors::Refused;
 use crate::install::installer::set_cd;
+use rc2k_core::install::state::InstallState;
 use rc2k_core::install::version::{self, Scan};
 
 const READ_TARGET: usize = 0x100; // into the scratch
@@ -16,7 +17,7 @@ pub fn check_installed_version(
     system: &crate::system::owner::System,
 ) -> Result<(), Refused> {
     install.run.same_version.set(false);
-    if install.names.status.get() != 1 || install.names.source.is_empty() {
+    if install.names.status.get() != InstallState::Installed || install.names.source.is_empty() {
         return Ok(());
     }
     // Normalise the source into the installed folder's path, and go there.

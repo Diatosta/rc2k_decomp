@@ -5,7 +5,8 @@
 //! files with `\` (`files\d\..`): `files::host_path` reads those as `/`.
 
 use super::{Current, Folders, Room};
-use crate::errors::{BadInput, Refused};
+use crate::errors::BadInput;
+use crate::install::install_error::InstallError;
 use std::path::Path;
 
 pub struct Unix;
@@ -123,13 +124,9 @@ impl Folders for Unix {
             || inner.windows(2).any(|w| w == b"//"))
     }
 
-    fn make(at: &[u8]) -> Result<bool, Refused> {
-        let folder = crate::files::host_path(at);
-        let made = std::fs::create_dir_all(&folder);
-        if let Err(e) = &made {
-            crate::program_log::log(&format!("install: {}: {e}", folder.display()));
-        }
-        Ok(made.is_ok())
+    fn make(at: &[u8]) -> Result<(), InstallError> {
+        std::fs::create_dir_all(crate::files::host_path(at))
+            .map_err(|reason| InstallError::folder(at, reason))
     }
 
     fn room(folder: &[u8], _system: &crate::system::owner::System) -> Room {

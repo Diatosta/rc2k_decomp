@@ -11,7 +11,7 @@
 use crate::errors::{BadInput, Refused};
 use crate::install::installer::{copy_picture, draw_locked, list_take_key, run_frame, show};
 use rc2k_core::install::flow::{Answer, Page};
-use rc2k_core::install::model::{self, Kind, List, PageDef};
+use rc2k_core::install::model::{self, Kind, List, PageDef, PathProblem};
 
 const NO_CHOICE: BadInput = BadInput("a page whose every item cannot be chosen");
 
@@ -99,16 +99,19 @@ fn tapped_item(def: &PageDef, laid: &[crate::install::lay_out_pieces::Piece]) ->
     usable.then_some(found)
 }
 
-/// `page` run until it is left; its answer, or None when the game was quitting.
+/// `page` run until it is left; its answer, or None when the game was quitting. The folder
+/// page says what is wrong with the folder in `path_problem`, which leaving the drive or the
+/// folder page clears.
 pub fn run_page(
     install: &'static crate::install::owner::Install,
     o: crate::owners::Owners<'static>,
     page: Page,
+    path_problem: &mut PathProblem,
 ) -> Result<Option<Answer>, Refused> {
     let list_state = &o.menus.list;
     use crate::install as i;
     let (strings, system) = (o.strings, o.system);
-    let facts = i::page_state::facts(install);
+    let facts = i::page_state::facts(install, *path_problem);
     let list = List::of(page, facts.drives);
     let mut def = model::build(list, &facts)?;
     if page == Page::Folder {
@@ -250,7 +253,7 @@ pub fn run_page(
             }
         }
         i::show_backdrop::show_backdrop(o)?;
-        i::page_actions::end(install, o, page, left)?;
+        i::page_actions::end(install, o, page, left, path_problem)?;
     }
     if page == Page::Folder
         && let Some(Kind::Edit(edit)) = def.items.get(1).map(|item| &item.kind)

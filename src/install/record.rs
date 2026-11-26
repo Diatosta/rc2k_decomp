@@ -5,6 +5,7 @@
 //! installation. Started from somewhere that is no installation (a CD), there is no record to
 //! find: the installer offers a new installation.
 
+use rc2k_core::install::state::InstallState;
 use std::io;
 use std::path::Path;
 
@@ -89,7 +90,7 @@ pub(super) fn read_installed(install: &crate::install::owner::Install) {
     let Some(record) = InstallRecord::load(&crate::files::host_path(FILE.as_bytes())) else {
         return;
     };
-    names.status.set(record.status);
+    names.status.set(InstallState::from_record(record.status));
     let Some(mut folder) = here() else {
         return;
     };
@@ -104,7 +105,7 @@ pub(super) fn read_installed(install: &crate::install::owner::Install) {
 /// current one, if that folder has a `var\` (an installation's). The result is logged.
 pub(super) fn write_installed(install: &crate::install::owner::Install) {
     let names = &install.names;
-    let status = names.status.get();
+    let status = names.status.get().record_status();
     let folder = names.source.text();
     let mut var = folder.clone();
     if !var.is_empty() && !var.ends_with(b"\\") {

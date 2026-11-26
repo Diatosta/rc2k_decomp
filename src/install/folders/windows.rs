@@ -1,7 +1,8 @@
 //! The Windows folder rules.
 
 use super::{Current, Folders, Room};
-use crate::errors::{BadInput, Refused};
+use crate::errors::BadInput;
+use crate::install::install_error::InstallError;
 
 pub struct Windows;
 
@@ -27,7 +28,7 @@ impl Folders for Windows {
         Ok(rc2k_core::install::paths::bad_folder_name(text.as_slice())?)
     }
 
-    fn make(at: &[u8]) -> Result<bool, Refused> {
+    fn make(at: &[u8]) -> Result<(), InstallError> {
         crate::install::make_folders::walk(at)
     }
 

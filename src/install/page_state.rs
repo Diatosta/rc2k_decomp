@@ -5,7 +5,7 @@
 use crate::errors::Refused;
 use crate::install::folders::{Folders, Native};
 use crate::install::owner::Install;
-use rc2k_core::install::model::{EditHost, Facts, List};
+use rc2k_core::install::model::{EditHost, Facts, List, PathProblem};
 use std::cell::Cell;
 
 /// The item each list had highlighted when it was left.
@@ -32,13 +32,13 @@ impl Highlights {
 }
 
 /// What the pages depend on, as the installer is now.
-pub(super) fn facts(install: &Install) -> Facts {
+pub(super) fn facts(install: &Install, path_problem: PathProblem) -> Facts {
     Facts {
         same_version: install.run.same_version.get(),
-        installed: install.names.status.get() != 0,
+        installed: install.names.status.get().is_recorded(),
         languages: install.names.language_count(),
         drives: install.run.drive_count.get(),
-        path_problem: install.run.path_problem.get(),
+        path_problem,
         folder_most: <Native as Folders>::field_most(FOLDER_MOST),
         folder_width: <Native as Folders>::field_width(FOLDER_WIDTH),
     }

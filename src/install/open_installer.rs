@@ -31,12 +31,7 @@ pub(super) fn open_installer(
     use crate::install::name_tables::NameTable;
     let list = &install.run.buffers;
     install.folders.take(list, 0x10100, NameTable::default())?;
-    install.run.dir_scan.set(0);
-    install.run.dir_cursor.set(0);
     install.files.take(list, 0x40100, NameTable::default())?;
-    install.run.file_cursor.set(0);
-    install.run.dir_count.set(0);
-    install.run.file_count.set(0);
     // The progress glyphs: a glyph table in `gfx::glyph_store`, counted on the list (fatal
     // error 0x80AF7022, for no memory, cannot come).
     let mut bytes = crate::memory::owned::counted(list, 0x3000)?;

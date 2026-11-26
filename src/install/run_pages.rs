@@ -5,7 +5,7 @@
 use crate::errors::{BadInput, Refused};
 use crate::install::installer::logged;
 use rc2k_core::install::flow::{self, Step, Ways};
-use rc2k_core::install::model::List;
+use rc2k_core::install::model::{List, PathProblem};
 
 /// Whether the language page has nothing to ask: this version is installed already, or there
 /// is at most one language.
@@ -28,12 +28,15 @@ pub(super) fn run_pages(
         drives: <Native as Folders>::DRIVES,
     };
     let mut step = first;
+    // What is wrong with the folder, as the last copy found it.
+    let mut path_problem = PathProblem::None;
     loop {
         let next = match (step, step.page()) {
             (Step::Language, _) if language_is_settled(install) => Some(Step::Main),
             (_, Some(page)) => {
                 // None: the game is quitting.
-                let Some(answer) = i::run_page::run_page(install, o, page)? else {
+                let Some(answer) = i::run_page::run_page(install, o, page, &mut path_problem)?
+                else {
                     return Ok(());
                 };
                 if answer.resets_highlight() {
@@ -43,10 +46,11 @@ pub(super) fn run_pages(
                 flow::after_page(step, answer, ways)
                     .map_err(|_| BadInput("an answer the installer's page has no way for"))?
             }
-            (Step::CopyFiles, None) => flow::after_copy(logged(
-                "install",
-                i::install_files::install_files(install, o),
-            )?),
+            (Step::CopyFiles, None) => {
+                let copied = logged("install", i::install_files::install_files(install, o))?;
+                path_problem = flow::problem_after(copied).unwrap_or(path_problem);
+                flow::after_copy(copied)
+            }
             (Step::Uninstall, None) => {
                 logged("uninstall", i::uninstall::uninstall(install, o))?;
                 None

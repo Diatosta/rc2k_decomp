@@ -43,7 +43,7 @@ impl Outside for Game {
     }
 
     fn set_directory(&mut self, path: &[u8]) -> bool {
-        crate::files::directories::set_current_directory(path)
+        crate::files::directories::set_current_directory(path).is_ok()
     }
 
     fn read_installed(&mut self) {

@@ -129,7 +129,7 @@ The action behind "install" is `install::install_files` (`src/install/install_fi
 2. **Check the destination.** The folder's name must be acceptable for the system and the disk
    must have room (`check_folder_name.rs`, `src/install/folders/`).
 3. **Make the folders** (`make_folders.rs`).
-4. **Copy**, one file at a time (`copy_counted.rs`), drawing a frame after each so the progress
+4. **Copy**, one file at a time (`install_files.rs`), drawing a frame after each so the progress
    display moves and Escape is noticed.
 5. **Write the record** and copy the readme for the chosen language.
 6. **Install the program itself**: the running program and the libraries beside it are copied

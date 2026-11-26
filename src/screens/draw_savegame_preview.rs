@@ -38,7 +38,7 @@ pub fn draw_savegame_preview(
         }
         Preview::Slot { slot, read: true } => {
             // Refused before anything is written: a slot past the list.
-            let found = read_savegame_slot_in(saves, slot)?;
+            let found = read_savegame_slot_in(saves, slot)?.is_taken();
             savegame_preview.shown_slot.set(slot);
             savegame_preview.nothing_to_show.set(!found as u32);
         }

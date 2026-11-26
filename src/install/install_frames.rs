@@ -1,7 +1,7 @@
 //! The two frames of `install::install_files`, given to `screens::run_frame` as the frame
 //! callback; each runs twice so both buffers of the flip get the frame.
-//! - `install::progress_frame`: the bar's place filled, its width `files_copied * 0x190 /
-//!   files_to_copy`, the bar's glyphs clipped at that width, a percentage drawn on it;
+//! - `install::progress_frame`: the bar's place filled, its width `copied * 0x190 / to_copy` (a
+//!   `Progress`), the bar's glyphs clipped at that width, a percentage drawn on it;
 //! - `install::copying_frame`: the backdrop, two texts and a frame.
 //!
 //! Refuses (before anything) no files to copy, and a bar width past 32 bits.
@@ -11,22 +11,33 @@ use crate::install::installer::{copy_picture, draw_locked, draw_text, show};
 
 const FONT: crate::gfx::typefaces::FontId = crate::gfx::typefaces::fonts::HEADING_23;
 
+/// How far the copying has come.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Progress {
+    /// The files copied so far.
+    pub copied: u32,
+    /// The files to copy.
+    pub to_copy: u32,
+}
+
 /// The bar's width, or the refusal of a count it cannot divide by.
-fn bar_width(install: &crate::install::owner::Install) -> Result<u32, Refused> {
-    let to_copy = install.run.files_to_copy.get();
-    if to_copy == 0 {
+fn bar_width(progress: Progress) -> Result<u32, Refused> {
+    if progress.to_copy == 0 {
         return Err(BadInput("no files to copy: the original divides by 0").into());
     }
-    let width = install.run.files_copied.get() as u64 * 0x190 / to_copy as u64;
+    let width = u64::from(progress.copied) * 0x190 / u64::from(progress.to_copy);
     u32::try_from(width)
         .map_err(|_| BadInput("a bar width past 32 bits: the original's div faults").into())
 }
 
 /// The progress frame; true when the last lock or show failed.
-pub(super) fn progress_frame(o: crate::owners::Owners<'static>) -> Result<bool, Refused> {
+pub(super) fn progress_frame(
+    o: crate::owners::Owners<'static>,
+    progress: Progress,
+) -> Result<bool, Refused> {
     let (install, strings, gfx, system) = (o.install, o.strings, o.gfx, o.system);
     let drawing = &gfx.drawing;
-    let width = bar_width(install)?;
+    let width = bar_width(progress)?;
     let mut failed = false;
     for _ in 0..2 {
         let drawn = draw_locked(gfx, system, || {

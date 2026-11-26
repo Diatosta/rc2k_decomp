@@ -6,10 +6,10 @@
 
 use crate::errors::BadInput;
 use crate::files::stream::Stream;
+use rc2k_core::files::io::Io;
 
-/// Returns whether the file was opened.
-/// Whether the file `path` opened.
-pub fn open_stream(stream: &mut Stream, path: &[u8], mode: u32) -> Result<bool, BadInput> {
+/// The file `path` opened as `stream`; why it did not open, if it did not.
+pub fn open_stream(stream: &mut Stream, path: &[u8], mode: u32) -> Result<Io<()>, BadInput> {
     Ok(rc2k_core::files::io::open_stream(
         &mut crate::files::handle::GameFiles::new(),
         stream,

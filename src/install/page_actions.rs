@@ -11,10 +11,9 @@
 use crate::errors::{BadInput, Refused};
 use crate::install::installer::{load_language, refuse};
 use crate::install::owner::Install;
-use crate::install::vars::PathProblem;
 use rc2k_core::install::drives;
 use rc2k_core::install::flow::{Answer, Page};
-use rc2k_core::install::model::PageDef;
+use rc2k_core::install::model::{PageDef, PathProblem};
 use rc2k_core::install::pages;
 
 /// The letter of the drives' text at `offset` (a multiple of the texts' size, the first byte of
@@ -71,6 +70,7 @@ pub(super) fn end(
     o: crate::owners::Owners<'static>,
     page: Page,
     answer: Option<Answer>,
+    path_problem: &mut PathProblem,
 ) -> Result<(), Refused> {
     let list_state = &o.menus.list;
     match page {
@@ -83,10 +83,10 @@ pub(super) fn end(
         Page::Drive => {
             if let Some(offset) = pages::chosen_drive(list_state.read().choice) {
                 install.paths.typed.set_drive(drive_letter(install, offset));
-                install.run.path_problem.set(PathProblem::None);
+                *path_problem = PathProblem::None;
             }
         }
-        Page::Folder => install.run.path_problem.set(PathProblem::None),
+        Page::Folder => *path_problem = PathProblem::None,
         Page::Removal => {
             if answer == Some(Answer::KeepSaves) {
                 install.names.keep_saves.set(true);

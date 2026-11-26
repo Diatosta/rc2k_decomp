@@ -60,7 +60,7 @@ fn load_and_run(o: Owners<'static>) -> Result<(), Refused> {
     menus.screens.event.write().event_goes_on = 1u32;
     menus.play.champ_view.write().reset_times = 0u32;
     menus.screens.event.write().event_out = 0u32;
-    if !read_savegame_slot_in(saves, slot)? {
+    if !read_savegame_slot_in(saves, slot)?.is_taken() {
         crate::sound::play_menu_sound::play_menu_sound(
             o.sound,
             o.audio,

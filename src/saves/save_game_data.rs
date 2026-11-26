@@ -4,13 +4,14 @@ use crate::errors::Refused;
 use crate::game_data::owner::Cars;
 use crate::owners::Owners;
 use crate::saves::owner::Saves;
+use crate::saves::save_best_times::BestTimesSave;
 
-/// The two parts, each saying whether it wrote its file. Returns what the second said.
+/// The two parts, the second saying what became of its file. Returns what the second said.
 pub fn save_game_data(
     cars: &Cars,
-    save_options: &mut dyn FnMut() -> Result<bool, Refused>,
-    save_best_times: &mut dyn FnMut() -> Result<bool, Refused>,
-) -> Result<bool, Refused> {
+    save_options: &mut dyn FnMut() -> Result<(), Refused>,
+    save_best_times: &mut dyn FnMut() -> Result<BestTimesSave, Refused>,
+) -> Result<BestTimesSave, Refused> {
     // The front end fills these as it ends; closing the window before that saves too, and
     // lists never filled in the file would refuse every later start.
     crate::saves::list_car_numbers::list_car_numbers_in(cars)?;
@@ -20,7 +21,10 @@ pub fn save_game_data(
 
 /// The two parts on the game's files: whether the best times were written (neither caller,
 /// `system::main_loop` and `menu::arcade_level_end`, reads it).
-pub fn save_game_data_to_files(o: Owners<'static>, saves: &Saves) -> Result<bool, Refused> {
+pub fn save_game_data_to_files(
+    o: Owners<'static>,
+    saves: &Saves,
+) -> Result<BestTimesSave, Refused> {
     save_game_data(
         &o.data.cars,
         &mut || crate::saves::options_files::save(o),

@@ -74,12 +74,17 @@ pub fn write_screen_pcx(
         None => next_snapshot_path(),
     };
     with_stream(|stream| {
-        if !crate::files::open_stream::open_stream(stream, &path, 1)? {
+        if let Err(failure) = crate::files::open_stream::open_stream(stream, &path, 1)? {
+            crate::files::log_failure("opening the screenshot", &path, &failure);
             return Ok(false);
         }
         let mut ok = match picture(gfx, system)? {
             Some(png) => {
                 let written = write_stream_all(stream, &png)?;
+                if let Err(failure) = &written {
+                    crate::files::log_failure("writing the screenshot", &path, failure);
+                }
+                let written = written.is_ok();
                 // The browser keeps no file the player can reach: the picture is also handed
                 // over as a download.
                 #[cfg(web)]
@@ -95,7 +100,10 @@ pub fn write_screen_pcx(
             None => false,
         };
         let closed = crate::files::close_stream::close_stream(stream)?;
-        ok = ok && closed;
+        if let Err(failure) = &closed {
+            crate::files::log_failure("closing the screenshot", &path, failure);
+        }
+        ok = ok && closed.is_ok();
         Ok(ok)
     })
     .inspect(|&written| {

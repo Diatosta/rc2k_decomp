@@ -9,6 +9,7 @@
 use crate::errors::BadInput;
 use crate::files::resolve_path::resolve;
 use crate::files::state::set_last_file_path;
+use rc2k_core::files::io::Reason;
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::sync::{Arc, Mutex};
@@ -57,6 +58,11 @@ pub(super) const NO_HANDLE: u32 = u32::MAX;
 /// open-or-create and a truncation, so a hidden or system file is replaced where
 /// `CREATE_ALWAYS` with normal attributes would fail. `path` is without its NUL.
 pub fn open_by_mode(path: &[u8], mode: u32) -> Result<Option<u32>, BadInput> {
+    Ok(open_with_reason(path, mode)?.ok())
+}
+
+/// `open_by_mode` giving the system's error for a file that cannot be opened.
+fn open_with_reason(path: &[u8], mode: u32) -> Result<std::io::Result<u32>, BadInput> {
     let _timed = crate::logfile::load_times::scope(crate::logfile::load_times::Category::FileRead);
     if mode >= MODE_COUNT {
         return Err(BadInput("a file mode past the table"));
@@ -76,14 +82,15 @@ pub fn open_by_mode(path: &[u8], mode: u32) -> Result<Option<u32>, BadInput> {
         _ => &mut options, // OPEN_EXISTING
     };
     crate::remote::note_open(&resolved);
-    let Ok(file) = options.open(crate::files::host_path(&resolved)) else {
-        return Ok(None);
+    let file = match options.open(crate::files::host_path(&resolved)) {
+        Ok(file) => file,
+        Err(error) => return Ok(Err(error)),
     };
     let handle = NEXT_HANDLE.fetch_add(4, std::sync::atomic::Ordering::Relaxed);
     files()
         .get_or_insert_default()
         .insert(handle, Arc::new(Mutex::new(file)));
-    Ok(Some(handle))
+    Ok(Ok(handle))
 }
 
 /// The game's handle as its `File` for one call; a handle that is none fails the call.
@@ -101,11 +108,17 @@ fn with_file<R>(
     f(&mut file)
 }
 
+/// One `ReadFile` into a Rust buffer: the bytes read (a short read is not a failure), or the
+/// system's error.
+fn read_into(file: u32, into: &mut [u8]) -> std::io::Result<usize> {
+    let _timed = crate::logfile::load_times::scope(crate::logfile::load_times::Category::FileRead);
+    with_file(file, |f| f.read(into))
+}
+
 /// (the bytes read, whether the read succeeded): one `ReadFile` into a Rust buffer. A
 /// short read is not a failure.
 pub fn read_slice(file: u32, into: &mut [u8]) -> (u32, bool) {
-    let _timed = crate::logfile::load_times::scope(crate::logfile::load_times::Category::FileRead);
-    match with_file(file, |f| f.read(into)) {
+    match read_into(file, into) {
         Ok(n) => (n as u32, true),
         Err(_) => (0, false),
     }
@@ -140,22 +153,24 @@ pub fn handle_size(file: u32) -> Option<u32> {
     (size != u32::MAX).then_some(size)
 }
 
-/// The file's last write time as DOS date << 16 | time, or None.
-fn file_time(file: u32) -> Option<u32> {
-    let modified = with_file(file, |f| f.metadata().and_then(|m| m.modified())).ok()?;
-    rc2k_core::files::dos_time::from_ticks(ticks_of(modified)?)
+/// The file's last write time as DOS date << 16 | time; an error for a time DOS cannot hold.
+fn file_time(file: u32) -> std::io::Result<u32> {
+    let modified = with_file(file, |f| f.metadata().and_then(|m| m.modified()))?;
+    ticks_of(modified)
+        .and_then(rc2k_core::files::dos_time::from_ticks)
+        .ok_or_else(|| std::io::Error::other("a time a DOS date cannot hold"))
 }
 
 /// A DOS date << 16 | time put on the file as its last access and write
-/// time; whether it worked (not for fields that are not a time).
-fn set_file_time(file: u32, dos: u32) -> bool {
+/// time; an error for fields that are not a time.
+fn set_file_time(file: u32, dos: u32) -> std::io::Result<()> {
     let Some(time) = rc2k_core::files::dos_time::to_ticks(dos).and_then(time_of) else {
-        return false;
+        return Err(std::io::Error::other("a DOS date that is not a time"));
     };
     let times = std::fs::FileTimes::new()
         .set_accessed(time)
         .set_modified(time);
-    with_file(file, |f| f.set_times(times)).is_ok()
+    with_file(file, |f| f.set_times(times))
 }
 
 /// Ticks (100 ns) from 1601-01-01 to 1970-01-01.
@@ -181,8 +196,16 @@ fn time_of(ticks: u64) -> Option<SystemTime> {
 
 /// Whether the handle was closed. The last file path is none afterwards.
 pub fn close(file: u32) -> bool {
+    close_with_reason(file).is_ok()
+}
+
+/// `close` giving an error for a handle that is not open.
+fn close_with_reason(file: u32) -> std::io::Result<()> {
     set_last_file_path(None);
-    files().get_or_insert_default().remove(&file).is_some()
+    match files().get_or_insert_default().remove(&file) {
+        Some(_) => Ok(()),
+        None => Err(std::io::ErrorKind::NotFound.into()),
+    }
 }
 
 /// The game's file primitives as the core's file system: paths resolve as the game's do (a
@@ -209,14 +232,20 @@ impl<'a> rc2k_core::files::io::Files for GameFiles<'a> {
         &mut self,
         path: &'a [u8],
         mode: rc2k_core::files::io::Mode,
-    ) -> Result<Option<u32>, rc2k_core::Invalid> {
-        open_by_mode(path, mode as u32).map_err(|e| rc2k_core::Invalid(e.0))
+    ) -> Result<Result<u32, Reason>, rc2k_core::Invalid> {
+        open_with_reason(path, mode as u32)
+            .map(|opened| opened.map_err(|e| e.to_string()))
+            .map_err(|e| rc2k_core::Invalid(e.0))
     }
-    fn read(&mut self, file: u32, into: &mut [u8]) -> (u32, bool) {
-        read_slice(file, into)
+    fn read(&mut self, file: u32, into: &mut [u8]) -> Result<u32, Reason> {
+        read_into(file, into)
+            .map(|n| n as u32)
+            .map_err(|e| e.to_string())
     }
-    fn write(&mut self, file: u32, from: &[u8]) -> (u32, bool) {
-        write_slice(file, from)
+    fn write(&mut self, file: u32, from: &[u8]) -> Result<u32, Reason> {
+        with_file(file, |f| f.write(from))
+            .map(|n| n as u32)
+            .map_err(|e| e.to_string())
     }
     fn seek(&mut self, file: u32, distance: i32, from: rc2k_core::files::io::From) -> Option<u32> {
         seek(file, distance, from as u32)
@@ -224,13 +253,13 @@ impl<'a> rc2k_core::files::io::Files for GameFiles<'a> {
     fn size(&mut self, file: u32) -> Option<u32> {
         handle_size(file)
     }
-    fn close(&mut self, file: u32) -> bool {
-        close(file)
+    fn close(&mut self, file: u32) -> Result<(), Reason> {
+        close_with_reason(file).map_err(|e| e.to_string())
     }
-    fn time(&mut self, file: u32) -> Option<u32> {
-        file_time(file)
+    fn time(&mut self, file: u32) -> Result<u32, Reason> {
+        file_time(file).map_err(|e| e.to_string())
     }
-    fn set_time(&mut self, file: u32, dos: u32) -> bool {
-        set_file_time(file, dos)
+    fn set_time(&mut self, file: u32, dos: u32) -> Result<(), Reason> {
+        set_file_time(file, dos).map_err(|e| e.to_string())
     }
 }

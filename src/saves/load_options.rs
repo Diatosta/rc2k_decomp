@@ -16,6 +16,7 @@ use crate::saves::options_state;
 use crate::saves::rebuild_car_lists::rebuild_car_lists;
 use crate::settings::TEXT_ROOM;
 use rc2k_core::options::Options;
+use rc2k_core::saves::kept::{self, KeptRead};
 use rc2k_core::strings::own::id::DAMAGED_FILE;
 
 /// Where the function works: the game's own places, or a test's.
@@ -32,7 +33,8 @@ pub struct Places<'a> {
 /// The file's name as the notice says it.
 const FILE_NAME: &str = "ral.dat";
 
-pub fn load_options(path: &PlainBuffer<12>, places: &mut Places) -> Result<bool, Refused> {
+/// What the options file came to: its options are in the game when it was taken.
+pub fn load_options(path: &PlainBuffer<12>, places: &mut Places) -> Result<KeptRead, Refused> {
     (places.set_loaded)(false);
     let file = places.file;
     let read = read_file_to_buffer(
@@ -47,8 +49,7 @@ pub fn load_options(path: &PlainBuffer<12>, places: &mut Places) -> Result<bool,
 
 /// The file just read (`read` says how; `block` is the buffer) judged and, when it is whole,
 /// applied.
-fn take_options(read: ReadResult, block: &[u8], places: &mut Places) -> Result<bool, Refused> {
-    use rc2k_core::saves::kept;
+fn take_options(read: ReadResult, block: &[u8], places: &mut Places) -> Result<KeptRead, Refused> {
     let pieces = match kept::judge_pieces(
         read.bytes_read,
         read.ok,
@@ -56,10 +57,10 @@ fn take_options(read: ReadResult, block: &[u8], places: &mut Places) -> Result<b
         kept::OPTIONS,
         &Options::piece_lengths(),
     ) {
-        kept::PiecesFile::Absent => return Ok(false),
+        kept::PiecesFile::Absent => return Ok(KeptRead::Absent),
         kept::PiecesFile::Damaged(why) => {
             damaged_file::tell(DAMAGED_FILE, FILE_NAME, why);
-            return Ok(false);
+            return Ok(KeptRead::Damaged);
         }
         kept::PiecesFile::Whole(pieces) => pieces,
     };
@@ -70,10 +71,10 @@ fn take_options(read: ReadResult, block: &[u8], places: &mut Places) -> Result<b
     (places.apply)(&options)?;
     (places.rebuild_car_lists)()?;
     (places.set_loaded)(true);
-    Ok(true)
+    Ok(KeptRead::Taken)
 }
 
-pub(super) fn load_game_options(o: Owners<'static>) -> Result<bool, Refused> {
+pub(super) fn load_game_options(o: Owners<'static>) -> Result<KeptRead, Refused> {
     let menus = o.menus;
     load_options(
         &o.saves.files.options_path,
@@ -89,7 +90,6 @@ pub(super) fn load_game_options(o: Owners<'static>) -> Result<bool, Refused> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rc2k_core::saves::kept;
     use std::cell::{Cell, RefCell};
 
     /// An options file: the head, each piece filled with `fill`, and the end mark.
@@ -102,7 +102,7 @@ mod tests {
 
     /// What `take_options` did with a file: the answer, how many times the options were applied
     /// and the loaded flag's last value.
-    fn taken(read: ReadResult, block: &[u8]) -> (bool, u32, bool) {
+    fn taken(read: ReadResult, block: &[u8]) -> (KeptRead, u32, bool) {
         let applied = Cell::new(0);
         let loaded = Cell::new(false);
         let cars = RefCell::new(0);
@@ -145,40 +145,40 @@ mod tests {
         let len = whole.len() as u32;
         assert_eq!(
             taken(read(Some(len), true), &buffer_of(&whole, 0)),
-            (true, 1, true)
+            (KeptRead::Taken, 1, true)
         );
         // The buffer holds a whole file's bytes and the read gave less of the new file.
         for cut in [0, 1, kept::HEAD_LEN as u32, len / 2, len - 1] {
             assert_eq!(
                 taken(read(Some(cut), true), &buffer_of(&whole, 0)),
-                (false, 0, false),
+                (KeptRead::Damaged, 0, false),
                 "cut at {cut}"
             );
         }
         assert_eq!(
             taken(read(Some(len), false), &buffer_of(&whole, 0)),
-            (false, 0, false)
+            (KeptRead::Damaged, 0, false)
         );
         assert_eq!(
             taken(read(None, false), &buffer_of(&whole, 0)),
-            (false, 0, false)
+            (KeptRead::Absent, 0, false)
         );
         let mut garbled = whole.clone();
         garbled[..4].copy_from_slice(b"JUNK");
         assert_eq!(
             taken(read(Some(len), true), &buffer_of(&garbled, 0)),
-            (false, 0, false)
+            (KeptRead::Damaged, 0, false)
         );
         let mut out_of_date = whole.clone();
         let end = out_of_date.len() - 4;
         out_of_date[end..].copy_from_slice(b"????");
         assert_eq!(
             taken(read(Some(len), true), &buffer_of(&out_of_date, 0)),
-            (false, 0, false)
+            (KeptRead::Damaged, 0, false)
         );
         assert_eq!(
             taken(read(Some(64), true), &vec![0xAB; 65536]),
-            (false, 0, false)
+            (KeptRead::Damaged, 0, false)
         );
     }
 }

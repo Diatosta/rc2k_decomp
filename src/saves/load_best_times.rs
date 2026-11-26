@@ -16,7 +16,7 @@ use crate::saves::allocate_best_times::allocate_best_times;
 use crate::saves::damaged_file;
 use crate::saves::owner::Saves;
 use crate::system::owner::System;
-use rc2k_core::saves::kept::why;
+use rc2k_core::saves::kept::{KeptRead, why};
 use rc2k_core::strings::own::id::DAMAGED_FILE;
 
 /// The best times file's name.
@@ -28,8 +28,9 @@ const HEAD_LEN: usize = rc2k_core::saves::kept::HEAD_LEN;
 /// The tables of `allocate_best_times` the file holds, in the file's order.
 const READ: [usize; 6] = [1, 2, 3, 4, 7, 8];
 
-/// On the game's own file and tables: true if the file was loaded.
-pub fn load_game_best_times(saves: &Saves, system: &System) -> Result<bool, Refused> {
+/// On the game's own file and tables: what the file came to (the tables are in the game when it
+/// was taken).
+pub fn load_game_best_times(saves: &Saves, system: &System) -> Result<KeptRead, Refused> {
     let best_times = &saves.best_times;
     allocate_best_times(
         best_times,
@@ -38,7 +39,7 @@ pub fn load_game_best_times(saves: &Saves, system: &System) -> Result<bool, Refu
         system.records().stage_tables().championship(), // g_recordTable
     )?;
     let Some(file) = open_by_mode(&PATH[..PATH_LEN], 0)? else {
-        return Ok(false);
+        return Ok(KeptRead::Absent);
     };
     let read = read_tables(saves, &mut |into| {
         crate::files::handle::read_slice(file, into)
@@ -50,11 +51,11 @@ pub fn load_game_best_times(saves: &Saves, system: &System) -> Result<bool, Refu
                 saves.best_tables.typed(table).set_bytes(&bytes)?;
             }
             best_times.state_mut().loaded = true;
-            Ok(true)
+            Ok(KeptRead::Taken)
         }
         FileTables::Damaged(why) => {
             damaged_file::tell(DAMAGED_FILE, "hst.dat", why);
-            Ok(false)
+            Ok(KeptRead::Damaged)
         }
     }
 }

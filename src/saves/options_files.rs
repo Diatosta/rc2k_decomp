@@ -13,6 +13,7 @@ use crate::saves::owner::Saves;
 use crate::saves::rebuild_car_lists::rebuild_car_lists;
 use rc2k_core::options::files::{self, Asked, Paths, Store};
 use rc2k_core::options::{Options, OptionsError};
+use rc2k_core::saves::kept::KeptRead;
 use rc2k_core::strings::own::id::DAMAGED_FILE;
 use std::path::Path;
 
@@ -78,28 +79,29 @@ fn refusal(e: &OptionsError) -> Refused {
 }
 
 /// Reads the old file into the stores (what a settings button will call, with
-/// `--load-old-options` on the command line doing it at start). False if there is none.
-pub fn load_old(o: Owners<'static>) -> Result<bool, Refused> {
+/// `--load-old-options` on the command line doing it at start): what the file came to.
+pub fn load_old(o: Owners<'static>) -> Result<KeptRead, Refused> {
     load_game_options(o)
 }
 
 /// Writes the old file from the stores.
-pub fn save_old(o: Owners<'static>) -> Result<bool, Refused> {
+pub fn save_old(o: Owners<'static>) -> Result<(), Refused> {
     crate::saves::save_options::save_options(o, &o.saves.files.options_path)
 }
 
-/// The start-up load: the options into the stores. Whether any file was read.
-pub fn load(o: Owners<'static>) -> Result<bool, Refused> {
+/// The start-up load: the options into the stores. Which file they came from, if any was read
+/// (a new file that is damaged is told to the player and gives none).
+pub fn load(o: Owners<'static>) -> Result<Option<files::Source>, Refused> {
     let paths = paths(o.saves)?;
     let base = capture(o)?;
     // The old file's own way is the game's reader; its trouble is kept to be raised as it is.
     let mut trouble = None;
     let mut read_old = || match load_old(o) {
-        Ok(true) => capture(o).map(Some).map_err(|e| {
+        Ok(KeptRead::Taken) => capture(o).map(Some).map_err(|e| {
             trouble = Some(e);
             OptionsError::Io("the old options".into())
         }),
-        Ok(false) => Ok(None),
+        Ok(KeptRead::Absent | KeptRead::Damaged) => Ok(None),
         Err(e) => {
             trouble = Some(e);
             Err(OptionsError::Io("the old options".into()))
@@ -114,7 +116,7 @@ pub fn load(o: Owners<'static>) -> Result<bool, Refused> {
     let got = match got {
         Err(OptionsError::Text(why)) => {
             damaged_file::tell(DAMAGED_FILE, "rc2k.toml", &why);
-            return Ok(false);
+            return Ok(None);
         }
         other => other.map_err(|e| refusal(&e))?,
     };
@@ -128,23 +130,23 @@ pub fn load(o: Owners<'static>) -> Result<bool, Refused> {
             &loaded.skipped.join(", "),
         );
     }
-    match got {
-        Some(loaded) if loaded.source == files::Source::New => {
-            apply(o, &loaded.options).map(|()| true)
-        }
-        // The old file's values are in the stores already.
-        Some(_) => Ok(true),
-        None => Ok(false),
+    let Some(loaded) = got else {
+        return Ok(None);
+    };
+    // The old file's values are in the stores already.
+    if loaded.source == files::Source::New {
+        apply(o, &loaded.options)?;
     }
+    Ok(Some(loaded.source))
 }
 
 /// The save: the new file always, the old one too when asked for.
-pub fn save(o: Owners<'static>) -> Result<bool, Refused> {
+pub fn save(o: Owners<'static>) -> Result<(), Refused> {
     let paths = paths(o.saves)?;
     let options = capture(o)?;
     let mut trouble = None;
     let mut write_old = |_: &Options| {
-        save_old(o).map(|_| ()).map_err(|e| {
+        save_old(o).map_err(|e| {
             trouble = Some(e);
             OptionsError::Io("the old options".into())
         })
@@ -153,8 +155,7 @@ pub fn save(o: Owners<'static>) -> Result<bool, Refused> {
     if let Some(e) = trouble {
         return Err(e);
     }
-    done.map_err(|e| refusal(&e))?;
-    Ok(true)
+    done.map_err(|e| refusal(&e))
 }
 
 #[cfg(test)]

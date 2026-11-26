@@ -10,12 +10,12 @@ use rc2k_core::install::layout;
 pub(super) fn draw_string_list(
     so: crate::strings::append_string_by_id::StringOwners<'static>,
     table: &[&StringRecord],
-    x: u32,
-    y: u32,
+    x: i32,
+    y: i32,
     gfx: &'static crate::gfx::owner::Gfx,
 ) -> Result<(), Refused> {
     for (record, _) in table.iter().zip(layout::list_records(table.len() as u32)?) {
-        let (x, y) = layout::list_place(record.dx, record.dy, x, y);
+        let (x, y) = layout::list_place(record.dx, record.dy, x.cast_unsigned(), y.cast_unsigned());
         draw_string(so, record.string, record.font, x, y, gfx)?;
     }
     Ok(())

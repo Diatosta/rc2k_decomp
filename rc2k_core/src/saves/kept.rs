@@ -124,6 +124,25 @@ pub mod why {
     pub const UNENDED: &str = "the file does not end as it should (out of date?)";
 }
 
+/// What reading a kept file (a saved game, replay, set-up, the options or the best times) came
+/// to, for the callers that go on by it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeptRead {
+    /// The file was whole and its contents are in the game.
+    Taken,
+    /// There is no such file: nothing was read, and nothing is wrong.
+    Absent,
+    /// The file is there and cannot be used (the reason has gone to the log).
+    Damaged,
+}
+
+impl KeptRead {
+    /// Whether the file's contents are in the game.
+    pub fn is_taken(self) -> bool {
+        self == KeptRead::Taken
+    }
+}
+
 /// What a slot's file turned out to be (a saved game's, a replay's).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SlotFile {
@@ -234,6 +253,12 @@ mod tests {
         assert_eq!(&head(BEST_TIMES, 9)[12..], &9u32.to_le_bytes());
         let f = setup_file(1, &[b'n'; 0x20], [1, 2, 3, 4, 5, 6]);
         assert_eq!((setup_name(&f), f[0x44]), (Some([b'n'; 0x20]), 6));
+    }
+
+    #[test]
+    fn only_a_taken_file_is_taken() {
+        assert!(KeptRead::Taken.is_taken());
+        assert!(!KeptRead::Absent.is_taken() && !KeptRead::Damaged.is_taken());
     }
 
     /// The heads and setup file of varied values, as first kept (a checksum of each).

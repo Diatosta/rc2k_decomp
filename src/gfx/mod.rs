@@ -52,6 +52,7 @@ pub(crate) mod palette_to_dwords;
 mod pcx;
 pub(crate) mod picture;
 pub(crate) mod picture_as_surface;
+mod picture_error;
 pub(crate) mod pixel_format;
 pub(crate) mod pixel_to_components;
 mod pixels_to_dwords;

@@ -18,14 +18,23 @@ use crate::files::stream::Stream;
 use crate::gfx::lay_out_pcx::lay_out_pcx;
 use crate::gfx::pcx::{FILE_PALETTE_LEN, on_stream, read_stream_header};
 use crate::gfx::picture::{put, with_buffer};
+use crate::gfx::picture_error::{PictureError, PictureFailure};
 
 /// The file's palette read with a seek and a plain read on the stream's handle, and the handle back
-/// at the start: whether it worked.
-pub(super) fn read_file_palette(stream: &Stream, gfx: &crate::gfx::owner::Gfx) -> bool {
+/// at the start; fails when one of them does.
+pub(super) fn read_file_palette(
+    stream: &Stream,
+    gfx: &crate::gfx::owner::Gfx,
+) -> Result<(), PictureError> {
     let file = stream.file;
-    seek(file, -(FILE_PALETTE_LEN as i32), 2).is_some()
+    let worked = seek(file, -(FILE_PALETTE_LEN as i32), 2).is_some()
         && read_palette(file, &gfx.pictures.pcx.file_palette)
-        && seek(file, 0, 0).is_some()
+        && seek(file, 0, 0).is_some();
+    if worked {
+        Ok(())
+    } else {
+        Err(PictureFailure::PaletteUnreadable.into())
+    }
 }
 
 /// The palette's bytes read from `file` into `palette` (those the file has): whether the read
@@ -42,12 +51,11 @@ fn read_palette(
     ok
 }
 
-/// The part between the open and the close: whether it worked.
-fn read_rows(stream: &mut Stream, gfx: &crate::gfx::owner::Gfx) -> Result<bool, BadInput> {
+/// The part between the open and the close.
+fn read_rows(stream: &mut Stream, gfx: &crate::gfx::owner::Gfx) -> Result<(), PictureError> {
     let pictures = &gfx.pictures;
-    if !read_file_palette(stream, gfx) || !read_stream_header(stream, gfx)? {
-        return Ok(false);
-    }
+    read_file_palette(stream, gfx)?;
+    read_stream_header(stream, gfx)?;
     pictures.picture.flags.set(0x800u32);
     let layout = lay_out_pcx(gfx)?;
     let palette: [u32; 256] = pictures.decoder.palette();
@@ -68,11 +76,11 @@ fn read_rows(stream: &mut Stream, gfx: &crate::gfx::owner::Gfx) -> Result<bool, 
     })??
     .ok_or(BadInput("a PCX picture without rows"))?;
     if past.get() {
-        return Err(BadInput("a decoded pixel past the picture buffer"));
+        return Err(BadInput("a decoded pixel past the picture buffer").into());
     }
-    Ok(true)
+    Ok(())
 }
 
-pub(super) fn read_pcx_8bit(path: &[u8], gfx: &crate::gfx::owner::Gfx) -> Result<bool, BadInput> {
+pub(super) fn read_pcx_8bit(path: &[u8], gfx: &crate::gfx::owner::Gfx) -> Result<(), PictureError> {
     on_stream(path, |stream| read_rows(stream, gfx))
 }

@@ -12,4 +12,5 @@ pub mod pages;
 pub mod paths;
 pub mod pieces;
 pub mod script;
+pub mod state;
 pub mod version;

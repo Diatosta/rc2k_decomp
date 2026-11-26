@@ -4,7 +4,10 @@
 use crate::errors::BadInput;
 use crate::files::handle::NO_HANDLE;
 use crate::files::stream::Stream;
-pub fn close_stream(stream: &mut Stream) -> Result<bool, BadInput> {
+use rc2k_core::files::io::Io;
+
+/// The stream closed; why the close failed, if it did.
+pub fn close_stream(stream: &mut Stream) -> Result<Io<()>, BadInput> {
     Ok(rc2k_core::files::io::close_stream(
         &mut crate::files::handle::GameFiles::new(),
         stream,

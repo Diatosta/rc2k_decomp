@@ -13,6 +13,7 @@ use crate::files::read_file::{ReadResult, read_file_into};
 use crate::race::owner::Race;
 use crate::saves::damaged_file;
 use crate::saves::owner::SLOT_NAME_LEN;
+use rc2k_core::saves::kept::{self, KeptRead};
 use rc2k_core::strings::own::id::DAMAGED_REPLAY;
 
 const HEAD_LEN: usize = 0x430;
@@ -22,8 +23,8 @@ fn slot_name(race: &'static Race, slot: u32) -> crate::memory::place::BytePlace 
     crate::memory::place::BytePlace::In(&race.shared.replays().names, slot as usize * SLOT_NAME_LEN)
 }
 
-/// True if the slot's file was read and accepted.
-pub fn read_replay_slot(slot: u32, race: &'static Race) -> Result<bool, Refused> {
+/// What the slot's file came to: its name is in the list when it was taken.
+pub fn read_replay_slot(slot: u32, race: &'static Race) -> Result<KeptRead, Refused> {
     if slot >= SLOTS {
         return Err(BadInput("slot past the name list").into());
     }
@@ -48,20 +49,24 @@ pub fn read_replay_slot(slot: u32, race: &'static Race) -> Result<bool, Refused>
 
 /// The header buffer's file, just read (`read` says how), judged: its name goes to the list, and
 /// the slot's kind is set, when it is a whole replay.
-fn take_slot(race: &'static Race, slot: u32, kind: u8, read: ReadResult) -> Result<bool, Refused> {
-    use rc2k_core::saves::kept;
+fn take_slot(
+    race: &'static Race,
+    slot: u32,
+    kind: u8,
+    read: ReadResult,
+) -> Result<KeptRead, Refused> {
     let bytes = race.shared.replays().header.read();
     let name = kept::replay_name(&bytes[..0x30]);
     match kept::judge_slot(read.bytes_read, read.ok, HEAD_LEN, name) {
         kept::SlotFile::Named(name) => {
             slot_name(race, slot).write(&name[..SLOT_NAME_LEN], "a replay slot's name")?;
             race.shared.replays().kinds.set(slot as usize, kind);
-            Ok(true)
+            Ok(KeptRead::Taken)
         }
-        kept::SlotFile::Absent => Ok(false),
+        kept::SlotFile::Absent => Ok(KeptRead::Absent),
         kept::SlotFile::Damaged(why) => {
             damaged_file::tell(DAMAGED_REPLAY, &(slot + 1).to_string(), why);
-            Ok(false)
+            Ok(KeptRead::Damaged)
         }
     }
 }
@@ -70,7 +75,6 @@ fn take_slot(race: &'static Race, slot: u32, kind: u8, read: ReadResult) -> Resu
 mod tests {
     use super::*;
     use crate::race::replay::{SLOT_NEW, SLOT_NONE};
-    use rc2k_core::saves::kept;
 
     fn read(bytes_read: Option<u32>, ok: bool) -> ReadResult {
         ReadResult { ok, bytes_read }
@@ -89,16 +93,19 @@ mod tests {
         let whole = HEAD_LEN as u32;
         let kind_of = |slot: u32| replays.kinds.get(slot as usize);
         replays.kinds.set(90, SLOT_NONE);
-        assert!(take_slot(race, 90, SLOT_NEW, read(Some(whole), true)).unwrap());
+        assert_eq!(
+            take_slot(race, 90, SLOT_NEW, read(Some(whole), true)).unwrap(),
+            KeptRead::Taken
+        );
         assert_eq!(kind_of(90), SLOT_NEW);
-        for (slot, result) in [
-            (91, read(Some(0x30), true)),
-            (92, read(Some(whole - 1), true)),
-            (93, read(Some(whole), false)),
-            (94, read(None, false)),
+        for (slot, result, expected) in [
+            (91, read(Some(0x30), true), KeptRead::Damaged),
+            (92, read(Some(whole - 1), true), KeptRead::Damaged),
+            (93, read(Some(whole), false), KeptRead::Damaged),
+            (94, read(None, false), KeptRead::Absent),
         ] {
             replays.kinds.set(slot as usize, SLOT_NONE);
-            assert!(!take_slot(race, slot, SLOT_NEW, result).unwrap());
+            assert_eq!(take_slot(race, slot, SLOT_NEW, result).unwrap(), expected);
             assert_eq!(kind_of(slot), SLOT_NONE);
         }
         replays
@@ -106,7 +113,10 @@ mod tests {
             .write_at(0, &[0x55; 0x30], "garbage")
             .unwrap();
         replays.kinds.set(95, SLOT_NONE);
-        assert!(!take_slot(race, 95, SLOT_NEW, read(Some(whole), true)).unwrap());
+        assert_eq!(
+            take_slot(race, 95, SLOT_NEW, read(Some(whole), true)).unwrap(),
+            KeptRead::Damaged
+        );
         assert_eq!(kind_of(95), SLOT_NONE);
         replays.header.write_at(0, &head, "head").unwrap();
     }

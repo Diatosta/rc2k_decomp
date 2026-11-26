@@ -7,12 +7,25 @@
 //! error / cancel message shown. Always the full installation.
 
 use crate::errors::Refused;
+use crate::install::install_error::InstallError;
+use crate::install::install_frames::Progress;
 use crate::install::installer::{
-    draw_locked, hold, normalise, pause, pump, run_frame, set_cd, show, sleep, take_key,
+    copy_file, draw_locked, hold, normalise, pause, pump, run_frame, set_cd, show, sleep, take_key,
 };
-
-use crate::install::vars::{InstallPath, PathProblem, StringRecord, fixed};
+use crate::install::name_tables::{count, joined_name};
+use crate::install::vars::{InstallPath, StringRecord, fixed};
 use rc2k_core::install::flow::Copied;
+use rc2k_core::install::state::InstallState;
+use rc2k_core::menu::keys::ESCAPE;
+
+/// The cancel message's place below the error message's: the two are drawn as one list for an
+/// error, the cancel message alone, raised, for a cancel.
+const CANCEL_MESSAGE_Y: i32 = -0x32;
+
+/// The bar is drawn after this much copying since the last frame ended (about 15 frames a
+/// second): a frame per file (about 3,000 files) waits for the display's refresh each time,
+/// which costs far more than the copying.
+const FRAME_GAP: std::time::Duration = std::time::Duration::from_millis(66);
 
 /// Whether file `index` of the CD's list is not installed: the CD's `ral.exe` (the 1999 program,
 /// which this one replaces), and on macOS every file outside the CD's folders (the readmes and the
@@ -24,32 +37,18 @@ fn left_out(install: &'static crate::install::owner::Install, index: u32) -> Res
     Ok(top_level && (name.eq_ignore_ascii_case(b"ral.exe") || cfg!(target_os = "macos")))
 }
 
-/// `to` = `base` + name `index` of `table`.
-fn build(
-    base: &InstallPath,
-    to: &InstallPath,
-    table: &crate::memory::owned::Owned<crate::install::name_tables::NameTable>,
-    index: u32,
-) -> Result<(), Refused> {
-    let mut path = base.text();
-    crate::install::name_tables::push_name(table, index, &mut path)?;
-    to.set(&path)?;
-    Ok(())
-}
-
 /// The error message's two records: its own and the cancel message's that follows it in the
 /// pages.
 fn error_messages(install: &'static crate::install::owner::Install) -> [&'static StringRecord; 2] {
     [&install.pages.msg_error[0], &install.pages.msg_cancel[0]]
 }
 
-/// The error (count 2, `InstallerPages.msg_error`, y 0) or cancel (count 1,
-/// `InstallerPages.msg_cancel`, y -0x32) message shown, then a wait for a key: the copy
-/// is stopped.
+/// The error (both records, y 0) or cancel (the cancel record, y `CANCEL_MESSAGE_Y`) message
+/// shown, then a wait for a key: the copy is stopped.
 fn message(
     o: crate::owners::Owners<'static>,
     table: &[&StringRecord],
-    y: u32,
+    y: i32,
 ) -> Result<Copied, Refused> {
     let (system, gfx, input) = (o.system, o.gfx, o.input);
     crate::shell::events::hold_quit(system, false);
@@ -77,47 +76,121 @@ fn message(
     Ok(Copied::Stopped)
 }
 
+/// How the copying of the folders and the files ended.
+enum Copying {
+    /// Everything listed is where it goes.
+    Finished,
+    /// Escape was pressed.
+    Cancelled,
+}
+
+/// The folders made and the files copied, a frame after each file (and Escape watched).
+fn copy_tree(
+    install: &'static crate::install::owner::Install,
+    o: crate::owners::Owners<'static>,
+) -> Result<Copying, InstallError> {
+    // On macOS the program's own bundle is installed, the game's files going inside it.
+    #[cfg(target_os = "macos")]
+    {
+        let support = crate::files::host_path(&install.paths.installed.text());
+        crate::install::mac_bundle::begin(&support)
+            .map_err(|reason| InstallError::Application { reason })?;
+    }
+    let installed = install.paths.installed.text();
+    let folder_count = count(&install.folders)?;
+    for n in 0..folder_count {
+        crate::install::make_folders::make_folders(&joined_name(&installed, &install.folders, n)?)?;
+    }
+    // With no folder listed the folder the game is installed from is not entered.
+    if folder_count != 0 {
+        set_cd(&install.paths.game_dir.text());
+    }
+    let game_dir = install.paths.game_dir.text();
+    let file_count = count(&install.files)?;
+    let mut copied = 0;
+    let mut last_frame: Option<std::time::Instant> = None;
+    for n in 0..file_count {
+        let from = joined_name(&game_dir, &install.files, n)?;
+        let to = joined_name(&installed, &install.files, n)?;
+        if !left_out(install, n)? {
+            copied += 1;
+            copy_file(&from, &to)?;
+        }
+        let last_file = n.wrapping_add(1) == file_count;
+        if last_frame.is_none_or(|at| at.elapsed() >= FRAME_GAP) || last_file {
+            let progress = Progress {
+                copied,
+                to_copy: file_count,
+            };
+            if run_frame(
+                o,
+                Some(&|| crate::install::install_frames::progress_frame(o, progress)),
+            )? {
+                run_frame(
+                    o,
+                    Some(&|| crate::install::install_frames::copying_frame(o)),
+                )?;
+            }
+            last_frame = Some(std::time::Instant::now());
+        } else {
+            // The window's events and keys still go on between frames.
+            run_frame(o, None)?;
+        }
+        if take_key(o.input) == ESCAPE {
+            return Ok(Copying::Cancelled);
+        }
+    }
+    Ok(Copying::Finished)
+}
+
+/// The readme and the manual copied beside the game, in the language's folders; a failed copy is
+/// only logged.
+fn copy_readme_and_manual(install: &'static crate::install::owner::Install) -> Result<(), Refused> {
+    for full in [fixed::README, fixed::MANUAL] {
+        let mut from = install.paths.game_dir.text();
+        from.extend_from_slice(full);
+        let from = InstallPath::fitted(from)?;
+        if let Err(error) = copy_file(&from, &full[fixed::README_FOLDERS..]) {
+            error.log_or_refuse()?;
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn install_files(
     install: &'static crate::install::owner::Install,
     o: crate::owners::Owners<'static>,
 ) -> Result<Copied, Refused> {
     use crate::install as i;
     crate::install::installer::set_full_installation();
-    install.names.status.set(0x80);
+    install.names.status.set(InstallState::Working);
     i::record::write_installed(install);
     if let Some(game_dir) = normalise(&install.paths.game_dir.text())? {
         install.paths.game_dir.set(&game_dir)?;
     }
     i::run_script::run_script(install, rc2k_core::install::script::INSTALL)?;
-    install.run.files_copied.set(0);
-    install.run.files_to_copy.set(install.run.file_count.get());
-    install.run.room_needed.set(fixed::ROOM_NEEDED_KB);
     // The folder cannot be used: the folder page says so.
-    let bad_path = || {
-        install.run.path_problem.set(PathProblem::BadFolder);
-        Ok(Copied::BadFolder)
-    };
     let Some(into) = normalise(&install.paths.typed.text())? else {
-        return bad_path();
+        return Ok(Copied::BadFolder);
     };
     install.paths.installed.set(&into)?;
     if i::check_folder_name::check_folder_name(&install.paths.installed.text()) {
-        return bad_path();
+        return Ok(Copied::BadFolder);
     }
     // The room where it goes, by the system's rules (`install::folders`).
     let folder = install.paths.installed.text();
     match <i::folders::Native as i::folders::Folders>::room(&folder, o.system) {
-        i::folders::Room::Unreadable => return bad_path(),
+        i::folders::Room::Unreadable => return Ok(Copied::BadFolder),
         i::folders::Room::Kb(free)
-            if free < install.run.room_needed.get() && !install.flags.ignore_room.get() =>
+            if free < fixed::ROOM_NEEDED_KB && !install.flags.ignore_room.get() =>
         {
-            install.run.path_problem.set(PathProblem::NoRoom);
             return Ok(Copied::NoRoom);
         }
         _ => {}
     }
-    if !i::make_folders::make_folders(&install.paths.installed.text())? {
-        return bad_path();
+    if let Err(error) = i::make_folders::make_folders(&install.paths.installed.text()) {
+        error.log_or_refuse()?;
+        return Ok(Copied::BadFolder);
     }
     // A close during the copy waits for its end (the progress still shown).
     crate::shell::events::hold_quit(o.system, true);
@@ -125,110 +198,31 @@ pub(super) fn install_files(
         o,
         Some(&|| crate::install::install_frames::copying_frame(o)),
     )?;
-    // On macOS the program's own bundle is installed, the game's files going inside it.
-    #[cfg(target_os = "macos")]
-    {
-        let support = crate::files::host_path(&install.paths.installed.text());
-        if let Err(why) = crate::install::mac_bundle::begin(&support) {
-            crate::program_log::log(&format!("install: the application: {why}"));
+    // A failed folder or copy is the error message.
+    match copy_tree(install, o) {
+        Ok(Copying::Finished) => {}
+        Ok(Copying::Cancelled) => {
+            return message(o, &install.pages.msg_cancel.each_ref(), CANCEL_MESSAGE_Y);
+        }
+        Err(error) => {
+            error.log_or_refuse()?;
             return message(o, &error_messages(install), 0);
-        }
-    }
-    // the folders
-    if install.run.dir_count.get() != 0 {
-        for n in 0..install.run.dir_count.get() {
-            build(
-                &install.paths.installed,
-                &install.paths.path_b,
-                &install.folders,
-                n,
-            )?;
-            if !i::make_folders::make_folders(&install.paths.path_b.text())? {
-                return message(o, &error_messages(install), 0);
-            }
-        }
-        set_cd(&install.paths.game_dir.text());
-    }
-    // the files
-    if install.run.file_count.get() != 0 {
-        let mut n = 0;
-        // The bar is drawn after this much copying since the last frame ended (about 15 frames a
-        // second): a frame per file (about 3,000 files) waits for the display's refresh each
-        // time, which costs far more than the copying.
-        const FRAME_GAP: std::time::Duration = std::time::Duration::from_millis(66);
-        let mut last_frame: Option<std::time::Instant> = None;
-        loop {
-            build(
-                &install.paths.game_dir,
-                &install.paths.path_a,
-                &install.files,
-                n,
-            )?;
-            build(
-                &install.paths.installed,
-                &install.paths.path_b,
-                &install.files,
-                n,
-            )?;
-            // A failed copy is the error message.
-            if !left_out(install, n)?
-                && !i::copy_counted::copy_counted(
-                    install,
-                    &install.paths.path_a.text(),
-                    &install.paths.path_b.text(),
-                )?
-            {
-                return message(o, &error_messages(install), 0);
-            }
-            let last_file = n.wrapping_add(1) == install.run.file_count.get();
-            if last_frame.is_none_or(|at| at.elapsed() >= FRAME_GAP) || last_file {
-                if run_frame(
-                    o,
-                    Some(&|| crate::install::install_frames::progress_frame(o)),
-                )? {
-                    run_frame(
-                        o,
-                        Some(&|| crate::install::install_frames::copying_frame(o)),
-                    )?;
-                }
-                last_frame = Some(std::time::Instant::now());
-            } else {
-                // The window's events and keys still go on between frames.
-                run_frame(o, None)?;
-            }
-            if take_key(o.input) == 1 {
-                return message(o, &install.pages.msg_cancel.each_ref(), 0xFFFF_FFCE);
-            }
-            n = n.wrapping_add(1);
-            if n == install.run.file_count.get() {
-                break;
-            }
         }
     }
     // The change of folder's result is not looked at; a failed record write is the error
     // message.
     set_cd(&install.paths.installed.text());
-    if !i::write_record::write_record(install, o.strings)? {
+    if let Err(error) = i::write_record::write_record(install, o.strings) {
+        error.log_or_refuse()?;
         return message(o, &error_messages(install), 0);
     }
     // On macOS only the game's files go into the application.
     if crate::files::state::directory_byte(1) != 0 && !cfg!(target_os = "macos") {
-        // readme.txt then manual.pdf
-        for full in [fixed::README, fixed::MANUAL] {
-            let mut path = install.paths.game_dir.text();
-            path.extend_from_slice(full);
-            install.paths.path_a.set(&path)?;
-            // Not looked at.
-            i::copy_counted::copy_counted(
-                install,
-                &install.paths.path_a.text(),
-                &full[fixed::README_FOLDERS..],
-            )?;
-        }
+        copy_readme_and_manual(install)?;
     }
     crate::shell::events::hold_quit(o.system, false);
     pause(o, 1000);
-    install.names.status.set(1);
+    install.names.status.set(InstallState::Installed);
     // The installed folder is the install source from now on.
     install.names.source.set(&install.paths.installed.text())?;
     i::record::write_installed(install);

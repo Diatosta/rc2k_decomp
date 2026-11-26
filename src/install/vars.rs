@@ -6,8 +6,8 @@
 
 use crate::gfx::typefaces::{FontId, fonts};
 use rc2k_core::install::config::Language;
-pub use rc2k_core::install::model::PathProblem;
 use rc2k_core::install::script;
+use rc2k_core::install::state::InstallState;
 use std::cell::{Cell, RefCell};
 
 /// What the drive scan found for one drive letter.
@@ -28,32 +28,14 @@ pub struct InstallerRun {
     pub add_items: Cell<bool>,
     /// The Start menu items are to be removed when the game has closed.
     pub remove_items: Cell<bool>,
-    /// What the folder page says is wrong with the folder typed.
-    pub path_problem: Cell<PathProblem>,
     /// What the scan found for each drive letter from 'a'.
     pub drives: [Cell<DriveFound>; 26],
     /// The drives found.
     pub drive_count: Cell<u32>,
-    /// The files copied so far.
-    pub files_copied: Cell<u32>,
-    /// The files to copy.
-    pub files_to_copy: Cell<u32>,
-    /// KB needed.
-    pub room_needed: Cell<u32>,
     /// The installer's memory list.
     pub buffers: crate::memory::PlainList,
     /// The progress bar's glyph table.
     pub bar_glyphs: Cell<u32>,
-    /// The folders listed.
-    pub dir_count: Cell<u32>,
-    /// The files listed.
-    pub file_count: Cell<u32>,
-    /// The next folder to search (its number).
-    pub dir_scan: Cell<u32>,
-    /// The folders' table's end (its bytes).
-    pub dir_cursor: Cell<u32>,
-    /// The files' table's end (its bytes).
-    pub file_cursor: Cell<u32>,
 }
 
 impl InstallerRun {
@@ -62,7 +44,6 @@ impl InstallerRun {
             same_version: Cell::new(false),
             add_items: Cell::new(false),
             remove_items: Cell::new(false),
-            path_problem: Cell::new(PathProblem::None),
             drives: [const {
                 Cell::new(DriveFound {
                     found: 0,
@@ -70,16 +51,8 @@ impl InstallerRun {
                 })
             }; 26],
             drive_count: Cell::new(0),
-            files_copied: Cell::new(0),
-            files_to_copy: Cell::new(0),
-            room_needed: Cell::new(0),
             buffers: crate::memory::PlainList::empty(),
             bar_glyphs: Cell::new(0),
-            dir_count: Cell::new(0),
-            file_count: Cell::new(0),
-            dir_scan: Cell::new(0),
-            dir_cursor: Cell::new(0),
-            file_cursor: Cell::new(0),
         }
     }
 }
@@ -133,14 +106,20 @@ impl InstallPath {
         self.text.borrow().is_empty()
     }
 
-    /// `text` as the path, up to its first NUL; more than the place holds with its NUL is
-    /// refused.
-    pub fn set(&self, text: &[u8]) -> Result<(), crate::errors::BadInput> {
+    /// `text` as it is when it fits a path's place (with its NUL); more is refused.
+    pub fn fitted(text: Vec<u8>) -> Result<Vec<u8>, crate::errors::BadInput> {
         if text.len() > Self::MOST + 1 {
             return Err(crate::errors::BadInput(
                 "a path longer than the installer's places",
             ));
         }
+        Ok(text)
+    }
+
+    /// `text` as the path, up to its first NUL; more than the place holds with its NUL is
+    /// refused.
+    pub fn set(&self, text: &[u8]) -> Result<(), crate::errors::BadInput> {
+        Self::fitted(text.to_vec())?;
         let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
         *self.text.borrow_mut() = text[..end].to_vec();
         Ok(())
@@ -176,8 +155,8 @@ impl InstallPath {
 
 /// The installed record's status and source, the uninstall script's mark and the languages.
 pub struct InstallerNames {
-    /// The installed status (`install::check_installed_version`).
-    pub status: Cell<u8>,
+    /// Whether the game is installed (`install::check_installed_version`).
+    pub status: Cell<InstallState>,
     /// The folder installed from.
     pub source: InstallPath,
     /// The uninstall leaves the folders of the saves and the settings.
@@ -189,7 +168,7 @@ pub struct InstallerNames {
 impl InstallerNames {
     pub const fn new() -> Self {
         InstallerNames {
-            status: Cell::new(0),
+            status: Cell::new(InstallState::None),
             source: InstallPath::new(),
             keep_saves: Cell::new(false),
             languages: RefCell::new(Vec::new()),
@@ -317,10 +296,6 @@ pub struct InstallerPaths {
     pub game_dir: InstallPath,
     /// The folder installed into.
     pub installed: InstallPath,
-    /// A path being built.
-    pub path_a: InstallPath,
-    /// Another path being built.
-    pub path_b: InstallPath,
     /// The folder typed on the page.
     pub typed: InstallPath,
 }
@@ -330,8 +305,6 @@ impl InstallerPaths {
         InstallerPaths {
             game_dir: InstallPath::new(),
             installed: InstallPath::new(),
-            path_a: InstallPath::new(),
-            path_b: InstallPath::new(),
             typed: InstallPath::new(),
         }
     }

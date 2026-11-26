@@ -67,7 +67,7 @@ pub fn load_setup_slot(
         return Err(BadInput("a flag table has lost its end mark").into());
     }
 
-    if !read_setup_slot(service, slot)? {
+    if !read_setup_slot(service, slot)?.is_taken() {
         return Ok(());
     }
     clear_repair_flags(service)?;

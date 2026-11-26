@@ -35,6 +35,12 @@ pub(crate) mod write_stream_block;
 
 pub use rc2k_core::files::ansi::{ansi_bytes, ansi_text};
 
+/// A failed file job in the log: what the game was doing (`job`), the file (`path`, without its
+/// NUL) and the step and the system's reason it stopped at.
+pub fn log_failure(job: &str, path: &[u8], failure: &rc2k_core::files::io::IoFailure) {
+    crate::program_log::log(&format!("files: {job} \"{}\": {failure}", ansi_text(path)));
+}
+
 /// The text in `bytes` up to its NUL (not included); a text with no NUL in them is refused.
 pub fn cstring_in(bytes: &[u8]) -> Result<Vec<u8>, crate::errors::BadInput> {
     match bytes.iter().position(|&b| b == 0) {

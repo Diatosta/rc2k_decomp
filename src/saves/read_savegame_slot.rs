@@ -17,10 +17,11 @@ use crate::saves::damaged_file;
 use crate::saves::owner::SLOT_NAME_LEN;
 use crate::saves::owner::Saves;
 use crate::saves::write_savegame_slot::{FILE_LEN, SLOTS};
+use rc2k_core::saves::kept::{self, KeptRead};
 use rc2k_core::strings::own::id::DAMAGED_SAVEGAME;
 
-/// True if the slot's file was read and accepted.
-pub fn read_savegame_slot_in(saves: &Saves, slot: u32) -> Result<bool, Refused> {
+/// What the slot's file came to: its name is in the list when it was taken.
+pub fn read_savegame_slot_in(saves: &Saves, slot: u32) -> Result<KeptRead, Refused> {
     if slot >= SLOTS {
         return Err(BadInput("slot past the name list").into());
     }
@@ -34,8 +35,7 @@ pub fn read_savegame_slot_in(saves: &Saves, slot: u32) -> Result<bool, Refused> 
 
 /// The buffer's file, just read (`read` says how), judged: its name goes to the list when it is
 /// a whole saved game.
-fn take_slot(saves: &Saves, slot: u32, read: ReadResult) -> Result<bool, Refused> {
-    use rc2k_core::saves::kept;
+fn take_slot(saves: &Saves, slot: u32, read: ReadResult) -> Result<KeptRead, Refused> {
     let bytes = saves
         .save_games
         .file
@@ -48,12 +48,12 @@ fn take_slot(saves: &Saves, slot: u32, read: ReadResult) -> Result<bool, Refused
                 &name[..SLOT_NAME_LEN],
                 "a savegame slot's name",
             )?;
-            Ok(true)
+            Ok(KeptRead::Taken)
         }
-        kept::SlotFile::Absent => Ok(false),
+        kept::SlotFile::Absent => Ok(KeptRead::Absent),
         kept::SlotFile::Damaged(why) => {
             damaged_file::tell(DAMAGED_SAVEGAME, &(slot + 1).to_string(), why);
-            Ok(false)
+            Ok(KeptRead::Damaged)
         }
     }
 }
@@ -61,7 +61,6 @@ fn take_slot(saves: &Saves, slot: u32, read: ReadResult) -> Result<bool, Refused
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rc2k_core::saves::kept;
 
     /// A saved game's head with the name `n` repeated.
     fn head(n: u8) -> [u8; 0x30] {
@@ -97,16 +96,23 @@ mod tests {
             .write_at(0, &head(b'A'), "head")
             .unwrap();
         let whole = FILE_LEN as u32;
-        assert!(take_slot(&saves, 3, read(Some(whole), true)).unwrap());
+        assert_eq!(
+            take_slot(&saves, 3, read(Some(whole), true)).unwrap(),
+            KeptRead::Taken
+        );
         assert_eq!(name_of(&saves, 3), vec![b'A'; SLOT_NAME_LEN]);
-        for (slot, result) in [
-            (4, read(Some(0x30), true)),
-            (5, read(Some(whole - 1), true)),
-            (6, read(Some(0), true)),
-            (7, read(Some(whole), false)),
-            (8, read(None, false)),
+        for (slot, result, expected) in [
+            (4, read(Some(0x30), true), KeptRead::Damaged),
+            (5, read(Some(whole - 1), true), KeptRead::Damaged),
+            (6, read(Some(0), true), KeptRead::Damaged),
+            (7, read(Some(whole), false), KeptRead::Damaged),
+            (8, read(None, false), KeptRead::Absent),
         ] {
-            assert!(!take_slot(&saves, slot, result).unwrap(), "{result:?}");
+            assert_eq!(
+                take_slot(&saves, slot, result).unwrap(),
+                expected,
+                "{result:?}"
+            );
             assert_eq!(name_of(&saves, slot as usize), vec![0; SLOT_NAME_LEN]);
         }
         // Garbage of the right length.
@@ -115,11 +121,17 @@ mod tests {
             .file
             .write_at(0, &[0xEE; 0x30], "garbage")
             .unwrap();
-        assert!(!take_slot(&saves, 9, read(Some(whole), true)).unwrap());
+        assert_eq!(
+            take_slot(&saves, 9, read(Some(whole), true)).unwrap(),
+            KeptRead::Damaged
+        );
         assert_eq!(name_of(&saves, 9), vec![0; SLOT_NAME_LEN]);
         // The head of another kind of file.
         let replay = kept::slot_head(kept::REPLAY, 0x5_0400, 0, &[b'R'; SLOT_NAME_LEN]);
         saves.save_games.file.write_at(0, &replay, "head").unwrap();
-        assert!(!take_slot(&saves, 10, read(Some(whole), true)).unwrap());
+        assert_eq!(
+            take_slot(&saves, 10, read(Some(whole), true)).unwrap(),
+            KeptRead::Damaged
+        );
     }
 }

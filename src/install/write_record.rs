@@ -2,14 +2,14 @@
 //! `language=<...>` only if the locale directory is set, and `installation=<media mode>`, each line
 //! ended CR LF. `install::read_record` reads it back.
 
-use crate::errors::Refused;
+use crate::install::install_error::InstallError;
 use crate::install::installer::FULL_INSTALLATION;
 
-/// The record written; whether the write worked (`install_files` reads it).
+/// The record written; the failure of the write, if it failed.
 pub(super) fn write_record(
     install: &'static crate::install::owner::Install,
     strings: &'static crate::strings::owner::Strings,
-) -> Result<bool, Refused> {
+) -> Result<(), InstallError> {
     let start = crate::memory::place::BytePlace::from(&strings.text.buffer.text);
     let locale = (crate::files::state::directory_byte(1) != 0)
         .then(|| crate::files::state::directory_text(1, "the locale directory"))
@@ -20,8 +20,17 @@ pub(super) fn write_record(
         FULL_INSTALLATION,
     );
     start.write(&text, "the install record's text")?;
-    // files::write_file
-    let written =
-        crate::files::write_file::write_file_from(&install.texts.record_path.text()[..], &text)?;
-    Ok(written.ok)
+    let path = install.texts.record_path.text();
+    let written = crate::files::write_file::write_file_from(&path[..], &text)?;
+    if written.ok {
+        return Ok(());
+    }
+    let reason = match written.bytes_written {
+        None => "the file did not open".to_string(),
+        Some(bytes) => format!(
+            "{bytes} of {} bytes written, or it did not close",
+            text.len()
+        ),
+    };
+    Err(InstallError::Record { path, reason })
 }

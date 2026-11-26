@@ -5,7 +5,8 @@
 //! rules with its own first folder. A new system is one more implementation and its line in
 //! `Native`. Texts are Windows-1252 bytes, no NUL unless said.
 
-use crate::errors::{BadInput, Refused};
+use crate::errors::BadInput;
+use crate::install::install_error::InstallError;
 
 #[cfg(unix)]
 mod unix;
@@ -40,9 +41,9 @@ pub trait Folders {
     /// Whether a folder in that form has a name the system refuses.
     fn bad_name(folder: &[u8]) -> Result<bool, BadInput>;
 
-    /// The folder at `at` (that form) and those above it made; whether it
-    /// worked.
-    fn make(at: &[u8]) -> Result<bool, Refused>;
+    /// The folder at `at` (that form) and those above it made; the folder that could not be,
+    /// if there is one.
+    fn make(at: &[u8]) -> Result<(), InstallError>;
 
     /// The room where the folder (that form) would go.
     fn room(folder: &[u8], system: &crate::system::owner::System) -> Room;

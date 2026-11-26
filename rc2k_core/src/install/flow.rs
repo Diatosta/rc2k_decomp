@@ -1,6 +1,8 @@
 //! The installer's flow: the pages it shows, the work it does between them, and where each
 //! page's answer leads.
 
+use crate::install::model::PathProblem;
+
 /// A page the installer shows: a list the player answers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
@@ -163,6 +165,16 @@ pub fn after_copy(copied: Copied) -> Option<Step> {
     }
 }
 
+/// What the folder page says is wrong after the copy ended as `copied`: None when the copy did
+/// not end on the folder.
+pub fn problem_after(copied: Copied) -> Option<PathProblem> {
+    match copied {
+        Copied::BadFolder => Some(PathProblem::BadFolder),
+        Copied::NoRoom => Some(PathProblem::NoRoom),
+        Copied::Installed | Copied::Stopped => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -214,6 +226,12 @@ mod tests {
     fn a_folder_that_will_not_do_is_asked_for_again() {
         assert_eq!(after_copy(Copied::BadFolder), Some(Step::Folder));
         assert_eq!(after_copy(Copied::NoRoom), Some(Step::NoRoom));
+        assert_eq!(
+            problem_after(Copied::BadFolder),
+            Some(PathProblem::BadFolder)
+        );
+        assert_eq!(problem_after(Copied::NoRoom), Some(PathProblem::NoRoom));
+        assert_eq!(problem_after(Copied::Stopped), None);
         assert_eq!(
             after(Step::NoRoom, Answer::Next, WITH_DRIVES),
             Some(Step::CopyFiles)

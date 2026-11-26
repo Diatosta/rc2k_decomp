@@ -23,7 +23,7 @@ pub fn start_frame_pictures(
     }
     panel.set_picture_time(picture_time(picture_ms, rate));
     // Whether the folder was made does not matter.
-    crate::files::directories::make_directory(&crate::files::cstring_in(
+    let _ = crate::files::directories::make_directory(&crate::files::cstring_in(
         &panel.picture_folder.to_le_bytes(),
     )?);
     panel.replay_recording = 1;

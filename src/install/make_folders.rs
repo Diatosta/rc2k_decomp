@@ -4,8 +4,9 @@
 //! change or make ends it. A path without its closing `\` has its last folder made at its NUL.
 //! Refuses a scan of 0x400 bytes from the path's start and a UNC path without its share's `\`.
 
-use crate::errors::{BadInput, Refused};
+use crate::errors::BadInput;
 use crate::files::directories::{make_directory, set_current_directory};
+use crate::install::install_error::InstallError;
 
 const LIMIT: usize = 0x400;
 
@@ -13,16 +14,31 @@ const LIMIT: usize = 0x400;
 const PAST_END: BadInput =
     BadInput("a path that does not end in \\ (the original reads past its end)");
 
-/// The folders of `path` (its text, no NUL) gone into, made where missing; whether it worked.
-pub fn make_folders(path: &[u8]) -> Result<bool, Refused> {
+/// The folders of `path` (its text, no NUL) gone into, made where missing; the folder that could
+/// not be, if there is one.
+pub fn make_folders(path: &[u8]) -> Result<(), InstallError> {
     use crate::install::folders::{Folders, Native};
     <Native as Folders>::make(path)
+}
+
+/// `folder` (the text up to where it is cut) gone into.
+fn enter(folder: &[u8]) -> Result<(), InstallError> {
+    set_current_directory(folder).map_err(|reason| InstallError::folder(folder, reason))
+}
+
+/// `folder` gone into, made first where it is not there.
+fn enter_or_make(folder: &[u8]) -> Result<(), InstallError> {
+    if set_current_directory(folder).is_ok() {
+        return Ok(());
+    }
+    make_directory(folder).map_err(|reason| InstallError::folder(folder, reason))?;
+    enter(folder)
 }
 
 /// The Windows walk (`install::folders`' rules) over the path's text; `at` the byte the walk is
 /// on.
 #[cfg_attr(not(windows), allow(dead_code))] // reason: the Windows rules' and the tests'
-pub fn walk(path: &[u8]) -> Result<bool, Refused> {
+pub fn walk(path: &[u8]) -> Result<(), InstallError> {
     // The text ends at its NUL: every byte past it reads as 0.
     let byte = |n: usize| path.get(n).copied().unwrap_or(0);
     // The path cut before byte `n`, as the folder calls take it.
@@ -30,9 +46,7 @@ pub fn walk(path: &[u8]) -> Result<bool, Refused> {
     let mut at = 0usize;
     if byte(1) == b':' {
         at += 2;
-        if !set_current_directory(cut_at(at + 1)) {
-            return Ok(false);
-        }
+        enter(cut_at(at + 1))?;
     } else if byte(0) == b'\\' && byte(1) == b'\\' {
         at += 1;
         for _ in 0..2 {
@@ -45,9 +59,7 @@ pub fn walk(path: &[u8]) -> Result<bool, Refused> {
                 }
             }
         }
-        if !set_current_directory(cut_at(at)) {
-            return Ok(false);
-        }
+        enter(cut_at(at))?;
     }
     // Bounded: 0x400 bytes from the path's start.
     while byte(at + 1) != 0 {
@@ -60,21 +72,12 @@ pub fn walk(path: &[u8]) -> Result<bool, Refused> {
                 b'\\' => break,
                 // The path's end without its closing `\`: the last folder is gone into or made
                 // at the end, without reading past the path's own buffer.
-                0 => {
-                    return Ok(set_current_directory(path)
-                        || (make_directory(path) && set_current_directory(path)));
-                }
+                0 => return enter_or_make(path),
                 _ => {}
             }
         }
         // Each call with the path cut before the `\\`.
-        let folder = cut_at(at);
-        if set_current_directory(folder) {
-            continue;
-        }
-        if !make_directory(folder) || !set_current_directory(folder) {
-            return Ok(false);
-        }
+        enter_or_make(cut_at(at))?;
     }
-    Ok(true)
+    Ok(())
 }

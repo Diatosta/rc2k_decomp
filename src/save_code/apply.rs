@@ -114,7 +114,7 @@ pub fn commit(o: Owners<'static>, plan: Plan) -> Result<(), Refused> {
         for (bytes, n) in tables.iter().zip(gather::FILE_TABLES) {
             o.saves.best_tables.typed(n).set_bytes(bytes)?;
         }
-        if !crate::saves::save_best_times::in_game(o.saves)? {
+        if !crate::saves::save_best_times::in_game(o.saves)?.is_written() {
             return Err(BadInput("the best times file could not be written").into());
         }
     }

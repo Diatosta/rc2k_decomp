@@ -6,6 +6,7 @@
 //! (`install::run_page`); `install::run_pages` goes from page to page by the answer.
 
 use crate::errors::{FatalError, Refused};
+use crate::install::install_error::InstallError;
 use crate::memory::place::BytePlace;
 use crate::memory::plain_buffer::PlainBuffer;
 use std::cell::Cell;
@@ -85,7 +86,7 @@ pub(super) fn push_string_by_id(
 
 /// Makes `path` the current directory; whether it worked.
 pub(super) fn set_cd(path: &[u8]) -> bool {
-    crate::files::directories::set_current_directory(path)
+    crate::files::directories::set_current_directory(path).is_ok()
 }
 
 /// `files::remove_directory` (remove a directory): whether it worked.
@@ -107,9 +108,13 @@ pub fn normalise(path: &[u8]) -> Result<Option<Vec<u8>>, Refused> {
     )?)
 }
 
-/// Copies the file `from` to `to`; whether it worked.
-pub fn copy_file(from: &[u8], to: &[u8]) -> Result<bool, Refused> {
-    Ok(crate::files::copy_file::copy_file(from, to)?)
+/// Copies the file `from` to `to`; what stopped it, if something did.
+pub fn copy_file(from: &[u8], to: &[u8]) -> Result<(), InstallError> {
+    crate::files::copy_file::copy_file(from, to)?.map_err(|failure| InstallError::Copy {
+        from: from.to_vec(),
+        to: to.to_vec(),
+        failure,
+    })
 }
 
 /// The path the game opens (without its NUL).

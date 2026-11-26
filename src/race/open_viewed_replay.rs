@@ -76,14 +76,12 @@ pub fn open_viewed_replay(
             None => return missing(),
         }
         // A saved replay is copied over the last race's first.
-        let copied = crate::files::copy_file::copy_file(
-            &path,
-            &crate::race::replay_path::last_race(replay),
-        )?;
-        if !copied {
+        let last_race = crate::race::replay_path::last_race(replay);
+        if let Err(failure) = crate::files::copy_file::copy_file(&path, &last_race)? {
+            crate::files::log_failure("copying the replay", &path, &failure);
             return failed();
         }
-        path = crate::race::replay_path::last_race(replay);
+        path = last_race;
     }
     let Some(file) = handle::open_by_mode(&path, 0)? else {
         return if copied_first(found.number) {

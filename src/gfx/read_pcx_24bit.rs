@@ -15,6 +15,7 @@ use crate::files::handle::{close, handle_size, open_by_mode, read_slice};
 use crate::gfx::lay_out_pcx::lay_out_pcx;
 use crate::gfx::pcx::HEADER_LEN;
 use crate::gfx::picture::with_buffer;
+use crate::gfx::picture_error::{PictureError, PictureFailure};
 
 /// All of an open file's bytes, read at once (again while more comes, should the file be longer
 /// than it said), and whether no read failed.
@@ -34,9 +35,12 @@ fn read_whole(file: u32) -> (Vec<u8>, bool) {
     }
 }
 
-pub(super) fn read_pcx_24bit(path: &[u8], gfx: &crate::gfx::owner::Gfx) -> Result<bool, BadInput> {
+pub(super) fn read_pcx_24bit(
+    path: &[u8],
+    gfx: &crate::gfx::owner::Gfx,
+) -> Result<(), PictureError> {
     let Some(file) = open_by_mode(path, 0)? else {
-        return Ok(false);
+        return Err(PictureFailure::Missing.into());
     };
     let (bytes, read) = read_whole(file);
     let closed = close(file);
@@ -46,7 +50,7 @@ pub(super) fn read_pcx_24bit(path: &[u8], gfx: &crate::gfx::owner::Gfx) -> Resul
     header[..head.len()].copy_from_slice(head);
     pictures.pcx.header.write(&header);
     if head.len() < HEADER_LEN && !read {
-        return Ok(false);
+        return Err(PictureFailure::HeaderUnreadable.into());
     }
     pictures.picture.flags.set(0x800u32);
     let layout = lay_out_pcx(gfx)?;
@@ -54,8 +58,9 @@ pub(super) fn read_pcx_24bit(path: &[u8], gfx: &crate::gfx::owner::Gfx) -> Resul
         rc2k_core::gfx::pcx::decode_planes_in(&layout, rows, pixels)
     })?;
     match decoded {
-        Ok(Some(())) => Ok(closed),
-        Ok(None) => Err(BadInput("a PCX picture without rows or columns")),
-        Err(past) => Err(BadInput::from(past)),
+        Ok(Some(())) if closed => Ok(()),
+        Ok(Some(())) => Err(PictureFailure::CloseFailed.into()),
+        Ok(None) => Err(BadInput("a PCX picture without rows or columns").into()),
+        Err(past) => Err(BadInput::from(past).into()),
     }
 }
