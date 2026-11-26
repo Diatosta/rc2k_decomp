@@ -382,7 +382,7 @@ pub fn draw_tyre_change(
     device: &InputDevice,
 ) -> Result<(), Refused> {
     let (gfx, strings) = (o.gfx, o.strings);
-    let so = crate::strings::append_string_by_id::StringOwners::of(o);
+    let so = o.string_owners();
     let clips = (
         clip(&gfx.drawing.blit.clip.left),
         clip(&gfx.drawing.blit.clip.right),

@@ -226,12 +226,12 @@ impl PictureCopy {
 }
 
 /// The picture copy's list is the one the copy holds.
-impl crate::memory::HeldList for core::cell::RefCell<PictureCopy> {
-    fn get(&self) -> crate::memory::MemoryList {
-        self.borrow().list
+impl crate::memory::ListHolder for PictureCopy {
+    fn list(&self) -> crate::memory::MemoryList {
+        self.list
     }
-    fn set(&self, list: crate::memory::MemoryList) {
-        self.borrow_mut().list = list;
+    fn set_list(&mut self, list: crate::memory::MemoryList) {
+        self.list = list;
     }
 }
 

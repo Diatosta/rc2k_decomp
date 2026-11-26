@@ -1,4 +1,5 @@
 use crate::memory::session::DwordLike;
+pub use crate::memory::session::DwordRow;
 
 /// A word the notice and event steps write only when it changed: a dword cell (by reference) or a
 /// plain word of a record (by mutable reference).
@@ -22,23 +23,6 @@ impl DwordPlace for &mut u32 {
 pub(super) fn set_changed(mut c: impl DwordPlace, was: u32, now: u32) {
     if now != was {
         c.put(now);
-    }
-}
-
-/// A row of words: cells by reference, or the plain words of a record.
-pub trait DwordRow<const N: usize> {
-    fn row(&self) -> [u32; N];
-}
-
-impl<C: DwordLike, const N: usize> DwordRow<N> for [C; N] {
-    fn row(&self) -> [u32; N] {
-        std::array::from_fn(|k| self[k].get())
-    }
-}
-
-impl<const N: usize> DwordRow<N> for [u32; N] {
-    fn row(&self) -> [u32; N] {
-        *self
     }
 }
 

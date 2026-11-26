@@ -271,7 +271,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
                     body(ui, || crate::debug::switches::tab(race, ui));
                 }
                 if let Some(_tab) = ui.tab_item("Rivals") {
-                    body(ui, || rivals(crate::strings::append_string_by_id::StringOwners::of(*o), &race.physics, ui));
+                    body(ui, || rivals((*o).string_owners(), &race.physics, ui));
                 }
                 if let Some(_tab) = ui.tab_item("Effects") {
                     body(ui, || crate::debug::effects_page::tab(o.race.effects.get(), o.scene, ui));

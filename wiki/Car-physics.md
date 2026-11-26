@@ -28,7 +28,7 @@ one moment to the next. That part is what a replay stores once a second
 
 Positions are whole numbers in 1/65536ths of a unit; speeds, forces and matrices are floats.
 The arithmetic follows the original's floating-point precision and rounding exactly
-(`src/math/`), because a replay only plays back correctly if every step gives the same bits.
+(`rc2k_base/src/math/`), because a replay only plays back correctly if every step gives the same bits.
 
 ## One step, in order
 
@@ -189,7 +189,7 @@ plays, so a replay still plays back correctly after the player has changed them.
 | Collisions | `car_collisions.rs`, `wall_contacts.rs`, `contact_force.rs` |
 | Damage | `damage_model.rs`, `rate_damage.rs` |
 | The camera behind the car | `camera_frame.rs`, `place_camera.rs` |
-| Exact float behaviour | `src/math/x87_float.rs` |
+| Exact float behaviour | `rc2k_base/src/math/x87_float.rs` |
 
 Next: [Drawing a frame](Drawing-a-frame). See also [Module-physics](Module-physics),
 [Module-drive](Module-drive), [Built-in tables](Built-in-tables).

@@ -955,7 +955,7 @@ impl Callee {
             Self::EditSetupName => {
                 crate::menu::service_area::edit_setup_name::edit_setup_name(
                     entry.owners.input,
-                    crate::strings::append_string_by_id::StringOwners::of(entry.owners),
+                    entry.owners.string_owners(),
                     menus,
                     &data.service,
                     &mut GameCanvas::new(entry.owners.gfx),
@@ -964,7 +964,7 @@ impl Callee {
             }
             Self::EditSavegameName => crate::menu::edit_savegame_name::edit_savegame_name(
                 entry.owners.input,
-                crate::strings::append_string_by_id::StringOwners::of(entry.owners),
+                entry.owners.string_owners(),
                 menus,
                 entry.owners.saves,
                 &mut GameCanvas::new(entry.owners.gfx),
@@ -981,7 +981,7 @@ impl Callee {
             Self::EditReplayName => {
                 return crate::menu::edit_replay_name::edit_replay_name(
                     entry.owners.input,
-                    crate::strings::append_string_by_id::StringOwners::of(entry.owners),
+                    entry.owners.string_owners(),
                     menus,
                     entry.owners.race,
                     &mut GameCanvas::new(entry.owners.gfx),

@@ -750,7 +750,7 @@ fn finish_scene(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), Re
     }
     crate::race::skid_laying::lay_skidmarks_if_on(race)?;
     crate::race::name_plates::update_name_plates(
-        crate::strings::append_string_by_id::StringOwners::of(o),
+        o.string_owners(),
         race,
         o.scene,
         o.gfx,

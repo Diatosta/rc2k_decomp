@@ -22,7 +22,7 @@ pub fn championship_standings(
     use crate::menu::{sort_standings_b_by_figure as fig, sort_standings_b_by_points as pts};
     use rc2k_core::menu::results_pages::{Sort, class_pages_only, standings_sorts};
     crate::menu::standings_b_from_all::standings_b_from_all(
-        crate::strings::append_string_by_id::StringOwners::of(entry.owners),
+        entry.owners.string_owners(),
         menus,
         tables,
         data,

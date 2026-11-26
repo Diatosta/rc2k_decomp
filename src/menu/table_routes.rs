@@ -199,24 +199,16 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
         ItemFn::FlipCodriver => flip_codriver::flip_codriver(menus, data).map(|_| ()),
         ItemFn::BeginPlayerName => begin_player_name::begin_player_name(menus, data).map(|_| ()),
         ItemFn::FlipGearing => Ok(flip_gearing::flip_gearing(
-            crate::strings::append_string_by_id::StringOwners::of(o),
+            o.string_owners(),
             &menus.screens,
             &menus.text_buffers,
         )?),
-        ItemFn::NextGearing => gearing_text::step_gearing(
-            crate::strings::append_string_by_id::StringOwners::of(o),
-            menus,
-            &menus.text_buffers,
-            true,
-            data,
-        ),
-        ItemFn::PreviousGearing => gearing_text::step_gearing(
-            crate::strings::append_string_by_id::StringOwners::of(o),
-            menus,
-            &menus.text_buffers,
-            false,
-            data,
-        ),
+        ItemFn::NextGearing => {
+            gearing_text::step_gearing(o.string_owners(), menus, &menus.text_buffers, true, data)
+        }
+        ItemFn::PreviousGearing => {
+            gearing_text::step_gearing(o.string_owners(), menus, &menus.text_buffers, false, data)
+        }
         ItemFn::PreviousCar => step_items::car_button(o, Which::PreviousCar),
         ItemFn::NextCar => step_items::car_button(o, Which::NextCar),
         ItemFn::PreviousSlideshowCar => step_items::car_button(o, Which::PreviousSlideshowCar),
@@ -366,7 +358,7 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
         ItemFn::ReplayItemB => replay_items::replay_item_b(race, o),
         ItemFn::ReplayItemA => replay_items::replay_item_a(race, o),
         ItemFn::ToggleCaptionChoice => player_actions::toggle_caption_choice(
-            crate::strings::append_string_by_id::StringOwners::of(o),
+            o.string_owners(),
             &menus.screens,
             &menus.text_buffers,
         )
@@ -553,48 +545,33 @@ pub(super) fn screen_fn(o: Owners<'static>, f: ScreenFn) -> Result<(), Refused> 
             draw_highlighted_caption::draw_highlighted_caption(o, 0, &mut GameCanvas::new(o.gfx))?;
             Ok(())
         }
-        ScreenFn::CarCaption2 => car_caption::car_caption(
-            crate::strings::append_string_by_id::StringOwners::of(o),
-            menus,
-            &menus.text_buffers,
-            data,
-        )
-        .map(|_| ()),
+        ScreenFn::CarCaption2 => {
+            car_caption::car_caption(o.string_owners(), menus, &menus.text_buffers, data)
+                .map(|_| ())
+        }
         ScreenFn::StepCarousel => Ok(step_carousel::step_carousel(&menus.screens, o.race)?),
         ScreenFn::DrawBackgroundBand => {
             draw_background_band::draw_background_band(o, &mut GameCanvas::new(o.gfx))
         }
-        ScreenFn::GearingText => gearing_text::gearing_text(
-            crate::strings::append_string_by_id::StringOwners::of(o),
-            menus,
-            &menus.text_buffers,
-            data,
-        )
-        .map(|_| ()),
-        ScreenFn::CarCaption => car_caption::car_caption(
-            crate::strings::append_string_by_id::StringOwners::of(o),
-            menus,
-            &menus.text_buffers,
-            data,
-        )
-        .map(|_| ()),
-        ScreenFn::CarPageTitle => car_page_title::car_page_title(
-            crate::strings::append_string_by_id::StringOwners::of(o),
-            menus,
-            &menus.text_buffers,
-        )
-        .map(|_| ()),
-        ScreenFn::SlideshowTitle => slideshow_title::slideshow_title(
-            crate::strings::append_string_by_id::StringOwners::of(o),
-            &menus.text_buffers,
-        )
-        .map(|_| ()),
-        ScreenFn::PlayerNumberText => player_number_text::player_number_text(
-            crate::strings::append_string_by_id::StringOwners::of(o),
-            menus,
-            &menus.text_buffers,
-        )
-        .map(|_| ()),
+        ScreenFn::GearingText => {
+            gearing_text::gearing_text(o.string_owners(), menus, &menus.text_buffers, data)
+                .map(|_| ())
+        }
+        ScreenFn::CarCaption => {
+            car_caption::car_caption(o.string_owners(), menus, &menus.text_buffers, data)
+                .map(|_| ())
+        }
+        ScreenFn::CarPageTitle => {
+            car_page_title::car_page_title(o.string_owners(), menus, &menus.text_buffers)
+                .map(|_| ())
+        }
+        ScreenFn::SlideshowTitle => {
+            slideshow_title::slideshow_title(o.string_owners(), &menus.text_buffers).map(|_| ())
+        }
+        ScreenFn::PlayerNumberText => {
+            player_number_text::player_number_text(o.string_owners(), menus, &menus.text_buffers)
+                .map(|_| ())
+        }
         ScreenFn::DrawControllerPage => {
             controller::draw_controller_page(o, o.input, &mut GameCanvas::new(o.gfx)).map(|_| ())
         }
@@ -620,7 +597,7 @@ pub(super) fn screen_fn(o: Owners<'static>, f: ScreenFn) -> Result<(), Refused> 
             handle_edit_keys::handle_edit_keys(menus, o.system, o.input, data).map(|_| ())
         }
         ScreenFn::BestScoresCaption => best_scores::best_scores_caption(
-            crate::strings::append_string_by_id::StringOwners::of(o),
+            o.string_owners(),
             &menus.lists,
             &menus.tables.pages,
             &menus.text_buffers,
@@ -659,11 +636,9 @@ pub(super) fn screen_fn(o: Owners<'static>, f: ScreenFn) -> Result<(), Refused> 
             draw_player_details::FULL,
             &mut GameCanvas::new(o.gfx),
         ),
-        ScreenFn::YesNoCaption => yes_no_caption::run(
-            crate::strings::append_string_by_id::StringOwners::of(o),
-            menus,
-            &menus.text_buffers,
-        ),
+        ScreenFn::YesNoCaption => {
+            yes_no_caption::run(o.string_owners(), menus, &menus.text_buffers)
+        }
         ScreenFn::DrawLeaveQuestion => {
             draw_leave_question::draw_leave_question(o, &mut GameCanvas::new(o.gfx))
         }

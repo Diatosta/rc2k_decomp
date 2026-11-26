@@ -485,11 +485,7 @@ fn name(o: Owners<'static>, id: u32) -> Result<Vec<u8>, BadInput> {
 /// A game string's text.
 fn text(o: Owners<'static>, id: u32) -> Result<Vec<u8>, BadInput> {
     let mut out = Vec::new();
-    crate::strings::append_string_by_id::push_string(
-        crate::strings::append_string_by_id::StringOwners::of(o),
-        &mut out,
-        id,
-    )?;
+    crate::strings::append_string_by_id::push_string(o.string_owners(), &mut out, id)?;
     Ok(out)
 }
 

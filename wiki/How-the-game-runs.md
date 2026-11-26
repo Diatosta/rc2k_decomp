@@ -57,7 +57,7 @@ and calls `start`. `start` is a plain list of steps, each a function further dow
 
 | Step | What it does | Where the work is |
 | --- | --- | --- |
-| `set_up_fixed_objects`, `seed_clock_and_random` | Links a few fixed records, notes the start time, seeds the random numbers. | `src/menu/`, `src/system/`, `src/math/` |
+| `set_up_fixed_objects`, `seed_clock_and_random` | Links a few fixed records, notes the start time, seeds the random numbers. | `src/menu/`, `src/system/`, `rc2k_base/src/math/` |
 | `check_machine` | Reads what the game wants to know about the computer (processor features, keyboard). | `src/system/` |
 | `read_settings_and_start_log` | Reads `var/ral.cfg`, starts the game's log `var/logfile.txt`. | `src/settings/`, `src/logfile/` |
 | `make_save_folders` | Makes `savedata/...` if missing. | `src/standalone.rs` |
@@ -220,7 +220,7 @@ additions, and are arranged so that the picture is the same as one thread would 
 Two kinds of failure end the program on purpose, and both are worth knowing when you read the
 code:
 
-- `FatalError` (`src/errors.rs`): a condition the original game treated as fatal, with its error
+- `FatalError` (`rc2k_base/src/errors.rs`): a condition the original game treated as fatal, with its error
   code. `src/fatal/` shows the report.
 - `BadInput`: the code met a value it cannot handle sensibly (an index outside a table, a
   damaged file). Rather than carry on with wrong data, the function returns the reason up the

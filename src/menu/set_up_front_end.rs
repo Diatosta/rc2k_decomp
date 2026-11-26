@@ -69,13 +69,13 @@ pub(super) fn set_up_front_end(o: crate::owners::Owners<'static>) -> Result<(), 
     menus.play.champ_view.write().summary = u32::from(saves.best_tables.summary.is_taken());
     if !best_times.state().loaded {
         default_best_scores::default_best_scores(
-            crate::strings::append_string_by_id::StringOwners::of(o),
+            o.string_owners(),
             o.data,
             race,
             &saves.best_tables,
         )?;
         default_championship_times::default_championship_times(
-            crate::strings::append_string_by_id::StringOwners::of(o),
+            o.string_owners(),
             menus,
             race,
             system,
@@ -84,7 +84,7 @@ pub(super) fn set_up_front_end(o: crate::owners::Owners<'static>) -> Result<(), 
             data,
         )?;
         default_checkpoint_times::default_checkpoint_times(
-            crate::strings::append_string_by_id::StringOwners::of(o),
+            o.string_owners(),
             menus,
             race,
             &saves.best_tables,
@@ -93,13 +93,13 @@ pub(super) fn set_up_front_end(o: crate::owners::Owners<'static>) -> Result<(), 
             data,
         )?;
         default_class_times::default_class_times(
-            crate::strings::append_string_by_id::StringOwners::of(o),
+            o.string_owners(),
             o.data,
             race,
             &saves.best_tables,
         )?;
         default_stage_times::default_stage_times(
-            crate::strings::append_string_by_id::StringOwners::of(o),
+            o.string_owners(),
             menus,
             race,
             &saves.best_tables,
@@ -108,7 +108,7 @@ pub(super) fn set_up_front_end(o: crate::owners::Owners<'static>) -> Result<(), 
             data,
         )?;
         default_stage_times_alt::default_stage_times_alt(
-            crate::strings::append_string_by_id::StringOwners::of(o),
+            o.string_owners(),
             menus,
             race,
             &saves.best_tables,
@@ -121,7 +121,7 @@ pub(super) fn set_up_front_end(o: crate::owners::Owners<'static>) -> Result<(), 
     if !menus.screens.loop_flags.read().options_loaded {
         for table in record_tables(system) {
             crate::records::default_stage_records::default_stage_records(
-                crate::strings::append_string_by_id::StringOwners::of(o),
+                o.string_owners(),
                 &o.race.shared.random,
                 &mut system.records().stage_tables_mut(),
                 table,

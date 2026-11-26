@@ -145,24 +145,12 @@ pub fn run_page(
         i::show_backdrop::show_backdrop(o)?;
         loop {
             let mut laid = i::lay_out_pieces::lay_out_pieces(&def)?;
-            i::measure_pieces::measure_pieces(
-                crate::strings::append_string_by_id::StringOwners::of(o),
-                &def,
-                &mut laid,
-                strings,
-                o.gfx,
-            )?;
+            i::measure_pieces::measure_pieces(o.string_owners(), &def, &mut laid, strings, o.gfx)?;
             i::place_pieces::place_pieces(&def, &mut laid)?;
             run_frame(o, None)?;
             if draw_locked(o.gfx, system, || {
                 copy_picture(o.gfx, system)?;
-                i::draw_pieces::draw_pieces(
-                    crate::strings::append_string_by_id::StringOwners::of(o),
-                    &def,
-                    &laid,
-                    strings,
-                    o.gfx,
-                )?;
+                i::draw_pieces::draw_pieces(o.string_owners(), &def, &laid, strings, o.gfx)?;
                 Ok(())
             })?
             .is_some()

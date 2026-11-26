@@ -1,6 +1,6 @@
 # The game's logic, platform-free (Linux and Windows tests): `rc2k_core/`.
 [workspace]
-members = ["rc2k_core", "rc2k_derive", "android", "tools/web/codes"]
+members = ["rc2k_base", "rc2k_core", "rc2k_derive", "android", "tools/web/codes"]
 exclude = ["fuzz"]
 
 [workspace.lints.clippy]
@@ -20,7 +20,7 @@ edition = "2024"
 
 [features]
 # Remote control for automated test runs (`src/remote.rs`, `tools/remote.py`).
-remote = []
+remote = ["rc2k_base/remote"]
 # iOS: build SDL from its source and link it in (needs Apple's iOS SDK; `./build.sh ios`).
 ios-sdl-source = ["sdl3-sys/build-from-source-static"]
 
@@ -34,6 +34,7 @@ path = "src/bin/rc2k.rs"
 
 [dependencies]
 rc2k_derive = { path = "rc2k_derive" }
+rc2k_base = { path = "rc2k_base" }
 rc2k_core = { path = "rc2k_core" }
 miniz_oxide = "0.8"
 sdl3-sys = "0.7"
@@ -93,6 +94,10 @@ sdl3-sys = { version = "0.7", features = ["no-link"] }
 # Windows' own (`src/platform/os/windows.rs`, the fault handler, the profiler, the shortcuts).
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_LibraryLoader", "Win32_System_SystemServices", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Console", "Win32_System_Threading", "Win32_System_Diagnostics_Debug", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_Security", "Win32_System_IO", "Win32_System_SystemInformation", "Win32_Globalization", "Win32_System_Environment", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry", "Win32_System_WindowsProgramming", "Win32_System_Memory", "Win32_System_Kernel", "Win32_System_Com", "Win32_UI_Shell"] }
+
+# The foundation's shared test parts (the lock, the frozen results, the recorded vectors).
+[dev-dependencies]
+rc2k_base = { path = "rc2k_base", features = ["test-support"] }
 
 [lints]
 workspace = true

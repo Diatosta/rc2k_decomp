@@ -474,7 +474,7 @@ impl<F: GameFont, W: GameWork, T: GameText> Screen for GameScreen<'_, F, W, T> {
         use crate::text::draw_string_by_id::draw_string_by_id_at;
         let out = {
             draw_string_by_id_at(
-                crate::strings::append_string_by_id::StringOwners::of(self.owners),
+                self.owners.string_owners(),
                 id,
                 font_of(font),
                 x,
@@ -492,7 +492,7 @@ impl<F: GameFont, W: GameWork, T: GameText> Screen for GameScreen<'_, F, W, T> {
         let mut out = Vec::new();
         crate::menu::event_flow::refuse_here(
             crate::strings::append_string_by_id::push_string(
-                crate::strings::append_string_by_id::StringOwners::of(self.owners),
+                self.owners.string_owners(),
                 &mut out,
                 id,
             ),
@@ -503,7 +503,7 @@ impl<F: GameFont, W: GameWork, T: GameText> Screen for GameScreen<'_, F, W, T> {
 
     fn strings(&mut self, first: u32, count: u32) -> Result<Vec<u8>, Refused> {
         Ok(crate::strings::text_from_ids::text_from_ids(
-            crate::strings::append_string_by_id::StringOwners::of(self.owners),
+            self.owners.string_owners(),
             first,
             count,
         )?)
@@ -573,7 +573,7 @@ impl<F: GameFont, W: GameWork, T: GameText> Screen for GameScreen<'_, F, W, T> {
     fn measure_string(&mut self, font: F, id: u32, x: i32) -> Result<u32, Refused> {
         let m = {
             crate::text::measure_string_by_id::measure_string_by_id_at(
-                crate::strings::append_string_by_id::StringOwners::of(self.owners),
+                self.owners.string_owners(),
                 id,
                 font_of(font),
                 x,

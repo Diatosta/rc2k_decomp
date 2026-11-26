@@ -27,7 +27,7 @@ fn frame(o: crate::owners::Owners<'static>, question: u32) -> Result<(), Refused
     };
     copy_picture(o.gfx, o.system)?;
     draw_string(
-        crate::strings::append_string_by_id::StringOwners::of(o),
+        o.string_owners(),
         question,
         crate::menu::net_screens::message_frame::FONT_B,
         0x190,

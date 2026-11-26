@@ -67,7 +67,7 @@ pub(super) fn settings_frame(o: crate::owners::Owners<'static>) -> Result<(), Re
     // The last item's string measured from the x of the value above (0x190).
     let measured = {
         crate::text::measure_string_by_id::measure_string_by_id_at(
-            crate::strings::append_string_by_id::StringOwners::of(o),
+            o.string_owners(),
             0x16F,
             PALETTE,
             0x190,

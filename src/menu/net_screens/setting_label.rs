@@ -13,7 +13,7 @@ pub(super) fn setting_label(
     y: u32,
 ) -> Result<u32, Refused> {
     draw_button(
-        crate::strings::append_string_by_id::StringOwners::of(o),
+        o.string_owners(),
         net,
         &net.settings().edit,
         string,

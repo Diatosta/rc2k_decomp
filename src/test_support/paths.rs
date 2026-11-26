@@ -134,7 +134,7 @@ impl CellVisitor for Finder<'_> {
 
     fn run(&mut self, run: CellRun<'_>) {
         // A run away from every target is not one (`cells` would say none).
-        if self.done || self.away > 0 || run.len() == 0 {
+        if self.done || self.away > 0 || run.is_empty() {
             return;
         }
         let Some((first, count)) = self.cells(run) else {

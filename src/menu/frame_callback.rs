@@ -69,7 +69,7 @@ pub fn frame_callback(
         }) {
             data.cheats.write().notice_due = 0u32;
             crate::text::draw_string_by_id::draw_string_by_id_at(
-                crate::strings::append_string_by_id::StringOwners::of(o),
+                o.string_owners(),
                 notice::STRING,
                 NOTICE_FONT,
                 notice::AT.0 as i32,

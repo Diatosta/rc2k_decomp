@@ -70,12 +70,12 @@ impl RingWork {
 }
 
 /// The list is the one the work holds.
-impl crate::memory::HeldList for std::cell::RefCell<RingWork> {
-    fn get(&self) -> crate::memory::MemoryList {
-        self.borrow().list
+impl crate::memory::ListHolder for RingWork {
+    fn list(&self) -> crate::memory::MemoryList {
+        self.list
     }
-    fn set(&self, list: crate::memory::MemoryList) {
-        self.borrow_mut().list = list;
+    fn set_list(&mut self, list: crate::memory::MemoryList) {
+        self.list = list;
     }
 }
 

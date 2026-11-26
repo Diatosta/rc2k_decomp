@@ -27,11 +27,7 @@ pub(super) fn open_installer(
     install: &crate::install::owner::Install,
     o: crate::owners::Owners<'static>,
 ) -> Result<(), Refused> {
-    let (so, gfx, system) = (
-        crate::strings::append_string_by_id::StringOwners::of(o),
-        o.gfx,
-        o.system,
-    );
+    let (so, gfx, system) = (o.string_owners(), o.gfx, o.system);
     use crate::install::name_tables::NameTable;
     let list = &install.run.buffers;
     install.folders.take(list, 0x10100, NameTable::default())?;

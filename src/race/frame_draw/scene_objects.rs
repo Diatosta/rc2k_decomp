@@ -4,8 +4,10 @@
 use super::*;
 use crate::errors::{BadInput, Refused};
 use crate::physics::figures::GROUND_DROP;
+use crate::race::car_parts_store::CarPartsReads;
 use crate::race::lamp_work::Flare;
 use crate::race::view_scratch::DrawCtx;
+use crate::race::work_store::RaceWorkReads;
 use crate::scene::draw_described_object::{DescribedMatrix, Description};
 use std::cell::Cell;
 

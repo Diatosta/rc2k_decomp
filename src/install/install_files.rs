@@ -55,13 +55,7 @@ fn message(
     crate::shell::events::hold_quit(system, false);
     run_frame(o, None)?;
     if draw_locked(gfx, system, || {
-        crate::install::draw_string_list::draw_string_list(
-            crate::strings::append_string_by_id::StringOwners::of(o),
-            table,
-            0,
-            y,
-            gfx,
-        )?;
+        crate::install::draw_string_list::draw_string_list(o.string_owners(), table, 0, y, gfx)?;
         Ok(())
     })?
     .is_some()

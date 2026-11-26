@@ -23,14 +23,7 @@ pub(super) fn show_background(o: crate::owners::Owners<'static>) -> Result<(), R
             _ => 0x14C,
         }
     };
-    draw_string(
-        crate::strings::append_string_by_id::StringOwners::of(o),
-        title,
-        TITLE_FONT,
-        0x316,
-        0x2F,
-        gfx,
-    )?;
+    draw_string(o.string_owners(), title, TITLE_FONT, 0x316, 0x2F, gfx)?;
     copy_picture(gfx, system)?;
     crate::shell::frame::show_frame_now(o);
     Ok(())

@@ -16,6 +16,7 @@
 
 use crate::errors::Refused;
 use crate::race::owner::Race;
+use crate::race::work_store::RaceWorkReads;
 
 /// With `RC2K_MIRROR_ALWAYS` (a check): the mirror drawn in every view, replays' included,
 /// whatever the car's options and the mirror switch say, so that the mirror's drawing can be

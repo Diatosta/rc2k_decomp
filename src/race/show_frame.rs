@@ -17,7 +17,7 @@ pub fn show_frame(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), 
     }
     if race.shared.work().in_credits != 0 {
         crate::race::frame_text::roll_credits(
-            crate::strings::append_string_by_id::StringOwners::of(o),
+            o.string_owners(),
             frame,
             1,
             &mut crate::text::draw_text::GameCanvas::new(o.gfx),

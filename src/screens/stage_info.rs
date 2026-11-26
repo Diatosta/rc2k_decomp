@@ -41,7 +41,7 @@ fn draw_stage_best_and_fastest(
         let record = stage_record_in(system, play)?;
         let units = crate::strings::units::units(o.strings);
         crate::strings::append_speed::append_speed(
-            crate::strings::append_string_by_id::StringOwners::of(o),
+            o.string_owners(),
             record
                 .record(&system.records().stage_tables())?
                 .holder(RecordHolder::Fastest)

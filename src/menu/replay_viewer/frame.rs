@@ -152,7 +152,7 @@ fn stopped(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
         quad(body_uv, Piece::ButtonB, 0xFF_FFFF)?;
         quad(body_uv, Piece::ButtonD, 0xFF_FFFF)?;
         crate::menu::replay_viewer::panel::draw_viewer_panel(
-            crate::strings::append_string_by_id::StringOwners::of(o),
+            o.string_owners(),
             race,
             o.gfx,
             o.strings,

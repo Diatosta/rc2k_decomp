@@ -331,13 +331,7 @@ pub(super) fn draw_times_heading(
         let base = (p.records)(menus, system)?;
         let id = base.title(&system.records().stage_tables())?;
         let record = base.row(&system.records().stage_tables(), (p.record)(menus))?;
-        let line = || -> Result<Vec<u8>, Refused> {
-            stage_line_without_nul(
-                crate::strings::append_string_by_id::StringOwners::of(o),
-                0x482,
-                record,
-            )
-        };
+        let line = || -> Result<Vec<u8>, Refused> { stage_line_without_nul(o, 0x482, record) };
         rc2k_core::screens::best_scores::heading(&mut ScoresScreen::new(canvas, o), id, Some(&line))
     }
 }
@@ -345,11 +339,11 @@ pub(super) fn draw_times_heading(
 /// The stage line (`page_settings::stage_line_bytes`) without its NUL; refused past the line
 /// buffer.
 fn stage_line_without_nul(
-    so: crate::strings::append_string_by_id::StringOwners<'_>,
+    o: crate::owners::Owners<'_>,
     id: u32,
     record: RecordRef,
 ) -> Result<Vec<u8>, Refused> {
-    let mut line = crate::screens::page_settings::stage_line_bytes(so, id, record)?;
+    let mut line = crate::screens::page_settings::stage_line_bytes(o, id, record)?;
     if line.len() > 0x100 {
         return Err(BadInput("a stage line past the line buffer").into());
     }
@@ -489,13 +483,7 @@ pub fn draw_record_heading(
             first.record(&system.records().stage_tables())?.name()
         };
         let record = record_at(menus, system, menus.screens.event.read().stage_in_section)?;
-        let line = || -> Result<Vec<u8>, Refused> {
-            stage_line_without_nul(
-                crate::strings::append_string_by_id::StringOwners::of(o),
-                0x481,
-                record,
-            )
-        };
+        let line = || -> Result<Vec<u8>, Refused> { stage_line_without_nul(o, 0x481, record) };
         rc2k_core::screens::best_scores::heading(&mut ScoresScreen::new(canvas, o), id, Some(&line))
     }
 }
@@ -528,7 +516,7 @@ pub fn draw_record_times(
         fastest.car,
     );
     let speed = crate::strings::append_speed::append_speed(
-        crate::strings::append_string_by_id::StringOwners::of(o),
+        o.string_owners(),
         top_speed,
         true,
         crate::strings::units::units(o.strings),

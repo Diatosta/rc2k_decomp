@@ -52,7 +52,7 @@ pub fn learn_axis(
             _ => rc2k_core::strings::own::id::PROMPT_BUTTON,
         };
         crate::text::draw_string_by_id::draw_string_by_id_at(
-            crate::strings::append_string_by_id::StringOwners::of(o),
+            o.string_owners(),
             prompt,
             crate::gfx::typefaces::fonts::LIST,
             0x1B8,

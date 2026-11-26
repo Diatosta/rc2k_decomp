@@ -55,11 +55,7 @@ pub fn check_cheat_name(o: crate::owners::Owners<'static>) -> Result<(), Refused
         data,
     )?;
     let mut hidden = Vec::new();
-    crate::strings::append_string_by_id::push_string(
-        crate::strings::append_string_by_id::StringOwners::of(o),
-        &mut hidden,
-        HIDDEN_NAME,
-    )?;
+    crate::strings::append_string_by_id::push_string(o.string_owners(), &mut hidden, HIDDEN_NAME)?;
     hidden.push(0);
     name.place(&data.slots).write(&hidden, "a player\'s name")?;
     Ok(())

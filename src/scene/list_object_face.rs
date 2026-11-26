@@ -30,6 +30,7 @@
 //! their tables, no block for kind 0x1C, and what its parts refuse.
 
 use crate::errors::{BadInput, Refused};
+use crate::race::work_store::RaceWorkReads;
 use crate::scene::face_faces_away::face_faces_away;
 use crate::scene::face_list::FaceList;
 use crate::scene::face_sort_key::face_sort_key;

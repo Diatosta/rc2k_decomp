@@ -23,6 +23,7 @@ const TOO_HIGH: FatalError = FatalError {
     message: "object number too high",
 };
 
+use crate::race::work_store::RaceWorkReads;
 /// The two ways on from here.
 pub use rc2k_core::scene::shown::Way;
 

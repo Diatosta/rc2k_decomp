@@ -72,12 +72,7 @@ pub fn quit_question(race: &Race, o: crate::owners::Owners<'static>) -> Result<u
         // A gamepad's button answers directly: this question has no items on screen to choose from.
         let key_answer = match crate::input::menu_pad::take_answer(input) {
             Some(answer) => answer,
-            None => {
-                crate::input::yes_no_key::yes_no_key(
-                    crate::strings::append_string_by_id::StringOwners::of(o),
-                    input,
-                )
-            }?,
+            None => { crate::input::yes_no_key::yes_no_key(o.string_owners(), input) }?,
         };
         // Read first: borrows in the scrutinee would live through the arms, which draw frames.
         let (run_kind, no_replay) = {
@@ -191,12 +186,8 @@ impl Inline {
         };
         let mut icons = vec![icon(C::Enter)?, icon(C::Back)?];
         let mut text = Vec::new();
-        crate::strings::append_string_by_id::push_string(
-            crate::strings::append_string_by_id::StringOwners::of(o),
-            &mut text,
-            kind,
-        )
-        .ok()?;
+        crate::strings::append_string_by_id::push_string(o.string_owners(), &mut text, kind)
+            .ok()?;
         let mut letters = race_ticks::answer_letters(&text)?;
         // The third answer's letter has its picture when the question offers that answer.
         match (letters.len(), third, icon(C::Third)) {

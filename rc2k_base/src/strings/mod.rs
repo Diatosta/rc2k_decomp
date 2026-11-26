@@ -1,0 +1,24 @@
+//! The game's texts. Every text shown has a number; the language file gives the words for each
+//! number in the chosen language. The language is loaded by `language`; this module looks texts
+//! up, and builds the texts put together from pieces: times, speeds in the chosen units, numbers,
+//! percentages. It also holds the keyboard tables that belong to a language.
+
+pub mod append_percent;
+pub mod append_speed;
+pub mod append_string_by_id;
+pub mod append_time;
+pub mod copy_printable;
+mod expand_entry;
+pub mod format_seal_code;
+pub mod format_u32;
+pub mod hex_append;
+pub mod lexicon_memory;
+pub mod locale;
+pub mod owner;
+pub mod rot13_into_text;
+pub mod same_text;
+pub mod string_table;
+pub mod text_buffer;
+pub mod text_from_ids;
+pub mod text_length;
+pub mod units;

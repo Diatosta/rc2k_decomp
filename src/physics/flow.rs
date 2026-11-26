@@ -6,6 +6,7 @@ pub use crate::math::x87::{c0, c3};
 use crate::math::x87_float as bh;
 use crate::math::x87_float::{compare, ld, stf};
 use crate::memory::plain_floats::FloatRow;
+pub use crate::memory::session::Bits;
 use crate::memory::session::{Dword, Float, PlainFloat};
 use std::cell::Cell;
 
@@ -132,35 +133,6 @@ impl FloatRead for u32 {
 impl FloatRead for crate::memory::session::ConstFloat {
     fn read_float(&self) -> f32 {
         self.get()
-    }
-}
-
-/// A word as its bits: a cell, or a plain `u32`, `i32` or `f32` of a record.
-pub trait Bits {
-    fn word_bits(&self) -> u32;
-}
-
-impl<C: crate::memory::session::Cell32 + ?Sized> Bits for C {
-    fn word_bits(&self) -> u32 {
-        self.bits()
-    }
-}
-
-impl Bits for u32 {
-    fn word_bits(&self) -> u32 {
-        *self
-    }
-}
-
-impl Bits for i32 {
-    fn word_bits(&self) -> u32 {
-        *self as u32
-    }
-}
-
-impl Bits for f32 {
-    fn word_bits(&self) -> u32 {
-        self.to_bits()
     }
 }
 

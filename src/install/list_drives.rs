@@ -51,7 +51,7 @@ pub(super) fn list_drives(
         let mut unit = Vec::new();
         crate::menu::event_flow::refuse_here(
             crate::strings::append_string_by_id::append_string_by_id(
-                crate::strings::append_string_by_id::StringOwners::of(o),
+                o.string_owners(),
                 free.unit,
                 &mut |bytes| {
                     unit.extend_from_slice(bytes);

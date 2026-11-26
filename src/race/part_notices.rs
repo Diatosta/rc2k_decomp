@@ -75,12 +75,8 @@ pub fn draw(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             continue;
         }
         let mut text = Vec::new();
-        if crate::strings::append_string_by_id::push_string(
-            crate::strings::append_string_by_id::StringOwners::of(o),
-            &mut text,
-            id,
-        )
-        .is_err()
+        if crate::strings::append_string_by_id::push_string(o.string_owners(), &mut text, id)
+            .is_err()
         {
             continue;
         }

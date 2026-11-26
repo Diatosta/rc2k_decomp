@@ -52,7 +52,7 @@ pub fn show_picture_file(
             gfx.pictures.picture.flags.set(0x802u32);
             crate::gfx::picture_as_surface::picture_as_surface(gfx)?;
             crate::text::draw_string_by_id::draw_string_by_id_at(
-                crate::strings::append_string_by_id::StringOwners::of(o),
+                o.string_owners(),
                 0xC0,
                 LOADING_FONT,
                 0x316,

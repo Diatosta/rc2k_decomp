@@ -23,11 +23,7 @@ pub fn push_id(
     text: &mut Vec<u8>,
     id: u32,
 ) -> Result<(), Refused> {
-    crate::strings::append_string_by_id::push_string(
-        crate::strings::append_string_by_id::StringOwners::of(o),
-        text,
-        id,
-    )?;
+    crate::strings::append_string_by_id::push_string(o.string_owners(), text, id)?;
     Ok(())
 }
 

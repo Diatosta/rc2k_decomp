@@ -31,14 +31,7 @@ pub(super) fn string_frame_locked(
 ) -> Result<(), Refused> {
     let (gfx, system) = (o.gfx, o.system);
     copy_picture(gfx, system)?;
-    draw_string(
-        crate::strings::append_string_by_id::StringOwners::of(o),
-        id,
-        font,
-        x,
-        y,
-        gfx,
-    )?;
+    draw_string(o.string_owners(), id, font, x, y, gfx)?;
     drop(locked);
     crate::shell::frame::show_frame_now(o);
     Ok(())

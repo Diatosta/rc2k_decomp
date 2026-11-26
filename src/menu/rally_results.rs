@@ -22,7 +22,7 @@ pub fn rally_results(
 ) -> Result<(), Refused> {
     screens.state.write().menus.which_title = true;
     crate::menu::standings_a_from_all::standings_a_from_all(
-        crate::strings::append_string_by_id::StringOwners::of(entry.owners),
+        entry.owners.string_owners(),
         cars,
         screens,
         slots,

@@ -20,7 +20,7 @@ const GAME_HEAD_LEN: usize = 0x30;
 
 /// The names of the game's 180 drivers, which its made-up best times carry.
 pub fn driver_names(o: Owners<'static>) -> Result<DriverNames, Refused> {
-    let so = crate::strings::append_string_by_id::StringOwners::of(o);
+    let so = o.string_owners();
     let mut names = Vec::new();
     for n in 0..crate::saves::drivers::DRIVERS {
         names.push(

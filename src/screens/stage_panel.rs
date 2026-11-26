@@ -72,8 +72,7 @@ pub(super) fn build_second_heading(
     o: crate::owners::Owners<'_>,
     record: RecordRef,
 ) -> Result<Vec<u8>, Refused> {
-    let so = crate::strings::append_string_by_id::StringOwners::of(o);
-    let bytes = heading_text(so, record, SECOND_HEADING_STRING)?;
+    let bytes = heading_text(o, record, SECOND_HEADING_STRING)?;
     o.menus
         .text_buffers
         .stage_heading

@@ -72,7 +72,7 @@ pub fn draw_stage_info(
     let menus = o.menus;
     let screens = &menus.screens;
     label(
-        crate::strings::append_string_by_id::StringOwners::of(o),
+        o.string_owners(),
         canvas,
         event_title(
             &menus.lists,

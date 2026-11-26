@@ -31,12 +31,7 @@ pub fn draw_redefined_keys(
     let mut names: [Vec<u8>; 11] = Default::default();
     for (n, name) in names.iter_mut().enumerate() {
         if row != Some(n) {
-            *name = append_key_name(
-                crate::strings::append_string_by_id::StringOwners::of(o),
-                o.input,
-                keys[KEY_PLACES[n]] as u32,
-            )?
-            .0;
+            *name = append_key_name(o.string_owners(), o.input, keys[KEY_PLACES[n]] as u32)?.0;
         }
     }
     rc2k_core::screens::controls::redefined_keys(

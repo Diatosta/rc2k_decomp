@@ -66,9 +66,14 @@ impl CarParts {
     }
 }
 
-impl crate::memory::drawn_table::DrawnTable<'_, CarParts> {
+/// Reads of the cars' parts through a `DrawnTable`.
+pub trait CarPartsReads {
     /// A copy of the state of the car in block `n`.
-    pub fn car(self, n: usize) -> CarPart {
+    fn car(self, n: usize) -> CarPart;
+}
+
+impl CarPartsReads for crate::memory::drawn_table::DrawnTable<'_, CarParts> {
+    fn car(self, n: usize) -> CarPart {
         self.read(|parts| parts.cars[n].clone())
     }
 }

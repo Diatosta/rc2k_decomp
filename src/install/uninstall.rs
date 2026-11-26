@@ -90,7 +90,7 @@ pub fn uninstall(
     if draw_locked(gfx, system, || {
         copy_picture(gfx, system)?;
         i::draw_string_list::draw_string_list(
-            crate::strings::append_string_by_id::StringOwners::of(o),
+            o.string_owners(),
             &install.pages.remove_strings.each_ref(),
             0,
             0,

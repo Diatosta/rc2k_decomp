@@ -53,11 +53,7 @@ pub fn draw_duel_result(
         return Err(BadInput("player 1 or 2 without a name").into());
     }
     let (base, record) = records(screens, &system.records().stage_tables())?;
-    let stage = crate::screens::page_settings::stage_line_bytes(
-        crate::strings::append_string_by_id::StringOwners::of(o),
-        0x482,
-        record,
-    )?;
+    let stage = crate::screens::page_settings::stage_line_bytes(o, 0x482, record)?;
     if stage.len() > 0x100 {
         return Err(BadInput("a stage line past the line buffer").into());
     }
@@ -75,7 +71,7 @@ pub fn draw_duel_result(
             nation: p.nationality,
             car: p.car_number,
             time: p.time,
-            speed: crate::strings::append_speed::append_speed(crate::strings::append_string_by_id::StringOwners::of(o), p.figure, true, units)?,
+            speed: crate::strings::append_speed::append_speed(o.string_owners(), p.figure, true, units)?,
         })
     };
     let players = [player(p1)?, player(p2)?];

@@ -3,10 +3,12 @@
 
 use crate::errors::{BadInput, Refused};
 use crate::physics::car_store::Car;
+use crate::race::car_parts_store::CarPartsReads;
 use crate::race::owner::Race;
 use crate::race::owner_frame::Frame;
 use crate::race::owner_shared::RaceShared;
 use crate::race::trap::Trap;
+use crate::race::work_store::RaceWorkReads;
 use smallvec::SmallVec;
 
 /// Sets the view window to the whole screen: `view_size` / `SceneDraw.view_size[1]` the screen's

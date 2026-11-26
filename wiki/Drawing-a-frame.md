@@ -227,7 +227,7 @@ are described in [Threads and shared state](Threads-and-shared-state).
 | What a render state means to a GPU | `src/render/batches.rs` (`batches/keys.rs`, `batches/build.rs`) |
 | The software rasteriser | `src/render/rasteriser.rs` |
 | Which renderer starts | `src/render/choice.rs` |
-| Drawing on several threads | `src/scene/workers.rs`, `src/scene/workers/list_runs.rs`, `src/memory/part_cell.rs` |
+| Drawing on several threads | `src/scene/workers.rs`, `src/scene/workers/list_runs.rs`, `rc2k_base/src/memory/part_cell.rs` |
 | The screen's memory and the window | `src/shell/screen.rs` |
 
 Next: [Sound and music](Sound-and-music). See also [Module-scene](Module-scene),

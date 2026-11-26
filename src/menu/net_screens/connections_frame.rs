@@ -23,14 +23,7 @@ pub(super) fn list_frame(
         return Ok(());
     };
     copy_picture(gfx, system)?;
-    draw_string(
-        crate::strings::append_string_by_id::StringOwners::of(o),
-        title,
-        STATUS_FONT,
-        0x316,
-        0x6F,
-        gfx,
-    )?;
+    draw_string(o.string_owners(), title, STATUS_FONT, 0x316, 0x6F, gfx)?;
     let mut y: u32 = 0x6F + 0x2C;
     // The logic is in `rc2k_core::net::screens` (`LIST_ROWS`, `listed`, `blink_lit`).
     for row in 0..screens::LIST_ROWS {

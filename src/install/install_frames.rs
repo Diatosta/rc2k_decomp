@@ -85,7 +85,7 @@ pub(super) fn copying_frame(o: crate::owners::Owners<'static>) -> Result<bool, R
         let drawn = draw_locked(gfx, system, || {
             copy_picture(gfx, system)?;
             crate::install::draw_string_list::draw_string_list(
-                crate::strings::append_string_by_id::StringOwners::of(o),
+                o.string_owners(),
                 &install.pages.texts.each_ref(),
                 0,
                 0,

@@ -5,10 +5,12 @@
 
 use crate::errors::{BadInput, Refused};
 use crate::race::car_draw_state::CarDrawState;
+use crate::race::car_parts_store::CarPartsReads;
 use crate::race::light_records_store::LightRecordsRef;
 use crate::race::owner_course::CourseReads;
 use crate::race::view_vars_store::ViewVars;
 use crate::race::work_store::RaceWork;
+use crate::race::work_store::RaceWorkReads;
 use crate::scene::draw_described_object::{DescribedMatrix, Description};
 use crate::scene::matrix::{Matrix, product};
 use crate::scene::view_matrices::ViewMatrices;

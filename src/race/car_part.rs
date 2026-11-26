@@ -22,6 +22,7 @@
 
 use crate::errors::Refused;
 use crate::race::view_scratch::{DrawCtx, ViewScratch};
+use crate::race::work_store::RaceWorkReads;
 use std::cell::Cell;
 
 /// The number of the view's own car (the car `race::draw_car_entry` takes) when its depth

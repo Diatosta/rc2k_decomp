@@ -42,7 +42,7 @@ pub fn draw_highlighted_caption(
         return Err(BadInput("a highlighted item outside the lists of captions").into());
     }
     let id: u32 = menus.tables.captions.read().caption_lists[list + item as usize - 1];
-    let caption = string_text(crate::strings::append_string_by_id::StringOwners::of(o), id)?;
+    let caption = string_text(o.string_owners(), id)?;
     if caption.len() > CAPTION_LEN {
         return Err(BadInput("a caption longer than its place").into());
     }

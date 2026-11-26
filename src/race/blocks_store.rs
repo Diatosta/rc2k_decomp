@@ -3,6 +3,7 @@
 //! car's block into `car` and `drive::store_car` copies it back.
 
 use crate::physics::car_store::Car;
+use crate::race::car_parts_store::CarPartsReads;
 
 #[derive(Clone, rc2k_derive::PlainRecord)]
 pub struct CarBlocks {

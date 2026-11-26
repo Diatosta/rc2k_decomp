@@ -314,7 +314,7 @@ impl flow::Game for Game<'_> {
             C::NextStageLoop => self.screen(ScreenId::NextStage)?,
             C::ServicePass => m::service_pass::service_pass(menus, entry)?,
             C::StandingsBFromAll => m::standings_b_from_all::standings_b_from_all(
-                crate::strings::append_string_by_id::StringOwners::of(entry.owners),
+                entry.owners.string_owners(),
                 menus,
                 tables,
                 self.owners.data,
@@ -377,7 +377,7 @@ impl flow::Game for Game<'_> {
                 self.owners.data,
             )?,
             C::StandingsAFromAll => m::standings_a_from_all::standings_a_from_all(
-                crate::strings::append_string_by_id::StringOwners::of(entry.owners),
+                entry.owners.string_owners(),
                 &self.owners.data.cars,
                 &menus.screens,
                 &self.owners.data.slots,

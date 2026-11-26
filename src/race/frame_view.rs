@@ -110,14 +110,21 @@ trait Snap<To: ?Sized> {
     fn same(&self, to: &To) -> bool;
 }
 
-impl<T: Bits, C: Cell32> Snap<C> for T {
-    fn snap(&self, to: &C) {
-        to.set_bits(self.word_bits());
-    }
-    fn same(&self, to: &C) -> bool {
-        to.bits() == self.word_bits()
-    }
+/// The plain words a record holds, each type named: one impl over every `Bits` would overlap the
+/// array's below, `Bits` and `Cell32` being another crate's traits.
+macro_rules! snap_words {
+    ($($word:ty),*) => {$(
+        impl<C: Cell32> Snap<C> for $word {
+            fn snap(&self, to: &C) {
+                to.set_bits(self.word_bits());
+            }
+            fn same(&self, to: &C) -> bool {
+                to.bits() == self.word_bits()
+            }
+        }
+    )*};
 }
+snap_words!(u32, i32, f32);
 
 impl<T: Bits, C: Cell32, const N: usize> Snap<[C; N]> for [T; N] {
     fn snap(&self, to: &[C; N]) {

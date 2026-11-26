@@ -31,16 +31,12 @@ fn name(
     strings.text.buffer.text.set_u32(4, 0x2020_2020);
     let mut written = 0u32;
     let mut refused = None;
-    append_string_by_id(
-        crate::strings::append_string_by_id::StringOwners::of(o),
-        name.to_file(),
-        &mut |bytes| {
-            if let Err(e) = text.write_at(written as usize, bytes, "a split time's name") {
-                refused.get_or_insert(e);
-            }
-            written += bytes.len() as u32;
-        },
-    )?;
+    append_string_by_id(o.string_owners(), name.to_file(), &mut |bytes| {
+        if let Err(e) = text.write_at(written as usize, bytes, "a split time's name") {
+            refused.get_or_insert(e);
+        }
+        written += bytes.len() as u32;
+    })?;
     Ok([
         strings.text.buffer.text.get_u32(0),
         strings.text.buffer.text.get_u32(4),

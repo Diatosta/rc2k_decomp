@@ -86,11 +86,7 @@ fn prepare<'a>(
         }
     }
     let (base, record) = records(&menus.screens, stages)?;
-    let stage = crate::screens::page_settings::stage_line_bytes(
-        crate::strings::append_string_by_id::StringOwners::of(o),
-        0x482,
-        record,
-    )?;
+    let stage = crate::screens::page_settings::stage_line_bytes(o, 0x482, record)?;
     if stage.len() > 0x100 {
         return Err(BadInput("a stage line past the line buffer").into());
     }
@@ -98,7 +94,7 @@ fn prepare<'a>(
     let mut speeds = Vec::new();
     for p in &players {
         let s = crate::strings::append_speed::append_speed(
-            crate::strings::append_string_by_id::StringOwners::of(o),
+            o.string_owners(),
             p.get().figure,
             false,
             units,

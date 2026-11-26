@@ -113,7 +113,7 @@ impl races::EventRaces for Game<'_> {
             }
             Step::StandingsFromDrivers => {
                 crate::menu::standings_from_drivers::standings_from_drivers(
-                    crate::strings::append_string_by_id::StringOwners::of(self.owners),
+                    self.owners.string_owners(),
                     self.cars,
                     tables,
                 )?;

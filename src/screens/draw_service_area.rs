@@ -70,11 +70,7 @@ pub fn draw_service_area(
     let fault = crate::errors::Fault::default();
     let string = |id: u32| {
         let mut bytes = Vec::new();
-        fault.ok(push_string(
-            crate::strings::append_string_by_id::StringOwners::of(o),
-            &mut bytes,
-            id,
-        ));
+        fault.ok(push_string(o.string_owners(), &mut bytes, id));
         bytes
     };
     let title = area_title(
@@ -100,25 +96,11 @@ pub fn draw_service_area(
     for step in AREA_STEPS {
         match step {
             AreaStep::Label(id, font, x, y) => {
-                draw_string_by_id_at(
-                    crate::strings::append_string_by_id::StringOwners::of(o),
-                    id,
-                    font_of(font),
-                    x,
-                    y,
-                    canvas,
-                )?;
+                draw_string_by_id_at(o.string_owners(), id, font_of(font), x, y, canvas)?;
             }
             AreaStep::LabelIfClass(id, font, x, y) => {
                 if car.class != 0 {
-                    draw_string_by_id_at(
-                        crate::strings::append_string_by_id::StringOwners::of(o),
-                        id,
-                        font_of(font),
-                        x,
-                        y,
-                        canvas,
-                    )?;
+                    draw_string_by_id_at(o.string_owners(), id, font_of(font), x, y, canvas)?;
                 }
             }
             AreaStep::DamageBar(x, y, part) => {
@@ -151,7 +133,7 @@ pub fn draw_service_area(
         .wrapping_add(SETTING_FIRST_STRING);
     let (x, y) = TYRE_AT;
     draw_string_by_id_at(
-        crate::strings::append_string_by_id::StringOwners::of(o),
+        o.string_owners(),
         setting,
         font_of(AreaFont::Small),
         x,

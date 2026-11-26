@@ -17,6 +17,7 @@
 use crate::errors::{BadInput, Refused};
 
 // ---- game data ----
+use crate::race::work_store::RaceWorkReads;
 use rc2k_core::scene::shown::OBJECTS;
 
 /// The game's variables for the race's tests.

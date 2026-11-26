@@ -45,12 +45,7 @@ pub fn handle_keys(o: Owners<'static>, elapsed: u32) -> Result<Pressed, Refused>
         return Ok(nothing);
     }
     let key_over_elapsed = elapsed & !0xFF | key as u32;
-    handle_yes_no(
-        crate::strings::append_string_by_id::StringOwners::of(o),
-        o.input,
-        menus,
-        key_over_elapsed,
-    )?;
+    handle_yes_no(o.string_owners(), o.input, menus, key_over_elapsed)?;
     let action = keys::action(key, || data.cheats.read().cheats);
     match action {
         Action::Ignored => return Ok(nothing),

@@ -31,16 +31,8 @@ pub fn run_installer(
     install.paths.game_dir.set(&game_dir)?;
     i::list_drives::list_drives(install, o);
     let mut typed = Vec::new();
-    push_string_by_id(
-        crate::strings::append_string_by_id::StringOwners::of(o),
-        &mut typed,
-        0x9F,
-    );
-    push_string_by_id(
-        crate::strings::append_string_by_id::StringOwners::of(o),
-        &mut typed,
-        0xA0,
-    );
+    push_string_by_id(o.string_owners(), &mut typed, 0x9F);
+    push_string_by_id(o.string_owners(), &mut typed, 0xA0);
     typed.push(0);
     install.paths.typed.set(&typed)?;
     i::record::read_installed(install);
@@ -65,14 +57,7 @@ pub fn run_installer(
     if install.flags.installing.get() && install.vars.running_from_cd.get() {
         let drawn = draw_locked(o.gfx, o.system, || {
             copy_picture(o.gfx, o.system)?;
-            draw_string(
-                crate::strings::append_string_by_id::StringOwners::of(o),
-                0xBE,
-                FONT_BE,
-                0x1A9,
-                0x113,
-                o.gfx,
-            )?;
+            draw_string(o.string_owners(), 0xBE, FONT_BE, 0x1A9, 0x113, o.gfx)?;
             Ok(())
         })?;
         if drawn.is_some() {

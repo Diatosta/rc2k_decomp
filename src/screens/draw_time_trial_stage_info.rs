@@ -34,7 +34,7 @@ pub fn draw_time_trial_stage_info(
         );
     };
     label(
-        crate::strings::append_string_by_id::StringOwners::of(o),
+        o.string_owners(),
         canvas,
         group_title(sel.group)?,
         TITLE_FONT,
@@ -43,7 +43,7 @@ pub fn draw_time_trial_stage_info(
     )?;
     race.shared.state.data_mut().settings.direction = sel.group;
     label(
-        crate::strings::append_string_by_id::StringOwners::of(o),
+        o.string_owners(),
         canvas,
         sel.table.title(&system.records().stage_tables())?,
         TITLE_FONT,

@@ -22,7 +22,7 @@ pub(super) fn draw_message_box(
     }
     // The logic is in `rc2k_core::screens::message_box::layout`.
     let m = measure_string_by_id_at(
-        crate::strings::append_string_by_id::StringOwners::of(o),
+        o.string_owners(),
         STRING,
         crate::gfx::typefaces::fonts::MEASURE,
         x,
@@ -47,13 +47,6 @@ pub(super) fn draw_message_box(
     let palettes = Palette::Held(gfx.fonts.font_block.palettes.get());
     fill_rect(rect, FILL, palettes, gfx)?;
     frame_rect(rect, 0, 0, FRAME, palettes, gfx);
-    draw_string_by_id_at(
-        crate::strings::append_string_by_id::StringOwners::of(o),
-        STRING,
-        font,
-        b.text_x,
-        b.text_y,
-        canvas,
-    )?;
+    draw_string_by_id_at(o.string_owners(), STRING, font, b.text_x, b.text_y, canvas)?;
     Ok(())
 }

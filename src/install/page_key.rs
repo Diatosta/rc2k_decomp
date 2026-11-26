@@ -20,7 +20,7 @@ fn host(o: crate::owners::Owners<'static>, def: &PageDef) -> FolderHost {
         })
         .unwrap_or_default();
     FolderHost {
-        so: crate::strings::append_string_by_id::StringOwners::of(o),
+        so: o.string_owners(),
         gfx: o.gfx,
         most,
     }

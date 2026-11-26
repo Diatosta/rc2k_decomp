@@ -14,7 +14,17 @@ the same table as this page (`LAYERS`), so the two cannot drift apart: change bo
 | --- | --- | --- |
 | `rc2k_core` | The game's logic as pure functions over values and slices: formats, rules, arithmetic, film decoding. No unsafe (forbidden), no files, clock, threads, sockets, environment, process. | std's pure parts, `rc2k_derive` |
 | `rc2k_derive` | Derive macros for typed cells and byte views. | proc-macro crates |
-| `rc2k_decomp` (`src/`) | The program: state (the owners), the platform, drawing, the flow. | `rc2k_core`, `rc2k_derive`, the system crates through `src/platform/` only |
+| `rc2k_base` | The foundation (layer 0 below): the typed cells and stores (`memory`), the x87-exact arithmetic and the random streams (`math`), text building and lookup (`strings`), the refusal types (`errors`) and the program's log (`program_log`). The tests' shared parts (the lock of the process-wide statics, the frozen results, the recorded vectors) are its `test-support` feature. | `rc2k_core`, `rc2k_derive` |
+| `rc2k_decomp` (`src/`) | The program: state (the owners), the platform, drawing, the flow. | `rc2k_base`, `rc2k_core`, `rc2k_derive`, the system crates through `src/platform/` only |
+
+`rc2k_base` is its own crate so that the compiler, not the script, keeps the foundation from looking
+up: it cannot name an owner, a screen or the platform. `src/lib.rs` re-exports its modules
+(`errors`, `math`, `memory`, `program_log`, `strings`) under their old paths, so `crate::memory::...`
+reads as before. What the foundation could not hold stayed above it: the methods that read the
+game's own tables through a generic table (`race::work_store::RaceWorkReads`,
+`race::car_parts_store::CarPartsReads`: extension traits, since a crate cannot add methods to another's
+type), `owners::Owners::string_owners` (the strings take the owners they read, not the whole set), and
+the tests that build the game's owners (`made_text_tests`).
 
 Why `rc2k_core` is strict: it is what the Linux and the Windows unit tests run without a window, what
 the fuzzers feed, and what a new port gets for free. Anything in it that opens a file or reads a clock
@@ -24,7 +34,7 @@ makes a test depend on the machine.
 
 | # | Layer | Modules | What it is | Why it sits here |
 | --- | --- | --- | --- | --- |
-| 0 | foundation | `errors`, `memory`, `math`, `strings`, `program_log` | Typed cells and stores, the x87-exact arithmetic, text building. | Everything stands on these; they must know nothing of the game's objects, or every module depends on every other through them. |
+| 0 | foundation | `errors`, `memory`, `math`, `strings`, `program_log` (the crate `rc2k_base`) | Typed cells and stores, the x87-exact arithmetic, text building. | Everything stands on these; they must know nothing of the game's objects, or every module depends on every other through them. The compiler enforces it: the crate has no way to name what is above. |
 | 1 | platform | `platform` (with `platform::ffi`, `platform::os`), `threading`, `logfile`, `files`, `clock`, `language` | The only code that talks to the system: SDL, libc, Win32, Android / iOS glue, files, threads, the clock, the log, the loading of the language's files. | A port touches this layer and nothing else. `platform::ffi` is its leaf: wrappers over one foreign API each, using nothing of `platform` above them. |
 | 2 | engine | `render`, `gfx`, `text`, `d3d`, `video`, `audio`, `sound`, `input`, `net` | Services over the platform that a game needs: drawing back ends, pictures and fonts, the mixer and its command queue, devices, the wire protocol. | They serve any screen or race; they must not know which one is running. |
 | 3 | simulation | `physics`, `scene`, `effects`, `hud`, `drive`, `race`, `records`, `saves`, `settings`, `service`, `game_data` | The race: the car, the course, the 3D scene, weather and marks, the replay, saved state. | Held races and replays are decided here; it must run the same whatever front end started it. |

@@ -23,7 +23,7 @@ pub fn draw_player_rally_result(
     (RALLY_STAGE_TIMES.records)(menus, system)?;
     let top_speed = player.figure;
     let speed = crate::strings::append_speed::append_speed(
-        crate::strings::append_string_by_id::StringOwners::of(o),
+        o.string_owners(),
         top_speed,
         true,
         crate::strings::units::units(o.strings),

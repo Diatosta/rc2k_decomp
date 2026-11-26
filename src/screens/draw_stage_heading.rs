@@ -17,7 +17,7 @@ use rc2k_core::screens::stage_panel::stage_line;
 /// The same line starting with another label string (the stage panels build one with 0x482).
 /// The logic is in `rc2k_core::screens::stage_panel::stage_line`.
 pub(super) fn heading_text(
-    o: StringOwners<'_>,
+    o: crate::owners::Owners<'_>,
     record: RecordRef,
     label: u32,
 ) -> Result<Vec<u8>, Refused> {
@@ -26,7 +26,7 @@ pub(super) fn heading_text(
     let name = || -> Result<u32, Refused> { Ok(track_of(stages, record)?.name(stages)?) };
     let number = record.record(&o.system.records().stage_tables())?.number();
     let line = stage_line(
-        &mut |id| fault.ok(string_bytes(o, id)),
+        &mut |id| fault.ok(string_bytes(o.string_owners(), id)),
         label,
         number,
         &name,

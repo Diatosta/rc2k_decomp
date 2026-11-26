@@ -9,6 +9,7 @@
 
 use crate::errors::{BadInput, Refused};
 use crate::race::frame_view::CarView;
+use crate::race::work_store::RaceWorkReads;
 use rc2k_core::net::net_race::NetRace;
 
 // ---- game data ----

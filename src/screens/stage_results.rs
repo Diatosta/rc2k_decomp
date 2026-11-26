@@ -104,7 +104,7 @@ pub fn draw_stage_results(o: Owners<'static>, canvas: &mut dyn Canvas) -> Result
         Holder::Fastest
     };
     let mut speed = crate::strings::append_speed::append_speed(
-        crate::strings::append_string_by_id::StringOwners::of(o),
+        o.string_owners(),
         fastest
             .record(&o.system.records().stage_tables())?
             .holder(holder)
@@ -113,11 +113,7 @@ pub fn draw_stage_results(o: Owners<'static>, canvas: &mut dyn Canvas) -> Result
         crate::strings::units::units(o.strings),
     )?;
     speed.push(0);
-    let stage = crate::screens::page_settings::stage_line_bytes(
-        crate::strings::append_string_by_id::StringOwners::of(o),
-        0x481,
-        record,
-    )?;
+    let stage = crate::screens::page_settings::stage_line_bytes(o, 0x481, record)?;
     if stage.len() > 0x100 {
         return Err(BadInput("a stage line past its buffer").into());
     }

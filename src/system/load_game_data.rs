@@ -67,11 +67,7 @@ fn default_name(
     after: &[u8],
 ) -> Result<(), BadInput> {
     let mut string = Vec::new();
-    push_string(
-        crate::strings::append_string_by_id::StringOwners::of(o),
-        &mut string,
-        id,
-    )?;
+    push_string(o.string_owners(), &mut string, id)?;
     let name = rc2k_core::system::game_data::default_name(&string, after, room)
         .ok_or(BadInput("a default name longer than its place"))?;
     to.write_bytes_at(at, &name, "a default name")?;
@@ -88,11 +84,7 @@ fn number_empty_names(
         let name = slot as usize * NAME_LEN;
         if names.get_byte(name) == 0 {
             let mut string = Vec::new();
-            push_string(
-                crate::strings::append_string_by_id::StringOwners::of(o),
-                &mut string,
-                id,
-            )?;
+            push_string(o.string_owners(), &mut string, id)?;
             let bytes = rc2k_core::system::game_data::slot_name(&string, slot, NAME_LEN)
                 .ok_or(BadInput("a default name longer than its place"))?;
             // The name bytes at their slot in the names buffer.
@@ -172,7 +164,7 @@ pub fn load_game_data(o: Owners<'static>, outside: Outside) -> Result<(), Refuse
             let drawn = outside(Call::RandomBelow(DRIVER_NAME_IDS.1))?;
             let mut name = Vec::new();
             push_string(
-                crate::strings::append_string_by_id::StringOwners::of(o),
+                o.string_owners(),
                 &mut name,
                 DRIVER_NAME_IDS.0.wrapping_add(drawn),
             )?;

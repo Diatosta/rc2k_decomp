@@ -167,13 +167,8 @@ pub(super) fn draw_text_button(
         crate::menu::menus_store::font_of(item.fixed().measuring_font),
         &o.gfx.fonts.typefaces,
     )?;
-    let measured = measure_string_by_id_at(
-        crate::strings::append_string_by_id::StringOwners::of(o),
-        item.state().string,
-        font,
-        0,
-        canvas,
-    )?;
+    let measured =
+        measure_string_by_id_at(o.string_owners(), item.state().string, font, 0, canvas)?;
     draw_button(
         menus,
         kind,

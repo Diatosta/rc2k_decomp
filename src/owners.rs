@@ -15,6 +15,7 @@ use crate::race::owner::Race;
 use crate::saves::owner::Saves;
 use crate::scene::owner::Scene;
 use crate::sound::owner::Sound;
+use crate::strings::append_string_by_id::StringOwners;
 use crate::strings::owner::Strings;
 use crate::system::owner::System;
 
@@ -36,6 +37,17 @@ pub struct Owners<'a> {
     pub install: &'a Install,
     pub saves: &'a Saves,
     pub strings: &'a Strings,
+}
+
+impl<'a> Owners<'a> {
+    /// The owners a string id's text can come from (`strings::append_string_by_id`).
+    pub fn string_owners(self) -> StringOwners<'a> {
+        StringOwners {
+            strings: self.strings,
+            menus: self.menus,
+            install: self.install,
+        }
+    }
 }
 
 impl Owners<'static> {
