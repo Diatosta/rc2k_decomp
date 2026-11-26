@@ -466,25 +466,6 @@ impl DamageModel {
     }
 }
 
-/// The offset (from the image's start) at which the recorded vectors of the damage tests place a
-/// figure: the recorded layout's, less the four unreferenced bytes the struct has dropped before
-/// it. The vectors' buffers hold the struct, so the places move with it.
-#[cfg(test)]
-pub const fn laid_offset(image_offset: usize) -> usize {
-    /// The image offsets of the dropped single-dword gaps.
-    const DROPPED: [usize; 5] = [0x35B358, 0x35B374, 0x35B384, 0x35B4A4, 0x35B674];
-    let mut dropped = 0;
-    let mut i = 0;
-    while i < DROPPED.len() {
-        assert!(image_offset != DROPPED[i], "a dropped gap has no place");
-        if image_offset > DROPPED[i] {
-            dropped += 4;
-        }
-        i += 1;
-    }
-    image_offset - dropped
-}
-
 /// The damage model as a block vector's test buffer holds it: the buffer at `base` holds the
 /// image's bytes from its start, the model at its place in the image. Buffer operands only (a race
 /// block operand's `base` is 0).
@@ -493,7 +474,7 @@ pub(crate) fn model_in_test_buffer(base: usize) -> &'static mut DamageModel {
     use crate::test_support::vectors::block_vectors::{LAID_ROOM, at};
     const { assert!(size_of::<DamageModel>() <= LAID_ROOM) };
     assert!(base != 0, "the damage model in a race block operand");
-    let model = at(base + 0x35B340).cast::<DamageModel>();
+    let model = at(base + MODEL_PLACE_IN_TEST_BUFFER).cast::<DamageModel>();
     assert!(model.is_aligned(), "the damage model on an odd place");
     // SAFETY: the buffer holds every place the block lists and `LAID_ROOM` bytes past the last
     // (`block_vectors`), and the model starts at or below its first listed place, so all of its
@@ -532,15 +513,44 @@ pub(crate) fn words_of_mut(model: &mut DamageModel) -> &mut [u32] {
     }
 }
 
-/// `laid_offset(..)` as a constant, for the vectors' `&'static` place lists.
+/// Where the vectors' buffers hold the model: the buffers hold the recorded layout's bytes from its
+/// start, the model's first field at this offset.
 #[cfg(test)]
-macro_rules! laid {
-    ($image_offset:expr) => {
-        const { $crate::physics::store::laid_offset($image_offset) }
+pub(crate) const MODEL_PLACE_IN_TEST_BUFFER: usize = 0x35B340;
+
+/// The place, in a vector's buffer, of the model's field `field` (a figure of an array: `field[i]`,
+/// of a table of rows: `field[row][column]`), for the vectors' `&'static` place lists.
+#[cfg(test)]
+macro_rules! place {
+    ($field:ident) => {
+        const {
+            $crate::physics::store::MODEL_PLACE_IN_TEST_BUFFER
+                + core::mem::offset_of!($crate::physics::store::DamageModel, $field)
+        }
+    };
+    ($field:ident[$index:expr]) => {
+        const {
+            $crate::physics::store::MODEL_PLACE_IN_TEST_BUFFER
+                + core::mem::offset_of!($crate::physics::store::DamageModel, $field)
+                + $index
+                    * core::mem::size_of_val(&$crate::physics::store::DamageModel::new().$field[0])
+        }
+    };
+    ($field:ident[$row:expr][$column:expr]) => {
+        const {
+            $crate::physics::store::MODEL_PLACE_IN_TEST_BUFFER
+                + core::mem::offset_of!($crate::physics::store::DamageModel, $field)
+                + $row
+                    * core::mem::size_of_val(&$crate::physics::store::DamageModel::new().$field[0])
+                + $column
+                    * core::mem::size_of_val(
+                        &$crate::physics::store::DamageModel::new().$field[0][0],
+                    )
+        }
     };
 }
 #[cfg(test)]
-pub(crate) use laid;
+pub(crate) use place;
 
 #[cfg(test)]
 mod tests {

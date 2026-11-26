@@ -3,8 +3,8 @@
 pub mod car_icons;
 pub mod carousel;
 pub mod distance;
+pub mod face_drop_rules;
 pub mod face_order;
-pub mod face_tests;
 pub mod fog;
 pub mod kind_records;
 pub mod kinds;

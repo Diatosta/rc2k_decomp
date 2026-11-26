@@ -4,7 +4,7 @@
 //! The face's number within the object is the view's `face_number`.
 //!
 //! The face's see-through value starts at 0x100, then five tests (in
-//! `rc2k_core::scene::face_tests::dropped`) can each drop the face ("its group" is the low
+//! `rc2k_core::scene::face_drop_rules::dropped`) can each drop the face ("its group" is the low
 //! five bits of the face's `group`):
 //! 1. Only outside a race: the object's kind is looked for among the known object kinds,
 //!    as an entry or as an entry plus 1 (`scene::find_object_kind`); if it is there, two
@@ -33,7 +33,7 @@ use crate::errors::{BadInput, Refused};
 use crate::scene::face_faces_away::face_faces_away;
 use crate::scene::face_list::FaceList;
 use crate::scene::face_sort_key::face_sort_key;
-use rc2k_core::scene::face_tests::{Face, FaceWorld, dropped, listed_key};
+use rc2k_core::scene::face_drop_rules::{Face, FaceWorld, dropped, listed_key};
 
 // ---- game data ----
 
@@ -177,7 +177,7 @@ fn face_bytes(
     ))
 }
 
-// Logic: `rc2k_core::scene::face_tests::{dropped, listed_key}`
+// Logic: `rc2k_core::scene::face_drop_rules::{dropped, listed_key}`
 pub fn list_object_face(
     ctx: &crate::race::view_scratch::DrawCtx<'_>,
     face: usize,
