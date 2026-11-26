@@ -43,6 +43,6 @@ pub fn race_cars_step(o: crate::owners::Owners<'static>, race: &Race) -> Result<
         || car_step(o, race),
     )?;
     crate::drive::animate_stage::animate_stage(race, scene)?;
-    crate::drive::race_mode_cars::race_mode_cars(race, scene)?;
+    crate::drive::race_mode_cars::race_mode_cars(race)?;
     Ok(())
 }

@@ -81,22 +81,17 @@ fn face_checkpoint(
 }
 
 /// The turn back toward the kept heading.
-fn turn_back(
-    c: &CameraInputs<'_>,
-    scene: &crate::scene::owner::Scene,
-    car: &mut Car,
-) -> Result<(), Refused> {
+///
+/// `kept_heading` is the heading the camera had before the checks began.
+fn turn_back(c: &CameraInputs<'_>, kept_heading: u32, car: &mut Car) -> Result<(), Refused> {
     c.shared.tables_mut().camera_turn_step = camera_ground::FIRST_TURN_STEP;
     loop {
-        scene.draw_work_mut().camera_heading_saved = car.camera_heading;
-        scene.draw_work_mut().camera_saved = car.camera_ground_faces;
+        // What a step that leaves the ground undoes.
+        let saved_heading = car.camera_heading;
+        let saved_faces = car.camera_ground_faces;
         let mut stepped_back = false;
         let turn_step = c.shared.tables().camera_turn_step;
-        if let Some(step) = camera_ground::turn_step(
-            scene.draw_work().camera_heading_kept,
-            car.camera_heading,
-            turn_step,
-        ) {
+        if let Some(step) = camera_ground::turn_step(kept_heading, car.camera_heading, turn_step) {
             car.camera_heading = car.camera_heading.wrapping_add(step);
             place(
                 c.camera,
@@ -113,8 +108,8 @@ fn turn_back(
             stepped_back = true;
         }
         if stepped_back {
-            car.camera_heading = scene.draw_work().camera_heading_saved;
-            car.camera_ground_faces = scene.draw_work().camera_saved;
+            car.camera_heading = saved_heading;
+            car.camera_ground_faces = saved_faces;
         }
         let turn_step = c.shared.tables().camera_turn_step;
         let (next, last) = camera_ground::next_turn_step(turn_step);
@@ -128,18 +123,14 @@ fn turn_back(
 /// The steps.
 // Core: `rc2k_core::physics::camera_ground::{back_checkpoint, turn_step,
 // next_turn_step}`.
-pub fn steps(
-    c: &CameraInputs<'_>,
-    scene: &crate::scene::owner::Scene,
-    car: &mut Car,
-) -> Result<(), Refused> {
+pub fn steps(c: &CameraInputs<'_>, car: &mut Car) -> Result<(), Refused> {
     crate::physics::ease_view_turn::ease_view_turn(&mut c.camera.borrow_mut(), c.step_first, car);
     {
         let mut tables = c.shared.tables_mut();
         tables.camera_ground_flag = 0;
         tables.camera_turn_step = u32::MAX;
     }
-    scene.draw_work_mut().camera_heading_kept = car.camera_heading;
+    let kept_heading = car.camera_heading;
     place(
         c.camera,
         c.lights_data,
@@ -173,9 +164,9 @@ pub fn steps(
             }
         }
         if found {
-            turn_back(c, scene, car)?;
+            turn_back(c, kept_heading, car)?;
         } else {
-            car.camera_heading = scene.draw_work().camera_heading_kept;
+            car.camera_heading = kept_heading;
         }
     }
     // Clear of the ground by the pitch.

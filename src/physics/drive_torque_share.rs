@@ -17,15 +17,10 @@ use std::cmp::Ordering;
 /// The drive torque's share of this step: the torque times the share of the gears left
 /// above the setting, eased toward 1 by the forward speed's share; returns the gear count
 /// less the gear ratio setting word.
-pub fn drive_torque_share(
-    car: &Car,
-    tables: &mut PhysicsTables,
-    numbers: &Numbers,
-    scene: &crate::scene::owner::Scene,
-) -> u32 {
+pub fn drive_torque_share(car: &Car, tables: &mut PhysicsTables, numbers: &Numbers) -> u32 {
     let (speed_share, gears_share) = (
-        crate::memory::session::PlainFloat::new(scene.draw_work().work_float_a),
-        crate::memory::session::PlainFloat::new(scene.draw_work().work_float_b),
+        crate::memory::session::PlainFloat::new(0.0),
+        crate::memory::session::PlainFloat::new(0.0),
     );
     // The step's count: stored before it is read, as a whole number.
     let count = Cell::new(0);
@@ -52,10 +47,5 @@ pub fn drive_torque_share(
     gears_share.set(x87::int_ratio(gears_left as i32, count.get() as i32));
     tables.torque_share = toward_one(gears_share.get(), speed_share.get());
     tables.drive_torque = x87::mul(tables.drive_torque, tables.torque_share);
-    {
-        let mut work = scene.draw_work_mut();
-        work.work_float_a = speed_share.get();
-        work.work_float_b = gears_share.get();
-    }
     gears_left
 }

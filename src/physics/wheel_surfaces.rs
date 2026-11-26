@@ -69,11 +69,7 @@ fn check(course: &Course, car: &Car) -> Result<(), Refused> {
 
 /// The steps (a refusal may come after some are written: `wheel_surfaces` puts them
 /// back).
-fn steps(
-    c: &WheelInputs<'_>,
-    scene: &crate::scene::owner::Scene,
-    car: &mut Car,
-) -> Result<(), Refused> {
+fn steps(c: &WheelInputs<'_>, car: &mut Car) -> Result<(), Refused> {
     check(c.course, car)?;
     for point in 0..5u32 {
         let cc = point as usize;
@@ -125,10 +121,8 @@ fn steps(
                 } else {
                     (face_byte(0x22)?, face_byte(0x23)?, face_byte(0x24)?)
                 };
-                scene.draw_work_mut().surface_point[0] = x;
-                scene.draw_work_mut().surface_point[1] = y.wrapping_sub(x);
-                scene.draw_work_mut().surface_point[2] = z.wrapping_sub(x);
-                x87_2(&probes, c.numbers, car, cc, scene);
+                let point = [x, y.wrapping_sub(x), z.wrapping_sub(x)];
+                x87_2(&probes, c.numbers, car, cc, &point);
             }
             if crate::race::course_places::face_number(c.course.reads(), f)?.switches() & 0x1000
                 != 0
@@ -205,17 +199,13 @@ fn steps(
         };
         car.ground_bump_scale = crate::math::x87::loaded(least);
     }
-    x87_7(c, scene, car);
+    x87_7(c, car, &mut [0; 3]);
     Ok(())
 }
 
 /// What was written is put back on a refusal.
-pub fn wheel_surfaces(
-    c: &WheelInputs<'_>,
-    scene: &crate::scene::owner::Scene,
-    car: &mut Car,
-) -> Result<(), Refused> {
-    steps(c, scene, car)
+pub fn wheel_surfaces(c: &WheelInputs<'_>, car: &mut Car) -> Result<(), Refused> {
+    steps(c, car)
 }
 
 // ---- the x87 arithmetic ----
@@ -232,20 +222,14 @@ fn x87_1(numbers: &Numbers, t: &[f32; 64], c: usize) -> u32 {
 
 /// The game's x87 arithmetic as plain Rust over `X`, on the variables named below (`[name]`: a
 /// float; `int [..]`: a whole number; `ext [..]`: 80 bits): A long formula, covered by the tests.
-fn x87_2(
-    probes: &ProbeLists,
-    numbers: &Numbers,
-    car: &mut Car,
-    c: usize,
-    scene: &crate::scene::owner::Scene,
-) {
-    let t0 = int(scene.draw_work().surface_point[1] as i32);
+fn x87_2(probes: &ProbeLists, numbers: &Numbers, car: &mut Car, c: usize, point: &[u32; 3]) {
+    let t0 = int(point[1] as i32);
     let t1 = ld(probes.probe_share_u[c]);
     let t2 = t0 * t1;
-    let t3 = int(scene.draw_work().surface_point[2] as i32);
+    let t3 = int(point[2] as i32);
     let t4 = ld(probes.probe_share_v[c]);
     let t5 = t3 * t4;
-    let t6 = int(scene.draw_work().surface_point[0] as i32);
+    let t6 = int(point[0] as i32);
     let t7 = t5 + t6;
     let t8 = t2 + t7;
     let t9 = numbers.k256.ld();
@@ -391,7 +375,7 @@ fn x87_6(numbers: &Numbers, shared: &RaceShared) {
 }
 
 /// One straight x87 run as plain Rust over `X`.
-fn x87_7(c: &WheelInputs<'_>, scene: &crate::scene::owner::Scene, car: &mut Car) {
+fn x87_7(c: &WheelInputs<'_>, car: &mut Car, point: &mut [u32; 3]) {
     let t0 = car.ground_bump_scale.ld();
     let t1 = c.tables.borrow().handling[6].ld();
     let t2 = t0 * t1;
@@ -403,7 +387,7 @@ fn x87_7(c: &WheelInputs<'_>, scene: &crate::scene::owner::Scene, car: &mut Car)
     let t7 = t5 * t6;
     let t8 = c.numbers.surface_blend[2].ld();
     let t9 = t7 + t8;
-    scene.draw_work_mut().surface_point[0] = st(t9);
+    point[0] = st(t9);
     let t10 = c.numbers.surface_blend[1].ld();
     let t11 = c.numbers.surface_blend[3].ld();
     let t12 = t10 - t11;
@@ -411,15 +395,15 @@ fn x87_7(c: &WheelInputs<'_>, scene: &crate::scene::owner::Scene, car: &mut Car)
     let t14 = t12 * t13;
     let t15 = c.numbers.surface_blend[3].ld();
     let t16 = t14 + t15;
-    scene.draw_work_mut().surface_point[1] = st(t16);
-    let t17 = ld(scene.draw_work().surface_point[1]);
-    let t18 = ld(scene.draw_work().surface_point[0]);
+    point[1] = st(t16);
+    let t17 = ld(point[1]);
+    let t18 = ld(point[0]);
     let t19 = t17 - t18;
     let t20 = int(car.suspension_stiffness as i32);
     let t21 = c.numbers.k256.ld();
     let t22 = t20 / t21;
     let t23 = t19 * t22;
-    let t24 = ld(scene.draw_work().surface_point[0]);
+    let t24 = ld(point[0]);
     let t25 = t23 + t24;
     c.tables.borrow_mut().surface_softness.st(t25);
     let t26 = c.tables.borrow().surface_blends[4].ld();

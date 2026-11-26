@@ -331,7 +331,10 @@ fn blocks() -> Vec<Block> {
             }],
             ulps: 0,
             plain: |_| {
-                abs_speed_into_work(&race().shared.car(), crate::test_support::own::scene());
+                let work_float = abs_speed(&race().shared.car());
+                crate::test_support::own::scene()
+                    .draw_work_mut()
+                    .work_float_a = work_float;
             },
         },
         Block {
@@ -342,10 +345,12 @@ fn blocks() -> Vec<Block> {
             }],
             ulps: 0,
             plain: |_| {
-                yaw_share_from_limit(
-                    &crate::test_support::race_places::numbers(),
-                    crate::test_support::own::scene(),
-                );
+                let work_float = crate::test_support::own::scene().draw_work().work_float_a;
+                let share =
+                    yaw_share_from_limit(&crate::test_support::race_places::numbers(), work_float);
+                crate::test_support::own::scene()
+                    .draw_work_mut()
+                    .work_float_a = share;
             },
         },
         Block {
@@ -395,7 +400,7 @@ fn blocks() -> Vec<Block> {
                     &crate::test_support::race_places::numbers(),
                     race().engine_tables(),
                     a[1],
-                    crate::test_support::own::scene(),
+                    crate::test_support::own::scene().draw_work().work_float_a,
                     crate::test_support::own::scene().draw_work().scratch,
                 );
             },
@@ -428,7 +433,7 @@ fn blocks() -> Vec<Block> {
                     &crate::test_support::race_places::numbers(),
                     race().engine_tables(),
                     a[1],
-                    crate::test_support::own::scene(),
+                    crate::test_support::own::scene().draw_work().work_float_a,
                     crate::test_support::own::scene().draw_work().scratch,
                 );
             },
@@ -461,7 +466,7 @@ fn blocks() -> Vec<Block> {
                     &crate::test_support::race_places::numbers(),
                     race().engine_tables(),
                     a[1],
-                    crate::test_support::own::scene(),
+                    crate::test_support::own::scene().draw_work().work_float_a,
                     crate::test_support::own::scene().draw_work().scratch,
                 );
             },

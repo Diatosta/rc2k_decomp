@@ -80,7 +80,6 @@ pub mod light_dot;
 pub mod light_tables;
 pub mod light_tables_store;
 pub mod light_work_store;
-pub mod line_shake_store;
 pub mod list_object_face;
 pub mod list_object_faces;
 pub mod list_object_textures;

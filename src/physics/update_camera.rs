@@ -112,11 +112,7 @@ fn fixed_camera(
 /// The steps.
 // Core: `rc2k_core::physics::camera_view::{fixed_camera, keeps_light_figure, switch_over,
 // mode_after_switch, check_modes}` (the x87 sums stay).
-pub fn steps(
-    c: &CameraInputs<'_>,
-    scene: &crate::scene::owner::Scene,
-    car: &mut Car,
-) -> Result<(), Refused> {
+pub fn steps(c: &CameraInputs<'_>, car: &mut Car) -> Result<(), Refused> {
     crate::physics::camera_low_switch::camera_low_switch(&c.ground, car)?;
     for k in 0..3 {
         c.frame_work.borrow_mut().camera_car[k] = car.position.bits_at(k);
@@ -181,18 +177,19 @@ pub fn steps(
     }
     let (mode, before) = (car.camera_view, car.camera_blend_view);
     camera_view::check_modes(mode, before)?;
+    let shake = *c.shared.line_and_shake();
     crate::physics::take_first_view::take_first_view(
         &mut c.camera.borrow_mut(),
         car,
         c.view_records,
         &ViewVars::record_of(&c.view_records.borrow(), mode as usize)?.clone(),
-        scene,
+        &shake,
     )?;
     crate::physics::take_second_view::take_second_view(
         &mut c.camera.borrow_mut(),
         car,
         &ViewVars::record_of(&c.view_records.borrow(), before as usize)?.clone(),
-        scene,
+        &shake,
     );
     {
         let mut work = c.camera.borrow_mut();
@@ -224,7 +221,7 @@ pub fn steps(
     hold_low(&mut car.camera_zoom, &zoom_hold);
     crate::physics::ease_view_angles::ease_view_angles(c.numbers, c.shared, car, c.view_records)?;
     crate::physics::ease_view_blend::ease_view_blend(c, car)?;
-    crate::physics::camera_avoid_ground::steps(c, scene, car)?;
+    crate::physics::camera_avoid_ground::steps(c, car)?;
     let flat_depth = x87_9(&c.camera.borrow());
     let camera_first = c.view_records.borrow().view_vars.view_angles[1];
     {

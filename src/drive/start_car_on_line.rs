@@ -26,11 +26,7 @@ pub fn car_number(shared: &RaceShared, start: usize) -> Result<u32, BadInput> {
 }
 
 /// `distance` checkpoints on from the lead car.
-pub fn start_car_on_line(
-    race: &Race,
-    distance: u32,
-    scene: &crate::scene::owner::Scene,
-) -> Result<(), Refused> {
+pub fn start_car_on_line(race: &Race, distance: u32) -> Result<(), Refused> {
     let start = race.shared.tables().start_slot;
     start_places::check_start(start)?;
     race.shared.car_mut().start_slot_value = car_number(&race.shared, start as usize)?;
@@ -42,8 +38,11 @@ pub fn start_car_on_line(
         car.reset_checkpoint = checkpoint;
         car.last_pace_call = checkpoint;
     }
-    scene.line_and_shake_mut().line_place = checkpoint;
-    scene.line_and_shake_mut().line_fraction = checkpoint;
+    {
+        let mut line = race.shared.line_and_shake_mut();
+        line.line_place = checkpoint;
+        line.line_fraction = checkpoint;
+    }
     let share = start_places::start_share(
         start as i32,
         race.shared.tables().arcade_cars as i32,
@@ -53,10 +52,9 @@ pub fn start_car_on_line(
     );
     race.shared.tables_mut().start_share = share;
     race.shared.car_mut().start_share = share;
-    crate::race::start_place::place_car_on_line(&race.shared, &race.course, scene)?;
+    crate::race::start_place::place_car_on_line(&race.shared, &race.course)?;
     crate::race::car_starts::reset_car_motion(
         &crate::physics::step_inputs::StepInputs::of(race).reset(),
-        scene,
     )?;
     race.shared.car_mut().local_velocity[0] = 0.0;
     race.shared.car_mut().local_velocity[1] = 0.0;

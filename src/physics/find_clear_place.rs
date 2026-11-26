@@ -76,7 +76,7 @@ pub fn steps(c: &ClearPlaceInputs<'_>, scene: &crate::scene::owner::Scene) -> Re
     })?;
     let Some(n) = found else {
         drop(work_car);
-        return crate::physics::reset_car::reset_car(&c.reset, scene);
+        return crate::physics::reset_car::reset_car(&c.reset);
     };
     {
         crate::physics::lowest_body_point::lowest_body_point(

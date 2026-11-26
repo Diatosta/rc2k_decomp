@@ -77,7 +77,6 @@ impl<'a> ListenerView<'a> {
 
 pub fn set_listener(
     race: &Race,
-    scene: &crate::scene::owner::Scene,
     view: ListenerView<'_>,
     net_race: &rc2k_core::net::net_race::NetRaceSlot,
 ) -> Result<(), Refused> {
@@ -187,7 +186,7 @@ pub fn set_listener(
     settings.spline_handbrake = u32::from(handbrake != 0);
     settings.listener_scale = bh::stf(
         bh::int(steer_angle_visual as i32) / bh::int(0x2000_0000)
-            + bh::ld(scene.line_and_shake().camera_shake_listener),
+            + bh::ld(race.shared.line_and_shake().camera_shake_listener),
     );
     settings.engine_speed_copy = x87::loaded(engine_speed);
     settings.engine_speed_scaled_copy = x87::loaded(engine_speed_scaled);

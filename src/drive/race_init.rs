@@ -49,7 +49,7 @@ pub fn race_init(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), R
     indent_by(race_steps::LOG_INDENT.wrapping_neg());
     crate::logfile::load_times::mark("initcarpositions");
     log(c"RACEINIT : initcarpositions");
-    indented(&mut || crate::race::car_starts::start_cars(race, scene, &o.net.race_slot))?;
+    indented(&mut || crate::race::car_starts::start_cars(race, &o.net.race_slot))?;
     crate::logfile::load_times::mark("initobjectsoncourse");
     log(c"RACEINIT : initobjectsoncourse");
     indented(&mut || crate::race::course_data::reset_face_lights(race))?;
@@ -58,7 +58,7 @@ pub fn race_init(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), R
     indented(&mut || {
         { crate::race::race_cars::set_up_cars(race, scene, &o.net.race_slot) }.map(drop)?;
         // A network race's computer drivers (the cars were all set up as players').
-        crate::net::bots::make_drivers(race, o.net, scene)?;
+        crate::net::bots::make_drivers(race, o.net)?;
         Ok(())
     })?;
     crate::logfile::load_times::mark("messagesystem_init");
@@ -90,7 +90,7 @@ pub fn race_init(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), R
         race.effects_settings_mut().other_marks_shown = 1;
         {
             let view = crate::drive::set_listener::ListenerView::before_any_view(race, scene);
-            crate::drive::share_all_cars::share_all_cars(race, sound, scene, view, &o.net.race_slot)
+            crate::drive::share_all_cars::share_all_cars(race, sound, view, &o.net.race_slot)
         }?;
         race.effects_settings_mut().other_marks_shown = 0;
         crate::effects::frame_marks::frame_marks(race, scene, effects)?;

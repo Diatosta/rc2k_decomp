@@ -18,7 +18,6 @@ fn load_frame(race: &Race) {
 }
 
 pub fn show_replay_still(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), Refused> {
-    let scene = o.scene;
     use crate::drive::*;
     if !(1..=8).contains(&race.shared.view().race_cars) {
         return Err(BadInput("a cars' count of 0 or past 8").into());
@@ -47,7 +46,6 @@ pub fn show_replay_still(race: &Race, o: crate::owners::Owners<'static>) -> Resu
             race.replay.replay_frames_mut().step_first = 1;
             crate::physics::camera_frame::camera_frame(
                 &crate::physics::step_inputs::StepInputs::of(race).camera(),
-                scene,
                 &mut race.shared.car_mut(),
             )?;
             race.replay.replay_frames_mut().step_first = 0;

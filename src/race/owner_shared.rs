@@ -9,6 +9,7 @@ use crate::physics::tables_store::PhysicsTables;
 use crate::race::blocks_store::CarBlocks;
 use crate::race::buffers_store::Buffers;
 use crate::race::checkpoints_store::{Checkpoints, CheckpointsRef};
+use crate::race::line_shake_store::LineAndShake;
 use crate::race::replay::Replays;
 use crate::race::replay_file_store::ReplayFileBlock;
 use crate::race::replay_path::Templates;
@@ -72,6 +73,8 @@ struct SharedMain {
     /// The race's clocks and input words. Borrowed for one statement at a time; the drawing
     /// parts read the scene clock from the copy their scope was opened with.
     run: RefCell<PhysicsRun>,
+    /// The best-line place and the camera shake (`race::line_shake_store`).
+    line_and_shake: RefCell<LineAndShake>,
 }
 
 impl RaceShared {
@@ -101,6 +104,7 @@ impl RaceShared {
                 replays: Replays::new(),
                 viewer: RefCell::new(ViewerBuffers::new()),
                 run: RefCell::new(PhysicsRun::new()),
+                line_and_shake: RefCell::new(LineAndShake::new()),
             }),
         }
     }
@@ -210,6 +214,16 @@ impl RaceShared {
     /// The race's clocks and input words, to write: no other borrow may be held.
     pub fn run_mut(&self) -> RefMut<'_, PhysicsRun> {
         self.main.get().run.borrow_mut()
+    }
+
+    /// The best-line place and the camera shake, read: no write borrow may be held.
+    pub fn line_and_shake(&self) -> Ref<'_, LineAndShake> {
+        self.main.get().line_and_shake.borrow()
+    }
+
+    /// The best-line place and the camera shake, to write: no other borrow may be held.
+    pub fn line_and_shake_mut(&self) -> RefMut<'_, LineAndShake> {
+        self.main.get().line_and_shake.borrow_mut()
     }
 
     /// The start and tables work, read: no write borrow may be held.

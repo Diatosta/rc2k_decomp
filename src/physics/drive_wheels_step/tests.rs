@@ -579,11 +579,13 @@ fn blocks() -> Vec<Block> {
             }],
             ulps: 0,
             plain: |_| {
-                slip_figure_a(
+                let gap = slip_figure_a(
                     &mut race().shared.car_mut(),
                     &crate::test_support::race_places::numbers(),
-                    crate::test_support::own::scene(),
                 );
+                crate::test_support::own::scene()
+                    .draw_work_mut()
+                    .work_float_a = gap;
             },
         },
         Block {
@@ -594,11 +596,13 @@ fn blocks() -> Vec<Block> {
             }],
             ulps: 0,
             plain: |_| {
-                slip_figure_b(
+                let speed = slip_figure_b(
                     &mut race().shared.car_mut(),
                     &crate::test_support::race_places::numbers(),
-                    crate::test_support::own::scene(),
                 );
+                crate::test_support::own::scene()
+                    .draw_work_mut()
+                    .work_float_b = speed;
             },
         },
         Block {
@@ -622,10 +626,15 @@ fn blocks() -> Vec<Block> {
             }],
             ulps: 0,
             plain: |_| {
-                slip_lengths(
-                    &mut race().shared.car_mut(),
-                    crate::test_support::own::scene(),
-                );
+                let (a, b) = {
+                    let work = crate::test_support::own::scene().draw_work();
+                    (work.work_float_a, work.work_float_b)
+                };
+                let mut figures = [a, b];
+                slip_lengths(&mut race().shared.car_mut(), &mut figures);
+                let mut work = crate::test_support::own::scene().draw_work_mut();
+                work.work_float_a = figures[0];
+                work.work_float_b = figures[1];
             },
         },
     ]

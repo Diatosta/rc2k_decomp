@@ -77,7 +77,6 @@ fn put_car(
     number: usize,
     dist: u32,
     speed: f32,
-    scene: &crate::scene::owner::Scene,
 ) -> Result<(), Refused> {
     set_lead(race, |l| l.pace_starts[number] = start);
     race.shared.tables_mut().start_slot = start;
@@ -86,7 +85,7 @@ fn put_car(
     set_lead(race, |l| l.pace_cars[slot] = car);
     crate::drive::load_car::load_car(&race.shared)?;
     race.shared.tables_mut().start_speed = speed;
-    crate::drive::start_car_on_line::start_car_on_line(race, dist, scene)?;
+    crate::drive::start_car_on_line::start_car_on_line(race, dist)?;
     crate::drive::store_car::store_car(&race.shared)?;
     Ok(())
 }
@@ -100,7 +99,7 @@ fn clear_car(shared: &RaceShared, car: u32) -> Result<(), Refused> {
     Ok(())
 }
 
-pub fn start_cars_behind(race: &Race, scene: &crate::scene::owner::Scene) -> Result<(), Refused> {
+pub fn start_cars_behind(race: &Race) -> Result<(), Refused> {
     let course = &race.course;
     if let Some(why) = refusal(race)? {
         return Err(BadInput(why).into());
@@ -113,7 +112,7 @@ pub fn start_cars_behind(race: &Race, scene: &crate::scene::owner::Scene) -> Res
         race.shared.tables_mut().pace_distance_a = a_dist;
         race.shared.tables_mut().pace_distance_b = b_dist;
         for (start, slot, dist) in [(a, 0, a_dist), (b, 1, b_dist)] {
-            put_car(race, start, slot, 0, dist, 0.0, scene)?;
+            put_car(race, start, slot, 0, dist, 0.0)?;
         }
         set_lead(race, |l| l.pace_placed = 1);
     }
@@ -152,7 +151,6 @@ pub fn start_cars_behind(race: &Race, scene: &crate::scene::owner::Scene) -> Res
                     1,
                     back_gap.wrapping_neg(),
                     course.numbers.twenty.get(),
-                    scene,
                 )?;
                 set_lead(race, |l| l.mode2_behind = l.mode2_behind.wrapping_sub(1));
             }
@@ -195,15 +193,7 @@ pub fn start_cars_behind(race: &Race, scene: &crate::scene::owner::Scene) -> Res
             .wrapping_sub(3)
             .wrapping_sub(behind);
         let back_gap = race.shared.tables().pace_back_gap;
-        put_car(
-            race,
-            start,
-            0,
-            0,
-            back_gap,
-            course.numbers.twenty.get(),
-            scene,
-        )?;
+        put_car(race, start, 0, 0, back_gap, course.numbers.twenty.get())?;
         set_lead(race, |l| l.mode2_behind = l.mode2_behind.wrapping_add(1));
     }
     if lead(race).finish_flag == 0 {

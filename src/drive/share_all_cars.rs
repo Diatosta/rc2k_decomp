@@ -44,7 +44,6 @@ fn refusal(race: &Race, sound: &'static Sound) -> Result<Option<&'static str>, B
 pub fn share_all_cars(
     race: &Race,
     sound: &'static Sound,
-    scene: &crate::scene::owner::Scene,
     view: crate::drive::set_listener::ListenerView<'_>,
     net_race: &rc2k_core::net::net_race::NetRaceSlot,
 ) -> Result<(), Refused> {
@@ -53,7 +52,7 @@ pub fn share_all_cars(
     }
     // `set_listener` refuses before writing; nothing is written before it but the lead car's
     // values, which are kept again.
-    set_listener(race, scene, view, net_race)?;
+    set_listener(race, view, net_race)?;
     keep_lead_car_values(&race.shared.own_car(net_race.get()), &race.frame);
     for (n, (block, record, sound)) in cars(race, sound)?.into_iter().enumerate() {
         race.shared.work_mut().current_car = n as u32;

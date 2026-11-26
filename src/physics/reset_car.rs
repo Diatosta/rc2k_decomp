@@ -23,14 +23,11 @@ fn blocked(
     vars: &RaceVars,
     physics_tables: &DrawArc<PhysicsTables>,
     car_blocks: &crate::race::blocks_store::CarBlocks,
-    scene: &crate::scene::owner::Scene,
+    line_place: u32,
 ) -> bool {
     {
         let mut tables = physics_tables.borrow_mut();
-        tables.reset_candidate = scene
-            .line_and_shake()
-            .line_place
-            .wrapping_add(tables.reset_offset);
+        tables.reset_candidate = line_place.wrapping_add(tables.reset_offset);
     }
     // Blocks 1 .. 3: the other cars.
     (1..4).any(|n| {
@@ -43,14 +40,24 @@ fn blocked(
 }
 
 // Core: `rc2k_core::physics::line_places::reset_offsets`.
-pub fn reset_car(c: &ResetInputs<'_>, scene: &crate::scene::owner::Scene) -> Result<(), Refused> {
-    scene.line_and_shake_mut().line_place = c.shared.car().reset_checkpoint;
-    scene.line_and_shake_mut().line_fraction = 0;
+pub fn reset_car(c: &ResetInputs<'_>) -> Result<(), Refused> {
+    {
+        let reset_checkpoint = c.shared.car().reset_checkpoint;
+        let mut line = c.shared.line_and_shake_mut();
+        line.line_place = reset_checkpoint;
+        line.line_fraction = 0;
+    }
     if c.vars.borrow().run_kind == 2 {
         let mut free = false;
         for offset in reset_offsets() {
             c.tables.borrow_mut().reset_offset = offset;
-            if !blocked(&c.vars.borrow(), c.tables, &c.shared.car_blocks(), scene) {
+            let line_place = c.shared.line_and_shake().line_place;
+            if !blocked(
+                &c.vars.borrow(),
+                c.tables,
+                &c.shared.car_blocks(),
+                line_place,
+            ) {
                 free = true;
                 break;
             }
@@ -63,10 +70,11 @@ pub fn reset_car(c: &ResetInputs<'_>, scene: &crate::scene::owner::Scene) -> Res
             car.stuck_count = car.stuck_count.wrapping_sub(100);
             return Ok(());
         }
-        scene.line_and_shake_mut().line_place = c.tables.borrow().reset_candidate;
+        let candidate = c.tables.borrow().reset_candidate;
+        c.shared.line_and_shake_mut().line_place = candidate;
     }
-    crate::race::start_place::place_car_on_line(c.shared, c.course, scene)?;
-    crate::physics::reset_car_on_line::reset_car_on_line(c, scene)?;
+    crate::race::start_place::place_car_on_line(c.shared, c.course)?;
+    crate::physics::reset_car_on_line::reset_car_on_line(c)?;
     c.shared.car_mut().reset_marker = 10;
     Ok(())
 }

@@ -281,7 +281,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
                     body(ui, || crate::debug::effects_page::tab(o.race.effects.get(), o.scene, ui));
                 }
                 if let Some(_tab) = ui.tab_item("Dyno") {
-                    body(ui, || crate::debug::dyno::tab(race, o.scene, ui));
+                    body(ui, || crate::debug::dyno::tab(race, ui));
                 }
                 if let Some(_tab) = ui.tab_item("Players") {
                     body(ui, || crate::debug::players::tab(o.menus, race, ui));

@@ -36,7 +36,6 @@ pub fn wheel_springs(
     probes: &ProbeLists,
     numbers: &Numbers,
     shared: &RaceShared,
-    scene: &crate::scene::owner::Scene,
 ) {
     let (mut c, ph) = (shared.car_mut(), shared.physics_tables());
     let c = &mut *c;
@@ -44,7 +43,7 @@ pub fn wheel_springs(
     for k in 0..4 {
         let q = &mut c.wheel_squeeze[k];
         let old = x87::loaded(*q);
-        scene.draw_work_mut().work_dword = old.to_bits();
+        let squeeze_before = old.to_bits();
         c.wheel_squeeze_last[k] = old;
         let squeeze_distance = probes.probe_height[k].wrapping_neg();
         *q = ext_div2(
@@ -59,7 +58,7 @@ pub fn wheel_springs(
             *q = x87::loaded(numbers.one);
         }
         let mut force = negated(mul2(*q, SPRING_FORCE_SCALE, ph.forces[0].force[1]));
-        let mut damping = x87::sub_mul(*q, scene.draw_work().work_dword, ph.handling[5]);
+        let mut damping = x87::sub_mul(*q, squeeze_before, ph.handling[5]);
         if below(damping, 0.0) {
             damping = x87::mul(damping, ph.handling[0]);
         }

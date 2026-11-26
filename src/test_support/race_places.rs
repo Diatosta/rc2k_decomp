@@ -237,10 +237,10 @@ const FIELDS: &[(usize, &str, &str)] = &[
     (0x224040, "owners.scene.draw_work", ".surface_point[0]"),
     (0x224044, "owners.scene.draw_work", ".surface_point[1]"),
     (0x224048, "owners.scene.draw_work", ".surface_point[2]"),
-    (0x237638, "owners.scene.line_and_shake", ".camera_shake_x"),
-    (0x23763C, "owners.scene.line_and_shake", ".camera_shake_y"),
-    (0x237640, "owners.scene.line_and_shake", ".camera_shake_z"),
-    (0x237644, "owners.scene.line_and_shake", ".camera_shake_listener"),
+    (0x237638, "owners.race.shared.line_and_shake", ".camera_shake_x"),
+    (0x23763C, "owners.race.shared.line_and_shake", ".camera_shake_y"),
+    (0x237640, "owners.race.shared.line_and_shake", ".camera_shake_z"),
+    (0x237644, "owners.race.shared.line_and_shake", ".camera_shake_listener"),
     (0x239824, "owners.race.physics.ground_search", ".x"),
     (0x23982C, "owners.race.physics.ground_search", ".z"),
     (0x24BB38, "owners.race.replay.finish", ".car_lift"),
@@ -605,12 +605,12 @@ fn work_field(path: &str) -> Option<WorkBits> {
 const WORK: &str = "owners.race.shared.work";
 
 /// The best-line place and the camera shake (plain fields, not cells): their registry name.
-const LINE_AND_SHAKE: &str = "owners.scene.line_and_shake";
+const LINE_AND_SHAKE: &str = "owners.race.shared.line_and_shake";
 
 /// How a field of the best-line place and camera shake is read and written as bits.
 type ShakeBits = (
-    fn(&crate::scene::line_shake_store::LineAndShake) -> u32,
-    fn(&mut crate::scene::line_shake_store::LineAndShake, u32),
+    fn(&crate::race::line_shake_store::LineAndShake) -> u32,
+    fn(&mut crate::race::line_shake_store::LineAndShake, u32),
 );
 
 /// The best-line and shake record's field at `path`.
@@ -837,7 +837,7 @@ fn store_bytes(name: &str, path: &str) -> Option<Vec<u8>> {
     if name == LINE_AND_SHAKE {
         let (get, _) = shake_field(path)?;
         return Some(
-            get(&super::own::scene().line_and_shake())
+            get(&super::own::race().shared.line_and_shake())
                 .to_le_bytes()
                 .to_vec(),
         );
@@ -974,7 +974,7 @@ fn set_store_bytes(name: &str, path: &str, bytes: &[u8]) -> bool {
             return false;
         };
         set(
-            &mut super::own::scene().line_and_shake_mut(),
+            &mut super::own::race().shared.line_and_shake_mut(),
             u32::from_le_bytes(word),
         );
         return true;

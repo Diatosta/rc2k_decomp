@@ -18,13 +18,12 @@ pub(super) fn drive_force(
     course: &Course,
     shared: &RaceShared,
     gear_figures: &GearFigures,
-    scene: &crate::scene::owner::Scene,
 ) -> Result<(), Refused> {
     let gear = shared.car().gear;
     if !(-1..=7).contains(&gear) {
         return Err(BadInput("a gear outside g_gearRatios (-1 ..= 7)").into());
     }
-    engine_torque_or_cut(course, shared, scene);
+    engine_torque_or_cut(course, shared);
     {
         let mut tables = shared.physics_tables_mut();
         tables.drive_ratio = sum_times_int_over_minus(
@@ -47,7 +46,6 @@ pub(super) fn drive_force(
         &shared.car(),
         &mut shared.physics_tables_mut(),
         &course.numbers,
-        scene,
     );
     Ok(())
 }

@@ -31,7 +31,7 @@ fn car_step(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refuse
         );
         crate::drive::steer_inputs::steer_inputs(race, scene);
         crate::drive::pedal_inputs::pedal_inputs(race);
-        crate::drive::reset_request::reset_request(race, scene)?;
+        crate::drive::reset_request::reset_request(race)?;
         crate::physics::car_physics_step::car_physics_step(o, race)?;
         crate::net::race_step::race_step(race, net)?;
     }
@@ -67,7 +67,7 @@ pub fn replay_step(o: crate::owners::Owners<'static>, race: &Race) -> Result<(),
     )?;
     crate::drive::replay_check::note(race)?;
     crate::drive::animate_stage::animate_stage(race, scene)?;
-    crate::drive::race_mode_cars::race_mode_cars(race, scene)?;
+    crate::drive::race_mode_cars::race_mode_cars(race)?;
     crate::drive::duel_sound_levels::duel_sound_levels(race, sound);
     crate::drive::countdown_beeps::countdown_beeps(race, o.audio)?;
     crate::drive::two_car_order::two_car_order(race)?;

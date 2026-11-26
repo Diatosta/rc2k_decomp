@@ -25,7 +25,7 @@ fn clear_notice(shared: &RaceShared) {
 }
 
 /// Then `physics::reset_car`.
-pub fn reset_request(race: &Race, scene: &crate::scene::owner::Scene) -> Result<(), Refused> {
+pub fn reset_request(race: &Race) -> Result<(), Refused> {
     let race_owner = race;
 
     if !reset_counts(race_owner.shared.car().run_ticks) {
@@ -62,7 +62,6 @@ pub fn reset_request(race: &Race, scene: &crate::scene::owner::Scene) -> Result<
     {
         crate::physics::reset_car::reset_car(
             &crate::physics::step_inputs::StepInputs::of(race).reset(),
-            scene,
         )
     }?;
     Ok(())

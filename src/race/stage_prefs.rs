@@ -109,14 +109,12 @@ pub fn get_mat_crash(
     engine_tables: crate::math::engine_tables::EngineTablesRef,
     matrices: &DrawPlain<SceneMatrices>,
     car: &mut Car,
-    scene: &crate::scene::owner::Scene,
 ) {
     use crate::scene::matrix::{
         TURN_X_BASE, TURN_Y_BASE, TURN_Z_BASE, matrix_of, product, turned_x, turned_y, turned_z_16,
     };
     let turns =
         rc2k_core::race::stage_objects::crash_turns([car.car_heading, car.car_pitch, car.car_roll]);
-    scene.object_work_mut().angles = turns;
     let (turn_x, _) = turned_x(engine_tables, TURN_X_BASE, turns[0]);
     let (turn_y, _) = turned_y(engine_tables, TURN_Y_BASE, turns[1]);
     let (turn_z, _) = turned_z_16(engine_tables, TURN_Z_BASE, turns[2]);

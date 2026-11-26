@@ -1,5 +1,5 @@
 //! The best-line checkpoint place and the camera shake: plain values only the game's thread
-//! reads and writes (`scene::owner::Scene::line_and_shake`).
+//! reads and writes (`race::owner_shared::RaceShared::line_and_shake`).
 
 /// The checkpoint the car is on, on the best line, and the camera's shake. The shake figures are
 /// the bits of x87 floats, so a NaN's image is kept.

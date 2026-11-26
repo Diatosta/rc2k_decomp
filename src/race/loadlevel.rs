@@ -379,7 +379,6 @@ fn finish_level(
                 race.engine_tables(),
                 &race.frame.matrices,
                 &mut race.shared.car_mut(),
-                scene,
             );
             Ok(())
         },

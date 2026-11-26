@@ -14,43 +14,36 @@ use crate::physics::figures::CAMERA_FRAME_LIMIT;
 use crate::physics::flow::{hold_high_to, hold_low_to, negated};
 use crate::physics::step_families::CameraInputs;
 use crate::race::numbers_store::Numbers;
+use crate::race::owner_shared::RaceShared;
 use std::cell::Cell;
 
 // Core: `rc2k_core::physics::camera_view::shakes` (the x87 steps stay).
-fn steps(
-    c: &CameraInputs<'_>,
-    scene: &crate::scene::owner::Scene,
-    car: &mut Car,
-) -> Result<(), Refused> {
+fn steps(c: &CameraInputs<'_>, car: &mut Car) -> Result<(), Refused> {
     {
-        let mut shake = scene.line_and_shake_mut();
+        let mut shake = c.shared.line_and_shake_mut();
         shake.camera_shake_listener = 0;
         shake.camera_shake_y = 0;
     }
     if rc2k_core::physics::camera_view::shakes(car.camera_view, car.all_wheels_off) {
-        x87_1(c.numbers, car, scene);
+        x87_1(c.numbers, car, c.shared);
         // The holds work on a dword the shake's bits are copied into and out of.
-        let y = Cell::new(scene.line_and_shake().camera_shake_y);
+        let y = Cell::new(c.shared.line_and_shake().camera_shake_y);
         hold_high_to(&y, CAMERA_FRAME_LIMIT);
         hold_low_to(&y, negated(CAMERA_FRAME_LIMIT));
-        scene.line_and_shake_mut().camera_shake_y = y.get();
+        c.shared.line_and_shake_mut().camera_shake_y = y.get();
         let random = c.shared.random.next_random();
-        x87_2(c.numbers, random, scene);
+        x87_2(c.numbers, random, c.shared);
         if c.still != 0 {
-            let mut shake = scene.line_and_shake_mut();
+            let mut shake = c.shared.line_and_shake_mut();
             shake.camera_shake_y = 0;
             shake.camera_shake_listener = 0;
         }
     }
-    crate::physics::update_camera::steps(c, scene, car)
+    crate::physics::update_camera::steps(c, car)
 }
 
-pub fn camera_frame(
-    c: &CameraInputs<'_>,
-    scene: &crate::scene::owner::Scene,
-    car: &mut Car,
-) -> Result<(), Refused> {
-    steps(c, scene, car)
+pub fn camera_frame(c: &CameraInputs<'_>, car: &mut Car) -> Result<(), Refused> {
+    steps(c, car)
 }
 
 // ---- the x87 arithmetic ----
@@ -58,18 +51,18 @@ pub fn camera_frame(
 /// The game's x87 arithmetic as plain Rust over `X`, on the variables
 /// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
 /// `[camera_shake_y] = [vertical_speed_change] * [camera_frame_scale]`
-fn x87_1(numbers: &Numbers, car: &Car, scene: &crate::scene::owner::Scene) {
+fn x87_1(numbers: &Numbers, car: &Car, shared: &RaceShared) {
     let t0 = car.vertical_speed_change.ld();
     let t1 = numbers.camera_frame_scale.ld();
     let t2 = t0 * t1;
-    scene.line_and_shake_mut().camera_shake_y = st(t2);
+    shared.line_and_shake_mut().camera_shake_y = st(t2);
 }
 
 /// The game's x87 arithmetic as plain Rust over `X`, on the variables
 /// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
 /// `[camera_shake_listener] = (((int [random] / [k65536]) / [k4096]) * [three]) *
 ///  [camera_shake_y]`
-fn x87_2(numbers: &Numbers, random: u32, scene: &crate::scene::owner::Scene) {
+fn x87_2(numbers: &Numbers, random: u32, shared: &RaceShared) {
     let t0 = int(random as i32);
     let t1 = numbers.k65536.ld();
     let t2 = t0 / t1;
@@ -77,9 +70,9 @@ fn x87_2(numbers: &Numbers, random: u32, scene: &crate::scene::owner::Scene) {
     let t4 = t2 / t3;
     let t5 = numbers.three.ld();
     let t6 = t4 * t5;
-    let t7 = ld(scene.line_and_shake().camera_shake_y);
+    let t7 = ld(shared.line_and_shake().camera_shake_y);
     let t8 = t6 * t7;
-    scene.line_and_shake_mut().camera_shake_listener = st(t8);
+    shared.line_and_shake_mut().camera_shake_listener = st(t8);
 }
 
 #[cfg(test)]
@@ -101,7 +94,7 @@ mod reference_vectors {
                     x87_1(
                         &crate::test_support::race_places::numbers(),
                         &race().shared.car(),
-                        crate::test_support::own::scene(),
+                        &race().shared,
                     );
                 },
             },
@@ -119,11 +112,10 @@ mod reference_vectors {
                 }],
                 ulps: 0,
                 plain: |_| {
-                    let scene = crate::test_support::own::scene();
                     x87_2(
                         &crate::test_support::race_places::numbers(),
-                        scene.draw_work().scratch,
-                        scene,
+                        crate::test_support::own::scene().draw_work().scratch,
+                        &race().shared,
                     );
                 },
             },

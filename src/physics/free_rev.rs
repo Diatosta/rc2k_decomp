@@ -28,13 +28,8 @@ fn run(
 }
 
 /// The exact version, for `physics::free_rev_in_neutral`, `free_rev_clutch` and their callers.
-pub fn free_rev(
-    course: &Course,
-    shared: &RaceShared,
-    gear: &GearFigures,
-    scene: &crate::scene::owner::Scene,
-) {
-    engine_torque(course, shared, scene);
+pub fn free_rev(course: &Course, shared: &RaceShared, gear: &GearFigures) {
+    engine_torque(course, shared);
     let drag = run(
         &course.numbers,
         &mut shared.physics_tables_mut(),

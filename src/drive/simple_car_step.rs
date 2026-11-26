@@ -28,7 +28,7 @@ pub fn simple_car_step(
     // The keys `drive::pedal_inputs` leaves (`reset_request` loads the same again
     // before `physics::reset_car`): the turn's y.
     let keys = race.shared.car().input_keys;
-    { crate::drive::reset_request::reset_request(race, scene) }?;
+    { crate::drive::reset_request::reset_request(race) }?;
     let distance = roam_distance(
         race.car_blocks().cars[0].throttle,
         race.car_blocks().cars[0].brake,
@@ -56,7 +56,6 @@ pub fn simple_car_step(
     {
         crate::physics::wheel_surfaces::wheel_surfaces(
             &crate::physics::step_inputs::StepInputs::of(race).wheels(),
-            scene,
             &mut race.shared.car_mut(),
         )
     }?;
@@ -89,7 +88,6 @@ pub fn simple_car_step(
         race.engine_tables(),
         &race.frame.matrices,
         &mut race.shared.car_mut(),
-        scene,
     );
     Ok(())
 }

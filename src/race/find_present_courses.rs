@@ -41,10 +41,9 @@ pub fn find_present_courses(
                 .nth(file as usize)
                 .unwrap_or_default();
             debug_assert_eq!(PROBE_BYTES, 4);
-            let probe = [Cell::new(scene.draw_work().work_dword)];
-            let read = read_whole_file_cells(&path, &probe);
-            scene.draw_work_mut().work_dword = probe[0].get();
-            Ok::<u32, Refused>(read?)
+            // Only the count read matters: the probe's bytes are not looked at.
+            let probe = [Cell::new(0)];
+            Ok::<u32, Refused>(read_whole_file_cells(&path, &probe)?)
         })?;
         if present {
             shared.switches.borrow_mut().course_present[n as usize] = 1;

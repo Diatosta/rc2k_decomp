@@ -120,7 +120,6 @@ fn steps(
     physics_tables: &mut PhysicsTables,
     work: &RefCell<WheelWork>,
     car: &mut Car,
-    scene: &crate::scene::owner::Scene,
 ) -> Result<(), Refused> {
     // The work value the drive steps pass through; each is stored before it is read.
     let scratch = Cell::new(0);
@@ -261,24 +260,17 @@ fn steps(
         physics_tables.forces[20].force[0] = 0.0;
     }
     // The wheels' slip figures.
-    slip_figure_a(car, &course.numbers, scene);
-    hold_work_float(scene, |work| &mut work.work_float_a);
-    slip_figure_b(car, &course.numbers, scene);
-    hold_work_float(scene, |work| &mut work.work_float_b);
-    slip_lengths(car, scene);
+    let drive_gap = held_from_zero(slip_figure_a(car, &course.numbers));
+    let side_speed = held_from_zero(slip_figure_b(car, &course.numbers));
+    slip_lengths(car, &mut [drive_gap, side_speed]);
     Ok(())
 }
 
-/// A work float raised to 0 when below it (or unordered).
-fn hold_work_float(
-    scene: &crate::scene::owner::Scene,
-    pick: fn(&mut crate::scene::draw_store::DrawWork) -> &mut f32,
-) {
-    let mut work = scene.draw_work_mut();
-    let value = pick(&mut work);
-    let cell = crate::memory::session::PlainFloat::new(*value);
+/// A figure raised to 0 when below it (or unordered).
+fn held_from_zero(value: f32) -> f32 {
+    let cell = crate::memory::session::PlainFloat::new(value);
     hold_low_bits(&cell, ZERO);
-    *value = cell.get();
+    cell.get()
 }
 
 /// `revs_from_wheels` (the gear checked before).
@@ -293,13 +285,12 @@ pub fn drive_wheels_step(
     physics_tables: &mut PhysicsTables,
     work: &RefCell<WheelWork>,
     car: &mut Car,
-    scene: &crate::scene::owner::Scene,
 ) -> Result<(), Refused> {
     let gear = car.gear;
     if gear != 0 && !(-1..=7).contains(&gear) {
         return Err(BadInput("a gear outside g_gearRatios (-1 ..= 7)").into());
     }
-    steps(course, vars, physics_tables, work, car, scene)
+    steps(course, vars, physics_tables, work, car)
 }
 
 // ---- the x87 arithmetic ----
@@ -714,7 +705,7 @@ fn share_wheel_forces(tables: &mut PhysicsTables, numbers: &Numbers) {
 }
 
 /// One straight x87 run as plain Rust over `X`.
-fn slip_figure_a(car: &mut Car, numbers: &Numbers, scene: &crate::scene::owner::Scene) {
+fn slip_figure_a(car: &mut Car, numbers: &Numbers) -> f32 {
     let t0 = car.drive_speed_a.ld();
     let t1 = car.local_velocity.ld(2);
     let t2 = t0 - t1;
@@ -722,40 +713,41 @@ fn slip_figure_a(car: &mut Car, numbers: &Numbers, scene: &crate::scene::owner::
     let t3 = t2.abs();
     let t4 = numbers.wheel_speed_gap.ld();
     let t5 = t3 - t4;
-    scene.draw_work_mut().work_float_a = stf(t5);
+    stf(t5)
 }
 
 /// The game's x87 arithmetic as plain Rust over `X`, on the variables
 /// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// `[work_float_b] = |[local_velocity]| - [wheel_speed_margin]`
-fn slip_figure_b(car: &mut Car, numbers: &Numbers, scene: &crate::scene::owner::Scene) {
+/// `|[local_velocity]| - [wheel_speed_margin]`
+fn slip_figure_b(car: &mut Car, numbers: &Numbers) -> f32 {
     let t0 = car.local_velocity.ld(0);
     let t1 = t0.abs();
     let t2 = numbers.wheel_speed_margin.ld();
     let t3 = t1 - t2;
-    scene.draw_work_mut().work_float_b = stf(t3);
+    stf(t3)
 }
 
 /// One straight x87 run as plain Rust over `X`.
-fn slip_lengths(car: &mut Car, scene: &crate::scene::owner::Scene) {
-    let t0 = ld(scene.draw_work().work_float_a);
+/// `work` is the drive's gap and the side speed in, and the figures it ends with out.
+fn slip_lengths(car: &mut Car, work: &mut [f32; 2]) {
+    let t0 = ld(work[0]);
     let t1 = t0 * t0;
-    let t2 = ld(scene.draw_work().work_float_b);
+    let t2 = ld(work[1]);
     let t3 = t2 * t2;
     let t4 = t1 + t3;
     let t5 = t4.sqrt();
     car.slip_speed.st(t5);
     let t6 = car.local_velocity.ld(0);
     let t7 = t6.abs();
-    scene.draw_work_mut().work_float_b = stf(t7);
+    work[1] = stf(t7);
     let t8 = car.drive_speed_a.ld();
     let t9 = car.local_velocity.ld(2);
     let t10 = t8 - t9;
     let t11 = t10.abs();
-    scene.draw_work_mut().work_float_a = stf(t11);
-    let t12 = ld(scene.draw_work().work_float_a);
+    work[0] = stf(t11);
+    let t12 = ld(work[0]);
     let t13 = t12 * t12;
-    let t14 = ld(scene.draw_work().work_float_b);
+    let t14 = ld(work[1]);
     let t15 = t14 * t14;
     let t16 = t13 + t15;
     let t17 = t16.sqrt();
@@ -764,10 +756,10 @@ fn slip_lengths(car: &mut Car, scene: &crate::scene::owner::Scene) {
     let t19 = car.local_velocity.ld(2);
     let t20 = t18 - t19;
     let t21 = t20.abs();
-    scene.draw_work_mut().work_float_a = stf(t21);
-    let t22 = ld(scene.draw_work().work_float_a);
+    work[0] = stf(t21);
+    let t22 = ld(work[0]);
     let t23 = t22 * t22;
-    let t24 = ld(scene.draw_work().work_float_b);
+    let t24 = ld(work[1]);
     let t25 = t24 * t24;
     let t26 = t23 + t25;
     let t27 = t26.sqrt();

@@ -104,12 +104,13 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
+                let point = crate::test_support::own::scene().draw_work().surface_point;
                 x87_2(
                     &crate::test_support::own::race().physics.probes().borrow(),
                     &crate::test_support::race_places::numbers(),
                     &mut crate::test_support::own::race().shared.car_mut(),
                     a[1],
-                    crate::test_support::own::scene(),
+                    &point,
                 );
             },
         },
@@ -131,12 +132,13 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
+                let point = crate::test_support::own::scene().draw_work().surface_point;
                 x87_2(
                     &crate::test_support::own::race().physics.probes().borrow(),
                     &crate::test_support::race_places::numbers(),
                     &mut crate::test_support::own::race().shared.car_mut(),
                     a[1],
-                    crate::test_support::own::scene(),
+                    &point,
                 );
             },
         },
@@ -158,12 +160,13 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
+                let point = crate::test_support::own::scene().draw_work().surface_point;
                 x87_2(
                     &crate::test_support::own::race().physics.probes().borrow(),
                     &crate::test_support::race_places::numbers(),
                     &mut crate::test_support::own::race().shared.car_mut(),
                     a[1],
-                    crate::test_support::own::scene(),
+                    &point,
                 );
             },
         },
@@ -565,14 +568,18 @@ fn blocks() -> Vec<Block> {
             plain: |_| {
                 let numbers = crate::test_support::race_places::numbers();
                 let inputs = crate::physics::step_inputs::StepInputs::of(race()).wheels();
+                let mut point = crate::test_support::own::scene().draw_work().surface_point;
                 x87_7(
                     &WheelInputs {
                         numbers: &numbers,
                         ..inputs
                     },
-                    crate::test_support::own::scene(),
                     &mut race().shared.car_mut(),
+                    &mut point,
                 );
+                crate::test_support::own::scene()
+                    .draw_work_mut()
+                    .surface_point = point;
             },
         },
     ]

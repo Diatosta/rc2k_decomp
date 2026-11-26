@@ -579,7 +579,6 @@ pub fn run_view_marks(
     crate::drive::share_all_cars::share_all_cars(
         race,
         sound,
-        scene,
         crate::drive::set_listener::ListenerView::of(ctx.view, race),
         ctx.reads.net_race,
     )?;

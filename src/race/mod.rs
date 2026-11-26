@@ -63,6 +63,7 @@ mod level_init;
 mod level_paths_store;
 pub(crate) mod light_records_store;
 pub(crate) mod lights_store;
+pub mod line_shake_store;
 pub(crate) mod loading_bar_frame;
 mod loading_bar_quad;
 mod loadlevel;

@@ -55,7 +55,6 @@ pub fn drive_grip_forces(
     numbers: &Numbers,
     grip_change: &crate::memory::session::PlainFloat,
     engine_tables: EngineTablesRef,
-    scene: &crate::scene::owner::Scene,
 ) {
     // The work value the steps below pass through; each is stored before it is read.
     let kind = car.drive_kind;
@@ -154,11 +153,9 @@ pub fn drive_grip_forces(
     }
     car.grip_forces[2] = 0.0;
     if kind == 1 {
-        abs_speed_into_work(car, scene);
-        let mut work_float = scene.draw_work().work_float_a;
+        let mut work_float = abs_speed(car);
         hold_high_to(&mut work_float, numbers.grip_slip_limit.get());
-        scene.draw_work_mut().work_float_a = work_float;
-        yaw_share_from_limit(numbers, scene);
+        let work_float = yaw_share_from_limit(numbers, work_float);
         scratch = x87::loaded(car.drive_slip_speed).to_bits();
         // Held to ±`GRIP_FORCE_LIMIT`.
         hold_high_to(&mut scratch, numbers.grip_force_limit.get());
@@ -174,7 +171,7 @@ pub fn drive_grip_forces(
             numbers,
             engine_tables,
             steer_index(car) as usize,
-            scene,
+            work_float,
             scratch,
         );
     }
@@ -340,22 +337,22 @@ fn engine_braking_force(car: &mut Car, tables: &mut PhysicsTables, numbers: &Num
 }
 
 /// One straight x87 run as plain Rust over `X`.
-fn abs_speed_into_work(car: &Car, scene: &crate::scene::owner::Scene) {
+fn abs_speed(car: &Car) -> f32 {
     let t0 = car.local_velocity.ld(2);
     let t1 = t0.abs();
-    scene.draw_work_mut().work_float_a = stf(t1);
+    stf(t1)
 }
 
 /// The game's x87 arithmetic as plain Rust over `X`, on the variables
 /// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// `[work_float_a] = ([grip_slip_limit] - [work_float_a]) / [grip_slip_limit]`
-fn yaw_share_from_limit(numbers: &Numbers, scene: &crate::scene::owner::Scene) {
+/// `work_float = ([grip_slip_limit] - work_float) / [grip_slip_limit]`
+fn yaw_share_from_limit(numbers: &Numbers, work_float: f32) -> f32 {
     let t0 = numbers.grip_slip_limit.ld();
-    let t1 = ld(scene.draw_work().work_float_a);
+    let t1 = ld(work_float);
     let t2 = t0 - t1;
     let t3 = numbers.grip_slip_limit.ld();
     let t4 = t2 / t3;
-    scene.draw_work_mut().work_float_a = stf(t4);
+    stf(t4)
 }
 
 /// The game's x87 arithmetic as plain Rust over `X`, on the variables
@@ -367,7 +364,7 @@ fn yaw_force(
     numbers: &Numbers,
     engine_tables: EngineTablesRef,
     e: usize,
-    scene: &crate::scene::owner::Scene,
+    work_float: f32,
     scratch: u32,
 ) {
     let t0 = crate::math::x87_float::ld(crate::math::engine_tables::sine(engine_tables, e));
@@ -379,7 +376,7 @@ fn yaw_force(
     let t6 = t4 / t5;
     let t7 = scratch.ld();
     let t8 = t6 * t7;
-    let t9 = ld(scene.draw_work().work_float_a);
+    let t9 = ld(work_float);
     let t10 = t8 * t9;
     let t11 = numbers.grip_slide_scale.ld();
     let t12 = t10 * t11;

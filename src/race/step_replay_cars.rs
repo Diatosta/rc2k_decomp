@@ -43,7 +43,7 @@ pub fn step_replay_cars(o: crate::owners::Owners<'static>, race: &Race) -> Resul
                     RunStep::Steering => steer_inputs::steer_inputs(race, scene),
                     RunStep::Pedals => pedal_inputs::pedal_inputs(race),
                     RunStep::ResetKey => {
-                        reset_request::reset_request(race, scene)?;
+                        reset_request::reset_request(race)?;
                     }
                     RunStep::Physics => {
                         crate::physics::car_physics_step::car_physics_step(o, race)?;
@@ -62,5 +62,5 @@ pub fn step_replay_cars(o: crate::owners::Owners<'static>, race: &Race) -> Resul
             break;
         }
     }
-    race_mode_cars::race_mode_cars(race, scene)
+    race_mode_cars::race_mode_cars(race)
 }

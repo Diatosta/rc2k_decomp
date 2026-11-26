@@ -61,7 +61,6 @@ pub fn finish_run(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), 
         crate::drive::finish_camera::finish_camera(&race.frame.view_and_records, &race.replay);
         crate::physics::camera_frame::camera_frame(
             &crate::physics::step_inputs::StepInputs::of(race).camera(),
-            scene,
             &mut race.shared.car_mut(),
         )?;
         crate::drive::store_first_car::store_first_car(&race.shared)?;

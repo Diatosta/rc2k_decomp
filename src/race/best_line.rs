@@ -596,7 +596,7 @@ pub(super) fn build_best_line(
         log_int(value as i32, n == 3, 1);
     }
     text(RULE, true);
-    reset_line_lights(scene);
+    reset_line_lights(&race.shared);
     Ok(())
 }
 
@@ -618,14 +618,15 @@ pub fn store_loaded_best_line(
         return build_best_line(race, scene);
     };
     store_best_line(race, scene, &line)?;
-    reset_line_lights(scene);
+    reset_line_lights(&race.shared);
     Ok(())
 }
 
 /// `line_place` and `line_fraction` end at 0 after a line is built.
-fn reset_line_lights(scene: &crate::scene::owner::Scene) {
-    scene.line_and_shake_mut().line_place = 0;
-    scene.line_and_shake_mut().line_fraction = 0;
+fn reset_line_lights(shared: &crate::race::owner_shared::RaceShared) {
+    let mut line = shared.line_and_shake_mut();
+    line.line_place = 0;
+    line.line_fraction = 0;
 }
 
 /// Runs `check` with a synthetic course held: `faces` and `points` (x, y, z words), the stage's

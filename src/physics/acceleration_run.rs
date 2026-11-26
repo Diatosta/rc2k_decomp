@@ -27,17 +27,12 @@ use crate::race::owner_shared::RaceShared;
 pub const STEPS: u32 = 0x1388;
 
 /// One step.
-fn step(
-    course: &Course,
-    shared: &RaceShared,
-    figures: &GearFigures,
-    scene: &crate::scene::owner::Scene,
-) -> Result<(), Refused> {
+fn step(course: &Course, shared: &RaceShared, figures: &GearFigures) -> Result<(), Refused> {
     let speed = crate::math::x87::loaded(shared.car().drive_speed_a);
     shared.car_mut().local_velocity.set_at(2, speed);
     crate::physics::count_down_timers::count_down_timers(&mut shared.car_mut(), &shared.vars());
     crate::physics::gearbox_step::gearbox_step(&course.numbers, shared, figures)?;
-    crate::physics::engine_torque::engine_torque(course, shared, scene);
+    crate::physics::engine_torque::engine_torque(course, shared);
     let gear = shared.car().gear;
     if !(-1..=7).contains(&gear) {
         return Err(BadInput("a gear outside g_gearRatios (-1 ..= 7)").into());
@@ -51,7 +46,6 @@ fn step(
         &shared.car(),
         &mut shared.physics_tables_mut(),
         &course.numbers,
-        scene,
     );
     x87_2(
         &mut shared.car_mut(),
@@ -68,12 +62,7 @@ fn step(
     Ok(())
 }
 
-fn steps(
-    course: &Course,
-    shared: &RaceShared,
-    figures: &mut GearFigures,
-    scene: &crate::scene::owner::Scene,
-) -> Result<(), Refused> {
+fn steps(course: &Course, shared: &RaceShared, figures: &mut GearFigures) -> Result<(), Refused> {
     figures.test_marks = [0; 3];
     shared.car_mut().drive_speed_a = 0.0;
     shared.car_mut().drive_speed_b = 0.0;
@@ -81,7 +70,7 @@ fn steps(
     shared.car_mut().gear = 1;
     shared.car_mut().gearbox_kind = 1;
     for n in 0..STEPS {
-        step(course, shared, figures, scene)?;
+        step(course, shared, figures)?;
         if figures.test_marks[0] == 0 && !c0(shared.car().drive_speed_a, figures.test_limits[0]) {
             figures.test_marks[0] = n;
         }
@@ -103,9 +92,8 @@ pub fn acceleration_run(
     course: &Course,
     shared: &RaceShared,
     figures: &mut GearFigures,
-    scene: &crate::scene::owner::Scene,
 ) -> Result<(), Refused> {
-    steps(course, shared, figures, scene)
+    steps(course, shared, figures)
 }
 
 // ---- the x87 arithmetic ----

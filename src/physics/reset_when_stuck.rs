@@ -8,10 +8,7 @@ use crate::physics::step_families::ResetInputs;
 use rc2k_core::physics::start::stuck_tick;
 
 // Core: `rc2k_core::physics::start::stuck_tick`.
-pub(super) fn reset_when_stuck(
-    c: &ResetInputs<'_>,
-    scene: &crate::scene::owner::Scene,
-) -> Result<(), Refused> {
+pub(super) fn reset_when_stuck(c: &ResetInputs<'_>) -> Result<(), Refused> {
     let shared = c.shared;
     let mode = shared.car().driver_kind;
     let mut stuck = if mode == 2 || mode == 0 {
@@ -22,7 +19,7 @@ pub(super) fn reset_when_stuck(
     let reset = stuck_tick(mode, &mut stuck);
     shared.car_mut().stuck_count = stuck;
     if reset {
-        crate::physics::reset_car::reset_car(c, scene)?;
+        crate::physics::reset_car::reset_car(c)?;
     }
     Ok(())
 }
