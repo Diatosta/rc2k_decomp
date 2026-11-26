@@ -52,8 +52,8 @@ pub fn draw(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
     let Some(split) = crate::race::split_layout::shown_split(race, views) else {
         return Ok(());
     };
-    let screen = o.system.session.screen.get();
-    let size = (screen.width.get(), screen.height.get());
+    let screen = o.system.session.screen.copied();
+    let size = (screen.width, screen.height);
     for view in 0..views.min(4) {
         let Some(part) = split.part_of(views, view, size) else {
             continue;

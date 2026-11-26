@@ -1,7 +1,7 @@
 //! The drawing threads' own coordination: which drawing thread is running, whether a drawing
 //! scope is open, which runs of the list being drawn have ended, and the turn of a piece drawn
 //! aside. They are statics because code that holds no drawing context reads them (the random
-//! numbers' wait for the earlier runs, the draw-shared stores' check); they hold no drawing
+//! numbers' wait for the earlier runs, the drawing stores' check); they hold no drawing
 //! data. The drawing itself (`scene::workers`) sets them.
 
 use std::cell::Cell;
@@ -38,7 +38,7 @@ pub fn set_index(n: usize) {
 static IN_SCOPE: AtomicBool = AtomicBool::new(false);
 
 /// Whether the parts of a drawing are being drawn: between `draw_parts`' start of the parts
-/// and the end of the last (`session::DrawShared::get` is not taken then).
+/// and the end of the last (`session::DrawPlain::borrow_mut` is not taken then).
 pub fn in_scope() -> bool {
     IN_SCOPE.load(Ordering::Relaxed)
 }
@@ -51,7 +51,7 @@ pub trait ScopeClaims: Sync {
 
 /// The parts of one drawing being drawn (`scene::workers::draw_parts`): opened on the game's
 /// thread before the first part starts, ended once every part has ended. The stores lent to
-/// the parts (`session::PhaseRead`) borrow it, so none outlives it. Only `draw_parts` opens one.
+/// the parts (`session::PlainRead`, `session::ArcRead`) borrow it, so none outlives it. Only `draw_parts` opens one.
 pub struct DrawScope<'o> {
     /// What the runs claimed, freed when the scope ends.
     claims: &'o dyn ScopeClaims,
@@ -69,7 +69,6 @@ impl<'o> DrawScope<'o> {
 
 impl Drop for DrawScope<'_> {
     fn drop(&mut self) {
-        crate::memory::session::end_lending();
         self.claims.end_claims(self);
         IN_SCOPE.store(false, Ordering::Relaxed);
     }

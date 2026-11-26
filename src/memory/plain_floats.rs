@@ -2,7 +2,6 @@
 //! `Cell`, read and written whole or by element, only by the game's thread.
 
 use crate::memory::cells::{SameShape, ZeroCells};
-use crate::memory::session::plain_written;
 use std::cell::Cell;
 
 /// `N` floats held by their bits in one cell.
@@ -34,7 +33,6 @@ impl<const N: usize> PlainFloats<N> {
 
     /// The whole row put in, as bits.
     pub fn set_bits(&self, values: [u32; N]) {
-        plain_written(&self.0);
         self.0.set(values);
     }
 
@@ -45,7 +43,6 @@ impl<const N: usize> PlainFloats<N> {
 
     /// Element `n` put in, as bits.
     pub fn set_bits_at(&self, n: usize, bits: u32) {
-        plain_written(&self.0);
         let mut values = self.0.get();
         values[n] = bits;
         self.0.set(values);

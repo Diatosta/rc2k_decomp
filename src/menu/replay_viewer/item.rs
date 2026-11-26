@@ -175,8 +175,8 @@ pub(super) fn draw_numbers(
 ) -> Result<(), Refused> {
     use rc2k_core::race::viewer::{centred, item_drawn};
     let (race, replay) = (o.race, &o.race.replay);
-    let screen = o.system.session.screen.get();
-    let (w, h) = (screen.width.get(), screen.height.get());
+    let screen = o.system.session.screen.copied();
+    let (w, h) = (screen.width, screen.height);
     let (factor, shift) = Spread::Centred.across(w, h);
     let down = h as f32 / 600.0;
     let mut numbers = Vec::new();

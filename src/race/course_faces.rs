@@ -201,7 +201,7 @@ fn draw_marked_face(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
         ctx.view,
         ctx.part,
         ctx.reads,
-        ctx.reads.screen,
+        &ctx.reads.screen,
     )?;
     Ok(())
 }
@@ -298,7 +298,7 @@ fn clip_and_draw_face(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
         ctx.view,
         ctx.part,
         ctx.reads,
-        ctx.reads.screen,
+        &ctx.reads.screen,
     )?;
     Ok(())
 }

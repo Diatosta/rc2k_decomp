@@ -62,8 +62,8 @@ fn sizes_in(
     // The strip keeps to the part of the screen clear of a phone's notch and home indicator.
     let [ox, oy, width, height] = crate::hud::safe_inset::get(
         (
-            system.session.screen.get().width.get(),
-            system.session.screen.get().height.get(),
+            system.session.screen.copied().width,
+            system.session.screen.copied().height,
         ),
         None,
     );
@@ -93,7 +93,7 @@ fn quad(
         strips: strips_store,
         net,
     } = *overlay;
-    let screen = system.session.screen.get();
+    let screen = system.session.screen.copied();
     let polygon = &scratch.polygon;
     let course = &race.course;
     let sizes: [u32; 4] = std::array::from_fn(|n| strips_store.sizes[n].get());
@@ -118,7 +118,7 @@ fn quad(
             system,
             net,
         }),
-        screen,
+        &screen,
         scratch,
     )
 }

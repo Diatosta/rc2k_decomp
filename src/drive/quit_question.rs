@@ -133,8 +133,8 @@ fn answer_hint(o: crate::owners::Owners<'static>) {
     }
     let mut canvas = crate::text::draw_text::GameCanvas::new(o.gfx);
     let width = crate::gfx::button_hints::line_width(&hints, &mut canvas);
-    let screen = o.system.session.screen.get();
-    let (w, h) = (screen.width.get() as i32, screen.height.get() as i32);
+    let screen = o.system.session.screen.copied();
+    let (w, h) = (screen.width as i32, screen.height as i32);
     // On a dark plate: a pixel of the race's frame is not the canvas's to blend with, so the
     // pictures go over pixels the plate has written.
     let (plate_w, plate_h) = (
@@ -254,8 +254,8 @@ impl Inline {
         let space = (width_of(b" ", &mut canvas) / 2).max(2);
         let widths: Vec<i32> = parts.iter().map(|p| width_of(p, &mut canvas)).collect();
         let total = widths.iter().sum::<i32>() + self.icons.len() as i32 * (2 * space + size);
-        let screen = o.system.session.screen.get();
-        let (w, h) = (screen.width.get() as i32, screen.height.get() as i32);
+        let screen = o.system.session.screen.copied();
+        let (w, h) = (screen.width as i32, screen.height as i32);
         let (plate_w, plate_h) = (total + 2 * pad, line + 2 * pad);
         let grow = (h as f32 / 600.0).max(1.0).min(w as f32 / plate_w as f32);
         let scaled = |v: i32| (v as f32 * grow).round() as i32;

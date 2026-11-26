@@ -697,7 +697,7 @@ fn shadow_on_face(
         ctx.view,
         ctx.part,
         ctx.reads,
-        ctx.reads.screen,
+        &ctx.reads.screen,
     )?;
     Ok(())
 }

@@ -33,8 +33,8 @@ const TEXT_UP: i32 = 12;
 
 /// The screen's size.
 pub fn screen_size(o: Owners<'static>) -> (i32, i32) {
-    let screen = o.system.session.screen.get();
-    (screen.width.get() as i32, screen.height.get() as i32)
+    let screen = o.system.session.screen.copied();
+    (screen.width as i32, screen.height as i32)
 }
 
 /// A text's width in the menu font.

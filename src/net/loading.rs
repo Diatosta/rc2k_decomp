@@ -76,8 +76,8 @@ pub fn draw(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
     }
     let font = crate::gfx::typefaces::fonts::LIST;
     let height = font.object(&o.gfx.fonts.typefaces).line_height.get() as i32;
-    let screen = o.system.session.screen.get();
-    let (width, tall) = (screen.width.get(), screen.height.get());
+    let screen = o.system.session.screen.copied();
+    let (width, tall) = (screen.width, screen.height);
     let (left, mut y) =
         rc2k_core::race::loading::list_origin(width, tall, players.len() as u32, height as u32);
     let mut canvas = crate::text::draw_text::GameCanvas::new(o.gfx);

@@ -32,8 +32,8 @@ pub fn add_polygon(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Refused
         let [w, h]: [u32; 2] = match part {
             Some(part) => [part.width, part.height],
             None => [
-                system.session.screen.get().width.get(),
-                system.session.screen.get().height.get(),
+                system.session.screen.copied().width,
+                system.session.screen.copied().height,
             ],
         };
         let rule = hud.block.anchor_rule;
@@ -44,8 +44,8 @@ pub fn add_polygon(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Refused
         } else {
             crate::hud::safe_inset::get(
                 (
-                    system.session.screen.get().width.get(),
-                    system.session.screen.get().height.get(),
+                    system.session.screen.copied().width,
+                    system.session.screen.copied().height,
                 ),
                 part,
             )

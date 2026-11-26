@@ -117,11 +117,11 @@ A frame's parallel stretch is a **drawing scope**, opened by `draw_parts` in
 | Kind of state | Type | Rule |
 | --- | --- | --- |
 | A part's own working state | `PartCell<PartScratch>`, `PartCell<ViewScratch>` (`src/memory/part_cell.rs`) | Claimed by exactly one thread for the scope. A debug build stops if it is claimed twice, or reached by the game thread while a helper holds it. |
-| State every part reads | `DrawShared<T>` | Lent read-only to all parts as a `PhaseRead` for the length of the scope. A debug build stops at any write to it during the scope. |
+| State every part reads | `DrawPlain<T>`, `DrawArc<T>` (`src/memory/session.rs`) | Plain values; the parts read a copy of the record made when the scope opened (`PlainRead`, `ArcRead`), never the store itself. A debug build stops at any access to the store by its owner during the scope. |
 | Everything else game-thread | `GameThread<T>` | Not reachable from a helper. |
 | The noted drawing | each part's own command list | Joined on the game thread, in the parts' fixed order, after the scope. |
 
-Outside a scope, `DrawShared` state is ordinary game-thread state and the game thread writes
+Outside a scope, `DrawPlain` and `DrawArc` state is ordinary game-thread state and the game thread writes
 it freely (between frames, during the simulation).
 
 The outcome is that a helper thread can only *read* shared things and *write* its own. What it
@@ -166,7 +166,7 @@ If you add or change shared state:
 | --- | --- |
 | Starting and ending the game's threads | `src/threading/` |
 | Threads, events and waits underneath | `src/platform/sync.rs` |
-| Atomic and plain cells, `GameThread`, `DrawShared` | `src/memory/session.rs` |
+| Atomic and plain cells, `GameThread`, `DrawPlain`, `DrawArc` | `src/memory/session.rs` |
 | Per-part state and its checks | `src/memory/part_cell.rs` |
 | The drawing scope and helper threads | `src/scene/workers.rs` |
 | The sound command queue | `src/sound/queue.rs` |

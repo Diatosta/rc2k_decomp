@@ -202,7 +202,7 @@ fn draw(
 ) -> (Vec<(Row, [i32; 4])>, crate::gfx::ui_scale::Panel) {
     use crate::gfx::button_hints::width_of;
     let mut canvas = GameCanvas::new(o.gfx);
-    let screen = o.system.session.screen.get();
+    let screen = o.system.session.screen.copied();
     // Laid out on the virtual screen, enlarged to the real one at the end.
     let view = crate::gfx::ui_scale::View::now(o);
     let (w, h) = (view.width, view.height);
@@ -275,7 +275,7 @@ fn draw(
             match s.size {
                 Some(size) => size_text(size),
                 None => own(o, id::RENDER_SCREEN)
-                    .replace("{}", &size_text((screen.width.get(), screen.height.get()))),
+                    .replace("{}", &size_text((screen.width, screen.height))),
             },
         ),
         (Row::FrameRate, id::RENDER_FPS, s.fps.to_string()),

@@ -49,7 +49,7 @@ fn credit_line(
     system: &crate::system::owner::System,
 ) -> Result<(), Refused> {
     // Logic in `rc2k_core::race::credits::shown`.
-    if !rc2k_core::race::credits::shown(y, system.session.screen.get().height.get()) {
+    if !rc2k_core::race::credits::shown(y, system.session.screen.copied().height) {
         return Ok(());
     }
     draw_string_by_id_at(so, id, font, x, y, canvas)?;
@@ -143,8 +143,8 @@ pub(super) fn roll_credits(
     // Logic in `rc2k_core::race::credits::{start_top, lay_out, catch_up, rolled_off}`.
     let tick_count = || crate::clock::tick_count::tick_count(&session.picture_clock);
     use rc2k_core::race::credits::{Font, catch_up, lay_out, rolled_off, start_top};
-    let width = session.screen.get().width.get() as i32;
-    let height: u32 = session.screen.get().height.get();
+    let width = session.screen.copied().width as i32;
+    let height: u32 = session.screen.copied().height;
     if eax == 0 {
         frame.credits_mut().clock = tick_count();
         let top = start_top(height);

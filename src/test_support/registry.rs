@@ -683,7 +683,7 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
         ),
         listed!(
             "owners.system.session.screen",
-            on_game(o.system.session.screen.get()),
+            on_plain(o.system.session.screen.cell()),
         ),
         listed!("owners.system.session.flags", &o.system.session.flags,),
         listed!("owners.system.session.host", &o.system.session.host,),

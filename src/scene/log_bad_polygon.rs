@@ -33,9 +33,9 @@ const MOST: u32 = 64;
 
 /// (label, value): the head's lines before the mask's clearing, and after.
 const HEAD: [(&std::ffi::CStr, Value); 10] = [
-    (c"videox", |_, screen| Shown::Hex8(screen.width.get())), // "videox"
-    (c"videoy", |_, screen| Shown::Hex8(screen.height.get())), // "videoy"
-    (c"videoy", |_, screen| Shown::Hex8(screen.height.get())), // "videoy"
+    (c"videox", |_, screen| Shown::Hex8(screen.width)), // "videox"
+    (c"videoy", |_, screen| Shown::Hex8(screen.height)), // "videoy"
+    (c"videoy", |_, screen| Shown::Hex8(screen.height)), // "videoy"
     (c"r", |view, _| {
         Shown::Float(view.polygon.window.borrow().clip_screen[3])
     }),

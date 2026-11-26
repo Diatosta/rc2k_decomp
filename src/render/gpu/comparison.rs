@@ -80,9 +80,9 @@ fn a_recorded_frame_looks_the_same() {
     };
     let commands = read_commands(&mut Reader(r.0));
 
-    system.session.screen.get().width.set(width as u32);
-    system.session.screen.get().height.set(height as u32);
-    system.session.screen.get().bits.set(bits);
+    system.session.screen.borrow_mut().width = width as u32;
+    system.session.screen.borrow_mut().height = height as u32;
+    system.session.screen.borrow_mut().bits = bits;
     let soft_held = std::sync::Arc::new(crate::platform::pool::PoolBytes::from_vec(vec![
         0u8;
         width * height

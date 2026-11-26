@@ -20,8 +20,8 @@ pub fn full_view_window(
     window: &crate::scene::view_window::ViewWindow,
 ) {
     let session = &system.session;
-    window.borrow_mut().view_size[0] = session.screen.get().width.get();
-    window.borrow_mut().view_size[1] = session.screen.get().height.get();
+    window.borrow_mut().view_size[0] = session.screen.copied().width;
+    window.borrow_mut().view_size[1] = session.screen.copied().height;
     window.borrow_mut().view_offset[0] = 0;
     window.borrow_mut().view_offset[1] = 0;
     window.borrow_mut().view_zoom = 0x100;
@@ -29,7 +29,7 @@ pub fn full_view_window(
     crate::scene::set_view_window::set_view_window(
         race.course.reads(),
         &draw,
-        session.screen.get(),
+        &session.screen.copied(),
         window,
         &race.frame.view_and_records.borrow().view_vars,
         &crate::race::vars_store::SCALE_FACTOR,
@@ -72,7 +72,7 @@ pub fn mirror_view_window(
     };
     // The mirror keeps to the part of the screen clear of a phone's notch and home indicator.
     let [inset_x, inset_y, inset_width, inset_height] =
-        crate::hud::safe_inset::get((reads.screen.width.get(), reads.screen.height.get()), None);
+        crate::hud::safe_inset::get((reads.screen.width, reads.screen.height), None);
     let Some(MirrorRect {
         x: place_x,
         y: place_y,
@@ -108,7 +108,7 @@ pub fn mirror_view_window(
     crate::scene::set_view_window::set_view_window_reaching(
         reads.course(),
         draw,
-        reads.screen,
+        &reads.screen,
         &poly.window,
         &view.vars.borrow(),
         &crate::race::vars_store::SCALE_FACTOR,
@@ -445,8 +445,8 @@ fn clear_view_depth(
     }
     poly.scalars.borrow_mut().cleared_rectangle[0] = 0;
     poly.scalars.borrow_mut().cleared_rectangle[1] = 0;
-    poly.scalars.borrow_mut().cleared_rectangle[2] = session.screen.get().width.get();
-    poly.scalars.borrow_mut().cleared_rectangle[3] = session.screen.get().height.get();
+    poly.scalars.borrow_mut().cleared_rectangle[2] = session.screen.copied().width;
+    poly.scalars.borrow_mut().cleared_rectangle[3] = session.screen.copied().height;
     let rectangle = poly.scalars.borrow().cleared_rectangle;
     clear_viewport_unless_held(scene.drawing.v3_driver_fix.get().get(), part, rectangle);
 }
@@ -613,12 +613,12 @@ pub fn run_view_marks(
     } else {
         let n = crate::race::frame_store::VIEW_LAYOUTS[layout_at as usize] as usize;
         let centre_x = int_over_times(
-            session.screen.get().width.get(),
+            session.screen.copied().width,
             ctx.reads.numbers.k800.get(),
             crate::race::frame_store::VIEW_SCALE_X[n],
         );
         let centre_y = int_over_times(
-            session.screen.get().height.get(),
+            session.screen.copied().height,
             ctx.reads.numbers.k600.get(),
             crate::race::frame_store::VIEW_SCALE_Y[n],
         );

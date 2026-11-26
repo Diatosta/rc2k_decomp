@@ -74,10 +74,8 @@ pub fn set_view_window_reaching(
     };
     let zoom = window.borrow().view_zoom;
     let view_scale = bh::stf(
-        bh::int(
-            rc2k_core::scene::view_window::design_width(screen.width.get(), screen.height.get())
-                as i32,
-        ) * bh::ld(vars.view_scale)
+        bh::int(rc2k_core::scene::view_window::design_width(screen.width, screen.height) as i32)
+            * bh::ld(vars.view_scale)
             * bh::int(zoom as i32)
             * bh::ld(scale_factor.get()),
     );

@@ -505,13 +505,11 @@ impl<T: Copy> Plain<T> {
     }
 
     pub fn set(&self, value: T) {
-        plain_written(&self.0);
         self.0.set(value);
     }
 
     /// The value changed by `change`.
     pub fn update(&self, change: impl FnOnce(T) -> T) {
-        plain_written(&self.0);
         self.0.set(change(self.0.get()));
     }
 }
@@ -588,7 +586,6 @@ impl PlainFloat {
     }
 
     pub fn set(&self, value: f32) {
-        plain_written(&self.0);
         self.0.set(value.to_bits());
     }
 
@@ -599,7 +596,6 @@ impl PlainFloat {
 
     /// Stores the 32 bits (written by `x87_float::st`).
     pub fn set_bits(&self, bits: u32) {
-        plain_written(&self.0);
         self.0.set(bits);
     }
 
@@ -633,7 +629,6 @@ impl Cell32 for PlainFloat {
         self.0.get()
     }
     fn set_bits(&self, bits: u32) {
-        plain_written(&self.0);
         self.0.set(bits);
     }
 }
@@ -694,9 +689,9 @@ pub(crate) fn assert_game_thread() {
 /// thread reaches which store): the stores held here (service, records, saves, install, ..) are
 /// read and written by the game's main thread alone; the audio, key, network and drawing threads
 /// reach none of them. `get` checks it in debug builds (`set_game_thread`). Anything a second
-/// thread must see stays in atomic cells, outside. One exception, argued where it is made: a
-/// `DrawShared` store is held in a `GameThread` and lent, read only, to the drawing threads for one
-/// drawing scope (`PhaseRead`).
+/// thread must see stays in atomic cells, outside. The stores the drawing parts read are held
+/// in a `GameThread` too (`DrawPlain`, `DrawArc`) and reach the parts as copies, never by
+/// reference.
 #[repr(transparent)]
 pub struct GameThread<T>(T);
 
@@ -726,109 +721,6 @@ impl<T> GameThread<T> {
 
 // ---- the drawing phase's stores ----
 
-/// A store of plain cells the game's thread writes between frames and every drawing part reads
-/// while a frame's parts are drawn beside each other (`scene::workers::draw_parts`): the light tables, the
-/// course's and the frame's read groups, ..
-///
-/// Outside a drawing scope it is a `GameThread` store: `get`, on the game's thread, is where
-/// every write starts from. Inside one the parts (part 0 on the game's thread among them)
-/// read it through the scope's `PhaseRead` only, handed to them by `scene::workers::draw_parts`;
-/// `get` there is a slip, and a debug build stops at it.
-pub struct DrawShared<T>(GameThread<T>);
-
-impl<T> DrawShared<T> {
-    pub const fn new(value: T) -> Self {
-        Self(GameThread::new(value))
-    }
-
-    /// The store, on the game's thread outside a drawing scope (debug builds check both).
-    pub fn get(&self) -> &T {
-        debug_assert!(
-            !crate::memory::draw_order::in_scope(),
-            "a drawing store reached by its owner while the parts read it (take the part's reads)"
-        );
-        self.0.get()
-    }
-
-    /// The store's bytes, as the debug builds' lent ranges hold them.
-    #[cfg(debug_assertions)]
-    fn place(&self) -> (*const u8, usize) {
-        (std::ptr::from_ref(&self.0.0).cast(), size_of::<T>())
-    }
-}
-
-/// A `DrawShared` store lent, read only, to the parts of one drawing scope (`'s`): made only
-/// by `scene::workers::draw_parts` (`lend` takes the scope, which only it opens), it is shared by
-/// reference with every part (`scene::workers::Lent`) and reads the store as `&T`.
-pub struct PhaseRead<'s, T>(&'s T);
-
-impl<'s, T: crate::memory::cells::Cells> PhaseRead<'s, T> {
-    /// `store` lent to the parts while `scope` is open; debug builds note its bytes as lent
-    /// (`plain_written` then stops at a write into them) until the scope ends.
-    pub(crate) fn lend(
-        store: &'s DrawShared<T>,
-        scope: &'s crate::memory::draw_order::DrawScope,
-    ) -> Self {
-        let _ = scope;
-        #[cfg(debug_assertions)]
-        {
-            let (start, len) = store.place();
-            lent::add(start, len);
-        }
-        // Not `get`: the scope is open (the store is read here, not written).
-        Self(&store.0.0)
-    }
-}
-
-impl<T> std::ops::Deref for PhaseRead<'_, T> {
-    type Target = T;
-
-    fn deref(&self) -> &T {
-        self.0
-    }
-}
-
-// SAFETY: sharing a `PhaseRead` between threads shares `&T` of a store of non-atomic cells (`T:
-// !Sync`), which is sound when no thread writes the store while any thread may read it through the
-// token. That holds for these reasons:
-//
-// 1. No writer inside the scope. A token exists only between `scene::workers::DrawScope::open` and the
-//    scope's end, both in `scene::workers::draw_parts`: the parts' runs are spawned and joined (rayon's
-//    `in_place_scope`, or one after another on the game's thread) within it, and nothing else runs
-//    on the game's thread meanwhile, which is drawing part 0, a part like the others. The parts
-//    write only their own state (`PartScratch`, their view's `ViewScratch`, their own render
-//    cache) and never a draw-shared store: an audit build run on held races with one and two
-//    players and the mirror beside its view found the shared writes, which were removed or moved
-//    before the parts (the scene clock per frame, the fog values, the dead stores). Every write to
-//    a draw-shared store happens on the game's thread through `DrawShared::get`, outside a scope.
-//    The scope's start and end order them: the parts are started after the game's thread's last
-//    write and joined before its next (rayon's spawn and join, or the same thread), so every read
-//    sees the writes before it and none overlaps a later one.
-// 2. The token cannot outlive the scope. It borrows the `DrawScope` (`'s`), which `draw_parts`
-//    drops before anything runs after the parts (`after(0)`); and the parts are handed only
-//    `&`-references made from it for the length of their call (`scene::workers::DrawReads`, a
-//    higher-ranked lifetime in `draw_parts`' part type), so a part can keep none past its run.
-//    `PhaseRead` is neither `Clone` nor `Send`: it stays in the `Lent` `draw_parts` holds. The one
-//    part handed the `Lent` itself (part 0's `scene::workers::Helper`, for a piece of its drawing on
-//    another thread, `scene::workers::draw_aside`) uses it only inside `draw_aside`, which joins the
-//    piece (rayon's `in_place_scope`) before it returns, inside the part's call.
-// 3. `T: Cells` (records of the crate's cells): reading one is a plain load of each cell read,
-//    never a write (no borrow counts, no lazy set-up), so the parts' reads at once do not race
-//    each other.
-//
-// Checked in debug builds: `DrawShared::get` panics inside a scope or off the game's thread (a
-// part reaching the store by its owner, or the game's thread writing it while drawing part 0);
-// every plain cell's write (`plain_written`: `set`, `set_bits`, `update`, the byte cells, the
-// cells' copies and merges) panics when the cell is in a lent store's bytes, whichever thread
-// writes it. Release builds keep neither check and cost nothing.
-//
-// What would break it: a part (or code reached from one) writing a lent store, which the debug
-// check catches at the write (the debug-build two-player race at each merge is the check); a store
-// with a field another thread reads outside the scope made `DrawShared`; a part spawning work that
-// outlives its run; a `get` taken before the scope and held into it (it is a plain `&T`: the
-// scope's code takes none).
-unsafe impl<T: crate::memory::cells::Cells> Sync for PhaseRead<'_, T> {}
-
 /// A drawing store that is a plain record (no cells): held by the game's thread in a `RefCell`,
 /// read and written there outside a drawing scope, and lent to the drawing parts as a copy
 /// (`PlainRead`).
@@ -846,6 +738,21 @@ impl<T> DrawPlain<T> {
             "a drawing store reached by its owner while the parts read it (take the part's reads)"
         );
         self.0.get().borrow()
+    }
+
+    /// The record's `RefCell`, for the tests' registry of stores (`test_support::registry`).
+    #[cfg(test)]
+    pub(crate) fn cell(&self) -> &std::cell::RefCell<T> {
+        self.0.get()
+    }
+
+    /// A copy of the record, on the game's thread outside a drawing scope: no borrow is held
+    /// past the call, so the caller may write the store while using the copy.
+    pub fn copied(&self) -> T
+    where
+        T: Copy,
+    {
+        *self.borrow()
     }
 
     /// The record, to write, on the game's thread outside a drawing scope: no other borrow may
@@ -978,64 +885,6 @@ mod arc_tests {
     }
 }
 
-/// Debug builds: the byte ranges lent to the open drawing scope (`PhaseRead::lend`). One
-/// writer (the game's thread, before the parts start and after they have all ended), many
-/// readers: each part's writes look them up.
-#[cfg(debug_assertions)]
-mod lent {
-    use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
-
-    /// The most stores one scope lends.
-    const MAX: usize = 64;
-    static STARTS: [AtomicPtr<u8>; MAX] = [const { AtomicPtr::new(std::ptr::null_mut()) }; MAX];
-    static ENDS: [AtomicPtr<u8>; MAX] = [const { AtomicPtr::new(std::ptr::null_mut()) }; MAX];
-    static COUNT: AtomicUsize = AtomicUsize::new(0);
-
-    /// The `len` bytes from `start` lent.
-    pub fn add(start: *const u8, len: usize) {
-        let n = COUNT.load(Ordering::Relaxed);
-        assert!(n < MAX, "more stores lent to a drawing scope than noted");
-        STARTS[n].store(start.cast_mut(), Ordering::Relaxed);
-        ENDS[n].store(start.wrapping_add(len).cast_mut(), Ordering::Relaxed);
-        COUNT.store(n + 1, Ordering::Release);
-    }
-
-    pub fn clear() {
-        COUNT.store(0, Ordering::Release);
-    }
-
-    /// Panics when the byte at `at` is lent.
-    pub fn check(at: *const u8) {
-        let n = COUNT.load(Ordering::Acquire);
-        for k in 0..n {
-            let (start, end) = (
-                STARTS[k].load(Ordering::Relaxed).cast_const(),
-                ENDS[k].load(Ordering::Relaxed).cast_const(),
-            );
-            assert!(
-                !(start <= at && at < end),
-                "a store lent to the drawing parts written while they read it"
-            );
-        }
-    }
-}
-
-/// The drawing scope's end (`scene::workers::DrawScope`): no store is lent any more.
-pub(crate) fn end_lending() {
-    #[cfg(debug_assertions)]
-    lent::clear();
-}
-
-/// Debug builds: stops at a write into a store lent to the open drawing scope (`PhaseRead`).
-/// Every plain cell's write calls it; release builds compile it to nothing.
-#[inline(always)]
-pub(crate) fn plain_written<T>(cell: &Cell<T>) {
-    #[cfg(debug_assertions)]
-    lent::check(cell.as_ptr().cast_const().cast());
-    #[cfg(not(debug_assertions))]
-    let _ = cell;
-}
-
 /// A record the game keeps as a plain struct (a voice, a mixer channel, a stream player, a list of
 /// memory blocks, a caps record): copied out and in whole, or borrowed for the code that works on
 /// it as the core's struct. The audio thread's turn and the game thread's share it by raw access.
@@ -1133,32 +982,34 @@ impl<T> Shared<T> {
     }
 }
 
-/// The screen's size and pixel format.
-#[derive(rc2k_derive::Cells)]
+/// The screen's size and pixel format: a plain record in a `DrawPlain` (`Session::screen`), read
+/// by copy (`DrawPlain::copied`), written only by the mode set-up, outside a drawing scope.
+#[derive(Clone, Copy, rc2k_derive::PlainRecord)]
 pub struct Screen {
-    pub width: Cell<u32>,
-    pub height: Cell<u32>,
-    pub bits: Cell<u32>,
-    pub bytes: Cell<u32>,
-    pub row_bytes: Cell<u32>,
-    pub row_dwords: Cell<u32>,
-    pub depth_bits: Cell<u32>,
-    pub kind: Cell<u32>,
-    pub format: [Cell<u32>; 6], // a pixel format record, 24 bytes
+    pub width: u32,
+    pub height: u32,
+    pub bits: u32,
+    pub bytes: u32,
+    pub row_bytes: u32,
+    pub row_dwords: u32,
+    pub depth_bits: u32,
+    pub kind: u32,
+    /// A pixel format record, 24 bytes.
+    pub format: [u32; 6],
 }
 
 impl Screen {
     pub const fn new() -> Self {
         Screen {
-            width: Cell::new(0),
-            height: Cell::new(0),
-            bits: Cell::new(0),
-            bytes: Cell::new(0),
-            row_bytes: Cell::new(0),
-            row_dwords: Cell::new(0),
-            depth_bits: Cell::new(0),
-            kind: Cell::new(0),
-            format: [const { Cell::new(0) }; 6],
+            width: 0,
+            height: 0,
+            bits: 0,
+            bytes: 0,
+            row_bytes: 0,
+            row_dwords: 0,
+            depth_bits: 0,
+            kind: 0,
+            format: [0; 6],
         }
     }
 }
@@ -1484,24 +1335,37 @@ impl<B: ByteBuffer> TextPlace for TextFrom<'_, B> {
     }
 }
 
-// The lending checks exist only in debug builds.
+// The scope check exists only in debug builds.
 #[cfg(all(test, debug_assertions))]
 mod tests {
     use super::*;
+    use crate::memory::draw_order::{DrawScope, ScopeClaims};
 
-    /// A debug build stops at the cells' copy into a store lent to the drawing parts, and only
-    /// there: the cell next to it is written, the lent one keeps its value.
+    struct NoClaims;
+
+    impl ScopeClaims for NoClaims {
+        fn end_claims(&self, _ending: &DrawScope<'_>) {}
+    }
+
+    /// A debug build stops at a write to a store the drawing parts read while a scope is open,
+    /// and at a read by the owner too; the store is writable again once the scope ends, and the
+    /// copy lent to the parts keeps the value it had.
     #[test]
-    fn a_copy_into_a_lent_store_stops_a_debug_build() {
+    fn a_write_while_the_parts_read_stops_a_debug_build() {
         let _g = crate::test_support::test_lock();
-        let cells = [Cell::new(1u32), Cell::new(2u32)];
-        lent::add(std::ptr::from_ref(&cells[1]).cast(), 4);
-        crate::memory::cells::Cells::copy_from(&cells[0], &cells[0]);
-        let copied = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            crate::memory::cells::Cells::copy_from(&cells[1], &cells[0]);
+        let store = DrawPlain::new([1u32, 2]);
+        let scope = DrawScope::open(&NoClaims);
+        let lent = PlainRead::lend(&store, &scope);
+        let written = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            store.borrow_mut()[0] = 9;
         }));
-        end_lending();
-        assert!(copied.is_err());
-        assert_eq!([cells[0].get(), cells[1].get()], [1, 2]);
+        let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| store.copied()));
+        assert!(written.is_err());
+        assert!(read.is_err());
+        assert_eq!(*lent, [1, 2]);
+        drop(scope);
+        store.borrow_mut()[0] = 9;
+        assert_eq!(store.copied(), [9, 2]);
+        assert_eq!(*lent, [1, 2]);
     }
 }

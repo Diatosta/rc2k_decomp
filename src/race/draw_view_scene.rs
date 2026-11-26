@@ -63,7 +63,7 @@ pub fn draw_view_scene(
     view.polygon.scalars.borrow_mut().plain_second = input[2];
     let lists = &view.lists;
     if view.car.borrow().view_covered != 0 {
-        draw_view_tint(&view.polygon, part, &view.face, reads, reads.screen, view)?;
+        draw_view_tint(&view.polygon, part, &view.face, reads, &reads.screen, view)?;
         return Ok(ViewOutput::default());
     }
     // `view_cleared`, ObjectWork.view_cleared[1].

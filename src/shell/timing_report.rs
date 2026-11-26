@@ -33,8 +33,8 @@ pub fn report_timing(system: &System) {
         crate::render::PIXELS.load(Relaxed),
     );
     // The screen's places, for the pixels a frame in screens.
-    let screen = (system.session.screen.get().width.get().max(1)
-        * system.session.screen.get().height.get().max(1)) as f64;
+    let screen = (system.session.screen.copied().width.max(1)
+        * system.session.screen.copied().height.max(1)) as f64;
     let Ok(mut last) = LAST.lock() else {
         return;
     };
@@ -214,7 +214,7 @@ fn phone_line(system: &System, seconds: f64, frames: u64) {
     let frames = frames.max(1) as f64;
     let ms = |n: usize| (nanos[n] - was.0[n]) as f64 / 1e6;
     let per_frame = |total: u64, before: u64| (total - before) as f64 / 1000.0 / frames;
-    let screen = system.session.screen.get();
+    let screen = system.session.screen.copied();
     let flush_count = (flushes - was.4).max(1) as f64;
     log(&format!(
         "phone: {:.1} frames a second at {} x {}, 3D {}%, renderer {}, display {} Hz; a frame: logic {:.1} ms ({} ticks, {:.1} a frame), scene {:.1} (course {:.1}, depth entries {:.1}, mirror {:.1}, effects {:.1}), sound {:.1}; show {:.1} (worst {:.1}) of which finish {:.1} (worst {:.1}), present {:.1} (worst {:.1}); {} flushes, {:.2} ms each (worst {:.1}); {} readbacks of the frame, {:.1} ms each (worst {:.1}); {} drawing threads",

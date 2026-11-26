@@ -183,9 +183,9 @@ pub fn swap_renderer(
     ));
     // Whatever was noted is drawn first.
     crate::d3d::device::flush();
-    let screen_now = o.system.session.screen.get();
-    let size = (screen_now.width.get(), screen_now.height.get());
-    let target = crate::d3d::device::screen(screen_now);
+    let screen_now = o.system.session.screen.copied();
+    let size = (screen_now.width, screen_now.height);
+    let target = crate::d3d::device::screen(&screen_now);
     rebuild_renderer(wish, target.as_ref(), size)?;
     let running = crate::render::running_wish();
     if running == wish {
@@ -197,7 +197,7 @@ pub fn swap_renderer(
     ));
     if running != before {
         // The renderer that ran before, again.
-        let target = crate::d3d::device::screen(screen_now);
+        let target = crate::d3d::device::screen(&screen_now);
         match rebuild_renderer(before, target.as_ref(), size) {
             Ok(()) => log(&format!(
                 "render: the old renderer is back, now {:?}",

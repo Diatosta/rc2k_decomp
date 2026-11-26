@@ -404,7 +404,7 @@ fn screen_figures(part: &crate::scene::scratch_store::PartScratch) -> (u32, u32,
 
 /// `screen`'s width, height and bits per pixel.
 fn figures_of(screen: &crate::memory::session::Screen) -> (u32, u32, u32) {
-    (screen.width.get(), screen.height.get(), screen.bits.get())
+    (screen.width, screen.height, screen.bits)
 }
 
 /// The screen as the game has it now, with the figures of `screen` (the game's thread, outside

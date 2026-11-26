@@ -73,7 +73,7 @@ pub fn draw_tinted_quad(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<
             ctx.view,
             ctx.part,
             ctx.reads,
-            ctx.reads.screen,
+            &ctx.reads.screen,
         )?;
         ctx.view.face.borrow_mut().polygon_mode = 0;
         crate::scene::depth_buffer_on::depth_buffer(ctx.part, true);

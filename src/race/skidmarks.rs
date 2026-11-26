@@ -238,7 +238,7 @@ fn draw_skidmarks(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), Re
                 ctx.view,
                 ctx.part,
                 ctx.reads,
-                ctx.reads.screen,
+                &ctx.reads.screen,
             )?;
             ctx.view.face.borrow_mut().polygon_mode = 0u32;
             crate::scene::depth_test_on::depth_test_on(ctx.part);

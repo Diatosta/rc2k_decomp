@@ -46,8 +46,8 @@ pub(super) fn quad_tail(
         uv,
         &mut buffer.write()[..4],
         [
-            session.screen.get().width.get(),
-            session.screen.get().height.get(),
+            session.screen.copied().width,
+            session.screen.copied().height,
         ],
         &system.machine().scratch,
         spread,

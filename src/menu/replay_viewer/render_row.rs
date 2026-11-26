@@ -163,10 +163,8 @@ pub fn render(race: &'static Race, o: Owners<'static>) -> Result<(), Refused> {
         );
         return Ok(());
     }
-    let screen = o.system.session.screen.get();
-    let size = chosen
-        .size
-        .unwrap_or((screen.width.get(), screen.height.get()));
+    let screen = o.system.session.screen.copied();
+    let size = chosen.size.unwrap_or((screen.width, screen.height));
     let job = crate::menu::replay_viewer::render_progress::Render {
         replay: folder.join(temp_name),
         out,

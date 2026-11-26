@@ -74,14 +74,9 @@ pub fn init_marks(
         setup::tick_clock(&race.shared, effects)?;
         effects.setup.frame.steps.set(0);
         let less = effects.setup.floats.one;
-        for (n, side) in [
-            &system.session.screen.get().width,
-            &system.session.screen.get().height,
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let half = side.get() >> 1;
+        let screen = system.session.screen.copied();
+        for (n, side) in [screen.width, screen.height].into_iter().enumerate() {
+            let half = side >> 1;
             // The screen's middle x, it less `MarksFloats.one`, the same for y.
             let mut clip = effects.clipping.clip.borrow_mut();
             clip.edges[2 * n] = x87::from_int(half as i32);

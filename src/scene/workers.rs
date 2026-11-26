@@ -61,7 +61,7 @@ pub fn set_game_part_screen(scratch: &DrawingScratch, width: u32, height: u32, b
         .set([width, height, bits]);
 }
 
-/// The owners whose draw-shared stores a drawing reads: lent to the parts of a drawing scope
+/// The owners whose drawing stores a drawing reads: lent to the parts of a drawing scope
 /// (`draw_parts`), or read from on the game's thread (`DrawReads::on_game_thread`).
 #[derive(Clone, Copy)]
 pub struct LentOwners<'a> {
@@ -119,7 +119,7 @@ pub struct Lent<'s> {
     car_parts: crate::memory::session::ArcRead<crate::race::car_parts_store::CarParts>,
     view_and_records: crate::memory::session::ArcRead<crate::race::groups_store::ViewAndRecords>,
     // The system's screen.
-    screen: crate::memory::session::PhaseRead<'s, crate::memory::session::Screen>,
+    screen: crate::memory::session::PlainRead<crate::memory::session::Screen>,
     net_race: &'s rc2k_core::net::net_race::NetRaceSlot,
     // The course's groups.
     course_lists: crate::memory::session::PlainRead<crate::race::course_lists_store::CourseLists>,
@@ -146,7 +146,6 @@ pub struct Lent<'s> {
 
 impl<'s> Lent<'s> {
     fn new(scope: &'s DrawScope<'_>, owners: LentOwners<'s>) -> Self {
-        use crate::memory::session::PhaseRead;
         let LentOwners {
             race,
             scene,
@@ -186,7 +185,7 @@ impl<'s> Lent<'s> {
                 scope,
             ),
             // The system's screen.
-            screen: PhaseRead::lend(&system.session.screen, scope),
+            screen: crate::memory::session::PlainRead::lend(&system.session.screen, scope),
             net_race: &net.race_slot,
             // The course's groups.
             course_lists: crate::memory::session::PlainRead::lend(&race.course.lists, scope),
@@ -252,7 +251,7 @@ impl<'s> Lent<'s> {
             car_parts: (&self.car_parts).into(),
             view_and_records: (&self.view_and_records).into(),
             // The system's screen.
-            screen: &self.screen,
+            screen: *self.screen,
             net_race: self.net_race,
             // The course's groups.
             course_lists: (&self.course_lists).into(),
@@ -279,7 +278,7 @@ impl<'s> Lent<'s> {
     }
 }
 
-/// The draw-shared stores as a drawing reads them: a part's from the scope's `Lent` (handed to
+/// The drawing stores as a drawing reads them: a part's from the scope's `Lent` (handed to
 /// it by `draw_parts`), or the game's thread's from their owners outside a drawing scope
 /// (`on_game_thread`). Read only: no drawing writes them.
 #[derive(Clone, Copy)]
@@ -334,7 +333,7 @@ pub struct DrawReads<'a> {
         crate::memory::drawn_table::DrawnTable<'a, crate::race::groups_store::ViewAndRecords>,
     // The system's screen.
     /// The screen's figures (`system::owner::Session::screen`).
-    pub screen: &'a crate::memory::session::Screen,
+    pub screen: crate::memory::session::Screen,
     /// The network game's slot: whether one is on, this machine's car and the players' count
     /// (`net::owner::Net::race_slot`), read live: the receiving thread can end the game.
     pub net_race: &'a rc2k_core::net::net_race::NetRaceSlot,
@@ -455,7 +454,7 @@ impl<'a> DrawReads<'a> {
                 &race.frame.view_and_records,
             ),
             // The system's screen.
-            screen: system.session.screen.get(),
+            screen: system.session.screen.copied(),
             net_race: &net.race_slot,
             // The course's groups.
             course_lists: crate::race::course_lists_store::CourseListsRef::Store(
@@ -625,7 +624,7 @@ pub struct PartRun<'a> {
 }
 
 /// Parts 0 .. `slots.len()` (`part(run, reads)`, at most `COUNT`, each on its own scratch and the
-/// view slot `slots[n]`, which are distinct, reading the draw-shared stores of `owners` through
+/// view slot `slots[n]`, which are distinct, reading the drawing stores of `owners` through
 /// `reads`) drawn beside each other as `draw_beside` draws two: the first on the game's thread,
 /// each other on a drawing thread, each from the working state as it is now; their drawing put
 /// together and their changes put back in their order. `after(n)` runs on the game's thread once
@@ -671,7 +670,7 @@ pub fn players_beside() -> bool {
 /// drawing thread with its own copy of the working state, all set from the game's own at the
 /// start; the other parts' noted drawing put after part 0's in their order, and each copy's
 /// changes put into the game's own in that order, `after(n)` run after part `n`'s (part 0's
-/// once all have ended). While the parts are drawn (a `DrawScope`) the draw-shared stores are lent
+/// once all have ended). While the parts are drawn (a `DrawScope`) the drawing stores are lent
 /// to them (`Lent`): each part reads them through the `DrawReads` it is handed, which lives
 /// only for its call.
 fn draw_parts(
@@ -697,13 +696,13 @@ fn draw_parts(
     let control = crate::math::x87::control_word();
     // Whether a race is on, as the parts' noted drawing reads it inside the scope (`in_race`).
     let racing = owners.race.course.in_race();
-    let screen = owners.system.session.screen.get();
-    let screen_size = [screen.width.get(), screen.height.get(), screen.bits.get()];
+    let screen = owners.system.session.screen.copied();
+    let screen_size = [screen.width, screen.height, screen.bits];
     for scratch in scratch_owner.all_parts_on_game_thread() {
         scratch.in_race.set(racing);
         scratch.screen_size.set(screen_size);
     }
-    // The parts are drawn from here until every one has ended: the draw-shared stores
+    // The parts are drawn from here until every one has ended: the drawing stores
     // lent.
     let scope = DrawScope::open(scratch_owner);
     let lent = Lent::new(&scope, owners);

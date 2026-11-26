@@ -16,8 +16,8 @@ pub(super) fn loading_bar_quad(
     // Logic in `rc2k_core::race::loading::loading_bar`.
     use rc2k_core::race::loading::{BAR_COLOUR, loading_bar};
     let [w, h] = [
-        session.screen.get().width.get(),
-        session.screen.get().height.get(),
+        session.screen.copied().width,
+        session.screen.copied().height,
     ];
     let bar = loading_bar(w, h, share);
     let scratch = scene.scratch.front_end();
@@ -39,7 +39,7 @@ pub(super) fn loading_bar_quad(
             system,
             net,
         }),
-        session.screen.get(),
+        &session.screen.copied(),
         scratch,
     )
 }

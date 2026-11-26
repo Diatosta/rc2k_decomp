@@ -64,7 +64,7 @@ pub fn submit_polygon(
         }
     }
     let vertices = polygon(poly, buffer);
-    if !vertices_fit(&vertices, screen.width.get(), screen.height.get()) {
+    if !vertices_fit(&vertices, screen.width, screen.height) {
         outside.bad_vertex(buffer, screen);
         return;
     }

@@ -509,7 +509,6 @@ impl<'a> CellRun<'a> {
         }
         if let CellRun::PlainBytes(r) = self {
             for (c, &b) in r[offset..].iter().zip(from) {
-                crate::memory::session::plain_written(c);
                 c.set(b);
             }
             return;
@@ -681,13 +680,11 @@ unsafe impl ByteView for crate::memory::session::Flag {
 // valid value.
 unsafe impl Cells for std::cell::Cell<u32> {
     fn copy_from(&self, other: &Self) {
-        crate::memory::session::plain_written(self);
         self.set(other.get());
     }
 
     fn merge_changes(&self, now: &Self, start: &Self) {
         if let Some(v) = merged!(u32, now.get(), start.get()) {
-            crate::memory::session::plain_written(self);
             self.set(v);
         }
     }
@@ -714,13 +711,11 @@ unsafe impl ByteView for std::cell::Cell<u32> {
 // valid value.
 unsafe impl Cells for crate::memory::session::PlainFloat {
     fn copy_from(&self, other: &Self) {
-        crate::memory::session::plain_written(self.cell());
         self.cell().set(other.cell().get());
     }
 
     fn merge_changes(&self, now: &Self, start: &Self) {
         if let Some(v) = merged!(u32, now.cell().get(), start.cell().get()) {
-            crate::memory::session::plain_written(self.cell());
             self.cell().set(v);
         }
     }
@@ -899,13 +894,11 @@ unsafe impl ByteView for crate::memory::session::Loose {
 // valid value.
 unsafe impl Cells for std::cell::Cell<u16> {
     fn copy_from(&self, other: &Self) {
-        crate::memory::session::plain_written(self);
         self.set(other.get());
     }
 
     fn merge_changes(&self, now: &Self, start: &Self) {
         if let Some(v) = merged!(u16, now.get(), start.get()) {
-            crate::memory::session::plain_written(self);
             self.set(v);
         }
     }
@@ -933,13 +926,11 @@ unsafe impl ByteView for std::cell::Cell<u16> {
 // valid value.
 unsafe impl Cells for std::cell::Cell<u8> {
     fn copy_from(&self, other: &Self) {
-        crate::memory::session::plain_written(self);
         self.set(other.get());
     }
 
     fn merge_changes(&self, now: &Self, start: &Self) {
         if let Some(v) = merged!(u8, now.get(), start.get()) {
-            crate::memory::session::plain_written(self);
             self.set(v);
         }
     }
@@ -1212,15 +1203,12 @@ fn set_cell_bytes(cell: CellRef, from: usize, new: &[u8]) {
             });
         }
         CellRef::Plain32(c) => {
-            crate::memory::session::plain_written(c);
             c.set(u32::from_ne_bytes(merge(c.get().to_ne_bytes())));
         }
         CellRef::Plain8(c) => {
-            crate::memory::session::plain_written(c);
             c.set(new[0]);
         }
         CellRef::Plain16(c) => {
-            crate::memory::session::plain_written(c);
             let [a, b, ..] = c.get().to_ne_bytes();
             let [a, b, ..] = merge([a, b, 0, 0]);
             c.set(u16::from_ne_bytes([a, b]));

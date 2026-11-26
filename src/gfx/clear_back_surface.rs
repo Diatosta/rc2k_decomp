@@ -11,7 +11,7 @@ pub fn clear_back_surface(
     if drawing.surfaces.front.get() == 0 {
         return Ok(());
     }
-    if system.session.screen.get().height.get() == 0 {
+    if system.session.screen.copied().height == 0 {
         return Err(BadInput("a screen of no rows: the original goes round 2^32 times").into());
     }
     // Not locked.
@@ -19,11 +19,11 @@ pub fn clear_back_surface(
         return Ok(());
     }
     // Each row's dwords, then the gap to the next.
-    let dwords = system.session.screen.get().row_dwords.get();
+    let dwords = system.session.screen.copied().row_dwords;
     let rows = crate::gfx::rows::Rows::new(
         drawing.draw_surface.present_pixels.get(),
         (4 * dwords).wrapping_add(drawing.draw_surface.present_gap.get()),
-        system.session.screen.get().height.get(),
+        system.session.screen.copied().height,
     );
     let handle = drawing.draw_surface.present_pixels.get();
     let recording = crate::gfx::draw2d::enabled() && handle == crate::gfx::locked_pixels::SCREEN;

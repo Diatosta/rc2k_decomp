@@ -78,8 +78,8 @@ Plain cells are faster, but nothing stops two threads from using one at once exc
 wrapper they sit in:
 
 - `GameThread<T>`: only the game thread may reach `T`.
-- `DrawShared<T>`: game-thread state that is lent read-only to the drawing helpers while a
-  frame's parts are drawn.
+- `DrawPlain<T>` and `DrawArc<T>`: game-thread state of plain values that the drawing helpers
+  get as a copy (or a shared pointer to one) while a frame's parts are drawn.
 - `PartCell<T>` (`src/memory/part_cell.rs`): state that belongs to one drawing part at a time.
 
 These wrappers, and the checks a debug build makes on them, are described in
@@ -168,7 +168,7 @@ The opt-ins are few and of two kinds:
 | --- | --- |
 | `src/platform/ffi/` | Calls into C libraries: SDL, OpenGL ES, Dear ImGui, the operating system. |
 | `src/platform/`, `src/render/` | Handing memory to those libraries; processor-specific instructions in the rasteriser. |
-| `src/memory/` | The building blocks themselves: the `Sync` promises of `GameThread`, `DrawShared` and `PartCell`, the byte views, copies through atomics (the page pool is `src/platform/pool.rs`). |
+| `src/memory/` | The building blocks themselves: the `Sync` promises of `GameThread`, `PartCell` and the lent plain stores, the byte views, copies through atomics (the page pool is `src/platform/pool.rs`). |
 | `src/owners.rs` | Building the owners on a large temporary stack. |
 
 Everything else, which is nearly all of the game (menus, race, physics, scene, sound, network,

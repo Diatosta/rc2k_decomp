@@ -19,8 +19,8 @@ pub fn clear_depth_buffer(
         return;
     }
     let (width, height): (u32, u32) = (
-        session.screen.get().width.get(),
-        session.screen.get().height.get(),
+        session.screen.copied().width,
+        session.screen.copied().height,
     );
     let own = [0, 0, width, height];
     polygons.scalars.borrow_mut().cleared_rectangle = own;

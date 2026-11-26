@@ -112,7 +112,7 @@ pub fn draw_clipped_polygon_in_game(
                     &ctx.view.face,
                     &mut Game(ctx.part, ctx.view),
                     ctx.reads,
-                    ctx.reads.screen,
+                    &ctx.reads.screen,
                 )?;
             }
         }

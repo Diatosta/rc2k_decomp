@@ -53,7 +53,7 @@ mod window_system;
 
 pub use self::window_system::*;
 
-use crate::gfx::describe_format::describe_format;
+use crate::gfx::describe_format::describe_masks;
 use crate::gfx::owner::Gfx;
 use crate::gfx::set_clip::set_clip;
 use crate::platform::ffi::sdl;
@@ -369,23 +369,18 @@ fn set_mode_variables(
     if !keep_textures {
         crate::d3d::device::release_all_textures(gfx);
     }
-    system.session.screen.get().width.set(width);
-    system.session.screen.get().height.set(height);
-    system.session.screen.get().bits.set(bits);
+    system.session.screen.borrow_mut().width = width;
+    system.session.screen.borrow_mut().height = height;
+    system.session.screen.borrow_mut().bits = bits;
     if let Some(scratch) = crate::d3d::device::game_scratch() {
         crate::scene::workers::set_game_part_screen(scratch, width, height, bits);
     }
-    system.session.screen.get().bytes.set(bytes);
-    system.session.screen.get().row_bytes.set(bytes * width);
-    system
-        .session
-        .screen
-        .get()
-        .row_dwords
-        .set((bytes * width) >> 2);
-    system.session.screen.get().kind.set(kind);
+    system.session.screen.borrow_mut().bytes = bytes;
+    system.session.screen.borrow_mut().row_bytes = bytes * width;
+    system.session.screen.borrow_mut().row_dwords = (bytes * width) >> 2;
+    system.session.screen.borrow_mut().kind = kind;
     // The z-buffer's depth: none here (there is no 3D device to pick it).
-    system.session.screen.get().depth_bits.set(0x10u32);
+    system.session.screen.borrow_mut().depth_bits = 0x10u32;
 
     // The surface's pixel format, as DirectDraw would report it: masks for blue,
     // green and red, none for alpha.
@@ -393,17 +388,13 @@ fn set_mode_variables(
         return Err("a screen mode that is not 32 bits a pixel".into());
     }
     let masks: [u32; 3] = [0xFF, 0xFF00, 0xFF_0000];
-    let format = &system.session.screen.get().format;
-    for (n, mask) in masks.into_iter().enumerate() {
-        format[1 + n].set(mask);
-    }
-    format[4].set(0);
-    describe_format(&gfx.pixel.formats, format);
+    let (layout, number) = describe_masks(&gfx.pixel.formats, [masks[0], masks[1], masks[2], 0]);
+    let six: [u32; 6] = [layout, masks[0], masks[1], masks[2], 0, number];
+    system.session.screen.borrow_mut().format = six;
     // The screen's own texture description (`texture_tables.descriptions[4]`).
     gfx.card.texture_tables.descriptions[4].update(|d| {
         d.found = 1;
         d.bytes_per_pixel = bytes;
-        let six: [u32; 6] = std::array::from_fn(|n| format[n].get());
         d.format = rc2k_core::gfx::pixels::PixelFormat {
             layout: six[0],
             masks: [six[1], six[2], six[3], six[4]],
@@ -570,17 +561,15 @@ pub fn lock_surface(gfx: &Gfx, system: &System) -> u32 {
         // The surface the blitters draw on, and the clip rectangle.
         let s = &gfx.drawing.draw_surface;
         let (row_bytes, pitch): (u32, u32) = (
-            system.session.screen.get().row_bytes.get(),
+            system.session.screen.copied().row_bytes,
             gfx.drawing.draw_surface.present_pitch.get(),
         );
-        s.width.set(system.session.screen.get().width.get());
-        s.height.set(system.session.screen.get().height.get());
-        s.bits_per_pixel.set(system.session.screen.get().bits.get());
-        s.bytes_per_pixel
-            .set(system.session.screen.get().bytes.get());
+        s.width.set(system.session.screen.copied().width);
+        s.height.set(system.session.screen.copied().height);
+        s.bits_per_pixel.set(system.session.screen.copied().bits);
+        s.bytes_per_pixel.set(system.session.screen.copied().bytes);
         s.row_bytes.set(row_bytes);
-        s.row_dwords
-            .set(system.session.screen.get().row_dwords.get());
+        s.row_dwords.set(system.session.screen.copied().row_dwords);
         s.format.set(crate::gfx::pixel_format::SCREEN_FORMAT);
         s.pitch.set(pitch);
         s.pixels.set(gfx.drawing.draw_surface.present_pixels.get());

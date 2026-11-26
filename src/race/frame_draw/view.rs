@@ -512,7 +512,7 @@ pub fn camera_view(
         crate::scene::set_view_window::set_view_window(
             reads.course(),
             &reads.scene_draw,
-            reads.screen,
+            &reads.screen,
             &view.polygon.window,
             &view.vars.borrow(),
             &crate::race::vars_store::SCALE_FACTOR,
@@ -634,7 +634,7 @@ fn place_sun(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), Refused
         &crate::memory::session::Dword::new(0),
     );
     let (ix, iy) = (ix as u32, iy as u32);
-    let on = ix < ctx.reads.screen.width.get() && iy < ctx.reads.screen.height.get();
+    let on = ix < ctx.reads.screen.width && iy < ctx.reads.screen.height;
     {
         let mut sun = sun.borrow_mut();
         sun.place = [fx.to_bits(), fy.to_bits()];

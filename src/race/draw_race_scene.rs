@@ -157,7 +157,7 @@ fn view_rest(
         crate::d3d::copy_screen_to_texture::copy_screen_to_texture(
             &o.race.frame,
             o.scene,
-            o.system.session.screen.get(),
+            &o.system.session.screen.copied(),
         );
     }
     let ctx = crate::race::view_scratch::DrawCtx::new(
@@ -621,7 +621,7 @@ pub fn draw_race_scene(race: &Race, o: crate::owners::Owners<'static>) -> Result
                 return;
             };
             let own = &scratch.polygon.window;
-            let (w, h) = (reads.screen.width.get(), reads.screen.height.get());
+            let (w, h) = (reads.screen.width, reads.screen.height);
             // (width, x, height, y).
             let Some(part) = split.and_then(|split| split.part_of(views, view, (w, h))) else {
                 return;

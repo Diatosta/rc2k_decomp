@@ -61,7 +61,7 @@ pub fn side_widening(
         let size = view.polygon.window.borrow().view_size;
         (size[0], size[1])
     } else {
-        (reads.screen.width.get(), reads.screen.height.get())
+        (reads.screen.width, reads.screen.height)
     };
     rc2k_core::scene::view_window::side_widening(width, height)
 }

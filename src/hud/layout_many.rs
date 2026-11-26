@@ -168,8 +168,8 @@ impl Slots {
 /// by the part's own shape. Each player's map disc has a texture of its own, and the map of the
 /// first goes when the overview map has its picture.
 pub fn layout_many(frame: &Frame, hud: &mut Hud, pen: Pen, views: u32) -> Result<(), Refused> {
-    let screen = pen.system.session.screen.get();
-    let size = (screen.width.get(), screen.height.get());
+    let screen = pen.system.session.screen.copied();
+    let size = (screen.width, screen.height);
     let Some(split) = frame.panel.borrow().many_split else {
         return Ok(());
     };

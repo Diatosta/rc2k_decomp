@@ -24,8 +24,8 @@ pub fn choose_view_window(
     let window = &view.window;
     let chosen = choose(settings, || {
         [
-            session.screen.get().width.get(),
-            session.screen.get().height.get(),
+            session.screen.copied().width,
+            session.screen.copied().height,
         ]
     });
     {
@@ -38,7 +38,7 @@ pub fn choose_view_window(
     crate::scene::set_view_window::set_view_window(
         race.course.reads(),
         &draw,
-        system.session.screen.get(),
+        &system.session.screen.copied(),
         window,
         &race.frame.view_and_records.borrow().view_vars,
         &crate::race::vars_store::SCALE_FACTOR,
