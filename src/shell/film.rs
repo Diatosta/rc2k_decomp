@@ -439,6 +439,10 @@ struct Clock<'a> {
     sound: Option<&'a crate::platform::ffi::sdl::PlayedSound>,
     /// When the first picture was shown.
     start: std::cell::Cell<Option<std::time::Instant>>,
+    /// When the whole sound was first found played, and its length: the clock goes on from
+    /// there on the wall clock (a film whose pictures outlast its sound, a damaged sound
+    /// stream's end dropped, would otherwise wait for good on a clock stopped at its end).
+    sound_end: std::cell::Cell<Option<(std::time::Instant, std::time::Duration)>>,
 }
 
 impl Clock<'_> {
@@ -461,7 +465,14 @@ impl Clock<'_> {
             None => wall,
             Some(sound) => {
                 let heard = sound.played();
-                if !heard.is_zero() {
+                if sound.all_played() {
+                    let (at, length) = self.sound_end.get().unwrap_or_else(|| {
+                        let end = (std::time::Instant::now(), heard);
+                        self.sound_end.set(Some(end));
+                        end
+                    });
+                    length + at.elapsed()
+                } else if !heard.is_zero() {
                     heard
                 } else if wall < SOUND_START_WAIT {
                     std::time::Duration::ZERO
@@ -490,6 +501,7 @@ fn run(film: &mut Film, o: crate::owners::Owners<'static>) -> u8 {
     let clock = Clock {
         sound: sound.as_ref(),
         start: std::cell::Cell::new(None),
+        sound_end: std::cell::Cell::new(None),
     };
     let frame = film.frame;
     // The number the next decoded picture has, and the next to show.

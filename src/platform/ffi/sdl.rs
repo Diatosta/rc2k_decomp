@@ -1526,6 +1526,12 @@ impl PlayedSound {
         }
     }
 
+    /// Whether the device has taken the whole sound from the stream.
+    pub fn all_played(&self) -> bool {
+        // SAFETY: the stream `start` opened, alive until this value drops.
+        unsafe { SDL_GetAudioStreamQueued(self.stream) <= 0 }
+    }
+
     /// How much of the sound the device has taken from the stream so far: the film's clock
     /// (0 until the device starts pulling).
     pub fn played(&self) -> std::time::Duration {
