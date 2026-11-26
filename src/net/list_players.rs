@@ -14,15 +14,23 @@ pub(super) fn list_players(net: &Net) -> Result<bool, Refused> {
         return Ok(false);
     }
     crate::net::dp_objects::set_player_data(link.dplay(), link.player_id(), &vars.own.bytes());
+    // The list is made aside and published at once, under the roster's lock, which the
+    // receiving thread holds while it handles a message of a player.
+    let mut listed = None;
     if net.lobby().vals().racing != 1 {
-        net.race_slot.set_players(0);
+        let found = std::cell::RefCell::new(crate::net::player_found::Found::new());
         let result = crate::net::dp_objects::enum_players(
             link.dplay(),
             &|id, _kind, short, _flags, _context| {
-                crate::net::player_found::callback(net, id, short)
+                crate::net::player_found::callback(&found, id, short)
             },
             0,
         );
+        listed = Some((result, found.into_inner()));
+    }
+    let _roster = net.lock_roster();
+    if let Some((result, found)) = listed {
+        crate::net::player_found::publish(net, &found)?;
         if result != 0 {
             return Ok(false);
         }
@@ -40,6 +48,7 @@ pub(super) fn list_players(net: &Net) -> Result<bool, Refused> {
         net.lobby().vals_mut().data_size = size;
         if result == 0 {
             player.record.set_bytes(&data[..size as usize]);
+            keep_to_tables(n, &player.record);
         }
     }
     // The logic is in `rc2k_core::net::players` (`bubble` by the ids, `find_own`).
@@ -57,6 +66,24 @@ pub(super) fn list_players(net: &Net) -> Result<bool, Refused> {
             Ok(true)
         }
         Err(_) => Ok(false),
+    }
+}
+
+/// The record of player `n` put back where a peer sent a car or nationality past what the lobby
+/// and the race set-up have tables for (it would end the game of every other machine), told
+/// once in the log.
+fn keep_to_tables(n: u32, record: &crate::net::store::SharedRecord) {
+    static TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let (held, changed) = record.get().get().sanitised();
+    if !changed {
+        return;
+    }
+    record.update(|r| r.set_bytes(&held.to_bytes()));
+    if !TOLD.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        crate::program_log::log(&format!(
+            "net: player {}'s record names a car or flag that does not exist: set to the first",
+            n + 1
+        ));
     }
 }
 

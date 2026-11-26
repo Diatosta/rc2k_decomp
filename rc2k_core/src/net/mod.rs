@@ -19,4 +19,5 @@ pub mod race;
 pub mod rate;
 pub mod record;
 pub mod screens;
+pub mod shares;
 pub mod tailscale;

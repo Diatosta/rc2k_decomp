@@ -364,7 +364,30 @@ game stopped instead), and values that are not numbers kept the car searching fo
 every step, dropping the frame rate to almost nothing. A race message holding values no car could
 have is now ignored, with one line in the log. That includes a car's checkpoint past the last a
 course can have (found later in a code review): the map of the other cars read it past the
-checkpoint tables, which stopped the game of every other player.
+checkpoint tables, which stopped the game of every other player. A car's place that is not a
+number is ignored the same way.
+
+## A modified player can send the lobby a car that does not exist
+
+Found in a code review. A player's data names its car and nationality as one byte each, and the
+lobby drew the car's and the flag's picture straight from them: a car or flag past the tables ended
+the game of every other player. Such a byte now becomes the first car or flag, with one line in the
+log.
+
+## Any player could pass for the host
+
+Found in a code review. The host's own messages (its calls to wait for everyone, its order for a
+chat line, its race messages for the computer drivers) were taken from any player whose data said it
+was the host, which a modified game can say as it likes. They are now taken only from the
+session's real host.
+
+## A chat line or a loading figure could show under the wrong player
+
+Found in a code review. A chat line waited for the lobby kept its author's place in the list, and a
+loading figure was kept by place, so when a player left in between they showed against the next
+player. Both are now kept by the player's identity, and a line whose author has left is dropped.
+The list of players is also made aside and put in place at once, so a message that arrives while
+the lobby lists the players is no longer dropped or misfiled.
 
 ## One long network message stops all network messages
 

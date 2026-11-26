@@ -31,6 +31,9 @@ pub enum Limit {
     /// A checkpoint: at most the last a course can have (one past it reads past the
     /// checkpoint tables, which ends the game).
     Checkpoint,
+    /// A coordinate of the car's place: any float that is a number (a NaN or infinite one would
+    /// put the car, and the cameras that follow it, nowhere).
+    Position,
 }
 
 impl Kind {
@@ -86,6 +89,7 @@ pub fn believable(limits: impl IntoIterator<Item = Limit>, values: &[u32]) -> bo
             Limit::Large => within(value, 1e7),
             Limit::Pedal => (value as i32).unsigned_abs() <= 0x4000_0000,
             Limit::Checkpoint => value <= crate::physics::splits::LAST_CHECKPOINT,
+            Limit::Position => f32::from_bits(value).is_finite(),
             Limit::Free => true,
         })
 }
@@ -169,8 +173,16 @@ mod tests {
     #[test]
     fn what_no_car_could_hold_is_not_believed() {
         use Limit::*;
-        let limits = [Free, Gear, Gauge, Large, Pedal, Checkpoint];
-        let honest = [7, 3, 0.5f32.to_bits(), 0.5f32.to_bits(), 0x100, 0x1418];
+        let limits = [Free, Gear, Gauge, Large, Pedal, Checkpoint, Position];
+        let honest = [
+            7,
+            3,
+            0.5f32.to_bits(),
+            0.5f32.to_bits(),
+            0x100,
+            0x1418,
+            1e5f32.to_bits(),
+        ];
         assert!(believable(limits, &honest));
         for (field, value) in [
             (1, 8),
@@ -182,6 +194,8 @@ mod tests {
             (4, 0x7FFF_FFFF),
             (5, 0x1419),
             (5, u32::MAX),
+            (6, f32::NAN.to_bits()),
+            (6, f32::NEG_INFINITY.to_bits()),
         ] {
             let mut values = honest;
             values[field] = value;

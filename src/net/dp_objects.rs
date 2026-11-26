@@ -979,12 +979,12 @@ mod tests {
         assert_eq!(joined, DP_OK, "port {port}, instance {instance:?}");
         let guest_player = create_player(guest, b"guest\0", 0, &[]).unwrap();
 
-        // The program's side: this machine is the host object's player, with the guest as
-        // player 0 of its table (a box: the game's own state stays as it is).
+        // The program's side: this machine is the joined object's player, with the session's
+        // host as player 0 of its table (a box: the game's own state stays as it is).
         let net: Box<Net> = Box::new(Net::new());
         let vars = &net.vars;
-        net.link.set_dplay(host);
-        net.link.set_player_id(host_player);
+        net.link.set_dplay(guest);
+        net.link.set_player_id(guest_player);
         net.race_slot.set_players(1);
         vars.receiver.sync.set(7);
         vars.received[0].id.set(0xDEAD);
@@ -1010,19 +1010,19 @@ mod tests {
             }
             false
         };
-        // What the guest is sent by the program, skipping the system messages.
+        // What the host is sent by the program, skipping the system messages.
         let from_host = || {
             let mut data = [0u8; 256];
             for _ in 0..1000 {
-                let r = receive(guest, &mut data);
-                if r.result == DP_OK && r.from_to.is_some_and(|(from, _)| from == host_player) {
+                let r = receive(host, &mut data);
+                if r.result == DP_OK && r.from_to.is_some_and(|(from, _)| from == guest_player) {
                     return data[..r.size.unwrap() as usize].to_vec();
                 }
                 std::thread::sleep(std::time::Duration::from_millis(10));
             }
             panic!("a message from the program");
         };
-        let say = |bytes: &[u8]| assert_eq!(send(guest, guest_player, host_player, bytes), DP_OK);
+        let say = |bytes: &[u8]| assert_eq!(send(host, host_player, guest_player, bytes), DP_OK);
 
         // Takes messages for a while: what is not to happen has had its time.
         let settle = || {
@@ -1036,8 +1036,8 @@ mod tests {
         settle();
         assert_eq!(vars.all_raced.get(), 0);
 
-        // The guest is a known player now: the call of this round is answered, the flag set.
-        vars.received[0].id.set(guest_player);
+        // The session's host is a known player now: the call of this round is answered, the flag set.
+        vars.received[0].id.set(host_player);
         // A player that is not ready does not answer the call for everyone ready.
         say(&[0x40, 7]);
         settle();
@@ -1081,7 +1081,7 @@ mod tests {
         assert!(until(&|| net.lock_received()[0].count == 2));
         let inbox = net.lock_received()[0].clone();
         assert_eq!(inbox.records[0x100..0x103], [0x0E, 1, 9]);
-        assert_eq!(release(guest), 0);
+        assert_eq!(release(host), 0);
         assert_eq!(net.link.release_dplay(), Some(0));
     }
 

@@ -8,11 +8,18 @@ use crate::net::owner::Net;
 use crate::race::owner::Race;
 use rc2k_core::net::message::Message;
 use rc2k_core::net::players::stage_share;
+use rc2k_core::net::shares::Shares;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-/// The shares heard of, by player id.
-static SHARES: Mutex<Vec<(u32, u8)>> = Mutex::new(Vec::new());
+/// The shares heard of (`rc2k_core::net::shares`).
+static SHARES: Mutex<Shares> = Mutex::new(Shares::new());
+
+fn shares() -> std::sync::MutexGuard<'static, Shares> {
+    SHARES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 /// What this machine last sent (`NONE`: nothing in this race).
 static SENT: AtomicU32 = AtomicU32::new(NONE);
@@ -23,31 +30,18 @@ const REPEAT_MASK: u32 = 0x7F;
 
 /// Forgets every player's share.
 pub fn clear() {
-    SHARES
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clear();
+    shares().clear();
     SENT.store(NONE, Ordering::SeqCst);
 }
 
 /// Notes the share of the player with DirectPlay id `id` (held to 100).
 pub fn note(id: u32, share: u8) {
-    let mut shares = SHARES
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let share = share.min(100);
-    match shares.iter_mut().find(|(known, _)| *known == id) {
-        Some(entry) => entry.1 = share,
-        None => shares.push((id, share)),
-    }
+    shares().note(id, share);
 }
 
 /// The share heard of the player with DirectPlay id `id`.
 pub(super) fn share_of(id: u32) -> Option<u8> {
-    let shares = SHARES
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    shares.iter().find(|(known, _)| *known == id).map(|e| e.1)
+    shares().of(id)
 }
 
 /// The text a racing player's share is shown as, ended by no NUL.
@@ -75,20 +69,6 @@ pub fn send(race: &Race, net: &Net) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_share_is_kept_by_id_and_held_to_100() {
-        let _lock = crate::test_support::test_lock();
-        clear();
-        assert_eq!(share_of(7), None);
-        note(7, 40);
-        note(9, 250);
-        note(7, 41);
-        assert_eq!(share_of(7), Some(41));
-        assert_eq!(share_of(9), Some(100));
-        clear();
-        assert_eq!(share_of(7), None);
-    }
 
     #[test]
     fn a_share_shows_as_a_percentage() {

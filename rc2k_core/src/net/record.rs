@@ -31,7 +31,29 @@ pub struct Record {
     pub total: u32,
 }
 
+/// The cars a record may name (the per-car tables' entries).
+pub const CARS: u8 = crate::race::cars::TABLE_CARS as u8;
+
+/// The nationalities a record may name (the flags the lobby has sprites for).
+pub const NATIONALITIES: u8 = 40;
+
 impl Record {
+    /// The record with what no honest machine sends put right, so that the lobby and the race
+    /// set-up never index past their tables: a car past the table becomes car 0, a nationality
+    /// past the flags nationality 0. Returns the record and whether it changed.
+    pub fn sanitised(mut self) -> (Record, bool) {
+        let mut changed = false;
+        if self.car >= CARS {
+            self.car = 0;
+            changed = true;
+        }
+        if self.nationality >= NATIONALITIES {
+            self.nationality = 0;
+            changed = true;
+        }
+        (self, changed)
+    }
+
     /// The record's 16 bytes: the eight single bytes in order, then the two little-endian
     /// dwords.
     pub fn to_bytes(&self) -> [u8; 16] {
@@ -158,6 +180,25 @@ pub fn not_finished(flag: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_car_or_flag_past_the_tables_is_put_back_to_the_first() {
+        let honest = Record {
+            car: CARS - 1,
+            nationality: NATIONALITIES - 1,
+            ..Record::default()
+        };
+        assert_eq!(honest.sanitised(), (honest, false));
+        let bad = Record {
+            car: 0xFF,
+            nationality: NATIONALITIES,
+            colours: 9,
+            ..Record::default()
+        };
+        let (fixed, changed) = bad.sanitised();
+        assert!(changed);
+        assert_eq!((fixed.car, fixed.nationality, fixed.colours), (0, 0, 9));
+    }
 
     #[test]
     fn records() {

@@ -28,12 +28,16 @@ pub struct Net {
     /// Whether a network game is on, this machine's car and the players' count: the race side
     /// and the drawing threads read it too.
     pub race_slot: rc2k_core::net::net_race::NetRaceSlot,
-    /// Chat messages the receiving thread took, as (player, text with its NUL), until the game's
+    /// Chat messages the receiving thread took, as (author's id, text with its NUL), until the game's
     /// thread adds them to the chat (`net::drain_chat`): measuring a line needs the fonts, which
     /// only the game's thread reaches.
     chat_waiting: std::sync::Mutex<Vec<WaitingChat>>,
     /// The host's count of the chat lines it has ordered (the next line's number).
     chat_sequence: std::sync::atomic::AtomicU32,
+    /// Held while the list of players is rewritten (`net::list_players`) and while the
+    /// receiving thread handles a message of a player, so that neither meets the other's
+    /// half-made list. Taken before the received messages' lock, never inside it.
+    roster: std::sync::Mutex<()>,
 }
 
 /// The chat messages kept waiting for the game's thread (far more than a lobby's eight lines).
@@ -41,8 +45,8 @@ const CHAT_WAITING_MOST: usize = 64;
 
 /// A chat message the receiving thread took.
 pub struct WaitingChat {
-    /// The author's car number.
-    pub player: u32,
+    /// The author's DirectPlay id (its place in the list may change before the line is added).
+    pub author: u32,
     /// The text with its NUL.
     pub text: Vec<u8>,
     /// The host's number for the line when the host ordered it (a joiner's lines all carry
@@ -61,10 +65,11 @@ impl Net {
             race_slot: rc2k_core::net::net_race::NetRaceSlot::new(),
             chat_waiting: std::sync::Mutex::new(Vec::new()),
             chat_sequence: std::sync::atomic::AtomicU32::new(0),
+            roster: std::sync::Mutex::new(()),
         }
     }
 
-    /// A chat message from `player`, waiting for the game's thread. The game's thread takes them
+    /// A chat message from the player with DirectPlay id `author`, waiting for the game's thread. The game's thread takes them
     /// only in the lobby: past `CHAT_WAITING_MOST` the oldest are dropped, so that a machine that
     /// sends lines all through a race cannot fill this one's memory.
     ///
@@ -72,7 +77,7 @@ impl Net {
     /// them as commands that move the pen or name glyphs, so a line sent by another machine
     /// could make a line measure as negative or point past the font's glyphs, which ends the game
     /// on every machine that shows it. This machine's own typing never makes them.
-    pub(super) fn queue_chat(&self, player: u32, mut text: Vec<u8>, sequence: Option<u32>) {
+    pub(super) fn queue_chat(&self, author: u32, mut text: Vec<u8>, sequence: Option<u32>) {
         text.retain(|&b| b >= 0x20 || b == 0);
         let mut waiting = self
             .chat_waiting
@@ -82,10 +87,28 @@ impl Net {
             waiting.remove(0);
         }
         waiting.push(WaitingChat {
-            player,
+            author,
             text,
             sequence,
         });
+    }
+
+    /// The place in the list of players of the player with DirectPlay id `id`; none when no
+    /// listed player has it (it has left).
+    pub fn place_of(&self, id: u32) -> Result<Option<u32>, crate::errors::Refused> {
+        for n in 0..self.race_slot.players() {
+            if self.vars.player_block(n)?.id.get() == id {
+                return Ok(Some(n));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Takes the roster's lock (see the field).
+    pub(super) fn lock_roster(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.roster
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// The number for the next line the host orders.
@@ -154,9 +177,9 @@ mod tests {
         }
         let waiting = net.take_waiting_chat();
         assert_eq!(waiting.len(), CHAT_WAITING_MOST);
-        assert_eq!(waiting[0].player, 40);
+        assert_eq!(waiting[0].author, 40);
         assert_eq!(
-            waiting.last().map(|w| w.player),
+            waiting.last().map(|w| w.author),
             Some(CHAT_WAITING_MOST as u32 + 39)
         );
         assert!(net.take_waiting_chat().is_empty());
