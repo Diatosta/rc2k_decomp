@@ -24,6 +24,7 @@
 //! than 0, 4, 8, 9 and a colour index out of its table, and its callees' own refusals (a broken
 //! ring). A particle is updated in place under one lock of the ring.
 
+use crate::effects::blocks::slot;
 use crate::effects::blocks_store::{Particle, ParticleKind};
 use crate::effects::owner::Effects;
 use crate::effects::particles_store::Particles;
@@ -178,24 +179,16 @@ fn advance(p: &mut Particle, effects: &Effects, ring: &Ring) -> Result<Outcome, 
 /// on past it when it is that one, else it is unlinked and linked in just before the first
 /// free one, so the live ones stay together from there on. The ring's new first free one.
 fn retire(r: &mut [Particle], first: u32, e: u32) -> Result<u32, BadInput> {
-    let bad = || BadInput("a particle past the ring");
-    let len = r.len();
-    let slot = |n: u32| {
-        (n as usize)
-            .checked_sub(1)
-            .filter(|&i| i < len)
-            .ok_or_else(bad)
-    };
-    let (e_slot, first_slot) = (slot(e)?, slot(first)?);
+    let (e_slot, first_slot) = (slot(r, e)?, slot(r, first)?);
     if e == first {
         return Ok(r[e_slot].after);
     }
     let (before, after) = (r[e_slot].before, r[e_slot].after);
-    let (before_slot, after_slot) = (slot(before)?, slot(after)?);
+    let (before_slot, after_slot) = (slot(r, before)?, slot(r, after)?);
     r[before_slot].after = after;
     r[after_slot].before = before;
     let last = r[first_slot].before;
-    let last_slot = slot(last)?;
+    let last_slot = slot(r, last)?;
     r[first_slot].before = e;
     r[last_slot].after = e;
     r[e_slot].before = last;

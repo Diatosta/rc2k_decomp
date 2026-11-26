@@ -462,13 +462,10 @@ pub fn visible_records(
     view: &crate::race::view_grid::GridSlot,
 ) -> Result<Vec<u32>, BadInput> {
     let grid = view.borrow();
-    let list = rc2k_core::race::view::visible_records(
+    Ok(rc2k_core::race::view::visible_records(
         grid.cells.iter().copied(),
         course.course.get().course_record_count,
-    )
-    .into_iter()
-    .collect();
-    Ok(list)
+    ))
 }
 
 /// Sorts the sort list or the depth list: with two entries or more, the list's quicksort (and its

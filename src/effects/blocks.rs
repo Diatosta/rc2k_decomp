@@ -21,28 +21,13 @@ pub(super) fn allocate_places(effects: &crate::effects::owner::Effects) -> Resul
     crate::memory::owned::count_on(&effects.blocks.places.list, PLACES_LEN)
 }
 
-/// Particle `p`, a particle of `Particles::ring` (taken by `allocate_ring`, given back by
-/// `effects::tidy_marks`) named by its number + 1 (0 none), as in the links and in
-/// `RingPool.ring` / `RingPool.free`, as it is now; refused for none or a number past the ring.
-pub(super) fn read_particle(particles: &Particles, p: u32) -> Result<Particle, BadInput> {
-    particles
-        .ring
-        .with(|r| r.get((p as usize).checked_sub(1)?).copied())?
-        .ok_or(BadInput("a particle past the ring"))
-}
-
-/// Particle `p` changed by `change`; refused as `read_particle`, and then nothing is written.
-pub(super) fn update_particle(
-    particles: &Particles,
-    p: u32,
-    change: impl FnOnce(&mut Particle),
-) -> Result<(), BadInput> {
-    particles
-        .ring
-        .with(|r| {
-            change(r.get_mut((p as usize).checked_sub(1)?)?);
-            Some(())
-        })?
+/// The place in `ring` (`Particles::ring`, taken by `allocate_ring`, given back by
+/// `effects::tidy_marks`) of particle `p`, named by its number + 1 (0 none), as in the links and in
+/// `RingPool.ring` / `RingPool.free`; refused for none or a number past the ring.
+pub(super) fn slot(ring: &[Particle], p: u32) -> Result<usize, BadInput> {
+    (p as usize)
+        .checked_sub(1)
+        .filter(|&index| index < ring.len())
         .ok_or(BadInput("a particle past the ring"))
 }
 

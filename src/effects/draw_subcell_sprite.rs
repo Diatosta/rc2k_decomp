@@ -65,7 +65,7 @@ pub(super) fn draw_subcell_sprite(
         return Ok(());
     }
     let fogged = fog_at(view.fog, ring.work.borrow().whole)?;
-    let colour = crate::effects::ring_entries::entry(ring, entry)?.car_tag | 0xFF00_0000;
+    let colour = crate::effects::ring_entries::get(ring, entry, |en| en.car_tag)? | 0xFF00_0000;
     for item in buffer.write().iter_mut().take(4) {
         item.specular = fogged;
         item.colour = colour;

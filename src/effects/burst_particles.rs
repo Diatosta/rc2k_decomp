@@ -8,9 +8,10 @@
 //! radius with the lift 0, the size 0x10000, the colour 0xFF000000, the life 3000 and the colour's
 //! step the life factor / 3000.
 //!
-//! Refuses a null record or ring (when an entry is to be taken), before anything.
+//! Refuses a null record or ring entry (when an entry is to be taken). The entries are worked on
+//! in place under one lock of the ring.
 
-use crate::effects::blocks::{read_particle, update_particle};
+use crate::effects::blocks::slot;
 use crate::effects::particles_store::Particles;
 use crate::effects::ring_store::Ring;
 use crate::errors::{BadInput, Refused};
@@ -22,28 +23,6 @@ const ENTRIES: u32 = 0x100;
 const FULL: u32 = 0xFFF;
 const LIFE: u32 = 0xBB8;
 
-/// The entries the burst takes, from the ring's first free one along the links to the next.
-fn entries_taken(particles: &Particles, ring: &Ring) -> Result<Vec<u32>, Refused> {
-    Ok({
-        let used: u32 = ring.pool.used.get();
-        let count = if used <= FULL {
-            (FULL - used).min(ENTRIES)
-        } else {
-            ENTRIES
-        };
-        let mut e: u32 = ring.pool.free.get();
-        let mut out = Vec::new();
-        for _ in 0..count {
-            if e == 0 {
-                break;
-            }
-            e = read_particle(particles, e)?.before;
-            out.push(e);
-        }
-        out
-    })
-}
-
 /// `record` is the particle it bursts from.
 pub(super) fn burst_particles(
     engine_tables: crate::math::engine_tables::EngineTablesRef,
@@ -54,14 +33,6 @@ pub(super) fn burst_particles(
     sound: &Sound,
 ) -> Result<(), Refused> {
     {
-        if ring.pool.used.get() != FULL {
-            if record == 0 {
-                return Err(BadInput("a null record").into());
-            }
-            if entries_taken(particles, ring)?.contains(&0) || ring.pool.free.get() == 0 {
-                return Err(BadInput("a null ring entry").into());
-            }
-        }
         sound.race.stage.get().borrow_mut().random[1] = 1;
         let s = effects.setup.work.borrow_mut().draw_seed();
         let r = s & 0xFFFF;
@@ -73,35 +44,37 @@ pub(super) fn burst_particles(
         ring.pool.nine.set((s.rotate_right(16) & 1) + 8);
         let sine = |n: u32| crate::math::engine_tables::sine(engine_tables, n as usize);
         let cosine = |n: u32| crate::math::engine_tables::cosine(engine_tables, n as usize);
-        for _ in 0..ENTRIES {
-            let used: u32 = ring.pool.used.get();
-            if used == FULL {
-                continue;
-            }
-            let e: u32 = read_particle(particles, ring.pool.free.get())?.before;
-            ring.pool.free.set(e);
-            ring.pool.used.set(used.wrapping_add(1));
-            let (kind, colours_place) = (ring.pool.nine.get(), ring.pool.kind.get());
-            update_particle(particles, e, |p| {
-                p.kind = kind;
-                p.colours_place = colours_place;
-            })?;
-            for axis in 0..3 {
-                let from = x87::loaded(read_particle(particles, record)?.place(axis)).to_bits();
-                update_particle(particles, e, |p| p.set_place(axis, from))?;
-            }
-            let s = effects.setup.work.borrow_mut().draw_seed();
-            let a = s.rotate_right(16) & 0xFFF;
-            let b = s & 0xFFF;
-            let radius = ring.pool.burst_radius.get();
-            let motion_z = x87::mul(sine(a), radius).to_bits();
-            let motion_x =
-                x87::zero_times_plus_times(cosine(a), cosine(b), sine(b), radius, false).to_bits();
-            let motion_y =
-                x87::zero_times_plus_times(cosine(a), sine(b), cosine(b), radius, true).to_bits();
-            let colour_step =
-                x87::over_int(effects.kinds.particle_tuning.burst_life, LIFE as i32).to_bits();
-            update_particle(particles, e, |p| {
+        particles.ring.with(|list| -> Result<(), BadInput> {
+            for _ in 0..ENTRIES {
+                let used: u32 = ring.pool.used.get();
+                if used == FULL {
+                    continue;
+                }
+                let e = list[slot(list, ring.pool.free.get())?].before;
+                ring.pool.free.set(e);
+                ring.pool.used.set(used.wrapping_add(1));
+                let taken = slot(list, e)?;
+                list[taken].kind = ring.pool.nine.get();
+                list[taken].colours_place = ring.pool.kind.get();
+                let source = slot(list, record)?;
+                for axis in 0..3 {
+                    let from = x87::loaded(list[source].place(axis)).to_bits();
+                    list[taken].set_place(axis, from);
+                }
+                let s = effects.setup.work.borrow_mut().draw_seed();
+                let a = s.rotate_right(16) & 0xFFF;
+                let b = s & 0xFFF;
+                let radius = ring.pool.burst_radius.get();
+                let motion_z = x87::mul(sine(a), radius).to_bits();
+                let motion_x =
+                    x87::zero_times_plus_times(cosine(a), cosine(b), sine(b), radius, false)
+                        .to_bits();
+                let motion_y =
+                    x87::zero_times_plus_times(cosine(a), sine(b), cosine(b), radius, true)
+                        .to_bits();
+                let colour_step =
+                    x87::over_int(effects.kinds.particle_tuning.burst_life, LIFE as i32).to_bits();
+                let p = &mut list[taken];
                 p.motion_z = motion_z;
                 p.motion_x = motion_x;
                 p.motion_y = motion_y;
@@ -110,8 +83,9 @@ pub(super) fn burst_particles(
                 p.colour = 0xFF00_0000;
                 p.life = LIFE;
                 p.colour_step = colour_step;
-            })?;
-        }
+            }
+            Ok(())
+        })??;
     }
     Ok(())
 }

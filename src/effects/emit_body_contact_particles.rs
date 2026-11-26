@@ -66,7 +66,9 @@ pub fn emit_body_contact_particles(
                 None => object.tag,
                 // The later tags are the entry before's last x, which is 0 (a slip kept as
                 // is).
-                Some(b) => crate::effects::ring_entries::entry(ring, b)?.last_place[0].to_bits(),
+                Some(b) => {
+                    crate::effects::ring_entries::get(ring, b, |en| en.last_place[0])?.to_bits()
+                }
             };
             let e = take_entry(ring, effects, tag & 0xFF_FFFF, 0x12)?;
             before = Some(e);

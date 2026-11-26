@@ -6,11 +6,11 @@
 //! effects' kind switch is set). A dead entry is moved to just before the cursor.
 //!
 //! The x87 blocks are plain Rust on the x87 model (`math::x87_float`), over the entries and the
-//! game's variables; the fog likewise. Refuses, before anything (the walk simulated), null
-//! settings, a null entry or link on the way, and a colour index out of its table.
+//! game's variables; the fog likewise. Refuses null settings, a null entry or link on the way,
+//! and a colour index out of its table (at the streak it reaches).
 
 use crate::effects::mask_store::Masks;
-use crate::effects::ring_entries::{entry, ld, set, st, walk_ring};
+use crate::effects::ring_entries::{entry, get, ld, set, st, walk_ring};
 use crate::effects::ring_store::Ring;
 use crate::effects::setup_store::MarksClock;
 use crate::errors::{BadInput, Refused};
@@ -79,50 +79,6 @@ fn colour_at(
     }
 }
 
-/// Why it refuses, if it does: the walk worked out first, nothing written.
-fn refusal(
-    ring: &Ring,
-    effects: &crate::effects::owner::Effects,
-    fog: &crate::scene::fog::Fog,
-) -> Result<Option<&'static str>, Refused> {
-    Ok({
-        let Ok(marks) = effects.settings() else {
-            return Ok(Some("no marks settings"));
-        };
-        let ticks: u32 = effects.setup.clock.borrow().frame_ticks;
-        let mut e: u32 = ring.work.borrow().cursor;
-        let count = ring.work.borrow().count as i32;
-        if count > 0 && (e == 0 || entry(ring, e)?.prev == 0) {
-            return Ok(Some("a null ring entry"));
-        }
-        for _ in 0..count.max(0) {
-            if e == 0 || entry(ring, e)?.prev == 0 || entry(ring, e)?.next == 0 {
-                return Ok(Some("a null ring entry or link"));
-            }
-            if marks.cars[0].streaks_on != 0 && entry(ring, e)?.kind == STREAK {
-                let life = entry(ring, e)?.life;
-                if life >= ticks
-                    && x87::compare_status(entry(ring, e)?.place[1], entry(ring, e)?.ground_y)
-                        != 0x100
-                {
-                    if fog_at(fog, 0).is_err() {
-                        return Ok(Some("the fog table is not there"));
-                    }
-                    let i = x87::int_times_to_int(
-                        life.wrapping_sub(ticks) as i32,
-                        entry(ring, e)?.alpha_fade,
-                    );
-                    if !(0..colour_count(effects)).contains(&i) {
-                        return Ok(Some("a streak's colour index past its table"));
-                    }
-                }
-            }
-            e = entry(ring, e)?.next;
-        }
-        None
-    })
-}
-
 /// The streak step at e (see the header): whether the entry dies.
 fn streak(
     buffer: &crate::d3d::vertices_store::PolygonVertices,
@@ -134,21 +90,23 @@ fn streak(
     fog: &crate::scene::fog::Fog,
 ) -> Result<bool, Refused> {
     let t: u32 = effects.setup.clock.borrow().frame_ticks;
-    let life = entry(ring, e)?.life;
+    let before = entry(ring, e)?;
+    let life = before.life;
     set(ring, e, life.wrapping_sub(t), |en| &mut en.life)?;
     if life < t {
         return Ok(true);
     }
-    if x87::compare_status(entry(ring, e)?.place[1], entry(ring, e)?.ground_y) == 0x100 {
+    if x87::compare_status(before.place[1], before.ground_y) == 0x100 {
         return Ok(true);
     }
-    if entry(ring, e)?.place[0].to_bits() == 0 {
+    if before.place[0].to_bits() == 0 {
         first_frame(view_matrix, ring, e, effects);
     }
     move_on(ring, e, effects);
-    effects.frame.draw_work.borrow_mut().second[0] = entry(ring, e)?.last_place[0];
-    effects.frame.draw_work.borrow_mut().second[1] = entry(ring, e)?.last_place[1];
-    effects.frame.draw_work.borrow_mut().second[2] = entry(ring, e)?.last_place[2];
+    let moved = entry(ring, e)?;
+    effects.frame.draw_work.borrow_mut().second[0] = moved.last_place[0];
+    effects.frame.draw_work.borrow_mut().second[1] = moved.last_place[1];
+    effects.frame.draw_work.borrow_mut().second[2] = moved.last_place[2];
     turn_place(view_matrix, ring, e, effects);
     let marks = effects.settings()?;
     if marks.own_marks_shown != 0 || marks.other_marks_shown == 1 {
@@ -162,8 +120,12 @@ fn streak(
             &mut en.last_place[2]
         })?;
     }
-    buffer.write()[0].specular = fog_at(fog, entry(ring, e)?.last_place[2].to_bits())?;
-    let i = x87::int_times_to_int(entry(ring, e)?.life as i32, entry(ring, e)?.alpha_fade);
+    let drawn = entry(ring, e)?;
+    buffer.write()[0].specular = fog_at(fog, drawn.last_place[2].to_bits())?;
+    let i = x87::int_times_to_int(drawn.life as i32, drawn.alpha_fade);
+    if !(0..colour_count(effects)).contains(&i) {
+        return Err(BadInput("a streak's colour index past its table").into());
+    }
     ring.work.borrow_mut().whole = i as u32;
     let colour = colour_at(&effects.masks, ring, i as usize, effects);
     crate::effects::draw_ribbon::draw_ribbon(
@@ -191,13 +153,12 @@ pub fn run_ribbons(
     view: crate::effects::run_frame::EffectsView<'_>,
 ) -> Result<(), Refused> {
     let (view_matrix, fog) = (view.view_matrix, view.fog);
-    if let Some(why) = refusal(ring, effects, fog)? {
-        return Err(BadInput(why).into());
-    }
+    // No settings: nothing to walk with, even for an empty ring.
+    effects.settings()?;
     walk_ring(ring, |e| {
         // The settings' streak switch: the first car record's `streaks_on`.
         Ok(effects.settings()?.cars[0].streaks_on != 0
-            && entry(ring, e)?.kind == STREAK
+            && get(ring, e, |en| en.kind)? == STREAK
             && streak(buffer, &view_matrix, ring, e, scene, effects, fog)?)
     })
 }

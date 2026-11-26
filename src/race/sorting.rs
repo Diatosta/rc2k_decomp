@@ -28,11 +28,12 @@ pub(super) fn sort_records<T, const N: usize>(
         .iter()
         .map(|record| words(record).map(Cell::get))
         .collect();
-    let before = list.clone();
     quick_sort(&mut list, key, order)?;
-    for ((now, was), record) in list.iter().zip(&before).zip(records) {
-        if now != was {
-            for (cell, value) in words(record).into_iter().zip(now) {
+    // The cells still hold the records as they were: only the changed ones are written.
+    for (now, record) in list.iter().zip(records) {
+        let cells = words(record);
+        if cells.map(Cell::get) != *now {
+            for (cell, value) in cells.into_iter().zip(now) {
                 cell.set(*value);
             }
         }

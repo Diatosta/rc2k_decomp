@@ -4,9 +4,10 @@
 //! the (last - place) and the particle's own motion times the trail's factors, moved by
 //! `effects::jitter_point`; size from the particle's motion y, life 300.
 //!
-//! Refuses a null particle or ring (an entry to take), before anything.
+//! Refuses a null particle or ring entry (when an entry is to be taken). The entries are worked on
+//! in place under one lock of the ring.
 
-use crate::effects::blocks::{read_particle, update_particle};
+use crate::effects::blocks::slot;
 use crate::effects::blocks_store::ParticleKind;
 use crate::effects::jitter_point::jitter_point;
 use crate::effects::particles_store::Particles;
@@ -24,28 +25,6 @@ const COUNT: u32 = 8;
 const AXES: [usize; 3] = [0, 1, 2];
 const LIFE: u32 = 300;
 
-/// The entries it takes, from the ring's first free one along the links.
-fn entries_taken(particles: &Particles, ring: &Ring) -> Result<Vec<u32>, Refused> {
-    Ok({
-        let used: u32 = ring.pool.used.get();
-        let n = if used <= FULL {
-            (FULL - used).min(COUNT)
-        } else {
-            COUNT
-        };
-        let mut e: u32 = ring.pool.free.get();
-        let mut out = Vec::new();
-        for _ in 0..n {
-            if e == 0 {
-                break;
-            }
-            e = read_particle(particles, e)?.before;
-            out.push(e);
-        }
-        out
-    })
-}
-
 /// `p` is the particle it trails.
 pub(super) fn trail_particles(
     frame: &Frame,
@@ -55,78 +34,74 @@ pub(super) fn trail_particles(
     effects: &crate::effects::owner::Effects,
 ) -> Result<(), Refused> {
     {
-        if ring.pool.used.get() != FULL {
-            if p == 0 {
-                return Err(BadInput("a null particle").into());
-            }
-            if ring.pool.free.get() == 0 || entries_taken(particles, ring)?.contains(&0) {
-                return Err(BadInput("a null particle ring entry").into());
-            }
-        }
-        for _ in 0..COUNT {
-            let used: u32 = ring.pool.used.get();
-            if used == FULL {
-                continue;
-            }
-            let e = read_particle(particles, ring.pool.free.get())?.before;
-            ring.pool.free.set(e);
-            ring.pool.used.set(used.wrapping_add(1));
-            update_particle(particles, e, |q| q.kind = ParticleKind::Trail as u32)?;
-            let s = effects.setup.work.borrow_mut().draw_seed();
-            let k1 = effects.frame.draw_work.borrow().uv_k;
-            let k2 = effects.kinds.particle_tuning.trail_random_k;
-            ring.pool.burst_radius.set(bh::stf(
-                bh::int((s & 0xFFFF) as i32) * bh::ld(k1) * bh::ld(k2),
-            ));
-            let radius = ring.pool.burst_radius.get();
-            for axis in AXES {
-                let toward = x87::toward(
-                    read_particle(particles, p)?.place(axis),
-                    read_particle(particles, p)?.last_place(axis),
-                    radius,
-                )
-                .to_bits();
-                update_particle(particles, e, |q| q.set_place(axis, toward))?;
-            }
-            for axis in AXES {
-                let tuning = &effects.kinds.particle_tuning;
-                let motion = bh::st(
-                    (bh::ld(read_particle(particles, p)?.last_place(axis))
-                        - bh::ld(read_particle(particles, p)?.place(axis)))
-                        * bh::ld(tuning.trail_axes[2 * axis])
-                        + bh::ld(read_particle(particles, p)?.motion(axis))
-                            * bh::ld(tuning.trail_axes[2 * axis + 1]),
+        particles.ring.with(|list| -> Result<(), BadInput> {
+            for _ in 0..COUNT {
+                let used: u32 = ring.pool.used.get();
+                if used == FULL {
+                    continue;
+                }
+                let e = list[slot(list, ring.pool.free.get())?].before;
+                ring.pool.free.set(e);
+                ring.pool.used.set(used.wrapping_add(1));
+                let taken = slot(list, e)?;
+                list[taken].kind = ParticleKind::Trail as u32;
+                let s = effects.setup.work.borrow_mut().draw_seed();
+                let k1 = effects.frame.draw_work.borrow().uv_k;
+                let k2 = effects.kinds.particle_tuning.trail_random_k;
+                ring.pool.burst_radius.set(bh::stf(
+                    bh::int((s & 0xFFFF) as i32) * bh::ld(k1) * bh::ld(k2),
+                ));
+                let radius = ring.pool.burst_radius.get();
+                let trailed = slot(list, p)?;
+                for axis in AXES {
+                    let toward = x87::toward(
+                        list[trailed].place(axis),
+                        list[trailed].last_place(axis),
+                        radius,
+                    )
+                    .to_bits();
+                    list[taken].set_place(axis, toward);
+                }
+                for axis in AXES {
+                    let tuning = &effects.kinds.particle_tuning;
+                    let motion = bh::st(
+                        (bh::ld(list[trailed].last_place(axis))
+                            - bh::ld(list[trailed].place(axis)))
+                            * bh::ld(tuning.trail_axes[2 * axis])
+                            + bh::ld(list[trailed].motion(axis))
+                                * bh::ld(tuning.trail_axes[2 * axis + 1]),
+                    );
+                    list[taken].set_motion(axis, motion);
+                }
+                let own = &list[taken];
+                let (moved, _) = jitter_point(
+                    [
+                        extended(effects.kinds.particle_tuning.trail_spread),
+                        extended(own.motion_z),
+                        extended(own.motion_y),
+                        extended(own.motion_x),
+                    ],
+                    effects,
                 );
-                update_particle(particles, e, |q| q.set_motion(axis, motion))?;
-            }
-            let own = read_particle(particles, e)?;
-            let (moved, _) = jitter_point(
-                [
-                    extended(effects.kinds.particle_tuning.trail_spread),
-                    extended(own.motion_z),
-                    extended(own.motion_y),
-                    extended(own.motion_x),
-                ],
-                effects,
-            );
-            update_particle(particles, e, |q| {
+                let q = &mut list[taken];
                 q.motion_z = rounded(moved[0]);
                 q.motion_y = rounded(moved[1]);
                 q.motion_x = rounded(moved[2]);
-            })?;
-            let [a, b] = effects.kinds.particle_tuning.trail_size_k;
-            let size = x87::times_plus_to_int(a, read_particle(particles, p)?.motion_y, b) as u32;
-            let colour_step =
-                x87::over_int(effects.kinds.particle_tuning.trail_life_k, LIFE as i32).to_bits();
-            let ground = x87::loaded(frame.view_kept.borrow().view_place[13]).to_bits();
-            update_particle(particles, e, |q| {
+                let [a, b] = effects.kinds.particle_tuning.trail_size_k;
+                let size = x87::times_plus_to_int(a, list[trailed].motion_y, b) as u32;
+                let colour_step =
+                    x87::over_int(effects.kinds.particle_tuning.trail_life_k, LIFE as i32)
+                        .to_bits();
+                let ground = x87::loaded(frame.view_kept.borrow().view_place[13]).to_bits();
+                let q = &mut list[taken];
                 q.size = size;
                 q.colour = 0xFF00_0000;
                 q.life = LIFE;
                 q.colour_step = colour_step;
                 q.ground = ground;
-            })?;
-        }
+            }
+            Ok(())
+        })??;
     }
     Ok(())
 }

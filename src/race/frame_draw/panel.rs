@@ -503,8 +503,9 @@ pub fn wake_part_sounds(race: &Race, sound: &crate::sound::owner::Sound) -> Resu
     }
     let current: u32 = shared.work().current_car;
     // The plan: (block slot to set, whether to wake the object) by car.
-    let mut plan: Vec<(usize, usize)> = Vec::new();
-    let mut woken: Vec<&crate::sound::store::SoundObjectCell> = Vec::new();
+    // At most eight cars of six parts each, so nothing here reaches the heap.
+    let mut plan: SmallVec<[(usize, usize); 48]> = SmallVec::new();
+    let mut woken: SmallVec<[&crate::sound::store::SoundObjectCell; 8]> = SmallVec::new();
     for car in 0..cars {
         let object = crate::sound::store::SoundObject::of(sound, car & 7)?;
         let mut wake = false;
