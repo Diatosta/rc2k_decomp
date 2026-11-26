@@ -3,19 +3,21 @@
 //! it; each is run at the next pump and answered with a line in `reply`, `<id> <answer>`.
 //! Keys and buttons are SDL events, so they take the path real ones take.
 //!
-//!     <id> key <scancode name> <ms>      a press of ms (a letter, digit or space also typed into a field being edited)
-//!     <id> down|up <scancode name>       held until told
-//!     <id> pad <button name> <ms>        a gamepad button (the menus' side)
-//!     <id> joy attach                    a plain stand-in stick plugged in (4 axes, 17
-//!                                        buttons, 1 hat; USB ids 0x1209 / 0x5253)
-//!     <id> joy axis <n> <value>          its axis n set (-32768 .. 32767)
-//!     <id> joy button <n> <0|1>          its button n let go or pressed
-//!     <id> joy detach                    the stick unplugged
-//!     <id> shot <name>                   the next frame to <name>.raw, BGRA; answers its size
-//!     <id> window <w> <h>                the window's size set (its frames are shown scaled in it)
-//!     <id> wshot <name>                  the window's own pixels (what the player sees) to <name>.raw, BGRA
-//!     <id> state                         frames, race flag, menu, highlighted item
-//!     <id> quit                          as closing the window
+//! ```text
+//! <id> key <scancode name> <ms>      a press of ms (a letter, digit or space also typed into a field being edited)
+//! <id> down|up <scancode name>       held until told
+//! <id> pad <button name> <ms>        a gamepad button (the menus' side)
+//! <id> joy attach                    a plain stand-in stick plugged in (4 axes, 17
+//!                                    buttons, 1 hat; USB ids 0x1209 / 0x5253)
+//! <id> joy axis <n> <value>          its axis n set (-32768 .. 32767)
+//! <id> joy button <n> <0|1>          its button n let go or pressed
+//! <id> joy detach                    the stick unplugged
+//! <id> shot <name>                   the next frame to <name>.raw, BGRA; answers its size
+//! <id> window <w> <h>                the window's size set (its frames are shown scaled in it)
+//! <id> wshot <name>                  the window's own pixels (what the player sees) to <name>.raw, BGRA
+//! <id> state                         frames, race flag, menu, highlighted item
+//! <id> quit                          as closing the window
+//! ```
 //!
 //! `RC2K_SHOT_CLOCKS` (car 0's replay clocks, comma-separated): playing a replay, the frame
 //! drawn after each of those ticks is saved as `replay_<clock>.raw` (BGRA; its size in
