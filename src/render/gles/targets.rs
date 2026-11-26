@@ -276,20 +276,14 @@ impl Gpu {
     /// The canvas's bytes into the next of its textures.
     pub(super) fn upload_canvas(&mut self, canvas: &[u8], width: i32, height: i32) {
         self.next_canvas(width, height);
-        self.gl
-            .tex_sub_image_2d((0, 0), (width, height), RGBA, UNSIGNED_BYTE, canvas);
+        self.gl.tex_sub_image_2d((0, 0), (width, height), canvas);
     }
 
     /// Rows `first ..= last` of the canvas (`rows`, those alone) into the texture `next_canvas`
     /// chose and left bound. What the texture holds outside the rows is cut off by the overlay's
     /// scissor.
     pub(super) fn upload_canvas_rows(&self, rows: &[u8], width: i32, first: usize, last: usize) {
-        self.gl.tex_sub_image_2d(
-            (0, first as i32),
-            (width, (last - first + 1) as i32),
-            RGBA,
-            UNSIGNED_BYTE,
-            rows,
-        );
+        self.gl
+            .tex_sub_image_2d((0, first as i32), (width, (last - first + 1) as i32), rows);
     }
 }

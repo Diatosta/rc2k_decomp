@@ -100,7 +100,7 @@ mod system {
                 if crate::platform::ffi::android_java::call_with_path(
                     c"org.rc2k.rally.Multicast",
                     c"hold",
-                    &std::ffi::CString::from(c"rc2k bonjour"),
+                    "rc2k bonjour",
                 ) != Some(true)
                 {
                     log("net: Bonjour: the Wi-Fi's multicast lock is not held");

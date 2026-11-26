@@ -214,9 +214,13 @@ pub fn show_on_gl_window(
     height: usize,
     menu: bool,
 ) -> bool {
-    if gles::window().is_none() || !backend::gl_runs() {
+    let Some(window) = gles::window() else {
+        return false;
+    };
+    if !backend::gl_runs() {
         return false;
     }
+    let window_size = gles::publish_window_size(window);
     if GPU_HOLDS_FRAME.load(Relaxed) && !frame_stays_on_gpu(racing) {
         give_frame_back(target);
     }
@@ -224,11 +228,9 @@ pub fn show_on_gl_window(
     let Some(gl) = running.as_mut().and_then(Running::gl) else {
         return false;
     };
-    if menu
-        && let Some(window) = gles::window().and_then(crate::platform::ffi::sdl::Window::pixel_size)
-    {
+    if menu && let Some(size) = window_size {
         // Made and sent only when the background or the window's size has changed.
-        if let Some(image) = wash::image_for(window) {
+        if let Some(image) = wash::image_for(size) {
             gl.set_wash(&image);
         }
     }

@@ -4,13 +4,16 @@
 //! releasing them is explicit, on `Device`, and the caller releases each once and stops using
 //! it, as it would the SDL calls. Nothing here keeps a count or checks a handle against the
 //! device: what the wrappers do check is what Rust memory is read or written, which is that a
-//! slice is at least as long as the call needs and that a copy stays inside the transfer buffer
-//! or the buffer it names (their sizes are kept in the handles). Errors are SDL's own text.
+//! slice is at least as long as the call needs and that a copy stays inside the transfer buffer,
+//! the buffer or the texture it names, and a draw inside the vertex buffer (their sizes are kept
+//! in the handles; a call past one panics with the reason). Errors are SDL's own text.
 //!
 //! The handles are used under `Gpu`'s lock, one thread at a time, as SDL asks: `unsafe impl
 //! Send` on each, for that reason. The wrappers on the per-draw path are `#[inline]`.
 
+use rc2k_core::gfx::gpu_extent::{level_size, rectangle_inside};
 use sdl3_sys::everything::*;
+use std::cell::Cell;
 use std::ffi::CStr;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -71,16 +74,73 @@ impl Device {
         self.0
     }
 }
-impl Texture {
-    /// The SDL object, for the platform's own SDL calls.
-    pub fn as_raw(self) -> *mut SDL_GPUTexture {
-        self.0
-    }
-}
 handle!(Shader(*mut SDL_GPUShader));
 handle!(Sampler(*mut SDL_GPUSampler));
-handle!(Texture(*mut SDL_GPUTexture));
-handle!(Pipeline(*mut SDL_GPUGraphicsPipeline));
+
+/// A texture on the GPU, with the size and the mipmap levels it was made with (what the
+/// calls that read or write it are checked against).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Texture {
+    raw: *mut SDL_GPUTexture,
+    /// Width and height of level 0, in pixels.
+    size: (u32, u32),
+    /// The mipmap levels.
+    levels: u32,
+}
+// SAFETY: SDL's object, used one thread at a time (see the module header).
+unsafe impl Send for Texture {}
+impl Texture {
+    /// Not made.
+    pub const NONE: Texture = Texture {
+        raw: null_mut(),
+        size: (0, 0),
+        levels: 0,
+    };
+    /// Whether it is not made.
+    pub fn is_none(self) -> bool {
+        self.raw.is_null()
+    }
+    /// The SDL object, for the platform's own SDL calls.
+    pub fn as_raw(self) -> *mut SDL_GPUTexture {
+        self.raw
+    }
+    /// The picture of `size` at (`x`, `y`) of mipmap level `level` lies inside the texture, or
+    /// the call that names it is refused.
+    #[track_caller]
+    fn require_inside(self, level: u32, at: (u32, u32), size: (u32, u32)) {
+        assert!(
+            level < self.levels.max(1),
+            "mipmap level {level} of a texture of {} levels",
+            self.levels
+        );
+        let signed = |(x, y): (u32, u32)| (i64::from(x), i64::from(y));
+        let level_extent = level_size(signed(self.size), level);
+        if let Err(why) = rectangle_inside(signed(at), signed(size), level_extent) {
+            panic!("the GPU was asked to go past a texture: {why}");
+        }
+    }
+}
+
+/// A graphics pipeline, with the pitch of its one vertex buffer (0: it reads none).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Pipeline {
+    raw: *mut SDL_GPUGraphicsPipeline,
+    /// The bytes of one vertex of its vertex buffer.
+    vertex_pitch: u32,
+}
+// SAFETY: SDL's object, used one thread at a time (see the module header).
+unsafe impl Send for Pipeline {}
+impl Pipeline {
+    /// Not made.
+    pub const NONE: Pipeline = Pipeline {
+        raw: null_mut(),
+        vertex_pitch: 0,
+    };
+    /// Whether it is not made.
+    pub fn is_none(self) -> bool {
+        self.raw.is_null()
+    }
+}
 
 macro_rules! sized_handle {
     ($(#[$meta:meta])* $name:ident($raw:ty)) => {
@@ -124,8 +184,25 @@ unsafe impl Send for Fence {}
 pub struct CommandBuffer(*mut SDL_GPUCommandBuffer);
 /// A copy pass, until it is ended.
 pub struct CopyPass(*mut SDL_GPUCopyPass);
-/// A render pass, until it is ended.
-pub struct RenderPass(*mut SDL_GPURenderPass);
+/// A render pass, until it is ended, with the vertices its draws read: the pitch of the bound
+/// pipeline's vertex buffer and the size of the bound vertex buffer (what a draw is checked
+/// against).
+pub struct RenderPass {
+    raw: *mut SDL_GPURenderPass,
+    vertex_pitch: Cell<u32>,
+    vertex_bytes: Cell<u32>,
+}
+
+impl RenderPass {
+    /// The pass SDL began, with no pipeline or vertex buffer bound yet.
+    fn begun(raw: *mut SDL_GPURenderPass) -> RenderPass {
+        RenderPass {
+            raw: began(raw),
+            vertex_pitch: Cell::new(0),
+            vertex_bytes: Cell::new(0),
+        }
+    }
+}
 
 /// What a graphics pipeline is made of besides its shaders (the pipelines have one colour
 /// target and triangle lists).
@@ -312,7 +389,11 @@ impl Device {
         // SAFETY: `info` lives through the call.
         let texture = unsafe { SDL_CreateGPUTexture(self.0, &raw const info) };
         (!texture.is_null())
-            .then_some(Texture(texture))
+            .then_some(Texture {
+                raw: texture,
+                size: (width, height),
+                levels,
+            })
             .ok_or_else(error)
     }
 
@@ -362,7 +443,10 @@ impl Device {
         // through the call.
         let pipeline = unsafe { SDL_CreateGPUGraphicsPipeline(self.0, &raw const info) };
         (!pipeline.is_null())
-            .then_some(Pipeline(pipeline))
+            .then_some(Pipeline {
+                raw: pipeline,
+                vertex_pitch: spec.vertices.map_or(0, |(pitch, _)| pitch),
+            })
             .ok_or_else(error)
     }
 
@@ -400,7 +484,7 @@ impl Device {
     /// Lets go of a texture (not `NONE`); SDL waits for the work that uses it.
     pub fn release_texture(self, texture: Texture) {
         // SAFETY: the caller's, made by this device and released once.
-        unsafe { SDL_ReleaseGPUTexture(self.0, texture.0) };
+        unsafe { SDL_ReleaseGPUTexture(self.0, texture.raw) };
     }
 
     /// Lets go of a shader (a pipeline made from it keeps its own copy).
@@ -416,7 +500,7 @@ impl Device {
 
     pub fn release_pipeline(self, pipeline: Pipeline) {
         // SAFETY: as `release_texture`.
-        unsafe { SDL_ReleaseGPUGraphicsPipeline(self.0, pipeline.0) };
+        unsafe { SDL_ReleaseGPUGraphicsPipeline(self.0, pipeline.raw) };
     }
 
     pub fn release_transfer(self, transfer: Transfer) {
@@ -537,13 +621,13 @@ impl CommandBuffer {
         clear_depth: bool,
     ) -> RenderPass {
         let colour = SDL_GPUColorTargetInfo {
-            texture: colour.0,
+            texture: colour.raw,
             load_op: SDL_GPU_LOADOP_LOAD,
             store_op: SDL_GPU_STOREOP_STORE,
             ..Default::default()
         };
         let depth = SDL_GPUDepthStencilTargetInfo {
-            texture: depth.0,
+            texture: depth.raw,
             clear_depth: 1.0,
             load_op: if clear_depth {
                 SDL_GPU_LOADOP_CLEAR
@@ -556,32 +640,33 @@ impl CommandBuffer {
             ..Default::default()
         };
         // SAFETY: our open command buffer; the two records live through the call.
-        RenderPass(began(unsafe {
+        RenderPass::begun(unsafe {
             SDL_BeginGPURenderPass(self.0, &raw const colour, 1, &raw const depth)
-        }))
+        })
     }
 
     /// A render pass into `colour` alone, without a depth target; the target's old pixels are
     /// not kept (every pixel is written).
     pub fn begin_plain_pass(&self, colour: Texture) -> RenderPass {
         let colour = SDL_GPUColorTargetInfo {
-            texture: colour.0,
+            texture: colour.raw,
             load_op: SDL_GPU_LOADOP_DONT_CARE,
             store_op: SDL_GPU_STOREOP_STORE,
             ..Default::default()
         };
         // SAFETY: our open command buffer; the record lives through the call; no depth target
         // is a null pointer.
-        RenderPass(began(unsafe {
+        RenderPass::begun(unsafe {
             SDL_BeginGPURenderPass(self.0, &raw const colour, 1, std::ptr::null())
-        }))
+        })
     }
 
     /// The top-left `from` (width, height) pixels of `source` copied to the top-left `to` pixels
     /// of `destination`, each destination pixel the nearest source pixel, or with `smooth` the
     /// bilinear mean of the four around it (outside a pass). Both
-    /// textures are ours, made for blitting (a sampler and a colour target), and the regions are
-    /// inside them.
+    /// textures are ours, made for blitting (a sampler and a colour target), and the regions must
+    /// be inside them.
+    #[track_caller]
     pub fn blit(
         &self,
         source: Texture,
@@ -590,8 +675,10 @@ impl CommandBuffer {
         to: (u32, u32),
         smooth: bool,
     ) {
+        source.require_inside(0, (0, 0), from);
+        destination.require_inside(0, (0, 0), to);
         let region = |texture: Texture, (w, h): (u32, u32)| SDL_GPUBlitRegion {
-            texture: texture.0,
+            texture: texture.raw,
             w,
             h,
             ..Default::default()
@@ -607,7 +694,8 @@ impl CommandBuffer {
             },
             ..Default::default()
         };
-        // SAFETY: our open command buffer, no pass open; `info` lives through the call.
+        // SAFETY: our open command buffer, no pass open; `info` lives through the call; both regions
+        // are inside their textures (checked above).
         unsafe { SDL_BlitGPUTexture(self.0, &raw const info) };
     }
 
@@ -706,6 +794,7 @@ impl CopyPass {
             u64::from(offset) + u64::from(width) * u64::from(height) * 4 <= u64::from(transfer.1),
             "past the transfer buffer"
         );
+        texture.require_inside(level, (0, 0), (width, height));
         let from = SDL_GPUTextureTransferInfo {
             transfer_buffer: transfer.0,
             offset,
@@ -713,7 +802,7 @@ impl CopyPass {
             rows_per_layer: height,
         };
         let to = SDL_GPUTextureRegion {
-            texture: texture.0,
+            texture: texture.raw,
             mip_level: level,
             w: width,
             h: height,
@@ -742,6 +831,7 @@ impl CopyPass {
             u64::from(offset) + u64::from(width) * u64::from(rows) * 4 <= u64::from(transfer.1),
             "past the transfer buffer"
         );
+        texture.require_inside(0, (0, first), (width, rows));
         let from = SDL_GPUTextureTransferInfo {
             transfer_buffer: transfer.0,
             offset,
@@ -749,7 +839,7 @@ impl CopyPass {
             rows_per_layer: rows,
         };
         let to = SDL_GPUTextureRegion {
-            texture: texture.0,
+            texture: texture.raw,
             y: first,
             w: width,
             h: rows,
@@ -774,6 +864,7 @@ impl CopyPass {
             u64::from(offset) + u64::from(width) * u64::from(height) * 4 <= u64::from(transfer.1),
             "past the transfer buffer"
         );
+        texture.require_inside(0, (x, y), (width, height));
         let from = SDL_GPUTextureTransferInfo {
             transfer_buffer: transfer.0,
             offset,
@@ -781,7 +872,7 @@ impl CopyPass {
             rows_per_layer: height,
         };
         let to = SDL_GPUTextureRegion {
-            texture: texture.0,
+            texture: texture.raw,
             x,
             y,
             w: width,
@@ -814,8 +905,9 @@ impl CopyPass {
                 <= u64::from(transfer.1),
             "past the transfer buffer"
         );
+        texture.require_inside(0, (0, 0), (width, height));
         let region = SDL_GPUTextureRegion {
-            texture: texture.0,
+            texture: texture.raw,
             w: width,
             h: height,
             d: 1,
@@ -840,8 +932,9 @@ impl CopyPass {
 impl RenderPass {
     #[inline]
     pub fn bind_pipeline(&self, pipeline: Pipeline) {
+        self.vertex_pitch.set(pipeline.vertex_pitch);
         // SAFETY: our open pass; the caller's pipeline.
-        unsafe { SDL_BindGPUGraphicsPipeline(self.0, pipeline.0) };
+        unsafe { SDL_BindGPUGraphicsPipeline(self.raw, pipeline.raw) };
     }
 
     pub fn bind_vertex_buffer(&self, buffer: Buffer) {
@@ -849,29 +942,30 @@ impl RenderPass {
             buffer: buffer.0,
             offset: 0,
         };
+        self.vertex_bytes.set(buffer.1);
         // SAFETY: our open pass; `binding` lives through the call.
-        unsafe { SDL_BindGPUVertexBuffers(self.0, 0, &raw const binding, 1) };
+        unsafe { SDL_BindGPUVertexBuffers(self.raw, 0, &raw const binding, 1) };
     }
 
     /// `texture` sampled by `sampler` in the fragment shader's slot 0.
     #[inline]
     pub fn bind_fragment_sampler(&self, texture: Texture, sampler: Sampler) {
         let bound = SDL_GPUTextureSamplerBinding {
-            texture: texture.0,
+            texture: texture.raw,
             sampler: sampler.0,
         };
         // SAFETY: our open pass; `bound` lives through the call.
-        unsafe { SDL_BindGPUFragmentSamplers(self.0, 0, &raw const bound, 1) };
+        unsafe { SDL_BindGPUFragmentSamplers(self.raw, 0, &raw const bound, 1) };
     }
 
     /// Three textures with their samplers in the fragment shader's slots 0 to 2.
     pub fn bind_fragment_samplers3(&self, bindings: [(Texture, Sampler); 3]) {
         let bound = bindings.map(|(texture, sampler)| SDL_GPUTextureSamplerBinding {
-            texture: texture.0,
+            texture: texture.raw,
             sampler: sampler.0,
         });
         // SAFETY: our open pass; `bound` lives through the call.
-        unsafe { SDL_BindGPUFragmentSamplers(self.0, 0, bound.as_ptr(), 3) };
+        unsafe { SDL_BindGPUFragmentSamplers(self.raw, 0, bound.as_ptr(), 3) };
     }
 
     /// The viewport over the target's top-left `width` by `height` pixels, depth 0 to 1.
@@ -885,7 +979,7 @@ impl RenderPass {
             max_depth: 1.0,
         };
         // SAFETY: our open pass; `viewport` lives through the call.
-        unsafe { SDL_SetGPUViewport(self.0, &raw const viewport) };
+        unsafe { SDL_SetGPUViewport(self.raw, &raw const viewport) };
     }
 
     #[inline]
@@ -897,20 +991,26 @@ impl RenderPass {
             h: height,
         };
         // SAFETY: our open pass; `rect` lives through the call.
-        unsafe { SDL_SetGPUScissor(self.0, &raw const rect) };
+        unsafe { SDL_SetGPUScissor(self.raw, &raw const rect) };
     }
 
-    /// `count` vertices from `first`, one instance. The caller sent that many to the bound
-    /// vertex buffer.
+    /// `count` vertices from `first`, one instance, which the bound vertex buffer must hold at
+    /// the bound pipeline's pitch.
     #[inline]
     pub fn draw(&self, count: u32, first: u32) {
-        // SAFETY: our open pass.
-        unsafe { SDL_DrawGPUPrimitives(self.0, count, 1, first, 0) };
+        let end = (u64::from(first) + u64::from(count)) * u64::from(self.vertex_pitch.get());
+        assert!(
+            end <= u64::from(self.vertex_bytes.get()),
+            "a draw of {count} vertices from {first} past the {} bytes of the vertex buffer",
+            self.vertex_bytes.get()
+        );
+        // SAFETY: our open pass; the vertices are inside the vertex buffer (checked above).
+        unsafe { SDL_DrawGPUPrimitives(self.raw, count, 1, first, 0) };
     }
 
     pub fn end(self) {
         // SAFETY: our open pass, given up here.
-        unsafe { SDL_EndGPURenderPass(self.0) };
+        unsafe { SDL_EndGPURenderPass(self.raw) };
     }
 }
 

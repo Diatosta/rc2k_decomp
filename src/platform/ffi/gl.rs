@@ -9,9 +9,14 @@
 //! the call reads no more than the slice holds. The methods are `#[inline]`: the draw loop makes
 //! thousands of them a frame.
 //!
-//! One thing the wrapper cannot check: `draw_arrays` reads the vertex buffers bound at the time
-//! (the GL has no bounds check there without robust access); the caller draws only what it sent.
+//! What the GPU holds, which the GL itself does not bound-check without robust access, is checked
+//! from a record the wrapper keeps of the calls (`rc2k_core::gfx::gpu_extent`): the size each 2D
+//! texture was given, which texture each unit has, the size each array buffer was given and the
+//! attributes of each vertex array. A texture upload past its texture and a draw past the buffers
+//! its attributes read end the program with the reason. The pixel calls are RGBA bytes only.
 
+use rc2k_core::gfx::gpu_extent::{ExtentRefused, GlExtent};
+use std::cell::RefCell;
 use std::ffi::{CStr, CString, c_char, c_void};
 
 type P = *mut c_void;
@@ -158,6 +163,9 @@ pub struct Gles {
     /// Whether this is a desktop OpenGL context, whose shader language names its version
     /// differently from ES's.
     desktop: bool,
+    /// The sizes of the textures and buffers the calls made, which a call is checked against
+    /// before it reads or writes them on the GPU's side.
+    extent: RefCell<GlExtent>,
     /// Keeps the type off `Send` and `Sync`: the context is current on one thread.
     _one_thread: std::marker::PhantomData<*const ()>,
 }
@@ -227,6 +235,46 @@ impl GlWindow {
 #[cfg(not(any(handheld, web)))]
 use super::sdl::error as sdl_error;
 
+/// The picture format every pixel call here uses: four bytes a pixel, red first.
+const RGBA: u32 = 0x1908;
+const UNSIGNED_BYTE: u32 = 0x1401;
+
+/// A call that would go past what the GPU holds ends the program with the reason.
+#[track_caller]
+fn refuse_past_extent(checked: Result<(), ExtentRefused>) {
+    if let Err(why) = checked {
+        panic!("the GL was asked to go past what it holds: {why}");
+    }
+}
+
+/// The window's size in pixels as the game's thread last read it from SDL, width in the high half
+/// and height in the low half (one word, so the two never come from different sizes); 0 until the
+/// first `publish_drawable_size`. SDL's window calls belong to the thread that made the window, so
+/// the GL's thread reads this record, not the window.
+#[cfg(not(handheld))]
+static DRAWABLE_SIZE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The window's size in pixels `(width, height)`, as the game's thread read it, for the GL's
+/// thread to draw to. Called on the game's thread at the window's start and every frame it shows.
+#[cfg(not(handheld))]
+pub fn publish_drawable_size((width, height): (u32, u32)) {
+    DRAWABLE_SIZE.store(
+        (u64::from(width) << 32) | u64::from(height),
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
+
+/// The size the game's thread last published, if it was a size a frame can be drawn on.
+#[cfg(not(handheld))]
+fn published_drawable_size() -> Option<(i32, i32)> {
+    let word = DRAWABLE_SIZE.load(std::sync::atomic::Ordering::Relaxed);
+    let (width, height) = (
+        i32::try_from(word >> 32).ok()?,
+        i32::try_from(word & 0xFFFF_FFFF).ok()?,
+    );
+    (width > 0 && height > 0).then_some((width, height))
+}
+
 /// The bytes of `width` x `height` RGBA pixels, for a call that reads them. Saturating, so that a
 /// size too large for `usize` (32-bit targets) asks for more than any slice holds instead of
 /// wrapping round to a small number that a short slice would pass.
@@ -274,6 +322,7 @@ impl Gles {
                 table,
                 surface: Surface::Window(window, context),
                 desktop: true,
+                extent: RefCell::new(GlExtent::new()),
                 _one_thread: std::marker::PhantomData,
             })
         }
@@ -385,28 +434,18 @@ impl Gles {
                     surface,
                 },
                 desktop: false,
+                extent: RefCell::new(GlExtent::new()),
                 _one_thread: std::marker::PhantomData,
             })
         }
     }
 
     /// The size in pixels of what the context draws to, when it is a window (the panel's is
-    /// fixed). SDL's own record, read from the GL's thread while the game's thread only changes
-    /// it between frames.
+    /// fixed): what the game's thread last published, as SDL's window record is the game
+    /// thread's to read.
     #[cfg(not(any(handheld, web)))]
     pub fn drawable_size(&self) -> Option<(i32, i32)> {
-        let Surface::Window(window, _) = &self.surface;
-        let (mut width, mut height) = (0, 0);
-        // SAFETY: the window `open_window` made the context on, alive while the context is;
-        // SDL writes the two integers.
-        let known = unsafe {
-            sdl3_sys::everything::SDL_GetWindowSizeInPixels(
-                *window,
-                &raw mut width,
-                &raw mut height,
-            )
-        };
-        (known && width > 0 && height > 0).then_some((width, height))
+        published_drawable_size()
     }
 
     #[cfg(handheld)]
@@ -573,18 +612,21 @@ impl Gles {
     }
 
     pub fn delete_texture(&self, name: u32) {
+        self.extent.borrow_mut().delete_texture(name);
         // SAFETY: one value, read in the call.
         unsafe { (self.table.glDeleteTextures)(1, &raw const name) };
     }
 
     #[inline]
     pub fn bind_texture(&self, target: u32, name: u32) {
+        self.extent.borrow_mut().bind_texture(target, name);
         // SAFETY: plain numbers.
         unsafe { (self.table.glBindTexture)(target, name) };
     }
 
     #[inline]
     pub fn active_texture(&self, unit: u32) {
+        self.extent.borrow_mut().active_texture(unit);
         // SAFETY: a plain number.
         unsafe { (self.table.glActiveTexture)(unit) };
     }
@@ -620,9 +662,11 @@ impl Gles {
                 pixels.map_or(std::ptr::null(), |p| p.as_ptr().cast()),
             );
         }
+        self.extent
+            .borrow_mut()
+            .texture_sized((i64::from(width), i64::from(height)));
     }
 
-    /// `glTexSubImage2D` of level 0 of the bound 2D texture: `width` x `height` pixels at (`x`, `y`) from `pixels`.
     /// A `TEXTURE_2D_ARRAY` of `layers` pictures of `width` x `height`, no pixels given.
     pub fn tex_image_3d_empty(&self, internal_format: i32, width: i32, height: i32, layers: i32) {
         self.tex_image_3d_level_empty(0, internal_format, width, height, layers);
@@ -648,8 +692,8 @@ impl Gles {
                 height,
                 layers,
                 0,
-                0x1908,
-                0x1401,
+                RGBA,
+                UNSIGNED_BYTE,
                 std::ptr::null(),
             );
         }
@@ -684,8 +728,8 @@ impl Gles {
                 width,
                 height,
                 1,
-                0x1908,
-                0x1401,
+                RGBA,
+                UNSIGNED_BYTE,
                 pixels.as_ptr().cast(),
             );
         }
@@ -711,19 +755,19 @@ impl Gles {
         unsafe { (self.table.glCopyTexSubImage3D)(0x8C1A, 0, 0, 0, layer, 0, 0, width, height) };
     }
 
-    pub fn tex_sub_image_2d(
-        &self,
-        (x, y): (i32, i32),
-        (width, height): (i32, i32),
-        format: u32,
-        kind: u32,
-        pixels: &[u8],
-    ) {
+    /// `glTexSubImage2D` of level 0 of the bound 2D texture: `width` x `height` RGBA bytes at
+    /// (`x`, `y`) from `pixels`, which must lie inside the texture as it was sized.
+    pub fn tex_sub_image_2d(&self, (x, y): (i32, i32), (width, height): (i32, i32), pixels: &[u8]) {
         assert!(
             pixels.len() >= pixel_bytes(width, height),
             "a short picture"
         );
-        // SAFETY: the pixels hold the picture (checked above), read in the call.
+        refuse_past_extent(self.extent.borrow().sub_image_allowed(
+            (i64::from(x), i64::from(y)),
+            (i64::from(width), i64::from(height)),
+        ));
+        // SAFETY: the pixels hold the picture (checked above), read in the call; the picture is
+        // four-byte pixels, which `RGBA` of `UNSIGNED_BYTE` is.
         unsafe {
             (self.table.glTexSubImage2D)(
                 0x0DE1,
@@ -732,8 +776,8 @@ impl Gles {
                 y,
                 width,
                 height,
-                format,
-                kind,
+                RGBA,
+                UNSIGNED_BYTE,
                 pixels.as_ptr().cast(),
             );
         }
@@ -772,12 +816,14 @@ impl Gles {
     }
 
     pub fn delete_buffer(&self, name: u32) {
+        self.extent.borrow_mut().delete_buffer(name);
         // SAFETY: one value, read in the call.
         unsafe { (self.table.glDeleteBuffers)(1, &raw const name) };
     }
 
     #[inline]
     pub fn bind_buffer(&self, target: u32, name: u32) {
+        self.extent.borrow_mut().bind_buffer(target, name);
         // SAFETY: plain numbers.
         unsafe { (self.table.glBindBuffer)(target, name) };
     }
@@ -785,6 +831,9 @@ impl Gles {
     /// `glBufferData` of the records, which the GL copies in the call.
     #[inline]
     pub fn buffer_data<const N: usize>(&self, target: u32, records: &[[u32; N]], usage: u32) {
+        self.extent
+            .borrow_mut()
+            .buffer_sized(target, size_of_val(records));
         // SAFETY: the records' memory, `size_of_val` bytes of it, read in the call.
         unsafe {
             (self.table.glBufferData)(
@@ -805,6 +854,7 @@ impl Gles {
         usage: u32,
     ) {
         assert!(bytes <= size_of_val(records), "a short buffer");
+        self.extent.borrow_mut().buffer_sized(target, bytes);
         // SAFETY: `bytes` of the records' memory (checked above), read in the call.
         unsafe {
             (self.table.glBufferData)(target, bytes as isize, records.as_ptr().cast(), usage);
@@ -819,18 +869,21 @@ impl Gles {
     }
 
     pub fn delete_vertex_array(&self, name: u32) {
+        self.extent.borrow_mut().delete_vertex_array(name);
         // SAFETY: one value, read in the call.
         unsafe { (self.table.glDeleteVertexArrays)(1, &raw const name) };
     }
 
     #[inline]
     pub fn bind_vertex_array(&self, name: u32) {
+        self.extent.borrow_mut().bind_vertex_array(name);
         // SAFETY: a plain number.
         unsafe { (self.table.glBindVertexArray)(name) };
     }
 
     /// An attribute enabled and read from the bound buffer at byte `offset` (a position in the
-    /// buffer, not a pointer, while a buffer is bound).
+    /// buffer, not a pointer, while a buffer is bound). `draw_arrays` checks the draw against
+    /// the size the buffer is given.
     pub fn attribute(
         &self,
         index: u32,
@@ -840,8 +893,13 @@ impl Gles {
         stride: i32,
         offset: usize,
     ) {
+        refuse_past_extent(
+            self.extent
+                .borrow_mut()
+                .attribute(index, count, kind, stride, offset),
+        );
         // SAFETY: the offset is a position in the bound array buffer; nothing is read before
-        // a draw.
+        // a draw, which checks the vertices against the buffers' sizes.
         unsafe {
             (self.table.glEnableVertexAttribArray)(index);
             (self.table.glVertexAttribPointer)(
@@ -997,20 +1055,30 @@ impl Gles {
         unsafe { (self.table.glFrontFace)(direction) };
     }
 
-    /// Draws `count` vertices from `first` of the bound arrays (see the header: the caller
-    /// sent that many).
+    /// Draws `count` vertices from `first` of the bound arrays, which must hold that many
+    /// (every attribute's buffer, as it was last given its size).
     #[inline]
     pub fn draw_arrays(&self, mode: u32, first: i32, count: i32) {
-        // SAFETY: plain numbers; the arrays' size is the caller's, as the header says.
+        refuse_past_extent(self.extent.borrow_mut().draw_allowed(first, count));
+        // SAFETY: plain numbers; the vertices are inside the buffers (checked above).
         unsafe { (self.table.glDrawArrays)(mode, first, count) };
     }
 
     /// The bound framebuffer's `width` x `height` pixels as RGBA bytes into `out`.
-    pub fn read_pixels(&self, width: i32, height: i32, format: u32, kind: u32, out: &mut [u8]) {
+    pub fn read_pixels(&self, width: i32, height: i32, out: &mut [u8]) {
         assert!(out.len() >= pixel_bytes(width, height), "a short picture");
-        // SAFETY: `out` holds the picture (checked above), written in the call.
+        // SAFETY: `out` holds the picture (checked above), written in the call; the GL writes
+        // four bytes a pixel, rows packed to four bytes.
         unsafe {
-            (self.table.glReadPixels)(0, 0, width, height, format, kind, out.as_mut_ptr().cast());
+            (self.table.glReadPixels)(
+                0,
+                0,
+                width,
+                height,
+                RGBA,
+                UNSIGNED_BYTE,
+                out.as_mut_ptr().cast(),
+            );
         }
     }
 
@@ -1029,8 +1097,8 @@ pub use web_gl::GlWindow;
 /// canvas on the page's thread (`-sOFFSCREEN_FRAMEBUFFER`).
 #[cfg(web)]
 mod web_gl {
-    use super::{CStr, Gles, P, Surface, Table, c_char};
-    use std::cell::Cell;
+    use super::{CStr, GlExtent, Gles, P, Surface, Table, c_char};
+    use std::cell::{Cell, RefCell};
 
     /// The attributes `emscripten_webgl_create_context` takes (`emscripten/html5_webgl.h`).
     #[repr(C)]
@@ -1081,21 +1149,9 @@ mod web_gl {
     }
 
     impl Context {
-        /// The window's size in pixels, the canvas made that size when it changes.
+        /// The window's published size in pixels, the canvas made that size when it changes.
         pub fn sized(&self) -> Option<(i32, i32)> {
-            let (mut width, mut height) = (0, 0);
-            // SAFETY: the window the game made, alive while the context is; SDL writes the two
-            // integers.
-            let known = unsafe {
-                sdl3_sys::everything::SDL_GetWindowSizeInPixels(
-                    self.window,
-                    &raw mut width,
-                    &raw mut height,
-                )
-            };
-            if !known || width <= 0 || height <= 0 {
-                return None;
-            }
+            let (width, height) = super::published_drawable_size()?;
             if self.size.get() != (width, height) {
                 // SAFETY: a constant NUL-ended selector and plain numbers.
                 unsafe { emscripten_set_canvas_element_size(CANVAS.as_ptr(), width, height) };
@@ -1115,8 +1171,8 @@ mod web_gl {
     /// destroyed here.
     pub struct GlWindow(crate::platform::ffi::sdl::Window);
 
-    // SAFETY: the window's pointer is only read for its size, from the GL's thread, while the
-    // game's thread changes it between frames (as the desktop's window does).
+    // SAFETY: the GL's thread only holds the window's pointer to hand it back; every call on the
+    // window is the game's thread's (the size the GL reads is the published one).
     unsafe impl Send for GlWindow {}
 
     impl GlWindow {
@@ -1187,6 +1243,7 @@ mod web_gl {
                     size: Cell::new((0, 0)),
                 }),
                 desktop: false,
+                extent: RefCell::new(GlExtent::new()),
                 _one_thread: std::marker::PhantomData,
             })
         }

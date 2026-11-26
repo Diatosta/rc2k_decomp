@@ -29,7 +29,7 @@ pub use self::thread::Front;
 pub use self::thread::start_if_wanted;
 use self::thread::*;
 #[cfg(not(handheld))]
-pub use self::thread::{start_on_window, stop, window};
+pub use self::thread::{publish_window_size, start_on_window, stop, window};
 
 use super::batches::{Batch, Batches, NO_TEXTURE, PassKind, PipelineKey, PixelValues, ShaderKind};
 use super::dev::gpu_cut::Cuts;

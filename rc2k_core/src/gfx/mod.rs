@@ -6,6 +6,7 @@ pub mod blit;
 pub mod camera_frame;
 pub mod frame_limit;
 pub mod glyphs;
+pub mod gpu_extent;
 pub mod loading;
 pub mod mode_choices;
 pub mod nv12;

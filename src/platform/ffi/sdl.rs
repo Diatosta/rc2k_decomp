@@ -1273,6 +1273,9 @@ fn pcm_byte_count(pcm: &[i16]) -> Option<i32> {
 
 /// SDL's audio callback: what `MIXER` makes goes to the stream.
 extern "C" fn feed(_: *mut core::ffi::c_void, stream: *mut SDL_AudioStream, wanted: i32, _: i32) {
+    // SDL's thread has no alternate stack for the fault reporter (a stack overflow in the mixer).
+    #[cfg(unix)]
+    crate::platform::ffi::unix::ensure_alternate_stack();
     let Some(mixer) = MIXER.get() else {
         return;
     };
@@ -1307,6 +1310,8 @@ pub fn start_audio_output(rate: u32, mixer: Mixer) -> Result<(), AudioError> {
             std::ptr::null_mut(),
         );
         if stream.is_null() {
+            // No device: the subsystem started above is stopped, as the sound's own start does.
+            SDL_QuitSubSystem(SDL_INIT_AUDIO);
             return Err(AudioError::NoDevice);
         }
         SDL_ResumeAudioStreamDevice(stream);

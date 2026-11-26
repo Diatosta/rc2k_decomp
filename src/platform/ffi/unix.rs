@@ -388,8 +388,49 @@ pub fn own_stack_word(_at: usize) -> Option<usize> {
     None
 }
 
-/// The fault reporter installed for SIGSEGV and SIGBUS (on the thread's alternate stack,
-/// which std gives its threads, so a stack overflow is reported too).
+/// The size of the alternate signal stack `ensure_alternate_stack` gives a thread: room for the
+/// fault report's formatting and file writes.
+#[cfg(not(web))]
+const ALTERNATE_STACK_BYTES: usize = 64 * 1024;
+
+/// Gives the calling thread an alternate signal stack if it has none, so that the fault reporter
+/// runs after a stack overflow on it too. std gives its own threads one; a thread SDL made (the
+/// audio callback's) has none, and the handler would fault again on the full stack. The stack
+/// is leaked: it is as old as the thread, and a thread asks once.
+#[cfg(not(web))]
+pub fn ensure_alternate_stack() {
+    thread_local! {
+        static CHECKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    if CHECKED.replace(true) {
+        return;
+    }
+    // SAFETY: `current` is the record the call fills in; the new stack is leaked memory of the
+    // size given, valid for the program's life.
+    unsafe {
+        let mut current: libc::stack_t = std::mem::zeroed();
+        if libc::sigaltstack(std::ptr::null(), &raw mut current) != 0
+            || current.ss_flags & libc::SS_DISABLE == 0
+        {
+            return;
+        }
+        let stack = Box::leak(vec![0u8; ALTERNATE_STACK_BYTES].into_boxed_slice());
+        let new = libc::stack_t {
+            ss_sp: stack.as_mut_ptr().cast(),
+            ss_flags: 0,
+            ss_size: ALTERNATE_STACK_BYTES,
+        };
+        libc::sigaltstack(&raw const new, std::ptr::null_mut());
+    }
+}
+
+/// No fault report in the web build, so no stack for it.
+#[cfg(web)]
+pub fn ensure_alternate_stack() {}
+
+/// The fault reporter installed for SIGSEGV and SIGBUS (on the thread's alternate stack:
+/// std gives its threads one, `ensure_alternate_stack` the others, so a stack overflow is
+/// reported too).
 #[cfg(not(web))]
 pub fn install_fault_reporter() {
     // SAFETY: a handler of the system's signature, for the program's life.

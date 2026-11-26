@@ -92,6 +92,8 @@ pub fn input_thread(
                 }
                 wait_for_next_tick(system, TICK_MS - gone);
             }
+            // A clock that jumped (stepped back, or the machine slept) is one tick, not millions.
+            (last, gone) = rc2k_core::input::tick_gap::without_jump(last, gone, TICK_MS);
             loop {
                 system
                     .session

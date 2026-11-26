@@ -612,14 +612,14 @@ pub fn share_log() {
             log("platform: share log: the log has no file");
             return;
         };
-        let Some(text) = path.to_str().and_then(|t| std::ffi::CString::new(t).ok()) else {
+        let Some(text) = path.to_str() else {
             log("platform: share log: the log's path is not usable");
             return;
         };
         match crate::platform::ffi::android_java::call_with_path(
             c"org.rc2k.rally.Share",
             c"log",
-            &text,
+            text,
         ) {
             Some(true) => log("platform: share log: the share sheet is open"),
             Some(false) => log("platform: share log: Android refused the share"),

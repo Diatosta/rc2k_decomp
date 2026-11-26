@@ -156,8 +156,6 @@ impl Gpu {
             gl.tex_sub_image_2d(
                 (upload.x as i32, upload.y as i32),
                 (upload.width as i32, upload.height as i32),
-                RGBA,
-                UNSIGNED_BYTE,
                 upload.texels.as_flattened(),
             );
         }
@@ -184,7 +182,7 @@ impl Gpu {
         }
         let next = 1 - self.layer2d.background_now;
         gl.bind_texture(TEXTURE_2D, self.layer2d.background[next]);
-        gl.tex_sub_image_2d((0, 0), (width, height), RGBA, UNSIGNED_BYTE, bytes);
+        gl.tex_sub_image_2d((0, 0), (width, height), bytes);
         self.layer2d.background_now = next;
         crate::render::BACKGROUND_UPLOAD_BYTES
             .fetch_add(bytes.len() as u64, std::sync::atomic::Ordering::Relaxed);

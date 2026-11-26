@@ -29,18 +29,17 @@ mod backend {
 #[cfg(target_os = "android")]
 mod backend {
     use super::note;
-    use std::ffi::CString;
     use std::path::Path;
 
     pub fn add(path: &Path) {
-        let Some(text) = path.to_str().and_then(|t| CString::new(t).ok()) else {
+        let Some(text) = path.to_str() else {
             note("the path is not usable");
             return;
         };
         match crate::platform::ffi::android_java::call_with_path(
             c"org.rc2k.rally.Photos",
             c"save",
-            &text,
+            text,
         ) {
             Some(true) => note(&format!("added {}", path.display())),
             Some(false) => note(&format!("{} was refused", path.display())),

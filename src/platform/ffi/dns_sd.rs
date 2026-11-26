@@ -159,6 +159,24 @@ struct Pending {
     port: u16,
 }
 
+/// An address query the daemon has not answered: its reference, the `Pending` it owns (as the
+/// pointer given to the query) and when it began.
+struct OpenQuery {
+    reference: usize,
+    context: usize,
+    began: std::time::Instant,
+}
+
+/// The address queries not yet answered, so that one that never is can be ended
+/// (`end_stale_queries`).
+static OPEN_QUERIES: Mutex<Vec<OpenQuery>> = Mutex::new(Vec::new());
+
+/// How long an address query waits for its answer before it is ended.
+const QUERY_PATIENCE: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// How long a poll of the connection waits, and so how often the stale queries are looked for.
+const POLL_MILLISECONDS: libc::c_int = 1000;
+
 /// The services of `kind` heard so far (their addresses); the first call starts a thread that
 /// listens for them for the rest of the program.
 pub fn heard(kind: &CStr) -> Vec<SocketAddr> {
@@ -260,7 +278,16 @@ fn browse(kind: &CStr) {
             revents: 0,
         };
         // SAFETY: one pollfd of this frame.
-        let ready = unsafe { libc::poll(&raw mut wait, 1, 1000) };
+        let ready = unsafe { libc::poll(&raw mut wait, 1, POLL_MILLISECONDS) };
+        if ready < 0 {
+            let why = std::io::Error::last_os_error();
+            if why.kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            crate::program_log::log(&format!("net: Bonjour: the search ended ({why})"));
+            return;
+        }
+        end_stale_queries();
         if ready > 0 {
             // SAFETY: the connection, read on this thread only; the replies run inside.
             let error = unsafe { DNSServiceProcessResult(main) };
@@ -268,6 +295,31 @@ fn browse(kind: &CStr) {
                 crate::program_log::log(&format!("net: Bonjour: the search ended (error {error})"));
                 return;
             }
+        }
+    }
+}
+
+/// The address queries that waited past `QUERY_PATIENCE` ended and their `Pending` freed (a host
+/// that never answers would keep both for the rest of the program). On the browsing thread,
+/// between two reads of the connection.
+fn end_stale_queries() {
+    let stale: Vec<OpenQuery> = {
+        let mut open = OPEN_QUERIES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (stale, waiting) = std::mem::take(&mut *open)
+            .into_iter()
+            .partition(|query| query.began.elapsed() >= QUERY_PATIENCE);
+        *open = waiting;
+        stale
+    };
+    for query in stale {
+        // SAFETY: a query made on this connection and not answered (an answered one is removed
+        // from the list), ended once; its context is the box `on_resolve` gave it, which no
+        // reply will take now.
+        unsafe {
+            DNSServiceRefDeallocate(query.reference as ServiceRef);
+            drop(Box::from_raw(query.context as *mut Pending));
         }
     }
 }
@@ -349,7 +401,16 @@ unsafe extern "C" fn on_resolve(
     if made != 0 {
         // SAFETY: the box made above, which no query took.
         drop(unsafe { Box::from_raw(context.cast::<Pending>()) });
+        return;
     }
+    OPEN_QUERIES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push(OpenQuery {
+            reference: query as usize,
+            context: context as usize,
+            began: std::time::Instant::now(),
+        });
 }
 
 /// A host's address: the service noted there, the query ended and its context freed.
@@ -368,6 +429,10 @@ unsafe extern "C" fn on_address(
     if error == 0 && flags & FLAGS_ADD == 0 {
         return;
     }
+    OPEN_QUERIES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .retain(|query| query.context != context as usize);
     // SAFETY: the query this reply is for, ended once (allowed inside its own reply), and the
     // box `on_resolve` gave it, taken back once here.
     let pending = unsafe {

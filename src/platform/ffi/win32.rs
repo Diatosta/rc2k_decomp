@@ -122,11 +122,13 @@ pub fn memory() -> [u32; 4] {
         GlobalMemoryStatus(&raw mut m);
         m
     };
+    // The fields are the target's pointer size: past 4 GiB they read as 4 GiB less one.
+    let saturated = |bytes: usize| u32::try_from(bytes).unwrap_or(u32::MAX);
     [
-        m.dwAvailPhys as u32,
-        m.dwTotalPhys as u32,
-        m.dwAvailPageFile as u32,
-        m.dwTotalPageFile as u32,
+        saturated(m.dwAvailPhys),
+        saturated(m.dwTotalPhys),
+        saturated(m.dwAvailPageFile),
+        saturated(m.dwTotalPageFile),
     ]
 }
 

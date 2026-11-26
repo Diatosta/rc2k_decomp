@@ -163,8 +163,7 @@ impl Gpu {
             return;
         };
         let mut rgba = vec![0u8; width as usize * height as usize * 4];
-        self.gl
-            .read_pixels(width, height, RGBA, UNSIGNED_BYTE, &mut rgba);
+        self.gl.read_pixels(width, height, &mut rgba);
         // Bottom row first and red first as the GL gives them: top first, blue first.
         let stride = width as usize * 4;
         let mut bgra = Vec::with_capacity(rgba.len());
@@ -183,8 +182,7 @@ impl Gpu {
         let (width, height) = (self.width, self.height);
         let mut out = vec![0u8; width as usize * height as usize * 4];
         self.gl.bind_framebuffer(FRAMEBUFFER, self.framebuffer);
-        self.gl
-            .read_pixels(width, height, RGBA, UNSIGNED_BYTE, &mut out);
+        self.gl.read_pixels(width, height, &mut out);
         out
     }
 }

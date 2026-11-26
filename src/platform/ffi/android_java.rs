@@ -4,7 +4,7 @@
 
 #![allow(unsafe_code)]
 
-use std::ffi::{CStr, CString, c_char, c_void};
+use std::ffi::{CStr, c_char, c_void};
 
 type Env = *mut *const *const c_void;
 type Obj = *mut c_void;
@@ -24,7 +24,7 @@ const GET_METHOD_ID: usize = 33;
 const CALL_OBJECT_METHOD_A: usize = 36;
 const GET_STATIC_METHOD_ID: usize = 113;
 const CALL_STATIC_BOOLEAN_METHOD_A: usize = 119;
-const NEW_STRING_UTF: usize = 167;
+const NEW_STRING: usize = 163;
 const EXCEPTION_CHECK: usize = 228;
 
 /// Function `slot` of the table, as the type `F` it has.
@@ -53,9 +53,27 @@ unsafe fn failed(env: Env) -> bool {
     }
 }
 
+/// A Java string made of `text`, from its UTF-16 (`NewStringUTF` takes modified UTF-8, which
+/// differs for a character past the basic plane); null when it cannot be made.
+///
+/// # Safety
+/// `env` as `function` asks.
+unsafe fn java_string(env: Env, text: &str) -> Obj {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let Ok(length) = i32::try_from(units.len()) else {
+        return std::ptr::null_mut();
+    };
+    // SAFETY: by the caller's promise, with the signature of the slot; the call copies the units.
+    unsafe {
+        let new_string: unsafe extern "C" fn(Env, *const u16, i32) -> Obj =
+            function(env, NEW_STRING);
+        new_string(env, units.as_ptr(), length)
+    }
+}
+
 /// `class.method(activity, path)` (a static `(Landroid/app/Activity;Ljava/lang/String;)Z` method
 /// of the app); None when the call could not be made.
-pub fn call_with_path(class: &CStr, method: &CStr, path: &CString) -> Option<bool> {
+pub fn call_with_path(class: &CStr, method: &CStr, path: &str) -> Option<bool> {
     // SAFETY: SDL's JNI environment of this thread and its activity (null checked); every
     // call below uses the table slot of its own signature, the names and descriptors are
     // those of the Android classes and of the app's Java, and each local reference made is
@@ -68,7 +86,8 @@ pub fn call_with_path(class: &CStr, method: &CStr, path: &CString) -> Option<boo
 ///
 /// # Safety
 /// As in `call_with_path`.
-unsafe fn call(class: &CStr, method: &CStr, path: &CString) -> Option<bool> {
+unsafe fn call(class: &CStr, method: &CStr, path: &str) -> Option<bool> {
+    let class_name = class.to_str().ok()?;
     use sdl3_sys::everything::{SDL_GetAndroidActivity, SDL_GetAndroidJNIEnv};
     // SAFETY: as the caller says.
     unsafe {
@@ -77,8 +96,6 @@ unsafe fn call(class: &CStr, method: &CStr, path: &CString) -> Option<bool> {
         if env.is_null() || activity.is_null() {
             return None;
         }
-        let new_string: unsafe extern "C" fn(Env, *const c_char) -> Obj =
-            function(env, NEW_STRING_UTF);
         let object_class: unsafe extern "C" fn(Env, Obj) -> Obj = function(env, GET_OBJECT_CLASS);
         let method_id: unsafe extern "C" fn(Env, Obj, *const c_char, *const c_char) -> Obj =
             function(env, GET_METHOD_ID);
@@ -126,12 +143,14 @@ unsafe fn call(class: &CStr, method: &CStr, path: &CString) -> Option<bool> {
             if failed(env) || load.is_null() {
                 break 'call;
             }
-            let class_name = new_string(env, class.as_ptr());
-            locals.push(class_name);
-            if class_name.is_null() {
+            let java_class_name = java_string(env, class_name);
+            locals.push(java_class_name);
+            if java_class_name.is_null() {
                 break 'call;
             }
-            let by_name = [Value { object: class_name }];
+            let by_name = [Value {
+                object: java_class_name,
+            }];
             let photos = call_object(env, loader, load, by_name.as_ptr());
             locals.push(photos);
             if failed(env) || photos.is_null() {
@@ -146,7 +165,7 @@ unsafe fn call(class: &CStr, method: &CStr, path: &CString) -> Option<bool> {
             if failed(env) || save.is_null() {
                 break 'call;
             }
-            let java_path = new_string(env, path.as_ptr());
+            let java_path = java_string(env, path);
             locals.push(java_path);
             if java_path.is_null() {
                 break 'call;

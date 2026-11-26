@@ -88,7 +88,8 @@ drive them, by turning a button into the pending key it stands for:
 South and East also answer the race's yes/no question directly, whatever the language. Outside
 a race the left stick counts as the D-pad: leaning it past about half its travel presses that
 direction, bringing it back within a third lets go (the gap keeps it from chattering near the
-line). In a race the sticks and triggers belong to driving only (below). A joystick that is not
+line). In a race the sticks and triggers belong to driving only (below). With several buttons held, the one pressed last repeats; when it is let go, the one pressed before it
+(if still held) repeats again. A joystick that is not
 a gamepad (a wheel) sends SDL's joystick events instead: outside a race its hat is the cross (its
 axes move nothing in the menus), its buttons 2 and 3 are Enter and Back (`joystick_in_menus` in `src/shell/events.rs`). In a race only those two
 buttons go on to the menus' side, so they answer the "leave?" question as a pad's buttons do.
@@ -167,6 +168,9 @@ numbers do not shift; the same model plugged back in takes that place again. Whe
 joystick added or removed, the input thread lists the new ones into the game's controllers'
 table (`list_new_joysticks` in `src/input/list_joysticks.rs`), so a pad plugged in after the
 start is offered on the controller pages and can be set up for a race.
+When the table already holds sixteen controllers, a pad plugged in takes the place of the first
+entry whose pad is unplugged (the players who had chosen the old one keep their choice for when it
+comes back).
 
 - A **gamepad** SDL knows is presented with a fixed layout: the left stick as two axes, both
   triggers together on one axis (resting in the middle), the right stick as two more, ten

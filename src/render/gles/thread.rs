@@ -330,8 +330,19 @@ pub fn start_on_window(
     let runs = backend::gl_runs();
     if runs {
         *window_lock() = Some(handle);
+        publish_window_size(handle);
     }
     runs
+}
+
+/// The window's size in pixels handed to the GL's thread, which must not ask SDL for it (the
+/// window's calls are the game's thread's). Called on the game's thread when the window starts
+/// and for every frame shown. The size published, when SDL knows it.
+#[cfg(not(handheld))]
+pub fn publish_window_size(window: crate::platform::ffi::sdl::Window) -> Option<(u32, u32)> {
+    let size = window.pixel_size()?;
+    crate::platform::ffi::gl::publish_drawable_size(size);
+    Some(size)
 }
 
 /// The window the OpenGL backend shows its frames on while it runs: the game's window in all but
