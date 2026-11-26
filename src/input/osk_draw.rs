@@ -117,7 +117,7 @@ pub fn draw(o: crate::owners::Owners<'static>) {
         return;
     };
     let locked_here = o.gfx.locked.surface.get() != 1;
-    if locked_here && crate::platform::lock_surface(o.gfx, o.system) < 1 {
+    if locked_here && crate::shell::screen::lock_surface(o.gfx, o.system) < 1 {
         return;
     }
     let mut canvas = GameCanvas::new(o.gfx);
@@ -201,7 +201,7 @@ pub fn draw(o: crate::owners::Owners<'static>) {
         crate::gfx::button_hints::draw_line(o, family, &hints, left + (w - width) / 2, foot);
     }
     if locked_here {
-        crate::platform::unlock_surface(o.gfx);
+        crate::shell::screen::unlock_surface(o.gfx);
     }
 }
 

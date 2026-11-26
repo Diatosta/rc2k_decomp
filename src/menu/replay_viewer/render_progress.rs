@@ -338,7 +338,7 @@ fn watch(o: Owners<'static>, render: &Render, mut child: Child) -> Ended {
             pace.note(began.elapsed().as_secs_f64(), frames);
         }
         if o.gfx.locked.surface.get() == 1 {
-            crate::platform::unlock_surface(o.gfx);
+            crate::shell::screen::unlock_surface(o.gfx);
         }
         let Some(locked) = crate::gfx::with_locked_surface::lock(o.gfx, o.system) else {
             return stop(&mut child);

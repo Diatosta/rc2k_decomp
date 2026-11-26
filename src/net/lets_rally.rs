@@ -62,7 +62,7 @@ pub(super) fn lets_rally(o: Owners<'static>) -> Result<bool, Refused> {
     };
     crate::race::race_end::tidy_everything(race, o)?;
     crate::sound::stop_music::stop_music(o);
-    crate::platform::set_menu_mode_now(o.gfx, o.system);
+    crate::shell::screen::set_menu_mode_now(o.gfx, o.system);
     crate::menu::show_loading_picture::show_loading_picture_in(o)?;
     sound_tables::clear_race_sound_objects(o)?;
     crate::sound::apply_settings::apply_settings(o)?;

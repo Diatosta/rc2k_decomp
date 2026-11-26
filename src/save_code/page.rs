@@ -339,7 +339,7 @@ fn frame(o: Owners<'static>, draw_it: impl FnOnce()) -> bool {
         return false;
     }
     if o.gfx.locked.surface.get() == 1 {
-        crate::platform::unlock_surface(o.gfx);
+        crate::shell::screen::unlock_surface(o.gfx);
     }
     let Some(locked) = crate::gfx::with_locked_surface::lock(o.gfx, o.system) else {
         return false;

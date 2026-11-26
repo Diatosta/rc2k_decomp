@@ -162,7 +162,7 @@ impl finish::Finish for Game<'_> {
                 crate::sound::stop_music::stop_music(self.owners);
             }
             Step::MenuScreenMode => {
-                crate::platform::set_menu_mode_now(self.owners.gfx, self.owners.system);
+                crate::shell::screen::set_menu_mode_now(self.owners.gfx, self.owners.system);
             }
             Step::SetUpEngine => {
                 crate::scene::set_up_engine::set_up_engine_in(race, self.owners.scene)?;

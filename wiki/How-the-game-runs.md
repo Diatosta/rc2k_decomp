@@ -65,7 +65,7 @@ and calls `start`. `start` is a plain list of steps, each a function further dow
 | `load_language_and_game_data` | Texts, options, best times, the lists of saved games and replays. | `language::load_language`, `system::load_game_data`, `src/saves/` |
 | `probe_display` | Lists the display's screen modes. | `src/gfx/` |
 | `start_workers` | Network set-up; starts the game's threads (below). | `net::set_up`, `threading::thread_slot::start_workers` |
-| `choose_screen_modes` | Picks the menu and race screen modes, prepares pixel conversion. | `src/platform/mod.rs`, `src/gfx/` |
+| `choose_screen_modes` | Picks the menu and race screen modes, prepares pixel conversion. | `src/shell/screen.rs`, `src/gfx/` |
 | `run_main_loop` | Runs the game until the player quits. | `system::main_loop` |
 | `shut_down` | Closes the network, restores settings, shows a fatal report if there is one. | `src/standalone.rs` |
 

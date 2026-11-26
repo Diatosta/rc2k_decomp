@@ -9,7 +9,7 @@ pub struct LockedSurface<'a>(&'a crate::gfx::owner::Gfx);
 
 impl Drop for LockedSurface<'_> {
     fn drop(&mut self) {
-        crate::platform::unlock_surface(self.0);
+        crate::shell::screen::unlock_surface(self.0);
     }
 }
 
@@ -18,7 +18,7 @@ pub fn lock<'a>(
     gfx: &'a crate::gfx::owner::Gfx,
     system: &crate::system::owner::System,
 ) -> Option<LockedSurface<'a>> {
-    (crate::platform::lock_surface(gfx, system) >= 1).then_some(LockedSurface(gfx))
+    (crate::shell::screen::lock_surface(gfx, system) >= 1).then_some(LockedSurface(gfx))
 }
 
 /// Runs `draw` with the surface locked (`locked`, from `lock`) and unlocks it afterwards.

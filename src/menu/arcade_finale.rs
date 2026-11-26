@@ -35,7 +35,7 @@ pub fn arcade_finale(o: Owners<'static>) -> Result<(), Refused> {
     crate::race::race_end::release_textures(o.scene, o.gfx);
     crate::drive::finish_race_0::finish_race_0(race, o)?;
     crate::sound::stop_music::stop_music(o);
-    crate::platform::set_menu_mode_now(o.gfx, o.system);
+    crate::shell::screen::set_menu_mode_now(o.gfx, o.system);
     crate::menu::show_loading_picture::show_loading_picture_in(o)?;
     crate::scene::set_up_engine::set_up_engine_in(race, o.scene)?;
     crate::scene::set_up_front_end_scene::set_up_front_end_scene_in(o)?;

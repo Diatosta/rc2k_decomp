@@ -27,8 +27,10 @@
 //! the game's effects are kept here and, on each reading, those running are turned into the
 //! motors' levels (`rc2k_core::input::rumble`).
 
-use crate::input::di_objects::{Backend, DeviceInfo, Effect, Kind, ProfileKind, Reading};
 use crate::platform::ffi::sdl_input::{self, Gamepad, Haptic, Joystick};
+use crate::platform::pad_backend::{
+    Backend, DeviceInfo, Effect, Kind, ProfileKind, Reading, set_backend,
+};
 use crate::program_log::log;
 use sdl3_sys::everything::*;
 use std::collections::HashMap;
@@ -293,7 +295,7 @@ impl SdlBackend {
         crate::remote::stick_at_start();
         #[cfg(phone)]
         crate::platform::touch::attach_at_start();
-        crate::input::di_objects::set_backend(Box::new(SdlBackend {
+        set_backend(Box::new(SdlBackend {
             devices: Vec::new(),
             seen: Vec::new(),
             warned: Vec::new(),

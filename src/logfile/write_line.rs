@@ -25,16 +25,6 @@ pub fn set_enabled(value: i32) {
     state::ENABLED.set(value as u32);
 }
 
-/// Windows opens the log with no sharing.
-#[cfg_attr(
-    not(windows),
-    allow(
-        dead_code,
-        reason = "Windows' own sharing; std has no share mode elsewhere"
-    )
-)]
-const MODE_SHARE: u32 = 0;
-
 /// "var\logfile.txt"; starts with "var\": `resolve_path` returns it unchanged.
 pub static LOG_PATH: &[u8] = b"var\\logfile.txt\0";
 
@@ -42,57 +32,36 @@ pub static LOG_PATH: &[u8] = b"var\\logfile.txt\0";
 static LINE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// The log file kept open for appending between writes, where the system lets another process
-/// read a file that is open for writing (everywhere but Windows, whose open file is not shared).
-/// Opening and closing it for every fragment of every line is most of what a logged stage load
-/// costs on a slow card.
-#[cfg(not(windows))]
+/// read a file that is open for writing (`os::OPEN_FILE_READABLE`). Opening and closing it for
+/// every fragment of every line is most of what a logged stage load costs on a slow card.
 static OPEN_LOG: std::sync::Mutex<Option<std::fs::File>> = std::sync::Mutex::new(None);
 
 /// Lets go of the kept log file: the next write opens the path again (the log was deleted).
 pub(super) fn close_log() {
-    #[cfg(not(windows))]
-    {
-        *OPEN_LOG
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-    }
+    *OPEN_LOG
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
 }
 
-/// Appends `data` to the log file; None if it cannot be opened or sought to its end, else the
-/// bytes written.
+/// Appends `data` to the log file; None if it cannot be opened, else the bytes written.
 fn append_to_file(path: &'static [u8], data: &[u8]) -> Option<u32> {
     use std::io::Write;
     crate::files::state::set_last_file_path(Some(&path[..path.len() - 1]));
-    #[cfg(not(windows))]
-    let result = {
+    let name = || crate::files::host_path(&path[..path.len() - 1]);
+    let result = if crate::platform::os::OPEN_FILE_READABLE {
         let mut kept = OPEN_LOG
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if kept.is_none() {
-            let name = crate::files::host_path(&path[..path.len() - 1]);
-            // Appending: every write goes to the file's end.
-            *kept = std::fs::OpenOptions::new()
-                .append(true)
-                .create(true)
-                .open(name)
-                .ok();
+            *kept = crate::platform::os::open_append(&name()).ok();
         }
         // The bytes written; a failed write counts what it wrote, nothing.
         kept.as_mut()
             .map(|file| file.write(data).unwrap_or(0) as u32)
-    };
-    #[cfg(windows)]
-    let result = {
-        let name = crate::files::host_path(&path[..path.len() - 1]);
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create(true);
-        crate::platform::os::share_mode(&mut options, MODE_SHARE);
-        let mut file = options.open(name).ok()?; // not closed here: the path stays set
-        match std::io::Seek::seek(&mut file, std::io::SeekFrom::End(0)) {
-            // The bytes written; a failed write counts what it wrote, nothing.
-            Ok(_) => Some(file.write(data).unwrap_or(0) as u32),
-            Err(_) => None,
-        }
+    } else {
+        // Not closed here: the path stays set when the open fails.
+        let mut file = crate::platform::os::open_append(&name()).ok()?;
+        Some(file.write(data).unwrap_or(0) as u32)
     };
     crate::files::state::set_last_file_path(None);
     result

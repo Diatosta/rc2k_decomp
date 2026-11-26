@@ -391,13 +391,7 @@ fn paint(
 }
 
 #[cfg(phone)]
-/// A run of equal pixels in a row of a text picture.
-pub struct Run {
-    pub x: i32,
-    pub y: i32,
-    pub len: i32,
-    pub rgb: [u8; 3],
-}
+pub use crate::platform::touch::Run;
 
 /// The text in the notice font as runs of pixels (with the picture's width and height), for a
 /// renderer that draws them as rectangles at any scale. None where the screen is not 32 bits.

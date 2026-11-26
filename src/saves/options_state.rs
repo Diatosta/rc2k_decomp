@@ -105,7 +105,7 @@ pub fn apply(o: Owners<'static>, options: &Options) -> Result<(), Refused> {
     #[cfg(phone)]
     let wanted = wanted.or_else(|| {
         (d.race_mode == Options::default().display.race_mode)
-            .then(crate::platform::phone_default_size)
+            .then(crate::shell::screen::phone_default_size)
             .flatten()
     });
     // The handheld with no size kept starts at its panel's size.

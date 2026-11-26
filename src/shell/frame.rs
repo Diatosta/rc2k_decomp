@@ -7,14 +7,19 @@
 //! - `pump_messages_now`, `run_frame_now`: the window's events, then the frame's function.
 //! - `frame_counters`, `screen_size`, `screen_pixels`: the debug window's figures.
 
+#[cfg(phone)]
+use super::screen::input_window;
+use super::screen::{FRAMES_TO_SHOW, SCREEN, SHOWN, Screen};
+#[cfg(not(handheld))]
+use super::screen::{GPU_VIEW, WASH_TEXTURE};
 use super::{events, timing_report};
 #[cfg(not(handheld))]
 use crate::platform::ffi::sdl;
-use crate::platform::{FRAMES_TO_SHOW, SCREEN, SHOWN, Screen, pacing, timing};
 #[cfg(not(handheld))]
-use crate::platform::{GPU_VIEW, WASH_TEXTURE, safe_area};
+use crate::platform::safe_area;
 #[cfg(phone)]
-use crate::platform::{input_window, os, touch};
+use crate::platform::{os, touch};
+use crate::platform::{pacing, timing};
 use crate::program_log::log;
 use std::sync::atomic::Ordering;
 
@@ -66,7 +71,7 @@ fn show_frame(o: &crate::owners::Owners<'static>, screen: &Screen) -> Result<(),
         let finishing = std::time::Instant::now();
         let gpu_view = crate::d3d::device::screen(&o.system.session.screen.copied())
             .and_then(|target| crate::render::finish_frame(racing, &target))
-            .map(|colour| crate::platform::make_view(renderer, colour))
+            .map(|colour| crate::shell::screen::make_view(renderer, colour))
             .is_some();
         timing::note_span(
             &timing::FINISH_MICROS,

@@ -30,14 +30,14 @@ impl rc2k_core::gfx::screenshot::Shooting for Shot<'_> {
     }
     fn lock(&mut self) -> Result<bool, Refused> {
         // Not locked.
-        Ok(crate::platform::lock_surface(self.gfx, self.system) < 1)
+        Ok(crate::shell::screen::lock_surface(self.gfx, self.system) < 1)
     }
     fn write(&mut self) -> Result<(), Refused> {
         crate::gfx::write_screen_pcx::write_screen_pcx(None, true, self.gfx, self.system)?;
         Ok(())
     }
     fn unlock(&mut self) -> Result<(), Refused> {
-        crate::platform::unlock_surface(self.gfx);
+        crate::shell::screen::unlock_surface(self.gfx);
         Ok(())
     }
 }

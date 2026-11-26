@@ -91,7 +91,7 @@ pub fn display_refresh() -> Option<f64> {
 
 /// The window's display as the screen was set: its refreshes a second (`None`: not known) and
 /// whether showing a frame waits for the refresh.
-pub(super) fn set_display(refresh: Option<f64>, showing_waits: bool) {
+pub(crate) fn set_display(refresh: Option<f64>, showing_waits: bool) {
     /// Whether the log has the pace (it is written again only when it changes).
     static LOGGED: AtomicBool = AtomicBool::new(false);
     // A scripted run can stand in a display's refresh rate (`RC2K_FAKE_REFRESH`).

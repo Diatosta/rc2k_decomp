@@ -47,7 +47,7 @@ pub fn index_of_kind(shared: &RaceShared, kind: u32) -> Result<u32, BadInput> {
 
 /// Sets the screen mode (`gfx::set_screen_mode`) to the race's screen mode.
 pub fn set_race_screen_mode(gfx: &crate::gfx::owner::Gfx, system: &crate::system::owner::System) {
-    crate::platform::set_mode_now(gfx.display.mode.race_mode.get(), gfx, system);
+    crate::shell::screen::set_mode_now(gfx.display.mode.race_mode.get(), gfx, system);
 }
 
 use crate::errors::{BadInput, Refused};

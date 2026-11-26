@@ -15,7 +15,7 @@ pub fn clear_back_surface(
         return Err(BadInput("a screen of no rows: the original goes round 2^32 times").into());
     }
     // Not locked.
-    if crate::platform::lock_surface(gfx, system) < 1 {
+    if crate::shell::screen::lock_surface(gfx, system) < 1 {
         return Ok(());
     }
     // Each row's dwords, then the gap to the next.
@@ -54,6 +54,6 @@ pub fn clear_back_surface(
             },
         ));
     }
-    crate::platform::unlock_surface(gfx);
+    crate::shell::screen::unlock_surface(gfx);
     Ok(())
 }

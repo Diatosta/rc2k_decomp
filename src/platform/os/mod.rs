@@ -41,6 +41,19 @@ pub fn share_mode(options: &mut std::fs::OpenOptions, share: u32) -> &mut std::f
     options
 }
 
+/// Whether another process can read a file that is open for writing (every system but Windows,
+/// whose open file is not shared): a file that others watch may be kept open between writes.
+pub const OPEN_FILE_READABLE: bool = cfg!(not(windows));
+
+/// Opens `path` for appending, made when missing. Where an open file is not shared (Windows) it
+/// is opened with no sharing and the normal attributes, so it is closed again after each write.
+pub fn open_append(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.append(true).create(true);
+    share_mode(&mut options, 0);
+    options.open(path)
+}
+
 /// Starts `command` without a console window where a window would otherwise open (Windows).
 pub fn spawn_hidden(command: &mut std::process::Command) -> std::io::Result<std::process::Child> {
     #[cfg(windows)]

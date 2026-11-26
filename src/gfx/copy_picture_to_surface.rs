@@ -49,10 +49,10 @@ impl PictureSurface for GameSurface<'_> {
     }
     fn lock(&mut self) -> bool {
         // Locked.
-        crate::platform::lock_surface(self.0, self.1) >= 1
+        crate::shell::screen::lock_surface(self.0, self.1) >= 1
     }
     fn unlock(&mut self) {
-        crate::platform::unlock_surface(self.0);
+        crate::shell::screen::unlock_surface(self.0);
     }
     fn pixels(&self) -> u32 {
         crate::gfx::surface::handle(self.0)

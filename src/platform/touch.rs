@@ -319,10 +319,18 @@ pub fn answer_finger(
     )
 }
 
+/// A run of equal pixels in a row of a text picture.
+pub struct Run {
+    pub x: i32,
+    pub y: i32,
+    pub len: i32,
+    pub rgb: [u8; 3],
+}
+
 /// A button's word: the game's letters as pixel runs, and the plain text for a renderer that
 /// has no such picture.
 pub struct Label {
-    pub runs: Option<(Vec<crate::gfx::notice_text::Run>, i32, i32)>,
+    pub runs: Option<(Vec<Run>, i32, i32)>,
     pub plain: String,
 }
 

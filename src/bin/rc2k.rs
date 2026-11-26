@@ -1,4 +1,4 @@
-//! The game's program: runs the game (`standalone.rs`) on SDL (`platform/mod.rs`).
+//! The game's program: runs the game (`standalone.rs`) on SDL (`platform/`, joined to the game in `shell/`).
 //!
 //! Started in the game's folder: `rc2k [log] [switches]`; the log is `rc2k.log` there unless
 //! another is named. The game's own switches (`-a`, `-c`, `-u`, ..) are read off the command

@@ -2,7 +2,6 @@
 //! times of the game's own ticks. The counters it reads are kept by `platform::timing`, the
 //! renderer and `debug::timing`.
 
-use crate::platform::SHOWN;
 #[cfg(phone)]
 use crate::platform::timing::{
     FINISH_MAX, FINISH_MICROS, FLUSH_MAX, FLUSH_MICROS, FLUSH_RUNS, PRESENT_MAX, PRESENT_MICROS,
@@ -12,6 +11,7 @@ use crate::platform::timing::{
     LONGEST_FRAME, LONGEST_TURN_GAP, SHOW_MICROS, SLOW_FRAMES, hot_places,
 };
 use crate::program_log::log;
+use crate::shell::screen::SHOWN;
 use crate::system::owner::System;
 use std::sync::atomic::Ordering;
 

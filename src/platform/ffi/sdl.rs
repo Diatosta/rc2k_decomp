@@ -6,7 +6,7 @@
 //! SDL's own constructors here and keep their pointer private; a null result is `None` or
 //! `false`, never a handle; a texture remembers its size, so a pixel upload is checked
 //! against it. SDL's video calls belong to the thread that opened the window (the
-//! callers' rule, as before); the handles are `Send` only so `platform::SCREEN` can hold
+//! callers' rule, as before); the handles are `Send` only so `shell::screen::SCREEN` can hold
 //! them in a `Mutex`.
 
 #![allow(unsafe_code)]

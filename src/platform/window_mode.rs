@@ -59,7 +59,7 @@ pub fn get() -> WindowMode {
     WindowMode::ALL[usize::from(MODE.load(Relaxed)).min(WindowMode::ALL.len() - 1)]
 }
 
-/// The mode kept (the window is changed by `platform::apply_window_mode`).
+/// The mode kept (the window is changed by `shell::screen::apply_window_mode`).
 pub fn set(mode: WindowMode) {
     MODE.store(mode.code(), Relaxed);
 }

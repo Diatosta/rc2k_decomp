@@ -3,7 +3,7 @@
 //! `var\ral.cfg` is set in the game's variable when it takes effect at once or in the next race,
 //! and written to the file as the game reads it; the drawing threads and the renderer go to
 //! the options file (saved when the page is left, `ScreenId::changes_settings`). A changed renderer
-//! is also swapped in at once on the desktop (`platform::swap_renderer`); the handheld's is only
+//! is also swapped in at once on the desktop (`shell::screen::swap_renderer`); the handheld's is only
 //! the one tried first at the next start.
 
 use crate::errors::Refused;
@@ -169,7 +169,7 @@ fn swap_renderer(o: &Owners<'static>, renderer: Renderer) {
             Renderer::Gl => Wish::Gl,
             Renderer::Software => Wish::Software,
         };
-        if let Err(why) = crate::platform::swap_renderer(o, wish) {
+        if let Err(why) = crate::shell::screen::swap_renderer(o, wish) {
             crate::program_log::log(&format!(
                 "advanced: the renderer {} was not swapped in: {why}",
                 renderer.name()

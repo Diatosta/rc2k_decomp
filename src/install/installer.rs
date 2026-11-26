@@ -153,11 +153,11 @@ pub fn take_key(input: &crate::input::owner::Input) -> u8 {
 
 /// Whether the surface is locked.
 pub fn lock(gfx: &crate::gfx::owner::Gfx, system: &crate::system::owner::System) -> bool {
-    crate::platform::lock_surface(gfx, system) >= 1
+    crate::shell::screen::lock_surface(gfx, system) >= 1
 }
 
 pub fn unlock(gfx: &crate::gfx::owner::Gfx) {
-    crate::platform::unlock_surface(gfx);
+    crate::shell::screen::unlock_surface(gfx);
 }
 
 /// Whether it was shown.

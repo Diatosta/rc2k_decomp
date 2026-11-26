@@ -88,11 +88,11 @@ const LABEL_TOP: i32 = 235;
 
 fn draw_label(o: Owners<'static>, text: &[u8], strength: u8) {
     let locked_here = o.gfx.locked.surface.get() != 1;
-    if locked_here && crate::platform::lock_surface(o.gfx, o.system) < 1 {
+    if locked_here && crate::shell::screen::lock_surface(o.gfx, o.system) < 1 {
         return;
     }
     crate::gfx::notice_text::draw(o, text, LABEL_TOP, strength);
     if locked_here {
-        crate::platform::unlock_surface(o.gfx);
+        crate::shell::screen::unlock_surface(o.gfx);
     }
 }

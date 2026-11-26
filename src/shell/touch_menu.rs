@@ -251,7 +251,7 @@ fn tap(o: &Owners<'static>, window: sdl::Window, x: f32, y: f32) {
     }
 
     // The one mapping from the window to the frame (`platform::safe_area`).
-    let frame = crate::platform::SCREEN.lock().ok().and_then(|screen| {
+    let frame = crate::shell::screen::SCREEN.lock().ok().and_then(|screen| {
         screen
             .as_ref()
             .map(|s| ((s.width as u32, s.height as u32), s.menu))

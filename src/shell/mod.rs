@@ -8,6 +8,8 @@
 //! - `frame`: a frame's end shown, and the window's events pumped for any loop that waits.
 //! - `film`: the films' players, their picture and sound.
 //! - `touch_menu`: the touch screen's gestures as the keys the menus take.
+//! - `screen`: the screen's modes, its memory and its window, with `window_system` (the renderer
+//!   the window runs, swapped while the game runs).
 //! - `window_follow`: a resized window followed by the next race's size.
 //! - `timing_report`: the log's periodic line on where the time goes.
 
@@ -18,8 +20,11 @@ mod discord;
 pub(crate) mod events;
 pub(crate) mod film;
 pub(crate) mod frame;
+pub(crate) mod screen;
 mod timing_report;
 #[cfg(touch_screen)]
 pub(crate) mod touch_menu;
 #[cfg(not(handheld))]
 mod window_follow;
+#[cfg_attr(handheld, path = "window_system_panel.rs")]
+mod window_system;

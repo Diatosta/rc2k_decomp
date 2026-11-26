@@ -388,7 +388,7 @@ fn run(
             return gone(drawn);
         }
         if o.gfx.locked.surface.get() == 1 {
-            crate::platform::unlock_surface(o.gfx);
+            crate::shell::screen::unlock_surface(o.gfx);
         }
         let Some(locked) = crate::gfx::with_locked_surface::lock(o.gfx, o.system) else {
             return gone(drawn);

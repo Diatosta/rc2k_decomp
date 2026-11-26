@@ -317,7 +317,7 @@ project's automated races are driven this way; see [Testing](Testing).
 | Keyboard layouts and typing | `src/input/layouts.rs`, `key_to_char.rs` |
 | Typed text and the on-screen keyboard | `src/input/typed_text.rs`, `osk_draw.rs`, `rc2k_core/src/input/osk.rs` |
 | A pad in the menus | `src/input/menu_pad.rs` |
-| How SDL's devices are presented | `src/platform/input.rs`, `src/input/di_objects.rs` |
+| How SDL's devices are presented | `src/platform/input.rs`, `src/platform/pad_backend.rs`, `src/input/di_objects.rs` |
 | The input thread | `src/input/input_thread.rs`, `input_tick.rs` |
 | Bindings to readings | `src/input/read_device.rs`, `set_up_device.rs` |
 | The controller pages | `src/menu/controller_items.rs`, `axes_items.rs`, `learn_bindings.rs`, `redefine_keys.rs`, `src/screens/axes_page.rs` |

@@ -21,11 +21,11 @@ fn restore_if_asked() {
     if !RESTORE.swap(false, std::sync::atomic::Ordering::Relaxed) {
         return;
     }
-    let Ok(screen) = crate::platform::SCREEN.lock() else {
+    let Ok(screen) = crate::shell::screen::SCREEN.lock() else {
         return;
     };
     if let Some(screen) = screen.as_ref() {
-        crate::platform::input_window(screen.window).restore_if_minimised();
+        crate::shell::screen::input_window(screen.window).restore_if_minimised();
     }
 }
 
@@ -124,6 +124,10 @@ pub fn pump(o: crate::owners::Owners<'static>) {
                 crate::shell::touch_menu::release_all();
             }
             Event::ToggleDebugUi => crate::debug::overlay::toggle_ui(),
+            Event::ToggleWindowMode => {
+                crate::platform::window_mode::set(crate::platform::window_mode::toggled());
+                super::screen::apply_window_mode();
+            }
             Event::Text(text) => crate::input::typed_text::typed_by_keyboard(&text),
             Event::Key { scancode, down } => {
                 if down && matches!(scancode, 40 | 88) {
@@ -212,12 +216,12 @@ pub fn pump(o: crate::owners::Owners<'static>) {
 /// SDL's text input on while a text field is edited and off after (a screen keyboard, where
 /// the system has one, shows with it).
 fn sync_text_input() {
-    let screen = crate::platform::SCREEN.lock();
+    let screen = crate::shell::screen::SCREEN.lock();
     let window = screen
         .as_ref()
         .ok()
         .and_then(|screen| screen.as_ref())
-        .map(|screen| crate::platform::input_window(screen.window));
+        .map(|screen| crate::shell::screen::input_window(screen.window));
     let has_keyboard =
         || window.is_some_and(crate::platform::ffi::sdl::Window::has_screen_keyboard);
     if let Some(on) = crate::input::typed_text::sync(has_keyboard)
@@ -698,12 +702,12 @@ fn osk_asks(input: &crate::input::owner::Input, asks: crate::input::typed_text::
 #[cfg(touch_screen)]
 fn touch_tick(o: &crate::owners::Owners<'static>, now: u64) {
     let window = {
-        let screen = crate::platform::SCREEN.lock();
+        let screen = crate::shell::screen::SCREEN.lock();
         screen
             .as_ref()
             .ok()
             .and_then(|screen| screen.as_ref())
-            .map(|screen| crate::platform::input_window(screen.window))
+            .map(|screen| crate::shell::screen::input_window(screen.window))
     };
     #[cfg(phone)]
     if touch_asked(o.race).is_some() {
@@ -727,12 +731,12 @@ fn touch_finger(
     now: u64,
 ) {
     let window = {
-        let screen = crate::platform::SCREEN.lock();
+        let screen = crate::shell::screen::SCREEN.lock();
         screen
             .as_ref()
             .ok()
             .and_then(|screen| screen.as_ref())
-            .map(|screen| crate::platform::input_window(screen.window))
+            .map(|screen| crate::shell::screen::input_window(screen.window))
     };
     let Some(window) = window else {
         // No window to size the gestures by: a lifting still takes its finger off the list.

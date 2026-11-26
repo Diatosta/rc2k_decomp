@@ -87,31 +87,41 @@ fn host_path_of(path: &[u8]) -> std::path::PathBuf {
         PathBuf::new()
     };
     for name in text.split('/').filter(|n| !n.is_empty()) {
-        if name == "." || name == ".." {
-            at = at.join(name);
-            continue;
-        }
-        // A name the folder's listing already holds is taken from it: one lookup for every
-        // later file of the folder (a listing and a stat each cost far more than the lookup on
-        // the browser's file storage).
-        if let Some(real) = folder_names::known(&at, name) {
-            at = at.join(real);
-            continue;
-        }
-        let exact = at.join(name);
-        if exact.symlink_metadata().is_ok() {
-            at = exact;
-            continue;
-        }
-        at = match folder_names::found_in(&at, name) {
-            Some(real) => at.join(real),
-            None => exact,
-        };
+        at = find_in(&at, name);
     }
     if text.ends_with('/') {
         at.push("");
     }
     at
+}
+
+/// `name` in `folder` as the disk spells it, without regard to case: the path of the entry that
+/// is there, else `name` as written (a file to be made). `.` and `..` are kept.
+#[cfg(unix)]
+pub fn find_in(folder: &std::path::Path, name: &str) -> std::path::PathBuf {
+    if name == "." || name == ".." {
+        return folder.join(name);
+    }
+    // A name the folder's listing already holds is taken from it: one lookup for every later
+    // file of the folder (a listing and a stat each cost far more than the lookup on the
+    // browser's file storage).
+    if let Some(real) = folder_names::known(folder, name) {
+        return folder.join(real);
+    }
+    let exact = folder.join(name);
+    if exact.symlink_metadata().is_ok() {
+        return exact;
+    }
+    match folder_names::found_in(folder, name) {
+        Some(real) => folder.join(real),
+        None => exact,
+    }
+}
+
+/// `name` in `folder`: where the system's names do not depend on case, as written.
+#[cfg(windows)]
+pub fn find_in(folder: &std::path::Path, name: &str) -> std::path::PathBuf {
+    folder.join(name)
 }
 
 /// The names of the folders the game's paths went through, as they are written on the disk, for

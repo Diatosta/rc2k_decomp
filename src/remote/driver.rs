@@ -558,7 +558,7 @@ fn run(o: &Owners<'static>, line: &str) {
             .ok()
             .zip(height.parse::<usize>().ok())
             .map(|(w, h)| {
-                if let Ok(screen) = crate::platform::SCREEN.lock()
+                if let Ok(screen) = crate::shell::screen::SCREEN.lock()
                     && let Some(screen) = screen.as_ref()
                 {
                     screen.window.set_size(w, h);
@@ -602,7 +602,7 @@ fn run(o: &Owners<'static>, line: &str) {
         // The 3D's renderer swapped in game: `gpu`, `gl` or `software`.
         ("renderer", [name]) => crate::render::choice::parse(name).map(|wish| {
             #[cfg(not(handheld))]
-            let done = crate::platform::swap_renderer(o, wish);
+            let done = crate::shell::screen::swap_renderer(o, wish);
             #[cfg(handheld)]
             let done: Result<(), String> = {
                 let _ = wish;

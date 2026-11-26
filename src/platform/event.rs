@@ -105,6 +105,8 @@ pub enum Event {
     Resized,
     /// Ctrl+F11: the debug window opens or closes.
     ToggleDebugUi,
+    /// Alt+Enter: the window goes to full screen or back.
+    ToggleWindowMode,
     Key {
         scancode: i32,
         down: bool,
@@ -162,9 +164,7 @@ pub fn next(overlay_takes: impl FnOnce(&sdl::PolledEvent) -> bool) -> Option<Eve
     }
     // Alt+Enter: the window to full screen and back (the graphics page's "screen" row).
     if event.is_fresh_alt_key_down(SDL_SCANCODE_RETURN) {
-        crate::platform::window_mode::set(crate::platform::window_mode::toggled());
-        crate::platform::apply_window_mode();
-        return Some(Event::Other);
+        return Some(Event::ToggleWindowMode);
     }
     // The debug UI's first: what it takes the game does not see.
     if overlay_takes(&event) {

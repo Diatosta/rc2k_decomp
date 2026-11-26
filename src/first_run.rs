@@ -10,25 +10,11 @@ use std::path::{Path, PathBuf};
 
 /// Whether `rel` (with `/`) exists under `base`, each name found without regard to case.
 fn exists(base: &Path, rel: &str) -> bool {
-    let mut at = base.to_path_buf();
-    for name in rel.split('/') {
-        let exact = at.join(name);
-        if exact.exists() {
-            at = exact;
-            continue;
-        }
-        let Ok(list) = std::fs::read_dir(&at) else {
-            return false;
-        };
-        match list
-            .flatten()
-            .find(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case(name))
-        {
-            Some(e) => at = e.path(),
-            None => return false,
-        }
-    }
-    true
+    rel.split('/')
+        .fold(base.to_path_buf(), |at, name| {
+            crate::files::find_in(&at, name)
+        })
+        .exists()
 }
 
 fn kind_of(folder: &Path) -> Kind {
@@ -221,7 +207,7 @@ fn local_copy(picked: &str, report: Report) -> Result<String, String> {
                 stage: COPYING,
                 done,
                 total,
-            })
+            });
         })?;
         eprintln!(
             "rc2k: the picked file ({size} bytes) is copied to {}",

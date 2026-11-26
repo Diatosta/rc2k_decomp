@@ -542,7 +542,7 @@ fn start_workers(o: Owners<'static>) {
 /// called: there is no CD audio here.
 fn choose_screen_modes(gfx: &'static Gfx, d3d: &'static D3d, system: &'static System) {
     rust("gfx::choose_screen_modes");
-    if let Err(e) = crate::platform::choose_screen_modes(gfx, d3d, system) {
+    if let Err(e) = crate::shell::screen::choose_screen_modes(gfx, d3d, system) {
         refused("gfx::choose_screen_modes", e.into());
     }
     rust("gfx::allocate_picture_buffer");
@@ -688,12 +688,12 @@ pub fn run(log_file: &Path, frames: u32) -> ! {
         report_fault,
     });
     crate::memory::session::set_game_thread();
-    crate::platform::FRAMES_TO_SHOW.store(frames, Ordering::SeqCst);
+    crate::shell::screen::FRAMES_TO_SHOW.store(frames, Ordering::SeqCst);
     crate::platform::timing::start_threads();
     crate::platform::input::SdlBackend::start();
     // Before any path is read: a program in a macOS bundle runs in the bundle's folder.
     #[cfg(target_os = "macos")]
-    let bundle_folder = crate::platform::os::enter_bundle_folder();
+    let bundle_folder = crate::install::mac_bundle::enter_folder();
     // An iOS app has no folder of its own to start in: its Documents folder is the game's.
     #[cfg(target_os = "ios")]
     if let Err(e) = crate::platform::os::enter_documents() {

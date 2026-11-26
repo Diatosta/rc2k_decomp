@@ -3,7 +3,7 @@
 //! desktop's window modes or second backend. `window_system.rs` has the same names for the other
 //! systems.
 
-use super::*;
+use crate::platform::ffi::sdl;
 
 /// The window that has the keyboard: the game's own.
 pub(crate) fn input_window(window: sdl::Window) -> sdl::Window {

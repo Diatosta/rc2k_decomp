@@ -169,7 +169,7 @@ pub fn screen_mode_choices(
                     crate::gfx::monitor_sizes::set_window(None);
                 }
             }
-            crate::platform::set_menu_mode_now(gfx, system);
+            crate::shell::screen::set_menu_mode_now(gfx, system);
             if !worked {
                 return failed();
             }
@@ -217,7 +217,7 @@ fn rebuild(
     // The sizes beyond the game's table: the monitor's modes, the usual sizes that fit its
     // desktop and the size set by hand, each as the first mode's kind with a size of its own.
     if let Some(first) = all.first().copied() {
-        let (modes, desktop) = crate::platform::monitor_modes();
+        let (modes, desktop) = crate::shell::screen::monitor_modes();
         // A phone whose 3D is on the software rasteriser cannot carry the screen's full size: the
         // desktop is taken as the cut size (the size set by hand stays what the player chose).
         let cap = crate::render::gpu::software_phone()

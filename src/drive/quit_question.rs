@@ -128,7 +128,7 @@ fn answer_hint(o: crate::owners::Owners<'static>) {
         return;
     };
     let locked_here = o.gfx.locked.surface.get() != 1;
-    if locked_here && crate::platform::lock_surface(o.gfx, o.system) < 1 {
+    if locked_here && crate::shell::screen::lock_surface(o.gfx, o.system) < 1 {
         return;
     }
     let mut canvas = crate::text::draw_text::GameCanvas::new(o.gfx);
@@ -149,7 +149,7 @@ fn answer_hint(o: crate::owners::Owners<'static>) {
     );
     crate::gfx::button_hints::draw_line(o, family, &hints, left, top);
     if locked_here {
-        crate::platform::unlock_surface(o.gfx);
+        crate::shell::screen::unlock_surface(o.gfx);
     }
 }
 
@@ -222,7 +222,7 @@ impl Inline {
     fn draw(&self, o: crate::owners::Owners<'static>) {
         use crate::text::draw_text::{GameCanvas, draw_text};
         let locked_here = o.gfx.locked.surface.get() != 1;
-        if locked_here && crate::platform::lock_surface(o.gfx, o.system) < 1 {
+        if locked_here && crate::shell::screen::lock_surface(o.gfx, o.system) < 1 {
             return;
         }
         let mut canvas = GameCanvas::new(o.gfx);
@@ -318,7 +318,7 @@ impl Inline {
             );
         }
         if locked_here {
-            crate::platform::unlock_surface(o.gfx);
+            crate::shell::screen::unlock_surface(o.gfx);
         }
     }
 }

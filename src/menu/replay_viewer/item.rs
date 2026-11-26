@@ -203,14 +203,14 @@ pub(super) fn draw_numbers(
         return Ok(());
     }
     let locked_here = o.gfx.locked.surface.get() != 1;
-    if locked_here && crate::platform::lock_surface(o.gfx, o.system) < 1 {
+    if locked_here && crate::shell::screen::lock_surface(o.gfx, o.system) < 1 {
         return Ok(());
     }
     for (digit, at, size) in numbers {
         crate::gfx::notice_text::draw_shape(o, &[b'0' + digit], 0, at, size);
     }
     if locked_here {
-        crate::platform::unlock_surface(o.gfx);
+        crate::shell::screen::unlock_surface(o.gfx);
     }
     Ok(())
 }

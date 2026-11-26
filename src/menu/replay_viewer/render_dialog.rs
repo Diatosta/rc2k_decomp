@@ -42,7 +42,7 @@ fn page_sizes(o: Owners<'static>) -> Vec<(u32, u32)> {
             })
             .filter(|&(w, h)| w > 0 && h > 0)
             .collect();
-        let (found, desktop) = crate::platform::monitor_modes();
+        let (found, desktop) = crate::shell::screen::monitor_modes();
         let monitor = rc2k_core::gfx::resolutions::modes_as_sizes(&found);
         sizes = table.clone();
         sizes.extend(rc2k_core::gfx::resolutions::extra_sizes(
@@ -129,7 +129,7 @@ pub fn ask(o: Owners<'static>, marks: bool, target: &Target) -> Option<Settings>
             return None;
         }
         if o.gfx.locked.surface.get() == 1 {
-            crate::platform::unlock_surface(o.gfx);
+            crate::shell::screen::unlock_surface(o.gfx);
         }
         let locked = crate::gfx::with_locked_surface::lock(o.gfx, o.system)?;
         let (places, panel) = draw(o, &dialog, encoder, target);

@@ -3,7 +3,11 @@
 //! window mode, the window the frames are shown on, and the renderer's swap while the game runs.
 //! `window_system_panel.rs` has the same names for the handheld, whose panel has none of it.
 
-use super::*;
+use super::screen::{SCREEN, Screen};
+use crate::platform::ffi::sdl;
+use crate::platform::{icon, window_mode};
+use crate::program_log::log;
+use std::sync::Mutex;
 
 /// The number of the targets' set the view was made for (none yet: 0), and the view.
 pub(crate) static GPU_VIEW: Mutex<(u64, Option<sdl::Texture>, (u32, u32))> =
@@ -251,13 +255,13 @@ pub(super) fn rebuild_renderer(
     // Some renderer is made whatever the choice gives: the window needs one.
     let Some(renderer) = make_window_renderer(window, window_size) else {
         crate::fatal::raise::end(
-            "platform::swap_renderer",
+            "shell::screen::swap_renderer",
             crate::errors::BadInput("SDL makes no renderer for the window"),
         );
     };
     let Some(texture) = renderer.create_frame_texture(screen_width, screen_height) else {
         crate::fatal::raise::end(
-            "platform::swap_renderer",
+            "shell::screen::swap_renderer",
             crate::errors::BadInput("SDL makes no texture for the frame"),
         );
     };

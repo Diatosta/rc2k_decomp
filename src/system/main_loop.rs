@@ -53,7 +53,7 @@ fn run(o: Owners<'static>) -> Result<(), Refused> {
         }
         crate::clock::sleep::sleep(10);
     }
-    crate::platform::set_menu_mode_now(gfx, o.system);
+    crate::shell::screen::set_menu_mode_now(gfx, o.system);
     crate::sound::apply_settings::apply_settings(o)?;
     crate::gfx::load_jade::load_jade(gfx, o.system)?;
     crate::menu::build_notice::build_notice(menus, o.strings);

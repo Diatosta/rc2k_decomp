@@ -31,7 +31,7 @@ pub(super) fn try_screen_mode(
             Lookup::NoBits | Lookup::Missing => return Ok(false),
             Lookup::Found(_) => {}
         }
-        if !crate::platform::set_mode_now(mode, gfx, system) {
+        if !crate::shell::screen::set_mode_now(mode, gfx, system) {
             return Ok(false);
         }
         if display.mode.mode_flags.get() & 0x10_0000 == 0 {

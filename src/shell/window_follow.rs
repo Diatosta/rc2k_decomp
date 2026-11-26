@@ -45,13 +45,13 @@ pub fn follow(o: crate::owners::Owners<'static>, now: u64) {
     }
     let racing = o.race.course.in_race();
     let (size, frame_is_race) = {
-        let Ok(mut screen) = crate::platform::SCREEN.lock() else {
+        let Ok(mut screen) = crate::shell::screen::SCREEN.lock() else {
             return;
         };
         let Some(screen) = screen.as_mut() else {
             return;
         };
-        let shown = crate::platform::input_window(screen.window);
+        let shown = crate::shell::screen::input_window(screen.window);
         if window_mode::get() != WindowMode::Window || shown.is_full_screen() {
             LAST_EVENT.store(NONE, Relaxed);
             return;
@@ -103,7 +103,7 @@ pub fn follow(o: crate::owners::Owners<'static>, now: u64) {
     if frame_is_race {
         // The 3D drawing noted so far, before the screen is changed.
         crate::d3d::device::flush();
-        crate::platform::remake_race_frame_now(gfx, system);
+        crate::shell::screen::remake_race_frame_now(gfx, system);
     }
 }
 
