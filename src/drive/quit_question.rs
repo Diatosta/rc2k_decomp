@@ -79,11 +79,12 @@ pub fn quit_question(race: &Race, o: crate::owners::Owners<'static>) -> Result<u
                 )
             }?,
         };
-        match race_ticks::quit_answer(
-            key_answer,
-            shared.vars().run_kind,
-            shared.vars().no_replay != 0,
-        ) {
+        // Read first: borrows in the scrutinee would live through the arms, which draw frames.
+        let (run_kind, no_replay) = {
+            let vars = shared.vars();
+            (vars.run_kind, vars.no_replay != 0)
+        };
+        match race_ticks::quit_answer(key_answer, run_kind, no_replay) {
             Some(answer) => break answer,
             None => {
                 // A network race with bots does not stop for the question.
