@@ -10,6 +10,7 @@
 //! a null object where one is read, and the draws' own refusals for an entry that may be drawn.
 
 use crate::effects::emitters::matrix_float;
+use crate::effects::entry_kind;
 use crate::effects::mask_store::Masks;
 use crate::effects::ring_entries::walk_ring_copies;
 use crate::effects::ring_store::Ring;
@@ -485,14 +486,14 @@ fn fading_kind(
             en.alpha = 0;
         }
         if shown(effects, en)? {
-            let p = if kind == 0xD {
+            let p = if kind == entry_kind::EXHAUST_SMOKE {
                 on_object(en, effects)?
             } else {
                 at_place(en)?
             };
             let [cell, angle] = [en.cell, en.angle];
             let alpha = whole_alpha(ring, en)?;
-            let size = if kind == 1 {
+            let size = if kind == entry_kind::ROLLING_DUST {
                 bh::to_int(
                     bh::ld(en.size) + bh::ld(en.size_factor) * bh::ld(k(&ring.kinds.k1_size)),
                 )
@@ -519,23 +520,23 @@ fn fading_kind(
             )?;
         }
         spin_and_move(en, true, effects)?;
-        if c.gain.is_some() && kind == 0xD {
+        if c.gain.is_some() && kind == entry_kind::EXHAUST_SMOKE {
             gain_y(en, c.gain()?, effects)?;
         }
         damp3(ring, en, c.damp, effects)?;
         match kind {
-            6 | 0x15 => {
+            entry_kind::WHEEL_DUST_CLOUD | entry_kind::ROLLING_RATED => {
                 if outside_and_away(ring, en, effects)? {
                     pull_size(ring, en, c.pull()?, effects)?;
                 }
                 fade(en, effects)?;
             }
-            1 => {
+            entry_kind::ROLLING_DUST => {
                 pull_size(ring, en, c.pull()?, effects)?;
                 fade(en, effects)?;
                 pull_toward(ring, en, effects)?;
             }
-            0xD => {
+            entry_kind::EXHAUST_SMOKE => {
                 pull_size(ring, en, c.pull()?, effects)?;
                 fade(en, effects)?;
             }
@@ -650,7 +651,7 @@ pub(super) fn run_ring(
     }
     walk_ring_copies(ring, |e, en| {
         Ok(match en.kind {
-            5 => drift_kind(
+            entry_kind::SLIP_SPRAY => drift_kind(
                 buffer,
                 masks,
                 ring,
@@ -666,7 +667,7 @@ pub(super) fn run_ring(
                 effects,
                 view,
             )?,
-            0xB => drift_kind(
+            entry_kind::SLIP_SNOW_CLOUD => drift_kind(
                 buffer,
                 masks,
                 ring,
@@ -682,79 +683,79 @@ pub(super) fn run_ring(
                 effects,
                 view,
             )?,
-            6 => fading_kind(
+            entry_kind::WHEEL_DUST_CLOUD => fading_kind(
                 buffer,
                 masks,
                 ring,
                 e,
                 en,
-                6,
+                entry_kind::WHEEL_DUST_CLOUD,
                 &k6(&ring.kinds),
                 scene,
                 effects,
                 view,
             )?,
-            0x15 => fading_kind(
+            entry_kind::ROLLING_RATED => fading_kind(
                 buffer,
                 masks,
                 ring,
                 e,
                 en,
-                0x15,
+                entry_kind::ROLLING_RATED,
                 &k15(&ring.kinds),
                 scene,
                 effects,
                 view,
             )?,
-            1 => fading_kind(
+            entry_kind::ROLLING_DUST => fading_kind(
                 buffer,
                 masks,
                 ring,
                 e,
                 en,
-                1,
+                entry_kind::ROLLING_DUST,
                 &k1(&ring.kinds),
                 scene,
                 effects,
                 view,
             )?,
-            0xD => fading_kind(
+            entry_kind::EXHAUST_SMOKE => fading_kind(
                 buffer,
                 masks,
                 ring,
                 e,
                 en,
-                0xD,
+                entry_kind::EXHAUST_SMOKE,
                 &kd(&ring.kinds),
                 scene,
                 effects,
                 view,
             )?,
-            0x13 => fading_kind(
+            entry_kind::TWIN_FIRST => fading_kind(
                 buffer,
                 masks,
                 ring,
                 e,
                 en,
-                0x13,
+                entry_kind::TWIN_FIRST,
                 &k13(&ring.kinds),
                 scene,
                 effects,
                 view,
             )?,
-            0x16 => fading_kind(
+            entry_kind::TWIN_SECOND => fading_kind(
                 buffer,
                 masks,
                 ring,
                 e,
                 en,
-                0x16,
+                entry_kind::TWIN_SECOND,
                 &k16(&ring.kinds),
                 scene,
                 effects,
                 view,
             )?,
-            0x10 => boxed_kind(
+            entry_kind::GRIT_BURST_SECOND => boxed_kind(
                 buffer,
                 masks,
                 ring,
@@ -766,7 +767,7 @@ pub(super) fn run_ring(
                 effects,
                 view,
             )?,
-            0x11 => boxed_kind(
+            entry_kind::GRIT_BURST_FIRST => boxed_kind(
                 buffer,
                 masks,
                 ring,

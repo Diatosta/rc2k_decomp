@@ -16,7 +16,7 @@ use crate::race::effects_settings_store::{CarEffects, MarkRecord};
 fn second(effects: &Effects) -> BurstSet<'_> {
     BurstSet {
         halves: halves(effects),
-        tuning: &effects.particles.second_tuning,
+        tuning: &effects.particles.kind_3_burst_tuning,
     }
 }
 

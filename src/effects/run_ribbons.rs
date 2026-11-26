@@ -9,6 +9,7 @@
 //! game's variables; the fog likewise. Refuses null settings, a null entry or link on the way,
 //! and a colour index out of its table (at the streak it reaches).
 
+use crate::effects::entry_kind;
 use crate::effects::mask_store::Masks;
 use crate::effects::ring_entries::{entry, get, ld, set, st, walk_ring};
 use crate::effects::ring_store::Ring;
@@ -16,8 +17,6 @@ use crate::effects::setup_store::MarksClock;
 use crate::errors::{BadInput, Refused};
 use crate::math::x87;
 use crate::scene::fog_at::fog_at;
-
-const STREAK: u32 = 0x12;
 
 /// A new streak's place turned into its last place, and a first move.
 fn first_frame(
@@ -158,7 +157,7 @@ pub fn run_ribbons(
     walk_ring(ring, |e| {
         // The settings' streak switch: the first car record's `streaks_on`.
         Ok(effects.settings()?.cars[0].streaks_on != 0
-            && get(ring, e, |en| en.kind)? == STREAK
+            && get(ring, e, |en| en.kind)? == entry_kind::STREAK
             && streak(buffer, &view_matrix, ring, e, scene, effects, fog)?)
     })
 }

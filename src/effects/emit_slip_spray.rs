@@ -11,6 +11,7 @@
 
 use crate::effects::emit_slip_spray_store::SlipSpraySet;
 use crate::effects::emitters::*;
+use crate::effects::entry_kind;
 use crate::effects::jitter_point::jitter_point;
 use crate::effects::owner::Effects;
 use crate::errors::{BadInput, Refused};
@@ -89,10 +90,10 @@ pub(super) fn emit_slip_spray(
     wheel: &MarkRecord,
     object: &CarEffects,
 ) -> Result<(), Refused> {
-    let mut set = effects.particles.kind5_set.borrow_mut();
+    let mut set = effects.particles.slip_spray_set.borrow_mut();
     emit_slip_spray_with(
         effects,
-        &mut JitterSet::new(5, false, 0x1388, &mut set),
+        &mut JitterSet::new(entry_kind::SLIP_SPRAY, false, 0x1388, &mut set),
         wheel,
         object,
     )

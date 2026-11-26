@@ -14,6 +14,7 @@
 
 use crate::effects::emit_wheel_grit_bursts_store::BurstTuning;
 use crate::effects::emitters::*;
+use crate::effects::entry_kind;
 use crate::effects::owner::Effects;
 use crate::errors::{BadInput, Refused};
 use crate::math::matrix3::{extended, rounded_value};
@@ -46,7 +47,7 @@ pub struct BurstSet<'a> {
 pub fn halves(effects: &Effects) -> [Half; 2] {
     [
         Half {
-            kind: 0x11,
+            kind: entry_kind::GRIT_BURST_FIRST,
             strength: 0,
             factors: [
                 effects.kinds.emitter.borrow().side_a[0],
@@ -62,7 +63,7 @@ pub fn halves(effects: &Effects) -> [Half; 2] {
             ],
         },
         Half {
-            kind: 0x10,
+            kind: entry_kind::GRIT_BURST_SECOND,
             strength: 1,
             factors: [
                 effects.kinds.emitter.borrow().side_b[0],
@@ -84,7 +85,7 @@ pub fn halves(effects: &Effects) -> [Half; 2] {
 pub fn first(effects: &Effects) -> BurstSet<'_> {
     BurstSet {
         halves: halves(effects),
-        tuning: &effects.particles.first_tuning,
+        tuning: &effects.particles.grit_burst_tuning,
     }
 }
 

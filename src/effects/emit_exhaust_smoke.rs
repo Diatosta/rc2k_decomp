@@ -13,6 +13,7 @@
 //! entry is made.
 
 use crate::effects::emitters::*;
+use crate::effects::entry_kind;
 use crate::effects::owner::Effects;
 use crate::effects::particles_store::Particles;
 use crate::effects::paths_store::Paths;
@@ -58,11 +59,16 @@ pub fn emit_exhaust_smoke(
         return Ok(());
     }
     let model = object.model as usize;
-    let e = take_entry(ring, effects, object.tag & 0xFF_FFFF, 0xD)?;
+    let e = take_entry(
+        ring,
+        effects,
+        object.tag & 0xFF_FFFF,
+        entry_kind::EXHAUST_SMOKE,
+    )?;
     let slot = crate::effects::ring_entries::Slot::new(ring, e);
     let car = object;
     let cells = &car.whole(&*effects.car_parts()?)?;
-    let mut set = particles.kind13_set.borrow_mut();
+    let mut set = particles.exhaust_set.borrow_mut();
     let t: [f32; 3] = {
         let head = paths.spline_head.borrow();
         let first = &head.points[3 * model..];

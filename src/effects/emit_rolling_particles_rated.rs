@@ -11,6 +11,7 @@
 //! entry is made.
 
 use crate::effects::emitters::*;
+use crate::effects::entry_kind;
 use crate::effects::particles_store::Particles;
 use crate::errors::{BadInput, Refused};
 use crate::math::matrix3::rounded_value;
@@ -27,7 +28,7 @@ fn rate(
     effects: &crate::effects::owner::Effects,
 ) -> Result<i32, Refused> {
     Ok({
-        let [k1, k2, k3, k4] = particles.kind21_set.borrow().rate_k;
+        let [k1, k2, k3, k4] = particles.rolling_rated_set.borrow().rate_k;
         x87::speed_rate_to_int(wheel.driven_speed, k1, k2, k3, effects.setup.floats.one, k4)
     })
 }
@@ -72,11 +73,16 @@ pub(super) fn emit_rolling_particles_rated(
         if !g.passes || next_entry(ring)?.is_none() {
             return Ok(());
         }
-        let e = take_entry(ring, effects, object.tag & 0xFF_FFFF, 0x15)?;
+        let e = take_entry(
+            ring,
+            effects,
+            object.tag & 0xFF_FFFF,
+            entry_kind::ROLLING_RATED,
+        )?;
         let slot = crate::effects::ring_entries::Slot::new(ring, e);
         let car = object;
         let m = &car.whole(&*effects.car_parts()?)?;
-        let mut set = particles.kind21_set.borrow_mut();
+        let mut set = particles.rolling_rated_set.borrow_mut();
         let r = next_c5_plain(&mut set.side_random);
         let (a, b) = ((r & 1) as i32 - 1, (r & 1) as i32);
         effects.kinds.emitter.borrow_mut().sides[0] = a as u32;

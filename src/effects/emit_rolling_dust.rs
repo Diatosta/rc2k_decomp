@@ -18,6 +18,7 @@
 
 use crate::effects::emit_rolling_particles_rated::emit_rolling_particles_rated;
 use crate::effects::emitters::*;
+use crate::effects::entry_kind;
 use crate::effects::jitter_point::jitter_point;
 use crate::effects::owner::Effects;
 use crate::effects::particles_store::Particles;
@@ -115,7 +116,7 @@ fn emit_particle_1(
         if let Some(why) = refusal(effects, ring, wheel, object)? {
             return Err(BadInput(why).into());
         }
-        let mut set = particles.kind1_set.borrow_mut();
+        let mut set = particles.rolling_dust_set.borrow_mut();
         let flags = wheel.flags;
         let p = pace(effects, wheel)?;
         ring.work.borrow_mut().whole = p.grown.0 as u32;
@@ -142,7 +143,12 @@ fn emit_particle_1(
         if next_entry(ring)?.is_none() {
             return Ok(());
         }
-        let e = take_entry(ring, effects, object.tag & 0xFF_FFFF, 1)?;
+        let e = take_entry(
+            ring,
+            effects,
+            object.tag & 0xFF_FFFF,
+            entry_kind::ROLLING_DUST,
+        )?;
         let slot = crate::effects::ring_entries::Slot::new(ring, e);
         let car = object;
         let m = &car.whole(&*effects.car_parts()?)?;
@@ -213,7 +219,7 @@ pub fn emit_rolling_dust(
     object: &CarEffects,
     effects: &Effects,
 ) -> Result<(), Refused> {
-    if particles.kind1_choice.get() != 0 {
+    if particles.rated_rolling_choice.get() != 0 {
         emit_rolling_particles_rated(particles, ring, wheel, object, effects)
     } else {
         emit_particle_1(particles, ring, wheel, object, effects)

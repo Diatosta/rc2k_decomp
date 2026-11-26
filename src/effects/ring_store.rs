@@ -142,7 +142,7 @@ pub struct Entry {
     pub next: u32,
     /// The emitter's tag (`EMITTER.tag`) at the time it was taken.
     pub emitter_tag: u32,
-    /// The particle's kind (1, 5, 6, 0xB, 0xD, 0x10 ..).
+    /// The particle's kind (`entry_kind`).
     pub kind: u32,
     /// Its place.
     pub place: [f32; 3],

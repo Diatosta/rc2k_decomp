@@ -12,6 +12,7 @@
 //! four).
 
 use crate::effects::emitters::*;
+use crate::effects::entry_kind;
 use crate::effects::mask_store::Masks;
 use crate::effects::owner::Effects;
 use crate::effects::particles_store::Particles;
@@ -70,7 +71,7 @@ fn refusal(
         if flags & 0xC0 == 0 {
             return Ok(None);
         }
-        let set = particles.kind6_set.borrow();
+        let set = particles.wheel_dust_set.borrow();
         if !gate(
             effects,
             wheel,
@@ -112,7 +113,7 @@ pub(super) fn emit_wheel_dust_cloud(
         if flags & 0xC0 == 0 {
             return Ok(());
         }
-        let mut set = particles.kind6_set.borrow_mut();
+        let mut set = particles.wheel_dust_set.borrow_mut();
         let g = gate(
             effects,
             wheel,
@@ -128,7 +129,12 @@ pub(super) fn emit_wheel_dust_cloud(
         if !g.passes || next_entry(ring)?.is_none() {
             return Ok(());
         }
-        let e = take_entry(ring, effects, object.tag & 0xFF_FFFF, 6)?;
+        let e = take_entry(
+            ring,
+            effects,
+            object.tag & 0xFF_FFFF,
+            entry_kind::WHEEL_DUST_CLOUD,
+        )?;
         let slot = crate::effects::ring_entries::Slot::new(ring, e);
         let car = object;
         let m = &car.whole(&*effects.car_parts()?)?;

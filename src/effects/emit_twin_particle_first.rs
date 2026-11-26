@@ -14,6 +14,7 @@
 
 use crate::effects::emit_twin_particle_first_store::TwinTuning;
 use crate::effects::emitters::*;
+use crate::effects::entry_kind;
 use crate::effects::jitter_point::jitter_point;
 use crate::effects::owner::Effects;
 use crate::errors::{BadInput, Refused};
@@ -34,12 +35,12 @@ pub struct TwinSet<'a> {
 }
 
 /// `emit_twin_particle_first`'s.
-pub(super) fn nineteenth(effects: &Effects) -> TwinSet<'_> {
+pub(super) fn twin_first(effects: &Effects) -> TwinSet<'_> {
     TwinSet {
-        kind: 0x13,
+        kind: entry_kind::TWIN_FIRST,
         level: 0,
         flags: 0x3E,
-        tuning: &effects.particles.nineteenth_tuning,
+        tuning: &effects.particles.twin_first_tuning,
     }
 }
 
@@ -83,7 +84,7 @@ pub(super) fn emit_twin_particle_first(
     effects: &Effects,
     object: &CarEffects,
 ) -> Result<(), Refused> {
-    emit_twin(effects, &nineteenth(effects), object)
+    emit_twin(effects, &twin_first(effects), object)
 }
 
 /// The shared body, on `set`'s variables.

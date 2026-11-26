@@ -70,6 +70,7 @@ mod emit_wheel_grit_bursts_store;
 mod emit_wheel_particles;
 mod emitters;
 mod emitters_store;
+mod entry_kind;
 mod flare_frame;
 pub(crate) mod frame_marks;
 mod frame_state_store;

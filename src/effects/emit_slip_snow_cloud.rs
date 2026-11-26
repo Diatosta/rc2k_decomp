@@ -8,6 +8,7 @@
 //! Refuses as `emit_slip_spray`.
 
 use crate::effects::emit_slip_spray::{JitterSet, emit_slip_spray_with};
+use crate::effects::entry_kind;
 use crate::effects::owner::Effects;
 use crate::errors::Refused;
 use crate::race::effects_settings_store::{CarEffects, MarkRecord};
@@ -17,10 +18,10 @@ pub(super) fn emit_slip_snow_cloud(
     wheel: &MarkRecord,
     object: &CarEffects,
 ) -> Result<(), Refused> {
-    let mut set = effects.particles.kind11_set.borrow_mut();
+    let mut set = effects.particles.slip_snow_set.borrow_mut();
     emit_slip_spray_with(
         effects,
-        &mut JitterSet::new(0xB, true, 0x7D0, &mut set),
+        &mut JitterSet::new(entry_kind::SLIP_SNOW_CLOUD, true, 0x7D0, &mut set),
         wheel,
         object,
     )
