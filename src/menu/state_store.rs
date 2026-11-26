@@ -4,6 +4,7 @@
 //! lasting one statement.
 
 use crate::memory::session::GameThread;
+use rc2k_core::menu::modes::ClassMode;
 use std::cell::{RefCell, RefMut};
 
 /// The service area's boxes and the inspection's fade.
@@ -43,14 +44,15 @@ pub struct MenuVariables {
     pub first_row_time: u32,
     /// Eight bytes no code reads or writes.
     pub pair_ab28: [u32; 2],
-    /// Bit 0 turned over by `menu::toggle_caption_choice`.
-    pub caption_choice: u32,
+    /// Turned over by `menu::toggle_caption_choice`: the stage options page's caption, and the
+    /// stage results' rows showing seal codes instead of times.
+    pub caption_choice: bool,
     /// 1 while the championship's standings show.
     pub standings_shown: bool,
     /// Set to 1 by the repairs, 0 by the service pass.
     pub service_flag: bool,
-    /// 2 in event mode 0x13 (`menu::class_championship_pass`).
-    pub class_mode: u32,
+    /// Which classes the class pages walk (`menu::class_championship_pass`).
+    pub class_mode: ClassMode,
     /// The fade's length in milliseconds.
     pub fade_length: u32,
     /// The clock when the fade (or a repair phase) started.
@@ -125,10 +127,10 @@ impl MenuState {
                 rally_done: false,
                 first_row_time: 0,
                 pair_ab28: [0, 0],
-                caption_choice: 0,
+                caption_choice: false,
                 standings_shown: false,
                 service_flag: false,
-                class_mode: 2,
+                class_mode: ClassMode::Championship,
                 fade_length: 0x1f4,
                 fade_start: 0x7d0,
                 fade_gone: 0,

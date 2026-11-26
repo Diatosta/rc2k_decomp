@@ -431,8 +431,32 @@ pub fn columns(right: i32, steps: &[i32]) -> Vec<i32> {
         .collect()
 }
 
+/// How a highlighted menu item's font is blended (the `textflashmode` setting).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlendMode {
+    /// The font it starts from is used as it is.
+    Off,
+    /// The palette moves linearly between the two fonts'.
+    Linear,
+    /// The palette's movement is eased at both ends.
+    Eased,
+}
+
+impl BlendMode {
+    /// The mode the setting's word stands for: 0 is off, 2 eased and every other word (the
+    /// default 3 among them) linear. Any word is a mode: the settings file may hold any number
+    /// and the game has always taken the unknown ones as linear.
+    pub fn of_setting(word: u32) -> Self {
+        match word {
+            0 => Self::Off,
+            2 => Self::Eased,
+            _ => Self::Linear,
+        }
+    }
+}
+
 /// Where a highlighted menu item's pulse stands: whether it goes from font A to font B now (else
-/// back), and how far, 0 .. `half_pulse` - 1. `eased` (blend mode 2) makes it t * t >> 8 and the
+/// back), and how far, 0 .. `half_pulse` - 1. `eased` (`BlendMode::Eased`) makes it t * t >> 8 and the
 /// same from the other end.
 pub fn pulse(time: u32, half_pulse: u32, eased: bool) -> (bool, u32) {
     let mut t = time & half_pulse.wrapping_sub(1);
@@ -588,6 +612,15 @@ mod tests {
         assert_eq!(pulse(0x180, 0x100, false), (true, 0x80));
         assert_eq!(pulse(0x80, 0x100, false), (false, 0x80));
         assert_eq!(pulse(0x80, 0x100, true).1, 0x71); // 0x80 -> 0x40 -> 0xBF -> 0x8E -> 0x71
+    }
+
+    #[test]
+    fn blend_modes_come_from_the_settings_word() {
+        assert_eq!(BlendMode::of_setting(0), BlendMode::Off);
+        assert_eq!(BlendMode::of_setting(2), BlendMode::Eased);
+        assert_eq!(BlendMode::of_setting(1), BlendMode::Linear);
+        assert_eq!(BlendMode::of_setting(3), BlendMode::Linear);
+        assert_eq!(BlendMode::of_setting(u32::MAX), BlendMode::Linear);
     }
 
     #[test]

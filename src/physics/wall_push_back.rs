@@ -6,7 +6,7 @@
 //! Refuses what `place_sound_e1` refuses (what was written is put back).
 
 use crate::errors::Refused;
-use crate::math::x87::{compare_80, length_80};
+use crate::math::x87::{compare_80, length_80, status_equal};
 use crate::physics::car_store::Car;
 use crate::physics::contact_force::contact_force;
 use crate::physics::flow::{ZERO_BITS as ZERO, negated_velocity};
@@ -20,7 +20,7 @@ pub fn steps(c: &ContactInputs<'_>, car: &mut Car) -> Result<(), Refused> {
     {
         let mut scratch = c.frame.scratch_mut();
         scratch.work_vector = negated_velocity(car);
-        if compare_80(length_80(scratch.work_vector), ZERO) & 0x4000 != 0 {
+        if status_equal(compare_80(length_80(scratch.work_vector), ZERO)) {
             scratch.work_vector = [0.0f32.to_bits(); 3];
         }
         normalise_work_vector(c.numbers, &mut scratch);

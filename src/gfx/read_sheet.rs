@@ -41,8 +41,8 @@ fn read_rows(stream: &mut Stream, gfx: &crate::gfx::owner::Gfx) -> Result<bool, 
         pictures.decoder.pixels.get(),
         |pixels| -> Result<(), BadInput> {
             for _ in 0..height {
-                let mut column = 0u32;
-                loop {
+                // A line of no bytes still takes one turn.
+                for column in 0..line_bytes.max(1) {
                     if run == 0 {
                         byte = read_stream_byte(stream)?.value();
                         run = 1;
@@ -56,10 +56,6 @@ fn read_rows(stream: &mut Stream, gfx: &crate::gfx::owner::Gfx) -> Result<bool, 
                         to = to.wrapping_add(1);
                     }
                     run = run.wrapping_sub(1);
-                    column = column.wrapping_add(1);
-                    if column >= line_bytes {
-                        break;
-                    }
                 }
                 to = to.wrapping_add(gap as usize);
             }

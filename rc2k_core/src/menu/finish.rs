@@ -2,6 +2,7 @@
 //! first player done with the section), the race's set-up from that player, the steps of the finish
 //! and the front end's set-up again, a key taken at the end.
 
+use super::modes::EventMode;
 use crate::Invalid;
 
 /// The variables.
@@ -146,14 +147,14 @@ fn take_key<F: Finish>(e: &mut F) -> Result<(), F::Error> {
     e.step(TakeKey)
 }
 
-/// `menu::championship_finish`: the leader looked for (in event mode 0x13 in group 0); found,
+/// `menu::championship_finish`: the leader looked for (in the A8 championship, group 0); found,
 /// `RaceState.settings.a8_game` and `RaceState.results.finished` 1 and the finish is its; else the
 /// first player done with the section's (none: only the key). The leader's flag is 0 again before
 /// the front end's set-up.
 pub fn championship_finish<F: Finish>(e: &mut F) -> Result<(), F::Error> {
     e.set(Var::On, 0);
     e.set(Var::Kept, 0);
-    let group_b = e.get(Var::EventMode) == 0x13;
+    let group_b = e.get(Var::EventMode) == EventMode::A8.word();
     match e.find_leader(group_b)? {
         Some(n) => {
             if n >= 4 {
@@ -238,7 +239,7 @@ mod tests {
     fn finishes() {
         let mut log = Log {
             leader: Some(2),
-            mode: 0x13,
+            mode: EventMode::A8.word(),
             ..Log::default()
         };
         championship_finish(&mut log).unwrap();

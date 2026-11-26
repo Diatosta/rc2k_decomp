@@ -126,8 +126,8 @@ pub fn decode_8bit<E>(
     // The pixel a run repeats, and how much of the run is left.
     let (mut pixel, mut run) = (0u32, 0u32);
     for _ in 0..layout.height {
-        let mut column = 0u32;
-        loop {
+        // A line of no bytes still takes one turn.
+        for column in 0..layout.line_bytes.max(1) {
             if run == 0 {
                 let mut byte = next()?;
                 run = 1;
@@ -142,10 +142,6 @@ pub fn decode_8bit<E>(
                 to = to.wrapping_add(4);
             }
             run = run.wrapping_sub(1);
-            column = column.wrapping_add(1);
-            if column >= layout.line_bytes {
-                break;
-            }
         }
         to = to.wrapping_add(layout.row_gap);
     }
@@ -171,11 +167,10 @@ pub(crate) fn decode_planes<E>(
     let (mut byte, mut run) = (0u8, 0i32);
     for _ in 0..layout.height {
         to = to.wrapping_add(layout.planes);
-        let mut plane = 0u32;
-        loop {
+        // A picture of no planes, or a line of no bytes, still takes one turn.
+        for _ in 0..layout.planes.max(1) {
             to = to.wrapping_sub(1);
-            let mut column = 0u32;
-            loop {
+            for column in 0..layout.line_bytes.max(1) {
                 run = run.wrapping_sub(1);
                 if run <= 0 {
                     byte = next()?;
@@ -188,14 +183,6 @@ pub(crate) fn decode_planes<E>(
                 if column < layout.width {
                     put(to.wrapping_add(column.wrapping_mul(4)), byte);
                 }
-                column = column.wrapping_add(1);
-                if column >= layout.line_bytes {
-                    break;
-                }
-            }
-            plane = plane.wrapping_add(1);
-            if plane >= layout.planes {
-                break;
             }
         }
         // A slip kept: a run going on into the next row repeats 0.

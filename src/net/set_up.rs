@@ -9,6 +9,8 @@ pub fn set_up(net: &Net, strings: &crate::strings::owner::Strings) {
     if notice_kind(strings) == 2 && net.setup().vals().most_players as i32 > 4 {
         net.setup().vals_mut().most_players = 4;
     }
-    vars.event
-        .set(crate::platform::sync::create_event(false, false));
+    vars.event.set(crate::platform::sync::create_event(
+        crate::platform::sync::EventReset::Auto,
+        crate::platform::sync::EventStart::Clear,
+    ));
 }

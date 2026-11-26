@@ -21,6 +21,7 @@ use crate::errors::Refused;
 use crate::math::x87::compare_80;
 use crate::math::x87::int_hypot;
 use crate::math::x87::length_80;
+use crate::math::x87::status_equal;
 use crate::math::x87_float::to_int;
 use crate::math::x87_float::{X, int, st};
 use crate::memory::plain_floats::FloatRow;
@@ -180,7 +181,7 @@ pub fn steps(
     // Pushed back against the motion, level.
     let mut scratch = c.frame.scratch_mut();
     scratch.work_vector = negated_velocity(car);
-    if compare_80(length_80(scratch.work_vector), ZERO) & 0x4000 != 0 {
+    if status_equal(compare_80(length_80(scratch.work_vector), ZERO)) {
         scratch.work_vector = [0.0f32.to_bits(); 3];
     }
     scratch.work_vector[1] = 0;

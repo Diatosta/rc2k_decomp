@@ -210,7 +210,7 @@ fn aged(
         if life < t {
             return Ok(true);
         }
-        ground && x87::compare_status(en.place[1], en.ground_y) == 0x100
+        ground && x87::compare_status(en.place[1], en.ground_y) == x87::C0
     })
 }
 
@@ -635,7 +635,7 @@ fn boxed_kind(
     if !outside && x87::compare_status(en.place[1], ring.work.borrow().top) == 0 {
         return Ok(true);
     }
-    Ok(x87::compare_status(en.place[1], en.ground_y) == 0x100)
+    Ok(x87::compare_status(en.place[1], en.ground_y) == x87::C0)
 }
 
 pub(super) fn run_ring(

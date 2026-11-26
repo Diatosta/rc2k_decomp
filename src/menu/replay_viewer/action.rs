@@ -16,7 +16,7 @@
 //! - 0x14: another replay (not for the last race's): the stage is tidied, the loading screen
 //!   shows (`menu::replay_slot_loop`), the old replay is closed and the new one opened (or chosen
 //!   again) and loaded; if none is chosen the old one is reloaded if open, else the viewer is
-//!   left (`list_leave` 1).
+//!   left (`list_leave` set).
 //! - 0x15: saved back (a saved slot below 100, else as 0x16).
 //! - 0x16: saved as a slot chosen (`choose_save_slot`, `race::save_viewed_replay`).
 //! - 0x17: a picture of the next frame (`snapshot_asked` 1).
@@ -293,7 +293,7 @@ fn another_replay(race: &'static Race, o: Owners<'static>) -> Result<(), Refused
             if shared.replay_file().replay_open {
                 return crate::menu::replay_viewer::load_stage::viewer_load_stage(race, o);
             }
-            o.menus.list.write().list_leave = 1;
+            o.menus.list.write().list_leave = true;
             return Ok(());
         }
         shared.replay_file_mut().viewer_slot = slot;

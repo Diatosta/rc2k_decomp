@@ -28,7 +28,7 @@ use std::sync::Mutex;
 // ---- what a backend gives and takes ----
 
 pub use crate::platform::pad_backend::{
-    Backend, DeviceInfo, Effect, Kind, with_backend as backend,
+    Backend, DeviceInfo, Effect, EffectRun, Kind, with_backend as backend,
 };
 
 const KINDS: [Kind; 11] = [
@@ -702,7 +702,7 @@ pub fn create_effect(
         )
     });
     let id = id_of(at);
-    backend(|b| b.effect(device, id, &e, false, false));
+    backend(|b| b.effect(device, id, &e, EffectRun::Stopped));
     Ok(at)
 }
 
@@ -719,7 +719,7 @@ fn change_effect(this: u32, f: impl FnOnce(&mut EffectObject) -> bool) -> i32 {
     });
     match now {
         Some((device, effect, start, playing)) => {
-            backend(|b| b.effect(device, id, &effect, start, playing));
+            backend(|b| b.effect(device, id, &effect, EffectRun::of(start, playing)));
             DI_OK
         }
         None => DIERR_INVALIDPARAM,

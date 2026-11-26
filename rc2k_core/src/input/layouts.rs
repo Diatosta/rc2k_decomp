@@ -16,6 +16,8 @@ use crate::Invalid;
 pub const FILE_LEN: usize = 0x400;
 const LAYOUTS_AT: usize = 0x30;
 const LAYOUT_LEN: usize = 0x14;
+/// The file's layout mode in which Alt (or AltGr) with a shift key switches the layout.
+const SWITCHING_MODE: u8 = 2;
 /// The kind whose picked layout gets three key names patched.
 const PATCHED_KIND: u8 = 0x0C;
 /// (offset in the key names' table, string id) of the patched entries.
@@ -116,8 +118,8 @@ pub enum Picked {
 /// What the file gives.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct File {
-    /// The layout mode (2: Alt with a shift key switches the layout).
-    pub mode: u8,
+    /// Alt (or AltGr) with a shift key switches the layout (the file's layout mode 2).
+    pub switches_layouts: bool,
     pub layouts: [Layout; 2],
     pub picked: Picked,
     /// The 0x400 bytes after the kind 0x0C patch (kept by the caller: a later, shorter file
@@ -180,7 +182,7 @@ fn layout(file: &[u8; FILE_LEN], places: Option<Places>) -> Layout {
 /// 0x0C file whose picked layout has no key names table in the file to patch.
 pub fn parse(file: &[u8; FILE_LEN]) -> Result<File, Invalid> {
     let kind = file[8];
-    let mode = file[0xA];
+    let switches_layouts = file[0xA] == SWITCHING_MODE;
     let pick = file[0xB] as usize;
     let listed = pick < 2;
     let mut bytes = *file;
@@ -198,7 +200,7 @@ pub fn parse(file: &[u8; FILE_LEN]) -> Result<File, Invalid> {
     }
     let listed_layout = |n| layout(&bytes, places(&bytes, n, true));
     Ok(File {
-        mode,
+        switches_layouts,
         layouts: [listed_layout(0), listed_layout(1)],
         picked: if listed {
             Picked::Listed(pick)
@@ -241,7 +243,7 @@ mod tests {
     #[test]
     fn tables_are_the_files_tails() {
         let f = parse(&file(1, 2, 1)).unwrap();
-        assert_eq!(f.mode, 2);
+        assert!(f.switches_layouts);
         assert_eq!(f.picked, Picked::Listed(1));
         let first = f.layouts[0].tables().unwrap();
         assert_eq!(first.plain.unwrap().byte(0), Some(1));

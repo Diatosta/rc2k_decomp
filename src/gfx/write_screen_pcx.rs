@@ -6,7 +6,7 @@
 //! value, whose upper half the conversion gets as it was, and pixels of other sizes are not
 //! read (the last value is used). Refuses what `open_stream` refuses.
 
-use crate::errors::Refused;
+use crate::errors::{BadInput, Refused};
 use crate::files::search::DIRECTORY;
 use crate::files::stream::with_stream;
 use crate::files::write_stream_block::write_stream_all;
@@ -115,8 +115,10 @@ fn picture(
     let mut carried: u32 = 0x80;
     let mut rgb = Vec::new();
     let width = gfx.drawing.draw_surface.width.get();
-    let mut y = 0u32;
-    loop {
+    if rows.count() == 0 {
+        return Err(BadInput("a surface without rows").into());
+    }
+    for y in 0..rows.count() {
         let format =
             crate::gfx::pixel_format::layout(system, gfx, gfx.drawing.draw_surface.format.get())?;
         // The row's pixels (none for other sizes).
@@ -149,10 +151,6 @@ fn picture(
         let w = width as usize;
         for x in 0..w {
             rgb.extend_from_slice(&[planes[x], planes[w + x], planes[2 * w + x]]);
-        }
-        y += 1;
-        if y == rows.count() {
-            break;
         }
     }
     Ok(Some(rc2k_core::gfx::png_write::encode_rgb(

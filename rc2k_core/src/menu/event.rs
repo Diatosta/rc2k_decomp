@@ -13,9 +13,6 @@ pub fn empty_result_slot(k: usize) -> u32 {
     if k == 6 || k == 13 { 0 } else { u32::MAX }
 }
 
-/// The event mode that keeps the players' setups (`menu::begin_event`).
-pub const KEEPS_SETUP: u32 = 3;
-
 /// Which stage the stage screens' map shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MapStage {

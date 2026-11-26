@@ -13,6 +13,9 @@ use crate::hud::layout_common::{
 use crate::hud::owner::Hud;
 use crate::hud::pen::Pen;
 use crate::race::owner_frame::Frame;
+use rc2k_core::hud::pieces::{
+    CAR_INFO, DRIVER_INFO, MAP_AREA, PACE_NOTES, PROGRESS_BAR, REV_COUNTER, has,
+};
 
 /// The HUD of two players side by side.
 pub(super) fn layout_1(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Refused> {
@@ -20,18 +23,18 @@ pub(super) fn layout_1(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Ref
     let panel = *frame.panel.borrow();
     let [f1, f2] = [panel.hud_flags[0], panel.hud_flags[1]];
     begin_dials(hud);
-    if f1 & 0x10 != 0 {
+    if has(f1, MAP_AREA) {
         dials::disc(frame, hud, pen, &dials::DISC_1A)?;
     }
     hud.block.texture = texture::DIAL_SECOND;
-    if f2 & 0x10 != 0 {
+    if has(f2, MAP_AREA) {
         dials::disc(frame, hud, pen, &dials::DISC_1B)?;
     }
     keep(hud, Keep::Middle);
     black_divider(frame, hud, pen, [0x18F, 0, 0x191, 0x258])?;
     // The one progress bar runs over the whole width of the screen, as one player's does.
     keep(hud, Keep::Bar);
-    if f1 & 0x40 != 0 {
+    if has(f1, PROGRESS_BAR) {
         draw_stage_bars::draw_stage_bars(frame, hud, pen, 0)?;
     }
     keep_layout(hud);
@@ -42,35 +45,35 @@ pub(super) fn layout_1(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Ref
     icons::icons(frame, hud, pen, &icons::LAYOUT_1)?;
     keep_layout(hud);
     white_opaque(hud, texture::NEEDLES_AND_DIGITS);
-    if f1 & 0x20 != 0 {
+    if has(f1, CAR_INFO) {
         scaled(frame, hud, pen, 0x49, 7, 0x223)?;
         let gear = gear_rect(hud, panel.view_a.gear);
         scaled(frame, hud, pen, gear, 0xD, 0x22A)?;
     }
-    if f2 & 0x20 != 0 {
+    if has(f2, CAR_INFO) {
         scaled(frame, hud, pen, 0x49, 0x198, 0x223)?;
         let gear = gear_rect(hud, panel.view_b.gear);
         scaled(frame, hud, pen, gear, 0x19E, 0x22A)?;
     }
     let p = needle_sign(hud, panel.start_values[0]);
-    if f1 & 1 != 0 {
+    if has(f1, REV_COUNTER) {
         scaled(frame, hud, pen, p, 0x19, 0x1DE)?;
     }
     hud.block.texture = texture::SPRITES;
-    if f1 & 0x10 != 0 {
+    if has(f1, MAP_AREA) {
         dials::map_cars(frame, hud, pen, &dials::DISC_1A, 0)?;
         scaled(frame, hud, pen, 0x5F, 0x116, 0x1DE)?;
     }
     let p = needle_sign(hud, panel.start_values[1]);
-    if f2 & 1 != 0 {
+    if has(f2, REV_COUNTER) {
         scaled(frame, hud, pen, p, 0x1AA, 0x1DE)?;
     }
     hud.block.texture = texture::SPRITES;
-    if f2 & 0x10 != 0 {
+    if has(f2, MAP_AREA) {
         dials::map_cars(frame, hud, pen, &dials::DISC_1B, 1)?;
         scaled(frame, hud, pen, 0x5F, 0x2A7, 0x1DE)?;
     }
-    if f1 & 0x40 != 0 {
+    if has(f1, PROGRESS_BAR) {
         keep(hud, Keep::BarMarker);
         draw_markers::draw_markers(frame, hud, pen, draw_markers::MARKER_ROWS_1)?;
         keep_layout(hud);
@@ -78,25 +81,25 @@ pub(super) fn layout_1(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Ref
     hud.block.quad.colour = 0xFFFF_FFFF;
     // Each player's signs lie across the middle of their own half, whole.
     keep(hud, Keep::PartMiddle);
-    if f1 & 0x80 != 0 {
+    if has(f1, PACE_NOTES) {
         draw_signs::draw_signs(frame, hud, pen, &draw_signs::LAYOUT_1A)?;
     }
-    if f2 & 0x80 != 0 {
+    if has(f2, PACE_NOTES) {
         draw_signs::draw_signs(frame, hud, pen, &draw_signs::LAYOUT_1B)?;
     }
     keep_layout(hud);
     hud.block.texture = texture::NEEDLES_AND_DIGITS;
-    if f1 & 1 != 0 {
+    if has(f1, REV_COUNTER) {
         dials::needle(frame, hud, pen, &dials::NEEDLE_1A)?;
     }
-    if f2 & 1 != 0 {
+    if has(f2, REV_COUNTER) {
         dials::needle(frame, hud, pen, &dials::NEEDLE_1B)?;
     }
     for (flags, field, xs) in [
         (f1, panel.view_a.speed, [0x43, 0x57, 0x6B]),
         (f2, panel.view_b.speed, [0x1D4, 0x1E8, 0x1FC]),
     ] {
-        if flags & 0x20 != 0 {
+        if has(flags, CAR_INFO) {
             leading_time(frame, hud, pen, field, xs, 0x245)?;
         }
     }
@@ -107,7 +110,7 @@ pub(super) fn layout_1(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Ref
         ([hud.block.times[0], hud.block.times[1]], 2u32),
         ([hud.block.times[3], hud.block.times[4]], 0x11),
     ] {
-        if f1 & 0x40 != 0 && panel.view_a.back != 0xFFFF_FFFF {
+        if has(f1, PROGRESS_BAR) && panel.view_a.back != 0xFFFF_FFFF {
             for (time, xs) in [(times[0], left), (times[1], right)] {
                 let t = time;
                 clock_panel(frame, hud, pen, t, xs, y)?;
@@ -136,7 +139,7 @@ pub(super) fn layout_1(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Ref
         ),
     ];
     for (flags, field, last, mark, sprites, time, xs) in laps {
-        if flags & 2 == 0 {
+        if !has(flags, DRIVER_INFO) {
             continue;
         }
         let v = field;

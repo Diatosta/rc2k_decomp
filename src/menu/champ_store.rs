@@ -4,6 +4,7 @@
 //! borrow lasting one statement.
 
 use crate::memory::session::GameThread;
+use rc2k_core::menu::modes::EventMode;
 use std::cell::{RefCell, RefMut};
 
 /// The rows the results and standings pages show.
@@ -57,8 +58,8 @@ pub struct ChampValues {
     pub shown_stage: ShownStage,
     /// The stage pages' record switches.
     pub switches: RecordSwitches,
-    /// The event's mode: 2, 3 or 0x13.
-    pub event_mode: u32,
+    /// The event's mode.
+    pub event_mode: EventMode,
     /// 1 while the standings summary is taken (`menu::set_up_front_end`): the race's rivals
     /// dword (`RACE_STATE.settings.rivals`, `RACE_VARS.rivals`) copies it, 1 meaning the summary.
     pub summary: u32,
@@ -96,7 +97,7 @@ impl ChampView {
                 records_set: 0x1,
                 records_alt: 0x1,
             },
-            event_mode: 0x2,
+            event_mode: EventMode::Championship,
             summary: 0,
             stage_mode: 0x1,
             reset_times: 0x0,

@@ -25,7 +25,7 @@ pub struct ListValues {
     /// The answer the list leaves.
     pub list_answer: u8,
     /// The list is being left.
-    pub list_leave: u8,
+    pub list_leave: bool,
     /// The clock of the last key.
     pub key_clock: u32,
     /// The clock of the frame being drawn.
@@ -43,7 +43,7 @@ impl ListState {
             last_key: 0,
             key_taken: 0,
             list_answer: 0,
-            list_leave: 0,
+            list_leave: false,
             key_clock: 0,
             frame_clock: 0,
             move_clock: 0,

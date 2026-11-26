@@ -13,6 +13,7 @@ use crate::menu::standings::Which;
 use crate::records::stages_store::RecordRef;
 use rc2k_core::menu::flow::{self, Picture, Var};
 use rc2k_core::menu::leaving::Switch;
+use rc2k_core::menu::modes::{ClassMode, EventMode};
 
 pub struct Game<'a> {
     /// The menus' owner.
@@ -102,9 +103,9 @@ impl PlainField {
             PlainField::StartSection => flow.start_section,
             PlainField::StartSectionA8 => flow.start_section_a8,
             PlainField::Event(word) => word.get(&menus.screens.event),
-            PlainField::ClassMode => menus.screens.state.read().menus.class_mode,
+            PlainField::ClassMode => menus.screens.state.read().menus.class_mode.word(),
             PlainField::ReviewKind => menus.screens.state.read().menus.review_kind,
-            PlainField::ChampMode => menus.play.champ_view.read().event_mode,
+            PlainField::ChampMode => menus.play.champ_view.read().event_mode.word(),
             PlainField::ChampResetTimes => menus.play.champ_view.read().reset_times,
             PlainField::ChampServices => menus.play.champ_view.read().services,
             PlainField::SpeechChannel => menus.options.read().menu_voices_volume,
@@ -114,7 +115,12 @@ impl PlainField {
         }
     }
 
-    fn set(self, menus: &Menus, value: u32, data: &crate::game_data::owner::GameData) {
+    fn set(
+        self,
+        menus: &Menus,
+        value: u32,
+        data: &crate::game_data::owner::GameData,
+    ) -> Result<(), BadInput> {
         match self {
             PlainField::Cheats => data.cheats.write().cheats = value,
             PlainField::Answer => menus.tables.pages.write().yes_no_answer = value,
@@ -122,9 +128,13 @@ impl PlainField {
             PlainField::StartSection => menus.screens.flow.write().start_section = value,
             PlainField::StartSectionA8 => menus.screens.flow.write().start_section_a8 = value,
             PlainField::Event(word) => word.set(&menus.screens.event, value),
-            PlainField::ClassMode => menus.screens.state.write().menus.class_mode = value,
+            PlainField::ClassMode => {
+                menus.screens.state.write().menus.class_mode = ClassMode::from_word(value)?;
+            }
             PlainField::ReviewKind => menus.screens.state.write().menus.review_kind = value,
-            PlainField::ChampMode => menus.play.champ_view.write().event_mode = value,
+            PlainField::ChampMode => {
+                menus.play.champ_view.write().event_mode = EventMode::from_word(value)?;
+            }
             PlainField::ChampResetTimes => menus.play.champ_view.write().reset_times = value,
             PlainField::ChampServices => menus.play.champ_view.write().services = value,
             PlainField::SpeechChannel => menus.options.write().menu_voices_volume = value,
@@ -132,6 +142,7 @@ impl PlainField {
             PlainField::ClearedBefore(k) => menus.play.results.write().players[k].before = value,
             PlainField::ClearedTotal(k) => menus.play.results.write().players[k].total = value,
         }
+        Ok(())
     }
 }
 
@@ -237,7 +248,10 @@ impl flow::Game for Game<'_> {
                     .result_mut(k)
                     .result = value;
             }
-            Place::Plain(field) => field.set(self.menus, value, self.owners.data),
+            Place::Plain(field) => {
+                self.fault
+                    .ok(field.set(self.menus, value, self.owners.data));
+            }
             Place::Player(n, field) => crate::menu::standings::player(&self.owners.data.slots, n)
                 .update(|q| *field.of(q) = value),
             Place::Refused(why) => {
@@ -628,7 +642,7 @@ mod tests {
         let kept = menus.play.results.read().players;
         for k in 0..8u32 {
             match place(Var::Cleared(k)) {
-                Place::Plain(field) => field.set(menus, 0x100 + k, data),
+                Place::Plain(field) => field.set(menus, 0x100 + k, data).unwrap(),
                 _ => panic!("cleared figure {k} is not a plain field"),
             }
         }

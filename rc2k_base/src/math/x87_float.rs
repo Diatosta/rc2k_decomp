@@ -500,18 +500,47 @@ pub fn from_f80(v: [u8; 10]) -> X {
     }
 }
 
-/// `fcom` / `fcomp`: the status word's C3, C2 and C0 (0x4000, 0x400, 0x100) for `x`
-/// against `y`: `x` above none, below C0, equal C3, no number all three.
+/// The x87 status word's condition bit C0: after a compare, the first operand is below the
+/// second (or one is no number).
+pub const C0: u16 = 0x0100;
+/// The condition bit C1 (not set by a compare).
+const C1: u16 = 0x0200;
+/// The condition bit C2: after a compare, one of the operands is no number.
+pub const C2: u16 = 0x0400;
+/// The condition bit C3: after a compare, the operands are equal (or one is no number).
+pub const C3: u16 = 0x4000;
+/// C0, C1 and C2 together: the part of a compare's status that tells below, above or no number
+/// (equal sets only C3, which this mask leaves out).
+pub const C0_TO_C2: u16 = C0 | C1 | C2;
+
+/// Whether a compare's status says the first operand is below the second, or one is no number.
+pub const fn status_below(status: u16) -> bool {
+    status & C0 != 0
+}
+
+/// Whether a compare's status says the operands are equal, or one is no number.
+pub const fn status_equal(status: u16) -> bool {
+    status & C3 != 0
+}
+
+/// Whether a compare's status says the first operand is above the second (no condition bit
+/// set that a number can set).
+pub const fn status_above(status: u16) -> bool {
+    status & (C0 | C3) == 0
+}
+
+/// `fcom` / `fcomp`: the status word's C3, C2 and C0 for `x` against `y`: `x` above none,
+/// below C0, equal C3, no number all three.
 pub fn compare(x: X, y: X) -> u16 {
     let (x, y) = (x.0, y.0);
     if x.is_nan() || y.is_nan() {
-        0x4500
+        C3 | C2 | C0
     } else if x > y {
         0
     } else if x < y {
-        0x0100
+        C0
     } else {
-        0x4000
+        C3
     }
 }
 

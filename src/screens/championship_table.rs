@@ -5,6 +5,7 @@
 use crate::errors::{FatalError, Refused};
 use crate::screens::game_screen::{HeldText, held_name};
 use crate::text::draw_text::Canvas;
+use rc2k_core::menu::modes::EventMode;
 use rc2k_core::saves::rankings::HistoryEntry;
 
 const NOT_FOUND: FatalError = FatalError {
@@ -72,7 +73,7 @@ pub fn draw_championship_table(
             HeldText,
         >::new(canvas, o),
         first,
-        menus.play.champ_view.read().event_mode == 0x13,
+        menus.play.champ_view.read().event_mode == EventMode::A8,
         &rows,
     )
 }

@@ -76,7 +76,7 @@ fn pace(effects: &Effects, wheel: &MarkRecord) -> Result<Pace, Refused> {
             k2,
             least,
         );
-        let under = status & 0x700 == 0x100;
+        let under = status & x87::C0_TO_C2 == x87::C0;
         Pace {
             grown,
             strength: Some((kept, under)),
@@ -132,7 +132,7 @@ fn emit_particle_1(
             return Ok(());
         }
         let one = effects.setup.floats.one;
-        if x87::compare_status(kept, one) != 0x100 {
+        if x87::compare_status(kept, one) != x87::C0 {
             ring.work.borrow_mut().whole = one.to_bits();
         }
         let strength: u32 = ring.work.borrow().whole;

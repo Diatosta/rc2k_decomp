@@ -130,7 +130,12 @@ fn start_line(
         return Ok(Shift::Done);
     };
     let (rb, rc) = (ratio(tables, gear)?, ratio(tables, lower)?);
-    if mul_div_status(over, rb, rc, gear_figures.shift_ratio_figure) & 0x100 == 0 {
+    if !x87::status_below(mul_div_status(
+        over,
+        rb,
+        rc,
+        gear_figures.shift_ratio_figure,
+    )) {
         return Ok(Shift::Done);
     }
     let point = if shifts::down_point_clutch(car.brake) {

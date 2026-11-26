@@ -23,10 +23,10 @@ pub(super) fn set_wheel_weights(
     let high = numbers.five.get();
     let k = numbers.quarter.get();
     let mut share = x87::loaded(contact.borrow().wheel_share).to_bits();
-    if compare_full(share, one) & 0x100 != 0 {
+    if x87::status_below(compare_full(share, one)) {
         share = x87::loaded(one).to_bits();
     }
-    if compare_full(share, high) & 0x100 == 0 {
+    if !x87::status_below(compare_full(share, high)) {
         share = x87::loaded(high).to_bits();
     }
     let f = weight_force(share, one, k, tables.gravity, tables.weight);

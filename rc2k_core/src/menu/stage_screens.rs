@@ -1,9 +1,7 @@
 //! The stage screens' choices: the speeches, the welcome picture and the items that pick a page.
 
+use super::modes::EventMode;
 use crate::Invalid;
-
-/// The event mode in the championship.
-pub const CHAMPIONSHIP: u32 = 2;
 
 /// The event type of the time trial.
 pub(crate) const TIME_TRIAL: u32 = 3;
@@ -16,8 +14,8 @@ pub(crate) const STAGE_SPEECHES: u32 = 0x40;
 pub(crate) const LAST_SECTION: u32 = 0x20;
 
 /// The speeches play in the championship only.
-pub fn championship(mode: u32) -> bool {
-    mode == CHAMPIONSHIP
+pub fn championship(mode: EventMode) -> bool {
+    mode == EventMode::Championship
 }
 
 /// `menu::play_stage_speech`: the speech entry for the record's speech number (`entry`
@@ -42,7 +40,10 @@ pub fn small_section(section: u32) -> Result<u32, Invalid> {
 
 /// `menu::play_rally_speech`: in the championship the section whose speech plays (held
 /// to the table), elsewhere none (and the section not looked at).
-pub fn rally_speech(mode: u32, section: impl FnOnce() -> u32) -> Result<Option<u32>, Invalid> {
+pub fn rally_speech(
+    mode: EventMode,
+    section: impl FnOnce() -> u32,
+) -> Result<Option<u32>, Invalid> {
     if championship(mode) {
         small_section(section()).map(Some)
     } else {
@@ -60,7 +61,7 @@ pub enum Welcome {
 }
 
 /// `menu::load_welcome_picture`: the table by the event mode.
-pub fn welcome(mode: u32) -> Welcome {
+pub fn welcome(mode: EventMode) -> Welcome {
     if championship(mode) {
         Welcome::Championship
     } else {
@@ -92,11 +93,14 @@ mod tests {
         assert_eq!(stage_speech(3, |n| 0x100 + n), Ok(0x103));
         assert!(stage_speech(0x40, |_| unreachable!()).is_err());
         assert!(stage_speech(1, |_| 0).is_err());
-        assert_eq!(rally_speech(2, || 0x20), Ok(Some(0x20)));
-        assert!(rally_speech(2, || 0x21).is_err());
-        assert_eq!(rally_speech(0x13, || unreachable!()), Ok(None));
-        assert_eq!(welcome(2), Welcome::Championship);
-        assert_eq!(welcome(0x13), Welcome::Other);
+        assert_eq!(
+            rally_speech(EventMode::Championship, || 0x20),
+            Ok(Some(0x20))
+        );
+        assert!(rally_speech(EventMode::Championship, || 0x21).is_err());
+        assert_eq!(rally_speech(EventMode::A8, || unreachable!()), Ok(None));
+        assert_eq!(welcome(EventMode::Championship), Welcome::Championship);
+        assert_eq!(welcome(EventMode::A8), Welcome::Other);
         assert!(time_trial_details(3) && !time_trial_details(4));
         assert!(simulation_unlocked(1) && !simulation_unlocked(2));
     }

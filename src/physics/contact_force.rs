@@ -18,7 +18,7 @@
 
 use crate::math::cell_x87::PlainX87;
 use crate::math::matrix3::{extended, rounded_value};
-use crate::math::x87::{compare_80, neg_rounded};
+use crate::math::x87::{compare_80, neg_rounded, status_above, status_equal};
 use crate::math::x87_float::compare;
 use crate::math::x87_float::int;
 use crate::math::x87_float::{X, f80, ld, st};
@@ -87,11 +87,11 @@ pub(super) fn contact_force(
     let slide_limit_held = crate::math::x87::loaded(slide_limit).to_bits();
     // The slide against the motion, held to the limit's length.
     let mut slide = negate(side_speed);
-    if compare_80(length(slide), ZERO) & 0x4000 != 0 {
+    if status_equal(compare_80(length(slide), ZERO)) {
         slide = [0; 3];
     }
     let (slide_length, status) = slide_length(slide, slide_limit_held);
-    if status & 0x4100 == 0 {
+    if status_above(status) {
         slide = scale_slide_to_limit(slide_limit_held, slide, slide_length).0;
     }
     // The sum into the record.

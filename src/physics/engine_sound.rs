@@ -25,6 +25,7 @@ use crate::physics::gear_change_sound::gear_change_sound;
 use crate::race::numbers_store::Numbers;
 use crate::race::owner_shared::RaceShared;
 use crate::scene::matrix::Matrix;
+use rc2k_core::hud::pieces::{METRIC_UNITS, has};
 use rc2k_core::physics::engine::ease_revs;
 use rc2k_core::physics::x87::hold_low;
 
@@ -42,7 +43,7 @@ fn run_at(car: &mut Car, numbers: &Numbers) {
         .st(car.local_velocity.ld(2) * numbers.two_and_a_quarter.ld());
     let speed = car.engine_speed_scaled.ld();
     let flags = car.option_bits;
-    let scaled = if flags & 0x100 != 0 {
+    let scaled = if has(flags, METRIC_UNITS) {
         speed * numbers.kilometres_in_mile.ld()
     } else {
         speed

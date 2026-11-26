@@ -14,6 +14,7 @@ use crate::screens::game_screen::GameScreen;
 use crate::screens::game_screen::{Held, HeldText};
 use crate::system::owner::System;
 use crate::text::draw_text::Canvas;
+use rc2k_core::menu::modes::EventMode;
 use rc2k_core::screens::best_scores::{Row, Rows};
 
 /// The page's entry of one of the page title lists (`page_titles_a`, 12 entries, or
@@ -279,11 +280,14 @@ fn champ_records(menus: &Menus, system: &System) -> Result<RecordTable, BadInput
     )
 }
 
+/// The stage group whose times are in the second table of stage times.
+const ALT_TABLE_GROUP: u32 = 1;
+
 fn champ_table<'t>(
     menus: &Menus,
     tables: &'t crate::saves::best_times::BestTables,
 ) -> &'t StageTable {
-    if menus.screens.event.read().stage.group == 1 {
+    if menus.screens.event.read().stage.group == ALT_TABLE_GROUP {
         &tables.stage_times_alt
     } else {
         &tables.time_trial_times
@@ -474,7 +478,7 @@ pub fn draw_record_heading(
             return Err(BadInput("a section past the record table").into());
         }
         let first = record_at(menus, system, 0)?;
-        let id = if menus.play.champ_view.read().event_mode == 0x13 {
+        let id = if menus.play.champ_view.read().event_mode == EventMode::A8 {
             crate::screens::stage_panel::section_title(
                 &menus.lists,
                 menus.screens.event.read().section,
@@ -558,7 +562,7 @@ pub(super) fn draw_scores_with_heading(
     let menus = o.menus;
     t.at.need(&o.saves.best_tables, "no best scores table")?;
     // The logic is in `rc2k_core::screens::best_scores::scores_heading`, `heading`.
-    let section = (menus.play.champ_view.read().event_mode == 0x13)
+    let section = (menus.play.champ_view.read().event_mode == EventMode::A8)
         .then(|| {
             crate::screens::stage_panel::section_title(
                 &menus.lists,

@@ -187,7 +187,7 @@ fn probe_points(
         work.probe_height[i] = d;
         if b < 4 {
             scratch.set(x87::loaded(car.crash_matrix.at(5)).to_bits());
-            if x87::compare_status(scratch.get(), ZERO) & 0x100 != 0 {
+            if x87::status_below(x87::compare_status(scratch.get(), ZERO)) {
                 scratch.set(x87::loaded(ZERO).to_bits());
             }
             work.probe_height[i] = x87::int_times_to_int(d as i32, scratch.get()) as u32;

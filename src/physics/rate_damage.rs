@@ -108,7 +108,7 @@ fn chance(scratch: &mut f32, clock: u32, chance_scale: f32, figure: f32, turn: u
 
 /// `a` is below `b` or unordered.
 fn less(a: impl Flt, b: impl Flt) -> bool {
-    compare_full(a, b) & 0x100 != 0
+    x87::status_below(compare_full(a, b))
 }
 
 /// A figure held between the gauge's low end and the grade's high end.
@@ -254,7 +254,7 @@ pub fn rate_damage(car: &mut Car, d: &mut DamageModel) {
     c.gear_wear[1] = 0.0;
     let mut bits = 0u32;
     for (n, wear) in c.gear_wear.iter().enumerate() {
-        if compare_full(wear, d.gauge_top) & 0x4000 != 0 {
+        if x87::status_equal(compare_full(wear, d.gauge_top)) {
             bits |= 1 << n;
         }
     }

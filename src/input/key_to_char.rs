@@ -47,7 +47,7 @@ fn typed(input: &Input, key_word: u32) -> Result<u32, BadInput> {
     }
     let mut layouts = input.layouts();
     let switched = keyboard::switch(
-        layouts.mode(),
+        layouts.switches_layouts(),
         down(ALT),
         down(ALT_GR),
         down(LEFT_SHIFT),
@@ -57,7 +57,7 @@ fn typed(input: &Input, key_word: u32) -> Result<u32, BadInput> {
         Switch::First => Current::File(0),
         Switch::Second => Current::File(1),
     });
-    let own_layout = layouts.mode() == 2;
+    let own_layout = layouts.switches_layouts();
     let which = match switched {
         Some(layout) => layout,
         None if own_layout => Current::File(0),

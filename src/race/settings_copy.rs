@@ -16,6 +16,10 @@ use crate::owners::Owners;
 use crate::physics::car_store::Car;
 use crate::race::owner::Race;
 use crate::race::state_store::RaceCar;
+use rc2k_core::hud::pieces::{
+    CAR_INFO, DRIVER_INFO, MAP_AREA, MESSAGE_DISPLAY, METRIC_UNITS, PACE_NOTES, PROGRESS_BAR,
+    REAR_MIRROR, REV_COUNTER,
+};
 #[cfg(test)]
 mod old_machine;
 
@@ -714,15 +718,15 @@ pub fn player_hud_bits(p: &crate::game_data::player::Player) -> u32 {
         return p.hud_bits as u32;
     }
     [
-        (p.map_area, 0x10),
-        (p.rear_mirror, 0x8),
-        (p.rev_counter, 0x1),
-        (p.message_display, 0x4),
-        (p.driver_info, 0x2),
-        (p.metric_units, 0x100),
-        (p.progress_bar, 0x40),
-        (p.car_info, 0x20),
-        (p.pace_notes, 0x80),
+        (p.map_area, MAP_AREA),
+        (p.rear_mirror, REAR_MIRROR),
+        (p.rev_counter, REV_COUNTER),
+        (p.message_display, MESSAGE_DISPLAY),
+        (p.driver_info, DRIVER_INFO),
+        (p.metric_units, METRIC_UNITS),
+        (p.progress_bar, PROGRESS_BAR),
+        (p.car_info, CAR_INFO),
+        (p.pace_notes, PACE_NOTES),
     ]
     .into_iter()
     .filter(|&(setting, _)| setting != 0)
@@ -731,15 +735,15 @@ pub fn player_hud_bits(p: &crate::game_data::player::Player) -> u32 {
 
 /// The head-up display's option bits: the settings word and the bit it sets.
 const OPTION_BITS: [(SettingWord, u32); 9] = [
-    (|r| &mut r.map_area, 0x10),
-    (|r| &mut r.rear_mirror, 0x8),
-    (|r| &mut r.rev_counter, 0x1),
-    (|r| &mut r.message_display, 0x4),
-    (|r| &mut r.driver_info, 0x2),
-    (|r| &mut r.metric_units, 0x100),
-    (|r| &mut r.progress_bar, 0x40),
-    (|r| &mut r.car_info, 0x20),
-    (|r| &mut r.pace_notes, 0x80),
+    (|r| &mut r.map_area, MAP_AREA),
+    (|r| &mut r.rear_mirror, REAR_MIRROR),
+    (|r| &mut r.rev_counter, REV_COUNTER),
+    (|r| &mut r.message_display, MESSAGE_DISPLAY),
+    (|r| &mut r.driver_info, DRIVER_INFO),
+    (|r| &mut r.metric_units, METRIC_UNITS),
+    (|r| &mut r.progress_bar, PROGRESS_BAR),
+    (|r| &mut r.car_info, CAR_INFO),
+    (|r| &mut r.pace_notes, PACE_NOTES),
 ];
 
 #[cfg(test)]

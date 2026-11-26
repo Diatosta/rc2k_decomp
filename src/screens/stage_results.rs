@@ -68,7 +68,7 @@ fn rows_of(table: &StageTable, stage: usize) -> Result<usize, BadInput> {
 /// switches, the record's name), the record's value into `Buffers.text.stage_result_value`, the
 /// stage line (string 0x481 .. in `Buffers.text.stage_heading`), then up to ten rows of name,
 /// result and rank with the car's and flag's sprites: in seal mode
-/// (`MenuState.menus.caption_choice` 1) the row's seal code (`strings::format_seal_code`) one
+/// (`MenuState.menus.caption_choice` on) the row's seal code (`strings::format_seal_code`) one
 /// character at a time; else its time (fixed pitch), the first kept in
 /// `MenuState.menus.first_row_time` and the others' gap to it (string 0x579 and the time); after
 /// the rows (ten, or fewer when the list ends) the fastest line (string 0x1A2; from the stage record found again by
@@ -198,7 +198,7 @@ pub fn draw_stage_results(o: Owners<'static>, canvas: &mut dyn Canvas) -> Result
     };
     let drawn = stage_results(
         &mut crate::screens::game_screen::GameScreen::<_, _, HeldText>::new(canvas, o),
-        menus.screens.state.read().menus.caption_choice == 1,
+        menus.screens.state.read().menus.caption_choice,
         crate::strings::append_time::show_hours(o.strings),
         &rows,
         &mut seal_code,

@@ -18,6 +18,7 @@ use crate::game_data::players_store::PlayerSlots;
 use crate::memory::plain_buffer::PlainBuffer;
 use crate::menu::owner::Menus;
 use crate::saves::write_savegame_slot::FILE_LEN;
+use rc2k_core::menu::modes::{ClassMode, EventMode};
 
 /// The seven variables at the start, in the order they are saved.
 #[derive(Clone, Copy)]
@@ -47,12 +48,14 @@ impl HeadWord<'_> {
             Head::StageInSection => m.screens.event.read().stage_in_section,
             Head::Section => m.screens.event.read().section,
             Head::EventKind => m.screens.event.read().event_kind,
-            Head::EventMode => m.play.champ_view.read().event_mode,
-            Head::ClassMode => m.screens.state.read().menus.class_mode,
+            Head::EventMode => m.play.champ_view.read().event_mode.word(),
+            Head::ClassMode => m.screens.state.read().menus.class_mode.word(),
         }
     }
 
-    pub fn set(&self, value: u32) {
+    /// Puts a word read from a file into the variable. Refused: an event or class mode that is
+    /// none of the known ones.
+    pub fn set(&self, value: u32) -> Result<(), BadInput> {
         let m = self.menus;
         match self.which {
             Head::PlayerCount => m.screens.event.write().player_count = value,
@@ -60,9 +63,12 @@ impl HeadWord<'_> {
             Head::StageInSection => m.screens.event.write().stage_in_section = value,
             Head::Section => m.screens.event.write().section = value,
             Head::EventKind => m.screens.event.write().event_kind = value,
-            Head::EventMode => m.play.champ_view.write().event_mode = value,
-            Head::ClassMode => m.screens.state.write().menus.class_mode = value,
+            Head::EventMode => m.play.champ_view.write().event_mode = EventMode::from_word(value)?,
+            Head::ClassMode => {
+                m.screens.state.write().menus.class_mode = ClassMode::from_word(value)?;
+            }
         }
+        Ok(())
     }
 }
 
@@ -224,7 +230,12 @@ mod tests {
         ];
         // A varied state: head values, cars, names, driver records.
         for (n, d) in head(menus).into_iter().enumerate() {
-            d.set(0x11 * (n as u32 + 1));
+            d.set(match d.which {
+                Head::EventMode => EventMode::A8.word(),
+                Head::ClassMode => ClassMode::A8.word(),
+                _ => 0x11 * (n as u32 + 1),
+            })
+            .unwrap();
         }
         for (n, car) in data.slots.records.iter().enumerate() {
             let mut bytes = car.get().to_le_bytes();
@@ -251,7 +262,8 @@ mod tests {
         for d in head(menus) {
             d.set(u32::from_le_bytes(
                 first[cursor..cursor + 4].try_into().unwrap(),
-            ));
+            ))
+            .unwrap();
             cursor += 4;
         }
         for (n, car) in data.slots.records.iter().enumerate() {
@@ -276,7 +288,7 @@ mod tests {
 
         buffer.write_at(0, &file_before, "the file").unwrap();
         for (d, v) in head(menus).into_iter().zip(heads_before) {
-            d.set(v);
+            d.set(v).unwrap();
         }
         for (car, before) in data.slots.records.iter().zip(players_before) {
             car.set(before);
@@ -289,7 +301,7 @@ mod tests {
         menus.screens.flow.write().start_section_a8 = start_before[1];
 
         assert!(second == first, "the saved game changed through a load");
-        assert_eq!((first.len(), sum), (29_276, 13_361_182_919_990_968_310));
+        assert_eq!((first.len(), sum), (29_276, 7_227_219_340_362_638_413));
     }
 
     fn records_to_vec(data: &crate::game_data::owner::GameData) -> Vec<u8> {

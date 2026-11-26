@@ -60,7 +60,7 @@ pub(super) fn draw_pong_box(
         buffer.write()[n].v = w;
     }
     corners(pong, fl, &v);
-    if x87::compare_status(fl.tables.borrow().corners[0][2], pong.rules.near) == 0x100 {
+    if x87::compare_status(fl.tables.borrow().corners[0][2], pong.rules.near) == x87::C0 {
         return;
     }
     projected(scene.scratch.front_end_polygon(), buffer, fl);

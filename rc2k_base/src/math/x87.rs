@@ -14,6 +14,7 @@ fn out(x: bh::X) -> f32 {
 
 mod load;
 mod run;
+pub use bh::{C0, C0_TO_C2, status_above, status_below, status_equal};
 pub use load::*;
 pub use run::*;
 
@@ -659,12 +660,12 @@ pub fn round_float(a: impl Flt) -> f32 {
     out(bh::ld(a).rint())
 }
 
-/// `a` compared with `b`: the status word's C0 .. C2 (0x700), so 0x100 when `a` is less,
-/// 0x500 when either is no number, 0 otherwise (equal sets only C3, which is masked off).
+/// `a` compared with `b`: the status word's C0 .. C2, so `C0` when `a` is less, `C0 | C2` when
+/// either is no number, 0 otherwise (equal sets only C3, which is masked off).
 pub fn compare_status(a: impl Flt, b: impl Flt) -> u16 {
     let a = a.value();
     let b = b.value();
-    bh::compare(bh::ld(a), bh::ld(b)) & 0x700
+    bh::compare(bh::ld(a), bh::ld(b)) & C0_TO_C2
 }
 
 /// x0 + ((1 / (c - a)) (b - a)) (x2 - x0), where the long edge is at b.
@@ -727,13 +728,13 @@ pub fn int_length3(a: i32, b: i32, c: i32) -> i32 {
     bh::to_int((a * a + (b * b + c * c)).sqrt())
 }
 
-/// x1² + y1² against x0² + y0², the status word's C0 .. C2: 0x100 when the first is the
+/// x1² + y1² against x0² + y0², the status word's C0 .. C2: `C0` when the first is the
 /// smaller, 0 otherwise.
 pub fn compare_squares(x0: i32, y0: i32, x1: i32, y1: i32) -> u16 {
     let (x0, y0, x1, y1) = (bh::int(x0), bh::int(y0), bh::int(x1), bh::int(y1));
     let old = x0 * x0 + y0 * y0;
     let new = x1 * x1 + y1 * y1;
-    if new < old { 0x100 } else { 0 }
+    if new < old { C0 } else { 0 }
 }
 
 /// `a - b`, kept as an 80-bit value.
@@ -784,7 +785,7 @@ pub fn sub_compare(a: impl Flt, b: impl Flt, negate: bool, c: impl Flt) -> u16 {
     if negate {
         d = -d;
     }
-    bh::compare(d, bh::ld(c)) & 0x700
+    bh::compare(d, bh::ld(c)) & C0_TO_C2
 }
 
 /// (r m + c) ((a - b) s + e) k with `v` [m, c, a, b, s, e, k], the factors unrounded.
@@ -1650,10 +1651,10 @@ pub fn clip_lerp3_floats(m: f32, fc: f32, fs: f32, pairs: [[f32; 2]; 3]) -> [f32
 
 /// The x87's C0 after comparing `a` with `b`: `a` below `b` or unordered.
 pub fn c0(a: impl Flt, b: impl Flt) -> bool {
-    compare_full(a.bits(), b.bits()) & 0x100 != 0
+    status_below(compare_full(a.bits(), b.bits()))
 }
 
 /// The x87's C3 after comparing `a` with `b`: `a` equal to `b` or unordered.
 pub fn c3(a: impl Flt, b: impl Flt) -> bool {
-    compare_full(a.bits(), b.bits()) & 0x4000 != 0
+    status_equal(compare_full(a.bits(), b.bits()))
 }

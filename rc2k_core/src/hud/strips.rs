@@ -180,10 +180,10 @@ pub fn quad_inputs(left: u32, width: u32, sizes: &[u32; 4], rows: u32) -> Vec<(u
     out
 }
 
-/// The tail's quads (drawn by `hud::draw_view_strips` too): shown with the strips' bit 0x40 and
+/// The tail's quads (drawn by `hud::draw_view_strips` too): shown with the progress bar's piece and
 /// `RaceVars.split` (the players) 0.
 pub fn tail_shown(shown: u32, players: u32) -> bool {
-    shown & 0x40 != 0 && players == 0
+    super::pieces::has(shown, super::pieces::PROGRESS_BAR) && players == 0
 }
 
 /// The tail's two quads: (the virtual top, height, left, width), the texture rows.

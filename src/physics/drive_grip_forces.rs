@@ -46,7 +46,7 @@ fn steer_index(car: &Car) -> u32 {
 
 /// `a b` is below `c`, or one of them is not a number (the compare's C0).
 fn product_below(a: u32, b: u32, c: u32) -> bool {
-    mul_status(a, b, c) & 0x100 != 0
+    x87::status_below(mul_status(a, b, c))
 }
 
 pub fn drive_grip_forces(

@@ -321,8 +321,8 @@ fn values(frames: u32, format: u32) -> u32 {
     }
 }
 
-/// Whether every loop `prepare` would run has a count (a countdown loop with a count of 0 would
-/// run 2^32 steps).
+/// Whether every loop `prepare` would run has a count (the original's countdown loop with a count
+/// of 0 would have run 2^32 steps: that is refused).
 fn counts_sound(v: &Shape, mode: u32) -> bool {
     if v.scale != 0x40 && values(v.frames, v.format) == 0 {
         return false;
@@ -372,8 +372,7 @@ pub fn prepare(v: &mut Shape, mode: u32, data: &mut dyn SampleData) -> Result<()
     if v.scale != 0x40 {
         let scale = v.scale as i32;
         let count = values(v.frames, v.format);
-        let mut n = 0u32;
-        loop {
+        for n in 0..count {
             if v.format & EIGHT_BITS != 0 {
                 let s = ((get(data, n)? as i32 - 0x80).wrapping_mul(scale) >> 6).clamp(-0x80, 0x7F);
                 put(data, n, (s + 0x80) as u8)?;
@@ -381,10 +380,6 @@ pub fn prepare(v: &mut Shape, mode: u32, data: &mut dyn SampleData) -> Result<()
                 let at = n.wrapping_mul(2);
                 let s = (word(data, at)?.wrapping_mul(scale) >> 6).clamp(-0x8000, 0x7FFF);
                 put_word(data, at, s)?;
-            }
-            n = n.wrapping_add(1);
-            if n == count {
-                break;
             }
         }
     }
@@ -442,14 +437,9 @@ pub fn prepare(v: &mut Shape, mode: u32, data: &mut dyn SampleData) -> Result<()
     }
     if mode & EIGHT_BITS != 0 && v.format & EIGHT_BITS == 0 && v.length >= 8 {
         let count = values(v.frames, v.format);
-        let mut n = 0u32;
-        loop {
+        for n in 0..count {
             let high = get(data, n.wrapping_mul(2).wrapping_add(1))?;
             put(data, n, high.wrapping_add(0x80))?;
-            n = n.wrapping_add(1);
-            if n == count {
-                break;
-            }
         }
         v.format = (v.format & 0xFFFF_FF0F) | EIGHT_BITS;
         v.length >>= 1;

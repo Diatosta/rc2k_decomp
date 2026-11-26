@@ -113,7 +113,7 @@ pub fn move_slot(c: &SlotInputs<'_>, s: &mut RaceSlot, number: usize) -> Result<
     for cell in &mut s.spin {
         *cell = negated(mul(*cell, half));
     }
-    if abs_compare(s.motion[1], c.numbers.one) & 0x100 != 0 {
+    if x87::status_below(abs_compare(s.motion[1], c.numbers.one)) {
         copy_held_matrix(&c.work.borrow().part_matrix_flat[..12], &mut s.matrix);
         let n = s.part % 20;
         if (n.wrapping_sub(5) as i32) >= 0 && (n.wrapping_sub(9) as i32) < 0 {

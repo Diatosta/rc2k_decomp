@@ -35,7 +35,7 @@ fn count(
     Ok({
         let n = ((record.flags >> 6) << 2) as i32;
         let (size, k) = (record.size, setup.floats.thirty_second);
-        let under = x87::times_compare(size, k, setup.floats.one) & 0x700 == 0x100;
+        let under = x87::times_compare(size, k, setup.floats.one) & x87::C0_TO_C2 == x87::C0;
         let count = if under {
             bh::to_int(bh::ld(size) * bh::ld(k) * bh::int(n))
         } else {

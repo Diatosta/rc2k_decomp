@@ -26,7 +26,8 @@ use crate::owners::Owners;
 use crate::saves::gather_savegame::{CAR_LEN, RECORDS_LEN, cars, head};
 use crate::saves::read_savegame_slot::read_savegame_slot_in;
 use crate::saves::write_savegame_slot::SLOTS;
-use rc2k_core::saves::savegame::{A8_MODE, CORRUPT, Resume, resume};
+use rc2k_core::menu::modes::EventMode;
+use rc2k_core::saves::savegame::{CORRUPT, Resume, resume};
 
 /// Where the saved game starts in the file: what `gather_savegame` wrote.
 const PAYLOAD_OFFSET: usize = 0x30;
@@ -97,7 +98,7 @@ fn load_and_run(o: Owners<'static>) -> Result<(), Refused> {
     }
     menus.screens.event.write().continuing_save = 1u32;
     crate::menu::link_player_names::link_player_names(data)?;
-    if menus.play.champ_view.read().event_mode == A8_MODE {
+    if menus.play.champ_view.read().event_mode == EventMode::A8 {
         crate::menu::run_a8_championship::run_a8_championship_in(o)?;
     } else {
         crate::menu::run_championship::run_championship_in(o)?;
@@ -116,7 +117,7 @@ fn restore(o: Owners<'static>) -> Result<Resume, Refused> {
     let mut cursor = PAYLOAD_OFFSET;
     for at in head(menus) {
         let word = file.read_at(cursor, 4, "the savegame's head")?;
-        at.set(u32::from_le_bytes([word[0], word[1], word[2], word[3]]));
+        at.set(u32::from_le_bytes([word[0], word[1], word[2], word[3]]))?;
         cursor += 4;
     }
     if saves.savegame_preview.use_savegame_keys.get() == 0 {

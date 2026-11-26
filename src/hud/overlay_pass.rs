@@ -56,7 +56,8 @@ pub fn overlay_pass(
     if race.shared.view().views == 2 {
         for n in 0..2 {
             if race.frame.cars.car(n)?.view_covered.get() != 0 {
-                let value = race.frame.panel.borrow().hud_flags[n] & 0x40;
+                let value =
+                    race.frame.panel.borrow().hud_flags[n] & rc2k_core::hud::pieces::PROGRESS_BAR;
                 race.frame.panel.borrow_mut().hud_flags[n] = value;
                 race.frame.panel.borrow_mut().lights[n].width = 0;
             }

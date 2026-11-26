@@ -7,12 +7,13 @@ use crate::errors::{BadInput, Refused};
 use crate::menu::owner::Screens;
 use crate::menu::standings::*;
 use crate::saves::best_times::BestTables;
+use rc2k_core::menu::modes::ClassMode;
 
 pub fn copy_standings_summary(screens: &Screens, tables: &BestTables) -> Result<(), Refused> {
     if !tables.summary.is_taken() {
         return Err(BadInput("no standings summary").into());
     }
-    let grouped = screens.state.read().menus.class_mode == 2;
+    let grouped = screens.state.read().menus.class_mode == ClassMode::Championship;
     let Some(rows) = rc2k_core::saves::rankings::summary_rows(&walked_entries_a(tables)?, grouped)
     else {
         return Err(BadInput("standings table A runs out").into());

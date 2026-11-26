@@ -1,6 +1,7 @@
 //! SDL's events under the game: closing the window sets the quit switch, and the keys and
 //! buttons the menus know become the game's pending key.
 
+use crate::input::menu_pad::{PadContext, PadEdge};
 use crate::platform::event::{Event, JoystickId, PadButton, StickAxis, scancode};
 use crate::platform::ffi::sdl;
 use crate::program_log::log;
@@ -360,7 +361,9 @@ fn pad_button(
     }
     let in_race = driving;
     let now = u64::from(crate::platform::os::ticks());
-    if let Some(action) = lock_menu_pad().button(button, down, in_race, now) {
+    if let Some(action) =
+        lock_menu_pad().button(button, PadEdge::of(down), PadContext::of(in_race), now)
+    {
         menu_action(input, action);
     }
 }
@@ -409,7 +412,7 @@ fn joystick_in_menus(
                 2 if !given_up(MenuControl::Back) => PadButton::East,
                 _ => return,
             };
-            lock_menu_pad().button(button, down, in_race, now)
+            lock_menu_pad().button(button, PadEdge::of(down), PadContext::of(in_race), now)
         }
     };
     if let Some(action) = action {
@@ -530,7 +533,9 @@ fn bound_menu_controls(
         if down && matches!(button, B::South | B::East) {
             input.note_pad_press(false);
         }
-        if let Some(action) = lock_menu_pad().button(button, down, in_race, now) {
+        if let Some(action) =
+            lock_menu_pad().button(button, PadEdge::of(down), PadContext::of(in_race), now)
+        {
             menu_action(input, action);
         }
     }

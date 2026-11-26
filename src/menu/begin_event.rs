@@ -12,7 +12,7 @@ use crate::errors::Refused;
 use crate::game_data::owner::GameData;
 use crate::game_data::player::PLAYERS;
 use crate::menu::owner::{Play, Screens};
-use rc2k_core::menu::event::KEEPS_SETUP;
+use rc2k_core::menu::modes::EventMode;
 use rc2k_core::menu::player::Player;
 
 pub fn begin_event(data: &GameData, play: &Play, screens: &Screens) -> Result<(), Refused> {
@@ -29,7 +29,7 @@ pub fn begin_event(data: &GameData, play: &Play, screens: &Screens) -> Result<()
         let p = crate::menu::standings::player(&data.slots, n);
         p.update(Player::begin);
         crate::service::repair_parts::repair_car_of(&data.slots, n)?;
-        if play.champ_view.read().event_mode != KEEPS_SETUP {
+        if play.champ_view.read().event_mode != EventMode::TimeTrial {
             p.update(Player::default_setup);
         }
     }

@@ -4,6 +4,7 @@
 
 use super::flow::{Call, CarList, Game, Var};
 use super::leaving::Switch;
+use super::modes::EventMode;
 use crate::Invalid;
 
 /// Players 2 and 3's times in the time trial (3 597 928 and 3 602 000 ms).
@@ -428,7 +429,7 @@ pub fn time_trial_one<G: Game>(e: &mut G) -> Result<(), G::Error> {
     e.set(Var::EventMode, 0x14);
     e.set(Var::EventType, 3);
     e.set_flag(Switch::EventLeft, false);
-    e.set(Var::Mode, 3);
+    e.set(Var::Mode, EventMode::TimeTrial.word());
     e.run(Call::BeginEvent)?;
     if !choose_cars(e, 1, true, &[])? {
         return Ok(());
@@ -475,7 +476,7 @@ pub fn time_trial_one<G: Game>(e: &mut G) -> Result<(), G::Error> {
 /// The time trial's start for two to four players: event mode 3, the event begun, the players'
 /// `hud_bits` cleared, player 1's units.
 fn time_trial_start<G: Game>(e: &mut G) -> Result<(), G::Error> {
-    e.set(Var::Mode, 3);
+    e.set(Var::Mode, EventMode::TimeTrial.word());
     e.run(Call::BeginEvent)?;
     e.run(Call::ClearHudBits)?;
     e.run(Call::TakePlayer1Units)

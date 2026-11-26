@@ -34,6 +34,9 @@ pub enum Work {
 /// A time of 0x36EE8A: not timed (string 0x4FB in place of 0x4FA).
 pub const NOT_TIMED: u32 = 0x36EE8A;
 
+/// The rows a results or standings page shows.
+pub const PAGE_ROWS: u32 = 10;
+
 /// The heading.
 #[derive(Clone, Copy, Debug)]
 pub enum Heading {
@@ -79,7 +82,7 @@ pub fn results_page<S: Screen<Font = Font, Work = Work>>(
     s.string(Font::Name, 0x485, 0xFA, 0xDC)?;
     s.string(Font::Name, 0x47F, 0x1F4, 0xDC)?;
     s.keep(Work::Row, first_row);
-    s.keep(Work::RowEnd, first_row.wrapping_add(10));
+    s.keep(Work::RowEnd, first_row.wrapping_add(PAGE_ROWS));
     let mut y = 0xF0i32;
     for (n, r) in rows.iter().enumerate() {
         let (place, name, time_font) = if r.player {
@@ -190,7 +193,7 @@ pub fn class_rows(
             ));
         }
         place = place.wrapping_add(1);
-        if place == first.wrapping_add(10) {
+        if place == first.wrapping_add(PAGE_ROWS) {
             return Ok(out);
         }
     }
@@ -262,7 +265,7 @@ pub fn championship_standings<S: Screen<Font = Font, Work = Work>>(
         s.sprite(first_round + n, 0x196 + 0x36 * n as i32, 0x8C)?;
     }
     s.keep(Work::Row, first_row);
-    s.keep(Work::RowEnd, first_row.wrapping_add(10));
+    s.keep(Work::RowEnd, first_row.wrapping_add(PAGE_ROWS));
     let mut y = 0xF0i32;
     for (n, r) in rows.iter().enumerate() {
         let (place, font) = if r.player {

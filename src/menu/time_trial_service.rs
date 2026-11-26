@@ -35,8 +35,8 @@ pub(super) fn time_trial_service_unshown(
     crate::menu::standings::counted_players(&menus.screens, &data.slots)?;
     event.write().service.minutes = passes::TIME_TRIAL_MINUTES;
     event.write().event_goes_on = 1;
-    let mut current = 0;
-    loop {
+    let player_count = event.read().player_count;
+    for current in 0..player_count {
         event.write().current_player = current;
         data.service.repair_time.set(0);
         { crate::menu::driver_stats::driver_stats(screens, data) }?;
@@ -49,10 +49,6 @@ pub(super) fn time_trial_service_unshown(
         }
         if passes::is_out(player(&data.slots, serviced).get().entry) {
             return Err(BadInput("a launched time trial's car is out at the inspection").into());
-        }
-        current += 1;
-        if current == event.read().player_count {
-            break;
         }
     }
     event.write().service.due = 0;
@@ -69,9 +65,9 @@ pub fn time_trial_service(menus: &Menus, entry: &Entry) -> Result<(), Refused> {
     crate::menu::standings::counted_players(&menus.screens, &data.slots)?;
     event.write().service.minutes = passes::TIME_TRIAL_MINUTES;
     event.write().event_goes_on = 1;
-    let mut current = 0;
+    let player_count = event.read().player_count;
     'all: {
-        loop {
+        for current in 0..player_count {
             event.write().current_player = current;
             { crate::menu::inspection_screen::inspection_screen(entry.owners) }?;
             crate::system::pause::pause(entry.owners, passes::SCREEN_PAUSE);
@@ -102,10 +98,6 @@ pub fn time_trial_service(menus: &Menus, entry: &Entry) -> Result<(), Refused> {
                     let mut values = event.write();
                     values.event_out = values.event_out.wrapping_add(1);
                 }
-            }
-            current += 1;
-            if current == event.read().player_count {
-                break;
             }
         }
         if !passes::goes_on(event.read().event_out, event.read().player_count) {

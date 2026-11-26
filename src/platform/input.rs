@@ -29,7 +29,7 @@
 
 use crate::platform::ffi::sdl_input::{self, Gamepad, Haptic, Joystick};
 use crate::platform::pad_backend::{
-    Backend, DeviceInfo, Effect, Kind, ProfileKind, Reading, set_backend,
+    Backend, DeviceInfo, Effect, EffectRun, Kind, ProfileKind, Reading, set_backend,
 };
 use crate::program_log::log;
 use sdl3_sys::everything::*;
@@ -388,7 +388,7 @@ impl SdlBackend {
             known.sort_by_key(|(id, _)| *id);
             self.gain(n, gain);
             for (effect_id, (effect, running)) in known {
-                self.effect(n, effect_id, &effect, running, running);
+                self.effect(n, effect_id, &effect, EffectRun::of(running, running));
             }
             return;
         }
@@ -772,19 +772,18 @@ impl Backend for SdlBackend {
         r
     }
 
-    fn effect(&mut self, device: usize, id: u32, effect: &Effect, start: bool, playing: bool) {
+    fn effect(&mut self, device: usize, id: u32, effect: &Effect, run: EffectRun) {
         let Some(d) = self.devices.get_mut(device) else {
             return;
         };
-        d.known.insert(id, (effect.clone(), start || playing));
+        d.known
+            .insert(id, (effect.clone(), run != EffectRun::Stopped));
         if let Some(rumble) = d.rumble.as_mut() {
             let since = rumble.effects.get(&id).and_then(|(_, since)| *since);
-            let since = if start {
-                Some(std::time::Instant::now())
-            } else if playing {
-                since
-            } else {
-                None
+            let since = match run {
+                EffectRun::Restarted => Some(std::time::Instant::now()),
+                EffectRun::Playing => since,
+                EffectRun::Stopped => None,
             };
             rumble.effects.insert(id, (effect.clone(), since));
             rumble.set_at = Some(std::time::Instant::now());
@@ -833,10 +832,10 @@ impl Backend for SdlBackend {
                 }
             },
         };
-        if start {
-            haptic.run_effect(sdl_id, 1);
-        } else if !playing {
-            haptic.stop_effect(sdl_id);
+        match run {
+            EffectRun::Restarted => haptic.run_effect(sdl_id, 1),
+            EffectRun::Stopped => haptic.stop_effect(sdl_id),
+            EffectRun::Playing => {}
         }
     }
 

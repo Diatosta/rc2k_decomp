@@ -10,6 +10,7 @@
 use crate::logfile::log_float::log_float;
 use crate::math::cell_x87::PlainX87;
 use crate::math::matrix3::rounded_value;
+use crate::math::x87::status_below;
 use crate::math::x87_float::compare;
 use crate::physics::car_store::Car;
 use crate::physics::figures::{SPIN_LIMIT, VELOCITY_LIMIT};
@@ -21,11 +22,11 @@ use std::cmp::Ordering;
 /// The value at `v` held to +-`limit` (a float's bits).
 fn hold(v: &mut f32, limit: u32) {
     let limit = crate::math::x87_float::ld(limit);
-    if compare(v.ld(), limit) & 0x100 == 0 {
+    if !status_below(compare(v.ld(), limit)) {
         v.st(limit);
     }
     let negated = -limit;
-    if compare(v.ld(), negated) & 0x100 != 0 {
+    if status_below(compare(v.ld(), negated)) {
         v.st(negated);
     }
 }

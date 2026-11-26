@@ -110,9 +110,28 @@ pub fn thread_id() -> u32 {
 
 // ---- events ----
 
+/// How an event is cleared once a waiter has been let through.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum EventReset {
+    /// The first waiter through clears it.
+    Auto,
+    /// It stays set until cleared by hand.
+    Manual,
+}
+
+/// Whether a new event starts set.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum EventStart {
+    Clear,
+    Set,
+}
+
 /// An event (`CreateEventA` with no name): its handle.
-pub fn create_event(manual: bool, set: bool) -> u32 {
-    add(Object::new(State::Event { manual, set }))
+pub fn create_event(reset: EventReset, start: EventStart) -> u32 {
+    add(Object::new(State::Event {
+        manual: reset == EventReset::Manual,
+        set: start == EventStart::Set,
+    }))
 }
 
 /// The event set and its waiters woken (`SetEvent`); false if `handle` is no event.
@@ -281,12 +300,12 @@ mod tests {
 
     #[test]
     fn events_wake_and_reset() {
-        let auto = create_event(false, false);
+        let auto = create_event(EventReset::Auto, EventStart::Clear);
         assert_eq!(wait(auto, 10), WAIT_TIMEOUT);
         assert!(set_event(auto));
         assert_eq!(wait(auto, 0), WAIT_OBJECT_0);
         assert_eq!(wait(auto, 0), WAIT_TIMEOUT, "an auto-reset event clears");
-        let manual = create_event(true, true);
+        let manual = create_event(EventReset::Manual, EventStart::Set);
         assert_eq!(wait(manual, 0), WAIT_OBJECT_0);
         assert_eq!(wait(manual, 0), WAIT_OBJECT_0);
         let h = spawn("test", new_thread_id(), move || {

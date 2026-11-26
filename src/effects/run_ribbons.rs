@@ -95,7 +95,7 @@ fn streak(
     if life < t {
         return Ok(true);
     }
-    if x87::compare_status(before.place[1], before.ground_y) == 0x100 {
+    if x87::compare_status(before.place[1], before.ground_y) == x87::C0 {
         return Ok(true);
     }
     if before.place[0].to_bits() == 0 {

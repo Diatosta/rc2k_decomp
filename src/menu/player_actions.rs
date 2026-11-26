@@ -108,7 +108,7 @@ pub(super) fn toggle_caption_choice(
     screens: &Screens,
     text_buffers: &crate::screens::text_buffers_store::TextBuffers,
 ) -> Result<(), BadInput> {
-    let choice = steps::flip(screens.state.read().menus.caption_choice);
+    let choice = !screens.state.read().menus.caption_choice;
     screens.state.write().menus.caption_choice = choice;
     let caption = rc2k_core::screens::page_values::stage_options_caption(choice);
     let mut text = Vec::new();

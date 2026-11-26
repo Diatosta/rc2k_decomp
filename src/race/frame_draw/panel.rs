@@ -686,10 +686,8 @@ pub fn panel_marks(race: &Race) -> Result<(), BadInput> {
             let mut panel = frame.panel.borrow_mut();
             let shown = marks_of_view_mut(&mut panel, view);
             shown.base = m.base;
-            if count != 0 {
-                for k in 0..m.shown {
-                    shown.marks[k as usize] = m.marks[k as usize];
-                }
+            for k in 0..m.shown as usize {
+                shown.marks[k] = m.marks[k];
             }
         }
     }

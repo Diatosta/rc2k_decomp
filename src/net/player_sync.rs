@@ -37,9 +37,8 @@ pub fn sync(
         >= 0
     {
         net.lobby().vals_mut().sync_clock = now;
-        // Counted up with `jb` at the end: at least one turn.
-        let mut n = 0;
-        loop {
+        // A lobby with no players still sends to the first.
+        for n in 0..net.race_slot.players().max(1) {
             if !net.vars.synced(n as usize)? {
                 let id = net.vars.player_block(n)?.id.get();
                 let call = Message::Call {
@@ -52,21 +51,12 @@ pub fn sync(
                     .write_at(0, &call, "the send buffer")?;
                 crate::net::dplay_send::dplay_send(&net.link, id, &call);
             }
-            n += 1;
-            if n >= net.race_slot.players() {
-                break;
-            }
         }
     }
     // Every listed player answered (a lobby with none still looks at the first).
     let mut all_answered = true;
-    let mut n = 0u32;
-    loop {
+    for n in 0..net.race_slot.players().max(1) {
         all_answered &= net.vars.synced(n as usize)?;
-        n += 1;
-        if n >= net.race_slot.players() {
-            break;
-        }
     }
     Ok(all_answered)
 }

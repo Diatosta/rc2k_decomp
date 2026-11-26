@@ -17,6 +17,7 @@ use crate::screens::stage_panel::{
 };
 use crate::system::owner::System;
 use crate::text::draw_text::Canvas;
+use rc2k_core::menu::modes::EventMode;
 
 // ---- game data ----
 
@@ -53,7 +54,7 @@ pub(super) fn event_title(
     let table = system.records().stage_tables().championship();
     let section: u32 = event.read().section;
     let first = find_record_in(&system.records().stage_tables(), table, 0, section)?;
-    if champ.read().event_mode == 0x13 {
+    if champ.read().event_mode == EventMode::A8 {
         section_title(lists, section)
     } else {
         Ok(first.record(&system.records().stage_tables())?.name())

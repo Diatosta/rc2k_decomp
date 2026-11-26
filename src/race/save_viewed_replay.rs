@@ -185,8 +185,7 @@ fn save_file(
         Format::Old { .. } => (rc2k_core::race::replay::MOST_BLOCKS, 0x3840 / 4),
     };
     let blocks = shared.replay_file().index.block_count.min(most);
-    let mut block = 0u32;
-    loop {
+    for block in 0..blocks {
         let from_file = race.viewer_buffers().from_file;
         handle::seek(
             from_file,
@@ -238,10 +237,6 @@ fn save_file(
             .replay_view()
             .file_offset
             .set(next_offset(replay.replay_view().file_offset.get(), written));
-        block += 1;
-        if block == blocks {
-            break;
-        }
     }
     let file = shared.replay_file();
     let index = &file.index;

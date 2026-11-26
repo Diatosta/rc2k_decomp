@@ -20,7 +20,7 @@
 //! or a move the items are marked again and a highlight that cannot be chosen
 //! (`menu::replay_viewer::list_item_unusable`) moved on the way it went, else back, else to item 6 (or 0x13 when
 //! item 6 is marked); the menu sound asked (`viewer_sound`) played (`sound::play_menu_sound`);
-//! `list_leave` 1 ends it. At the end the replay closed (`race::close_viewed_replay`), the front
+//! `list_leave` set ends it. At the end the replay closed (`race::close_viewed_replay`), the front
 //! end back (`tidy_stage`), `viewer_stopped` and `hold_car_revs` 0.
 //!
 //! A replay named when the program was started (`launched_replay`) is viewed as mode 2's, its
@@ -285,7 +285,7 @@ fn view(race: &'static Race, o: Owners<'static>, start: Start) -> Result<Viewed,
     let list = &o.race.replay.replay_view().viewer_list;
     race.shared.replay_file_mut().viewer_sound = 0;
     list_state.write().list_answer = 1;
-    list_state.write().list_leave = 0;
+    list_state.write().list_leave = false;
     let now = session.key_clock.ticks.get();
     list_state.write().move_clock = now;
     list_state.write().key_clock = now;
@@ -370,7 +370,7 @@ fn view(race: &'static Race, o: Owners<'static>, start: Start) -> Result<Viewed,
             &o.system.session.picture_clock,
             sound,
         );
-        if list_state.read().list_leave == 1 {
+        if list_state.read().list_leave {
             return Ok(Viewed::Left);
         }
     }

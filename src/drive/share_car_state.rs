@@ -159,7 +159,7 @@ fn share_car_state_at(
         .zip([&car.engine_heat, &car.engine_damage])
     {
         *level = 0;
-        if compare_full(gauge.to_bits(), from) & 0x100 == 0 {
+        if !x87::status_below(compare_full(gauge.to_bits(), from)) {
             let v = bh::to_int((bh::ld(gauge.to_bits()) - bh::ld(from)) / bh::ld(step));
             *level = sharing::level(v);
         }

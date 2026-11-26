@@ -146,23 +146,40 @@ struct SceneProgram {
     second: Option<PixelValues>,
 }
 
-/// A pass's kind: its alpha test, its mixing, whether it has a texture, takes the texel's
-/// alpha, is fogged.
-const fn pass(
-    alpha_function: u8,
-    mixing: u8,
-    textured: bool,
-    texel_alpha: bool,
-    fog: bool,
-) -> PassKind {
-    PassKind {
-        alpha_function,
-        mixing,
-        textured,
-        texel_alpha,
-        fog,
-    }
-}
+/// A pass with no alpha test, no texture and no fog: the base the kinds below change.
+const PLAIN_PASS: PassKind = PassKind {
+    alpha_function: 0,
+    mixing: 0,
+    textured: false,
+    texel_alpha: false,
+    fog: false,
+};
+
+/// A pass fogged.
+const FOGGED: PassKind = PassKind {
+    fog: true,
+    ..PLAIN_PASS
+};
+
+/// A pass with a texture, mixed with the colour by product.
+const TEXTURED: PassKind = PassKind {
+    mixing: MIX_PRODUCT,
+    textured: true,
+    ..PLAIN_PASS
+};
+
+/// A pass with a texture, mixed with the colour by product, and fogged.
+const TEXTURED_FOGGED: PassKind = PassKind {
+    fog: true,
+    ..TEXTURED
+};
+
+/// The shader's alpha test 5 (`passes` in `gles::sources`): a fragment is kept where its alpha
+/// is above the reference.
+const ALPHA_ABOVE_REFERENCE: u8 = 5;
+
+/// The shader's mixing 4 (`mixed` in `gles::sources`): the texel times the colour.
+const MIX_PRODUCT: u8 = 4;
 
 /// A kind of one pass.
 const fn alone(first: PassKind) -> ShaderKind {
@@ -176,17 +193,35 @@ const fn alone(first: PassKind) -> ShaderKind {
 /// programs are made when the renderer starts. A kind not listed still draws: its program is
 /// made when first met, and the log says which it was.
 const KINDS_AT_START: [ShaderKind; 9] = [
-    alone(pass(0, 0, false, false, false)),
-    alone(pass(5, 0, false, false, false)),
-    alone(pass(0, 0, false, false, true)),
-    alone(pass(0, 4, true, false, false)),
-    alone(pass(0, 4, true, false, true)),
-    alone(pass(5, 4, true, false, false)),
-    alone(pass(5, 4, true, false, true)),
-    alone(pass(5, 0, true, true, false)),
+    alone(PLAIN_PASS),
+    alone(PassKind {
+        alpha_function: ALPHA_ABOVE_REFERENCE,
+        ..PLAIN_PASS
+    }),
+    alone(FOGGED),
+    alone(TEXTURED),
+    alone(TEXTURED_FOGGED),
+    alone(PassKind {
+        alpha_function: ALPHA_ABOVE_REFERENCE,
+        ..TEXTURED
+    }),
+    alone(PassKind {
+        alpha_function: ALPHA_ABOVE_REFERENCE,
+        ..TEXTURED_FOGGED
+    }),
+    alone(PassKind {
+        alpha_function: ALPHA_ABOVE_REFERENCE,
+        mixing: 0,
+        textured: true,
+        texel_alpha: true,
+        fog: false,
+    }),
     ShaderKind {
-        first: pass(0, 4, true, false, true),
-        second: Some(pass(5, 4, true, false, true)),
+        first: TEXTURED_FOGGED,
+        second: Some(PassKind {
+            alpha_function: ALPHA_ABOVE_REFERENCE,
+            ..TEXTURED_FOGGED
+        }),
     },
 ];
 

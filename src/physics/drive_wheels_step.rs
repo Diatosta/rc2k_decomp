@@ -15,7 +15,7 @@ use crate::errors::{BadInput, Refused};
 use crate::math::cell_x87::{CellX87, PlainX87};
 use crate::math::matrix3::extended;
 use crate::math::x87;
-use crate::math::x87::{abs_compare, abs_of, neg_rounded};
+use crate::math::x87::{abs_compare, abs_of, neg_rounded, status_above, status_below};
 use crate::math::x87_float::compare;
 use crate::math::x87_float::int;
 use crate::math::x87_float::ld;
@@ -99,18 +99,6 @@ fn slip_limit(car: &mut Car, tables: &mut PhysicsTables, axle: usize, force: u32
         force
     };
     x87::loaded(pick).to_bits()
-}
-
-/// The x87 status word after a compare: the first operand is below the second, or one is
-/// not a number (C0).
-fn status_below(status: u16) -> bool {
-    status & 0x100 != 0
-}
-
-/// The x87 status word after a compare: the first operand is above the second (neither
-/// C0 nor C3 set).
-fn status_above(status: u16) -> bool {
-    status & 0x4100 == 0
 }
 
 /// The steps.

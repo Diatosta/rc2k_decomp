@@ -6,6 +6,7 @@ use crate::errors::{FatalError, Refused};
 use crate::screens::best_scores::{record_at, section_there};
 use crate::screens::game_screen::GameScreen;
 use crate::text::draw_text::Canvas;
+use rc2k_core::menu::modes::EventMode;
 
 const INVALID_STAGE: FatalError = FatalError {
     code: 0x8070_D91A,
@@ -32,7 +33,7 @@ pub fn draw_itinerary(
         }
         let stages = &system.records().stage_tables();
         let first = record_at(menus, system, 0)?;
-        let heading = if menus.play.champ_view.read().event_mode == 0x13 {
+        let heading = if menus.play.champ_view.read().event_mode == EventMode::A8 {
             crate::screens::stage_panel::section_title(
                 &menus.lists,
                 menus.screens.event.read().section,

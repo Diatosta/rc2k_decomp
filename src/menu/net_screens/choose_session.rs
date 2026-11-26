@@ -33,9 +33,8 @@ fn refresh(o: crate::owners::Owners<'static>, lines: &NetTexts) -> Result<bool, 
         return Ok(false);
     }
     let (mut choice, mut top) = (0, 0);
-    if listed != 0 && net.link.sessions().get() != 0 {
-        let mut n = 0;
-        loop {
+    if listed != 0 {
+        for n in 0..net.link.sessions().get() {
             let joined = net.joined().joined.read();
             // `system::same_guid`: the four dwords alike.
             if with_session(&net.link, n, |s| s.instance)? == joined {
@@ -46,10 +45,6 @@ fn refresh(o: crate::owners::Owners<'static>, lines: &NetTexts) -> Result<bool, 
                 } else {
                     0
                 };
-                break;
-            }
-            n = n.wrapping_add(1);
-            if n == net.link.sessions().get() {
                 break;
             }
         }

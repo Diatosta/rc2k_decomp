@@ -7,6 +7,7 @@ use crate::errors::Refused;
 use crate::game_data::players_store::PlayerSlots;
 use crate::menu::owner::Screens;
 use crate::menu::standings::*;
+use rc2k_core::menu::modes::ClassMode;
 use rc2k_core::menu::standings::Numbering;
 
 /// Gives every entry of `table` a figure of 0 (table A, `figure`) or a position of 0
@@ -41,7 +42,7 @@ pub(super) fn number_all(
     table: Which,
     tables: &crate::saves::best_times::BestTables,
 ) -> Result<Numbered, Refused> {
-    let grouped = screens.state.read().menus.class_mode == 2;
+    let grouped = screens.state.read().menus.class_mode == ClassMode::Championship;
     let numbering = Numbering::All { grouped };
     let numbered = match table {
         Which::A => number_table(slots, tables, table, numbering, |p| &mut p.number_all_a)?,

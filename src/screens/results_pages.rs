@@ -24,6 +24,8 @@ use crate::screens::best_scores::{record_at, section_there};
 use crate::screens::game_screen::{HeldText, held_name};
 use crate::strings::append_time::show_hours;
 use crate::text::draw_text::Canvas;
+use rc2k_core::menu::modes::EventMode;
+use rc2k_core::screens::results_pages::PAGE_ROWS;
 
 #[derive(Clone, Copy)]
 enum Heading {
@@ -91,21 +93,17 @@ fn draw_results_page(
         first_overall_time(2, rally, tables)?
     };
     let first_row = menus.play.champ_view.read().rows.first_row;
-    let end = first_row.wrapping_add(10);
     // every row found before anything is drawn
-    let mut rows = Vec::new();
-    let mut row = first_row;
-    loop {
-        rows.push(if page.by_class {
-            find_ranked_entry(row, class, tables)?
-        } else {
-            find_ranked_position(row, tables)?
-        });
-        row = row.wrapping_add(1);
-        if row == end || rows.len() > 0x400 {
-            break;
-        }
-    }
+    let rows = (0..PAGE_ROWS)
+        .map(|k| {
+            let row = first_row.wrapping_add(k);
+            if page.by_class {
+                find_ranked_entry(row, class, tables)
+            } else {
+                find_ranked_position(row, tables)
+            }
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     // The logic is in `rc2k_core::screens::results_pages` (the rows' entries read here, the record
     // heading drawn here first).
     use rc2k_core::screens::results_pages::{
@@ -119,7 +117,7 @@ fn draw_results_page(
                 } else {
                     normal
                 },
-                name: if menus.play.champ_view.read().event_mode == 0x13 {
+                name: if menus.play.champ_view.read().event_mode == EventMode::A8 {
                     crate::screens::stage_panel::section_title(
                         &menus.lists,
                         menus.screens.event.read().section,

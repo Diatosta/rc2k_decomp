@@ -37,10 +37,10 @@ fn blend_at(race: &Race, car: &mut Car, lead_checkpoint: u32, scratch: &mut u32)
         race.course.numbers.zero.get(),
         race.course.numbers.one.get(),
     );
-    if compare_full(car.start_blend, low) & 0x100 != 0 {
+    if x87::status_below(compare_full(car.start_blend, low)) {
         car.start_blend = x87::loaded(low);
     }
-    if compare_full(car.start_blend, high) & 0x100 == 0 {
+    if !x87::status_below(compare_full(car.start_blend, high)) {
         car.start_blend = x87::loaded(high);
     }
     n

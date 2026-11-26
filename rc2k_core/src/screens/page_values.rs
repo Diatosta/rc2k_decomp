@@ -22,9 +22,9 @@ pub fn stage_options_items(first: u32, second: u32) -> (u32, u32) {
     )
 }
 
-/// The stage options page's caption: string 0x4FC + the page's number.
-pub fn stage_options_caption(page: u32) -> u32 {
-    0x4FC_u32.wrapping_add(page)
+/// The stage options page's caption: string 0x4FC, or the next one with the caption choice on.
+pub fn stage_options_caption(caption_choice: bool) -> u32 {
+    0x4FC + u32::from(caption_choice)
 }
 
 /// The stage pages' line (`<label> <n>/6: <track>`) may fill at most this much of its
@@ -59,7 +59,8 @@ mod tests {
     fn items() {
         assert_eq!(stage_options_items(1, 0), (0x19C, 0x19D));
         assert_eq!(stage_options_items(2, 1), (0x19B, 0x19E));
-        assert_eq!(stage_options_caption(3), 0x4FF);
+        assert_eq!(stage_options_caption(false), 0x4FC);
+        assert_eq!(stage_options_caption(true), 0x4FD);
     }
 
     #[test]

@@ -11,6 +11,7 @@ use crate::screens::stage_panel::{
     TITLE_FONT, build_second_heading, draw_records_from, draw_stage_body, label,
 };
 use crate::text::draw_text::Canvas;
+use rc2k_core::menu::modes::EventMode;
 
 // ---- game data ----
 
@@ -37,7 +38,9 @@ pub fn draw_service_stage_info(
         TITLE_Y,
     )?;
     let (record, _) = event_stage(screens, system)?;
-    if menus.play.champ_view.read().event_mode == 2 && menus.screens.event.read().stage.pages == 0 {
+    if menus.play.champ_view.read().event_mode == EventMode::Championship
+        && menus.screens.event.read().stage.pages == 0
+    {
         draw_stage_heading(o, record, canvas)?;
     }
     build_second_heading(o, record)?;

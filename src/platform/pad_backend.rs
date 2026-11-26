@@ -85,13 +85,36 @@ pub enum Kind {
     Friction,
 }
 
+/// What an effect on a device is doing after it is made or changed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum EffectRun {
+    /// Not running.
+    Stopped,
+    /// Running on from before.
+    Playing,
+    /// Started (again) now.
+    Restarted,
+}
+
+impl EffectRun {
+    /// What `start` (started now) and `playing` (running before) make of it.
+    pub fn of(start: bool, playing: bool) -> EffectRun {
+        if start {
+            EffectRun::Restarted
+        } else if playing {
+            EffectRun::Playing
+        } else {
+            EffectRun::Stopped
+        }
+    }
+}
+
 /// A backend: the devices and their effects (device numbers are places in `devices`).
 pub trait Backend: Send {
     fn devices(&mut self) -> Vec<DeviceInfo>;
     fn read(&mut self, device: usize) -> Reading;
-    /// The effect `id` (made or changed) on the device; `start` it is started (again) now,
-    /// `playing` whether it runs.
-    fn effect(&mut self, device: usize, id: u32, effect: &Effect, start: bool, playing: bool);
+    /// The effect `id` (made or changed) on the device, with what it does now.
+    fn effect(&mut self, device: usize, id: u32, effect: &Effect, run: EffectRun);
     fn effect_gone(&mut self, device: usize, id: u32);
     fn gain(&mut self, device: usize, gain: u32);
     fn centring(&mut self, device: usize, on: bool);

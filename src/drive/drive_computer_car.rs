@@ -81,11 +81,10 @@ fn slot_point(slot: u32) -> Result<std::ops::Range<usize>, BadInput> {
 pub fn drive_computer_car(race: &Race) -> Result<(), Refused> {
     let course = &race.course;
     let reaches = race.shared.car().run_ticks >= driver::FIRST_STEP
-        && compare_full(
+        && !x87::status_below(compare_full(
             race.shared.car().crash_matrix.at(5),
             race.shared.work().driver_tilt_limit,
-        ) & 0x100
-            == 0;
+        ));
     if reaches && race.shared.vars().checkpoint_count == 0 {
         return Err(BadInput("no checkpoints (the tables' indices would be -1)").into());
     }
@@ -285,7 +284,11 @@ pub fn drive_computer_car(race: &Race) -> Result<(), Refused> {
         course.numbers.zero.get(),
     );
     w.driver_bend_index = i as u32;
-    let steer = driver::steering(i as u32, status & 0x100 != 0, race.shared.car().gear == -1);
+    let steer = driver::steering(
+        i as u32,
+        x87::status_below(status),
+        race.shared.car().gear == -1,
+    );
     w.driver_steer = steer;
     let s = w.driver_slot;
     let (left, reversing, handbrake) =

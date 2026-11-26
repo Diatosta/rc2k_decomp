@@ -184,8 +184,9 @@ pub fn open_viewed_replay(
         Blocks::Held(n) => shared.replay_file_mut().index.block_count = n,
         Blocks::Kept => {}
     }
-    let mut block = 0u32;
-    loop {
+    // The block count is positive here (`index_blocks` refused the others).
+    let block_count = shared.replay_file().index.block_count;
+    for block in 0..block_count {
         if { crate::drive::read_replay_frame_0::read_replay_frame_0(race, system, block) }? {
             return failed();
         }
@@ -199,10 +200,6 @@ pub fn open_viewed_replay(
                 0,
                 CAMERA_DWORDS,
             )?;
-        }
-        block += 1;
-        if block == shared.replay_file().index.block_count {
-            break;
         }
     }
     let (mark_in, mark_out) = opened_marks(shared.replay_file().index.block_count);

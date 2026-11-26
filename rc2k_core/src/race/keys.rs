@@ -1,5 +1,10 @@
 //! The race's view and sound keys: the first key down (tested in a fixed order) and its effect.
 
+use crate::hud::pieces::{
+    CAR_INFO, DRIVER_INFO, MAP_AREA, MESSAGE_DISPLAY, PACE_NOTES, PROGRESS_BAR, REAR_MIRROR,
+    REV_COUNTER,
+};
+
 /// A race key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
@@ -19,17 +24,17 @@ pub enum Key {
 
 /// The keys that flip a view-flags bit: (bit, counter when now clear, when set), in test order.
 pub const BIT_KEYS: [(u32, u32, u32); 7] = [
-    (0x10, 0x117, 0x118),
-    (0x08, 0x119, 0x11A),
-    (0x80, 0x11B, 0x11C),
-    (0x01, 0x11D, 0x11E),
-    (0x04, 0x11F, 0x120),
-    (0x02, 0x121, 0x122),
-    (0x20, 0x123, 0x124),
+    (MAP_AREA, 0x117, 0x118),
+    (REAR_MIRROR, 0x119, 0x11A),
+    (PACE_NOTES, 0x11B, 0x11C),
+    (REV_COUNTER, 0x11D, 0x11E),
+    (MESSAGE_DISPLAY, 0x11F, 0x120),
+    (DRIVER_INFO, 0x121, 0x122),
+    (CAR_INFO, 0x123, 0x124),
 ];
 
 /// The shared key's bit and its counters (clear, set).
-pub const SHARED_BIT: (u32, u32, u32) = (0x40, 0x125, 0x126);
+pub const SHARED_BIT: (u32, u32, u32) = (PROGRESS_BAR, 0x125, 0x126);
 
 /// The first key down (`down` asked in order, until one is).
 pub fn first_key(mut down: impl FnMut(Key) -> bool) -> Option<Key> {

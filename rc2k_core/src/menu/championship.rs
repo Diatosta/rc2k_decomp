@@ -4,6 +4,7 @@
 
 use super::flow::{Call, Game, Var};
 use super::leaving::Switch;
+use super::modes::{ClassMode, EventMode};
 
 /// The records' kinds (their first dword).
 pub const STAGE: u32 = 0;
@@ -140,10 +141,15 @@ fn begin<G: Game>(e: &mut G, course: Course) -> Result<At, G::Error> {
     e.set(Var::Answer, 0);
     e.set_flag(Switch::LeaveScreen, false);
     e.set_flag(Switch::EventLeft, false);
-    e.set(Var::Mode, if a8 { 0x13 } else { 2 });
-    e.set(Var::ModeAB40, if a8 { 1 } else { 2 });
+    let (event_mode, class_mode) = if a8 {
+        (EventMode::A8, ClassMode::A8)
+    } else {
+        (EventMode::Championship, ClassMode::Championship)
+    };
+    e.set(Var::Mode, event_mode.word());
+    e.set(Var::ModeAB40, class_mode.word());
     if e.get(start_section) == 0 {
-        let welcome = if e.get(Var::Mode) == 2 {
+        let welcome = if e.get(Var::Mode) == EventMode::Championship.word() {
             Call::ChampionshipWelcome
         } else {
             Call::A8Welcome

@@ -19,7 +19,7 @@
 //! written is put back.
 
 use crate::errors::Refused;
-use crate::math::x87::{mul_div_status, mul_status};
+use crate::math::x87::{mul_div_status, mul_status, status_below};
 use crate::memory::plain_floats::FloatRow;
 use crate::physics::car_store::Car;
 use crate::physics::figures::{AUTO_GEAR_ENGINE_SHARE, AUTO_GEAR_SPEED_DOWN, AUTO_GEAR_SPEED_UP};
@@ -82,7 +82,12 @@ fn tests(
                 return Ok(false);
             }
             let (rb, rl) = (ratio(tables, gear)?, ratio(tables, gear.wrapping_sub(1))?);
-            if mul_div_status(over, rb, rl, gear_figures.shift_ratio_figure) & 0x100 == 0 {
+            if !status_below(mul_div_status(
+                over,
+                rb,
+                rl,
+                gear_figures.shift_ratio_figure,
+            )) {
                 return Ok(false);
             }
             let point = if shifts::down_point_clutch(car.brake) {
@@ -114,13 +119,11 @@ pub(super) fn auto_gearbox(
             break 'first Shift::Neutral;
         }
         if car.gear == 0 {
-            if mul_status(
+            if !status_below(mul_status(
                 car.engine_speed_limit,
                 AUTO_GEAR_ENGINE_SHARE,
                 car.engine_speed,
-            ) & 0x100
-                == 0
-            {
+            )) {
                 return Ok(());
             }
             break 'first if inputs.joined == u32::MAX {

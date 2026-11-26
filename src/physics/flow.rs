@@ -160,7 +160,7 @@ pub fn equal_or_unordered(a: impl x87::Flt, b: impl x87::Flt) -> bool {
 
 /// The size of the float `a` is below `b`, or one of them is not a number.
 pub fn abs_below_or_unordered(a: impl x87::Flt, b: impl x87::Flt) -> bool {
-    crate::math::x87::abs_compare(a, b) & 0x100 != 0
+    x87::status_below(crate::math::x87::abs_compare(a, b))
 }
 
 /// `v` raised to `lim` when below it (or unordered).
@@ -254,7 +254,7 @@ pub(super) fn table_lerp(x: f32, t: [u32; 4], zero: f32) -> f32 {
     if !c0(x, t[2]) {
         return x87::loaded(t[3]);
     }
-    if span_status(t, zero) & 0x4000 != 0 {
+    if x87::status_equal(span_status(t, zero)) {
         return x87::loaded(t[1]);
     }
     interpolated(x, t)

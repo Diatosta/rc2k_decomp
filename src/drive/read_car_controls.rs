@@ -44,11 +44,10 @@ pub fn read_car_controls(
         && race_owner.shared.car().run_ticks >= 0x320
     {
         // `drive_computer_car`'s refusal, before anything here is written.
-        let reaches = crate::math::x87::compare_full(
+        let reaches = !crate::math::x87::status_below(crate::math::x87::compare_full(
             race_owner.shared.car().crash_matrix.at(5),
             race_owner.shared.work().driver_tilt_limit,
-        ) & 0x100
-            == 0;
+        ));
         if reaches {
             return Err(BadInput("no checkpoints for the computer's driving").into());
         }

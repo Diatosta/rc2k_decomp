@@ -10,7 +10,7 @@
 use crate::errors::Refused;
 use crate::math::cell_x87::CellX87;
 use crate::math::matrix3::extended;
-use crate::math::x87::{abs_compare, ext_times};
+use crate::math::x87::{abs_compare, ext_times, status_below};
 use crate::math::x87_float::from_f80;
 use crate::memory::session::{Cell32, PlainFloat};
 use crate::physics::car_store::Car;
@@ -54,7 +54,7 @@ pub(super) fn corner_inside(corner: &CornerWork, numbers: &Numbers) -> bool {
         store_over_65536(numbers, e, &corner.corner_turned[n]);
     }
     let box_size = PlainFloat::array(BOX_SIZE);
-    (0..3).all(|n| abs_compare(&corner.corner_turned[n], &box_size[n]) & 0x100 != 0)
+    (0..3).all(|n| status_below(abs_compare(&corner.corner_turned[n], &box_size[n])))
 }
 
 /// `block` the other car's block, `other_car_number` its number.
