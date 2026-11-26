@@ -59,7 +59,6 @@ pub struct Devices {
     pub nonlinear_steering: Dword,
     /// The `IDirectInputA`.
     pub direct_input: Dword,
-    pub _unused_6908: [Dword; 2],
     /// A device being made.
     pub new_joystick: Dword,
     /// Its `IDirectInputDevice2A`.
@@ -88,10 +87,8 @@ pub struct Devices {
     pub keys_pressed: Bytes<KEYS>,
     /// The frames a key has been held.
     pub key_repeat: Bytes<KEYS>,
-    pub _unused_6ddc: [Dword; 5],
     /// Buttons, x << 8, y << 20.
     pub mouse_word: Dword,
-    pub _unused_6df4: [Dword; 5],
     /// The force-feedback effects' parameter rows (16 bytes each).
     pub effect_rows: [[Dword; 4]; 14],
     /// The two records, by handle (`DEVICE_TAG | n`, never changed; 0 none).
