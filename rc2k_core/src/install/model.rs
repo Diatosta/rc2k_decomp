@@ -4,7 +4,7 @@
 //! An item is a link (leaves the page with its answer, or runs its action), a text, or an edit
 //! (the folder's). Each has its marks (`Marks`: hidden, not to be chosen, or both for the item lit
 //! under the highlight) and the box it is placed in. The pieces a page is drawn from are made from
-//! it by `pieces::lay_out` (`PageDef` is a `ListSource`).
+//! it by `PageDef::lay_out`.
 //!
 //! The model holds only the kinds the installer's pages use: no item is a choice or a value.
 
@@ -13,7 +13,8 @@ use super::edits::{self, EditKey};
 use super::flow::{Answer, Page};
 use super::items::{self, ItemKey, PageKey};
 use super::layout::Area;
-use super::pieces::{self, ListSource};
+use super::layout::Piece;
+use super::pieces::Role;
 use crate::Invalid;
 
 /// One of the installer's lists. The drive page has three, by the drives found.
@@ -107,9 +108,15 @@ impl Marks {
         unusable: true,
     };
 
-    /// The marks as the top two bits of an item's first byte.
-    pub const fn bits(self) -> u8 {
-        (self.hidden as u8) << 6 | (self.unusable as u8) << 7
+    /// Which of the four colours of a font kind the marks give (0 plain, 1 hidden, 2 not to be
+    /// chosen, 3 lit).
+    pub const fn shade(self) -> u32 {
+        self.hidden as u32 | (self.unusable as u32) << 1
+    }
+
+    /// The item is not drawn: hidden and not lit.
+    pub const fn is_hidden(self) -> bool {
+        self.hidden && !self.unusable
     }
 }
 
@@ -139,13 +146,6 @@ pub struct Edit {
     pub text: Vec<u8>,
     /// The text as it was when the edit began (what Escape puts back).
     backup: Vec<u8>,
-}
-
-impl Edit {
-    /// The edit's flags as `pieces::caret` reads them: bit 0 being edited, bit 1 the caret shown.
-    pub fn flags(&self) -> u8 {
-        self.editing as u8 | (self.shows_caret as u8) << 1
-    }
 }
 
 /// What an item is.
@@ -244,9 +244,6 @@ pub struct Item {
     pub marks: Marks,
     /// The box the item is placed in.
     pub box_id: BoxId,
-    /// Bits 4 and 5 of the item's first byte (a label's absence, the swap of its kind when
-    /// measured).
-    pub style: u8,
 }
 
 impl Item {
@@ -256,7 +253,6 @@ impl Item {
             text,
             marks: Marks::NONE,
             box_id: None,
-            style: 0,
         }
     }
 
@@ -283,24 +279,6 @@ impl Item {
     fn in_box(mut self, id: u8) -> Item {
         self.box_id = Some(id);
         self
-    }
-
-    /// The item's first byte: its kind in the low four bits, its style, its marks.
-    pub fn first(&self) -> u8 {
-        let kind = match self.kind {
-            Kind::Link { .. } => 1,
-            Kind::Edit(_) => 4,
-            Kind::Text { .. } => 5,
-        };
-        kind | self.style | self.marks.bits()
-    }
-
-    /// The item's second byte: a text's font kind (a link and an edit have none that is read).
-    pub fn count_byte(&self) -> u8 {
-        match &self.kind {
-            Kind::Text { font_kind, .. } => *font_kind,
-            Kind::Link { .. } | Kind::Edit(_) => 0,
-        }
     }
 
     /// The item cannot be chosen: marked hidden or unusable (not both), or a text.
@@ -413,7 +391,7 @@ fn drive_items(list: List, drives: usize) -> Result<Vec<Item>, Invalid> {
 }
 
 fn folder_items(facts: &Facts) -> Vec<Item> {
-    let mut edit = Item::new(
+    let edit = Item::new(
         Kind::Edit(Edit {
             editing: false,
             shows_caret: true,
@@ -426,7 +404,6 @@ fn folder_items(facts: &Facts) -> Vec<Item> {
         }),
         0,
     );
-    edit.style = 0x20;
     vec![
         Item::text(0x9E, 0x0C),
         edit,
@@ -742,51 +719,32 @@ fn edit_key<H: EditHost>(edit: &mut Edit, key: u32, host: &mut H) -> Result<(u32
     plain(u32::from(edit.width))
 }
 
-/// A page as `pieces::lay_out` reads a list.
-struct Source<'a, F> {
-    page: &'a PageDef,
-    text_font: F,
-}
-
-impl<F: Fn(u8) -> u8> ListSource for Source<'_, F> {
-    fn flags(&self) -> u8 {
-        // The installer's lists have no flags: the title is shown, a page leaves on Escape.
-        0
-    }
-
-    fn count(&self) -> u8 {
-        self.page.items.len() as u8
-    }
-
-    fn title_text(&self) -> u16 {
-        self.page.title
-    }
-
-    fn item(&self, k: u32) -> pieces::Item {
-        let item = &self.page.items[k as usize];
-        pieces::Item {
-            first: item.first(),
-            count: item.count_byte(),
-            text: item.text,
-        }
-    }
-
-    fn text_font(&self, font: u8) -> u8 {
-        (self.text_font)(font)
-    }
-}
-
 impl PageDef {
-    /// The pieces the page is drawn from (`pieces::lay_out`); `text_font` gives the font table's
-    /// byte of a text item's font number.
-    pub fn lay_out(
-        &self,
-        text_font: impl Fn(u8) -> u8,
-    ) -> Result<Vec<pieces::NewPiece>, pieces::LayoutError> {
-        pieces::lay_out(&Source {
-            page: self,
-            text_font,
-        })
+    /// The pieces the page is drawn from: the title, then for each item that is not hidden a
+    /// piece (an edit two: its label and its field), with no place and no size.
+    pub fn lay_out(&self) -> Vec<Piece<Owner>> {
+        let mut out = vec![Piece::new(
+            Role::Title,
+            Marks::NONE,
+            self.title,
+            Owner::Title,
+        )];
+        for (k, item) in self.items.iter().enumerate() {
+            if item.marks.is_hidden() {
+                continue;
+            }
+            let (marks, owner) = (item.marks, Owner::Item(k as u32));
+            let mut piece = |role, text| out.push(Piece::new(role, marks, text, owner));
+            match item.kind {
+                Kind::Link { .. } => piece(Role::Link, item.text),
+                Kind::Edit(_) => {
+                    piece(Role::EditLabel, item.text);
+                    piece(Role::EditValue, 0);
+                }
+                Kind::Text { .. } => piece(Role::Text, item.text),
+            }
+        }
+        out
     }
 }
 
@@ -826,7 +784,8 @@ mod tests {
     }
 
     fn marks(page: &PageDef) -> Vec<u8> {
-        page.items.iter().map(|item| item.first() & 0xC0).collect()
+        let bits = |m: Marks| (m.hidden as u8) << 6 | (m.unusable as u8) << 7;
+        page.items.iter().map(|item| bits(item.marks)).collect()
     }
 
     #[test]
@@ -928,7 +887,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(marks(&update), [0, 0, 0x40, 0]);
-        assert_eq!(update.items[0].first(), 5);
+        assert!(matches!(update.items[0].kind, Kind::Text { .. }));
         assert_eq!(update.items[1].text, 0xBD);
         let folder = build(
             List::Folder,
@@ -949,7 +908,7 @@ mod tests {
         page.mark_highlight(2, 0);
         assert_eq!(page.items[2].marks, Marks::LIT);
         page.mark_highlight(2, 0);
-        assert_eq!(page.items[2].first(), 0xC1);
+        assert_eq!(page.items[2].marks.shade(), 3);
         assert!(page.items[0].unusable());
         assert!(!page.items[1].unusable());
     }
@@ -1081,12 +1040,45 @@ mod tests {
     #[test]
     fn the_pieces_come_from_the_items() {
         let page = build(List::NoRoom, &facts()).unwrap();
-        let laid = page.lay_out(|font| font).unwrap();
-        let owners: Vec<_> = laid.iter().map(|piece| piece.owner).collect();
+        let laid = page.lay_out();
+        let owners: Vec<_> = laid.iter().map(|piece| piece.item.unwrap()).collect();
         assert_eq!(
             owners,
             [Owner::Title, Owner::Item(0), Owner::Item(1), Owner::Item(2)]
         );
+        let roles: Vec<_> = laid.iter().map(|piece| piece.role).collect();
+        assert_eq!(roles, [Role::Title, Role::Text, Role::Link, Role::Link]);
         assert_eq!(page.owner_item(Owner::Title).box_id, Some(0));
+    }
+
+    #[test]
+    fn an_edit_makes_a_label_and_a_field_and_a_hidden_item_none() {
+        let mut page = build(
+            List::Folder,
+            &Facts {
+                path_problem: 1,
+                ..facts()
+            },
+        )
+        .unwrap();
+        // The bad-folder notices (items 2 and 3) show, the no-room ones (4 and 5) are hidden.
+        let laid = page.lay_out();
+        let roles: Vec<_> = laid.iter().map(|piece| piece.role).collect();
+        assert_eq!(
+            roles,
+            [
+                Role::Title,
+                Role::Text,
+                Role::EditLabel,
+                Role::EditValue,
+                Role::Text,
+                Role::Text
+            ]
+        );
+        assert_eq!(laid[2].text, 0);
+        assert_eq!(laid[3].item, Some(Owner::Item(1)));
+        // A lit item is shown even though it is marked hidden.
+        page.items[4].marks = Marks::LIT;
+        assert_eq!(page.lay_out().len(), 7);
     }
 }

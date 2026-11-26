@@ -1,7 +1,6 @@
-//! Each of a page's pieces measured into its width and height: a plain text piece as its string in
-//! the font of its marks; else by the item's kind: an edit its record's width and height, a text
-//! its string and appended text, an action its box's size, any other the size of the pieces before
-//! it. Refused: no pieces.
+//! Each of a page's pieces measured into its width and height, by its role: a link's text or an
+//! edit's label as its string in the font of its kind, an edit's field its width and its font's
+//! height, a text its string and appended text. Refused: no pieces.
 
 use crate::errors::{BadInput, Refused};
 use crate::install::installer::{measure_string, measure_text, push_string_by_id, store_text};
@@ -30,16 +29,10 @@ pub(super) fn measure_pieces(
     if count == 0 {
         return Err(BadInput("a page of no pieces").into());
     }
-    // The size each piece gets is the carried one: the pieces left (the measures get it as
-    // their x) and the last height (a piece measured with neither keeps it).
-    let mut height = None;
     for (k, piece) in (0..).zip(laid.iter_mut()) {
+        // The pieces left count as the x the measures start at.
         let left = count - k;
-        let marks = piece.marks;
-        if marks & 0x20 != 0 {
-            piece.kind = pieces::measured_kind(marks, piece.kind);
-        }
-        let (width, high) = match Way::of(marks, piece.kind) {
+        let (width, high) = match piece.role.way() {
             Way::String { font_kind } => {
                 let font =
                     InstallerPages::kind_font(install, pieces::measure_colour_at(font_kind)) as u32;
@@ -73,18 +66,7 @@ pub(super) fn measure_pieces(
                         as u32;
                 measure_text(font_of(install, font)?, &text, left, gfx)?
             }
-            Way::Action => return Err(BadInput("an action item (the pages hold none)").into()),
-            Way::Other => {
-                let Some(height) = height else {
-                    return Err(BadInput(
-                        "a first piece measured with nothing (the original's entry edx)",
-                    )
-                    .into());
-                };
-                (left, height)
-            }
         };
-        height = Some(high);
         piece.width = width;
         piece.height = high;
     }

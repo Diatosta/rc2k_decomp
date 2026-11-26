@@ -64,6 +64,11 @@ the highlighted item (`PageDef::key`, called from `src/install/page_key.rs`), th
 moves the highlight. What a page does when it opens and when it closes is in `src/install/page_actions.rs`;
 which items it marks (hidden, not to be chosen) is in `model.rs`.
 
+What is drawn is the page's pieces (`PageDef::lay_out`): the title, then a piece for each item that is not
+hidden (an edit makes two, its label and its field). A piece has a role (`Role`: title, link, edit label,
+edit field, text), is measured and drawn by it in the font its item's marks give it, and the pieces of a box are
+stacked one under the other, each centred, the whole centred in the box (`rc2k_core/src/install/layout.rs`).
+
 | Page | File | What it does |
 | --- | --- | --- |
 | Main | `model.rs` (`apply_marks`) | Install, play the installed copy, uninstall. Items that do not apply cannot be chosen. |

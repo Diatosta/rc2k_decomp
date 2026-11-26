@@ -1,14 +1,14 @@
-//! Each of a page's pieces drawn at its place: a plain text piece as its string in the font of its
-//! marks; else by the item's kind: an edit its text (with the caret after it while it is edited), a
-//! text its string and the item's appended text, an action its drawing action. Refused: no pieces.
-//! The caller has locked the surface.
+//! Each of a page's pieces drawn at its place, by its role: a link's text or an edit's label as its
+//! string in the font its marks give it, an edit's field its text (with the caret after it while it
+//! is edited), a text its string and the item's appended text. Refused: no pieces. The caller has
+//! locked the surface.
 
 use crate::errors::{BadInput, Refused};
 use crate::install::installer::{draw_string, draw_text, push_string_by_id, store_text};
 use crate::install::lay_out_pieces::{Piece, item_of};
 use crate::install::vars::InstallerPages;
 use crate::strings::owner::Strings;
-use rc2k_core::install::model::{Kind, PageDef};
+use rc2k_core::install::model::{Kind, Marks, PageDef};
 use rc2k_core::install::pieces::{self, Way};
 
 fn font(
@@ -18,7 +18,7 @@ fn font(
     crate::install::vars::InstallerPages::font_of(install, index)
 }
 
-fn colour(install: &crate::install::owner::Install, marks: u8, kind: u32) -> u32 {
+fn colour(install: &crate::install::owner::Install, marks: Marks, kind: u32) -> u32 {
     InstallerPages::kind_font(install, pieces::colour_at(marks, kind)) as u32
 }
 
@@ -68,14 +68,14 @@ pub(super) fn draw_pieces(
         return Err(BadInput("a page of no pieces").into());
     }
     for piece in laid {
-        let first = piece.marks;
+        let marks = piece.marks;
         let (x, y) = (piece.x, piece.y);
-        match Way::of(first, piece.kind) {
+        match piece.role.way() {
             Way::String { font_kind } => {
                 draw_string(
                     so,
                     piece.text as u32,
-                    font(install, colour(install, first, font_kind))?,
+                    font(install, colour(install, marks, font_kind))?,
                     x,
                     y,
                     gfx,
@@ -85,10 +85,10 @@ pub(super) fn draw_pieces(
                 let Kind::Edit(edit) = &item_of(def, piece)?.kind else {
                     return Err(BadInput("an edit piece of an item that is no edit").into());
                 };
-                let edit_font = font(install, colour(install, first, u32::from(edit.font_kind)))?;
+                let edit_font = font(install, colour(install, marks, u32::from(edit.font_kind)))?;
                 let mut text = edit.text.clone();
                 let mut caret = Vec::new();
-                let with_caret = pieces::caret(first, edit.flags());
+                let with_caret = pieces::caret(marks, edit.editing, edit.shows_caret);
                 if with_caret {
                     push_string_by_id(so, &mut caret, 4);
                 }
@@ -133,15 +133,13 @@ pub(super) fn draw_pieces(
                 text.push(0);
                 store_text(&strings.text.buffer.text, &text);
                 draw_text(
-                    font(install, colour(install, first, u32::from(font_kind)))?,
+                    font(install, colour(install, marks, u32::from(font_kind)))?,
                     &text,
                     x,
                     y,
                     gfx,
                 )?;
             }
-            Way::Action => return Err(BadInput("an action item (the pages hold none)").into()),
-            Way::Other => {}
         }
     }
     Ok(())

@@ -1,18 +1,18 @@
 //! A page's pieces placed in their boxes, and the drawing lists of the installer's frames. A piece
-//! holds its item's kind and marks, its own kind (bit 0 a label, bit 1 a choice; else bit 2 at the
-//! left, bit 3 at the right, else centred), its string, the item it was made from, and its place
-//! and size. A box: x, y, width, height. Compares are signed.
+//! holds its role and its item's marks, its string, the item it was made from, and its place and
+//! size. A box: x, y, width, height. Compares are signed.
 
+use super::model::Marks;
+use super::pieces::Role;
 use crate::Invalid;
 
 /// One piece of a page. `I` names the item the piece was made from (`None` until it is set);
-/// placing reads the marks, the kind and the size and changes x and y.
+/// placing reads the size and sets x and y.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Piece<I> {
-    /// The item's kind and marks.
-    pub marks: u8,
-    /// The piece's own kind.
-    pub kind: u8,
+    pub role: Role,
+    /// The item's marks.
+    pub marks: Marks,
     /// The piece's string (a string id).
     pub text: u16,
     /// The item the piece was made from, or the title.
@@ -23,14 +23,14 @@ pub struct Piece<I> {
     pub height: u32,
 }
 
-impl<I> Default for Piece<I> {
-    /// A piece of nothing: no item, no place, no size.
-    fn default() -> Self {
+impl<I> Piece<I> {
+    /// A piece of `role` showing string `text`, with no place and no size.
+    pub fn new(role: Role, marks: Marks, text: u16, item: I) -> Self {
         Self {
-            marks: 0,
-            kind: 0,
-            text: 0,
-            item: None,
+            role,
+            marks,
+            text,
+            item: Some(item),
             x: 0,
             y: 0,
             width: 0,
@@ -48,58 +48,24 @@ pub struct Area {
     pub height: u32,
 }
 
-/// What `place_row` works out: the box's x, how far the whole was moved down in the box,
-/// the height of the pieces, and how far the labels and choices were centred across.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Placed {
-    pub x: u32,
-    pub down: u32,
-    pub height: u32,
-    pub across: u32,
-}
-
 fn i(v: u32) -> i32 {
     v as i32
 }
 
-/// A label's mark in a piece's kind, and a choice's.
-const LABEL: u8 = 1;
-const CHOICE: u8 = 2;
-/// With neither, bit 2 keeps a piece at the left and bit 3 puts it at the right edge.
-const AT_LEFT: u8 = 4;
-const AT_RIGHT: u8 = 8;
-/// The pixels between a choice and what follows it.
-const GAP: u32 = 10;
-
-/// The pieces of one box placed in it: labels in a column as wide as the widest, choices after
-/// their label and each other 10 pixels apart (wrapped where they would pass the box's width), the
-/// rest centred, at the left or at the right edge; then the whole centred across and down in the
-/// box (by an even number of pixels down in the title's box) and moved to its place. Refused: no
+/// The pieces of one box placed in it: one under the other, each centred across the box, the
+/// whole centred down in it (by an even number of pixels down in the title's box). Refused: no
 /// pieces.
-pub fn place_row<I: Copy>(
-    pieces: &mut [Piece<I>],
-    area: Area,
-    title: bool,
-) -> Result<Placed, Invalid> {
+pub fn place_row<I>(pieces: &mut [Piece<I>], area: Area, title: bool) -> Result<(), Invalid> {
     if pieces.is_empty() {
         return Err(Invalid("a box of no pieces"));
     }
-    let labels = widest_label_and_push_choices(pieces);
-    wrap_lines(pieces, area.width.wrapping_sub(labels));
-    let right_edge = place_across(pieces, area.width, labels);
-    // The labels and choices centred across, the height found.
-    let across = (i(area.width.wrapping_sub(right_edge)) >> 1) as u32;
+    let across = (i(area.width) >> 1) as u32;
     let mut height = 0u32;
     for p in pieces.iter_mut() {
-        if p.kind & (LABEL | CHOICE) != 0 {
-            p.x = p.x.wrapping_add(across);
-        }
-        let bottom = p.y.wrapping_add(p.height);
-        if i(height) < i(bottom) {
-            height = bottom;
-        }
+        p.x = across;
+        p.y = height;
+        height = height.wrapping_add(p.height);
     }
-    // The whole moved to the box.
     let mut down = (i(area.height.wrapping_sub(height)) >> 1) as u32;
     if title {
         down &= !1;
@@ -109,90 +75,7 @@ pub fn place_row<I: Copy>(
         p.x = p.x.wrapping_add(area.x);
         p.y = p.y.wrapping_add(down);
     }
-    Ok(Placed {
-        x: area.x,
-        down,
-        height,
-        across,
-    })
-}
-
-/// The widest label's width; a choice after a choice goes right of its end (and the gap).
-fn widest_label_and_push_choices<I>(pieces: &mut [Piece<I>]) -> u32 {
-    let mut widest = 0u32;
-    for k in 0..pieces.len() {
-        let kind = pieces[k].kind;
-        if kind & LABEL != 0 {
-            if i(widest) < i(pieces[k].width) {
-                widest = pieces[k].width;
-            }
-        } else if kind & CHOICE != 0 && k + 1 < pieces.len() && pieces[k + 1].kind & CHOICE != 0 {
-            let after = pieces[k].x.wrapping_add(pieces[k].width).wrapping_add(GAP);
-            if i(after) > i(pieces[k + 1].x) {
-                pieces[k + 1].x = after;
-            }
-        }
-    }
-    widest
-}
-
-/// Breaks the pieces into lines. A choice stays on its line while its end is within `limit` (the
-/// box's width less the label column); any other piece, and a choice past the limit, starts a new
-/// line: later pieces move down by the line's height (and back left by the new line's first
-/// choice's x, which choices after a plain piece do not follow), and those of the line just ended
-/// move down to its bottom.
-fn wrap_lines<I: Copy>(pieces: &mut [Piece<I>], limit: u32) {
-    let mut line_start = 0usize;
-    let mut line_height = pieces[0].height;
-    for k in 1..pieces.len() {
-        let piece = pieces[k];
-        let back = if piece.kind & CHOICE == 0 {
-            0
-        } else if i(piece.x.wrapping_add(piece.width)) <= i(limit) {
-            // It fits: the line is as high as its highest piece.
-            if i(line_height) < i(piece.height) {
-                line_height = piece.height;
-            }
-            continue;
-        } else {
-            piece.x
-        };
-        let mut back = back;
-        for p in &mut pieces[k..] {
-            if p.kind & CHOICE == 0 {
-                back = 0;
-            }
-            p.x = p.x.wrapping_sub(back);
-            p.y = p.y.wrapping_add(line_height);
-        }
-        for p in &mut pieces[line_start..k] {
-            p.y = p.y.wrapping_add(line_height.wrapping_sub(p.height));
-        }
-        line_start = k;
-        line_height = piece.height;
-    }
-}
-
-/// Each piece's place across: labels at the label column's end, choices after it and the gap,
-/// the rest centred, at the left or at the right edge. The right-most end of the choices.
-fn place_across<I>(pieces: &mut [Piece<I>], width: u32, labels: u32) -> u32 {
-    let mut right_edge = 0u32;
-    for p in pieces.iter_mut() {
-        if p.kind & LABEL != 0 {
-            p.x = p.x.wrapping_add(labels);
-        } else if p.kind & CHOICE != 0 {
-            p.x = p.x.wrapping_add(labels).wrapping_add(GAP);
-            let right = p.x.wrapping_add(p.width);
-            if i(right_edge) < i(right) {
-                right_edge = right;
-            }
-        } else if p.marks & 0x20 != 0 || p.kind & (AT_LEFT | AT_RIGHT) == 0 {
-            p.x = p.x.wrapping_add((i(width) >> 1) as u32);
-        } else if p.kind & AT_LEFT == 0 {
-            p.x = p.x.wrapping_add(width.wrapping_sub(1));
-        }
-    }
-    right_edge
+    Ok(())
 }
 
 /// A page's pieces in rows of the same box (`box_of`, asked of each piece in turn): each row's
@@ -250,70 +133,35 @@ mod tests {
         assert_eq!(list_place(5, u32::MAX, 10, 2), (15, 1));
     }
 
-    fn piece(kind: u8, width: u32, height: u32) -> Piece<()> {
+    fn piece(height: u32) -> Piece<()> {
         Piece {
-            kind,
-            width,
             height,
-            ..Piece::default()
+            ..Piece::new(Role::Link, Marks::NONE, 0, ())
         }
     }
 
     #[test]
-    fn a_row() {
+    fn a_row_is_stacked_and_centred() {
         let area = Area {
             x: 100,
             y: 50,
             width: 200,
-            height: 40,
+            height: 100,
         };
-        let mut pieces = [piece(1, 30, 10), piece(2, 50, 10), piece(2, 60, 12)];
-        let placed = place_row(&mut pieces, area, false).unwrap();
-        // Label 30 wide; the choices at 0 and 60, after the label and 10: 40, 100; their
-        // right edge 160: centred across by 20; height 12, down by 14.
-        assert_eq!(
-            placed,
-            Placed {
-                x: 100,
-                down: 64,
-                height: 12,
-                across: 20
-            }
-        );
-        assert_eq!((pieces[0].x, pieces[1].x, pieces[2].x), (150, 160, 220));
-        assert_eq!((pieces[0].y, pieces[1].y, pieces[2].y), (64, 64, 64));
+        let mut pieces = [piece(10), piece(20), piece(5)];
+        place_row(&mut pieces, area, false).unwrap();
+        // 35 high in a box 100 high: 32 down, on the box's y of 50.
+        assert_eq!(pieces.map(|p| p.x), [200, 200, 200]);
+        assert_eq!(pieces.map(|p| p.y), [82, 92, 112]);
+        // The title's box moves the whole down by an even number: 63 / 2 = 31 is made 30.
+        let mut pieces = [piece(37)];
+        let title = Area {
+            height: 100,
+            ..area
+        };
+        place_row(&mut pieces, title, true).unwrap();
+        assert_eq!(pieces[0].y, 50 + 30);
         assert!(place_row::<()>(&mut [], area, false).is_err());
-    }
-
-    #[test]
-    fn a_wrap_and_the_rest() {
-        let area = Area {
-            x: 0,
-            y: 0,
-            width: 100,
-            height: 101,
-        };
-        let mut pieces = [
-            piece(2, 60, 10),
-            piece(2, 60, 20),
-            piece(0, 40, 5),
-            piece(4, 8, 5),
-        ];
-        let placed = place_row(&mut pieces, area, true).unwrap();
-        // The second choice wraps under the first (y 10, x back to 0); the plain pieces go
-        // on lines of their own (y 30, 35), one centred, the one with bit 2 at 0; the
-        // choices centred across by 15; 40 high, down by 30 (61 / 2, made even).
-        assert_eq!(pieces.map(|p| p.y), [30, 40, 60, 65]);
-        assert_eq!(pieces.map(|p| p.x), [25, 25, 50, 0]);
-        assert_eq!(
-            placed,
-            Placed {
-                x: 0,
-                down: 30,
-                height: 40,
-                across: 15
-            }
-        );
     }
 
     #[test]

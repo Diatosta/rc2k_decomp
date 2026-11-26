@@ -1,12 +1,9 @@
 //! A page's pieces made from its items: the title, then for each item not hidden: a link a piece,
-//! a value or edit a label and a piece, a text one piece. Places and sizes are zeroed. More than 85
-//! pieces are refused.
+//! an edit a label and a field, a text one piece (`PageDef::lay_out`). Places and sizes are zero.
 
 use crate::errors::{BadInput, Refused};
-use crate::install::installer::fatal;
 use crate::install::vars::InstallerPages;
-use rc2k_core::install::model::{Item, Owner, PageDef};
-use rc2k_core::install::pieces::{self, LayoutError};
+use rc2k_core::install::model::{Item, Kind, Owner, PageDef};
 
 /// A piece of the page being shown: it names the item it was made from.
 pub type Piece = rc2k_core::install::layout::Piece<Owner>;
@@ -23,22 +20,15 @@ pub(super) fn lay_out_pieces(
     install: &'static crate::install::owner::Install,
     def: &PageDef,
 ) -> Result<Vec<Piece>, Refused> {
-    let made = match def.lay_out(|font| InstallerPages::kind_font(install, 4 + 8 * font as u32)) {
-        Ok(made) => made,
-        Err(LayoutError::UnknownKind) => return Err(fatal(pieces::UNKNOWN_KIND)),
-        Err(LayoutError::TooMany) => {
-            return Err(BadInput("more pieces than the page's table holds").into());
+    // The pieces of a page are placed one under the other, each centred. The font table gives
+    // a text a place of its own (a label's column, a choice's row, an edge) by a byte that is 0
+    // for every font the pages' texts use.
+    for item in &def.items {
+        if let Kind::Text { font_kind, .. } = item.kind
+            && InstallerPages::kind_font(install, 4 + 8 * u32::from(font_kind)) != 0
+        {
+            return Err(BadInput("a text whose font places it in a column or at an edge").into());
         }
-    };
-    Ok(made
-        .iter()
-        .map(|new| Piece {
-            marks: new.marks,
-            kind: new.kind,
-            // A piece made with no text keeps no string.
-            text: new.text.unwrap_or(0),
-            item: Some(new.owner),
-            ..Piece::default()
-        })
-        .collect())
+    }
+    Ok(def.lay_out())
 }
