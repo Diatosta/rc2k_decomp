@@ -13,7 +13,7 @@ use crate::physics::step_families::ContactInputs;
 // Core: `rc2k_core::physics::ground_search::cells_around`.
 pub(super) fn face_contacts_around(
     c: &ContactInputs<'_>,
-    scene: &crate::scene::owner::Scene,
+    reads: &crate::scene::physics_reads::PhysicsReads<'_>,
     car: &mut Car,
 ) -> Result<(), Refused> {
     {
@@ -26,6 +26,6 @@ pub(super) fn face_contacts_around(
             let search = c.ground.search.borrow();
             (search.x, search.z)
         },
-        |x, z| crate::physics::cell_face_contacts::steps(c, x, z, scene, car),
+        |x, z| crate::physics::cell_face_contacts::steps(c, x, z, reads, car),
     )
 }

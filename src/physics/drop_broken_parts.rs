@@ -17,16 +17,16 @@ pub fn drop_broken_parts(
     numbers: &Numbers,
     work: &mut RaceWork,
     car: &mut Car,
-    scene: &crate::scene::owner::Scene,
+    reads: &crate::scene::physics_reads::PhysicsReads<'_>,
 ) -> Result<(), Refused> {
     for (k, &bit) in BROKEN_BITS.iter().enumerate() {
-        if !broken_checked(k, || scene.light_work().marks_mask != 0) {
+        if !broken_checked(k, || reads.light_work.borrow().marks_mask != 0) {
             continue;
         }
         if !breaks(car.part_damage_limits[k], || work.part_break_limits[k]) {
             continue;
         }
-        fill_slot_on_bit(numbers, work, car, bit, scene)?;
+        fill_slot_on_bit(numbers, work, car, bit, reads)?;
     }
     Ok(())
 }

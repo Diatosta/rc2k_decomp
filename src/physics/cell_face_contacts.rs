@@ -16,12 +16,12 @@ pub fn steps(
     c: &ContactInputs<'_>,
     x: u32,
     z: u32,
-    scene: &crate::scene::owner::Scene,
+    reads: &crate::scene::physics_reads::PhysicsReads<'_>,
     car: &mut Car,
 ) -> Result<(), Refused> {
     let (key, _) = rc2k_core::physics::ground_search::cell_key(x, z);
     let Some(record) = find_course_record(c.course.reads(), key)? else {
         return Ok(());
     };
-    crate::physics::record_face_contacts::steps(c, record, scene, car)
+    crate::physics::record_face_contacts::steps(c, record, reads, car)
 }

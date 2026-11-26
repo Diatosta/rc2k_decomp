@@ -38,10 +38,10 @@ use rc2k_core::physics::face_contacts::{self as contacts, FaceObject, Inside};
 
 fn touch(
     c: &ContactInputs<'_>,
-    scene: &crate::scene::owner::Scene,
+    reads: &crate::scene::physics_reads::PhysicsReads<'_>,
     car: &mut Car,
 ) -> Result<(), Refused> {
-    { touch_face(c, scene, car) }?;
+    { touch_face(c, reads, car) }?;
     Ok(())
 }
 
@@ -50,7 +50,7 @@ fn touch(
 pub fn steps(
     c: &ContactInputs<'_>,
     number: u32,
-    scene: &crate::scene::owner::Scene,
+    reads: &crate::scene::physics_reads::PhysicsReads<'_>,
     car: &mut Car,
 ) -> Result<(), Refused> {
     c.contact.borrow_mut().face_number = number;
@@ -69,7 +69,7 @@ pub fn steps(
             offset,
         )?)
     };
-    if crate::scene::kind_hidden_at::kind_hidden_at(c.course, c.shared, face, scene)? {
+    if crate::scene::kind_hidden_at::kind_hidden_at(c.course, c.shared, face, reads.object_kinds)? {
         return Ok(());
     }
     let mut refused = None;
@@ -86,12 +86,12 @@ pub fn steps(
         FaceObject::NotObject => return Ok(()),
         FaceObject::TouchOnly => {
             c.contact.borrow_mut().contact_kind = 0xFF;
-            return touch(c, scene, car);
+            return touch(c, reads, car);
         }
         FaceObject::Object(object) => object,
     };
     c.contact.borrow_mut().face_object = object;
-    let kind = scene.objects.tables.borrow().object_kind(object);
+    let kind = reads.object_kinds.borrow().object_kind(object);
     if let Err(e) = contacts::check_material(kind) {
         crate::program_log::log(&format!(
             "physics::face_contact: face {}: object {object}, kind {kind:#x}, car {} at {:?}",
@@ -144,14 +144,14 @@ pub fn steps(
         let distance = int_hypot(dx as i32, dz as i32) as u32;
         let face_object = c.contact.borrow().face_object;
         let (reach, _) = contacts::reach(
-            scene.loaded_slots().radii[face_object as usize],
+            reads.loaded_slots.borrow().radii[face_object as usize],
             c.contact.borrow().object_size,
         );
         if contacts::out_of_reach(reach, distance) {
             return Ok(());
         }
         // The scene point is the record, the face the object.
-        if !{ crate::physics::object_hits_car::object_hits_car(c, point, face, scene, car) }? {
+        if !{ crate::physics::object_hits_car::object_hits_car(c, point, face, reads, car) }? {
             return Ok(());
         }
     }
@@ -165,7 +165,7 @@ pub fn steps(
     };
     match contacts::inside(contact_kind) {
         Inside::PushBack => {}
-        Inside::Touch => return touch(c, scene, car),
+        Inside::Touch => return touch(c, reads, car),
         Inside::Nothing => return Ok(()),
     }
     {
@@ -176,7 +176,7 @@ pub fn steps(
         )
     }?;
     { crate::physics::feel_ground::feel_ground(&c.ground, car) }?;
-    touch(c, scene, car)?;
+    touch(c, reads, car)?;
     // Pushed back against the motion, level.
     let mut scratch = c.frame.scratch_mut();
     scratch.work_vector = negated_velocity(car);

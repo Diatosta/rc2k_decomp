@@ -43,7 +43,7 @@ pub(super) fn drop_hit_parts(
     numbers: &Numbers,
     work: &mut RaceWork,
     car: &mut Car,
-    scene: &crate::scene::owner::Scene,
+    reads: &crate::scene::physics_reads::PhysicsReads<'_>,
 ) -> Result<(), Refused> {
     if car.car_kind >= 0x17 {
         return Ok(());
@@ -55,7 +55,7 @@ pub(super) fn drop_hit_parts(
         &DROP_TESTS,
         &car.wheel_hit_damage,
     ) {
-        fill_slot_on_bit(numbers, work, car, DROP_TESTS[k].1, scene)?;
+        fill_slot_on_bit(numbers, work, car, DROP_TESTS[k].1, reads)?;
         car.wheel_hit_damage[k] = x87::loaded(numbers.k256);
     }
     Ok(())

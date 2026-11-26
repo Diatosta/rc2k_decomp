@@ -25,7 +25,7 @@ const PORKY: &std::ffi::CStr = c"porky";
 /// One try's calls.
 fn try_place(
     c: &ClearPlaceInputs<'_>,
-    scene: &crate::scene::owner::Scene,
+    reads: &crate::scene::physics_reads::PhysicsReads<'_>,
     car: &mut Car,
 ) -> Result<(), Refused> {
     let contact = &c.collisions.contact;
@@ -35,12 +35,15 @@ fn try_place(
     crate::physics::wall_contacts::check(car)?;
     crate::physics::wall_contacts::steps(contact, car)?;
     { crate::physics::car_collisions::car_collisions(&c.collisions, car) }?;
-    crate::physics::face_contacts_around::face_contacts_around(contact, scene, car)
+    crate::physics::face_contacts_around::face_contacts_around(contact, reads, car)
 }
 
 /// The steps, not guarded.
 // Core: `rc2k_core::physics::clear_place`.
-pub fn steps(c: &ClearPlaceInputs<'_>, scene: &crate::scene::owner::Scene) -> Result<(), Refused> {
+pub fn steps(
+    c: &ClearPlaceInputs<'_>,
+    reads: &crate::scene::physics_reads::PhysicsReads<'_>,
+) -> Result<(), Refused> {
     let (tables, numbers) = (c.reset.tables, c.reset.numbers);
     let mut work_car = c.reset.shared.car_mut();
     let car = &mut *work_car;
@@ -71,7 +74,7 @@ pub fn steps(c: &ClearPlaceInputs<'_>, scene: &crate::scene::owner::Scene) -> Re
             let (part, _) = clear_place::move_part(m.step, table[m.entry as usize]);
             car.position[axis] = f32::from_bits(car.position[axis].to_bits().wrapping_add(part));
         }
-        try_place(c, scene, car)?;
+        try_place(c, reads, car)?;
         Ok::<_, Refused>(tables.borrow().clear_place_count == 0)
     })?;
     let Some(n) = found else {
@@ -101,8 +104,8 @@ pub fn steps(c: &ClearPlaceInputs<'_>, scene: &crate::scene::owner::Scene) -> Re
 
 pub(super) fn find_clear_place(
     c: &ClearPlaceInputs<'_>,
-    scene: &crate::scene::owner::Scene,
+    reads: &crate::scene::physics_reads::PhysicsReads<'_>,
 ) -> Result<(), Refused> {
     crate::physics::wall_contacts::check(&c.reset.shared.car())?;
-    steps(c, scene)
+    steps(c, reads)
 }

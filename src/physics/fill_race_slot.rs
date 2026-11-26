@@ -24,7 +24,7 @@ pub fn fill_race_slot(
     work: &mut RaceWork,
     car: &Car,
     part: u32,
-    scene: &crate::scene::owner::Scene,
+    reads: &crate::scene::physics_reads::PhysicsReads<'_>,
 ) -> Result<(), Refused> {
     if part > LAST_PART {
         return Err(BadInput("a part past 0xFF").into());
@@ -37,7 +37,7 @@ pub fn fill_race_slot(
     slot.part = part;
     let i = |t: usize| {
         int_80(
-            scene.loaded_slots().part_extents[t][part as usize] as i32,
+            reads.loaded_slots.borrow().part_extents[t][part as usize] as i32,
             false,
         )
     };

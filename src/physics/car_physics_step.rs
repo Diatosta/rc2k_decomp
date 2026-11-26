@@ -57,7 +57,7 @@ fn motion(
 
 /// The steps. Each callee reads what it needs from memory.
 pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refused> {
-    let (sound, scene) = (o.sound, o.scene);
+    let (sound, reads) = (o.sound, o.scene.physics_reads());
     let inputs = crate::physics::step_inputs::StepInputs::of(race);
     ph::stir_car_word::stir_car_word(&mut race.shared.car_mut());
     ph::load_car_specs::load_car_specs(
@@ -208,7 +208,7 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
         }?;
         ph::face_contacts::face_contacts(
             &inputs.contact(sound),
-            scene,
+            &reads,
             &mut race.shared.car_mut(),
         )?;
         ph::keep_motion::keep_motion(&race.shared.car(), &mut race.shared.physics_tables_mut());
@@ -255,7 +255,7 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
                 &mut race.shared.car_mut(),
                 &race.shared.physics_tables(),
             );
-            ph::find_clear_place::find_clear_place(&inputs.clear_place(sound), scene)?;
+            ph::find_clear_place::find_clear_place(&inputs.clear_place(sound), &reads)?;
             break;
         }
     }
@@ -302,7 +302,7 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
         &view_turn,
         &race.shared,
         race.kind_tables(),
-        scene,
+        &reads,
         sound,
     )?;
     ph::damage_notices::damage_notices(&mut race.shared.car_mut(), &mut race.physics.damage_mut())?;
@@ -329,9 +329,9 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
         &race.course.numbers,
         &mut race.shared.work_mut(),
         &mut race.shared.car_mut(),
-        scene,
+        &reads,
     )?;
-    ph::car_lighting::car_lighting(&inputs.lighting(), scene, &mut race.shared.car_mut())?;
+    ph::car_lighting::car_lighting(&inputs.lighting(), &reads, &mut race.shared.car_mut())?;
     ph::sum_forces::sum_forces(
         &race.course.numbers,
         &race.shared.physics_tables(),

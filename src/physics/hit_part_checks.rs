@@ -18,7 +18,7 @@ pub(super) fn hit_part_checks(
     view_turn: &Matrix,
     shared: &RaceShared,
     kind_tables: &crate::race::kind_store::KindTables,
-    scene: &crate::scene::owner::Scene,
+    reads: &crate::scene::physics_reads::PhysicsReads<'_>,
     sound: &crate::sound::owner::Sound,
 ) -> Result<(), Refused> {
     let left = parts_left(shared.car().parts_present);
@@ -30,7 +30,7 @@ pub(super) fn hit_part_checks(
         numbers,
         &mut shared.work_mut(),
         &mut shared.car_mut(),
-        scene,
+        reads,
     )?;
     sound_hit_parts(numbers, view_turn, shared, kind_tables, sound)
 }

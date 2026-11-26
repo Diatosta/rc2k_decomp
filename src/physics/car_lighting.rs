@@ -27,7 +27,7 @@ fn corners(ground: &GroundSearch, corner_lights: [u32; 4]) -> u32 {
 // Core: `rc2k_core::physics::lighting`.
 pub fn car_lighting(
     c: &LightingInputs<'_>,
-    scene: &crate::scene::owner::Scene,
+    reads: &crate::scene::physics_reads::PhysicsReads<'_>,
     car: &mut Car,
 ) -> Result<(), Refused> {
     {
@@ -78,13 +78,13 @@ pub fn car_lighting(
     if light >= lighting::TABLE {
         return Err(BadInput("a light index past 0xFF").into());
     }
-    let colour = scene.light_tables.borrow().light_table[light as usize];
+    let colour = reads.light_tables.borrow().light_table[light as usize];
     car.light_colour = colour;
     if face_byte(2)? & 4 == 0 {
         return Ok(());
     }
     let lamp_tables = {
-        let tables = scene.light_tables.borrow();
+        let tables = reads.light_tables.borrow();
         [(0x28u32, tables.lamp_table_a), (0x2C, tables.lamp_table_b)]
     };
     for (first, table) in lamp_tables {

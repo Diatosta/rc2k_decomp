@@ -82,6 +82,18 @@ impl Scene {
         self.main.get().draw_switches.borrow_mut()
     }
 
+    /// The tables the physics steps read.
+    pub fn physics_reads(&self) -> crate::scene::physics_reads::PhysicsReads<'_> {
+        let main = self.main.get();
+        crate::scene::physics_reads::PhysicsReads {
+            object_kinds: &self.objects.tables,
+            object_slots: &self.objects.slots,
+            loaded_slots: &main.loaded_slots,
+            light_tables: &self.light_tables,
+            light_work: &main.light_work,
+        }
+    }
+
     /// The lights' work variables, read: no write borrow may be held.
     pub fn light_work(&self) -> Ref<'_, LightWork> {
         self.main.get().light_work.borrow()
