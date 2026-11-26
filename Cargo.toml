@@ -109,6 +109,9 @@ codegen-units = 1
 # and the tests compare NaN results by class, not payload (LLVM folds NaN payloads freely).
 [profile.test]
 opt-level = 1
+# Line tables only: a failing test's backtrace still names files and lines, at about 40 % less
+# build folder (4.1 GB to 2.4 GB for the game's tests) and less work in a cold build.
+debug = "line-tables-only"
 
 # The libraries the slowest tests spend their time in (the QR reader and the vectors' inflater)
 # are fully optimised: the tests' own code stays at level 1.
