@@ -636,11 +636,16 @@ fn draw_triangle(
 }
 
 /// `x.floor()` as a whole number, inline (`floor` is a library call on processors without
-/// SSE4.1, which the 32-bit program assumes): the same for |x| below 2^31.
+/// SSE4.1, which the 32-bit program assumes): the same for |x| below 2^31; past that the
+/// cast saturates and so does the step down (minus infinity is `i32::MIN`, not a wrap).
 #[inline(always)]
 fn floor(x: f32) -> i32 {
     let i = x as i32;
-    if (i as f32) > x { i - 1 } else { i }
+    if (i as f32) > x {
+        i.saturating_sub(1)
+    } else {
+        i
+    }
 }
 
 /// 1 / 255: channels are scaled by multiplying (a division is several times dearer).
