@@ -26,10 +26,10 @@
 //! the saved replays.
 
 use crate::errors::{BadInput, Refused};
+use crate::game_data::player::player;
 use crate::menu::flow_game::Game;
 use crate::menu::lists_store::CarListParts;
 use crate::menu::name_lists::NAME_LEN;
-use crate::menu::player::player;
 use crate::owners::Owners;
 use crate::platform::caps;
 use crate::records::stages_store::TrackField;
@@ -173,7 +173,7 @@ struct Kept {
 impl Kept {
     fn take(o: Owners<'static>) -> Result<Kept, Refused> {
         let setup = o.net.setup();
-        let names = &o.menus.play.slots.names.player_names;
+        let names = &o.data.slots.names.player_names;
         Ok(Kept {
             machine_name: setup.machine_name.read(),
             host_address: setup.host_address.read(),
@@ -188,13 +188,12 @@ impl Kept {
         setup.host_address.write(&self.host_address);
         setup.vals_mut().port = self.port;
         // The room was read whole above.
-        let _ =
-            o.menus
-                .play
-                .slots
-                .names
-                .player_names
-                .write_at(0, &self.player_name, "player 1's name");
+        let _ = o
+            .data
+            .slots
+            .names
+            .player_names
+            .write_at(0, &self.player_name, "player 1's name");
     }
 }
 
@@ -227,8 +226,7 @@ fn run_net_game(o: Owners<'static>, launch: &NetLaunch) -> Result<(), Refused> {
     };
     if let Some(name) = &launch.name {
         let field = padded::<NAME_LEN>(name);
-        o.menus
-            .play
+        o.data
             .slots
             .names
             .player_names
@@ -263,6 +261,7 @@ fn prepare_unwrapped(launch: &Launch) {
 fn car_answers<'a>(
     answers: &'a GameAnswers<'a>,
     players: u32,
+    data: &'a crate::game_data::owner::GameData,
 ) -> impl FnMut(CarList) -> Result<Option<CarList>, Refused> + 'a {
     let mut left = players;
     move |handed| {
@@ -270,7 +269,7 @@ fn car_answers<'a>(
             return Ok(None);
         }
         left -= 1;
-        answers.choose_car(handed).map(Some)
+        answers.choose_car(handed, data).map(Some)
     }
 }
 
@@ -279,8 +278,9 @@ fn car_answers<'a>(
 /// starts a level (1 .. 5) that its opened mark, set by winning the level before, opens. A level
 /// not open is refused here (the item plays its closed sound).
 fn run_arcade(o: Owners<'static>, launch: &Launch) -> Result<(), Refused> {
+    let data = o.data;
     use rc2k_core::menu::arcade::level_open;
-    let (menus, play) = (o.menus, &o.menus.play);
+    let (_menus, play) = (o.menus, &o.menus.play);
     // The level as the screen counts it: 1 is its start item, 2 .. 6 its level items 1 .. 5.
     let shown = launch.level.unwrap_or(1);
     let answers = GameAnswers {
@@ -288,12 +288,12 @@ fn run_arcade(o: Owners<'static>, launch: &Launch) -> Result<(), Refused> {
         launch,
         stage: None,
     };
-    let mut answer = car_answers(&answers, 1);
+    let mut answer = car_answers(&answers, 1, data);
     if shown == 1 {
         play.arcade.start_level(0);
     } else {
         let level = shown - 1;
-        if !level_open(play.cheats.read().cheats, || {
+        if !level_open(o.data.cheats.read().cheats, || {
             play.arcade.opened(level as usize - 1)
         }) {
             let marks: Vec<String> = (0..ARCADE_LEVELS as usize - 1)
@@ -307,12 +307,13 @@ fn run_arcade(o: Owners<'static>, launch: &Launch) -> Result<(), Refused> {
         play.arcade.start_level(level);
     }
     prepare_unwrapped(launch);
-    crate::menu::take_player1_units::take_player1_units(menus, o.strings)?;
+    crate::menu::take_player1_units::take_player1_units(o.strings, data)?;
     crate::menu::arcade_event::arcade_event_with(o, Some(&mut answer))
 }
 
 /// A new championship for the players, as the start menu's item starts it.
 fn run_championship(o: Owners<'static>, launch: &Launch) -> Result<(), Refused> {
+    let data = o.data;
     let (championship, seats) = (
         if launch.mode == Mode::A8 {
             Championship::A8
@@ -330,7 +331,7 @@ fn run_championship(o: Owners<'static>, launch: &Launch) -> Result<(), Refused> 
         launch,
         stage: None,
     };
-    let mut answer = car_answers(&answers, launch.players);
+    let mut answer = car_answers(&answers, launch.players, data);
     prepare_unwrapped(launch);
     crate::menu::start_event::start_event_with(
         o,
@@ -585,15 +586,21 @@ impl GameAnswers<'_> {
     /// The current player's car (by the launch, else the player's own) as its place in the
     /// handed list, and its gearbox.
     /// The cars of `list` (number, name), up to its end mark.
-    fn cars_of(&self, list: CarList) -> Result<Vec<(u32, Vec<u8>)>, Refused> {
+    fn cars_of(
+        &self,
+        list: CarList,
+        data: &crate::game_data::owner::GameData,
+    ) -> Result<Vec<(u32, Vec<u8>)>, Refused> {
         let menus = self.o.menus;
         let mut cars = Vec::new();
         for n in 0..0x100 {
-            let e = menus.lists.car_entry(CarListParts::of(menus), list, n)?;
+            let e = menus
+                .lists
+                .car_entry(CarListParts::of(menus, data), list, n)?;
             if e == u32::MAX {
                 break;
             }
-            let d = crate::menu::cars_store::description(&menus.cars.table, e)?;
+            let d = crate::game_data::cars_store::description(&data.cars.table, e)?;
             cars.push((d.car, name(self.o, d.name)?));
         }
         if cars.is_empty() {
@@ -605,11 +612,16 @@ impl GameAnswers<'_> {
     /// The current player's car (by the launch, else the player's own) as its place in a list,
     /// and its gearbox; the list it is in: the handed one, or for a car by name not in it, the
     /// "Unlock Cars" cheat's list (every car), as the car screen shows with the cheat on.
-    fn choose_car(&self, handed: CarList) -> Result<CarList, Refused> {
+    fn choose_car(
+        &self,
+        handed: CarList,
+        data: &crate::game_data::owner::GameData,
+    ) -> Result<CarList, Refused> {
         let menus = self.o.menus;
         let current = menus.screens.event.read().current_player;
-        let record = player(menus, current).ok_or(BadInput("a current player past the four"))?;
-        let cars = self.cars_of(handed)?;
+        let record =
+            player(&data.slots, current).ok_or(BadInput("a current player past the four"))?;
+        let cars = self.cars_of(handed, data)?;
         let seat = (current as usize).min(rc2k_core::menu::launch::MOST_PLAYERS as usize - 1);
         let labelled = |cars: &[(u32, Vec<u8>)]| -> Vec<(String, Option<Vec<u8>>)> {
             cars.iter()
@@ -636,7 +648,7 @@ impl GameAnswers<'_> {
                 let shown: Vec<Option<&[u8]>> = names.iter().map(|(_, n)| n.as_deref()).collect();
                 match (choice.pick(&shown), choice) {
                     (Pick::None, Choice::Name(_)) => {
-                        let all = labelled(&self.cars_of(CarList::Cheat)?);
+                        let all = labelled(&self.cars_of(CarList::Cheat, data)?);
                         let at = picked(choice, &what, &all) as u32;
                         crate::program_log::log(&format!(
                             "menu::launch: {what}: not in the list shown; taken from every car's (the Unlock Cars list)"
@@ -701,13 +713,15 @@ impl GameAnswers<'_> {
 /// height or a stiffness that differs from the car's is chosen, its repair flagged, and the
 /// service area's own work (`service::apply_repairs`) carried out without showing it.
 fn apply_tune(o: Owners<'static>, tune: &rc2k_core::menu::launch::Tune) -> Result<(), Refused> {
+    let data = o.data;
     let menus = o.menus;
     use crate::service::pages::{GEAR_RATIO, RIDE_HEIGHT, SUSPENSION_STIFFNESS, TYRE};
     use crate::service::state::{current_player, set_repair_flag};
     if !tune.is_given() {
         return Ok(());
     }
-    let player = current_player(menus).ok_or(BadInput("a tune for a player that is not there"))?;
+    let player =
+        current_player(menus, data).ok_or(BadInput("a tune for a player that is not there"))?;
     player.update(|car| {
         if let Some(value) = tune.brake_balance {
             car.brake_balance = value;
@@ -731,13 +745,13 @@ fn apply_tune(o: Owners<'static>, tune: &rc2k_core::menu::launch::Tune) -> Resul
         if let Some(value) = given
             && value != in_car
         {
-            page.change.chosen(&menus.service).set(value);
-            set_repair_flag(&menus.service, page.item, 1);
+            page.change.chosen(&data.service).set(value);
+            set_repair_flag(&data.service, page.item, 1);
             changed = true;
         }
     }
     if changed {
-        crate::service::apply_repairs::apply_repairs_unshown(menus)?;
+        crate::service::apply_repairs::apply_repairs_unshown(menus, data)?;
     }
     let car = player.get();
     let tyre = crate::files::ansi_text(&text(o, 0x4B0 + car.tyre)?).to_string();
@@ -763,7 +777,7 @@ impl Answers<Game<'static>> for GameAnswers<'_> {
         let handed = game
             .handed_cars()
             .ok_or(BadInput("a car choice with no list handed"))?;
-        let list = self.choose_car(handed)?;
+        let list = self.choose_car(handed, self.o.data)?;
         if list != handed {
             rc2k_core::menu::flow::Game::hand_cars(game, list);
         }
@@ -777,9 +791,11 @@ impl Answers<Game<'static>> for GameAnswers<'_> {
     fn service(&mut self, _game: &mut Game<'static>) -> Result<(), Refused> {
         let tune = &self.launch.tune;
         let o = self.o;
-        crate::menu::time_trial_service::time_trial_service_unshown(o.menus, &mut |_| {
-            apply_tune(o, tune)
-        })
+        crate::menu::time_trial_service::time_trial_service_unshown(
+            o.menus,
+            &mut |_| apply_tune(o, tune),
+            self.o.data,
+        )
     }
 
     fn before_race(&mut self, _game: &mut Game<'static>) -> Result<(), Refused> {

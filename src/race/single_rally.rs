@@ -8,6 +8,7 @@
 //! The test at the end of the file compares it with recorded results (`cfg(test)` only).
 
 use crate::errors::{BadInput, FatalError, Refused};
+use crate::game_data::players_store::PlayerSlots;
 use crate::memory::session::Bytes;
 use crate::menu::owner::Menus;
 #[cfg(test)]
@@ -17,7 +18,7 @@ use crate::race::state_store::{PlayerControls, RaceCar, RaceData, RaceResult};
 use rc2k_core::menu::player::{Player, TAKES_PART};
 
 /// A player's record.
-type Record<'a> = crate::menu::standings::PlayerCell<'a>;
+type Record<'a> = crate::game_data::players_store::PlayerCell<'a>;
 
 // The front end's words the race reads and writes (`Menus`):
 // - ChampView.summary: whether the standings summary is taken (1, `BestTables::summary`),
@@ -112,8 +113,8 @@ fn set_field(rec: Record, off: u32, v: u32) -> Result<(), BadInput> {
 }
 
 /// `players`[n].
-pub fn player(menus: &Menus, n: u32) -> Result<Record<'_>, BadInput> {
-    crate::menu::player::player(menus, n).ok_or(BadInput("a player past the four"))
+pub fn player(slots: &PlayerSlots, n: u32) -> Result<Record<'_>, BadInput> {
+    crate::game_data::player::player(slots, n).ok_or(BadInput("a player past the four"))
 }
 
 /// A record's controller settings into a car's: the controller, gearing, sensitivity, axes, mode,
@@ -264,8 +265,8 @@ fn guarded(
     kind: u32,
     step: &mut dyn FnMut(Call) -> Result<(), Refused>,
 ) -> Result<(), Refused> {
-    player(o.menus, 1)?;
-    player(o.menus, o.menus.screens.event.read().current_player)?;
+    player(&o.data.slots, 1)?;
+    player(&o.data.slots, o.menus.screens.event.read().current_player)?;
     single_rally(o, start, kind, step)
 }
 
@@ -282,7 +283,11 @@ fn finish(
 /// The debug UI's test races: the players' records into the race's settings as a race does (the
 /// HUD, the keys, the set-up, ...), without their damage and wear.
 #[cfg(debug_ui)]
-pub fn player_settings_in(menus: &Menus, race: &Race) -> Result<(), Refused> {
+pub fn player_settings_in(
+    menus: &Menus,
+    race: &Race,
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), Refused> {
     let (first_side, current_side) = (first_side(race), current_side(race));
     // As `single_rally`'s start: the last race's outcome, else the car starts out of it.
     {
@@ -290,10 +295,10 @@ pub fn player_settings_in(menus: &Menus, race: &Race) -> Result<(), Refused> {
         data.results.results[0].result = 0;
         data.results.results[1].result = 0;
     }
-    let first = player(menus, 1)?.get();
+    let first = player(&data.slots, 1)?.get();
     take_controls(&first, first_side.controls);
     take_keys(&first, &first_side.controls.keys);
-    let current = player(menus, menus.screens.event.read().current_player)?.get();
+    let current = player(&data.slots, menus.screens.event.read().current_player)?.get();
     take_player(
         &current,
         &mut race.shared.state.data_mut(),
@@ -311,6 +316,7 @@ fn single_rally(
     kind: u32,
     step: &mut dyn FnMut(Call) -> Result<(), Refused>,
 ) -> Result<(), Refused> {
+    let data = o.data;
     let (race, menus, system) = (o.race, o.menus, o.system);
     let state = &race.shared.state;
     let event = &menus.screens.event;
@@ -373,7 +379,7 @@ fn single_rally(
         data.settings
             .set_visual_options(&menus.options.snapshot().visual());
     }
-    let first = player(menus, 1)?.get();
+    let first = player(&data.slots, 1)?.get();
     take_controls(&first, first_side.controls);
     take_keys(&first, &first_side.controls.keys);
 
@@ -400,7 +406,7 @@ fn single_rally(
         event.write().current_player = 0;
         // The third and fourth players of a larger split screen, as the first.
         for k in 2..split_players as usize {
-            let p = player(menus, k as u32)?.get();
+            let p = player(&data.slots, k as u32)?.get();
             let extra = side(race, k);
             {
                 let mut data = state.data_mut();
@@ -413,14 +419,18 @@ fn single_rally(
             }
             take_keys(&p, &extra.controls.keys);
         }
-    } else if player(menus, event.read().current_player)?.get().entry != TAKES_PART {
+    } else if player(&data.slots, event.read().current_player)?
+        .get()
+        .entry
+        != TAKES_PART
+    {
         // The current player's record is not in use: no race.
         state.data_mut().results.results[0].result = u32::MAX;
         return finish(menus, race, step);
     }
 
     // The current player's record (player 0 after an event's one-car race).
-    let rec = player(menus, event.read().current_player)?.get();
+    let rec = player(&data.slots, event.read().current_player)?.get();
     {
         let mut data = state.data_mut();
         if rec.entry != TAKES_PART {
@@ -467,14 +477,14 @@ fn single_rally(
 
     // The outcome back into the records.
     if one_car {
-        player(menus, 1)?.update(|p| give_side(p, &state.data(), &first_side));
+        player(&data.slots, 1)?.update(|p| give_side(p, &state.data(), &first_side));
         for k in 2..split_players as usize {
             let extra = side(race, k);
-            player(menus, k as u32)?.update(|p| give_side(p, &state.data(), &extra));
+            player(&data.slots, k as u32)?.update(|p| give_side(p, &state.data(), &extra));
         }
         event.write().current_player = 0;
     }
-    player(menus, event.read().current_player)?
+    player(&data.slots, event.read().current_player)?
         .update(|p| give_side(p, &state.data(), &current_side));
 
     if arcade.read().scene_let_go != 1 {
@@ -582,7 +592,7 @@ mod vector_tests {
     /// The options store is plain fields: its five ranges here are read and written by hand.
     const OPTIONS: &str = "owners.menus.options";
 
-    const RECORDS: &str = "owners.menus.play.slots.records";
+    const RECORDS: &str = "owners.data.slots.records";
 
     /// The player a record range (`[n]` of the players' records) names.
     fn record_index(name: &str, path: &str) -> Option<usize> {
@@ -643,10 +653,10 @@ mod vector_tests {
         ("owners.menus.options", ".car_shadows", 0, 0x4),
         ("owners.menus.options", ".car_detail", 0, 0x4),
         ("owners.menus.options", ".headlights", 0, 0x4),
-        ("owners.menus.play.slots.records", "[0]", 0, 0x28c),
-        ("owners.menus.play.slots.records", "[1]", 0, 0x28c),
-        ("owners.menus.play.slots.records", "[2]", 0, 0x28c),
-        ("owners.menus.play.slots.records", "[3]", 0, 0x28c),
+        ("owners.data.slots.records", "[0]", 0, 0x28c),
+        ("owners.data.slots.records", "[1]", 0, 0x28c),
+        ("owners.data.slots.records", "[2]", 0, 0x28c),
+        ("owners.data.slots.records", "[3]", 0, 0x28c),
         ("owners.menus.play.arcade", ".scene_let_go", 0, 0x4),
         ("owners.menus.play.champ_view", ".summary", 0, 0x4),
         ("owners.race.replay.marks_settings", ".after_loading_copy", 0, 0x4),
@@ -948,7 +958,7 @@ mod vector_tests {
     /// record addresses, gone) stood in the ranges: the recorded digests and the recorded draws
     /// of the cases' random bytes still count it.
     fn is_before_removed_table(name: &str, path: &str) -> bool {
-        (name, path) == ("owners.menus.play.slots.records", "[3]")
+        (name, path) == ("owners.data.slots.records", "[3]")
     }
 
     /// The ranges' bytes, as the recorded digests count them.
@@ -967,9 +977,7 @@ mod vector_tests {
     /// `len` bytes of the cells from byte `skip` of the field `path` of the store `name`.
     fn read_range(name: &str, path: &str, skip: usize, len: usize) -> Vec<u8> {
         if let Some(n) = record_index(name, path) {
-            let bytes = Owners::the().menus.play.slots.records[n]
-                .get()
-                .to_le_bytes();
+            let bytes = Owners::the().data.slots.records[n].get().to_le_bytes();
             return bytes[skip..skip + len].to_vec();
         }
         if let Some(word) = plain_word(name, path) {
@@ -984,7 +992,7 @@ mod vector_tests {
     /// The cells `read_range` names set from `bytes`.
     fn write_range(name: &str, path: &str, skip: usize, bytes: &[u8]) {
         if let Some(n) = record_index(name, path) {
-            let record = &Owners::the().menus.play.slots.records[n];
+            let record = &Owners::the().data.slots.records[n];
             let mut whole = record.get().to_le_bytes();
             whole[skip..skip + bytes.len()].copy_from_slice(bytes);
             record.set(Player::from_le_bytes(whole));
@@ -1073,7 +1081,7 @@ mod vector_tests {
 
     /// Puts the case's memory in place: the ranges' bytes random, then what the case says.
     fn setup(o: Owners<'static>, c: &Case) {
-        let play = &o.menus.play;
+        let slots = &o.data.slots;
         let mut rng = Rng(c.seed | 1);
         for (name, path, skip, len) in RANGES {
             let bytes: Vec<u8> = (0..len).map(|_| rng.next() as u8).collect();
@@ -1083,7 +1091,7 @@ mod vector_tests {
                 (0..0x10).for_each(|_| _ = rng.next());
             }
         }
-        for (k, r) in play.slots.records.iter().enumerate() {
+        for (k, r) in slots.records.iter().enumerate() {
             set_field(r, 0xD0, c.d0[k]).expect("the record is there");
         }
         set_event_mode(o, c.mode);
@@ -1250,12 +1258,11 @@ mod vector_tests {
             .map(|track| (track.stage, track.name))
             .collect();
         let kept_records = Owners::the()
-            .menus
-            .play
+            .data
             .slots
             .records
             .each_ref()
-            .map(crate::menu::players_store::PlayerRecord::get);
+            .map(crate::game_data::players_store::PlayerRecord::get);
         let kept_arcade = Owners::the().menus.play.arcade.read();
         let kept_flow = Owners::the().menus.screens.flow.read();
         let kept_event = Owners::the().menus.screens.event.read();
@@ -1293,14 +1300,7 @@ mod vector_tests {
             track.stage = stage;
             track.name = name;
         }
-        for (record, saved) in Owners::the()
-            .menus
-            .play
-            .slots
-            .records
-            .iter()
-            .zip(kept_records)
-        {
+        for (record, saved) in Owners::the().data.slots.records.iter().zip(kept_records) {
             record.set(saved);
         }
         *Owners::the().menus.play.arcade.write() = kept_arcade;

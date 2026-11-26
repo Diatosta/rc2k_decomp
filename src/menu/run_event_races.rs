@@ -15,8 +15,9 @@
 use crate::errors::Fault;
 use crate::errors::{BadInput, Refused};
 
-use crate::menu::drivers_store::IN_EVENT;
-use crate::menu::owner::{Cars, Play, Screens};
+use crate::game_data::drivers_store::IN_EVENT;
+use crate::game_data::owner::Cars;
+use crate::menu::owner::{Play, Screens};
 use crate::menu::standings::*;
 use crate::owners::Owners;
 use crate::race::state_store::{Word, state_word};
@@ -72,7 +73,7 @@ impl races::EventRaces for Game<'_> {
 
     fn get(&mut self, v: Var) -> u32 {
         match v {
-            Var::Cheats => return self.play.cheats.read().cheats,
+            Var::Cheats => return self.owners.data.cheats.read().cheats,
             Var::Kept => return self.screens.flow.read().kept,
             Var::GoesOn => return self.screens.event.read().event_goes_on,
             Var::Current => return self.screens.event.read().current_player,
@@ -83,7 +84,7 @@ impl races::EventRaces for Game<'_> {
 
     fn set(&mut self, v: Var, value: u32) {
         match v {
-            Var::Cheats => self.play.cheats.write().cheats = value,
+            Var::Cheats => self.owners.data.cheats.write().cheats = value,
             Var::Kept => self.screens.flow.write().kept = value,
             Var::GoesOn => self.screens.event.write().event_goes_on = value,
             Var::Current => self.screens.event.write().current_player = value,
@@ -105,7 +106,10 @@ impl races::EventRaces for Game<'_> {
                 tables,
             )?,
             Step::ResetPlayerTimes => {
-                crate::menu::reset_player_times::reset_player_times(screens, play)?;
+                crate::menu::reset_player_times::reset_player_times(
+                    screens,
+                    &self.owners.data.slots,
+                )?;
             }
             Step::StandingsFromDrivers => {
                 crate::menu::standings_from_drivers::standings_from_drivers(
@@ -115,7 +119,11 @@ impl races::EventRaces for Game<'_> {
                 )?;
             }
             Step::SortByTime => {
-                crate::menu::sort_standings_by_time::sort_standings_by_time(screens, play, tables)?;
+                crate::menu::sort_standings_by_time::sort_standings_by_time(
+                    screens,
+                    &self.owners.data.slots,
+                    tables,
+                )?;
             }
             Step::CopySummary => {
                 crate::menu::copy_standings_summary::copy_standings_summary(screens, tables)?;
@@ -134,7 +142,7 @@ impl races::EventRaces for Game<'_> {
             }
             Step::ReloadFrontEnd => crate::menu::reload_front_end::reload_front_end(self.owners)?,
             Step::ClearServiceSpent => {
-                crate::menu::clear_service_spent::clear_service_spent(play)?;
+                crate::menu::clear_service_spent::clear_service_spent(&self.owners.data.slots)?;
             }
         }
 
@@ -169,11 +177,11 @@ impl races::EventRaces for Game<'_> {
     }
 
     fn takes_part(&mut self, i: u32) -> bool {
-        player_in(self.play, i).get().entry == races::TAKES_PART
+        player(&self.owners.data.slots, i).get().entry == races::TAKES_PART
     }
 
     fn fourth_out(&mut self) {
-        player_in(self.play, 3).update(|q| {
+        player(&self.owners.data.slots, 3).update(|q| {
             q.time = races::FOURTH_TIME;
             q.entry = races::FOURTH_ENTRY;
         });
@@ -181,7 +189,7 @@ impl races::EventRaces for Game<'_> {
 }
 
 pub fn run_event_races(o: Owners<'static>) -> Result<(), Refused> {
-    let (cars, screens, play) = (&o.menus.cars, &o.menus.screens, &o.menus.play);
+    let (cars, screens, play) = (&o.data.cars, &o.menus.screens, &o.menus.play);
     let walked = walked(cars)?;
     let few_running = walked < PICKED as usize
         || cars.drivers.read().drivers[..PICKED as usize]

@@ -41,9 +41,9 @@ changed in place; where they must outlast the program they are saved in one of t
 | Data | Where |
 | --- | --- |
 | The 34 cars' specification records: the figures the physics starts from | `src/race/car_specs_store.rs` |
-| The 34 cars' descriptions for the menus (names, classes, which pictures) | `src/menu/cars_store.rs` |
-| The lists of cars each game mode offers | `src/menu/car_lists_store.rs` |
-| The 180 computer drivers and their names | `src/menu/drivers_store.rs` |
+| The 34 cars' descriptions for the menus (names, classes, which pictures) | `src/game_data/cars_store.rs` |
+| The lists of cars each game mode offers | `src/game_data/car_lists_store.rs` |
+| The 180 computer drivers and their names | `src/game_data/drivers_store.rs` |
 | The physics' constants: ground kinds, handling figures, gearbox | `src/physics/tables_store.rs`, `src/race/numbers_store.rs` |
 
 ### Menus and screens
@@ -56,7 +56,7 @@ changed in place; where they must outlast the program they are saved in one of t
 | Lists of message numbers the screens show (nationalities, captions) | `src/menu/captions_store.rs` |
 | The 63 font objects: which sheet, which colours, how each aligns | `src/gfx/typefaces.rs`, `src/gfx/build_fonts.rs` |
 | Picture and font file names used by the graphics code | `src/gfx/texts.rs` |
-| The cheats | `src/menu/cheats_store.rs`, `rc2k_core/src/menu/cheat_names.rs` |
+| The cheats | `src/game_data/cheats_store.rs`, `rc2k_core/src/menu/cheat_names.rs` |
 | The English names the launch switches understand (stages, cars, gearboxes, stage sets) | `rc2k_core/src/menu/launch.rs` |
 
 The texts themselves are not built in: they come from the language's file (see

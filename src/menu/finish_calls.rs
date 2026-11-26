@@ -113,7 +113,8 @@ impl finish::Finish for Game<'_> {
     }
 
     fn find_done(&mut self) -> Result<Option<u32>, Refused> {
-        let found = crate::menu::find_section_player::find_section_player(self.menus)?;
+        let found =
+            crate::menu::find_section_player::find_section_player(self.menus, self.owners.data)?;
         self.racer = RacerAt::Player(found.record);
         Ok((found.index != u32::MAX).then_some(found.index))
     }
@@ -125,9 +126,9 @@ impl finish::Finish for Game<'_> {
                 if n >= 4 {
                     return Err(BadInput("a leader past the players").into());
                 }
-                self.racer = RacerAt::Player(player(self.menus, n));
+                self.racer = RacerAt::Player(player(&self.owners.data.slots, n));
             }
-            Racer::Done(n) => self.racer = RacerAt::Player(player(self.menus, n)),
+            Racer::Done(n) => self.racer = RacerAt::Player(player(&self.owners.data.slots, n)),
         }
         Ok(())
     }

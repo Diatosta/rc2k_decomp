@@ -4,8 +4,8 @@
 //! match a -1 entry (kept). Lists with no end are refused.
 
 use crate::errors::Refused;
+use crate::game_data::car_lists_store::CarLists;
 use crate::memory::session::CarEntries;
-use crate::menu::car_lists_store::CarLists;
 use crate::menu::lists_store::CarList;
 
 /// Whether one of the cars in `won` is in the list `secret`, each read to its end mark.

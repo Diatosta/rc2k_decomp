@@ -136,7 +136,7 @@ impl Driver {
 }
 
 /// A driver's `in_event` while in the event.
-pub(super) const IN_EVENT: u32 = 1;
+pub(crate) const IN_EVENT: u32 = 1;
 
 impl Driver {
     /// Back in the event with no times (`menu::reset_drivers`).
@@ -154,7 +154,7 @@ impl Driver {
     }
 
     /// The twelve condition figures back at 100 (`menu::reset_driver_condition`).
-    pub(super) fn reset_condition(&mut self) {
+    pub(crate) fn reset_condition(&mut self) {
         self.condition = [100; 12];
     }
 
@@ -171,7 +171,7 @@ impl Driver {
     }
 
     /// The total of the overall points.
-    pub(super) fn overall_total(&mut self) -> &mut u32 {
+    pub(crate) fn overall_total(&mut self) -> &mut u32 {
         &mut self.results[6]
     }
 
@@ -181,7 +181,7 @@ impl Driver {
     }
 
     /// The total of the stage points.
-    pub(super) fn stage_total(&mut self) -> &mut u32 {
+    pub(crate) fn stage_total(&mut self) -> &mut u32 {
         &mut self.results[13]
     }
 }

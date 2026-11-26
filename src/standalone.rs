@@ -9,7 +9,6 @@ use crate::d3d::owner::D3d;
 use crate::errors::Refused;
 use crate::gfx::owner::Gfx;
 use crate::install::outside::Game as Outside;
-use crate::menu::owner::Menus;
 use crate::owners::Owners;
 use crate::program_log::{LOG_PATH, log};
 use crate::system::owner::System;
@@ -359,7 +358,7 @@ fn start(o: Owners<'static>) {
     // The fatal-error reporter finds the owners here from any thread.
     crate::threading::thread_slot::publish(SlotOwners::of(o));
     crate::d3d::device::set_handles(o.gfx);
-    set_up_fixed_objects(o.gfx, o.menus);
+    set_up_fixed_objects(o.gfx, &o.data.slots);
     seed_clock_and_random(o.system, &o.race.shared.random);
     check_machine(o.system);
     read_settings_and_start_log(o);
@@ -378,8 +377,8 @@ fn start(o: Owners<'static>) {
 /// `gfx::glyph_store`; `gfx::build_fonts` hangs the rest) and the surface's pixel format (the
 /// format record of `session::SCREEN`, named by its handle; the platform sets it again at every
 /// lock).
-fn set_up_fixed_objects(gfx: &'static Gfx, menus: &'static Menus) {
-    crate::menu::players_store::point_players(menus);
+fn set_up_fixed_objects(gfx: &'static Gfx, slots: &crate::game_data::players_store::PlayerSlots) {
+    crate::game_data::players_store::point_players(slots);
     gfx.fonts.typefaces.objects[56]
         .palette
         .set(crate::gfx::glyph_store::SHEET_PLACE);

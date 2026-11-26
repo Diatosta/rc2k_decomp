@@ -14,8 +14,9 @@
 //! Refuses, before anything is written: a missing player or a car without that pointer.
 
 use crate::errors::BadInput;
+use crate::game_data::players_store::PlayerSlots;
 use crate::memory::plain_buffer::PlainBuffer;
-use crate::menu::owner::{Menus, Play};
+use crate::menu::owner::Menus;
 use crate::saves::write_savegame_slot::FILE_LEN;
 
 /// The seven variables at the start, in the order they are saved.
@@ -82,9 +83,10 @@ pub fn head(menus: &Menus) -> [HeadWord<'_>; 7] {
 pub use rc2k_core::saves::savegame::{CAR_LEN, CARS, RECORDS_LEN};
 
 /// The four players, if every one has its name pointer in `name_number`.
-pub fn cars(play: &Play) -> Result<[&dyn crate::memory::session::PlayerSlot; CARS], BadInput> {
-    if play
-        .slots
+pub fn cars(
+    slots: &PlayerSlots,
+) -> Result<[&dyn crate::memory::session::PlayerSlot; CARS], BadInput> {
+    if slots
         .records
         .iter()
         .any(|p| p.get().name_player().is_none())
@@ -93,8 +95,7 @@ pub fn cars(play: &Play) -> Result<[&dyn crate::memory::session::PlayerSlot; CAR
             "a car has no pointer at +0x18: the original reads through null",
         ));
     }
-    Ok(play
-        .slots
+    Ok(slots
         .records
         .each_ref()
         .map(|record| record as &dyn crate::memory::session::PlayerSlot))
@@ -105,9 +106,10 @@ pub fn gather_savegame(
     menus: &Menus,
     file: &PlainBuffer<FILE_LEN>,
     base: usize,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), BadInput> {
     use rc2k_core::saves::savegame::{RECORDS_AT, car_at};
-    let cars = cars(&menus.play)?;
+    let cars = cars(&data.slots)?;
     for (n, at) in head(menus).into_iter().enumerate() {
         // The savegame is a file's bytes.
         file.write_at(base + 4 * n, &at.get().to_le_bytes(), "the savegame's head")?;
@@ -121,14 +123,14 @@ pub fn gather_savegame(
     first.saved_start_section_a8 = start_section_a8;
     cars[0].set(first);
     for (n, car) in cars.iter().enumerate() {
-        let name = crate::menu::player_names::name_bytes(
-            menus,
-            crate::menu::player_names::name_of(&car.get())?,
+        let name = crate::game_data::player_names::name_bytes(
+            &data.slots,
+            crate::game_data::player_names::name_of(&car.get())?,
         );
         car.update(|p| p.name_copy = name);
         file.write_at(base + car_at(n), &car.get().to_file_bytes(), "a saved car")?;
     }
-    let records = menus.cars.drivers.to_bytes();
+    let records = data.cars.drivers.to_bytes();
     debug_assert_eq!(records.len(), RECORDS_LEN);
     file.write_at(base + RECORDS_AT, &records, "the saved drivers")?;
     Ok(())
@@ -145,20 +147,20 @@ mod tests {
     /// name's buffer in `name_number`.
     #[test]
     fn the_saved_cars_carry_the_names_addresses() {
-        let play = &crate::test_support::own::menus().play;
+        let data = crate::test_support::own::data();
+        let slots = &crate::test_support::own::data().slots;
         let _guard = crate::test_support::test_lock();
         let buffer = &crate::test_support::own::saves().save_games.file;
         let file_before = buffer.read_at(0, LEN, "the file").unwrap();
-        let players_before = play
-            .slots
+        let players_before = slots
             .records
             .each_ref()
             .map(crate::memory::session::PlayerSlot::get);
         let original_names = std::array::from_fn::<_, 4, _>(|i| {
-            crate::menu::player_names::name_bytes(crate::test_support::own::menus(), i)
+            crate::game_data::player_names::name_bytes(slots, i)
         });
         // Distinct names and a distinct byte in every dword of every record.
-        for (n, car) in play.slots.records.iter().enumerate() {
+        for (n, car) in slots.records.iter().enumerate() {
             let mut bytes = car.get().to_le_bytes();
             for (k, b) in bytes.iter_mut().enumerate().skip(0x28) {
                 *b = (k + 7 * n) as u8;
@@ -166,18 +168,14 @@ mod tests {
             let mut record = Player::from_le_bytes(bytes);
             record.set_name_player(n);
             car.set(record);
-            crate::menu::player_names::set_name_bytes(
-                crate::test_support::own::menus(),
-                n,
-                &[b'a' + n as u8; 0x20],
-            );
+            crate::game_data::player_names::set_name_bytes(slots, n, &[b'a' + n as u8; 0x20]);
         }
         let names_before = std::array::from_fn::<_, 4, _>(|i| {
-            crate::menu::player_names::name_bytes(crate::test_support::own::menus(), i)
+            crate::game_data::player_names::name_bytes(slots, i)
         });
-        gather_savegame(crate::test_support::own::menus(), buffer, 0).unwrap();
+        gather_savegame(crate::test_support::own::menus(), buffer, 0, data).unwrap();
         let file = buffer.read_at(0, LEN, "the file").unwrap();
-        for (n, car) in play.slots.records.iter().enumerate() {
+        for (n, car) in slots.records.iter().enumerate() {
             // The record, its name address in place of the number.
             let mut expected = car.get();
             expected.name_number = NameId::of_player(n).to_file();
@@ -192,11 +190,11 @@ mod tests {
             assert_eq!(&file[at + 0x124..at + 0x144], &names_before[n][..]);
         }
         buffer.write_at(0, &file_before, "the file").unwrap();
-        for (car, before) in play.slots.records.iter().zip(players_before) {
+        for (car, before) in slots.records.iter().zip(players_before) {
             car.set(before);
         }
         for (n, name) in original_names.iter().enumerate() {
-            crate::menu::player_names::set_name_bytes(crate::test_support::own::menus(), n, name);
+            crate::game_data::player_names::set_name_bytes(slots, n, name);
         }
     }
 
@@ -205,21 +203,21 @@ mod tests {
     /// again are the same bytes; the first gathering of a varied state is frozen by checksum.
     #[test]
     fn a_savegame_loaded_and_saved_again_is_the_same_bytes() {
+        let data = crate::test_support::own::data();
         use rc2k_core::saves::savegame::RECORDS_AT;
         let _guard = crate::test_support::test_lock();
         let menus = crate::test_support::own::menus();
         let buffer = &crate::test_support::own::saves().save_games.file;
         let file_before = buffer.read_at(0, LEN, "the file").unwrap();
         let heads_before: Vec<u32> = head(menus).iter().map(super::HeadWord::get).collect();
-        let players_before = menus
-            .play
+        let players_before = data
             .slots
             .records
             .each_ref()
             .map(crate::memory::session::PlayerSlot::get);
         let names_before: [_; 4] =
-            std::array::from_fn(|i| crate::menu::player_names::name_bytes(menus, i));
-        let records_before = menus.cars.drivers.to_bytes();
+            std::array::from_fn(|i| crate::game_data::player_names::name_bytes(&data.slots, i));
+        let records_before = data.cars.drivers.to_bytes();
         let start_before = [
             menus.screens.flow.read().start_section,
             menus.screens.flow.read().start_section_a8,
@@ -228,7 +226,7 @@ mod tests {
         for (n, d) in head(menus).into_iter().enumerate() {
             d.set(0x11 * (n as u32 + 1));
         }
-        for (n, car) in menus.play.slots.records.iter().enumerate() {
+        for (n, car) in data.slots.records.iter().enumerate() {
             let mut bytes = car.get().to_le_bytes();
             for (k, b) in bytes.iter_mut().enumerate().skip(0x28) {
                 *b = (k * 5 + 3 * n) as u8;
@@ -236,15 +234,15 @@ mod tests {
             let mut record = Player::from_le_bytes(bytes);
             record.set_name_player(n);
             car.set(record);
-            crate::menu::player_names::set_name_bytes(menus, n, &[b'A' + n as u8; 0x20]);
+            crate::game_data::player_names::set_name_bytes(&data.slots, n, &[b'A' + n as u8; 0x20]);
         }
         let varied_records: Vec<u8> = (0..records_before.len())
             .map(|k| (k.wrapping_mul(2_654_435_761) >> 9) as u8)
             .collect();
-        menus.cars.drivers.load_bytes(&varied_records).unwrap();
-        let wrote = records_to_vec(menus);
+        data.cars.drivers.load_bytes(&varied_records).unwrap();
+        let wrote = records_to_vec(data);
 
-        gather_savegame(menus, buffer, 0).unwrap();
+        gather_savegame(menus, buffer, 0, data).unwrap();
         let first = buffer.read_at(0, LEN, "the file").unwrap();
         let sum = crate::test_support::hash(&first[..LEN]);
 
@@ -256,38 +254,37 @@ mod tests {
             ));
             cursor += 4;
         }
-        for (n, car) in menus.play.slots.records.iter().enumerate() {
+        for (n, car) in data.slots.records.iter().enumerate() {
             let name = car.get().name_number;
             let at = car_at(n);
             let saved: [u8; CAR_LEN] = first[at..at + CAR_LEN].try_into().unwrap();
             car.set(Player::from_file_bytes(saved));
             car.update(|p| p.name_number = name);
-            crate::menu::player_names::set_name_bytes(
-                menus,
-                crate::menu::player_names::name_of(&car.get()).unwrap(),
+            crate::game_data::player_names::set_name_bytes(
+                &data.slots,
+                crate::game_data::player_names::name_of(&car.get()).unwrap(),
                 &car.get().name_copy,
             );
         }
-        menus
-            .cars
+        data.cars
             .drivers
             .load_bytes(&first[RECORDS_AT..RECORDS_AT + RECORDS_LEN])
             .unwrap();
-        gather_savegame(menus, buffer, 0).unwrap();
+        gather_savegame(menus, buffer, 0, data).unwrap();
         let second = buffer.read_at(0, LEN, "the file").unwrap();
-        assert_eq!(records_to_vec(menus), wrote);
+        assert_eq!(records_to_vec(data), wrote);
 
         buffer.write_at(0, &file_before, "the file").unwrap();
         for (d, v) in head(menus).into_iter().zip(heads_before) {
             d.set(v);
         }
-        for (car, before) in menus.play.slots.records.iter().zip(players_before) {
+        for (car, before) in data.slots.records.iter().zip(players_before) {
             car.set(before);
         }
         for (n, name) in names_before.iter().enumerate() {
-            crate::menu::player_names::set_name_bytes(menus, n, name);
+            crate::game_data::player_names::set_name_bytes(&data.slots, n, name);
         }
-        menus.cars.drivers.load_bytes(&records_before).unwrap();
+        data.cars.drivers.load_bytes(&records_before).unwrap();
         menus.screens.flow.write().start_section = start_before[0];
         menus.screens.flow.write().start_section_a8 = start_before[1];
 
@@ -295,7 +292,7 @@ mod tests {
         assert_eq!((first.len(), sum), (29_276, 13_361_182_919_990_968_310));
     }
 
-    fn records_to_vec(menus: &Menus) -> Vec<u8> {
-        menus.cars.drivers.to_bytes()
+    fn records_to_vec(data: &crate::game_data::owner::GameData) -> Vec<u8> {
+        data.cars.drivers.to_bytes()
     }
 }

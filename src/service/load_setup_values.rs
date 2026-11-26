@@ -8,27 +8,30 @@ use crate::menu::owner::Menus;
 use crate::service::state::current_player;
 
 /// Refuses a missing player.
-pub fn load_setup_values(menus: &Menus) -> Result<(), BadInput> {
+pub fn load_setup_values(
+    menus: &Menus,
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), BadInput> {
     let screens = &menus.screens;
     {
         if screens.state.read().menus.skip_edit_values {
             return Ok(());
         }
-        let Some(player) = current_player(menus) else {
+        let Some(player) = current_player(menus, data) else {
             return Err(BadInput(
                 "no current player object: the original reads through null",
             ));
         };
         let values = player.get().setup_edit_values();
-        let setups = &menus.service.setups;
+        let setups = &data.service.setups;
         for (value, item) in values.into_iter().zip([&setups[1], &setups[0], &setups[3]]) {
             item.installed.set(value);
             item.chosen.set(value);
         }
         // The fourth pair: its chosen value becomes its installed one (kept as is: the car's
         // fourth value is not loaded).
-        let kept: u32 = menus.service.setups[2].installed.get();
-        menus.service.setups[2].chosen.set(kept);
+        let kept: u32 = data.service.setups[2].installed.get();
+        data.service.setups[2].chosen.set(kept);
         Ok(())
     }
 }

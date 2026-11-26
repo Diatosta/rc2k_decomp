@@ -14,6 +14,7 @@ use crate::menu::screen_id::ScreenId;
 use crate::menu::screen_loop::{Entry, run_screen};
 
 pub fn show_car_specs(menus: &Menus, entry: &Entry) -> Result<(), Refused> {
+    let data = entry.owners.data;
     use rc2k_core::menu::cars::{SpecsList, specs_list};
     let kind: u32 = menus.screens.event.read().event_type;
     let Some((list, choice)) = specs_list(kind) else {
@@ -33,12 +34,12 @@ pub fn show_car_specs(menus: &Menus, entry: &Entry) -> Result<(), Refused> {
         { run_screen(screen, &entry.with_list(Some(cars))) }?;
         return Ok(());
     }
-    if let Some(cheat) = crate::menu::cheat_car_list::cheat_car_list(menus) {
+    if let Some(cheat) = crate::menu::cheat_car_list::cheat_car_list(data) {
         cars = cheat;
     }
     { run_screen(screen, &entry.with_list(Some(cars))) }?;
     if !menus.tables.captions.read().left_by_key {
-        crate::menu::take_shown_car::take_shown_car(menus, Some(cars))?;
+        crate::menu::take_shown_car::take_shown_car(menus, Some(cars), data)?;
     }
     Ok(())
 }

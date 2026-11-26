@@ -9,6 +9,7 @@
 //! first, or past 0x100), before anything; what the steps refuse.
 
 use crate::errors::Refused;
+use crate::game_data::players_store::PlayerSlots;
 use crate::menu::owner::{Play, Screens};
 use crate::menu::pages_store::MenuPages;
 use crate::menu::screen_loop::Entry;
@@ -23,12 +24,13 @@ fn first_class(screens: &Screens) -> u32 {
 
 pub(super) fn class_stage_results_pass(
     screens: &Screens,
+    slots: &PlayerSlots,
     play: &Play,
     pages: &MenuPages,
     entry: &Entry,
     tables: &crate::saves::best_times::BestTables,
 ) -> Result<(), Refused> {
-    crate::menu::sort_standings_by_time::sort_standings_by_time(screens, play, tables)?;
+    crate::menu::sort_standings_by_time::sort_standings_by_time(screens, slots, tables)?;
     let first = first_class(screens);
     let classes = class_pages::classes(first, crate::menu::event_store::CLASSES)?;
     let all: Vec<(u32, u32)> = walked_entries_a(tables)?
@@ -42,7 +44,7 @@ pub(super) fn class_stage_results_pass(
             continue;
         }
         screens.loop_flags.write().left_with_carry = true;
-        let numbered = number_standings(play, Which::A, class, tables)?;
+        let numbered = number_standings(slots, Which::A, class, tables)?;
         screens.event.write().standings_count = numbered.last_number;
         crate::menu::show_class_stage_results::show_class_stage_results(
             &play.champ_view,

@@ -143,15 +143,16 @@ fn check_cars(parts: CarListParts, list: CarList, from_second: bool) -> Result<(
     reading(parts, list, |read| {
         let failed = std::cell::Cell::new(None);
         // A car's number: the first dword of the description its handle names.
-        let number = |car: u32| match crate::menu::cars_store::description(&parts.cars.table, car)
-            .map(|d| d.car)
-        {
-            Ok(n) => n,
-            Err(e) => {
-                failed.set(Some(e));
-                u32::MAX
-            }
-        };
+        let number =
+            |car: u32| match crate::game_data::cars_store::description(&parts.cars.table, car)
+                .map(|d| d.car)
+            {
+                Ok(n) => n,
+                Err(e) => {
+                    failed.set(Some(e));
+                    u32::MAX
+                }
+            };
         let checked = carousel::check_cars(read, number, from_second);
         failed.take().map_or(Ok(checked), Err)
     })???;
@@ -174,7 +175,7 @@ fn cars(
             if car == u32::MAX {
                 break;
             }
-            let first = crate::menu::cars_store::description(&parts.cars.table, car)?.car;
+            let first = crate::game_data::cars_store::description(&parts.cars.table, car)?.car;
             // `car_kinds` has 35 entries; a number past them is refused (fixed: "Four tables
             // read past their end" in `wiki/Fixed-bugs.md`).
             let kind = *parts

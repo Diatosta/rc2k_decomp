@@ -397,8 +397,8 @@ fn state(o: &Owners<'static>, course: &Course) -> String {
             .collect::<Vec<_>>()
             .join(","),
         // The players' cars and the car the car choice shows, for the menus' checks.
-        (0..crate::menu::player::PLAYERS)
-            .filter_map(|p| crate::menu::player::player(o.menus, p))
+        (0..crate::game_data::player::PLAYERS)
+            .filter_map(|p| crate::game_data::player::player(&o.data.slots, p))
             .map(|p| p.get().car_number.to_string())
             .collect::<Vec<_>>()
             .join(","),

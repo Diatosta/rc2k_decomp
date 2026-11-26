@@ -2,6 +2,7 @@
 //! tables, `rc2k_core::menu::tables`); `table_calls.rs` calls these. Kept by hand.
 
 use crate::errors::Refused;
+use crate::game_data::player;
 use crate::menu::advanced_audio_loop;
 use crate::menu::apply_screen_mode;
 use crate::menu::arcade_levels;
@@ -43,7 +44,6 @@ use crate::menu::option_steps::{
     next_screen_mode, start_pick_a, start_pick_b, step_texture_setting,
 };
 use crate::menu::options_loop;
-use crate::menu::player;
 use crate::menu::player_actions;
 use crate::menu::player_axes_loop;
 use crate::menu::player_axis_loop;
@@ -154,11 +154,12 @@ use rc2k_core::menu::tables::{ItemFn, ScreenFn};
 
 /// Runs item function `f` with what the item hands it (`c`).
 pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
+    let data = o.data;
     let menus = o.menus;
     let race = o.race;
     match f {
-        ItemFn::StepSetting { setting, up } => step_items::player_setting(menus, setting, up),
-        ItemFn::Toggle(setting) => step_items::player_setting(menus, setting, true),
+        ItemFn::StepSetting { setting, up } => step_items::player_setting(menus, setting, up, data),
+        ItemFn::Toggle(setting) => step_items::player_setting(menus, setting, true, data),
         ItemFn::Volume { which, up } => option_items::volume(o, which, up),
         ItemFn::OptionSwitch(which) => option_items::switch(o, which),
         ItemFn::StageCounter { which, up } => option_items::stage_counter(o, which, up),
@@ -180,7 +181,7 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
         ItemFn::TurnControlsPage => {
             axes_items::turn_controls_page(
                 &menus.screens.controls,
-                axes_items::shifter_on(menus, o.input),
+                axes_items::shifter_on(menus, o.input, data),
             );
             Ok(())
         }
@@ -195,8 +196,8 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
         }
         ItemFn::ArcadeLevel(level) => arcade_levels::arcade_level(o, u32::from(level)),
         ItemFn::StartEvent(event, seats) => start_events::start_event_item(o, event, seats),
-        ItemFn::FlipCodriver => flip_codriver::flip_codriver(menus).map(|_| ()),
-        ItemFn::BeginPlayerName => begin_player_name::begin_player_name(menus).map(|_| ()),
+        ItemFn::FlipCodriver => flip_codriver::flip_codriver(menus, data).map(|_| ()),
+        ItemFn::BeginPlayerName => begin_player_name::begin_player_name(menus, data).map(|_| ()),
         ItemFn::FlipGearing => Ok(flip_gearing::flip_gearing(
             crate::strings::append_string_by_id::StringOwners::of(o),
             &menus.screens,
@@ -207,12 +208,14 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
             menus,
             &menus.text_buffers,
             true,
+            data,
         ),
         ItemFn::PreviousGearing => gearing_text::step_gearing(
             crate::strings::append_string_by_id::StringOwners::of(o),
             menus,
             &menus.text_buffers,
             false,
+            data,
         ),
         ItemFn::PreviousCar => step_items::car_button(o, Which::PreviousCar),
         ItemFn::NextCar => step_items::car_button(o, Which::NextCar),
@@ -222,22 +225,24 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
         ItemFn::NextCarPage => step_items::car_button(o, Which::NextPage),
         ItemFn::PreviousSlideshowPicture => step_items::car_button(o, Which::PreviousPicture),
         ItemFn::NextSlideshowPicture => step_items::car_button(o, Which::NextPicture),
-        ItemFn::NextController => controller_items::next_controller(menus, o.input).map(|_| ()),
+        ItemFn::NextController => {
+            controller_items::next_controller(menus, o.input, data).map(|_| ())
+        }
         ItemFn::PreviousController => {
-            controller_items::previous_controller(menus, o.input).map(|_| ())
+            controller_items::previous_controller(menus, o.input, data).map(|_| ())
         }
         ItemFn::KeepPlayerKeys => {
-            player_actions::keep_player_keys(menus)?;
+            player_actions::keep_player_keys(menus, data)?;
             let current = menus.screens.event.read().current_player;
-            if let Some(player) = crate::menu::player::player(menus, current) {
+            if let Some(player) = crate::game_data::player::player(&data.slots, current) {
                 crate::input::profiles::undo(o.input, current, player.get().controller);
             }
             Ok(())
         }
-        ItemFn::RaiseStrength => player_actions::raise_strength(menus),
-        ItemFn::LowerStrength => player_actions::lower_strength(menus),
-        ItemFn::BeginGearRatioEdit => begin_edits::begin_edit(menus, begin_edits::GEAR_RATIO),
-        ItemFn::BeginTyreEdit => begin_edits::begin_edit(menus, begin_edits::TYRE),
+        ItemFn::RaiseStrength => player_actions::raise_strength(menus, data),
+        ItemFn::LowerStrength => player_actions::lower_strength(menus, data),
+        ItemFn::BeginGearRatioEdit => begin_edits::begin_edit(menus, begin_edits::GEAR_RATIO, data),
+        ItemFn::BeginTyreEdit => begin_edits::begin_edit(menus, begin_edits::TYRE, data),
         ItemFn::OpenSteeringBox => {
             item_actions::open_service_box(&menus.screens, 3);
             Ok(())
@@ -246,11 +251,15 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
             item_actions::open_service_box(&menus.screens, 4);
             Ok(())
         }
-        ItemFn::BeginRideHeightEdit => begin_edits::begin_edit(menus, begin_edits::RIDE_HEIGHT),
-        ItemFn::BeginSuspensionStiffnessEdit => {
-            begin_edits::begin_edit(menus, begin_edits::SUSPENSION_STIFFNESS)
+        ItemFn::BeginRideHeightEdit => {
+            begin_edits::begin_edit(menus, begin_edits::RIDE_HEIGHT, data)
         }
-        ItemFn::ToggleRepairChoice => toggle_repair_choice::toggle_repair_choice(menus).map(|_| ()),
+        ItemFn::BeginSuspensionStiffnessEdit => {
+            begin_edits::begin_edit(menus, begin_edits::SUSPENSION_STIFFNESS, data)
+        }
+        ItemFn::ToggleRepairChoice => {
+            toggle_repair_choice::toggle_repair_choice(menus, data).map(|_| ())
+        }
         ItemFn::NextScoresPage => {
             player_actions::next_scores_page(&menus.tables);
             Ok(())
@@ -276,20 +285,27 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
                 .map_err(Into::into)
         }
         ItemFn::BeginSavegameName => Ok(begin_savegame_name::begin_savegame_name(
-            menus, o.saves, true,
+            menus, o.saves, true, data,
         )?),
         ItemFn::LoadSavegame => load_savegame::load_savegame(o),
         ItemFn::LoadChampionshipTableLoop => load_championship_table_loop::run(o),
         ItemFn::SaveSetupLoop => save_setup_loop::run(o),
-        ItemFn::BeginSetupName => Ok(begin_setup_name::begin_setup_name(menus, &menus.service)?),
+        ItemFn::BeginSetupName => Ok(begin_setup_name::begin_setup_name(
+            menus,
+            &data.service,
+            data,
+        )?),
         ItemFn::LoadSetupSlot => {
-            load_setup_slot::load_setup_slot(menus, &menus.service, o.system, o.input).map(|_| ())
+            load_setup_slot::load_setup_slot(menus, &data.service, o.system, o.input, data)
+                .map(|_| ())
         }
         ItemFn::NextSetupPage => {
             next_setup_page::next_setup_page(menus);
             Ok(())
         }
-        ItemFn::BeginReplayName => Ok(begin_replay_name::begin_replay_name(menus, o.race, true)?),
+        ItemFn::BeginReplayName => Ok(begin_replay_name::begin_replay_name(
+            menus, o.race, true, data,
+        )?),
         ItemFn::FlipYesNo => {
             flip_yes_no::flip_yes_no(&menus.tables.pages);
             Ok(())
@@ -356,8 +372,8 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
         )
         .map_err(Into::into),
         ItemFn::ShowIntro => item_actions::show_intro(o),
-        ItemFn::RaiseSensitivity => raise_sensitivity::raise_sensitivity(menus).map(|_| ()),
-        ItemFn::LowerSensitivity => lower_sensitivity::lower_sensitivity(menus).map(|_| ()),
+        ItemFn::RaiseSensitivity => raise_sensitivity::raise_sensitivity(menus, data).map(|_| ()),
+        ItemFn::LowerSensitivity => lower_sensitivity::lower_sensitivity(menus, data).map(|_| ()),
         ItemFn::NextColourA => {
             step_items::colour(&menus.tables, start_pick_a(&menus.screens.flow), true)
         }
@@ -416,11 +432,11 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
         ItemFn::CarSpecificationLoop => car_specification_loop::run(o),
         ItemFn::SlideshowLoop => slideshow_loop::run(o),
         ItemFn::PreviousChoiceCar => {
-            car_choice::previous_choice_car(menus);
+            car_choice::previous_choice_car(menus, data);
             Ok(())
         }
         ItemFn::NextChoiceCar => {
-            car_choice::next_choice_car(menus);
+            car_choice::next_choice_car(menus, data);
             Ok(())
         }
         ItemFn::InGameOptionsLoop => in_game_options_loop::run(o),
@@ -482,8 +498,9 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
             true,
         ),
         ItemFn::RallyResults => rally_results::rally_results(
-            &menus.cars,
+            &data.cars,
             &menus.screens,
+            &data.slots,
             &menus.play,
             &menus.tables.pages,
             &Entry::new(o),
@@ -504,6 +521,7 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
 
 /// Runs screen function `f` (the draw lists' and the frames'; it takes nothing).
 pub(super) fn screen_fn(o: Owners<'static>, f: ScreenFn) -> Result<(), Refused> {
+    let data = o.data;
     let menus = o.menus;
     match f {
         ScreenFn::DrawSectionBestTimes => draw_section_best_times::draw_section_best_times(
@@ -539,6 +557,7 @@ pub(super) fn screen_fn(o: Owners<'static>, f: ScreenFn) -> Result<(), Refused> 
             crate::strings::append_string_by_id::StringOwners::of(o),
             menus,
             &menus.text_buffers,
+            data,
         )
         .map(|_| ()),
         ScreenFn::StepCarousel => Ok(step_carousel::step_carousel(&menus.screens, o.race)?),
@@ -549,12 +568,14 @@ pub(super) fn screen_fn(o: Owners<'static>, f: ScreenFn) -> Result<(), Refused> 
             crate::strings::append_string_by_id::StringOwners::of(o),
             menus,
             &menus.text_buffers,
+            data,
         )
         .map(|_| ()),
         ScreenFn::CarCaption => car_caption::car_caption(
             crate::strings::append_string_by_id::StringOwners::of(o),
             menus,
             &menus.text_buffers,
+            data,
         )
         .map(|_| ()),
         ScreenFn::CarPageTitle => car_page_title::car_page_title(
@@ -590,13 +611,13 @@ pub(super) fn screen_fn(o: Owners<'static>, f: ScreenFn) -> Result<(), Refused> 
             draw_control_bindings::draw_control_bindings(o, &mut GameCanvas::new(o.gfx), o.gfx)
                 .map(|_| ())
         }
-        ScreenFn::PickPlayer1 => page_settings::pick_player(menus, 0).map(|_| ()),
-        ScreenFn::PickPlayer2 => page_settings::pick_player(menus, 1).map(|_| ()),
-        ScreenFn::PickPlayer3 => page_settings::pick_player(menus, 2).map(|_| ()),
-        ScreenFn::PickPlayer4 => page_settings::pick_player(menus, 3).map(|_| ()),
+        ScreenFn::PickPlayer1 => page_settings::pick_player(menus, 0, data).map(|_| ()),
+        ScreenFn::PickPlayer2 => page_settings::pick_player(menus, 1, data).map(|_| ()),
+        ScreenFn::PickPlayer3 => page_settings::pick_player(menus, 2, data).map(|_| ()),
+        ScreenFn::PickPlayer4 => page_settings::pick_player(menus, 3, data).map(|_| ()),
         ScreenFn::LearnAxis => controller::learn_axis(o, o.input, o.gfx),
         ScreenFn::HandleEditKeys => {
-            handle_edit_keys::handle_edit_keys(menus, o.system, o.input).map(|_| ())
+            handle_edit_keys::handle_edit_keys(menus, o.system, o.input, data).map(|_| ())
         }
         ScreenFn::BestScoresCaption => best_scores::best_scores_caption(
             crate::strings::append_string_by_id::StringOwners::of(o),
@@ -656,7 +677,7 @@ pub(super) fn screen_fn(o: Owners<'static>, f: ScreenFn) -> Result<(), Refused> 
             &menus.tables.pages,
             &menus.text_buffers,
         )?),
-        ScreenFn::LoadSetupValues => Ok(load_setup_values::load_setup_values(menus)?),
+        ScreenFn::LoadSetupValues => Ok(load_setup_values::load_setup_values(menus, data)?),
         ScreenFn::LoadAudioSettings => {
             page_settings::load_audio_settings(menus, o.audio);
             Ok(())
@@ -688,10 +709,10 @@ pub(super) fn screen_fn(o: Owners<'static>, f: ScreenFn) -> Result<(), Refused> 
             draw_redefined_keys::draw_redefined_keys(o, &mut GameCanvas::new(o.gfx)).map(|_| ())
         }
         ScreenFn::RedefinePlayer1Key => {
-            redefine_keys::redefine_key(menus, o.input, player::player(menus, 0))
+            redefine_keys::redefine_key(menus, o.input, player::player(&data.slots, 0))
         }
         ScreenFn::RedefineKey => {
-            redefine_keys::redefine_key(menus, o.input, player_settings::current(menus).ok())
+            redefine_keys::redefine_key(menus, o.input, player_settings::current(menus, data).ok())
         }
         ScreenFn::DrawOptionsChecklist => {
             draw_options_checklist::draw_options_checklist(o, &mut GameCanvas::new(o.gfx))

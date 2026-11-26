@@ -55,6 +55,7 @@ pub fn write_savegame_slot(
     menus: &Menus,
     saves: &'static Saves,
     slot: u32,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<bool, Refused> {
     if slot >= SLOTS {
         return Err(BadInput("slot past the name list").into());
@@ -62,7 +63,7 @@ pub fn write_savegame_slot(
     {
         let file = &saves.save_games.file;
         // First, because it is what can be refused: nothing else is written before it.
-        gather_savegame(menus, file, 0x30)?;
+        gather_savegame(menus, file, 0x30, data)?;
         use rc2k_core::saves::kept;
         let head = kept::slot_head(
             kept::SAVEGAME,

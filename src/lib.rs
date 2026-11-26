@@ -16,6 +16,7 @@ mod errors;
 mod fatal;
 mod files;
 mod first_run;
+mod game_data;
 mod gfx;
 mod hud;
 mod input;

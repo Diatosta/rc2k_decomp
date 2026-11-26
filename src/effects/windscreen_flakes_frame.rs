@@ -57,7 +57,7 @@ pub fn windscreen_flakes_frame(
     drops: &WindscreenDrops,
     pong: &crate::effects::pong_store::Pong,
     fl: &WindscreenFlakes,
-    cheats: &crate::menu::cheats_store::Cheats,
+    cheats: &crate::game_data::cheats_store::Cheats,
     effects: &crate::effects::owner::Effects,
 ) -> Result<(), Refused> {
     let buffer = &ctx.part.vertices;

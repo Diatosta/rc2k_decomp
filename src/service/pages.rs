@@ -91,8 +91,11 @@ pub const SUSPENSION_STIFFNESS: ChangePage = ChangePage {
     item: 0x13,
 };
 
-fn player(menus: &Menus) -> Result<crate::menu::standings::PlayerCell<'_>, BadInput> {
-    current_player(menus).ok_or(BadInput(
+fn player<'a>(
+    menus: &Menus,
+    data: &'a crate::game_data::owner::GameData,
+) -> Result<crate::game_data::players_store::PlayerCell<'a>, BadInput> {
+    current_player(menus, data).ok_or(BadInput(
         "no current player object: the original reads through null",
     ))
 }
@@ -104,6 +107,7 @@ fn key_and_step(
     input: &crate::input::owner::Input,
     down: Stepper,
     up: Stepper,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<u8, Refused> {
     use rc2k_core::service::setups::{PageKey, page_key};
     let key = take_key(input);
@@ -114,10 +118,10 @@ fn key_and_step(
     menus.play.champ_view.write().key_clock.last_key_time = system.clocks().frame.get();
     match action {
         PageKey::Down => {
-            step(menus, down)?;
+            step(menus, down, data)?;
         }
         PageKey::Up => {
-            step(menus, up)?;
+            step(menus, up, data)?;
         }
         _ => {}
     }
@@ -129,10 +133,11 @@ pub(super) fn simple_page(
     system: &System,
     input: &crate::input::owner::Input,
     page: SimplePage,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     // Nothing may be written before it is known that nothing will be refused.
-    player(menus)?;
-    if { key_and_step(menus, system, input, page.down, page.up) }? == KEY_CONFIRM {
+    player(menus, data)?;
+    if { key_and_step(menus, system, input, page.down, page.up, data) }? == KEY_CONFIRM {
         leave_edit_mode(&menus.screens);
     }
     Ok(())
@@ -146,33 +151,34 @@ pub(super) fn change_page(
     input: &crate::input::owner::Input,
     page: ChangePage,
     confirm: bool,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     let screens = &menus.screens;
     // Everything the steps below could refuse is checked first, so that an error never
     // leaves half of the work done.
     let item = flagged_item(screens)?;
-    if !has_repair_time(&menus.service, item) {
+    if !has_repair_time(&data.service, item) {
         return Err(BadInput("the highlighted item has no repair time").into());
     }
-    chosen_repairs_time(&menus.service)?;
-    if !marks_ended(&menus.service) {
+    chosen_repairs_time(&data.service)?;
+    if !marks_ended(&data.service) {
         return Err(BadInput("the second flag table has lost its end mark").into());
     }
     let installed_in_car = match page.in_car {
-        Some(field) => Some((player(menus)?, field)),
+        Some(field) => Some((player(menus, data)?, field)),
         None => None,
     };
 
-    if !confirm && key_and_step(menus, system, input, page.down, page.up)? != KEY_CONFIRM {
-        return update_repair_total(menus);
+    if !confirm && key_and_step(menus, system, input, page.down, page.up, data)? != KEY_CONFIRM {
+        return update_repair_total(menus, data);
     }
 
     use crate::service::state::{flags, marks, store_flags, store_marks, time_of};
-    let (mut f, mut m) = (flags(&menus.service), marks(&menus.service));
+    let (mut f, mut m) = (flags(&data.service), marks(&data.service));
     let v = rc2k_core::service::repairs::Value {
-        chosen: page.change.chosen(&menus.service).get(),
-        installed: page.change.installed(&menus.service).get(),
-        entry: page.change.start(&menus.service).get(),
+        chosen: page.change.chosen(&data.service).get(),
+        installed: page.change.installed(&data.service).get(),
+        entry: page.change.start(&data.service).get(),
         in_car: installed_in_car.map(|(p, field)| field.get(p.get())),
     };
     let c = rc2k_core::service::repairs::confirm_change(
@@ -181,16 +187,16 @@ pub(super) fn change_page(
         item as usize,
         screens.event.read().service.minutes as i32,
         v,
-        |item| time_of(&menus.service, item),
+        |item| time_of(&data.service, item),
     )
     .map_err(|e| BadInput(e.0))?;
-    store_flags(&menus.service, &f);
-    store_marks(&menus.service, &m);
-    page.change.chosen(&menus.service).set(c.chosen);
+    store_flags(&data.service, &f);
+    store_marks(&data.service, &m);
+    page.change.chosen(&data.service).set(c.chosen);
     if let Some(status) = c.status {
         screens.state.write().service_ui.status = status;
     }
-    menus.service.repair_time.set(c.total as u32);
+    data.service.repair_time.set(c.total as u32);
     leave_edit_mode(screens);
     Ok(())
 }

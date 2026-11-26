@@ -11,7 +11,6 @@
 //! Refuses a list without its end, or without room for one more car.
 
 use crate::errors::BadInput;
-use crate::menu::owner::Menus;
 use crate::menu::remove_secret_cars::{
     List, first as first_list, read_list, second as second_list, write_list,
 };
@@ -43,13 +42,12 @@ const CHEATS: [(&std::ffi::CStr, Option<usize>); 19] = [
 
 /// `log` gets each line's text.
 pub fn apply_cheats(
-    menus: &Menus,
     log: &mut dyn FnMut(&[u8]),
     race: &crate::race::owner::Race,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), BadInput> {
-    let play = &menus.play;
     {
-        let cheats: u32 = play.cheats.read().cheats;
+        let cheats: u32 = data.cheats.read().cheats;
         let list = |l: List<'_>| -> Result<car_lists::List, BadInput> {
             Ok(car_lists::List {
                 cars: read_list(l)?,
@@ -58,19 +56,21 @@ pub fn apply_cheats(
             })
         };
         let (mut first, mut second) = (
-            list(first_list(&menus.cars.lists))?,
-            list(second_list(&menus.cars.lists))?,
+            list(first_list(&data.cars.lists))?,
+            list(second_list(&data.cars.lists))?,
         );
         let a = car_lists::apply_cheats(cheats, &mut first, &mut second, |bit| {
-            CHEATS[bit].1.map_or(0, crate::menu::cars_store::car_handle)
+            CHEATS[bit]
+                .1
+                .map_or(0, crate::game_data::cars_store::car_handle)
         })?;
         // Nothing has been written or logged up to here.
-        play.cheats.write().cheats = a.cheats;
+        data.cheats.write().cheats = a.cheats;
         if first.changed {
-            write_list(first_list(&menus.cars.lists), &first.cars);
+            write_list(first_list(&data.cars.lists), &first.cars);
         }
         if second.changed {
-            write_list(second_list(&menus.cars.lists), &second.cars);
+            write_list(second_list(&data.cars.lists), &second.cars);
         }
         if a.stores {
             race.shared.state.data_mut().settings.a8_game = 1u32;

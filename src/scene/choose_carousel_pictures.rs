@@ -14,6 +14,7 @@ use crate::scene::carousel_pictures::update;
 pub fn choose_carousel_pictures(
     menus: &Menus,
     scene: &crate::scene::owner::Scene,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), BadInput> {
     let screens = &menus.screens;
     // Logic: `rc2k_core::scene::carousel::{shows_pictures, visible_entries}`.
@@ -25,5 +26,5 @@ pub fn choose_carousel_pictures(
         let carousel = screens.carousel.read();
         (carousel.front, carousel.count)
     };
-    update(menus, scene, visible_entries(front, count))
+    update(menus, scene, visible_entries(front, count), data)
 }

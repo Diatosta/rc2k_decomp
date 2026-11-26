@@ -23,6 +23,7 @@ For how the modules work together, start at [How the game runs](How-the-game-run
 | [`menu`](Module-menu) | The front end: every menu screen, the event flows (championship, single rally, time trial, arcade), the launch switches. |
 | [`screens`](Module-screens) | The routines that lay out and draw the parts of menu screens. |
 | [`service`](Module-service) | The service area between stages: repairs and car set-up. |
+| `game_data` | The game's data the menus edit and the simulation reads: the cars and drivers, the four players and their names, the cheats, the service state (see [`menu`](Module-menu)). |
 | [`race`](Module-race) | A stage from loading to tidying up: course data, replays and the viewer, the race's drawing, pace notes, mud, the map. |
 | [`drive`](Module-drive) | The race while it runs: the race loop, the simulation step, inputs, the computer driver, recording and playing replays. |
 | [`physics`](Module-physics) | The car model: forces, grip, gearbox, engine, contacts, damage, and the chase cameras. |

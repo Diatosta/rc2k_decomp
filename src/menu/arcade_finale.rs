@@ -14,9 +14,10 @@ use crate::errors::Refused;
 use crate::owners::Owners;
 
 pub fn arcade_finale(o: Owners<'static>) -> Result<(), Refused> {
+    let data = o.data;
     let (menus, sound, race) = (o.menus, o.sound, o.race);
     let play = &menus.play;
-    let first = play.slots.records[0].get();
+    let first = data.slots.records[0].get();
     race.shared.state.data_mut().results.finish_player = first.race_number;
     race.shared.state.data_mut().results.finish_kind = first.car_number;
     race.shared.state.data_mut().settings.car_kind_current = first.car_number;

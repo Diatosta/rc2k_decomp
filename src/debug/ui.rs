@@ -280,7 +280,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
                     body(ui, || crate::debug::dyno::tab(race, ui));
                 }
                 if let Some(_tab) = ui.tab_item("Players") {
-                    body(ui, || crate::debug::players::tab(o.menus, race, ui));
+                    body(ui, || crate::debug::players::tab(race, ui, o.data));
                 }
                 if let Some(_tab) = ui.tab_item("Screens") {
                     body(ui, || screens(o.saves, ui));

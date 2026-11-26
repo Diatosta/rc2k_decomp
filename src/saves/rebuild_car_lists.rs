@@ -7,21 +7,21 @@
 //! its own length, and a number of 0x400 or more.
 
 use crate::errors::BadInput;
+use crate::game_data::owner::Cars;
 use crate::memory::session::CarEntries;
-use crate::menu::owner::Menus;
 use crate::system::checked_reads::CheckedReads;
 
 /// (the numbers, the pointers, how many entries each has)
-fn lists(menus: &Menus) -> [([u32; 40], &dyn CarEntries, usize); 2] {
-    let numbers = menus.cars.numbers.read();
+fn lists(cars: &Cars) -> [([u32; 40], &dyn CarEntries, usize); 2] {
+    let numbers = cars.numbers.read();
     [
-        (numbers.first_numbers, &menus.cars.lists.cars_second, 0x28),
-        (numbers.second_numbers, &menus.cars.lists.shown_cars, 0x14),
+        (numbers.first_numbers, &cars.lists.cars_second, 0x28),
+        (numbers.second_numbers, &cars.lists.shown_cars, 0x14),
     ]
 }
 
-pub fn rebuild_car_lists(menus: &Menus) -> Result<(), BadInput> {
-    let lists = lists(menus);
+pub fn rebuild_car_lists(cars: &Cars) -> Result<(), BadInput> {
+    let lists = lists(cars);
     // Both lists are worked out before either is written.
 
     let mut found = Vec::new();
@@ -35,7 +35,7 @@ pub fn rebuild_car_lists(menus: &Menus) -> Result<(), BadInput> {
         let reads = CheckedReads::new();
         let answer = rc2k_core::saves::cars::pointers(&list, |id| {
             // Past the table's 34: refused.
-            reads.value(crate::menu::cars_store::car_entry(menus, id))
+            reads.value(crate::game_data::cars_store::car_entry(&cars.table, id))
         });
         found.push(Some(reads.finish(answer)??));
     }

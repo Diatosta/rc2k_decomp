@@ -11,6 +11,7 @@ pub(super) fn edit_steering_sensitivity(
     menus: &Menus,
     system: &System,
     input: &crate::input::owner::Input,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
-    simple_page(menus, system, input, STEERING_SENSITIVITY)
+    simple_page(menus, system, input, STEERING_SENSITIVITY, data)
 }

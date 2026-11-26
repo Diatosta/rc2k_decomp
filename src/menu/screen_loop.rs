@@ -108,13 +108,13 @@ pub enum ScreenVar {
 
 impl ScreenVar {
     /// The variable's value in `menus`.
-    pub fn get(self, menus: &Menus) -> u32 {
+    pub fn get(self, menus: &Menus, data: &crate::game_data::owner::GameData) -> u32 {
         let screens = &menus.screens;
         match self {
             ScreenVar::ArcadeLevel => menus.play.arcade.read().level,
             ScreenVar::ArcadeStage => menus.play.arcade.read().stage,
             ScreenVar::StageMode => menus.play.champ_view.read().stage_mode,
-            ScreenVar::NoticeDue => menus.play.cheats.read().notice_due,
+            ScreenVar::NoticeDue => data.cheats.read().notice_due,
             ScreenVar::ActionMode => screens.draw_work.read().action_mode,
             ScreenVar::ClearsEscapeFlag => screens.event.read().clears_escape_flag,
             ScreenVar::CurrentPlayer => screens.event.read().current_player,
@@ -133,13 +133,13 @@ impl ScreenVar {
     }
 
     /// Sets the variable in `menus`.
-    pub fn set(self, menus: &Menus, value: u32) {
+    pub fn set(self, menus: &Menus, value: u32, data: &crate::game_data::owner::GameData) {
         let screens = &menus.screens;
         match self {
             ScreenVar::ArcadeLevel => menus.play.arcade.write().level = value,
             ScreenVar::ArcadeStage => menus.play.arcade.write().stage = value,
             ScreenVar::StageMode => menus.play.champ_view.write().stage_mode = value,
-            ScreenVar::NoticeDue => menus.play.cheats.write().notice_due = value,
+            ScreenVar::NoticeDue => data.cheats.write().notice_due = value,
             ScreenVar::ActionMode => screens.draw_work.write().action_mode = value,
             ScreenVar::ClearsEscapeFlag => screens.event.write().clears_escape_flag = value,
             ScreenVar::CurrentPlayer => screens.event.write().current_player = value,
@@ -402,9 +402,10 @@ impl Step {
         &self,
         menus: &Menus,
         scratch: &crate::scene::scratch_store::DrawingScratch,
+        data: &crate::game_data::owner::GameData,
     ) -> bool {
         match *self {
-            Step::Write(variable, value) => variable.set(menus, value),
+            Step::Write(variable, value) => variable.set(menus, value, data),
             Step::WriteFlag(flag, on) => flag.set(menus, on),
             Step::Sound(sound) => menus.screens.entry.set_sound(sound),
             Step::WriteScene(variable, value) => variable.set(scratch, value),
@@ -672,6 +673,7 @@ impl Entry {
     pub fn set_up(&self) -> SetUp<'_> {
         SetUp {
             menus: self.menus,
+            data: self.owners.data,
             cars: self.cars,
             front_end: self.front_end,
             race: self.owners.race,
@@ -705,6 +707,7 @@ impl Entry {
 #[derive(Clone, Copy)]
 pub struct SetUp<'a> {
     pub menus: &'a Menus,
+    pub data: &'a crate::game_data::owner::GameData,
     pub cars: Option<CarList>,
     front_end: &'a crate::scene::polygon_work_store::PolygonWork,
     race: &'a crate::race::owner::Race,
@@ -748,7 +751,7 @@ impl SetUp<'_> {
     /// Sets up the carousel with the given list of cars.
     pub(super) fn carousel_with(&self, cars: Option<CarList>) -> Result<(), Refused> {
         crate::scene::set_up_carousel::set_up_carousel(
-            CarListParts::of(self.menus),
+            CarListParts::of(self.menus, self.data),
             &self.scene.scratch,
             cars,
         )
@@ -773,8 +776,9 @@ pub(super) fn prepare_scene(owners: &Owners<'static>) {
 /// `scene::set_up_carousel`, with the list of cars menus 0xD and 0xE show.
 /// (`_scene`: the loops pass it; the carousel's set-up writes the front end's slot.)
 pub fn carousel(entry: &Entry, cars: Option<CarList>) -> Result<(), Refused> {
+    let data = entry.owners.data;
     crate::scene::set_up_carousel::set_up_carousel(
-        CarListParts::of(entry.menus),
+        CarListParts::of(entry.menus, data),
         &entry.owners.scene.scratch,
         cars,
     )
@@ -861,6 +865,7 @@ pub enum Callee {
 impl Callee {
     /// Runs the function: whether it failed (false for those that cannot).
     pub fn run(self, entry: &Entry) -> Result<bool, Refused> {
+        let data = entry.owners.data;
         let menus = entry.menus;
         let (audio, input, sound) = (entry.owners.audio, entry.owners.input, entry.owners.sound);
         let play = &menus.play;
@@ -882,7 +887,7 @@ impl Callee {
                 )?;
             }
             Self::PrepareScene => prepare_scene(&entry.owners),
-            Self::ApplyController => ci::apply_controller(menus, input)?,
+            Self::ApplyController => ci::apply_controller(menus, input, data)?,
             Self::ReleaseController => ci::release_controller(input),
             Self::DrawStageMap => crate::menu::stage_choice::draw_stage_map(entry.owners)?,
             Self::StopStream => crate::sound::stop_stream::stop_stream(entry.owners),
@@ -903,13 +908,14 @@ impl Callee {
                 menus,
                 sound,
                 &audio.sample_names,
+                data,
             )?,
             Self::AxisMoved(axis) => {
                 // The bindings page is entered: the player's profile is kept for its undo, the
                 // page waits a moment before it reads the controller.
                 if axis == 0 {
                     let current = menus.screens.event.read().current_player;
-                    if let Some(player) = crate::menu::player::player(menus, current) {
+                    if let Some(player) = crate::game_data::player::player(&data.slots, current) {
                         crate::input::profiles::remember_for_undo(
                             input,
                             current,
@@ -919,10 +925,10 @@ impl Callee {
                     crate::system::pause::hold(entry.owners, 250);
                 }
             }
-            Self::RankStageTimes => rs::rank_stage_times(menus)?,
-            Self::RankTotals => rs::rank_totals(menus)?,
-            Self::ScoreFourPlayers => rs::score_four_players(menus, entry.owners.system)?,
-            Self::ScoreTwoPlayers => rs::score_two_players(menus, entry.owners.system)?,
+            Self::RankStageTimes => rs::rank_stage_times(menus, data)?,
+            Self::RankTotals => rs::rank_totals(menus, data)?,
+            Self::ScoreFourPlayers => rs::score_four_players(menus, entry.owners.system, data)?,
+            Self::ScoreTwoPlayers => rs::score_two_players(menus, entry.owners.system, data)?,
             Self::PlayStageSpeech => v::play_stage_speech(entry.owners)?,
             Self::PlayRallySpeech => v::play_rally_speech(entry.owners)?,
             Self::LoadWelcomePicture => v::load_welcome_picture(entry.owners)?,
@@ -931,6 +937,7 @@ impl Callee {
                     menus,
                     entry.owners.gfx,
                     entry.owners.system,
+                    data,
                 )?;
             }
             Self::MarkStageChoice => {
@@ -942,6 +949,7 @@ impl Callee {
                     menus,
                     screens,
                     &mut GameCanvas::new(entry.owners.gfx),
+                    data,
                 )?;
             }
             Self::EditSetupName => {
@@ -949,8 +957,9 @@ impl Callee {
                     entry.owners.input,
                     crate::strings::append_string_by_id::StringOwners::of(entry.owners),
                     menus,
-                    &menus.service,
+                    &data.service,
                     &mut GameCanvas::new(entry.owners.gfx),
+                    data,
                 )?;
             }
             Self::EditSavegameName => crate::menu::edit_savegame_name::edit_savegame_name(
@@ -960,8 +969,14 @@ impl Callee {
                 entry.owners.saves,
                 &mut GameCanvas::new(entry.owners.gfx),
                 &mut |slot| {
-                    crate::menu::edit_savegame_name::save_game(menus, entry.owners.saves, slot);
+                    crate::menu::edit_savegame_name::save_game(
+                        menus,
+                        entry.owners.saves,
+                        slot,
+                        data,
+                    );
                 },
+                data,
             )?,
             Self::EditReplayName => {
                 return crate::menu::edit_replay_name::edit_replay_name(
@@ -970,6 +985,7 @@ impl Callee {
                     menus,
                     entry.owners.race,
                     &mut GameCanvas::new(entry.owners.gfx),
+                    data,
                 );
             }
             Self::CheckCheatName => {
@@ -985,6 +1001,7 @@ impl Callee {
                     menus,
                     entry.owners.gfx,
                     entry.owners.system,
+                    data,
                 )?;
             }
             Self::LoadPicture(path) => {
@@ -1043,9 +1060,10 @@ fn call_or_fatal(entry: &Entry, function: Callee, code: u32) -> Result<(), Refus
 /// Runs the steps of one place. Anything but `Flow::On` comes from a `DoFlow` step, after
 /// which the rest of the place is not run.
 fn run(steps: &[Step], entry: &Entry) -> Result<Flow, Refused> {
+    let data = entry.owners.data;
     let menus = entry.menus;
     for step in steps {
-        if step.write(menus, &entry.owners.scene.scratch) {
+        if step.write(menus, &entry.owners.scene.scratch, data) {
             continue;
         }
         match *step {
@@ -1168,7 +1186,7 @@ impl ScreenHost for MenuHost<'_> {
         let menus = self.entry.menus;
         menus.tables.captions.write().left_by_key = false;
         self.screens().loop_flags.write().item =
-            ScreenVar::SavedItem(self.screen.saved_item).get(menus);
+            ScreenVar::SavedItem(self.screen.saved_item).get(menus, self.entry.owners.data);
         clear_escape(self.screens());
     }
 
@@ -1284,7 +1302,8 @@ impl ScreenHost for MenuHost<'_> {
     }
 
     fn keep_action_item(&mut self, item: u32) {
-        self.action_item().set(self.entry.menus, item);
+        self.action_item()
+            .set(self.entry.menus, item, self.entry.owners.data);
     }
 
     fn clear_escape(&mut self) -> bool {
@@ -1305,7 +1324,9 @@ impl ScreenHost for MenuHost<'_> {
     }
 
     fn restore_action_item(&mut self) {
-        let kept = self.action_item().get(self.entry.menus);
+        let kept = self
+            .action_item()
+            .get(self.entry.menus, self.entry.owners.data);
         self.screens().loop_flags.write().item = kept;
     }
 
@@ -1362,7 +1383,11 @@ impl ScreenHost for MenuHost<'_> {
             .screen
             .leave_saved_item
             .unwrap_or(self.screen.saved_item);
-        ScreenVar::SavedItem(kept).set(menus, self.screens().loop_flags.read().item);
+        ScreenVar::SavedItem(kept).set(
+            menus,
+            self.screens().loop_flags.read().item,
+            self.entry.owners.data,
+        );
     }
 }
 

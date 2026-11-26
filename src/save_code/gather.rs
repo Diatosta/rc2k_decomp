@@ -23,7 +23,11 @@ pub fn driver_names(o: Owners<'static>) -> Result<DriverNames, Refused> {
     let so = crate::strings::append_string_by_id::StringOwners::of(o);
     let mut names = Vec::new();
     for n in 0..crate::saves::drivers::DRIVERS {
-        names.push(crate::saves::drivers::Driver::of(o.menus, n)?.name(so)?.1);
+        names.push(
+            crate::saves::drivers::Driver::of(&o.data.cars, n)?
+                .name(so)?
+                .1,
+        );
     }
     Ok(DriverNames(names))
 }
@@ -49,7 +53,7 @@ fn now() -> u32 {
 
 /// The car set-ups the files hold, by slot.
 pub fn setups(o: Owners<'static>) -> Result<Vec<Setup>, Refused> {
-    let template = o.menus.service.template;
+    let template = o.data.service.template;
     let mut out = Vec::new();
     for slot in 0..SLOTS as u32 {
         let path = numbered_path_bytes(&template[..template.len() - 1], slot)?;

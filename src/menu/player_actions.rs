@@ -20,8 +20,11 @@ use rc2k_core::menu::player::Player;
 use rc2k_core::menu::steps;
 
 /// The current player's record.
-fn player(menus: &Menus) -> Result<crate::menu::standings::PlayerCell<'_>, Refused> {
-    crate::menu::player::player(menus, menus.screens.event.read().current_player)
+fn player<'a>(
+    menus: &Menus,
+    data: &'a crate::game_data::owner::GameData,
+) -> Result<crate::menu::standings::PlayerCell<'a>, Refused> {
+    crate::game_data::player::player(&data.slots, menus.screens.event.read().current_player)
         .ok_or_else(|| BadInput("no current player (or one past the four)").into())
 }
 
@@ -29,27 +32,44 @@ fn player(menus: &Menus) -> Result<crate::menu::standings::PlayerCell<'_>, Refus
 // (`scores_page`, `replay_range`, `flip`).
 
 /// The current player's record changed by `f`.
-fn with_player(menus: &Menus, f: impl FnOnce(&mut Player)) -> Result<(), Refused> {
-    player(menus)?.update(f);
+fn with_player(
+    menus: &Menus,
+    f: impl FnOnce(&mut Player),
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), Refused> {
+    player(menus, data)?.update(f);
     Ok(())
 }
 
 /// `menu::keep_player_keys`: the keys' table's bindings into the player's.
-pub fn keep_player_keys(menus: &Menus) -> Result<(), Refused> {
+pub fn keep_player_keys(
+    menus: &Menus,
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), Refused> {
     let controls = menus.keys.tables().controls;
-    with_player(menus, |p| {
-        p.bindings = rc2k_core::menu::player::ControlsBlock::from_bytes(controls);
-    })
+    with_player(
+        menus,
+        |p| {
+            p.bindings = rc2k_core::menu::player::ControlsBlock::from_bytes(controls);
+        },
+        data,
+    )
 }
 
 /// The device's strength ten more.
-pub fn raise_strength(menus: &Menus) -> Result<(), Refused> {
-    with_player(menus, |p| p.step_strength(true))
+pub fn raise_strength(
+    menus: &Menus,
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), Refused> {
+    with_player(menus, |p| p.step_strength(true), data)
 }
 
 /// The device's strength ten less.
-pub fn lower_strength(menus: &Menus) -> Result<(), Refused> {
-    with_player(menus, |p| p.step_strength(false))
+pub fn lower_strength(
+    menus: &Menus,
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), Refused> {
+    with_player(menus, |p| p.step_strength(false), data)
 }
 
 pub fn next_scores_page(tables: &Tables) {

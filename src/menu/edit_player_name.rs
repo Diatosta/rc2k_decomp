@@ -28,10 +28,11 @@ pub(super) fn edit_player_name(
     menus: &'static Menus,
     screens: &Screens,
     canvas: &mut dyn Canvas,
+    data: &'static crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     // Everything that could be refused, before the key is taken.
-    let at = name_place(menus)?;
-    let name = at.place(menus);
+    let at = name_place(menus, data)?;
+    let name = at.place(&data.slots);
     let len = { screens.loop_flags.read().text_length } as i32;
     if !(0..TEXT_LEN as i32).contains(&len) {
         return Err(BadInput("an entry length outside 0 .. 0x1F").into());
@@ -45,7 +46,7 @@ pub(super) fn edit_player_name(
         if entry::appends(c, len, screens.loop_flags.read().text_max as i32) {
             name.add(len as u32).write(&[c], "a player's name")?;
             set_length(menus, len.wrapping_add(1));
-            let measured = measure_text_at(MEASURING_FONT, &at.tail(&menus.play), len, canvas)?;
+            let measured = measure_text_at(MEASURING_FONT, &at.tail(&data.slots), len, canvas)?;
             if entry::too_wide(measured.width as i32) {
                 backspace_name(menus, name)?;
             }
@@ -59,16 +60,16 @@ pub(super) fn edit_player_name(
     match entry::key(key) {
         Key::None => {}
         Key::Escape => {
-            bring_back_name(menus, name)?;
+            bring_back_name(name, data)?;
             screens.entry.write().typing = false;
         }
         Key::Enter => {
             if len == 0 {
-                bring_back_name(menus, name)?;
+                bring_back_name(name, data)?;
             }
             screens.entry.write().typing = false;
         }
-        Key::Clear => clear_text(menus, name)?,
+        Key::Clear => clear_text(menus, name, data)?,
         Key::Backspace => backspace_name(menus, name)?,
         // Printable keys come as typed text, not as keys.
         Key::Other(_) => {}

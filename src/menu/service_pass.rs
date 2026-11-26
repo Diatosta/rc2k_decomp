@@ -17,15 +17,16 @@ use crate::menu::screen_loop::{Entry, run_screen};
 use crate::menu::standings::*;
 // service::service_area_loop
 pub fn service_pass(menus: &Menus, entry: &Entry) -> Result<(), Refused> {
+    let data = entry.owners.data;
     let screens = &menus.screens;
     // The logic is in `rc2k_core::menu::passes` (who is serviced, the minutes, the money, the
     // pauses, `goes_on`).
     use rc2k_core::menu::passes;
-    let players = counted_players(&menus.screens, &menus.play)?;
+    let players = counted_players(&menus.screens, &data.slots)?;
     let due = { menus.screens.event.read().service.due } == 1;
     for &p in &players {
         if due && passes::takes_part(p.get().entry) {
-            crate::menu::driver_stats::car_table(menus, p)?;
+            crate::menu::driver_stats::car_table(p, data)?;
         }
     }
     menus.screens.state.write().driver_stats.money = 0u32;
@@ -43,11 +44,11 @@ pub fn service_pass(menus: &Menus, entry: &Entry) -> Result<(), Refused> {
             crate::system::pause::pause(entry.owners, passes::SCREEN_PAUSE);
             crate::menu::fade_in::fade_in(entry.owners)?;
             crate::system::pause::pause(entry.owners, passes::FADE_PAUSE);
-            menus.service.repair_time.set(0);
-            crate::menu::driver_stats::driver_stats(menus, screens)?;
+            data.service.repair_time.set(0);
+            crate::menu::driver_stats::driver_stats(screens, data)?;
             menus.screens.state.write().menus.service_flag = false;
-            crate::menu::reset_driver_condition::reset_driver_condition(menus)?;
-            crate::service::clear_repair_flags::clear_repair_flags(&menus.service)?;
+            crate::menu::reset_driver_condition::reset_driver_condition(data)?;
+            crate::service::clear_repair_flags::clear_repair_flags(&data.service)?;
             for _ in 0..passes::DROPPED_KEYS {
                 crate::input::take_key::take_key(entry.owners.input);
             }
@@ -56,9 +57,9 @@ pub fn service_pass(menus: &Menus, entry: &Entry) -> Result<(), Refused> {
                 break 'all;
             }
             crate::service::apply_repairs::apply_workshop_repairs(entry.owners)?;
-            crate::menu::set_player_entry_kind::set_player_entry_kind(menus)?;
+            crate::menu::set_player_entry_kind::set_player_entry_kind(menus, data)?;
             if passes::is_out(p.get().entry) {
-                crate::menu::inspection_faults::inspection_faults(menus)?;
+                crate::menu::inspection_faults::inspection_faults(menus, data)?;
                 run_screen(ScreenId::InspectionArea, entry)?;
                 if menus.tables.pages.read().yes_no_answer == 1 {
                     break 'all;

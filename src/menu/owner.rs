@@ -5,14 +5,9 @@ use crate::memory::session::GameThread;
 use crate::menu::arcade_store::Arcade;
 use crate::menu::build_notice::BuildNotice;
 use crate::menu::captions_store::CaptionTables;
-use crate::menu::car_lists_store::CarLists;
-use crate::menu::car_numbers_store::CarNumbers;
 use crate::menu::carousel_store::Carousel;
-use crate::menu::cars_store::CarTable;
 use crate::menu::champ_store::ChampView;
-use crate::menu::cheats_store::Cheats;
 use crate::menu::draw_work_store::DrawWork;
-use crate::menu::drivers_store::DriverTable;
 use crate::menu::entry_store::EntryState;
 use crate::menu::event_store::EventState;
 use crate::menu::flow_store::ScreenFlow;
@@ -24,34 +19,13 @@ use crate::menu::menus_store::MenuTables;
 use crate::menu::options_store::MenuOptions;
 use crate::menu::pages_store::MenuPages;
 use crate::menu::play_films::Films;
-use crate::menu::players_store::PlayerSlots;
 use crate::menu::results_store::Results;
 use crate::menu::screen_items_store::ScreenItems;
 use crate::menu::state_store::MenuState;
 use crate::menu::texts_store::MenuTexts;
 use crate::screens::controls_store::ControlsScreen;
 use crate::screens::text_buffers_store::TextBuffers;
-use crate::service::owner::Service;
 use std::cell::{Ref, RefCell, RefMut};
-
-/// The cars, their numbers and the drivers.
-pub struct Cars {
-    pub table: CarTable,
-    pub numbers: CarNumbers,
-    pub drivers: DriverTable,
-    pub lists: CarLists,
-}
-
-impl Cars {
-    pub const fn new() -> Self {
-        Cars {
-            table: CarTable::new(),
-            numbers: CarNumbers::new(),
-            drivers: DriverTable::new(),
-            lists: CarLists::new(),
-        }
-    }
-}
 
 /// The fixed pieces the menus show: film names and the build notice.
 pub struct Panels {
@@ -122,14 +96,12 @@ impl Tables {
     }
 }
 
-/// What a game played from the menus keeps: the arcade, the championship view, the
-/// results, the players, the name buffers and the cheats.
+/// What a game played from the menus keeps: the arcade, the championship view and the
+/// results.
 pub struct Play {
     pub arcade: Arcade,
     pub champ_view: ChampView,
     pub results: Results,
-    pub slots: PlayerSlots,
-    pub cheats: Cheats,
 }
 
 impl Play {
@@ -138,15 +110,12 @@ impl Play {
             arcade: Arcade::new(),
             champ_view: ChampView::new(),
             results: Results::new(),
-            slots: PlayerSlots::new(),
-            cheats: Cheats::new(),
         }
     }
 }
 
 /// The menu module's state.
 pub struct Menus {
-    pub cars: Cars,
     pub panels: Panels,
     pub keys: Keys,
     pub options: MenuOptions,
@@ -155,8 +124,6 @@ pub struct Menus {
     pub play: Play,
     /// The state every list menu shares.
     pub list: ListState,
-    /// The service area's set-ups, repair flags and times.
-    pub service: Service,
     /// The picture paths and speech names the screens load by.
     pub texts: MenuTexts,
     /// The lists and tables the menus name: constants, except the inspection's fault flags,
@@ -196,7 +163,6 @@ impl Menus {
     /// The menus' state at start-up.
     pub const fn new() -> Menus {
         Menus {
-            cars: Cars::new(),
             panels: Panels::new(),
             keys: Keys::new(),
             options: MenuOptions::new(),
@@ -204,7 +170,6 @@ impl Menus {
             tables: Tables::new(),
             play: Play::new(),
             list: ListState::new(),
-            service: Service::new(),
             texts: MenuTexts::new(),
             lists: MenuLists::new(),
             text_buffers: TextBuffers::new(),

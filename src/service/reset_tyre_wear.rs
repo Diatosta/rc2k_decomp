@@ -8,9 +8,13 @@
 use crate::errors::BadInput;
 use crate::menu::owner::Menus;
 
-pub fn reset_tyre_wear(menus: &Menus) -> Result<(), BadInput> {
+pub fn reset_tyre_wear(
+    menus: &Menus,
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), BadInput> {
     crate::service::repair_parts::with_player(
         menus,
         rc2k_core::menu::player::Player::reset_tyre_wear,
+        data,
     )
 }

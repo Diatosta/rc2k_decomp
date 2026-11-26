@@ -34,7 +34,7 @@ pub fn draw_overlays(
     masks: &Masks,
     drops: &WindscreenDrops,
     gfx: &crate::gfx::owner::Gfx,
-    cheats: &crate::menu::cheats_store::Cheats,
+    cheats: &crate::game_data::cheats_store::Cheats,
     effects: &crate::effects::owner::Effects,
 ) -> Result<(), Refused> {
     let buffer = &ctx.part.vertices;

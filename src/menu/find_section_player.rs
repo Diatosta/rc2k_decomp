@@ -13,14 +13,18 @@ pub struct SectionPlayer<'a> {
     pub record: PlayerCell<'a>,
 }
 
-pub fn find_section_player(menus: &Menus) -> Result<SectionPlayer<'_>, Refused> {
+pub fn find_section_player<'a>(
+    menus: &Menus,
+    data: &'a crate::game_data::owner::GameData,
+) -> Result<SectionPlayer<'a>, Refused> {
     let screens = &menus.screens;
     let section: u32 = screens.event.read().section;
-    let done: [u32; 4] =
-        std::array::from_fn(|n| player(menus, n as u32).get().overall_points[section as usize]);
+    let done: [u32; 4] = std::array::from_fn(|n| {
+        player(&data.slots, n as u32).get().overall_points[section as usize]
+    });
     let found = rc2k_core::menu::points::section_player(done);
     Ok(SectionPlayer {
         index: found.unwrap_or(u32::MAX),
-        record: player(menus, found.unwrap_or(3)),
+        record: player(&data.slots, found.unwrap_or(3)),
     })
 }

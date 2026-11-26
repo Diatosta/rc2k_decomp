@@ -5,6 +5,7 @@
 //! (`tools/m6_count.py` leaves it out).
 
 use crate::audio::owner::Audio;
+use crate::game_data::owner::GameData;
 use crate::gfx::owner::Gfx;
 use crate::input::owner::Input;
 use crate::install::owner::Install;
@@ -29,6 +30,9 @@ pub struct Owners<'a> {
     pub net: &'a Net,
     pub gfx: &'a Gfx,
     pub menus: &'a Menus,
+    /// The game's data (cars, players, cheats, service): the front end's own, shared with the
+    /// simulation below it.
+    pub data: &'a GameData,
     pub install: &'a Install,
     pub saves: &'a Saves,
     pub strings: &'a Strings,
@@ -56,6 +60,7 @@ impl Owners<'static> {
                     + size_of::<Audio>()
                     + size_of::<Gfx>()
                     + size_of::<Menus>()
+                    + size_of::<GameData>()
                     + size_of::<Saves>()
                     + size_of::<Strings>()
                     + size_of::<Install>()
@@ -72,6 +77,7 @@ impl Owners<'static> {
                 net: leak(Net::new()),
                 gfx: leak(Gfx::new()),
                 menus: leak(Menus::new()),
+                data: leak(GameData::new()),
                 install: leak(Install::new()),
                 saves: leak(Saves::new()),
                 strings: leak(Strings::new()),

@@ -11,6 +11,7 @@ pub(crate) fn edit_gear_ratio(
     system: &System,
     input: &crate::input::owner::Input,
     confirm: bool,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
-    change_page(menus, system, input, GEAR_RATIO, confirm)
+    change_page(menus, system, input, GEAR_RATIO, confirm, data)
 }

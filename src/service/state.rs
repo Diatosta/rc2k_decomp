@@ -8,8 +8,11 @@ use crate::service::owner::Service;
 use crate::system::checked_reads::refuse;
 
 /// The current player (`Player`), or None if the index is past the four.
-pub fn current_player(menus: &Menus) -> Option<crate::menu::standings::PlayerCell<'_>> {
-    crate::menu::player::player(menus, menus.screens.event.read().current_player)
+pub fn current_player<'a>(
+    menus: &Menus,
+    data: &'a crate::game_data::owner::GameData,
+) -> Option<crate::game_data::players_store::PlayerCell<'a>> {
+    crate::game_data::player::player(&data.slots, menus.screens.event.read().current_player)
 }
 
 /// The flag of menu item `item` in the repair flag table. The items are the workshop's and the

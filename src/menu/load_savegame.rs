@@ -42,18 +42,20 @@ fn highlighted_slot(pages: &MenuPages, loop_flags: &LoopFlags) -> u32 {
 /// The players' own records and names come back when the loaded championship is over or left
 /// (`menu::own_settings`).
 pub fn load_savegame(o: Owners<'static>) -> Result<(), Refused> {
-    crate::menu::own_settings::around_championship(o.menus, || load_and_run(o))
+    let data = o.data;
+    crate::menu::own_settings::around_championship(|| load_and_run(o), data)
 }
 
 fn load_and_run(o: Owners<'static>) -> Result<(), Refused> {
+    let data = o.data;
     let (menus, saves) = (o.menus, o.saves);
     let slot = highlighted_slot(&menus.tables.pages, &menus.screens.loop_flags);
     if slot >= SLOTS {
         return Err(BadInput("slot past the name list").into());
     }
-    cars(&menus.play)?;
+    cars(&data.slots)?;
 
-    crate::menu::ready_players::ready_players(menus)?;
+    crate::menu::ready_players::ready_players(menus, data)?;
     menus.screens.event.write().event_goes_on = 1u32;
     menus.play.champ_view.write().reset_times = 0u32;
     menus.screens.event.write().event_out = 0u32;
@@ -94,7 +96,7 @@ fn load_and_run(o: Owners<'static>) -> Result<(), Refused> {
         Err(other) => return Err(other),
     }
     menus.screens.event.write().continuing_save = 1u32;
-    crate::menu::link_player_names::link_player_names(menus)?;
+    crate::menu::link_player_names::link_player_names(data)?;
     if menus.play.champ_view.read().event_mode == A8_MODE {
         crate::menu::run_a8_championship::run_a8_championship_in(o)?;
     } else {
@@ -107,8 +109,9 @@ fn load_and_run(o: Owners<'static>) -> Result<(), Refused> {
 /// The saved game in the slot's file put back into the game, and where the event stands. A
 /// file that does not hold what a saved game does is refused here, before the event runs.
 fn restore(o: Owners<'static>) -> Result<Resume, Refused> {
+    let data = o.data;
     let (menus, saves) = (o.menus, o.saves);
-    let cars = cars(&menus.play)?;
+    let cars = cars(&data.slots)?;
     let file = &saves.save_games.file;
     let mut cursor = PAYLOAD_OFFSET;
     for at in head(menus) {
@@ -117,9 +120,9 @@ fn restore(o: Owners<'static>) -> Result<Resume, Refused> {
         cursor += 4;
     }
     if saves.savegame_preview.use_savegame_keys.get() == 0 {
-        crate::menu::keep_player_settings::keep_player_settings(menus, file, cursor)?;
+        crate::menu::keep_player_settings::keep_player_settings(file, cursor, data)?;
     }
-    crate::menu::drop_missing_controllers::drop_missing_controllers(menus, o.input)?;
+    crate::menu::drop_missing_controllers::drop_missing_controllers(o.input, data)?;
 
     for car in cars {
         let name = car.get().name_number;
@@ -131,15 +134,15 @@ fn restore(o: Owners<'static>) -> Result<Resume, Refused> {
         // The file's own pointer is not to be trusted: the game's stays (a save's holds the
         // same place, unless the file was damaged).
         car.update(|p| p.name_number = name);
-        crate::menu::player_names::set_name_bytes(
-            menus,
-            crate::menu::player_names::name_of(&car.get())?,
+        crate::game_data::player_names::set_name_bytes(
+            &data.slots,
+            crate::game_data::player_names::name_of(&car.get())?,
             &car.get().name_copy,
         );
         cursor += CAR_LEN;
     }
     let records = file.read_at(cursor, RECORDS_LEN, "the saved drivers")?;
-    menus.cars.drivers.load_bytes(&records)?;
+    data.cars.drivers.load_bytes(&records)?;
     menus.screens.flow.write().start_section = cars[0].get().saved_start_section;
     menus.screens.flow.write().start_section_a8 = cars[0].get().saved_start_section_a8;
 

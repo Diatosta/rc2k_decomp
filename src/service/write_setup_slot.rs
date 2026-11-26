@@ -47,11 +47,12 @@ pub(crate) fn write_setup_slot(
     menus: &Menus,
     service: &'static Service,
     slot: u32,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<bool, Refused> {
     if slot >= SLOT_COUNT {
         return Err(BadInput("slot past the name table").into());
     }
-    let Some(player) = current_player(menus) else {
+    let Some(player) = current_player(menus, data) else {
         return Err(BadInput("no current player object: the original reads through null").into());
     };
     {
@@ -80,7 +81,7 @@ mod tests {
     #[test]
     fn the_setup_file_round_trips_byte_for_byte() {
         let _lock = crate::test_support::test_lock();
-        let items = &crate::test_support::own::menus().service.setups;
+        let items = &crate::test_support::own::data().service.setups;
         let kept: Vec<u32> = items.iter().map(|item| item.chosen.get()).collect();
         for (n, item) in items.iter().enumerate() {
             item.chosen.set(0x11 * (n as u32 + 1));
@@ -90,7 +91,7 @@ mod tests {
         player.steering_sensitivity = 0x47;
         let name = [b's'; NAME_LEN];
         let bytes = setup_file_bytes(
-            &crate::test_support::own::menus().service,
+            &crate::test_support::own::data().service,
             0x1234_5678,
             &name,
             player,

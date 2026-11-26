@@ -30,7 +30,8 @@ pub fn car_caption(
     o: StringOwners<'_>,
     menus: &Menus,
     text: &crate::screens::text_buffers_store::TextBuffers,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
-    let id = read(menus, shown_description(menus)?)?.name;
+    let id = read(shown_description(menus, data)?, data)?.name;
     put_string(o, id, &text.caption, CAPTION_LEN)
 }

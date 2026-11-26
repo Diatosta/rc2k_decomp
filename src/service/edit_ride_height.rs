@@ -11,6 +11,7 @@ pub(crate) fn edit_ride_height(
     system: &System,
     input: &crate::input::owner::Input,
     confirm: bool,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
-    change_page(menus, system, input, RIDE_HEIGHT, confirm)
+    change_page(menus, system, input, RIDE_HEIGHT, confirm, data)
 }

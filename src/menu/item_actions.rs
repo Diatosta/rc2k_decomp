@@ -66,9 +66,10 @@ pub fn new_simulation_if_unlocked(o: crate::owners::Owners<'static>) -> Result<(
 /// `menu::start_arcade`: the arcade's level and stage 0, the first player's units taken
 /// and the arcade event run.
 pub(super) fn start_arcade(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
-    let (menus, play) = (o.menus, &o.menus.play);
+    let data = o.data;
+    let (_menus, play) = (o.menus, &o.menus.play);
     play.arcade.write().level = 0;
     play.arcade.write().stage = 0;
-    crate::menu::take_player1_units::take_player1_units(menus, o.strings)?;
+    crate::menu::take_player1_units::take_player1_units(o.strings, data)?;
     crate::menu::arcade_event::arcade_event(o)
 }

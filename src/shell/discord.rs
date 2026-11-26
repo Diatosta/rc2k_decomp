@@ -67,7 +67,8 @@ fn key_of(o: Owners<'static>) -> Key {
         event_type: event.event_type,
         event_kind: event.event_kind,
         stage: race.shared.vars().stage_number,
-        car: crate::menu::player::player(o.menus, 0).map_or(u32::MAX, |p| p.get().car_number),
+        car: crate::game_data::player::player(&o.data.slots, 0)
+            .map_or(u32::MAX, |p| p.get().car_number),
         level: o.menus.play.arcade.read().level,
     }
 }
@@ -117,7 +118,7 @@ fn situation_of(o: Owners<'static>, key: &Key) -> Situation {
     let car = if key.network != 0 || key.replay {
         None
     } else {
-        o.menus
+        o.data
             .cars
             .table
             .read()

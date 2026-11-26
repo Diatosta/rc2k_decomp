@@ -106,7 +106,7 @@ pub fn load_language(
     let units = file.units as u32;
     crate::strings::units::set_units(strings, units);
     // Each car's copy of the units.
-    for player in &o.menus.play.slots.records {
+    for player in &o.data.slots.records {
         player.update(|p| p.metric_units = units);
     }
 

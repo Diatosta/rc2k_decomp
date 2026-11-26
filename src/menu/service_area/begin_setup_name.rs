@@ -13,14 +13,18 @@ use crate::menu::text_entry::set_length;
 use crate::service::owner::Service;
 use crate::service::read_setup_slot::{SLOT_COUNT, slot_name};
 
-pub fn begin_setup_name(menus: &Menus, service: &'static Service) -> Result<(), BadInput> {
+pub fn begin_setup_name(
+    menus: &Menus,
+    service: &'static Service,
+    data: &'static crate::game_data::owner::GameData,
+) -> Result<(), BadInput> {
     let slot = highlighted_slot(&menus.tables.pages, &menus.screens.loop_flags);
     if slot >= SLOT_COUNT {
         return Err(BadInput("slot past the name table"));
     }
     {
-        backup_text(menus, slot_name(service, slot))?;
-        clear_text(menus, slot_name(service, slot))?;
+        backup_text(menus, slot_name(service, slot), data)?;
+        clear_text(menus, slot_name(service, slot), data)?;
         menus.screens.entry.write().typing = true;
     }
     set_length(menus, 0);

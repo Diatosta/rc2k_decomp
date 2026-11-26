@@ -18,7 +18,8 @@ pub(super) fn best_class_scores(
     tables: &crate::saves::best_times::BestTables,
     entry: &Entry,
 ) -> Result<(), Refused> {
-    let players = counted_players(&menus.screens, &menus.play)?;
+    let data = entry.owners.data;
+    let players = counted_players(&menus.screens, &data.slots)?;
     let classes = crate::menu::event_store::CLASSES;
     if !tables.scores.is_taken() {
         return Err(BadInput("no best-score table").into());
@@ -31,7 +32,7 @@ pub(super) fn best_class_scores(
             if p.get().class == class {
                 let tenth = tenth_best_score(tables, class)?;
                 if rc2k_core::menu::bests::makes_score(player_score, tenth) {
-                    enter_best(&menus.screens, &menus.play, tables, None, |p| {
+                    enter_best(&menus.screens, &data.slots, tables, None, |p| {
                         p.stage_points[6]
                     })?;
                     menus.screens.event.write().trial.any_qualified = true;

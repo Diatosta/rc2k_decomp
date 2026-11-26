@@ -9,7 +9,7 @@
 //! a bit past 31 (past the cheats' 32 bits), and what the coding refuses.
 
 use crate::errors::Refused;
-use crate::menu::cheats_store::CHEAT_NAMES;
+use crate::game_data::cheats_store::CHEAT_NAMES;
 use crate::strings::rot13_into_text::rot13_into_text;
 
 const HIDDEN_NAME: u32 = 0x18F;
@@ -28,17 +28,17 @@ fn find(coded: &[u8]) -> Result<Option<(u32, u32)>, Refused> {
 }
 
 pub fn check_cheat_name(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
-    let (menus, race) = (o.menus, o.race);
-    let play = &menus.play;
-    let name = crate::menu::player_names::NameAt::of(crate::menu::player_names::name_of(
-        &crate::menu::standings::player(menus, 3).get(),
+    let data = o.data;
+    let (_menus, race) = (o.menus, o.race);
+    let name = crate::game_data::player_names::NameAt::of(crate::game_data::player_names::name_of(
+        &crate::menu::standings::player(&data.slots, 3).get(),
     )?);
-    let coded = rot13_into_text(o.strings, &name.tail(&menus.play))?;
+    let coded = rot13_into_text(o.strings, &name.tail(&data.slots))?;
     let Some((_found, bit)) = find(&coded)? else {
         return Ok(());
     };
-    let cheats = rc2k_core::menu::cheat_names::with_cheat(play.cheats.read().cheats, bit as u8)?;
-    play.cheats.write().cheats = cheats;
+    let cheats = rc2k_core::menu::cheat_names::with_cheat(data.cheats.read().cheats, bit as u8)?;
+    data.cheats.write().cheats = cheats;
     // The sound, the cheat bit and the record are handed on as the callees expect.
     crate::sound::play_menu_sound::play_menu_sound(
         o.sound,
@@ -48,11 +48,11 @@ pub fn check_cheat_name(o: crate::owners::Owners<'static>) -> Result<(), Refused
         8,
     );
     crate::menu::apply_cheats::apply_cheats(
-        menus,
         &mut |line| {
             crate::logfile::log_write::log_nul(line, true, 1);
         },
         race,
+        data,
     )?;
     let mut hidden = Vec::new();
     crate::strings::append_string_by_id::push_string(
@@ -61,6 +61,6 @@ pub fn check_cheat_name(o: crate::owners::Owners<'static>) -> Result<(), Refused
         HIDDEN_NAME,
     )?;
     hidden.push(0);
-    name.place(menus).write(&hidden, "a player\'s name")?;
+    name.place(&data.slots).write(&hidden, "a player\'s name")?;
     Ok(())
 }

@@ -189,7 +189,7 @@ impl SlotNames {
         match self {
             SlotNames::SavedGames => (&o.saves.save_games.names, 0x20),
             SlotNames::Setups => (
-                &o.menus.service.set_ups.names,
+                &o.data.service.set_ups.names,
                 crate::service::read_setup_slot::NAME_LEN,
             ),
             SlotNames::Replays => (
@@ -202,7 +202,7 @@ impl SlotNames {
 
 /// The name of player `player` (counted from 0), drawn from the names' store.
 pub(super) fn player_name_of(player: usize) -> HeldText {
-    HeldText::Name(crate::menu::player_names::NameAt::of(player))
+    HeldText::Name(crate::game_data::player_names::NameAt::of(player))
 }
 
 /// The name an entry's name id names, drawn from the names' store; refused when it names no
@@ -211,7 +211,7 @@ pub fn player_name(
     name: rc2k_core::saves::name_id::NameId,
 ) -> Result<HeldText, crate::errors::BadInput> {
     name.player()
-        .map(|k| HeldText::Name(crate::menu::player_names::NameAt::of(k)))
+        .map(|k| HeldText::Name(crate::game_data::player_names::NameAt::of(k)))
         .ok_or(crate::errors::BadInput(
             "a player's name that is no player's name",
         ))
@@ -243,7 +243,7 @@ pub enum HeldText {
     /// file's end.
     SavedCarName(usize),
     /// A player's name in the names' area, run on to the area's end.
-    Name(crate::menu::player_names::NameAt),
+    Name(crate::game_data::player_names::NameAt),
     Held(Held),
 }
 
@@ -290,7 +290,7 @@ impl GameText for HeldText {
                 })
             }
             HeldText::Name(at) => {
-                let out = draw_text_at(font, &at.tail(&o.menus.play), x, y, canvas)?;
+                let out = draw_text_at(font, &at.tail(&o.data.slots), x, y, canvas)?;
                 Ok(Drawn {
                     y: out.y,
                     too_wide: out.too_wide,
@@ -332,7 +332,7 @@ impl GameText for HeldText {
             HeldText::Name(at) => {
                 let m = crate::text::measure_text::measure_text_at(
                     font,
-                    &at.tail(&o.menus.play),
+                    &at.tail(&o.data.slots),
                     x,
                     canvas,
                 )?;

@@ -3,6 +3,7 @@
 //! of `results.order`, one per player; the differences are the `Layout`.
 
 use crate::errors::{BadInput, Refused};
+use crate::game_data::players_store::PlayerSlots;
 use crate::menu::owner::Menus;
 use crate::menu::owner::Screens;
 use crate::menu::results_store::Results;
@@ -21,15 +22,15 @@ fn offset(results: &Results, row: usize) -> u32 {
 
 /// The row's player record, refused for an offset past the four or a missing record or name.
 fn player<'a>(
-    menus: &'a Menus,
+    slots: &'a PlayerSlots,
     results: &Results,
     row: usize,
-) -> Result<crate::menu::standings::PlayerCell<'a>, Refused> {
+) -> Result<crate::game_data::players_store::PlayerCell<'a>, Refused> {
     let o = offset(results, row);
     if o >= 16 || !o.is_multiple_of(4) {
         return Err(BadInput("a row's offset past the four players").into());
     }
-    let p = &menus.play.slots.records[(o / 4) as usize];
+    let p = &slots.records[(o / 4) as usize];
     if p.get().name_player().is_none() {
         return Err(BadInput("a row's player without its name").into());
     }
@@ -59,7 +60,7 @@ fn records(
 
 /// The rows' players, the section's first record, the stage line and the speeds.
 struct Prepared<'a> {
-    players: Vec<crate::menu::standings::PlayerCell<'a>>,
+    players: Vec<crate::game_data::players_store::PlayerCell<'a>>,
     base: RecordTable,
     stage: Vec<u8>,
     speeds: Vec<Vec<u8>>,
@@ -74,9 +75,10 @@ fn prepare<'a>(
     layout: &Layout,
     stages: &crate::records::stages_store::StageTables,
 ) -> Result<Prepared<'a>, Refused> {
+    let data = o.data;
     let n = rows(menus);
     let players = (0..n)
-        .map(|row| player(menus, results, row))
+        .map(|row| player(&data.slots, results, row))
         .collect::<Result<Vec<_>, _>>()?;
     if layout.points {
         for row in 0..n {
@@ -136,7 +138,7 @@ pub fn draw_players_results(
         for (row, (p, speed)) in players.iter().zip(speeds).enumerate() {
             rows.push(Row {
                 name: crate::screens::game_screen::player_name_of(
-                    crate::menu::player_names::name_of(&p.get())?,
+                    crate::game_data::player_names::name_of(&p.get())?,
                 ),
                 nation: p.get().nationality,
                 car: p.get().car_number,

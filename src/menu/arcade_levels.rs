@@ -7,9 +7,10 @@ use crate::owners::Owners;
 
 /// Arcade level `level` (1 .. 5).
 pub fn arcade_level(o: Owners<'static>, level: u32) -> Result<(), Refused> {
-    let (menus, play) = (o.menus, &o.menus.play);
+    let data = o.data;
+    let (_menus, play) = (o.menus, &o.menus.play);
     use rc2k_core::menu::arcade::{CLOSED_SOUND, level_open};
-    let open = level_open(play.cheats.read().cheats, || {
+    let open = level_open(data.cheats.read().cheats, || {
         play.arcade.opened(level as usize - 1)
     });
     if !open {
@@ -23,6 +24,6 @@ pub fn arcade_level(o: Owners<'static>, level: u32) -> Result<(), Refused> {
         return Ok(());
     }
     play.arcade.start_level(level);
-    crate::menu::take_player1_units::take_player1_units(menus, o.strings)?;
+    crate::menu::take_player1_units::take_player1_units(o.strings, data)?;
     crate::menu::arcade_event::arcade_event(o)
 }

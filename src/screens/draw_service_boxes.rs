@@ -85,10 +85,10 @@ fn dark(o: Owners<'static>, x: u32, y: u32, w: u32, h: u32) -> Result<(), Refuse
 }
 
 /// Sets the colour of an item's boxes from its two inspection flags.
-fn set_item_colour(menus: &Menus, item: u32) {
-    let colour = if menus.service.repair_flags[item as usize].get() != 1 {
+fn set_item_colour(menus: &Menus, item: u32, data: &crate::game_data::owner::GameData) {
+    let colour = if data.service.repair_flags[item as usize].get() != 1 {
         BLUE
-    } else if menus.service.repair_marks[item as usize].get() != 1 {
+    } else if data.service.repair_marks[item as usize].get() != 1 {
         GREEN
     } else {
         RED
@@ -135,10 +135,11 @@ fn column_x(item: u32) -> u32 {
 
 /// One of the twelve small boxes, items 2 .. 0xD: a label cell and a wide cell.
 fn small_item(o: Owners<'static>, item: u32) -> Result<(), Refused> {
+    let data = o.data;
     let menus = o.menus;
     let x = column_x(item);
     let y = 0x60 + 0x1D * ((item - 2) / 2);
-    set_item_colour(menus, item);
+    set_item_colour(menus, item, data);
     shade(o, x, y, 0xAA, 0x1C)?;
     shade(o, x + 0xAA, y, 0xA4, 4)?;
     shade(o, x + 0x14A, y + 4, 4, 0x14)?;
@@ -156,6 +157,7 @@ fn small_item(o: Owners<'static>, item: u32) -> Result<(), Refused> {
 
 /// A row of setup cells under a label, item 0xE (five cells) or 0xF (six cells).
 fn setup_row(o: Owners<'static>, item: u32) -> Result<(), Refused> {
+    let data = o.data;
     let menus = o.menus;
     let (cells, step, cell_w, label_h) = if item == 0xE {
         (5, 0x42, 0x40, 0x16)
@@ -164,7 +166,7 @@ fn setup_row(o: Owners<'static>, item: u32) -> Result<(), Refused> {
     };
     let x = column_x(item);
     let y = 0x10E;
-    set_item_colour(menus, item);
+    set_item_colour(menus, item, data);
     shade(o, x, y, 0xAA, 0x1F)?;
     shade(o, x + 0xAA, y, 0xA4, 4)?;
     shade(o, x + 0x14A, y, 4, 0x45)?;
@@ -200,10 +202,11 @@ fn setup_row(o: Owners<'static>, item: u32) -> Result<(), Refused> {
 
 /// One of the four tall boxes, items 0x10 .. 0x13.
 fn tall_item(o: Owners<'static>, item: u32) -> Result<(), Refused> {
+    let data = o.data;
     let menus = o.menus;
     let x = column_x(item);
     let y = 0x17D + 0x38 * ((item - 0x10) / 2);
-    set_item_colour(menus, item);
+    set_item_colour(menus, item, data);
     shade(o, x, y, 0x14E, 0x1F)?;
     shade(o, x + 0x14A, y + 0x1F, 4, 0x13)?;
     shade(o, x, y + 0x1F, 4, 0x13)?;

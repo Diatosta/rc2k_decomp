@@ -1,8 +1,8 @@
-//! The four player slots: each player's `Player` record of 0x28C bytes and the players' names, the one value the front end owns
-//! of the players and lends to the net, save and race code. (The cars are in `CarTable`.)
+//! The four player slots: each player's `Player` record of 0x28C bytes and the players' names, the one value
+//! the front end edits of the players and lends to the net, save and race code. (The cars are in `CarTable`.)
 
+use crate::game_data::names_store::Names;
 use crate::memory::session::GameThread;
-use crate::menu::names_store::Names;
 use rc2k_core::menu::player::{ControlsBlock, Player, TAKES_PART};
 use std::cell::RefCell;
 
@@ -42,6 +42,9 @@ impl crate::memory::session::PlayerSlot for PlayerRecord {
         PlayerRecord::set(self, value);
     }
 }
+
+/// A player's record, typed.
+pub type PlayerCell<'a> = &'a PlayerRecord;
 
 /// The four players: records and names.
 pub struct PlayerSlots {
@@ -156,8 +159,8 @@ impl PlayerSlots {
 }
 
 /// Links each player's name to its player (players are reached by number).
-pub fn point_players(menus: &crate::menu::owner::Menus) {
-    for (n, player) in menus.play.slots.records.iter().enumerate() {
+pub fn point_players(slots: &PlayerSlots) {
+    for (n, player) in slots.records.iter().enumerate() {
         player.update(|p| p.set_name_player(n));
     }
 }
@@ -181,16 +184,13 @@ mod tests {
 
     #[test]
     fn a_player_keeps_its_number_where_the_name_pointer_was() {
-        let players = &crate::test_support::own::menus().play.slots.records;
+        let players = &crate::test_support::own::data().slots.records;
         for (n, player) in players.iter().enumerate() {
             let at = 0x18;
             let word = |bytes: &[u8]| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
             assert_eq!(word(&player.get().to_le_bytes()), n as u32 + 1);
             // The best-times entries carry the player's name id.
-            assert_eq!(
-                crate::menu::standings::name_id_of(&player.get()),
-                Ok(rc2k_core::saves::name_id::NameId::of_player(n))
-            );
+            assert_eq!(player.get().name_player(), Some(n),);
         }
         assert_eq!(size_of::<Player>(), 0x28c);
     }

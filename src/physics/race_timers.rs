@@ -47,7 +47,7 @@ pub(super) fn race_timers(o: crate::owners::Owners<'static>, race: &Race) -> Res
             &shared.work(),
             &mut shared.car_mut(),
             sound,
-            o.menus.play.cheats.read().cheats,
+            o.data.cheats.read().cheats,
         )?;
     } else {
         take_split(

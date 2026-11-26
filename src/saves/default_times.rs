@@ -12,7 +12,7 @@
 //! `apply` here).
 
 use crate::errors::BadInput;
-use crate::menu::owner::{Menus, Screens};
+use crate::menu::owner::Screens;
 use crate::race::owner::Race;
 use crate::records::stages_store::{RecordRef, RecordTable};
 use crate::saves::drivers::Driver;
@@ -47,7 +47,7 @@ pub(super) fn to_nowhere(_: Piece) {}
 pub(super) struct GameSource<'a> {
     pub log: Log<'a>,
     pub so: crate::strings::append_string_by_id::StringOwners<'a>,
-    pub menus: &'a Menus,
+    pub data: &'a crate::game_data::owner::GameData,
     pub race: &'a Race,
 }
 
@@ -61,7 +61,7 @@ impl rc2k_core::saves::defaults::Source for GameSource<'_> {
     }
 
     fn driver(&mut self, number: u32) -> Result<rc2k_core::saves::defaults::Driver, Invalid> {
-        let driver = Driver::of(self.menus, number).map_err(|e| Invalid(e.0))?;
+        let driver = Driver::of(&self.data.cars, number).map_err(|e| Invalid(e.0))?;
         let (name_id, name) = driver.name(self.so).map_err(|e| Invalid(e.0))?;
         Ok(rc2k_core::saves::defaults::Driver {
             fields: [driver.class(), driver.nation(), driver.car()],

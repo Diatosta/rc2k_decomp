@@ -18,6 +18,7 @@ use crate::menu::event_flow::*;
 use crate::menu::owner::Menus;
 use crate::menu::screen_id::ScreenId;
 use crate::menu::screen_loop::{Entry, run_screen};
+use crate::menu::standings::player;
 
 /// The service area for a launch: each counted player's service without its screens, pauses and
 /// repairs shown. `tune` is run for the current player where the area's choices would be made
@@ -26,26 +27,27 @@ use crate::menu::screen_loop::{Entry, run_screen};
 pub(super) fn time_trial_service_unshown(
     menus: &Menus,
     tune: &mut dyn FnMut(&Menus) -> Result<(), Refused>,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     use rc2k_core::menu::passes;
     let screens = &menus.screens;
     let event = &screens.event;
-    crate::menu::standings::counted_players(&menus.screens, &menus.play)?;
+    crate::menu::standings::counted_players(&menus.screens, &data.slots)?;
     event.write().service.minutes = passes::TIME_TRIAL_MINUTES;
     event.write().event_goes_on = 1;
     let mut current = 0;
     loop {
         event.write().current_player = current;
-        menus.service.repair_time.set(0);
-        { crate::menu::driver_stats::driver_stats(menus, screens) }?;
+        data.service.repair_time.set(0);
+        { crate::menu::driver_stats::driver_stats(screens, data) }?;
         screens.state.write().menus.service_flag = false;
         tune(menus)?;
-        crate::menu::set_player_entry_kind::set_player_entry_kind(menus)?;
+        crate::menu::set_player_entry_kind::set_player_entry_kind(menus, data)?;
         let serviced = event.read().current_player;
         if serviced >= 4 {
             return Err(BadInput("a current player past the four").into());
         }
-        if passes::is_out(player(menus, serviced).get().entry) {
+        if passes::is_out(player(&data.slots, serviced).get().entry) {
             return Err(BadInput("a launched time trial's car is out at the inspection").into());
         }
         current += 1;
@@ -58,12 +60,13 @@ pub(super) fn time_trial_service_unshown(
 }
 
 pub fn time_trial_service(menus: &Menus, entry: &Entry) -> Result<(), Refused> {
+    let data = entry.owners.data;
     let screens = &menus.screens;
     let event = &screens.event;
     // The logic is in `rc2k_core::menu::passes` (the minutes, the pauses, who is out,
     // `goes_on`).
     use rc2k_core::menu::passes;
-    crate::menu::standings::counted_players(&menus.screens, &menus.play)?;
+    crate::menu::standings::counted_players(&menus.screens, &data.slots)?;
     event.write().service.minutes = passes::TIME_TRIAL_MINUTES;
     event.write().event_goes_on = 1;
     let mut current = 0;
@@ -74,23 +77,23 @@ pub fn time_trial_service(menus: &Menus, entry: &Entry) -> Result<(), Refused> {
             crate::system::pause::pause(entry.owners, passes::SCREEN_PAUSE);
             crate::menu::fade_in::fade_in(entry.owners)?;
             crate::system::pause::pause(entry.owners, passes::FADE_PAUSE);
-            menus.service.repair_time.set(0);
-            { crate::menu::driver_stats::driver_stats(menus, screens) }?;
+            data.service.repair_time.set(0);
+            { crate::menu::driver_stats::driver_stats(screens, data) }?;
             screens.state.write().menus.service_flag = false;
             { run_screen(ScreenId::ServiceArea, entry) }?;
             if yes(&menus.tables.pages) {
                 break 'all;
             }
             { crate::service::apply_repairs::apply_workshop_repairs(entry.owners) }?;
-            crate::menu::set_player_entry_kind::set_player_entry_kind(menus)?;
+            crate::menu::set_player_entry_kind::set_player_entry_kind(menus, data)?;
             // The current player as the screens leave it (it is read again).
             let serviced = event.read().current_player;
             if serviced >= 4 {
                 return Err(BadInput("a current player past the four").into());
             }
-            let record = player(menus, serviced);
+            let record = player(&data.slots, serviced);
             if passes::is_out(record.get().entry) {
-                crate::menu::inspection_faults::inspection_faults(menus)?;
+                crate::menu::inspection_faults::inspection_faults(menus, data)?;
                 { run_screen(ScreenId::InspectionArea, entry) }?;
                 if yes(&menus.tables.pages) {
                     break 'all;

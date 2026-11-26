@@ -13,9 +13,10 @@ pub fn load_background_in(
     menus: &'static Menus,
     gfx: &crate::gfx::owner::Gfx,
     system: &crate::system::owner::System,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     let Some(player) =
-        crate::menu::player::player(menus, menus.screens.event.read().current_player)
+        crate::game_data::player::player(&data.slots, menus.screens.event.read().current_player)
     else {
         return Err(BadInput("no current player (or one past the four)").into());
     };

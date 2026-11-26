@@ -1,4 +1,4 @@
-//! The service's owner: the car set-ups' stores in one struct, a field of the menus.
+//! The service's owner: the car set-ups' stores in one struct, a field of `GameData`.
 
 use crate::service::read_setup_slot::{SetUps, template};
 use std::cell::Cell;

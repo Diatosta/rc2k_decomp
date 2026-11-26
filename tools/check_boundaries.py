@@ -31,7 +31,7 @@ LAYERS = {
     "render": 2, "gfx": 2, "text": 2, "d3d": 2, "audio": 2, "sound": 2, "input": 2, "video": 2, "net": 2,
     # 3: the simulation and the race.
     "physics": 3, "scene": 3, "effects": 3, "hud": 3, "drive": 3, "race": 3,
-    "records": 3, "saves": 3, "settings": 3, "service": 3,
+    "records": 3, "saves": 3, "settings": 3, "service": 3, "game_data": 3,
     # 4: the front end: menus, screens, the installer, dialogs.
     "menu": 4, "screens": 4, "save_code": 4, "install": 4, "first_run": 4,
     "error_dialog": 4, "single_copy": 4,

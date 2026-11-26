@@ -125,10 +125,8 @@ fn f_key(key: rc2k_core::race::keys::Key) -> usize {
 }
 
 /// Whether one of the players' keyboard controls uses key `code`.
-fn bound_to_controls(menus: &crate::menu::owner::Menus, code: usize) -> bool {
-    menus
-        .play
-        .slots
+fn bound_to_controls(data: &crate::game_data::owner::GameData, code: usize) -> bool {
+    data.slots
         .records
         .iter()
         .any(|p| p.get().keys.contains(&(code as u8)))
@@ -150,7 +148,7 @@ pub fn race_keys(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
     // player's keyboard controls use that number key.
     let by_row = |k: Key| {
         number_row_for(f_key(k))
-            .is_some_and(|row| pressed(devices, row) && !bound_to_controls(o.menus, row))
+            .is_some_and(|row| pressed(devices, row) && !bound_to_controls(o.data, row))
     };
     let key = first_key(|k| pressed(devices, f_key(k)) || by_row(k));
     let any = |keys: [usize; 2]| keys.into_iter().any(held);

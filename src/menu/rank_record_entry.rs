@@ -3,19 +3,19 @@
 //!
 //! Refuses a record past the table or no events table, before anything.
 
-use crate::menu::owner::Play;
+use crate::game_data::players_store::PlayerSlots;
 use crate::menu::standings::*;
 
 /// The event's ten record entries (`standings::current_event`'s place): the tenth moved up
 /// past each entry whose time is not below its own (signed), the record fields and the
 /// name's 0x1F bytes exchanged (the name through the kept player name).
 pub(super) fn rank_entries(
-    play: &Play,
+    slots: &PlayerSlots,
     event: usize,
     tables: &crate::saves::best_times::BestTables,
 ) -> Result<(), crate::errors::BadInput> {
     with_event(tables, event, |list| {
-        with_kept_name(play, |kept| {
+        with_kept_name(slots, |kept| {
             rc2k_core::saves::entries::rank_record(list, kept);
         });
     })

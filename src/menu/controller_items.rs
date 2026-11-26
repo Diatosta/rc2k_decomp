@@ -16,8 +16,11 @@ use crate::menu::owner::Menus;
 use crate::menu::player_settings::current;
 use crate::menu::standings::PlayerCell;
 
-fn player(menus: &Menus) -> Result<PlayerCell<'_>, Refused> {
-    current(menus)
+fn player<'a>(
+    menus: &Menus,
+    data: &'a crate::game_data::owner::GameData,
+) -> Result<PlayerCell<'a>, Refused> {
+    current(menus, data)
 }
 
 fn count(input: &Input) -> u32 {
@@ -34,8 +37,12 @@ fn would_apply(input: &Input, controller: u32) -> Result<bool, Refused> {
 }
 
 /// `menu::apply_controller`.
-pub(super) fn apply_controller(menus: &Menus, input: &Input) -> Result<(), Refused> {
-    let p = player(menus)?;
+pub(super) fn apply_controller(
+    menus: &Menus,
+    input: &Input,
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), Refused> {
+    let p = player(menus, data)?;
     let c = p.get().controller;
     if would_apply(input, c)? {
         set_up_device(input, p, c)?;
@@ -75,15 +82,23 @@ fn choose(menus: &Menus, input: &Input, p: PlayerCell, c: u32) -> Result<(), Ref
 }
 
 /// `menu::next_controller`.
-pub fn next_controller(menus: &Menus, input: &Input) -> Result<(), Refused> {
-    let p = player(menus)?;
+pub fn next_controller(
+    menus: &Menus,
+    input: &Input,
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), Refused> {
+    let p = player(menus, data)?;
     let c = rc2k_core::menu::steps::next_controller(p.get().controller, count(input));
     choose(menus, input, p, c)
 }
 
 /// `menu::previous_controller`.
-pub fn previous_controller(menus: &Menus, input: &Input) -> Result<(), Refused> {
-    let p = player(menus)?;
+pub fn previous_controller(
+    menus: &Menus,
+    input: &Input,
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), Refused> {
+    let p = player(menus, data)?;
     let c = rc2k_core::menu::steps::previous_controller(p.get().controller, count(input));
     choose(menus, input, p, c)
 }

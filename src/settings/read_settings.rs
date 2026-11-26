@@ -304,12 +304,9 @@ const ENTRIES: [(&[u8], Target); 77] = [
     ),
     (
         b"allsecretcars",
-        plain!(o => o.menus.play.cheats; all_secret_cars),
+        plain!(o => o.data.cheats; all_secret_cars),
     ),
-    (
-        b"secretcar",
-        plain!(o => o.menus.play.cheats; all_secret_cars),
-    ),
+    (b"secretcar", plain!(o => o.data.cheats; all_secret_cars)),
     (
         b"usesavegamekeys",
         plain_cell!(o => o.saves.savegame_preview.use_savegame_keys),

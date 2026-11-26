@@ -20,8 +20,8 @@ fn held(name: &[u8]) -> Vec<u8> {
 pub(super) fn cars_of_race(
     race: &Race,
     net: &Net,
-    menus: &crate::menu::owner::Menus,
     saves: &crate::saves::owner::Saves,
+    data: &crate::game_data::owner::GameData,
 ) -> Extension {
     let view = race.shared.view();
     let cars = (view.race_cars as usize).clamp(1, MAX_CARS);
@@ -50,7 +50,10 @@ pub(super) fn cars_of_race(
                 };
             (flags, name)
         } else if player {
-            let name = held(&crate::menu::player_names::name_bytes(menus, car));
+            let name = held(&crate::game_data::player_names::name_bytes(
+                &data.slots,
+                car,
+            ));
             let own = if car == 0 { flag::OWN } else { 0 };
             (flag::PLAYER | flag::LOCAL | own, name)
         } else {

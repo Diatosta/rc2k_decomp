@@ -170,4 +170,4 @@ in the second rally:
 Code: `src/saves/write_savegame_slot.rs`, `src/saves/gather_savegame.rs`,
 `src/saves/read_savegame_slot.rs`, `src/menu/load_savegame.rs`,
 `rc2k_core/src/saves/savegame.rs`, `rc2k_core/src/menu/player.rs` (the player record),
-`src/menu/drivers_store.rs` (the driver record).
+`src/game_data/drivers_store.rs` (the driver record).

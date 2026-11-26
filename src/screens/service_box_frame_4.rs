@@ -9,8 +9,8 @@ pub(super) fn service_box_frame_4(o: Owners<'static>) -> Result<(), Refused> {
     chosen_frame(
         o,
         0xF,
-        &o.menus.service.setups[1],
-        &o.menus.service.repair_flags[0xF],
+        &o.data.service.setups[1],
+        &o.data.service.repair_flags[0xF],
         0x193,
         0x37,
         6,

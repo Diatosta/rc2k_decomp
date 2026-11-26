@@ -30,6 +30,7 @@ macro_rules! own {
 own! {
     race: crate::race::owner::Race = crate::race::owner::Race::new();
     menus: crate::menu::owner::Menus = crate::menu::owner::Menus::new();
+    data: crate::game_data::owner::GameData = crate::game_data::owner::GameData::new();
     strings: crate::strings::owner::Strings = crate::strings::owner::Strings::new();
     system: crate::system::owner::System = crate::system::owner::System::new();
     saves: crate::saves::owner::Saves = crate::saves::owner::Saves::new();
@@ -83,6 +84,7 @@ pub fn owners() -> Owners<'static> {
         net: net(),
         gfx: gfx(),
         menus: menus(),
+        data: data(),
         install: install(),
         saves: saves(),
         strings: strings(),

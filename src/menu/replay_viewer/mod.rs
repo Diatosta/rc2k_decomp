@@ -201,7 +201,7 @@ fn shown_hud(race: &Race, o: Owners<'static>) -> [u32; 2] {
     }
     let view = race.shared.view();
     std::array::from_fn(|car| match view.player_options[car] {
-        0 => crate::menu::player::player(o.menus, car as u32).map_or(0, |record| {
+        0 => crate::game_data::player::player(&o.data.slots, car as u32).map_or(0, |record| {
             crate::race::settings_copy::player_hud_bits(&record.get())
         }),
         bits => bits,

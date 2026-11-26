@@ -24,6 +24,7 @@ pub fn default_stage_times_alt(
     best_tables: &BestTables,
     system: &System,
     log: Log,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     let screens = &menus.screens;
     {
@@ -47,7 +48,7 @@ pub fn default_stage_times_alt(
             &mut GameSource {
                 log,
                 so,
-                menus,
+                data,
                 race,
             },
             &tables,

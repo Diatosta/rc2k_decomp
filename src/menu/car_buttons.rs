@@ -18,12 +18,13 @@ pub fn press(
     menus: &Menus,
     b: Which,
     call: &mut dyn FnMut(Call) -> Result<(), Refused>,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     use rc2k_core::menu::cars::Shown;
 
     let mut s = Shown {
         car: menus.screens.event.read().shown.car,
-        last_car: menus.cars.table.read().last_car,
+        last_car: data.cars.table.read().last_car,
         picture: menus.screens.event.read().shown.picture,
         page: menus.screens.event.read().shown.car_page,
         leave: menus.screens.loop_flags.read().leave_screen,
@@ -42,8 +43,9 @@ pub fn press(
 
 /// A button's call made.
 pub(super) fn make_call(o: Owners<'static>, call: Call) -> Result<(), Refused> {
+    let data = o.data;
     match call {
-        Call::Background => load_car_background(o.menus, o.gfx, o.system),
+        Call::Background => load_car_background(o.menus, o.gfx, o.system, data),
         Call::Stream => play_car_stream(
             &mut |name, volume| {
                 crate::sound::start_stream::start_stream(o, name, volume);
@@ -51,6 +53,7 @@ pub(super) fn make_call(o: Owners<'static>, call: Call) -> Result<(), Refused> {
             o.menus,
             o.sound,
             &o.audio.sample_names,
+            data,
         ),
         Call::Picture(way) => load_slideshow_picture_in(o, way),
     }

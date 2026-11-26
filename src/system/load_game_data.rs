@@ -106,7 +106,7 @@ pub fn load_game_data(o: Owners<'static>, outside: Outside) -> Result<(), Refuse
     let start = &o.system.start();
     let race = o.race;
     let net = o.net;
-    let play = &o.menus.play;
+    let data = o.data;
     outside(Call::LoadOptions)?;
     outside(Call::LoadBestTimes)?;
     outside(Call::ReadSettings)?;
@@ -117,31 +117,31 @@ pub fn load_game_data(o: Owners<'static>, outside: Outside) -> Result<(), Refuse
         .set(start.run_count.runs.get().wrapping_add(1));
     outside(Call::ReadDriverNames)?;
     outside(Call::ApplyPatches)?;
-    if removes_secret_cars(play.cheats.read().all_secret_cars) {
+    if removes_secret_cars(data.cheats.read().all_secret_cars) {
         outside(Call::RemoveSecretCars)?;
     }
-    if all_secret_cars(play.cheats.read().all_secret_cars) {
-        play.cheats.write().cheats |= ALL_CARS_CHEATS;
+    if all_secret_cars(data.cheats.read().all_secret_cars) {
+        data.cheats.write().cheats |= ALL_CARS_CHEATS;
         outside(Call::ApplyCheats)?;
     }
 
     for (player, id) in PLAYER_NAME_IDS.into_iter().enumerate() {
         // The player's name bytes at their slot in the names buffer.
-        if play.slots.names.player_names.get(player * NAME_LEN) != 0 {
+        if data.slots.names.player_names.get(player * NAME_LEN) != 0 {
             continue;
         }
         if player == 0 {
-            let field = &play.slots.names.player_names;
+            let field = &data.slots.names.player_names;
             outside(Call::UserName)?;
             let bytes = printable_from(&field.read(), USER_NAME_ROOM)?;
             field.write_at(0, &bytes, "a printable name")?;
-            if play.slots.names.player_names.get(player * NAME_LEN) != 0 {
+            if data.slots.names.player_names.get(player * NAME_LEN) != 0 {
                 continue;
             }
         }
         default_name(
             o,
-            &play.slots.names.player_names,
+            &data.slots.names.player_names,
             player * NAME_LEN,
             NAME_LEN,
             id,
@@ -208,14 +208,15 @@ pub fn load_game_data(o: Owners<'static>, outside: Outside) -> Result<(), Refuse
     for slot in 0..SLOTS {
         outside(Call::ReadSetupSlot(slot))?;
     }
-    number_empty_names(o, &o.menus.service.set_ups.names, SETUP_NAME_ID)?;
+    number_empty_names(o, &o.data.service.set_ups.names, SETUP_NAME_ID)?;
     Ok(())
 }
 
 /// The calls the loading makes, done by the game's Rust functions.
 fn in_game(o: Owners<'static>, call: Call) -> Result<u32, Refused> {
+    let data = o.data;
     let race = o.race;
-    let menus = o.menus;
+    let _menus = o.menus;
     match call {
         Call::LoadOptions => {
             crate::saves::options_files::load(o)?;
@@ -232,7 +233,7 @@ fn in_game(o: Owners<'static>, call: Call) -> Result<u32, Refused> {
                 o.system,
                 crate::settings::read_driver_names::path(),
             )? {
-                crate::settings::read_driver_names::apply_driver_names(menus, o.strings, &names)?;
+                crate::settings::read_driver_names::apply_driver_names(o.strings, &names, data)?;
             }
         }
         Call::ApplyPatches => crate::physics::apply_patches::apply_patches(
@@ -240,20 +241,18 @@ fn in_game(o: Owners<'static>, call: Call) -> Result<u32, Refused> {
             &race.course.numbers,
             &mut race.shared.work_mut(),
         ),
-        Call::RemoveSecretCars => crate::menu::remove_secret_cars::remove_secret_cars(menus)?,
+        Call::RemoveSecretCars => crate::menu::remove_secret_cars::remove_secret_cars(data)?,
         Call::ApplyCheats => crate::menu::apply_cheats::apply_cheats(
-            menus,
             &mut |line| {
                 crate::logfile::log_write::log_nul(line, true, 1);
             },
             race,
+            data,
         )?,
         Call::UserName => {
             if let Some(mut name) = crate::platform::os::user_name(USER_NAME_ROOM) {
                 name.push(0);
-                menus
-                    .play
-                    .slots
+                data.slots
                     .names
                     .player_names
                     .write_at(0, &name, "the user's name")?;
@@ -275,7 +274,7 @@ fn in_game(o: Owners<'static>, call: Call) -> Result<u32, Refused> {
             crate::saves::read_replay_slot::read_replay_slot(slot, race)?;
         }
         Call::ReadSetupSlot(slot) => {
-            crate::service::read_setup_slot::read_setup_slot(&o.menus.service, slot)?;
+            crate::service::read_setup_slot::read_setup_slot(&o.data.service, slot)?;
         }
     }
     Ok(0)

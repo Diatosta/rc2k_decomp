@@ -59,12 +59,13 @@ pub fn edit_setup_name(
     menus: &Menus,
     service: &'static Service,
     canvas: &mut dyn Canvas,
+    data: &'static crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     let screens = &menus.screens;
     // Everything that could be refused, before the key is taken.
     let (name, _) = entry(menus, service)?;
     let slot = highlighted_slot(&menus.tables.pages, &menus.screens.loop_flags);
-    if current_player(menus).is_none() {
+    if current_player(menus, data).is_none() {
         return Err(BadInput("no current player object").into());
     }
 
@@ -92,27 +93,27 @@ pub fn edit_setup_name(
     match entry::key(key) {
         Key::None => {}
         Key::Escape => {
-            restore_text(menus, name)?;
+            restore_text(menus, name, data)?;
             screens.entry.write().typing = false;
             return Ok(());
         }
         Key::Enter => {
             if (screens.loop_flags.read().text_length as i32) == 0 {
-                restore_text(menus, name)?;
-                add_text_length(menus, name)?;
+                restore_text(menus, name, data)?;
+                add_text_length(menus, name, data)?;
             }
             screens.entry.write().typing = false;
             end_name(screens, name)?;
-            if !write_setup_slot(menus, service, slot)? {
+            if !write_setup_slot(menus, service, slot, data)? {
                 // Not written: the list keeps the name from before.
                 crate::program_log::log(&format!(
                     "service: the set-up in slot {slot} was not written"
                 ));
-                restore_text(menus, name)?;
+                restore_text(menus, name, data)?;
             }
             return Ok(());
         }
-        Key::Clear => clear_text(menus, name)?,
+        Key::Clear => clear_text(menus, name, data)?,
         Key::Backspace => backspace_setup_name(menus, service)?,
         // Printable keys come as typed text, not as keys.
         Key::Other(_) => {}

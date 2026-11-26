@@ -11,8 +11,9 @@
 //! or a half time of 0 (before anything); refuses a record past the table, a class count of 0
 //! or past 4, a class's driver count of 0, and a drivers table without its end.
 use crate::errors::{BadInput, FatalError, Refused};
-use crate::menu::drivers_store::{Driver, IN_EVENT};
-use crate::menu::owner::{Cars, Screens};
+use crate::game_data::drivers_store::{Driver, IN_EVENT};
+use crate::game_data::owner::Cars;
+use crate::menu::owner::Screens;
 use crate::menu::standings::*;
 use crate::race::owner::Race;
 use crate::records::stages_store::RecordRef;

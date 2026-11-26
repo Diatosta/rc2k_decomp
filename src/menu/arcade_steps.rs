@@ -20,7 +20,7 @@
 //! list.
 
 use crate::errors::{BadInput, Refused};
-use crate::menu::car_lists_store::CarEntries;
+use crate::game_data::car_lists_store::CarEntries;
 use crate::menu::owner::Menus;
 use crate::menu::owner::Play;
 use crate::menu::standings::{name_id_of, name_of, name_player, with_kept_name};
@@ -81,9 +81,12 @@ fn with_level_scores<R>(
     Ok(scores.with(|t| f(&mut t.levels[level as usize]))?)
 }
 
-fn current(menus: &Menus) -> Result<(u32, crate::menu::standings::PlayerCell<'_>), Refused> {
+fn current<'a>(
+    menus: &Menus,
+    data: &'a crate::game_data::owner::GameData,
+) -> Result<(u32, crate::menu::standings::PlayerCell<'a>), Refused> {
     let n = menus.screens.event.read().current_player;
-    match crate::menu::player::player(menus, n) {
+    match crate::game_data::player::player(&data.slots, n) {
         None => Err(BadInput("a current player past 3").into()),
         Some(r) => Ok((n, r)),
     }
@@ -94,8 +97,9 @@ pub fn keep_arcade_stage_best(
     menus: &Menus,
     system: &System,
     record: RecordRef,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
-    let (_, player) = current(menus)?;
+    let (_, player) = current(menus, data)?;
     let figure = player.get().figure;
     let speed = record
         .record(&system.records().stage_tables())?
@@ -103,7 +107,7 @@ pub fn keep_arcade_stage_best(
         .speed;
     if bests::takes_record(figure, speed) {
         name_player(&player.get())?;
-        let (row, name) = crate::menu::standings::as_holder(&menus.play, &player.get())?;
+        let (row, name) = crate::menu::standings::as_holder(&data.slots, &player.get())?;
         record
             .record_mut(&mut system.records().stage_tables_mut())?
             .set_holder(Holder::Fastest, &row, &name);
@@ -123,10 +127,11 @@ pub(super) fn check_arcade_stage_time(
     menus: &Menus,
     system: &System,
     tables: &BestTables,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     let screens = &menus.screens;
     with_course_times(&menus.play, system, tables, |_| ())?;
-    let (_, player) = current(menus)?;
+    let (_, player) = current(menus, data)?;
     let time = player.get().time;
     if bests::makes_time(
         time,
@@ -140,11 +145,11 @@ pub(super) fn check_arcade_stage_time(
 /// The player's new entry (player 1): group, nationality, name and car number from the
 /// player's record, and the name's bytes.
 fn new_best(
-    menus: &Menus,
     player: crate::menu::standings::PlayerCell,
     key: u32,
     seal: Option<bests::Seal>,
     line: Option<[u8; bests::LINE_LEN]>,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<bests::NewBest, BadInput> {
     let name_id = name_id_of(&player.get())?;
     Ok(bests::NewBest {
@@ -154,7 +159,7 @@ fn new_best(
         name_id,
         car: player.get().car_number,
         group: player.get().class,
-        name: name_of(&menus.play, &player.get())?,
+        name: name_of(&data.slots, &player.get())?,
         entered: None,
         seal,
         line,
@@ -166,51 +171,59 @@ pub(super) fn enter_arcade_stage_time(
     system: &System,
     race: &crate::race::owner::Race,
     tables: &BestTables,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     let record = stage_record(&menus.play, system)?;
     with_course_times(&menus.play, system, tables, |_| ())?;
-    let (_, player) = current(menus)?;
+    let (_, player) = current(menus, data)?;
     name_player(&player.get())?;
     let course = record
         .record(&system.records().stage_tables())?
         .event_slot();
-    let cheats = menus.play.cheats.read().cheats;
-    let sealed = crate::menu::sealed_player_time::sealed_player_time(menus, race, course)?;
+    let cheats = data.cheats.read().cheats;
+    let sealed = crate::menu::sealed_player_time::sealed_player_time(menus, race, course, data)?;
     let seal = bests::Seal { cheats, sealed };
     let best = new_best(
-        menus,
         player,
         player.get().time,
         Some(seal),
         Some(player.get().best_line),
+        data,
     )?;
     with_course_times(&menus.play, system, tables, |ten| {
         ten[9].enter(&best);
-        with_kept_name(&menus.play, |kept| {
+        with_kept_name(&data.slots, |kept| {
             rc2k_core::saves::entries::sort_arcade_times(ten, kept);
         });
     })?;
     Ok(())
 }
 
-pub(super) fn enter_arcade_level_score(menus: &Menus, tables: &BestTables) -> Result<(), Refused> {
+pub(super) fn enter_arcade_level_score(
+    menus: &Menus,
+    tables: &BestTables,
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), Refused> {
     with_level_scores(&menus.play, tables, |_| ())?;
-    let (n, player) = current(menus)?;
+    let (n, player) = current(menus, data)?;
     name_player(&player.get())?;
     let score = menus.play.results.read().players[usize::from(n == 1)].total;
-    let best = new_best(menus, player, score, None, None)?;
+    let best = new_best(player, score, None, None, data)?;
     with_level_scores(&menus.play, tables, |ten| {
         ten[9].enter(&best);
-        with_kept_name(&menus.play, |kept| {
+        with_kept_name(&data.slots, |kept| {
             rc2k_core::saves::entries::sort_level_scores(ten, kept);
         });
     })?;
     Ok(())
 }
 
-pub(super) fn score_arcade_stage(menus: &Menus) -> Result<(), Refused> {
+pub(super) fn score_arcade_stage(
+    menus: &Menus,
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), Refused> {
     let play = &menus.play;
-    let first = crate::menu::standings::player(menus, 0);
+    let first = crate::menu::standings::player(&data.slots, 0);
     let mut figures = play.results.read().players[0];
     figures.before = figures.total;
     figures.extra = first.get().figure;
@@ -256,13 +269,16 @@ fn end_of(list: &dyn CarEntries, len: u32) -> Result<u32, Refused> {
         .ok_or(BadInput("a list of cars without its end").into())
 }
 
-pub fn add_shown_car(menus: &Menus) -> Result<(), Refused> {
+pub fn add_shown_car(
+    menus: &Menus,
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), Refused> {
     use rc2k_core::menu::car_lists::{entries, shown_car};
     let list = |cells: &dyn CarEntries, len: u32| entries(len as usize, |k| cells.entry(k));
     let shown = menus.screens.event.read().shown.car;
-    let car = shown_car(&list(&menus.cars.lists.shown_cars, SHOWN_LIST_LEN)?, shown)?;
-    let end = list(&menus.cars.lists.cars_second, CARS_LEN)?.len();
-    menus.cars.lists.cars_second.set_entry(end, car);
+    let car = shown_car(&list(&data.cars.lists.shown_cars, SHOWN_LIST_LEN)?, shown)?;
+    let end = list(&data.cars.lists.cars_second, CARS_LEN)?.len();
+    data.cars.lists.cars_second.set_entry(end, car);
     Ok(())
 }
 
@@ -271,14 +287,15 @@ pub fn add_shown_car(menus: &Menus) -> Result<(), Refused> {
 pub(super) fn remove_shown_car(
     menus: &Menus,
     then: &mut dyn FnMut() -> Result<(), Refused>,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     let shown = menus.screens.event.read().shown.car;
-    let end = end_of(&menus.cars.lists.shown_cars, SHOWN_LIST_LEN)?;
+    let end = end_of(&data.cars.lists.shown_cars, SHOWN_LIST_LEN)?;
     if shown >= end {
         return Err(BadInput("a shown car past the list").into());
     }
-    let mut cars: [u32; SHOWN_LIST_LEN as usize] = menus.cars.lists.shown_cars.read();
+    let mut cars: [u32; SHOWN_LIST_LEN as usize] = data.cars.lists.shown_cars.read();
     standings::remove_at(&mut cars, shown as usize, end as usize);
-    menus.cars.lists.shown_cars.write(cars);
+    data.cars.lists.shown_cars.write(cars);
     then()
 }

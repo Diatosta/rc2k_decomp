@@ -4,7 +4,7 @@
 //! The record's `damage[12]` has no field to go to: the settings' `cars[0].wear[9]` is written
 //! from it and then from `parts_wear[9]`, and only the second stays (kept as is).
 
-use crate::menu::players_store::PlayerSlots;
+use crate::game_data::players_store::PlayerSlots;
 use crate::race::owner::Race;
 use crate::race::state_store::RaceState;
 use rc2k_core::menu::player::{Player, TAKES_PART};

@@ -14,15 +14,15 @@ pub use rc2k_core::files::records::seal_block as block;
 
 /// `time` and the block's three bytes in; the sealed block's two dwords out.
 pub fn seal_time(
-    menus: &crate::menu::owner::Menus,
     race: &crate::race::owner::Race,
     time: u32,
     bytes: [u8; 3],
+    data: &crate::game_data::owner::GameData,
 ) -> [u32; 2] {
     let replay = &race.replay;
     let value = sealed_value(
         time,
-        menus.play.cheats.read().cheats,
+        data.cheats.read().cheats,
         race.shared.work().patch_switch(),
     );
     let bytes = block(value, bytes);

@@ -22,6 +22,7 @@ const NO_MAP: FatalError = FatalError {
 /// 0x80712345), the picture flags are the screen mode flags & 0xFFF, and the picture is made the
 /// surface, then sprite 160 is drawn at (0, 0). Refuses a choice without its tables.
 pub(super) fn draw_stage_map(o: Owners<'static>) -> Result<(), Refused> {
+    let data = o.data;
     let (menus, system, gfx) = (o.menus, o.system, o.gfx);
     use crate::gfx::blit_glyph::blit_glyph_on_surface;
     use crate::gfx::convert_picture::convert_picture_now_in;
@@ -59,7 +60,7 @@ pub(super) fn draw_stage_map(o: Owners<'static>) -> Result<(), Refused> {
         &menus.texts,
         menus
             .lists
-            .map_overlay(menus, record.record(stages)?.event_slot() as usize)?,
+            .map_overlay(menus, record.record(stages)?.event_slot() as usize, data)?,
     )?;
     if load_picture_with_overlay_in(&menus.texts.ukmap_png, &overlay, gfx, system, o.strings)? {
         return Err(NO_MAP.into());

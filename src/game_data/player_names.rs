@@ -1,7 +1,6 @@
 //! The four players' names and the players that keep a copy of them.
 
-use crate::menu::owner::Menus;
-use crate::menu::owner::Play;
+use crate::game_data::players_store::{PlayerRecord, PlayerSlots};
 
 pub const PLAYERS: usize = 4;
 pub const NAME_LEN: usize = 0x20;
@@ -31,8 +30,8 @@ impl NameAt {
     }
 
     /// The bytes from here to the end of the area (none past it).
-    pub fn tail(self, play: &Play) -> Vec<u8> {
-        let names = &play.slots.names;
+    pub fn tail(self, slots: &PlayerSlots) -> Vec<u8> {
+        let names = &slots.names;
         (self.0..crate::memory::place::Run::len(names))
             .map(|n| crate::memory::place::Run::get(names, n))
             .collect()
@@ -40,37 +39,25 @@ impl NameAt {
 }
 
 impl NameAt {
-    /// The place in `menus`' names' area.
-    pub fn place(self, menus: &'static Menus) -> crate::memory::place::BytePlace {
-        crate::memory::place::BytePlace::In(&menus.play.slots.names, self.0)
+    /// The place in the players' names' area.
+    pub fn place(self, slots: &'static PlayerSlots) -> crate::memory::place::BytePlace {
+        crate::memory::place::BytePlace::In(&slots.names, self.0)
     }
 }
 
 /// Player `player`'s name replaced.
-pub fn set_name_bytes(menus: &Menus, player: usize, name: &[u8; NAME_LEN]) {
+pub fn set_name_bytes(slots: &PlayerSlots, player: usize, name: &[u8; NAME_LEN]) {
     for (i, &b) in name.iter().enumerate() {
-        menus
-            .play
-            .slots
-            .names
-            .player_names
-            .set(player * NAME_LEN + i, b);
+        slots.names.player_names.set(player * NAME_LEN + i, b);
     }
 }
 
 /// Player `player`'s name, the whole 0x20 bytes.
-pub fn name_bytes(menus: &Menus, player: usize) -> [u8; NAME_LEN] {
-    std::array::from_fn(|i| {
-        menus
-            .play
-            .slots
-            .names
-            .player_names
-            .get(player * NAME_LEN + i)
-    })
+pub fn name_bytes(slots: &PlayerSlots, player: usize) -> [u8; NAME_LEN] {
+    std::array::from_fn(|i| slots.names.player_names.get(player * NAME_LEN + i))
 }
 
 /// The four players' records.
-pub fn cars(play: &Play) -> &'_ [crate::menu::players_store::PlayerRecord; 4] {
-    &play.slots.records
+pub fn cars(slots: &PlayerSlots) -> &[PlayerRecord; 4] {
+    &slots.records
 }

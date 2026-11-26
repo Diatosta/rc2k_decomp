@@ -9,24 +9,26 @@
 //! their end entry, a missing player.
 
 use crate::errors::Refused;
-use crate::menu::owner::{Cars, Play, Screens};
-use crate::menu::player::PLAYERS;
+use crate::game_data::owner::GameData;
+use crate::game_data::player::PLAYERS;
+use crate::menu::owner::{Play, Screens};
 use rc2k_core::menu::event::KEEPS_SETUP;
 use rc2k_core::menu::player::Player;
 
-pub fn begin_event(cars: &Cars, play: &Play, screens: &Screens) -> Result<(), Refused> {
-    let count = crate::menu::standings::walked(cars)?;
+pub fn begin_event(data: &GameData, play: &Play, screens: &Screens) -> Result<(), Refused> {
+    let count = crate::menu::standings::walked(&data.cars)?;
     play.champ_view.write().services = 0u32;
     screens.event.write().stages_done = 0u32;
-    cars.drivers
-        .each(count, crate::menu::drivers_store::Driver::begin);
+    data.cars
+        .drivers
+        .each(count, crate::game_data::drivers_store::Driver::begin);
     screens.event.write().event_goes_on = 1u32;
     screens.event.write().event_out = 0u32;
     for n in 0..PLAYERS {
         screens.event.write().current_player = n;
-        let p = crate::menu::standings::player_in(play, n);
+        let p = crate::menu::standings::player(&data.slots, n);
         p.update(Player::begin);
-        crate::service::repair_parts::repair_car_of(play, screens)?;
+        crate::service::repair_parts::repair_car_of(&data.slots, n)?;
         if play.champ_view.read().event_mode != KEEPS_SETUP {
             p.update(Player::default_setup);
         }

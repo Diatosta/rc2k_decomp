@@ -19,9 +19,10 @@ pub fn draw_redefined_keys(
     o: crate::owners::Owners<'static>,
     canvas: &mut dyn Canvas,
 ) -> Result<bool, Refused> {
+    let data = o.data;
     let menus = o.menus;
     let screens = &menus.screens;
-    let keys = current(menus)?.get().keys;
+    let keys = current(menus, data)?.get().keys;
     let redefined: u32 = screens.entry.read().redefined_key_place;
     // The logic is in `rc2k_core::screens::controls::redefined_keys`; the names are made first
     // (none at the place being redefined).

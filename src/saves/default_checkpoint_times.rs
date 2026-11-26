@@ -21,6 +21,7 @@ pub fn default_checkpoint_times(
     best_tables: &BestTables,
     system: &System,
     log: Log,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     let screens = &menus.screens;
     {
@@ -40,7 +41,7 @@ pub fn default_checkpoint_times(
             &mut GameSource {
                 log,
                 so,
-                menus,
+                data,
                 race,
             },
             &records,

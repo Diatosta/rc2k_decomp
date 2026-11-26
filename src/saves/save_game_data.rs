@@ -1,19 +1,19 @@
 //! Writes what the game keeps between runs: `saves::save_options`, then `saves::save_best_times`.
 
 use crate::errors::Refused;
-use crate::menu::owner::Menus;
+use crate::game_data::owner::Cars;
 use crate::owners::Owners;
 use crate::saves::owner::Saves;
 
 /// The two parts, each saying whether it wrote its file. Returns what the second said.
 pub fn save_game_data(
-    menus: &Menus,
+    cars: &Cars,
     save_options: &mut dyn FnMut() -> Result<bool, Refused>,
     save_best_times: &mut dyn FnMut() -> Result<bool, Refused>,
 ) -> Result<bool, Refused> {
     // The front end fills these as it ends; closing the window before that saves too, and
     // lists never filled in the file would refuse every later start.
-    crate::saves::list_car_numbers::list_car_numbers_in(menus)?;
+    crate::saves::list_car_numbers::list_car_numbers_in(cars)?;
     save_options()?;
     save_best_times()
 }
@@ -22,7 +22,7 @@ pub fn save_game_data(
 /// `system::main_loop` and `menu::arcade_level_end`, reads it).
 pub fn save_game_data_to_files(o: Owners<'static>, saves: &Saves) -> Result<bool, Refused> {
     save_game_data(
-        o.menus,
+        &o.data.cars,
         &mut || crate::saves::options_files::save(o),
         &mut || crate::saves::save_best_times::in_game(saves),
     )
@@ -40,7 +40,7 @@ pub fn save_options_when_left(o: Owners<'static>) {
     if !tables.is_ready() {
         return;
     }
-    let done = crate::saves::list_car_numbers::list_car_numbers_in(o.menus)
+    let done = crate::saves::list_car_numbers::list_car_numbers_in(&o.data.cars)
         .map_err(Refused::from)
         .and_then(|()| crate::saves::options_files::save(o));
     if let Err(e) = done {

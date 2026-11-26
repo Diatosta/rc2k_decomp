@@ -78,24 +78,28 @@ impl Driver for QuietDriver {
 }
 
 /// The chosen work carried out as `apply_repairs` does, without showing it.
-pub fn apply_repairs_unshown(menus: &Menus) -> Result<(), Refused> {
-    apply_repairs(menus, &mut QuietDriver::default())
+pub fn apply_repairs_unshown(
+    menus: &Menus,
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), Refused> {
+    apply_repairs(menus, &mut QuietDriver::default(), data)
 }
 
 /// The work on the current player's car, with `driver`'s time, frames and sleep.
 struct Game<'a> {
     menus: &'a Menus,
-    player: crate::menu::standings::PlayerCell<'a>,
+    data: &'a crate::game_data::owner::GameData,
+    player: crate::game_data::players_store::PlayerCell<'a>,
     driver: &'a mut dyn Driver,
 }
 
 impl Workshop for Game<'_> {
     type Error = Refused;
     fn flag(&mut self, item: u32) -> u32 {
-        repair_flag_in(&self.menus.service, item)
+        repair_flag_in(&self.data.service, item)
     }
     fn set_flag(&mut self, item: u32, value: u32) {
-        set_repair_flag(&self.menus.service, item, value);
+        set_repair_flag(&self.data.service, item, value);
     }
     fn car(&mut self) -> rc2k_core::menu::player::Player {
         self.player.get()
@@ -107,13 +111,13 @@ impl Workshop for Game<'_> {
         self.menus.screens.state.write().menus.service_flag = true;
     }
     fn timer(&mut self, t: Timer) -> u32 {
-        timer(self.menus, t)
+        timer(self.menus, t, self.data)
     }
     fn set_timer(&mut self, t: Timer, value: u32) {
-        set_timer(self.menus, t, value);
+        set_timer(self.menus, t, value, self.data);
     }
     fn reset_tyre_wear(&mut self) -> Result<(), Refused> {
-        Ok({ reset_tyre_wear(self.menus) }?)
+        Ok({ reset_tyre_wear(self.menus, self.data) }?)
     }
     fn install(&mut self, s: Setting) -> u32 {
         let page = match s {
@@ -122,8 +126,8 @@ impl Workshop for Game<'_> {
             Setting::RideHeight => RIDE_HEIGHT,
             Setting::Stiffness => SUSPENSION_STIFFNESS,
         };
-        let value = page.change.chosen(&self.menus.service).get();
-        page.change.installed(&self.menus.service).set(value);
+        let value = page.change.chosen(&self.data.service).get();
+        page.change.installed(&self.data.service).set(value);
         value
     }
     fn clock(&mut self) -> u32 {
@@ -140,30 +144,35 @@ impl Workshop for Game<'_> {
     }
 }
 
-fn timer(menus: &Menus, t: Timer) -> u32 {
+fn timer(menus: &Menus, t: Timer, data: &crate::game_data::owner::GameData) -> u32 {
     let screens = &menus.screens;
     match t {
         Timer::Start => screens.state.read().menus.fade_start,
         Timer::Elapsed => screens.state.read().menus.fade_gone,
-        Timer::LastStep => menus.service.repair_last_step.get(),
+        Timer::LastStep => data.service.repair_last_step.get(),
     }
 }
 
-fn set_timer(menus: &Menus, t: Timer, value: u32) {
+fn set_timer(menus: &Menus, t: Timer, value: u32, data: &crate::game_data::owner::GameData) {
     let screens = &menus.screens;
     match t {
         Timer::Start => screens.state.write().menus.fade_start = value,
         Timer::Elapsed => screens.state.write().menus.fade_gone = value,
-        Timer::LastStep => menus.service.repair_last_step.set(value),
+        Timer::LastStep => data.service.repair_last_step.set(value),
     }
 }
 
-pub fn apply_repairs(menus: &Menus, driver: &mut dyn Driver) -> Result<(), Refused> {
-    let Some(player) = current_player(menus) else {
+pub fn apply_repairs(
+    menus: &Menus,
+    driver: &mut dyn Driver,
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), Refused> {
+    let Some(player) = current_player(menus, data) else {
         return Err(BadInput("no current player object: the original writes through null").into());
     };
     rc2k_core::service::workshop::apply_repairs(&mut Game {
         menus,
+        data,
         player,
         driver,
     })
@@ -171,5 +180,6 @@ pub fn apply_repairs(menus: &Menus, driver: &mut dyn Driver) -> Result<(), Refus
 
 /// The repairs with the real clock, frames and sleep. A refusal is the caller's.
 pub fn apply_workshop_repairs(o: Owners<'static>) -> Result<(), Refused> {
-    apply_repairs(o.menus, &mut GameDriver { o })
+    let data = o.data;
+    apply_repairs(o.menus, &mut GameDriver { o }, data)
 }

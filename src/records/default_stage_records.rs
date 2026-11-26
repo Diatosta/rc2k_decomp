@@ -8,7 +8,6 @@
 
 use crate::errors::{BadInput, Refused};
 use crate::math::next_random::Randoms;
-use crate::menu::owner::Menus;
 use crate::records::stages_store::{HOLDER_NAME_LEN, Holder, HolderRow, RecordTable, StageTables};
 use crate::saves::drivers::Driver;
 
@@ -39,10 +38,10 @@ fn holder(
 
 pub fn default_stage_records(
     so: crate::strings::append_string_by_id::StringOwners<'_>,
-    menus: &Menus,
     random: &Randoms,
     stages: &mut StageTables,
     table: RecordTable,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     if table
         .row(stages, 0)?
@@ -58,9 +57,9 @@ pub fn default_stage_records(
         if record.tag() != 0 {
             continue;
         }
-        let first = Driver::of(menus, random.random_below(0xAA)?)?;
+        let first = Driver::of(&data.cars, random.random_below(0xAA)?)?;
         let time = random.random_below(0xAA)?.wrapping_add(1000);
-        let time_trial = Driver::of(menus, random.random_below(0xAA)?)?;
+        let time_trial = Driver::of(&data.cars, random.random_below(0xAA)?)?;
         let speed = random.random_below(0xAA)?.wrapping_add(1000);
         let both = [holder(so, first, time)?, holder(so, time_trial, speed)?];
         if both.iter().any(|(_, name)| name.len() > HOLDER_NAME_LEN) {

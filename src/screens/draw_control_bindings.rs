@@ -32,7 +32,7 @@ const ROW_STEP: i32 = 0x1B;
 /// words.
 fn binding_picture(
     o: crate::owners::Owners<'static>,
-    player: crate::menu::standings::PlayerCell,
+    player: crate::game_data::players_store::PlayerCell,
     row: rc2k_core::input::profile::Row,
 ) -> Option<(
     rc2k_core::input::icons::Family,
@@ -67,7 +67,7 @@ fn binding_picture(
 pub fn binding_text(
     o: crate::owners::Owners<'static>,
     controls: &crate::screens::controls_store::ControlsScreen,
-    player: crate::menu::standings::PlayerCell,
+    player: crate::game_data::players_store::PlayerCell,
     row: rc2k_core::input::profile::Row,
     gfx: &'static crate::gfx::owner::Gfx,
 ) -> Result<Vec<u8>, Refused> {
@@ -130,10 +130,11 @@ pub fn draw_control_bindings(
     canvas: &mut dyn Canvas,
     gfx: &'static crate::gfx::owner::Gfx,
 ) -> Result<bool, Refused> {
+    let data = o.data;
     let menus = o.menus;
     let controls = &menus.screens.controls;
     let Some(player) =
-        crate::menu::player::player(menus, menus.screens.event.read().current_player)
+        crate::game_data::player::player(&data.slots, menus.screens.event.read().current_player)
     else {
         return Err(BadInput("no current player").into());
     };
@@ -148,7 +149,7 @@ pub fn draw_control_bindings(
     let mut texts: [Vec<u8>; ROWS_PER_PAGE] = Default::default();
     let mut learnt = None;
     let mut pictures = Vec::new();
-    let shifter = shifter_on(menus, o.input);
+    let shifter = shifter_on(menus, o.input, data);
     for (slot, text) in texts.iter_mut().enumerate() {
         let row = row_at(controls, shifter, slot);
         let label = row.map_or(id::BLANK, row_label);

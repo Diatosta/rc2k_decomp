@@ -4,13 +4,13 @@
 
 use crate::errors::Refused;
 use crate::menu::draw_lists_store::DRAW_LISTS;
-use crate::menu::owner::Menus;
 use crate::menu::screen_id::ScreenId;
 use crate::menu::screen_items_store::slot;
-use crate::menu::screen_loop::{Callee, Frames, List, Screen, SetUp, Step, screen_entry};
+use crate::menu::screen_loop::{Callee, Entry, Frames, List, Screen, SetUp, Step, screen_entry};
 
-fn before(menus: &Menus) -> Result<(), Refused> {
-    menus.screens.event.write().shown.car = menus.play.cheats.read().kept_car;
+fn before(entry: &Entry) -> Result<(), Refused> {
+    let (menus, data) = (entry.menus, entry.owners.data);
+    menus.screens.event.write().shown.car = data.cheats.read().kept_car;
     menus.screens.event.write().shown.car_page = 0x0u32;
 
     Ok(())
@@ -31,8 +31,9 @@ fn set_up_first(set_up: &SetUp) -> Result<(), Refused> {
     Ok(())
 }
 
-fn after(menus: &Menus) -> Result<(), Refused> {
-    menus.play.cheats.write().kept_car = menus.screens.event.read().shown.car;
+fn after(entry: &Entry) -> Result<(), Refused> {
+    let (menus, data) = (entry.menus, entry.owners.data);
+    data.cheats.write().kept_car = menus.screens.event.read().shown.car;
 
     Ok(())
 }
@@ -60,13 +61,13 @@ pub const SCREEN: Screen = Screen {
             run: false,
         },
     ],
-    before: &[Step::DoMenus(before)],
+    before: &[Step::Do(before)],
     set_up_first: &[Step::DoSetUp(set_up_first)],
     background: &[
         Step::Call(Callee::LoadCarBackground),
         Step::Call(Callee::PlayCarStream),
     ],
-    after: &[Step::DoMenus(after)],
+    after: &[Step::Do(after)],
     after_restored: &[Step::Call(Callee::StopStream)],
     frames: Frames {
         each_frame: &[Step::Call(Callee::StepCarStream)],

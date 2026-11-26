@@ -31,6 +31,7 @@ fn record_tables(system: &System) -> [crate::records::stages_store::RecordTable;
 /// `fit_player_names` gets an x that is not looked at: it is where a measuring starts, which
 /// a width does not depend on.
 pub(super) fn set_up_front_end(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
+    let data = o.data;
     let (menus, sound, system, gfx) = (o.menus, o.sound, o.system, o.gfx);
     let (race, saves) = (o.race, o.saves);
     let best_times = &saves.best_times;
@@ -40,12 +41,12 @@ pub(super) fn set_up_front_end(o: crate::owners::Owners<'static>) -> Result<(), 
         default_stage_times_alt,
     };
     if o.install.vars.has_clio.get() {
-        crate::menu::add_clio_car::add_clio_car(menus)?;
+        crate::menu::add_clio_car::add_clio_car(data)?;
     }
-    crate::menu::link_player_names::link_player_names(menus)?;
+    crate::menu::link_player_names::link_player_names(data)?;
     crate::menu::show_loading_picture::show_loading_picture_in(o)?;
     crate::gfx::build_menu_sprites::build_menu_sprites(gfx, system, menus, o.strings)?;
-    crate::menu::fit_player_names::fit_player_names(menus, o.gfx)?;
+    crate::menu::fit_player_names::fit_player_names(o.gfx, data)?;
     // The two dwords: the music volumes, then the tables' copies.
     sound
         .menu
@@ -69,7 +70,7 @@ pub(super) fn set_up_front_end(o: crate::owners::Owners<'static>) -> Result<(), 
     if !best_times.state().loaded {
         default_best_scores::default_best_scores(
             crate::strings::append_string_by_id::StringOwners::of(o),
-            menus,
+            o.data,
             race,
             &saves.best_tables,
         )?;
@@ -80,6 +81,7 @@ pub(super) fn set_up_front_end(o: crate::owners::Owners<'static>) -> Result<(), 
             system,
             saves,
             &mut to_the_log,
+            data,
         )?;
         default_checkpoint_times::default_checkpoint_times(
             crate::strings::append_string_by_id::StringOwners::of(o),
@@ -88,10 +90,11 @@ pub(super) fn set_up_front_end(o: crate::owners::Owners<'static>) -> Result<(), 
             &saves.best_tables,
             system,
             &mut to_the_log,
+            data,
         )?;
         default_class_times::default_class_times(
             crate::strings::append_string_by_id::StringOwners::of(o),
-            menus,
+            o.data,
             race,
             &saves.best_tables,
         )?;
@@ -102,6 +105,7 @@ pub(super) fn set_up_front_end(o: crate::owners::Owners<'static>) -> Result<(), 
             &saves.best_tables,
             system,
             &mut to_the_log,
+            data,
         )?;
         default_stage_times_alt::default_stage_times_alt(
             crate::strings::append_string_by_id::StringOwners::of(o),
@@ -110,6 +114,7 @@ pub(super) fn set_up_front_end(o: crate::owners::Owners<'static>) -> Result<(), 
             &saves.best_tables,
             system,
             &mut to_the_log,
+            data,
         )?;
         best_times.state_mut().loaded = true;
     }
@@ -117,10 +122,10 @@ pub(super) fn set_up_front_end(o: crate::owners::Owners<'static>) -> Result<(), 
         for table in record_tables(system) {
             crate::records::default_stage_records::default_stage_records(
                 crate::strings::append_string_by_id::StringOwners::of(o),
-                menus,
                 &o.race.shared.random,
                 &mut system.records().stage_tables_mut(),
                 table,
+                data,
             )?;
         }
     }

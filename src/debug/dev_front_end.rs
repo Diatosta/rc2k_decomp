@@ -101,6 +101,7 @@ fn round_a_race(
     o: Owners<'static>,
     f: impl FnOnce() -> Result<(), Refused>,
 ) -> Result<(), Refused> {
+    let data = o.data;
     let race = o.race;
     let shared = &race.shared;
     // The game's own mode change, which the race's sound objects are made from (without them, a race
@@ -117,7 +118,7 @@ fn round_a_race(
     ];
     let kept = menus.map(|(word, _)| shared.state.word(word));
     // The player's HUD, keys and set-up, before the tab's own over them.
-    crate::race::single_rally::player_settings_in(o.menus, o.race)?;
+    crate::race::single_rally::player_settings_in(o.menus, o.race, data)?;
     for (word, v) in menus {
         shared.state.set_word(word, v);
     }

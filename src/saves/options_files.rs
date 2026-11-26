@@ -19,7 +19,7 @@ use std::path::Path;
 /// Puts the options into the game's stores, as reading the old file does.
 fn apply(o: Owners<'static>, options: &Options) -> Result<(), Refused> {
     options_state::apply(o, options)?;
-    rebuild_car_lists(o.menus)?;
+    rebuild_car_lists(&o.data.cars)?;
     o.menus.screens.loop_flags.write().options_loaded = true;
     Ok(())
 }

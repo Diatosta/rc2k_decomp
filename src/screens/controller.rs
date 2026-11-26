@@ -17,13 +17,15 @@ pub fn learn_axis(
     input: &Input,
     gfx: &'static crate::gfx::owner::Gfx,
 ) -> Result<(), Refused> {
+    let data = o.data;
     let menus = o.menus;
     let controls = &menus.screens.controls;
     let screens = &menus.screens;
     if controls.learning.get() != 1 {
         return Ok(());
     }
-    let Some(player) = crate::menu::player::player(menus, screens.event.read().current_player)
+    let Some(player) =
+        crate::game_data::player::player(&data.slots, screens.event.read().current_player)
     else {
         return Err(crate::errors::BadInput("no current player record").into());
     };
@@ -162,12 +164,13 @@ fn back_hold(input: &Input, down: bool, ticks: u32) -> BackHold {
 }
 
 /// What the controller page reads: refused before anything.
-pub(super) fn controller_page_refuses<'m>(
-    menus: &'m Menus,
+pub(super) fn controller_page_refuses<'a>(
+    menus: &Menus,
     input: &Input,
-) -> Result<crate::menu::standings::PlayerCell<'m>, Refused> {
+    data: &'a crate::game_data::owner::GameData,
+) -> Result<crate::game_data::players_store::PlayerCell<'a>, Refused> {
     let Some(player) =
-        crate::menu::player::player(menus, menus.screens.event.read().current_player)
+        crate::game_data::player::player(&data.slots, menus.screens.event.read().current_player)
     else {
         return Err(crate::errors::BadInput("no current player record").into());
     };
@@ -187,10 +190,11 @@ pub fn draw_controller_page(
     input: &Input,
     canvas: &mut dyn crate::text::draw_text::Canvas,
 ) -> Result<(), Refused> {
+    let data = o.data;
     let menus = o.menus;
     // The logic is in `rc2k_core::screens::controller_page::controller_page`.
     use rc2k_core::screens::controller_page::{Controller, Font, Work, controller_page};
-    let player = controller_page_refuses(menus, input)?;
+    let player = controller_page_refuses(menus, input, data)?;
     let p = player.get();
     let device = p.controller;
     use crate::screens::game_screen::HeldText;

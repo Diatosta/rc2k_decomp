@@ -120,14 +120,14 @@ pub fn commit(o: Owners<'static>, plan: Plan) -> Result<(), Refused> {
     }
     let time = now_packed();
     if let Some(setups) = &plan.state.setups {
-        let template = o.menus.service.template;
+        let template = o.data.service.template;
         for s in setups {
             let path = numbered_path_bytes(&template[..template.len() - 1], u32::from(s.slot))?;
             let file = kept::setup_file(time, &s.name, s.values);
             if !write_file_from(&path[..], &file)?.ok {
                 return Err(BadInput("a set-up file could not be written").into());
             }
-            crate::service::read_setup_slot::read_setup_slot(&o.menus.service, u32::from(s.slot))?;
+            crate::service::read_setup_slot::read_setup_slot(&o.data.service, u32::from(s.slot))?;
         }
     }
     if let Some(games) = &plan.state.games {

@@ -8,7 +8,7 @@ suspension stiffness, brake balance, steering sensitivity), and loading and savi
 
 ## State
 
-`Service` (`src/service/owner.rs`), a field of the menus' owner (`Menus::service`): the four
+`Service` (`src/service/owner.rs`), a field of the game data (`GameData::service`, `src/game_data/owner.rs`): the four
 set-up items' chosen and installed values and the saved set-ups. Accessors for the current
 player, the repair flags and the edit mode are in `src/service/state.rs`.
 

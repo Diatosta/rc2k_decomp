@@ -49,8 +49,8 @@ pub fn frame_callback(
     o: Owners<'static>,
     menu: crate::menu::menus_store::MenuId,
 ) -> Result<bool, Refused> {
-    let menus = o.menus;
-    let play = &menus.play;
+    let data = o.data;
+    let _menus = o.menus;
     let first = draw_locked(o.gfx, o.system, || {
         copy_picture(o.gfx, o.system)?;
         draw_menu(o, menu)?;
@@ -65,9 +65,9 @@ pub fn frame_callback(
     let second = draw_locked(o.gfx, o.system, || {
         run_listed(o, &o.menus.screens.flow.overlay_list)?;
         if notice::drawn_now(crate::strings::locale::notice_kind(o.strings), || {
-            play.cheats.read().notice_due
+            data.cheats.read().notice_due
         }) {
-            play.cheats.write().notice_due = 0u32;
+            data.cheats.write().notice_due = 0u32;
             crate::text::draw_string_by_id::draw_string_by_id_at(
                 crate::strings::append_string_by_id::StringOwners::of(o),
                 notice::STRING,

@@ -40,11 +40,12 @@ pub fn set_look(menus: &Menus, number: u32, look: Look, hidden: bool) -> Result<
 /// The wheel switch (item 8, either way) or the wheel's full rotation (item 9) of the axes list
 /// one step.
 pub fn step(o: crate::owners::Owners<'static>, up: bool) -> Result<(), Refused> {
+    let data = o.data;
     let menus = o.menus;
     let screens = &menus.screens;
     let item: u32 = screens.loop_flags.read().item;
     let current = screens.event.read().current_player;
-    let controller = crate::menu::player_settings::current(menus)?
+    let controller = crate::menu::player_settings::current(menus, data)?
         .get()
         .controller;
     crate::input::profiles::with_profile(o.input, current, controller, |profile| match item {
@@ -60,11 +61,12 @@ pub fn step(o: crate::owners::Owners<'static>, up: bool) -> Result<(), Refused> 
 /// The axis page's highlighted row one step: the axis picked (item 2, round the axes the
 /// controller has), or the axis's dead zone, sensitivity, range or invert (items 3 .. 6).
 pub(super) fn page_step(o: crate::owners::Owners<'static>, up: bool) -> Result<(), Refused> {
+    let data = o.data;
     let menus = o.menus;
     let screens = &menus.screens;
     let item: u32 = screens.loop_flags.read().item;
     let current = screens.event.read().current_player;
-    let controller = crate::menu::player_settings::current(menus)?
+    let controller = crate::menu::player_settings::current(menus, data)?
         .get()
         .controller;
     let axes = crate::input::profiles::controller_kind(o.input, controller)
@@ -86,9 +88,13 @@ pub(super) fn page_step(o: crate::owners::Owners<'static>, up: bool) -> Result<(
 
 /// Whether the H shifter is switched on in the current player's profile for the controller
 /// they have chosen (off with none chosen): the buttons page then lists the shifter's gears too.
-pub fn shifter_on(menus: &Menus, input: &crate::input::owner::Input) -> bool {
+pub fn shifter_on(
+    menus: &Menus,
+    input: &crate::input::owner::Input,
+    data: &crate::game_data::owner::GameData,
+) -> bool {
     let current = menus.screens.event.read().current_player;
-    let Ok(player) = crate::menu::player_settings::current(menus) else {
+    let Ok(player) = crate::menu::player_settings::current(menus, data) else {
         return false;
     };
     crate::input::profiles::with_profile(input, current, player.get().controller, |p| p.shifter)
@@ -98,9 +104,10 @@ pub fn shifter_on(menus: &Menus, input: &crate::input::owner::Input) -> bool {
 /// The controller page's shifter switch turned over, in the profile of the chosen controller
 /// (nothing with no controller chosen).
 pub fn toggle_shifter(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
+    let data = o.data;
     let menus = o.menus;
     let current = menus.screens.event.read().current_player;
-    let controller = crate::menu::player_settings::current(menus)?
+    let controller = crate::menu::player_settings::current(menus, data)?
         .get()
         .controller;
     crate::input::profiles::with_profile(o.input, current, controller, |p| {
@@ -112,9 +119,10 @@ pub fn toggle_shifter(o: crate::owners::Owners<'static>) -> Result<(), Refused> 
 /// The controller page's button pictures style one step, in the profile of the chosen controller
 /// (nothing with no controller chosen).
 pub fn step_icons(o: crate::owners::Owners<'static>, up: bool) -> Result<(), Refused> {
+    let data = o.data;
     let menus = o.menus;
     let current = menus.screens.event.read().current_player;
-    let controller = crate::menu::player_settings::current(menus)?
+    let controller = crate::menu::player_settings::current(menus, data)?
         .get()
         .controller;
     crate::input::profiles::with_profile(o.input, current, controller, |p| {
@@ -126,9 +134,10 @@ pub fn step_icons(o: crate::owners::Owners<'static>, up: bool) -> Result<(), Ref
 /// The controller page's engine vibration switch turned over, in the profile of the chosen
 /// controller (nothing with no controller chosen).
 pub fn toggle_engine_vibration(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
+    let data = o.data;
     let menus = o.menus;
     let current = menus.screens.event.read().current_player;
-    let controller = crate::menu::player_settings::current(menus)?
+    let controller = crate::menu::player_settings::current(menus, data)?
         .get()
         .controller;
     crate::input::profiles::with_profile(o.input, current, controller, |p| {
@@ -181,8 +190,9 @@ pub fn row_label(row: Row) -> u32 {
 
 /// The row at `slot` starts learning its control.
 pub(super) fn learn_row(o: crate::owners::Owners<'static>, slot: u8) {
+    let data = o.data;
     let controls = &o.menus.screens.controls;
-    if let Some(row) = row_at(controls, shifter_on(o.menus, o.input), slot as usize) {
+    if let Some(row) = row_at(controls, shifter_on(o.menus, o.input, data), slot as usize) {
         crate::menu::learn_bindings::learn_binding(
             controls,
             &o.system.session.picture_clock,

@@ -22,6 +22,7 @@ pub fn default_championship_times(
     system: &System,
     saves: &Saves,
     log: Log,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     let screens = &menus.screens;
     {
@@ -46,7 +47,7 @@ pub fn default_championship_times(
             &mut GameSource {
                 log,
                 so,
-                menus,
+                data,
                 race,
             },
             &records,

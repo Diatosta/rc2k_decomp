@@ -72,7 +72,7 @@ impl arcade::Arcade for Game<'_> {
             Var::Failed => return arcade.retry,
             Var::Stage => return arcade.stage,
             Var::Level => return arcade.level,
-            Var::Cheats => return menus.play.cheats.read().cheats,
+            Var::Cheats => return self.owners.data.cheats.read().cheats,
             Var::Answer => return menus.tables.pages.read().yes_no_answer,
             Var::Qualifies => return EventWord::TrialQualifies.get(&menus.screens.event),
             Var::Current => return EventWord::CurrentPlayer.get(&menus.screens.event),
@@ -93,7 +93,7 @@ impl arcade::Arcade for Game<'_> {
             Var::Failed => menus.play.arcade.write().retry = value,
             Var::Stage => menus.play.arcade.write().stage = value,
             Var::Level => menus.play.arcade.write().level = value,
-            Var::Cheats => menus.play.cheats.write().cheats = value,
+            Var::Cheats => self.owners.data.cheats.write().cheats = value,
             Var::Answer => menus.tables.pages.write().yes_no_answer = value,
             Var::Qualifies => EventWord::TrialQualifies.set(&menus.screens.event, value),
             Var::Current => EventWord::CurrentPlayer.set(&menus.screens.event, value),
@@ -122,13 +122,14 @@ impl arcade::Arcade for Game<'_> {
         use crate::menu as m;
         use crate::menu::arcade_steps as a;
         match s {
-            Step::ClearHudBits => m::clear_hud_bits::clear_hud_bits(menus)?,
+            Step::ClearHudBits => m::clear_hud_bits::clear_hud_bits(self.owners.data)?,
             Step::HideAllInGameOptions => {
                 m::hide_all_in_game_options::hide_all_in_game_options(menus)?;
             }
             Step::SecretCarList => {
-                self.cars =
-                    Some(m::cheat_car_list::cheat_car_list(menus).unwrap_or(CarList::Second));
+                self.cars = Some(
+                    m::cheat_car_list::cheat_car_list(self.owners.data).unwrap_or(CarList::Second),
+                );
             }
             Step::SelectCarLoop => {
                 let handed = self.cars;
@@ -145,15 +146,19 @@ impl arcade::Arcade for Game<'_> {
                     None => self.screen(ScreenId::SelectCar)?,
                 }
             }
-            Step::TakeShownCar => m::take_shown_car::take_shown_car(menus, self.cars)?,
+            Step::TakeShownCar => {
+                m::take_shown_car::take_shown_car(menus, self.cars, self.owners.data)?;
+            }
             Step::NextStageLoop => self.screen(ScreenId::ArcadeNextStage)?,
             Step::TakeStageBest => {
                 a::take_arcade_stage_best(play, self.owners.system, self.owners.race, tables)?;
             }
-            Step::RepairCar => crate::service::repair_parts::repair_car_in(menus)?,
+            Step::RepairCar => {
+                crate::service::repair_parts::repair_car_in(menus, self.owners.data)?;
+            }
             // The repair's result is not used: the race starts from 0.
             Step::Race => crate::race::single_rally_race::single_rally_race(self.owners, 0, 2)?,
-            Step::ScoreStage => a::score_arcade_stage(menus)?,
+            Step::ScoreStage => a::score_arcade_stage(menus, self.owners.data)?,
             Step::ResultsLoop => self.screen(ScreenId::ArcadeResults)?,
             Step::KeepStageBest => {
                 // The stage's record in the level's table.
@@ -162,17 +167,25 @@ impl arcade::Arcade for Game<'_> {
                     let level = stages.level_table(play.arcade.read().level)?;
                     level.row(&stages, play.arcade.read().stage)?
                 };
-                a::keep_arcade_stage_best(menus, self.owners.system, record)?;
+                a::keep_arcade_stage_best(menus, self.owners.system, record, self.owners.data)?;
             }
-            Step::CheckStageTime => a::check_arcade_stage_time(menus, self.owners.system, tables)?,
+            Step::CheckStageTime => {
+                a::check_arcade_stage_time(menus, self.owners.system, tables, self.owners.data)?;
+            }
             Step::ClearTimeMarks => a::clear_arcade_time_marks(play, self.owners.system, tables)?,
             Step::EnterStageTime => {
-                a::enter_arcade_stage_time(menus, self.owners.system, self.owners.race, tables)?;
+                a::enter_arcade_stage_time(
+                    menus,
+                    self.owners.system,
+                    self.owners.race,
+                    tables,
+                    self.owners.data,
+                )?;
             }
             Step::BestTimesLoop => self.screen(ScreenId::ArcadeBestTimes)?,
             Step::CheckLevelScore => a::check_arcade_level_score(menus, tables)?,
             Step::ClearScoreMarks => a::clear_arcade_score_marks(play, tables)?,
-            Step::EnterLevelScore => a::enter_arcade_level_score(menus, tables)?,
+            Step::EnterLevelScore => a::enter_arcade_level_score(menus, tables, self.owners.data)?,
             Step::BestScoresLoop => self.screen(ScreenId::ArcadeBestScores)?,
             Step::LevelEnd => {
                 m::arcade_level_end::arcade_level_end(menus, sound, &Entry::new(self.owners))?;
@@ -203,8 +216,9 @@ pub(super) fn arcade_event_with<'a>(
     o: crate::owners::Owners<'static>,
     answer: Option<crate::menu::launch::CarAnswer<'a>>,
 ) -> Result<(), Refused> {
+    let data = o.data;
     let menus = o.menus;
-    let player0 = crate::menu::standings::player(menus, 0);
+    let player0 = crate::menu::standings::player(&data.slots, 0);
     let mut game = Game {
         menus,
         owners: o,

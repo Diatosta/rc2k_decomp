@@ -709,7 +709,7 @@ fn hud_bits_of(race: &Race, car: usize) -> u32 {
 
 /// A player record's HUD pieces, by the same rule as `hud_bits_of`: its own word unless it is -1,
 /// then its on/off settings (the visual preferences page's).
-pub fn player_hud_bits(p: &crate::menu::player::Player) -> u32 {
+pub fn player_hud_bits(p: &crate::game_data::player::Player) -> u32 {
     if p.hud_bits != -1 {
         return p.hud_bits as u32;
     }
@@ -751,7 +751,7 @@ mod tests {
     /// A player record and the race's copy of it give the same HUD pieces, each setting its bit.
     #[test]
     fn a_players_hud_bits_follow_the_races_rule() {
-        let mut p = crate::menu::player::Player::from_file_bytes([0; 0x28c]);
+        let mut p = crate::game_data::player::Player::from_file_bytes([0; 0x28c]);
         p.hud_bits = -1;
         assert_eq!(player_hud_bits(&p), 0);
         p.rev_counter = 1;

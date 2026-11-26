@@ -5,7 +5,6 @@
 //! out; a missing word ends the entry.
 
 use crate::errors::BadInput;
-use crate::menu::owner::Menus;
 use crate::settings::read_text::read_text;
 use crate::strings::format_u32::format_u32;
 use crate::strings::owner::{DRIVERS, NAMES_LEN, POOL_ROOM};
@@ -50,11 +49,11 @@ pub fn read_driver_names(
 /// Puts the names into the pool, each driver's slot at its name, and the drivers' two numbers
 /// into their records. The key buffer is left as its last key, "name179".
 pub fn apply_driver_names(
-    menus: &Menus,
     strings: &crate::strings::owner::Strings,
     names: &DriverNames,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), BadInput> {
-    let cars = &menus.cars;
+    let cars = &data.cars;
     let last = format_u32(DRIVERS as u32 - 1, 0x13);
     strings
         .drivers

@@ -15,9 +15,11 @@ pub fn draw_player_rally_result(
     results: &Results,
     canvas: &mut dyn Canvas,
 ) -> Result<(), Refused> {
+    let data = o.data;
     let menus = o.menus;
-    let player = crate::menu::player_settings::current(menus)?.get();
-    let name = crate::screens::game_screen::player_name_of(crate::menu::player_name::name(menus)?);
+    let player = crate::menu::player_settings::current(menus, data)?.get();
+    let name =
+        crate::screens::game_screen::player_name_of(crate::menu::player_name::name(menus, data)?);
     (RALLY_STAGE_TIMES.records)(menus, system)?;
     let top_speed = player.figure;
     let speed = crate::strings::append_speed::append_speed(

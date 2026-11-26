@@ -153,6 +153,7 @@ pub fn start_link_invited(
 }
 
 fn run(o: crate::owners::Owners<'static>, mode: u32, how: How) -> Result<(), Refused> {
+    let data = o.data;
     let (net, race) = (o.net, o.race);
     let vars = &net.vars;
     use crate::menu::net_screens::*;
@@ -164,10 +165,10 @@ fn run(o: crate::owners::Owners<'static>, mode: u32, how: How) -> Result<(), Ref
     );
     net.lobby().vals_mut().mode = mode;
     let menus = o.menus;
-    take_player_settings::take_player_settings(race, &menus.play.slots);
+    take_player_settings::take_player_settings(race, &data.slots);
     // The first car took the first player's controls.
     o.input.race_players[0].store(0, std::sync::atomic::Ordering::Relaxed);
-    fill_own_player::fill_own_player(race, net, &menus.play.slots, &menus.options.snapshot())?;
+    fill_own_player::fill_own_player(race, net, &data.slots, &menus.options.snapshot())?;
     show_background::show_background(o)?;
     match link(o, how)? {
         Way::Message(n) => show_message::show_message(o, n)?,

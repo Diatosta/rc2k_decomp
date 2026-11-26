@@ -36,9 +36,10 @@ pub fn play_car_stream(
     menus: &Menus,
     sound: &crate::sound::owner::Sound,
     names: &crate::audio::names_store::SampleNames,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     // The logic is `rc2k_core::sound::set_up::car_stream`.
-    let car = shown_car(menus)?;
+    let car = shown_car(menus, data)?;
     let failed = std::cell::Cell::new(None);
     let s = rc2k_core::sound::set_up::car_stream(
         car_stream(&menus.lists, car)?,

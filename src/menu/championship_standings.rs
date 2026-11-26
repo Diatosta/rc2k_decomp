@@ -18,25 +18,29 @@ pub fn championship_standings(
     entry: &Entry,
     tables: &crate::saves::best_times::BestTables,
 ) -> Result<(), Refused> {
+    let data = entry.owners.data;
     use crate::menu::{sort_standings_b_by_figure as fig, sort_standings_b_by_points as pts};
     use rc2k_core::menu::results_pages::{Sort, class_pages_only, standings_sorts};
     crate::menu::standings_b_from_all::standings_b_from_all(
         crate::strings::append_string_by_id::StringOwners::of(entry.owners),
         menus,
         tables,
+        data,
     )?;
     let a8 = class_pages_only(menus.play.champ_view.read().event_mode);
     for sort in standings_sorts(a8) {
         match sort {
-            Sort::ByFigure => fig::sort_standings_b_by_figure(menus, tables)?,
+            Sort::ByFigure => fig::sort_standings_b_by_figure(menus, tables, data)?,
             Sort::ByScore => {
-                crate::menu::sort_standings_b_by_score::sort_standings_b_by_score(menus, tables)?;
+                crate::menu::sort_standings_b_by_score::sort_standings_b_by_score(
+                    menus, tables, data,
+                )?;
             }
-            Sort::ByPoints => pts::sort_standings_b_by_points(menus, tables)?,
+            Sort::ByPoints => pts::sort_standings_b_by_points(menus, tables, data)?,
         }
     }
     if !a8 {
-        number_all(&menus.screens, &menus.play, Which::B, tables)?;
+        number_all(&menus.screens, &data.slots, Which::B, tables)?;
     }
     menus.screens.state.write().menus.standings_shown = true;
     if a8 {

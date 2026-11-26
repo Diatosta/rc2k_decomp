@@ -41,7 +41,11 @@ pub fn picked(car: u32, count: u32) -> [u32; 4] {
 }
 
 /// Picks the carousel's four pictures around the car shown.
-pub fn pick_pictures(menus: &Menus, scene: &crate::scene::owner::Scene) -> Result<(), Refused> {
+pub fn pick_pictures(
+    menus: &Menus,
+    scene: &crate::scene::owner::Scene,
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), Refused> {
     let screens = &menus.screens;
     if screens.carousel.read().menu != 0xB {
         return Ok(());
@@ -51,7 +55,7 @@ pub fn pick_pictures(menus: &Menus, scene: &crate::scene::owner::Scene) -> Resul
         screens.carousel.read().count,
     );
     screens.carousel.write().pictures.wanted = entries;
-    update(menus, scene, entries)?;
+    update(menus, scene, entries, data)?;
     Ok(())
 }
 
@@ -80,6 +84,7 @@ pub fn draw_shown_car(
 
 /// Nothing on a page other than the first, else its six calls in order.
 pub fn run(o: crate::owners::Owners<'static>) -> Result<(), crate::errors::Refused> {
+    let data = o.data;
     let (scene, race, menus, system) = (o.scene, o.race, o.menus, o.system);
     if menus.screens.event.read().shown.car_page != 0 {
         return Ok(());
@@ -92,7 +97,7 @@ pub fn run(o: crate::owners::Owners<'static>) -> Result<(), crate::errors::Refus
         &scratch.polygon,
     );
     assign_kind_textures(scene)?;
-    pick_pictures(menus, scene)?;
+    pick_pictures(menus, scene, data)?;
     map_texture_places(scene);
     load_slot_textures(&race.frame, scene)?;
     scene.light_work_mut().draw_mode = 0;

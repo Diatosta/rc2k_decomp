@@ -7,7 +7,7 @@
 use crate::errors::Refused;
 use crate::menu::draw_lists_store::DRAW_LISTS;
 use crate::menu::fn_list::FnList;
-use crate::menu::owner::{Menus, Screens};
+use crate::menu::owner::Screens;
 use crate::menu::screen_items_store::slot;
 use crate::menu::screen_loop::{
     ActionCheck, Callee, Entry, Flow, Frames, Keys, List, Screen, ScreenFlag, ScreenVar, Step,
@@ -334,7 +334,7 @@ impl<const N: usize> PlayerPage<N> {
                 run: false,
             },
         ],
-        before: &[Step::DoMenus(redefine_keys_before::<N>)],
+        before: &[Step::Do(redefine_keys_before::<N>)],
         background: &[Step::Call(Callee::LoadBackground(|m| {
             of_player!(
                 m.texts,
@@ -440,8 +440,9 @@ fn details_each_frame<const N: usize>(entry: &Entry) -> Result<Flow, Refused> {
 }
 
 /// Copies player `N`'s twelve keys to the table the page edits and makes the player current.
-fn redefine_keys_before<const N: usize>(menus: &Menus) -> Result<(), Refused> {
-    let keys = menus.play.slots.records[N].get().keys;
+fn redefine_keys_before<const N: usize>(entry: &Entry) -> Result<(), Refused> {
+    let (menus, data) = (entry.menus, entry.owners.data);
+    let keys = data.slots.records[N].get().keys;
     menus.keys.tables_mut().redefined_keys[..keys.len()].copy_from_slice(&keys);
     menus.screens.event.write().current_player = N as u32;
     Ok(())

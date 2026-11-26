@@ -81,7 +81,7 @@ pub(super) fn load_game_options(o: Owners<'static>) -> Result<bool, Refused> {
             file: &o.system.work().files.buffer,
             set_loaded: &|loaded| menus.screens.loop_flags.write().options_loaded = loaded,
             apply: &mut |options| options_state::apply(o, options),
-            rebuild_car_lists: &mut || rebuild_car_lists(menus),
+            rebuild_car_lists: &mut || rebuild_car_lists(&o.data.cars),
         },
     )
 }

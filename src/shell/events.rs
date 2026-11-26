@@ -85,10 +85,11 @@ fn end_if_not_left() {
 
 /// SDL's events: the window's closing, and the keys the menus take.
 pub fn pump(o: crate::owners::Owners<'static>) {
+    let data = o.data;
     let (input, system) = (o.input, o.system);
     restore_if_asked();
     // Controllers plugged in or out: the players given the ones they chose.
-    crate::input::device_ids::after_listing(o.menus, input);
+    crate::input::device_ids::after_listing(input, data);
     crate::remote::poll(&o, &o.race.course);
     // The browser's gamepads copied into SDL's virtual ones (the page's API is not on this thread).
     #[cfg(web)]

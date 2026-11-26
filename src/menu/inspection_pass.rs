@@ -17,12 +17,13 @@ use crate::menu::screen_loop::{Entry, run_screen};
 use crate::menu::standings::*;
 
 pub(super) fn inspection_pass(menus: &Menus, entry: &Entry) -> Result<(), Refused> {
+    let data = entry.owners.data;
     let screens = &menus.screens;
     use rc2k_core::menu::passes;
-    let players = counted_players(&menus.screens, &menus.play)?;
+    let players = counted_players(&menus.screens, &data.slots)?;
     for &p in &players {
         if passes::takes_part(p.get().entry) {
-            crate::menu::driver_stats::car_table(menus, p)?;
+            crate::menu::driver_stats::car_table(p, data)?;
         }
     }
     menus.screens.event.write().event_goes_on = 1u32;
@@ -31,9 +32,9 @@ pub(super) fn inspection_pass(menus: &Menus, entry: &Entry) -> Result<(), Refuse
         if !passes::takes_part(p.get().entry) {
             continue;
         }
-        crate::menu::driver_stats::driver_stats(menus, screens)?;
-        crate::menu::inspection_verdict::inspection_verdict(menus)?;
-        crate::menu::inspection_faults::inspection_faults(menus)?;
+        crate::menu::driver_stats::driver_stats(screens, data)?;
+        crate::menu::inspection_verdict::inspection_verdict(menus, data)?;
+        crate::menu::inspection_faults::inspection_faults(menus, data)?;
         if !passes::is_out(p.get().entry) {
             continue;
         }

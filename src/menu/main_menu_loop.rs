@@ -13,7 +13,6 @@
 
 use crate::errors::Refused;
 use crate::menu::draw_lists_store::DRAW_LISTS;
-use crate::menu::owner::Menus;
 use crate::menu::screen_items_store::slot;
 use crate::menu::screen_loop::{
     ActionCheck, Asking, Callee, Entry, Flow, Frames, Keys, List, MenuSound, SceneVar, Screen,
@@ -21,7 +20,6 @@ use crate::menu::screen_loop::{
 };
 use crate::menu::update_blink::update_blink;
 use crate::program_log::log;
-use crate::system::owner::System;
 
 fn set_up_first(entry: &Entry) -> Result<(), Refused> {
     let menus = entry.menus;
@@ -49,10 +47,11 @@ fn set_up_first(entry: &Entry) -> Result<(), Refused> {
 }
 
 /// The loop has just set the set-up time to the frame clock.
-fn before_first_frame(menus: &Menus, system: &System) -> Result<(), Refused> {
+fn before_first_frame(entry: &Entry) -> Result<(), Refused> {
+    let (menus, system, data) = (entry.menus, entry.owners.system, entry.owners.data);
     let play = &menus.play;
     play.champ_view.write().key_clock.last_key_time = system.clocks().setup_time.get();
-    play.cheats.write().notice_due = 1u32;
+    data.cheats.write().notice_due = 1u32;
 
     Ok(())
 }
@@ -146,7 +145,7 @@ pub const SCREEN: Screen = Screen {
         ..Keys::DEFAULT
     },
     frames: Frames {
-        before_first_frame: &[Step::DoMenusSystem(before_first_frame)],
+        before_first_frame: &[Step::Do(before_first_frame)],
         before_frame: &[Step::Write(ScreenVar::NoticeDue, 1)],
         after_blink: &[Step::DoFlow(idle)],
         ..Frames::DEFAULT

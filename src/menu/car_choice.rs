@@ -2,9 +2,9 @@
 //! carousel's entries, and the carousel turned to the next or the previous car.
 
 use crate::errors::{BadInput, Refused};
+use crate::game_data::player::player;
 use crate::menu::lists_store::CarListParts;
 use crate::menu::owner::Menus;
-use crate::menu::player::player;
 
 const MOST_ENTRIES: u32 = 0x100;
 
@@ -12,16 +12,23 @@ const MOST_ENTRIES: u32 = 0x100;
 /// entry whose car (+0) is the current player's `car_number`, 0 when none is (the first
 /// entry is looked at before the end mark -1). Refuses a current player past four, no
 /// entries, or entries without their end within 0x100.
-pub fn find_player_car(menus: &Menus) -> Result<(), Refused> {
+pub fn find_player_car(
+    menus: &Menus,
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), Refused> {
     let current: u32 = menus.screens.event.read().current_player;
-    let car = player(menus, current)
+    let car = player(&data.slots, current)
         .ok_or(BadInput("a current player past the four"))?
         .get()
         .car_number;
     let Some(list) = menus.screens.carousel.list()? else {
         return Err(BadInput("no carousel entries").into());
     };
-    let entry = |n: u32| menus.lists.car_entry(CarListParts::of(menus), list, n);
+    let entry = |n: u32| {
+        menus
+            .lists
+            .car_entry(CarListParts::of(menus, data), list, n)
+    };
     if entry(0)? == u32::MAX {
         return Err(BadInput("no carousel entries").into());
     }
@@ -29,7 +36,7 @@ pub fn find_player_car(menus: &Menus) -> Result<(), Refused> {
     let mut cars = Vec::new();
     let mut n = 0;
     loop {
-        cars.push(crate::menu::cars_store::description(&menus.cars.table, entry(n)?)?.car);
+        cars.push(crate::game_data::cars_store::description(&data.cars.table, entry(n)?)?.car);
         if entry(n + 1)? == u32::MAX {
             break;
         }
@@ -51,7 +58,7 @@ pub fn find_player_car(menus: &Menus) -> Result<(), Refused> {
 /// `LoopFlags.leave_screen` 0.
 /// The carousel turned (`menu::next_choice_car` / `previous_choice_car`). The logic is in
 /// `rc2k_core::menu::cars::turn_carousel`.
-fn turn(menus: &Menus, on: bool) {
+fn turn(menus: &Menus, on: bool, data: &crate::game_data::owner::GameData) {
     use rc2k_core::menu::cars::{Carousel, turn_carousel};
     use rc2k_core::menu::navigation::Turn;
 
@@ -64,7 +71,7 @@ fn turn(menus: &Menus, on: bool) {
                 step: menus.screens.carousel.read().angle,
             },
             shown: menus.screens.event.read().shown.car,
-            last: menus.cars.table.read().last_car,
+            last: data.cars.table.read().last_car,
         },
         on,
     );
@@ -75,10 +82,10 @@ fn turn(menus: &Menus, on: bool) {
     menus.screens.loop_flags.write().leave_screen = false;
 }
 
-pub fn next_choice_car(menus: &Menus) {
-    turn(menus, true);
+pub fn next_choice_car(menus: &Menus, data: &crate::game_data::owner::GameData) {
+    turn(menus, true, data);
 }
 
-pub fn previous_choice_car(menus: &Menus) {
-    turn(menus, false);
+pub fn previous_choice_car(menus: &Menus, data: &crate::game_data::owner::GameData) {
+    turn(menus, false, data);
 }

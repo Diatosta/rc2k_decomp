@@ -93,10 +93,10 @@ enum PlainField {
 }
 
 impl PlainField {
-    fn get(self, menus: &Menus) -> u32 {
+    fn get(self, menus: &Menus, data: &crate::game_data::owner::GameData) -> u32 {
         let flow = menus.screens.flow.read();
         match self {
-            PlainField::Cheats => menus.play.cheats.read().cheats,
+            PlainField::Cheats => data.cheats.read().cheats,
             PlainField::Answer => menus.tables.pages.read().yes_no_answer,
             PlainField::CarListKind => flow.car_list_kind,
             PlainField::StartSection => flow.start_section,
@@ -114,9 +114,9 @@ impl PlainField {
         }
     }
 
-    fn set(self, menus: &Menus, value: u32) {
+    fn set(self, menus: &Menus, value: u32, data: &crate::game_data::owner::GameData) {
         match self {
-            PlainField::Cheats => menus.play.cheats.write().cheats = value,
+            PlainField::Cheats => data.cheats.write().cheats = value,
             PlainField::Answer => menus.tables.pages.write().yes_no_answer = value,
             PlainField::CarListKind => menus.screens.flow.write().car_list_kind = value,
             PlainField::StartSection => menus.screens.flow.write().start_section = value,
@@ -211,8 +211,10 @@ impl flow::Game for Game<'_> {
     fn get(&mut self, v: Var) -> u32 {
         match place(v) {
             Place::RaceResult(k) => self.owners.race.shared.state.data().result(k).result,
-            Place::Plain(field) => field.get(self.menus),
-            Place::Player(n, field) => *field.of(&mut player(self.menus, n).get()),
+            Place::Plain(field) => field.get(self.menus, self.owners.data),
+            Place::Player(n, field) => {
+                *field.of(&mut crate::menu::standings::player(&self.owners.data.slots, n).get())
+            }
             Place::Refused(why) => {
                 self.fault.ok::<()>(Err(BadInput(why)));
                 0
@@ -235,8 +237,9 @@ impl flow::Game for Game<'_> {
                     .result_mut(k)
                     .result = value;
             }
-            Place::Plain(field) => field.set(self.menus, value),
-            Place::Player(n, field) => player(self.menus, n).update(|q| *field.of(q) = value),
+            Place::Plain(field) => field.set(self.menus, value, self.owners.data),
+            Place::Player(n, field) => crate::menu::standings::player(&self.owners.data.slots, n)
+                .update(|q| *field.of(q) = value),
             Place::Refused(why) => {
                 self.fault.ok::<()>(Err(BadInput(why)));
             }
@@ -264,25 +267,32 @@ impl flow::Game for Game<'_> {
         use crate::menu as m;
         use flow::Call as C;
         match c {
-            C::BeginEvent => m::begin_event::begin_event(&menus.cars, &menus.play, &menus.screens)?,
-            C::ShuffleDrivers => {
-                m::shuffle_drivers::shuffle_drivers(menus, &self.owners.race.shared.random)?;
+            C::BeginEvent => {
+                m::begin_event::begin_event(self.owners.data, &menus.play, &menus.screens)?;
             }
-            C::ClearResultSlots => m::clear_result_slots::clear_result_slots(menus)?,
-            C::ResetDrivers => m::reset_drivers::reset_drivers(menus)?,
-            C::ResetDriverCondition => m::reset_driver_condition::reset_driver_condition(menus)?,
-            C::ClearHudBits => m::clear_hud_bits::clear_hud_bits(menus)?,
+            C::ShuffleDrivers => {
+                m::shuffle_drivers::shuffle_drivers(
+                    &self.owners.race.shared.random,
+                    self.owners.data,
+                )?;
+            }
+            C::ClearResultSlots => m::clear_result_slots::clear_result_slots(self.owners.data)?,
+            C::ResetDrivers => m::reset_drivers::reset_drivers(self.owners.data)?,
+            C::ResetDriverCondition => {
+                m::reset_driver_condition::reset_driver_condition(self.owners.data)?;
+            }
+            C::ClearHudBits => m::clear_hud_bits::clear_hud_bits(self.owners.data)?,
             C::TakePlayer1Units => {
-                m::take_player1_units::take_player1_units(menus, self.owners.strings)?;
+                m::take_player1_units::take_player1_units(self.owners.strings, self.owners.data)?;
             }
             C::HideAllInGameOptions => {
                 m::hide_all_in_game_options::hide_all_in_game_options(menus)?;
             }
             C::ClearEventState => m::clear_event_state::clear_event_state(menus)?,
-            C::ReadyPlayers => m::ready_players::ready_players(menus)?,
+            C::ReadyPlayers => m::ready_players::ready_players(menus, self.owners.data)?,
             C::ResetSingleEvent => {
                 m::reset_single_event::reset_single_event(
-                    &menus.cars,
+                    self.owners.data,
                     &menus.play,
                     &menus.screens,
                 )?;
@@ -307,26 +317,46 @@ impl flow::Game for Game<'_> {
                 crate::strings::append_string_by_id::StringOwners::of(entry.owners),
                 menus,
                 tables,
+                self.owners.data,
             )?,
             C::SortBByFigure => {
-                m::sort_standings_b_by_figure::sort_standings_b_by_figure(menus, tables)?;
+                m::sort_standings_b_by_figure::sort_standings_b_by_figure(
+                    menus,
+                    tables,
+                    self.owners.data,
+                )?;
             }
-            C::AwardStagePoints => m::award_stage_points::award_stage_points(menus, tables)?,
+            C::AwardStagePoints => {
+                m::award_stage_points::award_stage_points(menus, tables, self.owners.data)?;
+            }
             C::SortBByPoints => {
-                m::sort_standings_b_by_points::sort_standings_b_by_points(menus, tables)?;
+                m::sort_standings_b_by_points::sort_standings_b_by_points(
+                    menus,
+                    tables,
+                    self.owners.data,
+                )?;
             }
             C::ClassChampionshipPass => {
                 m::class_championship_pass::class_championship_pass(menus, entry, tables)?;
             }
             C::AwardOverallPoints => {
-                m::award_overall_points::award_overall_points(menus, tables)?;
+                m::award_overall_points::award_overall_points(menus, tables, self.owners.data)?;
             }
             C::ClearStandingsB => m::standings_steps::clear_standings(Which::B, tables)?,
             C::SortBByScore => {
-                m::sort_standings_b_by_score::sort_standings_b_by_score(menus, tables)?;
+                m::sort_standings_b_by_score::sort_standings_b_by_score(
+                    menus,
+                    tables,
+                    self.owners.data,
+                )?;
             }
             C::NumberAllB => {
-                m::standings_steps::number_all(&menus.screens, &menus.play, Which::B, tables)?;
+                m::standings_steps::number_all(
+                    &menus.screens,
+                    &self.owners.data.slots,
+                    Which::B,
+                    tables,
+                )?;
             }
             C::ShowChampionshipStandings => {
                 m::show_championship_standings::show_championship_standings(
@@ -344,17 +374,19 @@ impl flow::Game for Game<'_> {
                 self.owners.system,
                 self.owners.race,
                 tables,
+                self.owners.data,
             )?,
             C::StandingsAFromAll => m::standings_a_from_all::standings_a_from_all(
                 crate::strings::append_string_by_id::StringOwners::of(entry.owners),
-                &menus.cars,
+                &self.owners.data.cars,
                 &menus.screens,
-                &menus.play,
+                &self.owners.data.slots,
                 tables,
             )?,
             C::ClassRallyResultsPass => {
                 m::class_rally_results_pass::class_rally_results_pass(
                     &menus.screens,
+                    &self.owners.data.slots,
                     &menus.play,
                     &menus.tables.pages,
                     entry,
@@ -363,7 +395,12 @@ impl flow::Game for Game<'_> {
             }
             C::ClearStandingsA => m::standings_steps::clear_standings(Which::A, tables)?,
             C::NumberAllA => {
-                m::standings_steps::number_all(&menus.screens, &menus.play, Which::A, tables)?;
+                m::standings_steps::number_all(
+                    &menus.screens,
+                    &self.owners.data.slots,
+                    Which::A,
+                    tables,
+                )?;
             }
             C::ShowOverallRallyResults => {
                 m::show_overall_rally_results::show_overall_rally_results(
@@ -373,10 +410,11 @@ impl flow::Game for Game<'_> {
                 )?;
             }
             C::RunEventRaces => m::run_event_races::run_event_races(self.owners)?,
-            C::AddPlayerTimes => m::add_player_times::add_player_times(menus)?,
+            C::AddPlayerTimes => m::add_player_times::add_player_times(menus, self.owners.data)?,
             C::ClassStageResultsPass => {
                 m::class_stage_results_pass::class_stage_results_pass(
                     &menus.screens,
+                    &self.owners.data.slots,
                     &menus.play,
                     &menus.tables.pages,
                     entry,
@@ -390,12 +428,15 @@ impl flow::Game for Game<'_> {
                     tables,
                 )?;
             }
-            C::KeepRecordBest => m::keep_record_best::keep_record_best(menus, self.owners.system)?,
+            C::KeepRecordBest => {
+                m::keep_record_best::keep_record_best(menus, self.owners.system, self.owners.data)?;
+            }
             C::RecordEntriesPass => m::record_entries_pass::record_entries_pass(
                 menus,
                 self.owners.system,
                 self.owners.race,
                 tables,
+                self.owners.data,
             )?,
             C::BestTimesLoop => self.screen(ScreenId::BestTimes)?,
             C::InspectionPass => m::inspection_pass::inspection_pass(menus, entry)?,
@@ -421,17 +462,19 @@ impl flow::Game for Game<'_> {
                 m::in_game_options_items::hide_in_game_options(menus, players)?;
             }
             C::ResetPlayerTimes => {
-                m::reset_player_times::reset_player_times(&menus.screens, &menus.play)?;
+                m::reset_player_times::reset_player_times(&menus.screens, &self.owners.data.slots)?;
             }
             C::ReloadFrontEnd => m::reload_front_end::reload_front_end(self.owners)?,
-            C::RepairCar => crate::service::repair_parts::repair_car_in(menus)?,
+            C::RepairCar => crate::service::repair_parts::repair_car_in(menus, self.owners.data)?,
             C::CheatCarList => {
-                if let Some(list) = m::cheat_car_list::cheat_car_list(menus) {
+                if let Some(list) = m::cheat_car_list::cheat_car_list(self.owners.data) {
                     self.cars = Some(list);
                 }
             }
             C::SelectCarLoop => self.screen(ScreenId::SelectCar)?,
-            C::TakeShownCar => m::take_shown_car::take_shown_car(menus, self.cars)?,
+            C::TakeShownCar => {
+                m::take_shown_car::take_shown_car(menus, self.cars, self.owners.data)?;
+            }
             C::SelectStageLoop => self.screen(ScreenId::SelectStage)?,
             C::TimeTrialSelectStage => self.screen(ScreenId::TimeTrialSelectStage)?,
             C::TimeTrialService => m::time_trial_service::time_trial_service(menus, entry)?,
@@ -451,9 +494,16 @@ impl flow::Game for Game<'_> {
             C::SingleRallyOverallResults => {
                 self.screen(ScreenId::SingleRallyOverallResults)?;
             }
-            C::KeepStageBest => m::keep_stage_best::keep_stage_best(menus, self.owners.system)?,
+            C::KeepStageBest => {
+                m::keep_stage_best::keep_stage_best(menus, self.owners.system, self.owners.data)?;
+            }
             C::TimeTrialQualifies => {
-                m::time_trial_qualifies::time_trial_qualifies(menus, self.owners.system, tables)?;
+                m::time_trial_qualifies::time_trial_qualifies(
+                    menus,
+                    self.owners.system,
+                    tables,
+                    self.owners.data,
+                )?;
             }
             C::ClearTimeTrialMarks => {
                 m::clear_time_trial_marks::clear_time_trial_marks(
@@ -468,6 +518,7 @@ impl flow::Game for Game<'_> {
                     menus,
                     self.owners.system,
                     tables,
+                    self.owners.data,
                 )?;
             }
             C::TimeTrialBestTimesLoop => self.screen(ScreenId::TimeTrialBestTimes)?,
@@ -563,6 +614,7 @@ mod tests {
 
     #[test]
     fn the_cleared_figures_are_the_totals_before_the_stage_then_the_totals() {
+        let data = crate::test_support::own::data();
         let _lock = crate::test_support::test_lock();
         let menus = crate::test_support::own::menus();
         let figures = || -> Vec<(u32, u32)> {
@@ -576,7 +628,7 @@ mod tests {
         let kept = menus.play.results.read().players;
         for k in 0..8u32 {
             match place(Var::Cleared(k)) {
-                Place::Plain(field) => field.set(menus, 0x100 + k),
+                Place::Plain(field) => field.set(menus, 0x100 + k, data),
                 _ => panic!("cleared figure {k} is not a plain field"),
             }
         }

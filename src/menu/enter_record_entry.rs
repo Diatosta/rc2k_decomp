@@ -17,17 +17,18 @@ pub fn enter_record_entry(
     system: &System,
     race: &crate::race::owner::Race,
     tables: &crate::saves::best_times::BestTables,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     let event = current_event(&menus.screens, system, tables)?;
     let n: u32 = menus.screens.event.read().current_player;
-    if n >= 4 || player(menus, n).get().name_player().is_none() {
+    if n >= 4 || player(&data.slots, n).get().name_player().is_none() {
         return Err(BadInput("a current player past 3, missing or without a name").into());
     }
-    let p = player(menus, n);
+    let p = player(&data.slots, n);
     // The event's place in the table (`current_event`'s).
     let slot = event as u32;
-    let cheats = menus.play.cheats.read().cheats;
-    let sealed = crate::menu::sealed_player_time::sealed_player_time(menus, race, slot)?;
+    let cheats = data.cheats.read().cheats;
+    let sealed = crate::menu::sealed_player_time::sealed_player_time(menus, race, slot, data)?;
     // The logic is in `rc2k_core::saves::entries::BestTime::enter`, then `rank_entries`.
     use rc2k_core::menu::bests;
     let name_id = name_id_of(&p.get())?;
@@ -38,12 +39,12 @@ pub fn enter_record_entry(
         name_id,
         car: p.get().car_number,
         group: p.get().class,
-        name: name_of(&menus.play, &p.get())?,
+        name: name_of(&data.slots, &p.get())?,
         entered: Some(p.get().entry),
         seal: Some(bests::Seal { cheats, sealed }),
         line: None,
     };
     with_event(tables, event, |list| list[9].enter(&best))?;
-    crate::menu::rank_record_entry::rank_entries(&menus.play, event, tables)?;
+    crate::menu::rank_record_entry::rank_entries(&data.slots, event, tables)?;
     Ok(())
 }

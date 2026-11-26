@@ -654,16 +654,16 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
             on_cell(&o.saves.save_games.kept_b),
         ),
         listed!(
-            "owners.menus.service.set_ups.file",
-            on_buffer(&o.menus.service.set_ups.file),
+            "owners.data.service.set_ups.file",
+            on_buffer(&o.data.service.set_ups.file),
         ),
         listed!(
-            "owners.menus.service.set_ups.names",
-            on_buffer(&o.menus.service.set_ups.names),
+            "owners.data.service.set_ups.names",
+            on_buffer(&o.data.service.set_ups.names),
         ),
         listed!(
-            "owners.menus.service.set_ups.kept",
-            on_cell(&o.menus.service.set_ups.kept),
+            "owners.data.service.set_ups.kept",
+            on_cell(&o.data.service.set_ups.kept),
         ),
         listed!(
             "owners.saves.files.options_path",
@@ -674,8 +674,8 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
             on_buffer(&o.saves.files.savegame_template),
         ),
         listed!(
-            "owners.menus.service.template",
-            on_plain_fixed(&o.menus.service.template),
+            "owners.data.service.template",
+            on_plain_fixed(&o.data.service.template),
         ),
         listed!(
             "owners.race.replay.snapshot",

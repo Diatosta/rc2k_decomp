@@ -9,7 +9,7 @@ use crate::menu::standings::*;
 
 /// `e` the entry of table A, `p` the player's record, `index` the player's index.
 pub fn copy_standing_entry(
-    play: &crate::menu::owner::Play,
+    slots: &crate::game_data::players_store::PlayerSlots,
     e: usize,
     p: PlayerCell,
     index: u32,
@@ -24,7 +24,7 @@ pub fn copy_standing_entry(
         group: p.get().class,
         total: p.get().total,
         name_id,
-        name: name_of(play, &p.get())?,
+        name: name_of(slots, &p.get())?,
         nationality: p.get().nationality,
         car: p.get().car_number,
         entered: p.get().entry,

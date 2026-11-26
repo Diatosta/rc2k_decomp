@@ -36,8 +36,12 @@ fn current_record(menus: &Menus, system: &System) -> Result<RecordRef, BadInput>
     )
 }
 
-pub(super) fn keep_record_best(menus: &Menus, system: &System) -> Result<(), Refused> {
-    let players = counted_players(&menus.screens, &menus.play)?;
+pub(super) fn keep_record_best(
+    menus: &Menus,
+    system: &System,
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), Refused> {
+    let players = counted_players(&menus.screens, &data.slots)?;
     if any_unnamed(&players)? {
         return Err(BadInput("a player without a name").into());
     }
@@ -55,7 +59,7 @@ pub(super) fn keep_record_best(menus: &Menus, system: &System) -> Result<(), Ref
         if !bests::takes_record(p.figure, speed) {
             break;
         }
-        let (row, name) = as_holder(&menus.play, &p)?;
+        let (row, name) = as_holder(&data.slots, &p)?;
         record
             .record_mut(&mut system.records().stage_tables_mut())?
             .set_holder(Holder::Fastest, &row, &name);

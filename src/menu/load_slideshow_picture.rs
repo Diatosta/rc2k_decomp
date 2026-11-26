@@ -38,9 +38,10 @@ pub(super) fn load_slideshow_picture(
     menus: &'static Menus,
     way: u32,
     step: &mut dyn FnMut(Step<'_>) -> Result<bool, Refused>,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     use rc2k_core::menu::slides;
-    let car = slides::slideshow_car(shown_car(menus)?)?;
+    let car = slides::slideshow_car(shown_car(menus, data)?)?;
     let template = crate::menu::texts_store::text_at(
         &menus.texts,
         menus.lists.read().slideshow_templates[car as usize],
@@ -80,15 +81,25 @@ pub(super) fn load_slideshow_picture(
 
 /// With the game's own steps for what it calls.
 pub(super) fn load_slideshow_picture_in(o: Owners<'static>, way: u32) -> Result<(), Refused> {
-    load_slideshow_picture(o.menus, way, &mut |step| match step {
-        Step::Overlay(path, over) => {
-            load_picture_with_overlay_in(&MirroredPath::new(path), over, o.gfx, o.system, o.strings)
-        }
-        Step::Load(path) => load_picture_with(path, o.gfx, o.system).map(|_| false),
-        Step::Convert => convert_picture_now_in(o.gfx)
-            .map(|_| false)
-            .map_err(Into::into),
-    })
+    let data = o.data;
+    load_slideshow_picture(
+        o.menus,
+        way,
+        &mut |step| match step {
+            Step::Overlay(path, over) => load_picture_with_overlay_in(
+                &MirroredPath::new(path),
+                over,
+                o.gfx,
+                o.system,
+                o.strings,
+            ),
+            Step::Load(path) => load_picture_with(path, o.gfx, o.system).map(|_| false),
+            Step::Convert => convert_picture_now_in(o.gfx)
+                .map(|_| false)
+                .map_err(Into::into),
+        },
+        data,
+    )
 }
 
 /// A picture's path as a value, for the loader that may swap its ending: the swap is written

@@ -32,7 +32,13 @@ use crate::service::state::{ITEM_COUNT, current_player, marks_ended, repair_flag
 use crate::system::owner::System;
 
 /// A change page's editor (`confirm` its argument).
-type Editor = fn(&Menus, &System, &crate::input::owner::Input, bool) -> Result<(), Refused>;
+type Editor = fn(
+    &Menus,
+    &System,
+    &crate::input::owner::Input,
+    bool,
+    &crate::game_data::owner::GameData,
+) -> Result<(), Refused>;
 
 /// The slot the highlighted menu item stands for.
 pub fn highlighted_slot(pages: &MenuPages, loop_flags: &LoopFlags) -> u32 {
@@ -47,10 +53,11 @@ pub fn load_setup_slot(
     service: &Service,
     system: &System,
     input: &crate::input::owner::Input,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     let screens = &menus.screens;
     let slot = highlighted_slot(&menus.tables.pages, &menus.screens.loop_flags);
-    let Some(player) = current_player(menus) else {
+    let Some(player) = current_player(menus, data) else {
         return Err(BadInput("no current player object: the original writes through null").into());
     };
     if slot >= SLOT_COUNT {
@@ -95,7 +102,7 @@ pub fn load_setup_slot(
         };
         if change.change.chosen(service).get() != change.change.installed(service).get() {
             screens.loop_flags.write().item = change.item;
-            edit(menus, system, input, true)?;
+            edit(menus, system, input, true, data)?;
         }
     }
     screens.loop_flags.write().item = highlighted;

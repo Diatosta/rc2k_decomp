@@ -12,10 +12,11 @@ use crate::menu::screen_loop::{
 };
 
 fn set_up_first(entry: &Entry) -> Result<(), Refused> {
+    let data = entry.owners.data;
     let menus = entry.menus;
     crate::strings::units::set_units(
         entry.owners.strings,
-        menus.play.slots.records[0].get().metric_units,
+        data.slots.records[0].get().metric_units,
     );
     entry.set_view(-156, 39, 0x140);
     prepare_scene(&entry.owners);

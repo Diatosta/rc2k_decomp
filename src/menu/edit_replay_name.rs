@@ -43,6 +43,7 @@ pub(super) fn edit_replay_name(
     menus: &Menus,
     race: &'static Race,
     canvas: &mut dyn Canvas,
+    data: &'static crate::game_data::owner::GameData,
 ) -> Result<bool, Refused> {
     // Everything that could be refused, before the key is taken.
     let name = replay_name(menus, race)?;
@@ -61,7 +62,7 @@ pub(super) fn edit_replay_name(
             let measured =
                 measure_text_at(MEASURING_FONT, &name.bytes("a replay's name")?, len, canvas)?;
             if entry::too_wide(measured.width as i32) {
-                backspace_name(menus, name)?;
+                backspace_name(menus, name, data)?;
             }
         }
         Ok(())
@@ -73,22 +74,22 @@ pub(super) fn edit_replay_name(
     match entry::key(key) {
         Key::None => {}
         Key::Escape => {
-            restore_text(menus, name)?;
+            restore_text(menus, name, data)?;
             menus.screens.entry.write().typing = false;
             menus.tables.captions.write().left_by_key = true;
             return Ok(true);
         }
         Key::Enter => {
             if length(menus) == 0 {
-                restore_text(menus, name)?;
-                add_text_length(menus, name)?;
+                restore_text(menus, name, data)?;
+                add_text_length(menus, name, data)?;
             }
             menus.screens.entry.write().typing = false;
             end_name(menus, name)?;
             return Ok(false);
         }
-        Key::Clear => clear_text(menus, name)?,
-        Key::Backspace => backspace_name(menus, name)?,
+        Key::Clear => clear_text(menus, name, data)?,
+        Key::Backspace => backspace_name(menus, name, data)?,
         // Printable keys come as typed text, not as keys.
         Key::Other(_) => {}
     }

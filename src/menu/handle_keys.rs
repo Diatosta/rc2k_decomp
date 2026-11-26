@@ -26,6 +26,7 @@ use rc2k_core::menu::keys::Pressed;
 /// `elapsed` is the time since the screen's set-up; its low byte is replaced by the key for the
 /// yes / no screen.
 pub fn handle_keys(o: Owners<'static>, elapsed: u32) -> Result<Pressed, Refused> {
+    let data = o.data;
     use rc2k_core::menu::keys::{self, Action, Move};
     let menus = o.menus;
     let nothing = Pressed::Nothing;
@@ -50,7 +51,7 @@ pub fn handle_keys(o: Owners<'static>, elapsed: u32) -> Result<Pressed, Refused>
         menus,
         key_over_elapsed,
     )?;
-    let action = keys::action(key, || menus.play.cheats.read().cheats);
+    let action = keys::action(key, || data.cheats.read().cheats);
     match action {
         Action::Ignored => return Ok(nothing),
         Action::Escape => {

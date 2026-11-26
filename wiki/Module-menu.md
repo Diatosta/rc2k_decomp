@@ -10,11 +10,13 @@ module by number of files.
 
 ## State
 
-The owner is `Menus` (`src/menu/owner.rs`): the screens' variables, the players, the
-championship's standings, results, cheats, the car and stage lists. Its parts are the many
-`*_store.rs` files (`players_store.rs`, `champ_store.rs`, `results_store.rs`, `menus_store.rs`
-for the menus' item tables, `texts_store.rs` ...). The service area's state is a field of it
-(`Menus::service`).
+The owner is `Menus` (`src/menu/owner.rs`): the screens' variables, the championship's
+standings, results and the car and stage lists. Its parts are the many `*_store.rs` files
+(`champ_store.rs`, `results_store.rs`, `menus_store.rs` for the menus' item tables,
+`texts_store.rs` ...). The game's data the front end edits and the simulation reads (the cars and
+drivers, the four players and their names, the cheats, the service area's state) is not a menu
+screen: it lives in the `game_data` module (`src/game_data/owner.rs`, `GameData`), its own owner
+(`Owners::data`), which the menus take beside `Menus`.
 
 ## Main entry points
 

@@ -3,12 +3,13 @@
 //!
 //! Refuses a missing player, before anything.
 use crate::errors::Refused;
-use crate::menu::owner::{Play, Screens};
+use crate::game_data::players_store::PlayerSlots;
+use crate::menu::owner::Screens;
 use crate::menu::standings::*;
 
-pub fn reset_player_times(screens: &Screens, play: &Play) -> Result<(), Refused> {
+pub fn reset_player_times(screens: &Screens, slots: &PlayerSlots) -> Result<(), Refused> {
     for n in 0..4 {
-        player_in(play, n).update(rc2k_core::menu::player::Player::reset_times);
+        player(slots, n).update(rc2k_core::menu::player::Player::reset_times);
     }
     screens.event.write().event_goes_on = 0u32;
     Ok(())

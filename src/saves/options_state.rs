@@ -6,9 +6,9 @@
 //! model is read through.
 
 use crate::errors::{BadInput, Refused};
+use crate::game_data::player::Player;
 use crate::memory::plain_buffer::PlainBuffer;
 use crate::memory::session::{DwordLike, PlayerSlot};
-use crate::menu::player::Player;
 use crate::owners::Owners;
 use crate::records::stages_store::{RECORD_LEN, RecordTable};
 use rc2k_core::options::Options;
@@ -329,6 +329,7 @@ impl Field<'_> {
 /// The file's pieces after its head, in order, each a named field or a run of them.
 #[rustfmt::skip]
 fn pieces_of(o: Owners<'static>) -> [Field<'static>; 69] {
+    let data = o.data;
     let race = o.race;
     let net = o.net;
     let audio = o.audio;
@@ -338,14 +339,12 @@ fn pieces_of(o: Owners<'static>) -> [Field<'static>; 69] {
     let menus = o.menus;
 
     let work = &menus.options;
-    let numbers = &menus.cars.numbers;
+    let numbers = &data.cars.numbers;
     let names = |n: usize| Field::Bytes {
         len: 0x20,
-        get: Box::new(move || menus.play.slots.names.player_names.read()[0x20 * n..][..0x20].to_vec()),
+        get: Box::new(move || data.slots.names.player_names.read()[0x20 * n..][..0x20].to_vec()),
         set: Box::new(move |bytes| {
-            menus
-                .play
-                .slots
+            data.slots
                 .names
                 .player_names
                 .write_at(0x20 * n, bytes, "a player's name")
@@ -372,7 +371,7 @@ fn pieces_of(o: Owners<'static>) -> [Field<'static>; 69] {
         buffer_field(&net.setup().saved_connection),                     // the saved connection's GUID
         Field::Dword(&saves.save_games.kept_a),                         // a saved-games word kept in the file and read by no other code
         Field::Dword(&saves.save_games.kept_b),                         // a saved-games word kept in the file and read by no other code
-        Field::Dword(&o.menus.service.set_ups.kept),                              // a car set-ups word kept in the file and read by no other code
+        Field::Dword(&o.data.service.set_ups.kept),                              // a car set-ups word kept in the file and read by no other code
         Field::Bytes {                                          // the tyre change record holder's name
             len: 0x20,
             get: Box::new(|| race.shared.tyre_change().record_name.to_vec()),
@@ -386,10 +385,10 @@ fn pieces_of(o: Owners<'static>) -> [Field<'static>; 69] {
         Field::Value { get: Box::new(|| saves.files.options_kept.borrow()[1]), set: Box::new(|v| saves.files.options_kept.borrow_mut()[1] = v) },
         Field::Value { get: Box::new(|| saves.files.options_kept.borrow()[2]), set: Box::new(|v| saves.files.options_kept.borrow_mut()[2] = v) },
         Field::Value { get: Box::new(|| saves.files.options_kept.borrow()[3]), set: Box::new(|v| saves.files.options_kept.borrow_mut()[3] = v) },
-        Field::Player(&menus.play.slots.records[0]),                 // the four players' records
-        Field::Player(&menus.play.slots.records[1]),
-        Field::Player(&menus.play.slots.records[2]),
-        Field::Player(&menus.play.slots.records[3]),
+        Field::Player(&data.slots.records[0]),                 // the four players' records
+        Field::Player(&data.slots.records[1]),
+        Field::Player(&data.slots.records[2]),
+        Field::Player(&data.slots.records[3]),
         Field::Dword(&audio.levels.general_volume),           // the "general volume" slider
         Field::Value { get: Box::new(|| work.read().menu_music_volume), set: Box::new(|v| work.write().menu_music_volume = v) },                   // the "menu music" slider
         Field::Value { get: Box::new(|| work.read().race_music_level), set: Box::new(|v| work.write().race_music_level = v) },                  // the "race music" slider

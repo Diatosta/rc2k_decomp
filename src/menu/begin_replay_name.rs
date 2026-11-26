@@ -17,6 +17,7 @@ pub(super) fn begin_replay_name(
     menus: &'static Menus,
     race: &'static Race,
     log: bool,
+    data: &'static crate::game_data::owner::GameData,
 ) -> Result<(), BadInput> {
     let name = replay_name(menus, race)?;
     if log {
@@ -24,5 +25,5 @@ pub(super) fn begin_replay_name(
         crate::logfile::log_write::log_nul(c"getrepsaveslotname result=", false, 1);
         crate::logfile::log_write::log_at(name, true, 1);
     }
-    begin_logged(menus, name, log)
+    begin_logged(menus, name, log, data)
 }

@@ -5,8 +5,8 @@
 //! (`runs_from_map_overlays`).
 
 use crate::audio::names_store::NameList;
+use crate::game_data::cars_store::car_handle;
 use crate::memory::session::{GameThread, Run};
-use crate::menu::cars_store::car_handle;
 use crate::menu::texts_store::{MenuText, SpeechRow};
 pub use rc2k_core::menu::car_lists::CarList;
 use std::cell::{Ref, RefCell, RefMut};
@@ -16,16 +16,19 @@ use std::cell::{Ref, RefCell, RefMut};
 #[derive(Clone, Copy)]
 pub struct CarListParts<'a> {
     pub service: &'a crate::service::owner::Service,
-    pub cars: &'a crate::menu::owner::Cars,
+    pub cars: &'a crate::game_data::owner::Cars,
     pub carousel: &'a crate::menu::carousel_store::Carousel,
     pub lists: &'a MenuLists,
 }
 
 impl<'a> CarListParts<'a> {
-    pub fn of(menus: &'a crate::menu::owner::Menus) -> Self {
+    pub fn of(
+        menus: &'a crate::menu::owner::Menus,
+        data: &'a crate::game_data::owner::GameData,
+    ) -> Self {
         CarListParts {
-            service: &menus.service,
-            cars: &menus.cars,
+            service: &data.service,
+            cars: &data.cars,
             carousel: &menus.screens.carousel,
             lists: &menus.lists,
         }
@@ -589,8 +592,9 @@ impl MenuLists {
         &self,
         menus: &crate::menu::owner::Menus,
         slot: usize,
+        data: &crate::game_data::owner::GameData,
     ) -> Result<u32, crate::errors::BadInput> {
-        let segments = self.runs_from_map_overlays(CarListParts::of(menus));
+        let segments = self.runs_from_map_overlays(CarListParts::of(menus, data));
         crate::memory::session::read_runs(&runs_of(&segments), slot, "a map overlay")
     }
 
@@ -1057,6 +1061,7 @@ mod run_on_tests {
     /// game's checks let through.
     #[test]
     fn list_readers_run_on_as_the_old_read() {
+        let data = crate::test_support::own::data();
         let l = numbered();
         for n in 0..0x21 {
             assert_eq!(
@@ -1099,13 +1104,14 @@ mod run_on_tests {
         assert!(l.page_picture(4, 0).is_err());
         // Up to the first run that lives outside this record (the service's repair flags).
         let menus = crate::test_support::own::menus();
-        let room: usize = l.runs_from_map_overlays(CarListParts::of(menus))[..FIRST_MOVED_RUN]
+        let room: usize = l.runs_from_map_overlays(CarListParts::of(menus, data))
+            [..FIRST_MOVED_RUN]
             .iter()
             .map(Run::count)
             .sum();
         for n in 0..room {
             assert_eq!(
-                l.map_overlay(menus, n).ok(),
+                l.map_overlay(menus, n, data).ok(),
                 old(&l, Part::MapOverlays, n),
                 "map overlay {n}"
             );
@@ -1116,10 +1122,11 @@ mod run_on_tests {
     /// runs into what follows it, gaps included, to the end of the runs.
     #[test]
     fn car_lists_start_at_their_runs() {
+        let data = crate::test_support::own::data();
         let l = MenuLists::new();
         let menus = crate::test_support::own::menus();
-        let cars = &menus.cars.lists;
-        let segments = l.runs_from_map_overlays(CarListParts::of(menus));
+        let cars = &data.cars.lists;
+        let segments = l.runs_from_map_overlays(CarListParts::of(menus, data));
         let all = runs_of(&segments);
         let total: usize = all.iter().map(|r| r.count()).sum();
         let foreign = |at: usize| match &segments[at] {
@@ -1163,11 +1170,11 @@ mod run_on_tests {
             let left: usize = all[start..].iter().map(|r| r.count()).sum();
             assert!(left <= total && left > table_len);
             assert!(
-                l.car_entry(CarListParts::of(menus), list, (left - 1) as u32)
+                l.car_entry(CarListParts::of(menus, data), list, (left - 1) as u32)
                     .is_ok()
             );
             assert!(
-                l.car_entry(CarListParts::of(menus), list, left as u32)
+                l.car_entry(CarListParts::of(menus, data), list, left as u32)
                     .is_err()
             );
         }
@@ -1182,11 +1189,15 @@ mod run_on_tests {
         let left: usize = all[start..].iter().map(|r| r.count()).sum();
         assert!(left > 22);
         assert!(
-            l.car_entry(CarListParts::of(menus), CarList::Cheat, (left - 1) as u32)
-                .is_ok()
+            l.car_entry(
+                CarListParts::of(menus, data),
+                CarList::Cheat,
+                (left - 1) as u32
+            )
+            .is_ok()
         );
         assert!(
-            l.car_entry(CarListParts::of(menus), CarList::Cheat, left as u32)
+            l.car_entry(CarListParts::of(menus, data), CarList::Cheat, left as u32)
                 .is_err()
         );
     }

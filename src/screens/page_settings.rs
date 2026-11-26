@@ -9,9 +9,13 @@ use crate::screens::text_buffers_store::TextBuffers;
 /// Player `n` (1 to 4) becomes the current one
 /// and its 0x2C bytes of bindings into the page's copy (`keys.tables.controls`). Refuses a player
 /// without its record.
-pub fn pick_player(menus: &Menus, n: u32) -> Result<(), Refused> {
+pub fn pick_player(
+    menus: &Menus,
+    n: u32,
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), Refused> {
     // The logic is in `rc2k_core::screens::page_values` (`Player::picked`).
-    let (_, copy) = crate::menu::player::player(menus, n)
+    let (_, copy) = crate::game_data::player::player(&data.slots, n)
         .ok_or(BadInput("a player without its record"))?
         .get()
         .picked();

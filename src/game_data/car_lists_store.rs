@@ -3,9 +3,9 @@
 //! handles ended by -1. The saves and the menus write them; `MenuLists::car_entry` reads a list
 //! on past its end into the lists that follow, in the order of the fields.
 
+use crate::game_data::cars_store::listed_car_handle;
 pub use crate::memory::session::CarEntries;
 use crate::memory::session::{GameThread, Run};
-use crate::menu::cars_store::listed_car_handle;
 use std::cell::RefCell;
 
 /// A row of `N` car handles ended by -1, plain dwords behind one `RefCell` (the game's thread

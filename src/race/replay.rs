@@ -7,13 +7,10 @@
 
 use crate::errors::{BadInput, Refused};
 use crate::memory::plain_buffer::PlainBuffer;
-use crate::menu::owner::Menus;
 use crate::race::owner::Race;
 use crate::race::owner_replay::Replay;
 use crate::race::replay_work_store::ReplayWork;
 use crate::system::owner::System;
-#[cfg(test)]
-use crate::test_support::own::menus;
 
 /// The race record's seal key (the replay header's checksum, `race::seal_replay_header`;
 /// `race::seal_stage_time` turns the first car's time by it). It is what makes a stage time in the
@@ -68,8 +65,8 @@ impl Replays {
 /// put back after).
 pub(super) fn seal_replay_header(
     race: &Race,
-    menus: &Menus,
     strings: &crate::strings::owner::Strings,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     // Logic in `rc2k_core::race::replay::{seal_checksum, chained, SEAL_KEY}`.
     use rc2k_core::race::replay::{SEAL_KEY, SEAL_VERSION, chained, seal_checksum};
@@ -77,12 +74,12 @@ pub(super) fn seal_replay_header(
     let replay = &race.replay;
     let mut work = race.replay_work_mut();
     put_header(&mut work.sealed_header, VERSION_AT, &[SEAL_VERSION])?;
-    let name: [u8; 0x20] = menus.play.slots.names.player_names.read()[..0x20]
+    let name: [u8; 0x20] = data.slots.names.player_names.read()[..0x20]
         .try_into()
         .expect("0x20 bytes");
     let printable = crate::strings::copy_printable::printable(&name, 0x20)?;
     put_header(&mut work.sealed_header, PLAYER_NAME_AT, &printable)?;
-    copy_header_settings_of(race, menus, strings, &mut work)?;
+    copy_header_settings_of(race, data, strings, &mut work)?;
     let sealed_dwords = &mut work.sealed_header;
     let sum = seal_checksum(&sealed_dwords[1..]);
     sealed_dwords[0] = sum;
@@ -130,7 +127,7 @@ fn put_header(sealed: &mut [u32], at: usize, bytes: &[u8]) -> Result<(), BadInpu
 fn copy_header_settings(work: &mut ReplayWork) -> Result<(), BadInput> {
     copy_header_settings_of(
         crate::test_support::own::race(),
-        menus(),
+        crate::test_support::own::data(),
         crate::test_support::own::strings(),
         work,
     )
@@ -139,7 +136,7 @@ fn copy_header_settings(work: &mut ReplayWork) -> Result<(), BadInput> {
 /// `copy_header_settings` from the race's and the front end's variables.
 fn copy_header_settings_of(
     race: &Race,
-    menus: &Menus,
+    game: &crate::game_data::owner::GameData,
     strings: &crate::strings::owner::Strings,
     work: &mut ReplayWork,
 ) -> Result<(), BadInput> {
@@ -173,7 +170,7 @@ fn copy_header_settings_of(
         (1, 0x36, car.race_number),
         (1, 0x37, car.view),
         (4, 0x9, shared.replay_file().season_code),
-        (4, 0x2E, menus.play.cheats.read().cheats),
+        (4, 0x2E, game.cheats.read().cheats),
         (1, 0x40, shared.state.controls[0].gearing.get()),
         (1, 0x41, car.gear_ratio),
         (1, 0x42, car.tyre),
@@ -371,6 +368,7 @@ pub fn close_replay(race: &Race, system: &System) -> Result<(), Refused> {
 /// 0, creates `var\tmprpl` and writes the header. A failed open or write closes it
 /// (`race::close_replay`).
 pub fn open_replay(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), Refused> {
+    let data = o.data;
     let shared = &race.shared;
     let replay = &race.replay;
     // Logic in `rc2k_core::race::replay::{replays_on, room_for_replay}` and the header's and the
@@ -383,7 +381,7 @@ pub fn open_replay(race: &Race, o: crate::owners::Owners<'static>) -> Result<(),
     race.viewer_buffers_mut().extra_tape = true;
     race.viewer_buffers_mut().v2 = true;
     replay.staging_mut().clear_extra_tape();
-    let extension = crate::race::replay_v2_cars::cars_of_race(race, o.net, o.menus, o.saves);
+    let extension = crate::race::replay_v2_cars::cars_of_race(race, o.net, o.saves, data);
     {
         let mut v2 = replay.v2().lock();
         v2.tail = rc2k_core::race::replay_v2::Tail::new();
@@ -419,7 +417,7 @@ pub fn open_replay(race: &Race, o: crate::owners::Owners<'static>) -> Result<(),
             *to = from;
         }
     }
-    seal_replay_header(race, o.menus, o.strings)?;
+    seal_replay_header(race, o.strings, data)?;
     // The car header (0x400 bytes from the stage setting on through the sealed part, the patch
     // switches and the door: all the dwords of the stretch) copied into the file's header after its first 0x30 bytes.
     let stage: Vec<u8> = race
@@ -574,7 +572,12 @@ mod header_tests {
     fn old_copy() -> Result<(), BadInput> {
         for &(size, to, from, source) in &HEADER_MOVES {
             let bytes = match source {
-                Cheats => menus().play.cheats.read().cheats.to_le_bytes()[..size].to_vec(),
+                Cheats => crate::test_support::own::data()
+                    .cheats
+                    .read()
+                    .cheats
+                    .to_le_bytes()[..size]
+                    .to_vec(),
                 Header(skip) => race().shared.replays().header.read()[skip..skip + size].to_vec(),
                 Patch(n) => race().shared.work().patches[n].to_le_bytes()[..size].to_vec(),
                 Bytes(path, skip) => {
@@ -630,7 +633,7 @@ mod header_tests {
         let header = &shared.replays().header;
         let kept_words = words.map(|w| shared.state.word(w));
         let kept_cells = cells.map(DwordLike::get);
-        let kept_cheats = menus().play.cheats.read().cheats;
+        let kept_cheats = crate::test_support::own::data().cheats.read().cheats;
         let kept_locale = locale.get(8);
         let kept_header: Vec<u8> = (0..16).map(|i| header.get(i)).collect();
         let (kept_sealed, kept_door) = {
@@ -649,7 +652,7 @@ mod header_tests {
             for patch in &mut shared.work_mut().patches {
                 *patch = next(&mut state) as u32;
             }
-            menus().play.cheats.write().cheats = next(&mut state) as u32;
+            crate::test_support::own::data().cheats.write().cheats = next(&mut state) as u32;
             locale.set(8, next(&mut state) as u8);
             for i in 0..16 {
                 header.set(i, next(&mut state) as u8);
@@ -683,7 +686,7 @@ mod header_tests {
         }
         shared.replay_file_mut().season_code = kept_season;
         shared.work_mut().patches = kept_patches;
-        menus().play.cheats.write().cheats = kept_cheats;
+        crate::test_support::own::data().cheats.write().cheats = kept_cheats;
         locale.set(8, kept_locale);
         for (i, b) in kept_header.into_iter().enumerate() {
             header.set(i, b);

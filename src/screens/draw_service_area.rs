@@ -61,6 +61,7 @@ pub fn draw_service_area(
     race: &crate::race::owner::Race,
     canvas: &mut dyn Canvas,
 ) -> Result<bool, Refused> {
+    let data = o.data;
     let menus = o.menus;
     let screens = &menus.screens;
     race.shared.switches.borrow_mut().service_cleared = 0;
@@ -91,7 +92,7 @@ pub fn draw_service_area(
 
     draw_service_time(o, canvas)?;
 
-    let Some(player) = current_player(menus) else {
+    let Some(player) = current_player(menus, data) else {
         return Err(BadInput("no current player object: the original reads through null").into());
     };
     let car = player.get();
@@ -144,7 +145,7 @@ pub fn draw_service_area(
         }
     }
 
-    let setting = menus.service.setups[1]
+    let setting = data.service.setups[1]
         .chosen
         .get()
         .wrapping_add(SETTING_FIRST_STRING);
@@ -168,7 +169,7 @@ pub fn draw_service_area(
         draw_ride_height_marker::MARKER,
         draw_suspension_stiffness_marker::MARKER,
     ] {
-        draw_marker(menus, gfx, marker, player, canvas)?;
+        draw_marker(menus, gfx, marker, player, canvas, data)?;
     }
     draw_inspection_status(o, screens, canvas)
 }

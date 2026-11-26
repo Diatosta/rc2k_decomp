@@ -13,8 +13,8 @@
 //! its parts refuse, before the controller's item is switched.
 
 use crate::errors::{BadInput, Refused};
+use crate::game_data::player::Player;
 use crate::menu::captions_store;
-use crate::menu::player::Player;
 use crate::text::draw_text::Canvas;
 
 // ---- game data ----
@@ -55,9 +55,12 @@ pub fn draw_player_page(
     layout: Layout,
     canvas: &mut dyn Canvas,
 ) -> Result<(), Refused> {
+    let data = o.data;
     let menus = o.menus;
     let screens = &menus.screens;
-    let Some(cell) = crate::menu::player::player(menus, screens.event.read().current_player) else {
+    let Some(cell) =
+        crate::game_data::player::player(&data.slots, screens.event.read().current_player)
+    else {
         return Err(BadInput("a player past the four").into());
     };
     let player: Player = cell.get();
@@ -89,7 +92,7 @@ pub fn draw_player_page(
     let details = rc2k_core::screens::player_details::Details {
         controller_item: layout.controller_item,
         controllers: input.devices.controller_count.get() != 0,
-        name: crate::screens::game_screen::player_name_of(crate::menu::player_names::name_of(
+        name: crate::screens::game_screen::player_name_of(crate::game_data::player_names::name_of(
             &player,
         )?),
         typing: screens.entry.read().typing,

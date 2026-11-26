@@ -19,17 +19,18 @@ pub(super) fn enter_time_trial_best(
     menus: &Menus,
     system: &crate::system::owner::System,
     tables: &crate::saves::best_times::BestTables,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     use rc2k_core::menu::bests;
     let record = stage_record(menus, system)?;
     stage_times(menus, system, tables)?; // a stage the tables do not give: refused
-    let p = current_player(menus)?;
+    let p = current_player(menus, data)?;
     let name_id = name_id_of(&p.get())?;
     let slot = record
         .record(&system.records().stage_tables())?
         .event_slot();
-    let cheats = menus.play.cheats.read().cheats;
-    let sealed = crate::menu::sealed_player_time::sealed_player_time(menus, race, slot)?;
+    let cheats = data.cheats.read().cheats;
+    let sealed = crate::menu::sealed_player_time::sealed_player_time(menus, race, slot, data)?;
     // The logic is in `rc2k_core::saves::entries::BestTime::enter`, then `rank_time_trial_best`.
     use crate::menu::standings::name_of;
     let best = bests::NewBest {
@@ -39,11 +40,11 @@ pub(super) fn enter_time_trial_best(
         name_id,
         car: p.get().car_number,
         group: p.get().class,
-        name: name_of(&menus.play, &p.get())?,
+        name: name_of(&data.slots, &p.get())?,
         entered: None,
         seal: Some(bests::Seal { cheats, sealed }),
         line: Some(p.get().best_line),
     };
     with_stage_times(menus, system, tables, |list| list[9].enter(&best))?;
-    crate::menu::rank_time_trial_best::rank_time_trial_best(menus, system, tables)
+    crate::menu::rank_time_trial_best::rank_time_trial_best(menus, system, tables, data)
 }

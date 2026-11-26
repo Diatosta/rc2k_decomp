@@ -3,7 +3,6 @@
 
 use crate::errors::BadInput;
 use crate::memory::session::GameThread;
-use crate::menu::owner::Menus;
 use rc2k_core::screens::car_pages::CarDescription;
 use std::cell::{Ref, RefCell, RefMut};
 
@@ -431,10 +430,8 @@ pub fn set_description(
 }
 
 /// The table's entry for car `number` (refused past the 34).
-pub fn car_entry(menus: &Menus, number: u32) -> Result<u32, BadInput> {
-    menus
-        .cars
-        .table
+pub fn car_entry(table: &CarTable, number: u32) -> Result<u32, BadInput> {
+    table
         .read()
         .cars
         .get(number as usize)
@@ -487,18 +484,18 @@ mod tests {
     fn the_car_table_finds_its_descriptions() {
         for car in 0..34 {
             let found = description_table(
-                &crate::test_support::own::menus().cars.table,
-                car_entry(crate::test_support::own::menus(), car).unwrap(),
+                &crate::test_support::own::data().cars.table,
+                car_entry(&crate::test_support::own::data().cars.table, car).unwrap(),
             )
             .unwrap();
             assert!(
                 found
-                    .dword(&crate::test_support::own::menus().cars.table, 0)
+                    .dword(&crate::test_support::own::data().cars.table, 0)
                     .is_ok(),
                 "{car}"
             );
         }
-        let menu_cars = &crate::test_support::own::menus().cars;
+        let menu_cars = &crate::test_support::own::data().cars;
         assert_eq!(car_of(menu_cars.table.read().cars[33]), Ok(33));
         assert!(car_of(0x756568).is_err() && car_of(u32::MAX).is_err());
     }

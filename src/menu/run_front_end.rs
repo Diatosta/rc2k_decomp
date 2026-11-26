@@ -64,17 +64,17 @@ fn clear_screen_state(menus: &crate::menu::owner::Menus) {
 }
 
 pub fn run_front_end(o: Owners<'static>) -> Result<(), Refused> {
-    let menus = o.menus;
+    let data = o.data;
+    let _menus = o.menus;
     let audio = o.audio;
     let gfx = o.gfx;
     let fonts = &gfx.fonts;
-    let play = &menus.play;
     log("menu::run_front_end: runs");
     audio
         .levels
         .general_volume
         .set(audio.state.master_volume.get());
-    crate::menu::drop_missing_controllers::drop_missing_controllers(menus, o.input)?;
+    crate::menu::drop_missing_controllers::drop_missing_controllers(o.input, data)?;
     crate::gfx::build_fonts::build_fonts_in(gfx, o.system, o.strings)?;
     // What the start-up found wrong and mended (the options file's bad values): the screen and
     // the fonts are there now.
@@ -87,11 +87,11 @@ pub fn run_front_end(o: Owners<'static>) -> Result<(), Refused> {
     crate::logfile::log_write::log_nul(STARTING, true, 1);
     run_main_menu(o)?;
     crate::logfile::log_write::log_nul(FINISHED, true, 1);
-    crate::menu::store_player_names::store_player_names(menus, play, &mut |line| {
+    crate::menu::store_player_names::store_player_names(&data.slots, &mut |line| {
         crate::logfile::log_write::log_nul(line, true, 1);
     })?;
     crate::gfx::free_fonts::free_fonts(fonts)?;
-    crate::saves::list_car_numbers::list_car_numbers_in(menus)?;
+    crate::saves::list_car_numbers::list_car_numbers_in(&data.cars)?;
     log("menu::run_front_end: done");
     Ok(())
 }

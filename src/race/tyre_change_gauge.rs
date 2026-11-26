@@ -96,7 +96,7 @@ impl Io for GameIo {
         // second's for player 1.
         let from = 0x20 * (tyre.player != 0) as usize;
         for (n, byte) in tyre.record_name[..30].iter_mut().enumerate() {
-            *byte = self.o.menus.play.slots.names.player_names.get(from + n);
+            *byte = self.o.data.slots.names.player_names.get(from + n);
         }
     }
 }
