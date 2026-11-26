@@ -215,13 +215,13 @@ mod real {
         pub fn frame(&mut self) -> Option<Frame> {
             let mut stamp = 0;
             // SAFETY: the handle is open; the frame is SDL's until released below, and is
-            // only read (copied out) in between.
+            // only read (copied out) in between, but by SDL itself (its properties).
             unsafe {
                 let frame = SDL_AcquireCameraFrame(self.0, &raw mut stamp);
                 if frame.is_null() {
                     return None;
                 }
-                let converted = convert(&*frame, self.1);
+                let converted = convert(frame, self.1);
                 SDL_ReleaseCameraFrame(self.0, frame);
                 converted
             }
@@ -233,7 +233,24 @@ mod real {
     /// # Safety
     /// `surface` is a frame SDL holds for the caller: `pixels` points at a frame of its
     /// format, `pitch` and height (the planes after the first laid out as SDL lays them).
-    unsafe fn convert(surface: &SDL_Surface, facing_user: bool) -> Option<Frame> {
+    unsafe fn convert(surface: *mut SDL_Surface, facing_user: bool) -> Option<Frame> {
+        // The turn first, through the pointer: asking for a surface's properties makes them
+        // when it has none, writing the surface, which must not happen under a reference.
+        let degrees = if facing_user {
+            // SAFETY: the surface is live (the caller's promise); the properties id is SDL's,
+            // 0 when it has none.
+            unsafe {
+                SDL_GetFloatProperty(
+                    SDL_GetSurfaceProperties(surface),
+                    SDL_PROP_SURFACE_ROTATION_FLOAT,
+                    0.0,
+                )
+            }
+        } else {
+            0.0
+        };
+        // SAFETY: as above; nothing writes the surface from here on.
+        let surface = unsafe { &*surface };
         let (w, h) = (surface.w.max(0) as usize, surface.h.max(0) as usize);
         let pitch = surface.pitch.max(0) as usize;
         if surface.pixels.is_null() || w == 0 || h == 0 {
@@ -272,18 +289,8 @@ mod real {
         // turned: its picture was seen upside down while the back camera's was right, so the
         // back camera's frames are left as they have always been.
         let (mut w, mut h) = (w, h);
-        if facing_user {
-            // SAFETY: the surface is live; the properties id is SDL's, 0 when it has none.
-            let degrees = unsafe {
-                SDL_GetFloatProperty(
-                    SDL_GetSurfaceProperties(std::ptr::from_ref(surface).cast_mut()),
-                    SDL_PROP_SURFACE_ROTATION_FLOAT,
-                    0.0,
-                )
-            };
-            if degrees != 0.0 {
-                (rgba, w, h) = rotate_rgba(&rgba, w, h, degrees);
-            }
+        if facing_user && degrees != 0.0 {
+            (rgba, w, h) = rotate_rgba(&rgba, w, h, degrees);
         }
         Some(Frame {
             width: w,
