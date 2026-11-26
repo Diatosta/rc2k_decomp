@@ -13,13 +13,6 @@ use crate::race::owner::Race;
 use crate::race::render_row::selected;
 use rc2k_core::race::render_dialog::Part;
 
-/// The viewer's number of the key table's down, up, left and right arrows, and Enter.
-pub const KEY_UP: u8 = 0x66;
-pub const KEY_DOWN: u8 = 0x6B;
-pub const KEY_LEFT: u8 = 0x68;
-pub const KEY_RIGHT: u8 = 0x69;
-pub const KEY_ENTER: u8 = 0x1C;
-
 /// The lower row's buttons (the third row is as far below it as it is below the upper).
 pub const LOWER_ROW: std::ops::RangeInclusive<u32> = 13..=25;
 

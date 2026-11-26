@@ -4,14 +4,14 @@
 //! over) or the controller page is learning. Otherwise the menu sound and
 //! `loop_flags.leave_screen` are cleared and the key is taken (`input::take_key`), first through
 //! `menu::handle_yes_no`:
-//! - none or 0x38: `Pressed::Nothing`;
-//! - Escape (1): `loop_flags.leave_screen`, `draw_work.escape_pressed` and
+//! - none or the ignored key: `Pressed::Nothing`;
+//! - Escape: `loop_flags.leave_screen`, `draw_work.escape_pressed` and
 //!   `captions.left_by_key` set; `Pressed::Escape`;
-//! - Enter (0x1C): the Enter menu sound, the last-key time set to the clock, the Enter
+//! - Enter: the Enter menu sound, the last-key time set to the clock, the Enter
 //!   click played; `Pressed::Enter`;
-//! - any other: the last-key time set, then the four `move_highlight_*` (0x66, 0x6B, 0x69,
-//!   0x68), a screenshot (0x52), `loop_flags.toggle` flipped (0x20), 60 added to the service
-//!   time budget when bit 14 of the cheat bits is set (0x14); `Pressed::Nothing`.
+//! - any other: the last-key time set, then the four `move_highlight_*` (up, down, right,
+//!   left), a screenshot, `loop_flags.toggle` flipped (the D key), 60 added to the service
+//!   time budget when bit 14 of the cheat bits is set (the T key); `Pressed::Nothing`.
 //!
 //! Refuses, on a yes/no screen, a missing keyboard layout (before the key is taken).
 

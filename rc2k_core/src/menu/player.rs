@@ -2,6 +2,7 @@
 //! controller) and the state of the player's car (which car, damage, setup, wear). What is known
 //! of it; the rest are gaps.
 
+use crate::input::scan_codes;
 use crate::menu::event::HOUR;
 
 /// The players.
@@ -642,8 +643,6 @@ pub fn stepped(s: Setting, value: u32, up: bool) -> u32 {
 
 /// The keys a player drives with.
 pub const KEYS: usize = 12;
-/// Escape's scan code: the redefining ends unchanged.
-pub const KEY_ESCAPE: u8 = 1;
 
 /// The work copy with `key` put at `place`; false (nothing changed) if the key is reserved.
 /// A key the copy already has gets the place's old key (the two swap).
@@ -686,7 +685,7 @@ pub fn redefine(keys: [u8; KEYS], place: usize, key: u8, reserved: &[u8]) -> Red
     if key == 0 {
         return Redefined::Waiting;
     }
-    if key == KEY_ESCAPE {
+    if key == scan_codes::ESCAPE {
         return Redefined::Done {
             keys,
             placed: false,
@@ -816,7 +815,10 @@ mod tests {
     fn redefining() {
         let keys = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
         assert_eq!(redefine(keys, 0, 0, &[]), Redefined::Waiting);
-        assert_eq!(redefine(keys, 0, 0x3B, &[0x3B]), Redefined::Waiting);
+        assert_eq!(
+            redefine(keys, 0, scan_codes::F1, &[scan_codes::F1]),
+            Redefined::Waiting
+        );
         let Redefined::Done {
             keys: k,
             placed: true,

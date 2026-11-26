@@ -213,7 +213,12 @@ pub fn race_loop(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
                 || (views != 1 && pause_down(&race.shared, view_blocks[1])?)
                 || more_players_pause_down(race);
             let binding_pressed = pause_binding.pressed(binding_down);
-            if devices.keys_pressed.get(1) != 0 || binding_pressed {
+            if devices
+                .keys_pressed
+                .get(usize::from(rc2k_core::input::scan_codes::ESCAPE))
+                != 0
+                || binding_pressed
+            {
                 let answer = { crate::drive::quit_question::quit_question(race, o) }?;
                 if answer == 0 {
                     pause_binding.answered();

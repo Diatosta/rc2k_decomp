@@ -1,6 +1,6 @@
 //! The six edit pages of the service area: what the keys do while one of the setup values or the
-//! tyre or gear ratio choice is being edited. Key 0x68 steps the value down, 0x69 up, 0x1C
-//! confirms; every key also copies the clock into `last_key_time`.
+//! tyre or gear ratio choice is being edited. The left arrow steps the value down, the right
+//! arrow up, Enter confirms; every key also copies the clock into `last_key_time`.
 //!
 //! Steering sensitivity and brake balance change the car directly: confirming just leaves edit
 //! mode. The other four cost service time; confirming either clears the flag (ride height and
@@ -28,8 +28,6 @@ use crate::service::{
 };
 use crate::system::owner::System;
 use rc2k_core::menu::player::SetupField;
-
-const KEY_CONFIRM: u8 = 0x1C;
 
 /// A page whose value is changed in the car itself.
 #[derive(Clone, Copy)]
@@ -137,7 +135,9 @@ pub(super) fn simple_page(
 ) -> Result<(), Refused> {
     // Nothing may be written before it is known that nothing will be refused.
     player(menus, data)?;
-    if { key_and_step(menus, system, input, page.down, page.up, data) }? == KEY_CONFIRM {
+    if { key_and_step(menus, system, input, page.down, page.up, data) }?
+        == rc2k_core::input::scan_codes::ENTER
+    {
         leave_edit_mode(&menus.screens);
     }
     Ok(())
@@ -169,7 +169,10 @@ pub(super) fn change_page(
         None => None,
     };
 
-    if !confirm && key_and_step(menus, system, input, page.down, page.up, data)? != KEY_CONFIRM {
+    if !confirm
+        && key_and_step(menus, system, input, page.down, page.up, data)?
+            != rc2k_core::input::scan_codes::ENTER
+    {
         return update_repair_total(menus, data);
     }
 

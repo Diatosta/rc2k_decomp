@@ -2,12 +2,10 @@
 //!
 //! A control is learnt for up to 5 s; the first thing that moves from where the controller
 //! rested (`rc2k_core::input::profile::detect`) is the answer, and when the time runs out or
-//! space (0x39) cancels, the control stays as it was.
+//! space cancels, the control stays as it was.
 
 /// The time a control is learnt for, in ms.
 pub(crate) const LEARNING_MS: u32 = 5000;
-/// The key that cancels.
-pub const CANCEL_KEY: u8 = 0x39;
 /// The control set when the time runs out (none).
 pub const TIMED_OUT: u32 = u32::MAX;
 

@@ -16,7 +16,7 @@ use crate::errors::Refused;
 use crate::race::owner::Race;
 use rc2k_core::drive::race_ticks;
 
-/// Whether a key ends the pause: any of 1 .. 0x7F but 0x1D, 0x38, 0x0F, 0x3B .. 0x44, 0x57.
+/// Whether a key ends the pause: any of 1 .. 0x7F but the left Ctrl, the left Alt, Tab, F1 .. F10 and F11.
 fn any_ending_key(input: &crate::input::owner::Input) -> u32 {
     (1..0x80usize)
         .filter(|&k| race_ticks::ends_pause(k))

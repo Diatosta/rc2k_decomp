@@ -11,6 +11,7 @@ use crate::input::osk_draw::fill;
 use crate::owners::Owners;
 use crate::platform::pointer;
 use crate::text::draw_text::{GameCanvas, draw_text_at};
+use rc2k_core::input::scan_codes;
 use rc2k_core::race::render_dialog::{Quality, VideoEncoder};
 use rc2k_core::strings::own::id;
 use std::path::PathBuf;
@@ -371,7 +372,11 @@ fn watch(o: Owners<'static>, render: &Render, mut child: Child) -> Ended {
             clicked |= hit;
         }
         was_down = down;
-        if matches!(key, 0x01 | 0x1C | 0x60) || clicked {
+        if matches!(
+            key,
+            scan_codes::ESCAPE | scan_codes::ENTER | scan_codes::PAD_ENTER
+        ) || clicked
+        {
             return stop(&mut child);
         }
     }

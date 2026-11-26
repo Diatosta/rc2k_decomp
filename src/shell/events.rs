@@ -624,65 +624,101 @@ pub(crate) fn menu_action(
 /// 1 .. 0x58, and the key thread's own numbers for the extended keys it
 /// looks at (0x9C .. 0xDD become 0x60 .. 0x7A). 0: a key the game does not know.
 fn game_key(scancode: i32) -> u8 {
+    use rc2k_core::input::scan_codes as k;
     const LETTERS: [u8; 26] = [
-        0x1E, 0x30, 0x2E, 0x20, 0x12, 0x21, 0x22, 0x23, 0x17, 0x24, 0x25, 0x26, 0x32, 0x31, 0x18,
-        0x19, 0x10, 0x13, 0x1F, 0x14, 0x16, 0x2F, 0x11, 0x2D, 0x15, 0x2C,
+        k::A,
+        k::B,
+        k::C,
+        k::D,
+        k::E,
+        k::F,
+        k::G,
+        k::H,
+        k::I,
+        k::J,
+        k::K,
+        k::L,
+        k::M,
+        k::N,
+        k::O,
+        k::P,
+        k::Q,
+        k::R,
+        k::S,
+        k::T,
+        k::U,
+        k::V,
+        k::W,
+        k::X,
+        k::Y,
+        k::Z,
     ];
-    const KEYPAD: [u8; 10] = [0x4F, 0x50, 0x51, 0x4B, 0x4C, 0x4D, 0x47, 0x48, 0x49, 0x52];
+    const KEYPAD: [u8; 10] = [
+        k::PAD_1,
+        k::PAD_2,
+        k::PAD_3,
+        k::PAD_4,
+        k::PAD_5,
+        k::PAD_6,
+        k::PAD_7,
+        k::PAD_8,
+        k::PAD_9,
+        k::PAD_0,
+    ];
     match scancode {
         4..=29 => LETTERS[(scancode - 4) as usize],
-        30..=38 => (scancode - 30 + 2) as u8,    // 1 .. 9
-        39 => 0x0B,                              // 0
-        40 => 0x1C,                              // return
-        41 | 270 => 0x01,                        // escape, and a phone's back button
-        42 => 0x0E,                              // backspace
-        43 => 0x0F,                              // tab
-        44 => 0x39,                              // space
-        45 => 0x0C,                              // minus
-        46 => 0x0D,                              // equals
-        47 => 0x1A,                              // [
-        48 => 0x1B,                              // ]
-        49 | 50 => 0x2B,                         // backslash
-        51 => 0x27,                              // ;
-        52 => 0x28,                              // '
-        53 => 0x29,                              // `
-        54 => 0x33,                              // ,
-        55 => 0x34,                              // .
-        56 => 0x35,                              // /
-        57 => 0x3A,                              // caps lock
-        58..=67 => (scancode - 58 + 0x3B) as u8, // F1 .. F10
-        68 => 0x57,                              // F11
-        69 => 0x58,                              // F12
-        71 => 0x46,                              // scroll lock
-        73 => 0x6D,                              // insert
-        74 => 0x65,                              // home
-        75 => 0x67,                              // page up
-        76 => 0x6E,                              // delete
-        77 => 0x6A,                              // end
-        78 => 0x6C,                              // page down
-        79 => 0x69,                              // right
-        80 => 0x68,                              // left
-        81 => 0x6B,                              // down
-        82 => 0x66,                              // up
-        83 => 0x45,                              // num lock
-        84 => 0x62,                              // keypad /
-        85 => 0x37,                              // keypad *
-        86 => 0x4A,                              // keypad -
-        87 => 0x4E,                              // keypad +
-        88 => 0x60,                              // keypad enter
+        30..=38 => (scancode - 30 + i32::from(k::DIGIT_1)) as u8, // 1 .. 9
+        39 => k::DIGIT_0,
+        40 => k::ENTER,
+        41 | 270 => k::ESCAPE, // escape, and a phone's back button
+        42 => k::BACKSPACE,
+        43 => k::TAB,
+        44 => k::SPACE,
+        45 => k::MINUS,
+        46 => k::EQUALS,
+        47 => k::LEFT_BRACKET,
+        48 => k::RIGHT_BRACKET,
+        49 | 50 => k::BACKSLASH,
+        51 => k::SEMICOLON,
+        52 => k::APOSTROPHE,
+        53 => k::GRAVE,
+        54 => k::COMMA,
+        55 => k::PERIOD,
+        56 => k::SLASH,
+        57 => k::CAPS_LOCK,
+        58..=67 => (scancode - 58 + i32::from(k::F1)) as u8, // F1 .. F10
+        68 => k::F11,
+        69 => k::F12,
+        71 => k::SCROLL_LOCK,
+        73 => k::INSERT,
+        74 => k::HOME,
+        75 => k::PAGE_UP,
+        76 => k::DELETE,
+        77 => k::END,
+        78 => k::PAGE_DOWN,
+        79 => k::RIGHT,
+        80 => k::LEFT,
+        81 => k::DOWN,
+        82 => k::UP,
+        83 => k::NUM_LOCK,
+        84 => k::PAD_DIVIDE,
+        85 => k::PAD_MULTIPLY,
+        86 => k::PAD_MINUS,
+        87 => k::PAD_PLUS,
+        88 => k::PAD_ENTER,
         89..=97 => KEYPAD[(scancode - 89) as usize],
-        98 => 0x52,  // keypad 0
-        99 => 0x53,  // keypad .
-        100 => 0x56, // the key beside left shift
-        101 => 0x7A, // menu
-        224 => 0x1D, // left ctrl
-        225 => 0x2A, // left shift
-        226 => 0x38, // left alt
-        227 => 0x78, // left windows
-        228 => 0x61, // right ctrl
-        229 => 0x36, // right shift
-        230 => 0x64, // right alt (AltGr)
-        231 => 0x79, // right windows
+        98 => k::PAD_0,
+        99 => k::PAD_PERIOD,
+        100 => k::BESIDE_LEFT_SHIFT,
+        101 => k::MENU,
+        224 => k::LEFT_CTRL,
+        225 => k::LEFT_SHIFT,
+        226 => k::LEFT_ALT,
+        227 => k::LEFT_WINDOWS,
+        228 => k::RIGHT_CTRL,
+        229 => k::RIGHT_SHIFT,
+        230 => k::RIGHT_ALT,
+        231 => k::RIGHT_WINDOWS,
         _ => 0,
     }
 }
@@ -692,9 +728,9 @@ fn osk_asks(input: &crate::input::owner::Input, asks: crate::input::typed_text::
     use crate::input::typed_text::Asks;
     let key = match asks {
         Asks::Nothing => return,
-        Asks::Backspace => 0x0E,
-        Asks::Done => 0x1C,
-        Asks::Cancel => 0x01,
+        Asks::Backspace => rc2k_core::input::scan_codes::BACKSPACE,
+        Asks::Done => rc2k_core::input::scan_codes::ENTER,
+        Asks::Cancel => rc2k_core::input::scan_codes::ESCAPE,
     };
     if asks == Asks::Backspace {
         crate::input::typed_text::osk_erased();

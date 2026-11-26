@@ -4,11 +4,12 @@
 //! stays 0 (the developers' pages are the UI's tabs now).
 
 use core::sync::atomic::{AtomicU32, Ordering};
+use rc2k_core::input::scan_codes;
 
-/// The keys (scan codes in the key tables): Ctrl, F11, F12.
-const CONTROL_KEY: usize = 0x1D;
-const UI_KEY: usize = 0x57;
-const FREEZE_KEY: usize = 0x58;
+/// The keys, as indexes of the key tables: Ctrl, F11, F12.
+const CONTROL_KEY: usize = scan_codes::LEFT_CTRL as usize;
+const UI_KEY: usize = scan_codes::F11 as usize;
+const FREEZE_KEY: usize = scan_codes::F12 as usize;
 
 /// 1 while the race is frozen.
 static FROZEN: AtomicU32 = AtomicU32::new(0);

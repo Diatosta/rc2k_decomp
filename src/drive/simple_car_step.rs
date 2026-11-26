@@ -32,7 +32,11 @@ pub fn simple_car_step(
     let distance = roam_distance(
         race.car_blocks().cars[0].throttle,
         race.car_blocks().cars[0].brake,
-        input.devices.keys_now.get(0x1D) != 0, // Devices.keys_now
+        input
+            .devices
+            .keys_now
+            .get(usize::from(rc2k_core::input::scan_codes::LEFT_CTRL))
+            != 0,
     );
     let [x, _, z, _] = {
         crate::math::rotate_point_about_y::rotate_point_about_y(

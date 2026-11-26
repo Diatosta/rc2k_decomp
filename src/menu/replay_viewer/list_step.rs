@@ -1,7 +1,7 @@
-//! The highlight of the viewer's list moved by a key: 0x66 and 0x6B back and on, 0x68 and 0x69
-//! the other way.
-//! With a table of neighbours (4 bytes an item: 0x66's, 0x6B's, 0x68's, 0x69's) the item's
-//! entry, unless negative; without one 0x66 and 0x6B go round the list and 0x68 and 0x69 do
+//! The highlight of the viewer's list moved by a key: up and down back and on, left and
+//! right the other way.
+//! With a table of neighbours (4 bytes an item: up's, down's, left's, right's) the item's
+//! entry, unless negative; without one up and down go round the list and left and right do
 //! nothing. The item goes into the item table.
 //!
 //! Another key does not move it.

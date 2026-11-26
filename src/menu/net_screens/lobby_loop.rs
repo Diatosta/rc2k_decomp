@@ -13,6 +13,7 @@ use crate::net::owner::Net;
 use crate::net::player_sync::{all_states, sync};
 use crate::net::store::NetShared;
 use crate::owners::Owners;
+use rc2k_core::input::scan_codes;
 use rc2k_core::net::players::State;
 use rc2k_core::net::screens;
 
@@ -113,24 +114,27 @@ pub(super) fn lobby_loop(o: Owners<'static>) -> Result<u32, Refused> {
             let ready = net.vars.own.state().is_ready();
             let replay_kept = net.lobby().vals().replay_kept == 1;
             let choice = list_state.read().choice;
-            if !ready && (key == 0x66 || key == 0x6B) {
+            if !ready && (key == scan_codes::UP || key == scan_codes::DOWN) {
                 // Up and down change between the bottom row and the one above it.
-                let to = screens::other_row_item(choice, key == 0x66);
+                let to = screens::other_row_item(choice, key == scan_codes::UP);
                 if to != choice {
                     list_state.write().choice = to;
                     moved = true;
                 }
-            } else if !ready && (key == 0x69 || key == 0x68) && choice >= screens::UPPER_ROW_FIRST {
+            } else if !ready
+                && (key == scan_codes::RIGHT || key == scan_codes::LEFT)
+                && choice >= screens::UPPER_ROW_FIRST
+            {
                 // Within the upper row.
                 let to = screens::upper_row_step(
                     choice,
-                    key == 0x68,
+                    key == scan_codes::LEFT,
                     replay_kept,
                     net.vars.own.state().is_host(),
                 );
                 list_state.write().choice = to;
                 moved = true;
-            } else if !ready && key == 0x69 {
+            } else if !ready && key == scan_codes::RIGHT {
                 step_item(list_state, net, &net.vars, u32::MAX);
                 if net.lobby().vals().after_race == 1 && (list_state.read().choice as i32) < 1 {
                     list_state.write().choice = 1;
@@ -139,18 +143,18 @@ pub(super) fn lobby_loop(o: Owners<'static>) -> Result<u32, Refused> {
                     list_state.write().choice = 0;
                 }
                 moved = true;
-            } else if !ready && key == 0x68 {
+            } else if !ready && key == scan_codes::LEFT {
                 step_item(list_state, net, &net.vars, 1);
                 if list_state.read().choice > 3 {
                     list_state.write().choice = 3;
                 }
                 moved = true;
-            } else if ready && (key == 0x69 || key == 0x68) {
+            } else if ready && (key == scan_codes::RIGHT || key == scan_codes::LEFT) {
                 // While ready the highlight moves only between the chat and the ready button,
                 // which takes the ready back.
-                list_state.write().choice = if key == 0x69 { 0 } else { 3 };
+                list_state.write().choice = if key == scan_codes::RIGHT { 0 } else { 3 };
                 moved = true;
-            } else if key == 0x1C {
+            } else if key == scan_codes::ENTER {
                 match list_state.read().choice {
                     0 => {
                         let state = net.vars.own.state();
@@ -218,11 +222,11 @@ pub(super) fn lobby_loop(o: Owners<'static>) -> Result<u32, Refused> {
                     }
                     _ => {}
                 }
-            } else if key == 0x0F {
+            } else if key == scan_codes::TAB {
                 let show_gaps = net.lobby().vals().show_gaps ^ 1;
                 net.lobby().vals_mut().show_gaps = show_gaps;
                 moved = true;
-            } else if key == 1 {
+            } else if key == scan_codes::ESCAPE {
                 list_state.write().choice = u32::MAX;
                 return Ok(list_state.read().choice);
             } else {

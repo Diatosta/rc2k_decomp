@@ -3,6 +3,7 @@
 //! moves, and what a value or a time is shown as.
 
 use crate::Invalid;
+use crate::input::scan_codes;
 
 /// Whether the blink is in its lit half: bit 3 of the time since the highlight moved clear.
 pub fn blink_lit(frame_clock: u32, move_clock: u32) -> bool {
@@ -112,13 +113,13 @@ pub fn sessions_title(sessions: u32) -> u32 {
 /// How a list's highlight moves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListKey {
-    /// 0x66.
+    /// The up arrow.
     Up,
-    /// 0x6B.
+    /// The down arrow.
     Down,
-    /// 0x1C.
+    /// Enter.
     Enter,
-    /// 1.
+    /// Escape.
     Escape,
     Other,
 }
@@ -126,10 +127,10 @@ pub enum ListKey {
 impl ListKey {
     pub fn of(key: u8) -> ListKey {
         match key {
-            0x66 => ListKey::Up,
-            0x6B => ListKey::Down,
-            0x1C => ListKey::Enter,
-            1 => ListKey::Escape,
+            scan_codes::UP => ListKey::Up,
+            scan_codes::DOWN => ListKey::Down,
+            scan_codes::ENTER => ListKey::Enter,
+            scan_codes::ESCAPE => ListKey::Escape,
             _ => ListKey::Other,
         }
     }
@@ -488,7 +489,7 @@ mod tests {
         assert_eq!(listed(3, 4, 7), None);
         assert_eq!(sessions_title(0), 0x152);
         assert_eq!(sessions_title(2), 0x150);
-        assert_eq!(ListKey::of(0x6B), ListKey::Down);
+        assert_eq!(ListKey::of(scan_codes::DOWN), ListKey::Down);
         assert_eq!(up(0, 0), (0, 0));
         assert_eq!(up(5, 5), (4, 4));
         assert_eq!(up(5, 2), (4, 2));

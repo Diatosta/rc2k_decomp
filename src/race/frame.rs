@@ -4,6 +4,7 @@
 use crate::errors::Refused;
 use crate::physics::car_store::Car;
 use crate::race::owner::Race;
+use rc2k_core::input::scan_codes;
 
 /// Carry when every player is out (`stop_state` not 0): the chosen car's with `session` 1, else
 /// each of the `players` players'. Refused, before anything: a chosen car past 7 or more than 8
@@ -76,24 +77,40 @@ pub(super) fn load_view_car(
 // The race keys, by PC scan code (set 1) in `keys_pressed`: F1 .. F5 (0x3B ..), F6 .. F12 for the
 // view block's option bits, or the number row standing in for them. A modifier held in `keys_now`
 // picks the player they act on (`player` below): Ctrl the second, Alt the third, Shift the fourth.
-const LEFT_CTRL_KEY: usize = 0x1D;
-const NEXT_VIEW_KEY: usize = 0x3B;
-const SPLIT_KEY: usize = 0x3C;
-const DOWN_KEY: usize = 0x3D;
-const UP_KEY: usize = 0x3E;
-const SHARED_KEY: usize = 0x3F;
+const NEXT_VIEW_KEY: usize = scan_codes::F1 as usize;
+const SPLIT_KEY: usize = scan_codes::F2 as usize;
+const DOWN_KEY: usize = scan_codes::F3 as usize;
+const UP_KEY: usize = scan_codes::F4 as usize;
+const SHARED_KEY: usize = scan_codes::F5 as usize;
 /// The keys that flip a bit of the view block's `option_bits` (`rc2k_core::race::keys::BIT_KEYS` by
 /// place): their key bytes, in the order tested.
-pub const BIT_KEYS: [usize; 7] = [0x58, 0x42, 0x41, 0x44, 0x43, 0x40, 0x57];
+pub const BIT_KEYS: [usize; 7] = [
+    scan_codes::F12 as usize,
+    scan_codes::F8 as usize,
+    scan_codes::F7 as usize,
+    scan_codes::F10 as usize,
+    scan_codes::F9 as usize,
+    scan_codes::F6 as usize,
+    scan_codes::F11 as usize,
+];
 fn pressed(devices: &crate::input::store::Devices, key: usize) -> bool {
     devices.keys_pressed.get(key) != 0
 }
 
 /// The modifiers that pick a race key's player (`rc2k_core::race::keys::key_player`), either
 /// side, by key code.
-const CTRL_KEYS: [usize; 2] = [LEFT_CTRL_KEY, 0x61];
-const ALT_KEYS: [usize; 2] = [0x38, 0x64]; // right Alt is AltGr
-const SHIFT_KEYS: [usize; 2] = [0x2A, 0x36];
+const CTRL_KEYS: [usize; 2] = [
+    scan_codes::LEFT_CTRL as usize,
+    scan_codes::RIGHT_CTRL as usize,
+];
+const ALT_KEYS: [usize; 2] = [
+    scan_codes::LEFT_ALT as usize,
+    scan_codes::RIGHT_ALT as usize,
+];
+const SHIFT_KEYS: [usize; 2] = [
+    scan_codes::LEFT_SHIFT as usize,
+    scan_codes::RIGHT_SHIFT as usize,
+];
 
 /// Player `player`'s car block, which the race keys change: the first two by their views (as the
 /// original's Ctrl chose the second view), the third and fourth by their own cars; none for a

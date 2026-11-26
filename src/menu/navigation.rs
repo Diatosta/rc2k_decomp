@@ -13,8 +13,8 @@ use crate::errors::Refused;
 use crate::menu::item_at::item_at;
 use crate::owners::Owners;
 
-/// The four moves. Which is up and which is down is a reading: the keys are 0x66 and 0x6B.
-/// Left and right are keys 0x68 and 0x69, the ones that step a value down and up in the
+/// The four moves. Which is up and which is down is a reading: the keys are the up and down arrows.
+/// Left and right are the left and right arrows, the ones that step a value down and up in the
 /// service area.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {

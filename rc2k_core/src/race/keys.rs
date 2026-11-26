@@ -4,6 +4,7 @@ use crate::hud::pieces::{
     CAR_INFO, DRIVER_INFO, MAP_AREA, MESSAGE_DISPLAY, PACE_NOTES, PROGRESS_BAR, REAR_MIRROR,
     REV_COUNTER,
 };
+use crate::input::scan_codes;
 
 /// A race key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,10 +76,14 @@ pub const COUNTED_VIEWS: u32 = 7;
 /// F10, minus for F11 and equals for F12; none for any other key. A browser keeps most F keys for
 /// itself, the number row it leaves to the page.
 pub fn number_row_for(f_key: usize) -> Option<usize> {
+    const F1: usize = scan_codes::F1 as usize;
+    const F10: usize = scan_codes::F10 as usize;
+    const F11: usize = scan_codes::F11 as usize;
+    const F12: usize = scan_codes::F12 as usize;
     match f_key {
-        0x3B..=0x44 => Some(f_key - 0x3B + 0x02),
-        0x57 => Some(0x0C),
-        0x58 => Some(0x0D),
+        F1..=F10 => Some(f_key - F1 + scan_codes::DIGIT_1 as usize),
+        F11 => Some(scan_codes::MINUS as usize),
+        F12 => Some(scan_codes::EQUALS as usize),
         _ => None,
     }
 }
@@ -103,11 +108,23 @@ mod tests {
 
     #[test]
     fn the_number_row_stands_in_for_the_f_keys() {
-        assert_eq!(number_row_for(0x3B), Some(0x02));
-        assert_eq!(number_row_for(0x44), Some(0x0B));
-        assert_eq!(number_row_for(0x57), Some(0x0C));
-        assert_eq!(number_row_for(0x58), Some(0x0D));
-        assert_eq!(number_row_for(0x1C), None);
+        assert_eq!(
+            number_row_for(scan_codes::F1 as usize),
+            Some(scan_codes::DIGIT_1 as usize)
+        );
+        assert_eq!(
+            number_row_for(scan_codes::F10 as usize),
+            Some(scan_codes::DIGIT_0 as usize)
+        );
+        assert_eq!(
+            number_row_for(scan_codes::F11 as usize),
+            Some(scan_codes::MINUS as usize)
+        );
+        assert_eq!(
+            number_row_for(scan_codes::F12 as usize),
+            Some(scan_codes::EQUALS as usize)
+        );
+        assert_eq!(number_row_for(scan_codes::ENTER as usize), None);
     }
 
     #[test]

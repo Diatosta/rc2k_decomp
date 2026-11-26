@@ -6,7 +6,7 @@
 use crate::errors::Refused;
 use crate::language::compile_lexicon::compile_lexicon;
 
-/// `plus_key` is the numpad plus key's state (key 0x4E of the input devices' key states).
+/// `plus_key` is the numpad plus key's state (the key's entry in the input devices' key states).
 pub fn maybe_compile_lexicon(
     plus_key: u8,
     strings: &crate::strings::owner::Strings,

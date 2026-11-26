@@ -12,6 +12,7 @@ use crate::input::osk_draw::fill;
 use crate::owners::Owners;
 use crate::platform::pointer;
 use crate::text::draw_text::{GameCanvas, draw_text_at};
+use rc2k_core::input::scan_codes;
 use rc2k_core::race::render_dialog::{Dialog, Key, Outcome, Part, Row, Settings};
 use rc2k_core::strings::own::id;
 
@@ -73,22 +74,14 @@ const MARGIN: i32 = 20;
 /// The font's own top offset puts its letters a little below the y they are given.
 const TEXT_UP: i32 = 12;
 
-const KEY_ENTER: u8 = 0x1C;
-const KEY_PAD_ENTER: u8 = 0x60;
-const KEY_ESCAPE: u8 = 0x01;
-const KEY_UP: u8 = 0x66;
-const KEY_DOWN: u8 = 0x6B;
-const KEY_LEFT: u8 = 0x68;
-const KEY_RIGHT: u8 = 0x69;
-
 fn key_of(code: u8) -> Option<Key> {
     match code {
-        KEY_UP => Some(Key::Up),
-        KEY_DOWN => Some(Key::Down),
-        KEY_LEFT => Some(Key::Left),
-        KEY_RIGHT => Some(Key::Right),
-        KEY_ENTER | KEY_PAD_ENTER => Some(Key::Enter),
-        KEY_ESCAPE => Some(Key::Escape),
+        scan_codes::UP => Some(Key::Up),
+        scan_codes::DOWN => Some(Key::Down),
+        scan_codes::LEFT => Some(Key::Left),
+        scan_codes::RIGHT => Some(Key::Right),
+        scan_codes::ENTER | scan_codes::PAD_ENTER => Some(Key::Enter),
+        scan_codes::ESCAPE => Some(Key::Escape),
         _ => None,
     }
 }

@@ -11,11 +11,11 @@
 //! with `menu::replay_viewer::frame`): the clocks, a key (`menu::list_take_key`); the game quitting ends
 //! it; keys held after a play (`wait_key_release`, until `Devices.keys_down` and
 //! `Devices.keys_down` are up) do nothing; Escape twice in a row ends it. Playing (`viewer_stopped`
-//! 0): a frame on (`race::step_viewed_replay`); its end or any key stops. Stopped: key 0x52 (Numpad
-//! 0) a screenshot (`gfx::take_screenshot`, with screenshots on); while a camera is edited 0x68,
-//! 0x69, Escape, Enter are actions 0x1E, 0x1F, 0x20, 0x21; else the arrows move the highlight
-//! (`menu::replay_viewer::list_step`), Enter does the item's action (its byte 1), 0x3B and 0x3C actions 6 and
-//! 0x22, the developer's keys (`ViewerAndKinds.viewer_panel.untyped_tail[0]`) '?', '@', 'A', 'B'
+//! 0): a frame on (`race::step_viewed_replay`); its end or any key stops. Stopped: the screenshot key
+//! (Numpad 0) a screenshot (`gfx::take_screenshot`, with screenshots on); while a camera is edited left,
+//! right, Escape, Enter are actions 0x1E, 0x1F, 0x20, 0x21; else the arrows move the highlight
+//! (`menu::replay_viewer::list_step`), Enter does the item's action (its byte 1), F1 and F2 actions 6 and
+//! 0x22, the developer's keys (`ViewerAndKinds.viewer_panel.untyped_tail[0]`) F5, F6, F7, F8
 //! 0x26, 0x27, 0x28, 0x25, and with editing (`viewer_editing`) the keys of `KEYS`. After an action
 //! or a move the items are marked again and a highlight that cannot be chosen
 //! (`menu::replay_viewer::list_item_unusable`) moved on the way it went, else back, else to item 6 (or 0x13 when
@@ -29,7 +29,7 @@
 //!
 //! Takes the mode.
 //!
-//! Key 0x26 is in `KEYS` twice (0x1D, then 0x14 never reached; a slip kept as is).
+//! The L key is in `KEYS` twice (0x1D, then 0x14 never reached; a slip kept as is).
 
 pub(crate) mod action;
 pub(crate) mod choose_save_slot;
@@ -57,42 +57,47 @@ use crate::race::owner::Race;
 use crate::race::viewer::LAST_RACE;
 use crate::race::viewer_list_store::ViewerList;
 use crate::race::viewer_state_store::ReplayViewBlock;
+use rc2k_core::input::scan_codes;
 
-/// (key, action) with editing on, in order (0x26 twice: the first wins).
+/// (key, action) with editing on, in order (the L key twice: the first wins).
 pub const KEYS: [(u8, u32); 30] = [
-    (0x39, 6),
-    (0x64, 0x1A),
-    (0x35, 0x23),
-    (0x2C, 0x13),
-    (0x2D, 0x11),
-    (0x2E, 0x1B),
-    (0x2F, 0x12),
-    (0x1E, 2),
-    (0x30, 0xA),
-    (0x24, 0x24),
-    (0x25, 0x1C),
-    (0x26, 0x1D),
-    (0x18, 0xE),
-    (0x19, 0x18),
-    (0x31, 0xF),
-    (0x32, 0x10),
-    (0x26, 0x14),
-    (0x1F, 0x16),
-    (0x0C, 5),
-    (0x0D, 7),
-    (0x33, 4),
-    (0x34, 8),
-    (0x1A, 2),
-    (0x1B, 0xA),
-    (0x6D, 0x12),
-    (0x6E, 0x11),
-    (0x65, 0),
-    (0x6A, 0xC),
-    (0x67, 9),
-    (0x6C, 3),
+    (scan_codes::SPACE, 6),
+    (scan_codes::RIGHT_ALT, 0x1A),
+    (scan_codes::SLASH, 0x23),
+    (scan_codes::Z, 0x13),
+    (scan_codes::X, 0x11),
+    (scan_codes::C, 0x1B),
+    (scan_codes::V, 0x12),
+    (scan_codes::A, 2),
+    (scan_codes::B, 0xA),
+    (scan_codes::J, 0x24),
+    (scan_codes::K, 0x1C),
+    (scan_codes::L, 0x1D),
+    (scan_codes::O, 0xE),
+    (scan_codes::P, 0x18),
+    (scan_codes::N, 0xF),
+    (scan_codes::M, 0x10),
+    (scan_codes::L, 0x14),
+    (scan_codes::S, 0x16),
+    (scan_codes::MINUS, 5),
+    (scan_codes::EQUALS, 7),
+    (scan_codes::COMMA, 4),
+    (scan_codes::PERIOD, 8),
+    (scan_codes::LEFT_BRACKET, 2),
+    (scan_codes::RIGHT_BRACKET, 0xA),
+    (scan_codes::INSERT, 0x12),
+    (scan_codes::DELETE, 0x11),
+    (scan_codes::HOME, 0),
+    (scan_codes::END, 0xC),
+    (scan_codes::PAGE_UP, 9),
+    (scan_codes::PAGE_DOWN, 3),
 ];
-const DEVELOPER: [(u8, u32); 4] = [(b'?', 0x26), (b'@', 0x27), (b'A', 0x28), (b'B', 0x25)];
-const MOVES: [u8; 4] = [0x66, 0x6B, 0x68, 0x69];
+const DEVELOPER: [(u8, u32); 4] = [
+    (scan_codes::F5, 0x26),
+    (scan_codes::F6, 0x27),
+    (scan_codes::F7, 0x28),
+    (scan_codes::F8, 0x25),
+];
 
 /// What the viewer is started for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -322,12 +327,14 @@ fn view(race: &'static Race, o: Owners<'static>, start: Start) -> Result<Viewed,
             return Ok(Viewed::Left);
         }
         if replay.replay_view().wait_key_release.get() == 1 {
-            if devices.keys_down.get(1) == 0 && devices.keys_down.get(0x1C) == 0 {
+            if devices.keys_down.get(usize::from(scan_codes::ESCAPE)) == 0
+                && devices.keys_down.get(usize::from(scan_codes::ENTER)) == 0
+            {
                 replay.replay_view().wait_key_release.set(0);
             }
             key = 0;
         }
-        if key == 1 {
+        if key == scan_codes::ESCAPE {
             replay.replay_view().wait_key_release.set(1);
             replay
                 .replay_view()
@@ -395,51 +402,49 @@ fn stopped_key(
     key: u8,
 ) -> Result<Next, Refused> {
     let list_state = &o.menus.list;
-    if o.gfx.shots.on.get() != 0 && key == 0x52 {
+    if o.gfx.shots.on.get() != 0 && key == rc2k_core::input::frame::SCREENSHOT_KEY {
         crate::gfx::take_screenshot::take_screenshot(o.gfx, o.system)?;
     }
     if race.viewer_buffers().camera_edit != 0 {
         return Ok(match key {
-            0x68 => Next::Action(0x1E),
-            0x69 => Next::Action(0x1F),
-            1 => Next::Action(0x20),
-            0x1C => Next::Action(0x21),
+            scan_codes::LEFT => Next::Action(0x1E),
+            scan_codes::RIGHT => Next::Action(0x1F),
+            scan_codes::ESCAPE => Next::Action(0x20),
+            scan_codes::ENTER => Next::Action(0x21),
             _ => Next::Sound,
         });
     }
     // The "render to video" row under the buttons: the down arrow from the lower row reaches
     // it, up leaves it, Enter renders; left and right lead to the camera buttons of the third
     // and fourth part beside it (items 0x1A and 0x1B), when the layout has them, and back.
-    use crate::menu::replay_viewer::render_row::{
-        BESIDE_RENDER, KEY_DOWN, KEY_ENTER, KEY_LEFT, KEY_RIGHT, KEY_UP,
-    };
+    use crate::menu::replay_viewer::render_row::BESIDE_RENDER;
     let render_here = crate::menu::replay_viewer::render_row::OFFERED
         && race.shared.replay_file().index.block_count != 0;
     let beside = |key: u8| {
-        let item = BESIDE_RENDER[usize::from(key == KEY_RIGHT)];
+        let item = BESIDE_RENDER[usize::from(key == scan_codes::RIGHT)];
         let first = list.item(item).first.get();
         (!rc2k_core::menu::list_menu::unusable(first)).then_some(item)
     };
     if crate::race::render_row::selected(race) {
         return Ok(match key {
-            KEY_UP => {
+            scan_codes::UP => {
                 crate::race::render_row::select(race, false);
                 Next::Mark
             }
-            KEY_LEFT | KEY_RIGHT => match beside(key) {
+            scan_codes::LEFT | scan_codes::RIGHT => match beside(key) {
                 Some(item) => {
                     crate::race::render_row::select(race, false);
                     list_state.write().choice = item;
                     Next::Mark
                 }
                 // Nothing beside it: left leaves it as up does, right does nothing.
-                None if key == KEY_LEFT => {
+                None if key == scan_codes::LEFT => {
                     crate::race::render_row::select(race, false);
                     Next::Mark
                 }
                 None => Next::Sound,
             },
-            KEY_ENTER => {
+            scan_codes::ENTER => {
                 crate::race::render_row::select(race, false);
                 crate::menu::replay_viewer::render_row::render(race, o)?;
                 Next::Mark
@@ -450,8 +455,8 @@ fn stopped_key(
     // From a camera button beside the render button, the way towards it.
     let choice = list_state.read().choice;
     if render_here
-        && ((choice == BESIDE_RENDER[0] && key == KEY_RIGHT)
-            || (choice == BESIDE_RENDER[1] && key == KEY_LEFT))
+        && ((choice == BESIDE_RENDER[0] && key == scan_codes::RIGHT)
+            || (choice == BESIDE_RENDER[1] && key == scan_codes::LEFT))
     {
         crate::race::render_row::select(race, true);
         return Ok(Next::Mark);
@@ -459,7 +464,7 @@ fn stopped_key(
     // Down from a button of the rows whose way down is not open (the table has none, or the
     // button under it is absent or greyed): the render button, before the list moves the
     // highlight sideways to some other button.
-    if key == KEY_DOWN
+    if key == scan_codes::DOWN
         && render_here
         && choice < rc2k_core::race::viewer::ROW_ITEMS
         && way_down_closed(list, choice)?
@@ -475,15 +480,15 @@ fn stopped_key(
     if stepped {
         return Ok(Next::Mark);
     }
-    if key == 0x1C
+    if key == scan_codes::ENTER
         && let Next::Mark = action_next(race, o, list.action(list_state.read().choice))?
     {
         return Ok(Next::Mark);
     }
-    if key == 0x3B {
+    if key == scan_codes::F1 {
         return Ok(Next::Action(6));
     }
-    if key == 0x3C {
+    if key == scan_codes::F2 {
         return Ok(Next::Action(0x22));
     }
     if race.viewer_panel().developer_keys() == 1
@@ -526,7 +531,7 @@ fn mark(
             break 'tail;
         }
         'reset: {
-            if !MOVES.contains(&key) {
+            if !rc2k_core::menu::list_menu::MOVES.contains(&key) {
                 break 'reset;
             }
             // On the way it went while it cannot be chosen.

@@ -1,9 +1,9 @@
 //! `menu::edit_replay_name`: one step of typing the name of a replay.
 //!
 //! The name is the highlighted entry of the replay list. One pending key is taken: none writes
-//! the cursor again; Escape (1) restores the name from before, ends the entry and sets
-//! `captions.left_by_key` and returns true; Enter (0x1C) replaces an empty name by the one from
-//! before, cuts the name at its length and ends the entry; 0x6E clears the name; 0x0E takes the
+//! the cursor again; Escape restores the name from before, ends the entry and sets
+//! `captions.left_by_key` and returns true; Enter replaces an empty name by the one from
+//! before, cuts the name at its length and ends the entry; Delete clears the name; Backspace takes the
 //! last character off; any other key goes through `key_to_char` and is appended unless the
 //! length is above the maximum, and taken off again if the name measures 0xEC pixels or more.
 //! After anything but Escape and Enter the cursor (string 4) is written after the name if

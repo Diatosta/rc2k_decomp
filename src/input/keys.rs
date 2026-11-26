@@ -11,7 +11,7 @@ use crate::input::store::KEYS as KEYS_LEN;
 use crate::owners::Owners;
 use crate::race::owner::Race;
 
-const SCREENSHOT_KEY: u32 = rc2k_core::input::frame::SCREENSHOT_KEY as u32; // Devices.keys_now
+const SCREENSHOT_KEY: usize = rc2k_core::input::frame::SCREENSHOT_KEY as usize;
 
 use rc2k_core::input::frame::KeyTables;
 
@@ -91,9 +91,9 @@ fn take_mouse_clicks(input: &Input) -> u32 {
 
 pub type Screenshot<'a> = &'a mut dyn FnMut();
 
-/// Takes a screenshot while key 0x52 (Numpad 0) is down in `keys_now`.
+/// Takes a screenshot while the screenshot key (Numpad 0) is down in `keys_now`.
 fn screenshot_if_key(devices: &Devices, shot: Screenshot) {
-    if rc2k_core::input::frame::screenshot_wanted(devices.keys_now.get(SCREENSHOT_KEY as usize)) {
+    if rc2k_core::input::frame::screenshot_wanted(devices.keys_now.get(SCREENSHOT_KEY)) {
         shot();
     }
 }
@@ -110,8 +110,8 @@ pub fn end_frame(race: &Race, shots_on: u32, check: Screenshot) {
 }
 
 /// The mouse kept as last frame's, the clicks and `keys_pressed`
-/// 0; `take_mouse`, `copy_keys`, each pair of keys (0x1D and 0x61, 0x2A
-/// and 0x36) made one (both the `or` of the two), `buttons_to_keys`,
+/// 0; `take_mouse`, `copy_keys`, each pair of keys (the two Ctrl keys, the two
+/// Shift keys) made one (both the `or` of the two), `buttons_to_keys`,
 /// `find_pressed_keys`, `repeat_keys`, `take_mouse_clicks`, `end_frame`. The right click
 /// and the last key dword are returned.
 pub fn update_input(o: Owners<'static>) -> (u32, u32) {

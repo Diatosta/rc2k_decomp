@@ -2,6 +2,7 @@
 //! a key does to a page's highlighted item.
 
 use super::flow::Answer;
+use crate::input::scan_codes;
 
 /// Whether the highlighted (unmarked) item is lit: an edit being edited
 /// (`editing`: its record's bit 0, `None` for any other kind) always, any other while the clock's
@@ -30,15 +31,15 @@ pub fn next_edit(from: u32, count: u32, is_edit: impl Fn(u32) -> bool) -> (u32, 
 /// A key on a page's item.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ItemKey {
-    /// 0x66.
+    /// The up arrow.
     Up,
-    /// 0x6B.
+    /// The down arrow.
     Down,
-    /// 0x68.
+    /// The left arrow.
     Left,
-    /// 0x69.
+    /// The right arrow.
     Right,
-    /// 2 .. 0xA.
+    /// 1 .. 9 on the number row.
     Number,
 }
 
@@ -47,16 +48,13 @@ pub enum ItemKey {
 pub enum PageKey {
     /// The arrows and the number keys: the item's helpers.
     Item(ItemKey),
-    /// Enter (key 0x1C): the item is entered (`EnterWay`).
+    /// Enter: the item is entered (`EnterWay`).
     Enter,
-    /// Escape (key 1): the page is left with the answer back.
+    /// Escape: the page is left with the answer back.
     Escape,
-    /// Any other key (a screenshot for `SCREENSHOT_KEY`).
+    /// Any other key (a screenshot for `input::frame::SCREENSHOT_KEY`).
     Other,
 }
-
-/// The key that takes a screenshot (with screenshots on).
-pub const SCREENSHOT_KEY: u8 = 0x52;
 
 /// A key's way: `None` for no key or one of 0x80 and above.
 pub fn page_key(key: u8) -> Option<PageKey> {
@@ -64,13 +62,13 @@ pub fn page_key(key: u8) -> Option<PageKey> {
         return None;
     }
     Some(match key {
-        0x66 => PageKey::Item(ItemKey::Up),
-        0x6B => PageKey::Item(ItemKey::Down),
-        0x68 => PageKey::Item(ItemKey::Left),
-        0x69 => PageKey::Item(ItemKey::Right),
-        2..=0xA => PageKey::Item(ItemKey::Number),
-        0x1C => PageKey::Enter,
-        1 => PageKey::Escape,
+        scan_codes::UP => PageKey::Item(ItemKey::Up),
+        scan_codes::DOWN => PageKey::Item(ItemKey::Down),
+        scan_codes::LEFT => PageKey::Item(ItemKey::Left),
+        scan_codes::RIGHT => PageKey::Item(ItemKey::Right),
+        scan_codes::DIGIT_1..=scan_codes::DIGIT_9 => PageKey::Item(ItemKey::Number),
+        scan_codes::ENTER => PageKey::Enter,
+        scan_codes::ESCAPE => PageKey::Escape,
         _ => PageKey::Other,
     })
 }
@@ -81,9 +79,9 @@ pub fn page_key(key: u8) -> Option<PageKey> {
 pub enum FolderKey {
     /// Bit 0x800 clear (the folder not being edited): nothing.
     NotEdited,
-    /// Escape (key 1).
+    /// Escape.
     Back,
-    /// Enter (key 0x1C).
+    /// Enter.
     On,
     /// Any other key: nothing.
     Other,
@@ -95,8 +93,8 @@ impl FolderKey {
             return FolderKey::NotEdited;
         }
         match key as u8 {
-            1 => FolderKey::Back,
-            0x1C => FolderKey::On,
+            scan_codes::ESCAPE => FolderKey::Back,
+            scan_codes::ENTER => FolderKey::On,
             _ => FolderKey::Other,
         }
     }
@@ -119,11 +117,14 @@ mod tests {
     fn page_keys() {
         assert_eq!(page_key(0), None);
         assert_eq!(page_key(0x9C), None);
-        assert_eq!(page_key(0x66), Some(PageKey::Item(ItemKey::Up)));
-        assert_eq!(page_key(0xA), Some(PageKey::Item(ItemKey::Number)));
-        assert_eq!(page_key(1), Some(PageKey::Escape));
-        assert_eq!(page_key(0x1C), Some(PageKey::Enter));
-        assert_eq!(page_key(0x52), Some(PageKey::Other));
+        assert_eq!(page_key(scan_codes::UP), Some(PageKey::Item(ItemKey::Up)));
+        assert_eq!(
+            page_key(scan_codes::DIGIT_9),
+            Some(PageKey::Item(ItemKey::Number))
+        );
+        assert_eq!(page_key(scan_codes::ESCAPE), Some(PageKey::Escape));
+        assert_eq!(page_key(scan_codes::ENTER), Some(PageKey::Enter));
+        assert_eq!(page_key(scan_codes::PAD_0), Some(PageKey::Other));
         assert_eq!(FolderKey::of(0x01), FolderKey::NotEdited);
         assert_eq!(FolderKey::of(0x801).answer(), Some(Answer::Back));
         assert_eq!(FolderKey::of(0x81C).answer(), Some(Answer::Next));

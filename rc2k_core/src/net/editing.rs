@@ -3,6 +3,7 @@
 //! Like `crate::install::edits`, with the network's own keys and room.
 
 use crate::Invalid;
+use crate::input::scan_codes;
 use crate::strings::bytes::Bytes;
 
 /// The item edited when none is.
@@ -32,10 +33,10 @@ pub enum EditKey {
 impl EditKey {
     pub fn of(key: u8) -> EditKey {
         match key {
-            1 => EditKey::Escape,
-            0x1C => EditKey::Enter,
-            0x6E => EditKey::Clear,
-            0x0E => EditKey::Backspace,
+            scan_codes::ESCAPE => EditKey::Escape,
+            scan_codes::ENTER => EditKey::Enter,
+            scan_codes::DELETE => EditKey::Clear,
+            scan_codes::BACKSPACE => EditKey::Backspace,
             _ => EditKey::Other,
         }
     }
@@ -118,11 +119,11 @@ mod tests {
 
     #[test]
     fn keys() {
-        assert_eq!(EditKey::of(1), EditKey::Escape);
-        assert_eq!(EditKey::of(0x1C), EditKey::Enter);
-        assert_eq!(EditKey::of(0x6E), EditKey::Clear);
-        assert_eq!(EditKey::of(0x0E), EditKey::Backspace);
-        assert_eq!(EditKey::of(0x1E), EditKey::Other);
+        assert_eq!(EditKey::of(scan_codes::ESCAPE), EditKey::Escape);
+        assert_eq!(EditKey::of(scan_codes::ENTER), EditKey::Enter);
+        assert_eq!(EditKey::of(scan_codes::DELETE), EditKey::Clear);
+        assert_eq!(EditKey::of(scan_codes::BACKSPACE), EditKey::Backspace);
+        assert_eq!(EditKey::of(scan_codes::A), EditKey::Other);
         assert_eq!(last_char(b"abc\0"), Ok(Some(2)));
         assert_eq!(last_char(b"\0x"), Ok(None));
         assert!(last_char(b"ab").is_err());

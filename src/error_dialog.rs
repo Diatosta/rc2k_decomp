@@ -19,6 +19,7 @@ use crate::gfx::typefaces::fonts;
 use crate::owners::Owners;
 use crate::platform::pointer;
 use crate::text::draw_text::{GameCanvas, draw_text_at};
+use rc2k_core::input::scan_codes;
 use std::cell::Cell;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -292,20 +293,13 @@ const _: () = assert!(
 /// The font's own top offset puts its letters a little below the y they are given.
 const TEXT_UP: i32 = 12;
 
-/// The keys that answer (the game's key codes).
-const KEY_ENTER: u8 = 0x1C;
-const KEY_PAD_ENTER: u8 = 0x60;
-const KEY_ESCAPE: u8 = 0x01;
-const KEY_UP: u8 = 0x66;
-const KEY_DOWN: u8 = 0x6B;
-
 /// The answer a key gives with `ways` and `chosen`: (the way chosen, the way confirmed).
 fn after_key(key: u8, chosen: usize, ways: &[Way]) -> (usize, Option<Way>) {
     match key {
-        KEY_UP => (chosen.saturating_sub(1), None),
-        KEY_DOWN => ((chosen + 1).min(ways.len() - 1), None),
-        KEY_ENTER | KEY_PAD_ENTER => (chosen, Some(ways[chosen])),
-        KEY_ESCAPE => (chosen, ways.last().copied()),
+        scan_codes::UP => (chosen.saturating_sub(1), None),
+        scan_codes::DOWN => ((chosen + 1).min(ways.len() - 1), None),
+        scan_codes::ENTER | scan_codes::PAD_ENTER => (chosen, Some(ways[chosen])),
+        scan_codes::ESCAPE => (chosen, ways.last().copied()),
         _ => (chosen, None),
     }
 }
@@ -561,14 +555,17 @@ mod tests {
     #[test]
     fn keys_move_confirm_and_leave() {
         let ways = [Way::Continue, Way::Quit];
-        assert_eq!(after_key(KEY_DOWN, 0, &ways), (1, None));
-        assert_eq!(after_key(KEY_DOWN, 1, &ways), (1, None));
-        assert_eq!(after_key(KEY_UP, 0, &ways), (0, None));
-        assert_eq!(after_key(KEY_ENTER, 1, &ways), (1, Some(Way::Quit)));
-        assert_eq!(after_key(KEY_ESCAPE, 0, &ways), (0, Some(Way::Quit)));
+        assert_eq!(after_key(scan_codes::DOWN, 0, &ways), (1, None));
+        assert_eq!(after_key(scan_codes::DOWN, 1, &ways), (1, None));
+        assert_eq!(after_key(scan_codes::UP, 0, &ways), (0, None));
+        assert_eq!(after_key(scan_codes::ENTER, 1, &ways), (1, Some(Way::Quit)));
+        assert_eq!(
+            after_key(scan_codes::ESCAPE, 0, &ways),
+            (0, Some(Way::Quit))
+        );
         assert_eq!(after_key(0, 0, &ways), (0, None));
         assert_eq!(
-            after_key(KEY_PAD_ENTER, 0, &[Way::Quit]),
+            after_key(scan_codes::PAD_ENTER, 0, &[Way::Quit]),
             (0, Some(Way::Quit))
         );
     }

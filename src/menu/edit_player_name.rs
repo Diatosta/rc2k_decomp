@@ -1,9 +1,9 @@
 //! `menu::edit_player_name`: one step of typing a player's name on the players' details pages.
 //!
 //! The name is the current player's (`Player::name`, `menu/player_name.rs`). One pending key is
-//! taken: none: nothing; 1 (Escape): the name kept at the start comes back, the entry ends;
-//! 0x1C (Enter): an empty name is replaced by the one kept, the entry ends; 0x6E: the name is
-//! cleared (`menu::clear_text`); 0x0E: the last character goes; any other `key_to_char`: a
+//! taken: none: nothing; Escape: the name kept at the start comes back, the entry ends;
+//! Enter: an empty name is replaced by the one kept, the entry ends; Delete: the name is
+//! cleared (`menu::clear_text`); Backspace: the last character goes; any other `key_to_char`: a
 //! character is appended unless the length is already above the maximum (`loop_flags.text_max`,
 //! signed), and taken off again if the name then measures 0xEC pixels or more in the font
 //! (measured from the x that is the length before the character). No cursor is written: the

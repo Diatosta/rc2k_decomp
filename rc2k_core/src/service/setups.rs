@@ -2,6 +2,7 @@
 //! pages and their numbers; the highlighted slot; a loaded setup and the car's values the edit
 //! pages start from.
 
+use crate::input::scan_codes;
 use crate::menu::player::Player;
 use crate::saves::kept::SETUP_LEN;
 
@@ -26,11 +27,11 @@ pub fn backspace(name: &mut [u8], len: usize) -> usize {
 pub enum PageKey {
     /// No key: nothing, not even the clock noted.
     None,
-    /// Down arrow (0x68): one step down.
+    /// The left arrow: one step down.
     Down,
-    /// Up arrow (0x69): one step up.
+    /// The right arrow: one step up.
     Up,
-    /// Return (0x1C): the value taken.
+    /// Enter: the value taken.
     Confirm,
     /// Any other key: only the clock noted.
     Other,
@@ -39,9 +40,9 @@ pub enum PageKey {
 pub fn page_key(key: u8) -> PageKey {
     match key {
         0 => PageKey::None,
-        0x68 => PageKey::Down,
-        0x69 => PageKey::Up,
-        0x1C => PageKey::Confirm,
+        scan_codes::LEFT => PageKey::Down,
+        scan_codes::RIGHT => PageKey::Up,
+        scan_codes::ENTER => PageKey::Confirm,
         _ => PageKey::Other,
     }
 }
@@ -148,10 +149,10 @@ mod tests {
     #[test]
     fn page_keys() {
         assert_eq!(page_key(0), PageKey::None);
-        assert_eq!(page_key(0x68), PageKey::Down);
-        assert_eq!(page_key(0x69), PageKey::Up);
-        assert_eq!(page_key(0x1C), PageKey::Confirm);
-        assert_eq!(page_key(0x1D), PageKey::Other);
+        assert_eq!(page_key(scan_codes::LEFT), PageKey::Down);
+        assert_eq!(page_key(scan_codes::RIGHT), PageKey::Up);
+        assert_eq!(page_key(scan_codes::ENTER), PageKey::Confirm);
+        assert_eq!(page_key(scan_codes::LEFT_CTRL), PageKey::Other);
     }
 
     #[test]

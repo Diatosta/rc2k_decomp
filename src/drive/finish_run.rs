@@ -2,7 +2,7 @@
 //! height); the clock restarted and the sound tick clock set to it; `play_end` -1; the
 //! start `start_clock`. Each frame: the lead car's revs 0, `input::update`, the time
 //! (`drive::finish_timing`); until the time reaches the length (`finish_lengths[finished]`) or
-//! Esc or key 0x1C is down: the car's `camera_view` 6, the first car loaded
+//! Esc or Enter is down: the car's `camera_view` 6, the first car loaded
 //! (`race::load_first_car`), the camera (`drive::finish_camera`, `physics::camera_frame`), the
 //! car stored (`drive::store_first_car`), the race's frame (`drive::race_frame`).
 //!
@@ -17,6 +17,7 @@ use crate::memory::plain_floats::FloatRow;
 use crate::memory::plain_floats::FloatRowMut;
 use crate::physics::flow::c0;
 use crate::race::owner::Race;
+use rc2k_core::input::scan_codes;
 
 /// The car's lift: `CarBlocks.cars[0].position[1]` += `car_lift` x `k65536`.
 fn lift_car(race: &Race, k65536: crate::memory::session::ConstFloat) {
@@ -53,7 +54,10 @@ pub fn finish_run(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), 
             break;
         }
         let pressed = |key: usize| input.devices.keys_pressed.get(key) != 0;
-        if pressed(1) || pressed(0x1C) || input.pad_pressed_since(pad_at_start) {
+        if pressed(usize::from(scan_codes::ESCAPE))
+            || pressed(usize::from(scan_codes::ENTER))
+            || input.pad_pressed_since(pad_at_start)
+        {
             break;
         }
         race.car_blocks_mut().cars[0].camera_view = 6;

@@ -5,15 +5,26 @@
 //! pressed when it went down this frame, or by auto-repeat: held 0x41 frames, it is pressed
 //! again each frame.
 
+use super::scan_codes;
+
 /// Keys in a table.
 pub const KEYS: usize = 0x80;
 /// The mouse's buttons as keys.
 pub(crate) const LEFT_BUTTON_KEY: usize = 0x73;
 pub(crate) const RIGHT_BUTTON_KEY: usize = 0x74;
 /// Pairs of keys made one: the two controls, the two shifts.
-pub const PAIRS: [(usize, usize); 2] = [(0x1D, 0x61), (0x2A, 0x36)];
+pub const PAIRS: [(usize, usize); 2] = [
+    (
+        scan_codes::LEFT_CTRL as usize,
+        scan_codes::RIGHT_CTRL as usize,
+    ),
+    (
+        scan_codes::LEFT_SHIFT as usize,
+        scan_codes::RIGHT_SHIFT as usize,
+    ),
+];
 /// The screenshot key, looked at in the frame's copy.
-pub const SCREENSHOT_KEY: usize = 0x52;
+pub const SCREENSHOT_KEY: u8 = scan_codes::PAD_0;
 
 /// The mouse word's parts: the buttons (low byte), x (bits 8 .. 19) and y (bits 20 .. 31),
 /// both signed.
@@ -132,18 +143,18 @@ mod tests {
             pressed: [0; KEYS],
             repeat: [0; KEYS],
         };
-        t.now[0x1D] = 1;
+        t.now[scan_codes::LEFT_CTRL as usize] = 1;
         t.now[5] = 1;
         t.before[6] = 1;
         t.now[6] = 1;
         t.repeat[6] = 0x40;
         let mut down = [0; KEYS];
-        down[0x1D] = 1;
+        down[scan_codes::LEFT_CTRL as usize] = 1;
         down[5] = 1;
         down[6] = 1;
         t.copy_keys(&down);
         t.join_pairs();
-        assert_eq!(t.now[0x61], 1);
+        assert_eq!(t.now[scan_codes::RIGHT_CTRL as usize], 1);
         t.buttons_to_keys(1, 0);
         t.find_pressed();
         t.repeat();

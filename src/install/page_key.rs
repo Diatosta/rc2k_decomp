@@ -5,8 +5,8 @@
 
 use crate::errors::{BadInput, Refused};
 use crate::install::page_state::FolderHost;
+use rc2k_core::input::frame::SCREENSHOT_KEY;
 use rc2k_core::install::flow::{Answer, Page};
-use rc2k_core::install::items::SCREENSHOT_KEY;
 use rc2k_core::install::model::{self, Kind, PageDef};
 
 /// The host of the folder field's keys, for the page's edit item (the folder's).

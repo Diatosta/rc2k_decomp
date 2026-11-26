@@ -20,22 +20,12 @@ use crate::platform::pointer::{self, Style};
 use crate::save_code::apply::{self, Plan};
 use crate::save_code::page_draw as draw;
 use crate::save_code::{gather, scan};
+use rc2k_core::input::scan_codes;
 use rc2k_core::saves::code::parts::Density;
 use rc2k_core::saves::code::qr::{self, Modules};
 use rc2k_core::saves::code::{PlayerState, Summary, parts};
 use rc2k_core::strings::own::id;
 
-const KEY_ENTER: u8 = 0x1C;
-const KEY_PAD_ENTER: u8 = 0x60;
-const KEY_ESCAPE: u8 = 0x01;
-const KEY_UP: u8 = 0x66;
-const KEY_DOWN: u8 = 0x6B;
-const KEY_LEFT: u8 = 0x68;
-const KEY_RIGHT: u8 = 0x69;
-const KEY_PAGE_UP: u8 = 0x67;
-const KEY_PAGE_DOWN: u8 = 0x6C;
-/// The shoulder buttons of a pad give this key (`Input::take_shoulder` says which).
-const KEY_TAB: u8 = 0x0F;
 /// The right stick scrolls a line, then again after this long, then every `STICK_EVERY`.
 const STICK_AFTER: std::time::Duration = std::time::Duration::from_millis(400);
 const STICK_EVERY: std::time::Duration = std::time::Duration::from_millis(70);
@@ -407,15 +397,15 @@ pub fn run(o: Owners<'static>) -> Result<(), Refused> {
             if let Some(n) = tapped(&l.buttons, &usable, x, y) {
                 crate::shell::touch_menu::tap_used();
                 page.chosen = n;
-                key = KEY_ENTER;
+                key = scan_codes::ENTER;
             }
         }
         // The pad's left shoulder pages up and its right one down (a keyboard's Tab, down).
-        if key == KEY_TAB {
+        if key == scan_codes::TAB {
             key = if o.input.take_shoulder() == 1 {
-                KEY_PAGE_UP
+                scan_codes::PAGE_UP
             } else {
-                KEY_PAGE_DOWN
+                scan_codes::PAGE_DOWN
             };
         }
         // The right stick scrolls line by line, repeating while it is held.
@@ -439,14 +429,16 @@ pub fn run(o: Owners<'static>) -> Result<(), Refused> {
             page.message.clear();
         }
         match key {
-            KEY_ESCAPE => return Ok(()),
-            KEY_LEFT if page.codes.len() > 1 => page.step_code(-1),
-            KEY_RIGHT if page.codes.len() > 1 => page.step_code(1),
-            KEY_LEFT | KEY_UP => page.step_choice(-1),
-            KEY_RIGHT | KEY_DOWN => page.step_choice(1),
-            KEY_PAGE_UP => page.scroll = page.scroll.saturating_sub(jump),
-            KEY_PAGE_DOWN => page.scroll = (page.scroll + jump).min(lines.saturating_sub(visible)),
-            KEY_ENTER | KEY_PAD_ENTER => match page.chosen {
+            scan_codes::ESCAPE => return Ok(()),
+            scan_codes::LEFT if page.codes.len() > 1 => page.step_code(-1),
+            scan_codes::RIGHT if page.codes.len() > 1 => page.step_code(1),
+            scan_codes::LEFT | scan_codes::UP => page.step_choice(-1),
+            scan_codes::RIGHT | scan_codes::DOWN => page.step_choice(1),
+            scan_codes::PAGE_UP => page.scroll = page.scroll.saturating_sub(jump),
+            scan_codes::PAGE_DOWN => {
+                page.scroll = (page.scroll + jump).min(lines.saturating_sub(visible));
+            }
+            scan_codes::ENTER | scan_codes::PAD_ENTER => match page.chosen {
                 BACK => return Ok(()),
                 COPY => {
                     page.message = if sdl_clipboard::set_text(&page.text) {
@@ -654,10 +646,10 @@ fn ask(o: Owners<'static>, plan: &Plan) -> bool {
             }
         }
         match take_key(o) {
-            KEY_UP => chosen = chosen.saturating_sub(1),
-            KEY_DOWN => chosen = (chosen + 1).min(1),
-            KEY_ENTER | KEY_PAD_ENTER => return chosen == 0,
-            KEY_ESCAPE => return false,
+            scan_codes::UP => chosen = chosen.saturating_sub(1),
+            scan_codes::DOWN => chosen = (chosen + 1).min(1),
+            scan_codes::ENTER | scan_codes::PAD_ENTER => return chosen == 0,
+            scan_codes::ESCAPE => return false,
             _ => {}
         }
     }

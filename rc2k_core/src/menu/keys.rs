@@ -1,5 +1,8 @@
 //! What a key means on a menu. The keys are the game's scan codes as `input::take_key` gives them.
 
+use crate::input::frame::SCREENSHOT_KEY;
+use crate::input::scan_codes;
+
 /// What a key means to the screen loop (`handle_keys`' answers 1, 2, 3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pressed {
@@ -42,12 +45,10 @@ impl MenuSound {
 /// The menu's sound Enter plays.
 pub const ENTER_CLICK: u32 = 2;
 
-/// The keys.
-pub const ESCAPE: u8 = 1;
-pub const ENTER: u8 = 0x1C;
-pub const IGNORED: u8 = 0x38;
+/// The key the menus ignore (a button standing in for "any key" sends it).
+pub const IGNORED: u8 = scan_codes::LEFT_ALT;
 
-/// The cheats' bit (bit 14) that lets key 0x14 add time, and the time it adds to the service's
+/// The cheats' bit (bit 14) that lets the T key add time, and the time it adds to the service's
 /// budget.
 pub(crate) const ADD_TIME_BIT: u32 = 14;
 pub const ADDED_TIME: u32 = 60;
@@ -66,7 +67,7 @@ pub enum Move {
 pub enum Action {
     /// No key: nothing.
     NoKey,
-    /// Key 0x38: nothing (after the yes / no handling).
+    /// The ignored key (left Alt): nothing (after the yes / no handling).
     Ignored,
     /// Escape: `LoopFlags.leave_screen`, `DrawWork.escape_pressed` and `CaptionTables.left_by_key`
     /// 1; answer 2.
@@ -76,11 +77,11 @@ pub enum Action {
     Enter,
     /// The key's time, then one of the four highlight moves.
     Move(Move),
-    /// The key's time, then a screenshot (key 0x52).
+    /// The key's time, then a screenshot (the screenshot key).
     Screenshot,
-    /// The key's time, then `LoopFlags.toggle` turned over (key 0x20).
+    /// The key's time, then `LoopFlags.toggle` turned over (the D key).
     Toggle,
-    /// The key's time, then 60 added to the service's budget (key 0x14 with the cheat).
+    /// The key's time, then 60 added to the service's budget (the T key with the cheat).
     AddTime,
     /// The key's time only.
     Other,
@@ -92,20 +93,20 @@ pub fn keys_off(editing: bool, keys_off: impl FnOnce() -> u32) -> bool {
     editing || keys_off() == 1
 }
 
-/// The action of `key` (`cheats` asked only for key 0x14).
+/// The action of `key` (`cheats` asked only for the T key).
 pub fn action(key: u8, cheats: impl FnOnce() -> u32) -> Action {
     match key {
         0 => Action::NoKey,
         IGNORED => Action::Ignored,
-        ESCAPE => Action::Escape,
-        ENTER => Action::Enter,
-        0x66 => Action::Move(Move::Up),
-        0x6B => Action::Move(Move::Down),
-        0x69 => Action::Move(Move::Right),
-        0x68 => Action::Move(Move::Left),
-        0x52 => Action::Screenshot,
-        0x20 => Action::Toggle,
-        0x14 if cheats() >> ADD_TIME_BIT & 1 != 0 => Action::AddTime,
+        scan_codes::ESCAPE => Action::Escape,
+        scan_codes::ENTER => Action::Enter,
+        scan_codes::UP => Action::Move(Move::Up),
+        scan_codes::DOWN => Action::Move(Move::Down),
+        scan_codes::RIGHT => Action::Move(Move::Right),
+        scan_codes::LEFT => Action::Move(Move::Left),
+        SCREENSHOT_KEY => Action::Screenshot,
+        scan_codes::D => Action::Toggle,
+        scan_codes::T if cheats() >> ADD_TIME_BIT & 1 != 0 => Action::AddTime,
         _ => Action::Other,
     }
 }
@@ -120,12 +121,21 @@ mod tests {
         assert!(keys_off(false, || 1));
         assert!(!keys_off(false, || 0));
         assert_eq!(action(0, || unreachable!()), Action::NoKey);
-        assert_eq!(action(0x38, || unreachable!()), Action::Ignored);
-        assert_eq!(action(1, || unreachable!()), Action::Escape);
-        assert_eq!(action(0x1C, || unreachable!()), Action::Enter);
-        assert_eq!(action(0x68, || unreachable!()), Action::Move(Move::Left));
-        assert_eq!(action(0x14, || 1 << 14), Action::AddTime);
-        assert_eq!(action(0x14, || !(1 << 14)), Action::Other);
-        assert_eq!(action(0x30, || unreachable!()), Action::Other);
+        assert_eq!(
+            action(scan_codes::LEFT_ALT, || unreachable!()),
+            Action::Ignored
+        );
+        assert_eq!(
+            action(scan_codes::ESCAPE, || unreachable!()),
+            Action::Escape
+        );
+        assert_eq!(action(scan_codes::ENTER, || unreachable!()), Action::Enter);
+        assert_eq!(
+            action(scan_codes::LEFT, || unreachable!()),
+            Action::Move(Move::Left)
+        );
+        assert_eq!(action(scan_codes::T, || 1 << 14), Action::AddTime);
+        assert_eq!(action(scan_codes::T, || !(1 << 14)), Action::Other);
+        assert_eq!(action(scan_codes::B, || unreachable!()), Action::Other);
     }
 }

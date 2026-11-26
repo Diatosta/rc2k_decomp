@@ -44,9 +44,6 @@ static QUEUED: Mutex<
 /// The most keys kept waiting (a long swipe's steps; more are dropped).
 const QUEUE_ROOM: usize = 8;
 
-/// The game's key code of Escape.
-const ESCAPE_KEY: u8 = 0x01;
-
 /// When a dropped or ignored touch was last logged (ms; 0: never) and how many were left out
 /// since: a phone's log shows why the menus stopped answering without one line a touch.
 static NOTED_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -125,7 +122,9 @@ pub fn tick(o: &Owners<'static>, window: sdl::Window, now: u64) {
     let until = ESCAPE_UNTIL.load(Relaxed);
     if until != 0 && now >= until {
         ESCAPE_UNTIL.store(0, Relaxed);
-        o.input.devices.set_key_state(ESCAPE_KEY, 0);
+        o.input
+            .devices
+            .set_key_state(rc2k_core::input::scan_codes::ESCAPE, 0);
     }
     let menu = o.menus.screens.loop_flags.menu.get().ok();
     let mut recogniser = GESTURES
@@ -166,7 +165,9 @@ fn act(o: &Owners<'static>, window: sdl::Window, gestures: Vec<Gesture>, now: u6
                 // A replay being shown reads Escape's state, not the key taken: the double tap
                 // also holds the key down a moment, as a keyboard's Escape does.
                 if o.race.course.in_race() {
-                    o.input.devices.set_key_state(ESCAPE_KEY, 0xFF);
+                    o.input
+                        .devices
+                        .set_key_state(rc2k_core::input::scan_codes::ESCAPE, 0xFF);
                     ESCAPE_UNTIL.store(now + ESCAPE_HOLD_MS, Relaxed);
                 }
             }

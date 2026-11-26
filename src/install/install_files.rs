@@ -14,9 +14,9 @@ use crate::install::installer::{
 };
 use crate::install::name_tables::{count, joined_name};
 use crate::install::vars::{InstallPath, StringRecord, fixed};
+use rc2k_core::input::scan_codes::ESCAPE;
 use rc2k_core::install::flow::Copied;
 use rc2k_core::install::state::InstallState;
-use rc2k_core::menu::keys::ESCAPE;
 
 /// The cancel message's place below the error message's: the two are drawn as one list for an
 /// error, the cancel message alone, raised, for a cancel.

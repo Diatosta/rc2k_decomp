@@ -3,8 +3,8 @@
 //! The name is the highlighted slot's entry in the slot list, with the text entry's cursor
 //! appended while typing. One pending key is taken: none, the cursor is written again; Escape,
 //! the name from before comes back and the entry ends; Enter, an empty name is replaced by the
-//! one from before, the entry ends and `write_setup_slot` saves the slot; 0x6E clears the name;
-//! 0x0E takes the last character off; any other key appends its character unless the length is
+//! one from before, the entry ends and `write_setup_slot` saves the slot; Delete clears the name;
+//! Backspace takes the last character off; any other key appends its character unless the length is
 //! at the maximum, and takes it off again if the name then measures 0xEC pixels or more.
 //! Called from `menu::save_setup_loop` while `typing` is set. Refuses, before the key is taken:
 //! a slot past 99, a length outside 0 .. 0x1F, no car object, no keyboard layout.

@@ -29,7 +29,7 @@ pub fn learn_axis(
     else {
         return Err(crate::errors::BadInput("no current player record").into());
     };
-    // The logic is in `rc2k_core::screens::learning` (`timed_out`, `CANCEL_KEY`).
+    // The logic is in `rc2k_core::screens::learning` (`timed_out`).
     use rc2k_core::screens::learning as l;
     let since = crate::clock::tick_count::tick_count(&o.system.session.picture_clock)
         .wrapping_sub(controls.learn_start.get());
@@ -62,7 +62,7 @@ pub fn learn_axis(
     }
     // Space cancels; else what moved from the controller's rest is learnt into the player's
     // profile for the controller.
-    if crate::input::take_key::take_key(input) == l::CANCEL_KEY {
+    if crate::input::take_key::take_key(input) == rc2k_core::input::scan_codes::SPACE {
         controls.learning.set(0);
         return Ok(());
     }

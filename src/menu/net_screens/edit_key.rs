@@ -1,5 +1,5 @@
 //! A key for the text being edited (`menu::net_screens::begin_edit`), if any: Escape puts the kept text back
-//! and ends the editing, Enter ends it, 0x6E clears the text, backspace drops the last
+//! and ends the editing, Enter ends it, Delete clears the text, backspace drops the last
 //! character; any other key becomes a character appended (up to 0x3F) and taken off again if the
 //! text is then wider than allowed. Returns how the editing stands: still going, finished with
 //! Enter (or nothing was being edited), or cancelled with Escape.

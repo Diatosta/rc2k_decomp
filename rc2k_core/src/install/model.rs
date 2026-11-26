@@ -763,6 +763,7 @@ impl PageDef {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::input::scan_codes;
 
     fn facts() -> Facts {
         Facts {
@@ -916,33 +917,50 @@ mod tests {
     fn a_key_on_a_link() {
         let mut page = build(List::Removal, &facts()).unwrap();
         let mut host = Host { first: None };
-        let enter = page.key(2, 0x1C, &mut host).unwrap();
+        let enter = page
+            .key(2, u32::from(scan_codes::ENTER), &mut host)
+            .unwrap();
         assert_eq!(
             (enter.taken, enter.leave, enter.noted),
             (false, Some(Answer::KeepSaves), false)
         );
-        let back = page.key(3, 0x1C, &mut host).unwrap();
+        let back = page
+            .key(3, u32::from(scan_codes::ENTER), &mut host)
+            .unwrap();
         assert_eq!(
             (back.taken, back.leave, back.noted),
             (true, Some(Answer::Back), true)
         );
-        let escape = page.key(1, 1, &mut host).unwrap();
+        let escape = page
+            .key(1, u32::from(scan_codes::ESCAPE), &mut host)
+            .unwrap();
         assert_eq!(
             (escape.taken, escape.leave, escape.noted),
             (true, Some(Answer::Back), false)
         );
-        for key in [0x66, 0x6B, 0x68, 0x69, 2, 0xA] {
-            let keyed = page.key(1, key, &mut host).unwrap();
+        for key in [
+            scan_codes::UP,
+            scan_codes::DOWN,
+            scan_codes::LEFT,
+            scan_codes::RIGHT,
+            scan_codes::DIGIT_1,
+            scan_codes::DIGIT_9,
+        ] {
+            let keyed = page.key(1, u32::from(key), &mut host).unwrap();
             assert_eq!(
                 (keyed.taken, keyed.leave, keyed.other),
                 (false, None, false)
             );
         }
-        let other = page.key(1, 0x52, &mut host).unwrap();
+        let other = page
+            .key(1, u32::from(scan_codes::PAD_0), &mut host)
+            .unwrap();
         assert!(other.other && !other.taken);
         let room = build(List::NoRoom, &facts()).unwrap();
         let mut room = room;
-        let anyway = room.key(1, 0x1C, &mut host).unwrap();
+        let anyway = room
+            .key(1, u32::from(scan_codes::ENTER), &mut host)
+            .unwrap();
         assert!(anyway.ignore_room && anyway.taken && anyway.leave == Some(Answer::Next));
     }
 
@@ -974,7 +992,9 @@ mod tests {
         assert_eq!(edit.text, b"abc");
         // Escape puts the text back and ends the edit.
         page.key(1, 0x100 | u32::from(b'x'), &mut host).unwrap();
-        let escape = page.key(1, 1, &mut host).unwrap();
+        let escape = page
+            .key(1, u32::from(scan_codes::ESCAPE), &mut host)
+            .unwrap();
         assert_eq!(
             (escape.key_word, escape.plain_edit, escape.taken),
             (0x801, false, false)
@@ -995,7 +1015,8 @@ mod tests {
             panic!()
         };
         edit.text = b"  ".to_vec();
-        page.key(1, 0x1C, &mut host).unwrap();
+        page.key(1, u32::from(scan_codes::ENTER), &mut host)
+            .unwrap();
         let Kind::Edit(edit) = &page.items[1].kind else {
             panic!()
         };
@@ -1008,7 +1029,8 @@ mod tests {
             panic!()
         };
         edit.text.clear();
-        page.key(1, 0x1C, &mut with_first).unwrap();
+        page.key(1, u32::from(scan_codes::ENTER), &mut with_first)
+            .unwrap();
         let Kind::Edit(edit) = &page.items[1].kind else {
             panic!()
         };

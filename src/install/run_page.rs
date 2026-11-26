@@ -66,10 +66,6 @@ fn step_highlight(list_state: &crate::menu::list_state::ListState, key: u32, cou
     true
 }
 
-/// The Enter key.
-#[cfg(touch_screen)]
-const ENTER: u32 = 0x1C;
-
 /// The item (its number in the list) a tap on the page since the last frame landed on, if it can
 /// be chosen: the piece the tap is in belongs to it.
 #[cfg(touch_screen)]
@@ -172,7 +168,7 @@ pub fn run_page(
             #[cfg(touch_screen)]
             if let Some(chosen) = tapped_item(&def, &laid) {
                 list_state.write().choice = chosen;
-                key = ENTER;
+                key = u32::from(rc2k_core::input::scan_codes::ENTER);
             }
             i::page_key::type_into_edit(o, &mut def)?;
             if key as u8 != 0 && key & 0x80 == 0 {
@@ -190,7 +186,7 @@ pub fn run_page(
                     if !unusable(list_state, &def)? {
                         break;
                     }
-                    let arrow = matches!(key as u8, 0x66 | 0x6B | 0x68 | 0x69);
+                    let arrow = rc2k_core::menu::list_menu::MOVES.contains(&(key as u8));
                     if arrow && list_state.read().choice != list_state.read().choice_before {
                         again += 1;
                         if again > round {
@@ -227,7 +223,7 @@ pub fn run_page(
             } else {
                 mark(list_state, &facts, &mut def)?;
                 if unusable(list_state, &def)? {
-                    let arrow = matches!(key as u8, 0x66 | 0x6B | 0x68 | 0x69);
+                    let arrow = rc2k_core::menu::list_menu::MOVES.contains(&(key as u8));
                     if arrow && list_state.read().choice != list_state.read().choice_before {
                         return Err(BadInput("an arrow that is no key").into());
                     }
