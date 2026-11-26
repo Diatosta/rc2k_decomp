@@ -28,6 +28,9 @@ pub enum Limit {
     Large,
     /// The pedals, the steering: a whole number within 0x4000_0000.
     Pedal,
+    /// A checkpoint: at most the last a course can have (one past it reads past the
+    /// checkpoint tables, which ends the game).
+    Checkpoint,
 }
 
 impl Kind {
@@ -82,6 +85,7 @@ pub fn believable(limits: impl IntoIterator<Item = Limit>, values: &[u32]) -> bo
             Limit::Gauge => within(value, 2.0),
             Limit::Large => within(value, 1e7),
             Limit::Pedal => (value as i32).unsigned_abs() <= 0x4000_0000,
+            Limit::Checkpoint => value <= crate::physics::splits::LAST_CHECKPOINT,
             Limit::Free => true,
         })
 }
@@ -165,8 +169,8 @@ mod tests {
     #[test]
     fn what_no_car_could_hold_is_not_believed() {
         use Limit::*;
-        let limits = [Free, Gear, Gauge, Large, Pedal];
-        let honest = [7, 3, 0.5f32.to_bits(), 0.5f32.to_bits(), 0x100];
+        let limits = [Free, Gear, Gauge, Large, Pedal, Checkpoint];
+        let honest = [7, 3, 0.5f32.to_bits(), 0.5f32.to_bits(), 0x100, 0x1418];
         assert!(believable(limits, &honest));
         for (field, value) in [
             (1, 8),
@@ -176,6 +180,8 @@ mod tests {
             (3, f32::INFINITY.to_bits()),
             (3, 1e8f32.to_bits()),
             (4, 0x7FFF_FFFF),
+            (5, 0x1419),
+            (5, u32::MAX),
         ] {
             let mut values = honest;
             values[field] = value;

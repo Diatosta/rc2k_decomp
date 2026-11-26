@@ -362,7 +362,9 @@ Seen by sending damaged race messages on purpose. The game copies each message f
 straight into that player's car, with no checks, so a gear of 8 read past the gear table (now the
 game stopped instead), and values that are not numbers kept the car searching for a clear place on
 every step, dropping the frame rate to almost nothing. A race message holding values no car could
-have is now ignored, with one line in the log.
+have is now ignored, with one line in the log. That includes a car's checkpoint past the last a
+course can have (found later in a code review): the map of the other cars read it past the
+checkpoint tables, which stopped the game of every other player.
 
 ## One long network message stops all network messages
 
