@@ -23,6 +23,17 @@ pub fn depth_clamp() -> bool {
     DEPTH_CLAMP.load(Ordering::Relaxed)
 }
 
+/// A pass SDL began. SDL gives none (null) when it cannot (a lost device): every later call
+/// on a pass reads through it, inside SDL, so a null one ends here with SDL's reason.
+fn began<T>(pass: *mut T) -> *mut T {
+    assert!(
+        !pass.is_null(),
+        "a GPU pass SDL could not begin: {}",
+        error()
+    );
+    pass
+}
+
 /// SDL's last error text, copied.
 pub fn error() -> String {
     // SAFETY: SDL's own text, valid until its next call, copied at once.
@@ -520,7 +531,7 @@ impl Device {
 impl CommandBuffer {
     pub fn begin_copy_pass(&self) -> CopyPass {
         // SAFETY: our open command buffer.
-        CopyPass(unsafe { SDL_BeginGPUCopyPass(self.0) })
+        CopyPass(began(unsafe { SDL_BeginGPUCopyPass(self.0) }))
     }
 
     /// A render pass over `colour` (its contents kept) and `depth` (cleared to 1.0 when
@@ -551,9 +562,9 @@ impl CommandBuffer {
             ..Default::default()
         };
         // SAFETY: our open command buffer; the two records live through the call.
-        RenderPass(unsafe {
+        RenderPass(began(unsafe {
             SDL_BeginGPURenderPass(self.0, &raw const colour, 1, &raw const depth)
-        })
+        }))
     }
 
     /// A render pass into `colour` alone, without a depth target; the target's old pixels are
@@ -567,9 +578,9 @@ impl CommandBuffer {
         };
         // SAFETY: our open command buffer; the record lives through the call; no depth target
         // is a null pointer.
-        RenderPass(unsafe {
+        RenderPass(began(unsafe {
             SDL_BeginGPURenderPass(self.0, &raw const colour, 1, std::ptr::null())
-        })
+        }))
     }
 
     /// The top-left `from` (width, height) pixels of `source` copied to the top-left `to` pixels
