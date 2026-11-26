@@ -94,16 +94,16 @@ pub(super) fn from_f32s(a: [f32; 4]) -> __m128 {
 #[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 #[inline]
 #[cfg_attr(not(target_arch = "aarch64"), target_feature(enable = "sse2"))]
-pub(super) fn compare4(function: u32, value: __m128, reference: __m128) -> __m128 {
+pub(super) fn compare4(function: Comparison, value: __m128, reference: __m128) -> __m128 {
     match function {
-        1 => _mm_setzero_ps(),
-        2 => _mm_cmplt_ps(value, reference),
-        3 => _mm_cmpeq_ps(value, reference),
-        4 => _mm_cmple_ps(value, reference),
-        5 => _mm_cmpgt_ps(value, reference),
-        6 => _mm_cmpneq_ps(value, reference),
-        7 => _mm_cmpge_ps(value, reference),
-        _ => _mm_castsi128_ps(_mm_set1_epi32(-1)),
+        Comparison::Never => _mm_setzero_ps(),
+        Comparison::Less => _mm_cmplt_ps(value, reference),
+        Comparison::Equal => _mm_cmpeq_ps(value, reference),
+        Comparison::LessOrEqual => _mm_cmple_ps(value, reference),
+        Comparison::Greater => _mm_cmpgt_ps(value, reference),
+        Comparison::NotEqual => _mm_cmpneq_ps(value, reference),
+        Comparison::GreaterOrEqual => _mm_cmpge_ps(value, reference),
+        Comparison::Always => _mm_castsi128_ps(_mm_set1_epi32(-1)),
     }
 }
 
@@ -312,9 +312,9 @@ impl Triangle<'_> {
                 };
                 let texel = channels4(argb);
                 out = match self.mixing {
-                    1 | 7 => texel,
-                    4 => [0, 1, 2, 3].map(|c| _mm_mul_ps(texel[c], colour[c])),
-                    _ => [
+                    Mixing::Texel => texel,
+                    Mixing::Product => [0, 1, 2, 3].map(|c| _mm_mul_ps(texel[c], colour[c])),
+                    Mixing::Modulate => [
                         _mm_mul_ps(texel[0], colour[0]),
                         _mm_mul_ps(texel[1], colour[1]),
                         _mm_mul_ps(texel[2], colour[2]),

@@ -54,7 +54,8 @@ void main() {
 /// target's blend would (`batches::Second`), the first's colour first held in bytes as the
 /// target holds it.
 ///
-/// The `#define`s put before it choose what it is made for (`ShaderKind::defines`,
+/// The `#define`s put before it name its numbers (`ALPHA_*`, `MIXING_*`, `FLAG_*`, from the
+/// same values the batches carry) and choose what it is made for (`ShaderKind::defines`,
 /// `ShaderKind::defines_for_any`): with `MADE_FOR_KIND` each pass's function, mixing and flags
 /// are constants, so nothing of them is decided per pixel, and the passes and vertex values the
 /// kind does not have (`FIRST_TEXTURE`, `FIRST_FOG`, `SECOND`, `SECOND_TEXTURE`, `SECOND_FOG`)
@@ -112,32 +113,32 @@ bool passes(int function, float reference, float value) {
 #ifdef CUT_ALPHA
     return true;
 #endif
-    if (function == 1) return false;
-    if (function == 2) return value < reference;
-    if (function == 3) return value == reference;
-    if (function == 4) return value <= reference;
-    if (function == 5) return value > reference;
-    if (function == 6) return value != reference;
-    if (function == 7) return value >= reference;
+    if (function == ALPHA_NEVER) return false;
+    if (function == ALPHA_LESS) return value < reference;
+    if (function == ALPHA_EQUAL) return value == reference;
+    if (function == ALPHA_LESS_OR_EQUAL) return value <= reference;
+    if (function == ALPHA_GREATER) return value > reference;
+    if (function == ALPHA_NOT_EQUAL) return value != reference;
+    if (function == ALPHA_GREATER_OR_EQUAL) return value >= reference;
     return true;
 }
 vec4 mixed(vec4 colour, vec4 texel, int mixing, int flags) {
-    if (mixing == 1 || mixing == 7) return texel;
-    if (mixing == 4) return texel * colour;
-    return vec4(texel.rgb * colour.rgb, (flags & 2) != 0 ? texel.a : colour.a);
+    if (mixing == MIXING_TEXEL) return texel;
+    if (mixing == MIXING_PRODUCT) return texel * colour;
+    return vec4(texel.rgb * colour.rgb, (flags & FLAG_TEXTURE_HAS_ALPHA) != 0 ? texel.a : colour.a);
 }
 vec4 fogged(vec4 c, float fog, vec4 fog_colour, int flags) {
 #ifdef CUT_FOG
     return c;
 #endif
-    if ((flags & 4) == 0) return c;
+    if ((flags & FLAG_FOG) == 0) return c;
     float kept = clamp(fog, 0.0, 1.0);
     return vec4(c.rgb * kept + fog_colour.rgb * (1.0 - kept), c.a);
 }
 #ifdef CUT_SECOND
 #define SECOND_PASS false
 #else
-#define SECOND_PASS ((flags & 8) != 0)
+#define SECOND_PASS ((flags & FLAG_SECOND) != 0)
 #endif
 void main() {
     vec4 colour = v_colour / v_w;
@@ -148,7 +149,7 @@ void main() {
 #endif
 #ifdef FIRST_TEXTURE
     // uploaded as they are: blue first
-    if ((flags & 1) != 0) {
+    if ((flags & FLAG_TEXTURED) != 0) {
         vec4 texel = fetch(picture_a, picture_b, v_unit, vec3(v_uv, v_layer)).bgra;
         c = mixed(colour, texel, mixing, flags);
     }
@@ -167,7 +168,7 @@ void main() {
         vec4 colour2 = v_colour2 / v_w;
         vec4 d = colour2;
 #ifdef SECOND_TEXTURE
-        if ((flags2 & 1) != 0) {
+        if ((flags2 & FLAG_TEXTURED) != 0) {
             vec4 texel = fetch(picture2_a, picture2_b, v_unit2, vec3(v_uv2, v_layer2)).bgra;
             d = mixed(colour2, texel, mixing2, flags2);
         }

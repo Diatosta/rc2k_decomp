@@ -39,6 +39,7 @@ use super::{background, canvas_rows};
 use crate::gfx::draw2d::quads;
 use crate::platform::ffi::gl::Gles;
 use crate::program_log::log;
+use rc2k_core::d3d::pixel::{Comparison, Mixing};
 use std::collections::HashMap;
 use std::ffi::CStr;
 use std::sync::mpsc::{Receiver, SyncSender, channel, sync_channel};
@@ -124,7 +125,7 @@ impl ProgramKind {
     fn discard_free(&self) -> bool {
         match self {
             ProgramKind::Any { discard_free } => *discard_free,
-            ProgramKind::Made(kind) => kind.first.alpha_function == 0,
+            ProgramKind::Made(kind) => kind.first.alpha_test.is_none(),
         }
     }
 
@@ -148,8 +149,8 @@ struct SceneProgram {
 
 /// A pass with no alpha test, no texture and no fog: the base the kinds below change.
 const PLAIN_PASS: PassKind = PassKind {
-    alpha_function: 0,
-    mixing: 0,
+    alpha_test: None,
+    mixing: Mixing::Modulate,
     textured: false,
     texel_alpha: false,
     fog: false,
@@ -163,7 +164,7 @@ const FOGGED: PassKind = PassKind {
 
 /// A pass with a texture, mixed with the colour by product.
 const TEXTURED: PassKind = PassKind {
-    mixing: MIX_PRODUCT,
+    mixing: Mixing::Product,
     textured: true,
     ..PLAIN_PASS
 };
@@ -173,13 +174,6 @@ const TEXTURED_FOGGED: PassKind = PassKind {
     fog: true,
     ..TEXTURED
 };
-
-/// The shader's alpha test 5 (`passes` in `gles::sources`): a fragment is kept where its alpha
-/// is above the reference.
-const ALPHA_ABOVE_REFERENCE: u8 = 5;
-
-/// The shader's mixing 4 (`mixed` in `gles::sources`): the texel times the colour.
-const MIX_PRODUCT: u8 = 4;
 
 /// A kind of one pass.
 const fn alone(first: PassKind) -> ShaderKind {
@@ -195,23 +189,23 @@ const fn alone(first: PassKind) -> ShaderKind {
 const KINDS_AT_START: [ShaderKind; 9] = [
     alone(PLAIN_PASS),
     alone(PassKind {
-        alpha_function: ALPHA_ABOVE_REFERENCE,
+        alpha_test: Some(Comparison::Greater),
         ..PLAIN_PASS
     }),
     alone(FOGGED),
     alone(TEXTURED),
     alone(TEXTURED_FOGGED),
     alone(PassKind {
-        alpha_function: ALPHA_ABOVE_REFERENCE,
+        alpha_test: Some(Comparison::Greater),
         ..TEXTURED
     }),
     alone(PassKind {
-        alpha_function: ALPHA_ABOVE_REFERENCE,
+        alpha_test: Some(Comparison::Greater),
         ..TEXTURED_FOGGED
     }),
     alone(PassKind {
-        alpha_function: ALPHA_ABOVE_REFERENCE,
-        mixing: 0,
+        alpha_test: Some(Comparison::Greater),
+        mixing: Mixing::Modulate,
         textured: true,
         texel_alpha: true,
         fog: false,
@@ -219,7 +213,7 @@ const KINDS_AT_START: [ShaderKind; 9] = [
     ShaderKind {
         first: TEXTURED_FOGGED,
         second: Some(PassKind {
-            alpha_function: ALPHA_ABOVE_REFERENCE,
+            alpha_test: Some(Comparison::Greater),
             ..TEXTURED_FOGGED
         }),
     },
@@ -571,7 +565,7 @@ fn set_values(gl: &Gles, at: &ValueLocations, held: &mut Option<PixelValues>, v:
         gl.uniform_1i(at.alpha_function, v.alpha_function);
     }
     if was.is_none_or(|w| w.mixing != v.mixing) {
-        gl.uniform_1i(at.mixing, v.mixing);
+        gl.uniform_1i(at.mixing, v.shader_mixing());
     }
     if was.is_none_or(|w| w.flags != v.flags) {
         gl.uniform_1i(at.flags, v.flags);

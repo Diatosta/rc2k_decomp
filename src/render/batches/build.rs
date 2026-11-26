@@ -181,17 +181,7 @@ pub(super) fn clamp_of(states: &[u32; STATES]) -> bool {
 /// Whether the pixel shader's alpha test (`passes`) keeps a pixel of alpha `value`.
 pub(super) fn alpha_passes(values: &PixelValues, value: f32) -> bool {
     let reference = values.alpha_reference;
-    match values.alpha_function {
-        0 => true,
-        1 => false,
-        2 => value < reference,
-        3 => value == reference,
-        4 => value <= reference,
-        5 => value > reference,
-        6 => value != reference,
-        7 => value >= reference,
-        _ => true,
-    }
+    Comparison::of(values.alpha_function as u32).keeps(value, reference)
 }
 
 /// What a fan's draw can leave out without changing a pixel (`fan_fast_path`).
@@ -208,9 +198,11 @@ pub struct FastPath {
 /// up to the few millionths the interpolation may be off), for the comparisons that pass
 /// there whatever the reference is up to 254/255.
 pub(super) fn alpha_test_keeps_all(values: &PixelValues, alpha_full: bool) -> bool {
-    match values.alpha_function {
-        0 | 8.. => true,
-        5..=7 => alpha_full && values.alpha_reference * 255.0 <= 254.5,
+    match Comparison::of(values.alpha_function as u32) {
+        Comparison::Always => true,
+        Comparison::Greater | Comparison::NotEqual | Comparison::GreaterOrEqual => {
+            alpha_full && values.alpha_reference * 255.0 <= 254.5
+        }
         _ => false,
     }
 }

@@ -36,12 +36,11 @@ impl PipelineKey {
         }
     }
 
-    /// The GL depth comparison (`GL_NEVER` .. `GL_ALWAYS`) of the key's number.
+    /// The GL depth comparison (`GL_NEVER` .. `GL_ALWAYS`) of the key's number; a number that
+    /// is no comparison passes, as the rasteriser's.
     pub fn depth_func(&self) -> u32 {
-        match self.depth_function {
-            f @ 1..=7 => 0x0200 + f - 1,
-            _ => 0x0207, // as the rasteriser's `compare`: anything else passes
-        }
+        const GL_NEVER: u32 = 0x0200;
+        GL_NEVER + u32::from(Comparison::of(self.depth_function).code() - Comparison::Never.code())
     }
 
     /// The states that must be set after `was` (all of them when nothing was set yet). A
@@ -78,6 +77,12 @@ pub struct PixelValues {
 }
 
 impl PixelValues {
+    /// The mixing as the GL shader's uniform holds it: one of the `MIXING_*` codes, whichever
+    /// state numbers stand for it.
+    pub fn shader_mixing(&self) -> i32 {
+        i32::from(Mixing::of(self.mixing as u32).code())
+    }
+
     /// The values' dwords as the shader's uniform block holds them.
     #[cfg(not(handheld))]
     pub fn to_words(self) -> [u32; 8] {
@@ -95,11 +100,47 @@ impl PixelValues {
     }
 }
 
+// The bits of a pass's flags.
 pub(super) const TEXTURED: i32 = 1;
 pub(super) const TEXTURE_HAS_ALPHA: i32 = 2;
 pub(super) const FOG: i32 = 4;
 /// The batch draws a second pass over its first in the same draw (`Batch::second`).
 pub const SECOND: i32 = 8;
+
+/// The `#define` lines that give the pixel shader its names for the numbers it decodes: each
+/// alpha test's comparison, each mixing and each flag bit, from the same values the batches
+/// carry. They come first in every program's defines.
+pub(super) fn pixel_constants() -> String {
+    let mut lines = String::new();
+    let mut define = |name: &str, value: i32| lines += &format!("#define {name} {value}\n");
+    for (name, comparison) in [
+        ("ALPHA_NEVER", Comparison::Never),
+        ("ALPHA_LESS", Comparison::Less),
+        ("ALPHA_EQUAL", Comparison::Equal),
+        ("ALPHA_LESS_OR_EQUAL", Comparison::LessOrEqual),
+        ("ALPHA_GREATER", Comparison::Greater),
+        ("ALPHA_NOT_EQUAL", Comparison::NotEqual),
+        ("ALPHA_GREATER_OR_EQUAL", Comparison::GreaterOrEqual),
+    ] {
+        define(name, comparison.code().into());
+    }
+    for (name, mixing) in [
+        ("MIXING_MODULATE", Mixing::Modulate),
+        ("MIXING_TEXEL", Mixing::Texel),
+        ("MIXING_PRODUCT", Mixing::Product),
+    ] {
+        define(name, mixing.code().into());
+    }
+    for (name, flag) in [
+        ("FLAG_TEXTURED", TEXTURED),
+        ("FLAG_TEXTURE_HAS_ALPHA", TEXTURE_HAS_ALPHA),
+        ("FLAG_FOG", FOG),
+        ("FLAG_SECOND", SECOND),
+    ] {
+        define(name, flag);
+    }
+    lines
+}
 
 /// `source` with `defines` (whole `#define` lines) after its `#version` line, which must stay
 /// the first.
@@ -114,13 +155,12 @@ pub fn with_defines(source: &str, defines: &str) -> String {
 /// every pixel: values that draw the same pixels have the same kind.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct PassKind {
-    /// The alpha test's comparison (1 ..= 7); 0 when the test discards nothing.
-    pub alpha_function: u8,
-    /// How the texel and the colour make the pixel: 1 the texel alone, 4 their product, 0
-    /// their colours' product with the alpha of one of them. 0 without a texture.
-    pub mixing: u8,
+    /// The alpha test's comparison; `None` when the test discards nothing.
+    pub alpha_test: Option<Comparison>,
+    /// How the texel and the colour make the pixel; `Modulate` without a texture.
+    pub mixing: Mixing,
     pub textured: bool,
-    /// The alpha is the texel's (only where `mixing` is 0).
+    /// The alpha is the texel's (only where `mixing` is `Modulate`).
     pub texel_alpha: bool,
     pub fog: bool,
 }
@@ -129,22 +169,28 @@ impl PassKind {
     /// The kind of `values`; `discard_free`: the pass's alpha test is known to keep every pixel.
     pub fn of(values: &PixelValues, discard_free: bool) -> PassKind {
         let textured = values.flags & TEXTURED != 0;
-        let mixing = match values.mixing {
-            _ if !textured => 0,
-            1 | 7 => 1,
-            4 => 4,
-            _ => 0,
+        let mixing = if textured {
+            Mixing::of(values.mixing as u32)
+        } else {
+            Mixing::Modulate
         };
         PassKind {
-            alpha_function: match values.alpha_function {
-                function @ 1..=7 if !discard_free => function as u8,
-                _ => 0,
+            alpha_test: match Comparison::of(values.alpha_function as u32) {
+                Comparison::Always => None,
+                function => (!discard_free).then_some(function),
             },
             mixing,
             textured,
-            texel_alpha: textured && mixing == 0 && values.flags & TEXTURE_HAS_ALPHA != 0,
+            texel_alpha: textured
+                && mixing == Mixing::Modulate
+                && values.flags & TEXTURE_HAS_ALPHA != 0,
             fog: values.flags & FOG != 0,
         }
+    }
+
+    /// The alpha test's comparison as the shader's number (0: no test).
+    pub(super) fn alpha_code(&self) -> u8 {
+        self.alpha_test.map_or(0, Comparison::code)
     }
 
     /// The kind as the shader's `flags` holds it.
@@ -175,10 +221,11 @@ impl ShaderKind {
     /// The `#define` lines that make the scene's shaders this kind's: the passes' numbers as
     /// constants, and which of the vertex's values a pass reads at all.
     pub fn defines(&self) -> String {
-        let mut lines = format!(
+        let mut lines = pixel_constants();
+        lines += &format!(
             "#define MADE_FOR_KIND\n#define ALPHA_FUNCTION {}\n#define MIXING {}\n#define FLAGS {}\n",
-            self.first.alpha_function,
-            self.first.mixing,
+            self.first.alpha_code(),
+            self.first.mixing.code(),
             self.first.flags() | if self.second.is_some() { SECOND } else { 0 },
         );
         let mut define = |on: bool, name: &str| {
@@ -186,7 +233,7 @@ impl ShaderKind {
                 lines += &format!("#define {name}\n");
             }
         };
-        define(self.first.alpha_function == 0, "NO_DISCARD");
+        define(self.first.alpha_test.is_none(), "NO_DISCARD");
         define(self.first.textured, "FIRST_TEXTURE");
         define(self.first.fog, "FIRST_FOG");
         if let Some(second) = self.second {
@@ -195,8 +242,8 @@ impl ShaderKind {
             define(second.fog, "SECOND_FOG");
             lines += &format!(
                 "#define ALPHA_FUNCTION2 {}\n#define MIXING2 {}\n#define FLAGS2 {}\n",
-                second.alpha_function,
-                second.mixing,
+                second.alpha_code(),
+                second.mixing.code(),
                 second.flags(),
             );
         }
@@ -206,9 +253,8 @@ impl ShaderKind {
     /// The `#define` lines of the shaders made for every kind: each pass's numbers read for
     /// every pixel, every value of the vertex passed on. `discard_free`: with no alpha test.
     pub fn defines_for_any(discard_free: bool) -> String {
-        let mut lines = String::from(
-            "#define FIRST_TEXTURE\n#define FIRST_FOG\n#define SECOND\n#define SECOND_TEXTURE\n#define SECOND_FOG\n",
-        );
+        let mut lines = pixel_constants();
+        lines += "#define FIRST_TEXTURE\n#define FIRST_FOG\n#define SECOND\n#define SECOND_TEXTURE\n#define SECOND_FOG\n";
         if discard_free {
             lines += "#define NO_DISCARD\n";
         }

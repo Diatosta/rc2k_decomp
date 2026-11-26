@@ -336,7 +336,7 @@ impl Gpu {
                 gl.uniform_4fv(l.fog_colour, &v.fog_colour);
                 gl.uniform_1f(l.alpha_reference, v.alpha_reference);
                 gl.uniform_1i(l.alpha_function, v.alpha_function);
-                gl.uniform_1i(l.mixing, v.mixing);
+                gl.uniform_1i(l.mixing, v.shader_mixing());
                 gl.uniform_1i(l.flags, v.flags);
             }
             if way.textures

@@ -37,6 +37,7 @@ use std::arch::x86_64::*;
 use self::simd::*;
 use self::texels::*;
 pub(crate) use self::texels::{table_for, to_argb};
+use rc2k_core::d3d::pixel::{Comparison, Mixing};
 use std::cell::Cell;
 
 /// A vertex: x, y, z, 1/w, colour, specular, u, v (floats as their bits but the two
@@ -406,17 +407,8 @@ impl Texture<'_> {
     }
 }
 
-fn compare(function: u32, value: f32, reference: f32) -> bool {
-    match function {
-        1 => false,
-        2 => value < reference,
-        3 => value == reference,
-        4 => value <= reference,
-        5 => value > reference,
-        6 => value != reference,
-        7 => value >= reference,
-        _ => true,
-    }
+fn compare(function: Comparison, value: f32, reference: f32) -> bool {
+    function.keeps(value, reference)
 }
 
 fn factor(blend: u32, source: &Colour, target: &Colour) -> Colour {
@@ -613,17 +605,17 @@ fn draw_triangle(
         left,
         right,
         depth_test: states.get(0x07) != 0,
-        depth_function: states.get(0x17),
+        depth_function: Comparison::of(states.get(0x17)),
         depth_write: states.get(0x0E) != 0,
         alpha_test: states.get(0x0F) != 0,
-        alpha_function: states.get(0x19),
+        alpha_function: Comparison::of(states.get(0x19)),
         alpha_reference: (states.get(0x18) & 0xFF) as f32 / 255.0,
         blending: states.get(0x1B) != 0,
         source_blend: states.get(0x13),
         target_blend: states.get(0x14),
         fog: states.get(0x1C) != 0,
         fog_colour: unpack(states.get(0x22)),
-        mixing: states.get(0x15),
+        mixing: Mixing::of(states.get(0x15)),
         linear,
         texture: texture.map(|t| Texels::of(t, states.get(0x03) == 3)),
         tile,
@@ -674,10 +666,10 @@ struct Triangle<'a> {
     left: usize,
     right: usize,
     depth_test: bool,
-    depth_function: u32,
+    depth_function: Comparison,
     depth_write: bool,
     alpha_test: bool,
-    alpha_function: u32,
+    alpha_function: Comparison,
     alpha_reference: f32,
     blending: bool,
     linear: bool,
@@ -685,7 +677,7 @@ struct Triangle<'a> {
     target_blend: u32,
     fog: bool,
     fog_colour: Colour,
-    mixing: u32,
+    mixing: Mixing,
     texture: Option<Texels<'a>>,
     tile: &'a Cells<'a>,
 }
@@ -817,9 +809,9 @@ impl Triangle<'_> {
                     texels.nearest(u, v)
                 };
                 out = match self.mixing {
-                    1 | 7 => texel,
-                    4 => [0, 1, 2, 3].map(|n| texel[n] * colour[n]),
-                    _ => {
+                    Mixing::Texel => texel,
+                    Mixing::Product => [0, 1, 2, 3].map(|n| texel[n] * colour[n]),
+                    Mixing::Modulate => {
                         let alpha = if texture.has_alpha() {
                             texel[3]
                         } else {
