@@ -118,7 +118,7 @@ impl Net {
     }
 
     /// The waiting chat messages in the order they came, none left waiting.
-    pub(super) fn take_waiting_chat(&self) -> Vec<WaitingChat> {
+    pub(crate) fn take_waiting_chat(&self) -> Vec<WaitingChat> {
         std::mem::take(
             &mut *self
                 .chat_waiting

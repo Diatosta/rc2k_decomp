@@ -136,7 +136,7 @@ pub struct ListTables {
     /// The stage panel's durations in minutes, by entry +8
     /// (`screens::stage_panel`; the table runs on over unreferenced bytes).
     pub durations: [u32; 37],
-    /// The service pictures' paths (`service::load_background`).
+    /// The service pictures' paths (`menu::service_area::load_background`).
     pub service_pictures: [u32; 60],
     pub gap_after_service_pictures: [u32; 1],
     /// The path "files\g\frnt\back.pcx", as dwords (only read on into).

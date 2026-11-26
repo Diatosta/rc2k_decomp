@@ -33,7 +33,7 @@ pub fn open(link: &Link, flags: u32, name: &[u8]) -> u32 {
 pub(super) fn posted_open_host(net: &Net, _lines: &NetTexts) -> u32 {
     open(&net.link, OPEN_CREATE, &net.link.host_name().read())
 }
-pub(super) fn host_session(
+pub(crate) fn host_session(
     o: crate::owners::Owners<'static>,
     lines: &NetTexts,
 ) -> Result<bool, Refused> {

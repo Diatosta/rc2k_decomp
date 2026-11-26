@@ -43,7 +43,7 @@ pub fn tiles(width: u32) -> u32 {
     if (n as i32) < 1 { 1 } else { n }
 }
 
-/// Where a button goes (`net::draw_button`).
+/// Where a button goes (`menu::net_screens::draw_button`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Button {
     /// Its frame's tiles.

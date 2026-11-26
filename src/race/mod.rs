@@ -48,6 +48,7 @@ pub(crate) mod frame_store;
 mod frame_text;
 pub(crate) mod frame_view;
 pub(crate) mod frame_views;
+pub(crate) mod free_play_start;
 mod game_map;
 mod game_map_store;
 pub(crate) mod groups_store;
@@ -172,23 +173,18 @@ pub(crate) mod start_frame_pictures;
 pub(crate) mod step_viewed_replay;
 pub(crate) mod stop_frame_pictures;
 pub(crate) mod undo_edit;
-mod viewer_palettes;
 
 pub(crate) mod close_viewed_replay;
 pub(crate) mod open_viewed_replay;
 pub(crate) mod save_last_replay;
 pub(crate) mod save_viewed_replay;
 
-pub(crate) mod choose_save_slot;
 pub(crate) mod play_marked;
 mod play_movie;
 mod play_movie_loop;
 mod play_replay_range;
-mod read_replay_header;
+pub(crate) mod read_replay_header;
 pub(crate) mod render_row;
-pub(crate) mod viewer_load_stage;
-pub(crate) mod viewer_snapshot;
-pub(crate) mod viewer_tidy_stage;
 
 pub(crate) mod show_replay_still;
 mod step_replay_cars;

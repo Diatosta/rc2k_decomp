@@ -40,7 +40,7 @@ pub fn note(id: u32, share: u8) {
 }
 
 /// The share heard of the player with DirectPlay id `id`.
-pub(super) fn share_of(id: u32) -> Option<u8> {
+pub(crate) fn share_of(id: u32) -> Option<u8> {
     shares().of(id)
 }
 

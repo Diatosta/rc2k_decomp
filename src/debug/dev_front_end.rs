@@ -160,7 +160,8 @@ fn test_course(o: Owners<'static>) -> Result<(), Refused> {
         // Free play leaves the car where it was: on another course, or with no race
         // yet, that is nowhere, and the first search ends the game.
         let course = SETTINGS.course.load(Relaxed);
-        crate::debug::screens::place_free_play(
+        crate::race::free_play_start::set(
+            &race.shared,
             !crate::debug::screens::raced() || race.shared.vars().stage_number != course,
         );
         // The player's settings, as a race from the menus; then this tab's.

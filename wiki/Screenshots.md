@@ -56,5 +56,5 @@ format, as the original's were (a 16-bit screen mode keeps the 5-6-5 rounding).
 
 Code: `src/gfx/take_screenshot.rs`, `src/gfx/write_screen_pcx.rs`, `src/gfx/shots.rs`,
 `rc2k_core/src/gfx/png_write.rs`,
-`src/race/viewer_snapshot.rs`, `src/race/find_snapshot_number.rs`,
+`src/menu/replay_viewer/snapshot.rs`, `src/race/find_snapshot_number.rs`,
 `src/race/replay_screenshot.rs`.

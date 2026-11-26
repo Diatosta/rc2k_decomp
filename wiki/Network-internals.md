@@ -76,10 +76,10 @@ thread waits on. No connection is made until the player opens the network menu.
 | Step | Code | What happens |
 | --- | --- | --- |
 | Network menu | `src/menu/network_rally_loop.rs` | The entry point from the main menu. |
-| Settings | `src/net/settings_loop.rs` | The network settings; from here the connection is chosen. |
-| Connection | `src/net/choose_connection.rs` | The list of connections to choose from. |
-| Sessions | `src/net/find_sessions.rs`, `choose_session.rs` | Lists the sessions that answered; the player picks one, or hosts (`host_session.rs`, `join_session.rs`). |
-| Lobby | `src/net/lobby_loop.rs` | Everyone gathers here. |
+| Settings | `src/menu/net_screens/settings_loop.rs` | The network settings; from here the connection is chosen. |
+| Connection | `src/menu/net_screens/choose_connection.rs` | The list of connections to choose from. |
+| Sessions | `src/net/find_sessions.rs`, `src/menu/net_screens/choose_session.rs` | Lists the sessions that answered; the player picks one, or hosts (`host_session.rs`, `join_session.rs`). |
+| Lobby | `src/menu/net_screens/lobby_loop.rs` | Everyone gathers here. |
 
 Operations that can take a while (opening a session, listing sessions) can be **posted** to
 the receive thread (`net::post_call`), so the menu keeps drawing while they run.
@@ -244,7 +244,7 @@ view, the cockpit, the sound listener and the HUD follow that car
 | Sockets, hosting, joining | `src/net/dp_session/` |
 | The frames, ops and changes, and their limits | `rc2k_core/src/net/protocol.rs` |
 | The operations the game asks for | `src/net/dp_objects.rs` |
-| The lobby | `src/net/lobby_loop.rs`, `lobby.rs` |
+| The lobby | `src/menu/net_screens/lobby_loop.rs`, `lobby_frame.rs`; `src/net/player_sync.rs` |
 | Starting a race together | `src/net/lets_rally.rs`, `race_wait.rs`, `set_up_race.rs` |
 | What is sent | `src/net/send_turn.rs` and the three `send_*.rs` files |
 | What is done with a received message | `src/net/take_messages.rs`, `apply_message.rs` |

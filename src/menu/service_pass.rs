@@ -1,7 +1,7 @@
 //! `menu::service_pass`: the service area between stages. The money is cleared, the service
 //! minutes go up by 900 and `event_goes_on` is set; for each counted player taking part when the
 //! service is due: the inspection's screen, the fade in, the figures (`menu::driver_stats`),
-//! the repair flags cleared, the service page (`service::service_area_loop`; a yes to leaving
+//! the repair flags cleared, the service page (`menu::service_area::service_area_loop`; a yes to leaving
 //! ends it all), the repairs (`service::apply_repairs`), the entry kind; a player now out
 //! (`entry` 2) gets the faults and the inspection page and is counted in `event_out`, its `service_spent`
 //! takes the money x 100. When every player is out, `event_goes_on` is cleared; `service_due`

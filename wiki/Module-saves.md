@@ -23,7 +23,7 @@ the file buffers, and the preview of a saved game shown on the load screen (`pre
 | `save_best_times.rs` | `src/saves/save_best_times.rs` | Writes them. |
 | `default_*.rs` | `src/saves/default_stage_times.rs` ... | The times and scores a fresh install starts with. |
 | `gather_savegame`, `write_savegame_slot` | files of the same names | Collects a championship's state and writes it into a slot. |
-| `read_savegame_slot_in`, `load_savegame` | `src/saves/read_savegame_slot.rs`, `src/saves/load_savegame.rs` | Reads a slot; puts a saved championship back. |
+| `read_savegame_slot_in` | `src/saves/read_savegame_slot.rs` | Reads a slot. Putting a saved championship back is `load_savegame` in `src/menu/load_savegame.rs`, a front-end flow. |
 | `read_replay_slot` | `src/saves/read_replay_slot.rs` | Reads a saved replay's name and details for the list. |
 | `save_game_data` | `src/saves/save_game_data.rs` | Everything saved when the game is left; `save_options_when_left` saves only the options when a settings page is left (`ScreenId::changes_settings`). |
 

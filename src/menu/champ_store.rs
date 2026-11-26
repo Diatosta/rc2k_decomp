@@ -65,7 +65,7 @@ pub struct ChampValues {
     /// 2 a championship's stage page, 3 a record's (`menu::stage_choice`).
     pub stage_mode: u32,
     /// 1 resets the players' times at the event's start (`menu::run_championship`;
-    /// `saves::load_savegame` clears it).
+    /// `menu::load_savegame` clears it).
     pub reset_times: u32,
     /// The services counted in the event (`menu::begin_event` clears it, `menu::run_championship`
     /// counts in it; saved with the options).

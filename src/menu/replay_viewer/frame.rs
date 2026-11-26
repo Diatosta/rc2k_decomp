@@ -3,7 +3,7 @@
 //! begins; unless at the end, the block's cameras are put into it (`drive::replay_frame_marks`)
 //! and the frame is drawn (`race::show_replay_still`). When a picture is asked
 //! (`snapshot_asked`), the request is cleared, the scene ends (`d3d::end_scene`), the picture is
-//! saved (`race::viewer_snapshot`) and shown. Else, when stopped (`viewer_stopped` 1), the list's
+//! saved (`snapshot`) and shown. Else, when stopped (`viewer_stopped` 1), the list's
 //! texture (`viewer_list_texture`, `d3d::set_texture`), eight render states, each item, the bar's
 //! quads (`drive::tyre_quad`: the frame, with blocks the bar, the two marks and the place shown
 //! along it, the four buttons) and the panel (`menu::replay_viewer::panel`) are drawn; the scene
@@ -34,7 +34,7 @@ pub(super) fn viewer_frame(o: Owners<'static>) -> Result<bool, Refused> {
         replay.replay_view().snapshot_asked.set(0);
         // Nor can ending it.
         crate::d3d::device::end_layer(&o.gfx.d3d);
-        crate::race::viewer_snapshot::viewer_snapshot(gfx, o.system)?;
+        crate::menu::replay_viewer::snapshot::viewer_snapshot(gfx, o.system)?;
     } else {
         let stopped_now = race.shared.replay_file().viewer_stopped;
         if stopped_now {

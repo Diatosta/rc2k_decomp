@@ -18,7 +18,7 @@
 //!   again) and loaded; if none is chosen the old one is reloaded if open, else the viewer is
 //!   left (`list_leave` 1).
 //! - 0x15: saved back (a saved slot below 100, else as 0x16).
-//! - 0x16: saved as a slot chosen (`race::choose_save_slot`, `race::save_viewed_replay`).
+//! - 0x16: saved as a slot chosen (`choose_save_slot`, `race::save_viewed_replay`).
 //! - 0x17: a picture of the next frame (`snapshot_asked` 1).
 //! - 0xE, 0x18: the block's camera byte 2 / 3 flipped, spread on (`race::spread_camera`).
 //! - 0xF: byte 5 one on (0 .. 3, past 3 back to 2; a one-player replay with two cars or more
@@ -286,12 +286,12 @@ fn another_replay(race: &'static Race, o: Owners<'static>) -> Result<(), Refused
     if replay.replay_view().last_race_viewed.get() {
         return Ok(());
     }
-    crate::race::viewer_tidy_stage::viewer_tidy_stage(race, o)?;
+    crate::menu::replay_viewer::tidy_stage::viewer_tidy_stage(race, o)?;
     loop {
         let slot = crate::menu::replay_slot_loop::replay_slot_loop(o, false)?;
         if slot == u32::MAX {
             if shared.replay_file().replay_open {
-                return crate::race::viewer_load_stage::viewer_load_stage(race, o);
+                return crate::menu::replay_viewer::load_stage::viewer_load_stage(race, o);
             }
             o.menus.list.write().list_leave = 1;
             return Ok(());
@@ -300,7 +300,9 @@ fn another_replay(race: &'static Race, o: Owners<'static>) -> Result<(), Refused
         crate::race::close_viewed_replay::close_viewed_replay(race)?;
         use crate::race::open_viewed_replay::Opened;
         match crate::race::open_viewed_replay::open_viewed_replay(race, o.system, slot)? {
-            Opened::Yes => return crate::race::viewer_load_stage::viewer_load_stage(race, o),
+            Opened::Yes => {
+                return crate::menu::replay_viewer::load_stage::viewer_load_stage(race, o);
+            }
             // An empty slot: the slot list is shown again.
             Opened::Missing => {}
             Opened::Damaged => crate::menu::replay_viewer::tell_damaged(slot),
@@ -318,7 +320,7 @@ fn save(race: &'static Race, o: Owners<'static>, back: bool) -> Result<(), Refus
     let slot = if back && shared.replay_file().viewer_slot < 100 {
         shared.replay_file().viewer_slot
     } else {
-        let slot = crate::race::choose_save_slot::choose_save_slot(race, o)?;
+        let slot = crate::menu::replay_viewer::choose_save_slot::choose_save_slot(race, o)?;
         if slot == u32::MAX {
             return Ok(());
         }

@@ -2,6 +2,7 @@
 //! its own). Watched in one view, the sounds are placed from the followed car, so the cars far
 //! from it are quiet; in a split screen each car keeps its own place, as in the race.
 
+use crate::race::owner::Race;
 use crate::race::owner_shared::RaceShared;
 use std::sync::atomic::Ordering::Relaxed;
 
@@ -26,4 +27,15 @@ pub fn listener_place(shared: &RaceShared) -> Option<[f32; 3]> {
     } else {
         None
     }
+}
+
+/// The car models of the viewed replay when it has more than two cars (and so every car is
+/// heard), as `rc2k_core::race::replay_v2::Extension::heard_cars` says.
+pub fn every_car_kinds(race: &Race) -> Option<Vec<u32>> {
+    race.replay
+        .v2()
+        .lock()
+        .ext
+        .as_ref()
+        .and_then(rc2k_core::race::replay_v2::Extension::heard_kinds)
 }

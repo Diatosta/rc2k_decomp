@@ -44,19 +44,19 @@ pub struct ReplayFileBlock {
     /// The `seasoncode` setting (`settings::read_settings`, `race::replay`: the header's
     /// season code).
     pub season_code: u32,
-    /// Kind 0x35's first texture kept (`race::viewer_palettes`).
+    /// Kind 0x35's first texture kept (`menu::replay_viewer::palettes`).
     pub viewer_first_texture_a: u32,
-    /// Kind 0x35's first slot kept; the list's texture (`race::viewer_palettes`,
+    /// Kind 0x35's first slot kept; the list's texture (`menu::replay_viewer::palettes`,
     /// `menu::replay_viewer::frame`).
     pub viewer_list_texture: u32,
-    /// Kind 0x2A's first texture kept; the panel's texture (`race::viewer_palettes`,
+    /// Kind 0x2A's first texture kept; the panel's texture (`menu::replay_viewer::palettes`,
     /// `menu::replay_viewer::panel`).
     pub viewer_panel_texture: u32,
-    /// Kind 0x2A's first slot kept (`race::viewer_palettes`, `menu::replay_viewer::panel`).
+    /// Kind 0x2A's first slot kept (`menu::replay_viewer::palettes`, `menu::replay_viewer::panel`).
     pub viewer_device_texture: u32,
-    /// The viewer's stage is loaded (`race::viewer_load_stage`, `race::viewer_tidy_stage`).
+    /// The viewer's stage is loaded (`menu::replay_viewer::load_stage`, `menu::replay_viewer::tidy_stage`).
     pub viewer_stage_loaded: u32,
-    /// The viewer built the fonts (`race::viewer_load_stage`).
+    /// The viewer built the fonts (`menu::replay_viewer::load_stage`).
     pub viewer_fonts_built: u32,
     /// The replay index, "RCIB" through the places, 0x3850 bytes, read and written in place
     /// (`race::replay`, `race::open_viewed_replay`).

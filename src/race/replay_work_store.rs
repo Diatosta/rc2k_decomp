@@ -12,7 +12,7 @@ pub struct ReplayWork {
     /// `race::viewer`).
     pub header_stage: u32,
     /// The header's mode, offset 4; the viewer copies it to the run kind
-    /// (`race::viewer_load_stage`).
+    /// (`menu::replay_viewer::load_stage`).
     pub header_mode: u32,
     /// The header's players, offset 8 (`race::race_end`).
     pub header_players: u32,
@@ -21,7 +21,7 @@ pub struct ReplayWork {
     /// The header's car kind 0 (the first car's, limits 0x16 .. 0x21 checked), offset 0x10
     /// (`race::viewer`, `race::race_end`).
     pub header_kind_0: u32,
-    /// The header's car kind 1, offset 0x14 (`race::viewer_load_stage`).
+    /// The header's car kind 1, offset 0x14 (`menu::replay_viewer::load_stage`).
     pub header_kind_1: u32,
     /// The header's car kind 2, offset 0x18 (`race::race_end`).
     pub header_kind_2: u32,
@@ -30,9 +30,9 @@ pub struct ReplayWork {
     /// One player (1) or two, set by `race::record_replay_header`; read by
     /// `drive::write_replay_frames`, the viewer (`race::viewer`).
     pub header_one_player: u32,
-    /// The first car's co-driver sex (`race::replay`, `race::viewer_load_stage`).
+    /// The first car's co-driver sex (`race::replay`, `menu::replay_viewer::load_stage`).
     pub header_codriver_sex_0: u32,
-    /// The second car's co-driver sex (`race::replay`, `race::viewer_load_stage`).
+    /// The second car's co-driver sex (`race::replay`, `menu::replay_viewer::load_stage`).
     pub header_codriver_sex_1: u32,
     /// The header's start place, offset 0x2C (`race::race_end`).
     pub header_start_place: u32,
@@ -55,7 +55,7 @@ pub struct ReplayWork {
     /// `race::replay`).
     pub header_patches: [u32; 13],
     /// The low byte of the first dword is the first car's door (race) number the viewer
-    /// reads (`race::viewer_load_stage`); the rest is read by no code.
+    /// reads (`menu::replay_viewer::load_stage`); the rest is read by no code.
     pub after_header: [u32; 162],
     /// The wished camera per head byte, indexed by a byte of the frame head
     /// (`drive::replay_cameras`).

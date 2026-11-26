@@ -9,6 +9,9 @@ use crate::saves::best_times_store::{BestTimes, RallyTimes};
 use crate::saves::preview_store::SavegamePreview;
 use crate::saves::write_savegame_slot::SaveGames;
 
+/// The bytes a saved game's or a replay's name takes in its list.
+pub const SLOT_NAME_LEN: usize = 0x20;
+
 /// The file names and kept values that belong to no larger store.
 pub struct Files {
     /// The saved game's file name, the number's two digits last.

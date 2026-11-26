@@ -33,7 +33,7 @@ use rc2k_core::net::messages;
 /// The players the blocks have room for.
 pub const MOST_PLAYERS: u32 = rc2k_core::net::players::MOST;
 
-/// A session joined (`net::start_link`): the round is taken from the host's first call.
+/// A session joined (`menu::net_screens::start_link`): the round is taken from the host's first call.
 pub fn joined(net: &Net) {
     net.vars.receiver.round_unknown.set(true);
 }

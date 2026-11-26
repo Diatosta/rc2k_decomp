@@ -347,7 +347,7 @@ impl ScreenId {
             ScreenId::VisualOptions => &crate::menu::visual_options_loop::SCREEN,
             ScreenId::VisualPreferences => &crate::menu::visual_preferences_loop::SCREEN,
             ScreenId::Welcome => &crate::menu::welcome_loop::SCREEN,
-            ScreenId::ServiceArea => &crate::service::service_area_loop::SCREEN,
+            ScreenId::ServiceArea => &crate::menu::service_area::service_area_loop::SCREEN,
         }
     }
 }

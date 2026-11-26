@@ -1,5 +1,5 @@
 //! The network's variables, typed: `NetShared` (chat,
-//! send and receive buffers, the received message stores and the chat zone's picture), `Button` (`net::draw_button`'s) and
+//! send and receive buffers, the received message stores and the chat zone's picture), `Button` (`menu::net_screens::draw_button`'s) and
 //! `NetMain`'s records (the item edited, this machine's settings, the address being built, the
 //! session joined, the lobby's `LobbyVars`), which only the game's thread reaches.
 //!
@@ -391,12 +391,54 @@ impl SessionDesc {
     }
 }
 
+/// The texts an edit works on: the settings' machine name, host address and players' count,
+/// and the chat's input line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditedText {
+    MachineName = 1,
+    HostAddress = 2,
+    MostPlayers = 3,
+    ChatInput = 4,
+}
+
+impl EditedText {
+    /// The text's buffer.
+    pub fn text(
+        self,
+        net: &crate::net::owner::Net,
+    ) -> &crate::memory::plain_buffer::PlainBuffer<64> {
+        match self {
+            EditedText::MachineName => &net.setup().machine_name,
+            EditedText::HostAddress => &net.setup().host_address,
+            EditedText::MostPlayers => &net.settings().most_players_text,
+            EditedText::ChatInput => &net.lobby().chat_input,
+        }
+    }
+}
+
+/// Which text an edit works on (none: nothing is edited).
+pub struct EditedTextCell(crate::memory::session::Plain<Option<EditedText>>);
+
+impl EditedTextCell {
+    pub const fn new() -> Self {
+        Self(crate::memory::session::Plain::new(None))
+    }
+
+    pub fn get(&self) -> Option<EditedText> {
+        self.0.get()
+    }
+
+    pub fn set(&self, text: EditedText) {
+        self.0.set(Some(text));
+    }
+}
+
 /// What the screen's text edit works on: the item edited, which text, how wide it may be, its
 /// font, and the text as it was before the edit (put back by Escape). The network settings and
 /// the lobby each have their own.
 pub struct Editing {
     /// The text of the item edited (none: nothing is edited).
-    pub edit_text: crate::net::begin_edit::EditedTextCell,
+    pub edit_text: EditedTextCell,
     /// The item edited and the widest the text may be (`EditValues`).
     pub values: RefCell<EditValues>,
     /// The font the edited text is measured with.
@@ -427,7 +469,7 @@ impl Editing {
 
     pub const fn new() -> Self {
         Self {
-            edit_text: crate::net::begin_edit::EditedTextCell::new(),
+            edit_text: EditedTextCell::new(),
             values: RefCell::new(EditValues {
                 edited: 0,
                 edit_width: 0,
@@ -824,7 +866,7 @@ impl NetShared {
 
     /// Player `n`'s block for a core's closure, which cannot carry a refusal: a number the
     /// block table has no room for ends the program with it.
-    pub(super) fn player_block_or_end(&self, n: u32) -> &PlayerBlock {
+    pub(crate) fn player_block_or_end(&self, n: u32) -> &PlayerBlock {
         self.player_block(n)
             .unwrap_or_else(|e| crate::fatal::raise::end("a player's block", e))
     }
@@ -853,16 +895,16 @@ impl NetShared {
     }
 }
 
-/// `net::draw_button`'s arguments and measurements, the game thread's.
+/// `menu::net_screens::draw_button`'s arguments and measurements, the game thread's.
 pub struct Button {
     /// The values (`ButtonValues`).
     pub values: RefCell<ButtonValues>,
 }
 
-/// `net::draw_button`'s arguments and measurements.
+/// `menu::net_screens::draw_button`'s arguments and measurements.
 #[derive(Clone, rc2k_derive::PlainRecord)]
 pub struct ButtonValues {
-    /// `net::draw_button`'s string.
+    /// `menu::net_screens::draw_button`'s string.
     pub text: u32,
     /// Its flags.
     pub flags: u32,

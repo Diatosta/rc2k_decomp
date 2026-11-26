@@ -55,6 +55,8 @@ pub struct RaceShared {
     pub heard_turn: GameThread<crate::race::heard_turn::HeardTurn>,
     /// Whether the cars of the replay now viewed are all heard (`race::heard_cars`).
     pub every_car_heard: std::sync::atomic::AtomicBool,
+    /// Whether a free play race starts its car at the start line (`race::free_play_start`).
+    pub free_play_at_start: std::sync::atomic::AtomicBool,
     main: GameThread<SharedMain>,
     /// The random numbers: the main generator and the sounds' and drawing's own streams. Drawing
     /// threads draw from it in the list's order (`Randoms::next_drawing`).
@@ -96,6 +98,7 @@ impl RaceShared {
             replay_templates: Templates::new(),
             heard_turn: GameThread::new(crate::race::heard_turn::HeardTurn::new()),
             every_car_heard: std::sync::atomic::AtomicBool::new(false),
+            free_play_at_start: std::sync::atomic::AtomicBool::new(false),
             random: crate::math::next_random::Randoms::new(),
             main: GameThread::new(SharedMain {
                 tables: RefCell::new(RaceTables::new()),

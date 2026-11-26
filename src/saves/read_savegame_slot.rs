@@ -7,14 +7,14 @@
 //! there and fails any of these is damaged: the player is told (`saves::damaged_file`) and the
 //! slot stays empty. A slot with no file is empty without a word. It only fills the buffer: putting the
 //! state back into the game is done by its callers `screens::draw_savegame_preview` and
-//! `saves::load_savegame`. Called for all 100 slots at start-up (`system::load_game_data`).
+//! `menu::load_savegame`. Called for all 100 slots at start-up (`system::load_game_data`).
 //! Refuses a slot past 99.
 
 use crate::errors::{BadInput, Refused};
 use crate::files::numbered_path::numbered_path_bytes;
 use crate::files::read_file::{ReadResult, read_file_into};
-use crate::menu::name_lists::NAME_LEN;
 use crate::saves::damaged_file;
+use crate::saves::owner::SLOT_NAME_LEN;
 use crate::saves::owner::Saves;
 use crate::saves::write_savegame_slot::{FILE_LEN, SLOTS};
 use rc2k_core::strings::own::id::DAMAGED_SAVEGAME;
@@ -44,8 +44,8 @@ fn take_slot(saves: &Saves, slot: u32, read: ReadResult) -> Result<bool, Refused
     match kept::judge_slot(read.bytes_read, read.ok, FILE_LEN, name) {
         kept::SlotFile::Named(name) => {
             saves.save_games.names.write_at(
-                slot as usize * NAME_LEN,
-                &name[..NAME_LEN],
+                slot as usize * SLOT_NAME_LEN,
+                &name[..SLOT_NAME_LEN],
                 "a savegame slot's name",
             )?;
             Ok(true)
@@ -65,7 +65,12 @@ mod tests {
 
     /// A saved game's head with the name `n` repeated.
     fn head(n: u8) -> [u8; 0x30] {
-        kept::slot_head(kept::SAVEGAME, kept::SAVEGAME_VERSION, 0, &[n; NAME_LEN])
+        kept::slot_head(
+            kept::SAVEGAME,
+            kept::SAVEGAME_VERSION,
+            0,
+            &[n; SLOT_NAME_LEN],
+        )
     }
 
     fn read(bytes_read: Option<u32>, ok: bool) -> ReadResult {
@@ -76,7 +81,7 @@ mod tests {
         saves
             .save_games
             .names
-            .read_at(slot * NAME_LEN, NAME_LEN, "a name")
+            .read_at(slot * SLOT_NAME_LEN, SLOT_NAME_LEN, "a name")
             .unwrap()
     }
 
@@ -93,7 +98,7 @@ mod tests {
             .unwrap();
         let whole = FILE_LEN as u32;
         assert!(take_slot(&saves, 3, read(Some(whole), true)).unwrap());
-        assert_eq!(name_of(&saves, 3), vec![b'A'; NAME_LEN]);
+        assert_eq!(name_of(&saves, 3), vec![b'A'; SLOT_NAME_LEN]);
         for (slot, result) in [
             (4, read(Some(0x30), true)),
             (5, read(Some(whole - 1), true)),
@@ -102,7 +107,7 @@ mod tests {
             (8, read(None, false)),
         ] {
             assert!(!take_slot(&saves, slot, result).unwrap(), "{result:?}");
-            assert_eq!(name_of(&saves, slot as usize), vec![0; NAME_LEN]);
+            assert_eq!(name_of(&saves, slot as usize), vec![0; SLOT_NAME_LEN]);
         }
         // Garbage of the right length.
         saves
@@ -111,9 +116,9 @@ mod tests {
             .write_at(0, &[0xEE; 0x30], "garbage")
             .unwrap();
         assert!(!take_slot(&saves, 9, read(Some(whole), true)).unwrap());
-        assert_eq!(name_of(&saves, 9), vec![0; NAME_LEN]);
+        assert_eq!(name_of(&saves, 9), vec![0; SLOT_NAME_LEN]);
         // The head of another kind of file.
-        let replay = kept::slot_head(kept::REPLAY, 0x5_0400, 0, &[b'R'; NAME_LEN]);
+        let replay = kept::slot_head(kept::REPLAY, 0x5_0400, 0, &[b'R'; SLOT_NAME_LEN]);
         saves.save_games.file.write_at(0, &replay, "head").unwrap();
         assert!(!take_slot(&saves, 10, read(Some(whole), true)).unwrap());
     }

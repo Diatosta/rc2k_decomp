@@ -10,16 +10,16 @@
 use crate::errors::{BadInput, Refused};
 use crate::files::numbered_path::numbered_path_bytes;
 use crate::files::read_file::{ReadResult, read_file_into};
-use crate::menu::name_lists::NAME_LEN;
 use crate::race::owner::Race;
 use crate::saves::damaged_file;
+use crate::saves::owner::SLOT_NAME_LEN;
 use rc2k_core::strings::own::id::DAMAGED_REPLAY;
 
 const HEAD_LEN: usize = 0x430;
 const SLOTS: u32 = 100;
 
 fn slot_name(race: &'static Race, slot: u32) -> crate::memory::place::BytePlace {
-    crate::memory::place::BytePlace::In(&race.shared.replays().names, slot as usize * NAME_LEN)
+    crate::memory::place::BytePlace::In(&race.shared.replays().names, slot as usize * SLOT_NAME_LEN)
 }
 
 /// True if the slot's file was read and accepted.
@@ -54,7 +54,7 @@ fn take_slot(race: &'static Race, slot: u32, kind: u8, read: ReadResult) -> Resu
     let name = kept::replay_name(&bytes[..0x30]);
     match kept::judge_slot(read.bytes_read, read.ok, HEAD_LEN, name) {
         kept::SlotFile::Named(name) => {
-            slot_name(race, slot).write(&name[..NAME_LEN], "a replay slot's name")?;
+            slot_name(race, slot).write(&name[..SLOT_NAME_LEN], "a replay slot's name")?;
             race.shared.replays().kinds.set(slot as usize, kind);
             Ok(true)
         }
@@ -84,7 +84,7 @@ mod tests {
         let _lock = crate::test_support::test_lock();
         let race = crate::test_support::own::owners().race;
         let replays = race.shared.replays();
-        let head = kept::slot_head(kept::REPLAY, 0x5_0400, 0, &[b'Z'; NAME_LEN]);
+        let head = kept::slot_head(kept::REPLAY, 0x5_0400, 0, &[b'Z'; SLOT_NAME_LEN]);
         replays.header.write_at(0, &head, "head").unwrap();
         let whole = HEAD_LEN as u32;
         let kind_of = |slot: u32| replays.kinds.get(slot as usize);

@@ -4,7 +4,7 @@
 //! the mode, `viewer_slot` the replay, `hold_car_revs` 1 while it runs.
 //!
 //! Then the replay is opened (`race::open_viewed_replay`; failing: the end), with no camera edit,
-//! `last_race_viewed` whether it is the last race's, the stage loaded (`race::viewer_load_stage`),
+//! `last_race_viewed` whether it is the last race's, the stage loaded (`load_stage`),
 //! the replay mode put to playing (`replay_frames::VIEWER_MODE`, for the still frames), the list set up
 //! (`viewer_list`: no sound, shown, not leaving, the clocks, item 6), the pending key dropped and
 //! the items marked (`menu::replay_viewer::mark_items`). Each frame after (shown by `screens::run_frame`
@@ -21,7 +21,7 @@
 //! (`menu::replay_viewer::list_item_unusable`) moved on the way it went, else back, else to item 6 (or 0x13 when
 //! item 6 is marked); the menu sound asked (`viewer_sound`) played (`sound::play_menu_sound`);
 //! `list_leave` 1 ends it. At the end the replay closed (`race::close_viewed_replay`), the front
-//! end back (`race::viewer_tidy_stage`), `viewer_stopped` and `hold_car_revs` 0.
+//! end back (`tidy_stage`), `viewer_stopped` and `hold_car_revs` 0.
 //!
 //! A replay named when the program was started (`launched_replay`) is viewed as mode 2's, its
 //! slot given instead of chosen on the loading screen, and it plays at once, as Enter on the
@@ -32,18 +32,23 @@
 //! Key 0x26 is in `KEYS` twice (0x1D, then 0x14 never reached; a slip kept as is).
 
 pub(crate) mod action;
+pub(crate) mod choose_save_slot;
 mod frame;
 mod item;
 mod list_clear_marks;
 mod list_item_unusable;
 mod list_step;
+pub(crate) mod load_stage;
 mod mark_items;
+mod palettes;
 mod panel;
 pub(crate) mod render_dialog;
 mod render_progress;
 pub(crate) mod render_row;
 pub(crate) mod replay_mode;
 pub(crate) mod replay_mode_2;
+mod snapshot;
+mod tidy_stage;
 mod tip;
 
 use crate::errors::Refused;
@@ -207,7 +212,7 @@ fn shown_hud(race: &Race, o: Owners<'static>) -> [u32; 2] {
 fn end(race: &'static Race, o: Owners<'static>) -> Result<(), Refused> {
     crate::drive::replay_cameras::set_shown_hud(None);
     crate::race::close_viewed_replay::close_viewed_replay(race)?;
-    crate::race::viewer_tidy_stage::viewer_tidy_stage(race, o)?;
+    crate::menu::replay_viewer::tidy_stage::viewer_tidy_stage(race, o)?;
     race.shared.replay_file_mut().viewer_stopped = false;
     race.shared.replay_file_mut().hold_car_revs = 0;
     Ok(())
@@ -220,9 +225,8 @@ fn view(race: &'static Race, o: Owners<'static>, start: Start) -> Result<Viewed,
     let devices = &o.input.devices;
     let session = &system.session;
     let replay = &race.replay;
-    use crate::race::{
-        open_viewed_replay, save_last_replay, step_viewed_replay, viewer_load_stage,
-    };
+    use crate::race::{open_viewed_replay, save_last_replay, step_viewed_replay};
+    use load_stage::viewer_load_stage;
     let (mode, launched) = match start {
         Start::Menu(mode) => (mode, None),
         Start::Launched { slot, .. } => (Mode::Saved, Some(slot)),
@@ -271,7 +275,7 @@ fn view(race: &'static Race, o: Owners<'static>, start: Start) -> Result<Viewed,
     }
     race.viewer_buffers_mut().camera_edit = 0;
     replay.replay_view().last_race_viewed.set(slot == LAST_RACE);
-    viewer_load_stage::viewer_load_stage(race, o)?;
+    viewer_load_stage(race, o)?;
     // The replay is the race shown from here on, its still frames as well as its play: before it
     // is first played too, its cars are stepped as a playing replay's and the views laid out as its
     // blocks say (else as the race the game last held: the players' own views, whatever the

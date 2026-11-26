@@ -11,7 +11,7 @@ use crate::net::owner::Net;
 const COMMAND: &[u8] = b"/kick ";
 
 /// Whether `typed` is the kick command (case ignored, with a space after it).
-pub(super) fn is_kick(typed: &[u8]) -> bool {
+pub(crate) fn is_kick(typed: &[u8]) -> bool {
     typed.len() >= COMMAND.len() && typed[..COMMAND.len()].eq_ignore_ascii_case(COMMAND)
 }
 
@@ -22,7 +22,7 @@ fn kick_name(typed: &[u8]) -> &[u8] {
 
 /// Runs the command in `typed` (the typed line up to its end): the player named is put out when
 /// this machine hosts; a line tells the result.
-pub(super) fn kick_command(
+pub(crate) fn kick_command(
     net: &Net,
     strings: &crate::strings::owner::Strings,
     gfx: &'static Gfx,

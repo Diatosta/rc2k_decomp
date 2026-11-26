@@ -564,7 +564,7 @@ pub(super) fn host_player(this: u32) -> Option<u32> {
 }
 
 /// The round trip in ms to the host of the machine `player` is on (`Session::ping_of`).
-pub(super) fn ping_of(this: u32, player: u32) -> Option<u32> {
+pub(crate) fn ping_of(this: u32, player: u32) -> Option<u32> {
     session(this).and_then(|s| s.ping_of(player))
 }
 
@@ -667,7 +667,7 @@ pub(super) fn initialize_connection_with(this: u32, address: Option<&[u8]>) -> u
 static PORT_IN_USE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// The port a failed attempt to host found in use, once.
-pub(super) fn take_port_in_use() -> Option<u16> {
+pub(crate) fn take_port_in_use() -> Option<u16> {
     match PORT_IN_USE.swap(0, std::sync::atomic::Ordering::Relaxed) {
         0 => None,
         port => u16::try_from(port).ok(),

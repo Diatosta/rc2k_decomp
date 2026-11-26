@@ -911,11 +911,13 @@ impl Callee {
             Self::PlayStageSpeech => v::play_stage_speech(entry.owners)?,
             Self::PlayRallySpeech => v::play_rally_speech(entry.owners)?,
             Self::LoadWelcomePicture => v::load_welcome_picture(entry.owners)?,
-            Self::LoadServiceBackground => crate::service::load_background::load_background_in(
-                menus,
-                entry.owners.gfx,
-                entry.owners.system,
-            )?,
+            Self::LoadServiceBackground => {
+                crate::menu::service_area::load_background::load_background_in(
+                    menus,
+                    entry.owners.gfx,
+                    entry.owners.system,
+                )?;
+            }
             Self::MarkStageChoice => {
                 crate::menu::mark_stage_choice::mark_stage_choice(&play.champ_view);
             }
@@ -928,7 +930,7 @@ impl Callee {
                 )?;
             }
             Self::EditSetupName => {
-                crate::service::edit_setup_name::edit_setup_name(
+                crate::menu::service_area::edit_setup_name::edit_setup_name(
                     entry.owners.input,
                     crate::strings::append_string_by_id::StringOwners::of(entry.owners),
                     menus,
@@ -1274,7 +1276,7 @@ impl ScreenHost for MenuHost<'_> {
     fn run_item_action(&mut self) -> Result<ActionResult, Refused> {
         if let Some(invite) = self.invited.take() {
             crate::program_log::log("menu: an invitation to a network game is followed");
-            crate::net::start_link::start_link_invited(self.entry.owners, invite)?;
+            crate::menu::net_screens::start_link::start_link_invited(self.entry.owners, invite)?;
             return Ok(ActionResult::default());
         }
         run_item_action(self.entry.owners, self.action_menu)

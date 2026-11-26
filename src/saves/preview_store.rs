@@ -6,7 +6,7 @@ use std::cell::Cell;
 
 /// The savegame preview.
 pub struct SavegamePreview {
-    /// The `usesavegamekeys` setting of `var\ral.cfg`; 0 lets `saves::load_savegame` call
+    /// The `usesavegamekeys` setting of `var\ral.cfg`; 0 lets `menu::load_savegame` call
     /// `keep_player_settings`.
     pub use_savegame_keys: Cell<u32>,
     /// The slot whose saved game is shown (0x65 = none yet).

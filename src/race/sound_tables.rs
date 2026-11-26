@@ -189,7 +189,7 @@ pub fn set_up_race_sound_objects(
 /// the sound objects of a two-player race, so the second car can be heard when it is the one
 /// shown. With `every_car` (the car models of a replay of more than two cars) each car has a
 /// player's sound object, so that every car is heard.
-pub(super) fn set_up_viewer_race_sound_objects(
+pub(crate) fn set_up_viewer_race_sound_objects(
     o: crate::owners::Owners<'static>,
     v: &ObjectVars<'_>,
     both_cars: bool,

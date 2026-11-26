@@ -6,7 +6,7 @@ use crate::net::build_address::build_address;
 use crate::net::lobby::{log_bytes, log_hex, log_int_nl};
 use crate::net::owner::Net;
 use crate::race::viewer_screen_store::{NetTexts, texts};
-pub(super) fn init_connection(
+pub(crate) fn init_connection(
     net: &Net,
     lines: &NetTexts,
     connection: u32,

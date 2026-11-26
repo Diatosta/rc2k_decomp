@@ -93,7 +93,7 @@ set-up names. Its state is in `src/menu/text_entry.rs`: the length so far, the l
 and a copy of the text as it was, which Escape brings back. Each use has a small editor that
 runs once a frame while the entry is going on and takes the keys before the menu does:
 `menu::edit_player_name`, `menu::edit_savegame_name`, `menu::edit_replay_name`,
-`service::edit_setup_name`. Enter ends the entry and keeps the text.
+`menu::service_area::edit_setup_name`. Enter ends the entry and keeps the text.
 
 ## Events
 
@@ -112,7 +112,7 @@ be tested without drawing anything.
 | --- | --- | --- |
 | Single rally | `rounds::single_rally`, `single_rally_split`, `single_rally_two` .. `single_rally_four` | One function per number of players; `_split` is two players on one screen; `single_rally_split_many` (3 or 4) is the larger one, which the players menu's "3 players on one screen" / "4 players on one screen" items (`Seats::SplitThree`, `SplitFour`) start, and `--players 3` / `4` start. |
 | Time trial | `rounds::time_trial_one`, `time_trial_split`, `time_trial_two` .. `time_trial_four` | Has its own service step before the stage (`menu::time_trial_service`). |
-| Championship | `championship::run`, started through `starters::start` | The game-side driver is `src/menu/run_championship.rs`; it can also continue from a saved game (`saves::load_savegame`). |
+| Championship | `championship::run`, started through `starters::start` | The game-side driver is `src/menu/run_championship.rs`; it can also continue from a saved game (`menu::load_savegame`). |
 | Arcade | `arcade_event::arcade_event` | Levels of six stages; a failed race retries the level. Game side: `src/menu/arcade_event.rs`, `arcade_steps.rs`. |
 
 ### The shape of an event
@@ -143,7 +143,7 @@ save the championship (`src/menu/save_championship_loop.rs`).
 
 Between stages the car can be repaired and its set-up changed, against a budget of service
 time. `menu::service_pass` runs it for each player: the inspection's screen, then the service
-page, `service::service_area_loop` (it is an ordinary screen: `menu::screen_loop` with the
+page, `menu::service_area::service_area_loop` (it is an ordinary screen: `menu::screen_loop` with the
 service area's own `Screen`).
 
 On the page the player marks repairs (`service::toggle_repair_choice`; the total is kept by

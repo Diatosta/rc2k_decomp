@@ -39,7 +39,7 @@ pub fn any_won(secret: &dyn CarEntries, won: &dyn CarEntries) -> Result<bool, Re
     }
     Ok(answer?)
 }
-pub(super) fn car_list(lists: &CarLists) -> Result<CarList, Refused> {
+pub(crate) fn car_list(lists: &CarLists) -> Result<CarList, Refused> {
     Ok(if any_won(&lists.cars_second, &lists.secret_cars)? {
         CarList::WithClio
     } else {

@@ -3,8 +3,8 @@
 //! sync with 'P' messages runs and when all have answered `race_over` is 1. Returns `race_over`.
 
 use crate::errors::Refused;
-use crate::net::lobby_loop::{all_states, sync};
 use crate::net::owner::Net;
+use crate::net::player_sync::{all_states, sync};
 use rc2k_core::net::players::State;
 pub(super) fn race_wait(
     net: &Net,

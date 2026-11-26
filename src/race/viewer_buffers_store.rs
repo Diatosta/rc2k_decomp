@@ -8,7 +8,7 @@ use rc2k_core::race::replay_v2::{BLOCK_BYTES as V2_BLOCK_BYTES, MOST_BLOCKS, TAI
 
 #[derive(Clone, rc2k_derive::PlainRecord)]
 pub struct ViewerBuffers {
-    /// 256 colours the panel fonts' palettes point at (`race::viewer_palettes`).
+    /// 256 colours the panel fonts' palettes point at (`menu::replay_viewer::palettes`).
     pub colours: [u32; 256],
     /// The bytes of the block filled, where the next frame goes (`race::replay`,
     /// `drive::write_replay_frames`, `race::open_viewed_replay`). An offset into the block.

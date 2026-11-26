@@ -9,7 +9,7 @@ use crate::net::add_chat_line::{add_chat_line, text_in};
 use crate::net::dplay_send::dplay_send;
 use crate::net::owner::Net;
 use rc2k_core::net::message::{CHAT_TEXT_MOST, Message};
-pub(super) fn send_chat(
+pub(crate) fn send_chat(
     net: &Net,
     gfx: &'static Gfx,
     player: u32,

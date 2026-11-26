@@ -36,7 +36,7 @@ const FIRST_OWN_PALETTE: usize = 17;
 const FIRST_FIXED_PALETTE: usize = 16;
 /// The blended font's palette (15 entries are made, `text::blend_font`).
 pub const BLENDED_PLACE: u32 = 16 << 10;
-/// The replay viewer's panel fonts' palette (`race::viewer_palettes`).
+/// The replay viewer's panel fonts' palette (`menu::replay_viewer::palettes`).
 pub const VIEWER_PALETTE: u32 = 17 << 10;
 /// The loading font's palette: the fonts block's palette sheet (`gfx::build_fonts`).
 pub const SHEET_PLACE: u32 = 18 << 10;

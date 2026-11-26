@@ -168,6 +168,6 @@ in the second rally:
 | `0x4C` | 652 bytes | player 1's record; its name at `0x4C` + `0x124` = `0x170` |
 
 Code: `src/saves/write_savegame_slot.rs`, `src/saves/gather_savegame.rs`,
-`src/saves/read_savegame_slot.rs`, `src/saves/load_savegame.rs`,
+`src/saves/read_savegame_slot.rs`, `src/menu/load_savegame.rs`,
 `rc2k_core/src/saves/savegame.rs`, `rc2k_core/src/menu/player.rs` (the player record),
 `src/menu/drivers_store.rs` (the driver record).

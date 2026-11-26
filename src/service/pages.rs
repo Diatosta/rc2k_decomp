@@ -52,12 +52,12 @@ pub struct ChangePage {
     pub item: u32,
 }
 
-pub(super) const STEERING_SENSITIVITY: SimplePage = SimplePage {
+pub(crate) const STEERING_SENSITIVITY: SimplePage = SimplePage {
     down: step_steering_sensitivity_down::STEPPER,
     up: step_steering_sensitivity_up::STEPPER,
     in_car: SetupField::SteeringSensitivity,
 };
-pub(super) const BRAKE_BALANCE: SimplePage = SimplePage {
+pub(crate) const BRAKE_BALANCE: SimplePage = SimplePage {
     down: step_brake_balance_down::STEPPER,
     up: step_brake_balance_up::STEPPER,
     in_car: SetupField::BrakeBalance,

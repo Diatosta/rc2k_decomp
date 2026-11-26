@@ -764,7 +764,7 @@ pub fn shots_on() -> bool {
     folder().is_some() && !shot_clocks().is_empty()
 }
 
-/// The replay's stage about to load (`race::viewer_load_stage`): with `RC2K_SHOT_CLOCKS`
+/// The replay's stage about to load (`menu::replay_viewer::load_stage`): with `RC2K_SHOT_CLOCKS`
 /// set, the game's clock held as when it records a replay as pictures (`tick_count` reads
 /// `picture_clock`), from one value, and the random numbers (the camera's shake, the
 /// replay's cameras, some sounds) from one state: the menus before took a number of them

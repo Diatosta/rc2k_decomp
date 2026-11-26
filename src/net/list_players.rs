@@ -89,7 +89,7 @@ fn keep_to_tables(n: u32, record: &crate::net::store::SharedRecord) {
 
 /// `net::list_players` with its result dropped, so a failed listing is never reported to the
 /// caller (as the game does).
-pub(super) fn refresh_players(net: &Net) -> Result<(), Refused> {
+pub(crate) fn refresh_players(net: &Net) -> Result<(), Refused> {
     list_players(net)?;
     Ok(())
 }

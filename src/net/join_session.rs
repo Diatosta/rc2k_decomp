@@ -17,7 +17,7 @@ fn posted_open_join(net: &Net, _lines: &NetTexts) -> u32 {
 fn join_group(link: &crate::net::link::Link) -> Result<bool, Refused> {
     Ok(crate::net::join_group::join_group(link))
 }
-pub(super) fn join_session(
+pub(crate) fn join_session(
     o: crate::owners::Owners<'static>,
     lines: &NetTexts,
     number: u32,
@@ -51,7 +51,7 @@ pub(super) fn join_session(
     loop {
         // A locked session asks for its password first; a session without one joins at once.
         if s.locked {
-            let Some(answer) = crate::net::password_prompt::ask(o, wrong)? else {
+            let Some(answer) = crate::menu::net_screens::password_prompt::ask(o, wrong)? else {
                 crate::net::password::note_cancelled(true);
                 return Ok(false);
             };

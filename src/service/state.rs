@@ -20,7 +20,7 @@ pub fn repair_flag(service: &Service, item: u32) -> u32 {
 }
 
 /// `repair_flag` for a caller that holds the tables group.
-pub(super) fn repair_flag_in(service: &Service, item: u32) -> u32 {
+pub(crate) fn repair_flag_in(service: &Service, item: u32) -> u32 {
     service
         .repair_flags
         .get(item as usize)
@@ -122,6 +122,6 @@ pub(super) fn has_repair_time(service: &Service, item: u32) -> bool {
 }
 
 /// True if the second flag table has its end mark where it belongs.
-pub(super) fn marks_ended(service: &Service) -> bool {
+pub(crate) fn marks_ended(service: &Service) -> bool {
     rc2k_core::service::repairs::end_of(&marks(service)).is_some()
 }

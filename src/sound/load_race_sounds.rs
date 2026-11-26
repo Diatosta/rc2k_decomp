@@ -192,7 +192,7 @@ pub fn load_race_sounds(
     // cars the model's own pair.
     if replay
         && crate::race::heard_cars::is_on(&race.shared)
-        && let Some(kinds) = crate::race::viewer_load_stage::every_car_kinds(race)
+        && let Some(kinds) = crate::race::heard_cars::every_car_kinds(race)
     {
         for (car, &model) in kinds.iter().enumerate().take(OBJECTS as usize) {
             if model >= KINDS {

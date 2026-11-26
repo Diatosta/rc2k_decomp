@@ -14,7 +14,7 @@
 //! the game does not have ends the program with a message naming what it has, before the
 //! race loads.
 //!
-//! A network game: the front end's own host or join item (`net::start_link`), run from the
+//! A network game: the front end's own host or join item (`menu::net_screens::start_link`), run from the
 //! main menu's set-up with the settings the switches gave (the player's name, the host's
 //! address, the port) and the TCP/IP connection taken as the saved one, so that the settings
 //! screen and the connection list are not asked. A joined session is the first one listed.
@@ -240,7 +240,7 @@ fn run_net_game(o: Owners<'static>, launch: &NetLaunch) -> Result<(), Refused> {
     }
     // The only connection offered is TCP/IP; as the saved one it is taken without the list.
     setup.saved_connection.write(&crate::net::store::SP_TCPIP);
-    let result = crate::net::start_link::start_link_launched(o, mode);
+    let result = crate::menu::net_screens::start_link::start_link_launched(o, mode);
     kept.put_back(o);
     result?;
     if launch.then == Then::Quit {

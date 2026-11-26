@@ -93,7 +93,7 @@ fn listed(link: &Link, index: u32, count: u32, codes: [u32; 2]) -> Result<(), Re
 }
 
 /// `f` on connection `index` (`net::connection_entry`'s checks first).
-pub(super) fn with_connection<R>(
+pub(crate) fn with_connection<R>(
     link: &Link,
     index: u32,
     f: impl FnOnce(&mut Connection) -> R,
@@ -110,7 +110,7 @@ pub(super) fn with_connection<R>(
 }
 
 /// `f` on session `index` (`net::session_entry`'s checks first).
-pub(super) fn with_session<R>(
+pub(crate) fn with_session<R>(
     link: &Link,
     index: u32,
     f: impl FnOnce(&mut Session) -> R,

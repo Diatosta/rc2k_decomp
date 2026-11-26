@@ -26,9 +26,9 @@ pub(super) fn disable_new_players(net: &Net, lines: &NetTexts) {
 
 /// On the host, with the session closed by `disable_new_players`, the session is opened to
 /// new players again (0x21 cleared), so a player who left can join again between races.
-/// Caller: `net::lobby_loop`, each frame no player is still racing (only then: a player let
+/// Caller: `menu::net_screens::lobby_loop`, each frame no player is still racing (only then: a player let
 /// in while others raced would be sent their race's messages).
-pub(super) fn enable_new_players(net: &Net) {
+pub(crate) fn enable_new_players(net: &Net) {
     let flags = net.link.session_desc().flags.get();
     if !net.vars.own.state().is_host() || flags & CLOSED == 0 || !net.link.has_dplay() {
         return;

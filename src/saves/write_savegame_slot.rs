@@ -11,9 +11,9 @@ use crate::errors::{BadInput, Refused};
 use crate::files::numbered_path::numbered_path_bytes;
 use crate::files::write_file::write_file_from;
 use crate::memory::plain_buffer::PlainBuffer;
-use crate::menu::name_lists::NAME_LEN;
 use crate::menu::owner::Menus;
 use crate::saves::gather_savegame::gather_savegame;
+use crate::saves::owner::SLOT_NAME_LEN;
 use crate::saves::owner::Saves;
 
 pub const FILE_LEN: usize = 0x8000;
@@ -47,7 +47,7 @@ impl SaveGames {
 }
 
 pub fn slot_name(saves: &'static Saves, slot: u32) -> crate::memory::place::BytePlace {
-    crate::memory::place::BytePlace::In(&saves.save_games.names, slot as usize * NAME_LEN)
+    crate::memory::place::BytePlace::In(&saves.save_games.names, slot as usize * SLOT_NAME_LEN)
 }
 
 /// True if the file was written.
@@ -68,7 +68,7 @@ pub fn write_savegame_slot(
             kept::SAVEGAME,
             kept::SAVEGAME_VERSION,
             packed_local_time(),
-            &slot_name(saves, slot).read_array::<NAME_LEN>("a savegame's name")?,
+            &slot_name(saves, slot).read_array::<SLOT_NAME_LEN>("a savegame's name")?,
         );
         file.write_at(0, &head, "the savegame's file")?;
         let template = saves.files.savegame_template.read();

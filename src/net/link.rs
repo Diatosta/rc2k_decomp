@@ -72,7 +72,7 @@ impl Link {
     }
 
     /// The DirectPlay object is made.
-    pub(super) fn has_dplay(&self) -> bool {
+    pub(crate) fn has_dplay(&self) -> bool {
         self.dplay() != 0
     }
 

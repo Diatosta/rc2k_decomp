@@ -3,7 +3,7 @@
 //! 0 .. `player_count`): the inspection's screen (`menu::inspection_screen`), a second's pause,
 //! the fade in, a pause of 250 ms (a key ends either), the time of the chosen repairs cleared, the figures
 //! (`menu::driver_stats`), the service flag cleared, the service page
-//! (`service::service_area_loop`; a yes to leaving ends it all), the repairs
+//! (`menu::service_area::service_area_loop`; a yes to leaving ends it all), the repairs
 //! (`service::apply_repairs`), the entry kind (`menu::set_player_entry_kind`); a player now out
 //! (`entry` 2) gets the faults (`menu::inspection_faults`) and the inspection page
 //! (`menu::inspection_area_loop`; a yes ends it all) and is counted in `event_out`. When every
