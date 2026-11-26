@@ -347,19 +347,29 @@ pub struct PlayerView {
     pub controller_sensitivity: u32,
     pub hud_bits: i32,
     pub service_spent: u32,
-    /// Bits of the bindings' words above their button and direction.
+    /// The record's bytes the game never reads, kept only so that the old file written back from
+    /// this one is the same bytes (their keys sit beside the other fields in the file).
+    #[serde(flatten)]
+    pub for_old_file: PlayerOldFileBytes,
+}
+
+/// A player record's bytes that nothing reads: kept only so that the old file (`ral.dat`)
+/// written back from the new one is byte for byte the one it was made from. Their keys in the
+/// file are the names they were first written under.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PlayerOldFileBytes {
+    /// The bindings' words' bits above their button and direction.
     pub kept_binding_bits: [u16; 11],
-    /// Parts of the record nothing reads, kept so that the old file is written back exactly.
-    /// Their keys in the file are the names they were first written under.
     #[serde(rename = "kept_unused_0")]
-    pub kept_index_at_start: u32,
+    pub index_at_start: u32,
     #[serde(rename = "kept_unused_4c")]
-    pub kept_padding_after_strength: u32,
+    pub after_strength: u32,
     #[serde(rename = "kept_unused_7c")]
-    pub kept_padding_after_bindings: [u8; 8],
-    pub kept_unread_84: u32,
+    pub after_bindings: [u8; 8],
+    #[serde(rename = "kept_unread_84")]
+    pub unread_84: u32,
     #[serde(rename = "kept_unused_26c")]
-    pub kept_padding_after_impact_marks: [u8; 8],
+    pub after_impact_marks: [u8; 8],
 }
 
 impl PlayerView {
@@ -431,12 +441,14 @@ impl PlayerView {
             controller_sensitivity: p.controller_sensitivity,
             hud_bits: p.hud_bits,
             service_spent: p.service_spent,
-            kept_binding_bits: std::array::from_fn(|n| (words[n] >> 16) as u16),
-            kept_index_at_start: p.index_at_start,
-            kept_padding_after_strength: p.padding_after_strength,
-            kept_padding_after_bindings: p.padding_after_bindings,
-            kept_unread_84: p.unread_84,
-            kept_padding_after_impact_marks: p.padding_after_impact_marks,
+            for_old_file: PlayerOldFileBytes {
+                kept_binding_bits: std::array::from_fn(|n| (words[n] >> 16) as u16),
+                index_at_start: p.index_at_start,
+                after_strength: p.padding_after_strength,
+                after_bindings: p.padding_after_bindings,
+                unread_84: p.unread_84,
+                after_impact_marks: p.padding_after_impact_marks,
+            },
         }
     }
 
@@ -446,7 +458,7 @@ impl PlayerView {
         for n in 0..11 {
             let word = u32::from(self.binding_buttons[n])
                 | u32::from(self.binding_directions[n]) << 8
-                | u32::from(self.kept_binding_bits[n]) << 16;
+                | u32::from(self.for_old_file.kept_binding_bits[n]) << 16;
             bindings[4 * n..4 * n + 4].copy_from_slice(&word.to_le_bytes());
         }
         let mut best_line = [0u8; 64];
@@ -454,7 +466,7 @@ impl PlayerView {
             best_line[4 * n..4 * n + 4].copy_from_slice(&t.to_le_bytes());
         }
         let p = Player {
-            index_at_start: self.kept_index_at_start,
+            index_at_start: self.for_old_file.index_at_start,
             nationality: self.nationality,
             car_number: self.car_number,
             view: self.view,
@@ -471,10 +483,10 @@ impl PlayerView {
             end_zone_pct: self.end_zone_percent,
             centre_dead_zone_pct: self.centre_dead_zone_percent,
             strength: self.strength,
-            padding_after_strength: self.kept_padding_after_strength,
+            padding_after_strength: self.for_old_file.after_strength,
             bindings: ControlsBlock::from_bytes(bindings),
-            padding_after_bindings: self.kept_padding_after_bindings,
-            unread_84: self.kept_unread_84,
+            padding_after_bindings: self.for_old_file.after_bindings,
+            unread_84: self.for_old_file.unread_84,
             time: self.time,
             total: self.total,
             class: self.class,
@@ -510,7 +522,7 @@ impl PlayerView {
             tyre_wear: self.tyre_wear,
             best_line,
             impact_marks: self.impact_marks.map(bits_of),
-            padding_after_impact_marks: self.kept_padding_after_impact_marks,
+            padding_after_impact_marks: self.for_old_file.after_impact_marks,
             saved_start_section_a8: self.saved_start_section_a8,
             state_flags: self.state_flags as u32,
             result_word: self.result_word,
@@ -555,7 +567,8 @@ pub struct StageRecordView {
     pub time_trial_name: String,
     pub time_trial_nation: u32,
     pub time_trial_car: u32,
-    /// The word at +0x28, which nothing reads; left out while it is 0.
+    /// The word at +0x28, which nothing reads: kept only so that the old file written back is the
+    /// same bytes; left out while it is 0.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub kept_unread_28: u32,
 }
@@ -646,7 +659,8 @@ pub struct BestTimeView {
     pub cheats: u32,
     pub sealed_time: [i32; 2],
     pub checkpoint_times: [i32; 16],
-    /// The word after the name, which nothing reads.
+    /// The word after the name, which nothing reads: kept only so that the old file written back
+    /// is the same bytes.
     pub kept_unread_48: u32,
 }
 
