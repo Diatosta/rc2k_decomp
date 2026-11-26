@@ -6,7 +6,7 @@ use crate::gfx::button_hints::width_of;
 use crate::gfx::typefaces::fonts;
 use crate::input::osk_draw::fill;
 use crate::owners::Owners;
-use crate::platform::pointer;
+use crate::platform::pointer::ByStyle;
 use crate::text::draw_text::{GameCanvas, draw_text_at};
 use rc2k_core::saves::code::qr::{self, Modules};
 
@@ -23,11 +23,11 @@ const BLACK: u32 = 0;
 pub const MARGIN: i32 = 16;
 pub const LINE_H: i32 = 30;
 /// A button's height: on a touch screen 1.9 lines, tall enough for a finger.
-pub(super) const BUTTON_H: i32 = pointer::by_style(38, 56);
+pub(super) const BUTTON_H: ByStyle = ByStyle::new(38, 56);
 /// The space between buttons side by side (a touch screen's are further apart).
-pub(super) const BUTTON_GAP: i32 = pointer::by_style(MARGIN / 2, 12);
+pub(super) const BUTTON_GAP: ByStyle = ByStyle::new(MARGIN / 2, 12);
 /// The space between two buttons one above the other: half a button on a touch screen.
-pub(super) const WAYS_GAP: i32 = pointer::by_style(6, BUTTON_H / 2);
+pub(super) const WAYS_GAP: ByStyle = ByStyle::new(6, BUTTON_H.touch / 2);
 /// The font's own top offset puts its letters a little below the y they are given.
 const TEXT_UP: i32 = 12;
 

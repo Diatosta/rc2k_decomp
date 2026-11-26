@@ -299,6 +299,12 @@ pub const SWITCHES: &[Switch] = &[
         Group::Machine,
     ),
     switch(
+        "--pointer",
+        Some("<mouse | touch>"),
+        "how the pages are laid out for this run: for a mouse and keys, or for a finger (taller buttons, hints that name the slides); wins over the options file's pointer",
+        Group::Machine,
+    ),
+    switch(
         "--allow-another",
         None,
         "start although another copy runs in this folder (the last to quit wins the options)",

@@ -701,11 +701,8 @@ pub fn run(log_file: &Path, frames: u32) -> ! {
         std::process::exit(1);
     }
     // Absolute: the installer changes the current folder (`install::make_folders`).
-    let switches = rc2k_core::system::program_switches::Switches::from_args(
-        &crate::platform::os::switches_given(),
-    )
-    .unwrap_or_default();
-    if let Err(why) = crate::video::begin(&switches) {
+    let switches = crate::platform::os::program_switches();
+    if let Err(why) = crate::video::begin(switches) {
         refuse_second_copy(&why);
     }
     // Before the folder's lock and log: a folder with no game data is replaced by the one the

@@ -283,11 +283,11 @@ const LINE_H: i32 = 30;
 /// A way's row: its button's height and the row's pitch. On a touch screen the buttons are
 /// taller (1.6 lines) with a gap of half a button between them, so a finger does not hit the
 /// next one.
-const WAY_BUTTON_H: i32 = pointer::by_style(34, 48);
-const WAY_H: i32 = pointer::by_style(40, 72);
+const WAY_BUTTON_H: pointer::ByStyle = pointer::ByStyle::new(34, 48);
+const WAY_H: pointer::ByStyle = pointer::ByStyle::new(40, 72);
 const _: () = assert!(
-    !pointer::is_touch()
-        || (WAY_BUTTON_H * 2 >= LINE_H * 3 && (WAY_H - WAY_BUTTON_H) * 2 >= WAY_BUTTON_H)
+    WAY_BUTTON_H.touch * 2 >= LINE_H * 3
+        && (WAY_H.touch - WAY_BUTTON_H.touch) * 2 >= WAY_BUTTON_H.touch
 );
 /// The font's own top offset puts its letters a little below the y they are given.
 const TEXT_UP: i32 = 12;
@@ -483,10 +483,11 @@ fn draw(
         }
         lines
     };
+    let (way_button_h, way_h) = (WAY_BUTTON_H.get(), WAY_H.get());
     let panel_h = (MARGIN
         + LINE_H * 2
         + body.len() as i32 * LINE_H
-        + labels.len() as i32 * WAY_H
+        + labels.len() as i32 * way_h
         + LINE_H
         + MARGIN)
         .min(h - 20);
@@ -506,13 +507,13 @@ fn draw(
     put(title, left + MARGIN, y + LINE_H / 2, &mut canvas);
     y += LINE_H * 2;
     for line in &body {
-        if y + LINE_H > top + panel_h - labels.len() as i32 * WAY_H - LINE_H {
+        if y + LINE_H > top + panel_h - labels.len() as i32 * way_h - LINE_H {
             break;
         }
         put(line, left + MARGIN, y + LINE_H / 2, &mut canvas);
         y += LINE_H;
     }
-    let mut y = top + panel_h - MARGIN - LINE_H - labels.len() as i32 * WAY_H;
+    let mut y = top + panel_h - MARGIN - LINE_H - labels.len() as i32 * way_h;
     let mut rects = Vec::new();
     for (n, (label, held)) in labels.iter().enumerate() {
         let colour = if *held {
@@ -522,12 +523,12 @@ fn draw(
         } else {
             WAY
         };
-        let rect = [left + MARGIN, y, inner, WAY_BUTTON_H];
+        let rect = [left + MARGIN, y, inner, way_button_h];
         rects.push(rect);
         fill(o, rect, colour);
         let x = left + (panel_w - measure(label)) / 2;
-        put(label, x, y + WAY_BUTTON_H / 2, &mut canvas);
-        y += WAY_H;
+        put(label, x, y + way_button_h / 2, &mut canvas);
+        y += way_h;
     }
     let x = left + (panel_w - measure(keys_line)) / 2;
     put(

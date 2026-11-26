@@ -106,6 +106,17 @@ pub fn switches_given() -> Vec<String> {
     program_args().into_iter().skip(1).collect()
 }
 
+/// The program's switches, read once. Words that cannot be taken are refused at the start
+/// (`standalone`), before anything asks, so the default is never what a run sees.
+pub fn program_switches() -> &'static rc2k_core::system::program_switches::Switches {
+    static SWITCHES: std::sync::OnceLock<rc2k_core::system::program_switches::Switches> =
+        std::sync::OnceLock::new();
+    SWITCHES.get_or_init(|| {
+        rc2k_core::system::program_switches::Switches::from_args(&switches_given())
+            .unwrap_or_default()
+    })
+}
+
 /// The program's command line as one text (Windows-1252, no NUL): the arguments joined by
 /// spaces, each with a space or a tab in it (or empty) quoted, as a shell's line reads.
 pub fn command_line() -> Vec<u8> {

@@ -105,6 +105,10 @@ pub struct Display {
     /// Only in the new file; left out when nothing was chosen, which is the normal order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub renderer: Option<String>,
+    /// How the pages are laid out: `"mouse"` or `"touch"` (only in the new file; left out for
+    /// the build's own: touch on a phone or tablet, the mouse elsewhere).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pointer: Option<crate::system::pointer_style::PointerStyle>,
     /// The race's size when it is none of the game's own list (`[width, height]`; only in the
     /// new file, left out when the size is one of the list's, which `race_mode` names).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -206,6 +210,7 @@ impl Default for Display {
             window_mode: None,
             hud_box: None,
             renderer: None,
+            pointer: None,
             draw_threads: None,
             quit_pictures: true,
             smooth_frames: true,

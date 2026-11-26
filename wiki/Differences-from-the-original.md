@@ -440,6 +440,7 @@ or IPX connection), and Steam when Valve's library is beside the program (it is 
 - Windows (32 and 64 bits), Linux, macOS, the Steam Deck, the Anbernic RG34XXSP handheld,
   Android phones and tablets, and the iPhone and iPad; see [Platforms](Platforms), and
   [Installing the game](Installing-the-game) for each one's steps. The program carries the project's icon on every system.
+- The pages' touch layout (taller buttons, hints for a finger's slides) is the phones' and tablets' own; `--pointer touch` or `pointer = "touch"` in `var/rc2k.toml` shows it on any build, for trying it out ([Options files](Options-files)).
 - On macOS the installer makes a self-contained "Rally Championship.app" in Applications.
 - Builds: `./build.sh <target>`, and `build.cmd` on Windows itself ([Building from
   source](Building-from-source)).

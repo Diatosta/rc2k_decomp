@@ -122,6 +122,8 @@ profile on the controller page works as a pad's does. Fingers work together, and
 from one pedal to the next presses the next. The layout keeps out of the screen's notch and
 rounded corners (SDL's safe area).
 
+The touch layout of the pages (taller buttons, hints that name the slides) is chosen at run time: any build shows it with `--pointer touch` or `pointer = "touch"` under `[display]` in `var/rc2k.toml` (see [Options files](Options-files)), so it can be looked at and tested on a PC.
+
 In the menus: a tap chooses the item under the finger; a drag up or down moves along the list; a
 drag sideways steps a value (and turns the main menu's carousel); BACK in the corner, two fingers
 tapped together, or Android's back button go back. The text fields use the system's keyboard.

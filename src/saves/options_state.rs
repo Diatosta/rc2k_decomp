@@ -36,6 +36,7 @@ pub fn capture(o: Owners<'static>) -> Result<Options, Refused> {
     options.display.frame_limit = crate::platform::pacing::frame_limit();
     options.display.render_scale = crate::render::render_scale();
     options.display.renderer = crate::render::choice::wanted();
+    options.display.pointer = crate::platform::pointer::chosen();
     options.display.draw_threads = crate::scene::workers::chosen_threads();
     options.display.quit_pictures = crate::drive::quit_question::pictures_on();
     // A race size beyond the game's table is kept as its size; the mode word has the table's
@@ -77,6 +78,7 @@ pub fn apply(o: Owners<'static>, options: &Options) -> Result<(), Refused> {
     crate::platform::pacing::set_frame_limit(options.display.frame_limit);
     crate::render::set_render_scale(options.display.render_scale);
     crate::render::choice::set_wanted(options.display.renderer.clone());
+    crate::platform::pointer::set_chosen(options.display.pointer);
     crate::scene::workers::set_threads(options.display.draw_threads);
     crate::drive::quit_question::set_pictures_on(options.display.quit_pictures);
     let d = &options.display;

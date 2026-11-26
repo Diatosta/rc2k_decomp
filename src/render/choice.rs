@@ -68,10 +68,7 @@ pub fn decide(
 /// The `--renderer` value among the program's words, if any (a missing value is refused at
 /// the start, `standalone::answer_command_line`).
 fn switch_value() -> Option<String> {
-    let args = crate::platform::os::switches_given();
-    rc2k_core::system::program_switches::Switches::from_args(&args)
-        .ok()?
-        .renderer
+    crate::platform::os::program_switches().renderer.clone()
 }
 
 /// The renderer the options file names (`[display] renderer`), the weakest of the sources. Set
