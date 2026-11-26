@@ -1470,7 +1470,16 @@ pub fn copy_content(
         // SAFETY: the stream just opened; SDL writes at most the buffer's length into it.
         let got = unsafe { SDL_ReadIO(stream, buffer.as_mut_ptr().cast(), buffer.len()) };
         if got == 0 {
-            break Ok(total);
+            // Nothing read: the end of the file, or a failure (the provider gone halfway), which
+            // would otherwise pass for a whole copy of a cut file.
+            // SAFETY: the stream opened above, not yet closed.
+            if unsafe { SDL_GetIOStatus(stream) } == SDL_IO_STATUS_EOF {
+                break Ok(total);
+            }
+            break Err(format!(
+                "{uri}: reading stopped after {total} bytes: {}",
+                super::sdl_gpu::error()
+            ));
         }
         if let Err(e) = out.write_all(&buffer[..got]) {
             break Err(format!("{}: {e}", to.display()));
