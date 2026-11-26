@@ -350,10 +350,15 @@ pub struct PlayerView {
     /// Bits of the bindings' words above their button and direction.
     pub kept_binding_bits: [u16; 11],
     /// Parts of the record nothing reads, kept so that the old file is written back exactly.
+    /// Their keys in the file are the names they were first written under.
+    #[serde(rename = "kept_unused_0")]
     pub kept_index_at_start: u32,
+    #[serde(rename = "kept_unused_4c")]
     pub kept_padding_after_strength: u32,
+    #[serde(rename = "kept_unused_7c")]
     pub kept_padding_after_bindings: [u8; 8],
     pub kept_unread_84: u32,
+    #[serde(rename = "kept_unused_26c")]
     pub kept_padding_after_impact_marks: [u8; 8],
 }
 
