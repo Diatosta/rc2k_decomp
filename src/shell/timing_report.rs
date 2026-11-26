@@ -219,8 +219,8 @@ fn phone_line(system: &System, seconds: f64, frames: u64) {
     log(&format!(
         "phone: {:.1} frames a second at {} x {}, 3D {}%, renderer {}, display {} Hz; a frame: logic {:.1} ms ({} ticks, {:.1} a frame), scene {:.1} (course {:.1}, depth entries {:.1}, mirror {:.1}, effects {:.1}), sound {:.1}; show {:.1} (worst {:.1}) of which finish {:.1} (worst {:.1}), present {:.1} (worst {:.1}); {} flushes, {:.2} ms each (worst {:.1}); {} readbacks of the frame, {:.1} ms each (worst {:.1}); {} drawing threads",
         frames / seconds,
-        screen.width.get(),
-        screen.height.get(),
+        screen.width,
+        screen.height,
         crate::render::render_scale(),
         if crate::render::gpu_running() {
             "GPU"
