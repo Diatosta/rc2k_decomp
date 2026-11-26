@@ -241,7 +241,8 @@ impl Texels<'_> {
         let (x1, y1) = (_mm_add_epi32(x, one), _mm_add_epi32(y, one));
         let t = self.texture;
         let (x0, x1, y0, y1) = if self.clamp {
-            let (w, h) = (t.width as i32 - 1, t.height as i32 - 1);
+            // As `argb` and `fetch4`: a texture noted 0 wide or high is one texel across.
+            let (w, h) = (t.width.max(1) as i32 - 1, t.height.max(1) as i32 - 1);
             (clamp4(x, w), clamp4(x1, w), clamp4(y, h), clamp4(y1, h))
         } else {
             let (mx, my) = self.masks?;
