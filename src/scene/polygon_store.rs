@@ -154,9 +154,9 @@ pub struct PolygonWork {
     pub list: [Cell<u32>; 64],
     /// The list before a clip (`scene::clip`, `race::car_shadow`).
     pub old_list: [Cell<u32>; 64],
-    /// 0x600 bytes between the old list and the record pool: a polygon of more than 128
-    /// vertices lists on into them (`scene::polygon::list_cell`).
-    pub reserved_2400: [Cell<u32>; 0x180],
+    /// The room (0x600 bytes) between the old list and the record pool that a polygon of more
+    /// than 128 vertices lists on into (`scene::polygon::list_cell`).
+    pub list_overflow: [Cell<u32>; 0x180],
     /// The point records a clip makes, 0x2020 bytes (`scene::clip`, `scene::draw_flat_quad`).
     pub record_pool: [Cell<u32>; 0x808],
 }
@@ -184,7 +184,7 @@ impl PolygonWork {
             entries: [const { PolygonEntry::new() }; 0x80],
             list: [const { Cell::new(0) }; 64],
             old_list: [const { Cell::new(0) }; 64],
-            reserved_2400: [const { Cell::new(0) }; 0x180],
+            list_overflow: [const { Cell::new(0) }; 0x180],
             record_pool: [const { Cell::new(0) }; 0x808],
         }
     }

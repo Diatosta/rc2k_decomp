@@ -494,13 +494,10 @@ impl CueLists {
 pub struct SoundSet {
     /// The sound's number, added to the object's `sound_offset`.
     pub sound: u32,
-    /// Read by no sound code and 0 in every set of the shipped data, so not converted to a
-    /// float (a spare word, probably an input range's start).
-    pub unused_float_04: u32,
-    /// As `unused_float_04` (probably the range's end).
-    pub unused_float_08: u32,
-    /// As `unused_float_04` (probably the range's span).
-    pub unused_float_0c: u32,
+    /// Three words read by no sound code and 0 in every set of the shipped data (probably an
+    /// input range's start, end and span); the data's byte layout and its checksum test keep
+    /// their place.
+    pub padding_after_sound: [u32; 3],
     /// The pitch at input 0.
     pub pitch_low: u32,
     /// The pitch's end (the span's second value).
@@ -525,9 +522,7 @@ impl SoundSet {
         }
         Self {
             sound: word(b, at),
-            unused_float_04: word(b, at + 0x04),
-            unused_float_08: word(b, at + 0x08),
-            unused_float_0c: word(b, at + 0x0C),
+            padding_after_sound: [word(b, at + 0x04), word(b, at + 0x08), word(b, at + 0x0C)],
             pitch_low: word(b, at + 0x10),
             pitch_high: word(b, at + 0x14),
             pitch_scale: word(b, at + 0x18),
@@ -541,9 +536,7 @@ impl SoundSet {
     const fn from_words(d: &[u32], at: usize) -> Self {
         Self {
             sound: d[at],
-            unused_float_04: d[at + 1],
-            unused_float_08: d[at + 2],
-            unused_float_0c: d[at + 3],
+            padding_after_sound: [d[at + 1], d[at + 2], d[at + 3]],
             pitch_low: d[at + 4],
             pitch_high: d[at + 5],
             pitch_scale: d[at + 6],
@@ -563,9 +556,9 @@ impl SoundSet {
     fn words(&self) -> [u32; 10] {
         [
             self.sound,
-            self.unused_float_04,
-            self.unused_float_08,
-            self.unused_float_0c,
+            self.padding_after_sound[0],
+            self.padding_after_sound[1],
+            self.padding_after_sound[2],
             self.pitch_low,
             self.pitch_high,
             self.pitch_scale,

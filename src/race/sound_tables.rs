@@ -156,7 +156,7 @@ fn set_up_object(o: &crate::sound::store::SoundObjectCell) {
     o.gear_event = 0;
     o.reading_times = [0; 2];
     o.reading_revs = [0; 2];
-    o.reserved_a4 = [0; 2];
+    o.padding_after_reading_revs = [0; 2];
     o.no_gear = 1;
     o.gear_notice = 0;
     o.countdown = 0;
@@ -165,7 +165,7 @@ fn set_up_object(o: &crate::sound::store::SoundObjectCell) {
     o.flag_ac = 0;
     o.landed = 0;
     o.last_forward_speed = 0;
-    o.reserved_280 = 0;
+    o.padding_after_last_forward_speed = 0;
     o.state = 0;
 }
 

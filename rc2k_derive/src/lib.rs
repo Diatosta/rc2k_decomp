@@ -377,8 +377,10 @@ fn expand_zero_cells(input: Tokens) -> Tokens {
 /// values (numbers, arrays, records of them) merged and walked field by field. The walk names
 /// the fields as `#[derive(Cells)]` does (a field named `inline` adds nothing to the path); a
 /// field marked `#[plain(bytes)]` (a byte array that was a run of byte cells) is one run with no
-/// index. Every field must be `PlainRecord` (checked at compile time); `Clone` is derived apart.
-#[proc_macro_derive(PlainRecord, attributes(plain))]
+/// index. A field marked `#[hash_path = "name"]` is walked under that name instead of its own
+/// (a field renamed after hashes were recorded keeps its old path). Every field must be
+/// `PlainRecord` (checked at compile time); `Clone` is derived apart.
+#[proc_macro_derive(PlainRecord, attributes(plain, hash_path))]
 pub fn derive_plain_record(input: TokenStream) -> TokenStream {
     expand_plain_record(input.into()).into()
 }
@@ -389,6 +391,36 @@ fn is_plain_bytes(field: &syn::Field) -> bool {
         .attrs
         .iter()
         .any(|a| a.path().is_ident("plain") && quote!(#a).to_string().contains("bytes"))
+}
+
+/// The name a field is walked under: its `#[hash_path = "name"]`, else its own.
+fn hash_path(field: &syn::Field, own: &Tokens) -> Result<String, Tokens> {
+    let mut found: Option<String> = None;
+    for attr in field
+        .attrs
+        .iter()
+        .filter(|a| a.path().is_ident("hash_path"))
+    {
+        let syn::Meta::NameValue(pair) = &attr.meta else {
+            return Err(
+                syn::Error::new_spanned(attr, "hash_path: write #[hash_path = \"name\"]")
+                    .to_compile_error(),
+            );
+        };
+        let syn::Expr::Lit(syn::ExprLit {
+            lit: syn::Lit::Str(name),
+            ..
+        }) = &pair.value
+        else {
+            return Err(
+                syn::Error::new_spanned(attr, "hash_path: the name is a string").to_compile_error(),
+            );
+        };
+        if found.replace(name.value()).is_some() {
+            return Err(syn::Error::new_spanned(attr, "hash_path: given twice").to_compile_error());
+        }
+    }
+    Ok(found.unwrap_or_else(|| own.to_string()))
 }
 
 /// The code `#[derive(PlainRecord)]` writes for the item `input`, or the compile error.
@@ -405,6 +437,21 @@ fn expand_plain_record(input: Tokens) -> Tokens {
     };
     let bytes: Vec<bool> = match &input.data {
         Data::Struct(s) => s.fields.iter().map(is_plain_bytes).collect(),
+        _ => Vec::new(),
+    };
+    let paths: Vec<String> = match &input.data {
+        Data::Struct(s) => {
+            match s
+                .fields
+                .iter()
+                .zip(&names)
+                .map(|(field, own)| hash_path(field, own))
+                .collect::<Result<_, _>>()
+            {
+                Ok(paths) => paths,
+                Err(error) => return error,
+            }
+        }
         _ => Vec::new(),
     };
     let mut clause = clause.cloned().unwrap_or_else(|| syn::parse_quote!(where));
@@ -439,8 +486,8 @@ fn expand_plain_record(input: Tokens) -> Tokens {
     let visits: Vec<_> = names
         .iter()
         .zip(&bytes)
-        .map(|(n, is_bytes)| {
-            let text = n.to_string();
+        .zip(&paths)
+        .map(|((n, is_bytes), text)| {
             let walk = if *is_bytes {
                 quote! { crate::memory::plain_record::visit_bytes(&self.#n[..], visitor); }
             } else {
@@ -614,6 +661,32 @@ mod tests {
         ));
         assert!(view.contains("push_str (\"\")"));
         assert!(view.contains("push_str (\".other\")"));
+    }
+
+    #[test]
+    fn a_plain_field_with_a_hash_path_is_walked_under_that_name() {
+        let out = text(expand_plain_record(quote! {
+            struct Part { #[hash_path = "reserved_44"] padding: u32, other: u32 }
+        }));
+        assert!(out.contains("enter (\"reserved_44\")"));
+        assert!(!out.contains("enter (\"padding\")"));
+        assert!(out.contains("enter (\"other\")"));
+        // the field is still reached by its own name
+        assert!(out.contains("self . padding"));
+        rejected(
+            expand_plain_record(quote! { struct Part { #[hash_path = 4] a: u32 } }),
+            "the name is a string",
+        );
+        rejected(
+            expand_plain_record(quote! { struct Part { #[hash_path] a: u32 } }),
+            "write #[hash_path",
+        );
+        rejected(
+            expand_plain_record(
+                quote! { struct Part { #[hash_path = "a"] #[hash_path = "b"] a: u32 } },
+            ),
+            "given twice",
+        );
     }
 
     #[test]

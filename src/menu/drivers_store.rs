@@ -19,8 +19,8 @@ pub const DRIVER_COUNT: usize = 180;
 pub struct Driver {
     /// The name entry, also the computer team's number (`menu::find_cpu_team`).
     pub name_entry: u32,
-    /// 1 in all 180 shipped records; read by no code (saved with the record).
-    pub reserved_04: u32,
+    /// 1 in all 180 shipped records; read by no code (the savegame keeps its place).
+    pub unread_after_name_entry: u32,
     /// The class (the `group` of a time entry).
     pub class: u32,
     /// The stage's time (`menu::calc_cpu_times`; a time entry's time).
@@ -32,16 +32,16 @@ pub struct Driver {
     pub nation: u32,
     /// The car (a time entry's `car`; `name.cfg`'s second number).
     pub car: u32,
-    /// 0 in all 180 shipped records; read by no code (saved with the record).
-    pub reserved_1c: u32,
+    /// 0 in all 180 shipped records; read by no code (the savegame keeps its place).
+    pub padding_after_car: u32,
     /// 0 in all 180 shipped records and put back to 0 at an event's start (`begin`); read by
-    /// no code (saved with the record).
-    pub unread_zero_20: u32,
+    /// no code (the savegame keeps its place).
+    pub cleared_at_event_start: u32,
     /// 1 while in the event (`IN_EVENT`), 4 once dropped out
     /// (`rc2k_core::menu::event_races::DROPPED`).
     pub in_event: u32,
-    /// 0 in all 180 shipped records; read by no code (saved with the record).
-    pub reserved_28: u32,
+    /// 0 in all 180 shipped records; read by no code (the savegame keeps its place).
+    pub padding_after_in_event: u32,
     /// Twelve figures set to 100 at an event's start (the car's condition).
     pub condition: [u32; 12],
     /// The result slots: six sections' overall points and their total, then six
@@ -62,16 +62,16 @@ impl Driver {
     const fn new(index: u32, [class, nation, car]: [u32; 3]) -> Self {
         Self {
             name_entry: index,
-            reserved_04: 1,
+            unread_after_name_entry: 1,
             class,
             time: 0,
             total: 0,
             nation,
             car,
-            reserved_1c: 0,
-            unread_zero_20: 0,
+            padding_after_car: 0,
+            cleared_at_event_start: 0,
             in_event: IN_EVENT,
-            reserved_28: 0,
+            padding_after_in_event: 0,
             condition: [100; 12],
             // Six sections' overall points and their total (the last of them 0), then the
             // same for the stage points.
@@ -99,16 +99,16 @@ impl Driver {
         let mut out = [0u32; WORDS];
         out[..11].copy_from_slice(&[
             self.name_entry,
-            self.reserved_04,
+            self.unread_after_name_entry,
             self.class,
             self.time,
             self.total,
             self.nation,
             self.car,
-            self.reserved_1c,
-            self.unread_zero_20,
+            self.padding_after_car,
+            self.cleared_at_event_start,
             self.in_event,
-            self.reserved_28,
+            self.padding_after_in_event,
         ]);
         out[11..23].copy_from_slice(&self.condition);
         out[23..].copy_from_slice(&self.results);
@@ -119,16 +119,16 @@ impl Driver {
     fn from_words(w: &[u32; WORDS]) -> Self {
         Self {
             name_entry: w[0],
-            reserved_04: w[1],
+            unread_after_name_entry: w[1],
             class: w[2],
             time: w[3],
             total: w[4],
             nation: w[5],
             car: w[6],
-            reserved_1c: w[7],
-            unread_zero_20: w[8],
+            padding_after_car: w[7],
+            cleared_at_event_start: w[8],
             in_event: w[9],
-            reserved_28: w[10],
+            padding_after_in_event: w[10],
             condition: std::array::from_fn(|k| w[11 + k]),
             results: std::array::from_fn(|k| w[23 + k]),
         }
@@ -150,7 +150,7 @@ impl Driver {
     /// unread field 0, in the event.
     pub fn begin(&mut self) {
         self.reset();
-        self.unread_zero_20 = 0;
+        self.cleared_at_event_start = 0;
     }
 
     /// The twelve condition figures back at 100 (`menu::reset_driver_condition`).

@@ -1,8 +1,9 @@
 //! The work car: the copy of the current car's block that the physics step works on.
 //! `drive::load_car` copies the current car's block (the same layout) into it
-//! and `drive::store_car` back. Most names are readings; `reserved_*` runs are places no ported
-//! code names. Its layout is Rust's own: no code addresses it by byte (the replay file's layout
-//! is `drive::replay_state`'s, field by field).
+//! and `drive::store_car` back. Most names are readings; `padding_*` words are places no ported
+//! code reads (the replay file keeps them). Its layout is Rust's own: no code addresses it by
+//! byte (the replay file's layout is `drive::replay_state`'s, field by field). A field renamed
+//! after the held races' hashes were recorded keeps its old name as its `#[hash_path]`.
 
 /// The record: the work car, the cars' blocks and a view's copy of its car (`ViewCar`).
 #[derive(Clone, rc2k_derive::PlainRecord)]
@@ -39,8 +40,10 @@ pub struct Car {
     pub steering_sensitivity: u32,
     /// Drive layout (1 both axles).
     pub drive_kind: u32,
-    /// Only cleared at the start (`drive::clear_start_state`); nothing else uses it.
-    pub reserved_44: u32,
+    /// The "digs" figure of the original's debug variable list: only cleared at the start
+    /// (`drive::clear_start_state`); nothing else uses it. The replay file keeps a word for it.
+    #[hash_path = "reserved_44"]
+    pub debug_digs: u32,
     /// Per part (six): 1 once the part's wake count reached 10 and the part's sound object was
     /// woken (`race::wake_part_sounds`). Never cleared but with the block.
     pub part_woken: [u32; 6],
@@ -130,8 +133,9 @@ pub struct Car {
     pub grip_force_sum: f32,
     /// Steering pull from steering damage.
     pub steer_trim: u32,
-    /// Nothing reads or writes it.
-    pub reserved_20c: u32,
+    /// Nothing reads or writes it; the replay file keeps a word here.
+    #[hash_path = "reserved_20c"]
+    pub padding_after_steer_trim: u32,
     /// The four terms: lateral, engine braking, yaw, lean.
     pub grip_forces: [f32; 4],
     /// Flags: bit 2 damage notices, bit 8 sound speed scale.
@@ -570,7 +574,7 @@ impl Car {
             gearbox_kind: 0,
             steering_sensitivity: 0,
             drive_kind: 0,
-            reserved_44: 0,
+            debug_digs: 0,
             part_woken: [0; 6],
             ground_bump_scale: 0.0,
             impact_octant_marks: [0.0; 8],
@@ -614,7 +618,7 @@ impl Car {
             eased_yaw_spin: 0.0,
             grip_force_sum: 0.0,
             steer_trim: 0,
-            reserved_20c: 0,
+            padding_after_steer_trim: 0,
             grip_forces: [0.0; 4],
             option_bits: 0,
             contact_point: [0.0; 3],

@@ -94,7 +94,7 @@ const fn bindings_of(words: [u32; 11]) -> ControlsBlock {
 const fn starting_player(index: usize) -> Player {
     let number = index as u32 + 1;
     let mut player = Player::from_le_bytes([0; 0x28C]);
-    player.unused_0 = index as u32;
+    player.index_at_start = index as u32;
     player.car_number = 0x11;
     player.view = 4;
     player.second_view = 1;

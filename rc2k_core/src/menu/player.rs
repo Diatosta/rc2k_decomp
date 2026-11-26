@@ -10,8 +10,9 @@ pub const PLAYERS: u32 = 4;
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct Player {
-    /// Nothing reads or writes it (the saved games carry it as it is).
-    pub unused_0: u32,
+    /// The player's number from 0 at the start of the game; nothing reads it after (the saved
+    /// games carry it as it is).
+    pub index_at_start: u32,
     /// The player's nationality (0 Great Britain, 1 Argentina, ..; `CaptionTables.nationalities[0]`
     /// has their strings, the flag is sprite 0x1C + it).
     pub nationality: u32,
@@ -59,13 +60,14 @@ pub struct Player {
     /// shown for a device that has it).
     pub strength: u32,
     /// The word between `strength` and the bindings; no page or race
-    /// copy reads it (the device set-up reads the car's copy of it as a gap).
-    pub unused_4c: u32,
+    /// copy reads it (the device set-up reads the car's copy of it as a gap); the saved games
+    /// keep its place.
+    pub padding_after_strength: u32,
     /// The controller's bindings (`ControlsBlock`), which the controller pages copy out
     /// (`screens::pick_player_n`) and back (`menu::keep_player_keys`).
     pub bindings: ControlsBlock,
-    /// Nothing reads or writes it.
-    pub unused_7c: [u8; 8],
+    /// Nothing reads or writes it; the saved games keep its place.
+    pub padding_after_bindings: [u8; 8],
     /// Zeroed for each player by `menu::begin_event` and `menu::reset_single_event`; nothing
     /// reads it.
     pub unread_84: u32,
@@ -133,8 +135,8 @@ pub struct Player {
     /// The car's eight impact marks (`impact_octant_marks`, 0 .. 1 floats' bits, one per
     /// octant of a hit's direction), carried from stage to stage; a body repair zeroes them.
     pub impact_marks: [u32; 8],
-    /// Nothing reads or writes it.
-    pub unused_26c: [u8; 8],
+    /// Nothing reads or writes it; the saved games keep its place.
+    pub padding_after_impact_marks: [u8; 8],
     /// The A8 championship's start section, 0 .. 6 (`SCREEN_FLOW.start_section_a8`;
     /// player 0's, kept in the saved game).
     pub saved_start_section_a8: u32,
@@ -322,7 +324,7 @@ macro_rules! layout {
 }
 
 layout! {
-    0x000 word unused_0,
+    0x000 word index_at_start,
     0x004 word nationality,
     0x008 word car_number,
     0x00C word view,
@@ -339,9 +341,9 @@ layout! {
     0x040 word end_zone_pct,
     0x044 word centre_dead_zone_pct,
     0x048 word strength,
-    0x04C word unused_4c,
+    0x04C word padding_after_strength,
     0x050 controls bindings,
-    0x07C bytes unused_7c,
+    0x07C bytes padding_after_bindings,
     0x084 word unread_84,
     0x088 word time,
     0x08C word total,
@@ -376,7 +378,7 @@ layout! {
     0x1F8 words tyre_wear,
     0x20C bytes best_line,
     0x24C words impact_marks,
-    0x26C bytes unused_26c,
+    0x26C bytes padding_after_impact_marks,
     0x274 word saved_start_section_a8,
     0x278 word state_flags,
     0x27C word result_word,

@@ -29,15 +29,15 @@ pub struct StagePrefs {
     /// The fog's colour (`race::frame_draw::set_up_fog`; cleared in
     /// `scene::set_up_front_end_scene`).
     pub fog_colour: [u32; 3],
-    /// Unused; it only keeps the layout.
-    pub reserved_624: [u32; 3],
+    /// No code reads it; the stage's `localdat` file keeps its place.
+    pub padding_after_fog_colour: [u32; 3],
     /// The light's level for the lit objects (`scene::draw_described_object`,
     /// `race::car_draw`).
     pub light_level: u32,
     /// The light's strength for the lit objects (`scene::draw_described_object`).
     pub light_strength_kept: u32,
-    /// Unused; it only keeps the layout.
-    pub reserved_638: [u32; 5],
+    /// No code reads it; the stage's `localdat` file keeps its place.
+    pub padding_after_light_strength_kept: [u32; 5],
     /// The scene's size, 0x100 at start (`scene::reload_system_textures`,
     /// `scene::set_up_front_end_scene`).
     pub scene_size_a: u32,
@@ -49,8 +49,8 @@ pub struct StagePrefs {
     pub fog_end: u32,
     /// Fog setting: near (`race::frame_draw`).
     pub fog_near: u32,
-    /// Unused; it only keeps the layout.
-    pub reserved_660: u32,
+    /// No code reads it; the stage's `localdat` file keeps its place.
+    pub padding_after_fog_near: u32,
     /// The sky's height, << 8 (`race::frame_draw::sky_matrix`).
     pub sky_height: u32,
     /// A lighting switch (`scene::vertex_light`, `scene::fill_light_tables`; its exact
@@ -73,8 +73,8 @@ pub struct StagePrefs {
     pub sun_turn: u32,
     /// The sun's height (`race::frame_draw`, `race::car_shadow`).
     pub sun_height: u32,
-    /// Unused; it only keeps the layout.
-    pub reserved_68c: u32,
+    /// No code reads it; the stage's `localdat` file keeps its place.
+    pub padding_after_sun_height: u32,
     /// The stage's precipitation range (low, high): the first noise map's sample is scaled into it
     /// (`physics::surface_noise`) for the rain and snow amount, and a screen picture for the
     /// windscreen is wanted only while it is not 0 .. 0 (`race::draw_race_scene`). The
@@ -92,8 +92,8 @@ pub struct StagePrefs {
     pub light_strength: u32,
     /// Fog setting: far (`race::frame_draw`).
     pub fog_far: u32,
-    /// Unused; it only keeps the layout.
-    pub reserved_6b0: [u32; 7],
+    /// No code reads it; the stage's `localdat` file keeps its place.
+    pub padding_after_fog_far: [u32; 7],
     /// The course data's number (`race::course_data`).
     pub cdat_number: u32,
     /// 2248 bytes: texture bytes by frame place (`race::course_faces`).
@@ -147,8 +147,8 @@ pub struct StagePrefs {
     pub shine_scale: u32,
     /// The rough floor of the surface noise (`physics::surface_noise`).
     pub surface_floor: u32,
-    /// Unused; it only keeps the layout.
-    pub reserved_2060: u32,
+    /// No code reads it; the stage's `localdat` file keeps its place.
+    pub padding_after_surface_floor: u32,
     /// The second noise's scale pair (`physics::surface_noise`).
     pub surface_scale: [u32; 2],
 }
@@ -158,6 +158,8 @@ pub struct StagePrefs {
 impl StagePrefs {
     /// Every field in order, each as its name's path (`.name`, or `.name[0]` for a table) and
     /// its words.
+    /// A gap's path is the name it was hashed under (`.reserved_<offset>`): the held races'
+    /// hashes keep it.
     fn runs(&self) -> [(&'static str, &[u32]); 62] {
         [
             (".prefs_head[0]", &self.prefs_head),
@@ -167,19 +169,22 @@ impl StagePrefs {
             (".dark_colour[0]", &self.dark_colour),
             (".lit_colour[0]", &self.lit_colour),
             (".fog_colour[0]", &self.fog_colour),
-            (".reserved_624[0]", &self.reserved_624),
+            (".reserved_624[0]", &self.padding_after_fog_colour),
             (".light_level", std::slice::from_ref(&self.light_level)),
             (
                 ".light_strength_kept",
                 std::slice::from_ref(&self.light_strength_kept),
             ),
-            (".reserved_638[0]", &self.reserved_638),
+            (".reserved_638[0]", &self.padding_after_light_strength_kept),
             (".scene_size_a", std::slice::from_ref(&self.scene_size_a)),
             (".scene_size_b", std::slice::from_ref(&self.scene_size_b)),
             (".fog_low", std::slice::from_ref(&self.fog_low)),
             (".fog_end", std::slice::from_ref(&self.fog_end)),
             (".fog_near", std::slice::from_ref(&self.fog_near)),
-            (".reserved_660", std::slice::from_ref(&self.reserved_660)),
+            (
+                ".reserved_660",
+                std::slice::from_ref(&self.padding_after_fog_near),
+            ),
             (".sky_height", std::slice::from_ref(&self.sky_height)),
             (".lit_b", std::slice::from_ref(&self.lit_b)),
             (".fog_high", std::slice::from_ref(&self.fog_high)),
@@ -190,7 +195,10 @@ impl StagePrefs {
             (".sky_turn", std::slice::from_ref(&self.sky_turn)),
             (".sun_turn", std::slice::from_ref(&self.sun_turn)),
             (".sun_height", std::slice::from_ref(&self.sun_height)),
-            (".reserved_68c", std::slice::from_ref(&self.reserved_68c)),
+            (
+                ".reserved_68c",
+                std::slice::from_ref(&self.padding_after_sun_height),
+            ),
             (".precipitation_range[0]", &self.precipitation_range),
             (".noise_pick", std::slice::from_ref(&self.noise_pick)),
             (
@@ -207,7 +215,7 @@ impl StagePrefs {
                 std::slice::from_ref(&self.light_strength),
             ),
             (".fog_far", std::slice::from_ref(&self.fog_far)),
-            (".reserved_6b0[0]", &self.reserved_6b0),
+            (".reserved_6b0[0]", &self.padding_after_fog_far),
             (".cdat_number", std::slice::from_ref(&self.cdat_number)),
             (".face_places[0]", &self.face_places),
             (".face_speeds[0]", &self.face_speeds),
@@ -235,7 +243,10 @@ impl StagePrefs {
             (".mud_colour[0]", &self.mud_colour),
             (".shine_scale", std::slice::from_ref(&self.shine_scale)),
             (".surface_floor", std::slice::from_ref(&self.surface_floor)),
-            (".reserved_2060", std::slice::from_ref(&self.reserved_2060)),
+            (
+                ".reserved_2060",
+                std::slice::from_ref(&self.padding_after_surface_floor),
+            ),
             (".surface_scale[0]", &self.surface_scale),
         ]
     }
@@ -250,16 +261,16 @@ impl StagePrefs {
             &mut self.dark_colour,
             &mut self.lit_colour,
             &mut self.fog_colour,
-            &mut self.reserved_624,
+            &mut self.padding_after_fog_colour,
             std::slice::from_mut(&mut self.light_level),
             std::slice::from_mut(&mut self.light_strength_kept),
-            &mut self.reserved_638,
+            &mut self.padding_after_light_strength_kept,
             std::slice::from_mut(&mut self.scene_size_a),
             std::slice::from_mut(&mut self.scene_size_b),
             std::slice::from_mut(&mut self.fog_low),
             std::slice::from_mut(&mut self.fog_end),
             std::slice::from_mut(&mut self.fog_near),
-            std::slice::from_mut(&mut self.reserved_660),
+            std::slice::from_mut(&mut self.padding_after_fog_near),
             std::slice::from_mut(&mut self.sky_height),
             std::slice::from_mut(&mut self.lit_b),
             std::slice::from_mut(&mut self.fog_high),
@@ -270,7 +281,7 @@ impl StagePrefs {
             std::slice::from_mut(&mut self.sky_turn),
             std::slice::from_mut(&mut self.sun_turn),
             std::slice::from_mut(&mut self.sun_height),
-            std::slice::from_mut(&mut self.reserved_68c),
+            std::slice::from_mut(&mut self.padding_after_sun_height),
             &mut self.precipitation_range,
             std::slice::from_mut(&mut self.noise_pick),
             std::slice::from_mut(&mut self.refresh_flags_b),
@@ -278,7 +289,7 @@ impl StagePrefs {
             std::slice::from_mut(&mut self.fog_start),
             std::slice::from_mut(&mut self.light_strength),
             std::slice::from_mut(&mut self.fog_far),
-            &mut self.reserved_6b0,
+            &mut self.padding_after_fog_far,
             std::slice::from_mut(&mut self.cdat_number),
             &mut self.face_places,
             &mut self.face_speeds,
@@ -303,7 +314,7 @@ impl StagePrefs {
             &mut self.mud_colour,
             std::slice::from_mut(&mut self.shine_scale),
             std::slice::from_mut(&mut self.surface_floor),
-            std::slice::from_mut(&mut self.reserved_2060),
+            std::slice::from_mut(&mut self.padding_after_surface_floor),
             &mut self.surface_scale,
         ]
     }
@@ -362,16 +373,16 @@ impl StagePrefs {
             dark_colour: [0; 3],
             lit_colour: [0xFF, 0xFF, 0xFF],
             fog_colour: [0; 3],
-            reserved_624: [0, 0, 1],
+            padding_after_fog_colour: [0, 0, 1],
             light_level: 0,
             light_strength_kept: 0,
-            reserved_638: [1, 0, 0, 0, 0],
+            padding_after_light_strength_kept: [1, 0, 0, 0, 0],
             scene_size_a: 0x100,
             scene_size_b: 0x100,
             fog_low: 0,
             fog_end: 0,
             fog_near: 0,
-            reserved_660: 0,
+            padding_after_fog_near: 0,
             sky_height: 0,
             lit_b: 0,
             fog_high: 0,
@@ -382,7 +393,7 @@ impl StagePrefs {
             sky_turn: 0,
             sun_turn: 0,
             sun_height: 0,
-            reserved_68c: 0,
+            padding_after_sun_height: 0,
             precipitation_range: [0; 2],
             noise_pick: 0,
             refresh_flags_b: 0,
@@ -390,7 +401,7 @@ impl StagePrefs {
             fog_start: 0,
             light_strength: 0,
             fog_far: 0,
-            reserved_6b0: [0; 7],
+            padding_after_fog_far: [0; 7],
             cdat_number: 0,
             face_places: [0; 562],
             face_speeds: [0; 576],
@@ -415,7 +426,7 @@ impl StagePrefs {
             mud_colour: [0x80, 0x40, 0x20],
             shine_scale: 0x200,
             surface_floor: 0,
-            reserved_2060: 0,
+            padding_after_surface_floor: 0,
             surface_scale: [0; 2],
         }
     }

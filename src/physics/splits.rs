@@ -48,7 +48,7 @@ pub(super) fn put_split_time(
             &mut car.eased_yaw_spin,
             &mut car.grip_force_sum,
             &mut car.steer_trim,
-            &mut car.reserved_20c,
+            &mut car.padding_after_steer_trim,
             &mut car.grip_forces,
             &mut car.option_bits,
             &mut car.contact_point,

@@ -74,8 +74,8 @@ pub struct SoundObject {
     /// The revs of the last two readings.
     pub reading_revs: [u32; 2],
     /// Two dwords cleared by the set-up (`race::set_up_race_sound_objects`); nothing else uses
-    /// them.
-    pub reserved_a4: [u32; 2],
+    /// them. The sound object's layout (`asm_layout`) keeps their place.
+    pub padding_after_reading_revs: [u32; 2],
     /// Set by the physics; the speed sound stops when it is not 0.
     pub flag_ac: u32,
     /// The force feedback's inputs (`input::update_car_effects`), from the view block's sideways
@@ -174,8 +174,9 @@ pub struct SoundObject {
     /// The last forward speed x 10 (`effect_in[3]`), kept for the next turn's speed-change
     /// effect (`input::update_car_effects`); cleared by the set-up.
     pub last_forward_speed: u32,
-    /// Cleared by the set-up; nothing else reads or writes it.
-    pub reserved_280: u32,
+    /// Cleared by the set-up; nothing else reads or writes it. The sound object's layout
+    /// (`asm_layout`) keeps its place.
+    pub padding_after_last_forward_speed: u32,
     /// The first wheel sum x 0.4 (a whole number).
     pub sum_a: u32,
     /// The second wheel sum x 64 (a whole number).
@@ -275,7 +276,7 @@ pub(crate) const fn initial_object(sound_offset: u32) -> SoundObject {
         }; 4],
         reading_times: [0, 0],
         reading_revs: [0, 0],
-        reserved_a4: [0, 0],
+        padding_after_reading_revs: [0, 0],
         flag_ac: 0,
         effect_in: [0; 4],
         knock: 0,
@@ -398,7 +399,7 @@ pub(crate) const fn initial_object(sound_offset: u32) -> SoundObject {
         },
         landed: 0,
         last_forward_speed: 0,
-        reserved_280: 0,
+        padding_after_last_forward_speed: 0,
         sum_a: 0,
         sum_b: 0,
         sum_c: 0,

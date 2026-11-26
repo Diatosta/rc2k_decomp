@@ -97,8 +97,8 @@ pub struct PlayerControls {
     pub centre_dead_zone_pct: Dword,
     /// `Player.strength`.
     pub strength: Dword,
-    /// The record's word after `strength`: not taken.
-    pub _unused_4c: Dword,
+    /// The record's word after `strength`: not taken (the saved record keeps its place).
+    pub padding_after_strength: Dword,
     /// The twelve bindings' controller words (`input::set_up_device`, by
     /// `rc2k_core::input::devices::DEVICE_BINDINGS`): `Player.bindings`' eleven words go to all but
     /// `UNSET_BINDING` (`race::single_rally`, `net::take_player_settings`).
@@ -532,7 +532,7 @@ const fn starting_controls(keys: &[u8; 12]) -> PlayerControls {
         end_zone_pct: Dword::new(0),
         centre_dead_zone_pct: Dword::new(0xa),
         strength: Dword::new(0),
-        _unused_4c: Dword::new(0),
+        padding_after_strength: Dword::new(0),
         bindings: [
             Dword::new(0x200),
             Dword::new(0x100),

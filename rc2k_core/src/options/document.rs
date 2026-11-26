@@ -350,11 +350,11 @@ pub struct PlayerView {
     /// Bits of the bindings' words above their button and direction.
     pub kept_binding_bits: [u16; 11],
     /// Parts of the record nothing reads, kept so that the old file is written back exactly.
-    pub kept_unused_0: u32,
-    pub kept_unused_4c: u32,
-    pub kept_unused_7c: [u8; 8],
+    pub kept_index_at_start: u32,
+    pub kept_padding_after_strength: u32,
+    pub kept_padding_after_bindings: [u8; 8],
     pub kept_unread_84: u32,
-    pub kept_unused_26c: [u8; 8],
+    pub kept_padding_after_impact_marks: [u8; 8],
 }
 
 impl PlayerView {
@@ -427,11 +427,11 @@ impl PlayerView {
             hud_bits: p.hud_bits,
             service_spent: p.service_spent,
             kept_binding_bits: std::array::from_fn(|n| (words[n] >> 16) as u16),
-            kept_unused_0: p.unused_0,
-            kept_unused_4c: p.unused_4c,
-            kept_unused_7c: p.unused_7c,
+            kept_index_at_start: p.index_at_start,
+            kept_padding_after_strength: p.padding_after_strength,
+            kept_padding_after_bindings: p.padding_after_bindings,
             kept_unread_84: p.unread_84,
-            kept_unused_26c: p.unused_26c,
+            kept_padding_after_impact_marks: p.padding_after_impact_marks,
         }
     }
 
@@ -449,7 +449,7 @@ impl PlayerView {
             best_line[4 * n..4 * n + 4].copy_from_slice(&t.to_le_bytes());
         }
         let p = Player {
-            unused_0: self.kept_unused_0,
+            index_at_start: self.kept_index_at_start,
             nationality: self.nationality,
             car_number: self.car_number,
             view: self.view,
@@ -466,9 +466,9 @@ impl PlayerView {
             end_zone_pct: self.end_zone_percent,
             centre_dead_zone_pct: self.centre_dead_zone_percent,
             strength: self.strength,
-            unused_4c: self.kept_unused_4c,
+            padding_after_strength: self.kept_padding_after_strength,
             bindings: ControlsBlock::from_bytes(bindings),
-            unused_7c: self.kept_unused_7c,
+            padding_after_bindings: self.kept_padding_after_bindings,
             unread_84: self.kept_unread_84,
             time: self.time,
             total: self.total,
@@ -505,7 +505,7 @@ impl PlayerView {
             tyre_wear: self.tyre_wear,
             best_line,
             impact_marks: self.impact_marks.map(bits_of),
-            unused_26c: self.kept_unused_26c,
+            padding_after_impact_marks: self.kept_padding_after_impact_marks,
             saved_start_section_a8: self.saved_start_section_a8,
             state_flags: self.state_flags as u32,
             result_word: self.result_word,

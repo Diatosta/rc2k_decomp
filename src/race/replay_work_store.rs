@@ -5,8 +5,9 @@
 //! (`race::replay`).
 
 pub struct ReplayWork {
-    /// Unused; nothing reads it.
-    pub reserved_640: [u32; 6],
+    /// Six sizes (the original lists them as `rplsizes` in its debug variables); nothing else
+    /// reads them.
+    pub replay_sizes: [u32; 6],
     /// The car header's stage setting, header offset 0 (`race::replay`, `race::race_end`,
     /// `race::viewer`).
     pub header_stage: u32,
@@ -73,7 +74,7 @@ impl ReplayWork {
     /// The work with its first values.
     pub const fn new() -> Self {
         Self {
-            reserved_640: [0x3C0, 0x1A10, 0x640, 0x400, 0x2810, 0x2810],
+            replay_sizes: [0x3C0, 0x1A10, 0x640, 0x400, 0x2810, 0x2810],
             replay_camera_wishes: [
                 8, 0xA, 7, 9, 0, 1, 2, 3, 4, 5, 6, 0x2E, 0x2F, 0x30, 0x31, 0x23, 0x24, 0x25, 0x10,
                 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E,

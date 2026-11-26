@@ -23,7 +23,7 @@ pub fn list_cell(work: &PolygonWork, n: usize) -> &Cell<u32> {
     work.list
         .get(n)
         .or_else(|| work.old_list.get(after_list))
-        .or_else(|| work.reserved_2400.get(after_old))
+        .or_else(|| work.list_overflow.get(after_old))
         .unwrap_or_else(|| {
             crate::fatal::raise::end(
                 "a polygon list cell past the lists",

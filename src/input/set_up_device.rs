@@ -46,7 +46,7 @@ pub fn set_up_device(
         &car.end_zone_pct,
         &car.centre_dead_zone_pct,
         &car.strength,
-        &car._unused_4c,
+        &car.padding_after_strength,
         &car.bindings[0],
         &car.bindings[1],
         &car.bindings[2],

@@ -65,8 +65,10 @@ pub struct RaceTables {
     /// "NUM arcadecars", the starts count (`race::set_up_mode_2_cars`,
     /// `race::panel_neighbours`, `drive::start_cars_behind`).
     pub arcade_cars: u32,
-    /// Unused; it only keeps the layout.
-    pub reserved_b7c: u32,
+    /// No code names it; it keeps its place between the starts count and the start place,
+    /// which `dword_from` reads over when a table's index runs past its end.
+    #[hash_path = "reserved_b7c"]
+    pub padding_after_arcade_cars: u32,
     /// "arc start pos (1-n)" (`race::set_up_mode_2_cars`, `race::settings_copy`,
     /// `race::race_shell`).
     pub start_place: u32,
@@ -140,7 +142,7 @@ impl RaceTables {
             Run::Floats(std::slice::from_ref(&self.start_share)),
             Run::Floats(std::slice::from_ref(&self.start_speed)),
             Run::Words(std::slice::from_ref(&self.arcade_cars)),
-            Run::Words(std::slice::from_ref(&self.reserved_b7c)),
+            Run::Words(std::slice::from_ref(&self.padding_after_arcade_cars)),
             Run::Words(std::slice::from_ref(&self.start_place)),
             Run::Words(std::slice::from_ref(&self.best_place)),
             Run::Words(std::slice::from_ref(&self.pace_start_a)),
@@ -335,7 +337,7 @@ impl RaceTables {
             start_share: 0.0,
             start_speed: 0.0,
             arcade_cars: 0,
-            reserved_b7c: 0,
+            padding_after_arcade_cars: 0,
             start_place: 0,
             best_place: 0,
             pace_start_a: 0,

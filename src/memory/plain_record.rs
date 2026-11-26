@@ -259,4 +259,37 @@ mod tests {
         assert_eq!(to.switches, [6, 6, 4]);
         assert_eq!(to.pairs, [[5; 2]; 2]);
     }
+
+    /// The record as it was named when its hashes were recorded.
+    #[derive(rc2k_derive::Cells)]
+    struct Before {
+        reserved_44: Cell<u32>,
+        words: [Cell<u32>; 2],
+    }
+
+    /// The same record with the field renamed and its old name kept as the hash path.
+    #[derive(Clone, rc2k_derive::PlainRecord)]
+    struct Renamed {
+        #[hash_path = "reserved_44"]
+        padding_before_words: u32,
+        words: [u32; 2],
+    }
+
+    #[test]
+    fn a_renamed_field_with_its_old_hash_path_walks_as_before() {
+        let before = Before {
+            reserved_44: Cell::new(5),
+            words: [Cell::new(6), Cell::new(7)],
+        };
+        let renamed = Renamed {
+            padding_before_words: 5,
+            words: [6, 7],
+        };
+        let mut old = Trace::default();
+        before.visit(&mut old);
+        let mut new = Trace::default();
+        renamed.visit(&mut new);
+        assert_eq!(new.0, old.0);
+        assert_eq!(new.0[0], "enter reserved_44");
+    }
 }

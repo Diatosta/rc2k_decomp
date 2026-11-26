@@ -73,9 +73,10 @@ pub struct ViewRecord {
     pub angles: [u32; 3],
     /// `mspx`, `mspy`, `mspz` (floats; the views' shares).
     pub speeds: [u32; 3],
-    /// The record's dword before `fish`; copied with the rest of the record and never
-    /// used otherwise.
-    pub reserved_34: u32,
+    /// The record's dword before `fish`: the views copy it into their aux word and the
+    /// blend step on into another, which nothing reads.
+    #[hash_path = "reserved_34"]
+    pub unread_aux: u32,
     /// `fish` (a whole number).
     pub fish: u32,
     /// How long a change into this mode takes (ticks; `physics::camera_view::share_done`).
@@ -112,7 +113,7 @@ impl ViewRecord {
             s[0],
             s[1],
             s[2],
-            self.reserved_34,
+            self.unread_aux,
             self.fish,
         ]
     }
@@ -408,7 +409,7 @@ impl ViewRecord {
             focus: [w[4], w[5], w[6]],
             angles: [w[7], w[8], w[9]],
             speeds: [w[10], w[11], w[12]],
-            reserved_34: w[13],
+            unread_aux: w[13],
             fish: w[14],
             change_time: w[15],
             turn_rates: [w[16], w[17], w[18]],

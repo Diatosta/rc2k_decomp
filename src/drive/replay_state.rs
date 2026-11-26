@@ -132,7 +132,7 @@ fn car_fields(car: &mut Car, m: &mut impl Move) {
     m.plain(0x38, &mut car.gearbox_kind);
     m.plain(0x3c, &mut car.steering_sensitivity);
     m.plain(0x40, &mut car.drive_kind);
-    m.plain(0x44, &mut car.reserved_44);
+    m.plain(0x44, &mut car.debug_digs);
     m.plain(0x48, &mut car.part_woken);
     m.plain(0x60, &mut car.ground_bump_scale);
     m.plain(0x64, &mut car.impact_octant_marks);
@@ -176,7 +176,7 @@ fn car_fields(car: &mut Car, m: &mut impl Move) {
     m.plain(0x200, &mut car.eased_yaw_spin);
     m.plain(0x204, &mut car.grip_force_sum);
     m.plain(0x208, &mut car.steer_trim);
-    m.plain(0x20c, &mut car.reserved_20c);
+    m.plain(0x20c, &mut car.padding_after_steer_trim);
     m.plain(0x210, &mut car.grip_forces);
     m.plain(OPTION_BITS_AT, &mut car.option_bits);
     m.plain(0x224, &mut car.contact_point);

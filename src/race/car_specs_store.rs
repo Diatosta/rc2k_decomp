@@ -14,8 +14,8 @@ pub struct CarSpec {
     pub drive_kind: u32,
     /// The gear count by its sign, held to 3 ..= 7 (`physics::load_car_specs`).
     pub gear_count: u32,
-    /// A spec figure nothing reads; kept for the spec's byte layout.
-    pub reserved_20: u32,
+    /// A spec figure the load copies into a figure nothing reads.
+    pub unread_copied_figure: u32,
     /// Copied to the physics `grip_scale`, the factor `physics::drive_grip_forces`
     /// multiplies the driving grip force by.
     pub grip_scale: f32,
@@ -30,8 +30,11 @@ pub struct CarSpec {
     /// Three whole figures x 65536 / `Numbers.thousand` into `PhysicsTables.spec_ints[0]` ..
     /// (kinds from 0x17 on; the others take the game's constants).
     pub whole_figures: [u32; 3],
-    /// Not read.
-    pub reserved_4c: [u32; 4],
+    /// A spec figure the load copies and nothing reads; keeps the spec's byte layout.
+    pub unread_spec_figure: u32,
+    /// Three spec figures the load copies into the grip figures and then replaces by fixed
+    /// defaults, so they have no effect.
+    pub replaced_figures: [u32; 3],
     /// Into `SceneDraw.scratch` (`scene::draw_store`'s `scratch`).
     pub scratch_value: u32,
     /// Into the physics `downforce_spec`.
@@ -415,7 +418,7 @@ impl CarSpec {
             name: *name,
             drive_kind: d[0],
             gear_count: d[1],
-            reserved_20: d[2],
+            unread_copied_figure: d[2],
             grip_scale: f32::from_bits(d[3]),
             side_grip_scale: f32::from_bits(d[4]),
             surface: [
@@ -425,7 +428,8 @@ impl CarSpec {
             ],
             weights: [f32::from_bits(d[8]), f32::from_bits(d[9])],
             whole_figures: [d[10], d[11], d[12]],
-            reserved_4c: [d[13], d[14], d[15], d[16]],
+            unread_spec_figure: d[13],
+            replaced_figures: [d[14], d[15], d[16]],
             scratch_value: d[17],
             downforce: d[18],
             figures: [d[19], d[20], d[21], d[22]],
@@ -465,13 +469,14 @@ mod tests {
     /// A record's bytes in the file's order.
     fn record_bytes(spec: &CarSpec) -> Vec<u8> {
         let mut bytes = spec.name.to_vec();
-        let words = [spec.drive_kind, spec.gear_count, spec.reserved_20]
+        let words = [spec.drive_kind, spec.gear_count, spec.unread_copied_figure]
             .into_iter()
             .chain([spec.grip_scale, spec.side_grip_scale].map(f32::to_bits))
             .chain(spec.surface.map(f32::to_bits))
             .chain(spec.weights.map(f32::to_bits))
             .chain(spec.whole_figures)
-            .chain(spec.reserved_4c)
+            .chain([spec.unread_spec_figure])
+            .chain(spec.replaced_figures)
             .chain([spec.scratch_value, spec.downforce])
             .chain(spec.figures)
             .chain([spec.engine_top, spec.over_top])
