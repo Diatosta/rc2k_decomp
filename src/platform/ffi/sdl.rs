@@ -1445,6 +1445,14 @@ pub fn show_open_dialog(window: Window, folder: bool) {
     }
 }
 
+/// SDL's last error text, copied.
+pub fn error() -> String {
+    // SAFETY: SDL's own NUL-ended text, valid until its next call, copied at once.
+    unsafe { std::ffi::CStr::from_ptr(SDL_GetError()) }
+        .to_string_lossy()
+        .into_owned()
+}
+
 /// What a picked `content://` address (Android's file picker) holds, copied to the file `to`
 /// through SDL's own reading of it, `progress` told the bytes copied and the length (0: not
 /// known) as it goes; the length copied.
@@ -1478,7 +1486,7 @@ pub fn copy_content(
             }
             break Err(format!(
                 "{uri}: reading stopped after {total} bytes: {}",
-                super::sdl_gpu::error()
+                error()
             ));
         }
         if let Err(e) = out.write_all(&buffer[..got]) {

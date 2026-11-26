@@ -34,13 +34,7 @@ fn began<T>(pass: *mut T) -> *mut T {
     pass
 }
 
-/// SDL's last error text, copied.
-pub fn error() -> String {
-    // SAFETY: SDL's own text, valid until its next call, copied at once.
-    unsafe { std::ffi::CStr::from_ptr(SDL_GetError()) }
-        .to_string_lossy()
-        .into_owned()
-}
+pub use super::sdl::error;
 
 /// SDL's video subsystem started (the test's: the application starts it elsewhere).
 #[cfg(test)]

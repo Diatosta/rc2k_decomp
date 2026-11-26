@@ -16,13 +16,7 @@ use std::ffi::CString;
 #[cfg(handheld)]
 use std::ffi::c_char;
 
-/// SDL's last error text.
-fn last_error() -> String {
-    // SAFETY: SDL's NUL-ended error text, copied at once.
-    unsafe { CStr::from_ptr(SDL_GetError()) }
-        .to_string_lossy()
-        .into_owned()
-}
+use super::sdl::error as last_error;
 
 /// The handheld's joystick hints set (before the subsystem starts): events while the window
 /// has no focus, and the joystick node SDL reads its pad from.

@@ -215,15 +215,7 @@ impl GlWindow {
 }
 
 #[cfg(not(any(handheld, web)))]
-/// SDL's last error message.
-fn sdl_error() -> String {
-    // SAFETY: SDL gives a NUL-ended string that stays valid until its next call; copied here.
-    unsafe {
-        CStr::from_ptr(sdl3_sys::everything::SDL_GetError())
-            .to_string_lossy()
-            .into_owned()
-    }
-}
+use super::sdl::error as sdl_error;
 
 /// The bytes of `width` x `height` RGBA pixels, for a call that reads them. Saturating, so that a
 /// size too large for `usize` (32-bit targets) asks for more than any slice holds instead of

@@ -63,12 +63,22 @@ fn staging_folder() -> PathBuf {
     base.join("rally-championship-source")
 }
 
-/// How far the work on what was picked is, as the progress page shows it: what is being done,
-/// and the bytes done of the bytes to do (0 to do: not known).
-type Progress<'a> = &'a mut dyn FnMut(&'static str, u64, u64);
+/// How far the work on what was picked is, as the progress page shows it.
+#[derive(Clone, Copy, Default)]
+struct Progress {
+    /// What is being done.
+    stage: &'static str,
+    /// The bytes done.
+    done: u64,
+    /// The bytes to do; 0 when not known.
+    total: u64,
+}
+
+/// Where the work tells how far it is.
+type Report<'a> = &'a mut dyn FnMut(Progress);
 
 /// The zip at `path` unpacked into `into`: every safe name, stored or deflated.
-fn unpack(path: &Path, into: &Path, progress: Progress) -> Result<(), String> {
+fn unpack(path: &Path, into: &Path, report: Report) -> Result<(), String> {
     use std::io::{Read, Seek, SeekFrom};
     let name = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
     let mut file = std::fs::File::open(path).map_err(|e| name(&e))?;
@@ -89,7 +99,11 @@ fn unpack(path: &Path, into: &Path, progress: Progress) -> Result<(), String> {
     let total: u64 = entries.iter().map(|e| e.size).sum();
     let mut done = 0u64;
     for entry in entries {
-        progress(UNPACKING, done, total);
+        report(Progress {
+            stage: UNPACKING,
+            done,
+            total,
+        });
         done += entry.size;
         let Some(parts) = game_data::safe_parts(&entry.name) else {
             continue;
@@ -128,15 +142,19 @@ fn unpack(path: &Path, into: &Path, progress: Progress) -> Result<(), String> {
         }
         std::fs::write(&target, data).map_err(|e| name(&e))?;
     }
-    progress(UNPACKING, total, total);
+    report(Progress {
+        stage: UNPACKING,
+        done: total,
+        total,
+    });
     Ok(())
 }
 
 /// The folder the game goes on in for what was picked, with its kind; a zip is unpacked.
-fn game_folder(picked: &Path, progress: Progress) -> Result<(PathBuf, Kind), String> {
+fn game_folder(picked: &Path, report: Report) -> Result<(PathBuf, Kind), String> {
     let folder = if picked.is_file() {
         let into = staging_folder();
-        unpack(picked, &into, progress)?;
+        unpack(picked, &into, report)?;
         // The copy of a file the Android picker named is not kept: it is as big as the game.
         #[cfg(target_os = "android")]
         if picked.file_name().is_some_and(|n| n == "picked.zip") {
@@ -194,12 +212,16 @@ fn make_player_folders() -> Result<(), String> {
     not(target_os = "android"),
     allow(unused_variables, reason = "only Android's copy reports progress")
 )]
-fn local_copy(picked: &str, progress: Progress) -> Result<String, String> {
+fn local_copy(picked: &str, report: Report) -> Result<String, String> {
     #[cfg(target_os = "android")]
     if picked.starts_with("content://") {
         let to = staging_folder().join("picked.zip");
         let size = crate::platform::ffi::sdl::copy_content(picked, &to, &mut |done, total| {
-            progress(COPYING, done, total)
+            report(Progress {
+                stage: COPYING,
+                done,
+                total,
+            })
         })?;
         eprintln!(
             "rc2k: the picked file ({size} bytes) is copied to {}",
@@ -221,24 +243,24 @@ pub(super) fn find_game_data(given: Option<&str>) {
     if !crate::platform::caps::FOLDERS {
         return;
     }
-    let mut message = String::new();
-    if kind_of(Path::new(".")) != Kind::Nothing {
-        match make_player_folders() {
-            Ok(()) => return,
-            Err(why) => {
-                eprintln!("rc2k: {why}");
-                message = why;
-            }
-        }
-    }
-    // The app's folder held a zip of the game's folder: the game is the folder just inside.
+    // The game is in the current folder, or (Android) in a folder just inside it, unpacked
+    // there by an earlier start.
     #[cfg(target_os = "android")]
-    if message.is_empty()
-        && let Ok((folder, _)) = game_folder(Path::new("."), &mut |_, _, _| {})
-        && std::env::set_current_dir(&folder).is_ok()
-    {
-        eprintln!("rc2k: the game's data is in {}", folder.display());
-        match make_player_folders() {
+    let inside = || {
+        game_folder(Path::new("."), &mut |_| {})
+            .ok()
+            .map(|(folder, _)| folder)
+    };
+    #[cfg(not(target_os = "android"))]
+    let inside = || None;
+    let here = if kind_of(Path::new(".")) != Kind::Nothing {
+        Some(PathBuf::from("."))
+    } else {
+        inside()
+    };
+    let mut message = String::new();
+    if let Some(folder) = here {
+        match enter(&folder) {
             Ok(()) => return,
             Err(why) => {
                 eprintln!("rc2k: {why}");
@@ -264,34 +286,16 @@ pub(super) fn find_game_data(given: Option<&str>) {
                 }
             },
         };
-        let prepared = with_progress(move |progress| {
-            let picked = local_copy(&picked, progress)?;
-            game_folder(Path::new(&picked), progress)
+        let entered = with_progress(move |report| {
+            let picked = local_copy(&picked, report)?;
+            game_folder(Path::new(&picked), report)
+        })
+        .and_then(|(folder, kind)| {
+            eprintln!("rc2k: the game's data ({kind:?}) is picked");
+            enter(&folder)
         });
-        match prepared {
-            Ok((folder, kind)) => {
-                let entered = std::env::set_current_dir(&folder);
-                eprintln!(
-                    "rc2k: the game's data is in {} ({kind:?}): {}",
-                    folder.display(),
-                    if entered.is_ok() {
-                        "entered"
-                    } else {
-                        "cannot be entered"
-                    }
-                );
-                if entered.is_ok() {
-                    match make_player_folders() {
-                        Ok(()) => return,
-                        Err(why) => {
-                            eprintln!("rc2k: {why}");
-                            message = why;
-                            continue;
-                        }
-                    }
-                }
-                message = format!("{} cannot be entered", folder.display());
-            }
+        match entered {
+            Ok(()) => return,
             Err(why) => {
                 eprintln!("rc2k: {why}");
                 if given.is_some() {
@@ -301,6 +305,17 @@ pub(super) fn find_game_data(given: Option<&str>) {
             }
         }
     }
+}
+
+/// The program goes on in the game's `folder`: it becomes the current folder, with the folders
+/// the saves and the settings need.
+fn enter(folder: &Path) -> Result<(), String> {
+    if folder != Path::new(".") {
+        std::env::set_current_dir(folder)
+            .map_err(|e| format!("{} cannot be entered: {e}", folder.display()))?;
+        eprintln!("rc2k: the game's data is in {}", folder.display());
+    }
+    make_player_folders()
 }
 
 /// iOS: what to look at first in the Documents folder (the current one): a zip of the game
@@ -371,14 +386,12 @@ const PROGRESS_AFTER: std::time::Duration = std::time::Duration::from_millis(200
 /// `work` run on a thread of its own while a page shows how far it is (the copy of a picked file
 /// and the unpacking of a zip take a while), so the program is not taken for stuck; its result.
 /// Without a window (none can be made, or iOS, whose first run shows no page) it runs here.
-fn with_progress<T: Send + 'static>(work: impl FnOnce(Progress) -> T + Send + 'static) -> T {
+fn with_progress<T: Send + 'static>(work: impl FnOnce(Report) -> T + Send + 'static) -> T {
     use std::sync::{Arc, Mutex, PoisonError};
-    let state: Arc<Mutex<(&'static str, u64, u64)>> = Arc::new(Mutex::new(("", 0, 0)));
+    let state = Arc::new(Mutex::new(Progress::default()));
     let shared = Arc::clone(&state);
     let worker = std::thread::spawn(move || {
-        work(&mut |stage, done, total| {
-            *shared.lock().unwrap_or_else(PoisonError::into_inner) = (stage, done, total);
-        })
+        work(&mut |progress| *shared.lock().unwrap_or_else(PoisonError::into_inner) = progress)
     });
     let started = std::time::Instant::now();
     while !worker.is_finished() && started.elapsed() < PROGRESS_AFTER {
@@ -393,10 +406,7 @@ fn with_progress<T: Send + 'static>(work: impl FnOnce(Progress) -> T + Send + 's
 }
 
 /// The progress page, drawn until `worker` ends (nothing when no window can be made).
-fn show_progress<T>(
-    worker: &std::thread::JoinHandle<T>,
-    state: &std::sync::Mutex<(&'static str, u64, u64)>,
-) {
+fn show_progress<T>(worker: &std::thread::JoinHandle<T>, state: &std::sync::Mutex<Progress>) {
     use crate::platform::ffi::sdl;
     if !sdl::init_video() {
         return;
@@ -414,7 +424,7 @@ fn show_progress<T>(
     while !worker.is_finished() {
         // Nothing is asked here: the events are taken so the system sees the program answer.
         while sdl::poll_event().is_some() {}
-        let (stage, done, total) = *state
+        let Progress { stage, done, total } = *state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let white = [240, 240, 240];
