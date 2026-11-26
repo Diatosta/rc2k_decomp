@@ -803,12 +803,7 @@ mod tests {
     /// Serialises the tests that play buffers: the mixer pulls every playing buffer there is.
     static PLAYING: Mutex<()> = Mutex::new(());
 
-    /// FNV-1a over a stream's bytes.
-    fn fnv(hash: u64, bytes: &[u8]) -> u64 {
-        bytes.iter().fold(hash, |h, &b| {
-            (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
-        })
-    }
+    use rc2k_core::checksum::{FNV1A_START, fnv1a_continue as fnv};
 
     /// A buffer of `bytes` filled with a fixed pseudo-random pattern (`seed`), made as the game
     /// does: created, locked, written, unlocked.
@@ -911,7 +906,7 @@ mod tests {
         for id in foreign {
             with_buffer(id, |b| b.playing = true);
         }
-        let mut hash = 0xcbf2_9ce4_8422_2325u64;
+        let mut hash = FNV1A_START;
         let mut frames = 0;
         for run in &solo {
             for pull in run {

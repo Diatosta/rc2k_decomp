@@ -27,8 +27,4 @@ pub fn test_lock() -> std::sync::MutexGuard<'static, ()> {
 }
 
 /// FNV-1a over `bytes`, 64 bits: the plain hasher the tests' expected values use.
-pub fn hash(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xCBF2_9CE4_8422_2325, |h, &b| {
-        (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01B3)
-    })
-}
+pub use rc2k_core::checksum::fnv1a as hash;

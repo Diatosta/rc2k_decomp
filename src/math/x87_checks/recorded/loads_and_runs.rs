@@ -28,11 +28,7 @@ mod tests {
     impl Rng {
         fn new(name: &str) -> Rng {
             // FNV-1a of the name: every function its own seed.
-            let mut h = 0xCBF2_9CE4_8422_2325u64;
-            for b in name.bytes() {
-                h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01B3);
-            }
-            Rng(h | 1)
+            Rng(rc2k_core::checksum::fnv1a(name.as_bytes()) | 1)
         }
         fn u64(&mut self) -> u64 {
             self.0 ^= self.0 >> 12;

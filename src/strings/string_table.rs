@@ -333,16 +333,14 @@ mod tests {
     fn the_installers_made_texts_read_as_before() {
         let _lock = crate::test_support::test_lock();
         let o = crate::test_support::own::owners();
-        let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+        let mut hash = rc2k_core::checksum::FNV1A_START;
         let mut lines = Vec::new();
         for id in MADE_TEXT_IDS.start + 17..MADE_TEXT_IDS.end {
             let line = match made_text(o.menus, o.install, id) {
                 Ok(text) => format!("{id:#x}: {text:?}"),
                 Err(e) => format!("{id:#x}: refused {e:?}"),
             };
-            for b in line.bytes().chain(std::iter::once(b'\n')) {
-                hash = (hash ^ u64::from(b)).wrapping_mul(0x100_0000_01b3);
-            }
+            hash = rc2k_core::checksum::fnv1a_continue(hash, format!("{line}\n").as_bytes());
             lines.push(line);
         }
         if std::env::var_os("RC2K_PRINT").is_some() {

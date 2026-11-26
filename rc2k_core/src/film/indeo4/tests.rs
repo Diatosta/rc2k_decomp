@@ -99,9 +99,7 @@ fn the_logo_film_decodes_as_ffmpeg_does() {
 }
 
 fn fnv(hash: &mut u64, bytes: &[u8]) {
-    for &byte in bytes {
-        *hash = (*hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01B3);
-    }
+    *hash = crate::checksum::fnv1a_continue(*hash, bytes);
 }
 
 /// A packet's first bits: the start code, the frame kind, and three clear flags.
@@ -113,7 +111,7 @@ fn header_start(kind: u32) -> Vec<u8> {
 fn made_up_streams_decode_as_ffmpeg_does() {
     for (number, stream) in STREAMS.iter().enumerate() {
         let mut decoder = Decoder::new();
-        let mut hash = 0xCBF2_9CE4_8422_2325u64;
+        let mut hash = crate::checksum::FNV1A_START;
         let mut pictures = 0;
         for packet in stream.packets {
             if let Ok(Some(picture)) = decoder.decode(packet) {

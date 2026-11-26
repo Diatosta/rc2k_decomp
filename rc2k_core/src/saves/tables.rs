@@ -68,11 +68,7 @@ mod golden {
     use crate::saves::entries::{LevelScores, StageTimes};
     use crate::saves::scores::BestScores;
 
-    fn checksum(bytes: &[u8]) -> u64 {
-        bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
-            (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
-        })
-    }
+    use crate::checksum::fnv1a as checksum;
 
     fn written<T: FileTable>(len: u32, salt: u32) -> Vec<u8> {
         let bytes: Vec<u8> = (0..len)

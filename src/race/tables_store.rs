@@ -370,10 +370,7 @@ mod run_on_tests {
             .chain((0..).map_while(|n| tables.dword_from(Listed::ArcadeCarsByRally, n).ok()))
             .collect();
         let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
-        let mut hash = 0xcbf2_9ce4_8422_2325_u64;
-        for byte in &bytes {
-            hash = (hash ^ u64::from(*byte)).wrapping_mul(0x100_0000_01b3);
-        }
+        let hash = rc2k_core::checksum::fnv1a(&bytes);
         assert_eq!(bytes.len(), 3120);
         assert_eq!(hash, 0xbad7_6d84_2ed4_3bd4);
     }

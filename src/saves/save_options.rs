@@ -49,9 +49,7 @@ mod tests {
             .to_pieces();
         let refs: Vec<&[u8]> = owned.iter().map(Vec::as_slice).collect();
         let bytes = rc2k_core::saves::kept::options_file(0, &refs);
-        let sum = bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
-            (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
-        });
+        let sum = rc2k_core::checksum::fnv1a(&bytes);
         assert_eq!((bytes.len(), sum), (file_len(), 2_461_667_189_847_992_428));
     }
 }

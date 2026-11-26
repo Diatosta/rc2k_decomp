@@ -151,11 +151,7 @@ mod tests {
     /// The heads and setup file of varied values, as first kept (a checksum of each).
     #[test]
     fn heads_and_setup_file_are_unchanged() {
-        let checksum = |bytes: &[u8]| {
-            bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
-                (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
-            })
-        };
+        let checksum = crate::checksum::fnv1a;
         let name: [u8; SETUP_NAME_LEN] = std::array::from_fn(|i| (i * 7 + 3) as u8);
         let values = [0x0102_0304, 0x8000_0000, 7, 0xFFFF_FFFF, 0, 0x55AA_55AA];
         assert_eq!(

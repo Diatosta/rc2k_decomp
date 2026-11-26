@@ -1017,14 +1017,9 @@ mod run_on_tests {
         for part in IN_ORDER {
             dwords.extend(tables.part(part));
         }
-        let mut hash = 0xcbf2_9ce4_8422_2325_u64;
-        let mut length = 0;
-        for byte in dwords.iter().flat_map(|d| d.to_le_bytes()) {
-            hash = (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3);
-            length += 1;
-        }
-        assert_eq!(length, 2888);
-        assert_eq!(hash, 0x119b_0f69_279b_ce27);
+        let bytes: Vec<u8> = dwords.iter().flat_map(|d| d.to_le_bytes()).collect();
+        assert_eq!(bytes.len(), 2888);
+        assert_eq!(rc2k_core::checksum::fnv1a(&bytes), 0x119b_0f69_279b_ce27);
     }
 
     /// The lists, every dword from `welcome_championship` to the end of the record numbered.

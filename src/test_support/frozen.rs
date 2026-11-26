@@ -19,15 +19,13 @@ pub struct Digest(u64);
 
 impl Default for Digest {
     fn default() -> Self {
-        Digest(0xCBF2_9CE4_8422_2325)
+        Digest(rc2k_core::checksum::FNV1A_START)
     }
 }
 
 impl Digest {
     pub fn bytes(&mut self, bytes: &[u8]) {
-        for &b in bytes {
-            self.0 = (self.0 ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01B3);
-        }
+        self.0 = rc2k_core::checksum::fnv1a_continue(self.0, bytes);
     }
 
     pub fn value(self) -> u64 {

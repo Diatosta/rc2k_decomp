@@ -168,9 +168,7 @@ pub(super) mod proof {
     /// `same_result` with 20,000 runs and a seed made of the name, against the hash frozen
     /// for the name.
     pub fn prove(name: &str, new: impl Fn(&mut State) + Sync) {
-        let seed = name.bytes().fold(0xCBF2_9CE4_8422_2325u64, |h, b| {
-            (h ^ u64::from(b)).wrapping_mul(0x100_0000_01B3)
-        });
+        let seed = rc2k_core::checksum::fnv1a(name.as_bytes());
         let digest = same_result(seed, 20_000, new);
         check_one("damage_model", name, digest, FROZEN);
     }

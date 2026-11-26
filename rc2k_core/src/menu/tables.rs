@@ -92,9 +92,7 @@ mod tests {
 
     /// The FNV-1a hash of a text.
     fn digest(text: &str) -> u64 {
-        text.bytes().fold(0xCBF2_9CE4_8422_2325u64, |h, b| {
-            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01B3)
-        })
+        crate::checksum::fnv1a(text.as_bytes())
     }
 
     /// The menus and the lists are as they were frozen: every field of every menu, label, item

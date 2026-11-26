@@ -241,11 +241,7 @@ mod tests {
         bytes
     }
 
-    fn fnv(bytes: &[u8]) -> u64 {
-        bytes.iter().fold(0xCBF2_9CE4_8422_2325u64, |h, &b| {
-            (h ^ u64::from(b)).wrapping_mul(0x100_0000_01B3)
-        })
-    }
+    use crate::checksum::fnv1a as fnv;
 
     /// The block of a one- or two-player race is what it was; a block with the extra tape is the
     /// same bytes and the tape after them, and both pack and unpack whole.

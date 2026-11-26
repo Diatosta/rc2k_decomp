@@ -136,10 +136,7 @@ mod image_bytes_tests {
         words.extend(picks.masks);
         let mut bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
         bytes.extend(std::iter::repeat_n(0u8, 2 * 131072));
-        let mut hash = 0xcbf2_9ce4_8422_2325_u64;
-        for byte in &bytes {
-            hash = (hash ^ u64::from(*byte)).wrapping_mul(0x100_0000_01b3);
-        }
+        let hash = rc2k_core::checksum::fnv1a(&bytes);
         assert_eq!(bytes.len(), 264264);
         assert_eq!(hash, 0x4530_ac9f_7b42_88ed);
     }

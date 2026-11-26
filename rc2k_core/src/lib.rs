@@ -4,6 +4,7 @@
 #![cfg_attr(not(test), forbid(unsafe_code))]
 
 pub mod audio;
+pub mod checksum;
 pub mod cli;
 pub mod d3d;
 pub mod discord;

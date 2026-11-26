@@ -174,10 +174,7 @@ mod tests {
             .iter()
             .flat_map(|record| record.get().to_le_bytes())
             .collect();
-        let mut hash = 0xcbf2_9ce4_8422_2325_u64;
-        for byte in &bytes {
-            hash = (hash ^ u64::from(*byte)).wrapping_mul(0x100_0000_01b3);
-        }
+        let hash = rc2k_core::checksum::fnv1a(&bytes);
         assert_eq!(bytes.len(), 4 * 0x28C);
         assert_eq!(hash, 0x6100_758a_8ff8_51f7);
     }

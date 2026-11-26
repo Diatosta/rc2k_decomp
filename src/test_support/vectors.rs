@@ -218,10 +218,7 @@ struct Fnv(u64);
 
 impl Fnv {
     fn feed(&mut self, bytes: &[u8]) {
-        for &b in bytes {
-            self.0 ^= u64::from(b);
-            self.0 = self.0.wrapping_mul(0x0100_0000_01B3);
-        }
+        self.0 = rc2k_core::checksum::fnv1a_continue(self.0, bytes);
     }
 }
 
@@ -257,7 +254,7 @@ impl Recorder {
         assert_eq!(data.len(), 20 + len, "{name}: the vector file's length");
         Recorder {
             name: name.to_string(),
-            inputs: Fnv(0xCBF2_9CE4_8422_2325),
+            inputs: Fnv(rc2k_core::checksum::FNV1A_START),
             results: data[20..].to_vec(),
             replay: Some((hash, 0)),
         }
@@ -267,7 +264,7 @@ impl Recorder {
     pub fn record(name: &str) -> Recorder {
         Recorder {
             name: name.to_string(),
-            inputs: Fnv(0xCBF2_9CE4_8422_2325),
+            inputs: Fnv(rc2k_core::checksum::FNV1A_START),
             results: Vec::new(),
             replay: None,
         }

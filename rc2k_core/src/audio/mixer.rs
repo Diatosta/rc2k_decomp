@@ -257,12 +257,7 @@ mod tests {
         assert_eq!(mix, [100, 100, 150, 150, 200, 200, 150, 150]);
     }
 
-    /// FNV-1a over bytes, folded into `hash`.
-    fn fnv(hash: u64, bytes: &[u8]) -> u64 {
-        bytes.iter().fold(hash, |h, &b| {
-            (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
-        })
-    }
+    use crate::checksum::{FNV1A_START, fnv1a_continue as fnv};
 
     const FROZEN_MIX: u64 = 2_630_935_495_345_432_356;
 
@@ -307,7 +302,7 @@ mod tests {
             channel(0, 200, LOOPING, 1, 0, 0x800, 0x800, 0),
         ];
         let byte = |n: usize, at: u32| data[n][at as usize % data[n].len()];
-        let mut hash = 0xcbf2_9ce4_8422_2325u64;
+        let mut hash = FNV1A_START;
         let mut mix = [0i32; 0x3C00 / 4];
         let mut frames = 0u32;
         for (round, pull) in [1u32, 7, 64, 1023, 333, 1500, 5, 1200, 3]

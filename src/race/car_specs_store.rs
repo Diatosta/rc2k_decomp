@@ -488,10 +488,7 @@ mod tests {
     #[test]
     fn the_car_specs_keep_the_bytes_of_the_image() {
         let bytes: Vec<u8> = CarSpecs::new().cars.iter().flat_map(record_bytes).collect();
-        let mut hash = 0xcbf2_9ce4_8422_2325_u64;
-        for byte in &bytes {
-            hash = (hash ^ u64::from(*byte)).wrapping_mul(0x100_0000_01b3);
-        }
+        let hash = rc2k_core::checksum::fnv1a(&bytes);
         assert_eq!(bytes.len(), 34 * 0xB0);
         assert_eq!(hash, 0xc73d_3061_7688_2fa8);
     }
