@@ -87,12 +87,8 @@ pub fn draw(o: Owners<'static>) -> Result<(), Refused> {
 const LABEL_TOP: i32 = 235;
 
 fn draw_label(o: Owners<'static>, text: &[u8], strength: u8) {
-    let locked_here = o.gfx.locked.surface.get() != 1;
-    if locked_here && crate::shell::screen::lock_surface(o.gfx, o.system) < 1 {
+    let Some(_locked) = crate::gfx::with_locked_surface::lock_or_join(o.gfx, o.system) else {
         return;
-    }
+    };
     crate::gfx::notice_text::draw(o, text, LABEL_TOP, strength);
-    if locked_here {
-        crate::shell::screen::unlock_surface(o.gfx);
-    }
 }

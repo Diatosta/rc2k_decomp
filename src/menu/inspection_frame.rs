@@ -8,7 +8,7 @@
 //! The surface and the showing are the platform's, as in `frame_callback`.
 
 use crate::errors::Refused;
-use crate::gfx::with_locked_surface::with_locked_surface;
+use crate::gfx::with_locked_surface::draw_locked;
 use crate::menu::frame_callback::{copy_picture, draw_menu, run_listed};
 use crate::owners::Owners;
 use crate::shell::frame::show_frame_now;
@@ -18,26 +18,20 @@ pub(super) fn inspection_frame(
     o: Owners<'static>,
     menu: crate::menu::menus_store::MenuId,
 ) -> Result<bool, Refused> {
-    let first = with_locked_surface(
-        crate::gfx::with_locked_surface::lock(o.gfx, o.system),
-        || {
-            copy_picture(o.gfx, o.system)?;
-            run_listed(o, &o.menus.screens.flow.draw_list)
-        },
-    )?;
+    let first = draw_locked(o.gfx, o.system, || {
+        copy_picture(o.gfx, o.system)?;
+        run_listed(o, &o.menus.screens.flow.draw_list)
+    })?;
     if first.is_none() {
         return Ok(false);
     }
     crate::scene::begin_scene::begin_scene(o.race, &o.gfx.d3d, o.scene.scratch.game_scratch());
     run_listed(o, &o.menus.screens.flow.scene_list)?;
     crate::scene::end_scene::end_scene(&o.gfx.d3d);
-    let second = with_locked_surface(
-        crate::gfx::with_locked_surface::lock(o.gfx, o.system),
-        || {
-            draw_menu(o, menu)?;
-            run_listed(o, &o.menus.screens.flow.overlay_list)
-        },
-    )?;
+    let second = draw_locked(o.gfx, o.system, || {
+        draw_menu(o, menu)?;
+        run_listed(o, &o.menus.screens.flow.overlay_list)
+    })?;
     if second.is_none() {
         return Ok(false);
     }

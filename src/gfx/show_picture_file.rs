@@ -18,7 +18,6 @@
 use crate::errors::Refused;
 use crate::gfx::copy_picture_to_surface::{GameSurface, copy_picture_to_surface};
 use crate::shell::frame::{pump_messages_now, show_frame_now};
-use crate::shell::screen::{lock_surface, unlock_surface};
 use rc2k_core::gfx::picture_size as sizes;
 
 const LOADING_FONT: crate::gfx::typefaces::FontId = crate::gfx::typefaces::fonts::LOADING;
@@ -63,18 +62,18 @@ pub fn show_picture_file(
         }
         if sizes::rescaled(gfx.pictures.decoder.width.get(), width) {
             crate::logfile::load_times::mark("picture: rescale");
-            // Not locked.
-            if lock_surface(gfx, system) < 1 {
+            let rescaled = crate::gfx::with_locked_surface::draw_locked(gfx, system, || {
+                crate::gfx::rescale_to_surface::rescale_to_surface(
+                    &gfx.rescale,
+                    &gfx.drawing.draw_surface,
+                    gfx,
+                    system,
+                    &mut None,
+                )
+            })?;
+            if rescaled.is_none() {
                 return Ok(());
             }
-            crate::gfx::rescale_to_surface::rescale_to_surface(
-                &gfx.rescale,
-                &gfx.drawing.draw_surface,
-                gfx,
-                system,
-                &mut None,
-            )?;
-            unlock_surface(gfx);
             crate::logfile::load_times::mark("picture: show frame");
             show_frame_now(o);
             return Ok(());

@@ -11,16 +11,13 @@ use crate::errors::Refused;
 /// unlocked, shown.
 pub fn picture_frame(o: crate::owners::Owners<'static>) -> Result<bool, Refused> {
     let (gfx, system) = (o.gfx, o.system);
-    let copied = crate::gfx::with_locked_surface::with_locked_surface(
-        crate::gfx::with_locked_surface::lock(gfx, system),
-        || {
-            Ok(
-                crate::gfx::copy_picture_to_surface::copy_picture_to_surface(
-                    &mut crate::gfx::copy_picture_to_surface::GameSurface(gfx, system),
-                )?,
-            )
-        },
-    )?;
+    let copied = crate::gfx::with_locked_surface::draw_locked(gfx, system, || {
+        Ok(
+            crate::gfx::copy_picture_to_surface::copy_picture_to_surface(
+                &mut crate::gfx::copy_picture_to_surface::GameSurface(gfx, system),
+            )?,
+        )
+    })?;
     if copied.is_none() {
         return Ok(false);
     }

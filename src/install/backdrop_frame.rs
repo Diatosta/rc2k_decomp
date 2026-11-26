@@ -3,15 +3,13 @@
 //! callback.
 
 use crate::errors::Refused;
-use crate::install::installer::{copy_picture, lock, show, unlock};
+use crate::install::installer::{copy_picture, draw_locked, show};
 
 /// Draws and shows one frame of the backdrop; true when the lock or the show failed.
 pub(super) fn backdrop_frame(o: crate::owners::Owners<'static>) -> Result<bool, Refused> {
     let (gfx, system) = (o.gfx, o.system);
-    if !lock(gfx, system) {
+    if draw_locked(gfx, system, || copy_picture(gfx, system))?.is_none() {
         return Ok(true);
     }
-    copy_picture(gfx, system)?;
-    unlock(gfx);
     Ok(!show(o))
 }

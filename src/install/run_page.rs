@@ -9,7 +9,7 @@
 //! cannot be chosen.
 
 use crate::errors::{BadInput, Refused};
-use crate::install::installer::{copy_picture, list_take_key, lock, run_frame, show, unlock};
+use crate::install::installer::{copy_picture, draw_locked, list_take_key, run_frame, show};
 use rc2k_core::install::flow::{Answer, Page};
 use rc2k_core::install::model::{self, Kind, List, PageDef};
 
@@ -155,7 +155,7 @@ pub fn run_page(
             )?;
             i::place_pieces::place_pieces(&def, &mut laid)?;
             run_frame(o, None)?;
-            if lock(o.gfx, system) {
+            if draw_locked(o.gfx, system, || {
                 copy_picture(o.gfx, system)?;
                 i::draw_pieces::draw_pieces(
                     crate::strings::append_string_by_id::StringOwners::of(o),
@@ -165,7 +165,10 @@ pub fn run_page(
                     strings,
                     o.gfx,
                 )?;
-                unlock(o.gfx);
+                Ok(())
+            })?
+            .is_some()
+            {
                 show(o);
             }
             list_state.write().frame_clock = system.session.key_clock.ticks.get();

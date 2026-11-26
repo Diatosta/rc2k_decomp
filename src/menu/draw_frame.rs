@@ -20,12 +20,9 @@ pub fn draw_frame(
         return Ok(());
     }
     copy_picture(o.gfx, o.system)?;
-    crate::gfx::with_locked_surface::with_locked_surface(
-        crate::gfx::with_locked_surface::lock(o.gfx, o.system),
-        || {
-            draw_menu(o, menu)?;
-            crate::menu::run_draw_list::run_draw_list(o)
-        },
-    )?;
+    crate::gfx::with_locked_surface::draw_locked(o.gfx, o.system, || {
+        draw_menu(o, menu)?;
+        crate::menu::run_draw_list::run_draw_list(o)
+    })?;
     Ok(())
 }

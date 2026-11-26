@@ -1,20 +1,15 @@
-//! The screenshot switch and its lock.
+//! The screenshot switch.
 
 use std::cell::Cell;
 
 pub struct Shots {
     /// 1 = screenshots on (the `screensnapshot` setting in `var\ral.cfg`).
     pub on: Cell<u32>,
-    /// The lock a screenshot holds.
-    pub locked_here: Cell<u32>,
 }
 
 impl Shots {
     pub const fn new() -> Self {
-        Shots {
-            on: Cell::new(0),
-            locked_here: Cell::new(0),
-        }
+        Shots { on: Cell::new(0) }
     }
 }
 

@@ -10,9 +10,8 @@ pub fn viewer_snapshot(
     system: &crate::system::owner::System,
 ) -> Result<(), Refused> {
     // Only when the surface could be locked.
-    crate::gfx::with_locked_surface::with_locked_surface(
-        crate::gfx::with_locked_surface::lock(gfx, system),
-        || crate::gfx::write_screen_pcx::write_screen_pcx(None, true, gfx, system),
-    )?;
+    crate::gfx::with_locked_surface::draw_locked(gfx, system, || {
+        crate::gfx::write_screen_pcx::write_screen_pcx(None, true, gfx, system)
+    })?;
     Ok(())
 }

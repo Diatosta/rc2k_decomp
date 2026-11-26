@@ -151,14 +151,8 @@ pub fn take_key(input: &crate::input::owner::Input) -> u8 {
     crate::input::take_key::take_key(input)
 }
 
-/// Whether the surface is locked.
-pub fn lock(gfx: &crate::gfx::owner::Gfx, system: &crate::system::owner::System) -> bool {
-    crate::shell::screen::lock_surface(gfx, system) >= 1
-}
-
-pub fn unlock(gfx: &crate::gfx::owner::Gfx) {
-    crate::shell::screen::unlock_surface(gfx);
-}
+/// The installer draws as the rest of the front end does.
+pub use crate::gfx::with_locked_surface::draw_locked;
 
 /// Whether it was shown.
 pub fn show(o: crate::owners::Owners<'static>) -> bool {

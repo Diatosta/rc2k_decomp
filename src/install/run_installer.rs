@@ -7,8 +7,8 @@
 
 use crate::errors::Refused;
 use crate::install::installer::{
-    copy_picture, draw_string, fatal, load_language, lock, normalise, pause, push_string_by_id,
-    set_cd, show, unlock,
+    copy_picture, draw_locked, draw_string, fatal, load_language, normalise, pause,
+    push_string_by_id, set_cd, show,
 };
 use crate::install::vars::fixed;
 
@@ -62,22 +62,23 @@ pub fn run_installer(
     }
     let first = rc2k_core::install::flow::first_step(install.flags.updating.get());
     i::run_pages::run_pages(install, o, first)?;
-    if install.flags.installing.get()
-        && install.vars.running_from_cd.get() == 1
-        && lock(o.gfx, o.system)
-    {
-        copy_picture(o.gfx, o.system)?;
-        draw_string(
-            crate::strings::append_string_by_id::StringOwners::of(o),
-            0xBE,
-            FONT_BE,
-            0x1A9,
-            0x113,
-            o.gfx,
-        )?;
-        unlock(o.gfx);
-        show(o);
-        pause(o, 2000);
+    if install.flags.installing.get() && install.vars.running_from_cd.get() == 1 {
+        let drawn = draw_locked(o.gfx, o.system, || {
+            copy_picture(o.gfx, o.system)?;
+            draw_string(
+                crate::strings::append_string_by_id::StringOwners::of(o),
+                0xBE,
+                FONT_BE,
+                0x1A9,
+                0x113,
+                o.gfx,
+            )?;
+            Ok(())
+        })?;
+        if drawn.is_some() {
+            show(o);
+            pause(o, 2000);
+        }
     }
     i::close_installer::close_installer(install, gfx)?;
     crate::gfx::free_fonts::free_fonts(&gfx.fonts)?;

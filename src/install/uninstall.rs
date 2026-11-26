@@ -13,7 +13,7 @@
 
 use crate::errors::Refused;
 use crate::install::installer::{
-    copy_picture, delete_file, lock, normalise, pause, remove_dir, run_frame, set_cd, show, unlock,
+    copy_picture, delete_file, draw_locked, normalise, pause, remove_dir, run_frame, set_cd, show,
 };
 
 /// `paths.installed` + name #index of `table`, kept as `path_b`.
@@ -87,7 +87,7 @@ pub fn uninstall(
     i::record::write_installed(install);
     // the "removing" frame
     run_frame(o, None)?;
-    if lock(gfx, system) {
+    if draw_locked(gfx, system, || {
         copy_picture(gfx, system)?;
         i::draw_string_list::draw_string_list(
             crate::strings::append_string_by_id::StringOwners::of(o),
@@ -96,7 +96,10 @@ pub fn uninstall(
             0,
             gfx,
         )?;
-        unlock(gfx);
+        Ok(())
+    })?
+    .is_some()
+    {
         show(o);
     }
     if let Some(installed) = normalise(&install.names.source.text())? {

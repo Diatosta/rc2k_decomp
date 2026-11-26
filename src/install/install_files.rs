@@ -8,7 +8,7 @@
 
 use crate::errors::Refused;
 use crate::install::installer::{
-    hold, lock, normalise, pause, pump, run_frame, set_cd, show, sleep, take_key, unlock,
+    draw_locked, hold, normalise, pause, pump, run_frame, set_cd, show, sleep, take_key,
 };
 
 use crate::install::vars::{InstallPath, PathProblem, StringRecord, fixed};
@@ -54,7 +54,7 @@ fn message(
     let (system, gfx, input) = (o.system, o.gfx, o.input);
     crate::shell::events::hold_quit(system, false);
     run_frame(o, None)?;
-    if lock(gfx, system) {
+    if draw_locked(gfx, system, || {
         crate::install::draw_string_list::draw_string_list(
             crate::strings::append_string_by_id::StringOwners::of(o),
             table,
@@ -62,7 +62,10 @@ fn message(
             y,
             gfx,
         )?;
-        unlock(gfx);
+        Ok(())
+    })?
+    .is_some()
+    {
         show(o);
     }
     hold(o, 500);

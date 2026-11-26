@@ -50,10 +50,9 @@ pub fn replay_screenshot(
     let name = crate::files::cstring_in(&text)?;
     // The surface locked (the carry says it was not), the picture written, the surface
     // unlocked.
-    crate::gfx::with_locked_surface::with_locked_surface(
-        crate::gfx::with_locked_surface::lock(gfx, system),
-        || crate::gfx::write_screen_pcx::write_screen_pcx(Some(&name), false, gfx, system),
-    )?;
+    crate::gfx::with_locked_surface::draw_locked(gfx, system, || {
+        crate::gfx::write_screen_pcx::write_screen_pcx(Some(&name), false, gfx, system)
+    })?;
     clock
         .clock
         .set(clock.clock.get().wrapping_add(picture_time));

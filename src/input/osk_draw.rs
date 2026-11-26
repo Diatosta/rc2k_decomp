@@ -116,10 +116,9 @@ pub fn draw(o: crate::owners::Owners<'static>) {
     let Some(osk) = crate::input::typed_text::osk() else {
         return;
     };
-    let locked_here = o.gfx.locked.surface.get() != 1;
-    if locked_here && crate::shell::screen::lock_surface(o.gfx, o.system) < 1 {
+    let Some(_locked) = crate::gfx::with_locked_surface::lock_or_join(o.gfx, o.system) else {
         return;
-    }
+    };
     let mut canvas = GameCanvas::new(o.gfx);
     // The pictures of the controller's buttons for typing, deleting, cancelling and being done.
     let hints = {
@@ -199,9 +198,6 @@ pub fn draw(o: crate::owners::Owners<'static>) {
     if let Some((family, hints, width)) = hints {
         let foot = top + h - MARGIN - crate::gfx::button_hints::SIZE + 2;
         crate::gfx::button_hints::draw_line(o, family, &hints, left + (w - width) / 2, foot);
-    }
-    if locked_here {
-        crate::shell::screen::unlock_surface(o.gfx);
     }
 }
 

@@ -127,10 +127,9 @@ fn answer_hint(o: crate::owners::Owners<'static>) {
     let Some((family, hints)) = crate::gfx::button_hints::menu_hints(o, &wanted, None) else {
         return;
     };
-    let locked_here = o.gfx.locked.surface.get() != 1;
-    if locked_here && crate::shell::screen::lock_surface(o.gfx, o.system) < 1 {
+    let Some(_locked) = crate::gfx::with_locked_surface::lock_or_join(o.gfx, o.system) else {
         return;
-    }
+    };
     let mut canvas = crate::text::draw_text::GameCanvas::new(o.gfx);
     let width = crate::gfx::button_hints::line_width(&hints, &mut canvas);
     let screen = o.system.session.screen.copied();
@@ -148,9 +147,6 @@ fn answer_hint(o: crate::owners::Owners<'static>) {
         PLATE,
     );
     crate::gfx::button_hints::draw_line(o, family, &hints, left, top);
-    if locked_here {
-        crate::shell::screen::unlock_surface(o.gfx);
-    }
 }
 
 /// The question's own text with a picture after each key letter ("RETIRAR? (s [X]/n [O])"): the
@@ -221,10 +217,9 @@ impl Inline {
     /// screen's height over 600, the pictures drawn after at the enlarged size.
     fn draw(&self, o: crate::owners::Owners<'static>) {
         use crate::text::draw_text::{GameCanvas, draw_text};
-        let locked_here = o.gfx.locked.surface.get() != 1;
-        if locked_here && crate::shell::screen::lock_surface(o.gfx, o.system) < 1 {
+        let Some(_locked) = crate::gfx::with_locked_surface::lock_or_join(o.gfx, o.system) else {
             return;
-        }
+        };
         let mut canvas = GameCanvas::new(o.gfx);
         let mut font = question_font(o).get();
         font.mode = rc2k_core::strings::text::MODE_AT_X;
@@ -316,9 +311,6 @@ impl Inline {
                 cell_top,
                 cell,
             );
-        }
-        if locked_here {
-            crate::shell::screen::unlock_surface(o.gfx);
         }
     }
 }

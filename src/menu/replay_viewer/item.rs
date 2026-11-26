@@ -202,15 +202,11 @@ pub(super) fn draw_numbers(
     if numbers.is_empty() {
         return Ok(());
     }
-    let locked_here = o.gfx.locked.surface.get() != 1;
-    if locked_here && crate::shell::screen::lock_surface(o.gfx, o.system) < 1 {
+    let Some(_locked) = crate::gfx::with_locked_surface::lock_or_join(o.gfx, o.system) else {
         return Ok(());
-    }
+    };
     for (digit, at, size) in numbers {
         crate::gfx::notice_text::draw_shape(o, &[b'0' + digit], 0, at, size);
-    }
-    if locked_here {
-        crate::shell::screen::unlock_surface(o.gfx);
     }
     Ok(())
 }
