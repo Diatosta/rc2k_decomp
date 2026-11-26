@@ -55,19 +55,18 @@ const _: () = assert!(size_of::<Font>() == 0x20);
 /// Draw each line from x as given, without measuring it first.
 pub const MODE_AT_X: u8 = 0;
 /// Measure each line, then draw it from x.
-pub(crate) const MODE_LEFT: u8 = 1;
+pub const MODE_LEFT: u8 = 1;
 /// Measure each line, then draw it so that it ends at x + box width.
-pub(crate) const MODE_RIGHT: u8 = 2;
-#[cfg(test)]
+pub const MODE_RIGHT: u8 = 2;
 /// Measure each line, then centre it in the box. Any value above 4 behaves the same.
-pub(crate) const MODE_CENTRE: u8 = 3;
+pub const MODE_CENTRE: u8 = 3;
 /// Measure only: nothing is drawn, the font's line counter and widest line are updated.
 pub const MODE_MEASURE: u8 = 4;
 
 /// Stop as soon as a measured line gets wider than the box.
 pub const FLAG_FAIL_IF_WIDER: u8 = 2;
 /// Pull each glyph left as far as the outline of the line so far allows.
-pub(crate) const FLAG_KERNING: u8 = 4;
+pub const FLAG_KERNING: u8 = 4;
 
 /// Rows of the kerning outline.
 pub const KERNING_ROWS: usize = 64;
