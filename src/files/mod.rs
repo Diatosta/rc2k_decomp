@@ -5,6 +5,7 @@
 
 pub(crate) mod close_stream;
 pub(crate) mod copy_file;
+pub(crate) mod damaged_data;
 pub(crate) mod directories;
 pub(crate) mod drive_free_space_kb;
 pub(crate) mod drive_type;

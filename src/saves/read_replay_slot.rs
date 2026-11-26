@@ -1,15 +1,19 @@
 //! Reads a replay's head, `savedata\replay\replayNN`, and copies its name into the replay list.
 //!
 //! `slot` is 0 .. 99. Up to 0x430 bytes go to the replay header (`header`). Accepted if the read
-//! did not fail, the first dword is "REPL" and the dword at +8 is 0x50400 (or 0x50401, a replay with the extra tape); the 0x20 bytes at +0x10
-//! then go to the replay names (`names[slot * 0x20]`). A short file is not noticed as such: what
-//! the buffer held before decides (as in `saves::read_savegame_slot`). Refuses a slot past 99.
+//! did not fail, the file has all of them, the first dword is "REPL" and the dword at +8 is
+//! 0x50400 (or 0x50401, a replay with the extra tape); the 0x20 bytes at +0x10 then go to the
+//! replay names (`names[slot * 0x20]`). A file that is there and fails any of these is damaged:
+//! the player is told and the slot stays empty (as in `saves::read_savegame_slot`). Refuses a
+//! slot past 99.
 
 use crate::errors::{BadInput, Refused};
 use crate::files::numbered_path::numbered_path_bytes;
-use crate::files::read_file::read_file_into;
+use crate::files::read_file::{ReadResult, read_file_into};
 use crate::menu::name_lists::NAME_LEN;
 use crate::race::owner::Race;
+use crate::saves::damaged_file;
+use rc2k_core::strings::own::id::DAMAGED_REPLAY;
 
 const HEAD_LEN: usize = 0x430;
 const SLOTS: u32 = 100;
@@ -39,15 +43,71 @@ pub fn read_replay_slot(slot: u32, race: &'static Race) -> Result<bool, Refused>
     let mut bytes = race.shared.replays().header.read();
     let read = read_file_into(&path[..], &mut bytes[..HEAD_LEN], 0)?;
     race.shared.replays().header.write(&bytes);
+    take_slot(race, slot, kind, read)
+}
+
+/// The header buffer's file, just read (`read` says how), judged: its name goes to the list, and
+/// the slot's kind is set, when it is a whole replay.
+fn take_slot(race: &'static Race, slot: u32, kind: u8, read: ReadResult) -> Result<bool, Refused> {
     use rc2k_core::saves::kept;
-    let block = &bytes[..0x30];
-    let name = kept::replay_name(block);
-    match name {
-        Some(name) if read.ok => {
+    let bytes = race.shared.replays().header.read();
+    let name = kept::replay_name(&bytes[..0x30]);
+    match kept::judge_slot(read.bytes_read, read.ok, HEAD_LEN, name) {
+        kept::SlotFile::Named(name) => {
             slot_name(race, slot).write(&name[..NAME_LEN], "a replay slot's name")?;
             race.shared.replays().kinds.set(slot as usize, kind);
             Ok(true)
         }
-        _ => Ok(false),
+        kept::SlotFile::Absent => Ok(false),
+        kept::SlotFile::Damaged(why) => {
+            damaged_file::tell(DAMAGED_REPLAY, &(slot + 1).to_string(), why);
+            Ok(false)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::race::replay::{SLOT_NEW, SLOT_NONE};
+    use rc2k_core::saves::kept;
+
+    fn read(bytes_read: Option<u32>, ok: bool) -> ReadResult {
+        ReadResult { ok, bytes_read }
+    }
+
+    /// Only a whole file with a replay's head is taken, and then the slot's kind is set; a cut
+    /// file (the head of the one read before it left in the buffer), a failed read, garbage and
+    /// no file are not, and the kind stays none.
+    #[test]
+    fn a_cut_or_garbled_file_is_not_a_replay() {
+        let _lock = crate::test_support::test_lock();
+        let race = crate::test_support::own::owners().race;
+        let replays = race.shared.replays();
+        let head = kept::slot_head(kept::REPLAY, 0x5_0400, 0, &[b'Z'; NAME_LEN]);
+        replays.header.write_at(0, &head, "head").unwrap();
+        let whole = HEAD_LEN as u32;
+        let kind_of = |slot: u32| replays.kinds.get(slot as usize);
+        replays.kinds.set(90, SLOT_NONE);
+        assert!(take_slot(race, 90, SLOT_NEW, read(Some(whole), true)).unwrap());
+        assert_eq!(kind_of(90), SLOT_NEW);
+        for (slot, result) in [
+            (91, read(Some(0x30), true)),
+            (92, read(Some(whole - 1), true)),
+            (93, read(Some(whole), false)),
+            (94, read(None, false)),
+        ] {
+            replays.kinds.set(slot as usize, SLOT_NONE);
+            assert!(!take_slot(race, slot, SLOT_NEW, result).unwrap());
+            assert_eq!(kind_of(slot), SLOT_NONE);
+        }
+        replays
+            .header
+            .write_at(0, &[0x55; 0x30], "garbage")
+            .unwrap();
+        replays.kinds.set(95, SLOT_NONE);
+        assert!(!take_slot(race, 95, SLOT_NEW, read(Some(whole), true)).unwrap());
+        assert_eq!(kind_of(95), SLOT_NONE);
+        replays.header.write_at(0, &head, "head").unwrap();
     }
 }

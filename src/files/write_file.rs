@@ -25,3 +25,13 @@ pub fn write_file_from_buffer<const N: usize>(
     let data = from.read_at(0, count as usize, "a file's buffer")?;
     write_file_from(path, &data)
 }
+
+/// A host file written whole or not at all: the bytes go to a name beside it, which then takes
+/// the file's place, so a reader never sees half of them.
+pub fn write_whole_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut temporary = path.as_os_str().to_owned();
+    temporary.push(".tmp");
+    let temporary = std::path::PathBuf::from(temporary);
+    std::fs::write(&temporary, bytes)?;
+    std::fs::rename(&temporary, path)
+}

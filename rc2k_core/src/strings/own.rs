@@ -166,6 +166,9 @@ pub mod id {
     pub const DAMAGED_SAVEGAME: u32 = FIRST + 0xE6;
     pub const DAMAGED_REPLAY: u32 = FIRST + 0xE7;
     pub const SETTINGS_RESET: u32 = FIRST + 0xEF;
+    /// The notice of a kept file (options, best times, settings) that is damaged and was not
+    /// used: the game goes on with its defaults ("{}" the file's name).
+    pub const DAMAGED_FILE: u32 = FIRST + 0x14D;
     /// The dialog's way back to the main menu, and the notices of a picture, a sound, a film
     /// and a replay that could not be used ("{}" what it was), and of a player dropped from a
     /// network session ("{}" the player).
@@ -414,6 +417,7 @@ pub const KEYS: &[(&str, u32)] = &[
     ("dialog.damaged_savegame", id::DAMAGED_SAVEGAME),
     ("dialog.damaged_replay", id::DAMAGED_REPLAY),
     ("dialog.settings_reset", id::SETTINGS_RESET),
+    ("dialog.damaged_file", id::DAMAGED_FILE),
     ("dialog.main_menu", id::DIALOG_MENU),
     ("dialog.bad_picture", id::BAD_PICTURE),
     ("dialog.bad_sound", id::BAD_SOUND),

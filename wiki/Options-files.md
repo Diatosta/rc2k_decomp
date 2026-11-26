@@ -405,8 +405,10 @@ Rules for reading:
   file again. A later version can add keys without older builds losing them. A key the program
   knows is written as the option now is: one back at its default (a window, no password, no size
   set by hand) is taken out of the file.
-- A list of the wrong length, a text too long for its buffer, a GUID that is not one, or a file
-  that is not valid TOML, stops the program with a message in `rc2k.log`.
+- A file that is not valid TOML is not used: the options are the built-in values, `rc2k.log` says
+  why, a notice names the file, and the next save writes the file anew.
+- A list of the wrong length, a text too long for its buffer or a GUID that is not one stops the
+  program with a message in `rc2k.log`.
 - A `version` higher than this program knows (2) stops it too: the file is from a newer build.
 - A file of version 1 (the first, which held the names, records and tables as strings of
   hexadecimal digits) is not read: it counts as not there, so the options come from
@@ -432,9 +434,9 @@ The head:
 | `0x08` | 4 | u32 | Version, `0x00050004`. |
 | `0x0C` | 4 | u32 | Date and time written, in the form described under [Car setups](Car-setups). |
 
-A file that does not begin with `R5CI` and this version is passed over as if it were not there.
-One that does, but has no `####` at `0xB666`, stops the game with the error "ral.dat out of
-date".
+A file that is not exactly this long, does not begin with `R5CI` and this version, or has no
+`####` at `0xB666` is damaged (or out of date): nothing of it is used, `rc2k.log` says why, and a
+notice names the file. The game starts with its built-in values, as when there is no file.
 
 The values have no gaps or alignment between them, which is why some offsets are odd. The
 "Key" column is the value's name in the program's model of the options; it is the key in `var/rc2k.toml` too, but for the players (`players.records`, `players.names`: see above) and the record tables (`records.*`). A size of `0x4` is one u32.

@@ -110,6 +110,16 @@ pub fn notice(text: &str) {
     }
 }
 
+/// `notice` of the own text `id` in the language in use, its "{}" replaced by `with`.
+pub fn notice_with(id: u32, with: &str) {
+    notice(&text_with(id, with));
+}
+
+/// `notice_with`, once for each `key` in the run.
+pub fn notice_with_once(key: &str, id: u32, with: &str) {
+    notice_once(key, &text_with(id, with));
+}
+
 /// A notice that waits for the next menu frame, where a panel over a running race would stall
 /// it (a network race's), from a thread that is not the game's: the text is made in the language in
 /// use when the notice is shown, not here.

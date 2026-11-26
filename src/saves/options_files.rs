@@ -6,13 +6,15 @@
 
 use crate::errors::{BadInput, FatalError, Refused};
 use crate::owners::Owners;
+use crate::saves::damaged_file;
 use crate::saves::load_options::load_game_options;
 use crate::saves::options_state::{self, capture};
 use crate::saves::owner::Saves;
 use crate::saves::rebuild_car_lists::rebuild_car_lists;
 use rc2k_core::options::files::{self, Asked, Paths, Store};
 use rc2k_core::options::{Options, OptionsError};
-use std::path::{Path, PathBuf};
+use rc2k_core::strings::own::id::DAMAGED_FILE;
+use std::path::Path;
 
 /// Puts the options into the game's stores, as reading the old file does.
 fn apply(o: Owners<'static>, options: &Options) -> Result<(), Refused> {
@@ -44,11 +46,7 @@ impl Store for Disk {
 
     /// Written to a name beside the file, then put in place.
     fn write_whole(&self, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-        let mut temporary = path.as_os_str().to_owned();
-        temporary.push(".tmp");
-        let temporary = PathBuf::from(temporary);
-        std::fs::write(&temporary, bytes)?;
-        std::fs::rename(&temporary, path)
+        crate::files::write_file::write_whole_atomic(path, bytes)
     }
 }
 
@@ -111,16 +109,24 @@ pub fn load(o: Owners<'static>) -> Result<bool, Refused> {
     if let Some(e) = trouble {
         return Err(e);
     }
-    let got = got.map_err(|e| refusal(&e))?;
+    // A new file that is not valid TOML is damaged: the game goes on with its defaults and the
+    // next save writes the file again.
+    let got = match got {
+        Err(OptionsError::Text(why)) => {
+            damaged_file::tell(DAMAGED_FILE, "rc2k.toml", &why);
+            return Ok(false);
+        }
+        other => other.map_err(|e| refusal(&e))?,
+    };
     // Values of the new file that were not valid are at their defaults: the player is told
     // (once the window is there).
     if let Some(loaded) = &got
         && !loaded.skipped.is_empty()
     {
-        crate::error_dialog::notice(&crate::error_dialog::text_with(
+        crate::error_dialog::notice_with(
             rc2k_core::strings::own::id::SETTINGS_RESET,
             &loaded.skipped.join(", "),
-        ));
+        );
     }
     match got {
         Some(loaded) if loaded.source == files::Source::New => {

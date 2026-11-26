@@ -13,6 +13,30 @@ Each entry says:
 
 ---
 
+## Damaged saved files were half read, or ended the game
+
+*Original*: the saved game, replay and options readers; `var\hst.dat`'s reader; the menus'
+writing of `var\ral.cfg`. *Fixed*: 2026-11-26.
+
+- **What**: the readers of a saved game's slot, a replay's head and `var\ral.dat` took a file
+  that read without an error as read whole, though the read had given fewer bytes than the file
+  has: what the previous file had left in the shared buffer decided the rest. The best times'
+  reader put each table in place as it read it, so a file cut inside the fourth table left three
+  new tables and three old. A `var\ral.dat` without its end mark was applied, then ended the game
+  ("ral.dat out of date"). The advanced page and the graphics page wrote `var\ral.cfg` in place,
+  so a crash in the write left a cut file, and a `var\ral.cfg` cut inside a line ended the game
+  at the next start.
+- **In game**: never seen in normal play. A file cut by a full disk, a crash or a copy gone
+  wrong showed a saved game or replay with another file's tail, options half taken, or a game that
+  would not start again.
+- **Seen**: read in the code, and tried with cut and garbled files.
+- **Fix**: a file counts only when the read gave all of it (`kept::judge_slot`, `judge_pieces`
+  in `rc2k_core`); the best times are put in place only when every table was read; a damaged
+  file is not used, the game goes on (an empty slot, the defaults) and a notice names the file;
+  `var\ral.cfg` is written to a name beside it and moved into place. A replay's index entry that
+  points past the end of the file (or whose place and size would wrap when added) is refused
+  instead of added unchecked. Files that are whole read exactly as before.
+
 ## Sounds stuck on after a stage ends (lost sound commands)
 
 *Original*: `sound::send_command` (0x409C45) and `audio::take_commands` (0x40A8A4).

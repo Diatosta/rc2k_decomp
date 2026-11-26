@@ -6,6 +6,7 @@
 pub(crate) mod allocate_best_times;
 pub(crate) mod best_times;
 mod best_times_store;
+pub(crate) mod damaged_file;
 pub(crate) mod default_best_scores;
 pub(crate) mod default_championship_times;
 pub(crate) mod default_checkpoint_times;

@@ -88,6 +88,11 @@ pub fn program_args() -> Vec<String> {
     std::env::args().collect()
 }
 
+/// The program's arguments after its own name (none when the system gave no name either).
+pub fn switches_given() -> Vec<String> {
+    program_args().into_iter().skip(1).collect()
+}
+
 /// The program's command line as one text (Windows-1252, no NUL): the arguments joined by
 /// spaces, each with a space or a tab in it (or empty) quoted, as a shell's line reads.
 pub fn command_line() -> Vec<u8> {

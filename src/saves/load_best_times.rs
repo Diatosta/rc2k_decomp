@@ -4,16 +4,20 @@
 //! start "R5HS" and have 0x50004 at +8; then six of the tables are read straight from the file,
 //! each with the size its pair of variables holds (tables 1, 2, 3, 4, 7 and 8 of
 //! `allocate_best_times`: 0xBB8 bytes, an entry of 0x618 a stage, 0x15E0, 0xDB60, 0xDB60, an entry
-//! a stage again); the file is closed and `loaded` = 1. A read that fails or gives fewer bytes than
-//! asked for closes the file and ends it there, with what was read so far left in the tables. A
-//! head that is not the right one closes the file and ends it as well.
-//! Refuses what `resolve_path` and `allocate_best_times` refuse.
+//! a stage again); the file is closed and `loaded` = 1. The tables are put in place only when all
+//! of them were read whole: a file that is cut short, fails to read or has another head is damaged,
+//! the player is told (`saves::damaged_file`) and every table stays as it was (the defaults).
+//! No file is no times, without a word. Refuses what `resolve_path` and `allocate_best_times`
+//! refuse.
 
 use crate::errors::Refused;
 use crate::files::handle::{close, open_by_mode};
 use crate::saves::allocate_best_times::allocate_best_times;
+use crate::saves::damaged_file;
 use crate::saves::owner::Saves;
 use crate::system::owner::System;
+use rc2k_core::saves::kept::why;
+use rc2k_core::strings::own::id::DAMAGED_FILE;
 
 /// The best times file's name.
 pub static PATH: [u8; 12] = *b"var\\hst.dat\0";
@@ -36,28 +40,138 @@ pub fn load_game_best_times(saves: &Saves, system: &System) -> Result<bool, Refu
     let Some(file) = open_by_mode(&PATH[..PATH_LEN], 0)? else {
         return Ok(false);
     };
-    let mut head = [0; HEAD_LEN];
-    let (got, ok) = crate::files::handle::read_slice(file, &mut head);
-    if !ok || got as usize != HEAD_LEN {
-        close(file);
-        return Ok(false);
-    }
-    if !rc2k_core::saves::kept::head_ok(&head, rc2k_core::saves::kept::BEST_TIMES) {
-        close(file);
-        return Ok(false);
-    }
-    for table in READ {
-        let typed = saves.best_tables.typed(table);
-        // Read over the table's bytes (a short read leaves the rest as it was).
-        let mut bytes = typed.bytes()?;
-        let (got, ok) = crate::files::handle::read_slice(file, &mut bytes);
-        typed.set_bytes(&bytes)?;
-        if !ok || got as usize != bytes.len() {
-            close(file);
-            return Ok(false);
+    let read = read_tables(saves, &mut |into| {
+        crate::files::handle::read_slice(file, into)
+    });
+    close(file);
+    match read? {
+        FileTables::Whole(tables) => {
+            for TableBytes { table, bytes } in tables {
+                saves.best_tables.typed(table).set_bytes(&bytes)?;
+            }
+            best_times.state_mut().loaded = true;
+            Ok(true)
+        }
+        FileTables::Damaged(why) => {
+            damaged_file::tell(DAMAGED_FILE, "hst.dat", why);
+            Ok(false)
         }
     }
-    close(file);
-    best_times.state_mut().loaded = true;
-    Ok(true)
+}
+
+/// One table's bytes as the file holds them.
+struct TableBytes {
+    /// The table's number among the allocated ones.
+    table: usize,
+    bytes: Vec<u8>,
+}
+
+/// What the file turned out to hold.
+enum FileTables {
+    /// Every table, read whole.
+    Whole(Vec<TableBytes>),
+    /// The file is damaged, and why.
+    Damaged(&'static str),
+}
+
+/// The file's tables, each with its number, read whole; or why the file is damaged.
+/// `read_slice` fills a slice from the file: how many bytes it gave and whether the read worked.
+fn read_tables(
+    saves: &Saves,
+    read_slice: &mut dyn FnMut(&mut [u8]) -> (u32, bool),
+) -> Result<FileTables, Refused> {
+    let mut head = [0; HEAD_LEN];
+    let (got, ok) = read_slice(&mut head);
+    if !ok {
+        return Ok(FileTables::Damaged(why::UNREADABLE));
+    }
+    if got as usize != HEAD_LEN {
+        return Ok(FileTables::Damaged(why::CUT_SHORT));
+    }
+    if !rc2k_core::saves::kept::head_ok(&head, rc2k_core::saves::kept::BEST_TIMES) {
+        return Ok(FileTables::Damaged(why::WRONG_KIND));
+    }
+    let mut tables = Vec::with_capacity(READ.len());
+    for table in READ {
+        let mut bytes = saves.best_tables.typed(table).bytes()?;
+        let (got, ok) = read_slice(&mut bytes);
+        if !ok {
+            return Ok(FileTables::Damaged(why::UNREADABLE));
+        }
+        if got as usize != bytes.len() {
+            return Ok(FileTables::Damaged(why::CUT_SHORT));
+        }
+        tables.push(TableBytes { table, bytes });
+    }
+    Ok(FileTables::Whole(tables))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rc2k_core::saves::kept;
+
+    /// A file of the six tables as `read_tables` takes them, then the stream of its bytes as a
+    /// reader gives them (as many as are left, up to the slice's length).
+    fn stream(file: Vec<u8>) -> impl FnMut(&mut [u8]) -> (u32, bool) {
+        let mut at = 0;
+        move |into: &mut [u8]| {
+            let n = into.len().min(file.len() - at);
+            into[..n].copy_from_slice(&file[at..at + n]);
+            at += n;
+            (n as u32, true)
+        }
+    }
+
+    /// The tables are handed over only when the whole file is there: a file cut anywhere (in the
+    /// head, between two tables, inside one), garbage and a failed read give none of them.
+    #[test]
+    fn the_tables_come_whole_or_not_at_all() {
+        let _lock = crate::test_support::test_lock();
+        let o = crate::test_support::own::owners();
+        allocate_best_times(
+            &o.saves.best_times,
+            &o.saves.best_tables,
+            &o.system.records().stage_tables(),
+            o.system.records().stage_tables().championship(),
+        )
+        .unwrap();
+        let mut file = kept::head(kept::BEST_TIMES, 0).to_vec();
+        for table in READ {
+            file.extend(vec![
+                table as u8;
+                o.saves.best_tables.typed(table).bytes().unwrap().len()
+            ]);
+        }
+        let FileTables::Whole(tables) = read_tables(o.saves, &mut stream(file.clone())).unwrap()
+        else {
+            panic!("a whole file reads");
+        };
+        assert_eq!(tables.len(), READ.len());
+        assert!(
+            tables
+                .iter()
+                .all(|t| t.bytes.iter().all(|&b| b == t.table as u8))
+        );
+        for cut in [0, 5, HEAD_LEN, HEAD_LEN + 1, file.len() / 2, file.len() - 1] {
+            let cut_file = file[..cut].to_vec();
+            assert!(
+                matches!(
+                    read_tables(o.saves, &mut stream(cut_file)).unwrap(),
+                    FileTables::Damaged(_)
+                ),
+                "cut at {cut}"
+            );
+        }
+        let mut garbage = file.clone();
+        garbage[..4].copy_from_slice(b"JUNK");
+        assert!(matches!(
+            read_tables(o.saves, &mut stream(garbage)).unwrap(),
+            FileTables::Damaged(_)
+        ));
+        assert!(matches!(
+            read_tables(o.saves, &mut |_| (0, false)).unwrap(),
+            FileTables::Damaged(_)
+        ));
+    }
 }

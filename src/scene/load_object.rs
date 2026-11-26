@@ -168,7 +168,14 @@ pub fn load_object(
 /// Works out the shape of `slot` from the file; a measured part's points are moved so that
 /// their middle is at 0.
 fn plan(file: &[u8], slot: u32, request: ShapeRequest, measured: bool) -> Result<Planned, Refused> {
-    let mut parsed = parse_shape(file, request)?;
+    // The file's own contents are what can fail here: a trouble the game goes back from.
+    let mut parsed = parse_shape(file, request).map_err(|why| {
+        crate::files::damaged_data::damaged_data(
+            "An object file of the game is damaged (see rc2k.log).",
+            &format!("the object file of slot {slot}"),
+            why.0,
+        )
+    })?;
     let mut measures = None;
     if let Parsed::Shape(shape) = &mut parsed {
         shape.measure_reach(crate::math::x87::int_hypot);

@@ -6,6 +6,7 @@ use crate::memory::session::DwordLike;
 use crate::owners::Owners;
 use crate::settings::read_text::read_text;
 use crate::strings::same_text::case_table;
+use rc2k_core::strings::own::id::DAMAGED_FILE;
 
 // ---- game data ----
 
@@ -386,16 +387,43 @@ pub fn set_value(o: Owners<'static>, key: &str, number: u32) -> bool {
     }
 }
 
+/// Reads the settings file and applies it. A file that does not parse (one cut off inside a
+/// line, say) is damaged: the player is told (`saves::damaged_file`) and no setting of it is
+/// applied, so the game starts with its defaults.
 pub fn read_settings(o: Owners<'static>) -> Result<(), BadInput> {
-    match read_text(o.system, &PATH[..PATH.len() - 1])? {
-        Some(text) => apply_settings(o, &text),
-        None => Ok(()),
+    let Some(text) = read_text(o.system, &PATH[..PATH.len() - 1])? else {
+        return Ok(());
+    };
+    apply_or_tell(o, &text);
+    Ok(())
+}
+
+/// The text's settings applied; a text that does not parse is told as damaged and none of it is
+/// applied.
+fn apply_or_tell(o: Owners<'static>, text: &[u8]) {
+    if let Err(BadInput(why)) = apply_settings(o, text) {
+        crate::saves::damaged_file::tell(DAMAGED_FILE, "ral.cfg", why);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ENTRIES, Owners, Target};
+    use super::{ENTRIES, Owners, Target, apply_or_tell};
+
+    /// A `var\ral.cfg` cut inside a line (its text ends with a key) is not applied at all, and
+    /// does not end the program; the same text whole is applied.
+    #[test]
+    fn a_cut_settings_text_is_passed_over() {
+        let _lock = crate::test_support::test_lock();
+        let o = crate::test_support::own::owners();
+        let before = super::value_of(o, "sparksmode").unwrap();
+        let wanted = before.wrapping_add(1);
+        apply_or_tell(o, format!("sparksmode {wanted}\r\nignoremmx\0").as_bytes());
+        assert_eq!(super::value_of(o, "sparksmode"), Some(before));
+        apply_or_tell(o, format!("sparksmode {wanted}\r\n\0").as_bytes());
+        assert_eq!(super::value_of(o, "sparksmode"), Some(wanted));
+        super::set_value(o, "sparksmode", before);
+    }
 
     /// Where each setting's variable is: its store (a registry name) and the field in it, by
     /// path. The game's table holds the variables' addresses; these are the places of them.

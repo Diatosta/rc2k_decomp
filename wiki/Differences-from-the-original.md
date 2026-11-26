@@ -395,7 +395,7 @@ or IPX connection), and Steam when Valve's library is beside the program (it is 
 ## Saves and files
 
 - Every file the original wrote keeps its format: replays, saved games, car set-ups, best times,
-  `var/ral.cfg`.
+  `var/ral.cfg`. The menus' changes to `var/ral.cfg` are written whole or not at all (a name beside it, then put in its place), so that a crash or a full disk cannot leave a cut file.
 - **Save code**: the options menu's "save code" page shows the player's saved games, car set-ups and best
   times (not the settings, not the replays) as a text on the left and a QR code of it on the right, with
   buttons to copy the text, paste one from the clipboard, and read one from a camera. A code that comes in
@@ -410,7 +410,7 @@ or IPX connection), and Steam when Valve's library is beside the program (it is 
   where the details are, "Quit"; Up / Down and Enter, or a pad's buttons) in place of the
   "Guru Meditation" box. Troubles belonging to one file no longer end the game: a damaged saved
   game is not loaded, a replay that cannot be read is skipped (a slot with no replay in it, or a last race that was never recorded, does nothing at all, as in the original: no notice), and options that are not valid are
-  reset to their defaults, each with a notice. So are a picture that cannot be read (shown as
+  reset to their defaults, each with a notice. A saved game or replay file that is cut short or is not what its name says is told the same way and its slot stays empty (the original read the head of the file before it, kept in its buffer). A damaged `var/ral.dat`, `var/hst.dat`, `var/ral.cfg` or `var/rc2k.toml` (cut, garbled, or not valid TOML) is not used: the game starts with its defaults, the notice names the file, and nothing of it is half-applied. A stage's object file whose data is damaged goes back to the main menu with the panel. So are a picture that cannot be read (shown as
   missing), a sound file that holds no sound the game can play (silent; a sound file that is simply not there stays silent with a line in the log only, as the stock game's lists name some it never shipped), and a
   replay whose data breaks while it plays (it stops there, or goes back as below); each is told once, in the language in use. A start-up film (the logos, the intro) that is missing or cannot be played is skipped with a line in the log only. A network
   player's message that cannot be understood is dropped, and the notice comes at the next menu

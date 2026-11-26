@@ -722,6 +722,12 @@ pub fn layout_of_player(k: u32) -> u32 {
     u32::from(layouts::layout_of_player(k as usize))
 }
 
+/// `len` bytes of `data` from `place`: the file supplies both numbers, so the end is not added
+/// up (it would wrap), and `None` is what runs past the data.
+fn bytes_at(data: &[u8], place: usize, len: usize) -> Option<&[u8]> {
+    data.get(place..)?.get(..len)
+}
+
 fn parse_rivals(body: &[u8]) -> Option<Vec<Rival>> {
     let n = u32::from_le_bytes(body.get(..4)?.try_into().ok()?) as usize;
     if n > MOST_RIVALS || body.len() < 4 + 12 * n {
@@ -795,7 +801,7 @@ pub struct ReplayFile {
 }
 
 fn dword_at(data: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(data.get(at..at + 4)?.try_into().ok()?))
+    Some(u32::from_le_bytes(bytes_at(data, at, 4)?.try_into().ok()?))
 }
 
 impl ReplayFile {
@@ -818,7 +824,7 @@ impl ReplayFile {
         };
         let extension = if format == FileFormat::Own {
             let len = dword_at(data, EXT_LEN_AT)? as usize;
-            Some(Extension::parse(data.get(HEADER_LEN..HEADER_LEN + len)?)?)
+            Some(Extension::parse(bytes_at(data, HEADER_LEN, len)?)?)
         } else {
             None
         };
@@ -827,7 +833,7 @@ impl ReplayFile {
             FileFormat::Original { .. } => (INDEX_LEN, crate::race::replay::MOST_BLOCKS as usize),
         };
         let index = data.len().checked_sub(index_len)?;
-        if data.get(index..index + 4)? != b"RCIB" {
+        if bytes_at(data, index, 4)? != b"RCIB" {
             return None;
         }
         let count = dword_at(data, index + 8)? as usize;
@@ -839,7 +845,7 @@ impl ReplayFile {
             let place = dword_at(data, index + 16 + 8 * k)? as usize;
             let size = dword_at(data, index + 20 + 8 * k)? as i32;
             let block = if size < 0 {
-                let packed = data.get(place..place + size.unsigned_abs() as usize)?;
+                let packed = bytes_at(data, place, size.unsigned_abs() as usize)?;
                 let mut out = vec![0u8; block_len];
                 let n = crate::drive::rle::unpack_rle(&packed, |at, b| {
                     if let Some(slot) = out.get_mut(at as usize) {
@@ -849,7 +855,7 @@ impl ReplayFile {
                 .ok()?;
                 (n as usize == block_len).then_some(out)?
             } else {
-                data.get(place..place + size as usize)
+                bytes_at(data, place, size as usize)
                     .filter(|b| b.len() == block_len)?
                     .to_vec()
             };
@@ -1410,5 +1416,41 @@ mod tests {
         assert!(is_replay_magic(HEADER_MAGIC) && is_replay_magic(MAGIC));
         assert_eq!(&MAGIC.to_le_bytes(), b"RC2R");
         assert_eq!(BLOCK_BYTES, 0x2E50 + TAIL_BYTES);
+    }
+
+    /// A file whose index points past its end (or whose numbers would wrap when added) is
+    /// refused, whatever its place and size.
+    #[test]
+    fn an_index_entry_past_the_file_is_refused() {
+        let one = ReplayFile {
+            format: FileFormat::Own,
+            header: header(MAGIC, VERSION),
+            extension: Some(Extension {
+                rivals: None,
+                league: None,
+                cars: vec![entry(5, flag::PLAYER | flag::LOCAL, "Ann")],
+            }),
+            blocks: vec![vec![0u8; BLOCK_BYTES]],
+        };
+        let good = one.to_bytes();
+        assert!(ReplayFile::parse(&good).is_some());
+        let index = good.len() - OWN_INDEX_LEN;
+        for (place, size) in [
+            (u32::MAX, 1u32),
+            (u32::MAX, u32::MAX),
+            (u32::MAX, (-1i32) as u32),
+            (0, i32::MAX as u32),
+            (0, i32::MIN as u32 + 1),
+            (good.len() as u32, 1),
+        ] {
+            let mut bytes = good.clone();
+            bytes[index + 16..index + 20].copy_from_slice(&place.to_le_bytes());
+            bytes[index + 20..index + 24].copy_from_slice(&size.to_le_bytes());
+            assert_eq!(ReplayFile::parse(&bytes), None, "{place:#x} {size:#x}");
+        }
+        // An extension longer than the file.
+        let mut bytes = good.clone();
+        bytes[EXT_LEN_AT..EXT_LEN_AT + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(ReplayFile::parse(&bytes), None);
     }
 }

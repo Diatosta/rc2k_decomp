@@ -202,7 +202,7 @@ pub fn toggle_rain_and_snow(o: Owners<'static>) -> Result<(), Refused> {
         NO_PRECIPITATION,
         number,
     );
-    if let Err(e) = std::fs::write(&path, &file) {
+    if let Err(e) = crate::files::write_file::write_whole_atomic(&path, &file) {
         crate::program_log::log(&format!("graphics: var\\ral.cfg could not be written: {e}"));
     }
     Ok(())
@@ -252,7 +252,7 @@ pub fn apply(o: Owners<'static>) -> Result<(), Refused> {
     }
     if let Some(file) = text {
         let path = cfg_path();
-        if let Err(e) = std::fs::write(&path, &file) {
+        if let Err(e) = crate::files::write_file::write_whole_atomic(&path, &file) {
             crate::program_log::log(&format!("advanced: var\\ral.cfg could not be written: {e}"));
         }
     }

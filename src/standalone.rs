@@ -695,7 +695,7 @@ pub fn run(log_file: &Path, frames: u32) -> ! {
     }
     // Absolute: the installer changes the current folder (`install::make_folders`).
     let switches = rc2k_core::system::program_switches::Switches::from_args(
-        &crate::platform::os::program_args()[1..],
+        &crate::platform::os::switches_given(),
     )
     .unwrap_or_default();
     if let Err(why) = crate::video::begin(&switches) {
