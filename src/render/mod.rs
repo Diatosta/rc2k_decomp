@@ -70,6 +70,9 @@ pub struct TextureId {
     pub serial: u32,
 }
 
+/// The most bytes a noted texture's pixel may have (a texel is read into one `u32`).
+pub const MOST_TEXEL_BYTES: usize = 4;
+
 /// A texture's first level as noted: which it is and how it is laid out.
 #[derive(Clone, Copy)]
 pub struct TextureNote {
@@ -381,6 +384,7 @@ pub fn draw(screen: (usize, usize), racing: bool, target: &Target, commands: Com
     if target.bits == 32 {
         let mut running = backend::lock();
         if let Some(gpu) = running.as_mut().and_then(backend::Running::drawing) {
+            target.require_tight_rows();
             // On the first one, the picture so far goes over as written pixels: the canvas is
             // whole.
             if !GPU_HOLDS_FRAME.swap(true, Relaxed) {
@@ -630,6 +634,17 @@ fn pixels_as_bgra(pixels: &[u8], note: &TextureNote) -> Vec<u8> {
 }
 
 impl Target {
+    /// Ends the program unless the rows have no gap (`pitch` is `width * 4`): the GL and GPU
+    /// backends read and write the canvas as `height` rows of `width` pixels.
+    fn require_tight_rows(&self) {
+        if self.pitch != self.width * 4 {
+            crate::fatal::raise::end(
+                "render::draw",
+                crate::errors::BadInput("a 32-bit target whose rows are wider than its pixels"),
+            );
+        }
+    }
+
     /// `f` on the screen's rows: for the backends, which draw while the game's code waits for
     /// the call (nothing else writes the canvas meanwhile).
     fn with_canvas<R>(&self, f: impl FnOnce(&mut [u8]) -> R) -> R {

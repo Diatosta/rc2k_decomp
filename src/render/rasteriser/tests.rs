@@ -132,6 +132,37 @@ fn a_texture_of_no_size_reads_as_one_texel_and_does_not_panic() {
 }
 
 #[test]
+fn a_huge_or_infinite_place_in_a_texture_is_a_texel_not_an_overflow() {
+    let masks = [0xFF, 0xFF00, 0xFF_0000, 0xFF00_0000];
+    let pixels: Vec<u8> = (0..64u8).collect();
+    let texture = Texture {
+        pixels: &pixels,
+        width: 4,
+        height: 4,
+        pitch: 16,
+        bytes: 4,
+        masks,
+        lower: &[],
+    };
+    for clamp in [true, false] {
+        let texels = Texels::of(&texture, clamp);
+        for place in [
+            1e30f32,
+            -1e30,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::NAN,
+            1e-40,
+        ] {
+            // Must not panic (the tests build with overflow checks).
+            texels.bilinear(place, place);
+            texels.bilinear(place, 0.5);
+            texels.nearest(place, place);
+        }
+    }
+}
+
+#[test]
 #[should_panic(expected = "a frame larger than its buffers")]
 fn a_frame_whose_size_overflows_is_refused_not_wrapped() {
     let (mut pixels, mut depth) = ([0u32; 4], [0f32; 4]);

@@ -560,6 +560,9 @@ pub(super) fn mark_unwritten(canvas: &mut [u8]) {
     canvas.as_chunks_mut::<4>().0.fill(UNWRITTEN.to_le_bytes());
 }
 
+/// GL's `SRC_ALPHA_SATURATE` blend factor.
+const GL_SRC_ALPHA_SATURATE: u32 = 0x0308;
+
 fn blend_factor(factor: u32) -> u32 {
     // As the rasteriser's `factor`.
     match factor {
@@ -572,6 +575,7 @@ fn blend_factor(factor: u32) -> u32 {
         8 => 0x0305,
         9 => 0x0306,
         10 => 0x0307,
+        11 => GL_SRC_ALPHA_SATURATE,
         _ => 1,
     }
 }

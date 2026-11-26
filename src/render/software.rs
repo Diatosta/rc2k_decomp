@@ -106,6 +106,26 @@ fn mip_chains(
     chains
 }
 
+/// The sizes (target, screen) of the last frame skipped for not fitting, so a run of skipped
+/// frames is logged once.
+static LAST_SIZE_MISMATCH: Mutex<Option<[(usize, usize); 2]>> = Mutex::new(None);
+
+/// Logs that frames are skipped because the target is not the screen's size (once for each
+/// pair of sizes in a row).
+fn note_size_mismatch(target: (usize, usize), screen: (usize, usize)) {
+    let sizes = [target, screen];
+    let mut last = LAST_SIZE_MISMATCH
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if *last != Some(sizes) {
+        *last = Some(sizes);
+        crate::program_log::log(&format!(
+            "render: frame skipped: the target is {} x {} but the screen {} x {}",
+            target.0, target.1, screen.0, screen.1
+        ));
+    }
+}
+
 fn draw(into: &Target, noted: &mut CommandList, screen: (usize, usize)) {
     use crate::render::rasteriser::{Frame, States, Texture};
     use rayon::prelude::*;
@@ -136,6 +156,7 @@ fn draw(into: &Target, noted: &mut CommandList, screen: (usize, usize)) {
         });
     with_depth(screen.0, screen.1, |depth| {
         if small.is_none() && (depth.width != into.width || depth.height != into.height) {
+            note_size_mismatch((into.width, into.height), screen);
             return;
         }
         // The screen's pixels are checked by `pixels`; the depths are Rust's own, borrowed

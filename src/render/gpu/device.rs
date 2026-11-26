@@ -133,7 +133,10 @@ pub fn size_targets(width: u32, height: u32) {
             "render: the GPU backend cannot make its targets ({why}): the software \
              rasteriser draws the 3D"
         ));
-        *held = None;
+        if let Some(crate::render::backend::Running::Vulkan(gpu)) = held.take() {
+            // Everything it made is let go; the device stays the window's.
+            gpu.release();
+        }
         crate::render::gpu_stopped();
     }
 }

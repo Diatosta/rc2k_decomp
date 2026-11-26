@@ -275,15 +275,23 @@ impl Triangle<'_> {
                     let ty = _mm_sub_ps(_mm_mul_ps(v, th), half);
                     let (ix, iy) = (floor4(tx), floor4(ty));
                     let scale = _mm_set1_ps(256.0);
-                    let wx =
-                        _mm_cvttps_epi32(_mm_mul_ps(_mm_sub_ps(tx, _mm_cvtepi32_ps(ix)), scale));
-                    let wy =
-                        _mm_cvttps_epi32(_mm_mul_ps(_mm_sub_ps(ty, _mm_cvtepi32_ps(iy)), scale));
+                    // The weights held to 0 ..= 256, as `Texels::bilinear` does.
+                    let weight = |t: __m128, whole: __m128i| {
+                        clamp4(
+                            _mm_cvttps_epi32(_mm_mul_ps(
+                                _mm_sub_ps(t, _mm_cvtepi32_ps(whole)),
+                                scale,
+                            )),
+                            256,
+                        )
+                    };
+                    let (wx, wy) = (weight(tx, ix), weight(ty, iy));
                     let (xs, ys) = (i32s(ix), i32s(iy));
                     let [t00, t10, t01, t11] = match texels.quad4(ix, iy) {
                         Some(quad) => quad,
                         None => {
-                            let (xs1, ys1) = (xs.map(|x| x + 1), ys.map(|y| y + 1));
+                            let (xs1, ys1) =
+                                (xs.map(|x| x.wrapping_add(1)), ys.map(|y| y.wrapping_add(1)));
                             [
                                 texels.fetch4(&xs, &ys, live),
                                 texels.fetch4(&xs1, &ys, live),

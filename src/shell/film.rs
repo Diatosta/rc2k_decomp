@@ -214,9 +214,17 @@ impl FilmDecoder {
         each: &mut dyn FnMut(&Yuv) -> Result<(), String>,
     ) -> Result<(), String> {
         match self {
-            Self::Mpeg(decoder) => match decoder.decode(packet.unwrap_or(&[])).map_err(|e| e.0)? {
-                Some(p) => each(&Yuv::of_mpeg(p)),
-                None => Ok(()),
+            // A refused packet gives no picture (as the Indeo decoder's): the film goes on
+            // with the next one.
+            Self::Mpeg(decoder) => match decoder.decode(packet.unwrap_or(&[])) {
+                Ok(Some(p)) => each(&Yuv::of_mpeg(p)),
+                Ok(None) => Ok(()),
+                Err(why) => {
+                    log(&format!(
+                        "gfx::play_film: a video packet passed over: {why}"
+                    ));
+                    Ok(())
+                }
             },
             Self::Indeo(decoder) => decoder.decode_each(packet, &mut |p| each(&Yuv::of_indeo(p))),
         }
@@ -327,10 +335,10 @@ fn open(path: &str) -> Result<Film, String> {
             None
         } else {
             match mpeg_film::decoded_sound(&audio) {
-                Some(s) => Some((s.pcm, s.sample_rate, s.channels)),
-                None => {
+                Ok(s) => Some((s.pcm, s.sample_rate, s.channels)),
+                Err(why) => {
                     log(&format!(
-                        "gfx::play_film: {path}: played without sound: nothing decoded"
+                        "gfx::play_film: {path}: played without sound: {why}"
                     ));
                     None
                 }
@@ -456,6 +464,13 @@ impl Clock<'_> {
         }
     }
 
+    /// The time since the first picture was shown.
+    fn wall(&self) -> std::time::Duration {
+        self.start
+            .get()
+            .map_or(std::time::Duration::ZERO, |start| start.elapsed())
+    }
+
     fn now(&self) -> std::time::Duration {
         let Some(start) = self.start.get() else {
             return std::time::Duration::ZERO;
@@ -560,11 +575,12 @@ fn run(film: &mut Film, o: crate::owners::Owners<'static>) -> u8 {
         // the frame's time on the film's clock
         let due = frame * shown;
         if next.is_some() {
-            while let Some(wait) = due.checked_sub(clock.now()) {
-                if wait.is_zero() {
+            loop {
+                let now = clock.now();
+                if !rc2k_core::film::pacing::still_waiting(due, now, clock.wall()) {
                     break;
                 }
-                std::thread::sleep(wait.min(std::time::Duration::from_millis(4)));
+                std::thread::sleep((due - now).min(std::time::Duration::from_millis(4)));
             }
         }
         shown += 1;

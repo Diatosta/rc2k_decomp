@@ -47,6 +47,31 @@ pub(super) const JOBS_WAITING: usize = 2;
 /// Parts batched and waiting for the GL's thread at most.
 pub(super) const BATCHED_WAITING: usize = 1;
 
+/// Whether one of the GL's two threads ended in a panic (the panic hook has logged it).
+static THREAD_PANICKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Noted at the top of a GL thread: if the thread unwinds, `THREAD_PANICKED` is set.
+struct NotePanic;
+
+impl Drop for NotePanic {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            THREAD_PANICKED.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+}
+
+/// Ends the program: a GL thread is gone while the game still hands it work, and the reason says
+/// whether it panicked.
+fn thread_gone() -> ! {
+    let reason = if THREAD_PANICKED.load(std::sync::atomic::Ordering::Relaxed) {
+        "the GL's thread panicked (the log has the panic)"
+    } else {
+        "the GL's thread has ended"
+    };
+    crate::fatal::raise::end("render::gles", crate::errors::BadInput(reason))
+}
+
 impl Front {
     fn send(&self, job: Job<Part>) {
         let start = std::time::Instant::now();
@@ -56,10 +81,7 @@ impl Front {
             std::sync::atomic::Ordering::Relaxed,
         );
         if sent.is_err() {
-            crate::fatal::raise::end(
-                "render::gles",
-                crate::errors::BadInput("the GL's thread has ended"),
-            );
+            thread_gone();
         }
     }
 
@@ -181,10 +203,7 @@ impl Front {
         let (answer, picture) = channel();
         self.send(Job::ReadTarget(answer));
         let Ok(picture) = picture.recv() else {
-            crate::fatal::raise::end(
-                "render::gles",
-                crate::errors::BadInput("the GL's thread has ended"),
-            );
+            thread_gone();
         };
         // Red first and bottom row first, as the GL gives them: the game's blue first, top first.
         let stride = self.size.0 as usize * 4;
@@ -224,10 +243,7 @@ impl Front {
         let (answer, picture) = channel();
         self.send(Job::ReadTarget(answer));
         let Ok(picture) = picture.recv() else {
-            crate::fatal::raise::end(
-                "render::gles",
-                crate::errors::BadInput("the GL's thread has ended"),
-            );
+            thread_gone();
         };
         let mut out = Vec::with_capacity(size.0 * size.1);
         for y in 0..size.1 {
@@ -380,19 +396,23 @@ pub(super) fn start_with(open: impl FnOnce() -> Result<Gles, Failed> + Send + 's
         log("render: the software rasteriser draws the 3D (--renderer or RC2K_RENDERER)");
         return;
     }
+    THREAD_PANICKED.store(false, std::sync::atomic::Ordering::Relaxed);
     let (jobs, to_batch) = sync_channel(JOBS_WAITING);
     let (batched, to_draw) = sync_channel(BATCHED_WAITING);
     let (answer, started) = channel();
     let thread = std::thread::Builder::new()
         .name("GL".into())
-        .spawn(move || match Gpu::new(open) {
-            Ok(gpu) => {
-                let _ = answer.send(Ok(()));
-                gpu.run(to_draw)
-            }
-            Err((why, window)) => {
-                let _ = answer.send(Err(why));
-                window
+        .spawn(move || {
+            let _note = NotePanic;
+            match Gpu::new(open) {
+                Ok(gpu) => {
+                    let _ = answer.send(Ok(()));
+                    gpu.run(to_draw)
+                }
+                Err((why, window)) => {
+                    let _ = answer.send(Err(why));
+                    window
+                }
             }
         });
     let outcome = match thread {
@@ -415,6 +435,7 @@ pub(super) fn start_with(open: impl FnOnce() -> Result<Gles, Failed> + Send + 's
         let spawned = std::thread::Builder::new()
             .name("GL batches".into())
             .spawn(move || {
+                let _note = NotePanic;
                 crate::render::gl_batching::run(to_batch, batched, same_array, bench::enabled());
             });
         match spawned {

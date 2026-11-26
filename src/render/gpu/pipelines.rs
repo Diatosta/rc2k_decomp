@@ -33,6 +33,7 @@ pub(super) fn blend_factor(factor: u32) -> SDL_GPUBlendFactor {
         8 => SDL_GPU_BLENDFACTOR_ONE_MINUS_DST_ALPHA,
         9 => SDL_GPU_BLENDFACTOR_DST_COLOR,
         10 => SDL_GPU_BLENDFACTOR_ONE_MINUS_DST_COLOR,
+        11 => SDL_GPU_BLENDFACTOR_SRC_ALPHA_SATURATE,
         _ => SDL_GPU_BLENDFACTOR_ONE,
     }
 }

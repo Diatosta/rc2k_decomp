@@ -210,16 +210,20 @@ impl<'a> Texels<'a> {
         let tx = u * t.width as f32 - 0.5;
         let ty = v * t.height as f32 - 0.5;
         let (x, y) = (floor(tx), floor(ty));
-        let wx = ((tx - x as f32) * 256.0) as i32 as u32;
-        let wy = ((ty - y as f32) * 256.0) as i32 as u32;
+        // The weights held to 0 ..= 256 (a huge or infinite place saturates the casts).
+        let weight =
+            |t: f32, whole: i32| (((t - whole as f32) * 256.0) as i32).clamp(0, 256) as u32;
+        let (wx, wy) = (weight(tx, x), weight(ty, y));
         let lerp = |a: u32, b: u32, w: u32| -> u32 {
             let rb = ((a & 0x00FF_00FF) * (256 - w) + (b & 0x00FF_00FF) * w) >> 8 & 0x00FF_00FF;
             let ag =
                 ((a >> 8 & 0x00FF_00FF) * (256 - w) + (b >> 8 & 0x00FF_00FF) * w) & 0xFF00_FF00;
             rb | ag
         };
-        let top = lerp(self.argb(x, y), self.argb(x + 1, y), wx);
-        let bottom = lerp(self.argb(x, y + 1), self.argb(x + 1, y + 1), wx);
+        // The next texel after the last whole place wraps (x and y saturate for a huge place).
+        let (x1, y1) = (x.wrapping_add(1), y.wrapping_add(1));
+        let top = lerp(self.argb(x, y), self.argb(x1, y), wx);
+        let bottom = lerp(self.argb(x, y1), self.argb(x1, y1), wx);
         Self::colour(lerp(top, bottom, wy))
     }
 }

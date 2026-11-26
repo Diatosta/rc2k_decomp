@@ -13,6 +13,7 @@ pub(super) fn draw_on_gl(target: &Target, commands: CommandList) -> Option<Comma
     if target.bits == 32
         && let Some(gl) = backend::lock().as_mut().and_then(Running::gl)
     {
+        target.require_tight_rows();
         if !GPU_HOLDS_FRAME.swap(true, Relaxed) {
             target.note_all_rows_written();
         }

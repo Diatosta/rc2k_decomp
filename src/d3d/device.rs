@@ -560,6 +560,12 @@ fn note_fan(
         let texture = record.and_then(|record| {
             let level = level_of(pending, surface_number(1, current, 0))?;
             let format = format_at(record.format);
+            if format.bytes_per_pixel as usize > crate::render::MOST_TEXEL_BYTES {
+                crate::fatal::raise::end(
+                    "a texture's format",
+                    crate::errors::BadInput("a texel wider than 4 bytes"),
+                );
+            }
             Some(TextureNote {
                 pixels: level.0,
                 len: level.1,

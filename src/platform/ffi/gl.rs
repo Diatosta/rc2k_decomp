@@ -56,6 +56,12 @@ library! { Egl {
     eglBindAPI: fn(u32) -> u32;
     eglGetError: fn() -> i32;
 } }
+/// The room for a shader's or a program's info log.
+const INFO_LOG_BYTES: usize = 600;
+
+/// `GL_LINK_STATUS`.
+const GL_LINK_STATUS: u32 = 0x8B82;
+
 library! { Table {
     glCreateShader: fn(u32) -> u32;
     glShaderSource: fn(u32, i32, *const *const c_char, *const i32);
@@ -65,6 +71,10 @@ library! { Table {
     glCreateProgram: fn() -> u32;
     glAttachShader: fn(u32, u32);
     glLinkProgram: fn(u32);
+    glGetProgramiv: fn(u32, u32, *mut i32);
+    glGetProgramInfoLog: fn(u32, i32, *mut i32, *mut c_char);
+    glDeleteShader: fn(u32);
+    glDeleteProgram: fn(u32);
     glUseProgram: fn(u32);
     glGetUniformLocation: fn(u32, *const c_char) -> i32;
     glUniform1i: fn(i32, i32);
@@ -434,7 +444,7 @@ impl Gles {
         }
     }
 
-    /// A shader of `kind` made from `text`; the compiler's log (up to 600 bytes) on failure.
+    /// A shader of `kind` made from `text`; the compiler's log (up to `INFO_LOG_BYTES` bytes) on failure, the shader let go.
     ///
     /// The sources are written for ES 3.0 (`#version 300 es`); a desktop context gets the same
     /// text under desktop GLSL 3.30's version line, which takes the rest unchanged.
@@ -458,13 +468,14 @@ impl Gles {
             let mut done = 0;
             (self.table.glGetShaderiv)(shader, 0x8B81, &raw mut done);
             if done == 0 {
-                let mut log = [0 as c_char; 600];
+                let mut log = [0 as c_char; INFO_LOG_BYTES];
                 (self.table.glGetShaderInfoLog)(
                     shader,
-                    600,
+                    INFO_LOG_BYTES as i32,
                     std::ptr::null_mut(),
                     log.as_mut_ptr(),
                 );
+                (self.table.glDeleteShader)(shader);
                 return Err(CStr::from_ptr(log.as_ptr()).to_string_lossy().into_owned());
             }
             Ok(shader)
@@ -484,15 +495,37 @@ impl Gles {
         }
     }
 
-    /// A program linking the two shaders.
-    pub fn link_program(&self, vertex: u32, fragment: u32) -> u32 {
-        // SAFETY: plain numbers; the GL checks the names.
+    /// A shader let go (one a program is made from is kept by the program until it is deleted).
+    pub fn delete_shader(&self, shader: u32) {
+        // SAFETY: a plain number; the GL ignores a name it does not know.
+        unsafe { (self.table.glDeleteShader)(shader) };
+    }
+
+    /// A program linking the two shaders, which are let go either way; the linker's log (up to
+    /// `INFO_LOG_BYTES` bytes) on failure.
+    pub fn link_program(&self, vertex: u32, fragment: u32) -> Result<u32, String> {
+        // SAFETY: plain numbers, and the log's room is given.
         unsafe {
             let program = (self.table.glCreateProgram)();
             (self.table.glAttachShader)(program, vertex);
             (self.table.glAttachShader)(program, fragment);
             (self.table.glLinkProgram)(program);
-            program
+            (self.table.glDeleteShader)(vertex);
+            (self.table.glDeleteShader)(fragment);
+            let mut linked = 0;
+            (self.table.glGetProgramiv)(program, GL_LINK_STATUS, &raw mut linked);
+            if linked == 0 {
+                let mut log = [0 as c_char; INFO_LOG_BYTES];
+                (self.table.glGetProgramInfoLog)(
+                    program,
+                    INFO_LOG_BYTES as i32,
+                    std::ptr::null_mut(),
+                    log.as_mut_ptr(),
+                );
+                (self.table.glDeleteProgram)(program);
+                return Err(CStr::from_ptr(log.as_ptr()).to_string_lossy().into_owned());
+            }
+            Ok(program)
         }
     }
 

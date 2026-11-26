@@ -5,11 +5,17 @@ use super::*;
 
 impl Gpu {
     pub(super) fn program(&self, vertex: &CStr, fragment: &CStr) -> Result<u32, String> {
-        let (v, f) = (
-            self.gl.compile_shader(0x8B31, vertex)?,
-            self.gl.compile_shader(0x8B30, fragment)?,
-        );
-        Ok(self.gl.link_program(v, f))
+        let vertex_shader = self.gl.compile_shader(0x8B31, vertex)?;
+        let fragment_shader = match self.gl.compile_shader(0x8B30, fragment) {
+            Ok(shader) => shader,
+            Err(why) => {
+                self.gl.delete_shader(vertex_shader);
+                return Err(why);
+            }
+        };
+        self.gl
+            .link_program(vertex_shader, fragment_shader)
+            .map_err(|why| format!("the program does not link: {why}"))
     }
 
     pub(super) fn uniform(&self, program: u32, name: &str) -> i32 {
