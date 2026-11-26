@@ -2,14 +2,15 @@
 //! (state 0), the items are marked, the highlight moved past items that cannot be chosen, the
 //! backdrop shown; then each frame: the pieces laid out, measured, placed, the page drawn, a key
 //! taken. A key goes to the item (`install::page_key`); if it did nothing, to the page's own
-//! keys; if that did nothing either, it moves the highlight (`menu::replay_viewer::list_step`). Leaving tells
-//! the page the end (state -1). The game quitting ends it.
+//! keys; if that did nothing either, it moves the highlight (`menu::replay_viewer::list_step`).
+//! Leaving tells the page the end. The game quitting ends it.
 //!
-//! Returns the answer (`list_answer`). Refused: a page whose every item cannot be chosen.
+//! Returns the answer, or None when the game was quitting. Refused: a page whose every item
+//! cannot be chosen.
 
 use crate::errors::{BadInput, Refused};
 use crate::install::installer::{copy_picture, list_take_key, lock, run_frame, show, unlock};
-use rc2k_core::install::flow::Page;
+use rc2k_core::install::flow::{Answer, Page};
 use rc2k_core::install::model::{self, Kind, List, PageDef};
 
 const NO_CHOICE: BadInput = BadInput("a page whose every item cannot be chosen");
@@ -98,12 +99,12 @@ fn tapped_item(def: &PageDef, laid: &[crate::install::lay_out_pieces::Piece]) ->
     usable.then_some(found)
 }
 
-/// `page` run until it is left; its answer.
+/// `page` run until it is left; its answer, or None when the game was quitting.
 pub fn run_page(
     install: &'static crate::install::owner::Install,
     o: crate::owners::Owners<'static>,
     page: Page,
-) -> Result<u32, Refused> {
+) -> Result<Option<Answer>, Refused> {
     let list_state = &o.menus.list;
     use crate::install as i;
     let (strings, system) = (o.strings, o.system);
@@ -116,8 +117,8 @@ pub fn run_page(
             edit.text = i::page_state::typed_text(install);
         }
     }
-    list_state.write().list_answer = 1;
-    list_state.write().list_leave = 0;
+    // The answer a key leaves the page with; the page is shown until there is one.
+    let mut left = None;
     list_state.write().move_clock = system.session.key_clock.ticks.get();
     list_state.write().key_clock = system.session.key_clock.ticks.get();
     list_state.write().choice = install.highlights.get(list);
@@ -185,9 +186,10 @@ pub fn run_page(
             if key as u8 != 0 && key & 0x80 == 0 {
                 let mut again = 0;
                 loop {
-                    let (left, took) = i::page_key::page_key(o, install, page, &mut def, key)?;
-                    key = left;
-                    let moved = took || step_highlight(list_state, key, count as u8);
+                    let keyed = i::page_key::page_key(o, install, page, &mut def, key)?;
+                    key = keyed.key;
+                    left = keyed.leave.or(left);
+                    let moved = keyed.taken || step_highlight(list_state, key, count as u8);
                     if moved {
                         let value = list_state.read().frame_clock;
                         list_state.write().move_clock = value;
@@ -254,12 +256,12 @@ pub fn run_page(
                     }
                 }
             }
-            if list_state.read().list_leave == 1 {
+            if left.is_some() {
                 break;
             }
         }
         i::show_backdrop::show_backdrop(o)?;
-        i::page_actions::end(install, o, page)?;
+        i::page_actions::end(install, o, page, left)?;
     }
     if page == Page::Folder
         && let Some(Kind::Edit(edit)) = def.items.get(1).map(|item| &item.kind)
@@ -267,5 +269,5 @@ pub fn run_page(
         i::page_state::store_typed_text(install, &edit.text);
     }
     install.highlights.set(list, list_state.read().choice);
-    Ok(u32::from(list_state.read().list_answer))
+    Ok(left)
 }

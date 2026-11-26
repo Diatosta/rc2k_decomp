@@ -81,8 +81,9 @@ removing the installation (`uninstall.rs`), making the installed copy the one th
 ### The flow
 
 The order of all this is ordinary code. `rc2k_core/src/install/flow.rs` names the pages
-(`Page`) and the steps (`Step`: a page shown, or a piece of work) and says where each answer
-leads (`after_page`, `after_copy`); `src/install/run_pages.rs` runs the steps one after another
+(`Page`), the steps (`Step`: a page shown, or a piece of work) and the answers a page can be left
+with (`Answer`: back, a language, install, play, uninstall, go on, remove all, keep the saves) and
+says where each answer leads (`after_page`, `after_copy`); `src/install/run_pages.rs` runs the steps one after another
 until one leads nowhere.
 
 | Step | Answer | Next |

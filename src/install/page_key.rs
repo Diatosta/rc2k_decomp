@@ -1,11 +1,11 @@
 //! A key on the page's highlighted item (`rc2k_core::install::model::PageDef::key`), and what it
 //! asks of the installer: a key that did something is noted, the answer a key leaves the page with
-//! is set, the lack of room is ignored, the screenshot key takes a screenshot. Then the page's own
-//! key, if the item took none.
+//! is returned, the lack of room is ignored, the screenshot key takes a screenshot. Then the page's
+//! own key, if the item took none.
 
 use crate::errors::{BadInput, Refused};
 use crate::install::page_state::FolderHost;
-use rc2k_core::install::flow::Page;
+use rc2k_core::install::flow::{Answer, Page};
 use rc2k_core::install::items::SCREENSHOT_KEY;
 use rc2k_core::install::model::{self, Kind, PageDef};
 
@@ -32,21 +32,24 @@ fn host(
     }
 }
 
-/// The page left with `answer`.
-fn leave(list_state: &crate::menu::list_state::ListState, answer: u8) {
-    list_state.write().list_answer = answer;
-    list_state.write().list_leave = 1;
+/// What a key did to the page.
+pub(super) struct Taken {
+    /// The key as the edit leaves it (it changes it).
+    pub key: u32,
+    /// The key did something.
+    pub taken: bool,
+    /// The page is left with this answer.
+    pub leave: Option<Answer>,
 }
 
-/// `key` (the key in its low byte, its bits in the next) on the highlighted item. Returns the key
-/// as the edit leaves it (it changes it) and whether the key did something.
+/// `key` (the key in its low byte, its bits in the next) on the highlighted item.
 pub(super) fn page_key(
     o: crate::owners::Owners<'static>,
     install: &'static crate::install::owner::Install,
     page: Page,
     def: &mut PageDef,
     key: u32,
-) -> Result<(u32, bool), Refused> {
+) -> Result<Taken, Refused> {
     let list_state = &o.menus.list;
     let highlight = list_state.read().choice;
     if highlight as usize >= def.items.len() {
@@ -56,9 +59,7 @@ pub(super) fn page_key(
     if keyed.noted {
         list_state.write().key_taken = 1;
     }
-    if let Some(answer) = keyed.leave {
-        leave(list_state, answer);
-    }
+    let mut leave = keyed.leave;
     if keyed.ignore_room {
         install.flags.ignore_room.set(true);
     }
@@ -72,12 +73,14 @@ pub(super) fn page_key(
     if !taken {
         // The page's own key.
         let (own, answer) = model::own_key(page, keyed.key_word);
-        if let Some(answer) = answer {
-            leave(list_state, answer);
-        }
+        leave = answer.or(leave);
         taken = own;
     }
-    Ok((keyed.key_word, taken))
+    Ok(Taken {
+        key: keyed.key_word,
+        taken,
+        leave,
+    })
 }
 
 /// The characters typed since the last frame go into the item if it is an edit being edited

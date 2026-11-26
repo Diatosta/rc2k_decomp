@@ -1,18 +1,18 @@
 //! What each page does at its start and at its end besides its items (the answers' way on is
 //! `rc2k_core::install::flow`; the items and their marks are `rc2k_core::install::model`):
-//! - language: at the end with a chosen answer the language is chosen and loaded;
+//! - language: at the end with a language answered the language is chosen and loaded;
 //! - drive: at the start the highlight is on the item of the typed drive letter; at the end the
 //!   typed letter becomes the highlighted drive's and `path_problem` is 0;
 //! - folder: at the start the first edit item is begun; at the end `path_problem` is 0;
 //! - no room: at the start the lack of room is no longer ignored;
-//! - removal: left with "keep the saves and settings" (answer 2), the uninstall script is marked
-//!   to end before those folders and the answer becomes the uninstall's (1).
+//! - removal: left with "keep the saves and settings", the uninstall script is marked to end
+//!   before those folders.
 
 use crate::errors::{BadInput, Refused};
 use crate::install::installer::{load_language, refuse};
 use crate::install::owner::Install;
 use crate::install::vars::{PathProblem, fixed};
-use rc2k_core::install::flow::Page;
+use rc2k_core::install::flow::{Answer, Page};
 use rc2k_core::install::model::PageDef;
 use rc2k_core::install::pages;
 
@@ -68,13 +68,13 @@ pub(super) fn end(
     install: &'static Install,
     o: crate::owners::Owners<'static>,
     page: Page,
+    answer: Option<Answer>,
 ) -> Result<(), Refused> {
     let list_state = &o.menus.list;
     match page {
         Page::Language => {
-            let answer = list_state.read().list_answer;
-            if answer != 0 {
-                crate::install::choose_language::choose_language(install, u32::from(answer))?;
+            if let Some(Answer::Language(number)) = answer {
+                crate::install::choose_language::choose_language(install, u32::from(number))?;
                 load_language(o)?;
             }
         }
@@ -86,9 +86,8 @@ pub(super) fn end(
         }
         Page::Folder => install.run.path_problem.set(PathProblem::None),
         Page::Removal => {
-            if pages::keeps_saves(list_state.read().list_answer) {
+            if answer == Some(Answer::KeepSaves) {
                 install.names.script_mark.set(fixed::MARK_KEEP_SAVES);
-                list_state.write().list_answer = 1;
             }
         }
         Page::Main | Page::NoRoom => {}

@@ -10,8 +10,8 @@
 
 use super::drives;
 use super::edits::{self, EditKey};
-use super::flow::Page;
-use super::items::{self, EnterWay, ItemKey, LinkWay, PageKey};
+use super::flow::{Answer, Page};
+use super::items::{self, ItemKey, PageKey};
 use super::layout::Area;
 use super::pieces::{self, ListSource};
 use crate::Invalid;
@@ -151,9 +151,9 @@ impl Edit {
 /// What an item is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// Leaves the page with `answer` (0 is back); a negative answer (bit 7) stays.
+    /// Leaves the page with `answer`.
     Link {
-        answer: u8,
+        answer: Answer,
         action: Option<Action>,
     },
     /// A text, in the font of `font_kind`; `ends_line` ends its line after the text.
@@ -260,7 +260,7 @@ impl Item {
         }
     }
 
-    fn link(text: u16, answer: u8) -> Item {
+    fn link(text: u16, answer: Answer) -> Item {
         Item::new(
             Kind::Link {
                 answer,
@@ -295,12 +295,11 @@ impl Item {
         kind | self.style | self.marks.bits()
     }
 
-    /// The item's second byte: a link's answer, a text's font kind.
+    /// The item's second byte: a text's font kind (a link and an edit have none that is read).
     pub fn count_byte(&self) -> u8 {
         match &self.kind {
-            Kind::Link { answer, .. } => *answer,
             Kind::Text { font_kind, .. } => *font_kind,
-            Kind::Edit(_) => 1,
+            Kind::Link { .. } | Kind::Edit(_) => 0,
         }
     }
 
@@ -371,18 +370,18 @@ pub fn build(list: List, facts: &Facts) -> Result<PageDef, Invalid> {
 
 fn language_items() -> Vec<Item> {
     let mut items: Vec<Item> = (0..9)
-        .map(|k| Item::link(0x102B + k as u16, k as u8 + 1))
+        .map(|k| Item::link(0x102B + k as u16, Answer::Language(k as u8 + 1)))
         .collect();
-    items.push(Item::link(0x99, 0));
+    items.push(Item::link(0x99, Answer::Back));
     items
 }
 
 fn main_items(update_entry: Option<u16>) -> Vec<Item> {
     let mut items = vec![
-        Item::link(0x96, 1),
-        Item::link(0x97, 2),
-        Item::link(0x98, 3),
-        Item::link(0x99, 0),
+        Item::link(0x96, Answer::Install),
+        Item::link(0x97, Answer::OpenInstalled),
+        Item::link(0x98, Answer::Uninstall),
+        Item::link(0x99, Answer::Back),
     ];
     if let Some(entry) = update_entry {
         items[0] = Item::text(entry, 0x0C);
@@ -397,7 +396,7 @@ fn drive_items(list: List, drives: usize) -> Result<Vec<Item>, Invalid> {
     }
     let mut items = vec![
         Item::text(0x9D, 0x0C).in_box(7),
-        Item::link(0xBF, 0).in_box(8),
+        Item::link(0xBF, Answer::Back).in_box(8),
     ];
     for k in 0..drives {
         let box_id = match (list, k) {
@@ -408,7 +407,7 @@ fn drive_items(list: List, drives: usize) -> Result<Vec<Item>, Invalid> {
             (_, 8..16) => 3,
             _ => 4,
         };
-        items.push(Item::link(0x1011 + k as u16, 1).in_box(box_id));
+        items.push(Item::link(0x1011 + k as u16, Answer::Next).in_box(box_id));
     }
     Ok(items)
 }
@@ -453,21 +452,21 @@ fn room_items() -> Vec<Item> {
         ending_line(0xAD),
         Item::new(
             Kind::Link {
-                answer: 1,
+                answer: Answer::Next,
                 action: Some(Action::GoOnAnyway),
             },
             0xAE,
         ),
-        Item::link(0xBF, 0),
+        Item::link(0xBF, Answer::Back),
     ]
 }
 
 fn removal_items() -> Vec<Item> {
     vec![
         ending_line(0xB7),
-        Item::link(0xB8, 1),
-        Item::link(0xB9, 2),
-        Item::link(0xBF, 0),
+        Item::link(0xB8, Answer::RemoveAll),
+        Item::link(0xB9, Answer::KeepSaves),
+        Item::link(0xBF, Answer::Back),
     ]
 }
 
@@ -483,7 +482,7 @@ pub struct Keyed {
     /// It was only an edit (not Escape or Enter on one).
     pub plain_edit: bool,
     /// The page is left with this answer.
-    pub leave: Option<u8>,
+    pub leave: Option<Answer>,
     /// The lack of room is to be ignored.
     pub ignore_room: bool,
     /// The key was not one of the item's: a screenshot key is looked for in it.
@@ -506,14 +505,13 @@ pub trait EditHost {
 
 /// The page's own key, taken after the item's: the folder page's Escape and Enter that ended an
 /// edit (their key word has bit 3 of the bits set). Whether it was taken, and the answer it leaves with.
-pub fn own_key(page: Page, key_word: u32) -> (bool, Option<u8>) {
+pub fn own_key(page: Page, key_word: u32) -> (bool, Option<Answer>) {
     if page != Page::Folder {
         return (false, None);
     }
     use items::FolderKey;
     let way = FolderKey::of(key_word);
-    // The installer's lists have no flag that keeps a page on Escape.
-    let answer = way.answer(|| 0);
+    let answer = way.answer();
     let taken = match way {
         FolderKey::NotEdited => key_word == 0,
         FolderKey::Back => answer.is_some(),
@@ -600,7 +598,7 @@ impl PageDef {
     /// From item `from` on, the first edit item: its number, or the end.
     pub fn next_edit(&self, from: u32) -> (u32, bool) {
         items::next_edit(from, self.items.len() as u32, |n| {
-            self.items[n as usize].first()
+            matches!(self.items[n as usize].kind, Kind::Edit(_))
         })
     }
 
@@ -661,7 +659,7 @@ impl PageDef {
                 return Ok(keyed);
             }
             PageKey::Escape => {
-                keyed.leave = Some(0);
+                keyed.leave = Some(Answer::Back);
                 keyed.taken = true;
                 return Ok(keyed);
             }
@@ -672,31 +670,23 @@ impl PageDef {
 
     /// Enter on item `highlight`, by its kind.
     fn enter(&mut self, highlight: u32, keyed: &mut Keyed) {
-        let kind = self.items[highlight as usize].first() & 0xF;
-        match EnterWay::of(kind) {
-            Some(EnterWay::StartEdit) => {
+        match self.items[highlight as usize].kind {
+            Kind::Edit(_) => {
                 self.start_edit(highlight);
                 keyed.taken = true;
             }
-            Some(EnterWay::Link) => {
-                let Kind::Link { answer, action } = self.items[highlight as usize].kind else {
-                    return;
-                };
-                match (action, items::link(0, || answer)) {
-                    (Some(Action::GoOnAnyway), _) => {
-                        keyed.ignore_room = true;
-                        keyed.leave = Some(1);
-                        keyed.taken = true;
-                    }
-                    (None, LinkWay::Leave(next)) => {
-                        keyed.leave = Some(next);
-                        keyed.taken = next == 0;
-                    }
-                    (None, _) => keyed.taken = answer == 0,
+            Kind::Link { answer, action } => {
+                keyed.leave = Some(answer);
+                if action == Some(Action::GoOnAnyway) {
+                    keyed.ignore_room = true;
+                    keyed.taken = true;
+                } else {
+                    // Only the way back counts as a key taken.
+                    keyed.taken = answer == Answer::Back;
                 }
             }
-            // No item is an action.
-            _ => {}
+            // Enter does nothing to a text.
+            Kind::Text { .. } => {}
         }
     }
 }
@@ -971,14 +961,17 @@ mod tests {
         let enter = page.key(2, 0x1C, &mut host).unwrap();
         assert_eq!(
             (enter.taken, enter.leave, enter.noted),
-            (false, Some(2), false)
+            (false, Some(Answer::KeepSaves), false)
         );
         let back = page.key(3, 0x1C, &mut host).unwrap();
-        assert_eq!((back.taken, back.leave, back.noted), (true, Some(0), true));
+        assert_eq!(
+            (back.taken, back.leave, back.noted),
+            (true, Some(Answer::Back), true)
+        );
         let escape = page.key(1, 1, &mut host).unwrap();
         assert_eq!(
             (escape.taken, escape.leave, escape.noted),
-            (true, Some(0), false)
+            (true, Some(Answer::Back), false)
         );
         for key in [0x66, 0x6B, 0x68, 0x69, 2, 0xA] {
             let keyed = page.key(1, key, &mut host).unwrap();
@@ -992,7 +985,7 @@ mod tests {
         let room = build(List::NoRoom, &facts()).unwrap();
         let mut room = room;
         let anyway = room.key(1, 0x1C, &mut host).unwrap();
-        assert!(anyway.ignore_room && anyway.taken && anyway.leave == Some(1));
+        assert!(anyway.ignore_room && anyway.taken && anyway.leave == Some(Answer::Next));
     }
 
     #[test]
@@ -1033,8 +1026,8 @@ mod tests {
         };
         assert_eq!((edit.text.as_slice(), edit.editing), (&b"abc"[..], false));
         // The folder page leaves on the key the edit ended with.
-        assert_eq!(own_key(Page::Folder, 0x801), (true, Some(0)));
-        assert_eq!(own_key(Page::Folder, 0x81C), (true, Some(1)));
+        assert_eq!(own_key(Page::Folder, 0x801), (true, Some(Answer::Back)));
+        assert_eq!(own_key(Page::Folder, 0x81C), (true, Some(Answer::Next)));
         assert_eq!(own_key(Page::Folder, 0x830), (false, None));
         assert_eq!(own_key(Page::Folder, 0), (true, None));
         assert_eq!(own_key(Page::Main, 0), (false, None));

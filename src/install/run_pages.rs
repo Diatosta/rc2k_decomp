@@ -32,8 +32,11 @@ pub(super) fn run_pages(
         let next = match (step, step.page()) {
             (Step::Language, _) if language_is_settled(install) => Some(Step::Main),
             (_, Some(page)) => {
-                let answer = i::run_page::run_page(install, o, page)?;
-                if flow::resets_highlight(answer) {
+                // None: the game is quitting.
+                let Some(answer) = i::run_page::run_page(install, o, page)? else {
+                    return Ok(());
+                };
+                if answer.resets_highlight() {
                     let list = List::of(page, install.run.drive_count.get());
                     install.highlights.set(list, 0);
                 }
@@ -70,11 +73,10 @@ pub(super) fn run_pages(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rc2k_core::install::flow::Page;
+    use rc2k_core::install::flow::{Answer, Page};
 
-    /// Every answer an item of a page can leave it with (an item that links on holds its
-    /// answer; Escape and the folder page's keys give 0 and 1; the removal page makes its 2 a
-    /// 1) is one the flow has a way for, with and without drive letters.
+    /// Every answer an item of a page can leave it with (a link's; Escape gives "back") is one
+    /// the flow has a way for, with and without drive letters.
     #[test]
     fn every_answer_a_page_can_give_has_a_way() {
         use rc2k_core::install::model::{Facts, Kind};
@@ -101,19 +103,15 @@ mod tests {
             let page = step.page().unwrap();
             let def =
                 rc2k_core::install::model::build(List::of(page, facts.drives), &facts).unwrap();
-            let mut answers = vec![0, 1];
+            let mut answers = vec![Answer::Back];
             for item in &def.items {
-                if let Kind::Link {
-                    answer,
-                    action: None,
-                } = item.kind
-                    && answer & 0x80 == 0
-                {
-                    answers.push(u32::from(answer));
+                if let Kind::Link { answer, .. } = item.kind {
+                    answers.push(answer);
                 }
             }
-            if page == Page::Removal {
-                answers.retain(|&answer| answer != 2);
+            // The folder page's keys leave with "go on" too.
+            if page == Page::Folder {
+                answers.push(Answer::Next);
             }
             for drives in [true, false] {
                 if page == Page::Drive && !drives {
@@ -123,7 +121,7 @@ mod tests {
                 for &answer in &answers {
                     assert!(
                         flow::after_page(step, answer, ways).is_ok(),
-                        "{step:?} answer {answer} {ways:?}"
+                        "{step:?} answer {answer:?} {ways:?}"
                     );
                 }
             }
