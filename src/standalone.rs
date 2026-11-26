@@ -257,7 +257,7 @@ pub fn leave_on_close(o: Owners<'static>) -> ! {
     if !crate::video::active()
         && !crate::saves::delete_all::deleted()
         && tables.is_ready()
-        && let Err(e) = crate::saves::save_game_data::save_in_game(o, saves)
+        && let Err(e) = crate::saves::save_game_data::save_game_data_to_files(o, saves)
     {
         log(&format!(
             "standalone: the game's data was not saved on closing: {e:?}"
@@ -510,7 +510,7 @@ fn load_language_and_game_data(o: Owners<'static>) {
         refused("language::load_language", e);
     }
     rust("system::load_game_data");
-    if let Err(e) = crate::system::load_game_data::load_in_game(o) {
+    if let Err(e) = crate::system::load_game_data::load_game_data_from_files(o) {
         refused("system::load_game_data", e);
     }
 }
@@ -533,7 +533,7 @@ fn start_workers(o: Owners<'static>) {
         refused("threading::start_workers", e.into());
     }
     rust("sound::wait_for_commands");
-    crate::sound::wait_for_commands::wait_in_game(o);
+    crate::sound::wait_for_commands::wait_for_sound_commands(o);
     // No extra wait is needed here: SDL's sound is ready once the audio thread has taken its
     // commands.
 }

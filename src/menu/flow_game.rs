@@ -478,7 +478,7 @@ impl flow::Game for Game<'_> {
                 crate::sound::start_stream::start_stream(self.owners, name, channel);
             }
             C::WaitForCommands => {
-                crate::sound::wait_for_commands::wait_in_game(self.owners);
+                crate::sound::wait_for_commands::wait_for_sound_commands(self.owners);
             }
             C::StopStream => {
                 crate::sound::stop_stream::stop_stream(self.owners);

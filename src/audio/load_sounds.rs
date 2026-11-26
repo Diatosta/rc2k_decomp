@@ -69,7 +69,7 @@ impl rc2k_core::audio::load::Loader for GameLoader<'_> {
                 .expect("a sound inside the records"),
             &mut |p| {
                 let name = crate::audio::sample_records::name_in(&self.audio.sample_names, p)?;
-                let problem = match samples::read_sample_in_game(&self.audio.state, &name) {
+                let problem = match samples::read_sample_into_work(&self.audio.state, &name) {
                     // A file that is not a sound the game can use stays silent, with one notice.
                     Err(Refused::BadInput(why)) => why.0,
                     Ok(false) => {
@@ -114,7 +114,7 @@ impl rc2k_core::audio::load::Loader for GameLoader<'_> {
         use crate::audio::*;
         let state = &self.audio.state;
         let record = self.record_at(at.sound);
-        fill_voice::fill_voice_in_game(self.audio, voice_at, self.record(at.sound), shared)?;
+        fill_voice::fill_new_voice(self.audio, voice_at, self.record(at.sound), shared)?;
         let mode = sample_mode::sample_mode_of(
             &self.audio.sample_records,
             self.audio.state.sound_mode.get(),

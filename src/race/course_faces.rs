@@ -197,7 +197,7 @@ fn draw_marked_face(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
         &ctx.view.polygon,
     )?;
     crate::scene::fog_polygon::fog_polygon(ctx.part, ctx.view)?;
-    crate::scene::draw_polygon::draw_polygon_in_game(
+    crate::scene::draw_polygon::draw_polygon_with_steps(
         ctx.view,
         ctx.part,
         ctx.reads,
@@ -269,7 +269,7 @@ fn face_lights(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
 }
 
 /// Cuts the face's polygon by depth (when some vertices are outside, `polygon_outside_count`) and
-/// to the screen, and draws it with three vertices or more (`scene::draw_polygon_in_game`);
+/// to the screen, and draws it with three vertices or more (`scene::draw_polygon_with_steps`);
 /// `polygon_drawn` 1.
 fn clip_and_draw_face(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
     use rc2k_core::race::face_drawing::draws_polygon;
@@ -294,7 +294,7 @@ fn clip_and_draw_face(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
     if !draws_polygon(ctx.view.polygon.scalars.borrow().polygon_vertex_count) {
         return Ok(());
     }
-    crate::scene::draw_polygon::draw_polygon_in_game(
+    crate::scene::draw_polygon::draw_polygon_with_steps(
         ctx.view,
         ctx.part,
         ctx.reads,
@@ -835,7 +835,7 @@ fn draw_lit_triangle(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
         }
     }
     if !lit {
-        return crate::scene::draw_clipped_polygon::draw_clipped_polygon_in_game(ctx);
+        return crate::scene::draw_clipped_polygon::draw_clipped_polygon_with_steps(ctx);
     }
     crate::race::frame_draw::points_there(ctx)?;
     crate::race::frame_draw::check_light_colour(

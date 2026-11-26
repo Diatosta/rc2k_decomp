@@ -170,6 +170,6 @@ pub fn apply_repairs(menus: &Menus, driver: &mut dyn Driver) -> Result<(), Refus
 }
 
 /// The repairs with the real clock, frames and sleep. A refusal is the caller's.
-pub fn apply_repairs_in_game_in(o: Owners<'static>) -> Result<(), Refused> {
+pub fn apply_workshop_repairs(o: Owners<'static>) -> Result<(), Refused> {
     apply_repairs(o.menus, &mut GameDriver { o })
 }

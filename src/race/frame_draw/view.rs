@@ -561,7 +561,7 @@ pub fn draw_sky(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), Refu
     crate::scene::glow_render_states::glow_render_states(ctx.part);
     ctx.view.light.borrow_mut().light_kind = 0u32;
     // The matrix is taken where its copy was left: past `made_object_matrix`.
-    crate::scene::draw_scene_object::draw_scene_object_in_game(
+    crate::scene::draw_scene_object::draw_scene_object_with_steps(
         ctx,
         Some(Description::Floats(
             &ctx.view.matrices,

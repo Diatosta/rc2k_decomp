@@ -558,7 +558,7 @@ impl Outside for Game<'_> {
 
 /// `draw_polygon` with the game's Direct3D layer (`scene::submit_polygon`'s), for Rust
 /// callers.
-pub fn draw_polygon_in_game(
+pub fn draw_polygon_with_steps(
     view: &crate::race::view_scratch::ViewScratch,
     part: &crate::scene::scratch_store::PartScratch,
     reads: crate::scene::workers::DrawReads<'_>,

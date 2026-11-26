@@ -282,7 +282,7 @@ fn in_game(o: Owners<'static>, call: Call) -> Result<u32, Refused> {
 }
 
 /// Loads with the game's own calls.
-pub fn load_in_game(o: Owners<'static>) -> Result<(), Refused> {
+pub fn load_game_data_from_files(o: Owners<'static>) -> Result<(), Refused> {
     load_game_data(o, &mut |call| in_game(o, call))
 }
 

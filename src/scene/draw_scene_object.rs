@@ -13,7 +13,7 @@
 //! `rc2k_core::scene::shown`.
 
 use crate::errors::{BadInput, FatalError, Refused};
-use crate::scene::draw_object::draw_object_in_game;
+use crate::scene::draw_object::draw_object_with_steps;
 use crate::scene::draw_shown_object::draw_shown_object;
 
 // ---- game data ----
@@ -82,7 +82,7 @@ pub fn draw_scene_object(
 /// `draw_scene_object` with the game's parts (`scene::draw_shown_object` and its drawing;
 /// `scene::draw_described_object`, given `description`: the object's description, read only on
 /// that way, the scene's mode 1 or 2; `None` where there is none).
-pub fn draw_scene_object_in_game(
+pub fn draw_scene_object_with_steps(
     ctx: &crate::race::view_scratch::DrawCtx<'_>,
     description: Option<crate::scene::draw_described_object::Description<'_>>,
 ) -> Result<(), Refused> {
@@ -100,7 +100,7 @@ pub fn draw_scene_object_in_game(
                 };
                 draw_shown_object(
                     ctx.reads,
-                    &mut || draw_object_in_game(ctx),
+                    &mut || draw_object_with_steps(ctx),
                     &ctx.view.cars,
                     &ctx.view.object,
                 )

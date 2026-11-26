@@ -1391,7 +1391,7 @@ pub fn screen_entry(o: Owners<'static>, id: ScreenId) -> Result<(), Refused> {
     let exit = screen_loop(screens, screen, &Entry::new(o))?;
     log(&format!("{name}: has left the screen ({exit})"));
     if id.changes_settings() {
-        crate::saves::save_game_data::save_settings_in_game(o);
+        crate::saves::save_game_data::save_options_when_left(o);
     }
     Ok(())
 }
@@ -1405,7 +1405,7 @@ pub fn run_screen(id: ScreenId, entry: &Entry) -> Result<Option<u32>, Refused> {
     let screens = &menus.screens;
     { screen_loop(screens, screen, entry) }?;
     if id.changes_settings() {
-        crate::saves::save_game_data::save_settings_in_game(entry.owners);
+        crate::saves::save_game_data::save_options_when_left(entry.owners);
     }
     Ok(screen.result.map(|result| result(menus)))
 }

@@ -234,7 +234,7 @@ fn draw_skidmarks(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), Re
             ctx.view.face.borrow_mut().polygon_mode = 3u32;
             ctx.view.polygon.scalars.borrow_mut().polygon_sides[0] = 0u32;
             ctx.view.polygon.scalars.borrow_mut().polygon_sides[1] = 1u32;
-            crate::scene::draw_polygon::draw_polygon_in_game(
+            crate::scene::draw_polygon::draw_polygon_with_steps(
                 ctx.view,
                 ctx.part,
                 ctx.reads,

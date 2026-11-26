@@ -89,7 +89,7 @@ fn draw_slot_object(
     }
     start_kept_reflections(ctx.view);
     // The object is placed by `turned_matrix`, as the matrices' calls leave it.
-    crate::scene::draw_scene_object::draw_scene_object_in_game(
+    crate::scene::draw_scene_object::draw_scene_object_with_steps(
         ctx,
         Some(Description::Floats(
             &ctx.view.matrices,
@@ -184,7 +184,7 @@ pub fn draw_screen_quad(
         face.borrow_mut().polygon_mode = 0u32;
         poly.scalars.borrow_mut().polygon_sides[0] = 1u32;
         poly.scalars.borrow_mut().polygon_sides[1] = 0u32;
-        crate::scene::draw_polygon::draw_polygon_in_game(view, part, reads, screen)?;
+        crate::scene::draw_polygon::draw_polygon_with_steps(view, part, reads, screen)?;
         face.borrow_mut().polygon_mode = 0u32;
         crate::scene::depth_buffer_on::depth_buffer(part, true);
     }
@@ -686,7 +686,7 @@ pub fn draw_flare(
     ctx.view.light.borrow_mut().view_kind = 2u32;
     place_object_matrix(ctx)?;
     ctx.view.light.borrow_mut().light_kind = 0u32;
-    crate::scene::draw_scene_object::draw_scene_object_in_game(ctx, Some(entry))
+    crate::scene::draw_scene_object::draw_scene_object_with_steps(ctx, Some(entry))
 }
 
 /// `race::draw_lamp_flare`: lamp `lamp` (`lamps`): its point (`scene_points`) into
@@ -712,7 +712,7 @@ fn draw_lamp_flare(ctx: &crate::race::view_scratch::DrawCtx<'_>, lamp: u32) -> R
     ctx.view.light.borrow_mut().light_kind = 0u32;
     // The object is placed by `turned_matrix`, as `place_object_matrix` leaves it
     // (`view_kind` is 2 here, so it always ends by placing the object).
-    crate::scene::draw_scene_object::draw_scene_object_in_game(
+    crate::scene::draw_scene_object::draw_scene_object_with_steps(
         ctx,
         Some(Description::Floats(
             &ctx.view.matrices,

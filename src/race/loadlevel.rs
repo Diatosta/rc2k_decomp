@@ -332,7 +332,7 @@ fn init_marks_and_lights(
     s.step(
         Word::Render3dInit,
         &mut || {
-            crate::scene::allocate_point_records::allocate_point_records_in_game(
+            crate::scene::allocate_point_records::allocate_point_records(
                 &scene.scratch,
                 &race.course,
             )?;

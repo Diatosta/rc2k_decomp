@@ -81,7 +81,7 @@ pub fn time_trial_service(menus: &Menus, entry: &Entry) -> Result<(), Refused> {
             if yes(&menus.tables.pages) {
                 break 'all;
             }
-            { crate::service::apply_repairs::apply_repairs_in_game_in(entry.owners) }?;
+            { crate::service::apply_repairs::apply_workshop_repairs(entry.owners) }?;
             crate::menu::set_player_entry_kind::set_player_entry_kind(menus)?;
             // The current player as the screens leave it (it is read again).
             let serviced = event.read().current_player;

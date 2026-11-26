@@ -131,7 +131,7 @@ pub fn build_texture_catalogue(
 }
 
 /// With the game's log.
-pub fn build_texture_catalogue_in_game(
+pub fn build_texture_catalogue_logged(
     shared: &crate::race::owner_shared::RaceShared,
     scene: &crate::scene::owner::Scene,
     gfx: &crate::gfx::owner::Gfx,

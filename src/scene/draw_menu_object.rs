@@ -36,7 +36,7 @@ pub fn draw_menu_object(
 
 /// The object's description is read only in the scene's modes 1 and 2; the menus draw in
 /// mode 0 (each caller writes it).
-pub fn draw_menu_object_in_game(
+pub fn draw_menu_object_with_steps(
     ctx: &crate::race::view_scratch::DrawCtx<'_>,
 ) -> Result<(), Refused> {
     let race = ctx.race;
@@ -53,7 +53,7 @@ pub fn draw_menu_object_in_game(
                 );
                 Ok(())
             }
-            Step::Draw => crate::scene::draw_scene_object::draw_scene_object_in_game(ctx, None),
+            Step::Draw => crate::scene::draw_scene_object::draw_scene_object_with_steps(ctx, None),
         },
         &ctx.view.light,
         &ctx.view.course,

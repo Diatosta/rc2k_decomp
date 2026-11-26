@@ -22,7 +22,7 @@ pub fn start(
     let mut found = MENU_MODE;
     audio.state.sound_mode.set(MENU_MODE | 0x190_0000);
     let mut to_log = false;
-    if !sd::open_sound_in_game(&audio.state, system, 0)? {
+    if !sd::open_sound_with_direct_sound(&audio.state, system, 0)? {
         audio.state.menu_sound_mode.set(0);
         audio.state.race_sound_mode.set(0);
         to_log = true;

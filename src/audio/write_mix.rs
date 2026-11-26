@@ -6,7 +6,7 @@ use crate::audio::mixer::*;
 use crate::audio::own::AudioOwn;
 use crate::errors::Refused;
 
-pub(super) fn write_mix_in_game(state: &AudioOwn) -> Result<(), Refused> {
+pub(super) fn write_mix_to_primary(state: &AudioOwn) -> Result<(), Refused> {
     let parts = state.vars().locked_parts;
     write_mix(
         state,

@@ -9,7 +9,7 @@ use crate::errors::Refused;
 use crate::menu::carousel_store::Carousel;
 use crate::menu::owner::Menus;
 use crate::scene::draw_carousel_entry::draw_carousel_entry;
-use crate::scene::draw_menu_object::draw_menu_object_in_game;
+use crate::scene::draw_menu_object::draw_menu_object_with_steps;
 
 // ---- game data ----
 
@@ -31,7 +31,7 @@ pub fn draw_carousel(
             ctx.scene,
             e,
             place,
-            &mut || draw_menu_object_in_game(ctx),
+            &mut || draw_menu_object_with_steps(ctx),
         )
     };
     let count: u32 = carousel.read().count;

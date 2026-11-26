@@ -30,7 +30,7 @@ fn draw_name_plate(
     crate::gfx::rows::clear_surface_rows(0, name_rows(line), gfx)?;
     fonts.font_block.game_fonts[2].update(|f| f.box_width = NAME_BOX);
     for (x, y) in name_places(line) {
-        draw_text_in_game(&fonts.font_block.game_fonts[2], text, x, y, gfx)?;
+        draw_plate_text(&fonts.font_block.game_fonts[2], text, x, y, gfx)?;
     }
     unlock_texture(gfx, slot)?;
     Ok(())
@@ -84,7 +84,7 @@ fn draw_time_plate(frame: &Frame, slot: u32, gfx: &'static Gfx) -> Result<(), Re
             .flat_map(|d| d.to_le_bytes())
             .collect();
         gfx.fonts.font_block.game_fonts[3].update(|f| f.box_width = TIME_BOX);
-        draw_bytes_in_game(&gfx.fonts.font_block.game_fonts[3], &text, x, y, gfx)?;
+        draw_plate_bytes(&gfx.fonts.font_block.game_fonts[3], &text, x, y, gfx)?;
     }
     unlock_texture(gfx, slot)?;
     Ok(())
@@ -173,18 +173,18 @@ pub(super) fn update_name_plates(
 
 /// Draws `text` in `font` at (`x`, `y`) on the plate's surface (as `text::draw_text_keep_regs`);
 /// returns whether it was too wide.
-pub(super) fn draw_text_in_game(
+pub(super) fn draw_plate_text(
     font: &crate::gfx::typefaces::FontObject,
     text: impl Into<crate::memory::place::BytePlace>,
     x: u32,
     y: u32,
     gfx: &'static crate::gfx::owner::Gfx,
 ) -> Result<bool, Refused> {
-    draw_bytes_in_game(font, &text.into().bytes("a name plate's text")?, x, y, gfx)
+    draw_plate_bytes(font, &text.into().bytes("a name plate's text")?, x, y, gfx)
 }
 
-/// As `draw_text_in_game`, the text's bytes in hand.
-pub(super) fn draw_bytes_in_game(
+/// As `draw_plate_text`, the text's bytes in hand.
+pub(super) fn draw_plate_bytes(
     font: &crate::gfx::typefaces::FontObject,
     text: &(impl rc2k_core::strings::bytes::Bytes + ?Sized),
     x: u32,

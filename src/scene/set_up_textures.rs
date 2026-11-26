@@ -7,7 +7,7 @@
 
 use crate::errors::Refused;
 use crate::race::owner_shared::RaceShared;
-use crate::scene::build_texture_catalogue::build_texture_catalogue_in_game;
+use crate::scene::build_texture_catalogue::build_texture_catalogue_logged;
 
 // ---- game data ----
 
@@ -23,7 +23,7 @@ pub fn set_up_textures(
 ) -> Result<(), Refused> {
     let drawing = &scene.drawing;
     crate::logfile::load_times::mark("build_texture_catalogue");
-    build_texture_catalogue_in_game(shared, scene, gfx, d3d)?;
+    build_texture_catalogue_logged(shared, scene, gfx, d3d)?;
     drawing.scene.borrow_mut().mirror_picture = 0;
     crate::logfile::load_times::mark("allocate_textures_for");
     let (_, system) = crate::d3d::device::allocate_textures_for(0, 1, 3, 4, 0, gfx, d3d);

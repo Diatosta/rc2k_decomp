@@ -24,7 +24,7 @@
 
 use crate::errors::{BadInput, Refused};
 use crate::scene::cached_reflection_coordinates::cached_reflection_coordinates;
-use crate::scene::draw_clipped_polygon::draw_clipped_polygon_in_game;
+use crate::scene::draw_clipped_polygon::draw_clipped_polygon_with_steps;
 use crate::scene::draw_object_polygon::{self, draw_object_polygon};
 use crate::scene::draw_polygon::{Game, Outside};
 use crate::scene::project_polygon::project_polygon;
@@ -187,7 +187,7 @@ pub fn draw_object_face(
 }
 
 /// The function with its parts, drawing for real.
-pub fn draw_object_face_in_game(
+pub fn draw_object_face_with_steps(
     ctx: &crate::race::view_scratch::DrawCtx<'_>,
     face: usize,
 ) -> Result<(), Refused> {
@@ -200,7 +200,7 @@ pub fn draw_object_face_in_game(
                 draw_object_polygon::Step::Project => {
                     project_polygon(ctx.part, &ctx.view.polygon, ctx.reads, ctx.view)
                 }
-                draw_object_polygon::Step::Draw => draw_clipped_polygon_in_game(ctx),
+                draw_object_polygon::Step::Draw => draw_clipped_polygon_with_steps(ctx),
             },
         ),
         Step::DepthTestOff => {

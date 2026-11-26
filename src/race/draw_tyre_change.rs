@@ -88,7 +88,7 @@ fn text(
     y: u32,
     gfx: &'static crate::gfx::owner::Gfx,
 ) -> Result<(), Refused> {
-    { crate::race::name_plates::draw_text_in_game(font, text, x, y, gfx) }?;
+    { crate::race::name_plates::draw_plate_text(font, text, x, y, gfx) }?;
     Ok(())
 }
 
@@ -429,7 +429,7 @@ pub fn draw_tyre_change(
                 fill(race, 0, 0x99, 0x100, 0x19, gfx)?;
                 gfx.fonts.font_block.game_fonts[2].update(|f| f.box_width = 0xF8);
                 let name = shared.tyre_change().record_name;
-                crate::race::name_plates::draw_bytes_in_game(font(gfx), &name[..], 4, 0x99, gfx)?;
+                crate::race::name_plates::draw_plate_bytes(font(gfx), &name[..], 4, 0x99, gfx)?;
                 let mut prompt_shown = None;
                 let x = if shared.tyre_change().player == 0 {
                     set_clip(&gfx.drawing.blit.clip.right, 0x7F);

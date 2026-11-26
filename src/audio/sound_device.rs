@@ -49,7 +49,7 @@ pub fn open_listener(state: &AudioOwn, system: &System) -> Result<bool, Refused>
 }
 
 /// DirectSound opened (GUID `guid`) with the game's variables: false when it failed.
-pub(super) fn open_sound_in_game(
+pub(super) fn open_sound_with_direct_sound(
     state: &AudioOwn,
     system: &'static System,
     guid: u32,
@@ -219,5 +219,5 @@ pub fn reopen_sound(state: &AudioOwn, system: &'static System) -> Result<bool, R
         return Ok(false);
     }
     close_sound(state, system)?;
-    Ok(!open_sound_in_game(state, system, 0)?)
+    Ok(!open_sound_with_direct_sound(state, system, 0)?)
 }

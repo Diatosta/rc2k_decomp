@@ -597,7 +597,7 @@ fn raise_onto_face(
 /// (`work.next_point`), entries from 0x20, the 0x40 point records after the scene's marked unmade;
 /// `clip_shadow_to_face`; with three vertices or more each is raised onto the face, projected
 /// (`scene::project_polygon`, `scene::fog_polygon`), cut by depth (unless all or none are outside)
-/// and to the screen and drawn (`scene::draw_polygon_in_game`) in mode 5 with texture
+/// and to the screen and drawn (`scene::draw_polygon_with_steps`) in mode 5 with texture
 /// `work.texture`. Refused: what the projection and the clips refuse (after the work is set; not
 /// met with a hull's few vertices) and a hull list past 0x40.
 fn shadow_on_face(
@@ -693,7 +693,7 @@ fn shadow_on_face(
     ctx.view.polygon.scalars.borrow_mut().polygon_sides[0] = 0u32;
     ctx.view.polygon.scalars.borrow_mut().polygon_sides[1] = 1u32;
     ctx.view.face.borrow_mut().polygon_mode = 5u32;
-    crate::scene::draw_polygon::draw_polygon_in_game(
+    crate::scene::draw_polygon::draw_polygon_with_steps(
         ctx.view,
         ctx.part,
         ctx.reads,

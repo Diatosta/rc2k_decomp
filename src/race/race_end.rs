@@ -143,7 +143,7 @@ fn clear_stage_flags(sound: &crate::sound::owner::Sound) {
 
 /// Waits until the sound command queue has run out.
 pub fn wait_for_commands(o: crate::owners::Owners<'static>) {
-    crate::sound::wait_for_commands::wait_in_game(o);
+    crate::sound::wait_for_commands::wait_for_sound_commands(o);
 }
 
 /// Resets the race's sounds: waits for the sound commands, sends command 7 and waits again, holds

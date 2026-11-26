@@ -10,7 +10,7 @@ use crate::scene::point_records::{self, BYTES};
 
 /// The records are Rust's (`scene::point_records`): counted on the list, the point records set
 /// to `point_records::HELD`.
-pub fn allocate_point_records_in_game(
+pub fn allocate_point_records(
     scratch: &crate::scene::scratch_store::DrawingScratch,
     course: &Course,
 ) -> Result<(), Refused> {

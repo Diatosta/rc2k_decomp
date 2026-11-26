@@ -55,7 +55,7 @@ pub fn service_pass(menus: &Menus, entry: &Entry) -> Result<(), Refused> {
             if menus.tables.pages.read().yes_no_answer == 1 {
                 break 'all;
             }
-            crate::service::apply_repairs::apply_repairs_in_game_in(entry.owners)?;
+            crate::service::apply_repairs::apply_workshop_repairs(entry.owners)?;
             crate::menu::set_player_entry_kind::set_player_entry_kind(menus)?;
             if passes::is_out(p.get().entry) {
                 crate::menu::inspection_faults::inspection_faults(menus)?;

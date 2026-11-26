@@ -20,7 +20,7 @@ use crate::scene::assign_kind_textures::assign_kind_textures;
 use crate::scene::carousel_pictures::update;
 use crate::scene::clear_depth_buffer::clear_depth_buffer;
 use crate::scene::draw_carousel_entry::{ENTRIES, find_object_of_kind};
-use crate::scene::draw_menu_object::draw_menu_object_in_game;
+use crate::scene::draw_menu_object::draw_menu_object_with_steps;
 use crate::scene::load_slot_textures::load_slot_textures;
 use crate::scene::map_texture_places::map_texture_places;
 
@@ -111,7 +111,7 @@ pub fn run(o: crate::owners::Owners<'static>) -> Result<(), crate::errors::Refus
         &ctx.view.cars,
         &ctx.view.object,
         &menus.screens,
-        &mut || draw_menu_object_in_game(&ctx),
+        &mut || draw_menu_object_with_steps(&ctx),
         scene,
     )
 }

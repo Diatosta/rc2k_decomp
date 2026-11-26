@@ -26,7 +26,7 @@
 //! A refusal by one of its parts comes with the work half done.
 
 use crate::errors::Refused;
-use crate::scene::allocate_point_records::allocate_point_records_in_game;
+use crate::scene::allocate_point_records::allocate_point_records;
 use crate::scene::clear_slot_kinds::clear_slot_kinds;
 use crate::scene::fill_light_tables::fill_light_tables;
 use crate::scene::fill_scene_light_tables::fill_scene_light_tables;
@@ -150,7 +150,7 @@ pub fn set_up_front_end_scene_in(o: crate::owners::Owners<'static>) -> Result<()
         &mut crate::race::loading_bar_frame::LoadingBar::new(o),
     )?;
     crate::logfile::load_times::phase("front end scene: records, lights");
-    allocate_point_records_in_game(&scene.scratch, course)?;
+    allocate_point_records(&scene.scratch, course)?;
     colours(course, 0);
     fill_scene_light_tables(race, scene)?;
     set_view_matrices(

@@ -232,7 +232,7 @@ fn draw_description(
     if crate::scene::polygon::material_run_byte(ctx.reads.polygon_tables, kind, 0x1F)? != 0 {
         ctx.view.light.borrow_mut().light_kind = 1u32;
     }
-    crate::scene::draw_scene_object::draw_scene_object_in_game(
+    crate::scene::draw_scene_object::draw_scene_object_with_steps(
         ctx,
         Some(Description::Material(kind)),
     )?;

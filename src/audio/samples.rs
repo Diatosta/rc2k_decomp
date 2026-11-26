@@ -95,7 +95,7 @@ pub fn flags(table: &[u32; 4]) -> rc2k_core::audio::samples::FormatBitTable {
 }
 
 /// The game's: the work buffer and the sample file.
-pub(super) fn read_sample_in_game(state: &AudioOwn, path: &[u8]) -> Result<bool, Refused> {
+pub(super) fn read_sample_into_work(state: &AudioOwn, path: &[u8]) -> Result<bool, Refused> {
     read_sample(
         state,
         path,

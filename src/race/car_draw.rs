@@ -383,7 +383,7 @@ pub fn draw_car(ctx: &crate::race::view_scratch::DrawCtx<'_>, car: usize) -> Res
     ctx.view.cars.borrow_mut().object_number = object_number;
     car_body_matrix(ctx.reads.course(), &ctx.view.cars, &ctx.view.matrices);
     crate::race::frame_draw::start_kept_reflections(ctx.view);
-    crate::scene::draw_scene_object::draw_scene_object_in_game(
+    crate::scene::draw_scene_object::draw_scene_object_with_steps(
         ctx,
         Some(Description::Floats(
             &ctx.view.matrices,
@@ -401,7 +401,7 @@ pub fn draw_car(ctx: &crate::race::view_scratch::DrawCtx<'_>, car: usize) -> Res
             ctx.view.cars.borrow_mut().object_number = number.wrapping_add(1);
             if ctx.view.object.borrow().car_switches & bit != 0 {
                 car_part_matrix(&ctx.view.cars, &ctx.view.matrices, &matrix);
-                crate::scene::draw_scene_object::draw_scene_object_in_game(
+                crate::scene::draw_scene_object::draw_scene_object_with_steps(
                     ctx,
                     Some(Description::Floats(
                         &ctx.view.matrices,

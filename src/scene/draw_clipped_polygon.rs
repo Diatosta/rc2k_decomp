@@ -73,7 +73,7 @@ pub fn draw_clipped_polygon(
 }
 
 /// The function with its parts, drawing for real.
-pub fn draw_clipped_polygon_in_game(
+pub fn draw_clipped_polygon_with_steps(
     ctx: &crate::race::view_scratch::DrawCtx<'_>,
 ) -> Result<(), Refused> {
     // The list stays as it is from the projection to the fog: listed once for the three.

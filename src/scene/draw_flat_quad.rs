@@ -77,7 +77,7 @@ pub fn draw_flat_quad(
         poly.scalars.borrow_mut().polygon_sides[0] = 1;
         poly.scalars.borrow_mut().polygon_sides[1] = 0;
         crate::scene::depth_buffer_on::depth_buffer(part, false);
-        crate::scene::draw_polygon::draw_polygon_in_game(view, part, reads, screen)?;
+        crate::scene::draw_polygon::draw_polygon_with_steps(view, part, reads, screen)?;
         crate::scene::depth_buffer_on::depth_buffer(part, true);
     }
     poly.scalars.borrow_mut().polygon_colour = 0xFF_FFFF;

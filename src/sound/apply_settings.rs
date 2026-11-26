@@ -19,7 +19,7 @@ pub(super) fn run_step(step: Step, o: Owners<'static>) -> Result<(), crate::erro
         Step::LoadRaceSounds => {
             crate::sound::load_race_sounds::load_race_sounds(o.race, o.sound, o.audio)?;
         }
-        Step::Wait => crate::sound::wait_for_commands::wait_in_game(o),
+        Step::Wait => crate::sound::wait_for_commands::wait_for_sound_commands(o),
     }
     Ok(())
 }
