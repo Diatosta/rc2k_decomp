@@ -300,7 +300,11 @@ fn open(path: &str) -> Result<Film, String> {
                 .collect::<Option<_>>()
                 .ok_or("a frame past the end of the file")?,
             file: path.to_string(),
-            frame: std::time::Duration::from_micros(avi.frame_us.max(1) as u64),
+            // A corrupt header's time held to a second a frame: the wait for a frame does
+            // not look at the window or the keys.
+            frame: std::time::Duration::from_micros(u64::from(
+                avi.frame_us.clamp(1, MOST_FRAME_US),
+            )),
             decoder: FilmDecoder::Indeo(Box::new(indeo4::Decoder::new())),
             sound: None,
             what: format!(
@@ -418,6 +422,9 @@ fn play_film(
     gfx_reports.on.set(reports);
     ended
 }
+
+/// The longest an AVI's frame is shown, in microseconds.
+const MOST_FRAME_US: u32 = 1_000_000;
 
 /// A picture more than this many frames behind the film's clock is not converted or shown.
 const DROP_AFTER_FRAMES: u32 = 2;
