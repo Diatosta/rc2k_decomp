@@ -123,36 +123,24 @@ pub(super) fn cue_plain(
 
 /// The car's place less the listener's, as an 80-bit value.
 fn car_part(car: u32, listener: u32) -> [u8; 10] {
-    x87_1([car, listener])
+    difference_80([car, listener])
 }
 
 /// The offset plus the car's place less the listener's, as an 80-bit value.
 fn offset_part(offset: u32, car: u32, listener: u32) -> [u8; 10] {
-    x87_2([offset, car, listener])
+    sum_less_80([offset, car, listener])
 }
 
 // ---- the x87 arithmetic ----
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// `ext [o + 0] = int [v + 0] - int [v + 4]`
-fn x87_1(v: [u32; 2]) -> [u8; 10] {
-    let t0 = int(v[0] as i32);
-    let t1 = int(v[1] as i32);
-    let t2 = t0 - t1;
-    f80(t2)
+/// `ext [o + 0] = int [v + 0] - int [v + 4]`, as plain Rust over `X`.
+fn difference_80(v: [u32; 2]) -> [u8; 10] {
+    f80(int(v[0] as i32) - int(v[1] as i32))
 }
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// `ext [o + 0] = (int [v + 0] + int [v + 4]) - int [v + 8]`
-fn x87_2(v: [u32; 3]) -> [u8; 10] {
-    let t0 = int(v[0] as i32);
-    let t1 = int(v[1] as i32);
-    let t2 = t0 + t1;
-    let t3 = int(v[2] as i32);
-    let t4 = t2 - t3;
-    f80(t4)
+/// `ext [o + 0] = (int [v + 0] + int [v + 4]) - int [v + 8]`, as plain Rust over `X`.
+fn sum_less_80(v: [u32; 3]) -> [u8; 10] {
+    f80(int(v[0] as i32) + int(v[1] as i32) - int(v[2] as i32))
 }
 
 #[cfg(test)]
@@ -176,7 +164,7 @@ mod reference_vectors {
                     },
                 ],
                 ulps: 0,
-                plain: |a| a[1].set_tbyte(0, x87_1(*view(a[0], 0))),
+                plain: |a| a[1].set_tbyte(0, difference_80(*view(a[0], 0))),
             },
             Block {
                 name: "car_sounds line 119",
@@ -191,7 +179,7 @@ mod reference_vectors {
                     },
                 ],
                 ulps: 0,
-                plain: |a| a[1].set_tbyte(0, x87_2(*view(a[0], 0))),
+                plain: |a| a[1].set_tbyte(0, sum_less_80(*view(a[0], 0))),
             },
         ]
     }

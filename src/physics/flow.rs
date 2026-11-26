@@ -282,41 +282,23 @@ pub(super) fn table_lerp(x: f32, t: [u32; 4], zero: f32) -> f32 {
     if !c0(x, t[2]) {
         return x87::loaded(t[3]);
     }
-    if x87_1(t, zero) & 0x4000 != 0 {
+    if span_status(t, zero) & 0x4000 != 0 {
         return x87::loaded(t[1]);
     }
-    x87_2(x, t)
+    interpolated(x, t)
 }
 
 // ---- the x87 arithmetic ----
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// `status [s + 0] = status`
-fn x87_1(t: [u32; 4], z: f32) -> u16 {
-    let t0 = bh::ld(t[2]);
-    let t1 = bh::ld(t[0]);
-    let t2 = t0 - t1;
-    let t3 = ld(z);
-    compare(t2, t3)
+/// The status of the table's x span (x1 - x0, unrounded) compared with `zero`.
+fn span_status(table: [u32; 4], zero: f32) -> u16 {
+    compare(bh::ld(table[2]) - bh::ld(table[0]), ld(zero))
 }
 
-/// One straight x87 run as plain Rust over `X`.
-fn x87_2(x: f32, t: [u32; 4]) -> f32 {
-    let t0 = ld(x);
-    let t1 = bh::ld(t[0]);
-    let t2 = t0 - t1;
-    let t3 = bh::ld(t[2]);
-    let t4 = bh::ld(t[0]);
-    let t5 = t3 - t4;
-    let t6 = t2 / t5;
-    let t7 = bh::ld(t[3]);
-    let t8 = bh::ld(t[1]);
-    let t9 = t7 - t8;
-    let t10 = t6 * t9;
-    let t11 = bh::ld(t[1]);
-    let t12 = t10 + t11;
-    stf(t12)
+/// The table's y0 plus (x - x0) / (x1 - x0) times (y1 - y0), as plain Rust over `X`.
+fn interpolated(x: f32, table: [u32; 4]) -> f32 {
+    let [x0, y0, x1, y1] = table.map(bh::ld);
+    stf((ld(x) - x0) / (x1 - x0) * (y1 - y0) + y0)
 }
 
 #[cfg(test)]
@@ -347,7 +329,7 @@ mod reference_vectors {
                 plain: |a| {
                     a[2].set_word(
                         0,
-                        x87_1(
+                        span_status(
                             view::<[PlainFloat; 4]>(a[0], 0)
                                 .each_ref()
                                 .map(PlainFloat::bits),
@@ -374,7 +356,7 @@ mod reference_vectors {
                 ],
                 ulps: 0,
                 plain: |a| {
-                    view::<Float>(a[2], 0).set(x87_2(
+                    view::<Float>(a[2], 0).set(interpolated(
                         view::<Float>(a[0], 0).get(),
                         view::<[PlainFloat; 4]>(a[1], 0)
                             .each_ref()

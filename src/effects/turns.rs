@@ -101,15 +101,10 @@ use crate::math::x87_float as bh;
 /// `turn_pair`'s arithmetic as plain Rust on the x87 model, in the same order
 /// (`i` the two inputs, `m` the turn: the block reads its floats 0, 1, 3 and 4).
 fn turn_pair_x87(i: &[[u8; 10]; 2], m: &[f32; 9]) -> [[u8; 10]; 2] {
-    let t0 = bh::from_f80(i[1]);
-    let t1 = bh::from_f80(i[0]);
-    let t2 = t1 * bh::ld(m[4]);
-    let t3 = t0 * bh::ld(m[3]);
-    let t4 = t2 + t3;
-    let t5 = t0 * bh::ld(m[0]);
-    let t6 = t1 * bh::ld(m[1]);
-    let t7 = t5 + t6;
-    [bh::f80(t4), bh::f80(t7)]
+    let (x, y) = (bh::from_f80(i[0]), bh::from_f80(i[1]));
+    let first = x * bh::ld(m[4]) + y * bh::ld(m[3]);
+    let second = y * bh::ld(m[0]) + x * bh::ld(m[1]);
+    [bh::f80(first), bh::f80(second)]
 }
 
 /// `scaled_ints`'s arithmetic as plain Rust on the x87 model, in the same order
@@ -119,20 +114,15 @@ fn scaled_ints_x87(
     k0: impl crate::math::x87::Flt,
     k1: impl crate::math::x87::Flt,
 ) -> (i32, i32) {
-    let t0 = bh::from_f80(i[1]);
-    let t1 = bh::from_f80(i[0]);
-    let t2 = t1 * bh::ld(k0.value());
-    let v0 = bh::to_int(t2);
-    let t3 = t0 * bh::ld(k1.value());
-    let v1 = bh::to_int(t3);
-    (v0, v1)
+    let (x, y) = (bh::from_f80(i[0]), bh::from_f80(i[1]));
+    let first = bh::to_int(x * bh::ld(k0.value()));
+    let second = bh::to_int(y * bh::ld(k1.value()));
+    (first, second)
 }
 
 /// `int_over_80`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn int_over_80_x87(v: i32, k: impl crate::math::x87::Flt) -> [u8; 10] {
-    let t0 = bh::int(v);
-    let t1 = t0 / bh::ld(k.value());
-    bh::f80(t1)
+    bh::f80(bh::int(v) / bh::ld(k.value()))
 }
 
 #[cfg(test)]

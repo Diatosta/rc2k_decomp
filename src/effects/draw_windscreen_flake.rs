@@ -10,6 +10,7 @@
 //! The x87 runs are plain Rust on the x87 model (`math::x87_float`).
 
 use crate::effects::tuning_store::MarksKindFloats;
+use crate::effects::turn_point::{corner_in_frame, project_into_vertices};
 use crate::effects::windscreen_flakes_store::WindscreenFlakes;
 
 const FAR_ENOUGH: f32 = 4096.0;
@@ -72,153 +73,54 @@ pub(super) fn draw_windscreen_flake(
 use crate::effects::windscreen_flakes_store::{WindscreenFlakeItem, WindscreenFlakeTables};
 use crate::math::x87_float as bh;
 
-/// `shifted_places`'s arithmetic as plain Rust on the x87 model, in the same order.
+/// `shifted_places`'s arithmetic as plain Rust on the x87 model, in the same order: the item's
+/// texture shift added to each of the four vertices' places.
 fn shifted_places_x87(
     buffer: &crate::d3d::vertices_store::PolygonVertices,
     item: &WindscreenFlakeItem,
 ) {
-    let t0 = bh::ld(item.texture_u);
-    let t1 = t0 + bh::ld(buffer.read()[0].u.to_bits());
-    buffer.write()[0].u = f32::from_bits(bh::st(t1));
-    let t2 = bh::ld(item.texture_u);
-    let t3 = t2 + bh::ld(buffer.read()[1].u.to_bits());
-    buffer.write()[1].u = f32::from_bits(bh::st(t3));
-    let t4 = bh::ld(item.texture_u);
-    let t5 = t4 + bh::ld(buffer.read()[2].u.to_bits());
-    buffer.write()[2].u = f32::from_bits(bh::st(t5));
-    let t6 = bh::ld(item.texture_u);
-    let t7 = t6 + bh::ld(buffer.read()[3].u.to_bits());
-    buffer.write()[3].u = f32::from_bits(bh::st(t7));
-    let t8 = bh::ld(item.texture_v);
-    let t9 = t8 + bh::ld(buffer.read()[0].v.to_bits());
-    buffer.write()[0].v = f32::from_bits(bh::st(t9));
-    let t10 = bh::ld(item.texture_v);
-    let t11 = t10 + bh::ld(buffer.read()[1].v.to_bits());
-    buffer.write()[1].v = f32::from_bits(bh::st(t11));
-    let t12 = bh::ld(item.texture_v);
-    let t13 = t12 + bh::ld(buffer.read()[2].v.to_bits());
-    buffer.write()[2].v = f32::from_bits(bh::st(t13));
-    let t14 = bh::ld(item.texture_v);
-    let t15 = t14 + bh::ld(buffer.read()[3].v.to_bits());
-    buffer.write()[3].v = f32::from_bits(bh::st(t15));
+    let mut vertices = buffer.write();
+    for vertex in vertices.iter_mut().take(4) {
+        vertex.u = bh::stf(bh::ld(item.texture_u) + bh::ld(vertex.u));
+    }
+    for vertex in vertices.iter_mut().take(4) {
+        vertex.v = bh::stf(bh::ld(item.texture_v) + bh::ld(vertex.v));
+    }
 }
 
-/// `corners`'s arithmetic as plain Rust on the x87 model, in the same order.
+/// `corners`'s arithmetic as plain Rust on the x87 model, in the same order: the first corner
+/// from the place along the axes less the half axes, the others from it by the scaled axes (each
+/// step kept at full width, not stored between).
 fn corners_x87(v: &[[u8; 10]; 2], sq: &mut WindscreenFlakeTables) {
-    let t0 = bh::from_f80(v[1]);
-    let t1 = bh::from_f80(v[0]);
-    let t2 = t1 * bh::ld(sq.lengths[1]);
-    let t3 = t0 * bh::ld(sq.lengths[0]);
-    let t4 = t3 * bh::ld(sq.axes[0][0]);
-    let t5 = t2 * bh::ld(sq.axes[1][0]);
-    let t6 = t4 + t5;
-    let t7 = t6 + bh::ld(sq.place[0]);
-    sq.corners[0][0] = f32::from_bits(bh::st(t7));
-    let t8 = t3 * bh::ld(sq.axes[0][1]);
-    let t9 = t2 * bh::ld(sq.axes[1][1]);
-    let t10 = t8 + t9;
-    let t11 = t10 + bh::ld(sq.place[1]);
-    sq.corners[0][1] = f32::from_bits(bh::st(t11));
-    let t12 = t2 * bh::ld(sq.axes[1][2]);
-    let t13 = t3 * bh::ld(sq.axes[0][2]);
-    let t14 = t12 + t13;
-    let t15 = t14 + bh::ld(sq.place[2]);
-    sq.corners[0][2] = f32::from_bits(bh::st(t15));
-    let t16 = bh::ld(sq.corners[0][0]);
-    let t17 = t16 - bh::ld(sq.half_axes[0][0]);
-    let t18 = t17 - bh::ld(sq.half_axes[1][0]);
-    sq.corners[0][0] = f32::from_bits(bh::st(t18));
-    let t19 = t18 + bh::ld(sq.scaled_by_radius[1][0]);
-    sq.corners[1][0] = f32::from_bits(bh::st(t19));
-    let t20 = t19 + bh::ld(sq.scaled_by_radius[0][0]);
-    sq.corners[2][0] = f32::from_bits(bh::st(t20));
-    let t21 = t20 - bh::ld(sq.scaled_by_radius[1][0]);
-    sq.corners[3][0] = f32::from_bits(bh::st(t21));
-    let t22 = bh::ld(sq.corners[0][1]);
-    let t23 = t22 - bh::ld(sq.half_axes[0][1]);
-    let t24 = t23 - bh::ld(sq.half_axes[1][1]);
-    sq.corners[0][1] = f32::from_bits(bh::st(t24));
-    let t25 = t24 + bh::ld(sq.scaled_by_radius[1][1]);
-    sq.corners[1][1] = f32::from_bits(bh::st(t25));
-    let t26 = t25 + bh::ld(sq.scaled_by_radius[0][1]);
-    sq.corners[2][1] = f32::from_bits(bh::st(t26));
-    let t27 = t26 - bh::ld(sq.scaled_by_radius[1][1]);
-    sq.corners[3][1] = f32::from_bits(bh::st(t27));
-    let t28 = bh::ld(sq.corners[0][2]);
-    let t29 = t28 - bh::ld(sq.half_axes[0][2]);
-    let t30 = t29 - bh::ld(sq.half_axes[1][2]);
-    sq.corners[0][2] = f32::from_bits(bh::st(t30));
-    let t31 = t30 + bh::ld(sq.scaled_by_radius[1][2]);
-    sq.corners[1][2] = f32::from_bits(bh::st(t31));
-    let t32 = t31 + bh::ld(sq.scaled_by_radius[0][2]);
-    sq.corners[2][2] = f32::from_bits(bh::st(t32));
-    let t33 = t32 - bh::ld(sq.scaled_by_radius[1][2]);
-    sq.corners[3][2] = f32::from_bits(bh::st(t33));
+    sq.corners[0] = corner_in_frame(sq, bh::from_f80(v[1]), bh::from_f80(v[0]));
+    for k in 0..3 {
+        let first =
+            bh::ld(sq.corners[0][k]) - bh::ld(sq.half_axes[0][k]) - bh::ld(sq.half_axes[1][k]);
+        sq.corners[0][k] = bh::stf(first);
+        let second = first + bh::ld(sq.scaled_by_radius[1][k]);
+        sq.corners[1][k] = bh::stf(second);
+        let third = second + bh::ld(sq.scaled_by_radius[0][k]);
+        sq.corners[2][k] = bh::stf(third);
+        sq.corners[3][k] = bh::stf(third - bh::ld(sq.scaled_by_radius[1][k]));
+    }
 }
 
-/// `projected`'s arithmetic as plain Rust on the x87 model, in the same order.
+/// `projected`'s arithmetic as plain Rust on the x87 model, in the same order: each corner's
+/// place on the screen and its depth (plus the kind float, times the inverse scale) into the four
+/// vertices.
 fn projected_x87(
     front: &crate::scene::polygon_work_store::PolygonWork,
     buffer: &crate::d3d::vertices_store::PolygonVertices,
     k: &MarksKindFloats,
     sq: &mut WindscreenFlakeTables,
 ) {
-    let t0 = crate::math::x87_float::ld(front.window.borrow().view_scale);
-    let t1 = t0 / bh::ld(sq.corners[3][2]);
-    let t2 = crate::math::x87_float::ld(front.window.borrow().view_scale);
-    let t3 = t2 / bh::ld(sq.corners[2][2]);
-    let t4 = crate::math::x87_float::ld(front.window.borrow().view_scale);
-    let t5 = t4 / bh::ld(sq.corners[1][2]);
-    let t6 = crate::math::x87_float::ld(front.window.borrow().view_scale);
-    let t7 = t6 / bh::ld(sq.corners[0][2]);
-    let t8 = bh::ld(sq.corners[0][1]);
-    let t9 = t8 * t7;
-    let t10 = t7 * bh::ld(sq.corners[0][0]);
-    let t11 = -t9;
-    let t12 = t11 + crate::math::x87_float::ld(front.window.borrow().view_centre[1]);
-    buffer.write()[0].y = f32::from_bits(bh::st(t12));
-    let t13 = t10 + crate::math::x87_float::ld(front.window.borrow().view_centre[0]);
-    buffer.write()[0].x = f32::from_bits(bh::st(t13));
-    let t14 = bh::ld(sq.corners[1][1]);
-    let t15 = t14 * t5;
-    let t16 = t5 * bh::ld(sq.corners[1][0]);
-    let t17 = -t15;
-    let t18 = t17 + crate::math::x87_float::ld(front.window.borrow().view_centre[1]);
-    buffer.write()[1].y = f32::from_bits(bh::st(t18));
-    let t19 = t16 + crate::math::x87_float::ld(front.window.borrow().view_centre[0]);
-    buffer.write()[1].x = f32::from_bits(bh::st(t19));
-    let t20 = bh::ld(sq.corners[2][1]);
-    let t21 = t20 * t3;
-    let t22 = t3 * bh::ld(sq.corners[2][0]);
-    let t23 = -t21;
-    let t24 = t23 + crate::math::x87_float::ld(front.window.borrow().view_centre[1]);
-    buffer.write()[2].y = f32::from_bits(bh::st(t24));
-    let t25 = t22 + crate::math::x87_float::ld(front.window.borrow().view_centre[0]);
-    buffer.write()[2].x = f32::from_bits(bh::st(t25));
-    let t26 = bh::ld(sq.corners[3][1]);
-    let t27 = t26 * t1;
-    let t28 = t1 * bh::ld(sq.corners[3][0]);
-    let t29 = -t27;
-    let t30 = t29 + crate::math::x87_float::ld(front.window.borrow().view_centre[1]);
-    buffer.write()[3].y = f32::from_bits(bh::st(t30));
-    let t31 = t28 + crate::math::x87_float::ld(front.window.borrow().view_centre[0]);
-    buffer.write()[3].x = f32::from_bits(bh::st(t31));
-    let t32 = bh::ld(sq.corners[0][2]);
-    let t33 = t32 + bh::ld(k.kind_float);
-    let t34 = t33 * bh::ld(sq.inverse);
-    let t35 = bh::ld(sq.corners[1][2]);
-    let t36 = t35 + bh::ld(k.kind_float);
-    let t37 = t36 * bh::ld(sq.inverse);
-    let t38 = bh::ld(sq.corners[2][2]);
-    let t39 = t38 + bh::ld(k.kind_float);
-    let t40 = t39 * bh::ld(sq.inverse);
-    let t41 = bh::ld(sq.corners[3][2]);
-    let t42 = t41 + bh::ld(k.kind_float);
-    let t43 = t42 * bh::ld(sq.inverse);
-    buffer.write()[3].z = f32::from_bits(bh::st(t43));
-    buffer.write()[2].z = f32::from_bits(bh::st(t40));
-    buffer.write()[1].z = f32::from_bits(bh::st(t37));
-    buffer.write()[0].z = f32::from_bits(bh::st(t34));
+    let (kind_float, inverse) = (bh::ld(k.kind_float), bh::ld(sq.inverse));
+    project_into_vertices(
+        &front.window.borrow(),
+        &sq.corners,
+        &mut *buffer.write(),
+        |depth| (depth + kind_float) * inverse,
+    );
 }
 
 #[cfg(test)]

@@ -202,8 +202,7 @@ impl X {
     /// The length of the vector `v`: the root of the first square plus the sum of the other two,
     /// the squares kept unrounded.
     pub(crate) fn length_of(v: [X; 3]) -> X {
-        let [x, y, z] = v;
-        (x * x + (y * y + z * z)).sqrt()
+        dot3(v, v).sqrt()
     }
 
     /// `self` moved toward `to` by `weight`: `self + (to - self) * weight`.
@@ -725,3 +724,12 @@ pub(crate) use at_rounding;
 
 #[cfg(test)]
 mod tests;
+
+/// The dot product of two vectors held in registers: the first parts' product plus the sum of
+/// the second parts' and the third parts' (each product and sum rounded as the registers round).
+pub(crate) fn dot3<Reg: Copy + Add<Output = Reg> + Mul<Output = Reg>>(
+    a: [Reg; 3],
+    b: [Reg; 3],
+) -> Reg {
+    a[0] * b[0] + (a[1] * b[1] + a[2] * b[2])
+}

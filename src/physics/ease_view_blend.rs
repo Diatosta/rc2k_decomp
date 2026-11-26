@@ -19,51 +19,34 @@ pub fn ease_view_blend(c: &CameraInputs<'_>, car: &mut Car) -> Result<(), crate:
     }
     share_done(c.shared, car, &view_record);
     if (view_record.blend as i32) < 0 {
-        x87_1(c.shared);
+        flip_share(c.shared);
     }
-    x87_2(c, car);
+    ease_camera(c, car);
     Ok(())
 }
 
 // ---- the x87 arithmetic ----
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// `[view_share] = 1 - [view_share]`
-fn x87_1(shared: &RaceShared) {
-    let t0 = X(1.0);
-    let t1 = shared.tables().view_share.ld();
-    let t2 = t0 - t1;
-    shared.tables_mut().view_share.st(t2);
+/// `[view_share] = 1 - [view_share]` as plain Rust over `X`.
+fn flip_share(shared: &RaceShared) {
+    let share = shared.tables().view_share.ld();
+    shared.tables_mut().view_share.st(X(1.0) - share);
 }
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
+/// The camera's zoom and depth offset eased by the share done, as plain Rust over `X`, on the
+/// variables named below (`[name]`: a float; `int [..]`: a whole number):
 /// `[camera_zoom] = (([view_shift_b] - [view_shift_a]) * [view_share]) + [view_shift_a]`
 /// `int [camera_offset_z] = -(((([view_shift_d] - [view_shift_c]) * [view_share]) + [view_shift_c])
 ///  * [k65536])`
-fn x87_2(c: &CameraInputs<'_>, car: &mut Car) {
+fn ease_camera(c: &CameraInputs<'_>, car: &mut Car) {
     let camera = c.camera.borrow();
-    let t0 = ld(camera.view_shift_b);
-    let t1 = ld(camera.view_shift_a);
-    let t2 = t0 - t1;
-    let t3 = c.shared.tables().view_share.ld();
-    let t4 = t2 * t3;
-    let t5 = ld(camera.view_shift_a);
-    let t6 = t4 + t5;
-    car.camera_zoom.st(t6);
-    let t7 = ld(camera.view_shift_d);
-    let t8 = ld(camera.view_shift_c);
-    let t9 = t7 - t8;
-    let t10 = c.shared.tables().view_share.ld();
-    let t11 = t9 * t10;
-    let t12 = ld(camera.view_shift_c);
-    let t13 = t11 + t12;
-    let t14 = c.numbers.k65536.ld();
-    let t15 = t13 * t14;
-    let t16 = -t15;
+    let share =
+        |from: f32, to: f32| (ld(to) - ld(from)) * c.shared.tables().view_share.ld() + ld(from);
+    car.camera_zoom
+        .st(share(camera.view_shift_a, camera.view_shift_b));
+    let offset = -(share(camera.view_shift_c, camera.view_shift_d) * c.numbers.k65536.ld());
     drop(camera);
-    c.camera.borrow_mut().camera_offset_z = to_int(t16) as u32;
+    c.camera.borrow_mut().camera_offset_z = to_int(offset) as u32;
 }
 
 #[cfg(test)]
@@ -81,7 +64,7 @@ mod reference_vectors {
                     writes: &[(0x205260, Out::F)],
                 }],
                 ulps: 0,
-                plain: |_| x87_1(&race().shared),
+                plain: |_| flip_share(&race().shared),
             },
             Block {
                 name: "ease_view_blend line 34",
@@ -103,7 +86,7 @@ mod reference_vectors {
                         crate::test_support::own::race(),
                     )
                     .camera();
-                    x87_2(
+                    ease_camera(
                         &CameraInputs {
                             numbers: &numbers,
                             ..inputs

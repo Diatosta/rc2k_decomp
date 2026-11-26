@@ -26,13 +26,13 @@ pub fn camera_height_bias(
     if view_record.height_bias == 0 {
         return Ok(());
     }
-    x87_1(&view_records.borrow(), &scratch);
+    distance_share(&view_records.borrow(), &scratch);
     hold_low_bits(&scratch, ZERO);
     hold_high(&scratch, &numbers.one);
     if (view_record.height_bias as i32) < 0 {
-        x87_2(&scratch);
+        share_left(&scratch);
     }
-    x87_3(numbers, &view_records.borrow(), &scratch);
+    bias_in_units(numbers, &view_records.borrow(), &scratch);
     let bias = scratch.get();
     view_records.borrow_mut().view_vars.camera_height_bias = bias;
     car.camera_position
@@ -42,36 +42,23 @@ pub fn camera_height_bias(
 
 // ---- the x87 arithmetic ----
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// `[scratch] = [camera_distance] / [camera_bias_limit]`
-fn x87_1(view_records: &ViewAndRecords, scratch: &Cell<u32>) {
-    let t0 = ld(view_records.view_vars.camera_distance);
-    let t1 = ld(view_records.view_vars.camera_bias_limit);
-    let t2 = t0 / t1;
-    scratch.st(t2);
+/// `[scratch] = [camera_distance] / [camera_bias_limit]`, as plain Rust over `X`.
+fn distance_share(view_records: &ViewAndRecords, scratch: &Cell<u32>) {
+    scratch
+        .st(ld(view_records.view_vars.camera_distance)
+            / ld(view_records.view_vars.camera_bias_limit));
 }
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// `[scratch] = 1 - [scratch]`
-fn x87_2(scratch: &Cell<u32>) {
-    let t0 = X(1.0);
-    let t1 = scratch.ld();
-    let t2 = t0 - t1;
-    scratch.st(t2);
+/// `[scratch] = 1 - [scratch]`, as plain Rust over `X`.
+fn share_left(scratch: &Cell<u32>) {
+    scratch.st(X(1.0) - scratch.ld());
 }
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// `int [scratch] = ([scratch] * [k65536]) * [camera_bias_scale]`
-fn x87_3(numbers: &Numbers, view_and_records: &ViewAndRecords, scratch: &Cell<u32>) {
-    let t0 = scratch.ld();
-    let t1 = numbers.k65536.ld();
-    let t2 = t0 * t1;
-    let t3 = ld(view_and_records.view_vars.camera_bias_scale);
-    let t4 = t2 * t3;
-    scratch.set(to_int(t4) as u32);
+/// `int [scratch] = ([scratch] * [k65536]) * [camera_bias_scale]`, as plain Rust over `X`.
+fn bias_in_units(numbers: &Numbers, view_and_records: &ViewAndRecords, scratch: &Cell<u32>) {
+    let bias =
+        scratch.ld() * numbers.k65536.ld() * ld(view_and_records.view_vars.camera_bias_scale);
+    scratch.set(to_int(bias) as u32);
 }
 
 #[cfg(test)]
@@ -89,7 +76,7 @@ mod reference_vectors {
                 }],
                 ulps: 0,
                 plain: |_| {
-                    x87_1(
+                    distance_share(
                         &crate::test_support::own::race()
                             .frame
                             .view_and_records
@@ -106,7 +93,7 @@ mod reference_vectors {
                 }],
                 ulps: 0,
                 plain: |_| {
-                    x87_2(&crate::test_support::own::scene().scratch_cell());
+                    share_left(&crate::test_support::own::scene().scratch_cell());
                 },
             },
             Block {
@@ -117,7 +104,7 @@ mod reference_vectors {
                 }],
                 ulps: 0,
                 plain: |_| {
-                    x87_3(
+                    bias_in_units(
                         &crate::test_support::race_places::numbers(),
                         &crate::test_support::own::race()
                             .frame

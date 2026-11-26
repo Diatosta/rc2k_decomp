@@ -16,6 +16,7 @@
 
 use crate::effects::kind_store::QuadWork;
 use crate::effects::plain::ldi_word;
+use crate::effects::turn_point::{corner_in_frame, project_corners};
 use crate::effects::windscreen_drop_vars_store::WindscreenDrops;
 use crate::effects::windscreen_flakes_store::WindscreenFlakes;
 use crate::errors::{BadInput, Refused};
@@ -196,6 +197,11 @@ pub fn draw_plane(
 use crate::effects::windscreen_flakes_store::{WindscreenFlakeTables, WindscreenFlakeTiming};
 use crate::math::x87_float as bh;
 
+/// `minuend` less `subtrahend`, a whole number a part, as floats.
+fn differences(minuend: [u32; 3], subtrahend: [u32; 3]) -> [f32; 3] {
+    std::array::from_fn(|k| bh::stf(ldi_word(minuend[k]) - ldi_word(subtrahend[k])))
+}
+
 /// `plane_axes`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn plane_axes_x87(
     m: &EffectsSettings,
@@ -203,166 +209,48 @@ fn plane_axes_x87(
     sq: &mut WindscreenFlakeTables,
     pt: &PlaneTuning,
 ) {
-    let t0 = ldi_word(m.windscreen_flakes_rate_factor);
-    let t1 = t0 * bh::ld(pt.rate_k);
-    sti.rate = f32::from_bits(bh::st(t1));
-    let t2 = ldi_word(m.light_point_b_negated[0]);
-    let t3 = ldi_word(m.light_point_b_negated[1]);
-    let t4 = ldi_word(m.light_point_b_negated[2]);
-    sq.place[2] = f32::from_bits(bh::st(t4));
-    sq.place[1] = f32::from_bits(bh::st(t3));
-    sq.place[0] = f32::from_bits(bh::st(t2));
-    let t5 = ldi_word(m.light_point_b[0]);
-    let t6 = t5 - ldi_word(m.light_point_b_negated[0]);
-    sq.axes[0][0] = f32::from_bits(bh::st(t6));
-    let t7 = ldi_word(m.light_point_b[1]);
-    let t8 = t7 - ldi_word(m.light_point_b_negated[1]);
-    sq.axes[0][1] = f32::from_bits(bh::st(t8));
-    let t9 = ldi_word(m.light_point_b[2]);
-    let t10 = t9 - ldi_word(m.light_point_b_negated[2]);
-    sq.axes[0][2] = f32::from_bits(bh::st(t10));
-    let t11 = bh::ld(sq.axes[0][0]);
-    let t12 = t11 * t11;
-    let t13 = bh::ld(sq.axes[0][1]);
-    let t14 = t13 * t13;
-    let t15 = bh::ld(sq.axes[0][2]);
-    let t16 = t15 * t15;
-    let t17 = t14 + t16;
-    let t18 = t12 + t17;
-    let t19 = t18.sqrt();
-    let t20 = t19 / bh::ld(pt.shares[0]);
-    sq.lengths[0] = f32::from_bits(bh::st(t20));
+    sti.rate = bh::stf(ldi_word(m.windscreen_flakes_rate_factor) * bh::ld(pt.rate_k));
+    sq.place = m.light_point_b_negated.map(|part| bh::stf(ldi_word(part)));
+    sq.axes[0] = differences(m.light_point_b, m.light_point_b_negated);
+    let length = bh::X::length_of(sq.axes[0].map(bh::ld));
+    sq.lengths[0] = bh::stf(length / bh::ld(pt.shares[0]));
 }
 
 /// `plane_up`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn plane_up_x87(m: &EffectsSettings, sq: &mut WindscreenFlakeTables, pt: &PlaneTuning) {
-    let t0 = ldi_word(m.light_point_a_negated[0]);
-    let t1 = t0 - ldi_word(m.light_point_b_negated[0]);
-    sq.axes[1][0] = f32::from_bits(bh::st(t1));
-    let t2 = ldi_word(m.light_point_a_negated[1]);
-    let t3 = t2 - ldi_word(m.light_point_b_negated[1]);
-    sq.axes[1][1] = f32::from_bits(bh::st(t3));
-    let t4 = ldi_word(m.light_point_a_negated[2]);
-    let t5 = t4 - ldi_word(m.light_point_b_negated[2]);
-    sq.axes[1][2] = f32::from_bits(bh::st(t5));
-    let t6 = bh::ld(sq.axes[1][0]);
-    let t7 = t6 * t6;
-    let t8 = bh::ld(sq.axes[1][1]);
-    let t9 = t8 * t8;
-    let t10 = bh::ld(sq.axes[1][2]);
-    let t11 = t10 * t10;
-    let t12 = t9 + t11;
-    let t13 = t7 + t12;
-    let t14 = t13.sqrt();
-    let t15 = t14 / bh::ld(pt.shares[1]);
-    sq.lengths[1] = f32::from_bits(bh::st(t15));
+    sq.axes[1] = differences(m.light_point_a_negated, m.light_point_b_negated);
+    let length = bh::X::length_of(sq.axes[1].map(bh::ld));
+    sq.lengths[1] = bh::stf(length / bh::ld(pt.shares[1]));
 }
 
 /// `plane_place`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn plane_place_x87(drops: &WindscreenDrops, m: &EffectsSettings) {
-    let t0 = ldi_word(m.light_point_b_negated[0]);
-    drops.hex.borrow_mut().place[0] = bh::stf(t0);
-    let t1 = ldi_word(m.light_point_b_negated[1]);
-    drops.hex.borrow_mut().place[1] = bh::stf(t1);
-    let t2 = ldi_word(m.light_point_b_negated[2]);
-    drops.hex.borrow_mut().place[2] = bh::stf(t2);
+    drops.hex.borrow_mut().place = m.light_point_b_negated.map(|part| bh::stf(ldi_word(part)));
 }
 
 /// `plane_facing`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn plane_facing_x87(drops: &WindscreenDrops, sq: &mut WindscreenFlakeTables) {
-    let t0 = bh::ld(drops.hex.borrow().place[0]);
-    let t1 = t0 * bh::ld(sq.axes[2][0]);
-    let t2 = bh::ld(drops.hex.borrow().place[1]);
-    let t3 = t2 * bh::ld(sq.axes[2][1]);
-    let t4 = bh::ld(drops.hex.borrow().place[2]);
-    let t5 = t4 * bh::ld(sq.axes[2][2]);
-    let t6 = t3 + t5;
-    let t7 = t1 + t6;
-    drops.state.borrow_mut().facing = f32::from_bits(bh::st(t7));
+    let place = drops.hex.borrow().place;
+    drops.state.borrow_mut().facing = bh::stf(bh::dot3(place.map(bh::ld), sq.axes[2].map(bh::ld)));
 }
 
-/// `plane_corners`'s arithmetic as plain Rust on the x87 model, in the same order.
+/// `plane_corners`'s arithmetic as plain Rust on the x87 model, in the same order: the corner
+/// at the plane's origin (no steps along either axis), then the other three from it by the
+/// scaled axes (each step kept at full width, not stored between).
 fn plane_corners_x87(sq: &mut WindscreenFlakeTables, q: &mut QuadWork) {
-    let t0 = bh::X(0.0);
-    let t1 = bh::X(0.0);
-    let t2 = t1 * bh::ld(sq.lengths[1]);
-    let t3 = t0 * bh::ld(sq.lengths[0]);
-    let t4 = t3 * bh::ld(sq.axes[0][0]);
-    let t5 = t2 * bh::ld(sq.axes[1][0]);
-    let t6 = t4 + t5;
-    let t7 = t6 + bh::ld(sq.place[0]);
-    q.corners[3][0] = bh::stf(t7);
-    let t8 = t3 * bh::ld(sq.axes[0][1]);
-    let t9 = t2 * bh::ld(sq.axes[1][1]);
-    let t10 = t8 + t9;
-    let t11 = t10 + bh::ld(sq.place[1]);
-    q.corners[3][1] = bh::stf(t11);
-    let t12 = t2 * bh::ld(sq.axes[1][2]);
-    let t13 = t3 * bh::ld(sq.axes[0][2]);
-    let t14 = t12 + t13;
-    let t15 = t14 + bh::ld(sq.place[2]);
-    q.corners[3][2] = bh::stf(t15);
-    let t16 = bh::ld(q.corners[3][0]);
-    let t17 = t16 + bh::ld(sq.scaled_axes[1][0]);
-    q.corners[0][0] = bh::stf(t17);
-    let t18 = t17 + bh::ld(sq.scaled_axes[0][0]);
-    q.corners[1][0] = bh::stf(t18);
-    let t19 = t18 - bh::ld(sq.scaled_axes[1][0]);
-    q.corners[2][0] = bh::stf(t19);
-    let t20 = bh::ld(q.corners[3][1]);
-    let t21 = t20 + bh::ld(sq.scaled_axes[1][1]);
-    q.corners[0][1] = bh::stf(t21);
-    let t22 = t21 + bh::ld(sq.scaled_axes[0][1]);
-    q.corners[1][1] = bh::stf(t22);
-    let t23 = t22 - bh::ld(sq.scaled_axes[1][1]);
-    q.corners[2][1] = bh::stf(t23);
-    let t24 = bh::ld(q.corners[3][2]);
-    let t25 = t24 + bh::ld(sq.scaled_axes[1][2]);
-    q.corners[0][2] = bh::stf(t25);
-    let t26 = t25 + bh::ld(sq.scaled_axes[0][2]);
-    q.corners[1][2] = bh::stf(t26);
-    let t27 = t26 - bh::ld(sq.scaled_axes[1][2]);
-    q.corners[2][2] = bh::stf(t27);
+    q.corners[3] = corner_in_frame(sq, bh::X(0.0), bh::X(0.0));
+    for k in 0..3 {
+        let first = bh::ld(q.corners[3][k]) + bh::ld(sq.scaled_axes[1][k]);
+        q.corners[0][k] = bh::stf(first);
+        let second = first + bh::ld(sq.scaled_axes[0][k]);
+        q.corners[1][k] = bh::stf(second);
+        q.corners[2][k] = bh::stf(second - bh::ld(sq.scaled_axes[1][k]));
+    }
 }
 
 /// `plane_projected`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn plane_projected_x87(front: &crate::scene::polygon_work_store::PolygonWork, q: &mut QuadWork) {
-    let t0 = crate::math::x87_float::ld(front.window.borrow().view_scale);
-    let t1 = t0 / bh::ld(q.corners[0][2]);
-    let t2 = t1 * bh::ld(q.corners[0][0]);
-    let t3 = t2 + crate::math::x87_float::ld(front.window.borrow().view_centre[0]);
-    q.corners[0][0] = bh::stf(t3);
-    let t4 = t1 * bh::ld(q.corners[0][1]);
-    let t5 = -t4;
-    let t6 = t5 + crate::math::x87_float::ld(front.window.borrow().view_centre[1]);
-    q.corners[0][1] = bh::stf(t6);
-    let t7 = crate::math::x87_float::ld(front.window.borrow().view_scale);
-    let t8 = t7 / bh::ld(q.corners[1][2]);
-    let t9 = t8 * bh::ld(q.corners[1][0]);
-    let t10 = t9 + crate::math::x87_float::ld(front.window.borrow().view_centre[0]);
-    q.corners[1][0] = bh::stf(t10);
-    let t11 = t8 * bh::ld(q.corners[1][1]);
-    let t12 = -t11;
-    let t13 = t12 + crate::math::x87_float::ld(front.window.borrow().view_centre[1]);
-    q.corners[1][1] = bh::stf(t13);
-    let t14 = crate::math::x87_float::ld(front.window.borrow().view_scale);
-    let t15 = t14 / bh::ld(q.corners[2][2]);
-    let t16 = t15 * bh::ld(q.corners[2][0]);
-    let t17 = t16 + crate::math::x87_float::ld(front.window.borrow().view_centre[0]);
-    q.corners[2][0] = bh::stf(t17);
-    let t18 = t15 * bh::ld(q.corners[2][1]);
-    let t19 = -t18;
-    let t20 = t19 + crate::math::x87_float::ld(front.window.borrow().view_centre[1]);
-    q.corners[2][1] = bh::stf(t20);
-    let t21 = crate::math::x87_float::ld(front.window.borrow().view_scale);
-    let t22 = t21 / bh::ld(q.corners[3][2]);
-    let t23 = t22 * bh::ld(q.corners[3][0]);
-    let t24 = t23 + crate::math::x87_float::ld(front.window.borrow().view_centre[0]);
-    q.corners[3][0] = bh::stf(t24);
-    let t25 = t22 * bh::ld(q.corners[3][1]);
-    let t26 = -t25;
-    let t27 = t26 + crate::math::x87_float::ld(front.window.borrow().view_centre[1]);
-    q.corners[3][1] = bh::stf(t27);
+    project_corners(&front.window.borrow(), &mut q.corners);
 }
 
 #[cfg(test)]

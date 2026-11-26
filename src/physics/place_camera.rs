@@ -147,10 +147,7 @@ pub fn place_camera(
 /// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
 /// `ext [o + 0] = int [v + 0] / [k65536]`; the value is `o`'s ten bytes.
 fn view_turn_part(v: i32, numbers: &Numbers) -> [u8; 10] {
-    let t0 = int(v);
-    let t1 = ld(numbers.k65536.get());
-    let t2 = t0 / t1;
-    f80(t2)
+    f80(int(v) / ld(numbers.k65536.get()))
 }
 
 #[cfg(test)]

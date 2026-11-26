@@ -33,7 +33,7 @@ pub fn share_done(shared: &RaceShared, car: &Car, record: &ViewRecord) -> u32 {
     if time_held >= change_time {
         time_held = change_time;
     }
-    x87_1(shared, time_held, change_time);
+    set_view_share(shared, time_held, change_time);
     time_held
 }
 
@@ -43,11 +43,11 @@ pub fn share_done(shared: &RaceShared, car: &Car, record: &ViewRecord) -> u32 {
 /// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
 /// `[view_share] = int [done] / int [change_time]` (the share done and the record's `change_time`,
 /// passed by value)
-fn x87_1(shared: &RaceShared, done: u32, change_time: u32) {
-    let t0 = int(done as i32);
-    let t1 = int(change_time as i32);
-    let t2 = t0 / t1;
-    shared.tables_mut().view_share.st(t2);
+fn set_view_share(shared: &RaceShared, done: u32, change_time: u32) {
+    shared
+        .tables_mut()
+        .view_share
+        .st(int(done as i32) / int(change_time as i32));
 }
 
 #[cfg(test)]
@@ -71,7 +71,7 @@ mod reference_vectors {
             ],
             ulps: 0,
             plain: |a| {
-                x87_1(
+                set_view_share(
                     &race().shared,
                     crate::test_support::own::scene().draw_work().scratch,
                     crate::math::x87_mem::Base::dword(a[1], 0x3C),

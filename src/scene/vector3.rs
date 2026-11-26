@@ -3,9 +3,8 @@
 //! Plain Rust (the x87's arithmetic in `X`, `math/x87_float.rs`); the tests compare against
 //! recorded vectors (`data/vectors`).
 
-use crate::math::x87_float::{ONE, compare, ld, stf};
+use crate::math::x87_float::{ONE, compare, dot3, ld, stf};
 use crate::math::x87_mem::{Base, cells, fld, fnstsw, fstp80};
-use std::ops::{Add, Mul};
 
 /// `scene::normalise_vector3`: the three floats each times 1 over their length (the root of the
 /// squares, the last two added first).
@@ -29,15 +28,6 @@ pub fn dot_product3(a: [u32; 3], b: [u32; 3]) -> [u8; 10] {
     let out = [std::cell::Cell::new([0u8; 10])];
     dot(&a[..], &b[..], &out[..]);
     out[0].get()
-}
-
-/// The dot product of two vectors held in registers: the first parts' product plus the sum of
-/// the second parts' and the third parts' (each product and sum rounded as the registers round).
-pub(crate) fn dot3<Reg: Copy + Add<Output = Reg> + Mul<Output = Reg>>(
-    a: [Reg; 3],
-    b: [Reg; 3],
-) -> Reg {
-    a[0] * b[0] + (a[1] * b[1] + a[2] * b[2])
 }
 
 fn dot(a: impl Base, b: impl Base, o: impl Base) {

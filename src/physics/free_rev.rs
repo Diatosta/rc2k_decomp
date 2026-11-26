@@ -64,32 +64,17 @@ fn x87_1(
     car: &mut Car,
     gear: &GearFigures,
 ) -> u32 {
-    let t0 = physics_tables.drive_ratio.ld();
-    let t1 = gear.drive_torque_figure.ld();
-    let t2 = t0 * t1;
-    let t3 = physics_tables.gear_ratios[1].ld();
-    let t4 = t2 / t3;
-    let t5 = numbers.k10000.ld();
-    let t6 = t4 / t5;
-    let t7 = int(car.throttle as i32);
-    let t8 = t6 * t7;
-    let t9 = numbers.k256.ld();
-    let t10 = t8 / t9;
-    physics_tables.drive_torque.st(t10);
-    let t11 = physics_tables.drive_torque.ld();
-    let t12 = numbers.step_time.ld();
-    let t13 = t11 * t12;
-    let t14 = physics_tables.gear_ratios[1].ld();
-    let t15 = t13 / t14;
-    let t16 = car.engine_speed.ld();
-    let t17 = t15 + t16;
-    car.engine_speed.st(t17);
-    let t18 = car.engine_speed.ld();
-    let t19 = numbers.free_rev_scale.ld();
-    let t20 = t18 * t19;
-    let t21 = numbers.free_rev_add.ld();
-    let t22 = t20 + t21;
-    crate::math::x87_float::st(t22)
+    let drive_torque = physics_tables.drive_ratio.ld() * gear.drive_torque_figure.ld()
+        / physics_tables.gear_ratios[1].ld()
+        / numbers.k10000.ld()
+        * int(car.throttle as i32)
+        / numbers.k256.ld();
+    physics_tables.drive_torque.st(drive_torque);
+    let engine_step = physics_tables.drive_torque.ld() * numbers.step_time.ld()
+        / physics_tables.gear_ratios[1].ld();
+    car.engine_speed.st(engine_step + car.engine_speed.ld());
+    let drag = car.engine_speed.ld() * numbers.free_rev_scale.ld() + numbers.free_rev_add.ld();
+    crate::math::x87_float::st(drag)
 }
 
 #[cfg(test)]

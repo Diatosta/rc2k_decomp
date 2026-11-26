@@ -289,7 +289,7 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
         &mut race.shared.vars_mut(),
         race.kind_tables(),
     );
-    x87_1(race, race.course.numbers.half);
+    set_speed_changes(race, race.course.numbers.half);
     ph::store_motion_length::store_motion_length(&mut race.shared.car_mut());
     ph::damage_step::damage_step(
         &mut race.shared.car_mut(),
@@ -353,21 +353,15 @@ pub fn car_physics_step(o: crate::owners::Owners<'static>, race: &Race) -> Resul
 
 // ---- the x87 arithmetic ----
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// `[mean_drive_speed] = ([drive_speed_a] + [drive_speed_b]) * [half]`
-/// `[vertical_speed_change] = [car vertical velocity] - [vertical_speed]`
-fn x87_1(race: &Race, half: crate::memory::session::ConstFloat) {
-    let t0 = race.shared.car().drive_speed_a.ld();
-    let t1 = race.shared.car().drive_speed_b.ld();
-    let t2 = t0 + t1;
-    let t3 = half.ld();
-    let t4 = t2 * t3;
-    race.shared.car_mut().mean_drive_speed.st(t4);
-    let t5 = race.shared.car().velocity.ld(1);
-    let t6 = race.shared.physics_tables().vertical_speed.ld();
-    let t7 = t5 - t6;
-    race.shared.car_mut().vertical_speed_change.st(t7);
+/// `[mean_drive_speed] = ([drive_speed_a] + [drive_speed_b]) * [half]` and
+/// `[vertical_speed_change] = [car vertical velocity] - [vertical_speed]`, as plain Rust over `X`.
+fn set_speed_changes(race: &Race, half: crate::memory::session::ConstFloat) {
+    let mean =
+        (race.shared.car().drive_speed_a.ld() + race.shared.car().drive_speed_b.ld()) * half.ld();
+    race.shared.car_mut().mean_drive_speed.st(mean);
+    let change =
+        race.shared.car().velocity.ld(1) - race.shared.physics_tables().vertical_speed.ld();
+    race.shared.car_mut().vertical_speed_change.st(change);
 }
 
 #[cfg(test)]
@@ -391,7 +385,7 @@ mod reference_vectors {
             }],
             ulps: 0,
             plain: |_| {
-                x87_1(
+                set_speed_changes(
                     race(),
                     crate::test_support::race_places::number_constant(".half"),
                 );

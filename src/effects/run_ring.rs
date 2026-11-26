@@ -787,90 +787,41 @@ pub(super) fn run_ring(
 use crate::effects::plain::ldi_word;
 use crate::math::x87_float as bh;
 
-/// A float of a car record in the settings, loaded onto the x87 model's stack.
-fn car_float(cell: &f32) -> bh::X {
-    bh::ld(*cell)
-}
-
 /// The car's 3 x 3 turning matrix (the record's `matrix`, 4 floats a row): cell `n`.
 fn turn(car: &CarEffects, n: usize) -> bh::X {
-    car_float(&car.matrix[n])
+    bh::ld(car.matrix[n])
+}
+
+/// The ring entry's place less the car's place (words 12 to 14 of `whole`), kept in `w.away`.
+fn set_away(en: &Entry, w: &mut RingWork, whole: &[u32; 16]) {
+    for k in 0..3 {
+        w.away[k] = bh::stf(bh::ld(en.place[k]) - bh::ld(whole[12 + k]));
+    }
+}
+
+/// How far the point `p` reaches along the car's first and third turning columns, each as a
+/// whole number of its magnitude (the second column's result is never used).
+fn extent_of(car: &CarEffects, p: [bh::X; 3]) -> [u32; 2] {
+    let [x, y, z] = p;
+    let first = turn(car, 0) * x + (turn(car, 4) * y + turn(car, 8) * z);
+    let third = x * turn(car, 2) + (z * turn(car, 10) + y * turn(car, 6));
+    [first, third].map(|part| bh::to_int(part.abs()) as u32)
 }
 
 /// `box_`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn box_x87(en: &Entry, w: &mut RingWork, whole: &[u32; 16], car: &CarEffects) {
-    let t0 = bh::ld(en.place[0]);
-    let t1 = t0 - bh::ld(whole[12]);
-    w.away[0] = bh::stf(t1);
-    let t2 = bh::ld(en.place[1]);
-    let t3 = t2 - bh::ld(whole[13]);
-    w.away[1] = bh::stf(t3);
-    let t4 = bh::ld(en.place[2]);
-    let t5 = t4 - bh::ld(whole[14]);
-    w.away[2] = bh::stf(t5);
-    let t6 = bh::ld(w.away[2]);
-    let t7 = bh::ld(w.away[1]);
-    let t8 = bh::ld(w.away[0]);
-    let t9 = turn(car, 0);
-    let t10 = t9 * t8;
-    let t11 = turn(car, 4);
-    let t12 = t11 * t7;
-    let t13 = turn(car, 8);
-    let t14 = t13 * t6;
-    let t15 = t12 + t14;
-    let t16 = t10 + t15;
-    let t17 = turn(car, 1);
-    let t18 = t17 * t8;
-    let t19 = turn(car, 5);
-    let t20 = t19 * t7;
-    let t21 = turn(car, 9);
-    let t22 = t21 * t6;
-    let t23 = t20 + t22;
-    let _t24 = t18 + t23;
-    let t25 = turn(car, 2);
-    let t26 = t8 * t25;
-    let t27 = turn(car, 6);
-    let t28 = t7 * t27;
-    let t29 = turn(car, 10);
-    let t30 = t6 * t29;
-    let t31 = t30 + t28;
-    let t32 = t26 + t31;
-    let t33 = t16.abs();
-    w.extent[0] = bh::to_int(t33) as u32;
-    let t34 = t32.abs();
-    w.extent[1] = bh::to_int(t34) as u32;
+    set_away(en, w, whole);
+    w.extent = extent_of(car, w.away.map(bh::ld));
 }
 
 /// `facing`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn facing_x87(car: &CarEffects, f: &MarksFloats, w: &mut RingWork) {
-    let t0 = bh::ld(w.away[0]);
-    let t1 = t0 * t0;
-    let t2 = bh::ld(w.away[1]);
-    let t3 = t2 * t2;
-    let t4 = bh::ld(w.away[2]);
-    let t5 = t4 * t4;
-    let t6 = t3 + t5;
-    let t7 = t1 + t6;
-    let t8 = t7.sqrt();
-    let t9 = bh::ld(f.one) / t8;
-    let t10 = bh::ld(w.away[0]);
-    let t11 = t10 * t9;
-    w.away[0] = bh::stf(t11);
-    let t12 = bh::ld(w.away[1]);
-    let t13 = t12 * t9;
-    w.away[1] = bh::stf(t13);
-    let t14 = bh::ld(w.away[2]);
-    let t15 = t9 * t14;
-    w.away[2] = bh::stf(t15);
-    let t16 = bh::ld(w.away[0]);
-    let t17 = t16 * car_float(&car.motion[0]);
-    let t18 = bh::ld(w.away[1]);
-    let t19 = t18 * car_float(&car.motion[1]);
-    let t20 = bh::ld(w.away[2]);
-    let t21 = t20 * car_float(&car.motion[2]);
-    let t22 = t19 + t21;
-    let t23 = t17 + t22;
-    w.facing = bh::stf(t23);
+    let length = bh::X::length_of(w.away.map(bh::ld));
+    let inverse = bh::ld(f.one) / length;
+    for away in &mut w.away {
+        *away = bh::stf(bh::ld(*away) * inverse);
+    }
+    w.facing = bh::stf(bh::dot3(w.away.map(bh::ld), car.motion.map(bh::ld)));
 }
 
 /// `pull_length`'s arithmetic as plain Rust on the x87 model, in the same order.
@@ -882,63 +833,23 @@ fn pull_length_x87(
     w: &mut RingWork,
     rk: &RingKinds,
 ) {
-    let t0 = bh::ld(en.place[0]);
-    let t1 = t0 - bh::ld(whole[12]);
-    w.away[0] = bh::stf(t1);
-    let t2 = bh::ld(en.place[1]);
-    let t3 = t2 - bh::ld(whole[13]);
-    w.away[1] = bh::stf(t3);
-    let t4 = bh::ld(en.place[2]);
-    let t5 = t4 - bh::ld(whole[14]);
-    w.away[2] = bh::stf(t5);
-    let t6 = bh::ld(w.away[0]);
-    let t7 = t6 * t6;
-    let t8 = bh::ld(w.away[1]);
-    let t9 = t8 * t8;
-    let t10 = bh::ld(w.away[2]);
-    let t11 = t10 * t10;
-    let t12 = t9 + t11;
-    let t13 = t7 + t12;
-    let t14 = t13.sqrt();
-    let t15 = t14 - bh::ld(rk.near_less);
-    w.near = bh::stf(t15);
-    *l = bh::f80(t14);
+    set_away(en, w, whole);
+    let length = bh::X::length_of(w.away.map(bh::ld));
+    w.near = bh::stf(length - bh::ld(rk.near_less));
+    *l = bh::f80(length);
 }
 
 /// `pull_facing`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn pull_facing_x87(car: &CarEffects, l: &[u8; 10], f: &MarksFloats, w: &mut RingWork) {
-    let t0 = bh::from_f80(*l);
-    let t1 = bh::ld(f.one) / t0;
-    let t2 = bh::ld(w.away[0]);
-    let t3 = t2 * t1;
-    w.away[0] = bh::stf(t3);
-    let t4 = bh::ld(w.away[1]);
-    let t5 = t4 * t1;
-    w.away[1] = bh::stf(t5);
-    let t6 = bh::ld(w.away[2]);
-    let t7 = t1 * t6;
-    w.away[2] = bh::stf(t7);
-    let t8 = ldi_word(car.pace);
-    let t9 = bh::ld(f.one) / t8;
-    let t10 = car_float(&car.motion[0]);
-    let t11 = t10 * t9;
-    w.turned[0] = bh::stf(t11);
-    let t12 = car_float(&car.motion[1]);
-    let t13 = t12 * t9;
-    w.turned[1] = bh::stf(t13);
-    let t14 = car_float(&car.motion[2]);
-    let t15 = t9 * t14;
-    w.turned[2] = bh::stf(t15);
-    let t16 = bh::ld(w.away[0]);
-    let t17 = t16 * bh::ld(w.turned[0]);
-    let t18 = bh::ld(w.away[1]);
-    let t19 = t18 * bh::ld(w.turned[1]);
-    let t20 = bh::ld(w.away[2]);
-    let t21 = t20 * bh::ld(w.turned[2]);
-    let t22 = t19 + t21;
-    let t23 = t17 + t22;
-    let t24 = -t23;
-    w.facing = bh::stf(t24);
+    let inverse = bh::ld(f.one) / bh::from_f80(*l);
+    for away in &mut w.away {
+        *away = bh::stf(bh::ld(*away) * inverse);
+    }
+    let inverse_pace = bh::ld(f.one) / ldi_word(car.pace);
+    for k in 0..3 {
+        w.turned[k] = bh::stf(bh::ld(car.motion[k]) * inverse_pace);
+    }
+    w.facing = bh::stf(-bh::dot3(w.away.map(bh::ld), w.turned.map(bh::ld)));
 }
 
 /// `pull_strength`'s arithmetic as plain Rust on the x87 model, in the same order.
@@ -951,56 +862,19 @@ fn pull_strength_x87(
     w: &mut RingWork,
     rk: &RingKinds,
 ) {
-    let t0 = ldi_word(car.pace);
-    let t1 = t0 * bh::ld(rk.near_scale);
-    let t2 = t1 + bh::ld(f.one);
-    let t3 = bh::ld(f.one) / t2;
-    let t4 = bh::ld(f.one) - t3;
-    w.whole = bh::st(t4);
-    let t5 = bh::ld(f.fixed_16_scale);
-    let t6 = t5 - bh::ld(en.size_factor);
-    let t7 = bh::ld(rk.near_rate);
-    let t8 = t7 * bh::ld(w.whole);
-    let t9 = t6 * t8;
-    let t10 = t9 * crate::math::x87_float::int(c.frame_ticks as i32);
-    let t11 = t10 + bh::ld(en.size_factor);
-    w.whole = bh::to_int(t11) as u32;
-    en.size_factor = <f32 as bh::Stored>::stored(t11);
+    let nearness = ldi_word(car.pace) * bh::ld(rk.near_scale) + bh::ld(f.one);
+    let closeness = bh::ld(f.one) - bh::ld(f.one) / nearness;
+    w.whole = bh::st(closeness);
+    let remaining = bh::ld(f.fixed_16_scale) - bh::ld(en.size_factor);
+    let rate = bh::ld(rk.near_rate) * bh::ld(w.whole);
+    let grown = remaining * rate * bh::int(c.frame_ticks as i32) + bh::ld(en.size_factor);
+    w.whole = bh::to_int(grown) as u32;
+    en.size_factor = <f32 as bh::Stored>::stored(grown);
 }
 
 /// `box_place`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn box_place_x87(en: &Entry, w: &mut RingWork, car: &CarEffects) {
-    let t0 = bh::ld(en.place[2]);
-    let t1 = bh::ld(en.place[1]);
-    let t2 = bh::ld(en.place[0]);
-    let t3 = turn(car, 0);
-    let t4 = t3 * t2;
-    let t5 = turn(car, 4);
-    let t6 = t5 * t1;
-    let t7 = turn(car, 8);
-    let t8 = t7 * t0;
-    let t9 = t6 + t8;
-    let t10 = t4 + t9;
-    let t11 = turn(car, 1);
-    let t12 = t11 * t2;
-    let t13 = turn(car, 5);
-    let t14 = t13 * t1;
-    let t15 = turn(car, 9);
-    let t16 = t15 * t0;
-    let t17 = t14 + t16;
-    let _t18 = t12 + t17;
-    let t19 = turn(car, 2);
-    let t20 = t2 * t19;
-    let t21 = turn(car, 6);
-    let t22 = t1 * t21;
-    let t23 = turn(car, 10);
-    let t24 = t0 * t23;
-    let t25 = t24 + t22;
-    let t26 = t20 + t25;
-    let t27 = t10.abs();
-    w.extent[0] = bh::to_int(t27) as u32;
-    let t28 = t26.abs();
-    w.extent[1] = bh::to_int(t28) as u32;
+    w.extent = extent_of(car, en.place.map(bh::ld));
 }
 
 #[cfg(test)]

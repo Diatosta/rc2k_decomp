@@ -24,13 +24,13 @@ use crate::scene::rotate_point::rotate_point;
 
 /// The shares into the voices; the integer steps between are in Rust.
 fn shares(numbers: &Numbers, shared: &RaceShared, so: &crate::sound::store::SoundObjectCell) {
-    x87_1(numbers, shared);
+    start_slip_share(numbers, shared);
     if shared.car().all_wheels_off != 0 {
         shared.car_mut().sound_slip_share = 0.0;
         shared.car_mut().sound_level = 0.0;
         shared.car_mut().sound_speed = 0.0;
     }
-    x87_2(numbers, &shared.car(), so);
+    set_voice_shares(numbers, &shared.car(), so);
 }
 
 /// The car the sound is heard from: view 0's block with one player (none if it has no
@@ -102,28 +102,21 @@ pub fn car_sound_state(
 
 // ---- the x87 arithmetic ----
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// `[sound_slip_share] = [slip_speed] / [sound_speed_scale]`
-/// `[sound_level] = 1`
-fn x87_1(numbers: &Numbers, shared: &RaceShared) {
-    let t0 = shared.car().slip_speed.ld();
-    let t1 = numbers.sound_speed_scale.ld();
-    let t2 = t0 / t1;
-    shared.car_mut().sound_slip_share.st(t2);
-    let t3 = X(1.0);
-    shared.car_mut().sound_level.st(t3);
+/// `[sound_slip_share] = [slip_speed] / [sound_speed_scale]`, `[sound_level] = 1`, as plain Rust
+/// over `X`.
+fn start_slip_share(numbers: &Numbers, shared: &RaceShared) {
+    let slip_share = shared.car().slip_speed.ld() / numbers.sound_speed_scale.ld();
+    shared.car_mut().sound_slip_share.st(slip_share);
+    shared.car_mut().sound_level.st(X(1.0));
 }
 
-/// One straight x87 run as plain Rust over `X`.
-fn x87_2(numbers: &Numbers, car: &Car, o: &crate::sound::store::SoundObjectCell) {
+/// Every voice's three shares from the car: the sound level, the slip share times 256 and the
+/// sound speed, each stored as a float.
+fn set_voice_shares(numbers: &Numbers, car: &Car, o: &crate::sound::store::SoundObjectCell) {
     let stored = |x: X| f32::from_bits(crate::math::x87_float::st(x));
-    let t0 = car.sound_level.ld();
-    let t1 = car.sound_slip_share.ld();
-    let t2 = numbers.k256.ld();
-    let t3 = t1 * t2;
-    let t4 = car.sound_speed.ld();
-    let (share_b, share_c, share_a) = (stored(t0), stored(t3), stored(t4));
+    let share_b = stored(car.sound_level.ld());
+    let share_c = stored(car.sound_slip_share.ld() * numbers.k256.ld());
+    let share_a = stored(car.sound_speed.ld());
     for voice in &mut o.borrow_mut().voices {
         voice.share_b = share_b;
         voice.share_c = share_c;

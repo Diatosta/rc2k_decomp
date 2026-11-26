@@ -163,43 +163,17 @@ pub fn run_ribbons(
 }
 
 use crate::effects::frame_state_store::DrawWork;
+use crate::effects::turn_point::by_view_matrix;
 use crate::math::x87_float as bh;
 use crate::math::x87_float::int;
 
 /// The entry's place turned by the view matrix (its rows' x, y, z columns plus the translation
-/// in cells 12 .. 14), in the x87's order: the three results unrounded to a stored float.
+/// in cells 12 .. 14), the three results unrounded.
 fn view_turned(view_matrix: &crate::scene::matrix::Matrix, ring: &Ring, e: u32) -> [bh::X; 3] {
-    let t0 = ld(ring, e, |en| en.place[2]);
-    let t1 = ld(ring, e, |en| en.place[1]);
-    let t2 = ld(ring, e, |en| en.place[0]);
-    let t3 = bh::ld(view_matrix[0]);
-    let t4 = t3 * t2;
-    let t5 = bh::ld(view_matrix[4]);
-    let t6 = t5 * t1;
-    let t7 = bh::ld(view_matrix[8]);
-    let t8 = t7 * t0;
-    let t9 = t6 + t8;
-    let t10 = t4 + t9;
-    let t11 = t10 + bh::ld(view_matrix[12]);
-    let t12 = bh::ld(view_matrix[1]);
-    let t13 = t12 * t2;
-    let t14 = bh::ld(view_matrix[5]);
-    let t15 = t14 * t1;
-    let t16 = bh::ld(view_matrix[9]);
-    let t17 = t16 * t0;
-    let t18 = t15 + t17;
-    let t19 = t13 + t18;
-    let t20 = t19 + bh::ld(view_matrix[13]);
-    let t21 = bh::ld(view_matrix[2]);
-    let t22 = t2 * t21;
-    let t23 = bh::ld(view_matrix[6]);
-    let t24 = t1 * t23;
-    let t25 = bh::ld(view_matrix[10]);
-    let t26 = t0 * t25;
-    let t27 = t26 + t24;
-    let t28 = t22 + t27;
-    let t29 = t28 + bh::ld(view_matrix[14]);
-    [t11, t20, t29]
+    by_view_matrix(
+        view_matrix,
+        std::array::from_fn(|axis| ld(ring, e, |en| en.place[axis])),
+    )
 }
 
 /// `first_frame`'s arithmetic as plain Rust on the x87 model, in the same order.

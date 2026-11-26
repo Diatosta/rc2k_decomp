@@ -112,9 +112,7 @@ use crate::math::x87_float as bh;
 /// `less`'s x87 block as plain Rust on the x87 model (3 instructions), same order: the two
 /// floats `v[0]` and `v[1]`, the difference as ten bytes.
 fn less_x87(k: f32, z: f32) -> [u8; 10] {
-    let t0 = bh::ld(k);
-    let t1 = t0 - bh::ld(z);
-    bh::f80(t1)
+    bh::f80(bh::ld(k) - bh::ld(z))
 }
 
 #[cfg(test)]

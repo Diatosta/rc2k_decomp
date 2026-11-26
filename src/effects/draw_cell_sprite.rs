@@ -14,6 +14,7 @@ use crate::effects::clip_quad::{clip_quad, draw_fan};
 use crate::effects::mask_store::Masks;
 use crate::effects::ring_store::Ring;
 use crate::effects::turn_place::turn_place;
+use crate::effects::turn_point::on_screen;
 use crate::errors::{BadInput, Refused};
 use crate::scene::fog_at::fog_at;
 
@@ -136,6 +137,14 @@ fn slope_at(cs: &CornerSlopes, k: usize) -> f32 {
     }
 }
 
+/// A half side `(x, y)` turned by an angle's sine and cosine, as the bits of floats.
+fn turned_half(x: bh::X, y: bh::X, sine: bh::X, cosine: bh::X) -> [u32; 2] {
+    [
+        bh::st(y * cosine + x * sine),
+        bh::st(-y * sine + x * cosine),
+    ]
+}
+
 /// `square`'s arithmetic as plain Rust on the x87 model, in the same order. `k` is the
 /// cell's offset in the cell table (16 bytes a cell), which is also added to the corner
 /// slopes table (records of 0x24: the float at that byte is read, whatever field it falls
@@ -150,68 +159,51 @@ fn square_x87(
     dw: &mut DrawWork,
     cs: &CornerSlopes,
 ) -> u32 {
-    let t0 = crate::math::x87_float::ld(front.window.borrow().view_scale);
-    let t1 = t0 / bh::ld(dw.turned[2]);
-    let t2 = bh::ld(dw.turned[2]);
-    let t3 = t2 * bh::ld(dw.z_k);
-    buffer.write()[0].z = f32::from_bits(bh::st(t3));
-    buffer.write()[1].z = f32::from_bits(bh::st(t3));
-    buffer.write()[2].z = f32::from_bits(bh::st(t3));
-    buffer.write()[3].z = f32::from_bits(bh::st(t3));
-    let t4 = bh::int(dw.sprite_half[0] as i32);
-    let t5 = t4 * t1;
-    dw.sprite_half[0] = bh::st(t5);
-    let t6 = t5 * bh::ld(slope_at(cs, k));
-    dw.sprite_half[1] = bh::st(t6);
-    let t7 = dw.sprite_half[0];
-    let t8 = t7 ^ 0x80000000;
-    dw.sprite_half[3] = t8;
-    let t9 = dw.sprite_half[1];
-    dw.sprite_half[2] = t9;
-    let t10 = bh::ld(dw.sprite_half[0]);
-    let t11 = bh::ld(dw.sprite_half[1]);
-    let t12 = t11 * bh::ld(cosine(engine_tables, angle));
-    let t13 = t10 * bh::ld(sine(engine_tables, angle));
-    let t14 = t12 + t13;
-    dw.sprite_half[0] = bh::st(t14);
-    let t15 = -t11;
-    let t16 = t15 * bh::ld(sine(engine_tables, angle));
-    let t17 = t10 * bh::ld(cosine(engine_tables, angle));
-    let t18 = t16 + t17;
-    dw.sprite_half[1] = bh::st(t18);
-    let t19 = bh::ld(dw.sprite_half[2]);
-    let t20 = bh::ld(dw.sprite_half[3]);
-    let t21 = t20 * bh::ld(cosine(engine_tables, angle));
-    let t22 = t19 * bh::ld(sine(engine_tables, angle));
-    let t23 = t21 + t22;
-    dw.sprite_half[2] = bh::st(t23);
-    let t24 = -t20;
-    let t25 = t24 * bh::ld(sine(engine_tables, angle));
-    let t26 = t19 * bh::ld(cosine(engine_tables, angle));
-    let t27 = t25 + t26;
-    dw.sprite_half[3] = bh::st(t27);
-    let t28 = t1 * bh::ld(dw.turned[0]);
-    let t29 = t1 * bh::ld(dw.turned[1]);
-    let t30 = -t29;
-    let t31 = t30 + crate::math::x87_float::ld(front.window.borrow().view_centre[1]);
-    let t32 = t31 - bh::ld(dw.sprite_half[1]);
-    buffer.write()[0].y = f32::from_bits(bh::st(t32));
-    let t33 = t31 - bh::ld(dw.sprite_half[3]);
-    buffer.write()[1].y = f32::from_bits(bh::st(t33));
-    let t34 = t31 + bh::ld(dw.sprite_half[1]);
-    buffer.write()[2].y = f32::from_bits(bh::st(t34));
-    let t35 = t31 + bh::ld(dw.sprite_half[3]);
-    buffer.write()[3].y = f32::from_bits(bh::st(t35));
-    let t36 = t28 + crate::math::x87_float::ld(front.window.borrow().view_centre[0]);
-    let t37 = t36 - bh::ld(dw.sprite_half[0]);
-    buffer.write()[0].x = f32::from_bits(bh::st(t37));
-    let t38 = t36 - bh::ld(dw.sprite_half[2]);
-    buffer.write()[1].x = f32::from_bits(bh::st(t38));
-    let t39 = t36 + bh::ld(dw.sprite_half[0]);
-    buffer.write()[2].x = f32::from_bits(bh::st(t39));
-    let t40 = t36 + bh::ld(dw.sprite_half[2]);
-    buffer.write()[3].x = f32::from_bits(bh::st(t40));
-    t9
+    let [x, y, depth] = dw.turned.map(bh::ld);
+    let screen = on_screen(&front.window.borrow(), x, y, depth);
+    let mut vertices = buffer.write();
+    let z = bh::stf(depth * bh::ld(dw.z_k));
+    for vertex in vertices.iter_mut().take(4) {
+        vertex.z = z;
+    }
+    // The half side, then the half side times the cell's slope; the second pair is the first
+    // turned a quarter (the first's x negated, the second's y kept).
+    let side = bh::int(dw.sprite_half[0] as i32) * screen.scale;
+    dw.sprite_half[0] = bh::st(side);
+    dw.sprite_half[1] = bh::st(side * bh::ld(slope_at(cs, k)));
+    let slope_side = dw.sprite_half[1];
+    dw.sprite_half[3] = dw.sprite_half[0] ^ 0x8000_0000;
+    dw.sprite_half[2] = slope_side;
+    let sin = bh::ld(sine(engine_tables, angle));
+    let cos = bh::ld(cosine(engine_tables, angle));
+    let first = turned_half(
+        bh::ld(dw.sprite_half[0]),
+        bh::ld(dw.sprite_half[1]),
+        sin,
+        cos,
+    );
+    let second = turned_half(
+        bh::ld(dw.sprite_half[2]),
+        bh::ld(dw.sprite_half[3]),
+        sin,
+        cos,
+    );
+    dw.sprite_half = [first[0], first[1], second[0], second[1]];
+    let [first_x, first_y, second_x, second_y] = dw.sprite_half.map(bh::ld);
+    let (left, right) = (screen.x - first_x, screen.x + first_x);
+    let (left_second, right_second) = (screen.x - second_x, screen.x + second_x);
+    let (above, below) = (screen.y - first_y, screen.y + first_y);
+    let (above_second, below_second) = (screen.y - second_y, screen.y + second_y);
+    for (vertex, (x, y)) in vertices.iter_mut().zip([
+        (left, above),
+        (left_second, above_second),
+        (right, below),
+        (right_second, below_second),
+    ]) {
+        vertex.x = bh::stf(x);
+        vertex.y = bh::stf(y);
+    }
+    slope_side
 }
 
 #[cfg(test)]

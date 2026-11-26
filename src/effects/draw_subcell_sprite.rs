@@ -14,6 +14,7 @@ use crate::effects::clip_quad::{clip_quad, draw_fan};
 use crate::effects::mask_store::Masks;
 use crate::effects::ring_store::Ring;
 use crate::effects::turn_place::turn_place;
+use crate::effects::turn_point::on_screen;
 use crate::errors::{BadInput, Refused};
 use crate::scene::fog_at::fog_at;
 
@@ -105,47 +106,34 @@ pub(super) fn draw_subcell_sprite(
 
 use crate::effects::frame_state_store::DrawWork;
 use crate::math::x87_float as bh;
-use crate::math::x87_float::ld;
 
-/// `square`'s arithmetic as plain Rust on the x87 model, in the same order.
+/// `square`'s arithmetic as plain Rust on the x87 model, in the same order: the turned place
+/// projected, the half side scaled by the depth, and the four vertices' corners about the place.
 fn square_x87(
     front: &crate::scene::polygon_work_store::PolygonWork,
     buffer: &crate::d3d::vertices_store::PolygonVertices,
     dw: &mut DrawWork,
 ) {
-    let t0 = ld(front.window.borrow().view_scale);
-    let t1 = t0 / bh::ld(dw.turned[2]);
-    let t2 = bh::ld(dw.turned[2]);
-    let t3 = t2 * bh::ld(dw.z_k);
-    buffer.write()[0].z = f32::from_bits(bh::st(t3));
-    buffer.write()[1].z = f32::from_bits(bh::st(t3));
-    buffer.write()[2].z = f32::from_bits(bh::st(t3));
-    buffer.write()[3].z = f32::from_bits(bh::st(t3));
-    let t4 = bh::ld(dw.half[0]);
-    let t5 = t4 * t1;
-    dw.half[0] = bh::stf(t5);
-    dw.half[1] = bh::stf(t5);
-    let t6 = t1 * bh::ld(dw.turned[0]);
-    let t7 = t1 * bh::ld(dw.turned[1]);
-    let t8 = -t7;
-    let t9 = t8 + crate::math::x87_float::ld(front.window.borrow().view_centre[1]);
-    let t10 = t9 - bh::ld(dw.half[1]);
-    buffer.write()[0].y = f32::from_bits(bh::st(t10));
-    let t11 = t9 - bh::ld(dw.half[1]);
-    buffer.write()[1].y = f32::from_bits(bh::st(t11));
-    let t12 = t9 + bh::ld(dw.half[1]);
-    buffer.write()[2].y = f32::from_bits(bh::st(t12));
-    let t13 = t9 + bh::ld(dw.half[1]);
-    buffer.write()[3].y = f32::from_bits(bh::st(t13));
-    let t14 = t6 + crate::math::x87_float::ld(front.window.borrow().view_centre[0]);
-    let t15 = t14 - bh::ld(dw.half[0]);
-    buffer.write()[0].x = f32::from_bits(bh::st(t15));
-    let t16 = t14 + bh::ld(dw.half[0]);
-    buffer.write()[1].x = f32::from_bits(bh::st(t16));
-    let t17 = t14 + bh::ld(dw.half[0]);
-    buffer.write()[2].x = f32::from_bits(bh::st(t17));
-    let t18 = t14 - bh::ld(dw.half[0]);
-    buffer.write()[3].x = f32::from_bits(bh::st(t18));
+    let [x, y, depth] = dw.turned.map(bh::ld);
+    let screen = on_screen(&front.window.borrow(), x, y, depth);
+    let mut vertices = buffer.write();
+    let z = bh::stf(depth * bh::ld(dw.z_k));
+    for vertex in vertices.iter_mut().take(4) {
+        vertex.z = z;
+    }
+    let half = bh::stf(bh::ld(dw.half[0]) * screen.scale);
+    dw.half = [half; 2];
+    let half = bh::ld(half);
+    let (left, right) = (screen.x - half, screen.x + half);
+    let (above, below) = (screen.y - half, screen.y + half);
+    for (vertex, (x, y)) in
+        vertices
+            .iter_mut()
+            .zip([(left, above), (right, above), (right, below), (left, below)])
+    {
+        vertex.x = bh::stf(x);
+        vertex.y = bh::stf(y);
+    }
 }
 
 #[cfg(test)]
