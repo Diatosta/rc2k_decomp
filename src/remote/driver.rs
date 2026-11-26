@@ -32,7 +32,6 @@ use crate::owners::Owners;
 use crate::platform::ffi::sdl_input;
 use crate::race::owner::Race;
 use crate::race::owner_course::Course;
-use sdl3_sys::everything::*;
 use std::borrow::Cow;
 use std::io::Write;
 use std::path::PathBuf;
@@ -47,8 +46,8 @@ fn folder() -> Option<&'static PathBuf> {
 }
 
 enum Release {
-    Key(SDL_Scancode),
-    Pad(SDL_GamepadButton),
+    Key(sdl_input::Scancode),
+    Pad(sdl_input::GamepadButton),
 }
 
 #[derive(Default)]
@@ -231,7 +230,7 @@ fn reply(id: &str, answer: &str) {
     }
 }
 
-fn key(scancode: SDL_Scancode, down: bool) {
+fn key(scancode: sdl_input::Scancode, down: bool) {
     sdl_input::push_key_event(scancode, down);
 }
 
@@ -246,12 +245,12 @@ fn typed_char(name: &str) -> Option<char> {
     }
 }
 
-fn pad(button: SDL_GamepadButton, down: bool) {
+fn pad(button: sdl_input::GamepadButton, down: bool) {
     sdl_input::push_gamepad_button_event(button, down);
 }
 
 /// The stand-in stick (`joy attach`): its id and its handle, open for setting its values.
-static STICK: Mutex<Option<(SDL_JoystickID, sdl_input::Joystick)>> = Mutex::new(None);
+static STICK: Mutex<Option<(sdl_input::JoystickId, sdl_input::Joystick)>> = Mutex::new(None);
 
 /// `RC2K_REMOTE_STICK`: the stand-in stick plugged in as SDL's joysticks start, so the game
 /// lists it with the others at its start (`joy attach` later is a pad plugged in while it runs).
@@ -301,12 +300,12 @@ fn stick(words: &[&str]) -> Option<String> {
     }
 }
 
-fn scancode(name: &str) -> Option<SDL_Scancode> {
+fn scancode(name: &str) -> Option<sdl_input::Scancode> {
     // The commands' words are split at spaces: an underscore stands for one ("Keypad_0").
     sdl_input::scancode_from_name(&name.replace('_', " "))
 }
 
-fn button(name: &str) -> Option<SDL_GamepadButton> {
+fn button(name: &str) -> Option<sdl_input::GamepadButton> {
     sdl_input::gamepad_button_from_name(name)
 }
 
@@ -533,7 +532,7 @@ fn run(o: &Owners<'static>, line: &str) {
         }),
         // The right stick's vertical axis of the stand-in gamepad, -32768 .. 32767.
         ("padaxis", ["righty", value]) => value.parse::<i16>().ok().map(|v| {
-            sdl_input::push_gamepad_axis_event(SDL_GAMEPAD_AXIS_RIGHTY, v);
+            sdl_input::push_gamepad_right_stick_y(v);
             "ok".to_string()
         }),
         ("joy", words) => stick(words),

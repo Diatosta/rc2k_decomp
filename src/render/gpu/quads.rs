@@ -5,9 +5,9 @@
 use super::{COLOUR_FORMAT, Gpu, ShaderCode};
 use crate::gfx::draw2d::quads::{ATLAS_SIDE, Taken, vertices};
 use crate::platform::ffi::sdl_gpu::{
-    self, Buffer, CommandBuffer, CopyPass, Pipeline, PipelineSpec, RenderPass, Texture, Transfer,
+    self, Buffer, CommandBuffer, CopyPass, Pipeline, PipelineSpec, RenderPass, ShaderStage,
+    Texture, TextureUsage, Transfer, TransferUsage, VertexAttribute, VertexFormat,
 };
-use sdl3_sys::everything::*;
 
 #[cfg(not(apple))]
 const QUAD_VERT: ShaderCode = ShaderCode {
@@ -87,26 +87,15 @@ impl Gpu {
         if self.quads.is_some() {
             return Ok(());
         }
-        let vertex_shader = self.shader(QUAD_VERT, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1)?;
-        let fragment_shader = self.shader(QUAD_FRAG, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0)?;
+        let vertex_shader = self.shader(QUAD_VERT, ShaderStage::Vertex, 0, 1)?;
+        let fragment_shader = self.shader(QUAD_FRAG, ShaderStage::Fragment, 1, 0)?;
         let attributes = [
-            (0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0),
-            (1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, 16),
-        ]
-        .map(|(location, format, offset)| SDL_GPUVertexAttribute {
-            location,
-            buffer_slot: 0,
-            format,
-            offset,
-        });
+            VertexAttribute::new(0, VertexFormat::Float4, 0),
+            VertexAttribute::new(1, VertexFormat::Float2, 16),
+        ];
         let spec = PipelineSpec {
             vertices: Some((VERTEX_BYTES, &attributes)),
-            colour: SDL_GPUColorTargetDescription {
-                format: COLOUR_FORMAT,
-                ..Default::default()
-            },
-            rasterizer: SDL_GPURasterizerState::default(),
-            depth: None,
+            ..PipelineSpec::replacing(COLOUR_FORMAT)
         };
         let pipeline = self
             .device
@@ -115,7 +104,7 @@ impl Gpu {
         self.device.release_shader(vertex_shader);
         self.device.release_shader(fragment_shader);
         let pipeline = pipeline?;
-        let atlas = self.make_texture(ATLAS_SIDE, ATLAS_SIDE, SDL_GPU_TEXTUREUSAGE_SAMPLER)?;
+        let atlas = self.make_texture(ATLAS_SIDE, ATLAS_SIDE, TextureUsage::SAMPLER)?;
         self.quads = Some(Quads {
             atlas,
             pipeline,
@@ -170,7 +159,7 @@ impl Gpu {
             if !quads.transfer.is_none() {
                 device.release_transfer(quads.transfer);
             }
-            quads.transfer = device.create_transfer(SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, room)?;
+            quads.transfer = device.create_transfer(TransferUsage::Upload, room)?;
             quads.transfer_room = room;
         }
         device.fill_transfer(quads.transfer, 0, &staging, true)?;

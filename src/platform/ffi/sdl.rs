@@ -1117,7 +1117,8 @@ impl PolledEvent {
     }
 
     /// SDL's event, for the debug UI's own reads.
-    pub fn as_sdl(&self) -> &SDL_Event {
+    #[cfg(debug_ui)]
+    pub(super) fn as_sdl(&self) -> &SDL_Event {
         &self.0
     }
 
@@ -1238,6 +1239,19 @@ impl PolledEvent {
         Some(unsafe { self.0.gaxis.which })
     }
 
+    /// Whether it is the request to quit (the window's close button, the system's quit).
+    #[cfg(not(target_os = "ios"))]
+    pub fn is_quit(&self) -> bool {
+        self.kind() == SDL_EVENT_QUIT
+    }
+
+    /// Whether it is the Escape key going down.
+    #[cfg(not(target_os = "ios"))]
+    pub fn is_escape_down(&self) -> bool {
+        self.key()
+            .is_some_and(|(code, down)| down && code == SDL_SCANCODE_ESCAPE.0)
+    }
+
     /// The scancode and the direction of a key event (else `None`).
     pub fn key(&self) -> Option<(i32, bool)> {
         if self.kind() != SDL_EVENT_KEY_DOWN && self.kind() != SDL_EVENT_KEY_UP {
@@ -1342,6 +1356,12 @@ pub fn show_message_box(
     unsafe {
         SDL_ShowSimpleMessageBox(flags, caption.as_ptr(), text.as_ptr(), std::ptr::null_mut())
     };
+}
+
+/// An error message box with no parent window, shown until it is closed.
+#[cfg(target_os = "ios")]
+pub fn show_error_box(caption: &std::ffi::CStr, text: &std::ffi::CStr) {
+    show_message_box(SDL_MESSAGEBOX_ERROR, caption, text);
 }
 
 // ---- the dialogs ----
@@ -1653,5 +1673,44 @@ mod tests {
         // A product that wraps round to a small number is refused.
         assert!(!rows_fit(16, 1 << (usize::BITS - 1), 8, 2));
         assert!(!rows_fit(16, usize::MAX, 8, usize::MAX));
+    }
+}
+
+/// The function `run_application` was given, for SDL's entry callback (which takes no argument
+/// of its own to carry it).
+#[cfg(target_os = "ios")]
+static APPLICATION_ENTRY: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+
+/// Hands the program to SDL's application loop (the system's, on iOS): SDL calls `entry` from
+/// its first event, on the main thread, and this returns the program's exit code when the
+/// application ends. `arguments` are the command line's words (those with no NUL).
+#[cfg(target_os = "ios")]
+pub fn run_application(arguments: impl IntoIterator<Item = String>, entry: fn()) -> i32 {
+    use std::ffi::{CString, c_char, c_int};
+    unsafe extern "C" fn call_entry(_: c_int, _: *mut *mut c_char) -> c_int {
+        if let Some(entry) = APPLICATION_ENTRY.get() {
+            entry();
+        }
+        0
+    }
+    if APPLICATION_ENTRY.set(entry).is_err() {
+        crate::program_log::log("sdl: the application was started twice");
+        return 1;
+    }
+    let mut texts: Vec<CString> = arguments
+        .into_iter()
+        .filter_map(|argument| CString::new(argument).ok())
+        .collect();
+    let mut pointers: Vec<*mut c_char> = texts.iter_mut().map(|t| t.as_ptr().cast_mut()).collect();
+    pointers.push(std::ptr::null_mut());
+    // SAFETY: `pointers` is a null-ended list of the NUL-ended `texts`, both alive for the call
+    // (which does not return until the application ends); `call_entry` has SDL's function type.
+    unsafe {
+        sdl3_sys::main::SDL_RunApp(
+            (pointers.len() - 1) as c_int,
+            pointers.as_mut_ptr(),
+            Some(call_entry),
+            std::ptr::null_mut(),
+        )
     }
 }

@@ -9,9 +9,36 @@
 
 #![allow(unsafe_code)]
 
+use super::sdl::PolledEvent;
 use super::sdl::Renderer;
+/// Dear ImGui's own (safe) API, named through here so that the crate is named in one place.
+pub use dear_imgui_rs as ui;
+use dear_imgui_rs::Key;
 use dear_imgui_rs::render::DrawVert;
 use sdl3_sys::everything::*;
+
+/// A colour of SDL's floats (red, green, blue, alpha) is four of them in a row.
+const _: () = assert!(size_of::<SDL_FColor>() == size_of::<[f32; 4]>());
+
+/// A rectangle of pixels.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct PixelRect {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+impl PixelRect {
+    fn raw(self) -> SDL_Rect {
+        SDL_Rect {
+            x: self.x,
+            y: self.y,
+            w: self.w,
+            h: self.h,
+        }
+    }
+}
 
 impl super::sdl::Window {
     /// SDL's text input started for the window.
@@ -45,12 +72,13 @@ impl Renderer {
     }
 
     /// The clip rectangle set, or cleared with none.
-    pub fn set_clip_rect(self, clip: Option<&SDL_Rect>) {
+    pub fn set_clip_rect(self, clip: Option<PixelRect>) {
+        let clip = clip.map(PixelRect::raw);
         // SAFETY: the window's renderer; a rectangle read during the call, or null (clear).
         unsafe {
             SDL_SetRenderClipRect(
                 self.raw(),
-                clip.map_or(std::ptr::null(), std::ptr::from_ref),
+                clip.as_ref().map_or(std::ptr::null(), std::ptr::from_ref),
             )
         };
     }
@@ -64,7 +92,7 @@ impl Renderer {
         self,
         texture: Option<&Texture>,
         xy: &[[f32; 2]],
-        colours: &[SDL_FColor],
+        colours: &[[f32; 4]],
         vertices: &[DrawVert],
         first: usize,
         indices: &[u16],
@@ -90,7 +118,7 @@ impl Renderer {
                 texture,
                 xy[first..].as_ptr().cast(),
                 8,
-                colours[first..].as_ptr(),
+                colours[first..].as_ptr().cast::<SDL_FColor>(),
                 size_of::<SDL_FColor>() as i32,
                 vertices[first..].as_ptr().cast::<f32>().add(2),
                 stride,
@@ -154,10 +182,11 @@ impl Texture {
 
     /// The pixels of `rect` (the whole texture with none) from `rows`: `height` rows of `pitch`
     /// bytes. False, and nothing done, when `rows` is too short for that.
-    pub fn update(&self, rect: Option<&SDL_Rect>, height: i32, rows: &[u8], pitch: i32) -> bool {
+    pub fn update(&self, rect: Option<PixelRect>, height: i32, rows: &[u8], pitch: i32) -> bool {
         // The call reads the rectangle's rows (the texture's, with none): as wide as the
         // rectangle, as many as it is high, `pitch` bytes apart.
         let (width, rows_read) = rect.map_or((self.width, height), |r| (r.w, r.h));
+        let rect = rect.map(PixelRect::raw);
         if !self.renderer_alive()
             || pitch < 0
             || height < 0
@@ -178,7 +207,7 @@ impl Texture {
         unsafe {
             SDL_UpdateTexture(
                 self.raw,
-                rect.map_or(std::ptr::null(), std::ptr::from_ref),
+                rect.as_ref().map_or(std::ptr::null(), std::ptr::from_ref),
                 rows.as_ptr().cast(),
                 pitch,
             );
@@ -207,6 +236,43 @@ impl Texture {
     }
 }
 
+/// The modifier keys held.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct KeyModifiers {
+    pub ctrl: bool,
+    pub shift: bool,
+    pub alt: bool,
+}
+
+/// The Dear ImGui key for an SDL key, when it uses it.
+fn key_of(code: SDL_Keycode) -> Option<Key> {
+    Some(match code {
+        SDLK_TAB => Key::Tab,
+        SDLK_LEFT => Key::LeftArrow,
+        SDLK_RIGHT => Key::RightArrow,
+        SDLK_UP => Key::UpArrow,
+        SDLK_DOWN => Key::DownArrow,
+        SDLK_PAGEUP => Key::PageUp,
+        SDLK_PAGEDOWN => Key::PageDown,
+        SDLK_HOME => Key::Home,
+        SDLK_END => Key::End,
+        SDLK_INSERT => Key::Insert,
+        SDLK_DELETE => Key::Delete,
+        SDLK_BACKSPACE => Key::Backspace,
+        SDLK_SPACE => Key::Space,
+        SDLK_RETURN => Key::Enter,
+        SDLK_KP_ENTER => Key::KeypadEnter,
+        SDLK_ESCAPE => Key::Escape,
+        SDLK_A => Key::A,
+        SDLK_C => Key::C,
+        SDLK_V => Key::V,
+        SDLK_X => Key::X,
+        SDLK_Y => Key::Y,
+        SDLK_Z => Key::Z,
+        _ => return None,
+    })
+}
+
 /// What Dear ImGui takes from one of SDL's events.
 pub enum UiEvent {
     MouseMotion {
@@ -224,17 +290,20 @@ pub enum UiEvent {
     },
     /// Typed text (none when SDL gave a null one).
     Text(Option<String>),
+    /// A key going down or up, with the modifiers held, and the key when Dear ImGui has a use
+    /// for it.
     Key {
         down: bool,
-        modifiers: SDL_Keymod,
-        key: SDL_Keycode,
+        modifiers: KeyModifiers,
+        key: Option<Key>,
     },
     /// Anything else.
     Other,
 }
 
 /// SDL's `event` as Dear ImGui's kinds.
-pub fn decode_event(event: &SDL_Event) -> UiEvent {
+pub fn decode_event(event: &PolledEvent) -> UiEvent {
+    let event = event.as_sdl();
     // SAFETY: `type` says which member of the event SDL filled.
     unsafe {
         match SDL_EventType(event.r#type) {
@@ -263,8 +332,12 @@ pub fn decode_event(event: &SDL_Event) -> UiEvent {
             }),
             SDL_EVENT_KEY_DOWN | SDL_EVENT_KEY_UP => UiEvent::Key {
                 down: event.key.down,
-                modifiers: event.key.r#mod,
-                key: event.key.key,
+                modifiers: KeyModifiers {
+                    ctrl: event.key.r#mod.0 & SDL_KMOD_CTRL.0 != 0,
+                    shift: event.key.r#mod.0 & SDL_KMOD_SHIFT.0 != 0,
+                    alt: event.key.r#mod.0 & SDL_KMOD_ALT.0 != 0,
+                },
+                key: key_of(event.key.key),
             },
             _ => UiEvent::Other,
         }

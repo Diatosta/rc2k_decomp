@@ -15,6 +15,8 @@ pub(crate) mod gl;
 pub(crate) mod imgui;
 #[cfg(handheld)]
 pub(crate) mod linux_handheld;
+#[cfg(not(any(target_os = "ios", web)))]
+pub(crate) mod mdns;
 #[cfg(rc2k_pgo)]
 mod pgo;
 #[cfg(phone)]
@@ -27,6 +29,8 @@ pub(crate) mod sdl_clipboard;
 #[cfg(not(handheld))]
 pub(crate) mod sdl_gpu;
 pub(crate) mod sdl_input;
+#[cfg(steam_support)]
+pub(crate) mod steam;
 #[cfg(unix)]
 pub(crate) mod unix;
 #[cfg(phone)]

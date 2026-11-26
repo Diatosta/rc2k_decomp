@@ -11,9 +11,9 @@ use crate::memory::plain_floats::FloatRowMut;
 use crate::physics::drive_torque_share::drive_torque_share;
 use crate::physics::engine_torque::engine_torque;
 use crate::physics::revs_from_wheels::revs_from_wheels;
+use crate::platform::ffi::imgui::ui::Ui;
 use crate::race::owner::Race;
 use crate::race::owner_shared::RaceShared;
-use dear_imgui_rs::Ui;
 use std::sync::Mutex;
 
 /// The speed at the graph's right edge.

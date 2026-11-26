@@ -8,10 +8,12 @@
 use crate::debug::timing::STAGES;
 use crate::debug::wear_page::SURFACES;
 use crate::owners::Owners;
+use crate::platform::ffi::imgui::ui::{
+    Condition, TableColumnFlags, TableColumnWidth, TableFlags, TreeNodeFlags, Ui,
+};
 use crate::race::owner::Race;
 use crate::race::owner_frame::Frame;
 use crate::race::owner_physics::Physics;
-use dear_imgui_rs::{Condition, TableColumnFlags, TableColumnWidth, TableFlags, TreeNodeFlags, Ui};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 

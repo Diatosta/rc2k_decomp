@@ -18,30 +18,7 @@ use std::path::Path;
 /// `game` from its first event, on the main thread.
 #[cfg(target_os = "ios")]
 fn main() {
-    use std::ffi::CString;
-    let mut texts: Vec<CString> = std::env::args()
-        .filter_map(|a| CString::new(a).ok())
-        .collect();
-    let mut pointers: Vec<*mut std::ffi::c_char> =
-        texts.iter_mut().map(|t| t.as_ptr().cast_mut()).collect();
-    pointers.push(std::ptr::null_mut());
-    unsafe extern "C" fn entry(
-        _: std::ffi::c_int,
-        _: *mut *mut std::ffi::c_char,
-    ) -> std::ffi::c_int {
-        game();
-        0
-    }
-    // SAFETY: `pointers` is a null-ended list of the NUL-ended `texts`, both alive for the call
-    // (which does not return until the application ends); `entry` has SDL's function type.
-    let code = unsafe {
-        sdl3_sys::main::SDL_RunApp(
-            (pointers.len() - 1) as std::ffi::c_int,
-            pointers.as_mut_ptr(),
-            Some(entry),
-            std::ptr::null_mut(),
-        )
-    };
+    let code = rc2k_decomp::standalone::run_application(std::env::args(), game);
     std::process::exit(code);
 }
 

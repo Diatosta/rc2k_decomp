@@ -244,7 +244,7 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
 
 mod tab {
     use super::*;
-    use dear_imgui_rs::Ui;
+    use crate::platform::ffi::imgui::ui::Ui;
 
     /// A setting with its names, stepped by buttons.
     fn pick(ui: &Ui, label: &str, value: &AtomicU32, names: &[&str]) {

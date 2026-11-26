@@ -19,8 +19,7 @@ impl Gpu {
                 self.device.release_transfer(self.download);
             }
             self.download = Transfer::NONE;
-            self.download =
-                self.make_transfer(SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, bytes as u32)?;
+            self.download = self.make_transfer(TransferUsage::Download, bytes as u32)?;
         }
         let buffer = self.device.acquire_command_buffer()?;
         let copy = buffer.begin_copy_pass();
@@ -81,8 +80,7 @@ impl Gpu {
                 self.device.release_transfer(self.video_transfer);
             }
             self.video_transfer = Transfer::NONE;
-            self.video_transfer =
-                self.make_transfer(SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, bytes)?;
+            self.video_transfer = self.make_transfer(TransferUsage::Download, bytes)?;
         }
         Ok(())
     }

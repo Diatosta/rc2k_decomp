@@ -672,6 +672,13 @@ fn refuse_second_copy(why: &str) -> ! {
     std::process::exit(3)
 }
 
+/// The program on iOS, where it is an application: `entry` runs from SDL's application loop and
+/// this returns the exit code when it ends.
+#[cfg(target_os = "ios")]
+pub fn run_application(arguments: impl IntoIterator<Item = String>, entry: fn()) -> i32 {
+    crate::platform::ffi::sdl::run_application(arguments, entry)
+}
+
 /// Starts the platform and goes through `start`. The current
 /// directory has to be the game's. Does not come back.
 /// `frames`, if not 0: the program ends itself after that many frames were shown.

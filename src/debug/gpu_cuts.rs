@@ -2,9 +2,9 @@
 //! frame drawn. Each removes one kind of GPU work so that the frame rate shows what it cost;
 //! the picture is wrong under a cut, which is the point.
 
+use crate::platform::ffi::imgui::ui::Ui;
 use crate::race::owner::Race;
 use crate::render::dev::gpu_cut::{CUTS, Cuts, live, set_live};
-use dear_imgui_rs::Ui;
 use std::sync::Mutex;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::Instant;

@@ -99,9 +99,7 @@ pub fn pump(o: crate::owners::Owners<'static>) {
             crate::platform::window_mode::set(crate::platform::window_mode::WindowMode::Window);
         }
     }
-    while let Some(event) =
-        crate::platform::event::next(|event| crate::debug::imgui_sdl::event(event.as_sdl()))
-    {
+    while let Some(event) = crate::platform::event::next(crate::debug::imgui_sdl::event) {
         match event {
             Event::Quit if HOLD_QUIT.load(std::sync::atomic::Ordering::Relaxed) => {
                 log("platform: the window was closed during the copy: quitting at its end");

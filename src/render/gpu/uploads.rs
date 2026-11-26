@@ -16,7 +16,7 @@ impl Gpu {
     }
 
     pub(super) fn upload_white(&self) -> Result<(), String> {
-        let transfer = self.make_transfer(SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, 4)?;
+        let transfer = self.make_transfer(TransferUsage::Upload, 4)?;
         self.fill_transfer(transfer, 0, &[0xFF; 4])?;
         // The command buffer is submitted at once.
         let commands = self.device.acquire_command_buffer()?;
@@ -48,7 +48,7 @@ impl Gpu {
             if !self.transfer.is_none() {
                 self.device.release_transfer(self.transfer);
             }
-            self.transfer = self.make_transfer(SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, room)?;
+            self.transfer = self.make_transfer(TransferUsage::Upload, room)?;
             self.transfer_room = room;
         }
         Ok(())

@@ -44,20 +44,14 @@ impl Gpu {
         made.colour = self.make_texture(
             width,
             height,
-            SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER,
+            TextureUsage::COLOUR_TARGET | TextureUsage::SAMPLER,
         )?;
-        made.depth = self.make_texture_of(
-            DEPTH_FORMAT,
-            width,
-            height,
-            SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET,
-        )?;
-        made.canvas = self.make_texture(width, height, SDL_GPU_TEXTUREUSAGE_SAMPLER)?;
-        made.canvas_transfer =
-            self.make_transfer(SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, width * height * 4)?;
-        made.background = self.make_texture(width, height, SDL_GPU_TEXTUREUSAGE_SAMPLER)?;
-        made.background_transfer =
-            self.make_transfer(SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, width * height * 4)?;
+        made.depth =
+            self.make_texture_of(DEPTH_FORMAT, width, height, TextureUsage::DEPTH_TARGET)?;
+        made.canvas = self.make_texture(width, height, TextureUsage::SAMPLER)?;
+        made.canvas_transfer = self.make_transfer(TransferUsage::Upload, width * height * 4)?;
+        made.background = self.make_texture(width, height, TextureUsage::SAMPLER)?;
+        made.background_transfer = self.make_transfer(TransferUsage::Upload, width * height * 4)?;
         Ok(())
     }
 
@@ -82,7 +76,7 @@ impl Gpu {
 
     pub(in crate::render) fn make_transfer(
         &self,
-        usage: SDL_GPUTransferBufferUsage,
+        usage: TransferUsage,
         size: u32,
     ) -> Result<Transfer, String> {
         self.device.create_transfer(usage, size)
@@ -120,20 +114,16 @@ impl Gpu {
         let colour = self.make_texture(
             size.0,
             size.1,
-            SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER,
+            TextureUsage::COLOUR_TARGET | TextureUsage::SAMPLER,
         )?;
-        let depth = match self.make_texture_of(
-            DEPTH_FORMAT,
-            size.0,
-            size.1,
-            SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET,
-        ) {
-            Ok(depth) => depth,
-            Err(why) => {
-                self.device.release_texture(colour);
-                return Err(why);
-            }
-        };
+        let depth =
+            match self.make_texture_of(DEPTH_FORMAT, size.0, size.1, TextureUsage::DEPTH_TARGET) {
+                Ok(depth) => depth,
+                Err(why) => {
+                    self.device.release_texture(colour);
+                    return Err(why);
+                }
+            };
         if let Some(old) = self.small.replace(Small {
             colour,
             depth,
@@ -157,7 +147,7 @@ impl Gpu {
         if self.menu_high.as_ref().is_some_and(|h| h.size == size) {
             return Ok(());
         }
-        let both = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+        let both = TextureUsage::COLOUR_TARGET | TextureUsage::SAMPLER;
         let mut colour = [Texture::NONE; 2];
         let mut shown = Texture::NONE;
         let mut kept = Texture::NONE;
@@ -167,12 +157,8 @@ impl Gpu {
             colour[1] = self.make_texture(size.0, size.1, both)?;
             shown = self.make_texture(size.0, size.1, both)?;
             kept = self.make_texture(self.width, self.height, both)?;
-            depth = self.make_texture_of(
-                DEPTH_FORMAT,
-                size.0,
-                size.1,
-                SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET,
-            )?;
+            depth =
+                self.make_texture_of(DEPTH_FORMAT, size.0, size.1, TextureUsage::DEPTH_TARGET)?;
             Ok(())
         })();
         if let Err(why) = made {

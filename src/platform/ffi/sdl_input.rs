@@ -527,18 +527,31 @@ pub fn push_gamepad_button_event(button: SDL_GamepadButton, down: bool) {
     }
 }
 
-/// A gamepad axis moved to `value`, pushed on SDL's event queue.
+/// The stand-in gamepad's right stick moved to `value` on its vertical axis, pushed on SDL's
+/// event queue.
 #[cfg(feature = "remote")]
-pub fn push_gamepad_axis_event(axis: SDL_GamepadAxis, value: i16) {
+pub fn push_gamepad_right_stick_y(value: i16) {
     // SAFETY: as `push_key_event`.
     unsafe {
         let mut event: SDL_Event = std::mem::zeroed();
         event.r#type = SDL_EVENT_GAMEPAD_AXIS_MOTION.0;
-        event.gaxis.axis = axis.0 as u8;
+        event.gaxis.axis = SDL_GAMEPAD_AXIS_RIGHTY.0 as u8;
         event.gaxis.value = value;
         SDL_PushEvent(&raw mut event);
     }
 }
+
+/// A key of the keyboard, SDL's scancode.
+#[cfg(feature = "remote")]
+pub type Scancode = SDL_Scancode;
+
+/// A button of a gamepad, SDL's.
+#[cfg(feature = "remote")]
+pub type GamepadButton = SDL_GamepadButton;
+
+/// A joystick's number while it is plugged in, SDL's.
+#[cfg(feature = "remote")]
+pub type JoystickId = SDL_JoystickID;
 
 /// A quit request pushed on SDL's event queue.
 #[cfg(feature = "remote")]

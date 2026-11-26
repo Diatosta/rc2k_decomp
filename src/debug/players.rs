@@ -5,8 +5,8 @@
 
 use crate::menu::owner::Menus;
 use crate::physics::car_store::Car;
+use crate::platform::ffi::imgui::ui::{TableFlags, Ui};
 use crate::race::owner::Race;
-use dear_imgui_rs::{TableFlags, Ui};
 
 /// The player dump's labels and offsets, in its order.
 const PLAYER_ROWS: [(&str, usize); 51] = [
@@ -171,7 +171,7 @@ pub fn tab(menus: &Menus, race: &Race, ui: &Ui) {
     ));
     if ui.collapsing_header(
         "Cars (the race dump)",
-        dear_imgui_rs::TreeNodeFlags::DEFAULT_OPEN,
+        crate::platform::ffi::imgui::ui::TreeNodeFlags::DEFAULT_OPEN,
     ) {
         table(
             ui,
@@ -188,7 +188,7 @@ pub fn tab(menus: &Menus, race: &Race, ui: &Ui) {
     }
     if ui.collapsing_header(
         "Players (the data dump)",
-        dear_imgui_rs::TreeNodeFlags::DEFAULT_OPEN,
+        crate::platform::ffi::imgui::ui::TreeNodeFlags::DEFAULT_OPEN,
     ) {
         table(
             ui,

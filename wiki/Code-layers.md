@@ -48,12 +48,12 @@ makes a test depend on the machine.
 ## Further rules the script checks
 
 1. **System crates** (`sdl3_sys`, `libc`, `windows_sys`, `dear_imgui_*`, `mdns_sd`) are named only
-   under `src/platform/` (SDL's events are decoded in `platform::event`). At the start (2026-11-19): 29 lines in 23 files outside it (`render/gpu*` for the SDL GPU API,
-   `debug/*` for Dear ImGui, `net/bonjour.rs`, `net/steam/flat.rs`, `first_run.rs`, `remote/driver.rs`,
-   `bin/rc2k.rs`). A `use sdl3_sys::..` line counts once, so `render/gpu.rs` (84 `SDL_` mentions)
-   shows as one line.Open: either `render/gpu*` and `debug/imgui_sdl.rs` become allowed
-   homes (they ARE back ends), or their SDL calls move behind `platform::ffi::sdl_gpu` / `ffi::imgui`,
-   which already exist.
+   under `src/platform/` (SDL's events are decoded in `platform::event`). Every C call goes through
+   a safe wrapper in `platform::ffi`, a module per library: the SDL GPU API in `ffi::sdl_gpu` (the
+   renderer names its formats, usages, blend factors and so on through the wrapper's own types),
+   Dear ImGui's SDL side and its safe API (`ffi::imgui`, `ffi::imgui::ui`), Valve's Steam library
+   (`ffi::steam`, with the byte readers of its callbacks in `rc2k_core::net::steam_callbacks`),
+   Bonjour (`ffi::mdns`). At the start (2026-11-19) there were 28 uses outside; now none.
 2. **`platform::ffi` looks at nothing above it** (clean: `web`, `arch`, `vibrate` and `process` live in `ffi`; the program's `finish` and fault report reach the signal handlers through `ffi::process::set_handlers`).
 3. **`rc2k_core` does no I/O**: no files, sockets, threads, clock reads, environment or process.
    Value types under those paths (`std::time::Duration`, `std::net::Ipv4Addr`) are allowed.

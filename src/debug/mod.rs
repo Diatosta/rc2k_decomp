@@ -19,7 +19,7 @@ pub mod imgui_sdl {
     pub fn renderer_going() {}
 
     /// No event taken.
-    pub fn event(_event: &sdl3_sys::everything::SDL_Event) -> bool {
+    pub fn event(_event: &crate::platform::ffi::sdl::PolledEvent) -> bool {
         false
     }
 

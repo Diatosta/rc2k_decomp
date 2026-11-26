@@ -4,9 +4,9 @@
 
 use crate::effects::owner::Effects;
 use crate::effects::setup::effects_settings;
+use crate::platform::ffi::imgui::ui::{TreeNodeFlags, Ui};
 use crate::race::effects_settings_store::EffectsSettings;
 use crate::scene::owner::Scene;
-use dear_imgui_rs::{TreeNodeFlags, Ui};
 
 /// Where a figure is read.
 #[derive(Clone, Copy)]

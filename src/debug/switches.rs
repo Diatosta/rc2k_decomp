@@ -4,8 +4,8 @@
 //! texts. These are the game's own variables: the race's settings copy (`race::settings_copy`)
 //! and a stage's load may put them back.
 
+use crate::platform::ffi::imgui::ui::Ui;
 use crate::race::owner::Race;
-use dear_imgui_rs::Ui;
 
 /// A tick box over a switch of 0 and 1, with the key it had and what it does.
 fn tick(ui: &Ui, key: u32, name: &str, value: &mut u32, about: &str) {

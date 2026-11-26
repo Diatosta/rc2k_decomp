@@ -204,15 +204,327 @@ impl RenderPass {
     }
 }
 
+/// Which stage of the pipeline a shader runs in.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ShaderStage {
+    Vertex,
+    Fragment,
+}
+
+impl ShaderStage {
+    fn raw(self) -> SDL_GPUShaderStage {
+        match self {
+            ShaderStage::Vertex => SDL_GPU_SHADERSTAGE_VERTEX,
+            ShaderStage::Fragment => SDL_GPU_SHADERSTAGE_FRAGMENT,
+        }
+    }
+}
+
+/// The pixel formats of the textures the renderer makes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TextureFormat {
+    /// Blue, green, red, alpha: a byte each.
+    Colour,
+    /// One 32-bit float of depth.
+    Depth,
+    /// One byte (a video frame's luma plane).
+    Luma,
+    /// Two bytes (a video frame's interleaved chroma planes).
+    Chroma,
+}
+
+impl TextureFormat {
+    fn raw(self) -> SDL_GPUTextureFormat {
+        match self {
+            TextureFormat::Colour => SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM,
+            TextureFormat::Depth => SDL_GPU_TEXTUREFORMAT_D32_FLOAT,
+            TextureFormat::Luma => SDL_GPU_TEXTUREFORMAT_R8_UNORM,
+            TextureFormat::Chroma => SDL_GPU_TEXTUREFORMAT_R8G8_UNORM,
+        }
+    }
+}
+
+/// What a texture is used for (combined with `|`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct TextureUsage(SDL_GPUTextureUsageFlags);
+
+impl TextureUsage {
+    /// Read by a fragment shader through a sampler.
+    pub const SAMPLER: TextureUsage = TextureUsage(SDL_GPU_TEXTUREUSAGE_SAMPLER);
+    /// Drawn into as a colour target.
+    pub const COLOUR_TARGET: TextureUsage = TextureUsage(SDL_GPU_TEXTUREUSAGE_COLOR_TARGET);
+    /// Drawn into as the depth target.
+    pub const DEPTH_TARGET: TextureUsage = TextureUsage(SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET);
+}
+
+impl std::ops::BitOr for TextureUsage {
+    type Output = TextureUsage;
+    fn bitor(self, other: TextureUsage) -> TextureUsage {
+        TextureUsage(self.0 | other.0)
+    }
+}
+
+/// Which way a transfer buffer's bytes travel.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TransferUsage {
+    /// From the program to the GPU.
+    Upload,
+    /// From the GPU to the program.
+    Download,
+}
+
+impl TransferUsage {
+    fn raw(self) -> SDL_GPUTransferBufferUsage {
+        match self {
+            TransferUsage::Upload => SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
+            TransferUsage::Download => SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD,
+        }
+    }
+}
+
+/// A blending factor: what the source or the target colour is multiplied by.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BlendFactor {
+    Zero,
+    One,
+    SourceColour,
+    OneMinusSourceColour,
+    SourceAlpha,
+    OneMinusSourceAlpha,
+    TargetAlpha,
+    OneMinusTargetAlpha,
+    TargetColour,
+    OneMinusTargetColour,
+    SourceAlphaSaturate,
+}
+
+impl BlendFactor {
+    fn raw(self) -> SDL_GPUBlendFactor {
+        match self {
+            BlendFactor::Zero => SDL_GPU_BLENDFACTOR_ZERO,
+            BlendFactor::One => SDL_GPU_BLENDFACTOR_ONE,
+            BlendFactor::SourceColour => SDL_GPU_BLENDFACTOR_SRC_COLOR,
+            BlendFactor::OneMinusSourceColour => SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_COLOR,
+            BlendFactor::SourceAlpha => SDL_GPU_BLENDFACTOR_SRC_ALPHA,
+            BlendFactor::OneMinusSourceAlpha => SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
+            BlendFactor::TargetAlpha => SDL_GPU_BLENDFACTOR_DST_ALPHA,
+            BlendFactor::OneMinusTargetAlpha => SDL_GPU_BLENDFACTOR_ONE_MINUS_DST_ALPHA,
+            BlendFactor::TargetColour => SDL_GPU_BLENDFACTOR_DST_COLOR,
+            BlendFactor::OneMinusTargetColour => SDL_GPU_BLENDFACTOR_ONE_MINUS_DST_COLOR,
+            BlendFactor::SourceAlphaSaturate => SDL_GPU_BLENDFACTOR_SRC_ALPHA_SATURATE,
+        }
+    }
+}
+
+/// Additive blending: the source times its factor plus the target times its factor, for the
+/// colour and (with its own factors) for the alpha.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Blend {
+    pub colour_source: BlendFactor,
+    pub colour_target: BlendFactor,
+    pub alpha_source: BlendFactor,
+    pub alpha_target: BlendFactor,
+}
+
+impl Blend {
+    /// The same factors for the colour and the alpha.
+    pub fn same(source: BlendFactor, target: BlendFactor) -> Blend {
+        Blend {
+            colour_source: source,
+            colour_target: target,
+            alpha_source: source,
+            alpha_target: target,
+        }
+    }
+}
+
+/// How a fragment's depth is compared with the depth target's.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CompareOp {
+    Never,
+    Less,
+    Equal,
+    LessOrEqual,
+    Greater,
+    NotEqual,
+    GreaterOrEqual,
+    Always,
+}
+
+impl CompareOp {
+    fn raw(self) -> SDL_GPUCompareOp {
+        match self {
+            CompareOp::Never => SDL_GPU_COMPAREOP_NEVER,
+            CompareOp::Less => SDL_GPU_COMPAREOP_LESS,
+            CompareOp::Equal => SDL_GPU_COMPAREOP_EQUAL,
+            CompareOp::LessOrEqual => SDL_GPU_COMPAREOP_LESS_OR_EQUAL,
+            CompareOp::Greater => SDL_GPU_COMPAREOP_GREATER,
+            CompareOp::NotEqual => SDL_GPU_COMPAREOP_NOT_EQUAL,
+            CompareOp::GreaterOrEqual => SDL_GPU_COMPAREOP_GREATER_OR_EQUAL,
+            CompareOp::Always => SDL_GPU_COMPAREOP_ALWAYS,
+        }
+    }
+}
+
+/// Which triangles are not drawn: those facing away (`Back`), toward (`Front`) the viewer, or none.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CullMode {
+    None,
+    Front,
+    Back,
+}
+
+impl CullMode {
+    fn raw(self) -> SDL_GPUCullMode {
+        match self {
+            CullMode::None => SDL_GPU_CULLMODE_NONE,
+            CullMode::Front => SDL_GPU_CULLMODE_FRONT,
+            CullMode::Back => SDL_GPU_CULLMODE_BACK,
+        }
+    }
+}
+
+/// How the triangles are filled and which are shown.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Rasterizer {
+    pub cull: CullMode,
+    /// Whether the triangles that face the viewer are the clockwise ones on the screen
+    /// (otherwise the counter-clockwise).
+    pub clockwise_front: bool,
+    /// Depth is clamped to the target's range where the device can (see `depth_clamp`),
+    /// clipped where it cannot; otherwise left alone.
+    pub clamp_depth: bool,
+}
+
+impl Rasterizer {
+    /// No culling, counter-clockwise fronts, depth left alone.
+    pub const PLAIN: Rasterizer = Rasterizer {
+        cull: CullMode::None,
+        clockwise_front: false,
+        clamp_depth: false,
+    };
+
+    fn raw(self) -> SDL_GPURasterizerState {
+        SDL_GPURasterizerState {
+            fill_mode: SDL_GPU_FILLMODE_FILL,
+            cull_mode: self.cull.raw(),
+            front_face: if self.clockwise_front {
+                SDL_GPU_FRONTFACE_CLOCKWISE
+            } else {
+                SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE
+            },
+            enable_depth_clip: self.clamp_depth && !depth_clamp(),
+            ..Default::default()
+        }
+    }
+}
+
+/// The depth target of a pipeline and how a fragment is tested against it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct DepthTest {
+    pub format: TextureFormat,
+    pub compare: CompareOp,
+    /// Whether the fragments that pass write their depth.
+    pub write: bool,
+}
+
+/// The type of one vertex attribute.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum VertexFormat {
+    /// Two 32-bit floats.
+    Float2,
+    /// Four 32-bit floats.
+    Float4,
+    /// Four bytes, each read as 0..1.
+    Byte4Normalised,
+}
+
+impl VertexFormat {
+    fn raw(self) -> SDL_GPUVertexElementFormat {
+        match self {
+            VertexFormat::Float2 => SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2,
+            VertexFormat::Float4 => SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,
+            VertexFormat::Byte4Normalised => SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM,
+        }
+    }
+}
+
+/// One field of the vertex buffer's records: the shader's input `location` reads a value of
+/// `format` at byte `offset` of a record.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct VertexAttribute {
+    pub location: u32,
+    pub format: VertexFormat,
+    pub offset: u32,
+}
+
+impl VertexAttribute {
+    pub const fn new(location: u32, format: VertexFormat, offset: u32) -> VertexAttribute {
+        VertexAttribute {
+            location,
+            format,
+            offset,
+        }
+    }
+
+    fn raw(self) -> SDL_GPUVertexAttribute {
+        SDL_GPUVertexAttribute {
+            location: self.location,
+            buffer_slot: 0,
+            format: self.format.raw(),
+            offset: self.offset,
+        }
+    }
+}
+
 /// What a graphics pipeline is made of besides its shaders (the pipelines have one colour
 /// target and triangle lists).
 pub struct PipelineSpec<'a> {
     /// The one vertex buffer's pitch and the attributes read from it; none: no vertices.
-    pub vertices: Option<(u32, &'a [SDL_GPUVertexAttribute])>,
-    pub colour: SDL_GPUColorTargetDescription,
-    pub rasterizer: SDL_GPURasterizerState,
-    /// The depth test's state and the depth target's format; none: no depth target.
-    pub depth: Option<(SDL_GPUDepthStencilState, SDL_GPUTextureFormat)>,
+    pub vertices: Option<(u32, &'a [VertexAttribute])>,
+    /// The colour target's format.
+    pub colour_format: TextureFormat,
+    /// How the colour is blended with the target's; none: it replaces it.
+    pub blend: Option<Blend>,
+    /// Whether colour is written at all (a depth-only pass writes none).
+    pub write_colour: bool,
+    pub rasterizer: Rasterizer,
+    /// The depth target and test; none: no depth target.
+    pub depth: Option<DepthTest>,
+}
+
+impl PipelineSpec<'_> {
+    /// No vertices, no blending, no depth: every pixel of a target of `colour_format` replaced.
+    pub const fn replacing(colour_format: TextureFormat) -> PipelineSpec<'static> {
+        PipelineSpec {
+            vertices: None,
+            colour_format,
+            blend: None,
+            write_colour: true,
+            rasterizer: Rasterizer::PLAIN,
+            depth: None,
+        }
+    }
+
+    fn colour_target(&self) -> SDL_GPUColorTargetDescription {
+        let mut blend_state = SDL_GPUColorTargetBlendState {
+            enable_color_write_mask: !self.write_colour,
+            ..Default::default()
+        };
+        if let Some(blend) = self.blend {
+            blend_state.enable_blend = true;
+            blend_state.src_color_blendfactor = blend.colour_source.raw();
+            blend_state.dst_color_blendfactor = blend.colour_target.raw();
+            blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
+            blend_state.src_alpha_blendfactor = blend.alpha_source.raw();
+            blend_state.dst_alpha_blendfactor = blend.alpha_target.raw();
+            blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+        }
+        SDL_GPUColorTargetDescription {
+            format: self.colour_format.raw(),
+            blend_state,
+        }
+    }
 }
 
 /// A shader's code in each format a device may take: SPIR-V (Vulkan), and on Apple systems also
@@ -326,7 +638,7 @@ impl Device {
     pub fn create_shader(
         self,
         code: ShaderCode,
-        stage: SDL_GPUShaderStage,
+        stage: ShaderStage,
         samplers: u32,
         uniforms: u32,
     ) -> Result<Shader, String> {
@@ -336,7 +648,7 @@ impl Device {
             code: code.as_ptr(),
             entrypoint: entry.as_ptr(),
             format,
-            stage,
+            stage: stage.raw(),
             num_samplers: samplers,
             num_uniform_buffers: uniforms,
             ..Default::default()
@@ -348,9 +660,33 @@ impl Device {
             .ok_or_else(error)
     }
 
-    pub fn create_sampler(self, info: &SDL_GPUSamplerCreateInfo) -> Result<Sampler, String> {
+    /// A sampler: nearest or linear filtering, clamped to the edge or repeating, and with the
+    /// picture's smaller levels readable or not.
+    pub fn create_sampler(self, linear: bool, clamp: bool, mips: bool) -> Result<Sampler, String> {
+        let filter = if linear {
+            SDL_GPU_FILTER_LINEAR
+        } else {
+            SDL_GPU_FILTER_NEAREST
+        };
+        let address = if clamp {
+            SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE
+        } else {
+            SDL_GPU_SAMPLERADDRESSMODE_REPEAT
+        };
+        let info = SDL_GPUSamplerCreateInfo {
+            min_filter: filter,
+            mag_filter: filter,
+            // Nearest within a level; the levels past the first are read only by the mipmapping
+            // samplers (`max_lod` 0 keeps the others to the full picture).
+            mipmap_mode: SDL_GPU_SAMPLERMIPMAPMODE_NEAREST,
+            max_lod: if mips { 1000.0 } else { 0.0 },
+            address_mode_u: address,
+            address_mode_v: address,
+            address_mode_w: address,
+            ..Default::default()
+        };
         // SAFETY: `info` is plain values (no pointers) and lives through the call.
-        let sampler = unsafe { SDL_CreateGPUSampler(self.0, info) };
+        let sampler = unsafe { SDL_CreateGPUSampler(self.0, &raw const info) };
         (!sampler.is_null())
             .then_some(Sampler(sampler))
             .ok_or_else(error)
@@ -358,10 +694,10 @@ impl Device {
 
     pub fn create_texture(
         self,
-        format: SDL_GPUTextureFormat,
+        format: TextureFormat,
         width: u32,
         height: u32,
-        usage: SDL_GPUTextureUsageFlags,
+        usage: TextureUsage,
     ) -> Result<Texture, String> {
         self.create_texture_levels(format, width, height, usage, 1)
     }
@@ -369,16 +705,16 @@ impl Device {
     /// As `create_texture`, with `levels` mipmap levels (the full size counts as one).
     pub fn create_texture_levels(
         self,
-        format: SDL_GPUTextureFormat,
+        format: TextureFormat,
         width: u32,
         height: u32,
-        usage: SDL_GPUTextureUsageFlags,
+        usage: TextureUsage,
         levels: u32,
     ) -> Result<Texture, String> {
         let info = SDL_GPUTextureCreateInfo {
             r#type: SDL_GPU_TEXTURETYPE_2D,
-            format,
-            usage,
+            format: format.raw(),
+            usage: usage.0,
             width,
             height,
             layer_count_or_depth: 1,
@@ -412,13 +748,18 @@ impl Device {
                 instance_step_rate: 0,
             }]
         });
-        let attributes = spec.vertices.map_or(&[][..], |(_, attributes)| attributes);
-        let colour = [spec.colour];
+        let attributes: Vec<SDL_GPUVertexAttribute> = spec
+            .vertices
+            .map_or(&[][..], |(_, attributes)| attributes)
+            .iter()
+            .map(|attribute| attribute.raw())
+            .collect();
+        let colour = [spec.colour_target()];
         let mut info = SDL_GPUGraphicsPipelineCreateInfo {
             vertex_shader: vertex_shader.0,
             fragment_shader: fragment_shader.0,
             primitive_type: SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
-            rasterizer_state: spec.rasterizer,
+            rasterizer_state: spec.rasterizer.raw(),
             target_info: SDL_GPUGraphicsPipelineTargetInfo {
                 color_target_descriptions: colour.as_ptr(),
                 num_color_targets: 1,
@@ -434,9 +775,14 @@ impl Device {
                 num_vertex_attributes: attributes.len() as u32,
             };
         }
-        if let Some((state, format)) = spec.depth {
-            info.depth_stencil_state = state;
-            info.target_info.depth_stencil_format = format;
+        if let Some(depth) = spec.depth {
+            info.depth_stencil_state = SDL_GPUDepthStencilState {
+                compare_op: depth.compare.raw(),
+                enable_depth_test: true,
+                enable_depth_write: depth.write,
+                ..Default::default()
+            };
+            info.target_info.depth_stencil_format = depth.format.raw();
             info.target_info.has_depth_stencil_target = true;
         }
         // SAFETY: `info` and the arrays it points to (`colour`, `buffer`, the attributes) live
@@ -450,13 +796,9 @@ impl Device {
             .ok_or_else(error)
     }
 
-    pub fn create_transfer(
-        self,
-        usage: SDL_GPUTransferBufferUsage,
-        size: u32,
-    ) -> Result<Transfer, String> {
+    pub fn create_transfer(self, usage: TransferUsage, size: u32) -> Result<Transfer, String> {
         let info = SDL_GPUTransferBufferCreateInfo {
-            usage,
+            usage: usage.raw(),
             size,
             props: SDL_PropertiesID(0),
         };

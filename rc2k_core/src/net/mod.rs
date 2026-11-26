@@ -20,4 +20,5 @@ pub mod rate;
 pub mod record;
 pub mod screens;
 pub mod shares;
+pub mod steam_callbacks;
 pub mod tailscale;

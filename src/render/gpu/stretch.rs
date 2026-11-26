@@ -3,8 +3,7 @@
 //! the whole frame's millions.
 
 use super::{Gpu, Pipeline, STRETCH_FRAG, Texture};
-use crate::platform::ffi::sdl_gpu::{self, Transfer};
-use sdl3_sys::everything::*;
+use crate::platform::ffi::sdl_gpu::{self, TextureUsage, Transfer, TransferUsage};
 
 /// The target and the buffer for stretched pictures of one size, with their pipeline.
 pub struct Stretched {
@@ -33,15 +32,14 @@ impl Gpu {
         if let Some(old) = self.stretched.take() {
             old.release(self.device);
         }
-        let target = self.make_texture(size.0, size.1, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET)?;
-        let transfer =
-            match self.make_transfer(SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, size.0 * size.1 * 4) {
-                Ok(transfer) => transfer,
-                Err(why) => {
-                    self.device.release_texture(target);
-                    return Err(why);
-                }
-            };
+        let target = self.make_texture(size.0, size.1, TextureUsage::COLOUR_TARGET)?;
+        let transfer = match self.make_transfer(TransferUsage::Download, size.0 * size.1 * 4) {
+            Ok(transfer) => transfer,
+            Err(why) => {
+                self.device.release_texture(target);
+                return Err(why);
+            }
+        };
         let pipeline = match self.make_stretch_pipeline() {
             Ok(pipeline) => pipeline,
             Err(why) => {

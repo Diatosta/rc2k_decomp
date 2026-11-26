@@ -340,10 +340,8 @@ fn ios_wish() -> String {
 /// here), then the program ends. The technical reason (`_reason`) is only in the log.
 #[cfg(target_os = "ios")]
 fn page(_reason: &str) -> Option<String> {
-    use sdl3_sys::everything::SDL_MESSAGEBOX_ERROR;
     if crate::platform::ffi::sdl::init_video() {
-        crate::platform::ffi::sdl::show_message_box(
-            SDL_MESSAGEBOX_ERROR,
+        crate::platform::ffi::sdl::show_error_box(
             c"Rally Championship",
             c"No game files were found.\n\n\
               1. Open the Files app, then On My iPhone, then Rally Championship.\n\
@@ -476,7 +474,6 @@ fn page_scale(window: crate::platform::ffi::sdl::Window) -> f32 {
 #[cfg(not(target_os = "ios"))]
 fn page(message: &str) -> Option<String> {
     use crate::platform::ffi::sdl;
-    use sdl3_sys::everything::*;
     if !sdl::init_video() {
         return None;
     }
@@ -495,11 +492,7 @@ fn page(message: &str) -> Option<String> {
     let mut answer = None;
     'page: loop {
         while let Some(event) = sdl::poll_event() {
-            if event.kind() == SDL_EVENT_QUIT
-                || event
-                    .key()
-                    .is_some_and(|(code, down)| down && code == SDL_SCANCODE_ESCAPE.0)
-            {
+            if event.is_quit() || event.is_escape_down() {
                 break 'page;
             }
             if let Some(path) = event.dropped() {

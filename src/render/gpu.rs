@@ -30,11 +30,11 @@ use super::dev::gpu_cut::Cuts;
 use super::gles::mip_levels;
 use super::{CommandList, Target, TextureNote};
 use crate::platform::ffi::sdl_gpu::{
-    self, Buffer, Device, Fence, Pipeline, PipelineSpec, Sampler, Shader, ShaderCode, Texture,
-    Transfer,
+    self, Blend, BlendFactor, Buffer, CompareOp, CullMode, DepthTest, Device, Fence, Pipeline,
+    PipelineSpec, Rasterizer, Sampler, Shader, ShaderCode, ShaderStage, Texture, TextureFormat,
+    TextureUsage, Transfer, TransferUsage, VertexAttribute, VertexFormat,
 };
 use crate::program_log::log;
-use sdl3_sys::everything::*;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -64,8 +64,8 @@ const UV_FRAG: ShaderCode = shader_code!("nv12_uv.frag");
 /// The frame stretched to a smaller picture (`stretch`).
 const STRETCH_FRAG: ShaderCode = shader_code!("stretch.frag");
 
-const COLOUR_FORMAT: SDL_GPUTextureFormat = SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM;
-pub(in crate::render) const DEPTH_FORMAT: SDL_GPUTextureFormat = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
+const COLOUR_FORMAT: TextureFormat = TextureFormat::Colour;
+pub(in crate::render) const DEPTH_FORMAT: TextureFormat = TextureFormat::Depth;
 const VERTEX_BYTES: u32 = 32;
 
 struct CachedTexture {
@@ -249,10 +249,10 @@ impl Gpu {
     /// needs.
     fn make_fixed_parts(&mut self) -> Result<(), String> {
         let gpu = self;
-        gpu.scene_vert = gpu.shader(SCENE_VERT, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1)?;
-        gpu.scene_frag = gpu.shader(SCENE_FRAG, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1)?;
-        let overlay_vert = gpu.shader(OVERLAY_VERT, SDL_GPU_SHADERSTAGE_VERTEX, 0, 0)?;
-        let overlay_frag = gpu.shader(OVERLAY_FRAG, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0);
+        gpu.scene_vert = gpu.shader(SCENE_VERT, ShaderStage::Vertex, 0, 1)?;
+        gpu.scene_frag = gpu.shader(SCENE_FRAG, ShaderStage::Fragment, 1, 1)?;
+        let overlay_vert = gpu.shader(OVERLAY_VERT, ShaderStage::Vertex, 0, 0)?;
+        let overlay_frag = gpu.shader(OVERLAY_FRAG, ShaderStage::Fragment, 1, 0);
         let overlay_frag = match overlay_frag {
             Ok(shader) => shader,
             Err(why) => {
@@ -265,8 +265,8 @@ impl Gpu {
         gpu.device.release_shader(overlay_vert);
         gpu.device.release_shader(overlay_frag);
         gpu.overlay = overlay?;
-        let merge_vert = gpu.shader(OVERLAY_VERT, SDL_GPU_SHADERSTAGE_VERTEX, 0, 0)?;
-        let merge_frag = gpu.shader(MERGE_FRAG, SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 0);
+        let merge_vert = gpu.shader(OVERLAY_VERT, ShaderStage::Vertex, 0, 0)?;
+        let merge_frag = gpu.shader(MERGE_FRAG, ShaderStage::Fragment, 3, 0);
         let merge_frag = match merge_frag {
             Ok(shader) => shader,
             Err(why) => {
@@ -287,7 +287,7 @@ impl Gpu {
             }
         }
         gpu.nearest = gpu.samplers[0];
-        gpu.white = gpu.make_texture(1, 1, SDL_GPU_TEXTUREUSAGE_SAMPLER)?;
+        gpu.white = gpu.make_texture(1, 1, TextureUsage::SAMPLER)?;
         gpu.upload_white()
     }
 

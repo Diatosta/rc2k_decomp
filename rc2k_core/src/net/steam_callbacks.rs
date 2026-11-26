@@ -1,5 +1,5 @@
 //! What Steam's callbacks and call results carry, read out of their bytes: the layouts of the
-//! Steamworks SDK this program is written against (see `flat`), kept apart from the library so
+//! Steamworks SDK this program is written against (see `platform::ffi::steam`), kept apart from the library so
 //! they are tested everywhere. A structure's packing depends on the platform (4 bytes on Linux
 //! and macOS, 8 on Windows), so each reader takes it as `large`.
 
@@ -16,7 +16,7 @@ pub mod id {
 }
 
 /// Whether this platform's callback structures are packed to 8 bytes (Windows) and not 4.
-pub(super) const LARGE_PACK: bool = !cfg!(any(target_os = "linux", target_os = "macos"));
+pub const LARGE_PACK: bool = !cfg!(any(target_os = "linux", target_os = "macos"));
 
 /// `ESteamNetworkingConnectionState`.
 pub mod state {
@@ -26,7 +26,7 @@ pub mod state {
 }
 
 /// `EResult::k_EResultOK`.
-pub(super) const RESULT_OK: i32 = 1;
+pub const RESULT_OK: i32 = 1;
 /// `EChatRoomEnterResponse::k_EChatRoomEnterResponseSuccess`.
 const ENTER_SUCCESS: u32 = 1;
 
@@ -46,12 +46,12 @@ fn u64_at(b: &[u8], at: usize) -> Option<u64> {
 
 /// An answer to an asynchronous call is ready: the call, the callback its answer is, the
 /// answer's size.
-pub(super) fn api_call_completed(b: &[u8]) -> Option<(u64, i32, u32)> {
+pub fn api_call_completed(b: &[u8]) -> Option<(u64, i32, u32)> {
     Some((u64_at(b, 0)?, u32_at(b, 8)? as i32, u32_at(b, 12)?))
 }
 
 /// The lobby `LobbyCreated_t` reports, or the `EResult` that says why not.
-pub(super) fn lobby_created(b: &[u8], large: bool) -> Option<Result<u64, i32>> {
+pub fn lobby_created(b: &[u8], large: bool) -> Option<Result<u64, i32>> {
     let result = u32_at(b, 0)? as i32;
     if result != RESULT_OK {
         return Some(Err(result));
@@ -60,17 +60,17 @@ pub(super) fn lobby_created(b: &[u8], large: bool) -> Option<Result<u64, i32>> {
 }
 
 /// Whether `LobbyEnter_t` says the lobby was entered.
-pub(super) fn lobby_entered(b: &[u8]) -> Option<bool> {
+pub fn lobby_entered(b: &[u8]) -> Option<bool> {
     Some(u32_at(b, 16)? == ENTER_SUCCESS)
 }
 
 /// How many lobbies `LobbyMatchList_t` found.
-pub(super) fn lobby_match_count(b: &[u8]) -> Option<u32> {
+pub fn lobby_match_count(b: &[u8]) -> Option<u32> {
     u32_at(b, 0)
 }
 
 /// The lobby `GameLobbyJoinRequested_t` names.
-pub(super) fn join_requested_lobby(b: &[u8]) -> Option<u64> {
+pub fn join_requested_lobby(b: &[u8]) -> Option<u64> {
     u64_at(b, 0)
 }
 
@@ -83,7 +83,7 @@ pub struct StatusChange {
     pub state: i32,
 }
 
-pub(super) fn connection_status_changed(b: &[u8], large: bool) -> Option<StatusChange> {
+pub fn connection_status_changed(b: &[u8], large: bool) -> Option<StatusChange> {
     let info = if large { 8 } else { 4 };
     if b.len() < info + INFO_STATE + 4 {
         return None;
@@ -96,12 +96,12 @@ pub(super) fn connection_status_changed(b: &[u8], large: bool) -> Option<StatusC
 }
 
 /// The state in a `SteamNetConnectionInfo_t`.
-pub(super) fn info_state(info: &[u8]) -> Option<i32> {
+pub fn info_state(info: &[u8]) -> Option<i32> {
     Some(u32_at(info, INFO_STATE)? as i32)
 }
 
 /// Whether a connection in this state is still usable or on its way.
-pub(super) fn is_live(state: i32) -> bool {
+pub fn is_live(state: i32) -> bool {
     matches!(
         state,
         state::CONNECTING | state::FINDING_ROUTE | state::CONNECTED
