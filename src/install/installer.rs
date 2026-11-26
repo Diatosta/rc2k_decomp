@@ -45,9 +45,8 @@ pub(super) fn set_full_installation() {
     crate::files::state::MEDIA_MODE.set(FULL_INSTALLATION);
 }
 
-// The installer's other variables (the update switch, the remove-items switch, the install.bun
-// flag, the room by installation, the list variables, the third page's action, the file
-// search record and its skip mask) are in `install::vars`.
+// The installer's other variables (the run's flags and counters, the paths, the record's status
+// and the language list) are in `install::vars`.
 
 /// A read or write of the installer's code is refused: the program ends naming it (the
 /// script and its pages have no way to carry the refusal back).

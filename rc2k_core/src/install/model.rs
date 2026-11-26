@@ -287,6 +287,16 @@ impl Item {
     }
 }
 
+/// What the folder page says is wrong with the folder typed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PathProblem {
+    None,
+    /// The folder cannot be used.
+    BadFolder,
+    /// There is not enough room where it would go.
+    NoRoom,
+}
+
 /// What the pages depend on besides the answers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Facts {
@@ -300,8 +310,8 @@ pub struct Facts {
     pub languages: u32,
     /// The drives listed.
     pub drives: u32,
-    /// 1 a bad folder, 2 no room.
-    pub path_problem: u32,
+    /// What the folder page says is wrong with the folder typed.
+    pub path_problem: PathProblem,
     /// The folder field's most bytes and widest text, by the system.
     pub folder_most: u8,
     pub folder_width: u16,
@@ -532,7 +542,8 @@ impl PageDef {
                 }
             }
             List::Folder => {
-                let (bad_hidden, room_hidden) = (facts.path_problem != 1, facts.path_problem != 2);
+                let bad_hidden = facts.path_problem != PathProblem::BadFolder;
+                let room_hidden = facts.path_problem != PathProblem::NoRoom;
                 for (hidden, notices) in [(bad_hidden, 2..4), (room_hidden, 4..6)] {
                     if hidden {
                         for item in &mut self.items[notices] {
@@ -759,7 +770,7 @@ mod tests {
             update_entry: None,
             languages: 3,
             drives: 3,
-            path_problem: 0,
+            path_problem: PathProblem::None,
             folder_most: 0x7C,
             folder_width: 0x2E9,
         }
@@ -892,7 +903,7 @@ mod tests {
         let folder = build(
             List::Folder,
             &Facts {
-                path_problem: 2,
+                path_problem: PathProblem::NoRoom,
                 ..facts()
             },
         )
@@ -1056,7 +1067,7 @@ mod tests {
         let mut page = build(
             List::Folder,
             &Facts {
-                path_problem: 1,
+                path_problem: PathProblem::BadFolder,
                 ..facts()
             },
         )

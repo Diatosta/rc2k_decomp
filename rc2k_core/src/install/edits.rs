@@ -1,18 +1,7 @@
-//! The installer's edit items (kind 4) being edited. An edit's record: +0 flags (bit 0 being
-//! edited), +1 most bytes of its text, +2 default text (a string id), +4 kind, +6 widest text.
+//! The installer's edit items being edited: what a key does to the text, and the limits on it.
 
 use crate::Invalid;
 use crate::strings::bytes::Bytes;
-
-/// A record's flag: being edited.
-pub const EDITING: u8 = 1;
-
-/// An edit begun: the record's flags with `EDITING`, and the text (`most` + 2 bytes) cut at
-/// `most` (a NUL there); the backup kept for Escape is what the text then is.
-pub fn start_edit(flags: u8, most: u8, text: &mut [u8]) -> u8 {
-    text[most as usize] = 0;
-    flags | EDITING
-}
 
 /// What a key does to an edit being edited.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,9 +69,6 @@ mod tests {
 
     #[test]
     fn editing() {
-        let mut text = *b"abcdef\0\0";
-        assert_eq!(start_edit(0x84, 4, &mut text), 0x85);
-        assert_eq!(&text[..6], b"abcd\0f");
         assert_eq!(EditKey::of(1), EditKey::Escape);
         assert_eq!(EditKey::of(0x6B), EditKey::Arrow);
         assert_eq!(EditKey::of(0x20), EditKey::Other);

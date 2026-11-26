@@ -10,29 +10,9 @@ use crate::gfx::typefaces::{FontId, fonts};
 use crate::install::page_links::PageLink;
 use crate::memory::plain_buffer::PlainBuffer;
 use crate::memory::session::with_runs;
+pub use rc2k_core::install::model::PathProblem;
 use rc2k_core::install::script;
 use std::cell::{Cell, RefCell};
-
-/// What the folder page says is wrong with the folder typed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PathProblem {
-    None,
-    /// The folder cannot be used.
-    BadFolder,
-    /// There is not enough room where it would go.
-    NoRoom,
-}
-
-impl PathProblem {
-    /// The number the page model's facts hold.
-    pub fn code(self) -> u32 {
-        match self {
-            PathProblem::None => 0,
-            PathProblem::BadFolder => 1,
-            PathProblem::NoRoom => 2,
-        }
-    }
-}
 
 /// What the drive scan found for one drive letter.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -127,8 +107,8 @@ pub mod fixed {
     pub const BACKDROP: [u8; 25] = *b"files\\d\\gfx\\backdrop.pcx\0";
     /// The languages file's name.
     pub const LANG_CFG: &[u8] = b"lang.cfg";
-    /// KB needed by installation mode (the first of the four modes needs none).
-    pub const ROOM_BY_MODE: [u32; 4] = [0, 0x2800, 0x5_0000, 0xA_2800];
+    /// KB the installation needs.
+    pub const ROOM_NEEDED_KB: u32 = 0xA_2800;
 }
 
 /// A path the installer holds: a NUL-free text of at most 255 bytes (the places the game

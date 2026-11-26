@@ -39,7 +39,7 @@ pub(super) fn facts(install: &Install) -> Facts {
         update_entry: install.flags.update_entry.get(),
         languages: install.names.language_count.get(),
         drives: install.run.drive_count.get(),
-        path_problem: install.run.path_problem.get().code(),
+        path_problem: install.run.path_problem.get(),
         folder_most: <Native as Folders>::field_most(FOLDER_MOST),
         folder_width: <Native as Folders>::field_width(FOLDER_WIDTH),
     }

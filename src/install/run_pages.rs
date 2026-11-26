@@ -79,14 +79,14 @@ mod tests {
     /// the flow has a way for, with and without drive letters.
     #[test]
     fn every_answer_a_page_can_give_has_a_way() {
-        use rc2k_core::install::model::{Facts, Kind};
+        use rc2k_core::install::model::{Facts, Kind, PathProblem};
         let facts = Facts {
             same_version: true,
             installed: true,
             update_entry: None,
             languages: 3,
             drives: 5,
-            path_problem: 0,
+            path_problem: PathProblem::None,
             folder_most: 0x7C,
             folder_width: 0x2E9,
         };

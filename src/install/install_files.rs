@@ -6,7 +6,7 @@
 //! (`flow::Copied`): a folder that cannot be used, too little room, or the copy stopped with its
 //! error / cancel message shown. Always the full installation.
 
-use crate::errors::{BadInput, Refused};
+use crate::errors::Refused;
 use crate::install::installer::{
     hold, lock, normalise, pause, pump, run_frame, set_cd, show, sleep, take_key, unlock,
 };
@@ -94,10 +94,7 @@ pub(super) fn install_files(
     i::run_script::run_script(install, rc2k_core::install::script::INSTALL)?;
     install.run.files_copied.set(0);
     install.run.files_to_copy.set(install.run.file_count.get());
-    let room = *fixed::ROOM_BY_MODE
-        .get(crate::install::installer::FULL_INSTALLATION as usize)
-        .ok_or(BadInput("the room by installation"))?;
-    install.run.room_needed.set(room);
+    install.run.room_needed.set(fixed::ROOM_NEEDED_KB);
     // The folder cannot be used: the folder page says so.
     let bad_path = || {
         install.run.path_problem.set(PathProblem::BadFolder);
