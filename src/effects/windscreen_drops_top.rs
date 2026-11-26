@@ -17,6 +17,7 @@
 use crate::effects::mask_store::Masks;
 use crate::effects::plain::ldi_word;
 use crate::effects::setup_store::MarksClock;
+use crate::effects::turn_point::length;
 use crate::effects::windscreen_drop_state_store::WindscreenDropWork;
 use crate::effects::windscreen_drop_vars_store::{WindscreenDropVars, WindscreenDrops};
 use crate::errors::Refused;
@@ -148,103 +149,53 @@ fn frame_axes_x87(
     m: &EffectsSettings,
     c: &MarksClock,
 ) {
-    let t0 = bh::ld(hex.top_k[0]);
-    let t1 = t0 * crate::math::x87_float::int(c.frame_ticks as i32);
-    hex.ease = stf(t1);
-    let t2 = ldi_word(m.windscreen_drops_rate_factor);
-    let t3 = t2 * bh::ld(hex.top_k[1]);
-    drops.state.borrow_mut().rate = stf(t3);
-    let t4 = ldi_word(m.light_point_b_negated[0]);
-    let t5 = ldi_word(m.light_point_b_negated[1]);
-    let t6 = ldi_word(m.light_point_b_negated[2]);
-    work.place[2] = stf(t6);
-    work.place[1] = stf(t5);
-    work.place[0] = stf(t4);
-    let t7 = ldi_word(m.light_point_b[0]);
-    let t8 = t7 - ldi_word(m.light_point_b_negated[0]);
-    work.axes[0] = stf(t8);
-    let t9 = ldi_word(m.light_point_b[1]);
-    let t10 = t9 - ldi_word(m.light_point_b_negated[1]);
-    work.axes[1] = stf(t10);
-    let t11 = ldi_word(m.light_point_b[2]);
-    let t12 = t11 - ldi_word(m.light_point_b_negated[2]);
-    work.axes[2] = stf(t12);
-    let t13 = bh::ld(work.axes[0]);
-    let t14 = t13 * t13;
-    let t15 = bh::ld(work.axes[1]);
-    let t16 = t15 * t15;
-    let t17 = bh::ld(work.axes[2]);
-    let t18 = t17 * t17;
-    let t19 = t16 + t18;
-    let t20 = t14 + t19;
-    let t21 = t20.sqrt();
-    let t22 = t21 / bh::ld(hex.top_k[2]);
-    work.shares[0] = stf(t22);
+    let ease = bh::ld(hex.top_k[0]) * bh::int(c.frame_ticks as i32);
+    hex.ease = stf(ease);
+    let rate = ldi_word(m.windscreen_drops_rate_factor) * bh::ld(hex.top_k[1]);
+    drops.state.borrow_mut().rate = stf(rate);
+    let place = [0, 1, 2].map(|axis| ldi_word(m.light_point_b_negated[axis]));
+    for axis in (0..3).rev() {
+        work.place[axis] = stf(place[axis]);
+    }
+    for axis in 0..3 {
+        let along = ldi_word(m.light_point_b[axis]) - ldi_word(m.light_point_b_negated[axis]);
+        work.axes[axis] = stf(along);
+    }
+    let first_axis = [0, 1, 2].map(|axis| bh::ld(work.axes[axis]));
+    work.shares[0] = stf(length(first_axis) / bh::ld(hex.top_k[2]));
 }
 
 /// `frame_up`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn frame_up_x87(hex: &WindscreenDropVars, work: &mut WindscreenDropWork, m: &EffectsSettings) {
-    let t0 = ldi_word(m.light_point_a_negated[0]);
-    let t1 = t0 - ldi_word(m.light_point_b_negated[0]);
-    work.axes[3] = stf(t1);
-    let t2 = ldi_word(m.light_point_a_negated[1]);
-    let t3 = t2 - ldi_word(m.light_point_b_negated[1]);
-    work.axes[4] = stf(t3);
-    let t4 = ldi_word(m.light_point_a_negated[2]);
-    let t5 = t4 - ldi_word(m.light_point_b_negated[2]);
-    work.axes[5] = stf(t5);
-    let t6 = bh::ld(work.axes[3]);
-    let t7 = t6 * t6;
-    let t8 = bh::ld(work.axes[4]);
-    let t9 = t8 * t8;
-    let t10 = bh::ld(work.axes[5]);
-    let t11 = t10 * t10;
-    let t12 = t9 + t11;
-    let t13 = t7 + t12;
-    let t14 = t13.sqrt();
-    let t15 = t14 / bh::ld(hex.top_k[3]);
-    work.shares[1] = stf(t15);
+    for axis in 0..3 {
+        let up = ldi_word(m.light_point_a_negated[axis]) - ldi_word(m.light_point_b_negated[axis]);
+        work.axes[3 + axis] = stf(up);
+    }
+    let second_axis = [3, 4, 5].map(|axis| bh::ld(work.axes[axis]));
+    work.shares[1] = stf(length(second_axis) / bh::ld(hex.top_k[3]));
 }
 
 /// `frame_place`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn frame_place_x87(hex: &mut WindscreenDropVars, m: &EffectsSettings) {
-    let t0 = ldi_word(m.light_point_b_negated[0]);
-    hex.place[0] = stf(t0);
-    let t1 = ldi_word(m.light_point_b_negated[1]);
-    hex.place[1] = stf(t1);
-    let t2 = ldi_word(m.light_point_b_negated[2]);
-    hex.place[2] = stf(t2);
+    for axis in 0..3 {
+        hex.place[axis] = stf(ldi_word(m.light_point_b_negated[axis]));
+    }
 }
 
 /// `frame_facing`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn frame_facing_x87(hex: &WindscreenDropVars, work: &WindscreenDropWork, drops: &WindscreenDrops) {
-    let t0 = bh::ld(hex.place[0]);
-    let t1 = t0 * bh::ld(work.axes[6]);
-    let t2 = bh::ld(hex.place[1]);
-    let t3 = t2 * bh::ld(work.axes[7]);
-    let t4 = bh::ld(hex.place[2]);
-    let t5 = t4 * bh::ld(work.axes[8]);
-    let t6 = t3 + t5;
-    let t7 = t1 + t6;
-    drops.state.borrow_mut().facing = stf(t7);
+    let along_x = bh::ld(hex.place[0]) * bh::ld(work.axes[6]);
+    let along_y = bh::ld(hex.place[1]) * bh::ld(work.axes[7]);
+    let along_z = bh::ld(hex.place[2]) * bh::ld(work.axes[8]);
+    drops.state.borrow_mut().facing = stf(along_x + (along_y + along_z));
 }
 
 /// `point_turned`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn point_turned_x87(axes: &[f32; 9], p: &mut [f32; 3]) {
-    let t0 = bh::ld(p[0]);
-    let t1 = bh::ld(p[1]);
-    let t2 = t0 * bh::ld(axes[0]);
-    let t3 = t1 * bh::ld(axes[3]);
-    let t4 = t2 + t3;
-    p[0] = stf(t4);
-    let t5 = t0 * bh::ld(axes[1]);
-    let t6 = t1 * bh::ld(axes[4]);
-    let t7 = t5 + t6;
-    p[1] = stf(t7);
-    let t8 = t1 * bh::ld(axes[5]);
-    let t9 = t0 * bh::ld(axes[2]);
-    let t10 = t8 + t9;
-    p[2] = stf(t10);
+    let (x, y) = (bh::ld(p[0]), bh::ld(p[1]));
+    p[0] = stf(x * bh::ld(axes[0]) + y * bh::ld(axes[3]));
+    p[1] = stf(x * bh::ld(axes[1]) + y * bh::ld(axes[4]));
+    p[2] = stf(y * bh::ld(axes[5]) + x * bh::ld(axes[2]));
 }
 
 #[cfg(test)]

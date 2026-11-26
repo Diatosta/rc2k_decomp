@@ -72,14 +72,7 @@ pub(super) fn trail_particles(
             ring.pool.free.set(e);
             ring.pool.used.set(used.wrapping_add(1));
             update_particle(particles, e, |q| q.kind = ParticleKind::Trail as u32)?;
-            let s = effects
-                .setup
-                .work
-                .borrow()
-                .seed
-                .wrapping_mul(0x9D)
-                .wrapping_add(0x47);
-            effects.setup.work.borrow_mut().seed = s;
+            let s = effects.setup.work.borrow_mut().draw_seed();
             let k1 = effects.frame.draw_work.borrow().uv_k;
             let k2 = effects.kinds.particle_tuning.trail_random_k;
             ring.pool.burst_radius.set(bh::stf(

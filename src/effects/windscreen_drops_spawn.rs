@@ -47,13 +47,7 @@ pub(super) fn windscreen_drops_spawn(
                 pick_windscreen_drop(drops, effects)?;
             }
             let share = x87::fraction_times_to_int(v, drops.hex.borrow().share_k);
-            let s = setup
-                .work
-                .borrow()
-                .seed
-                .wrapping_mul(0x9D)
-                .wrapping_add(0x47);
-            setup.work.borrow_mut().seed = s;
+            let s = setup.work.borrow_mut().draw_seed();
             if ((s >> 8) & 0xFFFF) as i32 <= share {
                 pick_windscreen_drop(drops, effects)?;
             }

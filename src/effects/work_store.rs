@@ -25,6 +25,12 @@ pub struct MarksWork {
 }
 
 impl MarksWork {
+    /// One draw of the marks' random: the seed steps and the new seed is the draw.
+    pub fn draw_seed(&mut self) -> u32 {
+        self.seed = rc2k_core::effects::noise::next_seed(self.seed);
+        self.seed
+    }
+
     /// The piece, with the game's first values.
     pub const fn new() -> Self {
         MarksWork {

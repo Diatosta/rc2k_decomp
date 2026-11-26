@@ -109,6 +109,7 @@ pub fn windscreen_flakes_frame(
     Ok(())
 }
 
+use crate::effects::turn_point::length;
 use crate::effects::windscreen_flakes_store::{
     WindscreenFlakeState, WindscreenFlakeTables, WindscreenFlakeTiming,
 };
@@ -117,86 +118,58 @@ use crate::math::x87_float as bh;
 /// `frame_axes`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn frame_axes_x87(
     m: &EffectsSettings,
-    sti: &mut WindscreenFlakeTiming,
-    sq: &mut WindscreenFlakeTables,
-    ss: &WindscreenFlakeState,
+    timing: &mut WindscreenFlakeTiming,
+    tables: &mut WindscreenFlakeTables,
+    state: &WindscreenFlakeState,
 ) {
-    let t0 = ldi_word(m.windscreen_flakes_rate_factor);
-    let t1 = t0 * bh::ld(ss.rate_share);
-    sti.rate = f32::from_bits(bh::st(t1));
-    let t2 = ldi_word(m.light_point_b_negated[0]);
-    let t3 = ldi_word(m.light_point_b_negated[1]);
-    let t4 = ldi_word(m.light_point_b_negated[2]);
-    sq.place[2] = f32::from_bits(bh::st(t4));
-    sq.place[1] = f32::from_bits(bh::st(t3));
-    sq.place[0] = f32::from_bits(bh::st(t2));
-    let t5 = ldi_word(m.light_point_b[0]);
-    let t6 = t5 - ldi_word(m.light_point_b_negated[0]);
-    sq.axes[0][0] = f32::from_bits(bh::st(t6));
-    let t7 = ldi_word(m.light_point_b[1]);
-    let t8 = t7 - ldi_word(m.light_point_b_negated[1]);
-    sq.axes[0][1] = f32::from_bits(bh::st(t8));
-    let t9 = ldi_word(m.light_point_b[2]);
-    let t10 = t9 - ldi_word(m.light_point_b_negated[2]);
-    sq.axes[0][2] = f32::from_bits(bh::st(t10));
-    let t11 = bh::ld(sq.axes[0][0]);
-    let t12 = t11 * t11;
-    let t13 = bh::ld(sq.axes[0][1]);
-    let t14 = t13 * t13;
-    let t15 = bh::ld(sq.axes[0][2]);
-    let t16 = t15 * t15;
-    let t17 = t14 + t16;
-    let t18 = t12 + t17;
-    let t19 = t18.sqrt();
-    let t20 = t19 / bh::ld(ss.length_divisors[0]);
-    sq.lengths[0] = f32::from_bits(bh::st(t20));
+    let rate = ldi_word(m.windscreen_flakes_rate_factor) * bh::ld(state.rate_share);
+    timing.rate = bh::stf(rate);
+    let place = [0, 1, 2].map(|axis| ldi_word(m.light_point_b_negated[axis]));
+    for axis in (0..3).rev() {
+        tables.place[axis] = bh::stf(place[axis]);
+    }
+    for axis in 0..3 {
+        let along = ldi_word(m.light_point_b[axis]) - ldi_word(m.light_point_b_negated[axis]);
+        tables.axes[0][axis] = bh::stf(along);
+    }
+    let first_axis = tables.axes[0].map(bh::ld);
+    tables.lengths[0] = bh::stf(length(first_axis) / bh::ld(state.length_divisors[0]));
 }
 
 /// `frame_up`'s arithmetic as plain Rust on the x87 model, in the same order.
-fn frame_up_x87(m: &EffectsSettings, sq: &mut WindscreenFlakeTables, ss: &WindscreenFlakeState) {
-    let t0 = ldi_word(m.light_point_a_negated[0]);
-    let t1 = t0 - ldi_word(m.light_point_b_negated[0]);
-    sq.axes[1][0] = f32::from_bits(bh::st(t1));
-    let t2 = ldi_word(m.light_point_a_negated[1]);
-    let t3 = t2 - ldi_word(m.light_point_b_negated[1]);
-    sq.axes[1][1] = f32::from_bits(bh::st(t3));
-    let t4 = ldi_word(m.light_point_a_negated[2]);
-    let t5 = t4 - ldi_word(m.light_point_b_negated[2]);
-    sq.axes[1][2] = f32::from_bits(bh::st(t5));
-    let t6 = bh::ld(sq.axes[1][0]);
-    let t7 = t6 * t6;
-    let t8 = bh::ld(sq.axes[1][1]);
-    let t9 = t8 * t8;
-    let t10 = bh::ld(sq.axes[1][2]);
-    let t11 = t10 * t10;
-    let t12 = t9 + t11;
-    let t13 = t7 + t12;
-    let t14 = t13.sqrt();
-    let t15 = t14 / bh::ld(ss.length_divisors[1]);
-    sq.lengths[1] = f32::from_bits(bh::st(t15));
+fn frame_up_x87(
+    m: &EffectsSettings,
+    tables: &mut WindscreenFlakeTables,
+    state: &WindscreenFlakeState,
+) {
+    for axis in 0..3 {
+        let up = ldi_word(m.light_point_a_negated[axis]) - ldi_word(m.light_point_b_negated[axis]);
+        tables.axes[1][axis] = bh::stf(up);
+    }
+    let second_axis = tables.axes[1].map(bh::ld);
+    tables.lengths[1] = bh::stf(length(second_axis) / bh::ld(state.length_divisors[1]));
 }
 
 /// `frame_place`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn frame_place_x87(drops: &WindscreenDrops, m: &EffectsSettings) {
-    let t0 = ldi_word(m.light_point_b_negated[0]);
-    drops.hex.borrow_mut().place[0] = bh::stf(t0);
-    let t1 = ldi_word(m.light_point_b_negated[1]);
-    drops.hex.borrow_mut().place[1] = bh::stf(t1);
-    let t2 = ldi_word(m.light_point_b_negated[2]);
-    drops.hex.borrow_mut().place[2] = bh::stf(t2);
+    for (kept, negated) in drops
+        .hex
+        .borrow_mut()
+        .place
+        .iter_mut()
+        .zip(m.light_point_b_negated)
+    {
+        *kept = bh::stf(ldi_word(negated));
+    }
 }
 
 /// `frame_facing`'s arithmetic as plain Rust on the x87 model, in the same order.
-fn frame_facing_x87(drops: &WindscreenDrops, sq: &mut WindscreenFlakeTables) {
-    let t0 = bh::ld(drops.hex.borrow().place[0]);
-    let t1 = t0 * bh::ld(sq.axes[2][0]);
-    let t2 = bh::ld(drops.hex.borrow().place[1]);
-    let t3 = t2 * bh::ld(sq.axes[2][1]);
-    let t4 = bh::ld(drops.hex.borrow().place[2]);
-    let t5 = t4 * bh::ld(sq.axes[2][2]);
-    let t6 = t3 + t5;
-    let t7 = t1 + t6;
-    drops.state.borrow_mut().facing = f32::from_bits(bh::st(t7));
+fn frame_facing_x87(drops: &WindscreenDrops, tables: &mut WindscreenFlakeTables) {
+    let place = drops.hex.borrow().place;
+    let along_x = bh::ld(place[0]) * bh::ld(tables.axes[2][0]);
+    let along_y = bh::ld(place[1]) * bh::ld(tables.axes[2][1]);
+    let along_z = bh::ld(place[2]) * bh::ld(tables.axes[2][2]);
+    drops.state.borrow_mut().facing = bh::stf(along_x + (along_y + along_z));
 }
 
 #[cfg(test)]

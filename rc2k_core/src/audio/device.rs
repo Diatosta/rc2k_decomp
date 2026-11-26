@@ -7,6 +7,7 @@
 //! 0x100000 3D.
 
 use super::voices::MODE_3D;
+use crate::sound::clock::TURN_MS;
 
 /// The device bits.
 pub(crate) const DEVICE_BITS: u32 = 0xF000;
@@ -249,9 +250,6 @@ pub fn probed_race_mode(fact: impl Fn(Fact) -> u32) -> u32 {
 pub fn modes_kept(race: u32, menu: impl FnOnce() -> u32) -> bool {
     race != 0 && menu() != 0
 }
-
-/// The audio thread's turn, in milliseconds.
-pub(crate) const TURN_MS: u32 = 20;
 
 /// `audio::thread`'s sleep before a turn: what is left of `TURN_MS` since the last turn's
 /// tick (signed), at least 1.

@@ -22,19 +22,6 @@ const ENTRIES: u32 = 0x100;
 const FULL: u32 = 0xFFF;
 const LIFE: u32 = 0xBB8;
 
-/// The marks' random: times 0x9D plus 0x47.
-fn next_seed(effects: &crate::effects::owner::Effects) -> u32 {
-    let setup = &effects.setup;
-    let s = setup
-        .work
-        .borrow()
-        .seed
-        .wrapping_mul(0x9D)
-        .wrapping_add(0x47);
-    setup.work.borrow_mut().seed = s;
-    s
-}
-
 /// The entries the burst takes, from the ring's first free one along the links to the next.
 fn entries_taken(particles: &Particles, ring: &Ring) -> Result<Vec<u32>, Refused> {
     Ok({
@@ -76,7 +63,7 @@ pub(super) fn burst_particles(
             }
         }
         sound.race.stage.get().borrow_mut().random[1] = 1;
-        let s = next_seed(effects);
+        let s = effects.setup.work.borrow_mut().draw_seed();
         let r = s & 0xFFFF;
         let m = effects.frame.draw_work.borrow().uv_k;
         let [c, k] = effects.kinds.particle_tuning.burst_scale;
@@ -103,7 +90,7 @@ pub(super) fn burst_particles(
                 let from = x87::loaded(read_particle(particles, record)?.place(axis)).to_bits();
                 update_particle(particles, e, |p| p.set_place(axis, from))?;
             }
-            let s = next_seed(effects);
+            let s = effects.setup.work.borrow_mut().draw_seed();
             let a = s.rotate_right(16) & 0xFFF;
             let b = s & 0xFFF;
             let radius = ring.pool.burst_radius.get();

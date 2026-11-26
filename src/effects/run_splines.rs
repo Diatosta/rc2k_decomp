@@ -77,13 +77,7 @@ pub fn run_splines(paths: &Paths, effects: &crate::effects::owner::Effects) -> R
     }
     {
         step_made(effects, paths, setup.clock.borrow().frame_ticks >> 1)?;
-        let s = setup
-            .work
-            .borrow()
-            .seed
-            .wrapping_mul(0x9D)
-            .wrapping_add(0x47);
-        setup.work.borrow_mut().seed = s;
+        let s = setup.work.borrow_mut().draw_seed();
         let k = paths.spline_constants.wave_k;
         let previous = paths.spline_head.borrow().angle;
         let (angle, wave) = x87::angle_and_wave(

@@ -170,14 +170,7 @@ pub(super) fn emit_wheel_dust_cloud(
         slot.put(|en| &mut en.angle_rate, (r & 0x3F).wrapping_sub(0x20))?;
         slot.put(|en| &mut en.angle, r.rotate_right(6) & 0xFFF)?;
         slot.put(|en| &mut en.cell, flags & 0x3F)?;
-        let s = effects
-            .setup
-            .work
-            .borrow()
-            .seed
-            .wrapping_mul(0x9D)
-            .wrapping_add(0x47);
-        effects.setup.work.borrow_mut().seed = s;
+        let s = effects.setup.work.borrow_mut().draw_seed();
         slot.put(
             |en| &mut en.size,
             x87::from_int(((s & 0x3FFF) + 0x4000) as i32).to_bits(),

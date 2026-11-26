@@ -160,14 +160,7 @@ fn advance(p: &mut Particle, effects: &Effects, ring: &Ring) -> Result<Outcome, 
             }
             let mut size = p.size;
             if kind == ParticleKind::Burst9 {
-                let s = effects
-                    .setup
-                    .work
-                    .borrow()
-                    .seed
-                    .wrapping_mul(0x9D)
-                    .wrapping_add(0x47);
-                effects.setup.work.borrow_mut().seed = s;
+                let s = effects.setup.work.borrow_mut().draw_seed();
                 if s.rotate_right(16) & 0x7F == 0 {
                     size = size.wrapping_add(BIGGER);
                 }
@@ -315,14 +308,7 @@ pub fn run_particles(
         }
         sound.race.stage.get().borrow_mut().random[0] = 1;
         let seed = || {
-            let s = effects
-                .setup
-                .work
-                .borrow()
-                .seed
-                .wrapping_mul(0x9D)
-                .wrapping_add(0x47);
-            effects.setup.work.borrow_mut().seed = s;
+            let s = effects.setup.work.borrow_mut().draw_seed();
             s & 0xFFFF
         };
         let r = seed();
