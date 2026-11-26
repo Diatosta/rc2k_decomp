@@ -1,103 +1,139 @@
-//! The install script: a byte program that names the folders and files to copy, as nested folders.
-//! Opcodes: 1 a folder (its name follows) entered, 2 back to the parent, 3 files matching a
-//! pattern, 4 a folder and everything under it, 8 n what follows up to the matching 9 only for an
-//! installation of kind n or more (8 and 9 nest), 6 and 9 nothing; anything else ends it. The names
-//! go into two tables (`install::list_folder`, `install::list_files`) as NUL-ended texts; running
-//! past a table's room is a fatal error.
+//! The install scripts: the folders and files to copy (and to remove again), as trees of entries.
+//! Walking a tree gives each folder, file pattern and folder tree in order, with the path it is
+//! in; the installer lists them into its two tables (`install::list_folder`,
+//! `install::list_files`, `install::list_folder_tree`), which the copy and the removal then go
+//! through. Running past a table's room is a fatal error.
 
-use crate::Invalid;
-use crate::strings::bytes::Bytes;
+use std::convert::Infallible;
 
-/// The longest name looked for before a name is taken to have no end.
-pub(crate) const NAME_LIMIT: usize = 0x1000;
-/// The bytes a script may take (its skips included) before it is taken to have no end.
-pub const LIMIT: usize = 0x10000;
-
-/// A name in the script from its start to the first byte below a space (a control byte or
-/// the end): the name and that byte. Refused: none in `NAME_LIMIT` bytes.
-pub fn script_name(script: &(impl Bytes + ?Sized)) -> Result<(Vec<u8>, u8), Invalid> {
-    let mut name = Vec::new();
-    for n in 0..NAME_LIMIT {
-        let c = script
-            .byte(n)
-            .ok_or(Invalid("a script name past the script"))?;
-        if c < 0x20 {
-            return Ok((name, c));
-        }
-        name.push(c);
-    }
-    Err(Invalid(
-        "a script name with no control byte in 0x1000 bytes",
-    ))
-}
-
-/// What an opcode does.
+/// One entry of a script.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Op {
-    /// Opcode 1: a folder entered.
-    Folder,
-    /// Opcode 2: back to the parent.
-    Up,
-    /// Opcode 3: the files matching a pattern.
-    Files,
-    /// Opcode 4: a folder and everything under it.
-    Tree,
-    /// Opcode 8 n: up to the matching 9 only for an installation of kind n or more.
-    Media,
-    /// Opcodes 6 and 9: nothing.
-    Nothing,
-    /// Anything else: the end (with folders still entered: fatal error 0x80AF3011).
-    End,
+pub enum Entry {
+    /// The files matching a pattern, in the folder the entry is in.
+    Files(&'static [u8]),
+    /// A folder and everything under it.
+    Tree(&'static [u8]),
+    /// A folder, listed itself, with its entries.
+    Folder(&'static [u8], &'static [Entry]),
 }
 
-/// The fatal error of a script that ends with folders still entered.
-pub const UNBALANCED: u32 = 0x80AF_3011;
-
-impl Op {
-    pub fn of(byte: u8) -> Op {
-        match byte {
-            1 => Op::Folder,
-            2 => Op::Up,
-            3 => Op::Files,
-            4 => Op::Tree,
-            8 => Op::Media,
-            6 | 9 => Op::Nothing,
-            _ => Op::End,
-        }
-    }
+/// What a walk visits, with the path it is at: the folders entered are joined with `\`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Visit {
+    /// A folder (its path without a closing `\`).
+    Folder(Vec<u8>),
+    /// A file pattern (the folder's path, `\`, the pattern).
+    Files(Vec<u8>),
+    /// A folder tree (the folder's path, `\`, the tree's name).
+    Tree(Vec<u8>),
 }
 
-/// Whether the part after an 8 n is passed over for installation kind `media`.
-pub fn skipped(n: u8, media: u8) -> bool {
-    n > media
+/// The files and folders an installation is made of. The installed folder keeps the program,
+/// the texts, the game's files, and the folders of the saves and the settings.
+pub const INSTALL: &[Entry] = &[
+    Entry::Files(b"ral.exe"),
+    Entry::Files(b"*.txt"),
+    Entry::Files(b"*.pdf"),
+    Entry::Folder(
+        b"files",
+        &[
+            Entry::Tree(b"a"),
+            Entry::Tree(b"b"),
+            Entry::Tree(b"d"),
+            Entry::Tree(b"fmv"),
+            Entry::Folder(
+                b"g",
+                &[
+                    Entry::Tree(b"frnt"),
+                    Entry::Tree(b"graphics"),
+                    Entry::Tree(b"slides"),
+                ],
+            ),
+            Entry::Tree(b"levels"),
+            Entry::Tree(b"%locale"),
+            Entry::Tree(b"m"),
+            Entry::Tree(b"maps"),
+            Entry::Tree(b"music"),
+            Entry::Tree(b"replay"),
+            Entry::Tree(b"s"),
+            Entry::Folder(
+                b"%speech",
+                &[
+                    Entry::Tree(b"m"),
+                    Entry::Tree(b"f"),
+                    Entry::Tree(b"cars"),
+                    Entry::Tree(b"rally"),
+                ],
+            ),
+        ],
+    ),
+    Entry::Folder(
+        b"savedata",
+        &[
+            Entry::Folder(b"carsetup", &[]),
+            Entry::Folder(b"replay", &[]),
+            Entry::Folder(b"savegame", &[]),
+            Entry::Folder(b"snapshot", &[]),
+        ],
+    ),
+    Entry::Folder(b"var", &[Entry::Files(b"ral.cfg")]),
+];
+
+/// What an uninstall removes of the installed folder: the files in it and the game's files.
+pub const UNINSTALL_GAME: &[Entry] = &[
+    Entry::Files(b"*.*"),
+    Entry::Folder(b"files", &[]),
+    Entry::Tree(b"files"),
+];
+
+/// What an uninstall removes besides, unless the saves and settings are kept.
+pub const UNINSTALL_SAVES: &[Entry] = &[
+    Entry::Folder(b"savedata", &[]),
+    Entry::Tree(b"savedata"),
+    Entry::Folder(b"var", &[]),
+    Entry::Tree(b"var"),
+];
+
+/// `entries` walked in order from the installed folder: `visit` is called for each folder, file
+/// pattern and folder tree with the path it is at, and its error ends the walk.
+pub fn walk<E>(entries: &[Entry], visit: &mut impl FnMut(Visit) -> Result<(), E>) -> Result<(), E> {
+    walk_in(entries, &mut Vec::new(), visit)
 }
 
-/// From `at` (past the 8 n) to past the matching 9 (a name's bytes 8 and 9 count too); `steps`
-/// counts the bytes taken against `LIMIT`. Refused: no 9 in time.
-pub fn skip(
-    script: &(impl Bytes + ?Sized),
-    at: usize,
-    steps: &mut usize,
-) -> Result<usize, Invalid> {
-    let mut at = at;
-    let mut depth: i8 = 0;
-    loop {
-        *steps += 1;
-        if *steps > LIMIT {
-            return Err(Invalid("a skip with no 9 in 0x10000 bytes"));
-        }
-        let b = script.byte(at).ok_or(Invalid("a skip past the script"))?;
-        at += 1;
-        if b == 8 {
-            depth = depth.wrapping_add(1);
-        }
-        if b == 9 {
-            depth = depth.wrapping_sub(1);
-            if depth < 0 {
-                return Ok(at);
+fn walk_in<E>(
+    entries: &[Entry],
+    path: &mut Vec<u8>,
+    visit: &mut impl FnMut(Visit) -> Result<(), E>,
+) -> Result<(), E> {
+    for entry in entries {
+        match *entry {
+            Entry::Files(pattern) => visit(Visit::Files(joined(path, pattern)))?,
+            Entry::Tree(name) => visit(Visit::Tree(joined(path, name)))?,
+            Entry::Folder(name, inside) => {
+                let outer = path.len();
+                path.extend_from_slice(name);
+                visit(Visit::Folder(path.clone()))?;
+                path.push(b'\\');
+                walk_in(inside, path, visit)?;
+                path.truncate(outer);
             }
         }
     }
+    Ok(())
+}
+
+fn joined(path: &[u8], name: &[u8]) -> Vec<u8> {
+    [path, name].concat()
+}
+
+/// Every visit of `entries`, in order.
+pub fn visits(entries: &[Entry]) -> Vec<Visit> {
+    let mut all = Vec::new();
+    let Ok(()) = walk::<Infallible>(entries, &mut |visit| {
+        all.push(visit);
+        Ok(())
+    });
+    all
 }
 
 /// The folders' table's room and the fatal error past it.
@@ -117,6 +153,14 @@ pub fn room_left(used: u32, room: u32, full: u32) -> Result<(), u32> {
 mod tests {
     use super::*;
 
+    fn text(visit: &Visit) -> String {
+        match visit {
+            Visit::Folder(p) => format!("dir {}", String::from_utf8_lossy(p)),
+            Visit::Files(p) => format!("files {}", String::from_utf8_lossy(p)),
+            Visit::Tree(p) => format!("tree {}", String::from_utf8_lossy(p)),
+        }
+    }
+
     #[test]
     fn rooms() {
         assert_eq!(room_left(0xFFFF, FOLDERS_ROOM, FOLDERS_FULL), Ok(()));
@@ -128,19 +172,70 @@ mod tests {
     }
 
     #[test]
-    fn names_and_skips() {
-        assert_eq!(script_name(b"abc\x01x"), Ok((b"abc".to_vec(), 1)));
-        assert_eq!(script_name(b"\0"), Ok((Vec::new(), 0)));
-        assert!(script_name(&[b'a'; NAME_LIMIT]).is_err());
-        assert_eq!(Op::of(1), Op::Folder);
-        assert_eq!(Op::of(9), Op::Nothing);
-        assert_eq!(Op::of(0), Op::End);
-        assert!(skipped(2, 1));
-        assert!(!skipped(1, 1));
-        let mut steps = 0;
-        assert_eq!(skip(b"\x01a\x08\x02\x09b\x09c", 0, &mut steps), Ok(7));
-        assert_eq!(steps, 7);
-        let mut steps = LIMIT;
-        assert!(skip(b"\x09", 0, &mut steps).is_err());
+    fn a_walk_names_each_entry_with_its_path() {
+        let all: Vec<String> = visits(INSTALL).iter().map(text).collect();
+        assert_eq!(
+            all[..4],
+            ["files ral.exe", "files *.txt", "files *.pdf", "dir files"]
+        );
+        assert_eq!(
+            all[4..8],
+            [
+                "tree files\\a",
+                "tree files\\b",
+                "tree files\\d",
+                "tree files\\fmv"
+            ]
+        );
+        assert_eq!(
+            all[8..12],
+            [
+                "dir files\\g",
+                "tree files\\g\\frnt",
+                "tree files\\g\\graphics",
+                "tree files\\g\\slides"
+            ]
+        );
+        // After the speech folder the saves' folders and the settings.
+        let speech = all.iter().position(|t| t == "dir files\\%speech").unwrap();
+        assert_eq!(
+            all[speech..],
+            [
+                "dir files\\%speech",
+                "tree files\\%speech\\m",
+                "tree files\\%speech\\f",
+                "tree files\\%speech\\cars",
+                "tree files\\%speech\\rally",
+                "dir savedata",
+                "dir savedata\\carsetup",
+                "dir savedata\\replay",
+                "dir savedata\\savegame",
+                "dir savedata\\snapshot",
+                "dir var",
+                "files var\\ral.cfg",
+            ]
+        );
+        assert_eq!(all.len(), 3 + 1 + 4 + 4 + 7 + 5 + 5 + 2);
+    }
+
+    #[test]
+    fn an_uninstall_removes_the_saves_too_unless_they_are_kept() {
+        let game: Vec<String> = visits(UNINSTALL_GAME).iter().map(text).collect();
+        assert_eq!(game, ["files *.*", "dir files", "tree files"]);
+        let saves: Vec<String> = visits(UNINSTALL_SAVES).iter().map(text).collect();
+        assert_eq!(
+            saves,
+            ["dir savedata", "tree savedata", "dir var", "tree var"]
+        );
+    }
+
+    #[test]
+    fn a_walk_ends_at_the_first_error() {
+        let mut seen = 0;
+        let ended = walk(INSTALL, &mut |_| {
+            seen += 1;
+            if seen == 5 { Err("full") } else { Ok(()) }
+        });
+        assert_eq!((ended, seen), (Err("full"), 5));
     }
 }

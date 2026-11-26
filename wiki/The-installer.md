@@ -122,9 +122,9 @@ the CD is still understood ([Install records](Install-records)).
 
 The action behind "install" is `install::install_files` (`src/install/install_files.rs`):
 
-1. **Make the list.** The game has a built-in **install script**: a short byte program that
-   says which folders to make and which files or whole folder trees to copy
-   (`src/install/run_script.rs`). Running it against the source folder fills two tables, the
+1. **Make the list.** The game has a built-in **install script**: a tree of entries (folders,
+   file patterns, whole folder trees) that says which folders to make and which files to copy
+   (`rc2k_core/src/install/script.rs`, walked by `src/install/run_script.rs`). Walking it against the source folder fills two tables, the
    folders and the files (`list_files.rs`, `list_folder.rs`, `list_folder_tree.rs`), and adds
    up the room needed.
 2. **Check the destination.** The folder's name must be acceptable for the system and the disk
@@ -183,7 +183,8 @@ games, or to cancel.
 `install::uninstall` (`src/install/uninstall.rs`) then:
 
 1. marks the record as "being removed";
-2. runs the install script again to rebuild the lists of what was installed;
+2. walks the uninstall script (the game's files and, unless the saves and settings are kept,
+   the `savedata` and `var` folders) to rebuild the lists of what was installed;
 3. deletes each listed file, then each folder, innermost first;
 4. with "remove everything", removes the installation's folder whole, including files the game
    made since (options, replays, logs);

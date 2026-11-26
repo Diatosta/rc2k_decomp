@@ -15,7 +15,6 @@ use crate::errors::Refused;
 use crate::install::installer::{
     copy_picture, delete_file, lock, normalise, pause, remove_dir, run_frame, set_cd, show, unlock,
 };
-use crate::install::vars::fixed;
 
 /// `paths.installed` + name #index of `table`, kept as `path_b`.
 fn build_path(
@@ -30,7 +29,7 @@ fn build_path(
 }
 
 fn whole_folder(install: &crate::install::owner::Install) -> Option<std::path::PathBuf> {
-    if install.names.script_mark.get() == fixed::MARK_KEEP_SAVES {
+    if install.names.keep_saves.get() {
         return None;
     }
     let text = &install.paths.installed.text();

@@ -70,8 +70,7 @@ and `savedata/snapshot`, copies itself (the `rc2k` program and, on Windows, its 
 the new folder, and writes the install record.
 
 The original installer offered smaller installations that left the films, music, slides and
-announcer's speech on the CD. The list still marks those folders, but this version always
-installs everything.
+announcer's speech on the CD. This version always installs everything.
 
 A source folder with several languages has a `lang.cfg` file naming them and, for each, a
 folder prefix; `files/locale` and `files/speech` then exist once per language under that
@@ -98,7 +97,7 @@ what to remove (everything, or everything but `savedata` and `var`).
 ## Code
 
 `src/install/open_installer.rs` (loading the three files), `src/install/install_frames.rs`
-(the progress bar), `rc2k_core/src/install/script.rs` (the list's coding),
+(the progress bar), `rc2k_core/src/install/script.rs` (the lists of folders and files),
 `src/install/run_script.rs`, `src/install/list_files.rs`, `src/install/install_files.rs`
 (copying), `src/install/record.rs` (recognising a source folder), `src/install/vars.rs`
 (the built-in lists and file names, in `vars::fixed`).

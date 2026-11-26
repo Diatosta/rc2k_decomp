@@ -10,6 +10,7 @@ use crate::gfx::typefaces::{FontId, fonts};
 use crate::install::page_links::PageLink;
 use crate::memory::plain_buffer::PlainBuffer;
 use crate::memory::session::with_runs;
+use rc2k_core::install::script;
 use std::cell::{Cell, RefCell};
 
 /// What the folder page says is wrong with the folder typed.
@@ -124,21 +125,10 @@ pub mod fixed {
     pub const INSTALL_PAL: &[u8] = b"files\\d\\gfx\\install.pal";
     /// The installer's backdrop, with its NUL.
     pub const BACKDROP: [u8; 25] = *b"files\\d\\gfx\\backdrop.pcx\0";
-    /// The script that counts the files to install.
-    pub const COUNT_SCRIPT: &[u8] = b"\x03ral.exe\x03*.txt\x03*.pdf\x08\x02\x01files\x04a\x04b\x04d\x08\x03\x04fmv\t\x01g\x04frnt\x04graphics\x08\x03\x04slides\t\x02\x04levels\x04%locale\x04m\x04maps\x08\x03\x04music\t\x04replay\x04s\x01%speech\x04m\x04f\x08\x03\x04cars\x04rally\t\x02\x02\t\x01savedata\x01carsetup\x02\x01replay\x02\x01savegame\x02\x01snapshot\x02\x02\x01var\x03ral.cfg\x02\x06\x05";
-    /// The uninstall script up to its mark.
-    pub const UNINSTALL_HEAD: &[u8] = b"\x03*.*\x01files\x02\x04files";
-    /// The uninstall script after its mark: the save and settings folders, then its end.
-    pub const UNINSTALL_REST: &[u8] = b"savedata\x02\x04savedata\x01var\x02\x04var\x05.\\";
-    /// The mark that goes on into the rest of the uninstall script (the save and settings
-    /// folders removed too).
-    pub const MARK_ALL: u8 = 1;
     /// The languages file's name.
     pub const LANG_CFG: &[u8] = b"lang.cfg";
     /// KB needed by installation mode (the first of the four modes needs none).
     pub const ROOM_BY_MODE: [u32; 4] = [0, 0x2800, 0x5_0000, 0xA_2800];
-    /// The mark that ends the uninstall script before those folders.
-    pub const MARK_KEEP_SAVES: u8 = 5;
 }
 
 /// A path the installer holds: a NUL-free text of at most 255 bytes (the places the game
@@ -214,8 +204,8 @@ pub struct InstallerNames {
     pub status: Cell<u8>,
     /// The folder installed from.
     pub source: InstallPath,
-    /// The uninstall script's mark (`fixed::MARK_ALL` or `fixed::MARK_KEEP_SAVES`).
-    pub script_mark: Cell<u8>,
+    /// The uninstall leaves the folders of the saves and the settings.
+    pub keep_saves: Cell<bool>,
     /// The languages found.
     pub language_count: Cell<u32>,
     /// The languages found, 0x80 bytes each (eight), and the 128 bytes after them that the
@@ -228,18 +218,20 @@ impl InstallerNames {
         InstallerNames {
             status: Cell::new(0),
             source: InstallPath::new(),
-            script_mark: Cell::new(fixed::MARK_ALL),
+            keep_saves: Cell::new(false),
             language_count: Cell::new(0),
             languages: PlainBuffer::new([0; 1152]),
         }
     }
 
-    /// The uninstall script: its head, the mark, and the rest.
-    pub fn uninstall_script(&self) -> Vec<u8> {
-        let mut script = fixed::UNINSTALL_HEAD.to_vec();
-        script.push(self.script_mark.get());
-        script.extend_from_slice(fixed::UNINSTALL_REST);
-        script
+    /// What the uninstall removes: the game's files, and the saves' and settings' folders unless
+    /// they are kept.
+    pub fn uninstall_script(&self) -> Vec<script::Entry> {
+        let mut entries = script::UNINSTALL_GAME.to_vec();
+        if !self.keep_saves.get() {
+            entries.extend_from_slice(script::UNINSTALL_SAVES);
+        }
+        entries
     }
 }
 
@@ -399,8 +391,6 @@ pub struct InstallerPaths {
     pub path_a: InstallPath,
     /// Another path being built.
     pub path_b: InstallPath,
-    /// The path the script is building.
-    pub script_path: InstallPath,
     /// The folder typed on the page.
     pub typed: InstallPath,
 }
@@ -412,7 +402,6 @@ impl InstallerPaths {
             installed: InstallPath::new(),
             path_a: InstallPath::new(),
             path_b: InstallPath::new(),
-            script_path: InstallPath::new(),
             typed: InstallPath::new(),
         }
     }
@@ -449,12 +438,10 @@ mod tests {
     }
 
     #[test]
-    fn the_uninstall_script_carries_its_mark() {
+    fn the_uninstall_removes_the_saves_unless_they_are_kept() {
         let names = InstallerNames::new();
-        let all = names.uninstall_script();
-        assert_eq!(all.len(), 17 + 1 + 30);
-        assert_eq!(all[17], fixed::MARK_ALL);
-        names.script_mark.set(fixed::MARK_KEEP_SAVES);
-        assert_eq!(names.uninstall_script()[17], fixed::MARK_KEEP_SAVES);
+        assert_eq!(names.uninstall_script().len(), 3 + 4);
+        names.keep_saves.set(true);
+        assert_eq!(names.uninstall_script().len(), 3);
     }
 }

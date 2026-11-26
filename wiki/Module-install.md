@@ -29,7 +29,7 @@ made when it opens; its pieces are a plain list made by `lay_out_pieces.rs`.
 | `check_at_start` | `src/install/check_at_start.rs` | The check of the installation made when the game starts. |
 | `add_start_menu_items`, `remove_start_menu_items` | `src/install/shortcuts.rs` | The menu entries, per system. |
 | `Folders` | `src/install/folders/mod.rs` | Where things go on each system (`windows.rs`, `unix.rs`). |
-| `run_script` | `src/install/run_script.rs` | Runs the install script's steps, building each name as text and handing it to the scans. |
+| `run_script` | `src/install/run_script.rs` | Walks an install script (`rc2k_core/src/install/script.rs`), handing each folder, file pattern and folder tree to the scans. |
 
 ## How it is laid out
 

@@ -91,7 +91,7 @@ pub(super) fn install_files(
     if let Some(game_dir) = normalise(&install.paths.game_dir.text())? {
         install.paths.game_dir.set(&game_dir)?;
     }
-    i::run_script::run_script(install, fixed::COUNT_SCRIPT)?;
+    i::run_script::run_script(install, rc2k_core::install::script::INSTALL)?;
     install.run.files_copied.set(0);
     install.run.files_to_copy.set(install.run.file_count.get());
     let room = *fixed::ROOM_BY_MODE

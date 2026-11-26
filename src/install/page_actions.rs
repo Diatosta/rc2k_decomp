@@ -11,7 +11,7 @@
 use crate::errors::{BadInput, Refused};
 use crate::install::installer::{load_language, refuse};
 use crate::install::owner::Install;
-use crate::install::vars::{PathProblem, fixed};
+use crate::install::vars::PathProblem;
 use rc2k_core::install::flow::{Answer, Page};
 use rc2k_core::install::model::PageDef;
 use rc2k_core::install::pages;
@@ -87,7 +87,7 @@ pub(super) fn end(
         Page::Folder => install.run.path_problem.set(PathProblem::None),
         Page::Removal => {
             if answer == Some(Answer::KeepSaves) {
-                install.names.script_mark.set(fixed::MARK_KEEP_SAVES);
+                install.names.keep_saves.set(true);
             }
         }
         Page::Main | Page::NoRoom => {}
