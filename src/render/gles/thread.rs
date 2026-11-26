@@ -16,7 +16,10 @@ pub(super) type Closed = ();
 pub(super) type Failed = (String, Option<Closed>);
 
 /// The GL's two threads.
-#[cfg_attr(handheld, allow(dead_code))] // only the desktop's swap joins them
+#[cfg_attr(
+    handheld,
+    allow(dead_code, reason = "only the desktop's swap joins them")
+)]
 pub(super) struct Threads {
     batching: std::thread::JoinHandle<()>,
     gl: std::thread::JoinHandle<Option<Closed>>,
@@ -26,8 +29,10 @@ pub(super) struct Threads {
 pub struct Front {
     jobs: SyncSender<Job<Part>>,
     /// The batching thread and the GL's, joined by `stop`.
-    #[cfg_attr(handheld, allow(dead_code))]
-    // only the desktop's swap joins them
+    #[cfg_attr(
+        handheld,
+        allow(dead_code, reason = "only the desktop's swap joins them")
+    )]
     threads: Threads,
     /// The textures up to date on the GPU, with their sizes.
     known: crate::render::TextureMap<(usize, usize)>,

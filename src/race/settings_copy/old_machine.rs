@@ -1,5 +1,5 @@
 //! Test-only reference: the step-list machine (`Step`, `Machine`, `run_steps`, the step tables of
-//! `graham_to_shaun` and `shaun_to_graham`) that `copy_settings_in` / `copy_settings_out` replace
+//! `front_end_to_race` and `race_to_front_end`) that `copy_settings_in` / `copy_settings_out` replace
 //! with plain loops. The log and the three routines go through `Effects` so a test can capture
 //! them; the routine operands are marker cells. The test `new_copies_match_the_machine` runs both
 //! over randomised states.
@@ -365,7 +365,7 @@ impl Builder {
 }
 
 /// The steps of `copy_settings_in` (the front end's settings into the race's).
-pub fn graham_to_shaun() -> Vec<Step<StepOperand>> {
+pub fn front_end_to_race() -> Vec<Step<StepOperand>> {
     let shared = &race().shared;
     let mut b = Builder(Vec::with_capacity(446));
     let rule = c"-------------------------------------";
@@ -446,7 +446,7 @@ pub fn graham_to_shaun() -> Vec<Step<StepOperand>> {
     b.0
 }
 
-/// The front end's settings that the race's variables overwrite first (`graham_to_shaun`).
+/// The front end's settings that the race's variables overwrite first (`front_end_to_race`).
 static HEAD_IN: [Step<StepOperand>; 21] = [
     Copy(var!(@vars no_replay), var!(@state settings.no_replay)),
     Copy(var!(@vars rivals), var!(@state settings.rivals)),
@@ -535,7 +535,7 @@ static TAIL_OUT: [Step<StepOperand>; 6] = [
 
 /// The steps of `copy_settings_out` (the race's settings back to the front end's); skipped while
 /// a replay is shown.
-pub fn shaun_to_graham() -> Vec<Step<StepOperand>> {
+pub fn race_to_front_end() -> Vec<Step<StepOperand>> {
     let mut b = Builder(Vec::with_capacity(344));
     b.push(Text(c"-------------------------------------", true));
     b.push(Text(c"COPY SHAUN TO GRAHAM", true));

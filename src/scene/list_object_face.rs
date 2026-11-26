@@ -89,7 +89,10 @@ impl FaceWorld for GameFace<'_> {
         [15, 16].map(|k| self.4.borrow().group_masks[k])
     }
     // The mask asked for here is the groups of the parts still on the car, not the face group mask.
-    #[allow(clippy::misnamed_getters)]
+    #[allow(
+        clippy::misnamed_getters,
+        reason = "the groups of the parts still on the car, not the face group mask"
+    )]
     fn group_mask(&self) -> u32 {
         self.4.borrow().shown_groups
     }

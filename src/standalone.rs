@@ -683,6 +683,7 @@ pub fn run(log_file: &Path, frames: u32) -> ! {
         finish,
         report_fault,
     });
+    crate::menu::screen_loop::set_debug_serve(crate::debug::screens::serve);
     crate::memory::session::set_game_thread();
     crate::shell::screen::FRAMES_TO_SHOW.store(frames, Ordering::SeqCst);
     crate::platform::timing::start_threads();

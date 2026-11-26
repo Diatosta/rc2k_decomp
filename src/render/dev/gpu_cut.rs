@@ -53,7 +53,10 @@ pub struct Cuts {
 pub struct Cut {
     pub name: &'static str,
     /// Shown by the debug window's GPU tab.
-    #[cfg_attr(not(debug_ui), allow(dead_code))]
+    #[cfg_attr(
+        not(debug_ui),
+        allow(dead_code, reason = "only the debug window reads it")
+    )]
     pub about: &'static str,
     field: fn(&mut Cuts) -> &mut bool,
 }
@@ -150,7 +153,10 @@ pub fn live() -> Cuts {
 }
 
 /// Replaces the live set.
-#[cfg_attr(not(debug_ui), allow(dead_code))]
+#[cfg_attr(
+    not(debug_ui),
+    allow(dead_code, reason = "only the debug window sets cuts")
+)]
 pub fn set_live(cuts: Cuts) {
     LIVE.store(cuts.bits(), Relaxed);
 }
@@ -206,7 +212,10 @@ impl Cuts {
     }
 
     /// The shader cuts as the PC shader reads them: its `flags` word's bits from the ninth.
-    #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
+    #[cfg_attr(
+        target_arch = "aarch64",
+        allow(dead_code, reason = "only the PC shader reads the flags")
+    )]
     pub fn flag_bits(&self) -> u32 {
         self.shader_part().bits() << 8
     }
@@ -234,7 +243,10 @@ impl Cuts {
 
     /// The GLES scene's fragment shader with the shader cuts defined: the `#define` lines go
     /// after the `#version` line, which must stay the first.
-    #[cfg_attr(not(target_arch = "aarch64"), allow(dead_code))]
+    #[cfg_attr(
+        not(target_arch = "aarch64"),
+        allow(dead_code, reason = "only the GLES scene builds its shader")
+    )]
     pub fn shader(&self, source: &str) -> String {
         let mut copy = *self;
         let defines: String = CUTS[..SHADER_CUTS]

@@ -173,8 +173,8 @@ impl RaceResult {
     }
 }
 
-/// The race's settings as the front end keeps them ("Graham's" variables, which
-/// `race::copy_settings_in` copies to the race's ("Shaun's")): the mode, the stage, the direction,
+/// The race's settings as the front end keeps them (the variables `race::copy_settings_in`
+/// copies to the race's own): the mode, the stage, the direction,
 /// the options and the first two players' settings.
 #[derive(Clone, rc2k_derive::PlainRecord)]
 pub struct RaceSettings {
@@ -194,7 +194,7 @@ pub struct RaceSettings {
     pub race_mode: u32,
     /// A copy of `ScreenFlow.kept`, put back after the race.
     pub kept: u32,
-    /// The current player's car kind (Shaun's `race_car_kinds`): the record's car kind word.
+    /// The current player's car kind (the race's `race_car_kinds`): the record's car kind word.
     pub car_kind_current: u32,
     /// Player 1's record's car kind word.
     pub car_kind_first: u32,
@@ -263,14 +263,14 @@ impl RaceSettings {
 /// The race's results.
 #[derive(Clone, rc2k_derive::PlainRecord)]
 pub struct RaceResults {
-    /// The arcade race's stage (Shaun's `RaceVars.race_stage`).
+    /// The arcade race's stage (the race's `RaceVars.race_stage`).
     pub race_stage: u32,
-    /// The arcade race's level (Shaun's `RaceVars.race_level`).
+    /// The arcade race's level (the race's `RaceVars.race_level`).
     pub race_level: u32,
     /// A figure of the race (the record's start-place side;
     /// `race::race_shell`).
     pub figure_ffc: u32,
-    /// A figure of the race (Shaun's `RaceTables.start_place`).
+    /// A figure of the race (the race's `RaceTables.start_place`).
     pub figure_000: u32,
     /// The current player's record's service time.
     pub service_spent_current: u32,
@@ -315,7 +315,7 @@ pub struct RaceMore {
 /// What the game's thread keeps of the race's settings and results.
 #[derive(Clone, rc2k_derive::PlainRecord)]
 pub struct RaceData {
-    /// The race's settings as the front end keeps them ("Graham's" variables).
+    /// The race's settings as the front end keeps them.
     pub settings: RaceSettings,
     /// The race's results.
     pub results: RaceResults,

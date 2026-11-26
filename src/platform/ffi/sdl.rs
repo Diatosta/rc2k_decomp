@@ -17,7 +17,10 @@ use sdl3_sys::everything::*;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// How a window is shown on its display.
-#[cfg_attr(handheld, allow(dead_code))] // the handheld's panel is always the whole screen
+#[cfg_attr(
+    handheld,
+    allow(dead_code, reason = "the handheld's panel is always the whole screen")
+)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FullScreen {
     /// As a window.
@@ -77,7 +80,10 @@ fn retire(generation: Generation) -> bool {
 }
 
 /// A streaming texture of a renderer (its size kept for the upload's check).
-#[cfg_attr(handheld, allow(dead_code))] // the handheld shows frames on its framebuffer
+#[cfg_attr(
+    handheld,
+    allow(dead_code, reason = "the handheld shows frames on its framebuffer")
+)]
 pub struct Texture {
     raw: *mut SDL_Texture,
     /// The renderer it was made on; SDL frees the texture with the renderer.
@@ -241,7 +247,10 @@ impl Window {
     }
 
     /// The window's size in its own pixels (what it is drawn on), if SDL knows it.
-    #[cfg_attr(handheld, allow(dead_code))] // the handheld's panel has no window
+    #[cfg_attr(
+        handheld,
+        allow(dead_code, reason = "the handheld's panel has no window")
+    )]
     pub fn pixel_size(self) -> Option<(u32, u32)> {
         let (mut width, mut height) = (0, 0);
         // SAFETY: as `restore_if_minimised`; SDL writes the two integers.
@@ -286,7 +295,10 @@ impl Window {
     }
 
     /// The window's full-screen state set. False when SDL refuses (the window stays as it was).
-    #[cfg_attr(handheld, allow(dead_code))] // the handheld's panel is always the whole screen
+    #[cfg_attr(
+        handheld,
+        allow(dead_code, reason = "the handheld's panel is always the whole screen")
+    )]
     pub fn set_full_screen(self, how: FullScreen) -> bool {
         // The browser's full screen takes the whole page, both canvases (SDL's own request
         // would take only the window's canvas, leaving the GL's out: a black picture).
@@ -301,7 +313,10 @@ impl Window {
     }
 
     #[cfg(not(web))]
-    #[cfg_attr(handheld, allow(dead_code))] // the handheld's panel is always the whole screen
+    #[cfg_attr(
+        handheld,
+        allow(dead_code, reason = "the handheld's panel is always the whole screen")
+    )]
     fn set_full_screen_sdl(self, how: FullScreen) -> bool {
         // SAFETY: as `restore_if_minimised`; the mode is a record of this call's own that SDL
         // fills in (all zero is the "none" it starts from) and reads during the call.
@@ -528,7 +543,13 @@ impl Renderer {
     /// The pixels the renderer has drawn on its target, BGRA, top row first (a test run's shot of
     /// the window).
     #[cfg(feature = "remote")]
-    #[cfg_attr(handheld, allow(dead_code))] // the handheld's panel is the frame's size: its frames are not on an SDL window
+    #[cfg_attr(
+        handheld,
+        allow(
+            dead_code,
+            reason = "the handheld's panel is the frame's size: its frames are not on an SDL window"
+        )
+    )]
     pub fn read_window(self) -> Option<(u32, u32, Vec<u8>)> {
         // SAFETY: the renderer SDL made; the surface it returns is ours, converted into a second
         // one, and both are destroyed after their rows are copied (rows of `pitch` bytes,
@@ -569,7 +590,10 @@ impl Renderer {
     }
 
     /// The texture drawn over the whole target.
-    #[cfg_attr(handheld, allow(dead_code))] // the handheld shows frames on its framebuffer
+    #[cfg_attr(
+        handheld,
+        allow(dead_code, reason = "the handheld shows frames on its framebuffer")
+    )]
     pub fn draw_whole(self, texture: &Texture) {
         // SAFETY: the renderer and the texture made by it, both alive (null rectangles
         // mean the whole texture and the whole target).
@@ -579,7 +603,10 @@ impl Renderer {
     }
 
     /// The size of the target the renderer draws on (the window's pixels), if SDL knows it.
-    #[cfg_attr(handheld, allow(dead_code))] // the handheld shows frames on its framebuffer
+    #[cfg_attr(
+        handheld,
+        allow(dead_code, reason = "the handheld shows frames on its framebuffer")
+    )]
     pub fn window_pixels(self) -> Option<(u32, u32)> {
         let (mut width, mut height) = (0, 0);
         // SAFETY: the renderer SDL made; SDL writes the two integers.
@@ -590,7 +617,10 @@ impl Renderer {
 
     /// `part` of the texture (x, y, width, height; `None`: all of it) drawn over `to`, a
     /// rectangle of the target.
-    #[cfg_attr(handheld, allow(dead_code))] // the handheld shows frames on its framebuffer
+    #[cfg_attr(
+        handheld,
+        allow(dead_code, reason = "the handheld shows frames on its framebuffer")
+    )]
     pub fn draw_part(self, texture: &Texture, part: Option<[u32; 4]>, to: [u32; 4]) {
         let rect = |[x, y, w, h]: [u32; 4]| SDL_FRect {
             x: x as f32,
@@ -683,7 +713,10 @@ impl Renderer {
 
 impl Texture {
     /// Whether the texture is magnified with no filter (sharp pixels) or with a linear one.
-    #[cfg_attr(handheld, allow(dead_code))] // the handheld shows frames on its framebuffer
+    #[cfg_attr(
+        handheld,
+        allow(dead_code, reason = "the handheld shows frames on its framebuffer")
+    )]
     pub fn set_sharp(&self, sharp: bool) {
         let mode = if sharp {
             SDL_SCALEMODE_NEAREST
@@ -699,7 +732,10 @@ impl Texture {
 
     /// The whole texture replaced by `frame`'s rows of `pitch` bytes. False when SDL
     /// refuses, or when `frame` is shorter than the texture's rows.
-    #[cfg_attr(handheld, allow(dead_code))] // the handheld shows frames on its framebuffer
+    #[cfg_attr(
+        handheld,
+        allow(dead_code, reason = "the handheld shows frames on its framebuffer")
+    )]
     pub fn upload(&self, frame: &[u8], pitch: usize) -> bool {
         let Some(row_bytes) = self.width.checked_mul(4) else {
             return false;
@@ -851,7 +887,10 @@ pub type DisplayModes = (Vec<(u32, u32, f32)>, Option<(u32, u32)>);
 
 /// The modes of the display `window` is on (the primary display without a window): each
 /// (width, height, refresh rate), and the desktop's size. SDL's video is started if it is not.
-#[cfg_attr(any(test, handheld), allow(dead_code))] // the unit tests and the handheld ask no display
+#[cfg_attr(
+    any(test, handheld),
+    allow(dead_code, reason = "the unit tests and the handheld ask no display")
+)]
 pub fn display_modes(window: Option<Window>) -> DisplayModes {
     if !init_video() {
         return (Vec::new(), None);

@@ -62,8 +62,8 @@ pub(super) struct Texels<'a> {
     /// The pitch's and a texel's bytes as shifts, when both are powers of two.
     #[cfg_attr(
         not(any(target_arch = "x86", target_arch = "x86_64")),
-        allow(dead_code)
-    )] // the SSE path's
+        allow(dead_code, reason = "the SSE path's")
+    )]
     shifts: Option<(i32, i32)>,
 }
 
@@ -141,8 +141,8 @@ impl<'a> Texels<'a> {
     #[inline(always)]
     #[cfg_attr(
         not(any(target_arch = "x86", target_arch = "x86_64")),
-        allow(dead_code)
-    )] // the SSE path's
+        allow(dead_code, reason = "the SSE path's")
+    )]
     pub(super) fn fetch4(&self, xs: &[i32; 4], ys: &[i32; 4], live: i32) -> [u32; 4] {
         let t = self.texture;
         let mut out = [0u32; 4];

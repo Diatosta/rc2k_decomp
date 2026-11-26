@@ -2,7 +2,7 @@
 //! mode `camera_view` held to 0 ..= 0x33), the share of a change done (`step_clock` less
 //! `camera_switch_clock`, held to 0 ..= the record's length and divided by it into `view_share`),
 //! and the tests' frame of `physics::take_first_view`, `take_second_view`, `ease_view_angles`,
-//! `ease_view_blend`, `camera_height_bias`, `ease_view_turn` and `place_camera`. The converted
+//! `ease_view_blend`, `camera_height_bias`, `ease_view_turn` and `place_camera`. The
 //! steps `share_done` and `record` run on plain floats (`rc2k_core::physics::camera_view`). The
 //! names of the variables (mode, place, turns, a view's figures) are a reading.
 

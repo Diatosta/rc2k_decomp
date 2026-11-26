@@ -40,6 +40,21 @@ pub use rc2k_core::menu::keys::MenuSound;
 use rc2k_core::menu::keys::Pressed;
 pub use rc2k_core::menu::screen_loop::{ActionResult, Exit};
 use rc2k_core::menu::screen_loop::{AskShape, Place, ScreenHost, Shape, screen_loop as core_loop};
+use std::sync::OnceLock;
+
+/// What runs in a menu's frame on behalf of the developers' pages: it runs the screen a page
+/// asked for and says whether it ran one.
+pub type DebugServe = fn(Owners<'static>) -> Result<bool, Refused>;
+
+static DEBUG_SERVE: OnceLock<DebugServe> = OnceLock::new();
+
+/// Registers the developers' pages' part of a menu's frame, once, at the program's start (the
+/// menu does not name the pages). Without one, a menu's frame serves nothing.
+pub fn set_debug_serve(serve: DebugServe) {
+    if DEBUG_SERVE.set(serve).is_err() {
+        crate::program_log::log("menu: the developers' pages were registered twice");
+    }
+}
 
 /// The frame routine a screen runs each frame (named in the screen's description).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1230,7 +1245,10 @@ impl ScreenHost for MenuHost<'_> {
     }
 
     fn debug_serve(&mut self) -> Result<bool, Refused> {
-        crate::debug::screens::serve(self.entry.owners)
+        match DEBUG_SERVE.get() {
+            Some(serve) => serve(self.entry.owners),
+            None => Ok(false),
+        }
     }
 
     fn note_frame_time(&mut self) {

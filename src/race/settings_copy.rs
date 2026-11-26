@@ -1,6 +1,6 @@
-//! The race's settings copied between the front end's ("Graham's") and the race's ("Shaun's")
-//! variables and car blocks, and logged: `race::copy_settings_in` ("COPY GRAHAM TO SHAUN", before
-//! a race) and `race::copy_settings_out` ("COPY SHAUN TO GRAHAM", after it). Each is a plain
+//! The race's settings copied between the front end's variables and car blocks and the race's, and
+//! logged: `race::copy_settings_in` (front end to race, before a race) and
+//! `race::copy_settings_out` (race to front end, after it). Each is a plain
 //! function that loops over the two cars and the `GAUGES` table and does the few steps that
 //! differ by hand, in a fixed order (the log's lines are in that order too). A step-list machine
 //! is kept as a test reference (`old_machine`), against which `new_copies_match_the_machine`
@@ -16,7 +16,6 @@ use crate::owners::Owners;
 use crate::physics::car_store::Car;
 use crate::race::owner::Race;
 use crate::race::state_store::RaceCar;
-#[cfg(test)]
 #[cfg(test)]
 mod old_machine;
 
@@ -303,7 +302,7 @@ impl Effects for GameEffects<'_> {
     }
 }
 
-/// `race::copy_settings_in`: "COPY GRAHAM TO SHAUN".
+/// `race::copy_settings_in`: the front end's settings into the race's (logged as a copy in).
 pub fn copy_settings_in(
     race: &Race,
     gfx: &Gfx,
@@ -312,7 +311,7 @@ pub fn copy_settings_in(
     copy_in(race, gfx, &mut GameEffects(tables))
 }
 
-/// `race::copy_settings_out`: "COPY SHAUN TO GRAHAM"; skipped (and logged so)
+/// `race::copy_settings_out`: the race's settings back to the front end's (logged as a copy out); skipped (and logged so)
 /// while a replay is shown.
 pub(super) fn copy_settings_out(
     race: &Race,
@@ -871,8 +870,8 @@ mod tests {
         let _lock = crate::test_support::test_lock();
         let race = race();
         let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
-        let in_steps = old_machine::graham_to_shaun();
-        let out_steps = old_machine::shaun_to_graham();
+        let in_steps = old_machine::front_end_to_race();
+        let out_steps = old_machine::race_to_front_end();
         for (copy_in, steps) in [(true, &in_steps), (false, &out_steps)] {
             let cells = operands(steps);
             let kept = snapshot(&cells);

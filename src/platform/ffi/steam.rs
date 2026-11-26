@@ -89,7 +89,10 @@ macro_rules! symbols {
 
             // One symbol (`dispatch_init`) has SDL's own pointer type, which makes its cast look
             // useless to the lint; the other casts are the point.
-            #[allow(clippy::useless_transmute)]
+            #[allow(
+                clippy::useless_transmute,
+                reason = "one symbol has SDL's own pointer type, which makes its cast look useless"
+            )]
             fn load(lib: *mut SDL_SharedObject) -> Result<Symbols, String> {
                 Ok(Symbols {
                     $($field: {

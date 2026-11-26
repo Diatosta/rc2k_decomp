@@ -62,18 +62,18 @@ pub(super) fn band_value(c: &SoundInputs<'_>, band: &Band, car: &Car) -> u32 {
     band_at((band.value)(c, car), (band.factor)(c), band.step)
 }
 
-/// The converted version (`rc2k_core::physics::sound_bands`, plain floats).
+/// The band number of `value` (`rc2k_core::physics::sound_bands`, plain floats).
 // Core: `rc2k_core::physics::sound_bands::sound_band`.
 fn band_at_plain(value: f32, factor: f32, step: u32) -> u32 {
     sound_band(value, factor, step).1
 }
 
-/// The converted band on the game's variables.
+/// The band number of a band on the game's variables.
 pub(super) fn band_value_plain(c: &SoundInputs<'_>, band: &Band, car: &Car) -> u32 {
     band_at_plain((band.value)(c, car), (band.factor)(c), band.step)
 }
 
-/// The converted band of a bump between cars: the bump's speed.
+/// The band number of a bump between cars: the bump's speed.
 pub(super) fn bump_band_plain(speed: f32) -> u32 {
     band_at_plain(speed, BUMP_BAND_SCALE, BUMP_BAND_STEP)
 }

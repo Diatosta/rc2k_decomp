@@ -59,7 +59,7 @@ pub fn place(
     out.map(|e| rounded_value(ext_times(e, k)))
 }
 
-/// The converted place (`rc2k_core::physics::sound_places::place`).
+/// The sound's place (`rc2k_core::physics::sound_places::place`).
 fn place_plain(
     numbers: &Numbers,
     view_turn: &Matrix,
@@ -79,7 +79,7 @@ fn place_plain(
     )
 }
 
-/// The converted steps' end: the sound and the band in the object's `slot`, the place
+/// The end of the sound steps: the sound and the band in the object's `slot`, the place
 /// (with `offset`), the object told to play. Any slot but the two one-off ones is refused.
 // Core: `rc2k_core::physics::sound_places`.
 pub(super) fn cue_plain(

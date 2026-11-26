@@ -23,7 +23,7 @@ type P = *mut c_void;
 
 macro_rules! library {
     ($table:ident { $($name:ident: fn($($arg:ty),*) $(-> $ret:ty)?;)* }) => {
-        #[allow(non_snake_case)] // the library's names
+        #[allow(non_snake_case, reason = "the library's names")]
         struct $table { $($name: unsafe extern "C" fn($($arg),*) $(-> $ret)?,)* }
         impl $table {
             /// Every entry point, each found by `lookup` (a name ended by a NUL, a null pointer

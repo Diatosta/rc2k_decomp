@@ -92,7 +92,7 @@ pub fn set_wanted(name: Option<String>) {
 static SWAPPED_TO: std::sync::Mutex<Option<Wish>> = std::sync::Mutex::new(None);
 
 /// A swap in game asks for `wish` from now on.
-#[cfg_attr(handheld, allow(dead_code))] // the handheld swaps nothing
+#[cfg_attr(handheld, allow(dead_code, reason = "the handheld swaps nothing"))]
 pub fn set_swapped_to(wish: Wish) {
     if let Ok(mut w) = SWAPPED_TO.lock() {
         *w = Some(wish);

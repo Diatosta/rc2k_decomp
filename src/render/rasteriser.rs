@@ -785,7 +785,10 @@ impl Triangle<'_> {
                 v,
             };
             // NEON's are safe calls; SSE2's `target_feature` asks for `unsafe`.
-            #[cfg_attr(target_arch = "aarch64", allow(unused_unsafe))]
+            #[cfg_attr(
+                target_arch = "aarch64",
+                allow(unused_unsafe, reason = "NEON's calls are safe calls")
+            )]
             // SAFETY: the call's one requirement is `row4`'s `target_feature`, SSE2, which every
             // x86 build has (`SSE2_IN_THE_BUILD`, checked at compile time).
             return unsafe { self.row4(y, first, last, &lines) };
@@ -862,8 +865,8 @@ impl Triangle<'_> {
 /// two, which give the same pixels.
 #[cfg_attr(
     not(any(target_arch = "x86", target_arch = "x86_64")),
-    allow(dead_code)
-)] // the SSE path's
+    allow(dead_code, reason = "the SSE path's")
+)]
 static SCALAR_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[cfg(test)]

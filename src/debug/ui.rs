@@ -25,36 +25,30 @@ pub enum Shown {
     Surface,
 }
 
+/// Where the display page drew a figure on its 800 x 600 screen.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct PagePlace {
+    pub x: u32,
+    pub y: u32,
+}
+
+impl PagePlace {
+    /// A figure the page did not draw (or one that has no place of its own).
+    pub const NONE: Self = Self { x: 0, y: 0 };
+}
+
 /// A figure of the display page: its name, the developers' label, how it is shown, the cell
-/// read, whether the page drew a bar of it, and its place on the page's 800 x 600 screen.
+/// read, whether the page drew a bar of it, and its place on the page's screen.
 pub struct Row {
-    name: &'static str,
-    label: &'static str,
-    shown: Shown,
-    cell: for<'a> fn(&Owners<'a>) -> u32,
-    bar: bool,
-    place: (u32, u32),
+    pub name: &'static str,
+    pub label: &'static str,
+    pub shown: Shown,
+    pub cell: for<'a> fn(&Owners<'a>) -> u32,
+    pub bar: bool,
+    pub place: PagePlace,
 }
 
 impl Row {
-    pub const fn typed(
-        name: &'static str,
-        label: &'static str,
-        shown: Shown,
-        cell: for<'a> fn(&Owners<'a>) -> u32,
-        bar: bool,
-        place: (u32, u32),
-    ) -> Self {
-        Self {
-            name,
-            label,
-            shown,
-            cell,
-            bar,
-            place,
-        }
-    }
-
     fn value(&self, o: &Owners<'static>) -> u32 {
         (self.cell)(o)
     }
@@ -419,12 +413,12 @@ fn group_table(ui: &Ui, o: &Owners<'static>, group: &Group, wanted: &str) {
         ui.text_disabled(row.label);
         if ui.is_item_hovered() {
             let hex = format!("{value:08x}");
-            ui.tooltip_text(if row.place == (0, 0) {
+            ui.tooltip_text(if row.place == PagePlace::NONE {
                 hex
             } else {
                 format!(
                     "{hex}; at ({}, {}) on the developers' page",
-                    row.place.0, row.place.1
+                    row.place.x, row.place.y
                 )
             });
         }

@@ -9,8 +9,10 @@ use crate::errors::BadInput;
 use crate::gfx::formats::Formats;
 use crate::gfx::pixel_format::PixelFormat;
 
-// The six arguments, plus the font stores and formats it reads.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the six arguments, plus the font stores and formats it reads"
+)]
 pub fn blend_palette(
     fonts: &crate::gfx::owner::FontStores,
     formats: &Formats,

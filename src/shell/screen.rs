@@ -33,8 +33,10 @@ pub(crate) struct Screen {
     /// The window's renderer (`SDL_Renderer`: the frame goes up as a texture, the
     /// debug UI drawn over it) and the frame's texture (XRGB8888, the screen's size).
     pub(crate) renderer: sdl::Renderer,
-    #[cfg_attr(handheld, allow(dead_code))]
-    // the handheld shows frames on its framebuffer
+    #[cfg_attr(
+        handheld,
+        allow(dead_code, reason = "the handheld shows frames on its framebuffer")
+    )]
     pub(crate) texture: sdl::Texture,
     /// The frame's size: what the game draws on (800 x 600 in the menus, the race's mode in a
     /// race).
@@ -44,8 +46,10 @@ pub(crate) struct Screen {
     /// shown scaled in it (`rc2k_core::gfx::screen_fit`).
     pub(crate) window_size: (usize, usize),
     /// The frame is a menu's: the window's side space beside it continues its edge colours.
-    #[cfg_attr(handheld, allow(dead_code))]
-    // the handheld's panel is the frame's own size
+    #[cfg_attr(
+        handheld,
+        allow(dead_code, reason = "the handheld's panel is the frame's own size")
+    )]
     pub(crate) menu: bool,
     pub(crate) bits: u32,
     /// The pixels the game draws on, named by `locked_pixels::SCREEN` while the screen lives.
