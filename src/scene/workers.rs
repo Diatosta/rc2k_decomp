@@ -43,7 +43,7 @@ pub use list_runs::{draw_list_in_runs, list_runs_wanted};
 /// reads it: its own copy (`set_game_part_racing` for the game's part, `draw_parts` for every
 /// part when a scope opens).
 pub fn in_race(part: &PartScratch) -> bool {
-    part.in_race.is_set()
+    part.in_race.get()
 }
 
 /// The game's part is told a race has begun or ended, on the game's thread, where the race flag
@@ -55,14 +55,10 @@ pub fn set_game_part_racing(scratch: &DrawingScratch, racing: bool) {
 /// The game's part is told the screen's figures, on the game's thread, where a screen mode is
 /// set; every other part gets them when a drawing scope opens.
 pub fn set_game_part_screen(scratch: &DrawingScratch, width: u32, height: u32, bits: u32) {
-    for (cell, figure) in scratch
+    scratch
         .game_scratch()
         .screen_size
-        .iter()
-        .zip([width, height, bits])
-    {
-        cell.set(figure);
-    }
+        .set([width, height, bits]);
 }
 
 /// The owners whose draw-shared stores a drawing reads: lent to the parts of a drawing scope
@@ -705,9 +701,7 @@ fn draw_parts(
     let screen_size = [screen.width.get(), screen.height.get(), screen.bits.get()];
     for scratch in scratch_owner.all_parts_on_game_thread() {
         scratch.in_race.set(racing);
-        for (cell, figure) in scratch.screen_size.iter().zip(screen_size) {
-            cell.set(figure);
-        }
+        scratch.screen_size.set(screen_size);
     }
     // The parts are drawn from here until every one has ended: the draw-shared stores
     // lent.
@@ -926,9 +920,7 @@ fn run_aside(
     scratch.points.begin_run(start.point_count);
     scratch.in_race.set(start.in_race);
     scratch.records_taken.set(start.records_taken);
-    for (cell, figure) in scratch.screen_size.iter().zip(start.screen_size) {
-        cell.set(figure);
-    }
+    scratch.screen_size.set(start.screen_size);
     crate::math::x87::set_control_word(start.control);
     crate::d3d::run_states::begin_run(scratch, &start.cache);
     crate::scene::view_matrices::set_part_columns(scratch, start.columns);
@@ -1063,12 +1055,9 @@ pub fn draw_aside<'a, R>(
         cache: crate::d3d::render_cache::current(&part.cache),
         columns: crate::scene::view_matrices::part_columns(part),
         control: crate::math::x87::control_word(),
-        in_race: part.in_race.is_set(),
-        records_taken: part.records_taken.is_set(),
-        screen_size: part
-            .screen_size
-            .each_ref()
-            .map(crate::memory::session::PlainDword::get),
+        in_race: part.in_race.get(),
+        records_taken: part.records_taken.get(),
+        screen_size: part.screen_size.get(),
     };
     set_aside_turn(false);
     let Some(pool) = helper.pool else {

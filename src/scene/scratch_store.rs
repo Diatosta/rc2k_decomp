@@ -25,7 +25,7 @@ pub struct PartScratch {
     pub records_written: crate::scene::point_records::Written,
     /// Whether the point records are taken (`scene::point_records::take`), set for every part
     /// on the game's thread between scopes.
-    pub records_taken: crate::memory::session::PlainFlag,
+    pub records_taken: std::cell::Cell<bool>,
     /// The held matrix columns while a part other than the first is drawn
     /// (`scene::view_matrices::Held`), from the list's start.
     pub columns: crate::scene::view_matrices::OwnColumns,
@@ -44,11 +44,11 @@ pub struct PartScratch {
     /// Whether a race is on (`race::numbers_store::Numbers::in_race`) as the parts of a
     /// drawing scope read it, set from the store before the scope opens (`draw_parts`): the
     /// GPU draws only then. Read through `in_race`.
-    pub in_race: crate::memory::session::PlainFlag,
+    pub in_race: std::cell::Cell<bool>,
     /// The screen's width, height and bits per pixel (`session::Screen`) as the parts of a
     /// drawing scope read them for the noted drawing, set from the store before the scope
     /// opens (`draw_parts`), as `in_race` is. Read by `d3d::device`.
-    pub screen_size: [crate::memory::session::PlainDword; 3],
+    pub screen_size: std::cell::Cell<[u32; 3]>,
 }
 
 impl PartScratch {
@@ -60,7 +60,7 @@ impl PartScratch {
             polygon: crate::scene::polygon_store::PolygonWork::new(),
             records: crate::scene::point_records::new_records(),
             records_written: crate::scene::point_records::new_written(),
-            records_taken: crate::memory::session::PlainFlag::new(false),
+            records_taken: std::cell::Cell::new(false),
             columns: crate::scene::view_matrices::OwnColumns::new(),
             points: crate::race::scene_points::OwnPoints::new(),
             cache: if first {
@@ -70,8 +70,8 @@ impl PartScratch {
             },
             run: crate::d3d::run_states::OwnRun::new(),
             noted: crate::d3d::device::Noted::new(),
-            in_race: crate::memory::session::PlainFlag::new(false),
-            screen_size: [const { crate::memory::session::PlainDword::new(0) }; 3],
+            in_race: std::cell::Cell::new(false),
+            screen_size: std::cell::Cell::new([0; 3]),
         }
     }
 }

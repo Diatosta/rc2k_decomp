@@ -398,10 +398,7 @@ fn reads_texture(pixels: TextureId) -> bool {
 /// (`scene::workers::set_game_part_screen` for the game's part, `scene::workers::draw_parts` for
 /// every part when a scope opens).
 fn screen_figures(part: &crate::scene::scratch_store::PartScratch) -> (u32, u32, u32) {
-    let [width, height, bits] = part
-        .screen_size
-        .each_ref()
-        .map(crate::memory::session::PlainDword::get);
+    let [width, height, bits] = part.screen_size.get();
     (width, height, bits)
 }
 

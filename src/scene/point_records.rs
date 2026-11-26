@@ -126,7 +126,7 @@ pub fn first_records_everywhere<'a>(
     part: &'a crate::scene::scratch_store::PartScratch,
     n: usize,
 ) -> Result<impl Iterator<Item = &'a [PlainDword; 8]>, BadInput> {
-    if !part.records_taken.is_set() {
+    if !part.records_taken.get() {
         return Err(BadInput("no point records"));
     }
     if n > COUNT as usize {
@@ -256,7 +256,7 @@ fn place<'a>(
     if r > COUNT {
         return far_place(part, r, quad);
     }
-    if !part.records_taken.is_set() {
+    if !part.records_taken.get() {
         return Err(BadInput("no point records"));
     }
     (r as usize)

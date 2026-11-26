@@ -179,12 +179,9 @@ pub fn draw_list_in_runs<'a>(
         cache: crate::d3d::render_cache::current(&part.cache),
         columns: crate::scene::view_matrices::part_columns(part),
         control: crate::math::x87::control_word(),
-        in_race: part.in_race.is_set(),
-        records_taken: part.records_taken.is_set(),
-        screen_size: part
-            .screen_size
-            .each_ref()
-            .map(crate::memory::session::PlainDword::get),
+        in_race: part.in_race.get(),
+        records_taken: part.records_taken.get(),
+        screen_size: part.screen_size.get(),
     };
     owner.list_start.get().copy_drawing_from(view);
     let Some(pool) = helper.pool else {
