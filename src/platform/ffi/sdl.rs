@@ -1381,6 +1381,7 @@ unsafe extern "C" fn dialog_done(
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(first);
 }
 
+/// The open dialog's file filters: a static, as SDL may read them until the dialog answers.
 #[cfg_attr(
     target_os = "ios",
     allow(
@@ -1388,17 +1389,30 @@ unsafe extern "C" fn dialog_done(
         reason = "used by the folder page, which iOS replaces with a message"
     )
 )]
-/// The open dialog's file filters: a static, as SDL may read them until the dialog answers.
 struct DialogFilters([SDL_DialogFileFilter; 1]);
 
 // SAFETY: the pointers name static C texts, never written.
 unsafe impl Sync for DialogFilters {}
 
+#[cfg_attr(
+    target_os = "ios",
+    allow(
+        dead_code,
+        reason = "used by the folder page, which iOS replaces with a message"
+    )
+)]
 static ZIP_FILTERS: DialogFilters = DialogFilters([SDL_DialogFileFilter {
     name: c"Zip files".as_ptr(),
     pattern: c"zip".as_ptr(),
 }]);
 
+#[cfg_attr(
+    target_os = "ios",
+    allow(
+        dead_code,
+        reason = "used by the folder page, which iOS replaces with a message"
+    )
+)]
 /// The system's open dialog for a folder (or for a zip file) shown over `window`; its answer
 /// comes by `dialog_answer`.
 pub fn show_open_dialog(window: Window, folder: bool) {
