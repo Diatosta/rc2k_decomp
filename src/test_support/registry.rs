@@ -175,6 +175,20 @@ impl<T: PlainRecord + 'static> Holder for std::cell::RefCell<T> {
     }
 }
 
+/// A single plain value in a `Cell`.
+impl<T: PlainRecord + Copy + 'static> Holder for std::cell::Cell<T> {
+    type Record = T;
+
+    fn read(&self) -> T {
+        self.get()
+    }
+
+    fn write(&self, record: T) -> bool {
+        self.set(record);
+        true
+    }
+}
+
 /// A record no code writes after start-up: listed to be read, never put back.
 struct Fixed<T: 'static>(&'static T);
 
@@ -266,6 +280,13 @@ impl<H: Holder> Walk for OnPlain<H> {
 fn on_plain<T: PlainRecord + 'static>(
     cell: &'static std::cell::RefCell<T>,
 ) -> &'static OnPlain<std::cell::RefCell<T>> {
+    Box::leak(Box::new(OnPlain { holder: cell }))
+}
+
+/// A game-thread `Cell` of a plain value as a listed store.
+fn on_cell<T: PlainRecord + Copy + 'static>(
+    cell: &'static std::cell::Cell<T>,
+) -> &'static OnPlain<std::cell::Cell<T>> {
     Box::leak(Box::new(OnPlain { holder: cell }))
 }
 
@@ -507,7 +528,7 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
         listed!("files.state.DIRECTORIES", &crate::files::state::DIRECTORIES),
         listed!(
             "owners.strings.lexicon.kilobytes",
-            on_game(&o.strings.lexicon.memory.kilobytes),
+            on_cell(&o.strings.lexicon.memory.kilobytes),
         ),
         listed!(
             "owners.strings.lexicon.list",
@@ -611,7 +632,7 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
         listed!("owners.net.button", on_plain(&o.net.button.get().values),),
         listed!(
             "owners.saves.save_games.kept_a",
-            on_game(&o.saves.save_games.kept_a),
+            on_cell(&o.saves.save_games.kept_a),
         ),
         listed!(
             "owners.saves.save_games.file",
@@ -619,7 +640,7 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
         ),
         listed!(
             "owners.saves.save_games.kept_b",
-            on_game(&o.saves.save_games.kept_b),
+            on_cell(&o.saves.save_games.kept_b),
         ),
         listed!(
             "owners.menus.service.set_ups.file",
@@ -631,7 +652,7 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
         ),
         listed!(
             "owners.menus.service.set_ups.kept",
-            on_game(&o.menus.service.set_ups.kept),
+            on_cell(&o.menus.service.set_ups.kept),
         ),
         listed!(
             "owners.saves.files.options_path",

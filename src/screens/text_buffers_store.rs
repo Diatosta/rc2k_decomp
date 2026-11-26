@@ -3,7 +3,6 @@
 //! result's value and the ten page-number texts.
 
 use crate::memory::plain_buffer::PlainBuffer;
-use crate::memory::session::PlainDword;
 
 pub struct TextBuffers {
     /// The line the draw lists build (`screens::line_buffer`, `screens::draw_menu_items`).
@@ -24,7 +23,7 @@ pub struct TextBuffers {
     /// (`screens::player_number_text`, `install::check_at_start`).
     pub number_text: PlainBuffer<0x100>,
     /// The stage record's value (`screens::stage_results`).
-    pub stage_result_value: PlainDword,
+    pub stage_result_value: std::cell::Cell<u32>,
     /// Ten texts of four bytes, the page numbers (`screens::savegame_page_numbers`).
     pub page_numbers: PlainBuffer<40>,
 }
@@ -39,7 +38,7 @@ impl TextBuffers {
             caption: PlainBuffer::new([0; 0x100]),
             title: PlainBuffer::new([0; 0x100]),
             number_text: PlainBuffer::new([0; 0x100]),
-            stage_result_value: PlainDword::new(0),
+            stage_result_value: std::cell::Cell::new(0),
             page_numbers: PlainBuffer::new([0; 40]),
         }
     }

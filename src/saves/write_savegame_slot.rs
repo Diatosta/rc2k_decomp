@@ -11,7 +11,6 @@ use crate::errors::{BadInput, Refused};
 use crate::files::numbered_path::numbered_path_bytes;
 use crate::files::write_file::write_file_from;
 use crate::memory::plain_buffer::PlainBuffer;
-use crate::memory::session::PlainDword;
 use crate::menu::name_lists::NAME_LEN;
 use crate::menu::owner::Menus;
 use crate::saves::gather_savegame::gather_savegame;
@@ -26,23 +25,23 @@ pub const NAME_BYTES: usize = 0x20;
 /// The saved games' buffers.
 pub struct SaveGames {
     /// A value the options file (`var\ral.dat`) keeps; nothing else reads it.
-    pub kept_a: PlainDword,
+    pub kept_a: std::cell::Cell<u32>,
     /// The saved game as it is read or written (`FILE_LEN` bytes).
     pub file: PlainBuffer<FILE_LEN>,
     /// The saved games' names, 100 of 0x20 bytes (ten to a page).
     pub names: PlainBuffer<{ SLOTS as usize * NAME_BYTES }>,
     /// A value the options file keeps; nothing else reads it.
-    pub kept_b: PlainDword,
+    pub kept_b: std::cell::Cell<u32>,
 }
 
 /// The saved games' buffers, all zero at first.
 impl SaveGames {
     pub const fn new() -> Self {
         SaveGames {
-            kept_a: PlainDword::new(0),
+            kept_a: std::cell::Cell::new(0),
             file: PlainBuffer::new([0; FILE_LEN]),
             names: PlainBuffer::new([0; SLOTS as usize * NAME_BYTES]),
-            kept_b: PlainDword::new(0),
+            kept_b: std::cell::Cell::new(0),
         }
     }
 }

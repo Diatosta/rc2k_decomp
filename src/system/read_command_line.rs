@@ -6,7 +6,6 @@
 
 use crate::errors::BadInput;
 use crate::install::run_flags::Command;
-use crate::memory::session::PlainDword;
 use crate::system::owner::Start;
 
 /// The `-v` part: the box, and the program ended. Does not return.
@@ -67,13 +66,13 @@ pub fn read_own_command_line(o: crate::owners::Owners<'static>) -> Result<(), Ba
 /// The program's name on the command line, as `read_command_line` found it.
 pub struct CommandLine {
     /// The program word's length.
-    pub program_len: PlainDword,
+    pub program_len: std::cell::Cell<u32>,
 }
 
 impl CommandLine {
     pub const fn new() -> Self {
         CommandLine {
-            program_len: PlainDword::new(0x0),
+            program_len: std::cell::Cell::new(0),
         }
     }
 }

@@ -2,7 +2,6 @@
 //! 0's view), kept after that view is drawn, so the sounds are not turned by the mirror's backwards
 //! camera. Until the first view of a stage is drawn, the current matrix is used.
 
-use crate::memory::session::PlainFlag;
 use crate::scene::matrix::Matrix;
 
 /// The kept turn of the first view of this stage, held by `RaceShared`.
@@ -11,14 +10,14 @@ pub struct HeardTurn {
     /// the sounds.
     turn: std::cell::Cell<Matrix>,
     /// `turn` holds the first view's turn of this stage.
-    kept: PlainFlag,
+    kept: std::cell::Cell<bool>,
 }
 
 impl HeardTurn {
     pub const fn new() -> Self {
         HeardTurn {
             turn: std::cell::Cell::new([0.0; 16]),
-            kept: PlainFlag::new(false),
+            kept: std::cell::Cell::new(false),
         }
     }
 
@@ -35,7 +34,7 @@ impl HeardTurn {
 
     /// The turn the race's sounds are placed by.
     pub fn turn(&self, current: &Matrix) -> Matrix {
-        if self.kept.is_set() {
+        if self.kept.get() {
             self.turn.get()
         } else {
             *current

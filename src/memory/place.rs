@@ -4,7 +4,7 @@
 
 use crate::errors::BadInput;
 use crate::memory::plain_buffer::PlainBuffer;
-use crate::memory::session::{Bytes, PlainBytes, PlainDword};
+use crate::memory::session::{Bytes, PlainBytes};
 
 /// A run of bytes read and written in place.
 pub trait Run {
@@ -50,17 +50,17 @@ impl<const N: usize> Run for PlainBuffer<N> {
 }
 
 /// A dword as four bytes, little-endian (a record's dword read on into from the buffer before it).
-impl Run for PlainDword {
+impl Run for std::cell::Cell<u32> {
     fn len(&self) -> usize {
         4
     }
     fn get(&self, n: usize) -> u8 {
-        PlainDword::get(self).to_le_bytes()[n]
+        std::cell::Cell::get(self).to_le_bytes()[n]
     }
     fn set(&self, n: usize, v: u8) {
-        let mut bytes = PlainDword::get(self).to_le_bytes();
+        let mut bytes = std::cell::Cell::get(self).to_le_bytes();
         bytes[n] = v;
-        PlainDword::set(self, u32::from_le_bytes(bytes));
+        std::cell::Cell::set(self, u32::from_le_bytes(bytes));
     }
 }
 

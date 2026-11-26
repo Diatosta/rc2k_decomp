@@ -11,7 +11,7 @@ use crate::errors::{BadInput, Refused};
 use crate::files::numbered_path::numbered_path_bytes;
 use crate::files::read_file::read_file_into;
 use crate::memory::plain_buffer::PlainBuffer;
-use crate::memory::session::{PlainBytes, PlainDword};
+use crate::memory::session::PlainBytes;
 use crate::service::owner::Service;
 
 pub(super) const SETUP_FILE_LEN: usize = 0x48;
@@ -25,7 +25,7 @@ pub struct SetUps {
     /// The set-ups' names, 100 of 0x20 bytes.
     pub names: PlainBuffer<{ SLOT_COUNT as usize * NAME_LEN }>,
     /// A value the options file keeps; nothing else reads it.
-    pub kept: PlainDword,
+    pub kept: std::cell::Cell<u32>,
 }
 
 /// The set-ups' buffers, all zero at first.
@@ -34,7 +34,7 @@ impl SetUps {
         SetUps {
             file: PlainBuffer::new([0; SETUP_FILE_LEN]),
             names: PlainBuffer::new([0; SLOT_COUNT as usize * NAME_LEN]),
-            kept: PlainDword::new(0),
+            kept: std::cell::Cell::new(0),
         }
     }
 }
