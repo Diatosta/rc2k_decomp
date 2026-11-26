@@ -40,14 +40,14 @@ fn step(course: &Course, shared: &RaceShared, figures: &GearFigures) -> Result<(
     {
         let mut tables = shared.physics_tables_mut();
         let ratio = tables.gear_ratios[gear.wrapping_add(1) as usize];
-        x87_1(&mut tables, figures, &course.numbers, ratio);
+        drive_torque_from_force(&mut tables, figures, &course.numbers, ratio);
     }
     crate::physics::drive_torque_share::drive_torque_share(
         &shared.car(),
         &mut shared.physics_tables_mut(),
         &course.numbers,
     );
-    x87_2(
+    step_drive_speeds(
         &mut shared.car_mut(),
         &shared.physics_tables(),
         &course.numbers,
@@ -84,7 +84,7 @@ fn steps(course: &Course, shared: &RaceShared, figures: &mut GearFigures) -> Res
             figures.test_gears[slot] = shared.car().gear;
         }
     }
-    x87_3(&shared.car(), figures, &course.numbers);
+    set_test_marks(&shared.car(), figures, &course.numbers);
     Ok(())
 }
 
@@ -98,60 +98,44 @@ pub fn acceleration_run(
 
 // ---- the x87 arithmetic ----
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// `[drive_torque] = (([engine_force] * [drive_torque_figure]) / [r + 0]) / [k10000]`
-fn x87_1(tables: &mut PhysicsTables, figures: &GearFigures, numbers: &Numbers, r: f32) {
-    let t0 = tables.engine_force.ld();
-    let t1 = figures.drive_torque_figure.ld();
-    let t2 = t0 * t1;
-    let t3 = r.ld();
-    let t4 = t2 / t3;
-    let t5 = numbers.k10000.ld();
-    let t6 = t4 / t5;
-    tables.drive_torque.st(t6);
+/// `drive_torque`: the engine force x `drive_torque_figure`, over `r`, over `k10000`.
+fn drive_torque_from_force(
+    tables: &mut PhysicsTables,
+    figures: &GearFigures,
+    numbers: &Numbers,
+    r: f32,
+) {
+    let torque =
+        tables.engine_force.ld() * figures.drive_torque_figure.ld() / r.ld() / numbers.k10000.ld();
+    tables.drive_torque.st(torque);
 }
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// The drag (`[drag]`, the value the test compares) is returned.
-/// `[drag] = -(((([drive_speed_a] * [drive_speed_a]) * [air_drag]) / [k10000]) +
-///  [rolling_drag])` (a long formula: checked by the tests' `reference_vectors`)
-fn x87_2(car: &mut Car, tables: &PhysicsTables, numbers: &Numbers) -> crate::math::x87_float::X {
-    let t0 = car.drive_speed_a.ld();
-    let t1 = t0 * t0;
-    let t2 = numbers.air_drag.ld();
-    let t3 = t1 * t2;
-    let t4 = numbers.k10000.ld();
-    let t5 = t3 / t4;
-    let t6 = numbers.rolling_drag.ld();
-    let t7 = t5 + t6;
-    let t8 = -t7;
-    let t9 = tables.drive_torque.ld();
-    let t10 = t8 + t9;
-    let t11 = numbers.step_time.ld();
-    let t12 = t10 * t11;
-    let t13 = car.drive_speed_a.ld();
-    let t14 = t12 + t13;
-    car.drive_speed_a.st(t14);
-    car.drive_speed_b.st(t14);
-    t8
+/// Both drive speeds stepped by the drive torque less the drag (the air drag x the speed
+/// squared over `k10000`, plus the rolling drag); the drag, negated, is returned.
+fn step_drive_speeds(
+    car: &mut Car,
+    tables: &PhysicsTables,
+    numbers: &Numbers,
+) -> crate::math::x87_float::X {
+    let speed = car.drive_speed_a.ld();
+    let drag =
+        -(speed * speed * numbers.air_drag.ld() / numbers.k10000.ld() + numbers.rolling_drag.ld());
+    let stepped =
+        (drag + tables.drive_torque.ld()) * numbers.step_time.ld() + car.drive_speed_a.ld();
+    car.drive_speed_a.st(stepped);
+    car.drive_speed_b.st(stepped);
+    drag
 }
 
-/// One straight x87 run as plain Rust over `X`.
-fn x87_3(car: &Car, figures: &mut GearFigures, numbers: &Numbers) {
-    let t0 = car.drive_speed_a.ld();
-    let t1 = numbers.two_and_a_quarter.ld();
-    let t2 = t0 * t1;
-    figures.test_marks[2].st(t2);
-    let t3 = int(crate::physics::flow::whole(&figures.test_marks[0]));
-    let t4 = numbers.hundred.ld();
-    let t5 = t3 / t4;
-    figures.test_marks[0].st(t5);
-    let t6 = int(crate::physics::flow::whole(&figures.test_marks[1]));
-    let t7 = numbers.hundred.ld();
-    let t8 = t6 / t7;
-    figures.test_marks[1].st(t8);
+/// The test marks: the third from the drive speed x `two_and_a_quarter`, the first two (whole
+/// numbers) over `hundred`.
+fn set_test_marks(car: &Car, figures: &mut GearFigures, numbers: &Numbers) {
+    let third = car.drive_speed_a.ld() * numbers.two_and_a_quarter.ld();
+    figures.test_marks[2].st(third);
+    for mark in &mut figures.test_marks[..2] {
+        let over_hundred = int(crate::physics::flow::whole(mark)) / numbers.hundred.ld();
+        mark.st(over_hundred);
+    }
 }
 
 #[cfg(test)]

@@ -28,7 +28,7 @@ use crate::math::matrix3::rounded_value;
 use crate::math::x87_float::int;
 use crate::math::x87_float::ld;
 use crate::math::x87_float::to_int;
-use crate::math::x87_float::{st, stf};
+use crate::math::x87_float::{X, st, stf};
 use crate::memory::plain_floats::FloatRow;
 use crate::memory::plain_floats::FloatRowMut;
 use crate::memory::session::DrawArc;
@@ -90,18 +90,18 @@ fn fixed_camera(
     };
     let (dx, dy, dz) = (d(0), d(1), d(2));
     let v = [dx, dz, dy];
-    x87_1(car, c.numbers, v);
+    set_camera_angles(car, c.numbers, v);
     car.camera_heading <<= 4;
     car.camera_pitch = (car.camera_pitch << 4).wrapping_neg();
     let w = [dx, dy, dz];
-    x87_2(c.numbers, c.view_records, w);
+    set_camera_vector(c.numbers, c.view_records, w);
     let distance = rounded_value(crate::physics::vector_length::vector_length(
         &c.view_records.borrow().view_vars.camera_vector,
     ));
     c.view_records.borrow_mut().view_vars.camera_distance = distance;
     car.camera_zoom = c.camera.borrow().camera_zoom_kept;
     if record(c.view_records, car)?.fixed_zoom != 0 {
-        x87_3(car, c.numbers, c.view_records, 0x180);
+        set_camera_zoom(car, c.numbers, c.view_records, 0x180);
         hold_low(&mut car.camera_zoom, &c.numbers.k384);
     }
     car.camera_roll_turn = 0;
@@ -126,7 +126,7 @@ pub fn steps(c: &CameraInputs<'_>, car: &mut Car) -> Result<(), Refused> {
         .ok_or(crate::errors::BadInput(
             "a car kind past the 34 light records",
         ))?;
-    x87_4(&c.tables.borrow(), c.numbers, c.view_records, &head);
+    set_view_focus_points(&c.tables.borrow(), c.numbers, c.view_records, &head);
     {
         let mut records = c.view_records.borrow_mut();
         // The first figure is written, then overwritten by the second, as in the original.
@@ -170,7 +170,7 @@ pub fn steps(c: &CameraInputs<'_>, car: &mut Car) -> Result<(), Refused> {
                 car.camera_view = after;
             }
         } else {
-            x87_5(car);
+            set_switch_share(car);
             hold_high(&mut car.camera_switch_share, &c.numbers.one);
             hold_low_bits(&mut car.camera_switch_share, ZERO);
         }
@@ -193,12 +193,14 @@ pub fn steps(c: &CameraInputs<'_>, car: &mut Car) -> Result<(), Refused> {
     );
     {
         let mut work = c.camera.borrow_mut();
-        x87_6(&mut work, car);
+        blend_start_angles(&mut work, car);
         let switch_share = car.camera_switch_share;
         let offset_turns = &mut car.camera_offset_turns;
         // Each row: the blend of the second view's figure toward the first's, by the switch
         // share, times 65536 as a whole number.
-        let blended = |from_b: f32, from_a: f32| x87_7(switch_share, c.numbers, from_b, from_a);
+        let blended = |from_b: f32, from_a: f32| {
+            switch_blend_in_65536ths(switch_share, c.numbers, from_b, from_a)
+        };
         work.camera_offset_x = blended(work.view_b_offset[0], work.view_a_offset[0]);
         work.camera_offset_y = blended(work.view_b_offset[1], work.view_a_offset[1]);
         work.camera_offset_z = blended(work.view_b_offset[2], work.view_a_offset[2]);
@@ -215,14 +217,14 @@ pub fn steps(c: &CameraInputs<'_>, car: &mut Car) -> Result<(), Refused> {
         work.view_share_heading = work.view_a_shares[1];
         work.view_share_roll = work.view_a_shares[2];
         work.view_blend_aux_2 = work.view_a_aux_2;
-        x87_8(&work, car);
+        set_zoom_from_blend_word(&work, car);
     }
     let zoom_hold = c.view_records.borrow().view_vars.camera_zoom_hold;
     hold_low(&mut car.camera_zoom, &zoom_hold);
     crate::physics::ease_view_angles::ease_view_angles(c.numbers, c.shared, car, c.view_records)?;
     crate::physics::ease_view_blend::ease_view_blend(c, car)?;
     crate::physics::camera_avoid_ground::steps(c, car)?;
-    let flat_depth = x87_9(&c.camera.borrow());
+    let flat_depth = camera_offset_length(&c.camera.borrow());
     let camera_first = c.view_records.borrow().view_vars.view_angles[1];
     {
         let mut course = c.course.course.borrow_mut();
@@ -234,194 +236,112 @@ pub fn steps(c: &CameraInputs<'_>, car: &mut Car) -> Result<(), Refused> {
 
 // ---- the x87 arithmetic ----
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// `int [camera_heading] = ((atan2(int [v + 0], int [v + 4]) * [k65536]) * [k4096]) *
-///  [one_over_two_pi]` (a long formula: checked by the tests' `reference_vectors`)
-fn x87_1(car: &mut Car, numbers: &Numbers, v: [u32; 3]) {
-    let t0 = int(v[0] as i32);
-    let t1 = int(v[1] as i32);
-    let t2 = t0.atan2(t1);
-    let t3 = numbers.k65536.ld();
-    let t4 = t2 * t3;
-    let t5 = numbers.k4096.ld();
-    let t6 = t4 * t5;
-    let t7 = numbers.one_over_two_pi.ld();
-    let t8 = t6 * t7;
-    car.camera_heading = to_int(t8) as u32;
-    let t9 = int(v[2] as i32);
-    let t10 = int(v[0] as i32);
-    let t11 = t10 * t10;
-    let t12 = int(v[1] as i32);
-    let t13 = t12 * t12;
-    let t14 = t11 + t13;
-    let t15 = t14.sqrt();
-    let t16 = t9.atan2(t15);
-    let t17 = numbers.k65536.ld();
-    let t18 = t16 * t17;
-    let t19 = numbers.k4096.ld();
-    let t20 = t18 * t19;
-    let t21 = numbers.one_over_two_pi.ld();
-    let t22 = t20 * t21;
-    car.camera_pitch = to_int(t22) as u32;
+/// `angle` (radians) as the game's turn units: x 65536 x 4096 / 2 pi, to a whole number.
+fn angle_in_turn_units(numbers: &Numbers, angle: X) -> u32 {
+    let scaled = angle * numbers.k65536.ld() * numbers.k4096.ld() * numbers.one_over_two_pi.ld();
+    to_int(scaled) as u32
 }
 
-/// One straight x87 run as plain Rust over `X`.
-fn x87_2(numbers: &Numbers, view_records: &DrawArc<ViewAndRecords>, v: [u32; 3]) {
-    let t0 = int(v[0] as i32);
-    let t1 = numbers.k65536.ld();
-    let t2 = t0 / t1;
-    view_records.borrow_mut().view_vars.camera_vector[0] = stf(t2);
-    let t3 = int(v[1] as i32);
-    let t4 = numbers.k65536.ld();
-    let t5 = t3 / t4;
-    view_records.borrow_mut().view_vars.camera_vector[1] = stf(t5);
-    let t6 = int(v[2] as i32);
-    let t7 = numbers.k65536.ld();
-    let t8 = t6 / t7;
-    view_records.borrow_mut().view_vars.camera_vector[2] = stf(t8);
+/// The camera's heading (the angle of `v[0]` against `v[1]`) and pitch (the angle of `v[2]`
+/// against the length of `v[0]` and `v[1]`), in turn units.
+fn set_camera_angles(car: &mut Car, numbers: &Numbers, v: [u32; 3]) {
+    let first = int(v[0] as i32);
+    let second = int(v[1] as i32);
+    car.camera_heading = angle_in_turn_units(numbers, first.atan2(second));
+    let flat = int(v[0] as i32).root_of_squares(int(v[1] as i32));
+    car.camera_pitch = angle_in_turn_units(numbers, int(v[2] as i32).atan2(flat));
 }
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// `[camera_zoom] = (int [camera_zoom] * [camera_distance]) / [five]`
-fn x87_3(car: &mut Car, numbers: &Numbers, view_records: &DrawArc<ViewAndRecords>, zoom: i32) {
-    let t0 = int(zoom);
-    let t1 = ld(view_records.borrow().view_vars.camera_distance);
-    let t2 = t0 * t1;
-    let t3 = numbers.five.ld();
-    let t4 = t2 / t3;
-    car.camera_zoom.st(t4);
+/// The camera vector: the three whole-number parts over 65536, as floats.
+fn set_camera_vector(numbers: &Numbers, view_records: &DrawArc<ViewAndRecords>, v: [u32; 3]) {
+    for (axis, part) in v.into_iter().enumerate() {
+        let share = stf(int(part as i32) / numbers.k65536.ld());
+        view_records.borrow_mut().view_vars.camera_vector[axis] = share;
+    }
 }
 
-/// One straight x87 run as plain Rust over `X`.
-fn x87_4(
+/// The zoom: `zoom` x the camera distance, over `five`.
+fn set_camera_zoom(
+    car: &mut Car,
+    numbers: &Numbers,
+    view_records: &DrawArc<ViewAndRecords>,
+    zoom: i32,
+) {
+    let distance = ld(view_records.borrow().view_vars.camera_distance);
+    car.camera_zoom.st(int(zoom) * distance / numbers.five.ld());
+}
+
+/// Part `axis` of view record `record`'s focus point, stored as a float.
+fn set_focus(view_records: &DrawArc<ViewAndRecords>, record: usize, axis: usize, value: X) {
+    ViewVars::record_mut(&mut view_records.borrow_mut(), record).focus[axis] = st(value);
+}
+
+/// The focus points of the view records 1 to 3 from the whole-number words `d`: records 2 and 3
+/// take three words over 65536 (the second less the camera drop), record 1 the float at `d[9]`
+/// and `d[8]` over 65536.
+fn set_view_focus_points(
     tables: &PhysicsTables,
     numbers: &Numbers,
     view_records: &DrawArc<ViewAndRecords>,
     d: &[u32; 11],
 ) {
-    let t0 = int(d[0] as i32);
-    let t1 = numbers.one_over_65536.ld();
-    let t2 = t0 * t1;
-    ViewVars::record_mut(&mut view_records.borrow_mut(), 2).focus[0] = st(t2);
-    let t3 = int(d[1] as i32);
-    let t4 = numbers.one_over_65536.ld();
-    let t5 = t3 * t4;
-    let t6 = tables.camera_drop.ld();
-    let t7 = t5 - t6;
-    ViewVars::record_mut(&mut view_records.borrow_mut(), 2).focus[1] = st(t7);
-    let t8 = int(d[2] as i32);
-    let t9 = numbers.one_over_65536.ld();
-    let t10 = t8 * t9;
-    ViewVars::record_mut(&mut view_records.borrow_mut(), 2).focus[2] = st(t10);
-    let t11 = int(d[4] as i32);
-    let t12 = numbers.one_over_65536.ld();
-    let t13 = t11 * t12;
-    ViewVars::record_mut(&mut view_records.borrow_mut(), 3).focus[0] = st(t13);
-    let t14 = int(d[5] as i32);
-    let t15 = numbers.one_over_65536.ld();
-    let t16 = t14 * t15;
-    let t17 = tables.camera_drop.ld();
-    let t18 = t16 - t17;
-    ViewVars::record_mut(&mut view_records.borrow_mut(), 3).focus[1] = st(t18);
-    let t19 = int(d[6] as i32);
-    let t20 = numbers.one_over_65536.ld();
-    let t21 = t19 * t20;
-    ViewVars::record_mut(&mut view_records.borrow_mut(), 3).focus[2] = st(t21);
-    let t22 = ld(d[9]);
-    ViewVars::record_mut(&mut view_records.borrow_mut(), 1).focus[1] = st(t22);
-    let t23 = int(d[8] as i32);
-    let t24 = numbers.one_over_65536.ld();
-    let t25 = t23 * t24;
-    ViewVars::record_mut(&mut view_records.borrow_mut(), 1).focus[2] = st(t25);
+    let over_65536 = |word: u32| int(word as i32) * numbers.one_over_65536.ld();
+    set_focus(view_records, 2, 0, over_65536(d[0]));
+    set_focus(
+        view_records,
+        2,
+        1,
+        over_65536(d[1]) - tables.camera_drop.ld(),
+    );
+    set_focus(view_records, 2, 2, over_65536(d[2]));
+    set_focus(view_records, 3, 0, over_65536(d[4]));
+    set_focus(
+        view_records,
+        3,
+        1,
+        over_65536(d[5]) - tables.camera_drop.ld(),
+    );
+    set_focus(view_records, 3, 2, over_65536(d[6]));
+    set_focus(view_records, 1, 1, ld(d[9]));
+    set_focus(view_records, 1, 2, over_65536(d[8]));
 }
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// `[camera_switch_share] = (int [step_clock] - int [camera_switch_clock]) / int
-///  [camera_switch_length]`
-fn x87_5(car: &mut Car) {
-    let t0 = int(car.step_clock as i32);
-    let t1 = int(car.camera_switch_clock as i32);
-    let t2 = t0 - t1;
-    let t3 = int(car.camera_switch_length as i32);
-    let t4 = t2 / t3;
-    car.camera_switch_share.st(t4);
+/// The camera switch's share: the clock's step into it over the switch's length.
+fn set_switch_share(car: &mut Car) {
+    let elapsed = int(car.step_clock as i32) - int(car.camera_switch_clock as i32);
+    car.camera_switch_share
+        .st(elapsed / int(car.camera_switch_length as i32));
 }
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// `int [start_pitch] = ((int [view_b_pitch] - int [view_a_pitch]) * [camera_switch_share]) + int
-///  [view_a_pitch]`
-/// `int [start_heading] = ((int [view_b_heading] - int [view_a_heading]) * [camera_switch_share]) +
-///  int [view_a_heading]`
-/// `int [start_roll] = ((int [view_b_roll] - int [view_a_roll]) * [camera_switch_share]) + int
-///  [view_a_roll]`
-fn x87_6(camera: &mut CameraWork, car: &Car) {
-    let t0 = int(camera.view_b_pitch);
-    let t1 = int(camera.view_a_pitch);
-    let t2 = t0 - t1;
-    let t3 = car.camera_switch_share.ld();
-    let t4 = t2 * t3;
-    let t5 = int(camera.view_a_pitch);
-    let t6 = t4 + t5;
-    camera.start_pitch = to_int(t6) as u32;
-    let t7 = int(camera.view_b_heading as i32);
-    let t8 = int(camera.view_a_heading as i32);
-    let t9 = t7 - t8;
-    let t10 = car.camera_switch_share.ld();
-    let t11 = t9 * t10;
-    let t12 = int(camera.view_a_heading as i32);
-    let t13 = t11 + t12;
-    camera.start_heading = to_int(t13) as u32;
-    let t14 = int(camera.view_b_roll);
-    let t15 = int(camera.view_a_roll);
-    let t16 = t14 - t15;
-    let t17 = car.camera_switch_share.ld();
-    let t18 = t16 * t17;
-    let t19 = int(camera.view_a_roll);
-    let t20 = t18 + t19;
-    camera.start_roll = to_int(t20) as u32;
+/// The switch's start pitch, heading and roll: the first view's, moved toward the second's by the
+/// switch share, to whole numbers.
+fn blend_start_angles(camera: &mut CameraWork, car: &Car) {
+    let blended = |from: X, to: X| to_int(from.blend_to(to, car.camera_switch_share.ld())) as u32;
+    camera.start_pitch = blended(int(camera.view_a_pitch), int(camera.view_b_pitch));
+    camera.start_heading = blended(
+        int(camera.view_a_heading as i32),
+        int(camera.view_b_heading as i32),
+    );
+    camera.start_roll = blended(int(camera.view_a_roll), int(camera.view_b_roll));
 }
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// `int [t + 0] = ((([x + 0] - [y + 0]) * [camera_switch_share]) + [y + 0]) * [k65536]`
-fn x87_7(switch_share: f32, numbers: &Numbers, x: f32, y: f32) -> u32 {
-    let t0 = ld(x);
-    let t1 = ld(y);
-    let t2 = t0 - t1;
-    let t3 = switch_share.ld();
-    let t4 = t2 * t3;
-    let t5 = ld(y);
-    let t6 = t4 + t5;
-    let t7 = numbers.k65536.ld();
-    let t8 = t6 * t7;
-    to_int(t8) as u32
+/// `from_a` moved toward `from_b` by `switch_share`, x 65536, to a whole number.
+fn switch_blend_in_65536ths(switch_share: f32, numbers: &Numbers, from_b: f32, from_a: f32) -> u32 {
+    let blended = ld(from_a).blend_to(ld(from_b), switch_share.ld());
+    to_int(blended * numbers.k65536.ld()) as u32
 }
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// `[camera_zoom] = int [view_blend_aux_2]`
-fn x87_8(camera: &CameraWork, car: &mut Car) {
-    let t0 = int(camera.view_blend_aux_2 as i32);
-    car.camera_zoom.st(t0);
+/// The zoom from the second blend word.
+fn set_zoom_from_blend_word(camera: &CameraWork, car: &mut Car) {
+    car.camera_zoom.st(int(camera.view_blend_aux_2 as i32));
 }
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables named below (`[name]`: a
-/// float; `int [..]`: a whole number; `ext [..]`: 80 bits): A long formula, covered by the tests.
-fn x87_9(camera: &CameraWork) -> u32 {
-    let t0 = int(camera.camera_offset_x as i32);
-    let t1 = t0 * t0;
-    let t2 = int(camera.camera_offset_y as i32);
-    let t3 = t2 * t2;
-    let t4 = int(camera.camera_offset_z as i32);
-    let t5 = t4 * t4;
-    let t6 = t3 + t5;
-    let t7 = t1 + t6;
-    let t8 = t7.sqrt();
-    to_int(t8) as u32
+/// The camera offset's length, to a whole number.
+fn camera_offset_length(camera: &CameraWork) -> u32 {
+    let x = int(camera.camera_offset_x as i32);
+    let y = int(camera.camera_offset_y as i32);
+    let z = int(camera.camera_offset_z as i32);
+    to_int((x * x + (y * y + z * z)).sqrt()) as u32
 }
 
 #[cfg(test)]

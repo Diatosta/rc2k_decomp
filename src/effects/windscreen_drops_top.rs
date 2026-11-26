@@ -17,7 +17,6 @@
 use crate::effects::mask_store::Masks;
 use crate::effects::plain::ldi_word;
 use crate::effects::setup_store::MarksClock;
-use crate::effects::turn_point::length;
 use crate::effects::windscreen_drop_state_store::WindscreenDropWork;
 use crate::effects::windscreen_drop_vars_store::{WindscreenDropVars, WindscreenDrops};
 use crate::errors::Refused;
@@ -162,7 +161,7 @@ fn frame_axes_x87(
         work.axes[axis] = stf(along);
     }
     let first_axis = [0, 1, 2].map(|axis| bh::ld(work.axes[axis]));
-    work.shares[0] = stf(length(first_axis) / bh::ld(hex.top_k[2]));
+    work.shares[0] = stf(bh::X::length_of(first_axis) / bh::ld(hex.top_k[2]));
 }
 
 /// `frame_up`'s arithmetic as plain Rust on the x87 model, in the same order.
@@ -172,7 +171,7 @@ fn frame_up_x87(hex: &WindscreenDropVars, work: &mut WindscreenDropWork, m: &Eff
         work.axes[3 + axis] = stf(up);
     }
     let second_axis = [3, 4, 5].map(|axis| bh::ld(work.axes[axis]));
-    work.shares[1] = stf(length(second_axis) / bh::ld(hex.top_k[3]));
+    work.shares[1] = stf(bh::X::length_of(second_axis) / bh::ld(hex.top_k[3]));
 }
 
 /// `frame_place`'s arithmetic as plain Rust on the x87 model, in the same order.

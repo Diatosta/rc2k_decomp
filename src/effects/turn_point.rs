@@ -47,10 +47,3 @@ pub(super) fn on_screen(window: &WindowValues, x: X, y: X, depth: X) -> OnScreen
         y: -up + ld(window.view_centre[1]),
     }
 }
-
-/// The length of the vector `v`: the square root of the first square plus the sum of the other
-/// two, the squares kept unrounded.
-pub(super) fn length(v: [X; 3]) -> X {
-    let [x, y, z] = v;
-    (x * x + (y * y + z * z)).sqrt()
-}

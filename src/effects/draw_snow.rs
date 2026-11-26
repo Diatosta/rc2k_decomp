@@ -161,7 +161,7 @@ pub(super) fn draw_snow(
     Ok(())
 }
 
-use crate::effects::turn_point::{by_columns, length, on_screen};
+use crate::effects::turn_point::{by_columns, on_screen};
 use crate::math::x87_float as bh;
 use crate::math::x87_mem::{Base, fild as ldi, fld as ld, fstp as st};
 
@@ -181,7 +181,7 @@ fn fade_x87(s: &SnowState, l: &mut SnowLight, f: &MarksFloats) {
     for (kept, d) in l.fade_delta.iter_mut().zip(delta) {
         *kept = bh::stf(d);
     }
-    let distance = length(delta);
+    let distance = bh::X::length_of(delta);
     let inverse_distance = bh::ld(f.one) / distance;
     let unit_x = inverse_distance * bh::ld(l.fade_delta[0]);
     l.fade_unit[0] = bh::stf(unit_x);

@@ -193,6 +193,24 @@ impl X {
         directed(r, (-r).mul_add(r, self.0))
     }
 
+    /// The length of the two parts `self` and `other`: the root of the sum of their squares,
+    /// the squares kept unrounded.
+    pub(crate) fn root_of_squares(self, other: X) -> X {
+        (self * self + other * other).sqrt()
+    }
+
+    /// The length of the vector `v`: the root of the first square plus the sum of the other two,
+    /// the squares kept unrounded.
+    pub(crate) fn length_of(v: [X; 3]) -> X {
+        let [x, y, z] = v;
+        (x * x + (y * y + z * z)).sqrt()
+    }
+
+    /// `self` moved toward `to` by `weight`: `self + (to - self) * weight`.
+    pub(crate) fn blend_to(self, to: X, weight: X) -> X {
+        self + (to - self) * weight
+    }
+
     /// `frndint`: rounded to a whole number as the control word says (exact).
     pub(crate) fn rint(self) -> X {
         X(crate::math::x87::round_f64(self.0))

@@ -9,6 +9,7 @@
 //! recorded vectors (`data/vectors`).
 
 use crate::math::x87_float::{Rounds, at_rounding};
+use crate::scene::vector3::dot3;
 
 pub fn light_dot(light: &crate::scene::object_light::ObjectLight) -> i32 {
     let light = light.borrow();
@@ -25,12 +26,8 @@ fn dot(point: [f32; 3], light: [f32; 3], factor: f32) -> i32 {
 
 /// `dot` at the rounding `r`.
 fn dot_with<R: Rounds>(r: R, point: [f32; 3], light: [f32; 3], factor: f32) -> i32 {
-    let t2 = r.ld(point[0]) * r.ld(light[0]);
-    let t5 = r.ld(point[1]) * r.ld(light[1]);
-    let t8 = r.ld(point[2]) * r.ld(light[2]);
-    let t9 = t5 + t8;
-    let t10 = t2 + t9;
-    r.to_int(t10 * r.ld(factor))
+    let lit = dot3(point.map(|part| r.ld(part)), light.map(|part| r.ld(part)));
+    r.to_int(lit * r.ld(factor))
 }
 
 #[cfg(test)]

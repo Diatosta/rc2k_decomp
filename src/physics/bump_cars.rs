@@ -111,10 +111,7 @@ pub fn bump_cars(
 /// the work car's speed less `d` (the other car's), on each axis, into the relative speed.
 fn relative_speed(car: &Car, relative: &mut [f32; 3], d: &[f32; 3]) {
     for (k, relative_k) in relative.iter_mut().enumerate() {
-        let t0 = car.velocity.ld(k);
-        let t1 = d.ld(k);
-        let t2 = t0 - t1;
-        relative_k.st(t2);
+        relative_k.st(car.velocity.ld(k) - d.ld(k));
     }
 }
 
@@ -122,22 +119,12 @@ fn relative_speed(car: &Car, relative: &mut [f32; 3], d: &[f32; 3]) {
 /// (`s`): `a' = a x share_a + b x share_b`, `b' = a x share_b + b x share_a`.
 fn share_out_speeds(car: &mut Car, share_a: X, share_b: X, s: &mut [f32; 3]) {
     for k in 0..3 {
-        let t0 = car.velocity.ld(k);
-        let t1 = share_b;
-        let t2 = t0 * t1;
-        let t3 = s.ld(k);
-        let t4 = share_a;
-        let t5 = t3 * t4;
-        let t6 = t2 + t5;
-        let t7 = car.velocity.ld(k);
-        let t8 = share_a;
-        let t9 = t7 * t8;
-        let t10 = s.ld(k);
-        let t11 = share_b;
-        let t12 = t10 * t11;
-        let t13 = t9 + t12;
-        car.velocity.st_at(k, t13);
-        s.st_at(k, t6);
+        let own = car.velocity.ld(k);
+        let other = s.ld(k);
+        let new_other = own * share_b + other * share_a;
+        let new_own = own * share_a + other * share_b;
+        car.velocity.st_at(k, new_own);
+        s.st_at(k, new_other);
     }
 }
 
@@ -145,30 +132,20 @@ fn share_out_speeds(car: &mut Car, share_a: X, share_b: X, s: &mut [f32; 3]) {
 /// push scale.
 fn push_apart(car: &Car, push_scale: X, push: &mut [f32; 3], numbers: &Numbers, d: &[f32; 3]) {
     for (k, push_k) in push.iter_mut().enumerate() {
-        let t0 = int(car.position.bits_at(k) as i32);
-        let t1 = int(d.bits_at(k) as i32);
-        let t2 = t0 - t1;
-        let t3 = numbers.k65536.ld();
-        let t4 = t2 / t3;
-        let t5 = push_scale;
-        let t6 = t4 * t5;
-        push_k.st(t6);
+        let gap = int(car.position.bits_at(k) as i32) - int(d.bits_at(k) as i32);
+        push_k.st(gap / numbers.k65536.ld() * push_scale);
     }
 }
 
 /// the push added to the work car's speed on each axis, then taken from `d`'s.
 fn add_push(car: &mut Car, push: &[f32; 3], d: &mut [f32; 3]) {
     for (k, push_k) in push.iter().enumerate() {
-        let t0 = car.velocity.ld(k);
-        let t1 = push_k.ld();
-        let t2 = t0 + t1;
-        car.velocity.st_at(k, t2);
+        let moved = car.velocity.ld(k) + push_k.ld();
+        car.velocity.st_at(k, moved);
     }
     for (k, push_k) in push.iter().enumerate() {
-        let t9 = d.ld(k);
-        let t10 = push_k.ld();
-        let t11 = t9 - t10;
-        d.st_at(k, t11);
+        let moved = d.ld(k) - push_k.ld();
+        d.st_at(k, moved);
     }
 }
 

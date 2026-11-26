@@ -51,11 +51,6 @@ fn info_byte(
     )?))
 }
 
-/// `v[c]` x 65536 rounded to a whole number (`v` one of the probe shares).
-fn share_bit(numbers: &Numbers, v: &[f32; 64], c: u32) -> u32 {
-    x87_1(numbers, v, c as usize)
-}
-
 /// Everything the function reads that the checks need, refused as said.
 fn check(course: &Course, car: &Car) -> Result<(), Refused> {
     if !crate::race::course_places::held(&course.stage.course) {
@@ -81,10 +76,12 @@ fn steps(c: &WheelInputs<'_>, car: &mut Car) -> Result<(), Refused> {
                 offset,
             )?))
         };
-        let t1 = face_byte(1)?;
+        let first_texture = face_byte(1)?;
         let probes = c.probes.borrow();
-        let mut share_v = share_bit(&c.course.numbers, &probes.probe_share_v, point);
-        let mut share_u = share_bit(&c.course.numbers, &probes.probe_share_u, point);
+        let mut share_v =
+            share_in_65536ths(&c.course.numbers, &probes.probe_share_v, point as usize);
+        let mut share_u =
+            share_in_65536ths(&c.course.numbers, &probes.probe_share_u, point as usize);
         share_v = (share_v >> 15) & 1;
         share_u = (share_u >> 15) & 1;
         if probes.probe_face_flip[cc] == 1 {
@@ -97,22 +94,40 @@ fn steps(c: &WheelInputs<'_>, car: &mut Car) -> Result<(), Refused> {
         c.tables.borrow_mut().surface_seconds[cc] = d2;
         {
             let e = c.tables.borrow().surface_firsts[cc];
-            car.wheel_surface_a[cc] =
-                info_byte(c.shared.buffers.polygon_tables(), t1, e.wrapping_add(0x10))?;
-            car.wheel_cell_a_byte18[cc] =
-                info_byte(c.shared.buffers.polygon_tables(), t1, e.wrapping_add(0x18))?;
-            car.wheel_cell_a_byte14[cc] =
-                info_byte(c.shared.buffers.polygon_tables(), t1, e.wrapping_add(0x14))?;
-            let t2 = face_byte(0x21)?;
+            car.wheel_surface_a[cc] = info_byte(
+                c.shared.buffers.polygon_tables(),
+                first_texture,
+                e.wrapping_add(0x10),
+            )?;
+            car.wheel_cell_a_byte18[cc] = info_byte(
+                c.shared.buffers.polygon_tables(),
+                first_texture,
+                e.wrapping_add(0x18),
+            )?;
+            car.wheel_cell_a_byte14[cc] = info_byte(
+                c.shared.buffers.polygon_tables(),
+                first_texture,
+                e.wrapping_add(0x14),
+            )?;
+            let second_texture = face_byte(0x21)?;
             let e2 = c.tables.borrow().surface_seconds[cc];
-            car.wheel_surface_b[cc] =
-                info_byte(c.shared.buffers.polygon_tables(), t2, e2.wrapping_add(0x10))?;
-            car.wheel_cell_b_byte18[cc] =
-                info_byte(c.shared.buffers.polygon_tables(), t2, e2.wrapping_add(0x18))?;
-            car.wheel_cell_b_byte14[cc] =
-                info_byte(c.shared.buffers.polygon_tables(), t2, e2.wrapping_add(0x14))?;
+            car.wheel_surface_b[cc] = info_byte(
+                c.shared.buffers.polygon_tables(),
+                second_texture,
+                e2.wrapping_add(0x10),
+            )?;
+            car.wheel_cell_b_byte18[cc] = info_byte(
+                c.shared.buffers.polygon_tables(),
+                second_texture,
+                e2.wrapping_add(0x18),
+            )?;
+            car.wheel_cell_b_byte14[cc] = info_byte(
+                c.shared.buffers.polygon_tables(),
+                second_texture,
+                e2.wrapping_add(0x14),
+            )?;
             car.wheel_surface_blend[cc] = 0.0;
-            let kind_index = info_byte(c.shared.buffers.polygon_tables(), t2, 0x2C)?;
+            let kind_index = info_byte(c.shared.buffers.polygon_tables(), second_texture, 0x2C)?;
             // The index is a byte: past the four kinds it reads on (a slip kept as is).
             let kind = c.view.borrow().surface_kind(kind_index as usize)?;
             if kind != 5 && kind != 4 && car.wheel_surface_b[cc] != 0 && face_byte(0x21)? != 0 {
@@ -122,7 +137,7 @@ fn steps(c: &WheelInputs<'_>, car: &mut Car) -> Result<(), Refused> {
                     (face_byte(0x22)?, face_byte(0x23)?, face_byte(0x24)?)
                 };
                 let point = [x, y.wrapping_sub(x), z.wrapping_sub(x)];
-                x87_2(&probes, c.numbers, car, cc, &point);
+                set_wheel_surface_blend(&probes, c.numbers, car, cc, &point);
             }
             if crate::race::course_places::face_number(c.course.reads(), f)?.switches() & 0x1000
                 != 0
@@ -146,13 +161,13 @@ fn steps(c: &WheelInputs<'_>, car: &mut Car) -> Result<(), Refused> {
                     tables.surfaces[s2 as usize].clone(),
                 )
             };
-            x87_3(c.shared, car, &esi, &edi, cc);
+            blend_point_grip_and_wear(c.shared, car, &esi, &edi, cc);
             let (ps, pd) = (
                 c.tables.borrow().surface_table_index(s1)?,
                 c.tables.borrow().surface_table_index(s2)?,
             );
             let k = car.tyre_kind;
-            x87_4(
+            scale_surface_tables(
                 c.shared,
                 car,
                 c.numbers,
@@ -160,14 +175,14 @@ fn steps(c: &WheelInputs<'_>, car: &mut Car) -> Result<(), Refused> {
                 &SURFACE_TABLES[pd..],
                 k as usize,
             );
-            x87_5_grips(c.shared, car, &esi, &edi, cc);
-            // Only the centre point's (4) drag, minimum speed and mud blends are read (`x87_7`).
+            blend_point_grips(c.shared, car, &esi, &edi, cc);
+            // Only the centre point's (4) drag, minimum speed and mud blends are read (`settle_ground_figures`).
             if cc == 4 {
-                x87_5_blends(c.shared, car, &esi, &edi, cc);
+                blend_point_drag_and_mud(c.shared, car, &esi, &edi, cc);
             }
         }
     }
-    x87_6(c.numbers, c.shared);
+    sum_wheel_loads(c.numbers, c.shared);
     for point in 0..5usize {
         let hard = |s: u32| matches!(s, 1 | 2 | 3 | 0xC);
         let on = hard(car.wheel_surface_a[point]) || hard(car.wheel_surface_b[point]);
@@ -199,7 +214,7 @@ fn steps(c: &WheelInputs<'_>, car: &mut Car) -> Result<(), Refused> {
         };
         car.ground_bump_scale = crate::math::x87::loaded(least);
     }
-    x87_7(c, car, &mut [0; 3]);
+    settle_ground_figures(c, car, &mut [0; 3]);
     Ok(())
 }
 
@@ -210,210 +225,145 @@ pub fn wheel_surfaces(c: &WheelInputs<'_>, car: &mut Car) -> Result<(), Refused>
 
 // ---- the x87 arithmetic ----
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// `int [result] = [t + c * 4] * [k65536]`
-fn x87_1(numbers: &Numbers, t: &[f32; 64], c: usize) -> u32 {
-    let t0 = ld(t[c]);
-    let t1 = numbers.k65536.ld();
-    let t2 = t0 * t1;
-    to_int(t2) as u32
+/// `shares[point]` x 65536 rounded to a whole number (`shares` one of the probe shares).
+fn share_in_65536ths(numbers: &Numbers, shares: &[f32; 64], point: usize) -> u32 {
+    to_int(ld(shares[point]) * numbers.k65536.ld()) as u32
 }
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables named below (`[name]`: a
-/// float; `int [..]`: a whole number; `ext [..]`: 80 bits): A long formula, covered by the tests.
-fn x87_2(probes: &ProbeLists, numbers: &Numbers, car: &mut Car, c: usize, point: &[u32; 3]) {
-    let t0 = int(point[1] as i32);
-    let t1 = ld(probes.probe_share_u[c]);
-    let t2 = t0 * t1;
-    let t3 = int(point[2] as i32);
-    let t4 = ld(probes.probe_share_v[c]);
-    let t5 = t3 * t4;
-    let t6 = int(point[0] as i32);
-    let t7 = t5 + t6;
-    let t8 = t2 + t7;
-    let t9 = numbers.k256.ld();
-    let t10 = t8 / t9;
-    car.wheel_surface_blend[c].st(t10);
+/// The point's blend between its two surfaces, from the face's three blend bytes
+/// (`point`: the first, then the other two less the first) by the point's shares, over 256.
+fn set_wheel_surface_blend(
+    probes: &ProbeLists,
+    numbers: &Numbers,
+    car: &mut Car,
+    c: usize,
+    point: &[u32; 3],
+) {
+    let along_u = int(point[1] as i32) * ld(probes.probe_share_u[c]);
+    let along_v = int(point[2] as i32) * ld(probes.probe_share_v[c]);
+    let sum = along_u + (along_v + int(point[0] as i32));
+    car.wheel_surface_blend[c].st(sum / numbers.k256.ld());
 }
 
-/// One straight x87 run as plain Rust over `X`.
-fn x87_3(shared: &RaceShared, car: &mut Car, s: &Surface, d: &Surface, c: usize) {
-    let t0 = s.grip.ld();
-    let t1 = d.grip.ld();
-    let t2 = t1 - t0;
-    let t3 = car.wheel_surface_blend[c].ld();
-    let t4 = t2 * t3;
-    let t5 = t0 + t4;
-    shared.physics_tables_mut().point_grips[c].st(t5);
-    let t6 = s.wear_factor.ld();
-    let t7 = d.wear_factor.ld();
-    let t8 = t7 - t6;
-    let t9 = car.wheel_surface_blend[c].ld();
-    let t10 = t8 * t9;
-    let t11 = t6 + t10;
-    car.point_wear_factor[c].st(t11);
+/// The point's grip and wear factor: the first surface `s` moved toward the second `d` by the
+/// point's blend.
+fn blend_point_grip_and_wear(
+    shared: &RaceShared,
+    car: &mut Car,
+    s: &Surface,
+    d: &Surface,
+    c: usize,
+) {
+    let weight = car.wheel_surface_blend[c].ld();
+    let grip = s.grip.ld().blend_to(d.grip.ld(), weight);
+    shared.physics_tables_mut().point_grips[c].st(grip);
+    let wear = s.wear_factor.ld().blend_to(d.wear_factor.ld(), weight);
+    car.point_wear_factor[c].st(wear);
 }
 
-/// One straight x87 run as plain Rust over `X`.
-fn x87_4(shared: &RaceShared, car: &Car, numbers: &Numbers, s: &[u32], d: &[u32], k: usize) {
-    let t6 = int(s[k + 1] as i32);
-    let t7 = int(s[k + 7] as i32);
-    let t8 = t7 - t6;
-    let t9 = car.surface_blend.ld();
-    let t10 = t8 * t9;
-    let t11 = t6 + t10;
-    let t12 = numbers.hundredth_a.ld();
-    let t13 = t11 * t12;
-    shared.physics_tables_mut().surface_scales[0].st(t13);
-    let t14 = int(d[k + 1] as i32);
-    let t15 = int(d[k + 7] as i32);
-    let t16 = t15 - t14;
-    let t17 = car.surface_blend.ld();
-    let t18 = t16 * t17;
-    let t19 = t14 + t18;
-    let t20 = numbers.hundredth_a.ld();
-    let t21 = t19 * t20;
-    shared.physics_tables_mut().surface_scales[1].st(t21);
+/// The two surfaces' scaled tables (`record[k + 1]` toward `record[k + 7]` by the car's
+/// `surface_blend`, x `hundredth_a`) into the two `surface_scales`.
+fn scale_surface_tables(
+    shared: &RaceShared,
+    car: &Car,
+    numbers: &Numbers,
+    s: &[u32],
+    d: &[u32],
+    k: usize,
+) {
+    let scaled = |record: &[u32]| {
+        let blend = car.surface_blend.ld();
+        int(record[k + 1] as i32).blend_to(int(record[k + 7] as i32), blend)
+            * numbers.hundredth_a.ld()
+    };
+    let first = scaled(s);
+    shared.physics_tables_mut().surface_scales[0].st(first);
+    let second = scaled(d);
+    shared.physics_tables_mut().surface_scales[1].st(second);
 }
 
-/// One straight x87 run as plain Rust over `X`.
+/// Both of a point's figure groups (the grips and the drag and mud blends).
 #[cfg(test)]
-fn x87_5(shared: &RaceShared, car: &Car, s: &Surface, d: &Surface, c: usize) {
-    x87_5_grips(shared, car, s, d, c);
-    x87_5_blends(shared, car, s, d, c);
+fn blend_point_figures(shared: &RaceShared, car: &Car, s: &Surface, d: &Surface, c: usize) {
+    blend_point_grips(shared, car, s, d, c);
+    blend_point_drag_and_mud(shared, car, s, d, c);
 }
 
-/// `x87_5`'s first three blends (the point's three grip figures), needed for every point.
-fn x87_5_grips(shared: &RaceShared, car: &Car, s: &Surface, d: &Surface, c: usize) {
-    let t0 = s.slide_grip.ld();
-    let t1 = shared.physics_tables().surface_scales[0].ld();
-    let t2 = t0 * t1;
-    let t3 = d.slide_grip.ld();
-    let t4 = shared.physics_tables().surface_scales[1].ld();
-    let t5 = t3 * t4;
-    let t6 = t5 - t2;
-    let t7 = car.wheel_surface_blend[c].ld();
-    let t8 = t6 * t7;
-    let t9 = t2 + t8;
-    let t10 = shared.physics_tables().spec_surface[2].ld();
-    let t11 = t9 * t10;
-    shared.physics_tables_mut().wheel_loads[c].st(t11);
-    let t12 = s.accel_grip.ld();
-    let t13 = shared.physics_tables().surface_scales[0].ld();
-    let t14 = t12 * t13;
-    let t15 = d.accel_grip.ld();
-    let t16 = shared.physics_tables().surface_scales[1].ld();
-    let t17 = t15 * t16;
-    let t18 = t17 - t14;
-    let t19 = car.wheel_surface_blend[c].ld();
-    let t20 = t18 * t19;
-    let t21 = t14 + t20;
-    let t22 = shared.physics_tables().spec_surface[0].ld();
-    let t23 = t21 * t22;
-    shared.physics_tables_mut().wheel_grips[c].st(t23);
-    let t24 = s.brake_grip.ld();
-    let t25 = shared.physics_tables().surface_scales[0].ld();
-    let t26 = t24 * t25;
-    let t27 = d.brake_grip.ld();
-    let t28 = shared.physics_tables().surface_scales[1].ld();
-    let t29 = t27 * t28;
-    let t30 = t29 - t26;
-    let t31 = car.wheel_surface_blend[c].ld();
-    let t32 = t30 * t31;
-    let t33 = t26 + t32;
-    let t34 = shared.physics_tables().spec_surface[1].ld();
-    let t35 = t33 * t34;
-    shared.physics_tables_mut().wheel_grips_b[c].st(t35);
+/// The point's three grip figures (`wheel_loads`, `wheel_grips`, `wheel_grips_b`: the slide, the
+/// acceleration and the brake grip), needed for every point: each surface's grip x its
+/// `surface_scales`, the first moved toward the second by the point's blend, x its `spec_surface`.
+fn blend_point_grips(shared: &RaceShared, car: &Car, s: &Surface, d: &Surface, c: usize) {
+    let weight = car.wheel_surface_blend[c].ld();
+    let (scale_s, scale_d, specs) = {
+        let tables = shared.physics_tables();
+        (
+            tables.surface_scales[0].ld(),
+            tables.surface_scales[1].ld(),
+            tables.spec_surface,
+        )
+    };
+    let grip = |from: f32, to: f32, spec: f32| {
+        (from.ld() * scale_s).blend_to(to.ld() * scale_d, weight) * spec.ld()
+    };
+    let slide = grip(s.slide_grip, d.slide_grip, specs[2]);
+    shared.physics_tables_mut().wheel_loads[c].st(slide);
+    let accel = grip(s.accel_grip, d.accel_grip, specs[0]);
+    shared.physics_tables_mut().wheel_grips[c].st(accel);
+    let brake = grip(s.brake_grip, d.brake_grip, specs[1]);
+    shared.physics_tables_mut().wheel_grips_b[c].st(brake);
 }
 
-/// `x87_5`'s last four blends (`surface_blends`: drag, minimum speed, two mud rates), read only
-/// for the centre point (4) by `x87_7`; the other points' are not computed.
-fn x87_5_blends(shared: &RaceShared, car: &Car, s: &Surface, d: &Surface, c: usize) {
-    let t36 = s.drag.ld();
-    let t37 = d.drag.ld();
-    let t38 = t37 - t36;
-    let t39 = car.wheel_surface_blend[c].ld();
-    let t40 = t38 * t39;
-    let t41 = t36 + t40;
-    shared.physics_tables_mut().surface_blends[c].st(t41);
-    let t42 = s.rolling_drag_min_speed.ld();
-    let t43 = d.rolling_drag_min_speed.ld();
-    let t44 = t43 - t42;
-    let t45 = car.wheel_surface_blend[c].ld();
-    let t46 = t44 * t45;
-    let t47 = t42 + t46;
-    shared.physics_tables_mut().surface_blends[5 + c].st(t47);
-    let t48 = s.mud_rates[1].ld();
-    let t49 = d.mud_rates[1].ld();
-    let t50 = t49 - t48;
-    let t51 = car.wheel_surface_blend[c].ld();
-    let t52 = t50 * t51;
-    let t53 = t48 + t52;
-    shared.physics_tables_mut().surface_blends[10 + c].st(t53);
-    let t54 = s.mud_rates[0].ld();
-    let t55 = d.mud_rates[0].ld();
-    let t56 = t55 - t54;
-    let t57 = car.wheel_surface_blend[c].ld();
-    let t58 = t56 * t57;
-    let t59 = t54 + t58;
-    shared.physics_tables_mut().surface_blends[15 + c].st(t59);
+/// The point's drag, minimum speed and two mud rates, the first surface moved toward the second
+/// by the point's blend, into `surface_blends` (five to a figure); read only for the centre
+/// point (4) by `settle_ground_figures`, so the other points' are not computed.
+fn blend_point_drag_and_mud(shared: &RaceShared, car: &Car, s: &Surface, d: &Surface, c: usize) {
+    let weight = car.wheel_surface_blend[c].ld();
+    let figures = [
+        (s.drag.ld(), d.drag.ld()),
+        (s.rolling_drag_min_speed.ld(), d.rolling_drag_min_speed.ld()),
+        (s.mud_rates[1].ld(), d.mud_rates[1].ld()),
+        (s.mud_rates[0].ld(), d.mud_rates[0].ld()),
+    ];
+    for (figure, (from, to)) in figures.into_iter().enumerate() {
+        let blended = from.blend_to(to, weight);
+        shared.physics_tables_mut().surface_blends[SURFACE_BLEND_POINTS * figure + c].st(blended);
+    }
 }
 
-/// One straight x87 run as plain Rust over `X`.
-fn x87_6(numbers: &Numbers, shared: &RaceShared) {
-    let t0 = shared.physics_tables().wheel_loads[0].ld();
-    let t1 = shared.physics_tables().wheel_loads[1].ld();
-    let t2 = t0 + t1;
-    let t3 = shared.physics_tables().wheel_loads[2].ld();
-    let t4 = t2 + t3;
-    let t5 = shared.physics_tables().wheel_loads[3].ld();
-    let t6 = t4 + t5;
-    let t7 = numbers.wheel_load_scale.ld();
-    let t8 = t6 * t7;
-    shared.physics_tables_mut().wheel_load.st(t8);
+/// The points in one figure's row of `surface_blends`.
+const SURFACE_BLEND_POINTS: usize = 5;
+
+/// `wheel_load`: the first four wheel loads' sum x `wheel_load_scale`.
+fn sum_wheel_loads(numbers: &Numbers, shared: &RaceShared) {
+    let total = shared.physics_tables().total_wheel_load();
+    shared
+        .physics_tables_mut()
+        .wheel_load
+        .st(total * numbers.wheel_load_scale.ld());
 }
 
-/// One straight x87 run as plain Rust over `X`.
-fn x87_7(c: &WheelInputs<'_>, car: &mut Car, point: &mut [u32; 3]) {
-    let t0 = car.ground_bump_scale.ld();
-    let t1 = c.tables.borrow().handling[6].ld();
-    let t2 = t0 * t1;
-    car.ground_bump_scale.st(t2);
-    let t3 = c.numbers.surface_blend[0].ld();
-    let t4 = c.numbers.surface_blend[2].ld();
-    let t5 = t3 - t4;
-    let t6 = car.surface_blend.ld();
-    let t7 = t5 * t6;
-    let t8 = c.numbers.surface_blend[2].ld();
-    let t9 = t7 + t8;
-    point[0] = st(t9);
-    let t10 = c.numbers.surface_blend[1].ld();
-    let t11 = c.numbers.surface_blend[3].ld();
-    let t12 = t10 - t11;
-    let t13 = car.surface_blend.ld();
-    let t14 = t12 * t13;
-    let t15 = c.numbers.surface_blend[3].ld();
-    let t16 = t14 + t15;
-    point[1] = st(t16);
-    let t17 = ld(point[1]);
-    let t18 = ld(point[0]);
-    let t19 = t17 - t18;
-    let t20 = int(car.suspension_stiffness as i32);
-    let t21 = c.numbers.k256.ld();
-    let t22 = t20 / t21;
-    let t23 = t19 * t22;
-    let t24 = ld(point[0]);
-    let t25 = t23 + t24;
-    c.tables.borrow_mut().surface_softness.st(t25);
-    let t26 = c.tables.borrow().surface_blends[4].ld();
-    c.tables.borrow_mut().wheel_drag[0].st(t26);
-    let t27 = c.tables.borrow().surface_blends[9].ld();
-    c.tables.borrow_mut().wheel_drag[1].st(t27);
-    let t28 = c.tables.borrow().surface_blends[14].ld();
-    c.vars.borrow_mut().mud_scale_a[0].st(t28);
-    let t29 = c.tables.borrow().surface_blends[19].ld();
-    c.vars.borrow_mut().mud_scale_a[1].st(t29);
+/// The figures taken from the centre point: the bump scale x `handling[6]`; `point` the two
+/// blends of the `surface_blend` between the numbers' four softness figures, and the softness
+/// between them by `suspension_stiffness`; the centre point's drag and mud rates copied on.
+fn settle_ground_figures(c: &WheelInputs<'_>, car: &mut Car, point: &mut [u32; 3]) {
+    let handling = c.tables.borrow().handling[6].ld();
+    let bump_scale = car.ground_bump_scale.ld() * handling;
+    car.ground_bump_scale.st(bump_scale);
+    let surface_blend = car.surface_blend.ld();
+    let blend = &c.numbers.surface_blend;
+    point[0] = st(blend[2].ld().blend_to(blend[0].ld(), surface_blend));
+    point[1] = st(blend[3].ld().blend_to(blend[1].ld(), surface_blend));
+    let stiffness = int(car.suspension_stiffness as i32) / c.numbers.k256.ld();
+    let softness = ld(point[0]).blend_to(ld(point[1]), stiffness);
+    c.tables.borrow_mut().surface_softness.st(softness);
+    let drag_a = c.tables.borrow().surface_blends[4].ld();
+    c.tables.borrow_mut().wheel_drag[0].st(drag_a);
+    let drag_b = c.tables.borrow().surface_blends[9].ld();
+    c.tables.borrow_mut().wheel_drag[1].st(drag_b);
+    let mud_a = c.tables.borrow().surface_blends[14].ld();
+    c.vars.borrow_mut().mud_scale_a[0].st(mud_a);
+    let mud_b = c.tables.borrow().surface_blends[19].ld();
+    c.vars.borrow_mut().mud_scale_a[1].st(mud_b);
 }
 
 #[cfg(test)]

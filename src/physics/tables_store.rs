@@ -261,6 +261,17 @@ impl Surface {
 }
 
 impl PhysicsTables {
+    /// The first four wheels' loads added in order, each sum rounded as the x87 rounds.
+    pub(crate) fn total_wheel_load(&self) -> crate::math::x87_float::X {
+        use crate::math::cell_x87::PlainX87;
+        self.wheel_loads[0].ld()
+            + self.wheel_loads[1].ld()
+            + self.wheel_loads[2].ld()
+            + self.wheel_loads[3].ld()
+    }
+}
+
+impl PhysicsTables {
     /// The piece, with the image's first values.
     pub fn new() -> Self {
         Self {

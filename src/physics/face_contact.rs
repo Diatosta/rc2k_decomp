@@ -22,7 +22,7 @@ use crate::math::x87::compare_80;
 use crate::math::x87::int_hypot;
 use crate::math::x87::length_80;
 use crate::math::x87_float::to_int;
-use crate::math::x87_float::{int, st};
+use crate::math::x87_float::{X, int, st};
 use crate::memory::plain_floats::FloatRow;
 use crate::physics::car_store::Car;
 use crate::physics::contact_force::contact_force;
@@ -158,9 +158,9 @@ pub fn steps(
     // Inside.
     let contact_kind = {
         let mut work = c.contact.borrow_mut();
-        x87_1(&mut work, c.numbers);
+        set_face_angle(&mut work, c.numbers);
         work.face_angle = work.face_angle.wrapping_add(0x80) & 0xFF;
-        x87_2(&mut work, car, c.numbers);
+        set_face_speed_and_point(&mut work, car, c.numbers);
         work.contact_kind
     };
     match contacts::inside(contact_kind) {
@@ -208,44 +208,26 @@ pub fn steps(
 
 // ---- the x87 arithmetic ----
 
-/// One straight x87 run as plain Rust over `X`.
-fn x87_1(contact: &mut ContactWork, numbers: &Numbers) {
-    let t0 = int(contact.object_point_offset[0] as i32);
-    let t1 = int(contact.object_point_offset[2] as i32);
-    let t2 = t0.atan2(t1);
-    let t3 = numbers.k256.ld();
-    let t4 = t2 * t3;
-    let t5 = numbers.one_over_two_pi.ld();
-    let t6 = t4 * t5;
-    contact.face_angle = to_int(t6) as u32;
+/// The face's angle: the angle of the object point's offset (x against z) x 256 / 2 pi, as a
+/// whole number.
+fn set_face_angle(contact: &mut ContactWork, numbers: &Numbers) {
+    let angle = int(contact.object_point_offset[0] as i32)
+        .atan2(int(contact.object_point_offset[2] as i32));
+    contact.face_angle = to_int(angle * numbers.k256.ld() * numbers.one_over_two_pi.ld()) as u32;
 }
 
-/// One straight x87 run as plain Rust over `X`.
-fn x87_2(contact: &mut ContactWork, car: &Car, numbers: &Numbers) {
-    let t0 = car.velocity.ld(0);
-    let t1 = t0 * t0;
-    let t2 = car.velocity.ld(2);
-    let t3 = t2 * t2;
-    let t4 = car.velocity.ld(1);
-    let t5 = t4 * t4;
-    let t6 = t3 + t5;
-    let t7 = t1 + t6;
-    let t8 = t7.sqrt();
-    let t9 = numbers.k65536.ld();
-    let t10 = t8 * t9;
-    contact.face_speed = to_int(t10) as u32;
-    let t11 = int(contact.contact_point[0] as i32);
-    let t12 = numbers.k65536.ld();
-    let t13 = t11 / t12;
-    contact.object_point_turned[0] = st(t13);
-    let t14 = int(contact.contact_point[1] as i32);
-    let t15 = numbers.k65536.ld();
-    let t16 = t14 / t15;
-    contact.object_point_turned[1] = st(t16);
-    let t17 = int(contact.contact_point[2] as i32);
-    let t18 = numbers.k65536.ld();
-    let t19 = t17 / t18;
-    contact.object_point_turned[2] = st(t19);
+/// The face's speed (the car's speed's length x 65536, as a whole number) and the contact
+/// point over 65536, as the object point turned.
+fn set_face_speed_and_point(contact: &mut ContactWork, car: &Car, numbers: &Numbers) {
+    let speed = X::length_of([car.velocity.ld(0), car.velocity.ld(1), car.velocity.ld(2)]);
+    contact.face_speed = to_int(speed * numbers.k65536.ld()) as u32;
+    for (turned, point) in contact
+        .object_point_turned
+        .iter_mut()
+        .zip(contact.contact_point)
+    {
+        *turned = st(int(point as i32) / numbers.k65536.ld());
+    }
 }
 
 #[cfg(test)]

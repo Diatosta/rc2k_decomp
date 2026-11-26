@@ -191,83 +191,58 @@ pub fn drive_grip_forces(
 
 // ---- the x87 arithmetic ----
 
-/// One straight x87 run as plain Rust over `X`.
+/// The steer's sine at table index `e`.
+fn sine_at(engine_tables: EngineTablesRef, e: usize) -> X {
+    ld(crate::math::engine_tables::sine(engine_tables, e))
+}
+
+/// The steering force `grip_forces[0]`: the steer's sine x the speed along the car, over `spec_grip`.
 fn steer_sine_force(
     car: &mut Car,
     tables: &mut PhysicsTables,
     engine_tables: EngineTablesRef,
     e: usize,
 ) {
-    let t0 = crate::math::x87_float::ld(crate::math::engine_tables::sine(engine_tables, e));
-    let t1 = car.local_velocity.ld(2);
-    let t2 = t0 * t1;
-    let t3 = tables.spec_grip.ld();
-    let t4 = t2 / t3;
-    car.grip_forces[0].st(t4);
+    let force = sine_at(engine_tables, e) * car.local_velocity.ld(2) / tables.spec_grip.ld();
+    car.grip_forces[0].st(force);
 }
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// `[lever_share] = -((int [wall_hit_timer] / int [scratch]) - [one])`
+/// `lever_share` = 1 less the wall-hit timer over `scratch`, negated.
 fn lever_share_from_timer(car: &Car, tables: &mut PhysicsTables, numbers: &Numbers, scratch: u32) {
-    let t0 = int(car.wall_hit_timer as i32);
-    let t1 = int(scratch as i32);
-    let t2 = t0 / t1;
-    let t3 = numbers.one.ld();
-    let t4 = t2 - t3;
-    let t5 = -t4;
-    tables.lever_share.st(t5);
+    let timer_share = int(car.wall_hit_timer as i32) / int(scratch as i32);
+    tables.lever_share.st(-(timer_share - numbers.one.ld()));
 }
 
-/// One straight x87 run as plain Rust over `X`.
+/// The slip limit `grip_limit`: the centre wheel's grip x `gravity` x `f` x `grip_scale`, over the
+/// speed along the car, as a size.
 fn grip_limit_for(car: &Car, tables: &mut PhysicsTables, f: f32) {
-    let t0 = tables.wheel_grips[4].ld();
-    let t1 = tables.gravity.ld();
-    let t2 = t0 * t1;
-    let t3 = ld(f);
-    let t4 = t2 * t3;
-    let t5 = tables.grip_scale.ld();
-    let t6 = t4 * t5;
-    let t7 = car.local_velocity.ld(2);
-    let t8 = t6 / t7;
-    let t9 = t8.abs();
-    tables.grip_limit.st(t9);
+    let limit = tables.wheel_grips[4].ld() * tables.gravity.ld() * ld(f) * tables.grip_scale.ld()
+        / car.local_velocity.ld(2);
+    tables.grip_limit.st(limit.abs());
 }
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// `[scratch] = [rc + o0] / [rc + o1]`
+/// `scratch` = `o0` over `o1`.
 fn divide_into_scratch(o0: f32, o1: f32, scratch: &mut u32) {
-    let t0 = crate::math::x87_float::ld(o0);
-    let t1 = crate::math::x87_float::ld(o1);
-    let t2 = t0 / t1;
-    scratch.st(t2);
+    scratch.st(ld(o0) / ld(o1));
 }
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// `int [steering] = [scratch] * int [steering]`
+/// The steering scaled by `scratch` (a share), to a whole number.
 fn scale_steering(car: &mut Car, scratch: u32) {
-    let t0 = scratch.ld();
-    let t1 = int(car.steering as i32);
-    let t2 = t0 * t1;
-    car.steering = to_int(t2) as u32;
+    let scaled = scratch.ld() * int(car.steering as i32);
+    car.steering = to_int(scaled) as u32;
 }
 
-/// One straight x87 run as plain Rust over `X`.
+/// `scratch` = the car's speed over the ground: the length of the sideways and the forward speed.
 fn ground_speed_into_scratch(car: &Car, scratch: &mut u32) {
-    let t0 = car.local_velocity.ld(0);
-    let t1 = t0 * t0;
-    let t2 = car.local_velocity.ld(2);
-    let t3 = t2 * t2;
-    let t4 = t1 + t3;
-    let t5 = t4.sqrt();
-    scratch.st(t5);
+    let speed = car
+        .local_velocity
+        .ld(0)
+        .root_of_squares(car.local_velocity.ld(2));
+    scratch.st(speed);
 }
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// A long formula, covered by the tests.
+/// The lean force `grip_forces[3]`: how far `scratch` is below `grip_ramp` (as a share of it) x the
+/// steer's sine x `handbrake` / 256 x the front drive speed x `grip_ramp_share` x `throttle` / 256.
 fn lean_force(
     car: &mut Car,
     numbers: &Numbers,
@@ -275,89 +250,58 @@ fn lean_force(
     e: usize,
     scratch: u32,
 ) {
-    let t0 = numbers.grip_ramp.ld();
-    let t1 = scratch.ld();
-    let t2 = t0 - t1;
-    let t3 = numbers.grip_ramp.ld();
-    let t4 = t2 / t3;
-    let t5 = crate::math::x87_float::ld(crate::math::engine_tables::sine(engine_tables, e));
-    let t6 = t4 * t5;
-    let t7 = int(car.handbrake as i32);
-    let t8 = t6 * t7;
-    let t9 = numbers.k256.ld();
-    let t10 = t8 / t9;
-    let t11 = car.drive_speed_a.ld();
-    let t12 = t10 * t11;
-    let t13 = numbers.grip_ramp_share.ld();
-    let t14 = t12 * t13;
-    let t15 = int(car.throttle as i32);
-    let t16 = t14 * t15;
-    let t17 = numbers.k256.ld();
-    let t18 = t16 / t17;
-    car.grip_forces[3].st(t18);
+    let ramp = numbers.grip_ramp.ld();
+    let below_ramp = (ramp - scratch.ld()) / numbers.grip_ramp.ld();
+    let handbrake_lean =
+        below_ramp * sine_at(engine_tables, e) * int(car.handbrake as i32) / numbers.k256.ld();
+    let force = handbrake_lean
+        * car.drive_speed_a.ld()
+        * numbers.grip_ramp_share.ld()
+        * int(car.throttle as i32)
+        / numbers.k256.ld();
+    car.grip_forces[3].st(force);
 }
 
-/// One straight x87 run as plain Rust over `X`.
+/// `scratch` = the braking count in gear: the rear handling x `brake` x `one_and_a_half`, to a
+/// whole number.
 fn braking_count_geared(
     car: &Car,
     tables: &mut PhysicsTables,
     numbers: &Numbers,
     scratch: &mut u32,
 ) {
-    let t0 = tables.handling[1].ld();
-    let t1 = int(car.brake as i32);
-    let t2 = t0 * t1;
-    let t3 = numbers.one_and_a_half.ld();
-    let t4 = t2 * t3;
-    *scratch = to_int(t4) as u32;
+    let count = tables.handling[1].ld() * int(car.brake as i32) * numbers.one_and_a_half.ld();
+    *scratch = to_int(count) as u32;
 }
 
-/// One straight x87 run as plain Rust over `X`.
+/// `scratch` = the braking count in neutral: twice the rear handling x `brake`, to a whole number.
 fn braking_count_neutral(car: &Car, tables: &mut PhysicsTables, scratch: &mut u32) {
-    let t0 = tables.handling[1].ld();
-    let t1 = int(car.brake as i32);
-    let t2 = t0 * t1;
-    let t3 = t2 + t2;
-    *scratch = to_int(t3) as u32;
+    let braking = tables.handling[1].ld() * int(car.brake as i32);
+    *scratch = to_int(braking + braking) as u32;
 }
 
-/// One straight x87 run as plain Rust over `X`.
+/// The engine braking force `grip_forces[1]`: minus the drive word over 256 x the held side
+/// speed, x `side_force_scale` x `side_grip_scale`.
 fn engine_braking_force(car: &mut Car, tables: &mut PhysicsTables, numbers: &Numbers) {
-    let t0 = int(tables.grip_drive_word);
-    let t1 = numbers.k256.ld();
-    let t2 = t0 / t1;
-    let t3 = car.side_speed_held.ld();
-    let t4 = t2 * t3;
-    let t5 = -t4;
-    let t6 = numbers.side_force_scale.ld();
-    let t7 = t5 * t6;
-    let t8 = tables.side_grip_scale.ld();
-    let t9 = t7 * t8;
-    car.grip_forces[1].st(t9);
+    let drive_share = int(tables.grip_drive_word) / numbers.k256.ld();
+    let force = -(drive_share * car.side_speed_held.ld())
+        * numbers.side_force_scale.ld()
+        * tables.side_grip_scale.ld();
+    car.grip_forces[1].st(force);
 }
 
-/// One straight x87 run as plain Rust over `X`.
+/// The size of the speed along the car, as a float.
 fn abs_speed(car: &Car) -> f32 {
-    let t0 = car.local_velocity.ld(2);
-    let t1 = t0.abs();
-    stf(t1)
+    stf(car.local_velocity.ld(2).abs())
 }
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// `work_float = ([grip_slip_limit] - work_float) / [grip_slip_limit]`
+/// The share of `grip_slip_limit` that `work_float` leaves: (limit less it) over limit, as a float.
 fn yaw_share_from_limit(numbers: &Numbers, work_float: f32) -> f32 {
-    let t0 = numbers.grip_slip_limit.ld();
-    let t1 = ld(work_float);
-    let t2 = t0 - t1;
-    let t3 = numbers.grip_slip_limit.ld();
-    let t4 = t2 / t3;
-    stf(t4)
+    stf((numbers.grip_slip_limit.ld() - ld(work_float)) / numbers.grip_slip_limit.ld())
 }
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// A long formula, covered by the tests.
+/// The yaw force `grip_forces[2]`: the steer's sine over `spec_grip` x `throttle` / 256 x
+/// `scratch` x `work_float` x `grip_slide_scale`.
 fn yaw_force(
     car: &mut Car,
     tables: &mut PhysicsTables,
@@ -367,35 +311,27 @@ fn yaw_force(
     work_float: f32,
     scratch: u32,
 ) {
-    let t0 = crate::math::x87_float::ld(crate::math::engine_tables::sine(engine_tables, e));
-    let t1 = tables.spec_grip.ld();
-    let t2 = t0 / t1;
-    let t3 = int(car.throttle as i32);
-    let t4 = t2 * t3;
-    let t5 = numbers.k256.ld();
-    let t6 = t4 / t5;
-    let t7 = scratch.ld();
-    let t8 = t6 * t7;
-    let t9 = ld(work_float);
-    let t10 = t8 * t9;
-    let t11 = numbers.grip_slide_scale.ld();
-    let t12 = t10 * t11;
-    car.grip_forces[2].st(t12);
+    let force = sine_at(engine_tables, e) / tables.spec_grip.ld() * int(car.throttle as i32)
+        / numbers.k256.ld()
+        * scratch.ld()
+        * ld(work_float)
+        * numbers.grip_slide_scale.ld();
+    car.grip_forces[2].st(force);
 }
 
-/// One straight x87 run as plain Rust over `X`.
+/// `grip_force_sum`: the four grip forces added in order.
 fn sum_grip_forces(car: &mut Car) {
-    let t0 = car.grip_forces[0].ld();
-    let t1 = car.grip_forces[1].ld();
-    let t2 = t0 + t1;
-    let t3 = car.grip_forces[2].ld();
-    let t4 = t2 + t3;
-    let t5 = car.grip_forces[3].ld();
-    let t6 = t4 + t5;
-    car.grip_force_sum.st(t6);
+    let sum = car.grip_forces[0].ld()
+        + car.grip_forces[1].ld()
+        + car.grip_forces[2].ld()
+        + car.grip_forces[3].ld();
+    car.grip_force_sum.st(sum);
 }
 
-/// One straight x87 run as plain Rust over `X`.
+/// The yaw twist eased toward `grip_force_sum` (`eased_yaw_spin` = `grip_change` + the sum); its
+/// gap to `o` (in `scratch`, negated) over `step_time`, halved and over the inertia, as the
+/// sideways force of record 19 and (negated) of 20, which get the points 1 and -1 along the
+/// car; both are then spread over the rear wheels' places (`probe_point_z` 0 and 3).
 fn ease_yaw_twist(
     car: &mut Car,
     tables: &mut PhysicsTables,
@@ -404,47 +340,23 @@ fn ease_yaw_twist(
     o: u32,
     scratch: &mut u32,
 ) {
-    let t0 = grip_change.ld();
-    let t1 = car.grip_force_sum.ld();
-    let t2 = t0 + t1;
-    car.eased_yaw_spin.st(t2);
-    let t3 = ld(o);
-    let t4 = car.eased_yaw_spin.ld();
-    let t5 = t3 - t4;
-    let t6 = -t5;
-    scratch.st(t6);
-    let t7 = scratch.ld();
-    let t8 = numbers.step_time.ld();
-    let t9 = t7 / t8;
-    let t10 = numbers.half.ld();
-    let t11 = t9 * t10;
-    let t12 = numbers.inertia[1].ld();
-    let t13 = t11 / t12;
-    tables.forces[19].force[0].st(t13);
-    let t14 = -t13;
-    tables.forces[20].force[0].st(t14);
-    let t15 = X(1.0);
-    tables.forces[19].point[2].st(t15);
-    let t16 = -t15;
-    tables.forces[20].point[2].st(t16);
-    let t17 = tables.forces[19].force[0].ld();
-    let t18 = car.probe_point_z[0].ld();
-    let t19 = t17 / t18;
-    tables.forces[19].force[0].st(t19);
-    let t20 = tables.forces[19].point[2].ld();
-    let t21 = car.probe_point_z[0].ld();
-    let t22 = t20 * t21;
-    tables.forces[19].point[2].st(t22);
-    let t23 = tables.forces[20].force[0].ld();
-    let t24 = car.probe_point_z[3].ld();
-    let t25 = t23 / t24;
-    let t26 = -t25;
-    tables.forces[20].force[0].st(t26);
-    let t27 = tables.forces[20].point[2].ld();
-    let t28 = car.probe_point_z[3].ld();
-    let t29 = t27 * t28;
-    let t30 = -t29;
-    tables.forces[20].point[2].st(t30);
+    let eased = grip_change.ld() + car.grip_force_sum.ld();
+    car.eased_yaw_spin.st(eased);
+    scratch.st(-(ld(o) - car.eased_yaw_spin.ld()));
+    let twist = scratch.ld() / numbers.step_time.ld() * numbers.half.ld() / numbers.inertia[1].ld();
+    tables.forces[19].force[0].st(twist);
+    tables.forces[20].force[0].st(-twist);
+    let point = X(1.0);
+    tables.forces[19].point[2].st(point);
+    tables.forces[20].point[2].st(-point);
+    let front_force = tables.forces[19].force[0].ld() / car.probe_point_z[0].ld();
+    tables.forces[19].force[0].st(front_force);
+    let front_point = tables.forces[19].point[2].ld() * car.probe_point_z[0].ld();
+    tables.forces[19].point[2].st(front_point);
+    let rear_force = -(tables.forces[20].force[0].ld() / car.probe_point_z[3].ld());
+    tables.forces[20].force[0].st(rear_force);
+    let rear_point = -(tables.forces[20].point[2].ld() * car.probe_point_z[3].ld());
+    tables.forces[20].point[2].st(rear_point);
 }
 
 #[cfg(test)]

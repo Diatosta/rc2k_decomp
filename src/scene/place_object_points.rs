@@ -44,13 +44,10 @@ fn moved(
 /// The block of `moved`: the two points' whole numbers, each `a + (b - a) fraction` rounded to
 /// a whole number (z worked out first, then y, then x), and the fraction as it is stored.
 fn moved_at(fraction: f32, a: [i32; 3], b: [i32; 3]) -> ([i32; 3], u32) {
-    let t0 = ld(fraction);
-    let along = |k: usize| {
-        let from = int(a[k]);
-        from + (int(b[k]) - from) * t0
-    };
+    let fraction_now = ld(fraction);
+    let along = |k: usize| int(a[k]).blend_to(int(b[k]), fraction_now);
     let (z, y, x) = (along(2), along(1), along(0));
-    ([to_int(x), to_int(y), to_int(z)], st(t0))
+    ([to_int(x), to_int(y), to_int(z)], st(fraction_now))
 }
 
 /// A normal's three floats through the matrix's first three rows, into
@@ -67,11 +64,11 @@ fn turn_normal(p: [f32; 3], m: &[f32; 16]) -> [u32; 3] {
 
 /// `turn_normal` at the rounding `r`.
 fn turn_normal_with<R: Rounds>(r: R, p: [f32; 3], m: &[f32; 16]) -> [u32; 3] {
-    let (t0, t1, t2) = (r.ld(p[2]), r.ld(p[1]), r.ld(p[0]));
-    let t10 = r.ld(m[0]) * t2 + (r.ld(m[4]) * t1 + r.ld(m[8]) * t0);
-    let t18 = r.ld(m[1]) * t2 + (r.ld(m[5]) * t1 + r.ld(m[9]) * t0);
-    let t26 = t2 * r.ld(m[2]) + (t0 * r.ld(m[10]) + t1 * r.ld(m[6]));
-    [r.st(t10), r.st(t18), r.st(t26)]
+    let (z, y, x) = (r.ld(p[2]), r.ld(p[1]), r.ld(p[0]));
+    let first = r.ld(m[0]) * x + (r.ld(m[4]) * y + r.ld(m[8]) * z);
+    let second = r.ld(m[1]) * x + (r.ld(m[5]) * y + r.ld(m[9]) * z);
+    let third = x * r.ld(m[2]) + (z * r.ld(m[10]) + y * r.ld(m[6]));
+    [r.st(first), r.st(second), r.st(third)]
 }
 
 /// What the object is made of, read and checked.

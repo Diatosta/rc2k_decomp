@@ -26,16 +26,9 @@ fn coordinate(a: u32, half: f32, scales: [f32; 2]) -> i32 {
 }
 
 fn coordinate_at(v: impl Base, o: impl Base) {
-    let t0 = fld(v, 0x0);
-    let t1 = fld(v, 0x4);
-    let t2 = t0 * t1;
-    let t3 = fld(v, 0x4);
-    let t4 = t2 + t3;
-    let t5 = fld(v, 0x8);
-    let t6 = t4 * t5;
-    let t7 = fld(v, 0xC);
-    let t8 = t6 * t7;
-    fistp(o, 0x0, t8);
+    let product = fld(v, 0x0) * fld(v, 0x4);
+    let shifted = product + fld(v, 0x4);
+    fistp(o, 0x0, shifted * fld(v, 0x8) * fld(v, 0xC));
 }
 
 /// `fld a; fchs; fstp`.
@@ -46,9 +39,7 @@ fn negated(a: u32) -> u32 {
 }
 
 fn negated_at(a: impl Base, o: impl Base) {
-    let t0 = fld(a, 0x0);
-    let t1 = -t0;
-    fstp(o, 0x0, t1);
+    fstp(o, 0x0, -fld(a, 0x0));
 }
 
 pub fn reflection_coordinates(

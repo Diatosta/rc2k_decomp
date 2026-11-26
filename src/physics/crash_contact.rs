@@ -119,7 +119,7 @@ fn steps(c: &ContactInputs<'_>, car: &mut Car) -> Result<(), Refused> {
     let ground_scale = PlainFloat::new(0.0);
     let normal = c.contact.borrow().contact_normal;
     up_dot.set_float(neg_rounded(dot(bits_of(&car_up), normal)));
-    let slide_limit = x87_1(&up_dot, &c.tables.borrow(), c.numbers);
+    let slide_limit = slide_limit_bits(&up_dot, &c.tables.borrow(), c.numbers);
     c.contact.borrow_mut().contact_slide_limit = slide_limit;
     contact_force(
         c.contact,
@@ -130,7 +130,7 @@ fn steps(c: &ContactInputs<'_>, car: &mut Car) -> Result<(), Refused> {
     );
     { place_sound_e5(&c.sound, car) }?;
     c.tables.borrow_mut().forces[21].point = [0.0; 3];
-    x87_2(&ground_scale, car, c.numbers);
+    set_ground_scale(&ground_scale, car, c.numbers);
     hold_high(&ground_scale, &c.numbers.one);
     car.spin.set_at(1, mul(&ground_scale, car.spin.bits_at(1)));
     let contact_value = c.contact.borrow().contact_value;
@@ -144,36 +144,21 @@ pub fn crash_contact(c: &ContactInputs<'_>, car: &mut Car) -> Result<(), Refused
 
 // ---- the x87 arithmetic ----
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// A long formula, covered by the tests.
-fn x87_1(up_dot: &PlainFloat, tables: &PhysicsTables, numbers: &Numbers) -> u32 {
-    let t0 = up_dot.ld();
-    let t1 = numbers.one.ld();
-    let t2 = t0 + t1;
-    let t3 = numbers.two.ld();
-    let t4 = t2 / t3;
-    let t5 = numbers.two.ld();
-    let t6 = t4 + t5;
-    let t7 = tables.gravity.ld();
-    let t8 = t6 * t7;
-    let t9 = numbers.step_time.ld();
-    let t10 = t8 * t9;
-    let t11 = tables.wheel_loads[4].ld();
-    let t12 = t10 * t11;
-    let t13 = tables.weight.ld();
-    let t14 = t12 * t13;
-    st(t14)
+/// The slide limit as float bits: half the up dot plus one (over two, plus two), x `gravity` x
+/// `step_time` x the centre wheel's load x `weight`.
+fn slide_limit_bits(up_dot: &PlainFloat, tables: &PhysicsTables, numbers: &Numbers) -> u32 {
+    let share = (up_dot.ld() + numbers.one.ld()) / numbers.two.ld() + numbers.two.ld();
+    st(share
+        * tables.gravity.ld()
+        * numbers.step_time.ld()
+        * tables.wheel_loads[4].ld()
+        * tables.weight.ld())
 }
 
-/// One straight x87 run as plain Rust over `X`.
-fn x87_2(ground_scale: &PlainFloat, car: &Car, numbers: &Numbers) {
-    let t0 = car.crash_matrix.ld(5);
-    let t1 = numbers.sixty_four.ld();
-    let t2 = t0 + t1;
-    let t3 = numbers.sixty_four.ld();
-    let t4 = t2 / t3;
-    ground_scale.st(t4);
+/// `ground_scale` = (the crash matrix's sixth figure + 64) / 64.
+fn set_ground_scale(ground_scale: &PlainFloat, car: &Car, numbers: &Numbers) {
+    let scale = (car.crash_matrix.ld(5) + numbers.sixty_four.ld()) / numbers.sixty_four.ld();
+    ground_scale.st(scale);
 }
 
 #[cfg(test)]
@@ -208,7 +193,7 @@ mod reference_vectors {
                 ],
                 ulps: 0,
                 plain: |a| {
-                    let limit = x87_1(
+                    let limit = slide_limit_bits(
                         crate::math::x87_mem::view::<PlainFloat>(a[1], 0),
                         &crate::test_support::own::race().shared.physics_tables(),
                         &crate::test_support::race_places::numbers(),
@@ -234,7 +219,7 @@ mod reference_vectors {
                 ],
                 ulps: 0,
                 plain: |a| {
-                    x87_2(
+                    set_ground_scale(
                         crate::math::x87_mem::view::<PlainFloat>(a[1], 0),
                         &crate::test_support::own::race().shared.car(),
                         &crate::test_support::race_places::numbers(),

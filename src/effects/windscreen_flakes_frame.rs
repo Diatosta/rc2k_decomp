@@ -109,7 +109,6 @@ pub fn windscreen_flakes_frame(
     Ok(())
 }
 
-use crate::effects::turn_point::length;
 use crate::effects::windscreen_flakes_store::{
     WindscreenFlakeState, WindscreenFlakeTables, WindscreenFlakeTiming,
 };
@@ -133,7 +132,7 @@ fn frame_axes_x87(
         tables.axes[0][axis] = bh::stf(along);
     }
     let first_axis = tables.axes[0].map(bh::ld);
-    tables.lengths[0] = bh::stf(length(first_axis) / bh::ld(state.length_divisors[0]));
+    tables.lengths[0] = bh::stf(bh::X::length_of(first_axis) / bh::ld(state.length_divisors[0]));
 }
 
 /// `frame_up`'s arithmetic as plain Rust on the x87 model, in the same order.
@@ -147,7 +146,7 @@ fn frame_up_x87(
         tables.axes[1][axis] = bh::stf(up);
     }
     let second_axis = tables.axes[1].map(bh::ld);
-    tables.lengths[1] = bh::stf(length(second_axis) / bh::ld(state.length_divisors[1]));
+    tables.lengths[1] = bh::stf(bh::X::length_of(second_axis) / bh::ld(state.length_divisors[1]));
 }
 
 /// `frame_place`'s arithmetic as plain Rust on the x87 model, in the same order.

@@ -7,7 +7,9 @@
 //! `LightTables.car_light_table`, added to the light colour byte by byte without overflow. The
 //! arithmetic runs on `X`, the x87's double-precision stand-in.
 
+use crate::math::x87_float::{Ambient, X};
 use crate::math::x87_mem::{Base, cells, fild, fistp, fld};
+use crate::scene::rotate_point::turned as turned_by_matrix;
 use crate::scene::vertex_light::plus;
 
 /// Three whole numbers through a matrix and back to whole numbers: `fild` three times,
@@ -19,42 +21,11 @@ fn turned(from: [u32; 3], matrix: &[u32]) -> [u32; 3] {
 }
 
 fn turned_at(w: impl Base, m: impl Base) {
-    let t0 = fild(w, 0x8);
-    let t1 = fild(w, 0x4);
-    let t2 = fild(w, 0x0);
-    let t3 = fld(m, 0x0);
-    let t4 = t3 * t2;
-    let t5 = fld(m, 0x10);
-    let t6 = t5 * t1;
-    let t7 = fld(m, 0x20);
-    let t8 = t7 * t0;
-    let t9 = t6 + t8;
-    let t10 = t4 + t9;
-    let t11 = fld(m, 0x30);
-    let t12 = t10 + t11;
-    let t13 = fld(m, 0x4);
-    let t14 = t13 * t2;
-    let t15 = fld(m, 0x14);
-    let t16 = t15 * t1;
-    let t17 = fld(m, 0x24);
-    let t18 = t17 * t0;
-    let t19 = t16 + t18;
-    let t20 = t14 + t19;
-    let t21 = fld(m, 0x34);
-    let t22 = t20 + t21;
-    let t23 = fld(m, 0x8);
-    let t24 = t2 * t23;
-    let t25 = fld(m, 0x18);
-    let t26 = t1 * t25;
-    let t27 = fld(m, 0x28);
-    let t28 = t0 * t27;
-    let t29 = t28 + t26;
-    let t30 = t24 + t29;
-    let t31 = fld(m, 0x38);
-    let t32 = t30 + t31;
-    fistp(w, 0xC, t12);
-    fistp(w, 0x10, t22);
-    fistp(w, 0x14, t32);
+    let place = [fild(w, 0x0), fild(w, 0x4), fild(w, 0x8)];
+    let [x, y, z] = turned_by_matrix(Ambient, m, place);
+    fistp(w, 0xC, x);
+    fistp(w, 0x10, y);
+    fistp(w, 0x14, z);
 }
 
 /// `fild a; fmul st, st; fild b; fmul st, st; faddp; fmul k` (once or twice) `; fistp`.
@@ -68,30 +39,24 @@ fn squares(a: u32, b: u32, factor: f32, twice: bool) -> u32 {
     out[0]
 }
 
+/// The sum of the two squares in `v` x the factor (the third dword), the factor applied `times`
+/// times.
+fn sum_of_squares_times(v: impl Base, times: u32) -> X {
+    let a = fild(v, 0x0);
+    let b = fild(v, 0x4);
+    let squares = a * a + b * b;
+    let factor = fld(v, 0x8);
+    (0..times).fold(squares, |scaled, _| scaled * factor)
+}
+
 /// Twice the factor.
 fn squares_twice(v: impl Base, o: impl Base) {
-    let t0 = fild(v, 0x0);
-    let t1 = t0 * t0;
-    let t2 = fild(v, 0x4);
-    let t3 = t2 * t2;
-    let t4 = t1 + t3;
-    let t5 = fld(v, 0x8);
-    let t6 = t4 * t5;
-    let t7 = fld(v, 0x8);
-    let t8 = t6 * t7;
-    fistp(o, 0x0, t8);
+    fistp(o, 0x0, sum_of_squares_times(v, 2));
 }
 
 /// Once the factor.
 fn squares_once(v: impl Base, o: impl Base) {
-    let t0 = fild(v, 0x0);
-    let t1 = t0 * t0;
-    let t2 = fild(v, 0x4);
-    let t3 = t2 * t2;
-    let t4 = t1 + t3;
-    let t5 = fld(v, 0x8);
-    let t6 = t4 * t5;
-    fistp(o, 0x0, t6);
+    fistp(o, 0x0, sum_of_squares_times(v, 1));
 }
 
 /// Held to 0 ..= 255 by the signs of the differences, as the game compares.
