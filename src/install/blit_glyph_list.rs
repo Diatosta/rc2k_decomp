@@ -3,7 +3,7 @@
 //! bar) draws with it. Refused: an empty list.
 
 use crate::errors::Refused;
-use crate::install::vars::GlyphRecord;
+use crate::install::vars::{GlyphPalette, GlyphRecord};
 use rc2k_core::install::layout;
 
 /// The records of `table` blitted at (x, y) on, from the glyph table `glyphs`. An empty table
@@ -22,19 +22,16 @@ pub(super) fn blit_glyph_list(
             glyphs,
             x as i32,
             y as i32,
-            Some(palette(record.palette_link())),
+            Some(palette_place(record.palette)),
             gfx,
         )?;
     }
     Ok(())
 }
 
-/// The palette a record's link names: the blended palette, the only one the pages name.
-fn palette(link: crate::install::page_links::PageLink) -> u32 {
-    if !link.is_blended_palette() {
-        crate::install::installer::refuse(crate::errors::BadInput(
-            "a glyph list's palette that is not the blended palette",
-        ));
+/// The palette's place in the glyph store.
+fn palette_place(palette: GlyphPalette) -> u32 {
+    match palette {
+        GlyphPalette::Blended => crate::gfx::glyph_store::BLENDED_PLACE,
     }
-    crate::gfx::glyph_store::BLENDED_PLACE
 }

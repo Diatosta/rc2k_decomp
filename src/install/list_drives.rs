@@ -37,19 +37,16 @@ pub(super) fn list_drives(
     }
     install.run.drive_count.set(0);
     let rows = &install.drive_rows;
-    let mut next_row = 0usize;
     // 'a' .. 'y': the loop's bound leaves 'z' out (the game's slip, section 16)
     let found: Vec<u8> = drives::LISTED
         .filter(|&letter| found_at(letter).get().found != 0)
         .collect();
     // At most what the largest menu holds: with 25 drives the last, y, is not listed.
-    for &letter in drives::kept(&found) {
+    for (row, &letter) in drives::kept(&found).iter().enumerate() {
         install
             .run
             .drive_count
             .set(install.run.drive_count.get() + 1);
-        let row = next_row;
-        rows.set(row, letter);
         let free = drives::free(found_at(letter).get().free_kb);
         let mut unit = Vec::new();
         crate::menu::event_flow::refuse_here(
@@ -62,10 +59,6 @@ pub(super) fn list_drives(
             ),
             "install::list_drives: a string",
         );
-        // the letter, a skipped byte, then the rest
-        for (n, &b) in drives::text(free, &unit).iter().enumerate() {
-            rows.set(row + 2 + n, b);
-        }
-        next_row = row + 0x10;
+        rows.set(row, letter, &drives::text(free, &unit));
     }
 }

@@ -12,13 +12,13 @@ use rc2k_core::strings::table::Source;
 const AFTER_VARIABLE_TEXT: u32 = 0x8000_0000;
 
 /// The owners the text of a string id can come from: the made texts live in the screens' text
-/// buffers, the menus' notice, and the installer's rows, names and variables; the driver names in
+/// buffers and the menus' notice, and the installer's rows, names and credits; the driver names in
 /// the strings.
 #[derive(Clone, Copy)]
 pub struct StringOwners<'a> {
     pub strings: &'a crate::strings::owner::Strings,
     pub menus: &'a dyn crate::strings::string_table::MadeTextBuffers,
-    pub install: &'a dyn crate::strings::string_table::MadeTextBuffers,
+    pub install: &'a dyn crate::strings::string_table::InstallMadeTexts,
     pub system: &'a crate::system::owner::System,
 }
 

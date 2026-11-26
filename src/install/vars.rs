@@ -1,14 +1,11 @@
 //! The installer's variables: the flags and counters of its run, the folder and file lists, the
 //! installed record, scripts, the language list, and the pages' tables.
 //!
-//! The run's state and the paths are plain fields (the installer runs on one thread). The
-//! language texts keep their old layout, because the strings that name them read on past a
-//! field into the next (`install::made_texts`). The pages' tables hold handles
-//! (`install::page_links`). The pages' items are `rc2k_core::install::model`.
+//! The run's state and the paths are plain fields (the installer runs on one thread). The pages'
+//! tables hold typed fonts and palettes. The pages' items are `rc2k_core::install::model`.
 
 use crate::gfx::typefaces::{FontId, fonts};
-use crate::install::page_links::PageLink;
-use crate::memory::plain_buffer::PlainBuffer;
+use rc2k_core::install::config::Language;
 pub use rc2k_core::install::model::PathProblem;
 use rc2k_core::install::script;
 use std::cell::{Cell, RefCell};
@@ -185,11 +182,8 @@ pub struct InstallerNames {
     pub source: InstallPath,
     /// The uninstall leaves the folders of the saves and the settings.
     pub keep_saves: Cell<bool>,
-    /// The languages found.
-    pub language_count: Cell<u32>,
-    /// The languages found, 0x80 bytes each (eight), and the 128 bytes after them that the
-    /// ninth language's text reads (empty).
-    pub languages: PlainBuffer<1152>,
+    /// The languages found, in the order the language page lists them.
+    languages: RefCell<Vec<Language>>,
 }
 
 impl InstallerNames {
@@ -198,9 +192,23 @@ impl InstallerNames {
             status: Cell::new(0),
             source: InstallPath::new(),
             keep_saves: Cell::new(false),
-            language_count: Cell::new(0),
-            languages: PlainBuffer::new([0; 1152]),
+            languages: RefCell::new(Vec::new()),
         }
+    }
+
+    /// The languages found become `languages`.
+    pub fn set_languages(&self, languages: Vec<Language>) {
+        *self.languages.borrow_mut() = languages;
+    }
+
+    /// How many languages were found.
+    pub fn language_count(&self) -> u32 {
+        self.languages.borrow().len() as u32
+    }
+
+    /// Language `index`'s (from 0) name and directory; `None` past the languages found.
+    pub fn language(&self, index: usize) -> Option<Language> {
+        self.languages.borrow().get(index).cloned()
     }
 
     /// What the uninstall removes: the game's files, and the saves' and settings' folders unless
@@ -220,7 +228,7 @@ impl InstallerNames {
 pub struct StringRecord {
     pub dx: u32,
     pub dy: u32,
-    font: PageLink,
+    pub font: FontId,
     pub string: u32,
 }
 
@@ -230,41 +238,38 @@ impl StringRecord {
         Self {
             dx,
             dy,
-            font: PageLink::of_font(font),
+            font,
             string,
         }
     }
+}
 
-    /// The link the record keeps for its font.
-    pub(super) fn font_link(&self) -> PageLink {
-        self.font
-    }
+/// The palette a glyph record blits with: the only one the pages name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GlyphPalette {
+    /// The blended palette (the install bar's glyphs).
+    Blended,
 }
 
 /// A record of a glyph list on the pages (`install::blit_glyph_list`): the offsets from the
-/// list's place, the glyph's number and the palette's link.
+/// list's place, the glyph's number and its palette.
 #[derive(Clone, Copy)]
 pub struct GlyphRecord {
     pub dx: u32,
     pub dy: u32,
     pub glyph: u32,
-    palette: PageLink,
+    pub palette: GlyphPalette,
 }
 
 impl GlyphRecord {
     /// A record blitting glyph `glyph` with `palette` at (dx, dy) from the list's place.
-    pub const fn new(dx: u32, dy: u32, glyph: u32, palette: PageLink) -> Self {
+    pub const fn new(dx: u32, dy: u32, glyph: u32, palette: GlyphPalette) -> Self {
         Self {
             dx,
             dy,
             glyph,
             palette,
         }
-    }
-
-    /// The link the record keeps for its palette.
-    pub(super) fn palette_link(&self) -> PageLink {
-        self.palette
     }
 }
 
@@ -297,8 +302,8 @@ impl InstallerPages {
             msg_cancel: [StringRecord::new(0x1A9, 0x190, fonts::TITLE, 0xB3)],
             remove_strings: [StringRecord::new(0x1A9, 0x12C, fonts::TITLE, 0xBA)],
             bar_glyphs_list: [
-                GlyphRecord::new(0xE1, 0x12C, 0, PageLink::blended_palette()),
-                GlyphRecord::new(0x1A9, 0x12C, 1, PageLink::blended_palette()),
+                GlyphRecord::new(0xE1, 0x12C, 0, GlyphPalette::Blended),
+                GlyphRecord::new(0x1A9, 0x12C, 1, GlyphPalette::Blended),
             ],
             bar: [0xE0, 0x12B, 0x192, 0x1F],
             frame: [0xDF, 0x12A, 0x194, 0x21],

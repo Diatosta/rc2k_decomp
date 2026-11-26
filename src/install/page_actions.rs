@@ -12,18 +12,20 @@ use crate::errors::{BadInput, Refused};
 use crate::install::installer::{load_language, refuse};
 use crate::install::owner::Install;
 use crate::install::vars::PathProblem;
+use rc2k_core::install::drives;
 use rc2k_core::install::flow::{Answer, Page};
 use rc2k_core::install::model::PageDef;
 use rc2k_core::install::pages;
 
-/// The byte of the drives' texts at `offset` (the first byte of a text is its letter).
+/// The letter of the drives' text at `offset` (a multiple of the texts' size, the first byte of
+/// a text being its letter). Only the rows of the listed drives are read.
 fn drive_letter(install: &Install, offset: u32) -> u8 {
-    let rows = &install.drive_rows;
-    let at = offset as usize;
-    if at >= 400 {
-        refuse(BadInput("a drive text past the drive rows"));
-    }
-    rows.get(at)
+    let row = (offset / pages::DRIVE_TEXT) as usize;
+    install
+        .drive_rows
+        .letter(row)
+        .filter(|_| row < drives::LISTED.count())
+        .unwrap_or_else(|| refuse(BadInput("a drive text past the drive rows")))
 }
 
 /// The page at its start: the highlight (`list_state.choice`) is moved, an edit begun.

@@ -2,7 +2,7 @@
 //! mode, the edition, the language list and the language's directory.
 
 use crate::errors::BadInput;
-use crate::install::choose_language::{LANGUAGE_SLOT, LANGUAGE_SLOTS, choose_language};
+use crate::install::choose_language::choose_language;
 use rc2k_core::install::config;
 
 /// Sets base directory A, the locale directory and the media mode the record names.
@@ -18,22 +18,14 @@ pub(super) fn apply_record(record: &config::Record) -> Result<(), BadInput> {
     Ok(())
 }
 
-/// Stores the languages found, keeps the usable slots at the front, counts them and chooses
-/// the first.
+/// Keeps the usable languages found, in order, and chooses the first.
 pub(super) fn apply_languages(
     install: &'static crate::install::owner::Install,
     languages: &config::Languages,
 ) -> Result<(), BadInput> {
-    let all = &install.names.languages;
-    let mut slots = all.read_at(0, LANGUAGE_SLOT * LANGUAGE_SLOTS, "the languages' slots")?;
-    for (slot, value) in &languages.found {
-        let at = slot * LANGUAGE_SLOT;
-        slots[at..at + value.len()].copy_from_slice(value);
-        slots[at + value.len()] = 0;
-    }
-    all.write_at(0, &slots, "the languages' slots")?;
-    let kept = config::keep_languages(&mut slots);
-    install.names.language_count.set(kept);
+    install
+        .names
+        .set_languages(config::keep_languages(&languages.found));
     choose_language(install, 1)
 }
 

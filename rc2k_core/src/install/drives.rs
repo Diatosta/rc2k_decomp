@@ -1,5 +1,5 @@
 //! The drives the game may be installed to: which are taken, each one's text on the drive page
-//! ("c 512 MB": the letter, a byte left unwritten, a space, the free space) and the page's menu
+//! ("c: 512 MB": the letter, a colon, a space, the free space) and the page's menu
 //! by drive count.
 
 use crate::strings::format::{Pad, decimal};
@@ -65,7 +65,7 @@ pub fn free(kb: u32) -> Free {
     }
 }
 
-/// A drive's text from its third byte on: a space, ">=" for GB, the number, the unit's text, NUL.
+/// A drive's text after its letter and colon: a space, ">=" for GB, the number, the unit's text.
 pub fn text(free: Free, unit: &[u8]) -> Vec<u8> {
     let mut out = vec![b' '];
     if free.at_least {
@@ -73,7 +73,6 @@ pub fn text(free: Free, unit: &[u8]) -> Vec<u8> {
     }
     out.extend(decimal(free.number, Pad::None));
     out.extend(unit);
-    out.push(0);
     out
 }
 
@@ -150,8 +149,8 @@ mod tests {
                 at_least: true
             }
         );
-        assert_eq!(text(free(0x800), b"MB"), b" 2MB\0".to_vec());
-        assert_eq!(text(free(0x30_0000), b"GB"), b" >=3GB\0".to_vec());
+        assert_eq!(text(free(0x800), b"MB"), b" 2MB".to_vec());
+        assert_eq!(text(free(0x30_0000), b"GB"), b" >=3GB".to_vec());
         assert_eq!(menu(8), DriveMenu::Eight);
         assert_eq!(menu(9), DriveMenu::Sixteen);
         assert_eq!(menu(17), DriveMenu::More);

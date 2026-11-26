@@ -221,7 +221,7 @@ environment variable `RC2K_DOWNLOAD`. See [Testing](Testing).
 | When the installer runs | `src/system/main_loop.rs`, `src/install/record.rs` |
 | The installer's outline | `src/install/run_installer.rs`, `run_pages.rs`, `rc2k_core/src/install/flow.rs` |
 | How a page works | `src/install/run_page.rs`, `page_key.rs`, `page_actions.rs`, `rc2k_core/src/install/model.rs` |
-| The pages' items and pieces | `rc2k_core/src/install/model.rs`, `src/install/page_state.rs`, `lay_out_pieces.rs`; the draw lists' fonts `vars.rs`, `page_links.rs` |
+| The pages' items and pieces | `rc2k_core/src/install/model.rs`, `src/install/page_state.rs`, `lay_out_pieces.rs`; the draw lists' fonts `vars.rs` |
 | What gets copied | `src/install/run_script.rs`, `install_files.rs` |
 | Per-system folder rules | `src/install/folders/` |
 | Menu entries and copying the program | `src/install/shortcuts.rs` |

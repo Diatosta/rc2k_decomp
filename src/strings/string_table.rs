@@ -11,8 +11,9 @@ use rc2k_core::strings::table::StringTable;
 /// credits.
 const MADE_TEXT_IDS: core::ops::Range<u32> = 0x1000..0x1040;
 
-/// Which made text it is: the variable holding it and the text's number in that variable. The text
-/// runs on to its NUL inside the variable, which may be past the field it starts in.
+/// Which made text it is: the owner holding it and the text's number there. The menus' texts run
+/// on to their NUL inside the variable, which may be past the field they start in; the
+/// installer's are values of their own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MadeText {
     /// The build notice's first text, its second, and the second's second line.
@@ -55,58 +56,52 @@ fn made_place(id: u32) -> Result<MadeText, BadInput> {
 }
 
 impl MadeText {
-    /// The text's byte in its variable, counted from the first of the buffers in `chain`.
-    fn offset(self, chain: &[&dyn Run]) -> usize {
-        /// Byte offsets from `credits_a` of the twelve texts in the installer's variables.
-        const CREDITS: [usize; 12] = [
-            0x0, 0x2, 0x9, 0xB, 0x1B, 0x3D, 0x1CF, 0x36, 0x5E, 0x1FB, 0x69, 0x20C,
-        ];
+    /// The menus' text's byte in its variable, counted from the first of the buffers in `chain`;
+    /// `None` for an installer's text.
+    fn offset(self, chain: &[&dyn Run]) -> Option<usize> {
         // The bytes before the chain's buffer `n`.
         let before = |n: usize| chain[..n].iter().map(|buffer| buffer.len()).sum::<usize>();
         match self {
-            MadeText::Notice(NoticeLine::First) => 0,
-            MadeText::Notice(NoticeLine::Second) => before(1),
-            MadeText::Notice(NoticeLine::SecondTail) => before(1) + 0x36,
-            MadeText::StageHeading(i) => before(1) * i,
-            MadeText::PageNumber(i) => before(5) + 4 * i,
-            MadeText::DriveRow(i) => 0x10 * i,
-            MadeText::Language(i) => 0x80 * i,
-            MadeText::Credit(i) => CREDITS[i],
+            MadeText::Notice(NoticeLine::First) => Some(0),
+            MadeText::Notice(NoticeLine::Second) => Some(before(1)),
+            MadeText::Notice(NoticeLine::SecondTail) => Some(before(1) + 0x36),
+            MadeText::StageHeading(i) => Some(before(1) * i),
+            MadeText::PageNumber(i) => Some(before(5) + 4 * i),
+            MadeText::DriveRow(_) | MadeText::Language(_) | MadeText::Credit(_) => None,
         }
-    }
-
-    /// The variable's buffers from the one the made texts are counted from, in the order they
-    /// follow one another: a text runs on past its field into the next. Each text is the
-    /// buffers' of one of the two owners; `None` when neither holds it.
-    fn chain<'a>(
-        self,
-        menus: &'a dyn MadeTextBuffers,
-        install: &'a dyn MadeTextBuffers,
-    ) -> Option<Vec<&'a dyn Run>> {
-        menus.chain(self).or_else(|| install.chain(self))
     }
 }
 
-/// An owner of the variables some made texts live in (the menus' notice and text buffers, the
-/// installer's rows, names and credits): the front end implements it, so that building the
-/// texts does not depend on it.
+/// The owner of the variables the menus' made texts live in (the build notice and the screens'
+/// text buffers): the front end implements it, so that building the texts does not depend on it.
 pub trait MadeTextBuffers {
-    /// The buffers of `text` from the one it is counted from, in memory order; `None` when
-    /// `text` is not in this owner's variables.
+    /// The buffers of `text` from the one it is counted from, in memory order, a text running on
+    /// past its field into the next; `None` when `text` is not in this owner's variables.
     fn chain(&self, text: MadeText) -> Option<Vec<&dyn Run>>;
+}
+
+/// The owner of the installer's made texts (the drive rows, the languages found, the credits).
+pub trait InstallMadeTexts {
+    /// The text of `text`, up to its end; `None` when `text` is not one of the installer's.
+    fn text(&self, text: MadeText) -> Option<Vec<u8>>;
 }
 
 /// The text of the made text `id`, up to its NUL (left out).
 pub fn made_text(
     menus: &dyn MadeTextBuffers,
-    install: &dyn MadeTextBuffers,
+    install: &dyn InstallMadeTexts,
     id: u32,
 ) -> Result<Vec<u8>, BadInput> {
     let place = made_place(id)?;
-    let chain = place
-        .chain(menus, install)
-        .ok_or(BadInput("a made text in no owner's variables"))?;
-    text_across(&chain, place.offset(&chain))
+    if let Some(chain) = menus.chain(place) {
+        let offset = place.offset(&chain).ok_or(BadInput(
+            "a made text with no place in the menus' variables",
+        ))?;
+        return text_across(&chain, offset);
+    }
+    install
+        .text(place)
+        .ok_or(BadInput("a made text in no owner's variables"))
 }
 
 /// The bytes from `offset` into the first of `buffers` to the first NUL (left out); the text runs
@@ -285,27 +280,28 @@ mod tests {
         ('V', 0x348),
     ];
 
-    /// The holder and offset `made_place` gives the made text `id`, in the table's terms (the
-    /// offset in the variable: the chain counts from the buffer `first_byte` bytes into it).
+    /// The holder and offset `made_place` gives the menus' made text `id`, in the table's terms
+    /// (the offset in the variable: the chain counts from the buffer `first_byte` bytes into it).
     fn place_of(id: u32) -> (char, usize) {
         let o = crate::test_support::own::owners();
         let place = made_place(id).unwrap();
         let (holder, first_byte) = match place {
             MadeText::Notice(_) => ('N', 0),
             MadeText::StageHeading(_) | MadeText::PageNumber(_) => ('B', 0x200),
-            MadeText::DriveRow(_) => ('D', 0),
-            MadeText::Language(_) => ('M', 0x38e),
-            MadeText::Credit(_) => ('V', 0x13c),
+            _ => panic!("{id:#X} is not a menus' text"),
         };
-        let chain = place.chain(o.menus, o.install).unwrap();
-        (holder, first_byte + place.offset(&chain))
+        let chain = o.menus.chain(place).unwrap();
+        (holder, first_byte + place.offset(&chain).unwrap())
     }
 
     #[test]
     fn made_texts_are_where_the_images_pointers_named() {
         for (n, &place) in IMAGE_PLACES.iter().enumerate() {
             let id = MADE_TEXT_IDS.start + n as u32;
-            assert_eq!(place_of(id), place, "{id:#X}");
+            // The installer's texts (D, M, V) are values of their own: the next test holds them.
+            if matches!(place.0, 'N' | 'B') {
+                assert_eq!(place_of(id), place, "{id:#X}");
+            }
         }
         let o = crate::test_support::own::owners();
         let (menus, install) = (o.menus, o.install);
@@ -318,17 +314,17 @@ mod tests {
         let o = crate::test_support::own::owners();
         let place = made_place(0x1004).unwrap();
         assert_eq!(place, MadeText::StageHeading(1));
-        let chain = place.chain(o.menus, o.install).unwrap();
-        assert_eq!(place.offset(&chain), chain[0].len());
+        let chain = o.menus.chain(place).unwrap();
+        assert_eq!(place.offset(&chain), Some(chain[0].len()));
         assert!(std::ptr::addr_eq(
             chain[1],
             &raw const o.menus.text_buffers.caption
         ));
     }
 
-    /// Every made text of the installer's stores (the drive rows, the languages, the credits),
-    /// resolved on the stores' starting values: a hash of the ids' texts, held against the
-    /// build before the installer's pages were typed (`RC2K_PRINT=1` prints it).
+    /// Every made text of the installer (the drive rows, the languages, the credits), resolved
+    /// on its starting values: a hash of the ids' texts, held against the build before the
+    /// installer's texts were plain values (`RC2K_PRINT=1` prints it).
     #[test]
     fn the_installers_made_texts_read_as_before() {
         let _lock = crate::test_support::test_lock();
