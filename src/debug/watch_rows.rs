@@ -3,7 +3,7 @@
 //! Names outside the cars' blocks are read from the developers' labels, not from what the code
 //! does: a reading.
 
-use super::row_cells::{car_cell, car_part_cell, indexed_cell, store_cell};
+use super::row_cells::{car_cell, car_part_cell, indexed_cell, optional_cell, store_cell};
 use super::ui::{Group, PagePlace, Row, Shown};
 
 /// The groups, in the UI's order.
@@ -2988,7 +2988,7 @@ pub static GROUPS: &[Group] = &[
                 name: "Player 1's place",
                 label: "olayp1ps",
                 shown: Shown::Whole,
-                cell: indexed_cell!(|o| o.race.frame.panel.borrow(), view_a.place),
+                cell: optional_cell!(u32::MAX, |o| o.race.frame.panel.borrow(), view_a.place),
                 bar: false,
                 place: PagePlace::NONE,
             },
@@ -2996,7 +2996,7 @@ pub static GROUPS: &[Group] = &[
                 name: "Player 2's place",
                 label: "olayp2ps",
                 shown: Shown::Whole,
-                cell: indexed_cell!(|o| o.race.frame.panel.borrow(), view_b.place),
+                cell: optional_cell!(u32::MAX, |o| o.race.frame.panel.borrow(), view_b.place),
                 bar: false,
                 place: PagePlace::NONE,
             },
@@ -3041,7 +3041,11 @@ pub static GROUPS: &[Group] = &[
                 name: "Car 1, sound ct: effect",
                 label: "cteffect",
                 shown: Shown::Whole,
-                cell: indexed_cell!(|o| o.sound.race.objects.get()[0].borrow(), hit_sound),
+                cell: optional_cell!(
+                    rc2k_core::sound::cars::NONE,
+                    |o| o.sound.race.objects.get()[0].borrow(),
+                    hit_sound
+                ),
                 bar: false,
                 place: PagePlace::NONE,
             },
@@ -3081,7 +3085,11 @@ pub static GROUPS: &[Group] = &[
                 name: "Car 1, sound sc: effect",
                 label: "sceffect",
                 shown: Shown::Whole,
-                cell: indexed_cell!(|o| o.sound.race.objects.get()[0].borrow(), cue_sound),
+                cell: optional_cell!(
+                    rc2k_core::sound::cars::NONE,
+                    |o| o.sound.race.objects.get()[0].borrow(),
+                    cue_sound
+                ),
                 bar: false,
                 place: PagePlace::NONE,
             },

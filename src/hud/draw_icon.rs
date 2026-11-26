@@ -19,7 +19,7 @@ pub fn draw_icon(
     lights: Lights,
     bottom: u32,
 ) -> Result<(), Refused> {
-    if !icons::shown(lights.lit) {
+    if lights.lit.is_none() {
         return Ok(());
     }
     let scale = hud.block.icon_scale;

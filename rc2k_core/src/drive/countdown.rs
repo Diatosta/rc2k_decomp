@@ -14,13 +14,9 @@ pub enum Beep {
     Idle,
     /// Before the count down's start: the time since it (below 0).
     Before(u32),
-    /// The car's second (-1 from 6 on) and the hundredths past it; `cue` on a whole
-    /// second not -1 (the second's sound is cued).
-    At {
-        second: u32,
-        remainder: u32,
-        cue: bool,
-    },
+    /// The car's second (none from 6 on) and the hundredths past it; on a whole second that is
+    /// not none the second's sound is cued (`Beep::cued_second`).
+    At { second: Option<u32>, remainder: u32 },
 }
 
 /// For a car not finished and running, the time since the count down's start (`elapsed`, asked
@@ -36,14 +32,23 @@ pub fn countdown_beep(finished: u32, running: u32, elapsed: impl FnOnce() -> u32
     if (t.wrapping_sub(LENGTH) as i32) >= 0 {
         t = LENGTH;
     }
-    let (mut second, remainder) = (t / 100, t % 100);
-    if second >= SECONDS {
-        second = u32::MAX;
-    }
+    let (second, remainder) = (t / 100, t % 100);
     Beep::At {
-        second,
+        second: (second < SECONDS).then_some(second),
         remainder,
-        cue: remainder == 0 && second != u32::MAX,
+    }
+}
+
+impl Beep {
+    /// The second whose sound is cued: a whole second that is not none.
+    pub fn cued_second(self) -> Option<u32> {
+        match self {
+            Beep::At {
+                second,
+                remainder: 0,
+            } => second,
+            _ => None,
+        }
     }
 }
 
@@ -86,27 +91,27 @@ mod tests {
         assert_eq!(
             countdown_beep(0, 1, || 300),
             Beep::At {
-                second: 3,
+                second: Some(3),
                 remainder: 0,
-                cue: true
             }
         );
+        assert_eq!(countdown_beep(0, 1, || 300).cued_second(), Some(3));
         assert_eq!(
             countdown_beep(0, 1, || 599),
             Beep::At {
-                second: 5,
+                second: Some(5),
                 remainder: 99,
-                cue: false
             }
         );
+        assert_eq!(countdown_beep(0, 1, || 599).cued_second(), None);
         assert_eq!(
             countdown_beep(0, 1, || 0x7FFF_FFFF),
             Beep::At {
-                second: u32::MAX,
+                second: None,
                 remainder: 0,
-                cue: false
             }
         );
+        assert_eq!(countdown_beep(0, 1, || 0x7FFF_FFFF).cued_second(), None);
     }
 
     #[test]

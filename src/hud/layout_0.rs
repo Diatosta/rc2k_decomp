@@ -119,8 +119,7 @@ pub(super) fn layout_0_on(frame: &Frame, hud: &mut Hud, pen: Pen, map: u32) -> R
         keep_layout(hud);
     }
     if has(flags, DRIVER_INFO) {
-        let v = panel.view_a.place;
-        if v != 0xFFFF_FFFF {
+        if let Some(v) = panel.view_a.place {
             let d = time_digits(hud, v, 2);
             sign(hud, v, 0, 1);
             sprite(frame, hud, pen, d[4], 0x60, row(frame, 0x36))?;

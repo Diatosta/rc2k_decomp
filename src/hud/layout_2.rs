@@ -121,8 +121,7 @@ pub(super) fn layout_2(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Ref
         if !has(flags, DRIVER_INFO) {
             continue;
         }
-        let v = field;
-        if v != 0xFFFF_FFFF {
+        if let Some(v) = field {
             let d = time_digits(hud, v, 2);
             sign(hud, v, 0, 1);
             sprite(frame, hud, pen, d[4], 0x55, last[0])?;

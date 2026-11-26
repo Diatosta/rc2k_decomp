@@ -106,8 +106,8 @@ pub fn load_stage(race: &'static Race, o: crate::owners::Owners<'static>) -> Res
     let clock: u32 = race.shared.run().scene_clock;
     race.shared.run_mut().race_clock_now = clock;
     race.shared.run_mut().race_clock_base = clock;
-    race.frame.panel.borrow_mut().lights[0].lit = u32::MAX;
-    race.frame.panel.borrow_mut().lights[1].lit = u32::MAX;
+    race.frame.panel.borrow_mut().lights[0].lit = None;
+    race.frame.panel.borrow_mut().lights[1].lit = None;
     for car in &mut race.car_blocks_mut().cars[..8] {
         car.light_hold_steps = 3;
     }

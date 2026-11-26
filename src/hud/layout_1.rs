@@ -110,7 +110,7 @@ pub(super) fn layout_1(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Ref
         ([hud.block.times[0], hud.block.times[1]], 2u32),
         ([hud.block.times[3], hud.block.times[4]], 0x11),
     ] {
-        if has(f1, PROGRESS_BAR) && panel.view_a.back != 0xFFFF_FFFF {
+        if has(f1, PROGRESS_BAR) && panel.view_a.back.is_some() {
             for (time, xs) in [(times[0], left), (times[1], right)] {
                 let t = time;
                 clock_panel(frame, hud, pen, t, xs, y)?;
@@ -142,8 +142,7 @@ pub(super) fn layout_1(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Ref
         if !has(flags, DRIVER_INFO) {
             continue;
         }
-        let v = field;
-        if v != 0xFFFF_FFFF {
+        if let Some(v) = field {
             let d = time_digits(hud, v, 2);
             sign(hud, v, 0, 1);
             sprite(frame, hud, pen, d[4], last[0], row(frame, 0x24))?;

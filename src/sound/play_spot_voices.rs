@@ -36,8 +36,13 @@ pub fn play_spot_voices(
         }
         v.heard = 0;
         voices.borrow_mut()[n].heard = 0;
-        let sound = v.sound;
-        request.sound = sound;
+        // The request holds the voice's sound as a word (none: `cars::NONE`); only starting the
+        // voice or keeping it going needs a sound, and refuses without one.
+        request.sound = v.sound.unwrap_or(rc2k_core::sound::cars::NONE);
+        let sound = || {
+            v.sound
+                .ok_or(BadInput("a heard spot voice without a sound"))
+        };
         // The logic is `rc2k_core::sound::spot_voices` (`played`, `end_time`, `going_on`,
         // `time_up`).
         let kind = played(v.restart, || v.playing);
@@ -45,6 +50,7 @@ pub fn play_spot_voices(
             Played::Start => {
                 v.restart = 0;
                 voices.borrow_mut()[n].restart = 0;
+                let sound = sound()?;
                 let (volume, rate) = sample_settings(audio, sound, OWN, OWN)?;
                 v.volume = from_int(volume as i32);
                 v.rate = from_int(rate as i32);
@@ -55,6 +61,7 @@ pub fn play_spot_voices(
             }
             Played::Silent => continue,
             Played::GoOn => {
+                let sound = sound()?;
                 if sound >= RECORDS {
                     return Err(BadInput("a sound past the sample records").into());
                 }
@@ -81,7 +88,7 @@ pub fn play_spot_voices(
         }
         crate::sound::turn_parts::placed(request, owner, audio)?;
         if time_up(clock, v.ends) {
-            request.sound = v.sound;
+            request.sound = sound()?;
             crate::sound::turn_parts::stop(request, audio)?;
             voices.borrow_mut()[n].playing = 0;
         }

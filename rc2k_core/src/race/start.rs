@@ -5,8 +5,8 @@
 pub struct Lights {
     /// The hundreds of milliseconds, at most 5.
     pub shown: u32,
-    /// The lights lit: the hundreds, -1 from 6.
-    pub lit: u32,
+    /// The lights lit: the hundreds, none from 6.
+    pub lit: Option<u32>,
     /// The icon's width.
     pub width: u32,
     /// The icon's alpha.
@@ -32,8 +32,8 @@ pub fn lights(since: u32) -> Option<Lights> {
     }
     let (q, rem) = steps(since);
     let shown = q.min(5);
-    let lit = if q < 6 { q } else { u32::MAX };
-    let whole = rem == 0 && lit != u32::MAX;
+    let lit = (q < 6).then_some(q);
+    let whole = rem == 0 && lit.is_some();
     let rest = 0x100 - if whole { 0 } else { rem * 2 };
     let (width, drop) = if shown == 5 {
         let v = (rest as i32).clamp(0, 0x100);
@@ -109,7 +109,7 @@ mod tests {
         let l = lights(300).unwrap();
         assert_eq!(
             (l.shown, l.lit, l.whole, l.width, l.alpha),
-            (3, 3, true, 0x100, 0x100)
+            (3, Some(3), true, 0x100, 0x100)
         );
         let l = lights(550).unwrap();
         assert_eq!(
@@ -120,7 +120,7 @@ mod tests {
                 ((0x9C - 0x9C * 0x80 / 0x30) >> 1) as u32
             )
         );
-        assert_eq!(lights(2000).unwrap().lit, u32::MAX);
+        assert_eq!(lights(2000).unwrap().lit, None);
         assert_eq!(&car_label(42, false), b" CAR 42");
     }
 

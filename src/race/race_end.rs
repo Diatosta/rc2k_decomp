@@ -101,7 +101,7 @@ pub fn record_replay_header(race: &Race) {
 }
 
 /// An object's variables reset for a race: the six timed slots' start and playing flags and the
-/// other slots', the hit and cue sounds none (-2), the cue queue's place none, the object not in
+/// other slots', the hit and cue sounds none, the cue queue's place none, the object not in
 /// use, the revs, throttle, speed and the wheels' first shares 0.
 fn reset_object(o: &crate::sound::store::SoundObjectCell) {
     let mut guard = o.borrow_mut();
@@ -114,10 +114,10 @@ fn reset_object(o: &crate::sound::store::SoundObjectCell) {
         slot.start = 0;
         slot.playing = 0;
     }
-    o.hit_sound = 0xFFFF_FFFE;
-    o.cue_sound = 0xFFFF_FFFE;
+    o.hit_sound = None;
+    o.cue_sound = None;
     o.cue_queue.count = 0;
-    o.cue_queue.place = 0xFFFF_FFFF;
+    o.cue_queue.place = None;
     o.in_use = 0;
     o.revs = 0;
     o.throttle = 0;
@@ -171,7 +171,7 @@ pub fn reset_race_sounds(
     clear_stage_flags(sound);
     for voice in v.voices.borrow_mut().iter_mut() {
         voice.id = crate::sound::spot_voices::SpotVoice::FREE_ID;
-        voice.sound = 0xFFFF_FFFE;
+        voice.sound = None;
     }
     sound.race.stage.get().borrow_mut().shared_count = 0;
     crate::sound::queue::send_command_in(audio, Command::Room(3));

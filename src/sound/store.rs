@@ -155,14 +155,14 @@ pub struct SoundObject {
     pub place_b: [f32; 3],
     /// A timed slot.
     pub slot_b: SoundSlot,
-    /// The hit sound to send once (-2: none), set by the physics.
-    pub hit_sound: u32,
+    /// The hit sound to send once (none: nothing waits), set by the physics.
+    pub hit_sound: Option<u32>,
     /// Its volume.
     pub hit_volume: u32,
     /// Its place.
     pub hit_place: [f32; 3],
-    /// The second one-off sound (-2: none), set by the physics' cues.
-    pub cue_sound: u32,
+    /// The second one-off sound (none: nothing waits), set by the physics' cues.
+    pub cue_sound: Option<u32>,
     /// Its volume.
     pub cue_volume: u32,
     /// Its place.
@@ -383,10 +383,10 @@ pub(crate) const fn initial_object(sound_offset: u32) -> SoundObject {
             volume: 0xFFFFFF91,
             rate: 0xFFFFFF91,
         },
-        hit_sound: 0xFFFFFFFE,
+        hit_sound: None,
         hit_volume: 0,
         hit_place: [0.0, 0.0, 0.0],
-        cue_sound: 0xFFFFFFFE,
+        cue_sound: None,
         cue_volume: 0,
         cue_place: [0.0, 0.0, 0.0],
         slot_c: SoundSlot {
@@ -406,7 +406,7 @@ pub(crate) const fn initial_object(sound_offset: u32) -> SoundObject {
         surface: 0,
         cue_queue: CueQueue {
             first: 0,
-            place: 0xFFFFFFFF,
+            place: None,
             due: 0,
             count: 0,
             cues: [const {
@@ -721,7 +721,7 @@ pub const fn stage_timed_slot() -> SoundSlot {
 /// game starts; the pickers' work between a merge and a thin stays in the core's `Picks`.
 pub struct SpotKinds {
     /// A spot kind's sound, 22 of them (kind 0 unused).
-    pub kind_sounds: [u32; 22],
+    pub kind_sounds: [Option<u32>; 22],
     /// A kind's repeats, 8 bytes, kind 1 first.
     pub kind_repeats: [KindRepeats; 21],
 }
@@ -730,8 +730,28 @@ impl SpotKinds {
     pub const fn new() -> Self {
         SpotKinds {
             kind_sounds: [
-                0xFFFFFFFE, 0x1B1, 0x1B2, 0x1B3, 0x1B4, 0x1B5, 0x1B6, 0x1B7, 0x1B9, 0x1BA, 0x1BB,
-                0x1B0, 0xFFFFFFFE, 0x1BD, 0x1BE, 0x1BF, 0x1C0, 0x1C1, 0x1C2, 0x1C3, 0x1B8, 0x1BC,
+                None,
+                Some(0x1B1),
+                Some(0x1B2),
+                Some(0x1B3),
+                Some(0x1B4),
+                Some(0x1B5),
+                Some(0x1B6),
+                Some(0x1B7),
+                Some(0x1B9),
+                Some(0x1BA),
+                Some(0x1BB),
+                Some(0x1B0),
+                None,
+                Some(0x1BD),
+                Some(0x1BE),
+                Some(0x1BF),
+                Some(0x1C0),
+                Some(0x1C1),
+                Some(0x1C2),
+                Some(0x1C3),
+                Some(0x1B8),
+                Some(0x1BC),
             ],
             kind_repeats: [
                 KindRepeats {

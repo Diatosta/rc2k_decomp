@@ -131,3 +131,15 @@ macro_rules! indexed_cell {
     }};
 }
 pub(super) use indexed_cell;
+
+/// The cell at path `$field` of the store `$home`, an optional value the pages show as `$none`
+/// when there is none.
+macro_rules! optional_cell {
+    ($none:expr, |$o:ident| $home:expr, $($field:tt)+) => {{
+        fn cell<'a>($o: &$crate::owners::Owners<'a>) -> u32 {
+            $home.$($field)+.unwrap_or($none)
+        }
+        cell
+    }};
+}
+pub(super) use optional_cell;

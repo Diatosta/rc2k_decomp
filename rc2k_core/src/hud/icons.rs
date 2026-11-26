@@ -1,4 +1,4 @@
-//! The HUD's square icons: an entry of the HUD's record (its texture or -1 for none, its width,
+//! The HUD's square icons: an entry of the HUD's record (its texture or none, its width,
 //! its alpha and its drop) scaled by `HudBlock.icon_scale` and centred on the
 //! 800-wide screen, shifted by `HudBlock.icon_shift`, as tall as wide, under the top given.
 
@@ -6,11 +6,6 @@ use crate::math::geometry::fistp64;
 
 /// The screen width the icons are centred on (the centre is half of it).
 pub(crate) const MIDDLE: u32 = 0x320;
-
-/// Whether an entry is drawn: its texture is not -1.
-pub fn shown(texture: u32) -> bool {
-    texture != u32::MAX
-}
 
 /// A width or drop scaled by `scale` and converted back to an integer.
 pub fn scaled(v: u32, scale: f32) -> u32 {
@@ -63,7 +58,6 @@ mod tests {
 
     #[test]
     fn icons() {
-        assert!(!shown(u32::MAX) && shown(0));
         assert_eq!(scaled(41, 1.5), 62);
         assert_eq!(scaled(40, 1.25), 50);
         let i = icon(40, 0x80, 12, 1.5, 0xFFFF_FF38, 0xC8);

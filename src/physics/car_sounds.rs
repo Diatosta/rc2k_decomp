@@ -101,7 +101,7 @@ pub(super) fn cue_plain(
     } else {
         (&mut object.cue_sound, &mut object.cue_volume)
     };
-    *sound_cell = sound;
+    *sound_cell = Some(sound);
     *band_cell = band;
     let place = place_plain(
         c.numbers,

@@ -417,7 +417,7 @@ fn draw_players_beside(
 fn check_light_texture_slots(race: &Race, scene: &Scene) -> Result<(), Refused> {
     let lights = race.frame.panel.borrow().lights;
     for (k, extra) in lights.iter().map(|l| l.lit).enumerate() {
-        if extra != u32::MAX && scene.textures.kinds.borrow().kind_first_slots[220 + k] >= SLOTS {
+        if extra.is_some() && scene.textures.kinds.borrow().kind_first_slots[220 + k] >= SLOTS {
             return Err(BadInput("a wanted texture's slot past g_slotWantedTextures").into());
         }
     }
@@ -461,8 +461,7 @@ fn take_hud_flags(race: &Race, n: usize, block: usize) -> Result<(), Refused> {
 fn assign_light_textures(race: &Race, scene: &Scene) -> Result<(), Refused> {
     let lights = race.frame.panel.borrow().lights;
     for (k, extra) in lights.iter().map(|l| l.lit).enumerate() {
-        let texture = extra;
-        if texture != u32::MAX {
+        if let Some(texture) = extra {
             let slot = scene.textures.kinds.borrow().kind_first_slots[220 + k];
             *scene
                 .texture_places_mut()

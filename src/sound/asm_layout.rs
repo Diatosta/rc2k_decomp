@@ -11,7 +11,7 @@ use crate::sound::store::{
     EngineVoice, SoundObject, SoundObjectCell, SoundSlot, SurfaceConstants, SurfaceSounds,
     SurfaceWork,
 };
-use rc2k_core::sound::cars::{Cue, CueQueue};
+use rc2k_core::sound::cars::{Cue, CueQueue, sound_from_word, sound_to_word};
 use std::cell::RefCell;
 
 /// A run of fields that were next to each other in the 1999 layout.
@@ -59,6 +59,16 @@ impl Words for f32 {
     }
 }
 
+/// An optional sound, as the word the 1999 layout keeps it as.
+impl Words for Option<u32> {
+    fn put(&self, out: &mut Vec<u32>) {
+        out.push(sound_to_word(*self));
+    }
+    fn take(&mut self, from: &mut impl Iterator<Item = u32>) {
+        *self = sound_from_word(from.next().expect("a word"));
+    }
+}
+
 impl<T: Words, const N: usize> Words for [T; N] {
     fn put(&self, out: &mut Vec<u32>) {
         self.iter().for_each(|x| x.put(out));
@@ -72,10 +82,10 @@ macro_rules! words_of {
     ($t:ty { $($f:ident),* $(,)? }) => {
         impl Words for $t {
             fn put(&self, out: &mut Vec<u32>) {
-                $(self.$f.put(out);)*
+                $(Words::put(&self.$f, out);)*
             }
             fn take(&mut self, from: &mut impl Iterator<Item = u32>) {
-                $(self.$f.take(from);)*
+                $(Words::take(&mut self.$f, from);)*
             }
         }
     };
@@ -100,13 +110,15 @@ words_of!(Cue {
     count,
     sounds
 });
-words_of!(CueQueue {
-    first,
-    place,
-    due,
-    count,
-    cues
-});
+impl Words for CueQueue {
+    fn put(&self, out: &mut Vec<u32>) {
+        out.extend(self.to_words());
+    }
+    fn take(&mut self, from: &mut impl Iterator<Item = u32>) {
+        let words: Vec<u32> = from.take(0x84).collect();
+        *self = CueQueue::from_words(&words.try_into().expect("a queue's words"));
+    }
+}
 words_of!(SoundObject {
     sound_offset,
     kind,

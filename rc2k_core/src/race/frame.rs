@@ -61,9 +61,14 @@ pub fn panel_players(mode: u32, players: impl FnOnce() -> u32) -> PanelPlayers {
     }
 }
 
-/// A neighbour's car number on the panel: -1 when none, else its number.
-pub fn neighbour_number(at_end: bool, number: u32) -> u32 {
-    if at_end { u32::MAX } else { number }
+/// A neighbour's car number on the panel: none at the end of the field, else its number.
+pub fn neighbour_number(at_end: bool, number: u32) -> Option<u32> {
+    (!at_end).then_some(number)
+}
+
+/// A panel value a car keeps as a word, as an optional value (-1: none).
+pub fn panel_value(word: u32) -> Option<u32> {
+    (word != u32::MAX).then_some(word)
 }
 
 /// The marks one view shows on the panel.
@@ -226,7 +231,9 @@ mod tests {
         assert_eq!(panel_players(1, || unreachable!()), PanelPlayers::Kept);
         assert_eq!(panel_players(0, || 1), PanelPlayers::One);
         assert_eq!(panel_players(0, || 2), PanelPlayers::Two);
-        assert_eq!(neighbour_number(true, 5), u32::MAX);
+        assert_eq!(neighbour_number(true, 5), None);
+        assert_eq!(neighbour_number(false, 5), Some(5));
+        assert_eq!((panel_value(u32::MAX), panel_value(7)), (None, Some(7)));
         let m = view_marks(10, 6, |k| k * 10);
         assert_eq!((m.base, m.shown, m.marks), (410, 4, [1, 11, 21, 31]));
         assert_eq!(view_marks(0, 0, |_| unreachable!()).shown, 0);

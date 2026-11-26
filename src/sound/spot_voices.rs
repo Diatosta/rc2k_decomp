@@ -4,6 +4,8 @@
 //!
 //! A voice's fields are named in `SpotVoice`.
 
+use rc2k_core::sound::cars::{sound_from_word, sound_to_word};
+
 pub(super) const VOICE_COUNT: u32 = 0x48;
 pub const MOST_SPOTS: u32 = 36;
 pub const MOST_KIND: u32 = 0x15;
@@ -19,8 +21,8 @@ pub struct SpotVoice {
     pub heard: u32,
     /// Where the spot is.
     pub place: [f32; 3],
-    /// The kind's sound (-2: freed).
-    pub sound: u32,
+    /// The kind's sound (none: freed, or a kind without one).
+    pub sound: Option<u32>,
     pub kind: u32,
     /// 1 << kind.
     pub kind_bit: u32,
@@ -49,13 +51,13 @@ impl SpotVoice {
     /// The id of a free voice.
     pub const FREE_ID: u32 = 0x1888_FFFF;
 
-    /// A free voice, as the game starts: the id free, the sound -2, the pitch factor 1.0.
+    /// A free voice, as the game starts: the id free, no sound, the pitch factor 1.0.
     pub const fn free() -> SpotVoice {
         SpotVoice {
             id: Self::FREE_ID,
             heard: 0,
             place: [0.0; 3],
-            sound: 0xFFFF_FFFE,
+            sound: None,
             kind: 0,
             kind_bit: 0,
             new: 0,
@@ -81,7 +83,7 @@ impl SpotVoice {
             self.place[0].to_bits(),
             self.place[1].to_bits(),
             self.place[2].to_bits(),
-            self.sound,
+            sound_to_word(self.sound),
             self.kind,
             self.kind_bit,
             self.new,
@@ -106,7 +108,7 @@ impl SpotVoice {
             id: w[0],
             heard: w[1],
             place: [f(w[2]), f(w[3]), f(w[4])],
-            sound: w[5],
+            sound: sound_from_word(w[5]),
             kind: w[6],
             kind_bit: w[7],
             new: w[8],

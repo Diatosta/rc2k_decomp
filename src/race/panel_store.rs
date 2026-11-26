@@ -16,18 +16,18 @@ pub struct ViewA {
     pub gear: u32,
     /// The place (`race::panel_players` and `race::panel_neighbours` set it, `panel_values_plain`
     /// the car's split gap 0).
-    pub place: u32,
+    pub place: Option<u32>,
     /// The stage time in tenths (the car's `stage_time` x 10).
     pub time: u32,
     /// The car's `split_gaps[2]` (`race::panel_neighbours` sets it from the car's other
     /// gap figure).
     pub split2: u32,
     /// The car behind's number (the car's split gap 4 in `panel_values_plain`).
-    pub back: u32,
+    pub back: Option<u32>,
     /// Minus the car's split gap 1.
     pub negated: u32,
     /// The car ahead's number (the car's split gap 3 in `panel_values_plain`).
-    pub front: u32,
+    pub front: Option<u32>,
     /// The map picture's two shifts and the heading (`panel_motion_plain`).
     pub motion: [u32; 3],
 }
@@ -38,7 +38,7 @@ pub struct ViewB {
     pub whole: u32,
     pub speed: u32,
     pub gear: u32,
-    pub place: u32,
+    pub place: Option<u32>,
     pub time: u32,
     pub split2: u32,
     /// Minus the car's split gap 1.
@@ -50,8 +50,8 @@ pub struct ViewB {
 /// One view's start lights (`race::countdown_lights`, `drive::countdown_beep`).
 #[derive(Clone, Copy)]
 pub struct Lights {
-    /// The lit count (-1 before the race: no extra texture).
-    pub lit: u32,
+    /// The lit count (none before the race: no extra texture).
+    pub lit: Option<u32>,
     /// The start-lights icon's width (`hud::draw_icon`).
     pub width: u32,
     /// The icon's alpha.
@@ -150,12 +150,12 @@ impl ViewA {
         whole: 0,
         speed: 0,
         gear: 0,
-        place: 0,
+        place: Some(0),
         time: 0,
         split2: 0,
-        back: 0,
+        back: Some(0),
         negated: 0,
-        front: 0,
+        front: Some(0),
         motion: [0; 3],
     };
 }
@@ -165,7 +165,7 @@ impl ViewB {
         whole: 0,
         speed: 0,
         gear: 0,
-        place: 0,
+        place: Some(0),
         time: 0,
         split2: 0,
         negated: 0,
@@ -176,7 +176,7 @@ impl ViewB {
 impl Lights {
     /// A view's start lights before the race: nothing lit, no icon.
     const FIRST: Self = Self {
-        lit: 0xFFFF_FFFF,
+        lit: None,
         width: 0,
         alpha: 0,
         drop: 0,

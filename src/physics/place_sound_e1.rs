@@ -20,7 +20,7 @@ pub fn place_sound_e1(c: &SoundInputs<'_>, car: &mut Car) -> Result<(), Refused>
         return Ok(());
     }
     let o = object(c);
-    o.borrow_mut().hit_sound = 0xE1;
+    o.borrow_mut().hit_sound = Some(0xE1);
     o.borrow_mut().hit_volume = b;
     let at = place(
         c.numbers,

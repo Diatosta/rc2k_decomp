@@ -6,13 +6,14 @@ use crate::race::owner_frame::Frame;
 use crate::race::owner_shared::RaceShared;
 use crate::race::panel_store::{Marks, Panel};
 use crate::race::tables_store::Listed;
+use rc2k_core::race::frame::panel_value;
 use smallvec::SmallVec;
 
 /// The panel's seven-byte label " CAR nn" for the neighbouring car: `car_number`'s two digits (tens
 /// and units, each + '0' as a byte), or seven spaces when `neighbour` is -1 (no car there). The
 /// label's eighth byte is kept.
-pub fn car_label(label_at: &mut [u32; 2], car_number: u32, neighbour: u32) {
-    let label = rc2k_core::race::start::car_label(car_number, neighbour == u32::MAX);
+pub fn car_label(label_at: &mut [u32; 2], car_number: u32, neighbour: Option<u32>) {
+    let label = rc2k_core::race::start::car_label(car_number, neighbour.is_none());
     let kept = label_at[1].to_le_bytes()[3];
     label_at[0] = u32::from_le_bytes([label[0], label[1], label[2], label[3]]);
     label_at[1] = u32::from_le_bytes([label[4], label[5], label[6], kept]);
@@ -65,13 +66,13 @@ pub fn panel_players(race: &Race) -> Result<(), BadInput> {
         if step == PanelPlayers::Kept {
             return Ok(());
         }
-        frame.panel.borrow_mut().view_a.place = u32::MAX;
-        frame.panel.borrow_mut().view_b.place = u32::MAX;
+        frame.panel.borrow_mut().view_a.place = None;
+        frame.panel.borrow_mut().view_b.place = None;
         if step == PanelPlayers::One {
             return Ok(());
         }
-        frame.panel.borrow_mut().view_a.back = u32::MAX;
-        frame.panel.borrow_mut().view_a.front = u32::MAX;
+        frame.panel.borrow_mut().view_a.back = None;
+        frame.panel.borrow_mut().view_a.front = None;
         // Each view block's `two_car_place`, as far as the race works it out (`shown_place`).
         let field = |n: usize| -> Result<u32, BadInput> {
             let kept = shared
@@ -81,8 +82,8 @@ pub fn panel_players(race: &Race) -> Result<(), BadInput> {
             let number = shared.view().view_number(n)?;
             Ok(shown_place(race, number, kept))
         };
-        frame.panel.borrow_mut().view_a.place = field(0)?;
-        frame.panel.borrow_mut().view_b.place = field(1)?;
+        frame.panel.borrow_mut().view_a.place = panel_value(field(0)?);
+        frame.panel.borrow_mut().view_b.place = panel_value(field(1)?);
     }
     Ok(())
 }
@@ -271,8 +272,8 @@ pub(super) fn panel_half(race: &Race, car: usize, first: bool) -> Result<(), Bad
     put(5, car.split_gaps[2].get());
     if first {
         let mut panel = race.frame.panel.borrow_mut();
-        panel.view_a.front = car.split_gaps[3].get();
-        panel.view_a.back = car.split_gaps[4].get();
+        panel.view_a.front = panel_value(car.split_gaps[3].get());
+        panel.view_a.back = panel_value(car.split_gaps[4].get());
         panel.split_6 = car.split_gaps[6].get();
     }
     Ok(())
@@ -281,25 +282,25 @@ pub(super) fn panel_half(race: &Race, car: usize, first: bool) -> Result<(), Bad
 /// Sets the `k`th of a view's seven shown values (the two views' records have the same fields in
 /// two types): whole, speed, gear, place, time, split 2, negated gap.
 fn put_shown(panel: &mut Panel, first: bool, k: usize, value: u32) {
-    macro_rules! shown_fields {
+    macro_rules! put_field {
         ($v:expr) => {
-            [
-                &mut $v.whole,
-                &mut $v.speed,
-                &mut $v.gear,
-                &mut $v.place,
-                &mut $v.time,
-                &mut $v.split2,
-                &mut $v.negated,
-            ]
+            match k {
+                0 => $v.whole = value,
+                1 => $v.speed = value,
+                2 => $v.gear = value,
+                3 => $v.place = panel_value(value),
+                4 => $v.time = value,
+                5 => $v.split2 = value,
+                6 => $v.negated = value,
+                _ => unreachable!("a shown value past the seven"),
+            }
         };
     }
-    let fields = if first {
-        shown_fields!(panel.view_a)
+    if first {
+        put_field!(panel.view_a);
     } else {
-        shown_fields!(panel.view_b)
-    };
-    *fields[k] = value;
+        put_field!(panel.view_b);
+    }
 }
 
 /// A network race's cars' distances shown, for the stage bar's markers of the other cars (the
@@ -460,7 +461,7 @@ pub fn panel_values_plain(race: &Race) -> Result<(), BadInput> {
                 let place = shown_place(race, car, race.frame.cars.car(car)?.two_car_place.get());
                 let mut panel = race.frame.panel.borrow_mut();
                 panel.parts[n] = panel.view_a;
-                panel.parts[n].place = place;
+                panel.parts[n].place = panel_value(place);
                 panel.part_cars[n] = car as u32;
             }
         }
@@ -583,7 +584,7 @@ pub fn panel_neighbours(race: &Race) -> Result<(), Refused> {
     };
     let behind = block_of(on(Listed::ComputerEaseSpeed, place.wrapping_add(1))?)?;
     let ahead = block_of(on(Listed::ComputerEaseSpeed, place)?)?;
-    frame.panel.borrow_mut().view_a.place = place;
+    frame.panel.borrow_mut().view_a.place = panel_value(place);
     frame.panel.borrow_mut().view_a.time = a.time_left.get().wrapping_mul(10);
     use rc2k_core::race::frame::neighbour_number;
     let number = behind.car_kind.get();
