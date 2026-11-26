@@ -89,13 +89,9 @@ pub fn update_mud_texture(
         }
         let throws = race.shared.vars().mud_throws as i32;
         if throws > 0 {
-            let mut done = 0u32;
-            loop {
+            // Nothing in the loop changes the count.
+            for _ in 0..throws as u32 {
                 throw_mud_texel(race, scene, gfx, system)?;
-                done = done.wrapping_add(1);
-                if done == race.shared.vars().mud_throws {
-                    break;
-                }
             }
         }
     }
@@ -110,16 +106,12 @@ pub fn update_mud_texture(
         }
         let splashes = race.shared.vars().mud_splashes as i32;
         if splashes > 0 {
-            let mut done = 0u32;
-            loop {
+            // Nothing in the loop changes the count.
+            for _ in 0..splashes as u32 {
                 if race.shared.vars().mud_splash_counts[k] >= LAST_SPLASHED {
                     break;
                 }
                 splash_mud(&race.shared, &race.course.stage.mud, scene, gfx, system)?;
-                done = done.wrapping_add(1);
-                if done == race.shared.vars().mud_splashes {
-                    break;
-                }
             }
         }
     }

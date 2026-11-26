@@ -189,10 +189,8 @@ pub(super) fn ready_car_parts(
     check_part_cars(count, |n| {
         u32::from(race.shared.work().has_car_block(n as usize))
     })?;
-    // With no cars the loop still looks at car 0.
-    let mut c = 0u32;
-    loop {
-        let car = c as usize;
+    // `check_part_cars` made sure there is at least one car.
+    for car in 0..count as usize {
         // Refused when the car has no block.
         race.shared.race_car(car)?;
         let block_number = race.shared.work().block_number(car)?;
@@ -210,10 +208,6 @@ pub(super) fn ready_car_parts(
             part.body_matrix = body_turn;
             part.place_matrix = work.placed_matrix;
             part.whole_matrix = whole;
-        }
-        c += 1;
-        if c == count {
-            break;
         }
     }
     Ok(())

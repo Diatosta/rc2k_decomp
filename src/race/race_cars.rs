@@ -448,8 +448,8 @@ pub fn set_car_times(race: &Race, scene: &crate::scene::owner::Scene) -> Result<
             let mut tables = race.physics.split_tables_mut();
             tables.stage_numbers[0] = tables.stage_numbers[0].wrapping_add(extra as u32);
         }
-        let mut k = 0u32;
-        loop {
+        // The guard above keeps the count within 1 ..= MOST_NUMBERS for a timed stage.
+        for k in 0..count {
             let was = race.physics.split_tables().stage_numbers[k as usize];
             text(w(5), false);
             number(k, false);
@@ -459,10 +459,6 @@ pub fn set_car_times(race: &Race, scene: &crate::scene::owner::Scene) -> Result<
             race.physics.split_tables_mut().stage_numbers[k as usize] = n as u32;
             text(w(7), false);
             number(n as u32, true);
-            k += 1;
-            if k == count {
-                break;
-            }
         }
     }
     Ok(())
