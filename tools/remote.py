@@ -323,7 +323,9 @@ def start(software, fresh, profile=False, game_args=()):
             'kill -STOP $(cat /tmp/rc2k_paused) 2>/dev/null; pkill dmenu.bin; sleep 1; '
             # Knulli's sound server (PipeWire) is found through this; the stock OS has none
             '[ -S /var/run/pipewire-0 ] && export XDG_RUNTIME_DIR=/var/run; '
-            f'RC2K_REMOTE={FOLDER} {renderer} nohup ./rc2k_remote {" ".join(shlex.quote(a) for a in game_args)} > rc2k.out 2>&1 < /dev/null & echo started')
+            # silent, as on the PC, unless RC2K_REMOTE_LOUD=1 (a test about sound)
+            + ('' if os.environ.get('RC2K_REMOTE_LOUD') == '1' else 'SDL_AUDIODRIVER=dummy ')
+            + f'RC2K_REMOTE={FOLDER} {renderer} nohup ./rc2k_remote {" ".join(shlex.quote(a) for a in game_args)} > rc2k.out 2>&1 < /dev/null & echo started')
     else:
         shutil.rmtree(FOLDER, ignore_errors=True)
         os.makedirs(FOLDER)
