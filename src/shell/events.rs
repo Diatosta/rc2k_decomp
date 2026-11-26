@@ -200,7 +200,7 @@ pub fn pump(o: crate::owners::Owners<'static>) {
         // Player 1's controls changed hands (a controller used, a finger down in a race, a
         // controller gone): the game's device for the car follows.
         if crate::platform::touch::take_source_change() {
-            crate::input::device_ids::source_changed(o.menus, input, o.race, driving(o.race));
+            crate::input::device_ids::source_changed(o.data, input, o.race, driving(o.race));
         }
         crate::platform::touch::update(touch_controls_live(o.race), now);
     }

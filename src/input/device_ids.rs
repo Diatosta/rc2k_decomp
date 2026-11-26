@@ -125,12 +125,12 @@ pub fn keep(input: &Input, ids: [Option<DeviceId>; 4]) {
 /// again, the old device given back), so no pedal stays held.
 #[cfg(phone)]
 pub fn source_changed(
-    menus: &Menus,
+    data: &crate::game_data::owner::GameData,
     input: &Input,
     race: &crate::race::owner::Race,
     in_race: bool,
 ) {
-    give_chosen(menus, input);
+    give_chosen(input, data);
     if !in_race || input.devices.race_players.get() > 1 {
         return;
     }
