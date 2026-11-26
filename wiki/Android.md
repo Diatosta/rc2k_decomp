@@ -42,8 +42,11 @@ two ways in.
 `savedata` if you have them; the folder may be one level inside the zip) and copy it to the
 device. Started with no game data, the app shows a page with two buttons; tap "Pick a zip
 file" and choose the zip in Android's file picker. The app copies it into its storage, unpacks
-it there and goes on into the game. (Folders cannot be picked on Android, and the page says
-so.) A zip larger than 4 GB, or an encrypted one, is not read. If it fails, the second way is the one to fall
+it there and goes on into the game. The game is found by `files/d/gfx/jade.bun`, at the zip's
+top or in a folder just inside it; the CD's or the download's layout works as well as an
+installed game's. The folders for the saves and the settings (`savedata` and its folders,
+`var`) are made when the game's folder has none. (Folders cannot be picked on Android, and the
+page says so.) A zip larger than 4 GB, or an encrypted one, is not read. If it fails, the second way is the one to fall
 back on.
 
 **From a computer, with `adb`.** This is the way the project's automated tests use. It needs a package

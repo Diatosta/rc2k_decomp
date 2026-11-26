@@ -136,6 +136,32 @@ pub fn visits(entries: &[Entry]) -> Vec<Visit> {
     all
 }
 
+/// The folders an installation makes for the saves and the settings (those an uninstall keeps
+/// when asked), in the order made, with `\`: where the game is played without the installer,
+/// these are made for it.
+pub fn player_folders() -> Vec<Vec<u8>> {
+    let kept: Vec<Vec<u8>> = visits(UNINSTALL_SAVES)
+        .into_iter()
+        .filter_map(|visit| match visit {
+            Visit::Folder(path) => Some(path),
+            _ => None,
+        })
+        .collect();
+    visits(INSTALL)
+        .into_iter()
+        .filter_map(|visit| match visit {
+            Visit::Folder(path)
+                if kept.iter().any(|top| {
+                    path == *top || (path.starts_with(top) && path.get(top.len()) == Some(&b'\\'))
+                }) =>
+            {
+                Some(path)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 /// The folders' table's room and the fatal error past it.
 pub const FOLDERS_ROOM: u32 = 0x10000;
 pub const FOLDERS_FULL: u32 = 0x80AF_2205;
@@ -216,6 +242,25 @@ mod tests {
             ]
         );
         assert_eq!(all.len(), 3 + 1 + 4 + 4 + 7 + 5 + 5 + 2);
+    }
+
+    #[test]
+    fn the_player_folders_are_the_saves_and_settings_folders_an_install_makes() {
+        let folders: Vec<String> = player_folders()
+            .iter()
+            .map(|p| String::from_utf8_lossy(p).into_owned())
+            .collect();
+        assert_eq!(
+            folders,
+            [
+                "savedata",
+                "savedata\\carsetup",
+                "savedata\\replay",
+                "savedata\\savegame",
+                "savedata\\snapshot",
+                "var",
+            ]
+        );
     }
 
     #[test]

@@ -162,6 +162,23 @@ fn game_folder(picked: &Path) -> Result<(PathBuf, Kind), String> {
         })
 }
 
+/// Android plays the download / CD layout where it is, without the installer: the folders the
+/// installer makes for the saves and the settings are made in the game's folder (the current
+/// one) where they are not there yet, whatever the case of their names.
+fn make_player_folders() -> Result<(), String> {
+    if !cfg!(target_os = "android") {
+        return Ok(());
+    }
+    for folder in rc2k_core::install::script::player_folders() {
+        let at = crate::files::shared_host_path(&folder);
+        if !at.is_dir() {
+            std::fs::create_dir(&at)
+                .map_err(|e| format!("{}: the folder cannot be made: {e}", at.display()))?;
+        }
+    }
+    Ok(())
+}
+
 /// What the picker gave as a path: Android's picker names a `content://` address, copied to a
 /// file beside the game's folder first (and the folders it cannot name are refused).
 fn local_copy(picked: &str) -> Result<String, String> {
@@ -186,16 +203,33 @@ pub(super) fn find_game_data(given: Option<&str>) {
     if crate::files::redirect::active() {
         return;
     }
-    if !crate::platform::caps::FOLDERS || kind_of(Path::new(".")) != Kind::Nothing {
+    if !crate::platform::caps::FOLDERS {
         return;
+    }
+    let mut message = String::new();
+    if kind_of(Path::new(".")) != Kind::Nothing {
+        match make_player_folders() {
+            Ok(()) => return,
+            Err(why) => {
+                eprintln!("rc2k: {why}");
+                message = why;
+            }
+        }
     }
     // The app's folder held a zip of the game's folder: the game is the folder just inside.
     #[cfg(target_os = "android")]
-    if let Ok((folder, _)) = game_folder(Path::new("."))
+    if message.is_empty()
+        && let Ok((folder, _)) = game_folder(Path::new("."))
         && std::env::set_current_dir(&folder).is_ok()
     {
         eprintln!("rc2k: the game's data is in {}", folder.display());
-        return;
+        match make_player_folders() {
+            Ok(()) => return,
+            Err(why) => {
+                eprintln!("rc2k: {why}");
+                message = why;
+            }
+        }
     }
     let mut wish = given.map(str::to_string);
     #[cfg(target_os = "ios")]
@@ -204,7 +238,6 @@ pub(super) fn find_game_data(given: Option<&str>) {
     if wish.is_none() {
         wish = Some(ios_wish());
     }
-    let mut message = String::new();
     loop {
         let picked = match wish.take() {
             Some(p) => p,
@@ -240,7 +273,14 @@ pub(super) fn find_game_data(given: Option<&str>) {
                     }
                 );
                 if entered.is_ok() {
-                    return;
+                    match make_player_folders() {
+                        Ok(()) => return,
+                        Err(why) => {
+                            eprintln!("rc2k: {why}");
+                            message = why;
+                            continue;
+                        }
+                    }
                 }
                 message = format!("{} cannot be entered", folder.display());
             }
