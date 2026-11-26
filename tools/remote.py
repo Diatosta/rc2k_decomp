@@ -312,7 +312,10 @@ def start(software, fresh, profile=False, game_args=()):
     if HOST:
         # the player's var and savedata kept whole before the run (copied aside, then renamed in
         # one step), so a failed copy never passes for a kept one
-        ssh(f'rm -rf {FOLDER}; mkdir -p {FOLDER}; cd {DEVICE_GAME} || exit 1; '
+        # a copy already running keeps the single-copy lock: a second would end at once and the
+        # first (with its own switches, or none) would go on being driven
+        begun = ssh('if pgrep -x rc2k_remote >/dev/null; then echo "a copy is running: stop it first"; exit 1; fi; '
+            f'rm -rf {FOLDER}; mkdir -p {FOLDER}; cd {DEVICE_GAME} || exit 1; '
             'if [ ! -d .remote_kept ]; then rm -rf .remote_kept.new; mkdir .remote_kept.new && '
             'cp -r var savedata .remote_kept.new/ && mv .remote_kept.new .remote_kept || '
             '{ echo "could not keep var and savedata: not started"; exit 1; }; fi; '
@@ -326,6 +329,8 @@ def start(software, fresh, profile=False, game_args=()):
             # silent, as on the PC, unless RC2K_REMOTE_LOUD=1 (a test about sound)
             + ('' if os.environ.get('RC2K_REMOTE_LOUD') == '1' else 'SDL_AUDIODRIVER=dummy ')
             + f'RC2K_REMOTE={FOLDER} {renderer} nohup ./rc2k_remote {" ".join(shlex.quote(a) for a in game_args)} > rc2k.out 2>&1 < /dev/null & echo started')
+        if begun.returncode != 0:
+            sys.exit(f'not started: {begun.stdout.decode(errors="replace").strip()}')
     else:
         shutil.rmtree(FOLDER, ignore_errors=True)
         os.makedirs(FOLDER)

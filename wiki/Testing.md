@@ -109,7 +109,8 @@ over SSH. The script holds no address or key of its own: it reads `RC2K_REMOTE_H
 ([Building from source](Building-from-source)), and stops with a message when one is
 missing. There the game's real folder is used, so the script sets `var` and `savedata` aside
 at start and puts them back at stop. The game runs silent there too (unless
-`RC2K_REMOTE_LOUD=1`).
+`RC2K_REMOTE_LOUD=1`). `start` refuses while a copy is already running there (stop it first:
+a second copy would end at once on the single-copy lock, and the first would go on being driven).
 
 `tools/remote_to_race.sh [rally] [stage]` starts the remote build straight into a stage (both
 numbers counted from 0, in the stage screen's order) and returns once the race is running.
