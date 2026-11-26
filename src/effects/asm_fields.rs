@@ -6,7 +6,7 @@
 
 use crate::memory::PlainList;
 use crate::memory::plain_buffer::PlainBuffer;
-use crate::memory::session::{Cell32, PlainByte, PlainFlag, PlainFloat, PlainInt, PlainWord};
+use crate::memory::session::{Cell32, PlainFloat};
 use std::cell::Cell;
 
 /// A value held as bytes: a cell, an array of them, or a record listed with `plain_fields!`.
@@ -50,21 +50,9 @@ macro_rules! leaf_of_dword {
         }
     )*};
 }
-leaf_of_dword!(Cell<u32>, PlainFloat, PlainInt);
+leaf_of_dword!(Cell<u32>, PlainFloat);
 
-impl Leaf for PlainFlag {
-    fn byte_len(&self) -> usize {
-        4
-    }
-    fn dump(&self, out: &mut Vec<u8>) {
-        out.extend_from_slice(&self.cell().get().to_le_bytes());
-    }
-    fn load(&self, from: &mut &[u8]) {
-        self.cell().set(u32::from_le_bytes(take::<4>(from)));
-    }
-}
-
-impl Leaf for PlainWord {
+impl Leaf for Cell<u16> {
     fn byte_len(&self) -> usize {
         2
     }
@@ -76,7 +64,7 @@ impl Leaf for PlainWord {
     }
 }
 
-impl Leaf for PlainByte {
+impl Leaf for Cell<u8> {
     fn byte_len(&self) -> usize {
         1
     }

@@ -5,7 +5,6 @@
 
 use crate::errors::BadInput;
 use crate::memory::plain_buffer::PlainBuffer;
-use crate::memory::session::PlainByte;
 use std::cell::Cell;
 
 /// A polygon work entry (0x44 bytes).
@@ -28,9 +27,9 @@ pub struct PolygonEntry {
     /// corner's; 0 for skidmarks and tinted quads). A reading.
     pub lamp_light: Cell<u32>,
     /// The fog byte.
-    pub fog: PlainByte,
+    pub fog: Cell<u8>,
     /// The amount (alpha) byte.
-    pub amount: PlainByte,
+    pub amount: Cell<u8>,
     /// The two top bytes of the dword holding `fog` and `amount`; copied along with the
     /// entry, never given a meaning (padding).
     pub pad_22: PlainBuffer<2>,
@@ -50,8 +49,8 @@ impl PolygonEntry {
             v2: Cell::new(0),
             light: Cell::new(0),
             lamp_light: Cell::new(0),
-            fog: PlainByte::new(0),
-            amount: PlainByte::new(0),
+            fog: Cell::new(0),
+            amount: Cell::new(0),
             pad_22: PlainBuffer::new([0; 2]),
             work: PlainBuffer::new([0; 32]),
         }

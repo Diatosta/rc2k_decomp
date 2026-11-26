@@ -643,7 +643,7 @@ mod tests {
         #[repr(C)]
         struct Fresh {
             mode: std::cell::Cell<u32>,
-            on: crate::memory::session::PlainFlag,
+            on: std::cell::Cell<u32>,
             change: crate::memory::session::PlainFloat,
         }
         let fresh = || -> Fresh { crate::memory::cells::zeroed_cells() };

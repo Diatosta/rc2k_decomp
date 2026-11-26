@@ -4,7 +4,7 @@
 
 use crate::errors::BadInput;
 use crate::memory::plain_buffer::PlainBuffer;
-use crate::memory::session::{Bytes, PlainBytes};
+use crate::memory::session::Bytes;
 
 /// A run of bytes read and written in place.
 pub trait Run {
@@ -22,18 +22,6 @@ impl<const N: usize> Run for Bytes<N> {
     }
     fn set(&self, n: usize, v: u8) {
         Bytes::set(self, n, v);
-    }
-}
-
-impl<const N: usize> Run for PlainBytes<N> {
-    fn len(&self) -> usize {
-        N
-    }
-    fn get(&self, n: usize) -> u8 {
-        PlainBytes::get(self, n)
-    }
-    fn set(&self, n: usize, v: u8) {
-        PlainBytes::set(self, n, v);
     }
 }
 
@@ -72,12 +60,6 @@ pub enum BytePlace {
 
 impl<const N: usize> From<&'static Bytes<N>> for BytePlace {
     fn from(b: &'static Bytes<N>) -> Self {
-        BytePlace::In(b, 0)
-    }
-}
-
-impl<const N: usize> From<&'static PlainBytes<N>> for BytePlace {
-    fn from(b: &'static PlainBytes<N>) -> Self {
         BytePlace::In(b, 0)
     }
 }

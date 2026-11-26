@@ -174,19 +174,6 @@ impl<R: Run, const N: usize> Run for [R; N] {
     }
 }
 
-/// The whole dwords of a buffer (a gap between a record's fields).
-impl<const N: usize> Run for PlainBytes<N> {
-    fn count(&self) -> usize {
-        N / 4
-    }
-    fn bits(&self, i: usize) -> u32 {
-        self.get_u32(4 * i)
-    }
-    fn set_bits(&self, i: usize, v: u32) {
-        self.set_u32(4 * i, v);
-    }
-}
-
 /// The whole dwords of an atomic buffer (a record's filler).
 impl<const N: usize> Run for Bytes<N> {
     fn count(&self) -> usize {
@@ -622,55 +609,6 @@ impl PlainFloat {
     }
 }
 
-/// A `Flag` only the game's thread reaches: 0 or 1 in four bytes.
-#[repr(transparent)]
-pub struct PlainFlag(Cell<u32>);
-
-impl PlainFlag {
-    pub const fn new(value: bool) -> Self {
-        Self(Cell::new(value as u32))
-    }
-
-    pub fn is_set(&self) -> bool {
-        self.0.get() != 0
-    }
-
-    pub fn set(&self, value: bool) {
-        plain_written(&self.0);
-        self.0.set(value as u32);
-    }
-
-    /// The cell itself (the cells' copies of a run).
-    pub(crate) fn cell(&self) -> &Cell<u32> {
-        &self.0
-    }
-}
-
-/// A signed 32-bit value only the game's thread reaches: the same four bytes as a dword,
-/// read and written as `i32`.
-#[repr(transparent)]
-pub struct PlainInt(Cell<u32>);
-
-impl PlainInt {
-    pub const fn new(value: i32) -> Self {
-        Self(Cell::new(value as u32))
-    }
-
-    pub fn get(&self) -> i32 {
-        self.0.get() as i32
-    }
-
-    pub fn set(&self, value: i32) {
-        plain_written(&self.0);
-        self.0.set(value as u32);
-    }
-
-    /// The cell itself (the cells' copies of a run).
-    pub(crate) fn cell(&self) -> &Cell<u32> {
-        &self.0
-    }
-}
-
 /// A plain dword cell as a game variable's cell (what the Rust codes' `Cells` take).
 impl Cell32 for Cell<u32> {
     fn bits(&self) -> u32 {
@@ -690,16 +628,6 @@ impl Cell32 for Int {
     }
 }
 
-impl Cell32 for PlainInt {
-    fn bits(&self) -> u32 {
-        self.0.get()
-    }
-    fn set_bits(&self, bits: u32) {
-        plain_written(&self.0);
-        self.0.set(bits);
-    }
-}
-
 impl Cell32 for PlainFloat {
     fn bits(&self) -> u32 {
         self.0.get()
@@ -708,180 +636,6 @@ impl Cell32 for PlainFloat {
         plain_written(&self.0);
         self.0.set(bits);
     }
-}
-
-/// A `Word` only the game's thread reaches: the same two bytes and methods, no atomic.
-#[repr(transparent)]
-pub struct PlainWord(Cell<u16>);
-
-impl PlainWord {
-    pub const fn new(value: u16) -> Self {
-        Self(Cell::new(value))
-    }
-
-    pub fn get(&self) -> u16 {
-        self.0.get()
-    }
-
-    pub fn set(&self, value: u16) {
-        plain_written(&self.0);
-        self.0.set(value);
-    }
-
-    /// The cell itself (the cells' copies of a run).
-    pub(crate) fn cell(&self) -> &Cell<u16> {
-        &self.0
-    }
-}
-
-/// A `Byte` only the game's thread reaches.
-#[repr(transparent)]
-pub struct PlainByte(Cell<u8>);
-
-impl PlainByte {
-    pub const fn new(value: u8) -> Self {
-        Self(Cell::new(value))
-    }
-
-    pub fn get(&self) -> u8 {
-        self.0.get()
-    }
-
-    pub fn set(&self, value: u8) {
-        plain_written(&self.0);
-        self.0.set(value);
-    }
-
-    /// The cell itself (the cells' copies of a run).
-    pub(crate) fn cell(&self) -> &Cell<u8> {
-        &self.0
-    }
-}
-
-/// A buffer of the game's bytes only the game's thread reaches: the same methods as `Bytes`,
-/// each byte a plain cell.
-#[repr(transparent)]
-pub struct PlainBytes<const N: usize>([Cell<u8>; N]);
-
-impl<const N: usize> PlainBytes<N> {
-    pub const fn new(value: [u8; N]) -> Self {
-        Self(plain_bytes(value))
-    }
-
-    pub fn as_ptr(&self) -> *mut u8 {
-        self.0.as_ptr().cast::<u8>().cast_mut()
-    }
-
-    /// Its cells (the cells' copies, `cells::CellRef`).
-    #[cfg_attr(
-        not(test),
-        allow(
-            dead_code,
-            reason = "only the old cell machinery reads it (`memory::cells`)"
-        )
-    )]
-    pub(crate) fn cells(&self) -> &[Cell<u8>] {
-        &self.0
-    }
-
-    pub fn get(&self, index: usize) -> u8 {
-        self.0[index].get()
-    }
-
-    pub fn set(&self, index: usize, value: u8) {
-        plain_written(&self.0[index]);
-        self.0[index].set(value);
-    }
-
-    /// The little-endian dword at byte `offset` (any alignment, as the game's records are read).
-    pub fn get_u32(&self, offset: usize) -> u32 {
-        u32::from_le_bytes(std::array::from_fn(|i| self.get(offset + i)))
-    }
-
-    pub fn set_u32(&self, offset: usize, value: u32) {
-        for (i, b) in value.to_le_bytes().into_iter().enumerate() {
-            self.set(offset + i, b);
-        }
-    }
-
-    /// All of it.
-    pub fn read(&self) -> [u8; N] {
-        std::array::from_fn(|i| self.get(i))
-    }
-
-    /// The bytes up to the first NUL (or all of them): a text kept in the buffer.
-    pub fn text(&self) -> Vec<u8> {
-        let all = self.read();
-        let n = all.iter().position(|&c| c == 0).unwrap_or(N);
-        all[..n].to_vec()
-    }
-
-    pub fn write(&self, value: &[u8; N]) {
-        for (i, &b) in value.iter().enumerate() {
-            self.set(i, b);
-        }
-    }
-
-    /// `len` bytes from `offset` (`what` names them in a refusal past the end).
-    pub fn read_at(
-        &self,
-        offset: usize,
-        len: usize,
-        what: &str,
-    ) -> Result<Vec<u8>, crate::errors::BadInput> {
-        self.range(offset, len, what)?;
-        Ok((offset..offset + len).map(|i| self.get(i)).collect())
-    }
-
-    /// The byte at `offset`, as `read_at(offset, 1, what)` gives it, without the allocation.
-    pub fn byte_at(&self, offset: usize, what: &str) -> Result<u8, crate::errors::BadInput> {
-        self.range(offset, 1, what)?;
-        Ok(self.get(offset))
-    }
-
-    /// `data` written from `offset`.
-    pub fn write_at(
-        &self,
-        offset: usize,
-        data: &[u8],
-        what: &str,
-    ) -> Result<(), crate::errors::BadInput> {
-        self.range(offset, data.len(), what)?;
-        for (i, &b) in data.iter().enumerate() {
-            self.set(offset + i, b);
-        }
-        Ok(())
-    }
-
-    fn range(&self, offset: usize, len: usize, what: &str) -> Result<(), crate::errors::BadInput> {
-        match offset.checked_add(len) {
-            Some(end) if end <= N => Ok(()),
-            _ => {
-                crate::memory::host_hooks::log(&format!(
-                    "session: {what}: {len} bytes at {offset:#x} of a {N:#x}-byte buffer"
-                ));
-                Err(crate::errors::BadInput("past the end of a buffer"))
-            }
-        }
-    }
-}
-
-/// `value`'s bytes as cells (a `const` initialiser of `PlainBytes`), in one
-/// move: a loop over a table of the game's data is too slow for the compiler's evaluator.
-const fn plain_bytes<const N: usize>(value: [u8; N]) -> [Cell<u8>; N] {
-    use std::mem::ManuallyDrop;
-    union Both<const N: usize> {
-        plain: ManuallyDrop<[u8; N]>,
-        cells: ManuallyDrop<[Cell<u8>; N]>,
-    }
-    // SAFETY: `Cell<u8>` has `u8`'s size, alignment and bit validity, so the arrays are the
-    // same bytes; the value is moved, not shared.
-    ManuallyDrop::into_inner(unsafe {
-        Both {
-            plain: ManuallyDrop::new(value),
-        }
-        .cells
-    })
 }
 
 /// A dword cell read and written as a number, whether shared (`Dword`) or the game thread's
@@ -1694,53 +1448,6 @@ impl<const N: usize> ByteBuffer for Bytes<N> {
     }
 }
 
-impl<const N: usize> ByteBuffer for PlainBytes<N> {
-    fn read_vec(&self) -> Vec<u8> {
-        self.read().to_vec()
-    }
-    fn get_byte(&self, index: usize) -> u8 {
-        self.get(index)
-    }
-    fn get_u32_at(&self, offset: usize) -> u32 {
-        self.get_u32(offset)
-    }
-    fn read_bytes_at(
-        &self,
-        offset: usize,
-        len: usize,
-        what: &str,
-    ) -> Result<Vec<u8>, crate::errors::BadInput> {
-        self.read_at(offset, len, what)
-    }
-    fn write_bytes_at(
-        &self,
-        offset: usize,
-        data: &[u8],
-        what: &str,
-    ) -> Result<(), crate::errors::BadInput> {
-        self.write_at(offset, data, what)
-    }
-}
-
-impl<const N: usize> TextPlace for PlainBytes<N> {
-    fn text(&self, _what: &str) -> Result<Vec<u8>, crate::errors::BadInput> {
-        let all = self.read();
-        match all.iter().position(|&c| c == 0) {
-            Some(n) => Ok(all[..n].to_vec()),
-            None => Err(crate::errors::BadInput("a text with no end in its buffer")),
-        }
-    }
-
-    fn write_text_at(
-        &self,
-        at: usize,
-        bytes: &[u8],
-        what: &str,
-    ) -> Result<(), crate::errors::BadInput> {
-        self.write_at(at, bytes, what)
-    }
-}
-
 /// A text in a buffer of bytes that begins `from` bytes in (a path among several in one
 /// buffer): read up to its NUL inside the buffer, written to inside it.
 pub struct TextFrom<'a, B: ByteBuffer> {
@@ -1751,13 +1458,6 @@ pub struct TextFrom<'a, B: ByteBuffer> {
 impl<'a, B: ByteBuffer> TextFrom<'a, B> {
     pub(crate) fn new(buffer: &'a B, from: usize) -> Self {
         TextFrom { buffer, from }
-    }
-}
-
-impl<const N: usize> PlainBytes<N> {
-    /// The text that begins `from` bytes in.
-    pub fn text_from(&self, from: usize) -> TextFrom<'_, Self> {
-        TextFrom { buffer: self, from }
     }
 }
 

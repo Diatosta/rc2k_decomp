@@ -10,7 +10,7 @@
 use crate::errors::{BadInput, Refused};
 use crate::math::cell_x87::CellX87;
 use crate::memory::plain_floats::FloatRow;
-use crate::memory::session::{PlainByte, PlainFloat};
+use crate::memory::session::PlainFloat;
 use crate::physics::car_store::Car;
 use crate::physics::ground_query::{GroundEnv, GroundSearch};
 use crate::race::owner_course::CourseReads;
@@ -357,7 +357,7 @@ fn crossing_block(
     };
     poly.clip.borrow_mut().work[10] = float(&ea.u2, &eb.u2).to_bits();
     poly.clip.borrow_mut().work[11] = float(&ea.v2, &eb.v2).to_bits();
-    let byte = |a: &PlainByte, b: &PlainByte| {
+    let byte = |a: &Cell<u8>, b: &Cell<u8>| {
         let (a, b) = (int(a.get().into()), int(b.get().into()));
         to_int(a + (b - a) * share) as u32
     };

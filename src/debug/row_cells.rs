@@ -45,12 +45,6 @@ impl Raw for std::cell::Cell<u32> {
     }
 }
 
-impl Raw for crate::memory::session::PlainInt {
-    fn raw(&self) -> u32 {
-        self.get() as u32
-    }
-}
-
 impl Raw for PlainFloat {
     fn raw(&self) -> u32 {
         self.bits()
