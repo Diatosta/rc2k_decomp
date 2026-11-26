@@ -63,7 +63,7 @@ pub(super) fn write_setup_slot(
             player.get(),
         );
         file.write_at(0, &bytes, "the setup file")?;
-        let template = service.template.read();
+        let template = service.template;
         let path = numbered_path_bytes(&template[..template.len() - 1], slot)?;
         Ok(write_file_from(&path[..], &file.read()[..SETUP_FILE_LEN])?.ok)
     }

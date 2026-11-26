@@ -11,7 +11,6 @@ use crate::errors::{BadInput, Refused};
 use crate::files::numbered_path::numbered_path_bytes;
 use crate::files::read_file::read_file_into;
 use crate::memory::plain_buffer::PlainBuffer;
-use crate::memory::session::PlainBytes;
 use crate::service::owner::Service;
 
 pub(super) const SETUP_FILE_LEN: usize = 0x48;
@@ -40,8 +39,8 @@ impl SetUps {
 }
 
 /// The set-up file's name, the number's two digits last.
-pub const fn template() -> PlainBytes<27> {
-    PlainBytes::new(*b"savedata\\carsetup\\carset00\0")
+pub const fn template() -> [u8; 27] {
+    *b"savedata\\carsetup\\carset00\0"
 }
 
 pub fn slot_name(service: &'static Service, slot: u32) -> crate::memory::place::BytePlace {
@@ -54,7 +53,7 @@ pub fn read_setup_slot(service: &Service, slot: u32) -> Result<bool, Refused> {
         return Err(BadInput("slot past the name table").into());
     }
     {
-        let template = service.template.read();
+        let template = service.template;
         let path = numbered_path_bytes(&template[..template.len() - 1], slot)?;
         let file = &service.set_ups.file;
         let mut bytes = file.read();

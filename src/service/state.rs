@@ -1,7 +1,7 @@
 //! Game variables the service area's functions share.
 
 use crate::errors::BadInput;
-use crate::memory::session::{PlainDword, read_all, write_all};
+use crate::memory::session::{read_all, write_all};
 use crate::menu::owner::Menus;
 use crate::menu::owner::Screens;
 use crate::service::owner::Service;
@@ -93,7 +93,7 @@ pub fn time_of(service: &Service, item: usize) -> Option<i32> {
 }
 
 /// An item's repair time cell, by its handle in `Service::repair_time_handles` (None: none).
-fn repair_time_at(service: &Service, key: u32) -> Result<Option<&PlainDword>, BadInput> {
+fn repair_time_at(service: &Service, key: u32) -> Result<Option<&std::cell::Cell<u32>>, BadInput> {
     match key {
         0 => Ok(None),
         _ => service
@@ -118,7 +118,7 @@ pub(super) fn leave_edit_mode(screens: &Screens) {
 
 /// True if menu item `item` has a repair time (a non-null pointer in the table).
 pub(super) fn has_repair_time(service: &Service, item: u32) -> bool {
-    item < ITEM_COUNT && service.repair_time_handles[item as usize].is_set()
+    item < ITEM_COUNT && service.repair_time_handles[item as usize].get() != 0
 }
 
 /// True if the second flag table has its end mark where it belongs.

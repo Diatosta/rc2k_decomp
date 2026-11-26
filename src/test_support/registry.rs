@@ -664,7 +664,7 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
         ),
         listed!(
             "owners.menus.service.template",
-            on_game(&o.menus.service.template),
+            on_plain_fixed(&o.menus.service.template),
         ),
         listed!(
             "owners.race.replay.snapshot",

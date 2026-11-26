@@ -120,7 +120,7 @@ pub fn commit(o: Owners<'static>, plan: Plan) -> Result<(), Refused> {
     }
     let time = now_packed();
     if let Some(setups) = &plan.state.setups {
-        let template = o.menus.service.template.read();
+        let template = o.menus.service.template;
         for s in setups {
             let path = numbered_path_bytes(&template[..template.len() - 1], u32::from(s.slot))?;
             let file = kept::setup_file(time, &s.name, s.values);

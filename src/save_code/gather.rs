@@ -49,7 +49,7 @@ fn now() -> u32 {
 
 /// The car set-ups the files hold, by slot.
 pub fn setups(o: Owners<'static>) -> Result<Vec<Setup>, Refused> {
-    let template = o.menus.service.template.read();
+    let template = o.menus.service.template;
     let mut out = Vec::new();
     for slot in 0..SLOTS as u32 {
         let path = numbered_path_bytes(&template[..template.len() - 1], slot)?;
