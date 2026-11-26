@@ -5,7 +5,6 @@
 //! data. The drawing itself (`scene::workers`) sets them.
 
 use std::cell::Cell;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex};
 
 /// The most drawing threads, the game's own one with them.
@@ -34,13 +33,17 @@ pub fn set_index(n: usize) {
     INDEX.set(n);
 }
 
-/// Whether a drawing scope is open (`DrawScope`): the parts are being drawn.
-static IN_SCOPE: AtomicBool = AtomicBool::new(false);
+thread_local! {
+    /// Whether a drawing scope is open (`DrawScope`): the parts are being drawn. Kept by the
+    /// thread that opens it, the game's (the stores it guards are the game thread's alone), so
+    /// that the tests' own threads never see each other's scopes.
+    static IN_SCOPE: Cell<bool> = const { Cell::new(false) };
+}
 
 /// Whether the parts of a drawing are being drawn: between `draw_parts`' start of the parts
 /// and the end of the last (`session::DrawPlain::borrow_mut` is not taken then).
 pub fn in_scope() -> bool {
-    IN_SCOPE.load(Ordering::Relaxed)
+    IN_SCOPE.get()
 }
 
 /// What a drawing scope frees when it ends: the parts' and slots' claims.
@@ -61,7 +64,7 @@ impl<'o> DrawScope<'o> {
     /// Opens the scope; called by `scene::workers::draw_parts` alone.
     pub(crate) fn open(claims: &'o dyn ScopeClaims) -> Self {
         crate::memory::session::assert_game_thread();
-        let was = IN_SCOPE.swap(true, Ordering::Relaxed);
+        let was = IN_SCOPE.replace(true);
         debug_assert!(!was, "a drawing scope opened inside another");
         Self { claims }
     }
@@ -70,7 +73,7 @@ impl<'o> DrawScope<'o> {
 impl Drop for DrawScope<'_> {
     fn drop(&mut self) {
         self.claims.end_claims(self);
-        IN_SCOPE.store(false, Ordering::Relaxed);
+        IN_SCOPE.set(false);
     }
 }
 
