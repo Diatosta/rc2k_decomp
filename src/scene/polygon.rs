@@ -2,9 +2,9 @@
 //! picked through the list (`draw_polygon.rs` has an entry's layout).
 
 use crate::errors::BadInput;
-use crate::memory::session::PlainDword;
 pub use crate::scene::draw_polygon::{ENTRIES, MOST};
 use crate::scene::polygon_store::{PolygonEntry, PolygonWork};
+use std::cell::Cell;
 
 /// The work table's entry `n` (the 64 of the polygon, then the 64 kept for the fan) in the
 /// drawing part's work. A number past the table is refused.
@@ -17,7 +17,7 @@ pub fn entry(work: &PolygonWork, n: usize) -> Result<&PolygonEntry, BadInput> {
 /// The list's cell `n`. The list has room for 64 numbers, and a polygon of more vertices (up to
 /// `MOST`, or a clip's up to twice that) goes on into the old list's place and the gap after
 /// it, which the old list's cells share.
-pub fn list_cell(work: &PolygonWork, n: usize) -> &PlainDword {
+pub fn list_cell(work: &PolygonWork, n: usize) -> &Cell<u32> {
     let after_list = n.wrapping_sub(work.list.len());
     let after_old = after_list.wrapping_sub(work.old_list.len());
     work.list
@@ -33,7 +33,7 @@ pub fn list_cell(work: &PolygonWork, n: usize) -> &PlainDword {
 }
 
 /// The list kept before a clip, cell `n`: the list's cell 64 + `n` (as `list_cell`).
-pub fn old_list_cell(work: &PolygonWork, n: usize) -> &PlainDword {
+pub fn old_list_cell(work: &PolygonWork, n: usize) -> &Cell<u32> {
     list_cell(work, work.list.len() + n)
 }
 

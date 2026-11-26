@@ -3,7 +3,6 @@
 //! the sheet table's (`gfx::build_glyphs::SHEET`) and the glyph tables' (`TABLES`) are separate;
 //! the glyph builder reads and writes this block too, as the sheets of glyphs are PCX pictures.
 
-use crate::memory::session::PlainDword;
 use std::cell::Cell;
 
 /// What the PCX and PNG readers lay out and the glyph builder works with.
@@ -34,7 +33,7 @@ pub struct Decoder {
     pub backdrop: Cell<u32>,
     pub transparent: Cell<u32>,
     /// 256 dwords.
-    pub palette: [PlainDword; 256],
+    pub palette: [Cell<u32>; 256],
 }
 
 impl Decoder {
@@ -55,7 +54,7 @@ impl Decoder {
             format: Cell::new(0),
             backdrop: Cell::new(0),
             transparent: Cell::new(0),
-            palette: [const { PlainDword::new(0) }; 256],
+            palette: [const { Cell::new(0) }; 256],
         }
     }
 }

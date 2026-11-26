@@ -9,6 +9,7 @@ use crate::gfx::button_hints::width_of;
 use crate::gfx::typefaces::fonts;
 use crate::text::draw_text::{GameCanvas, draw_text_at};
 use rc2k_core::input::osk::{self, Key, Osk};
+use std::cell::Cell;
 
 /// A key's tile, and the gap between tiles.
 const CELL_W: i32 = 52;
@@ -92,7 +93,7 @@ pub fn pixel(rgb: u32, bits: u32) -> u32 {
 pub fn fill(o: crate::owners::Owners<'static>, rect: [i32; 4], rgb: u32) {
     let surface = crate::gfx::surface::surface(o.gfx);
     let value = pixel(rgb, surface.bits_per_pixel);
-    let entry = [crate::memory::session::PlainDword::new(value)];
+    let entry = [Cell::new(value)];
     let palette = crate::gfx::rect::Palette::Of(&entry);
     let [x, y, w, h] = rect;
     for row in y..y + h {

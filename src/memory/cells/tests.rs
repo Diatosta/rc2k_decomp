@@ -202,10 +202,11 @@ fn bytes_of<T: Cells>(record: &T) -> Vec<u8> {
 /// `SameShape` between plain and atomic arrays gives what the byte-run copies give.
 #[test]
 fn same_shape_arrays_match_the_run_copies() {
-    use crate::memory::session::{Dword, Float, PlainDword, PlainFloat};
+    use crate::memory::session::{Dword, Float, PlainFloat};
+    use std::cell::Cell;
     for seed in 1..6 {
-        let from: [PlainDword; 9] = std::array::from_fn(|_| PlainDword::new(0));
-        let start: [PlainDword; 9] = std::array::from_fn(|_| PlainDword::new(0));
+        let from: [Cell<u32>; 9] = std::array::from_fn(|_| Cell::new(0));
+        let start: [Cell<u32>; 9] = std::array::from_fn(|_| Cell::new(0));
         varied(&from, seed);
         varied(&start, seed ^ (seed << 3)); // some cells equal, some not
         let (old, new): ([Dword; 9], [Dword; 9]) = (
@@ -216,9 +217,9 @@ fn same_shape_arrays_match_the_run_copies() {
         from.copy_cells_to(&new);
         assert_eq!(bytes_of(&old), bytes_of(&new));
         // merge: onto a plain array
-        let (to_old, to_new): ([PlainDword; 9], [PlainDword; 9]) = (
-            std::array::from_fn(|_| PlainDword::new(0)),
-            std::array::from_fn(|_| PlainDword::new(0)),
+        let (to_old, to_new): ([Cell<u32>; 9], [Cell<u32>; 9]) = (
+            std::array::from_fn(|_| Cell::new(0)),
+            std::array::from_fn(|_| Cell::new(0)),
         );
         varied(&to_old, seed + 50);
         varied(&to_new, seed + 50);
@@ -240,7 +241,7 @@ fn same_shape_arrays_match_the_run_copies() {
 /// The atomic copy of a plain array's values (the merge's "now" and "start" are atomic in the
 /// frame views).
 fn new_start<const N: usize>(
-    plain: &[crate::memory::session::PlainDword; N],
+    plain: &[std::cell::Cell<u32>; N],
 ) -> [crate::memory::session::Dword; N] {
     let out: [crate::memory::session::Dword; N] =
         std::array::from_fn(|_| crate::memory::session::Dword::new(0));

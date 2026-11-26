@@ -71,7 +71,7 @@ fn update_car_effects_with(
     o: &crate::sound::store::SoundObjectCell,
     device: &InputDevice,
     engine_vibration: bool,
-    scratch: &crate::memory::session::PlainDword,
+    scratch: &std::cell::Cell<u32>,
 ) -> Result<(), Refused> {
     let surface = o.borrow().surface;
     if surface >= KIND_COUNT {

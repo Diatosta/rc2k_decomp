@@ -1,7 +1,7 @@
 //! Rows of the debug pages read through the field they show; the row's address is only its
 //! label and identity.
 
-use crate::memory::session::{Dword, Float, PlainDword, PlainFloat};
+use crate::memory::session::{Dword, Float, PlainFloat};
 
 /// A cell of the game's state as the pages read it.
 pub trait Raw {
@@ -39,7 +39,7 @@ impl Raw for Float {
     }
 }
 
-impl Raw for PlainDword {
+impl Raw for std::cell::Cell<u32> {
     fn raw(&self) -> u32 {
         self.get()
     }
@@ -54,12 +54,6 @@ impl Raw for crate::memory::session::PlainInt {
 impl Raw for PlainFloat {
     fn raw(&self) -> u32 {
         self.bits()
-    }
-}
-
-impl Raw for std::cell::Cell<u32> {
-    fn raw(&self) -> u32 {
-        self.get()
     }
 }
 

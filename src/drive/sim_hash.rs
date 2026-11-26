@@ -274,8 +274,8 @@ mod tests {
     fn a_gap_does_not_change_the_hash() {
         #[derive(rc2k_derive::Cells)]
         struct Padded {
-            value: crate::memory::session::PlainDword,
-            _pad_value: crate::memory::session::PlainDword,
+            value: std::cell::Cell<u32>,
+            _pad_value: std::cell::Cell<u32>,
         }
         let record: Padded = crate::memory::cells::zeroed_cells();
         let first = record_hash(&record);

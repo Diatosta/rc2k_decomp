@@ -84,7 +84,7 @@ impl HeldList for std::cell::RefCell<MemoryList> {
 }
 
 /// A list kept as four plain dwords inside a byte-viewed record (head, total, cursor, remaining).
-impl HeldList for [crate::memory::session::PlainDword; 4] {
+impl HeldList for [std::cell::Cell<u32>; 4] {
     fn get(&self) -> MemoryList {
         MemoryList {
             head: self[0].get(),

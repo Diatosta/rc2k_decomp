@@ -3,8 +3,8 @@
 //! table) and the race's sounds are restarted or silenced.
 
 use crate::errors::{BadInput, Refused};
-use crate::memory::session::PlainDword;
 use crate::sound::sets_store::SoundSet;
+use std::cell::Cell;
 
 /// Makes the dword a float when it looks like a whole number (its top byte 0 or 0xFF). Returns
 /// its top byte (the dword masked with 0xFF000000).
@@ -51,7 +51,7 @@ struct TableVars<'a> {
     /// The kinds' records.
     pub kinds: &'a crate::sound::sets_store::SoundKinds,
     /// `Machine.scratch`: left holding the last angle of the sine table.
-    pub scratch: &'a PlainDword,
+    pub scratch: &'a Cell<u32>,
 }
 
 impl<'a> TableVars<'a> {

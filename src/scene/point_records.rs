@@ -11,7 +11,6 @@
 //! `point_records` is `HELD` while the records are taken, 0 otherwise.
 
 use crate::errors::{BadInput, Refused};
-use crate::memory::session::PlainDword;
 use crate::scene::polygon_work_store::QuadSlot;
 
 /// The records.
@@ -24,13 +23,13 @@ pub const HELD: u32 = 1;
 pub type Record = [u32; 8];
 
 /// The records of one part, as cells: read and written many times a polygon.
-pub type Records = [[PlainDword; 8]; COUNT as usize];
+pub type Records = [[std::cell::Cell<u32>; 8]; COUNT as usize];
 
 /// A part's records, all zero (`scene::scratch_store::PartScratch::records`): a record is the part's own
 /// projection, made again by another part that needs it. Every reader below is handed the
 /// part's scratch.
 pub const fn new_records() -> Records {
-    [const { [const { PlainDword::new(0) }; 8] }; COUNT as usize]
+    [const { [const { std::cell::Cell::new(0) }; 8] }; COUNT as usize]
 }
 
 /// Which of a part's records have been written since `clear_written`, a bit each
@@ -125,7 +124,7 @@ pub fn first_records_everywhere<'a>(
     scratch: &'a crate::scene::scratch_store::DrawingScratch,
     part: &'a crate::scene::scratch_store::PartScratch,
     n: usize,
-) -> Result<impl Iterator<Item = &'a [PlainDword; 8]>, BadInput> {
+) -> Result<impl Iterator<Item = &'a [std::cell::Cell<u32>; 8]>, BadInput> {
     if !part.records_taken.get() {
         return Err(BadInput("no point records"));
     }
@@ -189,7 +188,7 @@ pub fn of_pool(k: u32) -> u32 {
 /// Where record `r` is, of whichever kind: cells of `part`'s records or pool, or one of the
 /// view's quad vertices.
 enum Place<'a> {
-    Cells(&'a [PlainDword; 8]),
+    Cells(&'a [std::cell::Cell<u32>; 8]),
     Quad(&'a QuadSlot, usize),
 }
 

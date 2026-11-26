@@ -22,6 +22,7 @@
 
 use crate::errors::Refused;
 use crate::race::view_scratch::{DrawCtx, ViewScratch};
+use std::cell::Cell;
 
 /// The number of the view's own car (the car `race::draw_car_entry` takes) when its depth
 /// entry will be in the view's list: added by `race::car_lights` with the scene set up and the
@@ -47,11 +48,7 @@ pub fn own_car(ctx: &DrawCtx<'_>) -> Option<u32> {
 /// `race::draw_list_entry` draws with the texture filter's switches set to 0 after it (kind
 /// 0xFF or below 0x10): the car's entry, after the whole sort list, then finds them at 0. A
 /// face whose kind cannot be read answers no (the list's drawing refuses it, as before).
-pub(super) fn filter_cleared(
-    ctx: &DrawCtx<'_>,
-    entries: &[crate::memory::session::PlainDword],
-    count: u32,
-) -> bool {
+pub(super) fn filter_cleared(ctx: &DrawCtx<'_>, entries: &[Cell<u32>], count: u32) -> bool {
     for entry in entries.as_chunks::<2>().0.iter().take(count as usize) {
         let word = entry[1].get() & 0x7FFF_FFFF;
         if word >> 24 != 0 {

@@ -529,64 +529,6 @@ impl<T: Copy> Plain<T> {
     }
 }
 
-/// A `Dword` only the game's thread reaches: the same four bytes and the same methods, no
-/// atomic and no write watch.
-#[repr(transparent)]
-pub struct PlainDword(Cell<u32>);
-
-impl PlainDword {
-    pub const fn new(value: u32) -> Self {
-        Self(Cell::new(value))
-    }
-
-    /// A row of cells holding `values`, in order (a store's starting table).
-    pub const fn array<const N: usize>(values: [u32; N]) -> [Self; N] {
-        let mut cells: [Self; N] = [const { Self::new(0) }; N];
-        let mut i = 0;
-        while i < N {
-            cells[i] = Self::new(values[i]);
-            i += 1;
-        }
-        cells
-    }
-
-    pub fn get(&self) -> u32 {
-        self.0.get()
-    }
-
-    pub fn set(&self, value: u32) {
-        plain_written(&self.0);
-        self.0.set(value);
-    }
-
-    /// Whether the cell, used as a flag, is not 0.
-    pub fn is_set(&self) -> bool {
-        self.0.get() != 0
-    }
-
-    /// Its place, for code that is handed an address (a Windows call, an `fild`).
-    #[cfg(test)]
-    pub fn as_ptr(&self) -> *mut u32 {
-        self.0.as_ptr()
-    }
-
-    /// The cell's 32 bits (as `PlainFloat::bits`).
-    pub fn bits(&self) -> u32 {
-        self.0.get()
-    }
-
-    /// Stores the 32 bits (as `PlainFloat::set_bits`).
-    pub fn set_bits(&self, bits: u32) {
-        plain_written(&self.0);
-        self.0.set(bits);
-    }
-
-    /// The cell itself (the cells' copies of a run).
-    pub(crate) fn cell(&self) -> &Cell<u32> {
-        &self.0
-    }
-}
-
 /// A float constant: its bits, fixed when the program is built and never written (a plain value,
 /// so a store of constants is `Copy` and needs no lending to the drawing parts). Read the way a
 /// float cell is: `get`, `bits`, `ld`, and as an operand of the float helpers.
@@ -726,16 +668,6 @@ impl PlainInt {
     /// The cell itself (the cells' copies of a run).
     pub(crate) fn cell(&self) -> &Cell<u32> {
         &self.0
-    }
-}
-
-impl Cell32 for PlainDword {
-    fn bits(&self) -> u32 {
-        self.0.get()
-    }
-    fn set_bits(&self, bits: u32) {
-        plain_written(&self.0);
-        self.0.set(bits);
     }
 }
 
@@ -953,7 +885,7 @@ const fn plain_bytes<const N: usize>(value: [u8; N]) -> [Cell<u8>; N] {
 }
 
 /// A dword cell read and written as a number, whether shared (`Dword`) or the game thread's
-/// (`PlainDword`): what the menus' and the screens' tables name when their cells come from
+/// (`Cell<u32>`): what the menus' and the screens' tables name when their cells come from
 /// both kinds of store.
 pub trait DwordLike {
     fn get(&self) -> u32;
@@ -966,15 +898,6 @@ impl DwordLike for Dword {
     }
     fn set(&self, value: u32) {
         Dword::set(self, value);
-    }
-}
-
-impl DwordLike for PlainDword {
-    fn get(&self) -> u32 {
-        PlainDword::get(self)
-    }
-    fn set(&self, value: u32) {
-        PlainDword::set(self, value);
     }
 }
 
@@ -1459,29 +1382,29 @@ impl<T> Shared<T> {
 /// The screen's size and pixel format.
 #[derive(rc2k_derive::Cells)]
 pub struct Screen {
-    pub width: PlainDword,
-    pub height: PlainDword,
-    pub bits: PlainDword,
-    pub bytes: PlainDword,
-    pub row_bytes: PlainDword,
-    pub row_dwords: PlainDword,
-    pub depth_bits: PlainDword,
-    pub kind: PlainDword,
-    pub format: [PlainDword; 6], // a pixel format record, 24 bytes
+    pub width: Cell<u32>,
+    pub height: Cell<u32>,
+    pub bits: Cell<u32>,
+    pub bytes: Cell<u32>,
+    pub row_bytes: Cell<u32>,
+    pub row_dwords: Cell<u32>,
+    pub depth_bits: Cell<u32>,
+    pub kind: Cell<u32>,
+    pub format: [Cell<u32>; 6], // a pixel format record, 24 bytes
 }
 
 impl Screen {
     pub const fn new() -> Self {
         Screen {
-            width: PlainDword::new(0),
-            height: PlainDword::new(0),
-            bits: PlainDword::new(0),
-            bytes: PlainDword::new(0),
-            row_bytes: PlainDword::new(0),
-            row_dwords: PlainDword::new(0),
-            depth_bits: PlainDword::new(0),
-            kind: PlainDword::new(0),
-            format: [const { PlainDword::new(0) }; 6],
+            width: Cell::new(0),
+            height: Cell::new(0),
+            bits: Cell::new(0),
+            bytes: Cell::new(0),
+            row_bytes: Cell::new(0),
+            row_dwords: Cell::new(0),
+            depth_bits: Cell::new(0),
+            kind: Cell::new(0),
+            format: [const { Cell::new(0) }; 6],
         }
     }
 }
@@ -1511,24 +1434,24 @@ impl WindowShared {
 /// flags of `WindowShared`.
 #[derive(rc2k_derive::Cells)]
 pub struct WindowLoopState {
-    pub f370: PlainDword,
-    pub lost: PlainDword,
-    pub no_task_switch: PlainDword, // `notaskswitch`, a `var\ral.cfg` setting
+    pub f370: Cell<u32>,
+    pub lost: Cell<u32>,
+    pub no_task_switch: Cell<u32>, // `notaskswitch`, a `var\ral.cfg` setting
     /// Only the main loop's, which needs neither.
-    pub _gap_51838c: [PlainDword; 2],
-    pub f394: PlainDword, // 1 at start
-    pub paused: PlainDword,
+    pub _gap_51838c: [Cell<u32>; 2],
+    pub f394: Cell<u32>, // 1 at start
+    pub paused: Cell<u32>,
 }
 
 impl WindowLoopState {
     pub const fn new() -> Self {
         WindowLoopState {
-            f370: PlainDword::new(0),
-            lost: PlainDword::new(0),
-            no_task_switch: PlainDword::new(0),
-            _gap_51838c: [PlainDword::new(0), PlainDword::new(0)],
-            f394: PlainDword::new(1),
-            paused: PlainDword::new(0),
+            f370: Cell::new(0),
+            lost: Cell::new(0),
+            no_task_switch: Cell::new(0),
+            _gap_51838c: [Cell::new(0), Cell::new(0)],
+            f394: Cell::new(1),
+            paused: Cell::new(0),
         }
     }
 }
@@ -1555,50 +1478,50 @@ impl HostShared {
 /// less `HostShared`'s two.
 #[derive(rc2k_derive::Cells)]
 pub struct Machine {
-    pub work: PlainDword,
-    pub work_float: PlainDword,
-    pub gap_c8: PlainDword,
-    pub scratch: PlainDword, // a scratch dword
-    pub cpu_family: PlainDword,
-    pub cpu_signature: PlainDword,
-    pub cpu_vendor: [PlainDword; 3], // the vendor's text
-    pub gap_e4: PlainDword,
-    pub cpu_mhz: PlainDword,
-    pub has_tsc: PlainDword,
-    pub has_cmov: PlainDword,
-    pub found_mmx: PlainDword,
-    pub found_sse: PlainDword,
-    pub found_3dnow: PlainDword,
-    pub keyboard_type: PlainDword, // 1 at start
-    pub version: [PlainDword; 37], // OSVERSIONINFOA, 148 bytes
-    pub exception_resume: PlainDword,
-    pub instance: PlainDword,
+    pub work: Cell<u32>,
+    pub work_float: Cell<u32>,
+    pub gap_c8: Cell<u32>,
+    pub scratch: Cell<u32>, // a scratch dword
+    pub cpu_family: Cell<u32>,
+    pub cpu_signature: Cell<u32>,
+    pub cpu_vendor: [Cell<u32>; 3], // the vendor's text
+    pub gap_e4: Cell<u32>,
+    pub cpu_mhz: Cell<u32>,
+    pub has_tsc: Cell<u32>,
+    pub has_cmov: Cell<u32>,
+    pub found_mmx: Cell<u32>,
+    pub found_sse: Cell<u32>,
+    pub found_3dnow: Cell<u32>,
+    pub keyboard_type: Cell<u32>, // 1 at start
+    pub version: [Cell<u32>; 37], // OSVERSIONINFOA, 148 bytes
+    pub exception_resume: Cell<u32>,
+    pub instance: Cell<u32>,
     /// The setting `nofmv`: 1 = no films.
-    pub no_fmv: PlainDword,
+    pub no_fmv: Cell<u32>,
 }
 
 impl Machine {
     pub const fn new() -> Self {
         Machine {
-            work: PlainDword::new(0),
-            work_float: PlainDword::new(0),
-            gap_c8: PlainDword::new(0),
-            scratch: PlainDword::new(0),
-            cpu_family: PlainDword::new(0),
-            cpu_signature: PlainDword::new(0),
-            cpu_vendor: [const { PlainDword::new(0) }; 3],
-            gap_e4: PlainDword::new(0),
-            cpu_mhz: PlainDword::new(0),
-            has_tsc: PlainDword::new(0),
-            has_cmov: PlainDword::new(0),
-            found_mmx: PlainDword::new(0),
-            found_sse: PlainDword::new(0),
-            found_3dnow: PlainDword::new(0),
-            keyboard_type: PlainDword::new(1),
-            version: [const { PlainDword::new(0) }; 37],
-            exception_resume: PlainDword::new(0),
-            instance: PlainDword::new(0),
-            no_fmv: PlainDword::new(0),
+            work: Cell::new(0),
+            work_float: Cell::new(0),
+            gap_c8: Cell::new(0),
+            scratch: Cell::new(0),
+            cpu_family: Cell::new(0),
+            cpu_signature: Cell::new(0),
+            cpu_vendor: [const { Cell::new(0) }; 3],
+            gap_e4: Cell::new(0),
+            cpu_mhz: Cell::new(0),
+            has_tsc: Cell::new(0),
+            has_cmov: Cell::new(0),
+            found_mmx: Cell::new(0),
+            found_sse: Cell::new(0),
+            found_3dnow: Cell::new(0),
+            keyboard_type: Cell::new(1),
+            version: [const { Cell::new(0) }; 37],
+            exception_resume: Cell::new(0),
+            instance: Cell::new(0),
+            no_fmv: Cell::new(0),
         }
     }
 }
@@ -1621,15 +1544,15 @@ impl KeyClock {
 /// The clocks the menus keep (the game's thread alone), less the key thread's count (`KeyClock`).
 #[derive(rc2k_derive::Cells)]
 pub struct Clocks {
-    pub frame: PlainDword, // the menus' clock (`update_frame_clock`)
-    pub setup_time: PlainDword,
+    pub frame: Cell<u32>, // the menus' clock (`update_frame_clock`)
+    pub setup_time: Cell<u32>,
 }
 
 impl Clocks {
     pub const fn new() -> Self {
         Clocks {
-            frame: PlainDword::new(0),
-            setup_time: PlainDword::new(0),
+            frame: Cell::new(0),
+            setup_time: Cell::new(0),
         }
     }
 }
@@ -1866,22 +1789,19 @@ impl<B: ByteBuffer> TextPlace for TextFrom<'_, B> {
 mod tests {
     use super::*;
 
-    /// A debug build stops at a plain cell's write into a store lent to the drawing parts,
-    /// and only there: the cell next to it is written, the lent one keeps its value.
+    /// A debug build stops at the cells' copy into a store lent to the drawing parts, and only
+    /// there: the cell next to it is written, the lent one keeps its value.
     #[test]
-    fn a_write_into_a_lent_store_stops_a_debug_build() {
+    fn a_copy_into_a_lent_store_stops_a_debug_build() {
         let _g = crate::test_support::test_lock();
-        let cells = [PlainDword::new(1), PlainDword::new(2)];
+        let cells = [Cell::new(1u32), Cell::new(2u32)];
         lent::add(std::ptr::from_ref(&cells[1]).cast(), 4);
-        cells[0].set(3);
-        let hit = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cells[1].set(4)));
+        crate::memory::cells::Cells::copy_from(&cells[0], &cells[0]);
         let copied = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             crate::memory::cells::Cells::copy_from(&cells[1], &cells[0]);
         }));
         end_lending();
-        assert!(hit.is_err() && copied.is_err());
-        assert_eq!([cells[0].get(), cells[1].get()], [3, 2]);
-        cells[1].set(5);
-        assert_eq!(cells[1].get(), 5);
+        assert!(copied.is_err());
+        assert_eq!([cells[0].get(), cells[1].get()], [1, 2]);
     }
 }

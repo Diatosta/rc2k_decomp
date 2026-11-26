@@ -6,6 +6,7 @@ use crate::math::x87_float as bh;
 use crate::race::owner_course::CourseReads;
 use crate::race::trap::Trap;
 use crate::race::view_scratch::{DrawCtx, SortLists};
+use std::cell::Cell;
 
 /// The shift added to a face's depth before it is tested against the view's depth.
 const DEPTH_SHIFT: f32 = 3_000_000.0;
@@ -473,10 +474,7 @@ pub fn visible_records(
 /// Sorts the sort list or the depth list: with two entries or more, the list's quicksort (and its
 /// twin: 8-byte entries by their first dword, the largest first) from its first entry to its last.
 /// Refused (before anything): a sort that would go past the list. `entries` is the list's cells.
-pub fn sort_entries(
-    count: &crate::memory::session::PlainDword,
-    entries: &[crate::memory::session::PlainDword],
-) -> Result<(), Refused> {
+pub fn sort_entries(count: &Cell<u32>, entries: &[Cell<u32>]) -> Result<(), Refused> {
     use rc2k_core::race::quick_sort::Order;
     let n: u32 = count.get();
     crate::race::sorting::sort_cells::<2>(entries, n, 0, Order::Down)

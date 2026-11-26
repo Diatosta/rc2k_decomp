@@ -75,7 +75,7 @@ fn fill(
     crate::gfx::rect::fill_rect(
         rect.map(|v| v as i32),
         0,
-        crate::gfx::rect::Palette::Of(&[crate::memory::session::PlainDword::new(0)]),
+        crate::gfx::rect::Palette::Of(&[std::cell::Cell::new(0)]),
         gfx,
     )
 }

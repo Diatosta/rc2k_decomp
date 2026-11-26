@@ -6,7 +6,6 @@
 //! `gfx::glyph_store` (`JADE_COLOUR`, `JADE`), converted once when the block is built.
 
 use crate::gfx::typefaces::FontObject;
-use crate::memory::session::PlainDword;
 use std::cell::Cell;
 
 use rc2k_core::strings::text::Font;
@@ -27,7 +26,7 @@ pub struct FontBlock {
     /// The 13-pixel font's.
     pub font13_glyphs: Cell<u32>,
     /// The palette sheet's 256 dwords.
-    pub palette_sheet: [PlainDword; 256],
+    pub palette_sheet: [Cell<u32>; 256],
     /// The game's six fonts (`gfx::build_game_fonts`): the tyre change's and the name plates'
     /// texts.
     pub game_fonts: [FontObject; 6],
@@ -95,7 +94,7 @@ impl FontBlock {
             font23_glyphs: Cell::new(0x0),
             font21_glyphs: Cell::new(0x0),
             font13_glyphs: Cell::new(0x0),
-            palette_sheet: [const { PlainDword::new(0x0) }; 256],
+            palette_sheet: [const { Cell::new(0x0) }; 256],
             game_fonts: [
                 FontObject::from_font(Font {
                     first_char: 0x20,

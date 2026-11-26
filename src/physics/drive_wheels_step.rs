@@ -32,6 +32,7 @@ use crate::physics::wheel_work::WheelWork;
 use crate::race::numbers_store::Numbers;
 use crate::race::owner_course::Course;
 use crate::race::vars_store::RaceVars;
+use std::cell::Cell;
 use std::cell::RefCell;
 
 /// |a| below |b|, or one of them not a number.
@@ -122,7 +123,7 @@ fn steps(
     scene: &crate::scene::owner::Scene,
 ) -> Result<(), Refused> {
     // The work value the drive steps pass through; each is stored before it is read.
-    let scratch = crate::memory::session::PlainDword::new(0);
+    let scratch = Cell::new(0);
     let gear = car.gear;
     one_less_abs(
         &course.numbers,
@@ -437,7 +438,7 @@ fn throttle_drive_limit(
     car: &mut Car,
     tables: &mut PhysicsTables,
     numbers: &Numbers,
-    scratch: &crate::memory::session::PlainDword,
+    scratch: &Cell<u32>,
 ) {
     let t0 = int(scratch.get() as i32);
     let t1 = numbers.k256.ld();
@@ -608,7 +609,7 @@ fn side_slip_forces(
     tables: &mut PhysicsTables,
     work: &RefCell<WheelWork>,
     numbers: &Numbers,
-    scratch: &crate::memory::session::PlainDword,
+    scratch: &Cell<u32>,
 ) {
     let t0 = scratch.ld();
     let t1 = car.local_velocity.ld(0);
@@ -654,11 +655,7 @@ fn spin_push_b(numbers: &Numbers, tables: &mut PhysicsTables) {
 }
 
 /// One straight x87 run as plain Rust over `X`.
-fn speed_over_ground(
-    car: &mut Car,
-    tables: &PhysicsTables,
-    scratch: &crate::memory::session::PlainDword,
-) -> u16 {
+fn speed_over_ground(car: &mut Car, tables: &PhysicsTables, scratch: &Cell<u32>) -> u16 {
     let t0 = car.local_velocity.ld(0);
     let t1 = t0 * t0;
     let t2 = car.local_velocity.ld(2);
@@ -671,11 +668,7 @@ fn speed_over_ground(
 }
 
 /// One straight x87 run as plain Rust over `X`.
-fn rolling_drag_forces(
-    car: &mut Car,
-    tables: &mut PhysicsTables,
-    scratch: &crate::memory::session::PlainDword,
-) {
+fn rolling_drag_forces(car: &mut Car, tables: &mut PhysicsTables, scratch: &Cell<u32>) {
     let t0 = tables.wheel_drag[0].ld();
     let t1 = scratch.ld();
     let t2 = t0 / t1;

@@ -11,6 +11,7 @@ use crate::race::course_data::set_cdat_number;
 use crate::race::level_init::set_course_number;
 use crate::race::owner::Race;
 use crate::race::owner_course::Course;
+use std::cell::Cell;
 
 /// `srclvls\level01\cdat00c`, `files\levels\level01\cdat00c.sq`.
 fn paths(course: &Course) -> Result<[Vec<u8>; 2], crate::errors::BadInput> {
@@ -40,9 +41,7 @@ pub fn find_present_courses(
                 .nth(file as usize)
                 .unwrap_or_default();
             debug_assert_eq!(PROBE_BYTES, 4);
-            let probe = [crate::memory::session::PlainDword::new(
-                scene.draw_work().work_dword,
-            )];
+            let probe = [Cell::new(scene.draw_work().work_dword)];
             let read = read_whole_file_cells(&path, &probe);
             scene.draw_work_mut().work_dword = probe[0].get();
             Ok::<u32, Refused>(read?)

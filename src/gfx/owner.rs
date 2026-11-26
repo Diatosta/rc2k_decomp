@@ -1,6 +1,7 @@
 //! Module gfx's owner: the module's state in one struct, handed by reference to the code that runs
 //! it in place of global stores.
 
+use std::cell::Cell;
 use std::cell::RefCell;
 
 use crate::d3d::owner::D3d;
@@ -37,7 +38,6 @@ use crate::gfx::typefaces::FontObjects;
 use crate::gfx::upload::Upload;
 use crate::gfx::windscreen_drop_batch::WindscreenDrops;
 use crate::memory::plain_buffer::PlainBuffer;
-use crate::memory::session::PlainDword;
 
 /// The PNG reader's state: the file being decoded, its header and the setting that turns PNG files
 /// off.
@@ -151,7 +151,7 @@ pub struct FontStores {
     pub glyph_store: GlyphStore,
     /// The blended font's palette (`BLENDED_PLACE`), 1024 bytes of which 15 entries are made; the
     /// installer's bar draws with it too.
-    pub blended_palette: [PlainDword; 256],
+    pub blended_palette: [Cell<u32>; 256],
     /// The kerning row table the text drawer keeps between glyphs: 0 at the start.
     pub kerning: std::sync::Mutex<crate::text::glyph_kerning::State>,
 }
@@ -165,7 +165,7 @@ impl FontStores {
             game_fonts_memory: GameFontsMemory::new(),
             glyph_tables: GlyphTables::new(),
             glyph_store: GlyphStore::new(),
-            blended_palette: [const { PlainDword::new(0) }; 256],
+            blended_palette: [const { Cell::new(0) }; 256],
             kerning: std::sync::Mutex::new([0; rc2k_core::strings::text::KERNING_ROWS * 2]),
         }
     }

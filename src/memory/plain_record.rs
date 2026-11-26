@@ -153,7 +153,8 @@ mod tests {
     use super::*;
     use crate::memory::cells::Cells;
     use crate::memory::plain_floats::PlainFloats;
-    use crate::memory::session::{Bytes, PlainDword, PlainFloat};
+    use crate::memory::session::{Bytes, PlainFloat};
+    use std::cell::Cell;
 
     /// Every call a walk makes, as text.
     #[derive(Default)]
@@ -178,10 +179,10 @@ mod tests {
     struct InCells {
         speed: PlainFloat,
         row: PlainFloats<3>,
-        count: PlainDword,
-        words: [PlainDword; 2],
+        count: Cell<u32>,
+        words: [Cell<u32>; 2],
         switches: Bytes<3>,
-        pairs: [[PlainDword; 2]; 2],
+        pairs: [[Cell<u32>; 2]; 2],
     }
 
     #[derive(Clone, rc2k_derive::PlainRecord)]
@@ -212,13 +213,10 @@ mod tests {
         let cells = InCells {
             speed: PlainFloat::new(1.5),
             row: PlainFloats::from_bits([1.0f32.to_bits(), 2.0f32.to_bits(), 0x7FC0_0001]),
-            count: PlainDword::new(7),
-            words: [PlainDword::new(8), PlainDword::new(9)],
+            count: Cell::new(7),
+            words: [Cell::new(8), Cell::new(9)],
             switches: Bytes::new([1, 2, 3]),
-            pairs: [
-                [PlainDword::new(1), PlainDword::new(2)],
-                [PlainDword::new(3), PlainDword::new(4)],
-            ],
+            pairs: [[Cell::new(1), Cell::new(2)], [Cell::new(3), Cell::new(4)]],
         };
         let plain = Plain {
             speed: 1.5,

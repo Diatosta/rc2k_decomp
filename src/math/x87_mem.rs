@@ -127,7 +127,7 @@ impl Base for &crate::memory::session::Dword {
 }
 
 /// A game-thread variable as the one dword of an operand.
-impl Base for &crate::memory::session::PlainDword {
+impl Base for &std::cell::Cell<u32> {
     #[inline(always)]
     fn dword(self, off: usize) -> u32 {
         assert!(off == 0);

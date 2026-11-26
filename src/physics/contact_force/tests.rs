@@ -1,9 +1,10 @@
 use super::*;
 use crate::math::cell_x87::CellX87;
 use crate::math::x87_mem::{Base, view};
-use crate::memory::session::{PlainDword, PlainFloat};
+use crate::memory::session::PlainFloat;
 use crate::test_support::own::race;
 use crate::test_support::vectors::block_vectors::{Block, In, Operand, Out, sparse};
+use std::cell::Cell;
 
 /// Three floats of a test buffer at `off`.
 fn three(base: usize, off: usize) -> &'static [PlainFloat; 3] {
@@ -163,7 +164,7 @@ fn blocks() -> Vec<Block> {
             ulps: 0,
             plain: |a| {
                 let (length, status) = x87_6(bits(three(a[0], 4)), one(a[0], 0).bits());
-                view::<PlainDword>(a[0], 16).set(length);
+                view::<Cell<u32>>(a[0], 16).set(length);
                 a[1].set_word(0, status);
             },
         },
@@ -178,10 +179,10 @@ fn blocks() -> Vec<Block> {
                 let (slide, held) = x87_7(
                     one(a[0], 4).bits(),
                     bits(three(a[0], 8)),
-                    view::<PlainDword>(a[0], 0).get(),
+                    view::<Cell<u32>>(a[0], 0).get(),
                 );
                 set(three(a[0], 8), slide);
-                view::<PlainDword>(a[0], 0).set(held);
+                view::<Cell<u32>>(a[0], 0).set(held);
             },
         },
         Block {

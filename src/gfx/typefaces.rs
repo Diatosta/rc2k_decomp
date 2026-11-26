@@ -276,11 +276,11 @@ impl FontRef {
 }
 
 /// A font a table of the game's keeps (a menu item's): the object by number.
-pub struct FontCell(crate::memory::session::PlainDword);
+pub struct FontCell(Cell<u32>);
 
 impl FontCell {
     pub const fn new(font: FontId) -> Self {
-        Self(crate::memory::session::PlainDword::new(font.0 as u32))
+        Self(Cell::new(font.0 as u32))
     }
 
     pub fn get(&self) -> FontId {

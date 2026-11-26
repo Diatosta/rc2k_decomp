@@ -342,7 +342,7 @@ enum CellRef<'a> {
     U8(&'a AtomicU8),
     U16(&'a AtomicU16),
     U32(&'a AtomicU32),
-    /// A non-atomic dword (a `PlainDword` and the other plain cells): only the game's thread
+    /// A non-atomic dword (a `Cell<u32>` and the other plain cells): only the game's thread
     /// reaches it.
     Plain32(&'a std::cell::Cell<u32>),
     /// A non-atomic byte (`PlainByte`, `PlainBytes`).
@@ -365,7 +365,7 @@ pub enum CellRun<'a> {
     Int(&'a [crate::memory::session::Int]),
     Flag(&'a [crate::memory::session::Flag]),
     Words(&'a [AtomicU32]),
-    PlainDword(&'a [crate::memory::session::PlainDword]),
+    PlainDword(&'a [std::cell::Cell<u32>]),
     PlainFloat(&'a [crate::memory::session::PlainFloat]),
     PlainFlag(&'a [crate::memory::session::PlainFlag]),
     PlainInt(&'a [crate::memory::session::PlainInt]),
@@ -481,7 +481,7 @@ impl<'a> CellRun<'a> {
             CellRun::Int(r) => CellRef::U32(r[i].atomic()),
             CellRun::Flag(r) => CellRef::U32(r[i].atomic()),
             CellRun::Words(r) => CellRef::U32(&r[i]),
-            CellRun::PlainDword(r) => CellRef::Plain32(r[i].cell()),
+            CellRun::PlainDword(r) => CellRef::Plain32(&r[i]),
             CellRun::PlainFloat(r) => CellRef::Plain32(r[i].cell()),
             CellRun::PlainFlag(r) => CellRef::Plain32(r[i].cell()),
             CellRun::PlainInt(r) => CellRef::Plain32(r[i].cell()),
@@ -689,18 +689,18 @@ unsafe impl ByteView for crate::memory::session::Flag {
         Some(CellRun::Flag(slice))
     }
 }
-// SAFETY: `repr(transparent)` over one `Cell<u32>`: every byte is inside it, and zero is a
+// SAFETY: a `Cell<u32>` is `repr(transparent)` over a `u32`: every byte is inside it, and zero is a
 // valid value.
-unsafe impl Cells for crate::memory::session::PlainDword {
+unsafe impl Cells for std::cell::Cell<u32> {
     fn copy_from(&self, other: &Self) {
-        crate::memory::session::plain_written(self.cell());
-        self.cell().set(other.cell().get());
+        crate::memory::session::plain_written(self);
+        self.set(other.get());
     }
 
     fn merge_changes(&self, now: &Self, start: &Self) {
-        if let Some(v) = merged!(u32, now.cell().get(), start.cell().get()) {
-            crate::memory::session::plain_written(self.cell());
-            self.cell().set(v);
+        if let Some(v) = merged!(u32, now.get(), start.get()) {
+            crate::memory::session::plain_written(self);
+            self.set(v);
         }
     }
 
@@ -712,9 +712,8 @@ unsafe impl Cells for crate::memory::session::PlainDword {
         visit_cells_slice(CellRun::PlainDword(slice), visitor)
     }
 }
-// SAFETY: `repr(transparent)` over one cell of an integer: no padding, any bits a value; the
-// one run is the cell itself.
-unsafe impl ByteView for crate::memory::session::PlainDword {
+// SAFETY: a cell of an integer: no padding, any bits a value; the one run is the cell itself.
+unsafe impl ByteView for std::cell::Cell<u32> {
     fn cell_run(&self, _: usize) -> (usize, CellRun<'_>) {
         (0, CellRun::PlainDword(std::slice::from_ref(self)))
     }
@@ -1216,7 +1215,7 @@ zero_cells!(
     crate::memory::session::Word = crate::memory::session::Word::new(0),
     crate::memory::session::Byte = crate::memory::session::Byte::new(0),
     crate::memory::session::Loose = crate::memory::session::Loose::new(0),
-    crate::memory::session::PlainDword = crate::memory::session::PlainDword::new(0),
+    std::cell::Cell<u32> = std::cell::Cell::new(0),
     crate::memory::session::PlainFloat = crate::memory::session::PlainFloat::new(0.0),
     crate::memory::session::PlainFlag = crate::memory::session::PlainFlag::new(false),
     crate::memory::session::PlainInt = crate::memory::session::PlainInt::new(0),

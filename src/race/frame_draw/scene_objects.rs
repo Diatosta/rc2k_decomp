@@ -7,6 +7,7 @@ use crate::physics::figures::GROUND_DROP;
 use crate::race::lamp_work::Flare;
 use crate::race::view_scratch::DrawCtx;
 use crate::scene::draw_described_object::{DescribedMatrix, Description};
+use std::cell::Cell;
 
 /// `race::start_kept_reflections`: the 0x400 kept reflection normals cleared to -999 and
 /// `reflections_kept` 1.
@@ -787,8 +788,8 @@ pub fn draw_list_entry(
 /// past its own 8 bytes).
 pub fn draw_entries<'a>(
     ctx: &crate::race::view_scratch::DrawCtx<'_>,
-    count: &crate::memory::session::PlainDword,
-    from: impl Fn(usize) -> &'a [crate::memory::session::PlainDword],
+    count: &Cell<u32>,
+    from: impl Fn(usize) -> &'a [Cell<u32>],
 ) -> Result<(), Refused> {
     draw_entries_around(ctx, count, from, None)
 }
@@ -797,8 +798,8 @@ pub fn draw_entries<'a>(
 /// `race::car_part::CarAside::entry_word`) taken from `car`, which drew it aside.
 pub fn draw_entries_around<'a>(
     ctx: &crate::race::view_scratch::DrawCtx<'_>,
-    count: &crate::memory::session::PlainDword,
-    from: impl Fn(usize) -> &'a [crate::memory::session::PlainDword],
+    count: &Cell<u32>,
+    from: impl Fn(usize) -> &'a [Cell<u32>],
     car: Option<&crate::race::car_part::CarAside<'_, '_>>,
 ) -> Result<(), Refused> {
     let entries = from(0)

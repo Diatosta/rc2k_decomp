@@ -13,6 +13,7 @@ use crate::physics::car_store::Car;
 use crate::race::groups_store::ViewAndRecords;
 use crate::race::numbers_store::Numbers;
 use crate::race::owner_shared::RaceShared;
+use std::cell::Cell;
 
 /// The exact version, for `physics::update_camera`.
 pub fn ease_view_angles(
@@ -27,7 +28,7 @@ pub fn ease_view_angles(
     }
     share_done(shared, car, &view_record);
     let view_share = shared.tables().view_share;
-    let scratch = crate::memory::session::PlainDword::new(0);
+    let scratch = Cell::new(0);
     for (k, rate) in view_record.turn_rates.iter().enumerate().take(3) {
         x87_1(numbers, view_share, *rate, &scratch);
         let turns = &mut car.camera_offset_turns;
@@ -42,12 +43,7 @@ pub fn ease_view_angles(
 /// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
 /// `int [scratch] = ([s + 0] * [view_share]) * [k65536]` (`[s + 0]` a record's turn rate, passed by
 ///  value)
-fn x87_1(
-    numbers: &Numbers,
-    view_share: f32,
-    rate: u32,
-    scratch: &crate::memory::session::PlainDword,
-) {
+fn x87_1(numbers: &Numbers, view_share: f32, rate: u32, scratch: &Cell<u32>) {
     let t0 = ld(rate);
     let t1 = view_share.ld();
     let t2 = t0 * t1;

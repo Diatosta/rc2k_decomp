@@ -642,7 +642,7 @@ mod tests {
         #[derive(rc2k_derive::Cells)]
         #[repr(C)]
         struct Fresh {
-            mode: crate::memory::session::PlainDword,
+            mode: std::cell::Cell<u32>,
             on: crate::memory::session::PlainFlag,
             change: crate::memory::session::PlainFloat,
         }

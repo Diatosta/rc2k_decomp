@@ -8,6 +8,7 @@
 use crate::errors::{FatalError, Refused};
 use crate::memory::place::BytePlace;
 use crate::memory::plain_buffer::PlainBuffer;
+use std::cell::Cell;
 
 /// The installer's constant texts.
 pub struct InstallTexts {
@@ -279,8 +280,8 @@ pub fn measure_string(
 
 /// 0x100 colours of `from` made pixels of the surface's format into `to`.
 pub(super) fn components_to_pixels(
-    from: &[crate::memory::session::PlainDword; 256],
-    to: &[crate::memory::session::PlainDword; 256],
+    from: &[Cell<u32>; 256],
+    to: &[Cell<u32>; 256],
     gfx: &crate::gfx::owner::Gfx,
     system: &crate::system::owner::System,
 ) {

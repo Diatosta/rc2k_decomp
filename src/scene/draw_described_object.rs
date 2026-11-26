@@ -11,6 +11,7 @@
 //! block).
 
 use crate::errors::{BadInput, Refused};
+use std::cell::Cell;
 
 /// What `scene::draw_scene_object` would refuse for `object`: in a race (`in_race`) a car
 /// (0x50 ..) without its block.
@@ -33,7 +34,7 @@ pub enum Description<'a> {
     /// The material record of an object kind (and what follows it in the tables).
     Material(u32),
     /// The view's own cells (the object matrix slots, or a sort list from a flare's entry on).
-    PlainCells(&'a [crate::memory::session::PlainDword]),
+    PlainCells(&'a [Cell<u32>]),
     /// One of a view's matrices, its floats read as the bytes they are when the description is
     /// read (not before: the drawing writes them).
     Floats(
@@ -90,7 +91,7 @@ impl Description<'_> {
                 Ok(bytes)
             }
             Description::PlainCells(cells) => Self::from_words(
-                cells.iter().map(crate::memory::session::PlainDword::get),
+                cells.iter().map(Cell::get),
                 len,
                 "a described object past its cells",
             ),
@@ -242,11 +243,10 @@ fn draw_description(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::memory::session::PlainDword;
 
     #[test]
     fn a_description_is_read_to_its_length_and_refused_past_its_cells() {
-        let cells: Vec<PlainDword> = (1..=3).map(PlainDword::new).collect();
+        let cells: Vec<Cell<u32>> = (1..=3).map(Cell::new).collect();
         let description = Description::PlainCells(&cells);
         let tables = crate::scene::polygon_store::PolygonTables::new();
         let tables = crate::scene::polygon_store::PolygonTablesRef::Copy(&tables);

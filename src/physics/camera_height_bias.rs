@@ -13,6 +13,7 @@ use crate::physics::car_store::Car;
 use crate::physics::flow::{ZERO_BITS as ZERO, hold_high, hold_low_bits};
 use crate::race::groups_store::ViewAndRecords;
 use crate::race::numbers_store::Numbers;
+use std::cell::Cell;
 
 /// The exact version, for `physics::update_camera`.
 pub fn camera_height_bias(
@@ -20,7 +21,7 @@ pub fn camera_height_bias(
     view_records: &DrawArc<ViewAndRecords>,
     car: &mut Car,
 ) -> Result<(), crate::errors::BadInput> {
-    let scratch = crate::memory::session::PlainDword::new(0);
+    let scratch = Cell::new(0);
     let view_record = record(view_records, car)?;
     if view_record.height_bias == 0 {
         return Ok(());
@@ -44,7 +45,7 @@ pub fn camera_height_bias(
 /// The game's x87 arithmetic as plain Rust over `X`, on the variables
 /// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
 /// `[scratch] = [camera_distance] / [camera_bias_limit]`
-fn x87_1(view_records: &ViewAndRecords, scratch: &crate::memory::session::PlainDword) {
+fn x87_1(view_records: &ViewAndRecords, scratch: &Cell<u32>) {
     let t0 = ld(view_records.view_vars.camera_distance);
     let t1 = ld(view_records.view_vars.camera_bias_limit);
     let t2 = t0 / t1;
@@ -54,7 +55,7 @@ fn x87_1(view_records: &ViewAndRecords, scratch: &crate::memory::session::PlainD
 /// The game's x87 arithmetic as plain Rust over `X`, on the variables
 /// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
 /// `[scratch] = 1 - [scratch]`
-fn x87_2(scratch: &crate::memory::session::PlainDword) {
+fn x87_2(scratch: &Cell<u32>) {
     let t0 = X(1.0);
     let t1 = scratch.ld();
     let t2 = t0 - t1;
@@ -64,11 +65,7 @@ fn x87_2(scratch: &crate::memory::session::PlainDword) {
 /// The game's x87 arithmetic as plain Rust over `X`, on the variables
 /// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
 /// `int [scratch] = ([scratch] * [k65536]) * [camera_bias_scale]`
-fn x87_3(
-    numbers: &Numbers,
-    view_and_records: &ViewAndRecords,
-    scratch: &crate::memory::session::PlainDword,
-) {
+fn x87_3(numbers: &Numbers, view_and_records: &ViewAndRecords, scratch: &Cell<u32>) {
     let t0 = scratch.ld();
     let t1 = numbers.k65536.ld();
     let t2 = t0 * t1;

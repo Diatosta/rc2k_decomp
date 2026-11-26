@@ -4,9 +4,9 @@
 
 use crate::d3d::vertices_store::{PolygonVertices, Vertex};
 use crate::errors::Refused;
+use std::cell::Cell;
 
 use crate::math::x87_float::{int, ld, st, stf};
-use crate::memory::session::PlainDword;
 use crate::race::viewer_screen_store::QuadScales;
 pub use rc2k_core::hud::anchor::Spread;
 
@@ -63,7 +63,7 @@ fn quad_tail_math_in(
     rect: [u32; 4],
     vertices: &mut [Vertex],
     screen: [u32; 2],
-    scratch: &PlainDword,
+    scratch: &Cell<u32>,
     spread: Spread,
 ) {
     let [x, y, width, height] = rect.map(|n| int(n as i32));
@@ -98,7 +98,7 @@ fn quad_tail_math_in(
 
 /// The tail's arithmetic on the game's scales (the tests').
 #[cfg(test)]
-fn quad_tail_math(rect: [u32; 4], vertices: &mut [Vertex], screen: [u32; 2], scratch: &PlainDword) {
+fn quad_tail_math(rect: [u32; 4], vertices: &mut [Vertex], screen: [u32; 2], scratch: &Cell<u32>) {
     quad_tail_math_in(
         crate::test_support::own::race()
             .viewer_panel()
@@ -187,7 +187,7 @@ mod reference_vectors {
                         }),
                         *(crate::test_support::vectors::block_vectors::at(a[2]) as *const [u32; 2]),
                         &*(crate::test_support::vectors::block_vectors::at(a[3])
-                            as *const PlainDword),
+                            as *const Cell<u32>),
                     )
                 };
                 quad_tail_math(rect, &mut verts, screen, scratch);

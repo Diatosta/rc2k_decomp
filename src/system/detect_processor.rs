@@ -3,8 +3,9 @@
 //! plain FPU test on a processor without it. The clock is no longer timed (a quarter of a
 //! second at every start, for the log alone): `cpu_mhz` stays 0.
 
-use crate::memory::session::{Machine, PlainDword};
+use crate::memory::session::Machine;
 use rc2k_core::system::processor::{Var, detect};
+use std::cell::Cell;
 
 /// Whether toggling `bit` in the flags changes them: yes on every processor these builds can
 /// run on, which all have SSE2.
@@ -72,7 +73,7 @@ impl Processor for Real {
 
 /// Each variable but the FPU's word (the scratch buffer's first bytes) and the FPU flag
 /// (`HostShared`, read by the audio thread).
-fn cell(m: &Machine, v: Var) -> &PlainDword {
+fn cell(m: &Machine, v: Var) -> &Cell<u32> {
     match v {
         Var::Family => &m.cpu_family,
         Var::Signature => &m.cpu_signature,

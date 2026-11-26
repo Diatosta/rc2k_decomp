@@ -9,12 +9,12 @@
 use crate::errors::Refused;
 use crate::math::cell_x87::PlainX87;
 use crate::math::x87_float::{int, ld, st};
-use crate::memory::session::PlainDword;
 use crate::physics::car_store::Car;
 use crate::physics::figures::CAMERA_FRAME_LIMIT;
 use crate::physics::flow::{hold_high_to, hold_low_to, negated};
 use crate::physics::step_families::CameraInputs;
 use crate::race::numbers_store::Numbers;
+use std::cell::Cell;
 
 // Core: `rc2k_core::physics::camera_view::shakes` (the x87 steps stay).
 fn steps(
@@ -30,7 +30,7 @@ fn steps(
     if rc2k_core::physics::camera_view::shakes(car.camera_view, car.all_wheels_off) {
         x87_1(c.numbers, car, scene);
         // The holds work on a dword the shake's bits are copied into and out of.
-        let y = PlainDword::new(scene.line_and_shake().camera_shake_y);
+        let y = Cell::new(scene.line_and_shake().camera_shake_y);
         hold_high_to(&y, CAMERA_FRAME_LIMIT);
         hold_low_to(&y, negated(CAMERA_FRAME_LIMIT));
         scene.line_and_shake_mut().camera_shake_y = y.get();

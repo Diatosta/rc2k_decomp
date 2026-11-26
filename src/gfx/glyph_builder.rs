@@ -3,6 +3,7 @@
 //! (offsets in the decoded buffer).
 
 use crate::gfx::fill_row_table::row_address;
+use std::cell::Cell;
 
 pub use rc2k_core::gfx::glyphs::{
     DIRECT_COLOUR, Glyph, ONE_FILE, RUN_LENGTHS, Sheet, SheetPixels, WIDE_HEAD, WITH_ALPHA, append,
@@ -55,11 +56,7 @@ impl SheetPixels for RowTable<'_> {
 }
 
 /// On the palette at `palette` (an RVA): see `rc2k_core::gfx::glyphs::transparent_of`.
-pub fn transparent_of(
-    flags: u32,
-    backdrop: u32,
-    palette: &[crate::memory::session::PlainDword; 256],
-) -> u32 {
+pub fn transparent_of(flags: u32, backdrop: u32, palette: &[Cell<u32>; 256]) -> u32 {
     rc2k_core::gfx::glyphs::transparent_of(
         flags,
         backdrop,

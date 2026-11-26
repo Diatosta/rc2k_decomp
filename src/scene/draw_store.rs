@@ -4,7 +4,7 @@
 //! (the x87 code's shared dword, the physics' work floats, the turns' sines): plain fields
 //! (`scene::owner::Scene::draw_work`).
 
-use crate::memory::session::PlainDword;
+use std::cell::Cell;
 
 /// The scene's draw variables: a plain record (`session::DrawPlain`), written on the game's
 /// thread between frames and read there and, as a copy made when a drawing scope opens, by the
@@ -92,22 +92,22 @@ impl DrawWork {
 /// starts at the scene's value and puts its value back when it is dropped.
 pub struct ScratchCell<'a> {
     scene: &'a crate::scene::owner::Scene,
-    cell: PlainDword,
+    cell: Cell<u32>,
 }
 
 impl<'a> ScratchCell<'a> {
     pub fn new(scene: &'a crate::scene::owner::Scene) -> Self {
         Self {
             scene,
-            cell: PlainDword::new(scene.draw_work().scratch),
+            cell: Cell::new(scene.draw_work().scratch),
         }
     }
 }
 
 impl std::ops::Deref for ScratchCell<'_> {
-    type Target = PlainDword;
+    type Target = Cell<u32>;
 
-    fn deref(&self) -> &PlainDword {
+    fn deref(&self) -> &Cell<u32> {
         &self.cell
     }
 }

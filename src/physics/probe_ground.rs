@@ -42,6 +42,7 @@ use crate::physics::step_families::GroundInputs;
 use crate::race::scene_points::OwnPoints;
 use crate::scene::rotate_point::rotate_point;
 use rc2k_core::physics::ground;
+use std::cell::Cell;
 
 pub const MOST_POINTS: u32 = 0x40;
 
@@ -103,7 +104,7 @@ fn probe_points(
     work: &mut ProbeLists,
 ) -> Result<(), Refused> {
     // The work values the point's steps spill through (each is stored before it is read).
-    let scratch = crate::memory::session::PlainDword::new(0);
+    let scratch = Cell::new(0);
     let k65536 = c.numbers.k65536.get();
     work.crossed_probe = u32::MAX;
     for b in 0..n {

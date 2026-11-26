@@ -6,9 +6,8 @@
 
 use crate::memory::PlainList;
 use crate::memory::plain_buffer::PlainBuffer;
-use crate::memory::session::{
-    Cell32, PlainByte, PlainDword, PlainFlag, PlainFloat, PlainInt, PlainWord,
-};
+use crate::memory::session::{Cell32, PlainByte, PlainFlag, PlainFloat, PlainInt, PlainWord};
+use std::cell::Cell;
 
 /// A value held as bytes: a cell, an array of them, or a record listed with `plain_fields!`.
 pub trait Leaf {
@@ -51,7 +50,7 @@ macro_rules! leaf_of_dword {
         }
     )*};
 }
-leaf_of_dword!(PlainDword, PlainFloat, PlainInt);
+leaf_of_dword!(Cell<u32>, PlainFloat, PlainInt);
 
 impl Leaf for PlainFlag {
     fn byte_len(&self) -> usize {

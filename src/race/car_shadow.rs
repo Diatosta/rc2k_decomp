@@ -10,7 +10,7 @@
 use crate::errors::{BadInput, Refused};
 use crate::math::cell_x87::CellX87;
 use crate::memory::plain_floats::FloatRow;
-use crate::memory::session::{PlainByte, PlainDword, PlainFloat};
+use crate::memory::session::{PlainByte, PlainFloat};
 use crate::physics::car_store::Car;
 use crate::physics::ground_query::{GroundEnv, GroundSearch};
 use crate::race::owner_course::CourseReads;
@@ -18,43 +18,44 @@ use crate::race::scene_points::{OwnPoints, point_word, point_xz, put_point_word}
 use crate::race::trap::Trap;
 use crate::scene::polygon::{list_cell, old_list_cell};
 use crate::scene::polygon_store::PolygonEntry;
+use std::cell::Cell;
 
 /// One shadow point (0x20 bytes): the corner of the car's shadow, first as floats, then
 /// as whole numbers.
 pub(super) struct ShadowPoint {
     /// X.
-    pub x: PlainDword,
+    pub x: Cell<u32>,
     /// Y.
-    pub y: PlainDword,
+    pub y: Cell<u32>,
     /// Z.
-    pub z: PlainDword,
+    pub z: Cell<u32>,
     /// The angle from the first point (`fpatan` of x and z), then whole numbers.
-    pub angle: PlainDword,
+    pub angle: Cell<u32>,
     /// The distance from the car.
-    pub length: PlainDword,
+    pub length: Cell<u32>,
     /// 0 once the angles are laid (`race::car_shadow::shadow_angles`).
-    pub zeroed: PlainDword,
+    pub zeroed: Cell<u32>,
     /// The record's last two dwords; only moved with the record when points are swapped or
     /// sorted, never read for a value.
-    pub carried_words: [PlainDword; 2],
+    pub carried_words: [Cell<u32>; 2],
 }
 
 impl ShadowPoint {
     /// A record of zeros.
     pub const fn new() -> Self {
         Self {
-            x: PlainDword::new(0),
-            y: PlainDword::new(0),
-            z: PlainDword::new(0),
-            angle: PlainDword::new(0),
-            length: PlainDword::new(0),
-            zeroed: PlainDword::new(0),
-            carried_words: [PlainDword::new(0), PlainDword::new(0)],
+            x: Cell::new(0),
+            y: Cell::new(0),
+            z: Cell::new(0),
+            angle: Cell::new(0),
+            length: Cell::new(0),
+            zeroed: Cell::new(0),
+            carried_words: [Cell::new(0), Cell::new(0)],
         }
     }
 
     /// The record's eight dwords, in order (it is swapped and sorted whole).
-    pub fn words(&self) -> [&PlainDword; 8] {
+    pub fn words(&self) -> [&Cell<u32>; 8] {
         [
             &self.x,
             &self.y,
@@ -75,11 +76,11 @@ pub(super) struct ShadowWork {
     /// The shadow's points, records of 0x20 bytes (0x40 at most), the hull's records after.
     points: [ShadowPoint; 0x100],
     /// The car's corners (`shadow_point_count`; from its block's `probe_count`).
-    point_count: PlainDword,
+    point_count: Cell<u32>,
     /// The length of the farthest point (`shadow_points`).
     farthest_length: PlainFloat,
     /// The farthest point's number.
-    farthest: PlainDword,
+    farthest: Cell<u32>,
     /// The first point's angle (`shadow_angles`).
     first_angle: PlainFloat,
     /// Cos(turn) x cot(sun) (`sun_slant`).
@@ -87,47 +88,47 @@ pub(super) struct ShadowWork {
     /// Sin(turn) x cot(sun).
     slant_z: PlainFloat,
     /// The shadow hull's points.
-    hull_count: PlainDword,
+    hull_count: Cell<u32>,
     /// What the shadow is raised above the face (0x1999, `cast_car_shadows`).
-    lift: PlainDword,
+    lift: Cell<u32>,
     /// The shadow's texture (0xC3).
-    texture: PlainDword,
+    texture: Cell<u32>,
     /// The three corners (scene point numbers) of the course face the shadow is cut to.
-    face_corners: [PlainDword; 3],
+    face_corners: [Cell<u32>; 3],
     /// The edge cut by: x and z from, x and z to (`clip_to_edge`).
-    edge: [PlainDword; 4],
+    edge: [Cell<u32>; 4],
     /// `edge_crossing`'s work dwords.
-    crossing: [PlainDword; 14],
+    crossing: [Cell<u32>; 14],
     /// The next new scene point (`shadow_on_face`, `edge_crossing`).
-    next_point: PlainDword,
+    next_point: Cell<u32>,
     /// The hull's list.
-    list: [PlainDword; 64],
+    list: [Cell<u32>; 64],
     /// Its count.
-    list_count: PlainDword,
+    list_count: Cell<u32>,
     /// The ground's height under the car.
-    ground: PlainDword,
+    ground: Cell<u32>,
 }
 
 impl ShadowWork {
     pub fn new() -> Self {
         Self {
             points: std::array::from_fn(|_| ShadowPoint::new()),
-            point_count: PlainDword::new(0),
+            point_count: Cell::new(0),
             farthest_length: PlainFloat::new(0.0),
-            farthest: PlainDword::new(0),
+            farthest: Cell::new(0),
             first_angle: PlainFloat::new(0.0),
             slant_x: PlainFloat::new(0.0),
             slant_z: PlainFloat::new(0.0),
-            hull_count: PlainDword::new(0),
-            lift: PlainDword::new(0),
-            texture: PlainDword::new(0),
-            face_corners: [const { PlainDword::new(0) }; 3],
-            edge: [const { PlainDword::new(0) }; 4],
-            crossing: [const { PlainDword::new(0) }; 14],
-            next_point: PlainDword::new(0),
-            list: [const { PlainDword::new(0) }; 64],
-            list_count: PlainDword::new(0),
-            ground: PlainDword::new(0),
+            hull_count: Cell::new(0),
+            lift: Cell::new(0),
+            texture: Cell::new(0),
+            face_corners: [const { Cell::new(0) }; 3],
+            edge: [const { Cell::new(0) }; 4],
+            crossing: [const { Cell::new(0) }; 14],
+            next_point: Cell::new(0),
+            list: [const { Cell::new(0) }; 64],
+            list_count: Cell::new(0),
+            ground: Cell::new(0),
         }
     }
 }
@@ -222,7 +223,7 @@ fn shadow_hull(work: &ShadowWork) -> Result<(), Refused> {
     let at = |n: usize| point_at(work, n as u32);
     let mut records: Vec<Record> = Vec::new();
     for n in 0..hull_records(count) {
-        records.push(at(n)?.words().map(PlainDword::get));
+        records.push(at(n)?.words().map(Cell::get));
     }
     let before = records.clone();
     let h = hull(&mut records, count)?;
@@ -1226,13 +1227,13 @@ mod vector_tests {
                 sun_slant(&work, sun, turn);
                 let at = [r.float(), r.float(), r.float()];
                 let point = ShadowPoint {
-                    x: PlainDword::new(at[0]),
-                    y: PlainDword::new(at[1]),
-                    z: PlainDword::new(at[2]),
-                    angle: PlainDword::new(0),
-                    length: PlainDword::new(0),
-                    zeroed: PlainDword::new(0),
-                    carried_words: [PlainDword::new(0), PlainDword::new(0)],
+                    x: Cell::new(at[0]),
+                    y: Cell::new(at[1]),
+                    z: Cell::new(at[2]),
+                    angle: Cell::new(0),
+                    length: Cell::new(0),
+                    zeroed: Cell::new(0),
+                    carried_words: [Cell::new(0), Cell::new(0)],
                 };
                 let got = [
                     work.slant_x.get().to_bits(),

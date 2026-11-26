@@ -207,6 +207,8 @@ impl<T: PlainRecord + 'static> Holder for Fixed<T> {
 /// A game-thread plain record as a listed store (see the module doc).
 struct OnPlain<H: Holder + 'static> {
     holder: &'static H,
+    /// Where the value lives, for a store that is one cell (the places a setting's table names).
+    cell_addr: Option<usize>,
 }
 
 #[allow(
@@ -262,8 +264,8 @@ impl<H: Holder> Walk for OnPlain<H> {
         self.holder.write(record)
     }
 
-    fn first_addr(&self, _path: &str) -> Option<usize> {
-        None
+    fn first_addr(&self, path: &str) -> Option<usize> {
+        self.cell_addr.filter(|_| path.is_empty())
     }
 
     fn keep(&self) -> Box<dyn Fn() + '_> {
@@ -280,20 +282,29 @@ impl<H: Holder> Walk for OnPlain<H> {
 fn on_plain<T: PlainRecord + 'static>(
     cell: &'static std::cell::RefCell<T>,
 ) -> &'static OnPlain<std::cell::RefCell<T>> {
-    Box::leak(Box::new(OnPlain { holder: cell }))
+    Box::leak(Box::new(OnPlain {
+        holder: cell,
+        cell_addr: None,
+    }))
 }
 
 /// A game-thread `Cell` of a plain value as a listed store.
 fn on_cell<T: PlainRecord + Copy + 'static>(
     cell: &'static std::cell::Cell<T>,
 ) -> &'static OnPlain<std::cell::Cell<T>> {
-    Box::leak(Box::new(OnPlain { holder: cell }))
+    Box::leak(Box::new(OnPlain {
+        holder: cell,
+        cell_addr: Some(std::ptr::from_ref(cell).addr()),
+    }))
 }
 
 /// A plain record nothing writes as a listed store (read by path, never put back).
 fn on_plain_fixed<T: PlainRecord + 'static>(record: &'static T) -> &'static OnPlain<Fixed<T>> {
     let holder: &'static Fixed<T> = Box::leak(Box::new(Fixed(record)));
-    Box::leak(Box::new(OnPlain { holder }))
+    Box::leak(Box::new(OnPlain {
+        holder,
+        cell_addr: None,
+    }))
 }
 
 /// A game-thread byte buffer (`PlainBuffer`) as a listed store: the path is always the whole

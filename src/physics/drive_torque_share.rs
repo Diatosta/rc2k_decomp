@@ -11,6 +11,7 @@ use crate::physics::car_store::Car;
 use crate::physics::figures::{TORQUE_SHARE_A, TORQUE_SHARE_B, TORQUE_SHARE_C};
 use crate::physics::tables_store::PhysicsTables;
 use crate::race::numbers_store::Numbers;
+use std::cell::Cell;
 use std::cmp::Ordering;
 
 /// The drive torque's share of this step: the torque times the share of the gears left
@@ -27,7 +28,7 @@ pub fn drive_torque_share(
         crate::memory::session::PlainFloat::new(scene.draw_work().work_float_b),
     );
     // The step's count: stored before it is read, as a whole number.
-    let count = crate::memory::session::PlainDword::new(0);
+    let count = Cell::new(0);
     let n = if car.drive_kind == 1 {
         TORQUE_SHARE_A
     } else {
