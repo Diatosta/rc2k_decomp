@@ -70,6 +70,11 @@ fn refuse(why: &str) -> ! {
 static SEED: AtomicU64 = AtomicU64::new(0);
 const WAITING: u64 = 1 << 32;
 
+/// The next stage to load starts its random numbers from `seed` (taken once).
+pub fn seed_next_stage(seed: u32) {
+    SEED.store(WAITING | u64::from(seed), Ordering::Relaxed);
+}
+
 /// A stage about to load (`race::load_stage`): the random numbers from the launch's seed, if
 /// one waits. The effects' generator from a value of its own made from it, so the two do not
 /// run in step.
@@ -252,7 +257,7 @@ fn run_net_game(o: Owners<'static>, launch: &NetLaunch) -> Result<(), Refused> {
 /// the first race.
 fn prepare_unwrapped(launch: &Launch) {
     if let Some(seed) = launch.seed {
-        SEED.store(WAITING | u64::from(seed), Ordering::Relaxed);
+        seed_next_stage(seed);
     }
     QUIT_AFTER_RACE.store(launch.then == Then::Quit, Ordering::Relaxed);
 }
@@ -796,7 +801,7 @@ impl Answers<Game<'static>> for GameAnswers<'_> {
 
     fn before_race(&mut self, _game: &mut Game<'static>) -> Result<(), Refused> {
         if let Some(seed) = self.launch.seed {
-            SEED.store(WAITING | u64::from(seed), Ordering::Relaxed);
+            seed_next_stage(seed);
         }
         Ok(())
     }

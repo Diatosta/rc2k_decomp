@@ -94,6 +94,10 @@ pub fn viewer_load_stage(race: &'static Race, o: Owners<'static>) -> Result<(), 
             shared.replay_file_mut().viewer_fonts_built = 1;
         }
         crate::race::read_replay_header::read_replay_header(race);
+        // A replay looks the same at every viewing: its random numbers start from its own seed.
+        crate::menu::launch::seed_next_stage(rc2k_core::race::replay::viewing_seed(
+            race.replay_work().header_seed,
+        ));
         { stage_loading::load_stage(race, o) }?;
         race_end::reset_race_sounds(&race_end::SoundVars::game(sound), o)?;
         crate::menu::replay_viewer::palettes::viewer_palettes(shared, scene, gfx, o.system)?;

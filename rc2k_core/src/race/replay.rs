@@ -175,6 +175,17 @@ pub const HEADER_SETTINGS: [Setting; 13] = [
     Setting::GameOver(1),
 ];
 
+/// What the viewed replay's random numbers start from (which roadside objects light up, the
+/// camera cuts, the mud, the particles): the header's seed mixed with a constant so that a header
+/// without one (0) still gives a state the generator runs from. The same replay, the same numbers.
+pub fn viewing_seed(header_seed: u32) -> u32 {
+    const SALT: u32 = 0x5EED_0001;
+    match header_seed ^ SALT {
+        0 => SALT,
+        seed => seed,
+    }
+}
+
 /// The settings logged when a header is read (all but the seed), in order.
 pub fn read_logged() -> &'static [Setting] {
     &HEADER_SETTINGS[1..]
@@ -186,6 +197,14 @@ mod tests {
 
     const PLAIN_PACKED_LEN: usize = 6107;
     const PLAIN_PACKED_HASH: u64 = 13_287_960_318_591_659_994;
+
+    #[test]
+    fn a_viewing_seed_follows_the_header_and_is_never_zero() {
+        assert_eq!(viewing_seed(7), viewing_seed(7));
+        assert_ne!(viewing_seed(7), viewing_seed(8));
+        assert_ne!(viewing_seed(0), 0);
+        assert_ne!(viewing_seed(0x5EED_0001), 0);
+    }
 
     #[test]
     fn recording() {

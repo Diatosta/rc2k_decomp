@@ -216,6 +216,8 @@ enlarged on a taller one, so they take the same share of a 1080-line, 1440-line 
 `--render-replay` plays a replay without a window on the screen or a sound device, as fast as
 the frames can be drawn, and writes the picture and the game's sound as a video file. The replay
 runs tick for tick as when it is watched; only the clock is the video's own.
+The random numbers (the lit roadside objects, the camera cuts, the mud, the particles) start from the
+replay's own recorded seed, so the same replay always renders to the same pictures.
 
 ```
 rc2k --render-replay savedata/replay/replay00 --out run.mp4 --size 1920x1080 --fps 60

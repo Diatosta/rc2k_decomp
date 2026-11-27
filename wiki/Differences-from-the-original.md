@@ -35,6 +35,7 @@ the switches of the command line are on [Running and options](Running-and-option
 - **Playing through Steam** (in progress): [Network play](#network-play).
 - **Replays rendered to a video**, from the viewer's camera button in a third row and from the command line:
   [Replays](#replays).
+- **A replay looks the same at every viewing** (camera cuts, lit roadside objects, particles): [Replays](#replays).
 - **The render dialog, its progress panel and the notices scale with the screen** (laid out for 600
   lines and enlarged on a taller one, so they are not tiny on a 1440-line or a phone's screen); video
   rendering is a desktop feature for now: phones and the web build show no render button.
@@ -346,6 +347,11 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
   [--fps N] [--quality low|medium|high|best] [--no-sound] [--from SECONDS] [--to SECONDS]` does it
   without a window (the part ends at the whole second after `--to`). The video is written through an
   `ffmpeg` on the path (H.264 with AAC sound when it has them).
+- **A replay looks the same at every viewing.** The random numbers of a viewed replay (which roadside
+  objects light up, the replay camera's cuts, the mud on the car, the particles) start from the
+  seed the replay's header records, not from the time as in the original, so watching it twice, or
+  rendering it to a video twice, gives the same pictures (night frames included). It is the same
+  for both replay formats; the race itself is not changed.
 - **`--replay <slot|file>`** starts a saved replay at once, `--then menus` or `--then quit`.
 - **Every race is recorded in a replay format of its own** (see [Replay files](Replay-files)): up to eight cars,
   all of them recorded, the computer's cars and the other machines' cars of a network race too (their motion is
