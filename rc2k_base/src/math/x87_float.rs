@@ -85,8 +85,11 @@ fn significant_bits(x: f64) -> u32 {
     53 - fraction.trailing_zeros().min(52)
 }
 
+// The directed roundings' entry points are cold (out of line): only the windscreen flakes round
+// other than to nearest, and their code inlined into every operation slows all the others.
+
 /// A sum under the directed rounding `mode` (`r` is the sum rounded to nearest).
-#[inline]
+#[cold]
 fn add_directed(mode: Rounding, a: f64, b: f64, r: f64) -> X {
     if r == 0.0 && a.is_sign_negative() != b.is_sign_negative() {
         // a sum of opposites is +0, but -0 when rounding down
@@ -97,7 +100,7 @@ fn add_directed(mode: Rounding, a: f64, b: f64, r: f64) -> X {
 }
 
 /// A product under the directed rounding `mode`.
-#[inline]
+#[cold]
 fn mul_directed(mode: Rounding, a: f64, b: f64, r: f64) -> X {
     // Two operands whose significant bits fit together in a double's make an exact product (unless
     // it is subnormal): nearly all products of floats, and the cost of the fused multiply-add
@@ -109,7 +112,7 @@ fn mul_directed(mode: Rounding, a: f64, b: f64, r: f64) -> X {
 }
 
 /// A quotient under the directed rounding `mode`.
-#[inline]
+#[cold]
 fn div_directed(mode: Rounding, a: f64, b: f64, r: f64) -> X {
     // the remainder of the division has the sign of the error times the divisor's
     let rem = (-r).mul_add(b, a);
@@ -449,6 +452,7 @@ pub fn st(x: X) -> u32 {
 /// `st` under the directed rounding `mode`: `n` is `x` rounded to a float to nearest. As in
 /// `directed`, the usual case (`n` a nonzero finite float) is worked out without a branch on the
 /// data.
+#[cold]
 fn st_directed(mode: Rounding, x: f64, n: f32) -> u32 {
     // `n` is `x` rounded to nearest: above `x` when the difference is positive
     let off = f64::from(n) - x;
