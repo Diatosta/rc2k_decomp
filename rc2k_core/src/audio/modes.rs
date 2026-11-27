@@ -166,7 +166,7 @@ mod tests {
         o.choice.channels = 1;
         let mut logged = Vec::new();
         choose_modes(&mut o, &mut race, &mut menu, &QUALITIES_MODES, |l| {
-            logged.push(l)
+            logged.push(l);
         })
         .unwrap();
         assert_eq!(race, 0x22 | MORE_CHANNELS | OWN_BUFFERS | DIRECT_SOUND);
