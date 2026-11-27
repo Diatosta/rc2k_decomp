@@ -499,6 +499,34 @@ impl Clock<'_> {
     }
 }
 
+/// How long the wait for a picture's time sleeps between looks at the window and the keys.
+const WAIT_STEP: std::time::Duration = std::time::Duration::from_millis(4);
+
+/// Waits until the film's clock reaches `due` (or stalls, see `pacing::still_waiting`), handling
+/// the window's messages and the keys all the while, so a clock that stops cannot freeze the
+/// window or the skip key. Some(key) ends the film: the key pressed, or 0 for a closed window.
+fn wait_until_due(
+    o: crate::owners::Owners<'static>,
+    clock: &Clock,
+    due: std::time::Duration,
+) -> Option<u8> {
+    loop {
+        let now = clock.now();
+        if !rc2k_core::film::pacing::still_waiting(due, now, clock.wall()) {
+            return None;
+        }
+        std::thread::sleep((due - now).min(WAIT_STEP));
+        crate::shell::frame::pump_messages_now(o);
+        if o.system.session.flags.quitting.is_set() {
+            return Some(0);
+        }
+        let key = crate::input::take_key::take_key(o.input);
+        if key != 0 {
+            return Some(key);
+        }
+    }
+}
+
 /// The frames until the end or a key: the key, or 0 at the end.
 fn run(film: &mut Film, o: crate::owners::Owners<'static>) -> u8 {
     let (gfx, system, input) = (o.gfx, o.system, o.input);
@@ -574,14 +602,10 @@ fn run(film: &mut Film, o: crate::owners::Owners<'static>) -> u8 {
         }
         // the frame's time on the film's clock
         let due = frame * shown;
-        if next.is_some() {
-            loop {
-                let now = clock.now();
-                if !rc2k_core::film::pacing::still_waiting(due, now, clock.wall()) {
-                    break;
-                }
-                std::thread::sleep((due - now).min(std::time::Duration::from_millis(4)));
-            }
+        if next.is_some()
+            && let Some(key) = wait_until_due(o, &clock, due)
+        {
+            break key;
         }
         shown += 1;
         let Some(next) = next else {
