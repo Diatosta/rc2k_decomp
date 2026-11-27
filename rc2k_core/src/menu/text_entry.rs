@@ -3,7 +3,7 @@
 //! the players' names fitted to their width.
 
 use crate::Invalid;
-use crate::input::scan_codes;
+use crate::input::key_meaning::KeyMeaning;
 
 /// The bytes the helpers copy and clear: a text field is 0x20 bytes with its NUL.
 pub const TEXT_LEN: usize = 0x1F;
@@ -132,11 +132,13 @@ pub enum Key {
 pub fn key(k: u8) -> Key {
     match k {
         0 => Key::None,
-        scan_codes::ESCAPE => Key::Escape,
-        scan_codes::ENTER => Key::Enter,
-        scan_codes::DELETE => Key::Clear,
-        scan_codes::BACKSPACE => Key::Backspace,
-        k => Key::Other(k),
+        k => match KeyMeaning::of(k) {
+            KeyMeaning::Escape => Key::Escape,
+            KeyMeaning::Enter => Key::Enter,
+            KeyMeaning::Delete => Key::Clear,
+            KeyMeaning::Backspace => Key::Backspace,
+            _ => Key::Other(k),
+        },
     }
 }
 
@@ -156,6 +158,7 @@ pub fn too_wide(width: i32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::input::scan_codes;
 
     #[test]
     fn entry() {

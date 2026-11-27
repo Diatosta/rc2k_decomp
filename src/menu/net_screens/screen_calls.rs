@@ -74,9 +74,7 @@ pub fn list_key(
 
 /// A list screen's other keys: a screenshot (R, when they are on), the lexicon.
 pub fn other_key(o: crate::owners::Owners<'static>, key: u8) -> Result<(), Refused> {
-    if o.gfx.shots.on.get() != 0 && key == rc2k_core::input::frame::SCREENSHOT_KEY {
-        crate::gfx::take_screenshot::take_screenshot(o.gfx, o.system)?;
-    }
+    crate::gfx::take_screenshot::take_screenshot_if_key(key, o)?;
     crate::language::maybe_compile_lexicon::maybe_compile_lexicon(
         o.input
             .devices

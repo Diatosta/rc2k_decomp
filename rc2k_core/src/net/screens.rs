@@ -3,7 +3,7 @@
 //! moves, and what a value or a time is shown as.
 
 use crate::Invalid;
-use crate::input::scan_codes;
+use crate::input::key_meaning::KeyMeaning;
 
 /// Whether the blink is in its lit half: bit 3 of the time since the highlight moved clear.
 pub fn blink_lit(frame_clock: u32, move_clock: u32) -> bool {
@@ -130,11 +130,11 @@ pub enum ListKey {
 
 impl ListKey {
     pub fn of(key: u8) -> ListKey {
-        match key {
-            scan_codes::UP => ListKey::Up,
-            scan_codes::DOWN => ListKey::Down,
-            scan_codes::ENTER => ListKey::Enter,
-            scan_codes::ESCAPE => ListKey::Escape,
+        match KeyMeaning::of(key) {
+            KeyMeaning::Up => ListKey::Up,
+            KeyMeaning::Down => ListKey::Down,
+            KeyMeaning::Enter => ListKey::Enter,
+            KeyMeaning::Escape => ListKey::Escape,
             _ => ListKey::Other,
         }
     }
@@ -397,6 +397,7 @@ pub fn number_value(edited: bool, number: u32) -> Number {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::input::scan_codes;
     use crate::net::players::State;
 
     #[test]

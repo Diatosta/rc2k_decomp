@@ -402,9 +402,7 @@ fn stopped_key(
     key: u8,
 ) -> Result<Next, Refused> {
     let list_state = &o.menus.list;
-    if o.gfx.shots.on.get() != 0 && key == rc2k_core::input::frame::SCREENSHOT_KEY {
-        crate::gfx::take_screenshot::take_screenshot(o.gfx, o.system)?;
-    }
+    crate::gfx::take_screenshot::take_screenshot_if_key(key, o)?;
     if race.viewer_buffers().camera_edit != 0 {
         return Ok(match key {
             scan_codes::LEFT => Next::Action(0x1E),

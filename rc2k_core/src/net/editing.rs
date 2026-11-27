@@ -3,7 +3,7 @@
 //! Like `crate::install::edits`, with the network's own keys and room.
 
 use crate::Invalid;
-use crate::input::scan_codes;
+use crate::input::key_meaning::KeyMeaning;
 use crate::strings::bytes::Bytes;
 
 /// The item edited when none is.
@@ -32,11 +32,11 @@ pub enum EditKey {
 
 impl EditKey {
     pub fn of(key: u8) -> EditKey {
-        match key {
-            scan_codes::ESCAPE => EditKey::Escape,
-            scan_codes::ENTER => EditKey::Enter,
-            scan_codes::DELETE => EditKey::Clear,
-            scan_codes::BACKSPACE => EditKey::Backspace,
+        match KeyMeaning::of(key) {
+            KeyMeaning::Escape => EditKey::Escape,
+            KeyMeaning::Enter => EditKey::Enter,
+            KeyMeaning::Delete => EditKey::Clear,
+            KeyMeaning::Backspace => EditKey::Backspace,
             _ => EditKey::Other,
         }
     }
@@ -116,6 +116,7 @@ impl Setting {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::input::scan_codes;
 
     #[test]
     fn keys() {

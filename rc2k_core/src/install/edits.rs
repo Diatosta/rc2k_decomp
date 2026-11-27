@@ -1,7 +1,7 @@
 //! The installer's edit items being edited: what a key does to the text, and the limits on it.
 
 use crate::Invalid;
-use crate::input::scan_codes;
+use crate::input::key_meaning::KeyMeaning;
 use crate::strings::bytes::Bytes;
 
 /// What a key does to an edit being edited.
@@ -24,12 +24,12 @@ pub enum EditKey {
 impl EditKey {
     /// The key's way, for a key that is not a character itself (bit 8 of the key code clear).
     pub fn of(key: u8) -> EditKey {
-        match key {
-            scan_codes::ESCAPE => EditKey::Escape,
-            scan_codes::ENTER => EditKey::Enter,
-            scan_codes::DELETE => EditKey::Clear,
-            scan_codes::BACKSPACE => EditKey::Backspace,
-            scan_codes::UP | scan_codes::DOWN | scan_codes::LEFT | scan_codes::RIGHT => {
+        match KeyMeaning::of(key) {
+            KeyMeaning::Escape => EditKey::Escape,
+            KeyMeaning::Enter => EditKey::Enter,
+            KeyMeaning::Delete => EditKey::Clear,
+            KeyMeaning::Backspace => EditKey::Backspace,
+            KeyMeaning::Up | KeyMeaning::Down | KeyMeaning::Left | KeyMeaning::Right => {
                 EditKey::Arrow
             }
             _ => EditKey::Other,
@@ -69,6 +69,7 @@ pub fn too_wide(width: u32, widest: u16) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::input::scan_codes;
 
     #[test]
     fn editing() {

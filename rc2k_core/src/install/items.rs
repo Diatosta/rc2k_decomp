@@ -2,7 +2,7 @@
 //! a key does to a page's highlighted item.
 
 use super::flow::Answer;
-use crate::input::scan_codes;
+use crate::input::key_meaning::KeyMeaning;
 
 /// Whether the highlighted (unmarked) item is lit: an edit being edited
 /// (`editing`: its record's bit 0, `None` for any other kind) always, any other while the clock's
@@ -61,14 +61,14 @@ pub fn page_key(key: u8) -> Option<PageKey> {
     if key == 0 || key & 0x80 != 0 {
         return None;
     }
-    Some(match key {
-        scan_codes::UP => PageKey::Item(ItemKey::Up),
-        scan_codes::DOWN => PageKey::Item(ItemKey::Down),
-        scan_codes::LEFT => PageKey::Item(ItemKey::Left),
-        scan_codes::RIGHT => PageKey::Item(ItemKey::Right),
-        scan_codes::DIGIT_1..=scan_codes::DIGIT_9 => PageKey::Item(ItemKey::Number),
-        scan_codes::ENTER => PageKey::Enter,
-        scan_codes::ESCAPE => PageKey::Escape,
+    Some(match KeyMeaning::of(key) {
+        KeyMeaning::Up => PageKey::Item(ItemKey::Up),
+        KeyMeaning::Down => PageKey::Item(ItemKey::Down),
+        KeyMeaning::Left => PageKey::Item(ItemKey::Left),
+        KeyMeaning::Right => PageKey::Item(ItemKey::Right),
+        KeyMeaning::Digit => PageKey::Item(ItemKey::Number),
+        KeyMeaning::Enter => PageKey::Enter,
+        KeyMeaning::Escape => PageKey::Escape,
         _ => PageKey::Other,
     })
 }
@@ -92,9 +92,9 @@ impl FolderKey {
         if key & 0x800 == 0 {
             return FolderKey::NotEdited;
         }
-        match key as u8 {
-            scan_codes::ESCAPE => FolderKey::Back,
-            scan_codes::ENTER => FolderKey::On,
+        match KeyMeaning::of(key as u8) {
+            KeyMeaning::Escape => FolderKey::Back,
+            KeyMeaning::Enter => FolderKey::On,
             _ => FolderKey::Other,
         }
     }
@@ -112,6 +112,7 @@ impl FolderKey {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::input::scan_codes;
 
     #[test]
     fn page_keys() {

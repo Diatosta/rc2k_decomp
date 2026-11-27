@@ -9,6 +9,7 @@ use crate::memory::session::Dword;
 use crate::test_support::own::race;
 use Step::*;
 use StepOperand::{CarFloatAt, CarWordAt};
+use rc2k_core::hud::pieces::SETTING_PIECES;
 use std::ffi::{CStr, CString};
 
 /// How a value is logged after its word: as a decimal or as eight hex digits.
@@ -421,7 +422,7 @@ pub fn front_end_to_race() -> Vec<Step<StepOperand>> {
         let jump = b.here();
         b.push(JumpIfEaxNot(0xFFFF_FFFF, 0));
         b.push(LoadImm(0));
-        for (field, bit) in OPTION_BITS {
+        for (field, bit) in OPTION_SETTINGS.into_iter().zip(SETTING_PIECES) {
             b.push(BitIf(Setting(car, field), bit));
         }
         b.0[jump] = JumpIfEaxNot(0xFFFF_FFFF, b.here());

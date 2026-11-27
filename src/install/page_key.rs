@@ -5,7 +5,6 @@
 
 use crate::errors::{BadInput, Refused};
 use crate::install::page_state::FolderHost;
-use rc2k_core::input::frame::SCREENSHOT_KEY;
 use rc2k_core::install::flow::{Answer, Page};
 use rc2k_core::install::model::{self, Kind, PageDef};
 
@@ -57,11 +56,8 @@ pub(super) fn page_key(
     if keyed.ignore_room {
         install.flags.ignore_room.set(true);
     }
-    if keyed.other
-        && crate::gfx::shots::on_byte(o.gfx) != 0
-        && keyed.key_word as u8 == SCREENSHOT_KEY
-    {
-        crate::gfx::take_screenshot::take_screenshot(o.gfx, o.system)?;
+    if keyed.other {
+        crate::gfx::take_screenshot::take_screenshot_if_key(keyed.key_word as u8, o)?;
     }
     let mut taken = keyed.taken;
     if !taken {

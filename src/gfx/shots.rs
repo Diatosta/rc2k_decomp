@@ -12,8 +12,3 @@ impl Shots {
         Shots { on: Cell::new(0) }
     }
 }
-
-/// The switch's first byte.
-pub fn on_byte(gfx: &crate::gfx::owner::Gfx) -> u8 {
-    gfx.shots.on.get() as u8
-}

@@ -74,13 +74,19 @@ fn slot_point(slot: u32) -> Result<std::ops::Range<usize>, BadInput> {
     Ok(at..at + 4)
 }
 
-pub fn drive_computer_car(race: &Race) -> Result<(), Refused> {
-    let course = &race.course;
-    let reaches = race.shared.car().run_ticks >= driver::FIRST_STEP
+/// Whether the computer drives the work car this step: far enough into the race, and the car's
+/// tilt (`crash_matrix[5]`) not below the driver's limit.
+pub fn reaches_driving(race: &Race) -> bool {
+    race.shared.car().run_ticks >= driver::FIRST_STEP
         && !x87::status_below(compare_full(
             race.shared.car().crash_matrix.at(5),
             race.shared.work().driver_tilt_limit,
-        ));
+        ))
+}
+
+pub fn drive_computer_car(race: &Race) -> Result<(), Refused> {
+    let course = &race.course;
+    let reaches = reaches_driving(race);
     if reaches && race.shared.vars().checkpoint_count == 0 {
         return Err(BadInput("no checkpoints (the tables' indices would be -1)").into());
     }

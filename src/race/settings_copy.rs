@@ -16,10 +16,7 @@ use crate::owners::Owners;
 use crate::physics::car_store::Car;
 use crate::race::owner::Race;
 use crate::race::state_store::RaceCar;
-use rc2k_core::hud::pieces::{
-    CAR_INFO, DRIVER_INFO, MAP_AREA, MESSAGE_DISPLAY, METRIC_UNITS, PACE_NOTES, PROGRESS_BAR,
-    REAR_MIRROR, REV_COUNTER,
-};
+use rc2k_core::hud::pieces::bits_from_settings;
 #[cfg(test)]
 mod old_machine;
 
@@ -705,10 +702,7 @@ fn hud_bits_of(race: &Race, car: usize) -> u32 {
     if bits != 0xFFFF_FFFF {
         return bits;
     }
-    OPTION_BITS
-        .iter()
-        .filter(|(setting, _)| *setting(&mut player) != 0)
-        .fold(0, |bits, (_, bit)| bits | bit)
+    bits_from_settings(OPTION_SETTINGS.map(|setting| *setting(&mut player)))
 }
 
 /// A player record's HUD pieces, by the same rule as `hud_bits_of`: its own word unless it is -1,
@@ -717,33 +711,30 @@ pub fn player_hud_bits(p: &crate::game_data::player::Player) -> u32 {
     if p.hud_bits != -1 {
         return p.hud_bits as u32;
     }
-    [
-        (p.map_area, MAP_AREA),
-        (p.rear_mirror, REAR_MIRROR),
-        (p.rev_counter, REV_COUNTER),
-        (p.message_display, MESSAGE_DISPLAY),
-        (p.driver_info, DRIVER_INFO),
-        (p.metric_units, METRIC_UNITS),
-        (p.progress_bar, PROGRESS_BAR),
-        (p.car_info, CAR_INFO),
-        (p.pace_notes, PACE_NOTES),
-    ]
-    .into_iter()
-    .filter(|&(setting, _)| setting != 0)
-    .fold(0, |bits, (_, bit)| bits | bit)
+    bits_from_settings([
+        p.map_area,
+        p.rear_mirror,
+        p.rev_counter,
+        p.message_display,
+        p.driver_info,
+        p.metric_units,
+        p.progress_bar,
+        p.car_info,
+        p.pace_notes,
+    ])
 }
 
-/// The head-up display's option bits: the settings word and the bit it sets.
-const OPTION_BITS: [(SettingWord, u32); 9] = [
-    (|r| &mut r.map_area, MAP_AREA),
-    (|r| &mut r.rear_mirror, REAR_MIRROR),
-    (|r| &mut r.rev_counter, REV_COUNTER),
-    (|r| &mut r.message_display, MESSAGE_DISPLAY),
-    (|r| &mut r.driver_info, DRIVER_INFO),
-    (|r| &mut r.metric_units, METRIC_UNITS),
-    (|r| &mut r.progress_bar, PROGRESS_BAR),
-    (|r| &mut r.car_info, CAR_INFO),
-    (|r| &mut r.pace_notes, PACE_NOTES),
+/// The head-up display's on/off settings of a race car, in the order of `SETTING_PIECES`.
+const OPTION_SETTINGS: [SettingWord; 9] = [
+    |r| &mut r.map_area,
+    |r| &mut r.rear_mirror,
+    |r| &mut r.rev_counter,
+    |r| &mut r.message_display,
+    |r| &mut r.driver_info,
+    |r| &mut r.metric_units,
+    |r| &mut r.progress_bar,
+    |r| &mut r.car_info,
+    |r| &mut r.pace_notes,
 ];
 
 #[cfg(test)]
@@ -764,8 +755,6 @@ mod tests {
         assert_eq!(player_hud_bits(&p), 0x1 | 0x10 | 0x80);
         p.hud_bits = 0x40;
         assert_eq!(player_hud_bits(&p), 0x40);
-        let bits: Vec<u32> = OPTION_BITS.iter().map(|&(_, bit)| bit).collect();
-        assert_eq!(bits, [0x10, 0x8, 0x1, 0x4, 0x2, 0x100, 0x40, 0x20, 0x80]);
     }
 
     /// A log and routine calls captured as text (floats by their bits).

@@ -17,3 +17,12 @@ pub fn take_screenshot(
     crate::gfx::write_screen_pcx::write_screen_pcx(None, true, gfx, system)?;
     Ok(())
 }
+
+/// `take_screenshot` when `key` is the screenshot key (a page's or list's key that no other
+/// meaning took).
+pub fn take_screenshot_if_key(key: u8, o: crate::owners::Owners<'static>) -> Result<(), Refused> {
+    if key == rc2k_core::input::frame::SCREENSHOT_KEY {
+        take_screenshot(o.gfx, o.system)?;
+    }
+    Ok(())
+}

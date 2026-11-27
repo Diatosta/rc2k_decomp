@@ -84,6 +84,8 @@ pub const PAD_2: u8 = 0x50;
 pub const PAD_3: u8 = 0x51;
 pub const PAD_0: u8 = 0x52;
 pub const PAD_PERIOD: u8 = 0x53;
+/// Print Screen (SysRq).
+pub const PRINT_SCREEN: u8 = 0x54;
 /// The extra key beside the left shift key.
 pub const BESIDE_LEFT_SHIFT: u8 = 0x56;
 pub const F11: u8 = 0x57;

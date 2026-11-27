@@ -4,12 +4,11 @@
 //! (`in_credits` set, or `run_kind` and `driver_kind` 2) `drive::drive_computer_car` supplies
 //! them. Refuses what `drive_computer_car` refuses (before anything).
 
-use crate::drive::drive_computer_car::drive_computer_car;
+use crate::drive::drive_computer_car::{drive_computer_car, reaches_driving};
 use crate::drive::next_camera_view::next_view_at;
 use crate::drive::start_blend::start_blend;
 use crate::errors::{BadInput, Refused};
 use crate::math::x87;
-use crate::memory::plain_floats::FloatRow;
 use crate::race::owner::Race;
 use crate::race::owner_shared::RaceShared;
 use rc2k_core::drive::controls::{FLIP_BIT, VIEW_BIT, computer_drives, flipped, read_keys};
@@ -39,18 +38,12 @@ pub fn read_car_controls(
     let race_owner = race;
 
     let course = &race.course;
+    // `drive_computer_car`'s refusal, before anything here is written.
     if computer(&race_owner.shared, net)
         && race_owner.shared.vars().checkpoint_count == 0
-        && race_owner.shared.car().run_ticks >= 0x320
+        && reaches_driving(race_owner)
     {
-        // `drive_computer_car`'s refusal, before anything here is written.
-        let reaches = !crate::math::x87::status_below(crate::math::x87::compare_full(
-            race_owner.shared.car().crash_matrix.at(5),
-            race_owner.shared.work().driver_tilt_limit,
-        ));
-        if reaches {
-            return Err(BadInput("no checkpoints for the computer's driving").into());
-        }
+        return Err(BadInput("no checkpoints for the computer's driving").into());
     }
     let input_keys = race_owner.shared.car().input_keys;
     course.lists.borrow_mut().input_keys_mask = input_keys;

@@ -11,6 +11,7 @@ pub mod force;
 pub mod frame;
 pub mod icons;
 pub mod joystick;
+pub mod key_meaning;
 pub mod keyboard;
 pub mod known_devices;
 pub mod layouts;

@@ -5,6 +5,10 @@
 use crate::memory::session::with_runs;
 use rc2k_core::input::scan_codes;
 
+/// Key codes the keyboard reading never makes (it makes 1 .. 0x58, 0x60 .. 0x62, 0x64 .. 0x6E and
+/// 0x78 .. 0x7A), kept among the reserved keys all the same.
+const UNUSED_CODES: [u8; 3] = [0x70, 0x63, 0x71];
+
 /// The keys' tables.
 pub struct KeyTables {
     /// The copy of the player's twelve keys the page works on (`menu::redefine_keys`).
@@ -29,12 +33,12 @@ impl KeyTables {
                     0x00, 0x01,
                 ],
             )]),
-            // Escape, F1 .. F12, the Windows keys and the menu key, and four extended keys the
-            // game does not name (0x70, 0x63, 0x54, 0x71); then a NUL and the table's tail.
+            // Escape, F1 .. F12, Print Screen, the Windows keys and the menu key, and three
+            // codes no key makes (`UNUSED_CODES`); then a NUL and the table's tail.
             reserved_keys: with_runs::<31>(&[(
                 0x0,
                 &[
-                    0x70,
+                    UNUSED_CODES[0],
                     scan_codes::ESCAPE,
                     scan_codes::F1,
                     scan_codes::F2,
@@ -48,9 +52,9 @@ impl KeyTables {
                     scan_codes::F10,
                     scan_codes::F11,
                     scan_codes::F12,
-                    0x63,
-                    0x54,
-                    0x71,
+                    UNUSED_CODES[1],
+                    scan_codes::PRINT_SCREEN,
+                    UNUSED_CODES[2],
                     scan_codes::LEFT_WINDOWS,
                     scan_codes::RIGHT_WINDOWS,
                     scan_codes::MENU,
