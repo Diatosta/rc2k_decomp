@@ -14,6 +14,7 @@ use crate::install::installer::{
 use crate::install::vars::fixed;
 use crate::shell::frame::show_frame_now;
 use crate::system::pause::pause;
+use rc2k_core::install::flow::Page;
 
 const FONT_BE: crate::gfx::typefaces::FontId = crate::gfx::typefaces::fonts::BOX_TEXT;
 
@@ -48,9 +49,7 @@ pub fn run_installer(
     i::installed_folder::check_installed_version(install, system)?;
     // The version-match branch changes into the installed folder.
     if install.run.same_version.get() {
-        install
-            .highlights
-            .set(rc2k_core::install::model::List::Main, 1);
+        install.highlights.set(Page::Main, 1);
         set_cd(&install.paths.installed.text());
         i::config_files::load_record(system, fixed::RECORD_PATH)?;
         crate::files::state::set_directory_byte(0, 0);

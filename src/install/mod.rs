@@ -17,9 +17,7 @@ pub(crate) mod start_checks;
 mod installer;
 // The list-menu pages:
 mod backdrop;
-mod blit_glyph_list;
 mod draw_pieces;
-mod draw_string_list;
 mod folders;
 mod install_error;
 mod install_files;

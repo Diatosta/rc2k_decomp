@@ -20,6 +20,17 @@ pub enum Page {
     Removal,
 }
 
+impl Page {
+    /// The item highlighted the first time the page is shown: after the two items before the
+    /// drives, and on the removal page's first answer.
+    pub const fn first_highlight(self) -> usize {
+        match self {
+            Page::Drive | Page::Removal => 2,
+            _ => 0,
+        }
+    }
+}
+
 /// A step of the installer: a page shown, or work done with no page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {

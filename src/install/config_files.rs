@@ -74,7 +74,7 @@ pub(super) fn write_record(
     strings: &'static crate::strings::owner::Strings,
 ) -> Result<(), InstallError> {
     let start = crate::memory::place::BytePlace::from(&strings.text.buffer.text);
-    let locale = (crate::files::state::directory_byte(1) != 0)
+    let locale = crate::files::state::directory_is_set(1)
         .then(|| crate::files::state::directory_text(1, "the locale directory"))
         .transpose()?;
     let text = rc2k_core::install::config::record_text(

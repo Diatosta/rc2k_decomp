@@ -54,13 +54,13 @@ When it returns, the main loop asks the program to quit. What the pages asked to
 A page is a **list menu**: a title and a column of items, each of which leaves the page with an
 answer, does something, is a choice between values, or is a line of text to edit. The pages'
 items are typed data (`rc2k_core/src/install/model.rs`: `PageDef`, `Item`, `Facts`), built from what the
-installation is each time a page opens; the page's state between visits (the highlight of each list) is
+installation is each time a page opens; the page's state between visits (the highlight of each page) is
 `Install::highlights` (`src/install/page_state.rs`).
 
 `install::run_page` (`src/install/run_page.rs`) runs one page until it is left. Each frame it
 lays the page out, draws it over the backdrop, and takes a key. The key is offered first to
 the highlighted item (`PageDef::key`, called from `src/install/page_key.rs`), then to the page, and otherwise
-moves the highlight. What a page does when it opens and when it closes is in `src/install/page_actions.rs`;
+an arrow moves the highlight (`rc2k_core/src/install/highlight.rs`, which also steps past the items that cannot be chosen). What a page does when it opens and when it closes is in `src/install/page_actions.rs`;
 which items it marks (hidden, not to be chosen) is in `model.rs`.
 
 What is drawn is the page's pieces (`PageDef::lay_out`): the title, then a piece for each item that is not

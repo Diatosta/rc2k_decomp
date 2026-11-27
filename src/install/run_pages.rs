@@ -5,7 +5,7 @@
 use crate::errors::{BadInput, Refused};
 use crate::install::installer::logged;
 use rc2k_core::install::flow::{self, Step, Ways};
-use rc2k_core::install::model::{List, PathProblem};
+use rc2k_core::install::model::PathProblem;
 
 /// Whether the language page has nothing to ask: this version is installed already, or there
 /// is at most one language.
@@ -40,8 +40,7 @@ pub(super) fn run_pages(
                     return Ok(());
                 };
                 if answer.resets_highlight() {
-                    let list = List::of(page, install.run.drive_count());
-                    install.highlights.set(list, 0);
+                    install.highlights.set(page, 0);
                 }
                 flow::after_page(step, answer, ways)
                     .map_err(|_| BadInput("an answer the installer's page has no way for"))?
@@ -78,6 +77,7 @@ pub(super) fn run_pages(
 mod tests {
     use super::*;
     use rc2k_core::install::flow::{Answer, Page};
+    use rc2k_core::install::model::List;
 
     /// Every answer an item of a page can leave it with (a link's; Escape gives "back") is one
     /// the flow has a way for, with and without drive letters.

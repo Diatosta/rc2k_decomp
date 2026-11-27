@@ -1,4 +1,4 @@
-//! A page's pieces placed in their boxes, and the drawing lists of the installer's frames. A piece
+//! A page's pieces placed in their boxes. A piece
 //! holds its role and its item's marks, its string, the item it was made from, and its place and
 //! size. A box: x, y, width, height. Compares are signed.
 
@@ -100,38 +100,9 @@ pub fn rows(count: u32, box_of: impl Fn(u32) -> u32) -> Result<Vec<(u32, u32, u3
     Ok(rows)
 }
 
-/// A drawing list's record's bytes: dx, dy and two dwords (a font and a string, or a
-/// glyph and a palette).
-pub(crate) const LIST_RECORD: u32 = 0x10;
-
-/// A drawing list of `count` records: each record's offset in the table and the number of
-/// records left while it is drawn (this one counted), in order. Refused: a count of 0.
-pub fn list_records(count: u32) -> Result<Vec<(u32, u32)>, Invalid> {
-    if count == 0 {
-        return Err(Invalid(
-            "a count of 0 (the original's do-while goes round 2^32 times)",
-        ));
-    }
-    Ok((0..count)
-        .map(|n| (n.wrapping_mul(LIST_RECORD), count - n))
-        .collect())
-}
-
-/// Where a list's record is drawn: its offsets from the list's place (wrapping).
-pub fn list_place(dx: u32, dy: u32, x: u32, y: u32) -> (u32, u32) {
-    (dx.wrapping_add(x), dy.wrapping_add(y))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn lists() {
-        assert!(list_records(0).is_err());
-        assert_eq!(list_records(3), Ok(vec![(0, 3), (0x10, 2), (0x20, 1)]));
-        assert_eq!(list_place(5, u32::MAX, 10, 2), (15, 1));
-    }
 
     fn piece(height: u32) -> Piece<()> {
         Piece {

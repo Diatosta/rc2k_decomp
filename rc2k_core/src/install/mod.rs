@@ -5,6 +5,7 @@ pub mod config;
 pub mod drives;
 pub mod edits;
 pub mod flow;
+pub mod highlight;
 pub mod items;
 pub mod layout;
 pub mod model;

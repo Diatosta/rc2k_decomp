@@ -13,20 +13,16 @@ use crate::gfx::with_locked_surface::draw_locked;
 use crate::input::take_key::take_key;
 use crate::install::folders::{make_folder, normalise, set_cd};
 use crate::install::install_error::InstallError;
-use crate::install::install_frames::Progress;
+use crate::install::install_frames::{CANCEL_MESSAGE, Caption, ERROR_MESSAGES, Progress};
 use crate::install::installer::{copy_file, run_frame};
 use crate::install::plan::list;
-use crate::install::vars::{StringRecord, fixed};
+use crate::install::vars::fixed;
 use crate::shell::frame::{pump_messages_now, show_frame_now};
 use crate::system::pause::{hold, pause};
 use rc2k_core::input::scan_codes::ESCAPE;
 use rc2k_core::install::flow::Copied;
 use rc2k_core::install::script::left_out;
 use rc2k_core::install::state::InstallState;
-
-/// The cancel message's place below the error message's: the two are drawn as one list for an
-/// error, the cancel message alone, raised, for a cancel.
-const CANCEL_MESSAGE_Y: i32 = -0x32;
 
 /// The bar is drawn after this much copying since the last frame ended (about 15 frames a
 /// second): a frame per file (about 3,000 files) waits for the display's refresh each time,
@@ -37,24 +33,15 @@ const FRAME_GAP: std::time::Duration = std::time::Duration::from_millis(66);
 /// the game's files, not the readmes and the manual).
 const ONLY_GAME_FOLDERS: bool = cfg!(target_os = "macos");
 
-/// The error message's two records: its own and the cancel message's that follows it in the
-/// pages.
-fn error_messages(install: &'static crate::install::owner::Install) -> [&'static StringRecord; 2] {
-    [&install.pages.msg_error[0], &install.pages.msg_cancel[0]]
-}
-
-/// The error (both records, y 0) or cancel (the cancel record, y `CANCEL_MESSAGE_Y`) message
-/// shown, then a wait for a key: the copy is stopped.
-fn message(
-    o: crate::owners::Owners<'static>,
-    table: &[&StringRecord],
-    y: i32,
-) -> Result<Copied, Refused> {
+/// The captions shown for the copy stopped: both of an error, the cancel message alone for a cancel.
+fn message(o: crate::owners::Owners<'static>, captions: &[Caption]) -> Result<Copied, Refused> {
     let (system, gfx, input) = (o.system, o.gfx, o.input);
     crate::shell::events::hold_quit(system, false);
     run_frame(o, None)?;
     if draw_locked(gfx, system, || {
-        crate::install::draw_string_list::draw_string_list(o.string_owners(), table, 0, y, gfx)?;
+        for caption in captions {
+            caption.draw(o.string_owners(), gfx)?;
+        }
         Ok(())
     })?
     .is_some()
@@ -207,11 +194,11 @@ pub(super) fn install_files(
     match copy_tree(install, o) {
         Ok(Copying::Finished) => {}
         Ok(Copying::Cancelled) => {
-            return message(o, &install.pages.msg_cancel.each_ref(), CANCEL_MESSAGE_Y);
+            return message(o, &[CANCEL_MESSAGE]);
         }
         Err(error) => {
             error.log_or_refuse()?;
-            return message(o, &error_messages(install), 0);
+            return message(o, &ERROR_MESSAGES);
         }
     }
     // The change of folder's result is not looked at; a failed record write is the error
@@ -219,10 +206,10 @@ pub(super) fn install_files(
     set_cd(&install.paths.installed.text());
     if let Err(error) = i::config_files::write_record(install, o.strings) {
         error.log_or_refuse()?;
-        return message(o, &error_messages(install), 0);
+        return message(o, &ERROR_MESSAGES);
     }
     // On macOS only the game's files go into the application.
-    if crate::files::state::directory_byte(1) != 0 && !ONLY_GAME_FOLDERS {
+    if crate::files::state::directory_is_set(1) && !ONLY_GAME_FOLDERS {
         copy_readme_and_manual(install)?;
     }
     crate::shell::events::hold_quit(o.system, false);

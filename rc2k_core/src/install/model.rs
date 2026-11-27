@@ -9,9 +9,9 @@
 //! The model holds only the kinds the installer's pages use: no item is a choice or a value.
 
 use super::drives;
-use super::edits::{self, EditKey};
+use super::edits::{self, EditEnd, EditKey};
 use super::flow::{Answer, Page};
-use super::items::{self, ItemKey, PageKey};
+use super::items::{self, Key, PageKey};
 use super::layout::Area;
 use super::layout::Piece;
 use super::pieces::Role;
@@ -32,18 +32,6 @@ pub enum List {
 }
 
 impl List {
-    /// The lists, in the order of the enum.
-    pub const ALL: [List; 8] = [
-        List::Language,
-        List::Main,
-        List::Drives8,
-        List::Drives16,
-        List::DrivesMore,
-        List::Folder,
-        List::NoRoom,
-        List::Removal,
-    ];
-
     /// The list `page` is shown as, for `drives` drives found.
     pub fn of(page: Page, drives: u32) -> List {
         match page {
@@ -57,27 +45,6 @@ impl List {
             Page::Folder => List::Folder,
             Page::NoRoom => List::NoRoom,
             Page::Removal => List::Removal,
-        }
-    }
-
-    /// The page the list is shown for.
-    pub fn page(self) -> Page {
-        match self {
-            List::Language => Page::Language,
-            List::Main => Page::Main,
-            List::Drives8 | List::Drives16 | List::DrivesMore => Page::Drive,
-            List::Folder => Page::Folder,
-            List::NoRoom => Page::NoRoom,
-            List::Removal => Page::Removal,
-        }
-    }
-
-    /// The item highlighted the first time the list is shown: after the two items before the
-    /// drives, and on the removal page's first answer.
-    pub const fn first_highlight(self) -> u32 {
-        match self {
-            List::Drives8 | List::Drives16 | List::DrivesMore | List::Removal => 2,
-            _ => 0,
         }
     }
 
@@ -465,22 +432,16 @@ fn removal_items() -> Vec<Item> {
 /// What a key did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Keyed {
-    /// The key word the caller goes on reading: the key itself, with bit 3 of its bits set when an
-    /// edit ended; after a character was typed, the field's allowed width (callers read only the
-    /// low byte as a key).
-    pub key_word: u32,
     /// The key did something.
     pub taken: bool,
-    /// It was only an edit (not Escape or Enter on one).
-    pub plain_edit: bool,
+    /// The key ended the edit being edited.
+    pub edit_ended: Option<EditEnd>,
     /// The page is left with this answer.
     pub leave: Option<Answer>,
     /// The lack of room is to be ignored.
     pub ignore_room: bool,
     /// The key was not one of the item's: a screenshot key is looked for in it.
     pub other: bool,
-    /// The key is to be noted as taken (the menus' sound reads it).
-    pub noted: bool,
 }
 
 /// What a key asks of the host: the width of a text, and a string.
@@ -495,22 +456,16 @@ pub trait EditHost {
     fn first_folder(&mut self) -> Option<Vec<u8>>;
 }
 
-/// The page's own key, taken after the item's: the folder page's Escape and Enter that ended an
-/// edit (their key word has bit 3 of the bits set). Whether it was taken, and the answer it leaves with.
-pub fn own_key(page: Page, key_word: u32) -> (bool, Option<Answer>) {
+/// The answer the page's own key leaves with, taken after the item's: the folder page's Escape
+/// or Enter that ended an edit.
+pub fn own_key(page: Page, edit_ended: Option<EditEnd>) -> Option<Answer> {
     if page != Page::Folder {
-        return (false, None);
+        return None;
     }
-    use items::FolderKey;
-    let way = FolderKey::of(key_word);
-    let answer = way.answer();
-    let taken = match way {
-        FolderKey::NotEdited => key_word == 0,
-        FolderKey::Back => answer.is_some(),
-        FolderKey::On => true,
-        FolderKey::Other => false,
-    };
-    (taken, answer)
+    match edit_ended? {
+        EditEnd::Escape => Some(Answer::Back),
+        EditEnd::Enter => Some(Answer::Next),
+    }
 }
 
 impl PageDef {
@@ -560,8 +515,8 @@ impl PageDef {
 
     /// The item the highlight is on, lit when it has no marks: while it is being edited, or by
     /// the blink (the clock's bit 3 clear).
-    pub fn mark_highlight(&mut self, highlight: u32, clock: u32) {
-        let Some(item) = self.items.get_mut(highlight as usize) else {
+    pub fn mark_highlight(&mut self, highlight: usize, clock: u32) {
+        let Some(item) = self.items.get_mut(highlight) else {
             return;
         };
         if item.marks != Marks::NONE {
@@ -584,20 +539,20 @@ impl PageDef {
         }
     }
 
-    /// From item `from` on, the first edit item: its number, or the end.
-    pub fn next_edit(&self, from: u32) -> (u32, bool) {
-        items::next_edit(from, self.items.len() as u32, |n| {
-            matches!(self.items[n as usize].kind, Kind::Edit(_))
+    /// From item `from` on, the first edit item, if there is one.
+    pub fn next_edit(&self, from: usize) -> Option<usize> {
+        items::next_edit(from, self.items.len(), |n| {
+            matches!(self.items[n].kind, Kind::Edit(_))
         })
     }
 
     /// Edit item `n` begins to be edited: its text is cut at its most bytes and kept for
     /// Escape.
-    pub fn start_edit(&mut self, n: u32) {
+    pub fn start_edit(&mut self, n: usize) {
         if let Some(Item {
             kind: Kind::Edit(edit),
             ..
-        }) = self.items.get_mut(n as usize)
+        }) = self.items.get_mut(n)
         {
             edit.text.truncate(edit.most as usize);
             edit.backup = edit.text.clone();
@@ -605,46 +560,39 @@ impl PageDef {
         }
     }
 
-    /// `key` (the key in its low byte, its bits in the next) on item `highlight`.
+    /// `key` on item `highlight`.
     pub fn key<H: EditHost>(
         &mut self,
-        highlight: u32,
-        key: u32,
+        highlight: usize,
+        key: Key,
         host: &mut H,
     ) -> Result<Keyed, H::Error> {
-        let item = &mut self.items[highlight as usize];
+        let item = &mut self.items[highlight];
         let mut keyed = Keyed {
-            key_word: key,
             taken: false,
-            plain_edit: false,
+            edit_ended: None,
             leave: None,
             ignore_room: false,
             other: false,
-            noted: false,
         };
-        let Some(way) = items::page_key(key as u8) else {
+        let Some(way) = items::page_key(key.code()) else {
             // No key, or one of 0x80 and above.
-            keyed.taken = key as u8 == 0;
+            keyed.taken = key.code() == 0;
             return Ok(keyed);
         };
         if let Kind::Edit(edit) = &mut item.kind
             && edit.editing
         {
-            let (key_word, plain_edit) = edit_key(edit, key, host)?;
-            keyed.key_word = key_word;
-            keyed.plain_edit = plain_edit;
-            keyed.taken = plain_edit;
-            keyed.noted = plain_edit;
+            keyed.edit_ended = edit_key(edit, key, host)?;
+            keyed.taken = keyed.edit_ended.is_none();
             keyed.other = true;
             return Ok(keyed);
         }
         match way {
             // Arrows and number keys do nothing to a link, a text or an edit not being edited.
-            PageKey::Item(ItemKey::Up | ItemKey::Down | ItemKey::Left | ItemKey::Right) => {}
-            PageKey::Item(ItemKey::Number) => {}
+            PageKey::Arrow(_) | PageKey::Number => {}
             PageKey::Enter => {
                 self.enter(highlight, &mut keyed);
-                keyed.noted = keyed.taken;
                 return Ok(keyed);
             }
             PageKey::Escape => {
@@ -658,8 +606,8 @@ impl PageDef {
     }
 
     /// Enter on item `highlight`, by its kind.
-    fn enter(&mut self, highlight: u32, keyed: &mut Keyed) {
-        match self.items[highlight as usize].kind {
+    fn enter(&mut self, highlight: usize, keyed: &mut Keyed) {
+        match self.items[highlight].kind {
             Kind::Edit(_) => {
                 self.start_edit(highlight);
                 keyed.taken = true;
@@ -680,19 +628,20 @@ impl PageDef {
     }
 }
 
-/// A key while the edit is being edited: the key word to go on reading, and whether it was a
-/// plain edit (not an end of it).
-fn edit_key<H: EditHost>(edit: &mut Edit, key: u32, host: &mut H) -> Result<(u32, bool), H::Error> {
-    let ended = (key | 0x800, false);
-    let plain = |key_word| Ok((key_word, true));
-    let ch = if key & 0x100 != 0 {
-        key as u8
-    } else {
-        match EditKey::of(key as u8) {
+/// A key while the edit is being edited: how the edit ended, or `None` when the key only
+/// changed the text (or did nothing).
+fn edit_key<H: EditHost>(
+    edit: &mut Edit,
+    key: Key,
+    host: &mut H,
+) -> Result<Option<EditEnd>, H::Error> {
+    let ch = match key {
+        Key::Typed(ch) => ch,
+        Key::Scan(code) => match EditKey::of(code) {
             EditKey::Escape => {
                 edit.editing = false;
                 edit.text = edit.backup.clone();
-                return Ok(ended);
+                return Ok(Some(EditEnd::Escape));
             }
             EditKey::Enter => {
                 edit.editing = false;
@@ -705,30 +654,29 @@ fn edit_key<H: EditHost>(edit: &mut Edit, key: u32, host: &mut H) -> Result<(u32
                         .first_folder()
                         .unwrap_or_else(|| host.string(edit.default_text));
                 }
-                return Ok(ended);
+                return Ok(Some(EditEnd::Enter));
             }
             EditKey::Clear => {
                 edit.text.clear();
-                return plain(key);
+                return Ok(None);
             }
             EditKey::Backspace => {
                 edit.text.pop();
-                return plain(key);
+                return Ok(None);
             }
-            EditKey::Arrow => return plain(key),
             // The characters come as typed text, not as keys.
-            EditKey::Other => return plain(key),
-        }
+            EditKey::Arrow | EditKey::Other => return Ok(None),
+        },
     };
     if ch < 0x20 || !edits::takes(ch, edit.text.len(), edit.most) {
-        return plain(key);
+        return Ok(None);
     }
     edit.text.push(ch);
     let width = host.text_width(&edit.text)?;
     if edits::too_wide(width, edit.width) {
         edit.text.pop();
     }
-    plain(u32::from(edit.width))
+    Ok(None)
 }
 
 impl PageDef {
@@ -918,26 +866,17 @@ mod tests {
         let mut page = build(List::Removal, &facts()).unwrap();
         let mut host = Host { first: None };
         let enter = page
-            .key(2, u32::from(scan_codes::ENTER), &mut host)
+            .key(2, Key::Scan(scan_codes::ENTER), &mut host)
             .unwrap();
-        assert_eq!(
-            (enter.taken, enter.leave, enter.noted),
-            (false, Some(Answer::KeepSaves), false)
-        );
+        assert_eq!((enter.taken, enter.leave), (false, Some(Answer::KeepSaves)));
         let back = page
-            .key(3, u32::from(scan_codes::ENTER), &mut host)
+            .key(3, Key::Scan(scan_codes::ENTER), &mut host)
             .unwrap();
-        assert_eq!(
-            (back.taken, back.leave, back.noted),
-            (true, Some(Answer::Back), true)
-        );
+        assert_eq!((back.taken, back.leave), (true, Some(Answer::Back)));
         let escape = page
-            .key(1, u32::from(scan_codes::ESCAPE), &mut host)
+            .key(1, Key::Scan(scan_codes::ESCAPE), &mut host)
             .unwrap();
-        assert_eq!(
-            (escape.taken, escape.leave, escape.noted),
-            (true, Some(Answer::Back), false)
-        );
+        assert_eq!((escape.taken, escape.leave), (true, Some(Answer::Back)));
         for key in [
             scan_codes::UP,
             scan_codes::DOWN,
@@ -946,20 +885,20 @@ mod tests {
             scan_codes::DIGIT_1,
             scan_codes::DIGIT_9,
         ] {
-            let keyed = page.key(1, u32::from(key), &mut host).unwrap();
+            let keyed = page.key(1, Key::Scan(key), &mut host).unwrap();
             assert_eq!(
                 (keyed.taken, keyed.leave, keyed.other),
                 (false, None, false)
             );
         }
         let other = page
-            .key(1, u32::from(scan_codes::PAD_0), &mut host)
+            .key(1, Key::Scan(scan_codes::PAD_0), &mut host)
             .unwrap();
         assert!(other.other && !other.taken);
         let room = build(List::NoRoom, &facts()).unwrap();
         let mut room = room;
         let anyway = room
-            .key(1, u32::from(scan_codes::ENTER), &mut host)
+            .key(1, Key::Scan(scan_codes::ENTER), &mut host)
             .unwrap();
         assert!(anyway.ignore_room && anyway.taken && anyway.leave == Some(Answer::Next));
     }
@@ -967,55 +906,53 @@ mod tests {
     #[test]
     fn an_edit_is_started_typed_into_and_ended() {
         let mut page = build(List::Folder, &facts()).unwrap();
-        assert_eq!(page.next_edit(0), (1, true));
-        assert_eq!(page.next_edit(2), (6, false));
+        assert_eq!(page.next_edit(0), Some(1));
+        assert_eq!(page.next_edit(2), None);
         let mut host = Host { first: None };
         let Kind::Edit(edit) = &mut page.items[1].kind else {
             panic!()
         };
         edit.text = b"abc".to_vec();
         page.start_edit(1);
-        let typed = page.key(1, 0x100 | u32::from(b'd'), &mut host).unwrap();
-        assert_eq!(
-            (typed.key_word, typed.plain_edit, typed.noted),
-            (0x2E9, true, true)
-        );
+        let typed = page.key(1, Key::Typed(b'd'), &mut host).unwrap();
+        assert!(typed.taken && typed.edit_ended.is_none());
         let Kind::Edit(edit) = &page.items[1].kind else {
             panic!()
         };
         assert_eq!(edit.text, b"abcd");
         // A key that is only an arrow, backspace, clear.
-        page.key(1, 0xE, &mut host).unwrap();
+        page.key(1, Key::Scan(scan_codes::BACKSPACE), &mut host)
+            .unwrap();
         let Kind::Edit(edit) = &page.items[1].kind else {
             panic!()
         };
         assert_eq!(edit.text, b"abc");
         // Escape puts the text back and ends the edit.
-        page.key(1, 0x100 | u32::from(b'x'), &mut host).unwrap();
+        page.key(1, Key::Typed(b'x'), &mut host).unwrap();
         let escape = page
-            .key(1, u32::from(scan_codes::ESCAPE), &mut host)
+            .key(1, Key::Scan(scan_codes::ESCAPE), &mut host)
             .unwrap();
         assert_eq!(
-            (escape.key_word, escape.plain_edit, escape.taken),
-            (0x801, false, false)
+            (escape.edit_ended, escape.taken),
+            (Some(EditEnd::Escape), false)
         );
         let Kind::Edit(edit) = &page.items[1].kind else {
             panic!()
         };
         assert_eq!((edit.text.as_slice(), edit.editing), (&b"abc"[..], false));
         // The folder page leaves on the key the edit ended with.
-        assert_eq!(own_key(Page::Folder, 0x801), (true, Some(Answer::Back)));
-        assert_eq!(own_key(Page::Folder, 0x81C), (true, Some(Answer::Next)));
-        assert_eq!(own_key(Page::Folder, 0x830), (false, None));
-        assert_eq!(own_key(Page::Folder, 0), (true, None));
-        assert_eq!(own_key(Page::Main, 0), (false, None));
+        let own = |page, ended| own_key(page, ended);
+        assert_eq!(own(Page::Folder, Some(EditEnd::Escape)), Some(Answer::Back));
+        assert_eq!(own(Page::Folder, Some(EditEnd::Enter)), Some(Answer::Next));
+        assert_eq!(own(Page::Folder, None), None);
+        assert_eq!(own(Page::Main, Some(EditEnd::Enter)), None);
         // Enter on a blank text puts in the default text, or the first folder.
         page.start_edit(1);
         let Kind::Edit(edit) = &mut page.items[1].kind else {
             panic!()
         };
         edit.text = b"  ".to_vec();
-        page.key(1, u32::from(scan_codes::ENTER), &mut host)
+        page.key(1, Key::Scan(scan_codes::ENTER), &mut host)
             .unwrap();
         let Kind::Edit(edit) = &page.items[1].kind else {
             panic!()
@@ -1029,7 +966,7 @@ mod tests {
             panic!()
         };
         edit.text.clear();
-        page.key(1, u32::from(scan_codes::ENTER), &mut with_first)
+        page.key(1, Key::Scan(scan_codes::ENTER), &mut with_first)
             .unwrap();
         let Kind::Edit(edit) = &page.items[1].kind else {
             panic!()
@@ -1049,9 +986,9 @@ mod tests {
         .unwrap();
         let mut host = Host { first: None };
         page.start_edit(1);
-        page.key(1, 0x100 | u32::from(b'a'), &mut host).unwrap();
-        page.key(1, 0x100 | u32::from(b'b'), &mut host).unwrap();
-        page.key(1, 0x100 | u32::from(b'c'), &mut host).unwrap();
+        page.key(1, Key::Typed(b'a'), &mut host).unwrap();
+        page.key(1, Key::Typed(b'b'), &mut host).unwrap();
+        page.key(1, Key::Typed(b'c'), &mut host).unwrap();
         let Kind::Edit(edit) = &page.items[1].kind else {
             panic!()
         };

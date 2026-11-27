@@ -1,20 +1,18 @@
 //! The installer's variables: the flags and counters of its run, the folder and file lists, the
-//! installed record, scripts, the language list, and the pages' tables.
+//! installed record, scripts and the language list.
 //!
 //! The run's state and the paths are plain fields (the installer runs on one thread). The pages'
-//! tables hold typed fonts and palettes. The pages' items are `rc2k_core::install::model`.
+//! items are `rc2k_core::install::model`.
 
-use crate::gfx::typefaces::{FontId, fonts};
 use rc2k_core::install::config::Language;
 use rc2k_core::install::script;
 use rc2k_core::install::state::InstallState;
 use std::cell::{Cell, RefCell};
 
-/// What the drive scan found for one drive letter.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct DriveFound {
-    /// How often the letter was found.
-    pub found: u32,
+/// A drive the drive page lists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ListedDrive {
+    pub letter: u8,
     /// Its free space in KB.
     pub free_kb: u32,
 }
@@ -28,8 +26,8 @@ pub struct InstallerRun {
     pub add_items: Cell<bool>,
     /// The Start menu items are to be removed when the game has closed.
     pub remove_items: Cell<bool>,
-    /// What the scan found for each drive letter from 'a'.
-    pub drives: [Cell<DriveFound>; 26],
+    /// The free space in KB of each drive letter from 'a' the scan found (`None`: not found).
+    pub drives: [Cell<Option<u32>>; 26],
     /// The installer's memory list.
     pub buffers: crate::memory::PlainList,
     /// The progress bar's glyph table.
@@ -37,11 +35,15 @@ pub struct InstallerRun {
 }
 
 impl InstallerRun {
-    /// The letters of the drives the page lists, in order: those the scan found, 'a' to 'y', at most
-    /// what the drive menu holds.
-    pub fn listed_drives(&self) -> Vec<u8> {
-        let found: Vec<u8> = rc2k_core::install::drives::LISTED
-            .filter(|&letter| self.drives[(letter - b'a') as usize].get().found != 0)
+    /// The drives the page lists, in order: those the scan found, 'a' to 'y', at most what the
+    /// drive menu holds.
+    pub fn listed_drives(&self) -> Vec<ListedDrive> {
+        let found: Vec<ListedDrive> = rc2k_core::install::drives::LISTED
+            .filter_map(|letter| {
+                self.drives[(letter - b'a') as usize]
+                    .get()
+                    .map(|free_kb| ListedDrive { letter, free_kb })
+            })
             .collect();
         rc2k_core::install::drives::kept(&found).to_vec()
     }
@@ -56,12 +58,7 @@ impl InstallerRun {
             same_version: Cell::new(false),
             add_items: Cell::new(false),
             remove_items: Cell::new(false),
-            drives: [const {
-                Cell::new(DriveFound {
-                    found: 0,
-                    free_kb: 0,
-                })
-            }; 26],
+            drives: [const { Cell::new(None) }; 26],
             buffers: crate::memory::PlainList::empty(),
             bar_glyphs: Cell::new(0),
         }
@@ -202,95 +199,6 @@ impl InstallerNames {
             entries.extend_from_slice(script::UNINSTALL_SAVES);
         }
         entries
-    }
-}
-
-/// A record of a drawing list on the pages (`install::draw_string_list`): the offsets (dx, dy)
-/// from the list's place, the font and the text's string id.
-#[derive(Clone, Copy)]
-pub struct StringRecord {
-    pub dx: u32,
-    pub dy: u32,
-    pub font: FontId,
-    pub string: u32,
-}
-
-impl StringRecord {
-    /// A record drawing text `string` in `font` at (dx, dy) from the list's place.
-    pub const fn new(dx: u32, dy: u32, font: FontId, string: u32) -> Self {
-        Self {
-            dx,
-            dy,
-            font,
-            string,
-        }
-    }
-}
-
-/// The palette a glyph record blits with: the only one the pages name.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GlyphPalette {
-    /// The blended palette (the install bar's glyphs).
-    Blended,
-}
-
-/// A record of a glyph list on the pages (`install::blit_glyph_list`): the offsets from the
-/// list's place, the glyph's number and its palette.
-#[derive(Clone, Copy)]
-pub struct GlyphRecord {
-    pub dx: u32,
-    pub dy: u32,
-    pub glyph: u32,
-    pub palette: GlyphPalette,
-}
-
-impl GlyphRecord {
-    /// A record blitting glyph `glyph` with `palette` at (dx, dy) from the list's place.
-    pub const fn new(dx: u32, dy: u32, glyph: u32, palette: GlyphPalette) -> Self {
-        Self {
-            dx,
-            dy,
-            glyph,
-            palette,
-        }
-    }
-}
-
-/// The pages' tables. Nothing writes them.
-pub struct InstallerPages {
-    /// The copying page's two texts.
-    pub texts: [StringRecord; 2],
-    /// The error message.
-    pub msg_error: [StringRecord; 1],
-    /// The cancel message.
-    pub msg_cancel: [StringRecord; 1],
-    /// The removal page's strings.
-    pub remove_strings: [StringRecord; 1],
-    /// The bar's glyph list.
-    pub bar_glyphs_list: [GlyphRecord; 2],
-    /// The bar's x, y, width, height.
-    pub bar: [i32; 4],
-    /// Its frame.
-    pub frame: [i32; 4],
-}
-
-impl InstallerPages {
-    pub const fn new() -> Self {
-        InstallerPages {
-            texts: [
-                StringRecord::new(0x1A9, 0xAF, fonts::TITLE, 0xAF),
-                StringRecord::new(0x1A9, 0xFA, fonts::CAPTION_A, 0xB0),
-            ],
-            msg_error: [StringRecord::new(0x1A9, 0x15E, fonts::TITLE, 0xB1)],
-            msg_cancel: [StringRecord::new(0x1A9, 0x190, fonts::TITLE, 0xB3)],
-            remove_strings: [StringRecord::new(0x1A9, 0x12C, fonts::TITLE, 0xBA)],
-            bar_glyphs_list: [
-                GlyphRecord::new(0xE1, 0x12C, 0, GlyphPalette::Blended),
-                GlyphRecord::new(0x1A9, 0x12C, 1, GlyphPalette::Blended),
-            ],
-            bar: [0xE0, 0x12B, 0x192, 0x1F],
-            frame: [0xDF, 0x12A, 0x194, 0x21],
-        }
     }
 }
 

@@ -2,7 +2,7 @@
 
 use crate::install::run_flags::RunFlags;
 use crate::install::store::{DriveRows, InstallVars};
-use crate::install::vars::{InstallerNames, InstallerPages, InstallerPaths, InstallerRun};
+use crate::install::vars::{InstallerNames, InstallerPaths, InstallerRun};
 
 /// The installation's state.
 pub struct Install {
@@ -12,8 +12,7 @@ pub struct Install {
     pub run: InstallerRun,
     pub flags: RunFlags,
     pub names: InstallerNames,
-    pub pages: InstallerPages,
-    /// The item each page's list had highlighted when it was left.
+    /// The item each page had highlighted when it was left.
     pub highlights: crate::install::page_state::Highlights,
     pub paths: InstallerPaths,
 }
@@ -27,7 +26,6 @@ impl Install {
             run: InstallerRun::new(),
             flags: RunFlags::new(),
             names: InstallerNames::new(),
-            pages: InstallerPages::new(),
             highlights: crate::install::page_state::Highlights::new(),
             paths: InstallerPaths::new(),
         }

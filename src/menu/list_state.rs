@@ -20,8 +20,6 @@ pub struct ListValues {
     pub repeats: u32,
     /// The last key taken (the replay viewer reads it too).
     pub last_key: u8,
-    /// A key was taken this frame.
-    pub key_taken: u8,
     /// The answer the list leaves.
     pub list_answer: u8,
     /// The list is being left.
@@ -41,7 +39,6 @@ impl ListState {
             choice_before: 0,
             repeats: 1,
             last_key: 0,
-            key_taken: 0,
             list_answer: 0,
             list_leave: false,
             key_clock: 0,

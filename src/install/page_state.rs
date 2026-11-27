@@ -5,29 +5,50 @@
 use crate::errors::Refused;
 use crate::install::folders::{Folders, Native};
 use crate::install::owner::Install;
-use rc2k_core::install::model::{EditHost, Facts, List, PathProblem};
+use rc2k_core::install::flow::Page;
+use rc2k_core::install::model::{EditHost, Facts, PathProblem};
 use std::cell::Cell;
 
-/// The item each list had highlighted when it was left.
-pub struct Highlights([Cell<u32>; 8]);
+/// The item each page had highlighted when it was left.
+pub struct Highlights {
+    language: Cell<usize>,
+    main: Cell<usize>,
+    drive: Cell<usize>,
+    folder: Cell<usize>,
+    no_room: Cell<usize>,
+    removal: Cell<usize>,
+}
 
 impl Highlights {
+    /// Every page on the item it first shows highlighted.
     pub const fn new() -> Self {
-        let mut cells = [const { Cell::new(0) }; 8];
-        let mut n = 0;
-        while n < cells.len() {
-            cells[n] = Cell::new(List::ALL[n].first_highlight());
-            n += 1;
+        Self {
+            language: Cell::new(Page::Language.first_highlight()),
+            main: Cell::new(Page::Main.first_highlight()),
+            drive: Cell::new(Page::Drive.first_highlight()),
+            folder: Cell::new(Page::Folder.first_highlight()),
+            no_room: Cell::new(Page::NoRoom.first_highlight()),
+            removal: Cell::new(Page::Removal.first_highlight()),
         }
-        Self(cells)
     }
 
-    pub fn get(&self, list: List) -> u32 {
-        self.0[list as usize].get()
+    fn of(&self, page: Page) -> &Cell<usize> {
+        match page {
+            Page::Language => &self.language,
+            Page::Main => &self.main,
+            Page::Drive => &self.drive,
+            Page::Folder => &self.folder,
+            Page::NoRoom => &self.no_room,
+            Page::Removal => &self.removal,
+        }
     }
 
-    pub fn set(&self, list: List, highlight: u32) {
-        self.0[list as usize].set(highlight);
+    pub fn get(&self, page: Page) -> usize {
+        self.of(page).get()
+    }
+
+    pub fn set(&self, page: Page, highlight: usize) {
+        self.of(page).set(highlight);
     }
 }
 

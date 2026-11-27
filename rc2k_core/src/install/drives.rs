@@ -26,9 +26,9 @@ pub const LISTED: RangeInclusive<u8> = b'a'..=b'y';
 /// items in 26 items.
 pub const MOST_LISTED: usize = 24;
 
-/// The drives the page lists out of the `found` letters (in order): the first `MOST_LISTED`; a
+/// The drives the page lists out of the `found` ones (in order): the first `MOST_LISTED`; a
 /// 25th drive is left out so that the menu never holds more items than its record.
-pub fn kept(found: &[u8]) -> &[u8] {
+pub fn kept<T>(found: &[T]) -> &[T] {
     &found[..found.len().min(MOST_LISTED)]
 }
 

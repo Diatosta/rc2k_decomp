@@ -15,6 +15,7 @@ use crate::errors::Refused;
 use crate::files::{directories, host_path_text};
 use crate::gfx::with_locked_surface::draw_locked;
 use crate::install::folders::set_cd;
+use crate::install::install_frames::REMOVING;
 use crate::install::installed_folder::set_installed_from_source;
 use crate::install::installer::{copy_picture, run_frame};
 use crate::install::plan::{host_path_in, list};
@@ -84,13 +85,7 @@ pub fn uninstall(
     run_frame(o, None)?;
     if draw_locked(gfx, system, || {
         copy_picture(gfx, system)?;
-        i::draw_string_list::draw_string_list(
-            o.string_owners(),
-            &install.pages.remove_strings.each_ref(),
-            0,
-            0,
-            gfx,
-        )?;
+        REMOVING.draw(o.string_owners(), gfx)?;
         Ok(())
     })?
     .is_some()

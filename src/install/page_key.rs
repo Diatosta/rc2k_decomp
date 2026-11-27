@@ -1,12 +1,15 @@
 //! A key on the page's highlighted item (`rc2k_core::install::model::PageDef::key`), and what it
-//! asks of the installer: a key that did something is noted, the answer a key leaves the page with
+//! asks of the installer: the answer a key leaves the page with
 //! is returned, the lack of room is ignored, the screenshot key takes a screenshot. Then the page's
 //! own key, if the item took none.
 
 use crate::errors::{BadInput, Refused};
 use crate::install::page_state::FolderHost;
 use rc2k_core::install::flow::{Answer, Page};
+use rc2k_core::install::items::Key;
 use rc2k_core::install::model::{self, Kind, PageDef};
+
+pub(super) const PAST_ITEMS: BadInput = BadInput("an item past the items of a list");
 
 /// The host of the folder field's keys, for the page's edit item (the folder's).
 fn host(o: crate::owners::Owners<'static>, def: &PageDef) -> FolderHost {
@@ -27,62 +30,52 @@ fn host(o: crate::owners::Owners<'static>, def: &PageDef) -> FolderHost {
 
 /// What a key did to the page.
 pub(super) struct Taken {
-    /// The key as the edit leaves it (it changes it).
-    pub key: u32,
     /// The key did something.
     pub taken: bool,
     /// The page is left with this answer.
     pub leave: Option<Answer>,
 }
 
-/// `key` (the key in its low byte, its bits in the next) on the highlighted item.
+/// The scan code `key` on item `highlight`.
 pub(super) fn page_key(
     o: crate::owners::Owners<'static>,
     install: &'static crate::install::owner::Install,
     page: Page,
     def: &mut PageDef,
-    key: u32,
+    highlight: usize,
+    key: u8,
 ) -> Result<Taken, Refused> {
-    let list_state = &o.menus.list;
-    let highlight = list_state.read().choice;
-    if highlight as usize >= def.items.len() {
-        return Err(BadInput("an item past the items of a list").into());
+    if highlight >= def.items.len() {
+        return Err(PAST_ITEMS.into());
     }
-    let keyed = def.key(highlight, key, &mut host(o, def))?;
-    if keyed.noted {
-        list_state.write().key_taken = 1;
-    }
+    let keyed = def.key(highlight, Key::Scan(key), &mut host(o, def))?;
     let mut leave = keyed.leave;
     if keyed.ignore_room {
         install.flags.ignore_room.set(true);
     }
     if keyed.other {
-        crate::gfx::take_screenshot::take_screenshot_if_key(keyed.key_word as u8, o)?;
+        crate::gfx::take_screenshot::take_screenshot_if_key(key, o)?;
     }
     let mut taken = keyed.taken;
     if !taken {
-        // The page's own key.
-        let (own, answer) = model::own_key(page, keyed.key_word);
+        // The page's own key, if the item took none.
+        let answer = model::own_key(page, keyed.edit_ended);
         leave = answer.or(leave);
-        taken = own;
+        taken = answer.is_some();
     }
-    Ok(Taken {
-        key: keyed.key_word,
-        taken,
-        leave,
-    })
+    Ok(Taken { taken, leave })
 }
 
-/// The characters typed since the last frame go into the item if it is an edit being edited
-/// (as keys with the "character itself" bit; the scan codes of printable keys are not read
+/// The characters typed since the last frame go into the item `highlight` if it is an edit being
+/// edited (as characters, not scan codes: the scan codes of printable keys are not read
 /// meanwhile, see `input::typed_text`).
 pub(super) fn type_into_edit(
     o: crate::owners::Owners<'static>,
     def: &mut PageDef,
+    highlight: usize,
 ) -> Result<(), Refused> {
-    let highlight = o.menus.list.read().choice;
-    let Some(item) = def.items.get(highlight as usize) else {
-        return Err(BadInput("an item past the items of a list").into());
+    let Some(item) = def.items.get(highlight) else {
+        return Err(PAST_ITEMS.into());
     };
     if !matches!(&item.kind, Kind::Edit(edit) if edit.editing) {
         return Ok(());
@@ -90,8 +83,7 @@ pub(super) fn type_into_edit(
     let queued = crate::input::typed_text::take();
     for &c in &queued.chars {
         let mut host = host(o, def);
-        def.key(highlight, 0x100 | u32::from(c), &mut host)?;
-        o.menus.list.write().key_taken = 1;
+        def.key(highlight, Key::Typed(c), &mut host)?;
     }
     Ok(())
 }

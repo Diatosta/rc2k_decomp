@@ -4,7 +4,6 @@
 //! Z is found but never listed, a slip kept as is; at most 24 drives are listed). The drive page's
 //! items are made from the number listed (`InstallerRun::drive_count`).
 
-use crate::install::vars::DriveFound;
 use rc2k_core::install::drives;
 
 /// The first drive letter the drive list looks at (the floppy drives are not listed).
@@ -14,9 +13,8 @@ pub(super) fn list_drives(
     install: &'static crate::install::owner::Install,
     o: crate::owners::Owners<'static>,
 ) {
-    // Per letter from 'a', a pair of dwords: how often it was found and its free space.
+    // Per letter from 'a', the free space of the drive found.
     let drives = &install.run.drives;
-    let found_at = |letter: u8| &drives[(letter - b'a') as usize];
     let mut letter = u32::from(FIRST_DRIVE);
     loop {
         let kind = crate::files::drive_type::drive_type(letter as u8);
@@ -27,11 +25,7 @@ pub(super) fn list_drives(
             )
         {
             // The first letter is 'c', the last 'z': inside the 26 drives.
-            let drive = found_at(letter as u8);
-            drive.set(DriveFound {
-                found: drive.get().found.wrapping_add(1),
-                free_kb: free,
-            });
+            drives[(letter as u8 - b'a') as usize].set(Some(free));
         }
         letter = letter.wrapping_add(1);
         if letter > b'z' as u32 {
@@ -41,8 +35,8 @@ pub(super) fn list_drives(
     let rows = &install.drive_rows;
     // At most what the largest menu holds: with 25 drives the last, y, is not listed; 'a' .. 'y':
     // the scan's bound leaves 'z' out (the game's slip).
-    for (row, &letter) in install.run.listed_drives().iter().enumerate() {
-        let free = drives::free(found_at(letter).get().free_kb);
+    for (row, drive) in install.run.listed_drives().iter().enumerate() {
+        let free = drives::free(drive.free_kb);
         let mut unit = Vec::new();
         crate::menu::event_flow::refuse_here(
             crate::strings::append_string_by_id::append_string_by_id(
@@ -54,6 +48,6 @@ pub(super) fn list_drives(
             ),
             "install::list_drives: a string",
         );
-        rows.set(row, letter, &drives::text(free, &unit));
+        rows.set(row, drive.letter, &drives::text(free, &unit));
     }
 }

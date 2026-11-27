@@ -270,6 +270,11 @@ pub mod state {
         DIRECTORIES.get(n * DIRECTORY_LEN as usize)
     }
 
+    /// Whether directory `n` holds a text (its first byte is not the NUL).
+    pub fn directory_is_set(n: usize) -> bool {
+        directory_byte(n) != 0
+    }
+
     pub fn set_directory_byte(n: usize, byte: u8) {
         DIRECTORIES.set(n * DIRECTORY_LEN as usize, byte);
     }

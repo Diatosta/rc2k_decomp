@@ -37,6 +37,15 @@ impl EditKey {
     }
 }
 
+/// How an edit ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditEnd {
+    /// Escape: the text was put back.
+    Escape,
+    /// Enter: the text was kept (a blank one replaced).
+    Enter,
+}
+
 /// Whether a text (to its NUL) is nothing but spaces and control bytes: Enter clears it
 /// then. Where the look stopped is the byte past the NUL, or the first byte above a space.
 pub fn blank(text: &(impl Bytes + ?Sized)) -> Result<(bool, usize), Invalid> {
