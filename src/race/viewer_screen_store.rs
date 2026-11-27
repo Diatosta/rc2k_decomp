@@ -82,12 +82,12 @@ pub struct ViewerPanel {
     /// 0.00167 = 1/600, what the screen's height is multiplied by to scale the tyre
     /// quad's y (`drive::tyre_quad`, `drive::tyre_turned_quad`).
     pub reciprocal_height_600: f32,
-    /// Two names of texture rectangles; a camera byte 2 or 3 picks one
+    /// Two texture rectangles, as byte offsets in the panel; a camera byte 2 or 3 picks one
     /// (`menu::replay_viewer::item`).
     pub switch_pictures_a: [u32; 2],
-    /// Four names of texture rectangles, by camera byte 5 (`menu::replay_viewer::item`).
+    /// Four texture rectangles, as byte offsets in the panel, by camera byte 5 (`menu::replay_viewer::item`).
     pub switch_pictures_b: Rect,
-    /// Three names of texture rectangles, by camera byte 4 (`menu::replay_viewer::item`).
+    /// Three texture rectangles, as byte offsets in the panel, by camera byte 4 (`menu::replay_viewer::item`).
     pub switch_pictures_c: [u32; 3],
     /// Whether the replay's physics patches are in force (`race::replay_patches`).
     pub patches_in_force: u32,
@@ -153,9 +153,9 @@ impl ViewerPanel {
             texel_scale: 0.00390625,
             reciprocal_width_800: 0.00125,
             reciprocal_height_600: 0.0016666667,
-            switch_pictures_a: [0x5C2C0C, 0x5C2B1C],
-            switch_pictures_b: [0x5C2B3C, 0x5C2B4C, 0x5C2B5C, 0x5C2B6C],
-            switch_pictures_c: [0x5C2B7C, 0x5C2B8C, 0x5C2B9C],
+            switch_pictures_a: [0x2F0, 0x200],
+            switch_pictures_b: [0x220, 0x230, 0x240, 0x250],
+            switch_pictures_c: [0x260, 0x270, 0x280],
             picture_folder: 0x6C7072,
             picture_name: words_of_text::<3>(b"rpl\\000000.p"),
             untyped_tail: words_of_text::<167>(TAIL_TEXT),
@@ -303,9 +303,9 @@ impl ViewerPanel {
     }
 
     /// The rectangle of the picture `n` in switch table `table` (0 `switch_pictures_a`, 1
-    /// `switch_pictures_b`, 2 `switch_pictures_c`; the tables name their rectangles by image
-    /// address). The three tables are one run of nine names, which an `n` past a table's end reads
-    /// on into; past the run, or a name off the panel, is refused.
+    /// `switch_pictures_b`, 2 `switch_pictures_c`). The three tables are one run of nine offsets,
+    /// which an `n` past a table's end reads on into; past the run, or an offset off the panel, is
+    /// refused.
     pub fn switch_picture(
         &self,
         table: usize,
@@ -331,18 +331,7 @@ impl ViewerPanel {
             .ok_or(crate::errors::BadInput(
                 "a camera byte past the switch pictures",
             ))?;
-        self.rectangle(*name as usize)
-    }
-
-    /// The rectangle (four dwords) the image address `ida` in the panel names; an address off the
-    /// panel is refused.
-    pub fn rectangle(&self, ida: usize) -> Result<[u32; 4], crate::errors::BadInput> {
-        if !(START..END).contains(&ida) {
-            return Err(crate::errors::BadInput(
-                "a switch picture's name off the panel",
-            ));
-        }
-        self.rectangle_at(ida - START)
+        self.rectangle_at(*name as usize)
     }
 
     /// The rectangle (four dwords) at byte `offset` of the panel.
@@ -468,13 +457,6 @@ const DEVELOPER_KEYS_AT: usize = 3;
 const PICTURE_RATE_AT: usize = 7;
 const PICTURE_TIME_AT: usize = 11;
 
-/// The image address of the panel's first byte.
-pub const START: usize = 0x5C291C;
-/// The image address of the panel's end (the marks' settings follow).
-pub const END: usize = 0x5C2F84;
-
-const _: () = assert!(END - START == core::mem::size_of::<ViewerPanel>());
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -566,7 +548,7 @@ mod tests {
             };
             assert_eq!(
                 v.switch_picture(table, n as u32).unwrap(),
-                v.rectangle(name as usize).unwrap()
+                v.rectangle_at(name as usize).unwrap()
             );
         }
         assert!(v.switch_picture(0, 9).is_err());

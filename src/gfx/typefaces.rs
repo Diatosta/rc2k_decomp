@@ -8,8 +8,6 @@
 use rc2k_core::strings::text::Font;
 use std::cell::Cell;
 
-#[cfg(test)]
-pub const START: usize = 0x51E3A4;
 /// The font objects' number.
 pub const COUNT: usize = 63;
 
@@ -229,11 +227,6 @@ impl FontId {
     /// (`GameScreen::font_value`).
     pub const fn number(self) -> u32 {
         self.0 as u32
-    }
-
-    #[cfg(test)]
-    pub const fn ida(self) -> usize {
-        START + 0x20 * self.0
     }
 }
 

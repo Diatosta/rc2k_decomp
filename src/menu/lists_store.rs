@@ -104,10 +104,10 @@ pub struct ListTables {
     pub page_pictures_c: [u32; 25],
     /// The fourth of the four lists.
     pub page_pictures_d: [u32; 25],
-    /// What the lists above were found by; only read on into.
+    /// Four words after the lists above, only read on into: they hold no text.
     pub page_picture_lists: [u32; 4],
     pub gap_after_page_picture_lists: [u32; 1],
-    /// What the car pages were found by; only read on into.
+    /// Four words after those, only read on into: they hold no text.
     pub page_functions: [u32; 4],
     pub gap_after_page_functions: [u32; 1],
     /// The car pages' title strings, ended by -1 (`screens::car_page_title`).
@@ -438,9 +438,9 @@ impl MenuLists {
             page_pictures_b: PAGE_PICTURES_B,
             page_pictures_c: PAGE_PICTURES_C,
             page_pictures_d: PAGE_PICTURES_D,
-            page_picture_lists: PAGE_PICTURE_LISTS,
+            page_picture_lists: [NO_TEXT; 4],
             gap_after_page_picture_lists: [0xffff_ffff],
-            page_functions: PAGE_FUNCTIONS,
+            page_functions: [NO_TEXT; 4],
             gap_after_page_functions: [0xffff_ffff],
             car_page_titles: CAR_PAGE_TITLES,
             slideshow_templates: SLIDESHOW_TEMPLATES,
@@ -867,17 +867,9 @@ const PAGE_PICTURES_D: [u32; 25] = [
     MenuText::fpmtc_png.key(), MenuText::osctc_png.key(), MenuText::rcltc_png.key(), 0xFFFFFFFF,
 ];
 
-/// The starting values of `page_picture_lists`.
-#[rustfmt::skip]
-const PAGE_PICTURE_LISTS: [u32; 4] = [
-    0x759942, 0x759A0A, 0x759A6E, 0x7599A6,
-];
-
-/// The starting values of `page_functions`.
-#[rustfmt::skip]
-const PAGE_FUNCTIONS: [u32; 4] = [
-    0x469C40, 0x469F12, 0x46A193, 0x469CA0,
-];
+/// The key of no text: `menu::texts_store::text_at` refuses it, so a read that runs on into the
+/// words that keep it finds no picture.
+const NO_TEXT: u32 = 0;
 
 /// The starting values of `car_page_titles`.
 #[rustfmt::skip]
@@ -1008,7 +1000,8 @@ mod run_on_tests {
     ];
 
     /// The lists' whole bytes, as a checksum: a wrong dword in a row shows here. The dwords are
-    /// the image's, in its order (the menus' draw list, nothing's, first: 25 times -1).
+    /// the image's, in its order (the menus' draw list, nothing's, first: 25 times -1), but for the
+    /// eight words that held addresses of the image (`NO_TEXT` now).
     #[test]
     fn the_menu_lists_keep_the_bytes_of_the_image() {
         let lists = MenuLists::new();
@@ -1023,7 +1016,7 @@ mod run_on_tests {
         }
         let bytes: Vec<u8> = dwords.iter().flat_map(|d| d.to_le_bytes()).collect();
         assert_eq!(bytes.len(), 2888);
-        assert_eq!(rc2k_core::checksum::fnv1a(&bytes), 0x119b_0f69_279b_ce27);
+        assert_eq!(rc2k_core::checksum::fnv1a(&bytes), 0xbb08_dd1d_8f66_a72c);
     }
 
     /// The lists, every dword from `welcome_championship` to the end of the record numbered.
