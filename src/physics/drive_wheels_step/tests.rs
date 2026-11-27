@@ -1,4 +1,5 @@
 use super::*;
+use crate::math::cell_x87::CellX87;
 use crate::math::x87_mem::{Base, view};
 use crate::memory::session::PlainFloat;
 use crate::test_support::own::race;
@@ -266,12 +267,15 @@ fn blocks() -> Vec<Block> {
             }],
             ulps: 0,
             plain: |_| {
-                throttle_drive_limit(
+                let scene = crate::test_support::own::scene();
+                let throttle_count = scene.draw_work().scratch;
+                let scaled = throttle_drive_limit(
                     &mut race().shared.car_mut(),
                     &mut race().shared.physics_tables_mut(),
                     &crate::test_support::race_places::numbers(),
-                    &crate::test_support::own::scene().scratch_cell(),
+                    throttle_count,
                 );
+                scene.draw_work_mut().scratch = scaled.to_bits();
             },
         },
         Block {
@@ -455,7 +459,7 @@ fn blocks() -> Vec<Block> {
                     &mut race().shared.physics_tables_mut(),
                     race().physics.wheel_work(),
                     &crate::test_support::race_places::numbers(),
-                    &crate::test_support::own::scene().scratch_cell(),
+                    f32::from_bits(crate::test_support::own::scene().draw_work().scratch),
                 );
             },
         },
@@ -508,14 +512,10 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                a[1].set_word(
-                    0,
-                    speed_over_ground(
-                        &mut race().shared.car_mut(),
-                        &race().shared.physics_tables(),
-                        &crate::test_support::own::scene().scratch_cell(),
-                    ),
-                );
+                let ground =
+                    speed_over_ground(&race().shared.car(), &race().shared.physics_tables());
+                crate::test_support::own::scene().draw_work_mut().scratch = ground.speed.to_bits();
+                a[1].set_word(0, ground.against_drag);
             },
         },
         Block {
@@ -534,7 +534,7 @@ fn blocks() -> Vec<Block> {
                 rolling_drag_forces(
                     &mut race().shared.car_mut(),
                     &mut race().shared.physics_tables_mut(),
-                    &crate::test_support::own::scene().scratch_cell(),
+                    f32::from_bits(crate::test_support::own::scene().draw_work().scratch),
                 );
             },
         },

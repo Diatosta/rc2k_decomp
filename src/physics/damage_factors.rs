@@ -39,22 +39,24 @@ pub fn steps(car: &mut Car, damage: &mut DamageModel) {
             car.wheel_ride_height[wheel] = worn_out.ride_height;
         }
     }
-    means_and_engine_speed(car, damage);
-    held_high(&mut damage.scratch, car.engine_speed_limit);
-    engine_speed_share_step(car, damage);
+    let mut engine_speed = means_and_engine_speed(car, damage);
+    held_high(&mut engine_speed, car.engine_speed_limit);
+    let mut forward_speed = engine_speed_share_step(car, damage, engine_speed);
     // The speed gaps are each held to `speed_range` before their share is taken.
-    held_high(&mut damage.scratch, damage.speed_range);
-    speed_share_step(car, damage);
-    held_high(&mut damage.scratch, damage.speed_range);
-    drive_a_slip_step(car, damage);
-    held_high(&mut damage.scratch, damage.speed_range);
-    damage.drive_b_slip_share =
-        drive_extrapolation_step(car, damage, &car.drive_speed_a, &car.drive_speed_a);
-    held_high(&mut damage.scratch, damage.speed_range);
-    damage.drive_a_extrapolated_share =
-        drive_extrapolation_step(car, damage, &car.drive_speed_b, &car.drive_speed_b);
-    held_high(&mut damage.scratch, damage.speed_range);
-    finish_shares(damage);
+    held_high(&mut forward_speed, damage.speed_range);
+    let mut gap_to_drive_a = speed_share_step(car, damage, forward_speed);
+    held_high(&mut gap_to_drive_a, damage.speed_range);
+    let mut gap_to_drive_b = drive_a_slip_step(car, damage, gap_to_drive_a);
+    held_high(&mut gap_to_drive_b, damage.speed_range);
+    damage.drive_b_slip_share = speed_gap_share(damage, gap_to_drive_b);
+    let mut drive_a_extrapolated_gap =
+        extrapolated_gap(car, damage, &car.drive_speed_a, &car.drive_speed_a);
+    held_high(&mut drive_a_extrapolated_gap, damage.speed_range);
+    damage.drive_a_extrapolated_share = speed_gap_share(damage, drive_a_extrapolated_gap);
+    let mut drive_b_extrapolated_gap =
+        extrapolated_gap(car, damage, &car.drive_speed_b, &car.drive_speed_b);
+    held_high(&mut drive_b_extrapolated_gap, damage.speed_range);
+    finish_shares(damage, drive_b_extrapolated_gap);
     if car.all_wheels_off == 0 {
         damage.wheels_down = 1.0;
     }
@@ -81,17 +83,17 @@ pub fn steps(car: &mut Car, damage: &mut DamageModel) {
     }
     damage.surface_blend = car.surface_blend;
     damage.hit_side = side_hit(car, damage);
-    hit_size_and_dive(car, damage);
-    held_low(&mut damage.scratch, damage.gauge_low);
-    held_high(&mut damage.scratch, damage.dive_top);
-    square_dive(damage);
+    let mut dive = hit_size_and_dive(car, damage);
+    held_low(&mut dive, damage.gauge_low);
+    held_high(&mut dive, damage.dive_top);
+    let dive_load = square_dive(damage, dive);
     // A wheel that has just touched down carries the dive's load.
     for wheel in 0..4 {
         damage.wheel_loads[wheel] = 0.0;
         // Word tests: a squeeze of -0.0 counts as touching.
         if !is_set(&car.wheel_squeeze_last[wheel]) && is_set(&car.wheel_squeeze[wheel]) {
             damage.wheel_loads[wheel] =
-                (value(&car.wheel_squeeze[wheel]) * figure(damage.scratch)) as f32;
+                (value(&car.wheel_squeeze[wheel]) * figure(dive_load)) as f32;
         }
     }
     blend_wheel_loads(damage);
@@ -152,9 +154,9 @@ fn worn_out_wheel(m: &DamageModel) -> WornOutWheel {
     }
 }
 
-/// The means of the wheels' ride heights and stiffnesses, the drive kind, and the engine's
-/// speed made positive (into `scratch`).
-fn means_and_engine_speed(car: &mut Car, m: &mut DamageModel) {
+/// The means of the wheels' ride heights and stiffnesses and the drive kind; returns the
+/// engine's speed made positive.
+fn means_and_engine_speed(car: &mut Car, m: &mut DamageModel) -> f32 {
     let quarter = figure(m.quarter);
     let [h0, h1, h2, h3] = &car.wheel_ride_height;
     store(
@@ -168,50 +170,49 @@ fn means_and_engine_speed(car: &mut Car, m: &mut DamageModel) {
     );
     // The car's whole number passes through the x87 as a float, which gives back the same bits.
     m.drive_kind = car.drive_kind;
-    m.scratch = value(&car.engine_speed).abs() as f32;
+    value(&car.engine_speed).abs() as f32
 }
 
-/// The engine's speed (in `scratch`) over its limit as a share of the gauge, then the
-/// forward speed made positive.
-fn engine_speed_share_step(car: &Car, m: &mut DamageModel) {
+/// The engine's speed (`engine_speed`, held to its limit) over its limit as a share of the
+/// gauge; returns the forward speed made positive.
+fn engine_speed_share_step(car: &Car, m: &mut DamageModel, engine_speed: f32) -> f32 {
     m.engine_speed_share =
-        (figure(m.scratch) / value(&car.engine_speed_limit) * figure(m.gauge_top)) as f32;
-    m.scratch = f64::from(car.local_velocity.at(2)).abs() as f32;
+        (figure(engine_speed) / value(&car.engine_speed_limit) * figure(m.gauge_top)) as f32;
+    f64::from(car.local_velocity.at(2)).abs() as f32
 }
 
-/// The forward speed (in `scratch`) over the speed range as a share of the gauge, the surface
-/// wear factor copied, then the gap between the forward speed and the first drive speed.
-fn speed_share_step(car: &Car, m: &mut DamageModel) {
-    m.speed_share = (figure(m.scratch) / figure(m.speed_range) * figure(m.gauge_top)) as f32;
+/// The forward speed (`forward_speed`, held to the speed range) over the speed range as a share
+/// of the gauge, the surface wear factor copied; returns the gap between the forward speed and
+/// the first drive speed.
+fn speed_share_step(car: &Car, m: &mut DamageModel, forward_speed: f32) -> f32 {
+    m.speed_share = (figure(forward_speed) / figure(m.speed_range) * figure(m.gauge_top)) as f32;
     m.point_surface_copy = value(&car.point_wear_factor[4]) as f32;
-    m.scratch = (f64::from(car.local_velocity.at(2)) - value(&car.drive_speed_a)).abs() as f32;
+    (f64::from(car.local_velocity.at(2)) - value(&car.drive_speed_a)).abs() as f32
 }
 
-/// The first drive's slip share, then the gap between the forward speed and the second
-/// drive speed.
-fn drive_a_slip_step(car: &Car, m: &mut DamageModel) {
-    m.drive_a_slip_share = (figure(m.scratch) / figure(m.speed_range)) as f32;
-    m.scratch = (f64::from(car.local_velocity.at(2)) - value(&car.drive_speed_b)).abs() as f32;
+/// The first drive's slip share from `gap_to_drive_a`; returns the gap between the forward
+/// speed and the second drive speed.
+fn drive_a_slip_step(car: &Car, m: &mut DamageModel, gap_to_drive_a: f32) -> f32 {
+    m.drive_a_slip_share = speed_gap_share(m, gap_to_drive_a);
+    (f64::from(car.local_velocity.at(2)) - value(&car.drive_speed_b)).abs() as f32
 }
 
-/// A drive's share (returned), then the next gap (into `scratch`): the drive speed's distance
-/// from the forward speed, carried on by the extrapolation figure.
-fn drive_extrapolation_step(
-    car: &Car,
-    m: &mut DamageModel,
-    drive_speed: &f32,
-    carried: &f32,
-) -> f32 {
-    let share = (figure(m.scratch) / figure(m.speed_range)) as f32;
-    m.scratch = ((value(drive_speed) - f64::from(car.local_velocity.at(2))) * figure(m.figures[31])
+/// A speed gap (held to the speed range) as a share of the speed range.
+fn speed_gap_share(m: &DamageModel, gap: f32) -> f32 {
+    (figure(gap) / figure(m.speed_range)) as f32
+}
+
+/// The next gap: the drive speed's distance from the forward speed, carried on by the
+/// extrapolation figure.
+fn extrapolated_gap(car: &Car, m: &DamageModel, drive_speed: &f32, carried: &f32) -> f32 {
+    ((value(drive_speed) - f64::from(car.local_velocity.at(2))) * figure(m.figures[31])
         + value(carried))
-    .abs() as f32;
-    share
+    .abs() as f32
 }
 
-/// The last share, and no wheel down yet.
-fn finish_shares(m: &mut DamageModel) {
-    m.drive_b_extrapolated_share = (figure(m.scratch) / figure(m.speed_range)) as f32;
+/// The last share (from `gap`), and no wheel down yet.
+fn finish_shares(m: &mut DamageModel, gap: f32) {
+    m.drive_b_extrapolated_share = speed_gap_share(m, gap);
     m.wheels_down = 0.0;
 }
 
@@ -231,17 +232,18 @@ fn engine_over_limit(car: &Car, m: &DamageModel) -> bool {
 }
 
 /// The size of the hit: the contact depth squared over the divisor over the speed range;
-/// and, into `scratch`, the vertical speed's fall less the dive rate.
-fn hit_size_and_dive(car: &Car, m: &mut DamageModel) {
+/// returns the vertical speed's fall less the dive rate.
+fn hit_size_and_dive(car: &Car, m: &mut DamageModel) -> f32 {
     let depth = value(&car.contact_depth);
     m.hit_size = (depth * depth / figure(m.hit_divisor) / figure(m.speed_range)) as f32;
-    m.scratch = (-f64::from(car.local_velocity.at(1)) - figure(m.gauge_rates[21])) as f32;
+    (-f64::from(car.local_velocity.at(1)) - figure(m.gauge_rates[21])) as f32
 }
 
-/// The dive squared times its rate.
-fn square_dive(m: &mut DamageModel) {
-    let dive = figure(m.scratch);
-    m.scratch = (dive * dive * figure(m.gauge_rates[20])) as f32;
+/// The dive (held to 0 ..= `dive_top`) squared times its rate: the load of a wheel that just
+/// touched down.
+fn square_dive(m: &DamageModel, dive: f32) -> f32 {
+    let dive = figure(dive);
+    (dive * dive * figure(m.gauge_rates[20])) as f32
 }
 
 /// The wheels' loads: their mean, and each load halved with half the mean added.
@@ -251,16 +253,28 @@ fn blend_wheel_loads(m: &mut DamageModel) {
     // every rounding mode, and each load is +0.0 x 0.5 + +0.0 = +0.0: set the results at once.
     if m.wheel_loads.iter().all(|&load| !figure_is_set(load)) {
         m.wheel_load_mean = 0.0;
-        m.scratch = 0.0;
         return;
     }
     let [l0, l1, l2, l3] = m.wheel_loads;
     m.wheel_load_mean =
         ((figure(l0) + figure(l1) + figure(l2) + figure(l3)) * figure(m.quarter)) as f32;
-    m.scratch = (figure(m.wheel_load_mean) * figure(m.half)) as f32;
+    let half_mean = (figure(m.wheel_load_mean) * figure(m.half)) as f32;
     for load in &mut m.wheel_loads {
-        *load = (figure(*load) * figure(m.half) + figure(m.scratch)) as f32;
+        *load = (figure(*load) * figure(m.half) + figure(half_mean)) as f32;
     }
+}
+
+/// `blend_wheel_loads`, with the half-mean it works through left in the model's `scratch` (the
+/// place the original held it, which the proofs compare); at rest it is 0.
+#[cfg(test)]
+fn blend_wheel_loads_noting_half_mean(m: &mut DamageModel) {
+    let at_rest = m.wheel_loads.iter().all(|&load| !figure_is_set(load));
+    blend_wheel_loads(m);
+    m.scratch = if at_rest {
+        0.0
+    } else {
+        (figure(m.wheel_load_mean) * figure(m.half)) as f32
+    };
 }
 
 #[cfg(test)]

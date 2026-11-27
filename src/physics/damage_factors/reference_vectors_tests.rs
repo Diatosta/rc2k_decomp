@@ -340,7 +340,9 @@ fn blocks() -> Vec<Block> {
                 },
             ],
             ulps: 0,
-            plain: |a| means_and_engine_speed(&mut race().shared.car_mut(), dm(a[1])),
+            plain: |a| {
+                dm(a[1]).scratch = means_and_engine_speed(&mut race().shared.car_mut(), dm(a[1]));
+            },
         },
         Block {
             name: "damage_factors line 186",
@@ -358,7 +360,10 @@ fn blocks() -> Vec<Block> {
                 },
             ],
             ulps: 0,
-            plain: |a| engine_speed_share_step(&race().shared.car(), dm(a[0])),
+            plain: |a| {
+                dm(a[0]).scratch =
+                    engine_speed_share_step(&race().shared.car(), dm(a[0]), dm(a[0]).scratch);
+            },
         },
         Block {
             name: "damage_factors line 198",
@@ -381,7 +386,10 @@ fn blocks() -> Vec<Block> {
                 },
             ],
             ulps: 0,
-            plain: |a| speed_share_step(&race().shared.car(), dm(a[0])),
+            plain: |a| {
+                dm(a[0]).scratch =
+                    speed_share_step(&race().shared.car(), dm(a[0]), dm(a[0]).scratch);
+            },
         },
         Block {
             name: "damage_factors line 213",
@@ -399,7 +407,10 @@ fn blocks() -> Vec<Block> {
                 },
             ],
             ulps: 0,
-            plain: |a| drive_a_slip_step(&race().shared.car(), dm(a[0])),
+            plain: |a| {
+                dm(a[0]).scratch =
+                    drive_a_slip_step(&race().shared.car(), dm(a[0]), dm(a[0]).scratch);
+            },
         },
         Block {
             name: "damage_factors line 225",
@@ -422,7 +433,8 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                dm(a[0]).drive_b_slip_share = drive_extrapolation_step(
+                dm(a[0]).drive_b_slip_share = speed_gap_share(dm(a[0]), dm(a[0]).scratch);
+                dm(a[0]).scratch = extrapolated_gap(
                     &race().shared.car(),
                     dm(a[0]),
                     &crate::test_support::own::race().shared.car().drive_speed_a,
@@ -451,7 +463,8 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                dm(a[0]).drive_a_extrapolated_share = drive_extrapolation_step(
+                dm(a[0]).drive_a_extrapolated_share = speed_gap_share(dm(a[0]), dm(a[0]).scratch);
+                dm(a[0]).scratch = extrapolated_gap(
                     &race().shared.car(),
                     dm(a[0]),
                     &crate::test_support::own::race().shared.car().drive_speed_b,
@@ -469,7 +482,7 @@ fn blocks() -> Vec<Block> {
                 ],
             }],
             ulps: 0,
-            plain: |a| finish_shares(dm(a[0])),
+            plain: |a| finish_shares(dm(a[0]), dm(a[0]).scratch),
         },
         Block {
             name: "damage_factors line 262",
@@ -549,7 +562,9 @@ fn blocks() -> Vec<Block> {
                 },
             ],
             ulps: 0,
-            plain: |a| hit_size_and_dive(&race().shared.car(), dm(a[1])),
+            plain: |a| {
+                dm(a[1]).scratch = hit_size_and_dive(&race().shared.car(), dm(a[1]));
+            },
         },
         Block {
             name: "damage_factors line 337",
@@ -558,7 +573,9 @@ fn blocks() -> Vec<Block> {
                 writes: &[(place!(scratch), Out::F)],
             }],
             ulps: 0,
-            plain: |a| square_dive(dm(a[0])),
+            plain: |a| {
+                dm(a[0]).scratch = square_dive(dm(a[0]), dm(a[0]).scratch);
+            },
         },
         Block {
             name: "damage_factors line 350",
@@ -583,7 +600,7 @@ fn blocks() -> Vec<Block> {
                 ],
             }],
             ulps: 0,
-            plain: |a| blend_wheel_loads(dm(a[0])),
+            plain: |a| blend_wheel_loads_noting_half_mean(dm(a[0])),
         },
     ]
 }

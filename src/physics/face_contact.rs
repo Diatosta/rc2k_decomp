@@ -10,7 +10,7 @@
 //! angle (`face_angle`: the arctangent, + 0x80 & 0xFF), the car's speed x 65536 (`face_speed`)
 //! and the point / 65536 (`object_point_turned`); then by kind: 2, 7, 3, 8, 4 `touch_face`; 6,
 //! 9, 5, 1, 10 `physics::restore_saved_car`, `physics::feel_ground`, `touch_face` and the push
-//! back: minus the car's speed, level (y 0), made one long (`race::normalise_work_vector`) as
+//! back: minus the car's speed, level (y 0), made one long (`race::norms::normalised`) as
 //! the normal, with the speeds and the point (y 0) taken, no slide limit, and
 //! `physics::contact_force` into contact record 0.
 //!
@@ -18,22 +18,18 @@
 //! `contacts::UNSET_KIND`: stage 22 has such a face), and what its calls refuse.
 
 use crate::errors::Refused;
-use crate::math::x87::compare_80;
 use crate::math::x87::int_hypot;
-use crate::math::x87::length_80;
-use crate::math::x87::status_equal;
 use crate::math::x87_float::to_int;
 use crate::math::x87_float::{X, int, st};
 use crate::memory::plain_floats::FloatRow;
 use crate::physics::car_store::Car;
 use crate::physics::contact_force::contact_force;
 use crate::physics::contact_store::ContactWork;
-use crate::physics::flow::{ZERO_BITS as ZERO, negated_velocity};
 use crate::physics::step_families::ContactInputs;
 use crate::physics::tables_store::RecordAt;
 use crate::physics::touch_face::touch_face;
 use crate::physics::vector_bits::bits_of;
-use crate::race::norms::normalise_work_vector;
+use crate::physics::wall_push_back::{PushBack, push_back_normal};
 use crate::race::numbers_store::Numbers;
 use rc2k_core::physics::face_contacts::{self as contacts, FaceObject, Inside};
 
@@ -179,15 +175,7 @@ pub fn steps(
     { crate::physics::feel_ground::feel_ground(&c.ground, car) }?;
     touch(c, reads, car)?;
     // Pushed back against the motion, level.
-    let mut scratch = c.frame.scratch_mut();
-    scratch.work_vector = negated_velocity(car);
-    if status_equal(compare_80(length_80(scratch.work_vector), ZERO)) {
-        scratch.work_vector = [0.0f32.to_bits(); 3];
-    }
-    scratch.work_vector[1] = 0;
-    normalise_work_vector(c.numbers, &mut scratch);
-    let normal = scratch.work_vector;
-    drop(scratch);
+    let normal = push_back_normal(c, car, PushBack::Level);
     {
         let mut work = c.contact.borrow_mut();
         work.contact_normal = normal;

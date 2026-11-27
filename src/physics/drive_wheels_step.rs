@@ -12,7 +12,7 @@
 //! not written here).
 
 use crate::errors::{BadInput, Refused};
-use crate::math::cell_x87::{CellX87, PlainX87};
+use crate::math::cell_x87::PlainX87;
 use crate::math::matrix3::extended;
 use crate::math::x87;
 use crate::math::x87::{abs_compare, abs_of, neg_rounded, status_above, status_below};
@@ -22,7 +22,6 @@ use crate::math::x87_float::ld;
 use crate::math::x87_float::{X, st, stf};
 use crate::memory::plain_floats::FloatRow;
 use crate::physics::car_store::Car;
-use crate::physics::flow::FloatView;
 use crate::physics::flow::{
     ZERO_BITS as ZERO, c0, ease_zero, hold_high_plain, hold_low_bits, hold_low_plain,
 };
@@ -32,7 +31,6 @@ use crate::physics::wheel_work::WheelWork;
 use crate::race::numbers_store::Numbers;
 use crate::race::owner_course::Course;
 use crate::race::vars_store::RaceVars;
-use std::cell::Cell;
 use std::cell::RefCell;
 
 /// |a| below |b|, or one of them not a number.
@@ -104,8 +102,6 @@ fn steps(
     work: &RefCell<WheelWork>,
     car: &mut Car,
 ) -> Result<(), Refused> {
-    // The work value the drive steps pass through; each is stored before it is read.
-    let scratch = Cell::new(0);
     let gear = car.gear;
     physics_tables.drive_shares[0] = one_less_abs(&course.numbers, car.crash_matrix.ld(1));
     hold_low_plain(
@@ -143,11 +139,15 @@ fn steps(
             physics_tables.wheel_grips
         };
         drive_forces_from_grips(car, &course.numbers, physics_tables, work, &grips);
-        scratch.set(car.throttle.wrapping_add(0x100));
-        throttle_drive_limit(car, physics_tables, &course.numbers, &scratch);
+        let first_drive_limit_scaled = throttle_drive_limit(
+            car,
+            physics_tables,
+            &course.numbers,
+            car.throttle.wrapping_add(0x100),
+        );
         hold_high_plain(
             &mut physics_tables.drive_limits[1],
-            f32::from_bits(scratch.get()),
+            first_drive_limit_scaled,
         );
         let pick = if abs_below(
             physics_tables.drive_limits[1],
@@ -208,9 +208,9 @@ fn steps(
             work.borrow_mut().axle_slips[axle] = slip;
         }
         // The car-frame side speed eased by the side grip.
-        scratch.set_float(car.local_velocity.at(0));
-        ease_zero(&scratch, physics_tables.drive_limits[2]);
-        side_slip_forces(car, physics_tables, work, &course.numbers, &scratch);
+        let mut eased_side_speed = car.local_velocity.at(0);
+        ease_zero(&mut eased_side_speed, physics_tables.drive_limits[2]);
+        side_slip_forces(car, physics_tables, work, &course.numbers, eased_side_speed);
         physics_tables.slip_limit = x87::loaded(physics_tables.drive_limits[0]);
         physics_tables.wheel_spin_push[0] = x87::loaded(physics_tables.handling[4]);
         let drive_slip = work.borrow().drive_slip[0];
@@ -222,9 +222,9 @@ fn steps(
         physics_tables.forces[10].force[0] = 0.0;
         physics_tables.forces[10].force[2] = 0.0;
         // The rolling drag against the motion.
-        let status = speed_over_ground(car, physics_tables, &scratch);
-        if status_above(status) {
-            rolling_drag_forces(car, physics_tables, &scratch);
+        let ground = speed_over_ground(car, physics_tables);
+        if status_above(ground.against_drag) {
+            rolling_drag_forces(car, physics_tables, ground.speed);
         }
         if vars.run_kind != 1 && (car.run_ticks.wrapping_sub(0x320) as i32) < 0 {
             car.drive_speed_a = 0.0;
@@ -362,20 +362,20 @@ fn drive_forces_from_grips(
     tables.drive_limits[0].st(limit);
 }
 
-/// The second drive limit from the throttle share in `scratch`, the car's sideways speed and the
-/// wheel load; `scratch` then holds the first drive limit x `drive_speed_scale`.
+/// The second drive limit from the throttle share (`throttle_count` over 256), the car's
+/// sideways speed and the wheel load; returns the first drive limit x `drive_speed_scale`.
 fn throttle_drive_limit(
     car: &mut Car,
     tables: &mut PhysicsTables,
     numbers: &Numbers,
-    scratch: &Cell<u32>,
-) {
-    let throttle_share = int(scratch.get() as i32) / numbers.k256.ld();
+    throttle_count: u32,
+) -> f32 {
+    let throttle_share = int(throttle_count as i32) / numbers.k256.ld();
     let sideways_load = (car.local_velocity.ld(0) * tables.wheel_load.ld()).abs();
     let limit = throttle_share * sideways_load * tables.weight.ld();
     tables.drive_limits[1].st(limit);
     let scaled = tables.drive_limits[0].ld() * numbers.drive_speed_scale.ld();
-    scratch.st(scaled);
+    stf(scaled)
 }
 
 /// Both drive speeds stepped by the drive torque: half the torque x `step_time` x the wheel.
@@ -460,16 +460,16 @@ fn scale_axle_forces(tables: &mut PhysicsTables, work: &RefCell<WheelWork>) {
 /// The force records that get the sideways slip push.
 const SIDE_SLIP_RECORDS: std::ops::RangeInclusive<usize> = 11..=14;
 
-/// The sideways gap (`scratch` less the sideways speed) into the first drive slip, and a
+/// The sideways gap (`eased_side_speed` less the sideways speed) into the first drive slip, and a
 /// quarter of its rate (per `step_time`) into the sideways part of the four wheels' records.
 fn side_slip_forces(
     car: &mut Car,
     tables: &mut PhysicsTables,
     work: &RefCell<WheelWork>,
     numbers: &Numbers,
-    scratch: &Cell<u32>,
+    eased_side_speed: f32,
 ) {
-    let side_gap = scratch.ld() - car.local_velocity.ld(0);
+    let side_gap = ld(eased_side_speed) - car.local_velocity.ld(0);
     work.borrow_mut().drive_slip[0] = st(side_gap);
     let push = side_gap / numbers.step_time.ld() * numbers.quarter.ld();
     for record in SIDE_SLIP_RECORDS {
@@ -495,21 +495,30 @@ fn spin_push_b(numbers: &Numbers, tables: &mut PhysicsTables) {
     tables.wheel_spin_push[1].st(spin_push);
 }
 
-/// The car's speed over the ground (its length across and along) into `scratch`; the status word
-/// comparing it with the second `wheel_drag`.
-fn speed_over_ground(car: &mut Car, tables: &PhysicsTables, scratch: &Cell<u32>) -> u16 {
+/// The car's speed over the ground, and how it compares with the second `wheel_drag`.
+struct GroundSpeed {
+    /// The length of the car's sideways and forward speeds, as a float.
+    speed: f32,
+    /// The status word of the speed (before it was rounded to a float) against the drag figure.
+    against_drag: u16,
+}
+
+/// The car's speed over the ground (its length across and along).
+fn speed_over_ground(car: &Car, tables: &PhysicsTables) -> GroundSpeed {
     let speed = car
         .local_velocity
         .ld(0)
         .root_of_squares(car.local_velocity.ld(2));
-    scratch.st(speed);
-    compare(speed, tables.wheel_drag[1].ld())
+    GroundSpeed {
+        speed: stf(speed),
+        against_drag: compare(speed, tables.wheel_drag[1].ld()),
+    }
 }
 
-/// The rolling drag on the car's own force record: minus the first `wheel_drag` over the speed
-/// in `scratch`, x the sideways and the forward speeds.
-fn rolling_drag_forces(car: &mut Car, tables: &mut PhysicsTables, scratch: &Cell<u32>) {
-    let drag_per_speed = tables.wheel_drag[0].ld() / scratch.ld();
+/// The rolling drag on the car's own force record: minus the first `wheel_drag` over the
+/// `ground_speed`, x the sideways and the forward speeds.
+fn rolling_drag_forces(car: &mut Car, tables: &mut PhysicsTables, ground_speed: f32) {
+    let drag_per_speed = tables.wheel_drag[0].ld() / ld(ground_speed);
     let sideways = -(drag_per_speed * car.local_velocity.ld(0));
     tables.forces[10].force[0].st(sideways);
     let forward = -(drag_per_speed * car.local_velocity.ld(2));

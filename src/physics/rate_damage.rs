@@ -10,8 +10,8 @@
 //! - 23 ramps (`math::x87::ramp`, tables of (x0, y0, x1, y1)) into the car's grade fields and the
 //!   model's failure chances, two of them times `DamageModel.brake_balance_complement` x k x k, one
 //!   squared;
-//! - failures by chance: a figure times `DamageModel.chance_scale` (rounded into
-//!   `DamageModel.scratch`) against the random `DamageModel.clock` turned right by 4 .. 0x19, low
+//! - failures by chance: a figure times `DamageModel.chance_scale` (rounded to a whole
+//!   number) against the random `DamageModel.clock` turned right by 4 .. 0x19, low
 //!   word: `handbrake_failed` (set once), `electrical_failures` .. `Car.electrical_failures[6]`
 //!   (set from one run of chances, cleared again from another), `gear_change_blocked`,
 //!   `forced_neutral`;
@@ -98,10 +98,10 @@ fn failure_chances(damage: &DamageModel) -> [(f32, f32, u32); 7] {
     ]
 }
 
-/// The figure times `chance_scale` (rounded into `scratch`) against the random's low word turned.
-fn chance(scratch: &mut f32, clock: u32, chance_scale: f32, figure: f32, turn: u32) -> bool {
+/// The figure times `chance_scale` (rounded to a whole number) against the random's low word
+/// turned.
+fn chance(clock: u32, chance_scale: f32, figure: f32, turn: u32) -> bool {
     let t = x87::mul_to_int(figure, chance_scale) as u32;
-    *scratch = f32::from_bits(t);
     let r = clock.rotate_right(turn) & 0xFFFF;
     (r.wrapping_sub(t) as i32) < 0
 }
@@ -202,53 +202,27 @@ pub fn rate_damage(car: &mut Car, d: &mut DamageModel) {
     d.light_recover_chance_4 = light_recover_4;
     d.light_recover_chance_5 = light_recover_5;
     // Chance: the figure times `DamageModel.chance_scale` against the random's low word turned.
-    if c.handbrake_failed == 0
-        && chance(
-            &mut d.scratch,
-            d.clock,
-            d.chance_scale,
-            d.handbrake_fail_chance,
-            0xD,
-        )
-    {
+    if c.handbrake_failed == 0 && chance(d.clock, d.chance_scale, d.handbrake_fail_chance, 0xD) {
         c.handbrake_failed = 1;
     }
     for (flag, (set, clear, turn)) in c.electrical_failures.iter_mut().zip(failure_chances(d)) {
         if *flag != 0 {
-            if chance(&mut d.scratch, d.clock, d.chance_scale, set, turn) {
+            if chance(d.clock, d.chance_scale, set, turn) {
                 *flag = 0;
             }
-        } else if chance(&mut d.scratch, d.clock, d.chance_scale, clear, turn) {
+        } else if chance(d.clock, d.chance_scale, clear, turn) {
             *flag = 1;
         }
     }
     c.gear_change_blocked = 0;
-    if chance(
-        &mut d.scratch,
-        d.clock,
-        d.chance_scale,
-        d.clutch_block_chance,
-        0xB,
-    ) {
+    if chance(d.clock, d.chance_scale, d.clutch_block_chance, 0xB) {
         c.gear_change_blocked = 1;
     }
-    if chance(
-        &mut d.scratch,
-        d.clock,
-        d.chance_scale,
-        d.gearbox_block_chance,
-        0x19,
-    ) {
+    if chance(d.clock, d.chance_scale, d.gearbox_block_chance, 0x19) {
         c.gear_change_blocked = 1;
     }
     c.forced_neutral = 0;
-    if chance(
-        &mut d.scratch,
-        d.clock,
-        d.chance_scale,
-        d.gearbox_neutral_chance,
-        0x12,
-    ) {
+    if chance(d.clock, d.chance_scale, d.gearbox_neutral_chance, 0x12) {
         c.forced_neutral = 1;
     }
     c.gear_wear[1] = 0.0;
