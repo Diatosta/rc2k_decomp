@@ -214,8 +214,8 @@ pub fn race_keys(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
                 sound.menu.options.race_music_volume.set(volume);
                 crate::sound::set_music_volume::set_music_volume(volume, o);
             } else {
-                let volume = volume_step(state.master_volume.get(), step);
-                state.master_volume.set(volume);
+                let volume = volume_step(state.settings.master_volume.get(), step);
+                state.settings.master_volume.set(volume);
                 // The sound command 8 with the volume.
                 crate::sound::send_command_8::send_command_8(audio, volume);
             }

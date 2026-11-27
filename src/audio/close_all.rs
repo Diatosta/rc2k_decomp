@@ -4,17 +4,14 @@
 use crate::audio::own::AudioThread;
 use crate::errors::Refused;
 
-pub(super) fn close_all(
-    audio: &AudioThread,
-    system: &crate::system::owner::System,
-) -> Result<(), Refused> {
+pub(super) fn close_all(audio: &AudioThread) -> Result<(), Refused> {
     let state = &audio.state;
     use crate::audio::sound_device::*;
     crate::audio::stop_streams::stop_streams(audio)?;
     crate::audio::free_voices::free_voices(audio)?;
-    crate::audio::mixer_set_up::close_way(audio, system, state.sound_mode.get())?;
+    crate::audio::mixer_set_up::close_way(audio, state.facts.sound_mode.get())?;
     release_primary(state);
-    close_sound(state, system)?;
-    state.sound_mode.set(0);
+    close_sound(state);
+    state.facts.sound_mode.set(0);
     Ok(())
 }

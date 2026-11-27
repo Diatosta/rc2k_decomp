@@ -688,10 +688,16 @@ fn profiler(o: &Owners<'static>, ui: &Ui) {
             ("Voices stopping", format!("{stopping}")),
             (
                 "Voices made (for the race's sounds)",
-                format!("{}", state.voice_count.get()),
+                format!("{}", state.facts.voice_count.get()),
             ),
-            ("Channels in use", format!("{}", state.channels_used.get())),
-            ("Mode's bits", format!("{:08x}", state.sound_mode.get())),
+            (
+                "Channels in use",
+                format!("{}", state.facts.channels_used.get()),
+            ),
+            (
+                "Mode's bits",
+                format!("{:08x}", state.facts.sound_mode.get()),
+            ),
         ],
     );
     section(

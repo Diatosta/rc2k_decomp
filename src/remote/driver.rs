@@ -379,7 +379,7 @@ fn state(o: &Owners<'static>, course: &Course) -> String {
         ahead_map.1,
         near_map.0,
         near_map.1,
-        o.audio.state.channels_used.get(),
+        o.audio.state.facts.channels_used.get(),
         LAST_PEAK.swap(0, std::sync::atomic::Ordering::Relaxed),
         CAR.car_heading as i32,
         CAR.gear,

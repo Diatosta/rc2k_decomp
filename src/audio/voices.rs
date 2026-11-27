@@ -131,7 +131,7 @@ pub fn lists(state: &AudioOwn) -> rc2k_core::audio::voices::Lists {
     rc2k_core::audio::voices::Lists {
         playing: state.vars().playing_voices,
         stopping: state.vars().stopping_voices,
-        channels_used: state.channels_used.get(),
+        channels_used: state.facts.channels_used.get(),
         channel_count: state.vars().channel_count,
     }
 }
@@ -140,5 +140,5 @@ pub fn lists(state: &AudioOwn) -> rc2k_core::audio::voices::Lists {
 pub(super) fn store_lists(state: &AudioOwn, l: &rc2k_core::audio::voices::Lists) {
     state.vars_mut().playing_voices = l.playing;
     state.vars_mut().stopping_voices = l.stopping;
-    state.channels_used.set(l.channels_used);
+    state.facts.channels_used.set(l.channels_used);
 }

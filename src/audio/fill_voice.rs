@@ -16,5 +16,12 @@ pub(super) fn fill_new_voice(
 ) -> Result<(), Refused> {
     let state = &audio.state;
     let file = state.sample_file.get();
-    fill_voice(audio, at, record, shared, &file, state.sound_mode.get())
+    fill_voice(
+        audio,
+        at,
+        record,
+        shared,
+        &file,
+        state.facts.sound_mode.get(),
+    )
 }

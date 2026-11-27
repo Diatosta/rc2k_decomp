@@ -1,4 +1,4 @@
-//! The music stream: a WAV file played through a looping DirectSound buffer that is refilled from
+//! The music stream: a WAV file played through a looping sound buffer that is refilled from
 //! the file each turn. Two players share the code (the sound stream, command 9, and the music
 //! stream, command 0xB). `audio::start_stream` reads the file's head, opens the file at its data,
 //! makes a buffer of `bytes` and plays it looping, with the write place `step` ahead of the play
@@ -6,14 +6,17 @@
 //! the last turn (at most `step`), read from the file; after the file's end, silence, `tail`
 //! bytes of it, then the player stops.
 
+use crate::audio::buffer_play::LogFailure;
 use crate::audio::own::AudioOwn;
 use crate::errors::{BadInput, Refused};
+use crate::platform::sound;
+use rc2k_core::audio::streams::Started;
 
 pub const HEADER_LEN: u32 = 0xC00;
 
 pub use rc2k_core::audio::streams::AudioStream;
 
-fn volume_of(state: &AudioOwn, index: u32) -> Result<u32, Refused> {
+fn volume_of(state: &AudioOwn, index: u32) -> Result<i32, Refused> {
     Ok(rc2k_core::audio::levels::stream_volume(index, |n| {
         crate::audio::buffer_settings::volumes(state, n)
     })?)
@@ -51,8 +54,8 @@ fn written(filled: Filled, bytes: usize) -> usize {
 pub fn stop_stream(s: &mut AudioStream) -> Result<(), Refused> {
     let (buffer, file) = s.stop();
     if let Some(b) = buffer {
-        crate::platform::sound::stop(b);
-        crate::platform::sound::release(b);
+        sound::stop(b).log_failure("stopping a stream's buffer");
+        sound::release(b);
     }
     if let Some(f) = file {
         crate::files::handle::close(f);
@@ -60,40 +63,42 @@ pub fn stop_stream(s: &mut AudioStream) -> Result<(), Refused> {
     Ok(())
 }
 
-/// `SetVolume` with the player's volume.
+/// The player's buffer (a player asked to act on its buffer has one).
+fn buffer_of(s: &AudioStream) -> Result<sound::Buffer, Refused> {
+    s.buffer
+        .ok_or_else(|| BadInput("a stream without its buffer").into())
+}
+
+/// The player's volume given to its buffer.
 pub(super) fn set_stream_volume(state: &AudioOwn, s: &AudioStream) -> Result<(), Refused> {
-    if s.buffer == 0 {
-        return Err(BadInput("a stream without its buffer").into());
-    }
+    let b = buffer_of(s)?;
     let v = volume_of(state, s.volume)?;
-    crate::platform::sound::set_volume(s.buffer, v as i32);
+    sound::set_volume(b, v).log_failure("setting a stream's volume");
     Ok(())
 }
 
-/// The file whose name `path` reads (when it gets there) opened and played. False when the player
-/// stopped.
+/// The file whose name `path` reads (when it gets there) opened and played. Whether the player
+/// stopped instead.
 pub fn start_stream(
     state: &AudioOwn,
     s: &mut AudioStream,
     path: impl FnOnce() -> Result<Vec<u8>, crate::errors::BadInput>,
-) -> Result<bool, Refused> {
-    use crate::audio::describe_wave_format::describe_wave_format;
-    use crate::audio::make_buffer::BufferDescription;
+) -> Result<Started, Refused> {
+    use crate::audio::describe_wave_format::{sound_format, wave_format};
     // Checked before anything is done: the volume it sets.
     let volume = volume_of(state, s.volume)?;
-    let failed = |s: &mut AudioStream| stop_stream(s).map(|_| false);
-    let ds = state.vars().direct_sound;
-    if ds == 0 {
+    let failed = |s: &mut AudioStream| stop_stream(s).map(|()| Started::NotStarted);
+    if state.vars().device.is_none() {
         return failed(s);
     }
     // The header's buffer: Rust's (`audio::sample_data`), taken once and counted as the game's
     // block was.
     use crate::audio::sample_data::Buffer;
     let data = &state.sample_data;
-    if state.vars().stream_header == 0 {
+    if !state.vars().stream_header_taken {
         data.take(Buffer::Header, HEADER_LEN);
         crate::memory::count_owned(&state.stream_header_memory, HEADER_LEN);
-        state.vars_mut().stream_header = 1;
+        state.vars_mut().stream_header_taken = true;
     }
     data.with_buffer(Buffer::Header, |b| b[..HEADER_LEN as usize].fill(0));
     let path_text = path()?;
@@ -110,63 +115,52 @@ pub fn start_stream(
         return failed(s);
     };
     s.file = h;
-    s.open = 1;
+    s.open = true;
     let f = state.sample_file.get();
     crate::files::handle::seek(h, data.offset(f.data)? as i32, 0);
-    describe_wave_format(state, f.format, f.rate)?;
-    state.buffer_description.set(BufferDescription {
-        size: 0x14,
-        flags: 0x80,
-        bytes: s.bytes,
-        reserved: 0,
-        format: 0,
-    });
-    s.buffer = crate::platform::sound::create_sound_buffer(
-        0x80,
-        s.bytes,
-        Some(crate::audio::describe_wave_format::platform_format(state)),
-    );
-    crate::platform::sound::set_volume(s.buffer, volume as i32);
+    let format = wave_format(state, f.format, f.rate)?;
+    let buffer = sound::create_buffer(s.bytes, sound_format(&format));
+    s.buffer = Some(buffer);
+    sound::set_volume(buffer, volume).log_failure("setting a stream's volume");
     s.start_ring(f.format);
-    if crate::platform::sound::play(s.buffer, 1) != 0 {
+    let played = sound::play(buffer, true);
+    played.log_failure("playing a stream");
+    if played.is_err() {
         return failed(s);
     }
-    s.playing = 1;
-    Ok(true)
+    s.playing = true;
+    Ok(Started::Playing)
 }
 
-/// The bytes the play cursor moved over refilled, through the locked parts. False when the player
-/// stopped.
-pub fn feed_stream(state: &AudioOwn, s: &mut AudioStream) -> Result<bool, Refused> {
-    let failed = |s: &mut AudioStream| stop_stream(s).map(|_| false);
-    if s.buffer == 0 {
+/// The bytes the play cursor moved over refilled, written into the buffer. Whether the player
+/// stopped instead.
+pub fn feed_stream(s: &mut AudioStream) -> Result<Started, Refused> {
+    let failed = |s: &mut AudioStream| stop_stream(s).map(|()| Started::NotStarted);
+    let Some(b) = s.buffer else {
         return failed(s);
-    }
-    let b = s.buffer;
-    let Ok((cursor, _)) = crate::platform::sound::current_position(b) else {
+    };
+    let Ok(cursor) = sound::play_cursor(b) else {
         return failed(s);
     };
     let Some(moved) = s.moved(cursor) else {
-        return Ok(true);
+        return Ok(Started::Playing);
     };
-    let Ok(parts) = crate::platform::sound::lock(b, s.write_at, moved, 0) else {
+    let Ok(ring) = sound::ring(b, s.write_at, moved) else {
         return failed(s);
     };
-    state.vars_mut().locked_parts = parts;
     s.advance(moved);
     // The parts read outside the buffer's lock, then copied in as far as they were written (a short
     // read without silence leaves the rest as it was).
-    let [p1, n1, p2, n2] = parts;
-    let mut first = vec![0; if p1 != 0 { n1 as usize } else { 0 }];
-    let mut second = vec![0; if p2 != 0 { n2 as usize } else { 0 }];
+    let mut first = vec![0; ring.first as usize];
+    let mut second = vec![0; ring.second as usize];
     let first_written = written(fill_stream_part(s, &mut first), first.len());
     let second_written = written(fill_stream_part(s, &mut second), second.len());
-    let copied = crate::platform::sound::with_parts(b, parts, |a, c| {
+    let copied = sound::write(b, ring, |a, c| {
         a[..first_written].copy_from_slice(&first[..first_written]);
         c[..second_written].copy_from_slice(&second[..second_written]);
     });
-    if copied.is_err() || crate::platform::sound::unlock(b, parts) != 0 {
+    if copied.is_err() {
         return failed(s);
     }
-    Ok(true)
+    Ok(Started::Playing)
 }

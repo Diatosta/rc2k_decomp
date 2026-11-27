@@ -1,21 +1,21 @@
 //! The audio thread's levels: which entry of the volume table a volume, a pan or the master volume
 //! takes, a buffer's frequency, the kept master volume, and the samples' work buffer's size.
 //!
-//! The volume table has 0x41 entries, DirectSound's hundredths of a decibel from silence (index 0)
-//! to full (0x40); the table itself is the caller's, asked for only at the index it reads.
+//! The volume table has 0x41 entries, hundredths of a decibel (below 0) from silence (index 0) to
+//! full (0x40); the table itself is the caller's, asked for only at the index it reads.
 
 use crate::Invalid;
 
 /// The volume table's last index.
 pub const FULL: u32 = 0x40;
 
-/// A voice's volume (`SetVolume`): the entry at `volume * volume_factor >> 6` (signed).
+/// A voice's volume: the entry at `volume * volume_factor >> 6` (signed).
 /// Refused: an index outside the table.
 pub fn buffer_volume(
     volume: u32,
     volume_factor: u32,
-    table: impl Fn(u32) -> u32,
-) -> Result<u32, Invalid> {
+    table: impl Fn(u32) -> i32,
+) -> Result<i32, Invalid> {
     let level = (volume as i32).wrapping_mul(volume_factor as i32) >> 6;
     if !(0..=FULL as i32).contains(&level) {
         return Err(Invalid("a volume past the volume table"));
@@ -23,9 +23,9 @@ pub fn buffer_volume(
     Ok(table(level as u32))
 }
 
-/// A voice's pan (`SetPan`): below 0 the entry at `pan + 0x40`, else the entry at
+/// A voice's pan: below 0 the entry at `pan + 0x40`, else the entry at
 /// `0x40 - pan` negated. Refused: a pan outside -0x40 .. 0x40.
-pub fn pan(pan: i32, table: impl Fn(u32) -> u32) -> Result<u32, Invalid> {
+pub fn pan(pan: i32, table: impl Fn(u32) -> i32) -> Result<i32, Invalid> {
     if !(-(FULL as i32)..=FULL as i32).contains(&pan) {
         return Err(Invalid("a pan past the volume table"));
     }
@@ -43,12 +43,12 @@ pub fn buffer_frequency(frequency: u32, format: u32) -> u32 {
 }
 
 /// The primary buffer's volume: the entry at the master volume, held to 0x40 (unsigned).
-pub fn master_volume(volume: u32, table: impl Fn(u32) -> u32) -> u32 {
+pub fn master_volume(volume: u32, table: impl Fn(u32) -> i32) -> i32 {
     table(volume.min(FULL))
 }
 
 /// A stream player's volume: the entry at its volume. Refused: past the table.
-pub fn stream_volume(volume: u32, table: impl Fn(u32) -> u32) -> Result<u32, Invalid> {
+pub fn stream_volume(volume: u32, table: impl Fn(u32) -> i32) -> Result<i32, Invalid> {
     if volume > FULL {
         return Err(Invalid("a stream volume past the volume table"));
     }
@@ -73,9 +73,9 @@ pub fn sample_buffer_size(kb: u32) -> u32 {
 mod tests {
     use super::*;
 
-    fn table(n: u32) -> u32 {
+    fn table(n: u32) -> i32 {
         // -10000 .. 0 in steps, like the game's table
-        (n as i32 * 156 - 10000).min(0) as u32
+        (n as i32 * 156 - 10000).min(0)
     }
 
     #[test]

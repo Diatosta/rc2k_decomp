@@ -13,6 +13,7 @@ const NEW_MODES_TEXT: &std::ffi::CStr = c"AUD: New modes";
 /// The sound modes of the four qualities.
 fn quality_modes(state: &AudioShared) -> [u32; 4] {
     state
+        .settings
         .quality_modes
         .each_ref()
         .map(crate::memory::session::Dword::get)
@@ -25,7 +26,10 @@ pub type Log<'a> = &'a mut dyn FnMut(rc2k_core::audio::modes::Logged);
 pub fn in_game(audio: &Audio, log: Log) -> Result<(), Refused> {
     let state = &audio.state;
     let mut o = state.audio_options.get();
-    let (mut race, mut menu) = (state.race_sound_mode.get(), state.menu_sound_mode.get());
+    let (mut race, mut menu) = (
+        state.settings.race_sound_mode.get(),
+        state.settings.menu_sound_mode.get(),
+    );
     let done = rc2k_core::audio::modes::choose_modes(
         &mut o,
         &mut race,
@@ -34,8 +38,8 @@ pub fn in_game(audio: &Audio, log: Log) -> Result<(), Refused> {
         log,
     );
     state.audio_options.set(o);
-    state.race_sound_mode.set(race);
-    state.menu_sound_mode.set(menu);
+    state.settings.race_sound_mode.set(race);
+    state.settings.menu_sound_mode.set(menu);
     Ok(done?)
 }
 

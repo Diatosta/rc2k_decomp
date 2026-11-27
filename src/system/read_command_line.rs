@@ -41,7 +41,7 @@ pub fn read_command_line(
     let sw = rc2k_core::system::command_line::read(line)?;
     start.command_line.program_len.set(sw.program.1 as u32);
     if sw.no_audio {
-        audio.state.no_audio.set(1);
+        audio.state.settings.no_audio.set(true);
     }
     Ok(Command {
         show_version: sw.version,

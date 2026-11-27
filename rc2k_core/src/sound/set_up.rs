@@ -1,7 +1,7 @@
 //! The audio thread put in its modes, and the waits for it.
 //!
 //! Both set-ups stop the music, queue their commands, wait for the thread to take them and let sounds play again
-//! (`AudioShared.sounds_held_back` 0). Each command's values go in as the caller left them; a
+//! (`AudioSettings.sounds_held_back` off). Each command's values go in as the caller left them; a
 //! command's result is set for those after it.
 
 use crate::audio::commands::Command;

@@ -79,9 +79,10 @@ memory. The sample bytes are held in `src/audio/sample_data.rs`.
 
 ### The output
 
-The original used DirectSound. Here `rc2k_platform/src/sound.rs` provides the same operations as
-plain functions on numbered objects: a device, a primary buffer, secondary buffers (one per
-voice, with copies sharing data). A small software mixer, called
+`rc2k_platform/src/sound.rs` is the sound output: plain functions on `Buffer` handles (the primary
+buffer, and secondary buffers, one per voice, with duplicates sharing data), their failures a
+`SoundError`. A buffer is written round its end (`ring`, `write`) and played, stopped and set
+(volume, pan, frequency) by its handle. A small software mixer, called
 by SDL when it wants more sound, plays every playing buffer at its frequency, volume and pan
 into 44.1 kHz 16-bit stereo.
 

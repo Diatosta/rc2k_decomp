@@ -9,6 +9,7 @@
 //! What a command changes in a voice is marked in its `dirty` bits for the turn.
 
 use crate::Invalid;
+use crate::audio::buffers::Buffer;
 use crate::audio::commands::{Setting, Start};
 
 pub const BASE_SAMPLES: u32 = 0x1CD;
@@ -90,7 +91,8 @@ pub struct Voice {
     pub flags: u32,
     /// Its sample record's number.
     pub sound: u32,
-    pub buffer: u32,
+    /// The sound output's buffer of a voice with one of its own (flags 1).
+    pub buffer: Option<Buffer>,
     pub data_key: u32,
     /// The voice whose sample data this one shares.
     pub source: u32,
@@ -491,11 +493,9 @@ pub fn start_voice<P: Pool>(
     Ok(())
 }
 
-/// What the turn's update asks of a voice's buffer.
+/// What the turn's update asks of a voice's buffer (besides whether it still plays).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
-    /// Whether the voice's buffer still plays (the answer).
-    IsPlaying(u32),
     Frequency(u32),
     Volume(u32),
     Pan(u32),
@@ -507,7 +507,7 @@ pub enum Step {
 fn stopping_pass<P: Pool, E>(
     pool: &mut P,
     lists: &mut Lists,
-    step: &mut impl FnMut(Step) -> Result<bool, E>,
+    step: &mut impl FnMut(Step) -> Result<(), E>,
 ) -> Result<(), E> {
     let mut link = Link::Stopping;
     loop {
@@ -532,10 +532,10 @@ fn stopping_pass<P: Pool, E>(
 fn apply<P: Pool, E>(
     pool: &mut P,
     at: u32,
-    step: &mut impl FnMut(Step) -> Result<bool, E>,
+    step: &mut impl FnMut(Step) -> Result<(), E>,
 ) -> Result<(), E> {
     let x = pool.voice(at);
-    if x.buffer != 0 {
+    if x.buffer.is_some() {
         if x.dirty & DIRTY_FREQUENCY != 0 {
             step(Step::Frequency(at))?;
         }
@@ -568,17 +568,18 @@ fn apply<P: Pool, E>(
 pub fn update_buffers<P: Pool, E: From<Invalid>>(
     pool: &mut P,
     lists: &mut Lists,
-    mut step: impl FnMut(Step) -> Result<bool, E>,
+    mut step: impl FnMut(Step) -> Result<(), E>,
+    is_playing: impl Fn(u32) -> Result<bool, E>,
 ) -> Result<(), E> {
     let playing = list(pool, lists.playing)?;
     let stopping = list(pool, lists.stopping)?;
     for &at in &playing {
         let x = pool.voice(at);
-        if x.kind != 1 && (x.channel == 0 || x.buffer == 0) {
+        if x.kind != 1 && (x.channel == 0 || x.buffer.is_none()) {
             return Err(Invalid("a playing voice without its channel or buffer").into());
         }
         let level = (x.volume as i32).wrapping_mul(x.volume_factor as i32) >> 6;
-        if x.buffer != 0
+        if x.buffer.is_some()
             && x.dirty != 0
             && (!(0..=0x40).contains(&level) || !(-0x40..=0x40).contains(&x.pan))
         {
@@ -587,7 +588,7 @@ pub fn update_buffers<P: Pool, E: From<Invalid>>(
     }
     if stopping.iter().any(|&at| {
         let v = pool.voice(at);
-        v.state == 2 && v.buffer == 0
+        v.state == 2 && v.buffer.is_none()
     }) {
         return Err(Invalid("a voice to stop without its buffer").into());
     }
@@ -601,7 +602,7 @@ pub fn update_buffers<P: Pool, E: From<Invalid>>(
         if pool.voice(at).dirty != 0 {
             apply(pool, at, &mut step)?;
         }
-        if pool.voice(at).kind != 1 && !step(Step::IsPlaying(at))? {
+        if pool.voice(at).kind != 1 && !is_playing(at)? {
             to_stopping(pool, lists, link, at);
             lists.channels_used = lists.channels_used.wrapping_sub(1);
             continue;
@@ -710,16 +711,6 @@ fn set_from_record(v: &mut Voice, record: &SampleRecord, own_buffers: bool, volu
     v.dirty |= DIRTY_SETTINGS;
     v.channel = 0;
     v.next = 0;
-}
-
-/// `audio::make_buffer`'s buffer description flags for a voice: the frequency, pan and
-/// volume controls (0xE0), in software (8), static (2) for the voice's flags bit 0.
-pub fn buffer_flags(voice_flags: u32) -> u32 {
-    let mut flags = 0xE8;
-    if voice_flags & 1 != 0 {
-        flags |= 2;
-    }
-    flags
 }
 
 /// `audio::release_voice`'s end: a voice whose buffers are given back made empty. Its
@@ -832,12 +823,17 @@ mod tests {
         assert!(start_voice(&mut t, &mut lists, SAMPLES as i32, &cmd(5)).is_err());
         // The turn: the stopping list emptied.
         t.voice_mut(v(3)).state = 2;
-        t.voice_mut(v(3)).buffer = 9;
+        t.voice_mut(v(3)).buffer = Some(Buffer::new(std::num::NonZeroU32::new(9).unwrap()));
         let mut steps = Vec::new();
-        update_buffers::<_, Invalid>(&mut t, &mut lists, |s| {
-            steps.push(s);
-            Ok(true)
-        })
+        update_buffers::<_, Invalid>(
+            &mut t,
+            &mut lists,
+            |s| {
+                steps.push(s);
+                Ok(())
+            },
+            |_| Ok(true),
+        )
         .unwrap();
         assert_eq!(steps, [Step::Stop(v(3))]);
         assert_eq!((lists.stopping, t.voice(v(3)).state), (0, 0));
@@ -911,7 +907,6 @@ mod tests {
             )
             .is_err()
         );
-        assert_eq!((buffer_flags(1), buffer_flags(0)), (0xEA, 0xE8));
         let mut e = second;
         empty(&mut e);
         assert_eq!((e.sound, e.scale, e.own_frequency), (7, 0x40, 44100));

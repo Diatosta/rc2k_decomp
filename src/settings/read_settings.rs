@@ -190,19 +190,22 @@ const ENTRIES: [(&[u8], Target); 77] = [
     (b"ignoreamdk3d", Target::Ignored),
     (b"altmemenable", Target::Ignored),
     (b"altmemheapsize", Target::Ignored),
-    (b"noaudio", dword!(o => o.audio.state.no_audio)),
-    (b"nosound", dword!(o => o.audio.state.no_audio)),
+    (b"noaudio", dword!(o => o.audio.state.settings.no_audio)),
+    (b"nosound", dword!(o => o.audio.state.settings.no_audio)),
     (b"nocdaudio", Target::Ignored),
-    (b"nomusic", dword!(o => o.audio.state.no_music)),
+    (b"nomusic", dword!(o => o.audio.state.settings.no_music)),
     (
         b"audiobasefreq",
-        dword!(o => o.audio.state.mix_rate_setting),
+        dword!(o => o.audio.state.settings.mix_rate),
     ),
     (b"ignoreds3d", Target::Ignored),
     (b"ignoredsv", Target::Ignored),
     (b"ignoreeax", Target::Ignored),
     (b"ignorea3d", Target::Ignored),
-    (b"wavheapsize", dword!(o => o.audio.state.sample_buffer_kb)),
+    (
+        b"wavheapsize",
+        dword!(o => o.audio.state.settings.sample_buffer_kb),
+    ),
     (
         b"bundleheapsize",
         plain_cell!(o => o.gfx.fonts.glyph_tables.units),
@@ -458,6 +461,9 @@ mod tests {
         ("sparksmode", "owners.menus.screens.event", ".sparks_mode"),
     ];
 
+    /// The settings whose variables are flags: any number but 0 reads back as 1.
+    const FLAG_KEYS: [&str; 3] = ["noaudio", "nosound", "nomusic"];
+
     /// The settings whose variables are atomic fields of the audio and input threads' shared
     /// records, which no registry store lists: the table's functions are their only places.
     const THREAD_SHARED: [&str; 15] = [
@@ -636,9 +642,15 @@ mod tests {
                 let mut changed: Vec<String> = Vec::new();
                 for (m, (other, _)) in ENTRIES.iter().enumerate() {
                     if now[m] != start[m] {
+                        let other_name = String::from_utf8_lossy(other);
+                        let stored = if FLAG_KEYS.contains(&&*other_name) {
+                            1
+                        } else {
+                            number
+                        };
                         assert_eq!(
                             now[m],
-                            Some(number),
+                            Some(stored),
                             "{name}: {}",
                             String::from_utf8_lossy(other)
                         );
@@ -698,7 +710,8 @@ mod tests {
         super::apply_settings(o, b"nomusic=7\r\njoymode\r\nsparksmode 3\r\n\0").unwrap();
         let now = dword_values(o);
         let find = |key: &[u8]| ENTRIES.iter().position(|(k, _)| *k == key).unwrap();
-        assert_eq!(now[find(b"nomusic")], Some(7));
+        // (A flag: any number but 0 is set.)
+        assert_eq!(now[find(b"nomusic")], Some(1));
         assert_eq!(now[find(b"joymode")], Some(0));
         assert_eq!(now[find(b"sparksmode")], Some(3));
         let untouched = [b"notaskswitch".as_slice(), b"noaudio", b"nojoy"];

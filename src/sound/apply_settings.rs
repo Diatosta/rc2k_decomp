@@ -28,14 +28,14 @@ pub fn apply_settings(o: Owners<'static>) -> Result<(), crate::errors::Refused> 
     use rc2k_core::sound::set_up::menus;
 
     let steps = menus(
-        o.audio.state.menu_sound_mode.get(),
+        o.audio.state.settings.menu_sound_mode.get(),
         SoundList::Menu,
         o.audio.levels.general_volume.get(),
     );
     for s in steps {
         run_step(s, o)?;
     }
-    o.audio.state.sounds_held_back.set(0);
+    o.audio.state.settings.sounds_held_back.set(false);
 
     Ok(())
 }

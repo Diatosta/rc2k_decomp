@@ -1,16 +1,16 @@
-//! DirectSound's device and primary buffer, given back and asked after: `audio::release_primary`,
-//! `read_caps`, `close_sound`. Their logging and calls go through a `Part`, so that
-//! the tests can stand them in.
+//! The sound device and primary buffer, given back and asked after: `audio::release_primary`,
+//! `close_sound`, `open_sound`, `reopen_sound`.
 
+use crate::audio::buffer_play::LogFailure;
 use crate::audio::own::AudioOwn;
-use crate::errors::{BadInput, Refused};
-use crate::memory::session::Dword;
+use crate::errors::Refused;
+use crate::platform::sound::{self, Device};
 use crate::system::owner::System;
-use rc2k_core::audio::device::SoundCaps;
+use rc2k_core::audio::modes::DIRECT_SOUND;
 
-const CAPS_TEXT: &std::ffi::CStr = c"AUD: sound caps: flgs/pri/min/max:\t";
-const MAX_HW_TEXT: &std::ffi::CStr = c" maxhw: all/static/stream (free)\t";
 const CLOSE_TEXT: &std::ffi::CStr = c"AUD: close sound";
+const OPEN_TEXT: &std::ffi::CStr = c"AUD: open sound";
+const OPEN_FAILED_TEXT: &std::ffi::CStr = c"AUD: open failed: ";
 
 /// A text to the log at level 2, with a line's end or not.
 pub fn log_text(text: &std::ffi::CStr, end: bool) {
@@ -22,180 +22,76 @@ pub fn log_hex(value: u32, end: bool) {
     crate::logfile::log_hex8::log_hex8(value, end, 2);
 }
 
-/// A number to the log at level 2 in decimal, with a line's end or not.
-pub fn log_number(value: u32, end: bool) {
-    crate::logfile::log_int::log_int(value as i32, end, 2);
-}
-
 /// The primary buffer stopped.
 pub(super) fn stop_primary(state: &AudioOwn) {
     crate::audio::thread_parts::stop_primary(state);
 }
 
-/// The primary buffer's format set for `mode` (at the mix rate setting): false when it failed.
-pub(super) fn set_primary_format(state: &AudioOwn, mode: u32) -> Result<bool, Refused> {
-    let rate = state.mix_rate_setting.get();
-    crate::audio::primary::set_primary_format(state, mode, rate)
-}
-
-/// DirectSound opened (GUID `guid`) with the game's variables: false when it failed.
-pub(super) fn open_sound_with_direct_sound(
+/// The primary buffer's format set for `mode` (at the mix rate setting).
+pub(super) fn set_primary_format(
     state: &AudioOwn,
-    system: &'static System,
-    guid: u32,
-) -> Result<bool, Refused> {
-    open_sound(state, system, guid, &mut |guid| {
-        game_direct_sound_create(guid, &system.session.flags.window_focused)
-    })
+    mode: u32,
+) -> Result<crate::audio::primary::FormatSet, Refused> {
+    let rate = state.settings.mix_rate.get();
+    crate::audio::primary::set_primary_format(state, mode, rate)
 }
 
 /// Unless there is no primary buffer: stopped, its kept volume put back, the buffer released and
 /// forgotten.
 pub fn release_primary(state: &AudioOwn) {
-    {
-        let p = state.vars().primary_buffer;
-        if p == 0 {
-            return;
-        }
-        stop_primary(state);
-        use rc2k_core::audio::device::{NO_KEPT_VOLUME, kept_volume};
-        // (The kept volume is read first: a borrow in the condition would live through the block.)
-        let (kept, buffer) = {
-            let vars = state.vars();
-            (vars.primary_volume_kept, vars.primary_buffer)
-        };
-        if let Some(volume) = kept_volume(kept) {
-            crate::platform::sound::set_volume(buffer, volume as i32);
-            state.vars_mut().primary_volume_kept = NO_KEPT_VOLUME;
-        }
-        crate::platform::sound::release(state.vars().primary_buffer);
-        state.vars_mut().primary_buffer = 0;
-    }
-}
-
-/// The device's caps into the sound caps (the fields the platform does not report are 0), logged.
-pub fn read_caps(state: &AudioOwn) -> Result<(), Refused> {
-    let ds = state.vars().direct_sound;
-    if ds == 0 {
-        return Err(BadInput("no DirectSound to ask (the original calls through 0)").into());
-    }
-    let got = crate::platform::sound::device_caps();
-    let caps = SoundCaps {
-        flags: got.flags,
-        min_rate: got.min_rate,
-        max_rate: got.max_rate,
-        primary_buffers: got.primary_buffers,
-        ..SoundCaps::NONE
+    let Some(buffer) = state.vars().primary_buffer else {
+        return;
     };
-    state.sound_caps.set(caps);
-    use rc2k_core::audio::device::{CapsLog, CapsText};
-    for entry in caps.log() {
-        match entry {
-            CapsLog::Text(text) => {
-                let at = match text {
-                    CapsText::Caps => CAPS_TEXT,
-                    CapsText::MaxHardware => MAX_HW_TEXT,
-                };
-                log_text(at, false);
-            }
-            CapsLog::Hex(value) => log_hex(value, false),
-            CapsLog::Int(value) => log_number(value, false),
-            CapsLog::IntLine(value) => log_number(value, true),
-        };
+    stop_primary(state);
+    // (The kept volume is read first: a borrow in the condition would live through the block.)
+    let kept = state.vars().primary_volume_kept;
+    if let Some(volume) = kept {
+        sound::set_volume(buffer, volume).log_failure("putting back the primary volume");
+        state.vars_mut().primary_volume_kept = None;
     }
-    Ok(())
+    sound::release(buffer);
+    state.vars_mut().primary_buffer = None;
 }
 
-/// DirectSound's cooperative level 1 (normal), released, forgotten.
-pub(super) fn close_sound(state: &AudioOwn, system: &System) -> Result<(), Refused> {
-    {
-        let ds = state.vars().direct_sound;
-        if ds != 0 {
-            log_text(CLOSE_TEXT, true);
-            crate::platform::sound::set_cooperative_level(ds, system.session.host.window.get(), 1);
-            crate::platform::sound::release(state.vars().direct_sound);
-            state.vars_mut().direct_sound = 0;
-        }
+/// The sound device given up.
+pub(super) fn close_sound(state: &AudioOwn) {
+    let had_device = state.vars_mut().device.take().is_some();
+    if had_device {
+        log_text(CLOSE_TEXT, true);
     }
-    Ok(())
 }
 
-const OPEN_TEXT: &std::ffi::CStr = c"AUD: open sound";
-const OPEN_FAILED_TEXT: &std::ffi::CStr = c"AUD: open failed rc=";
-
-/// `DirectSoundCreate` for the device's GUID: the device, or the failure's result.
-type CreateSound<'a> = &'a mut dyn FnMut(u32) -> Result<u32, i32>;
-
-/// The program's DirectSound on SDL (`platform::sound`), whatever the GUID.
-fn game_direct_sound_create(_guid: u32, focus: &'static Dword) -> Result<u32, i32> {
-    crate::platform::sound::create_device(focus)
-}
-
-struct Open<'a> {
-    state: &'a AudioOwn,
-    system: &'a System,
-    create: CreateSound<'a>,
-}
-
-impl rc2k_core::audio::device::Opening for Open<'_> {
-    type Error = Refused;
-    fn mode(&mut self) -> u32 {
-        self.state.sound_mode.get()
-    }
-    fn log_open(&mut self, guid: u32) -> Result<(), Refused> {
-        log_text(OPEN_TEXT, false);
-        log_hex(guid, true);
-        Ok(())
-    }
-    fn log_failed(&mut self, code: u32) -> Result<(), Refused> {
+/// The sound device opened (and kept as the thread's), for a mode with the device bit: none when
+/// it could not be opened (the log says why).
+pub fn open_sound(state: &AudioOwn, system: &'static System) -> Result<Option<Device>, Refused> {
+    log_text(OPEN_TEXT, true);
+    let failed = |why: &str| {
         log_text(OPEN_FAILED_TEXT, false);
-        log_hex(code, true);
-        Ok(())
+        crate::logfile::write_line::log_text(why.as_bytes(), true, 2);
+        Ok(None)
+    };
+    if state.facts.sound_mode.get() & DIRECT_SOUND == 0 {
+        return failed("not a mode with a sound device");
     }
-    fn create(&mut self, guid: u32) -> i32 {
-        // A failed `DirectSoundCreate` leaves its out-variable as it was.
-        match (self.create)(guid) {
-            Ok(device) => {
-                self.state.vars_mut().direct_sound = device;
-                crate::platform::sound::OK
-            }
-            Err(r) => r,
+    let focus = &system.session.flags.window_focused;
+    match sound::open_device(move || focus.get() == 1) {
+        Ok(device) => {
+            state.vars_mut().device = Some(device);
+            Ok(Some(device))
         }
-    }
-    fn cooperate(&mut self) -> i32 {
-        let ds = self.state.vars().direct_sound;
-        crate::platform::sound::set_cooperative_level(ds, self.system.session.host.window.get(), 3)
+        Err(e) => failed(&e.to_string()),
     }
 }
 
-/// "AUD: open sound" and the GUID logged; then only with bit 0x1000:
-/// `DirectSoundCreate`; cooperative level 3. A failure (or no bit 0x1000) logs "AUD: open failed
-/// rc=" and a code (the GUID, or the call's result) and gives false.
-pub fn open_sound(
-    state: &AudioOwn,
-    system: &System,
-    guid: u32,
-    create: CreateSound,
-) -> Result<bool, Refused> {
-    rc2k_core::audio::device::open_sound(
-        guid,
-        &mut Open {
-            state,
-            system,
-            create,
-        },
-    )
-}
-
-/// When the mode's 0xF000 bits differ from those DirectSound was opened with: `close_sound` and
-/// `open_sound` (GUID 0). Returns failure of `open_sound`, when it ran.
-pub fn reopen_sound(state: &AudioOwn, system: &'static System) -> Result<bool, Refused> {
-    if !rc2k_core::audio::device::needs_reopen(
-        state.sound_mode.get(),
+/// When the mode's device bits differ from those the device was opened with: it is closed and
+/// opened again (no device is left when that failed).
+pub fn reopen_sound(state: &AudioOwn, system: &'static System) -> Result<(), Refused> {
+    if rc2k_core::audio::device::needs_reopen(
+        state.facts.sound_mode.get(),
         state.vars().opened_sound_mode,
     ) {
-        return Ok(false);
+        close_sound(state);
+        open_sound(state, system)?;
     }
-    close_sound(state, system)?;
-    Ok(!open_sound_with_direct_sound(state, system, 0)?)
+    Ok(())
 }

@@ -91,7 +91,7 @@ pub fn stage_sounds(
         }
         let n = random.sounds.next();
         // The logic is `rc2k_core::sound::stage::random`.
-        let r = rc2k_core::sound::stage::random(n, audio.state.mix_rate_setting.get());
+        let r = rc2k_core::sound::stage::random(n, audio.state.settings.mix_rate.get());
         // The scratch dword holds the last float.
         system.machine().scratch.set(r.ahead.to_bits());
         play(sound, r.volume, r.rate, r.across.to_bits());

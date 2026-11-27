@@ -16,7 +16,7 @@ use crate::Invalid;
 
 /// The device bits, and the one device there is (DirectSound's stand-in).
 pub(crate) const DEVICE_BITS: u32 = 0xF000;
-pub(crate) const DIRECT_SOUND: u32 = 0x1000;
+pub const DIRECT_SOUND: u32 = 0x1000;
 /// The device bit of Aureal's A3D, which is no longer a device.
 const A3D: u32 = 0x2000;
 /// The way bits: the voices' own buffers, or the software mixer on the primary buffer (also what
@@ -24,8 +24,6 @@ const A3D: u32 = 0x2000;
 pub(crate) const WAY_BITS: u32 = 0xF_0000;
 pub const OWN_BUFFERS: u32 = 0x1_0000;
 pub const MIXER: u32 = 0x4_0000;
-/// With no `OWN_BUFFERS`, the mixer channels are held to the free streaming hardware buffers.
-const HELD_TO_STREAMING: u32 = 0x2_0000;
 /// Sixteen mixer channels instead of eight.
 pub const MORE_CHANNELS: u32 = 0x40_0000;
 /// The surround mode (the game mixes the channels itself, with the left side's pan inverted).
@@ -131,23 +129,9 @@ pub fn choose_modes(
     Ok(())
 }
 
-/// The mixer channels of a sound mode (`audio::set_mode`): 8, 0x10 with `MORE_CHANNELS`; held to
-/// the free hardware buffers (`free`: the static ones and the streaming ones; the static count
-/// when the mode has `OWN_BUFFERS`, else the streaming one when it has `HELD_TO_STREAMING`) when
-/// there are any, and at least 6. Also the count looked at last (the second result).
-pub fn channels(mode: u32, free: [u32; 2]) -> (u32, u32) {
-    let mut channels: i32 = if mode & MORE_CHANNELS != 0 { 0x10 } else { 8 };
-    let [static_buffers, streaming] = free;
-    let (mut looked, mut held) = (static_buffers, mode & OWN_BUFFERS != 0);
-    if !held {
-        looked = streaming;
-        held = mode & HELD_TO_STREAMING != 0;
-    }
-    let most = looked as i32;
-    if held && most != 0 {
-        channels = channels.min(most).max(6);
-    }
-    (channels as u32, looked)
+/// The mixer channels of a sound mode (`audio::set_mode`): 8, 0x10 with `MORE_CHANNELS`.
+pub fn channels(mode: u32) -> u32 {
+    if mode & MORE_CHANNELS != 0 { 0x10 } else { 8 }
 }
 
 #[cfg(test)]
@@ -204,11 +188,7 @@ mod tests {
 
     #[test]
     fn channels_by_the_mode() {
-        assert_eq!(channels(0x1_0000, [4, 9]), (6, 4));
-        assert_eq!(channels(0x40_0000, [4, 9]), (0x10, 9));
-        assert_eq!(channels(0x42_0000, [4, 9]), (9, 9));
-        assert_eq!(channels(0x42_0000, [0, 9]), (9, 9));
-        assert_eq!(channels(0x2_0000, [4, 0]), (8, 0));
+        assert_eq!((channels(0x1_0000), channels(0x40_0000)), (8, 0x10));
     }
 
     #[test]

@@ -646,6 +646,16 @@ pub trait DwordLike {
     fn set(&self, value: u32);
 }
 
+/// A flag as a settings file's number: nonzero is set.
+impl DwordLike for Flag {
+    fn get(&self) -> u32 {
+        u32::from(self.is_set())
+    }
+    fn set(&self, value: u32) {
+        Flag::set(self, value != 0);
+    }
+}
+
 impl DwordLike for Dword {
     fn get(&self) -> u32 {
         Dword::get(self)

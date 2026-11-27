@@ -8,6 +8,6 @@ pub(super) fn volume_command(state: &AudioOwn, volume: u32, set: &mut dyn FnMut(
     let Some(volume) = rc2k_core::audio::levels::kept_master_volume(volume) else {
         return;
     };
-    state.master_volume.set(volume);
+    state.settings.master_volume.set(volume);
     set(volume);
 }

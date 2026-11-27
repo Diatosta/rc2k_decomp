@@ -369,12 +369,12 @@ fn pieces_of(o: Owners<'static>) -> [Field<'static>; 69] {
         Field::Dword(&display.mode.menu_mode),                     // the menus' screen mode
         Field::Dword(&display.mode.race_mode),                     // the race's screen mode
         Field::Dword(&display.choices.mipmapping),                 // mipmapping, off or on
-        Field::Dword(&audio.state.menu_sound_mode),                     // the menus' sound mode
-        Field::Dword(&audio.state.race_sound_mode),                     // the race's sound mode
-        Field::Dword(&audio.state.master_volume),                       // the master volume
+        Field::Dword(&audio.state.settings.menu_sound_mode),                     // the menus' sound mode
+        Field::Dword(&audio.state.settings.race_sound_mode),                     // the race's sound mode
+        Field::Dword(&audio.state.settings.master_volume),                       // the master volume
         Field::Dword(&o.sound.menu.options.unread_option_f0),                     // a sound option kept in the file and read by no other code
         Field::Dword(&o.sound.menu.options.race_music_on),                 // the race music switch
-        Field::Dword(&audio.state.tune_turn),                   // which tune comes next
+        Field::Dword(&audio.state.settings.tune_turn),                   // which tune comes next
         Field::Dword(&o.sound.menu.options.music_volume),                // the music volume
         Field::Dword(&o.sound.menu.options.race_music_volume),           // the race music's volume
         buffer_field(&net.setup().machine_name),                         // the machine's name

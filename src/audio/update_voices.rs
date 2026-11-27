@@ -21,7 +21,7 @@ use rc2k_core::audio::modes::{MIXER, OWN_BUFFERS};
 
 pub(super) fn update_voices(audio: &AudioThread) -> Result<(), Refused> {
     use rc2k_core::audio::voices::{Lists, Step, update_buffers};
-    let mode = audio.state.sound_mode.get();
+    let mode = audio.state.facts.sound_mode.get();
     if mode & OWN_BUFFERS == 0 {
         if mode & MIXER != 0 {
             crate::audio::update_mixer_voices::update_mixer_voices(audio)?;
@@ -31,44 +31,39 @@ pub(super) fn update_voices(audio: &AudioThread) -> Result<(), Refused> {
     let mut l = Lists {
         playing: audio.state.vars().playing_voices,
         stopping: audio.state.vars().stopping_voices,
-        channels_used: audio.state.channels_used.get(),
+        channels_used: audio.state.facts.channels_used.get(),
         channel_count: 0,
     };
     let store = |l: &Lists| {
         audio.state.vars_mut().playing_voices = l.playing;
         audio.state.vars_mut().stopping_voices = l.stopping;
-        audio.state.channels_used.set(l.channels_used);
+        audio.state.facts.channels_used.set(l.channels_used);
     };
     let mut pool = GamePool::new(audio);
     // No step reads what the update changes.
-    let done = update_buffers::<_, Refused>(&mut pool, &mut l, |step| {
-        use crate::audio::{buffer_play as play, buffer_settings as set};
-        match step {
-            Step::IsPlaying(at) => {
-                return play::is_playing(&voice_of(&audio.state, at));
+    let done = update_buffers::<_, Refused>(
+        &mut pool,
+        &mut l,
+        |step| {
+            use crate::audio::{buffer_play as play, buffer_settings as set};
+            match step {
+                Step::Frequency(at) => {
+                    set::set_buffer_frequency(&voice_of(&audio.state, at))?;
+                }
+                Step::Volume(at) => {
+                    set::set_buffer_volume(&audio.state, &voice_of(&audio.state, at))?;
+                }
+                Step::Pan(at) => {
+                    set::set_buffer_pan(&audio.state, &voice_of(&audio.state, at))?;
+                }
+                Step::Rewind(at) => play::rewind_buffer(&voice_of(&audio.state, at))?,
+                Step::Play(at) => play::play_buffer(&voice_of(&audio.state, at))?,
+                Step::Stop(at) => play::stop_buffer(&voice_of(&audio.state, at))?,
             }
-            Step::Frequency(at) => {
-                set::set_buffer_frequency(&voice_of(&audio.state, at))?;
-            }
-            Step::Volume(at) => {
-                set::set_buffer_volume(&audio.state, &voice_of(&audio.state, at))?;
-            }
-            Step::Pan(at) => {
-                set::set_buffer_pan(&audio.state, &voice_of(&audio.state, at))?;
-            }
-            Step::Rewind(at) => {
-                play::rewind_buffer(&voice_of(&audio.state, at))?;
-            }
-            Step::Play(at) => {
-                play::play_buffer(&voice_of(&audio.state, at))?;
-            }
-            Step::Stop(at) => {
-                play::stop_buffer(&voice_of(&audio.state, at))?;
-            }
-        }
-
-        Ok(true)
-    });
+            Ok(())
+        },
+        |at| crate::audio::buffer_play::is_playing(&voice_of(&audio.state, at)),
+    );
     store(&l);
     done
 }

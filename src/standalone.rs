@@ -468,7 +468,7 @@ fn read_command_line_and_install_state(o: Owners<'static>) {
         refused("install::start_checks::find_clio", e);
     }
     rust("install::start_checks::check_at_start");
-    let no_audio = &o.audio.state.no_audio;
+    let no_audio = &o.audio.state.settings.no_audio;
     if let Err(e) = crate::install::start_checks::check_at_start(o.install, no_audio) {
         refused("install::start_checks::check_at_start", e);
     }

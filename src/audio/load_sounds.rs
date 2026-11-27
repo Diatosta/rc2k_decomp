@@ -30,11 +30,11 @@ impl rc2k_core::audio::load::Loader for GameLoader<'_> {
             .set_first_voice(sound as usize, voice);
     }
     fn full(&mut self) -> bool {
-        self.audio.state.voice_count.get() == VOICES
+        self.audio.state.facts.voice_count.get() == VOICES
     }
     fn shared(&mut self, at: rc2k_core::audio::load::At) -> Result<u32, Refused> {
         let audio = self.audio;
-        let count = audio.state.voice_count.get();
+        let count = audio.state.facts.voice_count.get();
         Ok({
             crate::audio::samples::find_shared_voice(
                 audio,
@@ -103,7 +103,7 @@ impl rc2k_core::audio::load::Loader for GameLoader<'_> {
         fill_voice::fill_new_voice(self.audio, voice_at, self.record(at.sound), shared)?;
         let mode = sample_mode::sample_mode_of(
             &self.audio.sample_records,
-            self.audio.state.sound_mode.get(),
+            self.audio.state.facts.sound_mode.get(),
             voice_of(state, voice_at).sound,
         )?;
         update_voice(state, voice_at, |v| samples::prepare_sample(state, v, mode))?;
@@ -172,7 +172,7 @@ pub(super) fn load_sounds(
     }
     let mut l = GameLoader { audio, system };
     let loaded = rc2k_core::audio::load::load(&mut l, &entries);
-    crate::remote::sound_loaded(audio.state.voice_count.get(), VOICES, &list);
+    crate::remote::sound_loaded(audio.state.facts.voice_count.get(), VOICES, &list);
     loaded
 }
 

@@ -9,8 +9,6 @@
 
 use std::cell::{Ref, RefCell, RefMut};
 
-use crate::audio::describe_wave_format::WaveFormat;
-use crate::audio::make_buffer::BufferDescription;
 use crate::audio::mixer::MIX_BUFFER_LEN;
 use crate::audio::owner::Audio;
 use crate::audio::sample_data::SampleData;
@@ -19,17 +17,20 @@ use crate::audio::store::{AudioShared, CHANNEL_IDLE};
 use crate::memory::plain_buffer::PlainBuffer;
 use crate::memory::session::Plain;
 use crate::memory::{MemoryList, PlainList};
+use crate::platform::sound::{Buffer, Device};
 use rc2k_core::audio::commands::SoundList;
+use rc2k_core::audio::samples::WaveFormat;
 use rc2k_core::audio::voices::MixerChannel;
 
 /// The audio thread's plain values (what `AudioOwn` keeps besides its stores).
 pub struct OwnValues {
     /// The clock reading of the audio thread's last turn.
     pub audio_turn_tick: rc2k_core::system::time::Millis,
-    /// The mode DirectSound was opened with.
+    /// The mode the sound device was opened with.
     pub opened_sound_mode: u32,
-    /// The primary buffer's volume kept at start (1: none).
-    pub primary_volume_kept: u32,
+    /// The primary buffer's volume (hundredths of a decibel) kept when it was made, to put back
+    /// when it is given up.
+    pub primary_volume_kept: Option<i32>,
     /// {format flag, bits} twice: 0x10 eight bits, 0x20 sixteen.
     pub sample_bits_flags: [u32; 4],
     /// {format flag, channels} twice: 0x100 mono, 0x200 stereo.
@@ -60,16 +61,14 @@ pub struct OwnValues {
     pub unit_volume_factor: u32,
     /// The tune played when the music stops.
     pub next_tune: u32,
-    /// The 0xC00 bytes a stream's file head is read into (an address; 0: not taken yet).
-    pub stream_header: u32,
-    /// The IDirectSound object (an address; 0: none).
-    pub direct_sound: u32,
-    /// The primary buffer.
-    pub primary_buffer: u32,
-    /// What `Lock` gives: two pointers and their sizes.
-    pub locked_parts: [u32; 4],
-    /// 65 volumes, -10000 .. 0 (signed).
-    pub volume_table: [u32; 65],
+    /// Whether the 0xC00 bytes a stream's file head is read into are taken yet.
+    pub stream_header_taken: bool,
+    /// The sound device, while it is open.
+    pub device: Option<Device>,
+    /// The primary buffer, while there is one.
+    pub primary_buffer: Option<Buffer>,
+    /// 65 volumes, -10000 .. 0 (hundredths of a decibel).
+    pub volume_table: [i32; 65],
 }
 
 /// The variables only the audio thread touches (`AudioThread`'s, made by the thread's own loop).
@@ -90,11 +89,7 @@ pub struct AudioOwn {
     pub music_path: PlainBuffer<24>,
     /// The header's memory (a `MemoryList`).
     pub stream_header_memory: PlainList,
-    /// The primary buffer's `DSBCAPS` (its size in bytes in the third dword).
-    pub primary_caps: PlainBuffer<20>,
-    /// The `DSBUFFERDESC` a buffer is made with.
-    pub buffer_description: Plain<BufferDescription>,
-    /// The `WAVEFORMATEX` a buffer is made with.
+    /// The wave format the primary buffer was last given.
     pub wave_format: Plain<WaveFormat>,
     /// The sounds' sample bytes: the work buffer, the stream's header and the kept samples.
     pub sample_data: SampleData,
@@ -144,30 +139,14 @@ impl AudioOwn {
                 cursor: 0x0,
                 remaining: 0x0,
             }),
-            primary_caps: PlainBuffer::new([0; 20]),
-            buffer_description: Plain::new(BufferDescription {
-                size: 0x0,
-                flags: 0x0,
-                bytes: 0x0,
-                reserved: 0x0,
-                format: 0x0,
-            }),
-            wave_format: Plain::new(WaveFormat {
-                tag: 0x0,
-                channels: 0x0,
-                samples_per_second: 0x0,
-                bytes_per_second: 0x0,
-                block_align: 0x0,
-                bits: 0x0,
-                extra: 0x0,
-            }),
+            wave_format: Plain::new(WaveFormat::default()),
             sample_data: SampleData::new(),
             mix: std::sync::Mutex::new([0; MIX_BUFFER_LEN as usize / 4]),
             mix_scratch: std::sync::Mutex::new(crate::audio::mixer::MixScratch::default()),
             values: RefCell::new(OwnValues {
                 audio_turn_tick: rc2k_core::system::time::Millis::new(0),
                 opened_sound_mode: 0,
-                primary_volume_kept: 0x1,
+                primary_volume_kept: None,
                 sample_bits_flags: [0x10, 0x8, 0x20, 0x10],
                 sample_channel_flags: [0x100, 0x1, 0x200, 0x2],
                 playing_voices: 0,
@@ -183,22 +162,16 @@ impl AudioOwn {
                 sample_buffer_size: 0,
                 unit_volume_factor: 0x40,
                 next_tune: 0,
-                stream_header: 0,
-                direct_sound: 0,
-                primary_buffer: 0,
-                locked_parts: [0; 4],
+                stream_header_taken: false,
+                device: None,
+                primary_buffer: None,
                 volume_table: [
-                    0xffffd8f0, 0xfffff1e4, 0xfffff43e, 0xfffff59e, 0xfffff698, 0xfffff75a,
-                    0xfffff7f8, 0xfffff87e, 0xfffff8f2, 0xfffff958, 0xfffff9b4, 0xfffffa06,
-                    0xfffffa52, 0xfffffa98, 0xfffffad8, 0xfffffb14, 0xfffffb4c, 0xfffffb81,
-                    0xfffffbb2, 0xfffffbe1, 0xfffffc0e, 0xfffffc38, 0xfffffc62, 0xfffffc87,
-                    0xfffffcac, 0xfffffcd0, 0xfffffcf2, 0xfffffd12, 0xfffffd32, 0xfffffd50,
-                    0xfffffd6e, 0xfffffd8a, 0xfffffda6, 0xfffffdc1, 0xfffffddb, 0xfffffdf4,
-                    0xfffffe0c, 0xfffffe24, 0xfffffe3b, 0xfffffe52, 0xfffffe68, 0xfffffe7d,
-                    0xfffffe92, 0xfffffea7, 0xfffffebb, 0xfffffece, 0xfffffee0, 0xfffffef4,
-                    0xffffff06, 0xffffff18, 0xffffff2a, 0xffffff3b, 0xffffff4c, 0xffffff5c,
-                    0xffffff6c, 0xffffff7c, 0xffffff8c, 0xffffff9b, 0xffffffaa, 0xffffffb9,
-                    0xffffffc8, 0xffffffd6, 0xffffffe4, 0xfffffff2, 0x0,
+                    -10000, -3612, -3010, -2658, -2408, -2214, -2056, -1922, -1806, -1704, -1612,
+                    -1530, -1454, -1384, -1320, -1260, -1204, -1151, -1102, -1055, -1010, -968,
+                    -926, -889, -852, -816, -782, -750, -718, -688, -658, -630, -602, -575, -549,
+                    -524, -500, -476, -453, -430, -408, -387, -366, -345, -325, -306, -288, -268,
+                    -250, -232, -214, -197, -180, -164, -148, -132, -116, -101, -86, -71, -56, -42,
+                    -28, -14, 0,
                 ],
             }),
         }

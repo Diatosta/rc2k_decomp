@@ -50,14 +50,14 @@ pub fn audio_thread(inputs: AudioInputs<'_>) -> Result<(), Refused> {
     let started = !running.swap(true, Ordering::SeqCst)
         && {
             sound_device::log_text(START_TEXT, true);
-            audio.state.no_audio.get() == 0
+            !audio.state.settings.no_audio.is_set()
         }
         && {
             thread_parts::take_sample_buffer(&audio.state);
-            start::start(audio, system)?
+            start::start(audio, system)? == start::Started::Sound
         };
     if started {
-        set_mode::set_mode(audio, system, audio.state.menu_sound_mode.get())?;
+        set_mode::set_mode(audio, system, audio.state.settings.menu_sound_mode.get())?;
         set_priority(0xF);
         audio.state.vars_mut().audio_turn_tick = tick_count(&system.session.picture_clock);
         loop {
@@ -87,8 +87,8 @@ pub fn audio_thread(inputs: AudioInputs<'_>) -> Result<(), Refused> {
             }
         }
     }
-    audio.state.no_audio.set(1);
-    close_all::close_all(audio, system)?;
+    audio.state.settings.no_audio.set(true);
+    close_all::close_all(audio)?;
     thread_parts::free_sample_buffer(&audio.state)?;
     sound_device::log_text(QUIT_TEXT, true);
     set_priority(0);

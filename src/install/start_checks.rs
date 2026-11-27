@@ -8,7 +8,7 @@
 
 use crate::errors::{FatalError, Refused};
 use crate::install::vars::fixed;
-use crate::memory::session::Dword;
+use crate::memory::session::Flag;
 
 /// Whether the Clio's car is among the game's files: `files\b\obj0570.ro3` there sets the
 /// has-Clio flag, which makes the front end offer the car. Called once, at start.
@@ -22,7 +22,7 @@ pub fn find_clio(install: &crate::install::owner::Install) -> Result<(), Refused
 /// `no_audio` is the sound's switch.
 pub fn check_at_start(
     install: &crate::install::owner::Install,
-    no_audio: &Dword,
+    no_audio: &Flag,
 ) -> Result<(), Refused> {
     use crate::files::file_exists::file_exists;
     if install.flags.installing.get() || file_exists(fixed::RECORD_PATH)? {
@@ -33,7 +33,7 @@ pub fn check_at_start(
     if cfg!(phone) {
         return Ok(());
     }
-    no_audio.set(1);
+    no_audio.set(true);
     let jade = &crate::gfx::texts::JADE[..crate::gfx::texts::JADE.len() - 1];
     if file_exists(jade)? {
         return Ok(());

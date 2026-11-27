@@ -610,7 +610,7 @@ impl flow::Game for Game<'_> {
         // The welcome polls this until a key comes: the window goes on meanwhile.
         crate::clock::sleep::sleep(10);
         crate::shell::frame::pump_messages_now(self.owners);
-        let (playing, _) = crate::sound::stream_playing::stream_playing(self.owners.audio);
+        let playing = crate::sound::stream_playing::stream_playing(self.owners.audio);
         Ok(playing)
     }
 

@@ -42,7 +42,7 @@ pub fn check(state: &AudioOwn) {
     if !TURNS.fetch_add(1, Ordering::Relaxed).is_multiple_of(EVERY) {
         return;
     }
-    if state.sound_mode.get() & OWN_BUFFERS == 0 {
+    if state.facts.sound_mode.get() & OWN_BUFFERS == 0 {
         return;
     }
     let (playing, stopping) = (
@@ -50,12 +50,12 @@ pub fn check(state: &AudioOwn) {
         list(state, state.vars().stopping_voices),
     );
     let listed: HashSet<u32> = playing.union(&stopping).copied().collect();
-    let count = state.voice_count.get().min(VOICES);
+    let count = state.facts.voice_count.get().min(VOICES);
     let mut strays = Vec::new();
     for n in 0..count {
         let at = crate::audio::voices::voice_id(n);
         let v = voice_of(state, at);
-        if v.flags & 1 == 0 || v.buffer == 0 || listed.contains(&at) {
+        if v.flags & 1 == 0 || v.buffer.is_none() || listed.contains(&at) {
             continue;
         }
         if crate::audio::buffer_play::is_playing(&v).is_ok_and(|playing| playing) {

@@ -22,7 +22,7 @@ Its own statics, not an owner: the window and the screen's pixels (`Screen` in
 | `frame_shown`, `set_display` | `rc2k_platform/src/pacing.rs` | The frames' pace: after a frame is shown, the wait until the next one is due, on the display's refresh or by the graphics page's frame limit. |
 | `pump` | `src/shell/events.rs` | Handles the window's and the devices' events (the game-facing half: see [`shell`](Module-small-modules)). |
 | `draw_fan`, `flush`, `take_noted` | `src/d3d/device.rs` | Where the 3D layer's calls become drawing commands for a renderer. |
-| `create_device`, `create_sound_buffer`, `play`, `set_volume` ... | `rc2k_platform/src/sound.rs` | Sound buffers and their mixing into SDL's output. |
+| `open_device`, `create_buffer`, `play`, `set_volume` ... | `rc2k_platform/src/sound.rs` | Sound buffers and their mixing into SDL's output. |
 | `SdlBackend`, `pad_added`, `pad_removed` | `rc2k_platform/src/input.rs` | Controllers, wheels and force feedback through SDL. |
 | `Backend`, `DeviceInfo`, `Reading`, `Effect` | `rc2k_platform/src/pad_backend.rs` | What a controller gives and takes, as values; `input::di_objects` asks the backend that `SdlBackend` registers. |
 | `play_film` | `src/shell/film.rs` | Plays a film: reads the file's container, decodes with `rc2k_core::film`, shows the frames and plays the sound. |

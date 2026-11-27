@@ -56,7 +56,7 @@ pub(super) fn play_placed_sound(
     owner: &crate::sound::owner::Sound,
     audio: &crate::audio::owner::Audio,
 ) -> Result<(), BadInput> {
-    let mode = audio.state.sound_mode.get();
+    let mode = audio.state.facts.sound_mode.get();
     // The logic is `rc2k_core::sound::placed` (`played`, `sample_of`, `volume`, `place`); the
     // products and the angle are x87-precision.
     let sound = request.sound;
