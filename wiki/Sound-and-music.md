@@ -11,7 +11,7 @@ loudspeaker, then covers 3D placing, music, the co-driver's speech and the sound
 | --- | --- | --- |
 | `src/sound/` | The game's side: which sound, how loud, where, when. | `Sound` |
 | `src/audio/` | The audio thread: samples, voices, channels, streams. | `Audio` |
-| `src/platform/sound.rs` | The output: a small mixer on one SDL audio stream. | |
+| `rc2k_platform/src/sound.rs` | The output: a small mixer on one SDL audio stream. | |
 | `rc2k_core/src/sound/`, `rc2k_core/src/audio/` | The rules and the command format, as plain functions. | |
 
 ## Commands
@@ -80,7 +80,7 @@ memory. The sample bytes are held in `src/audio/sample_data.rs`.
 
 ### The output
 
-The original used DirectSound. Here `src/platform/sound.rs` provides the same operations as
+The original used DirectSound. Here `rc2k_platform/src/sound.rs` provides the same operations as
 plain functions on numbered objects: a device, a primary buffer, secondary buffers (one per
 voice, with copies sharing data), and each buffer's 3D settings. A small software mixer, called
 by SDL when it wants more sound, plays every playing buffer at its frequency, volume and pan
@@ -121,7 +121,7 @@ listener's state is worked out each frame from the viewed car and its camera
 - In the plain stereo modes, the place becomes a volume (quieter with distance) and a pan from
   the angle to the left or right.
 - In the 3D modes, the three coordinates are sent as they are, and the output's 3D settings do
-  the rest: `src/platform/sound.rs` works out distance loss and left-right balance for each
+  the rest: `rc2k_platform/src/sound.rs` works out distance loss and left-right balance for each
   placed buffer.
 
 Pitch follows the engine's revs for the engine sounds, and the sample's own rate otherwise.
@@ -216,7 +216,7 @@ When the window loses the focus the sound goes quiet, as the original's did.
 | Speech | `src/sound/load_race_sounds.rs`, `play_cue_queue.rs`, `src/physics/pace_notes_step.rs` |
 | Music | `src/audio/stream.rs`, `src/race/music.rs` |
 | Sound modes | `src/audio/choose_modes.rs`, `set_mode.rs` |
-| The mixer and the output device | `src/platform/sound.rs` |
+| The mixer and the output device | `rc2k_platform/src/sound.rs` |
 
 Next: [Input](Input). See also [Module-sound](Module-sound), [Module-audio](Module-audio),
 [Sound samples](Sound-samples), [Music](Music).

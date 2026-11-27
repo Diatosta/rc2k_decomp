@@ -348,7 +348,7 @@ starts and plays with or without it. `RC2K_STEAM=1 ./build.sh <target>` is for a
 copies Valve's library (`libsteam_api.so`, `steam_api.dll` / `steam_api64.dll`, `libsteam_api.dylib`) next to the
 program, from the Steamworks SDK's `redistributable_bin` folder (`STEAM_SDK_LOCATION` names the SDK's folder; the
 copy `steamworks-sys` 0.13.0 leaves in cargo's registry is used when it is not set). The program is written against
-the interface versions of that SDK (see `src/platform/ffi/steam.rs`), so ship that SDK's library.
+the interface versions of that SDK (see `rc2k_platform/src/ffi/steam.rs`), so ship that SDK's library.
 
 ### The older script: `deploy_standalone.sh`
 

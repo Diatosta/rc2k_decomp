@@ -68,14 +68,14 @@ pub fn spawn_hidden(command: &mut std::process::Command) -> std::io::Result<std:
 /// Milliseconds on a steady clock, wrapping as `GetTickCount` did.
 pub fn ticks() -> u32 {
     let (start, base) = *clock_start();
-    let elapsed = crate::remote::scaled_millis(start.elapsed());
+    let elapsed = crate::ffi::process::scaled_millis(start.elapsed());
     base.wrapping_add(elapsed as u32)
 }
 
 /// The local date and time, as `GetLocalTime` gave them (SDL's calendar).
 pub fn local_time() -> rc2k_core::system::time::LocalTime {
-    let Some(dt) = crate::platform::ffi::sdl::local_date_time() else {
-        crate::fatal::raise::end(
+    let Some(dt) = crate::ffi::sdl::local_date_time() else {
+        crate::ffi::process::refuse(
             "os::local_time",
             crate::errors::BadInput("the system gave no local time"),
         );
@@ -96,7 +96,7 @@ pub fn local_time() -> rc2k_core::system::time::LocalTime {
 /// other systems do: `platform::android` keeps the ones its launcher reads.
 pub fn program_args() -> Vec<String> {
     #[cfg(target_os = "android")]
-    return crate::platform::android::args();
+    return crate::android::args();
     #[cfg(not(target_os = "android"))]
     std::env::args().collect()
 }
@@ -130,15 +130,17 @@ pub fn command_line() -> Vec<u8> {
             }
         })
         .collect();
-    crate::files::ansi_bytes(&words.join(" "))
+    rc2k_core::files::ansi::ansi_bytes(&words.join(" "))
 }
 
 /// The current folder (Windows-1252), or None if it cannot be had.
 pub fn current_folder() -> Option<Vec<u8>> {
     let folder = std::env::current_dir().ok()?;
     #[cfg(web)]
-    let folder = crate::platform::ffi::web::with_mount(&folder);
-    Some(crate::files::ansi_bytes(&folder.to_string_lossy()))
+    let folder = crate::ffi::web::with_mount(&folder);
+    Some(rc2k_core::files::ansi::ansi_bytes(
+        &folder.to_string_lossy(),
+    ))
 }
 
 /// What a message box shows besides its text.
@@ -153,7 +155,7 @@ pub enum Icon {
 pub fn message_box(icon: Icon, caption: &[u8], text: &[u8]) {
     use sdl3_sys::messagebox::{SDL_MESSAGEBOX_INFORMATION, SDL_MESSAGEBOX_WARNING};
     let c = |b: &[u8]| {
-        std::ffi::CString::new(crate::files::ansi_text(b))
+        std::ffi::CString::new(rc2k_core::files::ansi::ansi_text(b))
             .unwrap_or_else(|_| c"(a text with a NUL inside)".to_owned())
     };
     let (caption, text) = (c(caption), c(text));
@@ -161,7 +163,7 @@ pub fn message_box(icon: Icon, caption: &[u8], text: &[u8]) {
         Icon::Information => SDL_MESSAGEBOX_INFORMATION,
         Icon::Warning => SDL_MESSAGEBOX_WARNING,
     };
-    crate::platform::ffi::sdl::show_message_box(flags, &caption, &text);
+    crate::ffi::sdl::show_message_box(flags, &caption, &text);
 }
 
 /// A text for the terminal the program was started from (`--help`, a switch it does not know):
@@ -172,14 +174,14 @@ pub fn print_to_terminal(text: &str) -> bool {
     use std::io::Write;
     #[cfg(windows)]
     {
-        if crate::platform::ffi::win32::has_standard_output() {
+        if crate::ffi::win32::has_standard_output() {
             let mut out = std::io::stdout().lock();
             return out
                 .write_all(text.as_bytes())
                 .and_then(|()| out.flush())
                 .is_ok();
         }
-        if !crate::platform::ffi::win32::attach_parent_console() {
+        if !crate::ffi::win32::attach_parent_console() {
             return false;
         }
         // The console's line ends, and a fresh line after the shell's prompt.

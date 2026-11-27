@@ -57,9 +57,7 @@ pub fn window_to_frame(
 
 #[cfg(touch_screen)]
 /// The window's size and safe area as the screen the touch gestures are sized by.
-pub fn screen_of(
-    window: crate::platform::ffi::sdl::Window,
-) -> Option<rc2k_core::input::menu_touch::Screen> {
+pub fn screen_of(window: crate::ffi::sdl::Window) -> Option<rc2k_core::input::menu_touch::Screen> {
     let (width, height) = window.pixel_size()?;
     let (width, height) = (width as f32, height as f32);
     let mut screen = rc2k_core::input::menu_touch::Screen::new(width, height);

@@ -4,7 +4,7 @@
 The layer map is in LAYERS below (explained in the wiki page Code-layers): a module may use modules of
 its own layer and of lower layers; a use of a higher layer is a violation. Three further rules:
   * the system crates (sdl3_sys, libc, windows_sys, dear_imgui_*, mdns_sd) only under
-    src/platform/ (EXTERN_HOMES lists the few other homes allowed);
+    rc2k_platform/src/ (EXTERN_HOMES lists the few other homes allowed);
   * rc2k_core does no I/O, time, threads, env or process calls (CORE_BANNED);
   * the tools (debug, remote) are used by game code only through their doors (TOOL_DOORS).
 Test code (`#[cfg(test)]` items and modules, files named tests.rs / *_tests.rs, test_support)
@@ -28,7 +28,7 @@ LAYERS = {
     # stay for the uses of them (the program re-exports them under the same paths).
     "errors": 0, "memory": 0, "math": 0, "strings": 0, "program_log": 0,
     # 1: the platform: the only code that talks to the system and to SDL.
-    "platform": 1, "threading": 1, "logfile": 1, "files": 1, "clock": 1, "language": 1,
+    "platform": 1, "platform_link": 1, "threading": 1, "logfile": 1, "files": 1, "clock": 1, "language": 1,
     # 2: engine services over the platform: drawing, pictures, sound, input, film, wire.
     "render": 2, "gfx": 2, "text": 2, "d3d": 2, "audio": 2, "sound": 2, "input": 2, "video": 2, "net": 2,
     # 3: the simulation and the race.
@@ -69,7 +69,7 @@ TOOL_DOORS = {
 TOOLS = {"debug", "remote"}
 EXTERN = ["sdl3_sys", "libc", "windows_sys", "dear_imgui_rs", "dear_imgui_sys", "mdns_sd"]
 # Only the platform names the system crates.
-EXTERN_HOMES = ("src/platform/",)
+EXTERN_HOMES = ("rc2k_platform/src/",)  # the platform crate; this script reads src/ only, so any use it finds is outside
 CORE_BANNED = ["std::fs", "std::net", "std::thread", "std::time", "std::env", "std::process",
                "std::io::stdin", "std::io::stdout", "Instant::", "SystemTime::"]
 # Value types under those paths that do no I/O: a duration, an address.
@@ -271,7 +271,7 @@ def main():
         la = LAYER_NAMES[LAYERS[a]] if a in LAYERS else "ffi"
         lb = LAYER_NAMES[LAYERS[b]] if b in LAYERS else "platform"
         print(f"  {a:14} -> {b:14} {c:5} uses in {len(pair_files[(a, b)]):3} files   ({la} -> {lb})")
-    print("\nsystem crates outside src/platform/ (file: lines):")
+    print("\nsystem crates outside rc2k_platform/src/ (file: lines):")
     ext = Counter((v[1], v[4]) for v in violations if v[0] == "extern")
     for (rel, crate), c in ext.most_common():
         print(f"  {rel}: {c} lines of {crate}")

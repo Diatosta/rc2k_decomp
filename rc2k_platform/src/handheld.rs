@@ -2,7 +2,7 @@
 //! knows (no DRM, X11 or Wayland), so the frames go straight to `/dev/fb0`. SDL stays for
 //! sound and the pad (`platform::input`, `input::menu_pad`), on its `dummy` video driver.
 
-use crate::platform::ffi::linux_handheld::{self, Framebuffer, Sample};
+use crate::ffi::linux_handheld::{self, Framebuffer, Sample};
 use std::sync::Mutex;
 
 /// The panel.

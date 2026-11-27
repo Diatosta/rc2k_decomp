@@ -48,9 +48,9 @@ that renders a replay to a video leave the status alone.
 1. Go to discord.com/developers/applications, choose New Application and name it
    "Rally Championship" (the name is what Discord shows after "Playing").
 2. Copy the Application ID from General Information. Put it in `APPLICATION_ID`
-   (`src/platform/discord.rs`) or in `discord_application_id` in `rc2k.toml`.
+   (`rc2k_platform/src/discord.rs`) or in `discord_application_id` in `rc2k.toml`.
 3. Optional: under Rich Presence, Art Assets, upload an image keyed `logo` and one for each car
    keyed as above. Without them Discord shows no picture.
 
-The texts and the frames are `rc2k_core::discord`; the connection is `src/platform/discord.rs`;
+The texts and the frames are `rc2k_core::discord`; the connection is `rc2k_platform/src/discord.rs`;
 the game's state is read at the end of each frame in `src/shell/discord.rs`.

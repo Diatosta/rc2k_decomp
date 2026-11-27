@@ -57,7 +57,7 @@ PATTERNS = {
 def main():
     totals = collections.Counter()
     files = {k: collections.Counter() for k in PATTERNS}
-    for root in ('src', 'rc2k_base/src', 'rc2k_core/src'):
+    for root in ('src', 'rc2k_base/src', 'rc2k_platform/src', 'rc2k_core/src'):
         for d, _, fs in os.walk(root):
             for f in fs:
                 if not f.endswith('.rs'):

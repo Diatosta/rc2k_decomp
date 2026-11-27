@@ -527,10 +527,10 @@ impl SampledThread {
                 return None;
             }
             let mut context: CONTEXT = std::mem::zeroed();
-            context.ContextFlags = crate::platform::ffi::arch::CONTEXT_CONTROL;
+            context.ContextFlags = crate::ffi::arch::CONTEXT_CONTROL;
             let got = GetThreadContext(thread, &raw mut context) != 0;
             ResumeThread(thread);
-            got.then(|| crate::platform::ffi::arch::ip(&context))
+            got.then(|| crate::ffi::arch::ip(&context))
         }
     }
 }
@@ -553,11 +553,11 @@ unsafe extern "system" fn on_exception(
         if record.ExceptionCode != windows_sys::Win32::Foundation::EXCEPTION_ACCESS_VIOLATION {
             return CONTINUE_SEARCH;
         }
-        crate::platform::ffi::process::report_fault(
+        crate::ffi::process::report_fault(
             record.ExceptionAddress.expose_provenance(),
             record.ExceptionInformation[1],
             record.ExceptionInformation[0] != 0,
-            crate::platform::ffi::arch::sp(context),
+            crate::ffi::arch::sp(context),
         )
     }
 }

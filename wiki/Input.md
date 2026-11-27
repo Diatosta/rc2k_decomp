@@ -10,7 +10,7 @@ same things (what is supported, how to bind), see [Controllers](Controllers).
 | Folder | What is there | Owner |
 | --- | --- | --- |
 | `src/input/` | The game's side: the key table, the device records, bindings, force-feedback requests, the input thread. | `Input` |
-| `src/platform/input.rs`, `src/shell/events.rs` | SDL's side: joysticks, haptics, window and key events. | |
+| `rc2k_platform/src/input.rs`, `src/shell/events.rs` | SDL's side: joysticks, haptics, window and key events. | |
 | `src/drive/` | The last stretch: a device's readings into a car's controls. | `Race` |
 | `rc2k_core/src/input/` | Rules as plain functions: layouts, bindings, dead zones. | |
 
@@ -162,7 +162,7 @@ Driving does not read keys this way. It reads the players' devices.
 
 ### What SDL provides
 
-`src/platform/input.rs` lists SDL's joysticks in the order they were first seen. A device that
+`rc2k_platform/src/input.rs` lists SDL's joysticks in the order they were first seen. A device that
 is unplugged keeps its place in the list and reads as centred, so the players' controller
 numbers do not shift; the same model plugged back in takes that place again. When SDL reports a
 joystick added or removed, the input thread lists the new ones into the game's controllers'
@@ -277,7 +277,7 @@ Force feedback runs the other way, in three stages:
    device.
 3. **The input thread delivers.** On its next turn, `input::device_effects` hands each waiting
    request to the platform, which translates it into an SDL haptic effect: a constant force, a
-   ramp, or a periodic effect (`src/platform/input.rs`).
+   ramp, or a periodic effect (`rc2k_platform/src/input.rs`).
 
 A pad with rumble motors and no such effects keeps the effects instead, and on each reading
 the input thread turns those running into the two motors' levels (`rc2k_core::input::rumble`):
@@ -295,7 +295,7 @@ Effects are started and stopped around a race (`src/input/begin_effects.rs`,
 On the Anbernic RG34XXSP the built-in controls are a gamepad to SDL, so everything above
 applies: the D-pad, the left stick and the face buttons work the menus through `menu_pad`, and driving uses the
 pad as a device with the player's bindings. SDL runs without a display there (the picture goes
-straight to the screen's framebuffer, `src/platform/handheld.rs`), but still provides the pad
+straight to the screen's framebuffer, `rc2k_platform/src/handheld.rs`), but still provides the pad
 and the sound.
 
 MENU + START leaves the game. Setting the device up is described in
@@ -317,7 +317,7 @@ project's automated races are driven this way; see [Testing](Testing).
 | Keyboard layouts and typing | `src/input/layouts.rs`, `key_to_char.rs` |
 | Typed text and the on-screen keyboard | `src/input/typed_text.rs`, `osk_draw.rs`, `rc2k_core/src/input/osk.rs` |
 | A pad in the menus | `src/input/menu_pad.rs` |
-| How SDL's devices are presented | `src/platform/input.rs`, `src/platform/pad_backend.rs`, `src/input/di_objects.rs` |
+| How SDL's devices are presented | `rc2k_platform/src/input.rs`, `rc2k_platform/src/pad_backend.rs`, `src/input/di_objects.rs` |
 | The input thread | `src/input/input_thread.rs`, `input_tick.rs` |
 | Bindings to readings | `src/input/read_device.rs`, `set_up_device.rs` |
 | The controller pages | `src/menu/controller_items.rs`, `axes_items.rs`, `learn_bindings.rs`, `redefine_keys.rs`, `src/screens/axes_page.rs` |

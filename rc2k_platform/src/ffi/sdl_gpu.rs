@@ -40,7 +40,7 @@ fn began<T>(pass: *mut T) -> *mut T {
 pub use super::sdl::error;
 
 /// SDL's video subsystem started (the test's: the application starts it elsewhere).
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub fn init_video() {
     // SAFETY: no pointers; SDL's start-up.
     unsafe { SDL_Init(SDL_INIT_VIDEO) };

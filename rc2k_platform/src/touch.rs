@@ -8,7 +8,7 @@
 //! camera, back the lights, start the pause) is what the touch layout presses. A real gamepad plugged in hides the
 //! overlay.
 
-use crate::platform::ffi::{sdl, sdl_input};
+use crate::ffi::{sdl, sdl_input};
 use rc2k_core::input::menu_touch::Phase;
 use rc2k_core::input::touch::PAD_NAME;
 use rc2k_core::input::touch::{
@@ -174,7 +174,7 @@ pub(super) fn pad_removed(id: SDL_JoystickID) {
 
 /// A finger's change in a race (`x`, `y`: parts of the window): it drives the controls.
 pub fn finger(window: sdl::Window, id: u64, phase: Phase, x: f32, y: f32, now: u64) {
-    let Some(screen) = crate::platform::safe_area::screen_of(window) else {
+    let Some(screen) = crate::safe_area::screen_of(window) else {
         return;
     };
     let (x, y) = (x * screen.width, y * screen.height);
@@ -224,7 +224,7 @@ pub fn update(driving: bool, now: u64) {
         if was == now_held {
             continue;
         }
-        match crate::platform::input::touch_pad_button(button) {
+        match crate::input::touch_pad_button(button) {
             Ok(pressed) => {
                 pad.set_virtual_button(pressed.0, now_held);
             }
@@ -242,7 +242,7 @@ pub fn draw(renderer: sdl::Renderer, window: sdl::Window, now: u64) {
     if st.source == Source::Pad || st.pad.is_none() {
         return;
     }
-    let Some(screen) = crate::platform::safe_area::screen_of(window) else {
+    let Some(screen) = crate::safe_area::screen_of(window) else {
         return;
     };
     let layout = Layout::new(&screen);
@@ -308,7 +308,7 @@ pub fn answer_finger(
     x: f32,
     y: f32,
 ) -> Option<Answer> {
-    let screen = crate::platform::safe_area::screen_of(window)?;
+    let screen = crate::safe_area::screen_of(window)?;
     state().answers.finger(
         &screen,
         asked,
@@ -337,7 +337,7 @@ pub struct Label {
 /// The answer buttons over the frame, in the controls' style (white, see-through), the words
 /// given by the caller; the one under a finger lit.
 pub fn draw_answers(renderer: sdl::Renderer, window: sdl::Window, asked: Asked, labels: &[Label]) {
-    let Some(screen) = crate::platform::safe_area::screen_of(window) else {
+    let Some(screen) = crate::safe_area::screen_of(window) else {
         return;
     };
     let pressed = state().answers.pressed();

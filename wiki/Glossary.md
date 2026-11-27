@@ -56,7 +56,7 @@ the game; both are listed.
 | handle | A typed number that names an entry of a table, used where the original kept an address. |
 | place | A buffer together with an offset into it. |
 | refusal | A function's way of giving up: a `FatalError` (the original's own fatal errors) or a `BadInput` (a value the code cannot handle sensibly). Either ends the program with its reason in the log. |
-| platform layer | `src/platform/`: everything between the game and the system it runs on. |
+| platform layer | `rc2k_platform/src/`: everything between the game and the system it runs on. |
 | slot (thread) | The game's record of one of its threads. |
 | pending key | The latest key press, waiting for the game to take it. |
 | reading, binding | The value a device gives for a control, and what a control is bound to ([Input](Input)). |

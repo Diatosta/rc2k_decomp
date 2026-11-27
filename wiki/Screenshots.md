@@ -43,7 +43,7 @@ album named "Rally Championship", so the Photos or Gallery app shows them togeth
   versions skip it.
 
 The outcome is a line in the log; a failure never stops the game. Code:
-`src/platform/ffi/photo_library.rs`, `tools/android/app/java/org/rc2k/rally/Photos.java`,
+`rc2k_platform/src/ffi/photo_library.rs`, `tools/android/app/java/org/rc2k/rally/Photos.java`,
 `tools/ios/*.lproj/InfoPlist.strings`.
 
 ## The file

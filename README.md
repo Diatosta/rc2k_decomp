@@ -347,8 +347,8 @@ cargo fmt
 cargo clippy --target i686-pc-windows-msvc
 cargo clippy --target i686-pc-windows-msvc --tests -p rc2k_decomp
 CARGO_TARGET_DIR=target/linux cargo clippy --target x86_64-unknown-linux-gnu -p rc2k_decomp --tests
-cargo test -p rc2k_core -p rc2k_base
-cargo xwin test -p rc2k_core -p rc2k_base --xwin-arch x86 --target i686-pc-windows-msvc    # run under Wine
+cargo test -p rc2k_core -p rc2k_base -p rc2k_platform
+cargo xwin test -p rc2k_core -p rc2k_base -p rc2k_platform --xwin-arch x86 --target i686-pc-windows-msvc    # run under Wine
 CARGO_TARGET_DIR=target/linux cargo test --target x86_64-unknown-linux-gnu -p rc2k_decomp
 ```
 
@@ -363,8 +363,9 @@ files, texts, network messages). `tools/remote.py` drives a build made with
 
 | Path | What it holds |
 | --- | --- |
-| `src/` | The game: one folder per area (`race`, `physics`, `scene`, `menu`, `screens`, `hud`, `effects`, `audio`, `sound`, `net`, `saves`, `install`, `gfx`, `files`, ...), the renderers in `render/`, each system's own code in `platform/`, the debug window in `debug/`. The program's entry is `src/bin/rc2k.rs`. |
+| `src/` | The game: one folder per area (`race`, `physics`, `scene`, `menu`, `screens`, `hud`, `effects`, `audio`, `sound`, `net`, `saves`, `install`, `gfx`, `files`, ...), the renderers in `render/`, the debug window in `debug/`. The program's entry is `src/bin/rc2k.rs`. |
 | `rc2k_core/` | The game's logic with no platform and no `unsafe`; most unit tests are here. |
+| `rc2k_platform/` | The platform under the game: SDL3 and the system's services (sound output, controllers, events, pacing, threads, system facts) and the C libraries' wrappers; `src/lib.rs` re-exports it as `platform`. It uses `rc2k_base` and `rc2k_core`. |
 | `rc2k_base/` | The foundation the rest of the program stands on: the typed cells and stores, the x87-exact arithmetic, text building, the refusal types and the log. It uses only `rc2k_core` and `rc2k_derive`. |
 | `rc2k_derive/` | Derive macros for the typed cells and byte views the game's records use. |
 | `tools/` | Build scripts (SDL, shaders), each platform's tooling (`windows`, `mac`, `ios`, `android`, `deck`, `anbernic`, `web`), the installer tests, the remote test driver. |

@@ -59,7 +59,7 @@ or the network.
 
 - `rc2k_core` forbids unsafe code outright.
 - The game crate denies it by default. A file may allow it only by saying so at its top, and
-  only two kinds of file do: the wrappers around C libraries (`src/platform/ffi/`, and a few
+  only two kinds of file do: the wrappers around C libraries (`rc2k_platform/src/ffi/`, and a few
   platform, renderer and scene files) and the handful of memory primitives the cells stand on
   (`src/memory/`).
 - Every unsafe block has a `// SAFETY:` comment saying why it is sound; every unsafe function

@@ -27,8 +27,8 @@
 //! the game's effects are kept here and, on each reading, those running are turned into the
 //! motors' levels (`rc2k_core::input::rumble`).
 
-use crate::platform::ffi::sdl_input::{self, Gamepad, Haptic, Joystick};
-use crate::platform::pad_backend::{
+use crate::ffi::sdl_input::{self, Gamepad, Haptic, Joystick};
+use crate::pad_backend::{
     Backend, DeviceInfo, Effect, EffectRun, Kind, ProfileKind, Reading, set_backend,
 };
 use crate::program_log::log;
@@ -54,9 +54,9 @@ static MENU_PADS: Mutex<Vec<(SDL_JoystickID, Gamepad)>> = Mutex::new(Vec::new())
 pub(super) fn pad_added(id: SDL_JoystickID) {
     let name = sdl_input::joystick_name_for_id(id, "a joystick");
     #[cfg(handheld)]
-    if crate::platform::handheld::is_built_in_pad(&name) {
+    if crate::handheld::is_built_in_pad(&name) {
         let guid = sdl_input::joystick_guid_text_for_id(id);
-        sdl_input::add_gamepad_mapping(crate::platform::handheld::pad_mapping(&guid));
+        sdl_input::add_gamepad_mapping(crate::handheld::pad_mapping(&guid));
     }
     // A gamepad opened stays open until it goes (`pad_removed`): SDL counts the opens, so the
     // game's own open of it is another.
@@ -291,10 +291,10 @@ impl SdlBackend {
             return;
         }
         #[cfg(web)]
-        crate::platform::web_pads::stop_sdl_driver();
-        crate::remote::stick_at_start();
+        crate::web_pads::stop_sdl_driver();
+        crate::ffi::process::stick_at_start();
         #[cfg(phone)]
-        crate::platform::touch::attach_at_start();
+        crate::touch::attach_at_start();
         set_backend(Box::new(SdlBackend {
             devices: Vec::new(),
             seen: Vec::new(),

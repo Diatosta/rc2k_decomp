@@ -36,11 +36,7 @@ mod backend {
             note("the path is not usable");
             return;
         };
-        match crate::platform::ffi::android_java::call_with_path(
-            c"org.rc2k.rally.Photos",
-            c"save",
-            text,
-        ) {
+        match crate::ffi::android_java::call_with_path(c"org.rc2k.rally.Photos", c"save", text) {
             Some(true) => note(&format!("added {}", path.display())),
             Some(false) => note(&format!("{} was refused", path.display())),
             None => note("the Java side could not be called"),

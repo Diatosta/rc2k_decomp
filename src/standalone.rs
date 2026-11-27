@@ -678,10 +678,10 @@ pub fn run_application(arguments: impl IntoIterator<Item = String>, entry: fn())
 /// directory has to be the game's. Does not come back.
 /// `frames`, if not 0: the program ends itself after that many frames were shown.
 pub fn run(log_file: &Path, frames: u32) -> ! {
-    crate::platform::ffi::process::set_handlers(crate::platform::ffi::process::Handlers {
+    crate::platform::ffi::process::set_handlers(crate::platform_link::handlers(
         finish,
         report_fault,
-    });
+    ));
     crate::menu::screen_loop::set_debug_serve(crate::debug::screens::serve);
     crate::memory::session::set_game_thread();
     crate::shell::screen::FRAMES_TO_SHOW.store(frames, Ordering::SeqCst);

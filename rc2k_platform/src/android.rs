@@ -8,7 +8,7 @@
 // Not FFI: `std::env::set_var` (the home folder, set before any other thread starts).
 #![allow(unsafe_code)]
 
-use crate::platform::ffi::android;
+use crate::ffi::android;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 

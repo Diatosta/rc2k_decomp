@@ -45,30 +45,28 @@ const KINDS: [Kind; 11] = [
     Kind::Friction,
 ];
 
-impl Kind {
-    /// `DIEFT_`: 1 constant, 2 ramp, 3 periodic, 4 condition.
-    fn family(self) -> u32 {
-        match self {
-            Kind::Constant => 1,
-            Kind::Ramp => 2,
-            Kind::Square | Kind::Sine | Kind::Triangle | Kind::SawUp | Kind::SawDown => 3,
-            _ => 4,
-        }
+/// `DIEFT_`: 1 constant, 2 ramp, 3 periodic, 4 condition.
+fn kind_family(kind: Kind) -> u32 {
+    match kind {
+        Kind::Constant => 1,
+        Kind::Ramp => 2,
+        Kind::Square | Kind::Sine | Kind::Triangle | Kind::SawUp | Kind::SawDown => 3,
+        _ => 4,
     }
+}
 
-    fn guid(self) -> [u8; 16] {
-        let n = KINDS.iter().position(|&k| k == self).unwrap() as u32;
-        guid(
-            0x1354_1C20 + n,
-            0x8E33,
-            0x11D0,
-            [0x9A, 0xD0, 0x00, 0xA0, 0xC9, 0xA0, 0x6E, 0x35],
-        )
-    }
+fn kind_guid(kind: Kind) -> [u8; 16] {
+    let n = KINDS.iter().position(|&k| k == kind).unwrap() as u32;
+    guid(
+        0x1354_1C20 + n,
+        0x8E33,
+        0x11D0,
+        [0x9A, 0xD0, 0x00, 0xA0, 0xC9, 0xA0, 0x6E, 0x35],
+    )
+}
 
-    fn of_guid(g: &[u8; 16]) -> Option<Kind> {
-        KINDS.iter().copied().find(|k| k.guid() == *g)
-    }
+fn kind_of_guid(g: &[u8; 16]) -> Option<Kind> {
+    KINDS.iter().copied().find(|&k| kind_guid(k) == *g)
 }
 
 pub fn guid(d1: u32, d2: u16, d3: u16, d4: [u8; 8]) -> [u8; 16] {
@@ -603,7 +601,7 @@ pub(super) fn enum_effects(
     }
     for k in KINDS {
         // DIEFT_ALL (0) or the kind asked.
-        if kind & 0xFF != 0 && kind & 0xFF != k.family() {
+        if kind & 0xFF != 0 && kind & 0xFF != kind_family(k) {
             continue;
         }
         let mut name = [0u8; 260];
@@ -611,8 +609,8 @@ pub(super) fn enum_effects(
         name[..text.len()].copy_from_slice(text.as_bytes());
         let info = DiEffectInfo {
             size: size_of::<DiEffectInfo>() as u32,
-            guid: k.guid(),
-            eff_type: k.family(),
+            guid: kind_guid(k),
+            eff_type: kind_family(k),
             // Every parameter but the trigger's.
             static_params: 0x1E7,
             dynamic_params: 0x1E5,
@@ -673,7 +671,7 @@ pub fn create_effect(
     guid: &Guid,
     parameters: Option<&EffectParameters>,
 ) -> Result<u32, i32> {
-    let Some(kind) = Kind::of_guid(guid) else {
+    let Some(kind) = kind_of_guid(guid) else {
         return Err(DIERR_DEVICENOTREG);
     };
     let Some((device, d)) = device_of(this) else {

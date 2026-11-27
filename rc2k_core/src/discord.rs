@@ -1,6 +1,6 @@
 //! Discord Rich Presence: what the status says and how it is put on the wire. No I/O here: the
 //! program reads the game's state into a [`Situation`], this makes the [`Activity`] of it and the
-//! frames Discord's local IPC takes (`src/platform/discord.rs` carries them).
+//! frames Discord's local IPC takes (`rc2k_platform/src/discord.rs` carries them).
 
 use crate::menu::launch::english_name;
 

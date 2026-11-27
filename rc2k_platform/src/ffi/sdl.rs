@@ -304,7 +304,7 @@ impl Window {
         // would take only the window's canvas, leaving the GL's out: a black picture).
         #[cfg(web)]
         {
-            crate::platform::ffi::web::set_full_screen(how != FullScreen::Off)
+            crate::ffi::web::set_full_screen(how != FullScreen::Off)
         }
         #[cfg(not(web))]
         {
@@ -347,7 +347,7 @@ impl Window {
     pub fn is_full_screen(self) -> bool {
         #[cfg(web)]
         {
-            crate::platform::ffi::web::is_full_screen()
+            crate::ffi::web::is_full_screen()
         }
         #[cfg(not(web))]
         {
@@ -361,7 +361,7 @@ impl Window {
         // The browser's display is not SDL's to know: the page measures its frames.
         #[cfg(web)]
         {
-            crate::platform::ffi::web::display_refresh()
+            crate::ffi::web::display_refresh()
         }
         #[cfg(not(web))]
         {
@@ -1328,7 +1328,7 @@ fn pcm_byte_count(pcm: &[i16]) -> Option<i32> {
 extern "C" fn feed(_: *mut core::ffi::c_void, stream: *mut SDL_AudioStream, wanted: i32, _: i32) {
     // SDL's thread has no alternate stack for the fault reporter (a stack overflow in the mixer).
     #[cfg(unix)]
-    crate::platform::ffi::unix::ensure_alternate_stack();
+    crate::ffi::unix::ensure_alternate_stack();
     let Some(mixer) = MIXER.get() else {
         return;
     };

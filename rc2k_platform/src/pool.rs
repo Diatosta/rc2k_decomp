@@ -33,6 +33,10 @@ unsafe impl Send for PoolBlock {}
 
 impl PoolBlock {
     /// Its bytes (whole pages).
+    #[allow(
+        clippy::len_without_is_empty,
+        reason = "nothing asks whether a pool block is empty"
+    )]
     pub fn len(&self) -> usize {
         self.bytes.len()
     }
@@ -100,8 +104,8 @@ pub fn take(len: usize) -> &'static PoolBlock {
         }
         return block;
     }
-    let first = crate::platform::os::map_pages(need).unwrap_or_else(|| {
-        crate::fatal::raise::end("pool", BadInput("no memory for a lent block"))
+    let first = crate::os::map_pages(need).unwrap_or_else(|| {
+        crate::ffi::process::refuse("pool", BadInput("no memory for a lent block"))
     });
     // SAFETY: `need` zeroed bytes mapped at `first`, never unmapped (the block lives for the
     // program); `UnsafeCell<u8>` has `u8`'s layout.
@@ -125,7 +129,7 @@ pub fn take(len: usize) -> &'static PoolBlock {
 /// first.
 pub fn give_back(block: &'static PoolBlock) {
     // SAFETY: the block is one `map_pages` mapping of whole pages.
-    let zeroed = unsafe { crate::platform::os::discard_pages(block.as_ptr(), block.len()) };
+    let zeroed = unsafe { crate::os::discard_pages(block.as_ptr(), block.len()) };
     FREE.lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .push((block, zeroed));
@@ -170,7 +174,7 @@ impl PoolBytes {
         let block = take(bytes.len());
         block
             .store(0, &bytes)
-            .unwrap_or_else(|e| crate::fatal::raise::end("pool::PoolBytes", e));
+            .unwrap_or_else(|e| crate::ffi::process::refuse("pool::PoolBytes", e));
         Self {
             block,
             len: bytes.len(),
@@ -181,14 +185,14 @@ impl PoolBytes {
 
     /// The same bytes, `hook` called before each write through `write_at` or `write_value` (a
     /// write in place through `as_mut_ptr` does not call it). It may itself write.
-    pub(crate) fn with_write_hook(mut self, hook: fn()) -> Self {
+    pub fn with_write_hook(mut self, hook: fn()) -> Self {
         self.before_write = Some(hook);
         self
     }
 
     /// As `from_vec`, the rows of `pitch` bytes written noted (`take_written_rows`), all of
     /// them written to begin with.
-    pub(crate) fn noting_rows(bytes: Vec<u8>, pitch: usize) -> Self {
+    pub fn noting_rows(bytes: Vec<u8>, pitch: usize) -> Self {
         let rows = bytes.len() / pitch.max(1);
         let mut noting = Self::from_vec(bytes);
         noting.rows = Some(WrittenRows {
@@ -219,6 +223,10 @@ impl PoolBytes {
         }
     }
 
+    #[allow(
+        clippy::len_without_is_empty,
+        reason = "nothing asks whether a pool block is empty"
+    )]
     pub fn len(&self) -> usize {
         self.len
     }
@@ -304,7 +312,7 @@ impl PoolBytes {
         let mut bytes = vec![0; self.len];
         self.block
             .load(0, &mut bytes)
-            .unwrap_or_else(|e| crate::fatal::raise::end("pool::PoolBytes", e));
+            .unwrap_or_else(|e| crate::ffi::process::refuse("pool::PoolBytes", e));
         bytes
     }
 

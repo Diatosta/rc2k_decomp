@@ -6,33 +6,42 @@
 //! events). The screen, the window's renderer and the frame's end are the game's own, joined to
 //! these in `shell`.
 //!
-//! Where the time goes: `platform::timing`.
+//! Where the time goes: `timing`. What it asks of the program is in `ffi::process`.
+
+// `unsafe` only where a file says it may, each at the top of the file: the system's edge.
+// `tools/count_unsafe.py` counts them.
+#![cfg_attr(not(test), deny(unsafe_code))]
+// Every `unsafe` block and impl says why it is sound (`// SAFETY:`), every `unsafe fn` and
+// trait what its callers promise (`# Safety`), the tests' own too.
+#![deny(clippy::undocumented_unsafe_blocks, clippy::missing_safety_doc)]
 
 #[cfg(target_os = "android")]
-pub(crate) mod android;
-pub(crate) mod caps;
+pub mod android;
+pub mod caps;
 #[cfg(discord_support)]
-pub(crate) mod discord;
-pub(crate) mod event;
-pub(crate) mod ffi;
+pub mod discord;
+pub mod event;
+pub mod ffi;
 #[cfg(handheld)]
-pub(crate) mod handheld;
-pub(crate) mod icon;
-pub(crate) mod input;
-pub(crate) mod os;
-pub(crate) mod pacing;
-pub(crate) mod pad_backend;
-pub(crate) mod pointer;
-pub(crate) mod pool;
-pub(crate) mod safe_area;
-pub(crate) mod sound;
-pub(crate) mod sync;
-pub(crate) mod timing;
+pub mod handheld;
+pub mod icon;
+pub mod input;
+pub mod os;
+pub mod pacing;
+pub mod pad_backend;
+pub mod pointer;
+pub mod pool;
+pub mod safe_area;
+pub mod sound;
+pub mod sync;
+pub mod timing;
 #[cfg(phone)]
-pub(crate) mod touch;
+pub mod touch;
 #[cfg(web)]
-pub(crate) mod web_pads;
-pub(crate) mod window_mode;
+pub mod web_pads;
+pub mod window_mode;
+
+use rc2k_base::{errors, memory, program_log};
 
 use crate::program_log::log;
 
@@ -61,11 +70,7 @@ pub fn share_log() {
             log("platform: share log: the log's path is not usable");
             return;
         };
-        match crate::platform::ffi::android_java::call_with_path(
-            c"org.rc2k.rally.Share",
-            c"log",
-            text,
-        ) {
+        match crate::ffi::android_java::call_with_path(c"org.rc2k.rally.Share", c"log", text) {
             Some(true) => log("platform: share log: the share sheet is open"),
             Some(false) => log("platform: share log: Android refused the share"),
             None => log("platform: share log: the Java side could not be called"),

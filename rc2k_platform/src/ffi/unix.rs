@@ -196,7 +196,7 @@ pub unsafe fn discard_pages(_at: *mut u8, _len: usize) -> bool {
 pub fn exit_now(code: u32) -> ! {
     // The browser's page is told (its `onExit`): `_exit` would leave it with the last frame.
     #[cfg(web)]
-    crate::platform::ffi::web::end_program(code);
+    crate::ffi::web::end_program(code);
     #[cfg(not(web))]
     // SAFETY: ends the process.
     unsafe {
@@ -250,7 +250,7 @@ unsafe extern "C" fn on_signal(
     unsafe {
         let data = (*info).si_addr().expose_provenance();
         let (ip, write, sp) = fault_registers(context.cast::<libc::ucontext_t>());
-        crate::platform::ffi::process::report_fault(ip, data, write, sp)
+        crate::ffi::process::report_fault(ip, data, write, sp)
     }
 }
 

@@ -22,7 +22,7 @@ It is the page to read before changing anything that more than one thread touche
 | Drawing helpers | `src/scene/workers.rs` (a thread pool) | parts of a frame | Draw a view, a mirror, the player's car or a run of the course's faces at the same time as the game thread draws another part. |
 | Rasteriser | `src/render/software.rs` (a thread pool) | tiles of the picture | The software renderer's triangle filling, split over the cores. |
 | GL and GL batches | `src/render/gles.rs` | the handheld's renderer | One holds the OpenGL ES context and talks to the driver; one prepares batches a part ahead (`src/render/gl_batching.rs`). |
-| Sound mixer | SDL | `src/platform/sound.rs` | SDL calls in when the output needs more sound. |
+| Sound mixer | SDL | `rc2k_platform/src/sound.rs` | SDL calls in when the output needs more sound. |
 | Helpers | various | | A watchdog for the fault reporter (Windows), a safety net after the window is closed (`src/shell/events.rs`), the handheld's profiler when asked for. |
 
 ### Thread slots
@@ -34,7 +34,7 @@ routine is running. `SlotThread::start` starts a thread, named `input`, `audio`,
 or `shutdown` (the names a debugger, a profiler and the log show); `SlotThread::run` is what it
 runs.
 The threads themselves, and the events and waits they use, are built on the standard library
-(`src/platform/sync.rs`).
+(`rc2k_platform/src/sync.rs`).
 
 A slot thread is given `SlotOwners`: the owners it may work with. It contains no state that
 belongs to the game thread alone, so such state cannot even be named from a slot thread.
@@ -92,7 +92,7 @@ the inside; in debug builds it checks that the caller really is the game thread
 | The network inboxes | a lock; the game copies them out under it (`net::copy_received`) | receive thread (store), game thread (apply) |
 | A table Rust owns in place of a heap block, such as the best times | `Owned<T>::with` lends it for one step (`src/memory/owned.rs`) | mostly the game thread |
 | The game's log file | a lock in `src/logfile/` | every thread that logs |
-| The handles of threads and events | a table under a mutex (`src/platform/sync.rs`) | all |
+| The handles of threads and events | a table under a mutex (`rc2k_platform/src/sync.rs`) | all |
 
 The rule of thumb in the code: hold a lock for a short copy in or out, never across a wait or
 a call into another subsystem.
@@ -141,7 +141,7 @@ draws it:
 
 ## The audio output
 
-SDL calls the mixer in `src/platform/sound.rs` on its own thread. The mixer reads the playing
+SDL calls the mixer in `rc2k_platform/src/sound.rs` on its own thread. The mixer reads the playing
 buffers; the audio thread changes them (volume, position, new data). The buffers' table is
 under a lock, held briefly by each side.
 
@@ -165,7 +165,7 @@ If you add or change shared state:
 | To change or understand | Start in |
 | --- | --- |
 | Starting and ending the game's threads | `src/threading/` |
-| Threads, events and waits underneath | `src/platform/sync.rs` |
+| Threads, events and waits underneath | `rc2k_platform/src/sync.rs` |
 | Atomic and plain cells, `GameThread`, `DrawPlain`, `DrawArc` | `src/memory/session.rs` |
 | Per-part state and its checks | `src/memory/part_cell.rs` |
 | The drawing scope and helper threads | `src/scene/workers.rs` |

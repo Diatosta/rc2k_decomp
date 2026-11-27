@@ -7,7 +7,7 @@
 /// (major, minor, build), platform 2 (NT's), and "<system> <release>" as its text ("Linux
 /// 6.17.1", "Darwin 25.0.0"). Only the log's head reads it.
 pub fn version_record() -> [u8; 0x94] {
-    let (system, release) = crate::platform::ffi::unix::system_release().unwrap_or_default();
+    let (system, release) = crate::ffi::unix::system_release().unwrap_or_default();
     let release = release.trim();
     let mut numbers = release
         .split(|c: char| !c.is_ascii_digit())
@@ -31,14 +31,14 @@ pub fn version_record() -> [u8; 0x94] {
 
 /// A name cut to `room` bytes with its NUL.
 fn cut(name: &str, room: u32) -> Option<Vec<u8>> {
-    let mut name = crate::files::ansi_bytes(name.trim());
+    let mut name = rc2k_core::files::ansi::ansi_bytes(name.trim());
     name.truncate((room as usize).saturating_sub(1));
     (!name.is_empty()).then_some(name)
 }
 
 /// The computer's name (the host name), in at most `room` bytes with its NUL.
 pub fn computer_name(room: u32) -> Option<Vec<u8>> {
-    cut(&crate::platform::ffi::unix::host_name()?, room)
+    cut(&crate::ffi::unix::host_name()?, room)
 }
 
 /// The user's name (`$USER`), in at most `room` bytes with its NUL.
@@ -87,7 +87,7 @@ pub fn disk_free(root: Option<&[u8]>) -> Option<[u32; 4]> {
     if root.is_some_and(|r| r.get(1) == Some(&b':')) {
         return None;
     }
-    let stats = crate::platform::ffi::unix::file_system_stats(c".")?;
+    let stats = crate::ffi::unix::file_system_stats(c".")?;
     let clusters =
         |blocks: u64| (blocks.saturating_mul(stats.block_size) / 4096).min(u32::MAX as u64) as u32;
     Some([
@@ -102,7 +102,7 @@ pub fn disk_free(root: Option<&[u8]>) -> Option<[u32; 4]> {
 pub fn free_kb_at(at: &std::path::Path) -> Option<u32> {
     use std::os::unix::ffi::OsStrExt;
     let path = std::ffi::CString::new(at.as_os_str().as_bytes()).ok()?;
-    let stats = crate::platform::ffi::unix::file_system_stats(&path)?;
+    let stats = crate::ffi::unix::file_system_stats(&path)?;
     let kb = stats.blocks_available.saturating_mul(stats.block_size) / 1024;
     Some(kb.min(u32::MAX as u64) as u32)
 }
@@ -110,7 +110,7 @@ pub fn free_kb_at(at: &std::path::Path) -> Option<u32> {
 /// Available and total physical memory, available and total swap (bytes, at most 32
 /// bits' worth, as `GlobalMemoryStatus` caps them).
 pub fn memory() -> [u32; 4] {
-    let Some(info) = crate::platform::ffi::unix::memory_stats() else {
+    let Some(info) = crate::ffi::unix::memory_stats() else {
         return [0; 4];
     };
     let capped = |n: u64| n.min(u32::MAX as u64) as u32;
@@ -122,7 +122,7 @@ pub fn memory() -> [u32; 4] {
     ]
 }
 
-pub use crate::platform::ffi::unix::{discard_pages, map_pages, own_stack_word};
+pub use crate::ffi::unix::{discard_pages, map_pages, own_stack_word};
 
 /// On iOS the program's folder is the app's Documents folder (`$HOME/Documents`, made if it is
 /// missing), the one the Files app shows and file sharing reaches: the game's folder is copied
@@ -140,5 +140,5 @@ pub fn enter_documents() -> std::io::Result<std::path::PathBuf> {
 
 /// The process ended at once with `code` (no library's leave-taking).
 pub fn terminate(code: u32) -> ! {
-    crate::platform::ffi::unix::exit_now(code)
+    crate::ffi::unix::exit_now(code)
 }

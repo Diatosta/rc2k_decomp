@@ -685,7 +685,7 @@ fn feed(wanted: i32) -> Option<Vec<i16>> {
 }
 
 /// The playing buffers mixed into `frames` stereo frames for the device.
-pub(crate) fn mixed_frames(frames: usize) -> Vec<i16> {
+pub fn mixed_frames(frames: usize) -> Vec<i16> {
     use std::sync::atomic::Ordering::Relaxed;
     let mut out = vec![0f32; frames * 2];
     // DirectSound's focus: while the window is not in front, a buffer made without
@@ -730,7 +730,7 @@ pub(crate) fn mixed_frames(frames: usize) -> Vec<i16> {
         .iter()
         .map(|x| (x * 32767.0).clamp(-32768.0, 32767.0) as i16)
         .collect();
-    crate::remote::note_sound_peak(&pcm);
+    crate::ffi::process::note_sound_peak(&pcm);
     pcm
 }
 
@@ -742,13 +742,13 @@ pub fn create_device(window_focused: &'static crate::memory::session::Dword) -> 
     with(|s| s.window_focused = Some(window_focused));
     let mut opened = OPENED.lock().unwrap();
     if !*opened {
-        match crate::platform::ffi::sdl::start_audio_output(OUT_RATE, feed) {
+        match crate::ffi::sdl::start_audio_output(OUT_RATE, feed) {
             Ok(()) => {}
-            Err(crate::platform::ffi::sdl::AudioError::Init) => {
+            Err(crate::ffi::sdl::AudioError::Init) => {
                 crate::program_log::log("platform_sound: SDL audio cannot be started");
                 return Err(NO_DRIVER);
             }
-            Err(crate::platform::ffi::sdl::AudioError::NoDevice) => {
+            Err(crate::ffi::sdl::AudioError::NoDevice) => {
                 crate::program_log::log("platform_sound: no SDL audio device");
                 return Err(NO_DRIVER);
             }

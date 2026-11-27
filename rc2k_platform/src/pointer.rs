@@ -64,7 +64,7 @@ pub fn set_chosen(style: Option<Style>) {
 
 /// How the player points in this run.
 pub fn style() -> Style {
-    crate::platform::os::program_switches()
+    crate::os::program_switches()
         .pointer
         .or_else(chosen)
         .unwrap_or(BUILD_STYLE)

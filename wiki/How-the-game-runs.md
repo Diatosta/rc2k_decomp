@@ -163,7 +163,7 @@ Running the race means:
 3. **Picture.** `drive::race_frame` draws one picture: `race::draw_race_scene` draws each
    player's view (course, objects, cars, then effects such as rain and dust from
    `src/effects/`), then the HUD (`src/hud/`), and `race::show_frame` puts it on the screen
-   and waits until the next picture is due on the display (`src/platform/pacing.rs`).
+   and waits until the next picture is due on the display (`rc2k_platform/src/pacing.rs`).
 
 The replay viewer (`menu::replay_viewer`) loads a stage the same way and runs the same
 simulation steps, with the inputs coming from the replay file. More in
@@ -188,7 +188,7 @@ starts. More in [Drawing a frame](Drawing-a-frame).
 
 ## The platform layer
 
-`src/platform/` is everything between the game and the computer: the window and its events
+`rc2k_platform/src/` is everything between the game and the computer: the window and its events
 (`mod.rs`), the frame's end (`shell/frame.rs`) and the 3D layer's hand-over to the backends (`d3d/device.rs`), sound output
 (`sound.rs`), controllers (`input.rs`), threads and locks (`sync.rs`),
 operating-system facts (`os/`), and bindings to C libraries (`ffi/`). It is built on SDL3. The
@@ -207,7 +207,7 @@ The part that knows the game's owners (the window's events, the films, the touch
 | Shutdown | `threading::shutdown_thread` | Started when the game is asked to quit; waits for the others to end. |
 | Drawing helpers | `src/scene/workers.rs` | On a machine with two or more cores, the players' views and the mirror are prepared on separate threads at once, then put together in order. |
 | Renderer | `src/render/software.rs`; `src/render/gles.rs`, `src/render/gl_batching.rs` | The software rasteriser splits the picture over the processor's cores. The handheld's OpenGL ES backend has a thread that talks to the GPU and one that prepares its batches. |
-| Sound mixer | `src/platform/sound.rs` | SDL calls it to mix the playing sounds into the output. |
+| Sound mixer | `rc2k_platform/src/sound.rs` | SDL calls it to mix the playing sounds into the output. |
 
 The input, audio and network threads are the original game's design, started together by
 `threading::thread_slot::start_workers`; they share state with the game thread through the owners, using
@@ -242,10 +242,10 @@ Most functions return `Result<_, Refused>`, where `Refused` is either of these.
 | Weather, dust, windscreen effects | `src/effects/` |
 | The in-race display (speed, times, map) | `src/hud/` |
 | Sounds and music | `src/sound/` (what the game asks for), `src/audio/` (how it is played) |
-| Controllers and key bindings | `src/input/`, `src/platform/input.rs` |
+| Controllers and key bindings | `src/input/`, `rc2k_platform/src/input.rs` |
 | Options, saved games, best times | `src/saves/` |
 | Reading files and paths | `src/files/` |
-| The window, the renderers, a new platform | `src/platform/`, `src/render/` |
+| The window, the renderers, a new platform | `rc2k_platform/src/`, `src/render/` |
 | The debug window | `src/debug/` |
 | Network play | `src/net/` |
 

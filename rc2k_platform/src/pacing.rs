@@ -91,11 +91,11 @@ pub fn display_refresh() -> Option<f64> {
 
 /// The window's display as the screen was set: its refreshes a second (`None`: not known) and
 /// whether showing a frame waits for the refresh.
-pub(crate) fn set_display(refresh: Option<f64>, showing_waits: bool) {
+pub fn set_display(refresh: Option<f64>, showing_waits: bool) {
     /// Whether the log has the pace (it is written again only when it changes).
     static LOGGED: AtomicBool = AtomicBool::new(false);
     // A scripted run can stand in a display's refresh rate (`RC2K_FAKE_REFRESH`).
-    let refresh = crate::remote::refresh_rate(refresh);
+    let refresh = crate::ffi::process::refresh_rate(refresh);
     REFRESH_BITS.store(refresh.map_or(0, f64::to_bits), Relaxed);
     let period = frame_period(refresh, smooth_on());
     let before = PERIOD_NANOS.swap(period.as_nanos() as u64, Relaxed);
@@ -176,7 +176,7 @@ pub fn frame_shown(video_made: bool) {
             .unwrap_or(Duration::from_nanos(PERIOD_NANOS.load(Relaxed))),
     };
     // A scripted run at a faster clock shows its frames as much faster.
-    let period = period / crate::remote::speed();
+    let period = period / crate::ffi::process::speed();
     let wait = pacer.wait(Instant::now(), period);
     drop(pacer);
     if !wait.is_zero() {
@@ -191,7 +191,7 @@ fn idle(wait: Duration) {
     #[cfg(target_os = "ios")]
     {
         static SAID: std::sync::Once = std::sync::Once::new();
-        let main = crate::platform::ffi::unix::on_main_thread();
+        let main = crate::ffi::unix::on_main_thread();
         SAID.call_once(|| {
             crate::program_log::log(&format!(
                 "pacing: frames wait in the run loop: {main} (the main thread)"
@@ -199,8 +199,8 @@ fn idle(wait: Duration) {
         });
     }
     #[cfg(target_os = "ios")]
-    if crate::platform::ffi::unix::on_main_thread() {
-        crate::platform::ffi::unix::run_loop_for(wait);
+    if crate::ffi::unix::on_main_thread() {
+        crate::ffi::unix::run_loop_for(wait);
         return;
     }
     std::thread::sleep(wait);

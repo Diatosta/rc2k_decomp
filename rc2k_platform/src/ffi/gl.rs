@@ -1169,7 +1169,7 @@ mod web_gl {
 
     /// The game's own window, whose canvas size the GL canvas takes; nothing of it is made or
     /// destroyed here.
-    pub struct GlWindow(crate::platform::ffi::sdl::Window);
+    pub struct GlWindow(crate::ffi::sdl::Window);
 
     // SAFETY: the GL's thread only holds the window's pointer to hand it back; every call on the
     // window is the game's thread's (the size the GL reads is the published one).
@@ -1177,12 +1177,12 @@ mod web_gl {
 
     impl GlWindow {
         /// The game's window `window` for the GL.
-        pub fn new(window: crate::platform::ffi::sdl::Window) -> GlWindow {
+        pub fn new(window: crate::ffi::sdl::Window) -> GlWindow {
             GlWindow(window)
         }
 
         /// The window as the platform's handle.
-        pub fn handle(&self) -> crate::platform::ffi::sdl::Window {
+        pub fn handle(&self) -> crate::ffi::sdl::Window {
             self.0
         }
 
@@ -1253,7 +1253,7 @@ mod web_gl {
             let Surface::Web(context) = self.surface;
             // SAFETY: the context `open_window` made, current on this thread.
             unsafe { emscripten_webgl_destroy_context(context.handle) };
-            GlWindow(crate::platform::ffi::sdl::Window(context.window))
+            GlWindow(crate::ffi::sdl::Window(context.window))
         }
     }
 }

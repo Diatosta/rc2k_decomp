@@ -5,7 +5,7 @@
 The game's own code never calls the operating system, SDL or a graphics API directly.
 Everything between the game and the machine is in two folders:
 
-- `src/platform/`: the window, events, input devices, sound output, films, threads, facts
+- `rc2k_platform/src/`: the window, events, input devices, sound output, films, threads, facts
   about the system;
 - `src/render/`: the renderers that turn the game's drawing commands into a picture.
 
@@ -28,7 +28,7 @@ audio driver for it, and is there a GPU API SDL's GPU device supports (Vulkan, M
 
 ## What the platform layer provides
 
-| File in `src/platform/` | Its job | For a port |
+| File in `rc2k_platform/src/` | Its job | For a port |
 | --- | --- | --- |
 | `mod.rs` | The screen: the game draws 2D into a block of memory in the screen mode's pixel layout; `shell/frame.rs`'s `show_frame` puts it on the window through this file's window and renderer wrappers. Also setting a screen mode and making the window. | Works wherever SDL has a video driver. Otherwise add your own way of showing a frame. |
 | `event.rs` | SDL's events decoded into a few kinds: quit, focus, keys, gamepad buttons and sticks, joysticks, text, fingers (`shell/events.rs`, beside the platform folder, turns them into what the game expects: the quit switch, window focus, the pending key for the menus, gamepad buttons as menu keys). | Add a way to quit if the device has no window to close. |
@@ -93,7 +93,7 @@ knows. In the code it is "Linux on 64-bit ARM".
 What the port needed:
 
 - **Showing frames.** SDL runs with its dummy video driver, for sound and the pad only.
-  `src/platform/handheld.rs` writes the frames to the framebuffer device itself.
+  `rc2k_platform/src/handheld.rs` writes the frames to the framebuffer device itself.
 - **A renderer.** There is no Vulkan driver, so SDL's GPU device cannot start. `gles.rs` draws
   with OpenGL ES 3 through the system's own GPU library. It has a thread of its own for the
   GPU calls and another that prepares batches, because the processor is slow.

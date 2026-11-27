@@ -388,18 +388,13 @@ dependencies = [
 name = "rc2k_decomp"
 version = "0.1.0"
 dependencies = [
- "dear-imgui-rs",
- "dear-imgui-sys",
- "libc",
- "mdns-sd",
  "miniz_oxide",
  "rayon",
  "rc2k_base",
  "rc2k_core",
  "rc2k_derive",
- "sdl3-sys",
+ "rc2k_platform",
  "smallvec",
- "windows-sys",
 ]
 
 [[package]]
@@ -409,6 +404,22 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "rc2k_platform"
+version = "0.1.0"
+dependencies = [
+ "dear-imgui-rs",
+ "dear-imgui-sys",
+ "libc",
+ "mdns-sd",
+ "miniz_oxide",
+ "rayon",
+ "rc2k_base",
+ "rc2k_core",
+ "sdl3-sys",
+ "windows-sys",
 ]
 
 [[package]]

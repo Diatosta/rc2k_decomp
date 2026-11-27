@@ -139,7 +139,7 @@ pub fn start_threads() {
             SAMPLED
                 .lock()
                 .unwrap()
-                .push(crate::platform::ffi::win32::current_thread_id());
+                .push(crate::ffi::win32::current_thread_id());
         })
         .build_global();
 }
@@ -159,20 +159,20 @@ pub fn hot_places() -> String {
 /// go on. `rc2k_profile.txt` is emptied as it starts.
 #[cfg(windows)]
 pub fn start_sampler() {
-    use crate::platform::ffi::win32::SampledThread;
+    use crate::ffi::win32::SampledThread;
     use std::sync::Once;
     static STARTED: Once = Once::new();
     STARTED.call_once(|| {
         if std::env::var_os("RC2K_PROFILE").is_none() {
             return;
         }
-        if let Err(e) = std::fs::File::create(crate::platform::beside_log("rc2k_profile.txt")) {
+        if let Err(e) = std::fs::File::create(crate::beside_log("rc2k_profile.txt")) {
             log(&format!("platform: rc2k_profile.txt is not emptied: {e}"));
         }
         SAMPLED
             .lock()
             .unwrap()
-            .insert(0, crate::platform::ffi::win32::current_thread_id());
+            .insert(0, crate::ffi::win32::current_thread_id());
         *SAMPLES.lock().unwrap() = Some(Default::default());
         std::thread::spawn(move || {
             let mut threads: Vec<(u32, SampledThread)> = Vec::new();
@@ -216,12 +216,12 @@ pub fn hot_places() -> String {
         return String::new();
     }
     // Host addresses throughout (sampled instruction pointers, modules).
-    let program = crate::platform::ffi::win32::program_base();
+    let program = crate::ffi::win32::program_base();
     // by function-sized buckets would need symbols: by address, the top 24
     let mut places: Vec<(usize, u32)> = samples.into_iter().collect();
     places.sort_by_key(|p| std::cmp::Reverse(p.1));
     let name = |at: usize| -> String {
-        let Some((path, base)) = crate::platform::ffi::win32::module_of_address_ansi(at) else {
+        let Some((path, base)) = crate::ffi::win32::module_of_address_ansi(at) else {
             return format!("{at:#x}");
         };
         if base == program {
@@ -238,7 +238,7 @@ pub fn hot_places() -> String {
     let _ = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(crate::platform::beside_log("rc2k_profile.txt"))
+        .open(crate::beside_log("rc2k_profile.txt"))
         .and_then(|mut f| {
             use std::io::Write;
             write!(f, "# {total} samples\n{all}")

@@ -3,7 +3,7 @@
 //! (Alt+Enter) and the controllers' bookkeeping (a pad added or removed, which controls the
 //! player used last) are done here; what the events mean to the game is `shell::events`'.
 
-use crate::platform::ffi::sdl;
+use crate::ffi::sdl;
 use sdl3_sys::everything::*;
 
 /// A joystick's number as the system gives it.
@@ -77,7 +77,7 @@ impl PadButton {
             Self::RightStick => SDL_GAMEPAD_BUTTON_RIGHT_STICK,
             _ => return None,
         };
-        crate::platform::input::PAD_BUTTONS
+        crate::input::PAD_BUTTONS
             .iter()
             .position(|&b| b == sdl)
             .map(|n| n as u8)
@@ -187,20 +187,20 @@ pub fn next(overlay_takes: impl FnOnce(&sdl::PolledEvent) -> bool) -> Option<Eve
             Event::Focus(true)
         } else if kind == SDL_EVENT_JOYSTICK_ADDED {
             #[cfg(phone)]
-            crate::platform::touch::pad_added(event.joystick_id());
-            crate::platform::input::pad_added(event.joystick_id());
+            crate::touch::pad_added(event.joystick_id());
+            crate::input::pad_added(event.joystick_id());
             Event::Other
         } else if kind == SDL_EVENT_JOYSTICK_REMOVED {
             #[cfg(phone)]
-            crate::platform::touch::pad_removed(event.joystick_id());
-            crate::platform::input::pad_removed(event.joystick_id());
+            crate::touch::pad_removed(event.joystick_id());
+            crate::input::pad_removed(event.joystick_id());
             Event::Other
         } else if let Some(finger) = finger_event(&event) {
             finger
         } else if let Some((id, button, down)) = event.gamepad_button() {
             #[cfg(phone)]
             if down {
-                crate::platform::touch::pad_used(id);
+                crate::touch::pad_used(id);
             }
             Event::Pad {
                 id,
@@ -213,7 +213,7 @@ pub fn next(overlay_takes: impl FnOnce(&sdl::PolledEvent) -> bool) -> Option<Eve
             if value.unsigned_abs() > 16000
                 && let Some(id) = event.gamepad_axis_joystick()
             {
-                crate::platform::touch::pad_used(id);
+                crate::touch::pad_used(id);
             }
             let axis = match axis {
                 SDL_GAMEPAD_AXIS_LEFTX => StickAxis::X,

@@ -1,0 +1,79 @@
+# The platform under the game: SDL3 and the system's own services, with no game type in them.
+# It sits above the foundation and below everything else; the program installs what it asks of the
+# game (`hooks`) as it starts.
+[package]
+name = "rc2k_platform"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+# The program's remote control builds: the test events and the sound peak (`ffi::sdl_input`, `sound`).
+remote = []
+# The program's tests start SDL's video themselves (`ffi::sdl_gpu::init_video`).
+test-support = []
+# iOS: build SDL from its source and link it in (needs Apple's iOS SDK; `./build.sh ios`).
+ios-sdl-source = ["sdl3-sys/build-from-source-static"]
+
+[dependencies]
+rc2k_base = { path = "../rc2k_base" }
+rc2k_core = { path = "../rc2k_core" }
+sdl3-sys = "0.7"
+# The icon's inflater (`icon`).
+miniz_oxide = "0.8"
+# The rasteriser's threads, each noted for the profiler's sampler (`timing`).
+rayon = "1.10"
+
+# The debug UI (`ffi/imgui.rs`, used by `src/debug/`): Dear ImGui (docking branch), its C++ built from source;
+# the SDL glue is ours (`debug::imgui_sdl`). Its crate has no 32-bit Windows target: the
+# 32-bit build has no debug UI.
+[target.'cfg(all(target_pointer_width = "64", not(target_os = "android"), not(target_os = "ios"), not(all(target_os = "linux", target_arch = "aarch64"))))'.dependencies]
+dear-imgui-rs = { version = "0.21", default-features = false }
+dear-imgui-sys = { version = "0.21", default-features = false, features = ["build-from-source"] }
+
+# The system's own facts on Unix (`os/unix.rs`): free space, memory, the stack, `_exit`.
+# Bonjour (mDNS) for finding network games where broadcasts do not reach, beside the broadcast
+# probe: a host announces itself, a search hears it. iOS has its own (`net::bonjour`).
+[target.'cfg(not(any(target_os = "ios", target_os = "emscripten")))'.dependencies]
+mdns-sd = { version = "=0.21.7", default-features = false }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# On Linux SDL is built from its source and linked into the program: one program for every
+# distribution, nothing to install.
+[target.'cfg(target_os = "linux")'.dependencies]
+sdl3-sys = { version = "0.7", features = ["build-from-source-static"] }
+
+# On macOS the same (SDL on Cocoa and Metal): one program in its
+# `.app`, nothing to install (`deploy_standalone.sh mac`). Without SDL's camera: the game has
+# no use for one, and its AVFoundation capture calls are missing from Darling, where it is tested.
+[target.'cfg(target_os = "macos")'.dependencies]
+sdl3-sys = { version = "0.7", features = ["build-from-source-static", "no-sdl-camera"] }
+
+# iOS (`tools/ios/README.md`): SDL's UIKit and Metal backends. SDL is linked as a library
+# built elsewhere (`ios-sdl-source` builds it from source, which needs Apple's SDK), so that
+# `cargo check --target aarch64-apple-ios` works without the SDK. SDL's camera is on (the save
+# code page's QR scan; its CoreMedia driver links AVFoundation, CoreMedia and CoreVideo).
+[target.'cfg(target_os = "ios")'.dependencies]
+sdl3-sys = "0.7"
+
+# The handheld has neither X11 nor Wayland: SDL for its audio and joystick, the frames go to
+# the framebuffer (`handheld`).
+[target.'cfg(all(target_os = "linux", target_arch = "aarch64"))'.dependencies]
+sdl3-sys = { version = "0.7", features = ["build-from-source-static", "sdl-unix-console-build"] }
+
+# The web build (`tools/web/build.sh`): Emscripten links its own SDL3 port (`-sUSE_SDL=3`).
+[target.'cfg(target_os = "emscripten")'.dependencies]
+sdl3-sys = { version = "0.7", features = ["no-link"] }
+
+# Android: SDL is built by `tools/android/` (its Java glue must match) and linked as a shared
+# library; the program is a shared library its activity loads.
+[target.'cfg(target_os = "android")'.dependencies]
+sdl3-sys = { version = "0.7", features = ["no-link"] }
+
+# Windows' own (`os/windows.rs`, the fault handler, the profiler, the shortcuts).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_LibraryLoader", "Win32_System_SystemServices", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Console", "Win32_System_Threading", "Win32_System_Diagnostics_Debug", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_Security", "Win32_System_IO", "Win32_System_SystemInformation", "Win32_Globalization", "Win32_System_Environment", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry", "Win32_System_WindowsProgramming", "Win32_System_Memory", "Win32_System_Kernel", "Win32_System_Com", "Win32_UI_Shell"] }
+
+[lints]
+workspace = true

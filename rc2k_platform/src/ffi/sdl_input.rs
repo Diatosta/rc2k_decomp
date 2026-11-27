@@ -322,7 +322,7 @@ pub fn attach_virtual_gamepad(
 /// player has switched that on.
 #[cfg(phone)]
 unsafe extern "C" fn phone_rumble(_: *mut std::ffi::c_void, low: u16, high: u16) -> bool {
-    crate::platform::ffi::vibrate::rumble(low, high);
+    crate::ffi::vibrate::rumble(low, high);
     true
 }
 
