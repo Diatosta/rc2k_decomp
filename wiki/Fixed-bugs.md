@@ -494,7 +494,7 @@ has the same fixed addresses, but its network mode could not be run here to see 
 
 **Seen or read:** read in `install::make_folders` (0x413A97) and seen in the standalone's trace (2026-10-20); the stop seen under Wine (2026-11-07).
 
-**Fix:** the walk treats the path's end as its closing `\`: the last folder is gone into or made there, and the walk ends without reading past the path.
+**Fix:** the walk treats the path's end as its closing `\`: the last folder is gone into or made there, and the walk ends without reading past the path. Later the walk itself went: the installer makes a folder and those above it with the system's own call (`install::folders::make_folder`), so no path is read by hand.
 
 ## A championship's settings stay after it
 

@@ -1,8 +1,7 @@
 //! The install scripts: the folders and files to copy (and to remove again), as trees of entries.
 //! Walking a tree gives each folder, file pattern and folder tree in order, with the path it is
-//! in; the installer lists them into its two tables (`install::run_script`,
-//! `install::list_folder_tree`), which the copy and the removal then go
-//! through. Running past a table's room is a fatal error.
+//! in; the installer lists them on disk into a `Plan` (`install::plan`), which the copy and the
+//! removal then go through.
 
 use std::convert::Infallible;
 
@@ -162,17 +161,30 @@ pub fn player_folders() -> Vec<Vec<u8>> {
         .collect()
 }
 
-/// The folders' table's room and the fatal error past it.
-pub const FOLDERS_ROOM: u32 = 0x10000;
-pub const FOLDERS_FULL: u32 = 0x80AF_2205;
-/// The files' table's room and the fatal error past it.
-pub const FILES_ROOM: u32 = 0x40000;
-pub const FILES_FULL: u32 = 0x80AF_2206;
+/// What a script lists on disk: its folders and its files, each as a path from the folder the
+/// script was run in (`\`-separated, as the script's own paths are), in the order listed. A
+/// folder comes before the folders and files in it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Plan {
+    pub folders: Vec<String>,
+    pub files: Vec<String>,
+}
 
-/// A table's bytes used (the cursor less the table, unsigned) checked against its room:
-/// the fatal error when not below it.
-pub fn room_left(used: u32, room: u32, full: u32) -> Result<(), u32> {
-    if used >= room { Err(full) } else { Ok(()) }
+/// The path of `name` in `folder` (a path from the same root; empty for the root itself).
+pub fn joined_path(folder: &str, name: &str) -> String {
+    if folder.is_empty() {
+        name.to_string()
+    } else {
+        format!("{folder}\\{name}")
+    }
+}
+
+/// Whether the file at `path` of an install plan is not copied: the CD's `ral.exe` (the 1999
+/// program, which this one replaces) and, when only the game's folders go into the application
+/// (`only_game_folders`), every file outside them (the readmes and the manual).
+pub fn left_out(path: &str, only_game_folders: bool) -> bool {
+    let top_level = !path.contains(['\\', '/']);
+    top_level && (only_game_folders || path.eq_ignore_ascii_case("ral.exe"))
 }
 
 #[cfg(test)]
@@ -188,13 +200,19 @@ mod tests {
     }
 
     #[test]
-    fn rooms() {
-        assert_eq!(room_left(0xFFFF, FOLDERS_ROOM, FOLDERS_FULL), Ok(()));
-        assert_eq!(
-            room_left(0x10000, FOLDERS_ROOM, FOLDERS_FULL),
-            Err(0x80AF_2205)
-        );
-        assert_eq!(room_left(0x40000, FILES_ROOM, FILES_FULL), Err(0x80AF_2206));
+    fn paths_are_joined_below_their_folder() {
+        assert_eq!(joined_path("", "ral.exe"), "ral.exe");
+        assert_eq!(joined_path("files\\a", "x.dat"), "files\\a\\x.dat");
+    }
+
+    #[test]
+    fn the_cds_program_and_the_top_level_files_of_a_bundle_are_left_out() {
+        assert!(left_out("RAL.EXE", false));
+        assert!(!left_out("readme.txt", false));
+        assert!(!left_out("files\\ral.exe", false));
+        assert!(left_out("readme.txt", true));
+        assert!(!left_out("files\\a\\x.dat", true));
+        assert!(!left_out("a/ral.exe", false));
     }
 
     #[test]

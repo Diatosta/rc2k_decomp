@@ -6,7 +6,6 @@
 
 use super::{Current, Folders, Room};
 use crate::errors::BadInput;
-use crate::install::install_error::InstallError;
 use std::path::Path;
 
 pub struct Unix;
@@ -115,11 +114,6 @@ impl Folders for Unix {
                 .chars()
                 .any(|c| u32::from(c) < 0x20 || c == '\\' || c == '\u{7F}')
             || inner.contains("//"))
-    }
-
-    fn make(at: &str) -> Result<(), InstallError> {
-        std::fs::create_dir_all(crate::files::host_path_text(at))
-            .map_err(|reason| InstallError::folder(at, reason))
     }
 
     fn room(folder: &str, _system: &crate::system::owner::System) -> Room {

@@ -10,8 +10,7 @@ the installation's record, makes the menu shortcuts, and removes the game again.
 ## State
 
 The owner is `Install` (`src/install/owner.rs`). Its parts: the installer's variables
-(`src/install/vars.rs`: the run's counters and flags, the paths and the record's status as plain cells and text fields, the fixed paths and scripts in `vars::fixed`; `store.rs`), the lists of names it builds (`name_tables.rs`) and the
-highlight each page's list keeps (`page_state.rs`). A page is a typed `PageDef` (`rc2k_core/src/install/model.rs`),
+(`src/install/vars.rs`: the run's counters and flags, the paths and the record's status as plain cells and text fields, the fixed paths and scripts in `vars::fixed`; `store.rs`), the highlight each page's list keeps (`page_state.rs`). A page is a typed `PageDef` (`rc2k_core/src/install/model.rs`),
 made when it opens; its pieces are a plain list made by `PageDef::lay_out` and measured and placed in `page_pieces.rs`.
 
 ## Main entry points
@@ -28,14 +27,14 @@ made when it opens; its pieces are a plain list made by `PageDef::lay_out` and m
 | `check_installed_version`, `open_installed` | `src/install/installed_folder.rs` | Whether the installed program is this build; the installed folder entered. |
 | `add_start_menu_items`, `remove_start_menu_items` | `src/install/shortcuts.rs` | The menu entries, per system. |
 | `Folders` | `src/install/folders/mod.rs` | Where things go on each system (`windows.rs`, `unix.rs`). |
-| `run_script` | `src/install/run_script.rs` | Walks an install script (`rc2k_core/src/install/script.rs`), handing each folder, file pattern and folder tree to the scans. |
+| `list` (the plan) | `src/install/plan.rs` | Lists an install script (`rc2k_core/src/install/script.rs`) on disk into a `Plan`: the folders to make and the files to copy (or to remove again); `tree_walk.rs` walks the folder trees. |
 
 ## How it is laid out
 
 Files by job: `page_*.rs` (the pages' state, keys, actions and pieces on the page model of
 `rc2k_core::install::model`), `draw_*` and `backdrop.rs` (page drawing), `config_files.rs` (the
-files' records), `start_checks.rs`, `installed_folder.rs`, `run_script.rs` and `list_folder_tree.rs`
-(the lists of names), `folders/` (per system).
+files' records), `start_checks.rs`, `installed_folder.rs`, `plan.rs` and `tree_walk.rs`
+(the lists of folders and files), `folders/` (per system).
 
 ## Calls and callers
 

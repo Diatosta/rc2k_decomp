@@ -7,6 +7,7 @@
 //! Not the copy protection's CD check.
 
 use crate::errors::{FatalError, Refused};
+use crate::install::vars::fixed;
 use crate::memory::session::Dword;
 
 /// Whether the Clio's car is among the game's files: `files\b\obj0570.ro3` there sets the
@@ -24,8 +25,7 @@ pub fn check_at_start(
     no_audio: &Dword,
 ) -> Result<(), Refused> {
     use crate::files::file_exists::file_exists;
-    let record = install.texts.record_path.text();
-    if install.flags.installing.get() || file_exists(&record)? {
+    if install.flags.installing.get() || file_exists(fixed::RECORD_PATH)? {
         return Ok(());
     }
     // A phone has no installer and never runs from a CD: its game folder, copied in whole or in
@@ -38,7 +38,7 @@ pub fn check_at_start(
     if file_exists(jade)? {
         return Ok(());
     }
-    let program = crate::install::vars::fixed::PROGRAM;
+    let program = fixed::PROGRAM;
 
     // What an installation recorded here left in the installer's names stays for the run.
     crate::install::record::read_installed(install);

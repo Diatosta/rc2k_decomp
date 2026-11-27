@@ -424,7 +424,7 @@ fn read_settings_and_start_log(o: Owners<'static>) {
     }
 }
 
-/// The folders the game saves into but never makes (`install::make_folders` makes them only
+/// The folders the game saves into but never makes (`install::install_files` makes them only
 /// from the installer's script): made here when missing, in the game's folder, as the game's
 /// path templates name them; not in the download folder, where the program is the installer.
 fn make_save_folders() {
@@ -480,9 +480,8 @@ fn read_command_line_and_install_state(o: Owners<'static>) {
         refused("install::config_files::load_languages", e);
     }
     rust("install::config_files::load_record");
-    if let Err(e) =
-        crate::install::config_files::load_record(o.system, &o.install.texts.record_path.text())
-            .map_err(Refused::from)
+    if let Err(e) = crate::install::config_files::load_record(o.system, crate::install::RECORD_PATH)
+        .map_err(Refused::from)
     {
         refused("install::config_files::load_record", e);
     }
@@ -689,7 +688,7 @@ pub fn run(log_file: &Path, frames: u32) -> ! {
         log(&format!("standalone: the Documents folder: {e}"));
         std::process::exit(1);
     }
-    // Absolute: the installer changes the current folder (`install::make_folders`).
+    // Absolute: the installer changes the current folder (`install::folders::set_cd`).
     let switches = crate::platform::os::program_switches();
     if let Err(why) = crate::video::begin(switches) {
         refuse_second_copy(&why);

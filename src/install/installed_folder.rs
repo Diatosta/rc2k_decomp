@@ -23,7 +23,7 @@ pub(super) fn set_installed_from_source(
     let Some(installed) = normalise(&install.names.source.text())? else {
         return Ok(false);
     };
-    install.paths.installed.set(&installed)?;
+    install.paths.installed.set(&installed);
     Ok(true)
 }
 

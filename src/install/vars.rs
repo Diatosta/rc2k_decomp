@@ -85,23 +85,23 @@ pub mod fixed {
     pub const INSTALL_PAL: &[u8] = b"files\\d\\gfx\\install.pal";
     /// The installer's backdrop, with its NUL.
     pub const BACKDROP: [u8; 25] = *b"files\\d\\gfx\\backdrop.pcx\0";
+    /// The installation's record (`var\ral.zog`).
+    pub const RECORD_PATH: &[u8] = b"var\\ral.zog";
+    /// The folder above the current one.
+    pub const PARENT_FOLDER: &str = "..";
     /// The languages file's name.
     pub const LANG_CFG: &[u8] = b"lang.cfg";
     /// KB the installation needs.
     pub const ROOM_NEEDED_KB: u32 = 0xA_2800;
 }
 
-/// A path the installer holds: a text of at most 255 characters (the places the game kept
-/// paths in held 256 bytes with the NUL), in the form the system's folder rules give
+/// A folder's text the installer holds, in the form the system's folder rules give
 /// (`install::folders`).
-pub struct InstallPath {
+pub struct FolderText {
     text: RefCell<String>,
 }
 
-impl InstallPath {
-    /// The most characters of a path's text.
-    pub const MOST: usize = 255;
-
+impl FolderText {
     pub const fn new() -> Self {
         Self {
             text: RefCell::new(String::new()),
@@ -113,12 +113,12 @@ impl InstallPath {
         self.text.borrow().clone()
     }
 
-    /// Whether the path holds no text.
+    /// Whether the folder holds no text.
     pub fn is_empty(&self) -> bool {
         self.text.borrow().is_empty()
     }
 
-    /// The path's first character if it is ASCII (a drive's letter), else 0.
+    /// The first character if it is ASCII (a drive's letter), else 0.
     pub fn first_ascii(&self) -> u8 {
         self.text
             .borrow()
@@ -128,37 +128,20 @@ impl InstallPath {
             .unwrap_or(0)
     }
 
-    /// `text` as it is when a joined path fits the installer's places; more is refused.
-    pub fn fitted(text: String) -> Result<String, crate::errors::BadInput> {
-        if text.chars().count() > Self::MOST + 1 {
-            return Err(crate::errors::BadInput(
-                "a path longer than the installer's places",
-            ));
-        }
-        Ok(text)
-    }
-
-    /// `text` as the path; more than the place holds is refused.
-    pub fn set(&self, text: &str) -> Result<(), crate::errors::BadInput> {
-        if text.chars().count() > Self::MOST {
-            return Err(crate::errors::BadInput(
-                "a path longer than the installer's places",
-            ));
-        }
+    /// `text` as the folder's text.
+    pub fn set(&self, text: &str) {
         *self.text.borrow_mut() = text.to_string();
-        Ok(())
     }
 
-    /// `text` as the path's text from character `at` on, the path's first `at` characters kept
-    /// (the text cut to the place). A path shorter than `at` is left as it is.
+    /// `text` as the text from character `at` on, the first `at` characters kept. A text
+    /// shorter than `at` is left as it is.
     pub fn set_from(&self, at: usize, text: &str) {
         let mut kept = self.text.borrow_mut();
         if kept.chars().count() < at {
             return;
         }
-        let room = Self::MOST.saturating_sub(at);
         let head: String = kept.chars().take(at).collect();
-        *kept = head + &text.chars().take(room).collect::<String>();
+        *kept = head + text;
     }
 
     /// The text from character `at` on (empty when it ends before).
@@ -166,7 +149,7 @@ impl InstallPath {
         self.text.borrow().chars().skip(at).collect()
     }
 
-    /// The drive letter and its colon as the path's first two characters, the rest kept.
+    /// The drive letter and its colon as the first two characters, the rest kept.
     pub fn set_drive(&self, letter: char) {
         let mut kept = self.text.borrow_mut();
         let rest: String = kept.chars().skip(2).collect();
@@ -179,7 +162,7 @@ pub struct InstallerNames {
     /// Whether the game is installed (`install::installed_folder`).
     pub status: Cell<InstallState>,
     /// The folder installed from.
-    pub source: InstallPath,
+    pub source: FolderText,
     /// The uninstall leaves the folders of the saves and the settings.
     pub keep_saves: Cell<bool>,
     /// The languages found, in the order the language page lists them.
@@ -190,7 +173,7 @@ impl InstallerNames {
     pub const fn new() -> Self {
         InstallerNames {
             status: Cell::new(InstallState::None),
-            source: InstallPath::new(),
+            source: FolderText::new(),
             keep_saves: Cell::new(false),
             languages: RefCell::new(Vec::new()),
         }
@@ -314,19 +297,19 @@ impl InstallerPages {
 /// The installer's paths.
 pub struct InstallerPaths {
     /// The folder installed from: the CD or the download folder.
-    pub game_dir: InstallPath,
+    pub game_dir: FolderText,
     /// The folder installed into.
-    pub installed: InstallPath,
+    pub installed: FolderText,
     /// The folder typed on the page.
-    pub typed: InstallPath,
+    pub typed: FolderText,
 }
 
 impl InstallerPaths {
     pub const fn new() -> Self {
         InstallerPaths {
-            game_dir: InstallPath::new(),
-            installed: InstallPath::new(),
-            typed: InstallPath::new(),
+            game_dir: FolderText::new(),
+            installed: FolderText::new(),
+            typed: FolderText::new(),
         }
     }
 }
@@ -336,37 +319,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_path_holds_its_text_and_refuses_what_the_place_cannot_hold() {
-        let path = InstallPath::new();
-        assert!(path.is_empty());
-        path.set("c:\\game\\").unwrap();
-        assert_eq!(path.text(), "c:\\game\\");
-        assert_eq!(path.first_ascii(), b'c');
-        assert!(path.set(&"a".repeat(255)).is_ok());
-        assert_eq!(path.text().len(), 255);
-        assert!(path.set(&"a".repeat(256)).is_err());
-        assert_eq!(path.text().len(), 255);
-        assert!(InstallPath::fitted("a".repeat(256)).is_ok());
-        assert!(InstallPath::fitted("a".repeat(257)).is_err());
+    fn a_folder_holds_its_text() {
+        let folder = FolderText::new();
+        assert!(folder.is_empty());
+        folder.set("c:\\game\\");
+        assert_eq!(folder.text(), "c:\\game\\");
+        assert_eq!(folder.first_ascii(), b'c');
+        folder.set(&"a".repeat(300));
+        assert_eq!(folder.text().len(), 300);
     }
 
     #[test]
-    fn a_path_is_edited_from_a_character_on_and_takes_a_drive() {
-        let path = InstallPath::new();
-        path.set("c:\\old").unwrap();
-        path.set_from(2, "\\new\\");
-        assert_eq!(path.text(), "c:\\new\\");
-        assert_eq!(path.text_from(2), "\\new\\");
-        path.set_drive('d');
-        assert_eq!(path.text(), "d:\\new\\");
-        path.set_from(0, &"x".repeat(300));
-        assert_eq!(path.text().len(), InstallPath::MOST);
-        assert!(path.text_from(400).is_empty());
-        path.set_from(0, "\u{e7}a");
-        assert_eq!(path.first_ascii(), 0);
-        // A path shorter than the place the edit starts at is not edited.
-        path.set_from(5, "zz");
-        assert_eq!(path.text(), "\u{e7}a");
+    fn a_folder_is_edited_from_a_character_on_and_takes_a_drive() {
+        let folder = FolderText::new();
+        folder.set("c:\\old");
+        folder.set_from(2, "\\new\\");
+        assert_eq!(folder.text(), "c:\\new\\");
+        assert_eq!(folder.text_from(2), "\\new\\");
+        folder.set_drive('d');
+        assert_eq!(folder.text(), "d:\\new\\");
+        assert!(folder.text_from(400).is_empty());
+        folder.set_from(0, "\u{e7}a");
+        assert_eq!(folder.first_ascii(), 0);
+        // A text shorter than the place the edit starts at is not edited.
+        folder.set_from(5, "zz");
+        assert_eq!(folder.text(), "\u{e7}a");
     }
 
     #[test]

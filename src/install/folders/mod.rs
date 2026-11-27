@@ -42,10 +42,6 @@ pub trait Folders {
     /// Whether a folder in that form has a name the system refuses.
     fn bad_name(folder: &str) -> Result<bool, BadInput>;
 
-    /// The folder at `at` (that form) and those above it made; the folder that could not be,
-    /// if there is one.
-    fn make(at: &str) -> Result<(), InstallError>;
-
     /// The room where the folder (that form) would go.
     fn room(folder: &str, system: &crate::system::owner::System) -> Room;
 
@@ -65,22 +61,22 @@ pub type Native = windows::Windows;
 #[cfg(unix)]
 pub type Native = unix::Unix;
 
-/// The current directory, or None if it cannot be had. Refuses one of 0xFF bytes or more (the
-/// installer's paths have no room for it).
-pub fn current_directory() -> Result<Option<String>, BadInput> {
-    match crate::platform::os::current_folder() {
-        None => Ok(None),
-        Some(folder) if folder.len() >= 0xFF => {
-            Err(BadInput("a current directory longer than the place for it"))
-        }
-        Some(folder) => Ok(Some(crate::files::ansi_text(&folder))),
-    }
+/// The current directory, or None if it cannot be had.
+pub fn current_directory() -> Option<String> {
+    crate::platform::os::current_folder().map(|folder| crate::files::ansi_text(&folder))
+}
+
+/// The folder at `at` (in the system's one form) and those above it made, where they are not
+/// there; the folder that could not be, if there is one.
+pub fn make_folder(at: &str) -> Result<(), InstallError> {
+    std::fs::create_dir_all(crate::files::host_path_text(at))
+        .map_err(|reason| InstallError::folder(at, reason))
 }
 
 /// `path` in the system's one form of a folder (an empty path is the current directory); None
 /// if it is not one that is taken.
 pub fn normalise(path: &str) -> Result<Option<String>, BadInput> {
-    <Native as Folders>::normalised(path, &mut current_directory)
+    <Native as Folders>::normalised(path, &mut || Ok(current_directory()))
 }
 
 /// Whether the folder (that form) has a name the system refuses.

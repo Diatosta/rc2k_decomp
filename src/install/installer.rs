@@ -8,32 +8,9 @@
 use crate::errors::{FatalError, Refused};
 use crate::install::install_error::InstallError;
 use crate::memory::place::BytePlace;
-use crate::memory::plain_buffer::PlainBuffer;
+use rc2k_core::files::io::{IoFailure, Step};
 use std::cell::Cell;
-
-/// The installer's constant texts.
-pub struct InstallTexts {
-    /// ".".
-    pub dot: PlainBuffer<2>,
-    /// "..".
-    pub dotdot: PlainBuffer<3>,
-    /// "*.*".
-    pub star: PlainBuffer<4>,
-    /// The installation's record.
-    pub record_path: PlainBuffer<12>,
-}
-
-/// The installer's texts.
-impl InstallTexts {
-    pub const fn new() -> Self {
-        InstallTexts {
-            dot: PlainBuffer::new(*b".\0"),
-            dotdot: PlainBuffer::new(*b"..\0"),
-            star: PlainBuffer::new(*b"*.*\0"),
-            record_path: PlainBuffer::new(*b"var\\ral.zog\0"),
-        }
-    }
-}
+use std::fs::File;
 
 // The base and locale directories: `files::state::{base_directory, locale_directory}`.
 
@@ -59,14 +36,6 @@ pub fn fatal(code: u32) -> Refused {
     FatalError { code, message: "" }.into()
 }
 
-/// The NUL-ended text at `place` (a refused read ends the installer, as every wrapper here).
-pub fn text_at(place: impl Into<BytePlace>) -> Vec<u8> {
-    place
-        .into()
-        .text("an installer text")
-        .unwrap_or_else(|e| refuse(e))
-}
-
 /// `bytes`, the whole text a builder made (its NULs too), written at `at`.
 pub fn store_text(at: impl Into<BytePlace>, bytes: &[u8]) {
     at.into()
@@ -84,13 +53,24 @@ pub(super) fn push_string_by_id(
     crate::menu::event_flow::refuse_here(pushed, "install::installer: a string");
 }
 
-/// Copies the file `from` to `to`; what stopped it, if something did.
+/// Copies the file `from` to `to` (paths in the system's one form), its last write time with
+/// it; what stopped it, if something did. The copy is a new file: the source's permissions
+/// (a CD's files are read-only) are not copied.
 pub fn copy_file(from: &str, to: &str) -> Result<(), InstallError> {
-    crate::files::copy_file::copy_file(
-        &crate::files::ansi_bytes(from),
-        &crate::files::ansi_bytes(to),
-    )?
-    .map_err(|failure| InstallError::Copy {
+    let failed = |step| move |reason: std::io::Error| IoFailure::new(step, reason.to_string());
+    let copied = || {
+        let mut source =
+            File::open(crate::files::host_path_text(from)).map_err(failed(Step::OpenSource))?;
+        let mut target =
+            File::create(crate::files::host_path_text(to)).map_err(failed(Step::OpenTarget))?;
+        std::io::copy(&mut source, &mut target).map_err(failed(Step::Write))?;
+        let time = source
+            .metadata()
+            .and_then(|m| m.modified())
+            .map_err(failed(Step::ReadTime))?;
+        target.set_modified(time).map_err(failed(Step::SetTime))
+    };
+    copied().map_err(|failure| InstallError::Copy {
         from: from.to_string(),
         to: to.to_string(),
         failure,

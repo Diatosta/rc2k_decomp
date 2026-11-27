@@ -1,9 +1,8 @@
-//! The installer's buffers taken and its backdrop drawn: the folder names (0x10100 bytes), the file
-//! names (0x40100) and the progress glyphs (0x3000, from `files\d\gfx\install.bun`) are taken on
-//! the installer memory list; `install.pal` becomes the blended palette; `backdrop.pcx` is loaded
-//! and made the surface; three strings are drawn and the frame shown. A failed allocation or read
-//! is fatal error 0x80AF7121/7122/7022/7444/7445. `close_installer` frees the installer's
-//! memory list and gives back its folder- and file-name tables.
+//! The installer's buffers taken and its backdrop drawn: the progress glyphs (0x3000, from
+//! `files\d\gfx\install.bun`) are taken on the installer memory list; `install.pal` becomes the
+//! blended palette; `backdrop.pcx` is loaded and made the surface; three strings are drawn and
+//! the frame shown. A failed allocation or read is fatal error 0x80AF7022/7444/7445.
+//! `close_installer` frees the installer's memory list.
 
 use crate::errors::Refused;
 use crate::install::installer::{components_to_pixels, copy_picture, draw_string, fatal};
@@ -30,10 +29,7 @@ pub(super) fn open_installer(
     o: crate::owners::Owners<'static>,
 ) -> Result<(), Refused> {
     let (so, gfx, system) = (o.string_owners(), o.gfx, o.system);
-    use crate::install::name_tables::NameTable;
     let list = &install.run.buffers;
-    install.folders.take(list, 0x10100, NameTable::default())?;
-    install.files.take(list, 0x40100, NameTable::default())?;
     // The progress glyphs: a glyph table in `gfx::glyph_store`, counted on the list (fatal
     // error 0x80AF7022, for no memory, cannot come).
     let mut bytes = crate::memory::owned::counted(list, 0x3000)?;
@@ -73,7 +69,5 @@ pub(super) fn close_installer(
     gfx: &crate::gfx::owner::Gfx,
 ) -> Result<(), Refused> {
     { crate::gfx::glyph_store::free_list(&gfx.fonts, &install.run.buffers) }?;
-    install.folders.give_back();
-    install.files.give_back();
     Ok(())
 }

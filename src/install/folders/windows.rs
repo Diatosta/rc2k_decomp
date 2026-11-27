@@ -3,7 +3,6 @@
 use super::{Current, Folders, Room};
 use crate::errors::BadInput;
 use crate::files::{ansi_bytes, ansi_text};
-use crate::install::install_error::InstallError;
 
 pub struct Windows;
 
@@ -34,10 +33,6 @@ impl Folders for Windows {
             text.resize(3, 0);
         }
         Ok(rc2k_core::install::paths::bad_folder_name(text.as_slice())?)
-    }
-
-    fn make(at: &str) -> Result<(), InstallError> {
-        crate::install::make_folders::walk(&ansi_bytes(at))
     }
 
     fn room(folder: &str, system: &crate::system::owner::System) -> Room {

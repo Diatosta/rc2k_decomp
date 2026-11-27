@@ -157,6 +157,7 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
 
 ## Menus and settings
 
+- **The installer takes folder paths of any length**: the original refused a folder of 255 characters or more.
 - **The installer keeps the folder's case**: a folder typed as `C:\Games\RC2k` is made and recorded
   with that spelling (the original lowered every letter); folders are still compared without case.
 - **Advanced** (an item after the original's on the options page, and on the in-race options):

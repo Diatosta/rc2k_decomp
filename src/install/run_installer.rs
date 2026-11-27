@@ -34,15 +34,15 @@ pub fn run_installer(
     else {
         return Err(fatal(0x80AF_8101));
     };
-    install.paths.game_dir.set(&game_dir)?;
+    install.paths.game_dir.set(&game_dir);
     i::list_drives::list_drives(install, o);
     let mut typed = Vec::new();
     push_string_by_id(o.string_owners(), &mut typed, 0x9F);
     push_string_by_id(o.string_owners(), &mut typed, 0xA0);
-    install.paths.typed.set(&crate::files::ansi_text(&typed))?;
+    install.paths.typed.set(&crate::files::ansi_text(&typed));
     i::record::read_installed(install);
     if !install.names.source.is_empty() {
-        install.paths.typed.set(&install.names.source.text())?;
+        install.paths.typed.set(&install.names.source.text());
     }
     show_folder(install);
     i::installed_folder::check_installed_version(install, system)?;
@@ -52,7 +52,7 @@ pub fn run_installer(
             .highlights
             .set(rc2k_core::install::model::List::Main, 1);
         set_cd(&install.paths.installed.text());
-        i::config_files::load_record(system, &install.texts.record_path.text()[..])?;
+        i::config_files::load_record(system, fixed::RECORD_PATH)?;
         crate::files::state::set_directory_byte(0, 0);
         set_cd(&install.paths.game_dir.text());
         load_language(o)?;

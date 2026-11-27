@@ -163,7 +163,6 @@ pub(crate) mod viewer;
 
 pub(crate) mod copy_marked;
 pub(crate) mod edit_camera;
-pub(crate) mod find_snapshot_number;
 pub(crate) mod keep_undo;
 mod replay_patches;
 pub(crate) mod replay_path;

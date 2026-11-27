@@ -17,7 +17,8 @@ use crate::gfx::with_locked_surface::draw_locked;
 use crate::install::folders::set_cd;
 use crate::install::installed_folder::set_installed_from_source;
 use crate::install::installer::{copy_picture, run_frame};
-use crate::install::name_tables::{count, joined_name};
+use crate::install::plan::{host_path_in, list};
+use crate::install::vars::fixed;
 use crate::shell::frame::show_frame_now;
 use crate::system::pause::pause;
 use rc2k_core::install::state::InstallState;
@@ -99,26 +100,25 @@ pub fn uninstall(
     set_installed_from_source(install)?;
     let whole = whole_folder(install);
     set_cd(&install.paths.installed.text());
-    i::run_script::run_script(install, &install.names.uninstall_script())?;
     // Each listed file deleted, then each listed folder removed, the last first. The results
     // are not looked at.
     let installed = install.paths.installed.text();
-    for n in 0..count(&install.files)? {
-        let file = joined_name(&installed, &install.files, n)?;
-        directories::delete_file(&host_path_text(&file));
+    // A folder that cannot be read keeps what is in it; the rest is removed.
+    let plan = list(&installed, &install.names.uninstall_script())?.without_unreadable()?;
+    for file in &plan.files {
+        directories::delete_file(&host_path_in(&installed, file));
     }
-    for n in (0..count(&install.folders)?).rev() {
-        let folder = joined_name(&installed, &install.folders, n)?;
-        directories::remove_directory(&host_path_text(&folder));
+    for folder in plan.folders.iter().rev() {
+        directories::remove_directory(&host_path_in(&installed, folder));
     }
-    set_cd(&crate::files::ansi_text(&install.texts.dotdot.text()));
+    set_cd(fixed::PARENT_FOLDER);
     directories::remove_directory(&host_path_text(&install.paths.installed.text()));
     if let Some(folder) = whole {
         remove_whole(&folder);
     }
     pause(o, 1000);
     install.names.status.set(InstallState::None);
-    install.names.source.set("")?;
+    install.names.source.set("");
     i::record::write_installed(install);
     install.run.remove_items.set(true);
     install.flags.installing.set(false);

@@ -12,10 +12,6 @@ use std::path::Path;
 /// The record, relative to an installation's folder.
 pub const FILE: &str = "var\\install.cfg";
 
-/// The most bytes of the installed folder's text the installer's source place holds (its NUL
-/// included).
-const SOURCE_ROOM: u32 = 0xFF;
-
 /// Whether the program runs in the game's download folder (the CD's files, as it is
 /// bundled), not an installation: the game's data (`files\d\gfx\jade.bun`) but neither
 /// `var\ral.zog` nor `var\install.cfg`. The main loop then enters the installer (owner:
@@ -72,7 +68,7 @@ impl InstallRecord {
 
 /// The current directory with a `\` after it.
 fn here() -> Option<String> {
-    let mut d = crate::install::folders::current_directory().ok()??;
+    let mut d = crate::install::folders::current_directory()?;
     if !d.ends_with(['\\', '/']) {
         d.push('\\');
     }
@@ -94,10 +90,7 @@ pub(crate) fn read_installed(install: &crate::install::owner::Install) {
     let Some(folder) = here() else {
         return;
     };
-    if folder.chars().count() < SOURCE_ROOM as usize {
-        // Fits: its length is under the place's.
-        let _ = names.source.set(&folder);
-    }
+    names.source.set(&folder);
 }
 
 /// The installer's status written as the record: in the folder installed from, else in the

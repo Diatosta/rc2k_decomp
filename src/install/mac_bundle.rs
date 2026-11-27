@@ -13,6 +13,7 @@
 // The commands run on macOS only; the other Unix systems build the module for its tests.
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
+use crate::install::tree_walk::{Kind, Links, Unreadable, walk};
 use std::path::{Path, PathBuf};
 
 /// The installed bundle's name.
@@ -51,17 +52,24 @@ fn destinations() -> Vec<PathBuf> {
 /// The folder `from` copied to `to` with its links and permissions.
 fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
-    for entry in std::fs::read_dir(from)? {
-        let entry = entry?;
-        let (source, target) = (entry.path(), to.join(entry.file_name()));
-        let kind = entry.file_type()?;
-        if kind.is_symlink() {
+    let walked = walk(from, Links::Keep);
+    if let Some(Unreadable { folder, reason }) = walked.unreadable.into_iter().next() {
+        return Err(std::io::Error::new(
+            reason.kind(),
+            format!("{}: {reason}", folder.display()),
+        ));
+    }
+    for node in walked.nodes {
+        let target = to.join(&node.path);
+        match node.kind {
+            Kind::Folder => std::fs::create_dir_all(&target)?,
+            Kind::File => {
+                std::fs::copy(from.join(&node.path), &target)?;
+            }
             #[cfg(unix)]
-            std::os::unix::fs::symlink(std::fs::read_link(&source)?, &target)?;
-        } else if kind.is_dir() {
-            copy_tree(&source, &target)?;
-        } else {
-            std::fs::copy(&source, &target)?;
+            Kind::Link(destination) => std::os::unix::fs::symlink(destination, &target)?,
+            #[cfg(not(unix))]
+            Kind::Link(_) => {}
         }
     }
     Ok(())

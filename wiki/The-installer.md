@@ -123,12 +123,12 @@ The action behind "install" is `install::install_files` (`src/install/install_fi
 
 1. **Make the list.** The game has a built-in **install script**: a tree of entries (folders,
    file patterns, whole folder trees) that says which folders to make and which files to copy
-   (`rc2k_core/src/install/script.rs`, walked by `src/install/run_script.rs`). Walking it against the source folder fills two tables, the
-   folders and the files (`run_script.rs`, `list_folder_tree.rs`), and adds
-   up the room needed.
+   (`rc2k_core/src/install/script.rs`, listed by `src/install/plan.rs`). Listing it against the source folder gives a plan: the
+   folders to make and the files to copy (`plan.rs`, `tree_walk.rs`). The uninstall lists the same way and removes
+   what the plan names.
 2. **Check the destination.** The folder's name must be acceptable for the system and the disk
    must have room (`src/install/folders/`).
-3. **Make the folders** (`make_folders.rs`).
+3. **Make the folders** of the plan (`folders::make_folder`).
 4. **Copy**, one file at a time (`install_files.rs`), drawing a frame after each so the progress
    display moves and Escape is noticed.
 5. **Write the record** and copy the readme for the chosen language.
@@ -222,7 +222,7 @@ environment variable `RC2K_DOWNLOAD`. See [Testing](Testing).
 | The installer's outline | `src/install/run_installer.rs`, `run_pages.rs`, `rc2k_core/src/install/flow.rs` |
 | How a page works | `src/install/run_page.rs`, `page_key.rs`, `page_actions.rs`, `rc2k_core/src/install/model.rs` |
 | The pages' items and pieces | `rc2k_core/src/install/model.rs`, `src/install/page_state.rs`, `page_pieces.rs`; the draw lists' fonts `vars.rs` |
-| What gets copied | `src/install/run_script.rs`, `install_files.rs` |
+| What gets copied | `src/install/plan.rs`, `install_files.rs` |
 | Per-system folder rules | `src/install/folders/` |
 | Menu entries and copying the program | `src/install/shortcuts.rs` |
 | Removal | `src/install/uninstall.rs` |

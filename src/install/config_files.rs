@@ -8,6 +8,7 @@
 use crate::errors::BadInput;
 use crate::install::install_error::InstallError;
 use crate::install::installer::FULL_INSTALLATION;
+use crate::install::vars::fixed;
 use crate::settings::read_text::read_text;
 use crate::strings::same_text::case_table;
 use rc2k_core::install::config;
@@ -82,8 +83,8 @@ pub(super) fn write_record(
         FULL_INSTALLATION,
     );
     start.write(&text, "the install record's text")?;
-    let path = install.texts.record_path.text();
-    let written = crate::files::write_file::write_file_from(&path[..], &text)?;
+    let path = fixed::RECORD_PATH;
+    let written = crate::files::write_file::write_file_from(path, &text)?;
     if written.ok {
         return Ok(());
     }
@@ -95,7 +96,7 @@ pub(super) fn write_record(
         ),
     };
     Err(InstallError::Record {
-        path: crate::files::ansi_text(&path),
+        path: crate::files::ansi_text(path),
         reason,
     })
 }

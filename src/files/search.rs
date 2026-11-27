@@ -16,8 +16,21 @@ const NAME_ROOM: usize = 260;
 /// The record's length (`WIN32_FIND_DATAA`).
 const RECORD_LEN: usize = 0x13E;
 
+/// One name a search found, with its attributes.
+pub struct Found {
+    pub name: Vec<u8>,
+    pub attributes: u32,
+}
+
+impl Found {
+    /// Whether it is a folder.
+    pub fn is_directory(&self) -> bool {
+        self.attributes & DIRECTORY != 0
+    }
+}
+
 struct Search {
-    found: Vec<(Vec<u8>, u32)>,
+    found: Vec<Found>,
     next: usize,
 }
 
@@ -41,7 +54,7 @@ fn state() -> std::sync::MutexGuard<'static, State> {
 /// The names in the folder of `pattern` (the game's bytes) that match its last part, with
 /// their attributes, in NTFS's order; None when the folder cannot be listed or nothing
 /// matches (the search fails, as `FindFirstFileA` did).
-fn list(pattern: &[u8]) -> Option<Vec<(Vec<u8>, u32)>> {
+pub fn list(pattern: &[u8]) -> Option<Vec<Found>> {
     let cut = pattern.iter().rposition(|&b| b == b'\\' || b == b'/');
     let (folder, wanted) = match cut {
         Some(n) => (&pattern[..=n], &pattern[n + 1..]),
@@ -72,18 +85,18 @@ fn list(pattern: &[u8]) -> Option<Vec<(Vec<u8>, u32)>> {
                         0
                     }
                 });
-            (name, attributes)
+            Found { name, attributes }
         })
         .collect();
     (!found.is_empty()).then_some(found)
 }
 
 /// The record of `found`: its attributes, then its name.
-fn record_of((name, attributes): &(Vec<u8>, u32)) -> [u8; RECORD_LEN] {
+fn record_of(found: &Found) -> [u8; RECORD_LEN] {
     let mut record = [0u8; RECORD_LEN];
-    record[..4].copy_from_slice(&attributes.to_le_bytes());
-    let len = name.len().min(NAME_ROOM - 1);
-    record[NAME_AT..NAME_AT + len].copy_from_slice(&name[..len]);
+    record[..4].copy_from_slice(&found.attributes.to_le_bytes());
+    let len = found.name.len().min(NAME_ROOM - 1);
+    record[NAME_AT..NAME_AT + len].copy_from_slice(&found.name[..len]);
     record
 }
 
@@ -101,7 +114,7 @@ fn next_in(state: &mut State, skipped: u32) -> bool {
     while let Some(found) = s.found.get(s.next) {
         s.next += 1;
         *record = record_of(found);
-        if found.1 & skipped == 0 {
+        if found.attributes & skipped == 0 {
             return true;
         }
     }
@@ -127,11 +140,6 @@ pub fn found_name() -> Vec<u8> {
     let state = state();
     let name = &state.record[NAME_AT..NAME_AT + NAME_ROOM];
     name[..name.iter().position(|&b| b == 0).unwrap_or(NAME_ROOM)].to_vec()
-}
-
-pub fn found_attributes() -> u32 {
-    let record = state().record;
-    u32::from_le_bytes([record[0], record[1], record[2], record[3]])
 }
 
 #[cfg(test)]
