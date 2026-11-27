@@ -80,7 +80,7 @@ impl Gpu {
         gl.bind_texture(TEXTURE_2D, texture);
         gl.bind_sampler(1, 0);
         // Linear, and the edges held: the small picture is magnified over the whole window.
-        gl.tex_image_2d(0x8058, size.0, size.1, RGBA, UNSIGNED_BYTE, Some(wash));
+        gl.tex_image_2d(0x8058, size.0, size.1, Some(wash));
         gl.tex_parameter(TEXTURE_2D, 0x2801, 0x2601);
         gl.tex_parameter(TEXTURE_2D, 0x2800, 0x2601);
         gl.tex_parameter(TEXTURE_2D, 0x2802, 0x812F);

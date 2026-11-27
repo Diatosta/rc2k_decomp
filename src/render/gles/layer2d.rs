@@ -3,7 +3,7 @@
 //! rows. The same pictures as `render/gpu/quads.rs` makes: the vertices are the same records
 //! (`quads::vertices`), the shader reads the atlas the same way.
 
-use super::{ARRAY_BUFFER, Gpu, RGBA, TEXTURE_2D, TEXTURE0, TRIANGLES, UNSIGNED_BYTE};
+use super::{ARRAY_BUFFER, Gpu, TEXTURE_2D, TEXTURE0, TRIANGLES};
 use crate::gfx::draw2d::quads::{ATLAS_SIDE, PALETTE_ATLAS_ROWS, Upload, VERTEX_WORDS};
 use crate::render::gl_batching::Background;
 use std::ffi::CStr;
@@ -94,27 +94,13 @@ impl Gpu {
         gl.uniform_1i(self.uniform(program, "palettes"), 1);
         let atlas = gl.gen_texture();
         gl.bind_texture(TEXTURE_2D, atlas);
-        gl.tex_image_2d(
-            RGBA8,
-            ATLAS_SIDE as i32,
-            ATLAS_SIDE as i32,
-            RGBA,
-            UNSIGNED_BYTE,
-            None,
-        );
+        gl.tex_image_2d(RGBA8, ATLAS_SIDE as i32, ATLAS_SIDE as i32, None);
         // One level only, read by `texelFetch`: no filtering to ask for.
         gl.tex_parameter(TEXTURE_2D, MIN_FILTER, NEAREST);
         gl.tex_parameter(TEXTURE_2D, MAG_FILTER, NEAREST);
         let palettes = gl.gen_texture();
         gl.bind_texture(TEXTURE_2D, palettes);
-        gl.tex_image_2d(
-            RGBA8,
-            ATLAS_SIDE as i32,
-            PALETTE_ATLAS_ROWS as i32,
-            RGBA,
-            UNSIGNED_BYTE,
-            None,
-        );
+        gl.tex_image_2d(RGBA8, ATLAS_SIDE as i32, PALETTE_ATLAS_ROWS as i32, None);
         gl.tex_parameter(TEXTURE_2D, MIN_FILTER, NEAREST);
         gl.tex_parameter(TEXTURE_2D, MAG_FILTER, NEAREST);
         let (array, vertices) = (gl.gen_vertex_array(), gl.gen_buffer());
@@ -174,7 +160,7 @@ impl Gpu {
             // Both made at the new size, with no pixels.
             for texture in self.layer2d.background {
                 gl.bind_texture(TEXTURE_2D, texture);
-                gl.tex_image_2d(RGBA8, width, height, RGBA, UNSIGNED_BYTE, None);
+                gl.tex_image_2d(RGBA8, width, height, None);
                 gl.tex_parameter(TEXTURE_2D, MIN_FILTER, NEAREST);
                 gl.tex_parameter(TEXTURE_2D, MAG_FILTER, NEAREST);
             }

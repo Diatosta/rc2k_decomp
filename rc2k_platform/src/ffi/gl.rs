@@ -632,14 +632,12 @@ impl Gles {
     }
 
     /// `glTexImage2D` of level 0 of the bound 2D texture: `width` x `height` pixels, from `pixels`
-    /// (at least that many bytes of four) or, with none, left unset.
+    /// (at least that many RGBA bytes, four a pixel) or, with none, left unset.
     pub fn tex_image_2d(
         &self,
         internal_format: i32,
         width: i32,
         height: i32,
-        format: u32,
-        kind: u32,
         pixels: Option<&[u8]>,
     ) {
         if let Some(pixels) = pixels {
@@ -648,7 +646,8 @@ impl Gles {
                 "a short picture"
             );
         }
-        // SAFETY: the pixels, when given, hold the picture (checked above), read in the call.
+        // SAFETY: the pixels, when given, hold the picture (checked above), read in the call; the
+        // picture is four-byte pixels, which `RGBA` of `UNSIGNED_BYTE` is.
         unsafe {
             (self.table.glTexImage2D)(
                 0x0DE1,
@@ -657,8 +656,8 @@ impl Gles {
                 width,
                 height,
                 0,
-                format,
-                kind,
+                RGBA,
+                UNSIGNED_BYTE,
                 pixels.map_or(std::ptr::null(), |p| p.as_ptr().cast()),
             );
         }

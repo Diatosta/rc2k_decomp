@@ -12,7 +12,7 @@ impl Gpu {
         let gl = &self.gl;
         // No pixels given.
         gl.bind_texture(TEXTURE_2D, self.colour);
-        gl.tex_image_2d(0x8058, width, height, RGBA, UNSIGNED_BYTE, None);
+        gl.tex_image_2d(0x8058, width, height, None);
         gl.tex_parameter(TEXTURE_2D, 0x2801, 0x2600);
         gl.tex_parameter(TEXTURE_2D, 0x2800, 0x2600);
         gl.bind_renderbuffer(0x8D41, self.depth);
@@ -47,7 +47,7 @@ impl Gpu {
             ),
         };
         gl.bind_texture(TEXTURE_2D, colour);
-        gl.tex_image_2d(0x8058, width, height, RGBA, UNSIGNED_BYTE, None);
+        gl.tex_image_2d(0x8058, width, height, None);
         gl.tex_parameter(TEXTURE_2D, 0x2801, 0x2600);
         gl.tex_parameter(TEXTURE_2D, 0x2800, 0x2600);
         gl.bind_renderbuffer(0x8D41, depth);
@@ -142,7 +142,7 @@ impl Gpu {
         let mut complete = true;
         for n in 0..2 {
             gl.bind_texture(TEXTURE_2D, made.colour[n]);
-            gl.tex_image_2d(0x8058, size.0, size.1, RGBA, UNSIGNED_BYTE, None);
+            gl.tex_image_2d(0x8058, size.0, size.1, None);
             // Linear: it is shown at the window's size.
             gl.tex_parameter(TEXTURE_2D, 0x2801, 0x2601);
             gl.tex_parameter(TEXTURE_2D, 0x2800, 0x2601);
@@ -154,7 +154,7 @@ impl Gpu {
             complete &= gl.framebuffer_status(FRAMEBUFFER) == 0x8CD5;
         }
         gl.bind_texture(TEXTURE_2D, made.kept);
-        gl.tex_image_2d(0x8058, frame.0, frame.1, RGBA, UNSIGNED_BYTE, None);
+        gl.tex_image_2d(0x8058, frame.0, frame.1, None);
         gl.tex_parameter(TEXTURE_2D, 0x2801, 0x2600);
         gl.tex_parameter(TEXTURE_2D, 0x2800, 0x2600);
         gl.bind_framebuffer(FRAMEBUFFER, made.kept_framebuffer);
@@ -266,7 +266,7 @@ impl Gpu {
         gl.bind_texture(TEXTURE_2D, canvas.texture);
         gl.bind_sampler(0, 0);
         if canvas.size != (width, height) {
-            gl.tex_image_2d(0x8058, width, height, RGBA, UNSIGNED_BYTE, None);
+            gl.tex_image_2d(0x8058, width, height, None);
             gl.tex_parameter(TEXTURE_2D, 0x2801, 0x2600);
             gl.tex_parameter(TEXTURE_2D, 0x2800, 0x2600);
             canvas.size = (width, height);
