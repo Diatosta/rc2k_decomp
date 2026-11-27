@@ -17,7 +17,10 @@ use crate::saves::owner::SLOT_NAME_LEN;
 use crate::saves::owner::Saves;
 
 pub const FILE_LEN: usize = 0x8000;
+/// The slots saved into by hand.
 pub const SLOTS: u32 = 100;
+/// The slots the list names: those, and the Auto page's rows.
+pub const LISTED: u32 = rc2k_core::saves::auto_slots::LISTED_SAVEGAMES;
 
 /// A saved game's name: 0x20 bytes.
 pub const NAME_BYTES: usize = 0x20;
@@ -28,8 +31,10 @@ pub struct SaveGames {
     pub kept_a: std::cell::Cell<u32>,
     /// The saved game as it is read or written (`FILE_LEN` bytes).
     pub file: PlainBuffer<FILE_LEN>,
-    /// The saved games' names, 100 of 0x20 bytes (ten to a page).
-    pub names: PlainBuffer<{ SLOTS as usize * NAME_BYTES }>,
+    /// The saved games' names, 100 of 0x20 bytes (ten to a page), then the Auto page's ten.
+    pub names: PlainBuffer<{ LISTED as usize * NAME_BYTES }>,
+    /// Which auto saved game file each row of the Auto page shows.
+    pub auto_rows: std::cell::Cell<rc2k_core::saves::auto_slots::Rows>,
     /// A value the options file keeps; nothing else reads it.
     pub kept_b: std::cell::Cell<u32>,
 }
@@ -40,7 +45,10 @@ impl SaveGames {
         SaveGames {
             kept_a: std::cell::Cell::new(0),
             file: PlainBuffer::new([0; FILE_LEN]),
-            names: PlainBuffer::new([0; SLOTS as usize * NAME_BYTES]),
+            names: PlainBuffer::new([0; LISTED as usize * NAME_BYTES]),
+            auto_rows: std::cell::Cell::new(rc2k_core::saves::auto_slots::Rows::in_order(
+                rc2k_core::saves::auto_slots::Kind::Savegame,
+            )),
             kept_b: std::cell::Cell::new(0),
         }
     }
@@ -60,20 +68,32 @@ pub fn write_savegame_slot(
     if slot >= SLOTS {
         return Err(BadInput("slot past the name list").into());
     }
-    {
-        let file = &saves.save_games.file;
-        // First, because it is what can be refused: nothing else is written before it.
-        gather_savegame(menus, file, 0x30, data)?;
-        use rc2k_core::saves::kept;
-        let head = kept::slot_head(
-            kept::SAVEGAME,
-            kept::SAVEGAME_VERSION,
-            packed_local_time(),
-            &slot_name(saves, slot).read_array::<SLOT_NAME_LEN>("a savegame's name")?,
-        );
-        file.write_at(0, &head, "the savegame's file")?;
-        let template = saves.files.savegame_template.read();
-        let path = numbered_path_bytes(&template[..template.len() - 1], slot)?;
-        Ok(write_file_from(&path[..], &file.read()[..FILE_LEN])?.ok)
-    }
+    let name = slot_name(saves, slot).read_array::<SLOT_NAME_LEN>("a savegame's name")?;
+    // The file is made first, because it is what can be refused: nothing is written before it.
+    build_file(menus, saves, &name, packed_local_time(), data)?;
+    let template = saves.files.savegame_template.read();
+    let path = numbered_path_bytes(&template[..template.len() - 1], slot)?;
+    write_built(saves, &path)
+}
+
+/// The saved game made in the buffer: the head with `name` and the time stamp `stamp`, then what
+/// `gather_savegame` collects. Refuses what `gather_savegame` refuses.
+pub fn build_file(
+    menus: &Menus,
+    saves: &Saves,
+    name: &[u8; SLOT_NAME_LEN],
+    stamp: u32,
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), Refused> {
+    let file = &saves.save_games.file;
+    gather_savegame(menus, file, 0x30, data)?;
+    use rc2k_core::saves::kept;
+    let head = kept::slot_head(kept::SAVEGAME, kept::SAVEGAME_VERSION, stamp, name);
+    file.write_at(0, &head, "the savegame's file")?;
+    Ok(())
+}
+
+/// The saved game in the buffer written to `path`; whether it was written.
+pub fn write_built(saves: &Saves, path: &[u8]) -> Result<bool, Refused> {
+    Ok(write_file_from(path, &saves.save_games.file.read()[..FILE_LEN])?.ok)
 }

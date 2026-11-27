@@ -144,6 +144,14 @@ pub struct Display {
     /// Off, a frame shows the last tick, at most a hundred a second.
     #[serde(default = "on", skip_serializing_if = "is_on")]
     pub smooth_frames: bool,
+    /// Each finished stage's replay is saved into the auto replays (only in the new file; off
+    /// when missing).
+    #[serde(default, skip_serializing_if = "is_off")]
+    pub auto_save_replays: bool,
+    /// A championship's saved game is saved into the auto saved games after each stage (only
+    /// in the new file; off when missing).
+    #[serde(default, skip_serializing_if = "is_off")]
+    pub auto_save_progress: bool,
     /// The layout of a split screen of three or four players, by its place in the layouts the
     /// race cycles through (only in the new file; the first when missing).
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -196,6 +204,10 @@ fn is_on(value: &bool) -> bool {
     *value
 }
 
+fn is_off(value: &bool) -> bool {
+    !*value
+}
+
 fn is_zero(value: &u32) -> bool {
     *value == 0
 }
@@ -219,6 +231,8 @@ impl Default for Display {
             draw_threads: None,
             quit_pictures: true,
             smooth_frames: true,
+            auto_save_replays: false,
+            auto_save_progress: false,
             split_layout: 0,
             discord_status: true,
             discord_application_id: None,

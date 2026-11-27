@@ -210,6 +210,10 @@ tip_speed_normal = "replay speed: normal"
 tip_speed_half = "replay speed: half"
 tip_speed_quarter = "replay speed: a quarter"
 
+# The last page of the saved games' and replays' lists: the ten newest auto saves.
+[saves]
+auto_page = "Auto"
+
 # The replays list: the tags after a slot's name.
 [replays]
 old = "[old]"
@@ -246,6 +250,8 @@ quit_pictures = "buttons in the quit question"
 smooth_frames = "smooth frames"
 saved_game_controls = "controls from saved games"
 save_every_stage = "saving after every stage"
+auto_save_replays = "auto-saving replays"
+auto_save_progress = "auto-saving progress"
 more = "more"
 first = "first page"
 gpu = "GPU"

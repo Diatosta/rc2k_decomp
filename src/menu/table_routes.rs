@@ -9,6 +9,7 @@ use crate::menu::arcade_levels;
 use crate::menu::arcade_select_level_loop;
 use crate::menu::ask_to_leave;
 use crate::menu::audio_setup_loop;
+use crate::menu::auto_pages;
 use crate::menu::axes_items;
 use crate::menu::begin_player_name;
 use crate::menu::begin_replay_name;
@@ -268,13 +269,20 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
             step_items::next_savegame_page(&menus.tables);
             Ok(())
         }
-        ItemFn::PreviousReplayRange => {
-            player_actions::previous_replay_range(menus, &menus.tables, &menus.text_buffers)
+        ItemFn::PreviousReplayRange => player_actions::previous_replay_range(
+            menus,
+            &menus.tables,
+            &menus.text_buffers,
+            o.strings,
+        )
+        .map_err(Into::into),
+        ItemFn::NextReplayRange => {
+            player_actions::next_replay_range(menus, &menus.tables, &menus.text_buffers, o.strings)
                 .map_err(Into::into)
         }
-        ItemFn::NextReplayRange => {
-            player_actions::next_replay_range(menus, &menus.tables, &menus.text_buffers)
-                .map_err(Into::into)
+        ItemFn::BeginSavegameName if auto_pages::savegames_on_auto_page(o) => {
+            auto_pages::refuse(o);
+            Ok(())
         }
         ItemFn::BeginSavegameName => Ok(begin_savegame_name::begin_savegame_name(
             menus, o.saves, true, data,
@@ -293,6 +301,10 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
         }
         ItemFn::NextSetupPage => {
             next_setup_page::next_setup_page(menus);
+            Ok(())
+        }
+        ItemFn::BeginReplayName if auto_pages::replays_on_auto_page(o) => {
+            auto_pages::refuse(o);
             Ok(())
         }
         ItemFn::BeginReplayName => Ok(begin_replay_name::begin_replay_name(
@@ -610,10 +622,12 @@ pub(super) fn screen_fn(o: Owners<'static>, f: ScreenFn) -> Result<(), Refused> 
         ScreenFn::DrawBestScoresPage => {
             best_scores::draw_best_scores_page(o, &mut GameCanvas::new(o.gfx)).map(|_| ())
         }
-        ScreenFn::SavegamePageNumbers => {
-            savegame_page_numbers::savegame_page_numbers(&menus.tables.pages, &menus.text_buffers)
-                .map(|_| ())
-        }
+        ScreenFn::SavegamePageNumbers => savegame_page_numbers::savegame_page_numbers(
+            &menus.tables.pages,
+            &menus.text_buffers,
+            o.strings,
+        )
+        .map(|_| ()),
         ScreenFn::DrawSavegameNames => {
             draw_savegame_names::draw_savegame_names(o, &mut GameCanvas::new(o.gfx)).map(|_| ())
         }
@@ -655,6 +669,7 @@ pub(super) fn screen_fn(o: Owners<'static>, f: ScreenFn) -> Result<(), Refused> 
         ScreenFn::ReplayRangeCaption => Ok(best_scores::replay_range_caption(
             &menus.tables.pages,
             &menus.text_buffers,
+            o.strings,
         )?),
         ScreenFn::LoadSetupValues => Ok(load_setup_values::load_setup_values(menus, data)?),
         ScreenFn::LoadAudioSettings => {

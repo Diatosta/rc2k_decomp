@@ -55,6 +55,8 @@ pub fn capture(o: Owners<'static>) -> Result<Options, Refused> {
     options.display.draw_distance =
         (draw_distance != Default::default()).then(|| draw_distance.name().to_owned());
     options.display.smooth_frames = crate::race::blend::smooth_on();
+    options.display.auto_save_replays = crate::saves::auto_save::replays_on();
+    options.display.auto_save_progress = crate::saves::auto_save::progress_on();
     options.display.split_layout = crate::race::split_layout::index();
     options.display.video = crate::race::render_row::kept();
     #[cfg(discord_support)]
@@ -138,6 +140,8 @@ pub fn apply(o: Owners<'static>, options: &Options) -> Result<(), Refused> {
     crate::gfx::monitor_sizes::set_window(d.race_size.map(|[w, h]| (w, h)));
     // A video's frames between the ticks need the blend, whatever the options say.
     crate::race::blend::set_smooth(options.display.smooth_frames || crate::video::active());
+    crate::saves::auto_save::set_replays_on(options.display.auto_save_replays);
+    crate::saves::auto_save::set_progress_on(options.display.auto_save_progress);
     crate::race::split_layout::set_index(options.display.split_layout);
     crate::race::render_row::set_kept(options.display.video.clone());
     Ok(())

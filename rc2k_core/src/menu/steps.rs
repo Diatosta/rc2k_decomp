@@ -181,25 +181,36 @@ pub fn scores_page(page: u32, up: bool) -> u32 {
     }
 }
 
-/// The replays' range on (past 4 to 0) or back (below 0 to 4), signed.
+/// The replays' range on (past the Auto page to 0) or back (below 0 to the Auto page), signed.
 pub fn replay_range(range: u32, up: bool) -> u32 {
+    use crate::saves::auto_slots::REPLAY_PAGE;
     if up {
         let v = range.wrapping_add(1);
-        if (v as i32) > 4 { 0 } else { v }
+        if (v as i32) > REPLAY_PAGE as i32 {
+            0
+        } else {
+            v
+        }
     } else {
         let v = range.wrapping_sub(1);
-        if (v as i32) < 0 { 4 } else { v }
+        if (v as i32) < 0 { REPLAY_PAGE } else { v }
     }
 }
 
-/// The saved games' list page on (above 9 to 0) or back (below 0 to 9), signed.
+/// The saved games' list page on (past the Auto page to 0) or back (below 0 to the Auto page),
+/// signed.
 pub fn savegame_page(page: u32, up: bool) -> u32 {
+    use crate::saves::auto_slots::SAVEGAME_PAGE;
     if up {
         let v = page.wrapping_add(1);
-        if (v as i32) > 9 { 0 } else { v }
+        if (v as i32) > SAVEGAME_PAGE as i32 {
+            0
+        } else {
+            v
+        }
     } else {
         let v = page.wrapping_sub(1);
-        if (v as i32) < 0 { 9 } else { v }
+        if (v as i32) < 0 { SAVEGAME_PAGE } else { v }
     }
 }
 
@@ -360,11 +371,11 @@ mod tests {
         assert_eq!(scores_page(0x8000_0000, false), 0x7FFF_FFFF);
         assert_eq!(
             (
-                replay_range(4, true),
+                replay_range(5, true),
                 replay_range(0, false),
                 replay_range(2, false)
             ),
-            (0, 4, 1)
+            (0, 5, 1)
         );
     }
 
@@ -372,11 +383,11 @@ mod tests {
     fn savegame_pages() {
         assert_eq!(
             (
-                savegame_page(9, true),
+                savegame_page(10, true),
                 savegame_page(0, false),
                 savegame_page(4, true)
             ),
-            (0, 9, 5)
+            (0, 10, 5)
         );
         assert_eq!(
             (gearing_switch_text(0), gearing_switch_text(1)),

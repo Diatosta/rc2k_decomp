@@ -27,6 +27,11 @@ pub enum Kind {
     /// Frames between the simulation's ticks drawn blended (`rc2k.toml`); off, a frame shows the
     /// last tick and the frames are at most a hundred a second.
     SmoothFrames,
+    /// Each finished stage's replay saved on its own into the auto replays (`rc2k.toml`).
+    AutoSaveReplays,
+    /// The championship saved on its own after each stage into the auto saved games
+    /// (`rc2k.toml`).
+    AutoSaveProgress,
     /// A `ral.cfg` switch: the key; `inverted` when the key names what is off (`nofmv`), so the
     /// page shows the feature, not its absence.
     Flag { key: &'static str, inverted: bool },
@@ -54,7 +59,7 @@ const fn flag(key: &'static str, inverted: bool, when: When) -> Row {
 
 /// The rows in the order the page shows them: the first part the drawing and the screen, the
 /// second driving, sound and controls.
-pub const ROWS: [Row; 13] = [
+pub const ROWS: [Row; 15] = [
     Row {
         kind: Kind::Threads,
         when: When::Now,
@@ -83,6 +88,14 @@ pub const ROWS: [Row; 13] = [
     },
     // Read when a saved game is loaded, so a change counts from the next load.
     flag("usesavegamekeys", false, When::Now),
+    Row {
+        kind: Kind::AutoSaveReplays,
+        when: When::Now,
+    },
+    Row {
+        kind: Kind::AutoSaveProgress,
+        when: When::Now,
+    },
     // The last row, below the settings of the second part.
     Row {
         kind: Kind::DeleteData,
@@ -166,6 +179,10 @@ pub struct Values {
     pub quit_pictures: bool,
     /// Frames drawn between the ticks.
     pub smooth_frames: bool,
+    /// Replays saved on their own.
+    pub auto_save_replays: bool,
+    /// Championships saved on their own.
+    pub auto_save_progress: bool,
     /// Each `Flag` row's switch as the page shows it (on = the feature on), in `ROWS` order
     /// (the other rows' entries are unused).
     pub flags: [bool; ROWS.len()],
@@ -186,6 +203,8 @@ impl Values {
             Kind::Renderer => self.renderer = self.renderer.other(up, gl),
             Kind::QuitPictures => self.quit_pictures = !self.quit_pictures,
             Kind::SmoothFrames => self.smooth_frames = !self.smooth_frames,
+            Kind::AutoSaveReplays => self.auto_save_replays = !self.auto_save_replays,
+            Kind::AutoSaveProgress => self.auto_save_progress = !self.auto_save_progress,
             Kind::Flag { .. } => self.flags[row] = !self.flags[row],
             Kind::DeleteData | Kind::ShareLog => {}
         }
@@ -265,7 +284,9 @@ mod tests {
         assert!(matches!(ROWS[0].kind, Kind::Threads));
         assert!(matches!(ROWS[1].kind, Kind::Renderer));
         assert!(matches!(ROWS[3].kind, Kind::SmoothFrames));
-        assert!(matches!(ROWS[ROWS.len() - 4].kind, Kind::QuitPictures));
+        assert!(matches!(ROWS[ROWS.len() - 6].kind, Kind::QuitPictures));
+        assert!(matches!(ROWS[ROWS.len() - 4].kind, Kind::AutoSaveReplays));
+        assert!(matches!(ROWS[ROWS.len() - 3].kind, Kind::AutoSaveProgress));
         assert!(matches!(ROWS[ROWS.len() - 2].kind, Kind::DeleteData));
         assert!(matches!(ROWS[ROWS.len() - 1].kind, Kind::ShareLog));
         // Every part fits the menu's row items.
@@ -301,8 +322,9 @@ mod tests {
                 )
             })
             .unwrap();
-        // The last setting, on the second part of the page, above the deletion row.
-        assert_eq!(at, ROWS.len() - 3);
+        // The last of the settings but the auto-saves, on the second part of the page, above
+        // the deletion row.
+        assert_eq!(at, ROWS.len() - 5);
         assert!(rows_on_page(1, false).contains(&at));
         // Not inverted: on means the saved game's own controls come back.
         assert!(matches!(
@@ -330,6 +352,8 @@ mod tests {
             renderer: Renderer::Gpu,
             quit_pictures: true,
             smooth_frames: true,
+            auto_save_replays: false,
+            auto_save_progress: false,
             flags: [false; ROWS.len()],
         };
         v.step(0, false, 4, false);
@@ -342,7 +366,7 @@ mod tests {
         assert_eq!(v.renderer, Renderer::Software);
         v.step(2, false, 4, false);
         assert!(v.flags[2]);
-        v.step(ROWS.len() - 4, true, 4, false);
+        v.step(ROWS.len() - 6, true, 4, false);
         assert!(!v.quit_pictures);
         // The deletion row and the share row step to nothing.
         let before = v;
@@ -351,6 +375,9 @@ mod tests {
         assert_eq!(v, before);
         v.step(3, true, 4, false);
         assert!(!v.smooth_frames);
+        v.step(ROWS.len() - 4, true, 4, false);
+        v.step(ROWS.len() - 3, true, 4, false);
+        assert!(v.auto_save_replays && v.auto_save_progress);
     }
 
     #[test]

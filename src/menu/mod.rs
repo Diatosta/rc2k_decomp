@@ -30,6 +30,7 @@ mod arcade_steps;
 mod arcade_store;
 mod ask_to_leave;
 mod audio_setup_loop;
+mod auto_pages;
 mod award_overall_points;
 mod award_stage_points;
 pub(crate) mod axes_items;

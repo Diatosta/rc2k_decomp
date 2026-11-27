@@ -26,18 +26,23 @@ pub const HEADER_LEN: u32 = 0x430;
 
 /// A replay's name: 0x20 bytes.
 pub const NAME_BYTES: usize = 0x20;
-/// The replays that can be saved.
+/// The replays that can be saved by hand.
 pub const SLOTS: usize = 100;
+/// The slots the lists name: those, and the Auto page's rows.
+pub const LISTED: usize = rc2k_core::saves::auto_slots::LISTED_REPLAYS as usize;
 
 /// The replays' buffers.
 pub struct Replays {
     /// The file's header (a dword array, `HEADER_LEN` bytes).
     pub header: PlainBuffer<{ HEADER_LEN as usize }>,
-    /// The saved replays' names, 100 of 0x20 bytes (twenty to a page).
-    pub names: PlainBuffer<{ SLOTS * NAME_BYTES }>,
-    /// What each slot holds (`SLOT_NONE`, `SLOT_OLD`, `SLOT_NEW`): the replays list tags the
-    /// names by it.
-    pub kinds: PlainBuffer<SLOTS>,
+    /// The saved replays' names, 100 of 0x20 bytes (twenty to a page), then the Auto page's
+    /// twenty (its first ten are used).
+    pub names: PlainBuffer<{ LISTED * NAME_BYTES }>,
+    /// What each listed slot holds (`SLOT_NONE`, `SLOT_OLD`, `SLOT_NEW`): the replays list tags
+    /// the names by it.
+    pub kinds: PlainBuffer<LISTED>,
+    /// Which auto replay file each row of the Auto page shows.
+    pub auto_rows: std::cell::Cell<rc2k_core::saves::auto_slots::Rows>,
 }
 
 /// A replay slot's kind: no file read (empty, or one that is damaged).
@@ -52,8 +57,11 @@ impl Replays {
     pub const fn new() -> Self {
         Replays {
             header: PlainBuffer::new([0; HEADER_LEN as usize]),
-            names: PlainBuffer::new([0; SLOTS * NAME_BYTES]),
-            kinds: PlainBuffer::new([0; SLOTS]),
+            names: PlainBuffer::new([0; LISTED * NAME_BYTES]),
+            kinds: PlainBuffer::new([0; LISTED]),
+            auto_rows: std::cell::Cell::new(rc2k_core::saves::auto_slots::Rows::in_order(
+                rc2k_core::saves::auto_slots::Kind::Replay,
+            )),
         }
     }
 }

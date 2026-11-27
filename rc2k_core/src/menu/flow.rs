@@ -139,6 +139,9 @@ pub enum Call {
     RecordEntriesPass,
     BestTimesLoop,
     InspectionPass,
+    /// The championship saved on its own (`saves::auto_save::save_progress`), where the review
+    /// offers saving.
+    AutoSaveProgress,
     ChampionshipServiceReview,
     ChampionshipRacesReview,
     ChampionshipFinish,

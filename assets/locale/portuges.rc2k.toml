@@ -200,6 +200,10 @@ tip_speed_normal = "velocidade: normal"
 tip_speed_half = "velocidade: metade"
 tip_speed_quarter = "velocidade: um quarto"
 
+# The last page of the saved games' and replays' lists: the ten newest auto saves.
+[saves]
+auto_page = "Auto"
+
 # The replays list: the tags after a slot's name.
 [replays]
 old = "[antigo]"
@@ -236,6 +240,8 @@ quit_pictures = "botões na pergunta de saída"
 smooth_frames = "quadros suaves"
 saved_game_controls = "controlos dos jogos gravados"
 save_every_stage = "gravar depois de cada troço"
+auto_save_replays = "gravar replays sozinho"
+auto_save_progress = "gravar progresso sozinho"
 more = "mais"
 first = "primeira página"
 gpu = "GPU"

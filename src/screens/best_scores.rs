@@ -248,13 +248,20 @@ pub fn best_scores_caption(
 }
 
 /// The caption "n-m", n = `pages.replay_page` x 20, m = n + 19 (`strings::append_u32`,
-/// `append_minus`).
+/// `append_minus`); "Auto" on the last page.
 pub fn replay_range_caption(
     pages: &MenuPages,
     text: &crate::screens::text_buffers_store::TextBuffers,
+    strings: &crate::strings::owner::Strings,
 ) -> Result<(), BadInput> {
     // The logic is in `rc2k_core::screens::best_scores::range_caption`.
-    let mut bytes = rc2k_core::screens::best_scores::range_caption(pages.read().replay_page);
+    let mut bytes = rc2k_core::screens::best_scores::range_caption(
+        pages.read().replay_page,
+        &crate::strings::append_string_by_id::own_text(
+            strings,
+            rc2k_core::strings::own::id::AUTO_PAGE,
+        ),
+    );
     bytes.push(0);
     text.caption.write_at(0, &bytes, "the caption")
 }

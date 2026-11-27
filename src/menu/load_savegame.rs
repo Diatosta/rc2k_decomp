@@ -15,8 +15,8 @@
 //! A file that is not a saved game (a corrupt one, a short one) is not a reason to end the
 //! game: the player is told (`error_dialog`) and is back at the menu.
 //!
-//! Refuses, before anything is done: a slot past 99, a missing player or a car without its name
-//! pointer; later, what its callees refuse.
+//! Refuses, before anything is done: a slot past the list (the 100 and the Auto page's ten), a
+//! missing player or a car without its name pointer; later, what its callees refuse.
 
 use crate::errors::{BadInput, Refused};
 use crate::menu::go_back;
@@ -25,7 +25,7 @@ use crate::menu::pages_store::MenuPages;
 use crate::owners::Owners;
 use crate::saves::gather_savegame::{CAR_LEN, RECORDS_LEN, cars, head};
 use crate::saves::read_savegame_slot::read_savegame_slot_in;
-use crate::saves::write_savegame_slot::SLOTS;
+use crate::saves::write_savegame_slot::LISTED;
 use rc2k_core::menu::modes::EventMode;
 use rc2k_core::saves::savegame::{CORRUPT, Resume, resume};
 
@@ -51,7 +51,7 @@ fn load_and_run(o: Owners<'static>) -> Result<(), Refused> {
     let data = o.data;
     let (menus, saves) = (o.menus, o.saves);
     let slot = highlighted_slot(&menus.tables.pages, &menus.screens.loop_flags);
-    if slot >= SLOTS {
+    if slot >= LISTED {
         return Err(BadInput("slot past the name list").into());
     }
     cars(&data.slots)?;
@@ -159,7 +159,7 @@ fn damaged(menus: &crate::menu::owner::Menus, slot: u32, why: &str) -> Result<()
     ));
     crate::error_dialog::notice(&crate::error_dialog::text_with(
         rc2k_core::strings::own::id::DAMAGED_SAVEGAME,
-        &(slot + 1).to_string(),
+        &rc2k_core::saves::auto_slots::label(rc2k_core::saves::auto_slots::Kind::Savegame, slot),
     ));
     go_back::go_back(menus);
     Ok(())

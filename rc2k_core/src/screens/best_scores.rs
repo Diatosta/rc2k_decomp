@@ -237,8 +237,12 @@ where
     Ok(())
 }
 
-/// The replays' range caption: n-m, n the page x 20, m n + 19.
-pub fn range_caption(page: u32) -> Vec<u8> {
+/// The replays' range caption: n-m, n the page x 20, m n + 19; the Auto page's is
+/// `auto_caption` (the word in the game's language).
+pub fn range_caption(page: u32, auto_caption: &[u8]) -> Vec<u8> {
+    if page == crate::saves::auto_slots::REPLAY_PAGE {
+        return auto_caption.to_vec();
+    }
     let n = page.wrapping_mul(0x14);
     let mut text = decimal(n, Pad::None);
     text.push(b'-');
@@ -353,6 +357,7 @@ mod tests {
             "time Time 0\"01.00 630 241"
                 .replace("0\"01.00", &String::from_utf8_lossy(&time(100, false)))
         );
-        assert_eq!(range_caption(2), b"40-59");
+        assert_eq!(range_caption(2, b"Auto"), b"40-59");
+        assert_eq!(range_caption(5, b"Auto"), b"Auto");
     }
 }

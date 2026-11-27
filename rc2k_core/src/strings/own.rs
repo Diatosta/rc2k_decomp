@@ -118,6 +118,11 @@ pub mod id {
     pub const DRAW_FARTHEST: u32 = FIRST + 0x1C3;
     /// The advanced page's row for the controls a loaded saved game brings.
     pub const SAVE_CONTROLS: u32 = FIRST + 0xBB;
+    /// The advanced page's rows for saving replays and progress on their own, and the lists'
+    /// last page's name.
+    pub const AUTO_SAVE_REPLAYS: u32 = FIRST + 0x1D0;
+    pub const AUTO_SAVE_PROGRESS: u32 = FIRST + 0x1D1;
+    pub const AUTO_PAGE: u32 = FIRST + 0x1D2;
     /// The advanced page's row for saving after every stage.
     pub const SAVE_EVERY_STAGE: u32 = FIRST + 0x1B9;
     /// The advanced page's button to its second part, and the second part's to the first.
@@ -355,6 +360,9 @@ pub const KEYS: &[(&str, u32)] = &[
     ("graphics.draw_farthest", id::DRAW_FARTHEST),
     ("advanced.saved_game_controls", id::SAVE_CONTROLS),
     ("advanced.save_every_stage", id::SAVE_EVERY_STAGE),
+    ("advanced.auto_save_replays", id::AUTO_SAVE_REPLAYS),
+    ("advanced.auto_save_progress", id::AUTO_SAVE_PROGRESS),
+    ("saves.auto_page", id::AUTO_PAGE),
     ("advanced.more", id::ADVANCED_MORE),
     ("advanced.first", id::ADVANCED_FIRST),
     ("split_screen.three", id::SPLIT_THREE),

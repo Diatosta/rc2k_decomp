@@ -254,6 +254,7 @@ pub fn single_rally_race(
     kind: u32,
 ) -> Result<(), Refused> {
     guarded(o, start, kind, &mut |call| step(o, call))?;
+    crate::saves::auto_save::save_replay(o)?;
     crate::menu::launch::race_over(o);
     Ok(())
 }

@@ -87,7 +87,7 @@ each key in this table was not tried one by one for this page.
 | `nomusic` | 1 turns the music off. |
 | `noprecipitation` | 1 turns rain and snow off. |
 | `allsecretcars`, `secretcar` | 1 makes every car available (two names for one switch). |
-| `sensiblesaving` | 1 offers saving after every stage of a championship, not only before a service. Shown on the advanced page as "saving after every stage" (on = 1), which writes it here; it counts from the next stage's end. |
+| `sensiblesaving` | 1 offers saving after every stage of a championship, not only before a service. Shown on the advanced page as "saving after every stage" (on = 1), which writes it here; it counts from the next stage's end. The advanced page's "auto-saving progress" follows it: it saves only where the game offers a save (before a service, at a section's end, and after every stage with this switch on). |
 | `noautoneutral`, `nonlinearsteering` | Driving aids: the automatic neutral, and steering that is finer near the centre. |
 | `nojoy`, `noforcefeedback`, `joyffgain`, `joylowerdz`, `joyupperdz`, `mergejoy`, `joymode`, `joycode`, `alt2axcode` | Controllers: off altogether, force feedback off and its strength, the sticks' dead zones, one player on two devices, axis layouts. |
 | `nonetwork`, `inetport` | Network play off, and its port. |

@@ -3,7 +3,7 @@
 //!   zones (`end_zone_pct`, `centre_dead_zone_pct`), step the `strength` (by ten, 0 .. 100), turn
 //!   the `controller_mode`'s bit 0;
 //! - the best scores' page (`pages.scores_page`, 0 .. 10) and the replays' range
-//!   (`pages.replay_page`, 0 .. 4) one more or less, wrapping, then the replays' caption;
+//!   (`pages.replay_page`, 0 .. 5) one more or less, wrapping, then the replays' caption;
 //! - `menu::player_N_car_specs`: `menu::show_car_specs` for player N (0 .. 3);
 //! - `menu::toggle_caption_choice`: the caption choice's bit 0 turned over and its string
 //!   (0x4FC + it) into the caption;
@@ -86,20 +86,22 @@ pub(super) fn previous_replay_range(
     menus: &Menus,
     tables: &Tables,
     text: &crate::screens::text_buffers_store::TextBuffers,
+    strings: &crate::strings::owner::Strings,
 ) -> Result<(), BadInput> {
     let value = steps::replay_range(tables.pages.read().replay_page, false);
     tables.pages.write().replay_page = value;
-    crate::screens::best_scores::replay_range_caption(&menus.tables.pages, text)
+    crate::screens::best_scores::replay_range_caption(&menus.tables.pages, text, strings)
 }
 
 pub(super) fn next_replay_range(
     menus: &Menus,
     tables: &Tables,
     text: &crate::screens::text_buffers_store::TextBuffers,
+    strings: &crate::strings::owner::Strings,
 ) -> Result<(), BadInput> {
     let value = steps::replay_range(tables.pages.read().replay_page, true);
     tables.pages.write().replay_page = value;
-    crate::screens::best_scores::replay_range_caption(&menus.tables.pages, text)
+    crate::screens::best_scores::replay_range_caption(&menus.tables.pages, text, strings)
 }
 
 /// `menu::toggle_caption_choice`: the choice flipped and its caption written.

@@ -13,9 +13,10 @@ All numbers are little-endian. "u32" is an unsigned 32-bit number, "i32" a signe
 | File | What it is |
 | --- | --- |
 | `savedata/savegame/svgameNN` | A saved game, `NN` = slot `00` .. `99`. |
+| `savedata/savegame/autoN` | An auto-saved game (the advanced page's "auto-saving progress"), `N` = `0` .. `9`: the same format and version as a slot's, written after each stage of a championship where the review screen offers saving. The next goes to the file after the newest (an empty one first), so the oldest is replaced. The load and save lists show them as their last page, "Auto", newest first, by the time stamp in each head (to the minute; files of one minute are told apart by the order they are written in). |
 
 The files have no extension. Each is exactly `0x8000` (32768) bytes. At start-up the game reads
-all hundred slots to list their names.
+all hundred slots and the ten auto files to list their names.
 
 ## Overall layout
 

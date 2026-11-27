@@ -9,7 +9,7 @@
 //! new index; then "RCIB" and the count (16 bytes) and the new index (0x3840 bytes). Both closed;
 //! the undo emptied again.
 //!
-//! Takes the slot (`race::replay_path`'s number).
+//! Takes the slot (`race::replay_path`'s number) and the name the file carries.
 //!
 //! Saving into slot 222 would make the file it reads from anew.
 
@@ -23,7 +23,8 @@ use crate::system::owner::System;
 
 /// Whether it was saved. `slot` the slot to save into.
 pub fn save_viewed_replay(race: &Race, system: &System, slot: u32) -> Result<bool, Refused> {
-    let done = save(race, system, slot)?;
+    let name = listed_name(race, slot)?;
+    let done = save(race, system, slot, &name)?;
     race.viewer_buffers_mut().undo_blocks = 0;
     // The replays list tags the slot by what it holds now.
     if done && (slot as usize) < crate::race::replay::SLOTS {
@@ -35,6 +36,34 @@ pub fn save_viewed_replay(race: &Race, system: &System, slot: u32) -> Result<boo
         race.shared.replays().kinds.set(slot as usize, kind);
     }
     Ok(done)
+}
+
+/// The viewed replay saved as auto replay `file`, carrying `name`. The lists are not touched:
+/// `saves::auto_save` reads the auto files again.
+pub fn save_viewed_replay_auto(
+    race: &Race,
+    system: &System,
+    file: usize,
+    name: &[u8],
+) -> Result<bool, Refused> {
+    let done = save(
+        race,
+        system,
+        rc2k_core::race::viewer::AUTO_FROM + file as u32,
+        name,
+    )?;
+    race.viewer_buffers_mut().undo_blocks = 0;
+    Ok(done)
+}
+
+/// The name the replays' list holds for `slot`.
+fn listed_name(race: &Race, slot: u32) -> Result<Vec<u8>, Refused> {
+    use rc2k_core::race::viewer_flow::{NAME_LEN, name_offset};
+    Ok(race.shared.replays().names.read_at(
+        name_offset(slot) as usize,
+        NAME_LEN,
+        "a replay's name",
+    )?)
 }
 
 /// The viewed replay, as it is now (edits and all), written to the file at `path` in the format
@@ -52,7 +81,7 @@ pub fn save_to_file(race: &Race, system: &System, path: &[u8]) -> Result<bool, R
         };
         (buffers.undo_places, buffers.undo_blocks, format)
     };
-    let saved = save_file(race, system, 0, path, format);
+    let saved = listed_name(race, 0).and_then(|name| save_file(race, system, &name, path, format));
     let mut buffers = race.viewer_buffers_mut();
     buffers.undo_places = places;
     buffers.undo_blocks = undo_blocks;
@@ -73,12 +102,12 @@ enum Format {
 /// slot's file of its kind (`race::replay_path`); the other kind of file the slot may have is
 /// taken away, so that the slot holds what was saved. A replay of the old format is saved
 /// as it was.
-fn save(race: &Race, system: &System, slot: u32) -> Result<bool, Refused> {
+fn save(race: &Race, system: &System, slot: u32, name: &[u8]) -> Result<bool, Refused> {
     use crate::race::replay_path::{own_format, remove};
     let path = replay_path(race, slot)?.path;
     if !race.viewer_buffers().v2 {
         let extra_tape = race.viewer_buffers().extra_tape;
-        let saved = save_file(race, system, slot, &path, Format::Old { extra_tape })?;
+        let saved = save_file(race, system, name, &path, Format::Old { extra_tape })?;
         if saved {
             remove(&own_format(&path));
         }
@@ -91,31 +120,31 @@ fn save(race: &Race, system: &System, slot: u32) -> Result<bool, Refused> {
         .ext
         .as_ref()
         .is_some_and(rc2k_core::race::replay_v2::Extension::old_format_holds);
-    if !save_file(race, system, slot, &own_format(&path), Format::Own)? {
+    if !save_file(race, system, name, &own_format(&path), Format::Own)? {
         return Ok(false);
     }
     if holds {
-        save_file(race, system, slot, &path, Format::Old { extra_tape: false })?;
+        save_file(race, system, name, &path, Format::Old { extra_tape: false })?;
     } else {
         remove(&path);
     }
     Ok(true)
 }
 
-/// Whether it was saved, to the file at `path` in `format`.
+/// Whether it was saved, to the file at `path` in `format`, carrying `name` (the slot's name).
 fn save_file(
     race: &Race,
     system: &System,
-    slot: u32,
+    name: &[u8],
     path: &[u8],
     format: Format,
 ) -> Result<bool, Refused> {
     let replay = &race.replay;
     let shared = &race.shared;
-    // Logic in `rc2k_core::race::viewer_flow::{has_blocks, name_offset, next_offset}`.
+    // Logic in `rc2k_core::race::viewer_flow::{has_blocks, next_offset}`.
     use rc2k_core::race::replay_v2::{DATE_AT, EXT_LEN_AT, MAGIC, NAME_AT, VERSION};
     use rc2k_core::race::viewer_flow::{
-        CAMERA_DWORDS, HEADER_LEN, INDEX_HEAD_LEN, NAME_LEN, has_blocks, name_offset, next_offset,
+        CAMERA_DWORDS, HEADER_LEN, INDEX_HEAD_LEN, has_blocks, next_offset,
     };
     if !has_blocks(shared.replay_file().index.block_count) {
         return Ok(false);
@@ -144,12 +173,7 @@ fn save_file(
         DATE_AT,
         crate::clock::packed_local_time::packed_local_time(),
     );
-    let name =
-        shared
-            .replays()
-            .names
-            .read_at(name_offset(slot) as usize, NAME_LEN, "a replay's name")?;
-    header.write_at(NAME_AT, &name, "a replay's name")?;
+    header.write_at(NAME_AT, name, "a replay's name")?;
     // The last race's file opened to read from, the file to write to.
     let Some(from) = handle::open_by_mode(&last_race(replay), 0)? else {
         return Ok(false);

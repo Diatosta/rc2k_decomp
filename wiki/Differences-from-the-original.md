@@ -22,6 +22,9 @@ the switches of the command line are on [Running and options](Running-and-option
   wheels, an H shifter and rumble: [Controllers and input](#controllers-and-input).
 - **Plain stereo is the one way sound is placed**: the 3D sound and EAX options of the advanced audio page, their reverb rooms and the output's 3D placing are gone; an options file that names them loads as the same sound mode in plain stereo: [Sound](#sound).
 - **An on-screen keyboard** for typing with a pad: [Controllers and input](#controllers-and-input).
+- **Auto-saving**: two switches on the advanced page, off at first, write each finished stage's replay and a
+  championship's saved game on their own into auto files (twenty replays, ten saved games), shown as an "Auto" page of the
+  replay and saved-game lists: [Replays](#replays), [Saves and files](#saves-and-files).
 - **Lobby passwords, ping, un-ready and `/kick`** to put a player out: [Network play](#network-play).
 - **Computer drivers (bots) in network races**, switched by the host in the lobby: [Network play](#network-play).
 - **A player who leaves a network race** has their car taken out of it, with a message to the others, and **the other cars on the map disc**: [Network play](#network-play).
@@ -177,7 +180,8 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
   question", and the switches that lived in `var/ral.cfg` shown as the feature they control:
   frame counter, films, screenshots, non-linear steering, automatic neutral,
   "saving after every stage" (`sensiblesaving`: every
-  stage's review screen offers saving, not only the one before a service), and, on a second part of the page reached by its "more" button ("first page" comes back), "controls from saved games" (whether a loaded championship brings its own
+  stage's review screen offers saving, not only the one before a service), "auto-saving replays" and "auto-saving
+  progress" ([Replays](#replays), [Saves and files](#saves-and-files)), and, on a second part of the page reached by its "more" button ("first page" comes back), "controls from saved games" (whether a loaded championship brings its own
   keys, controller set-up and gearing, or keeps the players' current ones) (some take effect at the next race or start, and the row says so). "Apply"
   writes them ([Running and options](Running-and-options), [Settings files](Settings-files)).
 - **Delete all saved data** (the last row on the advanced page's second part): for starting
@@ -285,6 +289,15 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
 
 ## Replays
 
+- **Auto-saving replays.** The advanced page's "auto-saving replays" switch (off at first; `auto_save_replays`
+  in `rc2k.toml`) saves the replay of each stage the player's car finished, in any mode that records one, as the
+  replay menu's save would (the same files and formats: the own format, and the 1999 one beside it where it can hold
+  the race), into one of twenty files `savedata/replay/auto0` .. `auto19`. Once all twenty are in use the oldest is
+  replaced. The replay load and save lists have a sixth page, "Auto", that shows the twenty newest, newest first,
+  named by the car, the stage and the time of day ("206 WRC Hafren 14:07", with "S3" after the stage's name in a
+  championship, for the stage's number in its rally). The page can be loaded from and watched; a row chosen on
+  the saving screen is refused with the menu's refusal sound. With the switch off nothing changes: the files and the
+  hundred slots are never touched.
 - **A saved replay shows the race's places at the checkpoints.** The original placed a replay's
   checkpoint times against whatever rivals the game held when the replay was watched, so a replay opened
   later showed other places than the race (46th for a 1st, or none in a time trial). A replay of the own
@@ -413,6 +426,12 @@ or IPX connection), and Steam when Valve's library is beside the program (it is 
 
 ## Saves and files
 
+- **Auto-saving progress.** The advanced page's "auto-saving progress" switch (off at first; `auto_save_progress`
+  in `rc2k.toml`) saves a championship's game on its own where the game offers a save (so never where a saved game could not be made by hand): at a stage's review when the "saving after every stage" switch is on or a service comes next, and at the end of a section, into one of ten files `savedata/savegame/auto0` ..
+  `auto9`, in the saved game's own format. Once all ten are in use the oldest is replaced. The load and save lists of
+  saved games have an eleventh page, "Auto", with the ten newest, newest first, named by the car, the stage, its
+  number in the rally and the time of day; it can be loaded from, but not saved into (the refusal sound). The
+  hundred slots and their files are never touched ([Saved games](Saved-games)).
 - Every file the original wrote keeps its format: replays, saved games, car set-ups, best times,
   `var/ral.cfg`. The menus' changes to `var/ral.cfg` are written whole or not at all (a name beside it, then put in its place), so that a crash or a full disk cannot leave a cut file.
 - **Save code**: the options menu's "save code" page shows the player's saved games, car set-ups and best

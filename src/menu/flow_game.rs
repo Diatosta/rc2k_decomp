@@ -454,6 +454,7 @@ impl flow::Game for Game<'_> {
             )?,
             C::BestTimesLoop => self.screen(ScreenId::BestTimes)?,
             C::InspectionPass => m::inspection_pass::inspection_pass(menus, entry)?,
+            C::AutoSaveProgress => crate::saves::auto_save::save_progress(self.owners)?,
             C::ChampionshipServiceReview => {
                 self.screen(ScreenId::ChampionshipServiceReview)?;
             }

@@ -12,6 +12,7 @@
 use crate::errors::{BadInput, Refused};
 use crate::menu::name_lists::NAME_LEN;
 use crate::owners::Owners;
+use crate::saves::empty_names::number_empty_names;
 use crate::strings::append_string_by_id::push_string;
 use crate::strings::copy_printable::printable_from;
 
@@ -50,6 +51,9 @@ pub enum Call {
     RandomBelow(u32),
     ReadSavegameSlot(u32),
     ReadReplaySlot(u32),
+    /// The ten auto-saved games' and replays' heads, for the Auto pages.
+    ReadAutoSavegames,
+    ReadAutoReplays,
     ReadSetupSlot(u32),
 }
 
@@ -70,26 +74,6 @@ fn default_name(
     let name = rc2k_core::system::game_data::default_name(&string, after, room)
         .ok_or(BadInput("a default name longer than its place"))?;
     to.write_bytes_at(at, &name, "a default name")?;
-    Ok(())
-}
-
-/// A list of 100 names: every empty one becomes the string and the slot's number.
-fn number_empty_names(
-    o: Owners<'static>,
-    names: &impl crate::memory::session::ByteBuffer,
-    id: u32,
-) -> Result<(), BadInput> {
-    for slot in 0..SLOTS {
-        let name = slot as usize * NAME_LEN;
-        if names.get_byte(name) == 0 {
-            let mut string = Vec::new();
-            push_string(o.string_owners(), &mut string, id)?;
-            let bytes = rc2k_core::system::game_data::slot_name(&string, slot, NAME_LEN)
-                .ok_or(BadInput("a default name longer than its place"))?;
-            // The name bytes at their slot in the names buffer.
-            names.write_bytes_at(name, &bytes, "a default slot name")?;
-        }
-    }
     Ok(())
 }
 
@@ -190,15 +174,17 @@ pub fn load_game_data(o: Owners<'static>, outside: Outside) -> Result<(), Refuse
     for slot in 0..SLOTS {
         outside(Call::ReadSavegameSlot(slot))?;
     }
-    number_empty_names(o, &o.saves.save_games.names, SAVEGAME_NAME_ID)?;
+    number_empty_names(o, &o.saves.save_games.names, SAVEGAME_NAME_ID, 0..SLOTS)?;
+    outside(Call::ReadAutoSavegames)?;
     for slot in 0..SLOTS {
         outside(Call::ReadReplaySlot(slot))?;
     }
-    number_empty_names(o, &race.shared.replays().names, REPLAY_NAME_ID)?;
+    number_empty_names(o, &race.shared.replays().names, REPLAY_NAME_ID, 0..SLOTS)?;
+    outside(Call::ReadAutoReplays)?;
     for slot in 0..SLOTS {
         outside(Call::ReadSetupSlot(slot))?;
     }
-    number_empty_names(o, &o.data.service.set_ups.names, SETUP_NAME_ID)?;
+    number_empty_names(o, &o.data.service.set_ups.names, SETUP_NAME_ID, 0..SLOTS)?;
     Ok(())
 }
 
@@ -260,6 +246,8 @@ fn in_game(o: Owners<'static>, call: Call) -> Result<u32, Refused> {
         Call::ReadReplaySlot(slot) => {
             crate::saves::read_replay_slot::read_replay_slot(slot, race)?;
         }
+        Call::ReadAutoSavegames => crate::saves::auto_save::refresh_savegames(o)?,
+        Call::ReadAutoReplays => crate::saves::auto_save::refresh_replays(o)?,
         Call::ReadSetupSlot(slot) => {
             crate::service::read_setup_slot::read_setup_slot(&o.data.service, slot)?;
         }

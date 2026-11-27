@@ -14,6 +14,8 @@ pub const LAST_RACE: u32 = 0xDE;
 pub const GIVEN_FILE: u32 = 0xDD;
 /// The slots from which the game's own replays are numbered.
 pub(crate) const OWN_FROM: u32 = 100;
+/// The slots of the auto-saved replays: from here, one for each file.
+pub const AUTO_FROM: u32 = 0x200;
 
 /// A replay's file by its slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,6 +28,8 @@ pub enum ReplayFile {
     Own(u32),
     /// A file named when the program was started.
     Given,
+    /// `savedata\replay\autoN`, the auto-saved replay `N`, numbered from `AUTO_FROM`.
+    Auto(usize),
 }
 
 impl ReplayFile {
@@ -36,6 +40,12 @@ impl ReplayFile {
             Self::Given
         } else if slot < OWN_FROM {
             Self::Saved(slot)
+        } else if let Some(file) = slot
+            .checked_sub(AUTO_FROM)
+            .map(|file| file as usize)
+            .filter(|&file| file < crate::saves::auto_slots::Kind::Replay.count())
+        {
+            Self::Auto(file)
         } else {
             Self::Own(slot - OWN_FROM)
         }
@@ -655,6 +665,12 @@ mod tests {
         assert_eq!(ReplayFile::of(0xDE), ReplayFile::LastRace);
         assert_eq!(ReplayFile::of(99), ReplayFile::Saved(99));
         assert_eq!(ReplayFile::of(105), ReplayFile::Own(5));
+        assert_eq!(ReplayFile::of(AUTO_FROM), ReplayFile::Auto(0));
+        assert_eq!(ReplayFile::of(AUTO_FROM + 19), ReplayFile::Auto(19));
+        assert_eq!(
+            ReplayFile::of(AUTO_FROM + 20),
+            ReplayFile::Own(AUTO_FROM + 20 - 100)
+        );
         assert_eq!(ReplayFile::of(GIVEN_FILE), ReplayFile::Given);
         assert_eq!(step(false, 0, 0, 9, 9), Step::Closed);
         assert_eq!(step(true, 9, 0, 9, 9), Step::AtLast { last: true });

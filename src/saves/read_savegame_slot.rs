@@ -1,14 +1,14 @@
-//! Reads a saved game, `savedata\savegame\svgameNN`, into the saved games' buffer and copies
-//! its name into the saved game list.
+//! Reads a saved game, `savedata\savegame\svgameNN`, into the saved games' buffer and copies its
+//! name into the saved game list.
 //!
-//! `slot` is 0 .. 99. It reads up to 0x8000 bytes. The file is accepted if the read did not
-//! fail, it has all 0x8000 bytes, the first dword is "R5SG" and the dword at +8 is 0x51122; the
-//! 0x20 bytes at +0x10 then go to the saved games' names (`names[slot * 0x20]`). A file that is
-//! there and fails any of these is damaged: the player is told (`saves::damaged_file`) and the
-//! slot stays empty. A slot with no file is empty without a word. It only fills the buffer: putting the
-//! state back into the game is done by its callers `screens::draw_savegame_preview` and
-//! `menu::load_savegame`. Called for all 100 slots at start-up (`system::load_game_data`).
-//! Refuses a slot past 99.
+//! `slot` is 0 .. 99, or 100 .. 109 for a row of the Auto page (the file that row shows). It reads
+//! up to 0x8000 bytes. The file is accepted if the read did not fail, it has all 0x8000 bytes, the
+//! first dword is "R5SG" and the dword at +8 is 0x51122; the 0x20 bytes at +0x10 then go to the
+//! saved games' names (`names[slot * 0x20]`). A file that is there and fails any of these is
+//! damaged: the player is told (`saves::damaged_file`) and the slot stays empty. A slot with no
+//! file is empty without a word. It only fills the buffer: putting the state back into the game is
+//! done by its callers `screens::draw_savegame_preview` and `menu::load_savegame`. Called for all
+//! 100 slots at start-up (`system::load_game_data`). Refuses a slot past the list.
 
 use crate::errors::{BadInput, Refused};
 use crate::files::numbered_path::numbered_path_bytes;
@@ -16,21 +16,37 @@ use crate::files::read_file::{ReadResult, read_file_into};
 use crate::saves::damaged_file;
 use crate::saves::owner::SLOT_NAME_LEN;
 use crate::saves::owner::Saves;
-use crate::saves::write_savegame_slot::{FILE_LEN, SLOTS};
+use crate::saves::write_savegame_slot::{FILE_LEN, LISTED};
+use rc2k_core::saves::auto_slots;
 use rc2k_core::saves::kept::{self, KeptRead};
 use rc2k_core::strings::own::id::DAMAGED_SAVEGAME;
 
 /// What the slot's file came to: its name is in the list when it was taken.
 pub fn read_savegame_slot_in(saves: &Saves, slot: u32) -> Result<KeptRead, Refused> {
-    if slot >= SLOTS {
-        return Err(BadInput("slot past the name list").into());
-    }
-    let template = saves.files.savegame_template.read();
-    let path = numbered_path_bytes(&template[..template.len() - 1], slot)?;
+    let path = path_of(saves, slot)?;
     let mut bytes = saves.save_games.file.read();
     let read = read_file_into(&path[..], &mut bytes[..FILE_LEN], 0)?;
     saves.save_games.file.write(&bytes);
     take_slot(saves, slot, read)
+}
+
+/// The path of the file a listed slot stands for: the slot's own, or the one the Auto page's row
+/// shows.
+pub fn path_of(saves: &Saves, slot: u32) -> Result<Vec<u8>, Refused> {
+    if slot >= LISTED {
+        return Err(BadInput("slot past the name list").into());
+    }
+    if let Some(row) = auto_slots::Kind::Savegame.row_of(slot) {
+        let file = saves
+            .save_games
+            .auto_rows
+            .get()
+            .file(row)
+            .ok_or(BadInput("a row past the auto files"))?;
+        return Ok(auto_slots::Kind::Savegame.path(file));
+    }
+    let template = saves.files.savegame_template.read();
+    numbered_path_bytes(&template[..template.len() - 1], slot)
 }
 
 /// The buffer's file, just read (`read` says how), judged: its name goes to the list when it is
@@ -52,7 +68,11 @@ fn take_slot(saves: &Saves, slot: u32, read: ReadResult) -> Result<KeptRead, Ref
         }
         kept::SlotFile::Absent => Ok(KeptRead::Absent),
         kept::SlotFile::Damaged(why) => {
-            damaged_file::tell(DAMAGED_SAVEGAME, &(slot + 1).to_string(), why);
+            damaged_file::tell(
+                DAMAGED_SAVEGAME,
+                &auto_slots::label(auto_slots::Kind::Savegame, slot),
+                why,
+            );
             Ok(KeptRead::Damaged)
         }
     }
