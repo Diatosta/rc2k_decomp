@@ -448,6 +448,16 @@ fn show_progress<T>(worker: &std::thread::JoinHandle<T>, state: &std::sync::Mute
     sdl::destroy(window, renderer);
 }
 
+/// The width of one letter of the pages' font, in the pages' units.
+#[cfg(not(target_os = "ios"))]
+const LETTER: i32 = 8;
+/// The width the page's message is wrapped to: the page less its margins.
+#[cfg(not(target_os = "ios"))]
+const MESSAGE_WIDTH: i32 = 400;
+/// The lines of the message the page has room for above its quit line.
+#[cfg(not(target_os = "ios"))]
+const MESSAGE_LINES: usize = 4;
+
 /// The pages' scale: 480 by 270 units, as large as the window allows (2 pixels a unit on the
 /// 960 x 540 window of a desktop).
 fn page_scale(window: crate::platform::ffi::sdl::Window) -> f32 {
@@ -527,12 +537,14 @@ fn page(message: &str) -> Option<String> {
             renderer.fill([60, 80, 140], rect);
             renderer.text(white, rect[0] + 12.0, rect[1] + 11.0, label);
         }
-        renderer.text(
-            [255, 190, 120],
-            40.0,
-            200.0,
-            &shown.chars().take(52).collect::<String>(),
-        );
+        // The message in full, wrapped to the page's width (the debug font's letters are
+        // `LETTER` units wide), above the quit line.
+        let lines = rc2k_core::fatal::wrap_lines(&shown, MESSAGE_WIDTH, &|s| {
+            s.chars().count() as i32 * LETTER
+        });
+        for (row, line) in lines.iter().take(MESSAGE_LINES).enumerate() {
+            renderer.text([255, 190, 120], 40.0, 196.0 + 12.0 * row as f32, line);
+        }
         renderer.text(white, 40.0, 250.0, "Esc: quit");
         renderer.present();
         std::thread::sleep(std::time::Duration::from_millis(16));
