@@ -233,3 +233,15 @@ fn defines_go_after_the_version_line() {
     );
     assert_eq!(with_defines("no line end", "#define A\n"), "no line end");
 }
+
+#[test]
+fn the_precompiled_shaders_names_are_the_gl_shaders() {
+    // `scene.frag` includes the file; its compiled forms are made by tools/compile_shaders.sh.
+    let file = include_str!("../shaders/pixel_names.glsl");
+    let defines: String = file
+        .lines()
+        .filter(|line| !line.starts_with("//"))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    assert_eq!(defines, pixel_constants());
+}

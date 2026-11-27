@@ -77,7 +77,7 @@ pub struct PixelValues {
 }
 
 impl PixelValues {
-    /// The mixing as the GL shader's uniform holds it: one of the `MIXING_*` codes, whichever
+    /// The mixing as both pixel shaders' uniforms hold it: one of the `MIXING_*` codes, whichever
     /// state numbers stand for it.
     pub fn shader_mixing(&self) -> i32 {
         i32::from(Mixing::of(self.mixing as u32).code())
@@ -94,7 +94,7 @@ impl PixelValues {
             alpha.to_bits(),
             self.alpha_reference.to_bits(),
             self.alpha_function as u32,
-            self.mixing as u32,
+            self.shader_mixing() as u32,
             self.flags as u32,
         ]
     }

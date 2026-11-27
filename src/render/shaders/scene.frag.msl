@@ -20,7 +20,7 @@ struct main0_out
 struct main0_in
 {
     float4 m_88 [[user(locn0), center_no_perspective]];
-    float m_215 [[user(locn1), center_no_perspective]];
+    float m_207 [[user(locn1), center_no_perspective]];
     float2 m_125 [[user(locn2)]];
 };
 
@@ -34,154 +34,144 @@ fragment main0_out main0(main0_in in [[stage_in]], constant _20& _22 [[buffer(0)
             out.m_96 = in.m_88;
             break;
         }
-        float4 _348;
+        float4 _340;
         if ((_22._m4 & 1) != 0)
         {
-            float4 _345;
+            float4 _337;
             if ((_22._m4 & 1024) != 0)
             {
-                _345 = float4(0.5);
+                _337 = float4(0.5);
             }
             else
             {
-                _345 = _117.sample(_117Smplr, select(in.m_125, float2(0.5), bool2((_22._m4 & 2048) != 0)));
+                _337 = _117.sample(_117Smplr, select(in.m_125, float2(0.5), bool2((_22._m4 & 2048) != 0)));
             }
-            bool _134 = _22._m3 == 1;
-            bool _142;
-            if (!_134)
+            float4 _341;
+            if (_22._m3 == 1)
             {
-                _142 = _22._m3 == 7;
-            }
-            else
-            {
-                _142 = _134;
-            }
-            float4 _349;
-            if (_142)
-            {
-                _349 = _345;
+                _341 = _337;
             }
             else
             {
-                float4 _350;
+                float4 _342;
                 if (_22._m3 == 4)
                 {
-                    _350 = _345 * in.m_88;
+                    _342 = _337 * in.m_88;
                 }
                 else
                 {
-                    float _346;
+                    float _338;
                     if ((_22._m4 & 2) != 0)
                     {
-                        _346 = _345.w;
+                        _338 = _337.w;
                     }
                     else
                     {
-                        _346 = in.m_88.w;
+                        _338 = in.m_88.w;
                     }
-                    _350 = float4(_345.xyz * in.m_88.xyz, _346);
+                    _342 = float4(_337.xyz * in.m_88.xyz, _338);
                 }
-                _349 = _350;
+                _341 = _342;
             }
-            _348 = _349;
+            _340 = _341;
         }
         else
         {
-            _348 = in.m_88;
+            _340 = in.m_88;
         }
-        bool _184 = _22._m2 != 0;
+        bool _176 = _22._m2 != 0;
+        bool _182;
+        if (_176)
+        {
+            _182 = (_22._m4 & 512) == 0;
+        }
+        else
+        {
+            _182 = _176;
+        }
         bool _190;
-        if (_184)
+        if (_182)
         {
-            _190 = (_22._m4 & 512) == 0;
-        }
-        else
-        {
-            _190 = _184;
-        }
-        bool _198;
-        if (_190)
-        {
-            bool _353;
+            bool _345;
             switch (_22._m2)
             {
                 case 1:
                 {
-                    _353 = false;
+                    _345 = false;
                     break;
                 }
                 case 2:
                 {
-                    _353 = _348.w < _22._m1;
+                    _345 = _340.w < _22._m1;
                     break;
                 }
                 case 3:
                 {
-                    _353 = _348.w == _22._m1;
+                    _345 = _340.w == _22._m1;
                     break;
                 }
                 case 4:
                 {
-                    _353 = _348.w <= _22._m1;
+                    _345 = _340.w <= _22._m1;
                     break;
                 }
                 case 5:
                 {
-                    _353 = _348.w > _22._m1;
+                    _345 = _340.w > _22._m1;
                     break;
                 }
                 case 6:
                 {
-                    _353 = _348.w != _22._m1;
+                    _345 = _340.w != _22._m1;
                     break;
                 }
                 case 7:
                 {
-                    _353 = _348.w >= _22._m1;
+                    _345 = _340.w >= _22._m1;
                     break;
                 }
                 default:
                 {
-                    _353 = true;
+                    _345 = true;
                     break;
                 }
             }
-            _198 = !_353;
+            _190 = !_345;
         }
         else
         {
-            _198 = _190;
+            _190 = _182;
         }
-        if (_198)
+        if (_190)
         {
             discard_fragment();
         }
-        bool _205 = (_22._m4 & 4) != 0;
-        bool _211;
-        if (_205)
+        bool _197 = (_22._m4 & 4) != 0;
+        bool _203;
+        if (_197)
         {
-            _211 = (_22._m4 & 256) == 0;
+            _203 = (_22._m4 & 256) == 0;
         }
         else
         {
-            _211 = _205;
+            _203 = _197;
         }
-        float4 _358;
-        if (_211)
+        float4 _350;
+        if (_203)
         {
-            float _219 = fast::clamp(in.m_215, 0.0, 1.0);
-            float3 _231 = (_348.xyz * _219) + (_22._m0.xyz * (1.0 - _219));
-            float4 _340 = _348;
-            _340.x = _231.x;
-            _340.y = _231.y;
-            _340.z = _231.z;
-            _358 = _340;
+            float _211 = fast::clamp(in.m_207, 0.0, 1.0);
+            float3 _223 = (_340.xyz * _211) + (_22._m0.xyz * (1.0 - _211));
+            float4 _332 = _340;
+            _332.x = _223.x;
+            _332.y = _223.y;
+            _332.z = _223.z;
+            _350 = _332;
         }
         else
         {
-            _358 = _348;
+            _350 = _340;
         }
-        out.m_96 = _358;
+        out.m_96 = _350;
         break;
     } while(false);
     return out;
