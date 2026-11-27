@@ -16,19 +16,6 @@ struct GameLoader<'a> {
     system: &'a System,
 }
 
-impl<'a> GameLoader<'a> {
-    /// The record, which `make_buffer` takes as its holder value.
-    fn record_at(&self, sound: u32) -> crate::audio::property_sets::Holder {
-        crate::audio::property_sets::Holder::Record(
-            self.audio
-                .sample_records
-                .record(sound)
-                .expect("a sound inside the records")
-                .number,
-        )
-    }
-}
-
 impl rc2k_core::audio::load::Loader for GameLoader<'_> {
     type Error = Refused;
     fn record(&mut self, sound: u32) -> SampleRecord {
@@ -113,7 +100,6 @@ impl rc2k_core::audio::load::Loader for GameLoader<'_> {
     ) -> Result<(), Refused> {
         use crate::audio::*;
         let state = &self.audio.state;
-        let record = self.record_at(at.sound);
         fill_voice::fill_new_voice(self.audio, voice_at, self.record(at.sound), shared)?;
         let mode = sample_mode::sample_mode_of(
             &self.audio.sample_records,
@@ -122,7 +108,7 @@ impl rc2k_core::audio::load::Loader for GameLoader<'_> {
         )?;
         update_voice(state, voice_at, |v| samples::prepare_sample(state, v, mode))?;
         update_voice(state, voice_at, |v| keep_sample::keep_sample(state, v))?;
-        make_buffer::make_buffer(state, voice_at, record)?;
+        make_buffer::make_buffer(state, voice_at)?;
         fill_buffer::fill_buffer(state, &voice_of(state, voice_at))?;
 
         Ok(())

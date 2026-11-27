@@ -24,7 +24,7 @@ pub fn pick_player(
     Ok(())
 }
 
-/// The audio options (quality, channels, Dolby, EAX, DS3D) into the sound page's work
+/// The audio options (quality, channels, Dolby) into the sound page's work
 /// variables (the options).
 pub fn load_audio_settings(menus: &Menus, audio: &crate::audio::owner::Audio) {
     // The logic is in `rc2k_core::screens::page_values::audio_page`.

@@ -34,22 +34,10 @@ fn names<S: Screen<Font = Font, Work = Work>>(
     Ok(last)
 }
 
-/// The sound page's menu items in the order they are set (true: choosable): 4 and 5 on, then
-/// off those the card lacks (3D sound, EAX).
-pub fn sound_items(has_3d: bool, has_eax: bool) -> Vec<(u32, bool)> {
-    let mut out = vec![(4, true), (5, true)];
-    for (has, item) in [(has_3d, 4), (has_eax, 5)] {
-        if !has {
-            out.push((item, false));
-        }
-    }
-    out
-}
-
-/// The sound page's six names (each a string id), from y 0x10B every 0x1B.
+/// The sound page's four names (each a string id), from y 0x10B every 0x1B.
 pub fn sound<S: Screen<Font = Font, Work = Work>>(
     s: &mut S,
-    ids: [u32; 6],
+    ids: [u32; 4],
 ) -> Result<Drawn, S::Error> {
     names(s, ids.into_iter().zip((0..).map(|n| 0x10B + 0x1B * n)))
 }
@@ -304,7 +292,9 @@ mod tests {
 
     #[test]
     fn pages() {
-        assert_eq!(sound_items(true, false), [(4, true), (5, true), (5, false)]);
+        let mut s = Record::default();
+        sound(&mut s, [1, 2, 3, 4]).unwrap();
+        assert_eq!(s.0[3], "Value s4 0x1d1 0x15c");
         let mut s = Record::default();
         graphics(&mut s, [1, 2, 3, 4, 5, 6, 7, 8], b"640 x 480 (4:3)").unwrap();
         assert_eq!(s.0[1], "Value \"640 x 480 (4:3)\\0\" 0x1d1 0xa6");

@@ -48,15 +48,12 @@ pub(crate) const CHANNELS_CLEARED: u32 = 0x10;
 pub const DEFAULT: u32 = 0xFFFF_FF91;
 /// "The voice's own frequency".
 pub(crate) const OWN_FREQUENCY: u32 = 0xFFFF_FF90;
-/// "As the sample record says", for a place's float.
-pub(crate) const DEFAULT_PLACE: u32 = 0xFF80_0000;
-/// The sound mode's bit: places in 3D.
-pub const MODE_3D: u32 = 0x10_0000;
 
 pub(crate) const DIRTY_VOLUME: u32 = 1;
 pub(crate) const DIRTY_PAN: u32 = 2;
 pub(crate) const DIRTY_FREQUENCY: u32 = 4;
-pub(crate) const DIRTY_PLACE: u32 = 8;
+/// Volume, pan and frequency: what a voice just made, or a mixer voice, has to have set.
+pub(crate) const DIRTY_SETTINGS: u32 = DIRTY_VOLUME | DIRTY_PAN | DIRTY_FREQUENCY;
 pub(crate) const DIRTY_PLAY: u32 = 0x10;
 pub(crate) const DIRTY_RESTART: u32 = 0x20;
 /// `Voice::flags`: the voice's sample is loaded.
@@ -78,12 +75,12 @@ pub struct SampleRecord {
     pub scale: u32,
     /// Names a volume factor, read through the caller's `factor` (0: 0x40).
     pub volume_factor: u32,
-    /// Its voices' 3D minimum distance (an f32).
-    pub min_distance: u32,
+    /// The volume's factor for a sound placed around the listener (an f32; its
+    /// distance-to-volume rule is the sender's).
+    pub placed_volume: u32,
     pub volume: u32,
     pub pan: u32,
     pub frequency: u32,
-    pub place: [u32; 3],
 }
 
 #[repr(C)]
@@ -94,9 +91,6 @@ pub struct Voice {
     /// Its sample record's number.
     pub sound: u32,
     pub buffer: u32,
-    /// The voice's DirectSound 3D buffer interface; 0 without one (`audio::buffer_settings`,
-    /// `set_buffer_min_distance`).
-    pub buffer_3d: u32,
     pub data_key: u32,
     /// The voice whose sample data this one shares.
     pub source: u32,
@@ -121,13 +115,10 @@ pub struct Voice {
     /// The playing or stopping list's link.
     pub next: u32,
     pub volume_factor: u32,
-    /// The 3D buffer's minimum distance (an f32).
-    pub min_distance: u32,
     pub volume: u32,
     pub pan: i32,
     pub pan_sign: i32,
     pub frequency: u32,
-    pub place: [u32; 3],
 }
 
 #[repr(C)]
@@ -152,8 +143,6 @@ pub struct MixerChannel {
     pub padding_after_right: [u32; 5],
 }
 
-const _: () = assert!(std::mem::size_of::<SampleRecord>() == 0x40);
-const _: () = assert!(std::mem::size_of::<Voice>() == 0x70);
 const _: () = assert!(std::mem::size_of::<MixerChannel>() == 0x58);
 
 /// Where voices, channels and records are, by handle: read as copies, a change written back
@@ -396,13 +385,13 @@ fn plan<P: Pool>(pool: &mut P, lists: &Lists, sound: i32, cmd: &Start) -> Result
 
 /// The command's settings into the voice, each change marked dirty; kind 3 a restart; the
 /// play bit.
-fn change<P: Pool>(pool: &mut P, at: u32, cmd: &Start, mode: u32) {
+fn change<P: Pool>(pool: &mut P, at: u32, cmd: &Start) {
     let sound = pool.voice(at).sound;
     let record = pool.record(sound);
-    pool.update_voice(at, |v| change_voice(v, &record, cmd, mode));
+    pool.update_voice(at, |v| change_voice(v, &record, cmd));
 }
 
-fn change_voice(v: &mut Voice, record: &SampleRecord, cmd: &Start, mode: u32) {
+fn change_voice(v: &mut Voice, record: &SampleRecord, cmd: &Start) {
     let mut dirty = v.dirty;
     let volume = cmd.volume.resolve(record.volume).min(0x40);
     if volume != v.volume {
@@ -425,18 +414,6 @@ fn change_voice(v: &mut Voice, record: &SampleRecord, cmd: &Start, mode: u32) {
     if frequency != v.frequency {
         dirty |= DIRTY_FREQUENCY;
         v.frequency = frequency;
-    }
-    if mode & MODE_3D != 0 {
-        for i in 0..3 {
-            let p = match cmd.place {
-                Some(place) if place[i] != DEFAULT_PLACE => place[i],
-                _ => record.place[i],
-            };
-            if p != v.place[i] {
-                dirty |= DIRTY_PLACE;
-                v.place[i] = p;
-            }
-        }
     }
     if v.kind == 3 {
         dirty |= DIRTY_RESTART;
@@ -464,7 +441,6 @@ fn start<P: Pool>(pool: &mut P, lists: &mut Lists, at: u32) {
 pub fn start_voice<P: Pool>(
     pool: &mut P,
     lists: &mut Lists,
-    mode: u32,
     sound: i32,
     cmd: &Start,
 ) -> Result<(), Invalid> {
@@ -496,7 +472,7 @@ pub fn start_voice<P: Pool>(
             pool.update_voice(voice, |v| v.channel = channel);
             lists.channels_used = lists.channels_used.wrapping_add(1);
             start(pool, lists, voice);
-            change(pool, voice, cmd, mode);
+            change(pool, voice, cmd);
         }
         Plan::Steal { voice, victim } => {
             let v = get(pool, lists, victim);
@@ -508,14 +484,14 @@ pub fn start_voice<P: Pool>(
             pool.update_voice(v, |x| x.next = lists.stopping);
             lists.stopping = v;
             start(pool, lists, voice);
-            change(pool, voice, cmd, mode);
+            change(pool, voice, cmd);
         }
-        Plan::Change { voice } => change(pool, voice, cmd, mode),
+        Plan::Change { voice } => change(pool, voice, cmd),
     }
     Ok(())
 }
 
-/// What the turn's update asks of a voice's buffer, or of the 3D sound.
+/// What the turn's update asks of a voice's buffer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
     /// Whether the voice's buffer still plays (the answer).
@@ -523,26 +499,10 @@ pub enum Step {
     Frequency(u32),
     Volume(u32),
     Pan(u32),
-    Place(u32),
     Rewind(u32),
     Play(u32),
     Stop(u32),
-    /// The EAX room set.
-    Room,
-    /// The deferred 3D settings carried out.
-    Commit,
 }
-
-/// The EAX room's variables and the 3D commit flag.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Room {
-    pub asked: u32,
-    pub set: u32,
-    pub commit: u32,
-}
-
-/// The sound mode's bit: with EAX.
-pub const MODE_EAX: u32 = 0x100_0000;
 
 fn stopping_pass<P: Pool, E>(
     pool: &mut P,
@@ -572,8 +532,6 @@ fn stopping_pass<P: Pool, E>(
 fn apply<P: Pool, E>(
     pool: &mut P,
     at: u32,
-    mode: u32,
-    room: &mut Room,
     step: &mut impl FnMut(Step) -> Result<bool, E>,
 ) -> Result<(), E> {
     let x = pool.voice(at);
@@ -586,10 +544,6 @@ fn apply<P: Pool, E>(
         }
         if x.dirty & DIRTY_PAN != 0 {
             step(Step::Pan(at))?;
-        }
-        if mode & MODE_3D != 0 && x.buffer_3d != 0 && x.dirty & DIRTY_PLACE != 0 {
-            step(Step::Place(at))?;
-            room.commit = 1;
         }
         if x.dirty & DIRTY_RESTART != 0 || x.state != 2 {
             step(Step::Rewind(at))?;
@@ -607,16 +561,13 @@ fn apply<P: Pool, E>(
 /// emptied (each voice free, its channel freed); each playing voice's marked settings
 /// carried to its buffer, one not sounding (or to restart) rewound and played; one that
 /// does not loop and has ended goes to the stopping list (a channel fewer); the stopping
-/// list again; then in 3D the EAX room when asked, and the
-/// deferred settings committed. Refused (before anything, as `Invalid` through `E`): a
+/// list again. Refused (before anything, as `Invalid` through `E`): a
 /// list without its end; a playing voice that does not loop without its channel or
 /// buffer; a marked voice's volume or pan past the volume table; a voice to stop without
 /// its buffer.
 pub fn update_buffers<P: Pool, E: From<Invalid>>(
     pool: &mut P,
     lists: &mut Lists,
-    mode: u32,
-    room: &mut Room,
     mut step: impl FnMut(Step) -> Result<bool, E>,
 ) -> Result<(), E> {
     let playing = list(pool, lists.playing)?;
@@ -648,7 +599,7 @@ pub fn update_buffers<P: Pool, E: From<Invalid>>(
             break;
         }
         if pool.voice(at).dirty != 0 {
-            apply(pool, at, mode, room, &mut step)?;
+            apply(pool, at, &mut step)?;
         }
         if pool.voice(at).kind != 1 && !step(Step::IsPlaying(at))? {
             to_stopping(pool, lists, link, at);
@@ -657,18 +608,7 @@ pub fn update_buffers<P: Pool, E: From<Invalid>>(
         }
         link = Link::After(at);
     }
-    stopping_pass(pool, lists, &mut step)?;
-    if mode & MODE_3D != 0 {
-        if mode & MODE_EAX != 0 && room.asked != room.set {
-            room.set = room.asked;
-            step(Step::Room)?;
-        }
-        if room.commit == 1 {
-            step(Step::Commit)?;
-            room.commit = 0;
-        }
-    }
-    Ok(())
+    stopping_pass(pool, lists, &mut step)
 }
 
 /// What a voice takes from the sample file read for it.
@@ -765,38 +705,26 @@ fn set_from_record(v: &mut Voice, record: &SampleRecord, own_buffers: bool, volu
     } else {
         record.frequency
     };
-    v.place = record.place;
-    v.min_distance = record.min_distance;
     v.volume_factor = volume_factor;
     v.state = 0;
-    v.dirty |= 0xF;
+    v.dirty |= DIRTY_SETTINGS;
     v.channel = 0;
     v.next = 0;
 }
 
-/// The sound mode's bits a voice's own buffer is made by: 3D, 3D in hardware.
-pub const MODE_HARDWARE_3D: u32 = 0x80_0000;
-
 /// `audio::make_buffer`'s buffer description flags for a voice: the frequency, pan and
-/// volume controls (0xE0), in software (8) unless 3D in hardware, static (2) for the
-/// voice's flags bit 0, 3D (0x10) in 3D.
-pub fn buffer_flags(mode: u32, voice_flags: u32) -> u32 {
-    let mut flags = 0xE0;
-    if !(mode & MODE_3D != 0 && mode & MODE_HARDWARE_3D != 0) {
-        flags |= 8;
-    }
+/// volume controls (0xE0), in software (8), static (2) for the voice's flags bit 0.
+pub fn buffer_flags(voice_flags: u32) -> u32 {
+    let mut flags = 0xE8;
     if voice_flags & 1 != 0 {
         flags |= 2;
-    }
-    if mode & MODE_3D != 0 {
-        flags |= 0x10;
     }
     flags
 }
 
 /// `audio::release_voice`'s end: a voice whose buffers are given back made empty. Its
-/// sound, buffers, volume, pan, frequency and place stay as they are; its own frequency is
-/// 44100, its scale and volume factor 0x40, its minimum distance 1.0.
+/// sound, buffers, volume, pan and frequency stay as they are; its own frequency is
+/// 44100, its scale and volume factor 0x40.
 pub fn empty(v: &mut Voice) {
     v.flags = 0;
     v.data_key = 0;
@@ -815,7 +743,6 @@ pub fn empty(v: &mut Voice) {
     v.channel = 0;
     v.next = 0;
     v.volume_factor = 0x40;
-    v.min_distance = 1.0f32.to_bits();
 }
 
 #[cfg(test)]
@@ -884,30 +811,30 @@ mod tests {
             channel_count: 1,
             ..Lists::default()
         };
-        let cmd = |volume| Start::from_words(0, volume, DEFAULT, DEFAULT, [DEFAULT, 0, 0]);
-        start_voice(&mut t, &mut lists, 0, 1, &cmd(DEFAULT)).unwrap();
+        let cmd = |volume| Start::from_words(0, volume, DEFAULT, DEFAULT);
+        start_voice(&mut t, &mut lists, 1, &cmd(DEFAULT)).unwrap();
         assert_eq!((lists.playing, lists.channels_used), (v(1), 1));
         assert_eq!(t.voice(v(1)).volume, 0x20);
         assert_eq!(t.voice(v(1)).dirty & DIRTY_PLAY, DIRTY_PLAY);
         // No channel left: 3 takes 1's (a lower priority).
-        start_voice(&mut t, &mut lists, 0, 3, &cmd(5)).unwrap();
+        start_voice(&mut t, &mut lists, 3, &cmd(5)).unwrap();
         assert_eq!((lists.playing, lists.stopping), (v(3), v(1)));
         assert_eq!(t.voice(v(3)).channel, 0x8000);
         // 0 has the lowest priority: nothing.
-        start_voice(&mut t, &mut lists, 0, 0, &cmd(5)).unwrap();
+        start_voice(&mut t, &mut lists, 0, &cmd(5)).unwrap();
         assert_eq!(lists.playing, v(3));
         // Stopped with no volume.
-        start_voice(&mut t, &mut lists, 0, 3, &cmd(0)).unwrap();
+        start_voice(&mut t, &mut lists, 3, &cmd(0)).unwrap();
         assert_eq!(
             (lists.playing, lists.stopping, lists.channels_used),
             (0, v(3), 0)
         );
-        assert!(start_voice(&mut t, &mut lists, 0, SAMPLES as i32, &cmd(5)).is_err());
+        assert!(start_voice(&mut t, &mut lists, SAMPLES as i32, &cmd(5)).is_err());
         // The turn: the stopping list emptied.
         t.voice_mut(v(3)).state = 2;
         t.voice_mut(v(3)).buffer = 9;
         let mut steps = Vec::new();
-        update_buffers::<_, Invalid>(&mut t, &mut lists, 0, &mut Room::default(), |s| {
+        update_buffers::<_, Invalid>(&mut t, &mut lists, |s| {
             steps.push(s);
             Ok(true)
         })
@@ -946,7 +873,6 @@ mod tests {
             volume: 0x20,
             pan: 0xF0,
             frequency: OWN_FREQUENCY,
-            place: [1, 2, 3],
             ..SampleRecord::default()
         };
         let file = FileSample {
@@ -968,10 +894,7 @@ mod tests {
             ),
             (0x100, 0x55, 1, -0x10, 22050)
         );
-        assert_eq!(
-            (first.volume_factor, first.dirty, first.place),
-            (0x22, 0xF, [1, 2, 3])
-        );
+        assert_eq!((first.volume_factor, first.dirty), (0x22, DIRTY_SETTINGS));
         fill_voice(&mut t, v(1), &record, v(0), &file, false, |_| 0x22).unwrap();
         assert_eq!(t.voice(v(0)).next_copy, v(1));
         let second = t.voice(v(1));
@@ -988,14 +911,9 @@ mod tests {
             )
             .is_err()
         );
-        assert_eq!(buffer_flags(0, 1), 0xEA);
-        assert_eq!(buffer_flags(MODE_3D, 0), 0xF8);
-        assert_eq!(buffer_flags(MODE_3D | MODE_HARDWARE_3D, 1), 0xF2);
+        assert_eq!((buffer_flags(1), buffer_flags(0)), (0xEA, 0xE8));
         let mut e = second;
         empty(&mut e);
-        assert_eq!(
-            (e.sound, e.scale, e.own_frequency, e.min_distance),
-            (7, 0x40, 44100, 0x3F80_0000)
-        );
+        assert_eq!((e.sound, e.scale, e.own_frequency), (7, 0x40, 44100));
     }
 }

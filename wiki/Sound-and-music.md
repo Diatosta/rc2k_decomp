@@ -5,7 +5,7 @@
 The game's sound is split in two. The game thread decides *what* should be heard and sends
 short commands. A separate audio thread carries them out: it loads samples, starts and stops
 voices, and keeps the music fed. This page follows a sound from the game's decision to the
-loudspeaker, then covers 3D placing, music, the co-driver's speech and the sound modes.
+loudspeaker, then covers placing sounds, music, the co-driver's speech and the sound modes.
 
 | Folder | Side | Owner |
 | --- | --- | --- |
@@ -21,8 +21,7 @@ Everything the game wants from the audio thread is a `Command`
 
 | Command | Meaning |
 | --- | --- |
-| Start | Start, change or stop one sound: its number, volume, pan or place, pitch. |
-| Room | Choose the reverb room (for the EAX mode). |
+| Start | Start, change or stop one sound: its number, volume, pan, pitch. |
 | Load | Load a list of sounds. |
 | Free | Give every voice back. |
 | Mode | Change the sound mode (menus and races use different ones). |
@@ -82,7 +81,7 @@ memory. The sample bytes are held in `src/audio/sample_data.rs`.
 
 The original used DirectSound. Here `rc2k_platform/src/sound.rs` provides the same operations as
 plain functions on numbered objects: a device, a primary buffer, secondary buffers (one per
-voice, with copies sharing data), and each buffer's 3D settings. A small software mixer, called
+voice, with copies sharing data). A small software mixer, called
 by SDL when it wants more sound, plays every playing buffer at its frequency, volume and pan
 into 44.1 kHz 16-bit stereo.
 
@@ -118,11 +117,8 @@ that the original's format could not hold is heard with every car, from the foll
 listener's state is worked out each frame from the viewed car and its camera
 (`drive::set_listener`).
 
-- In the plain stereo modes, the place becomes a volume (quieter with distance) and a pan from
-  the angle to the left or right.
-- In the 3D modes, the three coordinates are sent as they are, and the output's 3D settings do
-  the rest: `rc2k_platform/src/sound.rs` works out distance loss and left-right balance for each
-  placed buffer.
+- The place becomes a volume (quieter with distance) and a pan from the angle to the left or
+  right: sounds are placed in plain stereo, the one way there is.
 
 Pitch follows the engine's revs for the engine sounds, and the sample's own rate otherwise.
 
@@ -170,33 +166,27 @@ replay keep the co-driver for the first two players only.
 ## Sound modes
 
 A **sound mode** is one number that says how sound is produced: the quality (sample rate), the
-number of channels, and which kind of output. The menus and the race each have their own mode;
-`src/audio/choose_modes.rs` builds both from the advanced audio screen's options, and
-`src/audio/set_mode.rs` switches between them (the Mode command) when a race starts and ends.
+number of channels, and how the sounds reach the output. The menus and the race each have their
+own mode; `src/audio/choose_modes.rs` builds both from the advanced audio screen's options
+(`rc2k_core/src/audio/modes.rs` holds the mode's bits), and `src/audio/set_mode.rs` switches
+between them (the Mode command) when a race starts and ends.
 
 | Option | What it means here |
 | --- | --- |
 | Quality | Three levels; lower ones halve the samples' rate. |
 | Channels | How many sounds can be heard at once. |
-| 3D sound | Sounds are placed in 3D by the output instead of by volume and pan. |
-| EAX | 3D sound with a reverb room chosen per stage. The room is chosen and kept; no reverb is heard (see "No reverb" below). |
 | Dolby | The game mixes all channels itself (`src/audio/mixer.rs`, `mix_channels.rs`) and writes the result to the primary buffer. |
 
-### No reverb
-
-The original asked EAX 1 sound cards for a reverb room (ten presets) and weighed the course
-around the car to move it; no such card exists on a current system, so the original is silent
-here. The program once had a reverb of its own in the device mixer, driven by that weight, and
-took it out: the weight only follows the geometry around the car (and says nothing of places
-where a reverb would make sense, such as a large field with a fence beside the road), so the
-game's data cannot drive it well. The program no longer works the weight out, and the sound page
-has no "reverb" row. The room commands the game sends are still taken and kept, with the EAX
-mode's choice, but nothing is heard of them.
-
-The original's page had a sixth option, A3D (Aureal's 3D sound, for sound cards of 1999). No
-system has it any more, so the option is gone and Dolby stands in its row. An options file that
-still names an A3D mode loads as the same mode with 3D sound in its place (see
-[Options files](Options-files)).
+Every mode places a sound by its own volume and pan: the original's other ways are gone. Its
+3D sound (the sound card's 3D placing, with the page's "3D sound" option), the EAX reverb rooms
+(ten presets chosen per stage, for the sound cards of 1999 that had them), the card's own 3D
+buffers and its voice manager, and Aureal's A3D, are all removed: no system has them, and the
+output here (`rc2k_platform/src/sound.rs`) has no 3D placing. The program once had a reverb of its
+own in the device mixer, driven by the course's weight around the car, and took it out too: the
+weight only follows the geometry around the car, so the game's data cannot drive a reverb well. An
+options file that names a 3D, card 3D buffers or EAX mode (or A3D) loads as the same mode in plain
+stereo (see [Options files](Options-files)), and the settings `ignoreds3d`, `ignoredsv` and
+`ignoreeax` are read and skipped.
 
 The Dolby mode's faults in the original (no music in races, quieter and harsher effects) are
 fixed; see [Fixed bugs](Fixed-bugs).

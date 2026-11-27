@@ -26,7 +26,8 @@ enum Target {
     Unaligned(fn(Owners<'static>, u32)),
     /// A key that is read and has no variable: a setting for the 1999 game's machines (its
     /// own heap, the process's priority, CD audio, the search for 3D cards, the processor's
-    /// extensions, the Direct3D switches nothing used). An old file with one is accepted.
+    /// extensions, the Direct3D switches nothing used, the DirectSound 3D, voice manager and EAX
+    /// switches). An old file with one is accepted.
     Ignored,
 }
 
@@ -197,9 +198,9 @@ const ENTRIES: [(&[u8], Target); 77] = [
         b"audiobasefreq",
         dword!(o => o.audio.state.mix_rate_setting),
     ),
-    (b"ignoreds3d", dword!(o => o.audio.state.no_listener)),
-    (b"ignoredsv", dword!(o => o.audio.state.ignore_dsv_setting)),
-    (b"ignoreeax", dword!(o => o.audio.state.ignore_eax_setting)),
+    (b"ignoreds3d", Target::Ignored),
+    (b"ignoredsv", Target::Ignored),
+    (b"ignoreeax", Target::Ignored),
     (b"ignorea3d", Target::Ignored),
     (b"wavheapsize", dword!(o => o.audio.state.sample_buffer_kb)),
     (
@@ -459,14 +460,11 @@ mod tests {
 
     /// The settings whose variables are atomic fields of the audio and input threads' shared
     /// records, which no registry store lists: the table's functions are their only places.
-    const THREAD_SHARED: [&str; 18] = [
+    const THREAD_SHARED: [&str; 15] = [
         "noaudio",
         "nosound",
         "nomusic",
         "audiobasefreq",
-        "ignoreds3d",
-        "ignoredsv",
-        "ignoreeax",
         "wavheapsize",
         "nojoy",
         "joymode",
@@ -536,8 +534,8 @@ mod tests {
         }
     }
 
-    /// The keys of variables the game dropped (`forcedx5`, `agpmode`, `force3d*`, `ignorea3d`)
-    /// are still accepted in an old file: the rest of the file applies and nothing else moves.
+    /// The keys of variables the game dropped (`forcedx5`, `agpmode`, `force3d*`, `ignorea3d`,
+    /// `ignoreds3d`, `ignoredsv`, `ignoreeax`) are still accepted in an old file: the rest of the file applies and nothing else moves.
     #[test]
     fn keys_of_dropped_variables_are_accepted_and_skipped() {
         let _lock = crate::test_support::test_lock();
@@ -550,13 +548,16 @@ mod tests {
             b"force3dshadow",
             b"force3dfogging",
             b"ignorea3d",
+            b"ignoreds3d",
+            b"ignoredsv",
+            b"ignoreeax",
         ];
         for key in dropped {
             let n = ENTRIES.iter().position(|(k, _)| *k == key).unwrap();
             assert!(matches!(ENTRIES[n].1, Target::Ignored));
         }
         let start = dword_values(o);
-        let text = "forcedx5=1\r\nagpmode 2\r\nforce3dtrans=3\r\nforce3dalpha=4\r\nforce3dshadow=5\r\nforce3dfogging=6\r\nignorea3d=0\r\nnomusic=1\r\n\0";
+        let text = "forcedx5=1\r\nagpmode 2\r\nforce3dtrans=3\r\nforce3dalpha=4\r\nforce3dshadow=5\r\nforce3dfogging=6\r\nignorea3d=0\r\nignoreds3d=1\r\nignoredsv=1\r\nignoreeax=1\r\nnomusic=1\r\n\0";
         super::apply_settings(o, text.as_bytes()).unwrap();
         let find = |key: &[u8]| ENTRIES.iter().position(|(k, _)| *k == key).unwrap();
         let now = dword_values(o);

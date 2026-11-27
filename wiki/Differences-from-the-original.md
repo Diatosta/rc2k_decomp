@@ -19,6 +19,7 @@ the switches of the command line are on [Running and options](Running-and-option
 - **Frame rates above 100** (smooth frames), a frame limit: [Frame rate](#frame-rate).
 - **Full play with a pad**, with the controller's own button pictures, profiles per controller,
   wheels, an H shifter and rumble: [Controllers and input](#controllers-and-input).
+- **Plain stereo is the one way sound is placed**: the 3D sound and EAX options of the advanced audio page, their reverb rooms and the output's 3D placing are gone; an options file that names them loads as the same sound mode in plain stereo: [Sound](#sound).
 - **An on-screen keyboard** for typing with a pad: [Controllers and input](#controllers-and-input).
 - **Lobby passwords, ping, un-ready and `/kick`** to put a player out: [Network play](#network-play).
 - **Computer drivers (bots) in network races**, switched by the host in the lobby: [Network play](#network-play).
@@ -248,6 +249,12 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
 - The game waits less on the audio thread, so a stage starts and a race ends sooner.
 - The engine sounds play as the original's plain loops, and there is no reverb: both were tried
   and taken out.
+- Sound is placed by volume and pan only (plain stereo). The advanced audio page has quality,
+  channels, Dolby and sound when not in front; the original's 3D sound, EAX (reverb rooms) and the
+  voice manager of the sound card are gone with the output's own 3D placing, and so are the
+  `ignoreds3d`, `ignoredsv` and `ignoreeax` settings (still accepted in a settings file and
+  skipped). An options file that names a 3D, hardware 3D or EAX sound mode, or the page's 3D and
+  EAX switches, loads as the same mode in plain stereo ([Options files](Options-files)).
 - The game's CD audio is gone (the music is the game's files). The first logo film, `allogo.avi`,
   shown only on 16-bit screens in 1999, always plays.
 

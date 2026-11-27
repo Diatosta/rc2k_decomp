@@ -1,7 +1,6 @@
 //! The audio variables both the game's thread and the audio thread touch (`AudioShared`): the
 //! sound mode and volumes, the voices, the two stream players, the quality modes and the audio
-//! options the advanced page edits, the facts of the sound device the menus show, the settings
-//! read from the file, `tune_turn`. The rest (the mixer's channels and cursors, sample file and
+//! options the advanced page edits, the settings read from the file, `tune_turn`. The rest (the mixer's channels and cursors, sample file and
 //! buffers, the device objects and ids, the voice lists) is the audio thread's own,
 //! `audio::own::AudioOwn`. The sample records are in `audio::sample_records`.
 //!
@@ -9,12 +8,11 @@
 //! `AudioOptions`, `SampleFile`) are plain structs held in `Shared`, copied out and in or borrowed
 //! whole; the scalars of `AudioShared` are atomic cells with relaxed loads and stores. Gaps (bytes
 //! the code never names) are kept as `_gap_XXXX` buffers. The commands the game sends the audio
-//! thread wait in a locked queue (`sound::queue`). The race's EAX environment
-//! (`Audio::environment`) is written by the game's thread and read by the audio thread.
+//! thread wait in a locked queue (`sound::queue`).
 
 use crate::memory::session::{Dword, Shared};
 use rc2k_core::audio::device::SoundCaps;
-use rc2k_core::audio::modes::AudioOptions;
+use rc2k_core::audio::modes::{AudioChoices, AudioOptions};
 use rc2k_core::audio::streams::AudioStream;
 use rc2k_core::audio::voices::{MixerChannel, VOICES, Voice};
 
@@ -31,7 +29,7 @@ pub struct AudioShared {
     /// Threads: the game thread sets it (settings, command line, start-up checks); the audio
     /// thread reads it and sets it when it ends; the command queue reads it.
     pub no_audio: Dword,
-    /// The mode's bits (0x10000 own buffers, 0x40000 the game's mixer, 0x100000 3D ..) the thread
+    /// The mode's bits (`rc2k_core::audio::modes`: own buffers, the game's mixer ..) the thread
     /// works in.
     ///
     /// Threads: the audio thread sets it and reads it everywhere in the sound code; the game
@@ -87,28 +85,10 @@ pub struct AudioShared {
     /// Threads: the game thread sets it (settings); the audio thread reads it in the stream
     /// commands.
     pub no_music: Dword,
-    /// What the sound device says it can do (flags, free hardware buffers, free 3D ones).
+    /// What the sound device says it can do (flags, free hardware buffers).
     ///
     /// Threads: the audio thread (device set-up and mode choice).
     pub sound_caps: Shared<SoundCaps>,
-    /// The `ignoredsv` setting.
-    ///
-    /// Threads: the game thread sets it (settings); the audio thread reads it for the property
-    /// sets.
-    pub ignore_dsv_setting: Dword,
-    /// The voice manager is open.
-    ///
-    /// Threads: the audio thread.
-    pub voice_manager_on: Dword,
-    /// The `ignoreeax` setting.
-    ///
-    /// Threads: the game thread sets it (settings); the audio thread reads it for the property
-    /// sets.
-    pub ignore_eax_setting: Dword,
-    /// EAX is open.
-    ///
-    /// Threads: the audio thread sets it; the game thread reads it (sound settings page).
-    pub has_eax: Dword,
     /// Sounds held back.
     ///
     /// Threads: the game thread.
@@ -121,15 +101,6 @@ pub struct AudioShared {
     /// Which of tunes 10 .. 15 the next tune 0xA is (0 .. 5), kept in `var\ral.dat`; the audio
     /// thread's music command steps it, the game's thread loads and saves it.
     pub tune_turn: Dword,
-    /// `ignoreds3d`: 1 = no 3D listener.
-    ///
-    /// Threads: the game thread sets it (settings); the audio thread reads it for the primary
-    /// buffer.
-    pub no_listener: Dword,
-    /// 3D is there.
-    ///
-    /// Threads: the audio thread sets it; the game thread reads it (sound settings page).
-    pub has_3d: Dword,
 }
 
 /// A voice as the image holds all of them: free (sound -2), 44100 Hz, scale 0x40.
@@ -137,7 +108,6 @@ const VOICE_FREE: Voice = Voice {
     flags: 0x0,
     sound: 0xfffffffe,
     buffer: 0x0,
-    buffer_3d: 0x0,
     data_key: 0x0,
     source: 0x0,
     next_copy: 0x0,
@@ -154,12 +124,10 @@ const VOICE_FREE: Voice = Voice {
     channel: 0x0,
     next: 0x0,
     volume_factor: 0x40,
-    min_distance: 0x3f800000,
     volume: 0x40,
     pan: 0x0,
     pan_sign: 0x0,
     frequency: 0xac44,
-    place: [0x0, 0x0, 0x0],
 };
 /// A mixer channel as the image holds all of them (a 1.0 as the first of `gap_20`).
 pub(super) const CHANNEL_IDLE: MixerChannel = MixerChannel {
@@ -227,21 +195,21 @@ impl AudioShared {
             }),
             no_music: Dword::new(0),
             sound_caps: Shared::new(SoundCaps::NONE),
-            ignore_dsv_setting: Dword::new(0),
-            voice_manager_on: Dword::new(0),
-            ignore_eax_setting: Dword::new(0),
-            has_eax: Dword::new(0),
             sounds_held_back: Dword::new(0),
             audio_options: Shared::new(AudioOptions {
-                kept: 0x0,
-                choice: [0x2, 0x0, 0x0, 0x0, 0x0],
-                applied: [0x2, 0x0, 0x0, 0x0, 0x0],
-                has_3d: 0x0,
-                has_eax: 0x0,
+                kept: 0,
+                choice: AudioChoices {
+                    quality: 2,
+                    channels: 0,
+                    dolby: 0,
+                },
+                applied: AudioChoices {
+                    quality: 2,
+                    channels: 0,
+                    dolby: 0,
+                },
             }),
             tune_turn: Dword::new(0),
-            no_listener: Dword::new(0),
-            has_3d: Dword::new(0),
         }
     }
 }

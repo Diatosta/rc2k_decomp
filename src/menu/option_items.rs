@@ -296,8 +296,6 @@ pub fn switch(o: Owners<'static>, which: OptionSwitch) -> Result<(), Refused> {
             var!(@plain menus.options; headlights),
             copy(var!(@state settings.headlights)),
         ),
-        OptionSwitch::Ds3d => (var!(@plain menus.options; ds3d), Kind::SwitchAudio),
-        OptionSwitch::Eax => (var!(@plain menus.options; eax), Kind::SwitchAudio),
         OptionSwitch::Dolby => (var!(@plain menus.options; dolby), Kind::SwitchAudio),
         OptionSwitch::Channels => (var!(@plain menus.options; channels), Kind::SwitchAudio),
         OptionSwitch::SoundInBackground => return Ok(()),

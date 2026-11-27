@@ -1,16 +1,16 @@
 //! What the front-end pages copy into their work values before they are drawn: the audio
 //! settings, the stage options' texts and the picked player's controller setting.
 
+#[cfg(test)]
+use crate::audio::modes::AudioChoices;
 use crate::audio::modes::AudioOptions;
 use crate::menu::player::Player;
 
-/// The advanced audio page's five work values (`MenuOptions.audio_quality` ..
-/// `MenuOptions.channels`: quality, DS3D, EAX, Dolby, channels) from the options as last
-/// applied.
-pub fn audio_page(options: &AudioOptions) -> [u32; 5] {
-    use crate::audio::modes::{CHANNELS, DOLBY, DS3D, EAX, QUALITY};
+/// The advanced audio page's three work values (`MenuOptions.audio_quality`, `.dolby`,
+/// `.channels`) from the options as last applied.
+pub fn audio_page(options: &AudioOptions) -> [u32; 3] {
     let a = options.applied;
-    [a[QUALITY], a[DS3D], a[EAX], a[DOLBY], a[CHANNELS]]
+    [a.quality, a.dolby, a.channels]
 }
 
 /// The stage options page's items 1 and 2: their strings by the two switches (1:
@@ -49,10 +49,14 @@ mod tests {
     #[test]
     fn audio() {
         let o = AudioOptions {
-            applied: [1, 2, 3, 4, 5],
+            applied: AudioChoices {
+                quality: 1,
+                channels: 2,
+                dolby: 3,
+            },
             ..AudioOptions::default()
         };
-        assert_eq!(audio_page(&o), [1, 3, 4, 5, 2]);
+        assert_eq!(audio_page(&o), [1, 3, 2]);
     }
 
     #[test]

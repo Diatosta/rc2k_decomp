@@ -11,6 +11,6 @@ pub(super) fn stop_sound(request: &SoundRequest, audio: &crate::audio::owner::Au
     let sound = request.sound;
     // The logic is `rc2k_core::sound::senders::stopped`.
     if let Some(sound) = rc2k_core::sound::senders::stopped(sound) {
-        crate::sound::play_sound::play_sound_in(audio, sound, 0, 0, [0; 3]);
+        crate::sound::play_sound::play_sound_in(audio, sound, 0, 0, 0);
     }
 }

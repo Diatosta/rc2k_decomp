@@ -1,5 +1,5 @@
 //! The audio thread's small set-up and tear-down parts: the work buffer for reading samples, the
-//! primary buffer's play and stop, the 3D listener's release.
+//! primary buffer's play and stop.
 
 use crate::audio::own::AudioOwn;
 use crate::errors::Refused;
@@ -43,14 +43,5 @@ pub(super) fn stop_primary(state: &AudioOwn) {
     let p = state.vars().primary_buffer;
     if p != 0 {
         crate::platform::sound::stop(p);
-    }
-}
-
-/// The listener released and forgotten.
-pub(super) fn release_sound_listener(state: &AudioOwn) {
-    let l = state.vars().sound_listener;
-    if l != 0 {
-        crate::platform::sound::release(l);
-        state.vars_mut().sound_listener = 0;
     }
 }

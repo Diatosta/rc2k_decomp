@@ -144,18 +144,17 @@ A **sound mode** is one number, written in decimal; turn it into hexadecimal to 
 | Digits | Meaning |
 | --- | --- |
 | last three (`0x___`) | The quality, which decides the sample format the sounds are made ready in. Its last digit says how many times the sample rate is halved: the four qualities of the advanced audio page are `0x212` (lowest, a quarter of the rate), `0x222` (a quarter), `0x221` (half) and `0x220` (full rate); the middle digit is the sample size. |
-| `0x1000`, `0x2000` | The sound device. `0x1000` is DirectSound, the only one now. `0x2000` was Aureal's A3D; an options file that names it is read as the same mode with DirectSound's 3D sound in its place. |
+| `0x1000`, `0x2000` | The sound device. `0x1000` is DirectSound, the only one now. `0x2000` was Aureal's A3D; an options file that names it is read as the same mode on DirectSound. |
 | `0x10000`, `0x20000`, `0x40000` | How the sound is made. `0x10000`: each voice has its own buffer. `0x20000`: static buffers. `0x40000`: the game's own mixer (Dolby). |
-| `0x100000` | 3D sound. |
+| `0x100000` | The original's 3D sound. Not used any more: a mode that has it is read without it (plain stereo). |
 | `0x400000` | 16 channels (without it, 8). |
-| `0x800000` | The card's own 3D buffers are used (set with 3D sound when the card has free ones). |
-| `0x1000000` | EAX (3D sound with a reverb room chosen per stage). |
+| `0x800000`, `0x1000000` | The original's card 3D buffers and EAX (3D sound with a reverb room chosen per stage). Not used any more: a mode that has them is read without them (plain stereo). |
 | `0x2000000` | Dolby (always with the game's own mixer: a Dolby mode is `0x2040000` plus the quality). |
 
 | Key | What it does |
 | --- | --- |
 | `menu_sound_mode` | The sound mode of the menus. The game sets it to `0x11221` (`70177`: DirectSound, own buffers, half the sample rate) whenever the audio options are applied; 0 means not yet chosen. |
-| `race_sound_mode` | The sound mode of the races, built from the advanced audio page (`[pages] audio`) and what the machine has. `0x11221` is the plain mode; with 3D sound it carries `0x100000` (`0x111221`), with the card's own buffers `0x911221`, with EAX also `0x1000000` (`0x1911221`). 0 means not yet chosen. |
+| `race_sound_mode` | The sound mode of the races, built from the advanced audio page (`[pages] audio`) and what the machine has. `0x11221` is the plain mode. A mode of an old file that carries the original's 3D sound (`0x100000`, `0x111221`), its card's own buffers (`0x911221`) or EAX (`0x1000000`, `0x1911221`) is read as the same mode without those bits, from either file. 0 means not yet chosen. |
 | `master_volume` | The master volume the audio thread holds, 0 .. 64. A fresh game holds 65, which counts as full. It follows the slider `general_volume`. |
 | `general_volume` | The sound page's "general volume" slider, 0 .. 64: it is sent to the audio thread as the master volume, at start and at each step. |
 | `unread_option_f0` | A sound option the old file has room for; nothing reads it (a fresh game holds 1). Kept so the old file can be written back as it was. |
@@ -214,10 +213,10 @@ rows below give each place (`switches[0]` is the first) and its default for a fr
 | Place | Name | What it does |
 | --- | --- | --- |
 | `audio[0]` | audio quality | 0 lowest .. 3 highest (default 3): the sample rate and size of the sounds (see the qualities under Sound). |
-| `audio[1]` | DirectSound 3D | 3D sound: 0 off, 1 on. Turning it on turns Dolby off. |
-| `audio[2]` | EAX | The reverb rooms: 0 off, 1 on. Turning it on turns 3D sound on and Dolby off. |
-| `audio[3]` | retired A3D | The original's switch for Aureal's A3D sound. There is no A3D any more: no page shows it, nothing reads it, and a file loaded at start has it set to 0. Kept so that a file is written back as it was read. |
-| `audio[4]` | Dolby | The game's own mixer: 0 off, 1 on. Turning it on turns 3D sound and EAX off. |
+| `audio[1]` | retired 3D sound | The original's DirectSound 3D switch. There is no 3D sound any more: no page shows it, nothing reads it, and a file loaded at start has it set to 0. Kept so that the file keeps its layout. |
+| `audio[2]` | retired EAX | The original's switch for the reverb rooms. Retired as `audio[1]` is. |
+| `audio[3]` | retired A3D | The original's switch for Aureal's A3D sound. Retired as `audio[1]` is (a file that had it on loads with Dolby off, as the original's page did). |
+| `audio[4]` | Dolby | The game's own mixer: 0 off, 1 on. |
 | `audio[5]` | channels | How many sounds can be heard at once: 0 eight, 1 sixteen (default 1). |
 
 | Key | What it does |
@@ -449,7 +448,7 @@ The values have no gaps or alignment between them, which is why some offsets are
 | `0x0018` | `0x4` | `display.race_mode` | The race's screen mode. A mode saved at 16 bits a pixel (both modes) is taken as the same size at 32 bits: the screen always has 32. |
 | `0x001C` | `0x4` | `display.mipmapping` | Mipmapping, 0 or 1. |
 | `0x0020` | `0x4` | `sound.menu_sound_mode` | The menus' sound mode. |
-| `0x0024` | `0x4` | `sound.race_sound_mode` | The race's sound mode. A mode of the original's A3D option (bit `0x2000`) is read as the same mode with 3D sound instead (bit `0x1000`), from either file; with it the A3D switch of `pages.audio` is read as the 3D sound switch. |
+| `0x0024` | `0x4` | `sound.race_sound_mode` | The race's sound mode. A mode of the original's A3D option (bit `0x2000`) is read as the same mode on DirectSound (bit `0x1000`), and the original's 3D sound, card 3D buffers and EAX bits (`0x100000`, `0x800000`, `0x1000000`) are cleared, from either file. |
 | `0x0028` | `0x4` | `sound.master_volume` | Master volume. |
 | `0x002C` | `0x4` | `sound.unread_option_f0` | Kept, not used. |
 | `0x0030` | `0x4` | `sound.race_music_on` | Music in races, 0 or 1. |
@@ -477,7 +476,7 @@ The values have no gaps or alignment between them, which is why some offsets are
 | `0x0B60` | `0x4` | `sound.codriver_voice_volume` | The "co-driver's voice" slider. |
 | `0x0B64` | `0x4` | `sound.engine_volume` | The "car engine" slider. |
 | `0x0B68` | `0x2C` | `pages.switches` | Eleven u32s, the graphics options page: mipmapping, buffering, two screen-mode switches, lens flare, two unused percentages, reflections, car shadows, car detail, headlights. |
-| `0x0B94` | `0x18` | `pages.audio` | Six u32s, the audio options page: quality, 3D sound, EAX, the A3D switch of the original (not used: 0 after a load), Dolby, channels. |
+| `0x0B94` | `0x18` | `pages.audio` | Six u32s, the audio options page: quality, the three switches of the original's 3D sound, EAX and A3D (not used: 0 after a load), Dolby, channels. |
 | `0x0BAC` | `0x4` | `pages.services` | Services counted. |
 | `0x0BB0` | `0x4` | `pages.event_kept` | A value kept between an event's races. |
 | `0x0BB4` | `0x4` | `pages.race_settings` | The first word of the race settings. |

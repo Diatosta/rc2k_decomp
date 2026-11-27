@@ -28,8 +28,6 @@ pub struct OwnValues {
     pub audio_turn_tick: rc2k_core::system::time::Millis,
     /// The mode DirectSound was opened with.
     pub opened_sound_mode: u32,
-    /// 1 when 3D settings are waiting for the listener's commit.
-    pub commit_3d: u32,
     /// The primary buffer's volume kept at start (1: none).
     pub primary_volume_kept: u32,
     /// {format flag, bits} twice: 0x10 eight bits, 0x20 sixteen.
@@ -68,20 +66,10 @@ pub struct OwnValues {
     pub direct_sound: u32,
     /// The primary buffer.
     pub primary_buffer: u32,
-    /// The 3D listener.
-    pub sound_listener: u32,
     /// What `Lock` gives: two pointers and their sizes.
     pub locked_parts: [u32; 4],
     /// 65 volumes, -10000 .. 0 (signed).
     pub volume_table: [u32; 65],
-    /// The voice manager's IKsPropertySet.
-    pub voice_manager: u32,
-    /// EAX's IKsPropertySet.
-    pub eax_properties: u32,
-    /// The room asked for (6 at start).
-    pub eax_room: u32,
-    /// The room set (6 at start).
-    pub eax_room_set: u32,
 }
 
 /// The variables only the audio thread touches (`AudioThread`'s, made by the thread's own loop).
@@ -102,12 +90,6 @@ pub struct AudioOwn {
     pub music_path: PlainBuffer<24>,
     /// The header's memory (a `MemoryList`).
     pub stream_header_memory: PlainList,
-    /// The 3D listener's interface id.
-    pub iid_listener: PlainBuffer<16>,
-    /// The 3D buffer's interface id.
-    pub iid_sound_3d_buffer: PlainBuffer<16>,
-    /// The property set's interface id.
-    pub iid_property_set: PlainBuffer<16>,
     /// The primary buffer's `DSBCAPS` (its size in bytes in the third dword).
     pub primary_caps: PlainBuffer<20>,
     /// The `DSBUFFERDESC` a buffer is made with.
@@ -162,18 +144,6 @@ impl AudioOwn {
                 cursor: 0x0,
                 remaining: 0x0,
             }),
-            iid_listener: PlainBuffer::new([
-                0x84, 0xfa, 0x9a, 0x27, 0x81, 0x49, 0xce, 0x11, 0xa5, 0x21, 0, 0x20, 0xaf, 0xb,
-                0xe5, 0x60,
-            ]),
-            iid_sound_3d_buffer: PlainBuffer::new([
-                0x86, 0xfa, 0x9a, 0x27, 0x81, 0x49, 0xce, 0x11, 0xa5, 0x21, 0, 0x20, 0xaf, 0xb,
-                0xe5, 0x60,
-            ]),
-            iid_property_set: PlainBuffer::new([
-                0x30, 0xac, 0xef, 0x31, 0x5c, 0x51, 0xd0, 0x11, 0xa9, 0xaa, 0, 0xaa, 0, 0x61, 0xbe,
-                0x93,
-            ]),
             primary_caps: PlainBuffer::new([0; 20]),
             buffer_description: Plain::new(BufferDescription {
                 size: 0x0,
@@ -197,7 +167,6 @@ impl AudioOwn {
             values: RefCell::new(OwnValues {
                 audio_turn_tick: rc2k_core::system::time::Millis::new(0),
                 opened_sound_mode: 0,
-                commit_3d: 0,
                 primary_volume_kept: 0x1,
                 sample_bits_flags: [0x10, 0x8, 0x20, 0x10],
                 sample_channel_flags: [0x100, 0x1, 0x200, 0x2],
@@ -217,7 +186,6 @@ impl AudioOwn {
                 stream_header: 0,
                 direct_sound: 0,
                 primary_buffer: 0,
-                sound_listener: 0,
                 locked_parts: [0; 4],
                 volume_table: [
                     0xffffd8f0, 0xfffff1e4, 0xfffff43e, 0xfffff59e, 0xfffff698, 0xfffff75a,
@@ -232,10 +200,6 @@ impl AudioOwn {
                     0xffffff6c, 0xffffff7c, 0xffffff8c, 0xffffff9b, 0xffffffaa, 0xffffffb9,
                     0xffffffc8, 0xffffffd6, 0xffffffe4, 0xfffffff2, 0x0,
                 ],
-                voice_manager: 0,
-                eax_properties: 0,
-                eax_room: 0x6,
-                eax_room_set: 0x6,
             }),
         }
     }

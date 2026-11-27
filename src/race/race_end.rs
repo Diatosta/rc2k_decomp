@@ -174,7 +174,6 @@ pub fn reset_race_sounds(
         voice.sound = None;
     }
     sound.race.stage.get().borrow_mut().shared_count = 0;
-    crate::sound::queue::send_command_in(audio, Command::Room(3));
     sound.race.clock.get().borrow_mut().started = 0;
     Ok(())
 }

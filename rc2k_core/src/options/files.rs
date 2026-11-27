@@ -114,8 +114,8 @@ pub struct Loaded {
 /// The options to start with: the new file if it is there (unless the old is asked for), else
 /// the old file once (the new file is written from it first), else nothing (`base` stays,
 /// the game's own values for what a file lacks). `read_old` reads the old file (`load_old` is
-/// the plain way). A file from when the game had Aureal's A3D loads as the nearest mode it
-/// has now (`Options::without_a3d`).
+/// the plain way). A file from when the game had 3D sound, EAX or Aureal's A3D loads as the same
+/// mode in plain stereo (`Options::in_plain_stereo`).
 pub fn load(
     store: &dyn Store,
     paths: &Paths,
@@ -126,7 +126,7 @@ pub fn load(
     let mut read_old = || {
         read_old().map(|read| {
             read.map(|mut options| {
-                options.without_a3d();
+                options.in_plain_stereo();
                 options
             })
         })
@@ -140,7 +140,7 @@ pub fn load(
     }
     if let Some(read) = load_new(store, paths, base)? {
         let mut options = read.options;
-        options.without_a3d();
+        options.in_plain_stereo();
         return Ok(Some(Loaded {
             options,
             source: Source::New,
@@ -247,17 +247,19 @@ mod tests {
         o
     }
 
-    #[test]
-    fn an_a3d_mode_loads_as_directsound_3d() {
+    /// What an options file naming `mode` as the race's mode (and `menu` as the menus') and
+    /// `pages` as the audio page loads as, from the old file (migrated) and from the new one.
+    fn loads_as(mode: u32, menu: u32, pages: Vec<u32>, wanted_mode: u32, wanted_pages: Vec<u32>) {
         let dir = Memory::default();
         let p = dir.paths();
         let mut saved = options(40);
-        saved.sound.race_sound_mode = 0x11_2221;
-        saved.pages.audio.0 = vec![1, 0, 0, 1, 0, 1];
+        saved.sound.race_sound_mode = mode;
+        saved.sound.menu_sound_mode = menu;
+        saved.pages.audio.0 = pages;
         let mut wanted = saved.clone();
-        wanted.sound.race_sound_mode = 0x11_1221;
-        wanted.pages.audio.0 = vec![1, 1, 0, 0, 0, 1];
-        // From the old file (migrated), then from the new file written with the A3D mode.
+        wanted.sound.race_sound_mode = wanted_mode;
+        wanted.sound.menu_sound_mode = wanted_mode;
+        wanted.pages.audio.0 = wanted_pages;
         save_old(&dir, &p, &saved, 9).unwrap();
         let Loaded {
             options: o,
@@ -280,6 +282,38 @@ mod tests {
         .unwrap()
         .unwrap();
         assert_eq!((o, from), (wanted, Source::New));
+    }
+
+    #[test]
+    fn an_a3d_mode_loads_in_plain_stereo() {
+        loads_as(
+            0x11_2221,
+            0x1_2221,
+            vec![1, 0, 0, 1, 0, 1],
+            0x1_1221,
+            vec![1, 0, 0, 0, 0, 1],
+        );
+    }
+
+    #[test]
+    fn a_mode_with_3d_sound_or_eax_loads_in_plain_stereo() {
+        // 3D sound, hardware 3D buffers and EAX: the same mode without them, the page's 3D and
+        // EAX switches off.
+        loads_as(
+            0x191_1221,
+            0x11_1221,
+            vec![1, 1, 1, 0, 0, 1],
+            0x1_1221,
+            vec![1, 0, 0, 0, 0, 1],
+        );
+        // Dolby and the channels stay.
+        loads_as(
+            0x244_1221 | 0x10_0000,
+            0x244_1221,
+            vec![2, 0, 0, 0, 1, 0],
+            0x244_1221,
+            vec![2, 0, 0, 0, 1, 0],
+        );
     }
 
     #[test]

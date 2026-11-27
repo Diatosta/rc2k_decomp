@@ -29,7 +29,7 @@ pub fn set_mode(
     close_way(audio, system, audio.state.sound_mode.get())?;
     sd::release_primary(&audio.state);
     audio.state.sound_mode.set(mode);
-    // The sound caps: free hardware buffers (all, static), free 3D buffers (all, static).
+    // The sound caps: the free hardware buffers (static, streaming).
     let caps = audio.state.sound_caps.get();
     let (channels, _) = rc2k_core::audio::modes::channels(
         mode,
@@ -37,11 +37,10 @@ pub fn set_mode(
             caps.free_hardware.static_buffers,
             caps.free_hardware.streaming,
         ],
-        [caps.free_3d.static_buffers, caps.free_3d.streaming],
     );
     audio.state.vars_mut().channel_count = channels;
-    let ok = !sd::reopen_sound(&audio.state, system)?
-        && crate::audio::primary::make_primary(audio, system)?;
+    let ok =
+        !sd::reopen_sound(&audio.state, system)? && crate::audio::primary::make_primary(audio)?;
     if ok {
         open_way(audio, system, audio.state.sound_mode.get())?;
         // No pause before playing (the sound card of 1999 needed a second's wait on every start

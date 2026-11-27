@@ -21,6 +21,7 @@ use crate::menu::owner::Menus;
 use crate::menu::owner::Tables;
 use crate::owners::Owners;
 use crate::race::settings_copy::StepOperand;
+use rc2k_core::audio::modes::AudioChoices;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Then {
@@ -157,38 +158,29 @@ pub(super) fn step_start_pick(tables: &Tables, c: StartPick<'_>, up: bool) {
     tables.captions.write().caption_lists[c.pick] = pick;
 }
 
-/// The work values of the audio options, in the order of their places among the choices.
-fn choices(menus: &Menus) -> [(u32, usize); 5] {
-    use rc2k_core::audio::modes::{CHANNELS, DOLBY, DS3D, EAX, QUALITY};
+/// The audio choices the work values hold.
+fn choices(menus: &Menus) -> AudioChoices {
     let work = menus.options.read();
-    [
-        (work.audio_quality, QUALITY),
-        (work.channels, CHANNELS),
-        (work.dolby, DOLBY),
-        (work.eax, EAX),
-        (work.ds3d, DS3D),
-    ]
+    AudioChoices {
+        quality: work.audio_quality,
+        channels: work.channels,
+        dolby: work.dolby,
+    }
 }
+
 /// `menu::apply_audio_choices`.
 pub(super) fn apply_audio_choices(
     menus: &Menus,
     audio: &crate::audio::owner::Audio,
 ) -> Result<(), Refused> {
-    for (value, n) in choices(menus) {
-        audio.state.audio_options.update(|o| o.choice[n] = value);
-    }
+    let choice = choices(menus);
+    audio.state.audio_options.update(|o| o.choice = choice);
     // `audio::choose_modes` with the game's log.
     crate::audio::choose_modes::in_game(audio, &mut crate::audio::choose_modes::real_log)?;
     let applied = audio.state.audio_options.get().applied;
     let mut work = menus.options.write();
-    use rc2k_core::audio::modes::{CHANNELS, DOLBY, DS3D, EAX, QUALITY};
-    let [quality, channels, dolby, eax, ds3d] =
-        [QUALITY, CHANNELS, DOLBY, EAX, DS3D].map(|n| applied[n]);
-    work.audio_quality = quality;
-    work.channels = channels;
-    work.dolby = dolby;
-    work.eax = eax;
-    work.ds3d = ds3d;
-
+    work.audio_quality = applied.quality;
+    work.channels = applied.channels;
+    work.dolby = applied.dolby;
     Ok(())
 }

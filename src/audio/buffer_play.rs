@@ -1,12 +1,8 @@
-//! What `audio::is_playing`, `rewind_buffer`, `play_buffer`, `stop_buffer` and `commit_3d` share:
-//! a voice's buffer started, stopped and asked after, one COM call each.
+//! What `audio::is_playing`, `rewind_buffer`, `play_buffer` and `stop_buffer` share: a voice's
+//! buffer started, stopped and asked after, one COM call each.
 
-use crate::audio::own::AudioOwn;
 use crate::audio::voices::*;
 use crate::errors::{BadInput, Refused};
-
-/// `GetStatus`: the buffer plays.
-pub const PLAYING: u32 = 1;
 
 fn buffer(v: &Voice) -> Result<u32, Refused> {
     if v.buffer == 0 {
@@ -23,11 +19,10 @@ pub(super) fn log_failed_play(what: &str, result: i32) {
     ));
 }
 
-/// `GetStatus` into a dword: the status.
-pub(super) fn is_playing(v: &Voice) -> Result<u32, Refused> {
+/// Whether the voice's buffer plays.
+pub(super) fn is_playing(v: &Voice) -> Result<bool, Refused> {
     let b = buffer(v)?;
-    // A failed call leaves the status 0.
-    Ok(crate::platform::sound::status(b).unwrap_or(0))
+    Ok(crate::platform::sound::is_playing(b))
 }
 
 /// `SetCurrentPosition` with 0.
@@ -52,13 +47,4 @@ pub fn play_buffer(v: &Voice) -> Result<(i32, bool), Refused> {
 pub(super) fn stop_buffer(v: &Voice) -> Result<i32, Refused> {
     let b = buffer(v)?;
     Ok(crate::platform::sound::stop(b))
-}
-
-/// The 3D listener's `CommitDeferredSettings`.
-pub(super) fn commit_3d(state: &AudioOwn) -> Result<i32, Refused> {
-    let object = state.vars().sound_listener;
-    if object == 0 {
-        return Err(BadInput("no 3D listener").into());
-    }
-    Ok(crate::platform::sound::commit_deferred(object))
 }

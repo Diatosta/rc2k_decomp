@@ -94,9 +94,9 @@ each key in this table was not tried one by one for this page.
 | `videomodemain`, `videomodegame` | The screen modes of the menus and of the race (the options files hold the same two values). The screen always has 32 bits a pixel: a 16-bit mode is taken as the same size at 32 bits, and a first start picks 800 × 600 at 32 bits. The window has the race's size from the start to the end: the menus are always drawn at 800 × 600 and shown scaled in it ([Differences from the original](Differences-from-the-original)), so a menu mode other than 800 × 600 in the files changes nothing. |
 | `lexcontrol`, `sparksmode`, `textflashmode` | Developers' switches for the texts and the menus. |
 | `notaskswitch` | Windows task switching. |
-| `noprichange`, `nocdaudio`, `forceno3dcard`, `ignoreprimary`, `ignoresecondary`, `ignoremmx`, `ignorekatmai`, `ignoreamdk3d`, `ignorea3d`, `forcedx5`, `agpmode`, `force3dtrans`, `force3dalpha`, `force3dshadow`, `force3dfogging` | Read and not used: the process's priority is left alone, there is no CD audio, there is one display card, and the game's arithmetic has one path whatever the processor; the game has no A3D sound and no Direct3D switches to force. |
+| `noprichange`, `nocdaudio`, `forceno3dcard`, `ignoreprimary`, `ignoresecondary`, `ignoremmx`, `ignorekatmai`, `ignoreamdk3d`, `ignorea3d`, `ignoreds3d`, `ignoredsv`, `ignoreeax`, `forcedx5`, `agpmode`, `force3dtrans`, `force3dalpha`, `force3dshadow`, `force3dfogging` | Read and not used: the process's priority is left alone, there is no CD audio, there is one display card, and the game's arithmetic has one path whatever the processor; the game has no A3D, 3D sound, voice manager or EAX and no Direct3D switches to force. |
 | `altmemenable`, `altmemheapsize`, `wavheapsize`, `bundleheapsize`, `imageheapsize`, `gamegfxheapsize` | Sizes of the 1999 game's memory pools. |
-| `audiobasefreq`, `ignoreds3d`, `ignoredsv`, `ignoreeax` | Sound hardware: the mixing rate, 3D sound systems. |
+| `audiobasefreq` | Sound hardware: the mixing rate. |
 | `v3driverfix`, `nopngdecode` | Display cards and drawing work-arounds. |
 
 A made-up `var/ral.cfg`:

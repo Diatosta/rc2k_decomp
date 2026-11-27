@@ -37,14 +37,6 @@ pub struct OptionValues {
     pub headlights: u32,
     /// The audio quality chosen (`menu::next_audio_quality`).
     pub audio_quality: u32,
-    /// The DirectSound 3D switch.
-    pub ds3d: u32,
-    /// The EAX switch.
-    pub eax: u32,
-    /// The switch of Aureal's A3D as the options files hold it. The game has no A3D: no page
-    /// shows this and nothing reads it; it is kept so that a file is written back as it was
-    /// read (a file loaded at the start has it 0: `Options::without_a3d`).
-    pub retired_a3d: u32,
     /// The Dolby switch.
     pub dolby: u32,
     /// The channels chosen.
@@ -106,9 +98,6 @@ impl MenuOptions {
             car_detail: 0x1,
             headlights: 0x0,
             audio_quality: 0x3,
-            ds3d: 0x0,
-            eax: 0x0,
-            retired_a3d: 0x0,
             dolby: 0x0,
             channels: 0x1,
             menu_music_volume: 0x40,
@@ -144,15 +133,11 @@ impl MenuOptions {
         }
     }
 
-    /// Stores the five values of the sound page: the audio quality, DS3D, EAX, Dolby and the
-    /// channels (`screens::load_audio_settings`).
-    pub fn set_audio_page(&self, values: [u32; 5]) {
+    /// Stores the three values of the sound page: the audio quality, Dolby and the channels
+    /// (`screens::load_audio_settings`).
+    pub fn set_audio_page(&self, values: [u32; 3]) {
         let mut v = self.write();
-        v.audio_quality = values[0];
-        v.ds3d = values[1];
-        v.eax = values[2];
-        v.dolby = values[3];
-        v.channels = values[4];
+        [v.audio_quality, v.dolby, v.channels] = values;
     }
 
     /// The first run of the options file: mipmapping .. headlights, eleven little-endian dwords.
@@ -190,31 +175,28 @@ impl MenuOptions {
         v.headlights = k;
     }
 
-    /// The second run: the audio quality, the 3D switches and the channels, six dwords.
+    /// The second run: the audio quality, the three retired switches (`RETIRED_AUDIO_SWITCHES`,
+    /// off), Dolby and the channels, six dwords.
     pub fn audio_run_bytes(&self) -> Vec<u8> {
         let v = self.read();
-        le_bytes(&[
-            v.audio_quality,
-            v.ds3d,
-            v.eax,
-            v.retired_a3d,
-            v.dolby,
-            v.channels,
-        ])
+        let [first, second, third] = RETIRED_AUDIO_SWITCHES;
+        le_bytes(&[v.audio_quality, first, second, third, v.dolby, v.channels])
     }
 
     /// Sets the second run from the file's bytes.
     pub fn set_audio_run(&self, bytes: &[u8]) {
-        let [a, b, c, d, e, f] = le_words(bytes);
+        // The retired switches are not read: a file's are off after its load.
+        let [quality, _, _, _, dolby, channels] = le_words(bytes);
         let mut v = self.write();
-        v.audio_quality = a;
-        v.ds3d = b;
-        v.eax = c;
-        v.retired_a3d = d;
-        v.dolby = e;
-        v.channels = f;
+        v.audio_quality = quality;
+        v.dolby = dolby;
+        v.channels = channels;
     }
 }
+
+/// The switches of 3D sound, EAX and Aureal's A3D, which the options files still hold between the
+/// audio quality and Dolby: written off, whatever a file said (`Options::in_plain_stereo`).
+const RETIRED_AUDIO_SWITCHES: [u32; 3] = [0; 3];
 
 fn le_bytes(words: &[u32]) -> Vec<u8> {
     words.iter().flat_map(|w| w.to_le_bytes()).collect()

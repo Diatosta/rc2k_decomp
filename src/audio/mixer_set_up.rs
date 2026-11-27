@@ -4,8 +4,8 @@
 use crate::audio::own::AudioThread;
 use crate::errors::Refused;
 use crate::system::owner::System;
+use rc2k_core::audio::modes::MIXER;
 
-pub(super) const MODE_MIXER: u32 = 0x4_0000;
 /// `SetCooperativeLevel`: write the primary buffer.
 const WRITE_PRIMARY: u32 = 4;
 
@@ -14,7 +14,7 @@ const WRITE_PRIMARY: u32 = 4;
 /// most a turn mixes (40 ms), the shift and the cursors are set; the channels are cleared. A
 /// failure closes the mixer and returns false.
 pub fn set_up_primary_mixer(audio: &AudioThread, system: &System) -> Result<bool, Refused> {
-    if audio.state.sound_mode.get() & MODE_MIXER == 0 {
+    if audio.state.sound_mode.get() & MIXER == 0 {
         return Ok(true);
     }
     let failed = || close_primary_mixer(audio, system).map(|_| false);
@@ -25,7 +25,7 @@ pub fn set_up_primary_mixer(audio: &AudioThread, system: &System) -> Result<bool
         system.session.host.window.get(),
         WRITE_PRIMARY,
     ) != 0
-        || crate::audio::primary::make_primary(audio, system).map(|made| !made)?
+        || crate::audio::primary::make_primary(audio).map(|made| !made)?
     {
         return failed();
     }
@@ -111,5 +111,5 @@ pub fn close_primary_mixer(audio: &AudioThread, system: &System) -> Result<bool,
     crate::audio::sound_device::release_primary(state);
     let ds = state.vars().direct_sound;
     crate::platform::sound::set_cooperative_level(ds, system.session.host.window.get(), 3);
-    Ok(!crate::audio::primary::make_primary(audio, system)?)
+    Ok(!crate::audio::primary::make_primary(audio)?)
 }

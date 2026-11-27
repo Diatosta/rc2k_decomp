@@ -217,7 +217,7 @@ pub struct PagesView {
     /// 11 switches: mipmapping, buffering, mode changed, modes switch, lens flare, two unused
     /// percentages, reflections, car shadows, car detail, headlights.
     pub switches: Vec<u32>,
-    /// Audio quality, DirectSound 3D, EAX, the retired A3D switch, Dolby, channels.
+    /// Audio quality, the retired switches of 3D sound, EAX and A3D, Dolby, channels.
     pub audio: Vec<u32>,
     pub services: u32,
     pub event_kept: u32,

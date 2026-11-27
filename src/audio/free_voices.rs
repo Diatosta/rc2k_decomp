@@ -11,8 +11,6 @@ pub(super) fn free_voices(audio: &AudioThread) -> Result<(), Refused> {
         return Err(BadInput("more than `VOICES` voices").into());
     }
     if count != 0 {
-        crate::audio::release_eax::release_eax(&audio.state);
-        crate::audio::release_voice_manager::release_voice_manager(&audio.state);
         for n in 0..count as usize {
             crate::audio::release_voice::release_voice(
                 &audio.state,
@@ -25,7 +23,6 @@ pub(super) fn free_voices(audio: &AudioThread) -> Result<(), Refused> {
         audio.sample_records.set_first_voice(n, 0);
     }
     crate::audio::clear_channels::clear_channels(audio);
-    audio.state.vars_mut().commit_3d = 0;
     audio.state.channels_used.set(0);
     audio.state.vars_mut().playing_voices = 0;
     audio.state.vars_mut().stopping_voices = 0;

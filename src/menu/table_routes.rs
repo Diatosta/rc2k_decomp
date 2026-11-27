@@ -646,7 +646,7 @@ pub(super) fn screen_fn(o: Owners<'static>, f: ScreenFn) -> Result<(), Refused> 
             draw_graphics_settings::draw_graphics_settings(o, o.gfx, &mut GameCanvas::new(o.gfx))
         }
         ScreenFn::DrawSoundSettings => {
-            draw_sound_settings::draw_sound_settings(o, o.audio, &mut GameCanvas::new(o.gfx))
+            draw_sound_settings::draw_sound_settings(o, &mut GameCanvas::new(o.gfx))
         }
         ScreenFn::ReplayRangeCaption => Ok(best_scores::replay_range_caption(
             &menus.tables.pages,

@@ -41,7 +41,7 @@ pub(super) fn play_cue_queue(
     }
     so.borrow_mut().cue_queue = queue;
     if let CueTurn::Play { sound } = turn {
-        crate::sound::play_sound::play_sound_in(audio, sound, OWN, OWN, [0; 3]);
+        crate::sound::play_sound::play_sound_in(audio, sound, OWN, OWN, 0);
     }
     Ok(())
 }

@@ -5,17 +5,15 @@
 //! the channel's position, format, data, length and kind, the voice sounding), a voice
 //! that does not loop and whose channel the mixer no longer uses taken to the stopping
 //! list's front with its channel freed; then the stopping list emptied, each of its voices
-//! marked to be set up again (dirty 0xF, state 0) and its channel freed. After the mix the
+//! marked to be set up again (all its settings dirty, state 0) and its channel freed. After the mix the
 //! playing list is looked through once more for voices that ended.
 
 use crate::Invalid;
+use crate::audio::modes::DOLBY;
 use crate::audio::voices::{
-    DIRTY_FREQUENCY, DIRTY_PAN, DIRTY_RESTART, DIRTY_VOLUME, Link, Lists, MixerChannel, Pool,
-    Voice, list,
+    DIRTY_FREQUENCY, DIRTY_PAN, DIRTY_RESTART, DIRTY_SETTINGS, DIRTY_VOLUME, Link, Lists,
+    MixerChannel, Pool, Voice, list,
 };
-
-/// The sound mode's bit: the right channel's sign follows the voice's pan sign (surround).
-pub(crate) const MODE_SURROUND: u32 = 0x200_0000;
 
 /// A voice's dirty bits carried out on its channel; `rate` the mixing rate (not 0 when the
 /// frequency is dirty).
@@ -47,7 +45,7 @@ fn apply_to_channel(c: &mut MixerChannel, x: &Voice, rate: u32, mode: u32, resta
         };
         c.left = l.wrapping_mul(volume) >> 6;
         let mut right = r.wrapping_mul(volume) >> 6;
-        if mode & MODE_SURROUND != 0 && x.pan_sign < 0 {
+        if mode & DOLBY != 0 && x.pan_sign < 0 {
             right = right.wrapping_neg();
         }
         c.right = right;
@@ -128,7 +126,7 @@ pub fn before_mix<P: Pool>(
     lists.stopping = 0;
     while at != 0 {
         let channel = pool.update_voice(at, |x| {
-            x.dirty |= 0xF;
+            x.dirty |= DIRTY_SETTINGS;
             x.state = 0;
             x.channel
         });
@@ -240,7 +238,7 @@ mod tests {
             channels_used: 2,
             channel_count: 4,
         };
-        before_mix(&mut t, &mut l, 22050, MODE_SURROUND).unwrap();
+        before_mix(&mut t, &mut l, 22050, DOLBY).unwrap();
         assert_eq!((l.playing, l.stopping, l.channels_used), (v(0), 0, 1));
         let ch = t.channel(c(0));
         assert_eq!(
@@ -249,7 +247,10 @@ mod tests {
         );
         assert_eq!((t.voice(v(0)).state, t.voice(v(0)).dirty), (2, 0));
         assert_eq!((t.voice(v(1)).channel, t.voice(v(1)).next), (0, 0));
-        assert_eq!((t.voice(v(2)).dirty, t.channel(c(2)).used), (0xF, 0));
+        assert_eq!(
+            (t.voice(v(2)).dirty, t.channel(c(2)).used),
+            (DIRTY_SETTINGS, 0)
+        );
         after_mix(&mut t, &mut l, 22050, 0).unwrap();
         assert_eq!(l.playing, v(0));
         t.voice_mut(v(0)).channel = 0;

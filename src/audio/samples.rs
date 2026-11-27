@@ -10,6 +10,7 @@ use crate::audio::own::{AudioOwn, AudioThread};
 use crate::audio::voices::*;
 use crate::errors::Refused;
 use crate::memory::session::Plain;
+use rc2k_core::audio::modes::OWN_BUFFERS;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -140,7 +141,7 @@ pub fn fill_voice(
         &record,
         shared,
         &from_file,
-        sound_mode & 0x1_0000 != 0,
+        sound_mode & OWN_BUFFERS != 0,
         // The record's level (`audio::sample_records::VolumeLevel`).
         |factor| {
             crate::audio::sample_records::volume_level(audio, factor).unwrap_or_else(|e| {

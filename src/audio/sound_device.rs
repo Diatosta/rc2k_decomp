@@ -10,7 +10,6 @@ use rc2k_core::audio::device::SoundCaps;
 
 const CAPS_TEXT: &std::ffi::CStr = c"AUD: sound caps: flgs/pri/min/max:\t";
 const MAX_HW_TEXT: &std::ffi::CStr = c" maxhw: all/static/stream (free)\t";
-const MAX_3D_TEXT: &std::ffi::CStr = c" max3d: all/static/stream (free)\t";
 const CLOSE_TEXT: &std::ffi::CStr = c"AUD: close sound";
 
 /// A text to the log at level 2, with a line's end or not.
@@ -33,20 +32,10 @@ pub(super) fn stop_primary(state: &AudioOwn) {
     crate::audio::thread_parts::stop_primary(state);
 }
 
-/// The 3D listener released.
-pub(super) fn release_listener(state: &AudioOwn) {
-    crate::audio::thread_parts::release_sound_listener(state);
-}
-
 /// The primary buffer's format set for `mode` (at the mix rate setting): false when it failed.
 pub(super) fn set_primary_format(state: &AudioOwn, mode: u32) -> Result<bool, Refused> {
     let rate = state.mix_rate_setting.get();
     crate::audio::primary::set_primary_format(state, mode, rate)
-}
-
-/// The 3D listener opened: false when it failed.
-pub fn open_listener(state: &AudioOwn, system: &System) -> Result<bool, Refused> {
-    crate::audio::primary::open_listener(state, system.session.host.has_fpu.get())
 }
 
 /// DirectSound opened (GUID `guid`) with the game's variables: false when it failed.
@@ -60,8 +49,8 @@ pub(super) fn open_sound_with_direct_sound(
     })
 }
 
-/// Unless there is no primary buffer: stopped, its kept volume put back, the listener released, the
-/// buffer released and forgotten.
+/// Unless there is no primary buffer: stopped, its kept volume put back, the buffer released and
+/// forgotten.
 pub fn release_primary(state: &AudioOwn) {
     {
         let p = state.vars().primary_buffer;
@@ -79,7 +68,6 @@ pub fn release_primary(state: &AudioOwn) {
             crate::platform::sound::set_volume(buffer, volume as i32);
             state.vars_mut().primary_volume_kept = NO_KEPT_VOLUME;
         }
-        release_listener(state);
         crate::platform::sound::release(state.vars().primary_buffer);
         state.vars_mut().primary_buffer = 0;
     }
@@ -107,7 +95,6 @@ pub fn read_caps(state: &AudioOwn) -> Result<(), Refused> {
                 let at = match text {
                     CapsText::Caps => CAPS_TEXT,
                     CapsText::MaxHardware => MAX_HW_TEXT,
-                    CapsText::Max3d => MAX_3D_TEXT,
                 };
                 log_text(at, false);
             }

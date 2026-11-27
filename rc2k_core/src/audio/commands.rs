@@ -160,8 +160,10 @@ impl SoundList {
 const OWN_WORD: u32 = 0xFFFF_FF91;
 /// "The voice's own frequency" in a command word.
 const VOICE_FREQUENCY_WORD: u32 = 0xFFFF_FF90;
-/// "As the sample record says" for one coordinate of a place, in a command word.
-const OWN_PLACE_WORD: u32 = 0xFF80_0000;
+/// The three words after a start command's frequency in its record: the place the sound hash
+/// has always held there, "as the sample record says" in each (a sound has no place of its own
+/// now), kept so the sound hash of a run stays comparable with earlier runs.
+const PLACE_WORDS: [u32; 3] = [0xFF80_0000; 3];
 
 /// A volume or pan a command sets: the sample record's, or a value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -239,9 +241,6 @@ impl Frequency {
     }
 }
 
-/// A place's three coordinates as float bits; 0xFF80_0000 in one is the sample record's.
-pub(crate) type PlaceBits = [u32; 3];
-
 /// Command 1: a sound started, changed or stopped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Start {
@@ -252,35 +251,24 @@ pub struct Start {
     pub volume: Setting,
     pub pan: Setting,
     pub frequency: Frequency,
-    /// The place's three coordinates (float bits), used in the 3D modes; none: the sample
-    /// record's.
-    pub place: Option<PlaceBits>,
 }
 
 impl Start {
     /// The command a sender's words make: `sound_word` holds the number in its low word and bit
-    /// 31 for `only_if_playing`; a place whose three coordinates are all 0xFF80_0000 ("as the
-    /// sample record says") is none.
-    pub fn from_words(
-        sound_word: u32,
-        volume: u32,
-        pan: u32,
-        frequency: u32,
-        place: PlaceBits,
-    ) -> Start {
+    /// 31 for `only_if_playing`.
+    pub fn from_words(sound_word: u32, volume: u32, pan: u32, frequency: u32) -> Start {
         Start {
             sound: sound_word as u16 as i16,
             only_if_playing: sound_word & 0x8000_0000 != 0,
             volume: Setting::from_word(volume),
             pan: Setting::from_word(pan),
             frequency: Frequency::from_word(frequency),
-            place: (place != [OWN_PLACE_WORD; 3]).then_some(place),
         }
     }
 
     /// The words a record holds: the inverse of `from_words`.
     fn words(&self) -> [u32; 7] {
-        let [x, y, z] = self.place.unwrap_or([OWN_PLACE_WORD; 3]);
+        let [x, y, z] = PLACE_WORDS;
         [
             self.sound as u16 as u32 | (self.only_if_playing as u32) << 31,
             self.volume.word(),
@@ -334,8 +322,6 @@ impl StreamAction {
 pub enum Command {
     /// 1: a sound started, changed or stopped.
     Start(Start),
-    /// 2: the EAX room asked.
-    Room(u32),
     /// 3: a list of sounds loaded (none: nothing).
     Load(Option<SoundList>),
     /// 4: every voice given back.
@@ -371,7 +357,6 @@ impl Command {
     pub fn record_words(&self) -> (u32, [u32; 7]) {
         match *self {
             Command::Start(s) => (1, s.words()),
-            Command::Room(room) => (2, [room, 0, 0, 0, 0, 0, 0]),
             Command::Load(list) => (3, [list.map_or(0, SoundList::word), 0, 0, 0, 0, 0, 0]),
             Command::Free => (4, [0; 7]),
             Command::Mode(mode) => (5, [mode, 0, 0, 0, 0, 0, 0]),
@@ -519,7 +504,7 @@ mod tests {
 
     #[test]
     fn sounds_are_signed_words() {
-        let start = |sound_word| Start::from_words(sound_word, 0, 0, 0, [0; 3]);
+        let start = |sound_word| Start::from_words(sound_word, 0, 0, 0);
         assert_eq!(start(0x1_FFFE).sound, -2);
         assert_eq!(start(0x8000_0005).sound, 5);
         assert!(start(0x8000_0005).only_if_playing && !start(0x1_FFFE).only_if_playing);
@@ -536,11 +521,6 @@ mod tests {
         assert_eq!(Frequency::Voice.resolve(7), 0xFFFF_FF90);
         assert_eq!(Frequency::Own.resolve(7), 7);
         assert_eq!(Setting::Value(3).resolve(7), 3);
-        assert_eq!(Start::from_words(1, 2, 3, 4, [0xFF80_0000; 3]).place, None);
-        assert_eq!(
-            Start::from_words(1, 2, 3, 4, [0xFF80_0000, 0, 0]).place,
-            Some([0xFF80_0000, 0, 0])
-        );
     }
 
     #[test]
@@ -564,14 +544,16 @@ mod golden {
     //! the queue must give the same commands in the same order, whatever it is made of.
     use super::*;
 
+    /// A place word of a start command's record.
+    const OWN: u32 = PLACE_WORDS[0];
+
     /// What the audio thread acts on, as text.
     fn heard_text(c: &Command) -> String {
         match c {
             Command::Start(s) => format!(
-                "start sound={} only_if_playing={} volume={:?} pan={:?} frequency={:?} place={:?}",
-                s.sound, s.only_if_playing, s.volume, s.pan, s.frequency, s.place
+                "start sound={} only_if_playing={} volume={:?} pan={:?} frequency={:?}",
+                s.sound, s.only_if_playing, s.volume, s.pan, s.frequency
             ),
-            Command::Room(n) => format!("room {n}"),
             Command::Load(list) => format!("load {:?}", list.map(SoundList::word)),
             Command::Free => "free".into(),
             Command::Mode(n) => format!("mode {n:#x}"),
@@ -596,14 +578,7 @@ mod golden {
     /// `record_words`.
     fn command_from(number: u32, r: [u32; 7]) -> Command {
         match number {
-            1 => Command::Start(Start::from_words(
-                r[0],
-                r[1],
-                r[2],
-                r[3],
-                [r[4], r[5], r[6]],
-            )),
-            2 => Command::Room(r[0]),
+            1 => Command::Start(Start::from_words(r[0], r[1], r[2], r[3])),
             3 => Command::Load(SoundList::from_word(r[0])),
             4 => Command::Free,
             5 => Command::Mode(r[0]),
@@ -625,14 +600,13 @@ mod golden {
         }
     }
 
-    const SENT: [(u32, [u32; 7]); 12] = [
-        (1, [0xFFFE, 5, 0x7F, 0x2000, 1, 2, 3]),
-        (2, [3, 0, 0, 0, 0, 0, 0]),
+    const SENT: [(u32, [u32; 7]); 11] = [
+        (1, [0xFFFE, 5, 0x7F, 0x2000, OWN, OWN, OWN]),
         (3, [1, 0, 0, 0, 0, 0, 0]),
         (3, [0x7E, 0, 0, 0, 0, 0, 0]),
         (3, [0, 0, 0, 0, 0, 0, 0]),
         (4, [0; 7]),
-        (5, [0x10_0000, 0, 0, 0, 0, 0, 0]),
+        (5, [0x1_1221, 0, 0, 0, 0, 0, 0]),
         (7, [0; 7]),
         (8, [0x40, 0, 0, 0, 0, 0, 0]),
         (9, [5, 0, 0x30, 2, 0, 0, 0]),
@@ -640,15 +614,14 @@ mod golden {
         (0xA, [0; 7]),
     ];
 
-    const HEARD: [&str; 12] = [
+    const HEARD: [&str; 11] = [
         "start sound=-2 only_if_playing=false volume=Value(5) pan=Value(127) \
-         frequency=Value(8192) place=Some([1, 2, 3])",
-        "room 3",
+         frequency=Value(8192)",
         "load Some(1)",
         "load Some(126)",
         "load None",
         "free",
-        "mode 0x100000",
+        "mode 0x11221",
         "stop all",
         "volume 64",
         "stream 5 48 2",
@@ -726,48 +699,34 @@ mod frozen_words {
     //! (literals, kept): the sound hash of a run is made of them.
     use super::*;
 
-    fn start(sound_word: u32, volume: u32, pan: u32, frequency: u32, place: [u32; 3]) -> Command {
-        Command::Start(Start::from_words(sound_word, volume, pan, frequency, place))
+    /// A place word of a start command's record.
+    const OWN: u32 = PLACE_WORDS[0];
+
+    fn start(sound_word: u32, volume: u32, pan: u32, frequency: u32) -> Command {
+        Command::Start(Start::from_words(sound_word, volume, pan, frequency))
     }
 
     #[test]
     fn start_words() {
+        // The three place words are always "as the sample record says".
         assert_eq!(
-            start(5, 0x20, 0x7F, 0x2000, [1, 2, 3]).record_words(),
-            (1, [5, 0x20, 0x7F, 0x2000, 1, 2, 3])
+            start(5, 0x20, 0x7F, 0x2000).record_words(),
+            (1, [5, 0x20, 0x7F, 0x2000, OWN, OWN, OWN])
         );
         assert_eq!(
-            start(0x8000_0005, 0, 0, 0, [0xFF80_0000; 3]).record_words(),
+            start(0x8000_0005, 0, 0, 0).record_words(),
+            (1, [0x8000_0005, 0, 0, 0, OWN, OWN, OWN])
+        );
+        assert_eq!(
+            start(0xFFFE, 0xFFFF_FF91, 0xFFFF_FF91, 0xFFFF_FF91).record_words(),
             (
                 1,
-                [0x8000_0005, 0, 0, 0, 0xFF80_0000, 0xFF80_0000, 0xFF80_0000]
+                [0xFFFE, 0xFFFF_FF91, 0xFFFF_FF91, 0xFFFF_FF91, OWN, OWN, OWN]
             )
         );
         assert_eq!(
-            start(
-                0xFFFE,
-                0xFFFF_FF91,
-                0xFFFF_FF91,
-                0xFFFF_FF91,
-                [0xFF80_0000, 1, 2]
-            )
-            .record_words(),
-            (
-                1,
-                [
-                    0xFFFE,
-                    0xFFFF_FF91,
-                    0xFFFF_FF91,
-                    0xFFFF_FF91,
-                    0xFF80_0000,
-                    1,
-                    2
-                ]
-            )
-        );
-        assert_eq!(
-            start(0x1CB, 0x40, 0xFFFF_FFC0, 0xFFFF_FF90, [0; 3]).record_words(),
-            (1, [0x1CB, 0x40, 0xFFFF_FFC0, 0xFFFF_FF90, 0, 0, 0])
+            start(0x1CB, 0x40, 0xFFFF_FFC0, 0xFFFF_FF90).record_words(),
+            (1, [0x1CB, 0x40, 0xFFFF_FFC0, 0xFFFF_FF90, OWN, OWN, OWN])
         );
     }
 

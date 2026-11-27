@@ -17,14 +17,6 @@ pub fn play_flags(v: &Voice) -> u32 {
     }
 }
 
-/// A voice's state while it sounds.
-pub(crate) const SOUNDING: u32 = 2;
-
-/// `audio::set_buffer_place`: deferred (1) while the voice sounds, else at once (0).
-pub fn place_deferral(v: &Voice) -> u32 {
-    u32::from(v.state == SOUNDING)
-}
-
 /// `audio::fill_buffer`: only a voice with a buffer of its own (none shared) is filled.
 pub fn fills(v: &Voice) -> bool {
     v.buffer != 0 && v.source == 0
@@ -51,7 +43,7 @@ pub fn keeps_sample(v: &Voice) -> bool {
 /// `audio::close_primary_mixer`: the primary buffer made again only in the mixer's mode
 /// with a DirectSound (`direct_sound` asked only in that mode).
 pub fn remakes_primary(mode: u32, direct_sound: impl FnOnce() -> u32) -> bool {
-    mode & super::device::MIXER != 0 && direct_sound() != 0
+    mode & super::modes::MIXER != 0 && direct_sound() != 0
 }
 
 #[cfg(test)]
@@ -61,17 +53,11 @@ mod tests {
     #[test]
     fn leaves() {
         let mut v = Voice::default();
-        assert_eq!(
-            (play_flags(&v), place_deferral(&v), fills(&v)),
-            (0, 0, false)
-        );
+        assert_eq!((play_flags(&v), fills(&v)), (0, false));
         v.kind = 1;
         v.state = 2;
         v.buffer = 5;
-        assert_eq!(
-            (play_flags(&v), place_deferral(&v), fills(&v)),
-            (1, 1, true)
-        );
+        assert_eq!((play_flags(&v), fills(&v)), (1, true));
         v.source = 3;
         assert!(!fills(&v) && !keeps_sample(&v));
         assert_eq!(fill_copies(100, [7, 10, 0, 5]), ((100, 7, 10), None));

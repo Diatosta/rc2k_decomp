@@ -45,7 +45,7 @@ pub fn queue_sound_cue(
             // The playing sound: the first cue's sound at its place.
             let at = w[1].wrapping_add(6);
             let playing = *dword(&mut w, at)?;
-            crate::sound::turn_parts::play(audio, playing, 0, 0, [0; 3]);
+            crate::sound::turn_parts::play(audio, playing, 0, 0, 0);
             w[1] = u32::MAX;
             // The entries moved up one, from the last dword down.
             let n = count.wrapping_mul(ENTRY_DWORDS);

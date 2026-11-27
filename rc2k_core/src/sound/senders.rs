@@ -41,24 +41,6 @@ pub fn menu_sound(which: u32, now: u32, next: u32) -> Option<(u32, Option<(u32, 
     Some((now.wrapping_add(MENU_SOUND_GAP), pick))
 }
 
-/// The sound mode bit of the modes that give a sound a place in space.
-pub const MODE_3D: u32 = 0x10_0000;
-
-/// The pan and place command 1 carries, from the sender's `place` (a pan or a coordinate, then
-/// two coordinates): None while sounds are held back; outside the 3D modes the first value is the
-/// pan and there is no place, else the pan is 0 and the place is the three values.
-pub fn sound_place(held_back: u32, mode: u32, place: [u32; 3]) -> Option<(u32, Option<[u32; 3]>)> {
-    if held_back == 1 {
-        return None;
-    }
-    let [first, second, third] = place;
-    Some(if mode & MODE_3D == 0 {
-        (first, None)
-    } else {
-        (0, Some([first, second, third]))
-    })
-}
-
 /// Whether a music volume is to be sent: not the one in use.
 pub fn new_music_volume(volume: u32, in_use: u32) -> bool {
     volume != in_use
@@ -157,15 +139,7 @@ mod tests {
         );
         assert_eq!((menu_sound(1, 49, 50), menu_sound(0, 100, 0)), (None, None));
         assert_eq!(menu_sound(0x200, 100, 0), Some((225, None)));
-        assert_eq!(
-            sound_place(0, MODE_3D, [1, 2, 3]),
-            Some((0, Some([1, 2, 3])))
-        );
-        assert_eq!(sound_place(0, 0, [1, 2, 3]), Some((1, None)));
-        assert_eq!(
-            (sound_place(1, 0, [0; 3]), stopped(0x8001), stopped(5)),
-            (None, None, Some(5))
-        );
+        assert_eq!((stopped(0x8001), stopped(5)), (None, Some(5)));
     }
 
     #[test]

@@ -4,14 +4,11 @@
 //! The buffers' way, in three passes:
 //! - the stopping list: a voice sounding is stopped; every voice's state 0, its channel freed, and
 //!   the list emptied;
-//! - the playing list: a voice with dirty bits and a buffer gets, as marked, its frequency, volume,
-//!   pan and in 3D its place; one not sounding, or marked for a restart, is rewound and, if not
-//!   sounding, played; its dirty bits 0. A voice that does not loop whose buffer no longer plays
-//!   has its channel freed and goes to the stopping list's front;
+//! - the playing list: a voice with dirty bits and a buffer gets, as marked, its frequency, volume
+//!   and pan; one not sounding, or marked for a restart, is rewound and, if not sounding, played;
+//!   its dirty bits 0. A voice that does not loop whose buffer no longer plays has its channel
+//!   freed and goes to the stopping list's front;
 //! - the stopping list again (so a voice that just ended is stopped the same turn).
-//!
-//! Then in 3D: with EAX the room is set when the room asked is not the one set, or the
-//! environment is not the one kept; and the 3D settings are committed when marked.
 //!
 //! Refuses, before anything: a list that does not end within `VOICES` voices; a playing voice that
 //! does not loop without its channel or buffer; a voice to stop without its buffer; a marked
@@ -20,14 +17,13 @@
 use crate::audio::own::AudioThread;
 use crate::audio::voices::{GamePool, voice_of};
 use crate::errors::Refused;
-
-const MODE_MIXER: u32 = 0x4_0000;
+use rc2k_core::audio::modes::{MIXER, OWN_BUFFERS};
 
 pub(super) fn update_voices(audio: &AudioThread) -> Result<(), Refused> {
-    use rc2k_core::audio::voices::{Lists, Room, Step, update_buffers};
+    use rc2k_core::audio::voices::{Lists, Step, update_buffers};
     let mode = audio.state.sound_mode.get();
-    if mode & crate::audio::make_buffer::MODE_OWN_BUFFERS == 0 {
-        if mode & MODE_MIXER != 0 {
+    if mode & OWN_BUFFERS == 0 {
+        if mode & MIXER != 0 {
             crate::audio::update_mixer_voices::update_mixer_voices(audio)?;
         }
         return Ok(());
@@ -38,31 +34,18 @@ pub(super) fn update_voices(audio: &AudioThread) -> Result<(), Refused> {
         channels_used: audio.state.channels_used.get(),
         channel_count: 0,
     };
-    let mut room = Room {
-        asked: audio.state.vars().eax_room,
-        set: audio.state.vars().eax_room_set,
-        commit: audio.state.vars().commit_3d,
-    };
-    let store = |l: &Lists, room: &Room| {
+    let store = |l: &Lists| {
         audio.state.vars_mut().playing_voices = l.playing;
         audio.state.vars_mut().stopping_voices = l.stopping;
         audio.state.channels_used.set(l.channels_used);
-        audio.state.vars_mut().eax_room_set = room.set;
-        audio.state.vars_mut().commit_3d = room.commit;
     };
     let mut pool = GamePool::new(audio);
-    // No step reads what the update changes (the room's step reads the room asked).
-    let done = update_buffers::<_, Refused>(&mut pool, &mut l, mode, &mut room, |step| {
+    // No step reads what the update changes.
+    let done = update_buffers::<_, Refused>(&mut pool, &mut l, |step| {
         use crate::audio::{buffer_play as play, buffer_settings as set};
         match step {
             Step::IsPlaying(at) => {
-                return Ok(play::is_playing(&voice_of(&audio.state, at))? & play::PLAYING != 0);
-            }
-            Step::Room => {
-                crate::audio::set_eax_room::in_game(&audio.state)?;
-            }
-            Step::Commit => {
-                play::commit_3d(&audio.state)?;
+                return play::is_playing(&voice_of(&audio.state, at));
             }
             Step::Frequency(at) => {
                 set::set_buffer_frequency(&voice_of(&audio.state, at))?;
@@ -72,9 +55,6 @@ pub(super) fn update_voices(audio: &AudioThread) -> Result<(), Refused> {
             }
             Step::Pan(at) => {
                 set::set_buffer_pan(&audio.state, &voice_of(&audio.state, at))?;
-            }
-            Step::Place(at) => {
-                set::set_buffer_place(&voice_of(&audio.state, at))?;
             }
             Step::Rewind(at) => {
                 play::rewind_buffer(&voice_of(&audio.state, at))?;
@@ -89,6 +69,6 @@ pub(super) fn update_voices(audio: &AudioThread) -> Result<(), Refused> {
 
         Ok(true)
     });
-    store(&l, &room);
+    store(&l);
     done
 }

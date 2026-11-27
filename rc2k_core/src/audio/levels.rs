@@ -1,6 +1,5 @@
 //! The audio thread's levels: which entry of the volume table a volume, a pan or the master volume
-//! takes, a buffer's frequency, the kept master volume, the samples' work buffer's size and the EAX
-//! rooms' entries.
+//! takes, a buffer's frequency, the kept master volume, and the samples' work buffer's size.
 //!
 //! The volume table has 0x41 entries, DirectSound's hundredths of a decibel from silence (index 0)
 //! to full (0x40); the table itself is the caller's, asked for only at the index it reads.
@@ -70,18 +69,6 @@ pub fn sample_buffer_size(kb: u32) -> u32 {
     }
 }
 
-/// The EAX rooms: ten reverbs of 0x10 bytes.
-pub(crate) const EAX_ROOMS: u32 = 10;
-pub(crate) const EAX_ROOM_LEN: u32 = 0x10;
-
-/// Where room `room`'s reverb is in the rooms' table. Refused: past the ten.
-pub fn eax_room_offset(room: u32) -> Result<u32, Invalid> {
-    if room >= EAX_ROOMS {
-        return Err(Invalid("an EAX room past the table"));
-    }
-    Ok(room * EAX_ROOM_LEN)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -123,7 +110,5 @@ mod tests {
         assert_eq!(sample_buffer_size(0), 0x400);
         assert_eq!(sample_buffer_size(0x40_0000), 0x400);
         assert_eq!(sample_buffer_size(64), 0x1_0000);
-        assert_eq!(eax_room_offset(9), Ok(0x90));
-        assert!(eax_room_offset(10).is_err());
     }
 }

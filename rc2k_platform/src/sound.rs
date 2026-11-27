@@ -1,8 +1,8 @@
 //! A stand-in for DirectSound, on one SDL3 audio stream.
 //!
 //! The audio code calls DirectSound's methods as the functions here, on objects held as ids: a
-//! device, its buffers (the primary one and the secondary ones, with duplicates sharing their
-//! data), the buffers' 3D interfaces and the 3D listener. Results are DirectSound's codes, which
+//! device and its buffers (the primary one and the secondary ones, with duplicates sharing their
+//! data). Results are DirectSound's codes, which
 //! the game checks and logs. A small software mixer in SDL's audio callback plays every playing
 //! buffer: its data (8 or 16 bits, mono or stereo) at its frequency, with its volume and pan, into
 //! 44100 Hz 16-bit stereo; the primary buffer too, which in the Dolby mode is where the game's own
@@ -11,13 +11,8 @@
 //! volume is the whole output's. The secondary buffers play at `SECONDARY_GAIN`: the game's own
 //! mixer leaves 12 dB of headroom, which would put the effects of the Dolby mode 12 dB below the
 //! other modes'; the gain makes every mode, and the music beside the Dolby mode's effects, sound
-//! alike. 3D placing: a buffer's 3D interface keeps its place, its least and greatest distances and
-//! its mode; the listener stays where the game leaves it (at the origin, facing +z: the game places
-//! the sounds around the listener itself) with its roll-off factor. A placed buffer is heard at
-//! DirectSound 3D's distance (the least distance over the distance, to the roll-off's power, held
-//! at the greatest distance) and panned by its direction (equal power); its own pan is not used
-//! then, as in DirectSound. Not done: Doppler, cones, EAX and the voice manager (their property
-//! sets are not offered: `query_interface` answers `E_NOINTERFACE`, as a DirectSound without them).
+//! alike. A buffer is placed between the speakers by its pan alone (plain stereo): there is no 3D
+//! placing, no EAX and no voice manager.
 
 use rc2k_core::math::portable;
 use std::collections::BTreeMap;
@@ -37,17 +32,12 @@ pub static SOUND_IN_BACKGROUND: std::sync::atomic::AtomicBool =
 pub static FILM_VOLUME: std::sync::atomic::AtomicU32 =
     std::sync::atomic::AtomicU32::new(FULL_VOLUME);
 
-const E_NOINTERFACE: i32 = 0x8000_4002u32 as i32;
 /// `DSERR_NODRIVER`.
 const NO_DRIVER: i32 = 0x8878_0078u32 as i32;
 const E_INVALIDARG: i32 = 0x8007_0057u32 as i32;
-const IID_3D_BUFFER: u32 = 0x279A_FA86;
-const IID_3D_LISTENER: u32 = 0x279A_FA84;
-/// `DSBCAPS_PRIMARYBUFFER`, `DSBPLAY_LOOPING`, `DSBSTATUS_PLAYING` / `_LOOPING`.
+/// `DSBCAPS_PRIMARYBUFFER`, `DSBPLAY_LOOPING`.
 const PRIMARY: u32 = 1;
 const LOOPING: u32 = 1;
-const STATUS_PLAYING: u32 = 1;
-const STATUS_LOOPING: u32 = 4;
 /// What `GetCaps` says of the device (as Wine's does: no hardware buffers).
 const CAPS_FLAGS: u32 = 0xF5F;
 
@@ -101,68 +91,11 @@ struct Buffer {
     looping: bool,
     volume: i32,
     pan: i32,
-    /// Its place in 3D, once its 3D interface was asked for.
-    space: Option<Space>,
-}
-
-/// A buffer's 3D settings (DirectSound 3D's defaults at first; the game sets only the
-/// place and the least distance).
-#[derive(Clone, Copy)]
-struct Space {
-    place: [f32; 3],
-    least: f32,
-    greatest: f32,
-    /// 0 normal, 1 around the listener, 2 not placed.
-    mode: u32,
-}
-
-impl Space {
-    const DEFAULT: Self = Self {
-        place: [0.0; 3],
-        least: 1.0,
-        greatest: 1.0e9,
-        mode: 0,
-    };
-
-    /// The gains for the left and right channels.
-    fn gains(&self, rolloff: f32) -> Option<(f32, f32)> {
-        if self.mode == 2 {
-            return None;
-        }
-        let [x, y, z] = self.place;
-        let distance = (x * x + y * y + z * z).sqrt();
-        if !distance.is_finite() {
-            return Some((0.0, 0.0));
-        }
-        let least = self.least.max(1.0e-6);
-        let held = distance.min(self.greatest.max(least));
-        let level = if held <= least {
-            1.0
-        } else {
-            portable::powf(least / held, rolloff.max(0.0))
-        };
-        // -1 all left .. 1 all right, by the direction's x.
-        let side = if distance > 1.0e-6 {
-            (x / distance).clamp(-1.0, 1.0)
-        } else {
-            0.0
-        };
-        let angle = (side + 1.0) * std::f32::consts::FRAC_PI_4;
-        let both = std::f32::consts::SQRT_2;
-        Some((
-            level * portable::cosf(angle) * both,
-            level * portable::sinf(angle) * both,
-        ))
-    }
 }
 
 enum Kind {
     Device,
     Buffer(Buffer),
-    /// A buffer's 3D interface: the buffer's id.
-    Space(u32),
-    /// The listener (its roll-off is the state's).
-    Listener,
 }
 
 struct Entry {
@@ -176,8 +109,6 @@ struct State {
     entries: BTreeMap<u32, Entry>,
     next: u32,
     primary: Option<u32>,
-    /// The listener's roll-off factor (DirectSound's default; the game leaves it).
-    rolloff: f32,
     /// The window's focus flag (1: in front), set when the device is created.
     window_focused: Option<&'static crate::memory::session::Dword>,
 }
@@ -193,7 +124,6 @@ fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
         entries: BTreeMap::new(),
         next: 1,
         primary: None,
-        rolloff: 1.0,
         window_focused: None,
     }))
 }
@@ -223,27 +153,6 @@ fn with_buffer(id: u32, f: impl FnOnce(&mut Buffer)) -> i32 {
     })
 }
 
-/// The 3D settings of the buffer whose 3D interface is `id`, changed by `f`.
-fn with_space(id: u32, f: impl FnOnce(&mut Space)) -> i32 {
-    with(|s| {
-        let Some(Entry {
-            kind: Kind::Space(owner),
-            ..
-        }) = s.entries.get(&id)
-        else {
-            return E_INVALIDARG;
-        };
-        let owner = *owner;
-        match buffer(s, owner).and_then(|b| b.space.as_mut()) {
-            Some(p) => {
-                f(p);
-                OK
-            }
-            None => E_INVALIDARG,
-        }
-    })
-}
-
 /// A primary buffer's size for a format: a quarter of a second, whole frames.
 fn primary_bytes(f: &Format) -> u32 {
     (f.rate * f.block() / 4) / f.block() * f.block()
@@ -251,8 +160,7 @@ fn primary_bytes(f: &Format) -> u32 {
 
 // ---- every object (IUnknown) ----
 
-/// `Release`: the references left; at none the object goes (a 3D interface lets its
-/// buffer go too).
+/// `Release`: the references left; at none the object goes.
 pub fn release(id: u32) -> u32 {
     with(|s| {
         let Some(e) = s.entries.get_mut(&id) else {
@@ -261,50 +169,12 @@ pub fn release(id: u32) -> u32 {
         e.refs -= 1;
         let left = e.refs;
         if left == 0 {
-            let owner = match e.kind {
-                Kind::Space(owner) => Some(owner),
-                _ => None,
-            };
             s.entries.remove(&id);
             if s.primary == Some(id) {
                 s.primary = None;
             }
-            if let Some(owner) = owner
-                && let Some(b) = s.entries.get_mut(&owner)
-            {
-                b.refs -= 1;
-                if b.refs == 0 {
-                    s.entries.remove(&owner);
-                }
-            }
         }
         left
-    })
-}
-
-/// `QueryInterface` by the interface id's first dword: a secondary buffer's 3D interface,
-/// the primary buffer's listener; anything else (the property sets) `E_NOINTERFACE`.
-pub fn query_interface(id: u32, iid: u32) -> Result<u32, i32> {
-    with(|s| {
-        let primary = match buffer(s, id) {
-            Some(b) => b.flags & PRIMARY != 0,
-            None => return Err(E_NOINTERFACE),
-        };
-        let kind = match (iid, primary) {
-            (IID_3D_BUFFER, false) => {
-                if let Some(b) = buffer(s, id) {
-                    b.space.get_or_insert(Space::DEFAULT);
-                }
-                // The buffer is kept while its 3D interface is.
-                if let Some(e) = s.entries.get_mut(&id) {
-                    e.refs += 1;
-                }
-                Kind::Space(id)
-            }
-            (IID_3D_LISTENER, true) => Kind::Listener,
-            _ => return Err(E_NOINTERFACE),
-        };
-        Ok(new_object(s, kind))
     })
 }
 
@@ -343,7 +213,6 @@ pub fn create_sound_buffer(flags: u32, bytes: u32, format: Option<Format>) -> u3
                 looping: false,
                 volume: 0,
                 pan: 0,
-                space: None,
             }),
         );
         if primary {
@@ -410,16 +279,9 @@ pub fn volume(id: u32) -> Result<i32, i32> {
     with(|s| buffer(s, id).map(|b| b.volume).ok_or(E_INVALIDARG))
 }
 
-/// `GetStatus`: `DSBSTATUS_PLAYING`, with `_LOOPING`.
-pub fn status(id: u32) -> Result<u32, i32> {
-    with(|s| {
-        let b = buffer(s, id).ok_or(E_INVALIDARG)?;
-        Ok(if b.playing {
-            STATUS_PLAYING | if b.looping { STATUS_LOOPING } else { 0 }
-        } else {
-            0
-        })
-    })
+/// `GetStatus`: whether the buffer plays (a buffer that is not there does not).
+pub fn is_playing(id: u32) -> bool {
+    with(|s| buffer(s, id).is_some_and(|b| b.playing))
 }
 
 /// `Lock`: the two parts (place in the buffer + 1, 0 for none; bytes) of `bytes` from
@@ -537,23 +399,6 @@ pub fn stop(id: u32) -> i32 {
     with_buffer(id, |b| b.playing = false)
 }
 
-// ---- 3D (IDirectSound3DBuffer, IDirectSound3DListener) ----
-
-/// `SetPosition(x, y, z, apply)`: deferred or not, taken at once (the game commits each turn).
-pub fn set_place(id: u32, place: [f32; 3]) -> i32 {
-    with_space(id, |p| p.place = place)
-}
-
-/// `SetMinDistance(value, apply)`, taken at once.
-pub fn set_min_distance(id: u32, value: f32) -> i32 {
-    with_space(id, |p| p.least = value)
-}
-
-/// The listener's `CommitDeferredSettings`: everything is taken at once.
-pub fn commit_deferred(_listener: u32) -> i32 {
-    OK
-}
-
 // ---- the mixer ----
 
 /// Hundredths of a decibel to a gain.
@@ -566,7 +411,7 @@ fn gain(centibels: i32) -> f32 {
 const SECONDARY_GAIN: f32 = 0.25;
 
 /// One buffer added into `out` (stereo frames at `OUT_RATE`), its position moved on.
-fn mix_into(b: &mut Buffer, master: f32, rolloff: f32, out: &mut [f32]) {
+fn mix_into(b: &mut Buffer, master: f32, out: &mut [f32]) {
     let f = b.format;
     let block = f.block() as usize;
     let frames = (b.bytes as usize / block).max(1);
@@ -577,10 +422,10 @@ fn mix_into(b: &mut Buffer, master: f32, rolloff: f32, out: &mut [f32]) {
     };
     let step = rate as f64 / OUT_RATE as f64;
     let g = gain(b.volume) * master;
-    let (left, right) = match b.space.and_then(|p| p.gains(rolloff)) {
-        Some((l, r)) => (g * l, g * r),
-        None if b.pan < 0 => (g, g * gain(b.pan)),
-        None => (g * gain(-b.pan), g),
+    let (left, right) = if b.pan < 0 {
+        (g, g * gain(b.pan))
+    } else {
+        (g * gain(-b.pan), g)
     };
     let data = bytes_of(&b.data);
     let data: &[u8] = &data;
@@ -703,7 +548,6 @@ pub fn mixed_frames(frames: usize) -> Vec<i16> {
                 _ => None,
             })
             .unwrap_or(1.0);
-        let rolloff = s.rolloff;
         for e in s.entries.values_mut() {
             if let Kind::Buffer(b) = &mut e.kind
                 && b.playing
@@ -717,11 +561,11 @@ pub fn mixed_frames(frames: usize) -> Vec<i16> {
                     master * SECONDARY_GAIN
                 };
                 if focused || b.flags & (GLOBAL_FOCUS | STICKY_FOCUS) != 0 {
-                    mix_into(b, m, rolloff, &mut out);
+                    mix_into(b, m, &mut out);
                 } else {
                     unheard.clear();
                     unheard.resize(out.len(), 0f32);
-                    mix_into(b, m, rolloff, &mut unheard);
+                    mix_into(b, m, &mut unheard);
                 }
             }
         }
@@ -772,33 +616,26 @@ mod tests {
         let b = create_sound_buffer(0x80, 400, Some(format));
         assert_ne!(b, 0);
         assert_eq!(buffer_caps(b), Ok((0x80, 400)));
-        // The 3D interface of a secondary buffer, and none of the property sets.
-        let space = query_interface(b, IID_3D_BUFFER).unwrap();
-        assert_eq!(query_interface(b, IID_3D_LISTENER), Err(E_NOINTERFACE));
-        assert_eq!(query_interface(b, 0x31EF_AC30), Err(E_NOINTERFACE));
-        assert_eq!(set_place(space, [1.0, 2.0, 3.0]), OK);
-        assert_eq!(set_place(b, [1.0, 2.0, 3.0]), E_INVALIDARG);
         // A lock past the end goes round to the start.
         assert_eq!(set_current_position(b, 0), OK);
         let [p1, n1, p2, n2] = lock(b, 300, 200, 0).unwrap();
         assert_eq!((n1, n2), (100, 100));
         assert_eq!(p1 - p2, 300);
         assert_eq!(play(b, LOOPING), OK);
-        assert_eq!(status(b), Ok(STATUS_PLAYING | STATUS_LOOPING));
+        assert!(is_playing(b));
         assert_eq!(stop(b), OK);
-        assert_eq!(status(b), Ok(0));
-        // A duplicate shares the data; the buffer stays while its 3D interface does.
+        assert!(!is_playing(b));
+        // A duplicate shares the data and goes on after the buffer it came from is released.
         let copy = duplicate_sound_buffer(b).unwrap();
         assert_eq!(lock(copy, 300, 1, 0).unwrap()[0], p1);
-        assert_eq!(release(b), 1);
-        assert_eq!(status(b), Ok(0));
-        assert_eq!(release(space), 0);
-        assert_eq!(status(b), Err(E_INVALIDARG));
+        assert_eq!(release(b), 0);
+        assert!(!is_playing(b));
+        assert_eq!(lock(copy, 300, 1, 0).unwrap()[0], p1);
         assert_eq!(release(copy), 0);
     }
 
     const FROZEN_FRAMES: usize = 119262;
-    const FROZEN_HASH: u64 = 10_094_763_369_305_457_242;
+    const FROZEN_HASH: u64 = 7_208_301_624_166_046_625;
 
     /// Serialises the tests that play buffers: the mixer pulls every playing buffer there is.
     static PLAYING: Mutex<()> = Mutex::new(());
@@ -822,8 +659,8 @@ mod tests {
         id
     }
 
-    /// Pulls the device mix in an odd schedule from six buffers (looped, resampled, panned, placed
-    /// in 3D, one ending part-way through a pull, one stopped, the primary one with its volume
+    /// Pulls the device mix in an odd schedule from six buffers (looped, resampled, a mono one,
+    /// panned, one ending part-way through a pull, one stopped, the primary one with its volume
     /// as the master), of which `only` (or all) play. Returns the samples of each pull.
     fn pulled(only: Option<usize>) -> Vec<Vec<i16>> {
         let stereo16 = Format {
@@ -847,17 +684,14 @@ mod tests {
         assert_eq!(set_frequency(resampled, 33075), OK);
         assert_eq!(set_pan(resampled, -1500), OK);
         assert_eq!(set_volume(resampled, -200), OK);
-        let placed = filled_buffer(GLOBAL_FOCUS, 1600, mono16, 3);
-        let space = query_interface(placed, IID_3D_BUFFER).unwrap();
-        assert_eq!(set_place(space, [3.0, 0.0, 4.0]), OK);
-        assert_eq!(set_min_distance(space, 2.0), OK);
+        let plain = filled_buffer(GLOBAL_FOCUS, 1600, mono16, 3);
         let panned = filled_buffer(GLOBAL_FOCUS, 2000, stereo16, 4);
         assert_eq!(set_pan(panned, 2500), OK);
         assert_eq!(set_current_position(panned, 400), OK);
         let stopped = filled_buffer(GLOBAL_FOCUS, 800, stereo16, 5);
         let primary = filled_buffer(PRIMARY | GLOBAL_FOCUS, 0, stereo16, 6);
         assert_eq!(set_volume(primary, -300), OK);
-        let all = [looped, resampled, placed, panned, stopped, primary];
+        let all = [looped, resampled, plain, panned, stopped, primary];
         for (n, id) in all.into_iter().enumerate() {
             // The stopped one is played and stopped again; the others play looping or once.
             let flags = if matches!(n, 0 | 2 | 4) { LOOPING } else { 0 };
@@ -872,12 +706,11 @@ mod tests {
         for id in all {
             release(id);
         }
-        release(space);
         out
     }
 
-    /// Guards the sound the player hears. Each of six buffers (looped, resampled, panned, placed
-    /// in 3D, ending part-way through a pull, stopped, the primary one as master volume) played
+    /// Guards the sound the player hears. Each of six buffers (looped, resampled, a mono one,
+    /// panned, ending part-way through a pull, stopped, the primary one as master volume) played
     /// alone and pulled in an odd schedule gives the frozen samples; all six together give the
     /// sum of the six, to within the rounding of the order they are added in (the buffers are
     /// visited in a hash map's order, which changes from run to run, so only the single-buffer

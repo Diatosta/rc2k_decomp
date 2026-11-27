@@ -212,7 +212,10 @@ mod tests {
         let start = kept::HEAD_LEN + lengths[..44].iter().sum::<usize>();
         let both = lengths[44] + lengths[45];
         file[start..start + both].fill(0xFF);
-        file
+        // The audio page's retired switches are off in what the stores hold and write.
+        let mut options = rc2k_core::options::old_file::read(&file).unwrap().unwrap();
+        options.pages.audio.0[1..4].fill(0);
+        rc2k_core::options::old_file::write(&options, 0x0BAD_CAFE)
     }
 
     /// Runs `body` with the stores holding `options`, then puts the stores' options back.
@@ -269,7 +272,7 @@ mod tests {
             Some(held)
         );
         let sum = crate::test_support::hash(text.as_bytes());
-        assert_eq!((text.len(), sum), (200_347, 9_774_075_395_527_410_901));
+        assert_eq!((text.len(), sum), (200_320, 14_046_070_650_433_321_252));
     }
 
     /// Loading the new file through the stores leaves the stores holding what it said, with

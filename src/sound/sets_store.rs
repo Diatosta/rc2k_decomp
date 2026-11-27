@@ -100,13 +100,13 @@ pub struct SoundRequest {
     /// The pitch, a float's bits (`sound::revs_sound::fill_pitch_and_volume`), then the whole
     /// number sent.
     pub pitch: u32,
-    /// The volume, a float's bits, then (without 3D) the whole number sent.
+    /// The volume, a float's bits, then the whole number sent.
     pub volume: u32,
     /// Where the sound is, three floats.
     pub place: [f32; 3],
-    /// Without 3D, the angle (the arctangent of the place's third float over its first).
+    /// The angle (the arctangent of the place's third float over its first).
     pub angle: u32,
-    /// Without 3D, the place between left and right (a whole number).
+    /// The place between left and right (a whole number).
     pub pan: u32,
     /// The pitch's factor, a float.
     pub pitch_factor: f32,

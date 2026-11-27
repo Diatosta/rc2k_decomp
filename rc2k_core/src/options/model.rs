@@ -315,8 +315,8 @@ pub struct Network {
 pub struct Pages {
     /// The pages' work copies, the first switch up to the headlights.
     pub switches: Words<11>,
-    /// The audio quality, DirectSound 3D, EAX, a switch no longer used (Aureal's A3D, which
-    /// the files still hold), Dolby and the channels.
+    /// The audio quality, three switches no longer used (3D sound, EAX and Aureal's A3D, which
+    /// the files still hold, always off), Dolby and the channels.
     pub audio: Words<6>,
     /// The services counted.
     pub services: u32,
@@ -385,19 +385,19 @@ pub struct Options {
 }
 
 impl Options {
-    /// Options read from a file that names Aureal's A3D, which the game no longer has, become
-    /// the nearest it has: the sound modes on DirectSound with their 3D kept, and the page's
-    /// A3D switch off with DirectSound 3D on in its place.
-    pub fn without_a3d(&mut self) {
-        use crate::audio::device::without_a3d;
-        self.sound.menu_sound_mode = without_a3d(self.sound.menu_sound_mode);
-        self.sound.race_sound_mode = without_a3d(self.sound.race_sound_mode);
-        if let [_, ds3d, _, a3d, dolby, _] = self.pages.audio.0.as_mut_slice()
-            && *a3d != 0
-        {
-            *a3d = 0;
-            *ds3d = 1;
-            *dolby = 0;
+    /// Options read from a file of when the game had 3D sound, EAX or Aureal's A3D become the
+    /// same in plain stereo: the sound modes without the bits of those (an A3D mode on
+    /// DirectSound), and the audio page's switches for them off (the A3D switch took Dolby's
+    /// place: Dolby off with it).
+    pub fn in_plain_stereo(&mut self) {
+        use crate::audio::modes::plain_mode;
+        self.sound.menu_sound_mode = plain_mode(self.sound.menu_sound_mode);
+        self.sound.race_sound_mode = plain_mode(self.sound.race_sound_mode);
+        if let [_, ds3d, eax, a3d, dolby, _] = self.pages.audio.0.as_mut_slice() {
+            if *a3d != 0 {
+                *dolby = 0;
+            }
+            (*ds3d, *eax, *a3d) = (0, 0, 0);
         }
     }
 

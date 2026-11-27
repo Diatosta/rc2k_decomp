@@ -15,7 +15,7 @@ use crate::memory::session::{Plain, Shared};
 pub use rc2k_core::audio::voices::{SAMPLES, VOICES};
 
 // The records, voices and channels and their constants: `rc2k_core::audio::voices`.
-pub use rc2k_core::audio::voices::{LOADED, MODE_3D, MixerChannel, SampleRecord, Voice};
+pub use rc2k_core::audio::voices::{LOADED, MixerChannel, SampleRecord, Voice};
 
 /// An id's place in a pool of `len`: ids are the place + 1 (0 is none). 0, or one past the pool,
 /// ends the program.
@@ -64,17 +64,6 @@ pub fn update_voice<R>(state: &AudioShared, id: u32, change: impl FnOnce(&mut Vo
     let answer = change(&mut v);
     place.set(v);
     answer
-}
-
-/// The voice being changed stored now, for the property sets' openings that read its `buffer_3d`
-/// from the pool.
-pub(super) fn stored_buffer_3d(
-    state: &AudioOwn,
-    id: u32,
-    v: &Voice,
-) -> crate::audio::property_sets::Holder {
-    voice_place(state, id).set(*v);
-    crate::audio::property_sets::Holder::Buffer3d(id)
 }
 
 /// The id of the voice at place `n`.

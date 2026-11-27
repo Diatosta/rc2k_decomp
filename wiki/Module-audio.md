@@ -31,8 +31,8 @@ loaded samples are kept by `src/audio/sample_data.rs`.
 ## How it is laid out
 
 A flat folder, one function per file. Groups by name: `buffer_*.rs` and `make_buffer.rs` (sound
-buffers), `mix*.rs` and `mixer*.rs` (the mixer), `*_voice*.rs` (voices), `open_*` / `release_*`
-(optional 3D sound extensions the original supported; here they report "not present").
+buffers), `mix*.rs` and `mixer*.rs` (the mixer), `*_voice*.rs` (voices). The sound is plain stereo: a voice has a volume and a pan,
+and no place.
 `voices.rs` holds the voice and channel records.
 
 ## Calls and callers
