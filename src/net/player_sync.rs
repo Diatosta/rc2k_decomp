@@ -6,6 +6,8 @@ use crate::net::owner::Net;
 use crate::net::store::NetShared;
 use rc2k_core::net::message::Message;
 use rc2k_core::net::players::State;
+use rc2k_core::net::screens::SYNC_RESEND_MS;
+use rc2k_core::system::time::Millis;
 
 /// The players' states and-ed together (those with bit 0x80 left out), starting from `bits`,
 /// over `count` players (at least one turn: `count` > 0).
@@ -31,12 +33,8 @@ pub fn sync(
         net.vars.set_synced(net.race_slot.player() as usize, true)?;
     }
     let now = crate::clock::tick_count::tick_count(clock);
-    if (now
-        .wrapping_sub(net.lobby().vals().sync_clock)
-        .wrapping_sub(1000) as i32)
-        >= 0
-    {
-        net.lobby().vals_mut().sync_clock = now;
+    if now.has_reached(Millis::new(net.lobby().vals().sync_clock).after(SYNC_RESEND_MS)) {
+        net.lobby().vals_mut().sync_clock = now.get();
         // A lobby with no players still sends to the first.
         for n in 0..net.race_slot.players().max(1) {
             if !net.vars.synced(n as usize)? {

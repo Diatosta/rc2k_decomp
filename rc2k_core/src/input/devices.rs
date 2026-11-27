@@ -2,6 +2,7 @@
 //! reading is, the device command's steps. The reading itself is `input::profile::readings`.
 
 use crate::Invalid;
+use crate::system::time::Millis;
 
 pub const RECORD_LEN: usize = 0x4F8;
 pub const KIND: usize = 8;
@@ -164,13 +165,13 @@ pub fn command_steps(
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Learning {
     pub on: u32,
-    pub started: u32,
+    pub started: Millis,
     pub control: u32,
 }
 
 impl Learning {
     /// `menu::learn_binding_n`: control `control` learns from `now`.
-    pub fn start(control: u32, now: u32) -> Self {
+    pub fn start(control: u32, now: Millis) -> Self {
         Learning {
             on: 1,
             started: now,

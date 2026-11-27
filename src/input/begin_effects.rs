@@ -18,6 +18,6 @@ pub(super) fn begin_effects(
     input
         .force_feedback
         .last_time
-        .set(crate::clock::tick_count::tick_count(picture_clock));
+        .set(crate::clock::tick_count::tick_count(picture_clock).get());
     Ok(())
 }

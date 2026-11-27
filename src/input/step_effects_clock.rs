@@ -8,6 +8,7 @@
 //! when due (it divides by it).
 
 use crate::errors::{BadInput, Refused};
+use rc2k_core::system::time::Millis;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 /// The force feedback's clock: once 40 ms have gone, the rate (a second over the gap,
@@ -20,12 +21,12 @@ pub fn step_effects_clock(
 ) -> Result<(), Refused> {
     let effects = &input.force_feedback;
     let last = effects.last_time.get();
-    let gap =
-        crate::clock::tick_count::tick_count(&system.session.picture_clock).wrapping_sub(last);
+    let clock = crate::clock::tick_count::tick_count(&system.session.picture_clock);
+    let gap = clock.since(Millis::new(last));
     if (gap.wrapping_sub(0x28) as i32) < 0 {
         return Ok(());
     }
-    let now = last.wrapping_add(gap);
+    let now = clock.get();
     let divisor = now.min(1000);
     if divisor == 0 {
         return Err(BadInput("a clock of 0: the original divides by it").into());

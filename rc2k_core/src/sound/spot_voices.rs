@@ -3,6 +3,7 @@
 
 use crate::Invalid;
 use crate::sound::cars::{sound_from_word, sound_to_word};
+use crate::system::time::Millis;
 
 /// How many voices there are.
 pub const VOICES: usize = 0x48;
@@ -440,14 +441,8 @@ pub fn going_on(sound: u32, looping: u32) -> u32 {
 }
 
 /// A started voice's end: its sample's duration from now, after its delay (wrapping).
-pub fn end_time(duration: u32, clock: u32, delay: u32) -> u32 {
-    duration.wrapping_add(clock).wrapping_add(delay)
-}
-
-/// Whether a voice's time is up: the clock at or past its end (`js`: a signed
-/// difference).
-pub fn time_up(clock: u32, end: u32) -> bool {
-    clock.wrapping_sub(end) as i32 >= 0
+pub fn end_time(duration: u32, clock: Millis, delay: u32) -> Millis {
+    clock.after(duration).after(delay)
 }
 
 #[cfg(test)]
@@ -632,7 +627,11 @@ mod tests {
         assert_eq!(played(2, || 0), Played::Silent);
         assert_eq!(going_on(5, 1), 5);
         assert_eq!(going_on(5, 0), 0x8000_0005);
-        assert_eq!(end_time(100, 0xFFFF_FFF0, 0x20), 116);
-        assert!(time_up(10, 10) && !time_up(9, 10) && time_up(1, 0xFFFF_FFFF));
+        assert_eq!(
+            end_time(100, Millis::new(0xFFFF_FFF0), 0x20),
+            Millis::new(116)
+        );
+        let up = |clock: u32, end: u32| Millis::new(clock).has_reached(Millis::new(end));
+        assert!(up(10, 10) && !up(9, 10) && up(1, 0xFFFF_FFFF));
     }
 }

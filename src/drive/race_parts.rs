@@ -8,7 +8,7 @@ pub fn race_frame(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), 
 pub fn restart_clock(race: &Race, picture_clock: &crate::clock::tick_count::PictureClock) {
     crate::scene::restart_clock::restart_clock(
         &race.shared,
-        crate::clock::tick_count::tick_count(picture_clock),
+        crate::clock::tick_count::tick_count(picture_clock).get(),
     );
 }
 

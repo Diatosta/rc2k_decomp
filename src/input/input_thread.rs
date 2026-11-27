@@ -79,14 +79,14 @@ pub fn input_thread(
         }
         crate::input::list_joysticks::list_joysticks(input, system);
         set_priority(2);
-        let mut last = crate::clock::tick_count::tick_count(&system.session.picture_clock);
+        let mut last = crate::clock::tick_count::tick_count(&system.session.picture_clock).get();
         input.devices.last_tick.set(last);
         loop {
             let mut gone;
             loop {
                 last = input.devices.last_tick.get();
                 gone = crate::clock::tick_count::tick_count(&system.session.picture_clock)
-                    .wrapping_sub(last);
+                    .since(rc2k_core::system::time::Millis::new(last));
                 if gone >= TICK_MS {
                     break;
                 }

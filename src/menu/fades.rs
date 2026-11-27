@@ -24,19 +24,20 @@ fn frame(o: Owners<'static>) -> Result<(), Refused> {
 pub fn fade(o: Owners<'static>, out: bool) -> Result<(), Refused> {
     let screens = &o.menus.screens;
     use rc2k_core::menu::fades::{self, Stop};
+    use rc2k_core::system::time::Millis;
     let length: u32 = screens.state.read().menus.fade_length;
     if fades::too_short(length) {
         return Err(BadInput("a fade shorter than 100 ms: the original divides by 0").into());
     }
     {
         screens.state.write().menus.fade_start =
-            crate::clock::tick_count::tick_count(&o.system.session.picture_clock);
+            crate::clock::tick_count::tick_count(&o.system.session.picture_clock).get();
         screens.state.write().menus.fade_see =
             fades::first_see(out, screens.state.read().service_ui.fade_full);
         frame(o)?;
         loop {
             let gone = crate::clock::tick_count::tick_count(&o.system.session.picture_clock)
-                .wrapping_sub(screens.state.read().menus.fade_start);
+                .since(Millis::new(screens.state.read().menus.fade_start));
             screens.state.write().menus.fade_gone = gone;
             // The length and the full see-through are read only where they are needed.
             let made = if gone != 0 || out {

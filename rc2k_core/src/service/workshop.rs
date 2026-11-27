@@ -6,6 +6,7 @@
 
 use crate::menu::player::Player;
 use crate::service::car::Part;
+use crate::system::time::Millis;
 
 pub const BODY: u32 = 3;
 pub(crate) const GEARBOX: u32 = 0xE;
@@ -91,7 +92,7 @@ pub trait Workshop {
     fn reset_tyre_wear(&mut self) -> Result<(), Self::Error>;
     /// The chosen value made the installed one; it is returned.
     fn install(&mut self, s: Setting) -> u32;
-    fn clock(&mut self) -> u32;
+    fn clock(&mut self) -> Millis;
     /// A frame of the service area.
     fn frame(&mut self);
     /// The wait at the end.
@@ -106,10 +107,10 @@ pub trait Workshop {
 /// Waits frames for `PAUSE_MS`, or until a key.
 fn pause<W: Workshop>(w: &mut W) {
     let now = w.clock();
-    w.set_timer(Timer::Start, now);
+    w.set_timer(Timer::Start, now.get());
     loop {
         w.frame();
-        let elapsed = w.clock().wrapping_sub(w.timer(Timer::Start));
+        let elapsed = w.clock().since(Millis::new(w.timer(Timer::Start)));
         if elapsed as i32 >= PAUSE_MS || w.key_pressed() {
             return;
         }
@@ -135,11 +136,11 @@ pub fn apply_repairs<W: Workshop>(w: &mut W) -> Result<(), W::Error> {
             continue;
         }
         let now = w.clock();
-        w.set_timer(Timer::Start, now);
+        w.set_timer(Timer::Start, now.get());
         w.set_timer(Timer::LastStep, 0);
         loop {
             w.frame();
-            let elapsed = w.clock().wrapping_sub(w.timer(Timer::Start));
+            let elapsed = w.clock().since(Millis::new(w.timer(Timer::Start)));
             w.set_timer(Timer::Elapsed, elapsed);
             if (elapsed.wrapping_sub(w.timer(Timer::LastStep)) as i32) < STEP_MS {
                 continue;
@@ -240,9 +241,9 @@ mod tests {
             self.installed.push(s);
             40 + s as u32
         }
-        fn clock(&mut self) -> u32 {
+        fn clock(&mut self) -> Millis {
             self.clock += 3;
-            self.clock
+            Millis::new(self.clock)
         }
         fn frame(&mut self) {
             self.frames += 1;

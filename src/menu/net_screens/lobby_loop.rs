@@ -16,6 +16,8 @@ use crate::owners::Owners;
 use rc2k_core::input::scan_codes;
 use rc2k_core::net::players::State;
 use rc2k_core::net::screens;
+use rc2k_core::net::screens::LIST_REFRESH_MS;
+use rc2k_core::system::time::Millis;
 
 /// The lobby's own background back in the picture buffer, after a screen of another (the replay
 /// slots', the options') drew its own into it.
@@ -74,7 +76,7 @@ pub(super) fn lobby_loop(o: Owners<'static>) -> Result<u32, Refused> {
     // which would open the chat before anyone asked for it.
     settle_keys(o.input);
     list_state.write().choice = 3;
-    let tick = crate::clock::tick_count::tick_count(&system.session.picture_clock);
+    let tick = crate::clock::tick_count::tick_count(&system.session.picture_clock).get();
     net.lobby().vals_mut().listed_at = tick;
     net.lobby().vals_mut().sync_clock = tick;
     net.vars.sync_first.set(1);
@@ -95,12 +97,8 @@ pub(super) fn lobby_loop(o: Owners<'static>) -> Result<u32, Refused> {
             break;
         }
         let tick = crate::clock::tick_count::tick_count(&system.session.picture_clock);
-        if (tick
-            .wrapping_sub(net.lobby().vals().listed_at)
-            .wrapping_sub(1000) as i32)
-            >= 0
-        {
-            net.lobby().vals_mut().listed_at = tick;
+        if tick.has_reached(Millis::new(net.lobby().vals().listed_at).after(LIST_REFRESH_MS)) {
+            net.lobby().vals_mut().listed_at = tick.get();
             // A failed listing is never reported here (`refresh_players` drops the result;
             // kept as is).
             crate::net::list_players::refresh_players(net)?;

@@ -83,7 +83,7 @@ pub fn finish_timing(
 ) {
     let now = crate::scene::restart_clock::restart_clock(
         &race.shared,
-        crate::clock::tick_count::tick_count(picture_clock),
+        crate::clock::tick_count::tick_count(picture_clock).get(),
     );
     timing_from(race, now, scene);
 }

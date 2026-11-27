@@ -16,8 +16,12 @@ use crate::effects::windscreen_drops::{ITEM_LEN, ITEMS};
 use crate::errors::{BadInput, Refused};
 use crate::math::x87;
 use crate::race::owner_frame::Frame;
-/// The vertex batch's bytes, past the 0x40 records of 0xC0 bytes.
-const BUFFER_BYTES: usize = 0x3000;
+/// The bytes of one drop's record (six vertices).
+const DROP_BYTES: u32 = 0xC0;
+/// The drops the vertex batch holds.
+const BATCH_DROPS: u32 = 0x40;
+/// The vertex batch's bytes.
+const BUFFER_BYTES: usize = (BATCH_DROPS * DROP_BYTES) as usize;
 const KINDS: u32 = 8;
 
 /// An item's fields (byte offsets in the items buffer): live flag at 0, then the shape kind,
@@ -55,14 +59,17 @@ fn refusal(
     })
 }
 
-/// The batch's draw (`d3d::draw_marks_windscreen_drops`; its result unread).
+/// The batch's draw of its first `drops` drops (`d3d::draw_marks_windscreen_drops`; its result
+/// unread).
 pub fn draw_batch(
     scene: &crate::scene::owner::Scene,
     gfx: &crate::gfx::owner::Gfx,
+    drops: u32,
 ) -> Result<(), Refused> {
     crate::d3d::draw_marks_windscreen_drops::draw_marks_windscreen_drops(
         scene.scratch.game_scratch(),
         gfx,
+        drops,
     );
     Ok(())
 }
@@ -133,13 +140,11 @@ pub fn windscreen_drops_frame(
                 buffer_at as usize,
                 inverse_depth,
             );
-            let next = buffer_at.wrapping_add(0xC0);
+            let next = buffer_at.wrapping_add(DROP_BYTES);
             drops.hex.borrow_mut().buffer = next;
             if next as usize == BUFFER_BYTES {
                 drops.hex.borrow_mut().buffer = 0;
-                gfx.card.windscreen_drop_batch.index_count.set(0x300);
-                gfx.card.windscreen_drop_batch.vertex_count.set(0x180);
-                draw_batch(scene, gfx)?;
+                draw_batch(scene, gfx, BATCH_DROPS)?;
             }
         }
         let marks = effects.settings()?;

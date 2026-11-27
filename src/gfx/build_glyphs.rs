@@ -48,8 +48,6 @@ pub struct SheetVars {
     pub table: Cell<u32>,
     /// Its size so far.
     pub table_size: Cell<u32>,
-    /// The sheet's glyph count.
-    pub glyph_count: Cell<u32>,
     /// The bytes of the sheet's glyph records.
     pub glyph_bytes: Cell<u32>,
     pub pixel_size: Cell<u32>,
@@ -64,7 +62,6 @@ impl SheetVars {
             sheet_table: Cell::new(0),
             table: Cell::new(0),
             table_size: Cell::new(0),
-            glyph_count: Cell::new(0),
             glyph_bytes: Cell::new(0),
             pixel_size: Cell::new(0),
             alpha_loaded: Cell::new(0),
@@ -398,7 +395,6 @@ pub fn build_glyphs(
                 log_glyph(glyph, number as u32 + 1, flags, pixel_size);
             }
         }
-        vars.glyph_count.set(glyphs.len() as u32);
         vars.glyph_bytes.set(bytes);
 
         let table = table_of(&glyphs);

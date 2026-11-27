@@ -179,7 +179,7 @@ pub(super) fn take_messages(
                 net.vars.set_synced(player as usize, true)?;
             }
             Message::Race { sequence, payload } => {
-                let time = crate::clock::tick_count::tick_count(clock);
+                let time = crate::clock::tick_count::tick_count(clock).get();
                 let mut inboxes = net.lock_received();
                 store_received(
                     sequence,
@@ -198,7 +198,7 @@ pub(super) fn take_messages(
                 if !net.race_slot.is_bot(u32::from(car)) {
                     continue;
                 }
-                let time = crate::clock::tick_count::tick_count(clock);
+                let time = crate::clock::tick_count::tick_count(clock).get();
                 let mut inboxes = net.lock_received();
                 store_received(
                     sequence,

@@ -101,7 +101,7 @@ pub fn load_stage(race: &'static Race, o: crate::owners::Owners<'static>) -> Res
     crate::logfile::load_times::phase("load_stage: starting values");
     crate::scene::restart_clock::restart_clock(
         &race.shared,
-        crate::clock::tick_count::tick_count(&o.system.session.picture_clock),
+        crate::clock::tick_count::tick_count(&o.system.session.picture_clock).get(),
     );
     let clock: u32 = race.shared.run().scene_clock;
     race.shared.run_mut().race_clock_now = clock;

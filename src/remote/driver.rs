@@ -493,7 +493,8 @@ fn run(o: &Owners<'static>, line: &str) {
     // frames and `RC2K_SPEED` runs fast, so a hold lasts the same number of game ticks at any speed.
     let due = |w: Option<&&str>| {
         crate::clock::tick_count::tick_count(&o.system.session.picture_clock)
-            .wrapping_add(w.and_then(|m| m.parse().ok()).unwrap_or(100))
+            .after(w.and_then(|m| m.parse().ok()).unwrap_or(100))
+            .get()
     };
     let answer = match (*command, rest) {
         // The arcade's countdown, so a test can reach a level's end whatever the pilot's pace.
@@ -689,7 +690,7 @@ pub fn poll(o: &Owners<'static>, course: &Course) {
     note_slow_frame(o.race, o.gfx, course, now);
     let clock = crate::clock::tick_count::tick_count(&o.system.session.picture_clock);
     pending().releases.retain(|(when, release)| {
-        if (clock.wrapping_sub(*when) as i32) < 0 {
+        if !clock.has_reached(rc2k_core::system::time::Millis::new(*when)) {
             return true;
         }
         match release {

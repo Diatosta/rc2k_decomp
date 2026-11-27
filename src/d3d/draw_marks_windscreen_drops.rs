@@ -1,23 +1,25 @@
 //! `d3d::draw_marks_windscreen_drops`: draws the marks' windscreen drops, an indexed list of
 //! triangles of transformed and lit vertices with no flags. The vertices are at
-//! `WindscreenDrops.records`, their number in `WindscreenDrops.vertex_count`, the indices (16 bits)
-//! in the drops' fan table, their number in `WindscreenDrops.index_count`. The rasteriser draws
-//! each triangle (`d3d::device::draw_triangles`); the result is 0.
+//! `WindscreenDrops.records` (six per drop), the indices (16 bits) in the drops' fan table (twelve
+//! per drop). The rasteriser draws each triangle (`d3d::device::draw_triangles`); the result is 0.
 
-/// Draws the windscreen drops' batch.
+/// Draws the first `drops` drops of the windscreen drops' batch.
 pub fn draw_marks_windscreen_drops(
     part: &crate::scene::scratch_store::PartScratch,
     gfx: &crate::gfx::owner::Gfx,
+    drops: u32,
 ) {
     let card = &gfx.card;
-    use crate::gfx::windscreen_drop_batch::{FANS_LEN, RECORDS_LEN};
+    use crate::gfx::windscreen_drop_batch::{
+        FANS_LEN, INDICES_PER_DROP, RECORDS_LEN, VERTICES_PER_DROP,
+    };
     crate::d3d::device::draw_indexed_bytes(
         part,
         &card.windscreen_drop_batch.records,
         RECORDS_LEN,
-        card.windscreen_drop_batch.vertex_count.get(),
+        drops.wrapping_mul(VERTICES_PER_DROP),
         &card.windscreen_drop_batch.fans,
         FANS_LEN,
-        card.windscreen_drop_batch.index_count.get(),
+        drops.wrapping_mul(INDICES_PER_DROP),
     );
 }

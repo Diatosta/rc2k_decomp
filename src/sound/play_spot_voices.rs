@@ -17,7 +17,8 @@ use crate::sound::sample_duration::sample_duration;
 use crate::sound::sample_settings::{OWN, RECORDS, sample_settings};
 use crate::sound::sets_store::SoundRequest;
 use crate::sound::spot_voices::VOICE_COUNT;
-use rc2k_core::sound::spot_voices::{Played, end_time, going_on, played, time_up};
+use rc2k_core::sound::spot_voices::{Played, end_time, going_on, played};
+use rc2k_core::system::time::Millis;
 
 /// The spots' voices played through `request`.
 pub fn play_spot_voices(
@@ -25,7 +26,7 @@ pub fn play_spot_voices(
     audio: &crate::audio::owner::Audio,
     owner: &crate::sound::owner::Sound,
 ) -> Result<(), Refused> {
-    let clock = owner.race.clock.get().borrow().last;
+    let clock = Millis::new(owner.race.clock.get().borrow().last);
     let voices = &owner.race.spot_voices.get().voices;
     for n in 0..VOICE_COUNT as usize {
         // A copy of the voice, written back at each step the original writes it at (a refusal
@@ -44,7 +45,7 @@ pub fn play_spot_voices(
                 .ok_or(BadInput("a heard spot voice without a sound"))
         };
         // The logic is `rc2k_core::sound::spot_voices` (`played`, `end_time`, `going_on`,
-        // `time_up`).
+        // `Millis::has_reached`).
         let kind = played(v.restart, || v.playing);
         match kind {
             Played::Start => {
@@ -55,7 +56,7 @@ pub fn play_spot_voices(
                 v.volume = from_int(volume as i32);
                 v.rate = from_int(rate as i32);
                 voices.borrow_mut()[n] = v;
-                v.ends = end_time(sample_duration(audio, sound, rate)?, clock, v.delay);
+                v.ends = end_time(sample_duration(audio, sound, rate)?, clock, v.delay).get();
                 v.playing = 1;
                 voices.borrow_mut()[n] = v;
             }
@@ -87,7 +88,7 @@ pub fn play_spot_voices(
                 .ok_or(BadInput("a request word past its ten"))?;
         }
         crate::sound::turn_parts::placed(request, owner, audio)?;
-        if time_up(clock, v.ends) {
+        if clock.has_reached(Millis::new(v.ends)) {
             request.sound = sound()?;
             crate::sound::turn_parts::stop(request, audio)?;
             voices.borrow_mut()[n].playing = 0;

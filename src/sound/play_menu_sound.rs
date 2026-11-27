@@ -29,7 +29,7 @@ pub fn play_menu_sound(
     }
     let Some((next, pick)) = menu_sound(
         sound,
-        tick_count(picture_clock),
+        tick_count(picture_clock).get(),
         *sounds.menu.next_sound_time.get().borrow(),
     ) else {
         return;

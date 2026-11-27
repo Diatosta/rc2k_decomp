@@ -96,6 +96,10 @@ pub fn button_font(flags: u32, lit: bool) -> ButtonFont {
 
 /// The rows a list screen shows.
 pub const LIST_ROWS: u32 = 16;
+/// How often the session list and the lobby's players are asked for again, in ms.
+pub const LIST_REFRESH_MS: u32 = 1000;
+/// How often a lobby's sync call to the players not yet synced goes out again, in ms.
+pub const SYNC_RESEND_MS: u32 = 1000;
 /// The connections' list's title.
 pub const CONNECTIONS_TITLE: u32 = 0x14E;
 

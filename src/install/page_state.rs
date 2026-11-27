@@ -37,7 +37,7 @@ pub(super) fn facts(install: &Install, path_problem: PathProblem) -> Facts {
         same_version: install.run.same_version.get(),
         installed: install.names.status.get().is_recorded(),
         languages: install.names.language_count(),
-        drives: install.run.drive_count.get(),
+        drives: install.run.drive_count(),
         path_problem,
         folder_most: <Native as Folders>::field_most(FOLDER_MOST),
         folder_width: <Native as Folders>::field_width(FOLDER_WIDTH),

@@ -23,7 +23,7 @@ pub(super) fn start_race_sounds(
     picture_clock: &crate::clock::tick_count::PictureClock,
 ) -> Result<(), Refused> {
     crate::sound::race_clock::start_race_clock(
-        crate::clock::tick_count::tick_count(picture_clock),
+        crate::clock::tick_count::tick_count(picture_clock).get(),
         sound,
     );
     let count: u32 = sound.threads.shared.count.get();

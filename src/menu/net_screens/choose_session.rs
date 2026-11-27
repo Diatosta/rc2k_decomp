@@ -11,7 +11,9 @@ use crate::menu::net_screens::screen_calls::{list_key, other_key};
 use crate::net::lobby::run_frame;
 use crate::net::tables::with_session;
 use crate::race::viewer_screen_store::NetTexts;
+use rc2k_core::net::screens::LIST_REFRESH_MS;
 use rc2k_core::net::screens::{self, ListKey};
+use rc2k_core::system::time::Millis;
 
 /// The sessions listed again (not posted), the highlight kept on the same one; false for
 /// a failed listing.
@@ -77,18 +79,14 @@ pub(super) fn choose_session(
     list_state.write().choice = 0;
     list_state.write().choice_before = 0;
     net.sessions().vals_mut().listed_at =
-        crate::clock::tick_count::tick_count(&system.session.picture_clock);
+        crate::clock::tick_count::tick_count(&system.session.picture_clock).get();
     loop {
         run_frame(o, || {
             crate::menu::net_screens::sessions_frame::sessions_frame(o)
         })?;
         let tick = crate::clock::tick_count::tick_count(&system.session.picture_clock);
-        if (tick
-            .wrapping_sub(net.sessions().vals().listed_at)
-            .wrapping_sub(1000) as i32)
-            >= 0
-        {
-            net.sessions().vals_mut().listed_at = tick;
+        if tick.has_reached(Millis::new(net.sessions().vals().listed_at).after(LIST_REFRESH_MS)) {
+            net.sessions().vals_mut().listed_at = tick.get();
             if !refresh(o, lines)? {
                 list_state.write().choice = 0xFFFF_FFFE;
                 return Ok(list_state.read().choice);

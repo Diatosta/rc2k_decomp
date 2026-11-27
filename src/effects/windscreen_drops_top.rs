@@ -94,15 +94,7 @@ pub fn windscreen_drops_top(
             let quads =
                 x87::int_over_int_to_int(at_now as i32, drops.hex.borrow().per_vertex) as u32;
             drops.hex.borrow_mut().buffer = 0;
-            gfx.card
-                .windscreen_drop_batch
-                .index_count
-                .set(quads.wrapping_mul(12));
-            gfx.card
-                .windscreen_drop_batch
-                .vertex_count
-                .set(quads.wrapping_mul(6));
-            crate::effects::windscreen_drops_frame::draw_batch(scene, gfx)?;
+            crate::effects::windscreen_drops_frame::draw_batch(scene, gfx, quads)?;
         }
         let marks = effects.settings()?;
         if marks.windscreen_wet != 0 && effects.setup.kind_floats.borrow().running != 0 {

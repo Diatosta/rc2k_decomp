@@ -8,6 +8,7 @@
 
 use super::voices::MODE_3D;
 use crate::sound::clock::TURN_MS;
+use crate::system::time::Millis;
 
 /// The device bits.
 pub(crate) const DEVICE_BITS: u32 = 0xF000;
@@ -253,8 +254,8 @@ pub fn modes_kept(race: u32, menu: impl FnOnce() -> u32) -> bool {
 
 /// `audio::thread`'s sleep before a turn: what is left of `TURN_MS` since the last turn's
 /// tick (signed), at least 1.
-pub fn turn_sleep(last: u32, now: u32) -> u32 {
-    let left = last.wrapping_sub(now).wrapping_add(TURN_MS);
+pub fn turn_sleep(last: Millis, now: Millis) -> u32 {
+    let left = TURN_MS.wrapping_sub(now.since(last));
     if (left as i32) > 0 { left } else { 1 }
 }
 
@@ -352,8 +353,12 @@ mod tests {
         assert_eq!(probed_race_mode(facts(0x100, 0, 1)), MENU_MODE);
         assert_eq!(probed_race_mode(facts(0x100, 1, 0)), 0x91_1221);
         assert_eq!(probed_race_mode(facts(0x100, 1, 1)), 0x191_1221);
-        assert_eq!((turn_sleep(100, 107), turn_sleep(100, 120)), (13, 1));
-        assert_eq!(turn_sleep(100, 90), 30);
+        let sleep = |last: u32, now: u32| turn_sleep(Millis::new(last), Millis::new(now));
+        assert_eq!((sleep(100, 107), sleep(100, 120)), (13, 1));
+        assert_eq!(sleep(100, 90), 30);
+        // The clock wrapping between the turns.
+        assert_eq!(sleep(0xFFFF_FFFA, 0x04), 10);
+        assert_eq!(sleep(0xFFFF_FFF0, 0x10), 1);
         assert!(modes_kept(1, || 1) && !modes_kept(0, || unreachable!()));
     }
 }

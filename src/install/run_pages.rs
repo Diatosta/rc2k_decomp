@@ -40,7 +40,7 @@ pub(super) fn run_pages(
                     return Ok(());
                 };
                 if answer.resets_highlight() {
-                    let list = List::of(page, install.run.drive_count.get());
+                    let list = List::of(page, install.run.drive_count());
                     install.highlights.set(list, 0);
                 }
                 flow::after_page(step, answer, ways)

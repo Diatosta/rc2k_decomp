@@ -571,7 +571,7 @@ fn prepare_render_state(race: &Race, o: crate::owners::Owners<'static>) -> Resul
     }
     let clock_base = crate::scene::restart_clock::restart_clock(
         &race.shared,
-        crate::clock::tick_count::tick_count(&o.system.session.picture_clock),
+        crate::clock::tick_count::tick_count(&o.system.session.picture_clock).get(),
     );
     race.shared.view_mut().clock_base = clock_base;
     Ok(())

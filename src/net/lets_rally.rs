@@ -41,7 +41,7 @@ pub(crate) fn lets_rally(o: Owners<'static>) -> Result<bool, Refused> {
     sound_tables::set_up_race_sound_objects(o, &sound_tables::ObjectVars::of(sound))?;
     crate::sound::set_up_race_sounds::set_up_race_sounds(o)?;
     crate::net::set_up_race::set_up_race(race, &net.vars, o)?;
-    let tick = crate::clock::tick_count::tick_count(&o.system.session.picture_clock);
+    let tick = crate::clock::tick_count::tick_count(&o.system.session.picture_clock).get();
     net.lobby().vals_mut().listed_at = tick;
     net.lobby().vals_mut().sync_clock = tick;
     net.vars.sync_first.set(1);

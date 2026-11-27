@@ -15,13 +15,14 @@ use crate::service::pages::{GEAR_RATIO, RIDE_HEIGHT, SUSPENSION_STIFFNESS, TYRE}
 use crate::service::reset_tyre_wear::reset_tyre_wear;
 use crate::service::state::{current_player, repair_flag_in, set_repair_flag};
 use rc2k_core::fatal::Context;
+use rc2k_core::system::time::Millis;
 
 use crate::menu::owner::Menus;
 use rc2k_core::service::workshop::{Setting, Timer, Workshop};
 
 /// Where time, frames and sleep come from.
 pub trait Driver {
-    fn clock(&mut self) -> u32;
+    fn clock(&mut self) -> Millis;
     fn frame(&mut self);
     fn sleep(&mut self, milliseconds: u32);
     /// Whether a key was pressed (it is taken).
@@ -36,7 +37,7 @@ struct GameDriver {
 }
 
 impl Driver for GameDriver {
-    fn clock(&mut self) -> u32 {
+    fn clock(&mut self) -> Millis {
         tick_count(&self.o.system.session.picture_clock)
     }
     /// `screens::run_frame` with the service area's frame (`screens::service_area_frame`).
@@ -65,12 +66,12 @@ impl Driver for GameDriver {
 /// through at once (a launch's tune, with no screen to show it).
 #[derive(Default)]
 struct QuietDriver {
-    now: u32,
+    now: Millis,
 }
 
 impl Driver for QuietDriver {
-    fn clock(&mut self) -> u32 {
-        self.now = self.now.wrapping_add(1000);
+    fn clock(&mut self) -> Millis {
+        self.now = self.now.after(1000);
         self.now
     }
     fn frame(&mut self) {}
@@ -130,7 +131,7 @@ impl Workshop for Game<'_> {
         page.change.installed(&self.data.service).set(value);
         value
     }
-    fn clock(&mut self) -> u32 {
+    fn clock(&mut self) -> Millis {
         self.driver.clock()
     }
     fn frame(&mut self) {

@@ -1,8 +1,8 @@
 //! The drives that can be installed to found and their menu built: each letter from `first_drive`
 //! to 'z' that is not a CD-ROM or a RAM disk and whose free space can be read is recorded, then a
 //! text (letter, space, free space as KB, MB or GB) is built in `drive_rows` for 'a' to 'y' (drive
-//! Z is found but never listed, a slip kept as is; at most 24 drives are listed), and the drive
-//! count is kept (the drive page's items are made from it).
+//! Z is found but never listed, a slip kept as is; at most 24 drives are listed). The drive page's
+//! items are made from the number listed (`InstallerRun::drive_count`).
 
 use crate::install::vars::DriveFound;
 use rc2k_core::install::drives;
@@ -35,18 +35,10 @@ pub(super) fn list_drives(
             break;
         }
     }
-    install.run.drive_count.set(0);
     let rows = &install.drive_rows;
-    // 'a' .. 'y': the loop's bound leaves 'z' out (the game's slip, section 16)
-    let found: Vec<u8> = drives::LISTED
-        .filter(|&letter| found_at(letter).get().found != 0)
-        .collect();
-    // At most what the largest menu holds: with 25 drives the last, y, is not listed.
-    for (row, &letter) in drives::kept(&found).iter().enumerate() {
-        install
-            .run
-            .drive_count
-            .set(install.run.drive_count.get() + 1);
+    // At most what the largest menu holds: with 25 drives the last, y, is not listed; 'a' .. 'y':
+    // the scan's bound leaves 'z' out (the game's slip).
+    for (row, &letter) in install.run.listed_drives().iter().enumerate() {
         let free = drives::free(found_at(letter).get().free_kb);
         let mut unit = Vec::new();
         crate::menu::event_flow::refuse_here(

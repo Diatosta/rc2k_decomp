@@ -12,7 +12,7 @@ pub struct ControlsScreen {
     /// 1 while a control learns (the keys are not looked at).
     pub learning: Cell<u32>,
     /// The clock when it began.
-    pub learn_start: Cell<u32>,
+    pub learn_start: Cell<rc2k_core::system::time::Millis>,
     /// The control learning (from 1), -1 when it timed out.
     pub learned: Cell<u32>,
     /// The axis (0 ..= 5) the axes list opened the axis page for.
@@ -42,7 +42,7 @@ impl ControlsScreen {
         ControlsScreen {
             history: [const { Cell::new(0xFFFF_FFFF) }; 4],
             learning: Cell::new(0),
-            learn_start: Cell::new(0),
+            learn_start: Cell::new(rc2k_core::system::time::Millis::new(0)),
             learned: Cell::new(0),
             axis: Cell::new(0),
             page: Cell::new(0),

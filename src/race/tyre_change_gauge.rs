@@ -68,9 +68,7 @@ impl GameIo {
 impl Io for GameIo {
     type Error = Refused;
     fn tick(&mut self) -> Result<u32, Refused> {
-        Ok(crate::clock::tick_count::tick_count(
-            &self.o.system.session.picture_clock,
-        ))
+        Ok(crate::clock::tick_count::tick_count(&self.o.system.session.picture_clock).get())
     }
     fn pressed(&mut self) -> Result<bool, Refused> {
         // The button is the low byte of the device's `bits`.

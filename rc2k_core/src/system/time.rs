@@ -34,7 +34,7 @@ pub fn start_time(t: &LocalTime) -> [u8; 9] {
 
 /// `clock::tick_count`: Windows' clock, or with the override switch at 1 the override's
 /// value (asked only then).
-pub fn clock(now: u32, override_on: u32, value: impl FnOnce() -> u32) -> u32 {
+pub fn clock(now: Millis, override_on: u32, value: impl FnOnce() -> Millis) -> Millis {
     if override_on == 1 { value() } else { now }
 }
 
@@ -46,15 +46,38 @@ pub fn pack(year: u16, month: u16, day: u16, hour: u16, minute: u16) -> u32 {
     stamp
 }
 
-/// `system::wait_or_key`: the clock at which a wait of `ms` from `start` ends (wrapping).
-pub fn wait_end(start: u32, ms: u32) -> u32 {
-    start.wrapping_add(ms)
-}
+/// A reading of the game's millisecond clock: a count of ms that wraps round at 2^32. Readings
+/// are only compared by their difference, never by size, so a wrap between two of them is
+/// harmless.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Millis(u32);
 
-/// `system::wait_or_key`: whether the clock `now` has reached `end` (a signed difference,
-/// so the clock may wrap).
-pub fn time_up(now: u32, end: u32) -> bool {
-    now.wrapping_sub(end) as i32 >= 0
+impl Millis {
+    /// The reading `ms` on the clock.
+    pub const fn new(ms: u32) -> Self {
+        Millis(ms)
+    }
+
+    /// The clock's count of ms, for the records that keep it as a number.
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+
+    /// The ms from the `earlier` reading to this one (wrapping).
+    pub fn since(self, earlier: Millis) -> u32 {
+        self.0.wrapping_sub(earlier.0)
+    }
+
+    /// The reading `ms` after this one (wrapping): the time a wait of `ms` from now ends.
+    pub fn after(self, ms: u32) -> Millis {
+        Millis(self.0.wrapping_add(ms))
+    }
+
+    /// Whether this reading is at or past `end` (a signed difference, so that the clock may
+    /// wrap): the time of a wait is up.
+    pub fn has_reached(self, end: Millis) -> bool {
+        self.since(end) as i32 >= 0
+    }
 }
 
 #[cfg(test)]
@@ -74,8 +97,8 @@ mod tests {
             milliseconds: 999,
         };
         assert_eq!(start_time(&t), [3, 21, 10, 0xEA, 0x07, 13, 5, 59, 99]);
-        assert_eq!(clock(5, 1, || 7), 7);
-        assert_eq!(clock(5, 2, || unreachable!()), 5);
+        assert_eq!(clock(Millis::new(5), 1, || Millis::new(7)), Millis::new(7));
+        assert_eq!(clock(Millis::new(5), 2, || unreachable!()), Millis::new(5));
     }
 
     #[test]
@@ -88,10 +111,24 @@ mod tests {
 
     #[test]
     fn waits() {
-        assert!(!time_up(149, wait_end(100, 50)));
-        assert!(time_up(150, wait_end(100, 50)));
-        assert!(time_up(0x10, wait_end(0xFFFF_FFF0, 0x20)));
-        assert!(!time_up(0x0F, wait_end(0xFFFF_FFF0, 0x20)));
-        assert!(!time_up(0x7FFF_FFFF, wait_end(0, 0x8000_0000)));
+        let end = |start: u32, ms: u32| Millis::new(start).after(ms);
+        assert!(!Millis::new(149).has_reached(end(100, 50)));
+        assert!(Millis::new(150).has_reached(end(100, 50)));
+        assert!(Millis::new(0x10).has_reached(end(0xFFFF_FFF0, 0x20)));
+        assert!(!Millis::new(0x0F).has_reached(end(0xFFFF_FFF0, 0x20)));
+        assert!(!Millis::new(0x7FFF_FFFF).has_reached(end(0, 0x8000_0000)));
+        assert_eq!(end(0xFFFF_FFF0, 0x20), Millis::new(0x10));
+    }
+
+    #[test]
+    fn differences_wrap() {
+        assert_eq!(Millis::new(0x10).since(Millis::new(0xFFFF_FFF0)), 0x20);
+        assert_eq!(Millis::new(5).since(Millis::new(5)), 0);
+        // A reading before the other is a huge difference, not a negative one.
+        assert_eq!(
+            Millis::new(0xFFFF_FFF0).since(Millis::new(0x10)),
+            0xFFFF_FFE0
+        );
+        assert_eq!(Millis::new(0xFFFF_FFF0).get(), 0xFFFF_FFF0);
     }
 }

@@ -3,6 +3,7 @@
 //! as pictures (the `PictureClock` override).
 
 use crate::memory::session::Dword;
+use rc2k_core::system::time::Millis;
 
 /// The picture clock: while the replay viewer saves its frames as pictures
 /// (`race::replay_screenshot`) the game's clock is `clock` (ms) instead of the host's.
@@ -32,18 +33,18 @@ pub fn use_video_clock(source: fn() -> Option<u32>) {
     let _ = VIDEO_CLOCK.set(source);
 }
 
-pub fn tick_count(picture_clock: &PictureClock) -> u32 {
+pub fn tick_count(picture_clock: &PictureClock) -> Millis {
     // A replay rendered to a video runs on the video's own clock.
     if let Some(video) = VIDEO_CLOCK.get().and_then(|source| source()) {
-        return video;
+        return Millis::new(video);
     }
     if let Some(held) = crate::remote::held_clock() {
-        return held;
+        return Millis::new(held);
     }
     // The original asks Windows first in both cases.
     let now = crate::platform::os::ticks();
-    rc2k_core::system::time::clock(now, picture_clock.started.get(), || {
-        picture_clock.clock.get()
+    rc2k_core::system::time::clock(Millis::new(now), picture_clock.started.get(), || {
+        Millis::new(picture_clock.clock.get())
     })
 }
 

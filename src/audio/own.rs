@@ -25,7 +25,7 @@ use rc2k_core::audio::voices::MixerChannel;
 /// The audio thread's plain values (what `AudioOwn` keeps besides its stores).
 pub struct OwnValues {
     /// The clock reading of the audio thread's last turn.
-    pub audio_turn_tick: u32,
+    pub audio_turn_tick: rc2k_core::system::time::Millis,
     /// The mode DirectSound was opened with.
     pub opened_sound_mode: u32,
     /// 1 when 3D settings are waiting for the listener's commit.
@@ -195,7 +195,7 @@ impl AudioOwn {
             mix: std::sync::Mutex::new([0; MIX_BUFFER_LEN as usize / 4]),
             mix_scratch: std::sync::Mutex::new(crate::audio::mixer::MixScratch::default()),
             values: RefCell::new(OwnValues {
-                audio_turn_tick: 0,
+                audio_turn_tick: rc2k_core::system::time::Millis::new(0),
                 opened_sound_mode: 0,
                 commit_3d: 0,
                 primary_volume_kept: 0x1,

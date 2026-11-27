@@ -30,8 +30,6 @@ pub struct InstallerRun {
     pub remove_items: Cell<bool>,
     /// What the scan found for each drive letter from 'a'.
     pub drives: [Cell<DriveFound>; 26],
-    /// The drives found.
-    pub drive_count: Cell<u32>,
     /// The installer's memory list.
     pub buffers: crate::memory::PlainList,
     /// The progress bar's glyph table.
@@ -39,6 +37,20 @@ pub struct InstallerRun {
 }
 
 impl InstallerRun {
+    /// The letters of the drives the page lists, in order: those the scan found, 'a' to 'y', at most
+    /// what the drive menu holds.
+    pub fn listed_drives(&self) -> Vec<u8> {
+        let found: Vec<u8> = rc2k_core::install::drives::LISTED
+            .filter(|&letter| self.drives[(letter - b'a') as usize].get().found != 0)
+            .collect();
+        rc2k_core::install::drives::kept(&found).to_vec()
+    }
+
+    /// How many drives the page lists.
+    pub fn drive_count(&self) -> u32 {
+        self.listed_drives().len() as u32
+    }
+
     pub const fn new() -> Self {
         InstallerRun {
             same_version: Cell::new(false),
@@ -50,7 +62,6 @@ impl InstallerRun {
                     free_kb: 0,
                 })
             }; 26],
-            drive_count: Cell::new(0),
             buffers: crate::memory::PlainList::empty(),
             bar_glyphs: Cell::new(0),
         }

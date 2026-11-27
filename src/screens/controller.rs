@@ -5,6 +5,7 @@
 use crate::errors::{BadInput, Refused};
 use crate::input::owner::Input;
 use crate::menu::owner::Menus;
+use rc2k_core::system::time::Millis;
 
 /// With 5 s gone the learning stops (`ControlsScreen.learned` -1) and the control stays as it
 /// was. The chosen item's prompt (string 0x3BE) is drawn while `DrawWork.blink` is 1. The
@@ -32,7 +33,7 @@ pub fn learn_axis(
     // The logic is in `rc2k_core::screens::learning` (`timed_out`).
     use rc2k_core::screens::learning as l;
     let since = crate::clock::tick_count::tick_count(&o.system.session.picture_clock)
-        .wrapping_sub(controls.learn_start.get());
+        .since(controls.learn_start.get());
     if l::timed_out(since) {
         controls.learned.set(l::TIMED_OUT);
         controls.learning.set(0);
@@ -83,8 +84,8 @@ pub fn learn_axis(
     if kind == rc2k_core::input::profile::Kind::Pad {
         // A pad's Back held for a second cancels, as Space does; let go sooner it is a button
         // like another to learn. While it is down nothing else is looked at.
-        let ticks = crate::clock::tick_count::tick_count(&o.system.session.picture_clock);
-        match back_hold(input, now.buttons >> BACK_BUTTON & 1 != 0, ticks) {
+        let clock = crate::clock::tick_count::tick_count(&o.system.session.picture_clock);
+        match back_hold(input, now.buttons >> BACK_BUTTON & 1 != 0, clock) {
             BackHold::Held => return Ok(()),
             BackHold::Cancelled => {
                 controls.learning.set(0);
@@ -136,9 +137,9 @@ enum BackHold {
     Tapped,
 }
 
-/// Follows the pad's Back through a learning: `down` now, at `ticks` (ms). Held for
+/// Follows the pad's Back through a learning: `down` now, at the clock's reading `now`. Held for
 /// `BACK_CANCEL_MS` it cancels; let go before that it was a tap.
-fn back_hold(input: &Input, down: bool, ticks: u32) -> BackHold {
+fn back_hold(input: &Input, down: bool, now: Millis) -> BackHold {
     use std::sync::atomic::Ordering::Relaxed;
     let since = &input.learn_back_since;
     let began = since.load(Relaxed);
@@ -149,11 +150,11 @@ fn back_hold(input: &Input, down: bool, ticks: u32) -> BackHold {
             BackHold::Tapped
         }
         (true, 0) => {
-            since.store(u64::from(ticks) + 1, Relaxed);
+            since.store(u64::from(now.get()) + 1, Relaxed);
             BackHold::Held
         }
         (true, began) => {
-            if ticks.wrapping_sub((began - 1) as u32) >= BACK_CANCEL_MS {
+            if now.since(Millis::new((began - 1) as u32)) >= BACK_CANCEL_MS {
                 since.store(0, Relaxed);
                 BackHold::Cancelled
             } else {
@@ -247,15 +248,31 @@ mod tests {
     #[test]
     fn a_pad_back_held_a_second_cancels_and_a_tap_is_learnt() {
         let input = Input::new();
-        assert_eq!(back_hold(&input, false, 100), BackHold::Up);
-        assert_eq!(back_hold(&input, true, 200), BackHold::Held);
-        assert_eq!(back_hold(&input, true, 1199), BackHold::Held);
-        assert_eq!(back_hold(&input, true, 1200), BackHold::Cancelled);
+        assert_eq!(back_hold(&input, false, Millis::new(100)), BackHold::Up);
+        assert_eq!(back_hold(&input, true, Millis::new(200)), BackHold::Held);
+        assert_eq!(back_hold(&input, true, Millis::new(1199)), BackHold::Held);
+        assert_eq!(
+            back_hold(&input, true, Millis::new(1200)),
+            BackHold::Cancelled
+        );
         // let go after the cancel: nothing more
-        assert_eq!(back_hold(&input, false, 1300), BackHold::Up);
+        assert_eq!(back_hold(&input, false, Millis::new(1300)), BackHold::Up);
         // a short press and release
-        assert_eq!(back_hold(&input, true, 2000), BackHold::Held);
-        assert_eq!(back_hold(&input, false, 2300), BackHold::Tapped);
-        assert_eq!(back_hold(&input, false, 2400), BackHold::Up);
+        assert_eq!(back_hold(&input, true, Millis::new(2000)), BackHold::Held);
+        assert_eq!(
+            back_hold(&input, false, Millis::new(2300)),
+            BackHold::Tapped
+        );
+        assert_eq!(back_hold(&input, false, Millis::new(2400)), BackHold::Up);
+    }
+
+    #[test]
+    fn the_back_hold_runs_over_the_clock_wrapping() {
+        let input = Input::new();
+        let start = 0xFFFF_FFF0;
+        assert_eq!(back_hold(&input, true, Millis::new(start)), BackHold::Held);
+        let later = Millis::new(start).after(BACK_CANCEL_MS);
+        assert_eq!(later.get(), BACK_CANCEL_MS - 0x10);
+        assert_eq!(back_hold(&input, true, later), BackHold::Cancelled);
     }
 }
