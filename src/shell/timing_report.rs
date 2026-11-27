@@ -157,7 +157,7 @@ pub fn report_timing(system: &System) {
                 let no = crate::d3d::device::NOTE_MICROS.load(Relaxed);
                 let dn = no - LAST_N.swap(no, Relaxed);
                 log(&format!(
-                    "platform: the rasteriser's parallel part {:.0} ms, the threads in its tiles {:.0} ms ({:.1} threads busy on average); showing the frames {:.0} ms; noting the fans {:.0} ms",
+                    "platform: the rasteriser's parallel part {:.0} ms, the threads in its tiles {:.0} ms ({:.1} threads busy on average); showing the frames {:.0} ms; noting the fans {:.0} ms (0 unless the debug window is open)",
                     dp as f64 / 1000.0,
                     dt as f64 / 1000.0,
                     dt as f64 / dp.max(1) as f64,

@@ -501,7 +501,8 @@ pub(super) fn draw_strip(
     }
 }
 
-/// The time noting fans (`draw_fan`), in microseconds.
+/// The time noting fans (`draw_fan`), in microseconds: counted only while the debug window is
+/// open, so it stays 0 otherwise.
 pub static NOTE_MICROS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// A fan drawn by drawing part `part` (with its render states and texture).
@@ -509,8 +510,8 @@ pub fn draw_fan(
     part: &crate::scene::scratch_store::PartScratch,
     vertices: &[crate::render::rasteriser::Vertex],
 ) {
-    // Timed only where something shows it: a look at the clock for every fan shows in a profile.
-    if cfg!(debug_ui) {
+    // Timed only while the debug window is open: a look at the clock for every fan shows in a profile.
+    if cfg!(debug_ui) && crate::debug::imgui_sdl::is_open() {
         let noting = std::time::Instant::now();
         note_fan(part, vertices);
         NOTE_MICROS.fetch_add(
