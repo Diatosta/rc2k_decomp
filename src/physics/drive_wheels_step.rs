@@ -69,12 +69,7 @@ fn settle_slip(
     let SlipPlaces { axle, forces } = *at;
     let wheel = tables.spec_wheel;
     let local_z = car.local_velocity[2];
-    slip_ratio(
-        local_z,
-        wheel,
-        *drive_speed(car, axle),
-        &mut tables.axle_slip_limits[axle],
-    );
+    tables.axle_slip_limits[axle] = slip_ratio(local_z, wheel, *drive_speed(car, axle));
     let s = abs_of(slip);
     let signed = if c0(tables.axle_slip_limits[axle], ZERO) {
         neg_rounded(extended(s))
@@ -91,9 +86,9 @@ fn settle_slip(
 /// slip is the lesser of it and `force` (returned).
 fn slip_limit(car: &mut Car, tables: &mut PhysicsTables, axle: usize, force: u32) -> u32 {
     let wheel = tables.spec_wheel;
-    let ratio = &mut tables.axle_slip_limits[axle];
-    slip_ratio_size(car.local_velocity[2], wheel, *drive_speed(car, axle), ratio);
-    let pick = if c0(*ratio, force) {
+    let ratio = slip_ratio_size(car.local_velocity[2], wheel, *drive_speed(car, axle));
+    tables.axle_slip_limits[axle] = ratio;
+    let pick = if c0(ratio, force) {
         ratio.to_bits()
     } else {
         force
@@ -112,11 +107,7 @@ fn steps(
     // The work value the drive steps pass through; each is stored before it is read.
     let scratch = Cell::new(0);
     let gear = car.gear;
-    one_less_abs(
-        &course.numbers,
-        car.crash_matrix.ld(1),
-        &mut physics_tables.drive_shares[0],
-    );
+    physics_tables.drive_shares[0] = one_less_abs(&course.numbers, car.crash_matrix.ld(1));
     hold_low_plain(
         &mut physics_tables.drive_shares[0],
         course.numbers.tenth.get(),
@@ -125,11 +116,7 @@ fn steps(
         &mut physics_tables.drive_shares[0],
         course.numbers.one.get(),
     );
-    one_less_abs(
-        &course.numbers,
-        car.crash_matrix.ld(9),
-        &mut physics_tables.drive_shares[1],
-    );
+    physics_tables.drive_shares[1] = one_less_abs(&course.numbers, car.crash_matrix.ld(9));
     hold_low_plain(
         &mut physics_tables.drive_shares[1],
         course.numbers.tenth.get(),
@@ -283,10 +270,10 @@ pub fn drive_wheels_step(
 
 // ---- the x87 arithmetic ----
 
-/// The drive share's store: `1 - |value|`, negated back (`|value| - 1`'s opposite).
-fn one_less_abs(numbers: &Numbers, value: X, share: &mut f32) {
+/// The drive share: `1 - |value|`, negated back (`|value| - 1`'s opposite), as a float.
+fn one_less_abs(numbers: &Numbers, value: X) -> f32 {
     let excess = value.abs() - numbers.one.ld();
-    share.st(-excess);
+    stf(-excess)
 }
 
 /// The x87 status word comparing |`v[0]`| with |`v[1]`|.
@@ -300,9 +287,9 @@ fn wheel_slip_ratio(local_z: f32, spec_wheel: f32, drive: f32) -> X {
     (drive.ld() - local_z.ld()) / spec_wheel.ld()
 }
 
-/// The slip ratio into `ratio`.
-fn slip_ratio(local_z: f32, spec_wheel: f32, drive: f32, ratio: &mut f32) {
-    ratio.st(wheel_slip_ratio(local_z, spec_wheel, drive));
+/// The slip ratio, as a float.
+fn slip_ratio(local_z: f32, spec_wheel: f32, drive: f32) -> f32 {
+    stf(wheel_slip_ratio(local_z, spec_wheel, drive))
 }
 
 /// `drive` less (`spec_wheel` less 1) x the slip `slip`, and the share
@@ -314,9 +301,9 @@ fn apply_slip_to_drive(spec_wheel: f32, numbers: &Numbers, drive: &mut f32, slip
     (ld(slip) / numbers.step_time.ld()) * numbers.half.ld()
 }
 
-/// The slip ratio's size into `ratio`.
-fn slip_ratio_size(local_z: f32, spec_wheel: f32, drive: f32, ratio: &mut f32) {
-    ratio.st(wheel_slip_ratio(local_z, spec_wheel, drive).abs());
+/// The slip ratio's size, as a float.
+fn slip_ratio_size(local_z: f32, spec_wheel: f32, drive: f32) -> f32 {
+    stf(wheel_slip_ratio(local_z, spec_wheel, drive).abs())
 }
 
 /// The second drive share's doubling less one, into the third drive share.

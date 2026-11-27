@@ -58,14 +58,11 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                wheel_stiffness_from_share(
-                    dm(a[0]),
-                    dm(a[0]).wheel_stiffness_lerp[0],
-                    &mut crate::test_support::own::race()
-                        .shared
-                        .car_mut()
-                        .wheel_stiffness[0],
-                );
+                crate::test_support::own::race()
+                    .shared
+                    .car_mut()
+                    .wheel_stiffness[0] =
+                    wheel_stiffness_from_share(dm(a[0]), dm(a[0]).wheel_stiffness_lerp[0]);
             },
         },
         Block {
@@ -85,13 +82,10 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                wheel_ride_height_from_share(
-                    dm(a[0]),
-                    &mut crate::test_support::own::race()
-                        .shared
-                        .car_mut()
-                        .wheel_ride_height[0],
-                );
+                crate::test_support::own::race()
+                    .shared
+                    .car_mut()
+                    .wheel_ride_height[0] = wheel_ride_height_from_share(dm(a[0]));
             },
         },
         Block {
@@ -110,11 +104,9 @@ fn blocks() -> Vec<Block> {
             plain: |a| {
                 let mut car = crate::test_support::own::race().shared.car_mut();
                 let car = &mut *car;
-                fail_wheel(
-                    dm(a[0]),
-                    &mut car.wheel_stiffness[0],
-                    &mut car.wheel_ride_height[0],
-                );
+                let worn_out = worn_out_wheel(dm(a[0]));
+                car.wheel_stiffness[0] = worn_out.stiffness;
+                car.wheel_ride_height[0] = worn_out.ride_height;
             },
         },
         Block {
@@ -135,14 +127,11 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                wheel_stiffness_from_share(
-                    dm(a[0]),
-                    dm(a[0]).wheel_stiffness_lerp[1],
-                    &mut crate::test_support::own::race()
-                        .shared
-                        .car_mut()
-                        .wheel_stiffness[1],
-                );
+                crate::test_support::own::race()
+                    .shared
+                    .car_mut()
+                    .wheel_stiffness[1] =
+                    wheel_stiffness_from_share(dm(a[0]), dm(a[0]).wheel_stiffness_lerp[1]);
             },
         },
         Block {
@@ -162,13 +151,10 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                wheel_ride_height_from_share(
-                    dm(a[0]),
-                    &mut crate::test_support::own::race()
-                        .shared
-                        .car_mut()
-                        .wheel_ride_height[1],
-                );
+                crate::test_support::own::race()
+                    .shared
+                    .car_mut()
+                    .wheel_ride_height[1] = wheel_ride_height_from_share(dm(a[0]));
             },
         },
         Block {
@@ -187,11 +173,9 @@ fn blocks() -> Vec<Block> {
             plain: |a| {
                 let mut car = crate::test_support::own::race().shared.car_mut();
                 let car = &mut *car;
-                fail_wheel(
-                    dm(a[0]),
-                    &mut car.wheel_stiffness[1],
-                    &mut car.wheel_ride_height[1],
-                );
+                let worn_out = worn_out_wheel(dm(a[0]));
+                car.wheel_stiffness[1] = worn_out.stiffness;
+                car.wheel_ride_height[1] = worn_out.ride_height;
             },
         },
         Block {
@@ -212,14 +196,11 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                wheel_stiffness_from_share(
-                    dm(a[0]),
-                    dm(a[0]).wheel_stiffness_lerp[2],
-                    &mut crate::test_support::own::race()
-                        .shared
-                        .car_mut()
-                        .wheel_stiffness[2],
-                );
+                crate::test_support::own::race()
+                    .shared
+                    .car_mut()
+                    .wheel_stiffness[2] =
+                    wheel_stiffness_from_share(dm(a[0]), dm(a[0]).wheel_stiffness_lerp[2]);
             },
         },
         Block {
@@ -239,13 +220,10 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                wheel_ride_height_from_share(
-                    dm(a[0]),
-                    &mut crate::test_support::own::race()
-                        .shared
-                        .car_mut()
-                        .wheel_ride_height[2],
-                );
+                crate::test_support::own::race()
+                    .shared
+                    .car_mut()
+                    .wheel_ride_height[2] = wheel_ride_height_from_share(dm(a[0]));
             },
         },
         Block {
@@ -264,11 +242,9 @@ fn blocks() -> Vec<Block> {
             plain: |a| {
                 let mut car = crate::test_support::own::race().shared.car_mut();
                 let car = &mut *car;
-                fail_wheel(
-                    dm(a[0]),
-                    &mut car.wheel_stiffness[2],
-                    &mut car.wheel_ride_height[2],
-                );
+                let worn_out = worn_out_wheel(dm(a[0]));
+                car.wheel_stiffness[2] = worn_out.stiffness;
+                car.wheel_ride_height[2] = worn_out.ride_height;
             },
         },
         Block {
@@ -289,14 +265,11 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                wheel_stiffness_from_share(
-                    dm(a[0]),
-                    dm(a[0]).wheel_stiffness_lerp[3],
-                    &mut crate::test_support::own::race()
-                        .shared
-                        .car_mut()
-                        .wheel_stiffness[3],
-                );
+                crate::test_support::own::race()
+                    .shared
+                    .car_mut()
+                    .wheel_stiffness[3] =
+                    wheel_stiffness_from_share(dm(a[0]), dm(a[0]).wheel_stiffness_lerp[3]);
             },
         },
         Block {
@@ -316,13 +289,10 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                wheel_ride_height_from_share(
-                    dm(a[0]),
-                    &mut crate::test_support::own::race()
-                        .shared
-                        .car_mut()
-                        .wheel_ride_height[3],
-                );
+                crate::test_support::own::race()
+                    .shared
+                    .car_mut()
+                    .wheel_ride_height[3] = wheel_ride_height_from_share(dm(a[0]));
             },
         },
         Block {
@@ -341,11 +311,9 @@ fn blocks() -> Vec<Block> {
             plain: |a| {
                 let mut car = crate::test_support::own::race().shared.car_mut();
                 let car = &mut *car;
-                fail_wheel(
-                    dm(a[0]),
-                    &mut car.wheel_stiffness[3],
-                    &mut car.wheel_ride_height[3],
-                );
+                let worn_out = worn_out_wheel(dm(a[0]));
+                car.wheel_stiffness[3] = worn_out.stiffness;
+                car.wheel_ride_height[3] = worn_out.ride_height;
             },
         },
         Block {

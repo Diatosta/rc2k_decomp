@@ -75,19 +75,19 @@ pub fn steps(car: &mut Car, damage: &mut DamageModel) -> Result<(), BadInput> {
         &damage.lerp_tables_b[2],
         damage.gauge_low,
     );
-    square_into(&mut damage.stiffness_body_factor);
+    damage.stiffness_body_factor = squared(damage.stiffness_body_factor);
     damage.stiffness_suspension_factor = lerp_table(
         car.stiffness_mean,
         &damage.lerp_tables_b[0],
         damage.gauge_low,
     );
-    square_into(&mut damage.stiffness_suspension_factor);
+    damage.stiffness_suspension_factor = squared(damage.stiffness_suspension_factor);
     damage.ride_height_body_factor = lerp_table(
         car.ride_height_mean,
         &damage.lerp_tables_b[1],
         damage.gauge_low,
     );
-    square_into(&mut damage.ride_height_body_factor);
+    damage.ride_height_body_factor = squared(damage.ride_height_body_factor);
     damage.front_slip_wear_factor = lerp_table(
         damage.drive_a_slip_share,
         &damage.lerp_tables[3],
@@ -135,10 +135,10 @@ fn lerp_gap(m: &mut DamageModel) {
     m.overheat_excess = (figure(m.engine_speed_share) - figure(m.cooling_capacity)) as f32;
 }
 
-/// `x * x`.
-fn square_into(x: &mut f32) {
-    let value = figure(*x);
-    *x = (value * value) as f32;
+/// `x * x`, worked at double precision and rounded to a float.
+fn squared(x: f32) -> f32 {
+    let value = figure(x);
+    (value * value) as f32
 }
 
 /// The three hit figures, each the product of the surface wear, the speed share and the

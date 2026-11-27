@@ -166,7 +166,9 @@ pub(super) mod proof {
     }
 
     /// `same_result` with 20,000 runs and a seed made of the name, against the hash frozen
-    /// for the name.
+    /// for the name. The name picks the cases, so it stays when the function it proves is
+    /// renamed (a new name would need a new hash, which only the original's arithmetic can
+    /// give).
     pub fn prove(name: &str, new: impl Fn(&mut State) + Sync) {
         let seed = rc2k_core::checksum::fnv1a(name.as_bytes());
         let digest = same_result(seed, 20_000, new);

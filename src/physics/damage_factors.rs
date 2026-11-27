@@ -27,15 +27,16 @@ pub fn steps(car: &mut Car, damage: &mut DamageModel) {
     for wheel in 0..4 {
         let suspension = car.suspension_damage[wheel];
         let stiffness = &mut car.wheel_stiffness[wheel];
-        let ride_height = &mut car.wheel_ride_height[wheel];
         let lerp = lerp_table(suspension, &damage.lerp_tables[2], damage.gauge_low);
         damage.wheel_stiffness_lerp[wheel] = lerp;
-        wheel_stiffness_from_share(damage, lerp, stiffness);
+        *stiffness = wheel_stiffness_from_share(damage, lerp);
         hold_low_to(&mut *stiffness, damage.gauge_low);
         hold_high_to(&mut *stiffness, damage.gauge_top);
-        wheel_ride_height_from_share(damage, ride_height);
+        car.wheel_ride_height[wheel] = wheel_ride_height_from_share(damage);
         if equal_or_unordered(suspension, damage.gauge_top) {
-            fail_wheel(damage, stiffness, ride_height);
+            let worn_out = worn_out_wheel(damage);
+            car.wheel_stiffness[wheel] = worn_out.stiffness;
+            car.wheel_ride_height[wheel] = worn_out.ride_height;
         }
     }
     means_and_engine_speed(car, damage);
@@ -128,25 +129,27 @@ fn scale_car_figures(car: &Car, m: &mut DamageModel) {
 
 /// A wheel's stiffness: the stiffness share times the top of the gauge, less the lerp of its
 /// suspension damage.
-fn wheel_stiffness_from_share(m: &DamageModel, lerp: f32, stiffness: &mut f32) {
-    store(
-        stiffness,
-        figure(m.stiffness_share) * figure(m.gauge_top) - figure(lerp),
-    );
+fn wheel_stiffness_from_share(m: &DamageModel, lerp: f32) -> f32 {
+    (figure(m.stiffness_share) * figure(m.gauge_top) - figure(lerp)) as f32
 }
 
 /// A wheel's ride height: the ride height share times the top of the gauge.
-fn wheel_ride_height_from_share(m: &DamageModel, ride_height: &mut f32) {
-    store(
-        ride_height,
-        figure(m.ride_height_share) * figure(m.gauge_top),
-    );
+fn wheel_ride_height_from_share(m: &DamageModel) -> f32 {
+    (figure(m.ride_height_share) * figure(m.gauge_top)) as f32
+}
+
+/// The figures of a wheel that is worn out.
+struct WornOutWheel {
+    stiffness: f32,
+    ride_height: f32,
 }
 
 /// A worn-out wheel: full stiffness, no ride height.
-fn fail_wheel(m: &DamageModel, stiffness: &mut f32, ride_height: &mut f32) {
-    store(stiffness, figure(m.gauge_top));
-    store(ride_height, figure(m.gauge_low));
+fn worn_out_wheel(m: &DamageModel) -> WornOutWheel {
+    WornOutWheel {
+        stiffness: figure(m.gauge_top) as f32,
+        ride_height: figure(m.gauge_low) as f32,
+    }
 }
 
 /// The means of the wheels' ride heights and stiffnesses, the drive kind, and the engine's

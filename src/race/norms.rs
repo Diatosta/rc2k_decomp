@@ -27,6 +27,15 @@ pub fn normalise_work_vector(numbers: &Numbers, scratch: &mut FrameScratch) {
     scratch.work_vector = normalised(numbers, scratch.work_vector).0;
 }
 
+/// The vector `v` made one long, through the frame's work vector: it is left there, as the
+/// contact steps leave theirs (the next stage load's normals start from what the last step left).
+pub fn normalised_through_work_vector(race: &Race, v: [u32; 3]) -> [u32; 3] {
+    let mut scratch = race.frame.scratch_mut();
+    scratch.work_vector = v;
+    normalise_work_vector(&race.course.numbers, &mut scratch);
+    scratch.work_vector
+}
+
 /// A triangle's normal worked out from its points.
 struct TriangleNormal {
     /// The normalised normal's bits.

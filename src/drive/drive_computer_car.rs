@@ -14,7 +14,7 @@ use crate::math::x87::{
     compare_full, float_hypot_to_int, int_toward_to_int, mul2_to_int, times_fist_compare,
 };
 use crate::memory::plain_floats::FloatRow;
-use crate::race::norms::normalise_work_vector;
+use crate::race::norms::normalised_through_work_vector;
 use crate::race::owner::Race;
 use crate::race::owner_course::Course;
 use crate::race::owner_shared::RaceShared;
@@ -58,14 +58,10 @@ fn flat_way(from: &[u32], to: &[u32]) -> [f32; 3] {
     [x, 0, z].map(|v| x87::from_int(v as i32))
 }
 
-/// The vector `from` made one long, through the work vector and `race::normalise_work_vector`.
+/// The vector `from` made one long (`race::norms::normalised_through_work_vector`).
 fn normalised(race: &Race, from: &[f32]) -> [f32; 3] {
-    let mut scratch = race.frame.scratch_mut();
-    for k in 0..3 {
-        scratch.work_vector[k] = from[k].to_bits();
-    }
-    normalise_work_vector(&race.course.numbers, &mut scratch);
-    std::array::from_fn(|k| f32::from_bits(scratch.work_vector[k]))
+    let made = normalised_through_work_vector(race, std::array::from_fn(|k| from[k].to_bits()));
+    made.map(f32::from_bits)
 }
 
 /// The range of the slot's point in `driver_points_now` / `_then` (four dwords a slot), where

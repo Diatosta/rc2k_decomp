@@ -35,7 +35,7 @@ pub(super) fn set_wheel_weights(
         w.force[1] = f;
     }
     for w in wheels.iter_mut() {
-        turn_by_inverse(car, &mut w.force);
+        w.force = turn_by_inverse(car, w.force);
     }
     let plus = x87::loaded(1.0f32);
     let minus = x87::negated(plus);
@@ -48,6 +48,6 @@ pub(super) fn set_wheel_weights(
         wheels[wheel].point[axis] = minus;
     }
     for w in wheels.iter_mut() {
-        turn_by_inverse(car, &mut w.point);
+        w.point = turn_by_inverse(car, w.point);
     }
 }

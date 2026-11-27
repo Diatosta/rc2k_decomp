@@ -24,11 +24,9 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                let mut out = 0.0f32;
-                one_less_abs(
+                let out = one_less_abs(
                     &crate::test_support::race_places::numbers(),
                     view::<PlainFloat>(a[0], 0).ld(),
-                    &mut out,
                 );
                 a[2].set_dword(0, out.to_bits());
             },
@@ -66,13 +64,11 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                let mut out = 0.0f32;
                 let local_z = race().shared.car().local_velocity[2];
-                slip_ratio(
+                let out = slip_ratio(
                     local_z,
                     race().shared.physics_tables().spec_wheel,
                     view::<PlainFloat>(a[0], 0).get(),
-                    &mut out,
                 );
                 a[2].set_dword(0, out.to_bits());
             },
@@ -141,13 +137,11 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                let mut out = 0.0f32;
                 let local_z = race().shared.car().local_velocity[2];
-                slip_ratio_size(
+                let out = slip_ratio_size(
                     local_z,
                     race().shared.physics_tables().spec_wheel,
                     view::<PlainFloat>(a[0], 0).get(),
-                    &mut out,
                 );
                 a[2].set_dword(0, out.to_bits());
             },

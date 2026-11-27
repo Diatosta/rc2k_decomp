@@ -343,7 +343,7 @@ fn blocks() -> Vec<Block> {
             }],
             ulps: 0,
             plain: |a| {
-                square_into(&mut dm(a[0]).stiffness_body_factor);
+                dm(a[0]).stiffness_body_factor = squared(dm(a[0]).stiffness_body_factor);
             },
         },
         Block {
@@ -354,7 +354,8 @@ fn blocks() -> Vec<Block> {
             }],
             ulps: 0,
             plain: |a| {
-                square_into(&mut dm(a[0]).stiffness_suspension_factor);
+                dm(a[0]).stiffness_suspension_factor =
+                    squared(dm(a[0]).stiffness_suspension_factor);
             },
         },
         Block {
@@ -365,7 +366,7 @@ fn blocks() -> Vec<Block> {
             }],
             ulps: 0,
             plain: |a| {
-                square_into(&mut dm(a[0]).ride_height_body_factor);
+                dm(a[0]).ride_height_body_factor = squared(dm(a[0]).ride_height_body_factor);
             },
         },
         Block {
