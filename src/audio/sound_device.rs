@@ -6,6 +6,7 @@ use crate::audio::own::AudioOwn;
 use crate::errors::{BadInput, Refused};
 use crate::memory::session::Dword;
 use crate::system::owner::System;
+use rc2k_core::audio::device::SoundCaps;
 
 const CAPS_TEXT: &std::ffi::CStr = c"AUD: sound caps: flgs/pri/min/max:\t";
 const MAX_HW_TEXT: &std::ffi::CStr = c" maxhw: all/static/stream (free)\t";
@@ -84,48 +85,38 @@ pub fn release_primary(state: &AudioOwn) {
     }
 }
 
-/// `GetCaps` into the sound caps (zeroed, its size 0x60), logged. False when it failed (nothing
-/// logged).
-pub fn read_caps(state: &AudioOwn) -> Result<bool, Refused> {
-    let caps = &state.sound_caps;
-    {
-        let ds = state.vars().direct_sound;
-        if ds == 0 {
-            return Err(BadInput("no DirectSound to ask (the original calls through 0)").into());
-        }
-        // `DSCAPS` zeroed, its size, then `GetCaps`'s first four result dwords.
-        for n in (0..0x60).step_by(4) {
-            caps.set_u32(n, 0);
-        }
-        caps.set_u32(0, rc2k_core::audio::device::CAPS_SIZE);
-        let got = crate::platform::sound::device_caps();
-        for (n, value) in [
-            (4, got.flags),
-            (8, got.min_rate),
-            (0xC, got.max_rate),
-            (0x10, got.primary_buffers),
-        ] {
-            caps.set_u32(n, value);
-        }
-        use rc2k_core::audio::device::{CAPS_LOG, CapsLog, CapsText};
-        for entry in CAPS_LOG {
-            let field = |n: u32| caps.get_u32(n as usize);
-            match entry {
-                CapsLog::Text(text) => {
-                    let at = match text {
-                        CapsText::Caps => CAPS_TEXT,
-                        CapsText::MaxHardware => MAX_HW_TEXT,
-                        CapsText::Max3d => MAX_3D_TEXT,
-                    };
-                    log_text(at, false);
-                }
-                CapsLog::Hex(n) => log_hex(field(n), false),
-                CapsLog::Int(n) => log_number(field(n), false),
-                CapsLog::IntLine(n) => log_number(field(n), true),
-            };
-        }
-        Ok(true)
+/// The device's caps into the sound caps (the fields the platform does not report are 0), logged.
+pub fn read_caps(state: &AudioOwn) -> Result<(), Refused> {
+    let ds = state.vars().direct_sound;
+    if ds == 0 {
+        return Err(BadInput("no DirectSound to ask (the original calls through 0)").into());
     }
+    let got = crate::platform::sound::device_caps();
+    let caps = SoundCaps {
+        flags: got.flags,
+        min_rate: got.min_rate,
+        max_rate: got.max_rate,
+        primary_buffers: got.primary_buffers,
+        ..SoundCaps::NONE
+    };
+    state.sound_caps.set(caps);
+    use rc2k_core::audio::device::{CapsLog, CapsText};
+    for entry in caps.log() {
+        match entry {
+            CapsLog::Text(text) => {
+                let at = match text {
+                    CapsText::Caps => CAPS_TEXT,
+                    CapsText::MaxHardware => MAX_HW_TEXT,
+                    CapsText::Max3d => MAX_3D_TEXT,
+                };
+                log_text(at, false);
+            }
+            CapsLog::Hex(value) => log_hex(value, false),
+            CapsLog::Int(value) => log_number(value, false),
+            CapsLog::IntLine(value) => log_number(value, true),
+        };
+    }
+    Ok(())
 }
 
 /// DirectSound's cooperative level 1 (normal), released, forgotten.

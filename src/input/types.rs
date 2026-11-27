@@ -210,6 +210,12 @@ pub struct ForceEffect {
 }
 
 impl ForceEffect {
+    /// The dword a poll shifted by the record's first 0x50 bytes finds where the device kind is
+    /// meant to be: the last dword of the listed GUID.
+    pub fn shifted_kind(&self) -> u32 {
+        self.guid.get_u32(0xC)
+    }
+
     #[cfg(test)]
     const fn at(b: &[u8], at: usize) -> Self {
         let mut guid = [0u8; 16];

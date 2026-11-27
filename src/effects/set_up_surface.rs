@@ -10,6 +10,7 @@
 use crate::effects::load_mask_pictures::{lock, put_pixel};
 use crate::effects::mask_store::Masks;
 use crate::effects::ring_store::Ring;
+use crate::effects::surface_store::PLACE_QUADS;
 use crate::errors::{BadInput, Refused};
 use crate::math::x87;
 use crate::memory::plain_buffer::PlainBuffer;
@@ -18,6 +19,10 @@ const MASK_BYTES: u32 = 0x4_0000;
 const PIXELS: u32 = 0x1_0000;
 const SIDE: u32 = 0x100;
 const CELLS: u32 = 0x40;
+/// The cells' quads in the places table, before the sub-cells'.
+const CELL_QUADS: usize = CELLS as usize;
+/// The sub-cells of a cell: 4 rows of 4.
+const SUBCELLS_PER_CELL: usize = 16;
 /// `gfx::read_picture_file` at 256 x 256 (the picture's sizes kept round it): whether it
 /// was read.
 fn read(
@@ -110,63 +115,49 @@ pub(super) fn set_up_surface(
         setup.floats.surface_pixel,
         setup.floats.thirty_second,
     ];
-    let end = masks.surface.borrow().places.len();
-    let put = |at: u32, v: u32| {
-        if at as usize + 4 > end {
-            return Err(BadInput("a write past the surface places"));
-        }
-        masks.surface.borrow_mut().places.set_u32(at as usize, v);
-        Ok(())
-    };
-    let get = |at: u32| {
-        if at as usize + 4 > end {
-            return Err(BadInput("a read past the surface places"));
-        }
-        Ok(masks.surface.borrow().places.get_u32(at as usize))
-    };
-    let cells = 0u32;
+    let mut quads = [[0.0f32; 4]; PLACE_QUADS];
     for k in (0..CELLS).rev() {
-        let at = cells + k * 0x10;
         let (u0, u1) = x87::int_times_plus_on((k & 7) as i32, eighth, edge, eighth, pixel);
-        put(at, u0.to_bits())?;
-        put(at + 8, u1.to_bits())?;
         let (v0, v1) = x87::int_times_plus_on((k >> 3) as i32, eighth, edge, eighth, pixel);
-        put(at + 4, v0.to_bits())?;
-        put(at + 0xC, v1.to_bits())?;
+        quads[k as usize] = [u0, v0, u1, v1];
     }
-    // Each cell's 4 rows of 4 sub-cells: 0x100 bytes.
-    let sub = cells + 0x400;
+    // Each cell's 4 rows of 4 sub-cells: 16 quads. The first is the cell's own place stepped; each
+    // next one across a row is the one before moved on by a step, and the first of the next row
+    // is the row's last moved back by three steps and down by one.
+    let across = |quads: &mut [[f32; 4]; PLACE_QUADS], p: usize| {
+        let [u0, v0, u1, v1] = quads[p];
+        quads[p + 1] = [
+            x87::add(u0, step),
+            x87::loaded(v0),
+            x87::add(u1, step),
+            x87::loaded(v1),
+        ];
+    };
     for j in (0..CELLS).rev() {
-        let mut at = sub + j * 0x100;
+        let first = CELL_QUADS + j as usize * SUBCELLS_PER_CELL;
         let (u0, u1) = x87::int_times_plus_on((j & 7) as i32, eighth, edge, step, pixel);
-        put(at, u0.to_bits())?;
-        put(at + 8, u1.to_bits())?;
         let (v0, v1) = x87::int_times_plus_on((j >> 3) as i32, eighth, edge, step, pixel);
-        put(at + 4, v0.to_bits())?;
-        put(at + 0xC, v1.to_bits())?;
-        let across = |at: &mut u32| -> Result<_, Refused> {
-            let p = *at;
-            put(p + 0x10, x87::add(get(p)?, step).to_bits())?;
-            put(p + 0x14, x87::loaded(get(p + 4)?).to_bits())?;
-            put(p + 0x18, x87::add(get(p + 8)?, step).to_bits())?;
-            put(p + 0x1C, x87::loaded(get(p + 0xC)?).to_bits())?;
-            *at += 0x10;
-            Ok(())
-        };
+        quads[first] = [u0, v0, u1, v1];
+        let mut p = first;
         for _ in 0..3 {
-            across(&mut at)?;
+            across(&mut quads, p);
+            p += 1;
         }
         for _ in 0..3 {
-            let p = at;
-            put(p + 0x10, x87::sub_thrice(get(p)?, step).to_bits())?;
-            put(p + 0x14, x87::add(get(p + 4)?, step).to_bits())?;
-            put(p + 0x18, x87::sub_thrice(get(p + 8)?, step).to_bits())?;
-            put(p + 0x1C, x87::add(get(p + 0xC)?, step).to_bits())?;
-            at += 0x10;
+            let [u0, v0, u1, v1] = quads[p];
+            quads[p + 1] = [
+                x87::sub_thrice(u0, step),
+                x87::add(v0, step),
+                x87::sub_thrice(u1, step),
+                x87::add(v1, step),
+            ];
+            p += 1;
             for _ in 0..3 {
-                across(&mut at)?;
+                across(&mut quads, p);
+                p += 1;
             }
         }
     }
+    masks.surface.borrow_mut().places.quads = quads;
     Ok(())
 }

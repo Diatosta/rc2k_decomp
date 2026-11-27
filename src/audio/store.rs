@@ -12,7 +12,8 @@
 //! thread wait in a locked queue (`sound::queue`). The race's EAX environment
 //! (`Audio::environment`) is written by the game's thread and read by the audio thread.
 
-use crate::memory::session::{Bytes, Dword, Shared};
+use crate::memory::session::{Dword, Shared};
+use rc2k_core::audio::device::SoundCaps;
 use rc2k_core::audio::modes::AudioOptions;
 use rc2k_core::audio::streams::AudioStream;
 use rc2k_core::audio::voices::{MixerChannel, VOICES, Voice};
@@ -86,10 +87,10 @@ pub struct AudioShared {
     /// Threads: the game thread sets it (settings); the audio thread reads it in the stream
     /// commands.
     pub no_music: Dword,
-    /// DirectSound's `DSCAPS` (flags, free hardware buffers, free 3D ones).
+    /// What the sound device says it can do (flags, free hardware buffers, free 3D ones).
     ///
     /// Threads: the audio thread (device set-up and mode choice).
-    pub sound_caps: Bytes<96>,
+    pub sound_caps: Shared<SoundCaps>,
     /// The `ignoredsv` setting.
     ///
     /// Threads: the game thread sets it (settings); the audio thread reads it for the property
@@ -99,10 +100,6 @@ pub struct AudioShared {
     ///
     /// Threads: the audio thread.
     pub voice_manager_on: Dword,
-    /// The settings file's `ignorea3d`: still read so that old files load; nothing uses it.
-    ///
-    /// Threads: the game thread (settings); nothing reads it.
-    pub ignore_a3d_setting: Dword,
     /// The `ignoreeax` setting.
     ///
     /// Threads: the game thread sets it (settings); the audio thread reads it for the property
@@ -229,10 +226,9 @@ impl AudioShared {
                 tail: 0x8000,
             }),
             no_music: Dword::new(0),
-            sound_caps: Bytes::new([0; 96]),
+            sound_caps: Shared::new(SoundCaps::NONE),
             ignore_dsv_setting: Dword::new(0),
             voice_manager_on: Dword::new(0),
-            ignore_a3d_setting: Dword::new(0x1),
             ignore_eax_setting: Dword::new(0),
             has_eax: Dword::new(0),
             sounds_held_back: Dword::new(0),

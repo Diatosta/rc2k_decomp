@@ -18,6 +18,9 @@ use crate::effects::turn_point::on_screen;
 use crate::errors::{BadInput, Refused};
 use crate::scene::fog_at::fog_at;
 
+/// The quads of the cells, before the sub-cells' in the surface's table.
+const CELLS_IN_TABLE: usize = 0x40;
+
 /// The sub-cell places in the surface's table. The bursts, the only entries drawn this way,
 /// number theirs below 0x3F7.
 const SUBCELLS: u32 = 0x400;
@@ -72,17 +75,11 @@ pub(super) fn draw_subcell_sprite(
         item.colour = colour;
     }
     effects.frame.draw_work.borrow_mut().half[0] = f32::from_bits(size);
-    let at = subcell << 4;
-    let place = |n: usize| {
-        f32::from_bits(
-            masks
-                .surface
-                .borrow()
-                .places
-                .get_u32(0x400 + at as usize + 4 * n),
-        )
-    };
-    let [u0, v0, u1, v1] = [place(0), place(1), place(2), place(3)];
+    let [u0, v0, u1, v1] = masks
+        .surface
+        .borrow()
+        .places
+        .quad(CELLS_IN_TABLE + subcell as usize)?;
     for (n, (u, v)) in [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
         .into_iter()
         .enumerate()

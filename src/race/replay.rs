@@ -158,7 +158,11 @@ fn copy_header_settings_of(
                 shared
                     .replays()
                     .header
-                    .read_at(0xC, 4, "the replay header's source")?
+                    .read_at(
+                        rc2k_core::race::replay_v2::DATE_AT,
+                        4,
+                        "the replay header's source",
+                    )?
                     .try_into()
                     .expect("four bytes"),
             ),
@@ -374,7 +378,9 @@ pub fn open_replay(race: &Race, o: crate::owners::Owners<'static>) -> Result<(),
     // Logic in `rc2k_core::race::replay::{replays_on, room_for_replay}` and the header's and the
     // index's words.
     use rc2k_core::race::replay::{HEADER_NAME, INDEX_MAGIC, replays_on, room_for_replay};
-    use rc2k_core::race::replay_v2::{EXT_LEN_AT, MAGIC, VERSION};
+    use rc2k_core::race::replay_v2::{
+        CARS_AT, DATE_AT, EXT_LEN_AT, MAGIC, MAGIC_AT, NAME_AT, VERSION, VERSION_AT,
+    };
     shared.replay_file_mut().replay_closed = 0;
     // Every race is recorded in the own format (`rc2k_core::race::replay_v2`): the old format's
     // block with the extra tape for cars 2 and 3, and the tail for the other cars.
@@ -398,14 +404,17 @@ pub fn open_replay(race: &Race, o: crate::owners::Owners<'static>) -> Result<(),
         return Ok(());
     }
     let header = &shared.replays().header;
-    for k in 0..0x10C {
+    for k in 0..HEADER_LEN as usize / 4 {
         header.set_u32(4 * k, 0);
     }
-    header.set_u32(0, MAGIC);
-    header.set_u32(8, VERSION);
-    header.set_u32(0xC, crate::clock::packed_local_time::packed_local_time());
+    header.set_u32(MAGIC_AT, MAGIC);
+    header.set_u32(VERSION_AT, VERSION);
+    header.set_u32(
+        DATE_AT,
+        crate::clock::packed_local_time::packed_local_time(),
+    );
     for (k, &w) in HEADER_NAME.iter().enumerate() {
-        header.set_u32(0x10 + 4 * k, w);
+        header.set_u32(NAME_AT + 4 * k, w);
     }
     {
         let mut w = race.replay_work_mut();
@@ -430,7 +439,7 @@ pub fn open_replay(race: &Race, o: crate::owners::Owners<'static>) -> Result<(),
     shared
         .replays()
         .header
-        .write_at(0x30, &stage, "the replay header's stage")?;
+        .write_at(CARS_AT, &stage, "the replay header's stage")?;
     let extension_bytes = extension.to_bytes();
     header.set_u32(EXT_LEN_AT, extension_bytes.len() as u32);
     shared.replay_file_mut().index.clear();

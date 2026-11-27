@@ -1034,7 +1034,7 @@ const BEGIN_STATES: [(u32, u32); 12] = [
 /// `d3d::begin_scene` for Rust callers: the layer's states at a scene's beginning, no
 /// texture set (in drawing part `part`'s cache). It cannot fail.
 pub fn begin_layer(d3d: &crate::d3d::owner::D3d, part: &crate::scene::scratch_store::PartScratch) {
-    d3d.cards.get().in_scene.set(1u32);
+    d3d.cards.get().in_scene.set(true);
     for (value, state) in BEGIN_STATES
         .into_iter()
         .chain([(d3d.cards.get().fog_state.get(), 0x1A)])
@@ -1050,8 +1050,8 @@ pub fn begin_layer(d3d: &crate::d3d::owner::D3d, part: &crate::scene::scratch_st
 pub fn end_layer(d3d: &crate::d3d::owner::D3d) -> bool {
     flush();
     {
-        if d3d.cards.get().in_scene.get() == 1 {
-            d3d.cards.get().in_scene.set(0u32);
+        if d3d.cards.get().in_scene.get() {
+            d3d.cards.get().in_scene.set(false);
             return true;
         }
     }

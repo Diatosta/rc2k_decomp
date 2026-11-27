@@ -23,7 +23,7 @@ fn game_facts(state: &AudioShared) -> Facts {
         has_3d: state.has_3d.get(),
         has_eax: state.has_eax.get(),
         // Free hardware 3D buffers.
-        hw_3d_buffers: state.sound_caps.get_u32(0x24),
+        hw_3d_buffers: state.sound_caps.get().free_hardware.static_buffers,
         voice_manager_on: state.voice_manager_on.get(),
     }
 }

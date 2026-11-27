@@ -113,7 +113,7 @@ fn save_file(
     let replay = &race.replay;
     let shared = &race.shared;
     // Logic in `rc2k_core::race::viewer_flow::{has_blocks, name_offset, next_offset}`.
-    use rc2k_core::race::replay_v2::{EXT_LEN_AT, MAGIC, VERSION};
+    use rc2k_core::race::replay_v2::{DATE_AT, EXT_LEN_AT, MAGIC, NAME_AT, VERSION};
     use rc2k_core::race::viewer_flow::{
         CAMERA_DWORDS, HEADER_LEN, INDEX_HEAD_LEN, NAME_LEN, has_blocks, name_offset, next_offset,
     };
@@ -140,13 +140,16 @@ fn save_file(
         Format::Old { .. } => Vec::new(),
     };
     header.set_u32(EXT_LEN_AT, extension.len() as u32);
-    header.set_u32(0xC, crate::clock::packed_local_time::packed_local_time());
+    header.set_u32(
+        DATE_AT,
+        crate::clock::packed_local_time::packed_local_time(),
+    );
     let name =
         shared
             .replays()
             .names
             .read_at(name_offset(slot) as usize, NAME_LEN, "a replay's name")?;
-    header.write_at(0x10, &name, "a replay's name")?;
+    header.write_at(NAME_AT, &name, "a replay's name")?;
     // The last race's file opened to read from, the file to write to.
     let Some(from) = handle::open_by_mode(&last_race(replay), 0)? else {
         return Ok(false);

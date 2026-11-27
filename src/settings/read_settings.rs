@@ -26,7 +26,7 @@ enum Target {
     Unaligned(fn(Owners<'static>, u32)),
     /// A key that is read and has no variable: a setting for the 1999 game's machines (its
     /// own heap, the process's priority, CD audio, the search for 3D cards, the processor's
-    /// extensions).
+    /// extensions, the Direct3D switches nothing used). An old file with one is accepted.
     Ignored,
 }
 
@@ -200,7 +200,7 @@ const ENTRIES: [(&[u8], Target); 77] = [
     (b"ignoreds3d", dword!(o => o.audio.state.no_listener)),
     (b"ignoredsv", dword!(o => o.audio.state.ignore_dsv_setting)),
     (b"ignoreeax", dword!(o => o.audio.state.ignore_eax_setting)),
-    (b"ignorea3d", dword!(o => o.audio.state.ignore_a3d_setting)),
+    (b"ignorea3d", Target::Ignored),
     (b"wavheapsize", dword!(o => o.audio.state.sample_buffer_kb)),
     (
         b"bundleheapsize",
@@ -214,30 +214,15 @@ const ENTRIES: [(&[u8], Target); 77] = [
         b"gamegfxheapsize",
         plain_cell!(o => o.gfx.fonts.game_fonts_memory.units),
     ),
-    (
-        b"forcedx5",
-        plain_cell!(o => o.gfx.d3d.cards.get().force_dx5),
-    ),
+    (b"forcedx5", Target::Ignored),
     (b"forceno3dcard", Target::Ignored),
     (b"ignoreprimary", Target::Ignored),
     (b"ignoresecondary", Target::Ignored),
-    (b"agpmode", plain_cell!(o => o.gfx.d3d.cards.get().agp_mode)),
-    (
-        b"force3dtrans",
-        plain_cell!(o => o.gfx.d3d.cards.get().force_trans),
-    ),
-    (
-        b"force3dalpha",
-        plain_cell!(o => o.gfx.d3d.cards.get().force_alpha),
-    ),
-    (
-        b"force3dshadow",
-        plain_cell!(o => o.gfx.d3d.cards.get().force_shadow),
-    ),
-    (
-        b"force3dfogging",
-        plain_cell!(o => o.gfx.d3d.cards.get().force_fogging),
-    ),
+    (b"agpmode", Target::Ignored),
+    (b"force3dtrans", Target::Ignored),
+    (b"force3dalpha", Target::Ignored),
+    (b"force3dshadow", Target::Ignored),
+    (b"force3dfogging", Target::Ignored),
     (
         b"textflashmode",
         refcell!(o => o.strings.settings; blend_mode),
@@ -474,7 +459,7 @@ mod tests {
 
     /// The settings whose variables are atomic fields of the audio and input threads' shared
     /// records, which no registry store lists: the table's functions are their only places.
-    const THREAD_SHARED: [&str; 19] = [
+    const THREAD_SHARED: [&str; 18] = [
         "noaudio",
         "nosound",
         "nomusic",
@@ -482,7 +467,6 @@ mod tests {
         "ignoreds3d",
         "ignoredsv",
         "ignoreeax",
-        "ignorea3d",
         "wavheapsize",
         "nojoy",
         "joymode",
@@ -549,6 +533,48 @@ mod tests {
             );
             assert_eq!(&before[..at], &after[..at]);
             assert_eq!(&before[at + 4..], &after[at + 4..]);
+        }
+    }
+
+    /// The keys of variables the game dropped (`forcedx5`, `agpmode`, `force3d*`, `ignorea3d`)
+    /// are still accepted in an old file: the rest of the file applies and nothing else moves.
+    #[test]
+    fn keys_of_dropped_variables_are_accepted_and_skipped() {
+        let _lock = crate::test_support::test_lock();
+        let o = Owners::the();
+        let dropped = [
+            b"forcedx5".as_slice(),
+            b"agpmode",
+            b"force3dtrans",
+            b"force3dalpha",
+            b"force3dshadow",
+            b"force3dfogging",
+            b"ignorea3d",
+        ];
+        for key in dropped {
+            let n = ENTRIES.iter().position(|(k, _)| *k == key).unwrap();
+            assert!(matches!(ENTRIES[n].1, Target::Ignored));
+        }
+        let start = dword_values(o);
+        let text = "forcedx5=1\r\nagpmode 2\r\nforce3dtrans=3\r\nforce3dalpha=4\r\nforce3dshadow=5\r\nforce3dfogging=6\r\nignorea3d=0\r\nnomusic=1\r\n\0";
+        super::apply_settings(o, text.as_bytes()).unwrap();
+        let find = |key: &[u8]| ENTRIES.iter().position(|(k, _)| *k == key).unwrap();
+        let now = dword_values(o);
+        assert_eq!(now[find(b"nomusic")], Some(1));
+        for (m, value) in now.iter().enumerate() {
+            if m != find(b"nomusic") {
+                assert_eq!(
+                    *value,
+                    start[m],
+                    "{}",
+                    String::from_utf8_lossy(ENTRIES[m].0)
+                );
+            }
+        }
+        for (m, (_, target)) in ENTRIES.iter().enumerate() {
+            if let Some(value) = start[m] {
+                target.set(o, value);
+            }
         }
     }
 
@@ -668,13 +694,13 @@ mod tests {
         let o = Owners::the();
         let start = dword_values(o);
         let start_unaligned = unaligned_values(o);
-        super::apply_settings(o, b"nomusic=7\r\nforcedx5\r\nsparksmode 3\r\n\0").unwrap();
+        super::apply_settings(o, b"nomusic=7\r\njoymode\r\nsparksmode 3\r\n\0").unwrap();
         let now = dword_values(o);
         let find = |key: &[u8]| ENTRIES.iter().position(|(k, _)| *k == key).unwrap();
         assert_eq!(now[find(b"nomusic")], Some(7));
-        assert_eq!(now[find(b"forcedx5")], Some(0));
+        assert_eq!(now[find(b"joymode")], Some(0));
         assert_eq!(now[find(b"sparksmode")], Some(3));
-        let untouched = [b"notaskswitch".as_slice(), b"noaudio", b"agpmode"];
+        let untouched = [b"notaskswitch".as_slice(), b"noaudio", b"nojoy"];
         for key in untouched {
             assert_eq!(
                 now[find(key)],

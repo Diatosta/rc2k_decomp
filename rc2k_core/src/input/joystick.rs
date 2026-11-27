@@ -74,18 +74,22 @@ fn positive(v: u32) -> u32 {
     if (v as i32) < 0 { v.wrapping_neg() } else { v }
 }
 
-/// A record's three axes for a `kind` from the state's dwords (`state`) by its selector bytes
-/// (`selector`, by place), each asked for only when used. Kinds up to 2: x and y the selected
+/// A record's three axes for a record of `two_axes` (kinds up to 2) from the state's dwords (`state`) by its selector bytes
+/// (`selector`, by place), each asked for only when used. With two axes: x and y the selected
 /// dwords (negated with bit 0x10), a y below 0 being the third axis (made positive) and the second
-/// 0; above 2: x the first dword, the others the selected (plus 0x100 with bit 0x10). The second
+/// 0; otherwise: x the first dword, the others the selected (plus 0x100 with bit 0x10). The second
 /// and third are made positive.
-pub fn poll_axes(kind: u32, selector: impl Fn(u32) -> u8, state: impl Fn(u32) -> u32) -> [u32; 3] {
+pub fn poll_axes(
+    two_axes: bool,
+    selector: impl Fn(u32) -> u8,
+    state: impl Fn(u32) -> u32,
+) -> [u32; 3] {
     let selected = |place: u32| {
         let b = selector(place);
         (state(u32::from(b & 7)), b & 0x10 != 0)
     };
     let (x, mut y, mut z);
-    if kind <= 2 {
+    if two_axes {
         let (v, n) = selected(SELECT_X);
         x = if n { v.wrapping_neg() } else { v };
         let (v, n) = selected(SELECT_Y);
@@ -167,13 +171,13 @@ mod tests {
             SELECT_Y => 1,
             _ => unreachable!(),
         };
-        assert_eq!(poll_axes(2, sel, state), [(-7i32) as u32, 0, 0x10]);
+        assert_eq!(poll_axes(true, sel, state), [(-7i32) as u32, 0, 0x10]);
         let sel = |p: u32| match p {
             SELECT_SECOND => 0x13,
             SELECT_THIRD => 1,
             _ => unreachable!(),
         };
-        assert_eq!(poll_axes(3, sel, state), [5, 0x180, 0x10]);
+        assert_eq!(poll_axes(false, sel, state), [5, 0x180, 0x10]);
         let mut b = [0u8; 32];
         b[0] = 0x80;
         b[31] = 0xFF;

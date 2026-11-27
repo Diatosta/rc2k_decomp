@@ -27,8 +27,9 @@ pub fn start(
         audio.state.race_sound_mode.set(0);
         to_log = true;
     } else {
-        let flags = || audio.state.sound_caps.get_u32(4);
-        if sd::read_caps(&audio.state)? && flags() & CAPS_EMULATED == 0 {
+        let flags = || audio.state.sound_caps.get().flags;
+        sd::read_caps(&audio.state)?;
+        if flags() & CAPS_EMULATED == 0 {
             crate::audio::primary::make_primary(audio, system)?;
             let has_3d = (audio.state.sound_mode.get() & 0x10_0000 != 0) as u32;
             audio.state.has_3d.set(has_3d);
@@ -56,10 +57,10 @@ pub fn start(
             sd::release_primary(&audio.state);
             found = probed_race_mode(|fact| match fact {
                 Fact::CapsFlags => flags(),
-                Fact::FreeHardware => audio.state.sound_caps.get_u32(0x14),
+                Fact::FreeHardware => audio.state.sound_caps.get().max_hardware.all,
                 Fact::Has3d => audio.state.has_3d.get(),
                 Fact::VoiceManagerOn => audio.state.voice_manager_on.get(),
-                Fact::Free3d => audio.state.sound_caps.get_u32(0x3C),
+                Fact::Free3d => audio.state.sound_caps.get().free_3d.static_buffers,
                 Fact::HasEax => audio.state.has_eax.get(),
             });
         }

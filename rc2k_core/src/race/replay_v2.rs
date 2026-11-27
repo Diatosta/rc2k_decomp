@@ -28,6 +28,17 @@ use crate::race::replay::HEADER_MAGIC;
 pub const MAGIC: u32 = 0x5232_4352;
 /// The header's version (the first format's are 0x50400 and 0x50401).
 pub const VERSION: u32 = 0x0002_0000;
+/// Where the header keeps its magic.
+pub const MAGIC_AT: usize = 0;
+/// Where the header keeps its version.
+pub const VERSION_AT: usize = 8;
+/// Where the header keeps the date the replay was made (packed local time).
+pub const DATE_AT: usize = 0xC;
+/// Where the header keeps the replay's name.
+pub const NAME_AT: usize = 0x10;
+/// Where the header keeps the cars' header (`viewer_flow::CAR_HEADER_LEN` bytes of the race's
+/// settings, the sealed part and the physics switches).
+pub const CARS_AT: usize = 0x30;
 /// Where the header keeps the extension's length (the first format's header has zero there).
 pub const EXT_LEN_AT: usize = 0x1B0;
 /// The header's bytes before the extension.

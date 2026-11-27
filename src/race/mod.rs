@@ -36,7 +36,7 @@ mod draw_tyre_change;
 mod draw_view_overlays;
 mod draw_view_scene;
 pub(crate) mod effects_settings_store;
-mod error_list_store;
+pub(crate) mod error_list_store;
 mod face_runs;
 pub(crate) mod face_work;
 pub(crate) mod find_present_courses;

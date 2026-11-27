@@ -17,6 +17,7 @@ use crate::files::handle;
 use crate::race::owner::Race;
 use crate::race::replay_path::replay_path;
 
+use rc2k_core::race::replay_v2::{CARS_AT, MAGIC_AT, VERSION_AT};
 use rc2k_core::race::viewer_flow::{HEADER_LEN, INDEX_LEN};
 
 /// How opening a replay went.
@@ -104,21 +105,22 @@ pub fn open_viewed_replay(
     if !good(
         got,
         HEADER_LEN,
-        &|| race.shared.replays().header.get_u32(0),
+        &|| race.shared.replays().header.get_u32(MAGIC_AT),
         true,
-    ) || !version_good(shared.replays().header.get_u32(8))
+    ) || !version_good(shared.replays().header.get_u32(VERSION_AT))
     {
         return failed();
     }
     // The blocks of a replay with the extra tape hold it after their frame.
     race.viewer_buffers_mut().extra_tape =
-        rc2k_core::race::replay::read_version(shared.replays().header.get_u32(8)) == Some(true);
+        rc2k_core::race::replay::read_version(shared.replays().header.get_u32(VERSION_AT))
+            == Some(true);
     // A camera chosen in the viewer for another replay's car is not this one's: the cars start on
     // the camera of a block not edited, as the first four do.
     race.viewer_buffers_mut().live_cameras =
         [crate::race::viewer_buffers_store::LIVE_CAMERA_START; 4];
     // A replay of the own format has its cars after the header and a tail to each block.
-    let own = shared.replays().header.get_u32(8) == rc2k_core::race::replay_v2::VERSION;
+    let own = shared.replays().header.get_u32(VERSION_AT) == rc2k_core::race::replay_v2::VERSION;
     race.viewer_buffers_mut().v2 = own;
     {
         let mut v2 = replay.v2().lock();
@@ -212,7 +214,7 @@ pub fn open_viewed_replay(
         shared
             .replays()
             .header
-            .read_at(0x30, CAR_HEADER_LEN, "the replay header's stage")?;
+            .read_at(CARS_AT, CAR_HEADER_LEN, "the replay header's stage")?;
     put_header_stage(race, &stage);
     crate::race::replay_patches::apply_replay_patches(race)?;
     Ok(Opened::Yes)

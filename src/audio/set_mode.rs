@@ -20,7 +20,6 @@ pub fn set_mode(
 ) -> Result<bool, Refused> {
     use crate::audio::mixer_set_up::{close_way, open_way};
     use crate::audio::sound_device as sd;
-    let caps = &audio.state.sound_caps;
     sd::log_text(SAM_TEXT, false);
     sd::log_hex(mode, true);
     // Fixed: the streams are always stopped here ("Changing the sound mode leaves the music
@@ -31,10 +30,14 @@ pub fn set_mode(
     sd::release_primary(&audio.state);
     audio.state.sound_mode.set(mode);
     // The sound caps: free hardware buffers (all, static), free 3D buffers (all, static).
+    let caps = audio.state.sound_caps.get();
     let (channels, _) = rc2k_core::audio::modes::channels(
         mode,
-        [caps.get_u32(0x24), caps.get_u32(0x28)],
-        [caps.get_u32(0x3C), caps.get_u32(0x40)],
+        [
+            caps.free_hardware.static_buffers,
+            caps.free_hardware.streaming,
+        ],
+        [caps.free_3d.static_buffers, caps.free_3d.streaming],
     );
     audio.state.vars_mut().channel_count = channels;
     let ok = !sd::reopen_sound(&audio.state, system)?

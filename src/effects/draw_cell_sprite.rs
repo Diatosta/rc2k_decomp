@@ -92,9 +92,7 @@ pub(super) fn draw_cell_sprite(
     }
     effects.frame.draw_work.borrow_mut().sprite_half[0] = size;
     let at = cell << 4;
-    let place =
-        |n: usize| f32::from_bits(masks.surface.borrow().places.get_u32(at as usize + 4 * n));
-    let [u0, v0, u1, v1] = [place(0), place(1), place(2), place(3)];
+    let [u0, v0, u1, v1] = masks.surface.borrow().places.quad(cell as usize)?;
     for (n, (u, v)) in [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
         .into_iter()
         .enumerate()

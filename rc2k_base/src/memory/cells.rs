@@ -1163,6 +1163,7 @@ plain_record!(
     rc2k_core::gfx::pixels::PixelFormat = 5 * 4,
     rc2k_core::audio::streams::AudioStream = 0x2C,
     rc2k_core::audio::modes::AudioOptions = 0x34,
+    rc2k_core::audio::device::SoundCaps = 4 * 4 + 4 * 3 * 4,
     rc2k_core::audio::voices::SampleRecord = 0x40,
     rc2k_core::audio::voices::Voice = 0x70,
     rc2k_core::audio::voices::MixerChannel = 0x58,

@@ -8,8 +8,7 @@
 //! 0x200000 and `depth_extra` in its second dword; one entry on (`system::next_entry`, its failure
 //! not looked at), again, until a search finds nothing. The device is the program's own
 //! renderer: it draws in both pixel kinds with a depth buffer of 16 or 32 bits and has every
-//! capability the game asks about (the depth formats and the `cards.mode_switches` that the
-//! graphics options read), so one always fits. Refuses (before anything) more than 0x20 entries,
+//! capability the game asks about, so one always fits. Refuses (before anything) more than 0x20 entries,
 //! the table's room.
 
 use crate::d3d::owner::D3d;
@@ -36,11 +35,8 @@ pub fn mark_3d_modes(
     // The device: 16 and 32 bits (pixel kinds 0x200 and 0x800) for both.
     display.mode.depth_bits.set(0xA00);
     display.mode.depth_extra.set(0xA00);
-    // Every capability switch is on.
+    // Every capability is on.
     let cards = d3d.cards.get();
-    for cell in cards.mode_switches.iter().chain(&cards.mode_switches_end) {
-        cell.set(1);
-    }
     cards.fog_state.set(1);
     cards.mips.set(1);
     let before: Vec<rc2k_core::system::tables::Entry> = {

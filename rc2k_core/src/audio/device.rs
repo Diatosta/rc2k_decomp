@@ -80,8 +80,8 @@ pub enum CapsText {
     Max3d,
 }
 
-/// A log entry of `audio::read_caps`: a text, or a field of the caps (its offset) as hex,
-/// as a number, or as a number ending the line.
+/// A log entry of `audio::read_caps`: a text, or a field of the caps as hex, as a number, or as a
+/// number ending the line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CapsLog {
     Text(CapsText),
@@ -90,32 +90,85 @@ pub enum CapsLog {
     IntLine(u32),
 }
 
-/// The caps' size (`DSCAPS`), its first dword.
-pub const CAPS_SIZE: u32 = 0x60;
+/// How many buffers a device offers of each kind.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BufferCounts {
+    pub all: u32,
+    pub static_buffers: u32,
+    pub streaming: u32,
+}
 
-/// What `audio::read_caps` logs, in order: the flags, the primary buffers' count and the
-/// secondary rates, the hardware buffer counts and then the 3D ones, as the caps record lists them.
-pub const CAPS_LOG: [CapsLog; 19] = [
-    CapsLog::Text(CapsText::Caps),
-    CapsLog::Hex(4),
-    CapsLog::Int(0x10),
-    CapsLog::Int(8),
-    CapsLog::IntLine(0xC),
-    CapsLog::Text(CapsText::MaxHardware),
-    CapsLog::Int(0x14),
-    CapsLog::Int(0x18),
-    CapsLog::Int(0x1C),
-    CapsLog::Int(0x20),
-    CapsLog::Int(0x24),
-    CapsLog::IntLine(0x28),
-    CapsLog::Text(CapsText::Max3d),
-    CapsLog::Int(0x2C),
-    CapsLog::Int(0x30),
-    CapsLog::Int(0x34),
-    CapsLog::Int(0x38),
-    CapsLog::Int(0x3C),
-    CapsLog::IntLine(0x40),
-];
+/// What the sound device says it can do (the fields of its caps record, in the record's order).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SoundCaps {
+    /// `CAPS_EMULATED`, `CAPS_HARDWARE` and the other capability bits.
+    pub flags: u32,
+    pub min_rate: u32,
+    pub max_rate: u32,
+    pub primary_buffers: u32,
+    /// The hardware mixing buffers the device has.
+    pub max_hardware: BufferCounts,
+    /// The hardware mixing buffers still free.
+    pub free_hardware: BufferCounts,
+    /// The hardware 3D buffers the device has.
+    pub max_3d: BufferCounts,
+    /// The hardware 3D buffers still free.
+    pub free_3d: BufferCounts,
+}
+
+impl SoundCaps {
+    /// A device that offers nothing.
+    pub const NONE: Self = {
+        let none = BufferCounts {
+            all: 0,
+            static_buffers: 0,
+            streaming: 0,
+        };
+        Self {
+            flags: 0,
+            min_rate: 0,
+            max_rate: 0,
+            primary_buffers: 0,
+            max_hardware: none,
+            free_hardware: none,
+            max_3d: none,
+            free_3d: none,
+        }
+    };
+
+    /// What `audio::read_caps` logs, in order: the flags, the primary buffers' count and the
+    /// secondary rates, the hardware buffer counts and then the 3D ones.
+    pub fn log(&self) -> [CapsLog; 19] {
+        let counts = |c: &BufferCounts| [c.all, c.static_buffers, c.streaming];
+        let [mh_all, mh_static, mh_streaming] = counts(&self.max_hardware);
+        let [fh_all, fh_static, fh_streaming] = counts(&self.free_hardware);
+        let [m3_all, m3_static, m3_streaming] = counts(&self.max_3d);
+        let [f3_all, f3_static, f3_streaming] = counts(&self.free_3d);
+        [
+            CapsLog::Text(CapsText::Caps),
+            CapsLog::Hex(self.flags),
+            CapsLog::Int(self.primary_buffers),
+            CapsLog::Int(self.min_rate),
+            CapsLog::IntLine(self.max_rate),
+            CapsLog::Text(CapsText::MaxHardware),
+            CapsLog::Int(mh_all),
+            CapsLog::Int(mh_static),
+            CapsLog::Int(mh_streaming),
+            CapsLog::Int(fh_all),
+            CapsLog::Int(fh_static),
+            CapsLog::IntLine(fh_streaming),
+            CapsLog::Text(CapsText::Max3d),
+            CapsLog::Int(m3_all),
+            CapsLog::Int(m3_static),
+            CapsLog::Int(m3_streaming),
+            CapsLog::Int(f3_all),
+            CapsLog::Int(f3_static),
+            CapsLog::IntLine(f3_streaming),
+        ]
+    }
+}
 
 /// The primary buffer's volume kept at its making: 1 is none.
 pub const NO_KEPT_VOLUME: u32 = 1;
@@ -262,6 +315,54 @@ pub fn turn_sleep(last: Millis, now: Millis) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn caps_log_lists_the_fields_in_the_records_order() {
+        let caps = SoundCaps {
+            flags: 0x11,
+            min_rate: 100,
+            max_rate: 200,
+            primary_buffers: 1,
+            max_hardware: BufferCounts {
+                all: 2,
+                static_buffers: 3,
+                streaming: 4,
+            },
+            free_hardware: BufferCounts {
+                all: 5,
+                static_buffers: 6,
+                streaming: 7,
+            },
+            max_3d: BufferCounts {
+                all: 8,
+                static_buffers: 9,
+                streaming: 10,
+            },
+            free_3d: BufferCounts {
+                all: 11,
+                static_buffers: 12,
+                streaming: 13,
+            },
+        };
+        let log = caps.log();
+        assert_eq!(log[1], CapsLog::Hex(0x11));
+        assert_eq!(
+            log[2..5],
+            [CapsLog::Int(1), CapsLog::Int(100), CapsLog::IntLine(200)]
+        );
+        let numbers: Vec<u32> = log
+            .iter()
+            .filter_map(|e| match e {
+                CapsLog::Int(n) | CapsLog::IntLine(n) => Some(*n),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            numbers,
+            [1, 100, 200, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+        );
+        assert_eq!(log[18], CapsLog::IntLine(13));
+    }
 
     struct Fake {
         mode: u32,

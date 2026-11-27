@@ -9,6 +9,7 @@ use crate::errors::Refused;
 use crate::input::devices::{STATE_LEN, joy_state};
 use crate::input::store::Devices;
 use crate::input::types::InputDevice;
+use rc2k_core::input::acquire::two_axes;
 use rc2k_core::input::joystick::{SELECT_SECOND, SELECT_THIRD, SELECT_X, SELECT_Y};
 
 fn state(devices: &Devices, n: u32) -> u32 {
@@ -57,7 +58,7 @@ pub(super) fn poll_device(devices: &Devices, record: &InputDevice) -> Result<(),
     }
     use rc2k_core::input::joystick::{poll_axes, poll_buttons};
     let [x, y, z] = poll_axes(
-        record.kind.get(),
+        two_axes(record.kind.get()),
         |place| selector(record, place),
         |n| state(devices, n),
     );
@@ -78,9 +79,8 @@ pub(super) fn poll_device(devices: &Devices, record: &InputDevice) -> Result<(),
 fn poll_shifted(devices: &Devices, record: &InputDevice) {
     use rc2k_core::input::joystick::{poll_axes, poll_buttons};
     let effect = &record.effects[0];
-    let kind = effect.guid.get_u32(0xC);
     let [x, y, z] = poll_axes(
-        kind,
+        two_axes(effect.shifted_kind()),
         |place| match place {
             SELECT_SECOND => effect.pending.get().to_le_bytes()[2],
             SELECT_THIRD => effect.pending.get().to_le_bytes()[3],
