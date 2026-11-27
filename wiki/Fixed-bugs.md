@@ -389,7 +389,7 @@ every step, dropping the frame rate to almost nothing. A race message holding va
 have is now ignored, with one line in the log. That includes a car's checkpoint past the last a
 course can have (found later in a code review): the map of the other cars read it past the
 checkpoint tables, which stopped the game of every other player. A car's place that is not a
-number is ignored the same way.
+number, or is thousands of kilometres from the course, is ignored the same way.
 
 ## A modified player can send the lobby a car that does not exist
 

@@ -31,8 +31,9 @@ pub enum Limit {
     /// A checkpoint: at most the last a course can have (one past it reads past the
     /// checkpoint tables, which ends the game).
     Checkpoint,
-    /// A coordinate of the car's place: any float that is a number (a NaN or infinite one would
-    /// put the car, and the cameras that follow it, nowhere).
+    /// A coordinate of the car's place (in 1/65536 of a metre): a float within `POSITION_MOST`
+    /// (a NaN, an infinite or a huge one would put the car, and the cameras that follow it,
+    /// nowhere: the squares of distances overflow).
     Position,
 }
 
@@ -89,10 +90,14 @@ pub fn believable(limits: impl IntoIterator<Item = Limit>, values: &[u32]) -> bo
             Limit::Large => within(value, 1e7),
             Limit::Pedal => (value as i32).unsigned_abs() <= 0x4000_0000,
             Limit::Checkpoint => value <= crate::physics::splits::LAST_CHECKPOINT,
-            Limit::Position => f32::from_bits(value).is_finite(),
+            Limit::Position => within(value, POSITION_MOST),
             Limit::Free => true,
         })
 }
+
+/// How far from the origin a car's place may be: about 15000 km in the place's units, far past
+/// any course and small enough that the squares of distances stay numbers.
+pub const POSITION_MOST: f32 = 1e12;
 
 /// The kinds in the order a step looks at them.
 pub const SENT: [Kind; 3] = [Kind::Inputs, Kind::Position, Kind::Extra];
@@ -181,7 +186,7 @@ mod tests {
             0.5f32.to_bits(),
             0x100,
             0x1418,
-            1e5f32.to_bits(),
+            (-1e5f32).to_bits(),
         ];
         assert!(believable(limits, &honest));
         for (field, value) in [
@@ -196,6 +201,8 @@ mod tests {
             (5, u32::MAX),
             (6, f32::NAN.to_bits()),
             (6, f32::NEG_INFINITY.to_bits()),
+            (6, 1e13f32.to_bits()),
+            (6, (-3e38f32).to_bits()),
         ] {
             let mut values = honest;
             values[field] = value;
