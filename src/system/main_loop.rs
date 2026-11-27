@@ -65,10 +65,7 @@ fn run(o: Owners<'static>) -> Result<(), Refused> {
         return quit_and_leave(SlotOwners::of(o));
     }
     if !install.flags.installing.get() {
-        crate::install::runs_from_source::source_against_directory(
-            install,
-            &mut crate::install::outside::Game { install },
-        )?;
+        crate::install::record::read_installed(install);
     }
     install.flags.clear_command();
     crate::menu::run_front_end::run_front_end(o)?;

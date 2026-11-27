@@ -6,11 +6,14 @@
 //! fonts freed.
 
 use crate::errors::Refused;
+use crate::gfx::with_locked_surface::draw_locked;
+use crate::install::folders::{normalise, set_cd};
 use crate::install::installer::{
-    copy_picture, draw_locked, draw_string, fatal, load_language, normalise, pause,
-    push_string_by_id, set_cd, show,
+    copy_picture, draw_string, fatal, load_language, push_string_by_id,
 };
 use crate::install::vars::fixed;
+use crate::shell::frame::show_frame_now;
+use crate::system::pause::pause;
 
 const FONT_BE: crate::gfx::typefaces::FontId = crate::gfx::typefaces::fonts::BOX_TEXT;
 
@@ -22,7 +25,7 @@ pub fn run_installer(
     use crate::install as i;
     crate::shell::events::keep_running_after_close();
     crate::files::state::set_directory_byte(0, 0);
-    i::read_languages::load_languages(install, system, fixed::LANG_CFG)?;
+    i::config_files::load_languages(install, system, fixed::LANG_CFG)?;
     crate::gfx::build_fonts::build_fonts_in(gfx, system, o.strings)?;
     i::open_installer::open_installer(install, o)?;
     let Some(game_dir) = normalise(&crate::files::ansi_text(
@@ -42,14 +45,14 @@ pub fn run_installer(
         install.paths.typed.set(&install.names.source.text())?;
     }
     show_folder(install);
-    i::check_installed_version::check_installed_version(install, system)?;
+    i::installed_folder::check_installed_version(install, system)?;
     // The version-match branch changes into the installed folder.
     if install.run.same_version.get() {
         install
             .highlights
             .set(rc2k_core::install::model::List::Main, 1);
         set_cd(&install.paths.installed.text());
-        i::read_record::load_record(system, &install.texts.record_path.text()[..])?;
+        i::config_files::load_record(system, &install.texts.record_path.text()[..])?;
         crate::files::state::set_directory_byte(0, 0);
         set_cd(&install.paths.game_dir.text());
         load_language(o)?;
@@ -63,11 +66,11 @@ pub fn run_installer(
             Ok(())
         })?;
         if drawn.is_some() {
-            show(o);
+            show_frame_now(o);
             pause(o, 2000);
         }
     }
-    i::close_installer::close_installer(install, gfx)?;
+    i::open_installer::close_installer(install, gfx)?;
     crate::gfx::free_fonts::free_fonts(&gfx.fonts)?;
     Ok(())
 }

@@ -32,7 +32,7 @@ Words such as "stage", "block" and "step" are defined in the [Glossary](Glossary
 | [Save code](Save-code) | (text and a QR code) | The player's state as text, from the options menu. |
 | [Best times](Best-times) | `var/hst.dat` | Best times and scores. |
 | [Settings files](Settings-files) | `var/ral.cfg`, `var/name.cfg` | Switches as `key=value` lines; the computer drivers' names. |
-| [Install records](Install-records) | `var/install.cfg`, `var/ral.zog`, `lang.cfg`, `files/d/gfx/sku` | What was installed and in which language. |
+| [Install records](Install-records) | `var/install.cfg`, `var/ral.zog`, `lang.cfg` | What was installed and in which language. |
 | [Log files](Log-files) | `var/logfile.txt`, `rc2k.log`, `var/imgui.ini` | The game's log, the program's log, the debug window's layout. |
 
 ## Files the game only reads

@@ -143,6 +143,20 @@ pub fn current_folder() -> Option<Vec<u8>> {
     ))
 }
 
+/// The user's data folder, where programs keep what they make: `$XDG_DATA_HOME` when it is an
+/// absolute path, else `%LOCALAPPDATA%`, else `~/.local/share` under an absolute `$HOME`; None
+/// when none of them is set.
+pub fn data_home() -> Option<std::path::PathBuf> {
+    let absolute = |name: &str| {
+        std::env::var_os(name)
+            .map(std::path::PathBuf::from)
+            .filter(|folder| folder.is_absolute())
+    };
+    absolute("XDG_DATA_HOME")
+        .or_else(|| absolute("LOCALAPPDATA"))
+        .or_else(|| absolute("HOME").map(|home| home.join(".local/share")))
+}
+
 /// What a message box shows besides its text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Icon {

@@ -2,11 +2,13 @@
 //! names (0x40100) and the progress glyphs (0x3000, from `files\d\gfx\install.bun`) are taken on
 //! the installer memory list; `install.pal` becomes the blended palette; `backdrop.pcx` is loaded
 //! and made the surface; three strings are drawn and the frame shown. A failed allocation or read
-//! is fatal error 0x80AF7121/7122/7022/7444/7445.
+//! is fatal error 0x80AF7121/7122/7022/7444/7445. `close_installer` frees the installer's
+//! memory list and gives back its folder- and file-name tables.
 
 use crate::errors::Refused;
-use crate::install::installer::{components_to_pixels, copy_picture, draw_string, fatal, show};
+use crate::install::installer::{components_to_pixels, copy_picture, draw_string, fatal};
 use crate::install::vars::fixed;
+use crate::shell::frame::show_frame_now;
 
 const FONT_94: crate::gfx::typefaces::FontId = crate::gfx::typefaces::fonts::HEAD;
 const FONT_1000: crate::gfx::typefaces::FontId = crate::gfx::typefaces::fonts::NOTICE;
@@ -62,6 +64,16 @@ pub(super) fn open_installer(
     draw_string(so, 0x1000, FONT_1000, 0x320, 0x24B, gfx)?;
     draw_string(so, 0x1002, FONT_1002, 0, 0x24B, gfx)?;
     copy_picture(gfx, system)?;
-    show(o);
+    show_frame_now(o);
+    Ok(())
+}
+
+pub(super) fn close_installer(
+    install: &crate::install::owner::Install,
+    gfx: &crate::gfx::owner::Gfx,
+) -> Result<(), Refused> {
+    { crate::gfx::glyph_store::free_list(&gfx.fonts, &install.run.buffers) }?;
+    install.folders.give_back();
+    install.files.give_back();
     Ok(())
 }

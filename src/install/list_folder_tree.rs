@@ -4,10 +4,10 @@
 //! 0x80AF2201 or 0x80AF2202. The script's opcode 4.
 
 use crate::errors::Refused;
-use crate::install::installer::{
-    close_search, fatal, find_first, find_next, resolve_path, text_at,
-};
+use crate::files::resolve_path::resolve;
+use crate::install::installer::{fatal, text_at};
 use crate::install::name_tables::found_name;
+use crate::race::find_snapshot_number::{find_first, find_next_wanted};
 
 /// FindFileData.cFileName (the search record: `files::search`), up to its NUL.
 fn find_name() -> Vec<u8> {
@@ -39,7 +39,7 @@ fn found_path(search: &[u8]) -> Result<Vec<u8>, Refused> {
 }
 
 fn walk(install: &'static crate::install::owner::Install, folder: &[u8]) -> Result<(), Refused> {
-    let mut folder = resolve_path(folder)?;
+    let mut folder = resolve(folder)?;
     if !folder.is_empty() {
         install.folders.with(|t| t.push(folder.clone()))?;
     }
@@ -83,12 +83,12 @@ fn walk(install: &'static crate::install::owner::Install, folder: &[u8]) -> Resu
                         return Err(fatal(0x80AF_2202));
                     }
                 }
-                if !find_next(WALK_SKIPS) {
+                if !find_next_wanted(WALK_SKIPS) {
                     break;
                 }
             }
         }
-        close_search();
+        crate::files::search::close();
         // the next folder from the scan (its number in the folders' table)
         let Some(next) = install
             .folders

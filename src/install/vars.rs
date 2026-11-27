@@ -176,7 +176,7 @@ impl InstallPath {
 
 /// The installed record's status and source, the uninstall script's mark and the languages.
 pub struct InstallerNames {
-    /// Whether the game is installed (`install::check_installed_version`).
+    /// Whether the game is installed (`install::installed_folder`).
     pub status: Cell<InstallState>,
     /// The folder installed from.
     pub source: InstallPath,

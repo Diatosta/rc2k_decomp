@@ -11,10 +11,9 @@
 use crate::errors::{BadInput, Refused};
 use crate::install::installer::{load_language, refuse};
 use crate::install::owner::Install;
-use rc2k_core::install::drives;
 use rc2k_core::install::flow::{Answer, Page};
 use rc2k_core::install::model::{PageDef, PathProblem};
-use rc2k_core::install::pages;
+use rc2k_core::install::{drives, pages};
 
 /// The letter of the drives' text at `offset` (a multiple of the texts' size, the first byte of
 /// a text being its letter). Only the rows of the listed drives are read.
@@ -74,7 +73,7 @@ pub(super) fn end(
     match page {
         Page::Language => {
             if let Some(Answer::Language(number)) = answer {
-                crate::install::choose_language::choose_language(install, u32::from(number))?;
+                crate::install::config_files::choose_language(install, u32::from(number))?;
                 load_language(o)?;
             }
         }

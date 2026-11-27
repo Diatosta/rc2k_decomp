@@ -20,7 +20,7 @@ pub struct TextBuffers {
     /// (`screens::car_page_title`, `screens::gearing_text`, `screens::slideshow_title`).
     pub title: PlainBuffer<0x100>,
     /// The player's number text; the installer's patch text starts here
-    /// (`screens::player_number_text`, `install::check_at_start`).
+    /// (`screens::player_number_text`, `install::start_checks`).
     pub number_text: PlainBuffer<0x100>,
     /// The stage record's value (`screens::stage_results`).
     pub stage_result_value: std::cell::Cell<u32>,

@@ -6,14 +6,18 @@
 //! (`flow::Copied`): a folder that cannot be used, too little room, or the copy stopped with its
 //! error / cancel message shown. Always the full installation.
 
+use crate::clock::sleep::sleep;
 use crate::errors::Refused;
+use crate::gfx::with_locked_surface::draw_locked;
+use crate::input::take_key::take_key;
+use crate::install::folders::{normalise, set_cd};
 use crate::install::install_error::InstallError;
 use crate::install::install_frames::Progress;
-use crate::install::installer::{
-    copy_file, draw_locked, hold, normalise, pause, pump, run_frame, set_cd, show, sleep, take_key,
-};
+use crate::install::installer::{copy_file, run_frame};
 use crate::install::name_tables::{count, joined_name};
 use crate::install::vars::{InstallPath, StringRecord, fixed};
+use crate::shell::frame::{pump_messages_now, show_frame_now};
+use crate::system::pause::{hold, pause};
 use rc2k_core::input::scan_codes::ESCAPE;
 use rc2k_core::install::flow::Copied;
 use rc2k_core::install::state::InstallState;
@@ -59,7 +63,7 @@ fn message(
     })?
     .is_some()
     {
-        show(o);
+        show_frame_now(o);
     }
     hold(o, 500);
     take_key(input);
@@ -68,7 +72,7 @@ fn message(
             break;
         }
         sleep(1);
-        pump(o);
+        pump_messages_now(o);
         if system.session.flags.quitting.is_set() {
             break;
         }
@@ -173,7 +177,7 @@ pub(super) fn install_files(
         return Ok(Copied::BadFolder);
     };
     install.paths.installed.set(&into)?;
-    if i::check_folder_name::check_folder_name(&install.paths.installed.text()) {
+    if i::folders::has_bad_name(&install.paths.installed.text()) {
         return Ok(Copied::BadFolder);
     }
     // The room where it goes, by the system's rules (`install::folders`).
@@ -211,7 +215,7 @@ pub(super) fn install_files(
     // The change of folder's result is not looked at; a failed record write is the error
     // message.
     set_cd(&install.paths.installed.text());
-    if let Err(error) = i::write_record::write_record(install, o.strings) {
+    if let Err(error) = i::config_files::write_record(install, o.strings) {
         error.log_or_refuse()?;
         return message(o, &error_messages(install), 0);
     }

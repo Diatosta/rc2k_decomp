@@ -1,6 +1,6 @@
 //! Loads what the game keeps between runs, and gives every name that is empty a default. In
 //! order: the options, the best times and the settings (again: the settings file outranks the
-//! kept options), the SKU, the run count + 1, the driver names and the physics patches; by
+//! kept options), the run count + 1, the driver names and the physics patches; by
 //! `allsecretcars`, 0 removes the secret cars and 1 sets the cheats' bits 0x1FBC; an empty first
 //! player's name becomes the user's name (its printable part, else string 0x18C), the other three
 //! players' strings 0x18D .. 0x18F; an empty machine name the computer's name, else string 0x14D;
@@ -38,7 +38,6 @@ pub enum Call {
     LoadOptions,
     LoadBestTimes,
     ReadSettings,
-    ReadSku,
     ReadDriverNames,
     ApplyPatches,
     RemoveSecretCars,
@@ -102,7 +101,6 @@ pub fn load_game_data(o: Owners<'static>, outside: Outside) -> Result<(), Refuse
     outside(Call::LoadOptions)?;
     outside(Call::LoadBestTimes)?;
     outside(Call::ReadSettings)?;
-    outside(Call::ReadSku)?;
     start
         .run_count
         .runs
@@ -217,9 +215,6 @@ fn in_game(o: Owners<'static>, call: Call) -> Result<u32, Refused> {
             crate::saves::load_best_times::load_game_best_times(o.saves, o.system)?;
         }
         Call::ReadSettings => crate::settings::read_settings::read_settings(o)?,
-        Call::ReadSku => {
-            crate::install::read_sku::read_sku(o.system, crate::install::read_sku::SKU_PATH)?;
-        }
         Call::ReadDriverNames => {
             if let Some(names) = crate::settings::read_driver_names::read_driver_names(
                 o.system,

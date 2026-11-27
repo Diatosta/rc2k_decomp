@@ -1,5 +1,5 @@
-//! The installation's files: the record `var\ral.zog`, the edition file `files\d\gfx\sku`
-//! and the languages file `lang.cfg`, all settings texts (`files::settings`).
+//! The installation's files: the record `var\ral.zog` and the languages file `lang.cfg`, both
+//! settings texts (`files::settings`).
 
 use crate::Invalid;
 use crate::files::settings::{find_key, number, value};
@@ -72,67 +72,6 @@ pub fn record_text(installed_from: &[u8], locale: Option<&[u8]>, mode: u32) -> V
     }
     line(INSTALLATION, &decimal(mode, Pad::None));
     out
-}
-
-/// The edition file's key.
-pub const SKU: &[u8] = b"sku";
-
-/// What the edition file's `sku` sets: the marks `oem:` and `dvd:` (each sets its switch to 1,
-/// absent ones keep their value), a number, after the next `:` a second, after the next `.`
-/// (within 254 characters) a third.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Sku {
-    pub oem: bool,
-    pub dvd: bool,
-    pub number: u32,
-    pub second: Option<u8>,
-    pub third: Option<u8>,
-}
-
-/// The edition read from the edition file's text; `None` without the key.
-pub fn read_sku(text: &(impl Bytes + ?Sized), case: &CaseTable) -> Result<Option<Sku>, Invalid> {
-    let Some(mut at) = find_key(text, SKU, case)? else {
-        return Ok(None);
-    };
-    let byte = |n: usize| {
-        text.byte(n)
-            .ok_or(Invalid("the edition file without its NUL"))
-    };
-    let mut sku = Sku::default();
-    loop {
-        let mark = [byte(at)?, byte(at + 1)?, byte(at + 2)?, byte(at + 3)?];
-        match &mark {
-            b"oem:" => sku.oem = true,
-            b"dvd:" => sku.dvd = true,
-            _ => break,
-        }
-        at += 4;
-    }
-    sku.number = number(text, at)?;
-    // On to after the next `:`, however far.
-    loop {
-        let c = byte(at)?;
-        at += 1;
-        match c {
-            0 => return Ok(Some(sku)),
-            b':' => break,
-            _ => {}
-        }
-    }
-    sku.second = Some(number(text, at)? as u8);
-    // On to after the next `.`, within 254 characters.
-    for seen in 1.. {
-        let c = byte(at)?;
-        at += 1;
-        if c == 0 || seen == 255 {
-            return Ok(Some(sku));
-        }
-        if c == b'.' {
-            break;
-        }
-    }
-    sku.third = Some(number(text, at)? as u8);
-    Ok(Some(sku))
 }
 
 /// The room a language's `name:directory` value has in the file's reading: a value of this many
@@ -264,31 +203,6 @@ mod tests {
             record_text(b"x", None, 10),
             [HEADER, b"cdrom=x\r\ninstallation=10\r\n".as_slice()].concat()
         );
-    }
-
-    #[test]
-    fn sku() {
-        let case = CaseTable::ascii();
-        let s = read_sku(&text(b"sku=dvd:oem:3:$1f.0x20\r\n"), &case)
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            s,
-            Sku {
-                oem: true,
-                dvd: true,
-                number: 3,
-                second: Some(0x1F),
-                third: Some(0x20)
-            }
-        );
-        let s = read_sku(&text(b"sku=42\r\n"), &case).unwrap().unwrap();
-        assert_eq!((s.number, s.second, s.third), (42, None, None));
-        assert_eq!(read_sku(&text(b"other=1\r\n"), &case), Ok(None));
-        let mut far = b"sku=1:2".to_vec();
-        far.extend([b'x'; 254]);
-        far.extend(b".9\r\n");
-        assert_eq!(read_sku(&text(&far), &case).unwrap().unwrap().third, None);
     }
 
     #[test]

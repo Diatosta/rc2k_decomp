@@ -12,10 +12,14 @@
 //! installation's record (`var\install.cfg`) and is neither a root nor the home folder.
 
 use crate::errors::Refused;
-use crate::install::installer::{
-    copy_picture, delete_file, draw_locked, normalise, pause, remove_dir, run_frame, set_cd, show,
-};
+use crate::files::{directories, host_path_text};
+use crate::gfx::with_locked_surface::draw_locked;
+use crate::install::folders::set_cd;
+use crate::install::installed_folder::set_installed_from_source;
+use crate::install::installer::{copy_picture, run_frame};
 use crate::install::name_tables::{count, joined_name};
+use crate::shell::frame::show_frame_now;
+use crate::system::pause::pause;
 use rc2k_core::install::state::InstallState;
 
 fn whole_folder(install: &crate::install::owner::Install) -> Option<std::path::PathBuf> {
@@ -90,11 +94,9 @@ pub fn uninstall(
     })?
     .is_some()
     {
-        show(o);
+        show_frame_now(o);
     }
-    if let Some(installed) = normalise(&install.names.source.text())? {
-        install.paths.installed.set(&installed)?;
-    }
+    set_installed_from_source(install)?;
     let whole = whole_folder(install);
     set_cd(&install.paths.installed.text());
     i::run_script::run_script(install, &install.names.uninstall_script())?;
@@ -102,13 +104,15 @@ pub fn uninstall(
     // are not looked at.
     let installed = install.paths.installed.text();
     for n in 0..count(&install.files)? {
-        delete_file(&joined_name(&installed, &install.files, n)?);
+        let file = joined_name(&installed, &install.files, n)?;
+        directories::delete_file(&host_path_text(&file));
     }
     for n in (0..count(&install.folders)?).rev() {
-        remove_dir(&joined_name(&installed, &install.folders, n)?);
+        let folder = joined_name(&installed, &install.folders, n)?;
+        directories::remove_directory(&host_path_text(&folder));
     }
     set_cd(&crate::files::ansi_text(&install.texts.dotdot.text()));
-    remove_dir(&install.paths.installed.text());
+    directories::remove_directory(&host_path_text(&install.paths.installed.text()));
     if let Some(folder) = whole {
         remove_whole(&folder);
     }

@@ -1,7 +1,7 @@
 //! The install scripts: the folders and files to copy (and to remove again), as trees of entries.
 //! Walking a tree gives each folder, file pattern and folder tree in order, with the path it is
-//! in; the installer lists them into its two tables (`install::list_folder`,
-//! `install::list_files`, `install::list_folder_tree`), which the copy and the removal then go
+//! in; the installer lists them into its two tables (`install::run_script`,
+//! `install::list_folder_tree`), which the copy and the removal then go
 //! through. Running past a table's room is a fatal error.
 
 use std::convert::Infallible;

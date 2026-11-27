@@ -25,6 +25,14 @@ const DLLS: &[&str] = &["SDL3.dll"];
 #[cfg(not(windows))]
 const DLLS: &[&str] = &[];
 
+/// One line of the log: `what` and how it ended, `success` (a word such as "written") or "failed".
+fn log_outcome(what: &str, done: bool, success: &str) {
+    crate::program_log::log(&format!(
+        "install: {what}: {}",
+        if done { success } else { "failed" }
+    ));
+}
+
 /// The three items: (name, target in the installed folder, arguments).
 #[cfg(not(any(target_os = "macos", target_os = "ios")))] // reason: macOS has no items
 fn items(installed: &Path) -> [(&'static str, PathBuf, &'static str); 3] {
@@ -60,7 +68,7 @@ pub(super) fn remove_start_menu_items() {
 
 #[cfg(windows)]
 mod start_menu {
-    use super::{GROUP, items};
+    use super::{GROUP, items, log_outcome};
     use crate::platform::ffi::win32::{programs_folder, with_com, write_link};
     use std::path::{Path, PathBuf};
 
@@ -82,12 +90,15 @@ mod start_menu {
             for (name, target, arguments) in items {
                 let at = group.join(format!("{name}.lnk"));
                 let done = write_link(&at, &target, arguments, name);
-                crate::program_log::log(&format!(
-                    "install: Start menu item {} -> {} {arguments}: {}",
-                    at.display(),
-                    target.display(),
-                    if done { "written" } else { "failed" }
-                ));
+                log_outcome(
+                    &format!(
+                        "Start menu item {} -> {} {arguments}",
+                        at.display(),
+                        target.display()
+                    ),
+                    done,
+                    "written",
+                );
             }
         });
     }
@@ -130,14 +141,9 @@ mod start_menu {
 
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))]
 mod start_menu {
-    use super::{GROUP, items};
+    use super::{GROUP, items, log_outcome};
+    use crate::platform::os::data_home;
     use std::path::{Path, PathBuf};
-
-    fn data_home() -> Option<PathBuf> {
-        std::env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
-    }
 
     fn applications() -> Option<PathBuf> {
         Some(data_home()?.join("applications"))
@@ -174,11 +180,7 @@ mod start_menu {
                 .parent()
                 .is_some_and(|f| std::fs::create_dir_all(f).is_ok())
                 && std::fs::write(&at, crate::platform::icon::PNG).is_ok();
-            crate::program_log::log(&format!(
-                "install: icon {}: {}",
-                at.display(),
-                if done { "written" } else { "failed" }
-            ));
+            log_outcome(&format!("icon {}", at.display()), done, "written");
             done
         });
         for (name, target, arguments) in items(installed) {
@@ -214,11 +216,11 @@ mod start_menu {
                 installed.display()
             );
             let done = std::fs::write(&at, text);
-            crate::program_log::log(&format!(
-                "install: menu item {} -> {exec}: {}",
-                at.display(),
-                if done.is_ok() { "written" } else { "failed" }
-            ));
+            log_outcome(
+                &format!("menu item {} -> {exec}", at.display()),
+                done.is_ok(),
+                "written",
+            );
         }
     }
 
@@ -284,10 +286,10 @@ pub(super) fn run_program(command: &Path) -> bool {
         run.current_dir(folder);
     }
     let started = run.spawn();
-    crate::program_log::log(&format!(
-        "install: run {}: {}",
-        command.display(),
-        if started.is_ok() { "started" } else { "failed" }
-    ));
+    log_outcome(
+        &format!("run {}", command.display()),
+        started.is_ok(),
+        "started",
+    );
     started.is_ok()
 }

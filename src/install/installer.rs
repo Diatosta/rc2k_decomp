@@ -2,7 +2,7 @@
 //! they make and the functions its page tables hold.
 //!
 //! The installer runs only with its script set up (`-u`:
-//! `install::check_at_start`). Its pages are `rc2k_core::install::model` pages
+//! `install::start_checks`). Its pages are `rc2k_core::install::model` pages
 //! (`install::run_page`); `install::run_pages` goes from page to page by the answer.
 
 use crate::errors::{FatalError, Refused};
@@ -84,29 +84,6 @@ pub(super) fn push_string_by_id(
     crate::menu::event_flow::refuse_here(pushed, "install::installer: a string");
 }
 
-/// Makes `path` the current directory; whether it worked.
-pub(super) fn set_cd(path: &str) -> bool {
-    crate::files::directories::set_current_directory(&crate::files::host_path_text(path)).is_ok()
-}
-
-/// `files::remove_directory` (remove a directory): whether it worked.
-pub fn remove_dir(path: &str) -> bool {
-    crate::files::directories::remove_directory(&crate::files::host_path_text(path))
-}
-
-/// Deletes the file `path`; whether it worked.
-pub fn delete_file(path: &str) -> bool {
-    crate::files::directories::delete_file(&crate::files::host_path_text(path))
-}
-
-/// `path` in the installer's one form of a folder; None when the path is not taken.
-pub fn normalise(path: &str) -> Result<Option<String>, Refused> {
-    Ok(crate::install::normalise_path::normalised(
-        path,
-        &mut || crate::install::normalise_path::current_directory(),
-    )?)
-}
-
 /// Copies the file `from` to `to`; what stopped it, if something did.
 pub fn copy_file(from: &str, to: &str) -> Result<(), InstallError> {
     crate::files::copy_file::copy_file(
@@ -118,57 +95,6 @@ pub fn copy_file(from: &str, to: &str) -> Result<(), InstallError> {
         to: to.to_string(),
         failure,
     })
-}
-
-/// The path the game opens (without its NUL).
-pub fn resolve_path(path: &[u8]) -> Result<Vec<u8>, Refused> {
-    Ok(crate::files::resolve_path::resolve(path)?)
-}
-
-/// Starts a file search on `pattern`, passing over the `skipped` attributes; whether a file was
-/// found.
-pub fn find_first(pattern: &[u8], skipped: u32) -> bool {
-    crate::race::find_snapshot_number::find_first(pattern, skipped)
-}
-
-/// The search's next file not of the `skipped` attributes; whether one was found.
-pub(super) fn find_next(skipped: u32) -> bool {
-    crate::race::find_snapshot_number::find_next_wanted(skipped)
-}
-
-pub fn close_search() {
-    crate::files::search::close();
-}
-
-/// A pause that a key ends, the window's events going on.
-pub fn pause(o: crate::owners::Owners<'static>, milliseconds: u32) {
-    crate::system::pause::pause(o, milliseconds);
-}
-
-/// A pause that keys do not end, the window's events going on.
-pub fn hold(o: crate::owners::Owners<'static>, milliseconds: u32) {
-    crate::system::pause::hold(o, milliseconds);
-}
-
-pub fn sleep(milliseconds: u32) {
-    crate::clock::sleep::sleep(milliseconds);
-}
-
-/// The pending key (0: none).
-pub fn take_key(input: &crate::input::owner::Input) -> u8 {
-    crate::input::take_key::take_key(input)
-}
-
-/// The installer draws as the rest of the front end does.
-pub use crate::gfx::with_locked_surface::draw_locked;
-
-/// Whether it was shown.
-pub fn show(o: crate::owners::Owners<'static>) -> bool {
-    crate::shell::frame::show_frame_now(o)
-}
-
-pub fn pump(o: crate::owners::Owners<'static>) {
-    crate::shell::frame::pump_messages_now(o);
 }
 
 /// A frame of the installer's for `screens::run_frame`; true when it failed.
@@ -300,14 +226,6 @@ pub fn load_language(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
     crate::language::load_language::load_language(o, &mut || {
         crate::language::compile_lexicon::compile_lexicon(o.strings, &o.system.work().files)
     })
-}
-
-/// The key (0: none).
-pub fn list_take_key(
-    list_state: &crate::menu::list_state::ListState,
-    input: &crate::input::owner::Input,
-) -> Result<u8, Refused> {
-    Ok(crate::menu::list_take_key::list_take_key(list_state, input))
 }
 
 /// How the install or uninstall ended, logged.

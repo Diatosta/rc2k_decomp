@@ -18,7 +18,7 @@ owner (`src/install/owner.rs`).
 
 Start-up reads two things in `read_command_line_and_install_state` (`src/standalone.rs`): the
 command line (`system::read_command_line`) and whatever record of an installation exists
-(`src/install/read_record.rs`, `src/install/record.rs`).
+(`src/install/config_files.rs`, `src/install/record.rs`).
 
 `system::main_loop` then runs the installer instead of the front end if either of these holds:
 
@@ -35,13 +35,13 @@ install today.
 
 `install::run_installer` (`src/install/run_installer.rs`):
 
-1. reads which languages the CD has (`src/install/read_languages.rs`);
+1. reads which languages the CD has (`src/install/config_files.rs`);
 2. builds the installer's fonts and opens it: memory for the lists of folders and files, the
    installer's palette and progress pictures, the backdrop picture
    (`src/install/open_installer.rs`);
 3. works out a default folder for this system;
 4. checks whether this folder already holds an installation of the same build
-   (`src/install/check_installed_version.rs`);
+   (`src/install/installed_folder.rs`);
 5. runs the flow of pages and work (`src/install/run_pages.rs`);
 6. closes the installer and frees its fonts.
 
@@ -124,10 +124,10 @@ The action behind "install" is `install::install_files` (`src/install/install_fi
 1. **Make the list.** The game has a built-in **install script**: a tree of entries (folders,
    file patterns, whole folder trees) that says which folders to make and which files to copy
    (`rc2k_core/src/install/script.rs`, walked by `src/install/run_script.rs`). Walking it against the source folder fills two tables, the
-   folders and the files (`list_files.rs`, `list_folder.rs`, `list_folder_tree.rs`), and adds
+   folders and the files (`run_script.rs`, `list_folder_tree.rs`), and adds
    up the room needed.
 2. **Check the destination.** The folder's name must be acceptable for the system and the disk
-   must have room (`check_folder_name.rs`, `src/install/folders/`).
+   must have room (`src/install/folders/`).
 3. **Make the folders** (`make_folders.rs`).
 4. **Copy**, one file at a time (`install_files.rs`), drawing a frame after each so the progress
    display moves and Escape is noticed.
@@ -145,8 +145,8 @@ folder is therefore self-contained: it can be moved, copied to another machine, 
 handheld, and is still a valid installation. On reading, "where the game is installed" is
 always the folder the program is running in.
 
-The original's own record file in `var` (written by `src/install/write_record.rs`, read by
-`read_record.rs`) is still written and read, so an installation made by the 1999 installer is
+The original's own record file in `var` (written and read by
+`src/install/config_files.rs`) is still written and read, so an installation made by the 1999 installer is
 recognised too. Both files are described in [Install records](Install-records).
 
 ## Folders on each system
@@ -221,7 +221,7 @@ environment variable `RC2K_DOWNLOAD`. See [Testing](Testing).
 | When the installer runs | `src/system/main_loop.rs`, `src/install/record.rs` |
 | The installer's outline | `src/install/run_installer.rs`, `run_pages.rs`, `rc2k_core/src/install/flow.rs` |
 | How a page works | `src/install/run_page.rs`, `page_key.rs`, `page_actions.rs`, `rc2k_core/src/install/model.rs` |
-| The pages' items and pieces | `rc2k_core/src/install/model.rs`, `src/install/page_state.rs`, `lay_out_pieces.rs`; the draw lists' fonts `vars.rs` |
+| The pages' items and pieces | `rc2k_core/src/install/model.rs`, `src/install/page_state.rs`, `page_pieces.rs`; the draw lists' fonts `vars.rs` |
 | What gets copied | `src/install/run_script.rs`, `install_files.rs` |
 | Per-system folder rules | `src/install/folders/` |
 | Menu entries and copying the program | `src/install/shortcuts.rs` |

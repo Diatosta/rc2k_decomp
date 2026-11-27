@@ -1,8 +1,11 @@
-//! Whether the already-installed program is this same build (`same_version`): the installed copy is
-//! read in chunks and scanned for the version text and the copyright line.
+//! The installed folder. The installation's recorded source (`InstallerNames::source`) is
+//! normalised into the installed folder's path (`set_installed_from_source`); `open_installed`
+//! makes it the current directory and sets the installing flag; `check_installed_version` tells
+//! whether the already-installed program is this same build (`same_version`): the installed copy
+//! is read in chunks and scanned for the version text and the copyright line.
 
 use crate::errors::Refused;
-use crate::install::installer::set_cd;
+use crate::install::folders::{normalise, set_cd};
 use rc2k_core::install::state::InstallState;
 use rc2k_core::install::version::{self, Scan};
 
@@ -12,6 +15,29 @@ const SCAN_LEN: u32 = version::CHUNK;
 /// The scratch buffer's size: the scan zeroes and reads all of it.
 const BUFFER_LEN: usize = 0x10000;
 
+/// The installed folder's path made from the recorded source (normalised); false, and nothing
+/// set, if the source is not a folder that is taken.
+pub(super) fn set_installed_from_source(
+    install: &crate::install::owner::Install,
+) -> Result<bool, Refused> {
+    let Some(installed) = normalise(&install.names.source.text())? else {
+        return Ok(false);
+    };
+    install.paths.installed.set(&installed)?;
+    Ok(true)
+}
+
+/// The installed folder made the current directory and the installing flag set; if the
+/// normalise or the change fails, nothing is set.
+pub(super) fn open_installed(
+    install: &'static crate::install::owner::Install,
+) -> Result<(), Refused> {
+    if set_installed_from_source(install)? && set_cd(&install.paths.installed.text()) {
+        install.flags.installing.set(true);
+    }
+    Ok(())
+}
+
 pub fn check_installed_version(
     install: &'static crate::install::owner::Install,
     system: &crate::system::owner::System,
@@ -20,16 +46,8 @@ pub fn check_installed_version(
     if install.names.status.get() != InstallState::Installed || install.names.source.is_empty() {
         return Ok(());
     }
-    // Normalise the source into the installed folder's path, and go there.
-    let normalised =
-        crate::install::normalise_path::normalised(&install.names.source.text(), &mut || {
-            crate::install::normalise_path::current_directory()
-        })?;
-    let Some(installed) = normalised else {
-        return Ok(());
-    };
-    install.paths.installed.set(&installed)?;
-    if !set_cd(&install.paths.installed.text()) {
+    // Go to the installed folder.
+    if !set_installed_from_source(install)? || !set_cd(&install.paths.installed.text()) {
         return Ok(());
     }
     system.work().files.buffer.write(&[0; BUFFER_LEN]);

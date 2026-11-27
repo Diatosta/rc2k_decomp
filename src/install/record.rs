@@ -72,7 +72,7 @@ impl InstallRecord {
 
 /// The current directory with a `\` after it.
 fn here() -> Option<String> {
-    let mut d = crate::install::normalise_path::current_directory().ok()??;
+    let mut d = crate::install::folders::current_directory().ok()??;
     if !d.ends_with(['\\', '/']) {
         d.push('\\');
     }
@@ -82,7 +82,7 @@ fn here() -> Option<String> {
 /// What the installation's record says, put in the installer's names: the status and the
 /// source, which is the folder the program runs in (with its NUL). Nothing changes without a
 /// record, or without a status in it.
-pub(super) fn read_installed(install: &crate::install::owner::Install) {
+pub(crate) fn read_installed(install: &crate::install::owner::Install) {
     let names = &install.names;
     if !crate::files::host_path_text(FILE).exists() {
         return;

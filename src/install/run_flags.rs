@@ -1,7 +1,7 @@
 //! What the program was asked to do at start, and the installer's run switches: the command
-//! line's `-u`, whether an installation was just made, and the drive letter the drive list starts
-//! at. Set from the command line by `system::read_command_line`, read by `system::main_loop` and
-//! the installer.
+//! line's `-u`, whether an installation was just made and whether the lack of room is ignored.
+//! Set from the command line by `system::read_command_line`, read by `system::main_loop` and the
+//! installer.
 
 use std::cell::Cell;
 
@@ -22,8 +22,6 @@ pub struct RunFlags {
     pub installing: Cell<bool>,
     /// The lack of room is ignored.
     pub ignore_room: Cell<bool>,
-    /// The first drive letter the drive list looks at.
-    pub first_drive: Cell<u8>,
 }
 
 impl RunFlags {
@@ -32,7 +30,6 @@ impl RunFlags {
             updating: Cell::new(false),
             installing: Cell::new(false),
             ignore_room: Cell::new(false),
-            first_drive: Cell::new(b'c'),
         }
     }
 
@@ -74,6 +71,5 @@ mod tests {
             updating: false,
         });
         assert!(!flags.updating.get() && !flags.installing.get() && !flags.ignore_room.get());
-        assert_eq!(flags.first_drive.get(), b'c');
     }
 }

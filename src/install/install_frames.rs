@@ -7,7 +7,9 @@
 //! Refuses (before anything) no files to copy, and a bar width past 32 bits.
 
 use crate::errors::{BadInput, Refused};
-use crate::install::installer::{copy_picture, draw_locked, draw_text, show};
+use crate::gfx::with_locked_surface::draw_locked;
+use crate::install::installer::{copy_picture, draw_text};
+use crate::shell::frame::show_frame_now;
 
 const FONT: crate::gfx::typefaces::FontId = crate::gfx::typefaces::fonts::HEADING_23;
 
@@ -83,7 +85,7 @@ pub(super) fn progress_frame(
             failed = true;
             continue;
         }
-        failed = !show(o);
+        failed = !show_frame_now(o);
     }
     Ok(failed)
 }
@@ -117,7 +119,7 @@ pub(super) fn copying_frame(o: crate::owners::Owners<'static>) -> Result<bool, R
             failed = true;
             continue;
         }
-        failed = !show(o);
+        failed = !show_frame_now(o);
     }
     Ok(failed)
 }

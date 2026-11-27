@@ -56,7 +56,7 @@ pub(super) fn run_pages(
                 None
             }
             (Step::OpenInstalled, None) => {
-                i::open_installed::open_installed(install)?;
+                i::installed_folder::open_installed(install)?;
                 None
             }
             (Step::Language | Step::Main | Step::Drive | Step::Folder | Step::NoRoom, None)

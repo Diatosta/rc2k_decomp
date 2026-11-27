@@ -26,7 +26,7 @@ pub const CREDIT_TEXTS: [&[u8]; 12] = [
 ];
 
 pub struct InstallVars {
-    /// The game runs from the CD (`install::check_at_start`).
+    /// The game runs from the CD (`install::start_checks`).
     pub running_from_cd: Cell<bool>,
     /// The Clio's car file is there.
     pub has_clio: Cell<bool>,

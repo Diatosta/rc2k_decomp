@@ -117,11 +117,7 @@ fn staging_folder() -> PathBuf {
             .join("Documents")
             .join("rally-championship-source");
     }
-    let base = std::env::var_os("XDG_DATA_HOME")
-        .or_else(|| std::env::var_os("LOCALAPPDATA"))
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local").join("share")))
-        .unwrap_or_else(std::env::temp_dir);
+    let base = crate::platform::os::data_home().unwrap_or_else(std::env::temp_dir);
     base.join("rally-championship-source")
 }
 

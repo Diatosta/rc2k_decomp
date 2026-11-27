@@ -8,7 +8,6 @@
 use crate::d3d::owner::D3d;
 use crate::errors::Refused;
 use crate::gfx::owner::Gfx;
-use crate::install::outside::Game as Outside;
 use crate::owners::Owners;
 use crate::program_log::{LOG_PATH, log};
 use crate::system::owner::System;
@@ -464,34 +463,28 @@ fn read_command_line_and_install_state(o: Owners<'static>) {
     if let Err(why) = crate::system::read_command_line::read_own_command_line(o) {
         refused("system::read_command_line", why.into());
     }
-    let mut outside = Outside { install: o.install };
-    rust("install::find_clio");
-    if let Err(e) = crate::install::find_clio::find_clio(o.install, &mut outside) {
-        refused("install::find_clio", e);
+    rust("install::start_checks::find_clio");
+    if let Err(e) = crate::install::start_checks::find_clio(o.install) {
+        refused("install::start_checks::find_clio", e);
     }
-    rust("install::check_at_start");
+    rust("install::start_checks::check_at_start");
     let no_audio = &o.audio.state.no_audio;
-    if let Err(e) =
-        crate::install::check_at_start::check_at_start(o.install, &mut outside, no_audio)
-    {
-        refused("install::check_at_start", e);
+    if let Err(e) = crate::install::start_checks::check_at_start(o.install, no_audio) {
+        refused("install::start_checks::check_at_start", e);
     }
-    rust("install::read_languages");
-    if let Err(e) = crate::install::read_languages::load_languages(
-        o.install,
-        o.system,
-        crate::install::LANG_CFG,
-    )
-    .map_err(Refused::from)
-    {
-        refused("install::read_languages", e);
-    }
-    rust("install::read_record");
+    rust("install::config_files::load_languages");
     if let Err(e) =
-        crate::install::read_record::load_record(o.system, &o.install.texts.record_path.text())
+        crate::install::config_files::load_languages(o.install, o.system, crate::install::LANG_CFG)
             .map_err(Refused::from)
     {
-        refused("install::read_record", e);
+        refused("install::config_files::load_languages", e);
+    }
+    rust("install::config_files::load_record");
+    if let Err(e) =
+        crate::install::config_files::load_record(o.system, &o.install.texts.record_path.text())
+            .map_err(Refused::from)
+    {
+        refused("install::config_files::load_record", e);
     }
 }
 

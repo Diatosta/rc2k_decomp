@@ -5,8 +5,8 @@
 
 use crate::errors::{BadInput, Refused};
 use crate::install::installer::{draw_string, draw_text, push_string_by_id, store_text};
-use crate::install::lay_out_pieces::{Piece, item_of};
 use crate::install::page_fonts::{MEASURING_FONT, drawing_font};
+use crate::install::page_pieces::{Piece, end_text_line, item_of};
 use crate::strings::owner::Strings;
 use rc2k_core::install::model::{Kind, PageDef, TextKind};
 use rc2k_core::install::pieces::{self, Way};
@@ -116,7 +116,7 @@ pub(super) fn draw_pieces(
                 let mut text = Vec::new();
                 push_string_by_id(so, &mut text, piece.text as u32);
                 if ends_line {
-                    crate::install::end_text_line::end_text_line(&mut text);
+                    end_text_line(&mut text);
                 }
                 text.push(0);
                 store_text(&strings.text.buffer.text, &text);

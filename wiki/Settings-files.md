@@ -15,7 +15,7 @@ project's own switches are on the command line: see [Running and options](Runnin
 ## The text format
 
 The same format is used by `var/ral.cfg`, `var/name.cfg` and the install records
-(`var/ral.zog`, `lang.cfg`, `files/d/gfx/sku`; see [Install records](Install-records)).
+(`var/ral.zog`, `lang.cfg`; see [Install records](Install-records)).
 
 - The file is plain text, one setting to a line, as `key=value` or `key value`. Lines may end
   in CR LF or LF. At most `0xFFFF` (65535) bytes are read.

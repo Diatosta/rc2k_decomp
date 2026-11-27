@@ -9,7 +9,9 @@
 //! cannot be chosen.
 
 use crate::errors::{BadInput, Refused};
-use crate::install::installer::{copy_picture, draw_locked, list_take_key, run_frame, show};
+use crate::gfx::with_locked_surface::draw_locked;
+use crate::install::installer::{copy_picture, run_frame};
+use crate::shell::frame::show_frame_now;
 use rc2k_core::install::flow::{Answer, Page};
 use rc2k_core::install::model::{self, Kind, List, PageDef, PathProblem};
 
@@ -69,8 +71,8 @@ fn step_highlight(list_state: &crate::menu::list_state::ListState, key: u32, cou
 /// The item (its number in the list) a tap on the page since the last frame landed on, if it can
 /// be chosen: the piece the tap is in belongs to it.
 #[cfg(touch_screen)]
-fn tapped_item(def: &PageDef, laid: &[crate::install::lay_out_pieces::Piece]) -> Option<u32> {
-    use crate::install::lay_out_pieces::Piece;
+fn tapped_item(def: &PageDef, laid: &[crate::install::page_pieces::Piece]) -> Option<u32> {
+    use crate::install::page_pieces::Piece;
     use rc2k_core::install::model::Owner;
     let (x, y) = crate::shell::touch_menu::take_installer_tap()?;
     let inside = |piece: &Piece| {
@@ -141,11 +143,11 @@ pub fn run_page(
                 list_state.write().choice = 0;
             }
         }
-        i::show_backdrop::show_backdrop(o)?;
+        i::backdrop::show_backdrop(o)?;
         loop {
-            let mut laid = i::lay_out_pieces::lay_out_pieces(&def)?;
-            i::measure_pieces::measure_pieces(o.string_owners(), &def, &mut laid, strings, o.gfx)?;
-            i::place_pieces::place_pieces(&def, &mut laid)?;
+            let mut laid = def.lay_out();
+            i::page_pieces::measure_pieces(o.string_owners(), &def, &mut laid, strings, o.gfx)?;
+            i::page_pieces::place_pieces(&def, &mut laid)?;
             run_frame(o, None)?;
             if draw_locked(o.gfx, system, || {
                 copy_picture(o.gfx, system)?;
@@ -154,13 +156,13 @@ pub fn run_page(
             })?
             .is_some()
             {
-                show(o);
+                show_frame_now(o);
             }
             list_state.write().frame_clock = system.session.key_clock.ticks.get();
             let value = list_state.read().choice;
             list_state.write().choice_before = value;
             // The key, as the callees leave it (an edit changes it).
-            let mut key = list_take_key(list_state, o.input)? as u32;
+            let mut key = crate::menu::list_take_key::list_take_key(list_state, o.input) as u32;
             if system.session.flags.quitting.is_set() {
                 break 'page;
             }
@@ -248,7 +250,7 @@ pub fn run_page(
                 break;
             }
         }
-        i::show_backdrop::show_backdrop(o)?;
+        i::backdrop::show_backdrop(o)?;
         i::page_actions::end(install, o, page, left, path_problem)?;
     }
     if page == Page::Folder

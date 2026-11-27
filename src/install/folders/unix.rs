@@ -85,11 +85,10 @@ impl Folders for Unix {
 
     #[cfg(not(any(target_os = "macos", target_os = "ios")))]
     fn first_folder() -> Option<String> {
-        // Without a home folder (none set): the name alone, in the current folder.
-        let shown = match (std::env::var("XDG_DATA_HOME"), home()) {
-            (Ok(d), _) if d.starts_with('/') => format!("{}/{NAME}", d.trim_end_matches('/')),
-            (_, Some(h)) => format!("{h}/.local/share/{NAME}"),
-            _ => NAME.to_string(),
+        // Without a data folder (none set): the name alone, in the current folder.
+        let shown = match crate::platform::os::data_home() {
+            Some(data) => data.join(NAME).to_string_lossy().into_owned(),
+            None => NAME.to_string(),
         };
         Some(shown)
     }
