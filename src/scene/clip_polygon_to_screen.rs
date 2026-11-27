@@ -10,17 +10,16 @@
 //! clipping that runs out of entries (what it had written is put back first).
 
 use crate::errors::BadInput;
-use crate::scene::clip::{Edge, below, clip_pass, listed_with_records, or_undone};
+use crate::scene::clip::{Edge, below, clip_pass, list_with_records_into, or_undone};
 
 // ---- game data ----
 
-/// The polygon's entries and the mask of the edges some vertex is past.
-fn outside_mask<'p>(
-    part: &'p crate::scene::scratch_store::PartScratch,
+/// The mask of the edges some vertex of `entries` is past.
+fn outside_mask(
+    part: &crate::scene::scratch_store::PartScratch,
     poly: &crate::scene::polygon_work_store::PolygonWork,
-) -> Result<(crate::scene::polygon::Listed<'p>, u32), BadInput> {
-    let polygon_work = &part.polygon;
-    let entries = listed_with_records(polygon_work, poly)?;
+    entries: &[&crate::scene::polygon_store::PolygonEntry],
+) -> u32 {
     let screen = poly.window.borrow().clip_screen;
     let (left, right, top, bottom) = (
         screen[2] as f64,
@@ -29,7 +28,7 @@ fn outside_mask<'p>(
         screen[1] as f64,
     );
     let mut mask = 0;
-    for entry in &entries {
+    for entry in entries {
         let record = entry.record.get();
         let x = f32::from_bits(crate::scene::point_records::vertex(
             part,
@@ -54,7 +53,7 @@ fn outside_mask<'p>(
             mask |= 4;
         }
     }
-    Ok((entries, mask))
+    mask
 }
 
 pub fn clip_polygon_to_screen(
@@ -62,7 +61,9 @@ pub fn clip_polygon_to_screen(
     poly: &crate::scene::polygon_work_store::PolygonWork,
     course: crate::race::owner_course::CourseReads<'_>,
 ) -> Result<(), BadInput> {
-    let (entries, mask) = outside_mask(part, poly)?;
+    let mut entries = crate::scene::polygon::Listed::new();
+    list_with_records_into(&part.polygon, poly, &mut entries)?;
+    let mask = outside_mask(part, poly, &entries);
     poly.scalars.borrow_mut().screen_clipped = 1u32;
     if mask == 0 {
         return Ok(());

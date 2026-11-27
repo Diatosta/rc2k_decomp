@@ -119,13 +119,19 @@ const SPARE_BATCHES_KEPT: usize = 4;
 
 /// Empty batches: drawn ones handed back, else new.
 fn spare_batches() -> Batches {
-    SPARE_BATCHES.lock().unwrap().pop().unwrap_or_default()
+    SPARE_BATCHES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .pop()
+        .unwrap_or_default()
 }
 
 /// Batches drawn: emptied and kept for the next flushes.
 pub(super) fn give_back_batches(mut batches: Batches) {
     batches.clear();
-    let mut spare = SPARE_BATCHES.lock().unwrap();
+    let mut spare = SPARE_BATCHES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if spare.len() < SPARE_BATCHES_KEPT {
         spare.push(batches);
     }

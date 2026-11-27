@@ -72,7 +72,7 @@ pub fn draw_tinted_quad(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<
         crate::scene::draw_polygon::draw_polygon_with_steps(
             ctx.view,
             ctx.part,
-            ctx.reads,
+            &ctx.reads,
             &ctx.reads.screen,
         )?;
         ctx.view.face.borrow_mut().polygon_mode = 0;

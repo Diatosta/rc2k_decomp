@@ -10,28 +10,34 @@ use crate::d3d::vertices_store::PolygonVertices;
 /// makes of a face stays under it.
 const INLINE_VERTICES: usize = 12;
 
-/// The polygon as it stands in the buffer (the store's 64 vertices). More vertices than the
-/// buffer holds is a count gone wrong: a refusal.
-pub fn polygon(
+/// `then` given the polygon as it stands in the buffer (the store's 64 vertices), in the form
+/// the drawing layer takes. The vertices are handed to `then` where they are made, not returned:
+/// a return would copy them. More vertices than the buffer holds is a count gone wrong: a refusal.
+pub fn with_polygon<R>(
     poly: &crate::scene::polygon_work_store::PolygonWork,
     buffer: &PolygonVertices,
-) -> smallvec::SmallVec<[Vertex; INLINE_VERTICES]> {
+    then: impl FnOnce(&[Vertex]) -> R,
+) -> R {
     let count = poly.scalars.borrow().polygon_vertex_count as usize;
-    let vertices = buffer.read();
-    if count > vertices.len() {
-        crate::program_log::log(&format!(
-            "d3d::draw_fan_unclipped: a polygon of {count} vertices, the buffer holds {}",
-            vertices.len()
-        ));
-        crate::fatal::raise::end(
-            "d3d::draw_fan_unclipped",
-            crate::errors::BadInput("a polygon of more vertices than its buffer holds"),
-        );
+    let mut wire = smallvec::SmallVec::<[Vertex; INLINE_VERTICES]>::new();
+    {
+        // The buffer is let go before `then` runs: it may read the buffer itself.
+        let vertices = buffer.read();
+        if count > vertices.len() {
+            crate::program_log::log(&format!(
+                "d3d::draw_fan_unclipped: a polygon of {count} vertices, the buffer holds {}",
+                vertices.len()
+            ));
+            crate::fatal::raise::end(
+                "d3d::draw_fan_unclipped",
+                crate::errors::BadInput("a polygon of more vertices than its buffer holds"),
+            );
+        }
+        wire.extend(vertices[..count].iter().map(|v| {
+            crate::d3d::wire_vertex([v.x, v.y, v.z, v.rhw], v.colour, v.specular, [v.u, v.v])
+        }));
     }
-    vertices[..count]
-        .iter()
-        .map(|v| crate::d3d::wire_vertex([v.x, v.y, v.z, v.rhw], v.colour, v.specular, [v.u, v.v]))
-        .collect()
+    then(&wire)
 }
 
 /// Draws the polygon's fan.
@@ -40,5 +46,7 @@ pub fn draw_fan_unclipped(
     poly: &crate::scene::polygon_work_store::PolygonWork,
     buffer: &PolygonVertices,
 ) {
-    crate::d3d::device::draw_fan(part, &polygon(poly, buffer));
+    with_polygon(poly, buffer, |vertices| {
+        crate::d3d::device::draw_fan(part, vertices);
+    });
 }

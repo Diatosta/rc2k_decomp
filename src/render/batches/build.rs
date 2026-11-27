@@ -283,7 +283,7 @@ impl Batches {
         height: u32,
         opaque: Option<&dyn Fn(&TextureNote) -> bool>,
     ) -> Batches {
-        Batches::of_in(Batches::default(), commands, width, height, opaque)
+        Batches::of_in(spare_batches(), commands, width, height, opaque)
     }
 
     /// `of`, for a GPU that holds its textures as layers of a few texture arrays and reads

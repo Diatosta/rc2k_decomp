@@ -10,7 +10,7 @@
 //! x87; one that is not a number fails), else "Error" is logged, the buffer shown by
 //! `scene::show_bad_polygon` and nothing drawn. Then, with 3D, the fan.
 
-use crate::d3d::draw_fan_unclipped::polygon;
+use crate::d3d::draw_fan_unclipped::with_polygon;
 use crate::d3d::vertices_store::PolygonVertices;
 use crate::d3d::{NO_TEXTURE, Vertex};
 use crate::memory::session::Screen;
@@ -63,14 +63,15 @@ pub fn submit_polygon(
             outside.set_texture(texture);
         }
     }
-    let vertices = polygon(poly, buffer);
-    if !vertices_fit(&vertices, screen.width, screen.height) {
-        outside.bad_vertex(buffer, screen);
-        return;
-    }
-    if device_on {
-        outside.draw_fan(&vertices);
-    }
+    with_polygon(poly, buffer, |vertices| {
+        if !vertices_fit(vertices, screen.width, screen.height) {
+            outside.bad_vertex(buffer, screen);
+            return;
+        }
+        if device_on {
+            outside.draw_fan(vertices);
+        }
+    });
 }
 
 /// The game's Direct3D layer and log, for drawing part `.0` and its view `.1` (a bad polygon's

@@ -186,7 +186,7 @@ pub fn draw_screen_quad(
         face.borrow_mut().polygon_mode = 0u32;
         poly.scalars.borrow_mut().polygon_sides[0] = 1u32;
         poly.scalars.borrow_mut().polygon_sides[1] = 0u32;
-        crate::scene::draw_polygon::draw_polygon_with_steps(view, part, reads, screen)?;
+        crate::scene::draw_polygon::draw_polygon_with_steps(view, part, &reads, screen)?;
         face.borrow_mut().polygon_mode = 0u32;
         crate::scene::depth_buffer_on::depth_buffer(part, true);
     }

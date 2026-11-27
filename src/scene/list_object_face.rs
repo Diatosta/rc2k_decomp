@@ -50,7 +50,7 @@ struct GameFace<'a>(
     &'a crate::race::car_draw_state::CarDrawState,
     &'a crate::physics::car_store::ViewCar,
     &'a crate::race::plain_slot::PlainSlot<crate::race::view_vars_store::ViewVarsCopy>,
-    crate::scene::workers::DrawReads<'a>,
+    &'a crate::scene::workers::DrawReads<'a>,
 );
 
 impl FaceWorld for GameFace<'_> {
@@ -202,7 +202,7 @@ pub fn list_object_face(
         &ctx.view.cars,
         &ctx.view.car.borrow(),
         &ctx.view.vars,
-        ctx.reads,
+        &ctx.reads,
     );
     let answer = dropped(&mut world, bytes);
     world.1.finish()?;

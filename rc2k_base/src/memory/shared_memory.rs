@@ -140,7 +140,12 @@ pub unsafe fn load_words(base: *const u8, size: usize, offset: usize, to: &mut [
                 .load(Relaxed)
                 .to_ne_bytes();
             let upto = end.min(word + 4);
-            to[at - offset..upto - offset].copy_from_slice(&bytes[at - word..upto - word]);
+            if at == word && upto == word + 4 {
+                // A whole dword: a fixed-size copy, which is a store, not a call of the library's.
+                to[at - offset..at - offset + 4].copy_from_slice(&bytes);
+            } else {
+                to[at - offset..upto - offset].copy_from_slice(&bytes[at - word..upto - word]);
+            }
             at = upto;
         } else {
             // SAFETY: `words <= at < size` (`end <= size`, promised): a byte of the object past its

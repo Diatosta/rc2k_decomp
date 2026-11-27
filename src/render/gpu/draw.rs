@@ -48,6 +48,8 @@ impl Gpu {
         for &(first, last) in &flush.runs {
             mark_unwritten(&mut canvas[first * flush.stride..(last + 1) * flush.stride]);
         }
+        // The batches' vectors, grown to a frame's fans, are the next flush's.
+        crate::render::batches::give_back_batches(flush.batches);
         Ok(())
     }
 

@@ -16,7 +16,7 @@
 
 use crate::errors::BadInput;
 use crate::scene::clip_asm::{Cut, CutPoint};
-use crate::scene::polygon::{ENTRIES, listed};
+use crate::scene::polygon::{ENTRIES, list_into};
 use crate::scene::polygon_store::PolygonEntry;
 use crate::scene::project_point::{RECORD_LEN, to_screen};
 
@@ -36,19 +36,21 @@ pub enum Edge {
     Depth(i32),
 }
 
-/// The polygon's entries, each with its record.
-pub fn listed_with_records<'w>(
+/// The polygon's entries, each with its record, pushed on `entries` (empty): the caller's
+/// list, as with `list_into`.
+pub fn list_with_records_into<'w>(
     polygon_work: &'w crate::scene::polygon_store::PolygonWork,
     poly: &crate::scene::polygon_work_store::PolygonWork,
-) -> Result<crate::scene::polygon::Listed<'w>, BadInput> {
-    let entries = listed(polygon_work, poly)?;
+    entries: &mut crate::scene::polygon::Listed<'w>,
+) -> Result<(), BadInput> {
+    list_into(polygon_work, poly, entries)?;
     if entries.is_empty() {
         return Err(BadInput("a polygon of no vertices"));
     }
     if entries.iter().any(|entry| entry.record.get() == 0) {
         return Err(BadInput("an entry without its record"));
     }
-    Ok(entries)
+    Ok(())
 }
 
 /// The x87's "below" of `a` against `b`: also when one of them is no number.
@@ -183,7 +185,7 @@ fn cut(
 
 /// One pass. `inside_past`: a vertex is inside when the edge is below its coordinate
 /// (true) or when it is not (false). `listed`: the polygon's entries as
-/// `listed_with_records` gives them, when the caller has them already. Returns them again
+/// `list_with_records_into` gives them, when the caller has them already. Returns them again
 /// when the pass kept every vertex (the list is as it was), else `None`.
 pub fn clip_pass<'p>(
     part: &'p crate::scene::scratch_store::PartScratch,
@@ -196,12 +198,16 @@ pub fn clip_pass<'p>(
     let polygon_work = &part.polygon;
     let entries = match listed {
         Some(entries) => entries,
-        None => listed_with_records(polygon_work, poly)?,
+        None => {
+            let mut entries = crate::scene::polygon::Listed::new();
+            list_with_records_into(polygon_work, poly, &mut entries)?;
+            entries
+        }
     };
     let count = entries.len();
-    let numbers: smallvec::SmallVec<[u32; 32]> = (0..count)
-        .map(|n| crate::scene::polygon::list_cell(polygon_work, n).get())
-        .collect();
+    // Extended in place: collecting would move the whole inline buffer on return.
+    let mut numbers = smallvec::SmallVec::<[u32; 32]>::new();
+    numbers.extend((0..count).map(|n| crate::scene::polygon::list_cell(polygon_work, n).get()));
     for (n, &number) in numbers.iter().chain([&numbers[0]]).enumerate() {
         crate::scene::polygon::old_list_cell(polygon_work, n).set(number);
     }

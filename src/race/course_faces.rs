@@ -200,7 +200,7 @@ fn draw_marked_face(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
     crate::scene::draw_polygon::draw_polygon_with_steps(
         ctx.view,
         ctx.part,
-        ctx.reads,
+        &ctx.reads,
         &ctx.reads.screen,
     )?;
     Ok(())
@@ -294,7 +294,7 @@ fn clip_and_draw_face(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
     crate::scene::draw_polygon::draw_polygon_with_steps(
         ctx.view,
         ctx.part,
-        ctx.reads,
+        &ctx.reads,
         &ctx.reads.screen,
     )?;
     Ok(())
@@ -597,7 +597,7 @@ fn draw_whole_quad(ctx: &DrawCtx<'_>) -> Result<bool, Refused> {
     crate::scene::project_polygon::project_polygon(
         ctx.part,
         &ctx.view.polygon,
-        ctx.reads,
+        &ctx.reads,
         ctx.view,
     )?;
     let outside = ctx.view.polygon.scalars.borrow().polygon_outside_count;
@@ -845,7 +845,7 @@ fn draw_lit_triangle(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
     crate::scene::project_polygon::project_polygon(
         ctx.part,
         &ctx.view.polygon,
-        ctx.reads,
+        &ctx.reads,
         ctx.view,
     )?;
     if ctx.view.polygon.scalars.borrow().polygon_outside_count

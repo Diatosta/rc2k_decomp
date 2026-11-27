@@ -44,7 +44,7 @@ fn negated_at(a: impl Base, o: impl Base) {
 
 pub fn reflection_coordinates(
     part: &crate::scene::scratch_store::PartScratch,
-    reads: crate::scene::workers::DrawReads<'_>,
+    reads: &crate::scene::workers::DrawReads<'_>,
     object: &crate::scene::object_place::ObjectPlace,
     m: &crate::scene::view_matrices::ViewMatrices,
 ) -> Result<(), BadInput> {
@@ -56,10 +56,12 @@ pub fn reflection_coordinates(
     let point = table.place(object.borrow().reflection_point_number.wrapping_neg())?;
     // The normalising refuses without writing anything: the work vector is set once both
     // have been made.
-    let (roots, exponent_roots) = reads
-        .course_lists
-        .read(|lists| (lists.root_table, lists.exponent_root_table));
-    let (roots, exponent_roots) = (&roots, &exponent_roots);
+    // The root tables are read where they are: a copy of them is a kilobyte.
+    let normalise = |vector: &mut [u32; 4]| {
+        reads
+            .course_lists
+            .read(|lists| normalise_bits(&lists.root_table, &lists.exponent_root_table, vector))
+    };
     let mut kept = m.borrow_mut();
     kept.reflect_vector = normal.map(f32::from_bits);
     let mut vector = [
@@ -69,7 +71,7 @@ pub fn reflection_coordinates(
         kept.work_vector[3],
     ];
     kept.work_vector = vector;
-    normalise_bits(roots, exponent_roots, &mut vector)?;
+    normalise(&mut vector)?;
     kept.work_vector = vector;
     kept.reflect_normal = [vector[0], vector[1], vector[2]].map(f32::from_bits);
     let mirrored = reflect_vector(
@@ -84,7 +86,7 @@ pub fn reflection_coordinates(
         x87::loaded(mirrored[2]).to_bits(),
     ]);
     kept.work_vector = vector;
-    normalise_bits(roots, exponent_roots, &mut vector)?;
+    normalise(&mut vector)?;
     kept.work_vector = vector;
     let looks = [vector[0], vector[1], vector[2]];
     drop(kept);

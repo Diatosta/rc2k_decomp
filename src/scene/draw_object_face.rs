@@ -59,8 +59,10 @@ pub fn draw_object_face(
         return Err(BadInput("a face of no vertices or more than 64, or no records").into());
     }
     // The whole face in one read: at most `MOST` vertices, so never on the heap.
+    // Made empty and then sized, not by `smallvec!`, which fills a whole inline buffer and moves it.
     let mut whole: smallvec::SmallVec<[u8; 0x10 + MOST as usize * 0x10]> =
-        smallvec::smallvec![0; 0x10 + count as usize * 0x10];
+        smallvec::SmallVec::new();
+    whole.resize(0x10 + count as usize * 0x10, 0);
     ctx.reads
         .stage
         .object_faces
@@ -113,7 +115,7 @@ pub fn draw_object_face(
         entry.u.set(fw(vertex + 4));
         entry.v.set(fw(vertex + 8));
         let light = if lit {
-            vertex_light(ctx.part, fw(vertex + 0xC), ctx.reads, light, object)?
+            vertex_light(ctx.part, fw(vertex + 0xC), &ctx.reads, light, object)?
         } else {
             0x00FF_FFFF
         };
@@ -127,7 +129,7 @@ pub fn draw_object_face(
         let first = crate::scene::project_point::project_point(
             ctx.part,
             fw(0x10).wrapping_neg(),
-            ctx.reads,
+            &ctx.reads,
             ctx.view,
         )?
         .record;
@@ -139,7 +141,7 @@ pub fn draw_object_face(
             object.borrow_mut().reflection_point_number = fw(vertex).wrapping_neg();
             cached_reflection_coordinates(
                 ctx.part,
-                ctx.reads,
+                &ctx.reads,
                 object,
                 &ctx.view.matrices,
                 ctx.view,
@@ -198,7 +200,7 @@ pub fn draw_object_face_with_steps(
             ctx.reads.course(),
             &mut |step| match step {
                 draw_object_polygon::Step::Project => {
-                    project_polygon(ctx.part, &ctx.view.polygon, ctx.reads, ctx.view)
+                    project_polygon(ctx.part, &ctx.view.polygon, &ctx.reads, ctx.view)
                 }
                 draw_object_polygon::Step::Draw => draw_clipped_polygon_with_steps(ctx),
             },

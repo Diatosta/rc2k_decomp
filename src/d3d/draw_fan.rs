@@ -4,7 +4,7 @@
 //! only noted (`d3d::recorder`) and the rasteriser draws it (`d3d::device::draw_fan`, held
 //! to the screen); the result is 0.
 
-use crate::d3d::draw_fan_unclipped::polygon;
+use crate::d3d::draw_fan_unclipped::with_polygon;
 
 /// Draws the polygon's fan.
 pub fn draw_fan(
@@ -12,5 +12,7 @@ pub fn draw_fan(
     poly: &crate::scene::polygon_work_store::PolygonWork,
     buffer: &crate::d3d::vertices_store::PolygonVertices,
 ) {
-    crate::d3d::device::draw_fan(part, &polygon(poly, buffer));
+    with_polygon(poly, buffer, |vertices| {
+        crate::d3d::device::draw_fan(part, vertices);
+    });
 }

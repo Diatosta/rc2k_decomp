@@ -75,7 +75,7 @@ pub fn point_record(
     let record = crate::scene::point_records::of_scene_point(point);
     if crate::scene::point_records::field(ctx.part, record, 0)? != point {
         crate::scene::project_point::make_scene_record(
-            ctx.part, point, record, ctx.reads, ctx.view,
+            ctx.part, point, record, &ctx.reads, ctx.view,
         )?;
     }
     Ok(record)

@@ -11,7 +11,7 @@
 //! `rc2k_core::scene::projection::outside_depths`.
 
 use crate::errors::{BadInput, Refused};
-use crate::scene::polygon::{Listed, listed};
+use crate::scene::polygon::{Listed, list_into};
 use crate::scene::project_point::{NEAR, project_point};
 
 // ---- game data ----
@@ -19,11 +19,13 @@ use crate::scene::project_point::{NEAR, project_point};
 pub fn project_polygon(
     part: &crate::scene::scratch_store::PartScratch,
     poly: &crate::scene::polygon_work_store::PolygonWork,
-    reads: crate::scene::workers::DrawReads<'_>,
+    reads: &crate::scene::workers::DrawReads<'_>,
     view: &crate::race::view_scratch::ViewScratch,
 ) -> Result<(), Refused> {
     let polygon_work = &part.polygon;
-    project_entries(part, poly, &listed(polygon_work, poly)?, reads, view)
+    let mut entries = Listed::new();
+    list_into(polygon_work, poly, &mut entries)?;
+    project_entries(part, poly, &entries, reads, view)
 }
 
 /// `project_polygon` on the polygon's entries as listed.
@@ -31,7 +33,7 @@ pub fn project_entries(
     part: &crate::scene::scratch_store::PartScratch,
     poly: &crate::scene::polygon_work_store::PolygonWork,
     entries: &Listed,
-    reads: crate::scene::workers::DrawReads<'_>,
+    reads: &crate::scene::workers::DrawReads<'_>,
     view: &crate::race::view_scratch::ViewScratch,
 ) -> Result<(), Refused> {
     if entries.is_empty() {

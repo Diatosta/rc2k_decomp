@@ -107,25 +107,26 @@ pub fn texture_info_byte(
 /// A polygon's entries: on the stack for all but the largest polygons.
 pub type Listed<'w> = smallvec::SmallVec<[&'w PolygonEntry; 32]>;
 
-/// The polygon's entries in the list's order. Refuses more vertices than the vertex buffer
-/// holds and a list entry past the table.
-pub fn listed<'w>(
+/// The polygon's entries in the list's order, pushed on `entries` (empty). Refuses more
+/// vertices than the vertex buffer holds and a list entry past the table. The list is the
+/// caller's, not returned: it is a few hundred bytes, which each return would copy.
+pub fn list_into<'w>(
     work: &'w PolygonWork,
     poly: &crate::scene::polygon_work_store::PolygonWork,
-) -> Result<Listed<'w>, BadInput> {
+    entries: &mut Listed<'w>,
+) -> Result<(), BadInput> {
     let count: u32 = poly.scalars.borrow().polygon_vertex_count;
     if count > MOST {
         return Err(BadInput("a polygon of more than 256 vertices"));
     }
-    (0..count as usize)
-        .map(|n| {
-            let number: u32 = list_cell(work, n).get();
-            if number >= ENTRIES {
-                return Err(BadInput("a list entry past the work table"));
-            }
-            entry(work, number as usize)
-        })
-        .collect()
+    for n in 0..count as usize {
+        let number: u32 = list_cell(work, n).get();
+        if number >= ENTRIES {
+            return Err(BadInput("a list entry past the work table"));
+        }
+        entries.push(entry(work, number as usize)?);
+    }
+    Ok(())
 }
 
 #[cfg(test)]

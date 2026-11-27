@@ -76,24 +76,20 @@ pub fn draw_clipped_polygon(
 pub fn draw_clipped_polygon_with_steps(
     ctx: &crate::race::view_scratch::DrawCtx<'_>,
 ) -> Result<(), Refused> {
-    // The list stays as it is from the projection to the fog: listed once for the three.
-    let mut entries = None;
+    // The list stays as it is from the projection to the fog: listed once for the three. Empty
+    // means not listed (a listed polygon has entries).
+    let mut entries = crate::scene::polygon::Listed::new();
     let poly = &ctx.view.polygon;
     draw_clipped_polygon(&ctx.part.polygon, poly, &mut |step| {
         match step {
             Step::Project => {
-                let listed =
-                    entries.insert(crate::scene::polygon::listed(&ctx.part.polygon, poly)?);
-                project_entries(ctx.part, poly, listed, ctx.reads, ctx.view)?;
+                crate::scene::polygon::list_into(&ctx.part.polygon, poly, &mut entries)?;
+                project_entries(ctx.part, poly, &entries, &ctx.reads, ctx.view)?;
             }
-            Step::ScaleTextureCoordinates => match &entries {
-                Some(listed) if !listed.is_empty() => scale_entries(poly, listed)?,
-                _ => scale_texture_coordinates(&ctx.part.polygon, poly)?,
-            },
-            Step::Fog => match entries.take() {
-                Some(listed) => fog_entries(ctx.part, &listed, ctx.view)?,
-                None => fog_polygon(ctx.part, ctx.view)?,
-            },
+            Step::ScaleTextureCoordinates if !entries.is_empty() => scale_entries(poly, &entries)?,
+            Step::ScaleTextureCoordinates => scale_texture_coordinates(&ctx.part.polygon, poly)?,
+            Step::Fog if !entries.is_empty() => fog_entries(ctx.part, &entries, ctx.view)?,
+            Step::Fog => fog_polygon(ctx.part, ctx.view)?,
             Step::ClipByDepth => {
                 clip_polygon_by_depth(
                     ctx.part,
@@ -111,7 +107,7 @@ pub fn draw_clipped_polygon_with_steps(
                     ctx.part,
                     &ctx.view.face,
                     &mut Game(ctx.part, ctx.view),
-                    ctx.reads,
+                    &ctx.reads,
                     &ctx.reads.screen,
                 )?;
             }

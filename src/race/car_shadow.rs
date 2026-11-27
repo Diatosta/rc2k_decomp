@@ -660,7 +660,7 @@ fn shadow_on_face(
     crate::scene::project_polygon::project_polygon(
         ctx.part,
         &ctx.view.polygon,
-        ctx.reads,
+        &ctx.reads,
         ctx.view,
     )?;
     crate::scene::fog_polygon::fog_polygon(ctx.part, ctx.view)?;
@@ -698,7 +698,7 @@ fn shadow_on_face(
     crate::scene::draw_polygon::draw_polygon_with_steps(
         ctx.view,
         ctx.part,
-        ctx.reads,
+        &ctx.reads,
         &ctx.reads.screen,
     )?;
     Ok(())

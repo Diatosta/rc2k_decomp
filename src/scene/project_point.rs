@@ -135,7 +135,7 @@ fn screen_plain_with<R: Rounds>(r: R, view: [f32; 3], s: Screen) -> [u32; 2] {
 // Logic: `rc2k_core::scene::projection::record_offset`
 pub fn record_offset(
     point: u32,
-    reads: crate::scene::workers::DrawReads<'_>,
+    reads: &crate::scene::workers::DrawReads<'_>,
 ) -> Result<u32, FatalError> {
     use rc2k_core::scene::projection::TooHigh;
     rc2k_core::scene::projection::record_offset(
@@ -161,7 +161,7 @@ pub(crate) fn make_scene_record(
     part: &crate::scene::scratch_store::PartScratch,
     point: u32,
     record: u32,
-    reads: crate::scene::workers::DrawReads<'_>,
+    reads: &crate::scene::workers::DrawReads<'_>,
     view: &crate::race::view_scratch::ViewScratch,
 ) -> Result<(), BadInput> {
     if !crate::race::scene_points::held(&reads.stage.course) {
@@ -195,7 +195,7 @@ pub(crate) fn make_scene_record(
 pub fn project_point(
     part: &crate::scene::scratch_store::PartScratch,
     point: u32,
-    reads: crate::scene::workers::DrawReads<'_>,
+    reads: &crate::scene::workers::DrawReads<'_>,
     view: &crate::race::view_scratch::ViewScratch,
 ) -> Result<Projected, Refused> {
     let offset = record_offset(point, reads)?;

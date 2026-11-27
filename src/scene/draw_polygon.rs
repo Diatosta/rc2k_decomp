@@ -177,24 +177,28 @@ fn faded(from: u32, to: u32, by: u32) -> u32 {
     })
 }
 
-/// The polygon's entries, in the list's order.
-fn entries(
-    polygon_work: &crate::scene::polygon_store::PolygonWork,
+/// A polygon's entries, each with its number in the work table.
+type Numbered<'w> = smallvec::SmallVec<[Listed<'w>; 32]>;
+
+/// The polygon's entries, in the list's order, pushed on `entries` (empty): the caller's list,
+/// as with `polygon::list_into`.
+fn list_numbered_into<'w>(
+    polygon_work: &'w crate::scene::polygon_store::PolygonWork,
     count: u32,
-) -> Result<smallvec::SmallVec<[Listed<'_>; 32]>, BadInput> {
-    (0..count as usize)
-        .map(|n| {
-            let number: u32 = crate::scene::polygon::list_cell(polygon_work, n).get();
-            if number >= ENTRIES {
-                return Err(BadInput("a list entry past the work table"));
-            }
-            let entry = crate::scene::polygon::entry(polygon_work, number as usize)?;
-            if entry.record.get() == 0 {
-                return Err(BadInput("an entry without its vertex"));
-            }
-            Ok((number, entry))
-        })
-        .collect()
+    entries: &mut Numbered<'w>,
+) -> Result<(), BadInput> {
+    for n in 0..count as usize {
+        let number: u32 = crate::scene::polygon::list_cell(polygon_work, n).get();
+        if number >= ENTRIES {
+            return Err(BadInput("a list entry past the work table"));
+        }
+        let entry = crate::scene::polygon::entry(polygon_work, number as usize)?;
+        if entry.record.get() == 0 {
+            return Err(BadInput("an entry without its vertex"));
+        }
+        entries.push((number, entry));
+    }
+    Ok(())
 }
 
 /// The sun's hit test.
@@ -304,7 +308,7 @@ fn copy_set(buffer: &PolygonVertices, entries: &[Listed], set: Set) {
 fn choose_texture(
     poly: &crate::scene::polygon_work_store::PolygonWork,
     outside: &mut dyn Outside,
-    reads: crate::scene::workers::DrawReads<'_>,
+    reads: &crate::scene::workers::DrawReads<'_>,
 ) {
     let smooth = poly.scalars.borrow().smooth == 1;
     outside.state(3, if smooth { 3 } else { 1 });
@@ -398,7 +402,7 @@ pub fn draw_polygon(
     part: &crate::scene::scratch_store::PartScratch,
     face: &crate::race::face_work::FaceWork,
     outside: &mut dyn Outside,
-    reads: crate::scene::workers::DrawReads<'_>,
+    reads: &crate::scene::workers::DrawReads<'_>,
     screen: &crate::memory::session::Screen,
 ) -> Result<(), BadInput> {
     let count: u32 = poly.scalars.borrow().polygon_vertex_count;
@@ -411,7 +415,8 @@ pub fn draw_polygon(
             "a polygon of more vertices than the vertex buffer holds",
         ));
     }
-    let mut entries = entries(&part.polygon, count)?;
+    let mut entries = Numbered::new();
+    list_numbered_into(&part.polygon, count, &mut entries)?;
     // Nothing has been written up to here.
     hit_test(part, &poly.quads, &poly.sun, &entries);
     let kept: [u32; 3] = [
@@ -561,7 +566,7 @@ impl Outside for Game<'_> {
 pub fn draw_polygon_with_steps(
     view: &crate::race::view_scratch::ViewScratch,
     part: &crate::scene::scratch_store::PartScratch,
-    reads: crate::scene::workers::DrawReads<'_>,
+    reads: &crate::scene::workers::DrawReads<'_>,
     screen: &crate::memory::session::Screen,
 ) -> Result<(), BadInput> {
     draw_polygon(

@@ -80,7 +80,7 @@ pub fn set_object_fade(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(
         return Ok(());
     }
     if field(ctx.part, record, 0)? != place {
-        make_scene_record(ctx.part, place, record, ctx.reads, ctx.view)?;
+        make_scene_record(ctx.part, place, record, &ctx.reads, ctx.view)?;
     }
     ctx.view.object.borrow_mut().position[0] = x87::to_int(field(ctx.part, record, 0x10)?) as u32;
     let depth = x87::to_int(field(ctx.part, record, 0x18)?);

@@ -100,7 +100,7 @@ fn table_place(
 
 /// The lit colour, also left in `light_colour`.
 fn lit(
-    reads: crate::scene::workers::DrawReads<'_>,
+    reads: &crate::scene::workers::DrawReads<'_>,
     part: &crate::scene::scratch_store::PartScratch,
     number: u32,
     light: &crate::scene::object_light::ObjectLight,
@@ -149,7 +149,7 @@ fn blend(
 pub fn vertex_light(
     part: &crate::scene::scratch_store::PartScratch,
     number: u32,
-    reads: crate::scene::workers::DrawReads<'_>,
+    reads: &crate::scene::workers::DrawReads<'_>,
     light: &crate::scene::object_light::ObjectLight,
     object: &crate::scene::object_place::ObjectPlace,
 ) -> Result<u32, BadInput> {
