@@ -6,6 +6,7 @@
 
 use super::x87_float as bh;
 use bh::Rounds;
+use rc2k_core::math::round_even::round_ties_even;
 
 /// `fstp dword`: a result stored as a float, as the control word says.
 fn out(x: bh::X) -> f32 {
@@ -536,7 +537,7 @@ pub fn rounding() -> Rounding {
 /// indefinite, 0x80000000, as the x87 does with the invalid operation masked.
 pub(super) fn round_to_int(x: f64) -> i32 {
     whole_to_int(match rounding() {
-        Rounding::Nearest => x.round_ties_even(),
+        Rounding::Nearest => round_ties_even(x),
         Rounding::Down => x.floor(),
         Rounding::Up => x.ceil(),
         Rounding::Chop => x.trunc(),
@@ -546,7 +547,7 @@ pub(super) fn round_to_int(x: f64) -> i32 {
 /// `fistp dword` of `x` rounding to nearest (`round_to_int` when the control word says so).
 #[inline]
 pub fn round_to_int_nearest(x: f64) -> i32 {
-    whole_to_int(x.round_ties_even())
+    whole_to_int(round_ties_even(x))
 }
 
 /// A whole number `r` as `fistp` stores it: out of range or NaN gives the integer indefinite.
@@ -762,7 +763,7 @@ pub fn add_to_int(a: impl Flt, b: impl Flt) -> i32 {
 /// double.
 pub(super) fn round_f64(x: f64) -> f64 {
     match rounding() {
-        Rounding::Nearest => x.round_ties_even(),
+        Rounding::Nearest => round_ties_even(x),
         Rounding::Down => x.floor(),
         Rounding::Up => x.ceil(),
         Rounding::Chop => x.trunc(),
