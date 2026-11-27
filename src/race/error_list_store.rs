@@ -9,6 +9,10 @@ pub const ERROR_LIST_LEN: usize = 0x2000;
 pub const KEPT_ENTRY_LEN: usize = 0x20;
 
 /// How many places the list keeps.
+#[cfg_attr(
+    not(debug_ui),
+    allow(dead_code, reason = "only the debug page lists the kept places")
+)]
 pub const KEPT_ENTRIES: usize = ERROR_LIST_LEN / KEPT_ENTRY_LEN;
 
 /// A place the developers' kstar mode keeps: an entry of the list, whose other bytes stay as the
