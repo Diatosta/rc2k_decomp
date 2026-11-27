@@ -146,8 +146,8 @@ const TURN_Z: Stores = [8, 2, 5, 6, 7, 0, 4, 1, 3];
 
 /// A turn's nine values: the 1.0, the four zeros, the two cosines, the sine and minus the sine.
 fn turn_values(angle: [u8; 10]) -> [X; 9] {
-    let t0 = from_f80(angle);
-    let (sine, cosine) = (t0.sin(), t0.cos());
+    let angle = from_f80(angle);
+    let (sine, cosine) = (angle.sin(), angle.cos());
     [
         ONE,
         X(0.0),

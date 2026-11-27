@@ -13,7 +13,7 @@
 //! sent).
 
 use crate::errors::{BadInput, Refused};
-use crate::math::x87_float::{ld, stf};
+use crate::math::x87_float::{dot3, ld, stf};
 use crate::sound::store::{SoundObject, SoundObjectCell};
 
 /// Every car's sounds for the turn: the players' each, of the computer's the two nearest
@@ -70,18 +70,8 @@ pub fn car_sounds_all(
 /// An x87-precision run in plain Rust over `X`, written as the expression it computes:
 /// `nearest_distance = (place[0] * place[0]) + ((place[1] * place[1]) + (place[2] * place[2]))`
 fn x87_1(si: &SoundObjectCell) -> f32 {
-    let t0 = ld(si.borrow().place[0]);
-    let t1 = ld(si.borrow().place[0]);
-    let t2 = t0 * t1;
-    let t3 = ld(si.borrow().place[1]);
-    let t4 = ld(si.borrow().place[1]);
-    let t5 = t3 * t4;
-    let t6 = ld(si.borrow().place[2]);
-    let t7 = ld(si.borrow().place[2]);
-    let t8 = t6 * t7;
-    let t9 = t5 + t8;
-    let t10 = t2 + t9;
-    stf(t10)
+    let place = si.borrow().place.map(ld);
+    stf(dot3(place, place))
 }
 
 #[cfg(test)]

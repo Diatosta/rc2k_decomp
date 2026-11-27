@@ -9,7 +9,7 @@ use crate::d3d::vertices_store::Vertex;
 use crate::errors::{BadInput, Refused};
 use crate::hud::block_store::HudBlock;
 use crate::hud::owner::Hud;
-use crate::math::x87_float::{ld, stf};
+use crate::math::x87_float::{X, ld, stf};
 
 pub use rc2k_core::hud::disc::ENTRIES;
 
@@ -45,6 +45,19 @@ impl Entry {
     }
 }
 
+impl Entry {
+    /// A texture coordinate stored: `(((ring * size) * scale) + place_offset + shift) / divisor`.
+    fn texture_coordinate(&self, ring: X, shift: f32) -> f32 {
+        let scaled = (ring * ld(self.size)) * ld(self.texture_scale);
+        stf(((scaled + ld(self.place_offset)) + ld(shift)) / ld(self.place_divisor))
+    }
+
+    /// A place stored: `(ring * size) + centre`.
+    fn ring_place(&self, ring: X, centre: f32) -> f32 {
+        stf((ring * ld(self.size)) + ld(centre))
+    }
+}
+
 fn place(h: &HudBlock, entry: u32, vertex: &mut Vertex) {
     let [u, v, x, y] = x87_1(&Entry::of(h, entry as usize));
     vertex.u = u;
@@ -75,45 +88,12 @@ pub fn disc_vertex(hud: &Hud, entry: u32, vertex: &mut Vertex) -> Result<(), Ref
 /// `[e + 4] = (-[b + k + 0x88C] * [b + 0x710]) + [b + 0x708]`
 /// The four as stored, in their order: `[e + 0x18]`, `[e + 0x1C]`, `[e + 0]`, `[e + 4]`.
 fn x87_1(h: &Entry) -> [f32; 4] {
-    let t0 = ld(h.texture_sine);
-    let t1 = ld(h.size);
-    let t2 = t0 * t1;
-    let t3 = ld(h.texture_scale);
-    let t4 = t2 * t3;
-    let t5 = ld(h.place_offset);
-    let t6 = t4 + t5;
-    let t7 = ld(h.texture_shift[0]);
-    let t8 = t6 + t7;
-    let t9 = ld(h.place_divisor);
-    let t10 = t8 / t9;
-    let t10 = stf(t10);
-    let t11 = ld(h.texture_cosine);
-    let t12 = -t11;
-    let t13 = ld(h.size);
-    let t14 = t12 * t13;
-    let t15 = ld(h.texture_scale);
-    let t16 = t14 * t15;
-    let t17 = ld(h.place_offset);
-    let t18 = t16 + t17;
-    let t19 = ld(h.texture_shift[1]);
-    let t20 = t18 + t19;
-    let t21 = ld(h.place_divisor);
-    let t22 = t20 / t21;
-    let t22 = stf(t22);
-    let t23 = ld(h.sine);
-    let t24 = ld(h.size);
-    let t25 = t23 * t24;
-    let t26 = ld(h.centre[0]);
-    let t27 = t25 + t26;
-    let t27 = stf(t27);
-    let t28 = ld(h.cosine);
-    let t29 = -t28;
-    let t30 = ld(h.size);
-    let t31 = t29 * t30;
-    let t32 = ld(h.centre[1]);
-    let t33 = t31 + t32;
-    let t33 = stf(t33);
-    [t10, t22, t27, t33]
+    [
+        h.texture_coordinate(ld(h.texture_sine), h.texture_shift[0]),
+        h.texture_coordinate(-ld(h.texture_cosine), h.texture_shift[1]),
+        h.ring_place(ld(h.sine), h.centre[0]),
+        h.ring_place(-ld(h.cosine), h.centre[1]),
+    ]
 }
 
 #[cfg(test)]

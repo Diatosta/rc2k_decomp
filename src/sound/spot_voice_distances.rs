@@ -8,7 +8,7 @@
 //! over 1 (compared as integers); `new` cleared. See `sound/spot_voices.rs`.
 
 use crate::math::x87_float::X;
-use crate::math::x87_float::{ld, stf};
+use crate::math::x87_float::{dot3, ld, stf};
 use crate::sound::spot_voices::VOICE_COUNT;
 
 /// The distance, as the float's bits compared as whole numbers: over 1.0 (a negative or a
@@ -55,25 +55,13 @@ pub(super) fn spot_voice_distances(sound: &crate::sound::owner::Sound) {
 /// An x87-precision run in plain Rust over `X`: the new distance and its change a
 /// second:
 /// `distance = sqrt(((x * x) + ((y * y) + (z * z))))`
-/// `change = (distance - old_distance) * turns_a_second`
+/// `change = (old_distance - distance) * turns_a_second`
 fn distance_and_change(place: [f32; 3], old_distance: f32, turns_a_second: f32) -> (f32, f32) {
-    let t0 = ld(old_distance);
-    let t1 = ld(place[0]);
-    let t2 = ld(place[0]);
-    let t3 = t1 * t2;
-    let t4 = ld(place[1]);
-    let t5 = ld(place[1]);
-    let t6 = t4 * t5;
-    let t7 = ld(place[2]);
-    let t8 = ld(place[2]);
-    let t9 = t7 * t8;
-    let t10 = t6 + t9;
-    let t11 = t3 + t10;
-    let t12 = t11.sqrt();
-    let t13 = t0 - t12;
-    let t14 = ld(turns_a_second);
-    let t15 = t13 * t14;
-    (stf(t12), stf(t15))
+    let old_distance = ld(old_distance);
+    let place = place.map(ld);
+    let distance = dot3(place, place).sqrt();
+    let change = (old_distance - distance) * ld(turns_a_second);
+    (stf(distance), stf(change))
 }
 
 /// An x87-precision run in plain Rust over `X`: the pitch factor eased toward the
@@ -85,26 +73,14 @@ fn eased_pitch_factor(
     ck: &crate::sound::store::RaceClock,
     sf: &crate::sound::store::SurfaceSounds,
 ) -> f32 {
-    let t0 = ld(change);
-    let t1 = ld(ck.sound_speed);
-    let t2 = t0 + t1;
-    let t3 = ld(ck.over_sound_speed);
-    let t4 = t2 * t3;
-    let t5 = ld(factor);
-    let t6 = t4 - t5;
-    let t7 = ld(sf.constants.pitch_blend);
-    let t8 = t6 * t7;
-    let t9 = ld(factor);
-    let t10 = t8 + t9;
-    stf(t10)
+    let target = (ld(change) + ld(ck.sound_speed)) * ld(ck.over_sound_speed);
+    let blended = (target - ld(factor)) * ld(sf.constants.pitch_blend);
+    stf(blended + ld(factor))
 }
 
 /// An x87-precision run in plain Rust over `X`: `1 / distance`.
 fn inverse(distance: f32) -> f32 {
-    let t0 = X(1.0);
-    let t1 = ld(distance);
-    let t2 = t0 / t1;
-    stf(t2)
+    stf(X(1.0) / ld(distance))
 }
 
 #[cfg(test)]

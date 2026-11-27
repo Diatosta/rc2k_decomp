@@ -71,8 +71,7 @@ pub fn surface_sound(
 /// An x87-precision run in plain Rust over `X`: the request's volume is the sound set's
 /// `volume`.
 fn x87_1(sf: &crate::sound::store::SurfaceSounds, volume: &mut u32) {
-    let t0 = ld(sf.work.borrow().volume);
-    *volume = st(t0);
+    *volume = st(ld(sf.work.borrow().volume));
 }
 
 #[cfg(test)]

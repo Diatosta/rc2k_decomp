@@ -33,39 +33,19 @@ fn rotate(p: impl Base, m: impl Base, o: impl Base) {
 
 /// The point's three rows' sums of products plus the place, each with the x87's order, at
 /// the rounding `r`.
-pub(crate) fn turned<R: Rounds>(r: R, m: impl Base, [t2, t1, t0]: [R::Reg; 3]) -> [R::Reg; 3] {
-    let fld = |m, off| fld_with(r, m, off);
-    let t3 = fld(m, 0x0);
-    let t4 = t3 * t2;
-    let t5 = fld(m, 0x10);
-    let t6 = t5 * t1;
-    let t7 = fld(m, 0x20);
-    let t8 = t7 * t0;
-    let t9 = t6 + t8;
-    let t10 = t4 + t9;
-    let t11 = fld(m, 0x30);
-    let t12 = t10 + t11;
-    let t13 = fld(m, 0x4);
-    let t14 = t13 * t2;
-    let t15 = fld(m, 0x14);
-    let t16 = t15 * t1;
-    let t17 = fld(m, 0x24);
-    let t18 = t17 * t0;
-    let t19 = t16 + t18;
-    let t20 = t14 + t19;
-    let t21 = fld(m, 0x34);
-    let t22 = t20 + t21;
-    let t23 = fld(m, 0x8);
-    let t24 = t2 * t23;
-    let t25 = fld(m, 0x18);
-    let t26 = t1 * t25;
-    let t27 = fld(m, 0x28);
-    let t28 = t0 * t27;
-    let t29 = t28 + t26;
-    let t30 = t24 + t29;
-    let t31 = fld(m, 0x38);
-    let t32 = t30 + t31;
-    [t12, t22, t32]
+pub(crate) fn turned<R: Rounds>(r: R, m: impl Base, point: [R::Reg; 3]) -> [R::Reg; 3] {
+    [0x0, 0x4, 0x8].map(|column| turned_row(r, m, column, point))
+}
+
+/// One result value: the matrix column `column` (bytes) times the point, plus the place.
+/// Products and sums are commutative, so the third column's swapped operands give the same bits.
+fn turned_row<R: Rounds>(r: R, m: impl Base, column: usize, [x, y, z]: [R::Reg; 3]) -> R::Reg {
+    let fld = |row: usize| fld_with(r, m, column + row);
+    let first = fld(0x0) * x;
+    let second = fld(0x10) * y;
+    let third = fld(0x20) * z;
+    let place = fld(0x30);
+    (first + (second + third)) + place
 }
 
 #[cfg(test)]
