@@ -519,6 +519,7 @@ pub fn rounds_to_nearest() -> bool {
 }
 
 /// This thread's rounding (the emulated control word's bits 10 .. 11).
+#[inline]
 pub fn rounding() -> Rounding {
     if DIRECTED_THREADS.load(std::sync::atomic::Ordering::Relaxed) == 0 {
         return Rounding::Nearest;

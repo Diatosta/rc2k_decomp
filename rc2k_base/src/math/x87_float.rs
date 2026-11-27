@@ -26,13 +26,44 @@ pub struct X(pub f64);
 /// `fld1`.
 pub const ONE: X = X(1.0);
 
-/// The result `r`, rounded to nearest, moved one step where the rounding asks for the
+/// The result `r`, rounded to nearest, moved one step where the rounding `mode` asks for the
 /// neighbour: `error` has the sign of (exact result - `r`).
-fn directed(r: f64, error: f64) -> X {
-    if !r.is_finite() || error == 0.0 || error.is_nan() {
+///
+/// An exact result (error 0, which is nearly always the case for the sum of two floats) is
+/// answered first. Whether the neighbour is wanted for the others depends on the data, so the
+/// usual case (`r` a nonzero finite number) is worked out without a branch on it: the step is
+/// added to `r`'s bits.
+#[inline]
+fn directed(mode: Rounding, r: f64, error: f64) -> X {
+    if error == 0.0 {
         return X(r);
     }
-    X(match rounding() {
+    if r == 0.0 || !r.is_finite() {
+        return directed_edge(mode, r, error);
+    }
+    // an error of NaN is neither below nor above 0: no step
+    let (below, above) = (error < 0.0, error > 0.0);
+    let (positive, negative) = (r > 0.0, r < 0.0);
+    let (step_down, step_up) = match mode {
+        Rounding::Nearest => (false, false),
+        Rounding::Down => (below, false),
+        Rounding::Up => (false, above),
+        Rounding::Chop => (positive & below, negative & above),
+    };
+    // a step up adds 1 to the bits of a positive number and takes 1 off a negative one's
+    let toward_up = i64::from(step_up) - i64::from(step_down);
+    let bits_per_step = 1 - 2 * i64::from(negative);
+    X(f64::from_bits(
+        r.to_bits().wrapping_add_signed(toward_up * bits_per_step),
+    ))
+}
+
+/// `directed` for a zero, an infinity or a NaN `r`.
+fn directed_edge(mode: Rounding, r: f64, error: f64) -> X {
+    if !r.is_finite() {
+        return X(r);
+    }
+    X(match mode {
         Rounding::Nearest => r,
         Rounding::Chop if r > 0.0 && error < 0.0 => r.next_down(),
         Rounding::Chop if r < 0.0 && error > 0.0 => r.next_up(),
@@ -42,33 +73,47 @@ fn directed(r: f64, error: f64) -> X {
     })
 }
 
-/// A sum under a directed rounding (`r` is the sum rounded to nearest).
-#[cold]
-fn add_directed(a: f64, b: f64, r: f64) -> X {
+/// The number of significant bits of `x`: its significand without the trailing zeros (an
+/// infinity, a NaN or a subnormal gets at most the count its bits would give as a normal one,
+/// a zero none).
+#[inline]
+fn significant_bits(x: f64) -> u32 {
+    if x == 0.0 {
+        return 0;
+    }
+    let fraction = x.to_bits() & ((1 << 52) - 1);
+    53 - fraction.trailing_zeros().min(52)
+}
+
+/// A sum under the directed rounding `mode` (`r` is the sum rounded to nearest).
+#[inline]
+fn add_directed(mode: Rounding, a: f64, b: f64, r: f64) -> X {
     if r == 0.0 && a.is_sign_negative() != b.is_sign_negative() {
         // a sum of opposites is +0, but -0 when rounding down
-        return X(if rounding() == Rounding::Down {
-            -0.0
-        } else {
-            0.0
-        });
+        return X(if mode == Rounding::Down { -0.0 } else { 0.0 });
     }
     let bb = r - a;
-    directed(r, (a - (r - bb)) + (b - bb))
+    directed(mode, r, (a - (r - bb)) + (b - bb))
 }
 
-/// A product under a directed rounding.
-#[cold]
-fn mul_directed(a: f64, b: f64, r: f64) -> X {
-    directed(r, a.mul_add(b, -r))
+/// A product under the directed rounding `mode`.
+#[inline]
+fn mul_directed(mode: Rounding, a: f64, b: f64, r: f64) -> X {
+    // Two operands whose significant bits fit together in a double's make an exact product (unless
+    // it is subnormal): nearly all products of floats, and the cost of the fused multiply-add
+    // that finds the error is then not paid.
+    if r.abs() >= f64::MIN_POSITIVE && significant_bits(a) + significant_bits(b) <= 53 {
+        return X(r);
+    }
+    directed(mode, r, a.mul_add(b, -r))
 }
 
-/// A quotient under a directed rounding.
-#[cold]
-fn div_directed(a: f64, b: f64, r: f64) -> X {
+/// A quotient under the directed rounding `mode`.
+#[inline]
+fn div_directed(mode: Rounding, a: f64, b: f64, r: f64) -> X {
     // the remainder of the division has the sign of the error times the divisor's
     let rem = (-r).mul_add(b, a);
-    directed(r, if b < 0.0 { -rem } else { rem })
+    directed(mode, r, rem * if b < 0.0 { -1.0 } else { 1.0 })
 }
 
 impl Add for X {
@@ -76,10 +121,10 @@ impl Add for X {
     #[inline]
     fn add(self, o: X) -> X {
         let r = self.0 + o.0;
-        if rounds_to_nearest() {
-            return X(r);
+        match rounding() {
+            Rounding::Nearest => X(r),
+            mode => add_directed(mode, self.0, o.0, r),
         }
-        add_directed(self.0, o.0, r)
     }
 }
 impl Sub for X {
@@ -94,10 +139,10 @@ impl Mul for X {
     #[inline]
     fn mul(self, o: X) -> X {
         let r = self.0 * o.0;
-        if rounds_to_nearest() {
-            return X(r);
+        match rounding() {
+            Rounding::Nearest => X(r),
+            mode => mul_directed(mode, self.0, o.0, r),
         }
-        mul_directed(self.0, o.0, r)
     }
 }
 impl Div for X {
@@ -105,10 +150,10 @@ impl Div for X {
     #[inline]
     fn div(self, o: X) -> X {
         let r = self.0 / o.0;
-        if rounds_to_nearest() {
-            return X(r);
+        match rounding() {
+            Rounding::Nearest => X(r),
+            mode => div_directed(mode, self.0, o.0, r),
         }
-        div_directed(self.0, o.0, r)
     }
 }
 impl AddAssign for X {
@@ -187,10 +232,10 @@ impl X {
     /// `fsqrt`.
     pub fn sqrt(self) -> X {
         let r = self.0.sqrt();
-        if rounding() == Rounding::Nearest {
-            return X(r);
+        match rounding() {
+            Rounding::Nearest => X(r),
+            mode => directed(mode, r, (-r).mul_add(r, self.0)),
         }
-        directed(r, (-r).mul_add(r, self.0))
     }
 
     /// The length of the two parts `self` and `other`: the root of the sum of their squares,
@@ -392,15 +437,47 @@ pub fn to_int(x: X) -> i32 {
 }
 
 /// `fstp dword`: the value rounded to a float as the control word says, as its bits.
+#[inline]
 pub fn st(x: X) -> u32 {
-    let x = x.0;
-    let n = x as f32;
-    let mode = rounding();
-    if mode == Rounding::Nearest || x.is_nan() {
+    let n = x.0 as f32;
+    match rounding() {
+        Rounding::Nearest => n.to_bits(),
+        mode => st_directed(mode, x.0, n),
+    }
+}
+
+/// `st` under the directed rounding `mode`: `n` is `x` rounded to a float to nearest. As in
+/// `directed`, the usual case (`n` a nonzero finite float) is worked out without a branch on the
+/// data.
+fn st_directed(mode: Rounding, x: f64, n: f32) -> u32 {
+    // `n` is `x` rounded to nearest: above `x` when the difference is positive
+    let off = f64::from(n) - x;
+    if off == 0.0 {
         return n.to_bits();
     }
+    if n == 0.0 || !n.is_finite() {
+        return st_edge(mode, x, n);
+    }
+    let (above, below) = (off > 0.0, off < 0.0);
+    let (positive, negative) = (n > 0.0, n < 0.0);
+    // (a NaN `x` makes `off` NaN: no step)
+    let (step_down, step_up) = match mode {
+        Rounding::Nearest => (false, false),
+        Rounding::Down => (above, false),
+        Rounding::Up => (false, below),
+        // a larger magnitude steps toward zero
+        Rounding::Chop => (positive & above, negative & below),
+    };
+    let toward_up = i32::from(step_up) - i32::from(step_down);
+    let bits_per_step = 1 - 2 * i32::from(negative);
+    n.to_bits().wrapping_add_signed(toward_up * bits_per_step)
+}
+
+/// `st_directed` for a zero, an infinity or a NaN `n`.
+fn st_edge(mode: Rounding, x: f64, n: f32) -> u32 {
     let back = f64::from(n);
-    if back == x {
+    // a NaN or an exact value stays as it is
+    if x.is_nan() || back == x {
         return n.to_bits();
     }
     let r = match mode {
