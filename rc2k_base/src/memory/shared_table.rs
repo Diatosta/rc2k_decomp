@@ -131,6 +131,26 @@ impl SharedTable {
         Ok(self.read(at, &mut to)?.map(|()| to))
     }
 
+    /// The `N` dwords (little-endian) from byte `at`; `None` past the end. The values `array`
+    /// gives, loaded a word at a time when `at` is a dword's start (the common case), with no
+    /// round trip through bytes.
+    #[inline(always)]
+    pub fn dwords<const N: usize>(&self, at: usize) -> Result<Option<[u32; N]>, BadInput> {
+        let Some(words) = self.holding(at, 4 * N)? else {
+            return Ok(None);
+        };
+        if at.is_multiple_of(4) {
+            let first = at / 4;
+            let held = &words[first..first + N];
+            return Ok(Some(std::array::from_fn(|k| {
+                held[k].load(Ordering::Relaxed)
+            })));
+        }
+        let mut raw = [[0u8; 4]; N];
+        self.read(at, raw.as_flattened_mut())?;
+        Ok(Some(raw.map(u32::from_le_bytes)))
+    }
+
     /// `len` bytes from byte `at`; `None` past the end.
     pub fn bytes(&self, at: usize, len: usize) -> Result<Option<Vec<u8>>, BadInput> {
         let mut to = vec![0; len];
@@ -214,6 +234,12 @@ mod tests {
             s.spawn(|| TABLE.write(3, &[7]).unwrap());
         });
         assert_eq!(TABLE.all(), Ok(vec![1, 9, 3, 7]));
+        TABLE.set(&[1, 2, 3, 4, 5, 6, 7, 8]).unwrap();
+        assert_eq!(TABLE.dwords::<2>(0), Ok(Some([0x0403_0201, 0x0807_0605])));
+        assert_eq!(TABLE.dwords::<1>(4), Ok(Some([0x0807_0605])));
+        assert_eq!(TABLE.dwords::<1>(1), Ok(Some([0x0504_0302])));
+        assert_eq!(TABLE.dwords::<2>(1), Ok(None));
+        assert_eq!(TABLE.dwords::<0>(8), Ok(Some([])));
         TABLE.set(&[5]).unwrap();
         assert!(TABLE.set(&[0; 9]).is_err());
         assert_eq!(TABLE.all(), Ok(vec![5]));
