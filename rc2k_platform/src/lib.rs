@@ -60,22 +60,33 @@ pub fn beside_log(name: &str) -> std::path::PathBuf {
 /// Opens Android's share sheet with the program's log (the advanced page's share row). Other
 /// systems have no such row; the call only logs there.
 pub fn share_log() {
+    let shared = match crate::program_log::LOG_PATH.get() {
+        Some(path) => share_file(path),
+        None => Err("the log has no file".to_string()),
+    };
+    match shared {
+        Ok(()) => log("platform: share log: the share sheet is open"),
+        Err(why) => log(&format!("platform: share log: {why}")),
+    }
+}
+
+/// Opens Android's share sheet with the text file at `path` (the log, or the first-run page's
+/// record); the reason when it is not opened. Other systems have no share sheet.
+pub fn share_file(path: &std::path::Path) -> Result<(), String> {
     #[cfg(target_os = "android")]
     {
-        let Some(path) = crate::program_log::LOG_PATH.get() else {
-            log("platform: share log: the log has no file");
-            return;
-        };
-        let Some(text) = path.to_str() else {
-            log("platform: share log: the log's path is not usable");
-            return;
-        };
+        let text = path
+            .to_str()
+            .ok_or_else(|| format!("{}: the path is not usable", path.display()))?;
         match crate::ffi::android_java::call_with_path(c"org.rc2k.rally.Share", c"log", text) {
-            Some(true) => log("platform: share log: the share sheet is open"),
-            Some(false) => log("platform: share log: Android refused the share"),
-            None => log("platform: share log: the Java side could not be called"),
+            Some(true) => Ok(()),
+            Some(false) => Err("Android refused the share".to_string()),
+            None => Err("the Java side could not be called".to_string()),
         }
     }
     #[cfg(not(target_os = "android"))]
-    log("platform: share log: only on Android");
+    Err(format!(
+        "{}: only Android has a share sheet",
+        path.display()
+    ))
 }

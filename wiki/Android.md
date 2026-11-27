@@ -53,7 +53,10 @@ picker. Then:
 
 The zip on the device's own storage is not used again and can be deleted. The next start goes
 straight into the game. (Folders cannot be picked on Android, and the page says so.) If it
-fails, the second way is the one to fall back on.
+fails, the page says why in full. Its "Share the log" button sends what it did through
+Android's share sheet (as `files/game/first-run.log`, a copy going to Downloads): the zip
+picked, the reason, and for a zip with no game data the names at its top and just inside
+them, which show how it is laid out. The second way is the one to fall back on.
 
 #### The zip
 

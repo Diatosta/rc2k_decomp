@@ -7,6 +7,82 @@
 
 use rc2k_core::files::game_data::{self, Kind};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+
+/// What the first run did, line by line, for the page's share button: the program's log is
+/// not begun yet.
+static NOTES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// A line of what the first run did: on the standard error, and kept for sharing.
+fn note(line: &str) {
+    eprintln!("rc2k: {line}");
+    NOTES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(line.to_string());
+}
+
+/// The most names of a folder the record of a refused pick lists, per level.
+const LISTED_NAMES: usize = 20;
+
+/// The names in `folder` and in the folders just inside it, for the record of a pick with no
+/// game data: they show how what was picked is laid out.
+fn note_contents(folder: &Path) {
+    let names = |at: &Path| -> Vec<PathBuf> {
+        match std::fs::read_dir(at) {
+            Ok(list) => {
+                let mut list: Vec<PathBuf> = list.flatten().map(|e| e.path()).collect();
+                list.sort();
+                list
+            }
+            Err(e) => {
+                note(&format!("{} cannot be listed: {e}", at.display()));
+                Vec::new()
+            }
+        }
+    };
+    let top = names(folder);
+    note(&format!("{} holds {} names", folder.display(), top.len()));
+    for path in top.iter().take(LISTED_NAMES) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        if path.is_dir() {
+            let inside = names(path);
+            let shown: Vec<String> = inside
+                .iter()
+                .take(LISTED_NAMES)
+                .map(|p| {
+                    p.file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned()
+                })
+                .collect();
+            note(&format!(
+                "  {name}/: {} ({} names)",
+                shown.join(", "),
+                inside.len()
+            ));
+        } else {
+            note(&format!("  {name}"));
+        }
+    }
+}
+
+/// The first run's record as a file beside the game's folder, given to the share sheet; the
+/// reason when it is not.
+#[cfg(not(target_os = "ios"))]
+fn share_notes() -> Result<(), String> {
+    let path = staging_folder().join("first-run.log");
+    let mut text = format!("rc2k {}: the first run\n", env!("CARGO_PKG_VERSION"));
+    for line in NOTES.lock().unwrap_or_else(PoisonError::into_inner).iter() {
+        text.push_str(line);
+        text.push('\n');
+    }
+    std::fs::create_dir_all(staging_folder())
+        .and_then(|()| std::fs::write(&path, text))
+        .map_err(|e| format!("{}: the record cannot be written: {e}", path.display()))?;
+    crate::platform::share_file(&path)
+}
 
 /// Whether `rel` (with `/`) exists under `base`, each name found without regard to case.
 fn exists(base: &Path, rel: &str) -> bool {
@@ -161,18 +237,26 @@ fn game_folder(picked: &Path, report: Report) -> Result<(PathBuf, Kind), String>
         inside.sort();
         candidates.extend(inside);
     }
-    candidates
-        .into_iter()
-        .find_map(|c| match kind_of(&c) {
-            Kind::Nothing => None,
-            kind => Some((c, kind)),
-        })
-        .ok_or_else(|| {
-            format!(
-                "{}: no game data here (files/d/gfx/jade.bun is not in it, nor in a folder just inside it)",
-                picked.display()
-            )
-        })
+    for c in &candidates {
+        let kind = kind_of(c);
+        if kind != Kind::Nothing {
+            return Ok((c.clone(), kind));
+        }
+    }
+    note_contents(&folder);
+    // Why each folder looked in is not the game's.
+    for c in &candidates {
+        let reach = match game_data::marker_reach(|rel| exists(c, rel)) {
+            Some(part) => format!("has {part}, not the rest of {}", game_data::MARKER),
+            None => "has no files folder".to_string(),
+        };
+        note(&format!("{}: {reach}", c.display()));
+    }
+    Err(format!(
+        "{}: no game data here ({} is not in it, nor in a folder just inside it)",
+        picked.display(),
+        game_data::MARKER
+    ))
 }
 
 /// Android plays the download / CD layout where it is, without the installer: the folders the
@@ -209,10 +293,10 @@ fn local_copy(picked: &str, report: Report) -> Result<String, String> {
                 total,
             });
         })?;
-        eprintln!(
-            "rc2k: the picked file ({size} bytes) is copied to {}",
+        note(&format!(
+            "the picked file ({size} bytes) is copied to {}",
             to.display()
-        );
+        ));
         return Ok(to.to_string_lossy().into_owned());
     }
     Ok(picked.to_string())
@@ -249,7 +333,7 @@ pub(super) fn find_game_data(given: Option<&str>) {
         match enter(&folder) {
             Ok(()) => return,
             Err(why) => {
-                eprintln!("rc2k: {why}");
+                note(&why);
                 message = why;
             }
         }
@@ -265,9 +349,12 @@ pub(super) fn find_game_data(given: Option<&str>) {
         let picked = match wish.take() {
             Some(p) => p,
             None => match page(&message) {
-                Some(p) => p,
+                Some(p) => {
+                    note(&format!("picked: {p}"));
+                    p
+                }
                 None => {
-                    eprintln!("rc2k: no game data in this folder, and none was picked.");
+                    note("no game data in this folder, and none was picked.");
                     std::process::exit(1);
                 }
             },
@@ -277,13 +364,13 @@ pub(super) fn find_game_data(given: Option<&str>) {
             game_folder(Path::new(&picked), report)
         })
         .and_then(|(folder, kind)| {
-            eprintln!("rc2k: the game's data ({kind:?}) is picked");
+            note(&format!("the game's data ({kind:?}) is picked"));
             enter(&folder)
         });
         match entered {
             Ok(()) => return,
             Err(why) => {
-                eprintln!("rc2k: {why}");
+                note(&why);
                 if given.is_some() {
                     std::process::exit(1);
                 }
@@ -299,7 +386,7 @@ fn enter(folder: &Path) -> Result<(), String> {
     if folder != Path::new(".") {
         std::env::set_current_dir(folder)
             .map_err(|e| format!("{} cannot be entered: {e}", folder.display()))?;
-        eprintln!("rc2k: the game's data is in {}", folder.display());
+        note(&format!("the game's data is in {}", folder.display()));
     }
     make_player_folders()
 }
@@ -480,6 +567,8 @@ fn page(message: &str) -> Option<String> {
     // The buttons in the page's units.
     let folder = [40.0, 150.0, 190.0, 30.0];
     let zip = [250.0, 150.0, 190.0, 30.0];
+    // Beside the quit line, where there is a share sheet.
+    let share = [250.0, 242.0, 190.0, 22.0];
     let inside = |(x, y): (f32, f32), r: [f32; 4]| {
         let (x, y) = (x / scale, y / scale);
         x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3]
@@ -504,6 +593,12 @@ fn page(message: &str) -> Option<String> {
                     }
                 } else if inside(at, zip) {
                     sdl::show_open_dialog(window, false);
+                } else if crate::platform::caps::SHARE_SHEET
+                    && inside(at, share)
+                    && let Err(why) = share_notes()
+                {
+                    note(&why);
+                    shown = why;
                 }
             }
         }
@@ -536,6 +631,10 @@ fn page(message: &str) -> Option<String> {
         for (rect, label) in [(folder, "Pick a folder"), (zip, "Pick a zip file")] {
             renderer.fill([60, 80, 140], rect);
             renderer.text(white, rect[0] + 12.0, rect[1] + 11.0, label);
+        }
+        if crate::platform::caps::SHARE_SHEET {
+            renderer.fill([60, 80, 140], share);
+            renderer.text(white, share[0] + 12.0, share[1] + 7.0, "Share the log");
         }
         // The message in full, wrapped to the page's width (the debug font's letters are
         // `LETTER` units wide), above the quit line.
