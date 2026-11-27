@@ -127,6 +127,10 @@ pub struct Display {
     /// for the whole screen).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hud_box: Option<String>,
+    /// How far the world is drawn: `"far"` or `"farthest"` (only in the new file; left out for
+    /// the original's reach).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draw_distance: Option<String>,
     /// How many parts of a frame may be drawn at once (1 = one after another); only in the new
     /// file, left out for as many as the machine has cores.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -209,6 +213,7 @@ impl Default for Display {
             custom_height: None,
             window_mode: None,
             hud_box: None,
+            draw_distance: None,
             renderer: None,
             pointer: None,
             draw_threads: None,

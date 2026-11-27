@@ -15,6 +15,7 @@ the switches of the command line are on [Running and options](Running-and-option
 
 - **Wide screens and any resolution**, 32:9 included, a window you can resize freely, with full
   screen and borderless modes (Alt+Enter): [Graphics and the screen](#graphics-and-the-screen).
+- **A draw distance row** on the graphics page: the world drawn farther to the sides of a wide view with the fog unchanged: [Graphics and the screen](#graphics-and-the-screen).
 - **The GPU renderer and a 3D resolution up to 200 %**: [Graphics and the screen](#graphics-and-the-screen).
 - **Frame rates above 100** (smooth frames), a frame limit: [Frame rate](#frame-rate).
 - **Full play with a pad**, with the controller's own button pictures, profiles per controller,
@@ -109,7 +110,17 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
   their stage-bar colours (not the computer's), placed for its own player's car; three
   and four players' HUDs are the one-player HUD in each part, laid out by the part's own shape and kept inside the box. The messages of the race (the question to retire, "get ready" and the others) show in every part, centred on it, for two players side by side on a wide screen as for three and four. The course is not cut at the sides
   by the 4:3 view's cone, nor are the cars' bodies (a car toward a side of a wide view is drawn
-  whole, not as its lamps and shadow alone). The loading screen, the roadside tyre change and the replay viewer keep
+  whole, not as its lamps and shadow alone), and a big wall whose first corner lies outside the
+  cone is kept when another corner reaches into it (checked on a 32:9 view against a build that
+  draws everything: nothing left out).
+- **Draw distance** (the graphics page's last row, "original" at first). The original draws a square of
+  twice the stage's reach cells around the view, the reach being where its fog ends. On a wide
+  screen the view's sides run out of that square before the fog hides the end, so the course
+  can end in plain sight. "Far" draws one and a half times the reach (up to 16 cells each way),
+  "farthest" two and a half times (up to 32 cells each way); the fog's start, end and colour
+  are as they were, the depth the world is cut at is as it was, and the frame takes longer as
+  more is drawn. "Original" draws as the original did. The choice changes only what is drawn:
+  the simulation and the sounds are the same. The loading screen, the roadside tyre change and the replay viewer keep
   their 4:3 shape in the middle: the loading picture has the menus' blurred wash beside it, the
   tyre change's dark backdrop and the replay viewer's bars span the whole width.
 - **A window you can resize.** In window mode the window can be dragged to any size (320 x 240 at

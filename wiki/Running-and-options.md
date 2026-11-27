@@ -390,6 +390,7 @@ The rest are diagnostics for people working on the code. They change nothing unl
 | `RC2K_CAR_PART` | `0` turns off drawing the player's car as a separate piece of its view. |
 | `RC2K_FACE_RUNS` | `0` draws the course's sorted faces on the view's thread alone; a number cuts every such list into that many runs (with `RC2K_DRAW_SERIAL` any number, one after another). Unset: runs as the idle drawing threads allow. |
 | `RC2K_DRAW_SERIAL` | Draws the threaded parts one after another on the game's thread, to tell threading problems from merging problems. |
+| `RC2K_VIEW_CUTS` | A developer switch: a comma list of the view's cuts to turn off, `cells`, `hidden`, `corners` (what is left out by where the view looks; `sight` is the three) and `distance` (the far cells' limit; `all` is the four), to draw frames with and without them and compare. The picture's lighting changes with what is drawn, so compare by day. Unset, the game cuts as always. |
 | `RC2K_MIRROR_ALWAYS` | Draws the rear-view mirror in every view, replays included, whatever the options say. |
 | `RC2K_2D_QUADS` | `0`: the menus' 2D is uploaded as pixels instead of being drawn by the GPU as rectangles. |
 | `RC2K_FAST_PATH` | Handheld: `0` draws every batch with the alpha test and the blend as the game set them, also where they change no pixel. |

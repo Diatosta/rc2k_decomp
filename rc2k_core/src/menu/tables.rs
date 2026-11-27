@@ -84,7 +84,7 @@ mod tests {
     #[test]
     fn counts() {
         assert_eq!(MENUS.len(), 99);
-        assert_eq!(MENUS.iter().map(|m| m.items.len()).sum::<usize>(), 604);
+        assert_eq!(MENUS.iter().map(|m| m.items.len()).sum::<usize>(), 605);
         assert_eq!(MENUS.iter().filter(|m| !m.referenced).count(), 8);
         assert_eq!(LISTS.len(), 304);
         assert_eq!(LISTS.iter().filter(|l| !l.referenced).count(), 10);
@@ -108,7 +108,7 @@ mod tests {
         );
     }
 
-    const FROZEN_MENUS: u64 = 0xa11c_45aa_2c03_c963;
+    const FROZEN_MENUS: u64 = 0x1cbb_47e3_973e_0965;
     const FROZEN_LISTS: u64 = 0xa9db_5fd8_cdce_a49a;
 
     /// The options menu: its items from advanced to back follow in both directions.

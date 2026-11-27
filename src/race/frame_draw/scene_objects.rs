@@ -218,13 +218,13 @@ pub fn draw_view_tint(
 /// `race::add_car_depth_entry`: the place (the car's `position`, into `place` ..) of the block of
 /// car `car` through `view_matrix` (rounded into `turned_place` ..; x and
 /// y back as floats, z the key: plus 0x2000000, shifted right 10), a depth entry of the key with
-/// the car's `number` plus 0x2000000. Refuses (before anything) a depth entry past the 0x1000.
+/// the car's `number` plus 0x2000000. Refuses (before anything) a depth entry past the table.
 pub fn add_car_depth_entry(ctx: &DrawCtx, car: usize, number: u32) -> Result<(), Refused> {
     let DrawCtx { view, .. } = *ctx;
     use crate::math::x87::from_int;
     let n: u32 = view.lists.depth_entry_count.get();
-    if n >= SORT_MAX {
-        return Err(BadInput("a depth entry past the 0x1000").into());
+    if n >= sort_max() {
+        return Err(BadInput("a depth entry past the table").into());
     }
     let place = crate::memory::session::read_bits(&ctx.reads.frame_cars.car(car)?.position);
     for (k, &p) in place.iter().enumerate() {
@@ -363,7 +363,7 @@ pub(super) fn light_pair(
 /// anything) a flare list or depth list without room for the 24 flares a car can give.
 pub fn car_light_flares(ctx: &DrawCtx, car: usize) -> Result<(), Refused> {
     let DrawCtx { race, view, .. } = *ctx;
-    if view.lists.depth_entry_count.get() > SORT_MAX - 24 {
+    if view.lists.depth_entry_count.get() > sort_max() - 24 {
         return Err(BadInput("the depth list has no room for a car's flares").into());
     }
     if ctx.reads.switches.mask_kind() == 8 {
@@ -438,11 +438,11 @@ pub fn car_lights(ctx: &DrawCtx) -> Result<(), Refused> {
     // The null block's refusal comes between the two checks.
     use rc2k_core::race::lights::{check_car_lights, lights_on};
     let cars: u32 = ctx.reads.view.race_cars();
-    check_car_lights(cars, 0, SORT_MAX)?;
+    check_car_lights(cars, 0, sort_max())?;
     if (0..cars).any(|n| !ctx.reads.work.has_car_block(n as usize)) {
         return Err(BadInput("a null car block").into());
     }
-    check_car_lights(cars, ctx.view.lists.depth_entry_count.get(), SORT_MAX)?;
+    check_car_lights(cars, ctx.view.lists.depth_entry_count.get(), sort_max())?;
     for n in 0..cars {
         let b = ctx.reads.work.block_number(n as usize)?;
         // Both only with the lights on:

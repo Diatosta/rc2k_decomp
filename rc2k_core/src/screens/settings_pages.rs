@@ -47,9 +47,9 @@ pub fn graphics_item(a: u32, b: u32) -> bool {
     a.wrapping_add(b) == 2
 }
 
-/// The graphics page's first row (y 0xDC moved up three rows for the rows below the
-/// last row, so none lies over the page's buttons).
-const GRAPHICS_TOP: i32 = 0xDC - 3 * 0x1B;
+/// The graphics page's first row (y 0xDC moved up four rows so that the rows, the last of them
+/// the draw distance, end above the page's buttons).
+const GRAPHICS_TOP: i32 = 0xDC - 4 * 0x1B;
 
 /// The graphics page: eight names at rows 0, 2 .. 8 (y 0xDC every 0x1B); after the first,
 /// the screen mode "w x h x depth" in the text buffer at (0x1D1, 0xF7).
@@ -106,6 +106,14 @@ pub fn graphics_display<S: Screen<Font = Font, Work = Work>>(
 ) -> Result<Drawn, S::Error> {
     s.line(Font::Value, hud_box, 0x1D1, GRAPHICS_TOP + 0x1B * 12)?;
     s.line(Font::Value, window, 0x1D1, GRAPHICS_TOP + 0x1B * 13)
+}
+
+/// The graphics page's draw distance: `text` (no NUL) in the names' column on row 14.
+pub fn graphics_draw_distance<S: Screen<Font = Font, Work = Work>>(
+    s: &mut S,
+    text: &[u8],
+) -> Result<Drawn, S::Error> {
+    s.line(Font::Value, text, 0x1D1, GRAPHICS_TOP + 0x1B * 14)
 }
 
 /// The advanced page's values: `texts[n]` (no NUL) in the names' column on row `n`.
@@ -297,8 +305,8 @@ mod tests {
         assert_eq!(s.0[3], "Value s4 0x1d1 0x15c");
         let mut s = Record::default();
         graphics(&mut s, [1, 2, 3, 4, 5, 6, 7, 8], b"640 x 480 (4:3)").unwrap();
-        assert_eq!(s.0[1], "Value \"640 x 480 (4:3)\\0\" 0x1d1 0xa6");
-        assert_eq!(s.0[2], "Value s2 0x1d1 0xc1");
+        assert_eq!(s.0[1], "Value \"640 x 480 (4:3)\\0\" 0x1d1 0x8b");
+        assert_eq!(s.0[2], "Value s2 0x1d1 0xa6");
         let mut s = Record::default();
         volume(&mut s, 0x56D, [0x40, 0, 0x20, 0, 0, 0, 0, 1, 0x10]).unwrap();
         assert!(s.0.contains(&"bar 218 100".to_string()));

@@ -51,6 +51,9 @@ pub fn capture(o: Owners<'static>) -> Result<Options, Refused> {
     options.display.window_mode = (window != Default::default()).then(|| window.name().to_owned());
     let hud_box = crate::hud::box_ratio::get();
     options.display.hud_box = (hud_box != Default::default()).then(|| hud_box.name().to_owned());
+    let draw_distance = crate::race::draw_distance_choice::get();
+    options.display.draw_distance =
+        (draw_distance != Default::default()).then(|| draw_distance.name().to_owned());
     options.display.smooth_frames = crate::race::blend::smooth_on();
     options.display.split_layout = crate::race::split_layout::index();
     options.display.video = crate::race::render_row::kept();
@@ -95,6 +98,12 @@ pub fn apply(o: Owners<'static>, options: &Options) -> Result<(), Refused> {
         d.hud_box
             .as_deref()
             .map(rc2k_core::hud::anchor::BoxRatio::of)
+            .unwrap_or_default(),
+    );
+    crate::race::draw_distance_choice::set(
+        d.draw_distance
+            .as_deref()
+            .map(rc2k_core::race::draw_distance::DrawDistance::of)
             .unwrap_or_default(),
     );
     // The size set by hand wins; else the size the file kept beyond the game's table.

@@ -151,15 +151,12 @@ pub fn fog_table(noise: u32, s: &FogSettings) -> Fog {
     }
 }
 
-/// The course grid's row: 32 cells, 0x20 dwords apart.
-pub(crate) const GRID_ROW: u32 = 0x20;
-
-/// The `side` x `side` cells from (`from`, `from`) on the grid's diagonal, row by row (3 from
-/// reach - 1 for the environment; 5 from reach - 2 for the sound spots).
-pub fn cells_from(from: u32, side: u32) -> Vec<u32> {
-    let first = from.wrapping_mul(GRID_ROW + 1);
+/// The `side` x `side` cells from (`from`, `from`) on the diagonal of a grid whose rows are
+/// `row` cells long, row by row (5 from the middle less 2 for the sound spots).
+pub fn cells_from(from: u32, side: u32, row: u32) -> Vec<u32> {
+    let first = from.wrapping_mul(row + 1);
     (0..side)
-        .flat_map(|row| (0..side).map(move |c| first.wrapping_add(row * GRID_ROW + c)))
+        .flat_map(|r| (0..side).map(move |c| first.wrapping_add(r * row + c)))
         .collect()
 }
 
@@ -606,11 +603,12 @@ mod tests {
     #[test]
     fn cells_and_faces() {
         assert_eq!(
-            cells_from(2, 3),
+            cells_from(2, 3, 0x20),
             [0x42, 0x43, 0x44, 0x62, 0x63, 0x64, 0x82, 0x83, 0x84]
         );
-        let five = cells_from(0, 5);
+        let five = cells_from(0, 5, 0x20);
         assert_eq!((five.len(), five[5], five[24]), (25, 0x20, 0x84));
+        assert_eq!(cells_from(1, 2, 0x40), [0x41, 0x42, 0x81, 0x82]);
         assert_eq!(record_faces(u32::MAX, 3), None);
         assert_eq!(record_faces(4, 3), None);
         assert_eq!(record_faces(3, 3), Some((3, 3)));

@@ -337,6 +337,10 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
             crate::hud::box_ratio::step(matches!(f, ItemFn::NextHudBox));
             Ok(())
         }
+        ItemFn::PreviousDrawDistance | ItemFn::NextDrawDistance => {
+            crate::race::draw_distance_choice::step(matches!(f, ItemFn::NextDrawDistance));
+            Ok(())
+        }
         ItemFn::PreviousWindowMode | ItemFn::NextWindowMode => {
             use crate::platform::window_mode as wm;
             wm::set(wm::get().step(matches!(f, ItemFn::NextWindowMode)));

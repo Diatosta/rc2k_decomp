@@ -25,7 +25,7 @@ use crate::errors::BadInput;
 use crate::race::plain_slot::PlainSlot;
 
 /// The most entries in either list.
-pub const ENTRIES: usize = 0x1000;
+pub const ENTRIES: usize = rc2k_core::race::faces::MOST_DEPTH_ENTRIES as usize;
 
 /// The lists' cells: the depth entries, the sort entries, then the overrun.
 const CELLS: usize = 4 * ENTRIES + 0x10;
@@ -59,7 +59,7 @@ impl SortLists {
         &self.cells[2 * ENTRIES..4 * ENTRIES]
     }
 
-    /// Depth entry `n` (the key, the second word). One past the 0x1000 refused.
+    /// Depth entry `n` (the key, the second word). One past the table refused.
     pub(super) fn depth_entry(&self, n: u32) -> Result<&[std::cell::Cell<u32>], BadInput> {
         let n = n as usize;
         self.depth_entries()
@@ -67,7 +67,7 @@ impl SortLists {
             .ok_or(BadInput("a depth entry past the table"))
     }
 
-    /// Sort entry `n`. One past the 0x1000 refused.
+    /// Sort entry `n`. One past the table refused.
     pub fn sort_entry(&self, n: u32) -> Result<&[std::cell::Cell<u32>], BadInput> {
         let n = n as usize;
         self.sort_entries()

@@ -13,6 +13,23 @@ Each entry says:
 
 ---
 
+## Wide views lost the sides of big walls
+
+*Original*: the face gathering of the course view. *Fixed*: 2026-11-27.
+
+- **What**: a course face was left out of the view when its first corner lay outside the 4:3
+  view's cone, though its other corners could lie inside it. On a wide view (widened by the
+  screen's shape) a big wall that way was dropped whole while the part of it in view showed.
+- **In game**: at 32:9, a stretch of a forest's tree wall near a side of the screen showed
+  another wall, farther back, in its place (different texture and lighting, a visible seam).
+  The original's 4:3 view hardly meets it.
+- **Seen**: in play at 32:9, then measured by drawing replay frames with every view cut off and
+  comparing (the one face cut that made a difference was this).
+- **Fix**: on a view wider than 4:3 a face of corners is hidden only when each corner is
+  (`race::frame_draw::face_hidden`); the 4:3 view's test is unchanged.
+
+---
+
 ## Damaged saved files were half read, or ended the game
 
 *Original*: the saved game, replay and options readers; `var\hst.dat`'s reader; the menus'
