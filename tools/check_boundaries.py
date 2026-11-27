@@ -69,7 +69,7 @@ TOOL_DOORS = {
 TOOLS = {"debug", "remote"}
 EXTERN = ["sdl3_sys", "libc", "windows_sys", "dear_imgui_rs", "dear_imgui_sys", "mdns_sd"]
 # Only the platform names the system crates.
-EXTERN_HOMES = ("rc2k_platform/src/",)  # the platform crate; this script reads src/ only, so any use it finds is outside
+EXTERN_HOMES = ("rc2k_platform/src/",)  # the platform crate
 CORE_BANNED = ["std::fs", "std::net", "std::thread", "std::time", "std::env", "std::process",
                "std::io::stdin", "std::io::stdout", "Instant::", "SystemTime::"]
 # Value types under those paths that do no I/O: a duration, an address.
@@ -202,7 +202,7 @@ def main():
     matrix = Counter()
     violations = []       # (kind, file, line, from, to, item)
     unknown = Counter()
-    for root in ("src", "rc2k_core/src"):
+    for root in ("src", "rc2k_core/src", "rc2k_platform/src"):
         for folder, _, files in os.walk(root):
             for f in sorted(files):
                 if not f.endswith(".rs"):
@@ -221,6 +221,15 @@ def main():
                                 violations.append(("extern", rel, n, src, ext, None))
                                 break
                 if core:
+                    continue
+                if rel.startswith("rc2k_platform/"):
+                    # The platform crate's modules are its own (`crate::os`); only the rule that
+                    # ffi uses no sibling module applies inside it. The foundation's modules, which
+                    # the crate imports from rc2k_base under the same names, are not siblings.
+                    if "/ffi/" in rel:
+                        for n, to, item in references(rel):
+                            if to != "ffi" and LAYERS.get(to) != 0:
+                                violations.append(("ffi-up", rel, n, "platform::ffi", "platform::" + to, item))
                     continue
                 for n, to, item in references(rel):
                     if to == src:
