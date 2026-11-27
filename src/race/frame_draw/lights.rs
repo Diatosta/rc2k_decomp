@@ -5,7 +5,7 @@ use crate::errors::{BadInput, Refused};
 use crate::race::owner_course::CourseReads;
 use crate::race::trap::Trap;
 use crate::race::view_scratch::DrawCtx;
-use rc2k_core::race::lights::{LampCars, PlayerCars};
+use rc2k_core::race::lights::{Headlight, HeadlightPlan, LampCars, PlayerCars};
 
 /// Sets the cars' light modes: the shown car (`shown_car`) is the drawn view's car
 /// (`crate::test_support::own::race().shared.view.view_cars[drawn_view]`); every car's state bits
@@ -152,46 +152,50 @@ pub fn add_colours(a: u32, b: u32) -> u32 {
     rc2k_core::race::lights::add_colours(a, b)
 }
 
-/// A car's headlights on the lit place, added to `light_colour` (see `light_colour_at`).
-pub(super) fn car_light_on_point(
+/// A car's headlights on the lit place `place` (`light`: its marks count): the car's inverse
+/// matrix turns the place from the car's, the headlight strength follows from the spread ahead
+/// and the height off the beam. Gives the turned place and the light colour from the car light
+/// table.
+fn car_light_on_point(
     course: CourseReads<'_>,
     car: &crate::race::frame_view::CarView,
-    marks_count: u32,
+    light: Headlight,
     light_tables: crate::scene::light_tables_store::LightTablesRef<'_>,
-    object_light: &crate::scene::object_light::ObjectLight,
-) -> Result<(), BadInput> {
+    place: [u32; 3],
+) -> CarLight {
     use crate::math::x87::{int_square_sum_scaled_to_int, rotate_rounding};
     use rc2k_core::race::lights::headlight_index;
-    if car.lights_on.get() == 0 {
-        return Ok(());
-    }
-    let place = object_light.borrow().lit_place;
     let d = [
         place[0].wrapping_sub(car.position[0].get()),
         place[1].wrapping_sub(car.position[1].get()),
         place[2].wrapping_sub(car.position[2].get()),
     ];
-    let t = rotate_rounding(
+    let turned = rotate_rounding(
         d.map(|v| v as i32),
         &crate::memory::session::read_bits(&car.car_inverse_matrix),
     );
-    object_light.borrow_mut().turned_light = t;
     let k = course.numbers.one_over_65536.get();
     let s1 = int_square_sum_scaled_to_int(
-        t[2].wrapping_sub(0x20_0000) as i32,
-        t[0].wrapping_add(t[0]) as i32,
+        turned[2].wrapping_sub(0x20_0000) as i32,
+        turned[0].wrapping_add(turned[0]) as i32,
         k,
         2,
     );
     // A second spread worked out here would only be stored in `scratch`; nothing reads it, so it is
     // not kept.
-    let index = headlight_index(s1, t[1], marks_count);
-    let colour = light_tables.car_light(index as usize);
-    {
-        let value = add_colours(colour, object_light.borrow().light_colour);
-        object_light.borrow_mut().light_colour = value;
-    };
-    Ok(())
+    let index = headlight_index(s1, turned[1], light.marks_count);
+    CarLight {
+        turned,
+        colour: light_tables.car_light(index as usize),
+    }
+}
+
+/// What one car's headlights give a place (`car_light_on_point`).
+struct CarLight {
+    /// The place in the car's own axes.
+    turned: [u32; 3],
+    /// The light colour the car light table gives.
+    colour: u32,
 }
 
 /// Whose lamps light what a view shows (`LampCars::of_view`): in a network game this machine's
@@ -212,20 +216,22 @@ pub fn lamp_cars(
     ))
 }
 
-/// The cars' headlights on the lit place: the cars `lamp_cars` names, every car's when
-/// `settings_words[4]` (the headlights option) is 1 (`LampCars::light`).
-pub(super) fn car_lights_on_point(
+/// Works out which cars' headlights light the view's places: the cars `lamp_cars` names, every
+/// car's when `settings_words[4]` (the headlights option) is 1 (`LampCars::light`), that have
+/// their lights on (`lights_on`). Nothing it reads changes while the view is drawn, so every lit
+/// place of the view takes this plan (`light_colour_at`). Refused: what reading the cars and
+/// their parts refuses, for every car `lamp_cars` names whether its lights are on or not.
+pub fn plan_headlights(
     reads: crate::scene::workers::DrawReads<'_>,
     net_race: Option<rc2k_core::net::net_race::NetRace>,
-    object_light: &crate::scene::object_light::ObjectLight,
     drawn_view: u32,
-) -> Result<(), BadInput> {
-    let light_tables = reads.light_tables;
+) -> Result<HeadlightPlan, BadInput> {
     let blocks = reads.car_blocks;
     let (race_work, race_vars, race_view) = (reads.work, reads.vars, reads.view);
     let cars: u32 = race_view.race_cars();
     let all = race_vars.settings_word(4) == 1;
     let lamps = lamp_cars(race_view, net_race)?;
+    let mut plan = HeadlightPlan::new();
     for n in 0..cars {
         let trap = Trap::new();
         let lit = lamps.light(
@@ -236,69 +242,33 @@ pub(super) fn car_lights_on_point(
             || trap.keep_read(race_view.drawn_view_car(drawn_view)),
         );
         trap.finish()?;
-        if lit {
-            // The marks count is the drawing's own (`race::car_parts`).
-            car_light_on_point(
-                reads.course(),
-                reads.frame_cars.car(n as usize)?,
-                blocks.read(|blocks| {
-                    Ok::<_, BadInput>(
-                        blocks
-                            .parts_of(
-                                reads.car_parts,
-                                crate::race::owner_shared::RaceShared::race_car_in(
-                                    &race_work.borrow(),
-                                    blocks,
-                                    n as usize,
-                                )?,
-                            )
-                            .marks_count,
+        if !lit {
+            continue;
+        }
+        let car = reads.frame_cars.car(n as usize)?;
+        // The marks count is the drawing's own (`race::car_parts`).
+        let marks_count = blocks.read(|blocks| {
+            Ok::<_, BadInput>(
+                blocks
+                    .parts_of(
+                        reads.car_parts,
+                        crate::race::owner_shared::RaceShared::race_car_in(
+                            &race_work.borrow(),
+                            blocks,
+                            n as usize,
+                        )?,
                     )
-                })?,
-                light_tables,
-                object_light,
-            )?;
+                    .marks_count,
+            )
+        })?;
+        if car.lights_on.get() != 0 {
+            plan.push(Headlight {
+                car: n,
+                marks_count,
+            })?;
         }
     }
-    Ok(())
-}
-
-/// The lamps' light on the lit place: each lamp with a strength gives ((0x200000 - its approximate
-/// distance) x strength) >> 17 (held to 0 .. 0xFF) as a grey, times its colour (`lamp_tint`) byte
-/// by byte, added to `light_colour`.
-pub(super) fn lamp_lights_on_point(
-    course: CourseReads<'_>,
-    points: &crate::race::scene_points::OwnPoints,
-    lamps: &crate::race::lamp_work::LampWork,
-    object_light: &crate::scene::object_light::ObjectLight,
-) -> Result<(), BadInput> {
-    {
-        let count: u32 = lamps.borrow().lamp_count;
-        if count == 0 {
-            return Ok(());
-        }
-        let place = object_light.borrow().lit_place;
-        for n in 0..count {
-            let lamp = own_lamp(lamps, n)?;
-            let strength = lamp[1];
-            if strength == 0 {
-                continue;
-            }
-            let tint = lamp[2];
-            object_light.borrow_mut().lamp_tint = tint;
-            let point = lamp[0];
-            let at = crate::race::scene_points::point_number(course, points, point)?;
-            let d: [u32; 3] = std::array::from_fn(|k| at[k].wrapping_sub(place[k]));
-            let [distance, _, _] = crate::scene::approximate_distance::approximate_distance(d);
-            let (grey, _) = rc2k_core::race::lights::lamp_grey(distance, strength);
-            let light = add_colours(
-                rc2k_core::race::lights::multiply_colours(grey, tint),
-                object_light.borrow().light_colour,
-            );
-            object_light.borrow_mut().light_colour = light;
-        }
-    }
-    Ok(())
+    Ok(plan)
 }
 
 /// What `light_colour_at` refuses, before anything: no cars (its loop tests at the end), more than
@@ -315,26 +285,68 @@ pub fn check_light_colour(
     )?)
 }
 
-/// Sets `light_colour` 0, then adds up the cars' headlights and the lamps on the lit place
-/// (`lit_place`, `lit_place[1]`, `lit_place[2]`). Refused as
-/// `check_light_colour`. `reads`: the drawing's light tables and cars' blocks.
+/// Sets `light_colour` 0, then adds up the cars' headlights (the view's plan,
+/// `plan_headlights`) and the lamps on the lit place (`lit_place`): each lit car's headlights, as
+/// `car_light_on_point` gives them (the last car's turned place is left in `turned_light`), and
+/// each lamp with a strength gives ((0x200000 - its approximate distance) x strength) >> 17 (held
+/// to 0 .. 0xFF) as a grey, times its colour (the last one's is left in `lamp_tint`) byte by
+/// byte. Refused: more than 16 lamps; the view's headlights not planned (`view_light` plans them
+/// before any place is lit, after `check_light_colour`, which therefore need not be made again
+/// for the cars).
 pub fn light_colour_at(
     reads: crate::scene::workers::DrawReads<'_>,
-    net_race: Option<rc2k_core::net::net_race::NetRace>,
     points: &crate::race::scene_points::OwnPoints,
     lamps: &crate::race::lamp_work::LampWork,
     object_light: &crate::scene::object_light::ObjectLight,
-    drawn_view: u32,
 ) -> Result<(), Refused> {
     // The turned place, the spreads and the lamps' distances are the x87's and the scene's.
-    check_light_colour(&reads.work.borrow(), reads.view, lamps)?;
-    object_light.borrow_mut().light_colour = 0u32;
-    car_lights_on_point(reads, net_race, object_light, drawn_view)?;
-    lamp_lights_on_point(reads.course(), points, lamps, object_light)?;
+    let lamps = lamps.borrow();
+    rc2k_core::race::lights::check_lamp_count(lamps.lamp_count)?;
+    let plan = lamps.headlights.as_ref().ok_or(BadInput(
+        "a place lit before the view's headlights were planned",
+    ))?;
+    let place = object_light.borrow().lit_place;
+    let mut colour = 0u32;
+    let mut turned_light = None;
+    for light in plan.lights() {
+        let car = reads.frame_cars.car(light.car as usize)?;
+        let lit = car_light_on_point(reads.course(), car, *light, reads.light_tables, place);
+        colour = add_colours(lit.colour, colour);
+        turned_light = Some(lit.turned);
+    }
+    let lit_lamps = lamps
+        .lamps
+        .get(..lamps.lamp_count as usize)
+        .ok_or(BadInput("a lamp past the sixteen"))?;
+    let mut lamp_tint = None;
+    for lamp in lit_lamps {
+        let [point, strength, tint, _] = *lamp;
+        if strength == 0 {
+            continue;
+        }
+        lamp_tint = Some(tint);
+        let at = crate::race::scene_points::point_number(reads.course(), points, point)?;
+        let d: [u32; 3] = std::array::from_fn(|k| at[k].wrapping_sub(place[k]));
+        let [distance, _, _] = crate::scene::approximate_distance::approximate_distance(d);
+        let (grey, _) = rc2k_core::race::lights::lamp_grey(distance, strength);
+        colour = add_colours(
+            rc2k_core::race::lights::multiply_colours(grey, tint),
+            colour,
+        );
+    }
+    let mut out = object_light.borrow_mut();
+    out.light_colour = colour;
+    if let Some(turned) = turned_light {
+        out.turned_light = turned;
+    }
+    if let Some(tint) = lamp_tint {
+        out.lamp_tint = tint;
+    }
     Ok(())
 }
 
-/// Sets the lit place to the view's car's (`ViewScratch::car`, its `position`); `light_colour_at`;
+/// Sets the lit place to the view's car's (`ViewScratch::car`, its `position`), plans the view's
+/// headlights (`plan_headlights`); `light_colour_at`;
 /// the view's `ObjectLight::view_light` = the view's car's light colour plus the light
 /// (`add_colours`). `view_light_base`, the light colour of the last car the previous view drew, is
 /// not added, so the views' order does not show in the snowflakes' tint.
@@ -345,14 +357,9 @@ pub fn view_light(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
     check_light_colour(&ctx.reads.work.borrow(), ctx.reads.view, lamps)?;
     let car_place: [u32; 3] = car.borrow().position.map(f32::to_bits);
     object_light.borrow_mut().lit_place = car_place;
-    light_colour_at(
-        ctx.reads,
-        ctx.reads.net_race.get(),
-        &ctx.part.points,
-        lamps,
-        object_light,
-        drawn_view,
-    )?;
+    let plan = plan_headlights(ctx.reads, ctx.reads.net_race.get(), drawn_view)?;
+    lamps.borrow_mut().headlights = Some(plan);
+    light_colour_at(ctx.reads, &ctx.part.points, lamps, object_light)?;
     let light: u32 = object_light.borrow().light_colour;
     object_light.borrow_mut().view_light = add_colours(car.borrow().light_colour, light);
     Ok(())

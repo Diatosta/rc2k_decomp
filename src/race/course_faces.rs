@@ -217,7 +217,6 @@ fn face_switches(poly: &crate::scene::polygon_work_store::PolygonWork, work: &Fa
 
 /// The light at scene point `n` (`light_colour_at`), 0 for -1.
 fn point_light(ctx: &DrawCtx<'_>, n: u32) -> Result<u32, Refused> {
-    let race = ctx.race;
     if n == u32::MAX {
         return Ok(0);
     }
@@ -228,11 +227,9 @@ fn point_light(ctx: &DrawCtx<'_>, n: u32) -> Result<u32, Refused> {
     ctx.view.light.borrow_mut().lit_place[2] = z;
     crate::race::frame_draw::light_colour_at(
         ctx.reads,
-        ctx.reads.net_race.get(),
         &ctx.part.points,
         &ctx.view.lamps,
         &ctx.view.light,
-        ctx.view.drawn_view(race),
     )?;
     let light: u32 = ctx.view.light.borrow().light_colour;
     Ok(light)
@@ -825,7 +822,6 @@ fn halfway_entry(
 /// then the triangles (0, 3, 5), (1, 4, 3), (2, 5, 4), (3, 4, 5) are each clipped and drawn
 /// (`clip_and_draw_face`). Refused (before anything): no points, or what `light_colour_at` refuses.
 fn draw_lit_triangle(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
-    let race = ctx.race;
     use crate::race::frame_draw::add_colours;
     let mut lit = false;
     for s in 0..3 {
@@ -907,11 +903,9 @@ fn draw_lit_triangle(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
         );
         crate::race::frame_draw::light_colour_at(
             ctx.reads,
-            ctx.reads.net_race.get(),
             &ctx.part.points,
             &ctx.view.lamps,
             &ctx.view.light,
-            ctx.view.drawn_view(race),
         )?;
         let light: u32 = ctx.view.light.borrow().light_colour;
         to.lamp_light.set(light);

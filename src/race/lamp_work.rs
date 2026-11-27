@@ -4,6 +4,7 @@
 //! its own last drawing left (`ViewScratch::begin` leaves them alone), not the previous view's.
 
 use crate::race::plain_slot::{Merge, PlainSlot, merge_run, merge_value};
+use rc2k_core::race::lights::HeadlightPlan;
 
 /// How many lamps and how many flares a view holds.
 pub const LAMPS: usize = 16;
@@ -37,6 +38,9 @@ pub struct LampValues {
     pub lamp_count: u32,
     /// The flares gathered.
     pub flare_count: u32,
+    /// The cars whose headlights light the view's places, planned as the view's drawing begins
+    /// (`race::frame_draw::lights::plan_headlights`); none before that.
+    pub headlights: Option<HeadlightPlan>,
 }
 
 impl LampValues {
@@ -53,6 +57,7 @@ impl LampValues {
             lamps_wanted: 0,
             lamp_count: 0,
             flare_count: 0,
+            headlights: None,
         }
     }
 
@@ -118,6 +123,7 @@ impl Merge for LampValues {
         );
         merge_value(&mut self.lamp_count, &now.lamp_count, &start.lamp_count);
         merge_value(&mut self.flare_count, &now.flare_count, &start.flare_count);
+        merge_value(&mut self.headlights, &now.headlights, &start.headlights);
     }
 }
 

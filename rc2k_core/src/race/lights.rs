@@ -222,6 +222,61 @@ impl LampCars {
     }
 }
 
+/// The most cars a race has.
+pub const MOST_CARS: usize = 8;
+
+/// A car whose headlights light the view: its number and the marks count its headlight strength
+/// is scaled by (`headlight_index`).
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub struct Headlight {
+    pub car: u32,
+    pub marks_count: u32,
+}
+
+/// The cars whose headlights light a view's places (those with their lights on that
+/// `LampCars::light` names), in the cars' order: worked out once for the view, as nothing it
+/// reads changes while the view is drawn.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct HeadlightPlan {
+    lights: [Headlight; MOST_CARS],
+    count: usize,
+}
+
+impl HeadlightPlan {
+    /// A plan with no headlights.
+    pub const fn new() -> Self {
+        Self {
+            lights: [Headlight {
+                car: 0,
+                marks_count: 0,
+            }; MOST_CARS],
+            count: 0,
+        }
+    }
+
+    /// Adds the next car's headlight; refused past the eight cars.
+    pub fn push(&mut self, light: Headlight) -> Result<(), Invalid> {
+        let slot = self
+            .lights
+            .get_mut(self.count)
+            .ok_or(Invalid("more than eight headlights"))?;
+        *slot = light;
+        self.count += 1;
+        Ok(())
+    }
+
+    /// The headlights, in the cars' order.
+    pub fn lights(&self) -> &[Headlight] {
+        &self.lights[..self.count]
+    }
+}
+
+impl Default for HeadlightPlan {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// The strength of a car's headlights at the place, an index into the car light table: from the
 /// spread ahead, the height off the beam and the car's marks.
 pub fn headlight_index(spread: u32, side: u32, marks: u32) -> u32 {
@@ -260,7 +315,12 @@ pub fn check_light_colour(
     if (0..cars).any(|n| block(n) == 0) {
         return Err(Invalid("a null car block"));
     }
-    if lamps() > MOST_LIGHT_LAMPS {
+    check_lamp_count(lamps())
+}
+
+/// The light colour's refusal for the lamps gathered: more than 16.
+pub fn check_lamp_count(lamps: u32) -> Result<(), Invalid> {
+    if lamps > MOST_LIGHT_LAMPS {
         return Err(Invalid("more than 16 lamps"));
     }
     Ok(())
@@ -306,8 +366,27 @@ mod tests {
         assert!(check_light_colour(1, |_| 0, || 0).is_err());
         assert!(check_light_colour(1, |_| 1, || 17).is_err());
         assert!(check_light_colour(1, |_| 1, || 16).is_ok());
+        assert!(check_lamp_count(16).is_ok());
+        assert!(check_lamp_count(17).is_err());
         assert_eq!(corner_colour(5, false, || unreachable!()), 5);
         assert_eq!(corner_colour(5, true, || (1, 2)), 8);
+    }
+
+    #[test]
+    fn headlight_plans_keep_their_order_up_to_eight() {
+        let mut plan = HeadlightPlan::new();
+        assert!(plan.lights().is_empty());
+        for car in 0..MOST_CARS as u32 {
+            plan.push(Headlight {
+                car,
+                marks_count: car + 10,
+            })
+            .unwrap();
+        }
+        assert_eq!(plan.lights().len(), MOST_CARS);
+        assert_eq!(plan.lights()[3].car, 3);
+        assert_eq!(plan.lights()[3].marks_count, 13);
+        assert!(plan.push(Headlight::default()).is_err());
     }
 
     /// The cars of 0 .. 8 that `lamps` lights in a view of `view_car`.
