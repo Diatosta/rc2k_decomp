@@ -61,6 +61,11 @@ pub fn host_path(path: &[u8]) -> std::path::PathBuf {
     }
 }
 
+/// `host_path` for a path held as text (the installer's): the same conversion.
+pub fn host_path_text(path: &str) -> std::path::PathBuf {
+    host_path(&ansi_bytes(path))
+}
+
 /// `host_path` for a path the instance does not redirect (the folder's own).
 pub fn shared_host_path(path: &[u8]) -> std::path::PathBuf {
     host_path_of(path)

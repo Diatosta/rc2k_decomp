@@ -46,7 +46,7 @@ pub fn source_against_directory(
     };
     scratch_put(0, &directory)?;
     Ok(Some(crate::strings::same_text::compare_bytes(
-        &install.names.source.text(),
+        &crate::files::ansi_bytes(&install.names.source.text()),
         &directory,
     )))
 }

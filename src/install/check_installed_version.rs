@@ -21,10 +21,10 @@ pub fn check_installed_version(
         return Ok(());
     }
     // Normalise the source into the installed folder's path, and go there.
-    let normalised = crate::install::normalise_path::normalised_bytes(
-        &install.names.source.text(),
-        &mut || crate::install::normalise_path::current_directory(),
-    )?;
+    let normalised =
+        crate::install::normalise_path::normalised(&install.names.source.text(), &mut || {
+            crate::install::normalise_path::current_directory()
+        })?;
     let Some(installed) = normalised else {
         return Ok(());
     };

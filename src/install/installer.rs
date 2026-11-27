@@ -85,34 +85,37 @@ pub(super) fn push_string_by_id(
 }
 
 /// Makes `path` the current directory; whether it worked.
-pub(super) fn set_cd(path: &[u8]) -> bool {
-    crate::files::directories::set_current_directory(path).is_ok()
+pub(super) fn set_cd(path: &str) -> bool {
+    crate::files::directories::set_current_directory(&crate::files::host_path_text(path)).is_ok()
 }
 
 /// `files::remove_directory` (remove a directory): whether it worked.
-pub fn remove_dir(path: &[u8]) -> bool {
-    crate::files::directories::remove_directory(path)
+pub fn remove_dir(path: &str) -> bool {
+    crate::files::directories::remove_directory(&crate::files::host_path_text(path))
 }
 
 /// Deletes the file `path`; whether it worked.
-pub fn delete_file(path: &[u8]) -> bool {
-    crate::files::directories::delete_file(path)
+pub fn delete_file(path: &str) -> bool {
+    crate::files::directories::delete_file(&crate::files::host_path_text(path))
 }
 
-/// `path` in the installer's one form of a folder (with its NUL); None when the path is not
-/// taken.
-pub fn normalise(path: &[u8]) -> Result<Option<Vec<u8>>, Refused> {
-    Ok(crate::install::normalise_path::normalised_bytes(
+/// `path` in the installer's one form of a folder; None when the path is not taken.
+pub fn normalise(path: &str) -> Result<Option<String>, Refused> {
+    Ok(crate::install::normalise_path::normalised(
         path,
         &mut || crate::install::normalise_path::current_directory(),
     )?)
 }
 
 /// Copies the file `from` to `to`; what stopped it, if something did.
-pub fn copy_file(from: &[u8], to: &[u8]) -> Result<(), InstallError> {
-    crate::files::copy_file::copy_file(from, to)?.map_err(|failure| InstallError::Copy {
-        from: from.to_vec(),
-        to: to.to_vec(),
+pub fn copy_file(from: &str, to: &str) -> Result<(), InstallError> {
+    crate::files::copy_file::copy_file(
+        &crate::files::ansi_bytes(from),
+        &crate::files::ansi_bytes(to),
+    )?
+    .map_err(|failure| InstallError::Copy {
+        from: from.to_string(),
+        to: to.to_string(),
         failure,
     })
 }

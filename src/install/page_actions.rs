@@ -36,9 +36,7 @@ pub(super) fn start(
 ) {
     match page {
         Page::Drive => {
-            let letter = crate::strings::same_text::lower(
-                install.paths.typed.text().first().copied().unwrap_or(0),
-            );
+            let letter = crate::strings::same_text::lower(install.paths.typed.first_ascii());
             let (_, highlight) = pages::drive_highlight(
                 letter,
                 |n| drive_letter(install, pages::DRIVE_TEXT.wrapping_mul(n)),
@@ -82,7 +80,10 @@ pub(super) fn end(
         }
         Page::Drive => {
             if let Some(offset) = pages::chosen_drive(list_state.read().choice) {
-                install.paths.typed.set_drive(drive_letter(install, offset));
+                install
+                    .paths
+                    .typed
+                    .set_drive(char::from(drive_letter(install, offset)));
                 *path_problem = PathProblem::None;
             }
         }

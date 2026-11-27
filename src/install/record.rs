@@ -25,7 +25,7 @@ pub fn is_source_folder() -> bool {
     if cfg!(phone) {
         return false;
     }
-    let here = |p: &str| crate::files::host_path(p.as_bytes()).exists();
+    let here = |p: &str| crate::files::host_path_text(p).exists();
     here("files\\d\\gfx\\jade.bun") && !here("var\\ral.zog") && !here(FILE)
 }
 
@@ -71,10 +71,10 @@ impl InstallRecord {
 }
 
 /// The current directory with a `\` after it.
-fn here() -> Option<Vec<u8>> {
+fn here() -> Option<String> {
     let mut d = crate::install::normalise_path::current_directory().ok()??;
-    if !matches!(d.last(), Some(b'\\' | b'/')) {
-        d.push(b'\\');
+    if !d.ends_with(['\\', '/']) {
+        d.push('\\');
     }
     Some(d)
 }
@@ -84,18 +84,17 @@ fn here() -> Option<Vec<u8>> {
 /// record, or without a status in it.
 pub(super) fn read_installed(install: &crate::install::owner::Install) {
     let names = &install.names;
-    if !crate::files::host_path(FILE.as_bytes()).exists() {
+    if !crate::files::host_path_text(FILE).exists() {
         return;
     }
-    let Some(record) = InstallRecord::load(&crate::files::host_path(FILE.as_bytes())) else {
+    let Some(record) = InstallRecord::load(&crate::files::host_path_text(FILE)) else {
         return;
     };
     names.status.set(InstallState::from_record(record.status));
-    let Some(mut folder) = here() else {
+    let Some(folder) = here() else {
         return;
     };
-    folder.push(0);
-    if folder.len() as u32 <= SOURCE_ROOM {
+    if folder.chars().count() < SOURCE_ROOM as usize {
         // Fits: its length is under the place's.
         let _ = names.source.set(&folder);
     }
@@ -108,12 +107,11 @@ pub(super) fn write_installed(install: &crate::install::owner::Install) {
     let status = names.status.get().record_status();
     let folder = names.source.text();
     let mut var = folder.clone();
-    if !var.is_empty() && !var.ends_with(b"\\") {
-        var.push(b'\\');
+    if !var.is_empty() && !var.ends_with('\\') {
+        var.push('\\');
     }
-    var.extend(b"var");
-    let var = crate::files::host_path(&var);
-    let folder = crate::files::ansi_text(&folder);
+    var.push_str("var");
+    let var = crate::files::host_path_text(&var);
     let what = if var.is_dir() {
         match (InstallRecord { status }).save(&var.join("install.cfg")) {
             Ok(()) => "written".to_string(),

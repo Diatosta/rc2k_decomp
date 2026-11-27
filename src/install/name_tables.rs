@@ -44,13 +44,16 @@ pub(super) fn push_name(
 /// `base` followed by name `index` of `table`: a path of the installer's own size. Refused past
 /// the table and for a path too long for the places the installer keeps its paths in.
 pub(super) fn joined_name(
-    base: &[u8],
+    base: &str,
     table: &Owned<NameTable>,
     index: u32,
-) -> Result<Vec<u8>, Refused> {
-    let mut path = base.to_vec();
-    push_name(table, index, &mut path)?;
-    Ok(InstallPath::fitted(path)?)
+) -> Result<String, Refused> {
+    let mut name = Vec::new();
+    push_name(table, index, &mut name)?;
+    Ok(InstallPath::fitted(format!(
+        "{base}{}",
+        crate::files::ansi_text(&name)
+    ))?)
 }
 
 /// A found file's name behind its search's folder: the directory of `path` (to its last

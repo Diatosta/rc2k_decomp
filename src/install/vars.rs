@@ -80,24 +80,25 @@ pub mod fixed {
     pub const ROOM_NEEDED_KB: u32 = 0xA_2800;
 }
 
-/// A path the installer holds: a NUL-free text of at most 255 bytes (the places the game
-/// kept paths in held 256 with the NUL).
+/// A path the installer holds: a text of at most 255 characters (the places the game kept
+/// paths in held 256 bytes with the NUL), in the form the system's folder rules give
+/// (`install::folders`).
 pub struct InstallPath {
-    text: RefCell<Vec<u8>>,
+    text: RefCell<String>,
 }
 
 impl InstallPath {
-    /// The most bytes of a path's text.
+    /// The most characters of a path's text.
     pub const MOST: usize = 255;
 
     pub const fn new() -> Self {
         Self {
-            text: RefCell::new(Vec::new()),
+            text: RefCell::new(String::new()),
         }
     }
 
     /// The text.
-    pub fn text(&self) -> Vec<u8> {
+    pub fn text(&self) -> String {
         self.text.borrow().clone()
     }
 
@@ -106,9 +107,19 @@ impl InstallPath {
         self.text.borrow().is_empty()
     }
 
-    /// `text` as it is when it fits a path's place (with its NUL); more is refused.
-    pub fn fitted(text: Vec<u8>) -> Result<Vec<u8>, crate::errors::BadInput> {
-        if text.len() > Self::MOST + 1 {
+    /// The path's first character if it is ASCII (a drive's letter), else 0.
+    pub fn first_ascii(&self) -> u8 {
+        self.text
+            .borrow()
+            .bytes()
+            .next()
+            .filter(u8::is_ascii)
+            .unwrap_or(0)
+    }
+
+    /// `text` as it is when a joined path fits the installer's places; more is refused.
+    pub fn fitted(text: String) -> Result<String, crate::errors::BadInput> {
+        if text.chars().count() > Self::MOST + 1 {
             return Err(crate::errors::BadInput(
                 "a path longer than the installer's places",
             ));
@@ -116,40 +127,39 @@ impl InstallPath {
         Ok(text)
     }
 
-    /// `text` as the path, up to its first NUL; more than the place holds with its NUL is
-    /// refused.
-    pub fn set(&self, text: &[u8]) -> Result<(), crate::errors::BadInput> {
-        Self::fitted(text.to_vec())?;
-        let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
-        *self.text.borrow_mut() = text[..end].to_vec();
+    /// `text` as the path; more than the place holds is refused.
+    pub fn set(&self, text: &str) -> Result<(), crate::errors::BadInput> {
+        if text.chars().count() > Self::MOST {
+            return Err(crate::errors::BadInput(
+                "a path longer than the installer's places",
+            ));
+        }
+        *self.text.borrow_mut() = text.to_string();
         Ok(())
     }
 
-    /// `text` as the path's text from byte `at` on, the path's first `at` bytes kept (the
-    /// text cut to the place).
-    pub fn set_from(&self, at: usize, text: &[u8]) {
-        let mut bytes = self.text.borrow_mut();
-        bytes.resize(at, 0);
-        let room = Self::MOST.saturating_sub(at);
-        let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
-        bytes.extend_from_slice(&text[..end.min(room)]);
-        if let Some(cut) = bytes.iter().position(|&b| b == 0) {
-            bytes.truncate(cut);
+    /// `text` as the path's text from character `at` on, the path's first `at` characters kept
+    /// (the text cut to the place). A path shorter than `at` is left as it is.
+    pub fn set_from(&self, at: usize, text: &str) {
+        let mut kept = self.text.borrow_mut();
+        if kept.chars().count() < at {
+            return;
         }
+        let room = Self::MOST.saturating_sub(at);
+        let head: String = kept.chars().take(at).collect();
+        *kept = head + &text.chars().take(room).collect::<String>();
     }
 
-    /// The text from byte `at` on (empty when it ends before).
-    pub fn text_from(&self, at: usize) -> Vec<u8> {
-        self.text.borrow().get(at..).unwrap_or_default().to_vec()
+    /// The text from character `at` on (empty when it ends before).
+    pub fn text_from(&self, at: usize) -> String {
+        self.text.borrow().chars().skip(at).collect()
     }
 
-    /// The drive letter and its colon as the path's first two bytes, the rest kept.
-    pub fn set_drive(&self, letter: u8) {
-        let mut bytes = self.text.borrow_mut();
-        let len = bytes.len().max(2);
-        bytes.resize(len, 0);
-        bytes[0] = letter;
-        bytes[1] = b':';
+    /// The drive letter and its colon as the path's first two characters, the rest kept.
+    pub fn set_drive(&self, letter: char) {
+        let mut kept = self.text.borrow_mut();
+        let rest: String = kept.chars().skip(2).collect();
+        *kept = format!("{letter}:{rest}");
     }
 }
 
@@ -315,29 +325,37 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_path_holds_its_text_up_to_a_nul_and_refuses_what_the_place_cannot_hold() {
+    fn a_path_holds_its_text_and_refuses_what_the_place_cannot_hold() {
         let path = InstallPath::new();
         assert!(path.is_empty());
-        path.set(b"c:\\game\\\0stale").unwrap();
-        assert_eq!(path.text(), b"c:\\game\\");
-        assert!(path.set(&[b'a'; 256]).is_ok());
-        assert_eq!(path.text().len(), 256);
-        assert!(path.set(&[b'a'; 257]).is_err());
-        assert_eq!(path.text().len(), 256);
+        path.set("c:\\game\\").unwrap();
+        assert_eq!(path.text(), "c:\\game\\");
+        assert_eq!(path.first_ascii(), b'c');
+        assert!(path.set(&"a".repeat(255)).is_ok());
+        assert_eq!(path.text().len(), 255);
+        assert!(path.set(&"a".repeat(256)).is_err());
+        assert_eq!(path.text().len(), 255);
+        assert!(InstallPath::fitted("a".repeat(256)).is_ok());
+        assert!(InstallPath::fitted("a".repeat(257)).is_err());
     }
 
     #[test]
-    fn a_path_is_edited_from_a_byte_on_and_takes_a_drive() {
+    fn a_path_is_edited_from_a_character_on_and_takes_a_drive() {
         let path = InstallPath::new();
-        path.set(b"c:\\old").unwrap();
-        path.set_from(2, b"\\new\\");
-        assert_eq!(path.text(), b"c:\\new\\");
-        assert_eq!(path.text_from(2), b"\\new\\");
-        path.set_drive(b'd');
-        assert_eq!(path.text(), b"d:\\new\\");
-        path.set_from(0, &[b'x'; 300]);
+        path.set("c:\\old").unwrap();
+        path.set_from(2, "\\new\\");
+        assert_eq!(path.text(), "c:\\new\\");
+        assert_eq!(path.text_from(2), "\\new\\");
+        path.set_drive('d');
+        assert_eq!(path.text(), "d:\\new\\");
+        path.set_from(0, &"x".repeat(300));
         assert_eq!(path.text().len(), InstallPath::MOST);
         assert!(path.text_from(400).is_empty());
+        path.set_from(0, "\u{e7}a");
+        assert_eq!(path.first_ascii(), 0);
+        // A path shorter than the place the edit starts at is not edited.
+        path.set_from(5, "zz");
+        assert_eq!(path.text(), "\u{e7}a");
     }
 
     #[test]

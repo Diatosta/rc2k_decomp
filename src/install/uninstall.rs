@@ -22,18 +22,18 @@ fn whole_folder(install: &crate::install::owner::Install) -> Option<std::path::P
     if install.names.keep_saves.get() {
         return None;
     }
-    let text = &install.paths.installed.text();
-    let mut record = text.to_vec();
-    if !record.ends_with(b"\\") {
-        record.push(b'\\');
+    let text = install.paths.installed.text();
+    let mut record = text.clone();
+    if !record.ends_with('\\') {
+        record.push('\\');
     }
-    record.extend(crate::install::record::FILE.as_bytes());
-    let folder = std::path::absolute(crate::files::host_path(text)).ok()?;
+    record.push_str(crate::install::record::FILE);
+    let folder = std::path::absolute(crate::files::host_path_text(&text)).ok()?;
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
         .and_then(|h| std::path::absolute(h).ok());
     let kept = folder.parent().is_none()
         || home.is_some_and(|h| h == folder)
-        || !crate::files::host_path(&record).is_file();
+        || !crate::files::host_path_text(&record).is_file();
     if kept {
         crate::program_log::log(&format!(
             "install: \"{}\" is not removed whole (not an installation's folder)",
@@ -107,14 +107,14 @@ pub fn uninstall(
     for n in (0..count(&install.folders)?).rev() {
         remove_dir(&joined_name(&installed, &install.folders, n)?);
     }
-    set_cd(&install.texts.dotdot.text());
+    set_cd(&crate::files::ansi_text(&install.texts.dotdot.text()));
     remove_dir(&install.paths.installed.text());
     if let Some(folder) = whole {
         remove_whole(&folder);
     }
     pause(o, 1000);
     install.names.status.set(InstallState::None);
-    install.names.source.set(&[])?;
+    install.names.source.set("")?;
     i::record::write_installed(install);
     install.run.remove_items.set(true);
     install.flags.installing.set(false);

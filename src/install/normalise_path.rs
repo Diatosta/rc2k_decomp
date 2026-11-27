@@ -8,23 +8,22 @@ use crate::errors::BadInput;
 use crate::install::folders::{Folders, Native};
 
 /// The current directory, or None if it cannot be had.
-pub(super) fn current_directory() -> Result<Option<Vec<u8>>, BadInput> {
+pub(super) fn current_directory() -> Result<Option<String>, BadInput> {
     // The game's place for it is 0x100 bytes, 0xFF asked for.
     match crate::platform::os::current_folder() {
         None => Ok(None),
         Some(folder) if folder.len() >= 0xFF => {
             Err(BadInput("a current directory longer than the place for it"))
         }
-        Some(folder) => Ok(Some(folder)),
+        Some(folder) => Ok(Some(crate::files::ansi_text(&folder))),
     }
 }
 
-/// The path (up to its NUL or its end) as it is written, with its NUL; None if it is not one
-/// that is taken. `current` is the current directory, asked for only if the path is empty.
-pub(super) fn normalised_bytes(
-    path: &[u8],
-    current: &mut dyn FnMut() -> Result<Option<Vec<u8>>, BadInput>,
-) -> Result<Option<Vec<u8>>, BadInput> {
-    let n = path.iter().position(|&c| c == 0).unwrap_or(path.len());
-    <Native as Folders>::normalised(&path[..n], current)
+/// The path as it is written, in the system's one form of a folder; None if it is not one that
+/// is taken. `current` is the current directory, asked for only if the path is empty.
+pub(super) fn normalised(
+    path: &str,
+    current: &mut dyn FnMut() -> Result<Option<String>, BadInput>,
+) -> Result<Option<String>, BadInput> {
+    <Native as Folders>::normalised(path, current)
 }

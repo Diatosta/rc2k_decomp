@@ -3,7 +3,8 @@
 //! drive's room, the drive page) and `unix` (native paths shown whole, `~` may be typed for the
 //! home folder, no drive page, the room of the folder's file system). macOS takes the `unix`
 //! rules with its own first folder. A new system is one more implementation and its line in
-//! `Native`. Texts are Windows-1252 bytes, no NUL unless said.
+//! `Native`. A folder is text in the system's one form (`normalised`); where a system's rules
+//! read the game's own bytes (Windows), the conversion is that system's.
 
 use crate::errors::BadInput;
 use crate::install::install_error::InstallError;
@@ -25,31 +26,31 @@ pub enum Room {
 }
 
 /// The current folder, asked for only when a path is empty.
-pub type Current<'a> = &'a mut dyn FnMut() -> Result<Option<Vec<u8>>, BadInput>;
+pub type Current<'a> = &'a mut dyn FnMut() -> Result<Option<String>, BadInput>;
 
 pub trait Folders {
     /// Whether a drive is chosen before the folder (the Windows drive page).
     const DRIVES: bool;
 
     /// The folder page's first text; None for the default (strings 0x9F, 0xA0).
-    fn first_folder() -> Option<Vec<u8>>;
+    fn first_folder() -> Option<String>;
 
     /// A path (as typed or recorded) in the installer's one form of a folder: ending in its
-    /// separator, with its NUL; None if the path is not taken. Empty: the current folder.
-    fn normalised(path: &[u8], current: Current) -> Result<Option<Vec<u8>>, BadInput>;
+    /// separator; None if the path is not taken. Empty: the current folder.
+    fn normalised(path: &str, current: Current) -> Result<Option<String>, BadInput>;
 
     /// Whether a folder in that form has a name the system refuses.
-    fn bad_name(folder: &[u8]) -> Result<bool, BadInput>;
+    fn bad_name(folder: &str) -> Result<bool, BadInput>;
 
     /// The folder at `at` (that form) and those above it made; the folder that could not be,
     /// if there is one.
-    fn make(at: &[u8]) -> Result<(), InstallError>;
+    fn make(at: &str) -> Result<(), InstallError>;
 
     /// The room where the folder (that form) would go.
-    fn room(folder: &[u8], system: &crate::system::owner::System) -> Room;
+    fn room(folder: &str, system: &crate::system::owner::System) -> Room;
 
     /// A folder in that form as the folder page shows it.
-    fn shown(folder: &[u8]) -> Vec<u8>;
+    fn shown(folder: &str) -> String;
 
     /// The folder field's width in pixels, given the field record's own width (its +6).
     fn field_width(record_width: u16) -> u16;

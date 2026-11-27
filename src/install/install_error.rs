@@ -8,15 +8,15 @@ use rc2k_core::files::io::IoFailure;
 #[derive(Debug)]
 pub enum InstallError {
     /// A folder that could not be entered or made.
-    Folder { path: Vec<u8>, reason: String },
+    Folder { path: String, reason: String },
     /// A file that could not be copied.
     Copy {
-        from: Vec<u8>,
-        to: Vec<u8>,
+        from: String,
+        to: String,
         failure: IoFailure,
     },
     /// The installation's record that could not be written.
-    Record { path: Vec<u8>, reason: String },
+    Record { path: String, reason: String },
     /// The application's bundle that could not be made.
     #[cfg(target_os = "macos")]
     Application { reason: String },
@@ -37,10 +37,10 @@ impl From<BadInput> for InstallError {
 }
 
 impl InstallError {
-    /// The error with the folder `path` (the game's bytes, no NUL) and the system's `reason`.
-    pub fn folder(path: &[u8], reason: impl ToString) -> Self {
+    /// The error with the folder `path` and the system's `reason`.
+    pub fn folder(path: &str, reason: impl ToString) -> Self {
         InstallError::Folder {
-            path: path.to_vec(),
+            path: path.to_string(),
             reason: reason.to_string(),
         }
     }
@@ -58,21 +58,15 @@ impl InstallError {
 
 impl std::fmt::Display for InstallError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let text = |bytes: &[u8]| crate::files::ansi_text(bytes);
         match self {
             InstallError::Folder { path, reason } => {
-                write!(f, "the folder \"{}\": {reason}", text(path))
+                write!(f, "the folder \"{path}\": {reason}")
             }
             InstallError::Copy { from, to, failure } => {
-                write!(
-                    f,
-                    "copying \"{}\" to \"{}\": {failure}",
-                    text(from),
-                    text(to)
-                )
+                write!(f, "copying \"{from}\" to \"{to}\": {failure}")
             }
             InstallError::Record { path, reason } => {
-                write!(f, "the record \"{}\": {reason}", text(path))
+                write!(f, "the record \"{path}\": {reason}")
             }
             #[cfg(target_os = "macos")]
             InstallError::Application { reason } => write!(f, "the application: {reason}"),

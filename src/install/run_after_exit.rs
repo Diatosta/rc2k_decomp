@@ -15,8 +15,8 @@ pub static RC2K: &[u8] = b".\\rc2k.exe";
 #[cfg(not(windows))]
 pub static RC2K: &[u8] = b".\\rc2k";
 
-fn set_cd(path: &[u8]) -> bool {
-    std::env::set_current_dir(crate::files::host_path(path)).is_ok()
+fn set_cd(path: &str) -> bool {
+    std::env::set_current_dir(crate::files::host_path_text(path)).is_ok()
 }
 
 fn run(command: &[u8]) -> bool {
@@ -49,7 +49,7 @@ pub fn run_after_exit(
     }
     // The Start menu items: the program's shell shortcuts.
     if add_items {
-        crate::install::shortcuts::add_start_menu_items(&crate::files::host_path(
+        crate::install::shortcuts::add_start_menu_items(&crate::files::host_path_text(
             &install.paths.installed.text(),
         ));
     }
@@ -59,10 +59,10 @@ pub fn run_after_exit(
     if !installing {
         return Ok(());
     }
-    let normalised = crate::install::normalise_path::normalised_bytes(
-        &install.names.source.text(),
-        &mut || crate::install::normalise_path::current_directory(),
-    )?;
+    let normalised =
+        crate::install::normalise_path::normalised(&install.names.source.text(), &mut || {
+            crate::install::normalise_path::current_directory()
+        })?;
     let Some(installed) = normalised else {
         return Ok(());
     };

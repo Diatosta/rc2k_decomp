@@ -7,19 +7,19 @@
 // already there, one not empty, a read-only file), the answer 1 or 0 as the BOOL was.
 
 /// `SetCurrentDirectoryA`: why it did not work, if it did not.
-pub fn set_current_directory(path: &[u8]) -> std::io::Result<()> {
-    std::env::set_current_dir(crate::files::host_path(path))
+pub fn set_current_directory(path: &std::path::Path) -> std::io::Result<()> {
+    std::env::set_current_dir(path)
 }
 
 /// `CreateDirectoryA`: why it did not work, if it did not.
-pub fn make_directory(path: &[u8]) -> std::io::Result<()> {
-    std::fs::create_dir(crate::files::host_path(path))
+pub fn make_directory(path: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir(path)
 }
 
-pub fn remove_directory(path: &[u8]) -> bool {
-    std::fs::remove_dir(crate::files::host_path(path)).is_ok()
+pub fn remove_directory(path: &std::path::Path) -> bool {
+    std::fs::remove_dir(path).is_ok()
 }
 
-pub fn delete_file(path: &[u8]) -> bool {
-    std::fs::remove_file(crate::files::host_path(path)).is_ok()
+pub fn delete_file(path: &std::path::Path) -> bool {
+    std::fs::remove_file(path).is_ok()
 }

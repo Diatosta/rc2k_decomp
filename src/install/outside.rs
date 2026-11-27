@@ -17,9 +17,10 @@ pub trait Outside {
     // The same for the game and for a test:
     /// The current directory with a `\` after it (and its NUL), if it could be had.
     fn current_directory(&mut self) -> Result<Option<Vec<u8>>, BadInput> {
-        let Some(mut directory) = current_directory()? else {
+        let Some(directory) = current_directory()? else {
             return Ok(None);
         };
+        let mut directory = crate::files::ansi_bytes(&directory);
         if !matches!(directory.last(), Some(b'\\' | b'/')) {
             directory.push(b'\\');
         }
@@ -43,7 +44,7 @@ impl Outside for Game {
     }
 
     fn set_directory(&mut self, path: &[u8]) -> bool {
-        crate::files::directories::set_current_directory(path).is_ok()
+        crate::files::directories::set_current_directory(&crate::files::host_path(path)).is_ok()
     }
 
     fn read_installed(&mut self) {

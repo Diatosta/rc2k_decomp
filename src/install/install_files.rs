@@ -92,7 +92,7 @@ fn copy_tree(
     // On macOS the program's own bundle is installed, the game's files going inside it.
     #[cfg(target_os = "macos")]
     {
-        let support = crate::files::host_path(&install.paths.installed.text());
+        let support = crate::files::host_path_text(&install.paths.installed.text());
         crate::install::mac_bundle::begin(&support)
             .map_err(|reason| InstallError::Application { reason })?;
     }
@@ -147,9 +147,8 @@ fn copy_tree(
 /// only logged.
 fn copy_readme_and_manual(install: &'static crate::install::owner::Install) -> Result<(), Refused> {
     for full in [fixed::README, fixed::MANUAL] {
-        let mut from = install.paths.game_dir.text();
-        from.extend_from_slice(full);
-        let from = InstallPath::fitted(from)?;
+        let full = crate::files::ansi_text(full);
+        let from = InstallPath::fitted(format!("{}{full}", install.paths.game_dir.text()))?;
         if let Err(error) = copy_file(&from, &full[fixed::README_FOLDERS..]) {
             error.log_or_refuse()?;
         }

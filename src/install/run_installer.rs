@@ -25,7 +25,10 @@ pub fn run_installer(
     i::read_languages::load_languages(install, system, fixed::LANG_CFG)?;
     crate::gfx::build_fonts::build_fonts_in(gfx, system, o.strings)?;
     i::open_installer::open_installer(install, o)?;
-    let Some(game_dir) = normalise(&crate::files::state::SECOND_BASE.text())? else {
+    let Some(game_dir) = normalise(&crate::files::ansi_text(
+        &crate::files::state::SECOND_BASE.text(),
+    ))?
+    else {
         return Err(fatal(0x80AF_8101));
     };
     install.paths.game_dir.set(&game_dir)?;
@@ -33,8 +36,7 @@ pub fn run_installer(
     let mut typed = Vec::new();
     push_string_by_id(o.string_owners(), &mut typed, 0x9F);
     push_string_by_id(o.string_owners(), &mut typed, 0xA0);
-    typed.push(0);
-    install.paths.typed.set(&typed)?;
+    install.paths.typed.set(&crate::files::ansi_text(&typed))?;
     i::record::read_installed(install);
     if !install.names.source.is_empty() {
         install.paths.typed.set(&install.names.source.text())?;
@@ -84,7 +86,7 @@ fn show_folder(install: &crate::install::owner::Install) {
     put_typed(install, &text);
 }
 
-/// `text` as the folder page's text (cut to its place, NUL-ended).
-pub(super) fn put_typed(install: &crate::install::owner::Install, text: &[u8]) {
+/// `text` as the folder page's text (cut to its place).
+pub(super) fn put_typed(install: &crate::install::owner::Install, text: &str) {
     install.paths.typed.set_from(0, text);
 }

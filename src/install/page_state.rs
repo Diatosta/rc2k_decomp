@@ -54,12 +54,16 @@ pub(super) const TEXT_AT: usize = if <Native as Folders>::DRIVES { 2 } else { 0 
 
 /// The folder field's text: the folder typed from `TEXT_AT` to its NUL.
 pub(super) fn typed_text(install: &Install) -> Vec<u8> {
-    install.paths.typed.text_from(TEXT_AT)
+    crate::files::ansi_bytes(&install.paths.typed.text_from(TEXT_AT))
 }
 
-/// `text` as the folder field's text (cut to its place, NUL-ended).
+/// `text` as the folder field's text (cut to its place).
 pub(super) fn store_typed_text(install: &Install, text: &[u8]) {
-    install.paths.typed.set_from(TEXT_AT, text);
+    let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
+    install
+        .paths
+        .typed
+        .set_from(TEXT_AT, &crate::files::ansi_text(&text[..end]));
 }
 
 /// What the folder field's keys ask of the installer: the width of a text in the field's font,
@@ -95,7 +99,8 @@ impl EditHost for FolderHost {
         // The folder typed holds it as the field's text, whole when the field starts at its start.
         <Native as Folders>::first_folder()
             .filter(|_| TEXT_AT == 0)
-            .map(|mut first| {
+            .map(|first| {
+                let mut first = crate::files::ansi_bytes(&first);
                 first.truncate(255);
                 first
             })

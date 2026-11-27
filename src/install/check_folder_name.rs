@@ -3,7 +3,7 @@
 //! `\`, `{`, `}`, `[`, `]`, `|`, 0x7F) or a double backslash.
 
 /// Whether `path` has a bad character or `\\`.
-pub(super) fn check_folder_name(path: &[u8]) -> bool {
+pub(super) fn check_folder_name(path: &str) -> bool {
     // The system's rules (`install::folders`; Windows: `rc2k_core::install::paths::
     // bad_folder_name`).
     use crate::install::folders::{Folders, Native};

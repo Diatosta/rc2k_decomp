@@ -15,7 +15,7 @@ pub(super) fn write_record(
         .then(|| crate::files::state::directory_text(1, "the locale directory"))
         .transpose()?;
     let text = rc2k_core::install::config::record_text(
-        &install.paths.game_dir.text(),
+        &crate::files::ansi_bytes(&install.paths.game_dir.text()),
         locale.as_deref(),
         FULL_INSTALLATION,
     );
@@ -32,5 +32,8 @@ pub(super) fn write_record(
             text.len()
         ),
     };
-    Err(InstallError::Record { path, reason })
+    Err(InstallError::Record {
+        path: crate::files::ansi_text(&path),
+        reason,
+    })
 }

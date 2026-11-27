@@ -6,6 +6,7 @@
 
 use crate::errors::BadInput;
 use crate::files::directories::{make_directory, set_current_directory};
+use crate::files::{ansi_text, host_path};
 use crate::install::install_error::InstallError;
 
 const LIMIT: usize = 0x400;
@@ -14,24 +15,26 @@ const LIMIT: usize = 0x400;
 const PAST_END: BadInput =
     BadInput("a path that does not end in \\ (the original reads past its end)");
 
-/// The folders of `path` (its text, no NUL) gone into, made where missing; the folder that could
-/// not be, if there is one.
-pub fn make_folders(path: &[u8]) -> Result<(), InstallError> {
+/// The folders of `path` gone into, made where missing; the folder that could not be, if there
+/// is one.
+pub fn make_folders(path: &str) -> Result<(), InstallError> {
     use crate::install::folders::{Folders, Native};
     <Native as Folders>::make(path)
 }
 
 /// `folder` (the text up to where it is cut) gone into.
 fn enter(folder: &[u8]) -> Result<(), InstallError> {
-    set_current_directory(folder).map_err(|reason| InstallError::folder(folder, reason))
+    set_current_directory(&host_path(folder))
+        .map_err(|reason| InstallError::folder(&ansi_text(folder), reason))
 }
 
 /// `folder` gone into, made first where it is not there.
 fn enter_or_make(folder: &[u8]) -> Result<(), InstallError> {
-    if set_current_directory(folder).is_ok() {
+    if set_current_directory(&host_path(folder)).is_ok() {
         return Ok(());
     }
-    make_directory(folder).map_err(|reason| InstallError::folder(folder, reason))?;
+    make_directory(&host_path(folder))
+        .map_err(|reason| InstallError::folder(&ansi_text(folder), reason))?;
     enter(folder)
 }
 
