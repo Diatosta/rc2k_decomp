@@ -19,6 +19,24 @@ pub fn grid_reach(reach: u32) -> u32 {
     }
 }
 
+/// The widest view (16:9 over 4:3, a little over for the rounding) whose far cells outside the
+/// view's cone are still left out.
+pub const CONE_CUT_WIDENING_MOST: f32 = 1.34;
+
+/// Whether the far cells outside the view's cone are left out, by the view's widening over 4:3
+/// (the cell's own place decides, though a record's faces can reach a long way from its cell into
+/// the sight of a wider view): up to 16:9, as the original draws; wider views leave it to the
+/// faces' own sight test.
+pub fn cuts_cells_to_cone(widening: f32) -> bool {
+    widening <= CONE_CUT_WIDENING_MOST
+}
+
+/// Whether a face is hidden only when every one of its corners is out of sight (else its first
+/// corner decides): on every view wider than 4:3.
+pub fn tests_every_corner(widening: f32) -> bool {
+    widening > 1.0
+}
+
 /// What `sample_noise` works out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NoiseSample {
@@ -151,12 +169,15 @@ pub fn fog_table(noise: u32, s: &FogSettings) -> Fog {
     }
 }
 
-/// The `side` x `side` cells from (`from`, `from`) on the diagonal of a grid whose rows are
-/// `row` cells long, row by row (5 from the middle less 2 for the sound spots).
-pub fn cells_from(from: u32, side: u32, row: u32) -> Vec<u32> {
-    let first = from.wrapping_mul(row + 1);
+/// The course grid's row: 32 cells, 0x20 dwords apart.
+pub(crate) const GRID_ROW: u32 = 0x20;
+
+/// The `side` x `side` cells from (`from`, `from`) on the grid's diagonal, row by row (3 from
+/// reach - 1 for the environment; 5 from reach - 2 for the sound spots).
+pub fn cells_from(from: u32, side: u32) -> Vec<u32> {
+    let first = from.wrapping_mul(GRID_ROW + 1);
     (0..side)
-        .flat_map(|r| (0..side).map(move |c| first.wrapping_add(r * row + c)))
+        .flat_map(|row| (0..side).map(move |c| first.wrapping_add(row * GRID_ROW + c)))
         .collect()
 }
 
@@ -601,14 +622,27 @@ mod tests {
     }
 
     #[test]
+    fn the_cuts_to_the_sides_by_view() {
+        // 4:3, 16:10 and 16:9 keep the original's cone cut; 21:9 and 32:9 do not.
+        for widening in [1.0, 1.2, 16.0 / 9.0 / (4.0 / 3.0)] {
+            assert!(cuts_cells_to_cone(widening));
+        }
+        for widening in [21.0 / 9.0 / (4.0 / 3.0), 32.0 / 9.0 / (4.0 / 3.0)] {
+            assert!(!cuts_cells_to_cone(widening));
+        }
+        assert!(!tests_every_corner(1.0));
+        assert!(tests_every_corner(1.2));
+        assert!(tests_every_corner(32.0 / 9.0 / (4.0 / 3.0)));
+    }
+
+    #[test]
     fn cells_and_faces() {
         assert_eq!(
-            cells_from(2, 3, 0x20),
+            cells_from(2, 3),
             [0x42, 0x43, 0x44, 0x62, 0x63, 0x64, 0x82, 0x83, 0x84]
         );
-        let five = cells_from(0, 5, 0x20);
+        let five = cells_from(0, 5);
         assert_eq!((five.len(), five[5], five[24]), (25, 0x20, 0x84));
-        assert_eq!(cells_from(1, 2, 0x40), [0x41, 0x42, 0x81, 0x82]);
         assert_eq!(record_faces(u32::MAX, 3), None);
         assert_eq!(record_faces(4, 3), None);
         assert_eq!(record_faces(3, 3), Some((3, 3)));

@@ -11,30 +11,30 @@ use crate::race::sound_spots_store::SoundSpot;
 use crate::race::view_grid::GridSlot;
 use crate::scene::view_matrices::ViewMatrices;
 
+/// The grid and what lies past it that a cell number may reach (as `race::course_grid`).
+const GRID_DWORDS: u32 = 0x1084 / 4;
+
 /// Field `offset` of course record `record`.
 fn record_field(course: &Course, record: u32, offset: u32) -> Result<u32, BadInput> {
     crate::race::course_places::record_field(course.reads(), record, offset)
 }
 
-/// The 25 cells' numbers (five across, rows of the grid's side apart, from reach - 2 on the
-/// diagonal, moved on by the cells a far draw distance adds to the grid's half so that the window
-/// is the one the original's grid gave).
-fn cells(course: &Course, grid: &GridSlot) -> Vec<u32> {
-    let grid = grid.borrow();
-    let from = course
-        .stage_prefs
-        .borrow()
-        .grid_reach
-        .wrapping_add(grid.half_beyond_original)
-        .wrapping_sub(2);
-    rc2k_core::race::view::cells_from(from, 5, grid.side)
+/// The 25 cells' numbers (five across, then on by 0x1C after the fifth: rows
+/// 0x20 apart, from reach - 2 on the diagonal).
+fn cells(course: &Course) -> Vec<u32> {
+    rc2k_core::race::view::cells_from(course.stage_prefs.borrow().grid_reach.wrapping_sub(2), 5)
 }
 
 /// Refuses, before anything, a cell past the grid or a course without records, faces or points.
 fn check(course: &Course, grid: &GridSlot) -> Result<(), Refused> {
-    for c in cells(course, grid) {
-        // A cell past the grid is refused by `cell` (the reach is the stage's value for the
-        // draw distance's level, 4 .. 12 in the shipped stages: inside the grid).
+    for c in cells(course) {
+        if c >= GRID_DWORDS {
+            return Err(BadInput("a sound spot cell past the course grid").into());
+        }
+        // The grid is 32 x 32 cells (1024 dwords); the check above lets 1057 through. The last
+        // cell is (reach - 2) x 0x21 + 0x84, past the grid only for a reach of 30 or more; the
+        // reach is the stage's value for the draw distance's level (4 .. 12 in the shipped
+        // stages), so it stays inside the grid.
         let record: u32 = grid.borrow().cell(c)?;
         if record >= 0x0FFF_FFFF {
             continue;
@@ -147,7 +147,7 @@ pub(super) fn find_sound_spots(
     {
         check(&race.course, grid)?;
         race.frame.sound_spots_mut().clear();
-        for c in cells(&race.course, grid) {
+        for c in cells(&race.course) {
             cell_sound_spots(race, &view.matrices, grid, c)?;
         }
         Ok(())

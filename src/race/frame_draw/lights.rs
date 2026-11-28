@@ -121,7 +121,7 @@ pub fn gather_lamps(ctx: &DrawCtx) -> Result<(), Refused> {
     if count > 0x100 {
         return Err(BadInput("more than 0x100 lit faces").into());
     }
-    if count != 0 && ctx.view.lists.depth_entry_count.get() > sort_max() - 16 {
+    if count != 0 && ctx.view.lists.depth_entry_count.get() > SORT_MAX - 16 {
         return Err(BadInput("the depth list has no room for the lamps").into());
     }
     ctx.view.lamps.borrow_mut().lamp_count = 0;

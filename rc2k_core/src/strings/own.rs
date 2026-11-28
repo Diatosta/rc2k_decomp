@@ -111,11 +111,6 @@ pub mod id {
     pub const CUSTOM: u32 = FIRST + 0xE5;
     /// The advanced page's row for frames drawn between the ticks.
     pub const SMOOTH_FRAMES: u32 = FIRST + 0xB9;
-    /// The graphics page's row for how far the world is drawn, and its three choices.
-    pub const DRAW_DISTANCE: u32 = FIRST + 0x1C0;
-    pub const DRAW_ORIGINAL: u32 = FIRST + 0x1C1;
-    pub const DRAW_FAR: u32 = FIRST + 0x1C2;
-    pub const DRAW_FARTHEST: u32 = FIRST + 0x1C3;
     /// The advanced page's row for the controls a loaded saved game brings.
     pub const SAVE_CONTROLS: u32 = FIRST + 0xBB;
     /// The advanced page's rows for saving replays and progress on their own, and the lists'
@@ -354,10 +349,6 @@ pub const KEYS: &[(&str, u32)] = &[
     ("graphics.display", id::DISPLAY),
     ("graphics.frames_a_second", id::FRAMES_A_SECOND),
     ("advanced.smooth_frames", id::SMOOTH_FRAMES),
-    ("graphics.draw_distance", id::DRAW_DISTANCE),
-    ("graphics.draw_original", id::DRAW_ORIGINAL),
-    ("graphics.draw_far", id::DRAW_FAR),
-    ("graphics.draw_farthest", id::DRAW_FARTHEST),
     ("advanced.saved_game_controls", id::SAVE_CONTROLS),
     ("advanced.save_every_stage", id::SAVE_EVERY_STAGE),
     ("advanced.auto_save_replays", id::AUTO_SAVE_REPLAYS),

@@ -153,7 +153,6 @@ pub(crate) mod viewer_state_store;
 pub(crate) mod viewer_tip;
 pub(crate) mod work_store;
 
-pub(crate) mod draw_distance_choice;
 pub(crate) mod vars_store;
 pub(crate) mod view_course;
 pub(crate) mod view_cuts;

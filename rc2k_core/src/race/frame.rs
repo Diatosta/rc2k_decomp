@@ -153,18 +153,17 @@ pub fn record_cell(place: u32) -> Option<(u32, u32)> {
     (place != u32::MAX).then_some((place & 0x7FF, place >> 11 & 0x7FF))
 }
 
-/// The cell a record at (`x`, `z`) goes in, from the corner (& 0x7FF); None outside the span or
-/// the grid of `side` cells a side.
-pub fn grid_cell(x: u32, z: u32, corner: (u32, u32), span: u32, side: u32) -> Option<u32> {
+/// The cell a record at (`x`, `z`) goes in, from the corner (& 0x7FF); None outside the span.
+pub fn grid_cell(x: u32, z: u32, corner: (u32, u32), span: u32) -> Option<u32> {
     let column = x.wrapping_sub(corner.0) & 0x7FF;
-    if column > span || column >= side {
+    if column > span || column >= GRID_SIDE {
         return None;
     }
     let row = z.wrapping_sub(corner.1) & 0x7FF;
-    if row > span || row >= side {
+    if row > span || row >= GRID_SIDE {
         return None;
     }
-    Some(row.wrapping_mul(side).wrapping_add(column))
+    Some(row.wrapping_mul(GRID_SIDE).wrapping_add(column))
 }
 
 /// The colour levels of a checkpoint.
@@ -262,17 +261,15 @@ mod tests {
         );
         assert_eq!(record_cell(u32::MAX), None);
         assert_eq!(record_cell(5 | 7 << 11), Some((5, 7)));
-        assert_eq!(grid_cell(5, 7, (4, 4), 4, GRID_SIDE), Some(3 * 32 + 1));
-        assert_eq!(grid_cell(9, 7, (4, 4), 4, GRID_SIDE), None);
-        assert_eq!(grid_cell(3, 7, (4, 4), 4, GRID_SIDE), None);
+        assert_eq!(grid_cell(5, 7, (4, 4), 4), Some(3 * 32 + 1));
+        assert_eq!(grid_cell(9, 7, (4, 4), 4), None);
+        assert_eq!(grid_cell(3, 7, (4, 4), 4), None);
         // A span of 32 reaches the cells 0 ..= 32; the grid ends at 31.
-        assert_eq!(grid_cell(36, 4, (4, 4), 32, GRID_SIDE), None);
-        assert_eq!(grid_cell(4, 36, (4, 4), 32, GRID_SIDE), None);
-        assert_eq!(grid_cell(36, 36, (4, 4), 32, GRID_SIDE), None);
-        assert_eq!(grid_cell(35, 34, (4, 4), 32, GRID_SIDE), Some(30 * 32 + 31));
-        assert_eq!(grid_cell(36, 34, (4, 4), 64, 64), Some(30 * 64 + 32));
-        assert_eq!(grid_cell(68, 4, (4, 4), 64, 64), None);
-        assert_eq!(grid_cell(36, 34, (4, 4), 32, GRID_SIDE), None);
+        assert_eq!(grid_cell(36, 4, (4, 4), 32), None);
+        assert_eq!(grid_cell(4, 36, (4, 4), 32), None);
+        assert_eq!(grid_cell(36, 36, (4, 4), 32), None);
+        assert_eq!(grid_cell(35, 34, (4, 4), 32), Some(30 * 32 + 31));
+        assert_eq!(grid_cell(36, 34, (4, 4), 32), None);
     }
 
     #[test]

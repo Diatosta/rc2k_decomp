@@ -343,14 +343,13 @@ pub fn depth_key(depth: u32) -> u32 {
     depth.wrapping_add(0x200_0000) >> 10
 }
 
-/// The room of the depth list and of the sort list (the original's 0x1000, with room for the
-/// far draw distances' larger grids).
-pub const MOST_DEPTH_ENTRIES: u32 = 0x4000;
+/// The depth entries' room.
+pub(crate) const MOST_DEPTH_ENTRIES: u32 = 0x1000;
 
-/// Refused at `room` entries or more (`DrawDistance::list_room`).
-pub fn depth_entry_room(count: u32, room: u32) -> Result<(), Invalid> {
-    if count >= room {
-        return Err(Invalid("a depth entry past the table"));
+/// Refused past the room.
+pub fn depth_entry_room(count: u32) -> Result<(), Invalid> {
+    if count >= MOST_DEPTH_ENTRIES {
+        return Err(Invalid("a depth entry past the 0x1000"));
     }
     Ok(())
 }
@@ -675,9 +674,7 @@ mod tests {
         assert_eq!(average_key(-8), (-2i32) as u32);
         assert_eq!(depth_key(0x400), 0x8001);
         assert_eq!(depth_key(0xFE00_0000), 0);
-        assert!(depth_entry_room(0xFFF, 0x1000).is_ok());
-        assert!(depth_entry_room(0x1000, 0x1000).is_err());
-        assert!(depth_entry_room(0x1000, MOST_DEPTH_ENTRIES).is_ok());
+        assert!(depth_entry_room(0xFFF).is_ok() && depth_entry_room(0x1000).is_err());
         assert_eq!(material_bits(0x1F), (7, 8));
         assert_eq!(frame_place(3, 0x1D), (5, 29));
     }

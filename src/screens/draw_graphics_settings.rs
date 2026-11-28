@@ -86,7 +86,6 @@ pub fn draw_graphics_settings(
             &mut screen,
             &frame_limit_text(o),
         )?;
-        use rc2k_core::race::draw_distance::DrawDistance;
         use rc2k_core::strings::own::id;
         let hud_box = match crate::hud::box_ratio::get() {
             rc2k_core::hud::anchor::BoxRatio::Full => own(id::FULL_SCREEN),
@@ -98,12 +97,6 @@ pub fn draw_graphics_settings(
             crate::platform::window_mode::WindowMode::Borderless => id::BORDERLESS,
         });
         rc2k_core::screens::settings_pages::graphics_display(&mut screen, &hud_box, &window)?;
-        let draw_distance = own(match crate::race::draw_distance_choice::get() {
-            DrawDistance::Original => id::DRAW_ORIGINAL,
-            DrawDistance::Far => id::DRAW_FAR,
-            DrawDistance::Farthest => id::DRAW_FARTHEST,
-        });
-        rc2k_core::screens::settings_pages::graphics_draw_distance(&mut screen, &draw_distance)?;
         let mut scale = rc2k_core::strings::format::decimal(
             crate::render::render_scale(),
             rc2k_core::strings::format::Pad::None,
