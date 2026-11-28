@@ -114,27 +114,21 @@ fn every_name_in_a_description_resolves() {
     }
 }
 
-const VARS: [ScreenVar; 17] = [
+const VARS: [ScreenVar; 11] = [
     ScreenVar::ArcadeLevel,
     ScreenVar::ArcadeStage,
     ScreenVar::StageMode,
     ScreenVar::NoticeDue,
-    ScreenVar::ActionMode,
-    ScreenVar::ClearsEscapeFlag,
     ScreenVar::CurrentPlayer,
     ScreenVar::EventIndex,
     ScreenVar::EventSection,
-    ScreenVar::ServiceNext,
     ScreenVar::StageGroup,
     ScreenVar::StageNumber,
     ScreenVar::StageSub,
-    ScreenVar::LeftService,
-    ScreenVar::Quiet,
     ScreenVar::Highlight,
-    ScreenVar::YesNoAnswer,
 ];
 
-const FLAGS: [ScreenFlag; 10] = [
+const FLAGS: [ScreenFlag; 15] = [
     ScreenFlag::EscapePressed,
     ScreenFlag::EventOver,
     ScreenFlag::Asking,
@@ -145,6 +139,11 @@ const FLAGS: [ScreenFlag; 10] = [
     ScreenFlag::SkipEditValues,
     ScreenFlag::StandingsShown,
     ScreenFlag::LeftByKey,
+    ScreenFlag::ActionStays,
+    ScreenFlag::SaidYes,
+    ScreenFlag::LeftService,
+    ScreenFlag::Quiet,
+    ScreenFlag::ServiceNext,
 ];
 
 const SCENE_VARS: [SceneVar; 11] = [
@@ -437,7 +436,7 @@ impl ScreenHost for ScriptedHost<'_> {
     }
     fn confirm_leaving(&mut self) -> Result<(), Refused> {
         // The question is answered yes.
-        self.real.entry.menus.tables.pages.write().yes_no_answer = 1u32;
+        self.real.entry.menus.tables.pages.write().said_yes = true;
         Ok(())
     }
     fn answered_yes(&self) -> bool {

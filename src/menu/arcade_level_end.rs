@@ -22,7 +22,7 @@ pub fn arcade_level_end(
     if !won(play.results.read().players[0].position) {
         crate::sound::play_tune_7::play_tune_7(entry.owners);
         run_screen(ScreenId::ArcadeLevelEndResults, entry)?;
-        play.arcade.write().retry = 1u32;
+        play.arcade.write().retry = true;
         return Ok(());
     }
     let level = won_level(play.arcade.read().level)?;

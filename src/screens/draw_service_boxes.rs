@@ -60,11 +60,6 @@ const BACKDROP_BOXES: [[u32; 4]; 30] = [
     [0x18F, 0x17E, 0x3, 0xA6],
 ];
 
-/// The see-through value shared by the boxes.
-fn see_through(screens: &Screens) -> u32 {
-    screens.state.read().service_ui.box_colour_a
-}
-
 /// A quad in the colour of the item being drawn, see-through.
 fn shade(o: Owners<'static>, x: u32, y: u32, w: u32, h: u32) -> Result<(), Refused> {
     let screens = &o.menus.screens;
@@ -75,13 +70,13 @@ fn shade(o: Owners<'static>, x: u32, y: u32, w: u32, h: u32) -> Result<(), Refus
         w,
         h,
         screens.state.read().service_ui.box_colour_b,
-        see_through(screens),
+        rc2k_core::screens::panels::BOX_SEE,
     )
 }
 
 /// A quad in the dark colour of the inside of a box, see-through.
 fn dark(o: Owners<'static>, x: u32, y: u32, w: u32, h: u32) -> Result<(), Refused> {
-    quad(o, x, y, w, h, DARK, see_through(&o.menus.screens))
+    quad(o, x, y, w, h, DARK, rc2k_core::screens::panels::BOX_SEE)
 }
 
 /// Sets the colour of an item's boxes from its two inspection flags.
@@ -119,7 +114,7 @@ fn panel(
     colour: u32,
 ) -> Result<(), Refused> {
     let screens = &o.menus.screens;
-    quad(o, x, y, w, h, colour, see_through(screens))?;
+    quad(o, x, y, w, h, colour, rc2k_core::screens::panels::BOX_SEE)?;
     let outline = Outline::around(x, y, w, h);
     outline.draw(o, BLACK)?;
     if blinking(screens, item) {
@@ -224,7 +219,6 @@ fn tall_item(o: Owners<'static>, item: u32) -> Result<(), Refused> {
 
 /// The service area's boxes, in drawing order.
 pub fn draw_service_boxes(o: Owners<'static>) -> Result<(), Refused> {
-    let menus = o.menus;
     for [x, y, w, h] in BACKDROP_BOXES {
         quad(
             o,
@@ -233,7 +227,7 @@ pub fn draw_service_boxes(o: Owners<'static>) -> Result<(), Refused> {
             w,
             h,
             BACKDROP,
-            menus.screens.state.read().service_ui.fade_full,
+            rc2k_core::screens::panels::FULL_SEE,
         )?;
     }
     panel(o, HEADER_ITEM, [0x42, 0x44, 0x29D, 0x1B], BLUE)?;

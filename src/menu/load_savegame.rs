@@ -57,8 +57,8 @@ fn load_and_run(o: Owners<'static>) -> Result<(), Refused> {
     cars(&data.slots)?;
 
     crate::menu::ready_players::ready_players(menus, data)?;
-    menus.screens.event.write().event_goes_on = 1u32;
-    menus.play.champ_view.write().reset_times = 0u32;
+    menus.screens.event.write().event_goes_on = true;
+    menus.play.champ_view.write().reset_times = false;
     menus.screens.event.write().event_out = 0u32;
     if !read_savegame_slot_in(saves, slot)?.is_taken() {
         crate::sound::play_menu_sound::play_menu_sound(
@@ -96,7 +96,7 @@ fn load_and_run(o: Owners<'static>) -> Result<(), Refused> {
         }
         Err(other) => return Err(other),
     }
-    menus.screens.event.write().continuing_save = 1u32;
+    menus.screens.event.write().continuing_save = true;
     crate::menu::link_player_names::link_player_names(data)?;
     if menus.play.champ_view.read().event_mode == EventMode::A8 {
         crate::menu::run_a8_championship::run_a8_championship_in(o)?;

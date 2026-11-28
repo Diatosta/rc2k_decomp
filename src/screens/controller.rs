@@ -1,5 +1,5 @@
-//! The controller page's axis learning: while `controls.learning` is 1 (for at most 5 s from
-//! the learning start time), the control being learnt takes the axis or the direction the player
+//! The controller page's axis learning: while `controls.learning` holds a control (for at most
+//! 5 s from its start time), the control being learnt takes the axis or the direction the player
 //! moves, into the player's profile for the controller.
 
 use crate::errors::{BadInput, Refused};
@@ -7,10 +7,10 @@ use crate::input::owner::Input;
 use crate::menu::owner::Menus;
 use rc2k_core::system::time::Millis;
 
-/// With 5 s gone the learning stops (`ControlsScreen.learned` -1) and the control stays as it
-/// was. The chosen item's prompt (string 0x3BE) is drawn while `DrawWork.blink` is 1. The
-/// first button, hat direction or (for accelerate, brake, left and right) axis that moves
-/// from the controller's rest goes into the player's profile. Space stops it with nothing, and
+/// With 5 s gone the learning stops and the control stays as it was. The chosen item's prompt
+/// (string 0x3BE) is drawn while `DrawWork.blink` is 1. The first button, hat direction or (for
+/// accelerate, brake, left and right) axis that moves from the controller's rest goes into the
+/// player's profile. Space stops it with nothing, and
 /// so does a pad's Back held for a second (let go sooner it is learnt as a button).
 /// Refuses a player without its record.
 pub fn learn_axis(
@@ -22,9 +22,9 @@ pub fn learn_axis(
     let menus = o.menus;
     let controls = &menus.screens.controls;
     let screens = &menus.screens;
-    if controls.learning.get() != 1 {
+    let Some(learning) = controls.learning.get() else {
         return Ok(());
-    }
+    };
     let Some(player) =
         crate::game_data::player::player(&data.slots, screens.event.read().current_player)
     else {
@@ -33,10 +33,9 @@ pub fn learn_axis(
     // The logic is in `rc2k_core::screens::learning` (`timed_out`).
     use rc2k_core::screens::learning as l;
     let since = crate::clock::tick_count::tick_count(&o.system.session.picture_clock)
-        .since(controls.learn_start.get());
+        .since(learning.started);
     if l::timed_out(since) {
-        controls.learned.set(l::TIMED_OUT);
-        controls.learning.set(0);
+        controls.learning.set(None);
         return Ok(());
     }
     if screens.draw_work.read().blink {
@@ -47,7 +46,7 @@ pub fn learn_axis(
             .item(&menus.tables.menus, screens.loop_flags.read().item)?;
         // The prompt names what the row takes.
         use rc2k_core::input::profile::Row;
-        let prompt = match controls_row(controls) {
+        let prompt = match rc2k_core::input::profile::Row::of_control(learning.control) {
             Some(Row::SteeringAxis) => rc2k_core::strings::own::id::PROMPT_STEERING,
             Some(Row::AccelerateAxis | Row::BrakeAxis) => rc2k_core::strings::own::id::PROMPT_AXIS,
             _ => rc2k_core::strings::own::id::PROMPT_BUTTON,
@@ -64,11 +63,10 @@ pub fn learn_axis(
     // Space cancels; else what moved from the controller's rest is learnt into the player's
     // profile for the controller.
     if crate::input::take_key::take_key(input) == rc2k_core::input::scan_codes::SPACE {
-        controls.learning.set(0);
+        controls.learning.set(None);
         return Ok(());
     }
-    let control = controls.learned.get();
-    let Some(row) = rc2k_core::input::profile::Row::of_control(control) else {
+    let Some(row) = rc2k_core::input::profile::Row::of_control(learning.control) else {
         return Err(crate::errors::BadInput("a learned control past the bindings").into());
     };
     let controller = player.get().controller;
@@ -88,7 +86,7 @@ pub fn learn_axis(
         match back_hold(input, now.buttons >> BACK_BUTTON & 1 != 0, clock) {
             BackHold::Held => return Ok(()),
             BackHold::Cancelled => {
-                controls.learning.set(0);
+                controls.learning.set(None);
                 return Ok(());
             }
             BackHold::Tapped if row.takes_axis() => {}
@@ -110,16 +108,9 @@ pub fn learn_axis(
         crate::input::profiles::with_profile(input, current, controller, |profile| {
             rc2k_core::input::profile::learn(profile, row, found);
         });
-        controls.learning.set(0);
+        controls.learning.set(None);
     }
     Ok(())
-}
-
-/// The row being learnt.
-fn controls_row(
-    controls: &crate::screens::controls_store::ControlsScreen,
-) -> Option<rc2k_core::input::profile::Row> {
-    rc2k_core::input::profile::Row::of_control(controls.learned.get())
 }
 
 /// The pad's Back in the profiles' numbering of a gamepad's buttons.

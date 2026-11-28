@@ -33,7 +33,6 @@ use rc2k_core::scene::carousel;
 /// A dword of the menus' carousel or of its list of textures.
 #[derive(Clone, Copy)]
 pub enum Field {
-    SetUp,
     /// `Carousel::textures[k]`.
     Texture(usize),
     /// `carousel.kinds[k]`.
@@ -53,7 +52,6 @@ impl Field {
     pub fn set(self, carousel: &Carousel, value: u32) {
         let mut fields = carousel.write();
         match self {
-            Field::SetUp => fields.set_up = value,
             Field::Texture(k) => fields.textures[k] = value,
             Field::Kind(k) => fields.kinds[k] = value,
             Field::Count => fields.count = value,
@@ -167,7 +165,6 @@ fn cars(
     size: u32,
 ) -> Result<(), BadInput> {
     {
-        parts.carousel.write().set_up = 1;
         parts.carousel.set_list(list);
         let mut n = 0;
         loop {
@@ -217,7 +214,6 @@ pub fn set_up_carousel(
                 cars(parts, scratch, CarList::First, 0xF)?;
             }
             0xC => {
-                parts.carousel.write().set_up = 1;
                 parts.carousel.set_list(CarList::A8);
                 scratch.front_end().object.borrow_mut().size = 0xCu32;
                 parts.carousel.write().kinds[..FIXED_KINDS.len()].copy_from_slice(&FIXED_KINDS);
@@ -235,7 +231,6 @@ pub fn set_up_carousel(
             0xE => {
                 let list = given()?;
                 check_cars(parts, list, true)?;
-                parts.carousel.write().set_up = 1;
                 let count = reading(parts, list, |read| carousel::list_end(read, 1).unwrap_or(0))?;
                 if count == 1 {
                     let first = list_entry(parts, list, 0)?;

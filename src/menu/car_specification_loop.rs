@@ -20,13 +20,13 @@ fn set_up_first(set_up: &SetUp) -> Result<(), Refused> {
     let screens = &set_up.menus.screens;
     set_up.set_view(-160, -100, 0x100);
     set_up.prepare_scene();
-    screens.flow.write().turning = 0x1u32;
+    screens.flow.write().turning = true;
     screens.carousel.write().menu = 0xBu32;
     set_up.carousel_with(None)?;
     let item = screens.items.current(slot::CAR_SPECIFICATION);
     screens.loop_flags.write().item = item;
     screens.carousel.write().front = item.wrapping_sub(1);
-    screens.flow.write().turning = 0x0u32;
+    screens.flow.write().turning = false;
     screens.carousel.write().front = screens.event.read().shown.car;
     Ok(())
 }

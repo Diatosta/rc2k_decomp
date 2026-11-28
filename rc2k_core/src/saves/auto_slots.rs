@@ -67,13 +67,16 @@ impl Kind {
 }
 
 /// The replay slot (`race::viewer::ReplayFile`'s number) that the replays' list's slot `listed`
-/// stands for: the slot itself, or for a row of the Auto page the file it shows. The "none
-/// chosen" answer, -1, is as it was.
-pub fn replay_slot(listed: u32, rows: Rows) -> u32 {
-    match Kind::Replay.row_of(listed).and_then(|row| rows.file(row)) {
-        Some(file) => crate::race::viewer::AUTO_FROM + file as u32,
-        None => listed,
-    }
+/// stands for: the slot itself, or for a row of the Auto page the file it shows. "None chosen"
+/// stays none.
+pub fn replay_slot(listed: Option<u32>, rows: Rows) -> Option<u32> {
+    let listed = listed?;
+    Some(
+        match Kind::Replay.row_of(listed).and_then(|row| rows.file(row)) {
+            Some(file) => crate::race::viewer::AUTO_FROM + file as u32,
+            None => listed,
+        },
+    )
 }
 
 /// How a damaged slot is named to the player: a slot's number from 1, or the Auto page's row
@@ -398,14 +401,14 @@ mod tests {
         s[3] = Some(7);
         let rows = rows(&s);
         // A slot of the player's: as it is, and the answer "none".
-        assert_eq!(replay_slot(44, rows), 44);
-        assert_eq!(replay_slot(u32::MAX, rows), u32::MAX);
+        assert_eq!(replay_slot(Some(44), rows), Some(44));
+        assert_eq!(replay_slot(None, rows), None);
         // The Auto page: the file of the row, in both columns.
         let auto = crate::race::viewer::AUTO_FROM;
-        assert_eq!(replay_slot(FIRST_LISTED, rows), auto + 3);
-        assert_eq!(replay_slot(FIRST_LISTED + 1, rows), auto);
-        assert_eq!(replay_slot(FIRST_LISTED + 11, rows), auto + 11);
-        assert_eq!(replay_slot(FIRST_LISTED + 19, rows), auto + 19);
+        assert_eq!(replay_slot(Some(FIRST_LISTED), rows), Some(auto + 3));
+        assert_eq!(replay_slot(Some(FIRST_LISTED + 1), rows), Some(auto));
+        assert_eq!(replay_slot(Some(FIRST_LISTED + 11), rows), Some(auto + 11));
+        assert_eq!(replay_slot(Some(FIRST_LISTED + 19), rows), Some(auto + 19));
     }
 
     #[test]

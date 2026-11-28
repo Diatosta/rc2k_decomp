@@ -138,8 +138,7 @@ pub fn draw_control_bindings(
     else {
         return Err(BadInput("no current player").into());
     };
-    let learning: u32 = controls.learning.get();
-    let learning_row: u32 = controls.learned.get();
+    let learning = controls.learning.get();
     use crate::menu::axes_items::{
         ROWS_PER_PAGE, page_shown, row_at, row_label, set_look, shifter_on, shown_look,
     };
@@ -155,7 +154,7 @@ pub fn draw_control_bindings(
         let label = row.map_or(id::BLANK, row_label);
         set_look(menus, 2 + slot as u32, shown_look(label), row.is_none())?;
         if let Some(row) = row {
-            let learning_this = learning == 1 && row.control() == learning_row;
+            let learning_this = learning.is_some_and(|l| row.control() == l.control);
             if learning_this {
                 learnt = Some(slot);
             } else if let Some(picture) = binding_picture(o, player, row) {

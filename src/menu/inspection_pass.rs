@@ -26,7 +26,7 @@ pub(super) fn inspection_pass(menus: &Menus, entry: &Entry) -> Result<(), Refuse
             crate::menu::driver_stats::car_table(p, data)?;
         }
     }
-    menus.screens.event.write().event_goes_on = 1u32;
+    menus.screens.event.write().event_goes_on = true;
     for (n, &p) in players.iter().enumerate() {
         menus.screens.event.write().current_player = n as u32;
         if !passes::takes_part(p.get().entry) {
@@ -44,7 +44,7 @@ pub(super) fn inspection_pass(menus: &Menus, entry: &Entry) -> Result<(), Refuse
         crate::system::pause::pause(entry.owners, passes::SCREEN_PAUSE);
         crate::menu::fade_in::fade_in(entry.owners)?;
         run_screen(ScreenId::InspectionArea, entry)?;
-        if menus.tables.pages.read().yes_no_answer == 1 {
+        if menus.tables.pages.read().said_yes {
             return Ok(());
         }
         crate::menu::fades::fade(entry.owners, true)?;
@@ -54,7 +54,7 @@ pub(super) fn inspection_pass(menus: &Menus, entry: &Entry) -> Result<(), Refuse
         menus.screens.event.read().event_out,
         menus.screens.event.read().player_count,
     ) {
-        menus.screens.event.write().event_goes_on = 0u32;
+        menus.screens.event.write().event_goes_on = false;
     }
     Ok(())
 }

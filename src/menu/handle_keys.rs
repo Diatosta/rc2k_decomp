@@ -31,7 +31,7 @@ pub fn handle_keys(o: Owners<'static>, elapsed: u32) -> Result<Pressed, Refused>
     let menus = o.menus;
     let nothing = Pressed::Nothing;
     if keys::keys_off(menus.screens.state.read().service_ui.box_shown, || {
-        menus.screens.controls.learning.get()
+        menus.screens.controls.learning.get().is_some()
     }) {
         return Ok(nothing);
     }

@@ -64,10 +64,15 @@ pub struct MenuItem {
     pub skip_mark: u32,
     pub measuring_font: MenuFont,
     pub highlight_font: MenuFont,
-    /// What `menu::run_item_action` hands the action (and stores in `DrawWork.action_mode`).
+    /// What `menu::run_item_action` hands the action: 1, or `STAYING_ACTION` for an action that
+    /// leaves the screen as it is.
     pub action_value: u32,
     pub spaced: u32,
 }
+
+/// The `action_value` of an item whose action leaves the screen as it is: the loop goes on with the
+/// next frame instead of setting the screen up again.
+pub const STAYING_ACTION: u32 = 2;
 
 /// A screen's list of functions, run in order (`menu::run_list`).
 #[derive(Debug)]

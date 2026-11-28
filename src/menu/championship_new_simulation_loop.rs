@@ -14,7 +14,7 @@ use crate::menu::screen_loop::{
 fn set_up_first(set_up: &SetUp) -> Result<(), Refused> {
     let menus = set_up.menus;
     menus.tables.captions.write().left_by_key = false;
-    menus.screens.flow.write().turning = 0x1u32;
+    menus.screens.flow.write().turning = true;
     menus.screens.carousel.write().menu = 0x2u32;
     set_up.carousel_with(None)?;
     let item = menus

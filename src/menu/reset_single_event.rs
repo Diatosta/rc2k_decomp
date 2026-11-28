@@ -20,7 +20,7 @@ pub fn reset_single_event(data: &GameData, play: &Play, screens: &Screens) -> Re
         .drivers
         .each(count, crate::game_data::drivers_store::Driver::begin);
 
-    screens.event.write().event_goes_on = 1u32;
+    screens.event.write().event_goes_on = true;
     screens.event.write().event_out = 0u32;
 
     for n in (0..4).rev() {

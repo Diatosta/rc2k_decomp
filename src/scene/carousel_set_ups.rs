@@ -4,12 +4,11 @@
 use crate::scene::set_up_carousel::Field;
 use crate::scene::set_up_carousel::Op::{self, Fill, Run, Set};
 
-/// The stores of one menu, in the order the game makes them: `set_up`, the fill, the
+/// The stores of one menu, in the order the game makes them: the fill, the
 /// textures (`textures[k]` to `Carousel::textures[k]`), the front-end object's size, the
 /// kinds (`kinds[k]` to `carousel.kinds[k]`), the count, the front, angle and direction (0
 /// in all 17), the spacing, y, z and the forward step. `N` is the number of stores.
 const fn menu_ops<const N: usize>(
-    set_up: u32,
     textures: &[u32],
     size: u32,
     kinds: &[u32],
@@ -17,8 +16,7 @@ const fn menu_ops<const N: usize>(
     [spacing, y, z, forward]: [u32; 4],
 ) -> [Op; N] {
     let mut ops = [Fill; N];
-    ops[0] = Set(Field::SetUp, set_up);
-    let mut n = 2; // ops[1] is the fill
+    let mut n = 1; // ops[0] is the fill
     let mut k = 0;
     while k < textures.len() {
         ops[n] = Set(Field::Texture(k), textures[k]);
@@ -48,13 +46,12 @@ const fn menu_ops<const N: usize>(
     ops
 }
 
-/// One menu's list: `menu!(NAME, set_up, textures [..], size, kinds [..], count, [spacing,
+/// One menu's list: `menu!(NAME, textures [..], size, kinds [..], count, [spacing,
 /// y, z, forward])`.
 macro_rules! menu {
-    ($(#[$doc:meta])* $name:ident, $set_up:expr, textures [$($t:expr),+], $size:expr, kinds [$($k:expr),+], $count:expr, $tail:expr) => {
+    ($(#[$doc:meta])* $name:ident, textures [$($t:expr),+], $size:expr, kinds [$($k:expr),+], $count:expr, $tail:expr) => {
         $(#[$doc])*
-        const $name: &[Op] = &menu_ops::<{ 11 + [$($t),+].len() + [$($k),+].len() }>(
-            $set_up,
+        const $name: &[Op] = &menu_ops::<{ 10 + [$($t),+].len() + [$($k),+].len() }>(
             &[$($t),+],
             $size,
             &[$($k),+],
@@ -65,97 +62,97 @@ macro_rules! menu {
 }
 
 menu!(
-    MENU_00, 1,
+    MENU_00,
     textures [0xB, 0xC, 0x5, 0x7, 0x8, 0x9], 16,
     kinds [0x267, 0x269, 0x275, 0x262, 0x26D], 5,
     [0x214C0, 0xFFFF4000, 0x36F00, 0x20000]
 );
 menu!(
-    MENU_01, 1,
+    MENU_01,
     textures [0x6, 0x4, 0x13, 0x11, 0xE], 14,
     kinds [0x261, 0x25F, 0x278, 0x276, 0x26B, 0x26D], 6,
     [0x1D4C0, 0xFFFFD000, 0x34F00, 0x1D000]
 );
 menu!(
-    MENU_02, 0,
+    MENU_02,
     textures [0x5, 0x10], 16,
     kinds [0x270, 0x264, 0x26F, 0x265, 0x26C, 0x26D], 6,
     [0x214C0, 0xFFFF4000, 0x36F00, 0x20000]
 );
 menu!(
-    MENU_03, 1,
+    MENU_03,
     textures [0x14, 0xE, 0x7], 16,
     kinds [0x27B, 0x269, 0x26D], 3,
     [0x214C0, 0xFFFF4000, 0x36F00, 0x20000]
 );
 menu!(
-    MENU_04, 1,
+    MENU_04,
     textures [0x10, 0x5], 16,
     kinds [0x270, 0x264, 0x26D], 3,
     [0x214C0, 0xFFFF4000, 0x36F00, 0x20000]
 );
 menu!(
-    MENU_05, 0,
+    MENU_05,
     textures [0x0, 0x2, 0x3, 0x5], 16,
     kinds [0x259, 0x25A, 0x25B, 0x25C, 0x25D, 0x25E, 0x26D], 7,
     [0x214C0, 0xFFFF4000, 0x36F00, 0x20000]
 );
 menu!(
-    MENU_06, 1,
+    MENU_06,
     textures [0x15, 0x16, 0x8, 0x9, 0x5], 16,
     kinds [0x27D, 0x27C, 0x263, 0x26D], 4,
     [0x214C0, 0xFFFF4000, 0x36F00, 0x20000]
 );
 menu!(
-    MENU_07, 1,
+    MENU_07,
     textures [0x10, 0x11, 0xD, 0xA, 0x8, 0x17, 0x5, 0xF], 16,
     kinds [0x27A, 0x268, 0x26A, 0x266, 0x263, 0x279, 0x263, 0x268, 0x26D], 9,
     [0x235C0, 0xFFFF4000, 0x27900, 0x20000]
 );
 menu!(
-    MENU_08, 1,
+    MENU_08,
     textures [0x10, 0x5], 16,
     kinds [0x270, 0x271, 0x272, 0x273, 0x26D], 5,
     [0x235C0, 0xFFFF4000, 0x27900, 0x20000]
 );
 menu!(
-    MENU_09, 1,
+    MENU_09,
     textures [0x18, 0x17, 0xE, 0x12, 0x5], 16,
     kinds [0x274, 0x27E, 0x26B, 0x277, 0x26D], 5,
     [0x235C0, 0xFFFF4000, 0x27900, 0x20000]
 );
 menu!(
-    MENU_0A, 1,
+    MENU_0A,
     textures [0xF, 0xC, 0xD, 0x7, 0x7, 0x13, 0x12], 16,
     kinds [0x26E, 0x269, 0x26A, 0x27B, 0x262, 0x279, 0x277, 0x27F], 8,
     [0x235C0, 0xFFFF4000, 0x27900, 0x20000]
 );
 menu!(
-    MENU_0F, 1,
+    MENU_0F,
     textures [0xF, 0xD, 0x7, 0x5], 16,
     kinds [0x26E, 0x26A, 0x27B, 0x262, 0x26D], 5,
     [0x235C0, 0xFFFF4000, 0x27900, 0x20000]
 );
 menu!(
-    MENU_10, 1,
+    MENU_10,
     textures [0x1, 0xD, 0x7, 0x5], 16,
     kinds [0x280, 0x26A, 0x26A, 0x262, 0x26D], 5,
     [0x235C0, 0xFFFF4000, 0x27900, 0x20000]
 );
 menu!(
-    MENU_11, 1,
+    MENU_11,
     textures [0xA, 0x8, 0x5, 0x19, 0x10], 16,
     kinds [0x26D, 0x266, 0x263, 0x28B, 0x28C, 0x28D, 0x28E, 0x27A, 0x263], 9,
     [0x235C0, 0xFFFF4000, 0x27900, 0x20000]
 );
 menu!(
-    MENU_12, 1,
+    MENU_12,
     textures [0xB, 0xE, 0x10, 0x5], 16,
     kinds [0x267, 0x26B, 0x270, 0x26D], 4,
     [0x214C0, 0xFFFF4000, 0x36F00, 0x20000]
 );
 menu!(
-    MENU_13, 1,
+    MENU_13,
     textures [0xF, 0xC, 0xD, 0x7, 0x7, 0x13, 0x12], 16,
     kinds [0x26E, 0x26A, 0x27B, 0x262, 0x279, 0x277, 0x27F], 5,
     [0x235C0, 0xFFFF4000, 0x27900, 0x20000]
@@ -164,13 +161,13 @@ menu!(
     /// The single rally's players menu: the split screens of three and four players shown by
     /// the third and fourth players' helmets of the players' details menu, the back item's
     /// object last.
-    MENU_15, 0,
+    MENU_15,
     textures [0x5, 0x10], 16,
     kinds [0x270, 0x264, 0x26F, 0x265, 0x26C, 0x272, 0x273, 0x26D], 8,
     [0x214C0, 0xFFFF4000, 0x36F00, 0x20000]
 );
 menu!(
-    MENU_14, 1,
+    MENU_14,
     textures [0xF, 0xC, 0xD, 0x7, 0x7, 0x13, 0x12], 16,
     kinds [0x26E, 0x26A, 0x27B, 0x262, 0x279, 0x277], 5,
     [0x235C0, 0xFFFF4000, 0x27900, 0x20000]

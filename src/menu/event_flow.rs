@@ -56,7 +56,7 @@ pub(super) fn set_switch(menus: &Menus, system: &System, s: Switch, on: bool) {
 }
 
 pub fn yes(pages: &MenuPages) -> bool {
-    pages.read().yes_no_answer == 1
+    pages.read().said_yes
 }
 
 /// The current player's record, refused past the four.

@@ -11,8 +11,8 @@ use std::cell::{Ref, RefCell, RefMut};
 pub struct CarouselData {
     /// The kind of the entry being drawn.
     pub kind: u32,
-    /// The menu's list of cars, `CarList::code` (0: none); `Carousel::list`.
-    pub entries: u32,
+    /// The menu's list of cars, none before one is set up; `Carousel::list`.
+    pub entries: Option<CarList>,
     /// 1 after right, -1 after left, 0 at rest.
     pub direction: u32,
     /// The x spacing of the places.
@@ -37,9 +37,6 @@ pub struct CarouselData {
     pub last_clock: u32,
     /// The time since, held to 100.
     pub passed: u32,
-    /// Set to 1 by `scene::set_up_carousel` when the carousel's set-up is done; only the
-    /// carousel set-up lists (`scene::carousel_set_ups`) name it.
-    pub set_up: u32,
     /// The carousel's pictures: four wanted, four shown, four held.
     pub pictures: CarouselPictures,
     /// The eight texture numbers of the carousel's menu (-1 none).
@@ -63,7 +60,7 @@ impl Carousel {
     pub const fn new() -> Self {
         Carousel(GameThread::new(RefCell::new(CarouselData {
             kind: 0,
-            entries: 0,
+            entries: None,
             direction: 0,
             spacing: 0,
             y: 0,
@@ -76,7 +73,6 @@ impl Carousel {
             angle: 0,
             last_clock: 0,
             passed: 0,
-            set_up: 1,
             pictures: CarouselPictures {
                 wanted: [0; 4],
                 shown: [0; 4],
@@ -97,12 +93,11 @@ impl Carousel {
     }
 
     /// The list the carousel shows, none before one is set up.
-    pub fn list(&self) -> Result<Option<CarList>, crate::errors::BadInput> {
-        let code = self.read().entries;
-        Ok(CarList::from_code(code)?)
+    pub fn list(&self) -> Option<CarList> {
+        self.read().entries
     }
 
     pub fn set_list(&self, list: CarList) {
-        self.write().entries = list.code();
+        self.write().entries = Some(list);
     }
 }

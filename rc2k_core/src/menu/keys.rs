@@ -12,34 +12,13 @@ pub enum Pressed {
     Enter = 3,
 }
 
-/// What the last key looked at was, as the menus' sound variable keeps it.
+/// What the last key looked at was.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuSound {
     /// Any key looked at that was not Enter.
     None,
     /// Enter was pressed: the highlighted item's action runs.
     Enter,
-}
-
-impl MenuSound {
-    const NONE_CODE: u32 = 0x6F;
-    const ENTER_CODE: u32 = 0x14D;
-
-    /// The value the menus' sound variable holds.
-    pub const fn code(self) -> u32 {
-        match self {
-            MenuSound::None => Self::NONE_CODE,
-            MenuSound::Enter => Self::ENTER_CODE,
-        }
-    }
-
-    pub const fn from_code(code: u32) -> MenuSound {
-        if code == Self::ENTER_CODE {
-            MenuSound::Enter
-        } else {
-            MenuSound::None
-        }
-    }
 }
 
 /// The menu's sound Enter plays.
@@ -88,9 +67,9 @@ pub enum Action {
 }
 
 /// The keys are not looked at while an item is edited (`MenuState.service_ui.box_shown` 1) or with
-/// `ControlsScreen.learning` 1 (`keys_off` asked only when not editing).
-pub fn keys_off(editing: bool, keys_off: impl FnOnce() -> u32) -> bool {
-    editing || keys_off() == 1
+/// `ControlsScreen.learning` set (`keys_off` asked only when not editing).
+pub fn keys_off(editing: bool, keys_off: impl FnOnce() -> bool) -> bool {
+    editing || keys_off()
 }
 
 /// The action of `key` (`cheats` asked only for the T key).
@@ -118,8 +97,8 @@ mod tests {
     #[test]
     fn actions() {
         assert!(keys_off(true, || unreachable!()));
-        assert!(keys_off(false, || 1));
-        assert!(!keys_off(false, || 0));
+        assert!(keys_off(false, || true));
+        assert!(!keys_off(false, || false));
         assert_eq!(action(0, || unreachable!()), Action::NoKey);
         assert_eq!(
             action(scan_codes::LEFT_ALT, || unreachable!()),

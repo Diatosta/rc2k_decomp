@@ -160,11 +160,10 @@ pub fn command_steps(
     })
 }
 
-/// The controller page's learning of a control: on, when it began (the 5 s start), which control
+/// The controller page's learning of a control: when it began (the 5 s start) and which control
 /// (1 ..= 11).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Learning {
-    pub on: u32,
     pub started: Millis,
     pub control: u32,
 }
@@ -173,7 +172,6 @@ impl Learning {
     /// `menu::learn_binding_n`: control `control` learns from `now`.
     pub fn start(control: u32, now: Millis) -> Self {
         Learning {
-            on: 1,
             started: now,
             control,
         }

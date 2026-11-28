@@ -22,6 +22,6 @@ pub fn beat_target_time(
     }
     let target = with_event(tables, event, |ten| ten[9].head.key)?;
     let beaten = rc2k_core::menu::bests::makes_time(player(&data.slots, n).get().time, target);
-    screens.event.write().trial.qualifies = u32::from(beaten);
+    screens.event.write().trial.qualifies = beaten;
     Ok(())
 }

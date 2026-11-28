@@ -79,7 +79,7 @@ pub(super) fn walk_section_records(
     for (_, step) in records {
         if !step.goes_on() {
             if step == Step::Ended {
-                screens.event.write().championship_end = 1u32;
+                screens.event.write().championship_end = true;
             }
             break;
         }

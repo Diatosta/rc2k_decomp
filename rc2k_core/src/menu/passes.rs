@@ -28,9 +28,9 @@ pub fn is_out(kind: u32) -> bool {
 }
 
 /// `service_pass`: a player is serviced when taking part and the service is due
-/// (`EventState.service.due` 1; `due` asked only for a player taking part).
-pub fn serviced(kind: u32, due: impl FnOnce() -> u32) -> bool {
-    takes_part(kind) && due() == 1
+/// (`EventState.service.due`; `due` asked only for a player taking part).
+pub fn serviced(kind: u32, due: impl FnOnce() -> bool) -> bool {
+    takes_part(kind) && due()
 }
 
 /// The service's minutes after one more service.
@@ -55,8 +55,8 @@ mod tests {
     #[test]
     fn rules() {
         assert!(takes_part(1) && !takes_part(2) && is_out(2) && !is_out(1));
-        assert!(serviced(1, || 1));
-        assert!(!serviced(1, || 0));
+        assert!(serviced(1, || true));
+        assert!(!serviced(1, || false));
         assert!(!serviced(2, || unreachable!()));
         assert_eq!(more_minutes(100), 1000);
         assert_eq!(more_minutes(u32::MAX), 899);

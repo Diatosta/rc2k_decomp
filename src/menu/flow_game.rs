@@ -98,15 +98,15 @@ impl PlainField {
         let flow = menus.screens.flow.read();
         match self {
             PlainField::Cheats => data.cheats.read().cheats,
-            PlainField::Answer => menus.tables.pages.read().yes_no_answer,
-            PlainField::CarListKind => flow.car_list_kind,
+            PlainField::Answer => u32::from(menus.tables.pages.read().said_yes),
+            PlainField::CarListKind => u32::from(flow.first_car_list),
             PlainField::StartSection => flow.start_section,
             PlainField::StartSectionA8 => flow.start_section_a8,
             PlainField::Event(word) => word.get(&menus.screens.event),
             PlainField::ClassMode => menus.screens.state.read().menus.class_mode.word(),
             PlainField::ReviewKind => menus.screens.state.read().menus.review_kind,
             PlainField::ChampMode => menus.play.champ_view.read().event_mode.word(),
-            PlainField::ChampResetTimes => menus.play.champ_view.read().reset_times,
+            PlainField::ChampResetTimes => u32::from(menus.play.champ_view.read().reset_times),
             PlainField::ChampServices => menus.play.champ_view.read().services,
             PlainField::SpeechChannel => menus.options.read().menu_voices_volume,
             PlainField::Round => menus.play.results.read().round,
@@ -123,8 +123,12 @@ impl PlainField {
     ) -> Result<(), BadInput> {
         match self {
             PlainField::Cheats => data.cheats.write().cheats = value,
-            PlainField::Answer => menus.tables.pages.write().yes_no_answer = value,
-            PlainField::CarListKind => menus.screens.flow.write().car_list_kind = value,
+            PlainField::Answer => {
+                menus.tables.pages.write().said_yes = rc2k_core::menu::flow::flag_of(value);
+            }
+            PlainField::CarListKind => {
+                menus.screens.flow.write().first_car_list = rc2k_core::menu::flow::flag_of(value);
+            }
             PlainField::StartSection => menus.screens.flow.write().start_section = value,
             PlainField::StartSectionA8 => menus.screens.flow.write().start_section_a8 = value,
             PlainField::Event(word) => word.set(&menus.screens.event, value),
@@ -135,7 +139,9 @@ impl PlainField {
             PlainField::ChampMode => {
                 menus.play.champ_view.write().event_mode = EventMode::from_word(value)?;
             }
-            PlainField::ChampResetTimes => menus.play.champ_view.write().reset_times = value,
+            PlainField::ChampResetTimes => {
+                menus.play.champ_view.write().reset_times = rc2k_core::menu::flow::flag_of(value);
+            }
             PlainField::ChampServices => menus.play.champ_view.write().services = value,
             PlainField::SpeechChannel => menus.options.write().menu_voices_volume = value,
             PlainField::Round => menus.play.results.write().round = value,

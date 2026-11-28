@@ -253,10 +253,9 @@ fn view(race: &'static Race, o: Owners<'static>, start: Start) -> Result<Viewed,
         (Mode::LastRace, None) => LAST_RACE,
         (Mode::Saved | Mode::SaveLast, None) => {
             let saving = mode == Mode::SaveLast;
-            let slot = crate::menu::replay_slot_loop::replay_slot_loop(o, saving)?;
-            if slot == u32::MAX {
+            let Some(slot) = crate::menu::replay_slot_loop::replay_slot_loop(o, saving)? else {
                 return Ok(Viewed::Nothing);
-            }
+            };
             if saving {
                 race.shared.replay_file_mut().viewer_slot = slot;
                 let saved = save_last_replay::save_last_replay(race, o.system, slot)?;

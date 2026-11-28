@@ -23,7 +23,7 @@ pub fn service_pass(menus: &Menus, entry: &Entry) -> Result<(), Refused> {
     // pauses, `goes_on`).
     use rc2k_core::menu::passes;
     let players = counted_players(&menus.screens, &data.slots)?;
-    let due = { menus.screens.event.read().service.due } == 1;
+    let due = menus.screens.event.read().service.due;
     for &p in &players {
         if due && passes::takes_part(p.get().entry) {
             crate::menu::driver_stats::car_table(p, data)?;
@@ -32,7 +32,7 @@ pub fn service_pass(menus: &Menus, entry: &Entry) -> Result<(), Refused> {
     menus.screens.state.write().driver_stats.money = 0u32;
     menus.screens.event.write().service.minutes =
         passes::more_minutes(menus.screens.event.read().service.minutes);
-    menus.screens.event.write().event_goes_on = 1u32;
+    menus.screens.event.write().event_goes_on = true;
     'all: {
         for (n, &p) in players.iter().enumerate() {
             menus.screens.event.write().current_player = n as u32;
@@ -53,7 +53,7 @@ pub fn service_pass(menus: &Menus, entry: &Entry) -> Result<(), Refused> {
                 crate::input::take_key::take_key(entry.owners.input);
             }
             run_screen(ScreenId::ServiceArea, entry)?;
-            if menus.tables.pages.read().yes_no_answer == 1 {
+            if menus.tables.pages.read().said_yes {
                 break 'all;
             }
             crate::service::apply_repairs::apply_workshop_repairs(entry.owners)?;
@@ -61,7 +61,7 @@ pub fn service_pass(menus: &Menus, entry: &Entry) -> Result<(), Refused> {
             if passes::is_out(p.get().entry) {
                 crate::menu::inspection_faults::inspection_faults(menus, data)?;
                 run_screen(ScreenId::InspectionArea, entry)?;
-                if menus.tables.pages.read().yes_no_answer == 1 {
+                if menus.tables.pages.read().said_yes {
                     break 'all;
                 }
                 menus.screens.event.write().event_out =
@@ -74,9 +74,9 @@ pub fn service_pass(menus: &Menus, entry: &Entry) -> Result<(), Refused> {
             menus.screens.event.read().event_out,
             menus.screens.event.read().player_count,
         ) {
-            menus.screens.event.write().event_goes_on = 0u32;
+            menus.screens.event.write().event_goes_on = false;
         }
     }
-    menus.screens.event.write().service.due = 0u32;
+    menus.screens.event.write().service.due = false;
     Ok(())
 }

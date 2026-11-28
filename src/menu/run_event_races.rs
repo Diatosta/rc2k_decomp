@@ -75,7 +75,7 @@ impl races::EventRaces for Game<'_> {
         match v {
             Var::Cheats => return self.owners.data.cheats.read().cheats,
             Var::Kept => return self.screens.flow.read().kept,
-            Var::GoesOn => return self.screens.event.read().event_goes_on,
+            Var::GoesOn => return u32::from(self.screens.event.read().event_goes_on),
             Var::Current => return self.screens.event.read().current_player,
             _ => {}
         }
@@ -86,7 +86,9 @@ impl races::EventRaces for Game<'_> {
         match v {
             Var::Cheats => self.owners.data.cheats.write().cheats = value,
             Var::Kept => self.screens.flow.write().kept = value,
-            Var::GoesOn => self.screens.event.write().event_goes_on = value,
+            Var::GoesOn => {
+                self.screens.event.write().event_goes_on = rc2k_core::menu::flow::flag_of(value);
+            }
             Var::Current => self.screens.event.write().current_player = value,
             _ => self.owners.race.shared.state.set_word(word(v), value),
         }
@@ -206,7 +208,7 @@ pub fn run_event_races(o: Owners<'static>) -> Result<(), Refused> {
     {
         return Err(BadInput("a player of the event's mode missing").into());
     }
-    let reset_only = { play.champ_view.read().reset_times } == 1;
+    let reset_only = play.champ_view.read().reset_times;
     let rec = crate::menu::calc_cpu_times::record(screens, o.system, &o.saves.best_tables)?;
     crate::menu::calc_cpu_times::check(cars, screens, o.system, o.race, rec)?;
     let pack = crate::records::trakpak_entry::track_of(&o.system.records().stage_tables(), rec)?;

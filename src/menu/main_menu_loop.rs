@@ -4,9 +4,8 @@
 //! - `captions.left_by_key` is cleared and the highlight put in place only after the first frame
 //!   (`late_highlight`), and `cheats.notice_due` = 1 is stored before every frame;
 //! - an idle timer at the top of each frame (`idle`): while `loop_flags.idle` is not 0 (set by
-//!   `menu::update_blink` after 300,000 ms without a key) `loop_flags.idle_frames` counts up,
-//!   and unless `nofmv` in `var\ral.cfg` is 1, `menu::play_films` plays the intro film, the flag
-//!   is cleared and the screen set up again;
+//!   `menu::update_blink` after 300,000 ms without a key), and unless `nofmv` in `var\ral.cfg`
+//!   is 1, `menu::play_films` plays the intro film, the flag is cleared and the screen set up again;
 //! - after an action: `restart_action_check`;
 //! - leaving is always asked about, and after a "yes" the loop returns at once
 //!   (`always_asks`); the quit switch leads to the question too.
@@ -37,7 +36,7 @@ fn set_up_first(entry: &Entry) -> Result<(), Refused> {
         .screens
         .entry
         .set_sound(rc2k_core::menu::keys::MenuSound::None);
-    menus.screens.flow.write().turning = 1u32;
+    menus.screens.flow.write().turning = true;
     menus.screens.carousel.write().menu = 0u32;
     carousel(entry, None)?;
     let item = menus.screens.items.current(slot::MAIN_MENU);
@@ -62,9 +61,6 @@ fn idle(entry: &Entry) -> Result<Flow, Refused> {
     if !menus.screens.loop_flags.read().idle {
         return Ok(Flow::On);
     }
-    let mut flags = menus.screens.loop_flags.write();
-    flags.idle_frames = flags.idle_frames.wrapping_add(1);
-    drop(flags);
     if entry.owners.system.machine().no_fmv.get() == 1 {
         return Ok(Flow::On);
     }

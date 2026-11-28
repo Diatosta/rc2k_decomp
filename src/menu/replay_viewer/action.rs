@@ -288,14 +288,13 @@ fn another_replay(race: &'static Race, o: Owners<'static>) -> Result<(), Refused
     }
     crate::menu::replay_viewer::tidy_stage::viewer_tidy_stage(race, o)?;
     loop {
-        let slot = crate::menu::replay_slot_loop::replay_slot_loop(o, false)?;
-        if slot == u32::MAX {
+        let Some(slot) = crate::menu::replay_slot_loop::replay_slot_loop(o, false)? else {
             if shared.replay_file().replay_open {
                 return crate::menu::replay_viewer::load_stage::viewer_load_stage(race, o);
             }
             o.menus.list.write().list_leave = true;
             return Ok(());
-        }
+        };
         shared.replay_file_mut().viewer_slot = slot;
         crate::race::close_viewed_replay::close_viewed_replay(race)?;
         use crate::race::open_viewed_replay::Opened;
@@ -320,10 +319,10 @@ fn save(race: &'static Race, o: Owners<'static>, back: bool) -> Result<(), Refus
     let slot = if back && shared.replay_file().viewer_slot < 100 {
         shared.replay_file().viewer_slot
     } else {
-        let slot = crate::menu::replay_viewer::choose_save_slot::choose_save_slot(race, o)?;
-        if slot == u32::MAX {
+        let Some(slot) = crate::menu::replay_viewer::choose_save_slot::choose_save_slot(race, o)?
+        else {
             return Ok(());
-        }
+        };
         shared.replay_file_mut().viewer_slot = slot;
         slot
     };

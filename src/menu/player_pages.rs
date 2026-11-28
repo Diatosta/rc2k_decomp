@@ -61,21 +61,18 @@ impl<const N: usize> PlayerPage<N> {
             _ => &[],
         },
         background: match N {
-            0 => &[
-                Step::Write(ScreenVar::ClearsEscapeFlag, 0x1),
-                Step::Call(Callee::LoadBackground(|m| {
-                    of_player!(
-                        m.texts,
-                        N,
-                        [
-                            player1_details_picture,
-                            player2_details_picture,
-                            player3_details_picture,
-                            player4_details_picture
-                        ]
-                    )
-                })),
-            ],
+            0 => &[Step::Call(Callee::LoadBackground(|m| {
+                of_player!(
+                    m.texts,
+                    N,
+                    [
+                        player1_details_picture,
+                        player2_details_picture,
+                        player3_details_picture,
+                        player4_details_picture
+                    ]
+                )
+            }))],
             _ => &[Step::Call(Callee::LoadBackground(|m| {
                 of_player!(
                     m.texts,

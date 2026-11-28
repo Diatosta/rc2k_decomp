@@ -7,11 +7,11 @@
 //! the background is loaded and one frame drawn. Every frame: `menu::update_blink`, leave if
 //! the game is quitting, `screens::run_frame`, then `menu::handle_keys`: 1 next frame, 2
 //! (Escape) leave, 3 (Enter) the highlighted item's action runs (`menu::run_item_action`) and
-//! then, by `ask_leave`, `event_over`, `leave_screen`, `action_mode` and `event_left`, the
+//! then, by `ask_leave`, `event_over`, `leave_screen`, `action_stays` and `event_left`, the
 //! screen is left, the next frame runs or it is set up again; anything else leaves. The same
 //! action check is made at the top of a frame whose `menu_sound` is 0x14D. Wherever the
-//! highlight is saved or taken back, `escape_pressed` and `leave_screen` are cleared if the
-//! event's `clears_escape_flag` and `escape_pressed` are both 1.
+//! highlight is saved or taken back, `escape_pressed` and `leave_screen` are cleared if
+//! `escape_pressed` is set.
 //!
 //! Leaving: if `left_by_key` is set, `menu::confirm_leaving` asks whether to; unless the answer
 //! is 1, the background is loaded again and the screen is set up again. Otherwise the highlight
@@ -22,7 +22,7 @@
 use crate::menu::draw_lists_store::DRAW_LISTS;
 use crate::menu::screen_items_store::slot;
 use crate::menu::screen_loop::{
-    Asking, Callee, List, SceneFloat, SceneVar, Screen, ScreenFlag, ScreenVar, Step,
+    Asking, Callee, List, SceneFloat, SceneVar, Screen, ScreenFlag, Step,
 };
 
 pub const SCREEN: Screen = Screen {
@@ -58,7 +58,7 @@ pub const SCREEN: Screen = Screen {
         Step::Call(Callee::TakeKey),
         Step::WriteFlag(ScreenFlag::SkipEditValues, false),
     ],
-    set_up_first: &[Step::Write(ScreenVar::LeftService, 0)],
+    set_up_first: &[Step::WriteFlag(ScreenFlag::LeftService, false)],
     prepare: &[
         Step::WriteScene(SceneVar::ViewOffsetX, 0),
         Step::WriteScene(SceneVar::ViewOffsetY, 0),
@@ -73,7 +73,7 @@ pub const SCREEN: Screen = Screen {
     background: &[Step::Call(Callee::LoadServiceBackground)],
     after_first_frame: &[Step::WriteFlag(ScreenFlag::SkipEditValues, true)],
     after: &[
-        Step::Write(ScreenVar::LeftService, 1),
+        Step::WriteFlag(ScreenFlag::LeftService, true),
         Step::Call(Callee::StopMusic),
         Step::WriteFlag(ScreenFlag::SkipEditValues, false),
     ],

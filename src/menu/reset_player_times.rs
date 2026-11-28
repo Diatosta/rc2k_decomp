@@ -11,6 +11,6 @@ pub fn reset_player_times(screens: &Screens, slots: &PlayerSlots) -> Result<(), 
     for n in 0..4 {
         player(slots, n).update(rc2k_core::menu::player::Player::reset_times);
     }
-    screens.event.write().event_goes_on = 0u32;
+    screens.event.write().event_goes_on = false;
     Ok(())
 }

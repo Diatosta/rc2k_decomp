@@ -7,35 +7,36 @@ use crate::errors::Refused;
 use crate::menu::draw_lists_store::DRAW_LISTS;
 use crate::menu::owner::Menus;
 use crate::menu::screen_items_store::slot;
-use crate::menu::screen_loop::{Callee, Entry, Flow, Frames, Keys, List, Screen, ScreenFlag, Step};
+use crate::menu::screen_loop::{
+    Callee, Entry, Flow, Frames, Keys, List, Outcome, Screen, ScreenFlag, Step,
+};
 
 fn each_frame(entry: &Entry) -> Result<Flow, Refused> {
     let menus = entry.menus;
-    if menus.screens.entry.read().typing {
-        let failed = Callee::EditReplayName.run(entry)?;
-        if !failed {
-            if menus.screens.entry.read().typing {
-                return Ok(Flow::NextFrame);
-            }
-            if menus.tables.captions.read().left_by_key {
-                menus.tables.captions.write().left_by_key = false;
-                menus.screens.draw_work.write().leave_result = 0xFFFFFFFFu32;
-                return Ok(Flow::Leave);
-            }
-            // 0x14 replays a page; the items count from 1.
-            let replay = menus.tables.pages.read().replay_page.wrapping_mul(0x14);
-            menus.screens.draw_work.write().leave_result = replay
-                .wrapping_add(menus.screens.loop_flags.read().item)
-                .wrapping_sub(1);
+    if menus.screens.entry.read().typing && Callee::EditReplayName.run(entry)? == Outcome::Done {
+        if menus.screens.entry.read().typing {
+            return Ok(Flow::NextFrame);
+        }
+        if menus.tables.captions.read().left_by_key {
+            menus.tables.captions.write().left_by_key = false;
+            menus.screens.draw_work.write().leave_result = None;
             return Ok(Flow::Leave);
         }
+        // 0x14 replays a page; the items count from 1.
+        let replay = menus.tables.pages.read().replay_page.wrapping_mul(0x14);
+        menus.screens.draw_work.write().leave_result = Some(
+            replay
+                .wrapping_add(menus.screens.loop_flags.read().item)
+                .wrapping_sub(1),
+        );
+        return Ok(Flow::Leave);
     }
     Ok(Flow::On)
 }
 
-/// What the loop returns: `DrawWork.leave_result`, which the step above leaves at -1 or at the
+/// What the loop returns: `DrawWork.leave_result`, which the step above leaves at none or at the
 /// replay's number.
-fn result(menus: &Menus) -> u32 {
+fn result(menus: &Menus) -> Option<u32> {
     menus.screens.draw_work.read().leave_result
 }
 

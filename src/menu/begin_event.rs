@@ -22,7 +22,7 @@ pub fn begin_event(data: &GameData, play: &Play, screens: &Screens) -> Result<()
     data.cars
         .drivers
         .each(count, crate::game_data::drivers_store::Driver::begin);
-    screens.event.write().event_goes_on = 1u32;
+    screens.event.write().event_goes_on = true;
     screens.event.write().event_out = 0u32;
     for n in 0..PLAYERS {
         screens.event.write().current_player = n;

@@ -34,7 +34,7 @@ pub(super) fn time_trial_service_unshown(
     let event = &screens.event;
     crate::menu::standings::counted_players(&menus.screens, &data.slots)?;
     event.write().service.minutes = passes::TIME_TRIAL_MINUTES;
-    event.write().event_goes_on = 1;
+    event.write().event_goes_on = true;
     let player_count = event.read().player_count;
     for current in 0..player_count {
         event.write().current_player = current;
@@ -51,7 +51,7 @@ pub(super) fn time_trial_service_unshown(
             return Err(BadInput("a launched time trial's car is out at the inspection").into());
         }
     }
-    event.write().service.due = 0;
+    event.write().service.due = false;
     Ok(())
 }
 
@@ -64,7 +64,7 @@ pub fn time_trial_service(menus: &Menus, entry: &Entry) -> Result<(), Refused> {
     use rc2k_core::menu::passes;
     crate::menu::standings::counted_players(&menus.screens, &data.slots)?;
     event.write().service.minutes = passes::TIME_TRIAL_MINUTES;
-    event.write().event_goes_on = 1;
+    event.write().event_goes_on = true;
     let player_count = event.read().player_count;
     'all: {
         for current in 0..player_count {
@@ -101,9 +101,9 @@ pub fn time_trial_service(menus: &Menus, entry: &Entry) -> Result<(), Refused> {
             }
         }
         if !passes::goes_on(event.read().event_out, event.read().player_count) {
-            event.write().event_goes_on = 0;
+            event.write().event_goes_on = false;
         }
     }
-    event.write().service.due = 0;
+    event.write().service.due = false;
     Ok(())
 }

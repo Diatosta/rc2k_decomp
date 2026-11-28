@@ -69,11 +69,11 @@ impl arcade::Arcade for Game<'_> {
         let menus = self.menus;
         let arcade = menus.play.arcade.read();
         match v {
-            Var::Failed => return arcade.retry,
+            Var::Failed => return u32::from(arcade.retry),
             Var::Stage => return arcade.stage,
             Var::Level => return arcade.level,
             Var::Cheats => return self.owners.data.cheats.read().cheats,
-            Var::Answer => return menus.tables.pages.read().yes_no_answer,
+            Var::Answer => return u32::from(menus.tables.pages.read().said_yes),
             Var::Qualifies => return EventWord::TrialQualifies.get(&menus.screens.event),
             Var::Current => return EventWord::CurrentPlayer.get(&menus.screens.event),
             Var::EventMode => return EventWord::EventKind.get(&menus.screens.event),
@@ -90,11 +90,13 @@ impl arcade::Arcade for Game<'_> {
         let menus = self.menus;
         match v {
             Var::Player0Entry => self.player0.update(|p| p.entry = value),
-            Var::Failed => menus.play.arcade.write().retry = value,
+            Var::Failed => menus.play.arcade.write().retry = rc2k_core::menu::flow::flag_of(value),
             Var::Stage => menus.play.arcade.write().stage = value,
             Var::Level => menus.play.arcade.write().level = value,
             Var::Cheats => self.owners.data.cheats.write().cheats = value,
-            Var::Answer => menus.tables.pages.write().yes_no_answer = value,
+            Var::Answer => {
+                menus.tables.pages.write().said_yes = rc2k_core::menu::flow::flag_of(value);
+            }
             Var::Qualifies => EventWord::TrialQualifies.set(&menus.screens.event, value),
             Var::Current => EventWord::CurrentPlayer.set(&menus.screens.event, value),
             Var::EventMode => EventWord::EventKind.set(&menus.screens.event, value),

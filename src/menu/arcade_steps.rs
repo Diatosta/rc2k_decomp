@@ -118,7 +118,7 @@ pub fn keep_arcade_stage_best(
 pub(super) fn check_arcade_level_score(menus: &Menus, tables: &BestTables) -> Result<(), Refused> {
     let best = with_level_scores(&menus.play, tables, |ten| ten[9].key)?;
     if bests::makes_score(menus.play.results.read().players[0].total, best) {
-        menus.screens.event.write().trial.qualifies = 1;
+        menus.screens.event.write().trial.qualifies = true;
     }
     Ok(())
 }
@@ -137,7 +137,7 @@ pub(super) fn check_arcade_stage_time(
         time,
         with_course_times(&menus.play, system, tables, |ten| ten[9].head.key)?,
     ) {
-        screens.event.write().trial.qualifies = 1;
+        screens.event.write().trial.qualifies = true;
     }
     Ok(())
 }

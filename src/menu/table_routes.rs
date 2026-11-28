@@ -188,7 +188,7 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
         }
         ItemFn::AxisStep { up } => axes_items::step(o, up),
         ItemFn::AxisOpen(axis) => {
-            menus.screens.controls.axis.set(u32::from(axis));
+            menus.screens.controls.axis.set(axis);
             player_axis_loop::run(o)
         }
         ItemFn::AxisPageStep { up } => axes_items::page_step(o, up),

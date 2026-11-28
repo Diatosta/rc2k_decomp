@@ -33,7 +33,7 @@ pub fn fade(o: Owners<'static>, out: bool) -> Result<(), Refused> {
         screens.state.write().menus.fade_start =
             crate::clock::tick_count::tick_count(&o.system.session.picture_clock).get();
         screens.state.write().menus.fade_see =
-            fades::first_see(out, screens.state.read().service_ui.fade_full);
+            fades::first_see(out, rc2k_core::screens::panels::FULL_SEE);
         frame(o)?;
         loop {
             let gone = crate::clock::tick_count::tick_count(&o.system.session.picture_clock)
@@ -44,7 +44,7 @@ pub fn fade(o: Owners<'static>, out: bool) -> Result<(), Refused> {
                 fades::step(
                     gone,
                     screens.state.read().menus.fade_length,
-                    || screens.state.read().service_ui.fade_full,
+                    || rc2k_core::screens::panels::FULL_SEE,
                     out,
                 )
             } else {

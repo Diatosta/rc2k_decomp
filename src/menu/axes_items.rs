@@ -71,10 +71,10 @@ pub(super) fn page_step(o: crate::owners::Owners<'static>, up: bool) -> Result<(
         .controller;
     let axes = crate::input::profiles::controller_kind(o.input, controller)
         .map_or(1, |(_, axes)| rows(axes).max(1) as u32);
-    let axis = screens.controls.axis.get().min(axes - 1);
+    let axis = u32::from(screens.controls.axis.get()).min(axes - 1);
     if item == 2 {
         let next = if up { axis + 1 } else { axis + axes - 1 } % axes;
-        screens.controls.axis.set(next);
+        screens.controls.axis.set(next as u8);
         return Ok(());
     }
     let Some(&setting) = Column::ALL.get(item as usize - 3) else {
@@ -154,13 +154,13 @@ fn pages(shifter: bool) -> usize {
 /// The page shown, held to the pages there are (the switch may have been turned off since the
 /// page was turned).
 pub fn page_shown(controls: &ControlsScreen, shifter: bool) -> usize {
-    (controls.page.get() as usize).min(pages(shifter) - 1)
+    controls.page.get().min(pages(shifter) - 1)
 }
 
 /// The buttons page shows its next page of controls, the first after the last.
 pub(super) fn turn_controls_page(controls: &ControlsScreen, shifter: bool) {
     let next = (page_shown(controls, shifter) + 1) % pages(shifter);
-    controls.page.set(next as u32);
+    controls.page.set(next);
 }
 
 /// The row of the buttons page that is item slot `slot` (0 ..= 7) on the page shown.

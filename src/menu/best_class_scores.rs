@@ -42,7 +42,7 @@ pub(super) fn best_class_scores(
         if menus.screens.event.read().trial.any_qualified {
             menus.screens.event.write().shown.class = class;
             run_screen(ScreenId::BestClassScores, entry)?;
-            if menus.tables.pages.read().yes_no_answer == 1 {
+            if menus.tables.pages.read().said_yes {
                 break;
             }
         }

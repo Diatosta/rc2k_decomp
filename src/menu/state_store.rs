@@ -10,10 +10,6 @@ use std::cell::{RefCell, RefMut};
 /// The service area's boxes and the inspection's fade.
 #[derive(Clone, Copy)]
 pub struct ServiceUi {
-    /// The boxes' see-through value (`screens::draw_service_boxes`).
-    pub box_colour_a: u32,
-    /// The fade's full see-through (`menu::fades`).
-    pub fade_full: u32,
     /// The colour of the item's boxes, set from its inspection flags as each item is drawn.
     pub box_colour_b: u32,
     /// 1 when a service box is turned over.
@@ -42,8 +38,6 @@ pub struct MenuVariables {
     pub rally_done: bool,
     /// The first row's time, kept for the others' gap to it.
     pub first_row_time: u32,
-    /// Eight bytes no code reads or writes.
-    pub pair_ab28: [u32; 2],
     /// Turned over by `menu::toggle_caption_choice`: the stage options page's caption, and the
     /// stage results' rows showing seal codes instead of times.
     pub caption_choice: bool,
@@ -111,8 +105,6 @@ impl MenuState {
     pub const fn new() -> Self {
         MenuState(GameThread::new(RefCell::new(MenuValues {
             service_ui: ServiceUi {
-                box_colour_a: 0xba,
-                fade_full: 0xee,
                 box_colour_b: 0,
                 box_shown: false,
                 box_page: 1,
@@ -126,7 +118,6 @@ impl MenuState {
                 track_length: [0, 0],
                 rally_done: false,
                 first_row_time: 0,
-                pair_ab28: [0, 0],
                 caption_choice: false,
                 standings_shown: false,
                 service_flag: false,

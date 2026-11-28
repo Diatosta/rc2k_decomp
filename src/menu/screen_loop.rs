@@ -10,7 +10,7 @@
 //! `menu::handle_keys`: 1 next frame, 2 (Escape) leave, 3 (Enter) the highlighted item's action
 //! runs (`menu::run_item_action`, the highlight saved to the screen's variable around it); then
 //! leave if `loop_flags.ask_leave`, `event.event_over` or `loop_flags.leave_screen` (cleared) is
-//! set, else next frame if `draw_work.action_mode` is 2, else leave if `loop_flags.event_left`
+//! set, else next frame if `draw_work.action_stays` is set, else leave if `loop_flags.event_left`
 //! is set, else set up again; anything else leaves. Optional per-screen behaviour is described
 //! at the fields of `Screen`.
 //!
@@ -22,7 +22,7 @@
 //!
 //! A refusal goes back to the loop's caller; a failed `Step::CallOrFatal` is the fatal error.
 
-use crate::errors::{FatalError, Refused};
+use crate::errors::{BadInput, FatalError, Refused};
 use crate::input::take_key::take_key;
 use crate::menu::handle_keys::handle_keys;
 use crate::menu::lists_store::{CarList, CarListParts};
@@ -76,34 +76,22 @@ pub enum ScreenVar {
     StageMode,
     /// `play.cheats.notice_due`.
     NoticeDue,
-    /// `screens.draw_work.action_mode`.
-    ActionMode,
-    /// `screens.event.clears_escape_flag`.
-    ClearsEscapeFlag,
     /// `screens.event.current_player`.
     CurrentPlayer,
     /// `screens.event.stage_in_section`.
     EventIndex,
     /// `screens.event.section`.
     EventSection,
-    /// `screens.event.service.next`.
-    ServiceNext,
     /// `screens.event.stage.group`.
     StageGroup,
     /// `screens.event.stage.number`.
     StageNumber,
     /// `screens.event.stage.sub`.
     StageSub,
-    /// `screens.flow.left_service`.
-    LeftService,
-    /// `screens.flow.quiet`.
-    Quiet,
     /// The highlighted item, `screens.loop_flags.item`.
     Highlight,
     /// The highlight a screen keeps between visits: `screens.items.current[slot]`.
     SavedItem(usize),
-    /// `tables.pages.yes_no_answer`.
-    YesNoAnswer,
 }
 
 impl ScreenVar {
@@ -115,20 +103,14 @@ impl ScreenVar {
             ScreenVar::ArcadeStage => menus.play.arcade.read().stage,
             ScreenVar::StageMode => menus.play.champ_view.read().stage_mode,
             ScreenVar::NoticeDue => data.cheats.read().notice_due,
-            ScreenVar::ActionMode => screens.draw_work.read().action_mode,
-            ScreenVar::ClearsEscapeFlag => screens.event.read().clears_escape_flag,
             ScreenVar::CurrentPlayer => screens.event.read().current_player,
             ScreenVar::EventIndex => screens.event.read().stage_in_section,
             ScreenVar::EventSection => screens.event.read().section,
-            ScreenVar::ServiceNext => screens.event.read().service.next,
             ScreenVar::StageGroup => screens.event.read().stage.group,
             ScreenVar::StageNumber => screens.event.read().stage.number,
             ScreenVar::StageSub => screens.event.read().stage.sub,
-            ScreenVar::LeftService => screens.flow.read().left_service,
-            ScreenVar::Quiet => screens.flow.read().quiet,
             ScreenVar::Highlight => screens.loop_flags.read().item,
             ScreenVar::SavedItem(slot) => screens.items.current(slot),
-            ScreenVar::YesNoAnswer => menus.tables.pages.read().yes_no_answer,
         }
     }
 
@@ -140,20 +122,14 @@ impl ScreenVar {
             ScreenVar::ArcadeStage => menus.play.arcade.write().stage = value,
             ScreenVar::StageMode => menus.play.champ_view.write().stage_mode = value,
             ScreenVar::NoticeDue => data.cheats.write().notice_due = value,
-            ScreenVar::ActionMode => screens.draw_work.write().action_mode = value,
-            ScreenVar::ClearsEscapeFlag => screens.event.write().clears_escape_flag = value,
             ScreenVar::CurrentPlayer => screens.event.write().current_player = value,
             ScreenVar::EventIndex => screens.event.write().stage_in_section = value,
             ScreenVar::EventSection => screens.event.write().section = value,
-            ScreenVar::ServiceNext => screens.event.write().service.next = value,
             ScreenVar::StageGroup => screens.event.write().stage.group = value,
             ScreenVar::StageNumber => screens.event.write().stage.number = value,
             ScreenVar::StageSub => screens.event.write().stage.sub = value,
-            ScreenVar::LeftService => screens.flow.write().left_service = value,
-            ScreenVar::Quiet => screens.flow.write().quiet = value,
             ScreenVar::Highlight => screens.loop_flags.write().item = value,
             ScreenVar::SavedItem(slot) => screens.items.set_current(slot, value),
-            ScreenVar::YesNoAnswer => menus.tables.pages.write().yes_no_answer = value,
         }
     }
 }
@@ -181,6 +157,16 @@ pub enum ScreenFlag {
     StandingsShown,
     /// `tables.captions.left_by_key`.
     LeftByKey,
+    /// `screens.draw_work.action_stays`.
+    ActionStays,
+    /// `tables.pages.said_yes`.
+    SaidYes,
+    /// `screens.flow.left_service`.
+    LeftService,
+    /// `screens.flow.quiet`.
+    Quiet,
+    /// `screens.event.service.next`.
+    ServiceNext,
 }
 
 impl ScreenFlag {
@@ -198,6 +184,11 @@ impl ScreenFlag {
             ScreenFlag::SkipEditValues => screens.state.read().menus.skip_edit_values,
             ScreenFlag::StandingsShown => screens.state.read().menus.standings_shown,
             ScreenFlag::LeftByKey => menus.tables.captions.read().left_by_key,
+            ScreenFlag::ActionStays => screens.draw_work.read().action_stays,
+            ScreenFlag::SaidYes => menus.tables.pages.read().said_yes,
+            ScreenFlag::LeftService => screens.flow.read().left_service,
+            ScreenFlag::Quiet => screens.flow.read().quiet,
+            ScreenFlag::ServiceNext => screens.event.read().service.next,
         }
     }
 
@@ -215,6 +206,11 @@ impl ScreenFlag {
             ScreenFlag::SkipEditValues => screens.state.write().menus.skip_edit_values = on,
             ScreenFlag::StandingsShown => screens.state.write().menus.standings_shown = on,
             ScreenFlag::LeftByKey => menus.tables.captions.write().left_by_key = on,
+            ScreenFlag::ActionStays => screens.draw_work.write().action_stays = on,
+            ScreenFlag::SaidYes => menus.tables.pages.write().said_yes = on,
+            ScreenFlag::LeftService => screens.flow.write().left_service = on,
+            ScreenFlag::Quiet => screens.flow.write().quiet = on,
+            ScreenFlag::ServiceNext => screens.event.write().service.next = on,
         }
     }
 }
@@ -515,7 +511,7 @@ pub struct Frames {
     /// set-up and before each frame, and a list of their own in the scene list only here.
     pub first_frame_lists: Option<&'static [List]>,
     /// "Next frame" (after `handle_keys` returns 1, and after an action that leaves 2 in
-    /// `draw_work.action_mode`) goes to the `after_first_frame` steps, not past them. A `Flow`
+    /// `draw_work.action_stays`) goes to the `after_first_frame` steps, not past them. A `Flow`
     /// those steps return is honoured on every screen.
     pub next_frame_repeats_first: bool,
     /// Steps before the first frame after set-up.
@@ -582,7 +578,7 @@ pub struct Screen {
     pub after_restored: &'static [Step],
     /// What the loop returns, where it returns something: read from the game's
     /// variables as the loop leaves them.
-    pub result: Option<fn(&Menus) -> u32>,
+    pub result: Option<fn(&Menus) -> Option<u32>>,
     /// `captions.left_by_key` is cleared and the highlight put in place (with the Escape check)
     /// after the first frame, not at the start of set-up, and set-up stores neither
     /// `entry.menu_sound` nor `loop_flags.leave_screen` after the lists: the main menu.
@@ -862,9 +858,19 @@ pub enum Callee {
     SetUpFrontEndScene,
 }
 
+/// How a called function ended.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Outcome {
+    /// It went through (the only outcome of most).
+    Done,
+    /// It stopped short: a picture that did not load, or the replay name entry's early exit
+    /// (Escape, or the cursor off).
+    Stopped,
+}
+
 impl Callee {
-    /// Runs the function: whether it failed (false for those that cannot).
-    pub fn run(self, entry: &Entry) -> Result<bool, Refused> {
+    /// Runs the function.
+    pub fn run(self, entry: &Entry) -> Result<Outcome, Refused> {
         let data = entry.owners.data;
         let menus = entry.menus;
         let (audio, input, sound) = (entry.owners.audio, entry.owners.input, entry.owners.sound);
@@ -1005,15 +1011,20 @@ impl Callee {
                 )?;
             }
             Self::LoadPicture(path) => {
-                return Ok(!crate::gfx::load_picture::load_picture_with(
+                let loaded = crate::gfx::load_picture::load_picture_with(
                     path(menus),
                     entry.owners.gfx,
                     entry.owners.system,
-                )?);
+                )?;
+                return Ok(if loaded {
+                    Outcome::Done
+                } else {
+                    Outcome::Stopped
+                });
             }
             Self::ConvertPicture => {
                 crate::gfx::convert_picture::convert_picture_now_in(entry.owners.gfx)?;
-                return Ok(false);
+                return Ok(Outcome::Done);
             }
             Self::SetUpFrontEnd => {
                 crate::logfile::load_times::begin("front end: sprites, names, best times");
@@ -1030,13 +1041,11 @@ impl Callee {
                 crate::scene::set_up_front_end_scene::set_up_front_end_scene_in(entry.owners)?;
             }
         }
-        Ok(false)
+        Ok(Outcome::Done)
     }
 }
 
-/// Clears the Escape flags if they are set, whether or not one of the four screens that set
-/// `event.clears_escape_flag` (start rally, options, player 1 details, information) has been
-/// seen. Fixed bug (`wiki/Fixed-bugs.md`, Escape on the "leave?" question leaves the screen
+/// Clears the Escape flags if they are set, whatever screen is up. Fixed bug (`wiki/Fixed-bugs.md`, Escape on the "leave?" question leaves the screen
 /// anyway): before, a "no" given with Escape left the screen below at its next frame.
 /// Returns whether it was set (and so `leave_screen` was cleared with it).
 fn clear_escape(screens: &Screens) -> bool {
@@ -1050,7 +1059,7 @@ fn clear_escape(screens: &Screens) -> bool {
 
 /// A call whose failure is the fatal error `code`.
 fn call_or_fatal(entry: &Entry, function: Callee, code: u32) -> Result<(), Refused> {
-    if { function.run(entry) }? {
+    if { function.run(entry) }? == Outcome::Stopped {
         log(&format!("a screen loop raises fatal error {code:#x}"));
         return Err(FatalError { code, message: "" }.into());
     }
@@ -1331,7 +1340,7 @@ impl ScreenHost for MenuHost<'_> {
     }
 
     fn clear_answer(&mut self) {
-        self.entry.menus.tables.pages.write().yes_no_answer = 0u32;
+        self.entry.menus.tables.pages.write().said_yes = false;
     }
 
     fn take_key(&mut self) -> Result<(), Refused> {
@@ -1374,7 +1383,7 @@ impl ScreenHost for MenuHost<'_> {
     }
 
     fn answered_yes(&self) -> bool {
-        self.entry.menus.tables.pages.read().yes_no_answer == 1
+        self.entry.menus.tables.pages.read().said_yes
     }
 
     fn save_leave_item(&mut self) {
@@ -1408,17 +1417,17 @@ pub fn screen_loop(_screens: &Screens, screen: &Screen, entry: &Entry) -> Result
 
 /// `menu::confirm_leaving`: the question's screen (`menu::leave_question_loop`),
 /// which reads nothing it is entered with.
-pub fn confirm_leaving(o: Owners<'static>) -> Result<u32, Refused> {
+pub fn confirm_leaving(o: Owners<'static>) -> Result<bool, Refused> {
     let mut asked = Ok(());
     let answer = {
         crate::menu::confirm_leaving::confirm_leaving(o.menus, &mut || {
             if o.system.session.flags.quitting.is_set() {
                 // The window was closed: leaving is the answer. Fixed bug (`wiki/Fixed-bugs.md`,
                 // the "leave?" question loops once the game is quitting).
-                o.menus.tables.pages.write().yes_no_answer = 1u32;
+                o.menus.tables.pages.write().said_yes = true;
                 return;
             }
-            asked = run_screen(ScreenId::LeaveQuestion, &Entry::new(o)).map(|_| ());
+            asked = run_screen(ScreenId::LeaveQuestion, &Entry::new(o));
         })
     };
     asked.map(|()| answer)
@@ -1443,8 +1452,19 @@ pub fn screen_entry(o: Owners<'static>, id: ScreenId) -> Result<(), Refused> {
 
 /// A screen loop run from Rust (the event flows, `confirm_leaving`), entered with what the
 /// screen reads from its caller (`Entry`: the list of cars of `select_car_loop` and
-/// `car_specs_display_loop`). Returns the screen's result where it has one.
-pub fn run_screen(id: ScreenId, entry: &Entry) -> Result<Option<u32>, Refused> {
+/// `car_specs_display_loop`).
+pub fn run_screen(id: ScreenId, entry: &Entry) -> Result<(), Refused> {
+    leave_result(id, entry).map(|_| ())
+}
+
+/// Runs a screen that leaves a slot chosen (the replay slots' screens): the slot, none when
+/// none was chosen. Refuses a screen without a result.
+pub fn run_slot_screen(id: ScreenId, entry: &Entry) -> Result<Option<u32>, Refused> {
+    leave_result(id, entry)?.ok_or(BadInput("a slot screen without its result").into())
+}
+
+/// Runs the screen; what its `result` makes of the menus afterwards, when it has one.
+fn leave_result(id: ScreenId, entry: &Entry) -> Result<Option<Option<u32>>, Refused> {
     let screen = id.screen();
     let menus = entry.menus;
     let screens = &menus.screens;

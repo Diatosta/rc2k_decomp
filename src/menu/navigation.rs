@@ -49,7 +49,7 @@ pub(super) fn move_highlight(o: Owners<'static>, direction: Direction) -> Result
     {
         let highlighted: u32 = screens.loop_flags.read().item;
         let item = item_at(menus, highlighted)?;
-        let turned = (sideways && screens.flow.read().turning == 1).then(|| {
+        let turned = (sideways && screens.flow.read().turning).then(|| {
             let t = Turn {
                 count: screens.carousel.read().count as i32,
                 value: screens.carousel.read().front as i32,
@@ -75,7 +75,7 @@ pub(super) fn move_highlight(o: Owners<'static>, direction: Direction) -> Result
         if link(next) == Link::None {
             return Ok(());
         }
-        if !sideways || screens.flow.read().quiet != 1 {
+        if !sideways || !screens.flow.read().quiet {
             crate::sound::play_menu_sound::play_menu_sound(
                 o.sound,
                 o.audio,

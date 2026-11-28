@@ -49,7 +49,7 @@ pub(super) fn class_championship_pass(
             entry,
             tables,
         )?;
-        if menus.tables.pages.read().yes_no_answer == 1 {
+        if menus.tables.pages.read().said_yes {
             break;
         }
     }

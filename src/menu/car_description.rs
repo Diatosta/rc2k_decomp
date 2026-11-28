@@ -21,7 +21,7 @@ pub fn shown_description(
     menus: &Menus,
     data: &crate::game_data::owner::GameData,
 ) -> Result<u32, Refused> {
-    let table = menus.screens.carousel.list()?;
+    let table = menus.screens.carousel.list();
     let entry: u32 = menus.screens.event.read().shown.car;
     let (Some(table), true) = (table, entry < ENTRIES) else {
         return Err(BadInput("no carousel records, or an entry past them").into());

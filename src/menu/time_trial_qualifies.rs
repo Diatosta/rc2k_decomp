@@ -18,11 +18,11 @@ pub fn time_trial_qualifies(
     stage_times(menus, system, tables)?;
     let p = current_player(menus, data)?;
     let event = &menus.screens.event;
-    event.write().trial.qualifies = 0;
+    event.write().trial.qualifies = false;
     let time = p.get().time;
     let best = with_stage_times(menus, system, tables, |ten| ten[9].head.key)?;
     if rc2k_core::menu::bests::makes_time(time, best) {
-        event.write().trial.qualifies = 1;
+        event.write().trial.qualifies = true;
         event.write().trial.any_qualified = true;
     }
     Ok(())

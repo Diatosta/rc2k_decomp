@@ -6,9 +6,6 @@
 
 /// The time a control is learnt for, in ms.
 pub(crate) const LEARNING_MS: u32 = 5000;
-/// The control set when the time runs out (none).
-pub const TIMED_OUT: u32 = u32::MAX;
-
 /// Whether the learning's time is up: `since` (the clock less its start) at least 5 s.
 pub fn timed_out(since: u32) -> bool {
     since.wrapping_sub(LEARNING_MS) as i32 >= 0

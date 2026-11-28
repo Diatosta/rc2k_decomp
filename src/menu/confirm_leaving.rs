@@ -8,8 +8,8 @@
 use crate::menu::leaving::with_question;
 use crate::menu::owner::Menus;
 
-/// `ask` puts the question (its screen). Gives back the answer, 1 for yes.
-pub fn confirm_leaving(menus: &Menus, ask: &mut dyn FnMut()) -> u32 {
+/// `ask` puts the question (its screen). Gives back the answer, true for yes.
+pub fn confirm_leaving(menus: &Menus, ask: &mut dyn FnMut()) -> bool {
     with_question(menus, |q, _| q.begin());
     ask();
     with_question(menus, rc2k_core::menu::leaving::Question::confirm)

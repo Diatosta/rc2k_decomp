@@ -24,7 +24,7 @@ pub fn update(
 ) -> Result<(), BadInput> {
     let (carousel, cars) = (&menus.screens.carousel, &data.cars.table);
     let scene_textures = &scene.textures;
-    let Some(table) = carousel.list()? else {
+    let Some(table) = carousel.list() else {
         return Err(BadInput("no carousel entries' records"));
     };
     let mut wanted = [0u32; 4];

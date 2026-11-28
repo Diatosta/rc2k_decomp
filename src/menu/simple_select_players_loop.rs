@@ -15,7 +15,7 @@ use crate::menu::screen_loop::{
 
 fn set_up_first(set_up: &SetUp) -> Result<(), Refused> {
     let screens = &set_up.menus.screens;
-    screens.flow.write().turning = 0x1u32;
+    screens.flow.write().turning = true;
     screens.carousel.write().menu = 0x15u32;
     set_up.carousel_with(None)?;
     let item = screens.items.current(slot::SIMPLE_SELECT_PLAYERS);

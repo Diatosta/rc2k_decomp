@@ -7,6 +7,12 @@
 use super::leaving::Switch;
 use crate::Invalid;
 
+/// A flag read from a flow variable: set when the word is 1, as the menus test their flags (the
+/// flows write only 0 and 1 to the variables that hold one).
+pub fn flag_of(word: u32) -> bool {
+    word == 1
+}
+
 /// The game's variables the flows read and write.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Var {
@@ -398,5 +404,17 @@ pub(crate) mod log {
         fn fatal(&mut self, _: u32, message: &'static str) -> Invalid {
             Invalid(message)
         }
+    }
+}
+
+#[cfg(test)]
+mod flag_tests {
+    use super::flag_of;
+
+    #[test]
+    fn flags_of_words() {
+        assert!(!flag_of(0));
+        assert!(flag_of(1));
+        assert!(!flag_of(2));
     }
 }

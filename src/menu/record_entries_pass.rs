@@ -37,7 +37,7 @@ impl rc2k_core::menu::bests::RecordEntries for Entries<'_> {
     fn beats(&mut self, n: u32) -> Result<bool, Refused> {
         let _ = n;
         crate::menu::beat_target_time::beat_target_time(self.0, self.1, self.3, self.4)?;
-        Ok({ self.0.screens.event.read().trial.qualifies } == 1)
+        Ok(self.0.screens.event.read().trial.qualifies)
     }
 
     fn enter(&mut self, n: u32) -> Result<(), Refused> {

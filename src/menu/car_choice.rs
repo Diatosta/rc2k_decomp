@@ -21,7 +21,7 @@ pub fn find_player_car(
         .ok_or(BadInput("a current player past the four"))?
         .get()
         .car_number;
-    let Some(list) = menus.screens.carousel.list()? else {
+    let Some(list) = menus.screens.carousel.list() else {
         return Err(BadInput("no carousel entries").into());
     };
     let entry = |n: u32| {

@@ -61,13 +61,13 @@ pub struct ChampValues {
     /// The event's mode.
     pub event_mode: EventMode,
     /// 1 while the standings summary is taken (`menu::set_up_front_end`): the race's rivals
-    /// dword (`RACE_STATE.settings.rivals`, `RACE_VARS.rivals`) copies it, 1 meaning the summary.
+    /// word (`RaceData.settings.rivals`) copies the whole word, so it stays one.
     pub summary: u32,
     /// 2 a championship's stage page, 3 a record's (`menu::stage_choice`).
     pub stage_mode: u32,
-    /// 1 resets the players' times at the event's start (`menu::run_championship`;
+    /// True resets the players' times at the event's start (`menu::run_championship`;
     /// `menu::load_savegame` clears it).
-    pub reset_times: u32,
+    pub reset_times: bool,
     /// The services counted in the event (`menu::begin_event` clears it, `menu::run_championship`
     /// counts in it; saved with the options).
     pub services: u32,
@@ -100,7 +100,7 @@ impl ChampView {
             event_mode: EventMode::Championship,
             summary: 0,
             stage_mode: 0x1,
-            reset_times: 0x0,
+            reset_times: false,
             services: 0x0,
         })))
     }

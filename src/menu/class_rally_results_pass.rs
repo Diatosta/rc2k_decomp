@@ -54,7 +54,7 @@ pub(super) fn class_rally_results_pass(
             entry,
             tables,
         )?;
-        if pages.read().yes_no_answer == 1 {
+        if pages.read().said_yes {
             break;
         }
     }
