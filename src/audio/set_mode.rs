@@ -6,6 +6,7 @@
 
 use crate::audio::own::AudioThread;
 use crate::errors::Refused;
+use rc2k_core::audio::modes::SoundMode;
 
 const SAM_TEXT: &std::ffi::CStr = c"SAM:";
 const OK_TEXT: &std::ffi::CStr = c"SAM: OK";
@@ -14,12 +15,12 @@ const FAIL_TEXT: &std::ffi::CStr = c"SAM: FAIL";
 pub fn set_mode(
     audio: &AudioThread,
     system: &'static crate::system::owner::System,
-    mode: u32,
+    mode: SoundMode,
 ) -> Result<(), Refused> {
     use crate::audio::mixer_set_up::{close_way, open_way};
     use crate::audio::sound_device as sd;
     sd::log_text(SAM_TEXT, false);
-    sd::log_hex(mode, true);
+    sd::log_hex(mode.bits(), true);
     // Fixed: the streams are always stopped here ("Changing the sound mode leaves the music
     // playing", `wiki/Fixed-bugs.md`).
     crate::audio::stop_streams::stop_streams(audio)?;
@@ -38,7 +39,7 @@ pub fn set_mode(
         audio.state.vars_mut().opened_sound_mode = audio.state.facts.sound_mode.get();
         sd::log_text(OK_TEXT, true);
     } else {
-        audio.state.vars_mut().opened_sound_mode = 0;
+        audio.state.vars_mut().opened_sound_mode = SoundMode::NONE;
         sd::log_text(FAIL_TEXT, true);
     }
     crate::system::restore_window::restore_window();

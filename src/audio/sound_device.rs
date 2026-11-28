@@ -6,7 +6,7 @@ use crate::audio::own::AudioOwn;
 use crate::errors::Refused;
 use crate::platform::sound::{self, Device};
 use crate::system::owner::System;
-use rc2k_core::audio::modes::DIRECT_SOUND;
+use rc2k_core::audio::modes::{DIRECT_SOUND, SoundMode};
 
 const CLOSE_TEXT: &std::ffi::CStr = c"AUD: close sound";
 const OPEN_TEXT: &std::ffi::CStr = c"AUD: open sound";
@@ -30,7 +30,7 @@ pub(super) fn stop_primary(state: &AudioOwn) {
 /// The primary buffer's format set for `mode` (at the mix rate setting).
 pub(super) fn set_primary_format(
     state: &AudioOwn,
-    mode: u32,
+    mode: SoundMode,
 ) -> Result<crate::audio::primary::FormatSet, Refused> {
     let rate = state.settings.mix_rate.get();
     crate::audio::primary::set_primary_format(state, mode, rate)
@@ -70,7 +70,7 @@ pub fn open_sound(state: &AudioOwn, system: &'static System) -> Result<Option<De
         crate::logfile::write_line::log_text(why.as_bytes(), true, 2);
         Ok(None)
     };
-    if state.facts.sound_mode.get() & DIRECT_SOUND == 0 {
+    if !state.facts.sound_mode.get().contains(DIRECT_SOUND) {
         return failed("not a mode with a sound device");
     }
     let focus = &system.session.flags.window_focused;

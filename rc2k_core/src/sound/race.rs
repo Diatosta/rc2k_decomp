@@ -74,12 +74,12 @@ pub enum StreamStep {
 /// and not playing): on to the next place of the list (`part` gives a place's part).
 pub fn stream_step(
     mode: EventMode,
-    on: u32,
+    on: bool,
     playing: impl FnOnce() -> bool,
     place: u32,
     part: impl FnOnce(u32) -> u32,
 ) -> StreamStep {
-    if mode != EventMode::Championship || on != 1 || playing() {
+    if mode != EventMode::Championship || !on || playing() {
         return StreamStep::Nothing;
     }
     let place = place.wrapping_add(1);
@@ -101,15 +101,15 @@ mod tests {
         assert_eq!(sets(false, 3, 4, 1, 1).len(), 4);
         assert_eq!(sets(false, 3, 4, 2, 1).len(), 8);
         assert_eq!(
-            stream_step(EventMode::Championship, 1, || false, 4, |p| p * 10),
+            stream_step(EventMode::Championship, true, || false, 4, |p| p * 10),
             StreamStep::Start { place: 5, part: 50 }
         );
         assert_eq!(
-            stream_step(EventMode::Championship, 1, || false, 4, |_| u32::MAX),
+            stream_step(EventMode::Championship, true, || false, 4, |_| u32::MAX),
             StreamStep::Ended { place: 5 }
         );
         assert_eq!(
-            stream_step(EventMode::TimeTrial, 1, || false, 4, |_| 0),
+            stream_step(EventMode::TimeTrial, true, || false, 4, |_| 0),
             StreamStep::Nothing
         );
     }

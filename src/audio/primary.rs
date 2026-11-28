@@ -4,6 +4,7 @@
 use crate::audio::own::AudioOwn;
 use crate::errors::Refused;
 use crate::platform::sound::{self, Buffer, SoundError};
+use rc2k_core::audio::modes::SoundMode;
 
 /// The first index of the volume table whose volume is at least `volume` (signed), or 0x40.
 pub fn volume_index(state: &AudioOwn, volume: i32) -> u32 {
@@ -22,13 +23,13 @@ pub(super) enum FormatSet {
 /// The wave format of the mode and `rate` (kept as `wave_format`), set on the primary buffer.
 pub(super) fn set_primary_format(
     state: &AudioOwn,
-    mode: u32,
+    mode: SoundMode,
     rate: u32,
 ) -> Result<FormatSet, Refused> {
     let Some(primary) = state.vars().primary_buffer else {
         return Ok(FormatSet::Rejected(SoundError::NoSuchBuffer));
     };
-    let format = crate::audio::describe_wave_format::wave_format(state, mode, rate)?;
+    let format = crate::audio::describe_wave_format::wave_format(mode.bits(), rate)?;
     state.wave_format.set(format);
     Ok(
         match sound::set_format(

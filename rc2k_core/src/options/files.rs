@@ -200,6 +200,7 @@ pub fn save(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::audio::modes::SoundMode;
     use std::cell::RefCell;
     use std::collections::HashMap;
 
@@ -253,12 +254,12 @@ mod tests {
         let dir = Memory::default();
         let p = dir.paths();
         let mut saved = options(40);
-        saved.sound.race_sound_mode = mode;
-        saved.sound.menu_sound_mode = menu;
+        saved.sound.race_sound_mode = SoundMode::from_bits(mode);
+        saved.sound.menu_sound_mode = SoundMode::from_bits(menu);
         saved.pages.audio.0 = pages;
         let mut wanted = saved.clone();
-        wanted.sound.race_sound_mode = wanted_mode;
-        wanted.sound.menu_sound_mode = wanted_mode;
+        wanted.sound.race_sound_mode = SoundMode::from_bits(wanted_mode);
+        wanted.sound.menu_sound_mode = SoundMode::from_bits(wanted_mode);
         wanted.pages.audio.0 = wanted_pages;
         save_old(&dir, &p, &saved, 9).unwrap();
         let Loaded {

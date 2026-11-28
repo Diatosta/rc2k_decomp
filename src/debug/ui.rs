@@ -696,7 +696,7 @@ fn profiler(o: &Owners<'static>, ui: &Ui) {
             ),
             (
                 "Mode's bits",
-                format!("{:08x}", state.facts.sound_mode.get()),
+                format!("{:08x}", state.facts.sound_mode.get().bits()),
             ),
         ],
     );

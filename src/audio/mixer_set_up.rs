@@ -3,14 +3,14 @@
 
 use crate::audio::own::AudioThread;
 use crate::errors::Refused;
-use rc2k_core::audio::modes::MIXER;
+use rc2k_core::audio::modes::{MIXER, SoundMode};
 
 /// Nothing outside the mixer's mode. Else the primary buffer is released and made again with the
 /// mode's format (failing that eight bits, failing that mono too), and the mixing rate, the
 /// most a turn mixes (40 ms), the shift and the cursors are set; the channels are cleared. A
 /// failure closes the mixer.
 pub fn set_up_primary_mixer(audio: &AudioThread) -> Result<(), Refused> {
-    if audio.state.facts.sound_mode.get() & MIXER == 0 {
+    if !audio.state.facts.sound_mode.get().contains(MIXER) {
         return Ok(());
     }
     crate::audio::sound_device::release_primary(&audio.state);
@@ -50,7 +50,7 @@ pub fn set_up_primary_mixer(audio: &AudioThread) -> Result<(), Refused> {
 }
 
 /// The voices' own buffers: `clear_channels`; the mixer: `set_up_primary_mixer`; neither: nothing.
-pub fn open_way(audio: &AudioThread, mode: u32) -> Result<(), Refused> {
+pub fn open_way(audio: &AudioThread, mode: SoundMode) -> Result<(), Refused> {
     use rc2k_core::audio::device::{Way, way};
     match way(mode) {
         Some(Way::OwnBuffers) => crate::audio::clear_channels::clear_channels(audio),
@@ -61,7 +61,7 @@ pub fn open_way(audio: &AudioThread, mode: u32) -> Result<(), Refused> {
 }
 
 /// As `open_way`, with `close_primary_mixer` for the mixer.
-pub fn close_way(audio: &AudioThread, mode: u32) -> Result<(), Refused> {
+pub fn close_way(audio: &AudioThread, mode: SoundMode) -> Result<(), Refused> {
     use rc2k_core::audio::device::{Way, way};
     match way(mode) {
         Some(Way::OwnBuffers) => crate::audio::clear_channels::clear_channels(audio),

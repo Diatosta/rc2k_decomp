@@ -1161,10 +1161,6 @@ plain_record!(
     rc2k_core::strings::text::Font = 4 + 7 * 4,
     rc2k_core::memory::List = 4 * 4,
     rc2k_core::gfx::pixels::PixelFormat = 5 * 4,
-    rc2k_core::audio::modes::AudioOptions = 7 * 4,
-    rc2k_core::audio::voices::SampleRecord = 13 * 4,
-    rc2k_core::audio::voices::Voice = 23 * 4,
-    rc2k_core::audio::voices::MixerChannel = 0x58,
     rc2k_core::screens::car_pages::CarDescription = 0x78,
     rc2k_core::menu::player::Player = 0x28C,
 );

@@ -247,7 +247,7 @@ fn set_up_objects(
             },
         );
         if arcade {
-            sound.race.sounds_mut().mark_car_voices = 1;
+            sound.race.sounds_mut().mark_car_voices = true;
         }
         sound.threads.shared.count.set(count);
         sound.race.sounds_mut().player_cars = [0, 1];
@@ -302,6 +302,6 @@ pub fn clear_race_sound_objects(o: crate::owners::Owners<'static>) -> Result<(),
     silence_race_sounds(o)?;
     sound.threads.shared.one_player.set(0);
     sound.threads.shared.count.set(0);
-    sound.race.sounds_mut().mark_car_voices = 0;
+    sound.race.sounds_mut().mark_car_voices = false;
     Ok(())
 }

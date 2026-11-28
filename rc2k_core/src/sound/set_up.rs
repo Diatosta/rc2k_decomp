@@ -5,6 +5,7 @@
 //! command's result is set for those after it.
 
 use crate::audio::commands::Command;
+use crate::audio::modes::SoundMode;
 
 /// A set-up's steps, in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,7 +21,7 @@ pub enum Step {
 }
 
 /// The menus' set-up: the mode, the sounds' list and the master volume.
-pub fn menus(mode: u32, list: crate::audio::commands::SoundList, volume: u32) -> [Step; 5] {
+pub fn menus(mode: SoundMode, list: crate::audio::commands::SoundList, volume: u32) -> [Step; 5] {
     [
         Step::StopMusic,
         Step::Send(Command::Mode(mode)),
@@ -31,7 +32,7 @@ pub fn menus(mode: u32, list: crate::audio::commands::SoundList, volume: u32) ->
 }
 
 /// The race's set-up: the race's mode.
-pub fn race(mode: u32) -> [Step; 4] {
+pub fn race(mode: SoundMode) -> [Step; 4] {
     [
         Step::StopMusic,
         Step::Send(Command::Mode(mode)),
@@ -69,7 +70,7 @@ pub fn wait_for_commands(w: &mut dyn Waiting) {
 /// `sound::start_stream` with the list's first entry and the volume.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CarStream {
-    pub on: u32,
+    pub on: bool,
     pub list: u32,
     pub place: u32,
     pub first: u32,
@@ -79,7 +80,7 @@ pub struct CarStream {
 /// The car's stream list (`MenuLists.car_streams[0][car]`); `first` reads its first dword.
 pub fn car_stream(list: u32, first: impl FnOnce(u32) -> u32, volume: u32) -> CarStream {
     CarStream {
-        on: 1,
+        on: true,
         list,
         place: 0,
         first: first(list),
@@ -94,16 +95,23 @@ mod tests {
     #[test]
     fn set_ups() {
         assert_eq!(
-            menus(1, crate::audio::commands::SoundList::Menu, 3)[1..4],
+            menus(
+                SoundMode::from_bits(1),
+                crate::audio::commands::SoundList::Menu,
+                3
+            )[1..4],
             [
-                Step::Send(Command::Mode(1)),
+                Step::Send(Command::Mode(SoundMode::from_bits(1))),
                 Step::Send(Command::Load(Some(crate::audio::commands::SoundList::Menu))),
                 Step::Send(Command::Volume(3))
             ]
         );
-        assert_eq!(race(7)[2..], [Step::LoadRaceSounds, Step::Wait]);
+        assert_eq!(
+            race(SoundMode::from_bits(7))[2..],
+            [Step::LoadRaceSounds, Step::Wait]
+        );
         let s = car_stream(0x100, |l| l + 1, 9);
-        assert_eq!((s.on, s.place, s.first, s.volume), (1, 0, 0x101, 9));
+        assert_eq!((s.on, s.place, s.first, s.volume), (true, 0, 0x101, 9));
     }
 
     struct Script {

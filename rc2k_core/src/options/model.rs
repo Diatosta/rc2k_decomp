@@ -2,6 +2,7 @@
 //! after its head) has a field here; `Options::visit` lists them in the file's order, the one
 //! place that order is written.
 
+use crate::audio::modes::SoundMode;
 use serde::{Deserialize, Serialize};
 
 /// The pieces' lengths together.
@@ -17,6 +18,20 @@ pub trait Field {
     fn put(&self, out: &mut Vec<u8>);
     /// Takes the piece's bytes (`byte_len()` of them).
     fn take(&mut self, bytes: &[u8]);
+}
+
+impl Field for SoundMode {
+    fn byte_len(&self) -> usize {
+        4
+    }
+    fn put(&self, out: &mut Vec<u8>) {
+        self.bits().put(out);
+    }
+    fn take(&mut self, bytes: &[u8]) {
+        let mut bits = 0u32;
+        bits.take(bytes);
+        *self = SoundMode::from_bits(bits);
+    }
 }
 
 impl Field for u32 {
@@ -251,8 +266,8 @@ fn film_volume_full() -> u32 {
 /// The sound settings.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Sound {
-    pub menu_sound_mode: u32,
-    pub race_sound_mode: u32,
+    pub menu_sound_mode: SoundMode,
+    pub race_sound_mode: SoundMode,
     pub master_volume: u32,
     /// Kept in the old file and read by no other code.
     pub unread_option_f0: u32,
@@ -290,8 +305,8 @@ pub struct Sound {
 impl Default for Sound {
     fn default() -> Self {
         Self {
-            menu_sound_mode: 0,
-            race_sound_mode: 0,
+            menu_sound_mode: SoundMode::NONE,
+            race_sound_mode: SoundMode::NONE,
             master_volume: 0,
             unread_option_f0: 0,
             race_music_on: 0,

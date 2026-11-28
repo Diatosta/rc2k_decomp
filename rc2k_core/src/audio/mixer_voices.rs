@@ -9,34 +9,33 @@
 //! playing list is looked through once more for voices that ended.
 
 use crate::Invalid;
-use crate::audio::modes::DOLBY;
+use crate::audio::modes::{DOLBY, SoundMode};
 use crate::audio::voices::{
-    DIRTY_FREQUENCY, DIRTY_PAN, DIRTY_RESTART, DIRTY_SETTINGS, DIRTY_VOLUME, Link, Lists,
-    MixerChannel, Pool, Voice, list,
+    Dirty, Link, Lists, MixerChannel, Pool, Voice, VoiceKind, VoiceState, list,
 };
 
 /// A voice's dirty bits carried out on its channel; `rate` the mixing rate (not 0 when the
 /// frequency is dirty).
-fn apply<P: Pool>(pool: &mut P, at: u32, rate: u32, mode: u32) {
+fn apply<P: Pool>(pool: &mut P, at: u32, rate: u32, mode: SoundMode) {
     let x = pool.voice(at);
-    let restart = x.dirty & DIRTY_RESTART != 0 || x.state != 2;
+    let restart = x.dirty.restart || x.state != VoiceState::Sounding;
     pool.update_channel(x.channel, |c| apply_to_channel(c, &x, rate, mode, restart));
     pool.update_voice(at, |v| {
         if restart {
-            v.state = 2;
+            v.state = VoiceState::Sounding;
         }
-        v.dirty = 0;
+        v.dirty = Dirty::NONE;
     });
 }
 
 /// `apply`'s changes to the voice's channel.
-fn apply_to_channel(c: &mut MixerChannel, x: &Voice, rate: u32, mode: u32, restart: bool) {
-    if x.dirty & DIRTY_FREQUENCY != 0 {
+fn apply_to_channel(c: &mut MixerChannel, x: &Voice, rate: u32, mode: SoundMode, restart: bool) {
+    if x.dirty.frequency {
         let f = x.frequency >> (x.format & 0xF);
         c.step = f / rate;
         c.step_fraction = ((((f % rate) as u64) << 32) / rate as u64) as u32;
     }
-    if x.dirty & (DIRTY_VOLUME | DIRTY_PAN) != 0 {
+    if x.dirty.volume_or_pan() {
         let volume = (x.volume as i32).wrapping_mul(x.volume_factor as i32);
         let (l, r) = if x.pan >= 0 {
             (0x40i32.wrapping_sub(x.pan), 0x40)
@@ -45,7 +44,7 @@ fn apply_to_channel(c: &mut MixerChannel, x: &Voice, rate: u32, mode: u32, resta
         };
         c.left = l.wrapping_mul(volume) >> 6;
         let mut right = r.wrapping_mul(volume) >> 6;
-        if mode & DOLBY != 0 && x.pan_sign < 0 {
+        if mode.contains(DOLBY) && x.pan_sign < 0 {
             right = right.wrapping_neg();
         }
         c.right = right;
@@ -62,7 +61,13 @@ fn apply_to_channel(c: &mut MixerChannel, x: &Voice, rate: u32, mode: u32, resta
 
 /// The playing list's voices that ended (not looping, channel no longer used) to the
 /// stopping list, a channel fewer counted; `with_apply`: the dirty bits carried out first.
-fn playing_pass<P: Pool>(pool: &mut P, lists: &mut Lists, rate: u32, mode: u32, with_apply: bool) {
+fn playing_pass<P: Pool>(
+    pool: &mut P,
+    lists: &mut Lists,
+    rate: u32,
+    mode: SoundMode,
+    with_apply: bool,
+) {
     let mut link = Link::Playing;
     loop {
         let at = match link {
@@ -73,12 +78,12 @@ fn playing_pass<P: Pool>(pool: &mut P, lists: &mut Lists, rate: u32, mode: u32, 
         if at == 0 {
             return;
         }
-        if with_apply && pool.voice(at).dirty != 0 {
+        if with_apply && pool.voice(at).dirty.any() {
             apply(pool, at, rate, mode);
         }
         let x = pool.voice(at);
-        if x.kind != 1 && pool.channel(x.channel).used != 1 {
-            pool.update_channel(x.channel, |c| c.used = 0);
+        if x.kind != VoiceKind::Looping && !pool.channel(x.channel).used {
+            pool.update_channel(x.channel, |c| c.used = false);
             pool.update_voice(at, |v| v.channel = 0);
             match link {
                 Link::Playing => lists.playing = x.next,
@@ -101,19 +106,17 @@ pub fn before_mix<P: Pool>(
     pool: &mut P,
     lists: &mut Lists,
     rate: u32,
-    mode: u32,
+    mode: SoundMode,
 ) -> Result<(), Invalid> {
     for at in list(pool, lists.playing)? {
         let x = pool.voice(at);
         if x.channel == 0 {
             return Err(Invalid("a playing voice without its channel"));
         }
-        if x.dirty & DIRTY_FREQUENCY != 0 && rate == 0 {
+        if x.dirty.frequency && rate == 0 {
             return Err(Invalid("no mixing rate (the original divides by 0)"));
         }
-        if x.dirty & (DIRTY_VOLUME | DIRTY_PAN) != 0
-            && x.kind != 1
-            && pool.channel(x.channel).used != 1
+        if x.dirty.volume_or_pan() && x.kind != VoiceKind::Looping && !pool.channel(x.channel).used
         {
             return Err(Invalid(
                 "a changed volume or pan on a voice that ended (the original writes through the pan)",
@@ -126,12 +129,12 @@ pub fn before_mix<P: Pool>(
     lists.stopping = 0;
     while at != 0 {
         let channel = pool.update_voice(at, |x| {
-            x.dirty |= DIRTY_SETTINGS;
-            x.state = 0;
+            x.dirty = x.dirty.with_settings();
+            x.state = VoiceState::Free;
             x.channel
         });
         if channel != 0 {
-            pool.update_channel(channel, |c| c.used = 0);
+            pool.update_channel(channel, |c| c.used = false);
             pool.update_voice(at, |v| v.channel = 0);
         }
         let next = pool.update_voice(at, |v| std::mem::replace(&mut v.next, 0));
@@ -146,7 +149,7 @@ pub fn after_mix<P: Pool>(
     pool: &mut P,
     lists: &mut Lists,
     rate: u32,
-    mode: u32,
+    mode: SoundMode,
 ) -> Result<(), Invalid> {
     list(pool, lists.playing)?;
     playing_pass(pool, lists, rate, mode, false);
@@ -208,10 +211,10 @@ mod tests {
         };
         // 0 looping and dirty, 1 ended, 2 on the stopping list
         *t.voice_mut(v(0)) = Voice {
-            kind: 1,
+            kind: VoiceKind::Looping,
             channel: c(0),
             next: v(1),
-            dirty: 0x7,
+            dirty: Dirty::SETTINGS,
             frequency: 44100,
             format: 0x121,
             volume: 0x40,
@@ -220,18 +223,18 @@ mod tests {
             pan_sign: -1,
             ..Voice::default()
         };
-        t.channel_mut(c(0)).used = 1;
+        t.channel_mut(c(0)).used = true;
         *t.voice_mut(v(1)) = Voice {
             channel: c(1),
-            state: 2,
+            state: VoiceState::Sounding,
             ..Voice::default()
         };
         *t.voice_mut(v(2)) = Voice {
             channel: c(2),
-            state: 2,
+            state: VoiceState::Sounding,
             ..Voice::default()
         };
-        t.channel_mut(c(2)).used = 1;
+        t.channel_mut(c(2)).used = true;
         let mut l = Lists {
             playing: v(0),
             stopping: v(2),
@@ -245,15 +248,18 @@ mod tests {
             (ch.step, ch.step_fraction, ch.left, ch.right),
             (1, 0, 0x1000, -0x800)
         );
-        assert_eq!((t.voice(v(0)).state, t.voice(v(0)).dirty), (2, 0));
+        assert_eq!(
+            (t.voice(v(0)).state, t.voice(v(0)).dirty),
+            (VoiceState::Sounding, Dirty::NONE)
+        );
         assert_eq!((t.voice(v(1)).channel, t.voice(v(1)).next), (0, 0));
         assert_eq!(
             (t.voice(v(2)).dirty, t.channel(c(2)).used),
-            (DIRTY_SETTINGS, 0)
+            (Dirty::SETTINGS, false)
         );
-        after_mix(&mut t, &mut l, 22050, 0).unwrap();
+        after_mix(&mut t, &mut l, 22050, SoundMode::NONE).unwrap();
         assert_eq!(l.playing, v(0));
         t.voice_mut(v(0)).channel = 0;
-        assert!(before_mix(&mut t, &mut l, 22050, 0).is_err());
+        assert!(before_mix(&mut t, &mut l, 22050, SoundMode::NONE).is_err());
     }
 }

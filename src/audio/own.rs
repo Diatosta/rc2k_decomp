@@ -13,28 +13,25 @@ use crate::audio::mixer::MIX_BUFFER_LEN;
 use crate::audio::owner::Audio;
 use crate::audio::sample_data::SampleData;
 use crate::audio::samples::SampleFile;
-use crate::audio::store::{AudioShared, CHANNEL_IDLE};
+use crate::audio::store::{AudioShared, CHANNEL_IDLE, VOICE_FREE};
 use crate::memory::plain_buffer::PlainBuffer;
 use crate::memory::session::Plain;
 use crate::memory::{MemoryList, PlainList};
 use crate::platform::sound::{Buffer, Device};
 use rc2k_core::audio::commands::SoundList;
+use rc2k_core::audio::modes::SoundMode;
 use rc2k_core::audio::samples::WaveFormat;
-use rc2k_core::audio::voices::MixerChannel;
+use rc2k_core::audio::voices::{MixerChannel, VOICES, Voice};
 
 /// The audio thread's plain values (what `AudioOwn` keeps besides its stores).
 pub struct OwnValues {
     /// The clock reading of the audio thread's last turn.
     pub audio_turn_tick: rc2k_core::system::time::Millis,
     /// The mode the sound device was opened with.
-    pub opened_sound_mode: u32,
+    pub opened_sound_mode: SoundMode,
     /// The primary buffer's volume (hundredths of a decibel) kept when it was made, to put back
     /// when it is given up.
     pub primary_volume_kept: Option<i32>,
-    /// {format flag, bits} twice: 0x10 eight bits, 0x20 sixteen.
-    pub sample_bits_flags: [u32; 4],
-    /// {format flag, channels} twice: 0x100 mono, 0x200 stereo.
-    pub sample_channel_flags: [u32; 4],
     /// The first voice on the playing list (an address; 0: none).
     pub playing_voices: u32,
     /// The first voice on the stopping list.
@@ -53,12 +50,8 @@ pub struct OwnValues {
     pub play_cursor: u32,
     /// The mixer's write place.
     pub write_cursor: u32,
-    /// The work buffer for reading samples (an address).
-    pub sample_buffer: u32,
     /// Its bytes.
     pub sample_buffer_size: u32,
-    /// 0x40, the volume factor a sample record's `volume_factor` points at.
-    pub unit_volume_factor: u32,
     /// The tune played when the music stops.
     pub next_tune: u32,
     /// Whether the 0xC00 bytes a stream's file head is read into are taken yet.
@@ -77,6 +70,8 @@ pub struct AudioOwn {
     shared: &'static AudioShared,
     /// The samples' memory (a `MemoryList`).
     pub sample_memory: PlainList,
+    /// The pool of voices.
+    pub voices: [Plain<Voice>; VOICES as usize],
     /// The mixer's channels.
     pub channels: [Plain<MixerChannel>; 16],
     /// The work buffer's memory (a `MemoryList`).
@@ -111,6 +106,7 @@ impl AudioOwn {
                 cursor: 0x0,
                 remaining: 0x0,
             }),
+            voices: [const { Plain::new(VOICE_FREE) }; VOICES as usize],
             channels: [const { Plain::new(CHANNEL_IDLE) }; 16],
             sample_buffer_memory: PlainList::new(MemoryList {
                 head: 0x0,
@@ -145,10 +141,8 @@ impl AudioOwn {
             mix_scratch: std::sync::Mutex::new(crate::audio::mixer::MixScratch::default()),
             values: RefCell::new(OwnValues {
                 audio_turn_tick: rc2k_core::system::time::Millis::new(0),
-                opened_sound_mode: 0,
+                opened_sound_mode: SoundMode::NONE,
                 primary_volume_kept: None,
-                sample_bits_flags: [0x10, 0x8, 0x20, 0x10],
-                sample_channel_flags: [0x100, 0x1, 0x200, 0x2],
                 playing_voices: 0,
                 stopping_voices: 0,
                 channel_count: 0x8,
@@ -158,9 +152,7 @@ impl AudioOwn {
                 mix_shift: 0,
                 play_cursor: 0,
                 write_cursor: 0,
-                sample_buffer: 0,
                 sample_buffer_size: 0,
-                unit_volume_factor: 0x40,
                 next_tune: 0,
                 stream_header_taken: false,
                 device: None,

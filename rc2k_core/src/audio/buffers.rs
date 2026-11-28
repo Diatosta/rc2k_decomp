@@ -1,7 +1,8 @@
 //! A voice's sound buffer: the decisions taken around its calls. The calls themselves stay the
 //! platform's.
 
-use super::voices::Voice;
+use super::modes::{MIXER, SoundMode};
+use super::voices::{Voice, VoiceKind};
 use std::num::NonZeroU32;
 use std::ops::Range;
 
@@ -24,13 +25,10 @@ impl Buffer {
     }
 }
 
-/// A voice's kind that loops.
-pub(crate) const KIND_LOOPING: u32 = 1;
-
 /// Whether `audio::play_buffer` plays the voice's buffer over and over (a voice of the looping
 /// kind).
 pub fn plays_looping(v: &Voice) -> bool {
-    v.kind == KIND_LOOPING
+    v.kind == VoiceKind::Looping
 }
 
 /// `audio::fill_buffer`: only a voice with a buffer of its own (none shared) is filled.
@@ -79,26 +77,28 @@ pub fn keeps_sample(v: &Voice) -> bool {
 
 /// `audio::close_primary_mixer`: the primary buffer made again only in the mixer's mode
 /// with a sound device (`device_open` asked only in that mode).
-pub fn remakes_primary(mode: u32, device_open: impl FnOnce() -> bool) -> bool {
-    mode & super::modes::MIXER != 0 && device_open()
+pub fn remakes_primary(mode: SoundMode, device_open: impl FnOnce() -> bool) -> bool {
+    mode.contains(MIXER) && device_open()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::audio::modes::OWN_BUFFERS;
+    use crate::audio::voices::VoiceState;
 
     #[test]
     fn leaves() {
         let mut v = Voice::default();
         assert_eq!((plays_looping(&v), fills(&v)), (false, false));
-        v.kind = 1;
-        v.state = 2;
+        v.kind = VoiceKind::Looping;
+        v.state = VoiceState::Sounding;
         v.buffer = Some(Buffer::new(NonZeroU32::new(5).unwrap()));
         assert_eq!((plays_looping(&v), fills(&v)), (true, true));
         v.source = 3;
         assert!(!fills(&v) && !keeps_sample(&v));
-        assert!(!remakes_primary(0x1_0000, || unreachable!()));
-        assert!(remakes_primary(0x4_0000, || true) && !remakes_primary(0x4_0000, || false));
+        assert!(!remakes_primary(OWN_BUFFERS, || unreachable!()));
+        assert!(remakes_primary(MIXER, || true) && !remakes_primary(MIXER, || false));
     }
 
     #[test]

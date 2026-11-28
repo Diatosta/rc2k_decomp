@@ -2,6 +2,7 @@
 //! audio thread acts on, and the queue they wait in. A command has its number and seven words
 //! (`record_words`); the audio thread reads only the words each command names.
 
+use crate::audio::modes::SoundMode;
 use std::collections::VecDeque;
 
 /// How many commands the queue holds; one more is dropped.
@@ -327,7 +328,7 @@ pub enum Command {
     /// 4: every voice given back.
     Free,
     /// 5: the sound mode.
-    Mode(u32),
+    Mode(SoundMode),
     /// 7: every playing voice stopped.
     StopAll,
     /// 8: the master volume.
@@ -359,7 +360,7 @@ impl Command {
             Command::Start(s) => (1, s.words()),
             Command::Load(list) => (3, [list.map_or(0, SoundList::word), 0, 0, 0, 0, 0, 0]),
             Command::Free => (4, [0; 7]),
-            Command::Mode(mode) => (5, [mode, 0, 0, 0, 0, 0, 0]),
+            Command::Mode(mode) => (5, [mode.bits(), 0, 0, 0, 0, 0, 0]),
             Command::StopAll => (7, [0; 7]),
             Command::Volume(volume) => (8, [volume, 0, 0, 0, 0, 0, 0]),
             Command::Stream {
@@ -556,7 +557,7 @@ mod golden {
             ),
             Command::Load(list) => format!("load {:?}", list.map(SoundList::word)),
             Command::Free => "free".into(),
-            Command::Mode(n) => format!("mode {n:#x}"),
+            Command::Mode(mode) => format!("mode {:#x}", mode.bits()),
             Command::StopAll => "stop all".into(),
             Command::Volume(n) => format!("volume {n}"),
             Command::Stream {
@@ -581,7 +582,7 @@ mod golden {
             1 => Command::Start(Start::from_words(r[0], r[1], r[2], r[3])),
             3 => Command::Load(SoundList::from_word(r[0])),
             4 => Command::Free,
-            5 => Command::Mode(r[0]),
+            5 => Command::Mode(SoundMode::from_bits(r[0])),
             7 => Command::StopAll,
             8 => Command::Volume(r[0]),
             9 => Command::Stream {

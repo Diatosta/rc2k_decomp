@@ -23,7 +23,6 @@ pub(super) fn free_sample_buffer(state: &AudioOwn) -> Result<(), Refused> {
         .sample_data
         .free(crate::audio::sample_data::Buffer::Work);
     state.vars_mut().sample_buffer_size = 0;
-    state.vars_mut().sample_buffer = 0;
     Ok(())
 }
 

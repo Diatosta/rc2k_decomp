@@ -2,14 +2,15 @@
 
 use crate::audio::voices::SampleRecord;
 use crate::errors::Refused;
+use rc2k_core::audio::load::Read;
 
-/// `read` reads a path; true for found. Returns true when it worked.
+/// `read` reads a path (a name's key); a record with no file has nothing to read.
 pub(super) fn read_sample_of(
     record: &SampleRecord,
-    read: &mut dyn FnMut(u32) -> Result<bool, Refused>,
-) -> Result<bool, Refused> {
+    read: &mut dyn FnMut(u32) -> Result<Read, Refused>,
+) -> Result<Read, Refused> {
     if record.data_key == 0 {
-        return Ok(false);
+        return Ok(Read::Failed);
     }
     read(record.data_key)
 }

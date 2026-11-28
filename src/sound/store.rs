@@ -428,8 +428,8 @@ pub struct RaceSounds {
     pub nearest: u32,
     /// The next nearest.
     pub next: u32,
-    /// 1 when the cars' voices are marked (`sound::mark_car_voices`).
-    pub mark_car_voices: u32,
+    /// Whether the cars' voices are marked (`sound::mark_car_voices`).
+    pub mark_car_voices: bool,
 }
 
 /// The two race sound values the input thread reads (its force-feedback effects follow the
@@ -458,7 +458,7 @@ impl RaceSounds {
             player_cars: [0, 1],
             nearest: 0,
             next: 0,
-            mark_car_voices: 0,
+            mark_car_voices: false,
         }
     }
 }
@@ -900,7 +900,7 @@ impl SoundOptions {
 pub struct CarStream {
     pub place: u32,
     pub stream: u32,
-    pub on: u32,
+    pub on: bool,
 }
 
 impl CarStream {
@@ -908,7 +908,7 @@ impl CarStream {
         CarStream {
             place: 0,
             stream: 0,
-            on: 0,
+            on: false,
         }
     }
 }

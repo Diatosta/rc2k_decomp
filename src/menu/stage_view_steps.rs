@@ -90,7 +90,7 @@ pub fn play_stage_speech(o: crate::owners::Owners<'static>) -> Result<(), Refuse
         }
         let at = at?;
         *sound.race.car_stream.get().borrow_mut() = CarStream {
-            on: 1,
+            on: true,
             stream: at,
             place: 0,
         };

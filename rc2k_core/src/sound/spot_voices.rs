@@ -431,13 +431,9 @@ pub fn played(start: u32, playing: impl FnOnce() -> u32) -> Played {
 }
 
 /// A voice going on: its sound with bit 31 set (sent again without restarting it)
-/// unless its sample loops (the sample record's loop flag is 1).
-pub fn going_on(sound: u32, looping: u32) -> u32 {
-    if looping != 1 {
-        sound | 0x8000_0000
-    } else {
-        sound
-    }
+/// unless its sample loops.
+pub fn going_on(sound: u32, looping: bool) -> u32 {
+    if !looping { sound | 0x8000_0000 } else { sound }
 }
 
 /// A started voice's end: its sample's duration from now, after its delay (wrapping).
@@ -625,8 +621,8 @@ mod tests {
         assert_eq!(played(1, || unreachable!()), Played::Start);
         assert_eq!(played(0, || 1), Played::GoOn);
         assert_eq!(played(2, || 0), Played::Silent);
-        assert_eq!(going_on(5, 1), 5);
-        assert_eq!(going_on(5, 0), 0x8000_0005);
+        assert_eq!(going_on(5, true), 5);
+        assert_eq!(going_on(5, false), 0x8000_0005);
         assert_eq!(
             end_time(100, Millis::new(0xFFFF_FFF0), 0x20),
             Millis::new(116)

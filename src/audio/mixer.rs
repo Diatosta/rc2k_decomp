@@ -4,6 +4,7 @@
 use crate::audio::own::AudioOwn;
 use crate::audio::voices::*;
 use crate::errors::{BadInput, Refused};
+use rc2k_core::audio::modes::SoundMode;
 
 pub(super) const MIX_BUFFER_LEN: u32 = 0x3C00;
 
@@ -59,7 +60,7 @@ pub fn mix_channels(
             .iter()
             .zip(data.iter())
             .map(|(core, id)| {
-                if core.used == 1 {
+                if core.used {
                     view.bytes(*id)
                 } else {
                     Ok(&[][..])
@@ -90,7 +91,7 @@ pub fn mix_channels(
     for (n, core) in cores.iter().enumerate() {
         // Only the channels that played are stored back.
         update_channel(state, at(n as u32), |c| {
-            if c.used == 1 {
+            if c.used {
                 c.used = core.used;
                 c.position = core.position;
                 c.position_fraction = core.fraction;
@@ -113,7 +114,7 @@ pub struct MixScratch {
 /// Refuses sixteen bits with a right sample that clips.
 pub fn write_mix(
     state: &AudioOwn,
-    mode: u32,
+    mode: SoundMode,
     primary: crate::platform::sound::Buffer,
     ring: rc2k_core::audio::buffers::Ring,
 ) -> Result<(), Refused> {

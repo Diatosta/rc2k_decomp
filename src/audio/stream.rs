@@ -8,6 +8,7 @@
 
 use crate::audio::buffer_play::LogFailure;
 use crate::audio::own::AudioOwn;
+use crate::audio::samples::SampleRead;
 use crate::errors::{BadInput, Refused};
 use crate::platform::sound;
 use rc2k_core::audio::streams::Started;
@@ -102,13 +103,14 @@ pub fn start_stream(
     }
     data.with_buffer(Buffer::Header, |b| b[..HEADER_LEN as usize].fill(0));
     let path_text = path()?;
-    if !crate::audio::samples::read_sample(
+    if crate::audio::samples::read_sample(
         state,
         &path_text,
         Buffer::Header,
         HEADER_LEN,
         &state.sample_file,
-    )? {
+    )? != SampleRead::Found
+    {
         return failed(s);
     }
     let Some(h) = crate::files::handle::open_by_mode(&path_text, 0)? else {
@@ -118,7 +120,7 @@ pub fn start_stream(
     s.open = true;
     let f = state.sample_file.get();
     crate::files::handle::seek(h, data.offset(f.data)? as i32, 0);
-    let format = wave_format(state, f.format, f.rate)?;
+    let format = wave_format(f.format, f.rate)?;
     let buffer = sound::create_buffer(s.bytes, sound_format(&format));
     s.buffer = Some(buffer);
     sound::set_volume(buffer, volume).log_failure("setting a stream's volume");

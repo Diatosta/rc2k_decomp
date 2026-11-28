@@ -22,8 +22,8 @@ use rc2k_core::audio::modes::{MIXER, OWN_BUFFERS};
 pub(super) fn update_voices(audio: &AudioThread) -> Result<(), Refused> {
     use rc2k_core::audio::voices::{Lists, Step, update_buffers};
     let mode = audio.state.facts.sound_mode.get();
-    if mode & OWN_BUFFERS == 0 {
-        if mode & MIXER != 0 {
+    if !mode.contains(OWN_BUFFERS) {
+        if mode.contains(MIXER) {
             crate::audio::update_mixer_voices::update_mixer_voices(audio)?;
         }
         return Ok(());

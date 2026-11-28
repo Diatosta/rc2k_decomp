@@ -1,14 +1,14 @@
 //! The sound device, primary buffer and turn way: what the audio thread decides around them. The
 //! sound output itself is the platform's. The sound mode's bits are `audio::modes`'.
 
-use super::modes::{MIXER, OWN_BUFFERS};
+use super::modes::{MIXER, OWN_BUFFERS, SoundMode};
 use crate::sound::clock::TURN_MS;
 use crate::system::time::Millis;
 
 /// `audio::reopen_sound`: the sound device is opened again when the mode's device bits differ
 /// from those it was opened with.
-pub fn needs_reopen(mode: u32, opened: u32) -> bool {
-    (mode ^ opened) & super::modes::DEVICE_BITS != 0
+pub fn needs_reopen(mode: SoundMode, opened: SoundMode) -> bool {
+    mode.device_differs(opened)
 }
 
 /// The loudest master volume.
@@ -35,10 +35,10 @@ pub enum Way {
 
 /// `audio::open_way` / `close_way`: the way by the mode's bits (the own buffers first);
 /// None for neither.
-pub fn way(mode: u32) -> Option<Way> {
-    if mode & OWN_BUFFERS != 0 {
+pub fn way(mode: SoundMode) -> Option<Way> {
+    if mode.contains(OWN_BUFFERS) {
         Some(Way::OwnBuffers)
-    } else if mode & MIXER != 0 {
+    } else if mode.contains(MIXER) {
         Some(Way::Mixer)
     } else {
         None
@@ -47,9 +47,13 @@ pub fn way(mode: u32) -> Option<Way> {
 
 /// `audio::set_up_primary_mixer`'s formats tried in turn: the mode's, then with eight bits
 /// (0x10 in its 0xF0 bits), then mono too (0x100 in its 0xF00 bits).
-pub fn mixer_formats(mode: u32) -> [u32; 3] {
-    let eight = (mode & !0xF0) | 0x10;
-    [mode, eight, (eight & !0xF00) | 0x100]
+pub fn mixer_formats(mode: SoundMode) -> [SoundMode; 3] {
+    let eight = (mode.bits() & !0xF0) | 0x10;
+    [
+        mode,
+        SoundMode::from_bits(eight),
+        SoundMode::from_bits((eight & !0xF00) | 0x100),
+    ]
 }
 
 /// The mixer's figures from the format's rate and block align (its low word): the most a
@@ -62,8 +66,8 @@ pub fn mixer_figures(rate: u32, block_align: u32) -> (u32, u32) {
 
 /// `audio::start`: the modes are kept only when both are set (the menus' asked only with a
 /// race mode).
-pub fn modes_kept(race: u32, menu: impl FnOnce() -> u32) -> bool {
-    race != 0 && menu() != 0
+pub fn modes_kept(race: SoundMode, menu: impl FnOnce() -> SoundMode) -> bool {
+    race.is_some() && menu().is_some()
 }
 
 /// `audio::thread`'s sleep before a turn: what is left of `TURN_MS` since the last turn's
@@ -79,16 +83,26 @@ mod tests {
 
     #[test]
     fn reopening() {
-        assert!(needs_reopen(0x1000, 0x2000) && !needs_reopen(0x1_1000, 0x1000));
+        let mode = SoundMode::from_bits;
+        assert!(
+            needs_reopen(mode(0x1000), mode(0x2000)) && !needs_reopen(mode(0x1_1000), mode(0x1000))
+        );
     }
 
     #[test]
     fn primary_and_way() {
         assert_eq!(master_volume(0x40, || 9), (0x40, false));
         assert_eq!(master_volume(0x41, || 9), (9, true));
-        assert_eq!(way(0x5_0000), Some(Way::OwnBuffers));
-        assert_eq!((way(0x4_0000), way(0x2_0000)), (Some(Way::Mixer), None));
-        assert_eq!(mixer_formats(0x4_1224), [0x4_1224, 0x4_1214, 0x4_1114]);
+        let mode = SoundMode::from_bits;
+        assert_eq!(way(mode(0x5_0000)), Some(Way::OwnBuffers));
+        assert_eq!(
+            (way(mode(0x4_0000)), way(mode(0x2_0000))),
+            (Some(Way::Mixer), None)
+        );
+        assert_eq!(
+            mixer_formats(mode(0x4_1224)),
+            [mode(0x4_1224), mode(0x4_1214), mode(0x4_1114)]
+        );
         assert_eq!(mixer_figures(22050, 0x7_0004), (3528, 2));
     }
 
@@ -100,6 +114,7 @@ mod tests {
         // The clock wrapping between the turns.
         assert_eq!(sleep(0xFFFF_FFFA, 0x04), 10);
         assert_eq!(sleep(0xFFFF_FFF0, 0x10), 1);
-        assert!(modes_kept(1, || 1) && !modes_kept(0, || unreachable!()));
+        let one = SoundMode::from_bits(1);
+        assert!(modes_kept(one, || one) && !modes_kept(SoundMode::NONE, || unreachable!()));
     }
 }

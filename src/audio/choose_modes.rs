@@ -5,19 +5,9 @@
 //! quality modes.
 
 use crate::audio::owner::Audio;
-use crate::audio::store::AudioShared;
 use crate::errors::Refused;
 
 const NEW_MODES_TEXT: &std::ffi::CStr = c"AUD: New modes";
-
-/// The sound modes of the four qualities.
-fn quality_modes(state: &AudioShared) -> [u32; 4] {
-    state
-        .settings
-        .quality_modes
-        .each_ref()
-        .map(crate::memory::session::Dword::get)
-}
 
 /// The log calls: the text, the menu mode (hex8), the race mode (hex8 with a line's end).
 pub type Log<'a> = &'a mut dyn FnMut(rc2k_core::audio::modes::Logged);
@@ -34,7 +24,7 @@ pub fn in_game(audio: &Audio, log: Log) -> Result<(), Refused> {
         &mut o,
         &mut race,
         &mut menu,
-        &quality_modes(state),
+        &rc2k_core::audio::modes::QUALITY_MODES,
         log,
     );
     state.audio_options.set(o);
@@ -48,7 +38,7 @@ pub fn real_log(l: rc2k_core::audio::modes::Logged) {
     use rc2k_core::audio::modes::Logged;
     match l {
         Logged::NewModes => log_text(NEW_MODES_TEXT, false),
-        Logged::Menu(m) => log_hex(m, false),
-        Logged::Race(m) => log_hex(m, true),
+        Logged::Menu(m) => log_hex(m.bits(), false),
+        Logged::Race(m) => log_hex(m.bits(), true),
     }
 }

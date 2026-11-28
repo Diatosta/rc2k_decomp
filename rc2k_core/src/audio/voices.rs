@@ -6,11 +6,12 @@
 //! (a pool of `VOICES`); a sound that can sound more than once at a time has more voices,
 //! linked by `next_copy`. A voice that sounds is on the playing list and holds a mixer
 //! channel; a voice put out of use goes to the stopping list for the next turn to stop.
-//! What a command changes in a voice is marked in its `dirty` bits for the turn.
+//! What a command changes in a voice is marked in its `dirty` marks for the turn.
 
 use crate::Invalid;
 use crate::audio::buffers::Buffer;
 use crate::audio::commands::{Setting, Start};
+use crate::audio::device::Way;
 
 pub const BASE_SAMPLES: u32 = 0x1CD;
 /// The engine sounds' records (numbers below this) that the cars after the first two have copies
@@ -50,17 +51,106 @@ pub const DEFAULT: u32 = 0xFFFF_FF91;
 /// "The voice's own frequency".
 pub(crate) const OWN_FREQUENCY: u32 = 0xFFFF_FF90;
 
-pub(crate) const DIRTY_VOLUME: u32 = 1;
-pub(crate) const DIRTY_PAN: u32 = 2;
-pub(crate) const DIRTY_FREQUENCY: u32 = 4;
-/// Volume, pan and frequency: what a voice just made, or a mixer voice, has to have set.
-pub(crate) const DIRTY_SETTINGS: u32 = DIRTY_VOLUME | DIRTY_PAN | DIRTY_FREQUENCY;
-pub(crate) const DIRTY_PLAY: u32 = 0x10;
-pub(crate) const DIRTY_RESTART: u32 = 0x20;
-/// `Voice::flags`: the voice's sample is loaded.
-pub const LOADED: u32 = 0x10;
+/// What a command changed in a voice, for the turn's update to carry out on its buffer or
+/// channel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Dirty {
+    pub volume: bool,
+    pub pan: bool,
+    pub frequency: bool,
+    /// The voice is to play (a voice not sounding is played whatever the marks say).
+    pub play: bool,
+    /// The voice is to start again from its start.
+    pub restart: bool,
+}
 
-#[repr(C)]
+impl Dirty {
+    /// Nothing marked.
+    pub const NONE: Dirty = Dirty {
+        volume: false,
+        pan: false,
+        frequency: false,
+        play: false,
+        restart: false,
+    };
+
+    /// Volume, pan and frequency: what a voice just made, or a mixer voice, has to have set.
+    pub const SETTINGS: Dirty = Dirty {
+        volume: true,
+        pan: true,
+        frequency: true,
+        play: false,
+        restart: false,
+    };
+
+    /// Whether anything is marked.
+    pub fn any(self) -> bool {
+        self != Self::NONE
+    }
+
+    /// Whether the volume or the pan is marked (the mixer's channel takes both together).
+    pub fn volume_or_pan(self) -> bool {
+        self.volume || self.pan
+    }
+
+    /// The marks with the settings' marked too.
+    pub fn with_settings(self) -> Dirty {
+        Dirty {
+            volume: true,
+            pan: true,
+            frequency: true,
+            ..self
+        }
+    }
+}
+
+/// How a sound's voices are used by the commands that start it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u32)]
+pub enum VoiceKind {
+    /// Each start takes the sample's next free voice, so the sound can overlap itself.
+    #[default]
+    Overlapping = 0,
+    /// Plays over and over until stopped.
+    Looping = 1,
+    /// One voice: a start while it plays changes its settings.
+    Single = 2,
+    /// One voice, started again from its start by each command.
+    Restarting = 3,
+}
+
+impl VoiceKind {
+    /// Whether the voice plays over and over.
+    pub fn loops(self) -> bool {
+        self == VoiceKind::Looping
+    }
+}
+
+/// Which level a record's voices take their volume factor from (a record without one has the
+/// unit factor, 0x40).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VolumeLevel {
+    /// The unit factor.
+    Unit,
+    /// The race effects' slider.
+    RaceEffects,
+    /// The co-driver's voice slider.
+    CodriverVoice,
+    /// The car engine slider.
+    Engine,
+}
+
+/// What a voice is doing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u32)]
+pub enum VoiceState {
+    #[default]
+    Free = 0,
+    /// On the playing list, not yet set sounding by the turn's update.
+    Started = 1,
+    Sounding = 2,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SampleRecord {
     pub number: u32,
@@ -69,13 +159,13 @@ pub struct SampleRecord {
     pub first_voice: u32,
     pub data_key: u32,
     pub priority: u32,
-    pub voice_kind: u32,
+    pub voice_kind: VoiceKind,
     /// How many voices to make for it.
     pub copies: i32,
     /// The sample's volume scale out of 0x40 (`audio::prepare_sample`).
     pub scale: u32,
-    /// Names a volume factor, read through the caller's `factor` (0: 0x40).
-    pub volume_factor: u32,
+    /// The level its voices' volume factor is (read through the caller's `factor`); none: 0x40.
+    pub volume_factor: Option<VolumeLevel>,
     /// The volume's factor for a sound placed around the listener (an f32; its
     /// distance-to-volume rule is the sender's).
     pub placed_volume: u32,
@@ -84,11 +174,13 @@ pub struct SampleRecord {
     pub frequency: u32,
 }
 
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Voice {
-    /// 1 a buffer of its own, 2 the software mixer's; `LOADED`.
-    pub flags: u32,
+    /// Whether it has a sound buffer of its own, or is mixed by the software mixer (none: it is
+    /// not made).
+    pub way: Option<Way>,
+    /// Its sample is loaded.
+    pub loaded: bool,
     /// Its sample record's number.
     pub sound: u32,
     /// The sound output's buffer of a voice with one of its own (flags 1).
@@ -107,11 +199,9 @@ pub struct Voice {
     /// The record's `scale`.
     pub scale: u32,
     pub priority: i32,
-    /// 0 once, 1 looping, 3 restarted each time.
-    pub kind: u32,
-    /// 0 free, 1 started, 2 sounding.
-    pub state: u32,
-    pub dirty: u32,
+    pub kind: VoiceKind,
+    pub state: VoiceState,
+    pub dirty: Dirty,
     /// Its mixer channel (0: none).
     pub channel: u32,
     /// The playing or stopping list's link.
@@ -123,16 +213,16 @@ pub struct Voice {
     pub frequency: u32,
 }
 
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MixerChannel {
-    pub used: u32,
+    /// A voice holds the channel.
+    pub used: bool,
     pub gap_4: [u32; 2],
     pub voice: u32,
     pub format: u32,
     pub data: u32,
     pub length: u32,
-    pub kind: u32,
+    pub kind: VoiceKind,
     pub gap_20: [u32; 3],
     pub position: u32,
     pub position_fraction: u32,
@@ -140,12 +230,9 @@ pub struct MixerChannel {
     pub step_fraction: u32,
     pub left: i32,
     pub right: i32,
-    /// Five dwords nothing reads (cleared when the channel is released); they keep the channel's
-    /// 0x58 bytes.
+    /// Five dwords nothing reads (cleared when the channel is released).
     pub padding_after_right: [u32; 5],
 }
-
-const _: () = assert!(std::mem::size_of::<MixerChannel>() == 0x58);
 
 /// Where voices, channels and records are, by handle: read as copies, a change written back
 /// at once (`update_voice`, `update_channel`), so nothing holds a record between changes.
@@ -229,7 +316,7 @@ pub fn list<P: Pool>(pool: &mut P, head: u32) -> Result<Vec<u32>, Invalid> {
 /// The voice at `link` taken off its list to the stopping list's front, its channel freed.
 fn to_stopping<P: Pool>(pool: &mut P, lists: &mut Lists, link: Link, at: u32) {
     let channel = pool.voice(at).channel;
-    pool.update_channel(channel, |c| c.used = 0);
+    pool.update_channel(channel, |c| c.used = false);
     pool.update_voice(at, |v| v.channel = 0);
     let next = pool.voice(at).next;
     set(pool, lists, link, next);
@@ -257,7 +344,7 @@ pub fn clear_channels<P: Pool>(pool: &mut P) {
     for n in 0..CHANNELS_CLEARED {
         let at = pool.channel_at(n);
         pool.update_channel(at, |c| {
-            c.used = 0;
+            c.used = false;
             c.voice = 0;
             c.padding_after_right = [0; 5];
         });
@@ -313,7 +400,7 @@ fn find_playing<P: Pool>(pool: &mut P, lists: &Lists, voice: u32) -> Result<Opti
 }
 
 fn plan_start<P: Pool>(pool: &mut P, lists: &Lists, mut voice: u32) -> Result<Plan, Invalid> {
-    while pool.voice(voice).state != 0 {
+    while pool.voice(voice).state != VoiceState::Free {
         voice = pool.voice(voice).next_copy;
         if voice == 0 {
             return Ok(Plan::Nothing);
@@ -322,7 +409,7 @@ fn plan_start<P: Pool>(pool: &mut P, lists: &Lists, mut voice: u32) -> Result<Pl
     if lists.channels_used < lists.channel_count {
         let free = (0..lists.channel_count).find_map(|n| {
             let c = pool.channel_at(n);
-            (pool.channel(c).used == 0).then_some(c)
+            (!pool.channel(c).used).then_some(c)
         });
         return Ok(free.map_or(Plan::Nothing, |channel| Plan::FreeChannel {
             voice,
@@ -370,11 +457,11 @@ fn plan<P: Pool>(pool: &mut P, lists: &Lists, sound: i32, cmd: &Start) -> Result
         return Err(Invalid("a sound past the sample records"));
     }
     let first = pool.record(sound as u32).first_voice;
-    if first == 0 || pool.voice(first).flags & LOADED == 0 {
+    if first == 0 || !pool.voice(first).loaded {
         return Ok(Plan::Nothing);
     }
     let silent = cmd.volume == Setting::Value(0);
-    if !silent && pool.voice(first).kind == 0 {
+    if !silent && pool.voice(first).kind == VoiceKind::Overlapping {
         return plan_start(pool, lists, first);
     }
     match find_playing(pool, lists, first)? {
@@ -397,7 +484,7 @@ fn change_voice(v: &mut Voice, record: &SampleRecord, cmd: &Start) {
     let mut dirty = v.dirty;
     let volume = cmd.volume.resolve(record.volume).min(0x40);
     if volume != v.volume {
-        dirty |= DIRTY_VOLUME;
+        dirty.volume = true;
         v.volume = volume;
     }
     let pan = cmd.pan.resolve(record.pan);
@@ -405,7 +492,7 @@ fn change_voice(v: &mut Voice, record: &SampleRecord, cmd: &Start) {
     v.pan_sign = if (low ^ high) & 0x80 != 0 { -1 } else { 0 };
     let pan = (low as i8 as i32).clamp(-0x40, 0x40);
     if pan != v.pan {
-        dirty |= DIRTY_PAN;
+        dirty.pan = true;
         v.pan = pan;
     }
     let mut frequency = cmd.frequency.resolve(record.frequency);
@@ -414,19 +501,20 @@ fn change_voice(v: &mut Voice, record: &SampleRecord, cmd: &Start) {
     }
     let frequency = (frequency as i32).clamp(100, 200_000) as u32;
     if frequency != v.frequency {
-        dirty |= DIRTY_FREQUENCY;
+        dirty.frequency = true;
         v.frequency = frequency;
     }
-    if v.kind == 3 {
-        dirty |= DIRTY_RESTART;
+    if v.kind == VoiceKind::Restarting {
+        dirty.restart = true;
     }
-    v.dirty = dirty | DIRTY_PLAY;
+    dirty.play = true;
+    v.dirty = dirty;
 }
 
 fn start<P: Pool>(pool: &mut P, lists: &mut Lists, at: u32) {
     pool.update_voice(at, |v| v.next = lists.playing);
     lists.playing = at;
-    pool.update_voice(at, |v| v.state = 1);
+    pool.update_voice(at, |v| v.state = VoiceState::Started);
     let channel = pool.voice(at).channel;
     pool.update_channel(channel, |c| c.voice = at);
 }
@@ -470,7 +558,7 @@ pub fn start_voice<P: Pool>(
             lists.channels_used = lists.channels_used.wrapping_sub(1);
         }
         Plan::FreeChannel { voice, channel } => {
-            pool.update_channel(channel, |c| c.used = 1);
+            pool.update_channel(channel, |c| c.used = true);
             pool.update_voice(voice, |v| v.channel = channel);
             lists.channels_used = lists.channels_used.wrapping_add(1);
             start(pool, lists, voice);
@@ -515,13 +603,13 @@ fn stopping_pass<P: Pool, E>(
         if at == 0 {
             return Ok(());
         }
-        if pool.voice(at).state == 2 {
+        if pool.voice(at).state == VoiceState::Sounding {
             step(Step::Stop(at))?;
         }
-        pool.update_voice(at, |v| v.state = 0);
+        pool.update_voice(at, |v| v.state = VoiceState::Free);
         let channel = pool.voice(at).channel;
         if channel != 0 {
-            pool.update_channel(channel, |c| c.used = 0);
+            pool.update_channel(channel, |c| c.used = false);
             pool.update_voice(at, |v| v.channel = 0);
         }
         set(pool, lists, link, 0);
@@ -536,24 +624,24 @@ fn apply<P: Pool, E>(
 ) -> Result<(), E> {
     let x = pool.voice(at);
     if x.buffer.is_some() {
-        if x.dirty & DIRTY_FREQUENCY != 0 {
+        if x.dirty.frequency {
             step(Step::Frequency(at))?;
         }
-        if x.dirty & DIRTY_VOLUME != 0 {
+        if x.dirty.volume {
             step(Step::Volume(at))?;
         }
-        if x.dirty & DIRTY_PAN != 0 {
+        if x.dirty.pan {
             step(Step::Pan(at))?;
         }
-        if x.dirty & DIRTY_RESTART != 0 || x.state != 2 {
+        if x.dirty.restart || x.state != VoiceState::Sounding {
             step(Step::Rewind(at))?;
-            if pool.voice(at).state != 2 {
+            if pool.voice(at).state != VoiceState::Sounding {
                 step(Step::Play(at))?;
-                pool.update_voice(at, |v| v.state = 2);
+                pool.update_voice(at, |v| v.state = VoiceState::Sounding);
             }
         }
     }
-    pool.update_voice(at, |v| v.dirty = 0);
+    pool.update_voice(at, |v| v.dirty = Dirty::NONE);
     Ok(())
 }
 
@@ -575,12 +663,12 @@ pub fn update_buffers<P: Pool, E: From<Invalid>>(
     let stopping = list(pool, lists.stopping)?;
     for &at in &playing {
         let x = pool.voice(at);
-        if x.kind != 1 && (x.channel == 0 || x.buffer.is_none()) {
+        if x.kind != VoiceKind::Looping && (x.channel == 0 || x.buffer.is_none()) {
             return Err(Invalid("a playing voice without its channel or buffer").into());
         }
         let level = (x.volume as i32).wrapping_mul(x.volume_factor as i32) >> 6;
         if x.buffer.is_some()
-            && x.dirty != 0
+            && x.dirty.any()
             && (!(0..=0x40).contains(&level) || !(-0x40..=0x40).contains(&x.pan))
         {
             return Err(Invalid("a volume or pan past the volume table").into());
@@ -588,7 +676,7 @@ pub fn update_buffers<P: Pool, E: From<Invalid>>(
     }
     if stopping.iter().any(|&at| {
         let v = pool.voice(at);
-        v.state == 2 && v.buffer.is_none()
+        v.state == VoiceState::Sounding && v.buffer.is_none()
     }) {
         return Err(Invalid("a voice to stop without its buffer").into());
     }
@@ -599,10 +687,10 @@ pub fn update_buffers<P: Pool, E: From<Invalid>>(
         if at == 0 {
             break;
         }
-        if pool.voice(at).dirty != 0 {
+        if pool.voice(at).dirty.any() {
             apply(pool, at, &mut step)?;
         }
-        if pool.voice(at).kind != 1 && !is_playing(at)? {
+        if pool.voice(at).kind != VoiceKind::Looping && !is_playing(at)? {
             to_stopping(pool, lists, link, at);
             lists.channels_used = lists.channels_used.wrapping_sub(1);
             continue;
@@ -624,9 +712,9 @@ pub struct FileSample {
 
 /// `audio::fill_voice`: voice `at` made a voice of `record`: its sample from the file, or
 /// with `shared` from that voice (then added at the end of the record's chain unless it is
-/// on it); the rest from the record, flags 1 with DirectSound's buffers (`own_buffers`)
-/// else 2, the volume factor 0x40 or what the record's points at (`factor`, asked only
-/// then). Refused, before anything is written: a shared voice for a record without voices,
+/// on it); the rest from the record, the way `OwnBuffers` with DirectSound's buffers
+/// (`own_buffers`) else `Mixer`, the volume factor 0x40 or what the record's level is (`factor`,
+/// asked only then). Refused, before anything is written: a shared voice for a record without voices,
 /// a chain without its end.
 pub fn fill_voice<P: Pool>(
     pool: &mut P,
@@ -635,7 +723,7 @@ pub fn fill_voice<P: Pool>(
     shared: u32,
     file: &FileSample,
     own_buffers: bool,
-    factor: impl Fn(u32) -> u32,
+    factor: impl Fn(VolumeLevel) -> u32,
 ) -> Result<(), Invalid> {
     if shared != 0 {
         // The record's chain, to find its end, before anything is written.
@@ -680,11 +768,7 @@ pub fn fill_voice<P: Pool>(
         });
     }
     // The record's level, asked only when it has one (it reads no voice).
-    let volume_factor = if record.volume_factor != 0 {
-        factor(record.volume_factor)
-    } else {
-        0x40
-    };
+    let volume_factor = record.volume_factor.map_or(0x40, factor);
     pool.update_voice(at, |v| {
         set_from_record(v, record, own_buffers, volume_factor);
     });
@@ -693,7 +777,12 @@ pub fn fill_voice<P: Pool>(
 
 /// What `fill_voice` takes from the record, the voice made free.
 fn set_from_record(v: &mut Voice, record: &SampleRecord, own_buffers: bool, volume_factor: u32) {
-    v.flags = if own_buffers { 1 } else { 2 };
+    v.way = Some(if own_buffers {
+        Way::OwnBuffers
+    } else {
+        Way::Mixer
+    });
+    v.loaded = false;
     v.sound = record.number;
     v.kind = record.voice_kind;
     v.scale = record.scale;
@@ -707,8 +796,8 @@ fn set_from_record(v: &mut Voice, record: &SampleRecord, own_buffers: bool, volu
         record.frequency
     };
     v.volume_factor = volume_factor;
-    v.state = 0;
-    v.dirty |= DIRTY_SETTINGS;
+    v.state = VoiceState::Free;
+    v.dirty = v.dirty.with_settings();
     v.channel = 0;
     v.next = 0;
 }
@@ -717,7 +806,8 @@ fn set_from_record(v: &mut Voice, record: &SampleRecord, own_buffers: bool, volu
 /// sound, buffers, volume, pan and frequency stay as they are; its own frequency is
 /// 44100, its scale and volume factor 0x40.
 pub fn empty(v: &mut Voice) {
-    v.flags = 0;
+    v.way = None;
+    v.loaded = false;
     v.data_key = 0;
     v.source = 0;
     v.next_copy = 0;
@@ -728,9 +818,9 @@ pub fn empty(v: &mut Voice) {
     v.frames = 0;
     v.scale = 0x40;
     v.priority = 0;
-    v.kind = 0;
-    v.state = 0;
-    v.dirty = 0;
+    v.kind = VoiceKind::Overlapping;
+    v.state = VoiceState::Free;
+    v.dirty = Dirty::NONE;
     v.channel = 0;
     v.next = 0;
     v.volume_factor = 0x40;
@@ -792,7 +882,7 @@ mod tests {
             t.records[n as usize].first_voice = v(n);
             t.records[n as usize].volume = 0x20;
             *t.voice_mut(v(n)) = Voice {
-                flags: LOADED,
+                loaded: true,
                 sound: n,
                 priority: n as i32,
                 ..Voice::default()
@@ -806,7 +896,7 @@ mod tests {
         start_voice(&mut t, &mut lists, 1, &cmd(DEFAULT)).unwrap();
         assert_eq!((lists.playing, lists.channels_used), (v(1), 1));
         assert_eq!(t.voice(v(1)).volume, 0x20);
-        assert_eq!(t.voice(v(1)).dirty & DIRTY_PLAY, DIRTY_PLAY);
+        assert!(t.voice(v(1)).dirty.play);
         // No channel left: 3 takes 1's (a lower priority).
         start_voice(&mut t, &mut lists, 3, &cmd(5)).unwrap();
         assert_eq!((lists.playing, lists.stopping), (v(3), v(1)));
@@ -822,7 +912,7 @@ mod tests {
         );
         assert!(start_voice(&mut t, &mut lists, SAMPLES as i32, &cmd(5)).is_err());
         // The turn: the stopping list emptied.
-        t.voice_mut(v(3)).state = 2;
+        t.voice_mut(v(3)).state = VoiceState::Sounding;
         t.voice_mut(v(3)).buffer = Some(Buffer::new(std::num::NonZeroU32::new(9).unwrap()));
         let mut steps = Vec::new();
         update_buffers::<_, Invalid>(
@@ -836,7 +926,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(steps, [Step::Stop(v(3))]);
-        assert_eq!((lists.stopping, t.voice(v(3)).state), (0, 0));
+        assert_eq!((lists.stopping, t.voice(v(3)).state), (0, VoiceState::Free));
         // stop_all.
         lists.playing = v(0);
         t.voice_mut(v(0)).next = v(2);
@@ -863,9 +953,9 @@ mod tests {
             first_voice: v(0),
             data_key: 0x55,
             priority: 3,
-            voice_kind: 1,
+            voice_kind: VoiceKind::Looping,
             scale: 0x30,
-            volume_factor: 0x900,
+            volume_factor: Some(VolumeLevel::Engine),
             volume: 0x20,
             pan: 0xF0,
             frequency: OWN_FREQUENCY,
@@ -884,17 +974,20 @@ mod tests {
             (
                 first.data,
                 first.data_key,
-                first.flags,
+                first.way,
                 first.pan,
                 first.frequency
             ),
-            (0x100, 0x55, 1, -0x10, 22050)
+            (0x100, 0x55, Some(Way::OwnBuffers), -0x10, 22050)
         );
-        assert_eq!((first.volume_factor, first.dirty), (0x22, DIRTY_SETTINGS));
+        assert_eq!((first.volume_factor, first.dirty), (0x22, Dirty::SETTINGS));
         fill_voice(&mut t, v(1), &record, v(0), &file, false, |_| 0x22).unwrap();
         assert_eq!(t.voice(v(0)).next_copy, v(1));
         let second = t.voice(v(1));
-        assert_eq!((second.source, second.data_key, second.flags), (v(0), 0, 2));
+        assert_eq!(
+            (second.source, second.data_key, second.way),
+            (v(0), 0, Some(Way::Mixer))
+        );
         assert!(
             fill_voice(
                 &mut t,

@@ -40,7 +40,7 @@ pub fn step_car_stream(o: crate::owners::Owners<'static>) -> Result<(), BadInput
         StreamStep::Ended { place } => {
             let mut stream = sound.race.car_stream.get().borrow_mut();
             stream.place = place;
-            stream.on = 0;
+            stream.on = false;
             return Ok(());
         }
         StreamStep::Start { place, part } => (place, part),

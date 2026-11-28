@@ -13,7 +13,7 @@ use rc2k_core::audio::modes::OWN_BUFFERS;
 /// The buffer of voice `at` made, in a mode where voices have buffers of their own and there is a
 /// sound device.
 pub fn make_buffer(state: &AudioOwn, at: u32) -> Result<(), Refused> {
-    if state.facts.sound_mode.get() & OWN_BUFFERS == 0 || state.vars().device.is_none() {
+    if !state.facts.sound_mode.get().contains(OWN_BUFFERS) || state.vars().device.is_none() {
         return Ok(());
     }
     update_voice(state, at, |v| -> Result<(), Refused> {
@@ -33,7 +33,7 @@ pub fn make_buffer(state: &AudioOwn, at: u32) -> Result<(), Refused> {
             None => {
                 // A voice whose source gave no buffer has a buffer of its own.
                 v.source = 0;
-                let format = wave_format(state, v.format, v.frequency)?;
+                let format = wave_format(v.format, v.frequency)?;
                 crate::platform::sound::create_buffer(v.length, sound_format(&format))
             }
         });

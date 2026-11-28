@@ -6,7 +6,7 @@
 //! its second byte inverted.
 
 use crate::Invalid;
-use crate::audio::modes::DOLBY;
+use crate::audio::modes::{DOLBY, SoundMode};
 
 /// A sound with this bit is none: nothing is played.
 pub(crate) const NO_SOUND: u32 = 0x8000;
@@ -37,9 +37,9 @@ pub fn volume(whole: u32) -> u32 {
 
 /// The place sent: 0 when the sound is straight ahead (x is a zero of either sign), else the whole
 /// number from the angle; with Dolby (`mode`) and an angle below zero the second byte is inverted.
-pub fn place(whole: u32, x: f32, angle: i32, mode: u32) -> u32 {
+pub fn place(whole: u32, x: f32, angle: i32, mode: SoundMode) -> u32 {
     let mut place = if x == 0.0 { 0 } else { whole };
-    if mode & DOLBY != 0 && angle < 0 {
+    if mode.contains(DOLBY) && angle < 0 {
         place ^= 0xFF00;
     }
     place
@@ -62,6 +62,6 @@ mod tests {
         assert_eq!(place(0x40, -0.0, -1, DOLBY), 0xFF00);
         assert_eq!(place(0x40, 1.0, -1, DOLBY), 0xFF40);
         assert_eq!(place(0x40, 1.0, 1, DOLBY), 0x40);
-        assert_eq!(place(0x40, 1.0, -1, 0), 0x40);
+        assert_eq!(place(0x40, 1.0, -1, SoundMode::NONE), 0x40);
     }
 }

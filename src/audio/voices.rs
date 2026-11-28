@@ -4,18 +4,17 @@
 //! once at a time has more voices, linked by `next_copy`. A voice that sounds is on the playing
 //! list (linked by `next`) and holds a mixer channel (`MixerChannel`); a voice put out of use goes
 //! to the stopping list for the next turn to stop. What a command changes in a voice is marked in
-//! its `dirty` bits for the turn to carry out: 1 volume, 2 pan, 4 frequency, 8 place, 0x10 play,
-//! 0x20 restart.
+//! its `dirty` marks for the turn to carry out. The voices and channels are the audio thread's own
+//! (`AudioOwn`).
 
 use crate::audio::own::{AudioOwn, AudioThread};
 use crate::audio::sample_records::SampleRecords;
-use crate::audio::store::AudioShared;
-use crate::memory::session::{Plain, Shared};
+use crate::memory::session::Plain;
 
 pub use rc2k_core::audio::voices::{SAMPLES, VOICES};
 
 // The records, voices and channels and their constants: `rc2k_core::audio::voices`.
-pub use rc2k_core::audio::voices::{LOADED, MixerChannel, SampleRecord, Voice};
+pub use rc2k_core::audio::voices::{MixerChannel, SampleRecord, Voice};
 
 /// An id's place in a pool of `len`: ids are the place + 1 (0 is none). 0, or one past the pool,
 /// ends the program.
@@ -27,7 +26,7 @@ fn place_of(id: u32, len: usize, what: &'static str) -> usize {
 }
 
 /// The voice's place in the pool for id `id`.
-fn voice_place(state: &AudioShared, id: u32) -> &Shared<Voice> {
+fn voice_place(state: &AudioOwn, id: u32) -> &Plain<Voice> {
     &state.voices[place_of(id, state.voices.len(), "a voice id past the pool")]
 }
 
@@ -52,13 +51,13 @@ fn sample_of(records: &SampleRecords, number: u32) -> SampleRecord {
 }
 
 /// The voice of id `id`, as it is now.
-pub fn voice_of(state: &AudioShared, id: u32) -> Voice {
+pub fn voice_of(state: &AudioOwn, id: u32) -> Voice {
     voice_place(state, id).get()
 }
 
 /// The voice of id `id` changed (read, changed, written back): `change` must not change it by
 /// another way.
-pub fn update_voice<R>(state: &AudioShared, id: u32, change: impl FnOnce(&mut Voice) -> R) -> R {
+pub fn update_voice<R>(state: &AudioOwn, id: u32, change: impl FnOnce(&mut Voice) -> R) -> R {
     let place = voice_place(state, id);
     let mut v = place.get();
     let answer = change(&mut v);

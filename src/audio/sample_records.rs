@@ -1,17 +1,19 @@
 //! The sample records: sound number -> its record, as the audio thread and the game's thread read
 //! them. `SAMPLE_CONSTANTS` holds the twelve fields that never change and `SampleRecords` the two
 //! that do, `data_key` and `first_voice`; the names and volume levels the records point at are
-//! handles (a name's key into `names_store`, a `VolumeLevel`). The table the constants are built
+//! handles (a name's key into `names_store`). The table the constants are built
 //! from is `audio::sample_table`.
 //!
 //! `data_key` is written by the game's thread when a race is set up (`sound::load_race_sounds`),
 //! before the Load command, and read by the audio thread when it loads (the command queue's lock
-//! orders them); `first_voice` is written by the audio thread (`audio::load_sounds`,
-//! `free_voices`) and read by both; the rest is read by both, written by none.
+//! orders them); `first_voice` and the facts of that voice (`FirstVoiceFacts`) are written by the
+//! audio thread (`audio::load_sounds`, `free_voices`) and read by both; the rest is read by both,
+//! written by none.
 
 use crate::audio::sample_table::first_records;
+use crate::audio::store::Locked;
 use crate::memory::session::Dword;
-use rc2k_core::audio::voices::{SAMPLES, SampleRecord};
+use rc2k_core::audio::voices::{SAMPLES, SampleRecord, VolumeLevel};
 
 const SAMPLE_COUNT: usize = SAMPLES as usize;
 
@@ -25,6 +27,7 @@ const SAMPLE_COUNT: usize = SAMPLES as usize;
 pub struct SampleRecords {
     data_keys: [Dword; SAMPLE_COUNT],
     first_voices: [Dword; SAMPLE_COUNT],
+    first_voice_facts: [Locked<Option<FirstVoiceFacts>>; SAMPLE_COUNT],
 }
 
 /// The sample records' fields that never change (`data_key` and `first_voice` are 0 here: they are
@@ -73,38 +76,27 @@ pub fn name_in(
     Ok(text)
 }
 
-/// A record's `volume_factor`: which level its voices take (0: none, 0x40).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[repr(u32)]
-pub(super) enum VolumeLevel {
-    /// `AudioOwn::unit_volume_factor`.
-    Unit = 1,
-    /// `Levels::race_effects_volume`.
-    RaceEffects = 2,
-    /// `Levels::codriver_voice_volume`.
-    CodriverVoice = 3,
-    /// `Levels::engine_volume`.
-    Engine = 4,
+/// The volume factor of the unit level: no scaling.
+const UNIT_VOLUME_FACTOR: u32 = 0x40;
+
+/// The level a record's `volume_factor` names, now.
+pub(super) fn volume_level(audio: &crate::audio::own::AudioThread, level: VolumeLevel) -> u32 {
+    let levels = &audio.levels;
+    match level {
+        VolumeLevel::Unit => UNIT_VOLUME_FACTOR,
+        VolumeLevel::RaceEffects => levels.race_effects_volume.get(),
+        VolumeLevel::CodriverVoice => levels.codriver_voice_volume.get(),
+        VolumeLevel::Engine => levels.engine_volume.get(),
+    }
 }
 
-/// The level a record's `volume_factor` names, now (a `VolumeLevel`; 0 is no level).
-pub(super) fn volume_level(
-    audio: &crate::audio::own::AudioThread,
-    code: u32,
-) -> Result<u32, crate::errors::BadInput> {
-    let state = &audio.state;
-    let levels = &audio.levels;
-    Ok(match code {
-        1 => state.vars().unit_volume_factor,
-        2 => levels.race_effects_volume.get(),
-        3 => levels.codriver_voice_volume.get(),
-        4 => levels.engine_volume.get(),
-        _ => {
-            return Err(crate::errors::BadInput(
-                "a sample record's volume level unknown",
-            ));
-        }
-    })
+/// What the game's thread reads of a loaded sample's first voice (its own rate, its format word and
+/// its frames: the sound's duration and rate). Published whole, once the voice is ready.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FirstVoiceFacts {
+    pub own_frequency: u32,
+    pub format: u32,
+    pub frames: u32,
 }
 
 impl SampleRecords {
@@ -119,6 +111,7 @@ impl SampleRecords {
         SampleRecords {
             data_keys,
             first_voices: [const { Dword::new(0) }; SAMPLE_COUNT],
+            first_voice_facts: [const { Locked::new(None) }; SAMPLE_COUNT],
         }
     }
 
@@ -134,6 +127,18 @@ impl SampleRecords {
     /// Sound `number`'s file name key set (a race's voices, by the game's thread).
     pub fn set_data_key(&self, number: usize, key: u32) {
         self.data_keys[number].set(key);
+    }
+
+    /// Sound `number`'s first voice's facts, all taken together; none until `load_sounds` has the
+    /// voice ready (or after the voices are freed).
+    pub fn first_voice_facts(&self, number: usize) -> Option<FirstVoiceFacts> {
+        self.first_voice_facts[number].get()
+    }
+
+    /// Sound `number`'s first voice's facts published (by the audio thread, once the voice is
+    /// ready) or taken back (none).
+    pub fn set_first_voice_facts(&self, number: usize, facts: Option<FirstVoiceFacts>) {
+        self.first_voice_facts[number].set(facts);
     }
 
     /// Sound `number`'s first voice set (by the audio thread's loads and `free_voices`).

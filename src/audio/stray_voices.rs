@@ -7,6 +7,7 @@
 use crate::audio::own::AudioOwn;
 use crate::audio::voices::{VOICES, voice_of};
 use crate::program_log::log;
+use rc2k_core::audio::device::Way;
 use rc2k_core::audio::modes::OWN_BUFFERS;
 use std::collections::HashSet;
 use std::sync::Mutex;
@@ -42,7 +43,7 @@ pub fn check(state: &AudioOwn) {
     if !TURNS.fetch_add(1, Ordering::Relaxed).is_multiple_of(EVERY) {
         return;
     }
-    if state.facts.sound_mode.get() & OWN_BUFFERS == 0 {
+    if !state.facts.sound_mode.get().contains(OWN_BUFFERS) {
         return;
     }
     let (playing, stopping) = (
@@ -55,7 +56,7 @@ pub fn check(state: &AudioOwn) {
     for n in 0..count {
         let at = crate::audio::voices::voice_id(n);
         let v = voice_of(state, at);
-        if v.flags & 1 == 0 || v.buffer.is_none() || listed.contains(&at) {
+        if v.way != Some(Way::OwnBuffers) || v.buffer.is_none() || listed.contains(&at) {
             continue;
         }
         if crate::audio::buffer_play::is_playing(&v).is_ok_and(|playing| playing) {
@@ -64,7 +65,7 @@ pub fn check(state: &AudioOwn) {
             if !logged.contains(&n) {
                 logged.push(n);
                 log(&format!(
-                    "audio: stray voice {n} (sound {:#x}, kind {}, state {}, channel {:#x}, next {:#x}, volume {:#x}, priority {}) plays on neither list; the playing list holds {}, the stopping list {}",
+                    "audio: stray voice {n} (sound {:#x}, kind {:?}, state {:?}, channel {:#x}, next {:#x}, volume {:#x}, priority {}) plays on neither list; the playing list holds {}, the stopping list {}",
                     v.sound,
                     v.kind,
                     v.state,

@@ -21,6 +21,7 @@ pub(super) fn free_voices(audio: &AudioThread) -> Result<(), Refused> {
     }
     for n in 0..SAMPLES as usize {
         audio.sample_records.set_first_voice(n, 0);
+        audio.sample_records.set_first_voice_facts(n, None);
     }
     crate::audio::clear_channels::clear_channels(audio);
     audio.state.facts.channels_used.set(0);

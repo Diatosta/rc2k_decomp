@@ -6,6 +6,7 @@
 
 use crate::audio::own::AudioThread;
 use crate::errors::Refused;
+use rc2k_core::audio::modes::SoundMode;
 
 const USING_MODES_TEXT: &std::ffi::CStr = c"AUD: Using modes";
 
@@ -27,8 +28,8 @@ pub fn start(
     audio.state.facts.sound_mode.set(MENU_MODE);
     let mut to_log = false;
     if sd::open_sound(&audio.state, system)?.is_none() {
-        audio.state.settings.menu_sound_mode.set(0);
-        audio.state.settings.race_sound_mode.set(0);
+        audio.state.settings.menu_sound_mode.set(SoundMode::NONE);
+        audio.state.settings.race_sound_mode.set(SoundMode::NONE);
         to_log = true;
     } else {
         crate::audio::primary::make_primary(audio)?;
@@ -46,11 +47,11 @@ pub fn start(
         crate::audio::choose_modes::in_game(audio, &mut crate::audio::choose_modes::real_log)?;
     }
     sd::log_text(USING_MODES_TEXT, false);
-    sd::log_hex(audio.state.settings.menu_sound_mode.get(), false);
-    sd::log_hex(audio.state.settings.race_sound_mode.get(), true);
+    sd::log_hex(audio.state.settings.menu_sound_mode.get().bits(), false);
+    sd::log_hex(audio.state.settings.race_sound_mode.get().bits(), true);
     sd::close_sound(&audio.state);
-    audio.state.facts.sound_mode.set(0);
-    Ok(if audio.state.settings.race_sound_mode.get() >= 1 {
+    audio.state.facts.sound_mode.set(SoundMode::NONE);
+    Ok(if audio.state.settings.race_sound_mode.get().is_some() {
         Started::Sound
     } else {
         Started::NoSound
