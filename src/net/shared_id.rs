@@ -1,43 +1,63 @@
-//! A DirectPlay id both the game's thread and the receiving thread may reach: one atomic word,
-//! 0 meaning no id (DirectPlay hands out no id 0), read and written as an `Option`.
+//! A player's or group's id that both the game's thread and the receiving thread may reach: one
+//! atomic word read and written as an `Option`.
 
+use rc2k_core::net::ids::{GroupId, PlayerId};
+use std::marker::PhantomData;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-/// The id DirectPlay's layer reads as "no object / no player".
-pub const NO_ID: u32 = 0;
+/// An id of a session, from its wire number.
+pub trait Ident: Copy {
+    /// The id a wire number names (none for 0).
+    fn from_wire(wire: u32) -> Option<Self>;
+    fn wire(self) -> u32;
+}
 
-/// An id that may be missing, shared between threads.
-pub struct SharedId(AtomicU32);
+impl Ident for PlayerId {
+    fn from_wire(wire: u32) -> Option<Self> {
+        PlayerId::new(wire)
+    }
+    fn wire(self) -> u32 {
+        self.get()
+    }
+}
 
-impl SharedId {
+impl Ident for GroupId {
+    fn from_wire(wire: u32) -> Option<Self> {
+        GroupId::new(wire)
+    }
+    fn wire(self) -> u32 {
+        self.get()
+    }
+}
+
+/// An id that may be missing, shared between threads (held as its wire number, 0 for none:
+/// no session hands out an id 0).
+pub struct SharedId<T: Ident>(AtomicU32, PhantomData<T>);
+
+impl<T: Ident> SharedId<T> {
     /// No id.
     pub const fn none() -> Self {
-        Self(AtomicU32::new(NO_ID))
+        Self(AtomicU32::new(0), PhantomData)
     }
 
     /// The id, if there is one.
-    pub fn get(&self) -> Option<u32> {
-        Some(self.0.load(Ordering::Relaxed)).filter(|&id| id != NO_ID)
+    pub fn get(&self) -> Option<T> {
+        T::from_wire(self.0.load(Ordering::Relaxed))
     }
 
-    /// The id as DirectPlay's layer takes it: `NO_ID` when there is none.
-    pub fn raw(&self) -> u32 {
-        self.0.load(Ordering::Relaxed)
+    /// The id set.
+    pub fn set(&self, id: T) {
+        self.put(Some(id));
     }
 
-    /// The id set (`NO_ID` makes it none).
-    pub fn set(&self, id: u32) {
-        self.0.store(id, Ordering::Relaxed);
+    /// The id put in, or none.
+    pub fn put(&self, id: Option<T>) {
+        self.0.store(id.map_or(0, T::wire), Ordering::Relaxed);
     }
 
     /// No id.
     pub fn clear(&self) {
-        self.set(NO_ID);
-    }
-
-    /// The id taken, leaving none.
-    pub fn take(&self) -> Option<u32> {
-        Some(self.0.swap(NO_ID, Ordering::SeqCst)).filter(|&id| id != NO_ID)
+        self.put(None);
     }
 }
 
@@ -45,14 +65,17 @@ impl SharedId {
 mod tests {
     use super::*;
 
-    /// An id reads back as set, none as `None`, and taking leaves none.
+    /// An id reads back as set, and none as `None`.
     #[test]
     fn an_id_is_an_option() {
-        let id = SharedId::none();
-        assert_eq!(id.get(), None);
-        id.set(7);
-        assert_eq!((id.get(), id.raw()), (Some(7), 7));
-        assert_eq!(id.take(), Some(7));
-        assert_eq!((id.get(), id.take(), id.raw()), (None, None, NO_ID));
+        let slot = SharedId::<PlayerId>::none();
+        assert_eq!(slot.get(), None);
+        let id = PlayerId::new(7).unwrap();
+        slot.set(id);
+        assert_eq!(slot.get(), Some(id));
+        slot.clear();
+        assert_eq!(slot.get(), None);
+        slot.put(Some(id));
+        assert_eq!(slot.get(), Some(id));
     }
 }

@@ -4,8 +4,10 @@ pub mod bots;
 pub mod cars;
 pub mod chat;
 pub mod editing;
+pub mod error;
 #[cfg(test)]
 mod frozen;
+pub mod ids;
 pub mod inbox;
 pub mod invite;
 pub mod lists;

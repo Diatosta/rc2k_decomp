@@ -8,13 +8,14 @@ use crate::net::link::Link;
 use crate::net::store::{
     Inboxes, JoinedVars, LobbyScreen, NetMain, NetShared, SessionsScreen, SettingsScreen, SetupVars,
 };
+use rc2k_core::net::ids::PlayerId;
 
 /// The network's state.
 pub struct Net {
-    /// The network's variables the receiving thread shares (sessions, players, DirectPlay
-    /// objects, chat).
+    /// The network's variables the receiving thread shares (sessions, players,
+    /// chat).
     pub vars: NetShared,
-    /// The DirectPlay objects, the session being opened and the lists of connections and
+    /// The transport, the session being opened and the lists of connections and
     /// sessions.
     pub link: Link,
     /// The players' inboxes of race messages, under the received messages' lock.
@@ -41,8 +42,8 @@ const CHAT_WAITING_MOST: usize = 64;
 
 /// A chat message the receiving thread took.
 pub struct WaitingChat {
-    /// The author's DirectPlay id (its place in the list may change before the line is added).
-    pub author: u32,
+    /// The author's id (its place in the list may change before the line is added).
+    pub author: PlayerId,
     /// The text with its NUL.
     pub text: Vec<u8>,
     /// The host's number for the line when the host ordered it (a joiner's lines all carry
@@ -64,7 +65,7 @@ impl Net {
         }
     }
 
-    /// A chat message from the player with DirectPlay id `author`, waiting for the game's thread. The game's thread takes them
+    /// A chat message from the player with id `author`, waiting for the game's thread. The game's thread takes them
     /// only in the lobby: past `CHAT_WAITING_MOST` the oldest are dropped, so that a machine that
     /// sends lines all through a race cannot fill this one's memory.
     ///
@@ -72,7 +73,7 @@ impl Net {
     /// them as commands that move the pen or name glyphs, so a line sent by another machine
     /// could make a line measure as negative or point past the font's glyphs, which ends the game
     /// on every machine that shows it. This machine's own typing never makes them.
-    pub(super) fn queue_chat(&self, author: u32, mut text: Vec<u8>, sequence: Option<u32>) {
+    pub(super) fn queue_chat(&self, author: PlayerId, mut text: Vec<u8>, sequence: Option<u32>) {
         text.retain(|&b| b >= 0x20 || b == 0);
         let mut waiting = self
             .chat_waiting
@@ -88,9 +89,9 @@ impl Net {
         });
     }
 
-    /// The place in the list of players of the player with DirectPlay id `id`; none when no
+    /// The place in the list of players of the player with id `id`; none when no
     /// listed player has it (it has left).
-    pub fn place_of(&self, id: u32) -> Result<Option<u32>, crate::errors::Refused> {
+    pub fn place_of(&self, id: PlayerId) -> Result<Option<u32>, crate::errors::Refused> {
         for n in 0..self.race_slot.players() {
             if self.vars.player_block(n)?.id.get() == Some(id) {
                 return Ok(Some(n));
@@ -162,14 +163,14 @@ mod tests {
     fn a_flood_of_chat_lines_keeps_only_the_newest() {
         let net: Box<Net> = Box::new(Net::new());
         for n in 0..CHAT_WAITING_MOST as u32 + 40 {
-            net.queue_chat(n, vec![b'x', 0], None);
+            net.queue_chat(PlayerId::new(n + 1).unwrap(), vec![b'x', 0], None);
         }
         let waiting = net.take_waiting_chat();
         assert_eq!(waiting.len(), CHAT_WAITING_MOST);
-        assert_eq!(waiting[0].author, 40);
+        assert_eq!(waiting[0].author.get(), 41);
         assert_eq!(
-            waiting.last().map(|w| w.author),
-            Some(CHAT_WAITING_MOST as u32 + 39)
+            waiting.last().map(|w| w.author.get()),
+            Some(CHAT_WAITING_MOST as u32 + 40)
         );
         assert!(net.take_waiting_chat().is_empty());
     }
@@ -178,7 +179,11 @@ mod tests {
     #[test]
     fn a_received_line_keeps_no_control_bytes() {
         let net: Box<Net> = Box::new(Net::new());
-        net.queue_chat(1, b"a\x0e\xffb\x1f\xffc\n\x01d\0".to_vec(), None);
+        net.queue_chat(
+            PlayerId::new(1).unwrap(),
+            b"a\x0e\xffb\x1f\xffc\n\x01d\0".to_vec(),
+            None,
+        );
         let waiting = net.take_waiting_chat();
         assert_eq!(waiting[0].text, b"a\xffb\xffcd\0");
     }

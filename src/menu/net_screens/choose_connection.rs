@@ -56,6 +56,6 @@ pub(super) fn choose_connection(o: crate::owners::Owners<'static>) -> Result<Opt
             break;
         }
     }
-    list_state.write().choice = u32::MAX;
+    list_state.write().choice = screens::NO_ITEM;
     Ok(None)
 }

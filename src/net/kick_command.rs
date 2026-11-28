@@ -39,18 +39,21 @@ pub(crate) fn kick_command(
         say(0)
     } else {
         let own = net.race_slot.player();
+        // The player named: its id, which a block has once the player is listed.
         let mut found = None;
         for n in 0..net.race_slot.players() {
             let block = net.vars.player_block(n)?;
             if n != own && block.name.text().trim_ascii().eq_ignore_ascii_case(name) {
-                found = Some(block.id.raw());
+                found = Some(block.id.get());
                 break;
             }
         }
         match found {
             None => say(1),
-            Some(id) if crate::net::dp_objects::kick(net.link.dplay(), id) == 0 => say(2),
-            Some(_) => say(3),
+            Some(id) => match id.zip(net.link.transport()) {
+                Some((id, transport)) if transport.kick(id).is_ok() => say(2),
+                _ => say(3),
+            },
         }
     };
     // The chat takes a text up to its NUL.

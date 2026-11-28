@@ -249,8 +249,6 @@ pub mod texts {
     pub const NET_JOIN_COMPLETE: usize = 0x22B;
     /// "NET: Disable new players"
     pub const NET_DISABLE_NEW_PLAYERS: usize = 0x23E;
-    /// "NET: Create dplobby"
-    pub const NET_CREATE_DLOBBY: usize = 0x272;
     /// "NET: Create player"
     pub const NET_CREATE_PLAYER: usize = 0x286;
 }

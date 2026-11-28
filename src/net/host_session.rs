@@ -1,36 +1,33 @@
 //! Hosts a session ("NET: Host"): keeps its description (name, most players, the game's mark), opens
-//! it with DPOPEN_CREATE (directly or, with `posting` set, on the receiving thread), logs the
-//! result and restores the window; then the own player and the group are made. The name goes to
-//! `net::dp_objects` as text. Returns true when hosted.
+//! it as the host (directly or, with `posting` set, on the receiving thread), logs the result and
+//! restores the window; then the own player and the group are made. The name goes to the
+//! transport as text. Returns true when hosted.
 
 use crate::errors::Refused;
 use crate::net::find_sessions::{posted_or_called, zeroed_description};
 use crate::net::link::Link;
 use crate::net::lobby::{log_bytes, log_hex};
 use crate::net::owner::Net;
+use crate::net::transport::Open;
 use crate::race::viewer_screen_store::{NetTexts, texts};
+use rc2k_core::net::error::{NetError, result_code};
 
-const OPEN_CREATE: u32 = 2; // DPOPEN_CREATE
-pub(super) const OPEN_JOIN: u32 = 1; // DPOPEN_JOIN
-
-/// `Open(description, flags)`.
-pub fn open(link: &Link, flags: u32, name: &[u8]) -> u32 {
-    let d = link.session_desc_named(name);
-    crate::net::dp_objects::open_with_password(
-        link.dplay(),
-        &d,
-        flags,
-        &if flags & OPEN_JOIN != 0 {
-            crate::net::password::joining()
-        } else {
-            crate::net::password::get()
-        },
-    )
+/// The session opened as `how`, with the description named `name`, and the password of the way:
+/// the host's own locks the session, the joiner's answers the host's challenge.
+pub fn open(link: &Link, how: Open, name: &[u8]) -> Result<(), NetError> {
+    let desc = link.session_desc_named(name);
+    let password = match how {
+        Open::Host => crate::net::password::get(),
+        Open::Join => crate::net::password::joining(),
+    };
+    link.transport()
+        .ok_or(NetError::Uninitialized)?
+        .open(how, &desc, &password)
 }
 
 /// The `Open` as the receiving thread calls it when it is posted.
-pub(super) fn posted_open_host(net: &Net, _lines: &NetTexts) -> u32 {
-    open(&net.link, OPEN_CREATE, &net.link.host_name().read())
+pub(super) fn posted_open_host(net: &Net, _lines: &NetTexts) -> Result<(), NetError> {
+    open(&net.link, Open::Host, &net.link.host_name().read())
 }
 pub(crate) fn host_session(
     o: crate::owners::Owners<'static>,
@@ -39,7 +36,7 @@ pub(crate) fn host_session(
     let net = o.net;
     log_bytes(&lines.text(texts::NET_HOST), false, 2);
     log_bytes(&net.setup().machine_name.read(), true, 2);
-    if !net.link.has_dplay() {
+    if !net.link.has_transport() {
         crate::program_log::log("net: no connection object to host with");
         return Ok(false);
     }
@@ -76,13 +73,14 @@ pub fn finish(
 ) -> Result<bool, Refused> {
     let net = o.net;
     let result = posted_or_called(o, lines, posted);
-    crate::net::password::note_refused(result == crate::net::dp_session::DPERR_INVALIDPASSWORD);
+    crate::net::password::note_refused(result == Err(NetError::InvalidPassword));
     log_bytes(&lines.text(texts::NET_OPEN), false, 2);
-    log_hex(result, true);
+    log_hex(result_code(&result), true);
     crate::system::restore_window::restore_window();
-    if result != 0 {
+    if let Err(e) = result {
         crate::program_log::log(&format!(
-            "net: the session could not be opened (error {result:#x})"
+            "net: the session could not be opened (error {:#x}: {e})",
+            e.code()
         ));
         return Ok(false);
     }

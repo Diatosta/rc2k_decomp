@@ -3,15 +3,15 @@
 
 use crate::net::create_group::join;
 use crate::net::link::Link;
+use rc2k_core::net::lists::Flow;
 pub(super) fn join_group(link: &Link) -> bool {
-    let result = {
-        crate::net::dp_objects::enum_groups(
-            link.dplay(),
-            &|id, kind, short, _flags, _context| {
-                crate::net::group_found::callback(link, id, kind, short)
-            },
-            0,
-        )
+    let Some(Ok(groups)) = link.transport().map(|transport| transport.groups()) else {
+        return false;
     };
-    result == 0 && join(link)
+    for group in &groups {
+        if crate::net::group_found::callback(link, group) == Flow::Stop {
+            break;
+        }
+    }
+    join(link)
 }

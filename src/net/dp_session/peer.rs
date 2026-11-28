@@ -5,9 +5,13 @@ use super::*;
 
 impl Session {
     /// Joins the session whose host is at `at`, answering a locked host with `password`.
-    pub fn join_with(at: SocketAddr, signal: Signal, password: &[u8]) -> Result<Arc<Session>, u32> {
+    pub fn join_with(
+        at: SocketAddr,
+        signal: Signal,
+        password: &[u8],
+    ) -> Result<Arc<Session>, NetError> {
         let stream = TcpStream::connect_timeout(&at, Duration::from_secs(5))
-            .map_err(|_| DPERR_NOCONNECTION)?;
+            .map_err(|_| NetError::NoConnection)?;
         let _ = stream.set_nodelay(true);
         Session::join_over(Box::new(stream), at.port(), signal, password)
     }
@@ -18,16 +22,16 @@ impl Session {
         port: u16,
         signal: Signal,
         password: &[u8],
-    ) -> Result<Arc<Session>, u32> {
+    ) -> Result<Arc<Session>, NetError> {
         write_frame(&mut stream, &W::default().u8(JOIN).raw(MAGIC).0)
-            .map_err(|_| DPERR_NOCONNECTION)?;
+            .map_err(|_| NetError::NoConnection)?;
         let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
         let answer = read_frame(&mut stream).map_err(|e| match e.kind() {
             // A host that ends the connection on the first frame is of an older version.
             std::io::ErrorKind::UnexpectedEof
             | std::io::ErrorKind::ConnectionReset
-            | std::io::ErrorKind::ConnectionAborted => DPERR_VERSION,
-            _ => DPERR_TIMEOUT,
+            | std::io::ErrorKind::ConnectionAborted => NetError::Version,
+            _ => NetError::Timeout,
         })?;
         let _ = stream.set_read_timeout(None);
         let mut answer = answer;
@@ -35,23 +39,25 @@ impl Session {
             // A locked session: the proof of the password for this challenge.
             let mut r = R(&answer[1..]);
             let (Some(salt), Some(challenge)) = (r.raw(), r.raw()) else {
-                return Err(DPERR_NOCONNECTION);
+                return Err(NetError::NoConnection);
             };
             let key = rc2k_core::net::password::key(&salt, password);
             let proof = rc2k_core::net::password::proof(&challenge, &key);
             write_frame(&mut stream, &W::default().u8(PROOF).raw(&proof).0)
-                .map_err(|_| DPERR_NOCONNECTION)?;
+                .map_err(|_| NetError::NoConnection)?;
             let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
-            answer = read_frame(&mut stream).map_err(|_| DPERR_TIMEOUT)?;
+            answer = read_frame(&mut stream).map_err(|_| NetError::Timeout)?;
             let _ = stream.set_read_timeout(None);
         }
         let mut r = R(&answer);
         match r.u8() {
             Some(WELCOME) => {}
-            Some(REFUSE) => return Err(r.u32().unwrap_or(DPERR_NONEWPLAYERS)),
-            _ => return Err(DPERR_NOCONNECTION),
+            Some(REFUSE) => {
+                return Err(r.u32().map_or(NetError::NoNewPlayers, NetError::from_code));
+            }
+            _ => return Err(NetError::NoConnection),
         }
-        let bad = DPERR_NOCONNECTION;
+        let bad = NetError::NoConnection;
         let me = r.u32().ok_or(bad)?;
         let desc = r.desc().ok_or(bad)?;
         let mut world = World {
@@ -157,7 +163,7 @@ impl Session {
                     let mut s = self.lock();
                     // only what was asked: a host cannot fill the map
                     if request < s.next_request {
-                        s.replies.insert(request, (result, id));
+                        s.replies.insert(request, answer_of(result, id));
                     }
                     drop(s);
                     self.answered.notify_all();
@@ -210,14 +216,14 @@ impl Session {
     }
 
     /// A request done by the host (here, or asked of it and waited for).
-    pub(super) fn ask(&self, op: Op) -> (u32, Id) {
+    pub(super) fn ask(&self, op: Op) -> Answer {
         if self.is_host() {
             return self.host_op(op, 1);
         }
         let request = {
             let mut s = self.lock();
             if s.lost {
-                return (DPERR_SESSIONLOST, 0);
+                return Err(NetError::SessionLost);
             }
             let r = s.next_request;
             s.next_request += 1;
@@ -231,11 +237,11 @@ impl Session {
                 return answer;
             }
             if s.lost {
-                return (DPERR_SESSIONLOST, 0);
+                return Err(NetError::SessionLost);
             }
             let now = Instant::now();
             if now >= deadline {
-                return (DPERR_TIMEOUT, 0);
+                return Err(NetError::Timeout);
             }
             s = self
                 .answered

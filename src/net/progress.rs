@@ -1,11 +1,12 @@
 //! How far through the stage each racing player is, in percent: the racing machine tells the
 //! others as its car passes checkpoints (and now and then again, in case a message was lost) and
-//! the others note it by the sender's DirectPlay id; the lobby shows it in the stage time's place
+//! the others note it by the sender's id; the lobby shows it in the stage time's place
 //! for a player still racing. Cleared when the lobby comes up, so one race's figures never show
 //! in the next. A copy that does not know the message drops it.
 
 use crate::net::owner::Net;
 use crate::race::owner::Race;
+use rc2k_core::net::ids::PlayerId;
 use rc2k_core::net::message::Message;
 use rc2k_core::net::players::stage_share;
 use rc2k_core::net::shares::Shares;
@@ -34,13 +35,13 @@ pub fn clear() {
         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
 }
 
-/// Notes the share of the player with DirectPlay id `id` (held to 100).
-pub fn note(id: u32, share: u8) {
+/// Notes the share of the player with id `id` (held to 100).
+pub fn note(id: PlayerId, share: u8) {
     shares().note(id, share);
 }
 
-/// The share heard of the player with DirectPlay id `id`.
-pub(crate) fn share_of(id: u32) -> Option<u8> {
+/// The share heard of the player with id `id`.
+pub(crate) fn share_of(id: PlayerId) -> Option<u8> {
     shares().of(id)
 }
 
@@ -62,9 +63,9 @@ pub fn send(race: &Race, net: &Net) {
         .replace(share)
         != Some(share);
     if changed || car.step_clock & REPEAT_MASK == 3 {
-        crate::net::dplay_send::dplay_send(
+        crate::net::transport_send::transport_send(
             &net.link,
-            net.link.send_to(),
+            net.link.send_target(),
             &Message::Progress { share }.encode(),
         );
     }

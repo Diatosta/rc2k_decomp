@@ -620,7 +620,7 @@ fn run(o: &Owners<'static>, line: &str) {
             field[..host.len()].copy_from_slice(host.as_bytes());
             o.net.setup().host_address.write(&field);
             crate::net::invite::offer(crate::net::invite::Invite {
-                provider: crate::net::store::SP_TCPIP,
+                provider: rc2k_core::net::address::SP_TCPIP,
                 instance: None,
             });
             Some("ok".to_string())

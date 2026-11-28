@@ -1,12 +1,14 @@
 //! Each player's share of something (percent, held to 100) as last heard of, kept by the
-//! player's DirectPlay id: an id stays the same when the list of players is sorted again or
+//! player's id: an id stays the same when the list of players is sorted again or
 //! another player leaves, a place in the list does not.
+
+use crate::net::ids::PlayerId;
 
 /// A player's share.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Share {
-    /// The player's DirectPlay id.
-    id: u32,
+    /// The player's id.
+    id: PlayerId,
     /// Percent, 0 ..= 100.
     percent: u8,
 }
@@ -29,7 +31,7 @@ impl Shares {
     }
 
     /// The share of player `id` noted (held to 100).
-    pub fn note(&mut self, id: u32, percent: u8) {
+    pub fn note(&mut self, id: PlayerId, percent: u8) {
         let percent = percent.min(WHOLE);
         match self.0.iter_mut().find(|share| share.id == id) {
             Some(share) => share.percent = percent,
@@ -38,7 +40,7 @@ impl Shares {
     }
 
     /// The share last heard of player `id`.
-    pub fn of(&self, id: u32) -> Option<u8> {
+    pub fn of(&self, id: PlayerId) -> Option<u8> {
         self.0
             .iter()
             .find(|share| share.id == id)
@@ -52,14 +54,15 @@ mod tests {
 
     #[test]
     fn a_share_is_kept_by_id_held_to_100_and_forgotten_on_clear() {
+        let (seven, nine) = (PlayerId::new(7).unwrap(), PlayerId::new(9).unwrap());
         let mut shares = Shares::new();
-        assert_eq!(shares.of(7), None);
-        shares.note(7, 40);
-        shares.note(9, 250);
-        shares.note(7, 41);
-        assert_eq!(shares.of(7), Some(41));
-        assert_eq!(shares.of(9), Some(100));
+        assert_eq!(shares.of(seven), None);
+        shares.note(seven, 40);
+        shares.note(nine, 250);
+        shares.note(seven, 41);
+        assert_eq!(shares.of(seven), Some(41));
+        assert_eq!(shares.of(nine), Some(100));
         shares.clear();
-        assert_eq!(shares.of(7), None);
+        assert_eq!(shares.of(seven), None);
     }
 }

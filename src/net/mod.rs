@@ -1,6 +1,6 @@
 //! Network play. The game's side (the lobby screens, set-up at the start, the receiving thread,
 //! the race's messages, the host's computer drivers (`net::bots`) and the way out) sits on the project's own session layer (`dp_session`),
-//! which stands where DirectPlay stood: its calls keep DirectPlay's shape (`dp_objects`).
+//! reached through the typed calls of `transport`.
 //!
 //! The network's `NetRaceSlot` (`Net::race_slot`) says whether a link is open, this machine's player (its car's number) and the players' count. Each race step
 //! of the player's own car (`net::race_step`) sends its inputs ('JGSM', every fourth step), its place and motion
@@ -30,16 +30,11 @@ pub(crate) mod close_if_host;
 pub(crate) mod close_session;
 pub(crate) mod connection_found;
 pub(crate) mod copy_received;
-pub(crate) mod create_dplay;
 pub(crate) mod create_group;
 pub(crate) mod create_player;
 pub(crate) mod destroy_connection;
-pub(crate) mod destroy_player;
 pub(crate) mod disable_new_players;
-pub(crate) mod dp_objects;
 pub(crate) mod dp_session;
-pub(crate) mod dplay;
-pub(crate) mod dplay_send;
 pub(crate) mod drain_chat;
 pub(crate) mod fill_own_player;
 pub(crate) mod find_connections;
@@ -66,7 +61,7 @@ pub(crate) mod link;
 pub(crate) mod list_players;
 pub(crate) mod loading;
 pub(crate) mod lobby;
-pub(crate) mod open_lobby;
+pub(crate) mod make_transport;
 pub(crate) mod owner;
 pub(crate) mod password;
 pub(crate) mod player_found;
@@ -79,8 +74,7 @@ pub(crate) mod race_wait;
 pub(crate) mod receive_message;
 pub(crate) mod receive_thread;
 pub(crate) mod relay_chat;
-pub(crate) mod release_dplay;
-pub(crate) mod release_lobby;
+pub(crate) mod release_transport;
 pub(crate) mod reset_cars;
 pub(crate) mod send_bot_turn;
 pub(crate) mod send_chat;
@@ -94,6 +88,7 @@ pub(crate) mod set_hud_options;
 pub(crate) mod set_up;
 pub(crate) mod set_up_race;
 pub(crate) mod shared_bytes;
+pub(crate) mod shared_event;
 pub(crate) mod shared_id;
 pub(crate) mod shut_down;
 pub(crate) mod sort_players;
@@ -105,6 +100,8 @@ pub(crate) mod system_message;
 pub(crate) mod tables;
 pub(crate) mod take_messages;
 pub(crate) mod take_player_settings;
+pub(crate) mod transport;
+pub(crate) mod transport_send;
 pub(crate) mod types;
 
 /// Logs as the send functions do: "send x", the player, the step.

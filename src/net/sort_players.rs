@@ -1,5 +1,5 @@
 //! Copies and sorts the eight players' blocks for the lobby's table by total, then race time,
-//! then DirectPlay id (smaller first; a player with no time goes after one with a time). More
+//! then id (smaller first; a player with no time goes after one with a time). More
 //! than eight players are refused.
 
 use crate::errors::{BadInput, Refused};
@@ -69,6 +69,7 @@ pub fn sort_players(net: &Net) -> Result<[PlayerView; 8], Refused> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rc2k_core::net::ids::PlayerId;
 
     /// The sorted copy holds the blocks in the table's order and the received blocks stay as
     /// they were.
@@ -83,12 +84,18 @@ mod tests {
                 r.set_total(total);
                 r.set_race_time(5);
             });
-            vars.received[n].id.set(id);
+            vars.received[n].id.set(PlayerId::new(id).unwrap());
         }
         let sorted = sort_players(&net).unwrap();
-        let ids: Vec<Option<u32>> = sorted.iter().take(3).map(|b| b.id).collect();
+        let wire = |id: Option<PlayerId>| id.map(PlayerId::get);
+        let ids: Vec<Option<u32>> = sorted.iter().take(3).map(|b| wire(b.id)).collect();
         assert_eq!(ids, [Some(9), Some(8), Some(7)]);
-        let received: Vec<Option<u32>> = vars.received.iter().take(3).map(|b| b.id.get()).collect();
+        let received: Vec<Option<u32>> = vars
+            .received
+            .iter()
+            .take(3)
+            .map(|b| wire(b.id.get()))
+            .collect();
         assert_eq!(received, [Some(7), Some(9), Some(8)]);
     }
 }

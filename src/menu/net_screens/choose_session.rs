@@ -89,7 +89,7 @@ pub(super) fn choose_session(
         if tick.has_reached(Millis::new(net.sessions().vals().listed_at).after(LIST_REFRESH_MS)) {
             net.sessions().vals_mut().listed_at = tick.get();
             if !refresh(o, lines)? {
-                list_state.write().choice = 0xFFFF_FFFE;
+                list_state.write().choice = screens::LISTING_FAILED;
                 return Ok(None);
             }
         }
@@ -121,6 +121,6 @@ pub(super) fn choose_session(
             break;
         }
     }
-    list_state.write().choice = u32::MAX;
+    list_state.write().choice = screens::NO_ITEM;
     Ok(None)
 }

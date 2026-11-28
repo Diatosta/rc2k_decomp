@@ -2,6 +2,8 @@
 //! record's state (16 bytes of DirectPlay player data: +0 the state, +8 the race's time, +0xC the
 //! total).
 
+use crate::net::ids::PlayerId;
+
 /// A record's raw state byte equals a state of that value.
 impl PartialEq<u8> for State {
     fn eq(&self, other: &u8) -> bool {
@@ -102,8 +104,8 @@ pub const NO_TIME: u32 = u32::MAX;
 pub struct Standing {
     pub total: u32,
     pub time: u32,
-    /// The DirectPlay id (none: no player in the block; sorts before every id).
-    pub id: Option<u32>,
+    /// The player's id (none: no player in the block; sorts before every id).
+    pub id: Option<PlayerId>,
 }
 
 /// Whether `a` goes after `b` in the lobby's table: one with no time after one with a
@@ -137,9 +139,9 @@ pub fn bubble(count: u32, mut after: impl FnMut(u32) -> bool, mut swap: impl FnM
 /// order; block 0 looked at even with none listed): its number, or where the search
 /// stopped.
 pub fn find_own(
-    own: Option<u32>,
+    own: Option<PlayerId>,
     listed: u32,
-    id_of: impl Fn(u32) -> Option<u32>,
+    id_of: impl Fn(u32) -> Option<PlayerId>,
 ) -> Result<u32, u32> {
     let mut n = 0u32;
     loop {
@@ -281,10 +283,10 @@ mod tests {
         let s = |total, time, id| Standing {
             total,
             time,
-            id: Some(id),
+            id: PlayerId::new(id),
         };
-        assert!(goes_after(s(0, NO_TIME, 0), s(9, 5, 9)));
-        assert!(!goes_after(s(9, 5, 9), s(0, NO_TIME, 0)));
+        assert!(goes_after(s(0, NO_TIME, 1), s(9, 5, 9)));
+        assert!(!goes_after(s(9, 5, 9), s(0, NO_TIME, 1)));
         assert!(goes_after(s(2, 5, 1), s(1, 9, 9)));
         assert!(goes_after(s(1, 6, 1), s(1, 5, 9)));
         assert!(goes_after(s(1, 5, 2), s(1, 5, 1)));
@@ -297,10 +299,11 @@ mod tests {
             |k| cell.borrow_mut().swap(k as usize, k as usize + 1),
         );
         assert_eq!(v, [1, 3, 5, 7, 9]);
-        let ids = [4u32, 7, 9];
-        assert_eq!(find_own(Some(7), 3, |n| Some(ids[n as usize])), Ok(1));
-        assert_eq!(find_own(Some(8), 3, |n| Some(ids[n as usize])), Err(3));
-        assert_eq!(find_own(Some(8), 0, |n| Some(ids[n as usize])), Err(1));
+        let ids = [4u32, 7, 9].map(PlayerId::new);
+        let id = |n: u32| ids[n as usize];
+        assert_eq!(find_own(PlayerId::new(7), 3, id), Ok(1));
+        assert_eq!(find_own(PlayerId::new(8), 3, id), Err(3));
+        assert_eq!(find_own(PlayerId::new(8), 0, id), Err(1));
         // No player made and no block listed match each other, as the original's zeros did.
         assert_eq!(find_own(None, 3, |_| None), Ok(0));
     }

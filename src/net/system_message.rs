@@ -1,4 +1,4 @@
-//! Handles a DirectPlay system message by its first dword: a player or group made, the sync
+//! Handles a session's system message by its first dword: a player or group made, the sync
 //! table is to be cleared again; destroyed, the same and the player is removed from the group;
 //! session lost, `net::destroy_connection`; host, this machine becomes the host and the stage item
 //! opens. Others do nothing.
@@ -7,6 +7,7 @@ use crate::errors::Refused;
 use crate::net::destroy_connection::destroy_connection;
 use crate::net::owner::Net;
 use crate::net::receive_message::ROOM;
+use rc2k_core::net::ids::PlayerId;
 use rc2k_core::net::message::SystemMessage;
 use rc2k_core::net::players::{Subject, System};
 
@@ -22,13 +23,15 @@ pub(super) fn system_message(
         System::Created => vars.sync_first.set(true),
         System::Destroyed => {
             vars.sync_first.set(true);
-            if message.subject == Subject::Player {
-                crate::net::dp_objects::delete_player_from_group(
-                    link.dplay(),
-                    link.send_to(),
-                    message.id,
-                );
-                crate::net::left::player_destroyed(net, message.id);
+            if message.subject == Subject::Player
+                && let Some(player) = PlayerId::new(message.id)
+            {
+                // The player leaves the group with the session; a group or transport gone
+                // already has nothing to take it from.
+                if let (Some(transport), Some(group)) = (link.transport(), link.send_group()) {
+                    let _ = transport.remove_from_group(group, player);
+                }
+                crate::net::left::player_destroyed(net, player);
             }
         }
         System::SessionLost => {

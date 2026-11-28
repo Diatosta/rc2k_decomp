@@ -20,11 +20,15 @@
 //! - Game thread only (`NetMain`): everything else, among it the chat's lines and `LobbyValues`.
 
 use std::cell::{Cell, Ref, RefCell, RefMut};
+use std::sync::Mutex;
 
 use crate::memory::plain_buffer::PlainBuffer;
-use crate::memory::session::{Byte, Dword, Flag, with_runs};
+use crate::memory::session::{Byte, Flag, with_runs};
 use crate::net::shared_bytes::SharedBytes;
+use crate::net::shared_event::SharedEvent;
 use crate::net::shared_id::SharedId;
+use rc2k_core::net::error::NetError;
+use rc2k_core::net::ids::PlayerId;
 use rc2k_core::net::inbox::Inbox;
 use rc2k_core::net::players::State;
 use rc2k_core::net::record::{self, Record};
@@ -34,66 +38,6 @@ use rc2k_core::net::screens::LinkMode;
 pub const APP_GUID: [u8; 16] = with_runs::<16>(&[
     (0, b"\x80\xb0\xfa\xb5W\x09\xd1\x11\x91\xc0"),
     (11, b"\xc0\xf0\x1a\x9f\xb3"),
-]);
-
-/// `IID_IDirectPlay4A`: never written.
-pub(super) const IID_DPLAY4A: [u8; 16] = with_runs::<16>(&[
-    (0, b"A\xfe>\x13\xdc2\xd0\x11\x9c\xfb"),
-    (11, b"\xa0\xc9\x0aC\xcb"),
-]);
-
-/// `IID_IDirectPlayLobby2A`: never written.
-pub(super) const IID_LOBBY2A: [u8; 16] = with_runs::<16>(&[
-    (0, b"\x80\xaf\xb4\x1b\x03\xa3\xd0\x11\x9cO"),
-    (11, b"\xa0\xc9\x05B^"),
-]);
-
-/// `CLSID_DirectPlay`: never written.
-pub(super) const CLSID_DPLAY: [u8; 16] = with_runs::<16>(&[
-    (0, b" m\xeb\xd1#\x89\xd0\x11\x9d\x97"),
-    (11, b"\xa0\xc9\x0aC\xcb"),
-]);
-
-/// `CLSID_DirectPlayLobby`: never written.
-pub(super) const CLSID_LOBBY: [u8; 16] = with_runs::<16>(&[
-    (0, b"\x10\xf8\xe8/\xa5\xb2\xd0\x11\xa7\x87"),
-    (12, b"\xf8\x03\xab\xfc"),
-]);
-
-/// `DPSPGUID_TCPIP`: never written.
-pub const SP_TCPIP: [u8; 16] = with_runs::<16>(&[
-    (0, b"\xe0^\xe96w\x85\xcf\x11\x96\x0c"),
-    (11, b"\x80\xc7SN\x82"),
-]);
-
-/// `DPSPGUID_SERIAL`: never written.
-pub(super) const SP_SERIAL: [u8; 16] = with_runs::<16>(&[
-    (0, b"`h\x1d\x0f\xd9\x88\xcf\x11\x9cN"),
-    (11, b"\xa0\xc9\x05B^"),
-]);
-
-/// `DPSPGUID_MODEM`: never written.
-pub(super) const SP_MODEM: [u8; 16] = with_runs::<16>(&[
-    (0, b"`\xa7\xeaDh\xcb\xcf\x11\x9cN"),
-    (11, b"\xa0\xc9\x05B^"),
-]);
-
-/// `DPAID_ServiceProvider`: never written.
-pub(super) const AID_SERVICE_PROVIDER: [u8; 16] = with_runs::<16>(&[
-    (0, b"\xc0\x16\xd9\x07\xaf\xe0\xcf\x11\x9cN"),
-    (11, b"\xa0\xc9\x05B^"),
-]);
-
-/// `DPAID_INet`: never written.
-pub(super) const AID_INET: [u8; 16] = with_runs::<16>(&[
-    (0, b"\xa0M\xa5\xc4\xaf\xe0\xcf\x11\x9cN"),
-    (11, b"\xa0\xc9\x05B^"),
-]);
-
-/// `DPAID_INetPort`: never written.
-pub(super) const AID_INET_PORT: [u8; 16] = with_runs::<16>(&[
-    (0, b"AER\xe4\xa5\x8e\xd1\x11\x8a\x96"),
-    (11, b"`\x97\xb0\x14\x11"),
 ]);
 
 /// "susanivanovafanclub", the host's group's name; never written.
@@ -226,8 +170,8 @@ impl SharedRecord {
 pub struct PlayerBlock {
     /// The player's name.
     pub name: SharedBytes<32>,
-    /// Its DirectPlay id (none: no player listed in this block).
-    pub id: SharedId,
+    /// Its id (none: no player listed in this block).
+    pub id: SharedId<PlayerId>,
     /// Its record.
     pub record: SharedRecord,
 }
@@ -253,9 +197,9 @@ impl PlayerBlock {
     /// This block's contents and `other`'s exchanged.
     pub fn swap_with(&self, other: &Self) {
         self.name.swap_with(&other.name);
-        let id = self.id.raw();
-        self.id.set(other.id.raw());
-        other.id.set(id);
+        let id = self.id.get();
+        self.id.put(other.id.get());
+        other.id.put(id);
         let record = self.record.get();
         self.record.set(other.record.get());
         other.record.set(record);
@@ -266,17 +210,12 @@ impl PlayerBlock {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlayerView {
     pub name: [u8; 32],
-    /// The DirectPlay id (none sorts before any).
-    pub id: Option<u32>,
+    /// The player's id (none sorts before any).
+    pub id: Option<PlayerId>,
     pub record: PlayerRecord,
 }
 
 impl PlayerView {
-    /// The id as DirectPlay's layer takes it (`NO_ID` when none).
-    pub fn raw_id(&self) -> u32 {
-        self.id.unwrap_or(crate::net::shared_id::NO_ID)
-    }
-
     /// The name up to its first NUL (or all of it).
     pub fn name_text(&self) -> &[u8] {
         let n = self.name.iter().position(|&c| c == 0).unwrap_or(32);
@@ -638,17 +577,33 @@ pub struct ReceiverState {
     /// lets players in again between them, `net::enable_new_players`) is behind the others:
     /// it takes the round of the host's first call.
     pub round_unknown: Flag,
-    /// DirectPlay's calls are made on the receiving thread.
+    /// The transport's calls are made on the receiving thread.
     pub posting: Flag,
     /// A call is posted to the receiving thread and not yet taken.
     pub posted_call: Flag,
     /// The posted call's result.
-    pub posted_result: Dword,
+    posted_result: Mutex<Result<(), NetError>>,
     /// The receiving thread has answered.
     pub posted_answered: Flag,
 }
 
 impl ReceiverState {
+    /// The result of the call last posted.
+    pub fn posted_result(&self) -> Result<(), NetError> {
+        *self
+            .posted_result
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The posted call's result kept, for the game's thread to take.
+    pub fn set_posted_result(&self, result: Result<(), NetError>) {
+        *self
+            .posted_result
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = result;
+    }
+
     pub const fn new() -> Self {
         Self {
             receiving: Flag::new(false),
@@ -656,7 +611,7 @@ impl ReceiverState {
             round_unknown: Flag::new(false),
             posting: Flag::new(false),
             posted_call: Flag::new(false),
-            posted_result: Dword::new(0),
+            posted_result: Mutex::new(Ok(())),
             posted_answered: Flag::new(false),
         }
     }
@@ -673,7 +628,7 @@ pub struct NetShared {
     pub receiver: ReceiverState,
     /// The receiving thread's event (an event handle: none before `net::set_up` and after
     /// `net::shut_down`).
-    pub event: SharedId,
+    pub event: SharedEvent,
     /// The lobby's stage item can be chosen.
     pub stage_item: Flag,
     /// This machine's player record.
@@ -695,7 +650,7 @@ impl NetShared {
         NetShared {
             receive_done: Flag::new(false),
             receiver: ReceiverState::new(),
-            event: SharedId::none(),
+            event: SharedEvent::none(),
             stage_item: Flag::new(true),
             own: SharedRecord::zero(),
             all_raced: Flag::new(false),

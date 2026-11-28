@@ -21,8 +21,8 @@ This project keeps the game code and replaces what is underneath:
 
 | Layer | Where | What it is |
 | --- | --- | --- |
-| The game's network code | `src/net/*.rs` | The original's logic: lobby, settings, race messages. It asks for DirectPlay-style operations. |
-| DirectPlay's operations | `src/net/dp_objects.rs`, `src/net/dplay.rs` | The same operations (list sessions, host, join, create a player, send, receive) as plain functions. |
+| The game's network code | `src/net/*.rs` | The original's logic: lobby, settings, race messages. It asks the transport for the operations it needs. |
+| The transport | `src/net/transport.rs` | The operations the original asked DirectPlay for (list sessions, host, join, create a player, send, receive) as methods of one `Transport`, with typed player and group ids (`rc2k_core/src/net/ids.rs`) and a typed `NetError` (`rc2k_core/src/net/error.rs`) in place of numbers and result codes. |
 | Sessions | `src/net/dp_session/` | This project's own implementation of those operations over ordinary sockets. It knows nothing about the game and is tested on its own over the loopback address. |
 
 Because the bottom layer is new, a network game is only possible between copies of this
@@ -243,7 +243,7 @@ view, the cockpit, the sound listener and the HUD follow that car
 | The overall picture | the comment at the top of `src/net/mod.rs` |
 | Sockets, hosting, joining | `src/net/dp_session/` |
 | The frames, ops and changes, and their limits | `rc2k_core/src/net/protocol.rs` |
-| The operations the game asks for | `src/net/dp_objects.rs` |
+| The operations the game asks for | `src/net/transport.rs` |
 | The lobby | `src/menu/net_screens/lobby_loop.rs`, `lobby_frame.rs`; `src/net/player_sync.rs` |
 | Starting a race together | `src/net/lets_rally.rs`, `race_wait.rs`, `set_up_race.rs` |
 | What is sent | `src/net/send_turn.rs` and the three `send_*.rs` files |

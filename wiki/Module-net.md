@@ -40,7 +40,7 @@ received messages, the lobby screens' variables. Parts are in `src/net/store.rs`
 
 Flat, one function per file, with `dp_session/` (`host.rs`, `peer.rs`, `discovery.rs`) for the session layer
 (its wire protocol is `rc2k_core/src/net/protocol.rs`). Groups: `send_*` (messages), `*_found.rs` (what a search reports),
-`dplay*.rs` and `dp_objects.rs` (the seam where the session layer stands in for DirectPlay).
+`transport.rs` (the typed calls the game's code makes of the session layer).
 
 ## Calls and callers
 

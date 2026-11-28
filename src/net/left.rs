@@ -10,6 +10,7 @@
 
 use crate::net::owner::Net;
 use crate::race::owner::Race;
+use rc2k_core::net::ids::PlayerId;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -73,9 +74,9 @@ fn forget() {
     notices().clear();
 }
 
-/// The session's player with DirectPlay id `id` was destroyed (the receiving thread): in a race,
+/// The session's player with id `id` was destroyed (the receiving thread): in a race,
 /// that player has left it.
-pub(super) fn player_destroyed(net: &Net, id: u32) {
+pub(super) fn player_destroyed(net: &Net, id: PlayerId) {
     if !RACING.load(Ordering::SeqCst) || !net.race_slot.is_on() {
         return;
     }

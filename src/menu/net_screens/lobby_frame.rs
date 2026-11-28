@@ -92,7 +92,11 @@ pub(super) fn lobby_frame(o: crate::owners::Owners<'static>) -> Result<(), Refus
             };
             crate::text::draw_text::draw_text_at(font, &name, x as i32, y as i32, &mut canvas)?;
             // The ping to the host (its round trip in ms) at the end of the name's column.
-            if let Some(ping) = crate::net::dp_objects::ping_of(net.link.dplay(), block.raw_id()) {
+            let ping = block
+                .id
+                .zip(net.link.transport())
+                .and_then(|(id, transport)| transport.ping_of(id));
+            if let Some(ping) = ping {
                 let text = store_text(strings, screens::ping_text(ping))?;
                 crate::text::draw_text::draw_text_at(
                     CHAT_FONT,
@@ -119,7 +123,11 @@ pub(super) fn lobby_frame(o: crate::owners::Owners<'static>) -> Result<(), Refus
                 let racing = block.record.state().has(players::State::WAITING)
                     && !block.record.state().has(players::State::LEFT_OUT);
                 let mut none = Vec::new();
-                match crate::net::progress::share_of(block.raw_id()).filter(|_| racing) {
+                match block
+                    .id
+                    .and_then(crate::net::progress::share_of)
+                    .filter(|_| racing)
+                {
                     Some(share) => none.extend(crate::net::progress::text(share)),
                     None => push_id(o, &mut none, screens::NO_TIME)?,
                 }

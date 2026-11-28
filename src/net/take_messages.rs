@@ -1,6 +1,6 @@
-//! The receiving thread's turn: while a DirectPlay object exists and a message comes, it is
+//! The receiving thread's turn: while a transport exists and a message comes, it is
 //! counted and handled by sender and first byte:
-//! - sender 0: a system message;
+//! - no sender: a system message;
 //! - a sender not among the players: dropped (the first player is compared even with none);
 //! - 0x22: a chat line (the text after the byte): the host takes it and orders it, others drop it;
 //! - 0x23: a chat line in the host's order (its number, the author's id, the text), taken by a
@@ -20,13 +20,14 @@
 //! Refuses more than 16 players (the blocks' room).
 
 use crate::errors::{BadInput, Refused};
-use crate::net::dplay_send::dplay_send;
 use crate::net::owner::Net;
 use crate::net::receive_message::ROOM;
 use crate::net::receive_message::receive_message;
 use crate::net::store::{inbox_of, take_flag};
 use crate::net::store_received::store_received;
 use crate::net::system_message::system_message;
+use crate::net::transport_send::transport_send;
+use rc2k_core::net::ids::{PlayerId, Target};
 use rc2k_core::net::message::{CHAT_TEXT_MOST, Message};
 use rc2k_core::net::messages;
 
@@ -46,21 +47,21 @@ pub(super) fn take_messages(
     if net.race_slot.players() > MOST_PLAYERS {
         return Err(BadInput("take_messages: more than 8 players").into());
     }
-    while net.link.has_dplay() {
-        let m = receive_message(net);
-        if m.size == 0 {
+    while net.link.has_transport() {
+        // A message with no bytes ends the turn as no message does.
+        let Some(m) = receive_message(net).filter(|m| m.size != 0) else {
             break;
-        }
-        if m.from == 0 {
+        };
+        let Some(sender) = m.from else {
             system_message(net, &m.data, lines)?;
             continue;
-        }
+        };
         // The players' list is not rewritten while the message is handled.
         let _roster = net.lock_roster();
         // The sender among the players (the first compared even with none).
         let mut player = 0;
         let found = loop {
-            if Some(m.from) == net.vars.player_block(player)?.id.get() {
+            if Some(sender) == net.vars.player_block(player)?.id.get() {
                 break true;
             }
             player += 1;
@@ -71,15 +72,15 @@ pub(super) fn take_messages(
         if !found {
             continue;
         }
-        // The sender, found among the players by its id.
-        let block_id = m.from;
         let bytes = &m.data[..(m.size as usize).min(ROOM as usize)];
         let own_state = net.vars.own.state();
         // The host's own kinds of message are taken from its player only (a sender's player
         // data, which a machine writes as it likes, could say it is the host).
         let from_host = messages::from_host(
-            m.from,
-            crate::net::dp_objects::host_player(net.link.dplay()),
+            sender,
+            net.link
+                .transport()
+                .and_then(|transport| transport.host_player()),
         );
         // The rules of each kind are in `rc2k_core::net::messages` (`this_round`,
         // `answers_call`, `notes_answer`, `answer`).
@@ -98,7 +99,7 @@ pub(super) fn take_messages(
                 text.truncate((ROOM as usize - 2).min(CHAT_TEXT_MOST));
                 text.push(0);
                 // Added to the chat by the game's thread (`net::drain_chat`), which owns the fonts.
-                net.queue_chat(block_id, text, None);
+                net.queue_chat(sender, text, None);
             }
             // The host's order for a line: its author found by id. The host takes none.
             Message::ChatRelayed {
@@ -108,6 +109,9 @@ pub(super) fn take_messages(
             } => {
                 // The line is kept under the author's id: the player list may be sorted again
                 // before the game's thread adds it.
+                let Some(author) = PlayerId::new(author) else {
+                    continue;
+                };
                 let author_known = net.place_of(author)?.is_some();
                 if own_state.is_host() || !author_known {
                     continue;
@@ -116,8 +120,8 @@ pub(super) fn take_messages(
                 text.push(0);
                 net.queue_chat(author, text, Some(sequence));
             }
-            Message::Loading { share } => crate::net::loading::note(block_id, share),
-            Message::Progress { share } => crate::net::progress::note(block_id, share),
+            Message::Loading { share } => crate::net::loading::note(sender, share),
+            Message::Progress { share } => crate::net::progress::note(sender, share),
             Message::Call { ready, round } => {
                 if !own_state.is_host() && take_flag(&net.vars.receiver.round_unknown) {
                     net.vars.receiver.round.set(round);
@@ -131,9 +135,9 @@ pub(super) fn take_messages(
                     continue;
                 }
                 let round = net.vars.receiver.round.get();
-                dplay_send(
+                transport_send(
                     &net.link,
-                    block_id,
+                    Target::Player(sender),
                     &Message::Answer { ready, round }.encode(),
                 );
                 (if ready {

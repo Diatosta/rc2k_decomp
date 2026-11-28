@@ -4,6 +4,7 @@
 use crate::errors::Refused;
 use crate::net::owner::Net;
 use crate::net::store::{NetShared, take_flag};
+use rc2k_core::net::ids::Target;
 use rc2k_core::net::message::Message;
 use rc2k_core::net::players::State;
 use rc2k_core::net::screens::SYNC_RESEND_MS;
@@ -36,13 +37,18 @@ pub fn sync(
         // A lobby with no players still sends to the first.
         for n in 0..net.race_slot.players().max(1) {
             if !net.vars.synced(n as usize)? {
-                let id = net.vars.player_block(n)?.id.raw();
+                let to = net
+                    .vars
+                    .player_block(n)?
+                    .id
+                    .get()
+                    .map_or(Target::Everyone, Target::Player);
                 let call = Message::Call {
                     ready,
                     round: net.vars.receiver.round.get(),
                 }
                 .encode();
-                crate::net::dplay_send::dplay_send(&net.link, id, &call);
+                crate::net::transport_send::transport_send(&net.link, to, &call);
             }
         }
     }

@@ -4,9 +4,9 @@
 //! is followed. Its inputs are not sent: every machine's computer driver works them out.
 
 use crate::errors::Refused;
-use crate::net::dplay_send::dplay_send;
 use crate::net::owner::Net;
 use crate::net::send_inputs::fields;
+use crate::net::transport_send::transport_send;
 use crate::race::owner::Race;
 use rc2k_core::net::message::{Message, Payload};
 use rc2k_core::net::race::Kind;
@@ -29,7 +29,7 @@ pub(super) fn send_bot_turn(race: &Race, net: &Net) -> Result<(), Refused> {
             payload: Payload::of(kind, values),
         }
         .encode_for_send()?;
-        dplay_send(&net.link, net.link.send_to(), &message);
+        transport_send(&net.link, net.link.send_target(), &message);
     }
     Ok(())
 }

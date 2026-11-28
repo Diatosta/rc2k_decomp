@@ -119,21 +119,37 @@ impl HeldList for [std::cell::Cell<u32>; 4] {
     }
 }
 
-/// A list kept in a thread-shared record's four atomic dwords (head, total, cursor, remaining).
-impl HeldList for [crate::memory::session::Dword; 4] {
+/// A `MemoryList` shared by threads: read and written whole, under a lock.
+pub struct SharedList(std::sync::Mutex<MemoryList>);
+
+impl SharedList {
+    pub const fn new(list: MemoryList) -> Self {
+        Self(std::sync::Mutex::new(list))
+    }
+
+    /// An empty list.
+    pub const fn empty() -> Self {
+        Self::new(MemoryList {
+            head: 0,
+            total: 0,
+            cursor: 0,
+            remaining: 0,
+        })
+    }
+}
+
+impl HeldList for SharedList {
     fn get(&self) -> MemoryList {
-        MemoryList {
-            head: self[0].get(),
-            total: self[1].get(),
-            cursor: self[2].get(),
-            remaining: self[3].get(),
-        }
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
     fn set(&self, list: MemoryList) {
-        self[0].set(list.head);
-        self[1].set(list.total);
-        self[2].set(list.cursor);
-        self[3].set(list.remaining);
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = list;
     }
 }
 

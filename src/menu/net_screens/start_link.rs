@@ -82,7 +82,7 @@ fn link(o: Owners<'static>, how: How) -> Result<Way, Refused> {
         vars.own.set_state(vars.own.state().with(State::HOST));
         return Ok(if hosting::hosting(o, lines)? {
             Way::On
-        } else if let Some(port) = crate::net::dp_objects::take_port_in_use() {
+        } else if let Some(port) = crate::net::transport::take_port_in_use() {
             Way::PortInUse(port)
         } else {
             why("the session could not be hosted (the lines above say why)");

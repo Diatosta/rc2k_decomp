@@ -40,10 +40,17 @@ pub fn record(
     Ok(index.wrapping_mul(len).wrapping_add(table))
 }
 
+/// Whether an enumeration goes on to the next of what it lists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Flow {
+    Continue,
+    Stop,
+}
+
 /// What a session found does to the enumeration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Found {
-    /// The enumeration stops (a time-out, no session, or the list full).
+    /// The enumeration stops (the list is full).
     Stop,
     /// The session is passed over (its `dwUser2` bit 0 clear: not the game's).
     Pass,
@@ -51,19 +58,10 @@ pub enum Found {
     List(u32),
 }
 
-/// A session found: a time-out or none stops; one whose `dwUser2` bit 0 is clear
-/// (`user2`, asked only for a session) is passed over; else listed while there is room
-/// (`listed`, asked only then).
-pub fn session_found(
-    timed_out: bool,
-    session: bool,
-    user2: impl FnOnce() -> u32,
-    listed: impl FnOnce() -> u32,
-) -> Found {
-    if timed_out || !session {
-        return Found::Stop;
-    }
-    if user2() & 1 == 0 {
+/// A session found: one whose `dwUser2` bit 0 is clear (`user2`) is passed over; else it is
+/// listed while there is room (`listed`, asked only then).
+pub fn session_found(user2: u32, listed: impl FnOnce() -> u32) -> Found {
+    if user2 & 1 == 0 {
         return Found::Pass;
     }
     let listed = listed();
@@ -158,11 +156,9 @@ mod tests {
 
     #[test]
     fn found() {
-        assert_eq!(session_found(true, true, || 1, || 0), Found::Stop);
-        assert_eq!(session_found(false, false, || panic!(), || 0), Found::Stop);
-        assert_eq!(session_found(false, true, || 2, || 0), Found::Pass);
-        assert_eq!(session_found(false, true, || 1, || 5), Found::List(5));
-        assert_eq!(session_found(false, true, || 1, || 0x100), Found::Stop);
+        assert_eq!(session_found(2, || panic!()), Found::Pass);
+        assert_eq!(session_found(1, || 5), Found::List(5));
+        assert_eq!(session_found(1, || 0x100), Found::Stop);
         assert_eq!(player_found(7), Some(7));
         assert_eq!(player_found(8), None);
     }

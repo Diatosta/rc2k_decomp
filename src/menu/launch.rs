@@ -242,7 +242,9 @@ fn run_net_game(o: Owners<'static>, launch: &NetLaunch) -> Result<(), Refused> {
         setup.vals_mut().port = u32::from(port);
     }
     // The only connection offered is TCP/IP; as the saved one it is taken without the list.
-    setup.saved_connection.write(&crate::net::store::SP_TCPIP);
+    setup
+        .saved_connection
+        .write(&rc2k_core::net::address::SP_TCPIP);
     let result = crate::menu::net_screens::start_link::start_link_launched(o, mode);
     kept.put_back(o);
     result?;

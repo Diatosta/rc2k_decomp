@@ -4,6 +4,7 @@
 
 use crate::errors::Refused;
 use crate::net::owner::Net;
+use rc2k_core::net::ids::PlayerId;
 use rc2k_core::net::message::Message;
 use rc2k_core::net::shares::Shares;
 use std::sync::Mutex;
@@ -22,14 +23,14 @@ pub fn clear() {
     shares().clear();
 }
 
-/// Notes the share of the player with DirectPlay id `id` (held to 100).
-pub fn note(id: u32, share: u8) {
+/// Notes the share of the player with id `id` (held to 100).
+pub fn note(id: PlayerId, share: u8) {
     shares().note(id, share);
 }
 
 /// Whether a game with other players is going: what the loading screen is shown for.
 pub fn in_game(net: &Net) -> bool {
-    net.link.has_dplay() && net.race_slot.players() > 1
+    net.link.has_transport() && net.race_slot.players() > 1
 }
 
 /// This machine's load is `share` percent done: noted for its own player and sent to the others.
@@ -38,10 +39,12 @@ pub fn report(net: &Net, share: u32) {
         return;
     }
     let share = share.min(100) as u8;
-    note(net.link.player_id(), share);
-    crate::net::dplay_send::dplay_send(
+    if let Some(own) = net.link.own_player() {
+        note(own, share);
+    }
+    crate::net::transport_send::transport_send(
         &net.link,
-        net.link.send_to(),
+        net.link.send_target(),
         &Message::Loading { share }.encode(),
     );
 }
@@ -51,7 +54,7 @@ pub fn listed(net: &Net) -> Result<Vec<(Vec<u8>, u8)>, Refused> {
     let mut list = Vec::new();
     for n in 0..net.race_slot.players() {
         let block = net.vars.player_block(n)?;
-        if let Some(share) = shares().of(block.id.raw()) {
+        if let Some(share) = block.id.get().and_then(|id| shares().of(id)) {
             list.push((block.name.text().to_vec(), share));
         }
     }

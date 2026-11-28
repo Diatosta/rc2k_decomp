@@ -53,6 +53,12 @@ impl LinkMode {
     }
 }
 
+/// The highlighted item of a list that was left without choosing one: none is lit, and a key
+/// that moves the highlight takes it from the first item.
+pub const NO_ITEM: u32 = u32::MAX;
+/// The highlighted item of a list whose listing failed.
+pub const LISTING_FAILED: u32 = u32::MAX - 1;
+
 /// The sprites of a button's frame: its left end, a 32 pixels' tile, its right end.
 pub const LEFT_END: u32 = 0x11;
 pub const TILE: u32 = 0x12;

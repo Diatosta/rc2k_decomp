@@ -13,17 +13,17 @@ fn dwords(words: &[u32]) -> Vec<u8> {
     words.iter().flat_map(|w| w.to_le_bytes()).collect()
 }
 
-/// A hosted DirectPlay object for `net` to send through (the messages go to its own player).
+/// A hosted transport for `net` to send through (the messages go to its group).
 fn live(net: &Net) {
-    let (object, player, _) = crate::net::dp_objects::hosted_for_tests();
-    net.link.set_dplay(object);
-    net.link.set_player_id(player);
-    net.link.set_send_to(player);
+    let hosted = crate::net::transport::Transport::hosted_for_tests();
+    net.link.set_transport(hosted.transport);
+    net.link.set_player_id(hosted.player);
+    net.link.set_send_group(hosted.group);
 }
 
 /// The first `len` bytes of the message sent last since the last look.
 fn sent(len: usize) -> Vec<u8> {
-    let mut messages = crate::net::dplay_send::take_sent();
+    let mut messages = crate::net::transport_send::take_sent();
     messages.pop().expect("a message sent")[..len].to_vec()
 }
 
@@ -44,9 +44,9 @@ fn a_message_is_sent_as_its_sequence_byte_and_its_bytes() {
     assert_eq!(sent(2), [0x80, 7]);
     assert_eq!(net.lobby().vals().sequence, 0x80);
     assert!(send_message(&net, &[9; 0x100]).is_err());
-    assert!(crate::net::dplay_send::take_sent().is_empty());
+    assert!(crate::net::transport_send::take_sent().is_empty());
     assert!(send_message(&net, &[9; 0xFF]).is_ok());
-    assert_eq!(net.link.release_dplay(), Some(0));
+    assert!(net.link.release_transport());
 }
 
 /// The work car and car 2, as they are, to put back.
@@ -107,7 +107,7 @@ fn the_race_messages_are_built_from_the_car() {
         built.push(sent(len));
     }
     restore(&saved);
-    assert_eq!(net.link.release_dplay(), Some(0));
+    assert!(net.link.release_transport());
     assert_eq!(
         built[0],
         [

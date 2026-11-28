@@ -98,7 +98,7 @@ pub(super) fn lobby_loop(o: Owners<'static>) -> Result<LobbyEnd, Refused> {
     loop {
         run_frame(o, || crate::menu::net_screens::lobby_frame::lobby_frame(o))?;
         // The session is gone (the host left or put this machine out): the lobby ends.
-        if !net.link.has_dplay() {
+        if !net.link.has_transport() {
             break;
         }
         let tick = crate::clock::tick_count::tick_count(&system.session.picture_clock);

@@ -161,7 +161,10 @@ impl Session {
             // Another version of this protocol is told so (the machine shows its reason);
             // anything else is not a machine of this game and is dropped.
             if first.get(1..8) == Some(MAGIC_FAMILY) {
-                let _ = write_frame(&mut stream, &W::default().u8(REFUSE).u32(DPERR_VERSION).0);
+                let _ = write_frame(
+                    &mut stream,
+                    &W::default().u8(REFUSE).u32(NetError::Version.code()).0,
+                );
             }
             return;
         }
@@ -172,7 +175,10 @@ impl Session {
             std::thread::sleep(self.pace.wrong_guess);
             let _ = write_frame(
                 &mut stream,
-                &W::default().u8(REFUSE).u32(DPERR_INVALIDPASSWORD).0,
+                &W::default()
+                    .u8(REFUSE)
+                    .u32(NetError::InvalidPassword.code())
+                    .0,
             );
             return;
         }
@@ -181,7 +187,7 @@ impl Session {
             if s.world.desc.flags & DPSESSION_JOINDISABLED != 0 {
                 let _ = write_frame(
                     &mut stream,
-                    &W::default().u8(REFUSE).u32(DPERR_NONEWPLAYERS).0,
+                    &W::default().u8(REFUSE).u32(NetError::NoNewPlayers.code()).0,
                 );
                 return;
             }
@@ -223,7 +229,7 @@ impl Session {
                 Some(REQUEST) => {
                     let Some(request) = r.u32() else { break };
                     let Some(op) = Op::read(&mut r) else { break };
-                    let (result, id) = self.host_op(op, machine);
+                    let (result, id) = answer_words(self.host_op(op, machine));
                     self.to_machine(
                         machine,
                         &W::default().u8(REPLY).u32(request).u32(result).u32(id).0,
@@ -389,8 +395,8 @@ impl Session {
         }
     }
 
-    /// A request of machine `machine` done (or not): DirectPlay's result and a new id.
-    pub(super) fn host_op(&self, op: Op, machine: u32) -> (u32, Id) {
+    /// A request of machine `machine` done (or not): the id of what it made (0 for nothing).
+    pub(super) fn host_op(&self, op: Op, machine: u32) -> Result<Id, NetError> {
         let change = {
             let mut s = self.lock();
             let w = &s.world;
@@ -403,7 +409,7 @@ impl Session {
                         || w.players.len() >= PLAYERS_MOST
                         || !fits(name, data)
                     {
-                        Err(DPERR_CANTADDPLAYER)
+                        Err(NetError::CantAddPlayer)
                     } else {
                         Ok(())
                     }
@@ -412,39 +418,37 @@ impl Session {
                     if w.groups.len() < GROUPS_MOST && fits(name, data) {
                         Ok(())
                     } else {
-                        Err(DPERR_CANTADDPLAYER)
+                        Err(NetError::CantAddPlayer)
                     }
                 }
                 Op::AddToGroup(g, p) | Op::RemoveFromGroup(g, p) => {
                     match (w.groups.get(g), w.players.contains_key(p)) {
-                        (None, _) => Err(DPERR_INVALIDGROUP),
-                        (_, false) => Err(DPERR_INVALIDPLAYER),
+                        (None, _) => Err(NetError::InvalidGroup),
+                        (_, false) => Err(NetError::InvalidPlayer),
                         (Some(group), true) => {
                             if matches!(op, Op::RemoveFromGroup(..)) && !group.members.contains(p) {
-                                Err(DPERR_INVALIDPLAYER)
+                                Err(NetError::InvalidPlayer)
                             } else {
                                 Ok(())
                             }
                         }
                     }
                 }
-                Op::SetPlayerData(_, d) if d.len() > DATA_MOST => Err(DPERR_ACCESSDENIED),
+                Op::SetPlayerData(_, d) if d.len() > DATA_MOST => Err(NetError::AccessDenied),
                 Op::DestroyPlayer(p) | Op::SetPlayerData(p, _) => match owned(p) {
-                    None => Err(DPERR_INVALIDPLAYER),
-                    Some(false) => Err(DPERR_ACCESSDENIED),
+                    None => Err(NetError::InvalidPlayer),
+                    Some(false) => Err(NetError::AccessDenied),
                     Some(true) => Ok(()),
                 },
                 Op::SetDesc(_) => {
                     if machine == 1 {
                         Ok(())
                     } else {
-                        Err(DPERR_ACCESSDENIED)
+                        Err(NetError::AccessDenied)
                     }
                 }
             };
-            if let Err(e) = result {
-                return (e, 0);
-            }
+            result?;
             let mut new = 0;
             let mut fresh = || {
                 new = s.next_id;
@@ -486,7 +490,7 @@ impl Session {
         };
         let (change, new) = change;
         self.host_change(change);
-        (DP_OK, new)
+        Ok(new)
     }
 
     /// A message handed to its addressees' machines.

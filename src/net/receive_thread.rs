@@ -48,7 +48,7 @@ pub fn receive_thread(net: &Net, system: &System) -> Result<(), Refused> {
                 if vars.receiver.posting.is_set()
                     && let Some(call) = crate::net::post_call::take_posted(&net.vars)
                 {
-                    vars.receiver.posted_result.set(call(net, lines));
+                    vars.receiver.set_posted_result(call(net, lines));
                     vars.receiver.posted_answered.set(true);
                 }
                 if system.session.flags.quitting.is_set() {

@@ -1,5 +1,5 @@
-//! The network sessions under DirectPlay's objects made in Rust (`net::dp_objects`), over a
-//! protocol of its own.
+//! The network sessions under the game's transport (`net::transport`), over a protocol of its
+//! own (its calls and messages are shaped as DirectPlay's were).
 //!
 //! - A session's host keeps it: its description, the players (the host is machine 1, each joined
 //!   machine the next number) and the groups. Every change is the host's to make: the others ask
@@ -30,6 +30,8 @@ pub(crate) mod wire;
 
 pub use discovery::{find_sessions, session_address};
 use link::Link;
+use rc2k_core::net::error::NetError;
+use rc2k_core::net::ids::{GroupId, PlayerId, Target};
 use rc2k_core::net::protocol::*;
 pub use rc2k_core::net::protocol::{Desc, Group, Id, MESSAGE_MOST, Player, World};
 
@@ -53,34 +55,38 @@ pub fn protocol_tag() -> &'static str {
 /// DirectPlay's TCP/IP port, when the game gives none.
 pub const DEFAULT_PORT: u16 = 47624;
 
-// DirectPlay's results (MAKE_DPHRESULT: 0x88770000 + the number).
-pub const DP_OK: u32 = 0;
-const DPERR_ACCESSDENIED: u32 = 0x8877_000A;
-const DPERR_CANTADDPLAYER: u32 = 0x8877_0028;
-pub const DPERR_INVALIDPLAYER: u32 = 0x8877_0096;
-const DPERR_INVALIDGROUP: u32 = 0x8877_009B;
-pub const DPERR_NOCONNECTION: u32 = 0x8877_00AA;
-/// The other machine runs another version of the protocol (not a DirectPlay number).
-const DPERR_VERSION: u32 = 0x8877_00E0;
-pub const DPERR_TIMEOUT: u32 = 0x8877_00F0;
-const DPERR_SESSIONLOST: u32 = 0x8877_0136;
-const DPERR_NONEWPLAYERS: u32 = 0x8877_014A;
-/// The host wants a password and the proof of it was wrong or missing (not a DirectPlay number).
-pub const DPERR_INVALIDPASSWORD: u32 = 0x8877_00E1;
-
 // The session's flags the host looks at.
 pub const DPSESSION_NEWPLAYERSDISABLED: u32 = 0x1;
 pub const DPSESSION_JOINDISABLED: u32 = 0x20;
 /// The session is locked by a password (DirectPlay's own flag), shown in the session list.
 pub const DPSESSION_PASSWORDREQUIRED: u32 = 0x400;
 
-/// A message for this machine's players: from a player or 0 (a system message), to the
-/// player it is for.
+/// A message for this machine's players, as the wire numbers it: from a player or 0 (a system
+/// message), to the player it is for.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Incoming {
     pub from: Id,
     pub to: Id,
     pub data: Vec<u8>,
+}
+
+/// A message taken by the program: its sender (none: the session itself, a system message), the
+/// player it is for (none: no player of this machine is left to name) and its bytes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Packet {
+    pub from: Option<PlayerId>,
+    pub to: Option<PlayerId>,
+    pub data: Vec<u8>,
+}
+
+impl From<Incoming> for Packet {
+    fn from(m: Incoming) -> Packet {
+        Packet {
+            from: PlayerId::new(m.from),
+            to: PlayerId::new(m.to),
+            data: m.data,
+        }
+    }
 }
 
 /// Signals a player's event (a `platform::sync` event's handle).
@@ -93,7 +99,8 @@ struct Shared {
     queue: VecDeque<Incoming>,
     /// This machine's players' events.
     events: HashMap<Id, u32>,
-    replies: HashMap<u32, (u32, Id)>,
+    /// What the host answered each request with (the id of what it made, 0 for nothing).
+    replies: HashMap<u32, Result<Id, NetError>>,
     next_request: u32,
     next_id: Id,
     next_machine: u32,
@@ -276,58 +283,54 @@ impl Session {
 
     // ---- what DirectPlay's methods do ----
 
-    pub fn create_player(&self, name: &str, data: &[u8], event: u32) -> (u32, Id) {
-        let (result, id) = self.ask(Op::CreatePlayer(name.into(), data.into()));
-        if result == DP_OK {
-            self.lock().events.insert(id, event);
-        }
-        (result, id)
+    /// A player made, with `event` signalled when a message comes for it.
+    pub fn create_player(&self, name: &str, data: &[u8], event: u32) -> Result<PlayerId, NetError> {
+        let id = self.ask(Op::CreatePlayer(name.into(), data.into()))?;
+        let player = PlayerId::new(id).ok_or(NetError::InvalidPlayer)?;
+        self.lock().events.insert(id, event);
+        Ok(player)
     }
 
-    pub fn create_group(&self, name: &str, data: &[u8]) -> (u32, Id) {
-        self.ask(Op::CreateGroup(name.into(), data.into()))
+    pub fn create_group(&self, name: &str, data: &[u8]) -> Result<GroupId, NetError> {
+        let id = self.ask(Op::CreateGroup(name.into(), data.into()))?;
+        GroupId::new(id).ok_or(NetError::InvalidGroup)
     }
 
-    pub fn add_to_group(&self, group: Id, player: Id) -> u32 {
-        self.ask(Op::AddToGroup(group, player)).0
+    pub fn add_to_group(&self, group: GroupId, player: PlayerId) -> Result<(), NetError> {
+        self.ask(Op::AddToGroup(group.get(), player.get()))
+            .map(|_| ())
     }
 
-    pub fn remove_from_group(&self, group: Id, player: Id) -> u32 {
-        self.ask(Op::RemoveFromGroup(group, player)).0
+    pub fn remove_from_group(&self, group: GroupId, player: PlayerId) -> Result<(), NetError> {
+        self.ask(Op::RemoveFromGroup(group.get(), player.get()))
+            .map(|_| ())
     }
 
-    pub fn destroy_player(&self, player: Id) -> u32 {
-        let result = self.ask(Op::DestroyPlayer(player)).0;
-        if result == DP_OK {
-            self.lock().events.remove(&player);
-        }
-        result
+    pub fn set_player_data(&self, player: PlayerId, data: &[u8]) -> Result<(), NetError> {
+        self.ask(Op::SetPlayerData(player.get(), data.into()))
+            .map(|_| ())
     }
 
-    pub fn set_player_data(&self, player: Id, data: &[u8]) -> u32 {
-        self.ask(Op::SetPlayerData(player, data.into())).0
-    }
-
-    pub fn set_desc(&self, desc: Desc) -> u32 {
-        self.ask(Op::SetDesc(desc)).0
+    pub fn set_desc(&self, desc: Desc) -> Result<(), NetError> {
+        self.ask(Op::SetDesc(desc)).map(|_| ())
     }
 
     /// The host's player (the first player the host made), when the session has one.
-    pub fn host_player(&self) -> Option<Id> {
+    pub fn host_player(&self) -> Option<PlayerId> {
         self.lock()
             .world
             .players
             .iter()
             .find(|(_, p)| p.machine == 1)
-            .map(|(&id, _)| id)
+            .and_then(|(&id, _)| PlayerId::new(id))
     }
 
     /// The round trip to the host in ms (a moving average) of the machine that `player` is on, as
     /// the host has measured it: none for the host's own players, and while none has been
     /// measured yet.
-    pub fn ping_of(&self, player: Id) -> Option<u32> {
+    pub fn ping_of(&self, player: PlayerId) -> Option<u32> {
         let s = self.lock();
-        let machine = s.world.players.get(&player)?.machine;
+        let machine = s.world.players.get(&player.get())?.machine;
         if machine == 1 {
             return None;
         }
@@ -339,51 +342,51 @@ impl Session {
     }
 
     /// A message from this machine's player `from`.
-    pub fn send(&self, from: Id, to: Id, data: &[u8]) -> u32 {
+    pub fn send(&self, from: PlayerId, to: Target, data: &[u8]) -> Result<(), NetError> {
         {
             let s = self.lock();
             if s.lost {
-                return DPERR_SESSIONLOST;
+                return Err(NetError::SessionLost);
             }
             if s.world
                 .players
-                .get(&from)
+                .get(&from.get())
                 .is_none_or(|p| p.machine != self.me)
             {
-                return DPERR_INVALIDPLAYER;
+                return Err(NetError::InvalidPlayer);
             }
         }
+        let (from, to) = (from.get(), to.wire());
         let data = &*crate::remote::mangled(data);
         if self.is_host() {
             self.route(from, to, data.to_vec());
         } else {
             self.to_machine(1, &W::default().u8(SEND).u32(from).u32(to).bytes(data).0);
         }
-        DP_OK
+        Ok(())
     }
 
-    /// The first message waiting, taken when it fits in `room` bytes (else its size: it
-    /// stays).
-    pub fn receive(&self, room: usize) -> Option<Result<Incoming, usize>> {
-        let mut s = self.lock();
-        let len = s.queue.front()?.data.len();
-        if len > room {
-            return Some(Err(len));
-        }
-        s.queue.pop_front().map(Ok)
+    /// The first message waiting, taken (none waiting: `None`). Every message that waits fits
+    /// `MESSAGE_MOST`: longer ones are dropped on arrival.
+    pub fn receive(&self) -> Option<Packet> {
+        self.lock().queue.pop_front().map(Packet::from)
     }
 
-    /// Leaves the session (the host: ends it for all).
     /// The host puts the machine of `player` out of the session: it is told, its connection ends
-    /// and its players go with it as when it leaves. `DPERR_ACCESSDENIED` on a machine that is
-    /// not the host, `DPERR_INVALIDPLAYER` for a player that is none, or this machine's own.
-    pub fn kick(&self, player: Id) -> u32 {
+    /// and its players go with it as when it leaves. `AccessDenied` on a machine that is not the
+    /// host, `InvalidPlayer` for a player that is none, or this machine's own.
+    pub fn kick(&self, player: PlayerId) -> Result<(), NetError> {
         if !self.is_host() {
-            return DPERR_ACCESSDENIED;
+            return Err(NetError::AccessDenied);
         }
-        let machine = self.lock().world.players.get(&player).map(|p| p.machine);
+        let machine = self
+            .lock()
+            .world
+            .players
+            .get(&player.get())
+            .map(|p| p.machine);
         let Some(machine) = machine.filter(|&m| m != self.me) else {
-            return DPERR_INVALIDPLAYER;
+            return Err(NetError::InvalidPlayer);
         };
         let links = self
             .links
@@ -393,7 +396,7 @@ impl Session {
             // Ends the machine's reader, which removes its players.
             link.send_last(&[KICKED]);
         }
-        DP_OK
+        Ok(())
     }
 
     #[cfg(steam_support)]

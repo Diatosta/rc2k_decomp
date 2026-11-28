@@ -1,12 +1,12 @@
-//! Small calls the network code shares: its log lines, the object creation and the callbacks'
-//! entry, the frame run between waits, and the record's layout.
+//! Small calls the network code shares: its log lines, the callbacks' entry, the frame run
+//! between waits, and the record's layout.
 //!
 //! A player's record is 16 bytes of DirectPlay player data: the state bits (1 ready, 2 waiting,
 //! 4 raced, 0x10 host), the car, its colours, the nationality, the stage, its direction, the race
 //! number, a random number, the race's time and the total.
 
 use crate::errors::Refused;
-use crate::net::shared_id::SharedId;
+use rc2k_core::net::lists::Flow;
 
 /// A log line at the given level from a text in hand (up to its NUL or its end).
 pub fn log_bytes(text: &[u8], newline: bool, level: u8) {
@@ -22,21 +22,6 @@ pub fn log_hex(value: u32, newline: bool) {
 /// A number logged at the given level, with a line end.
 pub(crate) fn log_int_nl(value: u32, level: u8) {
     crate::logfile::log_int::log_int(value as i32, true, level);
-}
-
-/// `CoCreateInstance` (`net::dplay::create_instance`): the object into `out` (0 when none
-/// is made), its result.
-pub(crate) fn co_create(class: &[u8; 16], interface: &[u8; 16], out: &SharedId) -> u32 {
-    match crate::net::dplay::create_instance(class, interface) {
-        Ok(made) => {
-            out.set(made);
-            0
-        }
-        Err(e) => {
-            out.clear();
-            e
-        }
-    }
 }
 
 /// `screens::run_frame` with the frame `frame` (`shell::frame::run_frame_now`: the window's
@@ -56,16 +41,17 @@ pub const fn fatal(code: u32) -> crate::errors::FatalError {
     crate::errors::FatalError { code, message: "" }
 }
 
-// ---- the session layer's callbacks ----
+// ---- the lists' callbacks ----
 
-/// Runs a callback where the session layer calls it and gives its answer: a refused input
-/// ends the program with its reason, a fatal error is raised (and answers 0 if it comes back).
-pub(crate) fn callback_entry(name: &str, rust: impl FnOnce() -> Result<u32, Refused>) -> u32 {
+/// Runs a callback where the transport's lists are walked and gives its answer: a refused input
+/// ends the program with its reason, a fatal error is raised (and stops the walk if it comes
+/// back).
+pub(crate) fn callback_entry(name: &str, rust: impl FnOnce() -> Result<Flow, Refused>) -> Flow {
     match rust() {
         Ok(answer) => answer,
         Err(e) => {
             crate::fatal::raise::refused(name, e);
-            0
+            Flow::Stop
         }
     }
 }
