@@ -9,6 +9,7 @@ pub(crate) mod background;
 mod batches;
 mod canvas_rows;
 pub(crate) mod choice;
+mod counters;
 pub(crate) mod dev;
 #[cfg_attr(handheld, path = "frame_end_panel.rs")]
 mod frame_end;
@@ -26,6 +27,7 @@ mod rasteriser_neon;
 mod small_frame;
 mod software;
 
+pub use self::counters::COUNTERS;
 pub use self::frame_end::*;
 use rc2k_core::d3d::pixel::usual_alpha_fill;
 use std::collections::HashSet;
@@ -419,8 +421,10 @@ pub fn bring_back(target: &Target) {
     }
     let began = std::time::Instant::now();
     bring_back_now(target);
-    READ_BACKS.fetch_add(1, Relaxed);
-    READ_BACK_MICROS.fetch_add(began.elapsed().as_micros() as u64, Relaxed);
+    COUNTERS.read_backs.fetch_add(1, Relaxed);
+    COUNTERS
+        .read_back_micros
+        .fetch_add(began.elapsed().as_micros() as u64, Relaxed);
 }
 
 /// The frames of a video being rendered, read back from the GPU one frame behind the game: the
@@ -709,50 +713,6 @@ impl Target {
         unsafe { std::slice::from_raw_parts_mut(at.cast(), len) }
     }
 }
-
-/// For the timing line (`platform::show`): fans drawn and the microseconds
-/// spent drawing them (at the flushes).
-pub static FANS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub static RASTER_MICROS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// The flushes that drew something and the pixels written (for `platform::report_timing`).
-/// The parallel drawing's wall time and the threads' time inside the tiles (summed), in
-/// microseconds: how well the tiles keep the threads busy.
-pub static PARALLEL_MICROS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub static TILE_MICROS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub static FLUSHES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub static PIXELS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// The GPU's frames read back into the canvas, and the textures (and their bytes) sent up to
-/// it (for `platform::report_timing`): the costs that vary along a stage on the handheld.
-pub static READ_BACKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-/// The time the game's thread spent in those read-backs, in microseconds.
-pub static READ_BACK_MICROS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub static UPLOADS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub static UPLOAD_BYTES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-/// The bytes of the canvas and of the retained background sent up to the PC's GPU backend.
-pub static CANVAS_UPLOAD_BYTES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-/// The PC's GPU backend's flushes, and how many of them sent canvas rows up.
-pub static GPU_FLUSHES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub static CANVAS_UPLOADS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub static BACKGROUND_UPLOAD_BYTES: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(0);
-/// The GPU's draw calls (a run of triangles drawn alike each): what the handheld's driver
-/// spends its time on.
-pub static GPU_DRAWS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-/// Of them, the draws by a scene program with no alpha test (`Batch::discard_free`), and
-/// the times the GL thread went from one of its scene programs to another within a flush.
-pub static GPU_FREE_DRAWS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub static GPU_PROGRAM_SWITCHES: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(0);
-/// The GL thread's time at its jobs, and the game's waiting to hand it one (its queue full),
-/// in microseconds: which of the two the frame waits for.
-pub static GL_BUSY_MICROS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub static GL_WAIT_MICROS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-/// Making the batches from the commands (the batching thread's time beside the GL's,
-/// `gl_batching`), and of the GL thread's time showing the target (its swap) (microseconds).
-pub static GL_BATCHING_MICROS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub static GL_SHOW_MICROS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[cfg(test)]
 mod tests {

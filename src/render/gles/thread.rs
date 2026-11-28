@@ -81,7 +81,7 @@ impl Front {
     fn send(&self, job: Job<Part>) {
         let start = std::time::Instant::now();
         let sent = self.jobs.send(job);
-        crate::render::GL_WAIT_MICROS.fetch_add(
+        crate::render::COUNTERS.gl_wait_micros.fetch_add(
             start.elapsed().as_micros() as u64,
             std::sync::atomic::Ordering::Relaxed,
         );
@@ -101,8 +101,12 @@ impl Front {
             self.background_held = None;
             self.size = size;
         }
-        crate::render::FANS.fetch_add(commands.len() as u64, std::sync::atomic::Ordering::Relaxed);
-        crate::render::FLUSHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        crate::render::COUNTERS
+            .fans
+            .fetch_add(commands.len() as u64, std::sync::atomic::Ordering::Relaxed);
+        crate::render::COUNTERS
+            .flushes
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         crate::render::dev::seethru::note_list(&commands, self.size.0 as u32, self.size.1 as u32);
         let changes = crate::render::take_changed_textures();
         for pixels in changes.written.iter().chain(&changes.gone) {
@@ -129,7 +133,7 @@ impl Front {
             .map(|(first, last)| {
                 let rows = &mut canvas[first * stride..(last + 1) * stride];
                 let bytes = rows.to_vec();
-                mark_unwritten(rows);
+                canvas_rows::mark_unwritten(rows);
                 Written { first, last, bytes }
             })
             .collect();
@@ -452,7 +456,7 @@ pub(super) fn start_with(open: impl FnOnce() -> Result<Gles, Failed> + Send + 's
             .name("GL batches".into())
             .spawn(move || {
                 let _note = NotePanic;
-                crate::render::gl_batching::run(to_batch, batched, same_array, bench::enabled());
+                crate::render::gl_batching::run(to_batch, batched, same_array);
             });
         match spawned {
             Ok(batching) => Ok(Threads { batching, gl }),
@@ -539,7 +543,7 @@ impl Gpu {
                             None => sampler.skipped(),
                         }
                     }
-                    crate::render::GL_SHOW_MICROS.fetch_add(
+                    crate::render::COUNTERS.gl_show_micros.fetch_add(
                         start.elapsed().as_micros() as u64,
                         std::sync::atomic::Ordering::Relaxed,
                     );
@@ -559,7 +563,7 @@ impl Gpu {
                     let _ = answer.send(self.read_target());
                 }
             }
-            crate::render::GL_BUSY_MICROS.fetch_add(
+            crate::render::COUNTERS.gl_busy_micros.fetch_add(
                 start.elapsed().as_micros() as u64,
                 std::sync::atomic::Ordering::Relaxed,
             );

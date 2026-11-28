@@ -395,14 +395,11 @@ The rest are diagnostics for people working on the code. They change nothing unl
 | `RC2K_VIEW_CUTS` | A developer switch: a comma list of the view's cuts to turn off, `cells`, `hidden`, `corners` (what is left out by where the view looks; `sight` is the three), `distance` (the far cells' limit) and `depth` (the far depth every polygon is clipped at; `all` is the five), to draw frames with and without them and compare. The picture's lighting changes with what is drawn, so compare by day. Unset, the game cuts as always. |
 | `RC2K_MIRROR_ALWAYS` | Draws the rear-view mirror in every view, replays included, whatever the options say. |
 | `RC2K_2D_QUADS` | `0`: the menus' 2D is uploaded as pixels instead of being drawn by the GPU as rectangles. |
-| `RC2K_FAST_PATH` | Handheld: `0` draws every batch with the alpha test and the blend as the game set them, also where they change no pixel. |
-| `RC2K_SHADER_KINDS` | Handheld: `0` draws the 3D with one shader program that reads each batch's choices (texture, fog, alpha test, second pass) for every pixel, instead of a program built for each kind of batch. The picture is the same either way. |
 | `RC2K_2D_CHECK`, `RC2K_QUAD_CHECK`, `RC2K_CANVAS_CHECK`, `RC2K_BACKGROUND_CHECK`, `RC2K_CHECK_SAME`, `RC2K_FRAME_VIEW_CHECK` | Self-checks of the drawing: the picture is made two ways and compared, with differences logged. |
-| `RC2K_COMPARE_FRAME`, `RC2K_COMPARE_OUT` | A file of a frame to compare the GPU's picture with, and where to write the result. |
 | `RC2K_DUMP` | Writes a frame's drawing commands to a file. |
 | `RC2K_GPU_CUT` | A list of names (`fog`, `alpha`, `tex`, `blend`, ...): each removes one kind of GPU work, to see what it costs. The picture is wrong under a cut. |
 | `RC2K_GPU_TIME` | A number n: every n-th frame, measure how long the GPU still needed after the last command. |
-| `RC2K_GL_BENCH`, `RC2K_BREAKS_DUMP`, `RC2K_SEETHRU_AREA`, `RC2K_SEETHRU_DUMP` | Measurements of the handheld's OpenGL ES drawing. |
+| `RC2K_BREAKS_DUMP`, `RC2K_SEETHRU_AREA`, `RC2K_SEETHRU_DUMP` | Measurements of the handheld's OpenGL ES drawing. |
 | `RC2K_STAGE_TIMES` | Handheld and phone builds: add the game's stage times (logic, scene, sound) to the log's five-second lines. Unset, no clock is read for them. The debug window's Profiler tab times them whenever it is open. |
 | `RC2K_MIX_WAV` | With a remote build: the sound mixed in a race (fixed 20 ms turns, as `RC2K_MIX_HASH`) written to this WAV file (16-bit stereo, 44100 Hz), to listen to without an audio device. |
 | `RC2K_SIM_HASH`, `RC2K_SIM_CHUNKS`, `RC2K_FAN_HASH`, `RC2K_SOUND_HASH`, `RC2K_MIX_HASH`, `RC2K_COURSE_HASH` | Log a running hash of the simulation, the drawing commands, the sound commands, the mixed sound or the loaded course, to compare two runs. |

@@ -25,10 +25,11 @@ pub use self::device::probe_early;
 pub use self::device::{make_device, size_targets, software_phone, start, stop, wanted};
 use self::pipelines::*;
 
-use super::batches::{Batch, Batches, PipelineKey};
+use super::batches::{
+    Batch, Batches, PipelineKey, SAMPLER_COUNT, SAMPLER_LINEAR, SAMPLER_MIPS, sampler_index,
+};
 use super::dev::check;
 use super::dev::gpu_cut::Cuts;
-use super::gles::mip_levels;
 use super::{CommandList, Target, TextureNote};
 use crate::platform::ffi::sdl_gpu::{
     self, Blend, BlendFactor, Buffer, CompareOp, CullMode, DepthTest, Device, Fence, Pipeline,
@@ -36,6 +37,7 @@ use crate::platform::ffi::sdl_gpu::{
     TextureUsage, Transfer, TransferUsage, VertexAttribute, VertexFormat,
 };
 use crate::program_log::log;
+use rc2k_core::gfx::texture_levels;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -168,7 +170,7 @@ pub struct Gpu {
     /// The lists a flush fills, kept from one flush to the next.
     scratch: draw::FlushScratch,
     /// By `linear as usize + 2 * clamp as usize + 4 * mips as usize`.
-    samplers: [Sampler; 8],
+    samplers: [Sampler; SAMPLER_COUNT],
     /// Whether textures are made with their smaller levels: set the first time a batch asks for
     /// mipmapping, so a game that never does pays no memory for them.
     mip_levels: bool,
@@ -223,7 +225,7 @@ impl Gpu {
             overlay: Pipeline::NONE,
             pipelines: HashMap::new(),
             scratch: draw::FlushScratch::default(),
-            samplers: [Sampler::NONE; 8],
+            samplers: [Sampler::NONE; SAMPLER_COUNT],
             mip_levels: false,
             nearest: Sampler::NONE,
             white: Texture::NONE,
@@ -285,7 +287,7 @@ impl Gpu {
         for mips in [false, true] {
             for clamp in [false, true] {
                 for linear in [false, true] {
-                    gpu.samplers[linear as usize + 2 * clamp as usize + 4 * mips as usize] =
+                    gpu.samplers[sampler_index(linear, clamp, mips)] =
                         gpu.make_sampler(linear, clamp, mips)?;
                 }
             }
@@ -380,13 +382,6 @@ impl Gpu {
     }
 }
 
-/// Every pixel of the canvas marked as not written.
-pub(super) fn mark_unwritten(canvas: &mut [u8]) {
-    for pixel in canvas.as_chunks_mut::<4>().0 {
-        *pixel = UNWRITTEN.to_le_bytes();
-    }
-}
-
 impl super::Backend for Gpu {
     fn draw(&mut self, target: &Target, commands: CommandList) {
         let began = std::time::Instant::now();
@@ -412,6 +407,3 @@ impl super::Backend for Gpu {
         }
     }
 }
-
-#[cfg(test)]
-mod comparison;

@@ -279,6 +279,8 @@ impl Batches {
     /// full alpha), a fan drawn again at once over the same places without depth writes and
     /// blended joins the fan before as its second pass (`Batch::second`): one draw for both,
     /// the same picture but for the blend's rounding done in the shader (a step at most).
+    /// (The handheld batches layered only: `of_layered`.)
+    #[cfg(any(test, not(handheld)))]
     pub fn of(
         commands: &CommandList,
         width: u32,

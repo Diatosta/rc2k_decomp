@@ -55,11 +55,11 @@ void main() {
 /// target holds it.
 ///
 /// The `#define`s put before it name its numbers (`ALPHA_*`, `MIXING_*`, `FLAG_*`, from the
-/// same values the batches carry) and choose what it is made for (`ShaderKind::defines`,
-/// `ShaderKind::defines_for_any`): with `MADE_FOR_KIND` each pass's function, mixing and flags
-/// are constants, so nothing of them is decided per pixel, and the passes and vertex values the
-/// kind does not have (`FIRST_TEXTURE`, `FIRST_FOG`, `SECOND`, `SECOND_TEXTURE`, `SECOND_FOG`)
-/// are left out of both shaders. The arithmetic of what is left is the same text either way.
+/// same values the batches carry) and choose the kind of batch it is made for
+/// (`ShaderKind::defines`): each pass's function, mixing and flags are constants, so nothing of
+/// them is decided per pixel, and the passes and vertex values the kind does not have
+/// (`FIRST_TEXTURE`, `FIRST_FOG`, `SECOND`, `SECOND_TEXTURE`, `SECOND_FOG`) are left out of both
+/// shaders.
 pub(super) const SCENE_FS: &CStr = c"#version 300 es
 precision mediump float;
 in highp vec4 v_colour; in highp float v_w;
@@ -86,19 +86,11 @@ out vec4 result;
 precision lowp sampler2DArray;
 uniform sampler2DArray picture_a; uniform sampler2DArray picture_b;
 uniform vec4 fog_colour; uniform float alpha_reference;
-#ifdef MADE_FOR_KIND
 const int alpha_function = ALPHA_FUNCTION; const int mixing = MIXING; const int flags = FLAGS;
-#else
-uniform int alpha_function; uniform int mixing; uniform int flags;
-#endif
 #ifdef SECOND
 uniform sampler2DArray picture2_a; uniform sampler2DArray picture2_b;
 uniform vec4 fog_colour2; uniform float alpha_reference2;
-#ifdef MADE_FOR_KIND
 const int alpha_function2 = ALPHA_FUNCTION2; const int mixing2 = MIXING2; const int flags2 = FLAGS2;
-#else
-uniform int alpha_function2; uniform int mixing2; uniform int flags2;
-#endif
 #endif
 vec4 fetch(sampler2DArray a, sampler2DArray b, int unit, highp vec3 at) {
 #ifdef CUT_TEX

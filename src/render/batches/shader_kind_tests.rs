@@ -199,7 +199,7 @@ fn a_kinds_defines_name_its_numbers_and_only_the_values_it_reads() {
     };
     assert_eq!(
         without_constants(alone.defines()),
-        "#define MADE_FOR_KIND\n#define ALPHA_FUNCTION 5\n#define MIXING 4\n#define FLAGS 5\n\
+        "#define ALPHA_FUNCTION 5\n#define MIXING 4\n#define FLAGS 5\n\
          #define FIRST_TEXTURE\n#define FIRST_FOG\n"
     );
     let with_second = ShaderKind {
@@ -211,14 +211,9 @@ fn a_kinds_defines_name_its_numbers_and_only_the_values_it_reads() {
     };
     assert_eq!(
         without_constants(with_second.defines()),
-        "#define MADE_FOR_KIND\n#define ALPHA_FUNCTION 0\n#define MIXING 0\n#define FLAGS 8\n\
+        "#define ALPHA_FUNCTION 0\n#define MIXING 0\n#define FLAGS 8\n\
          #define NO_DISCARD\n#define SECOND\n#define SECOND_TEXTURE\n\
          #define ALPHA_FUNCTION2 7\n#define MIXING2 0\n#define FLAGS2 3\n"
-    );
-    assert_eq!(
-        without_constants(ShaderKind::defines_for_any(true)),
-        "#define FIRST_TEXTURE\n#define FIRST_FOG\n#define SECOND\n#define SECOND_TEXTURE\n\
-         #define SECOND_FOG\n#define NO_DISCARD\n"
     );
 }
 

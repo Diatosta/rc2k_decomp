@@ -40,6 +40,11 @@ pub(super) fn written_rows(target: &Target, canvas: &[u8]) -> Vec<bool> {
     noted
 }
 
+/// Every pixel of the canvas marked as not written.
+pub(super) fn mark_unwritten(canvas: &mut [u8]) {
+    canvas.as_chunks_mut::<4>().0.fill(UNWRITTEN.to_le_bytes());
+}
+
 /// Each row of `stride` bytes: whether it holds a written pixel.
 pub(super) fn rows_holding_written(canvas: &[u8], stride: usize) -> Vec<bool> {
     const BLOCK: usize = 256;
@@ -88,7 +93,7 @@ mod tests {
     #[test]
     fn rows_are_written_when_a_pixel_is_not_the_mark() {
         let mut canvas = vec![0u8; 3 * 8];
-        canvas.as_chunks_mut::<4>().0.fill(UNWRITTEN.to_le_bytes());
+        mark_unwritten(&mut canvas);
         canvas[2 * 8 + 4] = 1;
         assert_eq!(rows_holding_written(&canvas, 8), [false, false, true]);
     }

@@ -38,6 +38,7 @@ use self::simd::*;
 use self::texels::*;
 pub(crate) use self::texels::{table_for, to_argb};
 use rc2k_core::d3d::pixel::{BlendFactor, Comparison, Culling, Mixing};
+use rc2k_core::gfx::texture_levels::lower_levels;
 use std::cell::Cell;
 
 /// A vertex: x, y, z, 1/w, colour, specular, u, v (floats as their bits but the two
@@ -277,55 +278,22 @@ pub struct Texture<'a> {
     pub lower: &'a [MipLevel],
 }
 
-/// A texture's smaller level: 32-bit 0xAARRGGBB texels as little-endian bytes, rows without gaps.
-pub struct MipLevel {
-    pub width: usize,
-    pub height: usize,
-    pub pixels: Vec<u8>,
-}
+pub use rc2k_core::gfx::texture_levels::MipLevel;
 
 /// The most smaller levels a chain holds (the game's textures reach 256 across).
 const MOST_LEVELS: usize = 8;
 
 /// The smaller levels of `texture` (halving each side down to one texel, at most `MOST_LEVELS`),
-/// each texel the average of the four it covers in the level above (a box filter), per channel.
+/// as 32-bit 0xAARRGGBB texels in little-endian bytes (`texture_levels::lower_levels`).
 pub(super) fn mip_chain(texture: &Texture) -> Vec<MipLevel> {
     let base = Texels::of(texture, false);
-    let (mut w, mut h) = (texture.width.max(1), texture.height.max(1));
-    let mut above: Vec<u32> = (0..h)
+    let (w, h) = (texture.width.max(1), texture.height.max(1));
+    let first: Vec<u8> = (0..h)
         .flat_map(|y| (0..w).map(move |x| (x, y)))
-        .map(|(x, y)| base.argb(x as i32, y as i32))
+        .flat_map(|(x, y)| base.argb(x as i32, y as i32).to_le_bytes())
         .collect();
-    let mut chain = Vec::new();
-    while (w > 1 || h > 1) && chain.len() < MOST_LEVELS {
-        let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
-        let mut level = Vec::with_capacity(nw * nh);
-        for y in 0..nh {
-            for x in 0..nw {
-                let (x0, y0) = (x * 2, y * 2);
-                let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
-                let four = [
-                    above[y0 * w + x0],
-                    above[y0 * w + x1],
-                    above[y1 * w + x0],
-                    above[y1 * w + x1],
-                ];
-                let mut out = 0u32;
-                for shift in [0, 8, 16, 24] {
-                    let sum: u32 = four.iter().map(|p| p >> shift & 0xFF).sum();
-                    out |= ((sum + 2) >> 2) << shift;
-                }
-                level.push(out);
-            }
-        }
-        chain.push(MipLevel {
-            width: nw,
-            height: nh,
-            pixels: level.iter().flat_map(|p| p.to_le_bytes()).collect(),
-        });
-        above = level;
-        (w, h) = (nw, nh);
-    }
+    let mut chain = lower_levels(&first, texture.width, texture.height);
+    chain.truncate(MOST_LEVELS);
     chain
 }
 

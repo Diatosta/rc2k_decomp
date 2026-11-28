@@ -291,8 +291,6 @@ def start(software, fresh, profile=False, game_args=()):
         renderer += f"RC2K_GPU_CUT={os.environ['RC2K_GPU_CUT']} "
     if profile:
         renderer += 'RC2K_PROFILE=1 '
-    if os.environ.get('RC2K_GL_BENCH'):  # the GL driver's costs, every n-th big part (handheld)
-        renderer += f"RC2K_GL_BENCH={int(os.environ['RC2K_GL_BENCH'])} "
     if os.environ.get('RC2K_GPU_TIME'):  # every n-th frame waited for, the GPU's own time logged (handheld)
         renderer += f"RC2K_GPU_TIME={int(os.environ['RC2K_GPU_TIME'])} "
     for name in ('RC2K_SEETHRU_AREA', 'RC2K_SEETHRU_DUMP'):  # see-through area diagnostic (render/seethru.rs)
@@ -304,7 +302,7 @@ def start(software, fresh, profile=False, game_args=()):
         renderer += f"RC2K_SHOT_CLOCKS={','.join(str(int(c)) for c in os.environ['RC2K_SHOT_CLOCKS'].split(','))} "
     if os.environ.get('RC2K_DUMP'):  # the n-th big flush's commands to rc2k_frame_dump.bin
         renderer += f"RC2K_DUMP={int(os.environ['RC2K_DUMP'])} "
-    for switch in ('RC2K_MIRROR_BESIDE', 'RC2K_MIRROR_ALWAYS', 'RC2K_DRAW_SERIAL', 'RC2K_PLAYERS_BESIDE', 'RC2K_CAR_PART', 'RC2K_CANVAS_CHECK', 'RC2K_SHADER_KINDS'):  # the mirror beside (0: after), shown, parts serial, the players' views beside, the car on a helper, the canvas rows' check, the handheld's scene programs by kind of batch (0: two for every kind)
+    for switch in ('RC2K_MIRROR_BESIDE', 'RC2K_MIRROR_ALWAYS', 'RC2K_DRAW_SERIAL', 'RC2K_PLAYERS_BESIDE', 'RC2K_CAR_PART', 'RC2K_CANVAS_CHECK'):  # the mirror beside (0: after), shown, parts serial, the players' views beside, the car on a helper, the canvas rows' check
         if os.environ.get(switch):
             renderer += f'{switch}={int(os.environ[switch] != "0")} '
     if os.environ.get('RC2K_LOAD_TIMES'):  # a stage load's step times in the log (src/race/load_times.rs)

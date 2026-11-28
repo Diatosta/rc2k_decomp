@@ -23,4 +23,5 @@ pub mod screen_fit;
 pub mod screen_modes;
 pub mod screen_wash;
 pub mod screenshot;
+pub mod texture_levels;
 pub mod uploads;

@@ -218,11 +218,11 @@ fn draw_wash(renderer: sdl::Renderer, window: (u32, u32)) {
 pub fn frame_counters() -> [u64; 5] {
     use std::sync::atomic::Ordering::Relaxed;
     [
-        crate::render::RASTER_MICROS.load(Relaxed),
+        crate::render::COUNTERS.raster_micros.load(Relaxed),
         crate::d3d::device::NOTE_MICROS.load(Relaxed),
         timing::SHOW_MICROS.load(Relaxed),
-        crate::render::FANS.load(Relaxed),
-        crate::render::PIXELS.load(Relaxed),
+        crate::render::COUNTERS.fans.load(Relaxed),
+        crate::render::COUNTERS.pixels.load(Relaxed),
     ]
 }
 

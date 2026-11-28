@@ -170,7 +170,8 @@ impl Gpu {
         gl.bind_texture(TEXTURE_2D, self.layer2d.background[next]);
         gl.tex_sub_image_2d((0, 0), (width, height), bytes);
         self.layer2d.background_now = next;
-        crate::render::BACKGROUND_UPLOAD_BYTES
+        crate::render::COUNTERS
+            .background_upload_bytes
             .fetch_add(bytes.len() as u64, std::sync::atomic::Ordering::Relaxed);
     }
 

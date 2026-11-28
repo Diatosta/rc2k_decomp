@@ -52,9 +52,6 @@ pub struct Batched {
     pub batches: Batches,
     /// The quads' vertices (`quads::vertices`), made here, off the GL's thread.
     pub quad_vertices: Vec<[u32; quads::VERTEX_WORDS]>,
-    /// Whether each of `batches.textures` is opaque, in its order (the GL bench's comparison
-    /// with one texture a draw reads them).
-    pub opaque: Vec<bool>,
 }
 
 /// A job for the GL: from the game's thread with its part as commands (`Job<Part>`), to the
@@ -80,13 +77,6 @@ pub enum Job<Draw> {
         height: i32,
     },
     ReadTarget(Sender<Vec<u8>>),
-}
-
-/// Whether the batches are told what their draws can leave out (`Batches::of_layered`'s
-/// `fast_path`): unless `RC2K_FAST_PATH=0`, read once.
-fn fast_path_wanted() -> bool {
-    static WANTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *WANTED.get_or_init(|| std::env::var("RC2K_FAST_PATH").map_or(true, |v| v != "0"))
 }
 
 /// Whether every pixel's alpha of a texture's picture (`texture_as_bgra`'s bytes) is full: a
@@ -125,13 +115,12 @@ impl Opacity {
 
 /// The game's job as the GL's: a part's textures noted as brought up, then its batches made;
 /// the textures gone noted as let go of; the rest as they are. The part's commands are of no
-/// use to the GL once batched unless `keep_commands`: they are emptied here, so that the
-/// render states they share are let go of on this thread and not on the GL's.
+/// use to the GL once batched: they are emptied here, so that the render states they share are
+/// let go of on this thread and not on the GL's.
 pub(super) fn batched(
     opacity: &mut Opacity,
     job: Job<Part>,
     same_array: fn(&TextureNote, &TextureNote) -> bool,
-    keep_commands: bool,
 ) -> Job<Batched> {
     match job {
         Job::Draw(mut part) => {
@@ -146,22 +135,14 @@ pub(super) fn batched(
                 height as u32,
                 &opaque,
                 same_array,
-                fast_path_wanted(),
+                true,
             );
-            let opaque = batches
-                .textures
-                .iter()
-                .map(|note| opacity.of(note))
-                .collect();
             let quad_vertices = quads::vertices(&part.quads.rects);
-            if !keep_commands {
-                part.commands.clear();
-            }
+            part.commands.clear();
             Job::Draw(Batched {
                 part,
                 batches,
                 quad_vertices,
-                opaque,
             })
         }
         Job::Forget(gone) => {
@@ -199,13 +180,12 @@ pub fn run(
     jobs: std::sync::mpsc::Receiver<Job<Part>>,
     gl: std::sync::mpsc::SyncSender<Job<Batched>>,
     same_array: fn(&TextureNote, &TextureNote) -> bool,
-    keep_commands: bool,
 ) {
     let mut opacity = Opacity::default();
     for job in jobs {
         let start = std::time::Instant::now();
-        let job = batched(&mut opacity, job, same_array, keep_commands);
-        super::GL_BATCHING_MICROS.fetch_add(
+        let job = batched(&mut opacity, job, same_array);
+        super::COUNTERS.gl_batching_micros.fetch_add(
             start.elapsed().as_micros() as u64,
             std::sync::atomic::Ordering::Relaxed,
         );
@@ -421,7 +401,7 @@ mod tests {
                         part.size.1 as u32,
                         &opaque,
                         same_size,
-                        fast_path_wanted(),
+                        true,
                     ));
                 }
                 _ => {}
@@ -451,7 +431,7 @@ mod tests {
             let mut opacity = Opacity::default();
             let mut n = 0;
             for job in stream(seed) {
-                let Job::Draw(b) = batched(&mut opacity, job, same_size, false) else {
+                let Job::Draw(b) = batched(&mut opacity, job, same_size) else {
                     continue;
                 };
                 assert!(b.part.commands.is_empty(), "part {n}: commands kept");
@@ -472,7 +452,7 @@ mod tests {
             let mut opacity = Opacity::default();
             let made_now: Vec<Batched> = stream(seed)
                 .into_iter()
-                .filter_map(|job| match batched(&mut opacity, job, same_size, true) {
+                .filter_map(|job| match batched(&mut opacity, job, same_size) {
                     Job::Draw(b) => Some(b),
                     _ => None,
                 })
@@ -480,7 +460,6 @@ mod tests {
             assert_eq!(made_before.len(), made_now.len());
             for (n, (before, now)) in made_before.iter().zip(&made_now).enumerate() {
                 assert_same(before, &now.batches, n);
-                assert_eq!(now.opaque.len(), now.batches.textures.len());
                 parts += 1;
                 seconds += now
                     .batches
@@ -522,14 +501,14 @@ mod tests {
             scale: 100,
             high: 0,
         };
-        let Job::Draw(b) = batched(&mut opacity, Job::Draw(part), same_size, true) else {
+        let Job::Draw(b) = batched(&mut opacity, Job::Draw(part), same_size) else {
             panic!("a part not drawn");
         };
         assert!(b.quad_vertices.is_empty() && matches!(b.part.background, Some(Background::Held)));
         let w = &b.part.written[0];
         assert_eq!((w.first, w.last, &w.bytes[..]), (3, 5, &[7; 12][..]));
         assert_eq!((b.part.size, b.part.uploads.len()), ((4, 8), 1));
-        assert!(b.batches.batches.is_empty() && b.opaque.is_empty() && opacity.of(&a));
+        assert!(b.batches.batches.is_empty() && opacity.of(&a));
         let job = Job::ShowPicture {
             frame: vec![1, 2],
             width: 1,
@@ -541,26 +520,20 @@ mod tests {
             width,
             height,
             ..
-        } = batched(&mut opacity, job, same_size, true)
+        } = batched(&mut opacity, job, same_size)
         else {
             panic!("a picture not shown");
         };
         assert_eq!((frame, width, height), (vec![1, 2], 1, 2));
         let (answer, picture) = std::sync::mpsc::channel();
-        let Job::ReadTarget(answer) =
-            batched(&mut opacity, Job::ReadTarget(answer), same_size, true)
+        let Job::ReadTarget(answer) = batched(&mut opacity, Job::ReadTarget(answer), same_size)
         else {
             panic!("a read lost");
         };
         answer.send(vec![9]).unwrap();
         assert_eq!(picture.recv().unwrap(), vec![9]);
         assert!(matches!(
-            batched(
-                &mut opacity,
-                Job::ShowTarget { menu: false },
-                same_size,
-                true
-            ),
+            batched(&mut opacity, Job::ShowTarget { menu: false }, same_size),
             Job::ShowTarget { .. }
         ));
     }
@@ -591,8 +564,7 @@ mod tests {
             scale: 100,
             high: 0,
         };
-        let Job::Draw(b) = batched(&mut Opacity::default(), Job::Draw(part), same_size, true)
-        else {
+        let Job::Draw(b) = batched(&mut Opacity::default(), Job::Draw(part), same_size) else {
             panic!("a part not drawn");
         };
         assert_eq!(b.quad_vertices, quads::vertices(&[rect, rect]));

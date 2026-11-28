@@ -48,7 +48,7 @@ pub(super) fn bring_back_now(target: &Target) {
             if let Err(why) = gpu.bring_back(Some(rows), canvas) {
                 crate::program_log::log(&format!("render: the frame did not come back: {why}"));
             }
-            READ_BACKS.fetch_add(1, Relaxed);
+            COUNTERS.read_backs.fetch_add(1, Relaxed);
             crate::platform::timing::note_span(
                 &crate::platform::timing::READ_BACK_MICROS,
                 &crate::platform::timing::READ_BACK_MAX,
@@ -76,8 +76,10 @@ pub fn stretched_frame(target: &Target, size: (u32, u32)) -> Option<Vec<u32>> {
         // SAFETY: as below.
         let canvas = unsafe { target.bytes() };
         let picture = gl.stretched(target, canvas, (size.0 as usize, size.1 as usize));
-        READ_BACKS.fetch_add(1, Relaxed);
-        READ_BACK_MICROS.fetch_add(began.elapsed().as_micros() as u64, Relaxed);
+        COUNTERS.read_backs.fetch_add(1, Relaxed);
+        COUNTERS
+            .read_back_micros
+            .fetch_add(began.elapsed().as_micros() as u64, Relaxed);
         return picture;
     }
     let gpu = running.as_mut()?.vulkan()?;
@@ -89,8 +91,10 @@ pub fn stretched_frame(target: &Target, size: (u32, u32)) -> Option<Vec<u32>> {
     let rows = canvas_rows::written_rows(target, canvas);
     let screen = (target.width as u32, target.height as u32);
     let picture = gpu.read_stretched(Some(rows), canvas, screen, size);
-    READ_BACKS.fetch_add(1, Relaxed);
-    READ_BACK_MICROS.fetch_add(began.elapsed().as_micros() as u64, Relaxed);
+    COUNTERS.read_backs.fetch_add(1, Relaxed);
+    COUNTERS
+        .read_back_micros
+        .fetch_add(began.elapsed().as_micros() as u64, Relaxed);
     match picture {
         Ok(Some(bytes)) => Some(
             bytes

@@ -46,7 +46,9 @@ impl Gpu {
         self.scratch = scratch;
         drawn?;
         for &(first, last) in &flush.runs {
-            mark_unwritten(&mut canvas[first * flush.stride..(last + 1) * flush.stride]);
+            crate::render::canvas_rows::mark_unwritten(
+                &mut canvas[first * flush.stride..(last + 1) * flush.stride],
+            );
         }
         // The batches' vectors, grown to a frame's fans, are the next flush's.
         crate::render::batches::give_back_batches(flush.batches);
@@ -156,10 +158,10 @@ impl Gpu {
                 if self.mip_levels {
                     // The smaller levels follow the full picture, largest first.
                     let whole = bytes.len();
-                    for (_, _, level) in
-                        mip_levels::lower_levels(&bytes[..whole], note.width, note.height)
+                    for level in
+                        texture_levels::lower_levels(&bytes[..whole], note.width, note.height)
                     {
-                        bytes.extend_from_slice(&level);
+                        bytes.extend_from_slice(&level.pixels);
                     }
                 }
                 uploads.push((*note, bytes));
@@ -185,7 +187,7 @@ impl Gpu {
                         height: note.height,
                         stale: false,
                         levels: if self.mip_levels {
-                            mip_levels::level_count(note.width, note.height) as u32
+                            texture_levels::level_count(note.width, note.height) as u32
                         } else {
                             1
                         },
@@ -232,13 +234,18 @@ impl Gpu {
             .iter()
             .map(|&(first, last)| (first * stride, &canvas[first * stride..(last + 1) * stride]))
             .collect();
-        crate::render::GPU_FLUSHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        crate::render::COUNTERS
+            .gpu_flushes
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if !parts.is_empty() {
-            crate::render::CANVAS_UPLOADS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            crate::render::COUNTERS
+                .canvas_uploads
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             self.device
                 .fill_transfer_parts(self.canvas_transfer, &parts)?;
             let sent: usize = parts.iter().map(|(_, bytes)| bytes.len()).sum();
-            crate::render::CANVAS_UPLOAD_BYTES
+            crate::render::COUNTERS
+                .canvas_upload_bytes
                 .fetch_add(sent as u64, std::sync::atomic::Ordering::Relaxed);
         }
         Ok(())
@@ -269,8 +276,8 @@ impl Gpu {
                 let mut at = *offset + (note.width * note.height * 4) as u32;
                 for level in 1..texture.levels as usize {
                     let (w, h) = (
-                        mip_levels::side_at(note.width, level) as u32,
-                        mip_levels::side_at(note.height, level) as u32,
+                        texture_levels::side_at(note.width, level) as u32,
+                        texture_levels::side_at(note.height, level) as u32,
                     );
                     copy.upload_texture_level(
                         self.transfer,

@@ -141,7 +141,7 @@ fn defer_with(target: &Target, source: impl FnOnce() -> Option<Pending>) -> bool
         crate::gfx::draw2d::quads::discard_pending();
     }
     if written || !holds {
-        target.with_canvas(super::gpu::mark_unwritten);
+        target.with_canvas(super::canvas_rows::mark_unwritten);
         held.take_written_rows(target.pitch);
     }
     super::GPU_HOLDS_FRAME.store(true, Relaxed);

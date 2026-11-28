@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 /// The figures, as the rows read them (`row_cells::Raw`).
 pub struct Figures {
-    /// Triangle fans drawn in the last frame (`render::FANS`; every polygon drawn is one).
+    /// Triangle fans drawn in the last frame (`render::COUNTERS.fans`; every polygon drawn is one).
     pub polygons: AtomicU32,
     /// Ground searches run in the last frame (`timing::note_ground_search`).
     pub ground_searches: AtomicU32,

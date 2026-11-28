@@ -26,6 +26,33 @@ pub struct Second {
     pub mips: bool,
 }
 
+/// How many samplers there are: a filter, a wrap and the mipmapping, each on or off.
+pub const SAMPLER_COUNT: usize = 8;
+/// The bits of a sampler's place among the `SAMPLER_COUNT` (`sampler_index`).
+pub const SAMPLER_LINEAR: usize = 1;
+pub const SAMPLER_CLAMP: usize = 2;
+pub const SAMPLER_MIPS: usize = 4;
+
+/// The place of the sampler with this filter, wrap and mipmapping among the `SAMPLER_COUNT`.
+pub const fn sampler_index(linear: bool, clamp: bool, mips: bool) -> usize {
+    linear as usize * SAMPLER_LINEAR + clamp as usize * SAMPLER_CLAMP + mips as usize * SAMPLER_MIPS
+}
+
+impl Second {
+    /// The place of the sampler this pass reads its texture with (`sampler_index`).
+    pub const fn sampler_index(&self) -> usize {
+        sampler_index(self.linear, self.clamp, self.mips)
+    }
+}
+
+impl Batch {
+    /// The place of the sampler this batch's first pass reads its texture with
+    /// (`sampler_index`).
+    pub const fn sampler_index(&self) -> usize {
+        sampler_index(self.linear, self.clamp, self.mips)
+    }
+}
+
 /// A run of triangles drawn alike.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Batch {
@@ -137,8 +164,6 @@ pub(super) fn give_back_batches(mut batches: Batches) {
     }
 }
 
-#[cfg(test)]
-mod pipeline_change_tests;
 #[cfg(test)]
 mod shader_kind_tests;
 #[cfg(test)]

@@ -133,7 +133,8 @@ impl Gpu {
             },
         )?;
         if upload == Brought::Uploaded {
-            crate::render::BACKGROUND_UPLOAD_BYTES
+            crate::render::COUNTERS
+                .background_upload_bytes
                 .fetch_add(bytes as u64, std::sync::atomic::Ordering::Relaxed);
             return Ok(Underlay::Uploaded);
         }

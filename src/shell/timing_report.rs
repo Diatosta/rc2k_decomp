@@ -27,10 +27,10 @@ pub fn report_timing(system: &System) {
     let now = Instant::now();
     let (frames, fans, micros, flushes, pixels) = (
         SHOWN.load(Ordering::SeqCst) as u64,
-        crate::render::FANS.load(Relaxed),
-        crate::render::RASTER_MICROS.load(Relaxed),
-        crate::render::FLUSHES.load(Relaxed),
-        crate::render::PIXELS.load(Relaxed),
+        crate::render::COUNTERS.fans.load(Relaxed),
+        crate::render::COUNTERS.raster_micros.load(Relaxed),
+        crate::render::COUNTERS.flushes.load(Relaxed),
+        crate::render::COUNTERS.pixels.load(Relaxed),
     );
     // The screen's places, for the pixels a frame in screens.
     let screen = (system.session.screen.copied().width.max(1)
@@ -57,19 +57,22 @@ pub fn report_timing(system: &System) {
             *last = Some((now, frames, fans, micros, flushes, pixels));
             log(&format!(
                 "platform: so far {} frames read back from the GPU ({} ms), {} textures sent up ({} KB), the canvas {} KB and the retained background {} KB; {} GPU draws ({} with no alpha test, {} program switches); the GL thread busy {} ms (batching {} ms, showing {} ms), the game waiting for it {} ms",
-                crate::render::READ_BACKS.load(Relaxed),
-                crate::render::READ_BACK_MICROS.load(Relaxed) / 1000,
-                crate::render::UPLOADS.load(Relaxed),
-                crate::render::UPLOAD_BYTES.load(Relaxed) / 1024,
-                crate::render::CANVAS_UPLOAD_BYTES.load(Relaxed) / 1024,
-                crate::render::BACKGROUND_UPLOAD_BYTES.load(Relaxed) / 1024,
-                crate::render::GPU_DRAWS.load(Relaxed),
-                crate::render::GPU_FREE_DRAWS.load(Relaxed),
-                crate::render::GPU_PROGRAM_SWITCHES.load(Relaxed),
-                crate::render::GL_BUSY_MICROS.load(Relaxed) / 1000,
-                crate::render::GL_BATCHING_MICROS.load(Relaxed) / 1000,
-                crate::render::GL_SHOW_MICROS.load(Relaxed) / 1000,
-                crate::render::GL_WAIT_MICROS.load(Relaxed) / 1000,
+                crate::render::COUNTERS.read_backs.load(Relaxed),
+                crate::render::COUNTERS.read_back_micros.load(Relaxed) / 1000,
+                crate::render::COUNTERS.uploads.load(Relaxed),
+                crate::render::COUNTERS.upload_bytes.load(Relaxed) / 1024,
+                crate::render::COUNTERS.canvas_upload_bytes.load(Relaxed) / 1024,
+                crate::render::COUNTERS
+                    .background_upload_bytes
+                    .load(Relaxed)
+                    / 1024,
+                crate::render::COUNTERS.gpu_draws.load(Relaxed),
+                crate::render::COUNTERS.gpu_free_draws.load(Relaxed),
+                crate::render::COUNTERS.gpu_program_switches.load(Relaxed),
+                crate::render::COUNTERS.gl_busy_micros.load(Relaxed) / 1000,
+                crate::render::COUNTERS.gl_batching_micros.load(Relaxed) / 1000,
+                crate::render::COUNTERS.gl_show_micros.load(Relaxed) / 1000,
+                crate::render::COUNTERS.gl_wait_micros.load(Relaxed) / 1000,
             ));
             #[cfg(handheld)]
             {
@@ -94,8 +97,8 @@ pub fn report_timing(system: &System) {
                 log(&format!(
                     "platform: so far {} solid quads, {} of {} GPU flushes sent canvas rows; {} glyph quads drawn, {} drawn on the canvas after being noted, {} left to the canvas (not in the atlas {}, no palette {}, atlas full {}), {} KB sent to the atlas, the atlas cleared {} times",
                     quads::SOLIDS.load(Relaxed),
-                    crate::render::CANVAS_UPLOADS.load(Relaxed),
-                    crate::render::GPU_FLUSHES.load(Relaxed),
+                    crate::render::COUNTERS.canvas_uploads.load(Relaxed),
+                    crate::render::COUNTERS.gpu_flushes.load(Relaxed),
                     quads::QUADS.load(Relaxed),
                     quads::DEMOTED.load(Relaxed),
                     quads::REFUSED.load(Relaxed),
@@ -145,11 +148,14 @@ pub fn report_timing(system: &System) {
                 crate::platform::handheld::write_profile();
             }
             {
-                use crate::render::{PARALLEL_MICROS, TILE_MICROS};
+                use crate::render::COUNTERS;
                 static LAST_P: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
                 static LAST_T: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
                 static LAST_S: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-                let (p, t) = (PARALLEL_MICROS.load(Relaxed), TILE_MICROS.load(Relaxed));
+                let (p, t) = (
+                    COUNTERS.parallel_micros.load(Relaxed),
+                    COUNTERS.tile_micros.load(Relaxed),
+                );
                 let (dp, dt) = (p - LAST_P.swap(p, Relaxed), t - LAST_T.swap(t, Relaxed));
                 static LAST_N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
                 let sh = SHOW_MICROS.load(Relaxed);
@@ -207,7 +213,7 @@ fn phone_line(system: &System, seconds: f64, frames: u64) {
         FLUSH_MICROS.load(Relaxed),
     ];
     let flushes = FLUSH_RUNS.load(Relaxed);
-    let read_backs = crate::render::READ_BACKS.load(Relaxed);
+    let read_backs = crate::render::COUNTERS.read_backs.load(Relaxed);
     let Ok(mut was) = WAS.lock() else {
         return;
     };

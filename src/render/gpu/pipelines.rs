@@ -3,11 +3,19 @@
 use super::*;
 use rc2k_core::d3d::pixel::{BlendFactor as StateFactor, Comparison, Culling};
 
+/// The sampler a batch's texture is read with: the batch's own, with the filter cuts applied, and
+/// the smaller levels only when it has a texture.
 pub(super) fn sampler_number(batch: &Batch, cuts: Cuts) -> usize {
-    let linear = (batch.linear || cuts.linear) && !cuts.nearest;
-    linear as usize
-        + 2 * batch.clamp as usize
-        + 4 * (batch.mips && batch.texture.is_some()) as usize
+    let mut index = batch.sampler_index();
+    if cuts.nearest {
+        index &= !SAMPLER_LINEAR;
+    } else if cuts.linear {
+        index |= SAMPLER_LINEAR;
+    }
+    if batch.texture.is_none() {
+        index &= !SAMPLER_MIPS;
+    }
+    index
 }
 
 /// The pipeline `key` asks for, with the state cuts applied: no blending, and no depth test
@@ -89,7 +97,7 @@ impl Gpu {
     /// are being made.
     pub(super) fn make_picture_texture(&self, width: u32, height: u32) -> Result<Texture, String> {
         let levels = if self.mip_levels {
-            mip_levels::level_count(width as usize, height as usize) as u32
+            texture_levels::level_count(width as usize, height as usize) as u32
         } else {
             1
         };

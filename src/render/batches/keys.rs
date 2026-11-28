@@ -15,55 +15,6 @@ pub struct PipelineKey {
     pub colour: bool,
 }
 
-/// Which of a pipeline's states a key sets differently from the key before it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct PipelineChange {
-    pub cull: bool,
-    pub depth_function: bool,
-    pub depth_write: bool,
-    pub blend: bool,
-    pub colour: bool,
-}
-
-impl PipelineKey {
-    /// The face a GL culling mode drops (`GL_FRONT` 0x0404 or `GL_BACK` 0x0405), `None` when
-    /// culling is off.
-    pub fn cull_face(&self) -> Option<u32> {
-        match self.cull {
-            Culling::CounterClockwise => Some(0x0405),
-            Culling::Clockwise => Some(0x0404),
-            Culling::Off => None,
-        }
-    }
-
-    /// The GL depth comparison (`GL_NEVER` .. `GL_ALWAYS`) of the key's.
-    pub fn depth_func(&self) -> u32 {
-        const GL_NEVER: u32 = 0x0200;
-        GL_NEVER + u32::from(self.depth_function.code() - Comparison::Never.code())
-    }
-
-    /// The states that must be set after `was` (all of them when nothing was set yet). A
-    /// state whose GL value is the same stays out, even when the key's number differs.
-    pub fn changes_from(&self, was: Option<&PipelineKey>) -> PipelineChange {
-        match was {
-            None => PipelineChange {
-                cull: true,
-                depth_function: true,
-                depth_write: true,
-                blend: true,
-                colour: true,
-            },
-            Some(was) => PipelineChange {
-                cull: self.cull_face() != was.cull_face(),
-                depth_function: self.depth_func() != was.depth_func(),
-                depth_write: self.depth_write != was.depth_write,
-                blend: self.blend != was.blend,
-                colour: self.colour != was.colour,
-            },
-        }
-    }
-}
-
 /// The pixel shader's values (`scene.frag`'s `Pixel`).
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -76,8 +27,9 @@ pub struct PixelValues {
 }
 
 impl PixelValues {
-    /// The mixing as both pixel shaders' uniforms hold it: one of the `MIXING_*` codes, whichever
+    /// The mixing as the pixel shader's uniform block holds it: one of the `MIXING_*` codes, whichever
     /// state numbers stand for it.
+    #[cfg(not(handheld))]
     pub fn shader_mixing(&self) -> i32 {
         i32::from(Mixing::of(self.mixing as u32).code())
     }
@@ -222,7 +174,7 @@ impl ShaderKind {
     pub fn defines(&self) -> String {
         let mut lines = pixel_constants();
         lines += &format!(
-            "#define MADE_FOR_KIND\n#define ALPHA_FUNCTION {}\n#define MIXING {}\n#define FLAGS {}\n",
+            "#define ALPHA_FUNCTION {}\n#define MIXING {}\n#define FLAGS {}\n",
             self.first.alpha_code(),
             self.first.mixing.code(),
             self.first.flags() | if self.second.is_some() { SECOND } else { 0 },
@@ -245,17 +197,6 @@ impl ShaderKind {
                 second.mixing.code(),
                 second.flags(),
             );
-        }
-        lines
-    }
-
-    /// The `#define` lines of the shaders made for every kind: each pass's numbers read for
-    /// every pixel, every value of the vertex passed on. `discard_free`: with no alpha test.
-    pub fn defines_for_any(discard_free: bool) -> String {
-        let mut lines = pixel_constants();
-        lines += "#define FIRST_TEXTURE\n#define FIRST_FOG\n#define SECOND\n#define SECOND_TEXTURE\n#define SECOND_FOG\n";
-        if discard_free {
-            lines += "#define NO_DISCARD\n";
         }
         lines
     }

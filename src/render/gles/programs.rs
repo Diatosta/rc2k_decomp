@@ -39,7 +39,7 @@ impl Gpu {
     pub(super) fn scene_program(
         &self,
         cuts: Cuts,
-        kind: ProgramKind,
+        kind: ShaderKind,
     ) -> Result<SceneProgram, String> {
         let defines = kind.defines();
         let text = |source: &CStr| {
@@ -48,13 +48,9 @@ impl Gpu {
                 .map_err(|_| "the scene's shader holds a NUL".to_string())
         };
         let program = self.program(&text(SCENE_VS)?, &text(SCENE_FS)?)?;
-        // A value the kind's program does not read has no place (-1), and setting it does nothing.
         let values = |suffix: &str| ValueLocations {
             fog_colour: self.uniform(program, &format!("fog_colour{suffix}")),
             alpha_reference: self.uniform(program, &format!("alpha_reference{suffix}")),
-            alpha_function: self.uniform(program, &format!("alpha_function{suffix}")),
-            mixing: self.uniform(program, &format!("mixing{suffix}")),
-            flags: self.uniform(program, &format!("flags{suffix}")),
         };
         let locations = Locations {
             size: self.uniform(program, "size"),
@@ -77,56 +73,33 @@ impl Gpu {
         })
     }
 
-    /// Which of `programs` draws `kind` under the shader cuts of `cuts`: made on first use. One
-    /// that does not build is logged once and another drawn with from then on: the program for
-    /// every kind (with the alpha test, if the one without is what failed), then the first.
-    /// Making one leaves it the program in use.
-    pub(super) fn program_number(&mut self, cuts: Cuts, kind: ProgramKind) -> usize {
+    /// Which of `programs` draws `kind` under the shader cuts of `cuts`: made on first use (a
+    /// program that does not build is an error). Making one leaves it the program in use.
+    pub(super) fn program_number(&mut self, cuts: Cuts, kind: ShaderKind) -> Result<usize, String> {
         let shader_cuts = cuts.shader_part();
         let key = (shader_cuts.bits(), kind);
         if let Some(&number) = self.program_numbers.get(&key) {
-            return number;
+            return Ok(number);
         }
         let started = std::time::Instant::now();
-        let number = match self.scene_program(shader_cuts, kind) {
-            Ok(program) => {
-                self.programs.push(program);
-                // A kind missing from `KINDS_AT_START` holds a frame up once: the log names it,
-                // so that it can be added there.
-                if self.set_up_done && cuts == Cuts::default() {
-                    log(&format!(
-                        "render: a scene program made while drawing, in {:.1} ms, for {kind:?}",
-                        started.elapsed().as_secs_f64() * 1000.0
-                    ));
-                }
-                self.programs.len() - 1
-            }
-            Err(why) => {
-                log(&format!(
-                    "render: the scene's shader for {kind:?} with cuts {} failed: {why}",
-                    cuts.names()
-                ));
-                match kind {
-                    ProgramKind::Made(_) => self.program_number(
-                        cuts,
-                        ProgramKind::Any {
-                            discard_free: kind.discard_free(),
-                        },
-                    ),
-                    ProgramKind::Any { discard_free: true } => self.program_number(
-                        cuts,
-                        ProgramKind::Any {
-                            discard_free: false,
-                        },
-                    ),
-                    ProgramKind::Any {
-                        discard_free: false,
-                    } => 0,
-                }
-            }
-        };
+        let program = self.scene_program(shader_cuts, kind).map_err(|why| {
+            format!(
+                "the scene's shader for {kind:?} with cuts {} failed: {why}",
+                cuts.names()
+            )
+        })?;
+        self.programs.push(program);
+        // A kind missing from `KINDS_AT_START` holds a frame up once: the log names it, so that
+        // it can be added there.
+        if self.set_up_done && cuts == Cuts::default() {
+            log(&format!(
+                "render: a scene program made while drawing, in {:.1} ms, for {kind:?}",
+                started.elapsed().as_secs_f64() * 1000.0
+            ));
+        }
+        let number = self.programs.len() - 1;
         self.program_numbers.insert(key, number);
-        number
+        Ok(number)
     }
 
     /// Takes the live cuts for the flush about to be drawn: the samplers' filters (the scene's

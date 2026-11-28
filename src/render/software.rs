@@ -129,7 +129,9 @@ fn note_size_mismatch(target: (usize, usize), screen: (usize, usize)) {
 fn draw(into: &Target, noted: &mut CommandList, screen: (usize, usize)) {
     use crate::render::rasteriser::{Frame, States, Texture};
     use rayon::prelude::*;
-    FLUSHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    COUNTERS
+        .flushes
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let started = std::time::Instant::now();
     let fans = noted
         .commands
@@ -243,8 +245,10 @@ fn draw(into: &Target, noted: &mut CommandList, screen: (usize, usize)) {
                     Command::Clear(rect) => tile.clear_depth(*rect),
                 }
             }
-            PIXELS.fetch_add(written, std::sync::atomic::Ordering::Relaxed);
-            TILE_MICROS.fetch_add(
+            COUNTERS
+                .pixels
+                .fetch_add(written, std::sync::atomic::Ordering::Relaxed);
+            COUNTERS.tile_micros.fetch_add(
                 tile_started.elapsed().as_micros() as u64,
                 std::sync::atomic::Ordering::Relaxed,
             );
@@ -255,7 +259,7 @@ fn draw(into: &Target, noted: &mut CommandList, screen: (usize, usize)) {
         } else {
             tiles.par_iter_mut().for_each(draw_tile);
         }
-        PARALLEL_MICROS.fetch_add(
+        COUNTERS.parallel_micros.fetch_add(
             parallel_started.elapsed().as_micros() as u64,
             std::sync::atomic::Ordering::Relaxed,
         );
@@ -265,6 +269,8 @@ fn draw(into: &Target, noted: &mut CommandList, screen: (usize, usize)) {
         s.enlarge_to(unsafe { into.bytes() }, into.pitch);
     }
     use std::sync::atomic::Ordering::Relaxed;
-    FANS.fetch_add(fans, Relaxed);
-    RASTER_MICROS.fetch_add(started.elapsed().as_micros() as u64, Relaxed);
+    COUNTERS.fans.fetch_add(fans, Relaxed);
+    COUNTERS
+        .raster_micros
+        .fetch_add(started.elapsed().as_micros() as u64, Relaxed);
 }

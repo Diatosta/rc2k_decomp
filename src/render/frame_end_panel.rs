@@ -21,7 +21,7 @@ pub(super) fn bring_back_now(target: &Target) {
         let canvas = unsafe { target.bytes() };
         let began = std::time::Instant::now();
         gpu.bring_back(target, canvas);
-        READ_BACKS.fetch_add(1, Relaxed);
+        COUNTERS.read_backs.fetch_add(1, Relaxed);
         crate::platform::timing::note_span(
             &crate::platform::timing::READ_BACK_MICROS,
             &crate::platform::timing::READ_BACK_MAX,

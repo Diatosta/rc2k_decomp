@@ -11,7 +11,7 @@
 //! Three more lines say how much of every fan's area (solid and see-through) the handheld's
 //! fast path (`batches::fan_fast_path`) takes: drawn with no alpha test, with the blend off,
 //! or either. On the PC they are what the handheld would take; the handheld's own run
-//! counts the draws too (`GPU_FREE_DRAWS` in the platform log).
+//! counts the draws too (`gpu_free_draws` in the platform log).
 //!
 //! `RC2K_SEETHRU_DUMP=<folder>` also saves the 8 biggest see-through textures of the first
 //! report as PNG files (colour, and the alpha channel as grey) the first time a frame reads

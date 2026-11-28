@@ -8,7 +8,7 @@ use super::*;
 struct BatchState {
     last_pipeline: Option<PipelineKey>,
     /// The program in use and what it is for.
-    in_use: Option<(ProgramKind, usize)>,
+    in_use: Option<(ShaderKind, usize)>,
     last_second: Option<crate::render::batches::Second>,
     free_draws: u64,
     switches: u64,
@@ -60,7 +60,6 @@ impl Gpu {
             part,
             batches,
             quad_vertices,
-            opaque,
         } = batched;
         let size = part.size;
         self.take_cuts();
@@ -79,9 +78,6 @@ impl Gpu {
             size,
         );
         self.draw_scene(&batches, size, part.scale, part.high);
-        if bench::due(batches.batches.len()) {
-            self.bench(&part.commands, &batches, &opaque, size.1);
-        }
         crate::render::give_back(part.commands);
         crate::render::batches::give_back_batches(batches);
     }
@@ -112,13 +108,17 @@ impl Gpu {
             started,
             uploads.iter().map(|(_, b)| b.len()).sum(),
         );
-        crate::render::GPU_DRAWS.fetch_add(
+        crate::render::COUNTERS.gpu_draws.fetch_add(
             batches.batches.len() as u64,
             std::sync::atomic::Ordering::Relaxed,
         );
-        crate::render::GPU_FLUSHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        crate::render::COUNTERS
+            .gpu_flushes
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if !written.is_empty() {
-            crate::render::CANVAS_UPLOADS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            crate::render::COUNTERS
+                .canvas_uploads
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
         let started = std::time::Instant::now();
         if !written.is_empty() {
@@ -126,7 +126,8 @@ impl Gpu {
         }
         for w in written {
             self.upload_canvas_rows(&w.bytes, width, w.first, w.last);
-            crate::render::CANVAS_UPLOAD_BYTES
+            crate::render::COUNTERS
+                .canvas_upload_bytes
                 .fetch_add(w.bytes.len() as u64, std::sync::atomic::Ordering::Relaxed);
         }
         note_if_slow(
@@ -265,9 +266,11 @@ impl Gpu {
         for unit in 0..4 {
             gl.bind_sampler(unit, 0);
         }
-        crate::render::GPU_FREE_DRAWS
+        crate::render::COUNTERS
+            .gpu_free_draws
             .fetch_add(state.free_draws, std::sync::atomic::Ordering::Relaxed);
-        crate::render::GPU_PROGRAM_SWITCHES
+        crate::render::COUNTERS
+            .gpu_program_switches
             .fetch_add(state.switches, std::sync::atomic::Ordering::Relaxed);
     }
 
@@ -296,12 +299,12 @@ impl Gpu {
         (width, height): (i32, i32),
         percent: u32,
     ) {
-        let for_any = !kinds_wanted();
         if state.last_pipeline != Some(batch.pipeline) {
             self.set_pipeline(&batch.pipeline, state.last_pipeline.as_ref());
             state.last_pipeline = Some(batch.pipeline);
         }
-        let number = self.select_program(batch, state, for_any);
+        let kind = ShaderKind::of(batch);
+        let number = self.select_program(kind, state);
         let gl = &self.gl;
         let program = &mut self.programs[number];
         if program.size != Some((width, height)) {
@@ -309,7 +312,7 @@ impl Gpu {
             program.size = Some((width, height));
         }
         if batch.scissor.is_none() {
-            state.free_draws += u64::from(ProgramKind::of(batch, for_any).discard_free());
+            state.free_draws += u64::from(kind.first.alpha_test.is_none());
         }
         set_values(
             gl,
@@ -350,19 +353,19 @@ impl Gpu {
         gl.draw_arrays(TRIANGLES, batch.first_vertex as i32, batch.vertices as i32);
     }
 
-    /// The program for the batch's kind, in use after this (the one already in use when it is
-    /// the same kind); its number.
-    fn select_program(&mut self, batch: &Batch, state: &mut BatchState, for_any: bool) -> usize {
-        let kind = match state.in_use {
-            // A depth clear draws nothing a program for every kind decides once its values
-            // are set: it keeps the one in use.
-            Some((kind, _)) if for_any && batch.scissor.is_some() => kind,
-            _ => ProgramKind::of(batch, for_any),
-        };
+    /// The program for `kind`, in use after this (the one already in use when it is the same
+    /// kind); its number.
+    fn select_program(&mut self, kind: ShaderKind, state: &mut BatchState) -> usize {
         match state.in_use {
             Some((was, number)) if was == kind => number,
             _ => {
-                let number = self.program_number(self.cuts, kind);
+                let number = match self.program_number(self.cuts, kind) {
+                    Ok(number) => number,
+                    Err(why) => crate::fatal::raise::end(
+                        "render::gles",
+                        crate::errors::BadInput(Box::leak(why.into_boxed_str())),
+                    ),
+                };
                 self.gl.use_program(self.programs[number].name);
                 state.switches += u64::from(state.in_use.is_some());
                 state.in_use = Some((kind, number));
@@ -371,7 +374,6 @@ impl Gpu {
         }
     }
 
-    /// The batch's textures and samplers bound, where they differ from the batch before.
     fn bind_batch_textures(&mut self, batch: &Batch, batches: &Batches, state: &mut BatchState) {
         let size = |n: Option<u32>| {
             n.map(|n| {
@@ -388,8 +390,7 @@ impl Gpu {
                 self.bind_arrays(2, size);
                 gl.active_texture(TEXTURE0);
             }
-            let sampler = self.samplers
-                [second.linear as usize + 2 * second.clamp as usize + 4 * second.mips as usize];
+            let sampler = self.samplers[second.sampler_index()];
             gl.bind_sampler(2, sampler);
             gl.bind_sampler(3, sampler);
             state.last_second = Some(*second);
@@ -402,8 +403,7 @@ impl Gpu {
             gl.active_texture(TEXTURE0);
             state.last_arrays = Some(size);
         }
-        let sampler = self.samplers
-            [batch.linear as usize + 2 * batch.clamp as usize + 4 * batch.mips as usize];
+        let sampler = self.samplers[batch.sampler_index()];
         if state.last_sampler != Some(sampler) {
             gl.bind_sampler(0, sampler);
             gl.bind_sampler(1, sampler);
