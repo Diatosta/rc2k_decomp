@@ -502,8 +502,8 @@ fn copy_in(race: &Race, gfx: &Gfx, fx: &mut impl Effects) -> Result<(), Refused>
         *balance = 0x100u32.wrapping_sub(*balance);
     }
     for car in 0..seats(race) {
-        let colours = shared.state.controls[car].gearing();
-        shared.vars_mut().car_colours[car] = colours;
+        let gearing = shared.state.controls[car].gearing();
+        shared.vars_mut().car_gearings[car] = gearing;
     }
     for (k, s) in players(race) {
         race.car_blocks_mut().cars[k].start_slot_value = s.race_number;

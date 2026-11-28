@@ -293,8 +293,14 @@ pub(crate) const FLAG_FIELDS: [(&str, usize); 21] = [
 
 /// The fields the record holds as states, each with how many words the game writes there (the
 /// words 0 up to this many less one): who drives (0 .. 3), the last gear change (0 and 1 here:
-/// -1 is a word of 0xFF bytes, which a byte-wise fill cannot give).
-pub(crate) const STATE_FIELDS: [(&str, u8); 2] = [("driver_kind", 3), ("gear_changed", 2)];
+/// -1 is a word of 0xFF bytes, which a byte-wise fill cannot give), the gearbox (0 .. 3)
+/// and the parts left (0 and 1 here, as the gear change).
+pub(crate) const STATE_FIELDS: [(&str, u8); 4] = [
+    ("parts_state", 2),
+    ("driver_kind", 3),
+    ("gear_changed", 2),
+    ("gearbox_kind", 3),
+];
 
 /// The byte `byte` at the 1999 offset `offset` as the record can hold it: a flag word's first
 /// byte is 0 or 1, a state word's one of its words and the other three bytes 0 (what the game

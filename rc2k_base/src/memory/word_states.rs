@@ -9,7 +9,8 @@
 use crate::memory::cells::ZeroCells;
 use crate::memory::plain_record::WordValue;
 use crate::memory::plain_run::PlainRun;
-use rc2k_core::physics::gearbox::GearChange;
+use rc2k_core::physics::gearbox::{GearChange, GearboxKind};
+use rc2k_core::physics::parts::PartsLeft;
 use rc2k_core::race::cars::DriverKind;
 
 /// Lines `$t` up with the record traits, from the pair of functions that turn it into its word
@@ -60,6 +61,20 @@ word_state!(
     DriverKind::from_word
 );
 
+word_state!(
+    GearboxKind,
+    GearboxKind::Manual,
+    GearboxKind::word,
+    GearboxKind::from_word
+);
+
+word_state!(
+    PartsLeft,
+    PartsLeft::All,
+    PartsLeft::word,
+    PartsLeft::from_word
+);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -79,6 +94,22 @@ mod tests {
             assert_eq!(DriverKind::from_word(driver.to_word()), driver);
         }
         assert_eq!(<DriverKind as WordValue>::from_word(0), ZeroCells::ZERO);
+        for gearbox in [
+            GearboxKind::Manual,
+            GearboxKind::SemiAutomatic,
+            GearboxKind::Automatic,
+        ] {
+            assert_eq!(GearboxKind::from_word(gearbox.to_word()), gearbox);
+        }
+        for parts in [
+            PartsLeft::All,
+            PartsLeft::FirstSetShort,
+            PartsLeft::SecondSetShort,
+        ] {
+            assert_eq!(PartsLeft::from_word(parts.to_word()), parts);
+        }
+        assert_eq!(<PartsLeft as WordValue>::from_word(0), ZeroCells::ZERO);
+        assert_eq!(<GearboxKind as WordValue>::from_word(0), ZeroCells::ZERO);
         let mut run = DriverKind::Empty;
         run.set_bits(0, 2);
         assert_eq!(

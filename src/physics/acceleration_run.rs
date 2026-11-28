@@ -23,6 +23,7 @@ use crate::physics::tables_store::PhysicsTables;
 use crate::race::numbers_store::Numbers;
 use crate::race::owner_course::Course;
 use crate::race::owner_shared::RaceShared;
+use rc2k_core::physics::gearbox::GearboxKind;
 
 pub const STEPS: u32 = 0x1388;
 
@@ -68,7 +69,7 @@ fn steps(course: &Course, shared: &RaceShared, figures: &mut GearFigures) -> Res
     shared.car_mut().drive_speed_b = 0.0;
     shared.car_mut().engine_speed = 0.0;
     shared.car_mut().gear = 1;
-    shared.car_mut().gearbox_kind = 1;
+    shared.car_mut().gearbox_kind = GearboxKind::SemiAutomatic;
     for n in 0..STEPS {
         step(course, shared, figures)?;
         if figures.test_marks[0] == 0 && !c0(shared.car().drive_speed_a, figures.test_limits[0]) {

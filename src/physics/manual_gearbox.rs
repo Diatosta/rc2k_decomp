@@ -37,6 +37,7 @@ use crate::race::numbers_store::Numbers;
 use rc2k_core::physics::gear_shifts::{self as shifts, Shift};
 use rc2k_core::physics::gearbox::GearChange;
 use rc2k_core::physics::gearbox::GearInputs;
+use rc2k_core::physics::gearbox::GearboxKind;
 use rc2k_core::race::cars::DriverKind;
 
 /// Up.
@@ -176,7 +177,7 @@ pub(super) fn manual_gearbox(
         if car.gear_change_blocked {
             return Ok(());
         }
-        if car.gearbox_kind != 0 {
+        if car.gearbox_kind != GearboxKind::Manual {
             break 'first start_line(car, tables, inputs, gear_figures)?;
         }
         shifts::manual_keys(inputs.gear_up != 0, || inputs.gear_down != 0)

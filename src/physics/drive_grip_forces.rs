@@ -38,6 +38,7 @@ use crate::physics::flow::{
 };
 use crate::physics::tables_store::PhysicsTables;
 use crate::race::numbers_store::Numbers;
+use rc2k_core::physics::parts::PartsLeft;
 
 /// The wall-hit timer's span the lever share is measured against.
 const WALL_HIT_SPAN: i32 = 50;
@@ -101,7 +102,7 @@ pub fn drive_grip_forces(
             }
         }
     }
-    if car.parts_state == 1 {
+    if car.parts_state == PartsLeft::FirstSetShort {
         let k = if kind == 1 {
             GRIP_REAR_DRIVE[0]
         } else {
@@ -144,7 +145,7 @@ pub fn drive_grip_forces(
     ) {
         car.grip_forces[1] = x87::mul(car.grip_forces[1], SIDE_GRIP_SHARE);
     }
-    if car.parts_state == u32::MAX {
+    if car.parts_state == PartsLeft::SecondSetShort {
         let k = if kind == 1 {
             GRIP_FRONT_DRIVE[0]
         } else {

@@ -393,9 +393,9 @@ pub fn front_end_to_race() -> Vec<Step<StepOperand>> {
     b.push(LoadImm(0x100));
     b.push(SubEax(CarCell(0, |c| (&mut c.brake_balance).into())));
     b.push(Store(CarCell(0, |c| (&mut c.brake_balance).into())));
-    for (car, colour) in CAR_COLOURS.into_iter().enumerate() {
+    for (car, gearing) in CAR_GEARINGS.into_iter().enumerate() {
         b.push(Load(Cell(&shared.state.controls[car].gearing)));
-        b.push(Store(colour));
+        b.push(Store(gearing));
     }
     for car in 0..2 {
         b.push(Copy(
@@ -596,7 +596,7 @@ pub fn race_to_front_end() -> Vec<Step<StepOperand>> {
     b.0
 }
 
-/// The race variable of each of the two cars' colours, and of each player's options.
-const CAR_COLOURS: [StepOperand; 2] = [var!(@vars car_colours[0]), var!(@vars car_colours[1])];
+/// The race variable of each of the two cars' gearbox choice, and of each player's options.
+const CAR_GEARINGS: [StepOperand; 2] = [var!(@vars car_gearings[0]), var!(@vars car_gearings[1])];
 const PLAYER_OPTIONS: [StepOperand; 2] =
     [var!(@view player_options[0]), var!(@view player_options[1])];

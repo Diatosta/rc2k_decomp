@@ -2,7 +2,7 @@
 //! own each is a field of one group of `effects::owner::Effects`.
 
 use crate::effects::blocks_store::{CornerSlopes, MarkCorners, MarkLinks, PlacesBlock};
-use crate::effects::clip_store::{ClipScreen, GlowState};
+use crate::effects::clip_store::ClipScreen;
 use crate::effects::emitters_store::EmitterVars;
 use crate::effects::frame_state_store::{DrawFrame, DrawWork, FlareParts, FlareScales, ViewVars};
 use crate::effects::kind_store::{KindExtra2, KindExtras1, QuadWork};
@@ -14,10 +14,9 @@ use crate::effects::tuning_store::{MarksFloats, MarksFrame, MarksKindFloats};
 use crate::effects::view_vectors_store::{KeptView, ViewSources};
 use crate::effects::work_store::MarksWork;
 
-/// The clip screen, the glow and the corner blend's work.
+/// The clip screen and the corner blend's work.
 pub struct Clipping {
     pub clip: core::cell::RefCell<ClipScreen>,
-    pub glow: core::cell::RefCell<GlowState>,
     /// Set while a part of a split screen of three or four players draws its effects: the quads
     /// are cut to the part's rectangle on all four sides.
     pub cut_to_part: std::sync::atomic::AtomicBool,
@@ -27,7 +26,6 @@ impl Clipping {
     pub const fn new() -> Self {
         Clipping {
             clip: core::cell::RefCell::new(ClipScreen::new()),
-            glow: core::cell::RefCell::new(GlowState::new()),
             cut_to_part: std::sync::atomic::AtomicBool::new(false),
         }
     }

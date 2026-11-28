@@ -31,10 +31,9 @@ pub fn swap_mask(
     let Some(second) = masks::swapped(switch, masks.blocks.borrow().seen) else {
         return Ok(());
     };
-    let kept = (masks.blocks.borrow().seen, masks.blocks.borrow().chosen);
+    let kept = masks.blocks.borrow().seen;
     masks.blocks.borrow_mut().seen = Some(switch);
     let chosen = if second { Mask::Bordered } else { Mask::Plain };
-    masks.blocks.borrow_mut().chosen = Some(chosen);
     lock(gfx, scene.textures.first_textures()[202], true)?;
     // The width is the locked texture's, not the screen's: checked here (before the lock it
     // refused every frame). A row wider than the mask's would read past its block: unlocked,
@@ -42,8 +41,7 @@ pub fn swap_mask(
     let width: u32 = gfx.drawing.draw_surface.width.get();
     if let Err(e) = masks::check_width(width) {
         lock(gfx, scene.textures.first_textures()[202], false)?;
-        masks.blocks.borrow_mut().seen = kept.0;
-        masks.blocks.borrow_mut().chosen = kept.1;
+        masks.blocks.borrow_mut().seen = kept;
         return Err(e.into());
     }
     let pixels = chosen.pixels(masks).with(|p| {
@@ -53,8 +51,7 @@ pub fn swap_mask(
     })?;
     let Some(pixels) = pixels else {
         lock(gfx, scene.textures.first_textures()[202], false)?;
-        masks.blocks.borrow_mut().seen = kept.0;
-        masks.blocks.borrow_mut().chosen = kept.1;
+        masks.blocks.borrow_mut().seen = kept;
         return Err(BadInput("a mask pixel past its block").into());
     };
     for (row, col, pixel) in pixels {

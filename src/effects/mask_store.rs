@@ -54,8 +54,6 @@ impl GroundNames {
 pub struct MaskBlocks {
     /// The last mask switch seen by `swap_mask` (none once the masks are loaded)
     pub seen: Option<u32>,
-    /// The block `swap_mask` last drew from (none yet)
-    pub chosen: Option<Mask>,
     /// The list the first mask block is taken on
     pub list_a: crate::memory::MemoryList,
     /// The first mask block (0x20000 bytes; unused: the pixels are `Masks::mask`)
@@ -73,7 +71,6 @@ impl MaskBlocks {
     pub const fn new() -> Self {
         MaskBlocks {
             seen: None,
-            chosen: None,
             list_a: crate::memory::MemoryList {
                 head: 0,
                 total: 0,
@@ -175,7 +172,7 @@ type MaskPixels = Vec<u32>;
 /// The dwords of a mask block.
 pub(super) const MASK_PIXELS: usize = 0x8000;
 
-/// Which mask `swap_mask` draws from (`MaskBlocks.chosen`).
+/// Which mask `swap_mask` draws from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mask {
     Plain = 1,

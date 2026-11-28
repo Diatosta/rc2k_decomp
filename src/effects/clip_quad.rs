@@ -155,7 +155,6 @@ fn cut_to_rectangle(polygon: Vec<Corner>, rect: [f32; 4]) -> Vec<Corner> {
 fn clip_to_part(
     buffer: &crate::d3d::vertices_store::PolygonVertices,
     scene: &crate::scene::owner::Scene,
-    effects: &crate::effects::owner::Effects,
 ) -> bool {
     let window = &scene.scratch.front_end_polygon().window;
     let (x, y) = (
@@ -182,7 +181,6 @@ fn clip_to_part(
         .scalars
         .borrow_mut()
         .polygon_vertex_count = cut.len() as u32;
-    effects.clipping.glow.borrow_mut().clip_count = cut.len() as u32;
     false
 }
 
@@ -204,7 +202,7 @@ pub fn clip_quad(
             .cut_to_part
             .load(std::sync::atomic::Ordering::Relaxed)
         {
-            return Ok(clip_to_part(buffer, scene, effects));
+            return Ok(clip_to_part(buffer, scene));
         }
         if !(1..=4).contains(&mode) {
             return Ok(false);
@@ -288,7 +286,6 @@ pub fn clip_quad(
             .scalars
             .borrow_mut()
             .polygon_vertex_count = count;
-        effects.clipping.glow.borrow_mut().clip_count = count;
     }
     Ok(false)
 }

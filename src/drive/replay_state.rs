@@ -8,6 +8,8 @@ use crate::physics::car_store::Car;
 use crate::race::work_store::{RaceSlot, RaceWork};
 use rc2k_core::drive::replay_frames::{CAR_DWORDS, ReplayFrame, SLOT_DWORDS, START_DWORDS};
 use rc2k_core::physics::gearbox::GearChange;
+use rc2k_core::physics::gearbox::GearboxKind;
+use rc2k_core::physics::parts::PartsLeft;
 use rc2k_core::race::cars::DriverKind;
 use rc2k_core::race::replay_v2::{CarState, HEAD_CARS, STATE_AT, TAIL_CARS};
 
@@ -90,6 +92,28 @@ impl LeView for DriverKind {
     }
     fn store(&mut self, bytes: &[u8]) {
         *self = DriverKind::from_word(u32::from_le_bytes(bytes.try_into().expect("a word")));
+    }
+}
+
+/// The gearbox, as the file's word: 0, 1 or 2.
+impl LeView for GearboxKind {
+    const BYTES: usize = 4;
+    fn load(&self, out: &mut [u8]) {
+        out.copy_from_slice(&self.word().to_le_bytes());
+    }
+    fn store(&mut self, bytes: &[u8]) {
+        *self = GearboxKind::from_word(u32::from_le_bytes(bytes.try_into().expect("a word")));
+    }
+}
+
+/// Which parts are gone, as the file's word: 0, 1 or -1.
+impl LeView for PartsLeft {
+    const BYTES: usize = 4;
+    fn load(&self, out: &mut [u8]) {
+        out.copy_from_slice(&self.word().to_le_bytes());
+    }
+    fn store(&mut self, bytes: &[u8]) {
+        *self = PartsLeft::from_word(u32::from_le_bytes(bytes.try_into().expect("a word")));
     }
 }
 

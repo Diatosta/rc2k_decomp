@@ -153,7 +153,6 @@ fn emit_particle_1(
         let car = object;
         let m = &car.whole(&*effects.car_parts()?)?;
         let side = (next_c5_plain(&mut set.side_random) & 0x3FFF) as i32 - 0x2000;
-        effects.setup.frame.emit_side.set(side as u32);
         let place: [[u8; 10]; 3] = crate::effects::try_from_fn(|k| {
             Ok(x87::plus_int_times_80(
                 wheel.place[k],

@@ -1,5 +1,5 @@
-//! `parts_state` = 1; with bits 5, 6, 1, 2 of `parts_present` all set, -1; with bits 7, 8, 3, 4
-//! also set, 0 (a reading: which parts are left); then, with `tyre_change_state` 0,
+//! `parts_state` the parts left (`rc2k_core::physics::parts::PartsLeft`: the first set of parts
+//! short, the second short, or all there); then, with `tyre_change_state` 0,
 //! `physics::drop_hit_parts` and `physics::sound_hit_parts`.
 //!
 //! Refuses what the calls refuse; what was written is put back.
@@ -10,7 +10,7 @@ use crate::physics::sound_hit_parts::sound_hit_parts;
 use crate::race::numbers_store::Numbers;
 use crate::race::owner_shared::RaceShared;
 use crate::scene::matrix::Matrix;
-use rc2k_core::physics::parts::parts_left;
+use rc2k_core::physics::parts::{PartsLeft, parts_left};
 
 // Core: `rc2k_core::physics::parts::parts_left`.
 pub(super) fn hit_part_checks(
@@ -23,7 +23,7 @@ pub(super) fn hit_part_checks(
 ) -> Result<(), Refused> {
     let left = parts_left(shared.car().parts_present);
     shared.car_mut().parts_state = left;
-    if left != 0 || shared.car().tyre_change_state != 0 {
+    if left != PartsLeft::All || shared.car().tyre_change_state != 0 {
         return Ok(());
     }
     drop_hit_parts(

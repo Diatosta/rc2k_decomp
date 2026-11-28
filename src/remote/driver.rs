@@ -387,7 +387,7 @@ fn state(o: &Owners<'static>, course: &Course) -> String {
         LAST_PEAK.swap(0, std::sync::atomic::Ordering::Relaxed),
         CAR.car_heading as i32,
         CAR.gear,
-        CAR.gearbox_kind,
+        CAR.gearbox_kind.word(),
         CAR.driver_kind.word(),
         race.shared.run().gear_inputs.steer as i32,
         race.shared.run().gear_inputs.first,

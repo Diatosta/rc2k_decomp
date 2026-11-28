@@ -20,6 +20,7 @@ use rc2k_core::drive::pace_cars::{
     ahead_of_lead, ease_jump, ease_step, first_starts, gap_start, gaps, passed, push_apart,
     wanted_gap,
 };
+use rc2k_core::drive::places::NO_GAP;
 
 /// The block of the car in start slot `slot`, or the refusal for none.
 fn car(shared: &RaceShared, slot: u32) -> Result<std::cell::Ref<'_, Car>, BadInput> {
@@ -197,7 +198,7 @@ pub fn start_cars_behind(race: &Race) -> Result<(), Refused> {
         set_lead(race, |l| l.mode2_behind = l.mode2_behind.wrapping_add(1));
     }
     if lead(race).finish_flag == 0 {
-        set_lead(race, |l| l.pace_gaps = [u32::MAX; 2]);
+        set_lead(race, |l| l.pace_gaps = [NO_GAP; 2]);
         let (mode2_behind, lead_checkpoint, mut carried_gap, pace_cars) = {
             let l = lead(race);
             // The carried gap: the lead's `checkpoint_offset[1]` for the first car, then the gap
@@ -234,14 +235,14 @@ pub fn start_cars_behind(race: &Race) -> Result<(), Refused> {
         let mut l = race.car_blocks_mut();
         let l = &mut l.cars[0];
         let mut to_ease = true;
-        if l.pace_gaps[1] == u32::MAX {
+        if l.pace_gaps[1] == NO_GAP {
             if l.mode2_behind == 0 {
                 to_ease = false;
             } else {
                 l.pace_gaps[1] = gap(l.pace_gaps[0]);
             }
         }
-        if to_ease && l.pace_gaps[0] == u32::MAX && l.mode2_place != 1 {
+        if to_ease && l.pace_gaps[0] == NO_GAP && l.mode2_place != 1 {
             l.pace_gaps[0] = gap(l.pace_gaps[1]);
         }
         for k in [1, 0] {

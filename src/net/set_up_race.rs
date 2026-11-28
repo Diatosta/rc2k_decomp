@@ -8,6 +8,7 @@ use crate::net::lobby::{log_bytes, log_int_nl};
 use crate::net::store::NetShared;
 use crate::race::owner::Race;
 use rc2k_core::net::record;
+use rc2k_core::physics::gearbox::GearboxKind;
 
 const RULE: &std::ffi::CStr = c"------------------------";
 const START: &std::ffi::CStr = c"LOADING NETWORK START   ";
@@ -56,7 +57,8 @@ pub fn set_up_race(
         let seat = record::seat(|n| record.byte(n));
         let mut v = race.shared.vars_mut();
         v.race_car_kinds[n as usize] = seat.car;
-        v.car_colours[n as usize] = seat.colours;
+        // The lobby's record keeps the gearbox choice in the byte it calls the colours.
+        v.car_gearings[n as usize] = seat.colours;
         v.start_numbers[n as usize] = seat.race_number;
         if let Some((stage, direction)) = seat.stage {
             v.stage_number = stage;
@@ -70,7 +72,7 @@ pub fn set_up_race(
         let number = crate::net::bots::number(race, k);
         let mut v = race.shared.vars_mut();
         v.race_car_kinds[car] = kinds.get(k as usize).copied().unwrap_or(host_kind);
-        v.car_colours[car] = 1;
+        v.car_gearings[car] = 1;
         v.start_numbers[car] = number;
     }
     race.shared.vars_mut().run_kind = 0;
@@ -81,11 +83,11 @@ pub fn set_up_race(
     crate::race::race_cars::set_up_arcade_cars(race)?;
     crate::race::race_shell::set_start_states(race, &o.net.race_slot)?;
     // Each stored block's gearbox kind and start slot value, from the race's tables.
-    for (car, colours) in race.car_blocks_mut().cars[..8]
+    for (car, gearing) in race.car_blocks_mut().cars[..8]
         .iter_mut()
-        .zip(&race.shared.vars().car_colours)
+        .zip(&race.shared.vars().car_gearings)
     {
-        car.gearbox_kind = *colours;
+        car.gearbox_kind = GearboxKind::from_word(*gearing);
     }
     for (car, number) in race.car_blocks_mut().cars[..8]
         .iter_mut()

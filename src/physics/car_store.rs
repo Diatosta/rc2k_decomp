@@ -5,7 +5,8 @@
 //! byte (the replay file's layout is `drive::replay_state`'s, field by field). A field renamed
 //! after the held races' hashes were recorded keeps its old name as its `#[hash_path]`.
 
-use rc2k_core::physics::gearbox::GearChange;
+use rc2k_core::physics::gearbox::{GearChange, GearboxKind};
+use rc2k_core::physics::parts::PartsLeft;
 use rc2k_core::race::cars::DriverKind;
 
 /// The record: the work car, the cars' blocks and a view's copy of its car (`ViewCar`).
@@ -38,11 +39,12 @@ pub struct Car {
     pub ride_height: u32,
     /// Set-up 0 .. 256.
     pub suspension_stiffness: u32,
-    /// 2 automatic, else manual.
-    pub gearbox_kind: u32,
+    /// The gearbox the player chose (the word: 0 manual, 1 semi-automatic, 2 automatic).
+    #[plain(word)]
+    pub gearbox_kind: GearboxKind,
     /// Set-up 0 .. 256.
     pub steering_sensitivity: u32,
-    /// Drive layout (1 both axles).
+    /// Drive layout (1 both axles; the assembly's vectors give it any word).
     pub drive_kind: u32,
     /// The "digs" figure of the original's debug variable list: only cleared at the start
     /// (`drive::clear_start_state`); nothing else uses it. The replay file keeps a word for it.
@@ -199,8 +201,9 @@ pub struct Car {
     pub turned_cue_time: u32,
     /// Share blending the two surface records.
     pub surface_blend: f32,
-    /// 1 some parts gone, -1 others missing, 0 all present.
-    pub parts_state: u32,
+    /// Which parts are gone (the word: 1 some of the first set, -1 some of the second, 0 none).
+    #[plain(word)]
+    pub parts_state: PartsLeft,
     /// The wheels' slip speed (car_sound_state).
     pub slip_speed: f32,
     /// Slip speed share for the voices.

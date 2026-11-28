@@ -81,6 +81,18 @@ impl Raw for rc2k_core::race::cars::DriverKind {
     }
 }
 
+impl Raw for rc2k_core::physics::gearbox::GearboxKind {
+    fn raw(&self) -> u32 {
+        self.word()
+    }
+}
+
+impl Raw for rc2k_core::physics::parts::PartsLeft {
+    fn raw(&self) -> u32 {
+        self.word()
+    }
+}
+
 impl Raw for i32 {
     fn raw(&self) -> u32 {
         *self as u32

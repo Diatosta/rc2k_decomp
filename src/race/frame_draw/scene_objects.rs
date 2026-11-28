@@ -499,10 +499,8 @@ pub(super) fn scale_object_turn(ctx: &DrawCtx) -> Result<(), BadInput> {
 }
 
 /// `race::place_object_matrix`: `made_object_matrix` for an object placed at `place` ..
-/// (after `scene::set_light_direction`). With `light_turn_off` 0: turned about y, x and
-/// z (16 bits a turn) by `angles[1]`, `angles`, `angles[2]`
-/// negated, unscaled. Else (nothing more with `view_kind` 4) by the object's material
-/// (a field of its kind's 0x80-byte record at `object_materials`): 1 and 2 facing the view
+/// (after `scene::set_light_direction`). Nothing more with `view_kind` 4; else by the object's
+/// material (a field of its kind's 0x80-byte record at `object_materials`): 1 and 2 facing the view
 /// (`view_back_matrix`); 5 turned about y by
 /// `race().frame.view_and_records.view_vars.view_angles[3]` and the view's y angle (fine turns);
 /// else about y by -`angles`, then with `angles[1]` tilted about x round
@@ -510,9 +508,7 @@ pub(super) fn scale_object_turn(ctx: &DrawCtx) -> Result<(), BadInput> {
 /// `described_cleared[2]` again round `described_cleared`; then scaled by
 /// `size` / 16.
 pub fn place_object_matrix(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), BadInput> {
-    use crate::scene::matrix::{
-        multiply_matrices, set_light_direction, set_turn_x, set_turn_y, set_turn_z_16,
-    };
+    use crate::scene::matrix::{multiply_matrices, set_light_direction, set_turn_x, set_turn_y};
     use crate::scene::view_matrix::{Axis, set_fine_turn};
     let tables = ctx.reads.engine_tables;
     let object_place = &ctx.view.object;
@@ -520,38 +516,6 @@ pub fn place_object_matrix(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Resu
         let mut kept = ctx.view.matrices.borrow_mut();
         let view_turn = kept.view_turn_matrix;
         set_light_direction(tables, &mut kept, &view_turn, &ctx.view.light);
-    }
-    if ctx.reads.light_work.light_turn_off == 0 {
-        {
-            let mut kept = ctx.view.matrices.borrow_mut();
-            let m = &mut *kept;
-            set_turn_y(
-                tables,
-                &mut m.turn_y_matrix,
-                &mut m.turn_y_work,
-                object_place.borrow().angles[1].wrapping_neg(),
-            );
-            set_turn_x(
-                tables,
-                &mut m.turn_x_matrix,
-                &mut m.turn_x_work,
-                object_place.borrow().angles[0].wrapping_neg(),
-            );
-            multiply_matrices(&m.turn_y_matrix, &m.turn_x_matrix, &mut m.turned_matrix);
-            set_turn_z_16(
-                tables,
-                &mut m.turn_z_matrix,
-                &mut m.turn_z_work,
-                object_place.borrow().angles[2].wrapping_neg(),
-            );
-            multiply_matrices(
-                &m.turned_matrix,
-                &m.turn_z_matrix,
-                &mut m.object_turn_matrix,
-            );
-        }
-        placed_object_tail(ctx);
-        return Ok(());
     }
     if ctx.view.light.borrow().view_kind == 4 {
         return Ok(());

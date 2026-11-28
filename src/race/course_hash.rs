@@ -556,7 +556,8 @@ fn race_vars_hash(v: &crate::race::vars_store::RaceVars) -> u64 {
         (".stage_number", vec![v.stage_number]),
         (".direction", vec![v.direction]),
         (".race_car_kinds[0]", dwords(&v.race_car_kinds)),
-        (".car_colours[0]", dwords(&v.car_colours)),
+        // The hash path keeps the variable's first name.
+        (".car_colours[0]", dwords(&v.car_gearings)),
         (".mip_setting", vec![v.mip_setting]),
         (".run_kind", vec![v.run_kind]),
         (".split", vec![v.split]),

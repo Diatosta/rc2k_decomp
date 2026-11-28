@@ -200,7 +200,12 @@ impl Laid for std::cell::RefCell<MaskBlocks> {
         Run {
             at: 0x0,
             field: ".seen",
-            len: 0x18,
+            len: 0x4,
+        },
+        Run {
+            at: 0x8,
+            field: ".list_a",
+            len: 0x10,
         },
         Run {
             at: 0x48,
@@ -847,7 +852,6 @@ plain_fields!(ViewVars {
 });
 plain_fields!(MaskBlocks {
     seen,
-    chosen,
     list_a,
     mask,
     list_b,

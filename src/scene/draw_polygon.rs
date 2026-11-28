@@ -469,7 +469,7 @@ pub fn draw_polygon(
     // The mode, with its fallbacks.
     let mut mode_word: u32 = face.borrow().polygon_mode;
     let mut mode = PolygonMode::from_word(mode_word);
-    if mode == Some(PolygonMode::Blended) && reads.draw_switches.clears_switch != 0 {
+    if mode == Some(PolygonMode::Blended) {
         clear_a_switch(reads.polygon_tables, poly, face, &entries)?;
     }
     let sides = poly.scalars.borrow().polygon_sides;

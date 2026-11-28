@@ -126,16 +126,48 @@ pub fn hit_tests(
     (tests.len() - 1, Hit::None)
 }
 
-/// The hit-check figure: 1, -1 with bits 5, 6, 1, 2 all set, 0 with bits 7, 8, 3, 4 also set;
-/// the hit tests run only at 0.
-pub fn parts_left(bits: u32) -> u32 {
+/// Which of the car's parts are still on it (the hit tests run only when all are).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PartsLeft {
+    /// Every part is present.
+    #[default]
+    All,
+    /// One of the first set of parts (bits 5, 6, 1, 2 of the parts present) is gone.
+    FirstSetShort,
+    /// The first set is whole, one of the second (bits 7, 8, 3, 4) is gone.
+    SecondSetShort,
+}
+
+impl PartsLeft {
+    /// The word a car keeps for it: 0, 1, or -1.
+    pub const fn word(self) -> u32 {
+        match self {
+            Self::All => 0,
+            Self::FirstSetShort => 1,
+            Self::SecondSetShort => u32::MAX,
+        }
+    }
+
+    /// The state a car's word stands for: 0 and 1 as named, any other word the second set short
+    /// (the game writes no other).
+    pub const fn from_word(word: u32) -> Self {
+        match word {
+            0 => Self::All,
+            1 => Self::FirstSetShort,
+            _ => Self::SecondSetShort,
+        }
+    }
+}
+
+/// The parts left, from the parts present.
+pub fn parts_left(bits: u32) -> PartsLeft {
     let all = |b: &[u32]| b.iter().all(|&b| bits >> b & 1 != 0);
     if !all(&[5, 6, 1, 2]) {
-        1
+        PartsLeft::FirstSetShort
     } else if !all(&[7, 8, 3, 4]) {
-        u32::MAX
+        PartsLeft::SecondSetShort
     } else {
-        0
+        PartsLeft::All
     }
 }
 
@@ -192,9 +224,16 @@ mod tests {
             hit_tests(&DROP_TESTS, u32::MAX, t, || 100.0, || 0),
             (3, Hit::None)
         );
-        assert_eq!(parts_left(0), 1);
-        assert_eq!(parts_left(0x66), u32::MAX);
-        assert_eq!(parts_left(0x1FE), 0);
+        assert_eq!(parts_left(0), PartsLeft::FirstSetShort);
+        assert_eq!(parts_left(0x66), PartsLeft::SecondSetShort);
+        assert_eq!(parts_left(0x1FE), PartsLeft::All);
+        for state in [
+            PartsLeft::All,
+            PartsLeft::FirstSetShort,
+            PartsLeft::SecondSetShort,
+        ] {
+            assert_eq!(PartsLeft::from_word(state.word()), state);
+        }
         assert!(has_hit_sounds(3, |_| 1));
         assert!(!has_hit_sounds(SOUND_KINDS, |_| unreachable!()));
     }

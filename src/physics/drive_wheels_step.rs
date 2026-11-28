@@ -31,6 +31,7 @@ use crate::physics::wheel_work::WheelWork;
 use crate::race::numbers_store::Numbers;
 use crate::race::owner_course::Course;
 use crate::race::vars_store::RaceVars;
+use rc2k_core::physics::parts::PartsLeft;
 use std::cell::RefCell;
 
 /// |a| below |b|, or one of them not a number.
@@ -188,7 +189,7 @@ fn steps(
         crate::physics::ease_low_speed_forces::ease_low_speed_forces(car, physics_tables, work);
 
         scale_axle_forces(physics_tables, work);
-        if car.parts_state != 0 {
+        if car.parts_state != PartsLeft::All {
             let half = course.numbers.half.get();
             let mut work = work.borrow_mut();
             for force in &mut work.drive_forces {

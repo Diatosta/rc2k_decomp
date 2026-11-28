@@ -10,8 +10,6 @@ pub struct DrawSwitches {
     /// The far clip / own car switch (`scene::clip_polygon_by_depth`,
     /// `race::draw_view_overlays`).
     pub far_on: u32,
-    /// The switch `scene::draw_polygon` clears.
-    pub clears_switch: u32,
     /// The table indexed by a face's group (`scene::list_object_face`): word 0 is the group word,
     /// the 71 after it are the rest of the table, which nothing but the developers' page writes
     /// (the developer front end's rally and stage live in `debug::dev_front_end`).
@@ -31,7 +29,6 @@ impl DrawSwitches {
         group_table[70] = 0x22;
         Self {
             far_on: 1,
-            clears_switch: 1,
             group_table,
             marks_source: 0,
         }

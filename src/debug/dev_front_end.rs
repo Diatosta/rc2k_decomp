@@ -78,8 +78,8 @@ fn set_up_race(race: &Race) -> Result<(), Refused> {
     for block in &mut race.car_blocks_mut().cars[..2] {
         block.camera_view = 4;
     }
-    shared.vars_mut().car_colours[0] = gears;
-    shared.vars_mut().car_colours[1] = gears;
+    shared.vars_mut().car_gearings[0] = gears;
+    shared.vars_mut().car_gearings[1] = gears;
     shared.vars_mut().mip_setting = s.mips.load(Relaxed);
     shared.vars_mut().run_kind = s.mode.load(Relaxed);
     shared.vars_mut().direction = s.direction.load(Relaxed);

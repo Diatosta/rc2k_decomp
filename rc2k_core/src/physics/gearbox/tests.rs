@@ -86,7 +86,7 @@ fn input_rules() {
     };
     let mut gear = 0;
     let both = GearCar {
-        box_mode: 2,
+        box_mode: GearboxKind::Automatic,
         timer: 0x320,
         ..car
     };
@@ -126,20 +126,44 @@ fn input_rules() {
 
 #[test]
 fn turns() {
-    let t = |f, m, tm, g: DriverKind, i, k| gearbox_turn(f, || m, || tm, || g, || i, || k);
-    assert_eq!(t(1, 1, 0, DriverKind::Empty, 0, 0), GearboxTurn::Idle);
-    assert_eq!(t(0, 0, 0x31F, DriverKind::Empty, 0, 0), GearboxTurn::Idle);
-    assert_eq!(t(0, 1, 0, DriverKind::Computer, 0, 0), GearboxTurn::Manual);
+    let t =
+        |f, m, tm, g: DriverKind, i, k: GearboxKind| gearbox_turn(f, || m, || tm, || g, || i, || k);
     assert_eq!(
-        t(0, 0, 0x320, DriverKind::Empty, 0x300, 0),
+        t(1, 1, 0, DriverKind::Empty, 0, GearboxKind::Manual),
+        GearboxTurn::Idle
+    );
+    assert_eq!(
+        t(0, 0, 0x31F, DriverKind::Empty, 0, GearboxKind::Manual),
+        GearboxTurn::Idle
+    );
+    assert_eq!(
+        t(0, 1, 0, DriverKind::Computer, 0, GearboxKind::Manual),
+        GearboxTurn::Manual
+    );
+    assert_eq!(
+        t(0, 0, 0x320, DriverKind::Empty, 0x300, GearboxKind::Manual),
         GearboxTurn::Asked
     );
     assert_eq!(
-        t(0, 0, 0x320, DriverKind::Empty, 0xE00, 2),
+        t(
+            0,
+            0,
+            0x320,
+            DriverKind::Empty,
+            0xE00,
+            GearboxKind::Automatic
+        ),
         GearboxTurn::Auto
     );
     assert_eq!(
-        t(0, 0, 0x320, DriverKind::Empty, 0xE00, 1),
+        t(
+            0,
+            0,
+            0x320,
+            DriverKind::Empty,
+            0xE00,
+            GearboxKind::SemiAutomatic
+        ),
         GearboxTurn::Manual
     );
     assert_eq!(asked_gear(0xF00), -1);

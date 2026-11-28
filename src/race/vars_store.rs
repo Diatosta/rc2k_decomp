@@ -126,9 +126,9 @@ pub struct RaceVars {
     /// Each car's kind: [0] the current (`settings.car_kind_current`), [1] the first
     /// (`car_kind_first`), then the others.
     pub race_car_kinds: [u32; 8],
-    /// Each car's colours word (`net::set_up_race`; the stored blocks' gearbox kind; the
-    /// players' `settings.cars[n].gearing`).
-    pub car_colours: [u32; 8],
+    /// Each car's gearbox choice word (`net::set_up_race`, from the lobby's record; the players'
+    /// `settings.cars[n].gearing`): what the stored blocks' `gearbox_kind` is made of.
+    pub car_gearings: [u32; 8],
     /// The textures' mip setting (`scene::set_filters`, `scene::try_allocate_textures`).
     pub mip_setting: u32,
     /// The race's run kind (`settings.run_kind`; 2: the cars by place; splits, views,
@@ -226,7 +226,7 @@ impl RaceVars {
             stage_number: 0,
             direction: 0,
             race_car_kinds: [1; 8],
-            car_colours: [0; 8],
+            car_gearings: [0; 8],
             mip_setting: 0,
             run_kind: 0,
             split: 0,

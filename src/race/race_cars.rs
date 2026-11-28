@@ -9,13 +9,14 @@ use crate::physics::car_store::Car;
 use crate::race::owner::Race;
 use crate::race::owner_shared::RaceShared;
 use crate::race::tables_store::Listed;
+use rc2k_core::physics::gearbox::GearboxKind;
 use rc2k_core::race::cars::DriverKind;
 
 /// The eight car blocks (fixed; `car_blocks` lists them), 0xFE0 apart. Player n's (0, 1) kind, tyre
-/// and colours word: `car_kinds[n]`, `car_tyres[n]`, `car_colours[n]`.
+/// and gearbox choice word: `car_kinds[n]`, `car_tyres[n]`, `car_gearings[n]`.
 fn player_kinds(shared: &RaceShared, n: usize) -> [u32; 3] {
     let v = shared.vars();
-    [v.race_car_kinds[n], v.car_tyres[n], v.car_colours[n]]
+    [v.race_car_kinds[n], v.car_tyres[n], v.car_gearings[n]]
 }
 /// The text the digits are read from (`car_data_text`, 0x708 bytes).
 pub const TEXT_LEN: usize = 0x708;
@@ -26,6 +27,7 @@ enum Field {
     Word(fn(&mut Car) -> &mut u32),
     Flag(fn(&mut Car) -> &mut bool),
     Driver(fn(&mut Car) -> &mut DriverKind),
+    Gearbox(fn(&mut Car) -> &mut GearboxKind),
     Float(fn(&mut Car) -> &mut f32),
 }
 
@@ -36,6 +38,7 @@ impl Field {
             Field::Word(field) => *field(car) = v,
             Field::Flag(field) => *field(car) = v != 0,
             Field::Driver(field) => *field(car) = DriverKind::from_word(v),
+            Field::Gearbox(field) => *field(car) = GearboxKind::from_word(v),
             Field::Float(field) => *field(car) = f32::from_bits(v),
         }
     }
@@ -74,7 +77,7 @@ fn reset_block(n: u32, cars: u32, number: u32) -> Vec<(Field, u32)> {
     let mut writes: Vec<(Field, u32)> =
         vec![(Field::Driver(|c| &mut c.driver_kind), u32::from(n < cars))];
     writes.extend(CLEARED.iter().map(|&field| (field, 0)));
-    writes.push((Field::Word(|c| &mut c.gearbox_kind), 1));
+    writes.push((Field::Gearbox(|c| &mut c.gearbox_kind), 1));
     writes.push((Field::Word(|c| &mut c.time_left), number.wrapping_mul(100)));
     writes
 }
@@ -136,10 +139,10 @@ fn set_player_car_kinds(race: &Race) {
     for n in 0..seats(race) {
         let mut blocks = race.car_blocks_mut();
         let car = &mut blocks.cars[n];
-        let to = [&mut car.car_kind, &mut car.tyre_kind, &mut car.gearbox_kind];
-        for (to, from) in to.into_iter().zip(player_kinds(shared, n)) {
-            *to = from;
-        }
+        let [car_kind, tyre_kind, gearing] = player_kinds(shared, n);
+        car.car_kind = car_kind;
+        car.tyre_kind = tyre_kind;
+        car.gearbox_kind = GearboxKind::from_word(gearing);
     }
 }
 
@@ -546,7 +549,7 @@ pub(super) fn set_up_mode_2_cars(race: &Race) -> Result<(), Refused> {
     set_player_car_kinds(race);
     race.shared.run_mut().noise_state = race.shared.tables().noise_seed;
     // Each car a type (never the last one's again) and a number.
-    let mut last_type = u32::MAX;
+    let mut last_type: Option<u32> = None;
     let mut number_next = 1u32;
     for car in 0..cars {
         let kind = loop {
@@ -555,11 +558,11 @@ pub(super) fn set_up_mode_2_cars(race: &Race) -> Result<(), Refused> {
                 .then(|| race.car_blocks().cars[1].start_slot_value);
             number_next = arcade_number(number_next, first, second);
             let (_, kind) = arcade_type_draw(next_noise(&race.shared), car);
-            if kind != last_type {
+            if Some(kind) != last_type {
                 break kind;
             }
         };
-        last_type = kind;
+        last_type = Some(kind);
         race.shared.tables_mut().arcade_car_kinds[car as usize] = kind + 1;
         race.shared.tables_mut().arcade_car_numbers[car as usize] = number_next;
         number_next += 1;
@@ -745,6 +748,7 @@ mod tests {
             Field::Word(field) => *field(car) = 1,
             Field::Flag(field) => *field(car) = true,
             Field::Driver(field) => *field(car) = DriverKind::Player,
+            Field::Gearbox(field) => *field(car) = GearboxKind::SemiAutomatic,
             Field::Float(field) => *field(car) = f32::from_bits(1),
         })
     }

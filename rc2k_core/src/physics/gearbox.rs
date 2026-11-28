@@ -134,8 +134,8 @@ pub struct GearInputs {
 pub struct GearCar {
     /// The tyre-change (grades) state: the rules apply when it is 0 or -1.
     pub state: u32,
-    /// The box kind: 2 joins or swaps the two inputs.
-    pub box_mode: u32,
+    /// The box kind: the automatic joins or swaps the two inputs.
+    pub box_mode: GearboxKind,
     /// The start timer (below 0x320 by its sign: still starting).
     pub timer: u32,
     /// The race mode (1 keeps the inputs while starting).
@@ -162,7 +162,7 @@ impl GearInputs {
             return None;
         }
         let mut joined = None;
-        if car.box_mode == 2 {
+        if car.box_mode == GearboxKind::Automatic {
             if *gear == 0 {
                 self.joined = 1;
                 let mut v = self.first;
@@ -199,6 +199,40 @@ impl GearInputs {
             *gear = 0;
         }
         joined
+    }
+}
+
+/// The gearbox a player chose for a car (the car screen's three choices).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GearboxKind {
+    /// The gears are changed by the keys alone.
+    #[default]
+    Manual,
+    /// The keys change the gears; at the start line and when the revs run out of the gear's
+    /// range the box helps (`manual_gearbox`'s start-line rules).
+    SemiAutomatic,
+    /// The box changes the gears, and the two gear inputs are forward and reverse.
+    Automatic,
+}
+
+impl GearboxKind {
+    /// The word a car's block keeps for it: 0, 1 or 2.
+    pub const fn word(self) -> u32 {
+        match self {
+            Self::Manual => 0,
+            Self::SemiAutomatic => 1,
+            Self::Automatic => 2,
+        }
+    }
+
+    /// The kind a block's word stands for: 0 and 2 as named, any other word the semi-automatic
+    /// (the game writes no other; the car screen has three choices).
+    pub const fn from_word(word: u32) -> Self {
+        match word {
+            0 => Self::Manual,
+            2 => Self::Automatic,
+            _ => Self::SemiAutomatic,
+        }
     }
 }
 
@@ -255,7 +289,7 @@ pub fn gearbox_turn(
     timer: impl FnOnce() -> u32,
     driver: impl FnOnce() -> DriverKind,
     inputs: impl FnOnce() -> u32,
-    kind: impl FnOnce() -> u32,
+    kind: impl FnOnce() -> GearboxKind,
 ) -> GearboxTurn {
     if finished != 0 || (race_mode() != 1 && (timer().wrapping_sub(0x320) as i32) < 0) {
         return GearboxTurn::Idle;
@@ -264,7 +298,7 @@ pub fn gearbox_turn(
         GearboxTurn::Manual
     } else if inputs() & ASKED_MASK != NONE_ASKED {
         GearboxTurn::Asked
-    } else if kind() == 2 {
+    } else if kind() == GearboxKind::Automatic {
         GearboxTurn::Auto
     } else {
         GearboxTurn::Manual

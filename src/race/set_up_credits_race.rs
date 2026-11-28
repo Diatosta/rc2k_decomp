@@ -24,7 +24,7 @@ const WRITES: [(StepOperand, u32); 74] = [
     (car!(0, brake_balance), 0x80),
     (car!(0, steering_sensitivity), 0x80),
     (var!(@vars car_tyres[0]), 3),
-    (var!(@vars car_colours[0]), 1),
+    (var!(@vars car_gearings[0]), 1),
     (var!(@vars mip_setting), 0),
     (var!(@view race_cars), 1),
     (var!(@view players), 1),
