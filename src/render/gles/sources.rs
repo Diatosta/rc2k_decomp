@@ -283,3 +283,19 @@ void main() {
     result = vec4(texture(canvas, clamp(v_uv, half_texel, 1.0 - half_texel)).rgb, 1.0);
 }
 ";
+
+/// The frame buffer object's picture stretched into a picture of `picture` pixels (the rear-view
+/// mirror's): each pixel the frame's at its place scaled down in whole numbers, as the game's own
+/// copy of the screen takes it, its alpha full, blue first as the game's textures are; the
+/// picture's rows top first, the frame buffer object's bottom first.
+pub(super) const STRETCH_FS: &CStr = c"#version 300 es
+precision highp float; precision highp int;
+in vec2 v_uv; out vec4 result;
+uniform sampler2D frame; uniform vec2 picture;
+void main() {
+    ivec2 at = ivec2(gl_FragCoord.xy);
+    ivec2 from = textureSize(frame, 0);
+    ivec2 size = ivec2(picture);
+    result = vec4(texelFetch(frame, ivec2(at.x * from.x / size.x, from.y - 1 - at.y * from.y / size.y), 0).bgr, 1.0);
+}
+";

@@ -96,18 +96,23 @@ impl Gpu {
     /// A texture for the game's picture of `width` x `height`, with its smaller levels when they
     /// are being made.
     pub(super) fn make_picture_texture(&self, width: u32, height: u32) -> Result<Texture, String> {
+        self.make_picture_texture_for(width, height, TextureUsage::SAMPLER)
+    }
+
+    /// As `make_picture_texture`, for `usage`.
+    pub(super) fn make_picture_texture_for(
+        &self,
+        width: u32,
+        height: u32,
+        usage: TextureUsage,
+    ) -> Result<Texture, String> {
         let levels = if self.mip_levels {
             texture_levels::level_count(width as usize, height as usize) as u32
         } else {
             1
         };
-        self.device.create_texture_levels(
-            COLOUR_FORMAT,
-            width,
-            height,
-            TextureUsage::SAMPLER,
-            levels,
-        )
+        self.device
+            .create_texture_levels(COLOUR_FORMAT, width, height, usage, levels)
     }
 
     pub(in crate::render) fn make_texture_of(

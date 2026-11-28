@@ -15,6 +15,7 @@ pub(crate) mod dev;
 mod frame_end;
 mod gl_batching;
 pub(crate) mod gles;
+pub(crate) mod mirror;
 pub(crate) mod wash;
 // The handheld has no Vulkan: its GPU is reached through `gles`, by the same name here.
 #[cfg(handheld)]

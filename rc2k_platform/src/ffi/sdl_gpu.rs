@@ -1017,17 +1017,32 @@ impl CommandBuffer {
         to: (u32, u32),
         smooth: bool,
     ) {
+        self.blit_into_level(source, from, destination, 0, to, smooth);
+    }
+
+    /// As `blit`, into mipmap level `level` of `destination`.
+    #[track_caller]
+    pub fn blit_into_level(
+        &self,
+        source: Texture,
+        from: (u32, u32),
+        destination: Texture,
+        level: u32,
+        to: (u32, u32),
+        smooth: bool,
+    ) {
         source.require_inside(0, (0, 0), from);
-        destination.require_inside(0, (0, 0), to);
-        let region = |texture: Texture, (w, h): (u32, u32)| SDL_GPUBlitRegion {
+        destination.require_inside(level, (0, 0), to);
+        let region = |texture: Texture, level: u32, (w, h): (u32, u32)| SDL_GPUBlitRegion {
             texture: texture.raw,
+            mip_level: level,
             w,
             h,
             ..Default::default()
         };
         let info = SDL_GPUBlitInfo {
-            source: region(source, from),
-            destination: region(destination, to),
+            source: region(source, 0, from),
+            destination: region(destination, level, to),
             load_op: SDL_GPU_LOADOP_DONT_CARE,
             filter: if smooth {
                 SDL_GPU_FILTER_LINEAR

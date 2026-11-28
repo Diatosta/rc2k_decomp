@@ -8,6 +8,7 @@ pub mod frame_limit;
 pub mod glyphs;
 pub mod gpu_extent;
 pub mod loading;
+pub mod mirror_picture;
 pub mod mode_choices;
 pub mod nv12;
 pub mod pcx;

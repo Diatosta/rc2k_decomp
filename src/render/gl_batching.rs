@@ -77,6 +77,22 @@ pub enum Job<Draw> {
         height: i32,
     },
     ReadTarget(Sender<Vec<u8>>),
+    /// A step of the rear-view mirror's picture on the GL (`render::mirror`).
+    Mirror(MirrorStep),
+}
+
+/// What the GL does for the mirror's picture, in the order the game asks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MirrorStep {
+    /// The target's picture stretched to `size` into a layer of the GL's own.
+    Capture { size: (usize, usize) },
+    /// The last capture is the one a load takes.
+    Copy,
+    /// The copy loaded into the picture of the texture `video`, which is of `size`.
+    Load {
+        video: TextureId,
+        size: (usize, usize),
+    },
 }
 
 /// Whether every pixel's alpha of a texture's picture (`texture_as_bgra`'s bytes) is full: a
@@ -171,6 +187,13 @@ pub(super) fn batched(
             height,
         },
         Job::ReadTarget(answer) => Job::ReadTarget(answer),
+        Job::Mirror(step) => {
+            if let MirrorStep::Load { video, .. } = step {
+                // The mirror's picture has a full alpha.
+                opacity.0.insert(video, true);
+            }
+            Job::Mirror(step)
+        }
     }
 }
 

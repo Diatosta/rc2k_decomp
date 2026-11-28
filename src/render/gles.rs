@@ -14,6 +14,7 @@
 
 mod draw;
 mod layer2d;
+mod mirror;
 mod pipeline_change;
 mod present;
 mod programs;
@@ -34,7 +35,7 @@ use super::batches::{
     Batch, Batches, NO_TEXTURE, PassKind, PipelineKey, PixelValues, SAMPLER_COUNT, ShaderKind,
 };
 use super::dev::gpu_cut::Cuts;
-use super::gl_batching::{Background, Batched, Job, Part, Written};
+use super::gl_batching::{Background, Batched, Job, MirrorStep, Part, Written};
 use super::{CommandList, Target, TextureNote};
 use super::{background, canvas_rows};
 use crate::gfx::draw2d::quads;
@@ -290,6 +291,10 @@ pub struct Gpu {
     /// The programs of the start are made: one made from here on holds a frame up.
     set_up_done: bool,
     textures: super::TextureMap<CachedTexture>,
+    /// The rear-view mirror's picture (`mirror`), once a frame asked for it.
+    mirror: Option<mirror::MirrorLayers>,
+    /// The program that stretches the frame into it.
+    stretch: Option<Quad>,
 }
 
 /// The targets of a menu's 3D drawn larger than the menu's frame, so that it is sharp on a window
@@ -417,6 +422,8 @@ impl Gpu {
             depth_is_new: true,
             set_up_done: false,
             textures: Default::default(),
+            mirror: None,
+            stretch: None,
             gl,
         };
         if let Err(why) = gpu.set_up() {

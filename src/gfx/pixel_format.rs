@@ -49,7 +49,12 @@ pub fn layout(
 pub use rc2k_core::gfx::pixels::PixelFormat;
 
 pub fn surface_format(system: &crate::system::owner::System) -> PixelFormat {
-    let format = system.session.screen.copied().format;
+    format_of(&system.session.screen.copied())
+}
+
+/// The pixel format of `screen`.
+pub fn format_of(screen: &crate::memory::session::Screen) -> PixelFormat {
+    let format = screen.format;
     PixelFormat {
         layout: format[0],
         masks: std::array::from_fn(|n| format[1 + n]),

@@ -629,7 +629,17 @@ fn format_at(format: u32) -> TextureFormat {
 /// rectangles does it: stretched to the texture's size, each texel the screen's pixel at
 /// its place scaled (nearest), in the texture's format (its alpha full). For
 /// `d3d::copy_screen_to_texture` (the mirror's picture).
-pub fn copy_screen_to_system_texture(number: u32, figures: &crate::memory::session::Screen) {
+///
+/// `destination` is the system texture the game copies the picture into next
+/// (`race::frame_views`). When the card holds the frame and the picture goes through both
+/// textures as it is (`rc2k_core::gfx::mirror_picture::is_plain_copy`), the card keeps it
+/// (`render::mirror`): the textures' pixels are left as they were, and the game's copy and load
+/// of them are left out.
+pub fn copy_screen_to_system_texture(
+    number: u32,
+    destination: u32,
+    figures: &crate::memory::session::Screen,
+) {
     flush();
     let Some(screen) = screen(figures) else {
         return;
@@ -638,6 +648,15 @@ pub fn copy_screen_to_system_texture(number: u32, figures: &crate::memory::sessi
     let wanted = record
         .filter(|r| r.format != 0 && r.width != 0 && r.height != 0)
         .map(|r| (r.width, r.height));
+    let kept = match wanted {
+        Some(size) if picture_stays_plain(number, destination, figures) => {
+            crate::render::mirror::capture(&screen, size, destination)
+        }
+        _ => crate::render::mirror::leave_to_game(),
+    };
+    if kept {
+        return;
+    }
     // The texture's pixels from the screen: the GPU's frame stretched to the texture's size on
     // the card when it can (only those pixels come back), else the frame brought back whole
     // into the canvas and read from there.
@@ -707,6 +726,32 @@ pub fn copy_screen_to_system_texture(number: u32, figures: &crate::memory::sessi
             }
         }
     }
+}
+
+/// Whether the mirror's picture, taken into system texture `number` and copied into `destination`,
+/// comes out as the frame's pixels with a full alpha, and the two textures are of one size (the
+/// game's copy then covers the whole picture): the card can keep it.
+fn picture_stays_plain(
+    number: u32,
+    destination: u32,
+    figures: &crate::memory::session::Screen,
+) -> bool {
+    if number >= MOST || destination >= MOST {
+        return false;
+    }
+    let (source, copy) = (record_at(0, number).get(), record_at(0, destination).get());
+    if source.format == 0
+        || copy.format == 0
+        || (source.width, source.height) != (copy.width, copy.height)
+    {
+        return false;
+    }
+    let (source, copy) = (format_at(source.format), format_at(copy.format));
+    rc2k_core::gfx::mirror_picture::is_plain_copy(
+        &crate::gfx::pixel_format::format_of(figures),
+        (&source.format, source.bytes_per_pixel),
+        (&copy.format, copy.bytes_per_pixel),
+    )
 }
 
 /// An indexed triangle list (Direct3D's `DrawIndexedPrimitive` with type 4, as the scene's
@@ -981,6 +1026,33 @@ pub fn load_texture(system: u32, video: u32) {
     hold_texture("scene::load_texture", system, video);
 }
 
+/// The mirror's picture, which the card holds for system texture `system`, loaded into video texture
+/// `video` on the card: whether it was (else the game's pixels are loaded as for any texture). The
+/// video texture must have the format of the picture the card holds, the usual 32-bit one.
+fn load_mirror_on_card(system: u32, video: u32) -> bool {
+    let (from, to) = (record_at(0, system).get(), record_at(1, video).get());
+    if from.format != to.format {
+        crate::fatal::raise::end(
+            "the mirror's video texture",
+            crate::errors::BadInput("not in the format of the picture it is loaded with"),
+        );
+    }
+    let first_level = LEVELS_MEMORY
+        .lock()
+        .unwrap()
+        .get(surface_number(1, video, 0))
+        .and_then(|l| l.as_ref())
+        .map(|l| l.id);
+    match first_level {
+        Some(id) => crate::render::mirror::load(system, id, (to.width, to.height)),
+        None if crate::render::mirror::kept_for(system) => crate::fatal::raise::end(
+            "the mirror's video texture",
+            crate::errors::BadInput("has no first level to load the card's picture into"),
+        ),
+        None => false,
+    }
+}
+
 /// Video texture `video` made to hold system texture `system` (`scene::load_texture`,
 /// `d3d::copy_to_device_texture`): its record's `holds` the system one, its levels the
 /// system one's where both have the level.
@@ -993,6 +1065,9 @@ pub fn hold_texture(caller: &str, system: u32, video: u32) {
         return;
     }
     record_at(1, video).update(|held| held.holds = system);
+    if crate::render::mirror::kept_for(system) && load_mirror_on_card(system, video) {
+        return;
+    }
     let levels = record_at(0, system).get().levels.min(LEVELS);
     let mut memory = LEVELS_MEMORY.lock().unwrap();
     for level in 0..levels {

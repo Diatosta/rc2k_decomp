@@ -125,7 +125,9 @@ read from the wall clock. Two runs of a held race must then be identical tick fo
 With a `remote` build:
 
 - `RC2K_HELD_RACE` holds the clock, starts the random numbers from a fixed state and puts
-  the game's computer driver at the wheel;
+  the game's computer driver at the wheel; with `RC2K_HELD_SHOTS` (frame numbers, comma-separated)
+  the frame after each of those frames of the race is saved as `held_<number>.raw`, the same
+  picture in every run, so that two builds' pictures can be compared;
 - `RC2K_SIM_HASH` logs a running hash of the simulation's state, so two runs can be compared
   line by line. `RC2K_FAN_HASH` and `RC2K_SOUND_HASH` do the same for the drawing commands and
   the sound commands.

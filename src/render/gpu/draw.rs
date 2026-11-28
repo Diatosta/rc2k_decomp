@@ -191,6 +191,7 @@ impl Gpu {
                         } else {
                             1
                         },
+                        blit_target: false,
                     },
                 ) {
                     self.device.release_texture(old.texture);

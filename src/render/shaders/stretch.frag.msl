@@ -18,7 +18,7 @@ fragment main0_out main0(constant _39& _41 [[buffer(0)]], texture2d<float> _22 [
     main0_out out = {};
     int2 _17 = int2(gl_FragCoord.xy);
     int2 _26 = int2(_22.get_width(), _22.get_height());
-    out.m_28 = _22.read(uint2(int2((_17.x * _26.x) / _41._m0.x, (_17.y * _26.y) / _41._m0.y)), 0);
+    out.m_28 = float4(_22.read(uint2(int2((_17.x * _26.x) / _41._m0.x, (_17.y * _26.y) / _41._m0.y)), 0).xyz, 1.0);
     return out;
 }
 

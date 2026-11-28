@@ -19,6 +19,10 @@
 //! <id> quit                          as closing the window
 //! ```
 //!
+//! `RC2K_HELD_SHOTS` (frame numbers, comma-separated; with `RC2K_HELD_RACE`): the frame shown after
+//! each of those frames of the held race (the race's first frame is 1) is saved as
+//! `held_<number>.raw`, the same picture in every run of the race.
+//!
 //! `RC2K_SHOT_CLOCKS` (car 0's replay clocks, comma-separated): playing a replay, the frame
 //! drawn after each of those ticks is saved as `replay_<clock>.raw` (BGRA; its size in
 //! `reply`). From the replay's stage load on, the game's clock is the one it keeps for
@@ -874,6 +878,16 @@ fn reseed(random: &crate::math::next_random::Randoms, effects: &crate::effects::
     crate::menu::launch::reseed(random, effects, 0x1234_5678, 0x8765_4321);
 }
 
+/// The held race's frames to save a shot after (`RC2K_HELD_SHOTS`).
+fn held_shot_frames() -> &'static [u32] {
+    static FRAMES: OnceLock<Vec<u32>> = OnceLock::new();
+    FRAMES.get_or_init(|| {
+        std::env::var("RC2K_HELD_SHOTS")
+            .map(|v| v.split(',').filter_map(|c| c.trim().parse().ok()).collect())
+            .unwrap_or_default()
+    })
+}
+
 /// A race frame drawn (`drive::race_frame`): the held clock 10 ms on, unless the game is
 /// recording pictures itself (`race::replay_screenshot` moves it then).
 pub fn shot_frame_drawn(race: &Race, picture_clock: &crate::clock::tick_count::PictureClock) {
@@ -886,6 +900,10 @@ pub fn shot_frame_drawn(race: &Race, picture_clock: &crate::clock::tick_count::P
             held.wrapping_add(held_step())
         };
         HELD_CLOCK.store(next.max(1), Relaxed);
+        let frame = (next.max(1) - HELD_START) / held_step() + 1;
+        if held_shot_frames().contains(&frame) {
+            pending().shot = Some(("held".to_string(), format!("held_{frame}")));
+        }
     }
     if !shots_on() {
         return;

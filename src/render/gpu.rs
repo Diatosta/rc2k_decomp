@@ -66,6 +66,7 @@ const Y_FRAG: ShaderCode = shader_code!("nv12_y.frag");
 const UV_FRAG: ShaderCode = shader_code!("nv12_uv.frag");
 /// The frame stretched to a smaller picture (`stretch`).
 const STRETCH_FRAG: ShaderCode = shader_code!("stretch.frag");
+const MIP_DOWN_FRAG: ShaderCode = shader_code!("mip_down.frag");
 
 const COLOUR_FORMAT: TextureFormat = TextureFormat::Colour;
 pub(in crate::render) const DEPTH_FORMAT: TextureFormat = TextureFormat::Depth;
@@ -78,6 +79,8 @@ struct CachedTexture {
     stale: bool,
     /// The levels it was made with (1 until a batch asks for mipmapping).
     levels: u32,
+    /// Whether it was made as a target too (the mirror's picture is copied into it on the card).
+    blit_target: bool,
 }
 
 /// The targets a frame is drawn into, at the screen's size.
@@ -193,6 +196,12 @@ pub struct Gpu {
     planes: Option<nv12::Planes>,
     /// The target and buffer of the frame's stretched copy (`stretch`), once a frame asked for it.
     stretched: Option<stretch::Stretched>,
+    /// The pipeline that stretches the frame, once a frame asked for it.
+    stretch: Pipeline,
+    /// The pipeline that makes a smaller level of a picture from the one above (`stretch`).
+    mip_down: Pipeline,
+    /// The rear-view mirror's picture kept on the card (`stretch`), once a frame asked for it.
+    mirror: Option<stretch::MirrorPicture>,
     /// The diagnostic cuts of the flush last drawn (`gpu_cut`), to log their changes.
     cuts: Cuts,
 }
@@ -239,6 +248,9 @@ impl Gpu {
             video_transfer: Transfer::NONE,
             planes: None,
             stretched: None,
+            stretch: Pipeline::NONE,
+            mip_down: Pipeline::NONE,
+            mirror: None,
             cuts: Cuts::default(),
         };
         if let Some(line) = Cuts::start_from_env() {
@@ -378,6 +390,14 @@ impl Gpu {
         }
         if let Some(stretched) = self.stretched.take() {
             stretched.release(device);
+        }
+        if let Some(mirror) = self.mirror.take() {
+            mirror.release(device);
+        }
+        for pipeline in [self.stretch, self.mip_down] {
+            if !pipeline.is_none() {
+                device.release_pipeline(pipeline);
+            }
         }
     }
 }

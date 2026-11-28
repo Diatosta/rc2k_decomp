@@ -233,6 +233,10 @@ fn copy_mirror_picture(
         scene.drawing.scene.borrow().mirror_picture,
         scene.textures.first_textures()[200],
     );
+    // The card keeps the picture and copies it itself: the pixels are not the picture.
+    if crate::render::mirror::copy(to) {
+        return Ok(());
+    }
     if !lock_texture_in(gfx, from)? {
         return Ok(());
     }

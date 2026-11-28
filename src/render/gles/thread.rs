@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::render::backend::{self, Running};
+use rc2k_core::gfx::mirror_picture::MirrorStages;
 
 /// What the GL's thread hands back when it ends: the hidden window its context was on (the
 /// game's thread destroys it, as it made it); the panel's context lives on with the program.
@@ -37,6 +38,8 @@ pub struct Front {
     /// The textures up to date on the GPU, with their sizes.
     known: crate::render::TextureMap<(usize, usize)>,
     size: (i32, i32),
+    /// Where the mirror's picture is on the GL.
+    mirror: MirrorStages<()>,
     /// What the GL's background texture holds, at the screen's size.
     background_held: Option<background::Held>,
     /// The version of the wash (`render::wash`) the GL holds.
@@ -108,13 +111,7 @@ impl Front {
             .flushes
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         crate::render::dev::seethru::note_list(&commands, self.size.0 as u32, self.size.1 as u32);
-        let changes = crate::render::take_changed_textures();
-        for pixels in changes.written.iter().chain(&changes.gone) {
-            self.known.remove(pixels);
-        }
-        if !changes.gone.is_empty() {
-            self.send(Job::Forget(changes.gone.into_iter().collect()));
-        }
+        self.take_texture_changes();
         let (width, _) = self.size;
         let mut uploads = Vec::new();
         // Each texture the fans read once, in the order they first read them.
@@ -147,6 +144,18 @@ impl Front {
             scale: crate::render::flush_scale(),
             high: crate::render::menu_high_percent().unwrap_or(0),
         }));
+    }
+
+    /// The textures the game has changed since the last time, forgotten here and, those whose memory is
+    /// gone, by the GL.
+    fn take_texture_changes(&mut self) {
+        let changes = crate::render::take_changed_textures();
+        for pixels in changes.written.iter().chain(&changes.gone) {
+            self.known.remove(pixels);
+        }
+        if !changes.gone.is_empty() {
+            self.send(Job::Forget(changes.gone.into_iter().collect()));
+        }
     }
 
     /// The noted background (`background`), if there is one, as the part brings it: its picture
@@ -487,6 +496,7 @@ pub(super) fn start_with(open: impl FnOnce() -> Result<Gles, Failed> + Send + 's
                 threads,
                 known: Default::default(),
                 size: (0, 0),
+                mirror: MirrorStages::new((), ()),
                 background_held: None,
                 wash_held: 0,
             }));
@@ -562,6 +572,9 @@ impl Gpu {
                 Job::ReadTarget(answer) => {
                     let _ = answer.send(self.read_target());
                 }
+                Job::Mirror(MirrorStep::Capture { size }) => self.mirror_capture(size),
+                Job::Mirror(MirrorStep::Copy) => self.mirror_copy(),
+                Job::Mirror(MirrorStep::Load { video, size }) => self.mirror_load(video, size),
             }
             crate::render::COUNTERS.gl_busy_micros.fetch_add(
                 start.elapsed().as_micros() as u64,
@@ -572,5 +585,39 @@ impl Gpu {
         return Some(self.gl.close());
         #[cfg(handheld)]
         None
+    }
+}
+
+impl crate::render::mirror::MirrorBackend for Front {
+    fn capture_mirror(&mut self, target: &Target, canvas: &mut [u8], size: (u32, u32)) -> bool {
+        if (target.width as i32, target.height as i32) != self.size || size.0 == 0 || size.1 == 0 {
+            return false;
+        }
+        // The frame's end first, as a read-back of it does.
+        self.draw(target, canvas, CommandList::new());
+        self.mirror.capture();
+        self.send(Job::Mirror(MirrorStep::Capture {
+            size: (size.0 as usize, size.1 as usize),
+        }));
+        true
+    }
+
+    fn copy_mirror(&mut self) {
+        self.mirror.copy();
+        self.send(Job::Mirror(MirrorStep::Copy));
+    }
+
+    fn load_mirror(&mut self, video: crate::render::TextureId, size: (u32, u32)) -> bool {
+        if self.mirror.loaded().is_none() {
+            return false;
+        }
+        // Whatever the game wrote to textures before is taken in first: the load is the last word
+        // on this one's picture, and a note of an earlier write must not bring its bytes up
+        // over it.
+        self.take_texture_changes();
+        let size = (size.0 as usize, size.1 as usize);
+        self.known.insert(video, size);
+        self.send(Job::Mirror(MirrorStep::Load { video, size }));
+        true
     }
 }
