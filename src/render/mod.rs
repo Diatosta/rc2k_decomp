@@ -11,6 +11,7 @@ mod canvas_rows;
 pub(crate) mod choice;
 mod counters;
 pub(crate) mod dev;
+mod flush;
 mod frame_end;
 mod gl_batching;
 pub(crate) mod gles;
@@ -28,11 +29,14 @@ mod rasteriser_neon;
 pub(crate) mod session;
 mod small_frame;
 mod software;
+mod textures;
 
 pub use self::counters::COUNTERS;
 pub use self::frame_end::*;
-use rc2k_core::draw_calls::pixel::usual_alpha_fill;
-use std::collections::HashSet;
+pub(crate) use self::textures::{
+    keep_level_changes, noted_bytes, take_level_changes, texture_as_bgra,
+};
+pub use self::textures::{texture_gone, texture_written};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
@@ -438,30 +442,6 @@ fn give_frame_back(target: &Target) {
     gpu_frame::set_holds_frame(false);
 }
 
-// ---- textures' changes ----
-
-/// The textures changed since a GPU last asked, by their ids.
-#[derive(Default)]
-pub(crate) struct TextureChanges {
-    /// Written: what a GPU holds of them is to be brought up again.
-    pub written: HashSet<TextureId>,
-    /// Gone (their memory given back): what a GPU holds of them is to be let go.
-    pub gone: HashSet<TextureId>,
-}
-
-impl TextureChanges {
-    fn note(&mut self, pixels: TextureId, gone: bool) {
-        if gone {
-            self.written.remove(&pixels);
-            self.gone.insert(pixels);
-        } else if !self.gone.contains(&pixels) {
-            self.written.insert(pixels);
-        }
-    }
-}
-
-static CHANGED_TEXTURES: Mutex<Option<TextureChanges>> = Mutex::new(None);
-
 /// A GPU backend has started and keeps textures: their changes are kept from now on (nothing
 /// else asks for them).
 pub(crate) fn gpu_started() {
@@ -483,136 +463,6 @@ pub fn running_wish() -> choice::Wish {
     } else {
         choice::Wish::Software
     }
-}
-
-/// Whether the software renderer keeps smaller levels of textures (`software`): only then are
-/// the textures' changes kept for it (they tell it which levels are stale).
-static LEVELS_KEPT: AtomicBool = AtomicBool::new(false);
-
-static LEVEL_CHANGES: Mutex<Vec<TextureId>> = Mutex::new(Vec::new());
-
-/// From now on the textures' changes are kept for the software renderer's smaller levels.
-pub(crate) fn keep_level_changes() {
-    LEVELS_KEPT.store(true, Relaxed);
-}
-
-/// The textures written or gone since the last call (when `keep_level_changes` was called).
-pub(crate) fn take_level_changes() -> Vec<TextureId> {
-    std::mem::take(&mut *LEVEL_CHANGES.lock().unwrap())
-}
-
-fn note_texture_change(pixels: TextureId, gone: bool) {
-    if LEVELS_KEPT.load(Relaxed) {
-        LEVEL_CHANGES.lock().unwrap().push(pixels);
-    }
-    if gpu_frame::started() {
-        CHANGED_TEXTURES
-            .lock()
-            .unwrap()
-            .get_or_insert_default()
-            .note(pixels, gone);
-    }
-}
-
-/// The texture `pixels` is being written.
-pub fn texture_written(pixels: TextureId) {
-    note_texture_change(pixels, false);
-}
-
-/// The texture `pixels` is gone: its memory has been given back.
-pub fn texture_gone(pixels: TextureId) {
-    note_texture_change(pixels, true);
-}
-
-pub(crate) fn take_changed_textures() -> TextureChanges {
-    CHANGED_TEXTURES.lock().unwrap().take().unwrap_or_default()
-}
-
-/// A noted texture's bytes (`note.len` of them). A level that is gone while a fan still names it
-/// ends the program.
-pub(crate) fn noted_bytes<'a>(note: &TextureNote) -> &'a [u8] {
-    // SAFETY: `level_bytes`' promise. The noted fans are drawn (the rasteriser's tiles, the
-    // GPU's uploads, the dumps) only inside `draw_calls::fans::noted::flush`'s drawing, on the game's thread
-    // with its drawing threads joined before it returns, and the slices are dropped with that
-    // drawing (`'a` does not bind them: the callers' discipline). Every write to a level's
-    // pixels and every letting go of one flushes the noted drawing that reads it first
-    // (`lock_surface`, `hold_texture`, `copy_screen_to_system_texture`, `allocate_textures_now`
-    // before `make_texture` replaces a level, `release_all_textures`), so neither meets a
-    // slice that is still drawn from.
-    unsafe { crate::draw_calls::texture_store::levels::level_bytes(note.pixels) }.unwrap_or_else(
-        || {
-            crate::fatal::raise::end(
-                "a texture's pixels",
-                crate::errors::BadInput("a noted texture's level is gone"),
-            )
-        },
-    )
-}
-
-/// A texture's pixels as bytes of 0xAARRGGBB, its rows without gaps.
-pub(crate) fn texture_as_bgra(note: &TextureNote) -> Vec<u8> {
-    pixels_as_bgra(noted_bytes(note), note)
-}
-
-/// `pixels`, laid out as `note` says, as bytes of 0xAARRGGBB, its rows without gaps. A pixel
-/// past the end of `pixels` counts as zero bits.
-fn pixels_as_bgra(pixels: &[u8], note: &TextureNote) -> Vec<u8> {
-    let mut out = Vec::with_capacity(note.width * note.height * 4);
-    // How a pixel's raw bits become 0xAARRGGBB (`rasteriser::to_argb`), worked out once.
-    enum Convert {
-        /// A 16-bit format: its table.
-        Table(std::sync::Arc<Vec<u32>>),
-        /// 32 bits already laid out as 0xAARRGGBB (or with no alpha, which is made full).
-        Same {
-            alpha: u32,
-        },
-        Masks,
-    }
-    let m = note.masks;
-    let convert = if note.bytes == 2 {
-        Convert::Table(crate::render::rasteriser::table_for(&m))
-    } else if let Some(alpha) = usual_alpha_fill(note.bytes, &m) {
-        Convert::Same { alpha }
-    } else {
-        Convert::Masks
-    };
-    for y in 0..note.height {
-        let start = y * note.pitch;
-        // A whole row inside the pixels, in one of the two usual layouts: converted as a run.
-        let row = pixels.get(start..start + note.width * note.bytes);
-        match (row, &convert) {
-            (Some(row), Convert::Table(table)) => {
-                for pixel in row.as_chunks::<2>().0 {
-                    let argb = table[u16::from_le_bytes(*pixel) as usize & 0xFFFF];
-                    out.extend_from_slice(&argb.to_le_bytes());
-                }
-            }
-            (Some(row), Convert::Same { alpha }) => {
-                for pixel in row.as_chunks::<4>().0 {
-                    let argb = u32::from_le_bytes(*pixel) | alpha;
-                    out.extend_from_slice(&argb.to_le_bytes());
-                }
-            }
-            // Any other layout, or a row that runs past the pixels: pixel by pixel.
-            _ => {
-                for x in 0..note.width {
-                    let at = start + x * note.bytes;
-                    let mut raw = [0u8; 4];
-                    if let Some(from) = pixels.get(at..at + note.bytes) {
-                        raw[..note.bytes].copy_from_slice(from);
-                    }
-                    let pixel = u32::from_le_bytes(raw);
-                    let argb = match &convert {
-                        Convert::Table(table) => table[pixel as usize & 0xFFFF],
-                        Convert::Same { alpha } => pixel | alpha,
-                        Convert::Masks => crate::render::rasteriser::to_argb(pixel, &m),
-                    };
-                    out.extend_from_slice(&argb.to_le_bytes());
-                }
-            }
-        }
-    }
-    out
 }
 
 impl Target {
@@ -700,9 +550,7 @@ impl Target {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        Command, CommandList, RenderState, TestCommand, TextureChanges, TextureId, TextureMap, list,
-    };
+    use super::{Command, CommandList, RenderState, TestCommand, TextureId, TextureMap, list};
     use rc2k_core::draw_calls::render_state::{STATES, StateWords};
     use rc2k_core::scene::render_states::{ALPHA_BLEND_ENABLE, Z_WRITE_ENABLE};
 
@@ -875,142 +723,5 @@ mod tests {
             }),
             None
         );
-    }
-
-    /// The upload's conversion gives what `rasteriser::to_argb` gives for every pixel, in
-    /// each layout the fast paths take and one they do not.
-    #[test]
-    fn texture_conversion_matches_the_masks() {
-        let layouts: [(usize, [u32; 4]); 5] = [
-            (2, [0x001F, 0x07E0, 0xF800, 0]),
-            (2, [0x000F, 0x00F0, 0x0F00, 0xF000]),
-            (4, [0xFF, 0xFF00, 0xFF_0000, 0xFF00_0000]),
-            (4, [0xFF, 0xFF00, 0xFF_0000, 0]),
-            (4, [0xFF, 0xFF00, 0xFF_0000, 0x8000_0000]),
-        ];
-        for (bytes, masks) in layouts {
-            let (width, height) = (16usize, 16usize);
-            let mut state = 0x1234_5678u32;
-            let raw: Vec<u8> = (0..width * height * bytes)
-                .map(|_| {
-                    state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-                    (state >> 24) as u8
-                })
-                .collect();
-            let id = crate::draw_calls::texture_store::levels::test_level(raw.clone());
-            let note = super::TextureNote {
-                pixels: id,
-                len: raw.len(),
-                width,
-                height,
-                pitch: width * bytes,
-                bytes,
-                masks,
-            };
-            let got = super::texture_as_bgra(&note);
-            for (n, chunk) in raw.chunks_exact(bytes).enumerate() {
-                let mut word = [0u8; 4];
-                word[..bytes].copy_from_slice(chunk);
-                let want = crate::render::rasteriser::to_argb(u32::from_le_bytes(word), &masks);
-                assert_eq!(
-                    got[n * 4..n * 4 + 4],
-                    want.to_le_bytes(),
-                    "{bytes} {masks:x?} {n}"
-                );
-            }
-        }
-    }
-
-    /// Rows with a gap after them are read at the pitch, and pixels past the end of the bytes
-    /// (a last row cut short) count as zero bits, in every layout.
-    #[test]
-    fn texture_conversion_follows_the_pitch_and_a_short_end() {
-        let layouts: [(usize, [u32; 4]); 4] = [
-            (2, [0x001F, 0x07E0, 0xF800, 0]),
-            (4, [0xFF, 0xFF00, 0xFF_0000, 0xFF00_0000]),
-            (4, [0xFF, 0xFF00, 0xFF_0000, 0]),
-            (4, [0xFF, 0xFF00, 0xFF_0000, 0x8000_0000]),
-        ];
-        for (bytes, masks) in layouts {
-            let (width, height) = (5usize, 4usize);
-            let pitch = width * bytes + 6;
-            let mut state = 0x9E37_79B9u32;
-            // The last row lacks its last pixel and a byte of the one before.
-            let raw: Vec<u8> = (0..pitch * (height - 1) + (width - 1) * bytes - 1)
-                .map(|_| {
-                    state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-                    (state >> 24) as u8
-                })
-                .collect();
-            let note = super::TextureNote {
-                pixels: TextureId {
-                    surface: 0,
-                    serial: 0,
-                },
-                len: raw.len(),
-                width,
-                height,
-                pitch,
-                bytes,
-                masks,
-            };
-            let got = super::pixels_as_bgra(&raw, &note);
-            assert_eq!(got.len(), width * height * 4);
-            for y in 0..height {
-                for x in 0..width {
-                    let at = y * pitch + x * bytes;
-                    let mut word = [0u8; 4];
-                    if let Some(from) = raw.get(at..at + bytes) {
-                        word[..bytes].copy_from_slice(from);
-                    }
-                    let want = crate::render::rasteriser::to_argb(u32::from_le_bytes(word), &masks);
-                    let n = y * width + x;
-                    assert_eq!(
-                        got[n * 4..n * 4 + 4],
-                        want.to_le_bytes(),
-                        "{bytes} {masks:x?} {x} {y}"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn a_texture_gone_is_not_also_written() {
-        let p = |surface: u32| TextureId { surface, serial: 0 };
-        let mut changes = TextureChanges::default();
-        changes.note(p(1), false);
-        changes.note(p(1), false);
-        changes.note(p(2), false);
-        changes.note(p(2), true);
-        // Gone, then written again under the same id: still to be let go.
-        changes.note(p(3), true);
-        changes.note(p(3), false);
-        let mut written: Vec<_> = changes.written.iter().map(|t| t.surface).collect();
-        let mut gone: Vec<_> = changes.gone.iter().map(|t| t.surface).collect();
-        written.sort();
-        gone.sort();
-        assert_eq!(written, [1]);
-        assert_eq!(gone, [2, 3]);
-    }
-
-    #[test]
-    fn a_level_made_again_under_a_surface_is_another_id() {
-        let first = crate::draw_calls::texture_store::levels::test_level(vec![1; 4]);
-        let second = TextureId {
-            serial: first.serial.wrapping_add(1_000_000),
-            ..first
-        };
-        // SAFETY: nothing writes the test level.
-        unsafe {
-            assert_eq!(
-                crate::draw_calls::texture_store::levels::level_bytes(first),
-                Some(&[1u8; 4][..])
-            );
-            assert_eq!(
-                crate::draw_calls::texture_store::levels::level_bytes(second),
-                None
-            );
-        }
     }
 }

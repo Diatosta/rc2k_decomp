@@ -34,10 +34,10 @@ pub use self::thread::{publish_window_size, start_on_window, stop, window};
 use super::batches::{
     Batch, Batches, NO_TEXTURE, PassKind, PipelineKey, PixelValues, SAMPLER_COUNT, ShaderKind,
 };
+use super::canvas_rows;
 use super::dev::gpu_cut::Cuts;
-use super::gl_batching::{Background, Batched, Job, MirrorStep, Part, Written};
+use super::gl_batching::{Batched, Job, MirrorStep, Part, Written};
 use super::{CommandList, Target, TextureNote};
-use super::{background, canvas_rows};
 use crate::gfx::draw2d::quads;
 use crate::platform::ffi::gl::Gles;
 use crate::program_log::log;

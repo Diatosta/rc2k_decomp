@@ -6,7 +6,7 @@
 use super::sources::{LAYER2D_FS, LAYER2D_VS};
 use super::{ARRAY_BUFFER, Gpu, TEXTURE_2D, TEXTURE0, TRIANGLES};
 use crate::gfx::draw2d::quads::{ATLAS_SIDE, PALETTE_ATLAS_ROWS, Upload, VERTEX_WORDS};
-use crate::render::gl_batching::Background;
+use crate::render::flush::Underlay;
 
 const FLOAT: u32 = 0x1406;
 const RGBA8: i32 = 0x8058;
@@ -101,12 +101,13 @@ impl Gpu {
         }
     }
 
-    /// The background's picture (`bytes`: the screen's rows) into its texture, made first at a
-    /// new size.
-    pub(super) fn send_background(&mut self, background: &Background, (width, height): (i32, i32)) {
-        let Background::Upload(bytes) = background else {
+    /// The background's picture (the screen's rows), when one is sent, into its texture, made
+    /// first at a new size.
+    pub(super) fn send_background(&mut self, background: &Underlay, (width, height): (i32, i32)) {
+        let Underlay::Upload(picture) = background else {
             return;
         };
+        let bytes = picture.rows();
         let gl = &self.gl;
         gl.active_texture(TEXTURE0);
         gl.bind_sampler(0, 0);

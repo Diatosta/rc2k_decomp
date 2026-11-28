@@ -25,9 +25,12 @@ pub use self::device::probe_early;
 pub use self::device::{make_device, size_targets, software_phone, start, stop, wanted};
 use self::pipelines::*;
 
+use super::background::Picture;
 use super::batches::{Batch, Batches, PipelineKey, SAMPLER_COUNT, SAMPLER_MIPS, sampler_index};
 use super::dev::check;
 use super::dev::gpu_cut::Cuts;
+use super::flush::{FlushPlan, FlushRequest, Flusher, Underlay};
+use super::textures::Held;
 use super::{CommandList, Target, TextureNote};
 use crate::platform::ffi::sdl_gpu::{
     self, Blend, BlendFactor, Buffer, CompareOp, CullMode, DepthTest, Device, Fence, Pipeline,
@@ -70,11 +73,9 @@ const COLOUR_FORMAT: TextureFormat = TextureFormat::Colour;
 pub(in crate::render) const DEPTH_FORMAT: TextureFormat = TextureFormat::Depth;
 const VERTEX_BYTES: u32 = 32;
 
+/// The GPU's texture for one of the game's, held by the `Flusher`'s store.
 struct CachedTexture {
     texture: Texture,
-    width: usize,
-    height: usize,
-    stale: bool,
     /// The levels it was made with (1 until a batch asks for mipmapping).
     levels: u32,
     /// Whether it was made as a target too (the mirror's picture is copied into it on the card).
@@ -138,8 +139,6 @@ pub struct Gpu {
     /// The retained background (`background`) and its upload buffer.
     background: Texture,
     background_transfer: Transfer,
-    /// What `background` holds.
-    background_holds: Option<super::background::Held>,
     /// With `RC2K_BACKGROUND_CHECK`: the frame drawn a second time as the canvas carried the
     /// background (`check`).
     pub(in crate::render) check: Option<check::Check>,
@@ -177,7 +176,8 @@ pub struct Gpu {
     mip_levels: bool,
     nearest: Sampler,
     white: Texture,
-    textures: super::TextureMap<CachedTexture>,
+    /// What the GPU holds of the game's textures and of the background (`background`).
+    flusher: Flusher<CachedTexture>,
     vertices: Buffer,
     vertices_room: u32,
     transfer: Transfer,
@@ -214,7 +214,6 @@ impl Gpu {
             canvas_transfer: Transfer::NONE,
             background: Texture::NONE,
             background_transfer: Transfer::NONE,
-            background_holds: None,
             check: None,
             quads: None,
             width: 0,
@@ -236,7 +235,7 @@ impl Gpu {
             mip_levels: false,
             nearest: Sampler::NONE,
             white: Texture::NONE,
-            textures: Default::default(),
+            flusher: Flusher::default(),
             vertices: Buffer::NONE,
             vertices_room: 0,
             transfer: Transfer::NONE,
@@ -352,8 +351,8 @@ impl Gpu {
         for (_, pipeline) in self.pipelines.drain() {
             device.release_pipeline(pipeline);
         }
-        for (_, cached) in self.textures.drain() {
-            device.release_texture(cached.texture);
+        for held in self.flusher.textures.drain() {
+            device.release_texture(held.gpu.texture);
         }
         for object in [self.scene_vert, self.scene_frag] {
             if !object.is_none() {

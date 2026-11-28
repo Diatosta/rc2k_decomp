@@ -26,7 +26,7 @@ impl Gpu {
                 made.background_transfer,
             ),
         };
-        self.background_holds = None;
+        self.flusher.forget_background();
         self.release_targets(&old);
         (self.width, self.height) = (width, height);
         self.targets_made += 1;

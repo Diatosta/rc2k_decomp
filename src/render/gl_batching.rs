@@ -6,6 +6,7 @@
 //! the batches, and so the picture, are the same as the GL's thread would make.
 
 use super::batches::Batches;
+use super::flush::Underlay;
 use super::{CommandList, TextureId, TextureMap, TextureNote};
 use crate::gfx::draw2d::quads::{self, Taken};
 use std::sync::mpsc::Sender;
@@ -15,14 +16,6 @@ pub struct Written {
     pub first: usize,
     pub last: usize,
     pub bytes: Vec<u8>,
-}
-
-/// A part's retained background (`background`): drawn under the canvas's rows.
-pub enum Background {
-    /// The GL's background texture holds the picture already.
-    Held,
-    /// The picture's bytes (the screen's rows, 32 bits), to put in the texture first.
-    Upload(Vec<u8>),
 }
 
 /// What a draw needs, all of it the threads' own: the game goes on with its memory meanwhile.
@@ -37,12 +30,12 @@ pub struct Part {
     /// send before they are drawn.
     pub quads: Taken,
     /// The background under the canvas's rows, if the frame has one.
-    pub background: Option<Background>,
+    pub background: Underlay,
     pub size: (i32, i32),
-    /// The percent of the screen's size the part's 3D is drawn at (`render::flush_scale`).
+    /// The percent of the screen's size the part's 3D is drawn at (`FlushPlan::scale`).
     pub scale: u32,
     /// The percent of the frame's size a menu part's 3D is drawn at when that is larger than the
-    /// frame (`render::menu_high_percent`); 0 for none.
+    /// frame (`FlushPlan::menu_high`); 0 for none.
     pub high: u32,
 }
 
@@ -392,7 +385,7 @@ mod tests {
                 uploads,
                 written: Vec::new(),
                 quads: Taken::default(),
-                background: None,
+                background: Underlay::None,
                 size: (320, 240),
                 scale: 100,
                 high: 0,
@@ -523,7 +516,7 @@ mod tests {
                 bytes: vec![7; 12],
             }],
             quads: Taken::default(),
-            background: Some(Background::Held),
+            background: Underlay::Held,
             size: (4, 8),
             scale: 100,
             high: 0,
@@ -531,7 +524,7 @@ mod tests {
         let Job::Draw(b) = batched(&mut opacity, Job::Draw(part), same_size) else {
             panic!("a part not drawn");
         };
-        assert!(b.quad_vertices.is_empty() && matches!(b.part.background, Some(Background::Held)));
+        assert!(b.quad_vertices.is_empty() && b.part.background == Underlay::Held);
         let w = &b.part.written[0];
         assert_eq!((w.first, w.last, &w.bytes[..]), (3, 5, &[7; 12][..]));
         assert_eq!((b.part.size, b.part.uploads.len()), ((4, 8), 1));
@@ -586,7 +579,9 @@ mod tests {
                 uploads: Vec::new(),
                 size: (8, 8),
             },
-            background: Some(Background::Upload(vec![9; 4])),
+            background: Underlay::Upload(
+                crate::render::background::Picture::of(std::sync::Arc::new(vec![9; 4]), 4).unwrap(),
+            ),
             size: (8, 8),
             scale: 100,
             high: 0,
@@ -596,7 +591,9 @@ mod tests {
         };
         assert_eq!(b.quad_vertices, quads::vertices(&[rect, rect]));
         assert_eq!(b.quad_vertices.len(), 12);
-        assert!(matches!(&b.part.background, Some(Background::Upload(bytes)) if bytes == &[9; 4]));
+        assert!(
+            matches!(&b.part.background, Underlay::Upload(picture) if picture.rows() == [9; 4])
+        );
     }
 
     #[test]

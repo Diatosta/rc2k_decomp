@@ -3,6 +3,8 @@
 
 use super::*;
 use crate::render::backend::{self, Running};
+use crate::render::flush::{FlushPlan, FlushRequest, Flusher};
+use crate::render::textures::Held;
 use rc2k_core::gfx::mirror_picture::MirrorStages;
 
 /// What the GL's thread hands back when it ends: the hidden window its context was on (the
@@ -35,13 +37,11 @@ pub struct Front {
         allow(dead_code, reason = "only the desktop's swap joins them")
     )]
     threads: Threads,
-    /// The textures up to date on the GPU, with their sizes.
-    known: crate::render::TextureMap<(usize, usize)>,
+    /// What the GL holds of the game's textures and of the background, at the screen's size.
+    flusher: Flusher<()>,
     size: (i32, i32),
     /// Where the mirror's picture is on the GL.
     mirror: MirrorStages<()>,
-    /// What the GL's background texture holds, at the screen's size.
-    background_held: Option<background::Held>,
     /// The version of the wash (`render::wash`) the GL holds.
     wash_held: u64,
 }
@@ -101,7 +101,7 @@ impl Front {
         let size = (target.width as i32, target.height as i32);
         if size != self.size {
             // The GL's background texture is remade at the new size.
-            self.background_held = None;
+            self.flusher.forget_background();
             self.size = size;
         }
         crate::render::COUNTERS
@@ -111,76 +111,62 @@ impl Front {
             .flushes
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         crate::render::dev::seethru::note_list(&commands, self.size.0 as u32, self.size.1 as u32);
-        self.take_texture_changes();
-        let (width, _) = self.size;
-        let mut uploads = Vec::new();
-        // Each texture the fans read once, in the order they first read them.
-        for note in commands.textures() {
-            if self.known.get(&note.pixels) != Some(&(note.width, note.height)) {
-                uploads.push((*note, crate::render::texture_as_bgra(note)));
-                self.known.insert(note.pixels, (note.width, note.height));
-            }
-        }
-        let quads = quads::take().fitted_to((width as u32, self.size.1 as u32));
-        let background = self.take_background();
-        let stride = width as usize * 4;
+        let stride = self.size.0 as usize * 4;
         let rows = canvas_rows::written_rows(target, canvas);
-        let written = canvas_rows::written_runs(&rows)
-            .into_iter()
-            .map(|(first, last)| {
-                let rows = &mut canvas[first * stride..(last + 1) * stride];
-                let bytes = rows.to_vec();
-                canvas_rows::mark_unwritten(rows);
-                Written { first, last, bytes }
+        let plan = self.flusher.plan(&FlushRequest {
+            size: (self.size.0 as u32, self.size.1 as u32),
+            textures: commands.textures(),
+            rows: &rows,
+            keep_background: false,
+        });
+        let FlushPlan {
+            gone,
+            uploads,
+            runs,
+            quads,
+            underlay,
+            scale,
+            menu_high,
+            ..
+        } = plan.unwrap_or_else(|why| {
+            crate::fatal::raise::end(
+                "render::gles",
+                crate::errors::BadInput(Box::leak(why.into_boxed_str())),
+            )
+        });
+        self.forget_gone(gone);
+        // The GL holds each texture it is sent, at its size.
+        for (note, _) in &uploads {
+            self.flusher
+                .textures
+                .insert(note.pixels, Held::fresh((note.width, note.height), ()));
+        }
+        let written = runs
+            .iter()
+            .map(|&(first, last)| Written {
+                first,
+                last,
+                bytes: canvas[first * stride..(last + 1) * stride].to_vec(),
             })
             .collect();
+        canvas_rows::mark_runs_unwritten(canvas, &runs, stride);
         self.send(Job::Draw(Part {
             commands,
             uploads,
             written,
             quads,
-            background,
+            background: underlay,
             size: self.size,
-            scale: crate::render::flush_scale(),
-            high: crate::render::menu_high_percent().unwrap_or(0),
+            scale,
+            high: menu_high.unwrap_or(0),
         }));
     }
 
-    /// The textures the game has changed since the last time, forgotten here and, those whose memory is
-    /// gone, by the GL.
-    fn take_texture_changes(&mut self) {
-        let changes = crate::render::take_changed_textures();
-        for pixels in changes.written.iter().chain(&changes.gone) {
-            self.known.remove(pixels);
+    /// The textures the game has let go of, which the GL lets go of too.
+    fn forget_gone(&self, gone: Vec<(crate::render::TextureId, Held<()>)>) {
+        if !gone.is_empty() {
+            self.send(Job::Forget(gone.into_iter().map(|(id, _)| id).collect()));
         }
-        if !changes.gone.is_empty() {
-            self.send(Job::Forget(changes.gone.into_iter().collect()));
-        }
-    }
-
-    /// The noted background (`background`), if there is one, as the part brings it: its picture
-    /// when the GL's texture does not hold it already.
-    fn take_background(&mut self) -> Option<Background> {
-        let pending = background::take()?;
-        let bytes = self.size.0 as usize * self.size.1 as usize * 4;
-        let mut picture = None;
-        let sent = background::bring_up(
-            pending,
-            &mut self.background_held,
-            bytes,
-            crate::draw_calls::handles::handles().pictures,
-            |rows| {
-                picture = Some(rows.to_vec());
-                Ok(())
-            },
-        );
-        if let Err(why) = sent {
-            crate::fatal::raise::end(
-                "render::gles",
-                crate::errors::BadInput(Box::leak(why.into_boxed_str())),
-            );
-        }
-        Some(picture.map_or(Background::Held, Background::Upload))
     }
 
     /// The frame's end: what the canvas has written over the target, and the target shown.
@@ -494,10 +480,9 @@ pub(super) fn start_with(open: impl FnOnce() -> Result<Gles, Failed> + Send + 's
             *held = Some(Running::Gl(Front {
                 jobs,
                 threads,
-                known: Default::default(),
+                flusher: Flusher::default(),
                 size: (0, 0),
                 mirror: MirrorStages::new((), ()),
-                background_held: None,
                 wash_held: 0,
             }));
             crate::render::gpu_started();
@@ -614,9 +599,10 @@ impl crate::render::mirror::MirrorBackend for Front {
         // Whatever the game wrote to textures before is taken in first: the load is the last word
         // on this one's picture, and a note of an earlier write must not bring its bytes up
         // over it.
-        self.take_texture_changes();
+        let gone = self.flusher.textures.take_changes();
+        self.forget_gone(gone);
         let size = (size.0 as usize, size.1 as usize);
-        self.known.insert(video, size);
+        self.flusher.textures.insert(video, Held::fresh(size, ()));
         self.send(Job::Mirror(MirrorStep::Load { video, size }));
         true
     }

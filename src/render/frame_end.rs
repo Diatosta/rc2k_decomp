@@ -322,7 +322,7 @@ fn show_on_front(
 pub(crate) fn gpu_stopped() {
     gpu_frame::set_started(false);
     background::clear();
-    *CHANGED_TEXTURES.lock().unwrap() = None;
+    super::textures::forget_changes();
 }
 
 /// Whether the desktop's OpenGL backend is the one running (the handheld's GL ES is its GPU

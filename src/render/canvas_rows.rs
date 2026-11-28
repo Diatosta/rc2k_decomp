@@ -60,10 +60,20 @@ pub(super) fn rows_holding_written(canvas: &[u8], stride: usize) -> Vec<bool> {
         .collect()
 }
 
+/// Runs of canvas rows, each its first and last row.
+pub(super) type Runs = smallvec::SmallVec<[(usize, usize); 4]>;
+
+/// Every pixel of the rows of `runs` marked as not written (`stride` bytes a row).
+pub(super) fn mark_runs_unwritten(canvas: &mut [u8], runs: &[(usize, usize)], stride: usize) {
+    for &(first, last) in runs {
+        mark_unwritten(&mut canvas[first * stride..(last + 1) * stride]);
+    }
+}
+
 /// The runs of written rows, each its first and last row: the panels at the top and the
 /// bottom leave the rows between them to the 3D.
-pub(super) fn written_runs(written: &[bool]) -> smallvec::SmallVec<[(usize, usize); 4]> {
-    let mut runs = smallvec::SmallVec::<[(usize, usize); 4]>::new();
+pub(super) fn written_runs(written: &[bool]) -> Runs {
+    let mut runs = Runs::new();
     for y in (0..written.len()).filter(|&y| written[y]) {
         match runs.last_mut() {
             Some((_, last)) if y - *last <= RUN_GAP => *last = y,
@@ -88,6 +98,13 @@ mod tests {
             [(3, 10), (40, 41), (99, 99)]
         );
         assert!(written_runs(&[false; 5]).is_empty());
+    }
+
+    #[test]
+    fn marking_runs_blanks_only_their_rows() {
+        let mut canvas = vec![0u8; 4 * 8];
+        mark_runs_unwritten(&mut canvas, &[(1, 2)], 8);
+        assert_eq!(rows_holding_written(&canvas, 8), [true, false, false, true]);
     }
 
     #[test]

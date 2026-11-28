@@ -116,13 +116,13 @@ impl Gpu {
         Ok(())
     }
 
-    /// The flush's noted rectangles and the atlas texels waiting, in the staging buffer.
+    /// The flush's noted rectangles (`taken`, fitted to the screen) and the atlas texels waiting, in the staging buffer.
     pub(super) fn prepare_2d(&mut self, taken: Taken) -> Result<Prepared, String> {
         let Taken {
             rects,
             uploads,
             size: _,
-        } = taken.fitted_to((self.width, self.height));
+        } = taken;
         if rects.is_empty() && uploads.is_empty() {
             return Ok(Prepared::none());
         }

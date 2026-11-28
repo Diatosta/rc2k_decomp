@@ -73,7 +73,7 @@ impl Gpu {
         self.send_part(&part, &quad_vertices, &batches);
         self.begin_target(size);
         self.draw_overlays(
-            part.background.is_some(),
+            part.background.drawn(),
             &part.written,
             quad_vertices.len(),
             size,
@@ -144,9 +144,7 @@ impl Gpu {
             quads.uploads.iter().map(|u| u.texels.len() * 4).sum(),
         );
         let started = std::time::Instant::now();
-        if let Some(background) = background {
-            self.send_background(background, (width, height));
-        }
+        self.send_background(background, (width, height));
         note_if_slow("background", started, 0);
         let started = std::time::Instant::now();
         self.send_quad_vertices(quad_vertices);

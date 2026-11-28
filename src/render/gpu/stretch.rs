@@ -5,7 +5,8 @@
 //! the smaller levels mipmapping asks for).
 
 use super::{
-    CachedTexture, Gpu, MIP_DOWN_FRAG, Pipeline, STRETCH_FRAG, Target, Texture, log, texture_levels,
+    CachedTexture, Gpu, Held, MIP_DOWN_FRAG, Pipeline, STRETCH_FRAG, Target, Texture, log,
+    texture_levels,
 };
 use crate::platform::ffi::sdl_gpu::{self, TextureUsage, Transfer, TransferUsage};
 use crate::render::TextureId;
@@ -263,11 +264,11 @@ impl Gpu {
         } else {
             1
         };
-        let usable = self.textures.get(&video).is_some_and(|t| {
-            t.blit_target
-                && (t.width, t.height) == (size.0 as usize, size.1 as usize)
-                && t.levels == levels
-        });
+        let size_held = (size.0 as usize, size.1 as usize);
+        let usable =
+            self.flusher.textures.get(&video).is_some_and(|t| {
+                t.gpu.blit_target && t.size == size_held && t.gpu.levels == levels
+            });
         if !usable {
             let texture = self.make_picture_texture_for(
                 size.0,
@@ -276,17 +277,18 @@ impl Gpu {
             )?;
             let made = CachedTexture {
                 texture,
-                width: size.0 as usize,
-                height: size.1 as usize,
-                stale: false,
                 levels,
                 blit_target: true,
             };
-            if let Some(old) = self.textures.insert(video, made) {
-                self.device.release_texture(old.texture);
+            if let Some(old) = self
+                .flusher
+                .textures
+                .insert(video, Held::fresh(size_held, made))
+            {
+                self.device.release_texture(old.gpu.texture);
             }
         }
-        let Some(target) = self.textures.get(&video).map(|t| t.texture) else {
+        let Some(target) = self.flusher.textures.get(&video).map(|t| t.gpu.texture) else {
             return Err("no texture for the mirror".into());
         };
         let buffer = self.device.acquire_command_buffer()?;
@@ -295,7 +297,7 @@ impl Gpu {
             self.make_smaller_levels(&buffer, source, target)?;
         }
         buffer.submit()?;
-        if let Some(cached) = self.textures.get_mut(&video) {
+        if let Some(cached) = self.flusher.textures.get_mut(&video) {
             cached.stale = false;
         }
         Ok(true)

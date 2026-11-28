@@ -1,13 +1,10 @@
 //! A frame's draw: the canvas and the batches over the target, and the frame's end.
 
-use super::uploads::Underlay;
 use super::*;
 
 /// The lists one flush fills, kept in the `Gpu` and cleared (not made again) for the next.
 #[derive(Default)]
 pub(super) struct FlushScratch {
-    /// The textures to send with their bytes (and smaller levels).
-    uploads: Vec<(TextureNote, Vec<u8>)>,
     /// Each batch's pipeline.
     pipelines: Vec<Pipeline>,
     /// Each texture sent, with where its bytes lie in the transfer buffer.
@@ -18,11 +15,13 @@ pub(super) struct FlushScratch {
 struct Flush {
     cuts: Cuts,
     two_d: super::quads::Prepared,
+    /// The textures to send with their bytes (and smaller levels).
+    uploads: Vec<(TextureNote, Vec<u8>)>,
     /// The background texture under the canvas.
-    background: Underlay,
+    underlay: Underlay,
     stride: usize,
     /// The runs of canvas rows that hold written pixels, first and last row.
-    runs: smallvec::SmallVec<[(usize, usize); 4]>,
+    runs: crate::render::canvas_rows::Runs,
     batches: Batches,
     vertex_bytes: u32,
     /// The 3D's share of the screen's size, and whether it goes through the small targets.
@@ -40,16 +39,12 @@ impl Gpu {
         rows: Option<Vec<bool>>,
         commands: &CommandList,
     ) -> Result<(), String> {
-        let flush = self.plan_flush(canvas, rows, commands)?;
+        let mut flush = self.plan_flush(canvas, rows, commands)?;
         let mut scratch = std::mem::take(&mut self.scratch);
-        let drawn = self.send_and_draw(&flush, canvas, &mut scratch);
+        let drawn = self.send_and_draw(&mut flush, canvas, &mut scratch);
         self.scratch = scratch;
         drawn?;
-        for &(first, last) in &flush.runs {
-            crate::render::canvas_rows::mark_unwritten(
-                &mut canvas[first * flush.stride..(last + 1) * flush.stride],
-            );
-        }
+        crate::render::canvas_rows::mark_runs_unwritten(canvas, &flush.runs, flush.stride);
         // The batches' vectors, grown to a frame's fans, are the next flush's.
         crate::render::batches::give_back_batches(flush.batches);
         Ok(())
@@ -58,11 +53,11 @@ impl Gpu {
     /// The flush's textures staged, its buffers filled and its passes submitted.
     fn send_and_draw(
         &mut self,
-        flush: &Flush,
+        flush: &mut Flush,
         canvas: &[u8],
         scratch: &mut FlushScratch,
     ) -> Result<(), String> {
-        self.stage_textures(flush, &mut scratch.uploads)?;
+        self.stage_textures(flush)?;
         self.fill_transfers(flush, canvas, scratch)?;
         // Every handle is ours and alive; the offsets are within the buffers (the sums above);
         // the command buffer is submitted before the end of this function.
@@ -79,24 +74,57 @@ impl Gpu {
         rows: Option<Vec<bool>>,
         commands: &CommandList,
     ) -> Result<Flush, String> {
-        self.take_changes();
         let cuts = crate::render::dev::gpu_cut::live();
         self.note_cuts(cuts);
-        let two_d = self.prepare_2d(crate::gfx::draw2d::quads::take())?;
-        let mut background_bytes = None;
-        let background = self.bring_up_background(&mut background_bytes)?;
         self.ensure_check()?;
         let stride = self.width as usize * 4;
         let rows = rows
             .unwrap_or_else(|| crate::render::canvas_rows::rows_holding_written(canvas, stride));
-        let runs = crate::render::canvas_rows::written_runs(&rows);
-        self.check_note_canvas(canvas, &rows, stride, background_bytes.as_deref())?;
         crate::render::dev::seethru::note_list(commands, self.width, self.height);
         let mut batches = Batches::of(commands, self.width, self.height, None);
         let vertex_bytes = batches.vertices.len() as u32 * VERTEX_BYTES;
+        if !self.mip_levels && batches.batches.iter().any(|b| b.mips) {
+            // The textures made so far have a level; they are made again, with the rest, as
+            // they are drawn.
+            self.mip_levels = true;
+            for old in self.flusher.textures.drain() {
+                self.device.release_texture(old.gpu.texture);
+            }
+        }
+        let plan = self.flusher.plan(&FlushRequest {
+            size: (self.width, self.height),
+            textures: &batches.textures,
+            rows: &rows,
+            keep_background: check::wanted(),
+        })?;
+        let FlushPlan {
+            gone,
+            uploads,
+            runs,
+            quads,
+            underlay,
+            background_picture,
+            scale: percent,
+            menu_high,
+        } = plan;
+        self.release_gone(gone);
+        let two_d = self.prepare_2d(quads)?;
+        if let Underlay::Upload(picture) = &underlay {
+            self.device
+                .fill_transfer(self.background_transfer, 0, picture.rows(), true)?;
+            crate::render::COUNTERS.background_upload_bytes.fetch_add(
+                picture.rows().len() as u64,
+                std::sync::atomic::Ordering::Relaxed,
+            );
+        }
+        self.check_note_canvas(
+            canvas,
+            &rows,
+            stride,
+            background_picture.as_ref().map(Picture::rows),
+        )?;
         // The 3D of a race at a share of the screen's size: drawn into the small targets and
         // enlarged over the screen (the debug cuts and the check draw it whole).
-        let percent = crate::render::flush_scale();
         let smaller = percent != 100
             && !batches.batches.is_empty()
             && !cuts.scene
@@ -106,7 +134,7 @@ impl Gpu {
             self.ensure_small(percent)?;
         }
         // A menu's 3D at the window's size, not the frame's.
-        let high = crate::render::menu_high_percent().filter(|_| {
+        let high = menu_high.filter(|_| {
             percent == 100
                 && !batches.batches.is_empty()
                 && !cuts.scene
@@ -117,19 +145,12 @@ impl Gpu {
         if let Some(high) = high {
             self.ensure_menu_high(high)?;
         }
-        if !self.mip_levels && batches.batches.iter().any(|b| b.mips) {
-            // The textures made so far have a level; they are made again, with the rest, as
-            // they are drawn.
-            self.mip_levels = true;
-            for (_, old) in self.textures.drain() {
-                self.device.release_texture(old.texture);
-            }
-        }
         cuts.apply(&mut batches);
         Ok(Flush {
             cuts,
             two_d,
-            background,
+            uploads,
+            underlay,
             stride,
             runs,
             batches,
@@ -140,62 +161,44 @@ impl Gpu {
         })
     }
 
-    /// The textures the batches use that the GPU does not hold up to date, as the bytes to send
-    /// (with their smaller levels) put in `uploads`, and the room for them; a texture of another
-    /// size is made.
-    fn stage_textures(
-        &mut self,
-        flush: &Flush,
-        uploads: &mut Vec<(TextureNote, Vec<u8>)>,
-    ) -> Result<(), String> {
-        uploads.clear();
-        for note in &flush.batches.textures {
-            let up_to_date = self
-                .textures
-                .get(&note.pixels)
-                .is_some_and(|t| !t.stale && (t.width, t.height) == (note.width, note.height));
-            if !up_to_date {
-                let mut bytes = crate::render::texture_as_bgra(note);
-                if self.mip_levels {
-                    // The smaller levels follow the full picture, largest first.
-                    let whole = bytes.len();
-                    for level in
-                        texture_levels::lower_levels(&bytes[..whole], note.width, note.height)
-                    {
-                        bytes.extend_from_slice(&level.pixels);
-                    }
+    /// The smaller levels of the textures to send put after their pictures when textures are
+    /// made with levels, and the room for the bytes; a texture of another size is made.
+    fn stage_textures(&mut self, flush: &mut Flush) -> Result<(), String> {
+        if self.mip_levels {
+            for (note, bytes) in &mut flush.uploads {
+                // The smaller levels follow the full picture, largest first.
+                let whole = bytes.len();
+                for level in texture_levels::lower_levels(&bytes[..whole], note.width, note.height)
+                {
+                    bytes.extend_from_slice(&level.pixels);
                 }
-                uploads.push((*note, bytes));
             }
         }
-        let upload_bytes: usize = uploads.iter().map(|(_, b)| b.len()).sum();
+        let upload_bytes: usize = flush.uploads.iter().map(|(_, b)| b.len()).sum();
         self.ensure_room(
             flush.vertex_bytes.max(1),
             (flush.vertex_bytes as usize + upload_bytes).max(1) as u32,
         )?;
-        for (note, _) in uploads.iter() {
-            let fits = self
-                .textures
-                .get(&note.pixels)
-                .is_some_and(|t| (t.width, t.height) == (note.width, note.height));
-            if !fits {
+        for (note, _) in &flush.uploads {
+            let size = (note.width, note.height);
+            if !self.flusher.textures.holds_size(note.pixels, size) {
                 let texture = self.make_picture_texture(note.width as u32, note.height as u32)?;
-                if let Some(old) = self.textures.insert(
-                    note.pixels,
-                    CachedTexture {
-                        texture,
-                        width: note.width,
-                        height: note.height,
-                        stale: false,
-                        levels: if self.mip_levels {
-                            texture_levels::level_count(note.width, note.height) as u32
-                        } else {
-                            1
-                        },
-                        blit_target: false,
-                    },
-                ) {
-                    self.device.release_texture(old.texture);
+                let levels = if self.mip_levels {
+                    texture_levels::level_count(note.width, note.height) as u32
+                } else {
+                    1
+                };
+                let made = CachedTexture {
+                    texture,
+                    levels,
+                    blit_target: false,
+                };
+                if let Some(old) = self
+                    .flusher
+                    .textures
+                    .insert(note.pixels, Held::fresh(size, made))
+                {
+                    self.device.release_texture(old.gpu.texture);
                 }
             }
         }
@@ -213,9 +216,7 @@ impl Gpu {
         scratch: &mut FlushScratch,
     ) -> Result<(), String> {
         let FlushScratch {
-            uploads,
-            pipelines,
-            placed,
+            pipelines, placed, ..
         } = scratch;
         pipelines.clear();
         for batch in &flush.batches.batches {
@@ -225,7 +226,7 @@ impl Gpu {
         self.fill_transfer(self.transfer, 0, vertex_data)?;
         let mut at = vertex_data.len();
         placed.clear();
-        for (note, bytes) in uploads.iter() {
+        for (note, bytes) in &flush.uploads {
             self.fill_transfer(self.transfer, at, bytes)?;
             placed.push((*note, at as u32));
             at += bytes.len();
@@ -266,7 +267,12 @@ impl Gpu {
             copy.upload_buffer(self.transfer, self.vertices, flush.vertex_bytes);
         }
         for (note, offset) in placed {
-            let texture = self.textures.get_mut(&note.pixels).expect("made above");
+            let held = self
+                .flusher
+                .textures
+                .get_mut(&note.pixels)
+                .expect("made above");
+            let texture = &held.gpu;
             copy.upload_texture(
                 self.transfer,
                 *offset,
@@ -292,9 +298,9 @@ impl Gpu {
                     at += w * h * 4;
                 }
             }
-            texture.stale = false;
+            held.stale = false;
         }
-        if flush.background == Underlay::Uploaded {
+        if matches!(flush.underlay, Underlay::Upload(_)) {
             copy.upload_texture(
                 self.background_transfer,
                 0,
@@ -374,7 +380,12 @@ impl Gpu {
             let sampling = (batch.texture, batch.linear, batch.clamp, batch.mips);
             if last_sampling != Some(sampling) {
                 let texture = batch.texture.map_or(self.white, |n| {
-                    self.textures[&batches.textures[n as usize].pixels].texture
+                    self.flusher
+                        .textures
+                        .get(&batches.textures[n as usize].pixels)
+                        .expect("a texture a batch reads was made before the passes")
+                        .gpu
+                        .texture
                 });
                 pass.bind_fragment_sampler(texture, self.samplers[sampler_number(batch)]);
                 last_sampling = Some(sampling);
@@ -406,7 +417,7 @@ impl Gpu {
         if cuts.half {
             pass.set_viewport((self.width / 2) as f32, (self.height / 2) as f32);
         }
-        if flush.background.drawn() && !cuts.two_d {
+        if flush.underlay.drawn() && !cuts.two_d {
             self.draw_overlay(&pass, self.background);
         }
         if !cuts.two_d {
@@ -521,7 +532,7 @@ impl Gpu {
         targets: check::Targets,
     ) {
         let same_overlay = |pass: &sdl_gpu::RenderPass| {
-            if flush.background.drawn() {
+            if flush.underlay.drawn() {
                 self.draw_overlay(pass, self.background);
             }
             for &(first, last) in &flush.runs {

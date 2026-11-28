@@ -9,8 +9,8 @@ same picture.
 
 ## State
 
-Its own statics in `src/render/mod.rs` (the spare command lists, the changed textures, whether
-the GPU holds the frame) and each backend's own state.
+Its own statics in `src/render/mod.rs` (the spare command lists, whether the GPU holds the frame),
+the changed textures in `src/render/textures.rs`, and each backend's own state.
 
 ## Main entry points
 
@@ -27,7 +27,9 @@ the GPU holds the frame) and each backend's own state.
 | `menu_high_percent`, `set_menu_high` | `src/render/mod.rs` | The menus' 3D at the window's size: the percent of the menu frame's size its place in the window has, times the 3D's share (set by the platform when it shows the frame). A GPU backend draws a menu flush's 3D into larger targets (`MenuHigh` in `gpu.rs`, `HighTarget` in `gles.rs`) as well as into the frame, keeps a copy of the frame as it was right after that 3D (`kept`), and at the frame's end shows, per pixel, the larger picture where the frame still equals that copy and the frame's own enlarged picture where text or buttons were drawn over the models since (`shaders/merge.frag`, `MERGE_FS`). |
 | `draw_fan` | `src/render/rasteriser.rs` | The rasteriser itself: fills a fan's triangles into a tile. |
 | `Batches` | `src/render/batches.rs` | Groups the commands into runs that share a pipeline and texture. |
-| `background.rs` | `src/render/background.rs` | The 2D picture under and over the 3D when the GPU holds the frame. |
+| `background.rs` | `src/render/background.rs` | The 2D picture under and over the 3D when the GPU holds the frame; `bring_up_noted` hands a flush the picture (`Picture`) when the backend's texture does not hold it already. |
+| `TextureStore`, `texture_as_bgra` | `src/render/textures.rs` | The textures the game has written or let go of, a noted texture's pixels as bytes of 0xAARRGGBB, and the one rule both GPU backends use for what a flush brings up (a texture not held, written since, or held at another size). |
+| `Flusher`, `FlushPlan` | `src/render/flush.rs` | One flush's inputs made once on the game's thread for both GPU backends: the textures to bring up, the canvas's written runs, the 2D quads, the background (`Underlay`) and the 3D's scale. The Vulkan backend draws the plan inline; the OpenGL one's game side sends it down its channel (`Part`). |
 | `dump_if_asked`, `hash_if_asked` | `src/render/dev/dump.rs` | Writes or hashes frames for the picture checks. |
 | `switches`, `DevSwitches` | `src/render/dev/mod.rs` | The developer switches (`RC2K_DUMP`, `RC2K_FAN_HASH`, `RC2K_SEETHRU_*`, `RC2K_GPU_CUT`, `RC2K_GPU_TIME`, `RC2K_BACKGROUND_CHECK`, `RC2K_CHECK_SAME`, `RC2K_CANVAS_CHECK`), read once; each harness has one entry point that the draw paths call. |
 

@@ -1,26 +1,7 @@
 //! What goes to the GPU between draws: the transfer buffer, the white texture, the room for a
-//! frame's vertices, the pipeline changes noted, and the menu's background.
+//! frame's vertices, and the pipeline changes noted.
 
 use super::*;
-use crate::render::background::Brought;
-
-/// What a frame draws of the noted background.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Underlay {
-    /// No background was noted.
-    None,
-    /// The background texture holds it already: drawn under the canvas.
-    Held,
-    /// The background texture is drawn under the canvas, its upload sent with the flush.
-    Uploaded,
-}
-
-impl Underlay {
-    /// Whether the background texture is drawn under the canvas.
-    pub(super) fn drawn(self) -> bool {
-        self != Self::None
-    }
-}
 
 impl Gpu {
     /// `bytes` into the transfer buffer `transfer` from `at` (cycled when `at` is 0: the last
@@ -81,63 +62,20 @@ impl Gpu {
         }
     }
 
-    /// Forgets what is known of textures whose memory has changed, and lets go of those whose
-    /// memory is gone.
-    pub(super) fn take_changes(&mut self) {
-        let changes = crate::render::take_changed_textures();
-        for pixels in changes.written {
-            if let Some(texture) = self.textures.get_mut(&pixels) {
-                texture.stale = true;
-            }
-        }
-        for pixels in changes.gone {
-            if let Some(gone) = self.textures.remove(&pixels) {
-                self.device.release_texture(gone.texture);
-            }
+    /// The textures the game has let go of, released.
+    pub(super) fn release_gone(
+        &mut self,
+        gone: Vec<(crate::render::TextureId, Held<CachedTexture>)>,
+    ) {
+        for (_, held) in gone {
+            self.device.release_texture(held.gpu.texture);
         }
     }
 
-    /// The noted background brought up to the GPU if it is not there already: whether the
-    /// background texture is to be drawn under the canvas, and whether its upload is to be sent.
-    pub(super) fn bring_up_background(
-        &mut self,
-        picture_copy: &mut Option<Vec<u8>>,
-    ) -> Result<Underlay, String> {
-        use crate::render::background::Pending;
-        let Some(pending) = crate::render::background::take() else {
-            return Ok(Underlay::None);
-        };
-        let bytes = self.width as usize * self.height as usize * 4;
-        let buffers = crate::draw_calls::handles::handles().pictures;
-        if check::wanted() {
-            *picture_copy = match &pending {
-                Pending::Buffer { handle, .. } => {
-                    crate::gfx::picture::with_buffer_unchanged(buffers, *handle, |b| {
-                        b.get(..bytes).map(<[u8]>::to_vec)
-                    })
-                    .ok()
-                    .flatten()
-                }
-                Pending::Copy(picture) => picture.get(..bytes).map(<[u8]>::to_vec),
-                Pending::Rescaled { pixels, .. } => pixels.get(..bytes).map(<[u8]>::to_vec),
-            };
-        }
-        let upload = crate::render::background::bring_up(
-            pending,
-            &mut self.background_holds,
-            bytes,
-            buffers,
-            |picture| {
-                self.device
-                    .fill_transfer(self.background_transfer, 0, picture, true)
-            },
-        )?;
-        if upload == Brought::Uploaded {
-            crate::render::COUNTERS
-                .background_upload_bytes
-                .fetch_add(bytes as u64, std::sync::atomic::Ordering::Relaxed);
-            return Ok(Underlay::Uploaded);
-        }
-        Ok(Underlay::Held)
+    /// What the game has changed of its textures since the last flush taken in: written ones
+    /// are held stale, and those whose memory is gone are released.
+    pub(super) fn take_changes(&mut self) {
+        let gone = self.flusher.textures.take_changes();
+        self.release_gone(gone);
     }
 }
