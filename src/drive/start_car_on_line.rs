@@ -15,6 +15,7 @@ use crate::race::owner::Race;
 use crate::race::owner_shared::RaceShared;
 use crate::scene::rotate_point::rotate_point;
 use rc2k_core::drive::start_places;
+use rc2k_core::race::cars::DriverKind;
 
 /// `arcade_car_numbers[start]`: each car's number. The table holds 90; a start past it (the
 /// check lets up to 0x400 through; the start is `put_car`'s, dynamic, or `gap_start`'s, held to
@@ -30,7 +31,7 @@ pub fn start_car_on_line(race: &Race, distance: u32) -> Result<(), Refused> {
     let start = race.shared.tables().start_slot;
     start_places::check_start(start)?;
     race.shared.car_mut().start_slot_value = car_number(&race.shared, start as usize)?;
-    race.shared.car_mut().driver_kind = start_places::STARTED_MODE;
+    race.shared.car_mut().driver_kind = DriverKind::Computer;
     let checkpoint = start_places::start_checkpoint(race.car_blocks().cars[0].checkpoint, distance);
     {
         let mut car = race.shared.car_mut();

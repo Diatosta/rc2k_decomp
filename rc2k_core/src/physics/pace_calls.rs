@@ -3,6 +3,7 @@
 //! data, logged).
 
 use crate::Invalid;
+use crate::race::cars::DriverKind;
 
 /// The start timer from which notes are called (unsigned).
 pub(crate) const CALL_FROM: u32 = 1000;
@@ -40,9 +41,10 @@ impl CallGates {
     }
 }
 
-/// Whether notes are called this step: all gates open, mode 1, the start timer at `CALL_FROM`.
-pub fn calling(gates: &CallGates, mode: u32, timer: u32) -> bool {
-    gates.open() && mode == 1 && timer >= CALL_FROM
+/// Whether notes are called this step: all gates open, a player's car, the start timer at
+/// `CALL_FROM`.
+pub fn calling(gates: &CallGates, driver: DriverKind, timer: u32) -> bool {
+    gates.open() && driver == DriverKind::Player && timer >= CALL_FROM
 }
 
 /// The checkpoint up to which notes are called: the car's plus the look-ahead when that is
@@ -132,13 +134,13 @@ mod tests {
     #[test]
     fn steps() {
         let open = CallGates::default();
-        assert!(calling(&open, 1, 1000));
+        assert!(calling(&open, DriverKind::Player, 1000));
         assert!(!calling(
             &CallGates {
                 started_stand_timer: 1,
                 ..open
             },
-            1,
+            DriverKind::Player,
             1000
         ));
         assert!(!calling(
@@ -146,7 +148,7 @@ mod tests {
                 all_wheels_off: true,
                 ..open
             },
-            1,
+            DriverKind::Player,
             1000
         ));
         assert!(!calling(
@@ -154,10 +156,11 @@ mod tests {
                 in_credits: true,
                 ..open
             },
-            1,
+            DriverKind::Player,
             1000
         ));
-        assert!(!calling(&open, 1, 999));
+        assert!(!calling(&open, DriverKind::Player, 999));
+        assert!(!calling(&open, DriverKind::Computer, 1000));
         assert_eq!(call_target(10, 5, 100), 15);
         assert_eq!(call_target(10, -5, 100), 10);
         assert_eq!(call_target(98, 5, 100), 0);

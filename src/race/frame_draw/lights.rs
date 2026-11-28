@@ -50,7 +50,7 @@ pub fn car_light_modes(
         let at = states.borrow().state_of(car_block)?;
         let me = n == shown;
         let drawn = lights_drawn(
-            this_car.driver_kind != 0,
+            this_car.driver_kind.is_car(),
             mode,
             me,
             || this_car.camera_switch_share.to_bits() == 0 && this_car.camera_view == 0,

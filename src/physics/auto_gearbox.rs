@@ -110,7 +110,7 @@ pub(super) fn auto_gearbox(
     numbers: &Numbers,
     gear_figures: &GearFigures,
 ) -> Result<(), Refused> {
-    car.gear_changed = 0;
+    car.gear_changed = None;
     let mut to = 'first: {
         if bit(car, car.gear)? {
             break 'first Shift::Neutral;

@@ -5,6 +5,7 @@
 
 use crate::physics::car_store::Car;
 use crate::physics::tables_store::PhysicsTables;
+use rc2k_core::physics::gearbox::GearChange;
 use rc2k_core::physics::gearing::drops_to_neutral;
 
 /// A compare of floats only: the same at any precision.
@@ -22,6 +23,6 @@ pub(super) fn drop_to_neutral(car: &mut Car, tables: &PhysicsTables) {
     car.gear = 0;
     car.drive_cut_steps = crate::physics::figures::DRIVE_CUT_STEPS;
     car.gear_change_hold = 0x14;
-    car.gear_changed = 1;
+    car.gear_changed = Some(GearChange::Up);
     car.gear_change_pending = true;
 }

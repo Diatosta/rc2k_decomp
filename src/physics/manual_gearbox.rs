@@ -35,7 +35,9 @@ use crate::physics::pick_start_gear::pick_start_gear;
 use crate::physics::tables_store::PhysicsTables;
 use crate::race::numbers_store::Numbers;
 use rc2k_core::physics::gear_shifts::{self as shifts, Shift};
+use rc2k_core::physics::gearbox::GearChange;
 use rc2k_core::physics::gearbox::GearInputs;
+use rc2k_core::race::cars::DriverKind;
 
 /// Up.
 fn up(car: &mut Car, tables: &mut PhysicsTables, numbers: &Numbers) -> Result<Shift, Refused> {
@@ -69,7 +71,7 @@ fn down(car: &mut Car, tables: &mut PhysicsTables, numbers: &Numbers) -> Result<
         car.gear = car.gear.wrapping_add(1);
         revs(car, tables, numbers)?;
         car.gear_change_hold = shifts::HOLD;
-        car.gear_changed = -1;
+        car.gear_changed = Some(GearChange::Down);
         car.gear_change_pending = true;
         return Ok(Shift::Done);
     }
@@ -158,9 +160,9 @@ pub(super) fn manual_gearbox(
     numbers: &Numbers,
     gear_figures: &GearFigures,
 ) -> Result<(), Refused> {
-    car.gear_changed = 0;
+    car.gear_changed = None;
     let mut to = 'first: {
-        if car.driver_kind == 2 {
+        if car.driver_kind == DriverKind::Computer {
             break 'first start_line(car, tables, inputs, gear_figures)?;
         }
         let gear = car.gear;

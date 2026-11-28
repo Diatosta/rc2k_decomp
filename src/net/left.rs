@@ -11,6 +11,7 @@
 use crate::net::owner::Net;
 use crate::race::owner::Race;
 use rc2k_core::net::ids::PlayerId;
+use rc2k_core::race::cars::DriverKind;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -144,7 +145,7 @@ pub fn apply(race: &Race, net: &Net) {
     if car.finish_flag != 0 {
         return;
     }
-    car.driver_kind = 0u32;
+    car.driver_kind = DriverKind::Empty;
     let block = net.vars.player_block(number as u32);
     let name = block.map(|b| b.name.text().to_vec()).unwrap_or_default();
     let id = rc2k_core::strings::own::id::LEFT_RACE;

@@ -2,6 +2,7 @@
 //! and the axles' places.
 
 use crate::Invalid;
+use crate::race::cars::DriverKind;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PartState {
@@ -138,8 +139,8 @@ pub fn check_part_cars(count: u32, block: impl Fn(u32) -> u32) -> Result<(), Inv
 }
 
 /// A car's parts are made ready only when they are shown.
-pub fn parts_shown(shown: u32) -> bool {
-    shown != 0
+pub fn parts_shown(driver: DriverKind) -> bool {
+    driver.is_car()
 }
 
 /// The matrices kept in the block: the four wheels', the car's turn and its place.
@@ -231,7 +232,7 @@ mod tests {
         assert!(check_part_cars(9, |_| 1).is_err());
         assert!(check_part_cars(2, |n| n).is_err());
         assert!(check_part_cars(2, |_| 1).is_ok());
-        assert!(parts_shown(1) && !parts_shown(0));
+        assert!(parts_shown(DriverKind::Player) && !parts_shown(DriverKind::Empty));
     }
 
     #[test]

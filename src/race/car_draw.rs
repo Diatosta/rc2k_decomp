@@ -14,6 +14,7 @@ use crate::race::work_store::RaceWorkReads;
 use crate::scene::draw_described_object::{DescribedMatrix, Description};
 use crate::scene::matrix::{Matrix, product};
 use crate::scene::view_matrices::ViewMatrices;
+use rc2k_core::scene::object_shape::NO_GROUP;
 
 /// The drawn car's turn (`placed_matrices`, the block's `place_matrix`), the view's own.
 fn car_turn(cars: &CarDrawState) -> Matrix {
@@ -137,9 +138,6 @@ fn model_field(lights: LightRecordsRef<'_>, model: u32, offset: u32) -> Result<u
         })
         .ok_or(BadInput("a model's record"))
 }
-
-/// A model's group byte that names no group.
-const NO_GROUP: u32 = u32::MAX;
 
 /// The model's bit at byte `offset` of its groups
 /// (`light_records.records[0].groups[0]` ..): 1 << it, 0 for no group.

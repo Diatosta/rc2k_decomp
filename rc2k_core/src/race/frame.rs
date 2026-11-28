@@ -2,6 +2,7 @@
 //! the objects' bytes.
 
 use crate::Invalid;
+use crate::race::cars::DriverKind;
 
 /// The dwords each view's colour buffer holds.
 pub(crate) const COLOUR_BUFFER_DWORDS: u32 = 0x40;
@@ -110,8 +111,8 @@ pub fn lamps_wanted(lamps: u32, any_lit: bool) -> u32 {
 }
 
 /// Whether a race car's lights are wanted: its parts shown and its lights on.
-pub fn car_lit(parts_shown: u32, lights: impl FnOnce() -> bool) -> bool {
-    parts_shown != 0 && lights()
+pub fn car_lit(driver: DriverKind, lights: impl FnOnce() -> bool) -> bool {
+    driver.is_car() && lights()
 }
 
 /// The keys past which a sort entry's first dword stays 0.
@@ -240,7 +241,9 @@ mod tests {
         assert_eq!(view_marks(0, 0, |_| unreachable!()).shown, 0);
         assert_eq!(hold_to_limit(11, 10), 10);
         assert_eq!(lamps_wanted(6, true), 7);
-        assert!(car_lit(1, || true) && !car_lit(0, || unreachable!()));
+        assert!(
+            car_lit(DriverKind::Player, || true) && !car_lit(DriverKind::Empty, || unreachable!())
+        );
     }
 
     #[test]

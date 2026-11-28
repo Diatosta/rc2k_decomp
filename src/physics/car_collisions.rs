@@ -55,7 +55,7 @@ pub fn car_collisions(c: &CollisionInputs<'_>, car: &mut Car) -> Result<(), Refu
             }
             // A car block of the eight, not null (both checked above).
             let mut block = c.contact.shared.race_car_or_end_mut(car as usize);
-            if block.driver_kind == 0 {
+            if !block.driver_kind.is_car() {
                 continue;
             }
             let place = [0usize, 1, 2].map(|k| {

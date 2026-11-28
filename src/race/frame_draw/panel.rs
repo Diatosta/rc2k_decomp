@@ -332,7 +332,7 @@ fn network_disc_cars(race: &Race) {
                 let in_race = race
                     .shared
                     .race_car(n)
-                    .is_ok_and(|car| car.driver_kind != 0);
+                    .is_ok_and(|car| car.driver_kind.is_car());
                 let Some(place) = at(n).filter(|_| in_race) else {
                     continue;
                 };

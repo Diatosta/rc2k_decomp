@@ -7,6 +7,8 @@
 use crate::physics::car_store::Car;
 use crate::race::work_store::{RaceSlot, RaceWork};
 use rc2k_core::drive::replay_frames::{CAR_DWORDS, ReplayFrame, SLOT_DWORDS, START_DWORDS};
+use rc2k_core::physics::gearbox::GearChange;
+use rc2k_core::race::cars::DriverKind;
 use rc2k_core::race::replay_v2::{CarState, HEAD_CARS, STATE_AT, TAIL_CARS};
 
 const CAR_BYTES: usize = 4 * CAR_DWORDS;
@@ -66,6 +68,28 @@ impl LeView for bool {
     }
     fn store(&mut self, bytes: &[u8]) {
         *self = u32::from_le_bytes(bytes.try_into().expect("a word")) != 0;
+    }
+}
+
+/// A gear change the file holds as a word: 1 up, -1 down, 0 none.
+impl LeView for Option<GearChange> {
+    const BYTES: usize = 4;
+    fn load(&self, out: &mut [u8]) {
+        out.copy_from_slice(&GearChange::word(*self).to_le_bytes());
+    }
+    fn store(&mut self, bytes: &[u8]) {
+        *self = GearChange::from_word(u32::from_le_bytes(bytes.try_into().expect("a word")));
+    }
+}
+
+/// Who drives a car, as the file's word: 0, 1 or 2.
+impl LeView for DriverKind {
+    const BYTES: usize = 4;
+    fn load(&self, out: &mut [u8]) {
+        out.copy_from_slice(&self.word().to_le_bytes());
+    }
+    fn store(&mut self, bytes: &[u8]) {
+        *self = DriverKind::from_word(u32::from_le_bytes(bytes.try_into().expect("a word")));
     }
 }
 

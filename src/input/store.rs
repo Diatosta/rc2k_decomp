@@ -27,7 +27,7 @@ use crate::memory::session::{ConstFloat, Dword, GameThread};
 use rc2k_core::input::devices::{DeviceCommand, Readings};
 use rc2k_core::input::effects::EFFECTS;
 use rc2k_core::input::frame::Mouse;
-use rc2k_core::race::tyre_change::Gauge;
+use rc2k_core::race::tyre_change::{Gauge, Stage};
 use std::cell::Cell;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering::{self, Acquire, Relaxed, Release};
@@ -267,7 +267,7 @@ impl Devices {
                 [const {
                     Cell::new(Gauge {
                         gauge: 0,
-                        stage: 0,
+                        stage: Stage::Running,
                         clock: 0,
                     })
                 }; DEVICES],

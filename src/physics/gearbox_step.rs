@@ -15,6 +15,7 @@ use crate::physics::manual_gearbox::manual_gearbox;
 use crate::physics::take_asked_gear::take_asked_gear;
 use crate::race::numbers_store::Numbers;
 use crate::race::owner_shared::RaceShared;
+use rc2k_core::physics::gearbox::GearChange;
 
 /// The steps on `r`.
 // Core: `rc2k_core::physics::gearbox::gearbox_turn`.
@@ -55,7 +56,7 @@ pub(super) fn gearbox_step(
             gear_figures,
         )?,
     }
-    if shared.car().gear_changed == 1 {
+    if shared.car().gear_changed == Some(GearChange::Up) {
         let value = x87::mul(shared.car().engine_speed, ENGINE_EASE);
         shared.car_mut().engine_speed = value;
     }

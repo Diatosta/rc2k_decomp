@@ -2,6 +2,7 @@
 //! one-off hit and cue sounds and the voices' marks.
 
 use crate::Invalid;
+use crate::race::cars::DriverKind;
 
 /// A rate or volume that means the sample's own (-0x6F).
 pub const OWN: u32 = 0xFFFF_FF91;
@@ -286,11 +287,11 @@ pub fn from_int(v: i32) -> u32 {
 
 /// A car's voice marks by its car's kind (`kind`) and its place `n`: (whether it
 /// sounds, and its voice when set: 0, or !n for a computer's car).
-pub fn voice_mark(n: u32, kind: u32) -> (bool, Option<u32>) {
-    match kind {
-        0 => (false, None),
-        1 => (true, Some(0)),
-        _ => (true, Some(!n)),
+pub fn voice_mark(n: u32, driver: DriverKind) -> (bool, Option<u32>) {
+    match driver {
+        DriverKind::Empty => (false, None),
+        DriverKind::Player => (true, Some(0)),
+        DriverKind::Computer => (true, Some(!n)),
     }
 }
 
@@ -420,7 +421,7 @@ mod tests {
             ),
             Ok(None)
         );
-        assert_eq!(voice_mark(2, 3), (true, Some(!2)));
+        assert_eq!(voice_mark(2, DriverKind::Computer), (true, Some(!2)));
         assert_eq!(sound_from_word(NONE), None);
         assert_eq!(sound_from_word(7), Some(7));
         assert_eq!(sound_to_word(None), NONE);

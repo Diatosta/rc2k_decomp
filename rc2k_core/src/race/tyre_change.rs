@@ -3,13 +3,14 @@
 //! time). Clock, button, drawing and press time come through `Io`.
 
 /// The gauge's stage.
-pub mod stage {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stage {
     /// Waiting for the button to be let go.
-    pub const LET_GO: u32 = u32::MAX;
+    LetGo,
     /// Running.
-    pub const RUNNING: u32 = 0;
+    Running,
     /// Done: the time is kept.
-    pub const DONE: u32 = 1;
+    Done,
 }
 
 /// Longest a change runs (ms) before it ends with an empty gauge.
@@ -22,8 +23,7 @@ pub(crate) const FILL_MS: u32 = 500;
 pub struct Gauge {
     /// The gauge's fill.
     pub gauge: u32,
-    /// One of the `stage` constants.
-    pub stage: u32,
+    pub stage: Stage,
     /// The start's clock, then the time.
     pub clock: u32,
 }
@@ -67,23 +67,23 @@ pub fn turn<I: Io>(start: bool, g: &mut Gauge, io: &mut I) -> Result<u32, I::Err
         let clock = io.tick()?;
         *g = Gauge {
             gauge: 0,
-            stage: stage::LET_GO,
+            stage: Stage::LetGo,
             clock,
         };
         io.draw(g)?;
         At::LetGo
     } else {
         match g.stage {
-            stage::LET_GO => At::LetGo,
-            stage::DONE => return Ok(g.clock),
-            _ => At::Read,
+            Stage::LetGo => At::LetGo,
+            Stage::Done => return Ok(g.clock),
+            Stage::Running => At::Read,
         }
     };
     loop {
         at = match at {
             At::LetGo => {
                 if !io.pressed()? {
-                    g.stage = stage::RUNNING;
+                    g.stage = Stage::Running;
                 }
                 return Ok(0);
             }
@@ -115,7 +115,7 @@ pub fn turn<I: Io>(start: bool, g: &mut Gauge, io: &mut I) -> Result<u32, I::Err
                 if g.clock < io.record() {
                     io.beaten(g.clock);
                 }
-                g.stage = stage::DONE;
+                g.stage = Stage::Done;
                 io.draw(g)?;
                 return Ok(g.clock);
             }
@@ -172,17 +172,17 @@ mod tests {
     fn a_change() {
         let mut g = Gauge {
             gauge: 9,
-            stage: 7,
+            stage: Stage::Running,
             clock: 9,
         };
         // Started with the button still held: waiting.
         let mut io = script(&[1000], &[true], 0);
         assert_eq!(turn(true, &mut g, &mut io), Ok(0));
-        assert_eq!((g.stage, io.drawn.len()), (stage::LET_GO, 1));
+        assert_eq!((g.stage, io.drawn.len()), (Stage::LetGo, 1));
         // Let go: running.
         let mut io = script(&[], &[false], 0);
         assert_eq!(turn(false, &mut g, &mut io), Ok(0));
-        assert_eq!(g.stage, stage::RUNNING);
+        assert_eq!(g.stage, Stage::Running);
         // A quarter of a second in: the gauge half full.
         let mut io = script(&[1250], &[false], 0);
         assert_eq!(turn(false, &mut g, &mut io), Ok(0));
@@ -192,7 +192,7 @@ mod tests {
         assert_eq!(turn(false, &mut g, &mut io), Ok(0x800));
         assert_eq!(
             (g.stage, g.clock, io.beaten),
-            (stage::DONE, 0x800, Some(0x800))
+            (Stage::Done, 0x800, Some(0x800))
         );
         // Done: the time again.
         let mut io = script(&[], &[], 0);
@@ -203,15 +203,15 @@ mod tests {
     fn press_and_timeout() {
         let mut g = Gauge {
             gauge: 0x100,
-            stage: stage::RUNNING,
+            stage: Stage::Running,
             clock: 0,
         };
         let mut io = script(&[60000], &[true], 0);
         assert_eq!(turn(false, &mut g, &mut io), Ok(0xFF00 / 16));
-        assert_eq!(g.stage, stage::DONE);
+        assert_eq!(g.stage, Stage::Done);
         let mut g = Gauge {
             gauge: 0xF618,
-            stage: stage::RUNNING,
+            stage: Stage::Running,
             clock: 0,
         };
         let mut io = script(&[60000, 60000], &[false], 0);

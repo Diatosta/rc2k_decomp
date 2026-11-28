@@ -11,6 +11,7 @@
 use crate::errors::{BadInput, Refused};
 use crate::physics::flow::g;
 use crate::race::owner::Race;
+use rc2k_core::race::cars::DriverKind;
 
 /// The frame's block copied to the replay's (`drive::load_replay_cars` reads it).
 fn load_frame(race: &Race) {
@@ -42,7 +43,7 @@ pub fn show_replay_still(race: &Race, o: crate::owners::Owners<'static>) -> Resu
     race.shared.work_mut().current_car = 0;
     loop {
         load_car::load_car(&race.shared)?;
-        if !matches!(race.shared.car().driver_kind, 0 | 2) {
+        if race.shared.car().driver_kind == DriverKind::Player {
             race.replay.replay_frames_mut().step_first = 1;
             crate::physics::camera_frame::camera_frame(
                 &crate::physics::step_inputs::StepInputs::of(race).camera(),

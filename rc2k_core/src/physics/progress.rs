@@ -4,6 +4,7 @@
 //! passed (their x87 distance and angle stay with the callers).
 
 use crate::Invalid;
+use crate::race::cars::DriverKind;
 
 /// The start's "go" notice.
 pub const GO_NOTICE: u32 = 0xC7;
@@ -18,8 +19,8 @@ pub(crate) const NO_GO_CHEAT: u32 = 16;
 /// What the "go" notice tests.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GoFacts {
-    /// The grades' mode.
-    pub mode: u32,
+    /// Who drives the car.
+    pub driver: DriverKind,
     /// The start's count down.
     pub countdown: u32,
     /// The "go" shown.
@@ -31,10 +32,10 @@ pub struct GoFacts {
 }
 
 impl GoFacts {
-    /// Whether the "go" is given now: mode 1, the count down, `gone` and `finished` 0 and the
+    /// Whether the "go" is given now: a player's car, the count down, `gone` and `finished` 0 and the
     /// cheat bit clear.
     pub fn go_due(&self) -> bool {
-        self.mode == 1
+        self.driver == DriverKind::Player
             && self.countdown == 0
             && self.gone == 0
             && self.finished == 0

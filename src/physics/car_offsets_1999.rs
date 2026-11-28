@@ -291,18 +291,37 @@ pub(crate) const FLAG_FIELDS: [(&str, usize); 21] = [
     ("view_covered", 1),
 ];
 
+/// The fields the record holds as states, each with how many words the game writes there (the
+/// words 0 up to this many less one): who drives (0 .. 3), the last gear change (0 and 1 here:
+/// -1 is a word of 0xFF bytes, which a byte-wise fill cannot give).
+pub(crate) const STATE_FIELDS: [(&str, u8); 2] = [("driver_kind", 3), ("gear_changed", 2)];
+
 /// The byte `byte` at the 1999 offset `offset` as the record can hold it: a flag word's first
-/// byte is 0 or 1 and the other three are 0 (what the game wrote there), any other byte stays.
+/// byte is 0 or 1, a state word's one of its words and the other three bytes 0 (what the game
+/// wrote there), any other byte stays.
 pub fn as_held(offset: usize, byte: u8) -> u8 {
+    let word_of = |name: &str| {
+        FIELDS
+            .iter()
+            .find(|(field, _, _)| *field == name)
+            .map(|(_, start, len)| (*start, *len))
+    };
     let in_flag = FIELDS
         .iter()
         .filter(|(name, _, _)| FLAG_FIELDS.iter().any(|(flag, _)| flag == name))
         .find(|(_, start, len)| (*start..start + len).contains(&offset));
     match in_flag {
-        Some((_, start, _)) if (offset - start).is_multiple_of(4) => byte & 1,
-        Some(_) => 0,
-        None => byte,
+        Some((_, start, _)) if (offset - start).is_multiple_of(4) => return byte & 1,
+        Some(_) => return 0,
+        None => {}
     }
+    for (name, words) in STATE_FIELDS {
+        let (start, len) = word_of(name).expect("a field of the car");
+        if (start..start + len).contains(&offset) {
+            return if offset == start { byte % words } else { 0 };
+        }
+    }
+    byte
 }
 
 /// Where each field of `FIELDS` starts in the flat bytes of a car's walk, found once (every car

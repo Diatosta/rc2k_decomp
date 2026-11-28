@@ -228,13 +228,13 @@ fn give_side(p: &mut Player, data: &RaceData, side: &Side) {
     give_outcome(p, data.result(side.k));
 }
 
-/// A car's outcome into its record: a result of -1 or -2 sets the time to 0x36EE80 and the entry
+/// A car's outcome into its record: a result of -1 or -2 sets the time to `event::NO_TIME` and the entry
 /// to 6 (out); any other copies the time, the result word, the seconds rounded times 10
 /// (`figure`) and the 0x40 bytes of data (`best_line`).
 fn give_outcome(p: &mut Player, result: &RaceResult) {
     let r = result.result;
     if r == -2i32 as u32 || r == -1i32 as u32 {
-        p.time = 0x36EE80;
+        p.time = rc2k_core::menu::event::NO_TIME;
         p.entry = 6;
     } else {
         p.time = result.time;

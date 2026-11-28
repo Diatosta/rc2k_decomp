@@ -6,6 +6,7 @@ use crate::errors::Refused;
 use crate::net::owner::Net;
 use crate::race::owner::Race;
 use rc2k_core::net::{bots, record};
+use rc2k_core::race::cars::DriverKind;
 use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
 
 /// The host's setting as its record says (0 when no host is listed).
@@ -87,7 +88,7 @@ pub fn make_drivers(race: &Race, net: &Net) -> Result<(), Refused> {
     }
     for k in 0..count {
         let car = &mut race.car_blocks_mut().cars[(players + k) as usize];
-        car.driver_kind = 2;
+        car.driver_kind = DriverKind::Computer;
         car.start_share = bots::pace_share(k);
     }
     Ok(())

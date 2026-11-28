@@ -33,7 +33,7 @@ macro_rules! same_bits_by_value {
         }
     )*};
 }
-same_bits_by_value!(u32, i32, bool);
+same_bits_by_value!(u32, i32, bool, rc2k_core::race::cars::DriverKind);
 
 impl SameBits for f32 {
     fn same_bits(&self, other: &Self) -> bool {
@@ -99,7 +99,7 @@ car_view! {
     camera_switch_share: f32,
     option_bits: u32,
     parts_present: u32,
-    driver_kind: u32,
+    driver_kind: rc2k_core::race::cars::DriverKind,
     lights_on: bool,
     camera_mode_is_2_or_3: bool,
     view_covered: bool,

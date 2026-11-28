@@ -15,6 +15,7 @@ use crate::physics::tables_store::PhysicsTables;
 use crate::race::numbers_store::Numbers;
 use crate::race::owner_shared::RaceShared;
 use rc2k_core::physics::gear_shifts::Change;
+use rc2k_core::physics::gearbox::GearChange;
 
 fn ratio_gear(g: i32) -> Result<(), Refused> {
     if (-1..=7).contains(&g) {
@@ -35,7 +36,7 @@ fn change_gear_at(numbers: &Numbers, car: &mut Car, tables: &PhysicsTables) -> R
         return Ok(());
     }
     let mark = |car: &mut Car| {
-        car.gear_changed = 1;
+        car.gear_changed = Some(GearChange::Up);
         car.gear_change_pending = true;
     };
     let neutral = |car: &mut Car| {

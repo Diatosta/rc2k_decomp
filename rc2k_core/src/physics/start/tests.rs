@@ -52,9 +52,9 @@ fn count_down() {
     c.finished = true;
     assert_eq!(c.count_down_start(), StartCount::Stopped);
     let mut s = 698;
-    assert!(!stuck_tick(1, &mut s));
-    assert!(stuck_tick(3, &mut s));
-    assert!(!stuck_tick(2, &mut s));
+    assert!(!stuck_tick(DriverKind::Player, &mut s));
+    assert!(stuck_tick(DriverKind::Player, &mut s));
+    assert!(!stuck_tick(DriverKind::Computer, &mut s));
     assert_eq!(s, 0);
 }
 

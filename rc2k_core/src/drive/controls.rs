@@ -2,6 +2,8 @@
 //! the pedals stepped by keys or set by a device, the reset key held long enough, and a device's
 //! first reading's curve.
 
+use crate::race::cars::DriverKind;
+
 /// What the keys word gives.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Keys {
@@ -37,13 +39,13 @@ pub fn flipped(v: bool) -> bool {
 }
 
 /// Whether the computer drives the car: its switch, or race mode 2 with
-/// the grades' mode 2 (each asked only when the one before does not decide).
+/// a computer driver (each asked only when the one before does not decide).
 pub fn computer_drives(
     switch: bool,
     mode: impl FnOnce() -> u32,
-    grades: impl FnOnce() -> u32,
+    driver: impl FnOnce() -> DriverKind,
 ) -> bool {
-    switch || (mode() == 2 && grades() == 2)
+    switch || (mode() == 2 && driver() == DriverKind::Computer)
 }
 
 /// A pedal's top and step.
@@ -141,7 +143,7 @@ mod tests {
         assert!(!flipped(true));
         assert!(flipped(false));
         assert!(computer_drives(true, || unreachable!(), || unreachable!()));
-        assert!(computer_drives(false, || 2, || 2));
+        assert!(computer_drives(false, || 2, || DriverKind::Computer));
         assert!(!computer_drives(false, || 1, || unreachable!()));
     }
 

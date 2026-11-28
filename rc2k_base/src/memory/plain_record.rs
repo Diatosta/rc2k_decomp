@@ -105,7 +105,9 @@ impl PlainRecord for bool {
 }
 
 /// A value a record holds as a flag or a state but that the walk and the files know as one
-/// 32-bit word (0 / 1 for a flag): what a `#[plain(word)]` field is.
+/// 32-bit word (0 / 1 for a flag): what a `#[plain(word)]` field is. The trait is this crate's,
+/// so it can stand for the core's own states too (`memory::word_states`); the game's records
+/// and states elsewhere implement it for their own types.
 pub trait WordValue: Copy + PartialEq {
     /// The word the value stands for.
     fn to_word(self) -> u32;

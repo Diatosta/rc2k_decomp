@@ -20,6 +20,7 @@ pub mod session;
 pub mod shared_memory;
 pub mod shared_table;
 pub mod take_from_list;
+pub mod word_states;
 
 /// A list of blocks: what `allocate` adds to and `free_list` gives back in one go. Every
 /// user of the allocator has one of its own. (`rc2k_core::memory::List`, laid out as the

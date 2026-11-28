@@ -12,7 +12,7 @@ use crate::race::owner_shared::RaceShared;
 // Core: `rc2k_core::physics::gearbox::asked_gear`.
 pub(super) fn take_asked_gear(numbers: &Numbers, shared: &RaceShared) -> Result<(), Refused> {
     let run = || -> Result<(), Refused> {
-        shared.car_mut().gear_changed = 0;
+        shared.car_mut().gear_changed = None;
         let word: u32 = shared.car().input_keys;
         let asked = rc2k_core::physics::gearbox::asked_gear(word);
         let gear = allowed_gear(&shared.car(), numbers, asked)?;

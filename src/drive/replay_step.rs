@@ -22,7 +22,7 @@ fn car_step(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refuse
     let block = race.shared.work().car_block(slot as usize);
     race.shared.work_mut().work_block = block;
     crate::drive::load_car::load_car(&race.shared)?;
-    if race.shared.car().driver_kind != 0 {
+    if race.shared.car().driver_kind.is_car() {
         crate::drive::read_car_controls::read_car_controls(race, scene, net)?;
         crate::physics::gear_input_rules::gear_input_rules(
             &mut race.shared.car_mut(),

@@ -2,6 +2,7 @@
 //! a jump start's penalty, the start's count down and the stuck car put back.
 
 use super::notices::Notice;
+use crate::race::cars::DriverKind;
 
 /// The work copy's start fields.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -62,10 +63,10 @@ pub enum StartCount {
 /// The stuck count at which the car is put back on the line.
 pub(crate) const STUCK_LIMIT: u32 = 700;
 
-/// With the grades' mode 0 or 2 the stuck count is 0; else it goes up, and at 700 or more
-/// (unsigned) the car is to be put back on the line.
-pub fn stuck_tick(mode: u32, stuck: &mut u32) -> bool {
-    if mode == 2 || mode == 0 {
+/// With no driver or the computer driving, the stuck count is 0; else it goes up, and at 700 or
+/// more (unsigned) the car is to be put back on the line.
+pub fn stuck_tick(driver: DriverKind, stuck: &mut u32) -> bool {
+    if matches!(driver, DriverKind::Computer | DriverKind::Empty) {
         *stuck = 0;
         return false;
     }

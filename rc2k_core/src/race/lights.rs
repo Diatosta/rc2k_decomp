@@ -18,14 +18,22 @@ pub fn lights_drawn(
         && !(shown && hidden())
 }
 
-/// A nibble-wise step: `prev`'s bits in `keep` and `bits`.
-fn set(prev: u32, keep: u32, bits: u32) -> u32 {
-    (prev & keep) | bits
+/// The light word's nibble that holds the lamps' pattern (bits 0 ..= 3).
+const PATTERN_NIBBLE: u32 = 0;
+/// The nibble that holds whether the lights are on (bits 4 ..= 7; 2 on, 1 on with the beams).
+const ON_NIBBLE: u32 = 1;
+/// The nibble that holds the high beam's state (bits 8 ..= 11).
+const HIGH_NIBBLE: u32 = 2;
+
+/// `word` with its nibble `nibble` (0 the lowest) set to `value` (at most 0xF).
+fn put_nibble(word: u32, nibble: u32, value: u32) -> u32 {
+    let at = 4 * nibble;
+    (word & !(0xF << at)) | (value << at)
 }
 
-/// A drawn car's light word from `prev`: 0x21; for the shown car with beams 0x12, then 0x14
-/// unless the kind is 1, then 0x11 unless it is 2 or 3; then 0x100 in the third nibble, 0x200
-/// with `high` (the shown car only).
+/// A drawn car's light word from `prev`: on 2, pattern 1; for the shown car with beams on 1 and
+/// pattern 2, then 4 unless the kind is 1, then 1 unless it is 2 or 3; then 1 in the high nibble,
+/// 2 with `high` (the shown car only).
 pub fn light_word(
     prev: u32,
     shown: bool,
@@ -33,22 +41,22 @@ pub fn light_word(
     kind: impl FnOnce() -> u32,
     high: u32,
 ) -> u32 {
-    let mut w = set(prev, 0xFFFF_FF0F, 0x20);
-    w = set(w, 0xFFFF_FFF0, 1);
+    let mut w = put_nibble(prev, ON_NIBBLE, 2);
+    w = put_nibble(w, PATTERN_NIBBLE, 1);
     if shown && beams() {
-        w = set(w, 0xFFFF_FF0F, 0x10);
-        w = set(w, 0xFFFF_FFF0, 2);
+        w = put_nibble(w, ON_NIBBLE, 1);
+        w = put_nibble(w, PATTERN_NIBBLE, 2);
         let kind = kind();
         if kind != 1 {
-            w = set(w, 0xFFFF_FFF0, 4);
+            w = put_nibble(w, PATTERN_NIBBLE, 4);
             if kind != 2 && kind != 3 {
-                w = set(w, 0xFFFF_FFF0, 1);
+                w = put_nibble(w, PATTERN_NIBBLE, 1);
             }
         }
     }
-    w = set(w, 0xFFFF_F0FF, 0x100);
+    w = put_nibble(w, HIGH_NIBBLE, 1);
     if high != 0 && (high != 1 || shown) {
-        w = set(w, 0xFFFF_F0FF, 0x200);
+        w = put_nibble(w, HIGH_NIBBLE, 2);
     }
     w
 }

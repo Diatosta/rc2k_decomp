@@ -63,6 +63,18 @@ impl Raw for bool {
     }
 }
 
+impl Raw for Option<rc2k_core::physics::gearbox::GearChange> {
+    fn raw(&self) -> u32 {
+        rc2k_core::physics::gearbox::GearChange::word(*self)
+    }
+}
+
+impl Raw for rc2k_core::race::cars::DriverKind {
+    fn raw(&self) -> u32 {
+        self.word()
+    }
+}
+
 impl Raw for i32 {
     fn raw(&self) -> u32 {
         *self as u32

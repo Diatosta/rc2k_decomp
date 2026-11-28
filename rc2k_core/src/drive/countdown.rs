@@ -2,6 +2,7 @@
 //! played for a listed car; a hold counted down after the start.
 
 use crate::audio::voices::codriver_copy;
+use crate::race::cars::DriverKind;
 
 /// The count down's length in hundredths (held there) and the seconds it shows.
 pub(crate) const LENGTH: u32 = 1500;
@@ -21,8 +22,8 @@ pub enum Beep {
 
 /// For a car not finished and running, the time since the count down's start (`elapsed`, asked
 /// only then), held at `LENGTH`, in seconds and hundredths.
-pub fn countdown_beep(finished: u32, running: u32, elapsed: impl FnOnce() -> u32) -> Beep {
-    if finished != 0 || running == 0 {
+pub fn countdown_beep(finished: u32, driver: DriverKind, elapsed: impl FnOnce() -> u32) -> Beep {
+    if finished != 0 || driver == DriverKind::Empty {
         return Beep::Idle;
     }
     let mut t = elapsed();
@@ -85,33 +86,51 @@ mod tests {
 
     #[test]
     fn beeps() {
-        assert_eq!(countdown_beep(1, 1, || unreachable!()), Beep::Idle);
-        assert_eq!(countdown_beep(0, 0, || unreachable!()), Beep::Idle);
-        assert_eq!(countdown_beep(0, 1, || u32::MAX), Beep::Before(u32::MAX));
         assert_eq!(
-            countdown_beep(0, 1, || 300),
+            countdown_beep(1, DriverKind::Player, || unreachable!()),
+            Beep::Idle
+        );
+        assert_eq!(
+            countdown_beep(0, DriverKind::Empty, || unreachable!()),
+            Beep::Idle
+        );
+        assert_eq!(
+            countdown_beep(0, DriverKind::Player, || u32::MAX),
+            Beep::Before(u32::MAX)
+        );
+        assert_eq!(
+            countdown_beep(0, DriverKind::Player, || 300),
             Beep::At {
                 second: Some(3),
                 remainder: 0,
             }
         );
-        assert_eq!(countdown_beep(0, 1, || 300).cued_second(), Some(3));
         assert_eq!(
-            countdown_beep(0, 1, || 599),
+            countdown_beep(0, DriverKind::Player, || 300).cued_second(),
+            Some(3)
+        );
+        assert_eq!(
+            countdown_beep(0, DriverKind::Player, || 599),
             Beep::At {
                 second: Some(5),
                 remainder: 99,
             }
         );
-        assert_eq!(countdown_beep(0, 1, || 599).cued_second(), None);
         assert_eq!(
-            countdown_beep(0, 1, || 0x7FFF_FFFF),
+            countdown_beep(0, DriverKind::Player, || 599).cued_second(),
+            None
+        );
+        assert_eq!(
+            countdown_beep(0, DriverKind::Player, || 0x7FFF_FFFF),
             Beep::At {
                 second: None,
                 remainder: 0,
             }
         );
-        assert_eq!(countdown_beep(0, 1, || 0x7FFF_FFFF).cued_second(), None);
+        assert_eq!(
+            countdown_beep(0, DriverKind::Player, || 0x7FFF_FFFF).cued_second(),
+            None
+        );
     }
 
     #[test]

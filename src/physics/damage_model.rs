@@ -163,9 +163,20 @@ pub(super) mod proof {
     /// `fill` for the car, one draw for each dword of its walk.
     fn fill_car(car: &mut Car, rng: &mut Rng) {
         let count = car_words(car).len();
-        let bytes: Vec<u8> = (0..count)
+        let mut bytes: Vec<u8> = (0..count)
             .flat_map(|_| random_bits(rng).to_le_bytes())
             .collect();
+        // The two states a car holds as words only ever hold the words the game writes: who
+        // drives (0, 1, 2) and the last gear change (0, 1, -1).
+        for (name, words) in [
+            ("driver_kind", [0, 1, 2]),
+            ("gear_changed", [0, 1, u32::MAX]),
+        ] {
+            let at = crate::test_support::plain_paths::flat_offset(car, &format!(".{name}"))
+                .expect("a state field");
+            let drawn = u32::from_le_bytes(bytes[at..at + 4].try_into().expect("a word"));
+            bytes[at..at + 4].copy_from_slice(&words[drawn as usize % 3].to_le_bytes());
+        }
         crate::test_support::plain_paths::set_flat_bytes(car, &bytes);
     }
 
@@ -285,63 +296,64 @@ pub(super) mod proof {
     }
 
     /// The proofs' hashes, frozen (`RC2K_FREEZE_OUT` to make them again). They hash the car's
-    /// flags as 0 or 1 (`car_words`); they were made by the arithmetic that took the flags as
-    /// numbers, run through this same harness, so they stand for the original's results.
+    /// flags as 0 or 1 (`car_words`) and its two states as the words the game writes (`fill_car`); they
+    /// were made by the arithmetic that took the flags and states as numbers, run through this same
+    /// harness, so they stand for the original's results.
     const FROZEN: &[(&str, u64)] = &[
-        ("damage_model::add_hit_to_gear_gauge", 0xa12a695213ce2c4e),
-        ("damage_model::add_product", 0x412f3132dec0ee30),
-        ("damage_model::add_rate_to_clutch", 0x87cf898a801996d3),
-        ("damage_model::add_rate_to_gauge", 0x86c683573489d7aa),
-        ("damage_model::add_scaled_triple", 0x8500a62a1bb2dc78),
-        ("damage_model::add_triple_product", 0xbd0ede02973f6c8c),
+        ("damage_model::add_hit_to_gear_gauge", 0xf37102035116c517),
+        ("damage_model::add_product", 0x75dd920a42559f63),
+        ("damage_model::add_rate_to_clutch", 0xdfd198149e8fbc83),
+        ("damage_model::add_rate_to_gauge", 0x32b6ba36ec78e343),
+        ("damage_model::add_scaled_triple", 0xa7dc2a12ffae7398),
+        ("damage_model::add_triple_product", 0xa36d07c21177730d),
+        ("damage_model::add_wear", 0xcf94b31095990c8a),
         (
             "damage_model::add_wear into another cell",
-            0x2087dc007c793a25,
+            0xce89921c847ec168,
         ),
-        ("damage_model::add_wear", 0x038f84dfaeddc346),
-        ("damage_model::blend_wear_figures", 0xd3e0f868527a264c),
+        ("damage_model::blend_wear_figures", 0xc6d7a69fd72c358e),
+        ("damage_model::blend_wheel_loads", 0xa90f12cb93a8cf0a),
         (
             "damage_model::blend_wheel_loads at rest",
-            0x1f55a9aa474e899c,
+            0x37412d8bdb349b8a,
         ),
-        ("damage_model::blend_wheel_loads", 0x69f13da1024f89e8),
-        ("damage_model::brake_share_step", 0xe7d7985b31f39aa9),
-        ("damage_model::brake_wear_step", 0xb50f153ed0ed3abe),
-        ("damage_model::drive_a_slip_step", 0x1783ee110c6c809b),
+        ("damage_model::brake_share_step", 0xf9135e549f6f1931),
+        ("damage_model::brake_wear_step", 0x4c750afbb4fe1456),
+        ("damage_model::drive_a_slip_step", 0x9ccc1dd70fd54088),
+        ("damage_model::drive_extrapolation_step", 0xffbd250d736bdc07),
         (
             "damage_model::drive_extrapolation_step with a separate carried figure",
-            0x36f253568c3379f8,
+            0xd76af1b40995a858,
         ),
-        ("damage_model::drive_extrapolation_step", 0x896e29a3e6f77c38),
-        ("damage_model::engine_damage_carry", 0xb0524a909359ddbe),
-        ("damage_model::engine_over_limit", 0x51b1b9d8bf387d1d),
-        ("damage_model::engine_speed_share_step", 0xfbebae2f1d784ec5),
-        ("damage_model::fail_wheel", 0x03b6a4e855f39f7a),
-        ("damage_model::finish_shares", 0xb1dcc01522c9f0f7),
-        ("damage_model::gauge_totals", 0x0efc4208a5d5b62b),
-        ("damage_model::gear_wear_from_speed", 0x3f52c0b762e8a83b),
-        ("damage_model::hit_figures", 0x801458d9b0ea109d),
-        ("damage_model::hit_size_and_dive", 0xab3f9afbfc967fd5),
-        ("damage_model::lerp_gap", 0xd861c68eea08f4eb),
-        ("damage_model::means_and_engine_speed", 0xaffa474339b01e33),
-        ("damage_model::part_hit_figures", 0xaf4752fada9578de),
-        ("damage_model::scale_car_figures", 0xd2612ffa4d591cdf),
-        ("damage_model::scale_hit_size", 0xa5a3f133f9478571),
-        ("damage_model::scale_part_hit_figures", 0x65293fb9e703adf4),
-        ("damage_model::speed_share_step", 0xa7ec6b91ef7826fa),
-        ("damage_model::square_dive", 0x58e74b455ea07c9b),
-        ("damage_model::square_into another cell", 0x9590d6489e506e34),
-        ("damage_model::square_into", 0xe614f0720e34a12d),
-        ("damage_model::subtract_rate", 0x2d255e32cba486e0),
-        ("damage_model::subtract_wear", 0xf8bafd67d03eb427),
-        ("damage_model::the touch-down load", 0x4ec360c6dd1b2c52),
+        ("damage_model::engine_damage_carry", 0x5a6601bef7521322),
+        ("damage_model::engine_over_limit", 0x99625fcac160b692),
+        ("damage_model::engine_speed_share_step", 0xd8153cc42c2673cd),
+        ("damage_model::fail_wheel", 0x5aa3ceb8fde1089d),
+        ("damage_model::finish_shares", 0x1d53658dd22d1805),
+        ("damage_model::gauge_totals", 0xa4cbcea1c9f4d85b),
+        ("damage_model::gear_wear_from_speed", 0xab977aa75eb5180e),
+        ("damage_model::hit_figures", 0x32b1035565489a89),
+        ("damage_model::hit_size_and_dive", 0xd449df46a3a5e4d5),
+        ("damage_model::lerp_gap", 0x1f590f56027dffd3),
+        ("damage_model::means_and_engine_speed", 0xae7e89da147640f7),
+        ("damage_model::part_hit_figures", 0x6fe6c0ddd3fb74fb),
+        ("damage_model::scale_car_figures", 0xdf5d855aa2d8e3e2),
+        ("damage_model::scale_hit_size", 0x375447721cabc0c4),
+        ("damage_model::scale_part_hit_figures", 0x2ce8bde996a5442f),
+        ("damage_model::speed_share_step", 0x616667bf635d1479),
+        ("damage_model::square_dive", 0x5b6a47d03c3d576b),
+        ("damage_model::square_into", 0x3ab66fe9c0a3f8cf),
+        ("damage_model::square_into another cell", 0xf29e0f9c3c8f9068),
+        ("damage_model::subtract_rate", 0x6fd919b88b0919f2),
+        ("damage_model::subtract_wear", 0x4baccd97efb57b1d),
+        ("damage_model::the touch-down load", 0x2d349b6712c78111),
         (
             "damage_model::wheel_ride_height_from_share",
-            0x3655c2ec32868897,
+            0xe1f027484675fc1a,
         ),
         (
             "damage_model::wheel_stiffness_from_share",
-            0x7a78fe35554a3b23,
+            0x113ca2eb8348c703,
         ),
     ];
 }

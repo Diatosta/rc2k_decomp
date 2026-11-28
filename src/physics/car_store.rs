@@ -5,6 +5,9 @@
 //! byte (the replay file's layout is `drive::replay_state`'s, field by field). A field renamed
 //! after the held races' hashes were recorded keeps its old name as its `#[hash_path]`.
 
+use rc2k_core::physics::gearbox::GearChange;
+use rc2k_core::race::cars::DriverKind;
+
 /// The record: the work car, the cars' blocks and a view's copy of its car (`ViewCar`).
 #[derive(Clone, rc2k_derive::PlainRecord, rc2k_derive::ZeroCells)]
 pub struct Car {
@@ -150,8 +153,9 @@ pub struct Car {
     /// 1 on any contact this step.
     #[plain(word)]
     pub contact_flag: bool,
-    /// 1 a gear change happened, -1 refused.
-    pub gear_changed: i32,
+    /// The change the last gearbox turn made (the word: 1 up, -1 down, 0 none).
+    #[plain(word)]
+    pub gear_changed: Option<GearChange>,
     /// 1 from every gear change until `drive::set_listener` hands it to the effects' splines
     /// (`spline_gear_changed`) and clears it.
     #[plain(word)]
@@ -174,8 +178,9 @@ pub struct Car {
     pub all_wheels_off: bool,
     /// Ground points on hard surfaces among the first four.
     pub hard_ground_count: u32,
-    /// 0 no driver, 1 a player's car, 2 a computer car.
-    pub driver_kind: u32,
+    /// Who drives the block's car (the word: 0 nobody, 1 a player, 2 the computer).
+    #[plain(word)]
+    pub driver_kind: DriverKind,
     /// Probe points in use (at most 0x40).
     pub probe_count: u32,
     /// Steps the reset key has been held.

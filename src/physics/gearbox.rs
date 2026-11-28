@@ -13,6 +13,7 @@ use crate::physics::gear_bit::gear_bit;
 use crate::physics::gearing::{revs_from_speed_at, revs_from_wheels_at, wheels_from_revs_at};
 use crate::physics::tables_store::PhysicsTables;
 use crate::race::numbers_store::Numbers;
+use rc2k_core::physics::gearbox::GearChange;
 use std::cmp::Ordering;
 
 /// C0 of comparing `a` with `b`: below, or unordered (each a float or its bits).
@@ -27,7 +28,7 @@ pub fn below(a: impl crate::math::x87::Flt, b: impl crate::math::x87::Flt) -> bo
 pub fn settle(car: &mut Car) {
     car.drive_cut_steps = crate::physics::figures::DRIVE_CUT_STEPS;
     car.gear_change_hold = rc2k_core::physics::gear_shifts::HOLD;
-    car.gear_changed = 1;
+    car.gear_changed = Some(GearChange::Up);
     car.gear_change_pending = true;
 }
 

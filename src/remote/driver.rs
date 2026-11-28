@@ -384,7 +384,7 @@ fn state(o: &Owners<'static>, course: &Course) -> String {
         CAR.car_heading as i32,
         CAR.gear,
         CAR.gearbox_kind,
-        CAR.driver_kind,
+        CAR.driver_kind.word(),
         race.shared.run().gear_inputs.steer as i32,
         race.shared.run().gear_inputs.first,
         race.shared.run().gear_inputs.second,

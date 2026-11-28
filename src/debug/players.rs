@@ -70,7 +70,7 @@ type CarField = fn(&Car) -> u32;
 
 /// The car dump's labels and fields (it shows `racefinished` twice).
 const CAR_ROWS: [(&str, CarField); 7] = [
-    ("driver", |c| c.driver_kind),
+    ("driver", |c| c.driver_kind.word()),
     ("racefinished", |c| c.finish_flag),
     ("currsegment", |c| c.splits_passed),
     ("nextcheckpoint", |c| c.splits_recorded),

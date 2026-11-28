@@ -9,6 +9,7 @@ use crate::physics::car_store::Car;
 use crate::race::owner::Race;
 use crate::race::owner_shared::RaceShared;
 use crate::race::tables_store::Listed;
+use rc2k_core::race::cars::DriverKind;
 
 /// The eight car blocks (fixed; `car_blocks` lists them), 0xFE0 apart. Player n's (0, 1) kind, tyre
 /// and colours word: `car_kinds[n]`, `car_tyres[n]`, `car_colours[n]`.
@@ -24,6 +25,7 @@ pub const TEXT_LEN: usize = 0x708;
 enum Field {
     Word(fn(&mut Car) -> &mut u32),
     Flag(fn(&mut Car) -> &mut bool),
+    Driver(fn(&mut Car) -> &mut DriverKind),
     Float(fn(&mut Car) -> &mut f32),
 }
 
@@ -33,6 +35,7 @@ impl Field {
         match self {
             Field::Word(field) => *field(car) = v,
             Field::Flag(field) => *field(car) = v != 0,
+            Field::Driver(field) => *field(car) = DriverKind::from_word(v),
             Field::Float(field) => *field(car) = f32::from_bits(v),
         }
     }
@@ -69,7 +72,7 @@ const CLEARED: [Field; 22] = [
 /// `time_left` the stage's number (`stage_numbers`) x 100.
 fn reset_block(n: u32, cars: u32, number: u32) -> Vec<(Field, u32)> {
     let mut writes: Vec<(Field, u32)> =
-        vec![(Field::Word(|c| &mut c.driver_kind), (n < cars) as u32)];
+        vec![(Field::Driver(|c| &mut c.driver_kind), u32::from(n < cars))];
     writes.extend(CLEARED.iter().map(|&field| (field, 0)));
     writes.push((Field::Word(|c| &mut c.gearbox_kind), 1));
     writes.push((Field::Word(|c| &mut c.time_left), number.wrapping_mul(100)));
@@ -114,7 +117,7 @@ pub fn drop_absent_player(race: &Race) {
         };
         if let Some(n) = out {
             let mut blocks = race.car_blocks_mut();
-            blocks.cars[n as usize].driver_kind = 0u32;
+            blocks.cars[n as usize].driver_kind = DriverKind::Empty;
             blocks.cars[n as usize].view_covered = true;
         }
     }
@@ -538,7 +541,7 @@ pub(super) fn set_up_mode_2_cars(race: &Race) -> Result<(), Refused> {
         race.car_blocks_mut().cars[n as usize].steering_sensitivity = 0x80u32;
     }
     for n in 1..4 {
-        race.car_blocks_mut().cars[n as usize].driver_kind = 0u32;
+        race.car_blocks_mut().cars[n as usize].driver_kind = DriverKind::Empty;
     }
     set_player_car_kinds(race);
     race.shared.run_mut().noise_state = race.shared.tables().noise_seed;
@@ -741,6 +744,7 @@ mod tests {
         crate::physics::car_offsets_1999::offset_changed_by(|car| match field {
             Field::Word(field) => *field(car) = 1,
             Field::Flag(field) => *field(car) = true,
+            Field::Driver(field) => *field(car) = DriverKind::Player,
             Field::Float(field) => *field(car) = f32::from_bits(1),
         })
     }
