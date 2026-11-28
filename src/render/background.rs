@@ -120,7 +120,7 @@ pub fn defer_pixels(target: &Target, generation: u64, pixels: &std::sync::Arc<Ve
 
 /// Notes the background `source` gives, when the GPU can keep it for `target`.
 fn defer_with(target: &Target, source: impl FnOnce() -> Option<Pending>) -> bool {
-    if !super::gpu_running() || target.bits != 32 || target.pitch != target.width * 4 {
+    if !super::gpu_frame::started() || target.bits != 32 || target.pitch != target.width * 4 {
         return false;
     }
     let Some(held) = crate::gfx::locked_pixels::bytes_of(target.pixels) else {
@@ -136,15 +136,15 @@ fn defer_with(target: &Target, source: impl FnOnce() -> Option<Pending>) -> bool
     // canvas, which holds either the last frame's picture (which the GPU does not need) or
     // foreground drawn this frame, is blanked: the frame is the GPU's from here, with a canvas
     // that has written nothing yet.
-    let holds = super::GPU_HOLDS_FRAME.load(Relaxed);
+    let holds = super::gpu_frame::holds_frame();
     if holds {
-        crate::gfx::draw2d::quads::discard_pending();
+        super::gpu_frame::drop_noted_2d();
     }
     if written || !holds {
         target.with_canvas(super::canvas_rows::mark_unwritten);
         held.take_written_rows(target.pitch);
     }
-    super::GPU_HOLDS_FRAME.store(true, Relaxed);
+    super::gpu_frame::set_holds_frame(true);
     *PENDING.lock().unwrap() = Some(background);
     RECORDED.store(true, Relaxed);
     true

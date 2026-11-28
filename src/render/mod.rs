@@ -11,10 +11,10 @@ mod canvas_rows;
 pub(crate) mod choice;
 mod counters;
 pub(crate) mod dev;
-#[cfg_attr(handheld, path = "frame_end_panel.rs")]
 mod frame_end;
 mod gl_batching;
 pub(crate) mod gles;
+mod gpu_frame;
 pub(crate) mod mirror;
 pub(crate) mod wash;
 // The handheld has no Vulkan: its GPU is reached through `gles`, by the same name here.
@@ -25,6 +25,7 @@ pub(crate) mod gpu;
 pub(crate) mod rasteriser;
 #[cfg(target_arch = "aarch64")]
 mod rasteriser_neon;
+pub(crate) mod session;
 mod small_frame;
 mod software;
 
@@ -369,9 +370,6 @@ fn menu_high_percent() -> Option<u32> {
     (percent > 100 && !FLUSH_RACING.load(Relaxed)).then_some(percent)
 }
 
-/// Whether the GPU holds the frame: the 3D of a race or of a menu on the GPU backend.
-static GPU_HOLDS_FRAME: AtomicBool = AtomicBool::new(false);
-
 /// Whether the GPU drew 3D since the last frame's end. A menu frame with none (a fade, a list
 /// of texts) goes back to the rasteriser's picture at its end, for 2D code that reads the
 /// screen's memory back.
@@ -386,45 +384,33 @@ pub fn draw(screen: (usize, usize), racing: bool, target: &Target, commands: Com
     FLUSH_RACING.store(racing, Relaxed);
     if target.bits == 32 {
         let mut running = backend::lock();
-        if let Some(gpu) = running.as_mut().and_then(backend::Running::drawing) {
+        if let Some(running) = running.as_mut() {
             target.require_tight_rows();
             // On the first one, the picture so far goes over as written pixels: the canvas is
             // whole.
-            if !GPU_HOLDS_FRAME.swap(true, Relaxed) {
+            if !gpu_frame::set_holds_frame(true) {
                 // The rasteriser's picture, written in place, unnoted.
                 target.note_all_rows_written();
             }
             GPU_DREW_THIS_FRAME.store(true, Relaxed);
-            gpu.draw(target, commands);
+            running.drawing().draw(target, commands);
             return;
         }
     }
-    let Some(commands) = frame_end::draw_on_gl(target, commands) else {
-        return;
-    };
     give_frame_back(target);
     // Whatever was noted for a GPU is on the canvas before the rasteriser draws.
-    crate::gfx::draw2d::quads::before_canvas_write();
+    gpu_frame::draw_noted_2d_on_canvas();
     software::Software { screen }.draw(target, commands);
-}
-
-/// Whether the GPU holds the frame now (the canvas is then only what the game wrote since the
-/// last flush).
-pub fn frame_on_gpu() -> bool {
-    GPU_HOLDS_FRAME.load(Relaxed)
 }
 
 /// The GPU's picture back in the canvas, if it holds the frame and something wants the true one.
 pub fn bring_back(target: &Target) {
-    if !GPU_HOLDS_FRAME.load(Relaxed) {
+    if !gpu_frame::holds_frame() {
         return;
     }
     let began = std::time::Instant::now();
     bring_back_now(target);
-    COUNTERS.read_backs.fetch_add(1, Relaxed);
-    COUNTERS
-        .read_back_micros
-        .fetch_add(began.elapsed().as_micros() as u64, Relaxed);
+    note_read_back(began);
 }
 
 /// The frames of a video being rendered, read back from the GPU one frame behind the game: the
@@ -449,7 +435,7 @@ fn frame_stays_on_gpu(racing: bool) -> bool {
 /// The frame back for good: the rasteriser draws from here.
 fn give_frame_back(target: &Target) {
     bring_back(target);
-    GPU_HOLDS_FRAME.store(false, Relaxed);
+    gpu_frame::set_holds_frame(false);
 }
 
 // ---- textures' changes ----
@@ -476,19 +462,15 @@ impl TextureChanges {
 
 static CHANGED_TEXTURES: Mutex<Option<TextureChanges>> = Mutex::new(None);
 
-/// Whether a GPU backend has started: only then are the textures' changes kept (nothing
+/// A GPU backend has started and keeps textures: their changes are kept from now on (nothing
 /// else asks for them).
-static GPU_STARTED: AtomicBool = AtomicBool::new(false);
-
-/// A GPU backend has started and keeps textures: their changes are kept from now on.
 pub(crate) fn gpu_started() {
-    crate::gfx::draw2d::quads::gpu_changed();
-    GPU_STARTED.store(true, Relaxed);
+    gpu_frame::set_started(true);
 }
 
 /// Whether a GPU backend is running: what started, not what was asked for.
 pub fn gpu_running() -> bool {
-    GPU_STARTED.load(Relaxed)
+    gpu_frame::started()
 }
 
 /// The renderer that draws the 3D now, as a wish names it: OpenGL, the GPU API (on the handheld
@@ -523,7 +505,7 @@ fn note_texture_change(pixels: TextureId, gone: bool) {
     if LEVELS_KEPT.load(Relaxed) {
         LEVEL_CHANGES.lock().unwrap().push(pixels);
     }
-    if GPU_STARTED.load(Relaxed) {
+    if gpu_frame::started() {
         CHANGED_TEXTURES
             .lock()
             .unwrap()

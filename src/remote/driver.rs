@@ -573,7 +573,7 @@ fn run(o: &Owners<'static>, line: &str) {
                 }
                 // The handheld's GL draws on its panel, not on a window of its own.
                 #[cfg(not(handheld))]
-                if let Some(gl) = crate::render::gles::window() {
+                if let Some(gl) = crate::render::session::window() {
                     gl.set_size(w, h);
                 }
                 "ok".to_string()

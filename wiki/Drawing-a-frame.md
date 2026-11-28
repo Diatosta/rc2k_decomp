@@ -109,7 +109,7 @@ In this program these calls draw nothing. They **note** what was asked
 
 ## The command list
 
-`src/render/mod.rs` defines what the renderers must agree on (how a frame ends is `render/frame_end.rs` on the systems with a window and `render/frame_end_panel.rs` on the handheld, chosen once, with the same function names; the backend that runs, the GPU API's or the OpenGL one, is held behind one lock in `render/backend.rs`, never both):
+`src/render/mod.rs` defines what the renderers must agree on (how a frame ends is `render/frame_end.rs`, one file for every backend (the handheld's panel has no window, stretched or queued read-back of its own); the renderers' start, stop, window and targets' size are one facade, `render/session.rs`, which is all the shell and the remote driver name; whether a GPU backend holds the frame is told to the 2D recorder by `render/gpu_frame.rs` alone; the backend that runs, the GPU API's or the OpenGL one, is held behind one lock in `render/backend.rs`, never both):
 
 - `Command::Fan`: a span of vertices, the render states in force, the texture, and the fan's
   bounds on the screen. The states are a `RenderState` (`rc2k_core::draw_calls::render_state`): the

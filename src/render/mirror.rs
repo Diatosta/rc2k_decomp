@@ -32,7 +32,7 @@ pub(super) trait MirrorBackend {
 
 /// The backend that holds the frame, if one does.
 fn with_backend<R>(f: impl FnOnce(&mut dyn MirrorBackend) -> R) -> Option<R> {
-    if !GPU_HOLDS_FRAME.load(Relaxed) {
+    if !gpu_frame::holds_frame() {
         return None;
     }
     let mut running = backend::lock();

@@ -384,12 +384,21 @@ pub static ATLAS_BYTES: AtomicU64 = AtomicU64::new(0);
 /// Solid rectangles noted as quads.
 pub static SOLIDS: AtomicU64 = AtomicU64::new(0);
 
+/// Whether a GPU backend that draws the quads runs and holds the frame, as the renderer last
+/// said (`set_gpu_holds_frame`).
+static GPU_HOLDS_FRAME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The renderer's word of whether a GPU backend that draws the quads runs and holds the frame:
+/// the one thing the recorder needs to know of the renderer.
+pub fn set_gpu_holds_frame(holds: bool) {
+    GPU_HOLDS_FRAME.store(holds, Relaxed);
+}
+
 /// Whether a glyph drawn now on the screen may be noted as a quad: they are on, a GPU backend
 /// that draws them holds the frame, and it is not a race's frame.
 pub fn wanted() -> bool {
     drawn()
-        && crate::render::gpu_running()
-        && crate::render::frame_on_gpu()
+        && GPU_HOLDS_FRAME.load(Relaxed)
         && !crate::draw_calls::fans::noted::game_scratch()
             .is_some_and(|scratch| crate::scene::workers::in_race(scratch.game_scratch()))
 }

@@ -15,10 +15,6 @@ pub(crate) static GPU_VIEW: Mutex<(u64, Option<sdl::Texture>, (u32, u32))> =
 /// The wash texture of the menu's background (its version, the texture), kept while the
 /// background and the window's size stay the same.
 pub(crate) static WASH_TEXTURE: Mutex<Option<(u64, sdl::Texture)>> = Mutex::new(None);
-/// The GPU device the window's renderer runs on, while there is one (destroyed after the
-/// renderer by `swap_renderer`).
-pub(super) static WINDOW_DEVICE: Mutex<Option<crate::platform::ffi::sdl_gpu::Device>> =
-    Mutex::new(None);
 /// The GPU's colour target as a texture of the window's renderer: made once for a set of
 /// targets (`targets_made`, their number), in `GPU_VIEW`.
 pub(crate) fn make_view(
@@ -40,32 +36,6 @@ pub(crate) fn make_view(
         };
         *view = (targets_made, Some(made), (width, height));
     }
-}
-/// The window's renderer and the 3D's backend, started in the order the choice names (the GPU
-/// API's renderer on its device, OpenGL beside SDL's own renderer, SDL's own renderer with the
-/// software rasteriser); `None` when SDL makes no renderer at all. Logs what runs. `size` is the
-/// screen's: the OpenGL backend's window is made at it.
-pub(super) fn make_window_renderer(
-    window: sdl::Window,
-    size: (usize, usize),
-) -> Option<sdl::Renderer> {
-    let gpu_renderer = start_gpu_renderer(window);
-    // Next in the order: OpenGL, which shows its frames on a window of its own in place of
-    // the one SDL's renderer has (`render::gles`).
-    if gpu_renderer.is_none() {
-        crate::render::gles::start_on_window(window, size);
-    }
-    let renderer = gpu_renderer.or_else(|| sdl::create_renderer(window))?;
-    log(&format!(
-        "platform: the window's renderer is SDL's `{}`{}",
-        renderer.name(),
-        if crate::render::gpu_running() {
-            ", the 3D on a GPU backend"
-        } else {
-            ", the 3D on the software rasteriser"
-        }
-    ));
-    Some(renderer)
 }
 /// The shown window put into the kept window mode (`window_mode`); logs what SDL says.
 pub(super) fn set_window_mode(window: sdl::Window, size: (usize, usize)) {
@@ -102,7 +72,7 @@ pub(super) fn place_shown_window(
     height: usize,
     size_changed: bool,
 ) {
-    let Some(gl) = crate::render::gles::window() else {
+    let Some(gl) = crate::render::session::window() else {
         window.show_raised();
         return;
     };
@@ -125,43 +95,9 @@ pub(super) fn place_shown_window(
         window.hide();
     }
 }
-/// The GPU backend's targets at the screen's size; a backend that cannot make them is given up
-/// (the software rasteriser draws the 3D from here).
+/// The GPU backend's targets at the screen's size (`render::session::size_targets`).
 pub(super) fn size_gpu_targets(width: u32, height: u32) {
-    crate::render::gpu::size_targets(width, height);
-}
-/// The window's renderer on a GPU device, with the GPU backend started on the same device.
-/// `None` (each failure logged) when the GPU is not wanted or a step fails; the device is
-/// then given up and the caller makes SDL's own renderer. A backend that does not start
-/// leaves the window's GPU renderer in place, drawing the rasteriser's frames.
-pub(super) fn start_gpu_renderer(window: sdl::Window) -> Option<sdl::Renderer> {
-    if !crate::render::gpu::wanted() {
-        if !crate::render::gles::wanted() {
-            log("render: the software rasteriser draws the 3D (--renderer or RC2K_RENDERER)");
-        }
-        return None;
-    }
-    let device = if crate::render::choice::forced_failure("device") {
-        None
-    } else {
-        crate::render::gpu::make_device()
-    }?;
-    let renderer = if crate::render::choice::forced_failure("gpu_renderer") {
-        None
-    } else {
-        sdl::create_gpu_renderer(device, window)
-    };
-    let Some(renderer) = renderer else {
-        log(&format!(
-            "render: SDL makes no renderer on the GPU device: {}",
-            crate::platform::ffi::sdl_gpu::error()
-        ));
-        device.destroy();
-        return None;
-    };
-    *WINDOW_DEVICE.lock().unwrap() = Some(device);
-    crate::render::gpu::start(device);
-    Some(renderer)
+    crate::render::session::size_targets(width, height);
 }
 /// The 3D's renderer swapped for `wish` while the game runs: the frame is brought back into the
 /// canvas, the running backend and the window's renderer are stopped and made again as the
@@ -215,7 +151,7 @@ pub fn swap_renderer(
     Err(format!("{wish:?} does not start here"))
 }
 /// Stops what draws the 3D and shows the frame, and starts the renderers the choice `wish`
-/// names (`make_window_renderer`).
+/// names (`render::session::start`).
 pub(super) fn rebuild_renderer(
     wish: crate::render::choice::Wish,
     target: Option<&crate::render::Target>,
@@ -244,16 +180,11 @@ pub(super) fn rebuild_renderer(
     *WASH_TEXTURE.lock().unwrap() = None;
     crate::debug::imgui_sdl::renderer_going();
     // Where the player left the OpenGL backend's window, if it was the one shown.
-    let left_at = crate::render::gles::window().map(sdl::Window::position);
-    crate::render::gles::stop();
-    crate::render::gpu::stop();
-    sdl::destroy_renderer(renderer);
-    if let Some(device) = WINDOW_DEVICE.lock().unwrap().take() {
-        device.destroy();
-    }
+    let left_at = crate::render::session::window().map(sdl::Window::position);
+    crate::render::session::stop(renderer);
     crate::render::choice::set_swapped_to(wish);
     // Some renderer is made whatever the choice gives: the window needs one.
-    let Some(renderer) = make_window_renderer(window, window_size) else {
+    let Some(renderer) = crate::render::session::start(window, window_size) else {
         crate::fatal::raise::end(
             "shell::screen::swap_renderer",
             crate::errors::BadInput("SDL makes no renderer for the window"),
@@ -268,14 +199,14 @@ pub(super) fn rebuild_renderer(
     renderer.clear_black();
     renderer.present();
     if let Some(at) = left_at
-        && crate::render::gles::window().is_none()
+        && crate::render::session::window().is_none()
     {
         window.set_position(at);
     }
     place_shown_window(window, window_size.0, window_size.1, true);
     crate::platform::pacing::set_display(
         window.display_refresh(),
-        renderer.present_waits() && crate::render::gles::window().is_none(),
+        renderer.present_waits() && crate::render::session::window().is_none(),
     );
     size_gpu_targets(width, height);
     *guard = Some(Screen {
@@ -306,7 +237,7 @@ pub fn apply_window_mode() {
 /// The window that has the keyboard and is closed by the player: the OpenGL backend's while it
 /// shows the frames, else the game's.
 pub(crate) fn input_window(window: sdl::Window) -> sdl::Window {
-    if let Some(gl) = crate::render::gles::window() {
+    if let Some(gl) = crate::render::session::window() {
         return gl;
     }
     window
@@ -314,16 +245,12 @@ pub(crate) fn input_window(window: sdl::Window) -> sdl::Window {
 
 /// Where the window's frames come from in the log's words: whether the 3D runs on a GPU backend.
 pub(super) fn renderer_note() -> &'static str {
-    if crate::render::gpu_running() {
-        ", the 3D on a GPU backend"
-    } else {
-        ", the 3D on the software rasteriser"
-    }
+    crate::render::session::threed_note()
 }
 
-/// The window's renderer, made as `make_window_renderer` has it.
+/// The window's renderer, made as `render::session::start` has it.
 pub(super) fn open_renderer(window: sdl::Window, size: (usize, usize)) -> Option<sdl::Renderer> {
-    make_window_renderer(window, size)
+    crate::render::session::start(window, size)
 }
 
 /// Nothing to do before the video starts: the window is a real one.
@@ -356,7 +283,7 @@ pub(super) fn settle_window(
 
 /// Whether the OpenGL backend's own window shows the frames (it never waits for the refresh).
 pub(super) fn shows_itself() -> bool {
-    crate::render::gles::window().is_some()
+    crate::render::session::window().is_some()
 }
 
 /// The menus' mode: always the race's kind of pixel at 800 x 600 (what the options keep as the

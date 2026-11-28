@@ -529,32 +529,38 @@ fn a_pong_without_a_ping_is_passed_over() {
     write_frame(&mut peer, &[vec![JOIN], MAGIC.to_vec()].concat()).unwrap();
     host_frame(&mut peer).expect("the welcome");
     let pong = |stamp: u32| [vec![PONG], le(&[stamp])].concat();
-    // Whether the host sent a `PINGS` within `wait`, and the stamp of the last ping it sent (the
-    // host remembers only the latest few, so the answer goes at once).
-    let listen = |peer: &mut TcpStream, wait: Duration| {
-        peer.set_read_timeout(Some(Duration::from_millis(20)))
-            .unwrap();
-        let (mut told, mut stamp) = (false, None);
-        let until = Instant::now() + wait;
-        while Instant::now() < until {
-            if let Ok(frame) = read_frame(peer) {
-                told |= frame[0] == PINGS;
-                if frame[0] == PING {
-                    stamp = Some(u32::from_le_bytes(frame[1..5].try_into().unwrap()));
+    // What the host sent while listening: whether a `PINGS`, and the stamp of the last ping (the
+    // host remembers only the latest few, so the answer goes at once). Listening ends when `done`
+    // says so of what was heard, or at `ceiling`: a thing that must happen is waited for up to a
+    // generous ceiling (a loaded machine is slow, not wrong), a thing that must not happen is
+    // listened for during a short window.
+    let listen =
+        |peer: &mut TcpStream, ceiling: Duration, done: &dyn Fn(bool, Option<u32>) -> bool| {
+            peer.set_read_timeout(Some(Duration::from_millis(20)))
+                .unwrap();
+            let (mut told, mut stamp) = (false, None);
+            let until = Instant::now() + ceiling;
+            while Instant::now() < until && !done(told, stamp) {
+                if let Ok(frame) = read_frame(peer) {
+                    told |= frame[0] == PINGS;
+                    if frame[0] == PING {
+                        stamp = Some(u32::from_le_bytes(frame[1..5].try_into().unwrap()));
+                    }
                 }
             }
-        }
-        (told, stamp)
-    };
+            (told, stamp)
+        };
+    let ceiling = Duration::from_secs(20);
+    let window = Duration::from_millis(300);
     write_frame(&mut peer, &pong(0x1234_5678)).unwrap();
-    let (told, stamp) = listen(&mut peer, Duration::from_millis(300));
+    let (told, stamp) = listen(&mut peer, ceiling, &|_, stamp| stamp.is_some());
     assert!(!told, "an unasked PONG was answered");
     let stamp = stamp.expect("a ping");
     // The ping's own answer counts once.
     write_frame(&mut peer, &pong(stamp)).unwrap();
-    assert!(listen(&mut peer, Duration::from_millis(300)).0);
+    assert!(listen(&mut peer, ceiling, &|told, _| told).0);
     write_frame(&mut peer, &pong(stamp)).unwrap();
-    assert!(!listen(&mut peer, Duration::from_millis(300)).0);
+    assert!(!listen(&mut peer, window, &|_, _| false).0);
     host.close();
 }
 

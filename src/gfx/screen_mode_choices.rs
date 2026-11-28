@@ -223,7 +223,7 @@ fn rebuild(
         let (modes, desktop) = crate::shell::screen::monitor_modes();
         // A phone whose 3D is on the software rasteriser cannot carry the screen's full size: the
         // desktop is taken as the cut size (the size set by hand stays what the player chose).
-        let cap = crate::render::gpu::software_phone()
+        let cap = crate::render::session::software_phone()
             .then(|| rc2k_core::gfx::resolutions::capped_desktop(desktop, SOFTWARE_PHONE_WIDTH))
             .flatten();
         let desktop = cap.or(desktop);

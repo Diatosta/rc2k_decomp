@@ -126,7 +126,7 @@ pub fn choose_screen_modes(
     {
         sdl::set_app_identifier(c"rally-championship-rally");
         if sdl::init_video() {
-            crate::render::gpu::probe_early();
+            crate::render::session::probe_early();
         }
     }
     // The graphics options' choices made: the list the options page shows its resolution from (not
@@ -408,7 +408,7 @@ fn open_window(window_size: (usize, usize)) -> Result<(sdl::Window, sdl::Rendere
         _ => log("platform: the window's icon was not set"),
     }
     // The GPU first (`render::choice`), each step that fails logged and the next tried
-    // (`make_window_renderer`). The handheld's GPU starts with its first frame
+    // (`render::session::start`). The handheld's GPU starts with its first frame
     // (`render::show_on_panel`).
     let Some(renderer) = window_system::open_renderer(window, window_size) else {
         return Err("SDL makes no renderer for the window".into());
