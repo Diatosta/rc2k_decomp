@@ -1,12 +1,11 @@
 //! Joins a session ("NET: Join session"): keeps its record, opens it with DPOPEN_JOIN
-//! (directly or, with `posting` 1, on the receiving thread), logs the result and restores the
+//! (directly or, with `posting` set, on the receiving thread), logs the result and restores the
 //! window; then the own player is made and the group joined. Returns true when joined.
 
 use crate::errors::Refused;
 use crate::net::host_session::{OPEN_JOIN, finish, open};
 use crate::net::lobby::{log_bytes, log_int_nl};
 use crate::net::owner::Net;
-use crate::net::store::put_bytes;
 use crate::race::viewer_screen_store::{NetTexts, texts};
 
 /// The `Open` as the receiving thread calls it when it is posted.
@@ -32,19 +31,10 @@ pub(crate) fn join_session(
     net.joined()
         .joined
         .write_at(0, &s.instance, "the joined session")?;
-    net.joined()
-        .joined_name
-        .write_at(0, &s.name, "the joined session")?;
-    *net.joined().joined_most.borrow_mut() = s.max_players;
-    net.joined()
-        .joined_user_values
-        .write_at(0, &s.user, "the joined session")?;
-    net.link.session_desc().clear();
-    net.link.session_desc().size.set(0x50);
-    put_bytes(
-        &net.link.session_desc().instance,
-        &net.joined().joined.read(),
-    );
+    net.link.clear_session_desc();
+    let instance = net.joined().joined.read();
+    net.link
+        .update_session_desc(|desc| desc.instance = instance);
     crate::net::password::note_cancelled(false);
     crate::net::password::set_joining(b"");
     let mut wrong = false;

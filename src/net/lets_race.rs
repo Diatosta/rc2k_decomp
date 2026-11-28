@@ -5,8 +5,8 @@ use crate::errors::Refused;
 use crate::owners::Owners;
 
 /// This machine's car's time (`stage_time`) and whether it did not finish
-/// (`stop_state` is -1: `u32::MAX`, else 0).
-pub fn lets_race(o: Owners<'static>) -> Result<(u32, u32), Refused> {
+/// (`stop_state` is -1: `u32::MAX`).
+pub fn lets_race(o: Owners<'static>) -> Result<(u32, bool), Refused> {
     let race = o.race;
     race.shared.view_mut().after_credits = 0;
     // The eight stored cars' `stop_state` (out).

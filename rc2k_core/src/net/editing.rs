@@ -1,13 +1,11 @@
-//! The network screens' text being edited: one item's text at a time (the item noted, -1 for
-//! none), 64 bytes kept for Escape, characters added while the text is narrower than allowed.
+//! The network screens' text being edited: one item's text at a time (the item noted, or none
+//! when none), 64 bytes kept for Escape, characters added while the text is narrower than allowed.
 //! Like `crate::install::edits`, with the network's own keys and room.
 
 use crate::Invalid;
 use crate::input::key_meaning::KeyMeaning;
 use crate::strings::bytes::Bytes;
 
-/// The item edited when none is.
-pub const NOT_EDITING: u32 = u32::MAX;
 /// A text's bytes (cleared, and kept for Escape).
 pub const TEXT_LEN: usize = 0x40;
 /// The most characters a text takes.

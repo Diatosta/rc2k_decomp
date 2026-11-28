@@ -115,8 +115,8 @@ impl Steam {
                     return;
                 };
                 let event = match change.state {
-                    callbacks::state::CONNECTING => ListenEvent::Connecting(change.conn),
-                    callbacks::state::CONNECTED => ListenEvent::Connected(change.conn),
+                    callbacks::ConnectionState::Connecting => ListenEvent::Connecting(change.conn),
+                    callbacks::ConnectionState::Connected => ListenEvent::Connected(change.conn),
                     _ => return,
                 };
                 if let Some(to) = self
@@ -243,7 +243,10 @@ impl Link {
             return false;
         };
         steam.flat.receive(c.0, &mut |m| self.inbox.put(m));
-        let over = !steam.flat.state(c.0).is_some_and(callbacks::is_live);
+        let over = !steam
+            .flat
+            .state(c.0)
+            .is_some_and(callbacks::ConnectionState::is_live);
         if over {
             // what arrived with the end is taken first
             steam.flat.receive(c.0, &mut |m| self.inbox.put(m));
@@ -578,8 +581,10 @@ pub fn join(instance: &[u8; 16]) -> Result<Box<dyn Wire>, u32> {
     let deadline = Instant::now() + STEP_WAIT;
     loop {
         match steam.flat.state(conn.0) {
-            Some(callbacks::state::CONNECTED) => break,
-            Some(callbacks::state::CONNECTING | callbacks::state::FINDING_ROUTE) => {}
+            Some(callbacks::ConnectionState::Connected) => break,
+            Some(
+                callbacks::ConnectionState::Connecting | callbacks::ConnectionState::FindingRoute,
+            ) => {}
             _ => return Err(DPERR_NOCONNECTION),
         }
         if Instant::now() > deadline {

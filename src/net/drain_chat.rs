@@ -5,10 +5,10 @@
 
 use crate::errors::Refused;
 use crate::gfx::owner::Gfx;
-use crate::net::chat_line_locked::chat_line_locked;
+use crate::net::add_chat_line::add_chat_line;
 use crate::net::owner::Net;
 
-/// Every waiting message added as `net::chat_line_locked` adds it; the first refusal ends it.
+/// Every waiting message added as `net::add_chat_line` adds it; the first refusal ends it.
 pub(crate) fn drain_chat(net: &Net, gfx: &'static Gfx) -> Result<(), Refused> {
     let mut waiting = net.take_waiting_chat();
     // The host's numbers, for lines that arrived together (a stable sort: unnumbered ones, which
@@ -20,7 +20,7 @@ pub(crate) fn drain_chat(net: &Net, gfx: &'static Gfx) -> Result<(), Refused> {
             crate::program_log::log("net: a chat line whose author has left is dropped");
             continue;
         };
-        chat_line_locked(net, gfx, player, &line.text)?;
+        add_chat_line(net, gfx, player, &line.text)?;
         if line.sequence.is_none() {
             crate::net::relay_chat::relay_chat(
                 net,

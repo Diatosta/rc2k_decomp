@@ -15,7 +15,7 @@ pub(crate) fn find_connections(
 ) -> Result<bool, Refused> {
     let link = &net.link;
     log_bytes(&lines.text(texts::NET_FIND_CONNECTIONS), true, 2);
-    if net.vars.receive_done.get() == 1 || !open_lobby::open_lobby(link, lines)? {
+    if net.vars.receive_done.is_set() || !open_lobby::open_lobby(link, lines)? {
         return Ok(false);
     }
     if !create_dplay::create_dplay(link, lines) {

@@ -43,7 +43,7 @@ pub(crate) fn kick_command(
         for n in 0..net.race_slot.players() {
             let block = net.vars.player_block(n)?;
             if n != own && block.name.text().trim_ascii().eq_ignore_ascii_case(name) {
-                found = Some(block.id.get());
+                found = Some(block.id.raw());
                 break;
             }
         }
@@ -55,7 +55,6 @@ pub(crate) fn kick_command(
     };
     // The chat takes a text up to its NUL.
     answer.push(0);
-    let _received = net.lock_received();
     add_chat_line(net, gfx, net.race_slot.player(), &answer)?;
     Ok(())
 }

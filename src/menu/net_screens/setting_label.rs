@@ -3,6 +3,7 @@
 use crate::errors::Refused;
 use crate::menu::net_screens::draw_button::draw_button;
 use crate::net::owner::Net;
+use rc2k_core::net::screens::ButtonStyle;
 
 /// The label `string` for item `item` at `y`; returns the next y (y + 0x20).
 pub(super) fn setting_label(
@@ -14,10 +15,9 @@ pub(super) fn setting_label(
 ) -> Result<u32, Refused> {
     draw_button(
         o.string_owners(),
-        net,
         &net.settings().edit,
         string,
-        0,
+        ButtonStyle::default(),
         0x190,
         y,
         item,

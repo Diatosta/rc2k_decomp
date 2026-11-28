@@ -17,6 +17,7 @@
 use crate::net::dp_session::{
     DEFAULT_PORT, DP_OK, Desc, Session, Signal, find_sessions, session_address,
 };
+use rc2k_core::net::players::Subject;
 use std::ffi::CString;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -34,7 +35,7 @@ const DPERR_UNINITIALIZED: u32 = 0x8877_0140;
 const DPOPEN_JOIN: u32 = 1;
 const DPOPEN_CREATE: u32 = 2;
 const DPENUMSESSIONS_AVAILABLE: u32 = 1;
-const DPESC_TIMEDOUT: u32 = 1;
+pub(super) const DPESC_TIMEDOUT: u32 = 1;
 
 type Guid = [u8; 16];
 
@@ -189,7 +190,7 @@ fn end(e: crate::errors::BadInput) -> ! {
 }
 
 /// A name's text up to its NUL (or its end).
-fn name_text(name: &[u8]) -> String {
+pub(super) fn name_text(name: &[u8]) -> String {
     let n = name.iter().position(|&b| b == 0).unwrap_or(name.len());
     String::from_utf8_lossy(&name[..n]).into_owned()
 }
@@ -325,17 +326,17 @@ pub(super) fn destroy_player(this: u32, player: u32) -> u32 {
     session(this).map_or(DPERR_UNINITIALIZED, |s| s.destroy_player(player))
 }
 
-/// `EnumPlayers` / `EnumGroups`' callback: (the id, the kind, its short name, flags, the
+/// `EnumPlayers` / `EnumGroups`' callback: (the id, what it is, its short name, flags, the
 /// context) -> 0 to stop.
-type EnumPlayersCallback<'a> = &'a dyn Fn(u32, u32, &[u8], u32, u32) -> u32;
+type EnumPlayersCallback<'a> = &'a dyn Fn(u32, Subject, &[u8], u32, u32) -> u32;
 
-/// The players (kind 1) or the groups (kind 0) to `callback`, each with its name.
-fn enumerate(this: u32, callback: EnumPlayersCallback<'_>, context: u32, kind: u32) -> u32 {
+/// The players or the groups to `callback`, each with its name.
+fn enumerate(this: u32, callback: EnumPlayersCallback<'_>, context: u32, kind: Subject) -> u32 {
     let Some(s) = session(this) else {
         return DPERR_UNINITIALIZED;
     };
     let world = s.world();
-    let list: Vec<(u32, String)> = if kind == 1 {
+    let list: Vec<(u32, String)> = if kind == Subject::Player {
         world
             .players
             .iter()
@@ -358,31 +359,11 @@ fn enumerate(this: u32, callback: EnumPlayersCallback<'_>, context: u32, kind: u
 }
 
 pub(super) fn enum_groups(this: u32, callback: EnumPlayersCallback<'_>, context: u32) -> u32 {
-    enumerate(this, callback, context, 0)
+    enumerate(this, callback, context, Subject::Group)
 }
 
 pub(super) fn enum_players(this: u32, callback: EnumPlayersCallback<'_>, context: u32) -> u32 {
-    enumerate(this, callback, context, 1)
-}
-
-/// A DPSESSIONDESC2's fields (its name's text as `name`).
-pub fn desc(d: &crate::net::store::SessionDesc, name: &[u8]) -> Desc {
-    let guid = |c: &[crate::memory::session::Dword; 4]| -> Guid {
-        let mut g = [0u8; 16];
-        for (k, cell) in c.iter().enumerate() {
-            g[4 * k..4 * k + 4].copy_from_slice(&cell.get().to_le_bytes());
-        }
-        g
-    };
-    Desc {
-        flags: d.flags.get(),
-        instance: guid(&d.instance),
-        application: guid(&d.application),
-        max_players: d.max_players.get(),
-        current_players: d.current_players.get(),
-        name: name_text(name),
-        user: crate::memory::session::read_all(&d.user),
-    }
+    enumerate(this, callback, context, Subject::Player)
 }
 
 /// `EnumSessions`' callback: (the session, or none at the end, flags, the context) -> 0
@@ -986,7 +967,7 @@ mod tests {
         net.link.set_dplay(guest);
         net.link.set_player_id(guest_player);
         net.race_slot.set_players(1);
-        vars.receiver.sync.set(7);
+        vars.receiver.round.set(7);
         vars.received[0].id.set(0xDEAD);
         let lines = &crate::race::viewer_screen_store::NET_TEXTS;
         let take = || {
@@ -1034,27 +1015,25 @@ mod tests {
         // A stranger's message is dropped.
         say(&[0x40, 7]);
         settle();
-        assert_eq!(vars.all_raced.get(), 0);
+        assert!(!vars.all_raced.is_set());
 
         // The session's host is a known player now: the call of this round is answered, the flag set.
         vars.received[0].id.set(host_player);
         // A player that is not ready does not answer the call for everyone ready.
         say(&[0x40, 7]);
         settle();
-        assert_eq!(vars.all_raced.get(), 0);
+        assert!(!vars.all_raced.is_set());
         vars.own.set_state(rc2k_core::net::players::State::READY);
         say(&[0x40, 7]);
-        assert!(until(&|| vars.all_raced.get() == 1));
+        assert!(until(&|| vars.all_raced.is_set()));
         assert_eq!(from_host(), [0x41, 7]);
-        assert_eq!(vars.receiver.sync_answer.get(), 0x0741);
         // The call of another round is not.
         say(&[0x50, 8]);
         settle();
-        assert_eq!(vars.race_over.get(), 0);
+        assert!(!vars.race_over.is_set());
         say(&[0x50, 7]);
-        assert!(until(&|| vars.race_over.get() == 1));
+        assert!(until(&|| vars.race_over.is_set()));
         assert_eq!(from_host(), [0x51, 7]);
-        assert_eq!(vars.receiver.sync_answer.get(), 0x0751);
 
         // On the game's host an answer of this round is noted, one of another is not, and a
         // call is not answered.
@@ -1064,10 +1043,10 @@ mod tests {
         assert!(!vars.synced(0).unwrap());
         say(&[0x41, 7]);
         assert!(until(&|| vars.synced(0).unwrap()));
-        vars.all_raced.set(0);
+        vars.all_raced.set(false);
         say(&[0x40, 7]);
         settle();
-        assert_eq!(vars.all_raced.get(), 0);
+        assert!(!vars.all_raced.is_set());
 
         // A race message: stored with the sequence byte doubled, its length and bytes.
         say(&[0x85, 1, 2, 3, 4]);

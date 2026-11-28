@@ -18,11 +18,31 @@ pub mod id {
 /// Whether this platform's callback structures are packed to 8 bytes (Windows) and not 4.
 pub const LARGE_PACK: bool = !cfg!(any(target_os = "linux", target_os = "macos"));
 
-/// `ESteamNetworkingConnectionState`.
-pub mod state {
-    pub const CONNECTING: i32 = 1;
-    pub const FINDING_ROUTE: i32 = 2;
-    pub const CONNECTED: i32 = 3;
+/// `ESteamNetworkingConnectionState`: the states this program tells apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConnectionState {
+    Connecting,
+    FindingRoute,
+    Connected,
+    /// Any other state (none, closed, problem, ...), by Steam's number.
+    Other(i32),
+}
+
+impl ConnectionState {
+    /// From Steam's state number.
+    pub fn of(number: i32) -> Self {
+        match number {
+            1 => ConnectionState::Connecting,
+            2 => ConnectionState::FindingRoute,
+            3 => ConnectionState::Connected,
+            other => ConnectionState::Other(other),
+        }
+    }
+
+    /// Whether a connection in this state is still usable or on its way.
+    pub fn is_live(self) -> bool {
+        !matches!(self, ConnectionState::Other(_))
+    }
 }
 
 /// `EResult::k_EResultOK`.
@@ -80,7 +100,7 @@ pub fn join_requested_lobby(b: &[u8]) -> Option<u64> {
 pub struct StatusChange {
     pub conn: u32,
     pub listen_socket: u32,
-    pub state: i32,
+    pub state: ConnectionState,
 }
 
 pub fn connection_status_changed(b: &[u8], large: bool) -> Option<StatusChange> {
@@ -91,21 +111,13 @@ pub fn connection_status_changed(b: &[u8], large: bool) -> Option<StatusChange> 
     Some(StatusChange {
         conn: u32_at(b, 0)?,
         listen_socket: u32_at(b, info + INFO_LISTEN_SOCKET)?,
-        state: u32_at(b, info + INFO_STATE)? as i32,
+        state: ConnectionState::of(u32_at(b, info + INFO_STATE)? as i32),
     })
 }
 
 /// The state in a `SteamNetConnectionInfo_t`.
-pub fn info_state(info: &[u8]) -> Option<i32> {
-    Some(u32_at(info, INFO_STATE)? as i32)
-}
-
-/// Whether a connection in this state is still usable or on its way.
-pub fn is_live(state: i32) -> bool {
-    matches!(
-        state,
-        state::CONNECTING | state::FINDING_ROUTE | state::CONNECTED
-    )
+pub fn info_state(info: &[u8]) -> Option<ConnectionState> {
+    Some(ConnectionState::of(u32_at(info, INFO_STATE)? as i32))
 }
 
 #[cfg(test)]
@@ -165,7 +177,7 @@ mod tests {
                 Some(StatusChange {
                     conn: 9,
                     listen_socket: 5,
-                    state: state::CONNECTED
+                    state: ConnectionState::Connected
                 })
             );
             assert_eq!(connection_status_changed(&b[..100], large), None);
@@ -174,13 +186,14 @@ mod tests {
 
     #[test]
     fn states_are_live_until_the_connection_ends() {
-        assert!(is_live(state::CONNECTING));
-        assert!(is_live(state::CONNECTED));
-        assert!(!is_live(4));
-        assert!(!is_live(5));
-        assert!(!is_live(0));
+        assert!(ConnectionState::of(1).is_live());
+        assert!(ConnectionState::of(2).is_live());
+        assert!(ConnectionState::of(3).is_live());
+        assert!(!ConnectionState::of(4).is_live());
+        assert!(!ConnectionState::of(5).is_live());
+        assert!(!ConnectionState::of(0).is_live());
         let mut info = vec![0u8; INFO_SIZE];
         info[INFO_STATE] = 3;
-        assert_eq!(info_state(&info), Some(3));
+        assert_eq!(info_state(&info), Some(ConnectionState::Connected));
     }
 }

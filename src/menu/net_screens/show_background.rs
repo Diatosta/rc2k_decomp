@@ -17,11 +17,7 @@ pub(super) fn show_background(o: crate::owners::Owners<'static>) -> Result<(), R
     let title = if net.race_slot.is_on() {
         0x15A
     } else {
-        match net.lobby().vals().mode {
-            0 => 0x162,
-            1 => 0x14B,
-            _ => 0x14C,
-        }
+        net.lobby().mode.get().title()
     };
     draw_string(o.string_owners(), title, TITLE_FONT, 0x316, 0x2F, gfx)?;
     copy_picture(gfx, system)?;

@@ -414,8 +414,7 @@ fn race_cars(race: &Race) -> Vec<crate::physics::car_store::Car> {
 
 /// The lobby chat box's text as the player sees it: its lines joined by `|`.
 fn chat_lines(o: &Owners<'static>) -> String {
-    let _received = o.net.lock_received();
-    let chat = o.net.vars.chat.read();
+    let chat = o.net.lobby().chat.read();
     let end = chat.iter().position(|&b| b == 0).unwrap_or(chat.len());
     String::from_utf8_lossy(&chat[..end])
         .split('\n')

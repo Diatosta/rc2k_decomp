@@ -1,6 +1,6 @@
 //! One turn of waiting for the race to start: this player's state becomes "waiting" and its
 //! time -1; once a second the players are listed; on the host, with every player waiting, the
-//! sync with 'P' messages runs and when all have answered `race_over` is 1. Returns `race_over`.
+//! sync with 'P' messages runs and when all have answered `race_over` is set. Returns `race_over`.
 
 use crate::errors::Refused;
 use crate::net::owner::Net;
@@ -11,7 +11,7 @@ use rc2k_core::system::time::Millis;
 pub(super) fn race_wait(
     net: &Net,
     clock: &crate::clock::tick_count::PictureClock,
-) -> Result<u32, Refused> {
+) -> Result<bool, Refused> {
     let vars = &net.vars;
     vars.own.set_state(vars.own.state().waiting());
     vars.own.update(|r| r.set_race_time(u32::MAX));
@@ -22,13 +22,13 @@ pub(super) fn race_wait(
     }
     if vars.own.state().is_host() {
         if net.race_slot.players() == 0 {
-            return Ok(vars.race_over.get());
+            return Ok(vars.race_over.is_set());
         }
         if all_states(&net.vars, State::WAITING, net.race_slot.players()) == State::WAITING
             && sync(net, clock, false)?
         {
-            vars.race_over.set(1);
+            vars.race_over.set(true);
         }
     }
-    Ok(vars.race_over.get())
+    Ok(vars.race_over.is_set())
 }

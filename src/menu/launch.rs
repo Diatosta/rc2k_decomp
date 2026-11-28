@@ -223,10 +223,10 @@ fn run_net_game(o: Owners<'static>, launch: &NetLaunch) -> Result<(), Refused> {
     let kept = Kept::take(o)?;
     let setup = o.net.setup();
     let mode = match &launch.role {
-        rc2k_core::menu::launch::Role::Host => 1,
+        rc2k_core::menu::launch::Role::Host => rc2k_core::net::screens::LinkMode::Host,
         rc2k_core::menu::launch::Role::Join(host) => {
             setup.host_address.write(&padded(host));
-            2
+            rc2k_core::net::screens::LinkMode::Join
         }
     };
     if let Some(name) = &launch.name {

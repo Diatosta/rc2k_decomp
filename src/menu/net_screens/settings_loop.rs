@@ -5,13 +5,14 @@
 use crate::errors::Refused;
 use crate::menu::net_screens::screen_calls::{list_key, other_key};
 use crate::net::lobby::run_frame;
+use rc2k_core::net::screens::LinkMode;
 /// The last item, the one that leaves (the password is the item before it).
 const LAST: u32 = 6;
 
 pub fn settings_loop(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
     let (net, system) = (o.net, o.system);
     let list_state = &o.menus.list;
-    net.lobby().vals_mut().mode = 0;
+    net.lobby().mode.set(LinkMode::Settings);
     crate::menu::net_screens::show_background::show_background(o)?;
     crate::menu::net_screens::settings_done::settings_done(
         o,
@@ -20,7 +21,7 @@ pub fn settings_loop(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
     let now = system.session.key_clock.ticks.get();
     list_state.write().move_clock = now;
     list_state.write().key_clock = now;
-    net.settings().edit.vals_mut().edited = u32::MAX;
+    net.settings().edit.vals_mut().edited = None;
     list_state.write().choice = 0;
     loop {
         run_frame(o, || {
@@ -29,7 +30,7 @@ pub fn settings_loop(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
         list_state.write().frame_clock = system.session.key_clock.ticks.get();
         let key = list_key(list_state, o.input)?;
         let mut moved = false;
-        if net.settings().edit.vals().edited != u32::MAX {
+        if net.settings().edit.vals().edited.is_some() {
             crate::menu::net_screens::setting_key::setting_key(
                 o.strings, list_state, net, key, o.gfx,
             )?;

@@ -19,19 +19,13 @@ pub(crate) fn send_chat(
     let text = text_in(message)?;
     let text = &text[..text.len().min(CHAT_TEXT_MOST)];
     if net.vars.own.state().is_host() {
-        {
-            let _received = net.lock_received();
-            add_chat_line(net, gfx, player, message)?;
-        }
+        add_chat_line(net, gfx, player, message)?;
         if !text.is_empty() {
             crate::net::relay_chat::relay_chat(net, net.link.player_id(), text)?;
         }
         return Ok(());
     }
     let line = Message::Chat(text.to_vec()).encode();
-    net.lobby()
-        .send_buffer
-        .write_at(0, &line, "the send buffer")?;
     let host = crate::net::dp_objects::host_player(net.link.dplay()).unwrap_or(net.link.send_to());
     dplay_send(&net.link, host, &line);
     Ok(())

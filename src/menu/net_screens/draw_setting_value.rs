@@ -17,7 +17,7 @@ pub(super) fn draw_setting_value(
 ) -> Result<u32, Refused> {
     let net = o.net;
     // The logic is in `rc2k_core::net::screens` (`text_value`, `Value`, `CARET`, `NOTHING`).
-    let value = screens::text_value(item == net.settings().edit.vals().edited, || {
+    let value = screens::text_value(Some(item) == net.settings().edit.vals().edited, || {
         text.first().copied().unwrap_or(0)
     });
     let shown = match value {

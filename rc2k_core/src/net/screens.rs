@@ -16,16 +16,42 @@ pub fn blink_lit(frame_clock: u32, move_clock: u32) -> bool {
 pub fn item_lit(
     item: u32,
     choice: u32,
-    edited: impl FnOnce() -> u32,
+    edited: impl FnOnce() -> Option<u32>,
     blink: impl FnOnce() -> bool,
 ) -> bool {
-    item == choice && (item == edited() || blink())
+    item == choice && (Some(item) == edited() || blink())
 }
 
-/// A button's flags: centred on x.
-pub const CENTRED: u32 = 1;
-/// A button's flags: the dim font.
-pub const DIM: u32 = 2;
+/// How a button is drawn: where its frame goes against its x, and its font.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ButtonStyle {
+    /// The frame ends half its width left of x with the text centred in it; else it is
+    /// centred on x.
+    pub centred: bool,
+    /// The dim font.
+    pub dim: bool,
+}
+
+/// What the network screens are for: the settings, hosting, joining, and the lobby both
+/// ways end up in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LinkMode {
+    Settings,
+    Host,
+    Join,
+    Lobby,
+}
+
+impl LinkMode {
+    /// The own text's number of the title the screens' background carries in this mode.
+    pub fn title(self) -> u32 {
+        match self {
+            LinkMode::Settings => 0x162,
+            LinkMode::Host => 0x14B,
+            LinkMode::Join | LinkMode::Lobby => 0x14C,
+        }
+    }
+}
 
 /// The sprites of a button's frame: its left end, a 32 pixels' tile, its right end.
 pub const LEFT_END: u32 = 0x11;
@@ -55,12 +81,12 @@ pub struct Button {
     pub text_x: u32,
 }
 
-/// A button of a text `width` wide at `x` with `flags`: centred on x, or ending half its width
+/// A button of a text `width` wide at `x`: centred on x, or (`centred`) ending half its width
 /// left of x with its text centred too.
-pub fn button(width: u32, x: u32, flags: u32) -> Button {
+pub fn button(width: u32, x: u32, centred: bool) -> Button {
     let span = width.wrapping_add(FRAME_MORE);
     let half = ((span as i32) >> 1) as u32;
-    if flags & CENTRED != 0 {
+    if centred {
         Button {
             tiles: tiles(width),
             left: x.wrapping_sub(span),
@@ -83,9 +109,9 @@ pub enum ButtonFont {
     Dim,
 }
 
-/// A button's font: dim with `DIM`, else lit or plain.
-pub fn button_font(flags: u32, lit: bool) -> ButtonFont {
-    if flags & DIM != 0 {
+/// A button's font: dim when `dim`, else lit or plain.
+pub fn button_font(dim: bool, lit: bool) -> ButtonFont {
+    if dim {
         ButtonFont::Dim
     } else if lit {
         ButtonFont::Lit
@@ -198,22 +224,18 @@ pub fn last_item(width: u32) -> Result<(u32, u32), Invalid> {
     Ok((tiles, LAST_ITEM_RIGHT.wrapping_sub(half)))
 }
 
-/// A lobby button's flags: centred; dim while this player is ready (`state` bit 0) for the car
+/// A lobby button's style: centred; dim while this player is ready (`state` bit 0) for the car
 /// and the stage (items 1 and 2), and for "ready" (item 0) back from a race. The ready button
 /// stays lit while ready: it takes the player's ready back.
-pub fn lobby_button_flags(
+pub fn lobby_button_style(
     state: crate::net::players::State,
     item: u32,
-    back_from_race: u32,
-) -> u32 {
-    let mut flags = CENTRED;
-    if state.is_ready() && (1..3).contains(&item) {
-        flags |= DIM;
+    back_from_race: bool,
+) -> ButtonStyle {
+    ButtonStyle {
+        centred: true,
+        dim: (state.is_ready() && (1..3).contains(&item)) || (back_from_race && item == 0),
     }
-    if back_from_race == 1 && item == 0 {
-        flags |= DIM;
-    }
-    flags
 }
 
 /// A player's ping as the lobby shows it: the round trip in ms, held to 999.
@@ -231,7 +253,7 @@ pub fn next_button_x(x: u32, width: u32) -> u32 {
 /// The lobby's bottom row of buttons right to left: (the string, shown), items 0 .. 3: ready
 /// (once ready, the button that takes it back), the car and the stage when they can be chosen
 /// (their switches 1), and the chat.
-pub fn lobby_buttons(car_item: u32, stage_item: u32, ready: bool) -> [(u32, bool); 4] {
+pub fn lobby_buttons(car_item: bool, stage_item: bool, ready: bool) -> [(u32, bool); 4] {
     [
         (
             if ready {
@@ -241,8 +263,8 @@ pub fn lobby_buttons(car_item: u32, stage_item: u32, ready: bool) -> [(u32, bool
             },
             true,
         ),
-        (0x15B, car_item == 1),
-        (0x15C, stage_item == 1),
+        (0x15B, car_item),
+        (0x15C, stage_item),
         (0x15E, true),
     ]
 }
@@ -405,9 +427,9 @@ mod tests {
         assert!(blink_lit(0x1000, 0x1000));
         assert!(!blink_lit(0x1008, 0x1000));
         assert!(blink_lit(0x1010, 0x1000));
-        assert!(item_lit(1, 1, || u32::MAX, || true));
-        assert!(!item_lit(1, 1, || u32::MAX, || false));
-        assert!(item_lit(1, 1, || 1, || unreachable!()));
+        assert!(item_lit(1, 1, || None, || true));
+        assert!(!item_lit(1, 1, || None, || false));
+        assert!(item_lit(1, 1, || Some(1), || unreachable!()));
         assert!(!item_lit(2, 1, || unreachable!(), || unreachable!()));
     }
 
@@ -418,7 +440,7 @@ mod tests {
         assert_eq!(tiles(0x21), 2);
         assert_eq!(tiles(0xFFFF_FFF0), 1);
         assert_eq!(
-            button(0x40, 0x310, 0),
+            button(0x40, 0x310, false),
             Button {
                 tiles: 2,
                 left: 0x310 - 0x42,
@@ -426,26 +448,46 @@ mod tests {
             }
         );
         assert_eq!(
-            button(0x40, 0x310, 1),
+            button(0x40, 0x310, true),
             Button {
                 tiles: 2,
                 left: 0x310 - 0x84,
                 text_x: 0x310 - 0x42
             }
         );
-        assert_eq!(button(0xFFFF_FFF0, 0, 0).left, 0xFFFF_FFE6);
-        assert_eq!(button_font(2, true), ButtonFont::Dim);
-        assert_eq!(button_font(1, true), ButtonFont::Lit);
-        assert_eq!(button_font(0, false), ButtonFont::Plain);
-        assert_eq!(lobby_button_flags(State::READY, 0, 0), 1);
-        assert_eq!(lobby_button_flags(State::READY, 1, 0), 3);
-        assert_eq!(lobby_button_flags(State::READY, 3, 0), 1);
-        assert_eq!(lobby_button_flags(State::default(), 0, 1), 3);
-        assert_eq!(lobby_button_flags(State::default(), 1, 1), 1);
+        assert_eq!(button(0xFFFF_FFF0, 0, false).left, 0xFFFF_FFE6);
+        assert_eq!(button_font(true, true), ButtonFont::Dim);
+        assert_eq!(button_font(false, true), ButtonFont::Lit);
+        assert_eq!(button_font(false, false), ButtonFont::Plain);
+        let style = |centred, dim| ButtonStyle { centred, dim };
+        assert_eq!(
+            lobby_button_style(State::READY, 0, false),
+            style(true, false)
+        );
+        assert_eq!(
+            lobby_button_style(State::READY, 1, false),
+            style(true, true)
+        );
+        assert_eq!(
+            lobby_button_style(State::READY, 3, false),
+            style(true, false)
+        );
+        assert_eq!(
+            lobby_button_style(State::default(), 0, true),
+            style(true, true)
+        );
+        assert_eq!(
+            lobby_button_style(State::default(), 1, true),
+            style(true, false)
+        );
+        assert_eq!(LinkMode::Settings.title(), 0x162);
+        assert_eq!(LinkMode::Host.title(), 0x14B);
+        assert_eq!(LinkMode::Join.title(), 0x14C);
+        assert_eq!(LinkMode::Lobby.title(), 0x14C);
         assert_eq!(ping_text(42), b"42 ms".to_vec());
         assert_eq!(ping_text(5000), b"999 ms".to_vec());
         assert_eq!(next_button_x(0x310, 0x40), 0x310 - 0x84 - 8);
-        assert_eq!(lobby_buttons(1, 0, false)[2], (0x15C, false));
+        assert_eq!(lobby_buttons(true, false, false)[2], (0x15C, false));
         assert!(
             !upper_buttons(false, 0, false, true)[1].1 && upper_buttons(true, 0, false, true)[1].1
         );

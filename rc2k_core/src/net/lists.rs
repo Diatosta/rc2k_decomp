@@ -51,16 +51,16 @@ pub enum Found {
     List(u32),
 }
 
-/// A session found: a time-out (flag 1) or none stops; one whose `dwUser2` bit 0 is clear
+/// A session found: a time-out or none stops; one whose `dwUser2` bit 0 is clear
 /// (`user2`, asked only for a session) is passed over; else listed while there is room
 /// (`listed`, asked only then).
 pub fn session_found(
-    flags: u32,
+    timed_out: bool,
     session: bool,
     user2: impl FnOnce() -> u32,
     listed: impl FnOnce() -> u32,
 ) -> Found {
-    if flags & 1 != 0 || !session {
+    if timed_out || !session {
         return Found::Stop;
     }
     if user2() & 1 == 0 {
@@ -91,9 +91,9 @@ pub const TABLES: [(u32, u32); 2] = [
     (MOST_LISTED * SESSION_LEN, NO_SESSION_MEMORY),
 ];
 
-/// The notice kind (the game's edition) whose connections leave out two service
-/// providers (`connection_found`).
-pub const LEAVES_OUT_PROVIDERS: u8 = 2;
+/// The notice kind (the game's edition) whose network play is limited: its connections leave
+/// out two service providers (`connection_found`) and its sessions take four players at most.
+pub const LIMITED_EDITION: u8 = 2;
 
 /// A connection found with `count` listed: its number, or `None` when the list is full
 /// (the enumeration stops).
@@ -158,11 +158,11 @@ mod tests {
 
     #[test]
     fn found() {
-        assert_eq!(session_found(1, true, || 1, || 0), Found::Stop);
-        assert_eq!(session_found(0, false, || panic!(), || 0), Found::Stop);
-        assert_eq!(session_found(0, true, || 2, || 0), Found::Pass);
-        assert_eq!(session_found(0, true, || 1, || 5), Found::List(5));
-        assert_eq!(session_found(0, true, || 1, || 0x100), Found::Stop);
+        assert_eq!(session_found(true, true, || 1, || 0), Found::Stop);
+        assert_eq!(session_found(false, false, || panic!(), || 0), Found::Stop);
+        assert_eq!(session_found(false, true, || 2, || 0), Found::Pass);
+        assert_eq!(session_found(false, true, || 1, || 5), Found::List(5));
+        assert_eq!(session_found(false, true, || 1, || 0x100), Found::Stop);
         assert_eq!(player_found(7), Some(7));
         assert_eq!(player_found(8), None);
     }

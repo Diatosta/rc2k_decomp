@@ -18,7 +18,7 @@ pub(super) fn relay_chat(net: &Net, author: u32, text: &[u8]) -> Result<(), Refu
     }
     .encode();
     for n in 0..net.race_slot.players() {
-        let id = net.vars.player_block(n)?.id.get();
+        let id = net.vars.player_block(n)?.id.raw();
         if id != net.link.player_id() {
             dplay_send(&net.link, id, &line);
         }

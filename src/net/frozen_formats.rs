@@ -21,31 +21,30 @@ fn live(net: &Net) {
     net.link.set_send_to(player);
 }
 
-fn sent(net: &Net, len: usize) -> Vec<u8> {
-    net.lobby()
-        .send_buffer
-        .read_at(0, len, "the send buffer")
-        .unwrap()
+/// The first `len` bytes of the message sent last since the last look.
+fn sent(len: usize) -> Vec<u8> {
+    let mut messages = crate::net::dplay_send::take_sent();
+    messages.pop().expect("a message sent")[..len].to_vec()
 }
 
 /// Guards the framing of a message sent to everyone: the sequence byte goes first (one more
 /// than the last, top bit set, wrapping from 0xFF to 0x80), then the bytes; one that fills the
-/// 0x100-byte buffer is refused and writes nothing.
+/// 0x100-byte room is refused and sends nothing.
 #[test]
 fn a_message_is_sent_as_its_sequence_byte_and_its_bytes() {
     let _lock = crate::test_support::test_lock();
     let net: Box<Net> = Box::new(Net::new());
     live(&net);
     assert!(send_message(&net, b"abc").is_ok());
-    assert_eq!(sent(&net, 4), [0x81, b'a', b'b', b'c']);
+    assert_eq!(sent(4), [0x81, b'a', b'b', b'c']);
     assert!(send_message(&net, &[0x22, b'h']).is_ok());
-    assert_eq!(sent(&net, 3), [0x82, 0x22, b'h']);
+    assert_eq!(sent(3), [0x82, 0x22, b'h']);
     net.lobby().vals_mut().sequence = 0xFF;
     assert!(send_message(&net, &[7]).is_ok());
-    assert_eq!(sent(&net, 2), [0x80, 7]);
+    assert_eq!(sent(2), [0x80, 7]);
     assert_eq!(net.lobby().vals().sequence, 0x80);
     assert!(send_message(&net, &[9; 0x100]).is_err());
-    assert_eq!(sent(&net, 2), [0x80, 7]);
+    assert!(crate::net::dplay_send::take_sent().is_empty());
     assert!(send_message(&net, &[9; 0xFF]).is_ok());
     assert_eq!(net.link.release_dplay(), Some(0));
 }
@@ -105,7 +104,7 @@ fn the_race_messages_are_built_from_the_car() {
         let m = Message { text, kind };
         assert!(send_fields(crate::test_support::own::race(), &net, &m).is_ok());
         let len = 1 + 4 * (1 + fields(kind).len());
-        built.push(sent(&net, len));
+        built.push(sent(len));
     }
     restore(&saved);
     assert_eq!(net.link.release_dplay(), Some(0));

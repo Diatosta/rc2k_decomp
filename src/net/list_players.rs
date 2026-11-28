@@ -17,7 +17,7 @@ pub(super) fn list_players(net: &Net) -> Result<bool, Refused> {
     // The list is made aside and published at once, under the roster's lock, which the
     // receiving thread holds while it handles a message of a player.
     let mut listed = None;
-    if net.lobby().vals().racing != 1 {
+    if !net.lobby().vals().racing {
         let found = std::cell::RefCell::new(crate::net::player_found::Found::new());
         let result = crate::net::dp_objects::enum_players(
             link.dplay(),
@@ -40,12 +40,10 @@ pub(super) fn list_players(net: &Net) -> Result<bool, Refused> {
         return Err(BadInput("more than eight players").into());
     }
     for n in 0..players {
-        net.lobby().vals_mut().data_size = 0x10;
         let player = vars.player_block(n)?;
         let mut data = [0u8; 0x10];
         let (result, size) =
-            crate::net::dp_objects::get_player_data(link.dplay(), player.id.get(), &mut data);
-        net.lobby().vals_mut().data_size = size;
+            crate::net::dp_objects::get_player_data(link.dplay(), player.id.raw(), &mut data);
         if result == 0 {
             player.record.set_bytes(&data[..size as usize]);
             keep_to_tables(n, &player.record);
@@ -58,7 +56,7 @@ pub(super) fn list_players(net: &Net) -> Result<bool, Refused> {
         |k| id(k) > id(k + 1),
         |k| swap_blocks(vars.player_block(k)?, vars.player_block(k + 1)?),
     )?;
-    match players::find_own(link.player_id(), net.race_slot.players(), |n| {
+    match players::find_own(link.own_player(), net.race_slot.players(), |n| {
         vars.player_block_or_end(n).id.get()
     }) {
         Ok(n) => {

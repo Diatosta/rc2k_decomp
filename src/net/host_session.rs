@@ -1,5 +1,5 @@
 //! Hosts a session ("NET: Host"): keeps its description (name, most players, the game's mark), opens
-//! it with DPOPEN_CREATE (directly or, with `posting` 1, on the receiving thread), logs the
+//! it with DPOPEN_CREATE (directly or, with `posting` set, on the receiving thread), logs the
 //! result and restores the window; then the own player and the group are made. The name goes to
 //! `net::dp_objects` as text. Returns true when hosted.
 
@@ -8,7 +8,6 @@ use crate::net::find_sessions::{posted_or_called, zeroed_description};
 use crate::net::link::Link;
 use crate::net::lobby::{log_bytes, log_hex};
 use crate::net::owner::Net;
-use crate::net::store::put_bytes;
 use crate::race::viewer_screen_store::{NetTexts, texts};
 
 const OPEN_CREATE: u32 = 2; // DPOPEN_CREATE
@@ -16,7 +15,7 @@ pub(super) const OPEN_JOIN: u32 = 1; // DPOPEN_JOIN
 
 /// `Open(description, flags)`.
 pub fn open(link: &Link, flags: u32, name: &[u8]) -> u32 {
-    let d = crate::net::dp_objects::desc(link.session_desc(), name);
+    let d = link.session_desc_named(name);
     crate::net::dp_objects::open_with_password(
         link.dplay(),
         &d,
@@ -45,22 +44,17 @@ pub(crate) fn host_session(
         return Ok(false);
     }
     net.joined().joined.write(&[0; 16]);
-    net.joined()
-        .joined_name
-        .write(&net.setup().machine_name.read());
-    *net.joined().joined_most.borrow_mut() = net.setup().vals().most_players;
-    net.joined()
-        .joined_user_values
-        .write(&net.setup().session_user_values.read());
     // For `posted_open_host`, which may run on the receiving thread.
     net.link.host_name().write(&net.setup().machine_name.read());
-    zeroed_description(&net.link)?;
-    let desc = net.link.session_desc();
-    desc.flags.set(0x44);
-    put_bytes(&desc.application, &crate::net::store::APP_GUID);
-    desc.max_players.set(net.setup().vals().most_players);
-    // The name goes to `open` as text (the description's pointer is left 0).
-    put_bytes(&desc.user, &net.setup().session_user_values.read());
+    zeroed_description(&net.link);
+    let most_players = net.setup().vals().most_players;
+    // The name goes to `open` as text.
+    net.link.update_session_desc(|desc| {
+        desc.flags = 0x44;
+        desc.application = crate::net::store::APP_GUID;
+        desc.max_players = most_players;
+        desc.user = crate::net::store::SESSION_MARK;
+    });
     finish(
         o,
         lines,

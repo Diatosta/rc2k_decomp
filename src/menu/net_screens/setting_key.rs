@@ -40,7 +40,7 @@ pub(super) fn setting_key(
                 )
             };
             net.setup().vals_mut().most_players =
-                chat::most_players(number, crate::strings::locale::notice_kind(strings));
+                chat::most_players(number, crate::net::set_up::limited_edition(strings));
         }
         chat::PORT => {
             let number = crate::settings::parse_number::parse_number(

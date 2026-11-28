@@ -13,6 +13,7 @@ use crate::net::lobby::log_bytes;
 use crate::owners::Owners;
 use crate::race::viewer_screen_store::texts;
 use rc2k_core::net::players::State;
+use rc2k_core::net::screens::LinkMode;
 
 const NO_CONNECTION: u32 = 0x154;
 const NO_SESSION: u32 = 0x155;
@@ -66,10 +67,9 @@ fn link(o: Owners<'static>, how: How) -> Result<Way, Refused> {
     let connection = match found {
         Some(saved) => saved,
         None => {
-            let chosen = choose_connection::choose_connection(o)?;
-            if (chosen as i32) < 0 {
+            let Some(chosen) = choose_connection::choose_connection(o)? else {
                 return Ok(Way::End);
-            }
+            };
             chosen
         }
     };
@@ -78,7 +78,7 @@ fn link(o: Owners<'static>, how: How) -> Result<Way, Refused> {
         why("the connection could not be made");
         return Ok(Way::Message(NO_CONNECTION));
     }
-    if net.lobby().vals().mode == 1 {
+    if net.lobby().mode.get() == LinkMode::Host {
         vars.own.set_state(vars.own.state().with(State::HOST));
         return Ok(if hosting::hosting(o, lines)? {
             Way::On
@@ -99,12 +99,11 @@ fn link(o: Owners<'static>, how: How) -> Result<Way, Refused> {
         How::Invited(invite) => invite.instance.map_or(Pick::First, Pick::Instance),
     };
     loop {
-        let session = choose_session::choose_session(o, lines, pick)?;
-        // Escape (a negative choice) goes back to the menu: nothing failed.
-        if (session as i32) < 0 {
+        // Escape goes back to the menu: nothing failed.
+        let Some(session) = choose_session::choose_session(o, lines, pick)? else {
             why("no session was chosen");
             return Ok(Way::End);
-        }
+        };
         if joining::joining(o, lines, session)? {
             return Ok(Way::On);
         }
@@ -132,14 +131,17 @@ fn why(reason: &str) {
     crate::program_log::log(&format!("net: {reason}"));
 }
 
-/// A network game in `mode` (1 host, 2 join), as the menu's items start it.
-pub fn start_link(o: crate::owners::Owners<'static>, mode: u32) -> Result<(), Refused> {
+/// A network game in `mode` (host or join), as the menu's items start it.
+pub fn start_link(o: crate::owners::Owners<'static>, mode: LinkMode) -> Result<(), Refused> {
     run(o, mode, How::Menu)
 }
 
 /// A network game from the command line (`menu::launch`): as the menu's, with the session
 /// joined as soon as one is listed, instead of waiting for a choice from the sessions' list.
-pub fn start_link_launched(o: crate::owners::Owners<'static>, mode: u32) -> Result<(), Refused> {
+pub fn start_link_launched(
+    o: crate::owners::Owners<'static>,
+    mode: LinkMode,
+) -> Result<(), Refused> {
     run(o, mode, How::Launched)
 }
 
@@ -149,10 +151,10 @@ pub fn start_link_invited(
     o: crate::owners::Owners<'static>,
     invite: Invite,
 ) -> Result<(), Refused> {
-    run(o, 2, How::Invited(invite))
+    run(o, LinkMode::Join, How::Invited(invite))
 }
 
-fn run(o: crate::owners::Owners<'static>, mode: u32, how: How) -> Result<(), Refused> {
+fn run(o: crate::owners::Owners<'static>, mode: LinkMode, how: How) -> Result<(), Refused> {
     let data = o.data;
     let (net, race) = (o.net, o.race);
     let vars = &net.vars;
@@ -163,7 +165,7 @@ fn run(o: crate::owners::Owners<'static>, mode: u32, how: How) -> Result<(), Ref
         true,
         2,
     );
-    net.lobby().vals_mut().mode = mode;
+    net.lobby().mode.set(mode);
     let menus = o.menus;
     take_player_settings::take_player_settings(race, &data.slots);
     // The first car took the first player's controls.
@@ -176,23 +178,20 @@ fn run(o: crate::owners::Owners<'static>, mode: u32, how: How) -> Result<(), Ref
         Way::PortInUse(port) => show_message::show_port_in_use(o, port)?,
         Way::On => {
             net.race_slot.begin();
-            if mode == 2 {
+            if mode == LinkMode::Join {
                 take_messages::joined(net);
             }
-            {
-                let _received = net.lock_received();
-                clear_chat::clear_chat(vars);
-                net.take_waiting_chat();
-            }
-            vars.receiver.sync.set(0);
+            clear_chat::clear_chat(net);
+            net.take_waiting_chat();
+            vars.receiver.round.set(0);
             net.lobby().vals_mut().sequence = 0x80;
-            net.lobby().vals_mut().after_race = 0;
-            net.lobby().vals_mut().replay_kept = 0;
+            net.lobby().vals_mut().after_race = false;
+            net.lobby().vals_mut().replay_kept = false;
             loop {
-                vars.all_raced.set(0);
-                vars.race_over.set(0);
+                vars.all_raced.set(false);
+                vars.race_over.set(false);
                 crate::sound::play_tune_4::play_tune_4(o);
-                if (lobby_loop::lobby_loop(o)? as i32) < 0 {
+                if lobby_loop::lobby_loop(o)? == lobby_loop::LobbyEnd::Left {
                     break;
                 }
                 close_if_host::close_if_host(net, &crate::race::viewer_screen_store::NET_TEXTS);

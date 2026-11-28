@@ -552,7 +552,7 @@ impl Flat {
     }
 
     /// A connection's state (`ESteamNetworkingConnectionState`); `None` when it is unknown.
-    pub fn state(&self, conn: Conn) -> Option<i32> {
+    pub fn state(&self, conn: Conn) -> Option<callbacks::ConnectionState> {
         let mut info = [0u64; callbacks::INFO_SIZE / 8];
         // SAFETY: a zeroed, 8-aligned buffer of the size `SteamNetConnectionInfo_t` has.
         let got = unsafe { (self.f.conn_info)(self.sockets, conn, info.as_mut_ptr().cast()) };

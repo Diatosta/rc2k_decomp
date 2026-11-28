@@ -8,11 +8,10 @@ pub(super) fn settings_link(
     lines: &NetTexts,
 ) -> Result<(), Refused> {
     let net = o.net;
-    if crate::net::find_connections::find_connections(net, o.strings, lines)? {
-        let chosen = crate::menu::net_screens::choose_connection::choose_connection(o)?;
-        if (chosen as i32) >= 0 {
-            crate::net::keep_connection::keep_connection(net, chosen)?;
-        }
+    if crate::net::find_connections::find_connections(net, o.strings, lines)?
+        && let Some(chosen) = crate::menu::net_screens::choose_connection::choose_connection(o)?
+    {
+        crate::net::keep_connection::keep_connection(net, chosen)?;
     }
     crate::net::stop::stop(o, net, lines)
 }

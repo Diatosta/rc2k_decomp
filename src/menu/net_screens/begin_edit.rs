@@ -14,7 +14,7 @@ pub fn begin_edit(
     width: u32,
     font: crate::gfx::typefaces::FontId,
 ) -> Result<(), crate::errors::Refused> {
-    edit.vals_mut().edited = item;
+    edit.vals_mut().edited = Some(item);
     edit.edit_text.set(text);
     edit.vals_mut().edit_width = width;
     edit.edit_font.set(font);
@@ -34,8 +34,8 @@ mod tests {
     #[test]
     fn each_screen_edits_apart() {
         let main = NetMain::new();
-        main.settings.edit.vals_mut().edited = u32::MAX;
-        main.lobby.edit.vals_mut().edited = u32::MAX;
+        main.settings.edit.vals_mut().edited = None;
+        main.lobby.edit.vals_mut().edited = None;
         main.setup.machine_name.set(0, b'A');
         main.settings.edit.edit_text.set(EditedText::MachineName);
         assert_eq!(
@@ -43,7 +43,7 @@ mod tests {
             Some(EditedText::MachineName)
         );
         assert_eq!(main.lobby.edit.edit_text.get(), None);
-        assert_eq!(main.lobby.edit.vals().edited, u32::MAX);
+        assert_eq!(main.lobby.edit.vals().edited, None);
         assert_eq!(main.settings.edit.text_before_edit.get(0), 0);
     }
 }

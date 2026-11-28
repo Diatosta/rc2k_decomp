@@ -6,25 +6,23 @@
 use crate::errors::Refused;
 use crate::net::destroy_connection::destroy_connection;
 use crate::net::owner::Net;
+use crate::net::receive_message::ROOM;
 use rc2k_core::net::message::SystemMessage;
-use rc2k_core::net::players::{A_PLAYER, System};
+use rc2k_core::net::players::{Subject, System};
 
-/// The message is in `crate::test_support::own::net().vars.receiver.receive_data`.
+/// `data` is the message's bytes (the room's rest 0).
 pub(super) fn system_message(
     net: &Net,
+    data: &[u8; ROOM as usize],
     lines: &crate::race::viewer_screen_store::NetTexts,
 ) -> Result<(), Refused> {
     let (vars, link) = (&net.vars, &net.link);
-    let bytes = vars
-        .receiver
-        .receive_data
-        .read_at(0, 12, "a system message")?;
-    let message = SystemMessage::parse(&bytes);
+    let message = SystemMessage::parse(&data[..12]);
     match message.kind {
-        System::Created => vars.sync_first.set(1),
+        System::Created => vars.sync_first.set(true),
         System::Destroyed => {
-            vars.sync_first.set(1);
-            if message.player_type == A_PLAYER {
+            vars.sync_first.set(true);
+            if message.subject == Subject::Player {
                 crate::net::dp_objects::delete_player_from_group(
                     link.dplay(),
                     link.send_to(),
@@ -39,8 +37,8 @@ pub(super) fn system_message(
         }
         System::Host => {
             vars.own.set_state(vars.own.state().made_host());
-            vars.sync_first.set(1);
-            vars.stage_item.set(1);
+            vars.sync_first.set(true);
+            vars.stage_item.set(true);
         }
         System::Other => {}
     }

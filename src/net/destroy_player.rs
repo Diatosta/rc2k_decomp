@@ -4,9 +4,8 @@
 
 use crate::net::link::Link;
 pub(super) fn destroy_player(link: &Link) {
-    let id = link.player_id();
-    if id == 0 {
-        crate::net::dp_objects::destroy_player(link.dplay(), id);
-        link.set_player_id(0);
+    if link.own_player().is_none() {
+        crate::net::dp_objects::destroy_player(link.dplay(), crate::net::shared_id::NO_ID);
+        link.clear_player_id();
     }
 }

@@ -30,7 +30,7 @@ pub fn edit_key(
     // The logic is in `rc2k_core::net::editing` (`EditKey`, `last_char`, `takes`,
     // `end_for_char`, `too_wide`).
     let mut cancelled = false;
-    if edit.vals().edited != editing::NOT_EDITING {
+    if edit.vals().edited.is_some() {
         let text = edit
             .edit_text
             .get()
@@ -75,10 +75,10 @@ pub fn edit_key(
                     edit.text_before_edit
                         .read_at(0, editing::TEXT_LEN, "an edited text")?;
                 text.write_at(0, &before, "an edited text")?;
-                edit.vals_mut().edited = editing::NOT_EDITING;
+                edit.vals_mut().edited = None;
                 cancelled = true;
             }
-            EditKey::Enter => edit.vals_mut().edited = editing::NOT_EDITING,
+            EditKey::Enter => edit.vals_mut().edited = None,
             EditKey::Clear => text.write_at(0, &[0; editing::TEXT_LEN], "an edited text")?,
             EditKey::Backspace => {
                 if let Some(last) = editing::last_char(words)? {
@@ -91,7 +91,7 @@ pub fn edit_key(
     }
     Ok(if cancelled {
         EditOutcome::Cancelled
-    } else if edit.vals().edited == editing::NOT_EDITING {
+    } else if edit.vals().edited.is_none() {
         EditOutcome::Done
     } else {
         EditOutcome::Editing

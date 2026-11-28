@@ -24,7 +24,7 @@ use crate::net::dplay_send::dplay_send;
 use crate::net::owner::Net;
 use crate::net::receive_message::ROOM;
 use crate::net::receive_message::receive_message;
-use crate::net::store::inbox_of;
+use crate::net::store::{inbox_of, take_flag};
 use crate::net::store_received::store_received;
 use crate::net::system_message::system_message;
 use rc2k_core::net::message::{CHAT_TEXT_MOST, Message};
@@ -51,12 +51,8 @@ pub(super) fn take_messages(
         if m.size == 0 {
             break;
         }
-        net.vars
-            .receiver
-            .messages_taken
-            .set(net.vars.receiver.messages_taken.get().wrapping_add(1));
         if m.from == 0 {
-            system_message(net, lines)?;
+            system_message(net, &m.data, lines)?;
             continue;
         }
         // The players' list is not rewritten while the message is handled.
@@ -64,7 +60,7 @@ pub(super) fn take_messages(
         // The sender among the players (the first compared even with none).
         let mut player = 0;
         let found = loop {
-            if m.from == net.vars.player_block(player)?.id.get() {
+            if Some(m.from) == net.vars.player_block(player)?.id.get() {
                 break true;
             }
             player += 1;
@@ -75,12 +71,9 @@ pub(super) fn take_messages(
         if !found {
             continue;
         }
-        let block = net.vars.player_block(player)?;
-        let bytes = net.vars.receiver.receive_data.read_at(
-            0,
-            (m.size as usize).min(ROOM as usize),
-            "a received message",
-        )?;
+        // The sender, found among the players by its id.
+        let block_id = m.from;
+        let bytes = &m.data[..(m.size as usize).min(ROOM as usize)];
         let own_state = net.vars.own.state();
         // The host's own kinds of message are taken from its player only (a sender's player
         // data, which a machine writes as it likes, could say it is the host).
@@ -90,9 +83,9 @@ pub(super) fn take_messages(
         );
         // The rules of each kind are in `rc2k_core::net::messages` (`this_round`,
         // `answers_call`, `notes_answer`, `answer`).
-        let parsed = Message::parse(&bytes);
+        let parsed = Message::parse(bytes);
         if !from_host && parsed.host_only() {
-            crate::net::bad_peer::dropped_message(player, "a message only the host sends");
+            crate::net::bad_peer::dropped_message(Some(player), "a message only the host sends");
             continue;
         }
         match parsed {
@@ -102,14 +95,10 @@ pub(super) fn take_messages(
             Message::Chat(mut text) => {
                 // A message that fills the buffer gives up its last byte to the NUL (fixed: "A
                 // full-length chat message writes past its buffer" in `wiki/Fixed-bugs.md`).
-                net.vars
-                    .receiver
-                    .receive_data
-                    .set((m.size as usize).min(ROOM as usize - 1), 0);
                 text.truncate((ROOM as usize - 2).min(CHAT_TEXT_MOST));
                 text.push(0);
                 // Added to the chat by the game's thread (`net::drain_chat`), which owns the fonts.
-                net.queue_chat(block.id.get(), text, None);
+                net.queue_chat(block_id, text, None);
             }
             // The host's order for a line: its author found by id. The host takes none.
             Message::ChatRelayed {
@@ -127,21 +116,13 @@ pub(super) fn take_messages(
                 text.push(0);
                 net.queue_chat(author, text, Some(sequence));
             }
-            Message::Loading { share } => crate::net::loading::note(block.id.get(), share),
-            Message::Progress { share } => crate::net::progress::note(block.id.get(), share),
+            Message::Loading { share } => crate::net::loading::note(block_id, share),
+            Message::Progress { share } => crate::net::progress::note(block_id, share),
             Message::Call { ready, round } => {
-                if !own_state.is_host()
-                    && net
-                        .vars
-                        .receiver
-                        .round_unknown
-                        .atomic()
-                        .swap(0, std::sync::atomic::Ordering::Relaxed)
-                        != 0
-                {
-                    net.vars.receiver.sync.set(round);
+                if !own_state.is_host() && take_flag(&net.vars.receiver.round_unknown) {
+                    net.vars.receiver.round.set(round);
                 }
-                let this_round = messages::this_round(2, || (round, net.vars.receiver.sync.get()));
+                let this_round = messages::this_round(2, || (round, net.vars.receiver.round.get()));
                 if !messages::answers_call(this_round, own_state) {
                     continue;
                 }
@@ -149,19 +130,10 @@ pub(super) fn take_messages(
                 if ready && !own_state.is_ready() {
                     continue;
                 }
-                let reply = if ready {
-                    messages::READY_ANSWER
-                } else {
-                    messages::DONE_ANSWER
-                };
-                let round = net.vars.receiver.sync.get();
-                net.vars
-                    .receiver
-                    .sync_answer
-                    .set(messages::answer(reply, round));
+                let round = net.vars.receiver.round.get();
                 dplay_send(
                     &net.link,
-                    block.id.get(),
+                    block_id,
                     &Message::Answer { ready, round }.encode(),
                 );
                 (if ready {
@@ -169,10 +141,10 @@ pub(super) fn take_messages(
                 } else {
                     &net.vars.race_over
                 })
-                .set(1);
+                .set(true);
             }
             Message::Answer { round, .. } => {
-                let this_round = messages::this_round(2, || (round, net.vars.receiver.sync.get()));
+                let this_round = messages::this_round(2, || (round, net.vars.receiver.round.get()));
                 if !messages::notes_answer(this_round, own_state) {
                     continue;
                 }

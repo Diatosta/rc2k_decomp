@@ -80,7 +80,10 @@ pub(super) fn player_destroyed(net: &Net, id: u32) {
         return;
     }
     for n in 0..net.race_slot.players().min(PLAYERS as u32) {
-        let known = net.vars.player_block(n).is_ok_and(|b| b.id.get() == id);
+        let known = net
+            .vars
+            .player_block(n)
+            .is_ok_and(|b| b.id.get() == Some(id));
         if known && n != net.race_slot.player() {
             LEFT[n as usize].store(true, Ordering::SeqCst);
         }

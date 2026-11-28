@@ -21,7 +21,7 @@ pub fn choose_stage(o: Owners<'static>, vars: &NetShared) -> Result<(), Refused>
         // The direction is bit 0 of the byte; the bots' setting in the others stays.
         let direction = rc2k_core::net::bots::with_direction(
             vars.own.get().byte(record::DIRECTION),
-            race.shared.state.data().settings.direction as u8,
+            race.shared.state.data().settings.direction as u8 & 1 != 0,
         );
         vars.own
             .update(|r| r.set_byte(record::DIRECTION, direction));

@@ -51,7 +51,7 @@ pub fn listed(net: &Net) -> Result<Vec<(Vec<u8>, u8)>, Refused> {
     let mut list = Vec::new();
     for n in 0..net.race_slot.players() {
         let block = net.vars.player_block(n)?;
-        if let Some(share) = shares().of(block.id.get()) {
+        if let Some(share) = shares().of(block.id.raw()) {
             list.push((block.name.text().to_vec(), share));
         }
     }

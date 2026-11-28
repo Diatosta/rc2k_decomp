@@ -7,7 +7,7 @@
 //! ('PGSM', step 2 of 32) and nine more dwords ('XGSM', step 1 of 256), and applies what the
 //! other players sent; a remote car's steps glide its place to the one received.
 //!
-//! `net::send_message` puts a sequence byte (top bit set) and the bytes into `send_buffer` and
+//! `net::send_message` puts a sequence byte (top bit set) before the bytes and
 //! sends them to everyone through the session layer. The receiving thread (`net::receive_thread`) keeps
 //! each player's messages in its inbox (`Net::inboxes`); `net::copy_received` copies them under
 //! the lock for `net::apply_received`. `net::shut_down` ends the network at the game's end.
@@ -24,7 +24,6 @@ pub(crate) mod bonjour;
 pub(crate) mod bots;
 pub(crate) mod build_address;
 pub(crate) mod car_list;
-pub(crate) mod chat_line_locked;
 pub(crate) mod clear_car_state;
 pub(crate) mod clear_chat;
 pub(crate) mod close_if_host;
@@ -95,6 +94,7 @@ pub(crate) mod set_hud_options;
 pub(crate) mod set_up;
 pub(crate) mod set_up_race;
 pub(crate) mod shared_bytes;
+pub(crate) mod shared_id;
 pub(crate) mod shut_down;
 pub(crate) mod sort_players;
 pub(crate) mod steam;

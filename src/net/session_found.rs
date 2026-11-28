@@ -24,11 +24,13 @@ pub fn session_found(
     }
     log_bytes(b"", true, 2);
     let user2 = || desc.map_or(0, |d| d.user[1]);
-    let count = match lists::session_found(flags, desc.is_some(), user2, || link.sessions().get()) {
-        Found::Stop => return Ok(0),
-        Found::Pass => return Ok(1),
-        Found::List(n) => n,
-    };
+    let timed_out = flags & crate::net::dp_objects::DPESC_TIMEDOUT != 0;
+    let count =
+        match lists::session_found(timed_out, desc.is_some(), user2, || link.sessions().get()) {
+            Found::Stop => return Ok(0),
+            Found::Pass => return Ok(1),
+            Found::List(n) => n,
+        };
     let Some(d) = desc else {
         return Ok(0);
     };

@@ -6,7 +6,7 @@
 //! number, a random number, the race's time and the total.
 
 use crate::errors::Refused;
-use crate::memory::session::Dword;
+use crate::net::shared_id::SharedId;
 
 /// A log line at the given level from a text in hand (up to its NUL or its end).
 pub fn log_bytes(text: &[u8], newline: bool, level: u8) {
@@ -26,14 +26,14 @@ pub(crate) fn log_int_nl(value: u32, level: u8) {
 
 /// `CoCreateInstance` (`net::dplay::create_instance`): the object into `out` (0 when none
 /// is made), its result.
-pub(crate) fn co_create(class: &[u8; 16], interface: &[u8; 16], out: &Dword) -> u32 {
+pub(crate) fn co_create(class: &[u8; 16], interface: &[u8; 16], out: &SharedId) -> u32 {
     match crate::net::dplay::create_instance(class, interface) {
         Ok(made) => {
             out.set(made);
             0
         }
         Err(e) => {
-            out.set(0);
+            out.clear();
             e
         }
     }

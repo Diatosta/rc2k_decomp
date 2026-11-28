@@ -9,19 +9,25 @@ use rc2k_core::net::inbox::{self, Inbox};
 
 /// The blocks' room: 8 players.
 pub const MOST_PLAYERS: u32 = rc2k_core::net::players::MOST;
-pub(super) fn copy_received(net: &Net, inboxes: &mut [Inbox; 8]) -> Result<(), Refused> {
+
+/// A player's messages handed over: how many, and their records.
+pub(super) struct Handed {
+    pub count: u32,
+    pub records: Vec<u8>,
+}
+
+/// Every player's messages handed over, in the players' order (a game without cars still hands
+/// over the first player's inbox).
+pub(super) fn copy_received(net: &Net, inboxes: &mut [Inbox; 8]) -> Result<Vec<Handed>, Refused> {
     let count = net.race_slot.cars();
     if count > MOST_PLAYERS {
         return Err(BadInput("more than the blocks' 8 players").into());
     }
-    // A game without cars still hands over the first player's inbox.
+    let mut handed = Vec::new();
     for player in 0..count.max(1) {
         // The logic is in `rc2k_core::net::inbox::hand_over`, on the inbox.
-        let at = net.vars.player_block(player)?;
-        let (handed, records) = inbox::hand_over(inbox_of(inboxes, player)?);
-        at.copied_count.set(handed);
-        at.copied
-            .write_at(0, &records, "a player's copied records")?;
+        let (count, records) = inbox::hand_over(inbox_of(inboxes, player)?);
+        handed.push(Handed { count, records });
     }
-    Ok(())
+    Ok(handed)
 }

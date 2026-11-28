@@ -7,7 +7,7 @@ use crate::net::messages::{
     ALL_DONE, ALL_READY, BOT_RACE, CHAT, CHAT_RELAYED, DONE_ANSWER, LOADING, PROGRESS, RACE_BIT,
     READY_ANSWER,
 };
-use crate::net::players::System;
+use crate::net::players::{Subject, System};
 use crate::net::protocol::MESSAGE_MOST;
 use crate::net::race::Kind;
 
@@ -237,10 +237,8 @@ impl Message {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SystemMessage {
     pub kind: System,
-    /// The first dword: the system message's own kind number.
-    pub number: u32,
-    /// The player type of a destroyed player or group (`A_PLAYER` for a player).
-    pub player_type: u32,
+    /// What a destroyed player or group was.
+    pub subject: Subject,
     /// The id of what was destroyed.
     pub id: u32,
 }
@@ -256,8 +254,7 @@ impl SystemMessage {
         };
         SystemMessage {
             kind: System::of(dword(0)),
-            number: dword(0),
-            player_type: dword(4),
+            subject: Subject::of(dword(4)),
             id: dword(8),
         }
     }
@@ -484,8 +481,7 @@ mod tests {
             m,
             SystemMessage {
                 kind: System::Destroyed,
-                number: 5,
-                player_type: 1,
+                subject: Subject::Player,
                 id: 77
             }
         );

@@ -22,9 +22,7 @@ pub(super) fn build_address(
     }
     let guid = crate::net::tables::with_connection(link, connection_number, |c| c.provider)?;
     elements::clear(net);
-    net.address().vals_mut().address = 0;
-    net.address().vals_mut().address_size = 0;
-    vars.receiver.posting.set(0);
+    vars.receiver.posting.set(false);
     let provider = address::provider(|_| -> Result<bool, Refused> {
         Ok(crate::net::store::SP_TCPIP == guid)
     })?;
@@ -57,18 +55,17 @@ pub(super) fn build_address(
         }
     }
     if address::posts(provider) {
-        vars.receiver.posting.set(1);
+        vars.receiver.posting.set(true);
     }
     let parts = elements::elements(net);
-    let (result, size) =
-        crate::net::dp_objects::create_compound_address(&parts, net.address().vals().address_size);
-    net.address().vals_mut().address_size = size;
+    // Asked with no room, the size it needs comes back.
+    let (result, size) = crate::net::dp_objects::create_compound_address(&parts, 0);
     if result != address::BUFFER_TOO_SMALL {
         return Ok(false);
     }
-    crate::net::tables::count(link, net.address().vals().address_size)?;
+    crate::net::tables::count(link, size)?;
     let made = crate::net::dp_objects::compound_address(&parts);
-    let fits = made.len() as u32 <= net.address().vals().address_size;
+    let fits = made.len() as u32 <= size;
     link.tables().with(|t| t.address = made)?;
     Ok(fits)
 }

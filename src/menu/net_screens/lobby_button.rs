@@ -22,26 +22,15 @@ pub(super) fn lobby_button(
     gfx: &'static crate::gfx::owner::Gfx,
     menus: &crate::menu::owner::Menus,
 ) -> Result<u32, Refused> {
-    // The logic is in `rc2k_core::net::screens` (`lobby_button_flags`, `next_button_x`).
-    let mut flags =
-        screens::lobby_button_flags(net.vars.own.state(), item, net.lobby().vals().after_race);
+    // The logic is in `rc2k_core::net::screens` (`lobby_button_style`, `next_button_x`).
+    let mut style =
+        screens::lobby_button_style(net.vars.own.state(), item, net.lobby().vals().after_race);
     // The computer drivers' switch is the host's, and not for changing while ready.
     if (item == screens::BOTS_ITEM || item == screens::START_ITEM)
         && (!net.vars.own.state().is_host() || net.vars.own.state().is_ready())
     {
-        flags |= screens::DIM;
+        style.dim = true;
     }
-    draw_button(
-        so,
-        net,
-        &net.lobby().edit,
-        string,
-        flags,
-        x,
-        y,
-        item,
-        gfx,
-        menus,
-    )?;
-    Ok(screens::next_button_x(x, net.button.get().vals().width))
+    let width = draw_button(so, &net.lobby().edit, string, style, x, y, item, gfx, menus)?;
+    Ok(screens::next_button_x(x, width))
 }

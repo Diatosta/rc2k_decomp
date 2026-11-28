@@ -546,16 +546,6 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
             on_list(&o.strings.lexicon.memory.memory),
         ),
         listed!("owners.gfx.pictures.state", on_plain(&o.gfx.pictures.state),),
-        listed!("owners.net.vars.receive_done", &o.net.vars.receive_done,),
-        listed!("owners.net.vars.chat", &o.net.vars.chat,),
-        listed!("owners.net.vars.chat_line", &o.net.vars.chat_line,),
-        listed!("owners.net.vars.chat_text", &o.net.vars.chat_text,),
-        listed!("owners.net.vars.event", &o.net.vars.event,),
-        listed!("owners.net.vars.stage_item", &o.net.vars.stage_item,),
-        listed!("owners.net.vars.all_raced", &o.net.vars.all_raced,),
-        listed!("owners.net.vars.race_over", &o.net.vars.race_over,),
-        listed!("owners.net.vars.sync_first", &o.net.vars.sync_first,),
-        listed!("owners.net.vars.synced", &o.net.vars.synced,),
         listed!(
             "owners.net.main.settings.edit.text_before_edit",
             on_buffer(&o.net.main.get().settings.edit.text_before_edit),
@@ -577,10 +567,6 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
             on_buffer(&o.net.main.get().setup.machine_name),
         ),
         listed!(
-            "owners.net.main.setup.session_user_values",
-            on_buffer(&o.net.main.get().setup.session_user_values),
-        ),
-        listed!(
             "owners.net.main.setup.host_address",
             on_buffer(&o.net.main.get().setup.host_address),
         ),
@@ -593,14 +579,6 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
             on_buffer(&o.net.main.get().joined.joined),
         ),
         listed!(
-            "owners.net.main.joined.joined_name",
-            on_buffer(&o.net.main.get().joined.joined_name),
-        ),
-        listed!(
-            "owners.net.main.joined.joined_user_values",
-            on_buffer(&o.net.main.get().joined.joined_user_values),
-        ),
-        listed!(
             "owners.net.main.lobby.edit.text_before_edit",
             on_buffer(&o.net.main.get().lobby.edit.text_before_edit),
         ),
@@ -609,8 +587,12 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
             on_buffer(&o.net.main.get().lobby.chat_input),
         ),
         listed!(
-            "owners.net.main.lobby.send_buffer",
-            on_buffer(&o.net.main.get().lobby.send_buffer),
+            "owners.net.main.lobby.chat",
+            on_buffer(&o.net.main.get().lobby.chat),
+        ),
+        listed!(
+            "owners.net.main.lobby.chat_line",
+            on_buffer(&o.net.main.get().lobby.chat_line),
         ),
         listed!(
             "owners.net.main.settings.edit",
@@ -629,18 +611,9 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
             on_plain(&o.net.main.get().setup.values),
         ),
         listed!(
-            "owners.net.main.address",
-            on_plain(&o.net.main.get().address.values),
-        ),
-        listed!(
-            "owners.net.main.joined.joined_most",
-            on_plain(&o.net.main.get().joined.joined_most),
-        ),
-        listed!(
             "owners.net.main.lobby",
             on_plain(&o.net.main.get().lobby.values),
         ),
-        listed!("owners.net.button", on_plain(&o.net.button.get().values),),
         listed!(
             "owners.saves.save_games.kept_a",
             on_cell(&o.saves.save_games.kept_a),

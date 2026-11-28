@@ -4,14 +4,14 @@
 use crate::errors::Refused;
 use crate::net::owner::Net;
 pub fn race_over(net: &Net, time: u32) -> Result<(), Refused> {
-    net.vars.all_raced.set(0);
-    net.vars.race_over.set(0);
+    net.vars.all_raced.set(false);
+    net.vars.race_over.set(false);
     let total = net.vars.own.get().total().wrapping_add(time);
     net.vars.own.update(|r| {
         r.set_race_time(time);
         r.set_total(total);
     });
     net.vars.own.set_state(net.vars.own.state().raced());
-    net.lobby().vals_mut().after_race = 1;
+    net.lobby().vals_mut().after_race = true;
     crate::net::list_players::refresh_players(net)
 }

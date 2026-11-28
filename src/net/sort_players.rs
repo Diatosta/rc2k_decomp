@@ -16,7 +16,7 @@ fn standing(view: &PlayerView) -> Standing {
     }
 }
 
-/// The two blocks swapped, the copies of their messages with them.
+/// The two blocks swapped.
 pub(super) fn swap_blocks(one: &PlayerBlock, two: &PlayerBlock) -> Result<(), BadInput> {
     one.swap_with(two);
     Ok(())
@@ -86,9 +86,9 @@ mod tests {
             vars.received[n].id.set(id);
         }
         let sorted = sort_players(&net).unwrap();
-        let ids: Vec<u32> = sorted.iter().take(3).map(|b| b.id).collect();
-        assert_eq!(ids, [9, 8, 7]);
-        let received: Vec<u32> = vars.received.iter().take(3).map(|b| b.id.get()).collect();
-        assert_eq!(received, [7, 9, 8]);
+        let ids: Vec<Option<u32>> = sorted.iter().take(3).map(|b| b.id).collect();
+        assert_eq!(ids, [Some(9), Some(8), Some(7)]);
+        let received: Vec<Option<u32>> = vars.received.iter().take(3).map(|b| b.id.get()).collect();
+        assert_eq!(received, [Some(7), Some(9), Some(8)]);
     }
 }

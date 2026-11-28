@@ -95,7 +95,7 @@ pub fn ask(o: crate::owners::Owners<'static>, wrong: bool) -> Result<Option<Vec<
             break Some(typed[..end].to_vec());
         }
     };
-    net.settings().edit.vals_mut().edited = editing::NOT_EDITING;
+    net.settings().edit.vals_mut().edited = None;
     net.settings()
         .most_players_text
         .write_at(0, &[0; 64], "a text line's bytes")?;

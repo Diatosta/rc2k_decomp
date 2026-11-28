@@ -67,7 +67,7 @@ pub(super) fn lobby_frame(o: crate::owners::Owners<'static>) -> Result<(), Refus
     draw_bots_label(o, &mut canvas)?;
     if net.race_slot.players() != 0 {
         let sorted = crate::net::sort_players::sort_players(net)?;
-        let gaps = net.lobby().vals().show_gaps == 1;
+        let gaps = net.lobby().vals().show_gaps;
         let (first_time, first_total) = (sorted[0].record.race_time(), sorted[0].record.total());
         for n in 0..net.race_slot.players() {
             let block = &sorted[n as usize];
@@ -92,7 +92,7 @@ pub(super) fn lobby_frame(o: crate::owners::Owners<'static>) -> Result<(), Refus
             };
             crate::text::draw_text::draw_text_at(font, &name, x as i32, y as i32, &mut canvas)?;
             // The ping to the host (its round trip in ms) at the end of the name's column.
-            if let Some(ping) = crate::net::dp_objects::ping_of(net.link.dplay(), block.id) {
+            if let Some(ping) = crate::net::dp_objects::ping_of(net.link.dplay(), block.raw_id()) {
                 let text = store_text(strings, screens::ping_text(ping))?;
                 crate::text::draw_text::draw_text_at(
                     CHAT_FONT,
@@ -119,7 +119,7 @@ pub(super) fn lobby_frame(o: crate::owners::Owners<'static>) -> Result<(), Refus
                 let racing = block.record.state().has(players::State::WAITING)
                     && !block.record.state().has(players::State::LEFT_OUT);
                 let mut none = Vec::new();
-                match crate::net::progress::share_of(block.id).filter(|_| racing) {
+                match crate::net::progress::share_of(block.raw_id()).filter(|_| racing) {
                     Some(share) => none.extend(crate::net::progress::text(share)),
                     None => push_id(o, &mut none, screens::NO_TIME)?,
                 }
@@ -164,8 +164,7 @@ pub(super) fn lobby_frame(o: crate::owners::Owners<'static>) -> Result<(), Refus
     }
     y = CHAT_Y;
     {
-        let _received = net.lock_received();
-        let chat = vars.chat.read();
+        let chat = net.lobby().chat.read();
         // Only the newest lines are drawn, from the dividing line down: the oldest of the
         // eight would run under the buttons.
         let shown = chat::newest_lines(&chat, chat::SHOWN_LINES);
@@ -185,7 +184,7 @@ pub(super) fn lobby_frame(o: crate::owners::Owners<'static>) -> Result<(), Refus
     )?;
     // The two rows of buttons, each drawn right to left: the bottom row, and above it the
     // settings and (when the last network race's replay is kept) the button that saves it.
-    let replay_kept = net.lobby().vals().replay_kept == 1;
+    let replay_kept = net.lobby().vals().replay_kept;
     let car_item = net.lobby().vals().car_item;
     let rows = [
         (
@@ -193,7 +192,7 @@ pub(super) fn lobby_frame(o: crate::owners::Owners<'static>) -> Result<(), Refus
             0,
             screens::lobby_buttons(
                 car_item,
-                vars.stage_item.get(),
+                vars.stage_item.is_set(),
                 net.vars.own.state().is_ready(),
             )
             .to_vec(),

@@ -27,7 +27,7 @@ pub(super) fn settings_frame(o: crate::owners::Owners<'static>) -> Result<(), Re
         /// A text built for the screen (the password: its stars, or itself while typed).
         Shown(Vec<u8>),
     }
-    let password = if net.settings().edit.vals().edited == rc2k_core::net::chat::PASSWORD {
+    let password = if net.settings().edit.vals().edited == Some(rc2k_core::net::chat::PASSWORD) {
         let text = net.settings().most_players_text.read();
         text[..text.iter().position(|&b| b == 0).unwrap_or(text.len())].to_vec()
     } else {
@@ -51,7 +51,7 @@ pub(super) fn settings_frame(o: crate::owners::Owners<'static>) -> Result<(), Re
     .enumerate()
     {
         let item = item as u32;
-        if net.settings().edit.vals().edited == item {
+        if net.settings().edit.vals().edited == Some(item) {
             crate::input::typed_text::note_field_y(y as i32);
         }
         y = setting_label(o, net, label, item, y)?;

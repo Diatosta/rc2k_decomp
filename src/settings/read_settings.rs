@@ -156,6 +156,15 @@ fn set_frame_counter_shown(o: Owners<'static>, number: u32) {
     o.race.frame.counter_mut().show = number;
 }
 
+/// `nonetwork`: the network is not started (any value but 0).
+fn no_network_switched(o: Owners<'static>) -> u32 {
+    u32::from(o.net.vars.receive_done.is_set())
+}
+
+fn set_no_network_switched(o: Owners<'static>, number: u32) {
+    o.net.vars.receive_done.set(number != 0);
+}
+
 /// `noreplay`: replays are not recorded (any value but 0).
 fn no_replay_switched(o: Owners<'static>) -> u32 {
     u32::from(o.race.shared.replay_file().no_replay_switch)
@@ -270,7 +279,13 @@ const ENTRIES: [(&[u8], Target); 77] = [
         b"mergejoy",
         dword!(o => o.input.devices.two_devices_one_player),
     ),
-    (b"nonetwork", dword!(o => o.net.vars.receive_done)),
+    (
+        b"nonetwork",
+        Target::Plain {
+            get: no_network_switched,
+            set: set_no_network_switched,
+        },
+    ),
     (b"inetport", refcell!(o => o.net.setup().values; port)),
     (b"screensnapshot", plain_cell!(o => o.gfx.shots.on)),
     (
@@ -425,14 +440,13 @@ mod tests {
 
     /// Where each setting's variable is: its store (a registry name) and the field in it, by
     /// path. The game's table holds the variables' addresses; these are the places of them.
-    const PLACES: [(&str, &str, &str); 13] = [
+    const PLACES: [(&str, &str, &str); 12] = [
         (
             "notaskswitch",
             "owners.system.window_loop",
             ".no_task_switch",
         ),
         ("imageheapsize", "owners.strings.lexicon.kilobytes", ""),
-        ("nonetwork", "owners.net.vars.receive_done", ""),
         (
             "noreplay",
             "owners.race.shared.replay_file",
@@ -474,7 +488,7 @@ mod tests {
     ];
 
     /// The settings whose variables are flags: any number but 0 reads back as 1.
-    const FLAG_KEYS: [&str; 4] = ["noaudio", "nosound", "nomusic", "noreplay"];
+    const FLAG_KEYS: [&str; 5] = ["noaudio", "nosound", "nomusic", "noreplay", "nonetwork"];
 
     /// The settings whose variables are atomic fields of the audio and input threads' shared
     /// records, which no registry store lists: the table's functions are their only places.

@@ -3,7 +3,7 @@
 
 use crate::errors::Refused;
 use crate::net::owner::Net;
-use crate::net::store::NetShared;
+use crate::net::store::{NetShared, take_flag};
 use rc2k_core::net::message::Message;
 use rc2k_core::net::players::State;
 use rc2k_core::net::screens::SYNC_RESEND_MS;
@@ -26,9 +26,7 @@ pub fn sync(
     clock: &crate::clock::tick_count::PictureClock,
     ready: bool,
 ) -> Result<bool, Refused> {
-    let first = net.vars.sync_first.get();
-    net.vars.sync_first.set(0);
-    if first != 0 {
+    if take_flag(&net.vars.sync_first) {
         net.vars.clear_synced();
         net.vars.set_synced(net.race_slot.player() as usize, true)?;
     }
@@ -38,15 +36,12 @@ pub fn sync(
         // A lobby with no players still sends to the first.
         for n in 0..net.race_slot.players().max(1) {
             if !net.vars.synced(n as usize)? {
-                let id = net.vars.player_block(n)?.id.get();
+                let id = net.vars.player_block(n)?.id.raw();
                 let call = Message::Call {
                     ready,
-                    round: net.vars.receiver.sync.get(),
+                    round: net.vars.receiver.round.get(),
                 }
                 .encode();
-                net.lobby()
-                    .send_buffer
-                    .write_at(0, &call, "the send buffer")?;
                 crate::net::dplay_send::dplay_send(&net.link, id, &call);
             }
         }

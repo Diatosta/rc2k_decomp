@@ -9,10 +9,10 @@ use crate::race::viewer_screen_store::NetTexts;
 pub fn stop(o: crate::owners::Owners<'static>, net: &Net, lines: &NetTexts) -> Result<(), Refused> {
     let vars = &net.vars;
     net.race_slot.end();
-    while vars.receiver.receiving.get() != 0 {
+    while vars.receiver.receiving.is_set() {
         crate::clock::sleep::sleep(1);
         crate::shell::frame::pump_messages_now(o);
-        if o.system.session.flags.quitting.is_set() && vars.receive_done.get() == 1 {
+        if o.system.session.flags.quitting.is_set() && vars.receive_done.is_set() {
             break;
         }
     }

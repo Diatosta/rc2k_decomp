@@ -14,7 +14,7 @@ pub(super) fn create_player(net: &Net, lines: &NetTexts) -> Result<bool, Refused
     let made = crate::net::dp_objects::create_player(
         link.dplay(),
         &name,
-        vars.event.get(),
+        vars.event.raw(),
         &vars.own.bytes(),
     );
     if let Ok(id) = made {

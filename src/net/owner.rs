@@ -1,14 +1,12 @@
 //! The network's variables in one struct, handed by reference to the code that uses them. The
 //! receiving thread reads and writes `vars` concurrently (its cells stay
 //! atomic); the players' inboxes sit behind their own lock; `main` (this machine's settings, the
-//! address being built, the session joined and each network screen's state) and the button
-//! belong to the game thread.
+//! session joined, each network screen's state and the chat) belongs to the game thread.
 
 use crate::memory::session::GameThread;
 use crate::net::link::Link;
 use crate::net::store::{
-    AddressVars, Button, Inboxes, JoinedVars, LobbyScreen, NetMain, NetShared, SessionsScreen,
-    SettingsScreen, SetupVars,
+    Inboxes, JoinedVars, LobbyScreen, NetMain, NetShared, SessionsScreen, SettingsScreen, SetupVars,
 };
 
 /// The network's state.
@@ -23,8 +21,6 @@ pub struct Net {
     pub inboxes: Inboxes,
     /// The variables the game's thread alone reaches.
     pub main: GameThread<NetMain>,
-    /// The lobby button being drawn (the game thread's).
-    pub button: GameThread<Button>,
     /// Whether a network game is on, this machine's car and the players' count: the race side
     /// and the drawing threads read it too.
     pub race_slot: rc2k_core::net::net_race::NetRaceSlot,
@@ -61,7 +57,6 @@ impl Net {
             link: Link::new(),
             inboxes: Inboxes::new(),
             main: GameThread::new(NetMain::new()),
-            button: GameThread::new(Button::new()),
             race_slot: rc2k_core::net::net_race::NetRaceSlot::new(),
             chat_waiting: std::sync::Mutex::new(Vec::new()),
             chat_sequence: std::sync::atomic::AtomicU32::new(0),
@@ -97,7 +92,7 @@ impl Net {
     /// listed player has it (it has left).
     pub fn place_of(&self, id: u32) -> Result<Option<u32>, crate::errors::Refused> {
         for n in 0..self.race_slot.players() {
-            if self.vars.player_block(n)?.id.get() == id {
+            if self.vars.player_block(n)?.id.get() == Some(id) {
                 return Ok(Some(n));
             }
         }
@@ -127,8 +122,7 @@ impl Net {
         )
     }
 
-    /// Takes the received messages' lock: the players' inboxes and the chat's texts are read and
-    /// written under it. It is not reentrant: the guard is passed down to what needs the inboxes.
+    /// Takes the received messages' lock: the players' inboxes are read and written under it. It is not reentrant: the guard is passed down to what needs the inboxes.
     pub fn lock_received(&self) -> std::sync::MutexGuard<'_, [rc2k_core::net::inbox::Inbox; 8]> {
         self.inboxes.lock()
     }
@@ -146,11 +140,6 @@ impl Net {
     /// This machine's network settings.
     pub fn setup(&self) -> &SetupVars {
         &self.main.get().setup
-    }
-
-    /// The address being built.
-    pub fn address(&self) -> &AddressVars {
-        &self.main.get().address
     }
 
     /// The lobby screen's state.

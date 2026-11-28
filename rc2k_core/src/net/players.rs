@@ -102,7 +102,8 @@ pub const NO_TIME: u32 = u32::MAX;
 pub struct Standing {
     pub total: u32,
     pub time: u32,
-    pub id: u32,
+    /// The DirectPlay id (none: no player in the block; sorts before every id).
+    pub id: Option<u32>,
 }
 
 /// Whether `a` goes after `b` in the lobby's table: one with no time after one with a
@@ -135,7 +136,11 @@ pub fn bubble(count: u32, mut after: impl FnMut(u32) -> bool, mut swap: impl FnM
 /// This machine's player among the `listed` blocks by its DirectPlay id (`id_of`, asked in
 /// order; block 0 looked at even with none listed): its number, or where the search
 /// stopped.
-pub fn find_own(own: u32, listed: u32, id_of: impl Fn(u32) -> u32) -> Result<u32, u32> {
+pub fn find_own(
+    own: Option<u32>,
+    listed: u32,
+    id_of: impl Fn(u32) -> Option<u32>,
+) -> Result<u32, u32> {
     let mut n = 0u32;
     loop {
         if id_of(n) == own {
@@ -201,8 +206,25 @@ pub enum System {
     Other,
 }
 
-/// DirectPlay's player type for a player (`DPPLAYERTYPE_PLAYER`).
-pub const A_PLAYER: u32 = 1;
+/// What a DirectPlay player id names (`DPPLAYERTYPE_*`): a group or a player.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Subject {
+    Group,
+    Player,
+    /// A type this game does not know.
+    Other(u32),
+}
+
+impl Subject {
+    /// From DirectPlay's player type number.
+    pub fn of(number: u32) -> Subject {
+        match number {
+            0 => Subject::Group,
+            1 => Subject::Player,
+            other => Subject::Other(other),
+        }
+    }
+}
 
 impl System {
     pub fn of(kind: u32) -> System {
@@ -256,7 +278,11 @@ mod tests {
 
     #[test]
     fn order() {
-        let s = |total, time, id| Standing { total, time, id };
+        let s = |total, time, id| Standing {
+            total,
+            time,
+            id: Some(id),
+        };
         assert!(goes_after(s(0, NO_TIME, 0), s(9, 5, 9)));
         assert!(!goes_after(s(9, 5, 9), s(0, NO_TIME, 0)));
         assert!(goes_after(s(2, 5, 1), s(1, 9, 9)));
@@ -272,9 +298,11 @@ mod tests {
         );
         assert_eq!(v, [1, 3, 5, 7, 9]);
         let ids = [4u32, 7, 9];
-        assert_eq!(find_own(7, 3, |n| ids[n as usize]), Ok(1));
-        assert_eq!(find_own(8, 3, |n| ids[n as usize]), Err(3));
-        assert_eq!(find_own(8, 0, |n| ids[n as usize]), Err(1));
+        assert_eq!(find_own(Some(7), 3, |n| Some(ids[n as usize])), Ok(1));
+        assert_eq!(find_own(Some(8), 3, |n| Some(ids[n as usize])), Err(3));
+        assert_eq!(find_own(Some(8), 0, |n| Some(ids[n as usize])), Err(1));
+        // No player made and no block listed match each other, as the original's zeros did.
+        assert_eq!(find_own(None, 3, |_| None), Ok(0));
     }
 
     #[test]

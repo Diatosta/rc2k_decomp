@@ -514,8 +514,12 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
         ItemFn::NewSimulationIfUnlocked => item_actions::new_simulation_if_unlocked(o),
         ItemFn::NewSimulationLoop => new_simulation_loop::run(o),
         ItemFn::NetworkSettingsItem => settings_loop::settings_loop(o),
-        ItemFn::JoinNetworkGame => start_link::start_link(o, 2),
-        ItemFn::HostNetworkGame => start_link::start_link(o, 1),
+        ItemFn::JoinNetworkGame => {
+            start_link::start_link(o, rc2k_core::net::screens::LinkMode::Join)
+        }
+        ItemFn::HostNetworkGame => {
+            start_link::start_link(o, rc2k_core::net::screens::LinkMode::Host)
+        }
     }
 }
 

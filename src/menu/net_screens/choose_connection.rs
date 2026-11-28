@@ -1,5 +1,6 @@
 //! The list screen of the DirectPlay connections. Up and down move the highlight (sixteen rows
-//! visible), Enter chooses, Escape or the game closing gives -1. Returns the connection chosen.
+//! visible), Enter chooses, Escape or the game closing chooses none. Returns the connection
+//! chosen.
 
 use crate::errors::Refused;
 use crate::menu::net_screens::screen_calls::{list_key, other_key};
@@ -27,7 +28,7 @@ pub(super) fn list_move(
     list_state.write().choice_before = top;
     true
 }
-pub(super) fn choose_connection(o: crate::owners::Owners<'static>) -> Result<u32, Refused> {
+pub(super) fn choose_connection(o: crate::owners::Owners<'static>) -> Result<Option<u32>, Refused> {
     let (net, system) = (o.net, o.system);
     let list_state = &o.menus.list;
     let now = system.session.key_clock.ticks.get();
@@ -45,7 +46,7 @@ pub(super) fn choose_connection(o: crate::owners::Owners<'static>) -> Result<u32
             let value = list_state.read().frame_clock;
             list_state.write().move_clock = value;
         } else if ListKey::of(key) == ListKey::Enter {
-            return Ok(list_state.read().choice);
+            return Ok(Some(list_state.read().choice));
         } else if ListKey::of(key) == ListKey::Escape {
             break;
         } else {
@@ -56,5 +57,5 @@ pub(super) fn choose_connection(o: crate::owners::Owners<'static>) -> Result<u32
         }
     }
     list_state.write().choice = u32::MAX;
-    Ok(list_state.read().choice)
+    Ok(None)
 }

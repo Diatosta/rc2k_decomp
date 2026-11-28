@@ -1,6 +1,7 @@
 //! The list screen of the sessions, like `menu::net_screens::choose_connection`'s, with the sessions listed
 //! again once a second; the highlighted session is found again by its GUID and stays highlighted
-//! (at the top when it is gone). A failed listing gives -2. Returns the session chosen. A game
+//! (at the top when it is gone). A failed listing, like Escape, chooses none. Returns the session
+//! chosen. A game
 //! started from the command line takes the first session listed without waiting for a key; an
 //! accepted invitation takes the session it names as soon as it is listed (until then the list is
 //! shown as usual).
@@ -27,8 +28,8 @@ fn refresh(o: crate::owners::Owners<'static>, lines: &NetTexts) -> Result<bool, 
             .joined
             .write_at(0, &instance, "the joined session")?;
     }
-    let posting = net.vars.receiver.posting.get();
-    net.vars.receiver.posting.set(0);
+    let posting = net.vars.receiver.posting.is_set();
+    net.vars.receiver.posting.set(false);
     let found = crate::net::find_sessions::find_sessions(o, lines)?;
     net.vars.receiver.posting.set(posting);
     if !found {
@@ -70,7 +71,7 @@ pub(super) fn choose_session(
     o: crate::owners::Owners<'static>,
     lines: &NetTexts,
     pick: Pick,
-) -> Result<u32, Refused> {
+) -> Result<Option<u32>, Refused> {
     let (net, system) = (o.net, o.system);
     let list_state = &o.menus.list;
     let now = system.session.key_clock.ticks.get();
@@ -89,20 +90,20 @@ pub(super) fn choose_session(
             net.sessions().vals_mut().listed_at = tick.get();
             if !refresh(o, lines)? {
                 list_state.write().choice = 0xFFFF_FFFE;
-                return Ok(list_state.read().choice);
+                return Ok(None);
             }
         }
         list_state.write().frame_clock = system.session.key_clock.ticks.get();
         let key = list_key(list_state, o.input)?;
         let any = net.link.sessions().get() != 0;
         if any && pick == Pick::First {
-            return Ok(list_state.read().choice);
+            return Ok(Some(list_state.read().choice));
         }
         if let Pick::Instance(wanted) = pick {
             for n in 0..net.link.sessions().get() {
                 if with_session(&net.link, n, |s| s.instance)? == wanted {
                     list_state.write().choice = n;
-                    return Ok(n);
+                    return Ok(Some(n));
                 }
             }
         }
@@ -110,7 +111,7 @@ pub(super) fn choose_session(
             let value = list_state.read().frame_clock;
             list_state.write().move_clock = value;
         } else if any && ListKey::of(key) == ListKey::Enter {
-            return Ok(list_state.read().choice);
+            return Ok(Some(list_state.read().choice));
         } else if ListKey::of(key) == ListKey::Escape {
             break;
         } else {
@@ -121,5 +122,5 @@ pub(super) fn choose_session(
         }
     }
     list_state.write().choice = u32::MAX;
-    Ok(list_state.read().choice)
+    Ok(None)
 }

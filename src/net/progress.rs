@@ -10,7 +10,6 @@ use rc2k_core::net::message::Message;
 use rc2k_core::net::players::stage_share;
 use rc2k_core::net::shares::Shares;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU32, Ordering};
 
 /// The shares heard of (`rc2k_core::net::shares`).
 static SHARES: Mutex<Shares> = Mutex::new(Shares::new());
@@ -21,9 +20,8 @@ fn shares() -> std::sync::MutexGuard<'static, Shares> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// What this machine last sent (`NONE`: nothing in this race).
-static SENT: AtomicU32 = AtomicU32::new(NONE);
-const NONE: u32 = u32::MAX;
+/// What this machine last sent (none: nothing in this race).
+static SENT: Mutex<Option<u8>> = Mutex::new(None);
 
 /// The car's steps between two sends of an unchanged share.
 const REPEAT_MASK: u32 = 0x7F;
@@ -31,7 +29,9 @@ const REPEAT_MASK: u32 = 0x7F;
 /// Forgets every player's share.
 pub fn clear() {
     shares().clear();
-    SENT.store(NONE, Ordering::SeqCst);
+    *SENT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
 }
 
 /// Notes the share of the player with DirectPlay id `id` (held to 100).
@@ -56,7 +56,11 @@ pub fn text(share: u8) -> Vec<u8> {
 pub fn send(race: &Race, net: &Net) {
     let car = race.shared.car();
     let share = stage_share(car.checkpoint, race.shared.vars().checkpoint_count);
-    let changed = SENT.swap(u32::from(share), Ordering::SeqCst) != u32::from(share);
+    let changed = SENT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .replace(share)
+        != Some(share);
     if changed || car.step_clock & REPEAT_MASK == 3 {
         crate::net::dplay_send::dplay_send(
             &net.link,

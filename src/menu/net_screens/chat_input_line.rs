@@ -16,7 +16,7 @@ pub(super) fn chat_input_line(
     y: u32,
 ) -> Result<u32, Refused> {
     let net = o.net;
-    let shown = if item == net.lobby().edit.vals().edited {
+    let shown = if Some(item) == net.lobby().edit.vals().edited {
         // The on-screen keyboard keeps off the line being typed.
         crate::input::typed_text::note_field_y(y as i32);
         let mut built = text.to_vec();

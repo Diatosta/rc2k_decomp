@@ -19,7 +19,7 @@ pub(crate) fn lets_rally(o: Owners<'static>) -> Result<bool, Refused> {
         true,
         2,
     );
-    net.lobby().vals_mut().racing = 1;
+    net.lobby().vals_mut().racing = true;
     let own = net.vars.player_block(net.race_slot.player())?.record.get();
     race.shared.state.data_mut().settings.race_mode = 1;
     race.shared.state.data_mut().settings.run_kind = 0;
@@ -29,10 +29,9 @@ pub(crate) fn lets_rally(o: Owners<'static>) -> Result<bool, Refused> {
         .gearing
         .set(own.byte(record::COLOURS) as u32);
     let state = |n: u32| net.vars.player_block_or_end(n).record.state();
-    let Some(first) = record::first_not_host(net.race_slot.players(), state) else {
+    if record::first_not_host(net.race_slot.players(), state).is_none() {
         return Ok(true);
-    };
-    net.lobby().vals_mut().first_host = first;
+    }
     // The host's computer drivers, known before the sound objects are made for the cars.
     net.race_slot.set_bots(crate::net::bots::listed_count(net));
     crate::sound::stop_music::stop_music(o);
@@ -44,7 +43,7 @@ pub(crate) fn lets_rally(o: Owners<'static>) -> Result<bool, Refused> {
     let tick = crate::clock::tick_count::tick_count(&o.system.session.picture_clock).get();
     net.lobby().vals_mut().listed_at = tick;
     net.lobby().vals_mut().sync_clock = tick;
-    net.vars.sync_first.set(1);
+    net.vars.sync_first.set(true);
     crate::net::list_players::refresh_players(net)?;
     // The race's time and whether the car did not finish; Escape leaves the second 1.
     // The pad's Back sends Escape; Start (the race's pause button) leaves too.
@@ -52,9 +51,9 @@ pub(crate) fn lets_rally(o: Owners<'static>) -> Result<bool, Refused> {
     let (time, not_finished) = loop {
         run_frame(o, || Ok::<(), Refused>(()))?;
         if crate::input::take_key::take_key(o.input) == 1 || o.input.pad_start_since(pad_at_start) {
-            break (1, 1);
+            break (1, true);
         }
-        if crate::net::race_wait::race_wait(net, &o.system.session.picture_clock)? != 0 {
+        if crate::net::race_wait::race_wait(net, &o.system.session.picture_clock)? {
             crate::gfx::clear_front_surface::clear_front_surface(o.gfx, o.system)?;
             crate::net::copy_received::copy_received(net, &mut net.lock_received())?;
             break crate::net::lets_race::lets_race(o)?;
@@ -69,10 +68,10 @@ pub(crate) fn lets_rally(o: Owners<'static>) -> Result<bool, Refused> {
     crate::scene::set_up_engine::set_up_engine_in(race, o.scene)?;
     crate::scene::set_up_front_end_scene::set_up_front_end_scene_in(o)?;
     crate::scene::set_up_engine::set_up_engine_in(race, o.scene)?;
-    if not_finished != 0 {
+    if not_finished {
         return Ok(true);
     }
-    net.lobby().vals_mut().replay_kept = u8::from(race.shared.replay_file().replay_closed == 1);
+    net.lobby().vals_mut().replay_kept = race.shared.replay_file().replay_closed == 1;
     crate::net::race_over::race_over(net, time)?;
     Ok(false)
 }

@@ -1,6 +1,6 @@
 //! A race message to every player: the sequence byte (incremented, top bit set) and the payload
-//! go into `send_buffer` and are sent with `net::dplay_send`. Refuses a message over the
-//! buffer's 0x100 bytes.
+//! are sent with `net::dplay_send`. Refuses a message over the 0x100 bytes a message has room
+//! for.
 
 use crate::errors::Refused;
 use crate::net::dplay_send::dplay_send;
@@ -13,9 +13,6 @@ pub(super) fn send_payload(net: &Net, payload: Payload) -> Result<(), Refused> {
     let sequence = inbox::next_sequence(net.lobby().vals().sequence);
     let message = Message::Race { sequence, payload }.encode_for_send()?;
     net.lobby().vals_mut().sequence = sequence;
-    net.lobby()
-        .send_buffer
-        .write_at(0, &message, "the send buffer")?;
     dplay_send(&net.link, net.link.send_to(), &message);
     Ok(())
 }
