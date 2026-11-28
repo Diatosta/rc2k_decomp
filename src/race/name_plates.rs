@@ -166,7 +166,7 @@ pub(super) fn update_name_plates(
         b.notice_last = asked;
         b.notice_id = 0;
         b.notice_counter = 1;
-        b.notice_shown = 1;
+        b.notice_shown = true;
     }
     Ok(())
 }

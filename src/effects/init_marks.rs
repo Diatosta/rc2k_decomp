@@ -41,9 +41,9 @@ pub fn init_marks(
         effects.setup.car_blocks.set(Some(&race.shared.car_blocks));
         effects.setup.car_parts.set(Some(&race.shared.car_parts));
         effects.setup.stage.set(Some(&race.course.stage));
-        effects.setup.settings.is_set.set(1);
+        effects.setup.settings.is_set.set(true);
         effects.setup.work.borrow_mut().seed = seed;
-        effects.setup.clock.borrow_mut().started = 0;
+        effects.setup.clock.borrow_mut().started = false;
         crate::logfile::load_times::mark("load_kind_data");
         edges::load_kind_data(race, effects, scene, gfx, system)?;
         crate::logfile::load_times::mark("make_wave_tables");

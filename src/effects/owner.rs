@@ -39,7 +39,7 @@ impl Effects {
         BadInput,
     > {
         match self.setup.marks.get() {
-            Some(marks) if self.setup.settings.is_set.get() != 0 => Ok(marks),
+            Some(marks) if self.setup.settings.is_set.get() => Ok(marks),
             _ => Err(BadInput("no marks settings")),
         }
     }

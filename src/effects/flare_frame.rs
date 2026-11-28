@@ -18,7 +18,7 @@ pub(super) fn flare_frame(
 ) -> Result<(), Refused> {
     let part = scene.scratch.game_scratch();
     {
-        if effects.setup.settings.is_set.get() == 0 {
+        if !effects.setup.settings.is_set.get() {
             return Err(BadInput("no marks settings").into());
         }
         crate::scene::set_texture::set_texture(

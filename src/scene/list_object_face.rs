@@ -110,7 +110,7 @@ impl FaceWorld for GameFace<'_> {
         )))
     }
     fn no_second_mask(&self) -> u32 {
-        self.5.camera_switch_active
+        u32::from(self.5.camera_switch_active)
     }
     fn second_mask(&self) -> u32 {
         self.4.borrow().group_mask

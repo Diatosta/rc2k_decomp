@@ -45,13 +45,13 @@ pub fn run_shapes(
                 .rotate_right(16)
                 .wrapping_add(clock)
                 & drops.picks.borrow().masks[mask as usize];
-            drops.picks.borrow_mut().moving = 1;
+            drops.picks.borrow_mut().moving = true;
             if moving == 0 {
-                drops.picks.borrow_mut().moving = 0;
+                drops.picks.borrow_mut().moving = false;
                 return Ok(());
             }
         }
-        if drops.picks.borrow().moving == 0 {
+        if !drops.picks.borrow().moving {
             return Ok(());
         }
         let rate = if marks.mask_rate_switch == 1 {

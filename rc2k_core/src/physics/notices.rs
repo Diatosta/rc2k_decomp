@@ -12,8 +12,8 @@ pub struct Notice {
     pub counter: u32,
     /// The last notice shown.
     pub last: u32,
-    /// Non-zero while a notice is shown.
-    pub shown: u32,
+    /// Whether a notice is shown.
+    pub shown: bool,
     /// Its time, counted down while shown.
     pub time: u32,
     /// A second time (0x32 when taken from the queue).
@@ -29,12 +29,12 @@ impl Notice {
     /// and 0xCE not the last, it is set with time 0; below it with 0xCE the last, cleared.
     pub fn value_notice(&mut self, figure: u32) {
         if (figure as i32) >= VALUE_THRESHOLD as i32 {
-            if self.shown == 0 && self.last != VALUE_NOTICE {
+            if !self.shown && self.last != VALUE_NOTICE {
                 self.id = VALUE_NOTICE;
                 self.time = 0;
             }
         } else if self.last == VALUE_NOTICE {
-            self.shown = 0;
+            self.shown = false;
             self.last = 0;
         }
     }
@@ -42,14 +42,14 @@ impl Notice {
     /// Counts the shown notice's time down; at 0 it is no longer shown. Returns the time
     /// before, when one is shown.
     pub fn count_down(&mut self) -> Option<u32> {
-        if self.shown == 0 {
+        if !self.shown {
             return None;
         }
         let before = self.time;
         if before != 0 {
             self.time = before - 1;
             if self.time == 0 {
-                self.shown = 0;
+                self.shown = false;
             }
         }
         Some(before)
@@ -58,7 +58,7 @@ impl Notice {
     /// With none shown and the queue not empty, shows the first queued and moves the queue
     /// down one. Returns its id when one was taken.
     pub fn take(&mut self, queue: &mut NoticeQueue) -> Option<u32> {
-        if self.shown != 0 || self.id != 0 || queue.count == 0 {
+        if self.shown || self.id != 0 || queue.count == 0 {
             return None;
         }
         let id = queue.ids[0];
@@ -86,19 +86,19 @@ pub struct NoticeQueue {
 }
 
 impl NoticeQueue {
-    /// Queues notice `id` at `level` (1 .. 4) for `value`, when the car's flags have bit 2 and
-    /// the queue is not full. With a level, an entry of the same value is kept to the larger
+    /// Queues notice `id` at `level` (1 .. 4) for `value`, when the car shows messages
+    /// (`messages_shown`) and the queue is not full. With a level, an entry of the same value is kept to the larger
     /// level (unsigned); else a new entry. Returns the entry's index, `None` when nothing was
     /// done. A count past the room is refused.
     pub fn queue(
         &mut self,
-        flags: u32,
+        messages_shown: bool,
         id: u32,
         level: u32,
         value: u32,
     ) -> Result<Option<u32>, Invalid> {
         let n = self.count;
-        if flags & 4 == 0 || n == QUEUE_ROOM {
+        if !messages_shown || n == QUEUE_ROOM {
             return Ok(None);
         }
         if n > QUEUE_ROOM {

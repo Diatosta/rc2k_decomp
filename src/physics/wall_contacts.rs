@@ -30,7 +30,7 @@ fn word(course: &Course, face: u32) -> Result<u32, Refused> {
 }
 
 fn after(c: &ContactInputs<'_>, car: &mut Car) -> Result<(), Refused> {
-    car.contact_flag = 1;
+    car.contact_flag = true;
     car.wall_hit_timer = 0x32;
     {
         crate::physics::restore_saved_car::restore_saved_car(

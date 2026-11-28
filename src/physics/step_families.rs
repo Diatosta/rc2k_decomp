@@ -75,7 +75,7 @@ pub struct CameraInputs<'a> {
     pub tables: &'a DrawArc<PhysicsTables>,
     pub camera: &'a RefCell<CameraWork>,
     /// The replay still flag (`SplitTables.still`), as it is when the inputs are built.
-    pub still: u32,
+    pub still: bool,
     pub shared: &'a RaceShared,
     pub frame_work: &'a FrameWorkStore,
     pub view_records: &'a DrawArc<ViewAndRecords>,
@@ -117,7 +117,7 @@ pub struct ResetInputs<'a> {
     pub vars: &'a RefCell<RaceVars>,
     pub view: &'a RefCell<RaceView>,
     /// The finish state's "no place" switch.
-    pub no_place: u32,
+    pub no_place: bool,
     pub matrices: &'a DrawPlain<SceneMatrices>,
     pub ground: GroundInputs<'a>,
 }
@@ -153,7 +153,7 @@ pub struct CheckpointInputs<'a> {
     pub vars: &'a RefCell<RaceVars>,
     pub frame_work: &'a FrameWorkStore,
     /// The finish state's "no place" switch.
-    pub no_place: u32,
+    pub no_place: bool,
     pub checkpoints: crate::race::checkpoints_store::CheckpointsRef<'a>,
 }
 

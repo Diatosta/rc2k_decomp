@@ -29,8 +29,8 @@ impl PuffWork {
 pub struct Particles {
     pub ring: crate::memory::owned::Owned<Vec<Particle>>,
     pub puff_work: RefCell<PuffWork>,
-    /// `emit_rolling_particles_rated` runs when not 0 (`ring_frame` sets it from the rain's drops).
-    pub rated_rolling_choice: core::cell::Cell<u32>,
+    /// `emit_rolling_particles_rated` runs when set (`ring_frame` sets it when the rain has drops).
+    pub rated_rolling_choice: core::cell::Cell<bool>,
     pub rolling_dust_set: RefCell<RollingSet>,
     pub slip_spray_set: RefCell<SlipSpraySet>,
     pub wheel_dust_set: RefCell<WheelFadeSet>,
@@ -49,7 +49,7 @@ impl Particles {
         Particles {
             ring: crate::memory::owned::Owned::new("no particle ring"),
             puff_work: RefCell::new(PuffWork::new()),
-            rated_rolling_choice: core::cell::Cell::new(0),
+            rated_rolling_choice: core::cell::Cell::new(false),
             rolling_dust_set: RefCell::new(RollingSet::new()),
             slip_spray_set: RefCell::new(SlipSpraySet::new()),
             wheel_dust_set: RefCell::new(WheelFadeSet::new()),

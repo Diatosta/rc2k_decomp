@@ -84,7 +84,7 @@ fn steps(c: &WheelInputs<'_>, car: &mut Car) -> Result<(), Refused> {
             share_in_65536ths(&c.course.numbers, &probes.probe_share_u, point as usize);
         share_v = (share_v >> 15) & 1;
         share_u = (share_u >> 15) & 1;
-        if probes.probe_face_flip[cc] == 1 {
+        if probes.probe_face_flip[cc] {
             share_v ^= 1;
             share_u ^= 1;
         }
@@ -131,7 +131,7 @@ fn steps(c: &WheelInputs<'_>, car: &mut Car) -> Result<(), Refused> {
             // The index is a byte: past the four kinds it reads on (a slip kept as is).
             let kind = c.view.borrow().surface_kind(kind_index as usize)?;
             if kind != 5 && kind != 4 && car.wheel_surface_b[cc] != 0 && face_byte(0x21)? != 0 {
-                let (x, y, z) = if probes.probe_face_flip[cc] == 1 {
+                let (x, y, z) = if probes.probe_face_flip[cc] {
                     (face_byte(0x25)?, face_byte(0x24)?, face_byte(0x23)?)
                 } else {
                     (face_byte(0x22)?, face_byte(0x23)?, face_byte(0x24)?)

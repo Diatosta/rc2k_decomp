@@ -22,7 +22,7 @@ pub fn show_replay_still(race: &Race, o: crate::owners::Owners<'static>) -> Resu
     if !(1..=8).contains(&race.shared.view().race_cars) {
         return Err(BadInput("a cars' count of 0 or past 8").into());
     }
-    race.physics.split_tables_mut().still = 1;
+    race.physics.split_tables_mut().still = true;
     race.frame.frame_work.borrow_mut().replay_still_on = true;
     load_frame(race);
     load_replay_cars::load_replay_cars(race);
@@ -66,6 +66,6 @@ pub fn show_replay_still(race: &Race, o: crate::owners::Owners<'static>) -> Resu
     race.shared.vars_mut().scene_switch = kept;
     race.frame.frame_work.borrow_mut().drawing = false;
     race.frame.frame_work.borrow_mut().replay_still_on = false;
-    race.physics.split_tables_mut().still = 0;
+    race.physics.split_tables_mut().still = false;
     Ok(())
 }

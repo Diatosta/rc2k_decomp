@@ -58,7 +58,7 @@ pub(super) fn draw_subcell_sprite(
         return Err(BadInput("a null ring entry").into());
     }
     fog_at(view.fog, 0)?;
-    if effects.setup.settings.is_set.get() == 0 {
+    if !effects.setup.settings.is_set.get() {
         return Err(BadInput("no marks settings").into());
     }
     turn_place(&view.view_matrix, ring, &place, effects);

@@ -16,7 +16,7 @@ pub(super) fn next_view_at(
     players: u32,
     step: u32,
 ) -> Result<(), BadInput> {
-    if car.camera_switch_active != 0 {
+    if car.camera_switch_active {
         return Ok(());
     }
     let view = next_view(

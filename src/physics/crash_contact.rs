@@ -79,7 +79,10 @@ pub(super) fn take_contact(
 
 /// The deepest point's number (`lowest_point`) for the long path; refused past 0x3F.
 pub fn point_number(contact: &RefCell<ContactWork>) -> Result<usize, Refused> {
-    let n = contact.borrow().lowest_point;
+    let n = contact
+        .borrow()
+        .lowest_point
+        .ok_or(crate::errors::BadInput("no deepest body point"))?;
     contacts::check_body_point(n)?;
     Ok(n as usize)
 }
@@ -87,13 +90,13 @@ pub fn point_number(contact: &RefCell<ContactWork>) -> Result<usize, Refused> {
 // Core: `rc2k_core::physics::contacts::{touches, normal_offsets, check_body_point}`
 // (the x87 steps stay).
 fn steps(c: &ContactInputs<'_>, car: &mut Car) -> Result<(), Refused> {
-    car.contact_found = 0;
+    car.contact_found = false;
     { lowest_body_point(car, c.numbers, c.contact, &c.ground.probes.borrow()) }?;
     let depth = c.contact.borrow().lowest_depth;
     if !contacts::touches(
         depth,
         crate::physics::figures::CRASH_DEPTH,
-        car.all_wheels_off != 0,
+        car.all_wheels_off,
     ) {
         { sound_cue_e5(c.sound.frame_work, &c.work.borrow(), c.sound.owner) }?;
         return Ok(());
@@ -104,7 +107,7 @@ fn steps(c: &ContactInputs<'_>, car: &mut Car) -> Result<(), Refused> {
         car.contact_point_x = probes.probe_x[n];
         car.contact_point_ground = probes.probe_ground_height[n];
         car.contact_point_z = probes.probe_z[n];
-        car.contact_found = 1;
+        car.contact_found = true;
         take_contact(c.contact, &probes, c.course, car, n)?;
     }
     let up = {

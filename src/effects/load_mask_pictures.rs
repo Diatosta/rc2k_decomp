@@ -129,7 +129,7 @@ fn mask(
 /// the kind (held to 0 .. 0x21) its picture number's two digits in the three paths; each mask
 /// (`gfx::read_picture_file`) into its block and drawn (`gfx::put_surface_pixel`); unlocked, the
 /// texture slot forgotten (`scene::forget_slot_texture`), the 0x80000 block's list freed,
-/// `MaskBlocks.seen` -1.
+/// `MaskBlocks.seen` none.
 pub(super) fn load_mask_pictures(
     masks: &Masks,
     scene: &crate::scene::owner::Scene,
@@ -204,6 +204,6 @@ pub(super) fn load_mask_pictures(
         scene,
     )?;
     crate::memory::free_list::free_list(&masks.picture_copy)?;
-    masks.blocks.borrow_mut().seen = u32::MAX;
+    masks.blocks.borrow_mut().seen = None;
     Ok(())
 }

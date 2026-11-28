@@ -9,7 +9,7 @@ pub struct CarStart {
     /// The start timer.
     pub timer: u32,
     /// Set once the car is in gear.
-    pub held: u32,
+    pub held: bool,
     /// The jump start's count down.
     pub count: u32,
     /// The car's time.
@@ -19,11 +19,11 @@ pub struct CarStart {
     /// The car has got going.
     pub started: u32,
     /// Finished.
-    pub finished: u32,
+    pub finished: bool,
     /// The grades' mode (0 or -1 while racing).
     pub state: u32,
     /// Set once the car moves.
-    pub moving: u32,
+    pub moving: bool,
 }
 
 /// When the start timer is past the start.
@@ -76,7 +76,7 @@ pub fn stuck_tick(mode: u32, stuck: &mut u32) -> bool {
 impl CarStart {
     /// Unless finished, once the timer is past the start the count down goes one down.
     pub fn count_down_start(&mut self) -> StartCount {
-        if self.finished != 0 {
+        if self.finished {
             return StartCount::Stopped;
         }
         let past = self.timer.wrapping_sub(START);
@@ -99,7 +99,7 @@ impl CarStart {
             return None;
         }
         let past = self.timer.wrapping_sub(START);
-        if (past as i32) >= 0 && self.finished == 0 {
+        if (past as i32) >= 0 && !self.finished {
             self.time = self.time.wrapping_add(1);
         }
         Some(past)
@@ -107,7 +107,7 @@ impl CarStart {
 
     /// The car is marked started once it moves.
     pub fn mark_started(&mut self) {
-        if self.started == 0 && self.moving != 0 {
+        if self.started == 0 && self.moving {
             self.started = 1;
         }
     }
@@ -118,10 +118,10 @@ impl CarStart {
     /// notice says the car is put back.
     pub fn false_start(&mut self, gear: i32, notice: &mut Notice) -> FalseStart {
         let mut done = FalseStart::default();
-        if self.held == 0 && gear != 0 {
-            self.held = 1;
+        if !self.held && gear != 0 {
+            self.held = true;
         }
-        if self.held != 0 && self.count == 0 {
+        if self.held && self.count == 0 {
             done.timer = Some(self.timer);
             if (self.timer.wrapping_sub(START) as i32) < 0 {
                 self.count = PENALTY_COUNT;
@@ -135,13 +135,13 @@ impl CarStart {
             if self.count == 0 {
                 self.time = self.time.wrapping_add(PENALTY);
                 self.timer = 0;
-                self.held = 0;
+                self.held = false;
                 notice.second_time = 0;
                 notice.time = 300;
                 notice.last = 0;
                 notice.id = PUT_BACK_NOTICE;
                 notice.counter = 0;
-                notice.shown = 0;
+                notice.shown = false;
                 done.put_back = true;
             }
         }

@@ -157,7 +157,7 @@ fn draw_probes(race: &Race, system: &crate::system::owner::System, ui: &Ui) {
         let Some(p) = place([x, y, z]) else {
             continue;
         };
-        let found = wk.probe_found[n] != 0;
+        let found = wk.probe_found[n];
         if found && let Some(g) = place([x, wk.probe_ground_height[n] as i32, z]) {
             list.add_line(p, g, [1.0, 1.0, 0.0, 1.0]).build();
         }

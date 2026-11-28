@@ -15,8 +15,8 @@ pub struct ShownSetup {
     /// view of car 1, 2 two views with split 1 (side by side), 3 two views with split 2; 4 and 5
     /// (a replay with the extra tape) one view of the third or the fourth car.
     pub layout: u32,
-    /// A network game on (non-zero) (only this machine's car is shown).
-    pub network: u32,
+    /// A network game is on (only this machine's car is shown).
+    pub network: bool,
     /// This machine's car in a network game.
     pub local_car: u32,
     /// A replay of the own format: the players' cars, by player (the layouts name players, not
@@ -57,7 +57,7 @@ impl ShownCars {
     /// (network game) or the second view's block. Refused before anything: a car past 7 (it
     /// would write past the eight blocks).
     pub fn choose(&mut self, s: &ShownSetup, first_block: u32) -> Result<u32, Invalid> {
-        let network = s.network != 0;
+        let network = s.network;
         if network && s.local_car > 7 {
             return Err(Invalid("a network car above 7 (past the eight)"));
         }
@@ -197,7 +197,7 @@ mod tests {
         assert_eq!((c.cars[0], c.views, c.listed[3]), (3, 1, 0));
         let network = ShownSetup {
             players: 1,
-            network: 1,
+            network: true,
             local_car: 5,
             ..Default::default()
         };

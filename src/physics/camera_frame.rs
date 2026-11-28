@@ -33,7 +33,7 @@ fn steps(c: &CameraInputs<'_>, car: &mut Car) -> Result<(), Refused> {
         c.shared.line_and_shake_mut().camera_shake_y = y.get();
         let random = c.shared.random.next_random();
         set_listener_shake(c.numbers, random, c.shared);
-        if c.still != 0 {
+        if c.still {
             let mut shake = c.shared.line_and_shake_mut();
             shake.camera_shake_y = 0;
             shake.camera_shake_listener = 0;

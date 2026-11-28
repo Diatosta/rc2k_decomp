@@ -66,7 +66,7 @@ pub fn pause_until_key(race: &Race, o: crate::owners::Owners<'static>) -> Result
         }
     }
     for c in 0..2 {
-        race.car_blocks_mut().cars[c as usize].notice_shown = 0;
+        race.car_blocks_mut().cars[c as usize].notice_shown = false;
         race.car_blocks_mut().cars[c as usize].notice_id = 0;
         race.car_blocks_mut().cars[c as usize].notice_last = 0;
     }

@@ -44,13 +44,12 @@ use crate::race::owner_course::Course;
 fn motion(
     course: &Course,
     matrices: &DrawPlain<SceneMatrices>,
-    switches: crate::race::switches_store::FrameSwitchesRef<'_>,
     physics_tables: &PhysicsTables,
     car: &mut Car,
 ) {
     ph::move_car::move_car(car, &course.numbers);
     ph::spin_matrix::spin_matrix(course, matrices, car);
-    ph::lever_pushes::lever_pushes(&course.numbers, switches, physics_tables, car);
+    ph::lever_pushes::lever_pushes(&course.numbers, physics_tables, car);
     crate::race::start_place::invert_car_matrix(course, car);
     ph::update_car_angles::update_car_angles(course, car);
 }
@@ -88,7 +87,7 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
     }
     let vertical = loaded(race.shared.car().velocity.bits_at(1));
     race.shared.physics_tables_mut().vertical_speed = vertical;
-    race.shared.car_mut().contact_flag = 0;
+    race.shared.car_mut().contact_flag = false;
     race.shared.car_mut().contact_point = [0.0; 3];
     race.shared.car_mut().contact_depth = 0.0;
     crate::race::start_place::invert_car_matrix(&race.course, &mut race.shared.car_mut());
@@ -184,7 +183,6 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
     motion(
         &race.course,
         &race.frame.matrices,
-        crate::race::switches_store::FrameSwitchesRef::Store(&race.shared.switches),
         &race.shared.physics_tables(),
         &mut race.shared.car_mut(),
     );
@@ -239,7 +237,6 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
         motion(
             &race.course,
             &race.frame.matrices,
-            crate::race::switches_store::FrameSwitchesRef::Store(&race.shared.switches),
             &race.shared.physics_tables(),
             &mut race.shared.car_mut(),
         );

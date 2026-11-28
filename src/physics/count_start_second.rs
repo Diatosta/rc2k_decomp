@@ -13,7 +13,7 @@ pub fn count_start_second(car: &mut Car) {
         state: car.tyre_change_state,
         count: car.false_start_count,
         timer: car.run_ticks,
-        finished: car.finish_flag,
+        finished: car.finish_flag != 0,
         time: car.stage_time,
         ..CarStart::default()
     };

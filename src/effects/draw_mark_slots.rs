@@ -24,7 +24,7 @@ const UV_WORDS: [(u32, u32); 4] = [(0xC, 0xE), (8, 0xA), (0, 2), (4, 6)];
 /// Why it refuses, if it does, worked out before anything is written.
 fn refusal(effects: &crate::effects::owner::Effects) -> Option<&'static str> {
     {
-        if effects.setup.settings.is_set.get() == 0 {
+        if !effects.setup.settings.is_set.get() {
             return Some("no marks settings");
         }
         for slot in &effects.blocks.slots.borrow().slots {

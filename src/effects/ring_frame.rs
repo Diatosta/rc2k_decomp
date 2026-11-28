@@ -49,7 +49,7 @@ pub(super) fn ring_frame(
         // The ring's colour: the first car record's tag.
         masks.surface.borrow_mut().lives_by_level[8] = marks.cars[0].tag & 0xFF_FFFF;
         let drops = weather.rain.borrow().drops;
-        particles.rated_rolling_choice.set(drops);
+        particles.rated_rolling_choice.set(drops != 0);
         crate::effects::run_ring::run_ring(buffer, masks, ring, scene, effects, view)?;
         set_render_state(part, 2, 0x14);
         crate::effects::run_ribbons::run_ribbons(buffer, ring, scene, effects, view)?;

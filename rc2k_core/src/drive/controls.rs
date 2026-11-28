@@ -32,8 +32,8 @@ pub const FLIP_BIT: u32 = 8;
 pub const VIEW_BIT: u32 = 0x20;
 
 /// The flipped switch.
-pub fn flipped(v: u32) -> u32 {
-    v.wrapping_add(1) & 1
+pub fn flipped(v: bool) -> bool {
+    !v
 }
 
 /// Whether the computer drives the car: its switch, or race mode 2 with
@@ -75,8 +75,8 @@ pub const BRAKE_KEY: u32 = 0x2000;
 
 /// `pedal_inputs`' handbrake: the input, but 0 when that is `PEDAL_TOP` or less and the
 /// switch (`Car.handbrake_failed`, asked only then) is set.
-pub fn handbrake(input: u32, switch: impl FnOnce() -> u32) -> u32 {
-    if input <= PEDAL_TOP && switch() != 0 {
+pub fn handbrake(input: u32, switch: impl FnOnce() -> bool) -> u32 {
+    if input <= PEDAL_TOP && switch() {
         0
     } else {
         input
@@ -138,8 +138,8 @@ mod tests {
                 down: 1
             }
         );
-        assert_eq!(flipped(1), 0);
-        assert_eq!(flipped(0), 1);
+        assert!(!flipped(true));
+        assert!(flipped(false));
         assert!(computer_drives(true, || unreachable!(), || unreachable!()));
         assert!(computer_drives(false, || 2, || 2));
         assert!(!computer_drives(false, || 1, || unreachable!()));
@@ -152,9 +152,9 @@ mod tests {
         assert_eq!(pedal(true, 1, 0xE0), 0xF0);
         assert_eq!(pedal(true, 0, 0x8), 0);
         assert_eq!(pedal(true, 0, 0x18), 0x8);
-        assert_eq!(handbrake(0x100, || 1), 0);
+        assert_eq!(handbrake(0x100, || true), 0);
         assert_eq!(handbrake(0x101, || unreachable!()), 0x101);
-        assert_eq!(handbrake(5, || 0), 5);
+        assert_eq!(handbrake(5, || false), 5);
     }
 
     #[test]

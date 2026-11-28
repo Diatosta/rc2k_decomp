@@ -442,9 +442,9 @@ impl Laid for std::cell::RefCell<SnowState> {
             len: 0x124,
         },
         Run {
-            at: 0x15C,
-            field: ".flag",
-            len: 0x34,
+            at: 0x160,
+            field: ".view_place",
+            len: 0x30,
         },
         Run {
             at: 0x194,
@@ -959,7 +959,6 @@ plain_fields!(SnowState {
     quad_c,
     minus_ones,
     last_clock,
-    flag,
     view_place,
     view_matrix,
     fall,

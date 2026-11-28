@@ -96,7 +96,7 @@ pub fn quit_question(race: &Race, o: crate::owners::Owners<'static>) -> Result<u
     for c in 0..8 {
         let mut blocks = race.car_blocks_mut();
         let car = &mut blocks.cars[c];
-        car.notice_shown = 0;
+        car.notice_shown = false;
         car.notice_id = 0;
         car.notice_last = 0;
     }

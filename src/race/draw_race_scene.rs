@@ -629,7 +629,7 @@ fn prepare_textures(
     assign_light_textures(race, scene)?;
     crate::scene::map_texture_places::map_texture_places(scene);
     crate::scene::load_slot_textures::load_slot_textures(&race.frame, scene)?;
-    if race.replay.no_place() == 0 {
+    if !race.replay.no_place() {
         crate::race::frame_draw::set_up_panel(race)?;
     }
     Ok(())
@@ -744,7 +744,7 @@ fn finish_scene(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), Re
     for state in [0x11, 0x12] {
         set_render_state(part, 2, state);
     }
-    if race.shared.work().in_credits == 0 && race.replay.no_place() == 0 {
+    if race.shared.work().in_credits == 0 && !race.replay.no_place() {
         crate::hud::overlay_pass::overlay_pass(
             &mut race.hud.get().borrow_mut(),
             race,

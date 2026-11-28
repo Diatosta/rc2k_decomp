@@ -265,6 +265,46 @@ const FIELDS: [(&str, usize, usize); 253] = [
     ("kept_brake_word", 0xfdc, 4),
 ];
 
+/// The fields the record holds as flags, each with its number of words: a word of 0 or 1 in the
+/// 1999 layout.
+pub(crate) const FLAG_FIELDS: [(&str, usize); 21] = [
+    ("start_in_gear", 1),
+    ("part_woken", 6),
+    ("lights_on", 1),
+    ("contact_flag", 1),
+    ("gear_change_pending", 1),
+    ("front_wheels_off", 1),
+    ("rear_wheels_off", 1),
+    ("driven_wheels_off", 1),
+    ("all_wheels_off", 1),
+    ("damage_failed", 1),
+    ("electrical_failures", 7),
+    ("handbrake_failed", 1),
+    ("gear_change_blocked", 1),
+    ("forced_neutral", 1),
+    ("camera_switch_active", 1),
+    ("pace_placed", 1),
+    ("camera_mode_is_2_or_3", 1),
+    ("notice_shown", 1),
+    ("contact_found", 1),
+    ("map_redrawn", 1),
+    ("view_covered", 1),
+];
+
+/// The byte `byte` at the 1999 offset `offset` as the record can hold it: a flag word's first
+/// byte is 0 or 1 and the other three are 0 (what the game wrote there), any other byte stays.
+pub fn as_held(offset: usize, byte: u8) -> u8 {
+    let in_flag = FIELDS
+        .iter()
+        .filter(|(name, _, _)| FLAG_FIELDS.iter().any(|(flag, _)| flag == name))
+        .find(|(_, start, len)| (*start..start + len).contains(&offset));
+    match in_flag {
+        Some((_, start, _)) if (offset - start).is_multiple_of(4) => byte & 1,
+        Some(_) => 0,
+        None => byte,
+    }
+}
+
 /// Where each field of `FIELDS` starts in the flat bytes of a car's walk, found once (every car
 /// walks its fields in the same order).
 fn field_places() -> &'static [usize; FIELDS.len()] {
@@ -389,7 +429,7 @@ pub fn car_with_1999_bytes(fill: impl Fn(usize) -> u8) -> Car {
     let mut flat = flat_bytes(&car);
     for ((_, start, len), place) in FIELDS.iter().zip(field_places()) {
         for k in 0..*len {
-            flat[place + k] = fill(start + k);
+            flat[place + k] = as_held(start + k, fill(start + k));
         }
     }
     set_flat_bytes(&mut car, &flat);

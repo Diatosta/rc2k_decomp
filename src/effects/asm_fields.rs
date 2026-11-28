@@ -155,6 +155,51 @@ macro_rules! plain_leaf_of_number {
 }
 plain_leaf_of_number!(u8, u16, u32, i32, f32);
 
+/// A flag the recorded layout holds as a word: 1 or 0 (any other word reads as set).
+impl PlainLeaf for bool {
+    fn byte_len(&self) -> usize {
+        4
+    }
+    fn dump(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&u32::from(*self).to_le_bytes());
+    }
+    fn load(&mut self, from: &mut &[u8]) {
+        *self = u32::from_le_bytes(take::<4>(from)) != 0;
+    }
+}
+
+/// A number that is none as the word -1 in the recorded layout.
+impl PlainLeaf for Option<u32> {
+    fn byte_len(&self) -> usize {
+        4
+    }
+    fn dump(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.unwrap_or(u32::MAX).to_le_bytes());
+    }
+    fn load(&mut self, from: &mut &[u8]) {
+        let word = u32::from_le_bytes(take::<4>(from));
+        *self = (word != u32::MAX).then_some(word);
+    }
+}
+
+/// The mask last drawn from: the recorded layout holds 0 for none, else the mask's number.
+impl PlainLeaf for Option<crate::effects::mask_store::Mask> {
+    fn byte_len(&self) -> usize {
+        4
+    }
+    fn dump(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.map_or(0, |mask| mask as u32).to_le_bytes());
+    }
+    fn load(&mut self, from: &mut &[u8]) {
+        use crate::effects::mask_store::Mask;
+        *self = match u32::from_le_bytes(take::<4>(from)) {
+            1 => Some(Mask::Plain),
+            2 => Some(Mask::Bordered),
+            _ => None,
+        };
+    }
+}
+
 impl<T: PlainLeaf, const N: usize> PlainLeaf for [T; N] {
     fn byte_len(&self) -> usize {
         self.iter().map(PlainLeaf::byte_len).sum()

@@ -46,8 +46,8 @@ impl Strip {
 
 /// A view block's strip from its `covered`, `shown`, `clock` and
 /// `period` fields.
-pub fn strip(covered: u32, shown: u32, clock: u32, period: u32) -> Strip {
-    if covered != 0 || shown == 0 {
+pub fn strip(covered: bool, shown: bool, clock: u32, period: u32) -> Strip {
+    if covered || !shown {
         return Strip::Hidden;
     }
     if (period as i32) <= 0 {
@@ -200,7 +200,8 @@ mod tests {
 
     #[test]
     fn strips() {
-        let block = |fa8: u32, on: u32, clock: u32, period: u32| strip(fa8, on, clock, period);
+        let block =
+            |fa8: u32, on: u32, clock: u32, period: u32| strip(fa8 != 0, on != 0, clock, period);
         assert_eq!(block(1, 1, 0, 0), Strip::Hidden);
         assert_eq!(block(0, 0, 0, 0), Strip::Hidden);
         assert_eq!(block(0, 1, 5, 0x8000_0000), Strip::Steady);

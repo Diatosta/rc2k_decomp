@@ -61,8 +61,8 @@ fn steps(
         c.contact.borrow_mut().contact_point = turned;
     }
     c.tables.borrow_mut().contacts[6].force = [0.0; 3];
-    car.contact_flag = 1;
-    other_car.contact_flag = 1;
+    car.contact_flag = true;
+    other_car.contact_flag = true;
     relative_speed(car, &mut relative, &other_car.velocity);
     let bump_speed_length = rounded_value(vector_length(&relative));
     share_out_speeds(

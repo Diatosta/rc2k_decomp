@@ -37,7 +37,7 @@ fn choose_at(
         players: view_players,
         replay_mode: race.course.replay_mode(),
         layout,
-        network: u32::from(network),
+        network,
         local_car,
         heard_cars,
     };

@@ -122,7 +122,9 @@ fn the_race_messages_are_built_from_the_car() {
     assert_eq!(built[1].len(), 1 + 4 * 41);
     assert_eq!(built[1][5..9], 0x1000u32.to_le_bytes());
     assert_eq!(built[1][5 + 4 * 39..], 0x1027u32.to_le_bytes());
-    let extra: Vec<u32> = (0..9).map(|n| 0x1000 + n).collect();
+    // The lights are a flag: any word set into it is 1 once sent.
+    let mut extra: Vec<u32> = (0..9).map(|n| 0x1000 + n).collect();
+    extra[8] = 1;
     assert_eq!(
         built[2],
         [vec![0x83], dwords(&[0x4D53_4758]), dwords(&extra)].concat()
@@ -162,7 +164,10 @@ fn a_received_message_is_put_into_the_senders_car() {
     let extras: Vec<u32> = (0..9).map(|n| 0x3F00_0000 + n).collect();
     let message = [dwords(&[0x4D53_4758]), dwords(&extras)].concat();
     assert!(apply_message(r, net, 2, &message).is_ok());
-    assert_eq!(bits(Kind::Extra), extras);
+    // The lights are a flag: a received word that is not 0 sets it, and it reads back as 1.
+    let mut held = extras.clone();
+    held[8] = 1;
+    assert_eq!(bits(Kind::Extra), held);
 
     // A place 3 metres off (units of 1/65536 metre), the steps past 1000: glided to.
     let metre = 65536u32;

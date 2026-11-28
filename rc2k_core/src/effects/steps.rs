@@ -18,11 +18,11 @@ pub fn next_step(latest: u32) -> u32 {
 }
 
 /// A step's shapes (`pick_shapes`): the entry made positive (wrapping, so 0x80000000 stays as
-/// it is) and its flag: 2, or 0 for a negative entry.
+/// it is) and whether the second result is the one used (a negative entry: the first).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shapes {
     pub shapes: u32,
-    pub flag: u32,
+    pub second: bool,
 }
 
 /// The table's entry for a step; refuses a step past the table (its writer masks it).
@@ -37,12 +37,12 @@ pub fn pick_shapes(entry: i32) -> Shapes {
     if entry < 0 {
         Shapes {
             shapes: entry.wrapping_neg() as u32,
-            flag: 0,
+            second: false,
         }
     } else {
         Shapes {
             shapes: entry as u32,
-            flag: 2,
+            second: true,
         }
     }
 }
@@ -58,13 +58,25 @@ mod tests {
         assert_eq!(next_step(0xFF), 0);
         assert!(shape_entry(0x100).is_err());
         assert_eq!(shape_entry(0xFF), Ok(0xFF));
-        assert_eq!(pick_shapes(-5), Shapes { shapes: 5, flag: 0 });
-        assert_eq!(pick_shapes(7), Shapes { shapes: 7, flag: 2 });
+        assert_eq!(
+            pick_shapes(-5),
+            Shapes {
+                shapes: 5,
+                second: false
+            }
+        );
+        assert_eq!(
+            pick_shapes(7),
+            Shapes {
+                shapes: 7,
+                second: true
+            }
+        );
         assert_eq!(
             pick_shapes(i32::MIN),
             Shapes {
                 shapes: 0x8000_0000,
-                flag: 0
+                second: false
             }
         );
     }

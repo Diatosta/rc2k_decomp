@@ -202,28 +202,28 @@ pub fn rate_damage(car: &mut Car, d: &mut DamageModel) {
     d.light_recover_chance_4 = light_recover_4;
     d.light_recover_chance_5 = light_recover_5;
     // Chance: the figure times `DamageModel.chance_scale` against the random's low word turned.
-    if c.handbrake_failed == 0 && chance(d.clock, d.chance_scale, d.handbrake_fail_chance, 0xD) {
-        c.handbrake_failed = 1;
+    if !c.handbrake_failed && chance(d.clock, d.chance_scale, d.handbrake_fail_chance, 0xD) {
+        c.handbrake_failed = true;
     }
     for (flag, (set, clear, turn)) in c.electrical_failures.iter_mut().zip(failure_chances(d)) {
-        if *flag != 0 {
+        if *flag {
             if chance(d.clock, d.chance_scale, set, turn) {
-                *flag = 0;
+                *flag = false;
             }
         } else if chance(d.clock, d.chance_scale, clear, turn) {
-            *flag = 1;
+            *flag = true;
         }
     }
-    c.gear_change_blocked = 0;
+    c.gear_change_blocked = false;
     if chance(d.clock, d.chance_scale, d.clutch_block_chance, 0xB) {
-        c.gear_change_blocked = 1;
+        c.gear_change_blocked = true;
     }
     if chance(d.clock, d.chance_scale, d.gearbox_block_chance, 0x19) {
-        c.gear_change_blocked = 1;
+        c.gear_change_blocked = true;
     }
-    c.forced_neutral = 0;
+    c.forced_neutral = false;
     if chance(d.clock, d.chance_scale, d.gearbox_neutral_chance, 0x12) {
-        c.forced_neutral = 1;
+        c.forced_neutral = true;
     }
     c.gear_wear[1] = 0.0;
     let mut bits = 0u32;
@@ -243,9 +243,9 @@ pub fn rate_damage(car: &mut Car, d: &mut DamageModel) {
     .iter()
     .all(|v| less(*v, d.gauge_top));
     if all_below {
-        c.damage_failed = 0;
+        c.damage_failed = false;
     } else {
-        c.damage_failed = 1;
+        c.damage_failed = true;
         if !less(c.electrics_damage, d.gauge_top) {
             c.engine_power_factor = 0.0;
         }

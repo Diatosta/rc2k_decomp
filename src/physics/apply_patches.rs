@@ -41,10 +41,10 @@ fn tens(tables: &PhysicsTables) -> [f32; 2] {
 fn load(tables: &PhysicsTables, work: &RaceWork) -> Patches {
     let w = work;
     Patches {
-        switch: w.patch_switch(),
+        switch: w.patch_switch() != 0,
         settings: std::array::from_fn(|n| w.patch_settings()[n]),
         factors: std::array::from_fn(|n| w.patch_factors[n].to_bits()),
-        applied: w.patches_applied,
+        applied: w.patches_applied != 0,
         gravity: tables.gravity.to_bits(),
         records: std::array::from_fn(|r| {
             let s = &records(tables)[r];
@@ -57,7 +57,7 @@ fn load(tables: &PhysicsTables, work: &RaceWork) -> Patches {
 /// The places that changed, written back.
 fn store(tables: &mut PhysicsTables, work: &mut RaceWork, before: &Patches, after: &Patches) {
     if before.applied != after.applied {
-        work.patches_applied = after.applied;
+        work.patches_applied = u32::from(after.applied);
     }
     for n in 0..12 {
         if before.settings[n] != after.settings[n] {
@@ -94,7 +94,7 @@ fn store(tables: &mut PhysicsTables, work: &mut RaceWork, before: &Patches, afte
 // Core: `rc2k_core::physics::patches::apply_patches`.
 pub fn apply_patches(tables: &mut PhysicsTables, numbers: &Numbers, work: &mut RaceWork) {
     let before = load(tables, work);
-    if before.applied != 0 {
+    if before.applied {
         return;
     }
     let mut after = before;

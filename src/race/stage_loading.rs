@@ -83,7 +83,7 @@ pub fn load_stage(race: &'static Race, o: crate::owners::Owners<'static>) -> Res
     log();
     indent(3);
     crate::logfile::load_times::phase("load_stage: music");
-    if race.replay.no_place() != 0 {
+    if race.replay.no_place() {
         crate::race::music::game_music(&race.shared, o);
     } else {
         crate::race::music::game_music_8(o);

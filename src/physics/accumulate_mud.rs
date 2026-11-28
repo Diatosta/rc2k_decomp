@@ -43,7 +43,7 @@ pub fn accumulate_mud(car: &Car, vars: &mut RaceVars, kinds: &KindTables) {
     if kind >= 0x22 || kinds.kind_gets_mud[kind as usize] == 0 {
         return;
     }
-    let still = car.all_wheels_off != 0;
+    let still = car.all_wheels_off;
     let drive = || x87::loaded(car.drive_speed_a).to_bits();
     add_mud(
         (!still).then(drive),

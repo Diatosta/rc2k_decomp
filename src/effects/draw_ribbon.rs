@@ -51,7 +51,7 @@ pub(super) fn draw_ribbon(
         return Err(BadInput("a mark cell past g_marksCellPlaces").into());
     }
     {
-        if effects.setup.settings.is_set.get() == 0 {
+        if !effects.setup.settings.is_set.get() {
             return Err(BadInput("no marks settings").into());
         }
         // A whole number in the float cell.

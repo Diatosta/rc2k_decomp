@@ -189,7 +189,7 @@ pub fn start_car(
     {
         let mut car = c.shared.car_mut();
         car.notice_count = 0;
-        car.camera_switch_active = 0;
+        car.camera_switch_active = false;
         car.map_corner = [0x8000_0000; 2];
         car.engine_sound_revs = 0;
         car.engine_speed = 0.0;
@@ -210,11 +210,10 @@ pub fn start_car(
         let place = start_checkpoint(first, mode, c.work.borrow().current_car);
         {
             let mut line = c.shared.line_and_shake_mut();
-            (line.line_place, line.line_fraction) =
-                if c.no_place != 0 { (0, 0) } else { (place, 0) };
+            (line.line_place, line.line_fraction) = if c.no_place { (0, 0) } else { (place, 0) };
         }
         crate::race::start_place::place_car_on_line(c.shared, course)?;
-        if c.no_place == 0 {
+        if !c.no_place {
             move_turned(c.course, c.shared, 0, 0xFFFE_0000);
             let side = starts_aside(
                 u32::from(net_race.is_on()),

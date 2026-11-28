@@ -178,9 +178,9 @@ fn measured(
         .collect())
 }
 
-/// `effects::measure_lines`: `LinesWork.any` 0; for the blocks (the settings' `cars_copy`, the last
-/// first), every one with `LinesWork.every` 1 or else those with `morph_kept` set (then
-/// `LinesWork.any` 1): the block in `LinesWork.current`, its sums cleared (`face_sums`,
+/// `effects::measure_lines`: `LinesWork.any` cleared; for the blocks (the settings' `cars_copy`, the last
+/// first), every one with `LinesWork.every` set or else those with `morph_kept` set (then
+/// `LinesWork.any` set): the block in `LinesWork.current`, its sums cleared (`face_sums`,
 /// `slot_sums`, `kind_sums`, `kind_counts`); for each face of its first `object` with the
 /// `second_object`'s same: a face of kind 0x1C with a line kind 1 .. 6 has its lines summed into
 /// the `face_sums` entry of that line kind; then `measure_slot_lines`, `measure_kind_lines`. With
@@ -198,9 +198,9 @@ pub fn measure_lines(
     effects: &crate::effects::owner::Effects,
 ) -> Result<(), Refused> {
     {
-        let every = paths.lines_work.borrow().every == 1;
+        let every = paths.lines_work.borrow().every;
         let blocks = measured(scene, effects, every)?;
-        paths.lines_work.borrow_mut().any = 0u32;
+        paths.lines_work.borrow_mut().any = false;
         // Nothing below reads the settings but through this borrow.
         let mut marks = effects.settings_mut()?;
         let count = marks.cars_copy as i32;
@@ -215,7 +215,7 @@ pub fn measure_lines(
             let block = &mut marks.cars[k as usize];
             todo.next();
             if !every {
-                paths.lines_work.borrow_mut().any = 1u32;
+                paths.lines_work.borrow_mut().any = true;
             }
             block.face_sums = [0; 6];
             block.slot_sums = [0; 8];
@@ -233,7 +233,7 @@ pub fn measure_lines(
                 measure_slot_lines(course, from, to, block)?;
                 measure_kind_lines(course, from, to, block)?;
             }
-            if paths.lines_work.borrow().shares == 1 {
+            if paths.lines_work.borrow().shares {
                 let hundred = effects.setup.floats.hundred;
                 let share = |at: &mut u32, of: u32| {
                     // A share of nothing (no line of that kind measured) is the x87's
@@ -276,8 +276,8 @@ fn measure_starting_sums(
     effects: &crate::effects::owner::Effects,
 ) -> Result<(), Refused> {
     measured(scene, effects, true)?;
-    paths.lines_work.borrow_mut().every = 1u32;
-    paths.lines_work.borrow_mut().shares = 0u32;
+    paths.lines_work.borrow_mut().every = true;
+    paths.lines_work.borrow_mut().shares = false;
     measure_lines(course, faces_table, paths, scene, effects)?;
     let mut marks = effects.settings_mut()?;
     let count = marks.cars_copy as i32;
@@ -296,8 +296,8 @@ fn measure_starting_sums(
         }
     }
     drop(marks);
-    paths.lines_work.borrow_mut().every = 0u32;
-    paths.lines_work.borrow_mut().shares = 1u32;
+    paths.lines_work.borrow_mut().every = false;
+    paths.lines_work.borrow_mut().shares = true;
     Ok(())
 }
 

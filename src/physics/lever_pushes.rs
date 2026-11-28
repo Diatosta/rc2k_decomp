@@ -1,4 +1,4 @@
-//! Only with `levers_on` 1 and the wheels on the ground: a share A / (B + A) of
+//! Only with the wheels on the ground: a share A / (B + A) of
 //! A = |grip_forces[0]| + |grip_forces[3]| and B = |grip_forces[1]| + |grip_forces[2]| (a reading:
 //! the wheels' loads) is held to `zero` (0) ..= `one` (1). If B + A is 0 (or no number) the
 //! share is A itself and it ends there. Otherwise the lever at `probe_point_z[3]` pushes the car
@@ -20,13 +20,8 @@ fn below(share: f32, limit: f32) -> bool {
     )
 }
 
-pub fn lever_pushes(
-    numbers: &Numbers,
-    switches: crate::race::switches_store::FrameSwitchesRef<'_>,
-    physics_tables: &PhysicsTables,
-    car: &mut Car,
-) {
-    if !switches.levers_on() || car.all_wheels_off != 0 {
+pub fn lever_pushes(numbers: &Numbers, physics_tables: &PhysicsTables, car: &mut Car) {
+    if car.all_wheels_off {
         return;
     }
     let (share, zero) = lever_share(

@@ -219,7 +219,7 @@ pub fn emit_rolling_dust(
     object: &CarEffects,
     effects: &Effects,
 ) -> Result<(), Refused> {
-    if particles.rated_rolling_choice.get() != 0 {
+    if particles.rated_rolling_choice.get() {
         emit_rolling_particles_rated(particles, ring, wheel, object, effects)
     } else {
         emit_particle_1(particles, ring, wheel, object, effects)

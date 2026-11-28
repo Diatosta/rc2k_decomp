@@ -2,6 +2,11 @@
 //! pixel shake, the edge scratch, the marks' random seed, the sound pair, the cosine search's
 //! constants.
 
+/// The compare bits a status is kept to: C0 .. C2 of the x87's status word.
+pub const COMPARE_BITS: u32 = crate::math::x87::C0_TO_C2 as u32;
+/// A compare that found the first figure below the second: only C0.
+pub const COMPARE_BELOW: u32 = crate::math::x87::C0 as u32;
+
 pub struct MarksWork {
     /// The last compare's C0 .. C2 (`scene::vector3`, the marks' compares).
     pub fpu_status: u32,

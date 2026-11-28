@@ -187,7 +187,7 @@ fn finish_sequence(o: Owners<'static>) -> Result<(), Refused> {
         let s = &SETTINGS;
         let car = s.car.load(Relaxed);
         race.course.set_replay_mode(1);
-        race.replay.finish_mut().no_place = 1;
+        race.replay.finish_mut().no_place = true;
         {
             let mut data = race.shared.state.data_mut();
             let results = &mut data.results;
@@ -197,7 +197,7 @@ fn finish_sequence(o: Owners<'static>) -> Result<(), Refused> {
             results.finished = car & 1;
         }
         let result = crate::drive::finish_race::finish_race(race, o);
-        race.replay.finish_mut().no_place = 0;
+        race.replay.finish_mut().no_place = false;
         result
     })
 }

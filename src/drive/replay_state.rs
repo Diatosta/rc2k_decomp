@@ -58,6 +58,17 @@ macro_rules! le_view {
 }
 le_view!(u32, i32, f32);
 
+/// A flag the file holds as a word, 1 or 0 (any other word reads as set).
+impl LeView for bool {
+    const BYTES: usize = 4;
+    fn load(&self, out: &mut [u8]) {
+        out.copy_from_slice(&u32::from(*self).to_le_bytes());
+    }
+    fn store(&mut self, bytes: &[u8]) {
+        *self = u32::from_le_bytes(bytes.try_into().expect("a word")) != 0;
+    }
+}
+
 impl<T: LeView, const N: usize> LeView for [T; N] {
     const BYTES: usize = N * T::BYTES;
     fn load(&self, out: &mut [u8]) {
@@ -507,9 +518,14 @@ mod tests {
         core::array::from_fn(|_| car_of(fill))
     }
 
-    /// The file's starting state with the places no record holds set to `UNUSED_BYTE`.
+    /// The file's starting state with the places no record holds set to `UNUSED_BYTE` and the
+    /// flag words 0 or 1.
     fn with_unused_places(mut bytes: Vec<u8>) -> Vec<u8> {
         for k in 0..4 {
+            for n in 0..CAR_BYTES {
+                let at = k * CAR_BYTES + n;
+                bytes[at] = crate::physics::car_offsets_1999::as_held(n, bytes[at]);
+            }
             for (at, len) in CAR_UNUSED {
                 let from = k * CAR_BYTES + at;
                 bytes[from..from + len].fill(UNUSED_BYTE);

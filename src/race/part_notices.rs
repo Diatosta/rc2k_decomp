@@ -39,7 +39,7 @@ pub(super) fn take_asked(race: &Race) {
         car.notice_last = asked;
         car.notice_id = 0;
         car.notice_counter = 1;
-        car.notice_shown = 1;
+        car.notice_shown = true;
     }
 }
 

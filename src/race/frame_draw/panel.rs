@@ -511,13 +511,13 @@ pub fn wake_part_sounds(race: &Race, sound: &crate::sound::owner::Sound) -> Resu
         let block = std::cell::Ref::map(shared.car_blocks(), |blocks| &blocks.cars[block_number]);
         // Every flag set: each slot is `Left` whatever its count, nothing to plan (the flags only
         // go 0 -> 1, `part_woken` has no other writer).
-        if block.part_woken.iter().all(|flag| *flag != 0) {
+        if block.part_woken.iter().all(|flag| *flag) {
             continue;
         }
         for slot in 0..6usize {
             use rc2k_core::race::lights::{PartWake, part_wake};
             let count = block.part_wake_counts[slot];
-            let part = part_wake(block.part_woken[slot] != 0, count);
+            let part = part_wake(block.part_woken[slot], count);
             if part == PartWake::Left {
                 continue;
             }
@@ -538,7 +538,7 @@ pub fn wake_part_sounds(race: &Race, sound: &crate::sound::owner::Sound) -> Resu
         }
     }
     for (block, slot) in plan {
-        shared.car_blocks_mut().cars[block].part_woken[slot] = 1;
+        shared.car_blocks_mut().cars[block].part_woken[slot] = true;
     }
     for object in woken {
         let mut object = object.borrow_mut();

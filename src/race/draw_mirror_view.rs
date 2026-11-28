@@ -39,10 +39,7 @@ pub fn draw_mirror_view(
     reads: crate::scene::workers::DrawReads<'_>,
 ) -> Result<Option<crate::race::draw_view_scene::ViewOutput>, Refused> {
     view.take_vars(reads);
-    if reads.no_place != 0
-        || reads.work.in_credits()
-        || (!reads.switches.scene_set_up() && !always())
-    {
+    if reads.no_place || reads.work.in_credits() || (!reads.switches.scene_set_up() && !always()) {
         return Ok(None);
     }
     // The main view's depth (`view_depth[1]` as its `scene::set_view_window` leaves it:

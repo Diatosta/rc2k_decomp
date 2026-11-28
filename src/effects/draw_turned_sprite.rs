@@ -39,7 +39,7 @@ pub fn draw_turned_sprite(
         let place = place.map(rounded_value);
         let near = effects.frame.draw_work.borrow().near;
         // clip_quad's refusal (no settings) before anything is written.
-        if !x87::bits_at_or_below(place[2], near) && effects.setup.settings.is_set.get() == 0 {
+        if !x87::bits_at_or_below(place[2], near) && !effects.setup.settings.is_set.get() {
             return Err(BadInput("no marks settings").into());
         }
         for (n, v) in place.into_iter().enumerate() {

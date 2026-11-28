@@ -70,7 +70,7 @@ fn down(car: &mut Car, tables: &mut PhysicsTables, numbers: &Numbers) -> Result<
         revs(car, tables, numbers)?;
         car.gear_change_hold = shifts::HOLD;
         car.gear_changed = -1;
-        car.gear_change_pending = 1;
+        car.gear_change_pending = true;
         return Ok(Shift::Done);
     }
     settle(car);
@@ -110,7 +110,7 @@ fn start_line(
     {
         return Ok(shift);
     }
-    if car.all_wheels_off != 0 {
+    if car.all_wheels_off {
         return Ok(Shift::Done);
     }
     if shifts::forward(gear) {
@@ -164,14 +164,14 @@ pub(super) fn manual_gearbox(
             break 'first start_line(car, tables, inputs, gear_figures)?;
         }
         let gear = car.gear;
-        if bit(car, gear)? || car.forced_neutral != 0 {
+        if bit(car, gear)? || car.forced_neutral {
             break 'first Shift::Neutral;
         }
         if car.gear_change_hold != 0 {
             car.gear_change_hold = car.gear_change_hold.wrapping_sub(1);
             return Ok(());
         }
-        if car.gear_change_blocked != 0 {
+        if car.gear_change_blocked {
             return Ok(());
         }
         if car.gearbox_kind != 0 {

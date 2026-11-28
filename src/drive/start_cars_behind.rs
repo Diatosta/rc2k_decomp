@@ -105,7 +105,7 @@ pub fn start_cars_behind(race: &Race) -> Result<(), Refused> {
         return Err(BadInput(why).into());
     }
     // Block 0, the lead car: mode 2's pace-car state is kept in its fields.
-    if lead(race).pace_placed == 0 {
+    if !lead(race).pace_placed {
         let [(a, a_dist), (b, b_dist)] = first_starts(race.shared.tables().start_place);
         race.shared.tables_mut().pace_start_a = a;
         race.shared.tables_mut().pace_start_b = b;
@@ -114,7 +114,7 @@ pub fn start_cars_behind(race: &Race) -> Result<(), Refused> {
         for (start, slot, dist) in [(a, 0, a_dist), (b, 1, b_dist)] {
             put_car(race, start, slot, 0, dist, 0.0)?;
         }
-        set_lead(race, |l| l.pace_placed = 1);
+        set_lead(race, |l| l.pace_placed = true);
     }
     let count = race.shared.tables().arcade_cars;
     let start = gap_start(lead(race).mode2_place, count);

@@ -376,7 +376,8 @@ fn expand_zero_cells(input: Tokens) -> Tokens {
 /// values (numbers, arrays, records of them) merged and walked field by field. The walk names
 /// the fields as `#[derive(Cells)]` does (a field named `inline` adds nothing to the path); a
 /// field marked `#[plain(bytes)]` (a byte array that was a run of byte cells) is one run with no
-/// index. A field marked `#[hash_path = "name"]` is walked under that name instead of its own
+/// index; one marked `#[plain(word)]` (a `bool` or a state type that was a `u32` word, or an array
+/// of them) is walked and merged as that word. A field marked `#[hash_path = "name"]` is walked under that name instead of its own
 /// (a field renamed after hashes were recorded keeps its old path). Every field must be
 /// `PlainRecord` (checked at compile time); `Clone` is derived apart.
 #[proc_macro_derive(PlainRecord, attributes(plain, hash_path))]
@@ -386,10 +387,20 @@ pub fn derive_plain_record(input: TokenStream) -> TokenStream {
 
 /// Whether a field carries `#[plain(bytes)]`.
 fn is_plain_bytes(field: &syn::Field) -> bool {
+    has_plain_attribute(field, "bytes")
+}
+
+/// Whether a field carries `#[plain(word)]`.
+fn is_plain_word(field: &syn::Field) -> bool {
+    has_plain_attribute(field, "word")
+}
+
+/// Whether a field carries `#[plain(<word>)]`.
+fn has_plain_attribute(field: &syn::Field, word: &str) -> bool {
     field
         .attrs
         .iter()
-        .any(|a| a.path().is_ident("plain") && quote!(#a).to_string().contains("bytes"))
+        .any(|a| a.path().is_ident("plain") && quote!(#a).to_string().contains(word))
 }
 
 /// The name a field is walked under: its `#[hash_path = "name"]`, else its own.
@@ -422,6 +433,16 @@ fn hash_path(field: &syn::Field, own: &Tokens) -> Result<String, Tokens> {
     Ok(found.unwrap_or_else(|| own.to_string()))
 }
 
+/// How a field of a plain record is walked.
+enum FieldKind {
+    /// A `PlainRecord`.
+    Plain,
+    /// A run of byte cells (`#[plain(bytes)]`).
+    Bytes,
+    /// A flag or state held as one 32-bit word (`#[plain(word)]`).
+    Word,
+}
+
 /// The code `#[derive(PlainRecord)]` writes for the item `input`, or the compile error.
 fn expand_plain_record(input: Tokens) -> Tokens {
     let input = match parse_item(input) {
@@ -434,8 +455,20 @@ fn expand_plain_record(input: Tokens) -> Tokens {
         Ok(fields) => fields,
         Err(error) => return error,
     };
-    let bytes: Vec<bool> = match &input.data {
-        Data::Struct(s) => s.fields.iter().map(is_plain_bytes).collect(),
+    let kinds: Vec<FieldKind> = match &input.data {
+        Data::Struct(s) => s
+            .fields
+            .iter()
+            .map(|field| {
+                if is_plain_bytes(field) {
+                    FieldKind::Bytes
+                } else if is_plain_word(field) {
+                    FieldKind::Word
+                } else {
+                    FieldKind::Plain
+                }
+            })
+            .collect(),
         _ => Vec::new(),
     };
     let paths: Vec<String> = match &input.data {
@@ -454,43 +487,55 @@ fn expand_plain_record(input: Tokens) -> Tokens {
         _ => Vec::new(),
     };
     let mut clause = clause.cloned().unwrap_or_else(|| syn::parse_quote!(where));
-    for (ty, is_bytes) in types.iter().zip(&bytes) {
-        if !is_bytes {
-            clause
+    for (ty, kind) in types.iter().zip(&kinds) {
+        match kind {
+            FieldKind::Plain => clause
                 .predicates
-                .push(syn::parse_quote!(#ty: crate::memory::plain_record::PlainRecord));
+                .push(syn::parse_quote!(#ty: crate::memory::plain_record::PlainRecord)),
+            FieldKind::Word => clause
+                .predicates
+                .push(syn::parse_quote!(#ty: crate::memory::plain_record::WordField)),
+            FieldKind::Bytes => {}
         }
     }
     let merges: Vec<_> = names
         .iter()
-        .zip(&bytes)
-        .map(|(n, is_bytes)| {
-            if *is_bytes {
-                quote! {
-                    for ((to, now), start) in self.#n.iter_mut().zip(&now.#n).zip(&start.#n) {
-                        if now != start {
-                            *to = *now;
-                        }
+        .zip(&kinds)
+        .map(|(n, kind)| match kind {
+            FieldKind::Bytes => quote! {
+                for ((to, now), start) in self.#n.iter_mut().zip(&now.#n).zip(&start.#n) {
+                    if now != start {
+                        *to = *now;
                     }
                 }
-            } else {
-                quote! {
-                    crate::memory::plain_record::PlainRecord::merge_changes(
-                        &mut self.#n, &now.#n, &start.#n,
-                    );
-                }
-            }
+            },
+            FieldKind::Word => quote! {
+                crate::memory::plain_record::WordField::merge_changes(
+                    &mut self.#n, &now.#n, &start.#n,
+                );
+            },
+            FieldKind::Plain => quote! {
+                crate::memory::plain_record::PlainRecord::merge_changes(
+                    &mut self.#n, &now.#n, &start.#n,
+                );
+            },
         })
         .collect();
     let visits: Vec<_> = names
         .iter()
-        .zip(&bytes)
+        .zip(&kinds)
         .zip(&paths)
-        .map(|((n, is_bytes), text)| {
-            let walk = if *is_bytes {
-                quote! { crate::memory::plain_record::visit_bytes(&self.#n[..], visitor); }
-            } else {
-                quote! { crate::memory::plain_record::PlainRecord::visit(&self.#n, visitor); }
+        .map(|((n, kind), text)| {
+            let walk = match kind {
+                FieldKind::Bytes => {
+                    quote! { crate::memory::plain_record::visit_bytes(&self.#n[..], visitor); }
+                }
+                FieldKind::Word => {
+                    quote! { crate::memory::plain_record::WordField::visit(&self.#n, visitor); }
+                }
+                FieldKind::Plain => {
+                    quote! { crate::memory::plain_record::PlainRecord::visit(&self.#n, visitor); }
+                }
             };
             if text == "inline" {
                 walk
@@ -505,17 +550,19 @@ fn expand_plain_record(input: Tokens) -> Tokens {
         .collect();
     let fills: Vec<_> = names
         .iter()
-        .zip(&bytes)
-        .map(|(n, is_bytes)| {
-            if *is_bytes {
-                quote! {
-                    {
-                        let len = self.#n.len();
-                        self.#n.copy_from_slice(&bytes[*at..*at + len]);
-                        *at += len;
-                    }
+        .zip(&kinds)
+        .map(|(n, kind)| match kind {
+            FieldKind::Bytes => quote! {
+                {
+                    let len = self.#n.len();
+                    self.#n.copy_from_slice(&bytes[*at..*at + len]);
+                    *at += len;
                 }
-            } else {
+            },
+            FieldKind::Word => {
+                quote! { crate::memory::plain_record::WordField::fill(&mut self.#n, bytes, at); }
+            }
+            FieldKind::Plain => {
                 quote! { crate::memory::plain_record::PlainRecord::fill(&mut self.#n, bytes, at); }
             }
         })

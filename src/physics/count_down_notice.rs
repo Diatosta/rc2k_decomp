@@ -4,7 +4,7 @@
 //! Returns the time before (when `notice_shown` is set).
 
 use crate::physics::car_store::Car;
-use crate::physics::cells::set_changed;
+use crate::physics::cells::{set_changed, set_flag_changed};
 use rc2k_core::physics::notices::Notice;
 
 pub(super) fn count_down_notice(car: &mut Car) {
@@ -16,5 +16,5 @@ pub(super) fn count_down_notice(car: &mut Car) {
     let mut n = was;
     n.count_down();
     set_changed(&mut car.notice_time, was.time, n.time);
-    set_changed(&mut car.notice_shown, was.shown, n.shown);
+    set_flag_changed(&mut car.notice_shown, was.shown, n.shown);
 }

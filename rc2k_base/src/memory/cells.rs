@@ -1087,6 +1087,7 @@ macro_rules! zero_cells {
 }
 zero_cells!(
     u32 = 0,
+    bool = false,
     i32 = 0,
     f32 = 0.0,
     crate::memory::session::Dword = crate::memory::session::Dword::new(0),

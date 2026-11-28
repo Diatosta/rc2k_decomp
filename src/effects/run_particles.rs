@@ -112,7 +112,7 @@ fn advance(p: &mut Particle, effects: &Effects, ring: &Ring) -> Result<Outcome, 
             gain_colour(p, tuning.dust[1], t);
             let s = x87::compare_status(tuning.dust[2], p.motion_y);
             effects.setup.work.borrow_mut().fpu_status = s as u32;
-            if s != 0x100 {
+            if s != crate::math::x87::C0 {
                 Outcome::Burst
             } else if p.motion_y & 0x8000_0000 == 0 {
                 Outcome::Trail
@@ -211,7 +211,7 @@ pub fn run_particles(
     view: crate::effects::run_frame::EffectsView<'_>,
 ) -> Result<(), Refused> {
     use crate::effects::{burst_particles, draw_particle, trail_particles};
-    if effects.setup.settings.is_set.get() == 0 {
+    if !effects.setup.settings.is_set.get() {
         return Err(BadInput("no marks settings").into());
     }
     {
@@ -242,7 +242,7 @@ pub fn run_particles(
                 }
                 let s = x87::compare_status(p.y, p.ground);
                 effects.setup.work.borrow_mut().fpu_status = s as u32;
-                if s == 0x100 {
+                if s == crate::math::x87::C0 {
                     return Ok((next, Outcome::Dies));
                 }
                 Ok((next, advance(p, effects, ring)?))

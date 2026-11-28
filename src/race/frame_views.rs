@@ -168,7 +168,7 @@ fn shadow_refuses(
     if corner >= 0x100 {
         return Err(BadInput("a shadow corner past g_marksCorners").into());
     }
-    if effects.setup.settings.is_set.get() == 0 {
+    if !effects.setup.settings.is_set.get() {
         return Err(BadInput("no marks settings").into());
     }
     match sh.angle_refuses(effects) {
@@ -334,7 +334,10 @@ pub(super) fn forget_view_textures(
     // (the switch, the slot's variable) of each.
     let slot_of = |n: usize| textures.kinds.borrow().kind_first_slots[n];
     let source = |f: Forget| match f {
-        Forget::Changing(v) => (field(blocks[v], |car| car.map_redrawn), slot_of(198 + v)),
+        Forget::Changing(v) => (
+            field(blocks[v], |car| u32::from(car.map_redrawn)),
+            slot_of(198 + v),
+        ),
         Forget::Counted(v) => (field(blocks[v], |car| car.notice_counter), slot_of(196 + v)),
         Forget::Extra(n) => (frame.overlay().forget_flags[n], slot_of(220 + n)),
     };
@@ -549,12 +552,12 @@ pub fn run_view_marks(
     check_view_marks(
         u32::from(race.shared.view_car(view as usize).is_some()),
         |b| u32::from(records.get(b as usize).is_some()),
-        || effects.setup.settings.is_set.get(),
+        || u32::from(effects.setup.settings.is_set.get()),
     )?;
     let (other, own) = marks_shown(
         view,
         ctx.reads.vars.scene_switch(),
-        race.physics.split_tables().still != 0,
+        race.physics.split_tables().still,
     );
     {
         let mut settings = race.effects_settings_mut();

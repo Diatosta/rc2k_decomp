@@ -179,10 +179,10 @@ pub fn set_listener(
         car.engine_speed_scaled,
     );
     drop(car);
-    if old != 0 {
-        settings.spline_gear_changed = old;
+    if old {
+        settings.spline_gear_changed = 1;
     }
-    race.shared.own_car_mut(net_race).gear_change_pending = 0;
+    race.shared.own_car_mut(net_race).gear_change_pending = false;
     settings.spline_handbrake = u32::from(handbrake != 0);
     settings.listener_scale = bh::stf(
         bh::int(steer_angle_visual as i32) / bh::int(0x2000_0000)
@@ -190,7 +190,7 @@ pub fn set_listener(
     );
     settings.engine_speed_copy = x87::loaded(engine_speed);
     settings.engine_speed_scaled_copy = x87::loaded(engine_speed_scaled);
-    if physics.split_tables().still != 0 {
+    if physics.split_tables().still {
         settings.spline_handbrake = 0;
         settings.spline_gear_changed = 0;
     }

@@ -2,8 +2,8 @@
 
 /// The masks' shape picks and pixel tables.
 pub struct MaskPicks {
-    /// 2 or 0 by the shape picked (A, B)
-    pub flags: [u32; 2],
+    /// Whether the second result is used, by the shape picked (A, B)
+    pub second: [bool; 2],
     /// The shape index / the clock of the steps
     pub index: u32,
     /// The shape entries
@@ -19,7 +19,7 @@ pub struct MaskPicks {
     /// The corner table `map_shapes` was given (its shape's number)
     pub corners: u32,
     /// The shapes move
-    pub moving: u32,
+    pub moving: bool,
     /// The clock at which to choose again
     pub next: u32,
     /// 9 masks (1, 3, 7 .. ) by the settings' `mask_number`
@@ -94,9 +94,19 @@ const MASKS: [u32; 9] = [
 ];
 
 impl MaskPicks {
+    /// The word the recorded layout holds a shape's switch as: 2 when the second result is used,
+    /// else 0.
+    pub const SECOND_WORD: u32 = 2;
+
+    /// The two switches as the words of the recorded layout (hashed and compared as such).
+    pub fn second_words(&self) -> [u32; 2] {
+        self.second
+            .map(|second| if second { Self::SECOND_WORD } else { 0 })
+    }
+
     pub const fn new() -> Self {
         MaskPicks {
-            flags: [0x0; 2],
+            second: [false; 2],
             index: 0x0,
             table: TABLE,
             values: VALUES,
@@ -104,7 +114,7 @@ impl MaskPicks {
             mask: 0x0,
             table_in_use: 0x0,
             corners: 0x0,
-            moving: 0x1,
+            moving: true,
             next: 0x0,
             masks: MASKS,
         }
@@ -121,7 +131,7 @@ mod image_bytes_tests {
     fn the_mask_picks_keep_the_bytes_of_the_image() {
         let picks = MaskPicks::new();
         let mut words: Vec<u32> = Vec::new();
-        words.extend(picks.flags);
+        words.extend(picks.second_words());
         words.push(picks.index);
         words.extend(picks.table);
         words.extend(picks.values);
@@ -130,7 +140,7 @@ mod image_bytes_tests {
             picks.mask,
             picks.table_in_use,
             picks.corners,
-            picks.moving,
+            u32::from(picks.moving),
             picks.next,
         ]);
         words.extend(picks.masks);

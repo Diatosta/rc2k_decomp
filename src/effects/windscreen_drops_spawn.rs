@@ -38,9 +38,9 @@ pub(super) fn windscreen_drops_spawn(
         }
         let old = x87::set_chop();
         rate(drops, effects);
-        let status = setup.work.borrow().fpu_status & 0x700;
+        let status = setup.work.borrow().fpu_status & crate::effects::work_store::COMPARE_BITS;
         setup.work.borrow_mut().fpu_status = status;
-        if status != 0x100 {
+        if status != crate::effects::work_store::COMPARE_BELOW {
             let v = drops.state.borrow().spawn_rate;
             let n = x87::to_int(v).min(MOST);
             for _ in 0..n.max(0) {

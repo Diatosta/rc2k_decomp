@@ -26,6 +26,13 @@ pub(super) fn set_changed(mut c: impl DwordPlace, was: u32, now: u32) {
     }
 }
 
+/// `now` into the flag when it is not `was` (what was read from it).
+pub(super) fn set_flag_changed(flag: &mut bool, was: bool, now: bool) {
+    if now != was {
+        *flag = now;
+    }
+}
+
 /// The values of `cells`.
 pub fn values<const N: usize>(cells: &impl DwordRow<N>) -> [u32; N] {
     cells.row()

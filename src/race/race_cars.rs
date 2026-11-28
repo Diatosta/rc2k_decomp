@@ -23,6 +23,7 @@ pub const TEXT_LEN: usize = 0x708;
 #[derive(Clone, Copy)]
 enum Field {
     Word(fn(&mut Car) -> &mut u32),
+    Flag(fn(&mut Car) -> &mut bool),
     Float(fn(&mut Car) -> &mut f32),
 }
 
@@ -31,6 +32,7 @@ impl Field {
     fn set(self, car: &mut Car, v: u32) {
         match self {
             Field::Word(field) => *field(car) = v,
+            Field::Flag(field) => *field(car) = v != 0,
             Field::Float(field) => *field(car) = f32::from_bits(v),
         }
     }
@@ -38,13 +40,13 @@ impl Field {
 
 /// The block fields `reset_block` sets to 0, in order.
 const CLEARED: [Field; 22] = [
-    Field::Word(|c| &mut c.view_covered),
+    Field::Flag(|c| &mut c.view_covered),
     Field::Word(|c| &mut c.splits_recorded),
     Field::Word(|c| &mut c.stage_time),
     Field::Word(|c| &mut c.finish_flag),
     Field::Word(|c| &mut c.go_stand_timer),
     Field::Word(|c| &mut c.started_stand_timer),
-    Field::Word(|c| &mut c.damage_failed),
+    Field::Flag(|c| &mut c.damage_failed),
     Field::Word(|c| &mut c.checkpoint),
     Field::Float(|c| &mut c.brake_heat[0]),
     Field::Float(|c| &mut c.brake_heat[1]),
@@ -52,14 +54,14 @@ const CLEARED: [Field; 22] = [
     Field::Float(|c| &mut c.damper_wear[1]),
     Field::Float(|c| &mut c.engine_heat),
     Field::Float(|c| &mut c.brake_fade),
-    Field::Word(|c| &mut c.handbrake_failed),
-    Field::Word(|c| &mut c.electrical_failures[0]),
-    Field::Word(|c| &mut c.electrical_failures[1]),
-    Field::Word(|c| &mut c.electrical_failures[2]),
-    Field::Word(|c| &mut c.electrical_failures[3]),
-    Field::Word(|c| &mut c.electrical_failures[4]),
-    Field::Word(|c| &mut c.electrical_failures[5]),
-    Field::Word(|c| &mut c.electrical_failures[6]),
+    Field::Flag(|c| &mut c.handbrake_failed),
+    Field::Flag(|c| &mut c.electrical_failures[0]),
+    Field::Flag(|c| &mut c.electrical_failures[1]),
+    Field::Flag(|c| &mut c.electrical_failures[2]),
+    Field::Flag(|c| &mut c.electrical_failures[3]),
+    Field::Flag(|c| &mut c.electrical_failures[4]),
+    Field::Flag(|c| &mut c.electrical_failures[5]),
+    Field::Flag(|c| &mut c.electrical_failures[6]),
 ];
 
 /// What `race::reset_car_blocks` writes into car block `n` (field, value, in order): `driver_kind`
@@ -113,7 +115,7 @@ pub fn drop_absent_player(race: &Race) {
         if let Some(n) = out {
             let mut blocks = race.car_blocks_mut();
             blocks.cars[n as usize].driver_kind = 0u32;
-            blocks.cars[n as usize].view_covered = 1u32;
+            blocks.cars[n as usize].view_covered = true;
         }
     }
 }
@@ -574,7 +576,7 @@ pub(super) fn set_up_mode_2_cars(race: &Race) -> Result<(), Refused> {
     race.car_blocks_mut().cars[0].steering_sensitivity = brake_value(race, 0);
     {
         let lead = &mut race.car_blocks_mut().cars[0];
-        lead.pace_placed = 0;
+        lead.pace_placed = false;
         lead.pace_cars = [0, 0];
     }
     let behind = cars.wrapping_sub(race.shared.tables().start_place);
@@ -738,6 +740,7 @@ mod tests {
     fn offset_of(field: Field) -> usize {
         crate::physics::car_offsets_1999::offset_changed_by(|car| match field {
             Field::Word(field) => *field(car) = 1,
+            Field::Flag(field) => *field(car) = true,
             Field::Float(field) => *field(car) = f32::from_bits(1),
         })
     }

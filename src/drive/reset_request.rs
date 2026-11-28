@@ -21,7 +21,7 @@ fn clear_notice(shared: &RaceShared) {
     car.notice_last = 0;
     car.notice_id = 0;
     car.notice_time = 0;
-    car.notice_shown = 0;
+    car.notice_shown = false;
 }
 
 /// Then `physics::reset_car`.

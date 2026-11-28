@@ -100,7 +100,9 @@ car_view! {
     option_bits: u32,
     parts_present: u32,
     driver_kind: u32,
-    lights_on: u32,
+    lights_on: bool,
+    camera_mode_is_2_or_3: bool,
+    view_covered: bool,
     electrics_damage: f32,
     engine_speed: f32,
     engine_sound_speed_int: u32,
@@ -128,7 +130,7 @@ car_view! {
     drive_speed_a: f32,
     drive_speed_b: f32,
     brake: u32,
-    electrical_failures: [u32; 7],
+    electrical_failures: [bool; 7],
     steer_angle_visual: u32,
     driven_wheel_turns: [u32; 2],
     wheel_spring_force: [u32; 4],
@@ -141,8 +143,6 @@ car_view! {
     surface_noise_b: u32,
     }
     flags {
-        camera_mode_is_2_or_3,
-        view_covered,
     }
     places {
         position,

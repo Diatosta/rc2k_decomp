@@ -265,8 +265,8 @@ pub fn stop_timers(counters: &mut [u32; 3], speed: f32, one: f32) -> Option<u32>
 }
 
 /// Whether the car's angles are made: forced, or the wheels are not all off.
-pub fn angles_wanted(force: u32, hold: u32) -> bool {
-    force != 0 || hold == 0
+pub fn angles_wanted(force: bool, hold: bool) -> bool {
+    force || !hold
 }
 
 #[cfg(test)]

@@ -47,10 +47,10 @@ pub(super) fn settle_drive_speeds(numbers: &Numbers, shared: &RaceShared) -> Res
     } else {
         SETTLE_SLOW_STEP
     };
-    if car.front_wheels_off != 0 && gear == 0 {
+    if car.front_wheels_off && gear == 0 {
         settle(&mut car.drive_speed_a, step);
     }
-    if car.rear_wheels_off != 0 {
+    if car.rear_wheels_off {
         settle(&mut car.drive_speed_b, step);
     }
     if gear != 0 {

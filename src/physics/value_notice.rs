@@ -3,7 +3,7 @@
 //! with 0xCE the last, `notice_shown` and `notice_last` = 0. What the figure is is not known.
 
 use crate::physics::car_store::Car;
-use crate::physics::cells::set_changed;
+use crate::physics::cells::{set_changed, set_flag_changed};
 use rc2k_core::physics::notices::Notice;
 
 // Core: `rc2k_core::physics::notices::Notice::value_notice`.
@@ -19,6 +19,6 @@ pub fn value_notice(car: &mut Car) {
     n.value_notice(car.turned_steps);
     set_changed(&mut car.notice_id, was.id, n.id);
     set_changed(&mut car.notice_time, was.time, n.time);
-    set_changed(&mut car.notice_shown, was.shown, n.shown);
+    set_flag_changed(&mut car.notice_shown, was.shown, n.shown);
     set_changed(&mut car.notice_last, was.last, n.last);
 }

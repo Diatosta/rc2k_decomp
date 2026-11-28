@@ -6,6 +6,8 @@ pub enum WordMut<'a> {
     Dword(&'a mut u32),
     Int(&'a mut i32),
     Float(&'a mut f32),
+    /// A flag held as a word: 1 or 0 as bits, any other word set as true.
+    Flag(&'a mut bool),
 }
 
 impl WordMut<'_> {
@@ -15,6 +17,7 @@ impl WordMut<'_> {
             Self::Dword(v) => **v,
             Self::Int(v) => **v as u32,
             Self::Float(v) => v.to_bits(),
+            Self::Flag(v) => u32::from(**v),
         }
     }
 
@@ -24,6 +27,7 @@ impl WordMut<'_> {
             Self::Dword(v) => **v = bits,
             Self::Int(v) => **v = bits as i32,
             Self::Float(v) => **v = f32::from_bits(bits),
+            Self::Flag(v) => **v = bits != 0,
         }
     }
 }
@@ -43,5 +47,11 @@ impl<'a> From<&'a mut i32> for WordMut<'a> {
 impl<'a> From<&'a mut f32> for WordMut<'a> {
     fn from(v: &'a mut f32) -> Self {
         Self::Float(v)
+    }
+}
+
+impl<'a> From<&'a mut bool> for WordMut<'a> {
+    fn from(v: &'a mut bool) -> Self {
+        Self::Flag(v)
     }
 }

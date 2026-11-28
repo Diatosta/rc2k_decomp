@@ -23,6 +23,19 @@ impl PlainRun for u32 {
     }
 }
 
+/// A flag held as a word: 1 or 0 as bits, any other word set as true.
+impl PlainRun for bool {
+    fn count(&self) -> usize {
+        1
+    }
+    fn bits(&self, _: usize) -> u32 {
+        u32::from(*self)
+    }
+    fn set_bits(&mut self, _: usize, v: u32) {
+        *self = v != 0;
+    }
+}
+
 impl PlainRun for i32 {
     fn count(&self) -> usize {
         1

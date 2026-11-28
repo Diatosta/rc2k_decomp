@@ -57,7 +57,7 @@ pub fn steps(car: &mut Car, damage: &mut DamageModel) {
         extrapolated_gap(car, damage, &car.drive_speed_b, &car.drive_speed_b);
     held_high(&mut drive_b_extrapolated_gap, damage.speed_range);
     finish_shares(damage, drive_b_extrapolated_gap);
-    if car.all_wheels_off == 0 {
+    if !car.all_wheels_off {
         damage.wheels_down = 1.0;
     }
     damage.brake_share = 0.0;

@@ -440,7 +440,7 @@ pub fn camera_view(
         let car = view.car.borrow();
         own.view_car_flag_a_bits = car.camera_switch_share.to_bits();
         own.view_car_stage = car.camera_view;
-        vars.view_car_flag_b = car.camera_mode_is_2_or_3;
+        vars.view_car_flag_b = u32::from(car.camera_mode_is_2_or_3);
         vars.view_car_flag_a = car.camera_switch_share;
         vars.view_car_stage = car.camera_view;
     }

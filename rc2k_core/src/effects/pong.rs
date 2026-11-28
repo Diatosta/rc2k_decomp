@@ -51,12 +51,17 @@ pub fn score_digits(n: u32) -> (u32, [u32; 3]) {
     (n, [n / 100, n % 100 / 10, n % 10])
 }
 
-/// The status bits `fcom` leaves (`& 0x700`) for `a` against `b`: C0 (0x100) below, C0
-/// and C2 (0x500) unordered, none at or above.
+/// The status of a compare that found the first figure below: C0.
+pub const BELOW: u32 = 0x100;
+/// The status of a compare of figures that are not ordered: C0 and C2.
+pub const UNORDERED: u32 = 0x500;
+
+/// The status bits `fcom` leaves (`& 0x700`) for `a` against `b`: `BELOW`, `UNORDERED`, or none
+/// at or above.
 pub fn status(a: f64, b: f64) -> u32 {
     match a.partial_cmp(&b) {
-        Some(Ordering::Less) => 0x100,
-        None => 0x500,
+        Some(Ordering::Less) => BELOW,
+        None => UNORDERED,
         _ => 0,
     }
 }
@@ -131,7 +136,7 @@ impl Court {
         let mut s = 0;
         for (a, b, c) in tests {
             s = status(a as f64 + b as f64, c as f64);
-            if s == 0x100 {
+            if s == BELOW {
                 return (false, s);
             }
         }

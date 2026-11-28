@@ -47,7 +47,7 @@ pub fn draw_flare_part(
         return Err(BadInput("a flare corner past g_marksCorners").into());
     }
     {
-        if effects.setup.settings.is_set.get() == 0 {
+        if !effects.setup.settings.is_set.get() {
             return Err(BadInput("no marks settings").into());
         }
         let scales = effects.frame.flare_scales.borrow().scale;

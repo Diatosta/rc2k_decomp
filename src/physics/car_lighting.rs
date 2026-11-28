@@ -45,7 +45,7 @@ pub fn car_lighting(
     if !crate::race::course_places::held(&c.course.stage.course) {
         return Err(BadInput("no course faces").into());
     }
-    if c.search.borrow().half == 1 {
+    if c.search.borrow().second_half {
         let mut search = c.search.borrow_mut();
         let (s, t) = lighting::half_shares(1, search.share_s, search.share_t);
         search.share_s = s;

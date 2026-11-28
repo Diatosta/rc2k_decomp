@@ -15,7 +15,7 @@ pub(super) fn drop_to_neutral(car: &mut Car, tables: &PhysicsTables) {
         car.gear,
         car.engine_speed,
         tables.stall_engine_speed,
-        || tables.no_auto_neutral,
+        || tables.no_auto_neutral != 0,
     ) {
         return;
     }
@@ -23,5 +23,5 @@ pub(super) fn drop_to_neutral(car: &mut Car, tables: &PhysicsTables) {
     car.drive_cut_steps = crate::physics::figures::DRIVE_CUT_STEPS;
     car.gear_change_hold = 0x14;
     car.gear_changed = 1;
-    car.gear_change_pending = 1;
+    car.gear_change_pending = true;
 }

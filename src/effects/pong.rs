@@ -10,12 +10,12 @@ use crate::effects::pong_store::Pong;
 
 /// The status bits (0x700 mask) of `a + b` compared with `c`.
 fn sum_compare(a: f32, b: f32, c: f32) -> u32 {
-    u32::from(sum_status(a, b, c)) & 0x700
+    u32::from(sum_status(a, b, c)) & crate::effects::work_store::COMPARE_BITS
 }
 
 /// The status bits (0x700 mask) of `x - k - w` (less `m` with `Some`) compared.
 pub(super) fn less_compare(x: f32, k: f32, w: f32, m: Option<f32>) -> u32 {
-    u32::from(less_status(x, k, w, m)) & 0x700
+    u32::from(less_status(x, k, w, m)) & crate::effects::work_store::COMPARE_BITS
 }
 
 /// `a + b` compared with `c`: the status word's condition bits.
@@ -120,7 +120,7 @@ pub fn overlap(pong: &Pong) -> (bool, u32) {
     let mut s = 0;
     for (a, b, c) in tests {
         s = sum_compare(a, b, c);
-        if s == 0x100 {
+        if s == crate::effects::work_store::COMPARE_BELOW {
             return (false, s);
         }
     }

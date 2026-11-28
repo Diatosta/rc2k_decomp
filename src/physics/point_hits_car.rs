@@ -83,7 +83,7 @@ pub(super) fn point_hits_car(
         if let Some(hit) = rc2k_core::physics::walls::raised_hit(speed_length, car.contact_depth) {
             car.contact_depth = hit;
         }
-        car.contact_flag = 1;
+        car.contact_flag = true;
         car.wall_hit_timer = 0x32;
     }
     Ok(true)

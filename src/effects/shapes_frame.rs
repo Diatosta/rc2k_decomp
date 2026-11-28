@@ -18,7 +18,7 @@ pub(super) fn shapes_frame(
     drops: &WindscreenDrops,
     effects: &crate::effects::owner::Effects,
 ) -> Result<(), Refused> {
-    if effects.setup.settings.is_set.get() == 0 {
+    if !effects.setup.settings.is_set.get() {
         return Err(BadInput("no marks settings").into());
     }
     {

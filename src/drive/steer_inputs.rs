@@ -68,7 +68,7 @@ fn steer(shared: &RaceShared, cell: &mut u32, step: u32) {
     }
 }
 
-/// (the exact one, for `drive::simple_car_step`, `drive::replay_step` and
+/// (the exact one, for `drive::replay_step` and
 /// `race::step_replay_cars`).
 pub fn steer_inputs(race: &Race, scene: &crate::scene::owner::Scene) {
     let race_owner = race;

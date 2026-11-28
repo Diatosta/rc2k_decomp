@@ -194,8 +194,7 @@ pub fn clip_quad(
     effects: &crate::effects::owner::Effects,
 ) -> Result<bool, Refused> {
     {
-        let settings: u32 = effects.setup.settings.is_set.get();
-        if settings == 0 {
+        if !effects.setup.settings.is_set.get() {
             return Err(BadInput("null marks settings").into());
         }
         let marks = effects.settings()?;

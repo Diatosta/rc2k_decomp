@@ -36,7 +36,7 @@ fn change_gear_at(numbers: &Numbers, car: &mut Car, tables: &PhysicsTables) -> R
     }
     let mark = |car: &mut Car| {
         car.gear_changed = 1;
-        car.gear_change_pending = 1;
+        car.gear_change_pending = true;
     };
     let neutral = |car: &mut Car| {
         car.gear = 0;

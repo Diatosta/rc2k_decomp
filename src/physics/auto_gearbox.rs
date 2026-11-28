@@ -72,7 +72,7 @@ fn tests(
     car.engine_speed = kept;
     shifts::auto_tests(
         gear,
-        || car.all_wheels_off != 0,
+        || car.all_wheels_off,
         || car.brake != 0,
         || !below(over, gear_figures.shift_up_point),
         || !below(car.local_velocity.at(2), AUTO_GEAR_SPEED_DOWN),
@@ -132,14 +132,14 @@ pub(super) fn auto_gearbox(
                 Shift::Start
             };
         }
-        if car.forced_neutral != 0 {
+        if car.forced_neutral {
             break 'first Shift::Neutral;
         }
         if car.gear_change_hold != 0 {
             car.gear_change_hold = car.gear_change_hold.wrapping_sub(1);
             return Ok(());
         }
-        if car.gear_change_blocked != 0 {
+        if car.gear_change_blocked {
             return Ok(());
         }
         tests(car, tables, gear_figures)?

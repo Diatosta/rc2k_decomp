@@ -65,7 +65,7 @@ pub fn drive_grip_forces(
     hold_low_plain(&mut tables.lever_share, f32::from_bits(ZERO));
     hold_high_plain(&mut tables.lever_share, numbers.one.get());
     car.grip_forces[0] = 0.0;
-    if car.front_wheels_off == 0 {
+    if !car.front_wheels_off {
         steer_sine_force(car, tables, engine_tables, steer_index(car) as usize);
     }
     // The force is taken a second time over.
@@ -176,7 +176,7 @@ pub fn drive_grip_forces(
     sum_grip_forces(car);
     tables.forces[19].force[0] = 0.0;
     tables.forces[20].force[0] = 0.0;
-    if car.all_wheels_off != 0 {
+    if car.all_wheels_off {
         return;
     }
     car.eased_yaw_spin = x87::loaded(car.spin.bits_at(1));

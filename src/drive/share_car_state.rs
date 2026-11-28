@@ -198,7 +198,7 @@ fn share_car_state_at(
     let zero = x87::loaded(0);
     o.morph_floats.fill(zero);
     o.morph_start = zero.to_bits();
-    if car.contact_found != 0 {
+    if car.contact_found {
         for m in MOVES_B {
             m.apply(o, car);
         }

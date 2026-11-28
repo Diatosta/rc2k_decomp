@@ -96,7 +96,7 @@ fn refusal(weather: &Weather, effects: &crate::effects::owner::Effects) -> Optio
     if n > MOST {
         return Some("more than 0x800 snowflakes");
     }
-    if n > 0 && effects.setup.settings.is_set.get() == 0 {
+    if n > 0 && !effects.setup.settings.is_set.get() {
         return Some("no marks settings");
     }
     None

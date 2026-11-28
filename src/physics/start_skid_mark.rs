@@ -5,7 +5,7 @@
 //! of 10, the step it began).
 
 use crate::physics::car_store::Car;
-use crate::physics::cells::set_changed;
+use crate::physics::cells::{set_changed, set_flag_changed};
 use rc2k_core::physics::ground::SkidStart;
 
 // Core: `rc2k_core::physics::ground::SkidStart::start`.
@@ -23,7 +23,7 @@ pub(super) fn start_skid_mark(car: &mut Car) {
     let mut s = was;
     s.start(wheels, || car.step_clock);
     set_changed(&mut car.camera_blend_view, was.from, s.from);
-    set_changed(&mut car.camera_switch_active, was.on, s.on);
+    set_flag_changed(&mut car.camera_switch_active, was.on, s.on);
     if s.switch_share != was.switch_share {
         car.camera_switch_share = f32::from_bits(s.switch_share);
     }

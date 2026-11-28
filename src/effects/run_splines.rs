@@ -67,8 +67,7 @@ fn step_made(
 
 pub fn run_splines(paths: &Paths, effects: &crate::effects::owner::Effects) -> Result<(), Refused> {
     let setup = &effects.setup;
-    let settings: u32 = setup.settings.is_set.get();
-    if settings == 0 {
+    if !setup.settings.is_set.get() {
         return Err(BadInput("no marks settings").into());
     }
     let places = paths.spline_work.borrow().place as i32;

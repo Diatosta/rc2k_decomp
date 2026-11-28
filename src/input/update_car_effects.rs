@@ -82,7 +82,7 @@ fn update_car_effects_with(
         device,
         last_strength: 0,
     };
-    o.borrow_mut().wheels_off = view.front_wheels_off != 0;
+    o.borrow_mut().wheels_off = view.front_wheels_off;
     let ten = effects.effect_ten.get();
     o.borrow_mut().effect_in[0] = mul_to_int(view.local_velocity.bits_at(0), ten) as u32;
     o.borrow_mut().effect_in[1] =

@@ -137,7 +137,7 @@ pub fn steps(c: &CameraInputs<'_>, car: &mut Car) -> Result<(), Refused> {
                 crate::math::x87::loaded(head[10]).to_bits();
         }
     }
-    if car.camera_switch_active == 0
+    if !car.camera_switch_active
         && let Some(second) = camera_view::fixed_camera(car.camera_view)
     {
         fixed_camera(c, second, car)?;
@@ -155,13 +155,13 @@ pub fn steps(c: &CameraInputs<'_>, car: &mut Car) -> Result<(), Refused> {
         place.place_z = position[2];
         place.place_heading = car.car_heading;
     }
-    if car.camera_switch_active != 0 {
+    if car.camera_switch_active {
         if camera_view::switch_over(
             car.step_clock,
             car.camera_switch_clock,
             car.camera_switch_length,
         ) {
-            car.camera_switch_active = 0;
+            car.camera_switch_active = false;
             car.camera_switch_share = 0.0;
             car.camera_view = car.camera_blend_view;
             car.value_jump_steps = camera_view::SWITCH_HOLD;

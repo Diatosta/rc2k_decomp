@@ -104,6 +104,81 @@ impl PlainRecord for bool {
     }
 }
 
+/// A value a record holds as a flag or a state but that the walk and the files know as one
+/// 32-bit word (0 / 1 for a flag): what a `#[plain(word)]` field is.
+pub trait WordValue: Copy + PartialEq {
+    /// The word the value stands for.
+    fn to_word(self) -> u32;
+    /// The value a word stands for.
+    fn from_word(word: u32) -> Self;
+}
+
+impl WordValue for bool {
+    fn to_word(self) -> u32 {
+        u32::from(self)
+    }
+
+    fn from_word(word: u32) -> Self {
+        word != 0
+    }
+}
+
+/// A field of `WordValue`s (one, or an array of them), walked, merged and filled as words:
+/// a record that held `u32` words and keeps flags reports the same paths and bytes.
+pub trait WordField: Copy {
+    /// The field of `now` set into this one when it differs from `start`'s.
+    fn merge_changes(&mut self, now: &Self, start: &Self);
+    /// The field set from `bytes` at `at`, `at` moved past it.
+    fn fill(&mut self, bytes: &[u8], at: &mut usize);
+    /// The field's words handed to `visitor`, an array as one run.
+    fn visit(&self, visitor: &mut dyn CellVisitor);
+}
+
+impl<T: WordValue> WordField for T {
+    fn merge_changes(&mut self, now: &Self, start: &Self) {
+        if now != start {
+            *self = *now;
+        }
+    }
+
+    fn fill(&mut self, bytes: &[u8], at: &mut usize) {
+        let word = u32::from_le_bytes(bytes[*at..*at + 4].try_into().expect("a word"));
+        *self = T::from_word(word);
+        *at += 4;
+    }
+
+    fn visit(&self, visitor: &mut dyn CellVisitor) {
+        visitor.leaf(&self.to_word().to_le_bytes());
+    }
+}
+
+impl<T: WordValue, const N: usize> WordField for [T; N] {
+    fn merge_changes(&mut self, now: &Self, start: &Self) {
+        for ((to, now), start) in self.iter_mut().zip(now).zip(start) {
+            WordField::merge_changes(to, now, start);
+        }
+    }
+
+    fn fill(&mut self, bytes: &[u8], at: &mut usize) {
+        for element in self.iter_mut() {
+            WordField::fill(element, bytes, at);
+        }
+    }
+
+    fn visit(&self, visitor: &mut dyn CellVisitor) {
+        if N == 0 {
+            return;
+        }
+        visitor.index(0);
+        let words: Vec<u8> = self
+            .iter()
+            .flat_map(|v| v.to_word().to_le_bytes())
+            .collect();
+        visitor.leaf(&words);
+        visitor.leave();
+    }
+}
+
 /// A number that may be none: reported as the word the game keeps, `u32::MAX` for none (so a
 /// record that holds an `Option<u32>` where the game held `-1` is walked as before).
 impl PlainRecord for Option<u32> {

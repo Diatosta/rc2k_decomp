@@ -487,7 +487,7 @@ pub fn log_mask_hashes(
     ];
     let picks = drops.picks.borrow();
     let runs: [(&str, &[u32]); 11] = [
-        (".flags[0]", &picks.flags),
+        (".flags[0]", &picks.second_words()),
         (".index", &[picks.index]),
         (".table[0]", &picks.table),
         (".values[0]", &picks.values),
@@ -495,7 +495,7 @@ pub fn log_mask_hashes(
         (".mask", &[picks.mask]),
         (".table_in_use", &[picks.table_in_use]),
         (".corners", &[picks.corners]),
-        (".moving", &[picks.moving]),
+        (".moving", &[u32::from(picks.moving)]),
         (".next", &[picks.next]),
         (".masks[0]", &picks.masks),
     ];

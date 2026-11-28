@@ -31,6 +31,13 @@ impl From<u32> for Figure {
     }
 }
 
+/// A flag shows as the word it was: 1 or 0.
+impl From<bool> for Figure {
+    fn from(v: bool) -> Self {
+        Figure::Whole(u32::from(v))
+    }
+}
+
 impl From<f32> for Figure {
     fn from(v: f32) -> Self {
         Figure::Real(v)

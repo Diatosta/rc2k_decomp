@@ -117,9 +117,9 @@ pub fn run_rain(
             rain.borrow_mut().motion[n] = moved;
         }
         move_length(weather, &setup.work);
-        let status = setup.work.borrow().fpu_status & 0x700;
+        let status = setup.work.borrow().fpu_status & crate::effects::work_store::COMPARE_BITS;
         setup.work.borrow_mut().fpu_status = status;
-        if status != 0x100 {
+        if status != crate::effects::work_store::COMPARE_BELOW {
             move_held(weather);
         }
         let view = rain.borrow().view;

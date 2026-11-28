@@ -48,7 +48,6 @@ pub fn run_snow(
         let mut flakes = marks.snow_flakes as i32;
         snow.borrow_mut().flakes = flakes as u32;
         if flakes == 0 {
-            snow.borrow_mut().flag = 0;
             return Ok(());
         }
         if flakes > MOST {

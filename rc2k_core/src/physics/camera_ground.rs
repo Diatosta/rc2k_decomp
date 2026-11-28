@@ -23,8 +23,8 @@ pub fn is_clear(gap: u32) -> bool {
 }
 
 /// Whether the low-camera switch looks: below 0, no switch under way, mode 0 or 1.
-pub fn low_switch_looks(below_zero: bool, switching: u32, mode: u32) -> bool {
-    below_zero && switching == 0 && matches!(mode, 0 | 1)
+pub fn low_switch_looks(below_zero: bool, switching: bool, mode: u32) -> bool {
+    below_zero && !switching && matches!(mode, 0 | 1)
 }
 
 /// The state a low-camera switch sets: `before` the mode to return to, mode 4, under way,
@@ -33,7 +33,7 @@ pub fn low_switch_looks(below_zero: bool, switching: u32, mode: u32) -> bool {
 pub struct LowSwitch {
     pub before: u32,
     pub mode: u32,
-    pub switching: u32,
+    pub switching: bool,
     /// The switch's share (0).
     pub switch_share: u32,
     /// The switch's length in steps (10).
@@ -46,7 +46,7 @@ pub fn low_switch(mode: u32, clock: u32) -> LowSwitch {
     LowSwitch {
         before: mode.wrapping_add(1),
         mode: 4,
-        switching: 1,
+        switching: true,
         switch_share: 0,
         switch_length: 10,
         clock,
@@ -114,8 +114,8 @@ mod tests {
         assert!(is_low(over(0x1000, 0x8000_0000)), "by the sign");
         assert!(is_clear(over(0x11000, 0x1000)));
         assert!(!is_clear(over(0x10FFF, 0x1000)));
-        assert!(low_switch_looks(true, 0, 1) && !low_switch_looks(true, 0, 2));
-        assert!(!low_switch_looks(false, 0, 0) && !low_switch_looks(true, 1, 0));
+        assert!(low_switch_looks(true, false, 1) && !low_switch_looks(true, false, 2));
+        assert!(!low_switch_looks(false, false, 0) && !low_switch_looks(true, true, 0));
         assert_eq!(low_switch(3, 9).before, 4);
     }
 }

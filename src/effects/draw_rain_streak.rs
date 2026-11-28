@@ -43,7 +43,7 @@ pub(super) fn draw_rain_streak(
     effects: &crate::effects::owner::Effects,
 ) -> Result<(), Refused> {
     {
-        if effects.setup.settings.is_set.get() == 0 {
+        if !effects.setup.settings.is_set.get() {
             return Err(BadInput("no marks settings").into());
         }
         turn(weather, &place);

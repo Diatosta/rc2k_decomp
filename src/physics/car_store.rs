@@ -19,7 +19,8 @@ pub struct Car {
     /// Steps since the run began (0x320 the go point).
     pub run_ticks: u32,
     /// Set once in gear at the start (reading).
-    pub start_in_gear: u32,
+    #[plain(word)]
+    pub start_in_gear: bool,
     /// False-start penalty count.
     pub false_start_count: u32,
     /// Set-up 0 .. 256 (reading).
@@ -46,13 +47,15 @@ pub struct Car {
     pub debug_digs: u32,
     /// Per part (six): 1 once the part's wake count reached 10 and the part's sound object was
     /// woken (`race::wake_part_sounds`). Never cleared but with the block.
-    pub part_woken: [u32; 6],
+    #[plain(word)]
+    pub part_woken: [bool; 6],
     /// Least wheel grip scaled; scales the ground's bumps.
     pub ground_bump_scale: f32,
     /// Eight 0 .. 1 gauges, one per octant of a hit's direction.
     pub impact_octant_marks: [f32; 8],
     /// The lights switched on.
-    pub lights_on: u32,
+    #[plain(word)]
+    pub lights_on: bool,
     /// Stage time in steps after the start.
     pub stage_time: u32,
     /// Race mode 2's countdown.
@@ -145,24 +148,30 @@ pub struct Car {
     /// Size of the contact.
     pub contact_depth: f32,
     /// 1 on any contact this step.
-    pub contact_flag: u32,
+    #[plain(word)]
+    pub contact_flag: bool,
     /// 1 a gear change happened, -1 refused.
     pub gear_changed: i32,
     /// 1 from every gear change until `drive::set_listener` hands it to the effects' splines
     /// (`spline_gear_changed`) and clears it.
-    pub gear_change_pending: u32,
+    #[plain(word)]
+    pub gear_change_pending: bool,
     /// The colour the face's light gives the car.
     pub light_colour: u32,
     /// Light index 0..0xFF from the face's corner lights.
     pub light_level: u32,
     /// 1 when the front wheels are off the ground.
-    pub front_wheels_off: u32,
+    #[plain(word)]
+    pub front_wheels_off: bool,
     /// 1 when the rear wheels are off the ground.
-    pub rear_wheels_off: u32,
+    #[plain(word)]
+    pub rear_wheels_off: bool,
     /// 1 when the driven wheels are off the ground.
-    pub driven_wheels_off: u32,
+    #[plain(word)]
+    pub driven_wheels_off: bool,
     /// 1 when all four wheels are off the ground.
-    pub all_wheels_off: u32,
+    #[plain(word)]
+    pub all_wheels_off: bool,
     /// Ground points on hard surfaces among the first four.
     pub hard_ground_count: u32,
     /// 0 no driver, 1 a player's car, 2 a computer car.
@@ -198,7 +207,8 @@ pub struct Car {
     /// Bits 1..8: parts and tyres still on the car.
     pub parts_present: u32,
     /// 1 when a drive-train gauge is at the top.
-    pub damage_failed: u32,
+    #[plain(word)]
+    pub damage_failed: bool,
     /// Brake fade gauge (reading).
     pub brake_fade: f32,
     /// Two damper wear gauges.
@@ -263,13 +273,17 @@ pub struct Car {
     /// Steering factor from the steering damage.
     pub steering_efficiency: f32,
     /// Intermittent failures: electrics, then lights FL, FR, RL, RR, spots, brake.
-    pub electrical_failures: [u32; 7],
+    #[plain(word)]
+    pub electrical_failures: [bool; 7],
     /// Set once by chance from the brake damage.
-    pub handbrake_failed: u32,
+    #[plain(word)]
+    pub handbrake_failed: bool,
     /// By chance each step: the gearbox does nothing.
-    pub gear_change_blocked: u32,
+    #[plain(word)]
+    pub gear_change_blocked: bool,
     /// By chance each step: put in neutral.
-    pub forced_neutral: u32,
+    #[plain(word)]
+    pub forced_neutral: bool,
     /// Bit n: gear n - 1 barred.
     pub lost_gear_bits: u32,
     /// Per-wheel ride height %.
@@ -338,7 +352,8 @@ pub struct Car {
     /// The start numbers they were put at.
     pub pace_starts: [u32; 2],
     /// 1 once the pace cars are placed.
-    pub pace_placed: u32,
+    #[plain(word)]
+    pub pace_placed: bool,
     /// The checkpoints between the two pace cars.
     pub pace_apart: u32,
     /// Push apart of the two pace cars (`start_cars_behind`: +-(8 - gap) x scale), added to the
@@ -359,7 +374,8 @@ pub struct Car {
     /// Clock when the camera switch began.
     pub camera_switch_clock: u32,
     /// View-switch flag: 1 while the camera changes mode.
-    pub camera_switch_active: u32,
+    #[plain(word)]
+    pub camera_switch_active: bool,
     /// Steps the switch lasts (10 when begun).
     pub camera_switch_length: u32,
     /// Blend share 0..1 of the switch.
@@ -382,7 +398,8 @@ pub struct Car {
     /// (`race::frame_draw::view`); the other six unused.
     pub kept_focus_point: [u32; 9],
     /// 1 when the camera mode is 2 or 3.
-    pub camera_mode_is_2_or_3: u32,
+    #[plain(word)]
+    pub camera_mode_is_2_or_3: bool,
     /// The six parts' wake counts (`race::frame_draw`'s lights,
     /// `drive::share_car_state`).
     pub part_wake_counts: [u32; 6],
@@ -395,7 +412,8 @@ pub struct Car {
     /// Id of the last notice shown.
     pub notice_last: u32,
     /// 1 while a notice is shown.
-    pub notice_shown: u32,
+    #[plain(word)]
+    pub notice_shown: bool,
     /// The notice's time, counted down.
     pub notice_time: u32,
     /// Second notice time.
@@ -448,7 +466,8 @@ pub struct Car {
     /// Contact point z.
     pub contact_point_z: u32,
     /// 1 when the body touches.
-    pub contact_found: u32,
+    #[plain(word)]
+    pub contact_found: bool,
     /// The contact's depth or force (reading).
     pub contact_value: u32,
     /// Seven parts' damage figures.
@@ -469,7 +488,8 @@ pub struct Car {
     /// `race::map_scroll`).
     pub map_corner: [u32; 2],
     /// 1 when the map picture was redrawn this step.
-    pub map_redrawn: u32,
+    #[plain(word)]
+    pub map_redrawn: bool,
     /// The car on the course map x, y (16.16).
     pub map_place: [u32; 2],
     /// The car's place in the map picture x, y.
@@ -521,7 +541,8 @@ pub struct Car {
     /// first whose `stop_state` is set; also clears `driver_kind`): the view is then not drawn
     /// (`draw_view_scene` and `draw_view_overlays` only tint it) and its notice strip stays hidden
     /// (`hud::strips`). Zeroed by the block reset.
-    pub view_covered: u32,
+    #[plain(word)]
+    pub view_covered: bool,
     /// Set to 10 by the resets; no reader.
     pub reset_marker: u32,
     /// Steps while ease_car_value jumps to the target.

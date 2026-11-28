@@ -25,7 +25,7 @@ use crate::scene::rotate_point::rotate_point;
 /// The shares into the voices; the integer steps between are in Rust.
 fn shares(numbers: &Numbers, shared: &RaceShared, so: &crate::sound::store::SoundObjectCell) {
     start_slip_share(numbers, shared);
-    if shared.car().all_wheels_off != 0 {
+    if shared.car().all_wheels_off {
         shared.car_mut().sound_slip_share = 0.0;
         shared.car_mut().sound_level = 0.0;
         shared.car_mut().sound_speed = 0.0;
@@ -72,9 +72,8 @@ pub fn car_sound_state(
     so.borrow_mut().throttle = n.clamp(0, 0x100) as u32;
     so.borrow_mut().gear = shared.car().gear as u32;
     so.borrow_mut().speed = shared.car().mean_drive_speed;
-    so.borrow_mut().wheels_off =
-        (shared.car().front_wheels_off & shared.car().rear_wheels_off) != 0;
-    so.borrow_mut().other_view = (shared.car().camera_mode_is_2_or_3 ^ 1) != 0;
+    so.borrow_mut().wheels_off = shared.car().front_wheels_off && shared.car().rear_wheels_off;
+    so.borrow_mut().other_view = !shared.car().camera_mode_is_2_or_3;
     let d = |c: u32, other: u32| ints_diff_80(c as i32, other as i32);
     let place = [
         d(shared.car().position.bits_at(0), l.bits_at(0)),

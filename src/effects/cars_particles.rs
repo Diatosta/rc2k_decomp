@@ -49,11 +49,11 @@ fn cars(effects: &crate::effects::owner::Effects) -> Result<Vec<usize>, Refused>
 /// Why the frame refuses, if it does (its own checks), worked out without writing.
 fn refusal(
     effects: &crate::effects::owner::Effects,
-    settings: u32,
+    settings: bool,
 ) -> Result<Option<&'static str>, Refused> {
     let marks = effects.settings()?;
     Ok({
-        if settings == 0 {
+        if !settings {
             return Ok(Some("null marks settings"));
         }
         if marks.other_marks_shown == 1 && marks.cars_copy as i32 > MOST_CARS as i32 {
@@ -75,7 +75,7 @@ fn refusal(
 pub fn cars_particles(effects: &Effects) -> Result<(), Refused> {
     let paths = &effects.paths;
     let (particles, ring) = (&effects.particles, &effects.ring);
-    let settings: u32 = effects.setup.settings.is_set.get();
+    let settings = effects.setup.settings.is_set.get();
     if let Some(why) = refusal(effects, settings)? {
         return Err(BadInput(why).into());
     }

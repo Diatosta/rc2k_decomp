@@ -103,7 +103,7 @@ fn probe_points(
     work: &mut ProbeLists,
 ) -> Result<(), Refused> {
     let k65536 = c.numbers.k65536.get();
-    work.crossed_probe = u32::MAX;
+    work.crossed_probe = None;
     for b in 0..n {
         let i = b as usize;
         let z = car.probe_point_z[i];
@@ -146,12 +146,12 @@ fn probe_points(
         };
         ground_search_at(env, q)?;
         work.probe_ground_height[i] = 0;
-        if q.found == 0 {
-            work.crossed_probe = b;
-            work.probe_found[i] = 0;
+        if !q.found {
+            work.crossed_probe = Some(b);
+            work.probe_found[i] = false;
             continue;
         }
-        work.probe_found[i] = 1;
+        work.probe_found[i] = true;
         work.probe_ground_height[i] = q.height;
         let cell = ground::noise_cell(q.x, q.z);
         let trap = crate::physics::cells::Trap::new();
@@ -173,7 +173,7 @@ fn probe_points(
                 / c.numbers.hundred.ld(),
         );
         work.probe_ground_height[i] = work.probe_ground_height[i].wrapping_add(bump as u32);
-        work.probe_face_flip[i] = q.half;
+        work.probe_face_flip[i] = q.second_half;
         work.probe_share_u[i] = q.plane_f;
         work.probe_share_v[i] = q.plane_g;
         let d = work.probe_y[i].wrapping_sub(work.probe_ground_height[i]);

@@ -28,7 +28,7 @@ pub fn settle(car: &mut Car) {
     car.drive_cut_steps = crate::physics::figures::DRIVE_CUT_STEPS;
     car.gear_change_hold = rc2k_core::physics::gear_shifts::HOLD;
     car.gear_changed = 1;
-    car.gear_change_pending = 1;
+    car.gear_change_pending = true;
 }
 
 /// Neutral, then `settle`.

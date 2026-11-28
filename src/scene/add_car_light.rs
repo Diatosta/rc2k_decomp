@@ -76,7 +76,7 @@ pub fn add_car_light(
     light_tables: crate::scene::light_tables_store::LightTablesRef<'_>,
     light: &crate::scene::object_light::ObjectLight,
 ) {
-    if car.lights_on == 0 {
+    if !car.lights_on {
         return;
     }
     let place: [u32; 3] = light.borrow().lit_place;

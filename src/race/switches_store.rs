@@ -5,10 +5,6 @@
 
 use crate::memory::session::{DrawPlain, PlainRead};
 
-/// The levers push the car (`physics::lever_pushes`, `drive::race_tick`): the game never switches
-/// them off, so this is a constant.
-pub const LEVERS_ON: bool = true;
-
 #[derive(Clone)]
 pub struct FrameSwitches {
     /// The 3D scene is set up for drawing through the light tables: set only, by
@@ -97,11 +93,6 @@ impl FrameSwitchesRef<'_> {
     /// The effects on the view.
     pub fn view_marks_on(self) -> bool {
         self.read(|switches| switches.view_marks_on)
-    }
-
-    /// Whether the levers push the car (always: nothing switches them off).
-    pub fn levers_on(self) -> bool {
-        LEVERS_ON
     }
 }
 

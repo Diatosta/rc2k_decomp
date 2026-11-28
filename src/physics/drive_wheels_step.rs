@@ -127,7 +127,7 @@ fn steps(
         &mut physics_tables.drive_shares[2],
         course.numbers.one.get(),
     );
-    if car.driven_wheels_off == 0 {
+    if !car.driven_wheels_off {
         if gear == 0 {
             physics_tables.drive_torque = 0.0;
         }

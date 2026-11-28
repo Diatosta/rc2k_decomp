@@ -161,7 +161,7 @@ pub fn map_pixel(
             seed & 0x3FFF,
             setup.mask_constants.borrow().pixel_constants[half.constants],
         );
-        if status != 0x100 {
+        if status != crate::math::x87::C0 {
             seed = next_seed(seed);
             (r, c) = (
                 seed & 0xFFFF,

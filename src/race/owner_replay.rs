@@ -78,7 +78,7 @@ impl Replay {
     }
 
     /// The finish state's "no place" switch: set while the race has no place or panel to draw.
-    pub fn no_place(&self) -> u32 {
+    pub fn no_place(&self) -> bool {
         self.finish().no_place
     }
 

@@ -109,7 +109,7 @@ pub struct Lent<'s> {
     shadow_skids: crate::memory::session::ArcRead<crate::race::shadow_skids_store::ShadowSkids>,
     light_records: crate::memory::session::ArcRead<crate::race::light_records_store::LightRecords>,
     /// The finish state's "no place" switch as the frame began.
-    no_place: u32,
+    no_place: bool,
     // The frame's work and the panel.
     frame_work: crate::memory::session::PlainRead<crate::race::frame_store::FrameWork>,
     frame_cars: crate::race::frame_view::LentCars,
@@ -312,7 +312,7 @@ pub struct DrawReads<'a> {
     /// The models' light records (`race::owner_frame::Frame::light_records`).
     pub light_records: crate::race::light_records_store::LightRecordsRef<'a>,
     /// The finish state's "no place" switch (`race::owner_replay::Replay::no_place`).
-    pub no_place: u32,
+    pub no_place: bool,
     // The frame's work and the panel.
     /// The frame's draw work (`race::owner_frame::Frame::frame_work`).
     pub frame_work: crate::race::frame_store::FrameWorkRef<'a>,

@@ -316,7 +316,7 @@ fn init_marks_and_lights(
     let flags: u32 = race.course.stage_prefs.borrow().refresh_flags_a;
     scene.light_work_mut().marks_mask = (flags & 2) >> 1;
     for car in &mut race.car_blocks_mut().cars[..8] {
-        car.lights_on = flags & 1;
+        car.lights_on = flags & 1 != 0;
     }
     scene.light_work_mut().lamps_mask = race.course.stage_prefs.borrow().refresh_flags_b & 1;
     s.indent(-3);
@@ -388,7 +388,7 @@ fn finish_level(
     s.log(Word::StoreNorms);
     s.indent(3);
     crate::race::norms::store_norms(race, scene)?;
-    if race.replay.no_place() == 0 {
+    if !race.replay.no_place() {
         s.indent(-3);
         s.step(
             Word::InitCheckpoints,

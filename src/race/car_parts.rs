@@ -52,7 +52,7 @@ fn car_part_matrices(
     if below_or_unordered(shown, race.shared.physics_tables().idle_engine_speed) {
         shown = loaded(race.shared.physics_tables().idle_engine_speed);
     }
-    let on = p.lights_on;
+    let on = u32::from(p.lights_on);
     let s = mark_switches(&PartState {
         on,
         marks_mask: scene.light_work().marks_mask,
@@ -60,7 +60,7 @@ fn car_part_matrices(
         inside: p.brake,
         mode: p.camera_view,
         reversing: p.gear as u32,
-        broken: std::array::from_fn(|k| p.electrical_failures[1 + k]),
+        broken: std::array::from_fn(|k| u32::from(p.electrical_failures[1 + k])),
         flags: p.parts_present,
     });
     c.marks_on = s.marks_on;

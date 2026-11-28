@@ -77,7 +77,7 @@ fn camera_of(race: &Race, c: usize, byte: u32, last_frame: LastFrame) -> Result<
             if let Some(mode) = mode {
                 car.camera_view = mode;
             }
-            car.camera_switch_active = 0;
+            car.camera_switch_active = false;
             car.camera_switch_clock = car.step_clock;
         }
         WishStep::Nothing(_) => {}
@@ -87,7 +87,7 @@ fn camera_of(race: &Race, c: usize, byte: u32, last_frame: LastFrame) -> Result<
                 let car = &mut blocks.cars[c];
                 car.camera_blend_view = wish;
                 car.camera_view = wish;
-                car.camera_switch_active = 0;
+                car.camera_switch_active = false;
                 car.camera_switch_clock = car.step_clock;
             }
             last_frame.set(race, 0);

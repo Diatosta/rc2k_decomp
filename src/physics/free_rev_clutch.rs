@@ -16,7 +16,7 @@ pub(super) fn free_rev_clutch(
     figures: &crate::physics::gear_store::GearFigures,
 ) -> Result<(), Refused> {
     let gear = shared.car().gear;
-    if gear == 0 || shared.car().driven_wheels_off == 0 {
+    if gear == 0 || !shared.car().driven_wheels_off {
         return Ok(());
     }
     if !(-1..=7).contains(&gear) {

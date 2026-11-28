@@ -40,8 +40,8 @@ fn contacts() {
     // The sign of the difference: far apart wraps.
     assert!(!touches(n(i32::MIN), 0x1000, true));
     assert!(check_body_point(0x3F).is_ok() && check_body_point(0x40).is_err());
-    assert_eq!(normal_offsets(1), [0x1C, 0x34, 0x3C]);
-    assert_eq!(normal_offsets(2), [0x18, 0x30, 0x38]);
+    assert_eq!(normal_offsets(true), [0x1C, 0x34, 0x3C]);
+    assert_eq!(normal_offsets(false), [0x18, 0x30, 0x38]);
 }
 
 #[test]

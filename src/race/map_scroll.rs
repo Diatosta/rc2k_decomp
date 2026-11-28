@@ -163,7 +163,7 @@ fn scroll_map_with(
         .get(picture)
         .copied()
         .ok_or(BadInput("a map picture past the four"))?;
-    car.map_redrawn = 0;
+    car.map_redrawn = false;
     if race.shared.vars().checkpoint_count < 2 {
         return Ok(());
     }
@@ -181,7 +181,7 @@ fn scroll_map_with(
     }
     if redraws(moved, held, car.map_corner) {
         redraw(car)?;
-        car.map_redrawn = 1;
+        car.map_redrawn = true;
         race.frame.frame_work.borrow_mut().map_pictures[picture] = Some(car.map_corner);
     }
     car.map_picture_place[0] = picture_place(corner_x, map_x);

@@ -7,9 +7,42 @@ use crate::Invalid;
 /// The start timer from which notes are called (unsigned).
 pub(crate) const CALL_FROM: u32 = 1000;
 
-/// Whether notes are called this step: all gates 0, mode 1, the start timer at `CALL_FROM`.
-pub fn calling(gates: impl IntoIterator<Item = u32>, mode: u32, timer: u32) -> bool {
-    gates.into_iter().all(|g| g == 0) && mode == 1 && timer >= CALL_FROM
+/// What keeps the notes quiet: the car's finish and start timers, the held revs, the credits, the
+/// false starts and the wheels off the ground.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CallGates {
+    /// The finish flag, then the slow steps counted after it.
+    pub finish: u32,
+    /// The slow steps stood after "go".
+    pub go_stand_timer: u32,
+    /// The slow steps stood once going.
+    pub started_stand_timer: u32,
+    /// The replay file's held car revs.
+    pub held_revs: bool,
+    /// The credits are on.
+    pub in_credits: bool,
+    /// The false-start penalty count.
+    pub false_starts: u32,
+    /// All four wheels are off the ground.
+    pub all_wheels_off: bool,
+}
+
+impl CallGates {
+    /// Whether every gate is open.
+    fn open(&self) -> bool {
+        self.finish == 0
+            && self.go_stand_timer == 0
+            && self.started_stand_timer == 0
+            && !self.held_revs
+            && !self.in_credits
+            && self.false_starts == 0
+            && !self.all_wheels_off
+    }
+}
+
+/// Whether notes are called this step: all gates open, mode 1, the start timer at `CALL_FROM`.
+pub fn calling(gates: &CallGates, mode: u32, timer: u32) -> bool {
+    gates.open() && mode == 1 && timer >= CALL_FROM
 }
 
 /// The checkpoint up to which notes are called: the car's plus the look-ahead when that is
@@ -98,9 +131,33 @@ mod tests {
 
     #[test]
     fn steps() {
-        assert!(calling([0; 7], 1, 1000));
-        assert!(!calling([0, 0, 1], 1, 1000));
-        assert!(!calling([0; 7], 1, 999));
+        let open = CallGates::default();
+        assert!(calling(&open, 1, 1000));
+        assert!(!calling(
+            &CallGates {
+                started_stand_timer: 1,
+                ..open
+            },
+            1,
+            1000
+        ));
+        assert!(!calling(
+            &CallGates {
+                all_wheels_off: true,
+                ..open
+            },
+            1,
+            1000
+        ));
+        assert!(!calling(
+            &CallGates {
+                in_credits: true,
+                ..open
+            },
+            1,
+            1000
+        ));
+        assert!(!calling(&open, 1, 999));
         assert_eq!(call_target(10, 5, 100), 15);
         assert_eq!(call_target(10, -5, 100), 10);
         assert_eq!(call_target(98, 5, 100), 0);

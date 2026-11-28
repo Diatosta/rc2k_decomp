@@ -1,6 +1,5 @@
 //! One tick of the race. Fatal error 0x80600655 (no message) when the first car block's `probe_count`
-//! is 0. Free roaming (`levers_on` 0): `drive::simple_car_step`. Else the tick count
-//! `race_ticks` + 1 and `drive::replay_step` every tick, or with `after_credits` set every
+//! is 0. Else the tick count `race_ticks` + 1 and `drive::replay_step` every tick, or with `after_credits` set every
 //! second tick, and past 1 every fourth.
 
 use crate::errors::{FatalError, Refused};
@@ -13,11 +12,6 @@ pub fn race_tick(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), R
             message: "",
         }
         .into());
-    }
-    if !crate::race::switches_store::LEVERS_ON {
-        crate::drive::simple_car_step::simple_car_step(race, o.input, o.scene, o.net)?;
-        crate::race::blend::note_tick(race);
-        return Ok(());
     }
     let ticks = race.shared.vars().race_ticks.wrapping_add(1);
     race.shared.vars_mut().race_ticks = ticks;

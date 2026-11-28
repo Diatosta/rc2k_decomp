@@ -261,7 +261,7 @@ pub fn plan_headlights(
                     .marks_count,
             )
         })?;
-        if car.lights_on != 0 {
+        if car.lights_on {
             plan.push(Headlight {
                 car: n,
                 marks_count,
