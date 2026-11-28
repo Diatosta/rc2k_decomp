@@ -1,7 +1,7 @@
 //! Rows of the debug pages read through the field they show; the row's address is only its
 //! label and identity.
 
-use crate::memory::session::{Dword, Float, PlainFloat};
+use crate::memory::session::{Float, PlainFloat};
 
 /// A cell of the game's state as the pages read it.
 pub trait Raw {
@@ -27,15 +27,21 @@ impl<const N: usize> RawAt for crate::memory::plain_floats::PlainFloats<N> {
     }
 }
 
-impl Raw for Dword {
-    fn raw(&self) -> u32 {
-        self.get()
-    }
-}
-
 impl Raw for Float {
     fn raw(&self) -> u32 {
         self.bits()
+    }
+}
+
+impl Raw for std::sync::atomic::AtomicU32 {
+    fn raw(&self) -> u32 {
+        self.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
+impl Raw for crate::memory::session::SharedWord {
+    fn raw(&self) -> u32 {
+        self.get()
     }
 }
 
@@ -88,12 +94,6 @@ impl Raw for f32 {
 }
 
 /// A figure worked out for the pages (`debug::frame_figures`).
-impl Raw for std::sync::atomic::AtomicU32 {
-    fn raw(&self) -> u32 {
-        self.load(std::sync::atomic::Ordering::Relaxed)
-    }
-}
-
 /// The cell of field `$field` of car block `$block` (or of its element `$i`).
 macro_rules! car_cell {
     ($block:literal, $field:ident) => {{

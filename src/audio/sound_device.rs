@@ -7,6 +7,7 @@ use crate::errors::Refused;
 use crate::platform::sound::{self, Device};
 use crate::system::owner::System;
 use rc2k_core::audio::modes::{DIRECT_SOUND, SoundMode};
+use std::sync::atomic::Ordering::Relaxed;
 
 const CLOSE_TEXT: &std::ffi::CStr = c"AUD: close sound";
 const OPEN_TEXT: &std::ffi::CStr = c"AUD: open sound";
@@ -32,7 +33,7 @@ pub(super) fn set_primary_format(
     state: &AudioOwn,
     mode: SoundMode,
 ) -> Result<crate::audio::primary::FormatSet, Refused> {
-    let rate = state.settings.mix_rate.get();
+    let rate = state.settings.mix_rate.load(Relaxed);
     crate::audio::primary::set_primary_format(state, mode, rate)
 }
 
@@ -74,7 +75,7 @@ pub fn open_sound(state: &AudioOwn, system: &'static System) -> Result<Option<De
         return failed("not a mode with a sound device");
     }
     let focus = &system.session.flags.window_focused;
-    match sound::open_device(move || focus.get() == 1) {
+    match sound::open_device(move || focus.is_set()) {
         Ok(device) => {
             state.vars_mut().device = Some(device);
             Ok(Some(device))

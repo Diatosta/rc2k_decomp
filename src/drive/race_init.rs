@@ -11,8 +11,7 @@ use crate::race::owner::Race;
 use rc2k_core::drive::race_steps;
 
 fn indent_by(by: u32) {
-    let indent = crate::logfile::write_line::state::INDENT.atomic();
-    indent.fetch_add(by, std::sync::atomic::Ordering::Relaxed);
+    crate::logfile::write_line::state::INDENT.fetch_add(by, std::sync::atomic::Ordering::Relaxed);
 }
 
 fn log(text: &std::ffi::CStr) {

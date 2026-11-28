@@ -111,42 +111,42 @@ fn check_cells<T: Cells>(record: &T, name: &str) {
 
 #[test]
 fn a_record_s_cells_tile_it_and_copy_as_raw_copies_do() {
-    use crate::memory::session::{Byte, Dword, Word};
+    use crate::memory::session::{Byte, SharedWord, Word};
     #[repr(C)]
     #[derive(rc2k_derive::Cells)]
     struct Record {
-        a: Dword,
+        a: SharedWord,
         b: [Word; 3],
         c: [Byte; 6],
-        d: [Dword; 4],
+        d: [SharedWord; 4],
     }
     let record = Record {
-        a: Dword::new(1),
+        a: SharedWord::new(1),
         b: [Word::new(2), Word::new(3), Word::new(4)],
         c: [0u8; 6].map(Byte::new),
-        d: [0u32; 4].map(Dword::new),
+        d: [0u32; 4].map(SharedWord::new),
     };
     check_cells(&record, "Record");
 }
 
 #[test]
 fn a_byte_written_into_a_dword_keeps_its_other_bytes() {
-    use crate::memory::session::{Byte, Dword, Word};
+    use crate::memory::session::{Byte, SharedWord, Word};
     #[repr(C)]
     #[derive(rc2k_derive::Cells)]
     struct Mixed {
-        a: Dword,
+        a: SharedWord,
         b: Word,
         c: Byte,
         d: Byte,
-        e: [Dword; 2],
+        e: [SharedWord; 2],
     }
     let m = Mixed {
-        a: Dword::new(0x4433_2211),
+        a: SharedWord::new(0x4433_2211),
         b: Word::new(0x6655),
         c: Byte::new(0x77),
         d: Byte::new(0x88),
-        e: [Dword::new(0xCCBB_AA99), Dword::new(0x1122_33DD)],
+        e: [SharedWord::new(0xCCBB_AA99), SharedWord::new(0x1122_33DD)],
     };
     // Each scalar its own run; the array one run of dwords.
     let (start, run) = m.cell_run(5);
@@ -169,7 +169,7 @@ fn a_byte_written_into_a_dword_keeps_its_other_bytes() {
 #[derive(rc2k_derive::Cells, rc2k_derive::ZeroCells)]
 #[repr(C)]
 struct ZeroRecord {
-    count: crate::memory::session::Dword,
+    count: crate::memory::session::SharedWord,
     scale: crate::memory::session::PlainFloat,
     flags: [crate::memory::session::Word; 2],
     gap: crate::memory::session::Bytes<4>,
@@ -182,7 +182,7 @@ fn a_zero_record_is_all_zero_and_can_be_built_on() {
     load_cells(&zero, 0, &mut bytes).unwrap();
     assert_eq!(bytes, [0; size_of::<ZeroRecord>()]);
     let built = ZeroRecord {
-        count: crate::memory::session::Dword::new(3),
+        count: crate::memory::session::SharedWord::new(3),
         ..ZeroCells::ZERO
     };
     load_cells(&built, 0, &mut bytes).unwrap();
@@ -202,16 +202,16 @@ fn bytes_of<T: Cells>(record: &T) -> Vec<u8> {
 /// `SameShape` between plain and atomic arrays gives what the byte-run copies give.
 #[test]
 fn same_shape_arrays_match_the_run_copies() {
-    use crate::memory::session::{Dword, Float, PlainFloat};
+    use crate::memory::session::{Float, PlainFloat, SharedWord};
     use std::cell::Cell;
     for seed in 1..6 {
         let from: [Cell<u32>; 9] = std::array::from_fn(|_| Cell::new(0));
         let start: [Cell<u32>; 9] = std::array::from_fn(|_| Cell::new(0));
         varied(&from, seed);
         varied(&start, seed ^ (seed << 3)); // some cells equal, some not
-        let (old, new): ([Dword; 9], [Dword; 9]) = (
-            std::array::from_fn(|_| Dword::new(7)),
-            std::array::from_fn(|_| Dword::new(7)),
+        let (old, new): ([SharedWord; 9], [SharedWord; 9]) = (
+            std::array::from_fn(|_| SharedWord::new(7)),
+            std::array::from_fn(|_| SharedWord::new(7)),
         );
         copy_whole(&from, &old);
         from.copy_cells_to(&new);
@@ -242,29 +242,29 @@ fn same_shape_arrays_match_the_run_copies() {
 /// frame views).
 fn new_start<const N: usize>(
     plain: &[std::cell::Cell<u32>; N],
-) -> [crate::memory::session::Dword; N] {
-    let out: [crate::memory::session::Dword; N] =
-        std::array::from_fn(|_| crate::memory::session::Dword::new(0));
+) -> [crate::memory::session::SharedWord; N] {
+    let out: [crate::memory::session::SharedWord; N] =
+        std::array::from_fn(|_| crate::memory::session::SharedWord::new(0));
     plain.copy_cells_to(&out);
     out
 }
 
 #[test]
 fn a_record_without_a_fixed_layout_is_copied_merged_and_visited_by_field() {
-    use crate::memory::session::{Byte, Dword, Word};
+    use crate::memory::session::{Byte, SharedWord, Word};
     // No `repr(C)`: only `Cells`, no byte view.
     #[derive(rc2k_derive::Cells)]
     struct Free {
         a: Byte,
-        b: Dword,
+        b: SharedWord,
         c: [Word; 2],
-        d: [Dword; 2],
+        d: [SharedWord; 2],
     }
     let make = |seed: u32| Free {
         a: Byte::new(seed as u8),
-        b: Dword::new(seed * 3),
+        b: SharedWord::new(seed * 3),
         c: [Word::new(seed as u16 + 1), Word::new(seed as u16 + 2)],
-        d: [Dword::new(seed + 7), Dword::new(seed + 8)],
+        d: [SharedWord::new(seed + 7), SharedWord::new(seed + 8)],
     };
     struct Leaves(Vec<String>);
     impl CellVisitor for Leaves {

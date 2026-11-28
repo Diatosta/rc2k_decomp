@@ -63,8 +63,8 @@ pub fn viewer_load_stage(race: &'static Race, o: Owners<'static>) -> Result<(), 
             .threads
             .shared
             .set_players(race.replay_work().header_one_player);
-        shared.state.controls[0].controller.set(0);
-        shared.state.controls[1].controller.set(0);
+        shared.state.controls[0].set_controller(0);
+        shared.state.controls[1].set_controller(0);
         shared.state.data_mut().settings.race_mode = sound.threads.shared.players();
         // The door number is the low byte of the first dword of `after_header`.
         let door = race.replay_work().after_header[0] & 0xFF;

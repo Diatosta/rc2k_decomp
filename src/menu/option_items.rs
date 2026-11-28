@@ -177,14 +177,16 @@ pub fn volume(o: Owners<'static>, which: VolumeKind, up: bool) -> Result<(), Ref
         return Ok(());
     }
     let item = match which {
-        VolumeKind::General => volume_item(var!(@o audio.levels.general_volume), up, Then::Send),
+        VolumeKind::General => {
+            volume_item(var!(@atomic audio.levels.general_volume), up, Then::Send)
+        }
         VolumeKind::RaceMusic => volume_item(
             var!(@plain menus.options; race_music_level),
             up,
             Then::Store(var!(@plain sound.menu.options; race_music_volume)),
         ),
         VolumeKind::RaceEffects => volume_item(
-            var!(@o audio.levels.race_effects_volume),
+            var!(@atomic audio.levels.race_effects_volume),
             up,
             Then::Sound(0x80),
         ),
@@ -222,7 +224,7 @@ pub fn volume(o: Owners<'static>, which: VolumeKind, up: bool) -> Result<(), Ref
             volume_step(
                 o,
                 Volume {
-                    value: var!(@o audio.levels.codriver_voice_volume),
+                    value: var!(@atomic audio.levels.codriver_voice_volume),
                     up,
                     then: StepThen::Sound(sound),
                 },
@@ -234,7 +236,7 @@ pub fn volume(o: Owners<'static>, which: VolumeKind, up: bool) -> Result<(), Ref
             volume_step(
                 o,
                 Volume {
-                    value: var!(@o audio.levels.engine_volume),
+                    value: var!(@atomic audio.levels.engine_volume),
                     up,
                     then: StepThen::Sound(0x40),
                 },

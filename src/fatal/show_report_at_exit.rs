@@ -4,9 +4,10 @@
 
 use crate::fatal::state::{CAPTION, CODE, REPORTED, TEXT};
 use crate::logfile::write_line::log_text;
+use std::sync::atomic::Ordering::Relaxed;
 pub fn show_report_at_exit() {
     if REPORTED.get() == 1 {
-        if rc2k_core::fatal::caption_cut(CODE.get()) {
+        if rc2k_core::fatal::caption_cut(CODE.load(Relaxed)) {
             CAPTION.set(rc2k_core::fatal::CAPTION_CUT, 0);
         }
         let (caption, text) = (CAPTION.read(), TEXT.read());

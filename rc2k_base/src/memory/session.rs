@@ -2,32 +2,22 @@
 //! and format, the window's state, what the processor is and has, the window handles, and the
 //! clocks the key thread and the menus keep.
 //!
-//! Each dword is an atomic (`Dword`, plain loads and stores: the audio, key and network threads
-//! read them without a lock).
+//! The numbers other threads share are atomics of their own (`AtomicU32` and `Flag`); a table
+//! the Direct3D layer's static reaches keeps its numbers as `SharedWord`s.
 
 #![allow(unsafe_code)]
 
 use std::cell::{Cell, UnsafeCell};
 use std::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, Ordering::Relaxed};
 
-/// One of the game's dwords: an atomic cell the game's threads read and write.
+/// A number of the graphics tables the Direct3D layer's static reads (the draw surface's description,
+/// the texture tables): an atomic cell with plain loads and stores.
 #[repr(transparent)]
-pub struct Dword(AtomicU32);
+pub struct SharedWord(AtomicU32);
 
-impl Dword {
+impl SharedWord {
     pub const fn new(value: u32) -> Self {
         Self(AtomicU32::new(value))
-    }
-
-    /// A row of cells holding `values`, in order (a store's starting table).
-    pub const fn array<const N: usize>(values: [u32; N]) -> [Self; N] {
-        let mut cells: [Self; N] = [const { Self::new(0) }; N];
-        let mut i = 0;
-        while i < N {
-            cells[i] = Self::new(values[i]);
-            i += 1;
-        }
-        cells
     }
 
     pub fn get(&self) -> u32 {
@@ -38,28 +28,13 @@ impl Dword {
         self.0.store(value, Relaxed);
     }
 
-    /// Whether the cell, used as a flag, is not 0.
-    pub fn is_set(&self) -> bool {
-        self.get() != 0
-    }
-
     /// The atomic itself, for code that wants more than a load and a store.
     pub fn atomic(&self) -> &AtomicU32 {
         &self.0
     }
-
-    /// The cell's 32 bits (as `Float::bits`).
-    pub fn bits(&self) -> u32 {
-        self.get()
-    }
-
-    /// Stores the 32 bits (as `Float::set_bits`).
-    pub fn set_bits(&self, bits: u32) {
-        self.set(bits);
-    }
 }
 
-/// The values of a run of dwords (a list or table of the game's, `[Dword; N]`).
+/// The values of a run of dwords (a list or table of the game's).
 pub fn read_all<C: Cell32, const N: usize>(cells: &[C; N]) -> [u32; N] {
     std::array::from_fn(|k| cells[k].bits())
 }
@@ -74,11 +49,6 @@ pub fn write_all<C: Cell32, const N: usize>(cells: &[C; N], values: [u32; N]) {
 /// The bits of a run of dwords or floats (`Cell32`), as the bytes read whole.
 pub fn read_bits<C: Cell32, const N: usize>(cells: &[C; N]) -> [u32; N] {
     std::array::from_fn(|k| cells[k].bits())
-}
-
-/// The floats of a run of cells (`Cell32`).
-pub fn read_floats<C: Cell32, const N: usize>(cells: &[C; N]) -> [f32; N] {
-    std::array::from_fn(|k| f32::from_bits(cells[k].bits()))
 }
 
 /// One of the game's floats: an atomic cell holding its bits.
@@ -120,8 +90,7 @@ impl Float {
     }
 }
 
-/// A signed 32-bit value other threads reach: the same four bytes as a `Dword`, read and written
-/// as `i32` (an atomic cell).
+/// A signed 32-bit value other threads reach: an atomic cell read and written as `i32`.
 #[repr(transparent)]
 pub struct Int(AtomicU32);
 
@@ -234,7 +203,7 @@ pub fn write_runs(
     Ok(())
 }
 
-/// A 32-bit cell read and written by its bits (the float code's loads and stores): a `Dword` or a
+/// A 32-bit cell read and written by its bits (the float code's loads and stores): a `SharedWord` or a
 /// `Float` (a parameter that may be either, the damage model's).
 pub trait Cell32 {
     fn bits(&self) -> u32;
@@ -251,7 +220,7 @@ impl<T: Cell32 + ?Sized> Cell32 for &T {
     }
 }
 
-impl Cell32 for Dword {
+impl Cell32 for SharedWord {
     fn bits(&self) -> u32 {
         self.get()
     }
@@ -270,7 +239,7 @@ impl Cell32 for Float {
 }
 
 /// One of the game's 0 / 1 dwords (a loop's "done" flag, "in the race"): the same four bytes as
-/// a `Dword`, read as a truth value. Only 0 and 1 are ever stored.
+/// a `SharedWord`, read as a truth value. Only 0 and 1 are ever stored.
 #[repr(transparent)]
 pub struct Flag(AtomicU32);
 
@@ -454,30 +423,7 @@ impl<const N: usize> Bytes<N> {
     }
 }
 
-/// A dword at an address that is not a multiple of 4 (the audio block's has-3D flag): four
-/// byte atomics, as `Bytes`.
-#[repr(transparent)]
-pub(super) struct Loose([AtomicU8; 4]);
-
-impl Loose {
-    pub const fn new(value: u32) -> Self {
-        Self(atomic_bytes(value.to_le_bytes()))
-    }
-
-    /// Its atomics (the cells' copies, `cells::CellRef`).
-    #[cfg_attr(
-        not(test),
-        allow(
-            dead_code,
-            reason = "only the old cell machinery reads it (`memory::cells`)"
-        )
-    )]
-    pub fn atomics(&self) -> &[AtomicU8] {
-        &self.0
-    }
-}
-
-/// `value`'s bytes as atomics (a `const` initialiser of `Bytes` and `Loose`), in one move: a
+/// `value`'s bytes as atomics (a `const` initialiser of `Bytes`), in one move: a
 /// loop over a table of the game's data is too slow for the compiler's evaluator.
 const fn atomic_bytes<const N: usize>(value: [u8; N]) -> [AtomicU8; N] {
     use std::mem::ManuallyDrop;
@@ -638,42 +584,6 @@ impl Cell32 for PlainFloat {
     }
 }
 
-/// A dword cell read and written as a number, whether shared (`Dword`) or the game thread's
-/// (`Cell<u32>`): what the menus' and the screens' tables name when their cells come from
-/// both kinds of store.
-pub trait DwordLike {
-    fn get(&self) -> u32;
-    fn set(&self, value: u32);
-}
-
-/// A flag as a settings file's number: nonzero is set.
-impl DwordLike for Flag {
-    fn get(&self) -> u32 {
-        u32::from(self.is_set())
-    }
-    fn set(&self, value: u32) {
-        Flag::set(self, value != 0);
-    }
-}
-
-impl DwordLike for Dword {
-    fn get(&self) -> u32 {
-        Dword::get(self)
-    }
-    fn set(&self, value: u32) {
-        Dword::set(self, value);
-    }
-}
-
-impl DwordLike for Cell<u32> {
-    fn get(&self) -> u32 {
-        Cell::get(self)
-    }
-    fn set(&self, value: u32) {
-        Cell::set(self, value);
-    }
-}
-
 /// A word as its bits: a cell, or a plain `u32`, `i32` or `f32` of a record.
 pub trait Bits {
     fn word_bits(&self) -> u32;
@@ -700,23 +610,6 @@ impl Bits for i32 {
 impl Bits for f32 {
     fn word_bits(&self) -> u32 {
         self.to_bits()
-    }
-}
-
-/// A row of words: cells by reference, or the plain words of a record.
-pub trait DwordRow<const N: usize> {
-    fn row(&self) -> [u32; N];
-}
-
-impl<C: DwordLike, const N: usize> DwordRow<N> for [C; N] {
-    fn row(&self) -> [u32; N] {
-        std::array::from_fn(|k| self[k].get())
-    }
-}
-
-impl<const N: usize> DwordRow<N> for [u32; N] {
-    fn row(&self) -> [u32; N] {
-        *self
     }
 }
 
@@ -1096,8 +989,8 @@ impl Screen {
 /// the rest of the main loop's state is `WindowLoopState`, the game's thread alone.
 #[derive(rc2k_derive::Cells)]
 pub struct WindowShared {
-    pub window_active: Dword,
-    pub window_focused: Dword,
+    pub window_active: Flag,
+    pub window_focused: Flag,
     pub quitting: Flag,
 }
 
@@ -1110,8 +1003,8 @@ impl Default for WindowShared {
 impl WindowShared {
     pub const fn new() -> Self {
         WindowShared {
-            window_active: Dword::new(0),
-            window_focused: Dword::new(0),
+            window_active: Flag::new(false),
+            window_focused: Flag::new(false),
             quitting: Flag::new(false),
         }
     }
@@ -1154,8 +1047,8 @@ impl WindowLoopState {
 /// `Machine`, the game's thread alone.
 #[derive(rc2k_derive::Cells)]
 pub struct HostShared {
-    pub has_fpu: Dword,
-    pub window: Dword,
+    pub has_fpu: AtomicU32,
+    pub window: AtomicU32,
 }
 
 impl Default for HostShared {
@@ -1167,8 +1060,8 @@ impl Default for HostShared {
 impl HostShared {
     pub const fn new() -> Self {
         HostShared {
-            has_fpu: Dword::new(0),
-            window: Dword::new(0),
+            has_fpu: AtomicU32::new(0),
+            window: AtomicU32::new(0),
         }
     }
 }
@@ -1235,7 +1128,7 @@ impl Machine {
 /// its waits and the lists' clocks. One atomic cell; the menus' clocks are `Clocks`.
 #[derive(rc2k_derive::Cells)]
 pub struct KeyClock {
-    pub ticks: Dword,
+    pub ticks: AtomicU32,
 }
 
 impl Default for KeyClock {
@@ -1247,7 +1140,7 @@ impl Default for KeyClock {
 impl KeyClock {
     pub const fn new() -> Self {
         KeyClock {
-            ticks: Dword::new(0),
+            ticks: AtomicU32::new(0),
         }
     }
 }

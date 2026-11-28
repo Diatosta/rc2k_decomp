@@ -13,13 +13,14 @@ use crate::audio::own::{AudioOwn, AudioThread};
 use crate::audio::voices::GamePool;
 use crate::errors::Refused;
 use rc2k_core::audio::voices::Lists;
+use std::sync::atomic::Ordering::Relaxed;
 
 /// The lists as the mixer's turn reads them (no channel count).
 fn lists(state: &AudioOwn) -> Lists {
     Lists {
         playing: state.vars().playing_voices,
         stopping: state.vars().stopping_voices,
-        channels_used: state.facts.channels_used.get(),
+        channels_used: state.facts.channels_used.load(Relaxed),
         channel_count: 0,
     }
 }
@@ -27,7 +28,7 @@ fn lists(state: &AudioOwn) -> Lists {
 fn store(state: &AudioOwn, l: &Lists) {
     state.vars_mut().playing_voices = l.playing;
     state.vars_mut().stopping_voices = l.stopping;
-    state.facts.channels_used.set(l.channels_used);
+    state.facts.channels_used.store(l.channels_used, Relaxed);
 }
 
 /// The voices' turn of the mixer, the mix (`audio::mix`) between the two halves.

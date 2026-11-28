@@ -5,6 +5,7 @@ use crate::errors::Refused;
 use crate::physics::car_store::Car;
 use crate::race::owner::Race;
 use rc2k_core::input::scan_codes;
+use std::sync::atomic::Ordering::Relaxed;
 
 /// Carry when every player is out (`stop_state` not 0): the chosen car's with `session` 1, else
 /// each of the `players` players'. Refused, before anything: a chosen car past 7 or more than 8
@@ -214,8 +215,8 @@ pub fn race_keys(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
                 sound.menu.options.write().race_music_volume = volume;
                 crate::sound::set_music_volume::set_music_volume(volume, o);
             } else {
-                let volume = volume_step(state.settings.master_volume.get(), step);
-                state.settings.master_volume.set(volume);
+                let volume = volume_step(state.settings.master_volume.load(Relaxed), step);
+                state.settings.master_volume.store(volume, Relaxed);
                 // The sound command 8 with the volume.
                 crate::sound::send_command_8::send_command_8(audio, volume);
             }

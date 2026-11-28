@@ -18,6 +18,7 @@ use rc2k_core::install::flow::{Answer, Page};
 use rc2k_core::install::highlight::{self, Direction};
 use rc2k_core::install::items::{self, Arrow};
 use rc2k_core::install::model::{self, Kind, List, PageDef, PathProblem};
+use std::sync::atomic::Ordering::Relaxed;
 
 const NO_CHOICE: BadInput = BadInput("a page whose every item cannot be chosen");
 
@@ -112,8 +113,8 @@ pub fn run_page(
     }
     // The answer a key leaves the page with; the page is shown until there is one.
     let mut left = None;
-    list_state.write().move_clock = system.session.key_clock.ticks.get();
-    list_state.write().key_clock = system.session.key_clock.ticks.get();
+    list_state.write().move_clock = system.session.key_clock.ticks.load(Relaxed);
+    list_state.write().key_clock = system.session.key_clock.ticks.load(Relaxed);
     let mut highlight =
         i::page_actions::start(install, page, &mut def, install.highlights.get(page))?;
     // A tap on the page is for its items (`shell::touch_menu`).
@@ -137,7 +138,7 @@ pub fn run_page(
             {
                 show_frame_now(o);
             }
-            list_state.write().frame_clock = system.session.key_clock.ticks.get();
+            list_state.write().frame_clock = system.session.key_clock.ticks.load(Relaxed);
             let key = crate::menu::list_take_key::list_take_key(list_state, o.input);
             if system.session.flags.quitting.is_set() {
                 break 'page;

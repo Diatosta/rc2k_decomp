@@ -4,10 +4,12 @@
 use crate::audio::buffer_play::LogFailure;
 use crate::audio::own::AudioOwn;
 use crate::errors::Refused;
+use std::sync::atomic::Ordering::Relaxed;
 
 /// The setting's KB (0: one) taken on its list.
 pub(super) fn take_sample_buffer(state: &AudioOwn) {
-    let size = rc2k_core::audio::levels::sample_buffer_size(state.settings.sample_buffer_kb.get());
+    let size =
+        rc2k_core::audio::levels::sample_buffer_size(state.settings.sample_buffer_kb.load(Relaxed));
     state.vars_mut().sample_buffer_size = size;
     // Rust's memory (`audio::sample_data`), counted as the game's block was.
     state

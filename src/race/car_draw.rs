@@ -82,7 +82,7 @@ fn number_name_byte(work: &RaceWork, offset: u32) -> Result<u8, BadInput> {
 pub fn car_number_textures(
     reads: crate::scene::workers::DrawReads<'_>,
     car: usize,
-    marks: &crate::scene::car_marks::CarMarks,
+    marks: &mut crate::scene::car_marks::CarMarks,
 ) -> Result<(), BadInput> {
     let cars = reads.frame_cars;
     let (part, numbers) = (reads.car_parts.car(car), reads.numbers);
@@ -95,25 +95,23 @@ pub fn car_number_textures(
     {
         let limit = crate::race::frame_store::DECAL_LIMIT.get();
         let side = lamp_side(block.drive_speed_a, limit);
-        marks.mark(1).set(side);
-        marks.mark(4).set(side);
+        marks.set(1, side);
+        marks.set(4, side);
         let side = lamp_side(block.drive_speed_b, limit);
-        marks.mark(2).set(side);
-        marks.mark(3).set(side);
+        marks.set(2, side);
+        marks.set(3, side);
         let name = cars.car(car)?.car_kind.wrapping_mul(0x30);
         let n = crate::math::x87::to_int(part.shown_engine_speed);
         let (place, _) = letter_place(n);
         let letter =
             letter_number(number_name_byte(&work.borrow(), name.wrapping_add(place))?) as u32;
-        marks.mark(5).set(letter);
+        marks.set(5, letter);
         let d = number_digits(cars.car(car)?.start_slot_value);
-        marks.mark(6).set(d.tens);
-        marks.mark(7).set(d.units);
-        marks.mark(9).set(d.alone);
+        marks.set(6, d.tens);
+        marks.set(7, d.units);
+        marks.set(9, d.alone);
         let (tens, _) = stage_plate(vars.stage_number());
-        marks
-            .mark(8)
-            .set(work.borrow().number_tens_textures[tens as usize]);
+        marks.set(8, work.borrow().number_tens_textures[tens as usize]);
         if decals_shown(block.electrics_damage, numbers.hundred.get()) {
             for k in 0..0x11u32 {
                 let byte = u32::from(part.part_switches[k as usize]);
@@ -121,7 +119,7 @@ pub fn car_number_textures(
                 if to >= crate::scene::car_marks::MARKS {
                     return Err(BadInput("a decal place past the car's marks"));
                 }
-                marks.mark(to).set(byte);
+                marks.set(to, byte);
             }
         }
     }
@@ -238,8 +236,8 @@ pub fn draw_car(ctx: &crate::race::view_scratch::DrawCtx<'_>, car: usize) -> Res
         return Err(BadInput("the drawn car without its block").into());
     }
     // The car's marks, its own while it is drawn.
-    let marks = crate::scene::car_marks::CarMarks::new();
-    car_number_textures(ctx.reads, car, &marks)?;
+    let mut marks = crate::scene::car_marks::CarMarks::new();
+    car_number_textures(ctx.reads, car, &mut marks)?;
     let ctx = &crate::race::view_scratch::DrawCtx {
         marks: &marks,
         ..*ctx

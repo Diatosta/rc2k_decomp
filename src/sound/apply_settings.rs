@@ -7,6 +7,7 @@
 
 use crate::owners::Owners;
 use rc2k_core::audio::commands::SoundList;
+use std::sync::atomic::Ordering::Relaxed;
 
 pub use rc2k_core::sound::set_up::Step;
 
@@ -30,7 +31,7 @@ pub fn apply_settings(o: Owners<'static>) -> Result<(), crate::errors::Refused> 
     let steps = menus(
         o.audio.state.settings.menu_sound_mode.get(),
         SoundList::Menu,
-        o.audio.levels.general_volume.get(),
+        o.audio.levels.general_volume.load(Relaxed),
     );
     for s in steps {
         run_step(s, o)?;

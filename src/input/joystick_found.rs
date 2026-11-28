@@ -39,7 +39,7 @@ fn look_over(
         pad.axis_count(),
         pad.button_count(),
         pad.has_force_feedback(),
-        input.devices.no_force_feedback.is_set(),
+        input.devices.joystick.get().no_force_feedback,
     );
     Ok(Some(Controller {
         axes: f.axes,

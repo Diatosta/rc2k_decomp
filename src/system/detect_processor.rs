@@ -6,6 +6,7 @@
 use crate::memory::session::Machine;
 use rc2k_core::system::processor::{Var, detect};
 use std::cell::Cell;
+use std::sync::atomic::Ordering::Relaxed;
 
 /// Whether toggling `bit` in the flags changes them: yes on every processor these builds can
 /// run on, which all have SSE2.
@@ -96,7 +97,7 @@ pub fn detect_processor(p: &dyn Processor, system: &crate::system::owner::System
             system.work().files.buffer.set(1, (value >> 8) as u8);
         } else {
             if v == Var::HasFpu {
-                system.session.host.has_fpu.set(value);
+                system.session.host.has_fpu.store(value, Relaxed);
             } else {
                 cell(system.machine(), v).set(value);
             }
@@ -107,7 +108,7 @@ pub fn detect_processor(p: &dyn Processor, system: &crate::system::owner::System
             system.work().files.buffer.get_u32(0)
         } else {
             if v == Var::HasFpu {
-                system.session.host.has_fpu.get()
+                system.session.host.has_fpu.load(Relaxed)
             } else {
                 cell(system.machine(), v).get()
             }

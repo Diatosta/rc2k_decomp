@@ -151,7 +151,7 @@ pub fn race_loop(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
         let scene_clock = race.shared.run().scene_clock;
         race.shared.run_mut().race_clock_base = scene_clock;
         let paused = loop {
-            let away = system.session.flags.window_active.get() == 0;
+            let away = !system.session.flags.window_active.is_set();
             if away && net_goes_on_paused(o) {
                 // Not active, but the race goes on for the others: step it without the keys
                 // (the frame is not drawn while the window is not active).

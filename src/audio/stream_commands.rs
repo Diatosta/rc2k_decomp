@@ -15,6 +15,7 @@ use crate::audio::stream::*;
 use crate::errors::Refused;
 use rc2k_core::audio::commands::StreamAction;
 use rc2k_core::audio::streams::{Started, TuneFile};
+use std::sync::atomic::Ordering::Relaxed;
 
 fn playing(player: &StreamSlot) -> bool {
     player.get().playing
@@ -144,7 +145,7 @@ pub fn music_command(
     let mut m = rc2k_core::audio::streams::Music {
         next_tune: state.vars().next_tune,
         no_music: state.settings.no_music.is_set(),
-        turn: state.settings.tune_turn.get(),
+        turn: state.settings.tune_turn.load(Relaxed),
     };
     let mut p = GamePlayer {
         state,
@@ -153,6 +154,6 @@ pub fn music_command(
     };
     let done = rc2k_core::audio::streams::music_command(&mut p, &mut m, tune, next, volume, action);
     state.vars_mut().next_tune = m.next_tune;
-    state.settings.tune_turn.set(m.turn);
+    state.settings.tune_turn.store(m.turn, Relaxed);
     done
 }

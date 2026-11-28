@@ -18,6 +18,7 @@ use crate::audio::own::AudioThread;
 use crate::audio::voices::{GamePool, voice_of};
 use crate::errors::Refused;
 use rc2k_core::audio::modes::{MIXER, OWN_BUFFERS};
+use std::sync::atomic::Ordering::Relaxed;
 
 pub(super) fn update_voices(audio: &AudioThread) -> Result<(), Refused> {
     use rc2k_core::audio::voices::{Lists, Step, update_buffers};
@@ -31,13 +32,17 @@ pub(super) fn update_voices(audio: &AudioThread) -> Result<(), Refused> {
     let mut l = Lists {
         playing: audio.state.vars().playing_voices,
         stopping: audio.state.vars().stopping_voices,
-        channels_used: audio.state.facts.channels_used.get(),
+        channels_used: audio.state.facts.channels_used.load(Relaxed),
         channel_count: 0,
     };
     let store = |l: &Lists| {
         audio.state.vars_mut().playing_voices = l.playing;
         audio.state.vars_mut().stopping_voices = l.stopping;
-        audio.state.facts.channels_used.set(l.channels_used);
+        audio
+            .state
+            .facts
+            .channels_used
+            .store(l.channels_used, Relaxed);
     };
     let mut pool = GamePool::new(audio);
     // No step reads what the update changes.

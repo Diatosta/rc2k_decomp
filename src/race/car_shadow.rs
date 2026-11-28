@@ -312,7 +312,7 @@ fn inside_edge(
 ) -> Result<bool, BadInput> {
     let (x, z) = point_xz(course, points, n)?;
     use crate::math::x87_float::{X, compare, int};
-    let word = |d: &dyn crate::memory::session::DwordLike| int(d.get() as i32);
+    let word = |d: &Cell<u32>| int(d.get() as i32);
     let c = &work.edge;
     let first = (int(x as i32) - word(&c[0])) * (word(&c[3]) - word(&c[1]));
     let second = (int(z as i32) - word(&c[1])) * (word(&c[2]) - word(&c[0]));
@@ -355,10 +355,8 @@ fn crossing_block(
     };
     poly.clip.borrow_mut().work[2] = whole(0)? as u32;
     poly.clip.borrow_mut().work[4] = whole(2)? as u32;
-    let float = |a: &dyn crate::memory::session::DwordLike,
-                 b: &dyn crate::memory::session::DwordLike| {
-        stf(ld(a.get()) + (ld(b.get()) - ld(a.get())) * share)
-    };
+    let float =
+        |a: &Cell<u32>, b: &Cell<u32>| stf(ld(a.get()) + (ld(b.get()) - ld(a.get())) * share);
     poly.clip.borrow_mut().work[10] = float(&ea.u2, &eb.u2).to_bits();
     poly.clip.borrow_mut().work[11] = float(&ea.v2, &eb.v2).to_bits();
     let byte = |a: &Cell<u8>, b: &Cell<u8>| {
@@ -384,7 +382,7 @@ fn edge_crossing(
     let (pa, pb) = (ea.point.get(), eb.point.get());
     let c = &work.edge;
     let w = &work.crossing;
-    let rd = |d: &dyn crate::memory::session::DwordLike| d.get();
+    let rd = |d: &Cell<u32>| d.get();
     let points = &ctx.part.points;
     let ((bx, bz), (ax, az)) = (
         point_xz(ctx.reads.course(), points, pb)?,

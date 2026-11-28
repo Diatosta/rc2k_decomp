@@ -23,7 +23,7 @@ pub fn device_command(
     {
         let steps = command_steps(
             command,
-            input.devices.two_devices_one_player.is_set(),
+            input.devices.joystick.get().two_devices_one_player,
             sound.players() == 1,
             input.devices.race_player_count(),
         )?;
@@ -48,12 +48,10 @@ pub fn device_command(
                     #[cfg(phone)]
                     if n == 0 {
                         let controls = &race.shared.state.controls[0];
-                        controls
-                            .controller
-                            .set(crate::platform::touch::player_one_controller(
-                                &crate::input::device_ids::listed(input),
-                                controls.controller.get(),
-                            ));
+                        controls.set_controller(crate::platform::touch::player_one_controller(
+                            &crate::input::device_ids::listed(input),
+                            controls.controller(),
+                        ));
                     }
                     crate::input::set_up_device::set_up_device(
                         input,
@@ -64,18 +62,17 @@ pub fn device_command(
                 }
                 Reading(n, on) => input.devices.slot(n)?.record().reading = on,
                 SecondApart => {
-                    if race.shared.state.controls[0].controller.get()
-                        == race.shared.state.controls[1].controller.get()
+                    if race.shared.state.controls[0].controller()
+                        == race.shared.state.controls[1].controller()
                     {
-                        race.shared.state.controls[1].controller.set(0);
+                        race.shared.state.controls[1].set_controller(0);
                     }
                 }
                 ApartFrom(n) => {
                     let state = &race.shared.state;
-                    let controller = state.controls[n].controller.get();
-                    if (0..n).any(|earlier| state.controls[earlier].controller.get() == controller)
-                    {
-                        state.controls[n].controller.set(0);
+                    let controller = state.controls[n].controller();
+                    if (0..n).any(|earlier| state.controls[earlier].controller() == controller) {
+                        state.controls[n].set_controller(0);
                     }
                 }
                 BeginEffects => crate::input::begin_effects::begin_effects(

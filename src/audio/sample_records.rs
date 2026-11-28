@@ -11,9 +11,9 @@
 //! written by none.
 
 use crate::audio::sample_table::first_records;
-use crate::audio::store::Locked;
-use crate::memory::session::Dword;
+use crate::memory::shared_record::SharedRecord;
 use rc2k_core::audio::voices::{SAMPLES, SampleRecord, VolumeLevel};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 const SAMPLE_COUNT: usize = SAMPLES as usize;
 
@@ -25,9 +25,9 @@ const SAMPLE_COUNT: usize = SAMPLES as usize;
 /// (`SAMPLE_CONSTANTS`, read by both threads), so `record` gives a whole `SampleRecord` made of
 /// both.
 pub struct SampleRecords {
-    data_keys: [Dword; SAMPLE_COUNT],
-    first_voices: [Dword; SAMPLE_COUNT],
-    first_voice_facts: [Locked<Option<FirstVoiceFacts>>; SAMPLE_COUNT],
+    data_keys: [AtomicU32; SAMPLE_COUNT],
+    first_voices: [AtomicU32; SAMPLE_COUNT],
+    first_voice_facts: [SharedRecord<Option<FirstVoiceFacts>>; SAMPLE_COUNT],
 }
 
 /// The sample records' fields that never change (`data_key` and `first_voice` are 0 here: they are
@@ -84,9 +84,9 @@ pub(super) fn volume_level(audio: &crate::audio::own::AudioThread, level: Volume
     let levels = &audio.levels;
     match level {
         VolumeLevel::Unit => UNIT_VOLUME_FACTOR,
-        VolumeLevel::RaceEffects => levels.race_effects_volume.get(),
-        VolumeLevel::CodriverVoice => levels.codriver_voice_volume.get(),
-        VolumeLevel::Engine => levels.engine_volume.get(),
+        VolumeLevel::RaceEffects => levels.race_effects_volume.load(Relaxed),
+        VolumeLevel::CodriverVoice => levels.codriver_voice_volume.load(Relaxed),
+        VolumeLevel::Engine => levels.engine_volume.load(Relaxed),
     }
 }
 
@@ -102,16 +102,16 @@ pub struct FirstVoiceFacts {
 impl SampleRecords {
     pub const fn new() -> Self {
         let first = first_records();
-        let mut data_keys = [const { Dword::new(0) }; SAMPLE_COUNT];
+        let mut data_keys = [const { AtomicU32::new(0) }; SAMPLE_COUNT];
         let mut n = 0;
         while n < SAMPLE_COUNT {
-            data_keys[n] = Dword::new(first[n].data_key);
+            data_keys[n] = AtomicU32::new(first[n].data_key);
             n += 1;
         }
         SampleRecords {
             data_keys,
-            first_voices: [const { Dword::new(0) }; SAMPLE_COUNT],
-            first_voice_facts: [const { Locked::new(None) }; SAMPLE_COUNT],
+            first_voices: [const { AtomicU32::new(0) }; SAMPLE_COUNT],
+            first_voice_facts: [const { SharedRecord::new(None) }; SAMPLE_COUNT],
         }
     }
 
@@ -119,14 +119,14 @@ impl SampleRecords {
     pub fn record(&self, number: u32) -> Option<SampleRecord> {
         let n = number as usize;
         let mut record = *SAMPLE_CONSTANTS.get(n)?;
-        record.data_key = self.data_keys[n].get();
-        record.first_voice = self.first_voices[n].get();
+        record.data_key = self.data_keys[n].load(Relaxed);
+        record.first_voice = self.first_voices[n].load(Relaxed);
         Some(record)
     }
 
     /// Sound `number`'s file name key set (a race's voices, by the game's thread).
     pub fn set_data_key(&self, number: usize, key: u32) {
-        self.data_keys[number].set(key);
+        self.data_keys[number].store(key, Relaxed);
     }
 
     /// Sound `number`'s first voice's facts, all taken together; none until `load_sounds` has the
@@ -143,6 +143,6 @@ impl SampleRecords {
 
     /// Sound `number`'s first voice set (by the audio thread's loads and `free_voices`).
     pub fn set_first_voice(&self, number: usize, voice: u32) {
-        self.first_voices[number].set(voice);
+        self.first_voices[number].store(voice, Relaxed);
     }
 }

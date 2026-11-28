@@ -3,7 +3,7 @@
 //! undefined behaviour in Rust (found by ThreadSanitizer: the key table, the sound options). These
 //! copy through relaxed atomics byte by byte (wider moves over the same bytes mixed sizes), so a
 //! dword copied here may be seen half written by another thread; the cells that need a dword whole
-//! are `Dword`s, read at their own width.
+//! are atomic words (`AtomicU32`), read at their own width.
 
 #![allow(unsafe_code)]
 

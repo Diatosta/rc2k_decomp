@@ -15,6 +15,7 @@ use crate::race::viewer_screen_store::NetTexts;
 use rc2k_core::net::screens::LIST_REFRESH_MS;
 use rc2k_core::net::screens::{self, ListKey};
 use rc2k_core::system::time::Millis;
+use std::sync::atomic::Ordering::Relaxed;
 
 /// The sessions listed again (not posted), the highlight kept on the same one; false for
 /// a failed listing.
@@ -74,7 +75,7 @@ pub(super) fn choose_session(
 ) -> Result<Option<u32>, Refused> {
     let (net, system) = (o.net, o.system);
     let list_state = &o.menus.list;
-    let now = system.session.key_clock.ticks.get();
+    let now = system.session.key_clock.ticks.load(Relaxed);
     list_state.write().move_clock = now;
     list_state.write().key_clock = now;
     list_state.write().choice = Some(0);
@@ -93,7 +94,7 @@ pub(super) fn choose_session(
                 return Ok(None);
             }
         }
-        list_state.write().frame_clock = system.session.key_clock.ticks.get();
+        list_state.write().frame_clock = system.session.key_clock.ticks.load(Relaxed);
         let key = list_key(list_state, o.input)?;
         let any = net.link.sessions().get() != 0;
         if any && pick == Pick::First {

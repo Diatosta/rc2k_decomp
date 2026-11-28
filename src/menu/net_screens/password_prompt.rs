@@ -11,6 +11,7 @@ use crate::net::lobby::run_frame;
 use crate::net::store::EditedText;
 use crate::text::draw_text::GameCanvas;
 use rc2k_core::net::{editing, screens};
+use std::sync::atomic::Ordering::Relaxed;
 
 /// The item number the entry is kept under (any but "not editing").
 const ENTRY: u32 = 0;
@@ -75,12 +76,12 @@ pub fn ask(o: crate::owners::Owners<'static>, wrong: bool) -> Result<Option<Vec<
         editing::WIDTH,
         PALETTE,
     )?;
-    let now = system.session.key_clock.ticks.get();
+    let now = system.session.key_clock.ticks.load(Relaxed);
     list_state.write().move_clock = now;
     list_state.write().key_clock = now;
     let answer = loop {
         run_frame(o, || frame(o, question))?;
-        list_state.write().frame_clock = system.session.key_clock.ticks.get();
+        list_state.write().frame_clock = system.session.key_clock.ticks.load(Relaxed);
         let key = list_key(list_state, o.input)?;
         let went_back = editing::EditKey::of(key) == editing::EditKey::Escape
             || system.session.flags.quitting.is_set();

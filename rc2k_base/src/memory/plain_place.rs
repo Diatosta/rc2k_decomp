@@ -3,7 +3,7 @@
 
 /// One word of a plain record, to write.
 pub enum WordMut<'a> {
-    Dword(&'a mut u32),
+    U32(&'a mut u32),
     Int(&'a mut i32),
     Float(&'a mut f32),
     /// A flag held as a word: 1 or 0 as bits, any other word set as true.
@@ -14,7 +14,7 @@ impl WordMut<'_> {
     /// The word's bits.
     pub fn bits(&self) -> u32 {
         match self {
-            Self::Dword(v) => **v,
+            Self::U32(v) => **v,
             Self::Int(v) => **v as u32,
             Self::Float(v) => v.to_bits(),
             Self::Flag(v) => u32::from(**v),
@@ -24,7 +24,7 @@ impl WordMut<'_> {
     /// The word put in, as bits.
     pub fn set_bits(&mut self, bits: u32) {
         match self {
-            Self::Dword(v) => **v = bits,
+            Self::U32(v) => **v = bits,
             Self::Int(v) => **v = bits as i32,
             Self::Float(v) => **v = f32::from_bits(bits),
             Self::Flag(v) => **v = bits != 0,
@@ -34,7 +34,7 @@ impl WordMut<'_> {
 
 impl<'a> From<&'a mut u32> for WordMut<'a> {
     fn from(v: &'a mut u32) -> Self {
-        Self::Dword(v)
+        Self::U32(v)
     }
 }
 

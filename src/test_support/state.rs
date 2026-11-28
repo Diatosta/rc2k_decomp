@@ -138,15 +138,16 @@ mod tests {
 
     #[test]
     fn a_record_snapshot_puts_a_record_back() {
-        use crate::memory::session::{Byte, Dword};
+        use crate::memory::session::Byte;
+        use std::cell::Cell;
         #[derive(rc2k_derive::Cells)]
         struct Free {
             a: Byte,
-            b: [Dword; 2],
+            b: [Cell<u32>; 2],
         }
         let record = Free {
             a: Byte::new(1),
-            b: [Dword::new(2), Dword::new(3)],
+            b: [Cell::new(2), Cell::new(3)],
         };
         let snap = Snapshot::of_record(&record);
         record.a.set(9);

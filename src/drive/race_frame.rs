@@ -23,7 +23,7 @@ pub(super) fn race_frame_over(
         // ends the program meanwhile; the standalone, which has none, ends it here.
         crate::standalone::leave_on_close(o);
     }
-    if system.session.flags.window_active.get() != 0 && system.window_loop().lost.get() != 1 {
+    if system.session.flags.window_active.is_set() && system.window_loop().lost.get() != 1 {
         use crate::debug::timing::{Stage, start, stop};
         let begun = start();
         // `scene::begin_scene` never loses the frame here.

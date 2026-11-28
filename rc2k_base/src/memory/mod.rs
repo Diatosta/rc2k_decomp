@@ -2,6 +2,8 @@
 //! typed cells the game's data lives in (`cells`, `session`, `place`, `part_cell`,
 //! `shared_memory`).
 
+use std::sync::atomic::Ordering::Relaxed;
+
 pub mod cells;
 pub mod draw_order;
 pub mod drawn_table;
@@ -18,6 +20,7 @@ pub mod plain_record;
 pub mod plain_run;
 pub mod session;
 pub mod shared_memory;
+pub mod shared_record;
 pub mod shared_table;
 pub mod take_from_list;
 pub mod word_states;
@@ -162,12 +165,12 @@ pub const HEADER_LEN: u32 = rc2k_core::memory::HEADER_LEN;
 pub mod state {
 
     /// The most bytes held at once.
-    pub static MOST_HELD: crate::memory::session::Dword = crate::memory::session::Dword::new(0);
+    pub static MOST_HELD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     /// The bytes held now.
-    pub static HELD: crate::memory::session::Dword = crate::memory::session::Dword::new(0);
+    pub static HELD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     /// All bytes ever asked for ("MEM: memory turnover= .. maximum load= .."
     /// in the game's log).
-    pub static TURNOVER: crate::memory::session::Dword = crate::memory::session::Dword::new(0);
+    pub static TURNOVER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 }
 
 /// `bytes` of Rust's memory counted on `list` as `allocate` counts a block it takes (the
@@ -184,9 +187,9 @@ pub fn count_owned(list: &PlainList, bytes: u32) {
 #[cfg(any(test, feature = "test-support"))]
 pub fn figures() -> rc2k_core::memory::Figures {
     rc2k_core::memory::Figures {
-        most_held: state::MOST_HELD.get(),
-        held: state::HELD.get(),
-        turnover: state::TURNOVER.get(),
+        most_held: state::MOST_HELD.load(Relaxed),
+        held: state::HELD.load(Relaxed),
+        turnover: state::TURNOVER.load(Relaxed),
     }
 }
 
@@ -196,9 +199,9 @@ pub fn with_figures(f: impl FnOnce(&mut rc2k_core::memory::Figures)) {
     use state::{HELD, MOST_HELD, TURNOVER};
 
     let before = rc2k_core::memory::Figures {
-        most_held: MOST_HELD.get(),
-        held: HELD.get(),
-        turnover: TURNOVER.get(),
+        most_held: MOST_HELD.load(Relaxed),
+        held: HELD.load(Relaxed),
+        turnover: TURNOVER.load(Relaxed),
     };
     let mut after = before;
     f(&mut after);
@@ -208,7 +211,7 @@ pub fn with_figures(f: impl FnOnce(&mut rc2k_core::memory::Figures)) {
         (&MOST_HELD, before.most_held, after.most_held),
     ] {
         if old != new {
-            at.set(new);
+            at.store(new, Relaxed);
         }
     }
 }

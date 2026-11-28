@@ -23,7 +23,7 @@ pub fn input_tick(
         crate::input::read_device::read_device(input, device, slot)?;
         crate::input::device_effects::device_effects(&input.devices, slot)?;
     }
-    if input.devices.two_devices_one_player.is_set() {
+    if input.devices.joystick.get().two_devices_one_player {
         let (first, second) = (&slots[0].link, &slots[1].link);
         let mut merged = first.readings();
         rc2k_core::input::devices::merge_readings(&mut merged, &second.readings());

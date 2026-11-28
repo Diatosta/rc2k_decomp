@@ -13,6 +13,7 @@
 use crate::errors::Refused;
 use crate::input::owner::Input;
 use crate::system::owner::System;
+use std::sync::atomic::Ordering::Relaxed;
 
 const START_TEXT: &std::ffi::CStr = c"INPUTTDB:START";
 const QUIT_TEXT: &std::ffi::CStr = c"INPUTTDB:QUIT";
@@ -33,7 +34,7 @@ const UNFOCUSED_LOOK_MS: u32 = 10;
 fn wait_while_unfocused(system: &System) {
     let flags = &system.session.flags;
     for _ in 0..UNFOCUSED_WAIT_MS / UNFOCUSED_LOOK_MS {
-        if flags.window_focused.get() == 1 || flags.quitting.is_set() {
+        if flags.window_focused.is_set() || flags.quitting.is_set() {
             return;
         }
         crate::clock::sleep::sleep(UNFOCUSED_LOOK_MS);
@@ -85,11 +86,8 @@ pub fn input_thread(
             // A clock that jumped (stepped back, or the machine slept) is one tick, not millions.
             (last, gone) = rc2k_core::input::tick_gap::without_jump(last, gone, TICK_MS);
             loop {
-                system
-                    .session
-                    .key_clock
-                    .ticks
-                    .set(system.session.key_clock.ticks.get().wrapping_add(1));
+                // (This thread is the only one that counts: a wrapping step.)
+                system.session.key_clock.ticks.fetch_add(1, Relaxed);
                 gone -= TICK_MS;
                 last = last.wrapping_add(TICK_MS);
                 if gone < TICK_MS {

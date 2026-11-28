@@ -6,20 +6,20 @@
 /// `LEVEL` is set from `var\ral.cfg` (`logfile=`); the race's steps change `INDENT` and
 /// `ENABLED` directly.
 pub mod state {
-    use crate::memory::session::Dword;
-    use std::sync::atomic::AtomicBool;
+    use std::sync::atomic::{AtomicBool, AtomicU32};
     /// Whether logging is on.
     pub static ENABLED: AtomicBool = AtomicBool::new(true);
     /// The highest level logged; 0 logs nothing.
-    pub static LEVEL: Dword = Dword::new(1);
+    pub static LEVEL: AtomicU32 = AtomicU32::new(1);
     /// Spaces before a line.
-    pub static INDENT: Dword = Dword::new(0);
+    pub static INDENT: AtomicU32 = AtomicU32::new(0);
     /// Whether the next text starts a line.
     pub static LINE_START: AtomicBool = AtomicBool::new(false);
 }
 
 pub fn level() -> u32 {
-    state::LEVEL.get()
+    use std::sync::atomic::Ordering::Relaxed;
+    state::LEVEL.load(Relaxed)
 }
 
 pub fn set_enabled(on: bool) {
@@ -72,8 +72,8 @@ fn load_state() -> rc2k_core::files::log::LogState {
     use std::sync::atomic::Ordering::Relaxed;
     rc2k_core::files::log::LogState {
         enabled: state::ENABLED.load(Relaxed),
-        level: state::LEVEL.get(),
-        indent: (state::INDENT.get() as i32),
+        level: state::LEVEL.load(Relaxed),
+        indent: (state::INDENT.load(Relaxed) as i32),
         line_start: state::LINE_START.load(Relaxed),
     }
 }

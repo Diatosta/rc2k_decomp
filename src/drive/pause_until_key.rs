@@ -49,7 +49,7 @@ pub fn pause_until_key(race: &Race, o: crate::owners::Owners<'static>) -> Result
         }
         take_key(input);
         race_frame(race, o)?;
-        if system.session.flags.window_active.get() == 0 {
+        if !system.session.flags.window_active.is_set() {
             hold = true;
             continue;
         }

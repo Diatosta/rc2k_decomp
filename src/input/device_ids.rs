@@ -136,7 +136,7 @@ pub fn source_changed(
         return;
     }
     let controls = &race.shared.state.controls[0];
-    let now = controls.controller.get();
+    let now = controls.controller();
     let wanted = crate::platform::touch::player_one_controller(&listed(input), now);
     if wanted == now {
         return;
@@ -144,7 +144,7 @@ pub fn source_changed(
     crate::program_log::log(&format!(
         "input: the race's player 1 switches from controller {now} to {wanted}"
     ));
-    controls.controller.set(wanted);
+    controls.set_controller(wanted);
     // Only when no other command waits for the input thread.
     input
         .devices

@@ -145,7 +145,7 @@ pub fn place_object_points(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Resu
                 &ctx.view.polygon.window,
                 ctx.reads.course_work.get().flat_depth,
                 flat,
-                &crate::memory::session::Dword::new(0),
+                &std::cell::Cell::new(0u32),
             );
         }
         point_records::set(ctx.part, record, r)?;

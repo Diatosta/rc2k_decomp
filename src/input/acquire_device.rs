@@ -39,15 +39,8 @@ fn log_int(v: u32, newline: bool) {
 
 /// The settings from the configuration, and the log's line.
 fn settings(devices: &Devices, record: &mut D) -> Result<(), BadInput> {
-    use rc2k_core::input::acquire::{Config, Settings, settings};
-    let config = Config {
-        kind: devices.joy_mode.get(),
-        axis_code: devices.joy_code.get(),
-        dead_zone: devices.joy_dead_zone.get(),
-        end_zone: devices.joy_end_zone.get(),
-        axis_pick: devices.alt_axes_code.get(),
-        strength: devices.ff_gain.get(),
-    };
+    use rc2k_core::input::acquire::{Settings, settings};
+    let config = devices.joystick.get().config;
     let late = Deferred::default();
     let s = settings(
         Settings {

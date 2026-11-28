@@ -1,6 +1,6 @@
 //! The input module's variables, records of named fields (the keyboard file's layouts are
 //! `input::layouts`):
-//! - `Devices` (`DEVICES`): the settings' switches (`nojoysticks` ...), the key tables
+//! - `Devices` (`DEVICES`): the joystick settings (`JoystickSettings`), the key tables
 //!   (`KeyTable`: down, now, before, pressed, repeat), the mouse word, the four device slots
 //!   (`DeviceSlot`), the controllers' list and the command mailbox;
 //! - `Keyboard` (`KEYBOARD`): the yes/no key, the built-in layout's tables, the silent keys'
@@ -16,14 +16,17 @@
 //!
 //! Threads: the input thread polls and the game's thread reads (atomics and the locks above).
 //! Lock order: a device slot's record, then the controllers' list or a link's readings; nothing
-//! is taken while the list's or the readings' lock is held. The key tables, the mailbox and the
-//! other single words are atomics and take no lock.
+//! is taken while the list's or the readings' lock is held; the joystick settings' lock is a leaf
+//! (copied out or changed, nothing taken inside it). The key tables, the mailbox and the other
+//! single words are atomics and take no lock.
 
 use crate::errors::BadInput;
 use crate::input::key_table::KeyTable;
 use crate::input::types::{CONTROLLERS, Controller, InputDevice};
 use crate::memory::plain_buffer::PlainBuffer;
-use crate::memory::session::{ConstFloat, Dword, GameThread};
+use crate::memory::session::{ConstFloat, GameThread};
+use crate::memory::shared_record::SharedRecord;
+use rc2k_core::input::acquire::Config;
 use rc2k_core::input::devices::{DeviceCommand, Readings};
 use rc2k_core::input::effects::EFFECTS;
 use rc2k_core::input::frame::Mouse;
@@ -167,28 +170,46 @@ pub struct ControllerList {
     count: usize,
 }
 
+/// What `var\ral.cfg` says of the joysticks and the steering. The game's thread sets it when the
+/// settings are read; the input thread reads it when it lists and acquires the pads and merges
+/// the readings, and the game's thread reads the steering switch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct JoystickSettings {
+    /// `joymode`, `joycode`, `joylowerdz`, `joyupperdz`, `alt2axcode` and `joyffgain`: the
+    /// configuration a device is acquired with (`u32::MAX` where none is picked).
+    pub config: Config,
+    /// `nojoy`: no joysticks are listed.
+    pub no_joysticks: bool,
+    /// `noforcefeedback`: no pad is given force feedback.
+    pub no_force_feedback: bool,
+    /// `mergejoy`: one player on both devices.
+    pub two_devices_one_player: bool,
+    /// `nonlinearsteering`: the steering reading is squared.
+    pub nonlinear_steering: bool,
+}
+
+impl JoystickSettings {
+    /// The settings before the file is read: no configuration picked, every switch off.
+    pub const START: Self = Self {
+        config: Config {
+            kind: 0,
+            axis_code: u32::MAX,
+            dead_zone: u32::MAX,
+            end_zone: u32::MAX,
+            axis_pick: u32::MAX,
+            strength: u32::MAX,
+        },
+        no_joysticks: false,
+        no_force_feedback: false,
+        two_devices_one_player: false,
+        nonlinear_steering: false,
+    };
+}
+
 /// The input thread's and the settings' variables.
 pub struct Devices {
-    /// `nojoy`: no joysticks listed.
-    pub no_joysticks: Dword,
-    /// `joymode`: the configuration's kind.
-    pub joy_mode: Dword,
-    /// `joycode`: its axes' code.
-    pub joy_code: Dword,
-    /// `joylowerdz`: its dead zone.
-    pub joy_dead_zone: Dword,
-    /// `joyupperdz`: its end zone.
-    pub joy_end_zone: Dword,
-    /// `alt2axcode`: its `axis_pick`.
-    pub alt_axes_code: Dword,
-    /// `noforcefeedback`.
-    pub no_force_feedback: Dword,
-    /// `joyffgain`: its strength.
-    pub ff_gain: Dword,
-    /// `mergejoy`: one player on both devices.
-    pub two_devices_one_player: Dword,
-    /// `nonlinearsteering`.
-    pub nonlinear_steering: Dword,
+    /// The joystick settings of `var\ral.cfg`.
+    pub joystick: SharedRecord<JoystickSettings>,
     /// The dead key pending (`key_to_char`).
     pub dead_key: AtomicU8,
     /// What the window's messages keep, by scan code; its first
@@ -239,17 +260,7 @@ pub const EFFECT_ROWS: [[u32; 4]; 14] = [
 impl Devices {
     pub const fn new() -> Self {
         Devices {
-            no_joysticks: Dword::new(0),
-            joy_mode: Dword::new(0),
-            // -1: none picked (the configuration's axes, zones and strength).
-            joy_code: Dword::new(u32::MAX),
-            joy_dead_zone: Dword::new(u32::MAX),
-            joy_end_zone: Dword::new(u32::MAX),
-            alt_axes_code: Dword::new(u32::MAX),
-            no_force_feedback: Dword::new(0),
-            ff_gain: Dword::new(u32::MAX),
-            two_devices_one_player: Dword::new(0),
-            nonlinear_steering: Dword::new(0),
+            joystick: SharedRecord::new(JoystickSettings::START),
             dead_key: AtomicU8::new(0),
             keys_down: KeyTable::new(),
             keys_now: KeyTable::new(),

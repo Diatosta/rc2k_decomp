@@ -2,21 +2,18 @@
 //! of those variables, the key list and parser are `rc2k_core::files::settings`.
 
 use crate::errors::BadInput;
-use crate::memory::session::DwordLike;
 use crate::owners::Owners;
+use crate::race::settings_copy::AsWord;
 use crate::settings::read_text::read_text;
 use crate::strings::same_text::case_table;
 use rc2k_core::strings::own::id::DAMAGED_FILE;
 
 // ---- game data ----
 
-/// Where a setting's variable lives: its store's cell
-/// (`tests::targets_are_the_variables_the_games_table_names` checks each cell).
+/// Where a setting's variable lives: how to read and write it in its store.
 #[derive(Clone, Copy)]
 enum Target {
-    /// A whole aligned dword of a store (`dword!`).
-    Dword(fn(Owners<'static>) -> &'static dyn DwordLike),
-    /// A field of a store of plain values, read and written by functions (`plain!`).
+    /// A variable of a store, read and written by functions (the macros below).
     Plain {
         get: fn(Owners<'static>) -> u32,
         set: fn(Owners<'static>, u32),
@@ -35,7 +32,6 @@ impl Target {
     /// The variable's number now; none for a key that has no variable here.
     fn get(self, o: Owners<'static>) -> Option<u32> {
         match self {
-            Target::Dword(cell) => Some(cell(o).get()),
             Target::Plain { get, .. } => Some(get(o)),
             Target::Unaligned(_) | Target::Ignored => None,
         }
@@ -44,7 +40,6 @@ impl Target {
     /// The four bytes of the variable set.
     fn set(self, o: Owners<'static>, number: u32) {
         match self {
-            Target::Dword(cell) => cell(o).set(number),
             Target::Plain { set, .. } => set(o, number),
             Target::Unaligned(set) => set(o, number),
             Target::Ignored => {}
@@ -52,16 +47,64 @@ impl Target {
     }
 }
 
-/// `dword!(o => o.owner.field)`: the dword as a `Target` (a `fn` item, so the table stays
-/// `const`); `o` names the owners the path starts from.
-macro_rules! dword {
+/// `flag!(o => o.owner.field)`: a `Flag` as a `Target` (any number but 0 sets it).
+macro_rules! flag {
     ($o:ident => $($path:tt)+) => {
-        Target::Dword({
-            fn cell($o: Owners<'static>) -> &'static dyn DwordLike {
-                &$($path)+
-            }
-            cell
-        })
+        Target::Plain {
+            get: {
+                fn get($o: Owners<'static>) -> u32 {
+                    u32::from($($path)+.is_set())
+                }
+                get
+            },
+            set: {
+                fn set($o: Owners<'static>, number: u32) {
+                    $($path)+.set(number != 0);
+                }
+                set
+            },
+        }
+    };
+}
+
+/// `atomic!(o => o.owner.field)`: an `AtomicU32` as a `Target`.
+macro_rules! atomic {
+    ($o:ident => $($path:tt)+) => {
+        Target::Plain {
+            get: {
+                fn get($o: Owners<'static>) -> u32 {
+                    $($path)+.load(std::sync::atomic::Ordering::Relaxed)
+                }
+                get
+            },
+            set: {
+                fn set($o: Owners<'static>, number: u32) {
+                    $($path)+.store(number, std::sync::atomic::Ordering::Relaxed);
+                }
+                set
+            },
+        }
+    };
+}
+
+/// `shared_record!(o => o.owner.record; field)`: a field of a record shared between threads as a
+/// `Target` (a flag field is set by any number but 0).
+macro_rules! shared_record {
+    ($o:ident => $record:expr; $($field:tt)+) => {
+        Target::Plain {
+            get: {
+                fn get($o: Owners<'static>) -> u32 {
+                    AsWord::to_word($record.get().$($field)+)
+                }
+                get
+            },
+            set: {
+                fn set($o: Owners<'static>, number: u32) {
+                    $record.update(|record| record.$($field)+ = AsWord::from_word(number));
+                }
+                set
+            },
+        }
     };
 }
 
@@ -127,8 +170,8 @@ macro_rules! refcell {
     };
 }
 
-/// `work_dword!(o => field)`: a field of the race's work variables as a `Target`.
-macro_rules! work_dword {
+/// `work_field!(o => field)`: a field of the race's work variables as a `Target`.
+macro_rules! work_field {
     ($o:ident => $($field:tt)+) => {
         Target::Plain {
             get: {
@@ -200,7 +243,7 @@ static PATH: &[u8; 12] = b"var\\ral.cfg\0";
 const ENTRIES: [(&[u8], Target); 77] = [
     (
         b"notaskswitch",
-        dword!(o => o.system.window_loop().no_task_switch),
+        plain_cell!(o => o.system.window_loop().no_task_switch),
     ),
     (b"noprichange", Target::Ignored),
     (b"ignoremmx", Target::Ignored),
@@ -208,13 +251,13 @@ const ENTRIES: [(&[u8], Target); 77] = [
     (b"ignoreamdk3d", Target::Ignored),
     (b"altmemenable", Target::Ignored),
     (b"altmemheapsize", Target::Ignored),
-    (b"noaudio", dword!(o => o.audio.state.settings.no_audio)),
-    (b"nosound", dword!(o => o.audio.state.settings.no_audio)),
+    (b"noaudio", flag!(o => o.audio.state.settings.no_audio)),
+    (b"nosound", flag!(o => o.audio.state.settings.no_audio)),
     (b"nocdaudio", Target::Ignored),
-    (b"nomusic", dword!(o => o.audio.state.settings.no_music)),
+    (b"nomusic", flag!(o => o.audio.state.settings.no_music)),
     (
         b"audiobasefreq",
-        dword!(o => o.audio.state.settings.mix_rate),
+        atomic!(o => o.audio.state.settings.mix_rate),
     ),
     (b"ignoreds3d", Target::Ignored),
     (b"ignoredsv", Target::Ignored),
@@ -222,7 +265,7 @@ const ENTRIES: [(&[u8], Target); 77] = [
     (b"ignorea3d", Target::Ignored),
     (
         b"wavheapsize",
-        dword!(o => o.audio.state.settings.sample_buffer_kb),
+        atomic!(o => o.audio.state.settings.sample_buffer_kb),
     ),
     (
         b"bundleheapsize",
@@ -230,7 +273,7 @@ const ENTRIES: [(&[u8], Target); 77] = [
     ),
     (
         b"imageheapsize",
-        dword!(o => o.strings.lexicon.memory.kilobytes),
+        plain_cell!(o => o.strings.lexicon.memory.kilobytes),
     ),
     (
         b"gamegfxheapsize",
@@ -265,19 +308,37 @@ const ENTRIES: [(&[u8], Target); 77] = [
         b"nopngdecode",
         refcell!(o => o.gfx.pictures.state; png_setting),
     ),
-    (b"nojoy", dword!(o => o.input.devices.no_joysticks)),
-    (b"joymode", dword!(o => o.input.devices.joy_mode)),
-    (b"joycode", dword!(o => o.input.devices.joy_code)),
-    (b"joylowerdz", dword!(o => o.input.devices.joy_dead_zone)),
-    (b"joyupperdz", dword!(o => o.input.devices.joy_end_zone)),
+    (
+        b"nojoy",
+        shared_record!(o => o.input.devices.joystick; no_joysticks),
+    ),
+    (
+        b"joymode",
+        shared_record!(o => o.input.devices.joystick; config.kind),
+    ),
+    (
+        b"joycode",
+        shared_record!(o => o.input.devices.joystick; config.axis_code),
+    ),
+    (
+        b"joylowerdz",
+        shared_record!(o => o.input.devices.joystick; config.dead_zone),
+    ),
+    (
+        b"joyupperdz",
+        shared_record!(o => o.input.devices.joystick; config.end_zone),
+    ),
     (
         b"noforcefeedback",
-        dword!(o => o.input.devices.no_force_feedback),
+        shared_record!(o => o.input.devices.joystick; no_force_feedback),
     ),
-    (b"joyffgain", dword!(o => o.input.devices.ff_gain)),
+    (
+        b"joyffgain",
+        shared_record!(o => o.input.devices.joystick; config.strength),
+    ),
     (
         b"mergejoy",
-        dword!(o => o.input.devices.two_devices_one_player),
+        shared_record!(o => o.input.devices.joystick; two_devices_one_player),
     ),
     (
         b"nonetwork",
@@ -308,9 +369,9 @@ const ENTRIES: [(&[u8], Target); 77] = [
     ),
     (
         b"logfile",
-        dword!(_o => crate::logfile::write_line::state::LEVEL),
+        atomic!(_o => crate::logfile::write_line::state::LEVEL),
     ),
-    (b"nofmv", dword!(o => o.system.machine().no_fmv)),
+    (b"nofmv", plain_cell!(o => o.system.machine().no_fmv)),
     (
         b"key",
         Target::Plain {
@@ -331,7 +392,7 @@ const ENTRIES: [(&[u8], Target); 77] = [
         b"sensiblesaving",
         plain!(o => o.menus.screens.state; menus.review_kind),
     ),
-    (b"noprecipitation", work_dword!(o => no_precipitation)),
+    (b"noprecipitation", work_field!(o => no_precipitation)),
     (
         b"seasoncode",
         refcell!(o => o.race.shared.replay_file_cell(); season_code),
@@ -345,24 +406,27 @@ const ENTRIES: [(&[u8], Target); 77] = [
     ),
     (
         b"nonlinearsteering",
-        dword!(o => o.input.devices.nonlinear_steering),
+        shared_record!(o => o.input.devices.joystick; nonlinear_steering),
     ),
     (b"wrreplayenable", Target::Unaligned(set_developer_keys)),
     (b"wrreplayrate", Target::Unaligned(set_picture_rate)),
-    (b"alt2axcode", dword!(o => o.input.devices.alt_axes_code)),
-    (b"fizpatch", work_dword!(o => patches[0])),
-    (b"patchmaxdrawdistance", work_dword!(o => patches[1])),
-    (b"patchstickygrass", work_dword!(o => patches[2])),
-    (b"patchgravity", work_dword!(o => patches[3])),
-    (b"patchdamages", work_dword!(o => patches[4])),
-    (b"patchbrakegrip", work_dword!(o => patches[5])),
-    (b"patchaccelgrip", work_dword!(o => patches[6])),
-    (b"patchslidegrip", work_dword!(o => patches[7])),
-    (b"patchgripgrass", work_dword!(o => patches[8])),
-    (b"patchgriptarmac", work_dword!(o => patches[9])),
-    (b"patchgripsnow", work_dword!(o => patches[10])),
-    (b"patchgripmud", work_dword!(o => patches[11])),
-    (b"patchgripgravel", work_dword!(o => patches[12])),
+    (
+        b"alt2axcode",
+        shared_record!(o => o.input.devices.joystick; config.axis_pick),
+    ),
+    (b"fizpatch", work_field!(o => patches[0])),
+    (b"patchmaxdrawdistance", work_field!(o => patches[1])),
+    (b"patchstickygrass", work_field!(o => patches[2])),
+    (b"patchgravity", work_field!(o => patches[3])),
+    (b"patchdamages", work_field!(o => patches[4])),
+    (b"patchbrakegrip", work_field!(o => patches[5])),
+    (b"patchaccelgrip", work_field!(o => patches[6])),
+    (b"patchslidegrip", work_field!(o => patches[7])),
+    (b"patchgripgrass", work_field!(o => patches[8])),
+    (b"patchgriptarmac", work_field!(o => patches[9])),
+    (b"patchgripsnow", work_field!(o => patches[10])),
+    (b"patchgripmud", work_field!(o => patches[11])),
+    (b"patchgripgravel", work_field!(o => patches[12])),
     (
         b"lexcontrol",
         refcell!(o => o.strings.settings; recompile_level),
@@ -438,42 +502,9 @@ mod tests {
         super::set_value(o, "sparksmode", before);
     }
 
-    /// Where each setting's variable is: its store (a registry name) and the field in it, by
-    /// path. The game's table holds the variables' addresses; these are the places of them.
-    const PLACES: [(&str, &str, &str); 12] = [
-        (
-            "notaskswitch",
-            "owners.system.window_loop",
-            ".no_task_switch",
-        ),
-        ("imageheapsize", "owners.strings.lexicon.kilobytes", ""),
-        (
-            "noreplay",
-            "owners.race.shared.replay_file",
-            ".no_replay_switch",
-        ),
-        (
-            "replaykeys",
-            "owners.race.shared.replay_file",
-            ".viewer_editing",
-        ),
-        ("logfile", "logfile.write_line.state.LEVEL", ""),
-        ("nofmv", "owners.system.machine", ".no_fmv"),
-        (
-            "sensiblesaving",
-            "owners.menus.screens.state",
-            ".menus.review_kind",
-        ),
-        (
-            "seasoncode",
-            "owners.race.shared.replay_file",
-            ".season_code",
-        ),
-        (
-            "noautoneutral",
-            "owners.race.shared.physics_tables",
-            ".no_auto_neutral",
-        ),
+    /// Where the two unaligned settings' variables are: the store (a registry name) and the
+    /// field in it, by path.
+    const PLACES: [(&str, &str, &str); 2] = [
         (
             "wrreplayenable",
             "owners.race.replay.viewer_panel",
@@ -484,54 +515,20 @@ mod tests {
             "owners.race.replay.viewer_panel",
             ".untyped_tail",
         ),
-        ("sparksmode", "owners.menus.screens.event", ".sparks_mode"),
     ];
 
     /// The settings whose variables are flags: any number but 0 reads back as 1.
-    const FLAG_KEYS: [&str; 5] = ["noaudio", "nosound", "nomusic", "noreplay", "nonetwork"];
-
-    /// The settings whose variables are atomic fields of the audio and input threads' shared
-    /// records, which no registry store lists: the table's functions are their only places.
-    const THREAD_SHARED: [&str; 15] = [
+    const FLAG_KEYS: [&str; 9] = [
         "noaudio",
         "nosound",
         "nomusic",
-        "audiobasefreq",
-        "wavheapsize",
+        "noreplay",
+        "nonetwork",
         "nojoy",
-        "joymode",
-        "joycode",
-        "joylowerdz",
-        "joyupperdz",
         "noforcefeedback",
-        "joyffgain",
         "mergejoy",
         "nonlinearsteering",
-        "alt2axcode",
     ];
-
-    #[test]
-    fn targets_are_the_variables_the_games_table_names() {
-        for (key, target) in ENTRIES {
-            let name = String::from_utf8_lossy(key);
-            let cell: *const () = match target {
-                Target::Dword(cell) => std::ptr::from_ref(cell(Owners::the())).cast(),
-                // Plain fields have no cell; the tests below check them by writing.
-                Target::Plain { .. } => continue,
-                // Their cells are bytes of a tail: checked by writing, in the test below.
-                Target::Unaligned(_) | Target::Ignored => continue,
-            };
-            if THREAD_SHARED.contains(&&*name) {
-                continue;
-            }
-            let (_, store, path) = PLACES
-                .iter()
-                .find(|(k, _, _)| k.as_bytes() == key)
-                .unwrap_or_else(|| panic!("no place for {name}"));
-            let first = crate::test_support::state::walk(store).first_addr(path);
-            assert_eq!(Some(cell.addr()), first, "{name}");
-        }
-    }
 
     /// The two unaligned settings write the four bytes at their place in the viewer panel's
     /// untyped tail (bytes 3 and 7 of it, as in the game's image) and only those.
@@ -617,19 +614,12 @@ mod tests {
         assert_eq!(table.len(), super::ENTRIES.len());
     }
 
-    /// The targets are in the key list's order, with the kinds it names.
+    /// The targets are in the key list's order.
     #[test]
     fn table_matches_the_keys() {
-        use rc2k_core::files::settings::Kind;
-        for (n, (key, target)) in ENTRIES.iter().enumerate() {
+        for (n, (key, _)) in ENTRIES.iter().enumerate() {
             let setting = rc2k_core::files::settings::Setting(n);
             assert_eq!(setting.name(), *key);
-            let kind = match target {
-                Target::Dword(_) | Target::Plain { .. } => Kind::Dword,
-                Target::Unaligned(_) => Kind::Unaligned,
-                Target::Ignored => Kind::Dword,
-            };
-            assert_eq!(setting.kind(), kind, "{}", String::from_utf8_lossy(key));
         }
     }
 
@@ -684,7 +674,7 @@ mod tests {
                     }
                 }
                 match target {
-                    Target::Dword(_) | Target::Plain { .. } => {
+                    Target::Plain { .. } => {
                         // A key whose number equals the variable's start value changes nothing.
                         assert!(changed.contains(&name), "{name} did not reach its variable");
                         assert_eq!(now_unaligned, start_unaligned, "{name}");

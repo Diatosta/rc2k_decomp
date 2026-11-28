@@ -13,6 +13,7 @@ use crate::menu::screen_id::ScreenId;
 use crate::menu::screen_loop::{Entry, run_screen};
 use crate::owners::Owners;
 use crate::program_log::log;
+use std::sync::atomic::Ordering::Relaxed;
 
 const STARTING: &std::ffi::CStr = c"BEV: Starting GB_Front";
 const FINISHED: &std::ffi::CStr = c"BEV: Finished GB_Front";
@@ -73,7 +74,7 @@ pub fn run_front_end(o: Owners<'static>) -> Result<(), Refused> {
     audio
         .levels
         .general_volume
-        .set(audio.state.settings.master_volume.get());
+        .store(audio.state.settings.master_volume.load(Relaxed), Relaxed);
     crate::menu::drop_missing_controllers::drop_missing_controllers(o.input, data)?;
     crate::gfx::build_fonts::build_fonts_in(gfx, o.system, o.strings)?;
     // What the start-up found wrong and mended (the options file's bad values): the screen and

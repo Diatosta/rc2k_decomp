@@ -7,7 +7,7 @@ use crate::math::x87_float as bh;
 use crate::math::x87_float::{compare, ld, stf};
 use crate::memory::plain_floats::FloatRow;
 pub use crate::memory::session::Bits;
-use crate::memory::session::{Dword, Float, PlainFloat};
+use crate::memory::session::{Float, PlainFloat};
 use std::cell::Cell;
 
 /// The bits of 0.0. The game keeps one such constant in `race.course.numbers.zero`
@@ -36,15 +36,6 @@ impl FloatView for PlainFloat {
     }
     fn set_float(&self, x: f32) {
         self.set(x);
-    }
-}
-
-impl FloatView for Dword {
-    fn float(&self) -> f32 {
-        f32::from_bits(self.get())
-    }
-    fn set_float(&self, x: f32) {
-        self.set(x.to_bits());
     }
 }
 

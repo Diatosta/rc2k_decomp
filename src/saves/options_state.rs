@@ -5,14 +5,16 @@
 //! players' names and much else) are the old file's layout, kept as the frozen reference the
 //! model is read through.
 
+use crate::audio::store::ModeCell;
 use crate::errors::{BadInput, Refused};
 use crate::game_data::player::Player;
 use crate::memory::plain_buffer::PlainBuffer;
-use crate::memory::session::{DwordLike, PlayerSlot};
+use crate::memory::session::PlayerSlot;
 use crate::owners::Owners;
 use crate::records::stages_store::{RECORD_LEN, RecordTable};
 use rc2k_core::options::Options;
-use std::sync::atomic::Ordering::Relaxed;
+use std::cell::Cell;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 /// The options as the game's stores hold them now.
 pub fn capture(o: Owners<'static>) -> Result<Options, Refused> {
@@ -157,6 +159,30 @@ type WordGet<'a> = dyn Fn() -> u32 + 'a;
 /// Writes a plain store's dword.
 type WordSet<'a> = dyn Fn(u32) + 'a;
 
+/// A plain dword cell as a field.
+fn cell_field(cell: &Cell<u32>) -> Field<'_> {
+    Field::Value {
+        get: Box::new(|| cell.get()),
+        set: Box::new(|word| cell.set(word)),
+    }
+}
+
+/// A dword the audio or another thread shares as a field.
+fn atomic_field(word: &AtomicU32) -> Field<'_> {
+    Field::Value {
+        get: Box::new(|| word.load(Relaxed)),
+        set: Box::new(|bits| word.store(bits, Relaxed)),
+    }
+}
+
+/// A sound mode as a field: its number.
+fn mode_field(mode: &ModeCell) -> Field<'_> {
+    Field::Value {
+        get: Box::new(|| mode.bits()),
+        set: Box::new(|bits| mode.set_bits(bits)),
+    }
+}
+
 /// A buffer's bytes as a field: read whole, written whole.
 fn buffer_field<const N: usize>(buffer: &'static PlainBuffer<N>) -> Field<'static> {
     Field::Bytes {
@@ -172,8 +198,6 @@ fn buffer_field<const N: usize>(buffer: &'static PlainBuffer<N>) -> Field<'stati
 
 /// One entry of the options file: named fields of the game's state, in the file's order.
 pub(crate) enum Field<'a> {
-    /// One dword.
-    Dword(&'a dyn DwordLike),
     /// One dword of a plain store, read and written through functions.
     Value {
         get: Box<WordGet<'a>>,
@@ -191,7 +215,6 @@ pub(crate) enum Field<'a> {
 
 /// Where a field's values go to, or come from: the file's bytes, in order.
 trait Move {
-    fn dword(&mut self, field: &dyn DwordLike) -> Result<(), BadInput>;
     /// A dword of a plain store.
     fn value(&mut self, get: &dyn Fn() -> u32, set: &dyn Fn(u32)) -> Result<(), BadInput>;
     fn bytes(
@@ -207,11 +230,6 @@ trait Move {
 struct Put(Vec<u8>);
 
 impl Move for Put {
-    fn dword(&mut self, field: &dyn DwordLike) -> Result<(), BadInput> {
-        self.0.extend_from_slice(&field.get().to_le_bytes());
-        Ok(())
-    }
-
     fn value(&mut self, get: &dyn Fn() -> u32, _: &dyn Fn(u32)) -> Result<(), BadInput> {
         self.0.extend_from_slice(&get().to_le_bytes());
         Ok(())
@@ -255,11 +273,6 @@ impl Take<'_> {
 }
 
 impl Move for Take<'_> {
-    fn dword(&mut self, field: &dyn DwordLike) -> Result<(), BadInput> {
-        field.set(Take::dword(self)?);
-        Ok(())
-    }
-
     fn value(&mut self, _: &dyn Fn() -> u32, set: &dyn Fn(u32)) -> Result<(), BadInput> {
         set(Take::dword(self)?);
         Ok(())
@@ -311,7 +324,7 @@ impl Field<'_> {
     /// How many bytes it takes in the file.
     pub(crate) fn len(&self) -> usize {
         match self {
-            Self::Dword(_) | Self::Value { .. } => 4,
+            Self::Value { .. } => 4,
             Self::Bytes { len, .. } => *len,
             Self::Player(_) => size_of::<Player>(),
         }
@@ -319,7 +332,6 @@ impl Field<'_> {
 
     fn walk(&self, m: &mut impl Move) -> Result<(), BadInput> {
         match self {
-            Self::Dword(field) => m.dword(*field),
             Self::Value { get, set } => m.value(get, set),
             Self::Bytes { len, get, set } => m.bytes(*len, get, set),
             Self::Player(player) => m.player(*player),
@@ -365,16 +377,16 @@ fn pieces_of(o: Owners<'static>) -> [Field<'static>; 69] {
         }),
     };
     [
-        Field::Dword(&system.start().run_count.runs),                   // how many times the game was run
-        Field::Dword(&display.mode.menu_mode),                     // the menus' screen mode
-        Field::Dword(&display.mode.race_mode),                     // the race's screen mode
-        Field::Dword(&display.choices.mipmapping),                 // mipmapping, off or on
-        Field::Dword(&audio.state.settings.menu_sound_mode),                     // the menus' sound mode
-        Field::Dword(&audio.state.settings.race_sound_mode),                     // the race's sound mode
-        Field::Dword(&audio.state.settings.master_volume),                       // the master volume
+        cell_field(&system.start().run_count.runs),                   // how many times the game was run
+        cell_field(&display.mode.menu_mode),                     // the menus' screen mode
+        cell_field(&display.mode.race_mode),                     // the race's screen mode
+        cell_field(&display.choices.mipmapping),                 // mipmapping, off or on
+        mode_field(&audio.state.settings.menu_sound_mode),                     // the menus' sound mode
+        mode_field(&audio.state.settings.race_sound_mode),                     // the race's sound mode
+        atomic_field(&audio.state.settings.master_volume),                       // the master volume
         Field::Value { get: Box::new(|| o.sound.menu.options.read().adopt_cd_volume), set: Box::new(|v| o.sound.menu.options.write().adopt_cd_volume = v) },                     // the sound option the original's CD audio start reads: kept as it is
         Field::Value { get: Box::new(|| o.sound.menu.options.read().race_music_on), set: Box::new(|v| o.sound.menu.options.write().race_music_on = v) },                 // the race music switch
-        Field::Dword(&audio.state.settings.tune_turn),                   // which tune comes next
+        atomic_field(&audio.state.settings.tune_turn),                   // which tune comes next
         Field::Value { get: Box::new(|| o.sound.menu.options.read().music_volume), set: Box::new(|v| o.sound.menu.options.write().music_volume = v) },                // the music volume
         Field::Value { get: Box::new(|| o.sound.menu.options.read().race_music_volume), set: Box::new(|v| o.sound.menu.options.write().race_music_volume = v) },           // the race music's volume
         buffer_field(&net.setup().machine_name),                         // the machine's name
@@ -382,9 +394,9 @@ fn pieces_of(o: Owners<'static>) -> [Field<'static>; 69] {
         buffer_field(&net.setup().host_address),                         // the host's address (TCP/IP)
         Field::Value { get: Box::new(|| net.setup().vals().port), set: Box::new(|v| net.setup().vals_mut().port = v) },                                  // the TCP/IP port
         buffer_field(&net.setup().saved_connection),                     // the saved connection's GUID
-        Field::Dword(&saves.save_games.kept_a),                         // a saved-games word kept in the file and read by no other code
-        Field::Dword(&saves.save_games.kept_b),                         // a saved-games word kept in the file and read by no other code
-        Field::Dword(&o.data.service.set_ups.kept),                              // a car set-ups word kept in the file and read by no other code
+        cell_field(&saves.save_games.kept_a),                         // a saved-games word kept in the file and read by no other code
+        cell_field(&saves.save_games.kept_b),                         // a saved-games word kept in the file and read by no other code
+        cell_field(&o.data.service.set_ups.kept),                              // a car set-ups word kept in the file and read by no other code
         Field::Bytes {                                          // the tyre change record holder's name
             len: 0x20,
             get: Box::new(|| race.shared.tyre_change().record_name.to_vec()),
@@ -402,14 +414,14 @@ fn pieces_of(o: Owners<'static>) -> [Field<'static>; 69] {
         Field::Player(&data.slots.records[1]),
         Field::Player(&data.slots.records[2]),
         Field::Player(&data.slots.records[3]),
-        Field::Dword(&audio.levels.general_volume),           // the "general volume" slider
+        atomic_field(&audio.levels.general_volume),           // the "general volume" slider
         Field::Value { get: Box::new(|| work.read().menu_music_volume), set: Box::new(|v| work.write().menu_music_volume = v) },                   // the "menu music" slider
         Field::Value { get: Box::new(|| work.read().race_music_level), set: Box::new(|v| work.write().race_music_level = v) },                  // the "race music" slider
         Field::Value { get: Box::new(|| work.read().menu_effects_volume), set: Box::new(|v| work.write().menu_effects_volume = v) },                 // the "menu effects" slider
-        Field::Dword(&audio.levels.race_effects_volume),                 // the "race effects" slider
+        atomic_field(&audio.levels.race_effects_volume),                 // the "race effects" slider
         Field::Value { get: Box::new(|| work.read().menu_voices_volume), set: Box::new(|v| work.write().menu_voices_volume = v) },                  // the "menu voices" slider
-        Field::Dword(&audio.levels.codriver_voice_volume),                      // the "co-driver's voice" slider
-        Field::Dword(&audio.levels.engine_volume),                      // the "car engine" slider
+        atomic_field(&audio.levels.codriver_voice_volume),                      // the "co-driver's voice" slider
+        atomic_field(&audio.levels.engine_volume),                      // the "car engine" slider
         Field::Bytes {                                          // the options pages' work copies, mipmapping .. headlights
             len: 0x2C,
             get: Box::new(|| work.visual_run_bytes()),

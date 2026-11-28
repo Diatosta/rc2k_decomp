@@ -25,9 +25,7 @@ pub(crate) fn lets_rally(o: Owners<'static>) -> Result<bool, Refused> {
     race.shared.state.data_mut().settings.run_kind = 0;
     // The logic is in `rc2k_core::net::record` (`CAR`, `COLOURS`, `first_not_host`).
     race.shared.state.data_mut().settings.car_kind_current = own.byte(record::CAR) as u32;
-    race.shared.state.controls[0]
-        .gearing
-        .set(own.byte(record::COLOURS) as u32);
+    race.shared.state.controls[0].set_gearing(own.byte(record::COLOURS) as u32);
     let state = |n: u32| net.vars.player_block_or_end(n).record.state();
     if record::first_not_host(net.race_slot.players(), state).is_none() {
         return Ok(true);

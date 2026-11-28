@@ -178,7 +178,9 @@ mod reference_vectors {
                 a[2].set_tbyte(
                     0,
                     view_turn_part(
-                        view::<crate::memory::session::Dword>(a[0], 0).get() as i32,
+                        view::<std::sync::atomic::AtomicU32>(a[0], 0)
+                            .load(std::sync::atomic::Ordering::Relaxed)
+                            as i32,
                         &crate::test_support::race_places::numbers(),
                     ),
                 );

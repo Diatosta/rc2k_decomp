@@ -6,6 +6,7 @@ use crate::errors::Refused;
 use crate::menu::net_screens::screen_calls::{list_key, other_key};
 use crate::net::lobby::run_frame;
 use rc2k_core::net::screens::{self, ListKey};
+use std::sync::atomic::Ordering::Relaxed;
 
 /// A list's up (0x66) or down (0x6B) on a list of `count` items: the highlight and the top
 /// moved; false for another key.
@@ -35,7 +36,7 @@ pub(super) fn list_move(
 pub(super) fn choose_connection(o: crate::owners::Owners<'static>) -> Result<Option<u32>, Refused> {
     let (net, system) = (o.net, o.system);
     let list_state = &o.menus.list;
-    let now = system.session.key_clock.ticks.get();
+    let now = system.session.key_clock.ticks.load(Relaxed);
     list_state.write().move_clock = now;
     list_state.write().key_clock = now;
     list_state.write().choice_before = 0;
@@ -44,7 +45,7 @@ pub(super) fn choose_connection(o: crate::owners::Owners<'static>) -> Result<Opt
         run_frame(o, || {
             crate::menu::net_screens::connections_frame::connections_frame(o)
         })?;
-        list_state.write().frame_clock = system.session.key_clock.ticks.get();
+        list_state.write().frame_clock = system.session.key_clock.ticks.load(Relaxed);
         let key = list_key(list_state, o.input)?;
         if list_move(list_state, key, net.link.connections().get()) {
             let value = list_state.read().frame_clock;

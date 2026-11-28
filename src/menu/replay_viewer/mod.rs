@@ -59,6 +59,7 @@ use crate::race::viewer_list_store::ViewerList;
 use crate::race::viewer_state_store::ReplayViewBlock;
 use rc2k_core::input::scan_codes;
 use rc2k_core::race::viewer::{Action, Goto};
+use std::sync::atomic::Ordering::Relaxed;
 
 /// (key, action) with editing on, in order (the L key twice: the first wins).
 pub const KEYS: [(u8, Action); 30] = [
@@ -310,7 +311,7 @@ fn view(race: &'static Race, o: Owners<'static>, start: Start) -> Result<Viewed,
     race.shared.replay_file_mut().viewer_sound = 0;
     list_state.write().list_answer = 1;
     list_state.write().list_leave = false;
-    let now = session.key_clock.ticks.get();
+    let now = session.key_clock.ticks.load(Relaxed);
     list_state.write().move_clock = now;
     list_state.write().key_clock = now;
     list_state.write().choice = Some(6);
@@ -338,7 +339,7 @@ fn view(race: &'static Race, o: Owners<'static>, start: Start) -> Result<Viewed,
         if let Some(lost) = crate::shell::frame::run_frame_now(o, || frame::viewer_frame(o)) {
             lost?;
         }
-        list_state.write().frame_clock = session.key_clock.ticks.get();
+        list_state.write().frame_clock = session.key_clock.ticks.load(Relaxed);
         let value = list_state.item()?;
         list_state.write().choice_before = value;
         let mut key = crate::menu::list_take_key::list_take_key(list_state, o.input);

@@ -244,7 +244,7 @@ pub mod state {
     }
     /// How the game is installed (0 .. 3), as the installer's record says; `resolve_path` looks at
     /// it.
-    pub static MEDIA_MODE: crate::memory::session::Dword = crate::memory::session::Dword::new(0);
+    pub static MEDIA_MODE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     /// The base directory (0x100 bytes) and, after it, the locale directory (0x100 bytes):
     /// strings, empty at the start.
     pub const DIRECTORIES_LEN: usize = 0x200;

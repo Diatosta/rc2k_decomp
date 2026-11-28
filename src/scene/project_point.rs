@@ -182,7 +182,7 @@ pub(crate) fn make_scene_record(
             &view.polygon.window,
             reads.course_work.get().flat_depth,
             flat,
-            &crate::memory::session::Dword::new(0),
+            &std::cell::Cell::new(0u32),
         );
     }
     if reads.light_work.draw_mode == 1 {

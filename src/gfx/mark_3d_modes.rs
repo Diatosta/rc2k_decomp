@@ -15,6 +15,7 @@ use crate::d3d::owner::D3d;
 use crate::errors::{BadInput, Refused};
 use crate::gfx::owner::Display;
 use crate::system::owner::System;
+use std::sync::atomic::Ordering::Relaxed;
 
 pub use rc2k_core::gfx::screen_modes::MODES_ROOM;
 
@@ -29,7 +30,7 @@ pub fn mark_3d_modes(
     d3d: &D3d,
     kind: u32,
 ) -> Result<(), Refused> {
-    if system.session.host.has_fpu.get() != 1 {
+    if system.session.host.has_fpu.load(Relaxed) != 1 {
         return Ok(());
     }
     let count: u32 = display.modes.borrow().count;

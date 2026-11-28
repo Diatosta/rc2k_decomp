@@ -168,7 +168,8 @@ fn blocks() -> Vec<Block> {
                     view::<crate::memory::session::Float>(a[0], 0).get(),
                     view::<crate::memory::session::Float>(a[1], 0).get(),
                 );
-                view::<crate::memory::session::Dword>(a[3], 0).set(result);
+                view::<std::sync::atomic::AtomicU32>(a[3], 0)
+                    .store(result, std::sync::atomic::Ordering::Relaxed);
             },
         },
         Block {

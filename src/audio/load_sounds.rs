@@ -12,6 +12,7 @@ use crate::sound::sets_store::{MenuSounds, SoundSets};
 use crate::system::owner::System;
 use rc2k_core::audio::commands::SoundList;
 use rc2k_core::audio::load::Read;
+use std::sync::atomic::Ordering::Relaxed;
 
 struct GameLoader<'a> {
     audio: &'a AudioThread,
@@ -32,11 +33,11 @@ impl rc2k_core::audio::load::Loader for GameLoader<'_> {
             .set_first_voice(sound as usize, voice);
     }
     fn full(&mut self) -> bool {
-        self.audio.state.facts.voice_count.get() == VOICES
+        self.audio.state.facts.voice_count.load(Relaxed) == VOICES
     }
     fn shared(&mut self, at: rc2k_core::audio::load::At) -> Result<u32, Refused> {
         let audio = self.audio;
-        let count = audio.state.facts.voice_count.get();
+        let count = audio.state.facts.voice_count.load(Relaxed);
         Ok({
             crate::audio::samples::find_shared_voice(
                 audio,
@@ -189,7 +190,7 @@ pub(super) fn load_sounds(
     }
     let mut l = GameLoader { audio, system };
     let loaded = rc2k_core::audio::load::load(&mut l, &entries);
-    crate::remote::sound_loaded(audio.state.facts.voice_count.get(), VOICES, &list);
+    crate::remote::sound_loaded(audio.state.facts.voice_count.load(Relaxed), VOICES, &list);
     loaded
 }
 

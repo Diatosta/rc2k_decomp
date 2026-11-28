@@ -724,7 +724,7 @@ pub fn set_up_arcade_cars(race: &Race) -> Result<(), Refused> {
     let shared = &race.shared;
     if shared.vars().run_kind == 2 {
         text(SETUP_ARCADE_WORD, true);
-        let indent = crate::logfile::write_line::state::INDENT.atomic();
+        let indent = &crate::logfile::write_line::state::INDENT;
         indent.fetch_add(3, std::sync::atomic::Ordering::Relaxed);
         choose_arcade_opponents(shared)?;
         indent.fetch_sub(3, std::sync::atomic::Ordering::Relaxed);

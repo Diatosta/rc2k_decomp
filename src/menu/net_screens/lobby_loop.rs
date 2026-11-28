@@ -16,6 +16,7 @@ use rc2k_core::net::players::State;
 use rc2k_core::net::screens;
 use rc2k_core::net::screens::LIST_REFRESH_MS;
 use rc2k_core::system::time::Millis;
+use std::sync::atomic::Ordering::Relaxed;
 
 /// The lobby's own background back in the picture buffer, after a screen of another (the replay
 /// slots', the options') drew its own into it.
@@ -53,7 +54,7 @@ pub(super) fn lobby_loop(o: Owners<'static>) -> Result<LobbyEnd, Refused> {
     crate::net::loading::clear();
     crate::net::progress::clear();
     crate::menu::net_screens::show_background::show_background(o)?;
-    let now = system.session.key_clock.ticks.get();
+    let now = system.session.key_clock.ticks.load(Relaxed);
     list_state.write().move_clock = now;
     list_state.write().key_clock = now;
     net.lobby().edit.vals_mut().edited = None;
@@ -85,7 +86,7 @@ pub(super) fn lobby_loop(o: Owners<'static>) -> Result<LobbyEnd, Refused> {
             // kept as is).
             crate::net::list_players::refresh_players(net)?;
         }
-        list_state.write().frame_clock = system.session.key_clock.ticks.get();
+        list_state.write().frame_clock = system.session.key_clock.ticks.load(Relaxed);
         let key = list_key(list_state, o.input)?;
         let mut moved = false;
         if net.lobby().edit.vals().edited.is_some() {

@@ -11,6 +11,7 @@ use crate::memory::place::BytePlace;
 use rc2k_core::files::io::{IoFailure, Step};
 use std::cell::Cell;
 use std::fs::File;
+use std::sync::atomic::Ordering::Relaxed;
 
 // The base and locale directories: `files::state::{base_directory, locale_directory}`.
 
@@ -20,7 +21,7 @@ pub(super) const FULL_INSTALLATION: u32 = 3;
 /// The installation is a full one (the only kind this installer makes): the game reads the
 /// media mode (`files::state::MEDIA_MODE`) to know where its files are.
 pub(super) fn set_full_installation() {
-    crate::files::state::MEDIA_MODE.set(FULL_INSTALLATION);
+    crate::files::state::MEDIA_MODE.store(FULL_INSTALLATION, Relaxed);
 }
 
 // The installer's other variables (the run's flags and counters, the paths, the record's status

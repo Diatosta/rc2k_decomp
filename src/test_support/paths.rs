@@ -459,20 +459,21 @@ pub fn set_field_range<T: Cells>(record: &T, prefix: &str, bytes: &[u8]) -> bool
 mod tests {
     use super::*;
     use crate::memory::cells::ByteView;
-    use crate::memory::session::{Byte, Dword, Float, Word};
+    use crate::memory::session::{Byte, Float, Word};
+    use std::cell::Cell;
 
     /// A record of fixed layout with arrays and a nested record, for the byte view's paths.
     #[repr(C)]
     #[derive(rc2k_derive::Cells)]
     struct Pair {
         speed: Float,
-        gear: Dword,
+        gear: Cell<u32>,
     }
 
     #[repr(C)]
     #[derive(rc2k_derive::Cells)]
     struct Fixed {
-        head: [Dword; 3],
+        head: [Cell<u32>; 3],
         pairs: [Pair; 3],
         ratio: Float,
         tail: [Float; 4],
@@ -480,10 +481,10 @@ mod tests {
 
     fn fixed() -> Fixed {
         Fixed {
-            head: [Dword::new(1), Dword::new(2), Dword::new(3)],
+            head: [Cell::new(1), Cell::new(2), Cell::new(3)],
             pairs: core::array::from_fn(|k| Pair {
                 speed: Float::new(k as f32),
-                gear: Dword::new(k as u32),
+                gear: Cell::new(k as u32),
             }),
             ratio: Float::new(0.5),
             tail: core::array::from_fn(|k| Float::new(k as f32 + 0.25)),
@@ -550,14 +551,14 @@ mod tests {
         #[derive(rc2k_derive::Cells)]
         struct Free {
             a: Byte,
-            b: Dword,
+            b: Cell<u32>,
             c: [Word; 2],
             cars: [Inner; 2],
             inline: Inner,
         }
         let record = Free {
             a: Byte::new(1),
-            b: Dword::new(0x1234_5678),
+            b: Cell::new(0x1234_5678),
             c: [Word::new(0xAABB), Word::new(0xCCDD)],
             cars: [
                 Inner {
@@ -607,14 +608,14 @@ mod tests {
     fn a_range_starts_at_a_cell_of_an_array() {
         #[derive(rc2k_derive::Cells)]
         struct Free {
-            a: Dword,
-            b: [Dword; 3],
-            c: Dword,
+            a: Cell<u32>,
+            b: [Cell<u32>; 3],
+            c: Cell<u32>,
         }
         let record = Free {
-            a: Dword::new(1),
-            b: [Dword::new(2), Dword::new(3), Dword::new(4)],
-            c: Dword::new(5),
+            a: Cell::new(1),
+            b: [Cell::new(2), Cell::new(3), Cell::new(4)],
+            c: Cell::new(5),
         };
         let words = |bytes: Vec<u8>| -> Vec<u32> {
             bytes

@@ -632,7 +632,7 @@ fn place_sun(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), Refused
             window.borrow().view_centre[0],
         ],
         flat,
-        &crate::memory::session::Dword::new(0),
+        &std::cell::Cell::new(0u32),
     );
     let (ix, iy) = (ix as u32, iy as u32);
     let on = ix < ctx.reads.screen.width && iy < ctx.reads.screen.height;

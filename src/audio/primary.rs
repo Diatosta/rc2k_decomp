@@ -5,6 +5,7 @@ use crate::audio::own::AudioOwn;
 use crate::errors::Refused;
 use crate::platform::sound::{self, Buffer, SoundError};
 use rc2k_core::audio::modes::SoundMode;
+use std::sync::atomic::Ordering::Relaxed;
 
 /// The first index of the volume table whose volume is at least `volume` (signed), or 0x40.
 pub fn volume_index(state: &AudioOwn, volume: i32) -> u32 {
@@ -55,14 +56,14 @@ pub fn make_primary(audio: &crate::audio::own::AudioThread) -> Result<Option<Buf
     state.vars_mut().primary_buffer = Some(primary);
     state.vars_mut().primary_volume_kept = sound::volume(primary).ok();
     crate::audio::sound_device::set_primary_format(state, state.facts.sound_mode.get())?;
-    let (volume, stored) = master_volume(state.settings.master_volume.get(), || {
+    let (volume, stored) = master_volume(state.settings.master_volume.load(Relaxed), || {
         // (A volume that was not kept is the loudest.)
         volume_index(state, state.vars().primary_volume_kept.unwrap_or(0))
     });
     if stored {
-        state.settings.master_volume.set(volume);
+        state.settings.master_volume.store(volume, Relaxed);
     }
-    audio.levels.general_volume.set(volume);
+    audio.levels.general_volume.store(volume, Relaxed);
     crate::audio::set_master_volume::set_master_volume(state, volume);
     Ok(Some(primary))
 }

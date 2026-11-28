@@ -365,7 +365,7 @@ fn state(o: &Owners<'static>, course: &Course) -> String {
         u32::from(course.in_race()),
         screens.loop_flags.menu.get().ok(),
         screens.loop_flags.read().item,
-        o.system.session.flags.window_focused.get(),
+        u32::from(o.system.session.flags.window_focused.is_set()),
         CAR.speed,
         CAR.stage_time,
         CAR.splits_passed,
@@ -379,7 +379,11 @@ fn state(o: &Owners<'static>, course: &Course) -> String {
         ahead_map.1,
         near_map.0,
         near_map.1,
-        o.audio.state.facts.channels_used.get(),
+        o.audio
+            .state
+            .facts
+            .channels_used
+            .load(std::sync::atomic::Ordering::Relaxed),
         LAST_PEAK.swap(0, std::sync::atomic::Ordering::Relaxed),
         CAR.car_heading as i32,
         CAR.gear,
@@ -1218,7 +1222,10 @@ pub fn sim_hash_step(race: &Race) {
     crate::program_log::log(&format!(
         "sim hash {tick}: {:016x}, random {:08x}",
         crate::drive::sim_hash::total(&groups),
-        race.shared.random.state.get()
+        race.shared
+            .random
+            .state
+            .load(std::sync::atomic::Ordering::Relaxed)
     ));
     // With `RC2K_SIM_CHUNKS` too: each car block's hash, to find which part of the blocks
     // differs between two runs.

@@ -66,12 +66,12 @@ There are two families (`src/memory/session.rs`):
 
 | | Atomic cells | Plain cells |
 | --- | --- | --- |
-| Types | `Dword`, `Int`, `Float`, `Flag`, `Word`, `Byte`, `Bytes<N>` | `PlainDword`, `PlainInt`, `PlainFloat`, `PlainFlag`, `PlainWord`, `PlainByte`, `PlainBytes<N>`, `Plain<T>` |
+| Types | `AtomicU32`, `Int`, `Float`, `Flag`, `Word`, `Byte`, `Bytes<N>` | `PlainDword`, `PlainInt`, `PlainFloat`, `PlainFlag`, `PlainWord`, `PlainByte`, `PlainBytes<N>`, `Plain<T>` |
 | Made of | A standard atomic integer | A standard `Cell` |
 | May be used by | Any thread | One thread at a time |
 | Used for | State the input, audio or network thread also reads | Everything else |
 
-A float cell stores the float's bits, so `Float` and `Dword` are the same size and a value can
+A float cell stores the float's bits, so `Float` and `AtomicU32` are the same size and a value can
 be read either way, which the original code sometimes does.
 
 Plain cells are faster, but nothing stops two threads from using one at once except the

@@ -72,8 +72,6 @@ pub trait Walk {
     fn range_bytes(&self, path: &str, length: usize) -> Vec<u8>;
     /// The cells `range_bytes` names set from `bytes`; says whether the record held that many.
     fn set_range_bytes(&self, path: &str, bytes: &[u8]) -> bool;
-    /// The address of the first cell `path` names (`paths::first_addr`).
-    fn first_addr(&self, path: &str) -> Option<usize>;
     /// A copy of every cell of the record behind the store; the function returned puts the
     /// copy back (a store that is a part of a record keeps the whole record).
     fn keep(&self) -> Box<dyn Fn() + '_>;
@@ -109,10 +107,6 @@ impl<T: Cells> Walk for T {
         super::paths::set_field_range(self, path, bytes)
     }
 
-    fn first_addr(&self, path: &str) -> Option<usize> {
-        super::paths::first_addr(self, path)
-    }
-
     fn keep(&self) -> Box<dyn Fn() + '_> {
         kept(self)
     }
@@ -137,11 +131,6 @@ impl<S: Cells> Walk for OnGame<S> {
     fn set_range_bytes(&self, path: &str, bytes: &[u8]) -> bool {
         crate::memory::session::assert_game_thread();
         super::paths::set_field_range(self.whole, path, bytes)
-    }
-
-    fn first_addr(&self, path: &str) -> Option<usize> {
-        crate::memory::session::assert_game_thread();
-        super::paths::first_addr(self.whole, path)
     }
 
     fn keep(&self) -> Box<dyn Fn() + '_> {
@@ -207,8 +196,6 @@ impl<T: PlainRecord + 'static> Holder for Fixed<T> {
 /// A game-thread plain record as a listed store (see the module doc).
 struct OnPlain<H: Holder + 'static> {
     holder: &'static H,
-    /// Where the value lives, for a store that is one cell (the places a setting's table names).
-    cell_addr: Option<usize>,
 }
 
 #[allow(
@@ -264,10 +251,6 @@ impl<H: Holder> Walk for OnPlain<H> {
         self.holder.write(record)
     }
 
-    fn first_addr(&self, path: &str) -> Option<usize> {
-        self.cell_addr.filter(|_| path.is_empty())
-    }
-
     fn keep(&self) -> Box<dyn Fn() + '_> {
         crate::memory::session::assert_game_thread();
         let copy = self.holder.read();
@@ -282,29 +265,20 @@ impl<H: Holder> Walk for OnPlain<H> {
 fn on_plain<T: PlainRecord + 'static>(
     cell: &'static std::cell::RefCell<T>,
 ) -> &'static OnPlain<std::cell::RefCell<T>> {
-    Box::leak(Box::new(OnPlain {
-        holder: cell,
-        cell_addr: None,
-    }))
+    Box::leak(Box::new(OnPlain { holder: cell }))
 }
 
 /// A game-thread `Cell` of a plain value as a listed store.
 fn on_cell<T: PlainRecord + Copy + 'static>(
     cell: &'static std::cell::Cell<T>,
 ) -> &'static OnPlain<std::cell::Cell<T>> {
-    Box::leak(Box::new(OnPlain {
-        holder: cell,
-        cell_addr: Some(std::ptr::from_ref(cell).addr()),
-    }))
+    Box::leak(Box::new(OnPlain { holder: cell }))
 }
 
 /// A plain record nothing writes as a listed store (read by path, never put back).
 fn on_plain_fixed<T: PlainRecord + 'static>(record: &'static T) -> &'static OnPlain<Fixed<T>> {
     let holder: &'static Fixed<T> = Box::leak(Box::new(Fixed(record)));
-    Box::leak(Box::new(OnPlain {
-        holder,
-        cell_addr: None,
-    }))
+    Box::leak(Box::new(OnPlain { holder }))
 }
 
 /// A game-thread byte buffer (`PlainBuffer`) as a listed store: the path is always the whole
@@ -348,10 +322,6 @@ impl<const N: usize> Walk for OnBuffer<N> {
     fn set_range_bytes(&self, path: &str, bytes: &[u8]) -> bool {
         crate::memory::session::assert_game_thread();
         path.is_empty() && self.buffer.write_at(0, bytes, "a registry store").is_ok()
-    }
-
-    fn first_addr(&self, _path: &str) -> Option<usize> {
-        None
     }
 
     fn keep(&self) -> Box<dyn Fn() + '_> {
@@ -421,10 +391,6 @@ impl Walk for OnList {
     fn set_range_bytes(&self, path: &str, bytes: &[u8]) -> bool {
         crate::memory::session::assert_game_thread();
         path.is_empty() && self.put(bytes)
-    }
-
-    fn first_addr(&self, _path: &str) -> Option<usize> {
-        None
     }
 
     fn keep(&self) -> Box<dyn Fn() + '_> {

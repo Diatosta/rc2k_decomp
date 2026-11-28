@@ -8,7 +8,7 @@ use crate::input::pad::plugged_in;
 use crate::input::shared::CONTROLLERS;
 
 pub(super) fn list_joysticks(input: &Input) -> Result<(), BadInput> {
-    if input.devices.no_joysticks.is_set() {
+    if input.devices.joystick.get().no_joysticks {
         return Ok(());
     }
     for info in plugged_in() {
@@ -29,7 +29,7 @@ pub(super) fn list_joysticks(input: &Input) -> Result<(), BadInput> {
 /// entry, and the players who chose it, stay as they were; with the table full, a pad plugged
 /// in takes the place of an entry whose pad is unplugged.
 pub(super) fn list_new_joysticks(input: &Input) -> Result<(), BadInput> {
-    if input.devices.no_joysticks.is_set() {
+    if input.devices.joystick.get().no_joysticks {
         return Ok(());
     }
     let before = input.devices.controller_count();

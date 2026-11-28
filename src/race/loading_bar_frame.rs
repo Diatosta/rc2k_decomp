@@ -145,8 +145,8 @@ fn frame(o: crate::owners::Owners<'static>, share: u32) -> Result<(), Refused> {
     }
     // A frame that cannot be drawn is skipped: the load goes on and the next frame tries again.
     'frame: {
-        let active: u32 = session.flags.window_active.get();
-        if !frame_tried(active != 0, system.window_loop().lost.get()) {
+        let active = session.flags.window_active.is_set();
+        if !frame_tried(active, system.window_loop().lost.get()) {
             break 'frame;
         }
         begin_scene::begin_scene(race, d3d, o.scene.scratch.game_scratch());

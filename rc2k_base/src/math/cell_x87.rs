@@ -3,7 +3,7 @@
 use crate::math::x87_float::{self as bh, X};
 use crate::memory::session::Cell32;
 
-/// Loads and stores for the cells (`Float`, `Dword`) the float code works on.
+/// Loads and stores for the cells (`Float`, `Cell<u32>`) the float code works on.
 pub trait CellX87 {
     /// The cell's float.
     fn ld(&self) -> X;

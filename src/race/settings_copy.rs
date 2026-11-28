@@ -9,14 +9,12 @@
 use crate::errors::Refused;
 use crate::gfx::owner::Gfx;
 use crate::math::x87;
-#[cfg(test)]
-use crate::memory::session::Dword;
-use crate::memory::session::DwordLike;
 use crate::owners::Owners;
 use crate::physics::car_store::Car;
 use crate::race::owner::Race;
 use crate::race::state_store::RaceCar;
 use rc2k_core::hud::pieces::bits_from_settings;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 #[cfg(test)]
 mod old_machine;
 
@@ -26,7 +24,7 @@ mod old_machine;
 pub enum StepOperand {
     /// A cell of the physics block (the reference machine's tables).
     #[cfg(test)]
-    Cell(&'static Dword),
+    Cell(&'static AtomicU32),
     /// A word of player `n`'s settings in the race's variables (`settings.cars[n]`), by field.
     #[cfg(test)]
     Setting(usize, SettingWord),
@@ -44,8 +42,10 @@ pub enum StepOperand {
     /// A float of car block n picked by a field function, by its bits (for tests).
     #[cfg(test)]
     CarFloatAt(usize, CarFloat),
-    /// A dword of one of the owners (`var!(@o menus.options.lens_flare)`).
-    Owned(for<'a> fn(&'a Owners<'a>) -> &'a dyn DwordLike),
+    /// A plain dword cell of one of the owners (`var!(@o gfx.display.choices.mipmapping)`).
+    Owned(for<'a> fn(&'a Owners<'a>) -> &'a std::cell::Cell<u32>),
+    /// A dword of one of the owners that other threads read (`var!(@atomic audio.levels.engine_volume)`).
+    OwnedAtomic(for<'a> fn(&'a Owners<'a>) -> &'a AtomicU32),
     /// A field of a store of plain values, read and written by functions
     /// (`var!(@plain menus.options; lens_flare)`).
     Plain {
@@ -54,7 +54,7 @@ pub enum StepOperand {
     },
 }
 use crate::memory::plain_place::WordMut;
-use StepOperand::{CarCell, Owned, Plain};
+use StepOperand::{CarCell, Owned, OwnedAtomic, Plain};
 #[cfg(test)]
 use StepOperand::{CarFloatAt, CarWordAt};
 #[cfg(test)]
@@ -77,7 +77,7 @@ impl StepOperand {
     pub fn get_with(self, o: &Owners<'static>) -> u32 {
         match self {
             #[cfg(test)]
-            Cell(cell) => cell.get(),
+            Cell(cell) => cell.load(Relaxed),
             #[cfg(test)]
             Setting(n, f) => *f(&mut o.race.shared.state.data_mut().settings.cars[n]),
             #[cfg(test)]
@@ -90,6 +90,7 @@ impl StepOperand {
             #[cfg(test)]
             CarFloatAt(n, f) => f(&mut o.race.car_blocks_mut().cars[n]).to_bits(),
             Owned(f) => f(o).get(),
+            OwnedAtomic(f) => f(o).load(Relaxed),
             Plain { get, .. } => get(o),
         }
     }
@@ -98,7 +99,7 @@ impl StepOperand {
     pub fn set_with(self, o: &Owners<'static>, v: u32) {
         match self {
             #[cfg(test)]
-            Cell(cell) => cell.set(v),
+            Cell(cell) => cell.store(v, Relaxed),
             #[cfg(test)]
             Setting(n, f) => *f(&mut o.race.shared.state.data_mut().settings.cars[n]) = v,
             #[cfg(test)]
@@ -115,6 +116,7 @@ impl StepOperand {
             #[cfg(test)]
             CarFloatAt(n, f) => *f(&mut o.race.car_blocks_mut().cars[n]) = f32::from_bits(v),
             Owned(f) => f(o).set(v),
+            OwnedAtomic(f) => f(o).store(v, Relaxed),
             Plain { set, .. } => set(o, v),
         }
     }
@@ -240,7 +242,15 @@ macro_rules! var {
     };
     (@o $($f:tt)+) => {
         $crate::race::settings_copy::StepOperand::Owned({
-            fn f<'a>(o: &'a $crate::owners::Owners<'a>) -> &'a dyn $crate::memory::session::DwordLike {
+            fn f<'a>(o: &'a $crate::owners::Owners<'a>) -> &'a std::cell::Cell<u32> {
+                &o.$($f)+
+            }
+            f
+        })
+    };
+    (@atomic $($f:tt)+) => {
+        $crate::race::settings_copy::StepOperand::OwnedAtomic({
+            fn f<'a>(o: &'a $crate::owners::Owners<'a>) -> &'a std::sync::atomic::AtomicU32 {
                 &o.$($f)+
             }
             f
@@ -248,7 +258,7 @@ macro_rules! var {
     };
     (@gfx $($f:tt)+) => {
         $crate::race::settings_copy::StepOperand::Owned({
-            fn f<'a>(o: &'a $crate::owners::Owners<'a>) -> &'a dyn $crate::memory::session::DwordLike {
+            fn f<'a>(o: &'a $crate::owners::Owners<'a>) -> &'a std::cell::Cell<u32> {
                 &o.gfx.$($f)+
             }
             f
@@ -492,7 +502,7 @@ fn copy_in(race: &Race, gfx: &Gfx, fx: &mut impl Effects) -> Result<(), Refused>
         *balance = 0x100u32.wrapping_sub(*balance);
     }
     for car in 0..seats(race) {
-        let colours = shared.state.controls[car].gearing.get();
+        let colours = shared.state.controls[car].gearing();
         shared.vars_mut().car_colours[car] = colours;
     }
     for (k, s) in players(race) {

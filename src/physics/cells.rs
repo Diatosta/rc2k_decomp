@@ -1,26 +1,25 @@
-use crate::memory::session::DwordLike;
-pub use crate::memory::session::DwordRow;
+use std::cell::Cell;
 
 /// A word the notice and event steps write only when it changed: a dword cell (by reference) or a
 /// plain word of a record (by mutable reference).
-pub trait DwordPlace {
+pub trait WordPlace {
     fn put(&mut self, v: u32);
 }
 
-impl<T: DwordLike + ?Sized> DwordPlace for &T {
+impl WordPlace for &Cell<u32> {
     fn put(&mut self, v: u32) {
         self.set(v);
     }
 }
 
-impl DwordPlace for &mut u32 {
+impl WordPlace for &mut u32 {
     fn put(&mut self, v: u32) {
         **self = v;
     }
 }
 
 /// `now` into the word when it is not `was` (what was read from it).
-pub(super) fn set_changed(mut c: impl DwordPlace, was: u32, now: u32) {
+pub(super) fn set_changed(mut c: impl WordPlace, was: u32, now: u32) {
     if now != was {
         c.put(now);
     }
@@ -33,27 +32,44 @@ pub(super) fn set_flag_changed(flag: &mut bool, was: bool, now: bool) {
     }
 }
 
+/// A row of words: cells by reference, or the plain words of a record.
+pub trait WordRow<const N: usize> {
+    fn row(&self) -> [u32; N];
+}
+
+impl<const N: usize> WordRow<N> for [Cell<u32>; N] {
+    fn row(&self) -> [u32; N] {
+        std::array::from_fn(|k| self[k].get())
+    }
+}
+
+impl<const N: usize> WordRow<N> for [u32; N] {
+    fn row(&self) -> [u32; N] {
+        *self
+    }
+}
+
 /// The values of `cells`.
-pub fn values<const N: usize>(cells: &impl DwordRow<N>) -> [u32; N] {
+pub fn values<const N: usize>(cells: &impl WordRow<N>) -> [u32; N] {
     cells.row()
 }
 
 /// A run of words written one by one: cells by reference, or the plain words of a record.
-pub trait DwordPlaces {
+pub trait WordPlaces {
     fn put_at(&mut self, k: usize, v: u32);
     fn len(&self) -> usize;
 }
 
-impl<C: DwordLike> DwordPlaces for &[C] {
+impl WordPlaces for &[Cell<u32>] {
     fn put_at(&mut self, k: usize, v: u32) {
         self[k].set(v);
     }
     fn len(&self) -> usize {
-        <[C]>::len(self)
+        <[Cell<u32>]>::len(self)
     }
 }
 
-impl<C: DwordLike, const N: usize> DwordPlaces for &[C; N] {
+impl<const N: usize> WordPlaces for &[Cell<u32>; N] {
     fn put_at(&mut self, k: usize, v: u32) {
         self[k].set(v);
     }
@@ -62,7 +78,7 @@ impl<C: DwordLike, const N: usize> DwordPlaces for &[C; N] {
     }
 }
 
-impl DwordPlaces for &mut [u32] {
+impl WordPlaces for &mut [u32] {
     fn put_at(&mut self, k: usize, v: u32) {
         self[k] = v;
     }
@@ -71,7 +87,7 @@ impl DwordPlaces for &mut [u32] {
     }
 }
 
-impl<const N: usize> DwordPlaces for &mut [u32; N] {
+impl<const N: usize> WordPlaces for &mut [u32; N] {
     fn put_at(&mut self, k: usize, v: u32) {
         self[k] = v;
     }
@@ -81,7 +97,7 @@ impl<const N: usize> DwordPlaces for &mut [u32; N] {
 }
 
 /// What changed from `was` to `now` stored into `cells`.
-pub(super) fn set_values_changed(mut cells: impl DwordPlaces, was: &[u32], now: &[u32]) {
+pub(super) fn set_values_changed(mut cells: impl WordPlaces, was: &[u32], now: &[u32]) {
     for (k, (&w, &n)) in was.iter().zip(now).enumerate().take(cells.len()) {
         if n != w {
             cells.put_at(k, n);

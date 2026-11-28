@@ -119,7 +119,7 @@ pub fn pump(o: crate::owners::Owners<'static>) {
             Event::Focus(focused) => {
                 // The input thread reads the devices (and does not sleep a second a tick) while
                 // the window is focused.
-                system.session.flags.window_focused.set(focused as u32);
+                system.session.flags.window_focused.set(focused);
                 // Fingers on the screen when the app is sent away or comes back may never
                 // be lifted for it (a system gesture took them).
                 #[cfg(touch_screen)]

@@ -184,7 +184,7 @@ fn copy_header_settings_of(
         (1, 0x37, car.view),
         (4, 0x9, shared.replay_file().season_code),
         (4, 0x2E, game.cheats.read().cheats),
-        (1, 0x40, shared.state.controls[0].gearing.get()),
+        (1, 0x40, shared.state.controls[0].gearing()),
         (1, 0x41, car.gear_ratio),
         (1, 0x42, car.tyre),
         (1, 0x43, car.brake_balance),
@@ -488,7 +488,6 @@ mod seal_key_tests {
 #[cfg(test)]
 mod header_tests {
     use super::*;
-    use crate::memory::session::DwordLike;
     use crate::test_support::own::race;
 
     const LOCALE: &str = "owners.strings.language.locale";
@@ -638,13 +637,13 @@ mod header_tests {
             state_word!(settings.cars[0].ride_height),
             state_word!(settings.cars[0].suspension_stiffness),
         ];
-        let cells: [&dyn DwordLike; 1] = [&shared.state.controls[0].gearing];
+        let controls = &shared.state.controls[0];
         let kept_season = shared.replay_file().season_code;
         let kept_patches = shared.work().patches;
         let locale = &crate::test_support::own::strings().language.locale;
         let header = &shared.replays().header;
         let kept_words = words.map(|w| shared.state.word(w));
-        let kept_cells = cells.map(DwordLike::get);
+        let kept_gearing = controls.gearing();
         let kept_cheats = crate::test_support::own::data().cheats.read().cheats;
         let kept_locale = locale.get(8);
         let kept_header: Vec<u8> = (0..16).map(|i| header.get(i)).collect();
@@ -657,9 +656,7 @@ mod header_tests {
             for w in words {
                 shared.state.set_word(w, next(&mut state) as u32);
             }
-            for c in &cells {
-                c.set(next(&mut state) as u32);
-            }
+            controls.set_gearing(next(&mut state) as u32);
             shared.replay_file_mut().season_code = next(&mut state) as u32;
             for patch in &mut shared.work_mut().patches {
                 *patch = next(&mut state) as u32;
@@ -693,9 +690,7 @@ mod header_tests {
         for (w, v) in words.into_iter().zip(kept_words) {
             shared.state.set_word(w, v);
         }
-        for (c, v) in cells.iter().zip(kept_cells) {
-            c.set(v);
-        }
+        controls.set_gearing(kept_gearing);
         shared.replay_file_mut().season_code = kept_season;
         shared.work_mut().patches = kept_patches;
         crate::test_support::own::data().cheats.write().cheats = kept_cheats;

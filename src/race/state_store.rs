@@ -3,9 +3,11 @@
 //! game's thread (`RaceData`), and beside them the players' controls (`PlayerControls`), atomic
 //! cells the input thread reads and writes too.
 
-use crate::memory::session::{Bytes, Dword, GameThread};
+use crate::memory::session::{Bytes, GameThread};
+use rc2k_core::menu::player::Player;
 use rc2k_core::menu::race_outcome::RaceOutcome;
 use std::cell::{Ref, RefCell, RefMut};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 /// A gap's first bytes: `runs` are (offset, bytes) of the non-zero ones.
 const fn sparse<const N: usize>(runs: &[(usize, &[u8])]) -> [u8; N] {
@@ -75,42 +77,81 @@ pub struct RaceCar {
     pub view: u32,
 }
 
-/// The controls of one player's settings (the record from `Player.controller` on): the input
-/// thread reads them to set a device up and makes the second player's controller none when it is
-/// the first's (`input::device_command`), so they are atomic cells beside the game thread's
-/// part.
+/// The controls of one player's settings (the record from `Player.controller` on), atomic cells
+/// beside the game thread's part.
+///
+/// Threads: the game's thread writes every word (the front end's pages, the replay viewer, a record
+/// taken in: `take_settings`); the input thread reads them all to set a device up and writes
+/// `controller` alone, when it makes a later player's controller none because it is an earlier
+/// player's (`input::device_command`).
 #[cfg_attr(test, repr(C))]
 #[cfg_attr(test, derive(rc2k_derive::Cells))]
 pub struct PlayerControls {
     /// `Player.controller`.
-    pub controller: Dword,
+    pub controller: AtomicU32,
     /// `Player.gearing`; the network lobby keeps the car's colours here.
-    pub gearing: Dword,
+    pub gearing: AtomicU32,
     /// `Player.sensitivity_level`.
-    pub sensitivity_level: Dword,
+    pub sensitivity_level: AtomicU32,
     /// `Player.axis_codes`, the four bytes as one word.
-    pub axis_codes: Dword,
+    pub axis_codes: AtomicU32,
     /// `Player.controller_mode`.
-    pub controller_mode: Dword,
+    pub controller_mode: AtomicU32,
     /// `Player.end_zone_pct`: the end zone, percent.
-    pub end_zone_pct: Dword,
+    pub end_zone_pct: AtomicU32,
     /// `Player.centre_dead_zone_pct`: the centre dead zone, percent.
-    pub centre_dead_zone_pct: Dword,
+    pub centre_dead_zone_pct: AtomicU32,
     /// `Player.strength`.
-    pub strength: Dword,
+    pub strength: AtomicU32,
     /// The record's word after `strength`: not taken (the saved record keeps its place).
-    pub padding_after_strength: Dword,
+    pub padding_after_strength: AtomicU32,
     /// The twelve bindings' controller words (`input::set_up_device`, by
     /// `rc2k_core::input::devices::DEVICE_BINDINGS`): `Player.bindings`' eleven words go to all but
     /// `UNSET_BINDING` (`race::single_rally`, `net::take_player_settings`).
-    pub bindings: [Dword; 12],
+    pub bindings: [AtomicU32; 12],
     /// `Player.keys`: the 12 bytes of the controls.
     pub keys: Bytes<12>,
 }
 
 impl PlayerControls {
+    /// The controller chosen (0 none, else the pad's number + 1).
+    pub fn controller(&self) -> u32 {
+        self.controller.load(Relaxed)
+    }
+
+    pub fn set_controller(&self, controller: u32) {
+        self.controller.store(controller, Relaxed);
+    }
+
+    /// The car's colours (the network lobby keeps them in the gearing word).
+    pub fn gearing(&self) -> u32 {
+        self.gearing.load(Relaxed)
+    }
+
+    pub fn set_gearing(&self, gearing: u32) {
+        self.gearing.store(gearing, Relaxed);
+    }
+
+    /// The controller settings of a player's record: the controller, gearing, sensitivity, axes,
+    /// mode, dead zones and strength, and the record's eleven bindings.
+    pub fn take_settings(&self, p: &Player) {
+        self.controller.store(p.controller, Relaxed);
+        self.gearing.store(p.gearing, Relaxed);
+        self.sensitivity_level.store(p.sensitivity_level, Relaxed);
+        self.axis_codes
+            .store(u32::from_le_bytes(p.axis_codes), Relaxed);
+        self.controller_mode.store(p.controller_mode, Relaxed);
+        self.end_zone_pct.store(p.end_zone_pct, Relaxed);
+        self.centre_dead_zone_pct
+            .store(p.centre_dead_zone_pct, Relaxed);
+        self.strength.store(p.strength, Relaxed);
+        for (cell, word) in self.recorded_bindings().zip(p.bindings.words()) {
+            cell.store(word, Relaxed);
+        }
+    }
+
     /// The binding words the player's record's eleven go to, in order: all but `UNSET_BINDING`.
-    pub fn recorded_bindings(&self) -> impl Iterator<Item = &Dword> {
+    pub fn recorded_bindings(&self) -> impl Iterator<Item = &AtomicU32> {
         let (head, tail) = self.bindings.split_at(UNSET_BINDING);
         head.iter().chain(&tail[1..])
     }
@@ -567,28 +608,28 @@ const fn starting_car(race_number: u32) -> RaceCar {
 /// A player's controls as the game starts them: the keys.
 const fn starting_controls(keys: &[u8; 12]) -> PlayerControls {
     PlayerControls {
-        controller: Dword::new(0),
-        gearing: Dword::new(0),
-        sensitivity_level: Dword::new(0),
-        axis_codes: Dword::new(0x2011000),
-        controller_mode: Dword::new(0),
-        end_zone_pct: Dword::new(0),
-        centre_dead_zone_pct: Dword::new(0xa),
-        strength: Dword::new(0),
-        padding_after_strength: Dword::new(0),
+        controller: AtomicU32::new(0),
+        gearing: AtomicU32::new(0),
+        sensitivity_level: AtomicU32::new(0),
+        axis_codes: AtomicU32::new(0x2011000),
+        controller_mode: AtomicU32::new(0),
+        end_zone_pct: AtomicU32::new(0),
+        centre_dead_zone_pct: AtomicU32::new(0xa),
+        strength: AtomicU32::new(0),
+        padding_after_strength: AtomicU32::new(0),
         bindings: [
-            Dword::new(0x200),
-            Dword::new(0x100),
-            Dword::new(0x400),
-            Dword::new(0x800),
-            Dword::new(0x201),
-            Dword::new(0x101),
-            Dword::new(2),
-            Dword::new(0),
-            Dword::new(0),
-            Dword::new(0),
-            Dword::new(0),
-            Dword::new(0),
+            AtomicU32::new(0x200),
+            AtomicU32::new(0x100),
+            AtomicU32::new(0x400),
+            AtomicU32::new(0x800),
+            AtomicU32::new(0x201),
+            AtomicU32::new(0x101),
+            AtomicU32::new(2),
+            AtomicU32::new(0),
+            AtomicU32::new(0),
+            AtomicU32::new(0),
+            AtomicU32::new(0),
+            AtomicU32::new(0),
         ],
         keys: Bytes::new(sparse::<12>(&[(0x0, keys)])),
     }

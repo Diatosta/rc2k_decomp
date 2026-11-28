@@ -9,36 +9,37 @@
 //! stores. The commands the game sends the audio thread wait in a locked queue (`sound::queue`).
 
 use crate::audio::stream::AudioStream;
-use crate::memory::session::{Dword, DwordLike, Flag};
+use crate::memory::session::Flag;
+use crate::memory::shared_record::SharedRecord;
 use rc2k_core::audio::modes::{AudioChoices, AudioOptions, SoundMode};
 use rc2k_core::audio::voices::{Dirty, MixerChannel, Voice, VoiceKind, VoiceState};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 /// A sound mode shared between threads: an atomic word read and written whole (the options file
-/// and the settings hold it as a number: `DwordLike`).
-pub struct ModeCell(Dword);
+/// holds it as a number: `bits`).
+pub struct ModeCell(AtomicU32);
 
 impl ModeCell {
     pub const fn new(mode: SoundMode) -> Self {
-        Self(Dword::new(mode.bits()))
+        Self(AtomicU32::new(mode.bits()))
     }
 
     pub fn get(&self) -> SoundMode {
-        SoundMode::from_bits(self.0.get())
+        SoundMode::from_bits(self.0.load(Relaxed))
     }
 
     pub fn set(&self, mode: SoundMode) {
-        self.0.set(mode.bits());
-    }
-}
-
-impl DwordLike for ModeCell {
-    fn get(&self) -> u32 {
-        self.0.get()
+        self.0.store(mode.bits(), Relaxed);
     }
 
-    fn set(&self, value: u32) {
-        self.0.set(value);
+    /// The mode's number, as the options file holds it.
+    pub fn bits(&self) -> u32 {
+        self.0.load(Relaxed)
+    }
+
+    /// The mode from the options file's number.
+    pub fn set_bits(&self, bits: u32) {
+        self.0.store(bits, Relaxed);
     }
 }
 
@@ -65,16 +66,16 @@ pub struct AudioSettings {
     ///
     /// Threads: the game thread sets it (settings); the audio thread reads it at start and in
     /// the device set-up.
-    pub mix_rate: Dword,
+    pub mix_rate: AtomicU32,
     /// The master volume, 0 ..= 0x40 (saved in `var\ral.dat`).
     ///
     /// Threads: the game thread sets it (menus, race, saves); the audio thread reads it for the
     /// master volume command.
-    pub master_volume: Dword,
+    pub master_volume: AtomicU32,
     /// The work buffer's KB (`wavheapsize`).
     ///
     /// Threads: the game thread sets it (settings); the audio thread reads it when it starts.
-    pub sample_buffer_kb: Dword,
+    pub sample_buffer_kb: AtomicU32,
     /// No music (`nomusic`).
     ///
     /// Threads: the game thread sets it (settings); the audio thread reads it in the stream
@@ -86,7 +87,7 @@ pub struct AudioSettings {
     pub sounds_held_back: Flag,
     /// Which of tunes 10 .. 15 the next tune 0xA is (0 .. 5), kept in `var\ral.dat`; the audio
     /// thread's music command steps it, the game's thread loads and saves it.
-    pub tune_turn: Dword,
+    pub tune_turn: AtomicU32,
 }
 
 /// What the audio thread says of itself, for the game's thread (the debug page, the remote driver,
@@ -101,11 +102,11 @@ pub struct AudioFacts {
     /// The voices made so far.
     ///
     /// Threads: the audio thread; the game thread reads it for the debug page.
-    pub voice_count: Dword,
+    pub voice_count: AtomicU32,
     /// The channels held by voices.
     ///
     /// Threads: the audio thread sets it; the debug page and the remote driver read it.
-    pub channels_used: Dword,
+    pub channels_used: AtomicU32,
 }
 
 /// The audio variables both the game's thread and the audio thread touch.
@@ -124,42 +125,12 @@ pub struct AudioShared {
     ///
     /// Threads: the game thread edits it (menus, settings page); the audio thread reads it when
     /// it chooses modes.
-    pub audio_options: Locked<AudioOptions>,
+    pub audio_options: SharedRecord<AudioOptions>,
 }
-
-/// A record shared by the audio thread and the game thread: copied out and in whole, each under the
-/// lock for the copy only.
-pub struct Locked<T: Copy>(Mutex<T>);
 
 /// A stream player's record: the audio thread plays it, the game thread reads whether it plays and
 /// its volume.
-pub type StreamSlot = Locked<AudioStream>;
-
-impl<T: Copy> Locked<T> {
-    pub const fn new(record: T) -> Self {
-        Self(Mutex::new(record))
-    }
-
-    fn locked(&self) -> std::sync::MutexGuard<'_, T> {
-        self.0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
-    /// A copy of the record.
-    pub fn get(&self) -> T {
-        *self.locked()
-    }
-
-    pub fn set(&self, record: T) {
-        *self.locked() = record;
-    }
-
-    /// The record changed by `change`, under the lock.
-    pub fn update(&self, change: impl FnOnce(&mut T)) {
-        change(&mut self.locked());
-    }
-}
+pub type StreamSlot = SharedRecord<AudioStream>;
 
 /// A voice not in use: free (sound -2), 44100 Hz, scale 0x40.
 pub(super) const VOICE_FREE: Voice = Voice {
@@ -214,17 +185,17 @@ impl AudioShared {
                 no_audio: Flag::new(false),
                 menu_sound_mode: ModeCell::new(SoundMode::NONE),
                 race_sound_mode: ModeCell::new(SoundMode::NONE),
-                mix_rate: Dword::new(0xac44),
-                master_volume: Dword::new(0x41),
-                sample_buffer_kb: Dword::new(0x400),
+                mix_rate: AtomicU32::new(0xac44),
+                master_volume: AtomicU32::new(0x41),
+                sample_buffer_kb: AtomicU32::new(0x400),
                 no_music: Flag::new(false),
                 sounds_held_back: Flag::new(false),
-                tune_turn: Dword::new(0),
+                tune_turn: AtomicU32::new(0),
             },
             facts: AudioFacts {
                 sound_mode: ModeCell::new(SoundMode::NONE),
-                voice_count: Dword::new(0),
-                channels_used: Dword::new(0),
+                voice_count: AtomicU32::new(0),
+                channels_used: AtomicU32::new(0),
             },
             sound_stream: StreamSlot::new(AudioStream {
                 playing: false,
@@ -250,7 +221,7 @@ impl AudioShared {
                 step: 0x8000,
                 tail: 0x8000,
             }),
-            audio_options: Locked::new(AudioOptions {
+            audio_options: SharedRecord::new(AudioOptions {
                 kept: false,
                 choice: AudioChoices {
                     quality: 2,

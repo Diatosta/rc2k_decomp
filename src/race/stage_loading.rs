@@ -33,7 +33,6 @@ pub fn load_stage(race: &'static Race, o: crate::owners::Owners<'static>) -> Res
     crate::logfile::load_times::begin("load_stage: loading picture, car sounds");
     let indent = |by: i32| {
         crate::logfile::write_line::state::INDENT
-            .atomic()
             .fetch_add(by as u32, std::sync::atomic::Ordering::Relaxed);
     };
     let mut word = 0;

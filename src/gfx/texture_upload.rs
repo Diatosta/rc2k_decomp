@@ -8,7 +8,7 @@ use crate::gfx::read_texture_picture::read_texture_picture;
 use crate::gfx::texture_pixels::{
     KEPT, alpha_from_kept, grade_texture, grading, key_texture_colours, least_colour,
 };
-use crate::memory::session::{Dword, Run};
+use crate::memory::session::{Run, SharedWord};
 
 pub const TEXTURES: u32 = 0x140;
 
@@ -102,7 +102,7 @@ impl TextureRecord {
 /// A texture record kept as dwords (a pool's cell): read and written whole as
 /// `Shared<TextureRecord>` was, through its cells.
 #[repr(transparent)]
-pub struct RecordCell([Dword; 30]);
+pub struct RecordCell([SharedWord; 30]);
 
 /// A record's dwords as a run.
 impl Run for RecordCell {
@@ -204,7 +204,7 @@ impl TextureFormat {
 
 /// A pixel kind's description kept as dwords (as `RecordCell`).
 #[repr(transparent)]
-pub struct FormatCell([Dword; 16]);
+pub struct FormatCell([SharedWord; 16]);
 
 /// A description's dwords as a run.
 impl Run for FormatCell {
@@ -243,7 +243,7 @@ impl FormatCell {
 #[cfg_attr(test, repr(C))]
 pub struct Pool {
     /// The textures made (`Textures.system.count` / `Textures.video.count`), at most `TEXTURES`.
-    pub count: Dword,
+    pub count: SharedWord,
     /// The records, 0x140 of 0x78 bytes; free ones hold -1 in `holds`.
     pub records: [RecordCell; TEXTURES as usize],
 }
@@ -252,16 +252,16 @@ pub struct Pool {
 #[cfg_attr(test, repr(C))]
 pub struct Textures {
     /// 1 while the textures being made are of the alpha kind.
-    pub alpha_kind: Dword,
+    pub alpha_kind: SharedWord,
     /// The first video texture of the batch being made.
-    pub first_video: Dword,
+    pub first_video: SharedWord,
     /// The first system texture of the batch being made.
-    pub first_system: Dword,
+    pub first_system: SharedWord,
     /// Five pairs of a size's number and the size (256, 128, 64, 32, 1024).
-    pub sizes: [Dword; 10],
+    pub sizes: [SharedWord; 10],
     /// A pixel kind's description (by handle into `descriptions`, `format_of`; kind 0 none), filled
     /// by `d3d::find_texture_formats`.
-    pub kinds: [Dword; 5],
+    pub kinds: [SharedWord; 5],
     /// Five descriptions of 0x40 bytes: 555, 1555, 4444, 8888 and
     /// the screen's (set by `platform::set_mode`).
     pub descriptions: [FormatCell; 5],
@@ -301,7 +301,7 @@ const NO_FORMAT: TextureFormat = TextureFormat {
 
 const fn pool() -> Pool {
     Pool {
-        count: Dword::new(0),
+        count: SharedWord::new(0),
         records: [const { RecordCell::new(FREE) }; TEXTURES as usize],
     }
 }
@@ -318,9 +318,9 @@ impl Textures {
     /// The 3D card's tables.
     pub const fn new() -> Self {
         Textures {
-            alpha_kind: Dword::new(0),
-            first_video: Dword::new(0),
-            first_system: Dword::new(0),
+            alpha_kind: SharedWord::new(0),
+            first_video: SharedWord::new(0),
+            first_system: SharedWord::new(0),
             sizes: crate::gfx::dwords([0, 0x100, 1, 0x80, 2, 0x40, 3, 0x20, 4, 0x400]),
             kinds: crate::gfx::dwords([
                 0,

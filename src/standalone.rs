@@ -14,6 +14,7 @@ use crate::system::owner::System;
 use crate::threading::thread_slot::SlotOwners;
 use std::path::Path;
 use std::sync::atomic::Ordering;
+use std::sync::atomic::Ordering::Relaxed;
 
 // ---- what the faults catch ----
 
@@ -343,9 +344,9 @@ fn refused(name: &str, e: Refused) {
     crate::fatal::raise::refused(name, e);
 }
 
-fn stand_in(what: &str, variable: &crate::memory::session::Dword, value: u32) {
+/// Logs a stand-in for what the 1999 game's window or threads set: the variable's value.
+fn log_stand_in(what: &str, value: u32) {
     log(&format!("standalone: stand-in: {what} (= {value})"));
-    variable.set(value);
 }
 
 /// The game's start-up, in its steps. The checks after the platform's calls (already
@@ -454,7 +455,7 @@ fn make_save_folders() {
 fn read_command_line_and_install_state(o: Owners<'static>) {
     let system = o.system;
     // `system::detect_processor` (called above) has set it from `cpuid`.
-    if system.session.host.has_fpu.get() != 1 {
+    if system.session.host.has_fpu.load(Relaxed) != 1 {
         finish("fatal error 0x900010FF, FPU is required", 1);
     }
     rust("system::read_command_line");
@@ -544,13 +545,12 @@ fn choose_screen_modes(gfx: &'static Gfx, d3d: &'static D3d, system: &'static Sy
 /// `platform/film.rs`).
 fn stand_in_window_state(system: &'static System) {
     let flags = &system.session.flags;
-    stand_in("the window is the active one", &flags.window_active, 1);
-    stand_in(
-        "the window has the focus (until SDL says otherwise)",
-        &flags.window_focused,
-        1,
-    );
-    stand_in("the key thread runs", &system.session.key_clock.ticks, 1);
+    log_stand_in("the window is the active one", 1);
+    flags.window_active.set(true);
+    log_stand_in("the window has the focus (until SDL says otherwise)", 1);
+    flags.window_focused.set(true);
+    log_stand_in("the key thread runs", 1);
+    system.session.key_clock.ticks.store(1, Relaxed);
 }
 
 fn run_main_loop(o: Owners<'static>) {

@@ -10,11 +10,11 @@
 
 use crate::errors::Refused;
 use crate::input::store::Device;
-use crate::memory::session::Dword;
 use crate::race::state_store::PlayerControls;
 use rc2k_core::input::devices::DeviceKind;
 #[cfg(test)]
 use std::mem::offset_of;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 // The controls run from the car's `controller` (the first word) to the key bytes: the word 0x20
 // is a gap no binding reads, 0x48 (`UNSET_BINDING`) the word the copies from the player's
@@ -36,7 +36,7 @@ pub fn set_up_device(
     car: &PlayerControls,
 ) -> Result<(), Refused> {
     // The controls' words by their byte distance from `controller` (a quarter of it the index).
-    let words: [&Dword; 21] = [
+    let words: [&AtomicU32; 21] = [
         &car.controller,
         &car.gearing,
         &car.sensitivity_level,
@@ -62,7 +62,7 @@ pub fn set_up_device(
     // The reading flag and the bindings.
     device.record.reading = false;
     device.record.keys = [0; rc2k_core::input::profile::ACTIONS];
-    let word = |from: usize| words[from / 4].get();
+    let word = |from: usize| words[from / 4].load(Relaxed);
     let n = word(0);
     if n != 0 {
         let level = word(8);

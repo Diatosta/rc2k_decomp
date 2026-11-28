@@ -11,6 +11,7 @@ use rc2k_core::audio::device::Way;
 use rc2k_core::audio::modes::OWN_BUFFERS;
 use std::collections::HashSet;
 use std::sync::Mutex;
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 /// The turns between two checks (a turn is 20 ms).
@@ -51,7 +52,7 @@ pub fn check(state: &AudioOwn) {
         list(state, state.vars().stopping_voices),
     );
     let listed: HashSet<u32> = playing.union(&stopping).copied().collect();
-    let count = state.facts.voice_count.get().min(VOICES);
+    let count = state.facts.voice_count.load(Relaxed).min(VOICES);
     let mut strays = Vec::new();
     for n in 0..count {
         let at = crate::audio::voices::voice_id(n);

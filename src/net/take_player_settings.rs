@@ -51,17 +51,7 @@ fn copy_player_settings(p: &Player, state: &RaceState) {
     car.codriver_sex = p.codriver_sex;
     car.view = p.view;
     let controls = &state.controls[0];
-    controls.controller.set(p.controller);
-    controls.gearing.set(p.gearing);
-    controls.sensitivity_level.set(p.sensitivity_level);
-    controls.axis_codes.set(u32::from_le_bytes(p.axis_codes));
-    controls.controller_mode.set(p.controller_mode);
-    controls.end_zone_pct.set(p.end_zone_pct);
-    controls.centre_dead_zone_pct.set(p.centre_dead_zone_pct);
-    controls.strength.set(p.strength);
-    for (cell, word) in controls.recorded_bindings().zip(p.bindings.words()) {
-        cell.set(word);
-    }
+    controls.take_settings(p);
     for (n, b) in p.keys.iter().enumerate() {
         controls.keys.set(n, *b);
     }

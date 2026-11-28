@@ -14,7 +14,7 @@ pub fn device_axes(device: u32, input: &crate::input::owner::Input) -> Result<[u
     let [first_reading, second_reading, mut steering] =
         [readings.steering, readings.brake, readings.throttle];
     let bits = readings.bits;
-    if input.devices.nonlinear_steering.get() != 0 {
+    if input.devices.joystick.get().nonlinear_steering {
         steering = device_curve(steering);
     }
     Ok([steering, bits, first_reading, second_reading])

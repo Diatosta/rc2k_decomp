@@ -1,8 +1,9 @@
 //! The screen mode's choice and the draw surface's description (what `gfx::try_screen_mode` leaves
 //! of the mode chosen, `platform` presents, the race's drawing code writes pixels through).
-//! The draw surface is atomic cells; the mode choice plain ones.
+//! The draw surface's numbers are atomic (a static of the Direct3D layer holds it); the mode
+//! choice is plain cells.
 
-use crate::memory::session::Dword;
+use crate::memory::session::SharedWord;
 use std::cell::Cell;
 
 /// The screen mode chosen.
@@ -25,62 +26,62 @@ impl ScreenMode {
     }
 }
 
-/// The surface the screen is drawn on (atomic cells: the drawing threads read it).
+/// The surface the screen is drawn on.
 pub struct DrawSurface {
     /// The presented picture's row pitch (`platform`).
-    pub present_pitch: Dword,
+    pub present_pitch: SharedWord,
     /// The presented picture's pixels.
-    pub present_pixels: Dword,
+    pub present_pixels: SharedWord,
     /// The bytes after a row.
-    pub present_gap: Dword,
+    pub present_gap: SharedWord,
     /// The frames presented.
-    pub frames: Dword,
+    pub frames: SharedWord,
     /// The surface's left.
-    pub x: Dword,
+    pub x: SharedWord,
     /// Its top.
-    pub y: Dword,
+    pub y: SharedWord,
     /// Its width.
-    pub width: Dword,
+    pub width: SharedWord,
     /// Its height (rows).
-    pub height: Dword,
+    pub height: SharedWord,
     /// Bits a pixel.
-    pub bits_per_pixel: Dword,
+    pub bits_per_pixel: SharedWord,
     /// Bytes a pixel.
-    pub bytes_per_pixel: Dword,
+    pub bytes_per_pixel: SharedWord,
     /// Bytes a row.
-    pub row_bytes: Dword,
+    pub row_bytes: SharedWord,
     /// Dwords a row.
-    pub row_dwords: Dword,
+    pub row_dwords: SharedWord,
     /// The pixel format record, by handle (`gfx::pixel_format::layout`).
-    pub format: Dword,
+    pub format: SharedWord,
     /// The row pitch.
-    pub pitch: Dword,
+    pub pitch: SharedWord,
     /// The pixels (a pointer).
-    pub pixels: Dword,
+    pub pixels: SharedWord,
     /// The bytes after a row's pixels.
-    pub row_gap: Dword,
+    pub row_gap: SharedWord,
 }
 
 impl DrawSurface {
     /// The surface.
     pub const fn new() -> Self {
         DrawSurface {
-            present_pitch: Dword::new(0x0),
-            present_pixels: Dword::new(0x0),
-            present_gap: Dword::new(0x0),
-            frames: Dword::new(0x0),
-            x: Dword::new(0x0),
-            y: Dword::new(0x0),
-            width: Dword::new(0x0),
-            height: Dword::new(0x0),
-            bits_per_pixel: Dword::new(0x0),
-            bytes_per_pixel: Dword::new(0x0),
-            row_bytes: Dword::new(0x0),
-            row_dwords: Dword::new(0x0),
-            format: Dword::new(crate::gfx::pixel_format::SCREEN_FORMAT),
-            pitch: Dword::new(0x0),
-            pixels: Dword::new(0x0),
-            row_gap: Dword::new(0x0),
+            present_pitch: SharedWord::new(0x0),
+            present_pixels: SharedWord::new(0x0),
+            present_gap: SharedWord::new(0x0),
+            frames: SharedWord::new(0x0),
+            x: SharedWord::new(0x0),
+            y: SharedWord::new(0x0),
+            width: SharedWord::new(0x0),
+            height: SharedWord::new(0x0),
+            bits_per_pixel: SharedWord::new(0x0),
+            bytes_per_pixel: SharedWord::new(0x0),
+            row_bytes: SharedWord::new(0x0),
+            row_dwords: SharedWord::new(0x0),
+            format: SharedWord::new(crate::gfx::pixel_format::SCREEN_FORMAT),
+            pitch: SharedWord::new(0x0),
+            pixels: SharedWord::new(0x0),
+            row_gap: SharedWord::new(0x0),
         }
     }
 }

@@ -12,6 +12,7 @@ use crate::install::vars::fixed;
 use crate::settings::read_text::read_text;
 use crate::strings::same_text::case_table;
 use rc2k_core::install::config;
+use std::sync::atomic::Ordering::Relaxed;
 
 /// The record read and applied: base directory A, the locale directory and the media mode it
 /// names are set. Nothing changes without the file.
@@ -26,7 +27,7 @@ pub fn load_record(system: &crate::system::owner::System, path: &[u8]) -> Result
         }
     }
     if let Some(mode) = record.mode {
-        crate::files::state::MEDIA_MODE.set(mode);
+        crate::files::state::MEDIA_MODE.store(mode, Relaxed);
     }
     Ok(())
 }

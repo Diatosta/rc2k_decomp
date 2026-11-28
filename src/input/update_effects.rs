@@ -10,7 +10,6 @@
 
 use crate::errors::{BadInput, Refused};
 use crate::input::owner::Input;
-use crate::memory::session::Dword;
 use crate::race::owner::Race;
 use crate::sound::owner::Sound;
 use crate::system::owner::System;
@@ -22,7 +21,7 @@ pub struct Vars<'a> {
     pub sound: &'a crate::sound::store::SoundShared,
     pub views: [u32; 2],
     pub objects: &'a [crate::sound::store::SoundObjectCell; 8],
-    pub two_devices: &'a Dword,
+    pub two_devices: bool,
     /// The race's players: the third and fourth (a larger split screen) have their cars' blocks, sound
     /// objects and devices 2 and 3.
     pub players: u32,
@@ -38,7 +37,7 @@ impl<'a> Vars<'a> {
             sound: &sound.threads.shared,
             views: race.shared.view().view_blocks,
             objects: sound.race.objects.get(),
-            two_devices: &input.devices.two_devices_one_player,
+            two_devices: input.devices.joystick.get().two_devices_one_player,
             players: race.shared.view().players,
             car_blocks: &race.shared.car_blocks,
         }
@@ -59,7 +58,7 @@ fn update_effects_with(input: &Input, system: &System, v: &Vars<'_>) -> Result<(
         devices: [0, 1],
         // The view blocks by handle (the core only passes them on).
         views: v.views,
-        one_players_devices: v.two_devices.is_set(),
+        one_players_devices: v.two_devices,
     };
     let slots = input.devices.slots();
     let loaded = loads(&p, |device| slots[device].link.effects_on())?;

@@ -5,12 +5,12 @@
 //! over randomised states.
 
 use super::*;
-use crate::memory::session::Dword;
 use crate::test_support::own::race;
 use Step::*;
 use StepOperand::{CarFloatAt, CarWordAt};
 use rc2k_core::hud::pieces::SETTING_PIECES;
 use std::ffi::{CStr, CString};
+use std::sync::atomic::AtomicU32;
 
 /// How a value is logged after its word: as a decimal or as eight hex digits.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -178,7 +178,7 @@ pub enum Routine {
     StoreResultsByMode,
 }
 
-static ROUTINE_MARKS: [Dword; 3] = [Dword::new(0), Dword::new(0), Dword::new(0)];
+static ROUTINE_MARKS: [AtomicU32; 3] = [AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0)];
 
 /// The operand a `Call` step carries for a routine: a marker cell, found again by address.
 const fn routine(r: Routine) -> StepOperand {

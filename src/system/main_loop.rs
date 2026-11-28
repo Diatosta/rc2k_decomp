@@ -11,6 +11,7 @@ use crate::errors::Refused;
 use crate::owners::Owners;
 use crate::program_log::log;
 use crate::threading::thread_slot::SlotOwners;
+use std::sync::atomic::Ordering::Relaxed;
 
 /// `logfile::log_write` of a line of the game's log.
 fn log_line(text: &std::ffi::CStr) {
@@ -48,7 +49,7 @@ fn run(o: Owners<'static>) -> Result<(), Refused> {
             log_line(c"Leaving main loop...");
             return Ok(());
         }
-        if session.flags.window_active.is_set() && session.key_clock.ticks.is_set() {
+        if session.flags.window_active.is_set() && session.key_clock.ticks.load(Relaxed) != 0 {
             break;
         }
         crate::clock::sleep::sleep(10);

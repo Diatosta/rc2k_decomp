@@ -6,6 +6,7 @@ use crate::errors::Refused;
 use crate::race::owner::Race;
 use crate::race::replay_work_store::ReplayWork;
 use rc2k_core::audio::commands::Command;
+use std::sync::atomic::Ordering::Relaxed;
 
 /// The race's variable a header setting lives in (its first place).
 pub(super) fn setting_get(race: &Race, s: rc2k_core::race::replay::Setting) -> u32 {
@@ -249,7 +250,6 @@ impl Tidy {
 
     fn indent(&self, by: i32) {
         crate::logfile::write_line::state::INDENT
-            .atomic()
             .fetch_add(by as u32, std::sync::atomic::Ordering::Relaxed);
     }
 
@@ -371,7 +371,7 @@ fn tidy_everything_as(
 pub(super) fn run_race(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
     let race = o.race;
     race.physics.split_tables_mut().arcade_kind = 1;
-    crate::logfile::write_line::state::INDENT.set(0);
+    crate::logfile::write_line::state::INDENT.store(0, Relaxed);
     if race.shared.state.data().results.race_stage == 0
         && race.shared.state.data().settings.run_kind == 2
     {

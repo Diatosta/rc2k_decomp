@@ -4,11 +4,16 @@
 //! number (bit 22, then bit 2 and bit 1 of the byte as it then is, each flipping bit 0),
 //! the whole is turned right by one, and what is mixed in is `xor`ed on.
 
+use std::sync::atomic::Ordering::Relaxed;
 /// The game's random numbers: the main generator and the two streams of their own for the race
 /// sounds and the drawing. Held by the race (`RaceShared::random`) and handed to what draws.
+///
+/// Threads: each generator's state is an atomic so the record can sit in a `Sync` static; the
+/// main generator and the sounds' stream are drawn on the game's thread, the drawing's stream on
+/// the drawing threads, one at a time in the drawing's order.
 pub struct Randoms {
     /// The main generator's state, starting at the game's first value until `seed_random`.
-    pub state: crate::memory::session::Dword,
+    pub state: std::sync::atomic::AtomicU32,
     /// The race sounds' numbers: drawn only on the game's thread (the sound turn, the race's sound
     /// levels), so which sounds played no longer changes what the race and the drawing draw.
     pub sounds: Stream,
@@ -27,7 +32,7 @@ impl Default for Randoms {
 impl Randoms {
     pub const fn new() -> Self {
         Randoms {
-            state: crate::memory::session::Dword::new(0x9570_1114),
+            state: std::sync::atomic::AtomicU32::new(0x9570_1114),
             sounds: Stream::new(),
             drawing: Stream::new(),
         }
@@ -36,10 +41,10 @@ impl Randoms {
     /// The generator loaded from the state, `f` run on it, its state stored back.
     pub fn with_random<R>(&self, f: impl FnOnce(&mut rc2k_core::math::random::Random) -> R) -> R {
         let mut random = rc2k_core::math::random::Random {
-            state: self.state.get(),
+            state: self.state.load(Relaxed),
         };
         let value = f(&mut random);
-        self.state.set(random.state);
+        self.state.store(random.state, Relaxed);
         value
     }
 
@@ -70,7 +75,7 @@ impl Randoms {
     /// The streams started from the main generator's state (after `math::seed_random`).
     pub fn seed_streams(&self) {
         for stream in [&self.sounds, &self.drawing] {
-            stream.state.set(self.state.get());
+            stream.state.store(self.state.load(Relaxed), Relaxed);
         }
     }
 }
@@ -80,22 +85,22 @@ impl Randoms {
 /// random numbers", "The pictures steer the race's random numbers"). The same generator
 /// as the main one, started from the game's state (`Randoms::seed_streams`).
 pub struct Stream {
-    state: crate::memory::session::Dword,
+    state: std::sync::atomic::AtomicU32,
 }
 
 impl Stream {
     const fn new() -> Self {
         Stream {
-            state: crate::memory::session::Dword::new(0x9570_1114),
+            state: std::sync::atomic::AtomicU32::new(0x9570_1114),
         }
     }
 
     fn with<R>(&self, f: impl FnOnce(&mut rc2k_core::math::random::Random) -> R) -> R {
         let mut random = rc2k_core::math::random::Random {
-            state: self.state.get(),
+            state: self.state.load(Relaxed),
         };
         let value = f(&mut random);
-        self.state.set(random.state);
+        self.state.store(random.state, Relaxed);
         value
     }
 

@@ -334,7 +334,7 @@ fn byte_view_impl(input: &DeriveInput, cfg: Tokens) -> Result<Tokens, Tokens> {
 
 /// `#[derive(ZeroCells)]` for `crate::memory::cells::ZeroCells`: the record whose every field is
 /// zero, as a constant, so a store's `new()` can name only the fields that start non-zero
-/// (`Record { count: Dword::new(3), ..ZeroCells::ZERO }`). Every field's type is `ZeroCells`.
+/// (`Record { count: AtomicU32::new(3), ..ZeroCells::ZERO }`). Every field's type is `ZeroCells`.
 #[proc_macro_derive(ZeroCells)]
 pub fn derive_zero_cells(input: TokenStream) -> TokenStream {
     expand_zero_cells(input.into()).into()
@@ -615,22 +615,22 @@ mod tests {
     #[test]
     fn byte_view_needs_a_repr_that_fixes_the_layout() {
         rejected(
-            expand_byte_view(quote! { struct Loose { a: Dword } }),
+            expand_byte_view(quote! { struct Loose { a: AtomicU32 } }),
             "needs #[repr(C)] or #[repr(transparent)]",
         );
         rejected(
-            expand_byte_view(quote! { #[repr(u8)] struct Narrow { a: Dword } }),
+            expand_byte_view(quote! { #[repr(u8)] struct Narrow { a: AtomicU32 } }),
             "needs #[repr(C)] or #[repr(transparent)]",
         );
         assert!(
             !text(expand_byte_view(
-                quote! { #[repr(C)] struct Fixed { a: Dword } }
+                quote! { #[repr(C)] struct Fixed { a: AtomicU32 } }
             ))
             .contains("compile_error")
         );
         assert!(
             !text(expand_byte_view(
-                quote! { #[repr(transparent)] struct One(Dword); }
+                quote! { #[repr(transparent)] struct One(AtomicU32); }
             ))
             .contains("compile_error")
         );
@@ -652,8 +652,10 @@ mod tests {
 
     #[test]
     fn a_record_without_generics_has_every_field_checked_at_compile_time() {
-        let out = text(expand_cells(quote! { struct Pair { a: Dword, b: Word } }));
-        assert!(out.contains("is_cells :: < Dword >"));
+        let out = text(expand_cells(
+            quote! { struct Pair { a: AtomicU32, b: Word } },
+        ));
+        assert!(out.contains("is_cells :: < AtomicU32 >"));
         assert!(out.contains("is_cells :: < Word >"));
         // field by field, in the fields' order
         let (a, b) = (out.find("self . a").unwrap(), out.find("self . b").unwrap());
@@ -689,7 +691,7 @@ mod tests {
         // The two `panic!` arms are in the generated code: reached by the users' tests (a
         // byte outside every field); here the text shows they are there.
         let out = text(expand_byte_view(
-            quote! { #[repr(C)] struct One { a: Dword } },
+            quote! { #[repr(C)] struct One { a: AtomicU32 } },
         ));
         assert_eq!(out.matches("outside the record").count(), 2);
     }
@@ -697,12 +699,12 @@ mod tests {
     #[test]
     fn a_field_named_inline_adds_nothing_to_the_path() {
         let out = text(expand_cells(
-            quote! { struct Part { inline: Dword, other: Dword } },
+            quote! { struct Part { inline: AtomicU32, other: AtomicU32 } },
         ));
         assert!(out.contains("enter (\"other\")"));
         assert!(!out.contains("enter (\"inline\")"));
         let view = text(expand_byte_view(
-            quote! { #[repr(C)] struct Part { inline: Dword, other: Dword } },
+            quote! { #[repr(C)] struct Part { inline: AtomicU32, other: AtomicU32 } },
         ));
         assert!(view.contains("push_str (\"\")"));
         assert!(view.contains("push_str (\".other\")"));
@@ -737,11 +739,11 @@ mod tests {
     #[test]
     fn zero_cells_gives_every_field_its_zero() {
         let out = text(expand_zero_cells(
-            quote! { struct Pair { a: Dword, b: Word } },
+            quote! { struct Pair { a: AtomicU32, b: Word } },
         ));
-        assert!(out.contains("a : < Dword as crate :: memory :: cells :: ZeroCells > :: ZERO"));
-        let tuple = text(expand_zero_cells(quote! { struct Wrap(Dword); }));
-        assert!(tuple.contains("Wrap (< Dword as"));
+        assert!(out.contains("a : < AtomicU32 as crate :: memory :: cells :: ZeroCells > :: ZERO"));
+        let tuple = text(expand_zero_cells(quote! { struct Wrap(AtomicU32); }));
+        assert!(tuple.contains("Wrap (< AtomicU32 as"));
         let unit = text(expand_zero_cells(quote! { struct Nothing; }));
         assert!(unit.contains("const ZERO : Self = Nothing"));
     }

@@ -17,8 +17,8 @@
 use crate::errors::BadInput;
 use std::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, Ordering::Relaxed};
 
-/// A type made of atomics and cells only (`session::{Dword, Float, Word, Byte, Bytes<N>}`, their
-/// arrays, records of them in any layout), which may be handed out shared.
+/// A type made of atomics and cells only (`AtomicU32`, `session::{SharedWord, Float, Word, Byte,
+/// Bytes<N>}`, their arrays, records of them in any layout), which may be handed out shared.
 ///
 /// The record is copied, merged and visited field by field; it promises no byte layout. The
 /// byte view (`ByteView`) is the trait of the records whose layout is fixed.
@@ -91,7 +91,7 @@ pub unsafe trait ByteView: Cells {
     }
 }
 
-/// Every run of a record whose cells are found by byte (`Shared`, `Loose`) handed to `visitor`:
+/// Every run of a record whose cells are found by byte (`Shared`) handed to `visitor`:
 /// its runs from byte 0 on, each as one leaf.
 fn visit_by_runs<T: ByteView>(record: &T, visitor: &mut dyn CellVisitor) {
     let size = size_of::<T>();
@@ -127,7 +127,7 @@ fn visit_cells_slice(run: CellRun, visitor: &mut dyn CellVisitor) -> bool {
 }
 
 /// Every byte of `record` set from the same byte of `other`, by runs: `Cells::copy_from` of a
-/// record that has no fields to copy (`Shared`, `Loose`).
+/// record that has no fields to copy (`Shared`).
 fn copy_by_runs<T: ByteView>(to: &T, from: &T) {
     copy_cells((from, 0), (to, 0), size_of::<T>());
 }
@@ -359,7 +359,7 @@ pub enum CellRun<'a> {
     Bytes(&'a [AtomicU8]),
     Byte(&'a [crate::memory::session::Byte]),
     Word(&'a [crate::memory::session::Word]),
-    Dword(&'a [crate::memory::session::Dword]),
+    SharedWord(&'a [crate::memory::session::SharedWord]),
     Float(&'a [crate::memory::session::Float]),
     Int(&'a [crate::memory::session::Int]),
     Flag(&'a [crate::memory::session::Flag]),
@@ -382,7 +382,7 @@ impl<'a> CellRun<'a> {
             | CellRun::PlainBytes(_)
             | CellRun::PlainByte(_) => 1,
             CellRun::Word(_) | CellRun::PlainWord(_) => 2,
-            CellRun::Dword(_)
+            CellRun::SharedWord(_)
             | CellRun::Float(_)
             | CellRun::Int(_)
             | CellRun::Flag(_)
@@ -404,7 +404,7 @@ impl<'a> CellRun<'a> {
             CellRun::Bytes(r) => r.len(),
             CellRun::Byte(r) => r.len(),
             CellRun::Word(r) => r.len(),
-            CellRun::Dword(r) => r.len(),
+            CellRun::SharedWord(r) => r.len(),
             CellRun::Float(r) => r.len(),
             CellRun::Int(r) => r.len(),
             CellRun::Flag(r) => r.len(),
@@ -426,7 +426,7 @@ impl<'a> CellRun<'a> {
             CellRun::Bytes(r) => r.as_ptr() as usize,
             CellRun::Byte(r) => r.as_ptr() as usize,
             CellRun::Word(r) => r.as_ptr() as usize,
-            CellRun::Dword(r) => r.as_ptr() as usize,
+            CellRun::SharedWord(r) => r.as_ptr() as usize,
             CellRun::Float(r) => r.as_ptr() as usize,
             CellRun::Int(r) => r.as_ptr() as usize,
             CellRun::Flag(r) => r.as_ptr() as usize,
@@ -450,7 +450,7 @@ impl<'a> CellRun<'a> {
             CellRun::Bytes(r) => CellRun::Bytes(&r[i..]),
             CellRun::Byte(r) => CellRun::Byte(&r[i..]),
             CellRun::Word(r) => CellRun::Word(&r[i..]),
-            CellRun::Dword(r) => CellRun::Dword(&r[i..]),
+            CellRun::SharedWord(r) => CellRun::SharedWord(&r[i..]),
             CellRun::Float(r) => CellRun::Float(&r[i..]),
             CellRun::Int(r) => CellRun::Int(&r[i..]),
             CellRun::Flag(r) => CellRun::Flag(&r[i..]),
@@ -470,7 +470,7 @@ impl<'a> CellRun<'a> {
             CellRun::Bytes(r) => CellRef::U8(&r[i]),
             CellRun::Byte(r) => CellRef::U8(r[i].atomic()),
             CellRun::Word(r) => CellRef::U16(r[i].atomic()),
-            CellRun::Dword(r) => CellRef::U32(r[i].atomic()),
+            CellRun::SharedWord(r) => CellRef::U32(r[i].atomic()),
             CellRun::Float(r) => CellRef::U32(r[i].atomic()),
             CellRun::Int(r) => CellRef::U32(r[i].atomic()),
             CellRun::Flag(r) => CellRef::U32(r[i].atomic()),
@@ -534,7 +534,7 @@ impl<'a> CellRun<'a> {
 
 // SAFETY: `repr(transparent)` over one `AtomicU32`: every byte is inside it, and zero is a
 // valid value.
-unsafe impl Cells for crate::memory::session::Dword {
+unsafe impl Cells for crate::memory::session::SharedWord {
     fn copy_from(&self, other: &Self) {
         self.atomic().store(other.atomic().load(Relaxed), Relaxed);
     }
@@ -551,22 +551,53 @@ unsafe impl Cells for crate::memory::session::Dword {
     }
 
     fn visit(&self, visitor: &mut dyn CellVisitor) {
-        visit_run(CellRun::Dword(std::slice::from_ref(self)), visitor);
+        visit_run(CellRun::SharedWord(std::slice::from_ref(self)), visitor);
     }
 
     fn visit_slice(slice: &[Self], visitor: &mut dyn CellVisitor) -> bool {
-        visit_cells_slice(CellRun::Dword(slice), visitor)
+        visit_cells_slice(CellRun::SharedWord(slice), visitor)
     }
 }
 // SAFETY: `repr(transparent)` over one cell of an integer: no padding, any bits a value; the
 // one run is the cell itself.
-unsafe impl ByteView for crate::memory::session::Dword {
+unsafe impl ByteView for crate::memory::session::SharedWord {
     fn cell_run(&self, _: usize) -> (usize, CellRun<'_>) {
-        (0, CellRun::Dword(std::slice::from_ref(self)))
+        (0, CellRun::SharedWord(std::slice::from_ref(self)))
     }
 
     fn slice_run(slice: &[Self]) -> Option<CellRun<'_>> {
-        Some(CellRun::Dword(slice))
+        Some(CellRun::SharedWord(slice))
+    }
+}
+// SAFETY: one `AtomicU32`: every byte is inside it, and zero is a valid value.
+unsafe impl Cells for AtomicU32 {
+    fn copy_from(&self, other: &Self) {
+        self.store(other.load(Relaxed), Relaxed);
+    }
+
+    fn merge_changes(&self, now: &Self, start: &Self) {
+        if let Some(v) = merged!(u32, now.load(Relaxed), start.load(Relaxed)) {
+            self.store(v, Relaxed);
+        }
+    }
+
+    fn visit(&self, visitor: &mut dyn CellVisitor) {
+        visit_run(CellRun::Words(std::slice::from_ref(self)), visitor);
+    }
+
+    fn visit_slice(slice: &[Self], visitor: &mut dyn CellVisitor) -> bool {
+        visit_cells_slice(CellRun::Words(slice), visitor)
+    }
+}
+// SAFETY: `repr(transparent)` over one cell of an integer: no padding, any bits a value; the
+// one run is the cell itself.
+unsafe impl ByteView for AtomicU32 {
+    fn cell_run(&self, _: usize) -> (usize, CellRun<'_>) {
+        (0, CellRun::Words(std::slice::from_ref(self)))
+    }
+
+    fn slice_run(slice: &[Self]) -> Option<CellRun<'_>> {
+        Some(CellRun::Words(slice))
     }
 }
 // SAFETY: `repr(transparent)` over one `AtomicU32`: every byte is inside it, and zero is a
@@ -872,28 +903,6 @@ unsafe impl<T: Plain> ByteView for crate::memory::session::Shared<T> {
         crate::memory::session::Shared::cell_run(self, offset)
     }
 }
-// SAFETY: `repr(transparent)` over `[AtomicU8; 4]`: every byte is an atomic, and zero is a
-// valid value.
-unsafe impl Cells for crate::memory::session::Loose {
-    fn copy_from(&self, other: &Self) {
-        copy_by_runs(self, other);
-    }
-
-    fn merge_changes(&self, now: &Self, start: &Self) {
-        merge_by_runs(self, now, start);
-    }
-
-    fn visit(&self, visitor: &mut dyn CellVisitor) {
-        visit_by_runs(self, visitor);
-    }
-}
-// SAFETY: `repr(transparent)` over `[AtomicU8; 4]`: no padding, any bits a value; all of it
-// one run of byte atomics.
-unsafe impl ByteView for crate::memory::session::Loose {
-    fn cell_run(&self, _: usize) -> (usize, CellRun<'_>) {
-        (0, CellRun::Bytes(self.atomics()))
-    }
-}
 // SAFETY: `repr(transparent)` over one `Cell<u16>`: every byte is inside it, and zero is a
 // valid value.
 unsafe impl Cells for std::cell::Cell<u16> {
@@ -1069,7 +1078,7 @@ impl<T: ZeroCells> ZeroCells for crate::memory::session::GameThread<T> {
 
 /// A cell or record of cells whose every byte is zero, as a constant: `#[derive(ZeroCells)]`
 /// makes it for a record whose fields all have one, so a store's `new()` can name only the
-/// fields that start non-zero (`Record { count: Dword::new(3), ..ZeroCells::ZERO }`).
+/// fields that start non-zero (`Record { count: SharedWord::new(3), ..ZeroCells::ZERO }`).
 #[allow(
     dead_code,
     reason = "no store builds on it yet: the lanes that drop gap fields will"
@@ -1090,13 +1099,13 @@ zero_cells!(
     bool = false,
     i32 = 0,
     f32 = 0.0,
-    crate::memory::session::Dword = crate::memory::session::Dword::new(0),
+    crate::memory::session::SharedWord = crate::memory::session::SharedWord::new(0),
+    AtomicU32 = AtomicU32::new(0),
     crate::memory::session::Float = crate::memory::session::Float::new(0.0),
     crate::memory::session::Int = crate::memory::session::Int::new(0),
     crate::memory::session::Flag = crate::memory::session::Flag::new(false),
     crate::memory::session::Word = crate::memory::session::Word::new(0),
     crate::memory::session::Byte = crate::memory::session::Byte::new(0),
-    crate::memory::session::Loose = crate::memory::session::Loose::new(0),
     std::cell::Cell<u32> = std::cell::Cell::new(0),
     crate::memory::session::PlainFloat = crate::memory::session::PlainFloat::new(0.0),
     std::cell::Cell<u16> = std::cell::Cell::new(0),

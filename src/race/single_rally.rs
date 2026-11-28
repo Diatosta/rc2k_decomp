@@ -118,23 +118,6 @@ pub fn player(slots: &PlayerSlots, n: u32) -> Result<Record<'_>, BadInput> {
     crate::game_data::player::player(slots, n).ok_or(BadInput("a player past the four"))
 }
 
-/// A record's controller settings into a car's: the controller, gearing, sensitivity, axes, mode,
-/// dead zones, strength, and the 0x2C bytes of `bindings` as eleven words
-/// (`PlayerControls::recorded_bindings`).
-fn take_controls(p: &Player, car: &PlayerControls) {
-    car.controller.set(p.controller);
-    car.gearing.set(p.gearing);
-    car.sensitivity_level.set(p.sensitivity_level);
-    car.axis_codes.set(u32::from_le_bytes(p.axis_codes));
-    car.controller_mode.set(p.controller_mode);
-    car.end_zone_pct.set(p.end_zone_pct);
-    car.centre_dead_zone_pct.set(p.centre_dead_zone_pct);
-    car.strength.set(p.strength);
-    for (cell, word) in car.recorded_bindings().zip(p.bindings.words()) {
-        cell.set(word);
-    }
-}
-
 /// The 12 key bytes of a record into a car's `keys`.
 fn take_keys(p: &Player, keys: &Bytes<12>) {
     for (k, &b) in p.keys.iter().enumerate() {
@@ -171,7 +154,7 @@ fn take_player(p: &Player, data: &mut RaceData, side: &Side, condition: bool) {
     car.race_number = p.race_number;
     car.codriver_sex = p.codriver_sex;
     car.view = p.view;
-    take_controls(p, side.controls);
+    side.controls.take_settings(p);
     if condition {
         // Record damage words 0 .. 12 and 13 (the word 12 has no variable).
         car.damage[..12].copy_from_slice(&p.damage[..12]);
@@ -298,7 +281,7 @@ pub fn player_settings_in(
         data.results.results[1].result = 0;
     }
     let first = player(&data.slots, 1)?.get();
-    take_controls(&first, first_side.controls);
+    first_side.controls.take_settings(&first);
     take_keys(&first, &first_side.controls.keys);
     let current = player(&data.slots, menus.screens.event.read().current_player)?.get();
     take_player(
@@ -382,7 +365,7 @@ fn single_rally(
             .set_visual_options(&menus.options.snapshot().visual());
     }
     let first = player(&data.slots, 1)?.get();
-    take_controls(&first, first_side.controls);
+    first_side.controls.take_settings(&first);
     take_keys(&first, &first_side.controls.keys);
 
     let one_car = event.read().event_kind.splits_screen();

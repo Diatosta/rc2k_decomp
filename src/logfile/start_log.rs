@@ -11,6 +11,7 @@ use crate::logfile::log_int::log_int;
 use crate::logfile::write_line::{LOG_PATH, level};
 use crate::system::owner::System;
 use std::cell::Cell;
+use std::sync::atomic::Ordering::Relaxed;
 
 /// The version's text.
 pub const VERSION: &[u8] = b"$VER: Rally 5.30 (4.8.2000)\0";
@@ -71,7 +72,7 @@ pub fn start_log(system: &System) -> Result<(), BadInput> {
         cpu_flags: system.machine().cpu_signature.get(),
         // Twelve characters; the end follows the field (read on to the record's end).
         cpu_name: crate::files::cstring_in(&vendor_run)?,
-        fpu: system.session.host.has_fpu.get() as i32,
+        fpu: system.session.host.has_fpu.load(Relaxed) as i32,
         mmx: system.machine().found_mmx.get() as i32,
         has_3dnow: system.machine().found_3dnow.get() as i32,
         katmai: system.machine().found_sse.get() as i32,

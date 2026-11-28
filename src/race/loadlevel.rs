@@ -92,7 +92,6 @@ impl Steps<'_> {
     /// Moves the log's indent by `by`.
     fn indent(&mut self, by: i32) {
         crate::logfile::write_line::state::INDENT
-            .atomic()
             .fetch_add(by as u32, std::sync::atomic::Ordering::Relaxed);
     }
 

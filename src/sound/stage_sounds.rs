@@ -17,6 +17,7 @@
 
 use crate::errors::Refused;
 use crate::sound::sample_settings::OWN;
+use std::sync::atomic::Ordering::Relaxed;
 
 /// The one-off sounds: the flag's index in `once` and the sound.
 const ONE_SHOT_SOUNDS: [(usize, u32); 3] = [(0, 0x1AB), (1, 0x1AC), (2, 0x1AD)];
@@ -85,7 +86,7 @@ pub fn stage_sounds(
         }
         let n = random.sounds.next();
         // The logic is `rc2k_core::sound::stage::random`.
-        let r = rc2k_core::sound::stage::random(n, audio.state.settings.mix_rate.get());
+        let r = rc2k_core::sound::stage::random(n, audio.state.settings.mix_rate.load(Relaxed));
         // The scratch dword holds the last float.
         system.machine().scratch.set(r.ahead.to_bits());
         play(sound, r.volume, r.rate, r.across.to_bits());
