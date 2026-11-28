@@ -6,7 +6,7 @@ struct Vars {
     kind_switch: bool,
     kind_mode: u32,
     kind: u32,
-    other_way: u32,
+    other_way: bool,
     shown: u32,
     which: u32,
     only: u32,
@@ -26,7 +26,7 @@ impl RaceObject for Vars {
     fn kind(&self, _: u32) -> u32 {
         self.kind
     }
-    fn other_way(&self) -> u32 {
+    fn other_way(&self) -> bool {
         self.other_way
     }
     fn shown(&self) -> u32 {
@@ -77,7 +77,7 @@ fn race_tests() {
         ..o
     }));
     let other = Vars {
-        other_way: 1,
+        other_way: true,
         only: 3,
         which: 2,
         ..o

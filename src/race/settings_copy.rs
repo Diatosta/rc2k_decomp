@@ -156,13 +156,13 @@ macro_rules! var {
         $crate::race::settings_copy::StepOperand::Plain {
             get: {
                 fn get(o: &$crate::owners::Owners<'static>) -> u32 {
-                    o.$($store).+.read().$($f)+
+                    $crate::race::settings_copy::AsWord::to_word(o.$($store).+.read().$($f)+)
                 }
                 get
             },
             set: {
                 fn set(o: &$crate::owners::Owners<'static>, value: u32) {
-                    o.$($store).+.write().$($f)+ = value;
+                    o.$($store).+.write().$($f)+ = $crate::race::settings_copy::AsWord::from_word(value);
                 }
                 set
             },
@@ -172,13 +172,13 @@ macro_rules! var {
         $crate::race::settings_copy::StepOperand::Plain {
             get: {
                 fn get(o: &$crate::owners::Owners<'static>) -> u32 {
-                    o.race.shared.state.data().$($f)+
+                    $crate::race::settings_copy::AsWord::to_word(o.race.shared.state.data().$($f)+)
                 }
                 get
             },
             set: {
                 fn set(o: &$crate::owners::Owners<'static>, value: u32) {
-                    o.race.shared.state.data_mut().$($f)+ = value;
+                    o.race.shared.state.data_mut().$($f)+ = $crate::race::settings_copy::AsWord::from_word(value);
                 }
                 set
             },
@@ -194,13 +194,13 @@ macro_rules! var {
         $crate::race::settings_copy::StepOperand::Plain {
             get: {
                 fn get(o: &$crate::owners::Owners<'static>) -> u32 {
-                    o.race.shared.$read().$f
+                    $crate::race::settings_copy::AsWord::to_word(o.race.shared.$read().$f)
                 }
                 get
             },
             set: {
                 fn set(o: &$crate::owners::Owners<'static>, value: u32) {
-                    o.race.shared.$write().$f = value;
+                    o.race.shared.$write().$f = $crate::race::settings_copy::AsWord::from_word(value);
                 }
                 set
             },
@@ -210,13 +210,13 @@ macro_rules! var {
         $crate::race::settings_copy::StepOperand::Plain {
             get: {
                 fn get(o: &$crate::owners::Owners<'static>) -> u32 {
-                    o.race.shared.vars().$($f)+
+                    $crate::race::settings_copy::AsWord::to_word(o.race.shared.vars().$($f)+)
                 }
                 get
             },
             set: {
                 fn set(o: &$crate::owners::Owners<'static>, value: u32) {
-                    o.race.shared.vars_mut().$($f)+ = value;
+                    o.race.shared.vars_mut().$($f)+ = $crate::race::settings_copy::AsWord::from_word(value);
                 }
                 set
             },
@@ -226,13 +226,13 @@ macro_rules! var {
         $crate::race::settings_copy::StepOperand::Plain {
             get: {
                 fn get(o: &$crate::owners::Owners<'static>) -> u32 {
-                    o.race.shared.view().$($f)+
+                    $crate::race::settings_copy::AsWord::to_word(o.race.shared.view().$($f)+)
                 }
                 get
             },
             set: {
                 fn set(o: &$crate::owners::Owners<'static>, value: u32) {
-                    o.race.shared.view_mut().$($f)+ = value;
+                    o.race.shared.view_mut().$($f)+ = $crate::race::settings_copy::AsWord::from_word(value);
                 }
                 set
             },
@@ -256,6 +256,31 @@ macro_rules! var {
     };
 }
 pub(crate) use {car, car_bits, var};
+
+/// A field of the race's stores a table entry names, as the word the tables move: the numbers
+/// the front end and the log know (a flag is 0 or 1; any other word read into one is "set").
+pub trait AsWord: Sized {
+    fn to_word(self) -> u32;
+    fn from_word(word: u32) -> Self;
+}
+
+impl AsWord for u32 {
+    fn to_word(self) -> u32 {
+        self
+    }
+    fn from_word(word: u32) -> Self {
+        word
+    }
+}
+
+impl AsWord for bool {
+    fn to_word(self) -> u32 {
+        u32::from(self)
+    }
+    fn from_word(word: u32) -> Self {
+        word != 0
+    }
+}
 
 /// The effects of the copies besides moving cells: the log and the three routines the
 /// end of a copy runs. The live one is `GameEffects`; the test captures them.
@@ -395,7 +420,7 @@ fn copy_in(race: &Race, gfx: &Gfx, fx: &mut impl Effects) -> Result<(), Refused>
     };
     {
         let mut vars = shared.vars_mut();
-        vars.no_replay = settings.no_replay;
+        vars.no_replay = settings.no_replay != 0;
         vars.rivals = settings.rivals;
         vars.race_car_kinds[0] = settings.car_kind_current;
         vars.race_car_kinds[1] = settings.car_kind_first;
@@ -422,7 +447,7 @@ fn copy_in(race: &Race, gfx: &Gfx, fx: &mut impl Effects) -> Result<(), Refused>
             *tyre = data.car(k).tyre;
         }
         vars.mip_setting = gfx.display.choices.mipmapping.get();
-        vars.set_graphics_options(&settings.visual_options());
+        vars.graphics = settings.visual_options();
     }
 
     let logged: [(&str, u32); 14] = {
@@ -437,11 +462,11 @@ fn copy_in(race: &Race, gfx: &Gfx, fx: &mut impl Effects) -> Result<(), Refused>
             ("[shaungmode]", vars.run_kind),
             ("[shaunnumcars]", shared.view().race_cars),
             ("[shaunmipmapping]", vars.mip_setting),
-            ("[shaunlensflare]", vars.settings_words[0]),
-            ("[shaunreflections]", vars.settings_words[1]),
-            ("[shauncarshadow]", vars.settings_words[2]),
-            ("[shauncardetail]", vars.settings_words[3]),
-            ("[shaunheadlights]", vars.settings_words[4]),
+            ("[shaunlensflare]", vars.graphics.lens_flare),
+            ("[shaunreflections]", vars.graphics.reflections),
+            ("[shauncarshadow]", vars.graphics.car_shadows),
+            ("[shauncardetail]", vars.graphics.car_detail),
+            ("[shaunheadlights]", vars.graphics.headlights),
         ]
     };
     for (label, value) in logged {
@@ -531,7 +556,7 @@ fn copy_out(race: &Race, fx: &mut impl Effects) -> Result<(), Refused> {
     let shared = &race.shared;
     fx.text(RULE, true);
     fx.text("COPY SHAUN TO GRAHAM", true);
-    if shared.replay_file().hold_car_revs != 0 {
+    if shared.replay_file().hold_car_revs {
         fx.text("SKIPPING - REPLAY!", true);
     } else {
         for car in 0..seats(race) {
@@ -875,7 +900,7 @@ mod tests {
                 }
                 let start = snapshot(&cells);
                 branches[0] += u32::from(race.shared.view().players == 2);
-                branches[1] += u32::from(race.shared.replay_file().hold_car_revs != 0);
+                branches[1] += u32::from(race.shared.replay_file().hold_car_revs);
 
                 let mut old_log = Capture::default();
                 let old_result = old_machine::run(race, &mut old_log, steps);

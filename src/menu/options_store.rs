@@ -26,12 +26,12 @@ pub struct OptionValues {
     /// The reflections option.
     pub reflections: u32,
     /// The car shadows setting (row 6 of the visual options, strings 0x396 "reduced" / 0x397
-    /// "full"); copied to the race's `settings.car_shadows` and `settings_words[2]`.
+    /// "full"); copied to the race's `settings.car_shadows` and `graphics.car_shadows`.
     pub car_shadows: u32,
     /// The car detail setting, 0 .. 2 (row 7, strings 0x393 "no cars" / "your car" /
     /// "all cars": which cars get the detailed textures; stepped by
     /// `menu::next_texture_setting`); copied to the race's `settings.car_detail` and
-    /// `settings_words[3]`.
+    /// `graphics.car_detail`.
     pub car_detail: u32,
     /// The headlights option.
     pub headlights: u32,

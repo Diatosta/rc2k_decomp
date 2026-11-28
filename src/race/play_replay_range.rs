@@ -24,8 +24,8 @@ pub(super) fn play_replay_range(
     race_end::reset_race_sounds(&race_end::SoundVars::game(sound), o)?;
     // The key taken: its low byte only.
     let key = crate::input::take_key::take_key(o.input) as u32 & 0xFF;
-    replay.replay_view().key_after_play.set(key);
-    replay.replay_view().wait_key_release.set(1);
+    replay.replay_view().key_after_play.set(key != 0);
+    replay.replay_view().wait_key_release.set(true);
     if race.shared.replay_file().index.block_count <= replay.replay_view().replay_block.get() {
         replay
             .replay_view()

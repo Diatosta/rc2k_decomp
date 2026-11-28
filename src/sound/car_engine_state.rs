@@ -164,10 +164,8 @@ pub fn car_engine_state(
     let mut object = before;
     let clock = sound.race.clock.get().borrow().last;
     // The revs extrapolated, worked out first: its division may trap.
-    let change = extrapolation(&object, clock, || {
-        race.shared.replay_file().hold_car_revs == 1
-    })
-    .map_err(BadInput::from)?;
+    let change = extrapolation(&object, clock, || race.shared.replay_file().hold_car_revs)
+        .map_err(BadInput::from)?;
     readings(&mut object, clock, change);
     store(so, &before, &object);
     revs_input(so, &record);

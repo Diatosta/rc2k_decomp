@@ -14,7 +14,7 @@ pub fn race_tick(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), R
         }
         .into());
     }
-    if race.shared.switches.borrow().levers_on == 0 {
+    if !crate::race::switches_store::LEVERS_ON {
         crate::drive::simple_car_step::simple_car_step(race, o.input, o.scene, o.net)?;
         crate::race::blend::note_tick(race);
         return Ok(());

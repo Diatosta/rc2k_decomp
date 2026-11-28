@@ -517,7 +517,7 @@ pub fn wake_part_sounds(race: &Race, sound: &crate::sound::owner::Sound) -> Resu
         for slot in 0..6usize {
             use rc2k_core::race::lights::{PartWake, part_wake};
             let count = block.part_wake_counts[slot];
-            let part = part_wake(block.part_woken[slot], count);
+            let part = part_wake(block.part_woken[slot] != 0, count);
             if part == PartWake::Left {
                 continue;
             }

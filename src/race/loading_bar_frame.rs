@@ -146,12 +146,12 @@ fn frame(o: crate::owners::Owners<'static>, share: u32) -> Result<(), Refused> {
     // A frame that cannot be drawn is skipped: the load goes on and the next frame tries again.
     'frame: {
         let active: u32 = session.flags.window_active.get();
-        if active == 0 || !frame_tried(active, system.window_loop().lost.get()) {
+        if !frame_tried(active != 0, system.window_loop().lost.get()) {
             break 'frame;
         }
         begin_scene::begin_scene(race, d3d, o.scene.scratch.game_scratch());
-        let framed: u32 = shared.switches.borrow().editor_mode;
-        shared.switches.borrow_mut().editor_mode = 0u32;
+        let framed = shared.switches.borrow().editor_mode;
+        shared.switches.borrow_mut().editor_mode = false;
         choose_view_window::choose_view_window(race, scene, system);
         shared.switches.borrow_mut().editor_mode = framed;
         crate::race::loading_bar_quad::loading_bar_quad(race, system, scene, o.net, share)?;

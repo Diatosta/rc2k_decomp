@@ -114,7 +114,7 @@ pub fn set_up_front_end_scene_in(o: crate::owners::Owners<'static>) -> Result<()
         prefs.fog_end = 0;
     }
     o.scene.scratch.front_end().fog.borrow_mut().clear();
-    shared.switches.borrow_mut().scene_set_up = 1u32;
+    shared.switches.borrow_mut().scene_set_up = true;
     fill_light_tables(scene, race)?;
 
     scene.texture_levels_mut().slot_kinds[0] = 1;
@@ -162,9 +162,9 @@ pub fn set_up_front_end_scene_in(o: crate::owners::Owners<'static>) -> Result<()
     reload_slot_textures(frame, scene)?;
     crate::logfile::load_times::phase("front end scene: rest");
     colours(course, 0x7F);
-    shared.switches.borrow_mut().scene_set_up = 1u32;
+    shared.switches.borrow_mut().scene_set_up = true;
     fill_light_tables(scene, race)?;
-    shared.vars_mut().settings_words[1] = 1u32;
+    shared.vars_mut().graphics.reflections = 1u32;
     crate::logfile::load_times::end();
     Ok(())
 }

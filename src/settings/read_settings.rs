@@ -156,6 +156,15 @@ fn set_frame_counter_shown(o: Owners<'static>, number: u32) {
     o.race.frame.counter_mut().show = number;
 }
 
+/// `noreplay`: replays are not recorded (any value but 0).
+fn no_replay_switched(o: Owners<'static>) -> u32 {
+    u32::from(o.race.shared.replay_file().no_replay_switch)
+}
+
+fn set_no_replay_switched(o: Owners<'static>, number: u32) {
+    o.race.shared.replay_file_mut().no_replay_switch = number != 0;
+}
+
 /// `key`: the first dword of the replay seal's key.
 fn seal_key_first(o: Owners<'static>) -> u32 {
     o.race.replay.seal_work().key[0]
@@ -273,7 +282,10 @@ const ENTRIES: [(&[u8], Target); 77] = [
     ),
     (
         b"noreplay",
-        refcell!(o => o.race.shared.replay_file_cell(); no_replay_switch),
+        Target::Plain {
+            get: no_replay_switched,
+            set: set_no_replay_switched,
+        },
     ),
     (
         b"replaykeys",
@@ -462,7 +474,7 @@ mod tests {
     ];
 
     /// The settings whose variables are flags: any number but 0 reads back as 1.
-    const FLAG_KEYS: [&str; 3] = ["noaudio", "nosound", "nomusic"];
+    const FLAG_KEYS: [&str; 4] = ["noaudio", "nosound", "nomusic", "noreplay"];
 
     /// The settings whose variables are atomic fields of the audio and input threads' shared
     /// records, which no registry store lists: the table's functions are their only places.

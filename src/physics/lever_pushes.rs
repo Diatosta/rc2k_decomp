@@ -26,7 +26,7 @@ pub fn lever_pushes(
     physics_tables: &PhysicsTables,
     car: &mut Car,
 ) {
-    if switches.levers_on() != 1 || car.all_wheels_off != 0 {
+    if !switches.levers_on() || car.all_wheels_off != 0 {
         return;
     }
     let (share, zero) = lever_share(

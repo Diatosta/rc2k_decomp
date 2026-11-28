@@ -41,7 +41,7 @@ pub fn draw_mirror_view(
     view.take_vars(reads);
     if reads.no_place != 0
         || reads.work.in_credits()
-        || (reads.switches.scene_set_up() == 0 && !always())
+        || (!reads.switches.scene_set_up() && !always())
     {
         return Ok(None);
     }

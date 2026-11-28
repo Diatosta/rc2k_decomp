@@ -30,8 +30,8 @@ pub(super) fn viewer_frame(o: Owners<'static>) -> Result<bool, Refused> {
         crate::drive::replay_frame_marks::replay_frame_marks(race)?;
         crate::race::show_replay_still::show_replay_still(race, o)?;
     }
-    if replay.replay_view().snapshot_asked.get() == 1 {
-        replay.replay_view().snapshot_asked.set(0);
+    if replay.replay_view().snapshot_asked.get() {
+        replay.replay_view().snapshot_asked.set(false);
         // Nor can ending it.
         crate::d3d::device::end_layer(&o.gfx.d3d);
         crate::menu::replay_viewer::snapshot::viewer_snapshot(gfx, o.system)?;

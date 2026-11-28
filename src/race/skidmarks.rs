@@ -119,6 +119,12 @@ fn turn_skid_point(
     }
 }
 
+/// The link word of a skid point with no point before it.
+const NO_LINK: u32 = u32::MAX;
+
+/// The views' mask that shows a skidmark in every view.
+const ALL_VIEWS: u32 = u32::MAX;
+
 /// `race::draw_skidmarks`: draws the skidmarks shown in the drawn view (all in modes 0 and 2, else
 /// those with the view's bit). The polygon's four work entries are set once (texture places
 /// `fade_uv`, amount 0x60, textures 0xC0). Then each link with a link before gives a quad of its
@@ -127,7 +133,7 @@ fn turn_skid_point(
 /// scene's functions refuse (mid-way; not met with four vertices).
 fn draw_skidmarks(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), Refused> {
     let race = ctx.race;
-    let mut views = u32::MAX;
+    let mut views = ALL_VIEWS;
     let mode: u32 = ctx.reads.vars.run_kind();
     if mode != 0 && mode != 2 {
         views = 1u32.wrapping_shl(ctx.view.drawn_view(race) & 0x1F);
@@ -176,7 +182,7 @@ fn draw_skidmarks(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), Re
             }
         };
         let before = link(8 * n)? as i16 as i32 as u32;
-        if before == u32::MAX {
+        if before == NO_LINK {
             continue;
         }
         let shown = link(before.wrapping_mul(8).wrapping_add(6))? as u32;

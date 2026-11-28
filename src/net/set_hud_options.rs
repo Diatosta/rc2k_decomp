@@ -23,19 +23,6 @@ fn switches(race: &Race) -> [u32; 9] {
         car.pace_notes,
     ]
 }
-/// The settings words copied to the race's variables
-/// (`crate::test_support::own::race().shared.vars.settings_words`).
-fn copied_words(race: &Race) -> [u32; 5] {
-    let options = race.shared.state.data().settings.visual_options();
-    [
-        options.lens_flare,
-        options.reflections,
-        options.car_shadows,
-        options.car_detail,
-        options.headlights,
-    ]
-}
-
 /// This machine's car's block.
 pub(super) fn own_block(
     shared: &RaceShared,
@@ -56,11 +43,9 @@ pub(super) fn set_hud_options(
     let mut block = own_block(&race.shared, net.race_slot.player())?;
     block.option_bits = bits;
     block.camera_view = race.shared.state.data().settings.cars[0].view;
-    let words = copied_words(race);
+    let options = race.shared.state.data().settings.visual_options();
     let mut vars = race.shared.vars_mut();
     vars.mip_setting = gfx.display.choices.mipmapping.get();
-    for (to, from) in vars.settings_words.iter_mut().zip(words) {
-        *to = from;
-    }
+    vars.graphics = options;
     Ok(())
 }

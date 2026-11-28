@@ -16,10 +16,10 @@ pub fn credits_race(race: &'static Race, o: crate::owners::Owners<'static>) -> R
     let frame = &race.frame;
     crate::program_log::log("race::credits_race: the demonstration starts");
     race.course.set_replay_mode(0);
-    race.shared.replay_file_mut().hold_car_revs = 0;
+    race.shared.replay_file_mut().hold_car_revs = false;
     race.shared.tables_mut().noise_seed = 0x1234_5678;
     race.physics.split_tables_mut().arcade_kind = 2;
-    race.shared.switches.borrow_mut().editor_mode = 0;
+    race.shared.switches.borrow_mut().editor_mode = false;
     crate::race::set_up_credits_race::set_up_credits_race(race, &o)?;
     crate::race::race_cars::set_up_arcade_cars(race)?;
     crate::race::race_shell::set_start_states(race, &o.net.race_slot)?;

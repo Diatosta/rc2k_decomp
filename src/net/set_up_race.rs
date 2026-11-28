@@ -76,7 +76,7 @@ pub fn set_up_race(
     race.shared.vars_mut().run_kind = 0;
     race.shared.view_mut().race_cars = cars;
     race.shared.view_mut().players = 1;
-    race.shared.switches.borrow_mut().editor_mode = 0;
+    race.shared.switches.borrow_mut().editor_mode = false;
     crate::net::reset_cars::reset_cars(race)?;
     crate::race::race_cars::set_up_arcade_cars(race)?;
     crate::race::race_shell::set_start_states(race, &o.net.race_slot)?;

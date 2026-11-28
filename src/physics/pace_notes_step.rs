@@ -19,12 +19,12 @@ use crate::race::work_store::RaceWork;
 use rc2k_core::physics::pace_calls::{call_target, calling, calls};
 
 /// The gates' variables (each must be 0; the last is "1000 or more").
-fn gates(work: &RaceWork, hold_car_revs: u32, car: &Car) -> [u32; 7] {
+fn gates(work: &RaceWork, hold_car_revs: bool, car: &Car) -> [u32; 7] {
     [
         car.finish_flag,
         car.go_stand_timer,
         car.started_stand_timer,
-        hold_car_revs,
+        u32::from(hold_car_revs),
         u32::from(work.in_credits != 0),
         car.false_start_count,
         car.all_wheels_off,

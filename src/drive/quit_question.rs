@@ -54,10 +54,10 @@ pub fn quit_question(race: &Race, o: crate::owners::Owners<'static>) -> Result<u
     if race_ticks::keeps_frame(best_frame, replay.replay_frames().last_kept) {
         replay.replay_frames_mut().last_kept = best_frame;
     }
-    let kind = race_ticks::quit_notice(shared.vars().no_replay != 0);
+    let kind = race_ticks::quit_notice(shared.vars().no_replay);
     // With pictures for the answers the question is drawn here, over the frame, with them in the
     // text; the race's own notice then stays off.
-    let third = shared.vars().no_replay != 0 && shared.vars().run_kind != 2;
+    let third = shared.vars().no_replay && shared.vars().run_kind != 2;
     let inline = Inline::of(o, kind, third);
     for c in 0..8 {
         race.car_blocks_mut().cars[c as usize].notice_id = if inline.is_some() { 0 } else { kind };
@@ -77,7 +77,7 @@ pub fn quit_question(race: &Race, o: crate::owners::Owners<'static>) -> Result<u
         // Read first: borrows in the scrutinee would live through the arms, which draw frames.
         let (run_kind, no_replay) = {
             let vars = shared.vars();
-            (vars.run_kind, vars.no_replay != 0)
+            (vars.run_kind, vars.no_replay)
         };
         match race_ticks::quit_answer(key_answer, run_kind, no_replay) {
             Some(answer) => break answer,

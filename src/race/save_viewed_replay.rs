@@ -254,7 +254,7 @@ fn save_file(
             }
         };
         let to_file = race.viewer_buffers().to_file;
-        let (written, failed) = crate::race::replay::write_chunk_of(race, to_file, kept)?;
+        let (written, failed) = crate::race::replay::write_chunk_of(to_file, kept)?;
         if failed {
             close();
             return Ok(false);

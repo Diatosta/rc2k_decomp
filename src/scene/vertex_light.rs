@@ -158,7 +158,7 @@ pub fn vertex_light(
         // The lit colour added to nothing: it only makes the bytes the right ones.
         return Ok(plus(0, lit(reads, part, number, light, object)?));
     }
-    let lit_at_all = reads.switches.scene_set_up() != 0 || reads.stage_prefs.read(|p| p.lit_b) != 0;
+    let lit_at_all = reads.switches.scene_set_up() || reads.stage_prefs.read(|p| p.lit_b) != 0;
     if !lit_at_all || kind == 0 {
         return Ok(0x00FF_FFFF);
     }

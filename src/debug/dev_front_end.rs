@@ -157,7 +157,7 @@ fn test_course(o: Owners<'static>) -> Result<(), Refused> {
         race.course.set_replay_mode(1);
         race.shared.tables_mut().noise_seed = 0x1234_5678;
         race.physics.split_tables_mut().arcade_kind = 2;
-        race.shared.switches.borrow_mut().editor_mode = 0;
+        race.shared.switches.borrow_mut().editor_mode = false;
         // Free play leaves the car where it was: on another course, or with no race
         // yet, that is nowhere, and the first search ends the game.
         let course = SETTINGS.course.load(Relaxed);

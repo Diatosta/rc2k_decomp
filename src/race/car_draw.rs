@@ -138,11 +138,14 @@ fn model_field(lights: LightRecordsRef<'_>, model: u32, offset: u32) -> Result<u
         .ok_or(BadInput("a model's record"))
 }
 
+/// A model's group byte that names no group.
+const NO_GROUP: u32 = u32::MAX;
+
 /// The model's bit at byte `offset` of its groups
-/// (`light_records.records[0].groups[0]` ..): 1 << it, 0 for -1.
+/// (`light_records.records[0].groups[0]` ..): 1 << it, 0 for no group.
 fn model_bit(lights: LightRecordsRef<'_>, model: u32, offset: u32) -> Result<u32, BadInput> {
     let c = model_field(lights, model, offset)?;
-    Ok(if c == u32::MAX { 0 } else { 1u32 << (c & 31) })
+    Ok(if c == NO_GROUP { 0 } else { 1u32 << (c & 31) })
 }
 
 fn below(a: u32, b: u32) -> bool {

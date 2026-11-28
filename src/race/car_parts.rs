@@ -71,7 +71,7 @@ fn car_part_matrices(
         part.shown_engine_speed = shown;
         part.mode_on = s.mode_on;
         part.part_switches[..s.bytes.len()].copy_from_slice(&s.bytes);
-        part.marks_count = marks_bytes(s.count, slow, on);
+        part.marks_count = marks_bytes(s.count, slow, on != 0);
     }
     c.shown_steering = steering(p.steer_angle_visual);
     let [front, rear_lift, height, front_z, _] = ax;

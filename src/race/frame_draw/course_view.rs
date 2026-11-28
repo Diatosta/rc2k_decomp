@@ -111,12 +111,7 @@ fn face_hidden(
     let shows: u32 = *crate::race::view_vars_store::VIEW_HIDES
         .get(view as usize)
         .ok_or(BadInput("the view hides: a camera view past the table"))?;
-    let hiding = if shows == 0 {
-        ctx.reads.switches.scene_set_up()
-    } else {
-        0
-    };
-    let (_, hidden) = hidden_by_switches(shows, hiding, || {
+    let (_, hidden) = hidden_by_switches(shows, ctx.reads.switches.scene_set_up(), || {
         face.switches() as u32 & ctx.view.face.borrow().face_hide_mask
     });
     if hidden {
@@ -480,7 +475,7 @@ pub fn prepare_course_view(
         &view.grid,
         &view.vars.borrow(),
     )?;
-    if reads.switches.scene_set_up() == 0 {
+    if !reads.switches.scene_set_up() {
         return Ok(());
     }
     let limit = if reads.vars.checkpoint_count() >= 2 {

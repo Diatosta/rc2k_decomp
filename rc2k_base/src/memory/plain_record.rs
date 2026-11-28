@@ -104,6 +104,26 @@ impl PlainRecord for bool {
     }
 }
 
+/// A number that may be none: reported as the word the game keeps, `u32::MAX` for none (so a
+/// record that holds an `Option<u32>` where the game held `-1` is walked as before).
+impl PlainRecord for Option<u32> {
+    fn merge_changes(&mut self, now: &Self, start: &Self) {
+        if now != start {
+            *self = *now;
+        }
+    }
+
+    fn fill(&mut self, bytes: &[u8], at: &mut usize) {
+        let mut word = 0u32;
+        word.fill(bytes, at);
+        *self = (word != u32::MAX).then_some(word);
+    }
+
+    fn visit(&self, visitor: &mut dyn CellVisitor) {
+        visitor.leaf(&self.unwrap_or(u32::MAX).to_le_bytes());
+    }
+}
+
 impl<T: PlainRecord, const N: usize> PlainRecord for [T; N] {
     fn merge_changes(&mut self, now: &Self, start: &Self) {
         for ((to, now), start) in self.iter_mut().zip(now).zip(start) {

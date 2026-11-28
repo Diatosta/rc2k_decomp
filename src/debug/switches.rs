@@ -20,9 +20,9 @@ fn tick(ui: &Ui, key: u32, name: &str, value: &mut u32, about: &str) {
 /// The tab.
 pub fn tab(race: &Race, ui: &Ui) {
     let shared = &race.shared;
-    let mut words = shared.vars().settings_words;
+    let mut graphics = shared.vars().graphics;
     let mut mip_setting = shared.vars().mip_setting;
-    let words_before = words;
+    let graphics_before = graphics;
     let mip_before = mip_setting;
     ui.text_disabled("Numbered by the keypad key each had");
     tick(
@@ -34,26 +34,32 @@ pub fn tab(race: &Race, ui: &Ui) {
     );
     ui.text_disabled("2: a switch nothing reads");
     ui.text_disabled("3: the processor's extensions: one path now, nothing to switch");
-    tick(ui, 4, "Car shadows", &mut words[2], "race::car_shadow");
+    tick(
+        ui,
+        4,
+        "Car shadows",
+        &mut graphics.car_shadows,
+        "race::car_shadow",
+    );
     tick(
         ui,
         5,
         "Faces' shine",
-        &mut words[1],
+        &mut graphics.reflections,
         "scene::draw_object_face, a reading",
     );
     tick(
         ui,
         6,
         "Setting 0",
-        &mut words[0],
+        &mut graphics.lens_flare,
         "the lens flare: `listener_figures[0]` gates and fades `draw_lens_flare`",
     );
     ui.text("7: See-through windows: none, the viewed car, all cars");
     for (name, value) in [("0", 0), ("1", 1), ("2", 2)] {
         ui.same_line();
-        if ui.radio_button_bool(name, words[3] == value) {
-            words[3] = value;
+        if ui.radio_button_bool(name, graphics.car_detail == value) {
+            graphics.car_detail = value;
         }
     }
     ui.same_line();
@@ -62,10 +68,10 @@ pub fn tab(race: &Race, ui: &Ui) {
         ui,
         8,
         "All cars' lamps light objects",
-        &mut words[4],
+        &mut graphics.headlights,
         "scene::add_car_lights: only other cars' lamps change; needs rivals, at night",
     );
-    let marks_before = shared.switches.borrow().view_marks_on;
+    let marks_before = u32::from(shared.switches.borrow().view_marks_on);
     let mut view_marks_on = marks_before;
     tick(
         ui,
@@ -75,11 +81,11 @@ pub fn tab(race: &Race, ui: &Ui) {
         "the effects on the view (race::frame_views); a stage's load sets it on",
     );
     if view_marks_on != marks_before {
-        shared.switches.borrow_mut().view_marks_on = view_marks_on;
+        shared.switches.borrow_mut().view_marks_on = view_marks_on != 0;
     }
-    if words != words_before || mip_setting != mip_before {
+    if graphics != graphics_before || mip_setting != mip_before {
         let mut vars = shared.vars_mut();
-        vars.settings_words = words;
+        vars.graphics = graphics;
         vars.mip_setting = mip_setting;
     }
     let clear = &crate::scene::set_object_light::CLEAR_KIND_2_STRENGTH;

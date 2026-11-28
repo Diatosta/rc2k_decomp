@@ -20,9 +20,9 @@ pub fn face_mode(second_texture: u32, picked: impl FnOnce() -> u32) -> u32 {
     }
 }
 
-/// One quad is tried in a race with both triangles facing the view (answers adding to 0).
-pub fn tries_quad(in_race: u32, first_away: u32, second_away: u32) -> bool {
-    in_race != 0 && first_away.wrapping_add(second_away) == 0
+/// One quad is tried when both triangles face the view (answers adding to 0).
+pub fn tries_quad(first_away: u32, second_away: u32) -> bool {
+    first_away.wrapping_add(second_away) == 0
 }
 
 /// The first triangle is drawn unless it faces away; the second when there is a fourth corner
@@ -270,8 +270,8 @@ mod tests {
     fn quads_and_triangles() {
         assert_eq!(face_mode(0, || unreachable!()), 2);
         assert_eq!(face_mode(5, || 4), 4);
-        assert!(tries_quad(1, 0, 0) && !tries_quad(0, 0, 0) && !tries_quad(1, 1, 0));
-        assert!(tries_quad(1, 1, u32::MAX));
+        assert!(tries_quad(0, 0) && !tries_quad(1, 0));
+        assert!(tries_quad(1, u32::MAX));
         assert!(draws_first(0) && !draws_first(1));
         assert!(draws_second(7, 0) && !draws_second(u32::MAX, 0) && !draws_second(7, 1));
         assert_eq!(quad_by_outside(4), Some(false));

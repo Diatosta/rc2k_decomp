@@ -6,7 +6,7 @@
 //! the light's `point_place`, the coordinates, and the light: `scene::vertex_light`, or plain white
 //! with the `view_kind` at 4, with the face's kind (`face_kind`) at 5, or with a kind of 10 and up
 //! other than 0x1C while `face_unlit` is not 0. With reflections (the course's `shine` and the
-//! second `settings_words` entry not 0, `view_kind` not 4, the face's own shine not 0) each entry
+//! `graphics.reflections` not 0, `view_kind` not 4, the face's own shine not 0) each entry
 //! also gets a second pair of coordinates from `scene::cached_reflection_coordinates` and, in its
 //! `amount`, the face's shine times `shine` times the face's first vertex's fog (as
 //! `scene::fog_polygon` will give it), over 0x1000, held to 255; `face_any_shine` says whether any
@@ -77,11 +77,11 @@ pub fn draw_object_face(
     light.borrow_mut().face_bits = words[7] as u32 & 0x1F;
     let face_shine = words[9] as u32;
     let reflects =
-        shine != 0 && ctx.reads.vars.settings_word(1) != 0 && view_kind != 4 && face_shine != 0;
+        shine != 0 && ctx.reads.vars.graphics().faces_shine() && view_kind != 4 && face_shine != 0;
     ctx.view.face.borrow_mut().reflects = reflects as u32;
     ctx.view.polygon.scalars.borrow_mut().polygon_vertex_count = count;
 
-    if ctx.reads.switches.scene_set_up() != 0 && ctx.view.cars.borrow().other_way_kind == 2 {
+    if ctx.reads.switches.scene_set_up() && ctx.view.cars.borrow().other_way_kind == 2 {
         for (entry, vertex) in vertices {
             entry.point.set(fw(vertex).wrapping_neg());
             entry.u2.set(fw(vertex + 4));

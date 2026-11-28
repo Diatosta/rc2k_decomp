@@ -14,7 +14,7 @@ pub trait RaceObject {
     fn kind_switch(&self) -> bool;
     fn kind_mode(&self) -> u32;
     fn kind(&self, object: u32) -> u32;
-    fn other_way(&self) -> u32;
+    fn other_way(&self) -> bool;
     fn shown(&self) -> u32;
     fn which(&self) -> u32;
     fn only(&self) -> u32;
@@ -30,7 +30,7 @@ pub fn race_shown(o: &impl RaceObject) -> bool {
     if (o.kind_switch() || o.kind_mode() == 2) && matches!(o.kind(object), 0x30 | 0x4E) {
         return false;
     }
-    let other_way = o.other_way() != 0;
+    let other_way = o.other_way();
     let which = o.which();
     let special = object == 0x38 || (0x3A..0x40).contains(&object);
     if special

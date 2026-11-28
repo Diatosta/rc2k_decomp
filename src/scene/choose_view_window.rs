@@ -15,8 +15,8 @@ pub fn choose_view_window(
     // Logic: `rc2k_core::scene::view_window::choose`.
     use rc2k_core::scene::view_window::{ViewSettings, choose};
     let settings = ViewSettings {
-        framed: shared.switches.borrow().editor_mode != 0,
-        wide: shared.switches.borrow().scene_set_up != 0,
+        framed: shared.switches.borrow().editor_mode,
+        wide: shared.switches.borrow().scene_set_up,
         mode: scene.draw_work().view_mode,
     };
     // The front end's window: the menus, the loading bar and the HUD's full view.

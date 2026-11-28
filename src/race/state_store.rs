@@ -187,8 +187,8 @@ pub struct RaceSettings {
     pub stage: u32,
     /// The run's kind argument.
     pub run_kind: u32,
-    /// 1 when the race is not an event's and has more than one
-    /// player.
+    /// 1 when the race is not an event's and has more than one player (any other number than
+    /// 1 counts as not set: `no_replay_set`).
     pub no_replay: u32,
     /// 1, or 2 in the events' one-car modes.
     pub race_mode: u32,
@@ -228,14 +228,46 @@ pub struct RaceSettings {
     pub cars: [RaceCar; 2],
 }
 
-/// The visual options the player chose on the options pages.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The visual options the player chose on the options pages (the words as the options file keeps
+/// them: any value but the usual 0 / 1 / 2 behaves as the readers' comparisons say).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, rc2k_derive::PlainRecord)]
 pub struct VisualOptions {
     pub lens_flare: u32,
     pub reflections: u32,
     pub car_shadows: u32,
     pub car_detail: u32,
     pub headlights: u32,
+}
+
+impl RaceSettings {
+    /// Whether the race keeps no replay (`no_replay` is 1).
+    pub fn no_replay_set(&self) -> bool {
+        self.no_replay == 1
+    }
+}
+
+impl VisualOptions {
+    /// The options as the course hash lists them: lens flare, faces' shine, car shadows, see-through
+    /// windows, lamps.
+    pub fn words(&self) -> [u32; 5] {
+        [
+            self.lens_flare,
+            self.reflections,
+            self.car_shadows,
+            self.car_detail,
+            self.headlights,
+        ]
+    }
+
+    /// Whether the faces shine (any value but 0).
+    pub fn faces_shine(&self) -> bool {
+        self.reflections != 0
+    }
+
+    /// Whether all cars' lamps light objects (exactly 1).
+    pub fn all_cars_lamps_light(&self) -> bool {
+        self.headlights == 1
+    }
 }
 
 impl RaceSettings {

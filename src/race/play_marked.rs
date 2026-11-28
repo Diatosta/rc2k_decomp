@@ -20,11 +20,10 @@ pub(super) fn play_tail(
     play: Play,
 ) -> Result<(), Refused> {
     let replay = &race.replay;
-    replay.replay_view().play_end.set(play.end);
+    replay.replay_view().play_end.set(Some(play.end));
     race.shared.replay_file_mut().viewer_stopped = false;
     { crate::drive::read_replay_frame::read_replay_frame(race, o.system, play.from, play.frame) }?;
     crate::race::play_replay_range::play_replay_range(race, o)?;
-    replay.replay_view().play_from_here.set(0);
     Ok(())
 }
 

@@ -42,7 +42,7 @@ fn point_lights() {
 
 #[test]
 fn plain() {
-    assert!(plain_light(0, || 0) && !plain_light(1, || unreachable!()));
+    assert!(plain_light(false, || 0) && !plain_light(true, || unreachable!()));
 }
 
 #[test]

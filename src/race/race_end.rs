@@ -378,11 +378,11 @@ pub(super) fn run_race(o: crate::owners::Owners<'static>) -> Result<(), Refused>
     {
         race.shared.tables_mut().noise_seed = race.shared.random.next_random();
     }
-    race.shared.switches.borrow_mut().editor_mode = 0u32;
+    race.shared.switches.borrow_mut().editor_mode = false;
     race.course.set_replay_mode(1u32);
     crate::race::settings_copy::copy_settings_in(race, o.gfx, &o.saves.best_tables)?;
     crate::race::race_cars::set_up_arcade_cars(race)?;
-    race.shared.vars_mut().settings_words[1] = 1u32;
+    race.shared.vars_mut().graphics.reflections = 1u32;
     crate::race::race_shell::set_start_states(race, &o.net.race_slot)?;
     crate::race::stage_loading::load_stage(race, o)?;
     record_replay_header(race);

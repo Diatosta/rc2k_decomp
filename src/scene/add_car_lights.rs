@@ -30,7 +30,7 @@ pub fn add_car_lights(
         return Err(BadInput("no cars, or more than their blocks").into());
     }
     let lamps = crate::race::frame_draw::lamp_cars(reads.view, net_race)?;
-    let all = reads.vars.settings_word(4) == 1;
+    let all = reads.vars.graphics().all_cars_lamps_light();
     for car in 0..cars {
         let reading = crate::scene::reading::Reading::new();
         let lit = lamps.light(

@@ -4,6 +4,7 @@
 //! read and written on the game's thread; the drawing parts read them through the lent store.
 
 use crate::memory::session::ConstFloat;
+use crate::race::state_store::VisualOptions;
 use std::cell::RefCell;
 
 /// A factor of the view's scale (`scene::set_view_window`); nothing writes it.
@@ -15,7 +16,7 @@ pub const FADE_UV: [u32; 2] = [0x3F78_0000, 0x3D00_0000];
 /// The race variables the drawing parts read, copied when a drawing scope opens.
 #[derive(Clone, Copy)]
 pub struct DrawnVars {
-    settings_words: [u32; 5],
+    graphics: VisualOptions,
     run_kind: u32,
     mud_thrown_count: u32,
     checkpoint_count: u32,
@@ -33,11 +34,11 @@ pub enum DrawnVarsRef<'a> {
 }
 
 impl DrawnVarsRef<'_> {
-    /// The graphics option `n` (`RaceVars::settings_words`).
-    pub fn settings_word(self, n: usize) -> u32 {
+    /// The graphics options (`RaceVars::graphics`).
+    pub fn graphics(self) -> VisualOptions {
         match self {
-            Self::Store(v) => v.borrow().settings_words[n],
-            Self::Copy(v) => v.settings_words[n],
+            Self::Store(v) => v.borrow().graphics,
+            Self::Copy(v) => v.graphics,
         }
     }
 
@@ -138,15 +139,15 @@ pub struct RaceVars {
     pub split: u32,
     /// The graphics options (`settings.lens_flare`, `reflections`, `car_shadows`,
     /// `car_detail`, `headlights`; the ini keys `[shaunlensflare]`, `[shaunreflections]`,
-    /// `[shauncarshadow]`, `[shauncardetail]`, `[shaunheadlights]`): [0] the lens flare (through
-    /// `listener_figures[0]`, which gates and fades `effects::draw_lens_flare`), [1] the faces'
-    /// shine, [2] car shadows, [3] see-through windows 0 / 1 / 2 (none, the viewed car, all cars),
-    /// [4] all cars' lamps light objects.
-    pub settings_words: [u32; 5],
+    /// `[shauncarshadow]`, `[shauncardetail]`, `[shaunheadlights]`): the lens flare (through
+    /// `listener_figures[0]`, which gates and fades `effects::draw_lens_flare`), the faces'
+    /// shine, car shadows, see-through windows 0 / 1 / 2 (none, the viewed car, all cars) as
+    /// `car_detail`, all cars' lamps light objects.
+    pub graphics: VisualOptions,
     /// The standings summary's block id (`settings.rivals`).
     pub rivals: u32,
     /// Whether no replay is kept (`settings.no_replay`).
-    pub no_replay: u32,
+    pub no_replay: bool,
     /// The race's level (`results.race_level`).
     pub race_level: u32,
     /// The race's stage, less 1 (`results.race_stage`).
@@ -195,22 +196,10 @@ pub struct RaceVars {
 }
 
 impl RaceVars {
-    /// The graphics options the race is drawn with (`settings_words`, in their order).
-    pub fn set_graphics_options(&mut self, options: &crate::race::state_store::VisualOptions) {
-        let words = [
-            options.lens_flare,
-            options.reflections,
-            options.car_shadows,
-            options.car_detail,
-            options.headlights,
-        ];
-        self.settings_words = words;
-    }
-
     /// What the drawing parts read, as it stands.
     pub fn drawn(&self) -> DrawnVars {
         DrawnVars {
-            settings_words: self.settings_words,
+            graphics: self.graphics,
             run_kind: self.run_kind,
             mud_thrown_count: self.mud_thrown_counts[0],
             checkpoint_count: self.checkpoint_count,
@@ -241,9 +230,15 @@ impl RaceVars {
             mip_setting: 0,
             run_kind: 0,
             split: 0,
-            settings_words: [1, 1, 1, 0, 0],
+            graphics: VisualOptions {
+                lens_flare: 1,
+                reflections: 1,
+                car_shadows: 1,
+                car_detail: 0,
+                headlights: 0,
+            },
             rivals: 0,
-            no_replay: 0,
+            no_replay: false,
             race_level: 0,
             race_stage: 0,
             start_numbers: [1; 8],

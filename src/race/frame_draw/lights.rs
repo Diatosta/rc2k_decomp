@@ -14,7 +14,7 @@ use rc2k_core::race::lights::{Headlight, HeadlightPlan, LampCars, PlayerCars};
 /// `camera_switch_share` and `camera_view` both 0, nor in the mirror, `mirrored`) the state bits'
 /// nibbles are set step by step: 0x21; for the shown car with `view_car_flag_b`, 0x12, then 0x14
 /// unless `view_car_stage` is 1, then 0x11 unless it is 2 or 3; then 0x100 in the third nibble,
-/// 0x200 with `crate::test_support::own::race().shared.vars.settings_words[3]` (1: the shown car
+/// 0x200 with `crate::test_support::own::race().shared.vars.graphics.car_detail` (1: the shown car
 /// only). Refused (before anything): a null block among the eight, or more than eight cars. The
 /// camera flag and stage (`view_car_flag_b`, `view_car_stage`) are the shown car's own
 /// (`camera_mode_is_2_or_3`, `camera_view`), not what the view drawn before had set from them
@@ -65,7 +65,7 @@ pub fn car_light_modes(
             me,
             || this_car.camera_mode_is_2_or_3,
             || this_car.camera_view,
-            vars.settings_word(3),
+            vars.graphics().car_detail,
         );
         states.borrow_mut().set_state(car_block, word)?;
     }
@@ -217,7 +217,7 @@ pub fn lamp_cars(
 }
 
 /// Works out which cars' headlights light the view's places: the cars `lamp_cars` names, every
-/// car's when `settings_words[4]` (the headlights option) is 1 (`LampCars::light`), that have
+/// car's when `graphics.headlights` (the headlights option) is 1 (`LampCars::light`), that have
 /// their lights on (`lights_on`). Nothing it reads changes while the view is drawn, so every lit
 /// place of the view takes this plan (`light_colour_at`). Refused: what reading the cars and
 /// their parts refuses, for every car `lamp_cars` names whether its lights are on or not.
@@ -229,7 +229,7 @@ pub fn plan_headlights(
     let blocks = reads.car_blocks;
     let (race_work, race_vars, race_view) = (reads.work, reads.vars, reads.view);
     let cars: u32 = race_view.race_cars();
-    let all = race_vars.settings_word(4) == 1;
+    let all = race_vars.graphics().all_cars_lamps_light();
     let lamps = lamp_cars(race_view, net_race)?;
     let mut plan = HeadlightPlan::new();
     for n in 0..cars {

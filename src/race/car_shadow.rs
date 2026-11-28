@@ -1,7 +1,7 @@
 //! The car's shadow (the tree under `cast_car_shadows`): a dark polygon under each car, the hull of
 //! its corners on the ground, cut by the course's faces. It is drawn for each car whose state bits
 //! say it casts a shadow, once for the "reduced" car shadows option and twice for "full"
-//! (`settings_words[2]`): once cast along the stage's sun height, once with the sun straight above
+//! (`graphics.car_shadows`): once cast along the stage's sun height, once with the sun straight above
 //! at height 0x40. This file holds its leaves and shared code. The working values are a
 //! `ShadowWork` of its own: the point records of 0x20 bytes at `work.points` (`ShadowPoint`: x, y,
 //! z as whole numbers, then the angle, the distance and a zero), their count `work.point_count`,
@@ -919,7 +919,7 @@ fn cast_car_shadow(
 
 /// Turns the depth test off and sets `work.lift` to 0x1999; then for each race car whose state bits
 /// are not 0 reads its block directly and its corner count from its `probe_count`, and calls
-/// `cast_car_shadow` once with `settings_words[2]` set, then once more with the sun at height 0x40;
+/// `cast_car_shadow` once with `graphics.car_shadows` set, then once more with the sun at height 0x40;
 /// the depth test goes back on. Refused (before anything): no cars or more than eight, or a null
 /// block.
 pub(super) fn cast_car_shadows(
@@ -960,7 +960,7 @@ pub(super) fn cast_car_shadows(
             .car_parts
             .car(ctx.reads.work.block_number(n as usize)?)
             .body_matrix;
-        if first_pass(ctx.reads.vars.settings_word(2)) {
+        if first_pass(ctx.reads.vars.graphics().car_shadows) {
             let sun: u32 = ctx.reads.stage_prefs.read(|p| p.sun_height);
             cast_car_shadow(ctx, &work, &car, &body_matrix, sun)?;
         }

@@ -93,8 +93,8 @@ pub fn mark_switches(p: &PartState) -> MarkSwitches {
 }
 
 /// The marks' byte count: count x 0x20, 0 when the wear is not below 100.0 or the lights are off.
-pub fn marks_bytes(count: u8, slow: bool, on: u32) -> u32 {
-    if !slow || on == 0 {
+pub fn marks_bytes(count: u8, slow: bool, lights_on: bool) -> u32 {
+    if !slow || !lights_on {
         0
     } else {
         count as u32 * 0x20
@@ -204,9 +204,9 @@ mod tests {
         });
         assert_eq!(s.count, 4);
         assert_eq!(s.bytes[(0xAC8 - FIRST_SWITCH) as usize], 0);
-        assert_eq!(marks_bytes(3, true, 1), 0x60);
-        assert_eq!(marks_bytes(3, false, 1), 0);
-        assert_eq!(marks_bytes(3, true, 0), 0);
+        assert_eq!(marks_bytes(3, true, true), 0x60);
+        assert_eq!(marks_bytes(3, false, true), 0);
+        assert_eq!(marks_bytes(3, true, false), 0);
         assert_eq!(steering(0x1234_5678), 0x1234);
     }
 

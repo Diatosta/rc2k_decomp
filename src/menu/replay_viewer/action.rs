@@ -5,7 +5,7 @@
 //! - 3, 4, 8, 9: 10 back, 1 back, 1 on, 10 on (held to 0 .. the count, signed).
 //! - 5, 7: a frame back, a frame on (`drive::read_replay_frame`).
 //! - 2, 0xA: the first mark here (not past the second), the second here (not before the first).
-//! - 6, 0x22: play from here (`race::play_from_here`; 0x22 with `play_from_here` 1).
+//! - 6, 0x22: play from here (`race::play_from_here`).
 //! - 0x1A: play between the marks (`race::play_marked`).
 //! - 0x23: play from the start again and again until a key ends a play.
 //! - 0x11: cut the marked blocks (`race::keep_undo`, `race::copy_marked`, the rest moved down,
@@ -93,18 +93,13 @@ pub fn viewer_action(
             );
             read_at(race, o.system, block, frame)?;
         }
-        Action::PlayHere { from_here } => {
-            if from_here {
-                replay.replay_view().play_from_here.set(1);
-            }
-            crate::race::play_marked::play_from_here(race, o)?;
-        }
+        Action::PlayHere => crate::race::play_marked::play_from_here(race, o)?,
         Action::PlayMarked => crate::race::play_marked::play_marked(race, o)?,
         Action::PlayAgain => loop {
             replay.replay_view().replay_block.set(0);
             replay.replay_view().replay_frame.set(0);
             crate::race::play_marked::play_from_here(race, o)?;
-            if replay.replay_view().key_after_play.get() != 0 {
+            if replay.replay_view().key_after_play.get() {
                 break;
             }
         },
@@ -121,7 +116,7 @@ pub fn viewer_action(
         }
         Action::AnotherReplay => another_replay(race, o)?,
         Action::Save { back } => save(race, o, back)?,
-        Action::Snapshot => replay.replay_view().snapshot_asked.set(1),
+        Action::Snapshot => replay.replay_view().snapshot_asked.set(true),
         Action::Cycle { byte } => {
             if byte == 4 || views_choosable(race) {
                 cycle_byte(race, byte as usize)?;
@@ -295,7 +290,7 @@ fn another_replay(race: &'static Race, o: Owners<'static>) -> Result<(), Refused
             o.menus.list.write().list_leave = true;
             return Ok(());
         };
-        shared.replay_file_mut().viewer_slot = slot;
+        shared.replay_file_mut().viewer_slot = Some(slot);
         crate::race::close_viewed_replay::close_viewed_replay(race)?;
         use crate::race::open_viewed_replay::Opened;
         match crate::race::open_viewed_replay::open_viewed_replay(race, o.system, slot)? {
@@ -316,14 +311,15 @@ fn save(race: &'static Race, o: Owners<'static>, back: bool) -> Result<(), Refus
     if shared.replay_file().index.block_count == 0 {
         return Ok(());
     }
-    let slot = if back && shared.replay_file().viewer_slot < 100 {
-        shared.replay_file().viewer_slot
+    let kept_slot = shared.replay_file().viewer_slot.filter(|&slot| slot < 100);
+    let slot = if let Some(slot) = kept_slot.filter(|_| back) {
+        slot
     } else {
         let Some(slot) = crate::menu::replay_viewer::choose_save_slot::choose_save_slot(race, o)?
         else {
             return Ok(());
         };
-        shared.replay_file_mut().viewer_slot = slot;
+        shared.replay_file_mut().viewer_slot = Some(slot);
         slot
     };
     if !crate::race::save_viewed_replay::save_viewed_replay(race, o.system, slot)? {

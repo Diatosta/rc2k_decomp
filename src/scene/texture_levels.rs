@@ -116,7 +116,7 @@ pub fn init_texture_levels(race: &Race, o: crate::owners::Owners<'static>) -> Re
                 shared.view().players == 1,
                 &kinds,
                 ExtraRuns {
-                    framed: shared.switches.borrow().editor_mode != 0,
+                    framed: shared.switches.borrow().editor_mode,
                     further_maps: crate::race::viewer::splits_past_two(race),
                 },
                 other_levels,

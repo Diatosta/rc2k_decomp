@@ -219,7 +219,7 @@ fn end(race: &'static Race, o: Owners<'static>) -> Result<(), Refused> {
     crate::race::close_viewed_replay::close_viewed_replay(race)?;
     crate::menu::replay_viewer::tidy_stage::viewer_tidy_stage(race, o)?;
     race.shared.replay_file_mut().viewer_stopped = false;
-    race.shared.replay_file_mut().hold_car_revs = 0;
+    race.shared.replay_file_mut().hold_car_revs = false;
     Ok(())
 }
 
@@ -246,8 +246,8 @@ fn view(race: &'static Race, o: Owners<'static>, start: Start) -> Result<Viewed,
     crate::race::render_row::select(race, false);
     crate::race::viewer_tip::reset(race);
     race.shared.replay_file_mut().viewer_mode = mode as u32;
-    race.shared.replay_file_mut().hold_car_revs = 1;
-    replay.replay_view().viewer_only_shown.set(0);
+    race.shared.replay_file_mut().hold_car_revs = true;
+    replay.replay_view().viewer_only_shown.set(false);
     let slot = match (mode, launched) {
         (_, Some(slot)) => slot,
         (Mode::LastRace, None) => LAST_RACE,
@@ -257,7 +257,7 @@ fn view(race: &'static Race, o: Owners<'static>, start: Start) -> Result<Viewed,
                 return Ok(Viewed::Nothing);
             };
             if saving {
-                race.shared.replay_file_mut().viewer_slot = slot;
+                race.shared.replay_file_mut().viewer_slot = Some(slot);
                 let saved = save_last_replay::save_last_replay(race, o.system, slot)?;
                 return Ok(if saved {
                     Viewed::Nothing
@@ -268,7 +268,7 @@ fn view(race: &'static Race, o: Owners<'static>, start: Start) -> Result<Viewed,
             slot
         }
     };
-    race.shared.replay_file_mut().viewer_slot = slot;
+    race.shared.replay_file_mut().viewer_slot = Some(slot);
     race.shared.replay_file_mut().viewer_stopped = true;
     let opened = open_viewed_replay::open_viewed_replay(race, o.system, slot)?;
     if opened.failed() {
@@ -325,16 +325,16 @@ fn view(race: &'static Race, o: Owners<'static>, start: Start) -> Result<Viewed,
         if session.flags.quitting.is_set() {
             return Ok(Viewed::Left);
         }
-        if replay.replay_view().wait_key_release.get() == 1 {
+        if replay.replay_view().wait_key_release.get() {
             if devices.keys_down.get(usize::from(scan_codes::ESCAPE)) == 0
                 && devices.keys_down.get(usize::from(scan_codes::ENTER)) == 0
             {
-                replay.replay_view().wait_key_release.set(0);
+                replay.replay_view().wait_key_release.set(false);
             }
             key = 0;
         }
         if key == scan_codes::ESCAPE {
-            replay.replay_view().wait_key_release.set(1);
+            replay.replay_view().wait_key_release.set(true);
             replay
                 .replay_view()
                 .escape_count

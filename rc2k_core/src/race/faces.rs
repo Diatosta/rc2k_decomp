@@ -8,7 +8,7 @@ use crate::Invalid;
 /// A face record's size.
 pub const FACE_BYTES: usize = 0x40;
 /// A corner that is not there (a triangle's fourth).
-pub(crate) const NO_CORNER: u32 = u32::MAX;
+pub const NO_CORNER: u32 = u32::MAX;
 /// The kind byte of the faces whose lights `reset_lights` clears (and of the lit ones).
 pub const LIT_KIND: u8 = 0xFF;
 
@@ -265,23 +265,24 @@ pub fn depth_test_off(animation: u32, mode: u32) -> bool {
 
 /// Whether depth writing goes back on after a face: when it was turned off (a fixed bug: see
 /// "Course faces drawn with the last face's depth setting" in `wiki/Fixed-bugs.md`).
-pub fn depth_test_on(turned_off: u32) -> bool {
-    turned_off != 0
+pub fn depth_test_on(turned_off: bool) -> bool {
+    turned_off
 }
 
-/// Whether the face's corners take the lamps' light: lamps wanted and not a plain mode-4 face.
-pub fn corners_lit(wanted: u32, animation: u32, mode: u32) -> bool {
-    wanted != 0 && !depth_test_off(animation, mode)
+/// Whether a face's corners take the lamps' light (asked with the lamps wanted): not a plain
+/// mode-4 face.
+pub fn corners_lit(animation: u32, mode: u32) -> bool {
+    !depth_test_off(animation, mode)
 }
 
 /// The switch bits the view hides (asked only with the shown view's hide entry 0 and the scene
 /// set up): Some(bits) when hidden by them, None to go on to the depth test.
 pub fn hidden_by_switches(
     view_shows: u32,
-    hiding: u32,
+    scene_set_up: bool,
     bits: impl FnOnce() -> u32,
 ) -> (Option<u32>, bool) {
-    if view_shows == 0 && hiding != 0 {
+    if view_shows == 0 && scene_set_up {
         let b = bits();
         (Some(b), b != 0)
     } else {
@@ -652,11 +653,14 @@ mod tests {
     #[test]
     fn drawing_decisions() {
         assert!(depth_test_off(0, 4) && !depth_test_off(1, 4) && !depth_test_off(0, 3));
-        assert!(!depth_test_on(0) && depth_test_on(1));
-        assert!(corners_lit(1, 0, 3) && !corners_lit(1, 0, 4) && !corners_lit(0, 1, 3));
-        assert_eq!(hidden_by_switches(0, 1, || 4), (Some(4), true));
-        assert_eq!(hidden_by_switches(0, 1, || 0), (Some(0), false));
-        assert_eq!(hidden_by_switches(1, 1, || unreachable!()), (None, false));
+        assert!(!depth_test_on(false) && depth_test_on(true));
+        assert!(corners_lit(0, 3) && !corners_lit(0, 4) && corners_lit(1, 4));
+        assert_eq!(hidden_by_switches(0, true, || 4), (Some(4), true));
+        assert_eq!(hidden_by_switches(0, true, || 0), (Some(0), false));
+        assert_eq!(
+            hidden_by_switches(1, true, || unreachable!()),
+            (None, false)
+        );
         assert!(hidden_by_depth(3, 4, 1.0) && !hidden_by_depth(4, 4, 1.0));
         assert!(!hidden_by_depth(0x8000_0000, 1, 1.0));
         assert!(hidden_by_depth(3, 4, 1.0) && !hidden_by_depth(3, 4, 2.0));

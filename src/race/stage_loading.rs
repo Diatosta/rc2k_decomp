@@ -114,8 +114,8 @@ pub fn load_stage(race: &'static Race, o: crate::owners::Owners<'static>) -> Res
     for car in &mut race.car_blocks_mut().cars[..8] {
         car.value_jump_steps = 8;
     }
-    race.shared.switches.borrow_mut().scene_set_up = 1;
-    race.shared.switches.borrow_mut().view_marks_on = 1;
+    race.shared.switches.borrow_mut().scene_set_up = true;
+    race.shared.switches.borrow_mut().view_marks_on = true;
     race.shared.view_mut().view_on[0] = 1;
     race.shared.view_mut().view_on[1] = 1;
     indent(-3);

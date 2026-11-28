@@ -444,7 +444,7 @@ pub fn camera_view(
         vars.view_car_flag_a = car.camera_switch_share;
         vars.view_car_stage = car.camera_view;
     }
-    if reads.switches.scene_set_up() == 0 {
+    if !reads.switches.scene_set_up() {
         place_view(reads.engine_tables, reads.course(), view)?;
         view_matrices(reads.course(), m, view)?;
         return Ok(());

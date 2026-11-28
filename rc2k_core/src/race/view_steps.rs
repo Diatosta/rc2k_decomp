@@ -37,11 +37,6 @@ pub fn forgets(switch: u32) -> bool {
     switch != 0
 }
 
-/// The mirror is on and not turned off.
-pub fn mirror_on(on: u32, off: u32) -> bool {
-    on != 0 && off == 0
-}
-
 /// The texture slots there are.
 pub(crate) const TEXTURE_SLOTS: u32 = 0x400;
 
@@ -197,7 +192,6 @@ mod tests {
     #[test]
     fn textures_and_tint() {
         assert!(forgets(1) && !forgets(0));
-        assert!(mirror_on(1, 0) && !mirror_on(1, 1) && !mirror_on(0, 0));
         assert!(check_slots(&[0, 0x3FF]).is_ok() && check_slots(&[0x400]).is_err());
         assert_eq!(FORGET_ORDER.iter().fold(0, |b, f| b | f.1), 0x101F);
         assert_eq!(glare_alpha(u32::MAX), 0);

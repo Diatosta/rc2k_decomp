@@ -37,7 +37,7 @@ pub(super) fn face_depth_test_off(
 /// Turns depth writing back on when `face_depth_test_off` turned it off (`depth_test` set), then
 /// sets `depth_test` 0.
 fn face_depth_test_on(face: &FaceWork, part: &crate::scene::scratch_store::PartScratch) {
-    if rc2k_core::race::faces::depth_test_on(face.borrow().depth_test) {
+    if rc2k_core::race::faces::depth_test_on(face.borrow().depth_test != 0) {
         crate::scene::depth_test_on::depth_test_on(part);
     }
     face.borrow_mut().depth_test = 0u32;
@@ -90,7 +90,7 @@ fn turned_to_view(
     place: &[f32; 3],
 ) -> Result<u32, BadInput> {
     use crate::math::x87_float::{X, compare, int, ld};
-    if switches.scene_set_up() == 0 {
+    if !switches.scene_set_up() {
         return Ok(0);
     }
     let p = f.point(1 + triangle);
@@ -242,7 +242,6 @@ fn face_lights(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
     let wanted: u32 = ctx.view.lamps.borrow().lamps_wanted;
     let lit = wanted != 0
         && rc2k_core::race::faces::corners_lit(
-            wanted,
             ctx.view.face.borrow().texture_a,
             ctx.view.face.borrow().polygon_mode,
         );
@@ -663,10 +662,8 @@ fn draw_face_triangles(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
 /// In a race with both triangles facing the view (`face_turned` + `face_turned[1]` 0) draws the
 /// face as one quad, else as triangles (`draw_face_triangles`).
 fn draw_face_polygons(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
-    let in_race: u32 = ctx.reads.switches.scene_set_up();
-    if in_race != 0
+    if ctx.reads.switches.scene_set_up()
         && rc2k_core::race::face_drawing::tries_quad(
-            in_race,
             ctx.view.face.borrow().turned[0],
             ctx.view.face.borrow().turned[1],
         )
@@ -702,9 +699,7 @@ fn draw_face(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
     let mode = face_mode(second, picked);
     trap.finish()?;
     let wanted: u32 = ctx.view.lamps.borrow().lamps_wanted;
-    if wanted != 0
-        && rc2k_core::race::faces::corners_lit(wanted, ctx.view.face.borrow().texture_a, mode)
-    {
+    if wanted != 0 && rc2k_core::race::faces::corners_lit(ctx.view.face.borrow().texture_a, mode) {
         crate::race::frame_draw::check_light_colour(
             &ctx.reads.work.borrow(),
             ctx.reads.view,
@@ -1016,7 +1011,7 @@ fn draw_back_face(ctx: &DrawCtx<'_>, face: &Face) -> Result<(), Refused> {
 /// the face drawn.
 fn draw_face_sides(ctx: &DrawCtx<'_>, face: &Face) -> Result<(), Refused> {
     use rc2k_core::race::face_drawing::{flipped, has_objects, side_drawn, two_sided};
-    if ctx.reads.switches.scene_set_up() == 0 {
+    if !ctx.reads.switches.scene_set_up() {
         face_materials(ctx, face)?;
         ctx.view.face.borrow_mut().turned[0] = 0u32;
         ctx.view.face.borrow_mut().turned[1] = 0u32;
@@ -1143,7 +1138,7 @@ mod vector_tests {
         let mut face = [0u32; 0x20];
         at_each_control_word(|| {
             for _ in 0..20000 {
-                race.shared.switches.borrow_mut().scene_set_up = r.below(8);
+                race.shared.switches.borrow_mut().scene_set_up = r.below(8) != 0;
                 for place in &mut race
                     .frame
                     .view_and_records

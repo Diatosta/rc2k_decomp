@@ -30,7 +30,7 @@ pub fn draw_view_strips(overlay: &Overlay) -> Result<(), Refused> {
         return Ok(());
     }
     {
-        if race.shared.replay_file().hold_car_revs == 0 {
+        if !race.shared.replay_file().hold_car_revs {
             if flashing(&race.shared, race.shared.view().view_blocks[0])? {
                 scratch.polygon.scalars.borrow_mut().polygon_textures[0] = TEXTURES[0];
                 draw_view_strip(overlay, shown_layout(&race.shared))?;

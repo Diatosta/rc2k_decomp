@@ -9,13 +9,9 @@ use rc2k_core::race::replay_v2::MOST_BLOCKS;
 
 #[derive(Clone, rc2k_derive::PlainRecord)]
 pub struct ReplayFileBlock {
-    /// 1 = replays are recorded (`race::open_replay`, `race::replay`).
-    pub replays_on: u32,
-    /// The `noreplay` setting, 0 = replays on (`settings::read_settings`,
+    /// The `noreplay` setting: replays are not recorded (`settings::read_settings`,
     /// `race::open_replay`).
-    pub no_replay_switch: u32,
-    /// 1 = the chunks are written unpacked (`race::replay`).
-    pub chunks_plain: u32,
+    pub no_replay_switch: bool,
     /// A replay was closed / is there (`race::replay`, `race::replay_mode`,
     /// `race::open_viewed_replay`).
     pub replay_closed: u32,
@@ -29,13 +25,14 @@ pub struct ReplayFileBlock {
     /// The cars' revs are held (`race::viewer`, `physics::off_line_warnings`,
     /// `physics::pace_notes_step`, `sound::car_engine_state`, `hud::draw_view_strips`,
     /// `race::credits_race`).
-    pub hold_car_revs: u32,
+    pub hold_car_revs: bool,
     /// 1 = the viewer is not playing (`race::viewer`).
     pub viewer_stopped: bool,
     /// The viewer's mode, the mode it is started with (`race::viewer`).
     pub viewer_mode: u32,
-    /// The replay slot being viewed, 222 the last race's (`race::viewer`).
-    pub viewer_slot: u32,
+    /// The replay slot being viewed, 222 the last race's; none before any is chosen
+    /// (`race::viewer`).
+    pub viewer_slot: Option<u32>,
     /// The menu sound to play (`race::viewer`).
     pub viewer_sound: u32,
     /// The `replaykeys` setting, the editing keys work (`race::viewer`,
@@ -84,17 +81,15 @@ impl ReplayFileBlock {
     /// The piece, with its first values.
     pub const fn new() -> Self {
         Self {
-            replays_on: 1,
-            no_replay_switch: 0,
-            chunks_plain: 0,
+            no_replay_switch: false,
             replay_closed: 0,
             replay_open: false,
             replay_handle: 0,
             replay_at_end: false,
-            hold_car_revs: 0,
+            hold_car_revs: false,
             viewer_stopped: false,
             viewer_mode: 0,
-            viewer_slot: 0xFFFFFFFF,
+            viewer_slot: None,
             viewer_sound: 0,
             viewer_editing: 0,
             season_code: 0,

@@ -285,7 +285,7 @@ pub fn save_replay(o: Owners<'static>) -> Result<(), Refused> {
         return Ok(());
     }
     let race = o.race;
-    let recorded = race.shared.state.data().settings.no_replay != 1
+    let recorded = !race.shared.state.data().settings.no_replay_set()
         && race.shared.replay_file().replay_closed == 1;
     if !recorded || race.shared.state.data().results.results[0].result != FINISHED {
         return Ok(());

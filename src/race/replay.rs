@@ -218,27 +218,19 @@ fn write(handle: u32, bytes: &[u8]) -> (u32, bool) {
     (n, !ok)
 }
 
-/// Writes `count` bytes at `from` to file `handle`; unless `chunks_plain` is 1 they are packed
+/// Writes `count` bytes at `from` to file `handle`; they are packed
 /// (`race::pack_runs`, rounded up to a dword) and the packing is written when smaller. Both
 /// callers write the whole replay block (`block`, 0x2810 bytes): here it is that block.
 pub(super) fn write_replay_chunk(race: &Race, handle: u32) -> Result<(u32, bool), Refused> {
     let block = race.viewer_buffers().block_bytes();
-    write_chunk_of(race, handle, &block)
+    write_chunk_of(handle, &block)
 }
 
 /// `write_replay_chunk` of the given block bytes (the old format's block is the first of the
 /// own format's bytes).
-pub(super) fn write_chunk_of(
-    race: &Race,
-    handle: u32,
-    block: &[u8],
-) -> Result<(u32, bool), Refused> {
-    let shared = &race.shared;
+pub(super) fn write_chunk_of(handle: u32, block: &[u8]) -> Result<(u32, bool), Refused> {
     // A replay with the extra tape has its block's own size (the index's plain size).
     let plain_len = block.len() as u32;
-    if shared.replay_file().chunks_plain == 1 {
-        return Ok(write(handle, block));
-    }
     let (packing, packed) = crate::race::save_seal::pack_runs(block);
     // Logic in `rc2k_core::race::replay::packed_size`.
     Ok(
@@ -373,7 +365,7 @@ pub fn close_replay(race: &Race, system: &System) -> Result<(), Refused> {
     Ok(())
 }
 
-/// Opens the replay: `replay_closed` 0; with replays on (`replays_on` 1, `no_replay_switch` 0,
+/// Opens the replay: `replay_closed` 0; with replays on (`no_replay_switch` off,
 /// `RaceState.settings.no_replay` not 1) and 30 MB free it makes the header
 /// ("REPL", version 0x50400, or 0x50401 with the extra tape, the date, "tmpreplay", the race's settings), copies the car's header
 /// (`seal_replay_header`) into it, clears the index "RCIB", sets the cursor, counts and length to
@@ -402,9 +394,8 @@ pub fn open_replay(race: &Race, o: crate::owners::Owners<'static>) -> Result<(),
         v2.ext = Some(extension.clone());
     }
     if !replays_on(
-        shared.replay_file().replays_on,
         shared.replay_file().no_replay_switch,
-        shared.state.data().settings.no_replay,
+        shared.state.data().settings.no_replay_set(),
     ) {
         return Ok(());
     }

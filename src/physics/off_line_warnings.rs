@@ -45,7 +45,7 @@ fn store(car: &mut Car, w: &Warnings) {
 pub fn off_line_warnings(
     frame_work: &FrameWorkStore,
     work: &RaceWork,
-    hold_car_revs: u32,
+    hold_car_revs: bool,
     physics_tables: &PhysicsTables,
     checkpoints: crate::race::checkpoints_store::CheckpointsRef,
     car: &mut Car,
@@ -73,7 +73,7 @@ pub fn off_line_warnings(
         OFF_LINE_WORD,
     );
     store(car, &w);
-    if hold_car_revs != 0 {
+    if hold_car_revs {
         return Ok(());
     }
     for (count, time, cue) in [

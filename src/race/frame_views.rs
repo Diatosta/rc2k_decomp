@@ -318,11 +318,11 @@ pub(super) fn forget_view_textures(
     let frame = &race.frame;
     let shared = &race.shared;
     let textures = &scene.textures;
-    // Logic in `rc2k_core::race::view_steps::{FORGET_ORDER, forgets, mirror_on, check_slots}`
+    // Logic in `rc2k_core::race::view_steps::{FORGET_ORDER, forgets, check_slots}`
     // (each switch read where the game reads it).
     use crate::scene::forget_slot_texture::forget_slot_texture;
     use rc2k_core::race::view_steps::{
-        FORGET_COST, FORGET_ORDER, Forget, MIRROR_BIT, MIRROR_COST, check_slots, forgets, mirror_on,
+        FORGET_COST, FORGET_ORDER, Forget, MIRROR_BIT, MIRROR_COST, check_slots, forgets,
     };
     let (Ok(first), Ok(second)) = (shared.view().view_number(0), shared.view().view_number(1))
     else {
@@ -338,10 +338,7 @@ pub(super) fn forget_view_textures(
         Forget::Counted(v) => (field(blocks[v], |car| car.notice_counter), slot_of(196 + v)),
         Forget::Extra(n) => (frame.overlay().forget_flags[n], slot_of(220 + n)),
     };
-    let mirror = mirror_on(
-        u32::from(frame.frame_work.borrow().mirror_wanted),
-        frame.frame_work.borrow().mirror_switch,
-    );
+    let mirror = frame.frame_work.borrow().mirror_wanted;
     let mut slots: SmallVec<[u32; 7]> = FORGET_ORDER
         .iter()
         .map(|&(f, _)| source(f))
@@ -469,7 +466,7 @@ pub fn draw_own_car(
     let (race, scene) = (ctx.race, ctx.scene);
     // Logic in `rc2k_core::race::view_steps::{car_number, seen_inside, clears_depth}`.
     use rc2k_core::race::view_steps::{car_number, clears_depth, seen_inside};
-    if ctx.reads.switches.scene_set_up() == 0 {
+    if !ctx.reads.switches.scene_set_up() {
         return Ok(());
     }
     let number = ctx.reads.view.drawn_view_car(ctx.view.drawn_view(race))?;
@@ -544,7 +541,7 @@ pub fn run_view_marks(
     use rc2k_core::race::view_steps::{
         CAR_RECORDS, check_view_marks, first_word, layout_index, marks_shown,
     };
-    if ctx.reads.switches.view_marks_on() == 0 {
+    if !ctx.reads.switches.view_marks_on() {
         return Ok(());
     }
     let view = ctx.view.drawn_view(race);

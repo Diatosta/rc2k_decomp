@@ -91,8 +91,8 @@ pub enum PartWake {
 }
 
 /// A part slot by its wake flag and its count.
-pub fn part_wake(flag: u32, count: u32) -> PartWake {
-    if flag != 0 || count < WAKE_COUNT {
+pub fn part_wake(left: bool, count: u32) -> PartWake {
+    if left || count < WAKE_COUNT {
         PartWake::Left
     } else if count == WAKE_COUNT {
         PartWake::WokenNow
@@ -512,9 +512,9 @@ mod tests {
 
     #[test]
     fn parts() {
-        assert_eq!(part_wake(1, 20), PartWake::Left);
-        assert_eq!(part_wake(0, 9), PartWake::Left);
-        assert_eq!(part_wake(0, 10), PartWake::WokenNow);
-        assert_eq!(part_wake(0, 11), PartWake::Woken);
+        assert_eq!(part_wake(true, 20), PartWake::Left);
+        assert_eq!(part_wake(false, 9), PartWake::Left);
+        assert_eq!(part_wake(false, 10), PartWake::WokenNow);
+        assert_eq!(part_wake(false, 11), PartWake::Woken);
     }
 }

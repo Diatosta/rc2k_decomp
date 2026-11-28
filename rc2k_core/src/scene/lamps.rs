@@ -71,8 +71,8 @@ pub fn add_point_lights(
 }
 
 /// The plain colours (both switches 0) or the scene's.
-pub fn plain_light(switch: u32, other_switch: impl FnOnce() -> u32) -> bool {
-    switch == 0 && other_switch() == 0
+pub fn plain_light(scene_set_up: bool, other_switch: impl FnOnce() -> u32) -> bool {
+    !scene_set_up && other_switch() == 0
 }
 
 /// What the object's light does by the light's kind.

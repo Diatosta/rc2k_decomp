@@ -300,11 +300,11 @@ const SHAUN_LOGS: [(&CStr, StepOperand); 14] = [
     (c"[shaungmode]", var!(@vars run_kind)),
     (c"[shaunnumcars]", var!(@view race_cars)),
     (c"[shaunmipmapping]", var!(@vars mip_setting)),
-    (c"[shaunlensflare]", var!(@vars settings_words[0])),
-    (c"[shaunreflections]", var!(@vars settings_words[1])),
-    (c"[shauncarshadow]", var!(@vars settings_words[2])),
-    (c"[shauncardetail]", var!(@vars settings_words[3])),
-    (c"[shaunheadlights]", var!(@vars settings_words[4])),
+    (c"[shaunlensflare]", var!(@vars graphics.lens_flare)),
+    (c"[shaunreflections]", var!(@vars graphics.reflections)),
+    (c"[shauncarshadow]", var!(@vars graphics.car_shadows)),
+    (c"[shauncardetail]", var!(@vars graphics.car_detail)),
+    (c"[shaunheadlights]", var!(@vars graphics.headlights)),
 ];
 
 /// The steps in building: pushes, and jumps patched to where they land.
@@ -475,23 +475,23 @@ static HEAD_IN: [Step<StepOperand>; 21] = [
         var!(@gfx display.choices.mipmapping),
     ),
     Copy(
-        var!(@vars settings_words[0]),
+        var!(@vars graphics.lens_flare),
         var!(@state settings.lens_flare),
     ),
     Copy(
-        var!(@vars settings_words[1]),
+        var!(@vars graphics.reflections),
         var!(@state settings.reflections),
     ),
     Copy(
-        var!(@vars settings_words[2]),
+        var!(@vars graphics.car_shadows),
         var!(@state settings.car_shadows),
     ),
     Copy(
-        var!(@vars settings_words[3]),
+        var!(@vars graphics.car_detail),
         var!(@state settings.car_detail),
     ),
     Copy(
-        var!(@vars settings_words[4]),
+        var!(@vars graphics.headlights),
         var!(@state settings.headlights),
     ),
 ];

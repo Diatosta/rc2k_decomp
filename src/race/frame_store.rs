@@ -50,8 +50,6 @@ pub struct FrameWork {
     pub sun_size: u32,
     /// Whether the mirror's picture is wanted this frame.
     pub mirror_wanted: bool,
-    /// The mirror's switch, used by `race::frame_views`.
-    pub mirror_switch: u32,
     /// The views' values kept between steps of `race::frame_views`.
     pub view_kept: [u32; 2],
     /// The view textures to load again, one bit each.
@@ -94,7 +92,6 @@ impl FrameWork {
             view_out: 0,
             sun_size: 0,
             mirror_wanted: false,
-            mirror_switch: 0,
             view_kept: [0; 2],
             view_textures_forgotten: 0,
             kind_textures_done: 0,

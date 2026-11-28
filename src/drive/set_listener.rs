@@ -111,7 +111,7 @@ pub fn set_listener(
     }
     let sun = *view.sun.borrow();
     settings.listener_figures[0] =
-        listener::first_figure(race.shared.vars().settings_words[0], || sun.view_out);
+        listener::first_figure(race.shared.vars().graphics.lens_flare, || sun.view_out);
     settings.listener_figures[1] = sun.place[0];
     settings.listener_figures[2] = sun.place[1];
     let f = listener::listener_points(f, GROUND_DROP);

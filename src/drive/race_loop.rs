@@ -143,7 +143,7 @@ pub fn race_loop(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
     restart_clock(race, &system.session.picture_clock);
     let _racing = crate::race::blend::Racing::begin(race);
     race.frame.clock_ticks_mut().sound_tick_last = race.shared.run().scene_clock;
-    race.replay.replay_view().play_end.set(u32::MAX);
+    race.replay.replay_view().play_end.set(None);
     let mut pause_binding = PauseBinding::new();
     let pad_at_start = input.pad_marker();
     loop {

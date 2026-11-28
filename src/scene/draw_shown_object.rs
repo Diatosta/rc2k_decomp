@@ -40,7 +40,7 @@ impl rc2k_core::scene::shown::RaceObject for Game<'_> {
     fn kind(&self, object: u32) -> u32 {
         self.2.object_tables.object_kind(object)
     }
-    fn other_way(&self) -> u32 {
+    fn other_way(&self) -> bool {
         self.2.switches.scene_set_up()
     }
     fn shown(&self) -> u32 {

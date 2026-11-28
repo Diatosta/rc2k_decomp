@@ -9,6 +9,9 @@ use std::cell::Cell;
 use crate::memory::place::BytePlace;
 use crate::race::viewer_list_store::{ITEMS, ViewerItem, ViewerList};
 
+/// The replay block before any replay is opened (the replay file's own word for no block).
+pub const NO_BLOCK: u32 = u32::MAX;
+
 pub struct ReplayViewBlock {
     /// The 16-byte frame that pads a block's end, zeros (`race::replay`,
     /// `race::add_replay_frame`).
@@ -23,23 +26,21 @@ pub struct ReplayViewBlock {
     pub replay_block: Cell<u32>,
     /// Its frame in the block, 0 .. 99 (`race::viewer`, `drive::replay_clock_tick`).
     pub replay_frame: Cell<u32>,
-    /// Playing stops before this block, -1 none (`race::viewer`, `drive::race_loop`,
-    /// `drive::finish_run`).
-    pub play_end: Cell<u32>,
-    /// Play from here (`race::viewer`).
-    pub play_from_here: Cell<u32>,
+    /// Playing stops before this block; none lets it run to the replay's end (`race::viewer`,
+    /// `drive::race_loop`, `drive::finish_run`).
+    pub play_end: Cell<Option<u32>>,
     /// A picture of the next frame asked (`menu::replay_viewer::frame`).
-    pub snapshot_asked: Cell<u32>,
+    pub snapshot_asked: Cell<bool>,
     /// The slot is 222 (`race::viewer`).
     pub last_race_viewed: Cell<bool>,
     /// Modes 4 and 5 (`race::viewer`).
-    pub viewer_only_shown: Cell<u32>,
+    pub viewer_only_shown: Cell<bool>,
     /// Mode 5 (`race::viewer`).
-    pub viewer_keys_ignored: Cell<u32>,
-    /// The key after a play; starts at -1 (`race::viewer`).
-    pub key_after_play: Cell<u32>,
+    pub viewer_keys_ignored: Cell<bool>,
+    /// A key was taken after a play (`race::play_replay_range`).
+    pub key_after_play: Cell<bool>,
     /// Keys held after playing (`race::viewer`).
-    pub wait_key_release: Cell<u32>,
+    pub wait_key_release: Cell<bool>,
     /// Escape twice leaves (`race::viewer`).
     pub escape_count: Cell<u32>,
     /// The viewer's list: 28 items (their screen rectangles in `RECTANGLES`, their pictures
@@ -58,16 +59,15 @@ impl ReplayViewBlock {
             pad_frame: [0; 4],
             file_offset: Cell::new(0),
             frames_in_block: Cell::new(0),
-            replay_block: Cell::new(0xFFFFFFFF),
+            replay_block: Cell::new(NO_BLOCK),
             replay_frame: Cell::new(0),
-            play_end: Cell::new(0),
-            play_from_here: Cell::new(0),
-            snapshot_asked: Cell::new(0),
+            play_end: Cell::new(Some(0)),
+            snapshot_asked: Cell::new(false),
             last_race_viewed: Cell::new(false),
-            viewer_only_shown: Cell::new(0),
-            viewer_keys_ignored: Cell::new(0),
-            key_after_play: Cell::new(0),
-            wait_key_release: Cell::new(0),
+            viewer_only_shown: Cell::new(false),
+            viewer_keys_ignored: Cell::new(false),
+            key_after_play: Cell::new(false),
+            wait_key_release: Cell::new(false),
             escape_count: Cell::new(0),
             viewer_list: ViewerList::new(Self::items()),
         }

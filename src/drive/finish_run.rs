@@ -35,7 +35,7 @@ pub fn finish_run(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), 
     lift_car(race, race.course.numbers.k65536);
     restart_clock(race, &o.system.session.picture_clock);
     race.frame.clock_ticks_mut().sound_tick_last = race.shared.run().scene_clock;
-    race.replay.replay_view().play_end.set(u32::MAX);
+    race.replay.replay_view().play_end.set(None);
     restart_clock(race, &o.system.session.picture_clock);
     race.replay.finish_mut().start_clock = race.shared.run().scene_clock;
     let pad_at_start = input.pad_marker();
