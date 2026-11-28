@@ -60,10 +60,8 @@ pub fn draw_menu_items(
                     id: state.string,
                     font: MenuFont::Object(state.font),
                     pulse_font: MenuFont::Object(state.highlight_font),
-                    behind: rc2k_core::screens::menus::NOTHING_EITHER,
-                    sprite: rc2k_core::screens::menus::ItemSprite::Number(
-                        rc2k_core::screens::menus::NOTHING_EITHER,
-                    ),
+                    behind: rc2k_core::screens::menus::Behind::NothingEither,
+                    sprite: rc2k_core::screens::menus::ItemSprite::Hidden,
                     spaced: true,
                 };
             }
@@ -80,6 +78,7 @@ pub fn draw_menu_items(
                 sprite: match state.sprites {
                     ItemSprite::Sprite(n) => rc2k_core::screens::menus::ItemSprite::Number(n),
                     ItemSprite::List(n) => rc2k_core::screens::menus::ItemSprite::List(n),
+                    ItemSprite::None => rc2k_core::screens::menus::ItemSprite::None,
                 },
                 spaced: i.fixed().spaced == 1,
             }

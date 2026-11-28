@@ -5,7 +5,7 @@
 //!
 //! What the game changes in play is kept here, per item (`MenuItem`, 566 of them in one
 //! array, the menus' in `MENUS`' order): the string id, the font, what is behind the text, the
-//! sprite, the font a highlighted item pulses in and the skip mark,
+//! sprite, the font a highlighted item pulses in and whether the moves pass it over,
 //! each starting as the table has it. Nothing else of an item is written anywhere (the
 //! compiler says so: the rest is read from `MenuItem::fixed`). Menus are named for the screen
 //! that shows them (`menu::screen_loop`'s `Screen::menu`), the ones no screen names by their
@@ -15,6 +15,7 @@ use crate::gfx::typefaces::{FontId, fonts};
 use crate::memory::session::GameThread;
 use crate::menu::item_sprites_store::ItemSprite;
 use rc2k_core::menu::tables::{MENUS, MenuFont, MenuItem as Fixed};
+use rc2k_core::screens::menus::Behind;
 use std::cell::{Cell, RefCell};
 
 /// A label list's fields: the label (x, y, the font, the string id) and the -1 that ends the list.
@@ -512,12 +513,12 @@ pub struct ItemState {
     /// The font (`menu::disable_item` / `enable_item`).
     pub font: FontId,
     /// What is behind the item's text.
-    pub behind: u32,
+    pub behind: Behind,
     /// The sprite behind it, or a button's sprite list (`menu::stage_view_steps::
     /// style_stage_item`).
     pub sprites: ItemSprite,
     /// Passed over when the moves up and down meet it.
-    pub skip_mark: u32,
+    pub passed_over: bool,
     /// The font a highlighted item pulses in (`style_stage_item`).
     pub highlight_font: FontId,
     /// How many pixels a page has moved the item up from its table place (0 for nearly every
@@ -586,7 +587,7 @@ impl MenuItem {
                 font: font_of(fixed.font),
                 behind: fixed.behind,
                 sprites: fixed.sprites,
-                skip_mark: fixed.skip_mark,
+                passed_over: fixed.passed_over,
                 highlight_font: font_of(fixed.highlight_font),
                 raised: 0,
             })),
@@ -1023,7 +1024,7 @@ mod tests {
                 assert!(std::ptr::eq(state.fixed(), fixed));
                 assert_eq!(state.state().string, fixed.string);
                 assert_eq!(state.state().behind, fixed.behind);
-                assert_eq!(state.state().skip_mark, fixed.skip_mark);
+                assert_eq!(state.state().passed_over, fixed.passed_over);
                 assert_eq!(state.state().font, font_of(fixed.font));
                 assert_eq!(state.state().highlight_font, font_of(fixed.highlight_font));
             }

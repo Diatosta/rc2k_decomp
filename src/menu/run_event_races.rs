@@ -131,9 +131,10 @@ impl races::EventRaces for Game<'_> {
                 crate::menu::copy_standings_summary::copy_standings_summary(screens, tables)?;
             }
             Step::RaceInfo => {
-                // The summary's variable: 1 while it is there (the race reads it:
+                // The summary's block, 0 for none (the race reads it:
                 // `RACE_STATE.settings.rivals`).
-                race.shared.state.data_mut().settings.rivals = play.champ_view.read().summary;
+                race.shared.state.data_mut().settings.rivals =
+                    play.champ_view.read().summary_word();
                 let stage = self
                     .pack
                     .stage(&self.owners.system.records().stage_tables())?;

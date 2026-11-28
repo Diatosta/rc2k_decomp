@@ -12,8 +12,11 @@ use crate::menu::inspection::INSPECTED;
 /// The parts of a car.
 pub const PARTS: usize = 14;
 
-/// The limit a part gets when its fitting is not all there or a switch says so.
+/// The limit a part gets when its fitting is not all there, and part 1's in the log.
 pub(crate) const SHORT_LIMIT: u32 = 0xA;
+
+/// The part whose log line and penalty are always held to `SHORT_LIMIT`.
+pub(crate) const PART_HELD_SHORT: usize = 1;
 
 /// The bits of the player's `state_flags` parts 1 and 13 need for the table's limit.
 pub(crate) const PART_1_FITTED: u32 = 0x1E0;
@@ -57,18 +60,10 @@ pub struct Car {
     pub setup: [u32; 2],
 }
 
-/// The values the figures use.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Constants {
-    /// A part's span is cut in this many steps of wear.
-    pub steps: f32,
-    /// The weights' and penalties' scale.
-    pub scale: f32,
-    /// `MenuState.driver_stats.switch_a`: 1 keeps part 1's limit.
-    pub keep_part_1: u32,
-    /// `MenuState.driver_stats.switch_b`: 1 shortens part 5's limit.
-    pub short_part_5: u32,
-}
+/// A part's span is cut in this many steps of wear.
+pub(crate) const WEAR_STEPS: f32 = 99.0;
+/// The weights' and penalties' scale.
+pub(crate) const SCALE: f32 = 100.0;
 
 /// An inspected part's log line: its wear and the limit it is held to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,7 +115,12 @@ pub fn penalty(wear: u32, scale: f32, weight: u32) -> u32 {
 }
 
 /// `menu::driver_stats`' figures for a car.
-pub fn figures(t: &Table, car: &Car, c: &Constants) -> Figures {
+pub fn figures(t: &Table, car: &Car) -> Figures {
+    figures_with(t, car, WEAR_STEPS, SCALE)
+}
+
+/// `figures` with the steps of wear and the scale given (the tests use small ones).
+fn figures_with(t: &Table, car: &Car, wear_steps: f32, scale: f32) -> Figures {
     let mut f = Figures {
         values: [0; 16],
         highs: [0; PARTS],
@@ -146,7 +146,7 @@ pub fn figures(t: &Table, car: &Car, c: &Constants) -> Figures {
                 low
             } else {
                 f.span = Some(span);
-                f.figure = wear_share(span, c.steps, wear.wrapping_sub(1));
+                f.figure = wear_share(span, wear_steps, wear.wrapping_sub(1));
                 low.wrapping_add(f.figure)
             }
         };
@@ -170,10 +170,10 @@ pub fn figures(t: &Table, car: &Car, c: &Constants) -> Figures {
     f.values[13] = t.extra[1];
     f.kept = [car.setup[0], car.setup[0], car.setup[1], car.setup[1]];
     for (slot, &k) in INSPECTED.iter().enumerate() {
-        let w = weight(f.highs[k], f.total, c.scale);
+        let w = weight(f.highs[k], f.total, scale);
         f.figure = w;
         f.weights[k] = Some(w);
-        let limit = if (k == 1 && c.keep_part_1 != 1) || (k == 5 && c.short_part_5 == 1) {
+        let limit = if k == PART_HELD_SHORT {
             SHORT_LIMIT
         } else {
             f.limits[k]
@@ -181,7 +181,7 @@ pub fn figures(t: &Table, car: &Car, c: &Constants) -> Figures {
         let wear = car.wear[k];
         f.logged[slot] = Logged { wear, limit };
         if wear as i32 >= limit as i32 {
-            let p = penalty(wear, c.scale, w);
+            let p = penalty(wear, scale, w);
             f.figure = p;
             f.penalties[k] = Some(p);
         }
@@ -225,13 +225,7 @@ mod tests {
             fitted: 0x1E0,
             setup: [7, 9],
         };
-        let c = Constants {
-            steps: 8.0,
-            scale: 10.0,
-            keep_part_1: 1,
-            short_part_5: 1,
-        };
-        let f = figures(&table(), &car, &c);
+        let f = figures_with(&table(), &car, 8.0, 10.0);
         // Part 0: span 40, (40 / 8) * 4 = 20 over its low end 0.
         assert_eq!(f.values[0], 20);
         // Part 2: a flat pair: its low end.
@@ -244,12 +238,14 @@ mod tests {
         assert_eq!(f.kept, [7, 7, 9, 9]);
         assert_eq!(f.weights[4], None);
         assert!(f.weights[0].is_some());
-        // Part 5 held to 0xA by the switch: 30 is past it.
+        // Part 1 is logged against the short limit whatever its own; part 5 against its own.
+        let slot = |part| INSPECTED.iter().position(|&k| k == part).unwrap();
+        assert_eq!(f.logged[slot(1)].limit, SHORT_LIMIT);
         assert_eq!(
-            f.logged[4],
+            f.logged[slot(5)],
             Logged {
                 wear: 30,
-                limit: SHORT_LIMIT
+                limit: f.limits[5]
             }
         );
         assert!(f.penalties[5].is_some() && f.penalties[0].is_none());

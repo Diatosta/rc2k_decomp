@@ -5,6 +5,7 @@
 
 use crate::memory::session::GameThread;
 use rc2k_core::menu::modes::ClassMode;
+use rc2k_core::system::time::Millis;
 use std::cell::{RefCell, RefMut};
 
 /// The service area's boxes and the inspection's fade.
@@ -47,23 +48,24 @@ pub struct MenuVariables {
     pub service_flag: bool,
     /// Which classes the class pages walk (`menu::class_championship_pass`).
     pub class_mode: ClassMode,
-    /// The fade's length in milliseconds.
-    pub fade_length: u32,
+    /// The inspection's fade; its start and time gone also time the repairs' phases.
+    pub fade: Fade,
+}
+
+/// The inspection's fade (`rc2k_core::menu::fades`).
+#[derive(Clone, Copy)]
+pub struct Fade {
     /// The clock when the fade (or a repair phase) started.
-    pub fade_start: u32,
-    /// The time gone.
-    pub fade_gone: u32,
+    pub start: Millis,
+    /// The time gone, in ms.
+    pub gone: u32,
     /// The see-through the fade's quad is drawn with.
-    pub fade_see: u32,
+    pub see: u32,
 }
 
 /// The driver figures and the service area's variables.
 #[derive(Clone, Copy)]
 pub struct DriverStats {
-    /// The steps a flat pair is divided by (`menu::driver_stats`).
-    pub steps: f32,
-    /// The scale the wear figures use.
-    pub scale: f32,
     /// Each part's high end.
     pub highs: [u32; 14],
     /// Each part's limit (`screens::draw_inspection_status` reads the item's from two words
@@ -80,10 +82,6 @@ pub struct DriverStats {
     pub total: u32,
     /// The money (times 100 into the player's `service_spent`).
     pub money: u32,
-    /// Part 4's switch (`menu::driver_stats`).
-    pub switch_a: u32,
-    /// Part 5's switch.
-    pub switch_b: u32,
 }
 
 /// The menus' working variables.
@@ -122,14 +120,13 @@ impl MenuState {
                 standings_shown: false,
                 service_flag: false,
                 class_mode: ClassMode::Championship,
-                fade_length: 0x1f4,
-                fade_start: 0x7d0,
-                fade_gone: 0,
-                fade_see: 0,
+                fade: Fade {
+                    start: Millis::new(0x7d0),
+                    gone: 0,
+                    see: 0,
+                },
             },
             driver_stats: DriverStats {
-                steps: f32::from_bits(0x42c60000),
-                scale: f32::from_bits(0x42c80000),
                 highs: [0; 14],
                 limits: [0; 14],
                 weights: [0; 14],
@@ -137,8 +134,6 @@ impl MenuState {
                 score: 0x64,
                 total: 0,
                 money: 0,
-                switch_a: 0,
-                switch_b: 0,
             },
         })))
     }

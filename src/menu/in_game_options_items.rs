@@ -6,7 +6,7 @@ use rc2k_core::menu::items::{
     HIDDEN, IN_GAME_OPTIONS, Look, hidden_in_game_options, shown_in_game_option,
 };
 
-/// Item `n` given its look: its string, its state (skip mark) and what is behind its text.
+/// Item `n` given its look: its string, whether it is passed over and what is behind its text.
 pub fn set(tables: &Tables, n: u32, look: Look) -> Result<(), crate::errors::BadInput> {
     let item = tables
         .menus
@@ -17,7 +17,7 @@ pub fn set(tables: &Tables, n: u32, look: Look) -> Result<(), crate::errors::Bad
         .ok_or(crate::errors::BadInput("an item past the in-game options"))?;
     item.update(|state| {
         state.string = look.string;
-        state.skip_mark = look.state;
+        state.passed_over = look.passed_over;
         state.behind = look.behind;
     });
     Ok(())

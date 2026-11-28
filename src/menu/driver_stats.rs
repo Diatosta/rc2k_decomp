@@ -77,7 +77,7 @@ pub fn driver_stats(
     data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     use crate::logfile::log_int::log_int;
-    use rc2k_core::menu::driver_figures::{Car, Constants, Table, figures};
+    use rc2k_core::menu::driver_figures::{Car, Table, figures};
     let (p, t) = player_and_table(screens, data)?;
     let fault = Fault::default();
     let table = Table::read(|o| fault.ok(t.dword(&data.cars.table, o)));
@@ -87,13 +87,7 @@ pub fn driver_stats(
         setup: [p.get().ride_height, p.get().suspension_stiffness],
     };
     fault.check()?;
-    let c = Constants {
-        steps: screens.state.read().driver_stats.steps,
-        scale: screens.state.read().driver_stats.scale,
-        keep_part_1: screens.state.read().driver_stats.switch_a,
-        short_part_5: screens.state.read().driver_stats.switch_b,
-    };
-    let f = figures(&table, &car, &c);
+    let f = figures(&table, &car);
     data.service.repair_times.set(f.values);
     {
         let mut state = screens.state.write();

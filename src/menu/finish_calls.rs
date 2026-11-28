@@ -123,7 +123,7 @@ impl finish::Finish for Game<'_> {
         let found =
             crate::menu::find_section_player::find_section_player(self.menus, self.owners.data)?;
         self.racer = RacerAt::Player(found.record);
-        Ok((found.index != u32::MAX).then_some(found.index))
+        Ok(found.index)
     }
 
     fn racer(&mut self, r: Racer) -> Result<(), Refused> {

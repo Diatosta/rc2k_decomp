@@ -1,8 +1,9 @@
 //! Each menu item names its four neighbours by number (which key goes with which is in
-//! `Direction`). A link of `NO_LINK` means there is none, and `ASK_ITEM` means "ask the item":
+//! `Direction`). A link (`Link`) may lead nowhere, or mean "ask the item":
 //! its callback for that direction is called instead. Every move plays the click,
 //! `sound::play_menu_sound` with sound 1. The two vertical moves go on along the same link
-//! until they reach an item marked choosable, so items that cannot be chosen are stepped over. The two horizontal ones take one step and, while
+//! until they reach an item that is not passed over, so items that cannot be chosen are stepped over.
+//! The two horizontal ones take one step and, while
 //! `flow.turning` is 1, first turn a counter: the object in front goes round the objects, and
 //! the turn direction and the angle are left at 1 and 0 (right) or -1 and -1 (left). They click
 //! only if `flow.quiet` is not 1.
@@ -41,9 +42,9 @@ impl Direction {
 pub(super) fn move_highlight(o: Owners<'static>, direction: Direction) -> Result<(), Refused> {
     let menus = o.menus;
     let screens = &menus.screens;
-    // The logic is in `rc2k_core::menu::navigation` (`turn`, `link`, `walk`), everything worked
+    // The logic is in `rc2k_core::menu::navigation` (`turn`, `walk`), everything worked
     // out before it is written.
-    use rc2k_core::menu::navigation::{Link, Turn, link, turn, walk};
+    use rc2k_core::menu::navigation::{Link, Turn, turn, walk};
     let way = direction.slot();
     let sideways = matches!(direction, Direction::Left | Direction::Right);
     {
@@ -59,10 +60,10 @@ pub(super) fn move_highlight(o: Owners<'static>, direction: Direction) -> Result
             turn(t, direction == Direction::Right)
         });
         let next = item.fixed().links[way];
-        let to = match link(next) {
+        let to = match next {
             Link::To(n) if !sideways => Some(walk(n, |n| {
                 let it = item_at(menus, n).map_err(|e| rc2k_core::Invalid(e.0))?;
-                Ok((it.fixed().links[way], it.state().skip_mark))
+                Ok((it.fixed().links[way], it.state().passed_over))
             })?),
             Link::To(n) => passing_hidden(menus, n, way)?,
             _ => None,
@@ -72,7 +73,7 @@ pub(super) fn move_highlight(o: Owners<'static>, direction: Direction) -> Result
             screens.carousel.write().direction = t.way;
             screens.carousel.write().angle = t.step;
         }
-        if link(next) == Link::None {
+        if next == Link::None {
             return Ok(());
         }
         if !sideways || !screens.flow.read().quiet {
@@ -100,7 +101,7 @@ fn passing_hidden(
     n: u32,
     way: usize,
 ) -> Result<Option<u32>, Refused> {
-    use rc2k_core::menu::navigation::{Link, link};
+    use rc2k_core::menu::navigation::Link;
     if crate::platform::caps::NETWORK {
         return Ok(Some(n));
     }
@@ -108,7 +109,7 @@ fn passing_hidden(
     if !crate::menu::web_limits::hidden(it.fixed()) {
         return Ok(Some(n));
     }
-    Ok(match link(it.fixed().links[way]) {
+    Ok(match it.fixed().links[way] {
         Link::To(over) => Some(over),
         _ => None,
     })

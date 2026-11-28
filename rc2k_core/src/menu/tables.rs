@@ -7,7 +7,9 @@
 //! its number here.
 
 pub use super::item_params::{EventStart, OptionSwitch, StageCounter, VolumeKind};
+use super::navigation::Link;
 pub use super::tables_data::{ItemFn, LISTS, MENUS, MenuFont, ScreenFn};
+use crate::screens::menus::Behind;
 
 /// A menu: its labels (texts that are not items) and its items.
 #[derive(Debug)]
@@ -36,6 +38,8 @@ pub struct MenuLabel {
 pub enum ItemSprite {
     Sprite(u32),
     List(usize),
+    /// No sprite.
+    None,
 }
 
 /// An item.
@@ -52,16 +56,16 @@ pub struct MenuItem {
     /// The font as the game starts; changed in play (`menu::disable_item` / `enable_item`).
     pub font: MenuFont,
     /// The item's backdrop as the game starts; changed in play.
-    pub behind: u32,
+    pub behind: Behind,
     pub sprites: ItemSprite,
     /// The items up, down, left and right of this one, by `id`.
-    pub links: [u32; 4],
+    pub links: [Link; 4],
     /// What a key does on it: up, down, left, right.
     pub on_key: [ItemFn; 4],
     /// What choosing it does.
     pub action: ItemFn,
-    /// The skip mark as the game starts; changed in play.
-    pub skip_mark: u32,
+    /// Whether the moves up and down pass over the item as the game starts; changed in play.
+    pub passed_over: bool,
     pub measuring_font: MenuFont,
     pub highlight_font: MenuFont,
     /// What `menu::run_item_action` hands the action: 1, or `STAYING_ACTION` for an action that
@@ -113,7 +117,10 @@ mod tests {
         );
     }
 
-    const FROZEN_MENUS: u64 = 0x1cbb_47e3_973e_0965;
+    // The menus' hash changed with the typed fields (`Behind`, `Link`, `passed_over`: their debug
+    // text differs); every item's words were compared with the numbers the table had before and
+    // are the same. The lists' hash is as it was.
+    const FROZEN_MENUS: u64 = 0x370f_e71a_e4f4_b541;
     const FROZEN_LISTS: u64 = 0xa9db_5fd8_cdce_a49a;
 
     /// The options menu: its items from advanced to back follow in both directions.
@@ -129,22 +136,41 @@ mod tests {
             by(ItemFn::SaveCodeLoop),
             by(ItemFn::GoBack),
         );
-        assert_eq!(advanced.links[..2], [advanced.id - 1, save.id]);
-        assert_eq!(save.links[..2], [advanced.id, back.id]);
-        assert_eq!(back.links[..2], [save.id, 1]);
-        assert_eq!(menu.items[0].links[0], back.id);
+        let to = |id| Link::To(id);
+        assert_eq!(advanced.links[..2], [to(advanced.id - 1), to(save.id)]);
+        assert_eq!(save.links[..2], [to(advanced.id), to(back.id)]);
+        assert_eq!(back.links[..2], [to(save.id), to(1)]);
+        assert_eq!(menu.items[0].links[0], to(back.id));
         // Items are named by their place in the menu (item `n` is the nth).
         assert_eq!([advanced.id, save.id, back.id], [7, 8, 9]);
         for (n, item) in menu.items.iter().enumerate() {
             assert_eq!(item.id as usize, n + 1);
-            assert!(item.links[..2].iter().all(|&l| (1..=9).contains(&l)));
+            assert!(item.links[..2].iter().all(|&l| (1..=9).contains(&l.word())));
         }
         // Up from an item is the one above it, down the one below, with the ends joined.
         for (n, item) in menu.items.iter().enumerate() {
             let len = menu.items.len();
-            assert_eq!(item.links[0] as usize, (n + len - 1) % len + 1);
-            assert_eq!(item.links[1] as usize, (n + 1) % len + 1);
+            assert_eq!(item.links[0].word() as usize, (n + len - 1) % len + 1);
+            assert_eq!(item.links[1].word() as usize, (n + 1) % len + 1);
         }
+    }
+
+    /// The marks the data uses, by count: what is behind the items' texts, the links that ask
+    /// the item or lead nowhere, the items passed over and the one item without a sprite.
+    #[test]
+    fn the_items_marks_are_counted() {
+        let items = || MENUS.iter().flat_map(|m| m.items);
+        let behind = |b| items().filter(|i| i.behind == b).count();
+        assert_eq!(behind(Behind::NothingEither), 271);
+        assert_eq!(behind(Behind::RightButton), 171);
+        assert_eq!(behind(Behind::Nothing), 157);
+        assert_eq!(behind(Behind::CentredButton), 6);
+        assert_eq!(behind(Behind::OwnButton) + behind(Behind::Sprite), 0);
+        let links = |l| items().flat_map(|i| i.links).filter(|&k| k == l).count();
+        assert_eq!(links(Link::Ask), 274);
+        assert_eq!(links(Link::None), 642);
+        assert_eq!(items().filter(|i| i.passed_over).count(), 2);
+        assert_eq!(items().filter(|i| i.sprites == ItemSprite::None).count(), 1);
     }
 
     #[test]

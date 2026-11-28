@@ -6,6 +6,14 @@
 use crate::memory::session::GameThread;
 use rc2k_core::menu::modes::EventMode;
 use std::cell::{RefCell, RefMut};
+use std::num::NonZeroU32;
+
+/// The number of the block the standings summary lies in. The race's settings copy it whole
+/// (`RaceData.settings.rivals`) and only ask whether it is there.
+pub type SummaryBlock = NonZeroU32;
+
+/// The block the summary is given when the best times hold it.
+pub const SUMMARY_BLOCK: SummaryBlock = NonZeroU32::MIN;
 
 /// The rows the results and standings pages show.
 #[derive(Clone, Copy)]
@@ -60,9 +68,8 @@ pub struct ChampValues {
     pub switches: RecordSwitches,
     /// The event's mode.
     pub event_mode: EventMode,
-    /// 1 while the standings summary is taken (`menu::set_up_front_end`): the race's rivals
-    /// word (`RaceData.settings.rivals`) copies the whole word, so it stays one.
-    pub summary: u32,
+    /// The block the standings summary lies in while it is taken (`menu::set_up_front_end`).
+    pub summary: Option<SummaryBlock>,
     /// 2 a championship's stage page, 3 a record's (`menu::stage_choice`).
     pub stage_mode: u32,
     /// True resets the players' times at the event's start (`menu::run_championship`;
@@ -75,6 +82,13 @@ pub struct ChampValues {
 
 /// The championship's view.
 pub struct ChampView(GameThread<RefCell<ChampValues>>);
+
+impl ChampValues {
+    /// The summary's block as the race's settings hold it: its number, 0 for none.
+    pub fn summary_word(&self) -> u32 {
+        self.summary.map_or(0, SummaryBlock::get)
+    }
+}
 
 impl ChampView {
     pub const fn new() -> Self {
@@ -98,7 +112,7 @@ impl ChampView {
                 records_alt: 0x1,
             },
             event_mode: EventMode::Championship,
-            summary: 0,
+            summary: None,
             stage_mode: 0x1,
             reset_times: false,
             services: 0x0,

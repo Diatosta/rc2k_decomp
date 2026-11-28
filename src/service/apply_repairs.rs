@@ -148,8 +148,8 @@ impl Workshop for Game<'_> {
 fn timer(menus: &Menus, t: Timer, data: &crate::game_data::owner::GameData) -> u32 {
     let screens = &menus.screens;
     match t {
-        Timer::Start => screens.state.read().menus.fade_start,
-        Timer::Elapsed => screens.state.read().menus.fade_gone,
+        Timer::Start => screens.state.read().menus.fade.start.get(),
+        Timer::Elapsed => screens.state.read().menus.fade.gone,
         Timer::LastStep => data.service.repair_last_step.get(),
     }
 }
@@ -157,8 +157,8 @@ fn timer(menus: &Menus, t: Timer, data: &crate::game_data::owner::GameData) -> u
 fn set_timer(menus: &Menus, t: Timer, value: u32, data: &crate::game_data::owner::GameData) {
     let screens = &menus.screens;
     match t {
-        Timer::Start => screens.state.write().menus.fade_start = value,
-        Timer::Elapsed => screens.state.write().menus.fade_gone = value,
+        Timer::Start => screens.state.write().menus.fade.start = Millis::new(value),
+        Timer::Elapsed => screens.state.write().menus.fade.gone = value,
         Timer::LastStep => data.service.repair_last_step.set(value),
     }
 }

@@ -62,7 +62,11 @@ pub(super) fn set_up_front_end(o: crate::owners::Owners<'static>) -> Result<(), 
     )?;
     // Every table is typed now (`saves::best_times`): none is copied; the summary's
     // variable says it is there, for the race's rivals.
-    menus.play.champ_view.write().summary = u32::from(saves.best_tables.summary.is_taken());
+    menus.play.champ_view.write().summary = saves
+        .best_tables
+        .summary
+        .is_taken()
+        .then_some(crate::menu::champ_store::SUMMARY_BLOCK);
     if !best_times.state().loaded {
         default_best_scores::default_best_scores(
             o.string_owners(),

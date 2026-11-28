@@ -1,16 +1,12 @@
 //! A menu's items: where each lies, and the looks the item actions give them.
 
 use crate::Invalid;
-use crate::menu::navigation::CAN_BE_CHOSEN;
-use crate::screens::menus::{NOTHING, RIGHT_BUTTON};
+use crate::screens::menus::Behind;
 use std::ops::Range;
 
 /// An item's bytes; a menu has a 4-byte head before its items.
 pub const ITEM_LEN: u32 = 0x5C;
 pub const MENU_HEAD_LEN: u32 = 4;
-/// An item's state when the moves up and down pass over it (greyed or hidden).
-pub(crate) const PASSED_OVER: u32 = 0xFFFF_FC1C;
-
 /// Where item `number` (from 1) of the current menu lies (`menu` gives the menu, asked only for an
 /// item it can find). Refused: item 0.
 pub fn item_at(number: u32, menu: impl FnOnce() -> u32) -> Result<u32, Invalid> {
@@ -31,28 +27,29 @@ pub enum Font {
     Grey,
 }
 
-/// `menu::enable_item` (true) / `disable_item`: the item's state and its font.
-pub fn choosable(on: bool) -> (u32, Font) {
+/// `menu::enable_item` (true) / `disable_item`: whether the moves up and down pass the item over
+/// (it is greyed or hidden), and its font.
+pub fn choosable(on: bool) -> (bool, Font) {
     if on {
-        (CAN_BE_CHOSEN, Font::Plain)
+        (false, Font::Plain)
     } else {
-        (PASSED_OVER, Font::Grey)
+        (true, Font::Grey)
     }
 }
 
-/// An item's string, state and what is behind its text.
+/// An item's string, whether the moves pass it over and what is behind its text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Look {
     pub string: u32,
-    pub state: u32,
-    pub behind: u32,
+    pub passed_over: bool,
+    pub behind: Behind,
 }
 
 /// No string, passed over, nothing behind.
 pub const HIDDEN: Look = Look {
     string: 0,
-    state: PASSED_OVER,
-    behind: NOTHING,
+    passed_over: true,
+    behind: Behind::Nothing,
 };
 
 /// The in-game options menu's items that can be hidden: 3 .. 6, counted from 0.
@@ -73,8 +70,8 @@ pub fn hidden_in_game_options(from: u32) -> Range<u32> {
 pub fn shown_in_game_option(n: u32) -> Look {
     Look {
         string: 0x171 + n - IN_GAME_OPTIONS.start,
-        state: CAN_BE_CHOSEN,
-        behind: RIGHT_BUTTON,
+        passed_over: false,
+        behind: Behind::RightButton,
     }
 }
 
@@ -115,8 +112,8 @@ mod tests {
             item_at(3, || 0xFFFF_FF00),
             Ok(0xFFFF_FF00u32.wrapping_add(4 + 0xB8))
         );
-        assert_eq!(choosable(false), (0xFFFF_FC1C, Font::Grey));
-        assert_eq!(choosable(true), (0xFFFF_FC1B, Font::Plain));
+        assert_eq!(choosable(false), (true, Font::Grey));
+        assert_eq!(choosable(true), (false, Font::Plain));
         assert_eq!(hidden_in_game_options(1), 4..7);
         assert_eq!(hidden_in_game_options(3), 6..7);
         assert!(hidden_in_game_options(0).is_empty() && hidden_in_game_options(4).is_empty());
@@ -124,11 +121,11 @@ mod tests {
             shown_in_game_option(6),
             Look {
                 string: 0x174,
-                state: 0xFFFF_FC1B,
-                behind: 0xFFFF_FFA7
+                passed_over: false,
+                behind: Behind::RightButton
             }
         );
-        assert_eq!(HIDDEN.behind, 0xFFFF_FFA9);
+        assert_eq!(HIDDEN.behind, Behind::Nothing);
     }
 
     #[test]

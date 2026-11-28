@@ -173,17 +173,18 @@ pub(super) fn step_stage_page(o: Owners<'static>, up: bool) -> Result<(), Refuse
 /// The stage item's two looks: what is behind its text, its sprite and its highlight font.
 pub(super) fn style_stage_item(menus: &Menus, b: bool) -> Result<(), Refused> {
     use crate::menu::item_sprites_store::ItemSprite;
+    use rc2k_core::screens::menus::Behind;
     let item = crate::menu::item_at::item_at(menus, 1)?;
     let (a, c, font) = if b {
         (
-            0xFFFF_FFA7,
+            Behind::RightButton,
             ItemSprite::List(1),
             crate::gfx::typefaces::fonts::STAGE_ITEM_B,
         )
     } else {
         (
-            0xFFFF_FFA9,
-            ItemSprite::Sprite(0xFFFF_FFA9),
+            Behind::Nothing,
+            ItemSprite::None,
             crate::gfx::typefaces::fonts::STAGE_TITLE,
         )
     };

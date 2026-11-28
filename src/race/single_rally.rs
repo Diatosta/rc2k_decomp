@@ -21,8 +21,8 @@ use rc2k_core::menu::player::{Player, TAKES_PART};
 type Record<'a> = crate::game_data::players_store::PlayerCell<'a>;
 
 // The front end's words the race reads and writes (`Menus`):
-// - ChampView.summary: whether the standings summary is taken (1, `BestTables::summary`),
-//   copied to `RaceState.settings.rivals`.
+// - ChampView.summary: the block of the standings summary while it is taken
+//   (`BestTables::summary`), its number copied to `RaceState.settings.rivals`.
 // - Event.sparks_mode, copied to `after_loading_copy` after the loading picture.
 // - ScreenFlow.kept: kept over the race (`RaceState.settings.kept`).
 // - Event.player_count: the number of players.
@@ -42,7 +42,7 @@ type Record<'a> = crate::game_data::players_store::PlayerCell<'a>;
 //   `second_view`.
 #[cfg(test)]
 fn set_summary(o: Owners<'static>, value: u32) {
-    o.menus.play.champ_view.write().summary = value;
+    o.menus.play.champ_view.write().summary = std::num::NonZeroU32::new(value);
 }
 #[cfg(test)]
 fn set_after_loading(o: Owners<'static>, value: u32) {
@@ -333,7 +333,7 @@ fn single_rally(
     }
     {
         let mut data = state.data_mut();
-        data.settings.rivals = menus.play.champ_view.read().summary;
+        data.settings.rivals = menus.play.champ_view.read().summary_word();
         arcade.write().scene_let_go = start;
         data.settings.run_kind = kind;
         for result in &mut data.results.results {
@@ -588,7 +588,7 @@ mod vector_tests {
     /// The event store is plain fields: its four ranges here are read and written by hand.
     const EVENT: &str = "owners.menus.screens.event";
     /// The championship view is plain fields: its one range here, `summary`, is read and
-    /// written by hand.
+    /// written by hand (as the block's number, 0 for none).
     const CHAMP: &str = "owners.menus.play.champ_view";
     /// The options store is plain fields: its five ranges here are read and written by hand.
     const OPTIONS: &str = "owners.menus.options";
@@ -605,7 +605,7 @@ mod vector_tests {
         let menus = Owners::the().menus;
         match (name, path) {
             (ARCADE, _) => Some(menus.play.arcade.read().scene_let_go),
-            (CHAMP, _) => Some(menus.play.champ_view.read().summary),
+            (CHAMP, _) => Some(menus.play.champ_view.read().summary_word()),
             (FLOW, _) => Some(menus.screens.flow.read().kept),
             (OPTIONS, ".lens_flare") => Some(menus.options.read().lens_flare),
             (OPTIONS, ".reflections") => Some(menus.options.read().reflections),
@@ -625,7 +625,9 @@ mod vector_tests {
         let menus = Owners::the().menus;
         match (name, path) {
             (ARCADE, _) => menus.play.arcade.write().scene_let_go = word,
-            (CHAMP, _) => menus.play.champ_view.write().summary = word,
+            (CHAMP, _) => {
+                menus.play.champ_view.write().summary = std::num::NonZeroU32::new(word);
+            }
             (FLOW, _) => menus.screens.flow.write().kept = word,
             (OPTIONS, ".lens_flare") => menus.options.write().lens_flare = word,
             (OPTIONS, ".reflections") => menus.options.write().reflections = word,

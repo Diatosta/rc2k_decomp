@@ -10,8 +10,7 @@ use crate::screens::controls_store::ControlsScreen;
 use rc2k_core::input::axes_page::{Column, rows, step_rotation};
 use rc2k_core::input::profile::Row;
 use rc2k_core::menu::items::{HIDDEN, Look};
-use rc2k_core::menu::navigation::CAN_BE_CHOSEN;
-use rc2k_core::screens::menus::NOTHING_EITHER;
+use rc2k_core::screens::menus::Behind;
 
 /// How many rows of controls one page of the buttons page lists.
 pub const ROWS_PER_PAGE: usize = 8;
@@ -20,8 +19,8 @@ pub const ROWS_PER_PAGE: usize = 8;
 pub fn shown_look(string: u32) -> Look {
     Look {
         string,
-        state: CAN_BE_CHOSEN,
-        behind: NOTHING_EITHER,
+        passed_over: false,
+        behind: Behind::NothingEither,
     }
 }
 
@@ -31,7 +30,7 @@ pub fn set_look(menus: &Menus, number: u32, look: Look, hidden: bool) -> Result<
     let look = if hidden { HIDDEN } else { look };
     item.update(|state| {
         state.string = look.string;
-        state.skip_mark = look.state;
+        state.passed_over = look.passed_over;
         state.behind = look.behind;
     });
     Ok(())

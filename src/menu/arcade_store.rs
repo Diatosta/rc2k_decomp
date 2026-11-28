@@ -12,7 +12,9 @@ pub struct Arcade(GameThread<RefCell<ArcadeValues>>);
 #[derive(Clone, Copy)]
 pub struct ArcadeValues {
     /// 1 when the front end's scene was let go for a race (`menu::reload_front_end` sets it
-    /// up again). A word: the race's start argument is stored in it whole.
+    /// up again). The callers pass 0 or 1 as the race's start argument, which is stored here
+    /// whole and only tested for being 1; it stays a word because the race's reference vectors
+    /// also start races with 2 and compare the stored word.
     pub scene_let_go: u32,
     /// The arcade level being played.
     pub level: u32,

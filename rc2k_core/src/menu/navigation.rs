@@ -1,13 +1,10 @@
-//! Moving the highlight about a menu: each item names its neighbours by number; a link of 0x6F is
-//! none, 0xFFFFFC1A "ask the item" (its callback for that direction runs instead). The two vertical
-//! moves go on along the same link until an item that can be chosen (its state 0xFFFFFC1B); the two
+//! Moving the highlight about a menu: each item names its neighbours by number, or by a link that
+//! leads nowhere or says "ask the item" (its callback for that direction runs instead). The two
+//! vertical moves go on along the same link until an item that is not passed over; the two
 //! horizontal ones take one step and may first turn a counter.
 
 use crate::Invalid;
 
-pub const NO_LINK: u32 = 0x6F;
-pub const ASK_ITEM: u32 = 0xFFFF_FC1A;
-pub const CAN_BE_CHOSEN: u32 = 0xFFFF_FC1B;
 /// No menu has more items; a walk past it is refused.
 pub(crate) const STEP_LIMIT: u32 = 256;
 
@@ -98,29 +95,33 @@ pub enum Link {
     To(u32),
 }
 
-pub fn link(v: u32) -> Link {
-    match v {
-        NO_LINK => Link::None,
-        ASK_ITEM => Link::Ask,
-        n => Link::To(n),
+impl Link {
+    /// The number the game's data holds for the link: the item's, or one of two marks.
+    pub const fn word(self) -> u32 {
+        match self {
+            Link::None => 0x6F,
+            Link::Ask => 0xFFFF_FC1A,
+            Link::To(n) => n,
+        }
     }
 }
 
 /// A vertical move's end: from `next` on, along each item's link (`item` gives an item's
-/// link and its state) until one that can be chosen. Refused: what `item` refuses, no such
+/// link and whether it is passed over) until one that is not. A link that leads nowhere is
+/// followed as the number it is in the game's data. Refused: what `item` refuses, no such
 /// item within `STEP_LIMIT`.
 pub fn walk(
     mut next: u32,
-    item: impl Fn(u32) -> Result<(u32, u32), Invalid>,
+    item: impl Fn(u32) -> Result<(Link, bool), Invalid>,
 ) -> Result<u32, Invalid> {
     for _ in 0..STEP_LIMIT {
-        let (link, chosen) = item(next)?;
-        if chosen == CAN_BE_CHOSEN {
+        let (link, passed_over) = item(next)?;
+        if !passed_over {
             return Ok(next);
         }
-        next = link;
+        next = link.word();
     }
-    Err(Invalid("no item that can be chosen along this link"))
+    Err(Invalid("no item that is not passed over along this link"))
 }
 
 #[cfg(test)]
@@ -188,10 +189,10 @@ mod tests {
             2
         );
         assert_eq!(
-            (link(0x6F), link(ASK_ITEM), link(4)),
-            (Link::None, Link::Ask, Link::To(4))
+            (Link::None.word(), Link::Ask.word(), Link::To(4).word()),
+            (0x6F, 0xFFFF_FC1A, 4)
         );
-        let items = |n: u32| Ok((n + 1, if n == 3 { CAN_BE_CHOSEN } else { 0 }));
+        let items = |n: u32| Ok((Link::To(n + 1), n != 3));
         assert_eq!(walk(1, items), Ok(3));
         assert!(walk(4, items).is_err());
     }
