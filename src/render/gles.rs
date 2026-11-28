@@ -45,7 +45,7 @@ use std::collections::HashMap;
 use std::ffi::CStr;
 use std::sync::mpsc::{Receiver, SyncSender, channel, sync_channel};
 
-use super::gpu::UNWRITTEN;
+use rc2k_core::gfx::atlas::UNWRITTEN_PIXEL as UNWRITTEN;
 
 const TEXTURE_2D: u32 = 0x0DE1;
 const TEXTURE0: u32 = 0x84C0;

@@ -2,7 +2,7 @@
 //! backend uploads and puts over the target.
 
 use super::Target;
-use super::gpu::UNWRITTEN;
+use rc2k_core::gfx::atlas::UNWRITTEN_PIXEL as UNWRITTEN;
 
 /// Unwritten rows that may lie inside a run: a run costs an upload and a draw.
 const RUN_GAP: usize = 16;
