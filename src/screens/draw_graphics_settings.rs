@@ -1,11 +1,10 @@
-//! The graphics page: item 2 is choosable only when the card has both a primary and a
-//! secondary display; each setting's name is a string picked by its value, with the screen mode
+//! The graphics page: item 2 (the video card) is never choosable, as only the primary card is
+//! listed; each setting's name is a string picked by its value, with the screen mode
 //! ("w x h x bits") on row 1. Refuses what `menu::enable_item` refuses (no current menu).
 
 use crate::errors::Refused;
 use crate::gfx::owner::Gfx;
 use crate::menu::disable_item::disable_item;
-use crate::menu::enable_item::enable_item;
 use crate::menu::owner::Menus;
 use crate::text::draw_text::Canvas;
 
@@ -58,17 +57,11 @@ pub fn draw_graphics_settings(
 ) -> Result<(), Refused> {
     let menus = o.menus;
     let display = &gfx.display;
-    // The logic is in `rc2k_core::screens::settings_pages::{graphics_item, graphics}`.
+    // The logic is in `rc2k_core::screens::settings_pages::graphics`.
     use crate::screens::game_screen::SettingsScreen;
     {
-        if rc2k_core::screens::settings_pages::graphics_item(
-            display.choices.has_primary.get(),
-            display.choices.has_secondary.get(),
-        ) {
-            enable_item(menus, 2)?;
-        } else {
-            disable_item(menus, 2)?;
-        }
+        // The video card's row is never choosable: only the primary card is listed.
+        disable_item(menus, 2)?;
         let place = display.choices.resolution.get();
         let size = |i: usize| display.choices.list.dword(place, i, "a screen mode");
         let own = |n: u32| crate::strings::append_string_by_id::own_text(o.strings, n);

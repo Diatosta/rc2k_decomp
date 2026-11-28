@@ -8,7 +8,7 @@ pub fn clear_back_surface(
     system: &crate::system::owner::System,
 ) -> Result<(), Refused> {
     let drawing = &gfx.drawing;
-    if drawing.surfaces.front.get() == 0 {
+    if !drawing.surfaces.present.get() {
         return Ok(());
     }
     if system.session.screen.copied().height == 0 {

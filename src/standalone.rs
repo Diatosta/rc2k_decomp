@@ -378,9 +378,7 @@ fn start(o: Owners<'static>) {
 /// lock).
 fn set_up_fixed_objects(gfx: &'static Gfx, slots: &crate::game_data::players_store::PlayerSlots) {
     crate::game_data::players_store::point_players(slots);
-    gfx.fonts.typefaces.objects[56]
-        .palette
-        .set(crate::gfx::glyph_store::SHEET_PLACE);
+    gfx.fonts.typefaces.objects[56].set_palette(crate::gfx::glyph_store::SHEET_PLACE);
     gfx.drawing
         .draw_surface
         .format
@@ -540,8 +538,6 @@ fn choose_screen_modes(gfx: &'static Gfx, d3d: &'static D3d, system: &'static Sy
     if let Err(e) = crate::gfx::set_component_format::set_component_format(&gfx.pixel.formats) {
         refused("gfx::set_component_format", e);
     }
-    rust("gfx::fill_thirds_table");
-    crate::gfx::fill_thirds_table::fill_thirds_table(gfx);
 }
 
 /// What the window's procedure and the key thread tell the main loop (the films play from

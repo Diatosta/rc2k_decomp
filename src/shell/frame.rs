@@ -302,10 +302,6 @@ pub fn show_frame_now(o: crate::owners::Owners<'static>) -> bool {
             }
             drawing
                 .draw_surface
-                .flipped
-                .set(drawing.draw_surface.flipped.get() ^ 1);
-            drawing
-                .draw_surface
                 .frames
                 .set(drawing.draw_surface.frames.get().wrapping_add(1));
             if let Some(pixels) = shot {

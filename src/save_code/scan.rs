@@ -230,9 +230,7 @@ pub fn run(o: Owners<'static>) -> Result<Option<String>, u32> {
                 Read::Nothing => {}
             }
         }
-        if o.gfx.locked.surface.get() == 1 {
-            crate::shell::screen::unlock_surface(o.gfx);
-        }
+        crate::shell::screen::unlock_surface(o.gfx);
         let Some(locked) = crate::gfx::with_locked_surface::lock(o.gfx, o.system) else {
             return Ok(None);
         };

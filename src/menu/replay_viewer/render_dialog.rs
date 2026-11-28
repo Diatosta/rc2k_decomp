@@ -22,7 +22,7 @@ use rc2k_core::strings::own::id;
 fn page_sizes(o: Owners<'static>) -> Vec<(u32, u32)> {
     let choices = &o.gfx.display.choices;
     let mut sizes: Vec<(u32, u32)> = Vec::new();
-    if choices.listed.get() == 1 {
+    if choices.listed.get() {
         for n in 0..choices.resolutions.get() {
             let (Ok(w), Ok(h)) = (
                 choices.list.dword(n, 0, "a screen mode"),
@@ -121,9 +121,7 @@ pub fn ask(o: Owners<'static>, marks: bool, target: &Target) -> Option<Settings>
         if o.system.session.flags.quitting.is_set() {
             return None;
         }
-        if o.gfx.locked.surface.get() == 1 {
-            crate::shell::screen::unlock_surface(o.gfx);
-        }
+        crate::shell::screen::unlock_surface(o.gfx);
         let locked = crate::gfx::with_locked_surface::lock(o.gfx, o.system)?;
         let (places, panel) = draw(o, &dialog, encoder, target);
         drop(locked);

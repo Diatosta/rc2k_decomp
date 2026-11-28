@@ -59,7 +59,6 @@ pub fn blend_font(
     gfx.fonts
         .typefaces
         .blended
-        .palette
-        .set(crate::gfx::glyph_store::BLENDED_PLACE);
+        .set_palette(crate::gfx::glyph_store::BLENDED_PLACE);
     Ok(())
 }

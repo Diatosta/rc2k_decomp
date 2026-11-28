@@ -42,11 +42,6 @@ pub fn sound<S: Screen<Font = Font, Work = Work>>(
     names(s, ids.into_iter().zip((0..).map(|n| 0x10B + 0x1B * n)))
 }
 
-/// The graphics page's item 2 is choosable when both its switches are on (they sum to 2).
-pub fn graphics_item(a: u32, b: u32) -> bool {
-    a.wrapping_add(b) == 2
-}
-
 /// The graphics page's first row (y 0xDC moved up four rows so that the rows, the last of them
 /// the draw distance, end above the page's buttons).
 const GRAPHICS_TOP: i32 = 0xDC - 4 * 0x1B;

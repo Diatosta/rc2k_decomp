@@ -11,22 +11,14 @@ use crate::gfx::png::PngInfo;
 
 pub(super) fn lay_out_png(gfx: &crate::gfx::owner::Gfx, info: &PngInfo) -> Result<(), BadInput> {
     let pictures = &gfx.pictures;
-    let layout = rc2k_core::gfx::png::layout(info.width, info.height, pictures.picture.flags.get());
-    for (at, value) in [
-        &pictures.decoder.width,
-        &pictures.decoder.height,
-        &pictures.decoder.pixel_bits,
-        &pictures.decoder.pixel_bytes,
-        &pictures.decoder.row_bytes,
-        &pictures.decoder.row_dwords,
-        &pictures.decoder.stride,
-        &pictures.decoder.row_gap,
-    ]
-    .into_iter()
-    .zip(layout)
-    {
-        at.set(value);
-    }
+    let palette_pixels = pictures.picture.flags.get() & rc2k_core::gfx::png::PALETTE_PIXELS != 0;
+    let layout = rc2k_core::gfx::png::layout(info.width, info.height, palette_pixels);
+    let decoder = &pictures.decoder;
+    decoder.width.set(layout.width);
+    decoder.height.set(layout.height);
+    decoder.pixel_bits.set(layout.pixel_bits);
+    decoder.stride.set(layout.stride);
+    decoder.row_gap.set(layout.row_gap);
     pictures.decoder.pixels.set(pictures.picture.buffer.get());
     // Neither is null: both are the game's own tables.
     palette_bytes_to_dwords(&info.palette, &pictures.decoder.palette)?;

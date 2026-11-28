@@ -9,8 +9,8 @@ use std::cell::Cell;
 /// The graphics page's choices (the rows' texts are in the language file: `tokAVPPrimary` /
 /// `tokAVPSecondary`, `tokAVPDoubleBuffer` / `tokAVPTripleBuffer`, `tokOff` / `tokOn`).
 pub struct ScreenChoices {
-    /// 1 once the choices are made (`gfx::screen_mode_choices`).
-    pub made: Cell<u32>,
+    /// The choices are made (`gfx::screen_mode_choices`).
+    pub made: Cell<bool>,
     /// The video card chosen, 0 primary, 1 secondary (the page's row 0;
     /// `OptionSwitch::ScreenModeCard` flips it).
     pub card: Cell<u32>,
@@ -21,13 +21,8 @@ pub struct ScreenChoices {
     /// Mipmapping, 0 off, 1 on (row 3; the copy of `MenuOptions.mipmapping`; into
     /// `RACE_VARS.mip_setting`), held to `mip_limit`.
     pub mipmapping: Cell<u32>,
-    /// 1 when there is a primary 3D card .
-    pub has_primary: Cell<u32>,
-    /// 1 when there is a secondary one; row 0 is choosable only with both
-    /// (`screens::draw_graphics_settings`).
-    pub has_secondary: Cell<u32>,
-    /// 1 once `list` is made.
-    pub listed: Cell<u32>,
+    /// `list` is made.
+    pub listed: Cell<bool>,
     /// The mipmapping's limit when the list was made (`CARDS_3D.mips`).
     pub mip_limit: Cell<u32>,
     /// How many resolutions there are in `list`.
@@ -81,14 +76,12 @@ impl ModeList {
 impl ScreenChoices {
     pub const fn new() -> Self {
         ScreenChoices {
-            made: Cell::new(0x0),
+            made: Cell::new(false),
             card: Cell::new(0x0),
             resolution: Cell::new(0x0),
             buffering: Cell::new(0x0),
             mipmapping: Cell::new(0x0),
-            has_primary: Cell::new(0x0),
-            has_secondary: Cell::new(0x0),
-            listed: Cell::new(0x0),
+            listed: Cell::new(false),
             mip_limit: Cell::new(0x0),
             resolutions: Cell::new(0x0),
             list: ModeList {

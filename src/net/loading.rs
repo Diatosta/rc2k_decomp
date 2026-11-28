@@ -75,7 +75,7 @@ pub fn draw(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
         return Ok(());
     }
     let font = crate::gfx::typefaces::fonts::LIST;
-    let height = font.object(&o.gfx.fonts.typefaces).line_height.get() as i32;
+    let height = font.object(&o.gfx.fonts.typefaces).line_height() as i32;
     let screen = o.system.session.screen.copied();
     let (width, tall) = (screen.width, screen.height);
     let (left, mut y) =

@@ -1,7 +1,7 @@
 //! The films: `gfx::play_film`, here an AVI reader of its own and the decoders of
 //! `rc2k_core::film` (Indeo 4, MPEG-1 video, MPEG audio layer II).
 //!
-//! A film: nothing with the setting `nofmv`; otherwise the reports (`Reports.on`) are off while it
+//! A film: nothing with the setting `nofmv`; otherwise the reports (`Reports`) are off while it
 //! plays and a pending key is thrown away (`input::take_key`). The path is resolved
 //! (`files::resolve_path`), looked for (`files::file_exists`) and opened (failing: straight to the
 //! close). Then each frame: the messages (`system::pump_messages`), the stream's next frame at its
@@ -387,9 +387,14 @@ fn play_film(
     }
     crate::render::wash::set_film_showing(true);
     let _shown = Shown;
-    let gfx_reports = &o.gfx.reports;
-    let reports: u32 = gfx_reports.on.get();
-    gfx_reports.on.set(0);
+    o.gfx.reports.silenced(|| play_film_silenced(o, path))
+}
+
+/// `play_film` once the reports are off.
+fn play_film_silenced(
+    o: crate::owners::Owners<'static>,
+    path: &dyn crate::memory::session::TextPlace,
+) -> bool {
     // A key pending before the film is dropped (`input::take_key`).
     crate::input::take_key::take_key(o.input);
     // the open: the path resolved (`files::resolve_path`), there (`files::file_exists`)
@@ -427,7 +432,6 @@ fn play_film(
             }
         }
     }
-    gfx_reports.on.set(reports);
     ended
 }
 

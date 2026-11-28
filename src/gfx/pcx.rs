@@ -25,10 +25,23 @@ pub struct Pcx {
     pub header: PlainBuffer<HEADER_LEN>,
     /// The palette as read from the file, three bytes an entry.
     pub file_palette: PlainBuffer<FILE_PALETTE_LEN>,
-    /// The widest picture that is taken.
-    pub width_limit: Cell<u32>,
-    /// The highest picture that is taken.
-    pub height_limit: Cell<u32>,
+    /// The biggest picture that is taken.
+    pub limit: Cell<PictureLimit>,
+}
+
+/// The biggest picture a PCX file may hold, in pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PictureLimit {
+    pub width: u32,
+    pub height: u32,
+}
+
+impl PictureLimit {
+    /// What a picture file is taken up to unless a caller sets another: 800 x 600.
+    pub const SCREEN: PictureLimit = PictureLimit {
+        width: 0x320,
+        height: 0x258,
+    };
 }
 
 impl Pcx {
@@ -40,8 +53,7 @@ impl Pcx {
             planes: Cell::new(0),
             header: PlainBuffer::new([0; HEADER_LEN]),
             file_palette: PlainBuffer::new([0; FILE_PALETTE_LEN]),
-            width_limit: Cell::new(0x320),
-            height_limit: Cell::new(0x258),
+            limit: Cell::new(PictureLimit::SCREEN),
         }
     }
 }
@@ -110,8 +122,8 @@ impl Pcx {
             self.file_height.get(),
             self.line_bytes.get(),
             self.planes.get(),
-            self.width_limit.get(),
-            self.height_limit.get(),
+            self.limit.get().width,
+            self.limit.get().height,
         ];
         out.extend(self.header.read().iter().map(|&b| u32::from(b)));
         out.extend(self.file_palette.read().iter().map(|&b| u32::from(b)));
@@ -126,8 +138,11 @@ impl Pcx {
         self.file_height.set(next());
         self.line_bytes.set(next());
         self.planes.set(next());
-        self.width_limit.set(next());
-        self.height_limit.set(next());
+        let width = next();
+        self.limit.set(PictureLimit {
+            width,
+            height: next(),
+        });
         self.header.write(&std::array::from_fn(|_| next() as u8));
         self.file_palette
             .write(&std::array::from_fn(|_| next() as u8));

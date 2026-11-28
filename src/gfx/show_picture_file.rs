@@ -29,7 +29,7 @@ pub fn show_picture_file(
 ) -> Result<(), Refused> {
     let (gfx, system) = (o.gfx, o.system);
     pump_messages_now(o);
-    gfx.pictures.state_mut().showing = 1;
+    gfx.pictures.state_mut().showing = true;
     crate::gfx::picture::set_size(&gfx.pictures, sizes::READ);
     // A refused picture is not read, as `read_picture_file`'s callers see it.
     crate::logfile::load_times::mark("picture: read");
@@ -47,8 +47,8 @@ pub fn show_picture_file(
     if !read {
         crate::gfx::clear_picture::clear_picture(&gfx.pictures)?;
     } else {
-        let was_showing = std::mem::replace(&mut gfx.pictures.state_mut().showing, 0);
-        if was_showing != 0 && gfx.fonts.font_block.palettes.get() != 0 {
+        let was_showing = std::mem::replace(&mut gfx.pictures.state_mut().showing, false);
+        if was_showing && gfx.fonts.font_block.palettes.get() != 0 {
             gfx.pictures.picture.flags.set(0x802u32);
             crate::gfx::picture_as_surface::picture_as_surface(gfx)?;
             crate::text::draw_string_by_id::draw_string_by_id_at(

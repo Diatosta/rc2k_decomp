@@ -1,6 +1,6 @@
 //! The graphics options' screen mode choices, in the record `gfx::choices_store` (`made`: made, the
 //! video card (0 primary, 1 secondary), the resolution (a place in the list), the buffering (0
-//! double, 1 triple), mipmapping, the two cards present, the list made, the mipmapping's limit, the
+//! double, 1 triple), mipmapping, the list made, the mipmapping's limit, the
 //! list's length, the list: 16 bytes a resolution, its width, height, pixel kind's figure and the
 //! mode). The card is the mode's bit `display.modes.kind_bits` (0x1000: the secondary).
 //!
@@ -9,7 +9,7 @@
 //!   it works and the mipmapping choice is not above the texture figure (`cards.mips`) it is kept
 //!   (`gfx::keep_race_screen_mode`); either way the menus' mode set again
 //!   (`gfx::set_menu_screen_mode`); failure if it did not work.
-//! - Not made: the card from the race screen mode (0x1000 or not), the cards present, then as made
+//! - Not made: the card from the race screen mode (0x1000 or not), then as made
 //!   without a choice to try, from the race screen mode.
 //! - Made and no choice to try (or not made): the list made again from the mode table's modes of
 //!   the pixel kind (`system::find_entry_with_bits`, `system::next_entry`), each with its size and
@@ -116,7 +116,7 @@ pub fn screen_mode_choices(
 ) -> Result<bool, Refused> {
     let display = &gfx.display;
     let failed = || Ok(false);
-    let made = display.choices.made.get() == 1;
+    let made = display.choices.made.get();
     // The way taken and what decides it, before anything is written.
     let kind = if made {
         display.choices.card.get()
@@ -178,9 +178,6 @@ pub fn screen_mode_choices(
         return rebuild(display, d3d, current, modes);
     }
     display.choices.card.set(kind);
-    // The one card there is: a primary one that draws in 3D.
-    display.choices.has_primary.set(1);
-    display.choices.has_secondary.set(0);
     rebuild(display, d3d, display.mode.race_mode.get(), modes)
 }
 
@@ -191,7 +188,7 @@ fn rebuild(
     current: u32,
     modes: Option<Vec<usize>>,
 ) -> Result<bool, Refused> {
-    display.choices.listed.set(0);
+    display.choices.listed.set(false);
     display.choices.resolutions.set(0);
     let Some(modes) = modes else {
         return Ok(false);
@@ -318,7 +315,7 @@ fn rebuild(
         listed.push(l.mode);
     }
     display.choices.mip_limit.set(d3d.cards.get().mips.get());
-    display.choices.listed.set(1);
+    display.choices.listed.set(true);
     display
         .choices
         .resolution
@@ -346,6 +343,6 @@ fn rebuild(
         display.choices.mip_limit.get(),
     );
     display.choices.mipmapping.set(figure);
-    display.choices.made.set(1);
+    display.choices.made.set(true);
     Ok(true)
 }

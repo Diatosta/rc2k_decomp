@@ -31,8 +31,7 @@ pub fn viewer_palettes(
     }
     for font in PALETTES {
         font.object(&gfx.fonts.typefaces)
-            .palette
-            .set(crate::gfx::glyph_store::VIEWER_PALETTE);
+            .set_palette(crate::gfx::glyph_store::VIEWER_PALETTE);
     }
     {
         let screen = crate::gfx::pixel_format::surface_format(system);

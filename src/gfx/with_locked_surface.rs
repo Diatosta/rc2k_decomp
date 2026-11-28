@@ -24,7 +24,7 @@ pub fn lock<'a>(
     gfx: &'a crate::gfx::owner::Gfx,
     system: &crate::system::owner::System,
 ) -> Option<LockedSurface<'a>> {
-    (crate::shell::screen::lock_surface(gfx, system) >= 1).then_some(LockedSurface {
+    crate::shell::screen::lock_surface(gfx, system).then_some(LockedSurface {
         gfx,
         owns_lock: true,
     })
@@ -37,7 +37,7 @@ pub fn lock_or_join<'a>(
     gfx: &'a crate::gfx::owner::Gfx,
     system: &crate::system::owner::System,
 ) -> Option<LockedSurface<'a>> {
-    if gfx.locked.surface.get() == 1 {
+    if gfx.locked.surface.get() {
         return Some(LockedSurface {
             gfx,
             owns_lock: false,

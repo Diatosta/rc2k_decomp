@@ -59,10 +59,9 @@ pub fn picture_as_surface(gfx: &crate::gfx::owner::Gfx) -> Result<(), Refused> {
     s.format.set(block[6]);
     s.pitch.set(block[7]);
     s.pixels.set(block[8]);
-    gfx.drawing.on_picture.store(
-        gfx.pictures.picture.buffer.get(),
-        std::sync::atomic::Ordering::Relaxed,
-    );
+    gfx.drawing
+        .on_picture
+        .set(Some(gfx.pictures.picture.buffer.get()).filter(|&n| n != 0));
     s.row_gap.set(block[9]);
     set_clip([s.x.get(), s.y.get(), s.width.get(), s.height.get()], gfx);
     Ok(())

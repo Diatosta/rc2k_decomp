@@ -7,10 +7,6 @@ use std::cell::Cell;
 
 /// The screen mode chosen.
 pub struct ScreenMode {
-    /// The depth formats' bits (`gfx::mark_3d_modes`).
-    pub depth_bits: Cell<u32>,
-    /// The extra flags.
-    pub depth_extra: Cell<u32>,
     /// The flags of the screen mode in use.
     pub mode_flags: Cell<u32>,
     /// The menus' screen mode.
@@ -22,8 +18,6 @@ pub struct ScreenMode {
 impl ScreenMode {
     pub const fn new() -> Self {
         ScreenMode {
-            depth_bits: Cell::new(0),
-            depth_extra: Cell::new(0),
             mode_flags: Cell::new(0),
             menu_mode: Cell::new(0),
             race_mode: Cell::new(0),
@@ -39,11 +33,9 @@ pub struct DrawSurface {
     pub present_pixels: Dword,
     /// The bytes after a row.
     pub present_gap: Dword,
-    /// The picture is upside down.
-    pub flipped: Dword,
     /// The frames presented.
     pub frames: Dword,
-    /// The surface's left (`Surface`, 0x30 bytes).
+    /// The surface's left.
     pub x: Dword,
     /// Its top.
     pub y: Dword,
@@ -76,7 +68,6 @@ impl DrawSurface {
             present_pitch: Dword::new(0x0),
             present_pixels: Dword::new(0x0),
             present_gap: Dword::new(0x0),
-            flipped: Dword::new(0x0),
             frames: Dword::new(0x0),
             x: Dword::new(0x0),
             y: Dword::new(0x0),

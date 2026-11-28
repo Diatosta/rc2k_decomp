@@ -21,7 +21,7 @@ pub(super) fn draw_centred_item(
 ) -> Result<u32, Refused> {
     // The logic is in `rc2k_core::net::screens::item_lit` (in `item_font`).
     let font = item_font(&net.settings().edit, &o.menus.list, item, PLAIN, LIT);
-    let next = y.wrapping_add(font.object(&o.gfx.fonts.typefaces).line_height.get());
+    let next = y.wrapping_add(font.object(&o.gfx.fonts.typefaces).line_height());
     crate::text::draw_string_by_id::draw_string_by_id_at(
         o.string_owners(),
         string,

@@ -21,8 +21,8 @@ pub(super) fn lay_out_pcx(
     let target = rc2k_core::gfx::pcx::Target {
         width: pictures.picture.width.get(),
         height: pictures.picture.height.get(),
-        width_limit: pictures.pcx.width_limit.get(),
-        height_limit: pictures.pcx.height_limit.get(),
+        width_limit: pictures.pcx.limit.get().width,
+        height_limit: pictures.pcx.limit.get().height,
         flags: pictures.picture.flags.get(),
         row_bytes: pictures.picture.row_bytes.get(),
     };
@@ -35,9 +35,6 @@ pub(super) fn lay_out_pcx(
         (&pictures.pcx.file_height, l.file_height),
         (&pictures.decoder.height, l.height),
         (&pictures.decoder.pixel_bits, l.pixel_bits),
-        (&pictures.decoder.pixel_bytes, l.pixel_bytes),
-        (&pictures.decoder.row_bytes, l.row_bytes),
-        (&pictures.decoder.row_dwords, l.row_dwords),
         (&pictures.decoder.stride, l.stride),
         (&pictures.decoder.row_gap, l.row_gap),
     ] {

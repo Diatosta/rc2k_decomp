@@ -12,7 +12,6 @@ use crate::gfx::build_glyphs::SheetVars;
 use crate::gfx::choices_store::ScreenChoices;
 use crate::gfx::decoder::Decoder;
 use crate::gfx::fill_row_table::ROW_TABLE_ROOM;
-use crate::gfx::fill_thirds_table::TABLE_LEN;
 use crate::gfx::fonts_store::FontBlock;
 use crate::gfx::formats::Formats;
 use crate::gfx::front::Surfaces;
@@ -106,8 +105,8 @@ pub struct Pictures {
 pub struct PictureState {
     /// The `nopngdecode` setting (`var\ral.cfg`): 0 = PNG files are read.
     pub png_setting: u32,
-    /// 1 while a picture is being shown.
-    pub showing: u32,
+    /// A picture is being shown.
+    pub showing: bool,
     /// Each row of a picture (602 of them), zero at the start: its offset in the decoded buffer.
     pub row_table: [u32; ROW_TABLE_ROOM as usize],
 }
@@ -131,7 +130,7 @@ impl Pictures {
             planes: PlainBuffer::new([0; PLANES_LEN]),
             state: RefCell::new(PictureState {
                 png_setting: 0,
-                showing: 0,
+                showing: false,
                 row_table: [0; ROW_TABLE_ROOM as usize],
             }),
             buffers: PictureBuffers::new(),
@@ -171,8 +170,8 @@ impl FontStores {
     }
 }
 
-/// The drawing target: the blitters' variables, the loading bar, the draw surface, the surface
-/// handles and the row and thirds tables.
+/// The drawing target: the blitters' variables, the loading bar, the draw surface and whether the
+/// screen has its surfaces.
 pub struct Drawing {
     pub blit: Blitter,
     pub bar: BarVars,
@@ -180,10 +179,8 @@ pub struct Drawing {
     /// `d3d::device::Handles` while the game's thread waits.
     pub draw_surface: DrawSurface,
     pub surfaces: Surfaces,
-    /// n / 3 for the sums of three components (zero until filled).
-    pub thirds: PlainBuffer<TABLE_LEN>,
-    /// The picture buffer's number while it is the surface (`gfx::picture_as_surface`), else 0.
-    pub on_picture: std::sync::atomic::AtomicU32,
+    /// The picture buffer's number while it is the surface (`gfx::picture_as_surface`).
+    pub on_picture: Cell<Option<u32>>,
 }
 
 impl Drawing {
@@ -193,8 +190,7 @@ impl Drawing {
             bar: BarVars::new(),
             draw_surface: DrawSurface::new(),
             surfaces: Surfaces::new(),
-            thirds: PlainBuffer::new([0; TABLE_LEN]),
-            on_picture: std::sync::atomic::AtomicU32::new(0),
+            on_picture: Cell::new(None),
         }
     }
 }

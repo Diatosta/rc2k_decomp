@@ -455,8 +455,7 @@ fn make_screen_pixels(
     gfx.drawing.draw_surface.present_pitch.set(bytes * width);
     gfx.drawing.draw_surface.present_gap.set(0u32);
     // "There are surfaces": what the game's own code asks.
-    gfx.drawing.surfaces.front.set(1);
-    gfx.drawing.surfaces.back.set(1);
+    gfx.drawing.surfaces.present.set(true);
     pixels
 }
 
@@ -518,13 +517,13 @@ pub fn set_menu_mode_now(gfx: &Gfx, system: &System) -> bool {
 // ---- gfx::lock_surface, gfx::unlock_surface ----
 
 /// `gfx::lock_surface`: the surface locked for drawing (unless quitting or there is no
-/// screen); the locked flag is 1 after it.
-pub fn lock_surface(gfx: &Gfx, system: &System) -> u32 {
+/// screen); whether the surface is locked after it.
+pub fn lock_surface(gfx: &Gfx, system: &System) -> bool {
     // The 3D drawing noted so far, before the screen is shown, written or changed.
     crate::d3d::device::flush();
     let have = SCREEN.lock().is_ok_and(|screen| screen.is_some());
     if !system.session.flags.quitting.is_set() && have {
-        gfx.locked.surface.set(1);
+        gfx.locked.surface.set(true);
         // The surface the blitters draw on, and the clip rectangle.
         let s = &gfx.drawing.draw_surface;
         let (row_bytes, pitch): (u32, u32) = (
@@ -547,13 +546,7 @@ pub fn lock_surface(gfx: &Gfx, system: &System) -> u32 {
     gfx.locked.surface.get()
 }
 
-/// `gfx::unlock_surface`: the surface unlocked if it was locked; the locked flag before it
-/// (1: it was) is returned.
-pub fn unlock_surface(gfx: &Gfx) -> u32 {
-    let gfx_locked = &gfx.locked;
-    let locked: u32 = gfx_locked.surface.get();
-    if locked == 1 {
-        gfx_locked.surface.set(0);
-    }
-    locked
+/// `gfx::unlock_surface`: the surface unlocked if it was locked; whether it was is returned.
+pub fn unlock_surface(gfx: &Gfx) -> bool {
+    gfx.locked.surface.replace(false)
 }

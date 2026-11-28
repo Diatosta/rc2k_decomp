@@ -6,7 +6,6 @@
 
 use crate::errors::BadInput;
 use crate::gfx::owner::Gfx;
-use std::sync::atomic::Ordering::Relaxed;
 
 /// The surface's pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,12 +19,12 @@ pub enum Target {
 /// The surface now; `None` for none (no pixels).
 pub fn target(gfx: &Gfx) -> Option<Target> {
     match (
-        gfx.drawing.on_picture.load(Relaxed),
+        gfx.drawing.on_picture.get(),
         gfx.drawing.draw_surface.pixels.get(),
     ) {
-        (0, 0) => None,
-        (0, a) => Some(Target::Locked(a)),
-        (n, _) => Some(Target::Picture(n)),
+        (None, 0) => None,
+        (None, a) => Some(Target::Locked(a)),
+        (Some(n), _) => Some(Target::Picture(n)),
     }
 }
 
@@ -43,7 +42,7 @@ pub fn handle(gfx: &Gfx) -> Result<u32, BadInput> {
 
 /// The surface made an address one (the platform's lock, a texture's).
 pub fn on_address(gfx: &Gfx) {
-    gfx.drawing.on_picture.store(0, Relaxed);
+    gfx.drawing.on_picture.set(None);
 }
 
 /// `bytes` written at `offset` from the target's start; refused past its rows (pitch x height) or
@@ -115,14 +114,11 @@ mod target_tests {
         let buffers = &gfx.pictures.buffers;
         let _lock = crate::test_support::test_lock();
         let figures = crate::memory::figures();
-        let kept = (
-            drawing.on_picture.load(Relaxed),
-            drawing.draw_surface.pixels.get(),
-        );
+        let kept = (drawing.on_picture.get(), drawing.draw_surface.pixels.get());
         let memory = crate::memory::PlainList::empty();
         let list = &memory;
         let n = take(buffers, Buffer::Overlay, list, 0x100).unwrap();
-        drawing.on_picture.store(n, Relaxed);
+        drawing.on_picture.set(Some(n));
         drawing.draw_surface.pixels.set(0);
         assert_eq!(target(gfx), Some(Target::Picture(n)));
         assert!(handle(gfx).is_err(), "screen-only code refuses the picture");
@@ -131,7 +127,7 @@ mod target_tests {
         on_address(gfx);
         assert_eq!(target(gfx), None);
         give_back(buffers, Buffer::Overlay);
-        drawing.on_picture.store(kept.0, Relaxed);
+        drawing.on_picture.set(kept.0);
         drawing.draw_surface.pixels.set(kept.1);
         crate::memory::with_figures(|f| *f = figures);
     }

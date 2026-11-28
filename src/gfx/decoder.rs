@@ -16,11 +16,6 @@ pub struct Decoder {
     pub height: Cell<u32>,
     /// The bits of a decoded pixel, 8 or 32.
     pub pixel_bits: Cell<u32>,
-    /// The bytes of a decoded pixel.
-    pub pixel_bytes: Cell<u32>,
-    pub row_bytes: Cell<u32>,
-    /// A row's dwords.
-    pub row_dwords: Cell<u32>,
     /// From one row to the next.
     pub stride: Cell<u32>,
     /// Where the rows go.
@@ -30,8 +25,6 @@ pub struct Decoder {
     /// The pixel layout a sheet of components is coded in (a pixel format record by handle:
     /// `gfx::pixel_format::layout`).
     pub format: Cell<u32>,
-    pub backdrop: Cell<u32>,
-    pub transparent: Cell<u32>,
     /// 256 dwords.
     pub palette: [Cell<u32>; 256],
 }
@@ -45,15 +38,10 @@ impl Decoder {
             width: Cell::new(0),
             height: Cell::new(0),
             pixel_bits: Cell::new(0),
-            pixel_bytes: Cell::new(0),
-            row_bytes: Cell::new(0),
-            row_dwords: Cell::new(0),
             stride: Cell::new(0),
             pixels: Cell::new(0),
             row_gap: Cell::new(0),
             format: Cell::new(0),
-            backdrop: Cell::new(0),
-            transparent: Cell::new(0),
             palette: [const { Cell::new(0) }; 256],
         }
     }
@@ -76,15 +64,10 @@ impl Decoder {
             self.width.get(),
             self.height.get(),
             self.pixel_bits.get(),
-            self.pixel_bytes.get(),
-            self.row_bytes.get(),
-            self.row_dwords.get(),
             self.stride.get(),
             self.pixels.get(),
             self.row_gap.get(),
             self.format.get(),
-            self.backdrop.get(),
-            self.transparent.get(),
         ];
         out.extend(self.palette().iter().copied());
         out
@@ -99,15 +82,10 @@ impl Decoder {
         self.width.set(next());
         self.height.set(next());
         self.pixel_bits.set(next());
-        self.pixel_bytes.set(next());
-        self.row_bytes.set(next());
-        self.row_dwords.set(next());
         self.stride.set(next());
         self.pixels.set(next());
         self.row_gap.set(next());
         self.format.set(next());
-        self.backdrop.set(next());
-        self.transparent.set(next());
         for entry in &self.palette {
             entry.set(next());
         }

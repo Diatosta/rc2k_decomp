@@ -12,7 +12,7 @@ pub fn show_frame(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), 
     let (system, scene) = (o.system, o.scene);
     let frame = &race.frame;
     let locked = crate::scene::lock_frame::lock_frame(o.gfx, o.system);
-    if locked < 1 || lose_this_frame() {
+    if !locked || lose_this_frame() {
         return Ok(());
     }
     if race.shared.work().in_credits != 0 {

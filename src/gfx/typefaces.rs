@@ -11,94 +11,60 @@ use std::cell::Cell;
 /// The font objects' number.
 pub const COUNT: usize = 63;
 
-/// A font object (0x20 bytes, `rc2k_core::strings::text::Font`), its fields as cells.
-pub struct FontObject {
-    /// The character drawn with glyph 0.
-    pub first_char: Cell<u8>,
-    /// The last character with a glyph.
-    pub last_char: Cell<u8>,
-    /// How it draws (`rc2k_core::strings::text::MODE_*`).
-    pub mode: Cell<u8>,
-    /// `FLAG_*` bits.
-    pub flags: Cell<u8>,
-    /// Pixels added after every normal glyph.
-    pub spacing: Cell<u32>,
-    /// Pixels from one line to the next.
-    pub line_height: Cell<u32>,
-    /// Added to y once.
-    pub y_offset: Cell<u32>,
-    /// Pixels added after every extended glyph.
-    pub extended_spacing: Cell<u32>,
-    /// The palette (a counter in the measuring mode).
-    pub palette: Cell<u32>,
-    /// The glyph table.
-    pub glyph_table: Cell<u32>,
-    /// The box width lines are aligned in (the widest line's width, measuring).
-    pub box_width: Cell<u32>,
-}
+/// A font object (`rc2k_core::strings::text::Font`), changed in place.
+pub struct FontObject(Cell<Font>);
 
 impl FontObject {
-    const fn new(mode: u8, line_height: u32, palette: u32) -> Self {
-        Self {
-            first_char: Cell::new(32),
-            last_char: Cell::new(255),
-            mode: Cell::new(mode),
-            flags: Cell::new(4),
-            spacing: Cell::new(1),
-            line_height: Cell::new(line_height),
-            y_offset: Cell::new(0),
-            extended_spacing: Cell::new(6),
-            palette: Cell::new(palette),
-            glyph_table: Cell::new(0),
-            box_width: Cell::new(0),
-        }
+    const fn new(mode: u8, line_height: i32, palette: u32) -> Self {
+        Self::from_font(Font {
+            first_char: 32,
+            last_char: 255,
+            mode,
+            flags: rc2k_core::strings::text::FLAG_KERNING,
+            spacing: 1,
+            line_height,
+            y_offset: 0,
+            extended_spacing: 6,
+            palette,
+            glyph_table: 0,
+            box_width: 0,
+        })
     }
 
     /// The object made from a font record.
     pub const fn from_font(font: Font) -> Self {
-        Self {
-            first_char: Cell::new(font.first_char),
-            last_char: Cell::new(font.last_char),
-            mode: Cell::new(font.mode),
-            flags: Cell::new(font.flags),
-            spacing: Cell::new(font.spacing as u32),
-            line_height: Cell::new(font.line_height as u32),
-            y_offset: Cell::new(font.y_offset as u32),
-            extended_spacing: Cell::new(font.extended_spacing as u32),
-            palette: Cell::new(font.palette),
-            glyph_table: Cell::new(font.glyph_table),
-            box_width: Cell::new(font.box_width),
-        }
+        Self(Cell::new(font))
     }
 
     pub fn get(&self) -> Font {
-        Font {
-            first_char: self.first_char.get(),
-            last_char: self.last_char.get(),
-            mode: self.mode.get(),
-            flags: self.flags.get(),
-            spacing: self.spacing.get() as i32,
-            line_height: self.line_height.get() as i32,
-            y_offset: self.y_offset.get() as i32,
-            extended_spacing: self.extended_spacing.get() as i32,
-            palette: self.palette.get(),
-            glyph_table: self.glyph_table.get(),
-            box_width: self.box_width.get(),
-        }
+        self.0.get()
     }
 
     pub fn set(&self, font: Font) {
-        self.first_char.set(font.first_char);
-        self.last_char.set(font.last_char);
-        self.mode.set(font.mode);
-        self.flags.set(font.flags);
-        self.spacing.set(font.spacing as u32);
-        self.line_height.set(font.line_height as u32);
-        self.y_offset.set(font.y_offset as u32);
-        self.extended_spacing.set(font.extended_spacing as u32);
-        self.palette.set(font.palette);
-        self.glyph_table.set(font.glyph_table);
-        self.box_width.set(font.box_width);
+        self.0.set(font);
+    }
+
+    /// Pixels from one line to the next, as the drawing sums take it.
+    pub fn line_height(&self) -> u32 {
+        self.get().line_height as u32
+    }
+
+    /// The palette (a counter in the measuring mode).
+    pub fn palette(&self) -> u32 {
+        self.get().palette
+    }
+
+    pub fn set_palette(&self, palette: u32) {
+        self.update(|font| font.palette = palette);
+    }
+
+    pub fn set_glyph_table(&self, glyph_table: u32) {
+        self.update(|font| font.glyph_table = glyph_table);
+    }
+
+    /// The box width lines are aligned in.
+    pub fn set_box_width(&self, width: u32) {
+        self.update(|font| font.box_width = width);
     }
 
     /// The font changed by `change` (read, changed, written back).
@@ -269,19 +235,19 @@ impl FontRef {
 }
 
 /// A font a table of the game's keeps (a menu item's): the object by number.
-pub struct FontCell(Cell<u32>);
+pub struct FontCell(Cell<FontId>);
 
 impl FontCell {
     pub const fn new(font: FontId) -> Self {
-        Self(Cell::new(font.0 as u32))
+        Self(Cell::new(font))
     }
 
     pub fn get(&self) -> FontId {
-        FontId(self.0.get() as usize)
+        self.0.get()
     }
 
     pub fn set(&self, font: FontId) {
-        self.0.set(font.0 as u32);
+        self.0.set(font);
     }
 }
 

@@ -56,9 +56,9 @@ impl SheetPixels for RowTable<'_> {
 }
 
 /// On the palette at `palette` (an RVA): see `rc2k_core::gfx::glyphs::transparent_of`.
-pub fn transparent_of(flags: u32, backdrop: u32, palette: &[Cell<u32>; 256]) -> u32 {
+pub fn transparent_of(direct_colour: bool, backdrop: u32, palette: &[Cell<u32>; 256]) -> u32 {
     rc2k_core::gfx::glyphs::transparent_of(
-        flags,
+        direct_colour,
         backdrop,
         &std::array::from_fn(|i| palette[i].get()),
     )

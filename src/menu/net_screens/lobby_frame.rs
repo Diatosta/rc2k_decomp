@@ -159,7 +159,7 @@ pub(super) fn lobby_frame(o: crate::owners::Owners<'static>) -> Result<(), Refus
                 )
             }?;
             strings.settings_mut().show_hours = kept_hours;
-            y = y.wrapping_add(NAME_FONT.object(&o.gfx.fonts.typefaces).line_height.get());
+            y = y.wrapping_add(NAME_FONT.object(&o.gfx.fonts.typefaces).line_height());
         }
     }
     y = CHAT_Y;
@@ -174,8 +174,7 @@ pub(super) fn lobby_frame(o: crate::owners::Owners<'static>) -> Result<(), Refus
     y = y.wrapping_add(
         CHAT_FONT
             .object(&o.gfx.fonts.typefaces)
-            .line_height
-            .get()
+            .line_height()
             .wrapping_mul(chat::SHOWN_LINES as u32),
     );
     crate::menu::net_screens::chat_input_line::chat_input_line(

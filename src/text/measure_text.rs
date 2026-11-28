@@ -52,7 +52,7 @@ pub fn only_measures(
     font: crate::gfx::typefaces::FontId,
     typefaces: &'static crate::gfx::typefaces::FontObjects,
 ) -> Result<FontRef, crate::errors::BadInput> {
-    if font.object(typefaces).mode.get() != rc2k_core::strings::text::MODE_MEASURE {
+    if font.object(typefaces).get().mode != rc2k_core::strings::text::MODE_MEASURE {
         return Err(crate::errors::BadInput("a measuring font that draws"));
     }
     Ok(font.into())

@@ -179,7 +179,7 @@ pub(super) fn roll_credits(
         },
         width,
         frame.credits().top as i32,
-        |f| font_of(f).object(typefaces).line_height.get() as i32,
+        |f| font_of(f).object(typefaces).line_height() as i32,
     );
     trap.finish()?;
     for line in lines {

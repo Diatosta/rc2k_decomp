@@ -40,7 +40,7 @@ pub(super) fn list_frame(
         let mut text = crate::net::tables::name_text(&name(item)?)?;
         text.push(0);
         let at = y;
-        y = y.wrapping_add(font.object(&gfx.fonts.typefaces).line_height.get());
+        y = y.wrapping_add(font.object(&gfx.fonts.typefaces).line_height());
         crate::text::draw_text::draw_text_at(
             font,
             &text,

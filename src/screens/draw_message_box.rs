@@ -40,8 +40,7 @@ pub(super) fn draw_message_box(
         sh,
         crate::gfx::typefaces::fonts::BOX_TEXT
             .object(&gfx.fonts.typefaces)
-            .line_height
-            .get(),
+            .line_height(),
     );
     let rect = b.rect.map(|side| side as i32);
     let palettes = Palette::Held(gfx.fonts.font_block.palettes.get());

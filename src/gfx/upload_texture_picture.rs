@@ -9,8 +9,8 @@
 //!   `size`), every pixel through `components_to_pixel` with the texture's format into it as
 //!   words or dwords by the kind's bytes a pixel (another number: fatal error 0x80A18775), rows
 //!   `pitch` apart from `pixels`, and unlocked.
-//! - A lock or unlock that fails is a fatal error (0x80218772, 0x80218773) when `reports.on` is
-//!   1; otherwise it is refused.
+//! - A lock or unlock that fails is a fatal error (0x80218772, 0x80218773) when the reports are
+//!   on; otherwise it is refused.
 //!
 //! The two DirectDraw calls go through `Surfaces`, which the platform answers with
 //! textures of its own. Refuses a texture of 0x140 or more, a record without its format, more than
@@ -54,7 +54,7 @@ impl Surfaces for GameSurfaces<'_> {
 }
 
 fn direct_draw_failed(code: u32, gfx: &crate::gfx::owner::Gfx) -> Refused {
-    if gfx.reports.on.get() == 1 {
+    if gfx.reports.are_on() {
         fatal(code)
     } else {
         BadInput("DirectDraw failed and the original's stack goes astray").into()

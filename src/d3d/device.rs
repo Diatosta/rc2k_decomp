@@ -924,10 +924,9 @@ pub fn allocate_textures_now(
     d3d: &crate::d3d::owner::D3d,
 ) -> Result<(u32, u32), FatalError> {
     flush();
-    let reports: u32 = gfx.reports.on.get();
-    gfx.reports.on.set(0);
-    let done = allocate_textures(video, system, sizes, kind, mips, gfx, d3d);
-    gfx.reports.on.set(reports);
+    let done = gfx
+        .reports
+        .silenced(|| allocate_textures(video, system, sizes, kind, mips, gfx, d3d));
     done?;
     Ok((
         gfx.card.texture_tables.first_video.get(),

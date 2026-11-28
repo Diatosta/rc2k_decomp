@@ -1,22 +1,19 @@
-//! The DirectDraw front and back surface handles. The platform layer sets both to 1 ("there are
-//! surfaces"); the clear functions test the front one.
+//! Whether the screen has its surfaces yet: the platform layer says so when it makes the screen;
+//! the clear functions test it.
 
 use std::cell::Cell;
 
-/// The surface handles.
+/// The screen's surfaces.
 pub struct Surfaces {
-    /// The front surface, 0 with none.
-    pub front: Cell<u32>,
-    /// The back surface.
-    pub back: Cell<u32>,
+    /// The screen has its surfaces.
+    pub present: Cell<bool>,
 }
 
 impl Surfaces {
-    /// The handles.
+    /// No surfaces yet.
     pub const fn new() -> Self {
         Surfaces {
-            front: Cell::new(0),
-            back: Cell::new(0),
+            present: Cell::new(false),
         }
     }
 }
