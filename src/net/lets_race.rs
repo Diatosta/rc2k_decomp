@@ -3,15 +3,16 @@
 
 use crate::errors::Refused;
 use crate::owners::Owners;
+use rc2k_core::race::outcome::RaceOutcome;
 
 /// This machine's car's time (`stage_time`) and whether it did not finish
-/// (`stop_state` is -1: `u32::MAX`).
+/// (`stop_state` is no result).
 pub fn lets_race(o: Owners<'static>) -> Result<(u32, bool), Refused> {
     let race = o.race;
     race.shared.view_mut().after_credits = 0;
     // The eight stored cars' `stop_state` (out).
     for car in &mut race.car_blocks_mut().cars[..8] {
-        car.stop_state = 0;
+        car.stop_state = RaceOutcome::RACING;
     }
     crate::net::set_hud_options::set_hud_options(race, o.net, o.gfx)?;
     // The race is recorded as a single race is: every car's inputs, the cars' state each frame.

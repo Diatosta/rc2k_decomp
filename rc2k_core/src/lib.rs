@@ -32,6 +32,7 @@ pub mod sound;
 pub mod strings;
 pub mod system;
 pub mod threading;
+pub mod words;
 
 /// An input the core does not take (a read past a table, a division that traps) or whose
 /// handling is not worked out; the reason in words.

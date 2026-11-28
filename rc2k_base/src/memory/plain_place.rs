@@ -1,5 +1,8 @@
 //! A place in a plain record that a table of fields hands out: one word of a record, whatever
-//! its type (`u32`, `i32`, `f32`), read and written as its bits.
+//! its type (`u32`, `i32`, `f32`, a flag or a state), read and written as its bits.
+
+use rc2k_core::race::outcome::RaceOutcome;
+use rc2k_core::words::{optional_from_word, optional_to_word};
 
 /// One word of a plain record, to write.
 pub enum WordMut<'a> {
@@ -8,6 +11,10 @@ pub enum WordMut<'a> {
     Float(&'a mut f32),
     /// A flag held as a word: 1 or 0 as bits, any other word set as true.
     Flag(&'a mut bool),
+    /// A number that may be none, held as all ones for none.
+    Optional(&'a mut Option<u32>),
+    /// A car's outcome of the race, held as its word.
+    Outcome(&'a mut RaceOutcome),
 }
 
 impl WordMut<'_> {
@@ -18,6 +25,8 @@ impl WordMut<'_> {
             Self::Int(v) => **v as u32,
             Self::Float(v) => v.to_bits(),
             Self::Flag(v) => u32::from(**v),
+            Self::Optional(v) => optional_to_word(**v),
+            Self::Outcome(v) => v.word(),
         }
     }
 
@@ -28,6 +37,8 @@ impl WordMut<'_> {
             Self::Int(v) => **v = bits as i32,
             Self::Float(v) => **v = f32::from_bits(bits),
             Self::Flag(v) => **v = bits != 0,
+            Self::Optional(v) => **v = optional_from_word(bits),
+            Self::Outcome(v) => **v = RaceOutcome::from_word(bits),
         }
     }
 }
@@ -53,5 +64,17 @@ impl<'a> From<&'a mut f32> for WordMut<'a> {
 impl<'a> From<&'a mut bool> for WordMut<'a> {
     fn from(v: &'a mut bool) -> Self {
         Self::Flag(v)
+    }
+}
+
+impl<'a> From<&'a mut Option<u32>> for WordMut<'a> {
+    fn from(v: &'a mut Option<u32>) -> Self {
+        Self::Optional(v)
+    }
+}
+
+impl<'a> From<&'a mut RaceOutcome> for WordMut<'a> {
+    fn from(v: &'a mut RaceOutcome) -> Self {
+        Self::Outcome(v)
     }
 }

@@ -9,9 +9,11 @@
 use crate::memory::cells::ZeroCells;
 use crate::memory::plain_record::WordValue;
 use crate::memory::plain_run::PlainRun;
+use rc2k_core::menu::stage_screens::SimulationSwitch;
 use rc2k_core::physics::gearbox::{GearChange, GearboxKind};
 use rc2k_core::physics::parts::PartsLeft;
 use rc2k_core::race::cars::DriverKind;
+use rc2k_core::race::outcome::RaceOutcome;
 
 /// Lines `$t` up with the record traits, from the pair of functions that turn it into its word
 /// and back; `$zero` is the state of an all-zero word.
@@ -75,6 +77,20 @@ word_state!(
     PartsLeft::from_word
 );
 
+word_state!(
+    RaceOutcome,
+    RaceOutcome::RACING,
+    RaceOutcome::word,
+    RaceOutcome::from_word
+);
+
+word_state!(
+    SimulationSwitch,
+    SimulationSwitch::Locked,
+    SimulationSwitch::word,
+    SimulationSwitch::from_word
+);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -110,6 +126,17 @@ mod tests {
         }
         assert_eq!(<PartsLeft as WordValue>::from_word(0), ZeroCells::ZERO);
         assert_eq!(<GearboxKind as WordValue>::from_word(0), ZeroCells::ZERO);
+        for word in [0, 2, 7, u32::MAX - 1, u32::MAX] {
+            assert_eq!(RaceOutcome::from_word(word).to_word(), word);
+        }
+        assert_eq!(<RaceOutcome as WordValue>::from_word(0), ZeroCells::ZERO);
+        for word in [0, 1, 2, u32::MAX] {
+            assert_eq!(SimulationSwitch::from_word(word).to_word(), word);
+        }
+        assert_eq!(
+            <SimulationSwitch as WordValue>::from_word(0),
+            ZeroCells::ZERO
+        );
         let mut run = DriverKind::Empty;
         run.set_bits(0, 2);
         assert_eq!(

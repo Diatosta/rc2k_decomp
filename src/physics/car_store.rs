@@ -8,6 +8,7 @@
 use rc2k_core::physics::gearbox::{GearChange, GearboxKind};
 use rc2k_core::physics::parts::PartsLeft;
 use rc2k_core::race::cars::DriverKind;
+use rc2k_core::race::outcome::RaceOutcome;
 
 /// The record: the work car, the cars' blocks and a view's copy of its car (`ViewCar`).
 #[derive(Clone, rc2k_derive::PlainRecord, rc2k_derive::ZeroCells)]
@@ -33,8 +34,8 @@ pub struct Car {
     pub car_kind: u32,
     /// Set-up's gear ratios 0 .. 4.
     pub gear_ratio_setting: u32,
-    /// Tyres 0 .. 5 (-1 unset).
-    pub tyre_kind: u32,
+    /// The tyres' row of the tables (0 .. 5), none while unset (the word -1).
+    pub tyre_kind: Option<u32>,
     /// Set-up 0 .. 256.
     pub ride_height: u32,
     /// Set-up 0 .. 256.
@@ -81,8 +82,10 @@ pub struct Car {
     pub finish_flag: u32,
     /// Splits whose figure is kept.
     pub splits_recorded: u32,
-    /// -1 stood still too long, 2 stopped after the finish.
-    pub stop_state: u32,
+    /// How the car stands in the race: racing, no result (stood still too long), left, or its
+    /// finish (the word 2 once it stopped after the finish).
+    #[plain(word)]
+    pub stop_state: RaceOutcome,
     /// The 4 x 4 orientation matrix (the crash matrix); the translation row is its last.
     pub crash_matrix: [f32; 16],
     /// World position x, y, z (x 65536).

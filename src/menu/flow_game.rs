@@ -16,7 +16,7 @@ use rc2k_core::menu::flow::{self, Picture, PictureRead, Var};
 use rc2k_core::menu::leaving::Switch;
 use rc2k_core::menu::modes::{ClassMode, EventMode};
 use rc2k_core::menu::player::Participation;
-use rc2k_core::menu::race_outcome::RaceOutcome;
+use rc2k_core::race::outcome::RaceOutcome;
 
 pub struct Game<'a> {
     /// The menus' owner.

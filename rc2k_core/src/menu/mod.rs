@@ -29,7 +29,6 @@ pub mod notice;
 pub mod passes;
 pub mod player;
 pub mod points;
-pub mod race_outcome;
 pub mod record_kinds;
 pub mod results;
 pub mod results_pages;

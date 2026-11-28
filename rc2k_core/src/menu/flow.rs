@@ -7,8 +7,8 @@
 use super::event::{EventKind, EventType};
 use super::leaving::Switch;
 use super::player::Participation;
-use super::race_outcome::RaceOutcome;
 use crate::Invalid;
+use crate::race::outcome::RaceOutcome;
 
 /// A flag read from a flow variable: set when the word is 1, as the menus test their flags (the
 /// flows write only 0 and 1 to the variables that hold one).

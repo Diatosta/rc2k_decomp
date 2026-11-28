@@ -76,7 +76,7 @@ const CAR_ROWS: [(&str, CarField); 7] = [
     ("nextcheckpoint", |c| c.splits_recorded),
     ("timetaken", |c| c.stage_time),
     ("outoftime", |c| c.go_stand_timer),
-    ("gameoverflag", |c| c.stop_state),
+    ("gameoverflag", |c| c.stop_state.word()),
 ];
 
 fn figure(word: u32) -> String {

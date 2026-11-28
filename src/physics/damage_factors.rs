@@ -19,6 +19,7 @@ use crate::physics::flow::{
 use crate::physics::store::DamageModel;
 use core::cmp::Ordering;
 use rc2k_core::physics::gearbox::GearChange;
+use rc2k_core::words::optional_to_word;
 
 /// The damage model's figures for this step.
 pub fn steps(car: &mut Car, damage: &mut DamageModel) {
@@ -75,7 +76,7 @@ pub fn steps(car: &mut Car, damage: &mut DamageModel) {
     };
     damage.gear_changed = GearChange::word(car.gear_changed) as i32;
     damage.gear = car.gear;
-    damage.tyre_kind = car.tyre_kind;
+    damage.tyre_kind = optional_to_word(car.tyre_kind);
     let surface = car.wheel_surface_a[4];
     damage.surface = surface;
     damage.on_surface_5 = 0.0;

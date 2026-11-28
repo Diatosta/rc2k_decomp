@@ -6,7 +6,7 @@ use crate::race::owner_frame::Frame;
 use crate::race::owner_shared::RaceShared;
 use crate::race::panel_store::{Marks, Panel};
 use crate::race::tables_store::Listed;
-use rc2k_core::race::frame::panel_value;
+use rc2k_core::words::optional_from_word;
 use smallvec::SmallVec;
 
 /// The panel's seven-byte label " CAR nn" for the neighbouring car: `car_number`'s two digits (tens
@@ -79,8 +79,8 @@ pub fn panel_players(race: &Race) -> Result<(), BadInput> {
             let number = shared.view().view_number(n)?;
             Ok(shown_place(race, number, kept))
         };
-        frame.panel.borrow_mut().view_a.place = panel_value(field(0)?);
-        frame.panel.borrow_mut().view_b.place = panel_value(field(1)?);
+        frame.panel.borrow_mut().view_a.place = optional_from_word(field(0)?);
+        frame.panel.borrow_mut().view_b.place = optional_from_word(field(1)?);
     }
     Ok(())
 }
@@ -272,8 +272,8 @@ pub(super) fn panel_half(race: &Race, car: usize, first: bool) -> Result<(), Bad
     put(5, car.split_gaps[2]);
     if first {
         let mut panel = race.frame.panel.borrow_mut();
-        panel.view_a.front = panel_value(car.split_gaps[3]);
-        panel.view_a.back = panel_value(car.split_gaps[4]);
+        panel.view_a.front = optional_from_word(car.split_gaps[3]);
+        panel.view_a.back = optional_from_word(car.split_gaps[4]);
         panel.split_6 = car.split_gaps[6];
     }
     Ok(())
@@ -288,7 +288,7 @@ fn put_shown(panel: &mut Panel, first: bool, k: usize, value: u32) {
                 0 => $v.whole = value,
                 1 => $v.speed = value,
                 2 => $v.gear = value,
-                3 => $v.place = panel_value(value),
+                3 => $v.place = optional_from_word(value),
                 4 => $v.time = value,
                 5 => $v.split2 = value,
                 6 => $v.negated = value,
@@ -461,7 +461,7 @@ pub fn panel_values_plain(race: &Race) -> Result<(), BadInput> {
                 let place = shown_place(race, car, race.frame.cars.car(car)?.two_car_place);
                 let mut panel = race.frame.panel.borrow_mut();
                 panel.parts[n] = panel.view_a;
-                panel.parts[n].place = panel_value(place);
+                panel.parts[n].place = optional_from_word(place);
                 panel.part_cars[n] = car as u32;
             }
         }
@@ -531,8 +531,8 @@ pub fn wake_part_sounds(race: &Race, sound: &crate::sound::owner::Sound) -> Resu
             if current > 7 {
                 return Err(BadInput("g_currentCar past the eight").into());
             }
-            let view: u32 = race.frame.frame_work.borrow().listed_car_sounds[current as usize];
-            if view != u32::MAX {
+            let view = race.frame.frame_work.borrow().listed_car_sounds[current as usize];
+            if view.is_some() {
                 wake = true;
             }
         }
@@ -584,7 +584,7 @@ pub fn panel_neighbours(race: &Race) -> Result<(), Refused> {
     };
     let behind = block_of(on(Listed::ComputerEaseSpeed, place.wrapping_add(1))?)?;
     let ahead = block_of(on(Listed::ComputerEaseSpeed, place)?)?;
-    frame.panel.borrow_mut().view_a.place = panel_value(place);
+    frame.panel.borrow_mut().view_a.place = optional_from_word(place);
     frame.panel.borrow_mut().view_a.time = a.time_left.wrapping_mul(10);
     use rc2k_core::race::frame::neighbour_number;
     let number = behind.car_kind;

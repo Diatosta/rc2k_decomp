@@ -4,8 +4,8 @@
 use super::event::EventKind;
 use super::leaving::Switch;
 use super::player::Participation;
-use super::race_outcome::RaceOutcome;
 use crate::Invalid;
+use crate::race::outcome::RaceOutcome;
 
 /// The variables.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

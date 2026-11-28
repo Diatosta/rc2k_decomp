@@ -5,9 +5,10 @@ use crate::errors::Refused;
 use crate::physics::car_store::Car;
 use crate::race::owner::Race;
 use rc2k_core::input::scan_codes;
+use rc2k_core::race::outcome::RaceOutcome;
 use std::sync::atomic::Ordering::Relaxed;
 
-/// Carry when every player is out (`stop_state` not 0): the chosen car's with `session` 1, else
+/// Carry when every player is out (`stop_state` no longer racing): the chosen car's with `session` 1, else
 /// each of the `players` players'. Refused, before anything: a chosen car past 7 or more than 8
 /// players.
 pub fn players_all_out(
@@ -18,8 +19,10 @@ pub fn players_all_out(
     use rc2k_core::race::cars::{Players, players_all_out};
     {
         let trap = crate::race::trap::Trap::new();
-        let out =
-            |n: u32| trap.keep_read(shared.race_car(n as usize).map(|car| car.stop_state)) != 0;
+        let out = |n: u32| {
+            trap.keep_read(shared.race_car(n as usize).map(|car| car.stop_state))
+                != RaceOutcome::RACING
+        };
         let players = if let Some(net_race) = net_race.get() {
             Players::Chosen(net_race.player)
         } else {

@@ -60,8 +60,8 @@ pub struct FrameWork {
     /// `effects::stage_record`'s number, [7] `effects::draw_plane`'s switch and `effects::pong`'s
     /// shown flag.
     pub lead_kept: [u32; 8],
-    /// Each car's listed sound, -1 for none.
-    pub listed_car_sounds: [u32; 8],
+    /// Each car's listed sound, none when it is not listed.
+    pub listed_car_sounds: [Option<u32>; 8],
     /// Set while a view is being drawn.
     pub drawing: bool,
     /// 1 while the replay's still frame is shown (set and cleared by `race::show_replay_still`);
@@ -96,7 +96,7 @@ impl FrameWork {
             view_textures_forgotten: 0,
             kind_textures_done: 0,
             lead_kept: [0; 8],
-            listed_car_sounds: [0; 8],
+            listed_car_sounds: [Some(0); 8],
             drawing: false,
             replay_still_on: false,
             map_pictures: [None; rc2k_core::race::map::PICTURES],
@@ -118,7 +118,7 @@ pub enum FrameWorkRef<'a> {
 
 impl FrameWorkRef<'_> {
     /// Each car's listed sound.
-    pub fn listed_car_sounds(self) -> [u32; 8] {
+    pub fn listed_car_sounds(self) -> [Option<u32>; 8] {
         match self {
             Self::Store(store) => store.borrow().listed_car_sounds,
             Self::Copy(record) => record.listed_car_sounds,

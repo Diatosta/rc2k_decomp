@@ -38,8 +38,8 @@ pub fn view_stage_details(screens: &Screens, entry: &Entry) -> Result<(), Refuse
 
 /// `menu::new_simulation_if_unlocked`.
 pub fn new_simulation_if_unlocked(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
-    use rc2k_core::menu::stage_screens::{REFUSED_SLEEP, REFUSED_SOUND, simulation_unlocked};
-    if simulation_unlocked(o.race.shared.state.data().settings.a8_game) {
+    use rc2k_core::menu::stage_screens::{REFUSED_SLEEP, REFUSED_SOUND};
+    if o.race.shared.state.data().settings.a8_game.is_unlocked() {
         // (An item of the typed tables: it runs with no carried values, as the menus'
         // items do.)
         crate::menu::new_simulation_loop::run(o)?;

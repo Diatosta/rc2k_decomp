@@ -5,6 +5,7 @@ use crate::owners::Owners;
 use crate::race::state_store::{Word, state_word};
 use rc2k_core::menu::finish::{self, Racer, Step, Var};
 use rc2k_core::menu::modes::EventMode;
+use rc2k_core::menu::stage_screens::SimulationSwitch;
 
 /// The game for `rc2k_core::menu::finish`: the variables, the finders and the steps. `racer` is
 /// the record the racer fields are read through: a player's.
@@ -64,7 +65,10 @@ fn word(v: Var) -> Option<Word> {
     Some(match v {
         Var::On => state_word!(results.finished),
         Var::Kept => state_word!(settings.kept),
-        Var::Leader => state_word!(settings.a8_game),
+        Var::Leader => Word {
+            get: |data| data.settings.a8_game.word(),
+            set: |data, value| data.settings.a8_game = SimulationSwitch::from_word(value),
+        },
         Var::SetUpCar => state_word!(results.finish_player),
         Var::SetUpDriver => state_word!(results.finish_kind),
         Var::SetUpDriver2 => state_word!(settings.car_kind_current),

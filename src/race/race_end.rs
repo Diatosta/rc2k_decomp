@@ -6,6 +6,7 @@ use crate::errors::Refused;
 use crate::race::owner::Race;
 use crate::race::replay_work_store::ReplayWork;
 use rc2k_core::audio::commands::Command;
+use rc2k_core::race::outcome::RaceOutcome;
 use std::sync::atomic::Ordering::Relaxed;
 
 /// The race's variable a header setting lives in (its first place).
@@ -21,7 +22,7 @@ pub(super) fn setting_get(race: &Race, s: rc2k_core::race::replay::Setting) -> u
         Players => shared.view().players,
         Cars => shared.view().race_cars,
         Kind(n) => race.car_blocks().cars[n as usize].car_kind,
-        GameOver(n) => race.car_blocks().cars[n as usize].stop_state,
+        GameOver(n) => race.car_blocks().cars[n as usize].stop_state.word(),
     }
 }
 
@@ -38,7 +39,9 @@ pub(super) fn setting_set(race: &Race, s: rc2k_core::race::replay::Setting, valu
         Players => shared.view_mut().players = value,
         Cars => shared.view_mut().race_cars = value,
         Kind(n) => race.car_blocks_mut().cars[n as usize].car_kind = value,
-        GameOver(n) => race.car_blocks_mut().cars[n as usize].stop_state = value,
+        GameOver(n) => {
+            race.car_blocks_mut().cars[n as usize].stop_state = RaceOutcome::from_word(value);
+        }
     }
 }
 

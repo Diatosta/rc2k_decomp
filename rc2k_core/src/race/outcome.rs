@@ -1,13 +1,14 @@
-//! What a race left for a car: no result, the race left, or a result. The race keeps it as one
-//! word (all ones for none, all ones but the lowest bit for left); the menus' rules meet it only
-//! through this type.
+//! How a car stands in a race, and what the race left for it: no result, the race left, or a
+//! result. The race keeps it as one word (all ones for none, all ones but the lowest bit for
+//! left); the rules meet it only through this type. A car's own state while the race runs is the
+//! same word: 0 while it still races, 2 once it crossed the line.
 
 /// The word a race leaves when the car has no result.
 const NO_RESULT_WORD: u32 = u32::MAX;
 /// The word a race leaves when the player left it.
 const LEFT_WORD: u32 = u32::MAX - 1;
 
-/// A car's outcome of a race.
+/// A car's outcome of a race (while it runs: its standing).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RaceOutcome {
     /// The car has no result (no time).
@@ -18,7 +19,19 @@ pub enum RaceOutcome {
     Finished(u32),
 }
 
+impl Default for RaceOutcome {
+    /// The outcome of the zero word: still racing.
+    fn default() -> Self {
+        Self::RACING
+    }
+}
+
 impl RaceOutcome {
+    /// A car still in the race: the word 0.
+    pub const RACING: Self = Self::Finished(0);
+    /// A car that crossed the finishing line: the word 2.
+    pub const CROSSED_THE_LINE: Self = Self::Finished(2);
+
     /// The outcome a race's word stands for.
     pub const fn from_word(word: u32) -> Self {
         match word {
@@ -61,6 +74,14 @@ mod tests {
         assert_eq!(RaceOutcome::from_word(u32::MAX), RaceOutcome::NoResult);
         assert_eq!(RaceOutcome::from_word(u32::MAX - 1), RaceOutcome::Left);
         assert_eq!(RaceOutcome::from_word(5), RaceOutcome::Finished(5));
+    }
+
+    #[test]
+    fn a_car_in_the_race_is_racing_until_it_crosses_the_line() {
+        assert_eq!(RaceOutcome::from_word(0), RaceOutcome::RACING);
+        assert_eq!(RaceOutcome::from_word(2), RaceOutcome::CROSSED_THE_LINE);
+        assert_eq!(RaceOutcome::RACING.word(), 0);
+        assert_eq!(RaceOutcome::CROSSED_THE_LINE.word(), 2);
     }
 
     #[test]

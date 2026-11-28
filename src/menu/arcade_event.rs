@@ -11,7 +11,7 @@ use rc2k_core::menu::arcade_event::{self as arcade, Step, Var};
 use rc2k_core::menu::event::EventKind;
 use rc2k_core::menu::leaving::Switch;
 use rc2k_core::menu::player::Participation;
-use rc2k_core::menu::race_outcome::RaceOutcome;
+use rc2k_core::race::outcome::RaceOutcome;
 
 /// The game for `rc2k_core::menu::arcade_event`: the variables at their addresses, the
 /// steps and the car list the car choice was shown.

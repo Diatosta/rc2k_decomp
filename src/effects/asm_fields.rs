@@ -7,6 +7,7 @@
 use crate::memory::PlainList;
 use crate::memory::plain_buffer::PlainBuffer;
 use crate::memory::session::{Cell32, PlainFloat};
+use rc2k_core::words::{optional_from_word, optional_to_word};
 use std::cell::Cell;
 
 /// A value held as bytes: a cell, an array of them, or a record listed with `plain_fields!`.
@@ -174,11 +175,10 @@ impl PlainLeaf for Option<u32> {
         4
     }
     fn dump(&self, out: &mut Vec<u8>) {
-        out.extend_from_slice(&self.unwrap_or(u32::MAX).to_le_bytes());
+        out.extend_from_slice(&optional_to_word(*self).to_le_bytes());
     }
     fn load(&mut self, from: &mut &[u8]) {
-        let word = u32::from_le_bytes(take::<4>(from));
-        *self = (word != u32::MAX).then_some(word);
+        *self = optional_from_word(u32::from_le_bytes(take::<4>(from)));
     }
 }
 

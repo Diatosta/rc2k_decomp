@@ -93,6 +93,18 @@ impl Raw for rc2k_core::physics::parts::PartsLeft {
     }
 }
 
+impl Raw for Option<u32> {
+    fn raw(&self) -> u32 {
+        rc2k_core::words::optional_to_word(*self)
+    }
+}
+
+impl Raw for rc2k_core::race::outcome::RaceOutcome {
+    fn raw(&self) -> u32 {
+        self.word()
+    }
+}
+
 impl Raw for i32 {
     fn raw(&self) -> u32 {
         *self as u32

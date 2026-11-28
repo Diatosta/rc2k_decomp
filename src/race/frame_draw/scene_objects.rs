@@ -13,6 +13,7 @@ use crate::scene::polygon_work_store::FilterSwitches;
 use crate::scene::polygon_work_store::Sides;
 use rc2k_core::scene::lamps::LightKind;
 use rc2k_core::scene::polygon_mode::PolygonMode;
+use rc2k_core::words::optional_from_word;
 use std::cell::Cell;
 
 /// `race::start_kept_reflections`: the 0x400 kept reflection normals cleared to -999 and
@@ -49,7 +50,7 @@ fn draw_slot_object(
     if ctx.reads.view.players() != 1 && mode != 0 && mode != 2 {
         let n = object.wrapping_sub(0x50);
         if ctx.reads.frame_work.listed_car_sounds()[((n / 0x14) & 7) as usize]
-            != ctx.view.drawn_view(race)
+            != optional_from_word(ctx.view.drawn_view(race))
         {
             return Ok(());
         }

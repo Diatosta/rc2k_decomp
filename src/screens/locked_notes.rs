@@ -24,14 +24,14 @@ fn show(
 }
 
 /// Unless cheat 0x11 is on, with item 3 chosen (`LoopFlags.item`) and `RaceState.settings.a8_game`
-/// not 1, the message box.
+/// not set, the message box.
 pub fn note_locked_item_3(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
     show(
         o,
         rc2k_core::screens::locked::item_3(
             o.data.cheats.read().cheats,
             o.menus.screens.loop_flags.read().item,
-            o.race.shared.state.data().settings.a8_game,
+            o.race.shared.state.data().settings.a8_game.is_unlocked(),
         ),
     )
 }

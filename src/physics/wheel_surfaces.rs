@@ -22,7 +22,7 @@
 //!
 //! The x87 runs are plain Rust over `X` (`math/x87_float.rs`); the integer steps are Rust.
 //!
-//! Refuses no faces, a table index (`tyre_kind`) past 5 (before anything) and a surface past 15
+//! Refuses no faces, a tyre kind unset or past 5 (before anything) and a surface past 15
 //! (what was written by then is put back).
 
 use crate::errors::{BadInput, Refused};
@@ -51,21 +51,22 @@ fn info_byte(
     )?))
 }
 
-/// Everything the function reads that the checks need, refused as said.
-fn check(course: &Course, car: &Car) -> Result<(), Refused> {
+/// Everything the function reads that the checks need, refused as said; the car's row of the
+/// surface tables.
+fn check(course: &Course, car: &Car) -> Result<usize, Refused> {
     if !crate::race::course_places::held(&course.stage.course) {
         return Err(BadInput("no course faces").into());
     }
-    if car.tyre_kind > 5 {
-        return Err(BadInput("a surface table index past 5").into());
+    match car.tyre_kind {
+        Some(kind @ 0..=5) => Ok(kind as usize),
+        _ => Err(BadInput("a surface table index past 5").into()),
     }
-    Ok(())
 }
 
 /// The steps (a refusal may come after some are written: `wheel_surfaces` puts them
 /// back).
 fn steps(c: &WheelInputs<'_>, car: &mut Car) -> Result<(), Refused> {
-    check(c.course, car)?;
+    let tyre_row = check(c.course, car)?;
     for point in 0..5u32 {
         let cc = point as usize;
         let f = car.probe_point_face[cc];
@@ -166,14 +167,13 @@ fn steps(c: &WheelInputs<'_>, car: &mut Car) -> Result<(), Refused> {
                 c.tables.borrow().surface_table_index(s1)?,
                 c.tables.borrow().surface_table_index(s2)?,
             );
-            let k = car.tyre_kind;
             scale_surface_tables(
                 c.shared,
                 car,
                 c.numbers,
                 &SURFACE_TABLES[ps..],
                 &SURFACE_TABLES[pd..],
-                k as usize,
+                tyre_row,
             );
             blend_point_grips(c.shared, car, &esi, &edi, cc);
             // Only the centre point's (4) drag, minimum speed and mud blends are read (`settle_ground_figures`).

@@ -13,6 +13,7 @@ use crate::errors::{BadInput, Refused};
 use crate::race::owner::Race;
 use crate::race::owner_shared::RaceShared;
 use rc2k_core::net::net_race::NetRace;
+use rc2k_core::race::outcome::RaceOutcome;
 
 /// Whether the pause binding is down for a view's car (the key word's bit 0x40).
 fn pause_down(shared: &RaceShared, view_block: u32) -> Result<bool, BadInput> {
@@ -80,7 +81,11 @@ pub(crate) fn net_player_car(
     }))
 }
 
-fn put_answer(race: &Race, net: &crate::net::owner::Net, answer: u32) -> Result<(), BadInput> {
+fn put_answer(
+    race: &Race,
+    net: &crate::net::owner::Net,
+    answer: RaceOutcome,
+) -> Result<(), BadInput> {
     let shared = &race.shared;
     if let Some(net_race) = net.race_slot.get() {
         net_player_car(net_race, shared)?.stop_state = answer;
@@ -98,7 +103,7 @@ fn put_answer(race: &Race, net: &crate::net::owner::Net, answer: u32) -> Result<
     }
     for car in 0..seats {
         if race.car_blocks().cars[car].finish_flag != 0 {
-            race.car_blocks_mut().cars[car].stop_state = 2;
+            race.car_blocks_mut().cars[car].stop_state = RaceOutcome::CROSSED_THE_LINE;
         }
     }
     Ok(())
@@ -230,7 +235,7 @@ pub fn race_loop(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
                         race.shared.run().scene_clock
                     ));
                 }
-                put_answer(race, o.net, answer)?;
+                put_answer(race, o.net, RaceOutcome::from_word(answer))?;
                 return Ok(());
             }
             if system.window_loop().paused.get() != 0 {
@@ -242,7 +247,7 @@ pub fn race_loop(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
             if crate::net::left::session_ended() {
                 race.shared
                     .race_car_mut(race.shared.view().local_car as usize)?
-                    .stop_state = u32::MAX;
+                    .stop_state = RaceOutcome::NoResult;
                 return Ok(());
             }
             let begun = crate::debug::timing::start();

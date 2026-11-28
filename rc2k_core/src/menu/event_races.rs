@@ -3,7 +3,7 @@
 //! ended when no car has a result. Its steps, on `EventRaces`.
 
 use super::event::{EventKind, NO_TIME};
-use super::race_outcome::{RaceOutcome, any_has_result};
+use crate::race::outcome::{RaceOutcome, any_has_result};
 
 /// The drivers the lot picks from (the first 0xB2).
 pub const PICKED: u32 = 0xB2;

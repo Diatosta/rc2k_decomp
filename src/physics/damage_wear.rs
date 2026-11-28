@@ -14,6 +14,7 @@ use crate::physics::car_store::Car;
 use crate::physics::damage_gauges::raise;
 use crate::physics::damage_model::{figure, held_low, lerp_table};
 use crate::physics::store::DamageModel;
+use rc2k_core::words::optional_from_word;
 
 /// The wear of this step: the gauges raised or lowered by their rates times the shares,
 /// the lerps of the speed shares, and the hit figures.
@@ -105,7 +106,7 @@ pub fn steps(car: &mut Car, damage: &mut DamageModel) -> Result<(), BadInput> {
     // code read the second at the first column's pair instead of the surface's (fixed: "Tyre
     // wear on snow, ice, water, dust and grass taken from the wrong surface" in
     // wiki/Fixed-bugs.md); its weight, `surface_blend`, is 0 on every shipped stage.
-    let tyre_kind = damage.tyre_kind;
+    let tyre_kind = optional_from_word(damage.tyre_kind);
     let pair = damage.wear_columns[(damage.surface & 0xF) as usize];
     let first = damage.wear_figure_entry(tyre_kind, pair[0])?;
     let second = damage.wear_figure_entry(tyre_kind, pair[1])?;

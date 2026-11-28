@@ -14,6 +14,8 @@ use crate::physics::car_store::Car;
 use crate::race::owner::Race;
 use crate::race::state_store::RaceCar;
 use rc2k_core::hud::pieces::bits_from_settings;
+use rc2k_core::race::outcome::RaceOutcome;
+use rc2k_core::words::optional_to_word;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 #[cfg(test)]
 mod old_machine;
@@ -292,6 +294,15 @@ impl AsWord for bool {
     }
 }
 
+impl AsWord for RaceOutcome {
+    fn to_word(self) -> u32 {
+        self.word()
+    }
+    fn from_word(word: u32) -> Self {
+        RaceOutcome::from_word(word)
+    }
+}
+
 /// The effects of the copies besides moving cells: the log and the three routines the
 /// end of a copy runs. The live one is `GameEffects`; the test captures them.
 trait Effects {
@@ -375,7 +386,7 @@ fn log_cars(race: &Race, fx: &mut impl Effects) {
         logged_int(fx, &label("shauncarnum1"), c.car_kind);
         fx.text(&label("carpartsleft"), false);
         fx.hex8(c.parts_present);
-        logged_int(fx, &label("shauntyretype1"), c.tyre_kind);
+        logged_int(fx, &label("shauntyretype1"), optional_to_word(c.tyre_kind));
         for ((gauge, _), name) in GAUGES.iter().zip(GAUGE_NAMES) {
             fx.text(&label(name), false);
             fx.float(*gauge(c));

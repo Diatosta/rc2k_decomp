@@ -15,6 +15,7 @@ use crate::menu::remove_secret_cars::{
     List, first as first_list, read_list, second as second_list, write_list,
 };
 use rc2k_core::menu::car_lists;
+use rc2k_core::menu::stage_screens::SimulationSwitch;
 
 /// By bit (what each does: `rc2k_core::menu::car_lists::CHEATS`): the log line's text and
 /// the cheat's car (an index into `CarTable.descriptions`), if any.
@@ -73,7 +74,7 @@ pub fn apply_cheats(
             write_list(second_list(&data.cars.lists), &second.cars);
         }
         if a.stores {
-            race.shared.state.data_mut().settings.a8_game = 1u32;
+            race.shared.state.data_mut().settings.a8_game = SimulationSwitch::Unlocked;
         }
         for bit in a.logged {
             log(CHEATS[bit].0.to_bytes());

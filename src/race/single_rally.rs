@@ -17,6 +17,7 @@ use crate::race::owner::Race;
 use crate::race::state_store::{PlayerControls, RaceCar, RaceData, RaceResult};
 use rc2k_core::menu::event::EventKind;
 use rc2k_core::menu::player::{Participation, Player};
+use rc2k_core::race::outcome::RaceOutcome;
 
 /// A player's record.
 type Record<'a> = crate::game_data::players_store::PlayerCell<'a>;
@@ -212,12 +213,11 @@ fn give_side(p: &mut Player, data: &RaceData, side: &Side) {
     give_outcome(p, data.result(side.k));
 }
 
-/// A car's outcome into its record: a result of -1 or -2 sets the time to `event::NO_TIME` and the entry
+/// A car's outcome into its record: no result or a race left sets the time to `event::NO_TIME` and the entry
 /// out; any other copies the time, the result word, the seconds rounded times 10
 /// (`figure`) and the 0x40 bytes of data (`best_line`).
 fn give_outcome(p: &mut Player, result: &RaceResult) {
-    let r = result.result;
-    if r == -2i32 as u32 || r == -1i32 as u32 {
+    if matches!(result.result, RaceOutcome::Left | RaceOutcome::NoResult) {
         p.time = rc2k_core::menu::event::NO_TIME;
         p.set_participation(Participation::Out);
     } else {
@@ -277,8 +277,8 @@ pub fn player_settings_in(
     // As `single_rally`'s start: the last race's outcome, else the car starts out of it.
     {
         let mut data = race.shared.state.data_mut();
-        data.results.results[0].result = 0;
-        data.results.results[1].result = 0;
+        data.results.results[0].result = RaceOutcome::RACING;
+        data.results.results[1].result = RaceOutcome::RACING;
     }
     let first = player(&data.slots, 1)?.get();
     first_side.controls.take_settings(&first);
@@ -321,7 +321,7 @@ fn single_rally(
         arcade.write().scene_let_go = start;
         data.settings.run_kind = kind;
         for result in &mut data.results.results {
-            result.result = 0;
+            result.result = RaceOutcome::RACING;
         }
         data.settings.kept = 0;
         data.settings.race_mode = 1;
@@ -382,7 +382,7 @@ fn single_rally(
             data.settings.kept = menus.screens.flow.read().kept;
             data.settings.race_mode = split_players;
             if first.participation() != Participation::TakesPart {
-                data.results.results[1].result = u32::MAX;
+                data.results.results[1].result = RaceOutcome::NoResult;
             }
             take_player(&first, &mut data, &first_side, true);
             take_block(&first, &mut data, &first_side);
@@ -396,7 +396,7 @@ fn single_rally(
             {
                 let mut data = state.data_mut();
                 if p.participation() != Participation::TakesPart {
-                    data.result_mut(k).result = u32::MAX;
+                    data.result_mut(k).result = RaceOutcome::NoResult;
                 }
                 take_player(&p, &mut data, &extra, true);
                 take_block(&p, &mut data, &extra);
@@ -410,7 +410,7 @@ fn single_rally(
         != Participation::TakesPart
     {
         // The current player's record is not in use: no race.
-        state.data_mut().results.results[0].result = u32::MAX;
+        state.data_mut().results.results[0].result = RaceOutcome::NoResult;
         return finish(menus, race, step);
     }
 
@@ -419,7 +419,7 @@ fn single_rally(
     {
         let mut data = state.data_mut();
         if rec.participation() != Participation::TakesPart {
-            data.results.results[0].result = u32::MAX;
+            data.results.results[0].result = RaceOutcome::NoResult;
         }
         take_player(&rec, &mut data, &current_side, true);
         take_block(&rec, &mut data, &current_side);
@@ -1051,8 +1051,9 @@ mod vector_tests {
                         set_rally_times(o, car, v, e);
                     }
                     let mut data = o.race.shared.state.data_mut();
-                    data.results.results[0].result = c.result.unwrap_or(kept);
-                    data.results.results[1].result = c.result_2.unwrap_or(kept_2);
+                    data.results.results[0].result = c.result.map_or(kept, RaceOutcome::from_word);
+                    data.results.results[1].result =
+                        c.result_2.map_or(kept_2, RaceOutcome::from_word);
                     data.results.results[0].secs = f32::from_bits(c.secs);
                     data.results.results[1].secs = f32::from_bits(c.secs_2);
                 }

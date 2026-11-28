@@ -7,8 +7,8 @@ use super::flow::{Call, CarList, Game, RaceKind, Var};
 use super::leaving::Switch;
 use super::modes::EventMode;
 use super::player::Participation;
-use super::race_outcome::{RaceOutcome, any_has_result};
 use crate::Invalid;
+use crate::race::outcome::{RaceOutcome, any_has_result};
 
 /// Players 2 and 3's times in the time trial (3 601 000 and 3 602 000: a little past `NO_TIME`).
 pub(crate) const TIME_2: u32 = 0x36F268;

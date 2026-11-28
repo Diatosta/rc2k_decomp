@@ -12,6 +12,7 @@ use crate::memory::plain_buffer::PlainBuffer;
 use crate::memory::session::PlayerSlot;
 use crate::owners::Owners;
 use crate::records::stages_store::{RECORD_LEN, RecordTable};
+use rc2k_core::menu::stage_screens::SimulationSwitch;
 use rc2k_core::options::Options;
 use std::cell::Cell;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
@@ -432,8 +433,10 @@ fn pieces_of(o: Owners<'static>) -> [Field<'static>; 69] {
             set: Box::new(|kept| menus.screens.flow.write().kept = kept),
         },
         Field::Value {                                          // the race settings' first word
-            get: Box::new(|| race.shared.state.data().settings.a8_game),
-            set: Box::new(|a8_game| race.shared.state.data_mut().settings.a8_game = a8_game),
+            get: Box::new(|| race.shared.state.data().settings.a8_game.word()),
+            set: Box::new(|word| {
+                race.shared.state.data_mut().settings.a8_game = SimulationSwitch::from_word(word);
+            }),
         },
         Field::Bytes {                                          // the arcade levels won, a byte each
             len: 6,

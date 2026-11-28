@@ -315,7 +315,7 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
         .listed_car_sounds
         .get(car_number)
         .ok_or(BadInput("a car number past the eight"))?;
-    if listed != u32::MAX {
+    if listed.is_some() {
         ph::camera_frame::camera_frame(&inputs.camera(), &mut race.shared.car_mut())?;
     }
     ph::hold_spin_on_ground::hold_spin_on_ground(

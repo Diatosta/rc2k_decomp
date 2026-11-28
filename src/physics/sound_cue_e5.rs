@@ -1,4 +1,4 @@
-//! When the current car's entry in `listed_car_sounds` is not -1, its sound object (in the race's
+//! When the current car's entry in `listed_car_sounds` is not none, its sound object (in the race's
 //! sound objects) gets the cue 0xE5, a cue count of 0 and its update flag set (a reading: a sound
 //! to play).
 //!
@@ -15,7 +15,7 @@ use rc2k_core::physics::listed_cars::{CUE_E5, cue_e5_object};
 // Core: `rc2k_core::physics::listed_cars::{cue_e5_object, CUE_E5}`.
 fn sound_cue_e5_at(
     current: u32,
-    listed: [u32; 8],
+    listed: [Option<u32>; 8],
     sound: &crate::sound::owner::Sound,
 ) -> Result<(), Refused> {
     // `cue_e5_object` refuses a car past 7 before it asks for its entry.

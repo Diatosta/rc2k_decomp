@@ -1111,6 +1111,11 @@ zero_cells!(
     std::cell::Cell<u16> = std::cell::Cell::new(0),
     std::cell::Cell<u8> = std::cell::Cell::new(0),
 );
+/// A number that may be none, as the game keeps it (all ones for none): the zero word is the
+/// number 0.
+impl ZeroCells for Option<u32> {
+    const ZERO: Self = Some(0);
+}
 impl<const N: usize> ZeroCells for crate::memory::session::Bytes<N> {
     const ZERO: Self = crate::memory::session::Bytes::new([0; N]);
 }

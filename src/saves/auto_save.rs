@@ -15,6 +15,7 @@ use crate::files::write_file::Written;
 use crate::owners::Owners;
 use crate::saves::owner::SLOT_NAME_LEN;
 use crate::strings::append_string_by_id::push_string;
+use rc2k_core::race::outcome::RaceOutcome;
 use rc2k_core::saves::auto_slots::{self, FIRST_LISTED, Kind};
 use rc2k_core::saves::kept;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -275,9 +276,6 @@ pub fn save_progress(o: Owners<'static>) -> Result<(), Refused> {
     refresh_savegames(o)
 }
 
-/// What a car's result word says of a car that finished.
-const FINISHED: u32 = 2;
-
 /// The last race's replay saved as the next auto replay, when the switch is on, the race
 /// recorded a replay and its car finished; called when a race is over. A replay that cannot be
 /// written is logged and the game goes on.
@@ -288,7 +286,9 @@ pub fn save_replay(o: Owners<'static>) -> Result<(), Refused> {
     let race = o.race;
     let recorded = !race.shared.state.data().settings.no_replay_set()
         && race.shared.replay_file().replay_closed == 1;
-    if !recorded || race.shared.state.data().results.results[0].result != FINISHED {
+    if !recorded
+        || race.shared.state.data().results.results[0].result != RaceOutcome::CROSSED_THE_LINE
+    {
         return Ok(());
     }
     let file = auto_slots::next_file(&stamps(&heads(Kind::Replay)?));

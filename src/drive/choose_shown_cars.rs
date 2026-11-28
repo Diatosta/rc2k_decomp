@@ -1,7 +1,7 @@
 //! Which car blocks the two views show, `views` (the views' number, from `players`, by
 //! `view_switch` when the replay plays, also setting `split`), this machine's car in a network
 //! game (`local_car`, set by `net::set_up_race` from the network player's number; then the
-//! second view 0), and the eight car sound slots all -1 but the shown ones' 0 (the first, and
+//! second view 0), and the eight car sound slots all none but the shown ones' 0 (the first, and
 //! the second when there are two views). The layout `view_switch` (1 .. 3) is the replay frame
 //! head's byte +5 (`drive::replay_cameras`), used while a replay plays: 1 one view of car 1, 2
 //! two views side by side, 3 two views split the other way (`split`, 1 = side by side,
@@ -19,7 +19,7 @@ use rc2k_core::drive::shown_cars::{ShownCars, ShownSetup};
 fn choose_at(
     race: &Race,
     network: bool,
-    listed: &mut [u32; 8],
+    listed: &mut [Option<u32>; 8],
     players: &[usize],
     heard_cars: u32,
 ) -> Result<(), Refused> {

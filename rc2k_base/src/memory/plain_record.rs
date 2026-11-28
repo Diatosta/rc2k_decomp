@@ -10,6 +10,7 @@
 //! `#[plain(bytes)]`.
 
 use crate::memory::cells::CellVisitor;
+use rc2k_core::words::{optional_from_word, optional_to_word};
 
 /// A plain record: copied with `Clone`, merged and walked field by field.
 #[cfg_attr(
@@ -193,11 +194,11 @@ impl PlainRecord for Option<u32> {
     fn fill(&mut self, bytes: &[u8], at: &mut usize) {
         let mut word = 0u32;
         word.fill(bytes, at);
-        *self = (word != u32::MAX).then_some(word);
+        *self = optional_from_word(word);
     }
 
     fn visit(&self, visitor: &mut dyn CellVisitor) {
-        visitor.leaf(&self.unwrap_or(u32::MAX).to_le_bytes());
+        visitor.leaf(&optional_to_word(*self).to_le_bytes());
     }
 }
 

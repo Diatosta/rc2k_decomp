@@ -22,7 +22,7 @@ use crate::menu::standings::*;
 use crate::owners::Owners;
 use crate::race::state_store::{Word, state_word};
 use rc2k_core::menu::event_races::{self as races, PICKED, Step, Var};
-use rc2k_core::menu::race_outcome::RaceOutcome;
+use rc2k_core::race::outcome::RaceOutcome;
 
 /// The game for `rc2k_core::menu::event_races`: the variables at their addresses, the
 /// steps, the race and the front end.

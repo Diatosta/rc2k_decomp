@@ -1,5 +1,5 @@
 //! The car's sound objects placed: four functions under the sound drive that, when the current car
-//! is listed (`listed_car_sounds` entry not -1), take a band (`physics::sound_bands`), set
+//! is listed (`listed_car_sounds` entry listed), take a band (`physics::sound_bands`), set
 //! two words of the car's sound object and its place: the car's place (with an offset for one) less
 //! the listener's, turned by the heard turn (`race::heard_turn::turn`), each part times
 //! `one_over_65536`.
@@ -26,7 +26,7 @@ pub fn listed(frame_work: &FrameWorkStore, car: u32) -> Result<bool, Refused> {
     if car > 7 {
         return Err(BadInput("a car number past 7").into());
     }
-    Ok(frame_work.borrow().listed_car_sounds[car as usize] != u32::MAX)
+    Ok(frame_work.borrow().listed_car_sounds[car as usize].is_some())
 }
 
 /// The current car's sound object.

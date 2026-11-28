@@ -11,6 +11,8 @@ use crate::race::owner_shared::RaceShared;
 use crate::race::tables_store::Listed;
 use rc2k_core::physics::gearbox::GearboxKind;
 use rc2k_core::race::cars::DriverKind;
+use rc2k_core::race::outcome::RaceOutcome;
+use rc2k_core::words::optional_from_word;
 
 /// The eight car blocks (fixed; `car_blocks` lists them), 0xFE0 apart. Player n's (0, 1) kind, tyre
 /// and gearbox choice word: `car_kinds[n]`, `car_tyres[n]`, `car_gearings[n]`.
@@ -105,7 +107,7 @@ fn reset_car_blocks(race: &Race) -> Result<(), BadInput> {
 }
 
 /// Unless `run_kind` is 2 or 4, with `players` 2 (two players): the first player whose block's
-/// `stop_state` is not 0 (the first, else the second) is out: `driver_kind` 0, `view_covered` 1.
+/// `stop_state` is not racing (the first, else the second) is out: `driver_kind` 0, `view_covered` 1.
 pub fn drop_absent_player(race: &Race) {
     let shared = &race.shared;
     // Logic in `rc2k_core::race::cars::absent_player`.
@@ -115,7 +117,7 @@ pub fn drop_absent_player(race: &Race) {
             rc2k_core::race::cars::absent_player(
                 shared.vars().run_kind,
                 || shared.view().players,
-                |n| blocks.cars[n as usize].stop_state != 0,
+                |n| blocks.cars[n as usize].stop_state != RaceOutcome::RACING,
             )
         };
         if let Some(n) = out {
@@ -141,7 +143,7 @@ fn set_player_car_kinds(race: &Race) {
         let car = &mut blocks.cars[n];
         let [car_kind, tyre_kind, gearing] = player_kinds(shared, n);
         car.car_kind = car_kind;
-        car.tyre_kind = tyre_kind;
+        car.tyre_kind = optional_from_word(tyre_kind);
         car.gearbox_kind = GearboxKind::from_word(gearing);
     }
 }
@@ -226,7 +228,7 @@ pub(super) fn read_stage_car_numbers(race: &Race) -> Result<(), Refused> {
 }
 
 /// Sets up car block `b`: `brake_balance`, `steering_sensitivity`, `ride_height` and
-/// `suspension_stiffness` 0x80, `tyre_kind` -1, `gear_ratio_setting` 2; logs "autosetup", "t" and
+/// `suspension_stiffness` 0x80, `tyre_kind` none, `gear_ratio_setting` 2; logs "autosetup", "t" and
 /// `stage_number`; for stages 0x15 .. 0x4F takes the set-up (stage - 0x15) / 10 x 6 +
 /// (stage - 0x15) % 10 of `auto_setups`: `ride_height` its h, `suspension_stiffness` its s,
 /// `gear_ratio_setting` its gear-ratio figure less one, `tyre_kind` its tyre figure, each logged with its range, then a
@@ -241,7 +243,7 @@ pub(super) fn auto_set_up_car(race: &Race, car: &mut Car) -> Result<(), Refused>
         car.steering_sensitivity = 0x80;
         car.ride_height = 0x80;
         car.suspension_stiffness = 0x80;
-        car.tyre_kind = u32::MAX;
+        car.tyre_kind = None;
         car.gear_ratio_setting = 2;
         text(word(0), false);
         text(word(1), false);
@@ -258,21 +260,24 @@ pub(super) fn auto_set_up_car(race: &Race, car: &mut Car) -> Result<(), Refused>
                 .and_then(|first| course.league().auto_setups.get(first + k).copied())
                 .ok_or(BadInput("the auto set-ups"))
         };
-        for (value, field, words) in [
-            (set_up(0)?, &mut car.ride_height, [3, 4]),
-            (set_up(1)?, &mut car.suspension_stiffness, [5, 6]),
-            (
-                set_up(3)?.wrapping_sub(1),
-                &mut car.gear_ratio_setting,
-                [7, 8],
-            ),
-            (set_up(2)?, &mut car.tyre_kind, [9, 10]),
-        ] {
-            *field = value;
+        let ride_height = set_up(0)?;
+        let suspension_stiffness = set_up(1)?;
+        let gear_ratio_setting = set_up(3)?.wrapping_sub(1);
+        let tyre_kind = set_up(2)?;
+        // Each figure put in the block, then logged between its two words.
+        let put = |value: u32, words: [usize; 2]| {
             text(word(words[0]), false);
             number(value, false);
             text(word(words[1]), false);
-        }
+        };
+        car.ride_height = ride_height;
+        put(ride_height, [3, 4]);
+        car.suspension_stiffness = suspension_stiffness;
+        put(suspension_stiffness, [5, 6]);
+        car.gear_ratio_setting = gear_ratio_setting;
+        put(gear_ratio_setting, [7, 8]);
+        car.tyre_kind = optional_from_word(tyre_kind);
+        put(tyre_kind, [9, 10]);
         newline();
     }
     Ok(())

@@ -40,8 +40,8 @@ pub struct ShownCars {
     pub split: u32,
     /// The two cars' blocks.
     pub blocks: [u32; 2],
-    /// Each car's view (-1: not shown).
-    pub listed: [u32; 8],
+    /// Each car's view (none: not shown).
+    pub listed: [Option<u32>; 8],
     /// The first car of the group of players a layout splits the screen between, 0 for none:
     /// the further views (the third, the fourth) show the cars after it.
     pub split_first: u32,
@@ -131,20 +131,20 @@ impl ShownCars {
         self.blocks = self
             .cars
             .map(|c| first_block.wrapping_add(c.wrapping_mul(BLOCK)));
-        self.listed = [u32::MAX; 8];
+        self.listed = [None; 8];
         // Each shown car's view (the cars are below eight: a layout names 0 or 1).
-        self.listed[self.cars[0] as usize] = 0;
+        self.listed[self.cars[0] as usize] = Some(0);
         if self.views != 1 && !network {
-            self.listed[self.cars[1] as usize] = 1;
+            self.listed[self.cars[1] as usize] = Some(1);
         }
         if (!laid_out || split_replay) && !network {
             for view in 2..self.views {
-                self.listed[car(self.split_first + view) as usize] = view;
+                self.listed[car(self.split_first + view) as usize] = Some(view);
             }
         }
         // Every car of a replay of more than two is heard: each is its own sound object's.
         for car in 0..s.heard_cars.min(8) {
-            self.listed[car as usize] = car;
+            self.listed[car as usize] = Some(car);
         }
         Ok(if network { s.local_car } else { self.blocks[1] })
     }
@@ -164,7 +164,7 @@ mod tests {
         assert_eq!(c.choose(&two, 0x1000), Ok(0x1000 + BLOCK));
         assert_eq!(
             (c.cars, c.views, c.listed[..3].to_vec()),
-            ([0, 1], 2, vec![0, 1, u32::MAX])
+            ([0, 1], 2, vec![Some(0), Some(1), None])
         );
         // Three and four players: a view each, the further ones showing their own player's car.
         let four = ShownSetup {
@@ -173,7 +173,10 @@ mod tests {
         };
         c.choose(&four, 0).unwrap();
         assert_eq!((c.cars, c.views), ([0, 1], 4));
-        assert_eq!(c.listed[..5].to_vec(), vec![0, 1, 2, 3, u32::MAX]);
+        assert_eq!(
+            c.listed[..5].to_vec(),
+            vec![Some(0), Some(1), Some(2), Some(3), None]
+        );
         let laid = ShownSetup {
             players: 2,
             replay_mode: 2,
@@ -191,10 +194,10 @@ mod tests {
         c.choose(&third, 0).unwrap();
         assert_eq!(
             (c.cars[0], c.views, c.listed[2], c.listed[0]),
-            (2, 1, 0, u32::MAX)
+            (2, 1, Some(0), None)
         );
         c.choose(&ShownSetup { layout: 5, ..third }, 0).unwrap();
-        assert_eq!((c.cars[0], c.views, c.listed[3]), (3, 1, 0));
+        assert_eq!((c.cars[0], c.views, c.listed[3]), (3, 1, Some(0)));
         let network = ShownSetup {
             players: 1,
             network: true,
@@ -202,7 +205,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(c.choose(&network, 0), Ok(5));
-        assert_eq!((c.cars, c.listed[5], c.listed[0]), ([5, 0], 0, u32::MAX));
+        assert_eq!((c.cars, c.listed[5], c.listed[0]), ([5, 0], Some(0), None));
         // A replay of a network race, played while the link is up: its layout wins.
         let replayed = ShownSetup {
             replay_mode: 2,
@@ -212,7 +215,7 @@ mod tests {
         assert_eq!(c.choose(&replayed, 0), Ok(0));
         assert_eq!(
             (c.cars, c.views, c.listed[1], c.listed[5]),
-            ([1, 0], 1, 0, u32::MAX)
+            ([1, 0], 1, Some(0), None)
         );
         // A replay of the own format names players: the players are cars 1, 3 and 4, the rest are
         // the computer's.
@@ -247,7 +250,10 @@ mod tests {
         };
         c.choose(&split, 0).unwrap();
         assert_eq!((c.cars, c.views, c.split), ([0, 1], 4, 0));
-        assert_eq!(c.listed[..7].to_vec(), vec![0, 1, 2, 3, 4, 5, u32::MAX]);
+        assert_eq!(
+            c.listed[..7].to_vec(),
+            vec![Some(0), Some(1), Some(2), Some(3), Some(4), Some(5), None]
+        );
         // Eight players: the second group shows the last four, a view each; the first the first four.
         let eight = ShownSetup {
             players: 1,
@@ -259,7 +265,10 @@ mod tests {
         };
         c.choose(&eight, 0).unwrap();
         assert_eq!((c.cars, c.views, c.split_first), ([4, 5], 4, 4));
-        assert_eq!(c.listed[3..].to_vec(), vec![u32::MAX, 0, 1, 2, 3]);
+        assert_eq!(
+            c.listed[3..].to_vec(),
+            vec![None, Some(0), Some(1), Some(2), Some(3)]
+        );
         // The layout is the viewer's only in its mode: in a race's (recording, or none before
         // any) the views are the players', whatever the layout.
         use crate::drive::replay_frames::{RECORDING, VIEWER_MODE};
@@ -287,7 +296,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!((c.cars, c.views, c.split_first), ([0, 1], 4, 0));
-        assert_eq!(c.listed[..5].to_vec(), vec![0, 1, 2, 3, u32::MAX]);
+        assert_eq!(
+            c.listed[..5].to_vec(),
+            vec![Some(0), Some(1), Some(2), Some(3), None]
+        );
         // Six players: layout 11 is the fifth and the sixth as a pair, side by side (split 1), 12
         // the same one above the other (split 2): two views, no group.
         for (layout, split) in [(11, 1), (12, 2)] {

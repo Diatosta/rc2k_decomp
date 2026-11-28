@@ -5,7 +5,8 @@
 
 use crate::memory::session::{Bytes, GameThread};
 use rc2k_core::menu::player::Player;
-use rc2k_core::menu::race_outcome::RaceOutcome;
+use rc2k_core::menu::stage_screens::SimulationSwitch;
+use rc2k_core::race::outcome::RaceOutcome;
 use std::cell::{Ref, RefCell, RefMut};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
@@ -166,8 +167,9 @@ pub struct RaceResult {
     pub word: u32,
     /// The seconds, a float.
     pub secs: f32,
-    /// The result: -1 none, -2 left.
-    pub result: u32,
+    /// The result: none, left, or the race's word for the car's finish.
+    #[plain(word)]
+    pub result: RaceOutcome,
     /// The 0x40 bytes of data (the best line's text), as sixteen little-endian words: the car's
     /// times at the splits too.
     pub data: [u32; 16],
@@ -220,8 +222,9 @@ impl RaceResult {
 /// the options and the first two players' settings.
 #[derive(Clone, rc2k_derive::PlainRecord)]
 pub struct RaceSettings {
-    /// 1 in the A8 game, the new simulation unlocked (`menu::apply_cheats`).
-    pub a8_game: u32,
+    /// Whether the A8 game's new simulation is unlocked (`menu::apply_cheats`).
+    #[plain(word)]
+    pub a8_game: SimulationSwitch,
     /// A copy of the standings summary (`ChampView.summary`): 1 while the summary
     /// (`BestTables::summary`) is taken, or 0.
     pub rivals: u32,
@@ -500,12 +503,12 @@ impl RaceData {
 
     /// What the race left for player `k`'s car.
     pub fn outcome(&self, k: usize) -> RaceOutcome {
-        RaceOutcome::from_word(self.result(k).result)
+        self.result(k).result
     }
 
     /// Player `k`'s car given an outcome.
     pub fn set_outcome(&mut self, k: usize, outcome: RaceOutcome) {
-        self.result_mut(k).result = outcome.word();
+        self.result_mut(k).result = outcome;
     }
 
     /// Player `k`'s car's result, to write.
@@ -641,7 +644,7 @@ const fn starting_result() -> RaceResult {
         time: 0,
         word: 0,
         secs: 0.0,
-        result: 0,
+        result: RaceOutcome::RACING,
         data: [0xffff_ffff; 16],
         impact_marks: [0; 8],
     }
@@ -659,7 +662,7 @@ impl RaceState {
             ],
             data: GameThread::new(RefCell::new(RaceData {
                 settings: RaceSettings {
-                    a8_game: 0,
+                    a8_game: SimulationSwitch::Locked,
                     rivals: 0,
                     stage: 0,
                     run_kind: 0,

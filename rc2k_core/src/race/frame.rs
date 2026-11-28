@@ -67,11 +67,6 @@ pub fn neighbour_number(at_end: bool, number: u32) -> Option<u32> {
     (!at_end).then_some(number)
 }
 
-/// A panel value a car keeps as a word, as an optional value (-1: none).
-pub fn panel_value(word: u32) -> Option<u32> {
-    (word != u32::MAX).then_some(word)
-}
-
 /// The marks one view shows on the panel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ViewMarks {
@@ -234,7 +229,6 @@ mod tests {
         assert_eq!(panel_players(0, || 2), PanelPlayers::Two);
         assert_eq!(neighbour_number(true, 5), None);
         assert_eq!(neighbour_number(false, 5), Some(5));
-        assert_eq!((panel_value(u32::MAX), panel_value(7)), (None, Some(7)));
         let m = view_marks(10, 6, |k| k * 10);
         assert_eq!((m.base, m.shown, m.marks), (410, 4, [1, 11, 21, 31]));
         assert_eq!(view_marks(0, 0, |_| unreachable!()).shown, 0);

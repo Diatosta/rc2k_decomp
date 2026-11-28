@@ -5,6 +5,7 @@
 
 use crate::Invalid;
 use crate::net::players::State;
+use crate::race::outcome::RaceOutcome;
 
 pub const STATE: usize = 0;
 pub const CAR: usize = 1;
@@ -168,9 +169,9 @@ pub fn first_not_host(count: u32, state_of: impl Fn(u32) -> State) -> Option<u32
     }
 }
 
-/// Whether a car block's finished flag says its race was not finished (-1).
-pub fn not_finished(flag: u32) -> bool {
-    flag == u32::MAX
+/// Whether a car's outcome says its race was not finished (no result).
+pub fn not_finished(outcome: RaceOutcome) -> bool {
+    outcome == RaceOutcome::NoResult
 }
 
 #[cfg(test)]
@@ -221,8 +222,9 @@ mod tests {
         assert_eq!(first_not_host(2, |n| states[n as usize]), None);
         assert_eq!(first_not_host(0, |n| states[n as usize]), None);
         assert_eq!(first_not_host(0, |_| State::default()), Some(0));
-        assert!(not_finished(u32::MAX));
-        assert!(!not_finished(3));
+        assert!(not_finished(RaceOutcome::NoResult));
+        assert!(!not_finished(RaceOutcome::Finished(3)));
+        assert!(!not_finished(RaceOutcome::Left));
     }
 
     #[test]

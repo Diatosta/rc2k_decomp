@@ -50,7 +50,7 @@ use super::event::{EventKind, EventType};
 use super::flow::{Call, CarList, Game, Picture, PictureRead, Var};
 use super::leaving::Switch;
 use super::player::Participation;
-use super::race_outcome::RaceOutcome;
+use crate::race::outcome::RaceOutcome;
 
 /// A choice given by name (as the game shows it, in its language) or by number (1-based).
 #[derive(Clone, Debug, PartialEq, Eq)]

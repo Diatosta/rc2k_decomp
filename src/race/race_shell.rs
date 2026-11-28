@@ -4,6 +4,7 @@ use crate::race::owner::Race;
 use crate::race::owner_physics::Physics;
 use crate::race::owner_shared::RaceShared;
 use crate::race::trap::Trap;
+use rc2k_core::race::outcome::RaceOutcome;
 
 pub const KIND_ORDER_LEN: u32 = rc2k_core::race::cars::KIND_ORDER_LEN;
 
@@ -19,7 +20,7 @@ pub fn release_controls(input: &crate::input::owner::Input) {
 pub fn clear_player_absences(race: &Race) {
     // Each car block's `stop_state`: the player absent.
     for car in &mut race.car_blocks_mut().cars[..8] {
-        car.stop_state = 0;
+        car.stop_state = RaceOutcome::RACING;
     }
 }
 

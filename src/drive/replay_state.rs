@@ -11,7 +11,9 @@ use rc2k_core::physics::gearbox::GearChange;
 use rc2k_core::physics::gearbox::GearboxKind;
 use rc2k_core::physics::parts::PartsLeft;
 use rc2k_core::race::cars::DriverKind;
+use rc2k_core::race::outcome::RaceOutcome;
 use rc2k_core::race::replay_v2::{CarState, HEAD_CARS, STATE_AT, TAIL_CARS};
+use rc2k_core::words::{optional_from_word, optional_to_word};
 
 const CAR_BYTES: usize = 4 * CAR_DWORDS;
 /// A loose part's bytes in the file.
@@ -84,36 +86,32 @@ impl LeView for Option<GearChange> {
     }
 }
 
-/// Who drives a car, as the file's word: 0, 1 or 2.
-impl LeView for DriverKind {
-    const BYTES: usize = 4;
-    fn load(&self, out: &mut [u8]) {
-        out.copy_from_slice(&self.word().to_le_bytes());
-    }
-    fn store(&mut self, bytes: &[u8]) {
-        *self = DriverKind::from_word(u32::from_le_bytes(bytes.try_into().expect("a word")));
-    }
+/// A state the file holds as its word (`word` / `from_word` of the core's type).
+macro_rules! state_le_view {
+    ($($t:ty),*) => {$(
+        impl LeView for $t {
+            const BYTES: usize = 4;
+            fn load(&self, out: &mut [u8]) {
+                out.copy_from_slice(&self.word().to_le_bytes());
+            }
+            fn store(&mut self, bytes: &[u8]) {
+                *self = <$t>::from_word(u32::from_le_bytes(bytes.try_into().expect("a word")));
+            }
+        }
+    )*};
 }
+// Who drives a car (0, 1 or 2), the gearbox (0, 1 or 2), which parts are gone (0, 1 or -1) and
+// how a car stands in the race (0 racing, 2 finished, -1 no result, -2 left, any other word).
+state_le_view!(DriverKind, GearboxKind, PartsLeft, RaceOutcome);
 
-/// The gearbox, as the file's word: 0, 1 or 2.
-impl LeView for GearboxKind {
+/// A number that may be none, as the file's word: -1 for none.
+impl LeView for Option<u32> {
     const BYTES: usize = 4;
     fn load(&self, out: &mut [u8]) {
-        out.copy_from_slice(&self.word().to_le_bytes());
+        out.copy_from_slice(&optional_to_word(*self).to_le_bytes());
     }
     fn store(&mut self, bytes: &[u8]) {
-        *self = GearboxKind::from_word(u32::from_le_bytes(bytes.try_into().expect("a word")));
-    }
-}
-
-/// Which parts are gone, as the file's word: 0, 1 or -1.
-impl LeView for PartsLeft {
-    const BYTES: usize = 4;
-    fn load(&self, out: &mut [u8]) {
-        out.copy_from_slice(&self.word().to_le_bytes());
-    }
-    fn store(&mut self, bytes: &[u8]) {
-        *self = PartsLeft::from_word(u32::from_le_bytes(bytes.try_into().expect("a word")));
+        *self = optional_from_word(u32::from_le_bytes(bytes.try_into().expect("a word")));
     }
 }
 

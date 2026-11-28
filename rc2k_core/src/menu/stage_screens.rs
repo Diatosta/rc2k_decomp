@@ -73,9 +73,42 @@ pub fn time_trial_details(event_type: EventType) -> bool {
     event_type == EventType::TimeTrial
 }
 
-/// `menu::new_simulation_if_unlocked`: a new simulation starts with `RaceState.settings.a8_game` 1.
-pub fn simulation_unlocked(flag: u32) -> bool {
-    flag == 1
+/// Whether the new simulation is unlocked (the A8 game's switch). The word 1 unlocks it, 0 locks
+/// it; any other word an options file may hold locks it too and is kept as it was read.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SimulationSwitch {
+    /// The word 0.
+    #[default]
+    Locked,
+    /// The word 1.
+    Unlocked,
+    /// Any other word: the simulation stays locked.
+    Other(u32),
+}
+
+impl SimulationSwitch {
+    /// The switch a word stands for.
+    pub const fn from_word(word: u32) -> Self {
+        match word {
+            0 => Self::Locked,
+            1 => Self::Unlocked,
+            other => Self::Other(other),
+        }
+    }
+
+    /// The word the game keeps for the switch.
+    pub const fn word(self) -> u32 {
+        match self {
+            Self::Locked => 0,
+            Self::Unlocked => 1,
+            Self::Other(word) => word,
+        }
+    }
+
+    /// Whether the new simulation may start: only the word 1 allows it.
+    pub const fn is_unlocked(self) -> bool {
+        matches!(self, Self::Unlocked)
+    }
 }
 
 /// Refused a new simulation: the menu's sound 8, then this long a sleep (ms).
@@ -99,10 +132,15 @@ mod tests {
         assert_eq!(rally_speech(EventMode::A8, || unreachable!()), Ok(None));
         assert_eq!(welcome(EventMode::Championship), Welcome::Championship);
         assert_eq!(welcome(EventMode::A8), Welcome::Other);
+        for word in [0, 1, 2, u32::MAX] {
+            assert_eq!(SimulationSwitch::from_word(word).word(), word);
+        }
+        assert!(SimulationSwitch::from_word(1).is_unlocked());
+        assert!(!SimulationSwitch::from_word(0).is_unlocked());
+        assert!(!SimulationSwitch::from_word(2).is_unlocked());
         assert!(
             time_trial_details(EventType::TimeTrial)
                 && !time_trial_details(EventType::Championship)
         );
-        assert!(simulation_unlocked(1) && !simulation_unlocked(2));
     }
 }
