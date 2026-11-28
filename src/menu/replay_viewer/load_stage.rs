@@ -1,4 +1,4 @@
-//! With a replay open (`replay_open` 1), loads its stage for the
+//! With a replay open (`replay_open`), loads its stage for the
 //! viewer. The front end's 3D is tidied (`race::render3d_tidy`, `race::objects_tidy`,
 //! `race::release_textures`), the race's screen mode is set (`race::set_race_screen_mode`) and
 //! the loading picture shown (`menu::show_loading_picture`). From the replay's header come the
@@ -46,7 +46,7 @@ pub fn viewer_load_stage(race: &'static Race, o: Owners<'static>) -> Result<(), 
     let shared = &race.shared;
     use crate::race::{race_end, race_shell, sound_tables, stage_free, stage_loading};
     crate::remote::shots_loading(race, o.race.effects.get(), &o.system.session.picture_clock);
-    if shared.replay_file().replay_open {
+    if shared.replay_open() {
         stage_free::render3d_tidy(race, &scene.scratch)?;
         stage_free::objects_tidy(race, &scene.scratch)?;
         race_end::release_textures(o.scene, o.gfx);

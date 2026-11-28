@@ -1,7 +1,7 @@
 //! Opens a file as a buffered stream.
 //!
 //! Stores the mode in the stream, opens the file with `open_by_mode` and, if that worked, stores
-//! the handle and an empty buffer (position 0, 0 bytes). After a failure only the mode is stored.
+//! the file and an empty buffer (position 0, 0 bytes). After a failure only the mode is stored.
 //! Refuses what `open_by_mode` refuses.
 
 use crate::errors::BadInput;

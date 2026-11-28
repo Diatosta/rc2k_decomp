@@ -229,15 +229,14 @@ pub fn round(at: u32, size: u32) -> u32 {
 /// A stream player: a WAV file played through a looping buffer refilled each turn.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct AudioStream {
+pub struct AudioStream<File> {
     pub playing: bool,
     /// An index into the volume table.
     pub volume: u32,
     /// The looping buffer it plays through, while it has one.
     pub buffer: Option<Buffer>,
-    /// Whether `file` is open.
-    pub open: bool,
-    pub file: u32,
+    /// The WAV file, while it is open.
+    pub file: Option<File>,
     pub play_cursor: u32,
     /// Where the next bytes go in the buffer.
     pub write_at: u32,
@@ -250,7 +249,7 @@ pub struct AudioStream {
     pub tail: i32,
 }
 
-impl AudioStream {
+impl<File> AudioStream<File> {
     /// The turn's bytes to write, from the play cursor's new place: what it moved over
     /// (round the buffer), at most `step` (the write place then put that far ahead of the
     /// cursor). None: it has not moved.
@@ -275,12 +274,9 @@ impl AudioStream {
 
     /// The player stopped (`audio::stop_stream`): not playing, its buffer and its open file
     /// forgotten; what to stop and release, what to close.
-    pub fn stop(&mut self) -> (Option<Buffer>, Option<u32>) {
+    pub fn stop(&mut self) -> (Option<Buffer>, Option<File>) {
         self.playing = false;
-        let buffer = self.buffer.take();
-        let file = self.open.then_some(self.file);
-        self.open = false;
-        (buffer, file)
+        (self.buffer.take(), self.file.take())
     }
 
     /// The write place moved on by `moved`, round the buffer.
@@ -323,7 +319,7 @@ mod tests {
             write_at: 0x30,
             tail: 0x10,
             playing: true,
-            ..AudioStream::default()
+            ..AudioStream::<u32>::default()
         };
         assert_eq!(s.moved(0x10), Some(0x20));
         assert_eq!(s.moved(0x10), None);
@@ -398,8 +394,7 @@ mod tests {
             playing: true,
             volume: 3,
             buffer: Some(Buffer::new(std::num::NonZeroU32::new(9).unwrap())),
-            open: true,
-            file: 7,
+            file: Some(7u32),
             play_cursor: 5,
             write_at: 6,
             format: 0,
@@ -413,10 +408,7 @@ mod tests {
             (0x8000, 0, 0x8000, 0x121)
         );
         assert_eq!(s.stop().0.map(|b| b.number().get()), Some(9));
-        assert_eq!(
-            (s.playing, s.buffer, s.open, s.file),
-            (false, None, false, 7)
-        );
+        assert_eq!((s.playing, s.buffer, s.file), (false, None, None));
         assert_eq!(s.stop(), (None, None));
     }
 

@@ -15,7 +15,8 @@ use rc2k_core::audio::streams::Started;
 
 pub const HEADER_LEN: u32 = 0xC00;
 
-pub use rc2k_core::audio::streams::AudioStream;
+/// The stream player over the game's files.
+pub type AudioStream = rc2k_core::audio::streams::AudioStream<crate::files::handle::FileId>;
 
 fn volume_of(state: &AudioOwn, index: u32) -> Result<i32, Refused> {
     Ok(rc2k_core::audio::levels::stream_volume(index, |n| {
@@ -34,7 +35,9 @@ fn fill_stream_part(s: &mut AudioStream, into: &mut [u8]) -> Filled {
     if into.is_empty() {
         return None;
     }
-    let (read, _) = crate::files::handle::read_slice(s.file, into);
+    let read = s
+        .file
+        .map_or(0, |file| crate::files::handle::read_slice(file, into).0);
     let Some(quiet) = s.after_read(into.len() as u32, read) else {
         return Some((read, false));
     };
@@ -116,8 +119,7 @@ pub fn start_stream(
     let Some(h) = crate::files::handle::open_by_mode(&path_text, 0)? else {
         return failed(s);
     };
-    s.file = h;
-    s.open = true;
+    s.file = Some(h);
     let f = state.sample_file.get();
     crate::files::handle::seek(h, data.offset(f.data)? as i32, 0);
     let format = wave_format(f.format, f.rate)?;

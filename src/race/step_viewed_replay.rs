@@ -22,7 +22,7 @@ pub fn step_viewed_replay(race: &Race, system: &System) -> Result<bool, Refused>
         true
     };
     use rc2k_core::race::viewer::{Step, step};
-    let open = shared.replay_file().replay_open;
+    let open = shared.replay_open();
     let (block, frame) = (
         replay.replay_view().replay_block.get(),
         replay.replay_view().replay_frame.get(),

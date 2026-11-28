@@ -30,7 +30,9 @@ pub(super) fn post_call(
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(code);
         net.vars.receiver.posted_call.set(true);
-        crate::platform::sync::set_event(net.vars.event.raw());
+        if let Some(event) = net.vars.event.get() {
+            event.set();
+        }
         loop {
             if take_flag(&net.vars.receiver.posted_answered) {
                 break;

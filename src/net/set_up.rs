@@ -14,7 +14,7 @@ pub fn set_up(net: &Net, strings: &crate::strings::owner::Strings) {
     if limited_edition(strings) && net.setup().vals().most_players as i32 > 4 {
         net.setup().vals_mut().most_players = 4;
     }
-    vars.event.set(crate::platform::sync::create_event(
+    vars.event.put(crate::platform::sync::Event::new(
         crate::platform::sync::EventReset::Auto,
         crate::platform::sync::EventStart::Clear,
     ));

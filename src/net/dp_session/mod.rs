@@ -14,6 +14,7 @@
 //!
 //! Nothing here knows the game: it is tested on its own over loopback.
 
+use crate::platform::sync::Event;
 use std::collections::{HashMap, VecDeque};
 use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -89,16 +90,13 @@ impl From<Incoming> for Packet {
     }
 }
 
-/// Signals a player's event (a `platform::sync` event's handle).
-pub type Signal = Arc<dyn Fn(u32) + Send + Sync>;
-
 // ---- a session ----
 
 struct Shared {
     world: World,
     queue: VecDeque<Incoming>,
     /// This machine's players' events.
-    events: HashMap<Id, u32>,
+    events: HashMap<Id, Option<Event>>,
     /// What the host answered each request with (the id of what it made, 0 for nothing).
     replies: HashMap<u32, Result<Id, NetError>>,
     next_request: u32,
@@ -137,7 +135,6 @@ pub struct Session {
     pace: Pace,
     shared: Mutex<Shared>,
     answered: Condvar,
-    signal: Signal,
     /// Set when the session closes; the host's ping thread waits on it.
     stop: Arc<Closing>,
     /// The host's listening socket, as a connection from here reaches it: `close` connects to
@@ -230,18 +227,11 @@ struct Lock {
 }
 
 impl Session {
-    fn new(me: u32, world: World, signal: Signal, port: u16, lock: Option<Lock>) -> Arc<Session> {
-        Session::new_paced(me, world, signal, port, lock, Pace::default())
+    fn new(me: u32, world: World, port: u16, lock: Option<Lock>) -> Arc<Session> {
+        Session::new_paced(me, world, port, lock, Pace::default())
     }
 
-    fn new_paced(
-        me: u32,
-        world: World,
-        signal: Signal,
-        port: u16,
-        lock: Option<Lock>,
-        pace: Pace,
-    ) -> Arc<Session> {
+    fn new_paced(me: u32, world: World, port: u16, lock: Option<Lock>, pace: Pace) -> Arc<Session> {
         Arc::new(Session {
             pace,
             me,
@@ -259,7 +249,6 @@ impl Session {
                 pings_outstanding: HashMap::new(),
             }),
             answered: Condvar::new(),
-            signal,
             stop: Arc::new(Closing::default()),
             listener_at: Mutex::new(None),
             links: Mutex::new(HashMap::new()),
@@ -284,7 +273,12 @@ impl Session {
     // ---- what DirectPlay's methods do ----
 
     /// A player made, with `event` signalled when a message comes for it.
-    pub fn create_player(&self, name: &str, data: &[u8], event: u32) -> Result<PlayerId, NetError> {
+    pub fn create_player(
+        &self,
+        name: &str,
+        data: &[u8],
+        event: Option<Event>,
+    ) -> Result<PlayerId, NetError> {
         let id = self.ask(Op::CreatePlayer(name.into(), data.into()))?;
         let player = PlayerId::new(id).ok_or(NetError::InvalidPlayer)?;
         self.lock().events.insert(id, event);

@@ -617,7 +617,6 @@ mod tests {
                 ..Desc::default()
             },
             0,
-            Arc::new(|_| {}),
             b"",
         );
         host(&session, &session.world().desc, false).expect("a lobby");

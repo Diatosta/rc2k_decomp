@@ -2,10 +2,8 @@ use std::io::{Read, Write};
 
 use super::*;
 
-fn quiet(_: u32) {}
-
 fn session() -> Arc<Session> {
-    Session::new(2, World::default(), Arc::new(quiet), 0, None)
+    Session::new(2, World::default(), 0, None)
 }
 
 fn message(len: usize) -> Incoming {
@@ -92,13 +90,13 @@ fn le(words: &[u32]) -> Vec<u8> {
 /// socket: another port, a few times), with the waits shortened; its port.
 fn host_anywhere(desc: Desc, password: &[u8]) -> (Arc<Session>, u16) {
     (0..10)
-        .find_map(|_| {
-            match Session::host_anywhere(desc.clone(), Arc::new(quiet), password, Pace::quick()) {
+        .find_map(
+            |_| match Session::host_anywhere(desc.clone(), password, Pace::quick()) {
                 Ok(session) => Some((session.clone(), session.port)),
                 Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => None,
                 Err(e) => panic!("a hosted session: {e}"),
-            }
-        })
+            },
+        )
         .expect("a hosted session on one of ten ports")
 }
 
@@ -389,14 +387,14 @@ fn a_locked_session_lets_in_only_the_right_password() {
     assert!(!asked.windows(5).any(|w| w == b"rally"));
     drop(peer);
     assert_eq!(
-        Session::join_with(at, Arc::new(quiet), b"wrong").err(),
+        Session::join_with(at, b"wrong").err(),
         Some(NetError::InvalidPassword)
     );
     assert_eq!(
-        Session::join_with(at, Arc::new(quiet), b"").err(),
+        Session::join_with(at, b"").err(),
         Some(NetError::InvalidPassword)
     );
-    let guest = Session::join_with(at, Arc::new(quiet), b"rally").expect("the right password");
+    let guest = Session::join_with(at, b"rally").expect("the right password");
     assert_ne!(guest.world().desc.flags & DPSESSION_PASSWORDREQUIRED, 0);
     // The host's own description changes do not unlock it.
     let mut open = wire_desc();
@@ -413,7 +411,7 @@ fn an_open_session_asks_no_password() {
     let (host, port) = wire_host();
     assert_eq!(host.world().desc.flags & DPSESSION_PASSWORDREQUIRED, 0);
     let at = SocketAddr::from(([127, 0, 0, 1], port));
-    let guest = Session::join_with(at, Arc::new(quiet), b"unneeded").expect("an open session");
+    let guest = Session::join_with(at, b"unneeded").expect("an open session");
     guest.close();
     host.close();
 }
@@ -422,15 +420,15 @@ fn an_open_session_asks_no_password() {
 /// host's player and the joined one swap messages, and the host's closing ends the session.
 #[test]
 fn a_session_runs_over_an_in_memory_connection() {
-    let host = Session::host_over(wire_desc(), 0, Arc::new(quiet), b"");
+    let host = Session::host_over(wire_desc(), 0, b"");
     let (host_end, guest_end) = Pipe::pair();
     host.serve_wire(Box::new(host_end));
-    let guest = Session::join_over(Box::new(guest_end), 0, Arc::new(quiet), b"").expect("joined");
+    let guest = Session::join_over(Box::new(guest_end), 0, b"").expect("joined");
     let mine = host
-        .create_player("host", &[], 0)
+        .create_player("host", &[], None)
         .expect("the host's player");
     let theirs = guest
-        .create_player("guest", &[7], 0)
+        .create_player("guest", &[7], None)
         .expect("the guest's player");
     assert_eq!(host.world().players.len(), 2);
 
@@ -467,12 +465,12 @@ fn a_session_runs_over_an_in_memory_connection() {
 fn a_machines_ping_is_measured_and_told_to_all() {
     let (host, port) = wire_host();
     let at = SocketAddr::from(([127, 0, 0, 1], port));
-    let guest = Session::join_with(at, Arc::new(quiet), b"").expect("joined");
+    let guest = Session::join_with(at, b"").expect("joined");
     let mine = guest
-        .create_player("guest", &[1], 0)
+        .create_player("guest", &[1], None)
         .expect("the guest's player");
     let theirs = host
-        .create_player("host", &[2], 0)
+        .create_player("host", &[2], None)
         .expect("the host's player");
     let mut seen = (None, None);
     let until = Instant::now() + Duration::from_secs(10);
@@ -608,10 +606,10 @@ impl Wire for Stalled {
 /// frames go through a queue of its own, never under a lock all the sends share.
 #[test]
 fn a_machine_that_reads_nothing_holds_up_no_other() {
-    let host = Session::host_over(wire_desc(), 0, Arc::new(quiet), b"");
+    let host = Session::host_over(wire_desc(), 0, b"");
     let (host_end, guest_end) = Pipe::pair();
     host.serve_wire(Box::new(host_end));
-    let guest = Session::join_over(Box::new(guest_end), 0, Arc::new(quiet), b"").expect("joined");
+    let guest = Session::join_over(Box::new(guest_end), 0, b"").expect("joined");
     let stalled = Stalled {
         released: Arc::new(AtomicBool::new(false)),
     };
@@ -623,7 +621,7 @@ fn a_machine_that_reads_nothing_holds_up_no_other() {
     for _ in 0..50 {
         host.to_machine(99, &[PING, 1, 0, 0, 0]);
     }
-    assert!(host.create_player("host", &[], 0).is_ok());
+    assert!(host.create_player("host", &[], None).is_ok());
     // (Both sends returned: a send held up by the stalled machine would not get here.)
     // The machine that reads was told all the same.
     for _ in 0..200 {
@@ -660,7 +658,7 @@ fn a_machine_whose_queue_fills_is_cut() {
 #[test]
 fn a_host_that_goes_silent_loses_the_session() {
     let (host_end, guest_end) = Pipe::pair();
-    let session = Session::new(2, World::default(), Arc::new(quiet), 0, None);
+    let session = Session::new(2, World::default(), 0, None);
     let reader = session.clone();
     let follow = std::thread::spawn(move || {
         reader.follow_host(Box::new(guest_end), Duration::from_millis(20));
@@ -716,7 +714,7 @@ fn welcome_over_limits(players: u32, name_len: usize) -> Result<Arc<Session>, Ne
     }
     welcome = welcome.u32(0);
     write_frame(&mut host_end, &welcome.0).unwrap();
-    Session::join_over(Box::new(guest_end), 0, Arc::new(quiet), b"")
+    Session::join_over(Box::new(guest_end), 0, b"")
 }
 
 /// Guards the joining machine against a host that lists more players than a session holds, or

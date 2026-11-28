@@ -34,7 +34,7 @@ pub fn write_replay_frames(
     net: &crate::net::owner::Net,
 ) -> Result<(), Refused> {
     let replay = &race.replay;
-    if !race.shared.replay_file().replay_open {
+    if !race.shared.replay_open() {
         return Ok(());
     }
     {

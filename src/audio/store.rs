@@ -8,9 +8,9 @@
 //! plain record in `Shared`; the scalars of `AudioShared` are atomic cells with relaxed loads and
 //! stores. The commands the game sends the audio thread wait in a locked queue (`sound::queue`).
 
+use crate::audio::stream::AudioStream;
 use crate::memory::session::{Dword, DwordLike, Flag};
 use rc2k_core::audio::modes::{AudioChoices, AudioOptions, SoundMode};
-use rc2k_core::audio::streams::AudioStream;
 use rc2k_core::audio::voices::{Dirty, MixerChannel, Voice, VoiceKind, VoiceState};
 use std::sync::Mutex;
 
@@ -230,8 +230,7 @@ impl AudioShared {
                 playing: false,
                 volume: 0x40,
                 buffer: None,
-                open: false,
-                file: 0x0,
+                file: None,
                 play_cursor: 0x0,
                 write_at: 0x0,
                 format: 0x0,
@@ -243,8 +242,7 @@ impl AudioShared {
                 playing: false,
                 volume: 0x40,
                 buffer: None,
-                open: false,
-                file: 0x0,
+                file: None,
                 play_cursor: 0x0,
                 write_at: 0x0,
                 format: 0x0,

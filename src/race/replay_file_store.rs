@@ -1,10 +1,10 @@
-//! The replay's file state and index: the recording switches, the replay file's open flag and
-//! handle, the viewer's state (mode, slot, stopped, textures kept, stage and fonts flags), then the
+//! The replay's file state and index: the recording switches, the viewer's state (mode, slot, stopped, textures kept, stage and fonts flags), then the
 //! replay index read and written in place ("RCIB", the seal, the block and frame counts, the
 //! (offset, size) per block). Plain fields held in a `RefCell` by the race's shared group: the
 //! file's bytes are made from them where the replay is written and read into them where it is
 //! opened.
 
+use crate::files::handle::FileId;
 use rc2k_core::race::replay_v2::MOST_BLOCKS;
 
 #[derive(Clone, rc2k_derive::PlainRecord)]
@@ -15,11 +15,6 @@ pub struct ReplayFileBlock {
     /// A replay was closed / is there (`race::replay`, `race::replay_mode`,
     /// `race::open_viewed_replay`).
     pub replay_closed: u32,
-    /// The replay file is open (`race::replay`, `race::viewer`, `drive::read_replay_frame`,
-    /// `drive::write_replay_frames`).
-    pub replay_open: bool,
-    /// The replay file's handle (`race::replay`, `drive::read_replay_frame`).
-    pub replay_handle: u32,
     /// The last frame was reached (`drive::read_replay_frame`, `race::viewer`).
     pub replay_at_end: bool,
     /// The cars' revs are held (`race::viewer`, `physics::off_line_warnings`,
@@ -83,8 +78,6 @@ impl ReplayFileBlock {
         Self {
             no_replay_switch: false,
             replay_closed: 0,
-            replay_open: false,
-            replay_handle: 0,
             replay_at_end: false,
             hold_car_revs: false,
             viewer_stopped: false,
@@ -139,14 +132,14 @@ impl ReplayIndex {
 
     /// The whole index written to the replay file `file`, its dwords in order: (the bytes
     /// written, whether all of them were).
-    pub fn write_to(&self, file: u32) -> (u32, bool) {
+    pub fn write_to(&self, file: FileId) -> (u32, bool) {
         let bytes: Vec<u8> = self.words().flat_map(u32::to_le_bytes).collect();
         crate::files::handle::write_slice(file, &bytes)
     }
 
     /// The index's first `len` bytes read from the replay file `file` into its first dwords,
     /// the others left as they are: (the bytes read, whether all of them were).
-    pub fn read_from(&mut self, file: u32, len: usize) -> (u32, bool) {
+    pub fn read_from(&mut self, file: FileId, len: usize) -> (u32, bool) {
         let mut bytes = vec![0; len];
         let got = crate::files::handle::read_slice(file, &mut bytes);
         for (word, chunk) in self.words_mut().zip(bytes.as_chunks::<4>().0) {

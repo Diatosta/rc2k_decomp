@@ -19,9 +19,9 @@ pub fn read_replay_frame(
 ) -> Result<bool, Refused> {
     let race_owner = race;
     let replay = &race.replay;
-    if !race_owner.shared.replay_file().replay_open {
+    let Some(file) = race_owner.shared.replay_file_id() else {
         return Ok(true);
-    }
+    };
     if frame_fault(frame, tenth).is_some() {
         return Err(Recover("a replay frame is past what a replay holds").into());
     }
@@ -38,20 +38,10 @@ pub fn read_replay_frame(
     race_owner.shared.replay_file_mut().replay_at_end = false;
     replay.replay_view().replay_block.set(frame);
     let place = crate::race::replay::block_place(race_owner, 2 * frame as usize)?; // (place, count) a frame
-    if {
-        crate::files::handle::seek(
-            race_owner.shared.replay_file().replay_handle,
-            place as i32,
-            0,
-        )
-    }
-    .is_none()
-    {
+    if crate::files::handle::seek(file, place as i32, 0).is_none() {
         return Ok(true);
     }
     let count = crate::race::replay::block_place(race_owner, 2 * frame as usize + 1)?;
-    let handle = race_owner.shared.replay_file().replay_handle;
-    let (_, carry, _) =
-        { crate::drive::read_packed::read_packed(race_owner, system, handle, count) }?;
+    let (_, carry, _) = crate::drive::read_packed::read_packed(race_owner, system, file, count)?;
     Ok(carry)
 }

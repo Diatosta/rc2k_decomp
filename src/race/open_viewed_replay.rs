@@ -1,7 +1,7 @@
 //! `race::open_viewed_replay`: opens a replay for the viewer. Its file (`race::replay_path`; the
 //! last race's only when one was recorded, `replay_closed`; a saved one, below 100 after the
-//! path's, is copied over `var\tmprpl` first, `files::copy_file`) is opened (mode 0) into `h`,
-//! with `replay_open` 1, block and frame 0. Its header (0x430 bytes into `Replays.header`:
+//! path's, is copied over `var\tmprpl` first, `files::copy_file`) is opened (mode 0) and kept as
+//! the replay file, block and frame 0. Its header (0x430 bytes into `Replays.header`:
 //! "REPL", version) and its index (the last 0x3850 bytes into "RCIB": its name, the block count
 //! held to 0x708, more than 0) are read; each block is read (`drive::read_replay_frame_0`) for its
 //! first 8 bytes and the block's cameras (`block_cameras`); the marks are set round the whole; the
@@ -91,8 +91,7 @@ pub fn open_viewed_replay(
             missing()
         };
     };
-    shared.replay_file_mut().replay_handle = file;
-    shared.replay_file_mut().replay_open = true;
+    shared.set_replay_file_id(Some(file));
     replay.replay_view().replay_block.set(0);
     replay.replay_view().replay_frame.set(0);
     // Whether a buffer's read is good (`read_good`), given its first word after.
@@ -100,7 +99,7 @@ pub fn open_viewed_replay(
         read_good(!ok, n, len, first(), header)
     };
     let mut header = shared.replays().header.read();
-    let got = handle::read_slice(shared.replay_file().replay_handle, &mut header);
+    let got = handle::read_slice(file, &mut header);
     shared.replays().header.write(&header);
     if !good(
         got,
@@ -133,7 +132,7 @@ pub fn open_viewed_replay(
             .header
             .get_u32(rc2k_core::race::replay_v2::EXT_LEN_AT) as usize;
         let mut bytes = vec![0u8; len.min(0x1_0000)];
-        let (n, ok) = handle::read_slice(shared.replay_file().replay_handle, &mut bytes);
+        let (n, ok) = handle::read_slice(file, &mut bytes);
         let extension = (ok && len <= 0x1_0000 && n as usize == len)
             .then(|| rc2k_core::race::replay_v2::Extension::parse(&bytes))
             .flatten();
@@ -151,21 +150,14 @@ pub fn open_viewed_replay(
     } else {
         (INDEX_LEN, rc2k_core::race::replay::MOST_BLOCKS)
     };
-    let at = {
-        handle::seek(
-            shared.replay_file().replay_handle,
-            index_len.wrapping_neg() as i32,
-            2,
-        )
-    };
+    let at = handle::seek(file, index_len.wrapping_neg() as i32, 2);
     shared.replay_file_mut().index.clear();
     // The index is read only where the seek to it worked.
     let read = at.map(|_| {
-        let handle = shared.replay_file().replay_handle;
         shared
             .replay_file_mut()
             .index
-            .read_from(handle, index_len as usize)
+            .read_from(file, index_len as usize)
     });
     let Some(read) = read else {
         return failed();

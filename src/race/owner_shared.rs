@@ -2,6 +2,7 @@
 //! network and the audio side read too.
 
 use crate::errors::BadInput;
+use crate::files::handle::FileId;
 use crate::memory::session::{DrawArc, DrawPlain, GameThread};
 use crate::physics::car_store::Car;
 use crate::physics::run_store::PhysicsRun;
@@ -22,7 +23,7 @@ use crate::race::view_store::RaceView;
 use crate::race::viewer_buffers_store::ViewerBuffers;
 use crate::race::work_store::RaceWork;
 use rc2k_core::net::net_race::NetRace;
-use std::cell::{Ref, RefCell, RefMut};
+use std::cell::{Cell, Ref, RefCell, RefMut};
 
 /// The race's stores the menus, the network and the audio side read too.
 pub struct RaceShared {
@@ -69,6 +70,9 @@ struct SharedMain {
     tables: RefCell<RaceTables>,
     tyre_change: RefCell<TyreChange>,
     replay_file: RefCell<ReplayFileBlock>,
+    /// The replay file, while it is open (not part of the replay file block: a file is not a
+    /// value to copy, merge or walk).
+    replay_open_file: Cell<Option<FileId>>,
     replays: Replays,
     /// `race::viewer_buffers_store`: the replay viewer's buffers.
     viewer: RefCell<ViewerBuffers>,
@@ -104,6 +108,7 @@ impl RaceShared {
                 tables: RefCell::new(RaceTables::new()),
                 tyre_change: RefCell::new(TyreChange::new()),
                 replay_file: RefCell::new(ReplayFileBlock::new()),
+                replay_open_file: Cell::new(None),
                 replays: Replays::new(),
                 viewer: RefCell::new(ViewerBuffers::new()),
                 run: RefCell::new(PhysicsRun::new()),
@@ -265,7 +270,27 @@ impl RaceShared {
         self.main.get().replay_file.borrow_mut()
     }
 
-    /// The replay file's cell, for the settings table and the test registry.
+    /// The replay file, while it is open.
+    pub fn replay_file_id(&self) -> Option<FileId> {
+        self.main.get().replay_open_file.get()
+    }
+
+    /// Whether the replay file is open.
+    pub fn replay_open(&self) -> bool {
+        self.replay_file_id().is_some()
+    }
+
+    /// The open replay file set (none: the file was closed or never opened).
+    pub fn set_replay_file_id(&self, file: Option<FileId>) {
+        self.main.get().replay_open_file.set(file);
+    }
+
+    /// The open replay file taken: none is open after.
+    pub fn take_replay_file_id(&self) -> Option<FileId> {
+        self.main.get().replay_open_file.take()
+    }
+
+    /// The replay file block's cell, for the settings table and the test registry.
     pub fn replay_file_cell(&self) -> &RefCell<ReplayFileBlock> {
         &self.main.get().replay_file
     }

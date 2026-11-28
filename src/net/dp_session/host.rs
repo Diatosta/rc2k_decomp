@@ -9,22 +9,16 @@ impl Session {
     #[cfg(test)]
     pub(super) fn host_anywhere(
         desc: Desc,
-        signal: Signal,
         password: &[u8],
         pace: Pace,
     ) -> std::io::Result<Arc<Session>> {
-        Session::host_bound(desc, 0, signal, password, pace)
+        Session::host_bound(desc, 0, password, pace)
     }
 
     /// The host's session made, locked by `password` unless it is empty: joiners must prove they
     /// know it, and the session's description says it is locked.
-    pub fn host_locked(
-        desc: Desc,
-        port: u16,
-        signal: Signal,
-        password: &[u8],
-    ) -> std::io::Result<Arc<Session>> {
-        Session::host_bound(desc, port, signal, password, Pace::default())
+    pub fn host_locked(desc: Desc, port: u16, password: &[u8]) -> std::io::Result<Arc<Session>> {
+        Session::host_bound(desc, port, password, Pace::default())
     }
 
     /// `host_locked` at `port`, or at the TCP port the system gives when it is 0 (the UDP
@@ -32,7 +26,6 @@ impl Session {
     fn host_bound(
         desc: Desc,
         port: u16,
-        signal: Signal,
         password: &[u8],
         pace: Pace,
     ) -> std::io::Result<Arc<Session>> {
@@ -40,7 +33,7 @@ impl Session {
         let port = listener.local_addr()?.port();
         let udp = UdpSocket::bind(("0.0.0.0", port))?;
         udp.set_read_timeout(Some(Duration::from_millis(300)))?;
-        let session = Session::host_over_paced(desc, port, signal, password, pace);
+        let session = Session::host_over_paced(desc, port, password, pace);
         *session
             .listener_at
             .lock()
@@ -55,17 +48,11 @@ impl Session {
 
     /// The host's session made with no listener of its own: machines come through connections
     /// handed to `serve_wire` (a kind of connection that finds its own machines).
-    pub fn host_over(desc: Desc, port: u16, signal: Signal, password: &[u8]) -> Arc<Session> {
-        Session::host_over_paced(desc, port, signal, password, Pace::default())
+    pub fn host_over(desc: Desc, port: u16, password: &[u8]) -> Arc<Session> {
+        Session::host_over_paced(desc, port, password, Pace::default())
     }
 
-    fn host_over_paced(
-        mut desc: Desc,
-        port: u16,
-        signal: Signal,
-        password: &[u8],
-        pace: Pace,
-    ) -> Arc<Session> {
+    fn host_over_paced(mut desc: Desc, port: u16, password: &[u8], pace: Pace) -> Arc<Session> {
         desc.current_players = 0;
         let lock = if password.is_empty() {
             desc.flags &= !DPSESSION_PASSWORDREQUIRED;
@@ -84,7 +71,6 @@ impl Session {
                 desc,
                 ..Default::default()
             },
-            signal,
             port,
             lock,
             pace,
@@ -363,10 +349,10 @@ impl Session {
         let (messages, events) = {
             let mut s = self.lock();
             let messages = apply(&mut s.world, &change, self.me);
-            let events: Vec<u32> = if messages.is_empty() {
+            let events: Vec<Event> = if messages.is_empty() {
                 vec![]
             } else {
-                s.events.values().copied().collect()
+                s.events.values().flatten().cloned().collect()
             };
             let to = s.events.keys().next().copied().unwrap_or(0);
             for m in &messages {
@@ -389,8 +375,8 @@ impl Session {
             }
         }
         if !messages.is_empty() {
-            for e in events {
-                (self.signal)(e);
+            for event in events {
+                event.set();
             }
         }
     }
@@ -519,9 +505,9 @@ impl Session {
                     None => {}
                 }
             }
-            let events: Vec<u32> = local
+            let events: Vec<Event> = local
                 .iter()
-                .filter_map(|p| s.events.get(p).copied())
+                .filter_map(|p| s.events.get(p).cloned().flatten())
                 .collect();
             (local, remote, events)
         };
@@ -535,8 +521,8 @@ impl Session {
                 });
             }
         }
-        for e in events {
-            (self.signal)(e);
+        for event in events {
+            event.set();
         }
         for (machine, p) in remote {
             self.to_machine(

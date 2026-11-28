@@ -112,13 +112,13 @@ pub fn pump(o: crate::owners::Owners<'static>) {
                 system.session.flags.quitting.set(true);
                 end_if_not_left();
             }
-            // As the window's procedure on `WM_ACTIVATE`: the input thread reads the devices
-            // (and does not sleep a second a tick) while it is 1.
             Event::Resized => {
                 #[cfg(not(handheld))]
                 crate::shell::window_follow::note_resize(u64::from(crate::platform::os::ticks()));
             }
             Event::Focus(focused) => {
+                // The input thread reads the devices (and does not sleep a second a tick) while
+                // the window is focused.
                 system.session.flags.window_focused.set(focused as u32);
                 // Fingers on the screen when the app is sent away or comes back may never
                 // be lifted for it (a system gesture took them).

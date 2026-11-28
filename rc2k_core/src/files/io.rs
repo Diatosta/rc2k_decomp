@@ -357,7 +357,8 @@ pub const BUFFER_LEN: usize = 0x2000;
 pub struct Stream<H> {
     /// The mode it was opened with (1: written to, closing writes the buffer out).
     pub mode: u32,
-    pub file: H,
+    /// The open file; none before the first open, after a failed one and after a close.
+    pub file: Option<H>,
     /// The next byte of the buffer to hand out, or to fill.
     pub position: u32,
     /// The bytes in the buffer.
@@ -380,25 +381,29 @@ pub fn open_stream<F: Files>(
         Ok(file) => file,
         Err(reason) => return Ok(Err(IoFailure::new(Step::Open, reason))),
     };
-    s.file = file;
+    s.file = Some(file);
     s.position = 0;
     s.filled = 0;
     Ok(Ok(()))
 }
 
+/// What a stream with no open file fails with.
+const NO_OPEN_FILE: &str = "the stream has no open file";
+
 /// A stream closed (a written one's buffer written out first, whatever that comes to), its
-/// handle `none` after. Why the close failed, if it did.
-pub fn close_stream<F: Files>(
-    f: &mut F,
-    s: &mut Stream<F::Handle>,
-    none: F::Handle,
-) -> Result<Io<()>, Invalid> {
+/// file none after. Why the close failed, if it did; a stream with no open file fails.
+pub fn close_stream<F: Files>(f: &mut F, s: &mut Stream<F::Handle>) -> Result<Io<()>, Invalid> {
+    let file = s.file.take();
     if s.mode == 1 && s.filled != 0 {
         let filled = buffered(s.filled)?;
-        let _ = f.write(s.file, &s.buffer[..filled]);
+        if let Some(file) = file {
+            let _ = f.write(file, &s.buffer[..filled]);
+        }
     }
-    let closed = f.close(s.file);
-    s.file = none;
+    let closed = match file {
+        Some(file) => f.close(file),
+        None => Err(NO_OPEN_FILE.to_string()),
+    };
     Ok(closed.map_err(|reason| IoFailure::new(Step::Close, reason)))
 }
 
@@ -452,7 +457,10 @@ pub fn read_stream_byte<F: Files>(
     s: &mut Stream<F::Handle>,
 ) -> Result<ByteRead, Invalid> {
     if s.position >= s.filled {
-        let (count, ok) = read_counted(f, s.file, &mut s.buffer);
+        let (count, ok) = match s.file {
+            Some(file) => read_counted(f, file, &mut s.buffer),
+            None => (0, false),
+        };
         if !ok {
             return Ok(ByteRead::Failed {
                 count_low: count as u8,
@@ -495,7 +503,10 @@ pub fn write_stream_byte<F: Files>(
 ) -> Result<Io<()>, Invalid> {
     if s.position as usize >= BUFFER_LEN {
         let filled = buffered(s.filled)?;
-        if let Err(failure) = write_whole(f, s.file, &s.buffer[..filled]) {
+        let Some(file) = s.file else {
+            return Ok(Err(IoFailure::new(Step::Write, NO_OPEN_FILE.to_string())));
+        };
+        if let Err(failure) = write_whole(f, file, &s.buffer[..filled]) {
             return Ok(Err(failure));
         }
         s.filled = 0;
@@ -597,7 +608,7 @@ mod tests {
     fn stream() -> Box<Stream<u32>> {
         Box::new(Stream {
             mode: 0,
-            file: 0,
+            file: None,
             position: 0,
             filled: 0,
             buffer: [0; BUFFER_LEN],
@@ -635,8 +646,18 @@ mod tests {
             write_stream_all(&mut f, &mut s, &data[0x2100..]).unwrap(),
             Ok(())
         );
-        assert_eq!(close_stream(&mut f, &mut s, u32::MAX).unwrap(), Ok(()));
+        assert_eq!(close_stream(&mut f, &mut s).unwrap(), Ok(()));
         assert_eq!(f.files[&3], data);
+        // A closed stream has no file: reads fail with no bytes, a second close fails.
+        assert_eq!(s.file, None);
+        assert_eq!(
+            read_stream_byte(&mut f, &mut s).unwrap(),
+            ByteRead::Failed { count_low: 0 }
+        );
+        assert_eq!(
+            close_stream(&mut f, &mut s).unwrap().unwrap_err().step,
+            Step::Close
+        );
         let mut f2 = Memory {
             chunk: 0x1234,
             files: f.files.clone(),

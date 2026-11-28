@@ -11,7 +11,6 @@
 //!
 //! Refuses (before anything) null settings and a live slot with a null matrix.
 
-use crate::effects::mark_slots::slot_matrix;
 use crate::effects::paths_store::Paths;
 use crate::errors::{BadInput, Refused};
 use crate::math::matrix3::{extended, rounded_value};
@@ -28,7 +27,7 @@ fn refusal(effects: &crate::effects::owner::Effects) -> Option<&'static str> {
             return Some("no marks settings");
         }
         for slot in &effects.blocks.slots.borrow().slots {
-            if (slot.life as i32) > 0 && slot.matrix == 0 {
+            if (slot.life as i32) > 0 && slot.matrix.is_none() {
                 return Some("a live mark slot with a null matrix");
             }
         }
@@ -56,7 +55,7 @@ pub fn draw_mark_slots(
     if gear_notice != 0 {
         crate::effects::add_mark_slot::add_mark_slot(
             model,
-            crate::effects::mark_slots::VIEW_PLACE_MATRIX,
+            crate::effects::mark_slots::SlotMatrix::ViewPlace,
             effects,
         );
     }
@@ -75,6 +74,9 @@ pub fn draw_mark_slots(
         if (life as i32) <= 0 {
             continue;
         }
+        let Some(matrix) = matrix else {
+            return Err(BadInput("a live mark slot with a null matrix").into());
+        };
         effects.blocks.slots.borrow_mut().slots[index].life =
             life.wrapping_sub(effects.setup.clock.borrow().frame_ticks);
         let p = point as usize * 3;
@@ -95,7 +97,7 @@ pub fn draw_mark_slots(
         let y = x87::sub_mul(b, k4[1], k4[2]);
         let x = x87::mul(a, k4[3]);
         let once = rotate_point(
-            &slot_matrix(&race.frame, matrix)?,
+            &matrix.matrix(&race.frame),
             [extended(z), extended(y), extended(x)],
         );
         let twice = rotate_point(&view.view_matrix, once);

@@ -1,7 +1,7 @@
 //! `race::save_viewed_replay`: the viewed (and edited) replay saved as a replay slot: with blocks
 //! to save, the header made ("REPL", 0, version 0x50400 (0x50401 for a replay with the extra tape), the date `clock::packed_local_time`, the
 //! slot's name: 32 bytes of the slot-name table); the last race's file (`var\tmprpl`) opened to
-//! read (mode 0, `from_file`) and the slot's (`race::replay_path`) made (mode 1, `to_file`); the
+//! read (mode 0) and the slot's (`race::replay_path`) made (mode 1); the
 //! undo emptied (`undo_blocks` 0, its places zeroed: they become the new index); the header
 //! written, then each block in the viewer's order: read from its place (`files::seek`,
 //! `drive::read_packed` into `block`, neither checked), its first 8 bytes the block's cameras,
@@ -178,12 +178,10 @@ fn save_file(
     let Some(from) = handle::open_by_mode(&last_race(replay), 0)? else {
         return Ok(false);
     };
-    race.viewer_buffers_mut().from_file = from;
     let Some(to) = handle::open_by_mode(path, 1)? else {
-        handle::close(race.viewer_buffers().from_file);
+        handle::close(from);
         return Ok(false);
     };
-    race.viewer_buffers_mut().to_file = to;
     {
         let mut buffers = race.viewer_buffers_mut();
         buffers.undo_blocks = 0;
@@ -191,8 +189,8 @@ fn save_file(
     }
     // Both files closed on the way out (the new one only when it was made).
     let close = || {
-        handle::close(race.viewer_buffers().to_file);
-        handle::close(race.viewer_buffers().from_file);
+        handle::close(to);
+        handle::close(from);
     };
     // the new file's length so far
     replay
@@ -201,7 +199,7 @@ fn save_file(
         .set(HEADER_LEN + extension.len() as u32);
     let mut head = header.read().to_vec();
     head.extend_from_slice(&extension);
-    if !handle::write_slice(race.viewer_buffers().to_file, &head).1 {
+    if !handle::write_slice(to, &head).1 {
         close();
         return Ok(false);
     }
@@ -213,9 +211,8 @@ fn save_file(
     };
     let blocks = shared.replay_file().index.block_count.min(most);
     for block in 0..blocks {
-        let from_file = race.viewer_buffers().from_file;
         handle::seek(
-            from_file,
+            from,
             crate::race::replay::block_place(race, 2 * block as usize)? as i32,
             0,
         );
@@ -224,7 +221,7 @@ fn save_file(
         let read = crate::drive::read_packed::read_packed(
             race,
             system,
-            from_file,
+            from,
             crate::race::replay::block_place(race, 2 * block as usize + 1)?,
         );
         if !matches!(read, Ok((_, false, _))) {
@@ -253,8 +250,7 @@ fn save_file(
                 &bytes[..len.min(bytes.len())]
             }
         };
-        let to_file = race.viewer_buffers().to_file;
-        let (written, failed) = crate::race::replay::write_chunk_of(to_file, kept)?;
+        let (written, failed) = crate::race::replay::write_chunk_of(to, kept)?;
         if failed {
             close();
             return Ok(false);
@@ -282,8 +278,7 @@ fn save_file(
         .iter()
         .flat_map(|place| place.to_le_bytes())
         .collect();
-    let done = handle::write_slice(buffers.to_file, &head).1
-        && handle::write_slice(buffers.to_file, &places).1;
+    let done = handle::write_slice(to, &head).1 && handle::write_slice(to, &places).1;
     close();
     Ok(done)
 }

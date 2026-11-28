@@ -1,48 +1,55 @@
-//! The receiving thread's event handle, which both the game's thread and the receiving thread
-//! may reach: one atomic word, 0 meaning no event (the platform hands out no handle 0).
+//! The receiving thread's event, which both the game's thread and the receiving thread may
+//! reach: made at the network's set-up, let go at its shut-down.
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use crate::platform::sync::Event;
+use std::sync::Mutex;
 
-/// The word that stands for no event handle.
-const NO_EVENT: u32 = 0;
-
-/// An event handle that may be missing, shared between threads.
-pub struct SharedEvent(AtomicU32);
+/// An event that may be missing, shared between threads.
+pub struct SharedEvent(Mutex<Option<Event>>);
 
 impl SharedEvent {
     /// No event.
     pub const fn none() -> Self {
-        Self(AtomicU32::new(NO_EVENT))
+        Self(Mutex::new(None))
     }
 
-    /// The handle as the platform's calls take it (0 when there is none).
-    pub fn raw(&self) -> u32 {
-        self.0.load(Ordering::Relaxed)
+    fn slot(&self) -> std::sync::MutexGuard<'_, Option<Event>> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// The handle set.
-    pub fn set(&self, handle: u32) {
-        self.0.store(handle, Ordering::Relaxed);
+    /// The event (the same one the other holders have), none before the set-up.
+    pub fn get(&self) -> Option<Event> {
+        self.slot().clone()
     }
 
-    /// The handle taken, leaving none.
-    pub fn take(&self) -> Option<u32> {
-        Some(self.0.swap(NO_EVENT, Ordering::SeqCst)).filter(|&handle| handle != NO_EVENT)
+    /// The event set to `event`.
+    pub fn put(&self, event: Event) {
+        *self.slot() = Some(event);
+    }
+
+    /// The event taken, leaving none.
+    pub fn take(&self) -> Option<Event> {
+        self.slot().take()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::platform::sync::{EventReset, EventStart, Wait};
+    use std::time::Duration;
 
-    /// A handle reads back as set, and taking it leaves none.
+    /// An event reads back as the same one, and taking it leaves none.
     #[test]
-    fn a_handle_is_taken_once() {
-        let event = SharedEvent::none();
-        assert_eq!((event.raw(), event.take()), (0, None));
-        event.set(7);
-        assert_eq!(event.raw(), 7);
-        assert_eq!(event.take(), Some(7));
-        assert_eq!((event.raw(), event.take()), (0, None));
+    fn an_event_is_taken_once() {
+        let shared = SharedEvent::none();
+        assert!(shared.get().is_none() && shared.take().is_none());
+        shared.put(Event::new(EventReset::Auto, EventStart::Clear));
+        shared.get().unwrap().set();
+        let taken = shared.take().unwrap();
+        assert_eq!(taken.wait(Duration::ZERO), Wait::Signalled);
+        assert!(shared.get().is_none() && shared.take().is_none());
     }
 }

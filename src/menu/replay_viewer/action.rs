@@ -284,7 +284,7 @@ fn another_replay(race: &'static Race, o: Owners<'static>) -> Result<(), Refused
     crate::menu::replay_viewer::tidy_stage::viewer_tidy_stage(race, o)?;
     loop {
         let Some(slot) = crate::menu::replay_slot_loop::replay_slot_loop(o, false)? else {
-            if shared.replay_file().replay_open {
+            if shared.replay_open() {
                 return crate::menu::replay_viewer::load_stage::viewer_load_stage(race, o);
             }
             o.menus.list.write().list_leave = true;

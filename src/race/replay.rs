@@ -6,6 +6,7 @@
 //! primitives are `files::handle`'s.
 
 use crate::errors::{BadInput, Refused};
+use crate::files::handle::FileId;
 use crate::memory::plain_buffer::PlainBuffer;
 use crate::race::owner::Race;
 use crate::race::owner_replay::Replay;
@@ -213,22 +214,22 @@ fn copy_header_settings_of(
     Ok(())
 }
 
-fn write(handle: u32, bytes: &[u8]) -> (u32, bool) {
-    let (n, ok) = crate::files::handle::write_slice(handle, bytes);
+fn write(file: FileId, bytes: &[u8]) -> (u32, bool) {
+    let (n, ok) = crate::files::handle::write_slice(file, bytes);
     (n, !ok)
 }
 
-/// Writes `count` bytes at `from` to file `handle`; they are packed
+/// Writes `count` bytes at `from` to `file`; they are packed
 /// (`race::pack_runs`, rounded up to a dword) and the packing is written when smaller. Both
 /// callers write the whole replay block (`block`, 0x2810 bytes): here it is that block.
-pub(super) fn write_replay_chunk(race: &Race, handle: u32) -> Result<(u32, bool), Refused> {
+pub(super) fn write_replay_chunk(race: &Race, file: FileId) -> Result<(u32, bool), Refused> {
     let block = race.viewer_buffers().block_bytes();
-    write_chunk_of(handle, &block)
+    write_chunk_of(file, &block)
 }
 
 /// `write_replay_chunk` of the given block bytes (the old format's block is the first of the
 /// own format's bytes).
-pub(super) fn write_chunk_of(handle: u32, block: &[u8]) -> Result<(u32, bool), Refused> {
+pub(super) fn write_chunk_of(file: FileId, block: &[u8]) -> Result<(u32, bool), Refused> {
     // A replay with the extra tape has its block's own size (the index's plain size).
     let plain_len = block.len() as u32;
     let (packing, packed) = crate::race::save_seal::pack_runs(block);
@@ -237,14 +238,14 @@ pub(super) fn write_chunk_of(handle: u32, block: &[u8]) -> Result<(u32, bool), R
         match rc2k_core::race::replay::packed_size(packed, plain_len) {
             Some(size) => {
                 // The size rounded up to a dword: within the end mark's three zeros.
-                let (n, failed) = write(handle, &packing[..size as usize]);
+                let (n, failed) = write(file, &packing[..size as usize]);
                 if failed {
                     (n, true)
                 } else {
                     (n.wrapping_neg(), false)
                 }
             }
-            None => write(handle, block),
+            None => write(file, block),
         },
     )
 }
@@ -273,8 +274,10 @@ pub fn write_replay_block(race: &Race, system: &System, replay: &Replay) -> Resu
     }
     shared.replay_file_mut().index.block_places[2 * n as usize] =
         replay.replay_view().file_offset.get();
-    let handle = shared.replay_file().replay_handle;
-    let (written, failed) = write_replay_chunk(race, handle)?;
+    let Some(file) = shared.replay_file_id() else {
+        return Err(BadInput("a replay block written with no replay file open").into());
+    };
+    let (written, failed) = write_replay_chunk(race, file)?;
     let failed = failed || {
         shared.replay_file_mut().index.block_places[2 * n as usize + 1] = written;
         // Logic in `rc2k_core::race::replay::block_written`.
@@ -304,7 +307,7 @@ pub fn write_replay_block(race: &Race, system: &System, replay: &Replay) -> Resu
 pub(super) fn add_replay_frame(race: &Race, system: &System, frame: &[u32]) -> Result<(), Refused> {
     let replay = &race.replay;
     let shared = &race.shared;
-    if !shared.replay_file().replay_open {
+    if !shared.replay_open() {
         return Ok(());
     }
     // Logic in `rc2k_core::race::replay::{fits, frame_added}`.
@@ -337,11 +340,11 @@ pub(super) fn add_replay_frame(race: &Race, system: &System, frame: &[u32]) -> R
 /// With the replay open, fills the block up with the padding frame (`race::add_replay_frame`,
 /// which writes it at 100), sets the last block's frame count (`frames_in_block`: 100, or for the
 /// last block the frames modulo 100 plus one), seals the time, writes the index ("RCIB", 0x3850
-/// bytes), closes the file and sets `replay_open` 0 and `replay_closed` 1.
+/// bytes), closes the file and sets `replay_closed` 1.
 pub fn close_replay(race: &Race, system: &System) -> Result<(), Refused> {
     let shared = &race.shared;
     let replay = &race.replay;
-    if !shared.replay_file().replay_open {
+    if !shared.replay_open() {
         return Ok(());
     }
     while replay.replay_view().frames_in_block.get() != 0 {
@@ -356,11 +359,13 @@ pub fn close_replay(race: &Race, system: &System) -> Result<(), Refused> {
     replay.replay_view().frames_in_block.set(frames);
     crate::race::race_shell::seal_stage_time(race)?;
     {
-        let mut file = shared.replay_file_mut();
-        file.index.write_to(file.replay_handle);
-        crate::files::handle::close(file.replay_handle);
-        file.replay_open = false;
-        file.replay_closed = 1;
+        let mut block = shared.replay_file_mut();
+        // A failed block write inside the loop above has closed the file already.
+        if let Some(file) = shared.take_replay_file_id() {
+            block.index.write_to(file);
+            crate::files::handle::close(file);
+        }
+        block.replay_closed = 1;
     }
     Ok(())
 }
@@ -450,9 +455,8 @@ pub fn open_replay(race: &Race, o: crate::owners::Owners<'static>) -> Result<(),
         crate::files::handle::open_by_mode(&crate::race::replay_path::last_race(replay), 1)?;
     let failed = match opened {
         None => true,
-        Some(handle) => {
-            shared.replay_file_mut().replay_handle = handle;
-            shared.replay_file_mut().replay_open = true;
+        Some(file) => {
+            shared.set_replay_file_id(Some(file));
             replay.replay_view().file_offset.set(
                 replay
                     .replay_view()
@@ -462,7 +466,7 @@ pub fn open_replay(race: &Race, o: crate::owners::Owners<'static>) -> Result<(),
             );
             let mut head = shared.replays().header.read().to_vec();
             head.extend_from_slice(&extension_bytes);
-            !crate::files::handle::write_slice(shared.replay_file().replay_handle, &head).1
+            !crate::files::handle::write_slice(file, &head).1
         }
     };
     if failed {

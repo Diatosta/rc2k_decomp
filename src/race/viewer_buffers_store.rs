@@ -1,6 +1,5 @@
 //! The replay viewer's buffers: the panel fonts' colours, the block read from the replay file and
-//! the write cursor in it, the blocks' cameras, the one undo, the two marks, the clipboard and
-//! the two file handles of `race::save_viewed_replay`.
+//! the write cursor in it, the blocks' cameras, the one undo, the two marks and the clipboard.
 
 use crate::errors::BadInput;
 use rc2k_core::drive::replay_frames::{EXTENDED_FRAME_BYTES, EXTRA_TAPE_DWORDS, block_bytes};
@@ -37,10 +36,6 @@ pub struct ViewerBuffers {
     pub clip_places: [u32; 2 * MOST_BLOCKS as usize],
     /// The clipboard's cameras, 0x3840 bytes.
     pub clip_cameras: [u32; 2 * MOST_BLOCKS as usize],
-    /// The race's file, opened to read (`race::save_viewed_replay`).
-    pub from_file: u32,
-    /// The slot's file, made (`race::save_viewed_replay`).
-    pub to_file: u32,
     /// What follows the block's plain frame in a replay with the extra tape: the inputs of cars
     /// 2 and 3 (`EXTRA_TAPE_BYTES`). Past the old format's record, so it is not a place the
     /// camera marks' reads past their table reach.
@@ -84,8 +79,6 @@ impl ViewerBuffers {
             clip_blocks: 0,
             clip_places: [0; 2 * MOST_BLOCKS as usize],
             clip_cameras: [0; 2 * MOST_BLOCKS as usize],
-            from_file: 0,
-            to_file: 0,
             block_extra: [0; EXTRA_TAPE_DWORDS],
             extra_tape: false,
             block_tail: [0; TAIL_DWORDS],

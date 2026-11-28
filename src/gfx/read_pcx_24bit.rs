@@ -11,7 +11,7 @@
 //! the game.
 
 use crate::errors::BadInput;
-use crate::files::handle::{close, handle_size, open_by_mode, read_slice};
+use crate::files::handle::{FileId, close, open_by_mode, open_file_size, read_slice};
 use crate::gfx::lay_out_pcx::lay_out_pcx;
 use crate::gfx::pcx::HEADER_LEN;
 use crate::gfx::picture::with_buffer;
@@ -19,10 +19,10 @@ use crate::gfx::picture_error::{PictureError, PictureFailure};
 
 /// All of an open file's bytes, read at once (again while more comes, should the file be longer
 /// than it said), and whether no read failed.
-fn read_whole(file: u32) -> (Vec<u8>, bool) {
+fn read_whole(file: FileId) -> (Vec<u8>, bool) {
     let mut bytes = Vec::new();
     // One byte more than the size: a read that fills it all says there may be more.
-    let mut step = handle_size(file).map_or(0x2000, |size| size as usize + 1);
+    let mut step = open_file_size(file).map_or(0x2000, |size| size as usize + 1);
     loop {
         let had = bytes.len();
         bytes.resize(had + step, 0);

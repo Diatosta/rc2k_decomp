@@ -12,9 +12,8 @@
 //! - The connections that can be chosen (`Transport::connections`) and the compound addresses
 //!   that name one (`rc2k_core::net::address`) need no transport.
 
-use crate::net::dp_session::{
-    DEFAULT_PORT, Desc, Packet, Session, Signal, find_sessions, session_address,
-};
+use crate::net::dp_session::{DEFAULT_PORT, Desc, Packet, Session, find_sessions, session_address};
+use crate::platform::sync::Event;
 use rc2k_core::net::address::{
     self, AID_INET, AID_INET_PORT, AID_SERVICE_PROVIDER, Element, Guid, SP_TCPIP,
 };
@@ -75,15 +74,6 @@ pub(crate) struct Transport {
 pub(super) fn name_text(name: &[u8]) -> String {
     let n = name.iter().position(|&b| b == 0).unwrap_or(name.len());
     String::from_utf8_lossy(&name[..n]).into_owned()
-}
-
-/// A player's event signalled (`sync`'s handle).
-fn signal() -> Signal {
-    Arc::new(|event: u32| {
-        if event != 0 {
-            crate::platform::sync::set_event(event);
-        }
-    })
 }
 
 /// A new instance GUID (random).
@@ -270,12 +260,12 @@ impl Transport {
 
     // ---- players and groups ----
 
-    /// A player made, with `event` (a platform event, 0: none) signalled when a message comes
+    /// A player made, with `event` (none: no event) signalled when a message comes
     /// for it; `name` is text up to its NUL, `data` the player's record.
     pub(super) fn create_player(
         &self,
         name: &[u8],
-        event: u32,
+        event: Option<Event>,
         data: &[u8],
     ) -> Result<PlayerId, NetError> {
         self.session()?.create_player(&name_text(name), data, event)
@@ -375,7 +365,7 @@ fn host_tcp(desc: &Desc, port: u16, password: &[u8]) -> Result<Arc<Session>, Net
         instance: fresh_guid(),
         ..desc.clone()
     };
-    Session::host_locked(desc, port, signal(), password).map_err(|e| {
+    Session::host_locked(desc, port, password).map_err(|e| {
         // The usual cause is another program (often a second copy of this game) already
         // listening on the port.
         crate::program_log::log(&format!(
@@ -394,7 +384,7 @@ fn join_tcp(desc: &Desc, password: &[u8]) -> Result<Arc<Session>, NetError> {
         crate::program_log::log("net: the session to join is not in the list found");
         return Err(NetError::NoSessions);
     };
-    let joined = Session::join_with(at, signal(), password);
+    let joined = Session::join_with(at, password);
     if joined.is_ok() {
         crate::net::last_host::remember(at.ip());
     }
@@ -410,7 +400,7 @@ fn open_steam(how: Open, desc: &Desc, password: &[u8]) -> Result<Arc<Session>, N
                 instance: fresh_guid(),
                 ..desc.clone()
             };
-            let session = Session::host_over(desc.clone(), 0, signal(), password);
+            let session = Session::host_over(desc.clone(), 0, password);
             crate::net::steam::host(&session, &desc, !password.is_empty()).map_err(|e| {
                 crate::program_log::log(&format!(
                     "net: the Steam session could not be hosted: {e}"
@@ -422,7 +412,7 @@ fn open_steam(how: Open, desc: &Desc, password: &[u8]) -> Result<Arc<Session>, N
         }
         Open::Join => {
             let wire = crate::net::steam::join(&desc.instance)?;
-            Session::join_over(wire, 0, signal(), password)
+            Session::join_over(wire, 0, password)
         }
     }
 }
@@ -470,7 +460,9 @@ impl Transport {
                 ..Desc::default()
             };
             if transport.open(Open::Host, &desc, b"").is_ok() {
-                let player = transport.create_player(b"me\0", 0, &[]).expect("a player");
+                let player = transport
+                    .create_player(b"me\0", None, &[])
+                    .expect("a player");
                 let group = transport.create_group(b"group\0").expect("a group");
                 transport
                     .add_to_group(group, player)
@@ -545,12 +537,12 @@ mod tests {
         let _lock = crate::test_support::test_lock();
         let first = 47_700 + (std::process::id() % 200) as u16;
         let (port, host) = host_on_free_port(first, "test");
-        let host_player = host.create_player(b"host\0", 0, &[]).unwrap();
+        let host_player = host.create_player(b"host\0", None, &[]).unwrap();
 
         let guest = Transport::on_loopback(port);
         let instance = hear(&guest, "test");
         assert_eq!(guest.open(Open::Join, &desc(instance, "test"), b""), Ok(()));
-        let guest_player = guest.create_player(b"guest\0", 0, &[]).unwrap();
+        let guest_player = guest.create_player(b"guest\0", None, &[]).unwrap();
 
         assert_eq!(
             guest.send(guest_player, Target::Player(host_player), b"hello"),
@@ -590,7 +582,7 @@ mod tests {
         );
         assert_eq!(transport.initialize(b""), Err(NetError::InvalidParams));
         assert_eq!(
-            transport.create_player(b"a\0", 0, &[]),
+            transport.create_player(b"a\0", None, &[]),
             Err(NetError::Uninitialized)
         );
         assert!(transport.receive().is_none());
@@ -655,12 +647,12 @@ mod tests {
         let _lock = crate::test_support::test_lock();
         let first = 47_900 + (std::process::id() % 100) as u16;
         let (port, host) = host_on_free_port(first, "frozen");
-        let host_player = host.create_player(b"host\0", 0, &[]).unwrap();
+        let host_player = host.create_player(b"host\0", None, &[]).unwrap();
         let guest = Transport::on_loopback(port);
         let instance = hear(&guest, "frozen");
         let joined = guest.open(Open::Join, &desc(instance, "frozen"), b"");
         assert_eq!(joined, Ok(()), "port {port}, instance {instance:?}");
-        let guest_player = guest.create_player(b"guest\0", 0, &[]).unwrap();
+        let guest_player = guest.create_player(b"guest\0", None, &[]).unwrap();
 
         // The program's side: this machine is the joined transport's player, with the session's
         // host as player 0 of its table (a box: the game's own state stays as it is).

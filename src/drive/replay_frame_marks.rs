@@ -9,7 +9,7 @@ use crate::race::viewer_buffers_store::ViewerBuffers;
 /// table's 0x708: past it the marks are the fields that follow the cameras in the viewer's
 /// buffers, in order, to the record's end.
 fn marks_at(buffers: &ViewerBuffers, at: usize) -> Result<[u32; 2], BadInput> {
-    let runs: [&[u32]; 12] = [
+    let runs: [&[u32]; 10] = [
         &buffers.block_cameras,
         std::slice::from_ref(&buffers.undo_blocks),
         &buffers.undo_places,
@@ -20,8 +20,6 @@ fn marks_at(buffers: &ViewerBuffers, at: usize) -> Result<[u32; 2], BadInput> {
         std::slice::from_ref(&buffers.clip_blocks),
         &buffers.clip_places,
         &buffers.clip_cameras,
-        std::slice::from_ref(&buffers.from_file),
-        std::slice::from_ref(&buffers.to_file),
     ];
     let mut bytes = [0; 8];
     for (k, out) in bytes.iter_mut().enumerate() {

@@ -13,7 +13,7 @@ pub(super) fn create_player(net: &Net, lines: &NetTexts) -> Result<bool, Refused
     let Some(transport) = link.transport() else {
         return Ok(false);
     };
-    let made = transport.create_player(&name, vars.event.raw(), &vars.own.bytes());
+    let made = transport.create_player(&name, vars.event.get(), &vars.own.bytes());
     if let Ok(id) = made {
         link.set_player_id(id);
     }

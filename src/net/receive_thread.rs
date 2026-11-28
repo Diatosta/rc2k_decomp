@@ -5,14 +5,14 @@
 
 use crate::errors::Refused;
 use crate::net::owner::Net;
+use crate::platform::sync::Wait;
 use crate::system::owner::System;
-use rc2k_core::threading::Waited;
 use std::sync::atomic::Ordering;
 
 const START_TEXT: &std::ffi::CStr = c"NETRXTDB:START";
 const QUIT_TEXT: &std::ffi::CStr = c"NETRXTDB:QUIT";
-/// The wait for the event, in milliseconds.
-const WAIT: u32 = 1000;
+/// How long the wait for the event lasts at most.
+const WAIT: std::time::Duration = std::time::Duration::from_millis(1000);
 
 /// Runs to the thread's end.
 pub fn receive_thread(net: &Net, system: &System) -> Result<(), Refused> {
@@ -25,9 +25,13 @@ pub fn receive_thread(net: &Net, system: &System) -> Result<(), Refused> {
         crate::logfile::log_write::log_nul(&START_TEXT, true, 2);
         if !vars.receive_done.is_set() {
             loop {
-                // A wait that fails counts as the time running out.
-                let waited = Waited::of(crate::platform::sync::wait(vars.event.raw(), WAIT));
-                if waited == Waited::Signalled {
+                // No event (not made yet, or let go at the shut-down) counts as the time running
+                // out.
+                let waited = vars
+                    .event
+                    .get()
+                    .map_or(Wait::TimedOut, |event| event.wait(WAIT));
+                if waited == Wait::Signalled {
                     vars.receiver.receiving.set(true);
                     if net.race_slot.is_on() {
                         match crate::net::take_messages::take_messages(

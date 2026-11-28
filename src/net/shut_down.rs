@@ -7,8 +7,6 @@ pub fn shut_down(
 ) -> Result<(), Refused> {
     let vars = &o.net.vars;
     crate::net::stop::stop(o, o.net, lines)?;
-    if let Some(handle) = vars.event.take() {
-        crate::platform::sync::close(handle);
-    }
+    vars.event.take();
     Ok(())
 }

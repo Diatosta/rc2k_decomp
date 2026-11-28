@@ -90,7 +90,7 @@ pub fn layout_shown(race: &Race, layout: u8) -> Option<rc2k_core::race::layouts:
 /// a race of more than two players, or the viewer's open replay of the own format that offers a
 /// group of them.
 pub fn splits_past_two(race: &Race) -> bool {
-    let viewed_group = if race.shared.replay_file().replay_open && race.viewer_buffers().v2 {
+    let viewed_group = if race.shared.replay_open() && race.viewer_buffers().v2 {
         race.replay
             .v2()
             .lock()

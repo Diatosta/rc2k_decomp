@@ -4,7 +4,7 @@
 //! failed read (nothing written then but the packed bytes).
 
 use crate::errors::{BadInput, Refused};
-use crate::files::handle::read_slice;
+use crate::files::handle::{FileId, read_slice};
 use crate::race::owner::Race;
 use crate::system::owner::System;
 
@@ -15,7 +15,7 @@ use crate::system::owner::System;
 pub fn read_packed(
     race: &Race,
     system: &System,
-    file: u32,
+    file: FileId,
     count: u32,
 ) -> Result<(u32, bool, Option<bool>), Refused> {
     match read(race, system, file, count) {
@@ -32,7 +32,7 @@ pub fn read_packed(
 fn read(
     race: &Race,
     system: &System,
-    file: u32,
+    file: FileId,
     count: u32,
 ) -> Result<(u32, bool, Option<bool>), Refused> {
     let work = &system.work();
