@@ -2,6 +2,17 @@
 
 use std::ffi::CStr;
 
+/// A shader's text from literal parts, `include_str!`s among them, as the C string the driver
+/// takes.
+macro_rules! shader_text {
+    ($($part:expr),+ $(,)?) => {
+        match CStr::from_bytes_with_nul(concat!($($part,)+ "\0").as_bytes()) {
+            Ok(text) => text,
+            Err(_) => panic!("a shader's text holds a NUL"),
+        }
+    };
+}
+
 // The game's screen in clip space: as `scene.vert`. There is no `noperspective` in ES 3.0: a
 // value times W, interpolated with W and divided by it, comes out straight across the screen.
 pub(super) const SCENE_VS: &CStr = c"#version 300 es
@@ -60,7 +71,8 @@ void main() {
 /// them is decided per pixel, and the passes and vertex values the kind does not have
 /// (`FIRST_TEXTURE`, `FIRST_FOG`, `SECOND`, `SECOND_TEXTURE`, `SECOND_FOG`) are left out of both
 /// shaders.
-pub(super) const SCENE_FS: &CStr = c"#version 300 es
+pub(super) const SCENE_FS: &CStr = shader_text!(
+    "#version 300 es
 precision mediump float;
 in highp vec4 v_colour; in highp float v_w;
 #ifdef FIRST_TEXTURE
@@ -101,31 +113,23 @@ vec4 fetch(sampler2DArray a, sampler2DArray b, int unit, highp vec3 at) {
 #endif
     return unit == 0 ? texture(a, at) : texture(b, at);
 }
+",
+    include_str!("../shaders/pixel_rules.glsl"),
+    "
+// The alpha test and the fog, left out by the shader cuts.
 bool passes(int function, float reference, float value) {
 #ifdef CUT_ALPHA
     return true;
+#else
+    return alpha_passes(function, reference, value);
 #endif
-    if (function == ALPHA_NEVER) return false;
-    if (function == ALPHA_LESS) return value < reference;
-    if (function == ALPHA_EQUAL) return value == reference;
-    if (function == ALPHA_LESS_OR_EQUAL) return value <= reference;
-    if (function == ALPHA_GREATER) return value > reference;
-    if (function == ALPHA_NOT_EQUAL) return value != reference;
-    if (function == ALPHA_GREATER_OR_EQUAL) return value >= reference;
-    return true;
 }
-vec4 mixed(vec4 colour, vec4 texel, int mixing, int flags) {
-    if (mixing == MIXING_TEXEL) return texel;
-    if (mixing == MIXING_PRODUCT) return texel * colour;
-    return vec4(texel.rgb * colour.rgb, (flags & FLAG_TEXTURE_HAS_ALPHA) != 0 ? texel.a : colour.a);
-}
-vec4 fogged(vec4 c, float fog, vec4 fog_colour, int flags) {
+vec4 fog_applied(vec4 c, float fog, vec4 fog_colour, int flags) {
 #ifdef CUT_FOG
     return c;
+#else
+    return fogged(c, fog, fog_colour, flags);
 #endif
-    if ((flags & FLAG_FOG) == 0) return c;
-    float kept = clamp(fog, 0.0, 1.0);
-    return vec4(c.rgb * kept + fog_colour.rgb * (1.0 - kept), c.a);
 }
 #ifdef CUT_SECOND
 #define SECOND_PASS false
@@ -152,7 +156,7 @@ void main() {
     if (alpha_function != 0 && !passes(alpha_function, alpha_reference, c.a)) discard;
 #endif
 #ifdef FIRST_FOG
-    c = fogged(c, v_fog / v_w, fog_colour, flags);
+    c = fog_applied(c, v_fog / v_w, fog_colour, flags);
 #endif
 #ifdef SECOND
     if (SECOND_PASS) {
@@ -167,7 +171,7 @@ void main() {
 #endif
         if (alpha_function2 == 0 || passes(alpha_function2, alpha_reference2, d.a)) {
 #ifdef SECOND_FOG
-            d = fogged(d, v_fog2 / v_w, fog_colour2, flags2);
+            d = fog_applied(d, v_fog2 / v_w, fog_colour2, flags2);
 #endif
             c = vec4(d.rgb * d.a + under.rgb * (1.0 - d.a), d.a * d.a + under.a * (1.0 - d.a));
         } else {
@@ -177,7 +181,8 @@ void main() {
 #endif
     result = c;
 }
-";
+"
+);
 
 /// A picture over a rectangle of the target: `flip` for what the GL's own origin has upside
 /// down (the frame buffer object's).
@@ -208,52 +213,79 @@ void main() {
 ";
 
 /// The canvas's written pixels only.
-pub(super) const OVERLAY_FS: &CStr = c"#version 300 es
+pub(super) const OVERLAY_FS: &CStr = shader_text!(
+    "#version 300 es
 precision mediump float;
 in vec2 v_uv; out vec4 result; uniform sampler2D canvas;
-void main() {
+",
+    include_str!("../shaders/overlay_rules.glsl"),
+    "void main() {
     vec4 pixel = texture(canvas, v_uv); // blue first
-    uvec4 bytes = uvec4(pixel * 255.0 + 0.5);
-    if (bytes == uvec4(0xFF, 0x00, 0xFF, 0xA5)) discard;
-    // A top byte between 0 and 255 is a translucent white's alpha (a button picture's edge).
-    float alpha = (bytes.a == 0u || bytes.a == 255u) ? 1.0 : pixel.a;
-    result = vec4(pixel.bgr, alpha);
+    result = vec4(pixel.bgr, overlay_alpha(pixel));
 }
-";
+"
+);
 
-/// A whole picture of the game's bytes (blue first).
-///
-/// Beside the picture (`v_uv` outside the texture) the window shows black (`bars`, or no wash
-/// yet) or the menu's wash: its background picture blurred and darkened, over the whole window
-/// (`v_win`).
-pub(super) const CANVAS_FS: &CStr = c"#version 300 es
+/// The window beside a picture of the frame's shape (`v_uv` outside the texture): black (`bars`,
+/// or no wash yet) or the menu's wash. The program declares `bars`, `has_wash`, `wash` and `v_win`
+/// first.
+macro_rules! beside_picture {
+    () => {
+        "vec4 beside_picture() {
+    return (bars > 0.5 || has_wash < 0.5)
+        ? vec4(0.0, 0.0, 0.0, 1.0) : vec4(texture(wash, v_win).bgr, 1.0);
+}
+"
+    };
+}
+
+/// The program showing a picture of the frame's bytes, in the order of colours `$swizzle` names,
+/// beside it as `beside_picture!`.
+macro_rules! picture_fs {
+    ($swizzle:literal) => {
+        shader_text!(
+            "#version 300 es
 precision mediump float;
 in vec2 v_uv; in vec2 v_win; out vec4 result;
 uniform sampler2D canvas; uniform sampler2D wash; uniform float bars; uniform float has_wash;
-void main() {
+",
+            beside_picture!(),
+            "void main() {
     if (v_uv != clamp(v_uv, 0.0, 1.0)) {
-        result = (bars > 0.5 || has_wash < 0.5)
-            ? vec4(0.0, 0.0, 0.0, 1.0) : vec4(texture(wash, v_win).bgr, 1.0);
+        result = beside_picture();
         return;
     }
     vec2 half_texel = 0.5 / vec2(textureSize(canvas, 0));
-    result = vec4(texture(canvas, clamp(v_uv, half_texel, 1.0 - half_texel)).bgr, 1.0);
+    result = vec4(texture(canvas, clamp(v_uv, half_texel, 1.0 - half_texel)).",
+            $swizzle,
+            ", 1.0);
 }
-";
+"
+        )
+    };
+}
+
+/// A whole picture of the game's bytes (blue first).
+///
+/// Beside the picture the window shows black (`bars`, or no wash yet) or the menu's wash: its
+/// background picture blurred and darkened, over the whole window (`v_win`).
+pub(super) const CANVAS_FS: &CStr = picture_fs!("bgr");
 
 /// The frame buffer object's picture of a menu whose 3D was drawn larger (`HighTarget`): where it
 /// is still what it was when the 3D was drawn (`kept`) the larger 3D picture is taken, where the
 /// game drew over it since (the text and the buttons) the frame's own picture, beside it as
 /// `CANVAS_FS`.
-pub(super) const MERGE_FS: &CStr = c"#version 300 es
+pub(super) const MERGE_FS: &CStr = shader_text!(
+    "#version 300 es
 precision highp float;
 in vec2 v_uv; in vec2 v_win; out vec4 result;
 uniform sampler2D canvas; uniform sampler2D kept; uniform sampler2D high;
 uniform sampler2D wash; uniform float bars; uniform float has_wash;
-void main() {
+",
+    beside_picture!(),
+    "void main() {
     if (v_uv != clamp(v_uv, 0.0, 1.0)) {
-        result = (bars > 0.5 || has_wash < 0.5)
-            ? vec4(0.0, 0.0, 0.0, 1.0) : vec4(texture(wash, v_win).bgr, 1.0);
+        result = beside_picture();
         return;
     }
     ivec2 size = textureSize(canvas, 0);
@@ -266,36 +298,67 @@ void main() {
         result = vec4(texture(canvas, at).rgb, 1.0);
     }
 }
-";
+"
+);
 
 /// The frame buffer object's picture (red first), beside it as `CANVAS_FS`.
-pub(super) const TARGET_FS: &CStr = c"#version 300 es
-precision mediump float;
-in vec2 v_uv; in vec2 v_win; out vec4 result;
-uniform sampler2D canvas; uniform sampler2D wash; uniform float bars; uniform float has_wash;
-void main() {
-    if (v_uv != clamp(v_uv, 0.0, 1.0)) {
-        result = (bars > 0.5 || has_wash < 0.5)
-            ? vec4(0.0, 0.0, 0.0, 1.0) : vec4(texture(wash, v_win).bgr, 1.0);
-        return;
-    }
-    vec2 half_texel = 0.5 / vec2(textureSize(canvas, 0));
-    result = vec4(texture(canvas, clamp(v_uv, half_texel, 1.0 - half_texel)).rgb, 1.0);
-}
-";
+pub(super) const TARGET_FS: &CStr = picture_fs!("rgb");
 
 /// The frame buffer object's picture stretched into a picture of `picture` pixels (the rear-view
 /// mirror's): each pixel the frame's at its place scaled down in whole numbers, as the game's own
 /// copy of the screen takes it, its alpha full, blue first as the game's textures are; the
 /// picture's rows top first, the frame buffer object's bottom first.
-pub(super) const STRETCH_FS: &CStr = c"#version 300 es
+pub(super) const STRETCH_FS: &CStr = shader_text!(
+    "#version 300 es
 precision highp float; precision highp int;
 in vec2 v_uv; out vec4 result;
 uniform sampler2D frame; uniform vec2 picture;
-void main() {
-    ivec2 at = ivec2(gl_FragCoord.xy);
+",
+    include_str!("../shaders/stretch_rules.glsl"),
+    "void main() {
     ivec2 from = textureSize(frame, 0);
-    ivec2 size = ivec2(picture);
-    result = vec4(texelFetch(frame, ivec2(at.x * from.x / size.x, from.y - 1 - at.y * from.y / size.y), 0).bgr, 1.0);
+    ivec2 source = stretch_source(ivec2(gl_FragCoord.xy), from, ivec2(picture));
+    result = vec4(texelFetch(frame, ivec2(source.x, from.y - 1 - source.y), 0).bgr, 1.0);
+}
+"
+);
+
+/// A rectangle of the atlas at whole pixels of the screen: the corner's place on the screen in
+/// pixels and its atlas texel, and the first texel of its palette (x of at most -2: a solid
+/// colour).
+pub(super) const LAYER2D_VS: &CStr = c"#version 300 es
+layout(location=0) in vec4 corner;
+layout(location=1) in vec2 palette;
+uniform vec2 size;
+out highp vec2 v_texel;
+flat out highp vec2 v_palette;
+void main() {
+    gl_Position = vec4(corner.x / size.x * 2.0 - 1.0, 1.0 - corner.y / size.y * 2.0, 0.0, 1.0);
+    v_texel = corner.zw;
+    v_palette = palette;
 }
 ";
+
+/// The atlas' texel of the rectangle's pixel (`quad_pixel`). The palettes are a texture of their
+/// own, not the atlas' first rows: they are rewritten every frame the highlighted font pulses,
+/// and writing a texture the last frame still reads stalls the driver. The atlas holds the game's
+/// bytes, blue first, and the target red first. The values reach 2048, which half precision
+/// cannot tell apart: all of it is `highp`.
+pub(super) const LAYER2D_FS: &CStr = shader_text!(
+    "#version 300 es
+precision highp float;
+precision highp int;
+in highp vec2 v_texel;
+flat in highp vec2 v_palette;
+out vec4 result;
+uniform highp sampler2D atlas;
+uniform highp sampler2D palettes;
+vec4 atlas_texel(ivec2 at) { return texelFetch(atlas, at, 0).bgra; }
+vec4 palette_texel(ivec2 at) { return texelFetch(palettes, at, 0).bgra; }
+",
+    include_str!("../shaders/quad_rules.glsl"),
+    "void main() {
+    result = quad_pixel(v_texel, v_palette);
+}
+"
+);
