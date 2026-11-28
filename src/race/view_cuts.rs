@@ -1,9 +1,9 @@
 //! A developer switch that turns the view's cuts off, to see what they take away:
 //! `RC2K_VIEW_CUTS` is a comma list of `cells` (the cells outside the view's cone are not left
 //! out), `hidden` (a face is not hidden by its first point's place), `corners` (a face is not
-//! left out when none of its corners is in sight), `distance` (the far cells' limit); `sight` is
-//! the first three and `all` the four. Unset, the game cuts as it always does. Read once; not a
-//! player's option.
+//! left out when none of its corners is in sight), `distance` (the far cells' limit), `depth`
+//! (the far depth every polygon is clipped at); `sight` is the first three and `all` the five.
+//! Unset, the game cuts as it always does. Read once; not a player's option.
 
 use std::sync::OnceLock;
 
@@ -14,6 +14,7 @@ pub struct ViewCutsOff {
     pub hidden: bool,
     pub corners: bool,
     pub distance: bool,
+    pub depth: bool,
 }
 
 impl ViewCutsOff {
@@ -26,6 +27,7 @@ impl ViewCutsOff {
             off.hidden |= sight || name == "hidden";
             off.corners |= sight || name == "corners";
             off.distance |= name == "all" || name == "distance";
+            off.depth |= name == "all" || name == "depth";
         }
         off
     }
@@ -53,6 +55,9 @@ mod tests {
         assert!(sight.cells && sight.hidden && sight.corners && !sight.distance);
         let some = ViewCutsOff::parse("cells,distance");
         assert!(some.cells && !some.hidden && !some.corners && some.distance);
-        assert!(ViewCutsOff::parse("all").distance);
+        let all = ViewCutsOff::parse("all");
+        assert!(all.distance && all.depth);
+        let depth = ViewCutsOff::parse("depth");
+        assert!(depth.depth && !depth.distance && !depth.cells);
     }
 }

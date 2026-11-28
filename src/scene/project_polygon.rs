@@ -48,6 +48,7 @@ pub fn project_entries(
         return Err(BadInput("no points or no records for them").into());
     }
     let far = view.polygon.window.borrow().farthest;
+    let far_cut_off = crate::race::view_cuts::off().depth;
     let mut outside = 0u32;
     for entry in entries {
         let point = project_point(part, entry.point.get(), reads, view)?;
@@ -61,9 +62,10 @@ pub fn project_entries(
         let near = depth
             .partial_cmp(&NEAR)
             .is_none_or(std::cmp::Ordering::is_lt);
-        let in_reach = depth
-            .partial_cmp(&far)
-            .is_none_or(std::cmp::Ordering::is_lt);
+        let in_reach = far_cut_off
+            || depth
+                .partial_cmp(&far)
+                .is_none_or(std::cmp::Ordering::is_lt);
         if near || !in_reach {
             outside += 1;
         }
