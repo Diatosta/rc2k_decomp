@@ -98,7 +98,15 @@ impl Gpu {
             gl.clear(DEPTH_BIT);
         }
         let small_framebuffer = small.framebuffer;
-        self.draw_batches(batches, width, height, percent);
+        let through = Through {
+            slot: Slot::Small,
+            framebuffer: small_framebuffer,
+            colour: small.colour,
+            size: small.size,
+            viewport: part,
+            percent,
+        };
+        self.draw_batches_through(batches, (width, height), &through)?;
         self.plain_state();
         let gl = &self.gl;
         gl.bind_framebuffer(READ_FRAMEBUFFER, small_framebuffer);
@@ -225,11 +233,27 @@ impl Gpu {
             gl.clear(DEPTH_BIT);
         }
         let kept_framebuffer = high.kept_framebuffer;
-        self.draw_batches(batches, width, height, percent);
+        let larger = Through {
+            slot: Slot::High,
+            framebuffer: high.framebuffer[into],
+            colour: high.colour[into],
+            size,
+            viewport: size,
+            percent,
+        };
+        self.draw_batches_through(batches, (width, height), &larger)?;
         let gl = &self.gl;
         gl.bind_framebuffer(FRAMEBUFFER, self.framebuffer);
         gl.viewport(0, 0, width, height);
-        self.draw_batches(batches, width, height, 100);
+        let own = Through {
+            slot: Slot::Screen,
+            framebuffer: self.framebuffer,
+            colour: self.colour,
+            size: (width, height),
+            viewport: (width, height),
+            percent: 100,
+        };
+        self.draw_batches_through(batches, (width, height), &own)?;
         self.plain_state();
         let gl = &self.gl;
         gl.bind_framebuffer(READ_FRAMEBUFFER, self.framebuffer);

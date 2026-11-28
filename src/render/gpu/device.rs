@@ -84,6 +84,10 @@ pub fn start(device: Device) -> bool {
             *crate::render::backend::lock() =
                 Some(crate::render::backend::Running::Vulkan(Box::new(gpu)));
             crate::render::gpu_started();
+            crate::render::sampling::set_limits(crate::render::sampling::Limits {
+                anisotropy: device.anisotropy_limit(),
+                samples: device.max_samples(),
+            });
             true
         }
         Err(why) => {

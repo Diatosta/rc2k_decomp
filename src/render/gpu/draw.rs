@@ -5,14 +5,15 @@ use super::*;
 /// The lists one flush fills, kept in the `Gpu` and cleared (not made again) for the next.
 #[derive(Default)]
 pub(super) struct FlushScratch {
-    /// Each batch's pipeline.
+    /// Each batch's pipeline: for the plain passes, or when the flush's 3D is multisampled, for
+    /// those.
     pipelines: Vec<Pipeline>,
     /// Each texture sent, with where its bytes lie in the transfer buffer.
     placed: Vec<(TextureNote, u32)>,
 }
 
 /// What one flush works on: planned first, then sent in the passes below.
-struct Flush {
+pub(super) struct Flush {
     cuts: Cuts,
     two_d: super::quads::Prepared,
     /// The textures to send with their bytes (and smaller levels).
@@ -29,6 +30,15 @@ struct Flush {
     smaller: bool,
     /// A menu's 3D drawn larger, at this percent.
     high: Option<u32>,
+    /// The samples a pixel of this flush's 3D has: 1 (the plain passes) or the chosen number.
+    samples: u32,
+}
+
+impl Flush {
+    /// Whether the 3D is drawn in the colour target's own pass, and not through other targets.
+    fn draws_in_target_pass(&self) -> bool {
+        !self.smaller && self.high.is_none() && self.samples == 1
+    }
 }
 
 impl Gpu {
@@ -76,6 +86,7 @@ impl Gpu {
     ) -> Result<Flush, String> {
         let cuts = crate::render::dev::gpu_cut::live();
         self.note_cuts(cuts);
+        self.apply_sampling_choices()?;
         self.ensure_check()?;
         let stride = self.width as usize * 4;
         let rows = rows
@@ -145,6 +156,21 @@ impl Gpu {
         if let Some(high) = high {
             self.ensure_menu_high(high)?;
         }
+        // Multisampling (the debug cuts and the check draw it whole, as the plain passes).
+        let samples = if self.samples > 1
+            && !batches.batches.is_empty()
+            && !cuts.scene
+            && !cuts.half
+            && self.check.is_none()
+            && !crate::gfx::draw2d::quad_check::only_2d()
+        {
+            self.samples
+        } else {
+            1
+        };
+        if samples > 1 {
+            self.ensure_multisampled_for(smaller, high)?;
+        }
         cuts.apply(&mut batches);
         Ok(Flush {
             cuts,
@@ -158,6 +184,7 @@ impl Gpu {
             percent,
             smaller,
             high,
+            samples,
         })
     }
 
@@ -220,7 +247,7 @@ impl Gpu {
         } = scratch;
         pipelines.clear();
         for batch in &flush.batches.batches {
-            pipelines.push(self.pipeline(batch.pipeline)?);
+            pipelines.push(self.pipeline(batch.pipeline, flush.samples)?);
         }
         let vertex_data: &[u8] = sdl_gpu::words_as_bytes(&flush.batches.vertices);
         self.fill_transfer(self.transfer, 0, vertex_data)?;
@@ -340,6 +367,10 @@ impl Gpu {
         if flush.smaller {
             self.small_passes(buffer, flush, pipelines);
         }
+        if flush.samples > 1 && !flush.smaller && flush.high.is_none() {
+            let drawn = (Slot::Screen, self.colour, None, 100);
+            self.draw_multisampled(buffer, flush, pipelines, drawn);
+        }
         if let Some(targets) = check_targets {
             self.check_second_drawing(buffer, flush, pipelines, targets);
         }
@@ -347,7 +378,7 @@ impl Gpu {
 
     /// The batches' draws into `pass`, their rectangles scaled with the viewport (the `half`
     /// cut's and the small 3D's) by `percent`.
-    fn draw_batches(
+    pub(super) fn draw_batches(
         &self,
         buffer: &sdl_gpu::CommandBuffer,
         pass: &sdl_gpu::RenderPass,
@@ -435,10 +466,7 @@ impl Gpu {
             }
             self.draw_2d(buffer, &pass, &flush.two_d);
         }
-        if !cuts.scene
-            && !flush.smaller
-            && flush.high.is_none()
-            && !crate::gfx::draw2d::quad_check::only_2d()
+        if !cuts.scene && flush.draws_in_target_pass() && !crate::gfx::draw2d::quad_check::only_2d()
         {
             self.draw_batches(
                 buffer,
@@ -474,21 +502,31 @@ impl Gpu {
             }
             Some(held) => {
                 let into = 1 - held;
-                let inputs = (self.merge, self.colour, self.samplers[3], self.nearest);
+                let inputs = (self.merge, self.colour, self.smooth, self.nearest);
                 Self::merge_into(buffer, inputs, &high, high.colour[held], high.colour[into]);
                 into
             }
         };
-        let clear = std::mem::replace(&mut high.depth_is_new, false);
-        let pass = buffer.begin_render_pass(high.colour[into], high.depth, clear);
-        pass.set_viewport(size.0 as f32, size.1 as f32);
-        self.draw_batches(buffer, &pass, flush, pipelines, percent);
-        pass.end();
+        if flush.samples > 1 {
+            let larger = (Slot::High, high.colour[into], Some(size), percent);
+            self.draw_multisampled(buffer, flush, pipelines, larger);
+        } else {
+            let clear = std::mem::replace(&mut high.depth_is_new, false);
+            let pass = buffer.begin_render_pass(high.colour[into], high.depth, clear);
+            pass.set_viewport(size.0 as f32, size.1 as f32);
+            self.draw_batches(buffer, &pass, flush, pipelines, percent);
+            pass.end();
+        }
         // The same 3D in the frame's own picture, which the 2D after it is drawn over, and
         // what it then holds kept to tell where that 2D is.
-        let pass = buffer.begin_render_pass(self.colour, self.depth, false);
-        self.draw_batches(buffer, &pass, flush, pipelines, 100);
-        pass.end();
+        if flush.samples > 1 {
+            let own = (Slot::Screen, self.colour, None, 100);
+            self.draw_multisampled(buffer, flush, pipelines, own);
+        } else {
+            let pass = buffer.begin_render_pass(self.colour, self.depth, false);
+            self.draw_batches(buffer, &pass, flush, pipelines, 100);
+            pass.end();
+        }
         buffer.blit(self.colour, full, high.kept, full, false);
         self.frame_high = Some(into);
         self.menu_high = Some(high);
@@ -514,11 +552,16 @@ impl Gpu {
             rc2k_core::gfx::render_scale::scaled(full.1 as usize, percent) as u32,
         );
         buffer.blit(self.colour, full, small.colour, part, false);
-        let clear = std::mem::replace(&mut small.depth_is_new, false);
-        let pass = buffer.begin_render_pass(small.colour, small.depth, clear);
-        pass.set_viewport(part.0 as f32, part.1 as f32);
-        self.draw_batches(buffer, &pass, flush, pipelines, percent);
-        pass.end();
+        if flush.samples > 1 {
+            let smaller = (Slot::Small, small.colour, Some(part), percent);
+            self.draw_multisampled(buffer, flush, pipelines, smaller);
+        } else {
+            let clear = std::mem::replace(&mut small.depth_is_new, false);
+            let pass = buffer.begin_render_pass(small.colour, small.depth, clear);
+            pass.set_viewport(part.0 as f32, part.1 as f32);
+            self.draw_batches(buffer, &pass, flush, pipelines, percent);
+            pass.end();
+        }
         buffer.blit(small.colour, part, self.colour, full, percent > 100);
         self.small = Some(small);
     }
@@ -567,6 +610,7 @@ impl Gpu {
         if let Some(high) = self.menu_high.as_mut() {
             high.depth_is_new = true;
         }
+        self.multisampled.new_frame();
         if let Some(check) = self.check.as_mut() {
             check.depth_is_new = true;
         }

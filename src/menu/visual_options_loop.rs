@@ -35,5 +35,8 @@ pub const SCREEN: Screen = Screen {
 };
 
 pub fn run(o: crate::owners::Owners<'static>) -> Result<(), crate::errors::Refused> {
-    screen_entry(o, ScreenId::VisualOptions)
+    crate::menu::graphics_page::reset();
+    let left = screen_entry(o, ScreenId::VisualOptions);
+    crate::menu::graphics_page::reset();
+    left
 }

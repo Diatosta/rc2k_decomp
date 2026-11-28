@@ -15,6 +15,7 @@
 mod draw;
 mod layer2d;
 mod mirror;
+mod multisample;
 mod pipeline_change;
 mod present;
 mod programs;
@@ -23,6 +24,7 @@ mod targets;
 mod textures;
 mod thread;
 
+use self::multisample::{Slot, Through};
 use self::sources::*;
 pub use self::thread::Front;
 #[cfg(handheld)]
@@ -77,6 +79,7 @@ const DEPTH_BIT: u32 = 0x0100;
 /// The panel.
 pub const PANEL: (i32, i32) = (720, 480);
 
+#[derive(Clone)]
 struct Quad {
     program: u32,
     flip: i32,
@@ -295,6 +298,12 @@ pub struct Gpu {
     mirror: Option<mirror::MirrorLayers>,
     /// The program that stretches the frame into it.
     stretch: Option<Quad>,
+    /// The program that copies the frame's picture into a multisampled target, once a draw
+    /// asked for it.
+    copy: Option<Quad>,
+    /// The multisampled targets (`multisample`) and the anisotropy the samplers were set to.
+    multisampled: multisample::MultisampledTargets,
+    anisotropy: u32,
 }
 
 /// The targets of a menu's 3D drawn larger than the menu's frame, so that it is sharp on a window
@@ -424,12 +433,16 @@ impl Gpu {
             textures: Default::default(),
             mirror: None,
             stretch: None,
+            copy: None,
+            multisampled: Default::default(),
+            anisotropy: 1,
             gl,
         };
         if let Err(why) = gpu.set_up() {
             return Err((why, gpu.gl.close_after_failure()));
         }
         gpu.set_up_done = true;
+        gpu.note_sampling_limits();
         Ok(gpu)
     }
 

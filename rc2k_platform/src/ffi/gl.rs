@@ -16,6 +16,7 @@
 //! its attributes read end the program with the reason. The pixel calls are RGBA bytes only.
 
 use rc2k_core::gfx::gpu_extent::{ExtentRefused, GlExtent};
+use rc2k_core::gfx::sampling_levels::{ANISOTROPY, MULTISAMPLING};
 use std::cell::RefCell;
 use std::ffi::{CStr, CString, c_char, c_void};
 
@@ -100,6 +101,7 @@ library! { Table {
     glGenSamplers: fn(i32, *mut u32);
     glBindSampler: fn(u32, u32);
     glSamplerParameteri: fn(u32, u32, i32);
+    glSamplerParameterf: fn(u32, u32, f32);
     glGenBuffers: fn(i32, *mut u32);
     glBindBuffer: fn(u32, u32);
     glBufferData: fn(u32, isize, *const c_void, u32);
@@ -136,6 +138,10 @@ library! { Table {
     glDeleteBuffers: fn(i32, *const u32);
     glDeleteVertexArrays: fn(i32, *const u32);
     glGetString: fn(u32) -> *const c_char;
+    glGetStringi: fn(u32, u32) -> *const c_char;
+    glGetIntegerv: fn(u32, *mut i32);
+    glGetFloatv: fn(u32, *mut f32);
+    glRenderbufferStorageMultisample: fn(u32, i32, u32, i32, i32);
 } }
 
 /// Where the context's frames go, and what keeps the context alive.
@@ -534,6 +540,45 @@ impl Gles {
         }
     }
 
+    /// Whether this is a desktop OpenGL context (not ES, not the browser's).
+    pub fn is_desktop(&self) -> bool {
+        self.desktop
+    }
+
+    /// The most samples a pixel of a colour and a depth renderbuffer can have (1: none): 2, 4
+    /// or 8.
+    pub fn max_samples(&self) -> u32 {
+        let mut samples = 0;
+        // SAFETY: room for the one out-value.
+        unsafe { (self.table.glGetIntegerv)(0x8D57, &raw mut samples) };
+        MULTISAMPLING.nearest(samples.max(0) as u32)
+    }
+
+    /// The most anisotropy the context's textures take (1: none), when the driver has the
+    /// extension for it.
+    pub fn max_anisotropy(&self) -> u32 {
+        let mut count = 0;
+        // SAFETY: room for the one out-value.
+        unsafe { (self.table.glGetIntegerv)(0x821D, &raw mut count) };
+        let has = (0..count.max(0) as u32).any(|n| {
+            // SAFETY: the GL answers a NUL-ended text that stays valid, or null.
+            let name = unsafe { (self.table.glGetStringi)(0x1F03, n) };
+            // SAFETY: as above; a non-null answer is a C string.
+            !name.is_null()
+                && matches!(
+                    unsafe { CStr::from_ptr(name) }.to_bytes(),
+                    b"GL_EXT_texture_filter_anisotropic" | b"GL_ARB_texture_filter_anisotropic"
+                )
+        });
+        if !has {
+            return 1;
+        }
+        let mut limit = 1.0_f32;
+        // SAFETY: room for the one out-value.
+        unsafe { (self.table.glGetFloatv)(0x84FF, &raw mut limit) };
+        ANISOTROPY.nearest(limit.max(1.0) as u32)
+    }
+
     /// A shader let go (one a program is made from is kept by the program until it is deleted).
     pub fn delete_shader(&self, shader: u32) {
         // SAFETY: a plain number; the GL ignores a name it does not know.
@@ -807,6 +852,12 @@ impl Gles {
         unsafe { (self.table.glSamplerParameteri)(sampler, parameter, value) };
     }
 
+    /// A sampler's float parameter (the anisotropy).
+    pub fn sampler_parameter_float(&self, sampler: u32, parameter: u32, value: f32) {
+        // SAFETY: plain numbers.
+        unsafe { (self.table.glSamplerParameterf)(sampler, parameter, value) };
+    }
+
     pub fn gen_buffer(&self) -> u32 {
         let mut name = 0;
         // SAFETY: one out-value.
@@ -945,6 +996,27 @@ impl Gles {
     pub fn renderbuffer_storage(&self, target: u32, format: u32, width: i32, height: i32) {
         // SAFETY: plain numbers.
         unsafe { (self.table.glRenderbufferStorage)(target, format, width, height) };
+    }
+
+    /// As `renderbuffer_storage`, with `samples` samples a pixel.
+    pub fn renderbuffer_storage_multisample(
+        &self,
+        target: u32,
+        samples: u32,
+        format: u32,
+        width: i32,
+        height: i32,
+    ) {
+        // SAFETY: plain numbers.
+        unsafe {
+            (self.table.glRenderbufferStorageMultisample)(
+                target,
+                samples as i32,
+                format,
+                width,
+                height,
+            );
+        }
     }
 
     pub fn framebuffer_renderbuffer(&self, target: u32, attachment: u32, renderbuffer: u32) {

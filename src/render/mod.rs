@@ -26,6 +26,7 @@ pub(crate) mod gpu;
 pub(crate) mod rasteriser;
 #[cfg(target_arch = "aarch64")]
 mod rasteriser_neon;
+pub(crate) mod sampling;
 pub(crate) mod session;
 mod small_frame;
 mod software;

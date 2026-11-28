@@ -321,6 +321,7 @@ fn show_on_front(
 #[cfg(not(handheld))]
 pub(crate) fn gpu_stopped() {
     gpu_frame::set_started(false);
+    sampling::set_limits(sampling::Limits::NONE);
     background::clear();
     super::textures::forget_changes();
 }

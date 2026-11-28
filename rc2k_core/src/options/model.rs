@@ -116,6 +116,22 @@ pub struct Display {
         with = "crate::gfx::render_scale::as_option"
     )]
     pub render_scale: u32,
+    /// Anisotropic filtering of the textures, as the number of samples (only in the new file;
+    /// 1, off, when missing).
+    #[serde(
+        default = "crate::gfx::sampling_levels::anisotropy_option::default_value",
+        skip_serializing_if = "crate::gfx::sampling_levels::Levels::is_off",
+        with = "crate::gfx::sampling_levels::anisotropy_option"
+    )]
+    pub anisotropic_filtering: u32,
+    /// Multisample anti-aliasing of the 3D, as the number of samples (only in the new file; 1,
+    /// off, when missing).
+    #[serde(
+        default = "crate::gfx::sampling_levels::multisampling_option::default_value",
+        skip_serializing_if = "crate::gfx::sampling_levels::Levels::is_off",
+        with = "crate::gfx::sampling_levels::multisampling_option"
+    )]
+    pub multisampling: u32,
     /// The renderer tried first at start (`"gpu"` or `"software"`; the advanced page sets it).
     /// Only in the new file; left out when nothing was chosen, which is the normal order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -231,6 +247,8 @@ impl Default for Display {
             mipmapping: 0,
             frame_limit: Default::default(),
             render_scale: crate::gfx::render_scale::DEFAULT,
+            anisotropic_filtering: crate::gfx::sampling_levels::OFF,
+            multisampling: crate::gfx::sampling_levels::OFF,
             race_size: None,
             custom_width: None,
             custom_height: None,

@@ -38,6 +38,8 @@ pub fn capture(o: Owners<'static>) -> Result<Options, Refused> {
     options.network.last_host.0.resize(0x40, 0);
     options.display.frame_limit = crate::platform::pacing::frame_limit();
     options.display.render_scale = crate::render::render_scale();
+    options.display.anisotropic_filtering = crate::render::sampling::chosen_anisotropy();
+    options.display.multisampling = crate::render::sampling::chosen_samples();
     options.display.renderer = crate::render::choice::wanted();
     options.display.pointer = crate::platform::pointer::chosen();
     options.display.draw_threads = crate::scene::workers::chosen_threads();
@@ -82,6 +84,10 @@ pub fn apply(o: Owners<'static>, options: &Options) -> Result<(), Refused> {
     crate::net::last_host::set(&options.network.last_host.0);
     crate::platform::pacing::set_frame_limit(options.display.frame_limit);
     crate::render::set_render_scale(options.display.render_scale);
+    crate::render::sampling::set_chosen(
+        options.display.anisotropic_filtering,
+        options.display.multisampling,
+    );
     crate::render::choice::set_wanted(options.display.renderer.clone());
     crate::platform::pointer::set_chosen(options.display.pointer);
     crate::scene::workers::set_threads(options.display.draw_threads);

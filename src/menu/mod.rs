@@ -124,6 +124,7 @@ mod flow_store;
 mod fn_list;
 mod frame_callback;
 pub(crate) mod go_back;
+pub(crate) mod graphics_page;
 mod handle_keys;
 mod handle_yes_no;
 mod hide_all_in_game_options;

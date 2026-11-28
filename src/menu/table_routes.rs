@@ -337,6 +337,15 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
             crate::render::step_render_scale(true);
             Ok(())
         }
+        ItemFn::GraphicsTurnPage => crate::menu::graphics_page::turn(menus),
+        ItemFn::PreviousAnisotropy | ItemFn::NextAnisotropy => {
+            crate::render::sampling::step_anisotropy(matches!(f, ItemFn::NextAnisotropy));
+            Ok(())
+        }
+        ItemFn::PreviousAntiAliasing | ItemFn::NextAntiAliasing => {
+            crate::render::sampling::step_samples(matches!(f, ItemFn::NextAntiAliasing));
+            Ok(())
+        }
         ItemFn::PreviousHudBox | ItemFn::NextHudBox => {
             crate::hud::box_ratio::step(matches!(f, ItemFn::NextHudBox));
             Ok(())
@@ -383,6 +392,10 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
             step_items::colour(&menus.tables, start_pick_b(&menus.screens.flow), false)
         }
         ItemFn::Nothing => Ok(()),
+        // The graphics page's second part goes back to its first.
+        ItemFn::GoBack if crate::menu::graphics_page::second_part() => {
+            crate::menu::graphics_page::turn(menus)
+        }
         ItemFn::GoBack => {
             go_back::go_back(menus);
             Ok(())

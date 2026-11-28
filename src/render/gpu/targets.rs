@@ -216,7 +216,7 @@ impl Gpu {
             return Ok(());
         };
         let buffer = self.device.acquire_command_buffer()?;
-        let inputs = (self.merge, self.colour, self.samplers[3], self.nearest);
+        let inputs = (self.merge, self.colour, self.smooth, self.nearest);
         Self::merge_into(&buffer, inputs, high, high.colour[held], high.shown);
         buffer.submit()?;
         self.high_shown = true;

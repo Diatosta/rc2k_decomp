@@ -121,6 +121,9 @@ full_screen = "ecrã inteiro"
 borderless = "sem bordas"
 custom = "personalizado"
 render_scale = "resolução 3D"
+anisotropy = "filtragem anisotrópica"
+anti_aliasing = "anti-aliasing"
+more = "mais opções"
 
 # The replay viewer's row that renders the replay to a video file.
 [viewer]

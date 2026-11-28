@@ -26,6 +26,13 @@ pub fn depth_clamp() -> bool {
     DEPTH_CLAMP.load(Ordering::Relaxed)
 }
 
+/// Whether the device made filters textures anisotropically (see `Device::create`).
+static ANISOTROPY: AtomicBool = AtomicBool::new(false);
+
+/// The largest anisotropy the Vulkan and Metal devices take once the feature is on: every driver
+/// that has the feature reports at least this.
+const MAX_ANISOTROPY: u32 = 16;
+
 /// A pass SDL began. SDL gives none (null) when it cannot (a lost device): every later call
 /// on a pass reads through it, inside SDL, so a null one ends here with SDL's reason.
 fn began<T>(pass: *mut T) -> *mut T {
@@ -241,6 +248,17 @@ impl TextureFormat {
             TextureFormat::Luma => SDL_GPU_TEXTUREFORMAT_R8_UNORM,
             TextureFormat::Chroma => SDL_GPU_TEXTUREFORMAT_R8G8_UNORM,
         }
+    }
+}
+
+/// SDL's name for a number of samples a pixel has: 1, 2, 4 or 8.
+fn sample_count(samples: u32) -> SDL_GPUSampleCount {
+    match samples {
+        1 => SDL_GPU_SAMPLECOUNT_1,
+        2 => SDL_GPU_SAMPLECOUNT_2,
+        4 => SDL_GPU_SAMPLECOUNT_4,
+        8 => SDL_GPU_SAMPLECOUNT_8,
+        other => panic!("{other} samples a pixel: the GPU has 1, 2, 4 or 8"),
     }
 }
 
@@ -491,6 +509,9 @@ pub struct PipelineSpec<'a> {
     pub rasterizer: Rasterizer,
     /// The depth target and test; none: no depth target.
     pub depth: Option<DepthTest>,
+    /// The samples a pixel of the targets has (1, 2, 4 or 8): the pipeline draws only into
+    /// targets made with as many (`Device::create_multisampled_texture`).
+    pub samples: u32,
 }
 
 impl PipelineSpec<'_> {
@@ -503,6 +524,7 @@ impl PipelineSpec<'_> {
             write_colour: true,
             rasterizer: Rasterizer::PLAIN,
             depth: None,
+            samples: 1,
         }
     }
 
@@ -543,21 +565,25 @@ impl Device {
     /// SDL's Vulkan driver refuses a device that lacks a feature it was not told to do without, and
     /// by default asks for three the renderer never uses (shader clip distance, anisotropic
     /// filtering, indirect draws with a first instance), which some phones' drivers (Mali) do not
-    /// offer. They are switched off here on every system: nothing drawn changes. Depth clamping
-    /// the scene's pipeline does use, so a device is tried with it first and, when the system has
-    /// none that takes it, once more without (`depth_clamp()` then says so, and the pipelines clip
-    /// instead of clamping).
+    /// offer. The clip distance and the indirect draw are switched off here on every system:
+    /// nothing drawn changes. Depth clamping and anisotropic filtering the renderer does use (the
+    /// latter only when the player chooses it), so a device is tried with both first and, when the
+    /// system has none that takes them, again without one and then the other (`depth_clamp()` and
+    /// `anisotropy_limit()` then say what was had; the pipelines clip instead of clamping).
     pub fn create() -> Option<Device> {
         for clamp in [true, false] {
-            if let Some(device) = Self::create_with(clamp) {
-                DEPTH_CLAMP.store(clamp, Ordering::Relaxed);
-                return Some(device);
+            for anisotropy in [true, false] {
+                if let Some(device) = Self::create_with(clamp, anisotropy) {
+                    DEPTH_CLAMP.store(clamp, Ordering::Relaxed);
+                    ANISOTROPY.store(anisotropy, Ordering::Relaxed);
+                    return Some(device);
+                }
             }
         }
         None
     }
 
-    fn create_with(depth_clamp: bool) -> Option<Device> {
+    fn create_with(depth_clamp: bool, anisotropy: bool) -> Option<Device> {
         // SAFETY: the properties are made, filled with names that are NUL-ended constants and
         // plain values, used by one call and destroyed after it.
         let device = unsafe {
@@ -581,7 +607,7 @@ impl Device {
             SDL_SetBooleanProperty(
                 props,
                 SDL_PROP_GPU_DEVICE_CREATE_FEATURE_ANISOTROPY_BOOLEAN,
-                false,
+                anisotropy,
             );
             SDL_SetBooleanProperty(
                 props,
@@ -634,6 +660,37 @@ impl Device {
             .into_owned()
     }
 
+    /// The most samples a pixel of the colour and depth targets can have on this device (1 when
+    /// it takes no multisampling): 2, 4 or 8.
+    pub fn max_samples(self) -> u32 {
+        [8, 4, 2]
+            .into_iter()
+            .find(|&samples| {
+                [TextureFormat::Colour, TextureFormat::Depth]
+                    .into_iter()
+                    .all(|format| {
+                        // SAFETY: the device is alive; plain values.
+                        unsafe {
+                            SDL_GPUTextureSupportsSampleCount(
+                                self.0,
+                                format.raw(),
+                                sample_count(samples),
+                            )
+                        }
+                    })
+            })
+            .unwrap_or(1)
+    }
+
+    /// The most anisotropy a sampler of this device takes (1: none).
+    pub fn anisotropy_limit(self) -> u32 {
+        if ANISOTROPY.load(Ordering::Relaxed) {
+            MAX_ANISOTROPY
+        } else {
+            1
+        }
+    }
+
     /// A shader from its code in the device's format.
     pub fn create_shader(
         self,
@@ -660,9 +717,23 @@ impl Device {
             .ok_or_else(error)
     }
 
-    /// A sampler: nearest or linear filtering, clamped to the edge or repeating, and with the
-    /// picture's smaller levels readable or not.
-    pub fn create_sampler(self, linear: bool, clamp: bool, mips: bool) -> Result<Sampler, String> {
+    /// A sampler: nearest or linear filtering, clamped to the edge or repeating, with the
+    /// picture's smaller levels readable or not, and with `anisotropy` samples along a slanted
+    /// surface (1: none; only a linear filter takes them, and the smaller levels are then
+    /// blended, as the filter needs them to be).
+    pub fn create_sampler(
+        self,
+        linear: bool,
+        clamp: bool,
+        mips: bool,
+        anisotropy: u32,
+    ) -> Result<Sampler, String> {
+        let anisotropic = linear && anisotropy > 1;
+        assert!(
+            anisotropy <= self.anisotropy_limit(),
+            "an anisotropy of {anisotropy} on a device that takes {}",
+            self.anisotropy_limit()
+        );
         let filter = if linear {
             SDL_GPU_FILTER_LINEAR
         } else {
@@ -678,8 +749,14 @@ impl Device {
             mag_filter: filter,
             // Nearest within a level; the levels past the first are read only by the mipmapping
             // samplers (`max_lod` 0 keeps the others to the full picture).
-            mipmap_mode: SDL_GPU_SAMPLERMIPMAPMODE_NEAREST,
+            mipmap_mode: if anisotropic {
+                SDL_GPU_SAMPLERMIPMAPMODE_LINEAR
+            } else {
+                SDL_GPU_SAMPLERMIPMAPMODE_NEAREST
+            },
             max_lod: if mips { 1000.0 } else { 0.0 },
+            enable_anisotropy: anisotropic,
+            max_anisotropy: if anisotropic { anisotropy as f32 } else { 1.0 },
             address_mode_u: address,
             address_mode_v: address,
             address_mode_w: address,
@@ -733,6 +810,48 @@ impl Device {
             .ok_or_else(error)
     }
 
+    /// A target of `samples` samples a pixel (2, 4 or 8; `max_samples` says what the device
+    /// takes): a colour or depth target only, which a pass resolves into a single-sample colour
+    /// texture (`CommandBuffer::begin_multisampled_pass`) rather than being read.
+    pub fn create_multisampled_texture(
+        self,
+        format: TextureFormat,
+        width: u32,
+        height: u32,
+        usage: TextureUsage,
+        samples: u32,
+    ) -> Result<Texture, String> {
+        assert!(
+            samples > 1 && samples <= self.max_samples(),
+            "a texture of {samples} samples on a device that takes {}",
+            self.max_samples()
+        );
+        assert!(
+            usage.0 & SDL_GPU_TEXTUREUSAGE_SAMPLER == 0,
+            "a multisampled texture is a target, not read by a shader"
+        );
+        let info = SDL_GPUTextureCreateInfo {
+            r#type: SDL_GPU_TEXTURETYPE_2D,
+            format: format.raw(),
+            usage: usage.0,
+            width,
+            height,
+            layer_count_or_depth: 1,
+            num_levels: 1,
+            sample_count: sample_count(samples),
+            props: SDL_PropertiesID(0),
+        };
+        // SAFETY: `info` lives through the call.
+        let texture = unsafe { SDL_CreateGPUTexture(self.0, &raw const info) };
+        (!texture.is_null())
+            .then_some(Texture {
+                raw: texture,
+                size: (width, height),
+                levels: 1,
+            })
+            .ok_or_else(error)
+    }
+
     /// A graphics pipeline of triangle lists from the two shaders.
     pub fn create_pipeline(
         self,
@@ -760,6 +879,10 @@ impl Device {
             fragment_shader: fragment_shader.0,
             primitive_type: SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
             rasterizer_state: spec.rasterizer.raw(),
+            multisample_state: SDL_GPUMultisampleState {
+                sample_count: sample_count(spec.samples),
+                ..Default::default()
+            },
             target_info: SDL_GPUGraphicsPipelineTargetInfo {
                 color_target_descriptions: colour.as_ptr(),
                 num_color_targets: 1,
@@ -966,6 +1089,47 @@ impl CommandBuffer {
             texture: colour.raw,
             load_op: SDL_GPU_LOADOP_LOAD,
             store_op: SDL_GPU_STOREOP_STORE,
+            ..Default::default()
+        };
+        let depth = SDL_GPUDepthStencilTargetInfo {
+            texture: depth.raw,
+            clear_depth: 1.0,
+            load_op: if clear_depth {
+                SDL_GPU_LOADOP_CLEAR
+            } else {
+                SDL_GPU_LOADOP_LOAD
+            },
+            store_op: SDL_GPU_STOREOP_STORE,
+            stencil_load_op: SDL_GPU_LOADOP_DONT_CARE,
+            stencil_store_op: SDL_GPU_STOREOP_DONT_CARE,
+            ..Default::default()
+        };
+        // SAFETY: our open command buffer; the two records live through the call.
+        RenderPass::begun(unsafe {
+            SDL_BeginGPURenderPass(self.0, &raw const colour, 1, &raw const depth)
+        })
+    }
+
+    /// A render pass over the multisampled `colour` (its contents kept from the pass before, and
+    /// not kept after it) and `depth` (cleared to 1.0 when `clear_depth`, else kept; stored), whose samples are
+    /// resolved into `resolve_into` when it ends: a single-sample colour target of the same size,
+    /// whose old pixels the resolve replaces.
+    pub fn begin_multisampled_pass(
+        &self,
+        colour: Texture,
+        depth: Texture,
+        resolve_into: Texture,
+        clear_depth: bool,
+    ) -> RenderPass {
+        assert_eq!(
+            colour.size, resolve_into.size,
+            "a multisampled colour resolved into a texture of another size"
+        );
+        let colour = SDL_GPUColorTargetInfo {
+            texture: colour.raw,
+            load_op: SDL_GPU_LOADOP_LOAD,
+            store_op: SDL_GPU_STOREOP_RESOLVE,
+            resolve_texture: resolve_into.raw,
             ..Default::default()
         };
         let depth = SDL_GPUDepthStencilTargetInfo {

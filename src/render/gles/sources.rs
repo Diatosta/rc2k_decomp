@@ -323,6 +323,16 @@ uniform sampler2D frame; uniform vec2 picture;
 "
 );
 
+/// The frame buffer object's picture copied as it is, pixel for pixel, into a target of the same
+/// size (the colour a multisampled 3D draw starts from).
+pub(super) const COPY_FS: &CStr = c"#version 300 es
+precision highp float;
+out vec4 result; uniform sampler2D frame;
+void main() {
+    result = texelFetch(frame, ivec2(gl_FragCoord.xy), 0);
+}
+";
+
 /// A rectangle of the atlas at whole pixels of the screen: the corner's place on the screen in
 /// pixels and its atlas texel, and the first texel of its palette (x of at most -2: a solid
 /// colour).

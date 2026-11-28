@@ -175,6 +175,14 @@ takes the large picture wherever the frame is unchanged since the 3D and the fra
 picture elsewhere (text and buttons over the models). The software rasteriser draws the models at
 the frame's size.
 
+With anti-aliasing chosen on the graphics page (GPU API and desktop OpenGL renderers), each flush's
+3D goes through multisampled colour and depth targets: the target's picture so far is copied into
+them, the batches drawn, and the samples resolved back into the target when the pass ends, so the
+2D and every read-back still see one sample a pixel. The depth stays multisampled across the
+flushes of a frame.
+Anisotropic filtering is the scene samplers' anisotropy (with a blended mipmap step), and
+changes nothing else (`src/render/gpu/multisample.rs`, `src/render/gles/multisample.rs`).
+
 ## Views side by side on several threads
 
 In the original, one thread drew the first view, then its mirror, then the second view. Here,

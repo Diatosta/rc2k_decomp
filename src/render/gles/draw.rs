@@ -63,6 +63,7 @@ impl Gpu {
         } = batched;
         let size = part.size;
         self.take_cuts();
+        self.apply_sampling_choices();
         self.cuts.apply(&mut batches);
         if let Err(why) = self.set_size(size.0, size.1) {
             crate::fatal::raise::end(
@@ -224,11 +225,33 @@ impl Gpu {
                 );
             }
         } else {
-            self.draw_batches(
-                batches,
-                size.0,
-                size.1,
-                if self.cuts.half { 50 } else { 100 },
+            let through = Through {
+                slot: Slot::Screen,
+                framebuffer: self.framebuffer,
+                colour: self.colour,
+                size,
+                viewport: if self.cuts.half {
+                    (size.0 / 2, size.1 / 2)
+                } else {
+                    size
+                },
+                percent: if self.cuts.half { 50 } else { 100 },
+            };
+            self.draw_through_or_fatal(batches, size, &through);
+        }
+    }
+
+    /// `draw_batches_through`, the program ending with the reason when it fails.
+    pub(super) fn draw_through_or_fatal(
+        &mut self,
+        batches: &Batches,
+        frame: (i32, i32),
+        through: &Through,
+    ) {
+        if let Err(why) = self.draw_batches_through(batches, frame, through) {
+            crate::fatal::raise::end(
+                "render::gles",
+                crate::errors::BadInput(Box::leak(why.into_boxed_str())),
             );
         }
     }
@@ -244,11 +267,14 @@ impl Gpu {
     ) {
         self.send_scene_vertices(batches);
         self.gl.enable(DEPTH_TEST);
+        // Anisotropic filtering needs the smaller levels made too (a driver ignores it for a
+        // filter that does not read levels).
         if !self.mip_levels
-            && batches
-                .batches
-                .iter()
-                .any(|b| b.mips || b.second.is_some_and(|s| s.mips))
+            && (self.anisotropy > 1
+                || batches
+                    .batches
+                    .iter()
+                    .any(|b| b.mips || b.second.is_some_and(|s| s.mips)))
         {
             self.level_arrays();
         }

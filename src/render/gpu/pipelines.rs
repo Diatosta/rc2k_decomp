@@ -61,8 +61,23 @@ impl Gpu {
         linear: bool,
         clamp: bool,
         mips: bool,
+        anisotropy: u32,
     ) -> Result<Sampler, String> {
-        self.device.create_sampler(linear, clamp, mips)
+        self.device.create_sampler(linear, clamp, mips, anisotropy)
+    }
+
+    /// The scene's samplers, one for each filter, wrap and mipmapping (`sampler_index`), with
+    /// the anisotropy chosen.
+    pub(super) fn make_samplers(&mut self) -> Result<(), String> {
+        for mips in [false, true] {
+            for clamp in [false, true] {
+                for linear in [false, true] {
+                    self.samplers[sampler_index(linear, clamp, mips)] =
+                        self.make_sampler(linear, clamp, mips, self.anisotropy)?;
+                }
+            }
+        }
+        Ok(())
     }
 
     pub(in crate::render) fn make_texture(
@@ -137,8 +152,8 @@ impl Gpu {
             .create_pipeline(vertex_shader, fragment_shader, &spec)
     }
 
-    pub(super) fn pipeline(&mut self, key: PipelineKey) -> Result<Pipeline, String> {
-        if let Some(&pipeline) = self.pipelines.get(&key) {
+    pub(super) fn pipeline(&mut self, key: PipelineKey, samples: u32) -> Result<Pipeline, String> {
+        if let Some(&pipeline) = self.pipelines.get(&(key, samples)) {
             return Ok(pipeline);
         }
         let attributes = [
@@ -169,12 +184,13 @@ impl Gpu {
                 compare: compare_op(key.depth_function),
                 write: key.depth_write,
             }),
+            samples,
             ..PipelineSpec::replacing(COLOUR_FORMAT)
         };
         let pipeline = self
             .device
             .create_pipeline(self.scene_vert, self.scene_frag, &spec)?;
-        self.pipelines.insert(key, pipeline);
+        self.pipelines.insert((key, samples), pipeline);
         Ok(pipeline)
     }
 }

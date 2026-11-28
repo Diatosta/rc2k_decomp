@@ -15,7 +15,7 @@ the switches of the command line are on [Running and options](Running-and-option
 
 - **Wide screens and any resolution**, 32:9 included, a window you can resize freely, with full
   screen and borderless modes (Alt+Enter): [Graphics and the screen](#graphics-and-the-screen).
-- **The GPU renderer and a 3D resolution up to 200 %**: [Graphics and the screen](#graphics-and-the-screen).
+- **The GPU renderer, a 3D resolution up to 200 %, anisotropic filtering and anti-aliasing**, on a second graphics page: [Graphics and the screen](#graphics-and-the-screen).
 - **Frame rates above 100** (smooth frames), a frame limit: [Frame rate](#frame-rate).
 - **Full play with a pad**, with the controller's own button pictures, profiles per controller,
   wheels, an H shifter and rumble: [Controllers and input](#controllers-and-input).
@@ -71,12 +71,29 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
 - **Mipmapping** (the graphics page's switch, off at first) now works on every renderer: far
   textures are drawn from smaller pre-reduced copies on the GPU renderers and the software one
   alike.
-- **Rain and snow** (graphics page, after the headlights; it was on the advanced page): on or off
+- **Two graphics pages**: the first keeps the game's own rows (video card, resolution, buffering,
+  mipmapping, lens flare, reflections, car shadows, car detail, highlights) and the screen row, with
+  "test new mode"; a "more options" button opens the second, which holds the rows added since (rain
+  and snow, frame limit, 3D resolution, HUD area, anisotropic filtering, anti-aliasing). Its "back"
+  returns to the first page. Pad, keyboard and mouse move through both like the other pages.
+- **Rain and snow** (graphics page 2; before the split it came after the headlights; it was on the advanced page): on or off
   for the next race, kept in `var/ral.cfg` as before.
-- **3D resolution** (graphics page): the race's 3D is drawn at 50, 75, 100 (the default), 125, 150,
+- **3D resolution** (graphics page 2): the race's 3D is drawn at 50, 75, 100 (the default), 125, 150,
   175 or 200 % of the screen's size. Below 100 it is enlarged; above 100 it is drawn larger and
   scaled down, which smooths the edges (supersampling). The dashboard and the texts stay at full
   size. The handheld no longer draws at half size by itself: set the row to 50 %.
+- **Anisotropic filtering** (graphics page 2; off by default): 2x, 4x, 8x or 16x, up to what
+  the graphics card takes. Textures seen at a slant (the road, the grass) stay sharper into the
+  distance; the smaller levels of a picture are then blended across (trilinear); the OpenGL renderer makes the
+  smaller levels of its textures for it even with mipmapping off, as the driver filters anisotropically
+  only across levels. On the GPU
+  renderer (Vulkan, Metal) and the OpenGL renderer on a PC; the software rasteriser and the
+  handheld's GL ES show the row greyed. Kept in `var/rc2k.toml`; off, every picture is the same as before.
+- **Anti-aliasing** (graphics page 2; off by default): multisampling of the 3D at 2x, 4x or 8x, up to what
+  the card takes, smoothing the edges of the 3D (the car, the fences, the signs) without the cost of
+  a larger 3D resolution. The 3D is drawn into multisampled targets and resolved before the 2D is
+  drawn over it, so the dashboard and the texts are unchanged. Same renderers as
+  above; off, every picture is the same as before.
 - **Screen sizes.** The resolution list holds the monitor's own modes, the usual sizes of 4:3,
   16:10, 16:9, 21:9 and 32:9 that fit the desktop and those of the game's eight that fit it, each with its ratio, listed by width, then height (the
   same order on every platform, a phone's or a page's own size included). Any
@@ -102,7 +119,7 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
   across the part's width. A 4:3 screen is the layout itself and draws as before.
 - **Wide screens.** On a screen wider than 4:3 the 3D keeps its field of view up and down and
   shows more to the sides; the HUD keeps its 800 x 600 shape with its pieces in the corners and
-  edges. The graphics page's "HUD area" row (the whole screen at first) confines the HUD to a
+  edges. The graphics page 2's "HUD area" row (the whole screen at first) confines the HUD to a
   centred 4:3, 16:9 or 21:9 box. With one player the progress bar along the top runs over the
   whole width whatever the box: its end caps, with the clocks, the car's icon and name, keep to
   the screen's edges and its middle stretches between them; the marker stands at the same place as the parts for its progress, so it meets a part's end and reaches the bar's end at the finish on every screen shape. With two players the one progress bar
@@ -159,7 +176,7 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
   between two of the race's ticks are drawn blended between the last two, so motion is smooth at
   120, 144 or 240 Hz. The picture is up to a tick behind the simulation. Rain and snow on the
   windscreen appear at most once a tick, so a faster display gets no more of them.
-- **Frame limit** (graphics page, the display's own pace at first): no limit, the display's pace,
+- **Frame limit** (graphics page 2, the display's own pace at first): no limit, the display's pace,
   30 or 60 a second, or the rates that divide the display's refresh (a half, a third, a quarter;
   with smooth frames the display's own rate and its half, up to 1000 a second).
 - The program starts in under half a second: the pauses the 1999 start-up made are gone.

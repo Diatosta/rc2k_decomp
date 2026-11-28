@@ -11,6 +11,7 @@
 
 mod device;
 mod draw;
+mod multisample;
 mod nv12;
 mod pipelines;
 mod quads;
@@ -23,6 +24,7 @@ mod uploads;
 #[cfg(target_os = "android")]
 pub use self::device::probe_early;
 pub use self::device::{make_device, size_targets, software_phone, start, stop, wanted};
+use self::multisample::{MultisampledTargets, Slot};
 use self::pipelines::*;
 
 use super::background::Picture;
@@ -39,6 +41,7 @@ use crate::platform::ffi::sdl_gpu::{
 };
 use crate::program_log::log;
 use rc2k_core::gfx::texture_levels;
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -62,6 +65,8 @@ const SCENE_FRAG: ShaderCode = shader_code!("scene.frag");
 const OVERLAY_VERT: ShaderCode = shader_code!("overlay.vert");
 const OVERLAY_FRAG: ShaderCode = shader_code!("overlay.frag");
 const MERGE_FRAG: ShaderCode = shader_code!("merge.frag");
+/// A picture copied as it is (`multisample`).
+const COPY_FRAG: ShaderCode = shader_code!("copy.frag");
 /// The video's conversion to NV12 (`nv12`).
 const Y_FRAG: ShaderCode = shader_code!("nv12_y.frag");
 const UV_FRAG: ShaderCode = shader_code!("nv12_uv.frag");
@@ -166,11 +171,22 @@ pub struct Gpu {
     scene_vert: Shader,
     scene_frag: Shader,
     overlay: Pipeline,
-    pipelines: HashMap<PipelineKey, Pipeline>,
+    pipelines: HashMap<(PipelineKey, u32), Pipeline>,
     /// The lists a flush fills, kept from one flush to the next.
     scratch: draw::FlushScratch,
-    /// By `linear as usize + 2 * clamp as usize + 4 * mips as usize`.
+    /// The scene's, by `linear as usize + 2 * clamp as usize + 4 * mips as usize`: linear ones
+    /// filter anisotropically when the player chose it (`anisotropy`).
     samplers: [Sampler; SAMPLER_COUNT],
+    /// The anisotropy the scene's samplers were made with (1: none), and the samples a pixel of
+    /// the 3D has (1: none) the targets and pipelines are made for.
+    anisotropy: u32,
+    samples: u32,
+    /// The multisampled targets and the pipeline that copies a picture into one
+    /// (`multisample`).
+    multisampled: MultisampledTargets,
+    copy: Pipeline,
+    /// Linear, clamped, never anisotropic: what the menu's merge reads the frame with.
+    smooth: Sampler,
     /// Whether textures are made with their smaller levels: set the first time a batch asks for
     /// mipmapping, so a game that never does pays no memory for them.
     mip_levels: bool,
@@ -232,6 +248,11 @@ impl Gpu {
             pipelines: HashMap::new(),
             scratch: draw::FlushScratch::default(),
             samplers: [Sampler::NONE; SAMPLER_COUNT],
+            anisotropy: 1,
+            samples: 1,
+            multisampled: MultisampledTargets::default(),
+            copy: Pipeline::NONE,
+            smooth: Sampler::NONE,
             mip_levels: false,
             nearest: Sampler::NONE,
             white: Texture::NONE,
@@ -293,14 +314,8 @@ impl Gpu {
         gpu.device.release_shader(merge_vert);
         gpu.device.release_shader(merge_frag);
         gpu.merge = merge?;
-        for mips in [false, true] {
-            for clamp in [false, true] {
-                for linear in [false, true] {
-                    gpu.samplers[sampler_index(linear, clamp, mips)] =
-                        gpu.make_sampler(linear, clamp, mips)?;
-                }
-            }
-        }
+        gpu.make_samplers()?;
+        gpu.smooth = gpu.make_sampler(true, true, false, 1)?;
         gpu.nearest = gpu.samplers[0];
         gpu.white = gpu.make_texture(1, 1, TextureUsage::SAMPLER)?;
         gpu.upload_white()
@@ -331,6 +346,7 @@ impl Gpu {
         if !self.merge.is_none() {
             device.release_pipeline(self.merge);
         }
+        self.release_multisampled();
         self.release_targets(&Targets {
             colour: self.colour,
             depth: self.depth,
@@ -362,7 +378,7 @@ impl Gpu {
         if !self.overlay.is_none() {
             device.release_pipeline(self.overlay);
         }
-        for sampler in self.samplers {
+        for sampler in self.samplers.into_iter().chain([self.smooth]) {
             if !sampler.is_none() {
                 device.release_sampler(sampler);
             }

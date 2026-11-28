@@ -112,19 +112,4 @@ impl Gpu {
         log(&format!("render: GPU cuts now on: {}", cuts.names()));
         self.cuts = cuts;
     }
-
-    /// Every sampler's filter: nearest for the even ones and linear for the odd; the last four
-    /// (mipmapping) are linear across the nearest smaller level.
-    pub(super) fn set_filters(&self) {
-        for (n, &sampler) in self.samplers.iter().enumerate() {
-            let linear = n & 1 != 0;
-            let filter = if linear { 0x2601 } else { 0x2600 };
-            let far = if linear && n & 4 != 0 { 0x2701 } else { filter };
-            let wrap = if n & 2 != 0 { 0x812F } else { 0x2901 };
-            self.gl.sampler_parameter(sampler, 0x2801, far);
-            self.gl.sampler_parameter(sampler, 0x2800, filter);
-            self.gl.sampler_parameter(sampler, 0x2802, wrap);
-            self.gl.sampler_parameter(sampler, 0x2803, wrap);
-        }
-    }
 }

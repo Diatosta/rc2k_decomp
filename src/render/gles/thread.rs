@@ -532,6 +532,7 @@ impl Gpu {
                     if let Some(high) = self.high.as_mut() {
                         high.depth_is_new = true;
                     }
+                    self.multisampled.new_frame();
                     if let Some(sampler) = &mut sampler {
                         match waited {
                             Some(waited) => sampler.counted(waited),
