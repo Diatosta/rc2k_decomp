@@ -76,10 +76,10 @@ pub const RECORDS: u32 = 0x22;
 /// table itself, 1 + 0.05 sin(x) for x from 0 by pi / 32, is read by nothing and not kept).
 fn prepare_sound_tables_plain(v: &TableVars<'_>) -> Result<(), BadInput> {
     use rc2k_core::race::sound_tables::{reciprocal, sines};
-    if v.done.borrow().tables_done == 1 {
+    if v.done.borrow().tables_done {
         return Ok(());
     }
-    v.done.borrow_mut().tables_done = 1;
+    v.done.borrow_mut().tables_done = true;
     for n in 0..RECORDS {
         v.kinds.update_record(n, |record| {
             sound_span(
@@ -106,7 +106,7 @@ fn restart_race_sounds(o: crate::owners::Owners<'static>) -> Result<(), Refused>
     wait_for_commands(o);
     reset_race_sounds(&SoundVars::game(sound), o)?;
     crate::sound::let_sounds_play::let_sounds_play_in(audio);
-    sound.race.clock.get().borrow_mut().started = 1;
+    sound.race.clock.get().borrow_mut().started = true;
     Ok(())
 }
 
@@ -147,26 +147,26 @@ fn set_up_object(o: &crate::sound::store::SoundObjectCell) {
         v.share_c = 0.0;
         v.surface = 0;
     }
-    o.new_revs = 0;
-    o.in_use = 0;
-    o.view_flag = 1;
+    o.new_revs = false;
+    o.in_use = false;
+    o.other_view = true;
     o.revs = 0;
     o.throttle = 0;
     o.speed = 0.0;
-    o.gear_event = 0;
+    o.gear_event = false;
     o.reading_times = [0; 2];
     o.reading_revs = [0; 2];
     o.padding_after_reading_revs = [0; 2];
-    o.no_gear = 1;
+    o.neutral = true;
     o.gear_notice = 0;
     o.countdown = 0;
     o.knock = 0;
     o.knock_count = 0;
-    o.flag_ac = 0;
-    o.landed = 0;
+    o.wheels_off = false;
+    o.landed = false;
     o.last_forward_speed = 0;
     o.padding_after_last_forward_speed = 0;
-    o.state = 0;
+    o.state = rc2k_core::sound::engine::EngineState::Off;
 }
 
 /// `race::set_up_race_sound_objects`: prepares the sound tables, then sets the players' count
@@ -221,7 +221,7 @@ fn set_up_objects(
         } else {
             sound_players(shared.state.data().settings.race_mode)
         };
-        sound.threads.shared.one_player.set(players);
+        sound.threads.shared.set_players(players);
         // The split screen's third and fourth cars have objects of their own, as the first two.
         let heard = if let Some(kinds) = every_car {
             kinds.len().clamp(2, v.objects.len()) as u32
@@ -249,15 +249,14 @@ fn set_up_objects(
         if arcade {
             sound.race.sounds_mut().mark_car_voices = true;
         }
-        sound.threads.shared.count.set(count);
+        sound.threads.shared.set_objects_in_use(count);
         sound.race.sounds_mut().player_cars = [0, 1];
         if let Some(net_race) = net_race {
             sound.race.sounds_mut().player_cars[0] = net_race.player;
             sound
                 .threads
                 .shared
-                .count
-                .set(net_race.players + net_race.bots);
+                .set_objects_in_use(net_race.players + net_race.bots);
         }
         for (n, o) in v.objects.iter().enumerate() {
             o.borrow_mut().sound_offset = object_mark(n as u32);
@@ -267,7 +266,7 @@ fn set_up_objects(
         first.borrow_mut().sound_offset = 0;
         first.borrow_mut().kind = shared.state.data().settings.car_kind_current;
         first.borrow_mut().cue_queue.first = shared.state.data().settings.cars[0].codriver_sex;
-        if sound.threads.shared.one_player.get() != 1 {
+        if !sound.threads.shared.one_player() {
             let second = crate::sound::store::SoundObject::of(sound, player_cars[1])?;
             second.borrow_mut().sound_offset = 1;
             second.borrow_mut().kind = shared.state.data().settings.car_kind_first;
@@ -300,8 +299,8 @@ fn set_up_objects(
 pub fn clear_race_sound_objects(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
     let sound = o.sound;
     silence_race_sounds(o)?;
-    sound.threads.shared.one_player.set(0);
-    sound.threads.shared.count.set(0);
+    sound.threads.shared.set_players(0);
+    sound.threads.shared.set_objects_in_use(0);
     sound.race.sounds_mut().mark_car_voices = false;
     Ok(())
 }

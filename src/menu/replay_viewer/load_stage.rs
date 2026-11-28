@@ -60,15 +60,14 @@ pub fn viewer_load_stage(race: &'static Race, o: Owners<'static>) -> Result<(), 
         shared
             .vars_mut()
             .set_graphics_options(&o.menus.options.snapshot().visual());
-        // The sound module's `one_player` takes the header's setting too.
+        // The sound module's player count takes the header's setting too.
         sound
             .threads
             .shared
-            .one_player
-            .set(race.replay_work().header_one_player);
+            .set_players(race.replay_work().header_one_player);
         shared.state.controls[0].controller.set(0);
         shared.state.controls[1].controller.set(0);
-        shared.state.data_mut().settings.race_mode = sound.threads.shared.one_player.get();
+        shared.state.data_mut().settings.race_mode = sound.threads.shared.players();
         // The door number is the low byte of the first dword of `after_header`.
         let door = race.replay_work().after_header[0] & 0xFF;
         shared.state.data_mut().settings.cars[0].race_number = door;

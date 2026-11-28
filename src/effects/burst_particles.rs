@@ -33,7 +33,7 @@ pub(super) fn burst_particles(
     sound: &Sound,
 ) -> Result<(), Refused> {
     {
-        sound.race.stage.get().borrow_mut().random[1] = 1;
+        sound.race.stage.get().borrow_mut().random[1] = true;
         let s = effects.setup.work.borrow_mut().draw_seed();
         let r = s & 0xFFFF;
         let m = effects.frame.draw_work.borrow().uv_k;

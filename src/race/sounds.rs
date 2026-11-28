@@ -10,7 +10,7 @@ const MOST_CARS: u32 = 0x1_0000;
 fn wake(sound: &crate::sound::owner::Sound, n: u32) -> Result<(), BadInput> {
     crate::sound::store::SoundObject::of(sound, n & 7)?
         .borrow_mut()
-        .in_use = 1;
+        .in_use = true;
     Ok(())
 }
 
@@ -26,16 +26,16 @@ pub(super) fn start_race_sounds(
         crate::clock::tick_count::tick_count(picture_clock).get(),
         sound,
     );
-    let count: u32 = sound.threads.shared.count.get();
+    let count: u32 = sound.threads.shared.objects_in_use();
     if count != 0 {
         let count = count.clamp(1, OBJECTS);
-        sound.threads.shared.count.set(count);
+        sound.threads.shared.set_objects_in_use(count);
         for n in 0..count {
             wake(sound, n)?;
         }
     }
     crate::sound::let_sounds_play::let_sounds_play_in(audio);
-    sound.race.clock.get().borrow_mut().started = 1;
+    sound.race.clock.get().borrow_mut().started = true;
     Ok(())
 }
 

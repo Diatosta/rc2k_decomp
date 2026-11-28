@@ -9,7 +9,7 @@ use crate::owners::Owners;
 use crate::saves::damaged_file;
 use crate::saves::load_options::load_game_options;
 use crate::saves::options_state::{self, capture};
-use crate::saves::owner::Saves;
+use crate::saves::owner::OPTIONS_PATH;
 use crate::saves::rebuild_car_lists::rebuild_car_lists;
 use rc2k_core::options::files::{self, Asked, Paths, Store};
 use rc2k_core::options::{Options, OptionsError};
@@ -51,11 +51,11 @@ impl Store for Disk {
     }
 }
 
-fn paths(saves: &Saves) -> Result<Paths, Refused> {
-    Ok(Paths {
+fn paths() -> Paths {
+    Paths {
         new: crate::files::host_path(b"var\\rc2k.toml"),
-        old: crate::files::host_path(&crate::files::cstring_in(&saves.files.options_path.read())?),
-    })
+        old: crate::files::host_path(OPTIONS_PATH),
+    }
 }
 
 /// What the command line asked for.
@@ -86,13 +86,13 @@ pub fn load_old(o: Owners<'static>) -> Result<KeptRead, Refused> {
 
 /// Writes the old file from the stores.
 pub fn save_old(o: Owners<'static>) -> Result<(), Refused> {
-    crate::saves::save_options::save_options(o, &o.saves.files.options_path)
+    crate::saves::save_options::save_options(o, OPTIONS_PATH)
 }
 
 /// The start-up load: the options into the stores. Which file they came from, if any was read
 /// (a new file that is damaged is told to the player and gives none).
 pub fn load(o: Owners<'static>) -> Result<Option<files::Source>, Refused> {
-    let paths = paths(o.saves)?;
+    let paths = paths();
     let base = capture(o)?;
     // The old file's own way is the game's reader; its trouble is kept to be raised as it is.
     let mut trouble = None;
@@ -142,7 +142,7 @@ pub fn load(o: Owners<'static>) -> Result<Option<files::Source>, Refused> {
 
 /// The save: the new file always, the old one too when asked for.
 pub fn save(o: Owners<'static>) -> Result<(), Refused> {
-    let paths = paths(o.saves)?;
+    let paths = paths();
     let options = capture(o)?;
     let mut trouble = None;
     let mut write_old = |_: &Options| {

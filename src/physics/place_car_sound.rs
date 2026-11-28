@@ -22,7 +22,7 @@ pub(super) fn place_car_sound(
     sound: &crate::sound::owner::Sound,
 ) -> Result<(), Refused> {
     let so = crate::sound::store::current_object(sound, &shared.work());
-    so.borrow_mut().slot_b.start = 1;
+    so.borrow_mut().slot_b.start = true;
     let d = |a: u32, b: u32| ints_diff_80(a as i32, b as i32);
     let listener = crate::race::heard_cars::listener_place(shared)
         .unwrap_or_else(|| shared.car().camera_position);
@@ -36,6 +36,6 @@ pub(super) fn place_car_sound(
     for (n, e) in out.iter().enumerate() {
         so.borrow_mut().place_b[n] = rounded_value(ext_times(*e, k));
     }
-    so.borrow_mut().new_revs = 1;
+    so.borrow_mut().new_revs = true;
     Ok(())
 }

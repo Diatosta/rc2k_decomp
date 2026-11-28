@@ -81,9 +81,9 @@ fn dark(o: Owners<'static>, x: u32, y: u32, w: u32, h: u32) -> Result<(), Refuse
 
 /// Sets the colour of an item's boxes from its two inspection flags.
 fn set_item_colour(menus: &Menus, item: u32, data: &crate::game_data::owner::GameData) {
-    let colour = if data.service.repair_flags[item as usize].get() != 1 {
+    let colour = if !data.service.repair_flags.get(item as usize) {
         BLUE
-    } else if data.service.repair_marks[item as usize].get() != 1 {
+    } else if !data.service.repair_marks.get(item as usize) {
         GREEN
     } else {
         RED

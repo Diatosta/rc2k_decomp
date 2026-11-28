@@ -45,7 +45,7 @@ pub fn volume_step(o: Owners<'static>, v: Volume) {
     v.value.set_with(&o, value as u32);
     match v.then {
         Then::Music => {
-            o.sound.menu.options.music_volume.set(value as u32);
+            o.sound.menu.options.write().music_volume = value as u32;
             crate::sound::set_music_volume::set_music_volume(value as u32, o);
         }
         Then::Speech => crate::sound::start_stream::start_stream(

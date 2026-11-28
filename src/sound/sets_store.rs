@@ -5,10 +5,11 @@
 //! `RACE_LIST_TAG` and an offset in the table they lie in; the cues' and surface sets' lists by
 //! their byte offset in the block of lists after the table, the kinds' records by their number.
 //!
-//! Structs of atomic cells with the game's starting values (`tests`). The race's sets are named
-//! lists; the read-on order of `RaceField` is what the sound hash's list words rely on.
+//! Plain tables with the game's starting values (`tests`); nothing writes them after the game
+//! starts, which is what lets the audio thread read them. The race's sets are named lists; the
+//! read-on order of `RaceField` is what the sound hash's list words rely on.
 
-use crate::memory::session::{Dword, with_runs};
+use crate::memory::session::with_runs;
 use rc2k_core::audio::commands::RaceField;
 
 /// Handle of the race's sets: in place of a list's address the table holds
@@ -67,25 +68,25 @@ impl MenuSounds {
 /// reader that knows that order).
 pub struct SoundSets {
     /// The first car's sets by kind of car, three dwords each (two sounds, -1).
-    pub kind_sets_first: [Dword; 102],
+    pub kind_sets_first: [u32; 102],
     /// A set of the first car (sound numbers ending in -1).
-    pub first_set_a: [Dword; 23],
+    pub first_set_a: [u32; 23],
     /// Another of the first car.
-    pub first_set_c: [Dword; 94],
+    pub first_set_c: [u32; 94],
     /// The second car's sets by kind of car, three dwords each.
-    pub kind_sets_second: [Dword; 102],
+    pub kind_sets_second: [u32; 102],
     /// A set of the second car.
-    pub second_set_a: [Dword; 23],
+    pub second_set_a: [u32; 23],
     /// Another of the second car.
-    pub second_set_b: [Dword; 95],
+    pub second_set_b: [u32; 95],
     /// The set loaded when the two cars differ.
-    pub last_set: [Dword; 31],
+    pub last_set: [u32; 31],
     /// Another of the first car.
-    pub first_set_b: [Dword; 54],
+    pub first_set_b: [u32; 54],
     /// The only set of a replay.
-    pub replay_set: [Dword; 8],
+    pub replay_set: [u32; 8],
     /// Two sets (pointers) a kind of car.
-    pub kinds: [Dword; 87],
+    pub kinds: [u32; 87],
 }
 
 /// The ten dwords the race's sounds are sent with (`sound::play_placed_sound`,
@@ -279,16 +280,16 @@ const RACE_KINDS: [u32; 87] = [
 impl SoundSets {
     pub const fn new() -> Self {
         SoundSets {
-            kind_sets_first: Dword::array(KIND_SETS_FIRST),
-            first_set_a: Dword::array(FIRST_SET_A),
-            first_set_c: Dword::array(FIRST_SET_C),
-            kind_sets_second: Dword::array(KIND_SETS_SECOND),
-            second_set_a: Dword::array(SECOND_SET_A),
-            second_set_b: Dword::array(SECOND_SET_B),
-            last_set: Dword::array(LAST_SET),
-            first_set_b: Dword::array(FIRST_SET_B),
-            replay_set: Dword::array(REPLAY_SET),
-            kinds: Dword::array(RACE_KINDS),
+            kind_sets_first: KIND_SETS_FIRST,
+            first_set_a: FIRST_SET_A,
+            first_set_c: FIRST_SET_C,
+            kind_sets_second: KIND_SETS_SECOND,
+            second_set_a: SECOND_SET_A,
+            second_set_b: SECOND_SET_B,
+            last_set: LAST_SET,
+            first_set_b: FIRST_SET_B,
+            replay_set: REPLAY_SET,
+            kinds: RACE_KINDS,
         }
     }
 }
@@ -350,9 +351,8 @@ impl SoundSets {
             .kinds
             .get(n)
             .filter(|_| n < Self::KIND_ENTRIES)
-            .ok_or(crate::errors::BadInput("a race sound kind past the table"))?
-            .get();
-        match race_list_of(handle) {
+            .ok_or(crate::errors::BadInput("a race sound kind past the table"))?;
+        match race_list_of(*handle) {
             Some((field, entry)) => {
                 Ok(rc2k_core::audio::commands::SoundList::Race { field, entry })
             }
@@ -380,8 +380,8 @@ impl SoundSets {
             } => Ok(Some(0)),
             ListPlace::At { field, index } => {
                 let run = self.runs()[field as usize];
-                debug_assert_eq!(run.count(), field.dwords());
-                Ok(Some(run.bits(index)))
+                debug_assert_eq!(run.len(), field.dwords());
+                Ok(Some(run[index]))
             }
             ListPlace::PastSets => Ok(None),
             ListPlace::StartsPastSets => {
@@ -392,7 +392,7 @@ impl SoundSets {
 
     /// The stored fields in the read-on order, each a run of dwords (`RaceField::Tail` holds
     /// nothing: it reads as 0).
-    fn runs(&self) -> [&dyn crate::memory::session::Run; 10] {
+    fn runs(&self) -> [&[u32]; 10] {
         [
             &self.kind_sets_first,
             &self.first_set_a,
@@ -404,6 +404,23 @@ impl SoundSets {
             &self.first_set_b,
             &self.replay_set,
             &self.kinds,
+        ]
+    }
+
+    /// The fields as `runs` gives them, to change (the tests fill them with known words).
+    #[cfg(test)]
+    fn runs_mut(&mut self) -> [&mut [u32]; 10] {
+        [
+            &mut self.kind_sets_first,
+            &mut self.first_set_a,
+            &mut self.first_set_c,
+            &mut self.kind_sets_second,
+            &mut self.second_set_a,
+            &mut self.second_set_b,
+            &mut self.last_set,
+            &mut self.first_set_b,
+            &mut self.replay_set,
+            &mut self.kinds,
         ]
     }
 
@@ -885,14 +902,14 @@ impl SurfaceSets {
 /// The spot voices.
 pub struct SpotVoices {
     /// 0x48 records (`sound::spot_voices`), the game thread's, borrowed for a statement at a time.
-    pub voices: std::cell::RefCell<[crate::sound::spot_voices::SpotVoice; 72]>,
+    pub voices: std::cell::RefCell<[rc2k_core::sound::spot_voices::Voice; 72]>,
 }
 
 impl SpotVoices {
     pub const fn new() -> Self {
         SpotVoices {
             voices: std::cell::RefCell::new(
-                [const { crate::sound::spot_voices::SpotVoice::free() }; 72],
+                [const { rc2k_core::sound::spot_voices::Voice::free() }; 72],
             ),
         }
     }
@@ -918,7 +935,7 @@ mod tests {
         ]
         .into_iter()
         .flatten()
-        .flat_map(|word| word.get().to_le_bytes())
+        .flat_map(|word| word.to_le_bytes())
         .collect()
     }
 
@@ -970,7 +987,7 @@ mod tests {
             .voices
             .borrow()
             .iter()
-            .flat_map(|v| v.to_words())
+            .flat_map(rc2k_core::sound::spot_voices::Voice::to_words)
             .flat_map(u32::to_le_bytes)
             .collect();
         assert_eq!(fnv(voice_bytes), (5760, 0xd258_8b64_db91_c525));
@@ -1008,8 +1025,9 @@ mod tests {
     /// The flat dwords of the 1999 layout: every field in order.
     fn flat(sets: &SoundSets) -> Vec<u32> {
         sets.runs()
-            .iter()
-            .flat_map(|run| (0..run.count()).map(|i| run.bits(i)))
+            .into_iter()
+            .flatten()
+            .copied()
             .chain([0])
             .collect()
     }
@@ -1018,10 +1036,10 @@ mod tests {
     /// the 1999 layout's bytes does.
     #[test]
     fn list_entries_read_as_the_byte_read() {
-        let sets = Box::new(SoundSets::new());
-        for (k, run) in sets.runs().iter().enumerate() {
-            for i in 0..run.count() {
-                run.set_bits(i, 0x7000_0000 + (OLD_FIELD_OFFSETS[k] / 4) + i as u32);
+        let mut sets = Box::new(SoundSets::new());
+        for (k, run) in sets.runs_mut().into_iter().enumerate() {
+            for (i, word) in run.iter_mut().enumerate() {
+                *word = 0x7000_0000 + (OLD_FIELD_OFFSETS[k] / 4) + i as u32;
             }
         }
         let filled = flat(&sets);
@@ -1091,7 +1109,7 @@ mod tests {
     #[test]
     fn racesoundsets_kind_lists_are_their_handles() {
         for n in 0..72 {
-            let handle = crate::test_support::own::sound().threads.sets.kinds[n].get();
+            let handle = crate::test_support::own::sound().threads.sets.kinds[n];
             let at = SoundSets::kind_list_of(n).unwrap();
             let (field, entry) = race_list_of(handle).unwrap();
             assert_eq!(

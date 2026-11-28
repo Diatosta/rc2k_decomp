@@ -426,7 +426,7 @@ pub fn open_replay(race: &Race, o: crate::owners::Owners<'static>) -> Result<(),
     }
     {
         let mut w = race.replay_work_mut();
-        w.header_one_player = o.sound.threads.shared.one_player.get();
+        w.header_one_player = o.sound.threads.shared.players();
         w.header_codriver_sex_0 = shared.state.data().settings.cars[0].codriver_sex;
         w.header_codriver_sex_1 = shared.state.data().settings.cars[1].codriver_sex;
         w.patches_in_header = 6;

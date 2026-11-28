@@ -12,7 +12,13 @@ pub fn draw_volume_settings(o: Owners<'static>, canvas: &mut dyn Canvas) -> Resu
     let levels = &o.audio.levels;
     // The logic is in `rc2k_core::screens::settings_pages::volume`.
 
-    let id = o.sound.menu.options.race_music_on.get().wrapping_add(0x56D);
+    let id = o
+        .sound
+        .menu
+        .options
+        .read()
+        .race_music_on
+        .wrapping_add(0x56D);
     // The volumes: the general volume, then `options.menu_music_volume` to
     // `audio.levels.engine_volume`.
     let volumes: [u32; 9] = [

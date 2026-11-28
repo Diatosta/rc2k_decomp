@@ -32,6 +32,6 @@ pub fn place_sound_e1(c: &SoundInputs<'_>, car: &mut Car) -> Result<(), Refused>
     );
     o.borrow_mut().hit_place = at;
     // The play switch, the cell the revs' new reading flag shares.
-    o.borrow_mut().new_revs = 1;
+    o.borrow_mut().new_revs = true;
     Ok(())
 }

@@ -4,12 +4,12 @@
 //! The slot is `setup_slot_page * 30 + item - 1`, and one less from item 0x11 on. If
 //! `read_setup_slot` fails, nothing more happens. Otherwise: all repair choices are cleared;
 //! the file's six values go to the chosen tyre, the car's brake balance, the chosen ride height
-//! and suspension stiffness, the car's steering sensitivity and the chosen gear ratio; both
-//! flag tables are cleared; then, for gear ratio, tyre, ride height and stiffness in that
+//! and suspension stiffness, the car's steering sensitivity and the chosen gear ratio; the
+//! marks are cleared; then, for gear ratio, tyre, ride height and stiffness in that
 //! order, if the chosen value differs from the installed one, its edit page is run as if
 //! confirmed, with its menu item highlighted (so the change is selected if the service time
 //! allows); the highlighted item is put back, and `menu::go_back` leaves the menu. Refuses,
-//! before anything is written: no player, a slot past 99, a flag table without its end mark.
+//! before anything is written: no player, a slot past 99.
 
 use crate::errors::{BadInput, Refused};
 use crate::menu::go_back;
@@ -28,7 +28,7 @@ use crate::service::pages::{
     TYRE,
 };
 use crate::service::read_setup_slot::{SLOT_COUNT, read_setup_slot};
-use crate::service::state::{ITEM_COUNT, current_player, marks_ended, repair_flag_in};
+use crate::service::state::current_player;
 use crate::system::owner::System;
 
 /// A change page's editor (`confirm` its argument).
@@ -63,14 +63,11 @@ pub fn load_setup_slot(
     if slot >= SLOT_COUNT {
         return Err(BadInput("slot past the name table").into());
     }
-    if repair_flag_in(service, ITEM_COUNT) != u32::MAX || !marks_ended(service) {
-        return Err(BadInput("a flag table has lost its end mark").into());
-    }
 
     if !read_setup_slot(service, slot)?.is_taken() {
         return Ok(());
     }
-    clear_repair_flags(service)?;
+    clear_repair_flags(service);
 
     use rc2k_core::service::setups::{CONFIRM_ORDER, EditPage, SetupValues};
     let v = SetupValues::from_file(&service.set_ups.file.read());
@@ -87,10 +84,7 @@ pub fn load_setup_slot(
     in_car(STEERING_SENSITIVITY.in_car, v.steering_sensitivity);
     GEAR_RATIO.change.chosen(service).set(v.gear_ratio);
 
-    // Both tables are cleared again; with the end marks in place the flags' second clear
-    // changes nothing.
-    clear_repair_flags(service)?;
-    clear_repair_marks(service)?;
+    clear_repair_marks(service);
 
     let highlighted = screens.loop_flags.read().item;
     for page in CONFIRM_ORDER {

@@ -49,17 +49,14 @@ pub fn set_pair(surface: u32, sets_of: impl FnOnce(u32) -> u32) -> Result<u32, I
 
 /// `sound::surface_sound`: the sound's place in the set (from 0) and the object's dword it
 /// replaces (one for sets of eight, the next otherwise). `object` is the object's first
-/// dword, `half` its half flag (asked only for a set of eight). Refuses a half over 1.
-pub fn pick(eight: bool, object: u32, half: impl FnOnce() -> u32) -> Result<(u32, u32), Invalid> {
+/// dword, `other_half` whether the car's sound is heard from another car's view (asked only for a
+/// set of eight: its second half).
+pub fn pick(eight: bool, object: u32, other_half: impl FnOnce() -> bool) -> (u32, u32) {
     let mut n = object & 3;
-    if eight {
-        let half = half();
-        if half > 1 {
-            return Err(Invalid("a set of eight with +0xC over 1"));
-        }
-        n += half * 4;
+    if eight && other_half() {
+        n += 4;
     }
-    Ok((n, if eight { 0x144 } else { 0x148 }))
+    (n, if eight { 0x144 } else { 0x148 })
 }
 
 #[cfg(test)]
@@ -76,8 +73,8 @@ mod tests {
         assert_eq!(set_pair(15, |s| s - 9), Ok(6));
         assert!(set_pair(16, |_| unreachable!()).is_err());
         assert!(set_pair(3, |_| 7).is_err());
-        assert_eq!(pick(false, 7, || unreachable!()), Ok((3, 0x148)));
-        assert_eq!(pick(true, 6, || 1), Ok((6, 0x144)));
-        assert!(pick(true, 6, || 2).is_err());
+        assert_eq!(pick(false, 7, || unreachable!()), (3, 0x148));
+        assert_eq!(pick(true, 6, || true), (6, 0x144));
+        assert_eq!(pick(true, 5, || false), (1, 0x144));
     }
 }

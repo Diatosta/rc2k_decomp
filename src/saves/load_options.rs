@@ -9,10 +9,10 @@
 
 use crate::errors::{BadInput, Refused};
 use crate::files::read_file::{ReadResult, read_file_to_buffer};
-use crate::memory::plain_buffer::PlainBuffer;
 use crate::owners::Owners;
 use crate::saves::damaged_file;
 use crate::saves::options_state;
+use crate::saves::owner::OPTIONS_PATH;
 use crate::saves::rebuild_car_lists::rebuild_car_lists;
 use crate::settings::TEXT_ROOM;
 use rc2k_core::options::Options;
@@ -34,15 +34,10 @@ pub struct Places<'a> {
 const FILE_NAME: &str = "ral.dat";
 
 /// What the options file came to: its options are in the game when it was taken.
-pub fn load_options(path: &PlainBuffer<12>, places: &mut Places) -> Result<KeptRead, Refused> {
+pub fn load_options(path: &[u8], places: &mut Places) -> Result<KeptRead, Refused> {
     (places.set_loaded)(false);
     let file = places.file;
-    let read = read_file_to_buffer(
-        &crate::files::cstring_in(&path.read())?,
-        file,
-        TEXT_ROOM + 1,
-        0,
-    )?;
+    let read = read_file_to_buffer(path, file, TEXT_ROOM + 1, 0)?;
     let block = file.read_at(0, TEXT_ROOM as usize + 1, "the options file")?;
     take_options(read, &block, places)
 }
@@ -77,7 +72,7 @@ fn take_options(read: ReadResult, block: &[u8], places: &mut Places) -> Result<K
 pub(super) fn load_game_options(o: Owners<'static>) -> Result<KeptRead, Refused> {
     let menus = o.menus;
     load_options(
-        &o.saves.files.options_path,
+        OPTIONS_PATH,
         &mut Places {
             file: &o.system.work().files.buffer,
             set_loaded: &|loaded| menus.screens.loop_flags.write().options_loaded = loaded,
@@ -115,7 +110,7 @@ mod tests {
             *cars.borrow_mut() += 1;
             Ok(())
         };
-        let buffer = PlainBuffer::new([0; 65536]);
+        let buffer = crate::memory::plain_buffer::PlainBuffer::new([0; 65536]);
         let mut places = Places {
             file: &buffer,
             set_loaded: &set_loaded,

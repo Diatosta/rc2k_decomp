@@ -48,16 +48,12 @@ pub(super) fn set_up_front_end(o: crate::owners::Owners<'static>) -> Result<(), 
     crate::gfx::build_menu_sprites::build_menu_sprites(gfx, system, menus, o.strings)?;
     crate::menu::fit_player_names::fit_player_names(o.gfx, data)?;
     // The two dwords: the music volumes, then the tables' copies.
-    sound
-        .menu
-        .options
-        .music_volume
-        .set(menus.options.snapshot().menu_music_volume);
-    sound
-        .menu
-        .options
-        .race_music_volume
-        .set(menus.options.snapshot().race_music_level);
+    let volumes = menus.options.snapshot();
+    {
+        let mut kept = sound.menu.options.write();
+        kept.music_volume = volumes.menu_music_volume;
+        kept.race_music_volume = volumes.race_music_level;
+    }
     allocate_best_times::allocate_best_times(
         best_times,
         &saves.best_tables,

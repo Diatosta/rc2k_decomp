@@ -24,6 +24,13 @@ use crate::text::draw_text::Canvas;
 // ---- game data ----
 
 const PAYLOAD_OFFSET: usize = 0x30;
+/// The dwords of the saved game's head before its cars: the number of players, the stage's index
+/// in its section, the section, the mode and three more the preview does not read.
+const HEAD_DWORDS: usize = 7;
+/// The head dword that holds the mode `A8_MODE` marks.
+const MODE_AT: usize = 5;
+/// The mode whose title comes from the table.
+const A8_MODE: u32 = 0x13;
 
 /// Returns whether the last text drawn was too wide for its box.
 pub fn draw_savegame_details(
@@ -32,8 +39,7 @@ pub fn draw_savegame_details(
     system: &System,
     canvas: &mut dyn Canvas,
 ) -> Result<bool, Refused> {
-    // The logic is in `rc2k_core::screens::savegame_preview::details`; the saved game's dwords
-    // are copied into the preview's variables first.
+    // The logic is in `rc2k_core::screens::savegame_preview::details`.
     use rc2k_core::screens::savegame_preview::{Car, Title, details};
     {
         // The read file's dwords and cars, by position in it.
@@ -42,14 +48,12 @@ pub fn draw_savegame_details(
             let b = file.read_at(at, 4, "a saved game's head")?;
             Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
         };
-        for (n, cell) in saves.savegame_preview.saved.iter().enumerate() {
-            cell.set(saved_dword(PAYLOAD_OFFSET + 4 * n)?);
-        }
-        let cars_at = PAYLOAD_OFFSET + 4 * saves.savegame_preview.saved.len();
-        let players = saves.savegame_preview.saved[0].get() as i32;
-        let index = saves.savegame_preview.saved[2].get() as i32;
-        let section = saves.savegame_preview.saved[3].get();
-        let a8_mode = saves.savegame_preview.saved[5].get() == 0x13;
+        let head = |n: usize| saved_dword(PAYLOAD_OFFSET + 4 * n);
+        let cars_at = PAYLOAD_OFFSET + 4 * HEAD_DWORDS;
+        let players = head(0)? as i32;
+        let index = head(2)? as i32;
+        let section = head(3)?;
+        let a8_mode = head(MODE_AT)? == A8_MODE;
         let table = system.records().stage_tables().championship();
         let title = Title {
             a8_mode,

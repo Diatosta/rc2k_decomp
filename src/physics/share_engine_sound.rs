@@ -29,6 +29,6 @@ pub fn share_engine_sound(
         }
     }
     so.borrow_mut().steer_trim_copy = car.steer_trim;
-    so.borrow_mut().new_revs = 1;
+    so.borrow_mut().new_revs = true;
     Ok(())
 }

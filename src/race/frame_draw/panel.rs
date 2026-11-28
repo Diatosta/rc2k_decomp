@@ -545,8 +545,8 @@ pub fn wake_part_sounds(race: &Race, sound: &crate::sound::owner::Sound) -> Resu
     }
     for object in woken {
         let mut object = object.borrow_mut();
-        object.slot_c.start = 1;
-        object.new_revs = 1;
+        object.slot_c.start = true;
+        object.new_revs = true;
     }
     Ok(())
 }

@@ -16,7 +16,7 @@ fn pairs<'a>(
     sound: &'a crate::sound::owner::Sound,
     race: &Race,
 ) -> Result<Vec<(&'a SoundObjectCell, usize)>, BadInput> {
-    let count = sound.threads.shared.count.get();
+    let count = sound.threads.shared.objects_in_use();
     if count == 0 || count > 8 {
         return Err(BadInput("a sound object count of 0 or over 8"));
     }

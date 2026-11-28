@@ -183,9 +183,9 @@ pub fn cue_turn<E: From<Invalid>>(
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TimedSlot {
     pub sound: u32,
-    /// 1: start it.
-    pub start: u32,
-    pub playing: u32,
+    /// Whether it is asked to start (cleared by the slot's turn).
+    pub start: bool,
+    pub playing: bool,
     /// When it ends.
     pub ends: u32,
     pub volume: u32,
@@ -220,21 +220,21 @@ pub fn slot_turn<E>(
     settings: impl FnOnce(u32, u32, u32) -> Result<(u32, u32), E>,
     duration: impl FnOnce(u32, u32) -> Result<u32, E>,
 ) -> Result<SlotTurn, E> {
-    if s.start == 1 {
-        if s.sound == ALWAYS_STARTS || s.playing != 1 {
+    if s.start {
+        if s.sound == ALWAYS_STARTS || !s.playing {
             let (volume, rate) = settings(s.sound, s.volume, s.rate)?;
             let ends = duration(s.sound, rate)?.wrapping_add(clock);
-            s.start = 0;
+            s.start = false;
             s.ends = ends;
-            s.playing = 1;
+            s.playing = true;
             return Ok(SlotTurn::Start { volume, rate, ends });
         }
-        s.start = 0;
-    } else if s.playing != 1 {
+        s.start = false;
+    } else if !s.playing {
         return Ok(SlotTurn::Nothing);
     }
     if (clock.wrapping_sub(s.ends) as i32) >= 0 {
-        s.playing = 0;
+        s.playing = false;
     }
     Ok(SlotTurn::Checked)
 }
@@ -286,11 +286,11 @@ pub fn from_int(v: i32) -> u32 {
 
 /// A car's voice marks by its car's kind (`kind`) and its place `n`: (whether it
 /// sounds, and its voice when set: 0, or !n for a computer's car).
-pub fn voice_mark(n: u32, kind: u32) -> (u32, Option<u32>) {
+pub fn voice_mark(n: u32, kind: u32) -> (bool, Option<u32>) {
     match kind {
-        0 => (0, None),
-        1 => (1, Some(0)),
-        _ => (1, Some(!n)),
+        0 => (false, None),
+        1 => (true, Some(0)),
+        _ => (true, Some(!n)),
     }
 }
 
@@ -357,7 +357,7 @@ mod tests {
         let set = |_, v, r| Ok::<_, ()>((v, r));
         let mut s = TimedSlot {
             sound: 3,
-            start: 1,
+            start: true,
             volume: 9,
             rate: 7,
             ..TimedSlot::default()
@@ -374,12 +374,12 @@ mod tests {
             slot_turn(&mut s, 149, set, |_, _| Ok(50)),
             Ok(SlotTurn::Checked)
         );
-        assert_eq!(s.playing, 1);
+        assert!(s.playing);
         assert_eq!(
             slot_turn(&mut s, 150, set, |_, _| Ok(50)),
             Ok(SlotTurn::Checked)
         );
-        assert_eq!(s.playing, 0);
+        assert!(!s.playing);
         assert_eq!(
             slot_turn(&mut s, 150, set, |_, _| Ok(50)),
             Ok(SlotTurn::Nothing)
@@ -420,7 +420,7 @@ mod tests {
             ),
             Ok(None)
         );
-        assert_eq!(voice_mark(2, 3), (1, Some(!2)));
+        assert_eq!(voice_mark(2, 3), (true, Some(!2)));
         assert_eq!(sound_from_word(NONE), None);
         assert_eq!(sound_from_word(7), Some(7));
         assert_eq!(sound_to_word(None), NONE);

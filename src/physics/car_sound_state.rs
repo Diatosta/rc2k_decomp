@@ -61,7 +61,7 @@ pub fn car_sound_state(
         return Err(BadInput("a null view block").into());
     };
     let so = crate::sound::store::current_object(sound, &shared.work());
-    so.borrow_mut().new_revs = 1;
+    so.borrow_mut().new_revs = true;
     so.borrow_mut().revs = shared.car().engine_sound_revs;
     let w = shared.car().wheel_surface_a[4];
     for voice in &mut so.borrow_mut().voices {
@@ -72,8 +72,9 @@ pub fn car_sound_state(
     so.borrow_mut().throttle = n.clamp(0, 0x100) as u32;
     so.borrow_mut().gear = shared.car().gear as u32;
     so.borrow_mut().speed = shared.car().mean_drive_speed;
-    so.borrow_mut().flag_ac = shared.car().front_wheels_off & shared.car().rear_wheels_off;
-    so.borrow_mut().view_flag = shared.car().camera_mode_is_2_or_3 ^ 1;
+    so.borrow_mut().wheels_off =
+        (shared.car().front_wheels_off & shared.car().rear_wheels_off) != 0;
+    so.borrow_mut().other_view = (shared.car().camera_mode_is_2_or_3 ^ 1) != 0;
     let d = |c: u32, other: u32| ints_diff_80(c as i32, other as i32);
     let place = [
         d(shared.car().position.bits_at(0), l.bits_at(0)),

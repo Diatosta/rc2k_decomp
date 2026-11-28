@@ -9,7 +9,7 @@
 use crate::errors::Refused;
 use crate::menu::owner::Menus;
 use crate::service::setup_values::setup_item;
-use crate::service::state::{flagged_item, repair_flag_in};
+use crate::service::state::{flagged_item, repair_flag};
 
 /// One page's own variables.
 #[derive(Clone, Copy)]
@@ -31,9 +31,9 @@ pub fn begin_edit(
     let item = flagged_item(screens)?;
 
     if rc2k_core::service::repairs::may_edit(
-        repair_flag_in(&data.service, item),
-        data.service.repair_time.get() as i32,
-        data.service.repair_times[12 + e.setup].get() as i32,
+        repair_flag(&data.service, item),
+        data.service.repair_time.get(),
+        data.service.repair_times.get()[12 + e.setup] as i32,
         screens.event.read().service.minutes as i32,
     ) {
         let item = &setup_item(&data.service, e.setup);

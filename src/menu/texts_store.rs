@@ -732,6 +732,15 @@ pub fn speech_entry(
     Ok(entry)
 }
 
+/// `speech_entry`, none at the row's end.
+pub fn speech_part(
+    names: &crate::audio::names_store::SampleNames,
+    row: u32,
+    place: u32,
+) -> Result<Option<u32>, crate::errors::BadInput> {
+    Ok(Some(speech_entry(names, row, place)?).filter(|&entry| entry != SPEECH_END))
+}
+
 /// Where the text of `key` is (`MenuText::key`).
 pub fn text_at(
     texts: &'static MenuTexts,

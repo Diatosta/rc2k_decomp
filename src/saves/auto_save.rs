@@ -11,6 +11,7 @@
 
 use crate::errors::{BadInput, Refused};
 use crate::files::read_file::read_file_into;
+use crate::files::write_file::Written;
 use crate::owners::Owners;
 use crate::saves::owner::SLOT_NAME_LEN;
 use crate::strings::append_string_by_id::push_string;
@@ -263,16 +264,13 @@ pub fn save_progress(o: Owners<'static>) -> Result<(), Refused> {
     let name = save_name(o, stamp)?;
     crate::saves::write_savegame_slot::build_file(o.menus, saves, &name, stamp, o.data)?;
     let path = Kind::Savegame.path(file);
-    if !crate::saves::write_savegame_slot::write_built(saves, &path)? {
+    if crate::saves::write_savegame_slot::write_built(saves, &path)? == Written::Failed {
         crate::program_log::log(&format!(
             "saves: the auto saved game {file} was not written"
         ));
     }
     // The load page's preview holds a slot's file in the buffer this has just used.
-    saves
-        .savegame_preview
-        .shown_slot
-        .set(rc2k_core::screens::savegame_preview::NO_SLOT);
+    saves.savegame_preview.shown_slot.set(None);
     refresh_savegames(o)
 }
 

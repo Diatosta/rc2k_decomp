@@ -17,7 +17,7 @@ use rc2k_core::saves::tables::TABLES;
 pub fn count_stages(stages: &StageTables, table: RecordTable) -> Result<u32, BadInput> {
     let fault = crate::errors::Fault::default();
     let answer = rc2k_core::saves::tables::count_stages(|n| {
-        fault.ok(table.row(stages, n).map(|r| r.tag(stages)))
+        fault.ok(table.row(stages, n).map(|r| r.kind(stages)))
     });
     fault.check()?;
     answer.map_err(BadInput::from)

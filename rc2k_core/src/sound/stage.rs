@@ -4,27 +4,27 @@
 /// slot's start flag (`start`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Wait {
-    pub arm: u32,
+    pub arm: bool,
     pub delay: u32,
     pub due: u32,
-    pub waiting: u32,
-    pub start: u32,
+    pub waiting: bool,
+    pub start: bool,
 }
 
 /// The wait's turn at `clock`: armed, it becomes due at the clock plus the delay and waits; while
 /// waiting and not due the slot is skipped (false); once due its slot starts and the wait ends.
 pub fn wait_turn(w: &mut Wait, clock: u32) -> bool {
-    if w.arm == 1 {
-        w.arm = 0;
+    if w.arm {
+        w.arm = false;
         w.due = clock.wrapping_add(w.delay);
-        w.waiting = 1;
+        w.waiting = true;
     }
-    if w.waiting == 1 {
+    if w.waiting {
         if (clock.wrapping_sub(w.due) as i32) < 0 {
             return false;
         }
-        w.start = 1;
-        w.waiting = 0;
+        w.start = true;
+        w.waiting = false;
     }
     true
 }
@@ -64,14 +64,14 @@ mod tests {
     #[test]
     fn waits_and_randoms() {
         let mut w = Wait {
-            arm: 1,
+            arm: true,
             delay: 50,
             ..Wait::default()
         };
         assert!(!wait_turn(&mut w, 100));
-        assert_eq!((w.arm, w.due, w.waiting), (0, 150, 1));
+        assert_eq!((w.arm, w.due, w.waiting), (false, 150, true));
         assert!(wait_turn(&mut w, 150));
-        assert_eq!((w.start, w.waiting), (1, 0));
+        assert_eq!((w.start, w.waiting), (true, false));
         let r = random(0x1F | (0x180 << 5) | (0x100 << 14) | (2 << 23), 22050);
         assert_eq!((r.volume, r.rate), (0x40, 22050 + ((0x80 * 22050) >> 12)));
         assert_eq!((r.across, r.ahead), (0.0, hundredth(2)));

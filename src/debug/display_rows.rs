@@ -2382,7 +2382,7 @@ pub static GROUPS: &[Group] = &[
                 name: "Local players",
                 label: "numlocpl",
                 shown: Shown::Hex,
-                cell: indexed_cell!(|o| o.sound.threads.shared, one_player),
+                cell: indexed_cell!(|o| o.sound.threads.shared, players),
                 bar: false,
                 place: PagePlace { x: 468, y: 10 },
             },

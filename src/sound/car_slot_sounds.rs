@@ -23,8 +23,8 @@ pub fn car_slot_sounds(
         return Ok(());
     }
     request.place = so.borrow().place;
-    let view_flag = so.borrow().view_flag;
-    for at in placed_slots(view_flag == 0) {
+    let other_view = so.borrow().other_view;
+    for at in placed_slots(!other_view) {
         let slot = ObjectSlot::new(so, at);
         crate::sound::play_timed_slot::play_timed_slot(&slot, request, sound, audio)?;
     }

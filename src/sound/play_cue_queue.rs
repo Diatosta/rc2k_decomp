@@ -21,7 +21,7 @@ pub(super) fn play_cue_queue(
     audio: &crate::audio::owner::Audio,
 ) -> Result<(), Refused> {
     use rc2k_core::sound::cars::{CueTurn, OWN, cue_turn};
-    let in_use = so.borrow().in_use == 1;
+    let in_use = so.borrow().in_use;
     let mut queue = so.borrow().cue_queue;
     let clock = sound.race.clock.get().borrow().last;
     if !in_use {

@@ -12,7 +12,6 @@
 //! anything.
 use crate::errors::Fault;
 use crate::errors::{BadInput, Refused};
-use crate::memory::session::write_all;
 use crate::menu::owner::Screens;
 use crate::menu::standings::*;
 
@@ -95,7 +94,7 @@ pub fn driver_stats(
         short_part_5: screens.state.read().driver_stats.switch_b,
     };
     let f = figures(&table, &car, &c);
-    write_all(&data.service.repair_times, f.values);
+    data.service.repair_times.set(f.values);
     {
         let mut state = screens.state.write();
         state.driver_stats.highs = f.highs;

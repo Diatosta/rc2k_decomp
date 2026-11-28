@@ -209,9 +209,9 @@ pub fn race_keys(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
             let (step, counter) = volume_key(up, music);
             set_both_counters(race, counter);
             if music {
-                let from = sound.menu.options.race_music_volume.get();
+                let from = sound.menu.options.read().race_music_volume;
                 let volume = volume_step(from, step);
-                sound.menu.options.race_music_volume.set(volume);
+                sound.menu.options.write().race_music_volume = volume;
                 crate::sound::set_music_volume::set_music_volume(volume, o);
             } else {
                 let volume = volume_step(state.settings.master_volume.get(), step);

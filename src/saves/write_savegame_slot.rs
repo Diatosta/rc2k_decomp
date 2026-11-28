@@ -9,12 +9,12 @@
 use crate::clock::packed_local_time::packed_local_time;
 use crate::errors::{BadInput, Refused};
 use crate::files::numbered_path::numbered_path_bytes;
-use crate::files::write_file::write_file_from;
+use crate::files::write_file::{Written, write_file_from};
 use crate::memory::plain_buffer::PlainBuffer;
 use crate::menu::owner::Menus;
 use crate::saves::gather_savegame::gather_savegame;
-use crate::saves::owner::SLOT_NAME_LEN;
 use crate::saves::owner::Saves;
+use crate::saves::owner::{SAVEGAME_TEMPLATE, SLOT_NAME_LEN};
 
 pub const FILE_LEN: usize = 0x8000;
 /// The slots saved into by hand.
@@ -58,21 +58,20 @@ pub fn slot_name(saves: &'static Saves, slot: u32) -> crate::memory::place::Byte
     crate::memory::place::BytePlace::In(&saves.save_games.names, slot as usize * SLOT_NAME_LEN)
 }
 
-/// True if the file was written.
+/// Whether the file was written.
 pub fn write_savegame_slot(
     menus: &Menus,
     saves: &'static Saves,
     slot: u32,
     data: &crate::game_data::owner::GameData,
-) -> Result<bool, Refused> {
+) -> Result<Written, Refused> {
     if slot >= SLOTS {
         return Err(BadInput("slot past the name list").into());
     }
     let name = slot_name(saves, slot).read_array::<SLOT_NAME_LEN>("a savegame's name")?;
     // The file is made first, because it is what can be refused: nothing is written before it.
     build_file(menus, saves, &name, packed_local_time(), data)?;
-    let template = saves.files.savegame_template.read();
-    let path = numbered_path_bytes(&template[..template.len() - 1], slot)?;
+    let path = numbered_path_bytes(SAVEGAME_TEMPLATE, slot)?;
     write_built(saves, &path)
 }
 
@@ -94,6 +93,6 @@ pub fn build_file(
 }
 
 /// The saved game in the buffer written to `path`; whether it was written.
-pub fn write_built(saves: &Saves, path: &[u8]) -> Result<bool, Refused> {
-    Ok(write_file_from(path, &saves.save_games.file.read()[..FILE_LEN])?.ok)
+pub fn write_built(saves: &Saves, path: &[u8]) -> Result<Written, Refused> {
+    Ok(write_file_from(path, &saves.save_games.file.read()[..FILE_LEN])?.into())
 }

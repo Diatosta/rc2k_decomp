@@ -20,7 +20,7 @@ pub(super) fn car_gear_sounds(
     sound: &crate::sound::owner::Sound,
     audio: &crate::audio::owner::Audio,
 ) -> Result<(), Refused> {
-    if so.borrow().state == 3 {
+    if so.borrow().state == rc2k_core::sound::engine::EngineState::Cut {
         return Ok(());
     }
     // The logic is `rc2k_core::sound::engine::{place_behind, gear_pitch}` (exact at every

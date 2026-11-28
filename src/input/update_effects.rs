@@ -20,8 +20,7 @@ use crate::system::owner::System;
 #[derive(Clone, Copy)]
 pub struct Vars<'a> {
     pub cars: [u32; 2],
-    pub one_player: &'a Dword,
-    pub count: &'a Dword,
+    pub sound: &'a crate::sound::store::SoundShared,
     pub devices: &'a [Dword; 4],
     pub views: [u32; 2],
     pub objects: &'a [crate::sound::store::SoundObjectCell; 8],
@@ -36,10 +35,9 @@ pub struct Vars<'a> {
 impl<'a> Vars<'a> {
     pub fn game(input: &'a Input, sound: &'a Sound, race: &'a Race) -> Self {
         Self {
-            // Player A's and B's cars, the one-player flag and the sound object count.
+            // Player A's and B's cars; the player and sound object counts are in `sound`.
             cars: sound.race.sounds().player_cars,
-            one_player: &sound.threads.shared.one_player,
-            count: &sound.threads.shared.count,
+            sound: &sound.threads.shared,
             devices: &input.devices.input_devices,
             views: race.shared.view().view_blocks,
             objects: sound.race.objects.get(),
@@ -54,12 +52,12 @@ impl<'a> Vars<'a> {
 /// before any call: nothing a call changes decides it).
 fn update_effects_with(input: &Input, system: &System, v: &Vars<'_>) -> Result<(), Refused> {
     use rc2k_core::input::effects::{Players, loads};
-    if v.count.get() == 0 {
+    if v.sound.objects_in_use() == 0 {
         return Ok(());
     }
     let p = Players {
         cars: v.cars,
-        one_player: v.one_player.get() == 1,
+        one_player: v.sound.one_player(),
         // the devices by handle: the core only asks whether one is none (0)
         // (the force feedback is for the first two players' devices)
         devices: [v.devices[0].get(), v.devices[1].get()],

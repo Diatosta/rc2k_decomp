@@ -5,6 +5,7 @@
 //! is written: a refusal leaves the tables as they were.
 
 use crate::Invalid;
+use crate::files::records::RecordKind;
 
 /// A time entry's length.
 pub const ENTRY_LEN: usize = 0x9C;
@@ -73,8 +74,8 @@ pub trait Source {
 /// A championship record (164 bytes) as these functions read it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Record {
-    /// 0 a stage, 3 or 4 a rally's end.
-    pub tag: u32,
+    /// A stage, or a rally's end.
+    pub kind: RecordKind,
     /// The stage's track.
     pub track: u32,
     /// The stage's time (or length).
@@ -277,9 +278,9 @@ pub enum Championship {
     Checkpoints,
 }
 
-/// The championship's stages (`records` up to its end, tag 0): ten entries each from the
+/// The championship's stages (`records` up to its end, the stages): ten entries each from the
 /// record's time + 24 s, 0x9F apart; then, adding up each stage's +0x18 + 0xB6, at each rally's
-/// end (tag 3 or 4) the sum is used (`Times`: twenty entries of the next rally's table, 0xB2
+/// end the sum is used (`Times`: twenty entries of the next rally's table, 0xB2
 /// apart, the time at +0x18) and restarted. `rally_tables`: which of the six tables exist.
 pub fn championship_times(
     src: &mut dyn Source,
@@ -288,7 +289,10 @@ pub fn championship_times(
     rally_tables: [bool; RALLIES],
     with_checkpoints: bool,
 ) -> Result<Filled, Invalid> {
-    let stages: Vec<&Record> = records.iter().filter(|r| r.tag == 0).collect();
+    let stages: Vec<&Record> = records
+        .iter()
+        .filter(|r| r.kind == RecordKind::Stage)
+        .collect();
     if stages.is_empty() {
         return Err(Invalid("no stages"));
     }
@@ -317,9 +321,9 @@ pub fn championship_times(
     let mut sum = 0u32;
     let mut rally = 0;
     for record in records {
-        match record.tag {
-            0 => sum = sum.wrapping_add(record.length.wrapping_add(0xB6)),
-            3 | 4 => {
+        match record.kind {
+            RecordKind::Stage => sum = sum.wrapping_add(record.length.wrapping_add(0xB6)),
+            RecordKind::RallyEnd => {
                 if let Championship::Times { stage } = which {
                     if rally == RALLIES {
                         return Err(Invalid("more rallies than tables for them"));
@@ -492,17 +496,10 @@ mod tests {
             ..Record::default()
         };
         let end = Record {
-            tag: 3,
+            kind: RecordKind::RallyEnd,
             ..Record::default()
         };
-        let records = [
-            s(10, 100),
-            s(20, 200),
-            end,
-            s(30, 300),
-            Record { tag: 4, ..end },
-            s(1, 1),
-        ];
+        let records = [s(10, 100), s(20, 200), end, s(30, 300), end, s(1, 1)];
         let f = championship_times(
             &mut test(),
             &records,

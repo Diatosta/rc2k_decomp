@@ -14,8 +14,8 @@ use crate::errors::{BadInput, Refused};
 use crate::files::numbered_path::numbered_path_bytes;
 use crate::files::read_file::{ReadResult, read_file_into};
 use crate::saves::damaged_file;
-use crate::saves::owner::SLOT_NAME_LEN;
 use crate::saves::owner::Saves;
+use crate::saves::owner::{SAVEGAME_TEMPLATE, SLOT_NAME_LEN};
 use crate::saves::write_savegame_slot::{FILE_LEN, LISTED};
 use rc2k_core::saves::auto_slots;
 use rc2k_core::saves::kept::{self, KeptRead};
@@ -45,8 +45,7 @@ pub fn path_of(saves: &Saves, slot: u32) -> Result<Vec<u8>, Refused> {
             .ok_or(BadInput("a row past the auto files"))?;
         return Ok(auto_slots::Kind::Savegame.path(file));
     }
-    let template = saves.files.savegame_template.read();
-    numbered_path_bytes(&template[..template.len() - 1], slot)
+    numbered_path_bytes(SAVEGAME_TEMPLATE, slot)
 }
 
 /// The buffer's file, just read (`read` says how), judged: its name goes to the list when it is

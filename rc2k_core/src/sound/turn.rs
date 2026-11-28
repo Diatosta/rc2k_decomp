@@ -7,17 +7,15 @@ pub fn tick_due(clock: u32, last: u32) -> bool {
 }
 
 /// `sound::play_cue_queues`: the cars whose spoken cues are played, the first player's
-/// and, unless there is one player (`one_player` 1), the second's (asked only then).
-pub fn cue_cars(first: u32, second: impl FnOnce() -> u32, one_player: u32) -> Vec<u32> {
+/// and, unless there is one player (`one_player`), the second's (asked only then).
+pub fn cue_cars(first: u32, second: impl FnOnce() -> u32, one_player: bool) -> Vec<u32> {
     let mut cars = vec![first];
-    if one_player != 1 {
+    if !one_player {
         cars.push(second());
     }
     cars
 }
 
-/// No car (-1).
-pub(crate) const NO_CAR: u32 = u32::MAX;
 /// A float's +infinity: the starting distance.
 pub(crate) const FAR: u32 = 0x7F80_0000;
 /// The marks the two computer cars' objects carry (+0) while their sounds are made: the nearest -2,
@@ -30,8 +28,9 @@ pub const NEXT_MARK: u32 = 0xFFFF_FFFF;
 /// negative).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Nearest {
-    pub first: u32,
-    pub second: u32,
+    /// The nearest car (none: no car yet).
+    pub first: Option<u32>,
+    pub second: Option<u32>,
     pub first_distance: u32,
     pub second_distance: u32,
 }
@@ -39,8 +38,8 @@ pub struct Nearest {
 impl Default for Nearest {
     fn default() -> Self {
         Nearest {
-            first: NO_CAR,
-            second: NO_CAR,
+            first: None,
+            second: None,
             first_distance: FAR,
             second_distance: FAR,
         }
@@ -55,16 +54,20 @@ impl Nearest {
             self.second_distance = self.first_distance;
             self.second = self.first;
             self.first_distance = d;
-            self.first = n;
+            self.first = Some(n);
         } else if self.second_distance as i32 > d as i32 {
             self.second_distance = d;
-            self.second = n;
+            self.second = Some(n);
         }
     }
 
     /// The nearest and the next for this turn: swapped when the nearest was last turn's
     /// next or the next last turn's nearest, so that each keeps its voice.
-    pub fn kept(&self, last_nearest: u32, last_next: u32) -> (u32, u32) {
+    pub fn kept(
+        &self,
+        last_nearest: Option<u32>,
+        last_next: Option<u32>,
+    ) -> (Option<u32>, Option<u32>) {
         if self.first == last_next || self.second == last_nearest {
             (self.second, self.first)
         } else {
@@ -82,8 +85,8 @@ mod tests {
         assert!(!tick_due(119, 100));
         assert!(tick_due(120, 100));
         assert!(tick_due(5, 100));
-        assert_eq!(cue_cars(2, || unreachable!(), 1), vec![2]);
-        assert_eq!(cue_cars(2, || 3, 0), vec![2, 3]);
+        assert_eq!(cue_cars(2, || unreachable!(), true), vec![2]);
+        assert_eq!(cue_cars(2, || 3, false), vec![2, 3]);
     }
 
     #[test]
@@ -93,9 +96,9 @@ mod tests {
         n.consider(5, 0.5);
         n.consider(6, 8.0);
         n.consider(7, 1.0);
-        assert_eq!((n.first, n.second), (5, 7));
-        assert_eq!(n.kept(1, 2), (5, 7));
-        assert_eq!(n.kept(7, 2), (7, 5));
-        assert_eq!(n.kept(1, 5), (7, 5));
+        assert_eq!((n.first, n.second), (Some(5), Some(7)));
+        assert_eq!(n.kept(Some(1), Some(2)), (Some(5), Some(7)));
+        assert_eq!(n.kept(Some(7), Some(2)), (Some(7), Some(5)));
+        assert_eq!(n.kept(Some(1), Some(5)), (Some(7), Some(5)));
     }
 }

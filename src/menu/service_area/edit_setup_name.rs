@@ -10,6 +10,7 @@
 //! a slot past 99, a length outside 0 .. 0x1F, no car object, no keyboard layout.
 
 use crate::errors::{BadInput, Refused};
+use crate::files::write_file::Written;
 use crate::input::take_key::take_key;
 use crate::menu::add_text_length::add_text_length;
 use crate::menu::clear_text::clear_text;
@@ -104,7 +105,7 @@ pub fn edit_setup_name(
             }
             screens.entry.write().typing = false;
             end_name(screens, name)?;
-            if !write_setup_slot(menus, service, slot, data)? {
+            if write_setup_slot(menus, service, slot, data)? == Written::Failed {
                 // Not written: the list keeps the name from before.
                 crate::program_log::log(&format!(
                     "service: the set-up in slot {slot} was not written"

@@ -20,9 +20,7 @@ use rc2k_core::saves::kept::{KeptRead, why};
 use rc2k_core::strings::own::id::DAMAGED_FILE;
 
 /// The best times file's name.
-pub static PATH: [u8; 12] = *b"var\\hst.dat\0";
-/// The path's length without its NUL.
-pub(super) const PATH_LEN: usize = 11;
+pub const PATH: &[u8] = b"var\\hst.dat";
 
 const HEAD_LEN: usize = rc2k_core::saves::kept::HEAD_LEN;
 /// The tables of `allocate_best_times` the file holds, in the file's order.
@@ -38,7 +36,7 @@ pub fn load_game_best_times(saves: &Saves, system: &System) -> Result<KeptRead, 
         &system.records().stage_tables(),
         system.records().stage_tables().championship(), // g_recordTable
     )?;
-    let Some(file) = open_by_mode(&PATH[..PATH_LEN], 0)? else {
+    let Some(file) = open_by_mode(PATH, 0)? else {
         return Ok(KeptRead::Absent);
     };
     let read = read_tables(saves, &mut |into| {

@@ -19,10 +19,10 @@ fn gear_change_sound_at(
 ) -> Result<(), Refused> {
     if let Some(change) = gear_change(word) {
         match change {
-            GearChange::Up => o.borrow_mut().slots[2].start = 1,
-            GearChange::Down => o.borrow_mut().slots[3].start = 1,
+            GearChange::Up => o.borrow_mut().slots[2].start = true,
+            GearChange::Down => o.borrow_mut().slots[3].start = true,
         }
-        o.borrow_mut().new_revs = 1;
+        o.borrow_mut().new_revs = true;
     }
     Ok(())
 }

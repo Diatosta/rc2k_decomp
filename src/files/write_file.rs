@@ -7,6 +7,23 @@ use crate::errors::BadInput;
 use crate::files::handle::GameFiles;
 pub use rc2k_core::files::io::WriteResult;
 
+/// Whether a file was written whole (a write that fails is not a refusal: the caller goes on).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Written {
+    Whole,
+    Failed,
+}
+
+impl From<WriteResult> for Written {
+    fn from(result: WriteResult) -> Self {
+        if result.ok {
+            Written::Whole
+        } else {
+            Written::Failed
+        }
+    }
+}
+
 /// The file written from `data`. Refuses what `resolve_path` refuses.
 pub fn write_file_from(path: &[u8], data: &[u8]) -> Result<WriteResult, BadInput> {
     Ok(rc2k_core::files::io::write_file(

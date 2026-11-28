@@ -107,18 +107,18 @@ fn reset_object(o: &crate::sound::store::SoundObjectCell) {
     let mut guard = o.borrow_mut();
     let o = &mut *guard;
     for slot in &mut o.slots {
-        slot.start = 0;
-        slot.playing = 0;
+        slot.start = false;
+        slot.playing = false;
     }
     for slot in [&mut o.gear_slot, &mut o.slot_b, &mut o.slot_c] {
-        slot.start = 0;
-        slot.playing = 0;
+        slot.start = false;
+        slot.playing = false;
     }
     o.hit_sound = None;
     o.cue_sound = None;
     o.cue_queue.count = 0;
     o.cue_queue.place = None;
-    o.in_use = 0;
+    o.in_use = false;
     o.revs = 0;
     o.throttle = 0;
     o.speed = 0.0;
@@ -130,15 +130,15 @@ fn reset_object(o: &crate::sound::store::SoundObjectCell) {
 /// The race sound stage's flags (the run of dwords in the stage block): all set to 0.
 fn clear_stage_flags(sound: &crate::sound::owner::Sound) {
     let mut s = sound.race.stage.get().borrow_mut();
-    s.once = [0; 3];
-    s.timed_arm = 0;
-    s.timed_waiting = 0;
+    s.once = [false; 3];
+    s.timed_arm = false;
+    s.timed_waiting = false;
     s.loop_volume_a = 0;
     s.loop_volume_b = 0;
-    s.random = [0; 2];
+    s.random = [false; 2];
     let mut slot = sound.race.timed_slot.get().borrow_mut();
-    slot.start = 0;
-    slot.playing = 0;
+    slot.start = false;
+    slot.playing = false;
 }
 
 /// Waits until the sound command queue has run out.
@@ -170,17 +170,17 @@ pub fn reset_race_sounds(
     }
     clear_stage_flags(sound);
     for voice in v.voices.borrow_mut().iter_mut() {
-        voice.id = crate::sound::spot_voices::SpotVoice::FREE_ID;
+        voice.id = rc2k_core::sound::spot_voices::FREE;
         voice.sound = None;
     }
     sound.race.stage.get().borrow_mut().shared_count = 0;
-    sound.race.clock.get().borrow_mut().started = 0;
+    sound.race.clock.get().borrow_mut().started = false;
     Ok(())
 }
 
 /// Where `reset_race_sounds` finds the voices (the game's, or a test's).
 pub struct SoundVars<'a> {
-    pub voices: &'a std::cell::RefCell<[crate::sound::spot_voices::SpotVoice; 72]>,
+    pub voices: &'a std::cell::RefCell<[rc2k_core::sound::spot_voices::Voice; 72]>,
 }
 
 impl<'a> SoundVars<'a> {

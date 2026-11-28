@@ -35,19 +35,19 @@ pub struct Spot {
 pub struct Voice {
     /// The spot's id (`FREE`: none).
     pub id: u32,
-    /// 1 when heard this turn.
-    pub heard: u32,
+    /// Whether it is heard this turn.
+    pub heard: bool,
     pub place: [u32; 3],
     /// The kind's sound (none once freed, or for a kind without one).
     pub sound: Option<u32>,
     pub kind: u32,
     /// 1 << kind.
     pub bit: u32,
-    /// 1 until its first turn.
-    pub new: u32,
-    /// 1 to (re)start it.
-    pub restart: u32,
-    pub playing: u32,
+    /// Whether it is new (until its first turn).
+    pub new: bool,
+    /// Whether it is told to (re)start.
+    pub restart: bool,
+    pub playing: bool,
     pub repeats: u32,
     /// The delay before the next start.
     pub delay: u32,
@@ -63,19 +63,43 @@ pub struct Voice {
 }
 
 impl Voice {
+    /// A free voice, as the game starts: the id free, no sound, the pitch 1.0.
+    pub const fn free() -> Self {
+        Voice {
+            id: FREE,
+            heard: false,
+            place: [0; 3],
+            sound: None,
+            kind: 0,
+            bit: 0,
+            new: false,
+            restart: false,
+            playing: false,
+            repeats: 0,
+            delay: 0,
+            ends: 0,
+            rate: 0.0,
+            volume: 0.0,
+            distance: 0.0,
+            change: 0.0,
+            pitch: 1.0,
+            loudness: 0.0,
+        }
+    }
+
     /// From the game's twenty dwords.
     pub fn from_words(w: [u32; 20]) -> Self {
         let f = f32::from_bits;
         Voice {
             id: w[0],
-            heard: w[1],
+            heard: w[1] != 0,
             place: [w[2], w[3], w[4]],
             sound: sound_from_word(w[5]),
             kind: w[6],
             bit: w[7],
-            new: w[8],
-            restart: w[9],
-            playing: w[10],
+            new: w[8] != 0,
+            restart: w[9] != 0,
+            playing: w[10] != 0,
             repeats: w[11],
             delay: w[12],
             ends: w[13],
@@ -92,16 +116,16 @@ impl Voice {
     pub fn to_words(&self) -> [u32; 20] {
         [
             self.id,
-            self.heard,
+            u32::from(self.heard),
             self.place[0],
             self.place[1],
             self.place[2],
             sound_to_word(self.sound),
             self.kind,
             self.bit,
-            self.new,
-            self.restart,
-            self.playing,
+            u32::from(self.new),
+            u32::from(self.restart),
+            u32::from(self.playing),
             self.repeats,
             self.delay,
             self.ends,
@@ -136,20 +160,20 @@ pub fn match_spots(
                 Some(at) => {
                     let v = &mut voices[at];
                     v.id = spot.id;
-                    v.new = 1;
+                    v.new = true;
                     v.sound = sound_of_kind[spot.kind as usize];
                     v.bit = 1 << spot.kind;
                     v.kind = spot.kind;
                     v.repeats = 0;
-                    v.playing = 0;
-                    v.restart = 0;
+                    v.playing = false;
+                    v.restart = false;
                     at
                 }
                 None => continue,
             },
         };
         voices[at].place = spot.place;
-        voices[at].heard = 1;
+        voices[at].heard = true;
     }
     Ok(())
 }
@@ -159,11 +183,11 @@ pub fn match_spots(
 pub fn keep_exclusive(voices: &mut [Voice; VOICES]) {
     let mut bits = voices
         .iter()
-        .filter(|v| v.heard == 1 && v.playing == 1)
+        .filter(|v| v.heard && v.playing)
         .fold(0, |bits, v| bits | v.bit);
-    for v in voices.iter_mut().filter(|v| v.heard == 1 && v.playing != 1) {
+    for v in voices.iter_mut().filter(|v| v.heard && !v.playing) {
         if v.bit & bits != 0 {
-            v.heard = 0;
+            v.heard = false;
         }
         bits |= v.bit;
     }
@@ -183,7 +207,7 @@ pub struct Hearing {
 /// new eased from 1 toward (change + offset) x factor) and loudness (1, or 1 / the distance when
 /// that is over 1, compared as float bits), and new cleared. Intermediates are `f64`.
 pub fn hear(voices: &mut [Voice; VOICES], k: &Hearing) {
-    for v in voices.iter_mut().filter(|v| v.heard == 1) {
+    for v in voices.iter_mut().filter(|v| v.heard) {
         let [x, y, z] = v.place.map(|w| f32::from_bits(w) as f64);
         let distance = (x * x + (y * y + z * z)).sqrt();
         let before = v.distance as f64;
@@ -191,7 +215,7 @@ pub fn hear(voices: &mut [Voice; VOICES], k: &Hearing) {
         v.change = ((before - distance) * k.turns_a_second as f64) as f32;
         v.loudness = 0.0;
         v.pitch = 1.0;
-        if v.new != 1 {
+        if !v.new {
             let pitch = v.pitch as f64;
             let toward = (v.change as f64 + k.offset as f64) * k.factor as f64;
             v.pitch = ((toward - pitch) * k.ease as f64 + pitch) as f32;
@@ -200,7 +224,7 @@ pub fn hear(voices: &mut [Voice; VOICES], k: &Hearing) {
         if v.distance.to_bits() as i32 > 1.0f32.to_bits() as i32 {
             v.loudness = (1.0 / v.distance as f64) as f32;
         }
-        v.new = 0;
+        v.new = false;
     }
 }
 
@@ -275,19 +299,19 @@ fn weigh(picks: &mut Picks, trail: &mut Trail, n: usize, distance: f32) -> bool 
 pub fn merge(voices: &mut [Voice; VOICES], sound: u32) -> (Picks, Trail) {
     let (mut picks, mut trail) = (Picks::default(), Trail::default());
     for (n, v) in voices.iter_mut().enumerate() {
-        if v.heard != 1 || v.sound != Some(sound) {
+        if !v.heard || v.sound != Some(sound) {
             continue;
         }
-        if v.playing == 1 {
+        if v.playing {
             picks.playing = Some(n);
         }
         weigh(&mut picks, &mut trail, n, v.distance);
-        v.heard = 0;
-        v.playing = 0;
+        v.heard = false;
+        v.playing = false;
     }
     if let Some(n) = picks.nearest {
-        voices[n].restart = 1;
-        voices[n].heard = 1;
+        voices[n].restart = true;
+        voices[n].heard = true;
     }
     (picks, trail)
 }
@@ -305,15 +329,15 @@ pub fn merge_between(voices: &mut [Voice; VOICES], picks: &Picks, point: [u32; 3
 pub fn thin(voices: &mut [Voice; VOICES], sound: u32) -> (Picks, Trail) {
     let (mut picks, mut trail) = (Picks::default(), Trail::default());
     for (n, v) in voices.iter_mut().enumerate() {
-        if v.heard != 1 || v.sound != Some(sound) {
+        if !v.heard || v.sound != Some(sound) {
             continue;
         }
-        if v.playing == 1 {
+        if v.playing {
             trail.ended_at = Some(n);
             return (picks, trail);
         }
         if !weigh(&mut picks, &mut trail, n, v.distance) {
-            v.heard = 0;
+            v.heard = false;
         }
     }
     (picks, trail)
@@ -322,8 +346,8 @@ pub fn thin(voices: &mut [Voice; VOICES], sound: u32) -> (Picks, Trail) {
 /// The nearest heard by the random number's low bit, the next by the other.
 pub fn thin_choose(voices: &mut [Voice; VOICES], picks: &Picks, random: u32) {
     if let (Some(a), Some(b)) = (picks.nearest, picks.next) {
-        voices[a].heard = random & 1;
-        voices[b].heard = (random & 1) ^ 1;
+        voices[a].heard = (random & 1) != 0;
+        voices[b].heard = (random & 1) == 0;
     }
 }
 
@@ -356,7 +380,7 @@ pub fn repeat<E: From<Invalid>>(
     table: &[Repeats; MOST_KIND as usize],
     mut below: impl FnMut(usize, u32) -> Result<u32, E>,
 ) -> Result<(), E> {
-    let waiting = |v: &Voice| v.heard == 1 && v.playing != 1;
+    let waiting = |v: &Voice| v.heard && !v.playing;
     if voices
         .iter()
         .any(|v| waiting(v) && !(1..=MOST_KIND).contains(&v.kind))
@@ -377,7 +401,7 @@ pub fn repeat<E: From<Invalid>>(
             }
             v.repeats = v.repeats.wrapping_add(1);
         }
-        v.restart = 1;
+        v.restart = true;
     }
     Ok(())
 }
@@ -390,10 +414,10 @@ pub fn free_unheard<E>(
     mut stop: impl FnMut(usize, u32) -> Result<(), E>,
 ) -> Result<(), E> {
     for (n, v) in voices.iter_mut().enumerate() {
-        if v.heard == 1 {
+        if v.heard {
             continue;
         }
-        if v.playing == 1 {
+        if v.playing {
             if v.id == FREE {
                 continue;
             }
@@ -410,9 +434,9 @@ pub fn free_unheard<E>(
 /// What `sound::play_spot_voices` does with a voice heard this turn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Played {
-    /// Told to start (its start flag is 1): its settings and end worked out, playing.
+    /// Told to start: its settings and end worked out, playing.
     Start,
-    /// Playing (its playing flag is 1): it goes on.
+    /// Playing: it goes on.
     GoOn,
     /// Neither: nothing is sent.
     Silent,
@@ -420,10 +444,10 @@ pub enum Played {
 
 /// A heard voice's play this turn: `start` first, `playing` asked only
 /// when it is not told to start.
-pub fn played(start: u32, playing: impl FnOnce() -> u32) -> Played {
-    if start == 1 {
+pub fn played(start: bool, playing: impl FnOnce() -> bool) -> Played {
+    if start {
         Played::Start
-    } else if playing() == 1 {
+    } else if playing() {
         Played::GoOn
     } else {
         Played::Silent
@@ -474,24 +498,24 @@ mod tests {
         match_spots(&spots, &mut voices, &kinds).unwrap();
         assert_eq!(
             (voices[3].place, voices[3].heard, voices[3].new),
-            ([1, 2, 3], 1, 0)
+            ([1, 2, 3], true, false)
         );
         assert_eq!(
             (voices[0].id, voices[0].sound, voices[0].bit, voices[0].new),
-            (5, Some(0x40), 4, 1)
+            (5, Some(0x40), 4, true)
         );
         assert_eq!(voices[1].id, FREE);
         assert!(match_spots(&[Spot::default(); 37], &mut voices, &kinds).is_err());
         // Both kind 2: the second unheard.
-        voices[0].playing = 0;
-        voices[3].playing = 0;
+        voices[0].playing = false;
+        voices[3].playing = false;
         voices[3].bit = 4;
         keep_exclusive(&mut voices);
-        assert_eq!((voices[0].heard, voices[3].heard), (1, 0));
+        assert_eq!((voices[0].heard, voices[3].heard), (true, false));
         // Distances: 3, 4, 0 is 5 away; was 6: change 1 x 30.
         voices[0].place = [3.0f32.to_bits(), 4.0f32.to_bits(), 0];
         voices[0].distance = 6.0;
-        voices[0].new = 0;
+        voices[0].new = false;
         let k = Hearing {
             turns_a_second: 30.0,
             offset: 337.52,
@@ -510,11 +534,11 @@ mod tests {
     fn pickers() {
         let mut voices = [Voice::default(); VOICES];
         for (n, d) in [(2, 5.0), (5, 3.0), (9, 4.0), (11, 9.0)] {
-            voices[n].heard = 1;
+            voices[n].heard = true;
             voices[n].sound = Some(7);
             voices[n].distance = d;
         }
-        voices[11].playing = 1;
+        voices[11].playing = true;
         let mut merged = voices;
         let (picks, trail) = merge(&mut merged, 7);
         assert_eq!(
@@ -527,7 +551,7 @@ mod tests {
         );
         assert_eq!(
             (merged[5].heard, merged[5].restart, merged[2].heard),
-            (1, 1, 0)
+            (true, true, false)
         );
         merge_between(&mut merged, &picks, [1, 2, 3]);
         assert_eq!(merged[5].place, [1, 2, 3]);
@@ -538,9 +562,9 @@ mod tests {
             (Some(5), Some(9), Some(11))
         );
         // The playing one ended it: 2 pushed out stays heard, 9 silenced.
-        assert_eq!((thinned[2].heard, thinned[9].heard), (1, 0));
+        assert_eq!((thinned[2].heard, thinned[9].heard), (true, false));
         thin_choose(&mut thinned, &picks, 3);
-        assert_eq!((thinned[5].heard, thinned[9].heard), (1, 0));
+        assert_eq!((thinned[5].heard, thinned[9].heard), (true, false));
         assert_eq!(distance_1000(2.0005), 2000);
         assert_eq!(distance_1000(f32::INFINITY), 0x8000_0000);
         // Repeats: kind 1, 2 starts at most, delays 10 .. 14.
@@ -552,35 +576,35 @@ mod tests {
         };
         let mut r = [Voice::default(); VOICES];
         r[0] = Voice {
-            heard: 1,
+            heard: true,
             kind: 1,
             repeats: 1,
             ..Voice::default()
         };
         repeat::<Invalid>(&mut r, &table, |_, range| Ok(range - 1)).unwrap();
-        assert_eq!((r[0].delay, r[0].repeats, r[0].restart), (13, 2, 1));
-        r[0].restart = 0;
+        assert_eq!((r[0].delay, r[0].repeats, r[0].restart), (13, 2, true));
+        r[0].restart = false;
         repeat::<Invalid>(&mut r, &table, |_, _| Ok(0)).unwrap();
-        assert_eq!((r[0].delay, r[0].restart), (10, 0));
+        assert_eq!((r[0].delay, r[0].restart), (10, false));
         r[1] = Voice {
-            heard: 1,
+            heard: true,
             kind: 0,
             ..Voice::default()
         };
         assert!(repeat::<Invalid>(&mut r, &table, |_, _| Ok(0)).is_err());
         // Freeing: 3 playing and stopped, 4 playing and free left, 5 not playing freed.
         let mut f = [Voice {
-            heard: 1,
+            heard: true,
             ..Voice::default()
         }; VOICES];
         f[3] = Voice {
-            playing: 1,
+            playing: true,
             sound: Some(8),
             id: 1,
             ..Voice::default()
         };
         f[4] = Voice {
-            playing: 1,
+            playing: true,
             id: FREE,
             sound: Some(9),
             ..Voice::default()
@@ -591,7 +615,7 @@ mod tests {
         };
         let mut bare = [Voice::default(); VOICES];
         bare[0] = Voice {
-            playing: 1,
+            playing: true,
             id: 1,
             ..Voice::default()
         };
@@ -617,10 +641,17 @@ mod tests {
     }
 
     #[test]
+    fn a_free_voice_keeps_its_words() {
+        let free = Voice::free();
+        assert_eq!(Voice::from_words(free.to_words()), free);
+        assert_eq!((free.id, free.pitch, free.heard), (FREE, 1.0, false));
+    }
+
+    #[test]
     fn plays() {
-        assert_eq!(played(1, || unreachable!()), Played::Start);
-        assert_eq!(played(0, || 1), Played::GoOn);
-        assert_eq!(played(2, || 0), Played::Silent);
+        assert_eq!(played(true, || unreachable!()), Played::Start);
+        assert_eq!(played(false, || true), Played::GoOn);
+        assert_eq!(played(false, || false), Played::Silent);
         assert_eq!(going_on(5, true), 5);
         assert_eq!(going_on(5, false), 0x8000_0005);
         assert_eq!(

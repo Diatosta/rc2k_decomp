@@ -13,6 +13,41 @@ pub(crate) const SECTION: u32 = 4;
 /// The tag after the last record.
 pub const END: u32 = u32::MAX;
 
+/// The tag of a service area's record.
+const SERVICE_AREA: u32 = 1;
+/// The tag of a rally's end that is not a section's first record.
+const RALLY_END: u32 = 3;
+/// The tag of a welcome's record.
+const WELCOME: u32 = 5;
+
+/// What a record is, by its tag.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RecordKind {
+    #[default]
+    Stage,
+    ServiceArea,
+    /// A rally's end (a section's first record also ends the rally before it).
+    RallyEnd,
+    Welcome,
+    /// The table's end.
+    End,
+    /// A tag no table the game ships has.
+    Other(u32),
+}
+
+impl RecordKind {
+    pub fn of(tag: u32) -> Self {
+        match tag {
+            STAGE => RecordKind::Stage,
+            SERVICE_AREA => RecordKind::ServiceArea,
+            RALLY_END | SECTION => RecordKind::RallyEnd,
+            WELCOME => RecordKind::Welcome,
+            END => RecordKind::End,
+            other => RecordKind::Other(other),
+        }
+    }
+}
+
 /// How far `find_stage_record` goes before it is refused.
 const MOST_STEPS: usize = 0x1000;
 
@@ -166,6 +201,17 @@ mod tests {
         assert!(find_stage_record(&t, 0, 0).is_err());
         assert_eq!(record_count(&t, 100).unwrap(), 14);
         assert!(record_count(&table(&[END, 0]), 100).is_err());
+    }
+
+    #[test]
+    fn records_are_told_by_their_tag() {
+        assert_eq!(RecordKind::of(0), RecordKind::Stage);
+        assert_eq!(RecordKind::of(1), RecordKind::ServiceArea);
+        assert_eq!(RecordKind::of(3), RecordKind::RallyEnd);
+        assert_eq!(RecordKind::of(4), RecordKind::RallyEnd);
+        assert_eq!(RecordKind::of(5), RecordKind::Welcome);
+        assert_eq!(RecordKind::of(END), RecordKind::End);
+        assert_eq!(RecordKind::of(2), RecordKind::Other(2));
     }
 
     #[test]

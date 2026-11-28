@@ -666,18 +666,6 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
             on_cell(&o.data.service.set_ups.kept),
         ),
         listed!(
-            "owners.saves.files.options_path",
-            on_buffer(&o.saves.files.options_path),
-        ),
-        listed!(
-            "owners.saves.files.savegame_template",
-            on_buffer(&o.saves.files.savegame_template),
-        ),
-        listed!(
-            "owners.data.service.template",
-            on_plain_fixed(&o.data.service.template),
-        ),
-        listed!(
             "owners.race.replay.snapshot",
             on_buffer(o.race.replay.snapshot()),
         ),

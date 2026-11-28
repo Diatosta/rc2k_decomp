@@ -10,6 +10,7 @@ use crate::errors::{BadInput, Refused};
 use crate::math::next_random::Randoms;
 use crate::records::stages_store::{HOLDER_NAME_LEN, Holder, HolderRow, RecordTable, StageTables};
 use crate::saves::drivers::Driver;
+use rc2k_core::files::records::RecordKind;
 
 /// More records than any table has.
 const MOST_RECORDS: usize = 0x1000;
@@ -54,7 +55,7 @@ pub fn default_stage_records(
     let mut made = Vec::new();
     for n in 0..records(stages, table)? {
         let record = table.row(stages, n as u32)?.record(stages)?;
-        if record.tag() != 0 {
+        if record.kind() != RecordKind::Stage {
             continue;
         }
         let first = Driver::of(&data.cars, random.random_below(0xAA)?)?;

@@ -181,7 +181,7 @@ pub fn volume(o: Owners<'static>, which: VolumeKind, up: bool) -> Result<(), Ref
         VolumeKind::RaceMusic => volume_item(
             var!(@plain menus.options; race_music_level),
             up,
-            Then::Store(var!(@o sound.menu.options.race_music_volume)),
+            Then::Store(var!(@plain sound.menu.options; race_music_volume)),
         ),
         VolumeKind::RaceEffects => volume_item(
             var!(@o audio.levels.race_effects_volume),
@@ -257,7 +257,7 @@ pub fn switch(o: Owners<'static>, which: OptionSwitch) -> Result<(), Refused> {
     let copy = |other: StepOperand| Kind::SwitchCopy { other, flip: false };
     let flip = |other: StepOperand| Kind::SwitchCopy { other, flip: true };
     let (var, kind) = match which {
-        OptionSwitch::RaceMusicOn => (var!(@o sound.menu.options.race_music_on), Kind::Switch),
+        OptionSwitch::RaceMusicOn => (var!(@plain sound.menu.options; race_music_on), Kind::Switch),
         OptionSwitch::StageRecordsSet => (
             var!(@plain menus.play.champ_view; switches.records_set),
             Kind::Switch,

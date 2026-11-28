@@ -39,10 +39,8 @@ impl SetUps {
     }
 }
 
-/// The set-up file's name, the number's two digits last.
-pub const fn template() -> [u8; 27] {
-    *b"savedata\\carsetup\\carset00\0"
-}
+/// The set-up file's name, the number's two digits last (`files::numbered_path`).
+pub const SETUP_TEMPLATE: &[u8] = b"savedata\\carsetup\\carset00";
 
 pub fn slot_name(service: &'static Service, slot: u32) -> crate::memory::place::BytePlace {
     crate::memory::place::BytePlace::In(&service.set_ups.names, slot as usize * NAME_LEN)
@@ -54,8 +52,7 @@ pub fn read_setup_slot(service: &Service, slot: u32) -> Result<KeptRead, Refused
     if slot >= SLOT_COUNT {
         return Err(BadInput("slot past the name table").into());
     }
-    let template = service.template;
-    let path = numbered_path_bytes(&template[..template.len() - 1], slot)?;
+    let path = numbered_path_bytes(SETUP_TEMPLATE, slot)?;
     let file = &service.set_ups.file;
     let mut bytes = file.read();
     let read = read_file_into(&path[..], &mut bytes[..SETUP_FILE_LEN], 0)?;

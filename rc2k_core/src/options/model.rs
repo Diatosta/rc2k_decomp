@@ -269,7 +269,8 @@ pub struct Sound {
     pub menu_sound_mode: SoundMode,
     pub race_sound_mode: SoundMode,
     pub master_volume: u32,
-    /// Kept in the old file and read by no other code.
+    /// Kept in the old file; only the original's CD audio start read it (1: take the music
+    /// volumes from the CD's own), and this game has no CD audio.
     pub unread_option_f0: u32,
     pub race_music_on: u32,
     /// Which tune comes next.

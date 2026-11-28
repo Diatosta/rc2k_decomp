@@ -27,9 +27,9 @@ pub fn step_car_stream(o: crate::owners::Owners<'static>) -> Result<(), BadInput
         (stream.on, stream.place)
     };
     let step = stream_step(champ.read().event_mode, on, playing, place_now, |place| {
-        crate::menu::texts_store::speech_entry(names, list, place).unwrap_or_else(|e| {
+        crate::menu::texts_store::speech_part(names, list, place).unwrap_or_else(|e| {
             failed.set(Some(e));
-            0
+            Some(0)
         })
     });
     if let Some(e) = failed.take() {

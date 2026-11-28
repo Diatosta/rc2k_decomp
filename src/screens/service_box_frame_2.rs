@@ -10,7 +10,7 @@ pub(super) fn service_box_frame_2(o: Owners<'static>) -> Result<(), Refused> {
         o,
         0xE,
         &o.data.service.setups[0],
-        &o.data.service.repair_flags[0xE],
+        o.data.service.repair_flags.get(0xE),
         0x44,
         0x42,
         5,

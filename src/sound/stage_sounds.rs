@@ -39,15 +39,7 @@ pub fn stage_sounds(
     request.pitch_factor = 1.0;
     request.volume_factor = 1.0;
     for (n, sound) in ONE_OFFS {
-        let flagged = {
-            let mut stage = stages.borrow_mut();
-            let flagged = stage.once[n] == 1;
-            if flagged {
-                stage.once[n] = 0;
-            }
-            flagged
-        };
-        if flagged {
+        if std::mem::take(&mut stages.borrow_mut().once[n]) {
             play(sound, OWN, OWN, 0);
         }
     }
@@ -84,10 +76,9 @@ pub fn stage_sounds(
     for (n, sound) in RANDOMS {
         {
             let mut stage = stages.borrow_mut();
-            if stage.random[n] != 1 {
+            if !std::mem::take(&mut stage.random[n]) {
                 continue;
             }
-            stage.random[n] = 0;
         }
         let n = random.sounds.next();
         // The logic is `rc2k_core::sound::stage::random`.

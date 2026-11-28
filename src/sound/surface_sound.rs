@@ -1,18 +1,19 @@
 //! `sound::surface_sound`: one of a car's sounds of what its wheels run on.
 //!
 //! Takes: the car's sound object, the surface's sound set, the request. The set: its first dword is 1 for a set of
-//! eight (the sound picked by the object's `sound_offset` & 3 and, 4 further when `view_flag` is
-//! 1), else four (by `sound_offset` & 3). Its sound replaces the object's `eights_sound` (sets of
+//! eight (the sound picked by the object's `sound_offset` & 3 and, 4 further when `other_view`
+//! is set), else four (by `sound_offset` & 3). Its sound replaces the object's `eights_sound` (sets of
 //! eight) or `fours_sound`; a changed one has the old one stopped first (`sound::stop_sound`).
 //! Then the request: the sound, the rate as a float (`pitch`), `SurfaceSounds.volume` as the
-//! `volume`, the `place`, and `sound::play_placed_sound`. Refuses (before anything) a set of
-//! eight with `view_flag` over 1, and a sound past the sample records.
+//! `volume`, the `place`, and `sound::play_placed_sound`. Refuses (before anything) a sound past
+//! the sample records.
 
 use crate::errors::{BadInput, Refused};
 use crate::math::x87::from_int;
 use crate::math::x87_float::{ld, st};
 use crate::sound::sample_settings::{OWN, record, sample_settings};
 use crate::sound::sets_store::{ListIn, SoundRequest};
+use rc2k_core::sound::cars::sound_to_word;
 use rc2k_core::sound::surfaces;
 
 /// Object `o`'s sound of the surface's sound `set`, through `request`.
@@ -25,8 +26,7 @@ pub fn surface_sound(
 ) -> Result<(), Refused> {
     // The logic is `rc2k_core::sound::surfaces::pick`.
     let eight = set.get(0)? == 1;
-    let (n, slot) = surfaces::pick(eight, o.borrow().sound_offset, || o.borrow().view_flag)
-        .map_err(BadInput::from)?;
+    let (n, slot) = surfaces::pick(eight, o.borrow().sound_offset, || o.borrow().other_view);
     // The core names which of the object's sounds it replaces by a slot number.
     let fours = match slot {
         0x144 => false,
@@ -45,19 +45,18 @@ pub fn surface_sound(
     let sound = set.get(1 + n as usize)?;
     record(audio, sound)?;
     let now = playing();
-    if sound != now {
+    if Some(sound) != now {
         let mut object = o.borrow_mut();
         let cell = if fours {
             &mut object.fours_sound
         } else {
             &mut object.eights_sound
         };
-        *cell = sound;
+        *cell = Some(sound);
         drop(object);
-        request.sound = now;
+        request.sound = sound_to_word(now);
         crate::sound::turn_parts::stop(request, audio)?;
     }
-    let sound = playing();
     request.sound = sound;
     let (_, rate) = sample_settings(audio, sound, OWN, OWN)?;
     request.pitch = from_int(rate as i32).to_bits();

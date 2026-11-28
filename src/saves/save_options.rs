@@ -18,20 +18,13 @@ fn file_len() -> usize {
 }
 
 /// The file written; a write that fails is logged and the game goes on.
-pub(super) fn save_options(
-    o: Owners<'static>,
-    path: &crate::memory::plain_buffer::PlainBuffer<12>,
-) -> Result<(), Refused> {
+pub(super) fn save_options(o: Owners<'static>, path: &[u8]) -> Result<(), Refused> {
     let file = &o.system.work().files.buffer;
     let owned = capture(o)?.to_pieces();
     let pieces: Vec<&[u8]> = owned.iter().map(std::vec::Vec::as_slice).collect();
     let bytes = rc2k_core::saves::kept::options_file(packed_local_time(), &pieces);
     file.write_at(0, &bytes, "the scratch buffer")?;
-    let written = write_file_from_buffer(
-        &crate::files::cstring_in(&path.read())?,
-        file,
-        file_len() as u32,
-    )?;
+    let written = write_file_from_buffer(path, file, file_len() as u32)?;
     if !written.ok {
         crate::program_log::log("saves: the old options file was not written");
     }

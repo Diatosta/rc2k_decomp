@@ -9,9 +9,9 @@
 //! car's, the even ones the second's. Then the sets, each a command 3 (load a list of sounds)
 //! naming the set: in a replay (`RaceState.results.finished` not 0) only `SoundSets.replay_set[0]`;
 //! else the first car's kind set (`SoundSets.kinds[0]`), `first_set_a[0]`, `first_set_b[0]` and
-//! `first_set_c[0]`; unless `RaceSounds.one_player` is 1 the second car's kind set
+//! `first_set_c[0]`; unless one player races the second car's kind set
 //! (`SoundSets.kinds[1]`), `second_set_a[0]` and `second_set_b[0]`; and `last_set[0]` unless
-//! `RaceSounds.one_player` is `RaceSounds.count`. A replay of more than two cars also loads each
+//! the players are as many as the objects in use. A replay of more than two cars also loads each
 //! car's own engine sounds, as the split screen's further cars have. With a split screen of three
 //! or four players the
 //! third and fourth cars' copies of their kinds' revs, throttle and speed sounds follow, each as
@@ -58,7 +58,7 @@ fn lengths(names: &SampleNames, first: u32) -> Result<Vec<u32>, BadInput> {
 
 /// Each command 3's list is sent to the audio thread (by handle: it resolves it). The variables
 /// (`sound::owner::Sound::race`'s `sounds`): `RaceSounds.player_cars` the two cars' numbers,
-/// `RaceSounds.one_player` and `RaceSounds.count` the counts, `RaceSounds.objects` the eight sound
+/// `SoundShared.players` and `SoundShared.objects_in_use` the counts, `RaceSoundState.objects` the eight sound
 /// objects; `RaceState.results.finished` the replay switch.
 pub fn load_race_sounds(
     race: &Race,
@@ -84,14 +84,14 @@ pub fn load_race_sounds(
         _ => Err(BadInput("a car's kind past the table of sound sets")),
     };
     let replay = race.shared.state.data().results.finished != 0;
-    let (count, other_count) = (
-        sound.threads.shared.one_player.get(),
-        sound.threads.shared.count.get(),
+    let (players, objects) = (
+        sound.threads.shared.players(),
+        sound.threads.shared.objects_in_use(),
     );
     let kinds = if replay {
         None
     } else {
-        let second = if count != 1 {
+        let second = if players != 1 {
             Some(kind(second)?)
         } else {
             None
@@ -136,8 +136,8 @@ pub fn load_race_sounds(
         kinds.is_none(),
         first_kind as u32,
         second_kind.unwrap_or(0) as u32,
-        count,
-        other_count,
+        players,
+        objects,
     ) {
         send(match set {
             Set::Replay => NamedSet::Replay.list(),
@@ -151,7 +151,7 @@ pub fn load_race_sounds(
     // The third and fourth cars of a larger split screen: their own copies of the engine sounds
     // of their kinds (the first two cars' are in the kinds' sets).
     if kinds.is_some() && !r.mark_car_voices {
-        for car in 2..other_count.min(4) {
+        for car in 2..objects.min(4) {
             let kind = kind(car)?;
             let record = sound.race.kinds.get().record(kind as u32)?;
             for set in [&record.revs, &record.throttle, &record.speed] {

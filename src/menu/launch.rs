@@ -747,7 +747,7 @@ fn apply_tune(o: Owners<'static>, tune: &rc2k_core::menu::launch::Tune) -> Resul
             && value != in_car
         {
             page.change.chosen(&data.service).set(value);
-            set_repair_flag(&data.service, page.item, 1);
+            set_repair_flag(&data.service, page.item, true);
             changed = true;
         }
     }

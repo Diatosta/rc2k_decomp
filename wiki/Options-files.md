@@ -160,7 +160,7 @@ A **sound mode** is one number, written in decimal; turn it into hexadecimal to 
 | `race_sound_mode` | The sound mode of the races, built from the advanced audio page (`[pages] audio`) and what the machine has. `0x11221` is the plain mode. A mode of an old file that carries the original's 3D sound (`0x100000`, `0x111221`), its card's own buffers (`0x911221`) or EAX (`0x1000000`, `0x1911221`) is read as the same mode without those bits, from either file. 0 means not yet chosen. |
 | `master_volume` | The master volume the audio thread holds, 0 .. 64. A fresh game holds 65, which counts as full. It follows the slider `general_volume`. |
 | `general_volume` | The sound page's "general volume" slider, 0 .. 64: it is sent to the audio thread as the master volume, at start and at each step. |
-| `unread_option_f0` | A sound option the old file has room for; nothing reads it (a fresh game holds 1). Kept so the old file can be written back as it was. |
+| `unread_option_f0` | A sound option the old file has room for (a fresh game holds 1). The original read it only when it opened the CD audio (1: take the music volumes from the CD's own, then clear it); this game has no CD audio, so it is only kept, to write the old file back as it was. |
 | `race_music_on` | The race music: 0 off, 1 on. The music of the races (tune 8) plays only while it is 1; the sound page shows it as an off / on row. |
 | `tune_turn` | Which tune the music plays next: a counter the audio thread keeps for the music's order and saves, so the tunes go on from where they stopped. |
 | `music_volume` | The volume the menus' music is started at, 0 .. 64. At the start of the front end it is set from `menu_music_volume`. |
@@ -453,7 +453,7 @@ The values have no gaps or alignment between them, which is why some offsets are
 | `0x0020` | `0x4` | `sound.menu_sound_mode` | The menus' sound mode. |
 | `0x0024` | `0x4` | `sound.race_sound_mode` | The race's sound mode. A mode of the original's A3D option (bit `0x2000`) is read as the same mode on DirectSound (bit `0x1000`), and the original's 3D sound, card 3D buffers and EAX bits (`0x100000`, `0x800000`, `0x1000000`) are cleared, from either file. |
 | `0x0028` | `0x4` | `sound.master_volume` | Master volume. |
-| `0x002C` | `0x4` | `sound.unread_option_f0` | Kept, not used. |
+| `0x002C` | `0x4` | `sound.unread_option_f0` | Kept, not used (the original's CD audio start read it). |
 | `0x0030` | `0x4` | `sound.race_music_on` | Music in races, 0 or 1. |
 | `0x0034` | `0x4` | `sound.tune_turn` | Which tune plays next. |
 | `0x0038` | `0x4` | `sound.music_volume` | Music volume. |

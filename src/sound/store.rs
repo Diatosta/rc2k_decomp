@@ -15,9 +15,12 @@
 //! The sound commands go to the audio thread through `audio::store`'s queue; these are the
 //! game thread's.
 
-use crate::memory::session::Dword;
-use rc2k_core::sound::cars::CueQueue;
+use crate::memory::session::GameThread;
+use rc2k_core::race::sound_objects::object_mark;
+use rc2k_core::sound::cars::{CueQueue, OWN};
+use rc2k_core::sound::engine::{EngineState, ThrottleDirection};
 use std::cell::RefCell;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 /// One of a car's four wheel records in its sound object: five dwords.
 #[derive(Clone, Copy, Default)]
@@ -43,14 +46,14 @@ pub struct SoundObject {
     pub sound_offset: u32,
     /// The car's sound kind, an index into `SoundKinds.kinds[0]` (36 of 0x88 bytes).
     pub kind: u32,
-    /// 1 when the object is in use (`sound::car_sounds_all`).
-    pub in_use: u32,
-    /// 0 for the view of the car itself, 1 otherwise; the engine, throttle and speed sounds'
-    /// volume is scaled by a constant when it is 0 (`sound::revs_sound`, `throttle_sound`,
-    /// `car_slot_sounds`: 1 gets the surface's gain instead).
-    pub view_flag: u32,
-    /// 1 when a new revs reading (`revs`) came (`sound::car_engine_state`).
-    pub new_revs: u32,
+    /// Whether the object is in use (`sound::car_sounds_all`).
+    pub in_use: bool,
+    /// Whether the car is heard from another car's view; the engine, throttle and speed sounds'
+    /// volume is scaled by a constant when it is not (`sound::revs_sound`, `throttle_sound`,
+    /// `car_slot_sounds`: another car's view gets the surface's gain instead).
+    pub other_view: bool,
+    /// Whether a new revs reading (`revs`) came (`sound::car_engine_state`).
+    pub new_revs: bool,
     /// The revs (extrapolated between the physics' readings).
     pub revs: u32,
     /// The throttle, 0 ..= 0x100.
@@ -58,10 +61,10 @@ pub struct SoundObject {
     /// The car's speed.
     pub speed: f32,
     /// Set by the physics when the gear changed (cleared by `sound::car_engine_state`).
-    pub gear_event: u32,
-    /// 1 when the car is in neutral (gear 0, or the gear cue's random bits 0:
-    /// `sound::car_engine_state`); 1 from the set-up.
-    pub no_gear: u32,
+    pub gear_event: bool,
+    /// Whether the car is in neutral (gear 0, or the gear cue's random bits 0:
+    /// `sound::car_engine_state`); true from the set-up.
+    pub neutral: bool,
     /// The car's place less the listener's, turned by the view and scaled
     /// (`physics::car_sound_state`).
     pub place: [f32; 3],
@@ -76,8 +79,8 @@ pub struct SoundObject {
     /// Two dwords cleared by the set-up (`race::set_up_race_sound_objects`); nothing else uses
     /// them. The sound object's layout (`asm_layout`) keeps their place.
     pub padding_after_reading_revs: [u32; 2],
-    /// Set by the physics; the speed sound stops when it is not 0.
-    pub flag_ac: u32,
+    /// Set by the physics while the car's wheels are off the ground; the speed sound stops then.
+    pub wheels_off: bool,
     /// The force feedback's inputs (`input::update_car_effects`), from the view block's sideways
     /// speed, forward speed and driven wheels' speed: sideways x 10, (driven - forward) x 10,
     /// sideways x 10, forward x 10.
@@ -102,22 +105,22 @@ pub struct SoundObject {
     pub gear_notice: u32,
     /// Counts down to 0; the speed sound waits for it.
     pub countdown: u32,
-    /// 1 once the throttle-drop sound has been triggered in this downward run of the throttle
+    /// Whether the throttle-drop sound has been triggered in this downward run of the throttle
     /// (set when the throttle falls more than 0x14 below its follower, cleared when it rises;
-    /// `rc2k_core::sound::engine`), so it plays once per lift; 1 from the set-up.
-    pub drop_latched: u32,
-    /// The last direction of the revs.
-    pub last_direction: u32,
+    /// `rc2k_core::sound::engine`), so it plays once per lift; true from the set-up.
+    pub drop_latched: bool,
+    /// The last direction of the throttle.
+    pub last_direction: ThrottleDirection,
     /// The revs sound's input, (`revs` less the kind's `revs_low`) x its `revs_scale`.
     pub revs_input: f32,
     /// The throttle sound's input, `throttle` over 256.
     pub throttle_input: f32,
     /// The speed sound's input, |`speed`| x `SurfaceSounds.speed_scale`.
     pub speed_input: f32,
-    /// 0 (no revs), 1 (up to 1000), 2, or 3 when `gear_event` was set.
-    pub state: u32,
+    /// The engine's state: no revs, up to 1000, running, or cut when `gear_event` was set.
+    pub state: EngineState,
     /// The last state.
-    pub last_state: u32,
+    pub last_state: EngineState,
     /// Follows `throttle`.
     pub smooth_throttle: u32,
     /// The throttle's lead over its follower, `throttle` - `smooth_throttle` (negative on a
@@ -125,8 +128,8 @@ pub struct SoundObject {
     pub throttle_lead: u32,
     /// The turns going up.
     pub turns_up: u32,
-    /// 0, 1 up, 2 down.
-    pub direction: u32,
+    /// Which way the throttle is going.
+    pub direction: ThrottleDirection,
     /// The turns going down.
     pub turns_down: u32,
     /// The listener's distance (the root of the squares of `place`).
@@ -137,10 +140,10 @@ pub struct SoundObject {
     pub pitch_factor: f32,
     /// 1, or 1 / the distance when that is over 1.
     pub volume_factor: f32,
-    /// The sound playing from the surface sets of eight (-2: none; `sound::surface_sound`).
-    pub eights_sound: u32,
-    /// The sound playing from the surface sets of four (-2: none).
-    pub fours_sound: u32,
+    /// The sound playing from the surface sets of eight (`sound::surface_sound`).
+    pub eights_sound: Option<u32>,
+    /// The sound playing from the surface sets of four.
+    pub fours_sound: Option<u32>,
     /// Seven timed sound slots (`sound::car_slot_sounds` the first five, `sound::car_gear_sounds`
     /// the last two: the sixth armed by `sound::car_engine_state` when the throttle drops at high
     /// revs, the seventh by its countdown at low throttle).
@@ -169,8 +172,8 @@ pub struct SoundObject {
     pub cue_place: [f32; 3],
     /// A timed slot.
     pub slot_c: SoundSlot,
-    /// 1 after a landing's effects (`input::update_car_effects`).
-    pub landed: u32,
+    /// Whether a landing's effects have been made (`input::update_car_effects`).
+    pub landed: bool,
     /// The last forward speed x 10 (`effect_in[3]`), kept for the next turn's speed-change
     /// effect (`input::update_car_effects`); cleared by the set-up.
     pub last_forward_speed: u32,
@@ -193,17 +196,18 @@ pub struct SoundObject {
 /// A race sound object, borrowed for a statement at a time (never across a sound send).
 pub type SoundObjectCell = RefCell<SoundObject>;
 
-/// The eight race sound objects as the game starts them.
+/// The eight race sound objects as the game starts them: the first two with their own numbers,
+/// the others with the marks of objects 1 ..= 6 (the race's set-up gives every object its own).
 pub(crate) const fn initial_objects() -> [RefCell<SoundObject>; 8] {
     [
         RefCell::new(initial_object(0)),
         RefCell::new(initial_object(1)),
-        RefCell::new(initial_object(0xFFFFFFFE)),
-        RefCell::new(initial_object(0xFFFFFFFD)),
-        RefCell::new(initial_object(0xFFFFFFFC)),
-        RefCell::new(initial_object(0xFFFFFFFB)),
-        RefCell::new(initial_object(0xFFFFFFFA)),
-        RefCell::new(initial_object(0xFFFFFFF9)),
+        RefCell::new(initial_object(object_mark(1))),
+        RefCell::new(initial_object(object_mark(2))),
+        RefCell::new(initial_object(object_mark(3))),
+        RefCell::new(initial_object(object_mark(4))),
+        RefCell::new(initial_object(object_mark(5))),
+        RefCell::new(initial_object(object_mark(6))),
     ]
 }
 
@@ -256,14 +260,14 @@ pub(crate) const fn initial_object(sound_offset: u32) -> SoundObject {
     SoundObject {
         sound_offset,
         kind: 0x11,
-        in_use: 0,
-        view_flag: 0,
-        new_revs: 0,
+        in_use: false,
+        other_view: false,
+        new_revs: false,
         revs: 0x3E8,
         throttle: 0,
         speed: 0.0,
-        gear_event: 0,
-        no_gear: 0,
+        gear_event: false,
+        neutral: false,
         place: [0.0, 0.0, 0.0],
         motion: [0.0, 0.0, 0.0],
         voices: [const {
@@ -277,7 +281,7 @@ pub(crate) const fn initial_object(sound_offset: u32) -> SoundObject {
         reading_times: [0, 0],
         reading_revs: [0, 0],
         padding_after_reading_revs: [0, 0],
-        flag_ac: 0,
+        wheels_off: false,
         effect_in: [0; 4],
         knock: 0,
         knock_in: [const { 0.0 }; 4],
@@ -288,100 +292,100 @@ pub(crate) const fn initial_object(sound_offset: u32) -> SoundObject {
         last_gear: 0,
         gear_notice: 0,
         countdown: 0,
-        drop_latched: 1,
-        last_direction: 0,
+        drop_latched: true,
+        last_direction: ThrottleDirection::Level,
         revs_input: 0.0,
         throttle_input: 0.0,
         speed_input: 0.0,
-        state: 0,
-        last_state: 0,
+        state: EngineState::Off,
+        last_state: EngineState::Off,
         smooth_throttle: 0,
         throttle_lead: 0,
         turns_up: 0,
-        direction: 0,
+        direction: ThrottleDirection::Level,
         turns_down: 0,
         distance: 0.0,
         approach: 0.0,
         pitch_factor: 1.0,
         volume_factor: 0.0,
-        eights_sound: 0xFFFFFFFE,
-        fours_sound: 0xFFFFFFFE,
+        eights_sound: None,
+        fours_sound: None,
         slots: [
             SoundSlot {
                 sound: 0xD6,
-                start: 0,
-                playing: 0,
+                start: false,
+                playing: false,
                 ends: 0,
-                volume: 0xFFFFFF91,
-                rate: 0xFFFFFF91,
+                volume: OWN,
+                rate: OWN,
             },
             SoundSlot {
                 sound: 0xD5,
-                start: 0,
-                playing: 0,
+                start: false,
+                playing: false,
                 ends: 0,
-                volume: 0xFFFFFF91,
-                rate: 0xFFFFFF91,
+                volume: OWN,
+                rate: OWN,
             },
             SoundSlot {
                 sound: 0xD3,
-                start: 0,
-                playing: 0,
+                start: false,
+                playing: false,
                 ends: 0,
-                volume: 0xFFFFFF91,
-                rate: 0xFFFFFF91,
+                volume: OWN,
+                rate: OWN,
             },
             SoundSlot {
                 sound: 0xD4,
-                start: 0,
-                playing: 0,
+                start: false,
+                playing: false,
                 ends: 0,
-                volume: 0xFFFFFF91,
-                rate: 0xFFFFFF91,
+                volume: OWN,
+                rate: OWN,
             },
             SoundSlot {
                 sound: 0xD2,
-                start: 0,
-                playing: 0,
+                start: false,
+                playing: false,
                 ends: 0,
-                volume: 0xFFFFFF91,
-                rate: 0xFFFFFF91,
+                volume: OWN,
+                rate: OWN,
             },
             SoundSlot {
                 sound: 0xEB,
-                start: 0,
-                playing: 0,
+                start: false,
+                playing: false,
                 ends: 0,
-                volume: 0xFFFFFF91,
-                rate: 0xFFFFFF91,
+                volume: OWN,
+                rate: OWN,
             },
             SoundSlot {
                 sound: 0xE9,
-                start: 0,
-                playing: 0,
+                start: false,
+                playing: false,
                 ends: 0,
-                volume: 0xFFFFFF91,
-                rate: 0xFFFFFF91,
+                volume: OWN,
+                rate: OWN,
             },
         ],
         backfire_wait: 0,
         gear_slot: SoundSlot {
             sound: 0xE8,
-            start: 0,
-            playing: 0,
+            start: false,
+            playing: false,
             ends: 0,
-            volume: 0xFFFFFF91,
-            rate: 0xFFFFFF91,
+            volume: OWN,
+            rate: OWN,
         },
         gear_pitch: 1.0,
         place_b: [0.0, 0.0, 0.0],
         slot_b: SoundSlot {
             sound: 0xE3,
-            start: 0,
-            playing: 0,
+            start: false,
+            playing: false,
             ends: 0,
-            volume: 0xFFFFFF91,
-            rate: 0xFFFFFF91,
+            volume: OWN,
+            rate: OWN,
         },
         hit_sound: None,
         hit_volume: 0,
@@ -391,13 +395,13 @@ pub(crate) const fn initial_object(sound_offset: u32) -> SoundObject {
         cue_place: [0.0, 0.0, 0.0],
         slot_c: SoundSlot {
             sound: 0xE4,
-            start: 0,
-            playing: 0,
+            start: false,
+            playing: false,
             ends: 0,
-            volume: 0xFFFFFF91,
-            rate: 0xFFFFFF91,
+            volume: OWN,
+            rate: OWN,
         },
-        landed: 0,
+        landed: false,
         last_forward_speed: 0,
         padding_after_last_forward_speed: 0,
         sum_a: 0,
@@ -424,10 +428,10 @@ pub(crate) const fn initial_object(sound_offset: u32) -> SoundObject {
 pub struct RaceSounds {
     /// The object numbers of the first and second player's cars.
     pub player_cars: [u32; 2],
-    /// The nearest computer car (an object number, -1 for none).
-    pub nearest: u32,
+    /// The nearest computer car (an object number; none when there is none).
+    pub nearest: Option<u32>,
     /// The next nearest.
-    pub next: u32,
+    pub next: Option<u32>,
     /// Whether the cars' voices are marked (`sound::mark_car_voices`).
     pub mark_car_voices: bool,
 }
@@ -436,18 +440,41 @@ pub struct RaceSounds {
 /// objects in use and the player count); the game's thread writes them, the rest of the race
 /// sounds stays with it alone (`RaceSounds`).
 pub struct SoundShared {
-    /// 1 when one player races.
-    pub one_player: Dword,
-    /// The objects in use.
-    pub count: Dword,
+    /// How many players race on this machine (1 or 2; 0 between races).
+    pub players: AtomicU32,
+    /// The sound objects in use.
+    pub objects_in_use: AtomicU32,
 }
 
 impl SoundShared {
     pub const fn new() -> Self {
         SoundShared {
-            one_player: Dword::new(1),
-            count: Dword::new(1),
+            players: AtomicU32::new(1),
+            objects_in_use: AtomicU32::new(1),
         }
+    }
+
+    /// The players racing on this machine.
+    pub fn players(&self) -> u32 {
+        self.players.load(Relaxed)
+    }
+
+    pub fn set_players(&self, players: u32) {
+        self.players.store(players, Relaxed);
+    }
+
+    /// Whether one player races (the second car's sounds and devices are not in use).
+    pub fn one_player(&self) -> bool {
+        self.players() == 1
+    }
+
+    /// The sound objects in use.
+    pub fn objects_in_use(&self) -> u32 {
+        self.objects_in_use.load(Relaxed)
+    }
+
+    pub fn set_objects_in_use(&self, count: u32) {
+        self.objects_in_use.store(count, Relaxed);
     }
 }
 
@@ -456,8 +483,8 @@ impl RaceSounds {
     pub const fn new() -> Self {
         RaceSounds {
             player_cars: [0, 1],
-            nearest: 0,
-            next: 0,
+            nearest: Some(0),
+            next: Some(0),
             mark_car_voices: false,
         }
     }
@@ -467,9 +494,9 @@ impl RaceSounds {
 /// 1999 variables: the recorded assembly's tests lay it over raw bytes.
 #[cfg_attr(test, repr(C))]
 pub struct RaceClock {
-    /// 1 once the race's sounds are set up (`race::sounds`, `race::sound_tables`), 0 at the race's
-    /// end; `sound::race_turn` does nothing before.
-    pub started: u32,
+    /// Whether the race's sounds are set up (`race::sounds`, `race::sound_tables`; off at the
+    /// race's end); `sound::race_turn` does nothing before.
+    pub started: bool,
     /// The clock (ms) of the last sound turn.
     pub last: u32,
     /// Sound turns a second (a distance changed in one turn times it is a speed in units a second).
@@ -494,7 +521,7 @@ pub struct RaceClock {
 impl RaceClock {
     pub const fn new() -> Self {
         RaceClock {
-            started: 0,
+            started: false,
             last: 0,
             turns_a_second: 0.0,
             step: 0,
@@ -545,8 +572,8 @@ impl SurfaceConstants {
 /// What `sound::surface_sounds` works out, and whether the sound tables are prepared.
 #[derive(Clone, Copy)]
 pub struct SurfaceWork {
-    /// 1 once `race::prepare_sound_tables` has run.
-    pub tables_done: u32,
+    /// Whether `race::prepare_sound_tables` has run.
+    pub tables_done: bool,
     /// Front less back of the wheel floats (the signs pick the wheel).
     pub across: f32,
     /// Left less right of the wheel floats.
@@ -558,7 +585,7 @@ pub struct SurfaceWork {
 impl SurfaceWork {
     pub const fn new() -> Self {
         SurfaceWork {
-            tables_done: 0,
+            tables_done: false,
             across: 0.0,
             along: 0.0,
             volume: 0.0,
@@ -657,10 +684,10 @@ pub struct KindRepeats {
 pub struct StageSounds {
     /// A surface's sound set (an index into `SurfaceSets.sets`' pairs), 16 surfaces.
     pub surface_sets: [u32; 16],
-    /// At 1 the stage's one-off sound is played once (the flag is cleared).
-    pub once: [u32; 3],
-    /// At 1 the timed sound is armed (cleared; due and waiting set).
-    pub timed_arm: u32,
+    /// Whether the stage's one-off sound is to be played once (cleared when it is).
+    pub once: [bool; 3],
+    /// Whether the timed sound is armed (cleared; due and waiting set).
+    pub timed_arm: bool,
     /// The timed sound's place.
     pub timed_place: [f32; 3],
     /// The delay (ms) from arming to the timed sound.
@@ -671,10 +698,10 @@ pub struct StageSounds {
     pub loop_volume_b: u32,
     /// The clock the timed sound is due at.
     pub timed_due: u32,
-    /// 1 while it waits to be due.
-    pub timed_waiting: u32,
-    /// At 1 a sound at a random pitch and place is played once.
-    pub random: [u32; 2],
+    /// Whether it waits to be due.
+    pub timed_waiting: bool,
+    /// Whether a sound at a random pitch and place is to be played once (cleared when it is).
+    pub random: [bool; 2],
     /// The spots the race frame shared this frame (`race::share_sound_spots`).
     pub shared_count: u32,
     /// The spots shared with the sound side, 36 of them.
@@ -686,15 +713,15 @@ impl StageSounds {
     pub const fn new() -> Self {
         StageSounds {
             surface_sets: [1, 3, 0, 1, 2, 4, 1, 1, 1, 2, 6, 2, 2, 1, 1, 1],
-            once: [0; 3],
-            timed_arm: 0,
+            once: [false; 3],
+            timed_arm: false,
             timed_place: [0.0, 2.0, 1.0],
             timed_delay: 0,
             loop_volume_a: 0,
             loop_volume_b: 0,
             timed_due: 0,
-            timed_waiting: 0,
-            random: [0; 2],
+            timed_waiting: false,
+            random: [false; 2],
             shared_count: 0,
             shared_spots: [SharedSpot {
                 id: 0,
@@ -709,11 +736,11 @@ impl StageSounds {
 pub const fn stage_timed_slot() -> SoundSlot {
     SoundSlot {
         sound: 0x1C4,
-        start: 0,
-        playing: 0,
+        start: false,
+        playing: false,
         ends: 0,
-        volume: 0xFFFFFF91,
-        rate: 0xFFFFFF91,
+        volume: OWN,
+        rate: OWN,
     }
 }
 
@@ -864,31 +891,45 @@ impl SpotKinds {
     }
 }
 
-/// The kept sound options. The tune turn is the audio thread's too and lives in
-/// `audio::store::AudioShared`.
-pub struct SoundOptions {
-    /// Kept in `var\ral.dat` (`saves::load_options`), 1 at start; no other code uses it, so what
-    /// it sets is unknown.
-    pub unread_option_f0: Dword,
-    /// The race music on (1) or off: tune 8, the race music, plays only while it is 1
-    /// (`sound::play_tune`); the sound page's switch (`OptionSwitch::RaceMusicOn`), kept in
-    /// `var\ral.dat`.
-    pub race_music_on: Dword,
-    /// The music volume, kept.
-    pub music_volume: Dword,
-    /// The race music's volume (the menu sets it with the music volume; both go to the tunes),
-    /// kept.
-    pub race_music_volume: Dword,
+/// The kept sound options' values (kept in `var\ral.dat`). The tune turn is the audio thread's
+/// too and lives in `audio::store::AudioShared`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SoundOptionValues {
+    /// 1 at start: the original's CD audio start takes the music volumes from the CD's own
+    /// volume once and clears it. This game has no CD audio, so the word is only kept in the
+    /// options file, as it was read.
+    pub adopt_cd_volume: u32,
+    /// The race music on (1) or off (0), the sound page's switch (`OptionSwitch::RaceMusicOn`):
+    /// tune 8, the race music, plays only while it is 1 (`sound::play_tune`). A number, as the
+    /// menu's switches flip numbers and the page picks its string by it.
+    pub race_music_on: u32,
+    /// The music volume.
+    pub music_volume: u32,
+    /// The race music's volume (the menu sets it with the music volume; both go to the tunes).
+    pub race_music_volume: u32,
 }
+
+/// The kept sound options: the game thread's alone, each borrow one statement long.
+pub struct SoundOptions(GameThread<RefCell<SoundOptionValues>>);
 
 impl SoundOptions {
     pub const fn new() -> Self {
-        SoundOptions {
-            unread_option_f0: Dword::new(1),
-            race_music_on: Dword::new(0),
-            music_volume: Dword::new(0x20),
-            race_music_volume: Dword::new(0x20),
-        }
+        SoundOptions(GameThread::new(RefCell::new(SoundOptionValues {
+            adopt_cd_volume: 1,
+            race_music_on: 0,
+            music_volume: 0x20,
+            race_music_volume: 0x20,
+        })))
+    }
+
+    /// A copy of the values.
+    pub fn read(&self) -> SoundOptionValues {
+        *self.0.get().borrow()
+    }
+
+    /// The values, to write: no other borrow may be held.
+    pub fn write(&self) -> std::cell::RefMut<'_, SoundOptionValues> {
+        self.0.get().borrow_mut()
     }
 }
 
@@ -916,6 +957,18 @@ impl CarStream {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_shared_counts_start_with_one_player() {
+        let shared = SoundShared::new();
+        assert!(shared.one_player());
+        shared.set_players(2);
+        shared.set_objects_in_use(5);
+        assert_eq!((shared.players(), shared.objects_in_use()), (2, 5));
+        assert!(!shared.one_player());
+        shared.set_players(0);
+        assert!(!shared.one_player());
+    }
 
     #[test]
     fn objects_are_by_number_within_the_eight() {

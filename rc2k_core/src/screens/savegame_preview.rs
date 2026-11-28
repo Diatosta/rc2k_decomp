@@ -164,7 +164,7 @@ pub fn details<S: Screen<Font = Font, Work = Work>>(
 }
 
 /// What the load page's preview shows for the highlighted item: above 10 no slot (the empty
-/// panel; the slot remembered as 999), else slot page x 10 + item - 1, read when it is not the
+/// panel; none remembered), else slot page x 10 + item - 1, read when it is not the
 /// one remembered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Preview {
@@ -172,17 +172,14 @@ pub enum Preview {
     Slot { slot: u32, read: bool },
 }
 
-/// The slot remembered when there is none.
-pub const NO_SLOT: u32 = 999;
-
-pub fn preview(item: u32, page: u32, shown: u32) -> Preview {
+pub fn preview(item: u32, page: u32, shown: Option<u32>) -> Preview {
     if (item as i32) > 10 {
         return Preview::NoSlot;
     }
     let slot = page.wrapping_mul(10).wrapping_add(item).wrapping_sub(1);
     Preview::Slot {
         slot,
-        read: shown != slot,
+        read: shown != Some(slot),
     }
 }
 

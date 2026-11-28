@@ -12,7 +12,7 @@ pub(super) fn begin_effects(
     sound: &crate::sound::store::SoundShared,
     picture_clock: &crate::clock::tick_count::PictureClock,
 ) -> Result<(), Refused> {
-    if sound.count.is_set() {
+    if sound.objects_in_use() != 0 {
         crate::input::start_effects::start_effects(input)?;
     }
     input

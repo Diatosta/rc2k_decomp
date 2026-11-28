@@ -17,6 +17,7 @@
 //! taken: a name past the list, a length outside 0 .. 0x1F, no keyboard layout.
 
 use crate::errors::{BadInput, Refused};
+use crate::files::write_file::Written;
 use crate::input::take_key::take_key;
 use crate::menu::add_text_length::add_text_length;
 use crate::menu::backspace_savegame_name::backspace_savegame_name;
@@ -61,8 +62,8 @@ pub(super) fn save_game(
     data: &'static crate::game_data::owner::GameData,
 ) {
     match write_savegame_slot(menus, saves, slot, data) {
-        Ok(true) => {}
-        Ok(false) => {
+        Ok(Written::Whole) => {}
+        Ok(Written::Failed) => {
             crate::program_log::log(&format!(
                 "saves: the saved game in slot {slot} was not written"
             ));

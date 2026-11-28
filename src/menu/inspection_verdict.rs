@@ -22,7 +22,7 @@ pub fn inspection_verdict(
     let fault = crate::errors::Fault::default();
     let v = rc2k_core::menu::inspection::verdict(
         |k| fault.ok(past_limit(&menus.screens, p, k as u32)),
-        |k| data.service.repair_flags[k + 2].get() != 0,
+        |k| data.service.repair_flags.get(k + 2),
         |k| menus.screens.state.read().driver_stats.penalties[k],
     );
     fault.check()?;

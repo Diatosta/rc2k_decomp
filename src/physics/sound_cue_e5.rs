@@ -22,11 +22,10 @@ fn sound_cue_e5_at(
     let object = cue_e5_object(current, |car| listed[car as usize])?;
     if let Some(number) = object {
         let o = SoundObject::of(sound, number)?;
-        let [(_, sound), (_, volume), (_, play)] = CUE_E5;
-        o.borrow_mut().cue_sound = Some(sound);
-        o.borrow_mut().cue_volume = volume;
+        o.borrow_mut().cue_sound = Some(CUE_E5.sound);
+        o.borrow_mut().cue_volume = CUE_E5.volume;
         // The play switch, the cell the revs' new reading flag shares.
-        o.borrow_mut().new_revs = play;
+        o.borrow_mut().new_revs = CUE_E5.play;
     }
     Ok(())
 }

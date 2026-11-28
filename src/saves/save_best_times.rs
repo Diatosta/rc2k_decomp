@@ -42,11 +42,7 @@ pub fn in_game(saves: &Saves) -> Result<BestTimesSave, Refused> {
     }
     let head =
         rc2k_core::saves::kept::head(rc2k_core::saves::kept::BEST_TIMES, packed_local_time());
-    let Some(file) = open_by_mode(
-        &crate::saves::load_best_times::PATH[..crate::saves::load_best_times::PATH_LEN],
-        1,
-    )?
-    else {
+    let Some(file) = open_by_mode(crate::saves::load_best_times::PATH, 1)? else {
         return Ok(BestTimesSave::NotOpened);
     };
     let mut whole = crate::files::handle::write_slice(file, &head).1;

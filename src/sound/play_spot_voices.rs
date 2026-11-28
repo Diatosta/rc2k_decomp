@@ -32,11 +32,11 @@ pub fn play_spot_voices(
         // A copy of the voice, written back at each step the original writes it at (a refusal
         // leaves the steps before it done).
         let mut v = voices.borrow()[n];
-        if v.heard != 1 {
+        if !v.heard {
             continue;
         }
-        v.heard = 0;
-        voices.borrow_mut()[n].heard = 0;
+        v.heard = false;
+        voices.borrow_mut()[n].heard = false;
         // The request holds the voice's sound as a word (none: `cars::NONE`); only starting the
         // voice or keeping it going needs a sound, and refuses without one.
         request.sound = v.sound.unwrap_or(rc2k_core::sound::cars::NONE);
@@ -49,15 +49,15 @@ pub fn play_spot_voices(
         let kind = played(v.restart, || v.playing);
         match kind {
             Played::Start => {
-                v.restart = 0;
-                voices.borrow_mut()[n].restart = 0;
+                v.restart = false;
+                voices.borrow_mut()[n].restart = false;
                 let sound = sound()?;
                 let (volume, rate) = sample_settings(audio, sound, OWN, OWN)?;
                 v.volume = from_int(volume as i32);
                 v.rate = from_int(rate as i32);
                 voices.borrow_mut()[n] = v;
                 v.ends = end_time(sample_duration(audio, sound, rate)?, clock, v.delay).get();
-                v.playing = 1;
+                v.playing = true;
                 voices.borrow_mut()[n] = v;
             }
             Played::Silent => continue,
@@ -77,11 +77,11 @@ pub fn play_spot_voices(
         let filled = [
             (2, v.volume.to_bits()),
             (1, v.rate.to_bits()),
-            (8, v.pitch_factor.to_bits()),
-            (9, v.volume_factor.to_bits()),
-            (3, v.place[0].to_bits()),
-            (4, v.place[1].to_bits()),
-            (5, v.place[2].to_bits()),
+            (8, v.pitch.to_bits()),
+            (9, v.loudness.to_bits()),
+            (3, v.place[0]),
+            (4, v.place[1]),
+            (5, v.place[2]),
         ];
         for (to, bits) in filled {
             request
@@ -92,7 +92,7 @@ pub fn play_spot_voices(
         if clock.has_reached(Millis::new(v.ends)) {
             request.sound = sound()?;
             crate::sound::turn_parts::stop(request, audio)?;
-            voices.borrow_mut()[n].playing = 0;
+            voices.borrow_mut()[n].playing = false;
         }
     }
     Ok(())

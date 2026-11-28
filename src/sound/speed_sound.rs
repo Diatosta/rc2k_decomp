@@ -31,9 +31,9 @@ pub fn speed_sound(
     request.sound = sound;
     if speed_stopped(
         so.borrow().state,
-        || so.borrow().no_gear,
+        || so.borrow().neutral,
         || so.borrow().countdown,
-        || so.borrow().flag_ac,
+        || so.borrow().wheels_off,
     ) {
         return crate::sound::turn_parts::stop(request, audio);
     }
@@ -84,7 +84,7 @@ mod reference_vectors {
                 plain: |a| {
                     with_object(a[0], |bx| {
                         let set = view::<SoundSet>(a[1], 0);
-                        bx.borrow_mut().view_flag = 1;
+                        bx.borrow_mut().other_view = true;
                         with_request(a[2], |request| {
                             let gain = crate::test_support::own::sound()
                                 .race
@@ -131,7 +131,7 @@ mod reference_vectors {
                     with_object(a[0], |bx| {
                         with_surface(a[2], |sf| {
                             let set = view::<SoundSet>(a[1], 0);
-                            bx.borrow_mut().view_flag = 0;
+                            bx.borrow_mut().other_view = false;
                             with_request(a[3], |request| {
                                 let gain = sf.constants.speed_gain;
                                 fill_pitch_and_volume(

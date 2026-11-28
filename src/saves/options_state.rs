@@ -372,11 +372,11 @@ fn pieces_of(o: Owners<'static>) -> [Field<'static>; 69] {
         Field::Dword(&audio.state.settings.menu_sound_mode),                     // the menus' sound mode
         Field::Dword(&audio.state.settings.race_sound_mode),                     // the race's sound mode
         Field::Dword(&audio.state.settings.master_volume),                       // the master volume
-        Field::Dword(&o.sound.menu.options.unread_option_f0),                     // a sound option kept in the file and read by no other code
-        Field::Dword(&o.sound.menu.options.race_music_on),                 // the race music switch
+        Field::Value { get: Box::new(|| o.sound.menu.options.read().adopt_cd_volume), set: Box::new(|v| o.sound.menu.options.write().adopt_cd_volume = v) },                     // the sound option the original's CD audio start reads: kept as it is
+        Field::Value { get: Box::new(|| o.sound.menu.options.read().race_music_on), set: Box::new(|v| o.sound.menu.options.write().race_music_on = v) },                 // the race music switch
         Field::Dword(&audio.state.settings.tune_turn),                   // which tune comes next
-        Field::Dword(&o.sound.menu.options.music_volume),                // the music volume
-        Field::Dword(&o.sound.menu.options.race_music_volume),           // the race music's volume
+        Field::Value { get: Box::new(|| o.sound.menu.options.read().music_volume), set: Box::new(|v| o.sound.menu.options.write().music_volume = v) },                // the music volume
+        Field::Value { get: Box::new(|| o.sound.menu.options.read().race_music_volume), set: Box::new(|v| o.sound.menu.options.write().race_music_volume = v) },           // the race music's volume
         buffer_field(&net.setup().machine_name),                         // the machine's name
         Field::Value { get: Box::new(|| net.setup().vals().most_players), set: Box::new(|v| net.setup().vals_mut().most_players = v) },                          // the most players a hosted session takes
         buffer_field(&net.setup().host_address),                         // the host's address (TCP/IP)

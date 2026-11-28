@@ -299,7 +299,7 @@ pub fn run_particles(
         if effects.setup.frame.steps.get() & 7 != 0 {
             return Ok(());
         }
-        sound.race.stage.get().borrow_mut().random[0] = 1;
+        sound.race.stage.get().borrow_mut().random[0] = true;
         let seed = || {
             let s = effects.setup.work.borrow_mut().draw_seed();
             s & 0xFFFF

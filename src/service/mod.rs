@@ -17,6 +17,7 @@ pub(crate) mod owner;
 pub(crate) mod pages;
 pub(crate) mod read_setup_slot;
 pub(crate) mod repair_parts;
+pub(crate) mod repair_tables;
 mod reset_tyre_wear;
 mod setup_values;
 pub(crate) mod state;

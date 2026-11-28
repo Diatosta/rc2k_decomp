@@ -13,7 +13,7 @@ use crate::errors::{BadInput, Refused};
 use crate::owners::Owners;
 use crate::service::pages::{GEAR_RATIO, RIDE_HEIGHT, SUSPENSION_STIFFNESS, TYRE};
 use crate::service::reset_tyre_wear::reset_tyre_wear;
-use crate::service::state::{current_player, repair_flag_in, set_repair_flag};
+use crate::service::state::{current_player, repair_flag, set_repair_flag};
 use rc2k_core::fatal::Context;
 use rc2k_core::system::time::Millis;
 
@@ -96,11 +96,11 @@ struct Game<'a> {
 
 impl Workshop for Game<'_> {
     type Error = Refused;
-    fn flag(&mut self, item: u32) -> u32 {
-        repair_flag_in(&self.data.service, item)
+    fn flag(&mut self, item: u32) -> bool {
+        repair_flag(&self.data.service, item)
     }
-    fn set_flag(&mut self, item: u32, value: u32) {
-        set_repair_flag(&self.data.service, item, value);
+    fn set_flag(&mut self, item: u32, chosen: bool) {
+        set_repair_flag(&self.data.service, item, chosen);
     }
     fn car(&mut self) -> rc2k_core::menu::player::Player {
         self.player.get()

@@ -28,7 +28,7 @@ pub fn sound_objects(players: u32, mode: u32) -> (u32, bool) {
 }
 
 /// An object's first dword before its owner is set: -1 ..= -8.
-pub fn object_mark(n: u32) -> u32 {
+pub const fn object_mark(n: u32) -> u32 {
     (-(n as i32) - 1) as u32
 }
 

@@ -17,6 +17,7 @@ use crate::race::owner::Race;
 use crate::records::stages_store::{RecordRef, RecordTable};
 use crate::saves::drivers::Driver;
 use rc2k_core::Invalid;
+use rc2k_core::files::records::RecordKind;
 use rc2k_core::saves::defaults::{Filled, Record};
 
 /// A piece written to the game's log: a text or a number, with or without a new line after it.
@@ -103,7 +104,7 @@ pub fn read_record(
     let r = record.record(stages)?;
     let times = r.class_times();
     Ok(Record {
-        tag: r.tag(),
+        kind: r.kind(),
         track: r.track(),
         length: times[0],
         time: times[3],
@@ -176,7 +177,7 @@ pub fn records(
     table: RecordTable,
 ) -> Result<usize, BadInput> {
     for n in 1..=0x1000u32 {
-        if table.row(stages, n)?.tag(stages) == u32::MAX {
+        if table.row(stages, n)?.kind(stages) == RecordKind::End {
             return Ok(n as usize);
         }
     }

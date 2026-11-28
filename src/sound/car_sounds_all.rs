@@ -5,7 +5,7 @@
 //! (with its number) at once. Of the others the squared distance (through
 //! `RaceSounds.nearest_distance`) is compared as an integer (signed, the bits of a float that is
 //! not negative) with the nearest and the next (both starting at the bits of +inf), which keep
-//! their numbers (-1 for none). When the nearest is last turn's second (`RaceSounds.next`) or the
+//! their numbers (none for none). When the nearest is last turn's second (`RaceSounds.next`) or the
 //! next last turn's nearest (`RaceSounds.nearest`), the two swap, so that each keeps its voice;
 //! they are kept in the two dwords and each gets `sound::car_sounds` with its `sound_offset` set to
 //! -2 (the nearest) or -1 for the call and put back after. Refuses (before anything) a count over 8
@@ -24,7 +24,7 @@ pub fn car_sounds_all(
     system: &crate::system::owner::System,
     audio: &crate::audio::owner::Audio,
 ) -> Result<(), Refused> {
-    let count = sound.threads.shared.count.get();
+    let count = sound.threads.shared.objects_in_use();
     if count == 0 {
         return Ok(());
     }
@@ -36,7 +36,7 @@ pub fn car_sounds_all(
     let mut nearest = Nearest::default();
     for n in 0..count {
         let o = SoundObject::of(sound, n)?;
-        if o.borrow().in_use != 1 {
+        if !o.borrow().in_use {
             continue;
         }
         if o.borrow().sound_offset as i32 >= 0 {
@@ -53,9 +53,9 @@ pub fn car_sounds_all(
         (first, second)
     };
     for (n, mark) in [(first, NEAREST_MARK), (second, NEXT_MARK)] {
-        if (n as i32) < 0 {
+        let Some(n) = n else {
             continue;
-        }
+        };
         let o = SoundObject::of(sound, n)?;
         let kept = o.borrow().sound_offset;
         o.borrow_mut().sound_offset = mark;

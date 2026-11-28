@@ -16,6 +16,7 @@ use super::stages_data::{CHAMPIONSHIP, EVENTS, TRACKS};
 use crate::errors::BadInput;
 use crate::menu::champ_store::TimesVariable;
 use crate::screens::game_screen::Held;
+use rc2k_core::files::records::RecordKind;
 
 /// A record (0xA4 bytes in the options file): a stage, a service area, a rally's end or a
 /// welcome (`tag`), with its two record holders.
@@ -107,6 +108,11 @@ impl Record {
     /// The tag.
     pub fn tag(&self) -> u32 {
         self.tag
+    }
+
+    /// What the record is, by its tag.
+    pub fn kind(&self) -> RecordKind {
+        RecordKind::of(self.tag)
     }
 
     /// The track's entry in the track pack.
@@ -1003,6 +1009,11 @@ impl RecordRef {
     pub fn tag(self, stages: &StageTables) -> u32 {
         self.record(stages)
             .map_or(self.table.end(stages), Record::tag)
+    }
+
+    /// What it is, by its tag (the table's end for the end mark).
+    pub fn kind(self, stages: &StageTables) -> RecordKind {
+        RecordKind::of(self.tag(stages))
     }
 
     /// Its dword at byte `at` (the end mark's tag only).

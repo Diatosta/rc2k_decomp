@@ -21,31 +21,31 @@ pub(super) fn spot_voice_distances(sound: &crate::sound::owner::Sound) {
     let voices = &sound.race.spot_voices.get().voices;
     for n in 0..VOICE_COUNT as usize {
         let mut v = voices.borrow_mut()[n];
-        if v.heard != 1 {
+        if !v.heard {
             continue;
         }
         let (distance, change) = distance_and_change(
-            v.place,
+            v.place.map(f32::from_bits),
             v.distance,
             sound.race.clock.get().borrow().turns_a_second,
         );
         v.distance = distance;
-        v.distance_change = change;
-        v.volume_factor = 0.0;
-        v.pitch_factor = 1.0;
-        if v.new != 1 {
-            v.pitch_factor = eased_pitch_factor(
-                v.distance_change,
-                v.pitch_factor,
+        v.change = change;
+        v.loudness = 0.0;
+        v.pitch = 1.0;
+        if !v.new {
+            v.pitch = eased_pitch_factor(
+                v.change,
+                v.pitch,
                 &sound.race.clock.get().borrow(),
                 sound.race.surface.get(),
             );
         }
-        v.volume_factor = 1.0;
+        v.loudness = 1.0;
         if over_one(v.distance) {
-            v.volume_factor = inverse(v.distance);
+            v.loudness = inverse(v.distance);
         }
-        v.new = 0;
+        v.new = false;
         voices.borrow_mut()[n] = v;
     }
 }

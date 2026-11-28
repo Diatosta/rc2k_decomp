@@ -26,6 +26,6 @@ pub(super) fn draw_service_time(
     rc2k_core::screens::service::service_time(
         &mut crate::screens::game_screen::ServiceScreen::new(canvas, o),
         screens.event.read().service.minutes as i32,
-        o.data.service.repair_time.get() as i32,
+        o.data.service.repair_time.get(),
     )
 }

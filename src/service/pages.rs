@@ -16,7 +16,6 @@ use crate::menu::owner::Menus;
 use crate::service::setup_values::{Change, Stepper, step};
 use crate::service::state::{
     chosen_repairs_time, current_player, flagged_item, has_repair_time, leave_edit_mode,
-    marks_ended,
 };
 use crate::service::update_repair_total::update_repair_total;
 use crate::service::{
@@ -161,9 +160,6 @@ pub(super) fn change_page(
         return Err(BadInput("the highlighted item has no repair time").into());
     }
     chosen_repairs_time(&data.service)?;
-    if !marks_ended(&data.service) {
-        return Err(BadInput("the second flag table has lost its end mark").into());
-    }
     let installed_in_car = match page.in_car {
         Some(field) => Some((player(menus, data)?, field)),
         None => None,
@@ -176,8 +172,11 @@ pub(super) fn change_page(
         return update_repair_total(menus, data);
     }
 
-    use crate::service::state::{flags, marks, store_flags, store_marks, time_of};
-    let (mut f, mut m) = (flags(&data.service), marks(&data.service));
+    use crate::service::state::time_of;
+    let (mut f, mut m) = (
+        data.service.repair_flags.all(),
+        data.service.repair_marks.all(),
+    );
     let v = rc2k_core::service::repairs::Value {
         chosen: page.change.chosen(&data.service).get(),
         installed: page.change.installed(&data.service).get(),
@@ -193,13 +192,13 @@ pub(super) fn change_page(
         |item| time_of(&data.service, item),
     )
     .map_err(|e| BadInput(e.0))?;
-    store_flags(&data.service, &f);
-    store_marks(&data.service, &m);
+    data.service.repair_flags.store(&f);
+    data.service.repair_marks.store(&m);
     page.change.chosen(&data.service).set(c.chosen);
     if let Some(status) = c.status {
-        screens.state.write().service_ui.status = status;
+        screens.state.write().service_ui.status = status.number();
     }
-    data.service.repair_time.set(c.total as u32);
+    data.service.repair_time.set(c.total);
     leave_edit_mode(screens);
     Ok(())
 }

@@ -35,7 +35,7 @@ pub fn device_command(
             command as u8,
             (command >> 8) as u8,
             input.devices.two_devices_one_player.get(),
-            sound.one_player.get(),
+            sound.players(),
             input.devices.race_players.get(),
         )?;
         for step in steps {

@@ -82,7 +82,7 @@ fn update_car_effects_with(
         device,
         last_strength: 0,
     };
-    o.borrow_mut().flag_ac = view.front_wheels_off;
+    o.borrow_mut().wheels_off = view.front_wheels_off != 0;
     let ten = effects.effect_ten.get();
     o.borrow_mut().effect_in[0] = mul_to_int(view.local_velocity.bits_at(0), ten) as u32;
     o.borrow_mut().effect_in[1] =
@@ -134,16 +134,16 @@ fn update_car_effects_with(
         }
         _ => {
             out.set(Effect::Fourth, 0, strength())?;
-            if o.borrow().flag_ac != 0 {
+            if o.borrow().wheels_off {
                 // Wheels off the ground.
-                o.borrow_mut().landed = 1;
+                o.borrow_mut().landed = true;
                 out.set(Effect::Steering, 0, strength())?;
                 out.set(Effect::Surface, 0, 0x100)?;
                 out.set(Effect::Fourth, 0, strength())?;
                 landed_now = true;
-            } else if o.borrow().landed == 1 {
+            } else if o.borrow().landed {
                 // Back on the ground.
-                o.borrow_mut().landed = 0;
+                o.borrow_mut().landed = false;
                 out.set(Effect::Steering, 0x100, strength())?;
                 let carried = out.last_strength;
                 out.set(Effect::Landing, 0x100, carried)?;
@@ -164,7 +164,7 @@ fn update_car_effects_with(
         // The knock effect, once per knock.
         let force = o.borrow().knock;
         let mut counted = false;
-        if force != 0 && o.borrow().flag_ac == 0 {
+        if force != 0 && !o.borrow().wheels_off {
             if o.borrow().knock_count == 0 {
                 let push = if (force as i32) < 0 {
                     0xFFFF_FF00

@@ -5,20 +5,98 @@
 use crate::Invalid;
 use crate::audio::voices::{BASE_SAMPLES, PLAYER_COPIES};
 
+/// The engine's sound state.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EngineState {
+    /// No revs.
+    #[default]
+    Off,
+    /// Revs up to 1000.
+    Low,
+    /// Revs above 1000.
+    Running,
+    /// Cut for a gear change.
+    Cut,
+}
+
+impl EngineState {
+    /// The state as the word the 1999 layout keeps it as.
+    pub fn word(self) -> u32 {
+        match self {
+            EngineState::Off => 0,
+            EngineState::Low => 1,
+            EngineState::Running => 2,
+            EngineState::Cut => 3,
+        }
+    }
+
+    /// The state a layout word says (None: no state).
+    pub fn from_word(word: u32) -> Option<Self> {
+        match word {
+            0 => Some(EngineState::Off),
+            1 => Some(EngineState::Low),
+            2 => Some(EngineState::Running),
+            3 => Some(EngineState::Cut),
+            _ => None,
+        }
+    }
+}
+
+/// Which way the throttle is going.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ThrottleDirection {
+    /// Not moving.
+    #[default]
+    Level,
+    Up,
+    Down,
+}
+
+impl ThrottleDirection {
+    /// The direction as the word the 1999 layout keeps it as.
+    pub fn word(self) -> u32 {
+        match self {
+            ThrottleDirection::Level => 0,
+            ThrottleDirection::Up => 1,
+            ThrottleDirection::Down => 2,
+        }
+    }
+
+    /// The direction a layout word says (None: no direction).
+    pub fn from_word(word: u32) -> Option<Self> {
+        match word {
+            0 => Some(ThrottleDirection::Level),
+            1 => Some(ThrottleDirection::Up),
+            2 => Some(ThrottleDirection::Down),
+            _ => None,
+        }
+    }
+
+    /// Whether going from `self` to `next` turns the throttle round (up then down, or down
+    /// then up).
+    fn turns_to(self, next: ThrottleDirection) -> bool {
+        matches!(
+            (self, next),
+            (ThrottleDirection::Up, ThrottleDirection::Down)
+                | (ThrottleDirection::Down, ThrottleDirection::Up)
+        )
+    }
+}
+
 /// A sound object's dwords the engine works on (what goes in and what comes out), with their
 /// offsets in the object; the game crate takes them from the object and puts them back.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Engine {
     /// A new revs reading came.
-    pub new_revs: u32,
+    pub new_revs: bool,
     /// The revs.
     pub revs: u32,
     /// The throttle.
     pub throttle: u32,
     /// The physics' gear-changed flag.
-    pub gear_event: u32,
-    /// 1 in neutral.
-    pub no_gear: u32,
+    pub gear_event: bool,
+    /// In neutral.
+    pub neutral: bool,
     /// The times of the last two readings.
     pub reading_times: [u32; 2],
     /// Their revs.
@@ -31,38 +109,38 @@ pub struct Engine {
     pub gear_notice: u32,
     /// A hold-off, counted down to 0.
     pub countdown: u32,
-    /// The back-fire wait flag.
-    pub wait_flag: u32,
+    /// Whether the throttle's drop has been taken (the throttle-drop sound is armed once a lift).
+    pub drop_latched: bool,
     /// The last direction.
-    pub last_direction: u32,
-    /// The engine's state (0 no revs, 1 up to 1000, 2, 3 cut).
-    pub state: u32,
+    pub last_direction: ThrottleDirection,
+    /// The engine's state.
+    pub state: EngineState,
     /// The last state.
-    pub last_state: u32,
+    pub last_state: EngineState,
     /// Follows the throttle.
     pub smooth_throttle: u32,
     /// The gap between the throttle and `smooth_throttle`.
     pub throttle_lead: u32,
     /// The turns going up.
     pub turns_up: u32,
-    /// The throttle's direction (0 level, 1 up, 2 down).
-    pub direction: u32,
+    /// The throttle's direction.
+    pub direction: ThrottleDirection,
     /// The turns going down.
     pub turns_down: u32,
     /// The sound of the timed slot the throttle's drop arms.
     pub drop_sound: u32,
-    /// That slot's start flag.
-    pub drop_start: u32,
-    /// The back-fire slot's start flag.
-    pub backfire_start: u32,
-    /// That slot's playing flag.
-    pub backfire_playing: u32,
+    /// Whether that slot is asked to start.
+    pub drop_start: bool,
+    /// Whether the back-fire slot is asked to start.
+    pub backfire_start: bool,
+    /// Whether that slot is playing.
+    pub backfire_playing: bool,
     /// That slot's volume.
     pub backfire_volume: u32,
     /// The back-fires' wait, counted down.
     pub backfire_wait: u32,
-    /// The gear change slot's start flag.
-    pub gear_slot_start: u32,
+    /// Whether the gear change slot is asked to start.
+    pub gear_slot_start: bool,
 }
 
 /// The request's place for the timed sounds: the object's first place less its second place,
@@ -88,9 +166,9 @@ pub(crate) const BACK_FIRES: u32 = 0x1000;
 pub fn extrapolation(
     o: &Engine,
     clock: u32,
-    hold: impl FnOnce() -> u32,
+    hold: impl FnOnce() -> bool,
 ) -> Result<Option<u32>, Invalid> {
-    if o.new_revs == 1 || hold() == 1 {
+    if o.new_revs || hold() {
         return Ok(None);
     }
     let gap = o.reading_times[1].wrapping_sub(o.reading_times[0]);
@@ -112,12 +190,12 @@ pub fn extrapolation(
 /// The readings: a new one kept (its time `clock`), else the revs extrapolated (at least 1000).
 /// `change` is `extrapolation`'s.
 pub fn readings(o: &mut Engine, clock: u32, change: Option<u32>) {
-    if o.new_revs == 1 {
+    if o.new_revs {
         o.reading_times[0] = o.reading_times[1];
         o.reading_times[1] = clock;
         o.reading_revs[0] = o.reading_revs[1];
         o.reading_revs[1] = o.revs;
-        o.new_revs = 0;
+        o.new_revs = false;
     } else if let Some(change) = change {
         let revs = change.wrapping_add(o.reading_revs[1]);
         o.revs = if (revs as i32) < 1000 { 1000 } else { revs };
@@ -130,18 +208,18 @@ pub fn readings(o: &mut Engine, clock: u32, change: Option<u32>) {
 pub fn state(o: &mut Engine, kind: impl Fn() -> u32, clock: u32) -> Option<u32> {
     o.last_state = o.state;
     o.state = match o.revs {
-        0 => 0,
-        1..=1000 => 1,
-        _ => 2,
+        0 => EngineState::Off,
+        1..=1000 => EngineState::Low,
+        _ => EngineState::Running,
     };
-    if o.gear_event != 0 {
-        o.gear_event = 0;
-        o.state = 3;
+    if o.gear_event {
+        o.gear_event = false;
+        o.state = EngineState::Cut;
     }
     follow_throttle(o);
     let last = o.last_direction;
     o.last_direction = o.direction;
-    if last.wrapping_add(o.direction) == 3 {
+    if last.turns_to(o.direction) {
         o.countdown = o.countdown.wrapping_add(5);
     }
     let mut cue = None;
@@ -152,13 +230,13 @@ pub fn state(o: &mut Engine, kind: impl Fn() -> u32, clock: u32) -> Option<u32> 
         o.last_gear = o.gear;
         o.countdown = o.countdown.wrapping_add(7);
         if kind() & GEAR_CUE != 0 && o.gear as i32 > 1 && o.throttle_lead as i32 >= 0x32 {
-            o.gear_slot_start = 1;
+            o.gear_slot_start = true;
             o.gear_notice = 1;
             gear_or_cue = clock & 0xF;
             cue = Some(gear_or_cue);
         }
     }
-    o.no_gear = (gear_or_cue == 0) as u32;
+    o.neutral = gear_or_cue == 0;
     if kind() & BACK_FIRES != 0 {
         back_fires(o, &kind, clock);
     }
@@ -177,7 +255,7 @@ fn follow_throttle(o: &mut Engine) {
     let gap = throttle.wrapping_sub(followed);
     o.throttle_lead = gap;
     if gap == 0 {
-        o.direction = 0;
+        o.direction = ThrottleDirection::Level;
         if o.turns_up == 1 {
             o.turns_up = 2;
         }
@@ -187,7 +265,7 @@ fn follow_throttle(o: &mut Engine) {
     } else if (throttle as i32) < (followed as i32) {
         o.turns_down = o.turns_down.wrapping_add(1);
         o.turns_up = 0;
-        o.direction = 2;
+        o.direction = ThrottleDirection::Down;
         o.smooth_throttle = followed.wrapping_sub(followed >> 7).wrapping_sub(1);
         if (o.smooth_throttle as i32) < (throttle as i32) {
             o.smooth_throttle = throttle;
@@ -195,7 +273,7 @@ fn follow_throttle(o: &mut Engine) {
     } else {
         o.turns_up = o.turns_up.wrapping_add(1);
         o.turns_down = 0;
-        o.direction = 1;
+        o.direction = ThrottleDirection::Up;
         let step = 0x100u32.wrapping_sub(followed) >> 6;
         o.smooth_throttle = followed.wrapping_add(step).wrapping_add(1);
         if (o.smooth_throttle as i32) > (throttle as i32) {
@@ -208,9 +286,9 @@ fn follow_throttle(o: &mut Engine) {
 /// throttle a wait counts down and, when it runs out, a back-fire starts (louder each
 /// time, to 0x20) and the wait is set again; the throttle's drop arms a timed sound once.
 fn back_fires(o: &mut Engine, kind: &impl Fn() -> u32, clock: u32) {
-    if o.direction == 1 {
-        o.backfire_start = 0;
-        o.backfire_playing = 0;
+    if o.direction == ThrottleDirection::Up {
+        o.backfire_start = false;
+        o.backfire_playing = false;
         o.backfire_wait = 0;
         o.backfire_volume = 0;
     } else if o.smooth_throttle <= 0xF0 {
@@ -220,19 +298,22 @@ fn back_fires(o: &mut Engine, kind: &impl Fn() -> u32, clock: u32) {
             let over = o.revs.wrapping_sub(0x7D0);
             let revs_steps = (if (over as i32) < 0 { 0 } else { over }) >> 9;
             o.backfire_wait = (clock & 3).wrapping_add(revs_steps).wrapping_add(1);
-            o.backfire_start = 1;
+            o.backfire_start = true;
             let volume = o.backfire_volume.wrapping_add(8);
             o.backfire_volume = if volume as i32 > 0x20 { 0x20 } else { volume };
         }
     }
-    if o.direction == 1 {
-        o.wait_flag = 0;
-    } else if o.wait_flag != 1 && o.direction == 2 && (o.throttle_lead as i32) < -0x14 {
+    if o.direction == ThrottleDirection::Up {
+        o.drop_latched = false;
+    } else if !o.drop_latched
+        && o.direction == ThrottleDirection::Down
+        && (o.throttle_lead as i32) < -0x14
+    {
         if o.revs >= 0xFA0 {
             o.drop_sound = kind() & 0xFFF;
-            o.drop_start = 1;
+            o.drop_start = true;
         }
-        o.wait_flag = 1;
+        o.drop_latched = true;
     }
 }
 
@@ -278,20 +359,23 @@ pub fn computers(object: u32) -> bool {
 
 /// `sound::revs_sound` and `sound::throttle_sound`: the sound is stopped in engine state
 /// 0 (no revs) or 3 (cut).
-pub fn revs_stopped(state: u32) -> bool {
-    state == 0 || state == 3
+pub fn revs_stopped(state: EngineState) -> bool {
+    matches!(state, EngineState::Off | EngineState::Cut)
 }
 
 /// `sound::speed_sound`: the sound is stopped in engine state 0 or 1, in neutral
 /// (1), while held off or off the ground; each asked in that order, only
 /// while the ones before did not stop it.
 pub fn speed_stopped(
-    state: u32,
-    neutral: impl FnOnce() -> u32,
+    state: EngineState,
+    neutral: impl FnOnce() -> bool,
     held_off: impl FnOnce() -> u32,
-    airborne: impl FnOnce() -> u32,
+    airborne: impl FnOnce() -> bool,
 ) -> bool {
-    state == 0 || state == 1 || neutral() == 1 || held_off() != 0 || airborne() != 0
+    matches!(state, EngineState::Off | EngineState::Low)
+        || neutral()
+        || held_off() != 0
+        || airborne()
 }
 
 /// `sound::car_slot_sounds`: the object's timed slots played at the car's place, in
@@ -331,20 +415,20 @@ mod tests {
             reading_revs: [2000, 2500],
             ..Engine::default()
         };
-        let r = extrapolation(&o, 140, || 0).unwrap();
+        let r = extrapolation(&o, 140, || false).unwrap();
         assert_eq!(r, Some(500));
         readings(&mut o, 140, r);
         assert_eq!(o.revs, 3000);
-        assert_eq!(extrapolation(&o, 140, || 1).unwrap(), None);
+        assert_eq!(extrapolation(&o, 140, || true).unwrap(), None);
         o.reading_revs[0] = 0;
         o.reading_revs[1] = 0x7FFF_FFFF;
-        assert!(extrapolation(&o, 0x8000_0005, || 0).is_err());
-        o.new_revs = 1;
+        assert!(extrapolation(&o, 0x8000_0005, || false).is_err());
+        o.new_revs = true;
         o.revs = 4321;
         readings(&mut o, 7, None);
         assert_eq!(
             (o.reading_times[1], o.reading_revs[1], o.new_revs),
-            (7, 4321, 0)
+            (7, 4321, false)
         );
     }
 
@@ -354,7 +438,7 @@ mod tests {
             revs: 4500,
             throttle: 0x10,
             smooth_throttle: 0x80,
-            last_direction: 1,
+            last_direction: ThrottleDirection::Up,
             gear: 3,
             backfire_wait: 0,
             ..Engine::default()
@@ -362,7 +446,10 @@ mod tests {
         let cue = state(&mut o, || BACK_FIRES | GEAR_CUE | 0x123, 0x37);
         // Going down: 0x80 - (0x80 >> 7) - 1, still above the throttle.
         assert_eq!(o.smooth_throttle, 0x7E);
-        assert_eq!((o.direction, o.state), (2, 2));
+        assert_eq!(
+            (o.direction, o.state),
+            (ThrottleDirection::Down, EngineState::Running)
+        );
         // Up then down: +5, then the gear's +7, less one.
         assert_eq!(o.countdown, 11);
         // The gap -0x70 is not at least 0x32: no cue.
@@ -370,16 +457,22 @@ mod tests {
         // A back-fire: (0x37 & 3) + ((4500 - 2000) >> 9) + 1 = 3 + 4 + 1.
         assert_eq!(
             (o.backfire_wait, o.backfire_start, o.backfire_volume),
-            (8, 1, 8)
+            (8, true, 8)
         );
-        assert_eq!((o.drop_sound, o.drop_start, o.wait_flag), (0x123, 1, 1));
+        assert_eq!(
+            (o.drop_sound, o.drop_start, o.drop_latched),
+            (0x123, true, true)
+        );
         let mut o = Engine {
             throttle: 0x80,
             gear: 2,
             ..Engine::default()
         };
         assert_eq!(state(&mut o, || GEAR_CUE, 0x2B), Some(0xB));
-        assert_eq!((o.gear_slot_start, o.gear_notice, o.no_gear), (1, 1, 0));
+        assert_eq!(
+            (o.gear_slot_start, o.gear_notice, o.neutral),
+            (true, 1, false)
+        );
         assert_eq!(over_256(0x4380_0000), 0x3F80_0000);
         assert_eq!(over_256(0x8000_0000), 0x8000_0000);
     }
@@ -389,12 +482,43 @@ mod tests {
         assert_eq!(revs_sound_number(0x8000_0003, 10), 11);
         assert_eq!(revs_sound_number(1, 10), 11);
         assert!(computers(0xFFFF_FFFF) && !computers(0));
-        assert!(revs_stopped(3) && !revs_stopped(1));
-        assert!(speed_stopped(1, || unreachable!(), || 0, || 0));
-        assert!(!speed_stopped(2, || 0, || 0, || 0));
-        assert!(speed_stopped(2, || 0, || 0, || 1));
+        assert!(revs_stopped(EngineState::Cut) && !revs_stopped(EngineState::Low));
+        assert!(speed_stopped(
+            EngineState::Low,
+            || unreachable!(),
+            || 0,
+            || false
+        ));
+        assert!(!speed_stopped(
+            EngineState::Running,
+            || false,
+            || 0,
+            || false
+        ));
+        assert!(speed_stopped(EngineState::Running, || false, || 0, || true));
         assert_eq!(placed_slots(false), [0x260, 0x1AC]);
         assert_eq!(placed_slots(true).len(), 6);
+    }
+
+    #[test]
+    fn states_and_directions_keep_their_layout_words() {
+        for word in 0..4 {
+            assert_eq!(
+                EngineState::from_word(word).map(EngineState::word),
+                Some(word)
+            );
+        }
+        assert_eq!(EngineState::from_word(4), None);
+        for word in 0..3 {
+            assert_eq!(
+                ThrottleDirection::from_word(word).map(ThrottleDirection::word),
+                Some(word)
+            );
+        }
+        assert_eq!(ThrottleDirection::from_word(3), None);
+        use ThrottleDirection::{Down, Level, Up};
+        assert!(Up.turns_to(Down) && Down.turns_to(Up));
+        assert!(!Up.turns_to(Up) && !Level.turns_to(Down) && !Down.turns_to(Level));
     }
 
     #[test]
