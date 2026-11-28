@@ -1,61 +1,65 @@
-//! A force-feedback effect's DirectInput object (`IDirectInputEffect`, an effect's `object`;
-//! the effects are a device record's six), asked by the game's
-//! four small functions, each doing nothing when the effect has no object:
-//! - `input::release_effect`: `Stop`, `Release`, no object;
-//! - `input::start_effect`: `Download`, `Start` (one iteration, no flags);
-//! - `input::set_effect_parameters`: `SetParameters` with the effect's
-//!   parameters and the flags;
-//! - `input::stop_effect`: `Stop`.
+//! A force-feedback effect's object on the pad (`PadEffect`, an effect's `object`; the effects
+//! are a device record's six), asked by the effects' four small functions, each doing nothing
+//! when the effect has no object:
+//! - `release_effect`: stopped, given back, no object;
+//! - `start_effect`: handed over again, then started;
+//! - `set_effect_parameters`: the type-specific parameters set, and the effect started again
+//!   when asked;
+//! - `stop_effect`: stopped.
 
-use crate::input::di_objects::EffectParameters;
-use crate::input::types::{EFFECT_KINDS, ForceEffect};
-use rc2k_core::input::force::{DIRECTION, type_specific};
+use crate::input::pad::Effect;
+use crate::input::types::{EFFECT_SPECS, ForceEffect};
+use rc2k_core::input::force::{DIRECTION, FULL_GAIN, type_specific};
 
-/// What the DirectInput stand-in takes from effect `number`'s parameters: the direction (always
-/// the one of `DIRECTION`), the envelope when it has one (only its fade time is not 0) and the
-/// type-specific parameters its kind has.
-pub(super) fn parameters_of(effect: &ForceEffect, number: usize) -> EffectParameters {
-    let count = type_specific(EFFECT_KINDS[number].0).len();
-    EffectParameters {
+/// The type-specific parameters of effect `number`: as many as its family has.
+fn type_specific_of(effect: &ForceEffect, number: usize) -> Vec<i32> {
+    let count = type_specific(EFFECT_SPECS[number].family).len();
+    effect.type_specific[..count]
+        .iter()
+        .map(|&v| v as i32)
+        .collect()
+}
+
+/// What the pad is given to make effect `number` of: its shape, the duration, the gain (at most
+/// full), the direction (always the one of `DIRECTION`), the envelope when it has one (only its
+/// fade time is not 0) and the type-specific parameters its family has.
+pub(super) fn parameters_of(effect: &ForceEffect, number: usize) -> Effect {
+    Effect {
+        kind: EFFECT_SPECS[number].shape,
         duration: effect.duration,
-        gain: effect.gain,
-        direction: Some(DIRECTION as i32),
+        gain: effect.gain.min(FULL_GAIN),
+        direction: DIRECTION as i32,
         envelope: effect.envelope_fade.map(|fade| [0, 0, 0, fade]),
-        type_specific: Some(
-            effect.type_specific[..count]
-                .iter()
-                .map(|&v| v as i32)
-                .collect(),
-        ),
+        params: type_specific_of(effect, number),
     }
 }
 
-/// Gives the effect's DirectInput object back.
+/// Gives the effect's object back.
 pub(super) fn release_effect(effect: &mut ForceEffect) {
-    if let Some(object) = effect.object.take() {
-        crate::input::di_objects::stop(object);
-        crate::input::di_objects::release(object);
+    if let Some(mut object) = effect.object.take() {
+        object.stop();
     }
 }
 
-/// Downloads and starts the effect.
-pub(super) fn start_effect(effect: &ForceEffect) {
-    if let Some(object) = effect.object {
-        crate::input::di_objects::download(object);
-        crate::input::di_objects::start(object, 1, 0);
+/// Hands the effect over and starts it.
+pub(super) fn start_effect(effect: &mut ForceEffect) {
+    if let Some(object) = &mut effect.object {
+        object.download();
+        object.start();
     }
 }
 
-/// Sets the parameters of effect `number` with `flags`.
-pub(super) fn set_effect_parameters(effect: &ForceEffect, number: usize, flags: u32) {
-    if let Some(object) = effect.object {
-        crate::input::di_objects::set_parameters(object, &parameters_of(effect, number), flags);
+/// Sets the type-specific parameters of effect `number`, starting it again when `start`.
+pub(super) fn set_effect_parameters(effect: &mut ForceEffect, number: usize, start: bool) {
+    let params = type_specific_of(effect, number);
+    if let Some(object) = &mut effect.object {
+        object.set_type_specific(params, start);
     }
 }
 
 /// Stops the effect.
-pub fn stop_effect(effect: &ForceEffect) {
-    if let Some(object) = effect.object {
-        crate::input::di_objects::stop(object);
+pub fn stop_effect(effect: &mut ForceEffect) {
+    if let Some(object) = &mut effect.object {
+        object.stop();
     }
 }

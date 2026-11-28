@@ -46,12 +46,12 @@ fn identity(
     controller: u32,
 ) -> Option<(
     rc2k_core::input::device_id::DeviceId,
-    crate::input::di_objects::DeviceInfo,
+    crate::input::pad::DeviceInfo,
 )> {
     let at = controller.checked_sub(1)? as usize;
     let id = id_of(&crate::input::device_ids::listed(input), at)?;
     let entry = input.devices.controller(at)?;
-    let info = crate::input::di_objects::device_info(&entry.instance)?;
+    let info = crate::input::pad::info_of(&entry.instance)?;
     Some((id, info))
 }
 
@@ -157,8 +157,14 @@ pub fn menu_map_of(input: &Input, name: &str) -> Option<rc2k_core::input::profil
 
 /// What the first device reads now, as the profiles take it.
 pub fn first_reading(input: &Input) -> Option<RawInput> {
-    let device = input.devices.slot(0).ok()?.record().device?;
-    crate::input::di_objects::profile_reading(device)
+    input
+        .devices
+        .slot(0)
+        .ok()?
+        .record()
+        .device
+        .as_ref()?
+        .profile_reading()
 }
 
 /// The controller's bindings page was entered for `player`: their profile for the controller they

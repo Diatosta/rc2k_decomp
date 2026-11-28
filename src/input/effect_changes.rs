@@ -2,7 +2,7 @@
 //! change waiting: the change `what` (set up, start, values, stop), `a` and `b` its two signed
 //! values, the device's record and the effect's number. Each effect type sets its parameters (a
 //! value v is `(v x 10000, as a signed dword) >> 8`) and flags as the code below says; other
-//! changes do nothing. The DirectInput calls go through `effect_objects`. Refuses (before
+//! changes do nothing. The calls on the pad go through `effect_objects`. Refuses (before
 //! anything) for effect 1 a row past the table's 14 and a blend of 0 (it divides by it).
 
 use crate::errors::{BadInput, Refused};
@@ -43,12 +43,12 @@ pub(super) fn effect_change(
                     .get_mut(n as usize)
                     .ok_or(BadInput("a type-specific parameter past the six"))? = v;
             }
-            Field::NotFound => e.found = false,
+            Field::NotWanted => e.wanted = false,
         }
     }
     match p.call {
         Some(Call::Start) => start_effect(e),
-        Some(Call::Set(flags)) => set_effect_parameters(e, number, flags),
+        Some(Call::Set { start }) => set_effect_parameters(e, number, start),
         Some(Call::Stop) => stop_effect(e),
         None => {}
     }

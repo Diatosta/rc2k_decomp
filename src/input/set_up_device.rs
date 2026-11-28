@@ -31,7 +31,6 @@ const _: () =
 /// `controller` on (see the header).
 pub fn set_up_device(
     input: &crate::input::owner::Input,
-    system: &crate::system::owner::System,
     number: usize,
     device: &mut Device,
     car: &PlayerControls,
@@ -77,7 +76,7 @@ pub fn set_up_device(
         record.axis_code = word(0xC);
         record.sensitivity = level;
         record.kind = Some(kind);
-        crate::input::acquire_device::acquire_device(input, system, device)?;
+        crate::input::acquire_device::acquire_device(input, device)?;
     }
     for (slot, (key, _)) in device
         .record

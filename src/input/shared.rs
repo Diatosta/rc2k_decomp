@@ -1,12 +1,11 @@
-//! What the DirectInput functions share (`acquire_device`, `list_joysticks`,
-//! `joystick_found`, `begin_force`, `end_force`, `effect_found`, `make_effect`,
-//! `effect_objects`): the game's variables they use.
+//! What the device functions share (`acquire_device`, `list_joysticks`, `joystick_found`,
+//! `begin_force`, `end_force`, `make_effect`, `effect_objects`): the controllers' table and the
+//! game's fatal errors.
 
 use crate::errors::FatalError;
 use crate::input::store::Devices;
 use crate::input::types::{Controller, InputDevice};
 
-pub(super) const CAPS_LEN: usize = std::mem::size_of::<crate::input::types::DiDevCaps>();
 pub const CONTROLLERS: u32 = rc2k_core::input::joystick::CONTROLLERS;
 
 /// The controller's entry for a record; a number past the table is refused.

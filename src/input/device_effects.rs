@@ -1,5 +1,5 @@
 //! A device's force-feedback effects told their
-//! changes: with its effects on, a DirectInput device and its controller's
+//! changes: with its effects on, a pad and its controller's
 //! entry (`controllers`) with force feedback, each of its six `effects` that has an object
 //! and a change waiting (taken): its change function called with the change, its two values
 //! (each signed), the device and the effect.
@@ -7,7 +7,7 @@
 //! Refuses (before anything) a controller number past the table's 16.
 
 use crate::errors::Refused;
-use crate::input::di_harness::entry_of;
+use crate::input::shared::entry_of;
 use crate::input::store::{DeviceSlot, Devices};
 
 /// The pending changes of the device `slot`'s effects.

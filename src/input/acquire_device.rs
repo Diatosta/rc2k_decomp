@@ -1,24 +1,22 @@
 //! Acquires a device record's controller: applies the configured kind, axes, zones and
-//! strength, creates the DirectInput device, sets its data format, cooperative level, axis
-//! ranges, dead zones and saturation, starts force feedback when the controller has it,
-//! then acquires it and clears its readings.
+//! strength, opens its pad, sets its axis ranges, dead zones and saturation, starts force
+//! feedback when the controller has it, then acquires it and clears its readings.
 //!
-//! Only a listed, attached controller is acquired; a record that already has a device is a
-//! fatal error. The dead-zone loop writes the axis into the range's object field, so the x axis
-//! gets the zone (twice for kinds up to 2); this slip is kept as is.
+//! Only a listed, attached controller is acquired; a record that already has a pad is a fatal
+//! error. The dead zones are written to the x axis, not to the axes picked (twice for kinds up
+//! to 2); this slip is kept as is.
 
 use crate::errors::{BadInput, FatalError, Refused};
 use crate::input::devices::Deferred;
-use crate::input::di_harness::{entry_of, fatal};
 use crate::input::owner::Input;
+use crate::input::pad::{AxisSelection, Pad};
+use crate::input::shared::{entry_of, fatal};
 use crate::input::store::{Device, Devices};
-use crate::input::types::{DiPropDword as W, DiPropHeader, DiPropRange as R, InputDevice as D};
-use crate::system::owner::System;
+use crate::input::types::InputDevice as D;
 use rc2k_core::input::acquire::{
-    Acquire, HAS_DEVICE, acquire, axis_offset, dead_zone_value, saturation,
+    Acquire, HAS_DEVICE, acquire, axis_picked, dead_zone_value, saturation,
 };
 use rc2k_core::input::devices::DeviceKind;
-use std::mem::size_of;
 
 const JOY_TEXT: &std::ffi::CStr = c"JOY:";
 const AXMODE: &std::ffi::CStr = c"axmode=";
@@ -88,66 +86,33 @@ fn settings(devices: &Devices, record: &mut D) -> Result<(), BadInput> {
     Ok(())
 }
 
-/// The axis at offset (the record's axis pick `n` & 7) x 4.
-fn axis(record: &D, n: usize) -> u32 {
-    axis_offset(record.axis_pick_byte(n))
+/// The axis the record's axis pick `n` names.
+fn axis(record: &D, n: usize) -> AxisSelection {
+    AxisSelection::One(axis_picked(record.axis_pick_byte(n)))
 }
 
-/// The ranges, dead zones and saturation.
-fn properties(record: &D) {
-    use crate::input::di_objects::{Property, set_property};
-    let device = record.device.unwrap_or(0);
-    let header = |object: u32, how: u32| DiPropHeader {
-        size: 0,
-        header_size: size_of::<DiPropHeader>() as u32,
-        object,
-        how,
-    };
-    let range = |object: u32, how: u32, min: i32, max: i32| R {
-        header: DiPropHeader {
-            size: size_of::<R>() as u32,
-            ..header(object, how)
-        },
-        min,
-        max,
-    };
-    let dword = |how: u32, data: u32| W {
-        header: DiPropHeader {
-            size: size_of::<W>() as u32,
-            ..header(0, how)
-        },
-        data,
-    };
-    set_property(device, Property::Range(&range(0, 0, -256, 0)));
-    set_property(
-        device,
-        Property::Range(&range(axis(record, 1), 1, -256, 0x100)),
-    );
+/// The pad's ranges, dead zones and saturation.
+fn properties(pad: &mut Pad, record: &D) {
+    pad.set_range(AxisSelection::All, -256, 0);
+    pad.set_range(axis(record, 1), -256, 0x100);
     let two_axes = record.kind.is_none_or(DeviceKind::reads_two_axes);
     if two_axes {
-        set_property(
-            device,
-            Property::Range(&range(axis(record, 0), 1, -256, 0x100)),
-        );
+        pad.set_range(axis(record, 0), -256, 0x100);
     }
-    set_property(device, Property::DeadZone(&dword(0, 0)));
-    // (sic) the dead zone's object stays 0: the range's object was meant
-    let dead_zone = dword(1, dead_zone_value(record.dead_zone));
-    set_property(device, Property::DeadZone(&dead_zone));
+    pad.set_dead_zone(AxisSelection::All, 0);
+    // (sic) the zone goes to the x axis: the axes picked were meant
+    let dead_zone = dead_zone_value(record.dead_zone);
+    pad.set_dead_zone(AxisSelection::One(0), dead_zone);
     if two_axes {
-        set_property(device, Property::DeadZone(&dead_zone));
+        pad.set_dead_zone(AxisSelection::One(0), dead_zone);
     }
     if let Some(data) = saturation(record.dead_zone, record.end_zone) {
-        set_property(device, Property::Saturation(&dword(0, data)));
+        pad.set_saturation(AxisSelection::All, data);
     }
 }
 
 /// See the header.
-pub(super) fn acquire_device(
-    input: &Input,
-    system: &System,
-    device: &mut Device,
-) -> Result<(), Refused> {
+pub(super) fn acquire_device(input: &Input, device: &mut Device) -> Result<(), Refused> {
     let late = Deferred::default();
     let step = acquire(
         device.record.controller,
@@ -163,33 +128,17 @@ pub(super) fn acquire_device(
     }
     settings(&input.devices, &mut device.record)?;
     let instance = entry_of(&input.devices, &device.record)?.instance;
-    let direct_input = input.devices.direct_input().unwrap_or(0);
-    let made = crate::input::di_objects::create_device(direct_input, &instance);
-    if crate::input::di_objects::store_handle(&mut device.record.device, made) != 0 {
+    let Ok(mut pad) = Pad::open(&instance) else {
         return Err(NO_OBJECT.into());
-    }
-    let object = device.record.device.unwrap_or(0);
-    let made = crate::input::di_objects::query_interface(object, &input.guids.device2);
-    let mut second = None;
-    if crate::input::di_objects::store_handle(&mut second, made) != 0 {
-        return Err(fatal(0x8023_8318).into());
-    }
-    crate::input::di_objects::release(object);
-    device.record.device = second;
-    let object = second.unwrap_or(0);
-    if crate::input::di_objects::set_data_format(object) != 0 {
-        return Err(fatal(0x8023_8312).into());
-    }
-    if crate::input::di_objects::set_cooperative_level(object, system.session.host.window.get(), 5)
-        != 0
-    {
-        return Err(fatal(0x8023_8313).into());
-    }
-    properties(&device.record);
+    };
+    properties(&mut pad, &device.record);
+    device.record.device = Some(pad);
     if entry_of(&input.devices, &device.record)?.force_feedback {
         crate::input::begin_force::begin_force(input, device)?;
     }
-    crate::input::di_objects::acquire(object);
+    if let Some(pad) = &mut device.record.device {
+        pad.acquire();
+    }
     crate::input::clear_device_readings::clear_device_readings(device);
     device.record.acquired = true;
     Ok(())

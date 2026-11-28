@@ -1,7 +1,6 @@
 //! Module input's owner: the input stores in one struct, handed by reference to the code that
 //! uses them.
 
-use crate::input::guids::InputGuids;
 use crate::input::layouts::Layouts;
 use crate::input::store::{Devices, ForceFeedback, Keyboard};
 use crate::memory::session::GameThread;
@@ -15,8 +14,6 @@ pub struct Input {
     pub devices: Devices,
     /// The force feedback's clock and effects.
     pub force_feedback: ForceFeedback,
-    /// The device and axis GUIDs.
-    pub guids: InputGuids,
     /// The keyboard layouts the game types with.
     layouts: Mutex<Layouts>,
     /// The answer a gamepad button gave to a yes / no question, for the question to take
@@ -139,7 +136,6 @@ impl Input {
         Self {
             devices: Devices::new(),
             force_feedback: ForceFeedback::new(),
-            guids: InputGuids::new(),
             layouts: Mutex::new(Layouts::new()),
             menu_answer: AtomicU32::new(crate::input::menu_pad::NO_ANSWER),
             shoulder: std::sync::atomic::AtomicU8::new(0),

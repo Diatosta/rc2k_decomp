@@ -80,7 +80,7 @@ owners, so that `platform/` itself names no game type.
 
 What `platform/` still reaches up to: the screen-mode and renderer-switching code in `mod.rs` (`choose_screen_modes`,
 `set_screen_mode`, the renderer swaps: they read the game's graphics owner and the renderers) and a few single uses
-(`input::di_objects`, `gfx::notice_text`, `install::mac_bundle`). The program's ending and fault report are
+(`input::pad`, `gfx::notice_text`, `install::mac_bundle`). The program's ending and fault report are
 reached from below through handlers registered at start (`platform::ffi::process`), and the 3D layer's recorder is
 `d3d::device`.
 

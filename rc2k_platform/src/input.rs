@@ -1,5 +1,5 @@
-//! The program's joysticks and wheels: the backend of DirectInput's objects made
-//! in Rust (`input::di_objects`) on SDL's joysticks and haptics.
+//! The program's joysticks and wheels: the backend of the game's pads (`input::pad`) on SDL's
+//! joysticks and haptics.
 //!
 //! - The devices: SDL's joysticks in the order first seen (a device unplugged keeps its place and
 //!   reads at rest, its handles closed), each opened when seen: its name, a product GUID (SDL's),

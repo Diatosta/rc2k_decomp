@@ -24,7 +24,7 @@ Its own statics, not an owner: the window and the screen's pixels (`Screen` in
 | `draw_fan`, `flush`, `take_noted` | `src/d3d/device.rs` | Where the 3D layer's calls become drawing commands for a renderer. |
 | `open_device`, `create_buffer`, `play`, `set_volume` ... | `rc2k_platform/src/sound.rs` | Sound buffers and their mixing into SDL's output. |
 | `SdlBackend`, `pad_added`, `pad_removed` | `rc2k_platform/src/input.rs` | Controllers, wheels and force feedback through SDL. |
-| `Backend`, `DeviceInfo`, `Reading`, `Effect` | `rc2k_platform/src/pad_backend.rs` | What a controller gives and takes, as values; `input::di_objects` asks the backend that `SdlBackend` registers. |
+| `Backend`, `DeviceInfo`, `Reading`, `Effect` | `rc2k_platform/src/pad_backend.rs` | What a controller gives and takes, as values; `input::pad` asks the backend that `SdlBackend` registers. |
 | `play_film` | `src/shell/film.rs` | Plays a film: reads the file's container, decodes with `rc2k_core::film`, shows the frames and plays the sound. |
 | `spawn`, `create_event`, `wait` | `rc2k_platform/src/sync.rs` | Threads and the events they wait on. |
 | `ticks`, `local_time`, `message_box` | `rc2k_platform/src/os/mod.rs` | Operating-system facts, with `os/windows.rs` and `os/unix.rs` behind them. |

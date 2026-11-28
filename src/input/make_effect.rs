@@ -1,10 +1,10 @@
 //! Makes one of a device record's six force-feedback effects: the object it had is given back;
-//! its parameters are set by its kind (`EFFECT_KINDS`) at their default values; its change
-//! function is called with the set-up change; and with an effect found for it its
-//! object is made (`CreateEffect`; the result is not looked at).
+//! its parameters are set by its family (`EFFECT_SPECS`) at their default values; its change
+//! function is called with the set-up change; and when it is still wanted its object is made
+//! on the record's pad.
 
-use crate::errors::Refused;
-use crate::input::types::{EFFECT_KINDS, ForceEffect, InputDevice};
+use crate::errors::{BadInput, Refused};
+use crate::input::types::{EFFECT_SPECS, ForceEffect, InputDevice};
 use rc2k_core::input::effects::Change;
 use rc2k_core::input::force::{self as k, EffectKind};
 
@@ -22,22 +22,17 @@ fn fill_parameters(e: &mut ForceEffect, kind: EffectKind) {
 /// The device `record`'s effect `n` made (see the header).
 pub(super) fn make_effect(record: &mut InputDevice, n: usize) -> Result<(), Refused> {
     let e = &mut record.effects[n];
-    if e.object.is_some() {
-        crate::input::effect_objects::release_effect(e);
-    }
-    fill_parameters(e, EFFECT_KINDS[n].0);
+    crate::input::effect_objects::release_effect(e);
+    fill_parameters(e, EFFECT_SPECS[n].family);
     // The effect's function with the set-up change.
     crate::input::effect_changes::effect_change(n, record, Change::SetUp, n as u32, 0)?;
-    if record.effects[n].found {
-        // The GUID and the parameters, as DirectInput takes them; the object as `CreateEffect`
-        // leaves it.
-        let e = &record.effects[n];
-        let made = crate::input::di_objects::create_effect(
-            record.device.unwrap_or(0),
-            &e.listed.guid,
-            Some(&crate::input::effect_objects::parameters_of(e, n)),
-        );
-        crate::input::di_objects::store_handle(&mut record.effects[n].object, made);
+    if record.effects[n].wanted {
+        let pad = record
+            .device
+            .as_mut()
+            .ok_or(BadInput("an effect to make on a record with no pad"))?;
+        let effect = crate::input::effect_objects::parameters_of(&record.effects[n], n);
+        record.effects[n].object = Some(pad.make_effect(effect).map_err(BadInput::from)?);
     }
     Ok(())
 }

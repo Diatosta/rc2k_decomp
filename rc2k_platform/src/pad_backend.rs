@@ -4,12 +4,15 @@
 
 use std::sync::Mutex;
 
+/// What names one plugged-in device: SDL's id and instance number made into 16 bytes.
+pub type InstanceId = [u8; 16];
+
 #[derive(Clone, Debug, Default)]
 pub struct DeviceInfo {
     pub name: String,
     /// Its serial number, when it reports one.
     pub serial: Option<String>,
-    pub instance: [u8; 16],
+    pub instance: InstanceId,
     pub product: [u8; 16],
     /// Its axes as the game's bits: 1 x, 2 y, 4 z, 8 rx, 0x10 ry, 0x20 rz.
     pub axes: u32,
@@ -53,10 +56,9 @@ impl Default for Reading {
     }
 }
 
-/// An effect as the game set it: its GUID's last byte's kind (`Kind`), its `DIEFFECT`'s
-/// duration (microseconds, `u32::MAX` for ever), gain (0 .. 10000), first direction
-/// (hundredths of degrees), envelope (attack level and time, fade level and time) and
-/// type-specific dwords.
+/// An effect as the game set it: its kind (`Kind`), duration (microseconds, `u32::MAX` for
+/// ever), gain (0 .. 10000), first direction (hundredths of degrees), envelope (attack level
+/// and time, fade level and time) and type-specific dwords.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Effect {
     pub kind: Kind,
@@ -67,8 +69,7 @@ pub struct Effect {
     pub params: Vec<i32>,
 }
 
-/// The standard effects (`GUID_ConstantForce` .. `GUID_Friction`: their GUIDs differ in the
-/// first dword).
+/// The standard effects.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Kind {
     #[default]

@@ -1,8 +1,8 @@
 //! The input module's variables, records of named fields (the keyboard file's layouts are
 //! `input::layouts`):
-//! - `Devices` (`DEVICES`): the settings' switches (`nojoysticks` ...), the DirectInput object,
-//!   the key tables (`KeyTable`: down, now, before, pressed, repeat), the mouse word, the
-//!   four device slots (`DeviceSlot`), the controllers' list and the command mailbox;
+//! - `Devices` (`DEVICES`): the settings' switches (`nojoysticks` ...), the key tables
+//!   (`KeyTable`: down, now, before, pressed, repeat), the mouse word, the four device slots
+//!   (`DeviceSlot`), the controllers' list and the command mailbox;
 //! - `Keyboard` (`KEYBOARD`): the yes/no key, the built-in layout's tables, the silent keys'
 //!   bitmap and the dead keys' list.
 //!
@@ -189,8 +189,6 @@ pub struct Devices {
     pub two_devices_one_player: Dword,
     /// `nonlinearsteering`.
     pub nonlinear_steering: Dword,
-    /// The `IDirectInputA`, made by the input thread when it starts.
-    direct_input: Mutex<Option<u32>>,
     /// The dead key pending (`key_to_char`).
     pub dead_key: AtomicU8,
     /// What the window's messages keep, by scan code; its first
@@ -252,7 +250,6 @@ impl Devices {
             ff_gain: Dword::new(u32::MAX),
             two_devices_one_player: Dword::new(0),
             nonlinear_steering: Dword::new(0),
-            direct_input: Mutex::new(None),
             dead_key: AtomicU8::new(0),
             keys_down: KeyTable::new(),
             keys_now: KeyTable::new(),
@@ -350,21 +347,6 @@ impl Devices {
             .ok_or(BadInput("an input device past the table"))?
             .set(gauge);
         Ok(())
-    }
-
-    /// The `IDirectInputA` the input thread made (`None` before, or when it could not).
-    pub fn direct_input(&self) -> Option<u32> {
-        *self
-            .direct_input
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-    }
-
-    pub fn set_direct_input(&self, object: Option<u32>) {
-        *self
-            .direct_input
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = object;
     }
 
     fn list(&self) -> MutexGuard<'_, ControllerList> {

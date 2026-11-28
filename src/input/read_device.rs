@@ -9,6 +9,7 @@
 use crate::errors::Refused;
 use crate::input::devices::key_table;
 use crate::input::owner::Input;
+use crate::input::pad::Pad;
 use crate::input::store::DeviceSlot;
 use rc2k_core::input::devices::Readings;
 use rc2k_core::input::profile::Keys;
@@ -30,9 +31,7 @@ pub(super) fn read_device(input: &Input, number: usize, slot: &DeviceSlot) -> Re
     for (down, &key) in keys.0.iter_mut().zip(record.keys.iter()) {
         *down = table[key as usize] & 0x80 != 0;
     }
-    let raw = record
-        .device
-        .and_then(crate::input::di_objects::profile_reading);
+    let raw = record.device.as_ref().and_then(Pad::profile_reading);
     // The controller's profile says whether its hat and buttons are a shifter's.
     let shifter = profile.as_ref().is_some_and(|p| p.shifter);
     let r = rc2k_core::input::profile::readings(profile.as_ref(), raw.as_ref(), &keys, shifter);

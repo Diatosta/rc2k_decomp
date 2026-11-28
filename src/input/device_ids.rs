@@ -16,7 +16,7 @@ pub(crate) fn listed(input: &Input) -> Vec<Listed> {
         .listed_controllers()
         .iter()
         .map(|entry| {
-            let info = crate::input::di_objects::device_info(&entry.instance);
+            let info = crate::input::pad::info_of(&entry.instance);
             Listed {
                 name: info.as_ref().map_or_else(String::new, |i| i.name.clone()),
                 serial: info.and_then(|i| i.serial),

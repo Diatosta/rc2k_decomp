@@ -1,9 +1,8 @@
 //! A joystick as the input thread reads it.
 //!
-//! DirectInput's state of a joystick (`DIJOYSTATE`: six axes, two sliders, four hats as dwords,
-//! then 32 buttons as bytes) is read into a device record's three axes and its buttons' bits;
-//! the record's selector bytes say which state dwords make the axes (`& 7` the dword, bit 0x10
-//! the sign or a half's offset).
+//! A pad's six axes (and two sliders, which read 0) are read into a device record's three axes;
+//! the record's selector bytes say which of the eight make them (`& 7` the axis, bit 0x10 the
+//! sign or a half's offset).
 
 use super::devices::DeviceKind;
 
@@ -16,19 +15,19 @@ pub struct Found {
     pub axes: u32,
     pub buttons: u32,
     pub attached: bool,
-    /// Whether it has force feedback (`DIDC_FORCEFEEDBACK`); not given when the configuration
+    /// Whether it has force feedback; not given when the configuration
     /// turned force feedback off.
     pub force_feedback: Option<bool>,
 }
 
-/// The entry from the capabilities' flags, axes and buttons; `no_force` turns force feedback
-/// off.
-pub fn found(flags: u32, axes: u32, buttons: u32, no_force: bool) -> Found {
+/// The entry of a plugged-in pad with `axes` axes and `buttons` buttons, with force feedback or
+/// not; `no_force` turns force feedback off.
+pub fn found(axes: u32, buttons: u32, force_feedback: bool, no_force: bool) -> Found {
     Found {
         axes,
         buttons,
-        attached: flags & 1 != 0,
-        force_feedback: (!no_force).then_some(flags & 0x100 != 0),
+        attached: true,
+        force_feedback: (!no_force).then_some(force_feedback),
     }
 }
 
@@ -57,7 +56,7 @@ fn positive(v: u32) -> u32 {
     if (v as i32) < 0 { v.wrapping_neg() } else { v }
 }
 
-/// A record's three axes for a record of `two_axes` (kinds up to 2) from the state's dwords (`state`) by its selector bytes
+/// A record's three axes for a record of `two_axes` (kinds up to 2) from the pad's axes (`state`: the eight as words) by its selector bytes
 /// (`selector`, by place), each asked for only when used. With two axes: x and y the selected
 /// dwords (negated with bit 0x10), a y below 0 being the third axis (made positive) and the second
 /// 0; otherwise: x the first dword, the others the selected (plus 0x100 with bit 0x10). The second
@@ -90,15 +89,6 @@ pub fn poll_axes(
         z = if n { v.wrapping_add(0x100) } else { v };
     }
     [x, positive(y), positive(z)]
-}
-
-/// The 32 buttons' bits: a button is down with its byte's bit 7.
-pub fn poll_buttons(buttons: &[u8; 32]) -> u32 {
-    buttons
-        .iter()
-        .enumerate()
-        .filter(|(_, b)| *b & 0x80 != 0)
-        .fold(0, |bits, (k, _)| bits | 1 << k)
 }
 
 /// What `input::request_device_setup` gives the first device record (the input thread then
@@ -155,11 +145,6 @@ mod tests {
             _ => unreachable!(),
         };
         assert_eq!(poll_axes(false, sel, state), [5, 0x180, 0x10]);
-        let mut b = [0u8; 32];
-        b[0] = 0x80;
-        b[31] = 0xFF;
-        b[2] = 0x7F;
-        assert_eq!(poll_buttons(&b), 0x8000_0001);
     }
 
     #[test]
@@ -178,7 +163,7 @@ mod tests {
     #[test]
     fn found_entries() {
         assert_eq!(
-            found(0x101, 3, 8, false),
+            found(3, 8, true, false),
             Found {
                 axes: 3,
                 buttons: 8,
@@ -186,8 +171,8 @@ mod tests {
                 force_feedback: Some(true),
             }
         );
-        assert_eq!(found(0x100, 0, 0, true).force_feedback, None);
-        assert!(!found(0x100, 0, 0, true).attached);
+        assert_eq!(found(0, 0, true, true).force_feedback, None);
+        assert_eq!(found(0, 0, false, false).force_feedback, Some(false));
         assert_eq!(name_prefix(0), b"(1) ");
         assert_eq!(name_prefix(11), b"(12) ");
     }

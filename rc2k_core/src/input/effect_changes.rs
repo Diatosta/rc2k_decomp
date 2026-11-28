@@ -1,8 +1,8 @@
 //! What a force-feedback effect's function does with a change.
 //!
 //! A change (set up, start, values, stop) comes with two signed values; each of a record's six
-//! effects answers with stores into its effect and at most one DirectInput call (start, set
-//! parameters with flags, stop). A value v is stored as `(v x 10000) >> 8` (arithmetic, signed
+//! effects answers with stores into its effect and at most one call (start, set
+//! parameters, stop). A value v is stored as `(v x 10000) >> 8` (arithmetic, signed
 //! dword).
 
 use super::effects::Change;
@@ -20,17 +20,19 @@ pub enum Field {
     Envelope,
     /// A dword of the type-specific parameters.
     Specific(u32),
-    /// The found flag (cleared).
-    NotFound,
+    /// The wanted flag (cleared): the effect is not made.
+    NotWanted,
 }
 
-/// The DirectInput call a change ends with.
+/// The call on the effect's pad object a change ends with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Call {
     /// Download and start.
     Start,
-    /// Set the parameters with these flags.
-    Set(u32),
+    /// Set the type-specific parameters, and start the effect (again) when `start`.
+    Set {
+        start: bool,
+    },
     Stop,
 }
 
@@ -78,7 +80,7 @@ pub fn plan(
             }
             s.push((Field::Specific(0), 0));
             if number == 5 && sensitivity() > 1 {
-                s.push((Field::NotFound, 0));
+                s.push((Field::NotWanted, 0));
             }
         }
         (Change::SetUp, 4) => {
@@ -90,7 +92,7 @@ pub fn plan(
             s.push((Field::Specific(1), value(arg_a)));
             s.push((Field::Specific(2), value(arg_a)));
             s.push((Field::Specific(0), value(arg_b)));
-            p.call = Some(Call::Set(0x100));
+            p.call = Some(Call::Set { start: false });
         }
         (Change::Set, 1) => {
             if !(0..ROWS).contains(&(arg_a as i32)) {
@@ -108,16 +110,16 @@ pub fn plan(
                 10_000_000i32.wrapping_div(second as i32) as u32,
             ));
             p.division = Some((second, 10_000_000i32.wrapping_rem(second as i32) as u32));
-            p.call = Some(Call::Set(0x100));
+            p.call = Some(Call::Set { start: false });
         }
         (Change::Set, 2 | 3 | 5) => {
             s.push((Field::Specific(0), value(arg_a)));
-            p.call = Some(Call::Set(0x2000_0100));
+            p.call = Some(Call::Set { start: true });
         }
         (Change::Set, 4) => {
             s.push((Field::Specific(1), value(arg_a)));
             s.push((Field::Specific(2), value(arg_a)));
-            p.call = Some(Call::Set(0x100));
+            p.call = Some(Call::Set { start: false });
         }
         (Change::Stop, _) => p.call = Some(Call::Stop),
         _ => {}
@@ -133,7 +135,7 @@ mod tests {
     fn changes() {
         let none = |_| unreachable!();
         let p = plan(0, Change::Set, 0x80, 0xFFFF_FF00, || unreachable!(), none).unwrap();
-        assert_eq!(p.call, Some(Call::Set(0x100)));
+        assert_eq!(p.call, Some(Call::Set { start: false }));
         assert_eq!(
             p.stores,
             [
@@ -144,7 +146,7 @@ mod tests {
         );
         let p = plan(5, Change::SetUp, 0, 0, || 2, none).unwrap();
         assert_eq!(p.stores.first(), Some(&(Field::Duration, 200_000)));
-        assert_eq!(p.stores.last(), Some(&(Field::NotFound, 0)));
+        assert_eq!(p.stores.last(), Some(&(Field::NotWanted, 0)));
         assert_eq!(
             plan(5, Change::SetUp, 0, 0, || 1, none)
                 .unwrap()

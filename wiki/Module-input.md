@@ -20,6 +20,8 @@ plain typed fields (`src/input/types.rs`):
   they share: the device's last reading, whether its effects run, and the change each effect is
   waiting to be told;
 - the list of controllers is one lock: the input thread lists the pads, the menus read it;
+- a pad is a `Pad` (`src/input/pad.rs`) held by its device's record, with its force-feedback
+  effects (`PadEffect`) in the record's six; both are over the platform's `Backend`;
 - the key tables (`KeyTable`, `src/input/key_table.rs`) are shared atomic bytes, one a scan code (the
   window's events write them);
 - the game's thread asks the input thread for something through one mailbox (`CommandMailbox`) that
@@ -37,6 +39,7 @@ plain typed fields (`src/input/types.rs`):
 | `copy_keys`, `repeat_keys` | `src/input/keys.rs` | The held-key table and key repeat. |
 | `MenuPad` | `src/input/menu_pad.rs` | A gamepad in the menus: buttons become the keys they stand for. |
 | `list_joysticks` | `src/input/list_joysticks.rs` | Finds the controllers present. |
+| `Pad`, `PadEffect` | `src/input/pad.rs` | A controller opened, its readings, ranges and force-feedback effects, over the platform's backend. |
 | `set_up_device`, `acquire_device` | files of the same names | Prepares a controller for use. |
 | `read_device`, `poll_device` | files of the same names | Reads a controller's axes and buttons. |
 | `update_car_effects`, `update_effects` | files of the same names | Force feedback from the car's state. |

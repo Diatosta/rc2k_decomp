@@ -37,7 +37,6 @@ pub fn device_command(
                 Acquire(n) => {
                     crate::input::acquire_device::acquire_device(
                         input,
-                        system,
                         &mut input.devices.slot(n)?.lock(),
                     )?;
                 }
@@ -58,7 +57,6 @@ pub fn device_command(
                     }
                     crate::input::set_up_device::set_up_device(
                         input,
-                        system,
                         n,
                         &mut input.devices.slot(n)?.lock(),
                         &race.shared.state.controls[n],

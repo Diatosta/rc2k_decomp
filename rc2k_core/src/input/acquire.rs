@@ -89,9 +89,10 @@ pub fn settings(mut s: Settings, axes: impl FnOnce() -> u32, c: &Config) -> Sett
     s
 }
 
-/// An axis's offset in the joystick's state from one of the axis pick's bytes.
-pub fn axis_offset(pick: u8) -> u32 {
-    (pick as u32 & 7) * 4
+/// The axis one of the axis pick's bytes names: the pad's eight (six axes, two sliders) by
+/// number.
+pub fn axis_picked(pick: u8) -> usize {
+    usize::from(pick & 7)
 }
 
 /// The dead zone's property value: the zone times 100 (wrapping).
@@ -195,7 +196,7 @@ mod tests {
 
     #[test]
     fn figures() {
-        assert_eq!(axis_offset(0x13), 12);
+        assert_eq!(axis_picked(0x13), 3);
         assert_eq!(saturation(10, 5), Some(85 * 10000 / 90));
         assert_eq!(saturation(100, 0), None);
         assert_eq!(saturation(50, 50), None);

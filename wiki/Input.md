@@ -180,9 +180,12 @@ comes back).
 - If SDL can open force feedback for a device, its effects are available; a pad with only
   rumble motors reports force feedback too, and its effects are played on the motors (below).
 
-The original talked to DirectInput. `src/input/di_objects.rs` keeps that shape (list devices,
-open one, read its state, create and update effects) as plain functions on top of the list
-above, so the game-side code above it did not have to change.
+The original talked to DirectInput. `src/input/pad.rs` is what the game's device layer uses
+instead, on top of the list above: `plugged_in` lists the pads, a `Pad` is one opened (its axes
+with the range, dead zone and saturation the game sets, acquire and give back, its reading, its
+force-feedback gain and self-centring) and a `PadEffect` is one of its effects (handed to the
+platform each time it changes, given back when dropped). A failure is a `PadError`; there are
+no handles or codes of DirectInput's left.
 
 ### The input thread
 
@@ -215,7 +218,7 @@ of an axis) and every control to a button or a hat direction, and shapes each ax
 range, sensitivity curve, invert; see [Controllers](Controllers)). The record's old binding
 words stay in the record, as saved games carry them, but nothing reads them.
 
-In a race the input thread reads the controller as SDL gives it (`input::di_objects::
+In a race the input thread reads the controller as SDL gives it (`Pad::
 profile_reading`: axes -32768 .. 32767, buttons, hats; a gamepad's triggers as pedals) and
 `input::read_device` turns it into four **readings** with `profile::readings`. The profile used
 is the one of the player whose controls the car took (`Input::race_players`), copied when the
@@ -317,7 +320,7 @@ project's automated races are driven this way; see [Testing](Testing).
 | Keyboard layouts and typing | `src/input/layouts.rs`, `key_to_char.rs` |
 | Typed text and the on-screen keyboard | `src/input/typed_text.rs`, `osk_draw.rs`, `rc2k_core/src/input/osk.rs` |
 | A pad in the menus | `src/input/menu_pad.rs` |
-| How SDL's devices are presented | `rc2k_platform/src/input.rs`, `rc2k_platform/src/pad_backend.rs`, `src/input/di_objects.rs` |
+| How SDL's devices are presented | `rc2k_platform/src/input.rs`, `rc2k_platform/src/pad_backend.rs`, `src/input/pad.rs` |
 | The input thread | `src/input/input_thread.rs`, `input_tick.rs` |
 | Bindings to readings | `src/input/read_device.rs`, `set_up_device.rs` |
 | The controller pages | `src/menu/controller_items.rs`, `axes_items.rs`, `learn_bindings.rs`, `redefine_keys.rs`, `src/screens/axes_page.rs` |
