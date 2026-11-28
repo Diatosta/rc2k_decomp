@@ -3,33 +3,14 @@
 use super::*;
 use rc2k_core::d3d::pixel::{BlendFactor as StateFactor, Comparison, Culling};
 
-/// The sampler a batch's texture is read with: the batch's own, with the filter cuts applied, and
-/// the smaller levels only when it has a texture.
-pub(super) fn sampler_number(batch: &Batch, cuts: Cuts) -> usize {
-    let mut index = batch.sampler_index();
-    if cuts.nearest {
-        index &= !SAMPLER_LINEAR;
-    } else if cuts.linear {
-        index |= SAMPLER_LINEAR;
-    }
+/// The sampler a batch's texture is read with: the batch's own, the smaller levels only when it
+/// has a texture.
+pub(super) fn sampler_number(batch: &Batch) -> usize {
+    let index = batch.sampler_index();
     if batch.texture.is_none() {
-        index &= !SAMPLER_MIPS;
-    }
-    index
-}
-
-/// The pipeline `key` asks for, with the state cuts applied: no blending, and no depth test
-/// or writes.
-pub(super) fn cut_key(key: PipelineKey, cuts: Cuts) -> PipelineKey {
-    PipelineKey {
-        blend: if cuts.blend { None } else { key.blend },
-        depth_function: if cuts.depth {
-            Comparison::Always
-        } else {
-            key.depth_function
-        },
-        depth_write: key.depth_write && !cuts.depth,
-        ..key
+        index & !SAMPLER_MIPS
+    } else {
+        index
     }
 }
 

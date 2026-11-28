@@ -7,8 +7,8 @@
 
 use std::cell::Cell;
 
-use crate::render::STATES;
 use crate::scene::scratch_store::PartScratch;
+use rc2k_core::d3d::render_state::STATES;
 
 /// The cache: each state's last value, the texture set last.
 #[derive(Clone)]

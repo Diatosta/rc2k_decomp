@@ -4,8 +4,7 @@
 //! clipped (`d3d::draw_fan_unclipped`); this draws them into the screen's memory with
 //! the render states the game set, and a depth buffer of floats.
 //!
-//! What it does, by the states (DirectX 5's numbers; those the game sets are listed
-//! in section 14, part N of the project's notes):
+//! What it does, by the states (`DrawState`, decoded from DirectX 5's numbers):
 //! - culling: the game never sets 0x16, so Direct3D's default holds, triangles wound
 //!   counter-clockwise on the screen are not drawn;
 //! - the depth test (0x07 on, 0x17 the comparison) and its writing (0x0E);
@@ -38,6 +37,7 @@ use self::simd::*;
 use self::texels::*;
 pub(crate) use self::texels::{table_for, to_argb};
 use rc2k_core::d3d::pixel::{BlendFactor, Comparison, Culling, Mixing};
+use rc2k_core::d3d::render_state::DrawState;
 use rc2k_core::gfx::texture_levels::lower_levels;
 use std::cell::Cell;
 
@@ -165,10 +165,10 @@ impl Tile<'_> {
     pub fn draw_fan(
         &mut self,
         vertices: &[Vertex],
-        states: &States,
+        state: &DrawState,
         texture: Option<&Texture>,
     ) -> u64 {
-        draw_fan_in(vertices, &self.cells(), states, texture)
+        draw_fan_in(vertices, &self.cells(), state, texture)
     }
 
     /// The depths of `[left, top, right, bottom)` within the tile set to 1 (far).
@@ -316,15 +316,6 @@ fn mip_level([[dudx, dudy], [dvdx, dvdy]]: [[f32; 2]; 2], lowest: usize) -> usiz
     level
 }
 
-/// The render states, by their numbers, as the game last set them.
-pub struct States<'a>(pub &'a [u32]);
-
-impl States<'_> {
-    fn get(&self, state: usize) -> u32 {
-        self.0.get(state).copied().unwrap_or(0)
-    }
-}
-
 /// A colour as four floats from 0 to 1: blue, green, red, alpha.
 type Colour = [f32; 4];
 
@@ -448,7 +439,7 @@ pub struct Clip {
 fn draw_fan_in(
     vertices: &[Vertex],
     tile: &Cells,
-    states: &States,
+    state: &DrawState,
     texture: Option<&Texture>,
 ) -> u64 {
     if vertices.len() < 3 {
@@ -471,7 +462,7 @@ fn draw_fan_in(
         written += draw_triangle(
             [&points[0], &points[n], &points[n + 1]],
             tile,
-            states,
+            state,
             texture,
         );
     }
@@ -481,7 +472,7 @@ fn draw_fan_in(
 fn draw_triangle(
     [a, b, c]: [&Point; 3],
     tile: &Cells,
-    states: &States,
+    state: &DrawState,
     texture: Option<&Texture>,
 ) -> u64 {
     let (clip, width, height) = (&tile.clip, tile.width, tile.height);
@@ -490,7 +481,7 @@ fn draw_triangle(
     if area == 0.0 || !area.is_finite() {
         return 0;
     }
-    let cull = Culling::of(states.get(0x16));
+    let cull = state.cull;
     if (cull == Culling::CounterClockwise && area < 0.0)
         || (cull == Culling::Clockwise && area > 0.0)
     {
@@ -511,16 +502,14 @@ fn draw_triangle(
     if left >= right || top >= bottom {
         return 0;
     }
-    // linear when either filter asks for it (0x11 magnifying 2, 0x12 minifying 2, 5
-    // or 6): which applies would be the pixel's footprint; the game sets both alike
-    let linear = states.get(0x11) == 2 || matches!(states.get(0x12), 2 | 5 | 6);
+    let linear = state.linear;
     // The smaller levels, when the game asks for them (minifying filter 6) and the caller has them.
     let lower_texture;
     let mut texture = texture;
     if let Some(t) = texture
         && !t.lower.is_empty()
         && linear
-        && states.get(0x12) == 6
+        && state.mipmapped
     {
         // The texel changes along the triangle's two edges from `a`, turned into changes along
         // the screen's axes by the edges' own screen steps.
@@ -571,20 +560,20 @@ fn draw_triangle(
         biases: edges.map(|(p, q)| top_left(p, q)),
         left,
         right,
-        depth_test: states.get(0x07) != 0,
-        depth_function: Comparison::of(states.get(0x17)),
-        depth_write: states.get(0x0E) != 0,
-        alpha_test: states.get(0x0F) != 0,
-        alpha_function: Comparison::of(states.get(0x19)),
-        alpha_reference: (states.get(0x18) & 0xFF) as f32 / 255.0,
-        blending: states.get(0x1B) != 0,
-        source_blend: BlendFactor::of(states.get(0x13)),
-        target_blend: BlendFactor::of(states.get(0x14)),
-        fog: states.get(0x1C) != 0,
-        fog_colour: unpack(states.get(0x22)),
-        mixing: Mixing::of(states.get(0x15)),
+        depth_test: state.depth_test,
+        depth_function: state.depth_function,
+        depth_write: state.depth_write,
+        alpha_test: state.alpha_test,
+        alpha_function: state.alpha_function,
+        alpha_reference: f32::from(state.alpha_reference) / 255.0,
+        blending: state.blend,
+        source_blend: state.source_blend,
+        target_blend: state.target_blend,
+        fog: state.fog,
+        fog_colour: unpack(state.fog_colour),
+        mixing: state.mixing,
         linear,
-        texture: texture.map(|t| Texels::of(t, states.get(0x03) == 3)),
+        texture: texture.map(|t| Texels::of(t, state.clamped)),
         tile,
     };
     let mut written = 0;

@@ -485,7 +485,7 @@ impl Gpu {
         gl.bind_buffer(ARRAY_BUFFER, self.layers);
         gl.attribute(7, 4, UNSIGNED_SHORT, false, 8, 0);
         self.samplers = gl.gen_samplers();
-        self.set_filters(false, false);
+        self.set_filters();
         self.framebuffer = gl.gen_framebuffer();
         self.colour = gl.gen_texture();
         for canvas in &mut self.canvases {

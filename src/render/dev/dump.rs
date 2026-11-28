@@ -65,7 +65,7 @@ pub fn dump_if_asked(list: &CommandList, into: &Target) {
         match n {
             Command::Fan {
                 vertices,
-                states,
+                state,
                 texture,
                 ..
             } => {
@@ -76,8 +76,8 @@ pub fn dump_if_asked(list: &CommandList, into: &Target) {
                         put(&mut out, d);
                     }
                 }
-                for &st in states.iter() {
-                    put(&mut out, st);
+                for &word in state.words() {
+                    put(&mut out, word);
                 }
                 let number = texture
                     .as_ref()
@@ -134,7 +134,7 @@ pub fn hash_if_asked(list: &CommandList, in_race: bool) {
         match n {
             Command::Fan {
                 vertices,
-                states,
+                state,
                 texture,
                 ..
             } => {
@@ -142,7 +142,7 @@ pub fn hash_if_asked(list: &CommandList, in_race: bool) {
                 for v in list.fan_vertices(*vertices) {
                     v.hash(&mut h);
                 }
-                states.hash(&mut h);
+                state.words().hash(&mut h);
                 texture.as_ref().map(&mut texture_hash).hash(&mut h);
             }
             Command::Clear(rect) => {

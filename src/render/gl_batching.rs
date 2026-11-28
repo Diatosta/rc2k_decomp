@@ -221,8 +221,10 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::super::batches::NO_TEXTURE;
-    use super::super::{Command, STATES, TestCommand, list};
+    use super::super::{Command, TestCommand, list};
     use super::*;
+    use rc2k_core::d3d::render_state::{RenderState, STATES};
+    use rc2k_core::scene::render_states::*;
 
     /// A small linear congruential generator: the same streams on every run.
     struct Numbers(u64);
@@ -266,24 +268,26 @@ mod tests {
     /// states: plain, a second pass's (no depth writes, blended by alpha), alpha tested, fogged.
     fn fan(numbers: &mut Numbers, texture: Option<TextureNote>, at: (u32, u32)) -> TestCommand {
         let mut states = [0; STATES];
-        states[0x07] = 1;
-        states[0x17] = 4;
+        let mut set = |state: u32, value: u32| states[state as usize] = value;
+        set(Z_ENABLE, 1);
+        set(Z_FUNC, 4);
         match numbers.below(4) {
-            0 => states[0x0E] = 1,
+            0 => set(Z_WRITE_ENABLE, 1),
             1 => {
-                states[0x1B] = 1;
-                (states[0x13], states[0x14]) = (5, 6);
+                set(ALPHA_BLEND_ENABLE, 1);
+                set(SRC_BLEND, 5);
+                set(DEST_BLEND, 6);
             }
             2 => {
-                states[0x0E] = 1;
-                states[0x0F] = 1;
-                states[0x19] = 7;
-                states[0x18] = 0x80;
+                set(Z_WRITE_ENABLE, 1);
+                set(ALPHA_TEST_ENABLE, 1);
+                set(ALPHA_FUNC, 7);
+                set(ALPHA_REFERENCE, 0x80);
             }
             _ => {
-                states[0x0E] = 1;
-                states[0x1C] = 1;
-                states[0x22] = 0xFF80_4020;
+                set(Z_WRITE_ENABLE, 1);
+                set(FOG_ENABLE, 1);
+                set(FOG_COLOUR, 0xFF80_4020);
             }
         }
         let alpha = if numbers.below(4) == 0 { 0x80 } else { 0xFF };
@@ -306,7 +310,7 @@ mod tests {
             .collect();
         TestCommand::Fan {
             vertices,
-            states: std::sync::Arc::new(states),
+            state: std::sync::Arc::new(RenderState::new(states)),
             texture,
             bounds: (0.0, 0.0, 0.0, 0.0),
         }
@@ -358,14 +362,14 @@ mod tests {
                     let texture =
                         (numbers.below(4) != 0).then(|| notes[numbers.below(12) as usize]);
                     let TestCommand::Fan {
-                        states, texture: t, ..
+                        state, texture: t, ..
                     } = fan(&mut numbers, texture, at)
                     else {
                         unreachable!()
                     };
                     commands.push(TestCommand::Fan {
                         vertices,
-                        states,
+                        state,
                         texture: t,
                         bounds: (0.0, 0.0, 0.0, 0.0),
                     });
@@ -618,7 +622,8 @@ mod dump_breaks {
     //! it is not in the repository).
 
     use super::super::batches::{Batch, Batches};
-    use super::super::{CommandList, STATES, TextureNote};
+    use super::super::{CommandList, TextureNote};
+    use rc2k_core::d3d::render_state::{RenderState, STATES};
 
     struct Reader<'a>(&'a [u8]);
     impl Reader<'_> {
@@ -668,16 +673,16 @@ mod dump_breaks {
             .map(|n| super::opaque_picture(&super::super::texture_as_bgra(n)))
             .collect();
         let mut list = CommandList::new();
-        let mut shared: Option<std::sync::Arc<[u32; STATES]>> = None;
+        let mut shared: Option<std::sync::Arc<RenderState>> = None;
         for _ in 0..r.dword() {
             if r.dword() == 1 {
                 let corners = r.dword() as usize;
                 let vertices: Vec<[u32; 8]> = (0..corners)
                     .map(|_| [0; 8].map(|_: u8| r.dword()))
                     .collect();
-                let states = [0; STATES].map(|_: u8| r.dword());
-                if shared.as_deref() != Some(&states) {
-                    shared = Some(std::sync::Arc::new(states));
+                let words = [0; STATES].map(|_: u8| r.dword());
+                if shared.as_deref().map(RenderState::words) != Some(&words) {
+                    shared = Some(std::sync::Arc::new(RenderState::new(words)));
                 }
                 let number = r.dword();
                 let texture = (number != crate::render::dev::dump::NO_TEXTURE_NUMBER)

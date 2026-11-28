@@ -2,8 +2,9 @@
 //! state means is decided here, the same for every GPU backend; nothing here touches one.
 
 use rc2k_core::d3d::pixel::{BlendFactor, Comparison, Culling, Mixing};
+use rc2k_core::d3d::render_state::DrawState;
 
-use super::{Command, CommandList, STATES, TextureNote};
+use super::{Command, CommandList, TextureNote};
 
 /// A vertex as the game makes it: x, y, z, 1/w, colour, specular, u, v.
 pub type Vertex = crate::render::rasteriser::Vertex;

@@ -35,8 +35,7 @@ use std::collections::HashSet;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
-/// Direct3D's render states a command carries.
-pub const STATES: usize = 0x40;
+use rc2k_core::d3d::render_state::RenderState;
 
 /// A map keyed by texture ids: the ids are two small integers, which the std hasher's SipHash
 /// costs far more to hash than the lookup is worth (one per run of fans in a flush).
@@ -113,7 +112,7 @@ pub enum Command {
         /// In the list's `vertices`: a fan has no vertices of its own (an allocation each).
         vertices: VertexSpan,
         /// Shared between fans with the same states, which most of a frame's are.
-        states: std::sync::Arc<[u32; STATES]>,
+        state: std::sync::Arc<RenderState>,
         texture: Option<TextureNote>,
         /// The vertices' bounds on the screen: (left, top, right, bottom).
         bounds: (f32, f32, f32, f32),
@@ -195,7 +194,7 @@ impl CommandList {
     pub fn push_fan(
         &mut self,
         vertices: &[crate::render::rasteriser::Vertex],
-        states: std::sync::Arc<[u32; STATES]>,
+        state: std::sync::Arc<RenderState>,
         texture: Option<TextureNote>,
         bounds: (f32, f32, f32, f32),
     ) {
@@ -209,7 +208,7 @@ impl CommandList {
         }
         self.commands.push(Command::Fan {
             vertices: span,
-            states,
+            state,
             texture,
             bounds,
         });
@@ -278,7 +277,7 @@ pub fn give_back(mut list: CommandList) {
 pub enum TestCommand {
     Fan {
         vertices: Vec<crate::render::rasteriser::Vertex>,
-        states: std::sync::Arc<[u32; STATES]>,
+        state: std::sync::Arc<RenderState>,
         texture: Option<TextureNote>,
         bounds: (f32, f32, f32, f32),
     },
@@ -293,10 +292,10 @@ pub fn list(commands: impl IntoIterator<Item = TestCommand>) -> CommandList {
         match command {
             TestCommand::Fan {
                 vertices,
-                states,
+                state,
                 texture,
                 bounds,
-            } => list.push_fan(&vertices, states, texture, bounds),
+            } => list.push_fan(&vertices, state, texture, bounds),
             TestCommand::Clear(rect) => list.push_clear(rect),
         }
     }
@@ -717,7 +716,11 @@ impl Target {
 
 #[cfg(test)]
 mod tests {
-    use super::{Command, CommandList, TestCommand, TextureChanges, TextureId, TextureMap, list};
+    use super::{
+        Command, CommandList, RenderState, TestCommand, TextureChanges, TextureId, TextureMap, list,
+    };
+    use rc2k_core::d3d::render_state::{STATES, StateWords};
+    use rc2k_core::scene::render_states::{ALPHA_BLEND_ENABLE, Z_WRITE_ENABLE};
 
     /// A scene of `count` commands as the game notes them: fans of 3 to 12 corners (most past
     /// six), runs of shared states, textures and clears between, from a fixed seed.
@@ -727,17 +730,17 @@ mod tests {
             state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             state
         };
-        let mut states = std::sync::Arc::new([0u32; super::STATES]);
+        let mut state = std::sync::Arc::new(RenderState::new([0; STATES]));
         (0..count)
             .map(|n| {
                 if next() % 29 == 0 {
                     return TestCommand::Clear([n, n + 1, n + 40, n + 30]);
                 }
                 if next() % 7 == 0 {
-                    let mut changed = *states;
-                    changed[0x1B] = next() % 2;
-                    changed[0x0E] = next() % 2;
-                    states = std::sync::Arc::new(changed);
+                    let mut changed: StateWords = *state.words();
+                    changed[ALPHA_BLEND_ENABLE as usize] = next() % 2;
+                    changed[Z_WRITE_ENABLE as usize] = next() % 2;
+                    state = std::sync::Arc::new(RenderState::new(changed));
                 }
                 let corners = 3 + (next() % 10) as usize;
                 let vertices = (0..corners)
@@ -767,7 +770,7 @@ mod tests {
                 });
                 TestCommand::Fan {
                     vertices,
-                    states: std::sync::Arc::clone(&states),
+                    state: std::sync::Arc::clone(&state),
                     texture,
                     bounds: (0.0, 0.0, 640.0, 480.0),
                 }
@@ -784,19 +787,19 @@ mod tests {
                 (
                     Command::Fan {
                         vertices,
-                        states,
+                        state,
                         texture,
                         bounds,
                     },
                     TestCommand::Fan {
                         vertices: want_vertices,
-                        states: want_states,
+                        state: want_state,
                         texture: want_texture,
                         bounds: want_bounds,
                     },
                 ) => {
                     assert_eq!(noted.fan_vertices(*vertices), &want_vertices[..], "{n}");
-                    assert!(std::sync::Arc::ptr_eq(states, want_states), "{n}");
+                    assert!(std::sync::Arc::ptr_eq(state, want_state), "{n}");
                     assert_eq!(
                         texture.map(|t| t.pixels),
                         want_texture.map(|t| t.pixels),

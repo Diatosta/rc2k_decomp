@@ -11,10 +11,9 @@
 use std::cell::Cell;
 use std::sync::Arc;
 
-use crate::render::{Command, STATES};
+use crate::render::Command;
 use crate::scene::scratch_store::PartScratch;
-
-type States = [u32; STATES];
+use rc2k_core::d3d::render_state::{RenderState, STATES, StateWords};
 
 /// Where a run first set each state, counted in the commands it noted (`usize::MAX`:
 /// never).
@@ -114,34 +113,35 @@ pub fn drew_before_texture(noted: &[Command], run: &RunStates) -> bool {
 
 /// The run's fans before its own setting of a state given `carried`'s value of it (the
 /// states as the earlier runs left them). Fans that shared states share the patched ones.
-pub fn patch(noted: &mut [Command], run: &RunStates, carried: &[u32; STATES]) {
+pub fn patch(noted: &mut [Command], run: &RunStates, carried: &StateWords) {
     // (the states patched, how many states were still unset, the patched ones)
-    let mut made: Vec<(*const States, usize, Arc<States>)> = Vec::new();
+    let mut made: Vec<(*const RenderState, usize, Arc<RenderState>)> = Vec::new();
     for (at, c) in noted.iter_mut().enumerate() {
-        let Command::Fan { states, .. } = c else {
+        let Command::Fan { state, .. } = c else {
             continue;
         };
-        let stale = |i: usize| at < run.first_set[i] && states[i] != carried[i];
+        let words = state.words();
+        let stale = |i: usize| at < run.first_set[i] && words[i] != carried[i];
         if !(0..STATES).any(stale) {
             continue;
         }
         // The same shared states in the same span of unset states patch the same way.
         let unset = run.first_set.iter().filter(|&&f| at < f).count();
-        let key = Arc::as_ptr(states);
+        let key = Arc::as_ptr(state);
         if let Some((_, _, done)) = made.iter().find(|(k, u, _)| *k == key && *u == unset) {
-            *states = Arc::clone(done);
+            *state = Arc::clone(done);
             continue;
         }
-        let fixed: [u32; STATES] = std::array::from_fn(|i| {
+        let fixed: StateWords = std::array::from_fn(|i| {
             if at < run.first_set[i] {
                 carried[i]
             } else {
-                states[i]
+                words[i]
             }
         });
-        let fixed = Arc::new(fixed);
+        let fixed = Arc::new(RenderState::new(fixed));
         made.push((key, unset, Arc::clone(&fixed)));
-        *states = fixed;
+        *state = fixed;
     }
 }
 
@@ -183,7 +183,7 @@ pub fn carry_set(first: &crate::d3d::render_cache::OwnCache, run: &RunStates) {
 }
 
 /// The first part's (`first`) states now: what the runs merged so far left.
-pub fn carried(first: &crate::d3d::render_cache::OwnCache) -> [u32; STATES] {
+pub fn carried(first: &crate::d3d::render_cache::OwnCache) -> StateWords {
     crate::d3d::render_cache::stored_kept(first)
 }
 
@@ -191,10 +191,10 @@ pub fn carried(first: &crate::d3d::render_cache::OwnCache) -> [u32; STATES] {
 mod tests {
     use super::*;
 
-    fn fan(states: &Arc<[u32; STATES]>) -> Command {
+    fn fan(state: &Arc<RenderState>) -> Command {
         Command::Fan {
             vertices: Default::default(),
-            states: Arc::clone(states),
+            state: Arc::clone(state),
             texture: None,
             bounds: (0.0, 0.0, 0.0, 0.0),
         }
@@ -204,7 +204,7 @@ mod tests {
     /// the run's.
     #[test]
     fn fans_before_a_set_take_the_carried_value() {
-        let start: Arc<[u32; STATES]> = Arc::new([1; STATES]);
+        let start = Arc::new(RenderState::new([1; STATES]));
         let mut noted = vec![fan(&start), fan(&start), fan(&start)];
         let mut first_set = [usize::MAX; STATES];
         first_set[14] = 2; // set before the third fan
@@ -223,20 +223,20 @@ mod tests {
         carried[14] = 0;
         carried[3] = 3;
         patch(&mut noted, &run, &carried);
-        let states = |c: &Command| match c {
-            Command::Fan { states, .. } => Arc::clone(states),
+        let state = |c: &Command| match c {
+            Command::Fan { state, .. } => Arc::clone(state),
             Command::Clear(_) => unreachable!(),
         };
-        let (a, b, c) = (states(&noted[0]), states(&noted[1]), states(&noted[2]));
-        assert_eq!((a[14], a[3]), (0, 3));
+        let (a, b, c) = (state(&noted[0]), state(&noted[1]), state(&noted[2]));
+        assert_eq!((a.words()[14], a.words()[3]), (0, 3));
         assert!(Arc::ptr_eq(&a, &b), "shared states stay shared");
-        assert_eq!((c[14], c[3]), (1, 3));
+        assert_eq!((c.words()[14], c.words()[3]), (1, 3));
     }
 
     /// A run's fans before it set the texture are found; none when it set it first.
     #[test]
     fn fans_before_the_texture_are_found() {
-        let start: Arc<[u32; STATES]> = Arc::new([1; STATES]);
+        let start = Arc::new(RenderState::new([1; STATES]));
         let noted = vec![fan(&start), fan(&start)];
         let run = |texture_set| RunStates {
             first_set: [usize::MAX; STATES],

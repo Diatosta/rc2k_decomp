@@ -168,20 +168,6 @@ const REPLACING: Option<(BlendFactor, BlendFactor)> = Some((BlendFactor::One, Bl
 pub(super) const ALPHA_BLEND: Option<(BlendFactor, BlendFactor)> =
     Some((BlendFactor::SourceAlpha, BlendFactor::OneMinusSourceAlpha));
 
-// As the rasteriser reads them.
-pub(super) fn linear_of(states: &[u32; STATES]) -> bool {
-    states[0x11] == 2 || matches!(states[0x12], 2 | 5 | 6)
-}
-
-/// The minifying filter is the mipmapping one (the software rasteriser's `mip_chains` asks alike).
-pub(super) fn mips_of(states: &[u32; STATES]) -> bool {
-    states[0x12] == 6
-}
-
-pub(super) fn clamp_of(states: &[u32; STATES]) -> bool {
-    states[0x03] == 3
-}
-
 /// Whether the pixel shader's alpha test (`passes`) keeps a pixel of alpha `value`.
 pub(super) fn alpha_passes(values: &PixelValues, value: f32) -> bool {
     let reference = values.alpha_reference;
@@ -220,12 +206,12 @@ pub(super) fn alpha_test_keeps_all(values: &PixelValues, alpha_full: bool) -> bo
 ///
 /// A fan that takes a second pass later (`join_second`) keeps what it has here: that pass is
 /// blended in the shader and discards nothing.
-pub fn fan_fast_path(states: &[u32; STATES], vertices: &[Vertex], texture_clear: bool) -> FastPath {
+pub fn fan_fast_path(state: &DrawState, vertices: &[Vertex], texture_clear: bool) -> FastPath {
     let alpha_full = texture_clear && vertices.iter().all(|v| v[4] >> 24 == 0xFF);
-    let values = values_of(states, None);
+    let values = values_of(state, None);
     FastPath {
         discard_free: alpha_test_keeps_all(&values, alpha_full),
-        blend_off: match pipeline_of(states).blend {
+        blend_off: match pipeline_of(state).blend {
             blend if blend == REPLACING => true,
             blend if blend == ALPHA_BLEND => alpha_full,
             _ => false,
@@ -233,23 +219,18 @@ pub fn fan_fast_path(states: &[u32; STATES], vertices: &[Vertex], texture_clear:
     }
 }
 
-pub(super) fn pipeline_of(states: &[u32; STATES]) -> PipelineKey {
+pub(super) fn pipeline_of(state: &DrawState) -> PipelineKey {
     PipelineKey {
-        cull: Culling::of(states[0x16]),
-        depth_function: if states[0x07] != 0 {
-            Comparison::of(states[0x17])
-        } else {
-            Comparison::Always
-        },
-        depth_write: states[0x0E] != 0,
-        blend: (states[0x1B] != 0)
-            .then(|| (BlendFactor::of(states[0x13]), BlendFactor::of(states[0x14]))),
+        cull: state.cull,
+        depth_function: state.applied_depth_function(),
+        depth_write: state.depth_write,
+        blend: state.blend_factors(),
         colour: true,
     }
 }
 
-pub(super) fn values_of(states: &[u32; STATES], texture: Option<&TextureNote>) -> PixelValues {
-    let fog = states[0x22];
+pub(super) fn values_of(state: &DrawState, texture: Option<&TextureNote>) -> PixelValues {
+    let fog = state.fog_colour;
     let unit = |shift: u32| (fog >> shift & 0xFF) as f32 / 255.0;
     let mut flags = 0;
     if let Some(t) = texture {
@@ -258,18 +239,18 @@ pub(super) fn values_of(states: &[u32; STATES], texture: Option<&TextureNote>) -
             flags |= TEXTURE_HAS_ALPHA;
         }
     }
-    if states[0x1C] != 0 {
+    if state.fog {
         flags |= FOG;
     }
     PixelValues {
         fog_colour: [unit(16), unit(8), unit(0), unit(24)],
-        alpha_reference: (states[0x18] & 0xFF) as f32 / 255.0,
-        alpha_function: if states[0x0F] != 0 {
-            states[0x19] as i32
+        alpha_reference: f32::from(state.alpha_reference) / 255.0,
+        alpha_function: if state.alpha_test {
+            i32::from(state.alpha_function.code())
         } else {
             0
         },
-        mixing: states[0x15] as i32,
+        mixing: i32::from(state.mixing.code()),
         flags,
     }
 }
@@ -323,7 +304,7 @@ impl Batches {
             match command {
                 Command::Fan {
                     vertices,
-                    states,
+                    state,
                     texture,
                     ..
                 } => {
@@ -332,13 +313,13 @@ impl Batches {
                         continue;
                     }
                     let Some(opaque) = opaque else {
-                        out.push_fan(vertices, states, texture.as_ref(), None);
+                        out.push_fan(vertices, state.draw(), texture.as_ref(), None);
                         continue;
                     };
-                    if out.join_second(vertices, states, texture.as_ref()) {
+                    if out.join_second(vertices, state.draw(), texture.as_ref()) {
                         continue;
                     }
-                    out.push_fan(vertices, states, texture.as_ref(), Some(opaque));
+                    out.push_fan(vertices, state.draw(), texture.as_ref(), Some(opaque));
                     out.seconds.resize(out.vertices.len(), [0; 4]);
                     out.note_first(vertices, texture.as_ref(), opaque);
                 }
@@ -547,13 +528,13 @@ impl Batches {
     fn join_second(
         &mut self,
         vertices: &[Vertex],
-        states: &[u32; STATES],
+        state: &DrawState,
         texture: Option<&TextureNote>,
     ) -> bool {
         let Some(first) = self.last_fan.take() else {
             return false;
         };
-        let pipeline = pipeline_of(states);
+        let pipeline = pipeline_of(state);
         let same_places = first.places.len() == vertices.len()
             && first
                 .places
@@ -569,11 +550,11 @@ impl Batches {
             return false;
         }
         let second = Second {
-            values: values_of(states, texture),
+            values: values_of(state, texture),
             texture: texture.map(|t| self.texture_number(t)),
-            linear: linear_of(states),
-            clamp: clamp_of(states),
-            mips: mips_of(states),
+            linear: state.linear,
+            clamp: state.clamped,
+            mips: state.mipmapped,
         };
         // The first fan's triangles leave the last batch, which they end, for a batch of
         // their own with the second pass.
@@ -638,7 +619,7 @@ impl Batches {
     fn push_fan(
         &mut self,
         vertices: &[Vertex],
-        states: &[u32; STATES],
+        state: &DrawState,
         texture: Option<&TextureNote>,
         opaque: Option<&dyn Fn(&TextureNote) -> bool>,
     ) {
@@ -657,12 +638,12 @@ impl Batches {
             self.vertex_textures
                 .resize(self.vertices.len(), [layer, NO_TEXTURE]);
         }
-        let mut pipeline = pipeline_of(states);
+        let mut pipeline = pipeline_of(state);
         let mut discard_free = false;
         if self.fast_path {
             // A texture whose opacity is not known counts as one with alpha.
             let clear = texture.is_none_or(|t| opaque.is_some_and(|opaque| opaque(t)));
-            let fast = fan_fast_path(states, vertices, clear);
+            let fast = fan_fast_path(state, vertices, clear);
             discard_free = fast.discard_free;
             if fast.blend_off {
                 pipeline.blend = None;
@@ -672,11 +653,11 @@ impl Batches {
             first_vertex,
             vertices: (vertices.len() as u32 - 2) * 3,
             pipeline,
-            values: values_of(states, texture),
+            values: values_of(state, texture),
             texture: number,
-            linear: linear_of(states),
-            clamp: clamp_of(states),
-            mips: mips_of(states),
+            linear: state.linear,
+            clamp: state.clamped,
+            mips: state.mipmapped,
             scissor: None,
             second: None,
             discard_free,

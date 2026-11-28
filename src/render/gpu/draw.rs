@@ -92,7 +92,7 @@ impl Gpu {
         let runs = crate::render::canvas_rows::written_runs(&rows);
         self.check_note_canvas(canvas, &rows, stride, background_bytes.as_deref())?;
         crate::render::dev::seethru::note_list(commands, self.width, self.height);
-        let batches = Batches::of(commands, self.width, self.height, None);
+        let mut batches = Batches::of(commands, self.width, self.height, None);
         let vertex_bytes = batches.vertices.len() as u32 * VERTEX_BYTES;
         // The 3D of a race at a share of the screen's size: drawn into the small targets and
         // enlarged over the screen (the debug cuts and the check draw it whole).
@@ -125,6 +125,7 @@ impl Gpu {
                 self.device.release_texture(old.texture);
             }
         }
+        cuts.apply(&mut batches);
         Ok(Flush {
             cuts,
             two_d,
@@ -218,7 +219,7 @@ impl Gpu {
         } = scratch;
         pipelines.clear();
         for batch in &flush.batches.batches {
-            pipelines.push(self.pipeline(cut_key(batch.pipeline, flush.cuts))?);
+            pipelines.push(self.pipeline(batch.pipeline)?);
         }
         let vertex_data: &[u8] = sdl_gpu::words_as_bytes(&flush.batches.vertices);
         self.fill_transfer(self.transfer, 0, vertex_data)?;
@@ -360,9 +361,6 @@ impl Gpu {
         let mut last_sampling = None;
         let mut scissored = false;
         for (batch, &pipeline) in batches.batches.iter().zip(pipelines) {
-            if cuts.drops(batch.pipeline.blend.is_some()) {
-                continue;
-            }
             if last_pipeline != Some(pipeline) {
                 pass.bind_pipeline(pipeline);
                 last_pipeline = Some(pipeline);
@@ -378,7 +376,7 @@ impl Gpu {
                 let texture = batch.texture.map_or(self.white, |n| {
                     self.textures[&batches.textures[n as usize].pixels].texture
                 });
-                pass.bind_fragment_sampler(texture, self.samplers[sampler_number(batch, cuts)]);
+                pass.bind_fragment_sampler(texture, self.samplers[sampler_number(batch)]);
                 last_sampling = Some(sampling);
             }
             if let Some([left, top, right, bottom]) = batch.scissor {

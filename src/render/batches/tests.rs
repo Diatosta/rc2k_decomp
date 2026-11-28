@@ -1,11 +1,12 @@
 use super::*;
 
 use crate::render::{TestCommand, list};
+use rc2k_core::d3d::render_state::{RenderState, STATES};
 
 fn fan(corners: usize, states: [u32; STATES]) -> TestCommand {
     TestCommand::Fan {
         vertices: vec![[0; 8]; corners],
-        states: std::sync::Arc::new(states),
+        state: std::sync::Arc::new(RenderState::new(states)),
         texture: None,
         bounds: (0.0, 0.0, 0.0, 0.0),
     }
@@ -33,13 +34,16 @@ fn a_switched_off_depth_test_still_writes() {
     let mut states = [0; STATES];
     states[0x0E] = 1;
     states[0x17] = 2;
-    let p = pipeline_of(&states);
+    let p = pipeline_of(&DrawState::of(&states));
     assert_eq!(
         (p.depth_function, p.depth_write),
         (Comparison::Always, true)
     );
     states[0x07] = 1;
-    assert_eq!(pipeline_of(&states).depth_function, Comparison::Less);
+    assert_eq!(
+        pipeline_of(&DrawState::of(&states)).depth_function,
+        Comparison::Less
+    );
 }
 
 #[test]
@@ -64,7 +68,7 @@ fn triangle(left: f32, right: f32, mark: u32, states: [u32; STATES]) -> TestComm
     let corner = |x: f32, y: f32| [x.to_bits(), y.to_bits(), 0, 0, mark, 0, 0, 0];
     TestCommand::Fan {
         vertices: vec![corner(left, 0.0), corner(right, 0.0), corner(left, 10.0)],
-        states: std::sync::Arc::new(states),
+        state: std::sync::Arc::new(RenderState::new(states)),
         texture: None,
         bounds: (0.0, 0.0, 0.0, 0.0),
     }
@@ -196,7 +200,7 @@ fn textured(corners: usize, colour: u32, texture: u32, states: [u32; STATES]) ->
     };
     TestCommand::Fan {
         vertices: (0..corners).map(corner).collect(),
-        states: std::sync::Arc::new(states),
+        state: std::sync::Arc::new(RenderState::new(states)),
         texture: Some(TextureNote {
             pixels: crate::render::TextureId {
                 surface: texture,
@@ -442,7 +446,7 @@ fn layered_faces_drawn_twice_gather_past_neighbours_sharing_an_edge() {
     (shine[0x0E], shine[0x1B], shine[0x13], shine[0x14]) = (0, 1, 5, 2);
     let face = |corners: [Vertex; 3], states: [u32; STATES]| TestCommand::Fan {
         vertices: corners.to_vec(),
-        states: std::sync::Arc::new(states),
+        state: std::sync::Arc::new(RenderState::new(states)),
         texture: None,
         bounds: (0.0, 0.0, 0.0, 0.0),
     };
@@ -506,7 +510,7 @@ fn the_blend_is_off_where_it_keeps_the_source() {
     let full = corners(0xFF, 3);
     let half = corners(0x80, 3);
     let fast = |blend, vertices: &[Vertex], clear| {
-        fan_fast_path(&fast_states(blend, 0, 0), vertices, clear).blend_off
+        fan_fast_path(&DrawState::of(&fast_states(blend, 0, 0)), vertices, clear).blend_off
     };
     // Source alpha / inverse source alpha: only where the alpha is 1 everywhere.
     assert!(fast(Some((5, 6)), &full, true));
@@ -529,7 +533,12 @@ fn the_alpha_test_is_left_out_where_it_cannot_fail() {
     let full = corners(0xFF, 3);
     let half = corners(0x80, 3);
     let free = |function, reference, vertices: &[Vertex], clear| {
-        fan_fast_path(&fast_states(None, function, reference), vertices, clear).discard_free
+        fan_fast_path(
+            &DrawState::of(&fast_states(None, function, reference)),
+            vertices,
+            clear,
+        )
+        .discard_free
     };
     // Off: for any alpha.
     assert!(free(0, 0, &half, false));
@@ -561,7 +570,7 @@ fn fans_of_the_fast_path_say_so_in_their_batches_and_merge_by_it() {
                 [px.to_bits(), py.to_bits(), 0, 0, colour, 0, 0, 0]
             })
             .collect(),
-        states: std::sync::Arc::new(states),
+        state: std::sync::Arc::new(RenderState::new(states)),
         texture: None,
         bounds: (0.0, 0.0, 0.0, 0.0),
     };

@@ -64,7 +64,7 @@ fn mip_chains(
     levels: &[(super::TextureId, &[u8])],
 ) -> Vec<(super::TextureId, Arc<Vec<MipLevel>>)> {
     let asked = noted.commands.iter().any(|what| {
-        matches!(what, Command::Fan { texture: Some(_), states, .. } if states.get(0x12) == Some(&6))
+        matches!(what, Command::Fan { texture: Some(_), state, .. } if state.draw().mipmapped)
     });
     if !asked {
         return Vec::new();
@@ -79,10 +79,10 @@ fn mip_chains(
     for what in &noted.commands {
         if let Command::Fan {
             texture: Some(t),
-            states,
+            state,
             ..
         } = what
-            && states.get(0x12) == Some(&6)
+            && state.draw().mipmapped
             && !chains.iter().any(|(id, _)| *id == t.pixels)
         {
             let chain = cache.entry(t.pixels).or_insert_with(|| {
@@ -127,7 +127,7 @@ fn note_size_mismatch(target: (usize, usize), screen: (usize, usize)) {
 }
 
 fn draw(into: &Target, noted: &mut CommandList, screen: (usize, usize)) {
-    use crate::render::rasteriser::{Frame, States, Texture};
+    use crate::render::rasteriser::{Frame, Texture};
     use rayon::prelude::*;
     COUNTERS
         .flushes
@@ -209,7 +209,7 @@ fn draw(into: &Target, noted: &mut CommandList, screen: (usize, usize)) {
                 match what {
                     Command::Fan {
                         vertices,
-                        states,
+                        state,
                         texture,
                         bounds: (left, top, right, bottom),
                     } => {
@@ -238,7 +238,7 @@ fn draw(into: &Target, noted: &mut CommandList, screen: (usize, usize)) {
                         });
                         written += tile.draw_fan(
                             noted.fan_vertices(*vertices),
-                            &States(&states[..]),
+                            state.draw(),
                             texture.as_ref(),
                         );
                     }

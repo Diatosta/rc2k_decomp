@@ -58,11 +58,12 @@ impl Gpu {
     pub(super) fn draw(&mut self, batched: Batched) {
         let Batched {
             part,
-            batches,
+            mut batches,
             quad_vertices,
         } = batched;
         let size = part.size;
         self.take_cuts();
+        self.cuts.apply(&mut batches);
         if let Err(why) = self.set_size(size.0, size.1) {
             crate::fatal::raise::end(
                 "render::gles",
@@ -244,9 +245,7 @@ impl Gpu {
         percent: u32,
     ) {
         self.send_scene_vertices(batches);
-        if !self.cuts.depth {
-            self.gl.enable(DEPTH_TEST);
-        }
+        self.gl.enable(DEPTH_TEST);
         if !self.mip_levels
             && batches
                 .batches
@@ -257,9 +256,6 @@ impl Gpu {
         }
         let mut state = BatchState::default();
         for batch in &batches.batches {
-            if self.cuts.drops(batch.pipeline.blend.is_some()) {
-                continue;
-            }
             self.draw_batch(batch, batches, &mut state, (width, height), percent);
         }
         let gl = &self.gl;
@@ -460,8 +456,6 @@ impl Gpu {
         }
         if change.blend {
             match key.blend {
-                // `blend` cut: never on.
-                Some(_) if self.cuts.blend => gl.disable(BLEND),
                 Some((source, target)) => {
                     if was.is_none_or(|w| w.blend.is_none()) {
                         gl.enable(BLEND);

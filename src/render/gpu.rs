@@ -25,9 +25,7 @@ pub use self::device::probe_early;
 pub use self::device::{make_device, size_targets, software_phone, start, stop, wanted};
 use self::pipelines::*;
 
-use super::batches::{
-    Batch, Batches, PipelineKey, SAMPLER_COUNT, SAMPLER_LINEAR, SAMPLER_MIPS, sampler_index,
-};
+use super::batches::{Batch, Batches, PipelineKey, SAMPLER_COUNT, SAMPLER_MIPS, sampler_index};
 use super::dev::check;
 use super::dev::gpu_cut::Cuts;
 use super::{CommandList, Target, TextureNote};

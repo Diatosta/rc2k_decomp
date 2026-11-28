@@ -102,24 +102,22 @@ impl Gpu {
         Ok(number)
     }
 
-    /// Takes the live cuts for the flush about to be drawn: the samplers' filters (the scene's
-    /// programs are chosen by the cuts batch by batch).
+    /// Takes the live cuts for the flush about to be drawn (the scene's programs are chosen by
+    /// the shader cuts batch by batch; the batches have the state cuts applied).
     pub(super) fn take_cuts(&mut self) {
         let cuts = crate::render::dev::gpu_cut::live();
         if cuts == self.cuts {
             return;
         }
-        self.set_filters(cuts.nearest, cuts.linear);
         log(&format!("render: GPU cuts now on: {}", cuts.names()));
         self.cuts = cuts;
     }
 
-    /// Every sampler's filter: nearest for the even ones and linear for the odd, unless a cut
-    /// makes all one or the other; the last four (mipmapping) are linear across the nearest smaller
-    /// level.
-    pub(super) fn set_filters(&self, nearest: bool, linear_cut: bool) {
+    /// Every sampler's filter: nearest for the even ones and linear for the odd; the last four
+    /// (mipmapping) are linear across the nearest smaller level.
+    pub(super) fn set_filters(&self) {
         for (n, &sampler) in self.samplers.iter().enumerate() {
-            let linear = (n & 1 != 0 || linear_cut) && !nearest;
+            let linear = n & 1 != 0;
             let filter = if linear { 0x2601 } else { 0x2600 };
             let far = if linear && n & 4 != 0 { 0x2701 } else { filter };
             let wrap = if n & 2 != 0 { 0x812F } else { 0x2901 };

@@ -68,19 +68,21 @@ fn draw(size: usize, scalar: bool) -> (Vec<u32>, Vec<f32>) {
         v(70.0, 66.0, 0.7, 0x8000_00FF),
         v(10.0, 50.0, 0.4, 0xFFFF_FFFF),
     ];
-    let mut states = [0u32; 0x40];
-    states[0x07] = 1;
-    states[0x17] = 4;
-    states[0x0E] = 1;
-    states[0x1B] = 1;
-    states[0x13] = 5;
-    states[0x14] = 6;
-    states[0x16] = 1;
+    let state = DrawState {
+        depth_test: true,
+        depth_function: Comparison::LessOrEqual,
+        depth_write: true,
+        blend: true,
+        source_blend: BlendFactor::SourceAlpha,
+        target_blend: BlendFactor::OneMinusSourceAlpha,
+        cull: Culling::Off,
+        ..DrawState::default()
+    };
     SCALAR_ONLY.store(scalar, std::sync::atomic::Ordering::SeqCst);
     {
         let mut frame = Frame::new(&mut pixels, w, w, h, &mut depth);
         for tile in frame.tiles(size).iter_mut() {
-            tile.draw_fan(&fan, &States(&states), None);
+            tile.draw_fan(&fan, &state, None);
             tile.clear_depth([0, 0, 5, 5]);
         }
     }
