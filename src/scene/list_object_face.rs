@@ -124,7 +124,7 @@ impl FaceWorld for GameFace<'_> {
     fn groups_which(&self) -> u32 {
         self.4.borrow().groups_which
     }
-    fn see_through_on(&self) -> u32 {
+    fn see_through_on(&self) -> bool {
         self.3.borrow().fading
     }
     fn see_through_value(&self) -> u32 {

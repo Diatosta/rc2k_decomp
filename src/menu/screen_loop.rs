@@ -640,7 +640,7 @@ impl Screen {
 }
 
 /// What a screen is entered with that its steps read: the list of cars its carousel shows
-/// (`scene::set_up_carousel` reads it for menus 0xD and 0xE).
+/// (`scene::set_up_carousel` reads it for the given-cars menus).
 /// It also carries the menus' owner, which the steps read.
 #[derive(Clone, Copy)]
 pub struct Entry {
@@ -769,7 +769,7 @@ pub(super) fn prepare_scene(owners: &Owners<'static>) {
     );
 }
 
-/// `scene::set_up_carousel`, with the list of cars menus 0xD and 0xE show.
+/// `scene::set_up_carousel`, with the list of cars the given-cars menus show.
 /// (`_scene`: the loops pass it; the carousel's set-up writes the front end's slot.)
 pub fn carousel(entry: &Entry, cars: Option<CarList>) -> Result<(), Refused> {
     let data = entry.owners.data;

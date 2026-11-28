@@ -37,6 +37,7 @@ thread_local! {
     /// Whether a drawing scope is open (`DrawScope`): the parts are being drawn. Kept by the
     /// thread that opens it, the game's (the stores it guards are the game thread's alone), so
     /// that the tests' own threads never see each other's scopes.
+    #[allow(clippy::missing_const_for_thread_local, reason = "the initializer is already `const`; clippy reports it anyway on the Android targets")]
     static IN_SCOPE: Cell<bool> = const { Cell::new(false) };
 }
 

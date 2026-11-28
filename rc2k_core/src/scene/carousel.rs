@@ -6,16 +6,55 @@ use crate::Invalid;
 /// No picture.
 pub const NONE: u32 = super::pictures::NONE;
 
-/// The menus with a carousel of cars: all the cars, the six fixed kinds, a list the caller gives,
-/// and such a list counted from its second entry.
-pub const ALL_CARS_MENU: u32 = 0xB;
-pub const FIXED_CARS_MENU: u32 = 0xC;
-pub const GIVEN_CARS_MENU: u32 = 0xD;
-pub const GIVEN_FROM_SECOND_MENU: u32 = 0xE;
+/// The front end's menus that have a carousel of objects, in the order of their numbers (the number
+/// indexes the menus' tables).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CarouselMenu {
+    #[default]
+    MainMenu = 0,
+    StartRally = 1,
+    /// The new simulations' and the time trial's players.
+    NewSimulation = 2,
+    /// A set-up the tables hold that no screen selects.
+    Unused3 = 3,
+    /// A set-up the tables hold that no screen selects.
+    Unused4 = 4,
+    ArcadeSelectLevel = 5,
+    NetworkRally = 6,
+    Options = 7,
+    PlayerDetails = 8,
+    Information = 9,
+    /// The championship's standings and service reviews.
+    ChampionshipStandings = 0xA,
+    /// All the cars.
+    AllCars = 0xB,
+    /// The six fixed kinds of cars.
+    FixedCars = 0xC,
+    /// A list of cars the caller gives.
+    GivenCars = 0xD,
+    /// Such a list counted from its second entry.
+    GivenFromSecond = 0xE,
+    /// The single rally's and the arcade's first review.
+    Review = 0xF,
+    /// The arcade's next-level and retry reviews.
+    ArcadeReview = 0x10,
+    InGameOptions = 0x11,
+    /// A set-up the tables hold that no screen selects.
+    Unused12 = 0x12,
+    ChampionshipRaces = 0x13,
+    ChampionshipEnd = 0x14,
+    /// The single rally's players.
+    Players = 0x15,
+}
 
-/// The menus whose carousel shows pictures (the cars' menus).
-pub fn shows_pictures(menu: u32) -> bool {
-    (ALL_CARS_MENU..=GIVEN_FROM_SECOND_MENU).contains(&menu)
+impl CarouselMenu {
+    /// The menus whose carousel shows pictures (the cars' menus).
+    pub fn shows_pictures(self) -> bool {
+        matches!(
+            self,
+            Self::AllCars | Self::FixedCars | Self::GivenCars | Self::GivenFromSecond
+        )
+    }
 }
 
 /// The four visible entries (one before the front, three after), wrapping at `count`.
@@ -123,7 +162,7 @@ pub fn list_end(entry: impl Fn(usize) -> u32, from: usize) -> Option<usize> {
 }
 
 /// Checks a list of cars before anything is written: refuses a list without its end, a
-/// missing car, or a car number past the kinds' table. With `from_second` (menu 0xE) the list
+/// missing car, or a car number past the kinds' table. With `from_second` (the given-from-second menu) the list
 /// is checked as it is after a list of one has had its car copied over its end.
 pub fn check_cars(
     entry: impl Fn(usize) -> u32,
@@ -172,7 +211,17 @@ mod tests {
 
     #[test]
     fn carousel() {
-        assert!(!shows_pictures(0xA) && shows_pictures(0xB) && !shows_pictures(0xF));
+        assert!(!CarouselMenu::ChampionshipStandings.shows_pictures());
+        assert!(
+            CarouselMenu::AllCars.shows_pictures()
+                && CarouselMenu::GivenFromSecond.shows_pictures()
+        );
+        assert!(!CarouselMenu::Review.shows_pictures());
+        // The numbers index the menus' tables.
+        assert_eq!(CarouselMenu::MainMenu as usize, 0);
+        assert_eq!(CarouselMenu::AllCars as usize, 0xB);
+        assert_eq!(CarouselMenu::ArcadeReview as usize, 0x10);
+        assert_eq!(CarouselMenu::Players as usize, 0x15);
         assert_eq!(visible_entries(0, 5), [4, 0, 1, 2]);
         assert_eq!(visible_entries(3, 5), [2, 3, 4, 0]);
         assert_eq!(visible_entries(0, 0), [u32::MAX, 0, 1, 2]);

@@ -214,7 +214,7 @@ fn hit_test(
         let sun = sun.borrow();
         (sun.on_screen, sun.hit)
     };
-    if on_screen == 0 {
+    if !on_screen {
         return;
     }
     let point = hit.map(|v| v as i32);
@@ -241,7 +241,7 @@ fn hit_test(
             return;
         }
     }
-    sun.borrow_mut().on_screen = 0;
+    sun.borrow_mut().on_screen = false;
 }
 
 /// The positions into the vertex buffer, mirrored for a mirrored view.

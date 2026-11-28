@@ -6,12 +6,13 @@ use crate::errors::Refused;
 use crate::menu::draw_lists_store::DRAW_LISTS;
 use crate::menu::screen_items_store::slot;
 use crate::menu::screen_loop::{Asking, Callee, Keys, List, Screen, ScreenFlag, SetUp, Step};
+use rc2k_core::scene::carousel::CarouselMenu;
 
 fn set_up_first(set_up: &SetUp) -> Result<(), Refused> {
     let screens = &set_up.menus.screens;
     screens.loop_flags.write().ask_leave = false;
     screens.flow.write().turning = true;
-    screens.carousel.write().menu = 0xAu32;
+    screens.carousel.write().menu = CarouselMenu::ChampionshipStandings;
     set_up.carousel_with(None)?;
     let item = screens.items.current(slot::CHAMPIONSHIP_SERVICE_REVIEW);
     screens.loop_flags.write().item = item;

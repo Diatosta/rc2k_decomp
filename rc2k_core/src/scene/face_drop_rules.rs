@@ -57,7 +57,7 @@ pub trait FaceWorld {
     /// Which of the groups to show.
     fn groups_which(&self) -> u32;
     /// Whether see-through is on, and its value.
-    fn see_through_on(&self) -> u32;
+    fn see_through_on(&self) -> bool;
     fn see_through_value(&self) -> u32;
     /// Sets the see-through value of the object being drawn.
     fn set_see_through(&mut self, value: u32);
@@ -120,7 +120,7 @@ pub fn dropped(w: &mut impl FaceWorld, face: Face) -> Result<bool, Invalid> {
         }
     }
     // 3. See-through faces.
-    if (face.flags >> 2) & 3 != 0 && w.see_through_on() != 0 {
+    if (face.flags >> 2) & 3 != 0 && w.see_through_on() {
         let value = w.see_through_value();
         if value == 0 {
             return Ok(true);
@@ -211,8 +211,8 @@ mod tests {
         fn groups_which(&self) -> u32 {
             self.values[7]
         }
-        fn see_through_on(&self) -> u32 {
-            self.values[8]
+        fn see_through_on(&self) -> bool {
+            self.values[8] != 0
         }
         fn see_through_value(&self) -> u32 {
             self.values[9]

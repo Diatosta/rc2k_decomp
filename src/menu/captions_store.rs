@@ -129,7 +129,7 @@ const CAPTION_LISTS: [u32; 97] = [
     0x3,
     0x4,
     0x5,
-    // The single rally's players menu (carousel menu 0x15): the in-turn items'
+    // The single rally's players menu (carousel menu `Players`): the in-turn items'
     // names, then the split screens of three and four players (own texts) and back.
     0x1E6,
     0x1E8,

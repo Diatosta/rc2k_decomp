@@ -6,6 +6,7 @@ use crate::errors::Refused;
 use crate::menu::draw_lists_store::DRAW_LISTS;
 use crate::menu::screen_items_store::slot;
 use crate::menu::screen_loop::{Asking, Callee, List, MenuSound, Screen, ScreenFlag, SetUp, Step};
+use rc2k_core::scene::carousel::CarouselMenu;
 
 fn set_up_first(set_up: &SetUp) -> Result<(), Refused> {
     let screens = &set_up.menus.screens;
@@ -13,7 +14,7 @@ fn set_up_first(set_up: &SetUp) -> Result<(), Refused> {
     set_up.set_view(-156, 39, 0x140);
     set_up.prepare_scene();
     screens.flow.write().turning = true;
-    screens.carousel.write().menu = 0x10u32;
+    screens.carousel.write().menu = CarouselMenu::ArcadeReview;
     set_up.carousel_with(None)?;
     let item = screens.items.current(slot::ARCADE_NEXT_LEVEL_REVIEW);
     screens.loop_flags.write().item = item;

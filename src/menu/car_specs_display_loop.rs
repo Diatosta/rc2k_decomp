@@ -7,13 +7,14 @@ use crate::menu::draw_lists_store::DRAW_LISTS;
 use crate::menu::screen_items_store::slot;
 use crate::menu::screen_loop::{Callee, Flow, List, Screen, SetUp, Step, quitting};
 use crate::system::owner::System;
+use rc2k_core::scene::carousel::CarouselMenu;
 
 fn set_up_first(set_up: &SetUp) -> Result<(), Refused> {
     let data = set_up.data;
     let menus = set_up.menus;
     let screens = &menus.screens;
     screens.flow.write().turning = true;
-    screens.carousel.write().menu = 0xEu32;
+    screens.carousel.write().menu = CarouselMenu::GivenFromSecond;
     set_up.carousel()?;
     let item = screens.items.current(slot::CAR_SPECS_DISPLAY);
     screens.loop_flags.write().item = item;

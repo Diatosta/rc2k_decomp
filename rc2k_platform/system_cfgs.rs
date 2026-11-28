@@ -55,3 +55,37 @@ fn emit_system_cfgs() -> String {
     }
     os
 }
+
+/// Windows: the search path of SDL3's ready-made library (`third_party/sdl3` under `root`, the
+/// repository's folder) and SDL3.dll copied next to what is built (the program and the test
+/// binaries in `deps`): Windows, and Wine running the tests, look for a program's DLLs in its own
+/// folder, not on the build's search path.
+fn link_windows_sdl(root: &str) {
+    // 32 or 64 bits: SDL's folder for it.
+    let sdl = match std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() {
+        Ok("x86_64") => "third_party/sdl3/lib/x64",
+        _ => "third_party/sdl3/lib/x86",
+    };
+    println!("cargo:rustc-link-search=native={root}/{sdl}");
+    // OUT_DIR is <profile>/build/<crate>-<hash>/out (cargo 1.99) or
+    // <profile>/build/<crate>/<hash>/out (cargo 1.100): the profile folder is the parent of
+    // the `build` folder.
+    let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    let Some(profile) = out
+        .ancestors()
+        .find(|a| a.file_name().is_some_and(|n| n == "build"))
+        .and_then(std::path::Path::parent)
+    else {
+        return;
+    };
+    let from = std::path::Path::new(root).join(format!("{sdl}/SDL3.dll"));
+    println!("cargo:rerun-if-changed={}", from.display());
+    let Some(name) = from.file_name() else {
+        return;
+    };
+    for to in [profile.to_path_buf(), profile.join("deps")] {
+        // A missing DLL (a fresh checkout) is no build error: the link says what is missing.
+        let _ = std::fs::create_dir_all(&to);
+        let _ = std::fs::copy(&from, to.join(name));
+    }
+}

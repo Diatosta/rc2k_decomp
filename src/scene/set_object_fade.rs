@@ -3,12 +3,12 @@
 //!
 //! From the record of the object's kind (0x80 bytes in `object_materials`) two words: one to the
 //! first `fade_words` entry (another kind to draw instead) and one to its second (a distance).
-//! The object's `position` x and depth = 0, `object_fading` = 0 (no fading), `fade` = 0x100 (not
+//! The object's `position` x and depth = 0, `fading` off, `fade` = 0x100 (not
 //! see-through). Nothing more if both words are 0 or the object's `object_place` (a point of the
 //! scene) is none. Else that point's record (made if it is not there, the same as
 //! `scene::project_point` makes one) gives the `position`: its x and depth in the view as whole
 //! numbers. With the depth beyond the distance times 65536: both `fade` cells = (the distance times
-//! 65536 less the depth, plus 0x100000, not under 0) over 0x1000, `object_fading` = 1, and if the
+//! 65536 less the depth, plus 0x100000, not under 0) over 0x1000, `fading` on, and if the
 //! first word is not 0 and an object of that kind exists (`scene::find_object_of_kind`: the first
 //! of the objects 1 ..= 0xFF with that kind), the current object becomes that object. Refuses an
 //! object's number past the tables and, where a record has to be made, no records or no points.
@@ -81,7 +81,7 @@ pub fn set_object_fade(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(
     ctx.view.cars.borrow_mut().fade_words = [other_kind, distance];
     ctx.view.object.borrow_mut().position[0] = 0u32;
     ctx.view.object.borrow_mut().position[2] = 0u32;
-    ctx.view.object.borrow_mut().fading = 0u32;
+    ctx.view.object.borrow_mut().fading = false;
     ctx.view.object.borrow_mut().fade[0] = SOLID;
     let Some((place, record)) = looked_at else {
         return Ok(());
@@ -98,7 +98,7 @@ pub fn set_object_fade(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(
     }
     let fade = (near.wrapping_add(0x10_0000).max(0) as u32) >> 12;
     ctx.view.object.borrow_mut().fade = [fade, fade];
-    ctx.view.object.borrow_mut().fading = 1u32;
+    ctx.view.object.borrow_mut().fading = true;
     if other_kind != 0 {
         let kinds: [u32; 0x100] = ctx.reads.object_tables.object_kinds();
         if let Some(other) = (1..0x100).find(|&n| kinds[n] == other_kind) {

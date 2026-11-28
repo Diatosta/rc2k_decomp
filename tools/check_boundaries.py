@@ -4,7 +4,9 @@
 The layer map is in LAYERS below (explained in the wiki page Code-layers): a module may use modules of
 its own layer and of lower layers; a use of a higher layer is a violation. Three further rules:
   * the system crates (sdl3_sys, libc, windows_sys, dear_imgui_*, mdns_sd) only under
-    rc2k_platform/src/ (EXTERN_HOMES lists the few other homes allowed);
+    rc2k_platform/src/ (EXTERN_HOMES lists the few other homes allowed); this covers src/,
+    rc2k_core/src/ and rc2k_base/src/ too;
+  * inside rc2k_platform/src/ the ffi modules use no sibling module (`ffi-up`);
   * rc2k_core does no I/O, time, threads, env or process calls (CORE_BANNED);
   * the tools (debug, remote) are used by game code only through their doors (TOOL_DOORS).
 Test code (`#[cfg(test)]` items and modules, files named tests.rs / *_tests.rs, test_support)
@@ -202,7 +204,7 @@ def main():
     matrix = Counter()
     violations = []       # (kind, file, line, from, to, item)
     unknown = Counter()
-    for root in ("src", "rc2k_core/src", "rc2k_platform/src"):
+    for root in ("src", "rc2k_core/src", "rc2k_base/src", "rc2k_platform/src"):
         for folder, _, files in os.walk(root):
             for f in sorted(files):
                 if not f.endswith(".rs"):
@@ -215,12 +217,14 @@ def main():
                         for banned in CORE_BANNED:
                             if banned in CORE_VALUE_TYPES.sub("", text):
                                 violations.append(("core-io", rel, n, "rc2k_core", banned, None))
-                    elif not rel.startswith(EXTERN_HOMES):
+                    if not rel.startswith(EXTERN_HOMES):
                         for ext in EXTERN:
                             if re.search(r"\b%s::" % ext, text):
-                                violations.append(("extern", rel, n, src, ext, None))
+                                violations.append(("extern", rel, n, src or rel.split("/")[0], ext, None))
                                 break
-                if core:
+                if core or rel.startswith("rc2k_base/"):
+                    # Their layers are the compiler's (the crates look only downward); only the
+                    # rules above apply.
                     continue
                 if rel.startswith("rc2k_platform/"):
                     # The platform crate's modules are its own (`crate::os`); only the rule that

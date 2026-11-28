@@ -583,7 +583,7 @@ fn place_sun(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), Refused
     let sun = &ctx.view.polygon.sun;
     {
         let mut sun = sun.borrow_mut();
-        sun.on_screen = 0;
+        sun.on_screen = false;
         sun.size = 0;
     }
     if ctx
@@ -640,7 +640,7 @@ fn place_sun(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), Refused
         let mut sun = sun.borrow_mut();
         sun.place = [fx.to_bits(), fy.to_bits()];
         sun.hit = [ix, iy];
-        sun.on_screen = u32::from(on);
+        sun.on_screen = on;
     }
     let size = sun_size(
         fx,

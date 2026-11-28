@@ -342,13 +342,13 @@ mod tests {
 }
 
 /// What `var\name.cfg` gives a driver: key `name000` .. `name179`, then up to three words: a name
-/// (at most 30 characters kept), a number under 0x28 for the driver record's +0, one under 0x22 for
-/// its +4; a number too large is left out, a missing word ends the entry.
+/// (at most 30 characters kept), the driver's nation (a number under `NATIONS`) and car (under
+/// `CARS`); a number too large is left out, a missing word ends the entry.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DriverName {
     pub name: Option<Vec<u8>>,
-    pub first: Option<u32>,
-    pub second: Option<u32>,
+    pub nation: Option<u32>,
+    pub car: Option<u32>,
 }
 
 /// The names file's entries, one per driver (`None` for a driver without its key).
@@ -369,6 +369,9 @@ pub fn read_driver_names(
 
 /// The drivers' entries.
 pub const DRIVERS: usize = 180;
+/// The nations and the cars a driver's entry can name (numbers below these are kept).
+const NATIONS: u32 = 0x28;
+const CARS: u32 = 0x22;
 /// The most of a name kept.
 pub(crate) const NAME_MAX: usize = 30;
 
@@ -400,12 +403,12 @@ pub fn driver_names(
         let w = next_argument(text, w.next)?;
         if w.len != 0 {
             let n = number(text, w.start)?;
-            entry.first = (n < 0x28).then_some(n);
+            entry.nation = (n < NATIONS).then_some(n);
         }
         let w = next_argument(text, w.next)?;
         if w.len != 0 {
             let n = number(text, w.start)?;
-            entry.second = (n < 0x22).then_some(n);
+            entry.car = (n < CARS).then_some(n);
         }
         out.push(Some(entry));
     }

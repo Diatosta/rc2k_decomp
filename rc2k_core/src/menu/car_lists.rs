@@ -93,7 +93,7 @@ pub enum CarList {
     WithClio,
     /// The championship's.
     Championship,
-    /// The A8 game's (and the six fixed kinds' carousel, menu 0xC).
+    /// The A8 game's (and the six fixed kinds' carousel).
     A8,
     /// The cheat "Unlock Cars"'s (bit 1).
     Cheat,

@@ -1,7 +1,7 @@
 // The program links SDL3. On Windows its ready-made library comes from `tools/fetch_sdl3.sh`
-// (or tools/windows/build.ps1) into `third_party/sdl3` (not in git), and SDL3.dll is copied next to what is
-// built (the program and the test binaries in `deps`): Windows, and Wine running the tests,
-// look for a program's DLLs in its own folder, not on the build's search path. On Linux and
+// (or tools/windows/build.ps1) into `third_party/sdl3` (not in git); `link_windows_sdl`
+// (`rc2k_platform/system_cfgs.rs`, which the platform crate's own tests use too) gives the search
+// path and copies SDL3.dll next to what is built. On Linux and
 // macOS SDL is built from its source and linked into the program (`sdl3-sys`'s
 // `build-from-source-static`): one program runs with nothing else installed. The films are
 // decoded by `rc2k_core::film`, in Rust: no media library is linked. The Windows program carries
@@ -40,36 +40,8 @@ fn main() {
         return;
     }
     let dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
-    // 32 or 64 bits: SDL's folder for it.
-    let sdl = match std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() {
-        Ok("x86_64") => "third_party/sdl3/lib/x64",
-        _ => "third_party/sdl3/lib/x86",
-    };
-    println!("cargo:rustc-link-search=native={dir}/{sdl}");
+    link_windows_sdl(&dir);
     icon_resource(&dir);
-    // OUT_DIR is <profile>/build/<crate>-<hash>/out (cargo 1.99) or
-    // <profile>/build/<crate>/<hash>/out (cargo 1.100): the profile folder is the parent of
-    // the `build` folder.
-    let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
-    let Some(profile) = out
-        .ancestors()
-        .find(|a| a.file_name().is_some_and(|n| n == "build"))
-        .and_then(std::path::Path::parent)
-    else {
-        return;
-    };
-    for dll in [format!("{sdl}/SDL3.dll")] {
-        let from = std::path::Path::new(&dir).join(dll);
-        println!("cargo:rerun-if-changed={}", from.display());
-        let Some(name) = from.file_name() else {
-            continue;
-        };
-        for to in [profile.to_path_buf(), profile.join("deps")] {
-            // A missing DLL (a fresh checkout) is no build error: the link says what is missing.
-            let _ = std::fs::create_dir_all(&to);
-            let _ = std::fs::copy(&from, to.join(name));
-        }
-    }
 }
 
 /// `assets/icon.ico` as the program's icon: a resource file written here (each image of the

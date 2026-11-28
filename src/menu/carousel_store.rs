@@ -5,6 +5,7 @@
 use crate::memory::session::GameThread;
 use crate::menu::lists_store::CarList;
 use rc2k_core::menu::navigation::{Turn, Way};
+use rc2k_core::scene::carousel::CarouselMenu;
 use std::cell::{Ref, RefCell, RefMut};
 
 /// The menu carousel the front end keeps and the scene draws: the entry shown, the list, the
@@ -27,7 +28,7 @@ pub struct CarouselData {
     /// The entries' kinds (room for 0x100: the carousel checks that many).
     pub kinds: [u32; 256],
     /// The menu whose carousel is up.
-    pub menu: u32,
+    pub menu: CarouselMenu,
     /// The entries.
     pub count: u32,
     /// The entry in front.
@@ -87,7 +88,7 @@ impl Carousel {
             z: 0,
             forward: 0,
             kinds: [0; 256],
-            menu: 0,
+            menu: CarouselMenu::MainMenu,
             count: 4,
             front: 3,
             angle: 0,

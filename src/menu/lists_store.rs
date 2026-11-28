@@ -735,7 +735,7 @@ impl MenuLists {
 
 impl MenuLists {
     /// A list of cars, from its first entry to the end of these lists: a list is read on to its
-    /// end mark, and a list of one shown twice (menu 0xE) is read on past its field into the
+    /// end mark, and a list of one shown twice (the given-from-second menu) is read on past its field into the
     /// next.
     pub fn car_entry(
         &self,

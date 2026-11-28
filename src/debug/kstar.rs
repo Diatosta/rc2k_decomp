@@ -428,7 +428,7 @@ pub(super) fn over_picture(
     ui: &Ui,
 ) {
     let sun = *scene.scratch.main_view(0).polygon.sun.borrow();
-    if !SUN.load(Relaxed) || sun.on_screen == 0 {
+    if !SUN.load(Relaxed) || !sun.on_screen {
         return;
     }
     let [w, h] = ui.io().display_size();

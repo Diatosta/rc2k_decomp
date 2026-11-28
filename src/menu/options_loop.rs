@@ -9,6 +9,7 @@ use crate::menu::screen_items_store::slot;
 use crate::menu::screen_loop::{
     ActionCheck, Callee, Entry, Keys, List, Screen, Step, carousel, prepare_scene, screen_entry,
 };
+use rc2k_core::scene::carousel::CarouselMenu;
 
 fn set_up_first(entry: &Entry) -> Result<(), Refused> {
     let data = entry.owners.data;
@@ -20,7 +21,7 @@ fn set_up_first(entry: &Entry) -> Result<(), Refused> {
     entry.set_view(-156, 39, 0x140);
     prepare_scene(&entry.owners);
     menus.screens.flow.write().turning = true;
-    menus.screens.carousel.write().menu = 0x7u32;
+    menus.screens.carousel.write().menu = CarouselMenu::Options;
     carousel(entry, None)?;
     let item = menus.screens.items.current(slot::OPTIONS);
     menus.screens.loop_flags.write().item = item;

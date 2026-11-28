@@ -11,6 +11,7 @@ use crate::menu::owner::Menus;
 use crate::menu::screen_items_store::slot;
 use crate::menu::screen_loop::{Callee, Flow, List, Screen, SetUp, Step, quitting};
 use crate::system::owner::System;
+use rc2k_core::scene::carousel::CarouselMenu;
 
 fn set_up_first(set_up: &SetUp) -> Result<(), Refused> {
     let data = set_up.data;
@@ -23,7 +24,7 @@ fn set_up_first(set_up: &SetUp) -> Result<(), Refused> {
     };
     screens.flow.write().shown_gearing = player.get().gearing;
     screens.flow.write().turning = true;
-    screens.carousel.write().menu = 0xDu32;
+    screens.carousel.write().menu = CarouselMenu::GivenCars;
     set_up.carousel()?;
     let item = screens.items.current(slot::SELECT_CAR);
     screens.loop_flags.write().item = item;

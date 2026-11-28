@@ -17,9 +17,9 @@ pub fn choose_carousel_pictures(
     data: &crate::game_data::owner::GameData,
 ) -> Result<(), BadInput> {
     let screens = &menus.screens;
-    // Logic: `rc2k_core::scene::carousel::{shows_pictures, visible_entries}`.
-    use rc2k_core::scene::carousel::{shows_pictures, visible_entries};
-    if !shows_pictures(screens.carousel.read().menu) {
+    // Logic: `rc2k_core::scene::carousel::{CarouselMenu::shows_pictures, visible_entries}`.
+    use rc2k_core::scene::carousel::visible_entries;
+    if !screens.carousel.read().menu.shows_pictures() {
         return Ok(());
     }
     let (front, count) = {

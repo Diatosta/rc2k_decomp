@@ -19,6 +19,7 @@ use crate::menu::screen_loop::{
 };
 use crate::menu::update_blink::update_blink;
 use crate::program_log::log;
+use rc2k_core::scene::carousel::CarouselMenu;
 
 fn set_up_first(entry: &Entry) -> Result<(), Refused> {
     let menus = entry.menus;
@@ -37,7 +38,7 @@ fn set_up_first(entry: &Entry) -> Result<(), Refused> {
         .entry
         .set_sound(rc2k_core::menu::keys::MenuSound::None);
     menus.screens.flow.write().turning = true;
-    menus.screens.carousel.write().menu = 0u32;
+    menus.screens.carousel.write().menu = CarouselMenu::MainMenu;
     carousel(entry, None)?;
     let item = menus.screens.items.current(slot::MAIN_MENU);
     menus.screens.loop_flags.write().item = item;

@@ -400,6 +400,7 @@ const ALTERNATE_STACK_BYTES: usize = 64 * 1024;
 #[cfg(not(web))]
 pub fn ensure_alternate_stack() {
     thread_local! {
+        #[allow(clippy::missing_const_for_thread_local, reason = "the initializer is already `const`; clippy reports it anyway on the Android targets")]
         static CHECKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     }
     if CHECKED.replace(true) {

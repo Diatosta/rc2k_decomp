@@ -73,10 +73,10 @@ pub fn apply_driver_names(
             pool.write_at(NAMES_LEN + pool_used, &text, "a driver name")?;
             pool_used += text.len();
         }
-        if let Some(n) = entry.first {
+        if let Some(n) = entry.nation {
             cars.drivers.write().drivers[driver].nation = n;
         }
-        if let Some(n) = entry.second {
+        if let Some(n) = entry.car {
             cars.drivers.write().drivers[driver].car = n;
         }
     }

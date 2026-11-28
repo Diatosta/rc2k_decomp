@@ -413,7 +413,7 @@ pub(super) fn draw_screen_tint(
         ctx.view.quad.borrow_mut().colour[0] = NIGHT_COLOUR;
         return crate::scene::draw_tinted_quad::draw_tinted_quad(ctx);
     }
-    let sun = ctx.view.polygon.sun.borrow().on_screen;
+    let sun = u32::from(ctx.view.polygon.sun.borrow().on_screen);
     let a = glare_alpha(fog.borrow().far);
     ctx.view.quad.borrow_mut().colour[1] = a;
     let mut done = Ok(());

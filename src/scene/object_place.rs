@@ -63,7 +63,7 @@ pub struct ObjectPlaceValues {
     /// A face normal's work: three points and six differences.
     pub normal_work: [u32; 15],
     /// The object fades.
-    pub fading: u32,
+    pub fading: bool,
     /// Faces of the object are see-through.
     pub see_through: u32,
     /// the fade value (0x100 = none), twice.
@@ -113,7 +113,7 @@ impl ObjectPlaceValues {
             first_face: 0,
             face_count: 0,
             normal_work: [0; 15],
-            fading: 0,
+            fading: false,
             see_through: 0,
             fade: [0; 2],
             reflection_normal_number: 0,
@@ -224,7 +224,7 @@ mod tests {
         assert_eq!(o.first_face, 0);
         assert_eq!(o.face_count, 0);
         assert!(o.normal_work.iter().all(|&v| v == 0));
-        assert_eq!((o.fading, o.see_through), (0, 0));
+        assert_eq!((o.fading, o.see_through), (false, 0));
         assert_eq!(o.fade, [0, 0]);
         assert!(o.kept_reflections.iter().all(|&v| v == 0));
         assert_eq!(o.reflection_normal_number, 0);

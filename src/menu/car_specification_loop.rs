@@ -7,6 +7,7 @@ use crate::menu::draw_lists_store::DRAW_LISTS;
 use crate::menu::screen_id::ScreenId;
 use crate::menu::screen_items_store::slot;
 use crate::menu::screen_loop::{Callee, Entry, Frames, List, Screen, SetUp, Step, screen_entry};
+use rc2k_core::scene::carousel::CarouselMenu;
 
 fn before(entry: &Entry) -> Result<(), Refused> {
     let (menus, data) = (entry.menus, entry.owners.data);
@@ -21,7 +22,7 @@ fn set_up_first(set_up: &SetUp) -> Result<(), Refused> {
     set_up.set_view(-160, -100, 0x100);
     set_up.prepare_scene();
     screens.flow.write().turning = true;
-    screens.carousel.write().menu = 0xBu32;
+    screens.carousel.write().menu = CarouselMenu::AllCars;
     set_up.carousel_with(None)?;
     let item = screens.items.current(slot::CAR_SPECIFICATION);
     screens.loop_flags.write().item = item;

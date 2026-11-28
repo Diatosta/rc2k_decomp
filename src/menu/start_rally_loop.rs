@@ -9,11 +9,12 @@ use crate::menu::owner::Tables;
 use crate::menu::screen_id::ScreenId;
 use crate::menu::screen_items_store::slot;
 use crate::menu::screen_loop::{Callee, Flow, Frames, List, Screen, SetUp, Step, screen_entry};
+use rc2k_core::scene::carousel::CarouselMenu;
 
 fn set_up_first(set_up: &SetUp) -> Result<(), Refused> {
     let screens = &set_up.menus.screens;
     screens.flow.write().turning = true;
-    screens.carousel.write().menu = 0x1u32;
+    screens.carousel.write().menu = CarouselMenu::StartRally;
     set_up.carousel_with(None)?;
     let item = screens.items.current(slot::START_RALLY);
     screens.loop_flags.write().item = item;

@@ -7,6 +7,7 @@ use crate::menu::owner::Screens;
 use crate::menu::screen_id::ScreenId;
 use crate::menu::screen_items_store::slot;
 use crate::menu::screen_loop::{Callee, List, SceneVar, Screen, SetUp, Step, screen_entry};
+use rc2k_core::scene::carousel::CarouselMenu;
 
 fn before(screens: &Screens) -> Result<(), Refused> {
     screens.items.set_current(
@@ -20,7 +21,7 @@ fn before(screens: &Screens) -> Result<(), Refused> {
 fn set_up_first(set_up: &SetUp) -> Result<(), Refused> {
     let screens = &set_up.menus.screens;
     screens.flow.write().turning = true;
-    screens.carousel.write().menu = 0x2u32;
+    screens.carousel.write().menu = CarouselMenu::NewSimulation;
     set_up.carousel_with(None)?;
     let item = screens.items.current(slot::NEW_SIMULATION);
     screens.loop_flags.write().item = item;

@@ -129,7 +129,10 @@ pub fn view_value(
     sun: &crate::scene::polygon_work_store::ViewSun,
     view: u32,
 ) -> Result<(usize, u32), Refused> {
-    Ok((drawn_view(race_view, view)?, sun.borrow().on_screen))
+    Ok((
+        drawn_view(race_view, view)?,
+        u32::from(sun.borrow().on_screen),
+    ))
 }
 
 /// The value into the view's block `eased_target` (`view_value`).

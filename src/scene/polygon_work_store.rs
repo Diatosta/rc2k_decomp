@@ -330,7 +330,7 @@ pub type ViewSun = PlainSlot<SunValues>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct SunValues {
-    pub on_screen: u32,
+    pub on_screen: bool,
     pub size: u32,
     pub hit: [u32; 2],
     pub place: [u32; 2],
@@ -340,7 +340,7 @@ pub struct SunValues {
 impl SunValues {
     pub const fn new() -> Self {
         Self {
-            on_screen: 0,
+            on_screen: false,
             size: 0,
             hit: [0; 2],
             place: [0; 2],

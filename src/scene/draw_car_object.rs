@@ -23,6 +23,7 @@ use crate::scene::draw_carousel_entry::{ENTRIES, find_object_of_kind};
 use crate::scene::draw_menu_object::draw_menu_object_with_steps;
 use crate::scene::load_slot_textures::load_slot_textures;
 use crate::scene::map_texture_places::map_texture_places;
+use rc2k_core::scene::carousel::CarouselMenu;
 
 // ---- game data ----
 
@@ -47,7 +48,7 @@ pub fn pick_pictures(
     data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     let screens = &menus.screens;
-    if screens.carousel.read().menu != 0xB {
+    if screens.carousel.read().menu != CarouselMenu::AllCars {
         return Ok(());
     }
     let entries = picked(

@@ -95,6 +95,9 @@ makes a test depend on the machine.
     tools/check_boundaries.py --matrix   # every module-to-module count, allowed ones too
     tools/check_boundaries.py --max N    # exit 1 above N violations
 
+It reads `src/`, `rc2k_core/src/`, `rc2k_base/src/` and `rc2k_platform/src/`: the layer rule for `src/`, no system crate
+(`libc`, `sdl3_sys`, ...) outside `rc2k_platform/src/` in any of them, no I/O in `rc2k_core`, and inside
+`rc2k_platform/src/` no `ffi` module using a sibling module. (The crates' own layers are the compiler's.)
 It finds the repository from its own place (or takes one as its argument). Known limits: it reads
 text, not the compiler's view (a glob import or a re-export hides a use; a `crate::x` inside a
 string or macro body counts), and a `#[cfg(test)]` on a single `use` line is skipped only when it
