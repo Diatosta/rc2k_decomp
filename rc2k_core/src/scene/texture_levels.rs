@@ -149,7 +149,7 @@ impl LevelTables<'_> {
         let mut added = 0u32;
         let level = if other { k.other_level } else { k.level };
         for (n, &p) in prefs.iter().enumerate() {
-            if p != 0 && p != u32::MAX {
+            if p != 0 && p != super::pictures::NONE {
                 added = added.wrapping_add(k.step);
                 let slot = k.first as usize + n;
                 self.tags[slot] = k.tag;

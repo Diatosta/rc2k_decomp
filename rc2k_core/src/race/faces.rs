@@ -4,6 +4,7 @@
 //! coordinates, normals, hide masks, gathering, depths and materials.
 
 use crate::Invalid;
+use crate::scene::polygon_mode::PolygonMode;
 
 /// A face record's size.
 pub const FACE_BYTES: usize = 0x40;
@@ -120,9 +121,9 @@ pub fn corners(points: [u32; 4]) -> [u32; 4] {
     c
 }
 
-/// 1 for each of the face's two textures that is animated, else 0.
-pub fn switches(textures: [u32; 2]) -> [u32; 2] {
-    textures.map(|t| u32::from(t != 0))
+/// Whether each of the face's two textures is animated.
+pub fn switches(textures: [u32; 2]) -> [bool; 2] {
+    textures.map(|t| t != 0)
 }
 
 /// A triangle's texture as `texture_coordinates` reads it (its 0x40-byte record).
@@ -142,7 +143,7 @@ pub struct Coordinates {
     /// The mapping, sign-extended.
     pub mapping: u32,
     /// 1 when the mapping is 0.
-    pub plain: u32,
+    pub plain: bool,
     /// The four corners' u, v.
     pub uv: [u32; 8],
 }
@@ -181,7 +182,7 @@ pub fn texture_coordinates(
     Coordinates {
         size: info.size | 0x8000_0000,
         mapping: info.mapping as i32 as u32,
-        plain: u32::from(info.mapping == 0),
+        plain: info.mapping == 0,
         uv,
     }
 }
@@ -258,9 +259,10 @@ pub fn takes_lamp(object: u32, lamps: u32) -> bool {
     object == LAMP_OBJECT && lamps != MOST_LAMPS
 }
 
-/// Whether the depth test goes off for a face: no texture animation and polygon mode 4.
+/// Whether the depth test goes off for a face: no texture animation and the added second
+/// texture's polygon mode.
 pub fn depth_test_off(animation: u32, mode: u32) -> bool {
-    animation == 0 && mode == 4
+    animation == 0 && mode == PolygonMode::Added.word()
 }
 
 /// Whether depth writing goes back on after a face: when it was turned off (a fixed bug: see
@@ -569,7 +571,7 @@ mod tests {
         );
         assert_eq!(corners([1, 2, 3, 3]), [1, 2, 3, NO_CORNER]);
         assert_eq!(corners([1, 2, 3, 4]), [1, 2, 3, 4]);
-        assert_eq!(switches([0, 7]), [0, 1]);
+        assert_eq!(switches([0, 7]), [false, true]);
     }
 
     #[test]
@@ -583,7 +585,7 @@ mod tests {
             pairs,
             |_| unreachable!(),
         );
-        assert_eq!((c.size, c.mapping, c.plain), (0x8000_0200, 0, 1));
+        assert_eq!((c.size, c.mapping, c.plain), (0x8000_0200, 0, true));
         assert_eq!(
             c.uv,
             [0x200, 0x400, 0x600, 0x800, 0x1FF_FE00, 0, 0xA00, 0xC00]
@@ -596,7 +598,7 @@ mod tests {
             pairs,
             |_| unreachable!(),
         );
-        assert_eq!((c.mapping, c.plain, c.uv[0]), (u32::MAX, 0, 0x100));
+        assert_eq!((c.mapping, c.plain, c.uv[0]), (u32::MAX, false, 0x100));
         let c = texture_coordinates(
             TextureInfo {
                 size: 0x100,

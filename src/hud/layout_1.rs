@@ -78,7 +78,7 @@ pub(super) fn layout_1(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Ref
         draw_markers::draw_markers(frame, hud, pen, draw_markers::MARKER_ROWS_1)?;
         keep_layout(hud);
     }
-    hud.block.quad.colour = 0xFFFF_FFFF;
+    hud.block.quad.colour = rc2k_core::hud::quads::WHITE;
     // Each player's signs lie across the middle of their own half, whole.
     keep(hud, Keep::PartMiddle);
     if has(f1, PACE_NOTES) {

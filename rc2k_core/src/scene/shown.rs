@@ -5,6 +5,8 @@
 pub const OBJECTS: u32 = 0x100;
 /// The texture set of the objects drawn with the other set.
 pub const OTHER_SET: u32 = 0x108;
+/// The kind of the object outside a race that takes the other texture set.
+const OTHER_WAY_KIND: u32 = 0x23A;
 
 /// What the race's tests read, each asked for where they read it: the object, the kind
 /// test's switches, an object's kind, the other way, whether the special objects are shown,
@@ -78,7 +80,7 @@ pub fn texture_set(
         return Err(SetError::TooHigh);
     }
     let other = if !in_race {
-        kind(object) == 0x23A
+        kind(object) == OTHER_WAY_KIND
     } else {
         let car_object = object.wrapping_sub(0x50);
         car_object < 0xA0 && car_word(car_object / 0x14).ok_or(SetError::NoBlock)? == 0x21

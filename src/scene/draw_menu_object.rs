@@ -7,6 +7,7 @@
 
 use crate::errors::Refused;
 use crate::scene::matrix::make_object_matrix;
+use rc2k_core::scene::lamps::LightKind;
 
 // ---- game data ----
 
@@ -27,7 +28,7 @@ pub fn draw_menu_object(
         mine.borrow_mut().shine = 0x200;
         step(Step::Matrix)?;
         light.borrow_mut().view_kind = 5u32;
-        light.borrow_mut().light_kind = 4u32;
+        light.borrow_mut().light_kind = LightKind::Lamps;
         step(Step::Draw)?;
         mine.borrow_mut().shine = 0x100;
         Ok(())

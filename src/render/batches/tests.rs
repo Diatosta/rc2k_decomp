@@ -34,9 +34,12 @@ fn a_switched_off_depth_test_still_writes() {
     states[0x0E] = 1;
     states[0x17] = 2;
     let p = pipeline_of(&states);
-    assert_eq!((p.depth_function, p.depth_write), (ALWAYS, true));
+    assert_eq!(
+        (p.depth_function, p.depth_write),
+        (Comparison::Always, true)
+    );
     states[0x07] = 1;
-    assert_eq!(pipeline_of(&states).depth_function, 2);
+    assert_eq!(pipeline_of(&states).depth_function, Comparison::Less);
 }
 
 #[test]
@@ -456,7 +459,10 @@ fn layered_faces_drawn_twice_gather_past_neighbours_sharing_an_edge() {
     let layered = Batches::of_layered(&commands, 640, 480, &|_| false, same, false);
     assert_eq!(layered.batches.len(), 2);
     assert_eq!(layered.batches[0].pipeline.blend, None);
-    assert_eq!(layered.batches[1].pipeline.blend, Some((5, 2)));
+    assert_eq!(
+        layered.batches[1].pipeline.blend,
+        Some((BlendFactor::SourceAlpha, BlendFactor::One))
+    );
     // In each pass's batch, the faces in their order.
     assert_eq!(layered.vertices[..3], one);
     assert_eq!(layered.vertices[3..6], two);
@@ -574,7 +580,7 @@ fn fans_of_the_fast_path_say_so_in_their_batches_and_merge_by_it() {
         .iter()
         .map(|b| (b.discard_free, b.pipeline.blend, b.vertices))
         .collect();
-    assert_eq!(kinds, [(true, None, 9), (false, Some((5, 6)), 3)]);
+    assert_eq!(kinds, [(true, None, 9), (false, ALPHA_BLEND, 3)]);
     // Off, nothing differs from the game's states.
     let without = Batches::of_layered(&commands, 640, 480, &|_| false, same, false);
     assert!(without.batches.iter().all(|b| !b.discard_free));
@@ -582,7 +588,7 @@ fn fans_of_the_fast_path_say_so_in_their_batches_and_merge_by_it() {
         without
             .batches
             .iter()
-            .all(|b| b.pipeline.blend == Some((5, 6)))
+            .all(|b| b.pipeline.blend == ALPHA_BLEND)
     );
     // The same triangles in the same places either way.
     let places = |b: &Batches| {

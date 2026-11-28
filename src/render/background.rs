@@ -38,6 +38,15 @@ pub enum Held {
     Rescaled { generation: u64 },
 }
 
+/// What `bring_up` did with a background.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Brought {
+    /// The picture was given to `upload`.
+    Uploaded,
+    /// The texture held the same picture already.
+    Kept,
+}
+
 /// Brings the noted background `pending` up to a retained texture of `bytes` bytes (the
 /// screen's rows) that holds `held`: when it does not already hold the same picture, `upload`
 /// is given the picture's bytes and `held` becomes it. Whether `upload` ran.
@@ -47,13 +56,13 @@ pub(super) fn bring_up(
     bytes: usize,
     buffers: &crate::gfx::picture::PictureBuffers,
     mut upload: impl FnMut(&[u8]) -> Result<(), String>,
-) -> Result<bool, String> {
+) -> Result<Brought, String> {
     const SMALL: &str = "the background's picture is smaller than the screen";
     match pending {
         Pending::Buffer { handle, generation } => {
             let now = Held::Buffer { handle, generation };
             if *held == Some(now) {
-                return Ok(false);
+                return Ok(Brought::Kept);
             }
             crate::gfx::picture::with_buffer_unchanged(buffers, handle, |picture| {
                 upload(picture.get(..bytes).ok_or(SMALL)?)
@@ -68,13 +77,13 @@ pub(super) fn bring_up(
         Pending::Rescaled { generation, pixels } => {
             let now = Held::Rescaled { generation };
             if *held == Some(now) {
-                return Ok(false);
+                return Ok(Brought::Kept);
             }
             upload(pixels.get(..bytes).ok_or(SMALL)?)?;
             *held = Some(now);
         }
     }
-    Ok(true)
+    Ok(Brought::Uploaded)
 }
 
 /// Whether a background was noted since the last frame's end check (`recorded_this_frame`).
@@ -181,7 +190,7 @@ mod tests {
         bytes: usize,
         buffers: &crate::gfx::picture::PictureBuffers,
         sent: &std::cell::RefCell<Vec<Vec<u8>>>,
-    ) -> Result<bool, String> {
+    ) -> Result<Brought, String> {
         bring_up(pending, held, bytes, buffers, |picture| {
             sent.borrow_mut().push(picture.to_vec());
             Ok(())
@@ -206,19 +215,19 @@ mod tests {
         let first = picture::generation(buffers, n).unwrap();
         assert_eq!(
             bring_up_kept(buffer(first), &mut held, 8, buffers, &sent),
-            Ok(true)
+            Ok(Brought::Uploaded)
         );
         assert_eq!(sent.borrow()[0], [7, 0, 0, 0, 0, 0, 0, 0]);
         assert_eq!(
             bring_up_kept(buffer(first), &mut held, 8, buffers, &sent),
-            Ok(false)
+            Ok(Brought::Kept)
         );
         assert_eq!(sent.borrow().len(), 1, "the same picture is not sent again");
         picture::write_bytes(buffers, n, 1, &[8]).unwrap();
         let second = picture::generation(buffers, n).unwrap();
         assert_eq!(
             bring_up_kept(buffer(second), &mut held, 8, buffers, &sent),
-            Ok(true)
+            Ok(Brought::Uploaded)
         );
         assert_eq!(sent.borrow()[1][..2], [7, 8]);
         // A picture smaller than the screen is refused, and the texture still holds the last.
@@ -232,7 +241,10 @@ mod tests {
         );
         // A copy is always sent, and is no picture buffer's state.
         let copy = Pending::Copy(vec![5; 9]);
-        assert_eq!(bring_up_kept(copy, &mut held, 8, buffers, &sent), Ok(true));
+        assert_eq!(
+            bring_up_kept(copy, &mut held, 8, buffers, &sent),
+            Ok(Brought::Uploaded)
+        );
         assert_eq!((sent.borrow()[2].len(), held.is_none()), (8, true));
         // A rescale by its generation, the pixels shared.
         let pixels = std::sync::Arc::new(vec![3u8; 8]);
@@ -242,15 +254,15 @@ mod tests {
         };
         assert_eq!(
             bring_up_kept(rescaled(4), &mut held, 8, buffers, &sent),
-            Ok(true)
+            Ok(Brought::Uploaded)
         );
         assert_eq!(
             bring_up_kept(rescaled(4), &mut held, 8, buffers, &sent),
-            Ok(false)
+            Ok(Brought::Kept)
         );
         assert_eq!(
             bring_up_kept(rescaled(5), &mut held, 8, buffers, &sent),
-            Ok(true)
+            Ok(Brought::Uploaded)
         );
         assert_eq!(sent.borrow().len(), 5);
         picture::give_back(buffers, picture::Buffer::Key);

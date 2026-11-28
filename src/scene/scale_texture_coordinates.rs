@@ -29,13 +29,11 @@ pub fn scale_entries(
     entries: &Listed,
 ) -> Result<(), Refused> {
     use rc2k_core::scene::texture_coordinates as coordinates;
-    let switches: [u32; 2] = [
-        poly.scalars.borrow().polygon_sides[0],
-        poly.scalars.borrow().polygon_sides[1],
-    ];
+    let sides = poly.scalars.borrow().polygon_sides;
+    let switches = [sides.first, sides.second];
     for entry in entries {
         for (pair, switch) in switches.into_iter().enumerate() {
-            if switch == 0 {
+            if !switch {
                 continue;
             }
             for at in [8 + pair * 8, 0xC + pair * 8] {

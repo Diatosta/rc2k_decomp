@@ -119,7 +119,7 @@ fn fetch_value(
 fn view_scene(
     o: Owners<'_>,
     run: crate::scene::workers::PartRun<'_>,
-    filter: [u32; 3],
+    filter: crate::scene::polygon_work_store::FilterSwitches,
     reads: crate::scene::workers::DrawReads<'_>,
 ) -> Result<(), Refused> {
     let crate::scene::workers::PartRun {
@@ -384,7 +384,7 @@ fn draw_players_beside(
             Piece::Mirror(p) => 2 + p,
         })
         .collect();
-    let filters: SmallVec<[[u32; 3]; 8]> = slots
+    let filters: SmallVec<[crate::scene::polygon_work_store::FilterSwitches; 8]> = slots
         .iter()
         .map(|&slot| filter_input(&o.scene.scratch, slot))
         .collect();
@@ -531,7 +531,7 @@ fn prepare_view_state(
                 .polygon
                 .scalars
                 .borrow_mut()
-                .view_mirrored = 0;
+                .view_mirrored = false;
         }
     }
     set_hud_flags(race, blocks, views)?;

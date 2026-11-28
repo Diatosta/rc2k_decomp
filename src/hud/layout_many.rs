@@ -282,9 +282,5 @@ pub fn layout_many(frame: &Frame, hud: &mut Hud, pen: Pen, views: u32) -> Result
 
 /// The start value of player `n`'s needle sign: the first two players' own, the others' the first's.
 fn kept_start(panel: &Panel, n: usize, first: u32) -> u32 {
-    match n {
-        0 => first,
-        1 => panel.start_values[1],
-        _ => first,
-    }
+    if n == 1 { panel.start_values[1] } else { first }
 }

@@ -1,16 +1,16 @@
 use super::*;
 
-/// What makes up a pipeline. The comparisons and factors are Direct3D's numbers.
+/// What makes up a pipeline.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct PipelineKey {
-    /// Direct3D's culling: 1 none, 2 clockwise, 3 counter-clockwise on the screen.
-    pub cull: u32,
+    /// The triangles dropped by their winding on the screen.
+    pub cull: Culling,
     /// The depth test's comparison (always, when the test is off: writing goes on regardless,
     /// which a GPU's switched-off test would stop).
-    pub depth_function: u32,
+    pub depth_function: Comparison,
     pub depth_write: bool,
     /// The blend's source and target factors.
-    pub blend: Option<(u32, u32)>,
+    pub blend: Option<(BlendFactor, BlendFactor)>,
     /// False for a depth clear: only the depth is written.
     pub colour: bool,
 }
@@ -30,17 +30,16 @@ impl PipelineKey {
     /// culling is off.
     pub fn cull_face(&self) -> Option<u32> {
         match self.cull {
-            3 => Some(0x0405),
-            2 => Some(0x0404),
-            _ => None,
+            Culling::CounterClockwise => Some(0x0405),
+            Culling::Clockwise => Some(0x0404),
+            Culling::Off => None,
         }
     }
 
-    /// The GL depth comparison (`GL_NEVER` .. `GL_ALWAYS`) of the key's number; a number that
-    /// is no comparison passes, as the rasteriser's.
+    /// The GL depth comparison (`GL_NEVER` .. `GL_ALWAYS`) of the key's.
     pub fn depth_func(&self) -> u32 {
         const GL_NEVER: u32 = 0x0200;
-        GL_NEVER + u32::from(Comparison::of(self.depth_function).code() - Comparison::Never.code())
+        GL_NEVER + u32::from(self.depth_function.code() - Comparison::Never.code())
     }
 
     /// The states that must be set after `was` (all of them when nothing was set yet). A

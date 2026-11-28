@@ -25,6 +25,7 @@ use crate::race::owner_shared::RaceShared;
 use crate::scene::owner::Scene;
 use crate::scene::texture_needs::TEXTURES;
 use rc2k_core::Invalid;
+use rc2k_core::scene::textures::Memory;
 
 // ---- game data ----
 
@@ -68,8 +69,9 @@ impl rc2k_core::scene::textures::TextureMemory for GameMemory<'_> {
     }
     fn forget_kinds(&mut self) {
         let textures = &self.scene.textures;
-        textures.kinds.borrow_mut().kind_first_slots[..TEXTURES].fill(u32::MAX);
-        textures.first_textures_mut()[..TEXTURES].fill(u32::MAX);
+        textures.kinds.borrow_mut().kind_first_slots[..TEXTURES]
+            .fill(rc2k_core::scene::textures::NONE);
+        textures.first_textures_mut()[..TEXTURES].fill(rc2k_core::scene::textures::NONE);
     }
     fn set_first_slot(&mut self, texture: u32, slot: u32) {
         self.scene.textures.kinds.borrow_mut().kind_first_slots[texture as usize] = slot;
@@ -96,7 +98,7 @@ pub fn try_allocate_textures(
     scene: &Scene,
     gfx: &crate::gfx::owner::Gfx,
     d3d: &crate::d3d::owner::D3d,
-) -> Result<bool, BadInput> {
+) -> Result<Memory, BadInput> {
     Ok(rc2k_core::scene::textures::try_allocate(
         &mut GameMemory { shared, scene },
         &mut |call| {

@@ -30,6 +30,7 @@ use crate::scene::list_object_textures::list_object_textures;
 use crate::scene::measure_object::measure_object;
 use crate::scene::objects::{FACES, FILE_ROOM, SLOTS};
 use crate::scene::set_object_file_names::set_object_file_names;
+use rc2k_core::scene::object_shape::{ALL_GROUPS, NO_GROUP};
 use rc2k_core::scene::object_shape::{
     PARTS, Parsed, ShapeRequest, car_masks, first_part_slots, parse_shape,
 };
@@ -44,6 +45,11 @@ const GROUPS: [u32; PARTS] = [
 ];
 /// The first slot a car's object is loaded into is 0x50; a car has 0x14 slots.
 const FIRST_CAR_SLOT: u32 = 0x50;
+/// The parts of a car (its slots from the first): the first loads the whole car, 0xA takes the
+/// rest again and 0xB the whole file.
+const FIRST_PART: u32 = 0;
+const REST_PART: u32 = 0xA;
+const WHOLE_PART: u32 = 0xB;
 
 const NO_POINT_MEMORY: FatalError = FatalError {
     code: 0x8060_0010,
@@ -120,14 +126,14 @@ pub fn load_object(
         ground_drop: GROUND_DROP,
     };
     if slot < FIRST_CAR_SLOT {
-        let planned = plan(&file, slot, request(u32::MAX, true), false)?;
+        let planned = plan(&file, slot, request(ALL_GROUPS, true), false)?;
         store(race, scene, &planned)?;
         return check(race, scene);
     }
     let known = find_object_kind(race, kind);
     // The kind's light record, from its groups; a kind none of the known ones takes the place
     // after the 34 records, which reads on into the gear figures (`group_at`).
-    let mut groups = [u32::MAX; PARTS];
+    let mut groups = [NO_GROUP; PARTS];
     for (group, &offset) in groups.iter_mut().zip(&GROUPS) {
         *group = race
             .light_records()
@@ -141,7 +147,7 @@ pub fn load_object(
     let first = car * 0x14 + FIRST_CAR_SLOT;
     scene.object_work_mut().loading_car = [car, part, first];
     match part {
-        0 => {
+        FIRST_PART => {
             for car_slot in first_part_slots(&masks) {
                 let planned = plan(
                     &file,
@@ -152,12 +158,12 @@ pub fn load_object(
                 store(race, scene, &planned)?;
             }
         }
-        0xA => {
+        REST_PART => {
             let planned = plan(&file, slot, request(masks.rest, false), false)?;
             store(race, scene, &planned)?;
         }
-        0xB => {
-            let planned = plan(&file, slot, request(u32::MAX, true), false)?;
+        WHOLE_PART => {
+            let planned = plan(&file, slot, request(ALL_GROUPS, true), false)?;
             store(race, scene, &planned)?;
         }
         _ => {}

@@ -192,7 +192,7 @@ pub fn list_object_face(
     if list.len() as u32 >= LIST_ROOM {
         return Err(BadInput("no room in the list of faces").into());
     }
-    ctx.view.object.borrow_mut().see_through = 0x100u32;
+    ctx.view.object.borrow_mut().see_through = crate::scene::object_place::SOLID;
     let (bytes, count) = face_bytes(&ctx.reads.stage.object_faces, face)?;
     let mut world = GameFace(
         race,

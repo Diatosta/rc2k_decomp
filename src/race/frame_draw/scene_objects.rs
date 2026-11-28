@@ -9,6 +9,10 @@ use crate::race::lamp_work::Flare;
 use crate::race::view_scratch::DrawCtx;
 use crate::race::work_store::RaceWorkReads;
 use crate::scene::draw_described_object::{DescribedMatrix, Description};
+use crate::scene::polygon_work_store::FilterSwitches;
+use crate::scene::polygon_work_store::Sides;
+use rc2k_core::scene::lamps::LightKind;
+use rc2k_core::scene::polygon_mode::PolygonMode;
 use std::cell::Cell;
 
 /// `race::start_kept_reflections`: the 0x400 kept reflection normals cleared to -999 and
@@ -59,7 +63,7 @@ fn draw_slot_object(
         ctx.reads.stage_prefs.read(|p| p.sun_turn).wrapping_neg();
     ctx.view.light.borrow_mut().light_turns[1] = ctx.reads.stage_prefs.read(|p| p.sun_height);
     ctx.view.light.borrow_mut().view_kind = 1;
-    ctx.view.light.borrow_mut().light_kind = 2;
+    ctx.view.light.borrow_mut().light_kind = LightKind::Gathered;
     ctx.view.matrices.borrow_mut().object_turn_matrix = slot.matrix;
     let place = [
         slot.place[0],
@@ -182,12 +186,11 @@ pub fn draw_screen_quad(
     crate::scene::clip_polygon_to_screen::clip_polygon_to_screen(part, poly, reads.course())?;
     if poly.scalars.borrow().polygon_vertex_count >= 3 {
         crate::scene::depth_buffer_on::depth_buffer(part, false);
-        poly.scalars.borrow_mut().polygon_textures[0] = u32::MAX;
-        face.borrow_mut().polygon_mode = 0u32;
-        poly.scalars.borrow_mut().polygon_sides[0] = 1u32;
-        poly.scalars.borrow_mut().polygon_sides[1] = 0u32;
+        poly.scalars.borrow_mut().polygon_textures[0] = rc2k_core::scene::textures::NONE;
+        face.borrow_mut().polygon_mode = PolygonMode::Plain.word();
+        poly.scalars.borrow_mut().polygon_sides = Sides::FIRST_ONLY;
         crate::scene::draw_polygon::draw_polygon_with_steps(view, part, &reads, screen)?;
-        face.borrow_mut().polygon_mode = 0u32;
+        face.borrow_mut().polygon_mode = PolygonMode::Plain.word();
         crate::scene::depth_buffer_on::depth_buffer(part, true);
     }
     poly.scalars.borrow_mut().polygon_colour = 0x00FF_FFFFu32;
@@ -209,9 +212,8 @@ pub fn draw_view_tint(
     view.quad.borrow_mut().corners[4] = 0u32;
     view.quad.borrow_mut().corners[5] = view.polygon.window.borrow().view_size[1];
     view.quad.borrow_mut().colour[0] = 0x20_4080u32;
-    poly.scalars.borrow_mut().polygon_textures[0] = u32::MAX;
-    poly.scalars.borrow_mut().polygon_sides[0] = 1u32;
-    poly.scalars.borrow_mut().polygon_sides[1] = 0u32;
+    poly.scalars.borrow_mut().polygon_textures[0] = rc2k_core::scene::textures::NONE;
+    poly.scalars.borrow_mut().polygon_sides = Sides::FIRST_ONLY;
     draw_screen_quad(poly, part, face, reads, screen, view)
 }
 
@@ -403,7 +405,7 @@ pub fn car_light_flares(ctx: &DrawCtx, car: usize) -> Result<(), Refused> {
     // The table is the image's and nothing writes it: its entries are 0 .. 33, the 34 records'.
     let record = index as usize;
     ctx.view.light.borrow_mut().view_kind = 1u32;
-    ctx.view.light.borrow_mut().light_kind = 3u32;
+    ctx.view.light.borrow_mut().light_kind = LightKind::Car;
     ctx.view.object.borrow_mut().size = 2u32;
     ctx.view.light.borrow_mut().other_light = 0x0060_6060u32;
     let pair = |at: u32, left: u32, right: u32| light_pair(ctx, car, record, at, left, right);
@@ -691,7 +693,7 @@ pub fn draw_flare(
     view.cars.borrow_mut().object_number = held.object_number;
     ctx.view.light.borrow_mut().view_kind = 2u32;
     place_object_matrix(ctx)?;
-    ctx.view.light.borrow_mut().light_kind = 0u32;
+    ctx.view.light.borrow_mut().light_kind = LightKind::Off;
     crate::scene::draw_scene_object::draw_scene_object_with_steps(ctx, Some(entry))
 }
 
@@ -715,7 +717,7 @@ fn draw_lamp_flare(ctx: &crate::race::view_scratch::DrawCtx<'_>, lamp: u32) -> R
     ctx.view.cars.borrow_mut().object_number = marker;
     ctx.view.light.borrow_mut().view_kind = 2u32;
     place_object_matrix(ctx)?;
-    ctx.view.light.borrow_mut().light_kind = 0u32;
+    ctx.view.light.borrow_mut().light_kind = LightKind::Off;
     // The object is placed by `turned_matrix`, as `place_object_matrix` leaves it
     // (`view_kind` is 2 here, so it always ends by placing the object).
     crate::scene::draw_scene_object::draw_scene_object_with_steps(
@@ -734,18 +736,14 @@ fn draw_face_entry(ctx: &crate::race::view_scratch::DrawCtx<'_>, face: u32) -> R
     ctx.view.face.borrow_mut().course_face = face;
     let kind = crate::race::course_places::face_field::<u8>(ctx.reads.course(), face, 0)?;
     if kind == 0xFF || kind < 0x10 {
-        ctx.view.polygon.scalars.borrow_mut().smooth = 1;
-        ctx.view.polygon.scalars.borrow_mut().plain_first = 1;
-        ctx.view.polygon.scalars.borrow_mut().plain_second = 1;
+        ctx.view.polygon.scalars.borrow_mut().filter = FilterSwitches::ALL_ON;
         if kind == 0xFF {
             // The description is the face.
             crate::scene::draw_described_object::draw_described_face(ctx, face)?;
         } else {
             crate::race::course_faces::draw_tinted_face(ctx, face)?;
         }
-        ctx.view.polygon.scalars.borrow_mut().smooth = 0;
-        ctx.view.polygon.scalars.borrow_mut().plain_first = 0;
-        ctx.view.polygon.scalars.borrow_mut().plain_second = 0;
+        ctx.view.polygon.scalars.borrow_mut().filter = FilterSwitches::default();
     }
     Ok(())
 }

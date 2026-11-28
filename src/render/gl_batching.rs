@@ -685,7 +685,8 @@ mod dump_breaks {
                     shared = Some(std::sync::Arc::new(states));
                 }
                 let number = r.dword();
-                let texture = (number != u32::MAX).then(|| notes[number as usize]);
+                let texture = (number != crate::render::dev::dump::NO_TEXTURE_NUMBER)
+                    .then(|| notes[number as usize]);
                 list.push_fan(
                     &vertices,
                     shared.clone().unwrap(),

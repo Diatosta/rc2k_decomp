@@ -125,7 +125,7 @@ pub fn mirror_view_window(
         part,
     )?;
     // `draw_mode` is not written here either: see `full_view_window`.
-    poly.scalars.borrow_mut().view_mirrored = 1;
+    poly.scalars.borrow_mut().view_mirrored = true;
     Ok(())
 }
 

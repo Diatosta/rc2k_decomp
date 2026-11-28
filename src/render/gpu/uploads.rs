@@ -2,6 +2,25 @@
 //! frame's vertices, the pipeline changes noted, and the menu's background.
 
 use super::*;
+use crate::render::background::Brought;
+
+/// What a frame draws of the noted background.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Underlay {
+    /// No background was noted.
+    None,
+    /// The background texture holds it already: drawn under the canvas.
+    Held,
+    /// The background texture is drawn under the canvas, its upload sent with the flush.
+    Uploaded,
+}
+
+impl Underlay {
+    /// Whether the background texture is drawn under the canvas.
+    pub(super) fn drawn(self) -> bool {
+        self != Self::None
+    }
+}
 
 impl Gpu {
     /// `bytes` into the transfer buffer `transfer` from `at` (cycled when `at` is 0: the last
@@ -83,10 +102,10 @@ impl Gpu {
     pub(super) fn bring_up_background(
         &mut self,
         picture_copy: &mut Option<Vec<u8>>,
-    ) -> Result<(bool, bool), String> {
+    ) -> Result<Underlay, String> {
         use crate::render::background::Pending;
         let Some(pending) = crate::render::background::take() else {
-            return Ok((false, false));
+            return Ok(Underlay::None);
         };
         let bytes = self.width as usize * self.height as usize * 4;
         let buffers = crate::d3d::device::handles().pictures;
@@ -113,10 +132,11 @@ impl Gpu {
                     .fill_transfer(self.background_transfer, 0, picture, true)
             },
         )?;
-        if upload {
+        if upload == Brought::Uploaded {
             crate::render::BACKGROUND_UPLOAD_BYTES
                 .fetch_add(bytes as u64, std::sync::atomic::Ordering::Relaxed);
+            return Ok(Underlay::Uploaded);
         }
-        Ok((true, upload))
+        Ok(Underlay::Held)
     }
 }

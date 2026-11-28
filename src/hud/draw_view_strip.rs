@@ -11,6 +11,7 @@ use crate::gfx::strips::Strips;
 use crate::race::owner::Race;
 use crate::race::view_scratch::ViewScratch;
 use crate::scene::owner::Scene;
+use crate::scene::polygon_work_store::Sides;
 use crate::system::owner::System;
 use rc2k_core::hud::anchor::{BoxRatio, Rule};
 use rc2k_core::hud::strips;
@@ -104,9 +105,8 @@ fn quad(
         polygon.scalars.borrow_mut().polygon_textures[0] = t;
     }
     scene.drawing.scene.borrow_mut().polygon_alpha = 0xFF;
-    set_quad_input(scratch, 0, 0xFFFF_FFFF);
-    polygon.scalars.borrow_mut().polygon_sides[0] = 1;
-    polygon.scalars.borrow_mut().polygon_sides[1] = 0;
+    set_quad_input(scratch, 0, rc2k_core::hud::quads::WHITE);
+    polygon.scalars.borrow_mut().polygon_sides = Sides::FIRST_ONLY;
     crate::scene::draw_flat_quad::draw_flat_quad(
         polygon,
         part,

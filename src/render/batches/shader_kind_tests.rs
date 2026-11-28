@@ -106,8 +106,8 @@ fn a_batchs_kind_is_its_passes_kinds() {
         first_vertex: 0,
         vertices: 3,
         pipeline: PipelineKey {
-            cull: 1,
-            depth_function: 4,
+            cull: Culling::Off,
+            depth_function: Comparison::LessOrEqual,
             depth_write: true,
             blend: None,
             colour: true,

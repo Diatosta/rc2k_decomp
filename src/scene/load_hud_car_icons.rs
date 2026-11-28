@@ -41,7 +41,7 @@ pub fn load_hud_car_icons(
     let shared = &race.shared;
     use rc2k_core::scene::car_icons;
     let texture: u32 = scene.textures.first_textures()[193];
-    if texture == u32::MAX {
+    if texture == rc2k_core::scene::textures::NONE {
         return Ok(());
     }
     let player = if let Some(net_race) = net_race.get() {

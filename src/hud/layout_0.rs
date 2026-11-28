@@ -84,7 +84,7 @@ pub(super) fn layout_0_on(frame: &Frame, hud: &mut Hud, pen: Pen, map: u32) -> R
         draw_marker::draw_marker(frame, hud, pen)?;
         keep_layout(hud);
     }
-    hud.block.quad.colour = 0xFFFF_FFFF;
+    hud.block.quad.colour = rc2k_core::hud::quads::WHITE;
     if has(flags, PACE_NOTES) {
         draw_signs::draw_signs(frame, hud, pen, &draw_signs::LAYOUT_0)?;
     }

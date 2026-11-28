@@ -18,6 +18,7 @@ pub mod object_shape;
 pub mod objects;
 pub mod pictures;
 pub mod places;
+pub mod polygon_mode;
 pub mod polygons;
 pub mod projection;
 pub mod reflection;

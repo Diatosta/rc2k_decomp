@@ -9,6 +9,7 @@ use crate::race::owner_course::Course;
 use crate::race::view_state::ViewState;
 use crate::scene::draw_described_object::{DescribedMatrix, Description};
 use crate::scene::view_matrices::ViewMatrices;
+use rc2k_core::scene::lamps::LightKind;
 
 /// `race::draw_distance_settings`: the draw distance's level
 /// (`race().course.stage_prefs.draw_distance_level`, held to 0 ..= 4 by sign) picks from six
@@ -307,7 +308,7 @@ pub fn view_matrices(
         m,
         *view.state.borrow(),
         &mut view.car.borrow_mut(),
-        view.polygon.scalars.borrow().view_mirrored != 0,
+        view.polygon.scalars.borrow().view_mirrored,
     )
 }
 
@@ -449,7 +450,7 @@ pub fn camera_view(
         view_matrices(reads.course(), m, view)?;
         return Ok(());
     }
-    let place: [u32; 3] = if view.polygon.scalars.borrow().view_mirrored == 0 {
+    let place: [u32; 3] = if !view.polygon.scalars.borrow().view_mirrored {
         view.vars.borrow_mut().view_scale = view.car.borrow().camera_zoom;
         for (from, to) in [
             (view.car.borrow().camera_heading, 0usize),
@@ -559,7 +560,7 @@ pub fn draw_sky(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), Refu
     ctx.view.light.borrow_mut().light_turns[1] = 0;
     ctx.view.face.borrow_mut().no_far_clip = 1;
     crate::scene::glow_render_states::glow_render_states(ctx.part);
-    ctx.view.light.borrow_mut().light_kind = 0u32;
+    ctx.view.light.borrow_mut().light_kind = LightKind::Off;
     // The matrix is taken where its copy was left: past `made_object_matrix`.
     crate::scene::draw_scene_object::draw_scene_object_with_steps(
         ctx,

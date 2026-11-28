@@ -22,6 +22,7 @@ use crate::scene::count_texture_needs::count_texture_needs;
 use crate::scene::raise_texture_needs::raise_texture_needs;
 use crate::scene::texture_steps::{DONE, FAILED, STEPS};
 use crate::scene::try_allocate_textures::try_allocate_textures;
+use rc2k_core::scene::textures::Memory;
 use std::ffi::CStr;
 
 // ---- game data ----
@@ -50,26 +51,25 @@ pub enum Step {
     Unless(usize, &'static [Step]),
 }
 
-/// What the function calls.
+/// What the function calls (all but the try, which `try_memory` answers).
 pub enum Call {
     Text(&'static CStr, bool),
     Number(u32, bool),
-    Raise {
-        level: u32,
-        tag: u32,
-    },
-    /// Answers whether the memory was had.
-    Try,
+    Raise { level: u32, tag: u32 },
     Release,
     CountNeeds,
 }
 
-/// True when a try succeeded.
+/// What a try gets: the memory was had (which ends the list) or not.
+type Try<'a> = &'a mut dyn FnMut() -> Result<Memory, Refused>;
+
+/// Whether a try got the memory (`Memory::NotHad` for a list without one).
 fn run(
     scene: &crate::scene::owner::Scene,
     steps: &'static [Step],
-    call: &mut dyn FnMut(Call) -> Result<bool, Refused>,
-) -> Result<bool, Refused> {
+    call: &mut dyn FnMut(Call) -> Result<(), Refused>,
+    try_memory: Try<'_>,
+) -> Result<Memory, Refused> {
     for step in steps {
         match *step {
             Step::Text(text, newline) => {
@@ -90,8 +90,8 @@ fn run(
                 *counter = counter.wrapping_add(1);
             }
             Step::Try => {
-                if call(Call::Try)? {
-                    return Ok(true);
+                if try_memory()? == Memory::Had {
+                    return Ok(Memory::Had);
                 }
             }
             Step::Release => {
@@ -102,17 +102,18 @@ fn run(
             }
             Step::Unless(flag, inner) => {
                 let skipped = scene.texture_places().step_flags[flag] != 0;
-                if !skipped && run(scene, inner, call)? {
-                    return Ok(true);
+                if !skipped && run(scene, inner, call, try_memory)? == Memory::Had {
+                    return Ok(Memory::Had);
                 }
             }
         }
     }
-    Ok(false)
+    Ok(Memory::NotHad)
 }
 
 pub fn build_texture_catalogue(
-    call: &mut dyn FnMut(Call) -> Result<bool, Refused>,
+    call: &mut dyn FnMut(Call) -> Result<(), Refused>,
+    try_memory: Try<'_>,
     scene: &crate::scene::owner::Scene,
 ) -> Result<(), Refused> {
     {
@@ -122,11 +123,11 @@ pub fn build_texture_catalogue(
             *flag = (n == 0) as u32;
         }
     }
-    if run(scene, &STEPS, call)? {
-        run(scene, &DONE, call)?;
+    if run(scene, &STEPS, call, try_memory)? == Memory::Had {
+        run(scene, &DONE, call, try_memory)?;
         return Ok(());
     }
-    run(scene, &FAILED, call)?;
+    run(scene, &FAILED, call, try_memory)?;
     Err(NOT_ENOUGH.into())
 }
 
@@ -145,14 +146,14 @@ pub fn build_texture_catalogue_logged(
                 Call::Raise { level, tag } => {
                     raise_texture_needs(level, tag, scene);
                 }
-                Call::Try => return Ok(try_allocate_textures(shared, scene, gfx, d3d)?),
                 Call::Release => crate::d3d::device::release_all_textures(gfx),
                 Call::CountNeeds => {
                     count_texture_needs(scene)?;
                 }
             }
-            Ok(false)
+            Ok(())
         },
+        &mut || Ok(try_allocate_textures(shared, scene, gfx, d3d)?),
         scene,
     )
 }

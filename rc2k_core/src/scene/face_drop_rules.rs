@@ -68,6 +68,11 @@ pub trait FaceWorld {
     fn kind_byte(&self, kind: u32) -> u32;
 }
 
+/// A part's wake count (`FaceWorld::line_value`) that is not set: the lowest signed word.
+const WAKE_NOT_SET: u32 = 0x8000_0000;
+/// The fewest wake counts a part's wake face is drawn with.
+const SHORTEST_WAKE: u32 = 0xA;
+
 /// The tests in their fixed order; Ok(true): the face is dropped. Refuses an object's number
 /// past the tables (outside a race) and no block for a face of kind 0x1C.
 pub fn dropped(w: &mut impl FaceWorld, face: Face) -> Result<bool, Invalid> {
@@ -129,7 +134,7 @@ pub fn dropped(w: &mut impl FaceWorld, face: Face) -> Result<bool, Invalid> {
             return Ok(true);
         }
         let value = w.line_value(extra)?;
-        if value == 0x8000_0000 || value < 0xA {
+        if value == WAKE_NOT_SET || value < SHORTEST_WAKE {
             return Ok(true);
         }
     } else if kind != 0 && extra != w.kind_byte(kind) {

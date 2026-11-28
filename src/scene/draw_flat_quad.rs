@@ -14,6 +14,9 @@
 use crate::errors::Refused;
 use crate::math::x87;
 use crate::race::owner_course::CourseReads;
+use crate::scene::polygon_work_store::Sides;
+use rc2k_core::scene::polygon_mode::PolygonMode;
+use rc2k_core::scene::projection::MADE_POINT;
 
 #[allow(
     clippy::too_many_arguments,
@@ -57,9 +60,10 @@ pub fn draw_flat_quad(
         v(n, 0x18, depth);
     }
     for item in part.polygon.entries.iter().take(4) {
-        item.point.set(0xFFFF_FFFF);
+        item.point.set(MADE_POINT);
     }
-    poly.scalars.borrow_mut().polygon_colour = view.quad.borrow().colour[0] & 0xFF_FFFF;
+    poly.scalars.borrow_mut().polygon_colour =
+        view.quad.borrow().colour[0] & rc2k_core::scene::lamps::RGB_MASK;
     for item in part.polygon.entries.iter().take(4) {
         item.light.set(0);
     }
@@ -73,13 +77,12 @@ pub fn draw_flat_quad(
     crate::scene::scale_texture_coordinates::scale_texture_coordinates(&part.polygon, poly)?;
     crate::scene::clip_polygon_to_screen::clip_polygon_to_screen(part, poly, course)?;
     if poly.scalars.borrow().polygon_vertex_count >= 3 {
-        face.borrow_mut().polygon_mode = 6;
-        poly.scalars.borrow_mut().polygon_sides[0] = 1;
-        poly.scalars.borrow_mut().polygon_sides[1] = 0;
+        face.borrow_mut().polygon_mode = PolygonMode::Translucent.word();
+        poly.scalars.borrow_mut().polygon_sides = Sides::FIRST_ONLY;
         crate::scene::depth_buffer_on::depth_buffer(part, false);
         crate::scene::draw_polygon::draw_polygon_with_steps(view, part, &reads, screen)?;
         crate::scene::depth_buffer_on::depth_buffer(part, true);
     }
-    poly.scalars.borrow_mut().polygon_colour = 0xFF_FFFF;
+    poly.scalars.borrow_mut().polygon_colour = rc2k_core::scene::lamps::WHITE;
     Ok(())
 }

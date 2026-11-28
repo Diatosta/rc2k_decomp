@@ -35,7 +35,7 @@ pub fn fog_entries(
     if entries.is_empty() {
         return Err(BadInput("a polygon of no vertices").into());
     }
-    if entries.iter().any(|entry| entry.record.get() == 0) {
+    if entries.iter().any(|entry| !entry.has_record()) {
         return Err(BadInput("an entry without its record").into());
     }
     let length = table_length(view)?;

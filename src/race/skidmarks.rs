@@ -5,6 +5,8 @@
 
 use crate::errors::BadInput;
 use crate::errors::Refused;
+use crate::scene::polygon_work_store::Sides;
+use rc2k_core::scene::polygon_mode::PolygonMode;
 
 /// A whole number plus a float, as an 80-bit extended value.
 #[cfg(test)]
@@ -237,16 +239,15 @@ fn draw_skidmarks(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), Re
         if ctx.view.polygon.scalars.borrow().polygon_vertex_count >= 3 {
             ctx.view.polygon.scalars.borrow_mut().polygon_colour = 0u32;
             crate::scene::depth_test_off::depth_test_off(ctx.part);
-            ctx.view.face.borrow_mut().polygon_mode = 3u32;
-            ctx.view.polygon.scalars.borrow_mut().polygon_sides[0] = 0u32;
-            ctx.view.polygon.scalars.borrow_mut().polygon_sides[1] = 1u32;
+            ctx.view.face.borrow_mut().polygon_mode = PolygonMode::Blended.word();
+            ctx.view.polygon.scalars.borrow_mut().polygon_sides = Sides::SECOND_ONLY;
             crate::scene::draw_polygon::draw_polygon_with_steps(
                 ctx.view,
                 ctx.part,
                 &ctx.reads,
                 &ctx.reads.screen,
             )?;
-            ctx.view.face.borrow_mut().polygon_mode = 0u32;
+            ctx.view.face.borrow_mut().polygon_mode = PolygonMode::Plain.word();
             crate::scene::depth_test_on::depth_test_on(ctx.part);
         }
         ctx.view.polygon.scalars.borrow_mut().polygon_colour = 0x00FF_FFFFu32;

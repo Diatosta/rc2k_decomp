@@ -4,6 +4,7 @@ use super::*;
 
 /// What the batches before the one being drawn left set, so that a batch sets only what differs,
 /// and the counts the frame's statistics take.
+#[derive(Default)]
 struct BatchState {
     last_pipeline: Option<PipelineKey>,
     /// The program in use and what it is for.
@@ -12,7 +13,7 @@ struct BatchState {
     free_draws: u64,
     switches: u64,
     last_arrays: Option<(usize, usize)>,
-    last_sampler: u32,
+    last_sampler: Option<u32>,
     scissored: bool,
 }
 
@@ -23,21 +24,6 @@ pub(super) struct LayerScratch {
     places: Vec<u32>,
     /// Each vertex's two passes' places.
     layers: Vec<[u32; 2]>,
-}
-
-impl Default for BatchState {
-    fn default() -> BatchState {
-        BatchState {
-            last_pipeline: None,
-            in_use: None,
-            last_second: None,
-            free_draws: 0,
-            switches: 0,
-            last_arrays: None,
-            last_sampler: u32::MAX,
-            scissored: false,
-        }
-    }
 }
 
 impl Gpu {
@@ -418,10 +404,10 @@ impl Gpu {
         }
         let sampler = self.samplers
             [batch.linear as usize + 2 * batch.clamp as usize + 4 * batch.mips as usize];
-        if sampler != state.last_sampler {
+        if state.last_sampler != Some(sampler) {
             gl.bind_sampler(0, sampler);
             gl.bind_sampler(1, sampler);
-            state.last_sampler = sampler;
+            state.last_sampler = Some(sampler);
         }
     }
 

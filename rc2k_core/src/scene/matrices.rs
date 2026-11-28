@@ -12,6 +12,9 @@ use super::places::{Places, loaded};
 use super::trig;
 use crate::math::vector;
 
+/// A float's sign bit (a word of only it is minus zero).
+const SIGN_BIT: u32 = 0x8000_0000;
+
 /// A matrix's bytes.
 pub const MATRIX_LEN: u32 = 0x40;
 
@@ -147,7 +150,7 @@ pub struct Turn {
 impl Turn {
     /// The sine with its sign bit flipped.
     pub fn negated(self) -> u32 {
-        self.sine ^ 0x8000_0000
+        self.sine ^ SIGN_BIT
     }
 }
 
@@ -231,7 +234,7 @@ pub fn unit_vector(p: &mut impl Places, l: &Layout, from: u32, out: u32) {
         p.set_float(out.wrapping_add(4 * n), v as f32);
     }
     for n in 0..3 {
-        if p.dword(out.wrapping_add(4 * n)) == 0x8000_0000 {
+        if p.dword(out.wrapping_add(4 * n)) == SIGN_BIT {
             p.set_dword(out.wrapping_add(4 * n), 0);
         }
     }
@@ -265,7 +268,7 @@ pub fn adjugate_matrix(p: &mut impl Places, m: u32, out: u32) {
         p.set_float(out.wrapping_add(to), v);
     }
     for o in [0x30, 0x34, 0x38] {
-        let v = loaded(p.dword(m.wrapping_add(o))) ^ 0x8000_0000;
+        let v = loaded(p.dword(m.wrapping_add(o))) ^ SIGN_BIT;
         p.set_dword(out.wrapping_add(o), v);
     }
 }

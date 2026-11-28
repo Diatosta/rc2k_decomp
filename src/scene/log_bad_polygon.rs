@@ -49,10 +49,10 @@ const HEAD: [(&std::ffi::CStr, Value); 10] = [
         Shown::Float(view.polygon.window.borrow().clip_screen[0])
     }),
     (c"donezcut", |view, _| {
-        Shown::Int(view.polygon.scalars.borrow().depth_clipped as i32)
+        Shown::Int(i32::from(view.polygon.scalars.borrow().depth_clipped))
     }),
     (c"donesuth", |view, _| {
-        Shown::Int(view.polygon.scalars.borrow().screen_clipped as i32)
+        Shown::Int(i32::from(view.polygon.scalars.borrow().screen_clipped))
     }),
     (c"cuttest", |view, _| {
         Shown::IntNewline(view.polygon.scalars.borrow().polygon_clip_mask as i32)
@@ -114,7 +114,7 @@ pub fn log_bad_polygon(
         log(at(view, screen));
     }
     view.polygon.scalars.borrow_mut().polygon_clip_mask = 0u32;
-    let object = view.object.borrow().drawing_object == 1;
+    let object = view.object.borrow().drawing_object;
     let tail: &[(&std::ffi::CStr, Value)] = if object { &OBJECT } else { &POLYGON_NUMBER };
     for &(label, at) in AFTER.iter().chain(tail) {
         write(label);

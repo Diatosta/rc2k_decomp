@@ -7,6 +7,11 @@ use crate::math::geometry::fistp64;
 /// The screen width the icons are centred on (the centre is half of it).
 pub(crate) const MIDDLE: u32 = 0x320;
 
+/// How far a two-player layout's halves are shifted from the screen's middle: the first
+/// player's half to the left (a negative number as a word), the second's to the right.
+pub const LEFT_HALF_SHIFT: u32 = 200u32.wrapping_neg();
+pub const RIGHT_HALF_SHIFT: u32 = 200;
+
 /// A width or drop scaled by `scale` and converted back to an integer.
 pub fn scaled(v: u32, scale: f32) -> u32 {
     fistp64(v as i32 as f64 * scale as f64) as u32
@@ -33,7 +38,7 @@ pub fn icon(width: u32, alpha: u32, drop: u32, scale: f32, shift: u32, top: u32)
     Icon {
         width: w,
         drop,
-        colour: (alpha << 24) | 0xFF_FFFF,
+        colour: (alpha << 24) | crate::scene::lamps::WHITE,
         left: (MIDDLE.wrapping_sub(w) >> 1).wrapping_add(shift),
         right: (MIDDLE.wrapping_add(w) >> 1).wrapping_add(shift),
         top,
@@ -60,7 +65,7 @@ mod tests {
     fn icons() {
         assert_eq!(scaled(41, 1.5), 62);
         assert_eq!(scaled(40, 1.25), 50);
-        let i = icon(40, 0x80, 12, 1.5, 0xFFFF_FF38, 0xC8);
+        let i = icon(40, 0x80, 12, 1.5, LEFT_HALF_SHIFT, 0xC8);
         assert_eq!(
             i,
             Icon {

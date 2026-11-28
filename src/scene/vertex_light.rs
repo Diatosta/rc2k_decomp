@@ -24,6 +24,7 @@
 use crate::errors::BadInput;
 use crate::math::x87;
 use crate::scene::light_dot::light_dot;
+use rc2k_core::scene::lamps::LightKind;
 
 // ---- game data ----
 const TABLE_LEN: u32 = 0x100;
@@ -153,29 +154,29 @@ pub fn vertex_light(
     light: &crate::scene::object_light::ObjectLight,
     object: &crate::scene::object_place::ObjectPlace,
 ) -> Result<u32, BadInput> {
-    let kind: u32 = light.borrow().light_kind;
-    if kind == 4 {
+    let kind: LightKind = light.borrow().light_kind;
+    if kind == LightKind::Lamps {
         // The lit colour added to nothing: it only makes the bytes the right ones.
         return Ok(plus(0, lit(reads, part, number, light, object)?));
     }
     let lit_at_all = reads.switches.scene_set_up() || reads.stage_prefs.read(|p| p.lit_b) != 0;
-    if !lit_at_all || kind == 0 {
-        return Ok(0x00FF_FFFF);
+    if !lit_at_all || kind == LightKind::Off {
+        return Ok(rc2k_core::scene::lamps::WHITE);
     }
     let added: u32 = light.borrow().light_added;
     match kind {
-        2 | 5 => Ok(plus(
+        LightKind::Gathered | LightKind::White => Ok(plus(
             plus(0, lit(reads, part, number, light, object)?),
             added,
         )),
-        1 => {
+        LightKind::Table => {
             let level: u32 = light.borrow().light_level;
             if level >= TABLE_LEN {
                 return Err(BadInput("a place outside the light table"));
             }
             Ok(plus(reads.light_tables.light(level as usize), added))
         }
-        3 => {
+        LightKind::Car => {
             set_normal(reads.course_lists, part, number, light)?;
             // `set_normal` has just set the colour to 0.
             let colour = plus(plus(light.borrow().car_light, 0), added);
@@ -183,6 +184,6 @@ pub fn vertex_light(
             blend(reads.course(), light, object);
             Ok(light.borrow().light_colour)
         }
-        _ => Ok(number),
+        LightKind::Off | LightKind::Lamps => unreachable!("answered above"),
     }
 }

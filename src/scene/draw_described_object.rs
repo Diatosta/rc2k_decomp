@@ -11,6 +11,7 @@
 //! block).
 
 use crate::errors::{BadInput, Refused};
+use rc2k_core::scene::lamps::LightKind;
 use std::cell::Cell;
 
 /// What `scene::draw_scene_object` would refuse for `object`: in a race (`in_race`) a car
@@ -149,7 +150,7 @@ fn draw_description(
     ctx.view.cars.borrow_mut().object_number = object;
     let end = || {
         ctx.view.object.borrow_mut().only_object = 0u32;
-        ctx.view.object.borrow_mut().object_place = u32::MAX;
+        ctx.view.object.borrow_mut().object_place = None;
     };
     if object > 0x64 {
         end();
@@ -159,7 +160,7 @@ fn draw_description(
         end();
         return Ok(());
     }
-    ctx.view.object.borrow_mut().object_place = place;
+    ctx.view.object.borrow_mut().object_place = Some(place);
     if !shown {
         end();
         return Ok(());
@@ -226,11 +227,11 @@ fn draw_description(
     }
     ctx.view.light.borrow_mut().view_kind = 2u32;
     crate::race::frame_draw::place_object_matrix(ctx)?;
-    ctx.view.light.borrow_mut().light_kind = 2u32;
+    ctx.view.light.borrow_mut().light_kind = LightKind::Gathered;
     let object: u32 = ctx.view.cars.borrow().object_number;
     let kind: u32 = ctx.reads.object_tables.object_kind(object);
     if crate::scene::polygon::material_run_byte(ctx.reads.polygon_tables, kind, 0x1F)? != 0 {
-        ctx.view.light.borrow_mut().light_kind = 1u32;
+        ctx.view.light.borrow_mut().light_kind = LightKind::Table;
     }
     crate::scene::draw_scene_object::draw_scene_object_with_steps(
         ctx,

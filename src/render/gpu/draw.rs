@@ -1,5 +1,6 @@
 //! A frame's draw: the canvas and the batches over the target, and the frame's end.
 
+use super::uploads::Underlay;
 use super::*;
 
 /// The lists one flush fills, kept in the `Gpu` and cleared (not made again) for the next.
@@ -17,9 +18,8 @@ pub(super) struct FlushScratch {
 struct Flush {
     cuts: Cuts,
     two_d: super::quads::Prepared,
-    /// Whether the background texture is drawn under the canvas, and whether its upload is sent.
-    background: bool,
-    upload_background: bool,
+    /// The background texture under the canvas.
+    background: Underlay,
     stride: usize,
     /// The runs of canvas rows that hold written pixels, first and last row.
     runs: smallvec::SmallVec<[(usize, usize); 4]>,
@@ -82,7 +82,7 @@ impl Gpu {
         self.note_cuts(cuts);
         let two_d = self.prepare_2d(crate::gfx::draw2d::quads::take())?;
         let mut background_bytes = None;
-        let (background, upload_background) = self.bring_up_background(&mut background_bytes)?;
+        let background = self.bring_up_background(&mut background_bytes)?;
         self.ensure_check()?;
         let stride = self.width as usize * 4;
         let rows = rows
@@ -127,7 +127,6 @@ impl Gpu {
             cuts,
             two_d,
             background,
-            upload_background,
             stride,
             runs,
             batches,
@@ -286,7 +285,7 @@ impl Gpu {
             }
             texture.stale = false;
         }
-        if flush.upload_background {
+        if flush.background == Underlay::Uploaded {
             copy.upload_texture(
                 self.background_transfer,
                 0,
@@ -401,7 +400,7 @@ impl Gpu {
         if cuts.half {
             pass.set_viewport((self.width / 2) as f32, (self.height / 2) as f32);
         }
-        if flush.background && !cuts.two_d {
+        if flush.background.drawn() && !cuts.two_d {
             self.draw_overlay(&pass, self.background);
         }
         if !cuts.two_d {
@@ -516,7 +515,7 @@ impl Gpu {
         targets: check::Targets,
     ) {
         let same_overlay = |pass: &sdl_gpu::RenderPass| {
-            if flush.background {
+            if flush.background.drawn() {
                 self.draw_overlay(pass, self.background);
             }
             for &(first, last) in &flush.runs {

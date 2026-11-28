@@ -5,7 +5,7 @@
 //! first `fade_words` entry (another kind to draw instead) and one to its second (a distance).
 //! The object's `position` x and depth = 0, `object_fading` = 0 (no fading), `fade` = 0x100 (not
 //! see-through). Nothing more if both words are 0 or the object's `object_place` (a point of the
-//! scene) is -1. Else that point's record (made if it is not there, the same as
+//! scene) is none. Else that point's record (made if it is not there, the same as
 //! `scene::project_point` makes one) gives the `position`: its x and depth in the view as whole
 //! numbers. With the depth beyond the distance times 65536: both `fade` cells = (the distance times
 //! 65536 less the depth, plus 0x100000, not under 0) over 0x1000, `object_fading` = 1, and if the
@@ -15,6 +15,7 @@
 
 use crate::errors::BadInput;
 use crate::math::x87;
+use crate::scene::object_place::SOLID;
 use crate::scene::point_records::field;
 use crate::scene::project_point::make_scene_record;
 
@@ -29,14 +30,14 @@ fn record_at(
         .then(|| crate::scene::point_records::of_scene_point(place))
 }
 
-/// The two words of the object's kind, and whether the object's place is looked at;
-/// None for an object's number past the tables.
+/// The two words of the object's kind, and the object's place when it is looked at (a place,
+/// and a word that is not 0); None for an object's number past the tables.
 fn words(
     tables: crate::scene::polygon_store::PolygonTablesRef,
     reads: crate::scene::workers::DrawReads<'_>,
     cars: &crate::race::car_draw_state::CarDrawState,
-    place: u32,
-) -> Result<Option<(u32, u32, bool)>, BadInput> {
+    place: Option<u32>,
+) -> Result<Option<(u32, u32, Option<u32>)>, BadInput> {
     {
         let object: u32 = cars.borrow().object_number;
         if object >= OBJECTS {
@@ -46,39 +47,45 @@ fn words(
         let word =
             |at: u32| crate::scene::polygon::material_run_word(tables, kind, at).map(u32::from);
         let (other_kind, distance) = (word(0x1D)?, word(0x22)?);
-        let looked_at = (other_kind | distance) != 0 && place != u32::MAX;
+        let looked_at = if (other_kind | distance) != 0 {
+            place
+        } else {
+            None
+        };
         Ok(Some((other_kind, distance, looked_at)))
     }
 }
 
 pub fn set_object_fade(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), BadInput> {
-    let place: u32 = ctx.view.object.borrow().object_place;
-    let Some((other_kind, distance, needs_record)) =
+    let place: Option<u32> = ctx.view.object.borrow().object_place;
+    let Some((other_kind, distance, looked_at)) =
         words(ctx.reads.polygon_tables, ctx.reads, &ctx.view.cars, place)?
     else {
         return Err(BadInput("an object's number past the tables"));
     };
     // What can refuse is asked before anything is written.
-    let record = match (needs_record, record_at(ctx.reads.course_lists, place)) {
-        (false, _) => 0,
-        (true, None) => return Err(BadInput("no records for the points")),
-        (true, Some(record)) => {
-            if field(ctx.part, record, 0)? != place
-                && !crate::race::scene_points::held(&ctx.reads.stage.course)
-            {
-                return Err(BadInput("no points"));
+    let looked_at = match looked_at {
+        None => None,
+        Some(place) => match record_at(ctx.reads.course_lists, place) {
+            None => return Err(BadInput("no records for the points")),
+            Some(record) => {
+                if field(ctx.part, record, 0)? != place
+                    && !crate::race::scene_points::held(&ctx.reads.stage.course)
+                {
+                    return Err(BadInput("no points"));
+                }
+                Some((place, record))
             }
-            record
-        }
+        },
     };
     ctx.view.cars.borrow_mut().fade_words = [other_kind, distance];
     ctx.view.object.borrow_mut().position[0] = 0u32;
     ctx.view.object.borrow_mut().position[2] = 0u32;
     ctx.view.object.borrow_mut().fading = 0u32;
-    ctx.view.object.borrow_mut().fade[0] = 0x100u32;
-    if !needs_record {
+    ctx.view.object.borrow_mut().fade[0] = SOLID;
+    let Some((place, record)) = looked_at else {
         return Ok(());
-    }
+    };
     if field(ctx.part, record, 0)? != place {
         make_scene_record(ctx.part, place, record, &ctx.reads, ctx.view)?;
     }

@@ -69,7 +69,8 @@ fn a_recorded_frame_looks_the_same() {
                 commands.push_fan(
                     &vertices,
                     states.into(),
-                    (number != u32::MAX).then(|| note(number as usize)),
+                    (number != crate::render::dev::dump::NO_TEXTURE_NUMBER)
+                        .then(|| note(number as usize)),
                     (f32::MIN, f32::MIN, f32::MAX, f32::MAX),
                 );
             } else {
@@ -125,17 +126,17 @@ fn a_recorded_frame_looks_the_same() {
         mark_unwritten(&mut beside);
         let mut queued = vec![0xAA; 3];
         assert!(
-            !gpu.collect_video_read(&mut queued).unwrap(),
+            gpu.collect_video_read(&mut queued).unwrap() == Collected::Nothing,
             "nothing is queued yet"
         );
         gpu.start_video_read(None, &mut beside, false).unwrap();
-        assert!(gpu.collect_video_read(&mut queued).unwrap());
+        assert!(gpu.collect_video_read(&mut queued).unwrap() == Collected::Picture);
         assert!(
             queued == canvas,
             "the queued picture differs from the brought-back one"
         );
         assert!(
-            !gpu.collect_video_read(&mut queued).unwrap(),
+            gpu.collect_video_read(&mut queued).unwrap() == Collected::Nothing,
             "collected twice"
         );
     }

@@ -6,6 +6,7 @@
 
 use super::*;
 use backend::Running;
+use gpu::Collected;
 
 /// Draws the commands on the OpenGL backend that runs on its own window, if one runs and the
 /// frame is 32 bits; the commands come back when it did not take them.
@@ -123,8 +124,8 @@ pub fn video_read_next(target: &Target, spare: Vec<u8>, nv12: bool) -> VideoRead
     // Whatever was queued comes first, so that the frames stay in order.
     let mut buffer = spare;
     match gpu.collect_video_read(&mut buffer) {
-        Ok(true) => read.previous = Some(buffer),
-        Ok(false) => {}
+        Ok(Collected::Picture) => read.previous = Some(buffer),
+        Ok(Collected::Nothing) => {}
         Err(why) => crate::program_log::log(&format!(
             "render: the video's last frame did not come back: {why}"
         )),
@@ -159,7 +160,7 @@ pub fn video_read_last(spare: Vec<u8>) -> Option<Vec<u8>> {
     let mut buffer = spare;
     matches!(
         running.as_mut()?.vulkan()?.collect_video_read(&mut buffer),
-        Ok(true)
+        Ok(Collected::Picture)
     )
     .then_some(buffer)
 }

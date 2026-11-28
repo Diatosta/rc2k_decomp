@@ -37,7 +37,7 @@ use std::arch::x86_64::*;
 use self::simd::*;
 use self::texels::*;
 pub(crate) use self::texels::{table_for, to_argb};
-use rc2k_core::d3d::pixel::{Comparison, Mixing};
+use rc2k_core::d3d::pixel::{BlendFactor, Comparison, Culling, Mixing};
 use std::cell::Cell;
 
 /// A vertex: x, y, z, 1/w, colour, specular, u, v (floats as their bits but the two
@@ -411,22 +411,22 @@ fn compare(function: Comparison, value: f32, reference: f32) -> bool {
     function.keeps(value, reference)
 }
 
-fn factor(blend: u32, source: &Colour, target: &Colour) -> Colour {
+fn factor(blend: BlendFactor, source: &Colour, target: &Colour) -> Colour {
     match blend {
-        1 => [0.0; 4],
-        3 => *source,
-        4 => source.map(|c| 1.0 - c),
-        5 => [source[3]; 4],
-        6 => [1.0 - source[3]; 4],
-        7 => [target[3]; 4],
-        8 => [1.0 - target[3]; 4],
-        9 => *target,
-        10 => target.map(|c| 1.0 - c),
-        11 => {
+        BlendFactor::Zero => [0.0; 4],
+        BlendFactor::SourceColour => *source,
+        BlendFactor::OneMinusSourceColour => source.map(|c| 1.0 - c),
+        BlendFactor::SourceAlpha => [source[3]; 4],
+        BlendFactor::OneMinusSourceAlpha => [1.0 - source[3]; 4],
+        BlendFactor::TargetAlpha => [target[3]; 4],
+        BlendFactor::OneMinusTargetAlpha => [1.0 - target[3]; 4],
+        BlendFactor::TargetColour => *target,
+        BlendFactor::OneMinusTargetColour => target.map(|c| 1.0 - c),
+        BlendFactor::SourceAlphaSaturate => {
             let f = source[3].min(1.0 - target[3]);
             [f, f, f, 1.0]
         }
-        _ => [1.0; 4],
+        BlendFactor::One => [1.0; 4],
     }
 }
 
@@ -522,11 +522,10 @@ fn draw_triangle(
     if area == 0.0 || !area.is_finite() {
         return 0;
     }
-    let cull = match states.get(0x16) {
-        0 => 3,
-        cull => cull,
-    };
-    if (cull == 3 && area < 0.0) || (cull == 2 && area > 0.0) {
+    let cull = Culling::of(states.get(0x16));
+    if (cull == Culling::CounterClockwise && area < 0.0)
+        || (cull == Culling::Clockwise && area > 0.0)
+    {
         return 0;
     }
     // Wound the same way whatever the input, for the edges' signs.
@@ -611,8 +610,8 @@ fn draw_triangle(
         alpha_function: Comparison::of(states.get(0x19)),
         alpha_reference: (states.get(0x18) & 0xFF) as f32 / 255.0,
         blending: states.get(0x1B) != 0,
-        source_blend: states.get(0x13),
-        target_blend: states.get(0x14),
+        source_blend: BlendFactor::of(states.get(0x13)),
+        target_blend: BlendFactor::of(states.get(0x14)),
         fog: states.get(0x1C) != 0,
         fog_colour: unpack(states.get(0x22)),
         mixing: Mixing::of(states.get(0x15)),
@@ -673,8 +672,8 @@ struct Triangle<'a> {
     alpha_reference: f32,
     blending: bool,
     linear: bool,
-    source_blend: u32,
-    target_blend: u32,
+    source_blend: BlendFactor,
+    target_blend: BlendFactor,
     fog: bool,
     fog_colour: Colour,
     mixing: Mixing,

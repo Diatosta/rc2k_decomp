@@ -3,7 +3,7 @@
 //! Plain Rust (the x87's arithmetic in `X`, `math/x87_float.rs`); the tests compare against
 //! recorded vectors (`data/vectors`).
 
-use crate::math::x87_float::{ONE, compare, dot3, ld, stf};
+use crate::math::x87_float::{C0, C0_TO_C2, C2, ONE, compare, dot3, ld, stf};
 use crate::math::x87_mem::{Base, cells, fld, fnstsw, fstp80};
 
 /// `scene::normalise_vector3`: the three floats each times 1 over their length (the root of the
@@ -36,11 +36,16 @@ fn dot(a: impl Base, b: impl Base, o: impl Base) {
     fstp80(o, 0x0, dot3(first, second));
 }
 
-/// `fld a; fcos; fcomp b; fstsw`: the status word's C0 .. C2 (0x700).
+/// The compare's status that sends the angle back (the cosine is below), and the one that ends the
+/// search (as `rc2k_core::math::vector`'s).
+const BELOW: u32 = C0 as u32;
+const ENDS_SEARCH: u32 = C2 as u32;
+
+/// `fld a; fcos; fcomp b; fstsw`: the status word's C0 .. C2.
 fn cosine_against(a: u32, b: u32) -> u32 {
     let mut status = [0u32];
     cosine(&[a][..], &[b][..], cells(&mut status));
-    status[0] & 0x700
+    status[0] & u32::from(C0_TO_C2)
 }
 
 fn cosine(a: impl Base, b: impl Base, s: impl Base) {
@@ -65,8 +70,8 @@ pub fn angle_between_vectors_plain(
         let status = cosine_against(angle.to_bits(), dot);
         work.borrow_mut().fpu_status = status;
         match status {
-            0x400 => break,
-            0x100 => angle = crate::math::x87::sub(angle, step),
+            ENDS_SEARCH => break,
+            BELOW => angle = crate::math::x87::sub(angle, step),
             _ => angle = crate::math::x87::add(angle, step),
         }
         step = crate::math::x87::mul(step, half);

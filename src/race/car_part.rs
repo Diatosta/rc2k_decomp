@@ -23,6 +23,7 @@
 use crate::errors::Refused;
 use crate::race::view_scratch::{DrawCtx, ViewScratch};
 use crate::race::work_store::RaceWorkReads;
+use crate::scene::polygon_work_store::FilterSwitches;
 use std::cell::Cell;
 
 /// The number of the view's own car (the car `race::draw_car_entry` takes) when its depth
@@ -83,9 +84,7 @@ pub(super) fn draw_with_car_aside<'a, R>(
         let copy = ctx.scene.scratch.car_view();
         copy.copy_drawing_from(ctx.view);
         let mut scalars = copy.polygon.scalars.borrow_mut();
-        scalars.smooth = 0;
-        scalars.plain_first = 0;
-        scalars.plain_second = 0;
+        scalars.filter = FilterSwitches::default();
     }
     ctx.scene.scratch.taken().copy_drawing_from(ctx.view);
     let DrawCtx {

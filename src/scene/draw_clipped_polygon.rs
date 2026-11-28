@@ -42,8 +42,8 @@ pub fn draw_clipped_polygon(
         if count == 0 || count > MOST {
             return Err(BadInput("a polygon of no vertices, or of more than 256").into());
         }
-        poly.scalars.borrow_mut().screen_clipped = 0u32;
-        poly.scalars.borrow_mut().depth_clipped = 0u32;
+        poly.scalars.borrow_mut().screen_clipped = false;
+        poly.scalars.borrow_mut().depth_clipped = false;
         poly.scalars.borrow_mut().polygon_next_record = crate::scene::polygon::pool_start();
         for n in 0..count {
             crate::scene::polygon::list_cell(polygon_work, n as usize).set(n);

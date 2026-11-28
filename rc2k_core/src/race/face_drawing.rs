@@ -8,8 +8,10 @@ pub const QUAD_ENTRIES: [(u32, u32); 4] = [(1, 0), (2, 1), (3, 3), (0, 2)];
 pub const FIRST_TRIANGLE: [(u32, u32); 3] = [(0, 0), (1, 1), (2, 2)];
 pub const SECOND_TRIANGLE: [(u32, u32); 3] = [(0, 3), (1, 2), (2, 1)];
 
-/// The polygon mode of a face with one texture.
-pub const PLAIN_MODE: u32 = 2;
+use crate::scene::polygon_mode::PolygonMode;
+
+/// The polygon mode's word of a face with one texture.
+pub const PLAIN_MODE: u32 = PolygonMode::Lit.word();
 
 /// The polygon mode: the plain one, or with a second texture the mode its record picks.
 pub fn face_mode(second_texture: u32, picked: impl FnOnce() -> u32) -> u32 {

@@ -39,13 +39,13 @@ use super::{background, canvas_rows};
 use crate::gfx::draw2d::quads;
 use crate::platform::ffi::gl::Gles;
 use crate::program_log::log;
+use rc2k_core::d3d::pixel::BlendFactor;
 use rc2k_core::d3d::pixel::{Comparison, Mixing};
 use std::collections::HashMap;
 use std::ffi::CStr;
 use std::sync::mpsc::{Receiver, SyncSender, channel, sync_channel};
 
-/// A canvas pixel the game has not written (`gpu::UNWRITTEN`'s kin).
-pub const UNWRITTEN: u32 = 0xA5FF_00FF;
+use super::gpu::UNWRITTEN;
 
 const TEXTURE_2D: u32 = 0x0DE1;
 const TEXTURE0: u32 = 0x84C0;
@@ -58,8 +58,15 @@ const FRAMEBUFFER: u32 = 0x8D40;
 const ARRAY_BUFFER: u32 = 0x8892;
 const DEPTH_TEST: u32 = 0x0B71;
 const BLEND: u32 = 0x0BE2;
+const SRC_COLOUR: u32 = 0x0300;
+const ONE_MINUS_SRC_COLOUR: u32 = 0x0301;
 const SRC_ALPHA: u32 = 0x0302;
 const ONE_MINUS_SRC_ALPHA: u32 = 0x0303;
+const DST_ALPHA: u32 = 0x0304;
+const ONE_MINUS_DST_ALPHA: u32 = 0x0305;
+const DST_COLOUR: u32 = 0x0306;
+const ONE_MINUS_DST_COLOUR: u32 = 0x0307;
+const FRAMEBUFFER_COMPLETE: u32 = 0x8CD5;
 const CULL_FACE: u32 = 0x0B44;
 const SCISSOR_TEST: u32 = 0x0C11;
 const TRIANGLES: u32 = 4;
@@ -594,19 +601,19 @@ pub(super) fn mark_unwritten(canvas: &mut [u8]) {
 /// GL's `SRC_ALPHA_SATURATE` blend factor.
 const GL_SRC_ALPHA_SATURATE: u32 = 0x0308;
 
-fn blend_factor(factor: u32) -> u32 {
+fn blend_factor(factor: BlendFactor) -> u32 {
     // As the rasteriser's `factor`.
     match factor {
-        1 => 0,
-        3 => 0x0300,
-        4 => 0x0301,
-        5 => 0x0302,
-        6 => 0x0303,
-        7 => 0x0304,
-        8 => 0x0305,
-        9 => 0x0306,
-        10 => 0x0307,
-        11 => GL_SRC_ALPHA_SATURATE,
-        _ => 1,
+        BlendFactor::Zero => 0,
+        BlendFactor::SourceColour => SRC_COLOUR,
+        BlendFactor::OneMinusSourceColour => ONE_MINUS_SRC_COLOUR,
+        BlendFactor::SourceAlpha => SRC_ALPHA,
+        BlendFactor::OneMinusSourceAlpha => ONE_MINUS_SRC_ALPHA,
+        BlendFactor::TargetAlpha => DST_ALPHA,
+        BlendFactor::OneMinusTargetAlpha => ONE_MINUS_DST_ALPHA,
+        BlendFactor::TargetColour => DST_COLOUR,
+        BlendFactor::OneMinusTargetColour => ONE_MINUS_DST_COLOUR,
+        BlendFactor::SourceAlphaSaturate => GL_SRC_ALPHA_SATURATE,
+        BlendFactor::One => 1,
     }
 }

@@ -38,13 +38,14 @@ pub fn first_of_kind(kind_of: impl Fn(usize) -> u32, kind: u32) -> u32 {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HideSettings {
     pub switch: bool,
-    pub mode: u32,
+    /// The race is the arcade's (run kind 2).
+    pub arcade: bool,
 }
 
 impl HideSettings {
-    /// Whether kinds are hidden at all: the switch on, or the mode 2.
+    /// Whether kinds are hidden at all: the switch on, or an arcade race.
     pub fn on(self) -> bool {
-        self.switch || self.mode == 2
+        self.switch || self.arcade
     }
 }
 
@@ -90,11 +91,11 @@ mod tests {
         assert_eq!(first_of_kind(kinds, 9), 0);
         let off = HideSettings {
             switch: false,
-            mode: 3,
+            arcade: false,
         };
         let on = HideSettings {
             switch: false,
-            mode: 2,
+            arcade: true,
         };
         assert_eq!(
             kind_is_hidden(off, 0x123, |_| unreachable!()),
@@ -106,7 +107,7 @@ mod tests {
             kind_is_hidden(
                 HideSettings {
                     switch: true,
-                    mode: 0
+                    arcade: false
                 },
                 4,
                 |_| 0x31

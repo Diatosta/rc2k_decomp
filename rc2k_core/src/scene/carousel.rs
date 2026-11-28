@@ -4,11 +4,18 @@
 use crate::Invalid;
 
 /// No picture.
-pub const NONE: u32 = u32::MAX;
+pub const NONE: u32 = super::pictures::NONE;
 
-/// The menus whose carousel shows pictures (0xB ..= 0xE).
+/// The menus with a carousel of cars: all the cars, the six fixed kinds, a list the caller gives,
+/// and such a list counted from its second entry.
+pub const ALL_CARS_MENU: u32 = 0xB;
+pub const FIXED_CARS_MENU: u32 = 0xC;
+pub const GIVEN_CARS_MENU: u32 = 0xD;
+pub const GIVEN_FROM_SECOND_MENU: u32 = 0xE;
+
+/// The menus whose carousel shows pictures (the cars' menus).
 pub fn shows_pictures(menu: u32) -> bool {
-    (0xB..=0xE).contains(&menu)
+    (ALL_CARS_MENU..=GIVEN_FROM_SECOND_MENU).contains(&menu)
 }
 
 /// The four visible entries (one before the front, three after), wrapping at `count`.
@@ -79,10 +86,30 @@ pub fn drawn(count: u32, front: impl FnOnce() -> u32, turning: impl FnOnce() -> 
     Drawn::Row(
         entries[..shown]
             .iter()
-            .zip([u32::MAX, 0, 1, 2])
+            .zip([BEFORE_FRONT, 0, 1, 2])
             .map(|(&e, place)| (e, place))
             .collect(),
     )
+}
+
+/// The place a row has before the front entry (the row's number is signed).
+pub const BEFORE_FRONT: u32 = u32::MAX;
+
+/// The first kind that has a place of its own (the kinds below it are the known ones and the
+/// car kinds; the number is signed).
+const FIRST_OWN_KIND: u32 = 0x259;
+
+/// The number of a kind's own place, for a kind that has one.
+pub fn own_place_number(kind: u32) -> Option<u32> {
+    ((kind as i32) >= FIRST_OWN_KIND as i32).then(|| kind - FIRST_OWN_KIND)
+}
+
+/// What a kind's own place holds for a y or an angle it leaves as the object has it.
+const NOT_SET: u32 = u32::MAX;
+
+/// A kind's own place's y or angle word as what it sets: `None` for the word that leaves it.
+pub fn own_place_value(word: u32) -> Option<u32> {
+    (word != NOT_SET).then_some(word)
 }
 
 /// A list's entries, looked at for its end (-1), and the car numbers a kind is picked by.
@@ -126,6 +153,21 @@ pub fn check_cars(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_the_kinds_from_0x259_have_an_own_place() {
+        assert_eq!(super::own_place_number(0x258), None);
+        assert_eq!(super::own_place_number(0x259), Some(0));
+        assert_eq!(super::own_place_number(0x2E0), Some(0x87));
+        assert_eq!(super::own_place_number(u32::MAX), None);
+    }
+
+    #[test]
+    fn an_own_place_word_of_all_ones_sets_nothing() {
+        assert_eq!(super::own_place_value(u32::MAX), None);
+        assert_eq!(super::own_place_value(0), Some(0));
+        assert_eq!(super::own_place_value(0x5FF), Some(0x5FF));
+    }
+
     use super::*;
 
     #[test]

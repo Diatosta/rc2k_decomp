@@ -2,6 +2,15 @@
 
 use super::*;
 
+/// What `Gpu::collect_video_read` found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Collected {
+    /// A picture was started and is now in the buffer.
+    Picture,
+    /// None was started.
+    Nothing,
+}
+
 impl Gpu {
     /// The picture of a texture of the screen's size (the GPU's end of the frame is waited for)
     /// into the start of `out`.
@@ -86,15 +95,15 @@ impl Gpu {
     }
 
     /// The picture `start_video_read` started, waited for and copied into `out` (resized to
-    /// it); false when none was started.
-    pub fn collect_video_read(&mut self, out: &mut Vec<u8>) -> Result<bool, String> {
+    /// it); `Collected::Nothing` when none was started.
+    pub fn collect_video_read(&mut self, out: &mut Vec<u8>) -> Result<Collected, String> {
         let Some((transfer, fence)) = self.video_read.take() else {
-            return Ok(false);
+            return Ok(Collected::Nothing);
         };
         self.device.wait_fence(fence);
         out.resize(transfer.size() as usize, 0);
         self.device.read_transfer(transfer, out)?;
-        Ok(true)
+        Ok(Collected::Picture)
     }
 
     /// The colour target's picture (the GPU's end of the frame is waited for).

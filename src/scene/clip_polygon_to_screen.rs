@@ -64,7 +64,7 @@ pub fn clip_polygon_to_screen(
     let mut entries = crate::scene::polygon::Listed::new();
     list_with_records_into(&part.polygon, poly, &mut entries)?;
     let mask = outside_mask(part, poly, &entries);
-    poly.scalars.borrow_mut().screen_clipped = 1u32;
+    poly.scalars.borrow_mut().screen_clipped = true;
     if mask == 0 {
         return Ok(());
     }

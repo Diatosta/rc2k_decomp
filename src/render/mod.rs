@@ -27,6 +27,7 @@ mod small_frame;
 mod software;
 
 pub use self::frame_end::*;
+use rc2k_core::d3d::pixel::usual_alpha_fill;
 use std::collections::HashSet;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
@@ -582,15 +583,8 @@ fn pixels_as_bgra(pixels: &[u8], note: &TextureNote) -> Vec<u8> {
     let m = note.masks;
     let convert = if note.bytes == 2 {
         Convert::Table(crate::render::rasteriser::table_for(&m))
-    } else if note.bytes == 4
-        && m[0] == 0xFF
-        && m[1] == 0xFF00
-        && m[2] == 0xFF_0000
-        && (m[3] == 0 || m[3] == 0xFF00_0000)
-    {
-        Convert::Same {
-            alpha: if m[3] == 0 { 0xFF00_0000 } else { 0 },
-        }
+    } else if let Some(alpha) = usual_alpha_fill(note.bytes, &m) {
+        Convert::Same { alpha }
     } else {
         Convert::Masks
     };

@@ -19,6 +19,7 @@ use crate::scene::clip_asm::{Cut, CutPoint};
 use crate::scene::polygon::{ENTRIES, list_into};
 use crate::scene::polygon_store::PolygonEntry;
 use crate::scene::project_point::{RECORD_LEN, to_screen};
+use rc2k_core::scene::projection::MADE_POINT;
 
 // ---- game data ----
 
@@ -47,7 +48,7 @@ pub fn list_with_records_into<'w>(
     if entries.is_empty() {
         return Err(BadInput("a polygon of no vertices"));
     }
-    if entries.iter().any(|entry| entry.record.get() == 0) {
+    if entries.iter().any(|entry| !entry.has_record()) {
         return Err(BadInput("an entry without its record"));
     }
     Ok(())
@@ -178,7 +179,7 @@ fn cut(
         new.set_byte(at, value as u8);
     }
     if matches!(edge, Edge::Depth(_)) {
-        new.point.set(u32::MAX);
+        new.point.set(MADE_POINT);
     }
     Ok(number)
 }

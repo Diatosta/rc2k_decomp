@@ -170,24 +170,28 @@ pub(super) fn lerp4(a: __m128i, b: __m128i, w: __m128i) -> __m128i {
 #[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 #[inline]
 #[cfg_attr(not(target_arch = "aarch64"), target_feature(enable = "sse2"))]
-pub(super) fn factor4(blend: u32, source: &[__m128; 4], target: &[__m128; 4]) -> [__m128; 4] {
+pub(super) fn factor4(
+    blend: BlendFactor,
+    source: &[__m128; 4],
+    target: &[__m128; 4],
+) -> [__m128; 4] {
     let one = _mm_set1_ps(1.0);
     let less = |x: __m128| _mm_sub_ps(one, x);
     match blend {
-        1 => [_mm_setzero_ps(); 4],
-        3 => *source,
-        4 => source.map(less),
-        5 => [source[3]; 4],
-        6 => [less(source[3]); 4],
-        7 => [target[3]; 4],
-        8 => [less(target[3]); 4],
-        9 => *target,
-        10 => target.map(less),
-        11 => {
+        BlendFactor::Zero => [_mm_setzero_ps(); 4],
+        BlendFactor::SourceColour => *source,
+        BlendFactor::OneMinusSourceColour => source.map(less),
+        BlendFactor::SourceAlpha => [source[3]; 4],
+        BlendFactor::OneMinusSourceAlpha => [less(source[3]); 4],
+        BlendFactor::TargetAlpha => [target[3]; 4],
+        BlendFactor::OneMinusTargetAlpha => [less(target[3]); 4],
+        BlendFactor::TargetColour => *target,
+        BlendFactor::OneMinusTargetColour => target.map(less),
+        BlendFactor::SourceAlphaSaturate => {
             let f = _mm_min_ps(source[3], less(target[3]));
             [f, f, f, one]
         }
-        _ => [one; 4],
+        BlendFactor::One => [one; 4],
     }
 }
 

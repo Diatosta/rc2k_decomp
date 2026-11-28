@@ -69,7 +69,7 @@ pub fn draw_shown_object(
     if in_race && cars.borrow().object_number >= OBJECTS {
         return Err(BadInput("an object's number past the tables").into());
     }
-    object.borrow_mut().drawing_object = 1u32;
+    object.borrow_mut().drawing_object = true;
     let show = if in_race {
         rc2k_core::scene::shown::race_shown(&Game(cars, object, reads))
     } else {
@@ -79,6 +79,6 @@ pub fn draw_shown_object(
     if show {
         draw()?;
     }
-    object.borrow_mut().drawing_object = 0u32;
+    object.borrow_mut().drawing_object = false;
     Ok(show)
 }

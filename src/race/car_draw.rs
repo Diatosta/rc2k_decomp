@@ -14,6 +14,7 @@ use crate::race::work_store::RaceWorkReads;
 use crate::scene::draw_described_object::{DescribedMatrix, Description};
 use crate::scene::matrix::{Matrix, product};
 use crate::scene::view_matrices::ViewMatrices;
+use rc2k_core::scene::lamps::LightKind;
 use rc2k_core::scene::object_shape::NO_GROUP;
 
 /// The drawn car's turn (`placed_matrices`, the block's `place_matrix`), the view's own.
@@ -351,7 +352,7 @@ pub fn draw_car(ctx: &crate::race::view_scratch::DrawCtx<'_>, car: usize) -> Res
         ctx.reads.stage_prefs.read(|p| p.sun_turn).wrapping_neg();
     ctx.view.light.borrow_mut().light_turns[1] = ctx.reads.stage_prefs.read(|p| p.sun_height);
     ctx.view.light.borrow_mut().view_kind = 1;
-    ctx.view.light.borrow_mut().light_kind = 3;
+    ctx.view.light.borrow_mut().light_kind = LightKind::Car;
     let this_car = ctx.reads.frame_cars.car(car)?;
     let place = || {
         ctx.view.object.borrow_mut().place[0] = this_car.position[0];
@@ -373,7 +374,7 @@ pub fn draw_car(ctx: &crate::race::view_scratch::DrawCtx<'_>, car: usize) -> Res
     place();
     ctx.view.object.borrow_mut().car_switches = switches;
     ctx.view.light.borrow_mut().other_light = 0;
-    ctx.view.light.borrow_mut().light_kind = 3;
+    ctx.view.light.borrow_mut().light_kind = LightKind::Car;
     ctx.view.light.borrow_mut().light_kind_extra = 0;
     let object_number = ctx
         .view

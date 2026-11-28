@@ -2,6 +2,9 @@
 
 use crate::render::{Command, CommandList, Target};
 
+/// The texture number a dumped fan has when it has no texture.
+pub(crate) const NO_TEXTURE_NUMBER: u32 = u32::MAX;
+
 /// With `RC2K_DUMP=n` in the environment: the n-th flush of 1000 fans or more written to
 /// `rc2k_frame_dump.bin`, for replaying it outside the program (the benchmark): "RC2KDUMP",
 /// the screen's width, height, bits; the textures (each once: width, height, pitch, bytes,
@@ -79,7 +82,7 @@ pub fn dump_if_asked(list: &CommandList, into: &Target) {
                 let number = texture
                     .as_ref()
                     .and_then(|t| textures.iter().position(|&p| p == t.pixels))
-                    .map_or(u32::MAX, |n| n as u32);
+                    .map_or(NO_TEXTURE_NUMBER, |n| n as u32);
                 put(&mut out, number);
             }
             Command::Clear(r) => {

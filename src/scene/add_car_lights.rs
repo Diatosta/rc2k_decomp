@@ -16,12 +16,12 @@ use rc2k_core::net::net_race::NetRace;
 const BLOCKS: u32 = 8;
 
 // Logic: `rc2k_core::race::lights::LampCars::light`
-/// `drawn`: the car whose lights are skipped, or -1 (`ObjectLight::drawn_car_light`); `view`:
+/// `drawn`: the car whose lights are skipped, if any (`ObjectLight::drawn_car_light`); `view`:
 /// the drawn view.
 pub fn add_car_lights(
     reads: crate::scene::workers::DrawReads<'_>,
     net_race: Option<NetRace>,
-    drawn: u32,
+    drawn: Option<u32>,
     view: u32,
     add: &mut dyn FnMut(&CarView, u32) -> Result<(), Refused>,
 ) -> Result<(), Refused> {
@@ -36,7 +36,7 @@ pub fn add_car_lights(
         let lit = lamps.light(
             car,
             all,
-            Some(drawn),
+            drawn,
             || reads.vars.run_kind(),
             || reading.keep(reads.view.drawn_view_car(view)),
         );

@@ -162,7 +162,11 @@ pub(super) fn alike(a: &Batch, b: &Batch) -> bool {
     }
 }
 
-pub(super) const ALWAYS: u32 = 8;
+/// The blend that replaces the target with the source.
+const REPLACING: Option<(BlendFactor, BlendFactor)> = Some((BlendFactor::One, BlendFactor::Zero));
+/// The blend by the source's alpha.
+pub(super) const ALPHA_BLEND: Option<(BlendFactor, BlendFactor)> =
+    Some((BlendFactor::SourceAlpha, BlendFactor::OneMinusSourceAlpha));
 
 // As the rasteriser reads them.
 pub(super) fn linear_of(states: &[u32; STATES]) -> bool {
@@ -222,8 +226,8 @@ pub fn fan_fast_path(states: &[u32; STATES], vertices: &[Vertex], texture_clear:
     FastPath {
         discard_free: alpha_test_keeps_all(&values, alpha_full),
         blend_off: match pipeline_of(states).blend {
-            Some((2, 1)) => true,
-            Some((5, 6)) => alpha_full,
+            blend if blend == REPLACING => true,
+            blend if blend == ALPHA_BLEND => alpha_full,
             _ => false,
         },
     }
@@ -231,17 +235,15 @@ pub fn fan_fast_path(states: &[u32; STATES], vertices: &[Vertex], texture_clear:
 
 pub(super) fn pipeline_of(states: &[u32; STATES]) -> PipelineKey {
     PipelineKey {
-        cull: match states[0x16] {
-            0 => 3, // Direct3D's default
-            cull => cull,
-        },
+        cull: Culling::of(states[0x16]),
         depth_function: if states[0x07] != 0 {
-            states[0x17]
+            Comparison::of(states[0x17])
         } else {
-            ALWAYS
+            Comparison::Always
         },
         depth_write: states[0x0E] != 0,
-        blend: (states[0x1B] != 0).then_some((states[0x13], states[0x14])),
+        blend: (states[0x1B] != 0)
+            .then(|| (BlendFactor::of(states[0x13]), BlendFactor::of(states[0x14]))),
         colour: true,
     }
 }
@@ -513,7 +515,9 @@ impl Batches {
             return;
         };
         let count = (vertices.len() as u32 - 2) * 3;
-        let keeps_source = matches!(batch.pipeline.blend, None | Some((5, 6)) | Some((2, 1)));
+        let keeps_source = batch.pipeline.blend.is_none()
+            || batch.pipeline.blend == ALPHA_BLEND
+            || batch.pipeline.blend == REPLACING;
         if batch.pipeline.depth_write
             && batch.pipeline.colour
             && keeps_source
@@ -556,7 +560,7 @@ impl Batches {
                 .all(|(p, v)| p[..] == v[..4]);
         if !same_places
             || pipeline.depth_write
-            || pipeline.blend != Some((5, 6))
+            || pipeline.blend != ALPHA_BLEND
             || pipeline.depth_function != first.batch.pipeline.depth_function
             || pipeline.cull != first.batch.pipeline.cull
         {
@@ -714,8 +718,8 @@ impl Batches {
                 first_vertex,
                 vertices: 3,
                 pipeline: PipelineKey {
-                    cull: 1,
-                    depth_function: ALWAYS,
+                    cull: Culling::Off,
+                    depth_function: Comparison::Always,
                     depth_write: true,
                     blend: None,
                     colour: false,

@@ -15,6 +15,7 @@ mod nv12;
 mod pipelines;
 mod quads;
 mod readback;
+pub use readback::Collected;
 mod stretch;
 mod targets;
 mod uploads;
@@ -40,7 +41,7 @@ use std::sync::Mutex;
 
 /// A canvas pixel the game has not written: magenta, with an alpha byte the screen's pixels are
 /// not written with (`overlay.frag`).
-pub const UNWRITTEN: u32 = 0xA5FF_00FF;
+pub use rc2k_core::gfx::atlas::UNWRITTEN_PIXEL as UNWRITTEN;
 
 /// A shader's code from `shaders/`: its SPIR-V, and on macOS its MSL.
 macro_rules! shader_code {

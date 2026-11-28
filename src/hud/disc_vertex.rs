@@ -73,7 +73,7 @@ pub fn disc_vertex(hud: &Hud, entry: u32, vertex: &mut Vertex) -> Result<(), Ref
     }
     {
         place(&hud.block, entry, vertex);
-        let colour = (hud.block.quad.alpha << 24) | 0xFF_FFFF;
+        let colour = (hud.block.quad.alpha << 24) | rc2k_core::scene::lamps::WHITE;
         vertex.colour = colour;
         vertex.specular = 0;
     }

@@ -24,7 +24,7 @@ pub fn clip_polygon_by_depth(
     let mut entries = crate::scene::polygon::Listed::new();
     list_with_records_into(polygon_work, poly, &mut entries)?;
     or_undone(|| {
-        poly.scalars.borrow_mut().depth_clipped = 1u32;
+        poly.scalars.borrow_mut().depth_clipped = true;
         poly.scalars.borrow_mut().clip_plane = NEAREST as u32;
         let listed = clip_pass(
             part,

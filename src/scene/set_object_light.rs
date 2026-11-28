@@ -56,7 +56,7 @@ pub fn set_object_light(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<
     let place = object.borrow().place;
     light.borrow_mut().lit_place = place;
     if own_car {
-        light.borrow_mut().drawn_car_light = vars.borrow().drawn_car;
+        light.borrow_mut().drawn_car_light = Some(vars.borrow().drawn_car);
     }
     light.borrow_mut().light_colour = 0u32;
     let drawn_car = ctx.view.light.borrow().drawn_car_light;
@@ -78,7 +78,7 @@ pub fn set_object_light(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<
     )?;
     add_point_lights(ctx)?;
     if own_car {
-        light.borrow_mut().drawn_car_light = u32::MAX;
+        light.borrow_mut().drawn_car_light = None;
     }
     {
         let value = plus(light.borrow().light_colour, light.borrow().other_light);

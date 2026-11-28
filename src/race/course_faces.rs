@@ -9,7 +9,9 @@ use crate::race::owner_course::CourseReads;
 use crate::race::trap::Trap;
 use crate::race::view_scratch::DrawCtx;
 use crate::scene::polygon_store::PolygonEntry;
+use crate::scene::polygon_work_store::Sides;
 use rc2k_core::race::faces::Face;
+use rc2k_core::scene::polygon_mode::PolygonMode;
 
 /// The byte `n` of a byte table held as dwords; past it refused.
 fn table_byte(words: &[u32], n: u32, what: &'static str) -> Result<u32, BadInput> {
@@ -206,13 +208,12 @@ fn draw_marked_face(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
     Ok(())
 }
 
-/// Sets `polygon_sides` and the next polygon flag to 1 when the face's first / second texture is
-/// animated (`texture_a` / `texture_b` not 0), else 0.
+/// Sets `polygon_sides` to whether the face's first / second texture is animated (`texture_a` /
+/// `texture_b` not 0).
 fn face_switches(poly: &crate::scene::polygon_work_store::PolygonWork, work: &FaceWork) {
     let [first, second] =
         rc2k_core::race::faces::switches([work.borrow().texture_a, work.borrow().texture_b]);
-    poly.scalars.borrow_mut().polygon_sides[0] = first;
-    poly.scalars.borrow_mut().polygon_sides[1] = second;
+    poly.scalars.borrow_mut().polygon_sides = Sides { first, second };
 }
 
 /// The light at scene point `n` (`light_colour_at`), 0 for -1.
@@ -494,9 +495,9 @@ pub(super) fn face_texture_coordinates(
         let mut scalars = poly.scalars.borrow_mut();
         scalars.polygon_textures[set.index] = c.size;
         if set.index == 0 {
-            scalars.plain_first = c.plain;
+            scalars.filter.first_plain = c.plain;
         } else {
-            scalars.plain_second = c.plain;
+            scalars.filter.second_plain = c.plain;
         }
     }
     set.put_mapping_and_uv(&mut work.borrow_mut(), c.mapping, c.uv);
@@ -908,7 +909,7 @@ fn draw_lit_triangle(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
         let light: u32 = ctx.view.light.borrow().light_colour;
         to.lamp_light.set(light);
     }
-    let mode5 = ctx.view.face.borrow().polygon_mode == 5;
+    let mode5 = ctx.view.face.borrow().polygon_mode == PolygonMode::Glossed.word();
     for slot in 0..6 {
         let e = entry(&ctx.part.polygon, slot);
         if mode5 {

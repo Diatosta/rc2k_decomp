@@ -11,6 +11,10 @@
 
 use crate::errors::Refused;
 use crate::math::x87;
+use crate::scene::polygon_work_store::Sides;
+use rc2k_core::scene::polygon_mode::PolygonMode;
+use rc2k_core::scene::projection::MADE_POINT;
+use rc2k_core::scene::textures::NONE;
 
 pub fn draw_tinted_quad(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), Refused> {
     for (n, rec) in ctx.part.polygon.entries.iter().enumerate().take(4) {
@@ -44,9 +48,9 @@ pub fn draw_tinted_quad(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<
     ctx.view.polygon.scalars.borrow_mut().polygon_colour = ctx.view.quad.borrow().colour[0];
     for item in ctx.part.polygon.entries.iter().take(4) {
         let rec = &item;
-        rec.point.set(0xFFFF_FFFF);
+        rec.point.set(MADE_POINT);
         rec.amount.set(see);
-        rec.light.set(0xFF_FFFF);
+        rec.light.set(rc2k_core::scene::lamps::WHITE);
         rec.lamp_light.set(0);
         rec.fog.set(0xFF);
     }
@@ -64,20 +68,19 @@ pub fn draw_tinted_quad(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<
     )?;
     if ctx.view.polygon.scalars.borrow().polygon_vertex_count >= 3 {
         crate::scene::depth_buffer_on::depth_buffer(ctx.part, false);
-        ctx.view.face.borrow_mut().polygon_mode = 3;
-        ctx.view.polygon.scalars.borrow_mut().polygon_textures[0] = 0xFFFF_FFFF;
-        ctx.view.polygon.scalars.borrow_mut().polygon_textures[1] = 0xFFFF_FFFF;
-        ctx.view.polygon.scalars.borrow_mut().polygon_sides[0] = 0;
-        ctx.view.polygon.scalars.borrow_mut().polygon_sides[1] = 1;
+        ctx.view.face.borrow_mut().polygon_mode = PolygonMode::Blended.word();
+        ctx.view.polygon.scalars.borrow_mut().polygon_textures[0] = NONE;
+        ctx.view.polygon.scalars.borrow_mut().polygon_textures[1] = NONE;
+        ctx.view.polygon.scalars.borrow_mut().polygon_sides = Sides::SECOND_ONLY;
         crate::scene::draw_polygon::draw_polygon_with_steps(
             ctx.view,
             ctx.part,
             &ctx.reads,
             &ctx.reads.screen,
         )?;
-        ctx.view.face.borrow_mut().polygon_mode = 0;
+        ctx.view.face.borrow_mut().polygon_mode = PolygonMode::Plain.word();
         crate::scene::depth_buffer_on::depth_buffer(ctx.part, true);
     }
-    ctx.view.polygon.scalars.borrow_mut().polygon_colour = 0xFF_FFFF;
+    ctx.view.polygon.scalars.borrow_mut().polygon_colour = rc2k_core::scene::lamps::WHITE;
     Ok(())
 }

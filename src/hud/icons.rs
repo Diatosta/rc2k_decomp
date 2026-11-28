@@ -7,6 +7,7 @@ use crate::hud::draw_icon::draw_icon;
 use crate::hud::owner::Hud;
 use crate::hud::pen::Pen;
 use crate::race::owner_frame::Frame;
+use rc2k_core::hud::icons::{LEFT_HALF_SHIFT, RIGHT_HALF_SHIFT};
 
 /// One icon: the shift, the row and the view (`Panel::lights`).
 pub struct IconDraw {
@@ -34,12 +35,12 @@ pub(super) static LAYOUT_1: IconStyle = IconStyle {
     scale: 2,
     draws: &[
         IconDraw {
-            shift: 0xFFFF_FF38,
+            shift: LEFT_HALF_SHIFT,
             row: 0xC8,
             view: 0,
         },
         IconDraw {
-            shift: 0xC8,
+            shift: RIGHT_HALF_SHIFT,
             row: 0xC8,
             view: 1,
         },

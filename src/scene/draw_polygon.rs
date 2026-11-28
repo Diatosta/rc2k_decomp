@@ -34,7 +34,10 @@ use crate::errors::BadInput;
 use crate::math::x87;
 use crate::math::x87_float;
 use crate::scene::polygon_store::PolygonEntry;
+use crate::scene::polygon_work_store::Kept;
 use crate::scene::submit_polygon::{self, submit_polygon};
+use rc2k_core::scene::polygon_mode::{FADE_PASS_WORD, PolygonMode};
+use rc2k_core::scene::textures::Page;
 
 // ---- game data ----
 
@@ -72,7 +75,7 @@ enum Set {
 /// mode's own), the set, render state 0x0E cleared around it, the states set before
 /// it, and those after it.
 struct Pass {
-    as_mode: Option<u32>,
+    as_mode: Option<PolygonMode>,
     set: Set,
     no_depth: bool,
     states: &'static [(u32, u32)],
@@ -94,8 +97,8 @@ const fn pass(set: Set, states: &'static [(u32, u32)]) -> Pass {
 }
 
 /// The shading and the passes of a mode, once its fallbacks are taken.
-fn passes(mode: u32) -> Option<(Shade, smallvec::SmallVec<[Pass; 2]>)> {
-    let first_of_two = |mode: u32| Pass {
+fn passes(mode: PolygonMode) -> (Shade, smallvec::SmallVec<[Pass; 2]>) {
+    let first_of_two = |mode: PolygonMode| Pass {
         as_mode: Some(mode),
         ..pass(Set::A, BLENDED)
     };
@@ -103,8 +106,8 @@ fn passes(mode: u32) -> Option<(Shade, smallvec::SmallVec<[Pass; 2]>)> {
         no_depth: true,
         ..pass(Set::B, states)
     };
-    Some(match mode {
-        0 => (
+    match mode {
+        PolygonMode::Plain => (
             Shade::Plain,
             smallvec::smallvec![Pass {
                 states: &[(0x15, 2), (0x1B, 0), (0x1C, 0), (0x0F, 0)],
@@ -112,43 +115,42 @@ fn passes(mode: u32) -> Option<(Shade, smallvec::SmallVec<[Pass; 2]>)> {
                 ..pass(Set::A, &[])
             }],
         ),
-        2 => (Shade::Lit, smallvec::smallvec![pass(Set::A, BLENDED)]),
-        3 => (
+        PolygonMode::Lit => (Shade::Lit, smallvec::smallvec![pass(Set::A, BLENDED)]),
+        PolygonMode::Blended => (
             Shade::LitAndSecond(true),
-            smallvec::smallvec![first_of_two(2), second(BLENDED)],
+            smallvec::smallvec![first_of_two(PolygonMode::Lit), second(BLENDED)],
         ),
-        4 => (
+        PolygonMode::Added => (
             Shade::LitAndSecond(false),
-            smallvec::smallvec![first_of_two(2), second(ADDED)],
+            smallvec::smallvec![first_of_two(PolygonMode::Lit), second(ADDED)],
         ),
-        5 => (
+        PolygonMode::Glossed => (
             Shade::LitAndGrey,
-            smallvec::smallvec![first_of_two(2), pass(Set::B, GLOSS)],
+            smallvec::smallvec![first_of_two(PolygonMode::Lit), pass(Set::B, GLOSS)],
         ),
-        6 => (
+        PolygonMode::Translucent => (
             Shade::WithAlpha,
             smallvec::smallvec![pass(
                 Set::A,
                 &[(0x15, 4), (0x1B, 1), (0x13, 5), (0x14, 6), (0x1C, 0)],
             )],
         ),
-        8 => (
+        PolygonMode::BlendedAlone => (
             Shade::LitAndSecond(true),
             smallvec::smallvec![pass(Set::B, BLENDED)],
         ),
-        9 => (
+        PolygonMode::AddedAlone => (
             Shade::LitAndSecond(false),
             smallvec::smallvec![pass(Set::B, ADDED)],
         ),
-        0xA => (
+        PolygonMode::GlossedAlone => (
             Shade::LitAndGrey,
             smallvec::smallvec![Pass {
                 after: BLENDED,
                 ..pass(Set::B, GLOSS)
             }],
         ),
-        _ => return None,
-    })
+    }
 }
 
 /// What the function asks of the code around it.
@@ -193,7 +195,7 @@ fn list_numbered_into<'w>(
             return Err(BadInput("a list entry past the work table"));
         }
         let entry = crate::scene::polygon::entry(polygon_work, number as usize)?;
-        if entry.record.get() == 0 {
+        if !entry.has_record() {
             return Err(BadInput("an entry without its vertex"));
         }
         entries.push((number, entry));
@@ -310,21 +312,17 @@ fn choose_texture(
     outside: &mut dyn Outside,
     reads: &crate::scene::workers::DrawReads<'_>,
 ) {
-    let smooth = poly.scalars.borrow().smooth == 1;
+    let smooth = poly.scalars.borrow().filter.smooth;
     outside.state(3, if smooth { 3 } else { 1 });
     let number: u32 = poly.scalars.borrow().texture_page;
     let loaded: u32 = reads.place_slots.video_textures();
-    let texture = match number {
-        u32::MAX => None,
-        0x8000_0000.. => {
-            let number = number & 0x7FFF_FFFF;
-            if number < 0xFA0 {
-                reads.place_slots.place_slot(number as usize)
-            } else {
-                None
-            }
+    let texture = match Page::of(number) {
+        Page::Nothing => None,
+        Page::Place(place) if place < Page::PLACES => reads.place_slots.place_slot(place as usize),
+        Page::Place(_) => None,
+        Page::Kind(kind) => {
+            (kind < Page::KINDS).then(|| reads.kind_textures.first_slot(kind as usize))
         }
-        _ => (number < 0x400).then(|| reads.kind_textures.first_slot(number as usize)),
     };
     let texture = texture.filter(|&texture: &u32| texture < loaded);
     poly.scalars.borrow_mut().polygon_texture = texture.unwrap_or(NO_TEXTURE);
@@ -337,7 +335,8 @@ fn clear_a_switch(
     face: &crate::race::face_work::FaceWork,
     entries: &[Listed],
 ) -> Result<(), BadInput> {
-    if poly.scalars.borrow().polygon_sides[0] == 0 || poly.scalars.borrow().polygon_sides[1] == 0 {
+    let sides = poly.scalars.borrow().polygon_sides;
+    if !sides.first || !sides.second {
         return Ok(());
     }
     let bytes = entries.iter().map(|&(_, entry)| entry.amount.get());
@@ -349,10 +348,10 @@ fn clear_a_switch(
             .ok_or(BadInput("a texture past the records"))?;
         // the third byte of the record's word 0xB
         if word.to_le_bytes()[2] == 0 {
-            poly.scalars.borrow_mut().polygon_sides[0] = 0u32;
+            poly.scalars.borrow_mut().polygon_sides.first = false;
         }
     } else if any == 0 {
-        poly.scalars.borrow_mut().polygon_sides[1] = 0u32;
+        poly.scalars.borrow_mut().polygon_sides.second = false;
     }
     Ok(())
 }
@@ -389,7 +388,7 @@ fn shade(
                 put(0x30, 0xFF00_0000);
             }
             Shade::LitAndSecond(fogged) => {
-                put(0x2C, lit & 0xFF_FFFF | other << 24);
+                put(0x2C, lit & rc2k_core::scene::lamps::RGB_MASK | other << 24);
                 put(0x30, if fogged { fog << 24 } else { 0xFF00_0000 });
             }
             _ => {}
@@ -419,13 +418,12 @@ pub fn draw_polygon(
     list_numbered_into(&part.polygon, count, &mut entries)?;
     // Nothing has been written up to here.
     hit_test(part, &poly.quads, &poly.sun, &entries);
-    let kept: [u32; 3] = [
-        poly.scalars.borrow().polygon_sides[0],
-        poly.scalars.borrow().polygon_sides[1],
-        face.borrow().polygon_mode,
-    ];
+    let kept = Kept {
+        sides: poly.scalars.borrow().polygon_sides,
+        mode: face.borrow().polygon_mode,
+    };
     poly.scalars.borrow_mut().polygon_kept = kept;
-    let mirrored = poly.scalars.borrow().view_mirrored != 0;
+    let mirrored = poly.scalars.borrow().view_mirrored;
     if mirrored && count > 2 {
         // The list's entries after the first, turned round.
         entries[1..].reverse();
@@ -435,7 +433,7 @@ pub fn draw_polygon(
     }
     place(part, &poly.quads, &entries, mirrored, &poly.window);
 
-    if face.borrow().faded != 0 {
+    if face.borrow().faded {
         let (mode, texture): (u32, u32) = (
             face.borrow().polygon_mode,
             poly.scalars.borrow().texture_page,
@@ -446,13 +444,13 @@ pub fn draw_polygon(
         for (n, &(_, entry)) in entries.iter().enumerate() {
             let out = &mut buffer.write()[n];
             let by = entry.fog.get() as u32;
-            out.colour = faded(from, 0x10, by) & 0xFF_FFFF | alpha << 24;
+            out.colour = faded(from, 0x10, by) & rc2k_core::scene::lamps::RGB_MASK | alpha << 24;
             out.specular = 0xFF00_0000;
             out.u = f32::from_bits(uv[0]);
             out.v = f32::from_bits(uv[1]);
         }
         poly.scalars.borrow_mut().texture_page = FADE_TEXTURE;
-        face.borrow_mut().polygon_mode = 7u32;
+        face.borrow_mut().polygon_mode = FADE_PASS_WORD;
         choose_texture(poly, outside, reads);
         for (state, value) in [(0x15, 4), (0x13, 5), (0x14, 6), (0x1B, 1), (0x1C, 0)] {
             outside.state(state, value);
@@ -469,38 +467,34 @@ pub fn draw_polygon(
     }
 
     // The mode, with its fallbacks.
-    let mut mode: u32 = face.borrow().polygon_mode;
-    if mode == 3 && reads.draw_switches.clears_switch != 0 {
+    let mut mode_word: u32 = face.borrow().polygon_mode;
+    let mut mode = PolygonMode::from_word(mode_word);
+    if mode == Some(PolygonMode::Blended) && reads.draw_switches.clears_switch != 0 {
         clear_a_switch(reads.polygon_tables, poly, face, &entries)?;
     }
-    if matches!(mode, 3..=5) {
-        let fallback = if poly.scalars.borrow().polygon_sides[1] == 0 {
-            Some(2)
-        } else if poly.scalars.borrow().polygon_sides[0] == 0 {
-            Some([8, 9, 0xA][mode as usize - 3])
-        } else {
-            None
-        };
-        if let Some(fallback) = fallback {
-            mode = fallback;
-            face.borrow_mut().polygon_mode = mode;
-        }
+    let sides = poly.scalars.borrow().polygon_sides;
+    if let Some(fallback) =
+        mode.and_then(|mode| mode.without_missing_texture(sides.first, sides.second))
+    {
+        mode = Some(fallback);
+        mode_word = fallback.word();
+        face.borrow_mut().polygon_mode = mode_word;
     }
-    if let Some((how, passes)) = passes(mode) {
+    if let Some((how, passes)) = mode.map(passes) {
         shade(poly, &reads.scene_draw, &entries, how);
         for pass in passes {
             {
                 let mut scalars = poly.scalars.borrow_mut();
                 let (texture, smooth) = match pass.set {
-                    Set::A => (scalars.polygon_textures[0], scalars.plain_first),
-                    Set::B => (scalars.polygon_textures[1], scalars.plain_second),
+                    Set::A => (scalars.polygon_textures[0], scalars.filter.first_plain),
+                    Set::B => (scalars.polygon_textures[1], scalars.filter.second_plain),
                 };
                 scalars.texture_page = texture;
-                scalars.smooth = smooth;
+                scalars.filter.smooth = smooth;
             }
             copy_set(buffer, &entries, pass.set);
             if let Some(as_mode) = pass.as_mode {
-                face.borrow_mut().polygon_mode = as_mode;
+                face.borrow_mut().polygon_mode = as_mode.word();
             }
             if pass.no_depth {
                 outside.state(0x0E, 0);
@@ -517,7 +511,7 @@ pub fn draw_polygon(
                 screen,
             );
             if pass.as_mode.is_some() {
-                face.borrow_mut().polygon_mode = mode;
+                face.borrow_mut().polygon_mode = mode_word;
             }
             if pass.no_depth {
                 outside.state(0x0E, 1);
@@ -528,9 +522,8 @@ pub fn draw_polygon(
         }
     }
     // The switches and the mode as they were.
-    poly.scalars.borrow_mut().polygon_sides[0] = kept[0];
-    poly.scalars.borrow_mut().polygon_sides[1] = kept[1];
-    face.borrow_mut().polygon_mode = kept[2];
+    poly.scalars.borrow_mut().polygon_sides = kept.sides;
+    face.borrow_mut().polygon_mode = kept.mode;
     Ok(())
 }
 

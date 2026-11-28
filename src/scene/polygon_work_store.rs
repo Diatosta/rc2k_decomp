@@ -23,6 +23,79 @@ pub struct PolygonWork {
     pub window: crate::scene::view_window::ViewWindow,
 }
 
+/// Which of a polygon's two texture sets are drawn (`scene::draw_polygon`, the quads).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Sides {
+    pub first: bool,
+    pub second: bool,
+}
+
+impl Sides {
+    /// Only the first set (the plain quads').
+    pub const FIRST_ONLY: Sides = Sides {
+        first: true,
+        second: false,
+    };
+    /// Only the second set (the shadows', the object faces').
+    pub const SECOND_ONLY: Sides = Sides {
+        first: false,
+        second: true,
+    };
+}
+
+impl Merge for Sides {
+    fn merge_changes(&mut self, now: &Self, start: &Self) {
+        merge_value(&mut self.first, &now.first, &start.first);
+        merge_value(&mut self.second, &now.second, &start.second);
+    }
+}
+
+/// What `scene::draw_polygon` keeps while it works: the sides and the face's mode word.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Kept {
+    pub sides: Sides,
+    pub mode: u32,
+}
+
+impl Merge for Kept {
+    fn merge_changes(&mut self, now: &Self, start: &Self) {
+        self.sides.merge_changes(&now.sides, &start.sides);
+        merge_value(&mut self.mode, &now.mode, &start.mode);
+    }
+}
+
+/// The texture filter's switches: `smooth` is the pass being drawn's (render state 3: smooth
+/// or not), set from the pass's set's `plain` switch (`first_plain`, `second_plain`), on when
+/// its texture's mapping is 0. A view starts from `race::view_scratch::filter_input`; the HUD
+/// sets the front end's slot's `plain` switches on (`hud::overlay_pass`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FilterSwitches {
+    pub smooth: bool,
+    pub first_plain: bool,
+    pub second_plain: bool,
+}
+
+impl FilterSwitches {
+    /// All three on.
+    pub const ALL_ON: FilterSwitches = FilterSwitches {
+        smooth: true,
+        first_plain: true,
+        second_plain: true,
+    };
+}
+
+impl Merge for FilterSwitches {
+    fn merge_changes(&mut self, now: &Self, start: &Self) {
+        merge_value(&mut self.smooth, &now.smooth, &start.smooth);
+        merge_value(&mut self.first_plain, &now.first_plain, &start.first_plain);
+        merge_value(
+            &mut self.second_plain,
+            &now.second_plain,
+            &start.second_plain,
+        );
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct PolygonScalars {
     /// The next free record of the pool.
@@ -36,9 +109,9 @@ pub struct PolygonScalars {
     /// The polygon's texture.
     pub polygon_texture: u32,
     /// The polygon's two side switches (`scene::draw_polygon`, the quads).
-    pub polygon_sides: [u32; 2],
+    pub polygon_sides: Sides,
     /// Kept by `scene::draw_polygon`.
-    pub polygon_kept: [u32; 3],
+    pub polygon_kept: Kept,
     /// The polygon's count of points outside.
     pub polygon_outside_count: u32,
     /// The polygon's vertex count.
@@ -50,22 +123,15 @@ pub struct PolygonScalars {
     /// The clip's plane (`scene::clip`).
     pub clip_plane: u32,
     /// Clipped by the screen ("donesuth").
-    pub screen_clipped: u32,
+    pub screen_clipped: bool,
     /// Clipped by depth ("donezcut").
-    pub depth_clipped: u32,
+    pub depth_clipped: bool,
     /// A list entry's third word (`scene::list_object_face`).
     pub entry_third: u32,
     /// The face's sort key (`scene::face_sort_key`).
     pub face_sort_key: u32,
-    /// The texture filter's switches: `smooth` is the pass being drawn's (render state 3: 3
-    /// smooth, 1 not), set from the pass's set's `plain`, 1 when its texture's mapping is
-    /// 0. A view starts from `race::view_scratch::filter_input`; the HUD sets the front
-    /// end's slot's `plain` 1, 1 (`hud::overlay_pass`).
-    pub smooth: u32,
-    /// The first texture set's `plain` switch.
-    pub plain_first: u32,
-    /// The second texture set's `plain` switch.
-    pub plain_second: u32,
+    /// The texture filter's switches.
+    pub filter: FilterSwitches,
     /// The clear's rectangle (left, top, right, bottom), each view's own.
     pub cleared_rectangle: [u32; 4],
     /// The amount (alpha) byte of the vertex a clip crossing makes, blended between its two
@@ -74,10 +140,10 @@ pub struct PolygonScalars {
     /// The colour the faded polygons fade from (the fog colour `scene::set_fog_colour` was
     /// given), each view's own.
     pub fade_from: u32,
-    /// 1 while the rear-view mirror is drawn (set by `race::mirror_view_window`; a main
+    /// Whether the rear-view mirror is drawn (set by `race::mirror_view_window`; a main
     /// view's stays 0): its polygons' vertices turned round, its car lights and turn the
     /// mirror's.
-    pub view_mirrored: u32,
+    pub view_mirrored: bool,
 }
 
 impl PolygonScalars {
@@ -88,24 +154,35 @@ impl PolygonScalars {
             texture_page: 0,
             polygon_colour: 0,
             polygon_texture: 0,
-            polygon_sides: [0; 2],
-            polygon_kept: [0; 3],
+            polygon_sides: Sides {
+                first: false,
+                second: false,
+            },
+            polygon_kept: Kept {
+                sides: Sides {
+                    first: false,
+                    second: false,
+                },
+                mode: 0,
+            },
             polygon_outside_count: 0,
             polygon_vertex_count: 0,
             polygon_next_entry: 0,
             polygon_clip_mask: 0,
             clip_plane: 0,
-            screen_clipped: 0,
-            depth_clipped: 0,
+            screen_clipped: false,
+            depth_clipped: false,
             entry_third: 0,
             face_sort_key: 0,
-            smooth: 0,
-            plain_first: 0,
-            plain_second: 0,
+            filter: FilterSwitches {
+                smooth: false,
+                first_plain: false,
+                second_plain: false,
+            },
             cleared_rectangle: [0, 0, 0x31F, 0x257],
             crossing_amount: 0,
             fade_from: 0,
-            view_mirrored: 0,
+            view_mirrored: false,
         }
     }
 }
@@ -137,16 +214,10 @@ impl Merge for PolygonScalars {
             &now.polygon_texture,
             &start.polygon_texture,
         );
-        merge_run(
-            &mut self.polygon_sides,
-            &now.polygon_sides,
-            &start.polygon_sides,
-        );
-        merge_run(
-            &mut self.polygon_kept,
-            &now.polygon_kept,
-            &start.polygon_kept,
-        );
+        self.polygon_sides
+            .merge_changes(&now.polygon_sides, &start.polygon_sides);
+        self.polygon_kept
+            .merge_changes(&now.polygon_kept, &start.polygon_kept);
         merge_value(
             &mut self.polygon_outside_count,
             &now.polygon_outside_count,
@@ -184,13 +255,7 @@ impl Merge for PolygonScalars {
             &now.face_sort_key,
             &start.face_sort_key,
         );
-        merge_value(&mut self.smooth, &now.smooth, &start.smooth);
-        merge_value(&mut self.plain_first, &now.plain_first, &start.plain_first);
-        merge_value(
-            &mut self.plain_second,
-            &now.plain_second,
-            &start.plain_second,
-        );
+        self.filter.merge_changes(&now.filter, &start.filter);
         merge_run(
             &mut self.cleared_rectangle,
             &now.cleared_rectangle,

@@ -29,7 +29,9 @@ use crate::scene::carousel_set_ups::PLAIN;
 const MENUS: u32 = 0x16;
 use crate::menu::carousel_store::Carousel;
 use rc2k_core::menu::navigation::Way;
-use rc2k_core::scene::carousel;
+use rc2k_core::scene::carousel::{
+    self, ALL_CARS_MENU, FIXED_CARS_MENU, GIVEN_CARS_MENU, GIVEN_FROM_SECOND_MENU,
+};
 
 /// A dword of the menus' carousel or of its list of textures.
 #[derive(Clone, Copy)]
@@ -123,7 +125,7 @@ fn reading<R>(
         Ok(word) => word,
         Err(e) => {
             failed.set(Some(e));
-            u32::MAX
+            carousel::END
         }
     };
     let result = f(&read);
@@ -150,7 +152,7 @@ fn check_cars(parts: CarListParts, list: CarList, from_second: bool) -> Result<(
                 Ok(n) => n,
                 Err(e) => {
                     failed.set(Some(e));
-                    u32::MAX
+                    carousel::END
                 }
             };
         let checked = carousel::check_cars(read, number, from_second);
@@ -171,7 +173,7 @@ fn cars(
         let mut n = 0;
         loop {
             let car = list_entry(parts, list, n)?;
-            if car == u32::MAX {
+            if car == carousel::END {
                 break;
             }
             let first = crate::game_data::cars_store::description(&parts.cars.table, car)?.car;
@@ -211,11 +213,11 @@ pub fn set_up_carousel(
             return Ok(());
         }
         match menu {
-            0xB => {
+            ALL_CARS_MENU => {
                 check_cars(parts, CarList::First, false)?;
                 cars(parts, scratch, CarList::First, 0xF)?;
             }
-            0xC => {
+            FIXED_CARS_MENU => {
                 parts.carousel.set_list(CarList::A8);
                 scratch.front_end().object.borrow_mut().size = 0xCu32;
                 parts.carousel.write().kinds[..FIXED_KINDS.len()].copy_from_slice(&FIXED_KINDS);
@@ -225,12 +227,12 @@ pub fn set_up_carousel(
                     run_op(parts.carousel, scratch, op);
                 }
             }
-            0xD => {
+            GIVEN_CARS_MENU => {
                 let list = given()?;
                 check_cars(parts, list, false)?;
                 cars(parts, scratch, list, 0xC)?;
             }
-            0xE => {
+            GIVEN_FROM_SECOND_MENU => {
                 let list = given()?;
                 check_cars(parts, list, true)?;
                 let count = reading(parts, list, |read| carousel::list_end(read, 1).unwrap_or(0))?;
@@ -247,7 +249,7 @@ pub fn set_up_carousel(
                         Op::Set(field, value) => field.set(parts.carousel, value),
                         Op::Run(write, value) => write(scratch, value),
                         Op::AtRest => parts.carousel.write().direction = Way::Still,
-                        Op::Fill => parts.carousel.write().textures = [u32::MAX; 8],
+                        Op::Fill => parts.carousel.write().textures = [carousel::NONE; 8],
                     }
                 }
                 // Without network play the main menu has no network entry in its carousel.

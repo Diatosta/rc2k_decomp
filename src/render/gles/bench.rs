@@ -5,6 +5,7 @@
 //! itself); the measurement is the point: it shows what the handheld's libmali spends its time
 
 use super::*;
+use rc2k_core::d3d::pixel::Culling;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::time::Instant;
 
@@ -278,16 +279,13 @@ impl Gpu {
                     }
                 }
                 Pipeline::Changed => {
-                    if changed(&|b| b.pipeline.cull != 1) || changed(&|b| b.pipeline.cull == 2) {
+                    if changed(&|b| b.pipeline.cull != Culling::Off)
+                        || changed(&|b| b.pipeline.cull == Culling::Clockwise)
+                    {
                         self.set_pipeline(key, None);
                     } else {
-                        if changed(&|b| b.pipeline.depth_function != 0)
-                            && last.is_some_and(|l| l.pipeline.depth_function != key.depth_function)
-                        {
-                            gl.depth_func(match key.depth_function {
-                                f @ 1..=7 => 0x0200 + f - 1,
-                                _ => 0x0207,
-                            });
+                        if last.is_some_and(|l| l.pipeline.depth_function != key.depth_function) {
+                            gl.depth_func(key.depth_func());
                         }
                         if last.is_some_and(|l| l.pipeline.depth_write != key.depth_write) {
                             gl.depth_mask(key.depth_write);

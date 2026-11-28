@@ -20,6 +20,8 @@ use crate::race::trap::Trap;
 use crate::race::work_store::RaceWorkReads;
 use crate::scene::polygon::{list_cell, old_list_cell};
 use crate::scene::polygon_store::PolygonEntry;
+use crate::scene::polygon_work_store::Sides;
+use rc2k_core::scene::polygon_mode::PolygonMode;
 use std::cell::Cell;
 
 /// One shadow point (0x20 bytes): the corner of the car's shadow, first as floats, then
@@ -618,8 +620,7 @@ fn shadow_on_face(
         ctx.view.polygon.scalars.borrow_mut().polygon_next_entry = 0x20u32;
         let scene_points: u32 = ctx.reads.course_work.get().scene_point_count;
         work.next_point.set(scene_points.wrapping_add(0x30));
-        ctx.view.polygon.scalars.borrow_mut().polygon_sides[0] = 0u32;
-        ctx.view.polygon.scalars.borrow_mut().polygon_sides[1] = 1u32;
+        ctx.view.polygon.scalars.borrow_mut().polygon_sides = Sides::SECOND_ONLY;
         return Ok(());
     }
     let polygon = &ctx.part.polygon;
@@ -631,8 +632,7 @@ fn shadow_on_face(
     ctx.view.polygon.scalars.borrow_mut().polygon_next_entry = 0x20u32;
     let scene_points: u32 = ctx.reads.course_work.get().scene_point_count;
     work.next_point.set(scene_points.wrapping_add(0x30));
-    ctx.view.polygon.scalars.borrow_mut().polygon_sides[0] = 0u32;
-    ctx.view.polygon.scalars.borrow_mut().polygon_sides[1] = 1u32;
+    ctx.view.polygon.scalars.borrow_mut().polygon_sides = Sides::SECOND_ONLY;
     let mut at = (scene_points & 0xFFF) * 0x20;
     for _ in 0..0x40 {
         crate::scene::point_records::put_field(
@@ -690,11 +690,10 @@ fn shadow_on_face(
     if ctx.view.polygon.scalars.borrow().polygon_vertex_count < 3 {
         return Ok(());
     }
-    ctx.view.polygon.scalars.borrow_mut().polygon_textures[0] = u32::MAX;
+    ctx.view.polygon.scalars.borrow_mut().polygon_textures[0] = rc2k_core::scene::textures::NONE;
     ctx.view.polygon.scalars.borrow_mut().polygon_textures[1] = work.texture.get();
-    ctx.view.polygon.scalars.borrow_mut().polygon_sides[0] = 0u32;
-    ctx.view.polygon.scalars.borrow_mut().polygon_sides[1] = 1u32;
-    ctx.view.face.borrow_mut().polygon_mode = 5u32;
+    ctx.view.polygon.scalars.borrow_mut().polygon_sides = Sides::SECOND_ONLY;
+    ctx.view.face.borrow_mut().polygon_mode = PolygonMode::Glossed.word();
     crate::scene::draw_polygon::draw_polygon_with_steps(
         ctx.view,
         ctx.part,

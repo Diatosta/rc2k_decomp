@@ -1,5 +1,5 @@
-//! What the pixel stage's render states mean: the comparison of the depth and alpha tests and
-//! how a texel and a colour make a pixel. The renderers decode the states' numbers here, and
+//! What the pixel stage's render states mean: the comparison of the depth and alpha tests, the
+//! blend's factors, the culling, and how a texel and a colour make a pixel. The renderers decode the states' numbers here, and
 //! the shaders are given the same codes.
 
 /// A test's comparison (Direct3D's numbering): the pixel stays where `value <op> reference`.
@@ -64,6 +64,85 @@ impl Comparison {
     }
 }
 
+/// A blend's source or target factor (Direct3D's numbering).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[repr(u8)]
+pub enum BlendFactor {
+    Zero = 1,
+    One = 2,
+    SourceColour = 3,
+    OneMinusSourceColour = 4,
+    SourceAlpha = 5,
+    OneMinusSourceAlpha = 6,
+    TargetAlpha = 7,
+    OneMinusTargetAlpha = 8,
+    TargetColour = 9,
+    OneMinusTargetColour = 10,
+    /// The smaller of the source alpha and the target's alpha left; alpha 1.
+    SourceAlphaSaturate = 11,
+}
+
+impl BlendFactor {
+    /// The factor a state's number stands for; a number that is none (0 and 12 up) is `One`.
+    pub fn of(state: u32) -> BlendFactor {
+        match state {
+            1 => BlendFactor::Zero,
+            3 => BlendFactor::SourceColour,
+            4 => BlendFactor::OneMinusSourceColour,
+            5 => BlendFactor::SourceAlpha,
+            6 => BlendFactor::OneMinusSourceAlpha,
+            7 => BlendFactor::TargetAlpha,
+            8 => BlendFactor::OneMinusTargetAlpha,
+            9 => BlendFactor::TargetColour,
+            10 => BlendFactor::OneMinusTargetColour,
+            11 => BlendFactor::SourceAlphaSaturate,
+            _ => BlendFactor::One,
+        }
+    }
+
+    /// The factor's number.
+    pub const fn code(self) -> u8 {
+        self as u8
+    }
+}
+
+/// Which triangles are dropped by their winding on the screen (Direct3D's numbering).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[repr(u8)]
+pub enum Culling {
+    /// None dropped.
+    Off = 1,
+    /// The clockwise ones dropped.
+    Clockwise = 2,
+    /// The counter-clockwise ones dropped.
+    CounterClockwise = 3,
+}
+
+impl Culling {
+    /// The culling a state's number stands for: 0 (never set) is Direct3D's default, the
+    /// counter-clockwise ones; any number past the three drops nothing.
+    pub fn of(state: u32) -> Culling {
+        match state {
+            0 | 3 => Culling::CounterClockwise,
+            2 => Culling::Clockwise,
+            _ => Culling::Off,
+        }
+    }
+}
+
+/// The bits a pixel's alpha is filled with when a texture of `bytes` bytes a pixel has the usual
+/// masks (8-bit channels in the order red, green, blue, then alpha or none): `Some(0)` with an
+/// alpha mask (the texel's own), `Some(0xFF00_0000)` without one (opaque); `None` for other
+/// textures.
+pub fn usual_alpha_fill(bytes: usize, masks: &[u32; 4]) -> Option<u32> {
+    let colours = bytes == 4 && masks[..3] == [0xFF, 0xFF00, 0xFF_0000];
+    match masks[3] {
+        0 if colours => Some(0xFF00_0000),
+        0xFF00_0000 if colours => Some(0),
+        _ => None,
+    }
+}
+
 /// How a texture's texel and the vertex colour make the pixel.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[repr(u8)]
@@ -120,6 +199,48 @@ mod tests {
         for comparison in Comparison::ALL {
             assert_eq!(Comparison::of(u32::from(comparison.code())), comparison);
         }
+    }
+
+    #[test]
+    fn the_factors_and_cullings_numbers() {
+        for number in 1..=11u32 {
+            assert_eq!(u32::from(BlendFactor::of(number).code()), number);
+        }
+        assert_eq!(BlendFactor::of(0), BlendFactor::One);
+        assert_eq!(BlendFactor::of(12), BlendFactor::One);
+        assert_eq!(
+            [0, 1, 2, 3, 4, 7].map(Culling::of),
+            [
+                Culling::CounterClockwise,
+                Culling::Off,
+                Culling::Clockwise,
+                Culling::CounterClockwise,
+                Culling::Off,
+                Culling::Off
+            ]
+        );
+    }
+
+    #[test]
+    fn usual_masks_fill_the_alpha() {
+        let usual = [0xFF, 0xFF00, 0xFF_0000];
+        assert_eq!(
+            usual_alpha_fill(4, &[usual[0], usual[1], usual[2], 0]),
+            Some(0xFF00_0000)
+        );
+        assert_eq!(
+            usual_alpha_fill(4, &[usual[0], usual[1], usual[2], 0xFF00_0000]),
+            Some(0)
+        );
+        assert_eq!(
+            usual_alpha_fill(4, &[usual[0], usual[1], usual[2], 0xF000]),
+            None
+        );
+        assert_eq!(usual_alpha_fill(4, &[0xFF_0000, 0xFF00, 0xFF, 0]), None);
+        assert_eq!(
+            usual_alpha_fill(2, &[usual[0], usual[1], usual[2], 0]),
+            None
+        );
     }
 
     #[test]

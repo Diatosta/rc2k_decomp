@@ -26,6 +26,9 @@ use crate::race::plain_slot::{Merge, PlainSlot, merge_run, merge_value};
 /// The kept reflections' room: four caches of 1024 by point number.
 pub const KEPT_REFLECTIONS: usize = 4096;
 
+/// The `see_through` and first `fade` value of an object that is not see-through.
+pub const SOLID: u32 = 0x100;
+
 /// A view's object placing.
 pub type ObjectPlace = PlainSlot<ObjectPlaceValues>;
 
@@ -49,8 +52,8 @@ pub struct ObjectPlaceValues {
     /// `ObjectWork.angles`: the object's x, y and z turns.
     pub angles: [u32; 3],
     /// `ObjectWork.object_place`: the scene point of the object
-    /// being drawn, -1 none, each view's own.
-    pub object_place: u32,
+    /// being drawn, none before one is described, each view's own.
+    pub object_place: Option<u32>,
     /// `ObjectWork.only_object`: the described object's mode bits, each view's own.
     pub only_object: u32,
     /// `ObjectWork.object_first_face`.
@@ -74,9 +77,9 @@ pub struct ObjectPlaceValues {
     /// Four caches of 1024 by point number: the
     /// normals (cleared to -999 by `race::start_kept_reflections`), the points, u and v.
     pub kept_reflections: [u32; KEPT_REFLECTIONS],
-    /// `LightWork.drawing_object`: 1 while an object is drawn
+    /// `LightWork.drawing_object`: whether an object is drawn
     /// (`scene::draw_shown_object`), read by `scene::log_bad_polygon`.
-    pub drawing_object: u32,
+    pub drawing_object: bool,
     /// `RaceVars.move_by`: a moving object's points' step to their other places
     /// (bytes; 0 when it does not move), set by `scene::set_object_material`.
     pub move_by: u32,
@@ -105,7 +108,7 @@ impl ObjectPlaceValues {
             size: 0,
             light_strength: 0,
             angles: [0; 3],
-            object_place: u32::MAX,
+            object_place: None,
             only_object: 0,
             first_face: 0,
             face_count: 0,
@@ -117,7 +120,7 @@ impl ObjectPlaceValues {
             reflection_point_number: 0,
             reflection_coordinates: [0; 2],
             kept_reflections: [0; KEPT_REFLECTIONS],
-            drawing_object: 0,
+            drawing_object: false,
             move_by: 0,
             move_fraction: 0,
             texture_set: 0,

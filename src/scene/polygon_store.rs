@@ -38,6 +38,11 @@ pub struct PolygonEntry {
 }
 
 impl PolygonEntry {
+    /// Whether the entry has its vertex's point record (a record's number is never 0).
+    pub fn has_record(&self) -> bool {
+        self.record.get() != 0
+    }
+
     /// An entry of zeros.
     pub const fn new() -> Self {
         Self {

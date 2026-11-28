@@ -23,6 +23,7 @@
 
 use crate::errors::BadInput;
 use crate::race::plain_slot::PlainSlot;
+use crate::scene::polygon_work_store::FilterSwitches;
 
 /// The most entries in either list.
 pub const ENTRIES: usize = rc2k_core::race::faces::MOST_DEPTH_ENTRIES as usize;
@@ -367,16 +368,11 @@ impl<'a> DrawCtx<'a> {
 pub fn filter_input(
     scratch: &crate::scene::scratch_store::DrawingScratch,
     slot: usize,
-) -> [u32; 3] {
+) -> FilterSwitches {
     if slot == 0 {
-        let from = &scratch.front_end().polygon;
-        [
-            from.scalars.borrow().smooth,
-            from.scalars.borrow().plain_first,
-            from.scalars.borrow().plain_second,
-        ]
+        scratch.front_end().polygon.scalars.borrow().filter
     } else {
-        [0; 3]
+        FilterSwitches::default()
     }
 }
 

@@ -2,8 +2,8 @@ use super::*;
 
 fn key() -> PipelineKey {
     PipelineKey {
-        cull: 1,
-        depth_function: 4,
+        cull: Culling::Off,
+        depth_function: Comparison::LessOrEqual,
         depth_write: true,
         blend: None,
         colour: true,
@@ -25,7 +25,7 @@ fn same_key_sets_nothing() {
 #[test]
 fn only_the_differing_state_is_set() {
     let mut k = key();
-    k.blend = Some((5, 6));
+    k.blend = ALPHA_BLEND;
     let c = k.changes_from(Some(&key()));
     assert_eq!(
         c,
@@ -44,15 +44,14 @@ fn only_the_differing_state_is_set() {
 }
 
 #[test]
-fn numbers_with_one_gl_value_do_not_count() {
+fn the_culling_and_the_comparison_set_their_gl_states() {
     let mut k = key();
-    k.cull = 7; // off, like 1
-    k.depth_function = 9; // always, like 8
     let mut was = key();
-    was.depth_function = 8;
+    was.depth_function = Comparison::Always;
+    k.depth_function = Comparison::Always;
     let c = k.changes_from(Some(&was));
     assert!(!c.cull && !c.depth_function);
-    k.cull = 2;
+    k.cull = Culling::Clockwise;
     assert!(k.changes_from(Some(&was)).cull);
     assert_eq!(k.cull_face(), Some(0x0404));
     assert_eq!(key().depth_func(), 0x0203);

@@ -2,6 +2,7 @@
 //! nearest and bilinear fetches, four lanes at a time where the processor has them.
 
 use super::*;
+use rc2k_core::d3d::pixel::usual_alpha_fill;
 
 /// The 16-bit formats' tables met so far: each pixel's 0xAARRGGBB, by the four masks.
 pub(super) type Table = std::sync::Arc<Vec<u32>>;
@@ -72,13 +73,8 @@ impl<'a> Texels<'a> {
         let m = texture.masks;
         let kind = if texture.bytes == 2 {
             Kind::Table(table_for(&m))
-        } else if texture.bytes == 4
-            && m[0] == 0xFF
-            && m[1] == 0xFF00
-            && m[2] == 0xFF_0000
-            && (m[3] == 0 || m[3] == 0xFF00_0000)
-        {
-            Kind::Usual(if m[3] == 0 { 0xFF00_0000 } else { 0 })
+        } else if let Some(alpha) = usual_alpha_fill(texture.bytes, &m) {
+            Kind::Usual(alpha)
         } else {
             Kind::Other
         };

@@ -56,7 +56,14 @@ pub fn draw_mirror_view(
         // A mirror starts from no filter switches (`race::view_scratch::filter_input`: only the
         // first view's slot reads the front end's).
         crate::race::draw_view_scene::draw_view_scene(
-            race, scene, input, view, [0; 3], part, reads, None,
+            race,
+            scene,
+            input,
+            view,
+            crate::scene::polygon_work_store::FilterSwitches::default(),
+            part,
+            reads,
+            None,
         )
     })();
     view.vars.borrow_mut().view_scale = saved;

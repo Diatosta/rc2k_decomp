@@ -15,6 +15,13 @@ pub const MARKS: usize = 0x1000;
 pub const UNUSED_MARK: u32 = u32::MAX;
 /// The group number of a car part the kind has no group for (its mask is 0).
 pub const NO_GROUP: u32 = u32::MAX;
+/// The lowest texture word before any taken face has been seen.
+pub const NO_LOWEST_TEXTURE: u32 = u32::MAX;
+/// The groups the wider part also takes for the known kinds 4 and 7, and for 0xD.
+const EXTRA_GROUPS_FIRST: u32 = 0x0600_0000;
+const EXTRA_GROUPS_SECOND: u32 = 0x0300_0000;
+/// The group mask that takes the faces of every group.
+pub const ALL_GROUPS: u32 = u32::MAX;
 
 const PAST: Invalid = Invalid("the object's file runs past its room");
 
@@ -247,7 +254,7 @@ pub fn parse_shape(file: &[u8], request: ShapeRequest) -> Result<Parsed, Invalid
         faces: Vec::with_capacity(taken_at.len()),
         has_normals: normals != 0,
         missing_normals: 0,
-        lowest_texture: u32::MAX,
+        lowest_texture: NO_LOWEST_TEXTURE,
         highest_texture: 0,
         radius: 0,
         last_reach: None,
@@ -348,8 +355,8 @@ pub fn car_masks(groups: [u32; PARTS], known: u32) -> CarMasks {
         parts[part] = 1u32 << (group & 31);
         if part == WIDER_PART {
             parts[part] |= match known {
-                4 | 7 => 0x0600_0000,
-                0xD => 0x0300_0000,
+                4 | 7 => EXTRA_GROUPS_FIRST,
+                0xD => EXTRA_GROUPS_SECOND,
                 _ => 0,
             };
         }

@@ -12,6 +12,7 @@
 
 use crate::errors::{BadInput, Refused};
 use crate::scene::polygon_work_store::QuadSlot;
+use rc2k_core::scene::projection::UNMADE_RECORD;
 
 /// The records.
 pub const COUNT: u32 = 0x2000;
@@ -90,7 +91,7 @@ pub fn clear_written(part: &crate::scene::scratch_store::PartScratch) {
 /// back to 0 would otherwise pass for holding scene point 0. Not counted as written.
 pub fn mark_scene_records_unmade(part: &crate::scene::scratch_store::PartScratch) {
     for record in &part.records[..0x1000] {
-        record[0].set(u32::MAX);
+        record[0].set(UNMADE_RECORD);
     }
 }
 

@@ -16,9 +16,12 @@ use rc2k_core::hud::pieces::{
     CAR_INFO, DRIVER_INFO, MAP_AREA, PACE_NOTES, PROGRESS_BAR, REV_COUNTER, has,
 };
 
+/// The lift of the upper half's rows: negative, as they are put lower.
+const UPPER_LIFT: u32 = 0x10u32.wrapping_neg();
+
 /// The upper half's rows: 0x10 down with `Panel::flat` 0.
 fn upper(frame: &Frame, y: u32) -> u32 {
-    row_by(frame, y, 0xFFFF_FFF0)
+    row_by(frame, y, UPPER_LIFT)
 }
 
 /// The lower half's rows: 0x10 up with `Panel::flat` 0.
@@ -82,7 +85,7 @@ pub(super) fn layout_2(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Ref
         draw_markers::draw_markers(frame, hud, pen, draw_markers::MARKER_ROWS_2)?;
         keep_layout(hud);
     }
-    hud.block.quad.colour = 0xFFFF_FFFF;
+    hud.block.quad.colour = rc2k_core::hud::quads::WHITE;
     if has(f1, PACE_NOTES) {
         draw_signs::draw_signs(frame, hud, pen, &draw_signs::LAYOUT_2A)?;
     }

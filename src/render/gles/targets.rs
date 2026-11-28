@@ -20,7 +20,7 @@ impl Gpu {
         gl.bind_framebuffer(FRAMEBUFFER, self.framebuffer);
         gl.framebuffer_texture_2d(FRAMEBUFFER, 0x8CE0, self.colour);
         gl.framebuffer_renderbuffer(FRAMEBUFFER, 0x8D00, self.depth);
-        if gl.framebuffer_status(FRAMEBUFFER) != 0x8CD5 {
+        if gl.framebuffer_status(FRAMEBUFFER) != FRAMEBUFFER_COMPLETE {
             return Err("the frame buffer object is not complete".into());
         }
         (self.width, self.height) = (width, height);
@@ -55,7 +55,7 @@ impl Gpu {
         gl.bind_framebuffer(FRAMEBUFFER, framebuffer);
         gl.framebuffer_texture_2d(FRAMEBUFFER, 0x8CE0, colour);
         gl.framebuffer_renderbuffer(FRAMEBUFFER, 0x8D00, depth);
-        let complete = gl.framebuffer_status(FRAMEBUFFER) == 0x8CD5;
+        let complete = gl.framebuffer_status(FRAMEBUFFER) == FRAMEBUFFER_COMPLETE;
         gl.bind_framebuffer(FRAMEBUFFER, self.framebuffer);
         if !complete {
             return Err("the small frame buffer object is not complete".into());
@@ -151,7 +151,7 @@ impl Gpu {
             gl.bind_framebuffer(FRAMEBUFFER, made.framebuffer[n]);
             gl.framebuffer_texture_2d(FRAMEBUFFER, 0x8CE0, made.colour[n]);
             gl.framebuffer_renderbuffer(FRAMEBUFFER, 0x8D00, made.depth);
-            complete &= gl.framebuffer_status(FRAMEBUFFER) == 0x8CD5;
+            complete &= gl.framebuffer_status(FRAMEBUFFER) == FRAMEBUFFER_COMPLETE;
         }
         gl.bind_texture(TEXTURE_2D, made.kept);
         gl.tex_image_2d(0x8058, frame.0, frame.1, None);
@@ -159,7 +159,7 @@ impl Gpu {
         gl.tex_parameter(TEXTURE_2D, 0x2800, 0x2600);
         gl.bind_framebuffer(FRAMEBUFFER, made.kept_framebuffer);
         gl.framebuffer_texture_2d(FRAMEBUFFER, 0x8CE0, made.kept);
-        complete &= gl.framebuffer_status(FRAMEBUFFER) == 0x8CD5;
+        complete &= gl.framebuffer_status(FRAMEBUFFER) == FRAMEBUFFER_COMPLETE;
         gl.bind_framebuffer(FRAMEBUFFER, self.framebuffer);
         made.size = size;
         made.kept_size = frame;

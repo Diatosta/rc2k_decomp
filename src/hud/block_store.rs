@@ -15,7 +15,7 @@ pub struct HudQuad {
     pub top: u32,
     pub right: u32,
     pub bottom: u32,
-    /// The colour (0xFFFF_FFFF white, 0 black; its low 24 bits are used under the alpha).
+    /// The colour (`quads::WHITE`, 0 black; its low 24 bits are used under the alpha).
     pub colour: u32,
     /// The four corners' texture places as whole numbers (u, v pairs in the order
     /// `rc2k_core::hud::quads::sprite_places` numbers them 6 .. 13).

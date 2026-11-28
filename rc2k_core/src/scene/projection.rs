@@ -4,6 +4,12 @@
 //! 0x1000 + (n & 0xFFF). Intermediates are `f64`, rounded to `f32` where stored (as in
 //! `math::geometry`). Also an object's points and normals.
 
+/// The point word of a vertex that is neither a scene point nor an object's own (made by the
+/// clipping and the screen quads): negative, so that no scene point is needed for it.
+pub const MADE_POINT: u32 = u32::MAX;
+/// The first word of a point record that holds no point yet.
+pub const UNMADE_RECORD: u32 = u32::MAX;
+
 /// A point nearer than this is not put on the screen, and counts as outside a polygon's depths.
 pub const NEAR: f32 = 4096.0;
 /// What a lowered record's depth loses.

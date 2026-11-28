@@ -1,6 +1,7 @@
 //! The shaders, samplers and pipelines, and the numbers that choose among them.
 
 use super::*;
+use rc2k_core::d3d::pixel::{BlendFactor as StateFactor, Comparison, Culling};
 
 pub(super) fn sampler_number(batch: &Batch, cuts: Cuts) -> usize {
     let linear = (batch.linear || cuts.linear) && !cuts.nearest;
@@ -14,41 +15,44 @@ pub(super) fn sampler_number(batch: &Batch, cuts: Cuts) -> usize {
 pub(super) fn cut_key(key: PipelineKey, cuts: Cuts) -> PipelineKey {
     PipelineKey {
         blend: if cuts.blend { None } else { key.blend },
-        // Direct3D's "always" (any number past the comparisons' seven).
-        depth_function: if cuts.depth { 8 } else { key.depth_function },
+        depth_function: if cuts.depth {
+            Comparison::Always
+        } else {
+            key.depth_function
+        },
         depth_write: key.depth_write && !cuts.depth,
         ..key
     }
 }
 
-pub(super) fn blend_factor(factor: u32) -> BlendFactor {
+pub(super) fn blend_factor(factor: StateFactor) -> BlendFactor {
     // As the rasteriser's `factor`.
     match factor {
-        1 => BlendFactor::Zero,
-        3 => BlendFactor::SourceColour,
-        4 => BlendFactor::OneMinusSourceColour,
-        5 => BlendFactor::SourceAlpha,
-        6 => BlendFactor::OneMinusSourceAlpha,
-        7 => BlendFactor::TargetAlpha,
-        8 => BlendFactor::OneMinusTargetAlpha,
-        9 => BlendFactor::TargetColour,
-        10 => BlendFactor::OneMinusTargetColour,
-        11 => BlendFactor::SourceAlphaSaturate,
-        _ => BlendFactor::One,
+        StateFactor::Zero => BlendFactor::Zero,
+        StateFactor::One => BlendFactor::One,
+        StateFactor::SourceColour => BlendFactor::SourceColour,
+        StateFactor::OneMinusSourceColour => BlendFactor::OneMinusSourceColour,
+        StateFactor::SourceAlpha => BlendFactor::SourceAlpha,
+        StateFactor::OneMinusSourceAlpha => BlendFactor::OneMinusSourceAlpha,
+        StateFactor::TargetAlpha => BlendFactor::TargetAlpha,
+        StateFactor::OneMinusTargetAlpha => BlendFactor::OneMinusTargetAlpha,
+        StateFactor::TargetColour => BlendFactor::TargetColour,
+        StateFactor::OneMinusTargetColour => BlendFactor::OneMinusTargetColour,
+        StateFactor::SourceAlphaSaturate => BlendFactor::SourceAlphaSaturate,
     }
 }
 
-pub(super) fn compare_op(function: u32) -> CompareOp {
+pub(super) fn compare_op(function: Comparison) -> CompareOp {
     // As the rasteriser's `compare`.
     match function {
-        1 => CompareOp::Never,
-        2 => CompareOp::Less,
-        3 => CompareOp::Equal,
-        4 => CompareOp::LessOrEqual,
-        5 => CompareOp::Greater,
-        6 => CompareOp::NotEqual,
-        7 => CompareOp::GreaterOrEqual,
-        _ => CompareOp::Always,
+        Comparison::Never => CompareOp::Never,
+        Comparison::Less => CompareOp::Less,
+        Comparison::Equal => CompareOp::Equal,
+        Comparison::LessOrEqual => CompareOp::LessOrEqual,
+        Comparison::Greater => CompareOp::Greater,
+        Comparison::NotEqual => CompareOp::NotEqual,
+        Comparison::GreaterOrEqual => CompareOp::GreaterOrEqual,
+        Comparison::Always => CompareOp::Always,
     }
 }
 
@@ -157,9 +161,9 @@ impl Gpu {
             write_colour: key.colour,
             rasterizer: Rasterizer {
                 cull: match key.cull {
-                    3 => CullMode::Back,
-                    2 => CullMode::Front,
-                    _ => CullMode::None,
+                    Culling::CounterClockwise => CullMode::Back,
+                    Culling::Clockwise => CullMode::Front,
+                    Culling::Off => CullMode::None,
                 },
                 // The triangles the game shows are clockwise on the screen.
                 clockwise_front: true,
