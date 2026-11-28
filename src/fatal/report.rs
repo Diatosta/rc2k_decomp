@@ -53,7 +53,7 @@ pub fn report(
     if REPORTED.atomic().swap(1, Ordering::SeqCst) != 1 {
         TEXT.write_at(0, &text, "the report")?;
         TEXT.write_at(text.len(), &[0], "the report")?;
-        crate::logfile::write_line::set_enabled(1);
+        crate::logfile::write_line::set_enabled(true);
         (outside.log)(&CAPTION.read()[CAPTION_NAME_AT..]);
         (outside.log)(&text);
     }

@@ -8,6 +8,16 @@ use crate::menu::event::NO_TIME;
 /// The players.
 pub const PLAYERS: u32 = 4;
 
+/// A standings number not given yet (the player's four `number_*` words at the start).
+pub const NOT_NUMBERED: u32 = u32::MAX;
+
+/// `state_flags` with every bit set: the car's parts are all fitted (the start's value, and
+/// after a repair).
+pub const ALL_STATE_BITS: u32 = u32::MAX;
+
+/// `hud_bits` of an event's start: every bit set.
+pub const ALL_HUD_BITS: i32 = -1;
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct Player {

@@ -97,7 +97,7 @@ pub(super) fn on_stream(
 ) -> Result<(), PictureError> {
     use crate::files::{close_stream::close_stream, open_stream::open_stream};
     crate::files::stream::with_stream(|stream| {
-        if let Err(failure) = open_stream(stream, path, 0)? {
+        if let Err(failure) = open_stream(stream, path, rc2k_core::files::io::Mode::Read)? {
             // The system's reason is logged here: `picture_error::was_read` logs every failure
             // but this one, which it takes for a file that is not there.
             crate::files::log_failure("opening the picture", path, &failure);

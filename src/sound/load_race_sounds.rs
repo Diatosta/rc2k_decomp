@@ -35,6 +35,8 @@ use rc2k_core::sound::engine::player_sound;
 
 const FIRST_SAMPLE: usize = 0xED;
 const NAMES: usize = 95;
+/// A speech file name must end within this many bytes.
+const NAME_ROOM: usize = 0x100;
 const OBJECTS: u32 = 8;
 /// The kinds `SoundSets.kinds[0]` has sets for: 0x22, the cars' kinds (0x20 and 0x21, the
 /// Clio's, share kind 0xD's sets).
@@ -47,7 +49,7 @@ fn lengths(names: &SampleNames, first: u32) -> Result<Vec<u32>, BadInput> {
     let mut lengths = Vec::with_capacity(NAMES);
     for _ in 0..NAMES {
         let length = crate::audio::sample_records::name_in(names, key)?.len();
-        if length >= 0x100 {
+        if length >= NAME_ROOM {
             return Err(BadInput("a speech file's name without its end"));
         }
         lengths.push(length as u32);

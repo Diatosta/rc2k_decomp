@@ -9,6 +9,7 @@
 //! section screen say class, nationality and car).
 
 use crate::memory::session::GameThread;
+use rc2k_core::menu::points::NOT_SCORED;
 use std::cell::{Ref, RefCell, RefMut};
 
 /// How many drivers there are.
@@ -79,20 +80,8 @@ impl Driver {
             // Six sections' overall points and their total (the last of them 0), then the
             // same for the stage points.
             results: [
-                0xFFFF_FFFF,
-                0xFFFF_FFFF,
-                0xFFFF_FFFF,
-                0xFFFF_FFFF,
-                0xFFFF_FFFF,
-                0xFFFF_FFFF,
-                0,
-                0xFFFF_FFFF,
-                0xFFFF_FFFF,
-                0xFFFF_FFFF,
-                0xFFFF_FFFF,
-                0xFFFF_FFFF,
-                0xFFFF_FFFF,
-                0,
+                NOT_SCORED, NOT_SCORED, NOT_SCORED, NOT_SCORED, NOT_SCORED, NOT_SCORED, 0,
+                NOT_SCORED, NOT_SCORED, NOT_SCORED, NOT_SCORED, NOT_SCORED, NOT_SCORED, 0,
             ],
         }
     }

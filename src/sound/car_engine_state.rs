@@ -187,8 +187,7 @@ pub fn car_engine_state(
         sound.race.surface.get(),
     );
     so.borrow_mut().volume_factor = 1.0;
-    // The float's bit pattern compared as a signed integer: 1.0f32 is 0x3F80_0000.
-    if so.borrow().distance.to_bits() as i32 > 0x3F80_0000 {
+    if crate::sound::spot_voice_distances::over_one(so.borrow().distance) {
         volume_factor_by_distance(so);
     }
     Ok(kind)

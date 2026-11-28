@@ -84,7 +84,9 @@ impl PadButton {
     }
 }
 
-/// Scan codes (USB's numbering) of the keys the program sends itself.
+/// SDL's scancodes (USB's numbering): the keys the program sends itself and the ones the game
+/// maps to its keys; `A ..= Z`, `DIGIT_1 ..= DIGIT_9`,
+/// `F1 ..= F10` and `PAD_1 ..= PAD_9` are runs of consecutive codes.
 pub mod scancode {
     use sdl3_sys::everything::*;
 
@@ -95,6 +97,58 @@ pub mod scancode {
     pub const RETURN: i32 = SDL_SCANCODE_RETURN.0;
     pub const ESCAPE: i32 = SDL_SCANCODE_ESCAPE.0;
     pub const TAB: i32 = SDL_SCANCODE_TAB.0;
+    pub const A: i32 = SDL_SCANCODE_A.0;
+    pub const Z: i32 = SDL_SCANCODE_Z.0;
+    pub const DIGIT_1: i32 = SDL_SCANCODE_1.0;
+    pub const DIGIT_9: i32 = SDL_SCANCODE_9.0;
+    pub const DIGIT_0: i32 = SDL_SCANCODE_0.0;
+    pub const BACKSPACE: i32 = SDL_SCANCODE_BACKSPACE.0;
+    pub const SPACE: i32 = SDL_SCANCODE_SPACE.0;
+    pub const MINUS: i32 = SDL_SCANCODE_MINUS.0;
+    pub const EQUALS: i32 = SDL_SCANCODE_EQUALS.0;
+    pub const LEFT_BRACKET: i32 = SDL_SCANCODE_LEFTBRACKET.0;
+    pub const RIGHT_BRACKET: i32 = SDL_SCANCODE_RIGHTBRACKET.0;
+    pub const BACKSLASH: i32 = SDL_SCANCODE_BACKSLASH.0;
+    pub const NON_US_HASH: i32 = SDL_SCANCODE_NONUSHASH.0;
+    pub const SEMICOLON: i32 = SDL_SCANCODE_SEMICOLON.0;
+    pub const APOSTROPHE: i32 = SDL_SCANCODE_APOSTROPHE.0;
+    pub const GRAVE: i32 = SDL_SCANCODE_GRAVE.0;
+    pub const COMMA: i32 = SDL_SCANCODE_COMMA.0;
+    pub const PERIOD: i32 = SDL_SCANCODE_PERIOD.0;
+    pub const SLASH: i32 = SDL_SCANCODE_SLASH.0;
+    pub const CAPS_LOCK: i32 = SDL_SCANCODE_CAPSLOCK.0;
+    pub const F1: i32 = SDL_SCANCODE_F1.0;
+    pub const F10: i32 = SDL_SCANCODE_F10.0;
+    pub const F11: i32 = SDL_SCANCODE_F11.0;
+    pub const F12: i32 = SDL_SCANCODE_F12.0;
+    pub const SCROLL_LOCK: i32 = SDL_SCANCODE_SCROLLLOCK.0;
+    pub const INSERT: i32 = SDL_SCANCODE_INSERT.0;
+    pub const HOME: i32 = SDL_SCANCODE_HOME.0;
+    pub const PAGE_UP: i32 = SDL_SCANCODE_PAGEUP.0;
+    pub const DELETE: i32 = SDL_SCANCODE_DELETE.0;
+    pub const END: i32 = SDL_SCANCODE_END.0;
+    pub const PAGE_DOWN: i32 = SDL_SCANCODE_PAGEDOWN.0;
+    pub const NUM_LOCK: i32 = SDL_SCANCODE_NUMLOCKCLEAR.0;
+    pub const PAD_DIVIDE: i32 = SDL_SCANCODE_KP_DIVIDE.0;
+    pub const PAD_MULTIPLY: i32 = SDL_SCANCODE_KP_MULTIPLY.0;
+    pub const PAD_MINUS: i32 = SDL_SCANCODE_KP_MINUS.0;
+    pub const PAD_PLUS: i32 = SDL_SCANCODE_KP_PLUS.0;
+    pub const PAD_ENTER: i32 = SDL_SCANCODE_KP_ENTER.0;
+    pub const PAD_1: i32 = SDL_SCANCODE_KP_1.0;
+    pub const PAD_9: i32 = SDL_SCANCODE_KP_9.0;
+    pub const PAD_0: i32 = SDL_SCANCODE_KP_0.0;
+    pub const PAD_PERIOD: i32 = SDL_SCANCODE_KP_PERIOD.0;
+    pub const NON_US_BACKSLASH: i32 = SDL_SCANCODE_NONUSBACKSLASH.0;
+    pub const APPLICATION: i32 = SDL_SCANCODE_APPLICATION.0;
+    pub const BACK: i32 = SDL_SCANCODE_AC_BACK.0;
+    pub const LEFT_CTRL: i32 = SDL_SCANCODE_LCTRL.0;
+    pub const LEFT_SHIFT: i32 = SDL_SCANCODE_LSHIFT.0;
+    pub const LEFT_ALT: i32 = SDL_SCANCODE_LALT.0;
+    pub const LEFT_GUI: i32 = SDL_SCANCODE_LGUI.0;
+    pub const RIGHT_CTRL: i32 = SDL_SCANCODE_RCTRL.0;
+    pub const RIGHT_SHIFT: i32 = SDL_SCANCODE_RSHIFT.0;
+    pub const RIGHT_ALT: i32 = SDL_SCANCODE_RALT.0;
+    pub const RIGHT_GUI: i32 = SDL_SCANCODE_RGUI.0;
 }
 
 /// An event the program looks at.

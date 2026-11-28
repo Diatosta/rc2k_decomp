@@ -47,16 +47,32 @@ pub fn set_pair(surface: u32, sets_of: impl FnOnce(u32) -> u32) -> Result<u32, I
     Ok(pair)
 }
 
-/// `sound::surface_sound`: the sound's place in the set (from 0) and the object's dword it
-/// replaces (one for sets of eight, the next otherwise). `object` is the object's first
+/// Which of an object's two surface sounds a set replaces.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SurfaceSlot {
+    /// The sound of a set of eight.
+    Eights,
+    /// The sound of a set of four.
+    Fours,
+}
+
+/// `sound::surface_sound`: the sound's place in the set (from 0) and the object's sound it
+/// replaces (the eights' for sets of eight, else the fours'). `object` is the object's first
 /// dword, `other_half` whether the car's sound is heard from another car's view (asked only for a
 /// set of eight: its second half).
-pub fn pick(eight: bool, object: u32, other_half: impl FnOnce() -> bool) -> (u32, u32) {
+pub fn pick(eight: bool, object: u32, other_half: impl FnOnce() -> bool) -> (u32, SurfaceSlot) {
     let mut n = object & 3;
     if eight && other_half() {
         n += 4;
     }
-    (n, if eight { 0x144 } else { 0x148 })
+    (
+        n,
+        if eight {
+            SurfaceSlot::Eights
+        } else {
+            SurfaceSlot::Fours
+        },
+    )
 }
 
 #[cfg(test)]
@@ -73,8 +89,8 @@ mod tests {
         assert_eq!(set_pair(15, |s| s - 9), Ok(6));
         assert!(set_pair(16, |_| unreachable!()).is_err());
         assert!(set_pair(3, |_| 7).is_err());
-        assert_eq!(pick(false, 7, || unreachable!()), (3, 0x148));
-        assert_eq!(pick(true, 6, || true), (6, 0x144));
-        assert_eq!(pick(true, 5, || false), (1, 0x144));
+        assert_eq!(pick(false, 7, || unreachable!()), (3, SurfaceSlot::Fours));
+        assert_eq!(pick(true, 6, || true), (6, SurfaceSlot::Eights));
+        assert_eq!(pick(true, 5, || false), (1, SurfaceSlot::Eights));
     }
 }

@@ -193,17 +193,18 @@ fn game_text(o: Owners<'static>, id: u32) -> Result<Vec<u8>, Refused> {
 /// The name an auto save of the stage just raced gets: the first player's car, the stage, the
 /// stage's number in the rally in a championship, the time of day.
 fn save_name(o: Owners<'static>, stamp: u32) -> Result<[u8; SLOT_NAME_LEN], Refused> {
-    let car = crate::game_data::player::player(&o.data.slots, 1)
-        .map_or(u32::MAX, |player| player.get().car_number);
-    let car_text = o
-        .data
-        .cars
-        .table
-        .read()
-        .descriptions
-        .iter()
-        .find(|description| description.car == car)
-        .map(|description| description.name);
+    let car =
+        crate::game_data::player::player(&o.data.slots, 1).map(|player| player.get().car_number);
+    let car_text = car.and_then(|car| {
+        o.data
+            .cars
+            .table
+            .read()
+            .descriptions
+            .iter()
+            .find(|description| description.car == car)
+            .map(|description| description.name)
+    });
     let car = match car_text {
         Some(id) => auto_slots::short_car_name(&game_text(o, id)?).to_vec(),
         None => Vec::new(),

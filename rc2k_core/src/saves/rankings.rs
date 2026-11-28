@@ -6,6 +6,7 @@
 //! whose first dword is -1, which `init_standings_*` make of every entry before filling.
 
 use crate::menu::player::PLAYERS;
+use crate::menu::standings::{ENTRIES_END, NOT_LISTED};
 use crate::saves::entries::{BestTime, Field, NAME_MOVED, TIME_LEN};
 use crate::saves::name_id::NameId;
 
@@ -48,7 +49,7 @@ impl<T: Walked + Default + Clone> Table<T> {
     fn new() -> Self {
         Self {
             entries: vec![T::default(); ROOM],
-            end: END,
+            end: ENTRIES_END,
         }
     }
 
@@ -68,7 +69,7 @@ impl<T: Walked + Default + Clone> Table<T> {
     /// How many entries a walk covers: the first always, then each while its first dword is
     /// not -1. None: no end within `MOST_WALKED` (refused).
     pub fn walked(&self) -> Option<usize> {
-        (1..=MOST_WALKED).find(|&n| self.first_at(n) == Some(END))
+        (1..=MOST_WALKED).find(|&n| self.first_at(n) == Some(ENTRIES_END))
     }
 }
 
@@ -460,8 +461,8 @@ pub fn first_player<T>(
 /// Table A's emptied entry (`menu::init_standings_a`): its first eight dwords.
 pub fn empty_a(e: &mut BestTime) {
     let h = &mut e.head;
-    h.first = END;
-    h.player = u32::MAX;
+    h.first = ENTRIES_END;
+    h.player = NOT_LISTED;
     h.nation = 0;
     h.name_id = NameId::String(0);
     h.car = 0;
@@ -472,11 +473,11 @@ pub fn empty_a(e: &mut BestTime) {
 
 /// Table B's emptied entry: its first five dwords -1.
 pub fn empty_b(e: &mut HistoryEntry) {
-    e.first = END;
-    e.player = u32::MAX;
-    e.nation = u32::MAX;
-    e.car = u32::MAX;
-    e.group = u32::MAX;
+    e.first = ENTRIES_END;
+    e.player = NOT_LISTED;
+    e.nation = NOT_LISTED;
+    e.car = NOT_LISTED;
+    e.group = NOT_LISTED;
 }
 
 /// A table A entry filled from a player (`menu::copy_standing_entry`).
@@ -589,7 +590,7 @@ mod tests {
     fn tables_round_trip_and_end_with_their_mark() {
         let a = RankedTimes::zeroed(RANKED_LEN).unwrap();
         assert_eq!(a.write().len(), 0x4C2C4);
-        assert_eq!(a.first_at(ROOM), Some(u32::MAX));
+        assert_eq!(a.first_at(ROOM), Some(ENTRIES_END));
         assert_eq!(a.first_at(ROOM + 1), None);
         let b = ChampHistory::zeroed(HISTORY_TABLE_LEN).unwrap();
         assert_eq!(b.write().len(), 0x3A984);
@@ -606,9 +607,9 @@ mod tests {
     fn walks_stop_at_an_end_entry() {
         let mut a = RankedTimes::zeroed(RANKED_LEN).unwrap();
         assert_eq!(a.walked(), None, "no end in 0x400");
-        a.entries[3].head.first = u32::MAX;
+        a.entries[3].head.first = ENTRIES_END;
         assert_eq!(a.walked(), Some(3));
-        a.entries[0].head.first = u32::MAX;
+        a.entries[0].head.first = ENTRIES_END;
         assert_eq!(a.walked(), Some(3), "the first is always walked");
     }
 

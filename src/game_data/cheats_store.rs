@@ -2,6 +2,7 @@
 //! One static.
 
 use crate::memory::session::GameThread;
+use rc2k_core::system::game_data::SECRET_CARS_UNSET;
 use std::cell::{RefCell, RefMut};
 
 /// The coded cheat names: each entry a rot13 name, its NUL and the cheat's bit number; a NUL
@@ -61,7 +62,7 @@ impl Cheats {
             notice_due: 0x0,
             kept_car: 0x0,
             cheats: 0x0,
-            all_secret_cars: 0xFFFFFFFF,
+            all_secret_cars: SECRET_CARS_UNSET,
         })))
     }
 

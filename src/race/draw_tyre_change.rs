@@ -137,7 +137,7 @@ fn stop_picture(o: crate::owners::Owners<'static>, player: u32) -> Option<Pictur
 /// A text's width in the tyre change's font, measured without drawing.
 fn text_width(gfx: &'static crate::gfx::owner::Gfx, text: &[u8]) -> i32 {
     let mut copy = font(gfx).get();
-    copy.mode = rc2k_core::strings::text::MODE_MEASURE;
+    copy.mode = rc2k_core::strings::text::FontMode::Measure;
     let mut nul = text.to_vec();
     nul.push(0);
     let mut canvas = crate::text::draw_text::GameCanvas::new(gfx);

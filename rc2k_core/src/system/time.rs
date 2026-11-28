@@ -32,10 +32,9 @@ pub fn start_time(t: &LocalTime) -> [u8; 9] {
     ]
 }
 
-/// `clock::tick_count`: Windows' clock, or with the override switch at 1 the override's
-/// value (asked only then).
-pub fn clock(now: Millis, override_on: u32, value: impl FnOnce() -> Millis) -> Millis {
-    if override_on == 1 { value() } else { now }
+/// The game's clock: the override's time while there is one, else the host's `now`.
+pub fn clock(now: Millis, overridden: Option<Millis>) -> Millis {
+    overridden.unwrap_or(now)
 }
 
 pub fn pack(year: u16, month: u16, day: u16, hour: u16, minute: u16) -> u32 {
@@ -97,8 +96,8 @@ mod tests {
             milliseconds: 999,
         };
         assert_eq!(start_time(&t), [3, 21, 10, 0xEA, 0x07, 13, 5, 59, 99]);
-        assert_eq!(clock(Millis::new(5), 1, || Millis::new(7)), Millis::new(7));
-        assert_eq!(clock(Millis::new(5), 2, || unreachable!()), Millis::new(5));
+        assert_eq!(clock(Millis::new(5), Some(Millis::new(7))), Millis::new(7));
+        assert_eq!(clock(Millis::new(5), None), Millis::new(5));
     }
 
     #[test]

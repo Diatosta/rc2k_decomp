@@ -3,7 +3,7 @@
 //! typed and Rust's own (`saves::best_times`). A rally's table is twenty `BestTime` entries of
 //! the core, in a cell of its own; `saves::options_state` moves them in the file's bytes.
 
-use rc2k_core::saves::entries::{BestTime, Entry, TIME_LEN};
+use rc2k_core::saves::entries::{BestTime, Entry, NO_CHECKPOINT, TIME_LEN};
 use rc2k_core::saves::name_id::NameId;
 use std::cell::{Ref, RefCell, RefMut};
 
@@ -101,7 +101,7 @@ const EMPTY_ENTRY: BestTime = BestTime {
     },
     cheats: 0,
     sealed: [0; 2],
-    checkpoints: [u32::MAX; 16],
+    checkpoints: [NO_CHECKPOINT; 16],
 };
 
 impl RallyTimes {

@@ -25,7 +25,10 @@ pub(super) fn draw_number_value(
         if shown == Number::Nothing {
             push_id(o, &mut built, screens::NOTHING)?;
         } else {
-            built.extend_from_slice(&crate::strings::format_u32::format_u32(number, 0));
+            built.extend_from_slice(&crate::strings::format_u32::format_u32(
+                number,
+                rc2k_core::strings::format::Pad::None,
+            ));
         }
         let mut stored = store_text(o.strings, built)?;
         stored.pop();

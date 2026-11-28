@@ -8,7 +8,7 @@
 use crate::gfx::typefaces::FontObject;
 use std::cell::Cell;
 
-use rc2k_core::strings::text::Font;
+use rc2k_core::strings::text::{Font, FontMode};
 
 /// The fonts, their palettes and glyph tables.
 pub struct FontBlock {
@@ -33,25 +33,25 @@ pub struct FontBlock {
 }
 
 /// The modes of the menus' four fonts: the rest of their fields are the jade font's.
-const MENU_FONT_MODES: [u8; 4] = [
-    rc2k_core::strings::text::MODE_MEASURE,
-    rc2k_core::strings::text::MODE_AT_X,
-    rc2k_core::strings::text::MODE_RIGHT,
-    rc2k_core::strings::text::MODE_CENTRE,
+const MENU_FONT_MODES: [FontMode; 4] = [
+    FontMode::Measure,
+    FontMode::AtX,
+    FontMode::Right,
+    FontMode::Centre,
 ];
 
 /// The modes of the game's six fonts (three modes, twice).
-const GAME_FONT_MODES: [u8; 6] = [
-    rc2k_core::strings::text::MODE_AT_X,
-    rc2k_core::strings::text::MODE_RIGHT,
-    rc2k_core::strings::text::MODE_CENTRE,
-    rc2k_core::strings::text::MODE_AT_X,
-    rc2k_core::strings::text::MODE_RIGHT,
-    rc2k_core::strings::text::MODE_CENTRE,
+const GAME_FONT_MODES: [FontMode; 6] = [
+    FontMode::AtX,
+    FontMode::Right,
+    FontMode::Centre,
+    FontMode::AtX,
+    FontMode::Right,
+    FontMode::Centre,
 ];
 
 /// A menu font: the jade font's palette and glyph table, in `mode`.
-const fn menu_font(mode: u8) -> FontObject {
+const fn menu_font(mode: FontMode) -> FontObject {
     FontObject::from_font(Font {
         first_char: 0x20,
         last_char: 0x80,
@@ -69,7 +69,7 @@ const fn menu_font(mode: u8) -> FontObject {
 
 /// A game font in `mode`: 25 pixels a line, no palette or glyph table until `build_game_fonts`
 /// sets them.
-const fn game_font(mode: u8) -> FontObject {
+const fn game_font(mode: FontMode) -> FontObject {
     FontObject::from_font(Font {
         first_char: 0x20,
         last_char: 0xff,
@@ -87,13 +87,13 @@ const fn game_font(mode: u8) -> FontObject {
 
 impl FontBlock {
     pub const fn new() -> Self {
-        let mut menu_fonts = [const { menu_font(0) }; 4];
+        let mut menu_fonts = [const { menu_font(FontMode::AtX) }; 4];
         let mut n = 0;
         while n < menu_fonts.len() {
             menu_fonts[n] = menu_font(MENU_FONT_MODES[n]);
             n += 1;
         }
-        let mut game_fonts = [const { game_font(0) }; 6];
+        let mut game_fonts = [const { game_font(FontMode::AtX) }; 6];
         let mut n = 0;
         while n < game_fonts.len() {
             game_fonts[n] = game_font(GAME_FONT_MODES[n]);
@@ -123,7 +123,7 @@ mod tests {
         let mut bytes = Vec::new();
         for object in block.menu_fonts.iter().chain(&block.game_fonts) {
             let font = object.get();
-            bytes.extend([font.first_char, font.last_char, font.mode, font.flags]);
+            bytes.extend([font.first_char, font.last_char, font.mode as u8, font.flags]);
             for word in [
                 font.spacing,
                 font.line_height,

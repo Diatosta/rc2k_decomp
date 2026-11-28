@@ -306,13 +306,21 @@ impl MenuControl {
     /// The direction of a hat that is this control's, for the four moves.
     pub(crate) fn hat_bit(self) -> Option<u8> {
         match self {
-            MenuControl::Up => Some(1),
-            MenuControl::Right => Some(2),
-            MenuControl::Down => Some(4),
-            MenuControl::Left => Some(8),
+            MenuControl::Up => Some(hat::UP),
+            MenuControl::Right => Some(hat::RIGHT),
+            MenuControl::Down => Some(hat::DOWN),
+            MenuControl::Left => Some(hat::LEFT),
             _ => None,
         }
     }
+}
+
+/// The bits of a hat's direction word, one for each of the four directions.
+pub mod hat {
+    pub const UP: u8 = 1;
+    pub const RIGHT: u8 = 2;
+    pub const DOWN: u8 = 4;
+    pub const LEFT: u8 = 8;
 }
 
 impl Bindings {

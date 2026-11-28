@@ -288,10 +288,9 @@ fn tidy_stage(
     s.log(STAGE_WORDS[2]);
     s.indent(3);
     let enabled = crate::logfile::write_line::state::ENABLED
-        .atomic()
-        .swap(0, std::sync::atomic::Ordering::Relaxed);
+        .swap(false, std::sync::atomic::Ordering::Relaxed);
     let marks = crate::effects::tidy_marks::tidy_marks(effects);
-    crate::logfile::write_line::state::ENABLED.set(enabled);
+    crate::logfile::write_line::state::ENABLED.store(enabled, std::sync::atomic::Ordering::Relaxed);
     s.indent(-3);
     s.forgive(marks)?;
     s.step(STAGE_WORDS[3], || free_game_fonts(gfx))?;

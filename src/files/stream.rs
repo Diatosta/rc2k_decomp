@@ -8,7 +8,7 @@ pub type Stream = rc2k_core::files::io::Stream<crate::files::handle::FileId>;
 
 /// The one stream the picture readers and the screenshot use.
 static STREAM: std::sync::Mutex<Stream> = std::sync::Mutex::new(Stream {
-    mode: 0,
+    mode: rc2k_core::files::io::Mode::Read,
     file: None,
     position: 0,
     filled: 0,

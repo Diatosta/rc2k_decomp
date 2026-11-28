@@ -137,24 +137,20 @@ pub fn apply(
                     for (n, e) in block.entries.iter().enumerate() {
                         all.get_mut(block.first + n)
                             .ok_or(BadInput("a made-up time past its table"))?
-                            .fill_made_up(e, block.time_at == 0x18);
+                            .fill_made_up(e, block.field);
                     }
                     Ok::<_, BadInput>(())
                 })??,
                 Target::Rally(table) => {
-                    let rally = block.time_at == 0x18;
                     let mut table = table.borrow_mut();
                     for (n, e) in block.entries.iter().enumerate() {
                         let entry = table
                             .get_mut(block.first + n)
                             .ok_or(BadInput("a made-up time past its table"))?;
-                        if !rally && block.time_at != 0x14 {
-                            return Err(BadInput("a made-up time written at neither time field"));
-                        }
                         if e.driver.name.len() > rc2k_core::saves::entries::NAME_ROOM {
                             return Err(BadInput("a made-up name longer than the name field"));
                         }
-                        entry.fill_made_up(e, rally);
+                        entry.fill_made_up(e, block.field);
                     }
                 }
             }

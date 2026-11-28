@@ -13,9 +13,12 @@ use crate::sound::spot_voices::VOICE_COUNT;
 
 /// The distance, as the float's bits compared as whole numbers: over 1.0 (a negative or a
 /// not-a-number distance counts as the integer compare has it).
-fn over_one(distance: f32) -> bool {
-    distance.to_bits() as i32 > 0x3F80_0000
+pub(super) fn over_one(distance: f32) -> bool {
+    distance.to_bits() as i32 > ONE_BITS
 }
+
+/// 1.0's bits as a whole number.
+const ONE_BITS: i32 = 1.0f32.to_bits() as i32;
 
 pub(super) fn spot_voice_distances(sound: &crate::sound::owner::Sound) {
     let voices = &sound.race.spot_voices.get().voices;

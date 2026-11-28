@@ -8,6 +8,11 @@ use crate::Invalid;
 
 /// How deep entries may nest (the compiler makes two levels: messages of words).
 const MAX_DEPTH: u32 = 8;
+/// A table entry's flag below this is a text of that many bytes; from it, a branch of
+/// `0x100 - flag` children.
+pub(crate) const BRANCH_FLAG: usize = 0x80;
+/// The flag byte's range.
+pub(crate) const FLAG_RANGE: usize = 0x100;
 
 /// The table's bytes.
 #[derive(Clone, Copy, Debug)]
@@ -56,12 +61,12 @@ impl<'a> StringTable<'a> {
         let flag = (entry >> 24) as usize;
         let data = (entry & 0x00FF_FFFF) as usize;
         let past = Invalid("a string table entry whose data is past the table");
-        if flag < 0x80 {
+        if flag < BRANCH_FLAG {
             out.extend_from_slice(self.bytes.get(data..data + flag).ok_or(past)?);
         } else {
             let children = self
                 .bytes
-                .get(data..data + 2 * (0x100 - flag))
+                .get(data..data + 2 * (FLAG_RANGE - flag))
                 .ok_or(past)?;
             for child in children.chunks(2) {
                 self.expand_at(

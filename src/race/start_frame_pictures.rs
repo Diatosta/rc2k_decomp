@@ -27,7 +27,6 @@ pub fn start_frame_pictures(
         &crate::files::cstring_in(&panel.picture_folder.to_le_bytes())?,
     ));
     panel.replay_recording = 1;
-    clock.started.set(0);
-    clock.clock.set(0);
+    clock.stop();
     Ok(())
 }

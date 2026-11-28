@@ -18,8 +18,8 @@ use crate::strings::copy_printable::printable_from;
 
 use rc2k_core::system::game_data::{
     ALL_CARS_CHEATS, DRIVER_NAME_IDS, MACHINE_NAME_ID, PLAYER_NAME_IDS, REPLAY_NAME_ID,
-    SAVEGAME_NAME_ID, SETUP_NAME_ID, SLOTS, TYRE_CHANGE_RECORD, USER_NAME_ROOM, all_secret_cars,
-    drawn_again, removes_secret_cars,
+    SAVEGAME_NAME_ID, SETUP_NAME_ID, SLOTS, SecretCars, TYRE_CHANGE_RECORD, USER_NAME_ROOM,
+    drawn_again,
 };
 
 const MACHINE_NAME_ROOM: usize = 0x40;
@@ -91,10 +91,10 @@ pub fn load_game_data(o: Owners<'static>, outside: Outside) -> Result<(), Refuse
         .set(start.run_count.runs.get().wrapping_add(1));
     outside(Call::ReadDriverNames)?;
     outside(Call::ApplyPatches)?;
-    if removes_secret_cars(data.cheats.read().all_secret_cars) {
+    if SecretCars::of_setting(data.cheats.read().all_secret_cars) == SecretCars::Removed {
         outside(Call::RemoveSecretCars)?;
     }
-    if all_secret_cars(data.cheats.read().all_secret_cars) {
+    if SecretCars::of_setting(data.cheats.read().all_secret_cars) == SecretCars::All {
         data.cheats.write().cheats |= ALL_CARS_CHEATS;
         outside(Call::ApplyCheats)?;
     }

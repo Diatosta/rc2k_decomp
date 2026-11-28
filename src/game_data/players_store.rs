@@ -3,7 +3,10 @@
 
 use crate::game_data::names_store::Names;
 use crate::memory::session::GameThread;
-use rc2k_core::menu::player::{ControlsBlock, Participation, Player};
+use rc2k_core::menu::player::{
+    ALL_HUD_BITS, ALL_STATE_BITS, ControlsBlock, NOT_NUMBERED, Participation, Player,
+};
+use rc2k_core::menu::points::NOT_SCORED;
 use std::cell::RefCell;
 
 /// One player's record: plain fields behind one cell the game's thread alone reaches. It is read by
@@ -110,13 +113,7 @@ const fn starting_player(index: usize) -> Player {
     player.centre_dead_zone_pct = 6;
     player.bindings = bindings_of(START_BINDINGS);
     player.stage_points = [
-        u32::MAX,
-        u32::MAX,
-        u32::MAX,
-        u32::MAX,
-        u32::MAX,
-        u32::MAX,
-        0,
+        NOT_SCORED, NOT_SCORED, NOT_SCORED, NOT_SCORED, NOT_SCORED, NOT_SCORED, 0,
     ];
     player.overall_points = player.stage_points;
     player.set_participation(Participation::TakesPart);
@@ -127,10 +124,10 @@ const fn starting_player(index: usize) -> Player {
     player.suspension_stiffness = 50;
     player.steering_sensitivity = 50;
     player.gear_ratio = 1;
-    player.number_standings_b = u32::MAX;
-    player.number_all_b = u32::MAX;
-    player.number_standings_a = u32::MAX;
-    player.number_all_a = u32::MAX;
+    player.number_standings_b = NOT_NUMBERED;
+    player.number_all_b = NOT_NUMBERED;
+    player.number_standings_a = NOT_NUMBERED;
+    player.number_all_a = NOT_NUMBERED;
     player.map_area = 1;
     player.rev_counter = 1;
     player.car_info = 1;
@@ -138,9 +135,9 @@ const fn starting_player(index: usize) -> Player {
     player.progress_bar = 1;
     player.driver_info = 1;
     player.pace_notes = 1;
-    player.state_flags = u32::MAX;
+    player.state_flags = ALL_STATE_BITS;
     player.controller_sensitivity = 50;
-    player.hud_bits = -1;
+    player.hud_bits = ALL_HUD_BITS;
     player
 }
 

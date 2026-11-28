@@ -18,7 +18,7 @@
 use crate::memory::session::GameThread;
 use rc2k_core::race::sound_objects::object_mark;
 use rc2k_core::sound::cars::{CueQueue, OWN};
-use rc2k_core::sound::engine::{EngineState, ThrottleDirection};
+use rc2k_core::sound::engine::{EngineState, ThrottleDirection, TimedSlot};
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
@@ -235,21 +235,13 @@ impl SoundObject {
             ))
     }
 
-    /// The timed slot at a byte offset in the 1999 object layout (the core's lists of slots are
-    /// by offset). Any other offset is a bug of the caller.
-    pub(super) fn slot_mut(&mut self, offset: u32) -> &mut SoundSlot {
-        match offset {
-            0x14C => &mut self.slots[0],
-            0x164 => &mut self.slots[1],
-            0x17C => &mut self.slots[2],
-            0x194 => &mut self.slots[3],
-            0x1AC => &mut self.slots[4],
-            0x1C4 => &mut self.slots[5],
-            0x1DC => &mut self.slots[6],
-            0x1F8 => &mut self.gear_slot,
-            0x220 => &mut self.slot_b,
-            0x260 => &mut self.slot_c,
-            _ => panic!("no timed slot at +{offset:#x} of a sound object"),
+    /// The timed slot `which` names.
+    pub(super) fn slot_mut(&mut self, which: TimedSlot) -> &mut SoundSlot {
+        match which {
+            TimedSlot::Listed(n) => &mut self.slots[n],
+            TimedSlot::Gear => &mut self.gear_slot,
+            TimedSlot::SecondPlace => &mut self.slot_b,
+            TimedSlot::Last => &mut self.slot_c,
         }
     }
 }
@@ -629,32 +621,24 @@ impl TimedCells for RefCell<SoundSlot> {
     }
 }
 
-/// Where in the 1999 object (`SoundObject::slot_mut`) the slots `slot_b`, `gear_slot`, `slots[5]`
-/// and `slots[6]` are.
-pub(super) const SLOT_B_AT: u32 = 0x220;
-pub(super) const GEAR_SLOT_AT: u32 = 0x1F8;
-pub(super) const SLOT_FIVE_AT: u32 = 0x1C4;
-pub(super) const SLOT_SIX_AT: u32 = 0x1DC;
-
-/// A sound object's timed slot, picked by its place in the 1999 object (see
-/// `SoundObject::slot_mut`).
+/// A sound object's timed slot (see `SoundObject::slot_mut`).
 pub(super) struct ObjectSlot<'a> {
     object: &'a RefCell<SoundObject>,
-    offset: u32,
+    which: TimedSlot,
 }
 
 impl<'a> ObjectSlot<'a> {
-    pub(super) fn new(object: &'a RefCell<SoundObject>, offset: u32) -> Self {
-        Self { object, offset }
+    pub(super) fn new(object: &'a RefCell<SoundObject>, which: TimedSlot) -> Self {
+        Self { object, which }
     }
 }
 
 impl TimedCells for ObjectSlot<'_> {
     fn load(&self) -> SoundSlot {
-        *self.object.borrow_mut().slot_mut(self.offset)
+        *self.object.borrow_mut().slot_mut(self.which)
     }
     fn store(&self, s: &SoundSlot) {
-        *self.object.borrow_mut().slot_mut(self.offset) = *s;
+        *self.object.borrow_mut().slot_mut(self.which) = *s;
     }
 }
 

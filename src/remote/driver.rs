@@ -778,8 +778,7 @@ pub fn shots_loading(
     if !shots_on() {
         return;
     }
-    clock.started.set(1);
-    clock.clock.set(0x10000);
+    clock.start(rc2k_core::system::time::Millis::new(0x10000));
     reseed(&race.shared.random, effects);
     // The scene's clock as the menus left it (their time on screen) is the snow's first
     // step's start: the held clock's from here.
@@ -887,10 +886,8 @@ pub fn shot_frame_drawn(race: &Race, picture_clock: &crate::clock::tick_count::P
     if !shots_on() {
         return;
     }
-    if picture_clock.started.get() == 1 && race.viewer_panel().replay_recording != 1 {
-        picture_clock
-            .clock
-            .set(picture_clock.clock.get().wrapping_add(10));
+    if race.viewer_panel().replay_recording != 1 {
+        picture_clock.advance(10);
     }
 }
 

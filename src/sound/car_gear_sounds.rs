@@ -11,7 +11,8 @@
 
 use crate::errors::Refused;
 use crate::sound::sets_store::SoundRequest;
-use crate::sound::store::{GEAR_SLOT_AT, ObjectSlot, SLOT_FIVE_AT, SLOT_SIX_AT};
+use crate::sound::store::ObjectSlot;
+use rc2k_core::sound::engine::TimedSlot;
 
 /// The gear sounds of object `so`, through `request`.
 pub(super) fn car_gear_sounds(
@@ -30,13 +31,13 @@ pub(super) fn car_gear_sounds(
         let o = so.borrow();
         place_behind(o.place, o.motion)
     };
-    for at in [SLOT_FIVE_AT, SLOT_SIX_AT] {
-        let slot = ObjectSlot::new(so, at);
+    for at in [5, 6] {
+        let slot = ObjectSlot::new(so, TimedSlot::Listed(at));
         crate::sound::play_timed_slot::play_timed_slot(&slot, request, sound, audio)?;
     }
     let kept = request.pitch_factor;
     request.pitch_factor = gear_pitch(kept, so.borrow().gear_pitch);
-    let slot = ObjectSlot::new(so, GEAR_SLOT_AT);
+    let slot = ObjectSlot::new(so, TimedSlot::Gear);
     crate::sound::play_timed_slot::play_timed_slot(&slot, request, sound, audio)?;
     request.pitch_factor = kept;
     Ok(())

@@ -5,7 +5,7 @@ use crate::input::menu_pad::{PadContext, PadEdge};
 use crate::platform::event::{Event, JoystickId, PadButton, StickAxis, scancode};
 use crate::platform::ffi::sdl;
 use crate::program_log::log;
-use rc2k_core::input::profile::MenuControl;
+use rc2k_core::input::profile::{MenuControl, hat};
 
 /// Set by `restore_window` (any thread): the window is restored at the next pump, on the
 /// thread that made it.
@@ -401,8 +401,8 @@ fn joystick_in_menus(
                     crate::platform::ffi::sdl_input::joystick_name_for_id(id, "a joystick"),
                     n + 1,
                     match n {
-                        1 => " (enter)",
-                        2 => " (back)",
+                        ENTER_BUTTON => " (enter)",
+                        BACK_BUTTON => " (back)",
                         _ => "",
                     }
                 ));
@@ -410,8 +410,8 @@ fn joystick_in_menus(
             let button = match n {
                 // The second and third buttons: cross and circle on a wheel with a PlayStation
                 // pad's faces (square is the first).
-                1 if !given_up(MenuControl::Enter) => PadButton::South,
-                2 if !given_up(MenuControl::Back) => PadButton::East,
+                ENTER_BUTTON if !given_up(MenuControl::Enter) => PadButton::South,
+                BACK_BUTTON if !given_up(MenuControl::Back) => PadButton::East,
                 _ => return,
             };
             lock_menu_pad().button(button, PadEdge::of(down), PadContext::of(in_race), now)
@@ -421,6 +421,10 @@ fn joystick_in_menus(
         menu_action(input, action);
     }
 }
+
+/// A raw joystick's second and third buttons (0-based) are the menus' enter and back.
+const ENTER_BUTTON: u8 = 1;
+const BACK_BUTTON: u8 = 2;
 
 /// The menu bindings of the controller `id` (see `input::profiles::menu_map_of`).
 fn menu_map(
@@ -461,13 +465,13 @@ fn pad_bound_controls(
     use std::collections::HashMap;
     static CROSS: std::sync::Mutex<Option<HashMap<JoystickId, u8>>> = std::sync::Mutex::new(None);
     let bit = match button {
-        PadButton::DpadUp => 1,
-        PadButton::DpadRight => 2,
-        PadButton::DpadDown => 4,
-        PadButton::DpadLeft => 8,
-        _ => 0,
+        PadButton::DpadUp => Some(hat::UP),
+        PadButton::DpadRight => Some(hat::RIGHT),
+        PadButton::DpadDown => Some(hat::DOWN),
+        PadButton::DpadLeft => Some(hat::LEFT),
+        _ => None,
     };
-    let what = if bit != 0 {
+    let what = if let Some(bit) = bit {
         let mut cross = CROSS
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -671,60 +675,62 @@ fn game_key(scancode: i32) -> u8 {
         k::PAD_9,
         k::PAD_0,
     ];
+    use crate::platform::event::scancode as sc;
     match scancode {
-        4..=29 => LETTERS[(scancode - 4) as usize],
-        30..=38 => (scancode - 30 + i32::from(k::DIGIT_1)) as u8, // 1 .. 9
-        39 => k::DIGIT_0,
-        40 => k::ENTER,
-        41 | 270 => k::ESCAPE, // escape, and a phone's back button
-        42 => k::BACKSPACE,
-        43 => k::TAB,
-        44 => k::SPACE,
-        45 => k::MINUS,
-        46 => k::EQUALS,
-        47 => k::LEFT_BRACKET,
-        48 => k::RIGHT_BRACKET,
-        49 | 50 => k::BACKSLASH,
-        51 => k::SEMICOLON,
-        52 => k::APOSTROPHE,
-        53 => k::GRAVE,
-        54 => k::COMMA,
-        55 => k::PERIOD,
-        56 => k::SLASH,
-        57 => k::CAPS_LOCK,
-        58..=67 => (scancode - 58 + i32::from(k::F1)) as u8, // F1 .. F10
-        68 => k::F11,
-        69 => k::F12,
-        71 => k::SCROLL_LOCK,
-        73 => k::INSERT,
-        74 => k::HOME,
-        75 => k::PAGE_UP,
-        76 => k::DELETE,
-        77 => k::END,
-        78 => k::PAGE_DOWN,
-        79 => k::RIGHT,
-        80 => k::LEFT,
-        81 => k::DOWN,
-        82 => k::UP,
-        83 => k::NUM_LOCK,
-        84 => k::PAD_DIVIDE,
-        85 => k::PAD_MULTIPLY,
-        86 => k::PAD_MINUS,
-        87 => k::PAD_PLUS,
-        88 => k::PAD_ENTER,
-        89..=97 => KEYPAD[(scancode - 89) as usize],
-        98 => k::PAD_0,
-        99 => k::PAD_PERIOD,
-        100 => k::BESIDE_LEFT_SHIFT,
-        101 => k::MENU,
-        224 => k::LEFT_CTRL,
-        225 => k::LEFT_SHIFT,
-        226 => k::LEFT_ALT,
-        227 => k::LEFT_WINDOWS,
-        228 => k::RIGHT_CTRL,
-        229 => k::RIGHT_SHIFT,
-        230 => k::RIGHT_ALT,
-        231 => k::RIGHT_WINDOWS,
+        sc::A..=sc::Z => LETTERS[(scancode - sc::A) as usize],
+        sc::DIGIT_1..=sc::DIGIT_9 => (scancode - sc::DIGIT_1 + i32::from(k::DIGIT_1)) as u8,
+        sc::DIGIT_0 => k::DIGIT_0,
+        sc::RETURN => k::ENTER,
+        // A phone's back button is the escape key too.
+        sc::ESCAPE | sc::BACK => k::ESCAPE,
+        sc::BACKSPACE => k::BACKSPACE,
+        sc::TAB => k::TAB,
+        sc::SPACE => k::SPACE,
+        sc::MINUS => k::MINUS,
+        sc::EQUALS => k::EQUALS,
+        sc::LEFT_BRACKET => k::LEFT_BRACKET,
+        sc::RIGHT_BRACKET => k::RIGHT_BRACKET,
+        sc::BACKSLASH | sc::NON_US_HASH => k::BACKSLASH,
+        sc::SEMICOLON => k::SEMICOLON,
+        sc::APOSTROPHE => k::APOSTROPHE,
+        sc::GRAVE => k::GRAVE,
+        sc::COMMA => k::COMMA,
+        sc::PERIOD => k::PERIOD,
+        sc::SLASH => k::SLASH,
+        sc::CAPS_LOCK => k::CAPS_LOCK,
+        sc::F1..=sc::F10 => (scancode - sc::F1 + i32::from(k::F1)) as u8,
+        sc::F11 => k::F11,
+        sc::F12 => k::F12,
+        sc::SCROLL_LOCK => k::SCROLL_LOCK,
+        sc::INSERT => k::INSERT,
+        sc::HOME => k::HOME,
+        sc::PAGE_UP => k::PAGE_UP,
+        sc::DELETE => k::DELETE,
+        sc::END => k::END,
+        sc::PAGE_DOWN => k::PAGE_DOWN,
+        sc::RIGHT => k::RIGHT,
+        sc::LEFT => k::LEFT,
+        sc::DOWN => k::DOWN,
+        sc::UP => k::UP,
+        sc::NUM_LOCK => k::NUM_LOCK,
+        sc::PAD_DIVIDE => k::PAD_DIVIDE,
+        sc::PAD_MULTIPLY => k::PAD_MULTIPLY,
+        sc::PAD_MINUS => k::PAD_MINUS,
+        sc::PAD_PLUS => k::PAD_PLUS,
+        sc::PAD_ENTER => k::PAD_ENTER,
+        sc::PAD_1..=sc::PAD_9 => KEYPAD[(scancode - sc::PAD_1) as usize],
+        sc::PAD_0 => k::PAD_0,
+        sc::PAD_PERIOD => k::PAD_PERIOD,
+        sc::NON_US_BACKSLASH => k::BESIDE_LEFT_SHIFT,
+        sc::APPLICATION => k::MENU,
+        sc::LEFT_CTRL => k::LEFT_CTRL,
+        sc::LEFT_SHIFT => k::LEFT_SHIFT,
+        sc::LEFT_ALT => k::LEFT_ALT,
+        sc::LEFT_GUI => k::LEFT_WINDOWS,
+        sc::RIGHT_CTRL => k::RIGHT_CTRL,
+        sc::RIGHT_SHIFT => k::RIGHT_SHIFT,
+        sc::RIGHT_ALT => k::RIGHT_ALT,
+        sc::RIGHT_GUI => k::RIGHT_WINDOWS,
         _ => 0,
     }
 }

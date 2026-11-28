@@ -17,8 +17,10 @@ pub(super) fn begin_setting_edit(
         Setting::Name => EditedText::MachineName,
         Setting::HostAddress => EditedText::HostAddress,
         Setting::MostPlayers => {
-            let mut digits =
-                crate::strings::format_u32::format_u32(net.setup().vals().most_players, 0);
+            let mut digits = crate::strings::format_u32::format_u32(
+                net.setup().vals().most_players,
+                rc2k_core::strings::format::Pad::None,
+            );
             digits.push(0);
             net.settings()
                 .most_players_text
@@ -27,7 +29,8 @@ pub(super) fn begin_setting_edit(
         }
         Setting::Port => {
             let port = rc2k_core::net::chat::shown_port(net.setup().vals().port);
-            let mut digits = crate::strings::format_u32::format_u32(port, 0);
+            let mut digits =
+                crate::strings::format_u32::format_u32(port, rc2k_core::strings::format::Pad::None);
             digits.push(0);
             net.settings()
                 .most_players_text

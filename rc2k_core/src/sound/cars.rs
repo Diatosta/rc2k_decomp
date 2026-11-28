@@ -4,6 +4,11 @@
 use crate::Invalid;
 use crate::race::cars::DriverKind;
 
+/// The two speech cues that are very long: after one the next cue is held off by `LONG_CUE_PAUSE`.
+const LONG_CUE_SOUNDS: [u32; 2] = [0x13F, 0x140];
+/// The ms added to a long cue's due time.
+const LONG_CUE_PAUSE: u32 = 0x100_0000;
+
 /// A rate or volume that means the sample's own (-0x6F).
 pub const OWN: u32 = 0xFFFF_FF91;
 /// The word that stands for "no sound" where a sound is kept as a word (-2): the sound objects'
@@ -174,8 +179,8 @@ pub fn cue_turn<E: From<Invalid>>(
     }
     let sound = q.cues[0].sounds[place as usize];
     q.due = duration(sound)?.wrapping_add(0x19).wrapping_add(clock);
-    if sound == 0x13F || sound == 0x140 {
-        q.due = q.due.wrapping_add(0x100_0000);
+    if LONG_CUE_SOUNDS.contains(&sound) {
+        q.due = q.due.wrapping_add(LONG_CUE_PAUSE);
     }
     Ok(CueTurn::Play { sound })
 }

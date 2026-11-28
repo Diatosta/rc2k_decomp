@@ -229,7 +229,10 @@ pub fn state(o: &mut Engine, kind: impl Fn() -> u32, clock: u32) -> Option<u32> 
     if o.gear != o.last_gear {
         o.last_gear = o.gear;
         o.countdown = o.countdown.wrapping_add(7);
-        if kind() & GEAR_CUE != 0 && o.gear as i32 > 1 && o.throttle_lead as i32 >= 0x32 {
+        if kind() & GEAR_CUE != 0
+            && o.gear as i32 > 1
+            && o.throttle_lead as i32 >= GEAR_CUE_MIN_LEAD
+        {
             o.gear_slot_start = true;
             o.gear_notice = 1;
             gear_or_cue = clock & 0xF;
@@ -291,7 +294,7 @@ fn back_fires(o: &mut Engine, kind: &impl Fn() -> u32, clock: u32) {
         o.backfire_playing = false;
         o.backfire_wait = 0;
         o.backfire_volume = 0;
-    } else if o.smooth_throttle <= 0xF0 {
+    } else if o.smooth_throttle <= BACKFIRE_THROTTLE_LIMIT {
         let wait = o.backfire_wait.wrapping_sub(1);
         o.backfire_wait = wait;
         if (wait as i32) < 0 {
@@ -300,22 +303,37 @@ fn back_fires(o: &mut Engine, kind: &impl Fn() -> u32, clock: u32) {
             o.backfire_wait = (clock & 3).wrapping_add(revs_steps).wrapping_add(1);
             o.backfire_start = true;
             let volume = o.backfire_volume.wrapping_add(8);
-            o.backfire_volume = if volume as i32 > 0x20 { 0x20 } else { volume };
+            o.backfire_volume = if volume as i32 > BACKFIRE_MAX_VOLUME {
+                BACKFIRE_MAX_VOLUME as u32
+            } else {
+                volume
+            };
         }
     }
     if o.direction == ThrottleDirection::Up {
         o.drop_latched = false;
     } else if !o.drop_latched
         && o.direction == ThrottleDirection::Down
-        && (o.throttle_lead as i32) < -0x14
+        && (o.throttle_lead as i32) < DROP_LEAD
     {
-        if o.revs >= 0xFA0 {
+        if o.revs >= DROP_MIN_REVS {
             o.drop_sound = kind() & 0xFFF;
             o.drop_start = true;
         }
         o.drop_latched = true;
     }
 }
+
+/// A gear cue needs the throttle's lead over its follower at least this far.
+const GEAR_CUE_MIN_LEAD: i32 = 0x32;
+/// A back-fire waits only while the smoothed throttle is at or below this.
+const BACKFIRE_THROTTLE_LIMIT: u32 = 0xF0;
+/// The loudest a back-fire gets.
+const BACKFIRE_MAX_VOLUME: i32 = 0x20;
+/// The throttle's lead under which a drop is heard (it fell this far below its follower).
+const DROP_LEAD: i32 = -0x14;
+/// The revs a drop sound needs.
+const DROP_MIN_REVS: u32 = 0xFA0;
 
 /// The throttle as a float over 256: `from_int`'s bits with the exponent less 8
 /// (none for 0).
@@ -378,15 +396,33 @@ pub fn speed_stopped(
         || airborne()
 }
 
+/// One of a race sound object's timed slots.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TimedSlot {
+    /// The object's seven listed slots, by their place in the list.
+    Listed(usize),
+    /// The gear change's sound.
+    Gear,
+    /// The slot played at the car's second place.
+    SecondPlace,
+    /// The slot played at the car's place after the listed ones.
+    Last,
+}
+
 /// `sound::car_slot_sounds`: the object's timed slots played at the car's place, in
 /// order (the first four only for a car whose own-view flag is 0); then the last slot at the
 /// car's second place.
-pub fn placed_slots(own_view: bool) -> Vec<u32> {
+pub fn placed_slots(own_view: bool) -> Vec<TimedSlot> {
     let mut slots = Vec::new();
     if own_view {
-        slots.extend([0x164, 0x14C, 0x17C, 0x194]);
+        slots.extend([
+            TimedSlot::Listed(1),
+            TimedSlot::Listed(0),
+            TimedSlot::Listed(2),
+            TimedSlot::Listed(3),
+        ]);
     }
-    slots.extend([0x260, 0x1AC]);
+    slots.extend([TimedSlot::Last, TimedSlot::Listed(4)]);
     slots
 }
 
@@ -496,7 +532,7 @@ mod tests {
             || false
         ));
         assert!(speed_stopped(EngineState::Running, || false, || 0, || true));
-        assert_eq!(placed_slots(false), [0x260, 0x1AC]);
+        assert_eq!(placed_slots(false), [TimedSlot::Last, TimedSlot::Listed(4)]);
         assert_eq!(placed_slots(true).len(), 6);
     }
 

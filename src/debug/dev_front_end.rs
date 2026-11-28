@@ -10,6 +10,7 @@ use crate::race::owner::Race;
 use crate::race::state_store::{Word, state_word};
 use crate::scene::owner::Scene;
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use rc2k_core::menu::player::ALL_HUD_BITS;
 
 /// The settings' numbers.
 struct Settings {
@@ -218,8 +219,8 @@ fn last_replay(o: Owners<'static>) -> Result<(), Refused> {
     let course = &race.course;
     round_a_race(o, || {
         course.set_replay_mode(2);
-        shared.view_mut().player_options[0] = u32::MAX;
-        shared.view_mut().player_options[1] = u32::MAX;
+        shared.view_mut().player_options[0] = ALL_HUD_BITS as u32;
+        shared.view_mut().player_options[1] = ALL_HUD_BITS as u32;
         let result = crate::menu::replay_viewer::replay_mode::replay_mode(
             race,
             o,

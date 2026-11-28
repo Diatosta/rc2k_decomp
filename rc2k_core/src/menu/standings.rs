@@ -208,13 +208,16 @@ pub fn search(
     Found::NoEnd
 }
 
+/// A table entry's player, nation, car or group field left empty (no one listed).
+pub const NOT_LISTED: u32 = u32::MAX;
+
 /// The entries the tables have room for.
 pub const ROOM: u32 = 200;
 /// A time beyond any (an emptied table A entry's two times).
 pub const NO_TIME: u32 = 0x36_F272;
 /// Table A's emptied entry: its first eight dwords.
 #[cfg(test)]
-pub(crate) const EMPTY_A: [u32; 8] = [ENTRIES_END, u32::MAX, 0, 0, 0, NO_TIME, NO_TIME, 0];
+pub(crate) const EMPTY_A: [u32; 8] = [ENTRIES_END, NOT_LISTED, 0, 0, 0, NO_TIME, NO_TIME, 0];
 /// `EMPTY_A` stored in an entry's bytes (the typed version's test).
 #[cfg(test)]
 pub(crate) fn empty_bytes_a(b: &mut [u8]) {

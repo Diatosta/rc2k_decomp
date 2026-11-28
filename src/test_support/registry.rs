@@ -462,20 +462,12 @@ fn on_game_from<S: Cells>(whole: &'static S, first: &'static str) -> &'static On
 fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
     vec![
         listed!(
-            "logfile.write_line.state.ENABLED",
-            &crate::logfile::write_line::state::ENABLED,
-        ),
-        listed!(
             "logfile.write_line.state.LEVEL",
             &crate::logfile::write_line::state::LEVEL,
         ),
         listed!(
             "logfile.write_line.state.INDENT",
             &crate::logfile::write_line::state::INDENT,
-        ),
-        listed!(
-            "logfile.write_line.state.LINE_START",
-            &crate::logfile::write_line::state::LINE_START,
         ),
         listed!(
             "owners.system.work.numbers",

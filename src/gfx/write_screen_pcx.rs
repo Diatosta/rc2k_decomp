@@ -74,7 +74,11 @@ pub fn write_screen_pcx(
         None => next_snapshot_path(),
     };
     with_stream(|stream| {
-        if let Err(failure) = crate::files::open_stream::open_stream(stream, &path, 1)? {
+        if let Err(failure) = crate::files::open_stream::open_stream(
+            stream,
+            &path,
+            rc2k_core::files::io::Mode::Create,
+        )? {
             crate::files::log_failure("opening the screenshot", &path, &failure);
             return Ok(false);
         }

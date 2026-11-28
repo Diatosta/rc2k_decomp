@@ -9,6 +9,7 @@ use crate::settings::read_text::read_text;
 use crate::strings::format_u32::format_u32;
 use crate::strings::owner::{DRIVERS, NAMES_LEN, POOL_ROOM};
 use rc2k_core::files::settings::DriverNames;
+use rc2k_core::strings::format::Pad;
 
 // ---- game data ----
 
@@ -54,7 +55,7 @@ pub fn apply_driver_names(
     data: &crate::game_data::owner::GameData,
 ) -> Result<(), BadInput> {
     let cars = &data.cars;
-    let last = format_u32(DRIVERS as u32 - 1, 0x13);
+    let last = format_u32(DRIVERS as u32 - 1, Pad::Zeros(3));
     strings
         .drivers
         .key

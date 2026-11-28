@@ -1,9 +1,12 @@
 //! The race's sound turn: when one is due, which cars are heard.
 
-/// `sound::race_sound_tick`: a turn is due once 20 ms (0x14) of the scene clock have gone
+/// The ms of the scene clock between two sound turns.
+const TURN_GAP: u32 = 20;
+
+/// `sound::race_sound_tick`: a turn is due once 20 ms of the scene clock have gone
 /// since the last (unsigned, so a clock gone back counts as far on).
 pub fn tick_due(clock: u32, last: u32) -> bool {
-    clock.wrapping_sub(last) >= 0x14
+    clock.wrapping_sub(last) >= TURN_GAP
 }
 
 /// `sound::play_cue_queues`: the cars whose spoken cues are played, the first player's

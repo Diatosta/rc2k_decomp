@@ -14,6 +14,7 @@
 use crate::owners::Owners;
 use rc2k_core::discord::{Event, Situation, activity, car_name, stage_name};
 use rc2k_core::menu::event::{EventKind, EventType};
+use rc2k_core::menu::flow::RaceKind;
 use std::sync::Mutex;
 
 /// What the status is made from.
@@ -21,13 +22,14 @@ use std::sync::Mutex;
 struct Key {
     racing: bool,
     replay: bool,
-    /// The players of a network race, 0 outside one.
-    network: u32,
+    /// The players of a network race, none outside one.
+    network: Option<u32>,
     run_kind: u32,
     event_type: EventType,
     event_kind: EventKind,
     stage: u32,
-    car: u32,
+    /// The first player's car number, none without a player.
+    car: Option<u32>,
     level: u32,
 }
 
@@ -46,12 +48,12 @@ fn key_of(o: Owners<'static>) -> Key {
         return Key {
             racing: false,
             replay: false,
-            network: 0,
+            network: None,
             run_kind: 0,
             event_type: EventType::SingleRally,
             event_kind: EventKind::SingleRallyOne,
             stage: 0,
-            car: 0,
+            car: None,
             level: 0,
         };
     }
@@ -59,31 +61,28 @@ fn key_of(o: Owners<'static>) -> Key {
     Key {
         racing: true,
         replay: race.course.replay_mode() == 2,
-        network: if o.net.race_slot.is_on() {
-            o.net.race_slot.players().max(1)
-        } else {
-            0
-        },
+        network: o
+            .net
+            .race_slot
+            .is_on()
+            .then(|| o.net.race_slot.players().max(1)),
         run_kind: race.shared.vars().run_kind,
         event_type: event.event_type,
         event_kind: event.event_kind,
         stage: race.shared.vars().stage_number,
-        car: crate::game_data::player::player(&o.data.slots, 0)
-            .map_or(u32::MAX, |p| p.get().car_number),
+        car: crate::game_data::player::player(&o.data.slots, 0).map(|p| p.get().car_number),
         level: o.menus.play.arcade.read().level,
     }
 }
 
 fn event_of(key: &Key) -> Event {
-    if key.network != 0 {
-        return Event::Network {
-            players: key.network,
-        };
+    if let Some(players) = key.network {
+        return Event::Network { players };
     }
     if key.replay {
         return Event::Replay;
     }
-    if key.run_kind == 2 {
+    if key.run_kind == RaceKind::Arcade.word() {
         return Event::Arcade {
             level: key.level + 1,
         };
@@ -121,17 +120,17 @@ fn situation_of(o: Owners<'static>, key: &Key) -> Situation {
         .iter()
         .find(|track| track.stage == key.stage)
         .and_then(|track| stage_name(track.name));
-    let car = if key.network != 0 || key.replay {
-        None
-    } else {
-        o.data
+    let car = match key.car {
+        Some(number) if key.network.is_none() && !key.replay => o
+            .data
             .cars
             .table
             .read()
             .descriptions
             .iter()
-            .find(|d| d.car == key.car)
-            .and_then(|d| car_name(d.name))
+            .find(|d| d.car == number)
+            .and_then(|d| car_name(d.name)),
+        _ => None,
     };
     Situation::Racing {
         event: event_of(key),

@@ -7,22 +7,23 @@
 /// `ENABLED` directly.
 pub mod state {
     use crate::memory::session::Dword;
-    /// On while above 0 (signed).
-    pub static ENABLED: Dword = Dword::new(1);
+    use std::sync::atomic::AtomicBool;
+    /// Whether logging is on.
+    pub static ENABLED: AtomicBool = AtomicBool::new(true);
     /// The highest level logged; 0 logs nothing.
     pub static LEVEL: Dword = Dword::new(1);
     /// Spaces before a line.
     pub static INDENT: Dword = Dword::new(0);
-    /// 1 when the next text starts a line.
-    pub static LINE_START: Dword = Dword::new(0);
+    /// Whether the next text starts a line.
+    pub static LINE_START: AtomicBool = AtomicBool::new(false);
 }
 
 pub fn level() -> u32 {
     state::LEVEL.get()
 }
 
-pub fn set_enabled(value: i32) {
-    state::ENABLED.set(value as u32);
+pub fn set_enabled(on: bool) {
+    state::ENABLED.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// "var\logfile.txt"; starts with "var\": `resolve_path` returns it unchanged.
@@ -68,11 +69,12 @@ fn append_to_file(path: &'static [u8], data: &[u8]) -> Option<u32> {
 }
 
 fn load_state() -> rc2k_core::files::log::LogState {
+    use std::sync::atomic::Ordering::Relaxed;
     rc2k_core::files::log::LogState {
-        enabled: (state::ENABLED.get() as i32),
+        enabled: state::ENABLED.load(Relaxed),
         level: state::LEVEL.get(),
         indent: (state::INDENT.get() as i32),
-        line_start: state::LINE_START.get(),
+        line_start: state::LINE_START.load(Relaxed),
     }
 }
 
@@ -81,6 +83,7 @@ fn load_state() -> rc2k_core::files::log::LogState {
 /// write.
 pub fn log_text(text: &[u8], newline: bool, level: u8) {
     use rc2k_core::files::log::{Entry, Logged, entry, log_line};
+    use std::sync::atomic::Ordering::Relaxed;
     let first = load_state();
     if entry(first.enabled, || first.level) != Entry::Written {
         return;
@@ -90,7 +93,7 @@ pub fn log_text(text: &[u8], newline: bool, level: u8) {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut now = load_state();
     if let Logged::Line(line) = log_line(&mut now, text, newline, level) {
-        state::LINE_START.set(now.line_start);
+        state::LINE_START.store(now.line_start, Relaxed);
         append_to_file(LOG_PATH, &line);
     }
 }

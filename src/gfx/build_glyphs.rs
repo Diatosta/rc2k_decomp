@@ -36,6 +36,7 @@ use crate::logfile::log_hex8::log_hex8;
 use crate::logfile::log_int::log_int;
 use crate::logfile::log_int_fmt::log_int_fmt;
 use crate::logfile::write_line::level;
+use rc2k_core::strings::format::Pad;
 use std::cell::Cell;
 
 use crate::memory::take_from_list::{rewind_list, take_from_list};
@@ -103,7 +104,7 @@ fn log_sheet(
 
 /// The line about a glyph, the `number`th of its sheet.
 fn log_glyph(glyph: &Glyph, number: u32, flags: u32, pixel_size: u32) {
-    let padded = |value: u32| log_int_fmt(value as i32, 0x13, false, 1);
+    let padded = |value: u32| log_int_fmt(value as i32, Pad::Zeros(3), false, 1);
     text(b"\0", false);
     padded(number);
     text(b"(\0", false);
@@ -123,7 +124,7 @@ fn log_glyph(glyph: &Glyph, number: u32, flags: u32, pixel_size: u32) {
         };
         head.into_iter().for_each(padded);
         let size = glyph.data.len() as u32;
-        log_int_fmt(size as i32, 0x27, false, 1);
+        log_int_fmt(size as i32, Pad::Spaces(7), false, 1);
         let plain = glyph
             .width
             .wrapping_mul(glyph.height)

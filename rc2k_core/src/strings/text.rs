@@ -9,7 +9,7 @@
 //!   0x0F n      y += n (signed byte); ignored while measuring
 //!   0x10.. n    extended glyph (((code - 0x10) << 8 | n) >> 1) + number of normal glyphs
 //!   other       x -= code
-//! Except in `MODE_AT_X` each line is measured before it is drawn. In `MODE_MEASURE`
+//! Except in `FontMode::AtX` each line is measured before it is drawn. In `FontMode::Measure`
 //! nothing is drawn and the font is updated instead.
 //!
 //! A glyph table: a dword per glyph, the offset of its record from the table's start. A record:
@@ -28,8 +28,7 @@ pub struct Font {
     pub first_char: u8,
     /// The last character with a glyph. Bytes above it are ignored.
     pub last_char: u8,
-    /// One of the `MODE_` values.
-    pub mode: u8,
+    pub mode: FontMode,
     /// `FLAG_` bits.
     pub flags: u8,
     /// Pixels added after every normal glyph.
@@ -40,28 +39,44 @@ pub struct Font {
     pub y_offset: i32,
     /// Pixels added after every extended (two-byte) glyph.
     pub extended_spacing: i32,
-    /// The palette, for the canvas. In `MODE_MEASURE` a counter instead: one is
+    /// The palette, for the canvas. In `FontMode::Measure` a counter instead: one is
     /// added per line.
     pub palette: u32,
     /// The glyph table, for the canvas.
     pub glyph_table: u32,
     /// The width of the box lines are aligned in, and the limit for
-    /// `FLAG_FAIL_IF_WIDER`. In `MODE_MEASURE` it receives the widest line's width.
+    /// `FLAG_FAIL_IF_WIDER`. In `FontMode::Measure` it receives the widest line's width.
     pub box_width: u32,
 }
 
 const _: () = assert!(size_of::<Font>() == 0x20);
 
-/// Draw each line from x as given, without measuring it first.
-pub const MODE_AT_X: u8 = 0;
-/// Measure each line, then draw it from x.
-pub const MODE_LEFT: u8 = 1;
-/// Measure each line, then draw it so that it ends at x + box width.
-pub const MODE_RIGHT: u8 = 2;
-/// Measure each line, then centre it in the box. Any value above 4 behaves the same.
-pub const MODE_CENTRE: u8 = 3;
-/// Measure only: nothing is drawn, the font's line counter and widest line are updated.
-pub const MODE_MEASURE: u8 = 4;
+/// How a font's lines are placed.
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum FontMode {
+    /// Draw each line from x as given, without measuring it first.
+    #[default]
+    AtX = 0,
+    /// Measure each line, then draw it from x.
+    Left = 1,
+    /// Measure each line, then draw it so that it ends at x + box width.
+    Right = 2,
+    /// Measure each line, then centre it in the box.
+    Centre = 3,
+    /// Measure only: nothing is drawn, the font's line counter and widest line are updated.
+    Measure = 4,
+}
+
+/// The control codes below a font's first character.
+const END_OF_TEXT: u8 = 0;
+const NEW_LINE: u8 = 0x0A;
+/// Moves x on by the signed byte after it.
+const MOVE_X: u8 = 0x0E;
+/// Moves y on by the signed byte after it (ignored while measuring).
+const MOVE_Y: u8 = 0x0F;
+/// The first of the codes that start an extended (two-byte) glyph.
+const EXTENDED_FIRST: u8 = 0x10;
 
 /// Stop as soon as a measured line gets wider than the box.
 pub const FLAG_FAIL_IF_WIDER: u8 = 2;
@@ -219,7 +234,7 @@ fn extended_glyph(font: &Font, code: u8, next: u8) -> u32 {
 }
 
 /// `text` drawn with `font` (whose glyph table is `glyphs`) from x, y. `font` changes only
-/// in `MODE_MEASURE`. On an error, glyphs before it are drawn.
+/// in `FontMode::Measure`. On an error, glyphs before it are drawn.
 pub fn draw<C: Canvas>(
     font: &mut Font,
     text: &(impl Bytes + ?Sized),
@@ -245,7 +260,7 @@ pub fn draw<C: Canvas>(
             *canvas.kerning() = [0; KERNING_ROWS * 2];
         }
 
-        if font.mode != MODE_AT_X {
+        if font.mode != FontMode::AtX {
             let line_start = place;
             let mut width = 0i32;
             let end = loop {
@@ -253,17 +268,17 @@ pub fn draw<C: Canvas>(
                 place += 1;
                 let glyph = if c < font.first_char {
                     match c {
-                        0 | 0x0A => break c,
-                        0x0E => {
+                        END_OF_TEXT | NEW_LINE => break c,
+                        MOVE_X => {
                             width = width.wrapping_add(at(place)? as i8 as i32);
                             place += 1;
                             continue;
                         }
-                        0x0F => {
+                        MOVE_Y => {
                             place += 1;
                             continue;
                         }
-                        0x10.. => {
+                        EXTENDED_FIRST.. => {
                             let next = at(place)?;
                             place += 1;
                             spacing = font.extended_spacing;
@@ -297,7 +312,7 @@ pub fn draw<C: Canvas>(
             };
             width = width.wrapping_sub(spacing);
 
-            if font.mode == MODE_MEASURE {
+            if font.mode == FontMode::Measure {
                 font.palette = font.palette.wrapping_add(1);
                 if font.box_width < width as u32 {
                     font.box_width = width as u32;
@@ -316,8 +331,8 @@ pub fn draw<C: Canvas>(
 
             let slack = (font.box_width as i32).wrapping_sub(width);
             match font.mode {
-                MODE_LEFT => {}
-                MODE_RIGHT => x = x.wrapping_add(slack),
+                FontMode::Left => {}
+                FontMode::Right => x = x.wrapping_add(slack),
                 _ => x = x.wrapping_add(slack >> 1),
             }
             place = line_start;
@@ -332,7 +347,7 @@ pub fn draw<C: Canvas>(
             place += 1;
             let glyph = if c < font.first_char {
                 match c {
-                    0 => {
+                    END_OF_TEXT => {
                         return Ok(Outcome {
                             too_wide: false,
                             next: place,
@@ -340,21 +355,21 @@ pub fn draw<C: Canvas>(
                             y,
                         });
                     }
-                    0x0A => {
+                    NEW_LINE => {
                         y = y.wrapping_add(font.line_height);
                         continue 'line;
                     }
-                    0x0E => {
+                    MOVE_X => {
                         x = x.wrapping_add(at(place)? as i8 as i32);
                         place += 1;
                         continue;
                     }
-                    0x0F => {
+                    MOVE_Y => {
                         y = y.wrapping_add(at(place)? as i8 as i32);
                         place += 1;
                         continue;
                     }
-                    0x10.. => {
+                    EXTENDED_FIRST.. => {
                         let next = at(place)?;
                         place += 1;
                         spacing = font.extended_spacing;
@@ -532,7 +547,7 @@ mod tests {
         }
     }
 
-    fn font(mode: u8) -> Font {
+    fn font(mode: FontMode) -> Font {
         Font {
             first_char: b'A',
             last_char: b'C',
@@ -548,7 +563,7 @@ mod tests {
     #[test]
     fn lines_at_x() {
         let glyphs = table(&[5, 6, 7]);
-        let mut f = font(MODE_AT_X);
+        let mut f = font(FontMode::AtX);
         let mut c = Recording::new();
         let out = draw(&mut f, b"AB\nC\0", &glyphs, 100, 50, &mut c).unwrap();
         assert_eq!(c.blits, [(0, 100, 52), (1, 106, 52), (2, 100, 62)]);
@@ -567,12 +582,12 @@ mod tests {
     fn aligned_and_controls() {
         let glyphs = table(&[5, 6, 7]);
         // "AB" is 5 + 1 + 6 = 12 wide (the last spacing taken off): centred in 40, x + 14.
-        let mut f = font(MODE_CENTRE);
+        let mut f = font(FontMode::Centre);
         let mut c = Recording::new();
         draw(&mut f, b"AB\0", &glyphs, 0, 0, &mut c).unwrap();
         assert_eq!(c.blits, [(0, 14, 2), (1, 20, 2)]);
         // Right: x + 28. A 0x0E moves x on, a 0x0F moves y, other codes move x back.
-        let mut f = font(MODE_RIGHT);
+        let mut f = font(FontMode::Right);
         let mut c = Recording::new();
         draw(&mut f, b"A\x0E\x04\x0F\x03B\x02C\0", &glyphs, 0, 0, &mut c).unwrap();
         // width: 5+1 +4 +6+1 -2 +7+1, less 1 = 22; x = 18
@@ -582,14 +597,14 @@ mod tests {
     #[test]
     fn measuring_and_too_wide() {
         let glyphs = table(&[5, 6, 7]);
-        let mut f = font(MODE_MEASURE);
+        let mut f = font(FontMode::Measure);
         let mut c = Recording::new();
         f.box_width = 0;
         let out = draw(&mut f, b"ABC\nA\0", &glyphs, 0, 0, &mut c).unwrap();
         assert!(c.blits.is_empty());
         assert_eq!((f.palette, f.box_width), (2, 20));
         assert_eq!(out.next, 6);
-        let mut f = font(MODE_LEFT);
+        let mut f = font(FontMode::Left);
         f.flags = FLAG_FAIL_IF_WIDER;
         f.box_width = 10;
         let out = draw(&mut f, b"A\nABC\0", &glyphs, 0, 0, &mut c).unwrap();
@@ -600,7 +615,7 @@ mod tests {
     #[test]
     fn measures_and_columns() {
         let glyphs = table(&[5, 6, 7]);
-        let mut f = font(MODE_MEASURE);
+        let mut f = font(FontMode::Measure);
         f.box_width = 99;
         f.palette = 7;
         let mut c = Recording::new();
@@ -626,7 +641,7 @@ mod tests {
     #[test]
     fn bad_input_is_refused() {
         let glyphs = table(&[5]);
-        let mut f = font(MODE_AT_X);
+        let mut f = font(FontMode::AtX);
         let mut c = Recording::new();
         assert!(draw(&mut f, b"AB", &glyphs, 0, 0, &mut c).is_err()); // no NUL
         assert!(draw(&mut f, b"B\0", &glyphs, 0, 0, &mut c).is_err()); // no glyph 1

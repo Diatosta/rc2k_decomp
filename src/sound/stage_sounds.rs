@@ -19,9 +19,12 @@ use crate::errors::Refused;
 use crate::sound::sample_settings::OWN;
 
 /// The one-off sounds: the flag's index in `once` and the sound.
-const ONE_OFFS: [(usize, u32); 3] = [(0, 0x1AB), (1, 0x1AC), (2, 0x1AD)];
+const ONE_SHOT_SOUNDS: [(usize, u32); 3] = [(0, 0x1AB), (1, 0x1AC), (2, 0x1AD)];
+/// The two sounds that play all the time, at their own volumes.
+const LOOP_SOUND_A: u32 = 0x1C5;
+const LOOP_SOUND_B: u32 = 0x1C6;
 /// The random sounds: the flag's index in `random` and the sound.
-const RANDOMS: [(usize, u32); 2] = [(0, 0x1AE), (1, 0x1AF)];
+const RANDOM_SOUNDS: [(usize, u32); 2] = [(0, 0x1AE), (1, 0x1AF)];
 
 /// The stage's own sounds for the turn.
 pub fn stage_sounds(
@@ -38,7 +41,7 @@ pub fn stage_sounds(
     let timed_slot = sound.race.timed_slot.get();
     request.pitch_factor = 1.0;
     request.volume_factor = 1.0;
-    for (n, sound) in ONE_OFFS {
+    for (n, sound) in ONE_SHOT_SOUNDS {
         if std::mem::take(&mut stages.borrow_mut().once[n]) {
             play(sound, OWN, OWN, 0);
         }
@@ -71,9 +74,9 @@ pub fn stage_sounds(
         let stage = stages.borrow();
         (stage.loop_volume_a, stage.loop_volume_b)
     };
-    play(0x1C5, ((volume_a as i32) >> 1) as u32, OWN, 0);
-    play(0x1C6, volume_b, OWN, 0);
-    for (n, sound) in RANDOMS {
+    play(LOOP_SOUND_A, ((volume_a as i32) >> 1) as u32, OWN, 0);
+    play(LOOP_SOUND_B, volume_b, OWN, 0);
+    for (n, sound) in RANDOM_SOUNDS {
         {
             let mut stage = stages.borrow_mut();
             if !std::mem::take(&mut stage.random[n]) {

@@ -213,7 +213,7 @@ impl Inline {
         };
         let mut canvas = GameCanvas::new(o.gfx);
         let mut font = question_font(o).get();
-        font.mode = rc2k_core::strings::text::MODE_AT_X;
+        font.mode = rc2k_core::strings::text::FontMode::AtX;
         let line = font.line_height;
         // The pictures are as tall as the capitals and centred on them: the rows the question's
         // first letter covers (the line height also holds room above and below the letters).
@@ -223,7 +223,7 @@ impl Inline {
         let pad = 6;
         let width_of = |bytes: &[u8], canvas: &mut GameCanvas| {
             let mut copy = font;
-            copy.mode = rc2k_core::strings::text::MODE_MEASURE;
+            copy.mode = rc2k_core::strings::text::FontMode::Measure;
             let mut nul = bytes.to_vec();
             nul.push(0);
             crate::text::measure_text::measure_text(&mut copy, &nul[..], 0, canvas)

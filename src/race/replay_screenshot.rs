@@ -21,9 +21,10 @@ pub fn replay_screenshot(
         return Ok(());
     }
     let clock = &system.session.picture_clock;
-    if clock.started.get() != 1 {
-        clock.started.set(1u32);
-        clock.clock.set(crate::platform::os::ticks());
+    if clock.time().is_none() {
+        clock.start(rc2k_core::system::time::Millis::new(
+            crate::platform::os::ticks(),
+        ));
     }
     // Logic in `rc2k_core::race::viewer::count_up` (the name's six digits from +4).
     // The name is a text: its digits are bytes inside it.
@@ -53,8 +54,6 @@ pub fn replay_screenshot(
     crate::gfx::with_locked_surface::draw_locked(gfx, system, || {
         crate::gfx::write_screen_pcx::write_screen_pcx(Some(&name), false, gfx, system)
     })?;
-    clock
-        .clock
-        .set(clock.clock.get().wrapping_add(picture_time));
+    clock.advance(picture_time);
     Ok(())
 }

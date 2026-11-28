@@ -8,13 +8,13 @@
 //! `volume`, the `place`, and `sound::play_placed_sound`. Refuses (before anything) a sound past
 //! the sample records.
 
-use crate::errors::{BadInput, Refused};
+use crate::errors::Refused;
 use crate::math::x87::from_int;
 use crate::math::x87_float::{ld, st};
 use crate::sound::sample_settings::{OWN, record, sample_settings};
 use crate::sound::sets_store::{ListIn, SoundRequest};
 use rc2k_core::sound::cars::sound_to_word;
-use rc2k_core::sound::surfaces;
+use rc2k_core::sound::surfaces::{self, SurfaceSlot};
 
 /// Object `o`'s sound of the surface's sound `set`, through `request`.
 pub fn surface_sound(
@@ -27,12 +27,7 @@ pub fn surface_sound(
     // The logic is `rc2k_core::sound::surfaces::pick`.
     let eight = set.get(0)? == 1;
     let (n, slot) = surfaces::pick(eight, o.borrow().sound_offset, || o.borrow().other_view);
-    // The core names which of the object's sounds it replaces by a slot number.
-    let fours = match slot {
-        0x144 => false,
-        0x148 => true,
-        _ => return Err(BadInput("a surface sound's slot not worked out").into()),
-    };
+    let fours = slot == SurfaceSlot::Fours;
     let playing = || {
         let object = o.borrow();
         if fours {

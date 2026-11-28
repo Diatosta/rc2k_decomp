@@ -47,7 +47,10 @@ pub(crate) fn share_of(id: PlayerId) -> Option<u8> {
 
 /// The text a racing player's share is shown as, ended by no NUL.
 pub fn text(share: u8) -> Vec<u8> {
-    let mut text = crate::strings::format_u32::format_u32(u32::from(share), 0);
+    let mut text = crate::strings::format_u32::format_u32(
+        u32::from(share),
+        rc2k_core::strings::format::Pad::None,
+    );
     text.push(b'%');
     text
 }

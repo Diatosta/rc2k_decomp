@@ -7,7 +7,7 @@
 
 use crate::errors::Refused;
 use crate::owners::Owners;
-use rc2k_core::strings::text::{MODE_AT_X, MODE_MEASURE};
+use rc2k_core::strings::text::FontMode;
 
 /// Pixels kept round the letters in the picture, for the outline.
 const MARGIN: i32 = 4;
@@ -174,10 +174,10 @@ fn capture_picture(o: Owners<'static>, text: &[u8]) -> Option<Picture> {
     bytes.push(0);
     // The race's notice font, drawn from x as given.
     let mut font = o.gfx.fonts.font_block.game_fonts[2].get();
-    font.mode = MODE_AT_X;
+    font.mode = FontMode::AtX;
     let mut canvas = crate::text::draw_text::GameCanvas::new(o.gfx);
     let mut measure = font;
-    measure.mode = MODE_MEASURE;
+    measure.mode = FontMode::Measure;
     let text_width =
         crate::text::measure_text::measure_text(&mut measure, &bytes[..], 0, &mut canvas)
             .map_or(0, |m| m.width as i32);

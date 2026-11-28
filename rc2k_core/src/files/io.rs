@@ -17,20 +17,6 @@ pub enum Mode {
     Append = 4,
 }
 
-impl Mode {
-    /// A mode by its number; refused past the table.
-    pub fn from_number(n: u32) -> Result<Mode, Invalid> {
-        Ok(match n {
-            0 => Mode::Read,
-            1 => Mode::Create,
-            2 => Mode::CreateNew,
-            3 => Mode::ReadWrite,
-            4 => Mode::Append,
-            _ => return Err(Invalid("a file mode past the table")),
-        })
-    }
-}
-
 /// Where a seek counts from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum From {
@@ -355,8 +341,8 @@ pub const BUFFER_LEN: usize = 0x2000;
 
 /// A buffered file, as the game keeps one.
 pub struct Stream<H> {
-    /// The mode it was opened with (1: written to, closing writes the buffer out).
-    pub mode: u32,
+    /// The mode it was opened with (`Create`: written to, closing writes the buffer out).
+    pub mode: Mode,
     /// The open file; none before the first open, after a failed one and after a close.
     pub file: Option<H>,
     /// The next byte of the buffer to hand out, or to fill.
@@ -372,10 +358,9 @@ pub fn open_stream<F: Files>(
     f: &mut F,
     s: &mut Stream<F::Handle>,
     path: F::Path,
-    mode: u32,
+    mode: Mode,
 ) -> Result<Io<()>, Invalid> {
-    let m = Mode::from_number(mode)?;
-    let file = f.open(path, m)?;
+    let file = f.open(path, mode)?;
     s.mode = mode;
     let file = match file {
         Ok(file) => file,
@@ -394,7 +379,7 @@ const NO_OPEN_FILE: &str = "the stream has no open file";
 /// file none after. Why the close failed, if it did; a stream with no open file fails.
 pub fn close_stream<F: Files>(f: &mut F, s: &mut Stream<F::Handle>) -> Result<Io<()>, Invalid> {
     let file = s.file.take();
-    if s.mode == 1 && s.filled != 0 {
+    if s.mode == Mode::Create && s.filled != 0 {
         let filled = buffered(s.filled)?;
         if let Some(file) = file {
             let _ = f.write(file, &s.buffer[..filled]);
@@ -607,7 +592,7 @@ mod tests {
 
     fn stream() -> Box<Stream<u32>> {
         Box::new(Stream {
-            mode: 0,
+            mode: Mode::Read,
             file: None,
             position: 0,
             filled: 0,
@@ -638,7 +623,10 @@ mod tests {
 
         // A stream written byte by byte and in a block, then read back the same ways.
         let mut s = stream();
-        assert_eq!(open_stream(&mut f, &mut s, 3, 1).unwrap(), Ok(()));
+        assert_eq!(
+            open_stream(&mut f, &mut s, 3, Mode::Create).unwrap(),
+            Ok(())
+        );
         for &b in &data[..0x2100] {
             assert_eq!(write_stream_byte(&mut f, &mut s, b).unwrap(), Ok(()));
         }
@@ -664,7 +652,7 @@ mod tests {
             ..Memory::default()
         };
         let mut s = stream();
-        assert_eq!(open_stream(&mut f2, &mut s, 3, 0).unwrap(), Ok(()));
+        assert_eq!(open_stream(&mut f2, &mut s, 3, Mode::Read).unwrap(), Ok(()));
         let mut first = vec![0; 0x3000];
         assert_eq!(
             read_stream_block(&mut f2, &mut s, &mut first).unwrap(),
@@ -680,7 +668,6 @@ mod tests {
         }
         first.extend(rest);
         assert_eq!(first, data);
-        assert!(open_stream(&mut f2, &mut s, 3, 5).is_err());
         let w = read_whole_file(&mut f2, 3, &mut [0; 0x10]).unwrap();
         assert_eq!(
             (w.opened, w.bytes, w.read_ok, w.closed),
@@ -711,11 +698,14 @@ mod tests {
         // A stream that does not open keeps its mode; one that cannot flush says so.
         let mut s = stream();
         assert_eq!(
-            open_stream(&mut f, &mut s, 8, 0).unwrap(),
+            open_stream(&mut f, &mut s, 8, Mode::Read).unwrap(),
             failure(Step::Open, "no such file")
         );
         f.write_room = Some(0x10);
-        assert_eq!(open_stream(&mut f, &mut s, 3, 1).unwrap(), Ok(()));
+        assert_eq!(
+            open_stream(&mut f, &mut s, 3, Mode::Create).unwrap(),
+            Ok(())
+        );
         assert_eq!(
             write_stream_all(&mut f, &mut s, &[1; BUFFER_LEN + 1]).unwrap(),
             failure(Step::Write, "no room")

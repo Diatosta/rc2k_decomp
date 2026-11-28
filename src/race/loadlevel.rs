@@ -296,8 +296,7 @@ fn init_marks_and_lights(
     s.log(Word::InitMark);
     s.indent(3);
     let enabled = crate::logfile::write_line::state::ENABLED
-        .atomic()
-        .swap(0, std::sync::atomic::Ordering::Relaxed);
+        .swap(false, std::sync::atomic::Ordering::Relaxed);
     crate::effects::init_mark_step::init_mark_step(
         race,
         o.race.effects.get(),
@@ -306,7 +305,7 @@ fn init_marks_and_lights(
         system,
         o.net,
     )?;
-    crate::logfile::write_line::state::ENABLED.set(enabled);
+    crate::logfile::write_line::state::ENABLED.store(enabled, std::sync::atomic::Ordering::Relaxed);
     s.mark(0x5E)?;
     s.indent(-3);
     // refresh init and the refresh flags.
