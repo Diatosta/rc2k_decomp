@@ -4,6 +4,7 @@
 //! cells the input thread reads and writes too.
 
 use crate::memory::session::{Bytes, Dword, GameThread};
+use rc2k_core::menu::race_outcome::RaceOutcome;
 use std::cell::{Ref, RefCell, RefMut};
 
 /// A gap's first bytes: `runs` are (offset, bytes) of the non-zero ones.
@@ -454,6 +455,16 @@ impl RaceData {
             0 | 1 => &self.results.results[k],
             _ => &self.more.results[k - 2],
         }
+    }
+
+    /// What the race left for player `k`'s car.
+    pub fn outcome(&self, k: usize) -> RaceOutcome {
+        RaceOutcome::from_word(self.result(k).result)
+    }
+
+    /// Player `k`'s car given an outcome.
+    pub fn set_outcome(&mut self, k: usize, outcome: RaceOutcome) {
+        self.result_mut(k).result = outcome.word();
     }
 
     /// Player `k`'s car's result, to write.

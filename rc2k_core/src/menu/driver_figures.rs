@@ -18,9 +18,9 @@ pub(crate) const SHORT_LIMIT: u32 = 0xA;
 /// The part whose log line and penalty are always held to `SHORT_LIMIT`.
 pub(crate) const PART_HELD_SHORT: usize = 1;
 
-/// The bits of the player's `state_flags` parts 1 and 13 need for the table's limit.
-pub(crate) const PART_1_FITTED: u32 = 0x1E0;
-pub(crate) const PART_13_FITTED: u32 = 0x1E;
+/// The parts that need some of the player's `state_flags` bits set for the table's limit, and the
+/// bits they need.
+const FITTING_NEEDED: [(usize, u32); 2] = [(1, 0x1E0), (13, 0x1E)];
 
 /// What is read from the car's table (`CarTable.cars[0]`, entry `car`'s row).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,11 +151,9 @@ fn figures_with(t: &Table, car: &Car, wear_steps: f32, scale: f32) -> Figures {
             }
         };
         f.highs[k] = high;
-        let wanted = match k {
-            1 => Some(PART_1_FITTED),
-            13 => Some(PART_13_FITTED),
-            _ => None,
-        };
+        let wanted = FITTING_NEEDED
+            .iter()
+            .find_map(|&(part, bits)| (part == k).then_some(bits));
         f.limits[k] = match wanted {
             Some(bits) if car.fitted & bits != bits => SHORT_LIMIT,
             _ => t.limits[k],

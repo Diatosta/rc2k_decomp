@@ -14,7 +14,7 @@ pub(super) fn begin_chat(
     crate::menu::net_screens::begin_edit::begin_edit(
         net,
         &net.lobby().edit,
-        list_state.read().choice,
+        list_state.item()?,
         crate::net::store::EditedText::ChatInput,
         0x30C,
         CHAT_FONT,

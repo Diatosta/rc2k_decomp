@@ -35,7 +35,7 @@ pub(super) fn inspection_pass(menus: &Menus, entry: &Entry) -> Result<(), Refuse
         crate::menu::driver_stats::driver_stats(screens, data)?;
         crate::menu::inspection_verdict::inspection_verdict(menus, data)?;
         crate::menu::inspection_faults::inspection_faults(menus, data)?;
-        if !passes::is_out(p.get().entry) {
+        if !passes::failed_inspection(p.get().entry) {
             continue;
         }
         menus.screens.event.write().event_out =

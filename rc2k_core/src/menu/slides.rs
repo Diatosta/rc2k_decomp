@@ -12,9 +12,17 @@ pub(crate) const SLIDESHOW_CARS: u32 = 0x18;
 /// A car's pictures are numbered 0 .. 99.
 pub(crate) const PICTURES: i32 = 100;
 
+/// The car with no pictures of its own, and the car whose pictures stand for it.
+const WITHOUT_PICTURES: u32 = 0x21;
+const SHOWN_FOR_IT: u32 = 0x17;
+
 /// The car whose pictures stand for `car`: 0x21 counts as 0x17.
 pub fn picture_car(car: u32) -> u32 {
-    if car == 0x21 { 0x17 } else { car }
+    if car == WITHOUT_PICTURES {
+        SHOWN_FOR_IT
+    } else {
+        car
+    }
 }
 
 /// The background page. Refused: past the four.

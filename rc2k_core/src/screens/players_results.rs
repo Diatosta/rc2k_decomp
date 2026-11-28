@@ -1,6 +1,7 @@
 //! The players' stage results pages, with and without the points column, drawn by one loop over
 //! the rows each; their differences are the `Layout`. One row per player (up to four).
 
+use crate::menu::event::NO_TIME;
 use crate::screens::best_scores::{car_glyph, flag_glyph};
 use crate::screens::screen::{Buffer, Screen};
 use crate::strings::format::{Pad, decimal, time};
@@ -16,9 +17,6 @@ pub enum Font {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Work {}
-
-/// A time of 0x36EE80 hundredths (ten hours) or more: no time.
-pub const NO_TIME: u32 = 0x36EE80;
 
 /// What differs between the two pages.
 pub struct Layout {

@@ -10,16 +10,16 @@ pub fn blink_lit(frame_clock: u32, move_clock: u32) -> bool {
     frame_clock.wrapping_sub(move_clock) & 8 == 0
 }
 
-/// Whether item `item` is drawn lit: the highlighted one (`choice`), and being edited (the
-/// item `edited`, asked only of the highlighted one) or in the blink's lit half (`blink`,
-/// asked only then).
+/// Whether item `item` is drawn lit: the highlighted one (`choice`, none when a list was left
+/// without choosing: nothing is lit), and being edited (the item `edited`, asked only of the
+/// highlighted one) or in the blink's lit half (`blink`, asked only then).
 pub fn item_lit(
     item: u32,
-    choice: u32,
+    choice: Option<u32>,
     edited: impl FnOnce() -> Option<u32>,
     blink: impl FnOnce() -> bool,
 ) -> bool {
-    item == choice && (Some(item) == edited() || blink())
+    Some(item) == choice && (Some(item) == edited() || blink())
 }
 
 /// How a button is drawn: where its frame goes against its x, and its font.
@@ -52,12 +52,6 @@ impl LinkMode {
         }
     }
 }
-
-/// The highlighted item of a list that was left without choosing one: none is lit, and a key
-/// that moves the highlight takes it from the first item.
-pub const NO_ITEM: u32 = u32::MAX;
-/// The highlighted item of a list whose listing failed.
-pub const LISTING_FAILED: u32 = u32::MAX - 1;
 
 /// The sprites of a button's frame: its left end, a 32 pixels' tile, its right end.
 pub const LEFT_END: u32 = 0x11;
@@ -172,32 +166,23 @@ impl ListKey {
     }
 }
 
-/// The highlight one up (not above 0), the top not below it: (the highlight, the top).
-pub fn up(choice: u32, top: u32) -> (u32, u32) {
-    let choice = (choice.wrapping_sub(1) as i32).max(0) as u32;
-    let top = if (top as i32) > (choice as i32) {
-        choice
-    } else {
-        top
-    };
-    (choice, top)
+/// The highlight one up (not above 0), the top not below it: (the highlight, the top). With none
+/// highlighted it is the first item.
+pub fn up(choice: Option<u32>, top: u32) -> (u32, u32) {
+    let choice = choice.map_or(0, |item| item.saturating_sub(1));
+    (choice, top.min(choice))
 }
 
 /// The highlight one down (not past the last of `count`), the top no more than fifteen
-/// rows above it: (the highlight, the top).
-pub fn down(choice: u32, top: u32, count: u32) -> (u32, u32) {
-    let last = count.wrapping_sub(1);
-    let mut choice = choice.wrapping_add(1);
-    if (choice as i32) > (last as i32) {
-        choice = last;
-    }
-    let least = choice.wrapping_sub(LIST_ROWS - 1);
-    let top = if (top as i32) < (least as i32) {
-        least
-    } else {
-        top
+/// rows above it: (the highlight, the top). With none highlighted it is the first item; with no
+/// item listed there is none to highlight and the top stays.
+pub fn down(choice: Option<u32>, top: u32, count: u32) -> (Option<u32>, u32) {
+    let Some(last) = count.checked_sub(1) else {
+        return (None, top);
     };
-    (choice, top)
+    let choice = choice.map_or(0, |item| item.saturating_add(1)).min(last);
+    let least = choice.saturating_sub(LIST_ROWS - 1);
+    (Some(choice), top.max(least))
 }
 
 /// Whether the list's top moves with the highlighted session found again after a new
@@ -314,6 +299,33 @@ pub fn other_row_item(item: u32, up: bool) -> u32 {
         (true, false) => 3,
         _ => item,
     }
+}
+
+/// The lobby's bottom row item one step on from `item` (`step` +1 or -1), skipping the car item
+/// (1) while the car cannot be chosen and the stage item (2) while the stage cannot; below the
+/// first item the result is -1.
+fn bottom_row_step(item: u32, step: i32, car_item: bool, stage_item: bool) -> i32 {
+    let mut item = item as i32;
+    loop {
+        item += step;
+        if (item == 1 && !car_item) || (item == 2 && !stage_item) {
+            continue;
+        }
+        return item;
+    }
+}
+
+/// The bottom row item the key to the right moves to (towards the first item): past the first
+/// it stays there, or, after a race, where the ready button is not an item, on the car item.
+pub fn bottom_row_right(item: u32, car_item: bool, stage_item: bool, after_race: bool) -> u32 {
+    let stepped = bottom_row_step(item, -1, car_item, stage_item);
+    let first = if after_race { 1 } else { 0 };
+    stepped.max(first) as u32
+}
+
+/// The bottom row item the key to the left moves to (towards the chat item, the last).
+pub fn bottom_row_left(item: u32, car_item: bool, stage_item: bool) -> u32 {
+    bottom_row_step(item, 1, car_item, stage_item).min(3) as u32
 }
 
 /// An item of the upper row moved one button: `to_next` toward the next item (the left), else
@@ -433,10 +445,11 @@ mod tests {
         assert!(blink_lit(0x1000, 0x1000));
         assert!(!blink_lit(0x1008, 0x1000));
         assert!(blink_lit(0x1010, 0x1000));
-        assert!(item_lit(1, 1, || None, || true));
-        assert!(!item_lit(1, 1, || None, || false));
-        assert!(item_lit(1, 1, || Some(1), || unreachable!()));
-        assert!(!item_lit(2, 1, || unreachable!(), || unreachable!()));
+        assert!(item_lit(1, Some(1), || None, || true));
+        assert!(!item_lit(1, Some(1), || None, || false));
+        assert!(item_lit(1, Some(1), || Some(1), || unreachable!()));
+        assert!(!item_lit(2, Some(1), || unreachable!(), || unreachable!()));
+        assert!(!item_lit(0, None, || unreachable!(), || unreachable!()));
     }
 
     #[test]
@@ -543,15 +556,30 @@ mod tests {
         assert_eq!(sessions_title(0), 0x152);
         assert_eq!(sessions_title(2), 0x150);
         assert_eq!(ListKey::of(scan_codes::DOWN), ListKey::Down);
-        assert_eq!(up(0, 0), (0, 0));
-        assert_eq!(up(5, 5), (4, 4));
-        assert_eq!(up(5, 2), (4, 2));
-        assert_eq!(down(2, 0, 3), (2, 0));
-        assert_eq!(down(16, 0, 30), (17, 2));
-        assert_eq!(down(0, 0, 0), (u32::MAX, 0));
+        assert_eq!(up(Some(0), 0), (0, 0));
+        assert_eq!(up(Some(5), 5), (4, 4));
+        assert_eq!(up(Some(5), 2), (4, 2));
+        assert_eq!(up(None, 3), (0, 0));
+        assert_eq!(down(Some(2), 0, 3), (Some(2), 0));
+        assert_eq!(down(Some(16), 0, 30), (Some(17), 2));
+        assert_eq!(down(Some(0), 0, 0), (None, 0));
+        assert_eq!(down(None, 0, 3), (Some(0), 0));
         assert!(!keeps_top(16) && keeps_top(17));
         assert_eq!(moved_top(9, 3, 4), 8);
         assert_eq!(moved_top(0, 0, 4), 0);
+    }
+
+    #[test]
+    fn the_bottom_row_steps_over_the_items_that_are_off() {
+        assert_eq!(bottom_row_right(3, true, true, false), 2);
+        assert_eq!(bottom_row_right(3, true, false, false), 1);
+        assert_eq!(bottom_row_right(3, false, false, false), 0);
+        assert_eq!(bottom_row_right(0, true, true, false), 0);
+        assert_eq!(bottom_row_right(0, true, true, true), 1);
+        assert_eq!(bottom_row_right(2, false, true, true), 1);
+        assert_eq!(bottom_row_left(0, false, true), 2);
+        assert_eq!(bottom_row_left(0, false, false), 3);
+        assert_eq!(bottom_row_left(3, true, true), 3);
     }
 
     #[test]

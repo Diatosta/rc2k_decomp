@@ -46,8 +46,9 @@
 //!
 //! Switches of other parts (`--load-old-options`, `-a`, `-c`, ..) are left alone.
 
-use super::flow::{Call, CarList, Game, Picture, Var};
+use super::flow::{Call, CarList, Game, Picture, PictureRead, Var};
 use super::leaving::Switch;
+use super::race_outcome::RaceOutcome;
 
 /// A choice given by name (as the game shows it, in its language) or by number (1-based).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1011,7 +1012,7 @@ impl<G: Game, A: Answers<G>> Game for Launched<'_, G, A> {
     fn next_record_kind(&mut self) -> Result<u32, Self::Error> {
         self.game.next_record_kind()
     }
-    fn load_picture(&mut self, p: Picture) -> Result<bool, Self::Error> {
+    fn load_picture(&mut self, p: Picture) -> Result<PictureRead, Self::Error> {
         self.game.load_picture(p)
     }
     fn take_key(&mut self) -> Result<Option<u8>, Self::Error> {
@@ -1025,6 +1026,9 @@ impl<G: Game, A: Answers<G>> Game for Launched<'_, G, A> {
     }
     fn hand_cars(&mut self, list: CarList) {
         self.game.hand_cars(list);
+    }
+    fn race_outcome(&mut self, car: u32) -> RaceOutcome {
+        self.game.race_outcome(car)
     }
     fn fatal(&mut self, code: u32, message: &'static str) -> Self::Error {
         self.game.fatal(code, message)

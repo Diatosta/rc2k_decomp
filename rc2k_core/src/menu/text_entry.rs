@@ -4,6 +4,7 @@
 
 use crate::Invalid;
 use crate::input::key_meaning::KeyMeaning;
+use crate::input::scan_codes;
 
 /// The bytes the helpers copy and clear: a text field is 0x20 bytes with its NUL.
 pub const TEXT_LEN: usize = 0x1F;
@@ -131,7 +132,7 @@ pub enum Key {
 
 pub fn key(k: u8) -> Key {
     match k {
-        0 => Key::None,
+        scan_codes::NO_KEY => Key::None,
         k => match KeyMeaning::of(k) {
             KeyMeaning::Escape => Key::Escape,
             KeyMeaning::Enter => Key::Enter,

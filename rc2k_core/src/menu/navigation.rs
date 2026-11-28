@@ -8,6 +8,22 @@ use crate::Invalid;
 /// No menu has more items; a walk past it is refused.
 pub(crate) const STEP_LIMIT: u32 = 256;
 
+/// The way a turning counter goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    /// At rest.
+    Still,
+    /// After right: the angle runs up to a full turn.
+    Right,
+    /// After left: the angle runs down to zero.
+    Left,
+}
+
+/// The angle a turn to the right starts from.
+const RIGHT_START: u32 = 0;
+/// The angle a turn to the left starts from (a whole turn, -1).
+const LEFT_START: u32 = u32::MAX;
+
 /// The counter left and right turn while it is on (`Carousel::count` its count,
 /// `Carousel::front` the value, `Carousel::direction` the way,
 /// `Carousel::angle` the step).
@@ -15,23 +31,23 @@ pub(crate) const STEP_LIMIT: u32 = 256;
 pub struct Turn {
     pub count: i32,
     pub value: i32,
-    pub way: u32,
+    pub way: Way,
     pub step: u32,
 }
 
 /// The counter turned: right goes round up (only when the last way was right), left round
-/// down (only when it was not); a count of 1 does not move it. The way and step: 1 and 0
-/// (right) or -1 and -1 (left).
+/// down (only when it was not); a count of 1 does not move it. The way and step: right and its
+/// start angle, or left and its.
 pub fn turn(t: Turn, right: bool) -> Turn {
     let mut t = t;
     if right {
-        if t.count != 1 && t.way == 1 {
+        if t.count != 1 && t.way == Way::Right {
             let next = t.value.wrapping_add(1);
             t.value = if next >= t.count { 0 } else { next };
         }
-        (t.way, t.step) = (1, 0);
+        (t.way, t.step) = (Way::Right, RIGHT_START);
     } else {
-        if t.count != 1 && t.way != 1 {
+        if t.count != 1 && t.way != Way::Right {
             let next = t.value.wrapping_sub(1);
             t.value = if next < 0 {
                 t.count.wrapping_sub(1)
@@ -39,7 +55,7 @@ pub fn turn(t: Turn, right: bool) -> Turn {
                 next
             };
         }
-        (t.way, t.step) = (u32::MAX, u32::MAX);
+        (t.way, t.step) = (Way::Left, LEFT_START);
     }
     t
 }
@@ -59,24 +75,28 @@ fn spin_step(from: u32, passed: u32) -> Result<u32, Invalid> {
     u32::try_from(moved).map_err(|_| Invalid("a time so long that the division traps"))
 }
 
-/// `menu::step_carousel`'s turn (`menu::turn_carousel`): while the way is not 0 the angle (`step`)
-/// moves by `spin_step`, down for a negative way, up for a positive one. Past zero it is 0 and the
-/// way 0; after a turn upwards the next object is in front (`value`), the first again after the
+/// `menu::step_carousel`'s turn (`menu::turn_carousel`): while the way is not still the angle (`step`)
+/// moves by `spin_step`, down for left, up for right. Past zero it is 0 and the
+/// way still; after a turn to the right the next object is in front (`value`), the first again after the
 /// last (`count`).
 pub fn spin(t: Turn, passed: u32) -> Result<Turn, Invalid> {
     let mut t = t;
-    match t.way as i32 {
-        0 => {}
-        ..0 => {
+    match t.way {
+        Way::Still => {}
+        Way::Left => {
             let (left, passed_zero) = t.step.overflowing_sub(spin_step(t.step, passed)?);
-            (t.step, t.way) = if passed_zero { (0, 0) } else { (left, t.way) };
+            (t.step, t.way) = if passed_zero {
+                (0, Way::Still)
+            } else {
+                (left, t.way)
+            };
         }
-        _ => {
+        Way::Right => {
             let (left, passed_zero) = t
                 .step
                 .overflowing_add(spin_step(t.step.wrapping_neg(), passed)?);
             if passed_zero {
-                (t.step, t.way) = (0, 0);
+                (t.step, t.way) = (0, Way::Still);
                 let front = t.value.wrapping_add(1);
                 t.value = if front == t.count { 0 } else { front };
             } else {
@@ -134,7 +154,7 @@ mod tests {
         let t = Turn {
             count: 3,
             value: 2,
-            way: 1,
+            way: Way::Right,
             step: 0xFFFF_FF00,
         };
         // Up from just below zero: past it at once, the first object in front again.
@@ -143,18 +163,22 @@ mod tests {
             Ok(Turn {
                 count: 3,
                 value: 0,
-                way: 0,
+                way: Way::Still,
                 step: 0
             })
         );
         let t = Turn {
-            way: u32::MAX,
+            way: Way::Left,
             step: 0x8000_0000,
             ..t
         };
         let s = spin(t, 1).unwrap();
-        assert_eq!((s.step, s.way, s.value), (0x7F00_0000, u32::MAX, 2));
-        assert_eq!(spin(Turn { way: 0, ..t }, 100), Ok(Turn { way: 0, ..t }));
+        assert_eq!((s.step, s.way, s.value), (0x7F00_0000, Way::Left, 2));
+        let still = Turn {
+            way: Way::Still,
+            ..t
+        };
+        assert_eq!(spin(still, 100), Ok(still));
         assert!(spin_step(0, 0x71C_71C7 + 100).is_err());
     }
 
@@ -163,7 +187,7 @@ mod tests {
         let t = Turn {
             count: 3,
             value: 2,
-            way: 1,
+            way: Way::Right,
             step: 5,
         };
         assert_eq!(
@@ -171,15 +195,16 @@ mod tests {
             Turn {
                 count: 3,
                 value: 0,
-                way: 1,
+                way: Way::Right,
                 step: 0
             }
         );
         assert_eq!(turn(t, false).value, 2);
+        assert_eq!(turn(t, false).way, Way::Left);
         assert_eq!(
             turn(
                 Turn {
-                    way: 0,
+                    way: Way::Still,
                     value: 0,
                     ..t
                 },

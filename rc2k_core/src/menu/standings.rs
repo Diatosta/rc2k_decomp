@@ -186,6 +186,9 @@ pub enum Found {
     NoEnd,
 }
 
+/// The first dword of the entry after the last, in the tables that end by it.
+pub const ENTRIES_END: u32 = u32::MAX;
+
 /// The searches of the results pages (`menu::find_ranked_entry`, `find_ranked_position`,
 /// `find_champ_position`, `first_overall_time`): from entry 0 on, the first `wanted`; entry 0 is
 /// looked at before any end test, the others only if their first dword (`first(n)`) is not -1.
@@ -198,7 +201,7 @@ pub fn search(
         if wanted(n) {
             return Found::At(n);
         }
-        if first(n + 1) == u32::MAX {
+        if first(n + 1) == ENTRIES_END {
             return Found::End;
         }
     }
@@ -211,7 +214,7 @@ pub const ROOM: u32 = 200;
 pub const NO_TIME: u32 = 0x36_F272;
 /// Table A's emptied entry: its first eight dwords.
 #[cfg(test)]
-pub(crate) const EMPTY_A: [u32; 8] = [u32::MAX, u32::MAX, 0, 0, 0, NO_TIME, NO_TIME, 0];
+pub(crate) const EMPTY_A: [u32; 8] = [ENTRIES_END, u32::MAX, 0, 0, 0, NO_TIME, NO_TIME, 0];
 /// `EMPTY_A` stored in an entry's bytes (the typed version's test).
 #[cfg(test)]
 pub(crate) fn empty_bytes_a(b: &mut [u8]) {

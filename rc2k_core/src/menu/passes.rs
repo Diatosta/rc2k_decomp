@@ -1,9 +1,7 @@
 //! The passes over the players after a stage (the inspection and the service area): who is looked
 //! at, when the event is over, the service's minutes and money, and the pauses between the screens.
 
-/// A player's `entry`: taking part, and out (failed the inspection).
-pub(crate) const TAKING_PART: u32 = 1;
-pub const OUT: u32 = 2;
+use super::player::{FAILED_INSPECTION, TAKES_PART};
 
 /// The pauses (ms): after the inspection's screen, after the fade in (service), after
 /// an inspection page.
@@ -19,18 +17,20 @@ pub const DROPPED_KEYS: u32 = 6;
 pub(crate) const SERVICE_MINUTES: u32 = 900;
 pub const TIME_TRIAL_MINUTES: u32 = 0xA8C;
 
-pub fn takes_part(kind: u32) -> bool {
-    kind == TAKING_PART
+/// Whether a player's `entry` is taking part.
+pub fn takes_part(entry: u32) -> bool {
+    entry == TAKES_PART
 }
 
-pub fn is_out(kind: u32) -> bool {
-    kind == OUT
+/// Whether a player's `entry` is that of one that failed the inspection.
+pub fn failed_inspection(entry: u32) -> bool {
+    entry == FAILED_INSPECTION
 }
 
 /// `service_pass`: a player is serviced when taking part and the service is due
 /// (`EventState.service.due`; `due` asked only for a player taking part).
-pub fn serviced(kind: u32, due: impl FnOnce() -> bool) -> bool {
-    takes_part(kind) && due()
+pub fn serviced(entry: u32, due: impl FnOnce() -> bool) -> bool {
+    takes_part(entry) && due()
 }
 
 /// The service's minutes after one more service.
@@ -54,7 +54,7 @@ mod tests {
 
     #[test]
     fn rules() {
-        assert!(takes_part(1) && !takes_part(2) && is_out(2) && !is_out(1));
+        assert!(takes_part(1) && !takes_part(2) && failed_inspection(2) && !failed_inspection(1));
         assert!(serviced(1, || true));
         assert!(!serviced(1, || false));
         assert!(!serviced(2, || unreachable!()));

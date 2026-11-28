@@ -2,15 +2,24 @@
 //! players' records are written by offset, as far as their fields are worked out: each step's
 //! stores, (offset, value).
 
+use super::points::NOT_SCORED;
 use crate::strings::format::{Pad, decimal};
 
-/// No time yet: an hour in milliseconds.
-pub(crate) const HOUR: u32 = 3_600_000;
+/// A player's time that is none yet (3 600 000: ten hours of hundredths of a second, past any
+/// race).
+pub const NO_TIME: u32 = 3_600_000;
 
-/// Result slot `k` emptied (`menu::clear_result_slots`): -1, but 0 in the seventh and the
-/// last (two groups of six sections' points and their total).
+/// The result slots that hold a group of six sections' points total: the seventh and the last.
+const TOTAL_SLOTS: [usize; 2] = [6, 13];
+
+/// Result slot `k` emptied (`menu::clear_result_slots`): a section not scored, but 0 in a total
+/// (two groups of six sections' points and their total).
 pub fn empty_result_slot(k: usize) -> u32 {
-    if k == 6 || k == 13 { 0 } else { u32::MAX }
+    if TOTAL_SLOTS.contains(&k) {
+        0
+    } else {
+        NOT_SCORED
+    }
 }
 
 /// Which stage the stage screens' map shows.
@@ -121,7 +130,7 @@ mod tests {
                 empty_result_slot(6),
                 empty_result_slot(13)
             ),
-            (u32::MAX, 0, 0)
+            (NOT_SCORED, 0, 0)
         );
         assert_eq!(MapStage::Choice as u32, 1);
     }

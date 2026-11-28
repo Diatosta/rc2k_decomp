@@ -2,6 +2,8 @@
 //! the car choice's carousel (`menu::find_player_car`, `next_choice_car`, `previous_choice_car`);
 //! and the car specifications' list by the kind of event (`menu::show_car_specs`).
 
+use super::car_lists::CarList;
+
 /// What the screens show: the car (an entry up to `last_car`), the slideshow's picture
 /// (0 .. 99), the specification's page (0 .. 3), the screen loop's leaving switch.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -99,27 +101,27 @@ pub fn press(b: Button, s: &mut Shown) -> &'static [Call] {
     }
 }
 
-/// The car lists the car specifications screen shows.
+/// The car specifications screen of a kind of event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SpecsList {
-    /// `CarLists::cars_second[0]` (kinds 1 .. 3).
-    Events,
-    /// `CarLists::cars_championship[0]` (kind 4).
-    Kind4,
-    /// `CarLists::a8_championship_cars[0]` (kind 5).
-    Kind5,
+pub struct Specs {
+    /// The list of cars it shows.
+    pub list: CarList,
+    /// Whether the screen is a choice (the cheat's list may stand in, the car shown is taken unless
+    /// the screen was left), else it is shown alone.
+    pub choosing: bool,
 }
 
-/// `menu::show_car_specs`: the list for the kind of event, and whether the screen is a choice (the
-/// cheat's list may stand in, the car shown is taken unless the screen was left) or shown alone
-/// (kind 5). None: another kind, a fatal error, "No GameMode Defined".
-pub fn specs_list(kind: u32) -> Option<(SpecsList, bool)> {
-    match kind {
-        1..=3 => Some((SpecsList::Events, true)),
-        4 => Some((SpecsList::Kind4, true)),
-        5 => Some((SpecsList::Kind5, false)),
-        _ => None,
-    }
+/// `menu::show_car_specs`: the screen for the kind of event (kinds 1 .. 3 the second list, 4 the
+/// championship's, 5 the A8's, shown alone). None: another kind, a fatal error, "No GameMode
+/// Defined".
+pub fn specs_list(kind: u32) -> Option<Specs> {
+    let (list, choosing) = match kind {
+        1..=3 => (CarList::Second, true),
+        4 => (CarList::Championship, true),
+        5 => (CarList::A8, false),
+        _ => return None,
+    };
+    Some(Specs { list, choosing })
 }
 
 /// The car choice's carousel: its turn (the front, the direction and the angle turn as
@@ -193,9 +195,10 @@ mod tests {
 
     #[test]
     fn specs() {
-        assert_eq!(specs_list(2), Some((SpecsList::Events, true)));
-        assert_eq!(specs_list(4), Some((SpecsList::Kind4, true)));
-        assert_eq!(specs_list(5), Some((SpecsList::Kind5, false)));
+        let specs = |list, choosing| Some(Specs { list, choosing });
+        assert_eq!(specs_list(2), specs(CarList::Second, true));
+        assert_eq!(specs_list(4), specs(CarList::Championship, true));
+        assert_eq!(specs_list(5), specs(CarList::A8, false));
         assert_eq!((specs_list(0), specs_list(6)), (None, None));
     }
 

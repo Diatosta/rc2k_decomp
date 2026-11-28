@@ -2,6 +2,7 @@
 //! race retries the level from its first stage. Its steps, on `Arcade`.
 
 use super::leaving::Switch;
+use super::race_outcome::RaceOutcome;
 use crate::Invalid;
 
 /// The variables.
@@ -32,8 +33,6 @@ pub enum Var {
     /// The cheat switch and the cheat bits.
     CheatSwitch,
     Cheats,
-    /// The race's result (-1 none).
-    RaceResult,
     /// The race's two figures.
     RaceFigureFFC,
     RaceFigure000,
@@ -87,6 +86,8 @@ pub trait Arcade {
     fn set(&mut self, v: Var, value: u32);
     fn flag(&mut self, s: Switch) -> bool;
     fn set_flag(&mut self, s: Switch, on: bool);
+    /// What the race left for the first player's car.
+    fn race_outcome(&mut self) -> RaceOutcome;
     fn step(&mut self, s: Step) -> Result<(), Self::Error>;
 
     fn yes(&mut self) -> bool {
@@ -99,8 +100,6 @@ pub const CHEAT: u32 = 1 << 0x12;
 /// The last level, and the stages of a level.
 pub(crate) const LAST_LEVEL: u32 = 5;
 pub const STAGES: i32 = 6;
-/// The race's result without a time.
-pub(crate) const NO_RESULT: u32 = u32::MAX;
 
 enum At {
     Level,
@@ -141,7 +140,7 @@ fn stage<A: Arcade>(e: &mut A) -> Result<At, A::Error> {
     }
     e.step(Step::RepairCar)?;
     e.step(Step::Race)?;
-    if e.get(Var::RaceResult) == NO_RESULT {
+    if !e.race_outcome().has_result() {
         e.set(Var::Figure768, 0);
         e.set(Var::Failed, 1);
     } else {
@@ -275,6 +274,8 @@ mod tests {
         switches: HashMap<String, bool>,
         steps: Vec<String>,
         script: HashMap<String, Vec<Vec<(Var, u32)>>>,
+        /// The first car's outcome of the races (a result 0 until set).
+        outcome: Option<RaceOutcome>,
         switch_script: HashMap<String, Vec<Vec<(Switch, bool)>>>,
         calls: HashMap<String, usize>,
     }
@@ -292,6 +293,9 @@ mod tests {
         }
         fn set_flag(&mut self, s: Switch, on: bool) {
             self.switches.insert(format!("{s:?}"), on);
+        }
+        fn race_outcome(&mut self) -> RaceOutcome {
+            self.outcome.unwrap_or(RaceOutcome::Finished(0))
         }
         fn step(&mut self, s: Step) -> Result<(), Invalid> {
             let name = format!("{s:?}");
@@ -346,9 +350,10 @@ mod tests {
 
     #[test]
     fn retry_and_leave() {
-        let mut log = Log::default();
-        log.script
-            .insert("Race".into(), vec![vec![(Var::RaceResult, NO_RESULT)]]);
+        let mut log = Log {
+            outcome: Some(RaceOutcome::NoResult),
+            ..Log::default()
+        };
         log.switch_script.insert(
             "RetryReview".into(),
             vec![vec![(Switch::LeftWithCarry, true)]],

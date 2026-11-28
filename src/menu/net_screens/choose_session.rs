@@ -23,7 +23,7 @@ fn refresh(o: crate::owners::Owners<'static>, lines: &NetTexts) -> Result<bool, 
     let list_state = &o.menus.list;
     let listed = net.link.sessions().get();
     if listed != 0 {
-        let instance = with_session(&net.link, list_state.read().choice, |s| s.instance)?;
+        let instance = with_session(&net.link, list_state.item()?, |s| s.instance)?;
         net.joined()
             .joined
             .write_at(0, &instance, "the joined session")?;
@@ -44,7 +44,7 @@ fn refresh(o: crate::owners::Owners<'static>, lines: &NetTexts) -> Result<bool, 
                 // The logic is in `rc2k_core::net::screens` (`keeps_top`, `moved_top`).
                 choice = n;
                 top = if screens::keeps_top(net.link.sessions().get()) {
-                    screens::moved_top(n, list_state.read().choice_before, list_state.read().choice)
+                    screens::moved_top(n, list_state.read().choice_before, list_state.item()?)
                 } else {
                     0
                 };
@@ -52,7 +52,7 @@ fn refresh(o: crate::owners::Owners<'static>, lines: &NetTexts) -> Result<bool, 
             }
         }
     }
-    list_state.write().choice = choice;
+    list_state.write().choice = Some(choice);
     list_state.write().choice_before = top;
     Ok(true)
 }
@@ -77,7 +77,7 @@ pub(super) fn choose_session(
     let now = system.session.key_clock.ticks.get();
     list_state.write().move_clock = now;
     list_state.write().key_clock = now;
-    list_state.write().choice = 0;
+    list_state.write().choice = Some(0);
     list_state.write().choice_before = 0;
     net.sessions().vals_mut().listed_at =
         crate::clock::tick_count::tick_count(&system.session.picture_clock).get();
@@ -89,7 +89,7 @@ pub(super) fn choose_session(
         if tick.has_reached(Millis::new(net.sessions().vals().listed_at).after(LIST_REFRESH_MS)) {
             net.sessions().vals_mut().listed_at = tick.get();
             if !refresh(o, lines)? {
-                list_state.write().choice = screens::LISTING_FAILED;
+                list_state.write().choice = None;
                 return Ok(None);
             }
         }
@@ -97,12 +97,12 @@ pub(super) fn choose_session(
         let key = list_key(list_state, o.input)?;
         let any = net.link.sessions().get() != 0;
         if any && pick == Pick::First {
-            return Ok(Some(list_state.read().choice));
+            return Ok(Some(list_state.item()?));
         }
         if let Pick::Instance(wanted) = pick {
             for n in 0..net.link.sessions().get() {
                 if with_session(&net.link, n, |s| s.instance)? == wanted {
-                    list_state.write().choice = n;
+                    list_state.write().choice = Some(n);
                     return Ok(Some(n));
                 }
             }
@@ -111,7 +111,7 @@ pub(super) fn choose_session(
             let value = list_state.read().frame_clock;
             list_state.write().move_clock = value;
         } else if any && ListKey::of(key) == ListKey::Enter {
-            return Ok(Some(list_state.read().choice));
+            return Ok(Some(list_state.item()?));
         } else if ListKey::of(key) == ListKey::Escape {
             break;
         } else {
@@ -121,6 +121,6 @@ pub(super) fn choose_session(
             break;
         }
     }
-    list_state.write().choice = screens::NO_ITEM;
+    list_state.write().choice = None;
     Ok(None)
 }

@@ -9,9 +9,7 @@
 use crate::errors::Refused;
 use crate::menu::net_screens::screen_calls::{list_key, other_key};
 use crate::net::lobby::run_frame;
-use crate::net::owner::Net;
 use crate::net::player_sync::{all_states, sync};
-use crate::net::store::NetShared;
 use crate::owners::Owners;
 use rc2k_core::input::scan_codes;
 use rc2k_core::net::players::State;
@@ -23,27 +21,6 @@ use rc2k_core::system::time::Millis;
 /// slots', the options') drew its own into it.
 fn restore_background(o: Owners<'static>) -> Result<(), Refused> {
     crate::menu::net_screens::show_background::show_background(o)
-}
-
-/// An item move: from the highlight by `step` while it lands on an item that is off.
-fn step_item(
-    list_state: &crate::menu::list_state::ListState,
-    net: &Net,
-    vars: &NetShared,
-    step: u32,
-) {
-    loop {
-        let value = list_state.read().choice.wrapping_add(step);
-        list_state.write().choice = value;
-        let c = list_state.read().choice;
-        if c == 1 && !net.lobby().vals().car_item {
-            continue;
-        }
-        if c == 2 && !vars.stage_item.is_set() {
-            continue;
-        }
-        break;
-    }
 }
 
 /// Takes the keys that come in the next moments and drops them: a key held down from the screen
@@ -83,7 +60,7 @@ pub(super) fn lobby_loop(o: Owners<'static>) -> Result<LobbyEnd, Refused> {
     // A key still held from the race's last screen (Enter) is not an Enter on the chat item,
     // which would open the chat before anyone asked for it.
     settle_keys(o.input);
-    list_state.write().choice = 3;
+    list_state.write().choice = Some(3);
     let tick = crate::clock::tick_count::tick_count(&system.session.picture_clock).get();
     net.lobby().vals_mut().listed_at = tick;
     net.lobby().vals_mut().sync_clock = tick;
@@ -116,12 +93,12 @@ pub(super) fn lobby_loop(o: Owners<'static>) -> Result<LobbyEnd, Refused> {
         } else {
             let ready = net.vars.own.state().is_ready();
             let replay_kept = net.lobby().vals().replay_kept;
-            let choice = list_state.read().choice;
+            let choice = list_state.item()?;
             if !ready && (key == scan_codes::UP || key == scan_codes::DOWN) {
                 // Up and down change between the bottom row and the one above it.
                 let to = screens::other_row_item(choice, key == scan_codes::UP);
                 if to != choice {
-                    list_state.write().choice = to;
+                    list_state.write().choice = Some(to);
                     moved = true;
                 }
             } else if !ready
@@ -135,30 +112,32 @@ pub(super) fn lobby_loop(o: Owners<'static>) -> Result<LobbyEnd, Refused> {
                     replay_kept,
                     net.vars.own.state().is_host(),
                 );
-                list_state.write().choice = to;
+                list_state.write().choice = Some(to);
                 moved = true;
             } else if !ready && key == scan_codes::RIGHT {
-                step_item(list_state, net, &net.vars, u32::MAX);
-                if net.lobby().vals().after_race && (list_state.read().choice as i32) < 1 {
-                    list_state.write().choice = 1;
-                }
-                if (list_state.read().choice as i32) < 0 {
-                    list_state.write().choice = 0;
-                }
+                let to = screens::bottom_row_right(
+                    choice,
+                    net.lobby().vals().car_item,
+                    net.vars.stage_item.is_set(),
+                    net.lobby().vals().after_race,
+                );
+                list_state.write().choice = Some(to);
                 moved = true;
             } else if !ready && key == scan_codes::LEFT {
-                step_item(list_state, net, &net.vars, 1);
-                if list_state.read().choice > 3 {
-                    list_state.write().choice = 3;
-                }
+                let to = screens::bottom_row_left(
+                    choice,
+                    net.lobby().vals().car_item,
+                    net.vars.stage_item.is_set(),
+                );
+                list_state.write().choice = Some(to);
                 moved = true;
             } else if ready && (key == scan_codes::RIGHT || key == scan_codes::LEFT) {
                 // While ready the highlight moves only between the chat and the ready button,
                 // which takes the ready back.
-                list_state.write().choice = if key == scan_codes::RIGHT { 0 } else { 3 };
+                list_state.write().choice = Some(if key == scan_codes::RIGHT { 0 } else { 3 });
                 moved = true;
             } else if key == scan_codes::ENTER {
-                match list_state.read().choice {
+                match choice {
                     0 => {
                         let state = net.vars.own.state();
                         // Pressed again, "ready" is taken back, and the others hear of it at
@@ -171,11 +150,11 @@ pub(super) fn lobby_loop(o: Owners<'static>) -> Result<LobbyEnd, Refused> {
                         if state.is_ready() {
                             crate::net::list_players::refresh_players(net)?;
                         }
-                        list_state.write().choice = 3;
+                        list_state.write().choice = Some(3);
                         moved = true;
                     }
                     1 | 2 => {
-                        if list_state.read().choice == 1 {
+                        if choice == 1 {
                             crate::menu::net_screens::choose_car::choose_car(o, &net.vars)?;
                         } else {
                             crate::menu::net_screens::choose_stage::choose_stage(o, &net.vars)?;
@@ -230,7 +209,7 @@ pub(super) fn lobby_loop(o: Owners<'static>) -> Result<LobbyEnd, Refused> {
                 net.lobby().vals_mut().show_gaps = show_gaps;
                 moved = true;
             } else if key == scan_codes::ESCAPE {
-                list_state.write().choice = u32::MAX;
+                list_state.write().choice = None;
                 return Ok(LobbyEnd::Left);
             } else {
                 other_key(o, key)?;
@@ -259,7 +238,7 @@ pub(super) fn lobby_loop(o: Owners<'static>) -> Result<LobbyEnd, Refused> {
                 .set(net.vars.receiver.round.get().wrapping_add(1));
         }
         if net.vars.all_raced.is_set() {
-            list_state.write().choice = 1;
+            list_state.write().choice = Some(1);
             return Ok(LobbyEnd::Race);
         }
         // Waits for no player to be still racing: a player who joined since the race never has
@@ -276,6 +255,6 @@ pub(super) fn lobby_loop(o: Owners<'static>) -> Result<LobbyEnd, Refused> {
             break;
         }
     }
-    list_state.write().choice = u32::MAX;
+    list_state.write().choice = None;
     Ok(LobbyEnd::Left)
 }

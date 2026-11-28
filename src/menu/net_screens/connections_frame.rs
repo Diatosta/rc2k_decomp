@@ -30,7 +30,7 @@ pub(super) fn list_frame(
         let Some(item) = screens::listed(row, list_state.read().choice_before, count.get()) else {
             continue;
         };
-        let font = if item == list_state.read().choice
+        let font = if Some(item) == list_state.read().choice
             && screens::blink_lit(list_state.read().frame_clock, list_state.read().move_clock)
         {
             LIT

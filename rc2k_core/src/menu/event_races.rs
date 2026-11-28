@@ -1,6 +1,9 @@
 //! An event's races: the computer drivers' times shaken by lot (eight get time added, one to four
 //! drop out), the standings before the race, then the players' races by the event mode, the event
-//! ended when every result is -1. Its steps, on `EventRaces`.
+//! ended when no car has a result. Its steps, on `EventRaces`.
+
+use super::event::NO_TIME;
+use super::race_outcome::{RaceOutcome, any_has_result};
 
 /// The drivers the lot picks from (the first 0xB2).
 pub const PICKED: u32 = 0xB2;
@@ -12,26 +15,47 @@ pub(crate) const SLOWED: u32 = 8;
 /// A driver still running (`in_event`) and one dropped out, with its times (`time`, `total`).
 pub const RUNNING: u32 = 1;
 pub const DROPPED: u32 = 4;
-pub const DROPPED_TIME: u32 = 0x36EE8A;
-/// The race's results: none, and left.
-pub const NONE: u32 = u32::MAX;
-pub const QUIT: u32 = 0xFFFF_FFFE;
-/// A player's `entry` for one taking part.
-pub const TAKES_PART: u32 = 1;
-/// The fourth player's time and `entry` when all four dropped in mode 0xD.
-pub const FOURTH_TIME: u32 = 0x36EE80;
-pub const FOURTH_ENTRY: u32 = 6;
+pub const DROPPED_TIME: u32 = NO_TIME + 10;
 /// The cheat that keeps the race's switch on: bit 0x12.
 pub const CHEAT: u32 = 1 << 0x12;
 
-/// The players racing in an event mode, and whether the fourth's dropping out is noted.
-pub fn players_of(mode: u32) -> Option<(u32, bool)> {
-    match mode {
-        0xB | 0x10 => Some((2, false)),
-        0xC | 0x11 => Some((3, false)),
-        0xD => Some((4, true)),
-        0x12 => Some((4, false)),
-        _ => None,
+/// How an event mode that runs races races them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RacesMode {
+    /// One race (modes 9 and 0xE).
+    One,
+    /// One race with the kept value handed on before it, and, in mode 0xA, after it too.
+    OneKept { again_after: bool },
+    /// The players race in turn (modes 0xB .. 0xD and 0x10 .. 0x12): the fourth's dropping out is
+    /// noted when `note_fourth`.
+    InTurn { players: u32, note_fourth: bool },
+}
+
+impl RacesMode {
+    /// The races an event mode's word runs, none for the modes that run none.
+    pub fn of_event_mode(mode: u32) -> Option<Self> {
+        match mode {
+            0x9 | 0xE => Some(Self::One),
+            0xA => Some(Self::OneKept { again_after: true }),
+            0xF => Some(Self::OneKept { again_after: false }),
+            0xB | 0x10 => Some(Self::InTurn {
+                players: 2,
+                note_fourth: false,
+            }),
+            0xC | 0x11 => Some(Self::InTurn {
+                players: 3,
+                note_fourth: false,
+            }),
+            0xD => Some(Self::InTurn {
+                players: 4,
+                note_fourth: true,
+            }),
+            0x12 => Some(Self::InTurn {
+                players: 4,
+                note_fourth: false,
+            }),
+            _ => None,
+        }
     }
 }
 
@@ -48,9 +72,6 @@ pub enum Var {
     RaceKept,
     /// `Event.current_player`.
     Current,
-    /// `RaceState.results.results[0].result`, `RaceState.results.results[1].result`.
-    Result,
-    Result2,
 }
 
 /// The steps.
@@ -77,6 +98,10 @@ pub trait EventRaces {
     type Error;
     fn get(&mut self, v: Var) -> u32;
     fn set(&mut self, v: Var, value: u32);
+    /// What the race left for player `car`'s car.
+    fn outcome(&mut self, car: u32) -> RaceOutcome;
+    /// Player `car`'s car has no result.
+    fn clear_outcome(&mut self, car: u32);
     fn step(&mut self, s: Step) -> Result<(), Self::Error>;
     /// A random number below `n`.
     fn below(&mut self, n: u32) -> Result<u32, Self::Error>;
@@ -94,32 +119,28 @@ pub trait EventRaces {
 
 /// The players' races of the modes 0xB .. 0xD, 0x10 .. 0x12.
 fn players_races<E: EventRaces>(e: &mut E, n: u32, note_fourth: bool) -> Result<(), E::Error> {
-    let mut kept = 0u32;
+    // Whether no player has a result so far (the results and-ed together are all ones); a player
+    // that sits out has none.
+    let mut none_so_far = true;
     for i in 0..n {
         e.set(Var::Current, i);
         if !e.takes_part(i) {
-            if i == 0 {
-                kept = NONE;
-            } else {
-                e.set(Var::Result, NONE);
+            if i > 0 {
+                e.clear_outcome(0);
             }
-        } else {
-            let next = i + 1 < n && e.takes_part(i + 1);
-            e.step(Step::Race { next })?;
-            if e.get(Var::Result) == QUIT {
-                e.step(Step::ResetPlayerTimes)?;
-                e.step(Step::ReloadFrontEnd)?;
-                return Ok(());
-            }
-            if i == 0 {
-                kept = e.get(Var::Result);
-            }
+            continue;
         }
-        if i > 0 {
-            kept &= e.get(Var::Result);
+        let next = i + 1 < n && e.takes_part(i + 1);
+        e.step(Step::Race { next })?;
+        let outcome = e.outcome(0);
+        if outcome == RaceOutcome::Left {
+            e.step(Step::ResetPlayerTimes)?;
+            e.step(Step::ReloadFrontEnd)?;
+            return Ok(());
         }
+        none_so_far &= !outcome.has_result();
     }
-    if kept == NONE {
+    if none_so_far {
         if note_fourth {
             e.fourth_out();
         }
@@ -128,11 +149,11 @@ fn players_races<E: EventRaces>(e: &mut E, n: u32, note_fourth: bool) -> Result<
     Ok(())
 }
 
-/// `menu::run_event_races` (its checks made by the caller): `mode` the event mode,
-/// `reset_only` `MenuPages.reset_times` 1.
+/// `menu::run_event_races` (its checks made by the caller): `mode` the races the event mode runs
+/// (none for a mode that runs none), `reset_only` `MenuPages.reset_times` 1.
 pub fn run_event_races<E: EventRaces>(
     e: &mut E,
-    mode: u32,
+    mode: Option<RacesMode>,
     reset_only: bool,
 ) -> Result<(), E::Error> {
     e.set(Var::GoesOn, 1);
@@ -163,33 +184,31 @@ pub fn run_event_races<E: EventRaces>(
         e.step(Step::CopySummary)?;
         e.step(Step::RaceInfo)?;
         match mode {
-            9 | 0xA | 0xE | 0xF => {
+            Some(RacesMode::One) => {
                 e.set(Var::Current, 0);
-                let kept = mode == 0xA || mode == 0xF;
-                if kept {
-                    let v = e.get(Var::Kept);
-                    e.set(Var::RaceKept, v);
-                }
                 e.step(Step::Race { next: false })?;
-                if mode == 0xA {
-                    let v = e.get(Var::Kept);
-                    e.set(Var::RaceKept, v);
-                }
-                let ended = if kept {
-                    let both = e.get(Var::Result) & e.get(Var::Result2);
-                    both == NONE
-                } else {
-                    e.get(Var::Result) == NONE
-                };
-                if ended {
+                if !e.outcome(0).has_result() {
                     e.set(Var::GoesOn, 0);
                 }
             }
-            _ => {
-                if let Some((n, note_fourth)) = players_of(mode) {
-                    players_races(e, n, note_fourth)?;
+            Some(RacesMode::OneKept { again_after }) => {
+                e.set(Var::Current, 0);
+                let v = e.get(Var::Kept);
+                e.set(Var::RaceKept, v);
+                e.step(Step::Race { next: false })?;
+                if again_after {
+                    let v = e.get(Var::Kept);
+                    e.set(Var::RaceKept, v);
+                }
+                if !any_has_result([e.outcome(0), e.outcome(1)]) {
+                    e.set(Var::GoesOn, 0);
                 }
             }
+            Some(RacesMode::InTurn {
+                players,
+                note_fourth,
+            }) => players_races(e, players, note_fourth)?,
+            None => {}
         }
     }
     e.step(Step::ClearServiceSpent)
@@ -203,10 +222,12 @@ mod tests {
     struct Log {
         steps: Vec<String>,
         draws: Vec<u32>,
-        results: Vec<u32>,
+        results: Vec<RaceOutcome>,
         running: Vec<bool>,
         parts: Vec<bool>,
         vars: std::collections::HashMap<String, u32>,
+        /// The outcome of the last race (the first car's).
+        outcome: Option<RaceOutcome>,
     }
 
     impl EventRaces for Log {
@@ -218,11 +239,17 @@ mod tests {
             self.steps.push(format!("{v:?}={value}"));
             self.vars.insert(format!("{v:?}"), value);
         }
+        fn outcome(&mut self, _: u32) -> RaceOutcome {
+            self.outcome.unwrap_or(RaceOutcome::Finished(0))
+        }
+        fn clear_outcome(&mut self, _: u32) {
+            self.steps.push("clear".into());
+            self.outcome = Some(RaceOutcome::NoResult);
+        }
         fn step(&mut self, s: Step) -> Result<(), ()> {
             self.steps.push(format!("{s:?}"));
             if let Step::Race { .. } = s {
-                let r = self.results.remove(0);
-                self.vars.insert("Result".into(), r);
+                self.outcome = Some(self.results.remove(0));
             }
             Ok(())
         }
@@ -259,10 +286,10 @@ mod tests {
             draws,
             running: vec![false, true, true],
             parts: vec![true, false, true, true],
-            results: vec![NONE; 3],
+            results: vec![RaceOutcome::NoResult; 3],
             ..Log::default()
         };
-        run_event_races(&mut log, 0xD, false).unwrap();
+        run_event_races(&mut log, RacesMode::of_event_mode(0xD), false).unwrap();
         assert!(log.steps.contains(&format!("slow 0 {}", 100 + ADDED_FROM)));
         assert_eq!(log.steps.iter().filter(|s| *s == "out").count(), 2);
         // Player 1 sits out: player 0's race is not followed by one, player 2's is.
@@ -283,12 +310,19 @@ mod tests {
 
         let mut log = Log {
             running: vec![true; 4],
-            results: vec![3],
+            results: vec![RaceOutcome::Finished(3)],
             ..Log::default()
         };
-        run_event_races(&mut log, 0xA, false).unwrap();
+        run_event_races(&mut log, RacesMode::of_event_mode(0xA), false).unwrap();
         assert_eq!(log.steps.iter().filter(|s| *s == "RaceKept=0").count(), 2);
         assert!(!log.steps.contains(&"GoesOn=0".to_string()));
-        assert_eq!(players_of(0x11), Some((3, false)));
+        assert_eq!(
+            RacesMode::of_event_mode(0x11),
+            Some(RacesMode::InTurn {
+                players: 3,
+                note_fourth: false
+            })
+        );
+        assert_eq!(RacesMode::of_event_mode(0x13), None);
     }
 }

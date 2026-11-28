@@ -44,19 +44,14 @@ pub(super) fn move_highlight(o: Owners<'static>, direction: Direction) -> Result
     let screens = &menus.screens;
     // The logic is in `rc2k_core::menu::navigation` (`turn`, `walk`), everything worked
     // out before it is written.
-    use rc2k_core::menu::navigation::{Link, Turn, turn, walk};
+    use rc2k_core::menu::navigation::{Link, turn, walk};
     let way = direction.slot();
     let sideways = matches!(direction, Direction::Left | Direction::Right);
     {
         let highlighted: u32 = screens.loop_flags.read().item;
         let item = item_at(menus, highlighted)?;
         let turned = (sideways && screens.flow.read().turning).then(|| {
-            let t = Turn {
-                count: screens.carousel.read().count as i32,
-                value: screens.carousel.read().front as i32,
-                way: screens.carousel.read().direction,
-                step: screens.carousel.read().angle,
-            };
+            let t = screens.carousel.read().turn();
             turn(t, direction == Direction::Right)
         });
         let next = item.fixed().links[way];
@@ -69,9 +64,7 @@ pub(super) fn move_highlight(o: Owners<'static>, direction: Direction) -> Result
             _ => None,
         };
         if let Some(t) = turned {
-            screens.carousel.write().front = t.value as u32;
-            screens.carousel.write().direction = t.way;
-            screens.carousel.write().angle = t.step;
+            screens.carousel.write().keep_turn(t);
         }
         if next == Link::None {
             return Ok(());

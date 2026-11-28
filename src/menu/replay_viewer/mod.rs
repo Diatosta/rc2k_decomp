@@ -293,7 +293,7 @@ fn view(race: &'static Race, o: Owners<'static>, start: Start) -> Result<Viewed,
     let now = session.key_clock.ticks.get();
     list_state.write().move_clock = now;
     list_state.write().key_clock = now;
-    list_state.write().choice = 6;
+    list_state.write().choice = Some(6);
     // The pending key dropped.
     crate::input::take_key::take_key(o.input);
     mark_items::mark_viewer_items(race, list)?;
@@ -306,7 +306,7 @@ fn view(race: &'static Race, o: Owners<'static>, start: Start) -> Result<Viewed,
             let (from, to) = crate::video::range().unwrap_or((0, None));
             crate::race::render_row::play_range(race, from, to, o)?;
         } else {
-            action_next(race, o, list.action(list_state.read().choice))?;
+            action_next(race, o, list.action(list_state.item()?))?;
         }
         // The play runs to its stop inside the action.
         if leave_when_played {
@@ -319,7 +319,7 @@ fn view(race: &'static Race, o: Owners<'static>, start: Start) -> Result<Viewed,
             lost?;
         }
         list_state.write().frame_clock = session.key_clock.ticks.get();
-        let value = list_state.read().choice;
+        let value = list_state.item()?;
         list_state.write().choice_before = value;
         let mut key = crate::menu::list_take_key::list_take_key(list_state, o.input);
         if session.flags.quitting.is_set() {
@@ -431,7 +431,7 @@ fn stopped_key(
             scan_codes::LEFT | scan_codes::RIGHT => match beside(key) {
                 Some(item) => {
                     crate::race::render_row::select(race, false);
-                    list_state.write().choice = item;
+                    list_state.write().choice = Some(item);
                     Next::Mark
                 }
                 // Nothing beside it: left leaves it as up does, right does nothing.
@@ -450,7 +450,7 @@ fn stopped_key(
         });
     }
     // From a camera button beside the render button, the way towards it.
-    let choice = list_state.read().choice;
+    let choice = list_state.item()?;
     if render_here
         && ((choice == BESIDE_RENDER[0] && key == scan_codes::RIGHT)
             || (choice == BESIDE_RENDER[1] && key == scan_codes::LEFT))
@@ -478,7 +478,7 @@ fn stopped_key(
         return Ok(Next::Mark);
     }
     if key == scan_codes::ENTER
-        && let Next::Mark = action_next(race, o, list.action(list_state.read().choice))?
+        && let Next::Mark = action_next(race, o, list.action(list_state.item()?))?
     {
         return Ok(Next::Mark);
     }
@@ -524,7 +524,7 @@ fn mark(
     use crate::menu::replay_viewer::list_item_unusable::list_item_unusable;
     crate::menu::replay_viewer::mark_items::mark_viewer_items(race, list)?;
     'tail: {
-        if !list_item_unusable(list_state, list) {
+        if !list_item_unusable(list_state, list)? {
             break 'tail;
         }
         'reset: {
@@ -540,21 +540,21 @@ fn mark(
                 )? {
                     break;
                 }
-                if !list_item_unusable(list_state, list) {
+                if !list_item_unusable(list_state, list)? {
                     break 'tail;
                 }
             }
             // Else back where it was.
             let value = list_state.read().choice_before;
-            list_state.write().choice = value;
-            if !list_item_unusable(list_state, list) {
+            list_state.write().choice = Some(value);
+            if !list_item_unusable(list_state, list)? {
                 return Ok(());
             }
         }
         // Else item 6, or 0x13 when item 6 is marked.
-        list_state.write().choice = 6;
+        list_state.write().choice = Some(6);
         if list.item(6).first.get() & 0xC0 != 0 {
-            list_state.write().choice = 0x13;
+            list_state.write().choice = Some(0x13);
         }
     }
     if (key as i8) > 0 {

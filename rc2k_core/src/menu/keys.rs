@@ -75,7 +75,7 @@ pub fn keys_off(editing: bool, keys_off: impl FnOnce() -> bool) -> bool {
 /// The action of `key` (`cheats` asked only for the T key).
 pub fn action(key: u8, cheats: impl FnOnce() -> u32) -> Action {
     match key {
-        0 => Action::NoKey,
+        scan_codes::NO_KEY => Action::NoKey,
         IGNORED => Action::Ignored,
         scan_codes::ESCAPE => Action::Escape,
         scan_codes::ENTER => Action::Enter,

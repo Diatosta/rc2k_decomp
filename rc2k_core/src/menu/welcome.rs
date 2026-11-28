@@ -1,7 +1,7 @@
 //! The championships' welcomes: the picture, a key, and Escape asking about leaving, a no starting
 //! over; the championship's with its speech.
 
-use super::flow::{Call, Game, Picture, Var};
+use super::flow::{Call, Game, Picture, PictureRead, Var};
 use super::leaving::Switch;
 use crate::input::scan_codes;
 
@@ -12,7 +12,7 @@ pub(crate) const FIRST_WAIT: u32 = 0xBB8;
 
 /// The picture loaded and converted.
 fn picture<G: Game>(e: &mut G, p: Picture) -> Result<(), G::Error> {
-    if !e.load_picture(p)? {
+    if e.load_picture(p)? == PictureRead::Unreadable {
         return Err(e.fatal(NO_PICTURE.0, NO_PICTURE.1));
     }
     e.run(Call::ConvertPicture)

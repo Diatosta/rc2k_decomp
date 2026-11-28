@@ -16,7 +16,11 @@ pub(super) fn list_move(
 ) -> bool {
     // The logic is in `rc2k_core::net::screens` (`ListKey`, `up`, `down`).
     let (choice, top) = match ListKey::of(key) {
-        ListKey::Up => screens::up(list_state.read().choice, list_state.read().choice_before),
+        ListKey::Up => {
+            let (choice, top) =
+                screens::up(list_state.read().choice, list_state.read().choice_before);
+            (Some(choice), top)
+        }
         ListKey::Down => screens::down(
             list_state.read().choice,
             list_state.read().choice_before,
@@ -35,7 +39,7 @@ pub(super) fn choose_connection(o: crate::owners::Owners<'static>) -> Result<Opt
     list_state.write().move_clock = now;
     list_state.write().key_clock = now;
     list_state.write().choice_before = 0;
-    list_state.write().choice = 0;
+    list_state.write().choice = Some(0);
     loop {
         run_frame(o, || {
             crate::menu::net_screens::connections_frame::connections_frame(o)
@@ -46,7 +50,7 @@ pub(super) fn choose_connection(o: crate::owners::Owners<'static>) -> Result<Opt
             let value = list_state.read().frame_clock;
             list_state.write().move_clock = value;
         } else if ListKey::of(key) == ListKey::Enter {
-            return Ok(Some(list_state.read().choice));
+            return Ok(list_state.read().choice);
         } else if ListKey::of(key) == ListKey::Escape {
             break;
         } else {
@@ -56,6 +60,6 @@ pub(super) fn choose_connection(o: crate::owners::Owners<'static>) -> Result<Opt
             break;
         }
     }
-    list_state.write().choice = screens::NO_ITEM;
+    list_state.write().choice = None;
     Ok(None)
 }

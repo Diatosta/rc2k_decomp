@@ -28,6 +28,7 @@ use crate::scene::carousel_set_ups::PLAIN;
 // ---- game data ----
 const MENUS: u32 = 0x16;
 use crate::menu::carousel_store::Carousel;
+use rc2k_core::menu::navigation::Way;
 use rc2k_core::scene::carousel;
 
 /// A dword of the menus' carousel or of its list of textures.
@@ -40,7 +41,6 @@ pub enum Field {
     Count,
     Front,
     Angle,
-    Direction,
     Spacing,
     Y,
     Z,
@@ -57,7 +57,6 @@ impl Field {
             Field::Count => fields.count = value,
             Field::Front => fields.front = value,
             Field::Angle => fields.angle = value,
-            Field::Direction => fields.direction = value,
             Field::Spacing => fields.spacing = value,
             Field::Y => fields.y = value,
             Field::Z => fields.z = value,
@@ -73,6 +72,8 @@ pub enum Op {
     Set(Field, u32),
     /// A dword of the race block's, found at run time (those statics do not deref in a `const`).
     Run(fn(&crate::scene::scratch_store::DrawingScratch, u32), u32),
+    /// The carousel at rest (its turn's direction).
+    AtRest,
     /// The eight textures of the menu set to -1.
     Fill,
 }
@@ -81,7 +82,7 @@ pub enum Op {
 const CARS_TAIL: [Op; 9] = [
     Op::Set(Field::Front, 0),
     Op::Set(Field::Angle, 0),
-    Op::Set(Field::Direction, 0),
+    Op::AtRest,
     Op::Set(Field::Spacing, 0x36BC0),
     Op::Set(Field::Y, 0xFFFF_4000),
     Op::Set(Field::Z, 0x5F000),
@@ -104,6 +105,7 @@ fn run_op(carousel: &Carousel, scratch: &crate::scene::scratch_store::DrawingScr
     match op {
         Op::Set(field, value) => field.set(carousel, value),
         Op::Run(write, value) => write(scratch, value),
+        Op::AtRest => carousel.write().direction = Way::Still,
         Op::Fill => unreachable!("the cars' tail has no fill"),
     }
 }
@@ -244,6 +246,7 @@ pub fn set_up_carousel(
                     match *op {
                         Op::Set(field, value) => field.set(parts.carousel, value),
                         Op::Run(write, value) => write(scratch, value),
+                        Op::AtRest => parts.carousel.write().direction = Way::Still,
                         Op::Fill => parts.carousel.write().textures = [u32::MAX; 8],
                     }
                 }

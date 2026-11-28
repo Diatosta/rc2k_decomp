@@ -36,8 +36,8 @@ pub fn service_pass(menus: &Menus, entry: &Entry) -> Result<(), Refused> {
     'all: {
         for (n, &p) in players.iter().enumerate() {
             menus.screens.event.write().current_player = n as u32;
-            let kind = p.get().entry;
-            if !passes::serviced(kind, || menus.screens.event.read().service.due) {
+            let taking = p.get().entry;
+            if !passes::serviced(taking, || menus.screens.event.read().service.due) {
                 continue;
             }
             crate::menu::inspection_screen::inspection_screen(entry.owners)?;
@@ -58,7 +58,7 @@ pub fn service_pass(menus: &Menus, entry: &Entry) -> Result<(), Refused> {
             }
             crate::service::apply_repairs::apply_workshop_repairs(entry.owners)?;
             crate::menu::set_player_entry_kind::set_player_entry_kind(menus, data)?;
-            if passes::is_out(p.get().entry) {
+            if passes::failed_inspection(p.get().entry) {
                 crate::menu::inspection_faults::inspection_faults(menus, data)?;
                 run_screen(ScreenId::InspectionArea, entry)?;
                 if menus.tables.pages.read().said_yes {

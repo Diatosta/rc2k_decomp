@@ -22,7 +22,7 @@ pub fn settings_loop(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
     list_state.write().move_clock = now;
     list_state.write().key_clock = now;
     net.settings().edit.vals_mut().edited = None;
-    list_state.write().choice = 0;
+    list_state.write().choice = Some(0);
     loop {
         run_frame(o, || {
             crate::menu::net_screens::settings_frame::settings_frame(o)
@@ -37,25 +37,26 @@ pub fn settings_loop(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
         } else {
             match key {
                 0x66 => {
-                    let c = list_state.read().choice.wrapping_sub(1);
-                    list_state.write().choice = if (c as i32) < 0 { 0 } else { c };
+                    let item = list_state.item()?.saturating_sub(1);
+                    list_state.write().choice = Some(item);
                     moved = true;
                 }
                 0x6B => {
-                    let c = list_state.read().choice.wrapping_add(1);
-                    list_state.write().choice = if c > LAST { LAST } else { c };
+                    let item = (list_state.item()? + 1).min(LAST);
+                    list_state.write().choice = Some(item);
                     moved = true;
                 }
                 0x1C => {
-                    if list_state.read().choice == LAST {
+                    let item = list_state.item()?;
+                    if item == LAST {
                         break;
                     }
-                    if list_state.read().choice == 0 {
+                    if item == 0 {
                         crate::menu::net_screens::settings_link::settings_link(
                             o,
                             &crate::race::viewer_screen_store::NET_TEXTS,
                         )?;
-                        list_state.write().choice = 0;
+                        list_state.write().choice = Some(0);
                     } else {
                         crate::menu::net_screens::begin_setting_edit::begin_setting_edit(
                             net, list_state,
@@ -75,6 +76,6 @@ pub fn settings_loop(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
             break;
         }
     }
-    list_state.write().choice = u32::MAX;
+    list_state.write().choice = None;
     Ok(())
 }

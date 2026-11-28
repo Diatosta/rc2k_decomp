@@ -11,9 +11,10 @@ use crate::menu::screen_id::ScreenId;
 use crate::menu::screen_loop::{Entry, run_screen};
 use crate::menu::standings::Which;
 use crate::records::stages_store::RecordRef;
-use rc2k_core::menu::flow::{self, Picture, Var};
+use rc2k_core::menu::flow::{self, Picture, PictureRead, Var};
 use rc2k_core::menu::leaving::Switch;
 use rc2k_core::menu::modes::{ClassMode, EventMode};
+use rc2k_core::menu::race_outcome::RaceOutcome;
 
 pub struct Game<'a> {
     /// The menus' owner.
@@ -154,8 +155,6 @@ impl PlainField {
 
 /// Where a variable is.
 enum Place {
-    /// The race result word of car `k` (the race state's).
-    RaceResult(usize),
     /// A field of a store of plain values.
     Plain(PlainField),
     /// Player n's field.
@@ -177,9 +176,6 @@ fn place(v: Var) -> Place {
         Var::Round => Place::Plain(PlainField::Round),
         Var::Qualifies => Place::Plain(PlainField::Event(EventWord::TrialQualifies)),
         Var::ServiceDue => Place::Plain(PlainField::Event(EventWord::ServiceDue)),
-        Var::RaceResult => Place::RaceResult(0),
-        Var::RaceResult2 => Place::RaceResult(1),
-        Var::RaceResultOf(k) => Place::RaceResult(k as usize),
         Var::CarListKind => Place::Plain(PlainField::CarListKind),
         Var::Cheats => Place::Plain(PlainField::Cheats),
         // The eight cleared figures are the four totals before the stage, then the four totals.
@@ -227,7 +223,6 @@ impl flow::Game for Game<'_> {
 
     fn get(&mut self, v: Var) -> u32 {
         match place(v) {
-            Place::RaceResult(k) => self.owners.race.shared.state.data().result(k).result,
             Place::Plain(field) => field.get(self.menus, self.owners.data),
             Place::Player(n, field) => {
                 *field.of(&mut crate::menu::standings::player(&self.owners.data.slots, n).get())
@@ -245,15 +240,6 @@ impl flow::Game for Game<'_> {
 
     fn set(&mut self, v: Var, value: u32) {
         match place(v) {
-            Place::RaceResult(k) => {
-                self.owners
-                    .race
-                    .shared
-                    .state
-                    .data_mut()
-                    .result_mut(k)
-                    .result = value;
-            }
             Place::Plain(field) => {
                 self.fault
                     .ok(field.set(self.menus, value, self.owners.data));
@@ -503,7 +489,7 @@ impl flow::Game for Game<'_> {
                 crate::race::single_rally_race::single_rally_race(
                     self.owners,
                     u32::from(next),
-                    kind,
+                    kind.word(),
                 )?;
             }
             C::StageResultLoop => self.screen(ScreenId::StageResult)?,
@@ -581,7 +567,7 @@ impl flow::Game for Game<'_> {
         crate::menu::next_record_kind::next_record_kind(self.menus, self.owners.system)
     }
 
-    fn load_picture(&mut self, p: Picture) -> Result<bool, Refused> {
+    fn load_picture(&mut self, p: Picture) -> Result<PictureRead, Refused> {
         self.fault.check()?;
         let texts = &self.menus.texts;
         let picture: &dyn crate::memory::session::TextPlace = match p {
@@ -595,7 +581,11 @@ impl flow::Game for Game<'_> {
             self.owners.system,
             self.owners.strings,
         )?;
-        Ok(!failed)
+        Ok(if failed {
+            PictureRead::Unreadable
+        } else {
+            PictureRead::Loaded
+        })
     }
 
     fn take_key(&mut self) -> Result<Option<u8>, Refused> {
@@ -622,6 +612,10 @@ impl flow::Game for Game<'_> {
 
     fn hand_cars(&mut self, list: CarList) {
         self.cars = Some(list);
+    }
+
+    fn race_outcome(&mut self, car: u32) -> RaceOutcome {
+        self.owners.race.shared.state.data().outcome(car as usize)
     }
 
     fn fatal(&mut self, code: u32, message: &'static str) -> Refused {

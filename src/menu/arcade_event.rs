@@ -9,6 +9,7 @@ use crate::menu::screen_loop::{Entry, run_screen};
 use crate::race::state_store::{Word, state_word};
 use rc2k_core::menu::arcade_event::{self as arcade, Step, Var};
 use rc2k_core::menu::leaving::Switch;
+use rc2k_core::menu::race_outcome::RaceOutcome;
 
 /// The game for `rc2k_core::menu::arcade_event`: the variables at their addresses, the
 /// steps and the car list the car choice was shown.
@@ -27,7 +28,6 @@ fn word(v: Var) -> Option<Word> {
         Var::RaceStage => state_word!(results.race_stage),
         Var::RaceLevel => state_word!(results.race_level),
         Var::CheatSwitch => state_word!(settings.direction),
-        Var::RaceResult => state_word!(results.results[0].result),
         Var::RaceFigureFFC => state_word!(results.figure_ffc),
         Var::RaceFigure000 => state_word!(results.figure_000),
         _ => return None,
@@ -56,7 +56,6 @@ fn figure(results: &mut ResultsData, v: Var) -> &mut u32 {
         | Var::RaceStage
         | Var::RaceLevel
         | Var::CheatSwitch
-        | Var::RaceResult
         | Var::RaceFigureFFC
         | Var::RaceFigure000 => unreachable!("a variable of the physics block, `cell`"),
     }
@@ -116,6 +115,10 @@ impl arcade::Arcade for Game<'_> {
         set_switch(self.owners.menus, self.owners.system, s, on);
     }
 
+    fn race_outcome(&mut self) -> RaceOutcome {
+        self.owners.race.shared.state.data().outcome(0)
+    }
+
     fn step(&mut self, s: Step) -> Result<(), Refused> {
         let sound = self.owners.sound;
         let menus = self.menus;
@@ -159,7 +162,11 @@ impl arcade::Arcade for Game<'_> {
                 crate::service::repair_parts::repair_car_in(menus, self.owners.data)?;
             }
             // The repair's result is not used: the race starts from 0.
-            Step::Race => crate::race::single_rally_race::single_rally_race(self.owners, 0, 2)?,
+            Step::Race => crate::race::single_rally_race::single_rally_race(
+                self.owners,
+                0,
+                rc2k_core::menu::flow::RaceKind::Arcade.word(),
+            )?,
             Step::ScoreStage => a::score_arcade_stage(menus, self.owners.data)?,
             Step::ResultsLoop => self.screen(ScreenId::ArcadeResults)?,
             Step::KeepStageBest => {

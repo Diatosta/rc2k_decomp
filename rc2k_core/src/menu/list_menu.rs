@@ -5,14 +5,25 @@
 
 use crate::input::scan_codes;
 
+/// The bits of an item's first byte that are its marks (bits 6 and 7).
+const MARKS: u8 = 0xC0;
+/// The mark bits of an item that is greyed (one of the two, not both).
+const GREYED_MARKS: [u8; 2] = [0x40, 0x80];
+/// The low nibble of an item's first byte: its kind.
+const KIND: u8 = 0xF;
+/// The kind of an item that has choices.
+const CHOICES_KIND: u8 = 2;
+/// The kind of an item that cannot be chosen.
+const UNCHOOSABLE_KIND: u8 = 5;
+
 /// An item's or a choice's first byte without its marks.
 pub fn unmarked(byte: u8) -> u8 {
-    byte & 0x3F
+    byte & !MARKS
 }
 
 /// Whether an item of this first byte has choices (kind 2).
 pub fn has_choices(byte: u8) -> bool {
-    byte & 0xF == 2
+    byte & KIND == CHOICES_KIND
 }
 
 /// The rounds a count byte's loop makes: 0 goes round 256 times.
@@ -23,7 +34,7 @@ pub fn rounds(count: u8) -> u32 {
 /// `menu::list_item_unusable`: an item of this first byte cannot be chosen: marked exactly
 /// 0x40 or 0x80, or of kind 5.
 pub fn unusable(byte: u8) -> bool {
-    matches!(byte & 0xC0, 0x40 | 0x80) || byte & 0xF == 5
+    GREYED_MARKS.contains(&(byte & MARKS)) || byte & KIND == UNCHOOSABLE_KIND
 }
 
 /// The keys that move the highlight, in the order of a neighbours table's entries: back

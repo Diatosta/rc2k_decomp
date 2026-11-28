@@ -37,7 +37,7 @@ const fn menu_ops<const N: usize>(
     ops[n] = Set(Field::Count, count);
     ops[n + 1] = Set(Field::Front, 0);
     ops[n + 2] = Set(Field::Angle, 0);
-    ops[n + 3] = Set(Field::Direction, 0);
+    ops[n + 3] = Op::AtRest;
     ops[n + 4] = Set(Field::Spacing, spacing);
     ops[n + 5] = Set(Field::Y, y);
     ops[n + 6] = Set(Field::Z, z);

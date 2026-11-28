@@ -3,7 +3,7 @@
 //! of it; the rest are gaps.
 
 use crate::input::scan_codes;
-use crate::menu::event::HOUR;
+use crate::menu::event::NO_TIME;
 
 /// The players.
 pub const PLAYERS: u32 = 4;
@@ -72,7 +72,7 @@ pub struct Player {
     /// Zeroed for each player by `menu::begin_event` and `menu::reset_single_event`; nothing
     /// reads it.
     pub unread_84: u32,
-    /// The stage's time (`HOUR`: none yet; `menu::reset_player_times`).
+    /// The stage's time (`NO_TIME`: none yet; `menu::reset_player_times`).
     pub time: u32,
     /// The event's total time (`menu::reset_player_totals`; 0 at `menu::begin_event`).
     pub total: u32,
@@ -518,6 +518,8 @@ impl SetupField {
 pub const TAKES_PART: u32 = 1;
 /// A player's `entry` once out of the event (`menu::reset_player_times`).
 pub const OUT: u32 = 6;
+/// A player's `entry` after the inspection failed it (an entry below the score).
+pub const FAILED_INSPECTION: u32 = 2;
 
 impl Player {
     /// `menu::begin_event` and `reset_single_event`: no total, `unread_84` 0, taking part.
@@ -529,14 +531,14 @@ impl Player {
 
     /// `menu::reset_player_times`: no stage time yet, out.
     pub fn reset_times(&mut self) {
-        self.time = HOUR;
+        self.time = NO_TIME;
         self.entry = OUT;
     }
 
     /// `menu::reset_player_totals`: no total or stage time yet.
     pub fn reset_totals(&mut self) {
-        self.total = HOUR;
-        self.time = HOUR;
+        self.total = NO_TIME;
+        self.time = NO_TIME;
     }
 
     /// `menu::ready_players`: taking part again, time and figure 0.
@@ -552,8 +554,8 @@ impl Player {
         if self.entry == TAKES_PART {
             self.total = self.total.wrapping_add(self.time);
         } else {
-            self.time = HOUR;
-            self.total = HOUR;
+            self.time = NO_TIME;
+            self.total = NO_TIME;
         }
     }
 
@@ -865,7 +867,7 @@ mod tests {
         assert_eq!((p.time, p.total), (5, 4));
         p.entry = 2;
         p.add_time();
-        assert_eq!((p.time, p.total), (HOUR, HOUR));
+        assert_eq!((p.time, p.total), (NO_TIME, NO_TIME));
         p.clear_results();
         let b = p.to_le_bytes();
         let at = |o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());

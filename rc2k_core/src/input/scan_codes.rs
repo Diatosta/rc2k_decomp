@@ -3,6 +3,8 @@
 //! (1 .. 0x58), and 0x60 .. 0x7A for the extended keys (arrows, the editing block, the right-hand
 //! modifiers, the Windows keys and the menu key). 0 is no key.
 
+/// What `take_key` gives when no key was pressed.
+pub const NO_KEY: u8 = 0;
 /// The escape key.
 pub const ESCAPE: u8 = 0x01;
 /// 1 on the number row; 2 .. 9 follow.

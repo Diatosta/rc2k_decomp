@@ -4,6 +4,7 @@
 
 use crate::memory::session::GameThread;
 use crate::menu::lists_store::CarList;
+use rc2k_core::menu::navigation::{Turn, Way};
 use std::cell::{Ref, RefCell, RefMut};
 
 /// The menu carousel the front end keeps and the scene draws: the entry shown, the list, the
@@ -13,8 +14,8 @@ pub struct CarouselData {
     pub kind: u32,
     /// The menu's list of cars, none before one is set up; `Carousel::list`.
     pub entries: Option<CarList>,
-    /// 1 after right, -1 after left, 0 at rest.
-    pub direction: u32,
+    /// The way it turns: after right, after left, or at rest.
+    pub direction: Way,
     /// The x spacing of the places.
     pub spacing: u32,
     /// The y of the places.
@@ -43,6 +44,25 @@ pub struct CarouselData {
     pub textures: [u32; 8],
 }
 
+impl CarouselData {
+    /// The turn the carousel is in.
+    pub fn turn(&self) -> Turn {
+        Turn {
+            count: self.count as i32,
+            value: self.front as i32,
+            way: self.direction,
+            step: self.angle,
+        }
+    }
+
+    /// `turn` kept as the carousel's turn.
+    pub fn keep_turn(&mut self, turn: Turn) {
+        self.front = turn.value as u32;
+        self.direction = turn.way;
+        self.angle = turn.step;
+    }
+}
+
 /// The carousel's pictures: four wanted, four shown, four held.
 pub struct CarouselPictures {
     /// The pictures wanted (`scene::draw_car_object`).
@@ -61,7 +81,7 @@ impl Carousel {
         Carousel(GameThread::new(RefCell::new(CarouselData {
             kind: 0,
             entries: None,
-            direction: 0,
+            direction: Way::Still,
             spacing: 0,
             y: 0,
             z: 0,

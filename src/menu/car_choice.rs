@@ -60,24 +60,16 @@ pub fn find_player_car(
 /// `rc2k_core::menu::cars::turn_carousel`.
 fn turn(menus: &Menus, on: bool, data: &crate::game_data::owner::GameData) {
     use rc2k_core::menu::cars::{Carousel, turn_carousel};
-    use rc2k_core::menu::navigation::Turn;
 
     let c = turn_carousel(
         Carousel {
-            turn: Turn {
-                count: menus.screens.carousel.read().count as i32,
-                value: menus.screens.carousel.read().front as i32,
-                way: menus.screens.carousel.read().direction,
-                step: menus.screens.carousel.read().angle,
-            },
+            turn: menus.screens.carousel.read().turn(),
             shown: menus.screens.event.read().shown.car,
             last: data.cars.table.read().last_car,
         },
         on,
     );
-    menus.screens.carousel.write().front = c.turn.value as u32;
-    menus.screens.carousel.write().direction = c.turn.way;
-    menus.screens.carousel.write().angle = c.turn.step;
+    menus.screens.carousel.write().keep_turn(c.turn);
     menus.screens.event.write().shown.car = c.shown;
     menus.screens.loop_flags.write().leave_screen = false;
 }

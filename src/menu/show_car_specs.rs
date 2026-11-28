@@ -8,29 +8,24 @@
 //! An item action (a reading: the main menu's "car specifications").
 
 use crate::errors::{FatalError, Refused};
-use crate::menu::lists_store::CarList;
 use crate::menu::owner::Menus;
 use crate::menu::screen_id::ScreenId;
 use crate::menu::screen_loop::{Entry, run_screen};
 
 pub fn show_car_specs(menus: &Menus, entry: &Entry) -> Result<(), Refused> {
     let data = entry.owners.data;
-    use rc2k_core::menu::cars::{SpecsList, specs_list};
+    use rc2k_core::menu::cars::specs_list;
     let kind: u32 = menus.screens.event.read().event_type;
-    let Some((list, choice)) = specs_list(kind) else {
+    let Some(specs) = specs_list(kind) else {
         return Err(FatalError {
             code: 0x8071_3214,
             message: "No GameMode Defined",
         }
         .into());
     };
-    let mut cars = match list {
-        SpecsList::Events => CarList::Second,
-        SpecsList::Kind4 => CarList::Championship,
-        SpecsList::Kind5 => CarList::A8,
-    };
+    let mut cars = specs.list;
     let screen = ScreenId::CarSpecsDisplay;
-    if !choice {
+    if !specs.choosing {
         { run_screen(screen, &entry.with_list(Some(cars))) }?;
         return Ok(());
     }

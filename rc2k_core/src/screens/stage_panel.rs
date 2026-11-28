@@ -55,6 +55,9 @@ pub struct Entry {
 }
 
 // Columns: a label ends at LABEL_x, its value starts at VALUE_x.
+/// The labels of the record rows: the best time's and the top speed's.
+const BEST_LABEL: u32 = 0x34B;
+const TOP_LABEL: u32 = 0x34C;
 const LEFT_LABEL_X: i32 = 0x211;
 const LEFT_VALUE_X: i32 = 0x215;
 const RIGHT_LABEL_X: i32 = 0x2B8;
@@ -223,12 +226,12 @@ where
     S: Screen<Font = Font, Text = T>,
     T: Copy,
 {
-    for (id, y) in [(0x34B, ROW_1_Y), (0x34C, ROW_2_Y)] {
+    for (id, y) in [(BEST_LABEL, ROW_1_Y), (TOP_LABEL, ROW_2_Y)] {
         let mut line = s.string_bytes(id);
         line.extend(b":  ");
         line.extend(s.string_bytes(0));
         s.line(Font::Label, &line, 0x188, y)?;
-        if id == 0x34C {
+        if id == TOP_LABEL {
             s.sprite(flag_glyph(best.nation), 0x18A, ROW_1_Y)?;
         }
     }
