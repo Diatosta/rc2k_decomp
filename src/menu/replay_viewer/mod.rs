@@ -13,10 +13,10 @@
 //! `Devices.keys_down` are up) do nothing; Escape twice in a row ends it. Playing (`viewer_stopped`
 //! 0): a frame on (`race::step_viewed_replay`); its end or any key stops. Stopped: the screenshot key
 //! (Numpad 0) a screenshot (`gfx::take_screenshot`, with screenshots on); while a camera is edited left,
-//! right, Escape, Enter are actions 0x1E, 0x1F, 0x20, 0x21; else the arrows move the highlight
-//! (`menu::replay_viewer::list_step`), Enter does the item's action (its byte 1), F1 and F2 actions 6 and
-//! 0x22, the developer's keys (`ViewerAndKinds.viewer_panel.untyped_tail[0]`) F5, F6, F7, F8
-//! 0x26, 0x27, 0x28, 0x25, and with editing (`viewer_editing`) the keys of `KEYS`. After an action
+//! right, Escape, Enter step it back, on, undo and end the edit; else the arrows move the highlight
+//! (`menu::replay_viewer::list_step`), Enter does the item's action (its byte 1), F1 and F2 play from here,
+//! the developer's keys (`ViewerAndKinds.viewer_panel.untyped_tail[0]`) F5, F6, F7, F8
+//! the picture-saving plays, and with editing (`viewer_editing`) the keys of `KEYS`. After an action
 //! or a move the items are marked again and a highlight that cannot be chosen
 //! (`menu::replay_viewer::list_item_unusable`) moved on the way it went, else back, else to item 6 (or 0x13 when
 //! item 6 is marked); the menu sound asked (`viewer_sound`) played (`sound::play_menu_sound`);
@@ -29,7 +29,7 @@
 //!
 //! Takes the mode.
 //!
-//! The L key is in `KEYS` twice (0x1D, then 0x14 never reached; a slip kept as is).
+//! The L key is in `KEYS` twice (the camera 2 edit, then the other replay never reached; a slip kept as is).
 
 pub(crate) mod action;
 pub(crate) mod choose_save_slot;
@@ -58,45 +58,65 @@ use crate::race::viewer::LAST_RACE;
 use crate::race::viewer_list_store::ViewerList;
 use crate::race::viewer_state_store::ReplayViewBlock;
 use rc2k_core::input::scan_codes;
+use rc2k_core::race::viewer::{Action, Goto};
 
 /// (key, action) with editing on, in order (the L key twice: the first wins).
-pub const KEYS: [(u8, u32); 30] = [
-    (scan_codes::SPACE, 6),
-    (scan_codes::RIGHT_ALT, 0x1A),
-    (scan_codes::SLASH, 0x23),
-    (scan_codes::Z, 0x13),
-    (scan_codes::X, 0x11),
-    (scan_codes::C, 0x1B),
-    (scan_codes::V, 0x12),
-    (scan_codes::A, 2),
-    (scan_codes::B, 0xA),
-    (scan_codes::J, 0x24),
-    (scan_codes::K, 0x1C),
-    (scan_codes::L, 0x1D),
-    (scan_codes::O, 0xE),
-    (scan_codes::P, 0x18),
-    (scan_codes::N, 0xF),
-    (scan_codes::M, 0x10),
-    (scan_codes::L, 0x14),
-    (scan_codes::S, 0x16),
-    (scan_codes::MINUS, 5),
-    (scan_codes::EQUALS, 7),
-    (scan_codes::COMMA, 4),
-    (scan_codes::PERIOD, 8),
-    (scan_codes::LEFT_BRACKET, 2),
-    (scan_codes::RIGHT_BRACKET, 0xA),
-    (scan_codes::INSERT, 0x12),
-    (scan_codes::DELETE, 0x11),
-    (scan_codes::HOME, 0),
-    (scan_codes::END, 0xC),
-    (scan_codes::PAGE_UP, 9),
-    (scan_codes::PAGE_DOWN, 3),
+pub const KEYS: [(u8, Action); 30] = [
+    (scan_codes::SPACE, Action::PlayHere),
+    (scan_codes::RIGHT_ALT, Action::PlayMarked),
+    (scan_codes::SLASH, Action::PlayAgain),
+    (scan_codes::Z, Action::Undo { end_edit: false }),
+    (scan_codes::X, Action::Cut),
+    (scan_codes::C, Action::CopyMarked),
+    (scan_codes::V, Action::Paste),
+    (scan_codes::A, Action::MarkIn),
+    (scan_codes::B, Action::MarkOut),
+    (
+        scan_codes::J,
+        Action::EditAndStep {
+            camera: 1,
+            back: true,
+        },
+    ),
+    (
+        scan_codes::K,
+        Action::EditAndStep {
+            camera: 1,
+            back: false,
+        },
+    ),
+    (
+        scan_codes::L,
+        Action::EditAndStep {
+            camera: 2,
+            back: false,
+        },
+    ),
+    (scan_codes::O, Action::Flip { byte: 2 }),
+    (scan_codes::P, Action::Flip { byte: 3 }),
+    (scan_codes::N, Action::Cycle { byte: 5 }),
+    (scan_codes::M, Action::Cycle { byte: 4 }),
+    (scan_codes::L, Action::AnotherReplay),
+    (scan_codes::S, Action::Save { back: false }),
+    (scan_codes::MINUS, Action::FrameBack),
+    (scan_codes::EQUALS, Action::FrameOn),
+    (scan_codes::COMMA, Action::Goto(Goto::Back(1))),
+    (scan_codes::PERIOD, Action::Goto(Goto::On(1))),
+    (scan_codes::LEFT_BRACKET, Action::MarkIn),
+    (scan_codes::RIGHT_BRACKET, Action::MarkOut),
+    (scan_codes::INSERT, Action::Paste),
+    (scan_codes::DELETE, Action::Cut),
+    (scan_codes::HOME, Action::Goto(Goto::Start)),
+    (scan_codes::END, Action::Goto(Goto::End)),
+    (scan_codes::PAGE_UP, Action::Goto(Goto::On(10))),
+    (scan_codes::PAGE_DOWN, Action::Goto(Goto::Back(10))),
 ];
-const DEVELOPER: [(u8, u32); 4] = [
-    (scan_codes::F5, 0x26),
-    (scan_codes::F6, 0x27),
-    (scan_codes::F7, 0x28),
-    (scan_codes::F8, 0x25),
+/// The developer's keys: the marked clip played saving a picture every so many milliseconds.
+const DEVELOPER: [(u8, Action); 4] = [
+    (scan_codes::F5, Action::Pictures { time: 0xA0 }),
+    (scan_codes::F6, Action::Pictures { time: 0x50 }),
+    (scan_codes::F7, Action::Pictures { time: 0x28 }),
+    (scan_codes::F8, Action::Pictures { time: 0 }),
 ];
 
 /// What the viewer is started for.
@@ -114,7 +134,7 @@ pub enum Mode {
 enum Next {
     Sound,
     Mark,
-    Action(u32),
+    Action(Action),
 }
 
 /// How the viewer comes by its replay and what it does with it first.
@@ -306,7 +326,7 @@ fn view(race: &'static Race, o: Owners<'static>, start: Start) -> Result<Viewed,
             let (from, to) = crate::video::range().unwrap_or((0, None));
             crate::race::render_row::play_range(race, from, to, o)?;
         } else {
-            action_next(race, o, list.action(list_state.item()?))?;
+            action_next(race, o, item_action(list, list_state.item()?))?;
         }
         // The play runs to its stop inside the action.
         if leave_when_played {
@@ -360,7 +380,7 @@ fn view(race: &'static Race, o: Owners<'static>, start: Start) -> Result<Viewed,
             stopped_key(race, o, list, key)?
         };
         let next = match next {
-            Next::Action(action) => action_next(race, o, action)?,
+            Next::Action(action) => action_next(race, o, Some(action))?,
             other => other,
         };
         if let Next::Mark = next {
@@ -382,15 +402,25 @@ fn view(race: &'static Race, o: Owners<'static>, start: Start) -> Result<Viewed,
     }
 }
 
-/// An action done: the items are marked again after one that is an action.
-fn action_next(race: &'static Race, o: Owners<'static>, action: u32) -> Result<Next, Refused> {
-    Ok(
-        if crate::menu::replay_viewer::action::viewer_action(race, o, action)? {
+/// The action Enter does on list item `item` (none: its number names no action).
+fn item_action(list: &ViewerList, item: u32) -> Option<Action> {
+    Action::of(list.action(item))
+}
+
+/// An action done (none: the code of an item is no action): the items are marked again after one
+/// that is an action.
+fn action_next(
+    race: &'static Race,
+    o: Owners<'static>,
+    action: Option<Action>,
+) -> Result<Next, Refused> {
+    Ok(match action {
+        Some(action) => {
+            crate::menu::replay_viewer::action::viewer_action(race, o, action)?;
             Next::Mark
-        } else {
-            Next::Sound
-        },
-    )
+        }
+        None => Next::Sound,
+    })
 }
 
 /// A key while stopped: where it leads.
@@ -404,10 +434,10 @@ fn stopped_key(
     crate::gfx::take_screenshot::take_screenshot_if_key(key, o)?;
     if race.viewer_buffers().camera_edit != 0 {
         return Ok(match key {
-            scan_codes::LEFT => Next::Action(0x1E),
-            scan_codes::RIGHT => Next::Action(0x1F),
-            scan_codes::ESCAPE => Next::Action(0x20),
-            scan_codes::ENTER => Next::Action(0x21),
+            scan_codes::LEFT => Next::Action(Action::Step { back: true }),
+            scan_codes::RIGHT => Next::Action(Action::Step { back: false }),
+            scan_codes::ESCAPE => Next::Action(Action::Undo { end_edit: true }),
+            scan_codes::ENTER => Next::Action(Action::EndEdit),
             _ => Next::Sound,
         });
     }
@@ -478,15 +508,13 @@ fn stopped_key(
         return Ok(Next::Mark);
     }
     if key == scan_codes::ENTER
-        && let Next::Mark = action_next(race, o, list.action(list_state.item()?))?
+        && let Next::Mark = action_next(race, o, item_action(list, list_state.item()?))?
     {
         return Ok(Next::Mark);
     }
-    if key == scan_codes::F1 {
-        return Ok(Next::Action(6));
-    }
-    if key == scan_codes::F2 {
-        return Ok(Next::Action(0x22));
+    // F1 and F2 both play from here (the original has two action numbers for it).
+    if key == scan_codes::F1 || key == scan_codes::F2 {
+        return Ok(Next::Action(Action::PlayHere));
     }
     if race.viewer_panel().developer_keys() == 1
         && let Some(&(_, action)) = DEVELOPER.iter().find(|&&(k, _)| k == key)
@@ -572,5 +600,67 @@ pub(super) fn tell_damaged(slot: u32) {
             rc2k_core::strings::own::id::DAMAGED_REPLAY,
             &(slot + 1).to_string(),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The keys' actions are the ones their action numbers (the original's way of naming them)
+    /// stand for.
+    #[test]
+    fn the_keys_do_the_actions_of_their_numbers() {
+        let numbered: [(u8, u32); 30] = [
+            (scan_codes::SPACE, 6),
+            (scan_codes::RIGHT_ALT, 0x1A),
+            (scan_codes::SLASH, 0x23),
+            (scan_codes::Z, 0x13),
+            (scan_codes::X, 0x11),
+            (scan_codes::C, 0x1B),
+            (scan_codes::V, 0x12),
+            (scan_codes::A, 2),
+            (scan_codes::B, 0xA),
+            (scan_codes::J, 0x24),
+            (scan_codes::K, 0x1C),
+            (scan_codes::L, 0x1D),
+            (scan_codes::O, 0xE),
+            (scan_codes::P, 0x18),
+            (scan_codes::N, 0xF),
+            (scan_codes::M, 0x10),
+            (scan_codes::L, 0x14),
+            (scan_codes::S, 0x16),
+            (scan_codes::MINUS, 5),
+            (scan_codes::EQUALS, 7),
+            (scan_codes::COMMA, 4),
+            (scan_codes::PERIOD, 8),
+            (scan_codes::LEFT_BRACKET, 2),
+            (scan_codes::RIGHT_BRACKET, 0xA),
+            (scan_codes::INSERT, 0x12),
+            (scan_codes::DELETE, 0x11),
+            (scan_codes::HOME, 0),
+            (scan_codes::END, 0xC),
+            (scan_codes::PAGE_UP, 9),
+            (scan_codes::PAGE_DOWN, 3),
+        ];
+        for (&(key, action), (number_key, number)) in KEYS.iter().zip(numbered) {
+            assert_eq!((key, Some(action)), (number_key, Action::of(number)));
+        }
+        let developer: [(u8, u32); 4] = [
+            (scan_codes::F5, 0x26),
+            (scan_codes::F6, 0x27),
+            (scan_codes::F7, 0x28),
+            (scan_codes::F8, 0x25),
+        ];
+        for (&(key, action), (number_key, number)) in DEVELOPER.iter().zip(developer) {
+            assert_eq!((key, Some(action)), (number_key, Action::of(number)));
+        }
+        // The edited camera's keys and the two play keys.
+        assert_eq!(Action::of(0x1E), Some(Action::Step { back: true }));
+        assert_eq!(Action::of(0x1F), Some(Action::Step { back: false }));
+        assert_eq!(Action::of(0x20), Some(Action::Undo { end_edit: true }));
+        assert_eq!(Action::of(0x21), Some(Action::EndEdit));
+        assert_eq!(Action::of(6), Some(Action::PlayHere));
+        assert_eq!(Action::of(0x22), Some(Action::PlayHere));
     }
 }

@@ -196,13 +196,14 @@ impl races::EventRaces for Game<'_> {
     }
 
     fn takes_part(&mut self, i: u32) -> bool {
-        player(&self.owners.data.slots, i).get().entry == rc2k_core::menu::player::TAKES_PART
+        player(&self.owners.data.slots, i).get().participation()
+            == rc2k_core::menu::player::Participation::TakesPart
     }
 
     fn fourth_out(&mut self) {
         player(&self.owners.data.slots, 3).update(|q| {
             q.time = rc2k_core::menu::event::NO_TIME;
-            q.entry = rc2k_core::menu::player::OUT;
+            q.set_participation(rc2k_core::menu::player::Participation::Out);
         });
     }
 }

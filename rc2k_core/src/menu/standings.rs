@@ -187,7 +187,7 @@ pub enum Found {
 }
 
 /// The first dword of the entry after the last, in the tables that end by it.
-pub const ENTRIES_END: u32 = u32::MAX;
+pub const ENTRIES_END: u32 = crate::saves::rankings::END;
 
 /// The searches of the results pages (`menu::find_ranked_entry`, `find_ranked_position`,
 /// `find_champ_position`, `first_overall_time`): from entry 0 on, the first `wanted`; entry 0 is

@@ -15,6 +15,7 @@ use crate::screens::game_screen::{Held, HeldText};
 use crate::system::owner::System;
 use crate::text::draw_text::Canvas;
 use rc2k_core::menu::modes::EventMode;
+use rc2k_core::saves::rankings::END;
 use rc2k_core::screens::best_scores::{Row, Rows};
 
 /// The page's entry of one of the page title lists (`page_titles_a`, 12 entries, or
@@ -163,7 +164,7 @@ pub(super) fn draw_scores(
                     nation: e.nation,
                     car: e.car,
                     marked: e.mark == 1,
-                    ends: e.first == u32::MAX,
+                    ends: e.first == END,
                 }),
         };
         draw_held_rows(o, t, &ten, canvas)
@@ -417,13 +418,13 @@ fn draw_time_rows(
             nation: e.head.nation,
             car: e.head.car,
             marked: e.head.mark == 1,
-            ends: e.head.first == u32::MAX,
+            ends: e.head.first == END,
         });
     let fault = Fault::default();
     let row = |n: u32| held_row(&fault, &ten[n as usize], true);
     let ends = |n: u32| match ten.get(n as usize) {
         Some(e) => e.ends,
-        None => fault.ok(after.map(|v| v == u32::MAX).ok_or(BadInput(
+        None => fault.ok(after.map(|v| v == END).ok_or(BadInput(
             "an entry after the ten past the best times' block",
         ))),
     };

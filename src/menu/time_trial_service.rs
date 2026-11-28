@@ -47,7 +47,7 @@ pub(super) fn time_trial_service_unshown(
         if serviced >= 4 {
             return Err(BadInput("a current player past the four").into());
         }
-        if passes::failed_inspection(player(&data.slots, serviced).get().entry) {
+        if passes::failed_inspection(player(&data.slots, serviced).get().participation()) {
             return Err(BadInput("a launched time trial's car is out at the inspection").into());
         }
     }
@@ -88,7 +88,7 @@ pub fn time_trial_service(menus: &Menus, entry: &Entry) -> Result<(), Refused> {
                 return Err(BadInput("a current player past the four").into());
             }
             let record = player(&data.slots, serviced);
-            if passes::failed_inspection(record.get().entry) {
+            if passes::failed_inspection(record.get().participation()) {
                 crate::menu::inspection_faults::inspection_faults(menus, data)?;
                 { run_screen(ScreenId::InspectionArea, entry) }?;
                 if yes(&menus.tables.pages) {

@@ -56,13 +56,18 @@ fn player_and_table<'a>(
     Ok((p, car_table(p, data)?))
 }
 
-/// The player `p`'s car's table (the car table's row for the car; car 0x21 as 0x17).
+/// The car number whose table is read as `SPECIAL_CAR_AS`'s.
+const SPECIAL_CAR: u32 = 0x21;
+/// The car number the table of `SPECIAL_CAR` is read as.
+const SPECIAL_CAR_AS: u32 = 0x17;
+
+/// The player `p`'s car's table (the car table's row for the car; `SPECIAL_CAR` as `SPECIAL_CAR_AS`).
 pub fn car_table(
     p: PlayerCell,
     data: &crate::game_data::owner::GameData,
 ) -> Result<crate::game_data::cars_store::DescriptionTable, BadInput> {
     let car = match p.get().car_number {
-        0x21 => 0x17,
+        SPECIAL_CAR => SPECIAL_CAR_AS,
         c => c,
     };
     // Entries up to 0xFF are possible, past the table's 34: refused there.

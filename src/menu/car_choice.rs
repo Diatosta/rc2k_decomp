@@ -5,8 +5,10 @@ use crate::errors::{BadInput, Refused};
 use crate::game_data::player::player;
 use crate::menu::lists_store::CarListParts;
 use crate::menu::owner::Menus;
+use rc2k_core::menu::car_lists::END;
+use rc2k_core::scene::carousel::LIST_ENTRIES;
 
-const MOST_ENTRIES: u32 = 0x100;
+const MOST_ENTRIES: u32 = LIST_ENTRIES as u32;
 
 /// `menu::find_player_car`: the front of the carousel and the shown car the index of the
 /// entry whose car (+0) is the current player's `car_number`, 0 when none is (the first
@@ -29,7 +31,7 @@ pub fn find_player_car(
             .lists
             .car_entry(CarListParts::of(menus, data), list, n)
     };
-    if entry(0)? == u32::MAX {
+    if entry(0)? == END {
         return Err(BadInput("no carousel entries").into());
     }
     // The logic is in `rc2k_core::menu::cars::find_car`, over the entries' cars.
@@ -37,7 +39,7 @@ pub fn find_player_car(
     let mut n = 0;
     loop {
         cars.push(crate::game_data::cars_store::description(&data.cars.table, entry(n)?)?.car);
-        if entry(n + 1)? == u32::MAX {
+        if entry(n + 1)? == END {
             break;
         }
         n += 1;

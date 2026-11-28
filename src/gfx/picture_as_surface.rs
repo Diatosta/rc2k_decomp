@@ -17,6 +17,16 @@ use crate::gfx::set_clip::set_clip;
 const SURFACE_DWORDS: usize = 12;
 const SIZE_COUNT: u32 = 8;
 const PIXEL_KIND_COUNT: u32 = 2;
+/// The bits of the screen mode's flags a picture keeps: its size and pixel kind.
+const MODE_BITS_KEPT: u32 = 0xFFF;
+
+/// Gives the picture buffer the size and pixel kind of the screen mode.
+pub fn take_mode_flags(gfx: &crate::gfx::owner::Gfx) {
+    gfx.pictures
+        .picture
+        .flags
+        .set(gfx.display.mode.mode_flags.get() & MODE_BITS_KEPT);
+}
 
 /// The surface block for a picture with these flags, from its third dword on (the corner is not
 /// touched).

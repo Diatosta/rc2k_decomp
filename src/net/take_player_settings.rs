@@ -7,12 +7,12 @@
 use crate::game_data::players_store::PlayerSlots;
 use crate::race::owner::Race;
 use crate::race::state_store::RaceState;
-use rc2k_core::menu::player::{Player, TAKES_PART};
+use rc2k_core::menu::player::{Participation, Player};
 
 /// Player 1's record into the network game's settings, its entry marked as taking part.
 pub fn take_player_settings(race: &Race, slots: &PlayerSlots) {
     let player = &slots.records[0];
-    player.update(|p| p.entry = TAKES_PART);
+    player.update(|p| p.set_participation(Participation::TakesPart));
     copy_player_settings(&player.get(), &race.shared.state);
 }
 

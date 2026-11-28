@@ -17,27 +17,9 @@ use crate::errors::{BadInput, Refused};
 use crate::game_data::drivers_store::IN_EVENT;
 use crate::menu::owner::Menus;
 use crate::menu::standings::*;
+use rc2k_core::menu::player::Participation;
 
 const STATUS_TEXT: &std::ffi::CStr = c"Status of driver";
-/// The driver (computer, by `find_cpu_team`) or player of an entry, and the field its
-/// stage points go to, and whether it keeps them.
-enum Owner<'a> {
-    Driver(usize),
-    Player(PlayerCell<'a>),
-}
-
-fn owner<'a>(
-    e: &rc2k_core::saves::rankings::HistoryEntry,
-    data: &'a crate::game_data::owner::GameData,
-) -> Result<Owner<'a>, Refused> {
-    match e.player {
-        0 => Ok(Owner::Driver(crate::menu::find_cpu_team::find_cpu_team(
-            e.first, data,
-        )?)),
-        n if n <= 4 => Ok(Owner::Player(player(&data.slots, n - 1))),
-        _ => Err(BadInput("a player past 4 or missing").into()),
-    }
-}
 
 pub fn award_stage_points(
     menus: &Menus,
@@ -68,7 +50,7 @@ pub fn award_stage_points(
             let given = points.take();
             let keeps = match *o {
                 Owner::Driver(d) => data.cars.drivers.read().drivers[d].in_event == IN_EVENT,
-                Owner::Player(p) => p.get().entry == 1,
+                Owner::Player(p) => p.get().participation() == Participation::TakesPart,
             };
             e.stage[section as usize] = kept(given, keeps);
             match *o {

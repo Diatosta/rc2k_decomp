@@ -21,7 +21,7 @@ fn class_entry(
         let found = search(
             |n| {
                 last = n;
-                t.first_at(n as usize).unwrap_or(u32::MAX)
+                t.first_or_end(n as usize)
             },
             |n| {
                 t.entries

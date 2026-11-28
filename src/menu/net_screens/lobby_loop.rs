@@ -134,11 +134,15 @@ pub(super) fn lobby_loop(o: Owners<'static>) -> Result<LobbyEnd, Refused> {
             } else if ready && (key == scan_codes::RIGHT || key == scan_codes::LEFT) {
                 // While ready the highlight moves only between the chat and the ready button,
                 // which takes the ready back.
-                list_state.write().choice = Some(if key == scan_codes::RIGHT { 0 } else { 3 });
+                list_state.write().choice = Some(if key == scan_codes::RIGHT {
+                    screens::READY_ITEM
+                } else {
+                    screens::CHAT_ITEM
+                });
                 moved = true;
             } else if key == scan_codes::ENTER {
                 match choice {
-                    0 => {
+                    screens::READY_ITEM => {
                         let state = net.vars.own.state();
                         // Pressed again, "ready" is taken back, and the others hear of it at
                         // once.
@@ -150,11 +154,11 @@ pub(super) fn lobby_loop(o: Owners<'static>) -> Result<LobbyEnd, Refused> {
                         if state.is_ready() {
                             crate::net::list_players::refresh_players(net)?;
                         }
-                        list_state.write().choice = Some(3);
+                        list_state.write().choice = Some(screens::CHAT_ITEM);
                         moved = true;
                     }
-                    1 | 2 => {
-                        if choice == 1 {
+                    screens::CAR_ITEM | screens::STAGE_ITEM => {
+                        if choice == screens::CAR_ITEM {
                             crate::menu::net_screens::choose_car::choose_car(o, &net.vars)?;
                         } else {
                             crate::menu::net_screens::choose_stage::choose_stage(o, &net.vars)?;
@@ -162,7 +166,7 @@ pub(super) fn lobby_loop(o: Owners<'static>) -> Result<LobbyEnd, Refused> {
                         crate::net::list_players::refresh_players(net)?;
                         moved = true;
                     }
-                    3 => {
+                    screens::CHAT_ITEM => {
                         crate::menu::net_screens::begin_chat::begin_chat(net, list_state)?;
                         moved = true;
                     }

@@ -5,9 +5,12 @@
 use crate::errors::Refused;
 use crate::menu::net_screens::screen_calls::{list_key, other_key};
 use crate::net::lobby::run_frame;
+use rc2k_core::input::scan_codes;
 use rc2k_core::net::screens::LinkMode;
 /// The last item, the one that leaves (the password is the item before it).
 const LAST: u32 = 6;
+/// The first item, the one that chooses the connection.
+const CONNECTION_ITEM: u32 = 0;
 
 pub fn settings_loop(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
     let (net, system) = (o.net, o.system);
@@ -22,7 +25,7 @@ pub fn settings_loop(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
     list_state.write().move_clock = now;
     list_state.write().key_clock = now;
     net.settings().edit.vals_mut().edited = None;
-    list_state.write().choice = Some(0);
+    list_state.write().choice = Some(CONNECTION_ITEM);
     loop {
         run_frame(o, || {
             crate::menu::net_screens::settings_frame::settings_frame(o)
@@ -36,27 +39,27 @@ pub fn settings_loop(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
             )?;
         } else {
             match key {
-                0x66 => {
+                scan_codes::UP => {
                     let item = list_state.item()?.saturating_sub(1);
                     list_state.write().choice = Some(item);
                     moved = true;
                 }
-                0x6B => {
+                scan_codes::DOWN => {
                     let item = (list_state.item()? + 1).min(LAST);
                     list_state.write().choice = Some(item);
                     moved = true;
                 }
-                0x1C => {
+                scan_codes::ENTER => {
                     let item = list_state.item()?;
                     if item == LAST {
                         break;
                     }
-                    if item == 0 {
+                    if item == CONNECTION_ITEM {
                         crate::menu::net_screens::settings_link::settings_link(
                             o,
                             &crate::race::viewer_screen_store::NET_TEXTS,
                         )?;
-                        list_state.write().choice = Some(0);
+                        list_state.write().choice = Some(CONNECTION_ITEM);
                     } else {
                         crate::menu::net_screens::begin_setting_edit::begin_setting_edit(
                             net, list_state,
@@ -64,7 +67,7 @@ pub fn settings_loop(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
                     }
                     moved = true;
                 }
-                1 => break,
+                scan_codes::ESCAPE => break,
                 key => other_key(o, key)?,
             }
         }

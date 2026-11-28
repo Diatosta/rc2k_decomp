@@ -825,7 +825,7 @@ const PAGE_PICTURES_A: [u32; 25] = [
     MenuText::hncvc_png.key(), MenuText::nsmvc_png.key(), MenuText::pgtvc_png.key(),
     MenuText::frtvc_png.key(), MenuText::sdovc_png.key(), MenuText::stivc_png.key(),
     MenuText::sdfvc_png.key(), MenuText::ptcvc_png.key(), MenuText::fmxvc_png.key(),
-    MenuText::fpmvc_png.key(), MenuText::oscvc_png.key(), MenuText::rclvc_png.key(), 0xFFFFFFFF,
+    MenuText::fpmvc_png.key(), MenuText::oscvc_png.key(), MenuText::rclvc_png.key(), END,
 ];
 
 /// The starting values of `page_pictures_b`.
@@ -838,7 +838,7 @@ const PAGE_PICTURES_B: [u32; 25] = [
     MenuText::hncdm_png.key(), MenuText::nsmdm_png.key(), MenuText::pgtdm_png.key(),
     MenuText::frtdm_png.key(), MenuText::sdodm_png.key(), MenuText::stidm_png.key(),
     MenuText::sdfdm_png.key(), MenuText::ptcdm_png.key(), MenuText::fmxdm_png.key(),
-    MenuText::fpmdm_png.key(), MenuText::oscdm_png.key(), MenuText::rcldm_png.key(), 0xFFFFFFFF,
+    MenuText::fpmdm_png.key(), MenuText::oscdm_png.key(), MenuText::rcldm_png.key(), END,
 ];
 
 /// The starting values of `page_pictures_c`.
@@ -851,7 +851,7 @@ const PAGE_PICTURES_C: [u32; 25] = [
     MenuText::hncen_png.key(), MenuText::nsmen_png.key(), MenuText::pgten_png.key(),
     MenuText::frten_png.key(), MenuText::sdoen_png.key(), MenuText::stien_png.key(),
     MenuText::sdfen_png.key(), MenuText::ptcen_png.key(), MenuText::fmxen_png.key(),
-    MenuText::fpmen_png.key(), MenuText::oscen_png.key(), MenuText::rclen_png.key(), 0xFFFFFFFF,
+    MenuText::fpmen_png.key(), MenuText::oscen_png.key(), MenuText::rclen_png.key(), END,
 ];
 
 /// The starting values of `page_pictures_d`.
@@ -864,8 +864,11 @@ const PAGE_PICTURES_D: [u32; 25] = [
     MenuText::hnctc_png.key(), MenuText::nsmtc_png.key(), MenuText::pgttc_png.key(),
     MenuText::frttc_png.key(), MenuText::sdotc_png.key(), MenuText::stitc_png.key(),
     MenuText::sdftc_png.key(), MenuText::ptctc_png.key(), MenuText::fmxtc_png.key(),
-    MenuText::fpmtc_png.key(), MenuText::osctc_png.key(), MenuText::rcltc_png.key(), 0xFFFFFFFF,
+    MenuText::fpmtc_png.key(), MenuText::osctc_png.key(), MenuText::rcltc_png.key(), END,
 ];
+
+/// The word that ends a list of words in the tables here.
+const END: u32 = u32::MAX;
 
 /// The key of no text: `menu::texts_store::text_at` refuses it, so a read that runs on into the
 /// words that keep it finds no picture.
@@ -874,7 +877,7 @@ const NO_TEXT: u32 = 0;
 /// The starting values of `car_page_titles`.
 #[rustfmt::skip]
 const CAR_PAGE_TITLES: [u32; 5] = [
-    0x24C, 0x249, 0x24B, 0x24A, 0xFFFFFFFF,
+    0x24C, 0x249, 0x24B, 0x24A, END,
 ];
 
 /// The starting values of `slideshow_templates`.
@@ -893,7 +896,7 @@ const SLIDESHOW_TEMPLATES: [u32; 24] = [
 /// The starting values of `inspection_faults`.
 #[rustfmt::skip]
 const INSPECTION_FAULTS: [u32; 14] = [
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFFFFFFFF,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, END,
 ];
 
 /// The starting values of `car_kinds`.
@@ -901,19 +904,19 @@ const INSPECTION_FAULTS: [u32; 14] = [
 const CAR_KINDS: [u32; 35] = [
     0x191, 0x193, 0x195, 0x197, 0x199, 0x19B, 0x1C3, 0x19F, 0x1A1, 0x1A3, 0x1A5, 0x1A7, 0x1A9,
     0x1AB, 0x1AD, 0x1AF, 0x1B1, 0x1B3, 0x1B5, 0x1B7, 0x1B9, 0x1BB, 0x1BD, 0x1BF, 0x19D, 0x1C1,
-    0x1C5, 0x1C7, 0x1C9, 0x1CB, 0x1CD, 0x1CF, 0x1D1, 0x23A, 0xFFFFFFFF,
+    0x1C5, 0x1C7, 0x1C9, 0x1CB, 0x1CD, 0x1CF, 0x1D1, 0x23A, END,
 ];
 
 /// The starting values of `section_titles`.
 #[rustfmt::skip]
 const SECTION_TITLES: [u32; 7] = [
-    0x3D6, 0x3D7, 0x3D8, 0x3D9, 0x3DA, 0x3DB, 0xFFFFFFFF,
+    0x3D6, 0x3D7, 0x3D8, 0x3D9, 0x3DA, 0x3DB, END,
 ];
 
 /// The starting values of `page_titles_a`.
 #[rustfmt::skip]
 const PAGE_TITLES_A: [u32; 12] = [
-    0x361, 0x360, 0x35F, 0x362, 0x35E, 0x363, 0x364, 0x365, 0x366, 0x367, 0x368, 0xFFFFFFFF,
+    0x361, 0x360, 0x35F, 0x362, 0x35E, 0x363, 0x364, 0x365, 0x366, 0x367, 0x368, END,
 ];
 
 /// The starting values of `page_titles_b`.
@@ -932,7 +935,7 @@ const RALLY_SPEECHES: [u32; 6] = [
 #[rustfmt::skip]
 const DURATIONS: [u32; 37] = [
     17, 14, 20, 21, 23, 20, 31, 27, 23, 30, 13, 25, 13, 8, 8, 10, 26, 29, 5, 9, 8, 9, 3, 9, 14, 17,
-    15, 17, 13, 13, 7, 11, 15, 6, 14, 16, 0xFFFFFFFF,
+    15, 17, 13, 13, 7, 11, 15, 6, 14, 16, END,
 ];
 
 /// The starting values of `service_pictures`.

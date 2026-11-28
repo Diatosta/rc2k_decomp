@@ -1,10 +1,8 @@
 //! The stage screens' choices: the speeches, the welcome picture and the items that pick a page.
 
+use super::event::EventType;
 use super::modes::EventMode;
 use crate::Invalid;
-
-/// The event type of the time trial.
-pub(crate) const TIME_TRIAL: u32 = 3;
 
 /// The stage speeches' table has this many entries.
 pub(crate) const STAGE_SPEECHES: u32 = 0x40;
@@ -71,8 +69,8 @@ pub fn welcome(mode: EventMode) -> Welcome {
 
 /// `menu::view_stage_details`: the time trial's stage details page (true) or the stage view, by
 /// event type.
-pub fn time_trial_details(event_type: u32) -> bool {
-    event_type == TIME_TRIAL
+pub fn time_trial_details(event_type: EventType) -> bool {
+    event_type == EventType::TimeTrial
 }
 
 /// `menu::new_simulation_if_unlocked`: a new simulation starts with `RaceState.settings.a8_game` 1.
@@ -101,7 +99,10 @@ mod tests {
         assert_eq!(rally_speech(EventMode::A8, || unreachable!()), Ok(None));
         assert_eq!(welcome(EventMode::Championship), Welcome::Championship);
         assert_eq!(welcome(EventMode::A8), Welcome::Other);
-        assert!(time_trial_details(3) && !time_trial_details(4));
+        assert!(
+            time_trial_details(EventType::TimeTrial)
+                && !time_trial_details(EventType::Championship)
+        );
         assert!(simulation_unlocked(1) && !simulation_unlocked(2));
     }
 }

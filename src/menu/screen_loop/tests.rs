@@ -6,6 +6,7 @@
 use super::*;
 use crate::menu::screen_items_store::SLOTS;
 use crate::test_support::test_lock;
+use rc2k_core::menu::event::MapStage;
 use rc2k_core::menu::screen_loop::{Place, ScreenHost};
 
 /// A `Menus` that nothing else reaches.
@@ -114,10 +115,9 @@ fn every_name_in_a_description_resolves() {
     }
 }
 
-const VARS: [ScreenVar; 11] = [
+const VARS: [ScreenVar; 10] = [
     ScreenVar::ArcadeLevel,
     ScreenVar::ArcadeStage,
-    ScreenVar::StageMode,
     ScreenVar::NoticeDue,
     ScreenVar::CurrentPlayer,
     ScreenVar::EventIndex,
@@ -168,6 +168,7 @@ struct Snapshot {
     vars: Vec<u32>,
     flags: Vec<bool>,
     slots: Vec<u32>,
+    map_stage: MapStage,
     sound: MenuSound,
     scene: Vec<u32>,
     floats: Vec<u32>,
@@ -180,6 +181,7 @@ fn snapshot(menus: &Menus, data: &crate::game_data::owner::GameData) -> Snapshot
         slots: (0..SLOTS)
             .map(|slot| ScreenVar::SavedItem(slot).get(menus, data))
             .collect(),
+        map_stage: menus.play.champ_view.read().stage_mode,
         sound: menus.screens.entry.sound(),
         scene: SCENE_VARS
             .iter()
@@ -197,6 +199,7 @@ fn fill(menus: &Menus, data: &crate::game_data::owner::GameData) {
     for (at, var) in VARS.iter().enumerate() {
         var.set(menus, 0x5000 + at as u32, data);
     }
+    menus.play.champ_view.write().stage_mode = MapStage::ArcadeLevel;
     for slot in 0..SLOTS {
         ScreenVar::SavedItem(slot).set(menus, 0x6000 + slot as u32, data);
     }
@@ -268,6 +271,10 @@ fn data_steps_write_what_they_name_and_nothing_else() {
                         let at = VARS.iter().position(|&v| v == var).unwrap();
                         assert_eq!(after.vars[at], value);
                         after.vars[at] = before.vars[at];
+                    }
+                    Step::ShowMap(stage) => {
+                        assert_eq!(menus.play.champ_view.read().stage_mode, stage);
+                        after.map_stage = before.map_stage;
                     }
                     Step::WriteFlag(flag, on) => {
                         let at = FLAGS.iter().position(|&f| f == flag).unwrap();

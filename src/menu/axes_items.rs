@@ -15,6 +15,15 @@ use rc2k_core::screens::menus::Behind;
 /// How many rows of controls one page of the buttons page lists.
 pub const ROWS_PER_PAGE: usize = 8;
 
+/// The axis page's item that picks the axis the columns below are for.
+const AXIS_PICKER_ITEM: u32 = 2;
+/// The axis page's first item of the columns (`Column::ALL` in order).
+const FIRST_COLUMN_ITEM: u32 = 3;
+/// The axes list's item that switches the wheel on and off.
+const WHEEL_SWITCH_ITEM: u32 = 8;
+/// The axes list's item that steps the wheel's full rotation.
+const WHEEL_ROTATION_ITEM: u32 = 9;
+
 /// The look of a choosable row with `string`.
 pub fn shown_look(string: u32) -> Look {
     Look {
@@ -36,7 +45,7 @@ pub fn set_look(menus: &Menus, number: u32, look: Look, hidden: bool) -> Result<
     Ok(())
 }
 
-/// The wheel switch (item 8, either way) or the wheel's full rotation (item 9) of the axes list
+/// The wheel switch (either way) or the wheel's full rotation of the axes list
 /// one step.
 pub fn step(o: crate::owners::Owners<'static>, up: bool) -> Result<(), Refused> {
     let data = o.data;
@@ -48,8 +57,8 @@ pub fn step(o: crate::owners::Owners<'static>, up: bool) -> Result<(), Refused> 
         .get()
         .controller;
     crate::input::profiles::with_profile(o.input, current, controller, |profile| match item {
-        8 => profile.wheel = !profile.wheel,
-        9 if profile.wheel => {
+        WHEEL_SWITCH_ITEM => profile.wheel = !profile.wheel,
+        WHEEL_ROTATION_ITEM if profile.wheel => {
             profile.full_rotation_degrees = step_rotation(profile.full_rotation_degrees, up);
         }
         _ => {}
@@ -71,12 +80,12 @@ pub(super) fn page_step(o: crate::owners::Owners<'static>, up: bool) -> Result<(
     let axes = crate::input::profiles::controller_kind(o.input, controller)
         .map_or(1, |(_, axes)| rows(axes).max(1) as u32);
     let axis = u32::from(screens.controls.axis.get()).min(axes - 1);
-    if item == 2 {
+    if item == AXIS_PICKER_ITEM {
         let next = if up { axis + 1 } else { axis + axes - 1 } % axes;
         screens.controls.axis.set(next as u8);
         return Ok(());
     }
-    let Some(&setting) = Column::ALL.get(item as usize - 3) else {
+    let Some(&setting) = Column::ALL.get((item - FIRST_COLUMN_ITEM) as usize) else {
         return Ok(());
     };
     crate::input::profiles::with_profile(o.input, current, controller, |profile| {

@@ -4,7 +4,9 @@
 //! `menu::championship` (the two championships' driver) and `menu::welcome` (their
 //! welcomes); the starters keep their own (`menu::starters`).
 
+use super::event::{EventKind, EventType};
 use super::leaving::Switch;
+use super::player::Participation;
 use super::race_outcome::RaceOutcome;
 use crate::Invalid;
 
@@ -21,10 +23,6 @@ pub enum Var {
     Answer,
     /// The number of players.
     PlayerCount,
-    /// The event mode, 9 .. 0x18 (`menu::run_event_races`).
-    EventMode,
-    /// The kind of event: 3 the time trial, 4 and 5 the championships.
-    EventType,
     /// The championship view's event mode: 2, 3, 0x13.
     Mode,
     /// The current player.
@@ -44,8 +42,6 @@ pub enum Var {
     Cleared(u32),
     /// Player n's time.
     PlayerTime(u32),
-    /// Player n's `entry` field.
-    PlayerEntry(u32),
     /// 1 when a saved game goes on.
     Continuing,
     /// The stages done.
@@ -234,6 +230,12 @@ pub trait Game {
     type Error: From<Invalid>;
     fn get(&mut self, v: Var) -> u32;
     fn set(&mut self, v: Var, value: u32);
+    /// Sets the kind of event.
+    fn set_event_type(&mut self, kind: EventType);
+    /// Sets how the event's players take part (`menu::run_event_races`).
+    fn set_event_kind(&mut self, kind: EventKind);
+    /// Sets how player `player` (0 .. 3) is in the event.
+    fn set_participation(&mut self, player: u32, to: Participation);
     fn flag(&mut self, s: Switch) -> bool;
     fn set_flag(&mut self, s: Switch, on: bool);
     /// A callee whose answer the flows do not read.
@@ -396,6 +398,18 @@ pub(crate) mod log {
         fn set(&mut self, v: Var, value: u32) {
             self.steps.push(format!("{v:?}={value}"));
             self.vars.insert(format!("{v:?}"), value);
+        }
+
+        fn set_event_type(&mut self, kind: EventType) {
+            self.steps.push(format!("EventType={kind:?}"));
+        }
+
+        fn set_event_kind(&mut self, kind: EventKind) {
+            self.steps.push(format!("EventMode={}", kind.word()));
+        }
+
+        fn set_participation(&mut self, player: u32, to: Participation) {
+            self.steps.push(format!("PlayerEntry({player})={to:?}"));
         }
 
         fn flag(&mut self, s: Switch) -> bool {

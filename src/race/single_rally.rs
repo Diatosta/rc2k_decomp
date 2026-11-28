@@ -15,7 +15,8 @@ use crate::menu::owner::Menus;
 use crate::owners::Owners;
 use crate::race::owner::Race;
 use crate::race::state_store::{PlayerControls, RaceCar, RaceData, RaceResult};
-use rc2k_core::menu::player::{Player, TAKES_PART};
+use rc2k_core::menu::event::EventKind;
+use rc2k_core::menu::player::{Participation, Player};
 
 /// A player's record.
 type Record<'a> = crate::game_data::players_store::PlayerCell<'a>;
@@ -54,7 +55,7 @@ fn set_player_count(o: Owners<'static>, value: u32) {
 }
 #[cfg(test)]
 fn set_event_mode(o: Owners<'static>, value: u32) {
-    o.menus.screens.event.write().event_kind = value;
+    o.menus.screens.event.write().event_kind = EventKind::from_word(value);
 }
 #[cfg(test)]
 fn set_current(o: Owners<'static>, value: u32) {
@@ -229,13 +230,13 @@ fn give_side(p: &mut Player, data: &RaceData, side: &Side) {
 }
 
 /// A car's outcome into its record: a result of -1 or -2 sets the time to `event::NO_TIME` and the entry
-/// to 6 (out); any other copies the time, the result word, the seconds rounded times 10
+/// out; any other copies the time, the result word, the seconds rounded times 10
 /// (`figure`) and the 0x40 bytes of data (`best_line`).
 fn give_outcome(p: &mut Player, result: &RaceResult) {
     let r = result.result;
     if r == -2i32 as u32 || r == -1i32 as u32 {
         p.time = rc2k_core::menu::event::NO_TIME;
-        p.entry = 6;
+        p.set_participation(Participation::Out);
     } else {
         p.time = result.time;
         p.result_word = result.word;
@@ -384,10 +385,10 @@ fn single_rally(
     take_controls(&first, first_side.controls);
     take_keys(&first, &first_side.controls.keys);
 
-    let one_car = matches!(event.read().event_kind, 5 | 4 | 0xF | 0xA);
+    let one_car = event.read().event_kind.splits_screen();
     // The players of the one-car events' split screen: two, or three or four in the single
     // rally's larger one (mode 5 with that many players).
-    let split_players = if event.read().event_kind == 5 {
+    let split_players = if event.read().event_kind == EventKind::SingleRallySplit {
         event.read().player_count.clamp(2, 4)
     } else {
         2
@@ -397,7 +398,7 @@ fn single_rally(
             let mut data = state.data_mut();
             data.settings.kept = menus.screens.flow.read().kept;
             data.settings.race_mode = split_players;
-            if first.entry != TAKES_PART {
+            if first.participation() != Participation::TakesPart {
                 data.results.results[1].result = u32::MAX;
             }
             take_player(&first, &mut data, &first_side, true);
@@ -411,7 +412,7 @@ fn single_rally(
             let extra = side(race, k);
             {
                 let mut data = state.data_mut();
-                if p.entry != TAKES_PART {
+                if p.participation() != Participation::TakesPart {
                     data.result_mut(k).result = u32::MAX;
                 }
                 take_player(&p, &mut data, &extra, true);
@@ -422,8 +423,8 @@ fn single_rally(
         }
     } else if player(&data.slots, event.read().current_player)?
         .get()
-        .entry
-        != TAKES_PART
+        .participation()
+        != Participation::TakesPart
     {
         // The current player's record is not in use: no race.
         state.data_mut().results.results[0].result = u32::MAX;
@@ -434,7 +435,7 @@ fn single_rally(
     let rec = player(&data.slots, event.read().current_player)?.get();
     {
         let mut data = state.data_mut();
-        if rec.entry != TAKES_PART {
+        if rec.participation() != Participation::TakesPart {
             data.results.results[0].result = u32::MAX;
         }
         take_player(&rec, &mut data, &current_side, true);
@@ -614,7 +615,7 @@ mod vector_tests {
             (OPTIONS, ".headlights") => Some(menus.options.read().headlights),
             (EVENT, ".sparks_mode") => Some(menus.screens.event.read().sparks_mode),
             (EVENT, ".player_count") => Some(menus.screens.event.read().player_count),
-            (EVENT, ".event_kind") => Some(menus.screens.event.read().event_kind),
+            (EVENT, ".event_kind") => Some(menus.screens.event.read().event_kind.word()),
             (EVENT, ".current_player") => Some(menus.screens.event.read().current_player),
             _ => None,
         }
@@ -636,7 +637,9 @@ mod vector_tests {
             (OPTIONS, ".headlights") => menus.options.write().headlights = word,
             (EVENT, ".sparks_mode") => menus.screens.event.write().sparks_mode = word,
             (EVENT, ".player_count") => menus.screens.event.write().player_count = word,
-            (EVENT, ".event_kind") => menus.screens.event.write().event_kind = word,
+            (EVENT, ".event_kind") => {
+                menus.screens.event.write().event_kind = EventKind::from_word(word);
+            }
             (EVENT, ".current_player") => menus.screens.event.write().current_player = word,
             _ => unreachable!("{name}{path} is not a plain store"),
         }

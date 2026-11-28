@@ -46,8 +46,10 @@
 //!
 //! Switches of other parts (`--load-old-options`, `-a`, `-c`, ..) are left alone.
 
+use super::event::{EventKind, EventType};
 use super::flow::{Call, CarList, Game, Picture, PictureRead, Var};
 use super::leaving::Switch;
+use super::player::Participation;
 use super::race_outcome::RaceOutcome;
 
 /// A choice given by name (as the game shows it, in its language) or by number (1-based).
@@ -975,6 +977,15 @@ impl<G: Game, A: Answers<G>> Game for Launched<'_, G, A> {
     }
     fn set(&mut self, v: Var, value: u32) {
         self.game.set(v, value);
+    }
+    fn set_event_type(&mut self, kind: EventType) {
+        self.game.set_event_type(kind);
+    }
+    fn set_event_kind(&mut self, kind: EventKind) {
+        self.game.set_event_kind(kind);
+    }
+    fn set_participation(&mut self, player: u32, to: Participation) {
+        self.game.set_participation(player, to);
     }
     fn flag(&mut self, s: Switch) -> bool {
         self.game.flag(s)

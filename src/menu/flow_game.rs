@@ -11,9 +11,11 @@ use crate::menu::screen_id::ScreenId;
 use crate::menu::screen_loop::{Entry, run_screen};
 use crate::menu::standings::Which;
 use crate::records::stages_store::RecordRef;
+use rc2k_core::menu::event::{EventKind, EventType};
 use rc2k_core::menu::flow::{self, Picture, PictureRead, Var};
 use rc2k_core::menu::leaving::Switch;
 use rc2k_core::menu::modes::{ClassMode, EventMode};
+use rc2k_core::menu::player::Participation;
 use rc2k_core::menu::race_outcome::RaceOutcome;
 
 pub struct Game<'a> {
@@ -60,14 +62,12 @@ impl<'a> Game<'a> {
 #[derive(Clone, Copy)]
 enum PlayerField {
     Time,
-    Entry,
 }
 
 impl PlayerField {
     fn of(self, p: &mut rc2k_core::menu::player::Player) -> &mut u32 {
         match self {
             PlayerField::Time => &mut p.time,
-            PlayerField::Entry => &mut p.entry,
         }
     }
 }
@@ -169,8 +169,6 @@ fn place(v: Var) -> Place {
     match v {
         Var::Answer => Place::Plain(PlainField::Answer),
         Var::PlayerCount => Place::Plain(PlainField::Event(EventWord::PlayerCount)),
-        Var::EventMode => Place::Plain(PlainField::Event(EventWord::EventKind)),
-        Var::EventType => Place::Plain(PlainField::Event(EventWord::EventType)),
         Var::Mode => Place::Plain(PlainField::ChampMode),
         Var::Current => Place::Plain(PlainField::Event(EventWord::CurrentPlayer)),
         Var::Round => Place::Plain(PlainField::Round),
@@ -183,7 +181,6 @@ fn place(v: Var) -> Place {
         Var::Cleared(k @ 4..8) => Place::Plain(PlainField::ClearedTotal(k as usize - 4)),
         Var::Cleared(_) => Place::Refused("a cleared figure past the eight"),
         Var::PlayerTime(n) => Place::Player(n, PlayerField::Time),
-        Var::PlayerEntry(n) => Place::Player(n, PlayerField::Entry),
         Var::Continuing => Place::Plain(PlainField::Event(EventWord::ContinuingSave)),
         Var::StagesDone => Place::Plain(PlainField::Event(EventWord::StagesDone)),
         Var::ResetTimes => Place::Plain(PlainField::ChampResetTimes),
@@ -255,6 +252,19 @@ impl flow::Game for Game<'_> {
                     .ok::<()>(Err(BadInput("a write to a stage record")));
             }
         }
+    }
+
+    fn set_event_type(&mut self, kind: EventType) {
+        self.menus.screens.event.write().event_type = kind;
+    }
+
+    fn set_event_kind(&mut self, kind: EventKind) {
+        self.menus.screens.event.write().event_kind = kind;
+    }
+
+    fn set_participation(&mut self, player: u32, to: Participation) {
+        crate::menu::standings::player(&self.owners.data.slots, player)
+            .update(|q| q.set_participation(to));
     }
 
     fn flag(&mut self, s: Switch) -> bool {

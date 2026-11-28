@@ -14,9 +14,9 @@ pub(crate) const SECTION: u32 = 4;
 pub const END: u32 = u32::MAX;
 
 /// The tag of a service area's record.
-const SERVICE_AREA: u32 = 1;
+pub(crate) const SERVICE_AREA: u32 = 1;
 /// The tag of a rally's end that is not a section's first record.
-const RALLY_END: u32 = 3;
+pub(crate) const RALLY_END: u32 = 3;
 /// The tag of a welcome's record.
 const WELCOME: u32 = 5;
 

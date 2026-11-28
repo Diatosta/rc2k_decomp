@@ -76,7 +76,7 @@ pub fn shown_in_game_option(n: u32) -> Look {
 }
 
 /// A menu's items end with this dword.
-pub(crate) const ITEMS_END: u32 = u32::MAX;
+pub const ITEMS_END: u32 = u32::MAX;
 /// The most items `run_item_action` looks through.
 pub(crate) const MOST_ITEMS: u32 = 256;
 

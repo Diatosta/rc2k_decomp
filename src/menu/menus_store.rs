@@ -41,7 +41,7 @@ impl LabelList {
             y,
             font,
             string,
-            end: 0xFFFF_FFFF,
+            end: rc2k_core::menu::items::ITEMS_END,
         })))
     }
 
@@ -570,7 +570,7 @@ impl MenuItem {
     }
 
     /// The dword after a menu's last item, and an item's `x` that ends the walk.
-    pub const END: u32 = 0xFFFF_FFFF;
+    pub const END: u32 = rc2k_core::menu::items::ITEMS_END;
 
     /// The item as core's table has it.
     pub fn fixed(&self) -> &'static Fixed {

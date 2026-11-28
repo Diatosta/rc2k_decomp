@@ -38,7 +38,7 @@ fn set_up_first(set_up: &SetUp) -> Result<(), Refused> {
 }
 
 fn after_first_frame(system: &System) -> Result<Flow, Refused> {
-    if quitting(system) as u32 == 0x1 {
+    if quitting(system) {
         return Ok(Flow::Leave);
     }
     Ok(Flow::On)

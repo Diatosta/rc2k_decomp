@@ -27,7 +27,7 @@ pub fn inspection_verdict(
     );
     fault.check()?;
     menus.screens.state.write().driver_stats.score = v.score;
-    p.update(|q| q.entry = v.kind);
+    p.update(|q| q.set_participation(v.kind));
 
     Ok(())
 }

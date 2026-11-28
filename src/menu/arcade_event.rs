@@ -8,7 +8,9 @@ use crate::menu::screen_id::ScreenId;
 use crate::menu::screen_loop::{Entry, run_screen};
 use crate::race::state_store::{Word, state_word};
 use rc2k_core::menu::arcade_event::{self as arcade, Step, Var};
+use rc2k_core::menu::event::EventKind;
 use rc2k_core::menu::leaving::Switch;
+use rc2k_core::menu::player::Participation;
 use rc2k_core::menu::race_outcome::RaceOutcome;
 
 /// The game for `rc2k_core::menu::arcade_event`: the variables at their addresses, the
@@ -43,9 +45,7 @@ fn figure(results: &mut ResultsData, v: Var) -> &mut u32 {
         Var::TotalB8 => &mut player.total,
         Var::Figure768 => &mut player.position,
         Var::Figure758 => &mut player.time_bonus,
-        Var::Player0Entry => unreachable!("player 0's field is not at an address"),
         Var::PlayerCount
-        | Var::EventMode
         | Var::Current
         | Var::Qualifies
         | Var::Failed
@@ -75,7 +75,6 @@ impl arcade::Arcade for Game<'_> {
             Var::Answer => return u32::from(menus.tables.pages.read().said_yes),
             Var::Qualifies => return EventWord::TrialQualifies.get(&menus.screens.event),
             Var::Current => return EventWord::CurrentPlayer.get(&menus.screens.event),
-            Var::EventMode => return EventWord::EventKind.get(&menus.screens.event),
             Var::PlayerCount => return EventWord::PlayerCount.get(&menus.screens.event),
             _ => {}
         }
@@ -85,10 +84,17 @@ impl arcade::Arcade for Game<'_> {
         }
     }
 
+    fn set_event_kind(&mut self, kind: EventKind) {
+        self.menus.screens.event.write().event_kind = kind;
+    }
+
+    fn set_player0_participation(&mut self, to: Participation) {
+        self.player0.update(|p| p.set_participation(to));
+    }
+
     fn set(&mut self, v: Var, value: u32) {
         let menus = self.menus;
         match v {
-            Var::Player0Entry => self.player0.update(|p| p.entry = value),
             Var::Failed => menus.play.arcade.write().retry = rc2k_core::menu::flow::flag_of(value),
             Var::Stage => menus.play.arcade.write().stage = value,
             Var::Level => menus.play.arcade.write().level = value,
@@ -98,7 +104,6 @@ impl arcade::Arcade for Game<'_> {
             }
             Var::Qualifies => EventWord::TrialQualifies.set(&menus.screens.event, value),
             Var::Current => EventWord::CurrentPlayer.set(&menus.screens.event, value),
-            Var::EventMode => EventWord::EventKind.set(&menus.screens.event, value),
             Var::PlayerCount => EventWord::PlayerCount.set(&menus.screens.event, value),
             _ => match word(v) {
                 Some(word) => self.owners.race.shared.state.set_word(word, value),

@@ -1,7 +1,7 @@
 //! The passes over the players after a stage (the inspection and the service area): who is looked
 //! at, when the event is over, the service's minutes and money, and the pauses between the screens.
 
-use super::player::{FAILED_INSPECTION, TAKES_PART};
+use super::player::Participation;
 
 /// The pauses (ms): after the inspection's screen, after the fade in (service), after
 /// an inspection page.
@@ -18,18 +18,18 @@ pub(crate) const SERVICE_MINUTES: u32 = 900;
 pub const TIME_TRIAL_MINUTES: u32 = 0xA8C;
 
 /// Whether a player's `entry` is taking part.
-pub fn takes_part(entry: u32) -> bool {
-    entry == TAKES_PART
+pub fn takes_part(entry: Participation) -> bool {
+    entry == Participation::TakesPart
 }
 
 /// Whether a player's `entry` is that of one that failed the inspection.
-pub fn failed_inspection(entry: u32) -> bool {
-    entry == FAILED_INSPECTION
+pub fn failed_inspection(entry: Participation) -> bool {
+    entry == Participation::FailedInspection
 }
 
 /// `service_pass`: a player is serviced when taking part and the service is due
 /// (`EventState.service.due`; `due` asked only for a player taking part).
-pub fn serviced(entry: u32, due: impl FnOnce() -> bool) -> bool {
+pub fn serviced(entry: Participation, due: impl FnOnce() -> bool) -> bool {
     takes_part(entry) && due()
 }
 
@@ -54,10 +54,12 @@ mod tests {
 
     #[test]
     fn rules() {
-        assert!(takes_part(1) && !takes_part(2) && failed_inspection(2) && !failed_inspection(1));
-        assert!(serviced(1, || true));
-        assert!(!serviced(1, || false));
-        assert!(!serviced(2, || unreachable!()));
+        let (part, failed) = (Participation::TakesPart, Participation::FailedInspection);
+        assert!(takes_part(part) && !takes_part(failed));
+        assert!(failed_inspection(failed) && !failed_inspection(part));
+        assert!(serviced(part, || true));
+        assert!(!serviced(part, || false));
+        assert!(!serviced(failed, || unreachable!()));
         assert_eq!(more_minutes(100), 1000);
         assert_eq!(more_minutes(u32::MAX), 899);
         assert_eq!(spent(0x0200_0000), 0x0800_0000u32.wrapping_mul(25));

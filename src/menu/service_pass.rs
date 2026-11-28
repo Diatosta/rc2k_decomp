@@ -25,7 +25,7 @@ pub fn service_pass(menus: &Menus, entry: &Entry) -> Result<(), Refused> {
     let players = counted_players(&menus.screens, &data.slots)?;
     let due = menus.screens.event.read().service.due;
     for &p in &players {
-        if due && passes::takes_part(p.get().entry) {
+        if due && passes::takes_part(p.get().participation()) {
             crate::menu::driver_stats::car_table(p, data)?;
         }
     }
@@ -36,7 +36,7 @@ pub fn service_pass(menus: &Menus, entry: &Entry) -> Result<(), Refused> {
     'all: {
         for (n, &p) in players.iter().enumerate() {
             menus.screens.event.write().current_player = n as u32;
-            let taking = p.get().entry;
+            let taking = p.get().participation();
             if !passes::serviced(taking, || menus.screens.event.read().service.due) {
                 continue;
             }
@@ -58,7 +58,7 @@ pub fn service_pass(menus: &Menus, entry: &Entry) -> Result<(), Refused> {
             }
             crate::service::apply_repairs::apply_workshop_repairs(entry.owners)?;
             crate::menu::set_player_entry_kind::set_player_entry_kind(menus, data)?;
-            if passes::failed_inspection(p.get().entry) {
+            if passes::failed_inspection(p.get().participation()) {
                 crate::menu::inspection_faults::inspection_faults(menus, data)?;
                 run_screen(ScreenId::InspectionArea, entry)?;
                 if menus.tables.pages.read().said_yes {

@@ -23,6 +23,8 @@ const RED: u32 = 0x7F0000;
 
 /// The item number of the headers and the bottom panel.
 const HEADER_ITEM: u32 = 0x63;
+/// The item number of the setup row of five cells (the next item's has six).
+const FIVE_CELLS_ITEM: u32 = 0xE;
 /// The item number of the bar below the last one numbered 0x16.
 const LAST_BAR_ITEM: u32 = 1;
 
@@ -154,7 +156,7 @@ fn small_item(o: Owners<'static>, item: u32) -> Result<(), Refused> {
 fn setup_row(o: Owners<'static>, item: u32) -> Result<(), Refused> {
     let data = o.data;
     let menus = o.menus;
-    let (cells, step, cell_w, label_h) = if item == 0xE {
+    let (cells, step, cell_w, label_h) = if item == FIVE_CELLS_ITEM {
         (5, 0x42, 0x40, 0x16)
     } else {
         (6, 0x37, 0x35, 0x1C)
@@ -173,13 +175,13 @@ fn setup_row(o: Owners<'static>, item: u32) -> Result<(), Refused> {
     }
     // The label's inside is drawn after the cells' on the right, before them on the left.
     let label = |x: u32| dark(o, x + 0xA9, 0x111, 0xA2, label_h);
-    if item == 0xE {
+    if item == FIVE_CELLS_ITEM {
         label(x)?;
     }
     for n in 0..cells {
         dark(o, x + 3 + step * n, 0x12C, cell_w, 0x26)?;
     }
-    if item != 0xE {
+    if item != FIVE_CELLS_ITEM {
         label(x)?;
     }
     Outline::around(x, y, 0x24, 0x1C).draw(o, BLACK)?;

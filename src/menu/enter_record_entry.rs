@@ -40,7 +40,7 @@ pub fn enter_record_entry(
         car: p.get().car_number,
         group: p.get().class,
         name: name_of(&data.slots, &p.get())?,
-        entered: Some(p.get().entry),
+        entered: Some(p.get().entry_word),
         seal: Some(bests::Seal { cheats, sealed }),
         line: None,
     };

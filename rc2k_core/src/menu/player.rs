@@ -85,9 +85,8 @@ pub struct Player {
     pub stage_points: [u32; 7],
     /// Six sections' overall points and their total (`menu::award_overall_points`).
     pub overall_points: [u32; 7],
-    /// How the player is in the event: 1 taking part (`TAKES_PART`), 2 an entry below
-    /// the score (`entry_kind`), 6 out (`menu::reset_player_times`).
-    pub entry: u32,
+    /// How the player is in the event, as the record keeps it (`participation`).
+    pub entry_word: u32,
     /// The car's fourteen parts' damage (the service and inspection pages' figures).
     pub damage: [u32; 14],
     pub tyre: u32,
@@ -352,7 +351,7 @@ layout! {
     0x094 word figure,
     0x098 words stage_points,
     0x0B4 words overall_points,
-    0x0D0 word entry,
+    0x0D0 word entry_word,
     0x0D4 words damage,
     0x10C word tyre,
     0x110 word brake_balance,
@@ -514,25 +513,67 @@ impl SetupField {
     }
 }
 
-/// A player's `entry` while taking part.
-pub const TAKES_PART: u32 = 1;
-/// A player's `entry` once out of the event (`menu::reset_player_times`).
-pub const OUT: u32 = 6;
-/// A player's `entry` after the inspection failed it (an entry below the score).
-pub const FAILED_INSPECTION: u32 = 2;
+/// How a player is in the event, as the record keeps it: a word, of which three are the game's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Participation {
+    /// Taking part.
+    TakesPart,
+    /// Failed the inspection (an entry below the score, `entry_kind`).
+    FailedInspection,
+    /// Out of the event (`menu::reset_player_times`).
+    Out,
+    /// Any other word a file holds.
+    Other(u32),
+}
+
+impl Participation {
+    const TAKES_PART_WORD: u32 = 1;
+    const FAILED_INSPECTION_WORD: u32 = 2;
+    const OUT_WORD: u32 = 6;
+
+    /// The state a record's word holds.
+    pub const fn from_word(word: u32) -> Self {
+        match word {
+            Self::TAKES_PART_WORD => Participation::TakesPart,
+            Self::FAILED_INSPECTION_WORD => Participation::FailedInspection,
+            Self::OUT_WORD => Participation::Out,
+            other => Participation::Other(other),
+        }
+    }
+
+    /// The word the record holds for the state.
+    pub const fn word(self) -> u32 {
+        match self {
+            Participation::TakesPart => Self::TAKES_PART_WORD,
+            Participation::FailedInspection => Self::FAILED_INSPECTION_WORD,
+            Participation::Out => Self::OUT_WORD,
+            Participation::Other(word) => word,
+        }
+    }
+}
 
 impl Player {
+    /// How the player is in the event.
+    pub const fn participation(&self) -> Participation {
+        Participation::from_word(self.entry_word)
+    }
+
+    /// Sets how the player is in the event.
+    pub const fn set_participation(&mut self, to: Participation) {
+        self.entry_word = to.word();
+    }
+
     /// `menu::begin_event` and `reset_single_event`: no total, `unread_84` 0, taking part.
     pub fn begin(&mut self) {
         self.total = 0;
         self.unread_84 = 0;
-        self.entry = TAKES_PART;
+        self.set_participation(Participation::TakesPart);
     }
 
     /// `menu::reset_player_times`: no stage time yet, out.
     pub fn reset_times(&mut self) {
         self.time = NO_TIME;
-        self.entry = OUT;
+        self.set_participation(Participation::Out);
     }
 
     /// `menu::reset_player_totals`: no total or stage time yet.
@@ -543,7 +584,7 @@ impl Player {
 
     /// `menu::ready_players`: taking part again, time and figure 0.
     pub fn ready(&mut self) {
-        self.entry = TAKES_PART;
+        self.set_participation(Participation::TakesPart);
         self.time = 0;
         self.figure = 0;
     }
@@ -551,7 +592,7 @@ impl Player {
     /// `menu::add_player_times`: one that took part has its stage time added to its
     /// total, another both none yet.
     pub fn add_time(&mut self) {
-        if self.entry == TAKES_PART {
+        if self.participation() == Participation::TakesPart {
             self.total = self.total.wrapping_add(self.time);
         } else {
             self.time = NO_TIME;
@@ -584,10 +625,14 @@ impl Player {
     }
 }
 
-/// `menu::set_player_entry_kind`: the current player's `entry` for a score: 1 at 100 or more
-/// (signed), else 2.
-pub fn entry_kind(score: i32) -> u32 {
-    if score >= 100 { 1 } else { 2 }
+/// `menu::set_player_entry_kind`: the current player's `entry` for a score: taking part at 100
+/// or more (signed), else failed.
+pub fn entry_kind(score: i32) -> Participation {
+    if score >= 100 {
+        Participation::TakesPart
+    } else {
+        Participation::FailedInspection
+    }
 }
 
 /// Up by one, back to 0 after `last`.
@@ -809,7 +854,11 @@ mod tests {
     fn small() {
         assert_eq!(
             (entry_kind(100), entry_kind(99), entry_kind(-200)),
-            (1, 2, 2)
+            (
+                Participation::TakesPart,
+                Participation::FailedInspection,
+                Participation::FailedInspection
+            )
         );
     }
 
@@ -862,10 +911,10 @@ mod tests {
         let mut p = Player::from_le_bytes([0; 0x28c]);
         p.time = 5;
         p.total = u32::MAX;
-        p.entry = TAKES_PART;
+        p.set_participation(Participation::TakesPart);
         p.add_time();
         assert_eq!((p.time, p.total), (5, 4));
-        p.entry = 2;
+        p.set_participation(Participation::FailedInspection);
         p.add_time();
         assert_eq!((p.time, p.total), (NO_TIME, NO_TIME));
         p.clear_results();
@@ -891,7 +940,10 @@ mod tests {
         assert_eq!(p.to_le_bytes(), bytes);
         let mut q = p;
         q.store(&[(0x8C, 5), (0xD0, 1), (0x98, 7), (0xCC, 8), (0xD4, 9)]);
-        assert_eq!((q.total, q.entry, q.stage_points[0]), (5, 1, 7));
+        assert_eq!(
+            (q.total, q.participation(), q.stage_points[0]),
+            (5, Participation::TakesPart, 7)
+        );
         assert_eq!((q.overall_points[6], q.damage[0]), (8, 9));
         assert_eq!(q.word(0xD0), 1);
         assert_eq!(q.word(4), p.nationality);

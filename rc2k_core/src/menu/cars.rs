@@ -3,6 +3,7 @@
 //! and the car specifications' list by the kind of event (`menu::show_car_specs`).
 
 use super::car_lists::CarList;
+use super::event::EventType;
 
 /// What the screens show: the car (an entry up to `last_car`), the slideshow's picture
 /// (0 .. 99), the specification's page (0 .. 3), the screen loop's leaving switch.
@@ -111,17 +112,15 @@ pub struct Specs {
     pub choosing: bool,
 }
 
-/// `menu::show_car_specs`: the screen for the kind of event (kinds 1 .. 3 the second list, 4 the
-/// championship's, 5 the A8's, shown alone). None: another kind, a fatal error, "No GameMode
-/// Defined".
-pub fn specs_list(kind: u32) -> Option<Specs> {
+/// `menu::show_car_specs`: the screen for the kind of event (the single rally and the time trial
+/// the second list, the championship the championship's, the A8's shown alone).
+pub fn specs_list(kind: EventType) -> Specs {
     let (list, choosing) = match kind {
-        1..=3 => (CarList::Second, true),
-        4 => (CarList::Championship, true),
-        5 => (CarList::A8, false),
-        _ => return None,
+        EventType::SingleRally | EventType::TimeTrial => (CarList::Second, true),
+        EventType::Championship => (CarList::Championship, true),
+        EventType::A8Championship => (CarList::A8, false),
     };
-    Some(Specs { list, choosing })
+    Specs { list, choosing }
 }
 
 /// The car choice's carousel: its turn (the front, the direction and the angle turn as
@@ -195,11 +194,19 @@ mod tests {
 
     #[test]
     fn specs() {
-        let specs = |list, choosing| Some(Specs { list, choosing });
-        assert_eq!(specs_list(2), specs(CarList::Second, true));
-        assert_eq!(specs_list(4), specs(CarList::Championship, true));
-        assert_eq!(specs_list(5), specs(CarList::A8, false));
-        assert_eq!((specs_list(0), specs_list(6)), (None, None));
+        let specs = |list, choosing| Specs { list, choosing };
+        assert_eq!(
+            specs_list(EventType::TimeTrial),
+            specs(CarList::Second, true)
+        );
+        assert_eq!(
+            specs_list(EventType::Championship),
+            specs(CarList::Championship, true)
+        );
+        assert_eq!(
+            specs_list(EventType::A8Championship),
+            specs(CarList::A8, false)
+        );
     }
 
     #[test]

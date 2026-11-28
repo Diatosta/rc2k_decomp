@@ -13,6 +13,7 @@ use crate::menu::event_store::EventState;
 use crate::menu::find_class_time::find_class_time;
 use crate::text::draw_text::Canvas;
 use rc2k_core::saves::entries::BestTime;
+use rc2k_core::saves::rankings::END;
 
 /// Each row's entry and place.
 type Rows = Vec<(BestTime, u32)>;
@@ -27,7 +28,7 @@ fn rows(
     crate::menu::standings::with_a(tables, |t| {
         let found = rc2k_core::screens::results_pages::class_rows(
             |n| t.entries.get(n as usize).map_or(0, |e| e.head.group),
-            |n| t.first_at(n as usize).is_none_or(|v| v == u32::MAX),
+            |n| t.first_or_end(n as usize) == END,
             event.read().shown.class,
             champ.read().rows.count,
         );

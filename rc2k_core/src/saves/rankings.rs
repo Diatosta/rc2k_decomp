@@ -5,6 +5,7 @@
 //! Tables A and B have room for `ROOM` entries and a last dword of -1; walks stop at an entry
 //! whose first dword is -1, which `init_standings_*` make of every entry before filling.
 
+use crate::menu::player::PLAYERS;
 use crate::saves::entries::{BestTime, Field, NAME_MOVED, TIME_LEN};
 use crate::saves::name_id::NameId;
 
@@ -40,11 +41,14 @@ pub struct Table<T> {
     pub end: u32,
 }
 
+/// The first dword that ends a table's entries.
+pub const END: u32 = u32::MAX;
+
 impl<T: Walked + Default + Clone> Table<T> {
     fn new() -> Self {
         Self {
             entries: vec![T::default(); ROOM],
-            end: u32::MAX,
+            end: END,
         }
     }
 
@@ -56,10 +60,15 @@ impl<T: Walked + Default + Clone> Table<T> {
         }
     }
 
+    /// Entry `n`'s first dword, the end mark for any place past the table.
+    pub fn first_or_end(&self, n: usize) -> u32 {
+        self.first_at(n).unwrap_or(END)
+    }
+
     /// How many entries a walk covers: the first always, then each while its first dword is
     /// not -1. None: no end within `MOST_WALKED` (refused).
     pub fn walked(&self) -> Option<usize> {
-        (1..=MOST_WALKED).find(|&n| self.first_at(n) == Some(u32::MAX))
+        (1..=MOST_WALKED).find(|&n| self.first_at(n) == Some(END))
     }
 }
 
@@ -96,7 +105,25 @@ pub struct HistoryEntry {
 
 pub const HISTORY_LEN: usize = 0x78;
 
+/// Whose a championship history entry is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Racer {
+    /// A computer driver.
+    Computer,
+    /// A player, by index (0 .. 3).
+    Player(u32),
+}
+
 impl HistoryEntry {
+    /// Whose the entry is; none when it names a player past the fourth.
+    pub fn racer(&self) -> Option<Racer> {
+        match self.player {
+            0 => Some(Racer::Computer),
+            n if n <= PLAYERS => Some(Racer::Player(n - 1)),
+            _ => None,
+        }
+    }
+
     pub fn read(b: &[u8]) -> Self {
         let b = &b[..HISTORY_LEN];
         Self {
@@ -433,7 +460,7 @@ pub fn first_player<T>(
 /// Table A's emptied entry (`menu::init_standings_a`): its first eight dwords.
 pub fn empty_a(e: &mut BestTime) {
     let h = &mut e.head;
-    h.first = u32::MAX;
+    h.first = END;
     h.player = u32::MAX;
     h.nation = 0;
     h.name_id = NameId::String(0);
@@ -445,7 +472,7 @@ pub fn empty_a(e: &mut BestTime) {
 
 /// Table B's emptied entry: its first five dwords -1.
 pub fn empty_b(e: &mut HistoryEntry) {
-    e.first = u32::MAX;
+    e.first = END;
     e.player = u32::MAX;
     e.nation = u32::MAX;
     e.car = u32::MAX;
@@ -544,6 +571,19 @@ pub fn summary_rows(walked: &[BestTime], grouped: bool) -> Option<Vec<(NameId, u
 mod tests {
     use super::*;
     use crate::saves::tables::FileTable;
+
+    #[test]
+    fn an_entry_names_a_computer_or_one_of_four_players() {
+        let entry = |player| HistoryEntry {
+            player,
+            ..HistoryEntry::default()
+        };
+        assert_eq!(entry(0).racer(), Some(Racer::Computer));
+        assert_eq!(entry(1).racer(), Some(Racer::Player(0)));
+        assert_eq!(entry(4).racer(), Some(Racer::Player(3)));
+        assert_eq!(entry(5).racer(), None);
+        assert_eq!(entry(u32::MAX).racer(), None);
+    }
 
     #[test]
     fn tables_round_trip_and_end_with_their_mark() {

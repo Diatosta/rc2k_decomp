@@ -6,6 +6,7 @@ use crate::errors::{FatalError, Refused};
 use crate::screens::best_scores::{record_at, section_there};
 use crate::screens::game_screen::GameScreen;
 use crate::text::draw_text::Canvas;
+use rc2k_core::files::records::RecordKind;
 use rc2k_core::menu::modes::EventMode;
 
 const INVALID_STAGE: FatalError = FatalError {
@@ -45,12 +46,12 @@ pub fn draw_itinerary(
         let record = move |n: u32| base.offset(stages, n.wrapping_sub(1));
         let row = |n: u32| -> Result<Row, Refused> {
             let r = record(n)?;
-            match r.tag(stages) {
-                1 => Ok(Row::Service {
+            match r.kind(stages) {
+                RecordKind::ServiceArea => Ok(Row::Service {
                     hhmm: r.record(stages)?.hhmm(),
                 }),
-                3 | 4 => Ok(Row::End),
-                0 => {
+                RecordKind::RallyEnd => Ok(Row::End),
+                RecordKind::Stage => {
                     let entry = crate::records::trakpak_entry::track_of(stages, r)?;
                     Ok(Row::Stage {
                         name: entry.name(stages)?,
@@ -58,11 +59,13 @@ pub fn draw_itinerary(
                         hhmm: r.record(stages)?.hhmm(),
                     })
                 }
-                _ => Err(INVALID_STAGE.into()),
+                RecordKind::Welcome | RecordKind::End | RecordKind::Other(_) => {
+                    Err(INVALID_STAGE.into())
+                }
             }
         };
         let fault = crate::errors::Fault::default();
-        let ends_at = |n: u32| fault.ok(record(n).map(|r| r.tag(stages))) == u32::MAX;
+        let ends_at = |n: u32| fault.ok(record(n).map(|r| r.kind(stages))) == RecordKind::End;
         let drawn = rc2k_core::screens::itinerary::itinerary(
             &mut GameScreen::<
                 rc2k_core::screens::itinerary::Font,

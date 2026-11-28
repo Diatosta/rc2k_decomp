@@ -3,7 +3,7 @@
 //! record
 //! of the record table (`records::find_record`, 0xA4 a record); event mode 2 is the
 //! championship.
-//! - `count_stage_pages`: how many records after the stage's have a first dword 0, into
+//! - `count_stage_pages`: how many records after the stage's are stages too, into
 //!   `event.stage.pages`.
 //! - `previous_stage_page` / `next_stage_page`: `event.stage.page` one less or more, wrapping
 //!   over 0 .. `event.stage.pages`; `index` = `event.stage.first_on_page` + the page, then the map
@@ -62,7 +62,7 @@ pub fn count_stage_pages(screens: &Screens, system: &System) -> Result<(), Refus
     let record = stage_record(screens, system)?;
     let fault = Fault::default();
     let n = rc2k_core::menu::event::stage_pages(|k| {
-        fault.ok(record.offset(stages, k).map(|r| r.tag(stages)))
+        fault.ok(record.offset(stages, k).map(|r| r.kind(stages)))
     });
     fault.check()?;
     let n = n.ok_or(BadInput("more than 256 stage pages"))?;

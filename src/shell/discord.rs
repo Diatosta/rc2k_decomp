@@ -3,9 +3,9 @@
 //!
 //! - Racing: `Course::in_race`. The event: a network race (`race_slot`), a replay being played
 //!   (`replay_mode` 2), the arcade (race kind 2, its level from `Arcade`), else by the event's
-//!   kind (`event_kind`: 0x14 .. 0x17 the time trial, 9 .. 0x13 a championship; 0x18, 8: the
-//!   single rally) and, for the one-car races of a split screen, its type (`event_type`: 3 time
-//!   trial, 4 and 5 the championships).
+//!   kind (`event_kind`: the time trial's one, two, three and four players, a championship's,
+//!   the single rally's one player and in turn) and, for the races of a split screen, its type
+//!   (`event_type`).
 //! - The stage: the track entry whose stage number is the race's (`stage_number`), its name's
 //!   text number in English.
 //! - The car: the first player's car number's description, its name's text number in English
@@ -13,6 +13,7 @@
 
 use crate::owners::Owners;
 use rc2k_core::discord::{Event, Situation, activity, car_name, stage_name};
+use rc2k_core::menu::event::{EventKind, EventType};
 use std::sync::Mutex;
 
 /// What the status is made from.
@@ -23,8 +24,8 @@ struct Key {
     /// The players of a network race, 0 outside one.
     network: u32,
     run_kind: u32,
-    event_type: u32,
-    event_kind: u32,
+    event_type: EventType,
+    event_kind: EventKind,
     stage: u32,
     car: u32,
     level: u32,
@@ -47,8 +48,8 @@ fn key_of(o: Owners<'static>) -> Key {
             replay: false,
             network: 0,
             run_kind: 0,
-            event_type: 0,
-            event_kind: 0,
+            event_type: EventType::SingleRally,
+            event_kind: EventKind::SingleRallyOne,
             stage: 0,
             car: 0,
             level: 0,
@@ -88,16 +89,21 @@ fn event_of(key: &Key) -> Event {
         };
     }
     let by_type = || match key.event_type {
-        3 => Event::TimeTrial,
-        4 => Event::Championship,
-        5 => Event::A8Championship,
-        _ => Event::SingleRally,
+        EventType::TimeTrial => Event::TimeTrial,
+        EventType::Championship => Event::Championship,
+        EventType::A8Championship => Event::A8Championship,
+        EventType::SingleRally => Event::SingleRally,
     };
     match key.event_kind {
-        0x14..=0x17 => Event::TimeTrial,
-        9..=0x13 if key.event_type == 5 => Event::A8Championship,
-        9..=0x13 => Event::Championship,
-        0x18 | 8 => Event::SingleRally,
+        EventKind::TimeTrialOne
+        | EventKind::TimeTrialTwo
+        | EventKind::TimeTrialThree
+        | EventKind::TimeTrialFour => Event::TimeTrial,
+        kind if kind.is_championship() && key.event_type == EventType::A8Championship => {
+            Event::A8Championship
+        }
+        kind if kind.is_championship() => Event::Championship,
+        EventKind::SingleRallyOne | EventKind::SingleRallyInTurn => Event::SingleRally,
         _ => by_type(),
     }
 }

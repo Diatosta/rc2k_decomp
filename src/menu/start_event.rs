@@ -16,6 +16,7 @@ use crate::menu::event_store::EventWord;
 use crate::menu::lists_store::CarList;
 use crate::menu::screen_id::ScreenId;
 use crate::menu::screen_loop::{Entry, run_screen};
+use rc2k_core::menu::event::{EventKind, EventType};
 use rc2k_core::menu::leaving::Switch;
 use rc2k_core::menu::starters;
 
@@ -49,6 +50,14 @@ impl starters::Event for Game<'_> {
             Slot::Event(word) => word.set(&self.menus.screens.event, value),
             Slot::LastCar => self.owners.data.cars.table.write().last_car = value,
         }
+    }
+
+    fn set_event_type(&mut self, kind: EventType) {
+        self.menus.screens.event.write().event_type = kind;
+    }
+
+    fn set_event_kind(&mut self, kind: EventKind) {
+        self.menus.screens.event.write().event_kind = kind;
     }
 
     fn flag(&mut self, s: Switch) -> bool {
@@ -119,7 +128,6 @@ enum Slot {
 fn var(v: starters::Var) -> Slot {
     use starters::Var as V;
     match v {
-        V::EventType => Slot::Event(EventWord::EventType),
         V::RepairSet => Slot::LastCar, // 0xF
         V::PlayerCount => Slot::Event(EventWord::PlayerCount),
         V::Index => Slot::Event(EventWord::StageInSection),
@@ -127,7 +135,6 @@ fn var(v: starters::Var) -> Slot {
         V::StagesDone => Slot::Event(EventWord::StagesDone),
         V::Continuing => Slot::Event(EventWord::ContinuingSave),
         V::Current => Slot::Event(EventWord::CurrentPlayer),
-        V::EventMode => Slot::Event(EventWord::EventKind),
     }
 }
 

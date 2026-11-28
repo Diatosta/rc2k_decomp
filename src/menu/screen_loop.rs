@@ -36,6 +36,7 @@ use crate::menu::update_blink::update_blink;
 use crate::owners::Owners;
 use crate::program_log::log;
 use crate::system::owner::System;
+use rc2k_core::menu::event::MapStage;
 pub use rc2k_core::menu::keys::MenuSound;
 use rc2k_core::menu::keys::Pressed;
 pub use rc2k_core::menu::screen_loop::{ActionResult, Exit};
@@ -72,8 +73,6 @@ pub enum ScreenVar {
     ArcadeLevel,
     /// `play.arcade.stage`.
     ArcadeStage,
-    /// `play.champ_view.stage_mode`.
-    StageMode,
     /// `play.cheats.notice_due`.
     NoticeDue,
     /// `screens.event.current_player`.
@@ -101,7 +100,6 @@ impl ScreenVar {
         match self {
             ScreenVar::ArcadeLevel => menus.play.arcade.read().level,
             ScreenVar::ArcadeStage => menus.play.arcade.read().stage,
-            ScreenVar::StageMode => menus.play.champ_view.read().stage_mode,
             ScreenVar::NoticeDue => data.cheats.read().notice_due,
             ScreenVar::CurrentPlayer => screens.event.read().current_player,
             ScreenVar::EventIndex => screens.event.read().stage_in_section,
@@ -120,7 +118,6 @@ impl ScreenVar {
         match self {
             ScreenVar::ArcadeLevel => menus.play.arcade.write().level = value,
             ScreenVar::ArcadeStage => menus.play.arcade.write().stage = value,
-            ScreenVar::StageMode => menus.play.champ_view.write().stage_mode = value,
             ScreenVar::NoticeDue => data.cheats.write().notice_due = value,
             ScreenVar::CurrentPlayer => screens.event.write().current_player = value,
             ScreenVar::EventIndex => screens.event.write().stage_in_section = value,
@@ -356,6 +353,8 @@ pub enum Step {
     Call(Callee),
     /// Writes a game variable.
     Write(ScreenVar, u32),
+    /// Sets the stage the stage pages' map shows.
+    ShowMap(MapStage),
     /// Sets or clears a game flag.
     WriteFlag(ScreenFlag, bool),
     /// Sets the menu's sound variable.
@@ -402,6 +401,7 @@ impl Step {
     ) -> bool {
         match *self {
             Step::Write(variable, value) => variable.set(menus, value, data),
+            Step::ShowMap(stage) => menus.play.champ_view.write().stage_mode = stage,
             Step::WriteFlag(flag, on) => flag.set(menus, on),
             Step::Sound(sound) => menus.screens.entry.set_sound(sound),
             Step::WriteScene(variable, value) => variable.set(scratch, value),
@@ -1103,6 +1103,7 @@ fn run(steps: &[Step], entry: &Entry) -> Result<Flow, Refused> {
             Step::DoScreens(what) => what(&menus.screens)?,
             Step::DoMenus(what) => what(menus)?,
             Step::Write(..)
+            | Step::ShowMap(_)
             | Step::WriteFlag(..)
             | Step::Sound(_)
             | Step::WriteScene(..)

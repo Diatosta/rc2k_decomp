@@ -13,7 +13,7 @@ use std::cell::{RefCell, RefMut};
 pub struct ServiceUi {
     /// The colour of the item's boxes, set from its inspection flags as each item is drawn.
     pub box_colour_b: u32,
-    /// 1 when a service box is turned over.
+    /// True when a service box is turned over.
     pub box_shown: bool,
     /// Its page.
     pub box_page: u32,
@@ -27,24 +27,24 @@ pub struct ServiceUi {
 pub struct MenuVariables {
     /// The review option screens' kind (`sensiblesaving` in `ral.cfg`).
     pub review_kind: u32,
-    /// 1 for "back" in the results' first item, else "continue".
+    /// True for "back" in the results' first item, else "continue".
     pub which_title: bool,
-    /// 1 = leave the service area's edit variables alone.
+    /// True: leave the service area's edit variables alone.
     pub skip_edit_values: bool,
     /// The class times (`menu::calc_cpu_times`), by class.
     pub class_times: [u32; 4],
     /// The track entry's length and its hundredfold / 0x96A.
     pub track_length: [u32; 2],
-    /// 0 first, 1 when going to the rally's results.
+    /// False first, true when going to the rally's results.
     pub rally_done: bool,
     /// The first row's time, kept for the others' gap to it.
     pub first_row_time: u32,
     /// Turned over by `menu::toggle_caption_choice`: the stage options page's caption, and the
     /// stage results' rows showing seal codes instead of times.
     pub caption_choice: bool,
-    /// 1 while the championship's standings show.
+    /// True while the championship's standings show.
     pub standings_shown: bool,
-    /// Set to 1 by the repairs, 0 by the service pass.
+    /// Set by the repairs, cleared by the service pass.
     pub service_flag: bool,
     /// Which classes the class pages walk (`menu::class_championship_pass`).
     pub class_mode: ClassMode,

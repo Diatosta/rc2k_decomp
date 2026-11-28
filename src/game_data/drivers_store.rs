@@ -14,6 +14,9 @@ use std::cell::{Ref, RefCell, RefMut};
 /// How many drivers there are.
 pub const DRIVER_COUNT: usize = 180;
 
+/// The name entry that ends the list of drivers.
+pub const END: u32 = u32::MAX;
+
 /// A driver's record (0x94 bytes).
 #[derive(Clone, Copy)]
 pub struct Driver {
@@ -189,7 +192,7 @@ impl Driver {
 /// The records and the walks' end.
 pub struct DriverTables {
     pub drivers: [Driver; DRIVER_COUNT],
-    /// -1, the walks' end.
+    /// `END`, the walks' end.
     pub end: u32,
 }
 
@@ -393,7 +396,7 @@ impl DriverTable {
         }
         DriverTable(GameThread::new(RefCell::new(DriverTables {
             drivers,
-            end: 0xFFFF_FFFF,
+            end: END,
         })))
     }
 

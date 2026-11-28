@@ -33,12 +33,14 @@ use crate::menu::name_lists::NAME_LEN;
 use crate::owners::Owners;
 use crate::platform::caps;
 use crate::records::stages_store::TrackField;
+use rc2k_core::menu::car_lists;
 use rc2k_core::menu::flow::CarList;
 use rc2k_core::menu::launch::{
     ARCADE_LEVELS, Answers, Asked, Choice, Launch, LaunchError, Launched, Mode, NetLaunch, Pick,
     REPLAY_SLOTS, Replay, ReplayLaunch, Stage, Then,
 };
 use rc2k_core::menu::starters::{Championship, Seats};
+use rc2k_core::scene::carousel::LIST_ENTRIES;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -596,11 +598,11 @@ impl GameAnswers<'_> {
     ) -> Result<Vec<(u32, Vec<u8>)>, Refused> {
         let menus = self.o.menus;
         let mut cars = Vec::new();
-        for n in 0..0x100 {
+        for n in 0..LIST_ENTRIES as u32 {
             let e = menus
                 .lists
                 .car_entry(CarListParts::of(menus, data), list, n)?;
-            if e == u32::MAX {
+            if e == car_lists::END {
                 break;
             }
             let d = crate::game_data::cars_store::description(&data.cars.table, e)?;

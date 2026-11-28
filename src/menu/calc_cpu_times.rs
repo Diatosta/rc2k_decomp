@@ -3,7 +3,7 @@
 //! `state.menus.class_times` and are scaled (`menu::scale_stage_times`); its track entry's length
 //! goes into `track_length[0]` and that x 100 / 0x96A into `track_length[1]`. Then for each class
 //! and each driver of it: half the class's time / its driver count is the gap, a random number
-//! under 3000 (plus, when `service.spread_first` is not 1, one under 1000 times
+//! under 3000 (plus, unless `service.spread_first`, one under 1000 times
 //! `service.spread_step`) is added, and a driver still in the event gets the class's time plus the
 //! gaps so far as its stage `time`, added to its event `total`.
 //!

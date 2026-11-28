@@ -7,6 +7,7 @@ use crate::menu::event_store::{EventState, EventWord};
 use crate::menu::owner::Menus;
 use crate::owners::Owners;
 use crate::screens::draw_stage_records::selection_in;
+use rc2k_core::menu::event::MapStage;
 
 const MAP_SPRITE: u32 = 0xA0;
 /// The map that cannot be loaded: no message.
@@ -15,11 +16,11 @@ const NO_MAP: FatalError = FatalError {
     message: "",
 };
 
-/// `menu::draw_stage_map`: the stage by `ChampView.stage_mode` (2: the arcade level's
-/// `Arcade.stage`th; 3: `records::find_record` of the record table with `section` and
+/// `menu::draw_stage_map`: the stage by `ChampView.stage_mode` (the arcade level's
+/// `Arcade.stage`th; the championship's `records::find_record` of the record table with `section` and
 /// `index`; else the choice's group, sub and `number`th), its overlay
 /// `MenuLists.map_overlays[0]` at the record's `event_slot`; `ukmap.png` is loaded with it (a failed load: fatal error
-/// 0x80712345), the picture flags are the screen mode flags & 0xFFF, and the picture is made the
+/// 0x80712345), the picture takes the screen mode's size and pixel kind, and the picture is made the
 /// surface, then sprite 160 is drawn at (0, 0). Refuses a choice without its tables.
 pub(super) fn draw_stage_map(o: Owners<'static>) -> Result<(), Refused> {
     let data = o.data;
@@ -29,9 +30,9 @@ pub(super) fn draw_stage_map(o: Owners<'static>) -> Result<(), Refused> {
     use crate::gfx::load_picture_with_overlay::load_picture_with_overlay_in;
     use crate::gfx::picture_as_surface::picture_as_surface;
     let stages = &system.records().stage_tables();
-    let mode: u32 = menus.play.champ_view.read().stage_mode;
+    let mode = menus.play.champ_view.read().stage_mode;
     let record = match mode {
-        2 => {
+        MapStage::ArcadeLevel => {
             let table: u32 = menus.play.arcade.read().level;
             crate::records::stages_store::row(
                 stages,
@@ -39,13 +40,13 @@ pub(super) fn draw_stage_map(o: Owners<'static>) -> Result<(), Refused> {
                 menus.play.arcade.read().stage,
             )?
         }
-        3 => crate::records::find_record::find_record_in(
+        MapStage::Championship => crate::records::find_record::find_record_in(
             stages,
             stages.championship(),
             menus.screens.event.read().stage_in_section as i32,
             menus.screens.event.read().section,
         )?,
-        _ => {
+        MapStage::Choice => {
             let s = selection_in(menus, system)?.ok_or(crate::errors::BadInput(
                 "no stage tables for the choice: the original reads through null",
             ))?;
@@ -66,10 +67,7 @@ pub(super) fn draw_stage_map(o: Owners<'static>) -> Result<(), Refused> {
         return Err(NO_MAP.into());
     }
     convert_picture_now_in(gfx)?;
-    gfx.pictures
-        .picture
-        .flags
-        .set(gfx.display.mode.mode_flags.get() & 0xFFF);
+    crate::gfx::picture_as_surface::take_mode_flags(gfx);
     picture_as_surface(gfx)?;
     blit_glyph_on_surface(
         MAP_SPRITE,

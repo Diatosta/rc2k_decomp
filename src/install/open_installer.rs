@@ -51,10 +51,7 @@ pub(super) fn open_installer(
     // Whether `gfx::load_picture` worked is not looked at.
     crate::gfx::load_picture::load_picture_with(&fixed::BACKDROP, gfx, system)?;
     crate::gfx::convert_picture::convert_picture_now_in(gfx)?;
-    gfx.pictures
-        .picture
-        .flags
-        .set(gfx.display.mode.mode_flags.get() & 0xFFF);
+    crate::gfx::picture_as_surface::take_mode_flags(gfx);
     crate::gfx::picture_as_surface::picture_as_surface(gfx)?;
     draw_string(so, 0x94, FONT_94, 0x316, 0x2F, gfx)?;
     draw_string(so, 0x1000, FONT_1000, 0x320, 0x24B, gfx)?;

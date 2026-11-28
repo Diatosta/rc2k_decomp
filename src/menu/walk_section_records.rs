@@ -95,7 +95,7 @@ pub(super) fn walk_section_records(
             _ => {}
         }
         if let Some(first) = step.spread_first() {
-            screens.event.write().service.spread_first = u32::from(first);
+            screens.event.write().service.spread_first = first;
         }
         screens.event.write().stage_in_section =
             menus.screens.event.read().stage_in_section.wrapping_add(1);

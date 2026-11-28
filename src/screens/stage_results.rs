@@ -7,6 +7,7 @@ use crate::owners::Owners;
 use crate::records::stages_store::{Holder, RecordRef, RecordTable};
 use crate::screens::game_screen::{Held, HeldText};
 use crate::text::draw_text::Canvas;
+use rc2k_core::saves::rankings::END;
 
 /// The stage's record table and record (by `ChampView.switches.records_set`,
 /// `ChampView.shown_stage.group` and `ChampView.shown_stage.number`), none: 0.
@@ -56,7 +57,7 @@ fn rows_of(table: &StageTable, stage: usize) -> Result<usize, BadInput> {
             let first = t.first_at(stage * 10 + n).ok_or(BadInput(
                 "an entry after the ten past the best times' block",
             ))?;
-            if first == u32::MAX {
+            if first == END {
                 return Ok(n);
             }
         }

@@ -1,7 +1,9 @@
 //! The arcade event: from the car choice on, a level after another, six stages a level; a failed
 //! race retries the level from its first stage. Its steps, on `Arcade`.
 
+use super::event::EventKind;
 use super::leaving::Switch;
+use super::player::Participation;
 use super::race_outcome::RaceOutcome;
 use crate::Invalid;
 
@@ -17,9 +19,8 @@ pub enum Var {
     /// The stage's two figures.
     Figure768,
     Figure758,
-    /// The number of players and the event mode.
+    /// The number of players.
     PlayerCount,
-    EventMode,
     /// The stage (1 .. 6) and the level (1 .. 5).
     Stage,
     Level,
@@ -38,8 +39,6 @@ pub enum Var {
     RaceFigure000,
     /// A best was made.
     Qualifies,
-    /// Player 0's `entry` field.
-    Player0Entry,
 }
 
 /// The steps, by the place they are called at.
@@ -84,6 +83,10 @@ pub trait Arcade {
     type Error: From<Invalid>;
     fn get(&mut self, v: Var) -> u32;
     fn set(&mut self, v: Var, value: u32);
+    /// Sets how the first player is in the event.
+    fn set_player0_participation(&mut self, to: Participation);
+    /// Sets how the event's players take part.
+    fn set_event_kind(&mut self, kind: EventKind);
     fn flag(&mut self, s: Switch) -> bool;
     fn set_flag(&mut self, s: Switch, on: bool);
     /// What the race left for the first player's car.
@@ -194,14 +197,14 @@ fn stage<A: Arcade>(e: &mut A) -> Result<At, A::Error> {
 /// `menu::arcade_event` (player 0 there, the caller's check).
 pub fn arcade_event<A: Arcade>(e: &mut A) -> Result<(), A::Error> {
     e.step(Step::ClearHudBits)?;
-    e.set(Var::Player0Entry, 1);
+    e.set_player0_participation(Participation::TakesPart);
     e.set(Var::Failed, 0);
     e.step(Step::HideAllInGameOptions)?;
     for v in [Var::TotalA8, Var::Total798, Var::TotalB8, Var::Figure768] {
         e.set(v, 0);
     }
     e.set(Var::PlayerCount, 1);
-    e.set(Var::EventMode, 0x1D);
+    e.set_event_kind(EventKind::Arcade);
     e.set_flag(Switch::EventLeft, false);
     e.set(Var::Stage, 1);
     let mut at = At::Level;
@@ -245,7 +248,7 @@ pub fn arcade_event<A: Arcade>(e: &mut A) -> Result<(), A::Error> {
                         e.set(v, 0);
                     }
                     e.set(Var::Stage, 1);
-                    e.set(Var::Player0Entry, 1);
+                    e.set_player0_participation(Participation::TakesPart);
                     e.set(Var::Failed, 0);
                     At::Stage
                 }
@@ -287,6 +290,12 @@ mod tests {
         }
         fn set(&mut self, v: Var, value: u32) {
             self.vars.insert(format!("{v:?}"), value);
+        }
+        fn set_player0_participation(&mut self, to: Participation) {
+            self.vars.insert("Player0Entry".into(), to.word());
+        }
+        fn set_event_kind(&mut self, kind: EventKind) {
+            self.vars.insert("EventMode".into(), kind.word());
         }
         fn flag(&mut self, s: Switch) -> bool {
             *self.switches.get(&format!("{s:?}")).unwrap_or(&false)

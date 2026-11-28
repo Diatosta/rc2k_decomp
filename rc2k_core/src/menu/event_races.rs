@@ -2,7 +2,7 @@
 //! drop out), the standings before the race, then the players' races by the event mode, the event
 //! ended when no car has a result. Its steps, on `EventRaces`.
 
-use super::event::NO_TIME;
+use super::event::{EventKind, NO_TIME};
 use super::race_outcome::{RaceOutcome, any_has_result};
 
 /// The drivers the lot picks from (the first 0xB2).
@@ -33,24 +33,24 @@ pub enum RacesMode {
 
 impl RacesMode {
     /// The races an event mode's word runs, none for the modes that run none.
-    pub fn of_event_mode(mode: u32) -> Option<Self> {
-        match mode {
-            0x9 | 0xE => Some(Self::One),
-            0xA => Some(Self::OneKept { again_after: true }),
-            0xF => Some(Self::OneKept { again_after: false }),
-            0xB | 0x10 => Some(Self::InTurn {
+    pub fn of_event_mode(kind: EventKind) -> Option<Self> {
+        match kind {
+            EventKind::ChampionshipOne | EventKind::Other(0xE) => Some(Self::One),
+            EventKind::ChampionshipSplit => Some(Self::OneKept { again_after: true }),
+            EventKind::Other(0xF) => Some(Self::OneKept { again_after: false }),
+            EventKind::ChampionshipTwo | EventKind::Other(0x10) => Some(Self::InTurn {
                 players: 2,
                 note_fourth: false,
             }),
-            0xC | 0x11 => Some(Self::InTurn {
+            EventKind::ChampionshipThree | EventKind::Other(0x11) => Some(Self::InTurn {
                 players: 3,
                 note_fourth: false,
             }),
-            0xD => Some(Self::InTurn {
+            EventKind::ChampionshipFour => Some(Self::InTurn {
                 players: 4,
                 note_fourth: true,
             }),
-            0x12 => Some(Self::InTurn {
+            EventKind::Other(0x12) => Some(Self::InTurn {
                 players: 4,
                 note_fourth: false,
             }),
@@ -289,7 +289,12 @@ mod tests {
             results: vec![RaceOutcome::NoResult; 3],
             ..Log::default()
         };
-        run_event_races(&mut log, RacesMode::of_event_mode(0xD), false).unwrap();
+        run_event_races(
+            &mut log,
+            RacesMode::of_event_mode(EventKind::ChampionshipFour),
+            false,
+        )
+        .unwrap();
         assert!(log.steps.contains(&format!("slow 0 {}", 100 + ADDED_FROM)));
         assert_eq!(log.steps.iter().filter(|s| *s == "out").count(), 2);
         // Player 1 sits out: player 0's race is not followed by one, player 2's is.
@@ -313,16 +318,21 @@ mod tests {
             results: vec![RaceOutcome::Finished(3)],
             ..Log::default()
         };
-        run_event_races(&mut log, RacesMode::of_event_mode(0xA), false).unwrap();
+        run_event_races(
+            &mut log,
+            RacesMode::of_event_mode(EventKind::ChampionshipSplit),
+            false,
+        )
+        .unwrap();
         assert_eq!(log.steps.iter().filter(|s| *s == "RaceKept=0").count(), 2);
         assert!(!log.steps.contains(&"GoesOn=0".to_string()));
         assert_eq!(
-            RacesMode::of_event_mode(0x11),
+            RacesMode::of_event_mode(EventKind::from_word(0x11)),
             Some(RacesMode::InTurn {
                 players: 3,
                 note_fourth: false
             })
         );
-        assert_eq!(RacesMode::of_event_mode(0x13), None);
+        assert_eq!(RacesMode::of_event_mode(EventKind::from_word(0x13)), None);
     }
 }

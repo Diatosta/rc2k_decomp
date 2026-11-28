@@ -28,6 +28,7 @@ use crate::race::owner::Race;
 use crate::records::stages_store::{Holder, RecordRef};
 use crate::saves::best_times::BestTables;
 use crate::system::owner::System;
+use rc2k_core::menu::car_lists;
 use rc2k_core::menu::{bests, standings};
 
 const CARS_LEN: u32 = 0x28;
@@ -265,7 +266,7 @@ pub(super) fn take_arcade_stage_best(
 /// The place of a list's end mark.
 fn end_of(list: &dyn CarEntries, len: u32) -> Result<u32, Refused> {
     (0..len)
-        .find(|&k| list.entry(k as usize) == u32::MAX)
+        .find(|&k| list.entry(k as usize) == car_lists::END)
         .ok_or(BadInput("a list of cars without its end").into())
 }
 

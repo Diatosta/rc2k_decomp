@@ -2,9 +2,11 @@
 //! the stage, the races and the pages after them, until a yes or a leaving ends it. Each event
 //! runs its steps in order on `flow::Game`.
 
+use super::event::{EventKind, EventType};
 use super::flow::{Call, CarList, Game, RaceKind, Var};
 use super::leaving::Switch;
 use super::modes::EventMode;
+use super::player::Participation;
 use super::race_outcome::{RaceOutcome, any_has_result};
 use crate::Invalid;
 
@@ -198,7 +200,7 @@ pub fn single_rally<G: Game>(e: &mut G) -> Result<(), G::Error> {
     e.run(Call::ClearHudBits)?;
     e.run(Call::TakePlayer1Units)?;
     e.set(Var::PlayerCount, 1);
-    e.set(Var::EventMode, 0x18);
+    e.set_event_kind(EventKind::SingleRallyOne);
     e.set_flag(Switch::EventLeft, false);
     e.run(Call::ClearEventState)?;
     e.set(Var::Current, 0);
@@ -216,7 +218,7 @@ pub fn single_rally<G: Game>(e: &mut G) -> Result<(), G::Error> {
         if current >= 4 {
             return Err(Invalid("a current player past the four").into());
         }
-        e.set(Var::PlayerEntry(current), 1);
+        e.set_participation(current, Participation::TakesPart);
         e.run(Call::RepairCar)?;
         e.run(Call::Race {
             next: false,
@@ -249,7 +251,7 @@ fn rally_start<G: Game>(e: &mut G) -> Result<(), G::Error> {
 pub fn single_rally_split<G: Game>(e: &mut G) -> Result<(), G::Error> {
     rally_start(e)?;
     e.set(Var::PlayerCount, 2);
-    e.set(Var::EventMode, 5);
+    e.set_event_kind(EventKind::SingleRallySplit);
     e.set_flag(Switch::EventLeft, false);
     e.run(Call::ClearEventState)?;
     if choose_cars(e, 2, false, &[])? == Course::Ends {
@@ -263,7 +265,7 @@ pub fn single_rally_split<G: Game>(e: &mut G) -> Result<(), G::Error> {
             break;
         }
         e.set(Var::Current, 0);
-        e.set(Var::PlayerEntry(0), 1);
+        e.set_participation(0, Participation::TakesPart);
         // Both cars repaired (fixed bug: "The second player's car is not repaired between
         // split-screen stages" in wiki/Fixed-bugs.md); the current player is 0 again for the race.
         for player in 0..2 {
@@ -302,7 +304,7 @@ pub fn single_rally_split_many<G: Game>(e: &mut G, n: u32) -> Result<(), G::Erro
     e.run(Call::ClearEventState)?;
     e.set(Var::Round, 0);
     e.set(Var::PlayerCount, n);
-    e.set(Var::EventMode, 5);
+    e.set_event_kind(EventKind::SingleRallySplit);
     e.set_flag(Switch::EventLeft, false);
     if choose_cars(e, n, false, &[])? == Course::Ends {
         return Ok(());
@@ -319,7 +321,7 @@ pub fn single_rally_split_many<G: Game>(e: &mut G, n: u32) -> Result<(), G::Erro
             break;
         }
         e.set(Var::Current, 0);
-        e.set(Var::PlayerEntry(0), 1);
+        e.set_participation(0, Participation::TakesPart);
         for player in 0..n {
             e.set(Var::Current, player);
             e.run(Call::RepairCar)?;
@@ -342,7 +344,7 @@ pub fn single_rally_split_many<G: Game>(e: &mut G, n: u32) -> Result<(), G::Erro
 pub fn single_rally_two<G: Game>(e: &mut G) -> Result<(), G::Error> {
     rally_start(e)?;
     e.set(Var::PlayerCount, 2);
-    e.set(Var::EventMode, 8);
+    e.set_event_kind(EventKind::SingleRallyInTurn);
     e.set_flag(Switch::EventLeft, false);
     e.run(Call::ClearEventState)?;
     if choose_cars(e, 2, false, &[])? == Course::Ends {
@@ -410,7 +412,7 @@ pub fn single_rally_three<G: Game>(e: &mut G) -> Result<(), G::Error> {
     e.run(Call::ClearEventState)?;
     e.set(Var::Round, 0);
     e.set(Var::PlayerCount, 3);
-    e.set(Var::EventMode, 8);
+    e.set_event_kind(EventKind::SingleRallyInTurn);
     e.set_flag(Switch::EventLeft, false);
     if choose_cars(e, 3, false, &[])? == Course::Ends {
         return Ok(());
@@ -425,7 +427,7 @@ pub fn single_rally_four<G: Game>(e: &mut G) -> Result<(), G::Error> {
     rally_start(e)?;
     e.run(Call::ClearEventState)?;
     e.set(Var::PlayerCount, 4);
-    e.set(Var::EventMode, 8);
+    e.set_event_kind(EventKind::SingleRallyInTurn);
     if choose_cars(e, 4, false, &[])? == Course::Ends {
         return Ok(());
     }
@@ -438,8 +440,8 @@ pub fn time_trial_one<G: Game>(e: &mut G) -> Result<(), G::Error> {
     e.run(Call::ClearHudBits)?;
     e.run(Call::TakePlayer1Units)?;
     e.set(Var::PlayerCount, 1);
-    e.set(Var::EventMode, 0x14);
-    e.set(Var::EventType, 3);
+    e.set_event_kind(EventKind::TimeTrialOne);
+    e.set_event_type(EventType::TimeTrial);
     e.set_flag(Switch::EventLeft, false);
     e.set(Var::Mode, EventMode::TimeTrial.word());
     e.run(Call::BeginEvent)?;
@@ -499,12 +501,12 @@ const CLEARED_TWO: [u32; 4] = [4, 5, 0, 1];
 /// The three players' (`Results.totals[0]` .. `_C4`, then `_A8` .. `_B4`).
 const CLEARED_THREE: [u32; 8] = [4, 5, 6, 7, 0, 1, 2, 3];
 
-/// The two players' time trials' start (event mode `mode`).
-fn time_trial_two_start<G: Game>(e: &mut G, mode: u32) -> Result<Course, G::Error> {
+/// The two players' time trials' start (event kind `kind`).
+fn time_trial_two_start<G: Game>(e: &mut G, kind: EventKind) -> Result<Course, G::Error> {
     time_trial_start(e)?;
     e.set(Var::PlayerCount, 2);
-    e.set(Var::EventMode, mode);
-    e.set(Var::EventType, 3);
+    e.set_event_kind(kind);
+    e.set_event_type(EventType::TimeTrial);
     e.set_flag(Switch::EventLeft, false);
     for k in CLEARED_TWO {
         e.set(Var::Cleared(k), 0);
@@ -514,7 +516,7 @@ fn time_trial_two_start<G: Game>(e: &mut G, mode: u32) -> Result<Course, G::Erro
 
 /// `menu::time_trial_split`: two players on a split screen (event mode 4).
 pub fn time_trial_split<G: Game>(e: &mut G) -> Result<(), G::Error> {
-    if time_trial_two_start(e, 4)? == Course::Ends {
+    if time_trial_two_start(e, EventKind::TimeTrialSplit)? == Course::Ends {
         return Ok(());
     }
     loop {
@@ -552,7 +554,7 @@ pub fn time_trial_split<G: Game>(e: &mut G) -> Result<(), G::Error> {
 
 /// `menu::time_trial_two`: two players in turn (event mode 0x15).
 pub fn time_trial_two<G: Game>(e: &mut G) -> Result<(), G::Error> {
-    if time_trial_two_start(e, 0x15)? == Course::Ends {
+    if time_trial_two_start(e, EventKind::TimeTrialTwo)? == Course::Ends {
         return Ok(());
     }
     loop {
@@ -638,8 +640,8 @@ pub fn time_trial_three<G: Game>(e: &mut G) -> Result<(), G::Error> {
     time_trial_start(e)?;
     e.set(Var::Round, 0);
     e.set(Var::PlayerCount, 3);
-    e.set(Var::EventMode, 0x16);
-    e.set(Var::EventType, 3);
+    e.set_event_kind(EventKind::TimeTrialThree);
+    e.set_event_type(EventType::TimeTrial);
     e.set_flag(Switch::EventLeft, false);
     for k in CLEARED_THREE {
         e.set(Var::Cleared(k), 0);
@@ -656,8 +658,8 @@ pub fn time_trial_three<G: Game>(e: &mut G) -> Result<(), G::Error> {
 pub fn time_trial_four<G: Game>(e: &mut G) -> Result<(), G::Error> {
     time_trial_start(e)?;
     e.set(Var::PlayerCount, 4);
-    e.set(Var::EventMode, 0x17);
-    e.set(Var::EventType, 3);
+    e.set_event_kind(EventKind::TimeTrialFour);
+    e.set_event_type(EventType::TimeTrial);
     e.set_flag(Switch::EventLeft, false);
     if choose_cars(e, 4, true, &[0])? == Course::Ends {
         return Ok(());
@@ -685,7 +687,7 @@ mod tests {
         assert_eq!(
             log.steps[race - 6..race],
             [
-                "PlayerEntry(0)=1",
+                "PlayerEntry(0)=TakesPart",
                 "Current=0",
                 "RepairCar",
                 "Current=1",

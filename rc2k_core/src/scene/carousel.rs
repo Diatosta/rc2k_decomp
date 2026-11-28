@@ -115,7 +115,7 @@ pub fn own_place_value(word: u32) -> Option<u32> {
 /// A list's entries, looked at for its end (-1), and the car numbers a kind is picked by.
 pub const LIST_ENTRIES: usize = 0x100;
 pub const CAR_NUMBERS: u32 = 0x400;
-pub const END: u32 = u32::MAX;
+pub const END: u32 = crate::menu::car_lists::END;
 
 /// Where a list's end is from entry `from` on, within `LIST_ENTRIES`.
 pub fn list_end(entry: impl Fn(usize) -> u32, from: usize) -> Option<usize> {

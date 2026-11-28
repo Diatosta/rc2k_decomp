@@ -37,19 +37,17 @@ use crate::errors::Refused;
 use crate::owners::Owners;
 use crate::race::owner::Race;
 use crate::system::owner::System;
+use rc2k_core::race::viewer::Action;
 
-/// Does viewer action `action`; returns whether it is an action.
+/// Does viewer action `action`.
 pub fn viewer_action(
     race: &'static Race,
     o: Owners<'static>,
-    action: u32,
-) -> Result<bool, Refused> {
+    action: Action,
+) -> Result<(), Refused> {
     let replay = &race.replay;
     use rc2k_core::race::viewer::{
-        Action, Var, frame_back, frame_on, goto_block, mark_in_here, mark_out_here,
-    };
-    let Some(action) = Action::of(action) else {
-        return Ok(false);
+        Var, frame_back, frame_on, goto_block, mark_in_here, mark_out_here,
     };
     match action {
         Action::Goto(goto) => {
@@ -155,7 +153,7 @@ pub fn viewer_action(
             );
         }
     }
-    Ok(true)
+    Ok(())
 }
 
 /// Stores the block and frame, then reads that frame (`drive::read_replay_frame`); whether it

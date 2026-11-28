@@ -4,6 +4,7 @@
 //! writes them, each borrow lasting one statement.
 
 use crate::memory::session::GameThread;
+use rc2k_core::menu::event::{EventKind, EventType};
 use rc2k_core::menu::flow::flag_of;
 use std::cell::{RefCell, RefMut};
 
@@ -33,10 +34,10 @@ pub struct ServiceState {
     pub minutes: u32,
     /// True while the next service review is pending.
     pub next: bool,
-    /// 1 when the next computer drivers' times start a batch (set by a service record and the
-    /// condition-reset step), 0 once `menu::calc_cpu_times` has drawn the first spread: with
+    /// True when the next computer drivers' times start a batch (set by a service record and the
+    /// condition-reset step), false once `menu::calc_cpu_times` has drawn the first spread: with
     /// `spread_step` the state of `rc2k_core::menu::event::Spread`.
-    pub spread_first: u32,
+    pub spread_first: bool,
     /// How many spreads of the batch `menu::calc_cpu_times` has drawn after the first: the
     /// multiplier of its second random number (under 1000); 0 while the batch starts.
     pub spread_step: u32,
@@ -47,7 +48,7 @@ pub struct ServiceState {
 pub struct TrialState {
     /// True when the time qualifies / beats the target.
     pub qualifies: bool,
-    /// 1 when any player's time qualified.
+    /// True when any player's time qualified.
     pub any_qualified: bool,
 }
 
@@ -70,10 +71,10 @@ pub struct Showcase {
 /// The event's values.
 #[derive(Clone, Copy)]
 pub struct EventValues {
-    /// 3 time trial, 4 and 5 the championships (`menu::event_flow`).
-    pub event_type: u32,
-    /// The event's kind (9 .. 0x18, `menu::run_event_races`).
-    pub event_kind: u32,
+    /// The kind of event (`menu::event_flow`).
+    pub event_type: EventType,
+    /// How the event's players take part (`menu::run_event_races`).
+    pub event_kind: EventKind,
     /// The event's section.
     pub section: u32,
     /// The event's stage in its section.
@@ -88,7 +89,7 @@ pub struct EventValues {
     pub event_goes_on: bool,
     /// How many players are out of the event.
     pub event_out: u32,
-    /// 1 when an event is over.
+    /// True when an event is over.
     pub event_over: bool,
     /// The championship is over.
     pub championship_end: bool,
@@ -111,8 +112,8 @@ pub struct EventState(GameThread<RefCell<EventValues>>);
 impl EventState {
     pub const fn new() -> Self {
         EventState(GameThread::new(RefCell::new(EventValues {
-            event_type: 0x1,
-            event_kind: 0x18,
+            event_type: EventType::SingleRally,
+            event_kind: EventKind::SingleRallyOne,
             section: 0x0,
             stage_in_section: 0x0,
             stages_done: 0x0,
@@ -137,7 +138,7 @@ impl EventState {
                 due: false,
                 minutes: 0x0,
                 next: false,
-                spread_first: 0x0,
+                spread_first: false,
                 spread_step: 0x0,
             },
             trial: TrialState {
@@ -168,8 +169,6 @@ impl EventState {
 /// flows' variable lists, the settings file).
 #[derive(Clone, Copy)]
 pub enum EventWord {
-    EventType,
-    EventKind,
     Section,
     StageInSection,
     StagesDone,
@@ -192,8 +191,6 @@ impl EventWord {
     pub fn get(self, event: &EventState) -> u32 {
         let v = event.read();
         match self {
-            EventWord::EventType => v.event_type,
-            EventWord::EventKind => v.event_kind,
             EventWord::Section => v.section,
             EventWord::StageInSection => v.stage_in_section,
             EventWord::StagesDone => v.stages_done,
@@ -208,7 +205,7 @@ impl EventWord {
             EventWord::ServiceDue => u32::from(v.service.due),
             EventWord::ServiceMinutes => v.service.minutes,
             EventWord::ServiceNext => u32::from(v.service.next),
-            EventWord::SpreadFirst => v.service.spread_first,
+            EventWord::SpreadFirst => u32::from(v.service.spread_first),
             EventWord::TrialQualifies => u32::from(v.trial.qualifies),
         }
     }
@@ -216,8 +213,6 @@ impl EventWord {
     pub fn set(self, event: &EventState, value: u32) {
         let mut v = event.write();
         match self {
-            EventWord::EventType => v.event_type = value,
-            EventWord::EventKind => v.event_kind = value,
             EventWord::Section => v.section = value,
             EventWord::StageInSection => v.stage_in_section = value,
             EventWord::StagesDone => v.stages_done = value,
@@ -232,7 +227,7 @@ impl EventWord {
             EventWord::ServiceDue => v.service.due = flag_of(value),
             EventWord::ServiceMinutes => v.service.minutes = value,
             EventWord::ServiceNext => v.service.next = flag_of(value),
-            EventWord::SpreadFirst => v.service.spread_first = value,
+            EventWord::SpreadFirst => v.service.spread_first = flag_of(value),
             EventWord::TrialQualifies => v.trial.qualifies = flag_of(value),
         }
     }

@@ -15,7 +15,7 @@
 
 use crate::errors::Refused;
 use crate::records::find_record::find_record_in;
-use crate::saves::gather_savegame::CAR_LEN;
+use crate::saves::gather_savegame::{CAR_LEN, Head};
 use crate::saves::owner::Saves;
 use crate::screens::stage_panel::section_title;
 use crate::system::owner::System;
@@ -24,13 +24,8 @@ use crate::text::draw_text::Canvas;
 // ---- game data ----
 
 const PAYLOAD_OFFSET: usize = 0x30;
-/// The dwords of the saved game's head before its cars: the number of players, the stage's index
-/// in its section, the section, the mode and three more the preview does not read.
-const HEAD_DWORDS: usize = 7;
-/// The head dword that holds the mode `A8_MODE` marks.
-const MODE_AT: usize = 5;
-/// The mode whose title comes from the table.
-const A8_MODE: u32 = 0x13;
+/// The dwords of the saved game's head before its cars.
+const HEAD_DWORDS: usize = Head::ALL.len();
 
 /// Returns whether the last text drawn was too wide for its box.
 pub fn draw_savegame_details(
@@ -50,10 +45,11 @@ pub fn draw_savegame_details(
         };
         let head = |n: usize| saved_dword(PAYLOAD_OFFSET + 4 * n);
         let cars_at = PAYLOAD_OFFSET + 4 * HEAD_DWORDS;
-        let players = head(0)? as i32;
-        let index = head(2)? as i32;
-        let section = head(3)?;
-        let a8_mode = head(MODE_AT)? == A8_MODE;
+        let players = head(Head::PlayerCount.index())? as i32;
+        let index = head(Head::StageInSection.index())? as i32;
+        let section = head(Head::Section.index())?;
+        let a8_mode =
+            head(Head::EventMode.index())? == rc2k_core::menu::modes::EventMode::A8.word();
         let table = system.records().stage_tables().championship();
         let title = Title {
             a8_mode,

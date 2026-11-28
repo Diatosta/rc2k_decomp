@@ -3,7 +3,7 @@
 
 use crate::game_data::names_store::Names;
 use crate::memory::session::GameThread;
-use rc2k_core::menu::player::{ControlsBlock, Player, TAKES_PART};
+use rc2k_core::menu::player::{ControlsBlock, Participation, Player};
 use std::cell::RefCell;
 
 /// One player's record: plain fields behind one cell the game's thread alone reaches. It is read by
@@ -119,7 +119,7 @@ const fn starting_player(index: usize) -> Player {
         0,
     ];
     player.overall_points = player.stage_points;
-    player.entry = TAKES_PART;
+    player.set_participation(Participation::TakesPart);
     player.damage = [1; 14];
     player.tyre = 3;
     player.brake_balance = 50;

@@ -5,6 +5,7 @@
 //! Also the drivers (-1 at the end) and the players.
 
 use crate::errors::{BadInput, FatalError, Refused};
+use crate::game_data::drivers_store::END as DRIVERS_END;
 use crate::game_data::owner::Cars;
 use crate::game_data::players_store::PlayerSlots;
 use crate::menu::owner::Screens;
@@ -12,7 +13,7 @@ pub use crate::system::owner::System;
 use rc2k_core::menu::standings::{self, NAME_LEN};
 
 use crate::saves::best_times::BestTables;
-use rc2k_core::saves::rankings::{BKey, ChampHistory, HistoryEntry, RankedTimes};
+use rc2k_core::saves::rankings::{BKey, ChampHistory, HistoryEntry, Racer, RankedTimes};
 /// "Any group" for the first-player searches.
 pub const ANY_GROUP: u32 = standings::ANY_GROUP;
 
@@ -21,6 +22,28 @@ pub use crate::game_data::players_store::PlayerCell;
 /// Whether any of the players has no name (a null name place).
 pub(super) fn any_unnamed(players: &[PlayerCell]) -> Result<bool, crate::errors::BadInput> {
     Ok(players.iter().any(|p| p.get().name_player().is_none()))
+}
+
+/// An entry's computer driver or player.
+#[derive(Clone, Copy)]
+pub(super) enum Owner<'a> {
+    Driver(usize),
+    Player(PlayerCell<'a>),
+}
+
+/// The driver (computer, by `find_cpu_team`) or player of a history entry; refused for a player
+/// past the fourth.
+pub(super) fn owner<'a>(
+    e: &HistoryEntry,
+    data: &'a crate::game_data::owner::GameData,
+) -> Result<Owner<'a>, Refused> {
+    match e.racer() {
+        Some(Racer::Computer) => Ok(Owner::Driver(crate::menu::find_cpu_team::find_cpu_team(
+            e.first, data,
+        )?)),
+        Some(Racer::Player(n)) => Ok(Owner::Player(player(&data.slots, n))),
+        None => Err(BadInput("a player past 4 or missing").into()),
+    }
 }
 
 /// Player `n`'s record (`n` one of the four).
@@ -36,9 +59,9 @@ pub fn walked(cars: &Cars) -> Result<usize, BadInput> {
     let all = &tables.drivers;
     let count = 1 + all[1..]
         .iter()
-        .take_while(|d| d.name_entry != u32::MAX)
+        .take_while(|d| d.name_entry != DRIVERS_END)
         .count();
-    if count == all.len() && tables.end != u32::MAX {
+    if count == all.len() && tables.end != DRIVERS_END {
         return Err(BadInput("the drivers without their end entry"));
     }
     Ok(count)

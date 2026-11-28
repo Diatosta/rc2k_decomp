@@ -27,7 +27,7 @@ pub fn copy_standing_entry(
         name: name_of(slots, &p.get())?,
         nationality: p.get().nationality,
         car: p.get().car_number,
-        entered: p.get().entry,
+        entered: p.get().entry_word,
     };
     with_a(tables, |t| {
         rc2k_core::saves::rankings::fill_a(&mut t.entries[e], &source);

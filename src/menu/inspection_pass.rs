@@ -22,20 +22,20 @@ pub(super) fn inspection_pass(menus: &Menus, entry: &Entry) -> Result<(), Refuse
     use rc2k_core::menu::passes;
     let players = counted_players(&menus.screens, &data.slots)?;
     for &p in &players {
-        if passes::takes_part(p.get().entry) {
+        if passes::takes_part(p.get().participation()) {
             crate::menu::driver_stats::car_table(p, data)?;
         }
     }
     menus.screens.event.write().event_goes_on = true;
     for (n, &p) in players.iter().enumerate() {
         menus.screens.event.write().current_player = n as u32;
-        if !passes::takes_part(p.get().entry) {
+        if !passes::takes_part(p.get().participation()) {
             continue;
         }
         crate::menu::driver_stats::driver_stats(screens, data)?;
         crate::menu::inspection_verdict::inspection_verdict(menus, data)?;
         crate::menu::inspection_faults::inspection_faults(menus, data)?;
-        if !passes::failed_inspection(p.get().entry) {
+        if !passes::failed_inspection(p.get().participation()) {
             continue;
         }
         menus.screens.event.write().event_out =

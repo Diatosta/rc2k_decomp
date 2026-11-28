@@ -14,26 +14,6 @@ use crate::errors::{BadInput, Refused};
 use crate::menu::owner::Menus;
 use crate::menu::standings::*;
 
-/// An entry's driver (computer) or player.
-#[derive(Clone, Copy)]
-enum Owner<'a> {
-    Driver(usize),
-    Player(PlayerCell<'a>),
-}
-
-fn owner<'a>(
-    e: &rc2k_core::saves::rankings::HistoryEntry,
-    data: &'a crate::game_data::owner::GameData,
-) -> Result<Owner<'a>, Refused> {
-    match e.player {
-        0 => Ok(Owner::Driver(crate::menu::find_cpu_team::find_cpu_team(
-            e.first, data,
-        )?)),
-        n if n <= 4 => Ok(Owner::Player(player(&data.slots, n - 1))),
-        _ => Err(BadInput("a player past 4 or missing").into()),
-    }
-}
-
 pub fn award_overall_points(
     menus: &Menus,
     tables: &crate::saves::best_times::BestTables,

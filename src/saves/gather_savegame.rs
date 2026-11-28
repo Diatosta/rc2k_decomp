@@ -18,6 +18,7 @@ use crate::game_data::players_store::PlayerSlots;
 use crate::memory::plain_buffer::PlainBuffer;
 use crate::menu::owner::Menus;
 use crate::saves::write_savegame_slot::FILE_LEN;
+use rc2k_core::menu::event::EventKind;
 use rc2k_core::menu::modes::{ClassMode, EventMode};
 
 /// The seven variables at the start, in the order they are saved.
@@ -30,6 +31,24 @@ pub enum Head {
     EventKind,
     EventMode,
     ClassMode,
+}
+
+impl Head {
+    /// The variables in the order they are saved.
+    pub const ALL: [Head; 7] = [
+        Head::PlayerCount,
+        Head::StagesDone,
+        Head::StageInSection,
+        Head::Section,
+        Head::EventKind,
+        Head::EventMode,
+        Head::ClassMode,
+    ];
+
+    /// The variable's place among the head's dwords.
+    pub const fn index(self) -> usize {
+        self as usize
+    }
 }
 
 /// One of the head's variables in the menus' state.
@@ -47,7 +66,7 @@ impl HeadWord<'_> {
             Head::StagesDone => m.screens.event.read().stages_done,
             Head::StageInSection => m.screens.event.read().stage_in_section,
             Head::Section => m.screens.event.read().section,
-            Head::EventKind => m.screens.event.read().event_kind,
+            Head::EventKind => m.screens.event.read().event_kind.word(),
             Head::EventMode => m.play.champ_view.read().event_mode.word(),
             Head::ClassMode => m.screens.state.read().menus.class_mode.word(),
         }
@@ -62,7 +81,9 @@ impl HeadWord<'_> {
             Head::StagesDone => m.screens.event.write().stages_done = value,
             Head::StageInSection => m.screens.event.write().stage_in_section = value,
             Head::Section => m.screens.event.write().section = value,
-            Head::EventKind => m.screens.event.write().event_kind = value,
+            Head::EventKind => {
+                m.screens.event.write().event_kind = EventKind::from_word(value);
+            }
             Head::EventMode => m.play.champ_view.write().event_mode = EventMode::from_word(value)?,
             Head::ClassMode => {
                 m.screens.state.write().menus.class_mode = ClassMode::from_word(value)?;
@@ -74,16 +95,7 @@ impl HeadWord<'_> {
 
 /// The seven variables at the start, in the order they are saved.
 pub fn head(menus: &Menus) -> [HeadWord<'_>; 7] {
-    [
-        Head::PlayerCount,
-        Head::StagesDone,
-        Head::StageInSection,
-        Head::Section,
-        Head::EventKind,
-        Head::EventMode,
-        Head::ClassMode,
-    ]
-    .map(|which| HeadWord { menus, which })
+    Head::ALL.map(|which| HeadWord { menus, which })
 }
 
 pub use rc2k_core::saves::savegame::{CAR_LEN, CARS, RECORDS_LEN};
@@ -148,6 +160,14 @@ mod tests {
     use rc2k_core::menu::player::Player;
     use rc2k_core::saves::name_id::NameId;
     use rc2k_core::saves::savegame::{LEN, car_at};
+
+    /// The head's variables are listed in the order they are saved in, which is each one's place.
+    #[test]
+    fn the_head_is_in_the_order_of_its_places() {
+        for (place, variable) in Head::ALL.into_iter().enumerate() {
+            assert_eq!(variable.index(), place);
+        }
+    }
 
     /// The saved game's cars are each record as it is in memory, with the address of its
     /// name's buffer in `name_number`.

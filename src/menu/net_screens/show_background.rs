@@ -9,10 +9,7 @@ pub(super) fn show_background(o: crate::owners::Owners<'static>) -> Result<(), R
     let (gfx, system, net) = (o.gfx, o.system, o.net);
     crate::gfx::load_picture::load_picture_with(&crate::gfx::texts::CHATZONE, gfx, system)?;
     crate::gfx::convert_picture::convert_picture_now_in(gfx)?;
-    gfx.pictures
-        .picture
-        .flags
-        .set(gfx.display.mode.mode_flags.get() & 0xFFF);
+    crate::gfx::picture_as_surface::take_mode_flags(gfx);
     crate::gfx::picture_as_surface::picture_as_surface(gfx)?;
     let title = if net.race_slot.is_on() {
         0x15A

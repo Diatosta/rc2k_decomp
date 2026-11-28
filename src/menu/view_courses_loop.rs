@@ -6,6 +6,7 @@ use crate::menu::draw_lists_store::DRAW_LISTS;
 use crate::menu::screen_id::ScreenId;
 use crate::menu::screen_items_store::slot;
 use crate::menu::screen_loop::{Callee, List, Screen, ScreenVar, Step, log_line, screen_entry};
+use rc2k_core::menu::event::MapStage;
 
 fn set_up_first() -> Result<(), Refused> {
     log_line(c"VCoursesScr: Start");
@@ -41,7 +42,7 @@ pub const SCREEN: Screen = Screen {
         },
     ],
     before: &[
-        Step::Write(ScreenVar::StageMode, 0x1),
+        Step::ShowMap(MapStage::Choice),
         Step::Write(ScreenVar::StageGroup, 0x0),
         Step::Write(ScreenVar::StageNumber, 0x1),
         Step::Write(ScreenVar::StageSub, 0x0),

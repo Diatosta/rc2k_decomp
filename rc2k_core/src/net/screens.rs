@@ -260,6 +260,16 @@ pub fn lobby_buttons(car_item: bool, stage_item: bool, ready: bool) -> [(u32, bo
     ]
 }
 
+/// The lobby's bottom row of buttons, left to right in the items' order: the ready button, the car
+/// button, the stage button and the chat.
+pub const READY_ITEM: u32 = 0;
+/// The bottom row's car button (an item only while the car can be chosen).
+pub const CAR_ITEM: u32 = 1;
+/// The bottom row's stage button (an item only while the stage can be chosen).
+pub const STAGE_ITEM: u32 = 2;
+/// The bottom row's last item, the chat.
+pub const CHAT_ITEM: u32 = 3;
+
 /// The first item of the upper row of buttons, above the bottom row: the settings, then (when
 /// the last network race's replay is kept) the button that saves it.
 pub const UPPER_ROW_FIRST: u32 = 4;
@@ -296,19 +306,19 @@ pub fn upper_buttons(replay_kept: bool, bots: u32, arcade: bool, host: bool) -> 
 pub fn other_row_item(item: u32, up: bool) -> u32 {
     match (item >= UPPER_ROW_FIRST, up) {
         (false, true) => SETTINGS_ITEM,
-        (true, false) => 3,
+        (true, false) => CHAT_ITEM,
         _ => item,
     }
 }
 
 /// The lobby's bottom row item one step on from `item` (`step` +1 or -1), skipping the car item
-/// (1) while the car cannot be chosen and the stage item (2) while the stage cannot; below the
+/// while the car cannot be chosen and the stage item while the stage cannot; below the
 /// first item the result is -1.
 fn bottom_row_step(item: u32, step: i32, car_item: bool, stage_item: bool) -> i32 {
     let mut item = item as i32;
     loop {
         item += step;
-        if (item == 1 && !car_item) || (item == 2 && !stage_item) {
+        if (item == CAR_ITEM as i32 && !car_item) || (item == STAGE_ITEM as i32 && !stage_item) {
             continue;
         }
         return item;
@@ -319,13 +329,13 @@ fn bottom_row_step(item: u32, step: i32, car_item: bool, stage_item: bool) -> i3
 /// it stays there, or, after a race, where the ready button is not an item, on the car item.
 pub fn bottom_row_right(item: u32, car_item: bool, stage_item: bool, after_race: bool) -> u32 {
     let stepped = bottom_row_step(item, -1, car_item, stage_item);
-    let first = if after_race { 1 } else { 0 };
+    let first = if after_race { CAR_ITEM } else { READY_ITEM } as i32;
     stepped.max(first) as u32
 }
 
 /// The bottom row item the key to the left moves to (towards the chat item, the last).
 pub fn bottom_row_left(item: u32, car_item: bool, stage_item: bool) -> u32 {
-    bottom_row_step(item, 1, car_item, stage_item).min(3) as u32
+    bottom_row_step(item, 1, car_item, stage_item).min(CHAT_ITEM as i32) as u32
 }
 
 /// An item of the upper row moved one button: `to_next` toward the next item (the left), else

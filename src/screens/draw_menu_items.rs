@@ -22,7 +22,7 @@ use crate::text::draw_text::Canvas;
 
 // What an item's `behind` says goes behind its text.
 
-const END: u32 = u32::MAX;
+const END: u32 = rc2k_core::menu::items::ITEMS_END;
 const ITEM_LIMIT: u32 = 256;
 
 pub fn draw_menu_items(

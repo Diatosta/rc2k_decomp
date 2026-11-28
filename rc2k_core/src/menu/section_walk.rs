@@ -2,6 +2,7 @@
 //! done for it, until a tag 3 or 4.
 
 use crate::Invalid;
+use crate::files::records::{RALLY_END, SECTION, SERVICE_AREA, STAGE};
 
 /// The records the walk may look at: `index` 0 .. 63.
 pub const MOST_RECORDS: u32 = 64;
@@ -22,19 +23,13 @@ pub enum Step {
     Stop,
 }
 
-/// The record tags the walk acts on.
-const TAG_CPU_TIMES: u32 = 0;
-const TAG_CONDITION: u32 = 1;
-const TAG_ENDED: u32 = 3;
-const TAG_STOP: u32 = 4;
-
 impl Step {
     pub fn of(tag: u32) -> Step {
         match tag {
-            TAG_CPU_TIMES => Step::CpuTimes,
-            TAG_CONDITION => Step::Condition,
-            TAG_ENDED => Step::Ended,
-            TAG_STOP => Step::Stop,
+            STAGE => Step::CpuTimes,
+            SERVICE_AREA => Step::Condition,
+            RALLY_END => Step::Ended,
+            SECTION => Step::Stop,
             _ => Step::Other,
         }
     }
