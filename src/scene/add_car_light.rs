@@ -76,15 +76,15 @@ pub fn add_car_light(
     light_tables: crate::scene::light_tables_store::LightTablesRef<'_>,
     light: &crate::scene::object_light::ObjectLight,
 ) {
-    if car.lights_on.get() == 0 {
+    if car.lights_on == 0 {
         return;
     }
     let place: [u32; 3] = light.borrow().lit_place;
     let mut from = [0u32; 3];
     for k in 0..3 {
-        from[k] = place[k].wrapping_sub(car.position[k].get());
+        from[k] = place[k].wrapping_sub(car.position[k]);
     }
-    let matrix = crate::memory::session::read_bits(&car.car_inverse_matrix);
+    let matrix = car.car_inverse_matrix.map(f32::to_bits);
     let seen = turned(from, &matrix);
     light.borrow_mut().turned_light = seen;
     let [x, y, z] = seen;

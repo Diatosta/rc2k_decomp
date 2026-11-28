@@ -255,7 +255,7 @@ pub(crate) fn touch_controls_live(race: &crate::race::owner::Race) -> bool {
     driving(race)
         && race.shared.work().in_credits == 0
         && !rc2k_core::drive::replay_frames::plays_inputs(race.course.replay_mode())
-        && race.shared.vars().scene_switch == 0
+        && !race.shared.vars().scene_switch
 }
 
 /// What the race waits for while its touch controls are off: the quit question's yes and no, or
@@ -266,7 +266,7 @@ pub(crate) fn touch_asked(
     race: &crate::race::owner::Race,
 ) -> Option<rc2k_core::input::touch::Asked> {
     use rc2k_core::input::touch::Asked;
-    if !driving(race) || race.shared.vars().scene_switch == 0 {
+    if !driving(race) || !race.shared.vars().scene_switch {
         return None;
     }
     Some(if crate::drive::quit_question::asking() {

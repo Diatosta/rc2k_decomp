@@ -103,7 +103,7 @@ fn fetch_value(
     view: &ViewScratch,
 ) -> Result<(), Refused> {
     crate::race::frame_draw::fetch_view_value(
-        &race.frame.cars,
+        (&race.frame.cars).into(),
         race_view,
         &view.polygon.sun,
         view.drawn_view(race),
@@ -452,7 +452,7 @@ fn set_hud_flags(race: &Race, blocks: &[usize], views: u32) -> Result<(), Refuse
 
 /// View `n`'s hud flags set to the option bits of the car in `block`.
 fn take_hud_flags(race: &Race, n: usize, block: usize) -> Result<(), Refused> {
-    let bits = race.frame.cars.car(block)?.option_bits.get();
+    let bits = race.frame.cars.car(block)?.option_bits;
     race.frame.panel.borrow_mut().hud_flags[n] = bits;
     Ok(())
 }
@@ -546,7 +546,7 @@ fn prepare_view_state(
         | race.course.stage_prefs.borrow().precipitation_range[1]
         != 0
     {
-        let wanted = race.frame.cars.car(blocks[0])?.camera_mode_is_2_or_3.get() != 0;
+        let wanted = race.frame.cars.car(blocks[0])?.camera_mode_is_2_or_3;
         race.frame.frame_work.borrow_mut().mirror_wanted = wanted;
     }
     scene.objects.tables.borrow_mut().d3d_drawing_on = 1;

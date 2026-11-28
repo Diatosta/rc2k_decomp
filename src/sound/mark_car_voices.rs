@@ -42,8 +42,7 @@ pub fn mark_car_voices(sound: &crate::sound::owner::Sound, race: &Race) -> Resul
             .frame
             .cars
             .car(race.shared.work().block_number(car)?)?
-            .driver_kind
-            .get();
+            .driver_kind;
         let (sounds, voice) = rc2k_core::sound::cars::voice_mark(n as u32, kind);
         o.borrow_mut().in_use = sounds;
         if let Some(voice) = voice {

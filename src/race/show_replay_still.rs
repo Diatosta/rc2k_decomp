@@ -23,7 +23,7 @@ pub fn show_replay_still(race: &Race, o: crate::owners::Owners<'static>) -> Resu
         return Err(BadInput("a cars' count of 0 or past 8").into());
     }
     race.physics.split_tables_mut().still = 1;
-    race.frame.frame_work.borrow_mut().replay_still_on = 1;
+    race.frame.frame_work.borrow_mut().replay_still_on = true;
     load_frame(race);
     load_replay_cars::load_replay_cars(race);
     replay_cameras::replay_cameras(race)?;
@@ -59,13 +59,13 @@ pub fn show_replay_still(race: &Race, o: crate::owners::Owners<'static>) -> Resu
     }
     race.shared.view_mut().view_on[0] = 0;
     race.shared.view_mut().view_on[1] = 0;
-    race.frame.frame_work.borrow_mut().drawing = 1;
+    race.frame.frame_work.borrow_mut().drawing = true;
     let kept = race.shared.vars().scene_switch;
-    race.shared.vars_mut().scene_switch = 1;
+    race.shared.vars_mut().scene_switch = true;
     crate::race::draw_race_scene::draw_race_scene(race, o)?;
     race.shared.vars_mut().scene_switch = kept;
-    race.frame.frame_work.borrow_mut().drawing = 0;
-    race.frame.frame_work.borrow_mut().replay_still_on = 0;
+    race.frame.frame_work.borrow_mut().drawing = false;
+    race.frame.frame_work.borrow_mut().replay_still_on = false;
     race.physics.split_tables_mut().still = 0;
     Ok(())
 }

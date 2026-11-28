@@ -129,9 +129,9 @@ pub fn lay_skidmarks(race: &Race) -> Result<(), Refused> {
             .car(shared.work().block_number(c as usize)?)?;
         for wheel in 0..4usize {
             let slot = &mut slots[wheel];
-            let on = car.wheel_squeeze[wheel].bits() != 0
-                && !crate::math::x87::below_or_unordered(&car.skid_grip[wheel / 2], grip)
-                && car.parts_present.get() & (1 << (5 + wheel)) != 0;
+            let on = car.wheel_squeeze[wheel].to_bits() != 0
+                && !crate::math::x87::below_or_unordered(car.skid_grip[wheel / 2], grip)
+                && car.parts_present & (1 << (5 + wheel)) != 0;
             if !on {
                 *slot = u32::MAX;
                 continue;
@@ -142,7 +142,7 @@ pub fn lay_skidmarks(race: &Race) -> Result<(), Refused> {
                 &car.wheel_ground_z,
             ];
             for (i, run) in place.into_iter().enumerate() {
-                skids.borrow_mut().skid_place[i] = run[wheel].get();
+                skids.borrow_mut().skid_place[i] = run[wheel];
             }
             let side = if wheel % 2 == 0 {
                 0x1555u32
@@ -150,7 +150,7 @@ pub fn lay_skidmarks(race: &Race) -> Result<(), Refused> {
                 0xFFFF_EAAB
             };
             let t = crate::scene::rotate_point::rotate_point(
-                &crate::memory::session::read_floats(&car.crash_matrix),
+                &car.crash_matrix,
                 [int_80(side), zero, zero],
             );
             for (i, v) in t.into_iter().enumerate() {
@@ -184,7 +184,7 @@ pub fn lay_skidmarks(race: &Race) -> Result<(), Refused> {
 /// is set.
 pub(super) fn lay_skidmarks_if_on(race: &Race) -> Result<(), Refused> {
     let frame = &race.frame;
-    if race.shared.vars().scene_switch != 0 || frame.frame_work.borrow().replay_still_on != 0 {
+    if race.shared.vars().scene_switch || frame.frame_work.borrow().replay_still_on {
         return Ok(());
     }
     lay_skidmarks(race)

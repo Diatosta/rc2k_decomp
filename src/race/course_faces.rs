@@ -154,7 +154,7 @@ fn frame_of(
 /// kind) go into `order_a` / `back_a` and `order_b` / `back_b`.
 pub(super) fn face_materials(ctx: &DrawCtx<'_>, face: &Face) -> Result<(), BadInput> {
     let work = &ctx.view.face;
-    let clock: u32 = ctx.reads.frame_cars.car(0)?.step_clock.get();
+    let clock: u32 = ctx.reads.frame_cars.car(0)?.step_clock;
     let (k1, k2) = (ctx.reads.numbers.ten.get(), ctx.reads.numbers.quarter.get());
     let texture = |object: u32| -> Result<u32, BadInput> {
         let speed = ctx

@@ -20,7 +20,7 @@ use rc2k_core::race::lights::{Headlight, HeadlightPlan, LampCars, PlayerCars};
 /// (`camera_mode_is_2_or_3`, `camera_view`), not what the view drawn before had set from them
 /// (which was one frame late after a camera change).
 pub fn car_light_modes(
-    frame_cars: &crate::race::frame_view::FrameCars,
+    frame_cars: crate::race::frame_view::FrameCarsRef<'_>,
     states: &crate::race::car_draw_state::CarDrawState,
     work: &crate::race::work_store::RaceWork,
     vars: crate::race::vars_store::DrawnVarsRef<'_>,
@@ -50,10 +50,10 @@ pub fn car_light_modes(
         let at = states.borrow().state_of(car_block)?;
         let me = n == shown;
         let drawn = lights_drawn(
-            this_car.driver_kind.get() != 0,
+            this_car.driver_kind != 0,
             mode,
             me,
-            || this_car.camera_switch_share.get().to_bits() == 0 && this_car.camera_view.get() == 0,
+            || this_car.camera_switch_share.to_bits() == 0 && this_car.camera_view == 0,
             || mirrored,
         );
         if !drawn {
@@ -63,8 +63,8 @@ pub fn car_light_modes(
         let word = light_word(
             at,
             me,
-            || this_car.camera_mode_is_2_or_3.get() != 0,
-            || this_car.camera_view.get(),
+            || this_car.camera_mode_is_2_or_3,
+            || this_car.camera_view,
             vars.settings_word(3),
         );
         states.borrow_mut().set_state(car_block, word)?;
@@ -166,13 +166,13 @@ fn car_light_on_point(
     use crate::math::x87::{int_square_sum_scaled_to_int, rotate_rounding};
     use rc2k_core::race::lights::headlight_index;
     let d = [
-        place[0].wrapping_sub(car.position[0].get()),
-        place[1].wrapping_sub(car.position[1].get()),
-        place[2].wrapping_sub(car.position[2].get()),
+        place[0].wrapping_sub(car.position[0]),
+        place[1].wrapping_sub(car.position[1]),
+        place[2].wrapping_sub(car.position[2]),
     ];
     let turned = rotate_rounding(
         d.map(|v| v as i32),
-        &crate::memory::session::read_bits(&car.car_inverse_matrix),
+        &car.car_inverse_matrix.map(f32::to_bits),
     );
     let k = course.numbers.one_over_65536.get();
     let s1 = int_square_sum_scaled_to_int(
@@ -261,7 +261,7 @@ pub fn plan_headlights(
                     .marks_count,
             )
         })?;
-        if car.lights_on.get() != 0 {
+        if car.lights_on != 0 {
             plan.push(Headlight {
                 car: n,
                 marks_count,
@@ -310,7 +310,7 @@ pub fn light_colour_at(
     let mut turned_light = None;
     for light in plan.lights() {
         let car = reads.frame_cars.car(light.car as usize)?;
-        let lit = car_light_on_point(reads.course(), car, *light, reads.light_tables, place);
+        let lit = car_light_on_point(reads.course(), &car, *light, reads.light_tables, place);
         colour = add_colours(lit.colour, colour);
         turned_light = Some(lit.turned);
     }

@@ -132,13 +132,13 @@ pub fn glare_colour(red: u32, green: u8, blue: u8) -> u32 {
 
 /// Which views' marks show: (the other view's, this one's); none in a replay, not the other's
 /// with `still`.
-pub fn marks_shown(view: u32, replay: u32, no_other: u32) -> (u32, u32) {
+pub fn marks_shown(view: u32, replay: bool, no_other: bool) -> (u32, u32) {
     let (mut other, mut own) = (1u32.wrapping_sub(view), 1);
-    if replay != 0 {
+    if replay {
         other = 0;
         own = 0;
     }
-    if no_other != 0 {
+    if no_other {
         other = 0;
     }
     (other, own)
@@ -209,10 +209,10 @@ mod tests {
 
     #[test]
     fn views_and_car() {
-        assert_eq!(marks_shown(0, 0, 0), (1, 1));
-        assert_eq!(marks_shown(1, 0, 0), (0, 1));
-        assert_eq!(marks_shown(0, 1, 0), (0, 0));
-        assert_eq!(marks_shown(0, 0, 1), (0, 1));
+        assert_eq!(marks_shown(0, false, false), (1, 1));
+        assert_eq!(marks_shown(1, false, false), (0, 1));
+        assert_eq!(marks_shown(0, true, false), (0, 0));
+        assert_eq!(marks_shown(0, false, true), (0, 1));
         assert_eq!(layout_index(1, 2), 5);
         assert_eq!((first_word(0), first_word(2), first_word(1)), (1, 1, 0));
         assert!(check_view_marks(0, |_| 1, || 1).is_err());

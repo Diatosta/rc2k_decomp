@@ -57,6 +57,12 @@ impl Raw for u32 {
     }
 }
 
+impl Raw for bool {
+    fn raw(&self) -> u32 {
+        u32::from(*self)
+    }
+}
+
 impl Raw for i32 {
     fn raw(&self) -> u32 {
         *self as u32

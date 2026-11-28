@@ -31,7 +31,7 @@ pub fn pause_until_key(race: &Race, o: crate::owners::Owners<'static>) -> Result
         take_key(input);
     }
     stop_race_sounds(o)?;
-    shared.vars_mut().scene_switch = 1;
+    shared.vars_mut().scene_switch = true;
     for c in 0..2 {
         race.car_blocks_mut().cars[c as usize].notice_id = 0xCB;
         race.car_blocks_mut().cars[c as usize].notice_time_b = 0;
@@ -70,7 +70,7 @@ pub fn pause_until_key(race: &Race, o: crate::owners::Owners<'static>) -> Result
         race.car_blocks_mut().cars[c as usize].notice_id = 0;
         race.car_blocks_mut().cars[c as usize].notice_last = 0;
     }
-    shared.vars_mut().scene_switch = 0;
+    shared.vars_mut().scene_switch = false;
     wake_car_sounds(race, o.sound, o.audio, &o.system.session.picture_clock)?;
     take_key(input);
     race.car_blocks_mut().cars[0].input_keys = 0;

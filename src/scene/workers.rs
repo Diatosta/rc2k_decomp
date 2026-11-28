@@ -112,7 +112,7 @@ pub struct Lent<'s> {
     no_place: u32,
     // The frame's work and the panel.
     frame_work: crate::memory::session::PlainRead<crate::race::frame_store::FrameWork>,
-    frame_cars: &'s crate::race::frame_view::FrameCars,
+    frame_cars: crate::race::frame_view::LentCars,
     panel: crate::memory::session::PlainRead<crate::race::panel_store::Panel>,
     // The cars' blocks and the view variables.
     car_blocks: crate::memory::session::ArcRead<crate::race::blocks_store::CarBlocks>,
@@ -175,7 +175,7 @@ impl<'s> Lent<'s> {
             no_place: race.replay.no_place(),
             // The frame's work and the panel.
             frame_work: crate::memory::session::PlainRead::lend(&race.frame.frame_work, scope),
-            frame_cars: &race.frame.cars,
+            frame_cars: race.frame.cars.lend(),
             panel: crate::memory::session::PlainRead::lend(&race.frame.panel, scope),
             // The cars' blocks and the view variables.
             car_blocks: crate::memory::session::ArcRead::lend(&race.shared.car_blocks, scope),
@@ -244,7 +244,7 @@ impl<'s> Lent<'s> {
             no_place: self.no_place,
             // The frame's work and the panel.
             frame_work: (&self.frame_work).into(),
-            frame_cars: self.frame_cars,
+            frame_cars: (&self.frame_cars).into(),
             panel: (&self.panel).into(),
             // The cars' blocks and the view variables.
             car_blocks: (&self.car_blocks).into(),
@@ -317,7 +317,7 @@ pub struct DrawReads<'a> {
     /// The frame's draw work (`race::owner_frame::Frame::frame_work`).
     pub frame_work: crate::race::frame_store::FrameWorkRef<'a>,
     /// The cars' snapshot for this frame's drawing (`race::frame_view`).
-    pub frame_cars: &'a crate::race::frame_view::FrameCars,
+    pub frame_cars: crate::race::frame_view::FrameCarsRef<'a>,
     /// The hud's panel (`race::owner_frame::Frame::panel`).
     pub panel: crate::race::panel_store::PanelRef<'a>,
     // The cars' blocks and the view variables.
@@ -445,7 +445,7 @@ impl<'a> DrawReads<'a> {
             no_place: race.replay.no_place(),
             // The frame's work and the panel.
             frame_work: (&race.frame.frame_work).into(),
-            frame_cars: &race.frame.cars,
+            frame_cars: (&race.frame.cars).into(),
             panel: (&race.frame.panel).into(),
             // The cars' blocks and the view variables.
             car_blocks: crate::memory::drawn_table::DrawnTable::Store(&race.shared.car_blocks),

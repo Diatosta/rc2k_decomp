@@ -539,7 +539,7 @@ fn race_vars_hash(v: &crate::race::vars_store::RaceVars) -> u64 {
     let dwords = |words: &[u32]| words.to_vec();
     let floats = |floats: &[f32]| floats.iter().map(|f| f.to_bits()).collect::<Vec<u32>>();
     let runs: Vec<(&str, Vec<u32>)> = vec![
-        (".scene_switch", vec![v.scene_switch]),
+        (".scene_switch", vec![u32::from(v.scene_switch)]),
         (".pause_wait", vec![v.pause_wait]),
         (".kept_scale", vec![v.kept_scale.to_bits()]),
         (".race_ticks", vec![v.race_ticks]),

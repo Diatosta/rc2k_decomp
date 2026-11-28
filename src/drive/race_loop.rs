@@ -138,7 +138,7 @@ pub fn race_loop(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
         race.car_blocks_mut().cars[c as usize].reset_marker = 10;
     }
     system.window_loop().paused.set(0);
-    race.shared.vars_mut().scene_switch = 0;
+    race.shared.vars_mut().scene_switch = false;
     crate::remote::race_loop_begins();
     restart_clock(race, &system.session.picture_clock);
     let _racing = crate::race::blend::Racing::begin(race);

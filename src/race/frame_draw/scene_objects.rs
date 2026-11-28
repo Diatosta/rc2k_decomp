@@ -226,7 +226,7 @@ pub fn add_car_depth_entry(ctx: &DrawCtx, car: usize, number: u32) -> Result<(),
     if n >= sort_max() {
         return Err(BadInput("a depth entry past the table").into());
     }
-    let place = crate::memory::session::read_bits(&ctx.reads.frame_cars.car(car)?.position);
+    let place = ctx.reads.frame_cars.car(car)?.position;
     for (k, &p) in place.iter().enumerate() {
         ctx.view.object.borrow_mut().place[k] = p;
     }
@@ -291,11 +291,15 @@ pub(super) fn add_flare(ctx: &DrawCtx) -> Result<(), BadInput> {
 pub(super) fn place_flare(ctx: &DrawCtx, car: usize, point: [u32; 3]) -> Result<(), BadInput> {
     let t = crate::math::x87::rotate_rounding(
         point.map(|v| v as i32),
-        &crate::memory::session::read_bits(&ctx.reads.frame_cars.car(car)?.crash_matrix),
+        &ctx.reads
+            .frame_cars
+            .car(car)?
+            .crash_matrix
+            .map(f32::to_bits),
     );
     for (k, v) in t.iter().enumerate() {
         ctx.view.object.borrow_mut().place[k] =
-            v.wrapping_add(ctx.reads.frame_cars.car(car)?.position[k].get());
+            v.wrapping_add(ctx.reads.frame_cars.car(car)?.position[k]);
     }
     ctx.view.cars.borrow_mut().object_number = 0x39u32;
     add_flare(ctx)?;
@@ -381,16 +385,16 @@ pub fn car_light_flares(ctx: &DrawCtx, car: usize) -> Result<(), Refused> {
     if ctx.reads.switches.scene_set_up() == 0 {
         return Ok(());
     }
-    let kind = ctx.reads.frame_cars.car(car)?.car_kind.get();
+    let kind = ctx.reads.frame_cars.car(car)?.car_kind;
     let valid = kind < 0x22 && race.kind_tables().kind_shows_parts[kind as usize] != 0;
     if valid {
         if !crate::math::x87::below_or_unordered(
-            ctx.reads.frame_cars.car(car)?.electrics_damage.get(),
+            ctx.reads.frame_cars.car(car)?.electrics_damage,
             ctx.reads.numbers.hundred.get(),
         ) {
             return Ok(());
         }
-        let present = ctx.reads.frame_cars.car(car)?.parts_present.get();
+        let present = ctx.reads.frame_cars.car(car)?.parts_present;
         ctx.view.cars.borrow_mut().parts_present = present;
         // A second test of the same kind follows; it can never fail here.
     }

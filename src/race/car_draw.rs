@@ -90,22 +90,21 @@ pub fn car_number_textures(
         decals_shown, lamp_side, letter_number, letter_place, number_digits, stage_plate,
     };
     let block = cars.car(car)?;
-    let float = |c: &crate::memory::session::Float| c.get();
     {
         let limit = crate::race::frame_store::DECAL_LIMIT.get();
-        let side = lamp_side(float(&block.drive_speed_a), limit);
+        let side = lamp_side(block.drive_speed_a, limit);
         marks.mark(1).set(side);
         marks.mark(4).set(side);
-        let side = lamp_side(float(&block.drive_speed_b), limit);
+        let side = lamp_side(block.drive_speed_b, limit);
         marks.mark(2).set(side);
         marks.mark(3).set(side);
-        let name = cars.car(car)?.car_kind.get().wrapping_mul(0x30);
+        let name = cars.car(car)?.car_kind.wrapping_mul(0x30);
         let n = crate::math::x87::to_int(part.shown_engine_speed);
         let (place, _) = letter_place(n);
         let letter =
             letter_number(number_name_byte(&work.borrow(), name.wrapping_add(place))?) as u32;
         marks.mark(5).set(letter);
-        let d = number_digits(cars.car(car)?.start_slot_value.get());
+        let d = number_digits(cars.car(car)?.start_slot_value);
         marks.mark(6).set(d.tens);
         marks.mark(7).set(d.units);
         marks.mark(9).set(d.alone);
@@ -113,7 +112,7 @@ pub fn car_number_textures(
         marks
             .mark(8)
             .set(work.borrow().number_tens_textures[tens as usize]);
-        if decals_shown(float(&block.electrics_damage), numbers.hundred.get()) {
+        if decals_shown(block.electrics_damage, numbers.hundred.get()) {
             for k in 0..0x11u32 {
                 let byte = u32::from(part.part_switches[k as usize]);
                 let to = crate::race::frame_store::CAR_DECAL_PLACES[k as usize] as usize;
@@ -251,10 +250,10 @@ pub fn draw_car(ctx: &crate::race::view_scratch::DrawCtx<'_>, car: usize) -> Res
     }
     ctx.view.matrices.borrow_mut().body_turn_matrix = c.body_matrix;
     ctx.view.cars.borrow_mut().groups_which = c.mode_on;
-    let model = ctx.reads.frame_cars.car(car)?.car_kind.get();
+    let model = ctx.reads.frame_cars.car(car)?.car_kind;
     ctx.view.matrices.borrow_mut().known_object = model;
     set_group_masks(ctx.reads.light_records, &ctx.view.cars, model)?;
-    let switches = ctx.reads.frame_cars.car(car)?.parts_present.get();
+    let switches = ctx.reads.frame_cars.car(car)?.parts_present;
     let shown = shown_groups(&ctx.view.cars.borrow().group_masks, switches);
     ctx.view.cars.borrow_mut().shown_groups = shown;
     let field = |offset: u32| model_field(ctx.reads.light_records, model, offset);
@@ -354,9 +353,9 @@ pub fn draw_car(ctx: &crate::race::view_scratch::DrawCtx<'_>, car: usize) -> Res
     ctx.view.light.borrow_mut().light_kind = 3;
     let this_car = ctx.reads.frame_cars.car(car)?;
     let place = || {
-        ctx.view.object.borrow_mut().place[0] = this_car.position[0].get();
-        ctx.view.object.borrow_mut().place[1] = this_car.position[1].get();
-        ctx.view.object.borrow_mut().place[2] = this_car.position[2].get();
+        ctx.view.object.borrow_mut().place[0] = this_car.position[0];
+        ctx.view.object.borrow_mut().place[1] = this_car.position[1];
+        ctx.view.object.borrow_mut().place[2] = this_car.position[2];
     };
     place();
     ctx.view.object.borrow_mut().size = 0x10;
@@ -495,13 +494,13 @@ pub fn draw_car_entry(
     let car = ctx.reads.work.block_number(n as usize)?;
     ctx.view.vars.borrow_mut().drawn_car = n;
     ctx.view.state.borrow_mut().drawn_car = n;
-    ctx.view.light.borrow_mut().car_light = ctx.reads.frame_cars.car(car)?.light_colour.get();
+    ctx.view.light.borrow_mut().car_light = ctx.reads.frame_cars.car(car)?.light_colour;
     let t = crate::scene::rotate_point::rotate_point(
         &ctx.view.matrices.borrow().view_matrix,
         [
-            int_80(ctx.reads.frame_cars.car(car)?.position[0].get()),
-            int_80(ctx.reads.frame_cars.car(car)?.position[1].get()),
-            int_80(ctx.reads.frame_cars.car(car)?.position[2].get()),
+            int_80(ctx.reads.frame_cars.car(car)?.position[0]),
+            int_80(ctx.reads.frame_cars.car(car)?.position[1]),
+            int_80(ctx.reads.frame_cars.car(car)?.position[2]),
         ],
     );
     let place = t.map(tbyte_to_int);

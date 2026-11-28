@@ -71,7 +71,7 @@ pub fn car_lighting(
     let light = corners(&c.search.borrow(), corner_lights);
     car.light_level = light;
     if car.light_hold_steps != 0 {
-        let held = lighting::hold_change(light, light_kept, c.vars.borrow().scene_switch != 0);
+        let held = lighting::hold_change(light, light_kept, c.vars.borrow().scene_switch);
         car.light_level = held.light;
     }
     let light = car.light_level;

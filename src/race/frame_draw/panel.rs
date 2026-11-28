@@ -25,14 +25,14 @@ pub fn car_label(label_at: &mut [u32; 2], car_number: u32, neighbour: Option<u32
 /// 4 (rather than 8). Refused (before anything): a count past the buffer's 0x40 dwords, and more
 /// splits passed than the block's 16 times.
 pub fn split_colours(
-    cars: &crate::race::frame_view::FrameCars,
+    cars: crate::race::frame_view::FrameCarsRef<'_>,
     car: usize,
     colours: &mut [u32; 64],
     count: u32,
 ) -> Result<(), Refused> {
     use rc2k_core::race::frame::{SPLIT_UNREACHED, check_split_colours, split_colours};
     let block = cars.car(car)?;
-    let n = block.splits_passed.get();
+    let n = block.splits_passed;
     check_split_colours(count, n)?;
     if n as i32 > 0 && n as usize > block.split_times.len() {
         return Err(BadInput("more splits than a block's times").into());
@@ -43,10 +43,7 @@ pub fn split_colours(
     if n as i32 <= 0 {
         return Ok(());
     }
-    let splits: SmallVec<[u32; 64]> = block.split_times[..n as usize]
-        .iter()
-        .map(crate::memory::session::Dword::get)
-        .collect();
+    let splits: SmallVec<[u32; 64]> = block.split_times[..n as usize].iter().copied().collect();
     let wanted = split_colours(&splits);
     for (cell, &c) in colours.iter_mut().zip(wanted.iter()) {
         *cell = c;
@@ -91,7 +88,7 @@ pub fn panel_players(race: &Race) -> Result<(), BadInput> {
 /// Sets `lamps_wanted` = `lamp_count`, with bit 0 set when a race car has `driver_kind` and
 /// `lights_on` both set. Refused (before anything): more than eight cars (past `car_blocks`).
 pub fn lamps_wanted(
-    frame_cars: &crate::race::frame_view::FrameCars,
+    frame_cars: crate::race::frame_view::FrameCarsRef<'_>,
     work: &crate::race::work_store::RaceWork,
     race_view: crate::race::view_store::DrawnViewRef<'_>,
     lamps: &crate::race::lamp_work::LampWork,
@@ -104,7 +101,7 @@ pub fn lamps_wanted(
     let mut any_lit = false;
     for n in 0..cars {
         let this_car = frame_cars.car(work.block_number(n as usize)?)?;
-        any_lit |= car_lit(this_car.driver_kind.get(), || this_car.lights_on.get());
+        any_lit |= car_lit(this_car.driver_kind, || this_car.lights_on);
     }
     let count = lamps.borrow().lamp_count;
     lamps.borrow_mut().lamps_wanted = lamps_wanted(count, any_lit);
@@ -144,13 +141,13 @@ pub fn store_view_value(race: &Race, block: usize, value: u32) -> Result<(), Ref
 /// The view's value (`ViewSun::view_out`, `FrameWork.view_out`) = the drawn view's block
 /// `eased_value`.
 pub fn fetch_view_value(
-    cars: &crate::race::frame_view::FrameCars,
+    cars: crate::race::frame_view::FrameCarsRef<'_>,
     race_view: crate::race::view_store::DrawnViewRef<'_>,
     sun: &crate::scene::polygon_work_store::ViewSun,
     view: u32,
 ) -> Result<(), Refused> {
     let b = drawn_view(race_view, view)?;
-    let value = cars.car(b)?.eased_value.get();
+    let value = cars.car(b)?.eased_value;
     sun.borrow_mut().view_out = value;
     Ok(())
 }
@@ -249,12 +246,12 @@ pub(super) fn panel_half(race: &Race, car: usize, first: bool) -> Result<(), Bad
     let whole = shown_whole(race.car_parts().cars[car].shown_engine_speed);
     let car = race.frame.cars.car(car)?;
     put(0, whole as u32);
-    put(1, car.engine_sound_speed_int.get());
-    put(2, car.gear.get());
+    put(1, car.engine_sound_speed_int);
+    put(2, car.gear as u32);
     let at =
         |n: u32| crate::race::checkpoints_store::distance_run_on(race.checkpoints(), n as usize);
     let from: u32 = race.physics.split_tables().checkpoints[0];
-    let d = travelled(at(car.checkpoint.get()), at(from));
+    let d = travelled(at(car.checkpoint), at(from));
     let (unit, miles) = (
         race.course.numbers.k65536.get(),
         race.course.numbers.metres_in_mile.get(),
@@ -265,16 +262,16 @@ pub(super) fn panel_half(race: &Race, car: usize, first: bool) -> Result<(), Bad
         network_car_distances(race, unit, miles, from)?;
         network_disc_cars(race);
     }
-    put(4, car.stage_time.get().wrapping_mul(10));
-    put(3, car.split_gaps[0].get());
+    put(4, car.stage_time.wrapping_mul(10));
+    put(3, car.split_gaps[0]);
     // The negated gap: `-(split_gaps[1])`.
-    put(6, car.split_gaps[1].get().wrapping_neg());
-    put(5, car.split_gaps[2].get());
+    put(6, car.split_gaps[1].wrapping_neg());
+    put(5, car.split_gaps[2]);
     if first {
         let mut panel = race.frame.panel.borrow_mut();
-        panel.view_a.front = panel_value(car.split_gaps[3].get());
-        panel.view_a.back = panel_value(car.split_gaps[4].get());
-        panel.split_6 = car.split_gaps[6].get();
+        panel.view_a.front = panel_value(car.split_gaps[3]);
+        panel.view_a.back = panel_value(car.split_gaps[4]);
+        panel.split_6 = car.split_gaps[6];
     }
     Ok(())
 }
@@ -440,7 +437,7 @@ fn car_distances(
         let at = |n: u32| {
             crate::race::checkpoints_store::distance_run_on(race.checkpoints(), n as usize)
         };
-        let d = travelled(at(car.checkpoint.get()), at(from));
+        let d = travelled(at(car.checkpoint), at(from));
         race.frame.panel.borrow_mut().car_distances[n] =
             distance_shown(d as i32, unit, miles).to_bits();
     }
@@ -458,7 +455,7 @@ pub fn panel_values_plain(race: &Race) -> Result<(), BadInput> {
                 // The part's own player's car (the first to the fourth, or those of a group).
                 let car = race.shared.view().view_number(n)?;
                 panel_half(race, car, true)?;
-                let place = shown_place(race, car, race.frame.cars.car(car)?.two_car_place.get());
+                let place = shown_place(race, car, race.frame.cars.car(car)?.two_car_place);
                 let mut panel = race.frame.panel.borrow_mut();
                 panel.parts[n] = panel.view_a;
                 panel.parts[n].place = panel_value(place);
@@ -565,7 +562,7 @@ pub fn panel_neighbours(race: &Race) -> Result<(), Refused> {
         return Ok(());
     }
     let a = race.frame.cars.car(shared.view().view_number(0)?)?;
-    let place = a.mode2_place.get();
+    let place = a.mode2_place;
     // The place indexes unchecked: the cars by place start at `computer_ease_speed` (slot 0, the
     // float 30.0) and run on into `arcade_car_kinds`; the numbers' `number_before_first` is the
     // entry at place -1.
@@ -585,19 +582,19 @@ pub fn panel_neighbours(race: &Race) -> Result<(), Refused> {
     let behind = block_of(on(Listed::ComputerEaseSpeed, place.wrapping_add(1))?)?;
     let ahead = block_of(on(Listed::ComputerEaseSpeed, place)?)?;
     frame.panel.borrow_mut().view_a.place = panel_value(place);
-    frame.panel.borrow_mut().view_a.time = a.time_left.get().wrapping_mul(10);
+    frame.panel.borrow_mut().view_a.time = a.time_left.wrapping_mul(10);
     use rc2k_core::race::frame::neighbour_number;
-    let number = behind.car_kind.get();
+    let number = behind.car_kind;
     let back = neighbour_number(place == shared.tables().arcade_cars, number);
     frame.panel.borrow_mut().view_a.back = back;
     let number_behind = on(Listed::ArcadeCarNumbers, place)?;
     car_label(&mut frame.overlay_mut().label_behind, number_behind, back);
-    frame.panel.borrow_mut().view_a.split2 = a.pace_gaps_eased[1].get();
-    let front = neighbour_number(place == 1, ahead.car_kind.get());
+    frame.panel.borrow_mut().view_a.split2 = a.pace_gaps_eased[1];
+    let front = neighbour_number(place == 1, ahead.car_kind);
     frame.panel.borrow_mut().view_a.front = front;
     let number_ahead = on(Listed::NumberBeforeFirst, place)?;
     car_label(&mut frame.overlay_mut().label_ahead, number_ahead, front);
-    frame.panel.borrow_mut().view_a.negated = a.pace_gaps_eased[0].get().wrapping_neg();
+    frame.panel.borrow_mut().view_a.negated = a.pace_gaps_eased[0].wrapping_neg();
     Ok(())
 }
 
@@ -621,7 +618,7 @@ pub fn panel_motion_plain(race: &Race) -> Result<(), BadInput> {
             let mut out = [0; 3];
             out[0] = motion(car.map_picture_place[0] as i32, half, small).to_bits();
             out[1] = motion(car.map_picture_place[1] as i32, half, small).to_bits();
-            let turn = heading_turn(race.frame.cars.car(b)?.car_heading.get());
+            let turn = heading_turn(race.frame.cars.car(b)?.car_heading);
             out[2] = heading(turn as i32, half, big).to_bits();
             let mut panel = race.frame.panel.borrow_mut();
             if view == 0 {
@@ -641,8 +638,7 @@ pub fn panel_motion_plain(race: &Race) -> Result<(), BadInput> {
                 race.frame
                     .cars
                     .car(race.shared.view().view_number(n)?)?
-                    .car_heading
-                    .get(),
+                    .car_heading,
             );
             out[2] = heading(turn as i32, half, big).to_bits();
             race.frame.panel.borrow_mut().parts[n].motion = out;
@@ -668,8 +664,8 @@ pub fn panel_marks(race: &Race) -> Result<(), BadInput> {
         let views = race.shared.view().views.clamp(2, 4) as usize;
         for view in 0..views {
             let b = race.shared.view().view_number(view)?;
-            let offset = race.frame.cars.car(b)?.car_event_position.get();
-            let count = race.frame.cars.car(b)?.car_event_count.get();
+            let offset = race.frame.cars.car(b)?.car_event_position;
+            let count = race.frame.cars.car(b)?.car_event_count;
             let codes = &race.frame.cars.car(b)?.car_event_codes;
             let past = std::cell::Cell::new(false);
             let m = rc2k_core::race::frame::view_marks(offset, count, |k| {
@@ -678,7 +674,7 @@ pub fn panel_marks(race: &Race) -> Result<(), BadInput> {
                         past.set(true);
                         0
                     },
-                    crate::memory::session::Dword::get,
+                    |&code| code,
                 )
             });
             if past.get() {
@@ -713,7 +709,7 @@ pub fn countdown_lights(frame: &Frame, view: usize, block: usize) -> Result<(), 
             panel.lights[view].drop = 0;
         }
         frame.overlay_mut().forget_flags[view] = 0;
-        if frame.cars.car(block)?.false_start_count.get() != 0 {
+        if frame.cars.car(block)?.false_start_count != 0 {
             return Ok(());
         }
         use rc2k_core::race::start::lights;
@@ -722,7 +718,6 @@ pub fn countdown_lights(frame: &Frame, view: usize, block: usize) -> Result<(), 
                 .cars
                 .car(block)?
                 .run_ticks
-                .get()
                 .wrapping_sub(crate::race::overlay_store::COUNTDOWN_START),
         ) else {
             return Ok(());
@@ -759,8 +754,7 @@ pub fn check_split_colours(race: &Race) -> Result<(), Refused> {
             .frame
             .cars
             .car(race.shared.view().view_number(view)?)?
-            .splits_passed
-            .get();
+            .splits_passed;
         rc2k_core::race::frame::check_split_colours(fill, n)?;
     }
     Ok(())
@@ -780,20 +774,20 @@ fn both_split_colours(race: &Race) -> Result<(), Refused> {
         } else {
             &mut overlay.overlay_part_kinds_b
         };
-        split_colours(&race.frame.cars, car, buffer, count)?;
+        split_colours((&race.frame.cars).into(), car, buffer, count)?;
     }
     Ok(())
 }
 
 /// `panel_neighbours`' refusal, before anything is written.
 pub(super) fn check_panel_neighbours(
-    cars: &crate::race::frame_view::FrameCars,
+    cars: crate::race::frame_view::FrameCarsRef<'_>,
     shared: &RaceShared,
 ) -> Result<(), Refused> {
     if shared.vars().run_kind != 2 {
         return Ok(());
     }
-    let place = cars.car(shared.view().view_number(0)?)?.mode2_place.get();
+    let place = cars.car(shared.view().view_number(0)?)?.mode2_place;
     // The cars by place (from `computer_ease_speed`, see `panel_neighbours`) at the place and the
     // one after.
     for n in [place, place.wrapping_add(1)] {
@@ -811,7 +805,7 @@ pub(super) fn check_panel_neighbours(
 /// `panel_marks`, `both_countdown_lights` and `both_split_colours`. Refused (before anything): what
 /// `panel_neighbours` or `both_split_colours` would refuse.
 pub fn set_up_panel(race: &Race) -> Result<(), Refused> {
-    check_panel_neighbours(&race.frame.cars, &race.shared)?;
+    check_panel_neighbours((&race.frame.cars).into(), &race.shared)?;
     check_split_colours(race)?;
     panel_values_plain(race)?;
     panel_neighbours(race)?;

@@ -54,7 +54,7 @@ pub fn add_car_lights(
                 Ok::<_, BadInput>(blocks.parts_of(reads.car_parts, block).marks_count)
             })?;
             add(
-                reads
+                &*reads
                     .frame_cars
                     .car(reads.work.block_number(car as usize)?)?,
                 marks,

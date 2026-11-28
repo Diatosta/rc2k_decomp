@@ -65,10 +65,10 @@ pub struct FrameWork {
     /// Each car's listed sound, -1 for none.
     pub listed_car_sounds: [u32; 8],
     /// Set while a view is being drawn.
-    pub drawing: u32,
+    pub drawing: bool,
     /// 1 while the replay's still frame is shown (set and cleared by `race::show_replay_still`);
     /// `race::lay_skidmarks_if_on` lays no skid marks while it is set.
-    pub replay_still_on: u32,
+    pub replay_still_on: bool,
     /// The corner each map picture was last drawn at (`rc2k_core::race::map::PICTURES`, by the
     /// picture), none while it holds no drawn map (`race::map_scroll`).
     pub map_pictures: [Option<[u32; 2]>; rc2k_core::race::map::PICTURES],
@@ -100,8 +100,8 @@ impl FrameWork {
             kind_textures_done: 0,
             lead_kept: [0; 8],
             listed_car_sounds: [0; 8],
-            drawing: 0,
-            replay_still_on: 0,
+            drawing: false,
+            replay_still_on: false,
             map_pictures: [None; rc2k_core::race::map::PICTURES],
             camera_car: [0; 3],
             part_place: [0xFFFFA000, 0xC000, 0x20000],
@@ -129,7 +129,7 @@ impl FrameWorkRef<'_> {
     }
 
     /// Whether a view is being drawn.
-    pub fn drawing(self) -> u32 {
+    pub fn drawing(self) -> bool {
         match self {
             Self::Store(store) => store.borrow().drawing,
             Self::Copy(record) => record.drawing,

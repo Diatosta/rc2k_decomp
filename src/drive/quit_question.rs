@@ -49,7 +49,7 @@ pub fn quit_question(race: &Race, o: crate::owners::Owners<'static>) -> Result<u
     stop_race_sounds(o)?;
     // A button from before the question answers nothing.
     crate::input::menu_pad::take_answer(input);
-    shared.vars_mut().scene_switch = 1;
+    shared.vars_mut().scene_switch = true;
     let (best_frame, _) = race_ticks::best_frame(race.car_blocks().cars[0].step_clock);
     if race_ticks::keeps_frame(best_frame, replay.replay_frames().last_kept) {
         replay.replay_frames_mut().last_kept = best_frame;
@@ -100,7 +100,7 @@ pub fn quit_question(race: &Race, o: crate::owners::Owners<'static>) -> Result<u
         car.notice_id = 0;
         car.notice_last = 0;
     }
-    shared.vars_mut().scene_switch = 0;
+    shared.vars_mut().scene_switch = false;
     wake_car_sounds(race, o.sound, o.audio, &o.system.session.picture_clock)?;
     for c in 0..8 {
         race.car_blocks_mut().cars[c as usize].input_keys = 0;

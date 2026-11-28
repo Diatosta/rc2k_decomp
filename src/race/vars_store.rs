@@ -20,7 +20,7 @@ pub struct DrawnVars {
     mud_thrown_count: u32,
     checkpoint_count: u32,
     split: u32,
-    scene_switch: u32,
+    scene_switch: bool,
     stage_number: u32,
 }
 
@@ -73,7 +73,7 @@ impl DrawnVarsRef<'_> {
     }
 
     /// The scene switch (`RaceVars::scene_switch`).
-    pub fn scene_switch(self) -> u32 {
+    pub fn scene_switch(self) -> bool {
         match self {
             Self::Store(v) => v.borrow().scene_switch,
             Self::Copy(v) => v.scene_switch,
@@ -93,7 +93,7 @@ impl DrawnVarsRef<'_> {
 pub struct RaceVars {
     /// A scene switch (`race::show_replay_still`; read by `physics::car_lighting`,
     /// `race::skid_laying`).
-    pub scene_switch: u32,
+    pub scene_switch: bool,
     /// `drive::pause_until_key`'s wait (0x1E, counted down).
     pub pause_wait: u32,
     /// A scale put back at the race's end (`race::race_end`).
@@ -222,7 +222,7 @@ impl RaceVars {
 
     pub const fn new() -> Self {
         Self {
-            scene_switch: 0,
+            scene_switch: false,
             pause_wait: 0,
             kept_scale: 384.0,
             race_ticks: 0,

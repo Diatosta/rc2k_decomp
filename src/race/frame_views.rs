@@ -484,10 +484,10 @@ pub fn draw_own_car(
         return Ok(());
     }
     let block = ctx.reads.frame_cars.car(car)?;
-    ctx.view.light.borrow_mut().car_light = block.light_colour.get();
+    ctx.view.light.borrow_mut().car_light = block.light_colour;
     let clears = clears_depth(
-        block.surface_noise_a.get(),
-        || block.surface_noise_b.get(),
+        block.surface_noise_a,
+        || block.surface_noise_b,
         || ctx.view.object.borrow().view_cleared[0],
     );
     if clears {
@@ -557,7 +557,7 @@ pub fn run_view_marks(
     let (other, own) = marks_shown(
         view,
         ctx.reads.vars.scene_switch(),
-        race.physics.split_tables().still,
+        race.physics.split_tables().still != 0,
     );
     {
         let mut settings = race.effects_settings_mut();
@@ -628,7 +628,7 @@ pub fn run_view_marks(
     }
     // No register is read or left.
     let done = crate::effects::frame_marks::frame_marks(race, scene, effects).and_then(|_| {
-        if race.frame.frame_work.borrow().drawing == 0 {
+        if !race.frame.frame_work.borrow().drawing {
             crate::effects::run_frame::run_frame(
                 &ctx.part.vertices,
                 race,
