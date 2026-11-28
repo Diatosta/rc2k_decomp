@@ -97,13 +97,16 @@ fn load_car(
 
 /// A view's value fetched (`race().frame.frame_work.view_out`, the drawn view's): into the polygon
 /// work of `view`, a player's scene's slot or its mirror's.
+/// `cars`: the frame's car snapshot as the calling thread holds it (the game's own, or a drawing
+/// part's lent copy).
 fn fetch_value(
     race: &Race,
+    cars: crate::race::frame_view::FrameCarsRef<'_>,
     race_view: crate::race::view_store::DrawnViewRef<'_>,
     view: &ViewScratch,
 ) -> Result<(), Refused> {
     crate::race::frame_draw::fetch_view_value(
-        (&race.frame.cars).into(),
+        cars,
         race_view,
         &view.polygon.sun,
         view.drawn_view(race),
@@ -253,6 +256,7 @@ fn draw_view(
     load_car(o.race, &o.scene.scratch, car)?;
     fetch_value(
         o.race,
+        (&o.race.frame.cars).into(),
         o.race.shared.view_cell().into(),
         o.scene.scratch.main_view(car),
     )?;
@@ -261,6 +265,7 @@ fn draw_view(
     if has_mirror {
         fetch_value(
             o.race,
+            (&o.race.frame.cars).into(),
             o.race.shared.view_cell().into(),
             o.scene.scratch.mirror(car),
         )?;
@@ -357,9 +362,10 @@ fn draw_players_beside(
     let own = |p: usize,
                view: &ViewScratch,
                window: Option<crate::scene::workers::DrawReads<'_>>,
+               cars: crate::race::frame_view::FrameCarsRef<'_>,
                race_view: crate::race::view_store::DrawnViewRef<'_>| {
         player(p as u32, view, window);
-        fetch_value(o.race, race_view, view)
+        fetch_value(o.race, cars, race_view, view)
     };
     // A view and its mirror for each of up to four players: no heap in the usual race.
     let mut pieces: SmallVec<[Piece; 8]> = SmallVec::new();
@@ -387,11 +393,11 @@ fn draw_players_beside(
      -> Result<(), Refused> {
         match pieces[run.n] {
             Piece::Scene(p) => {
-                own(p, run.view, Some(reads), reads.view)?;
+                own(p, run.view, Some(reads), reads.frame_cars, reads.view)?;
                 view_scene(o, run, filters[run.n], reads)
             }
             Piece::Mirror(p) => {
-                own(p, run.view, None, reads.view)?;
+                own(p, run.view, None, reads.frame_cars, reads.view)?;
                 view_mirror(o, p, run, reads)
             }
         }
@@ -403,6 +409,7 @@ fn draw_players_beside(
                 p,
                 o.scene.scratch.main_view(p),
                 None,
+                (&o.race.frame.cars).into(),
                 o.race.shared.view_cell().into(),
             )?;
             o.scene.scratch.main_view(p).hand_off.put(o.race);
