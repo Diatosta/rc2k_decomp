@@ -2,7 +2,7 @@
 //! numbers for the key's states.
 
 use super::*;
-use rc2k_core::d3d::pixel::{Comparison, Culling};
+use rc2k_core::draw_calls::pixel::{Comparison, Culling};
 
 /// Which of a pipeline's states a key sets differently from the key before it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -56,7 +56,7 @@ impl PipelineKey {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rc2k_core::d3d::pixel::BlendFactor;
+    use rc2k_core::draw_calls::pixel::BlendFactor;
 
     fn key() -> PipelineKey {
         PipelineKey {

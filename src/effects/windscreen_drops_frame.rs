@@ -2,7 +2,7 @@
 //! each live item (with the drift on, its motion eased toward the drift at its cell and its place
 //! moved). An item dies off the map (x or z past 0x7FF) or on the edge mask; else its place is
 //! turned and its six corners projected into the vertex ring (0xC0 bytes each; the ring wraps back
-//! to its start, and the batch is drawn by `d3d::draw_marks_windscreen_drops`, the platform's).
+//! to its start, and the batch is drawn by `draw_calls::fans::draw_marks_windscreen_drops`, the platform's).
 //! Then, with fewer live than the settings' `windscreen_drops_wanted` and the drift on, new drops are spawned.
 //!
 //! Works on the effects settings.
@@ -59,14 +59,14 @@ fn refusal(
     })
 }
 
-/// The batch's draw of its first `drops` drops (`d3d::draw_marks_windscreen_drops`; its result
+/// The batch's draw of its first `drops` drops (`draw_calls::fans::draw_marks_windscreen_drops`; its result
 /// unread).
 pub fn draw_batch(
     scene: &crate::scene::owner::Scene,
     gfx: &crate::gfx::owner::Gfx,
     drops: u32,
 ) -> Result<(), Refused> {
-    crate::d3d::draw_marks_windscreen_drops::draw_marks_windscreen_drops(
+    crate::draw_calls::fans::draw_marks_windscreen_drops::draw_marks_windscreen_drops(
         scene.scratch.game_scratch(),
         gfx,
         drops,
@@ -75,7 +75,7 @@ pub fn draw_batch(
 }
 
 pub fn windscreen_drops_frame(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     frame: &Frame,
     masks: &Masks,
     drops: &WindscreenDrops,

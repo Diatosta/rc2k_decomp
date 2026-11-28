@@ -24,7 +24,7 @@
 //! write over the constants after the record) and a size's place of 0x1000 or more when made (it
 //! would read that far past the list).
 
-use crate::d3d::owner::D3d;
+use crate::draw_calls::owner::DrawCalls;
 use crate::errors::{BadInput, Refused};
 use crate::gfx::modes::Modes;
 use crate::gfx::owner::{Display, Gfx};
@@ -110,7 +110,7 @@ fn modes_of(display: &Display, kind: u32) -> Option<Vec<usize>> {
 /// made without modes).
 pub fn screen_mode_choices(
     gfx: &Gfx,
-    d3d: &D3d,
+    draw_calls: &DrawCalls,
     system: &crate::system::owner::System,
     try_choice: bool,
 ) -> Result<bool, Refused> {
@@ -157,11 +157,17 @@ pub fn screen_mode_choices(
                 list_mode(display, place)?,
                 display.modes.borrow().third_bits[third as usize],
             );
-            let tried = crate::gfx::try_screen_mode::try_screen_mode(gfx, system, d3d, mode)?;
-            let worked =
-                tried && mc::kept(display.choices.mipmapping.get(), d3d.cards.get().mips.get());
+            let tried =
+                crate::gfx::try_screen_mode::try_screen_mode(gfx, system, draw_calls, mode)?;
+            let worked = tried
+                && mc::kept(
+                    display.choices.mipmapping.get(),
+                    draw_calls.settings.get().mips.get(),
+                );
             if worked {
-                crate::gfx::keep_race_screen_mode::keep_race_screen_mode(gfx, system, d3d, mode)?;
+                crate::gfx::keep_race_screen_mode::keep_race_screen_mode(
+                    gfx, system, draw_calls, mode,
+                )?;
                 // A size chosen from the list is no longer the window's own.
                 if crate::gfx::monitor_sizes::size_of_mode(mode)
                     != crate::gfx::monitor_sizes::window()
@@ -175,16 +181,16 @@ pub fn screen_mode_choices(
             }
             return Ok(true);
         }
-        return rebuild(display, d3d, current, modes);
+        return rebuild(display, draw_calls, current, modes);
     }
     display.choices.card.set(kind);
-    rebuild(display, d3d, display.mode.race_mode.get(), modes)
+    rebuild(display, draw_calls, display.mode.race_mode.get(), modes)
 }
 
 /// The list made again, `current` the mode kept.
 fn rebuild(
     display: &Display,
-    d3d: &D3d,
+    draw_calls: &DrawCalls,
     current: u32,
     modes: Option<Vec<usize>>,
 ) -> Result<bool, Refused> {
@@ -314,7 +320,10 @@ fn rebuild(
             .set(display.choices.resolutions.get() + 1);
         listed.push(l.mode);
     }
-    display.choices.mip_limit.set(d3d.cards.get().mips.get());
+    display
+        .choices
+        .mip_limit
+        .set(draw_calls.settings.get().mips.get());
     display.choices.listed.set(true);
     display
         .choices

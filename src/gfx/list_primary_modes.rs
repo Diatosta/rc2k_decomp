@@ -13,10 +13,10 @@ pub const PRIMARY: u32 = 0x1000;
 pub fn list_primary_modes(
     display: &Display,
     system: &crate::system::owner::System,
-    d3d: &crate::d3d::owner::D3d,
+    draw_calls: &crate::draw_calls::owner::DrawCalls,
 ) -> Result<(), Refused> {
     standalone_modes(display, PRIMARY)?;
-    mark_3d_modes(display, system, d3d, PRIMARY)?;
+    mark_3d_modes(display, system, draw_calls, PRIMARY)?;
     Ok(())
 }
 

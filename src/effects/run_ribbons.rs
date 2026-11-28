@@ -80,7 +80,7 @@ fn colour_at(
 
 /// The streak step at e (see the header): whether the entry dies.
 fn streak(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     view_matrix: &crate::scene::matrix::Matrix,
     ring: &Ring,
     e: u32,
@@ -145,7 +145,7 @@ fn move_on(ring: &Ring, e: u32, effects: &crate::effects::owner::Effects) {
 }
 
 pub fn run_ribbons(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     ring: &Ring,
     scene: &crate::scene::owner::Scene,
     effects: &crate::effects::owner::Effects,

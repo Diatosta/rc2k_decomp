@@ -32,7 +32,7 @@ LAYERS = {
     # 1: the platform: the only code that talks to the system and to SDL.
     "platform": 1, "platform_link": 1, "threading": 1, "logfile": 1, "files": 1, "clock": 1, "language": 1,
     # 2: engine services over the platform: drawing, pictures, sound, input, film, wire.
-    "render": 2, "gfx": 2, "text": 2, "d3d": 2, "audio": 2, "sound": 2, "input": 2, "video": 2, "net": 2,
+    "render": 2, "gfx": 2, "text": 2, "draw_calls": 2, "audio": 2, "sound": 2, "input": 2, "video": 2, "net": 2,
     # 3: the simulation and the race.
     "physics": 3, "scene": 3, "effects": 3, "hud": 3, "drive": 3, "race": 3,
     "records": 3, "saves": 3, "settings": 3, "service": 3, "game_data": 3,

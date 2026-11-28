@@ -42,7 +42,7 @@ are the software one. `shaders/` holds the shader sources and their compiled for
 
 ## Calls and callers
 
-It is fed by `d3d::device` and uses [`gfx`](Module-gfx) for pixel formats and the 2D
+It is fed by `draw_calls::fans::noted` and uses [`gfx`](Module-gfx) for pixel formats and the 2D
 picture. Nothing in the game's logic calls it directly.
 
 ## Related pages

@@ -33,7 +33,7 @@ fn abs16(a: u32, b: u32) -> u32 {
 )]
 pub fn draw_flare_part(
     engine_tables: crate::math::engine_tables::EngineTablesRef,
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     corner: u32,
     angle: u32,
     alpha: u32,

@@ -98,7 +98,10 @@ fn option_item(o: Owners<'static>, item: Item) -> Result<(), Refused> {
             set(&o, other, steps::flip(get(&o, other) as u32) as i32);
             // `gfx::screen_mode_choices` makes the list again; its answer is not needed here.
             crate::gfx::screen_mode_choices::screen_mode_choices(
-                o.gfx, &o.gfx.d3d, o.system, false,
+                o.gfx,
+                &o.gfx.draw_calls,
+                o.system,
+                false,
             )?;
         }
         Kind::SwitchAudio => {

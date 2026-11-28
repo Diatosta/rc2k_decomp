@@ -21,7 +21,7 @@ const STATES: [(u32, u32); 8] = [
 ];
 
 pub fn windscreen_drops_setup(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     drops: &WindscreenDrops,
     scene: &crate::scene::owner::Scene,
 ) {

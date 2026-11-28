@@ -25,7 +25,7 @@ fn less(k: f32, z: f32) -> [u8; 10] {
     reason = "the effects' groups, the owners and the vertex buffer"
 )]
 pub(super) fn run_windscreen_flakes(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     masks: &Masks,
     drops: &WindscreenDrops,
     fl: &WindscreenFlakes,
@@ -45,7 +45,7 @@ pub(super) fn run_windscreen_flakes(
     reason = "the effects' groups, the owners and the vertex buffer"
 )]
 fn run(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     masks: &Masks,
     drops: &WindscreenDrops,
     fl: &WindscreenFlakes,

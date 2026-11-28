@@ -1,7 +1,7 @@
 //! The HUD's variables, the whole of them the HUD's: the rectangle table, the quad record, the
 //! layouts' set-up values and floats, the dials' and needles' work variables, the batch's
 //! vertices (`HudBlock.vertices`, 0x400 of them), indices (`HudBlock.indices`, 0x600) and the
-//! two counts. Only `hud` and `d3d::draw_hud_batch` (which reads `vertices` and `indices`) read
+//! two counts. Only `hud` and `draw_calls::fans::draw_hud_batch` (which reads `vertices` and `indices`) read
 //! or write it.
 //!
 //! One struct (`HudBlock`), plain fields, held by `owner::Hud` and lent `&mut` down the HUD's

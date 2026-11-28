@@ -1,7 +1,7 @@
 use super::*;
 
 use crate::render::{TestCommand, list};
-use rc2k_core::d3d::render_state::{RenderState, STATES};
+use rc2k_core::draw_calls::render_state::{RenderState, STATES};
 
 fn fan(corners: usize, states: [u32; STATES]) -> TestCommand {
     TestCommand::Fan {

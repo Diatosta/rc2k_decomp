@@ -11,7 +11,7 @@ or the standard library. If you are porting to a new system, this is the folder 
 
 Its own statics, not an owner: the window and the screen's pixels (`Screen` in
 `src/shell/screen.rs`), the 3D layer's handles and the list of drawing commands being built
-(`src/d3d/device.rs`, in `d3d` since it builds on the scene's drawing parts), the sound device and its buffers (`rc2k_platform/src/sound.rs`).
+(`src/draw_calls/fans/noted.rs`, in `draw_calls` since it builds on the scene's drawing parts), the sound device and its buffers (`rc2k_platform/src/sound.rs`).
 
 ## Main entry points
 
@@ -21,7 +21,7 @@ Its own statics, not an owner: the window and the screen's pixels (`Screen` in
 | `lock_surface`, `unlock_surface`, `show_frame_now` | `src/shell/screen.rs`, `src/shell/frame.rs` | Access to the screen's pixels (`shell::screen`), and putting the finished picture on the window (`shell::frame`, which calls the platform's window and renderer wrappers) (a frame of another size than the window's, the menus' 800 x 600, is fitted by `rc2k_core::gfx::screen_fit`). |
 | `frame_shown`, `set_display` | `rc2k_platform/src/pacing.rs` | The frames' pace: after a frame is shown, the wait until the next one is due, on the display's refresh or by the graphics page's frame limit. |
 | `pump` | `src/shell/events.rs` | Handles the window's and the devices' events (the game-facing half: see [`shell`](Module-small-modules)). |
-| `draw_fan`, `flush`, `take_noted` | `src/d3d/device.rs` | Where the 3D layer's calls become drawing commands for a renderer. |
+| `draw_fan`, `flush`, `take_noted` | `src/draw_calls/fans/noted.rs` | Where the 3D layer's calls become drawing commands for a renderer. |
 | `open_device`, `create_buffer`, `play`, `set_volume` ... | `rc2k_platform/src/sound.rs` | Sound buffers and their mixing into SDL's output. |
 | `SdlBackend`, `pad_added`, `pad_removed` | `rc2k_platform/src/input.rs` | Controllers, wheels and force feedback through SDL. |
 | `Backend`, `DeviceInfo`, `Reading`, `Effect` | `rc2k_platform/src/pad_backend.rs` | What a controller gives and takes, as values; `input::pad` asks the backend that `SdlBackend` registers. |
@@ -45,7 +45,7 @@ into the few kinds the game looks at.
 
 It hands drawing to [`render`](Module-render) and takes pixel formats from [`gfx`](Module-gfx).
 It is called by [`audio`](Module-audio), [`system`](Module-system), [`menu`](Module-menu),
-[`scene`](Module-scene), [`d3d`](Module-d3d), [`net`](Module-net), [`input`](Module-input) and
+[`scene`](Module-scene), [`draw_calls`](Module-draw-calls), [`net`](Module-net), [`input`](Module-input) and
 `threading`.
 
 ## Related pages

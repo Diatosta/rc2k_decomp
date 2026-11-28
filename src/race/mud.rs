@@ -1,8 +1,8 @@
 //! `race::loadlevel_init`'s "render3d initmud": 64 KB on `CourseLists.mud_list[0]` for the mud
 //! (`mud`), the car's mud file (`files\b\mudfile.0xx`, xx the car's file number) read into it, the
 //! mud's state cleared, and 256 colours sampled from a picture surface
-//! (`Textures::first_textures[193]`, locked and unlocked by `d3d::lock_texture` /
-//! `d3d::unlock_texture`).
+//! (`Textures::first_textures[193]`, locked and unlocked by `draw_calls::texture_store::lock_texture` /
+//! `draw_calls::texture_store::unlock_texture`).
 
 use crate::errors::BadInput;
 use crate::errors::Refused;
@@ -114,9 +114,9 @@ fn clear_mud_state(shared: &RaceShared) {
     v.mud_turn_b[0] = 0;
 }
 
-/// Samples 256 colours from the locked surface (`d3d::lock_texture`): colour n at
+/// Samples 256 colours from the locked surface (`draw_calls::texture_store::lock_texture`): colour n at
 /// (0x89 + (n & 3) + (n >> 5) * 4, 0x68 + ((n & 0x1C) >> 2)) by `mud_pixel`; then unlocks it
-/// (`d3d::unlock_texture`).
+/// (`draw_calls::texture_store::unlock_texture`).
 fn sample_mud_colours(
     shared: &RaceShared,
     scene: &crate::scene::owner::Scene,
@@ -125,13 +125,19 @@ fn sample_mud_colours(
 ) -> Result<(), Refused> {
     let textures = &scene.textures;
     // `Textures::first_textures[193]`: the surface sampled.
-    crate::d3d::lock_texture::lock_texture_in(gfx, textures.first_textures()[193])?;
+    crate::draw_calls::texture_store::lock_texture::lock_texture_in(
+        gfx,
+        textures.first_textures()[193],
+    )?;
     // Logic in `rc2k_core::race::mud::sample_place`.
     for n in 0..rc2k_core::race::mud::SAMPLES {
         let (x, y) = rc2k_core::race::mud::sample_place(n);
         shared.vars_mut().mud_colours[n as usize] = mud_pixel(x, y, gfx, system)?;
     }
-    crate::d3d::unlock_texture::unlock_texture(gfx, textures.first_textures()[193])?;
+    crate::draw_calls::texture_store::unlock_texture::unlock_texture(
+        gfx,
+        textures.first_textures()[193],
+    )?;
     Ok(())
 }
 

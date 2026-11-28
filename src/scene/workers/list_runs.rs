@@ -119,18 +119,18 @@ fn put_run(
     mut run: AsideRun,
     put_view: &mut dyn FnMut(&ViewScratch, &ViewScratch),
 ) -> Result<(), Refused> {
-    let carried = crate::d3d::run_states::carried(&part.cache);
-    crate::d3d::run_states::patch(&mut run.noted.commands, &run.states, &carried);
-    let now = crate::d3d::render_cache::current(&part.cache);
-    if crate::d3d::run_states::drew_before_texture(&run.noted.commands, &run.states)
-        && !crate::d3d::render_cache::same_texture(&now, &start.cache)
+    let carried = crate::draw_calls::states::run_states::carried(&part.cache);
+    crate::draw_calls::states::run_states::patch(&mut run.noted.commands, &run.states, &carried);
+    let now = crate::draw_calls::states::render_cache::current(&part.cache);
+    if crate::draw_calls::states::run_states::drew_before_texture(&run.noted.commands, &run.states)
+        && !crate::draw_calls::states::render_cache::same_texture(&now, &start.cache)
     {
         crate::program_log::log(
             "workers: a list's run drew before setting its texture (not as one thread)",
         );
     }
-    crate::d3d::device::put_noted(part, run.noted);
-    crate::d3d::run_states::carry_set(&part.cache, &run.states);
+    crate::draw_calls::fans::noted::put_noted(part, run.noted);
+    crate::draw_calls::states::run_states::carry_set(&part.cache, &run.states);
     {
         let run_part = scratch.part();
         crate::scene::point_records::put_written(&run_part, part);
@@ -140,7 +140,7 @@ fn put_run(
         crate::scene::view_matrices::set_part_columns(part, run.columns);
     }
     put_view(&scratch.view(), owner.list_start.get());
-    crate::d3d::device::forget_states(part);
+    crate::draw_calls::fans::noted::forget_states(part);
     run.result
 }
 
@@ -176,7 +176,7 @@ pub fn draw_list_in_runs<'a>(
     }
     let start = AsideStart {
         point_count,
-        cache: crate::d3d::render_cache::current(&part.cache),
+        cache: crate::draw_calls::states::render_cache::current(&part.cache),
         columns: crate::scene::view_matrices::part_columns(part),
         control: crate::math::x87::control_word(),
         in_race: part.in_race.get(),

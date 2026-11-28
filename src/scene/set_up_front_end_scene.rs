@@ -96,7 +96,7 @@ pub fn set_up_front_end_scene_in(o: crate::owners::Owners<'static>) -> Result<()
             tables.texture_tags[texture] = tag;
         }
     }
-    crate::scene::set_up_textures::set_up_textures(shared, scene, o.gfx, &o.gfx.d3d)?;
+    crate::scene::set_up_textures::set_up_textures(shared, scene, o.gfx, &o.gfx.draw_calls)?;
     crate::logfile::load_times::phase("front end scene: object memory, lights");
     set_up_object_memory(race, scene)?;
     clear_slot_kinds(scene);

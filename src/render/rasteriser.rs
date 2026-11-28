@@ -1,14 +1,14 @@
 //! A software rasteriser: what Direct3D 5 did with the
 //! game's polygons. The game hands over triangle fans of `D3DTLVERTEX` (x, y, z, 1/w
 //! as floats, the colour and the specular as ARGB, u, v), already projected, lit and
-//! clipped (`d3d::draw_fan_unclipped`); this draws them into the screen's memory with
+//! clipped (`draw_calls::fans::draw_fan_unclipped`); this draws them into the screen's memory with
 //! the render states the game set, and a depth buffer of floats.
 //!
 //! What it does, by the states (`DrawState`, decoded from DirectX 5's numbers):
 //! - culling: the game never sets 0x16, so Direct3D's default holds, triangles wound
 //!   counter-clockwise on the screen are not drawn;
 //! - the depth test (0x07 on, 0x17 the comparison) and its writing (0x0E);
-//! - the texture (state 1 by `d3d::set_texture`), sampled at the nearest texel, or from
+//! - the texture (state 1 by `draw_calls::states::set_texture`), sampled at the nearest texel, or from
 //!   the four around it when the filters ask for linear (0x11 at 2, 0x12 at 2, 5 or 6), with
 //!   the perspective put right (u / w, v / w and 1 / w interpolated), wrapped (0x03
 //!   at 1) or clamped (3); mixed with the colour by 0x15 (2 modulate, 4 modulate
@@ -36,8 +36,8 @@ use std::arch::x86_64::*;
 use self::simd::*;
 use self::texels::*;
 pub(crate) use self::texels::{table_for, to_argb};
-use rc2k_core::d3d::pixel::{BlendFactor, Comparison, Culling, Mixing};
-use rc2k_core::d3d::render_state::DrawState;
+use rc2k_core::draw_calls::pixel::{BlendFactor, Comparison, Culling, Mixing};
+use rc2k_core::draw_calls::render_state::DrawState;
 use rc2k_core::gfx::texture_levels::lower_levels;
 use std::cell::Cell;
 

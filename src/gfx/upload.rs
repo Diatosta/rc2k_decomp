@@ -1,4 +1,4 @@
-//! The texture upload's surface description (the locked surface's pitch and pixels). A surface's `Lock` fills the description; `d3d::texture_lock` and
+//! The texture upload's surface description (the locked surface's pitch and pixels). A surface's `Lock` fills the description; `draw_calls::texture_store::texture_lock` and
 //! `upload_texture_picture` read the pitch and the pixels.
 
 use std::cell::Cell;

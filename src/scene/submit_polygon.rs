@@ -10,9 +10,10 @@
 //! x87; one that is not a number fails), else "Error" is logged, the buffer shown by
 //! `scene::show_bad_polygon` and nothing drawn. Then, with 3D, the fan.
 
-use crate::d3d::draw_fan_unclipped::with_polygon;
-use crate::d3d::vertices_store::PolygonVertices;
-use crate::d3d::{NO_TEXTURE, Vertex};
+use crate::draw_calls::fans::Vertex;
+use crate::draw_calls::fans::draw_fan_unclipped::with_polygon;
+use crate::draw_calls::fans::vertices_store::PolygonVertices;
+use crate::draw_calls::texture_store::NO_TEXTURE;
 use crate::memory::session::Screen;
 
 // ---- game data ----
@@ -22,9 +23,9 @@ const ERROR_TEXT: &std::ffi::CStr = c"Error";
 
 /// What the function asks of the code around it.
 pub trait Outside {
-    /// The texture set last (`d3d::render_cache`).
+    /// The texture set last (`draw_calls::states::render_cache`).
     fn texture(&self) -> u32;
-    /// `d3d::set_texture`.
+    /// `draw_calls::states::set_texture`.
     fn set_texture(&mut self, texture: u32);
     /// Draws the fan.
     fn draw_fan(&mut self, vertices: &[Vertex]);
@@ -83,13 +84,13 @@ pub struct Game<'a>(
 
 impl Outside for Game<'_> {
     fn texture(&self) -> u32 {
-        crate::d3d::render_cache::texture(self.0)
+        crate::draw_calls::states::render_cache::texture(self.0)
     }
     fn set_texture(&mut self, texture: u32) {
-        crate::d3d::set_texture::set_texture(self.0, texture);
+        crate::draw_calls::states::set_texture::set_texture(self.0, texture);
     }
     fn draw_fan(&mut self, vertices: &[Vertex]) {
-        crate::d3d::device::draw_fan(self.0, vertices);
+        crate::draw_calls::fans::note_fan::draw_fan(self.0, vertices);
     }
     fn bad_vertex(&mut self, buffer: &PolygonVertices, screen: &Screen) {
         crate::logfile::log_write::log_nul(&ERROR_TEXT, true, 1);

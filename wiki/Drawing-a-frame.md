@@ -8,7 +8,7 @@ parts (menus, text, the HUD) come in, and how views are drawn on several threads
 
 The game side is `src/scene/` (objects, polygons, textures, lighting), `src/race/frame_draw/`
 and `src/race/draw_race_scene.rs` (what a race draws), `src/effects/` and `src/hud/`. The thin
-layer between game and renderer is `src/d3d/` and `src/d3d/device.rs`. The renderers
+layer between game and renderer is `src/draw_calls/` (`fans/noted.rs` collects the commands). The renderers
 are in `src/render/`.
 
 ## The idea in one paragraph
@@ -96,23 +96,23 @@ face names a texture slot, and `scene::load_slot_textures` and its relatives mak
 pictures this frame needs are loaded at a sensible size (`texture_levels.rs`,
 `texture_needs.rs`).
 
-## The thin layer: `d3d`
+## The thin layer: `draw_calls`
 
 The game's 3D code ends in a handful of calls: set a render state
-(`d3d::set_render_state`), set the texture (`d3d::set_texture`), draw a fan of finished
-vertices (`d3d::draw_fan`), draw the HUD's batch of triangles (`d3d::draw_hud_batch`), clear
+(`draw_calls::states::set_render_state`), set the texture (`draw_calls::states::set_texture`), draw a fan of finished
+vertices (`draw_calls::fans::draw_fan`), draw the HUD's batch of triangles (`draw_calls::fans::draw_hud_batch`), clear
 the depth buffer. A **render state** is a numbered setting: depth test on or off, how a
 see-through pixel blends, fog on or off, texture filtering.
 
 In this program these calls draw nothing. They **note** what was asked
-(`src/d3d/recorder.rs`, `src/d3d/device.rs`) as a list of commands.
+(`src/draw_calls/fans/recorder.rs`, `src/draw_calls/fans/noted.rs`) as a list of commands.
 
 ## The command list
 
 `src/render/mod.rs` defines what the renderers must agree on (how a frame ends is `render/frame_end.rs` on the systems with a window and `render/frame_end_panel.rs` on the handheld, chosen once, with the same function names; the backend that runs, the GPU API's or the OpenGL one, is held behind one lock in `render/backend.rs`, never both):
 
 - `Command::Fan`: a span of vertices, the render states in force, the texture, and the fan's
-  bounds on the screen. The states are a `RenderState` (`rc2k_core::d3d::render_state`): the
+  bounds on the screen. The states are a `RenderState` (`rc2k_core::draw_calls::render_state`): the
   device's state words and, decoded from them once, the `DrawState` (culling, depth test,
   alpha test, blend, fog, mixing, filters) that the rasteriser and the batches read by field.
 - `Command::Clear`: set the depth buffer back in a rectangle (a new view begins). The game does not
@@ -233,5 +233,5 @@ are described in [Threads and shared state](Threads-and-shared-state).
 | The screen's memory and the window | `src/shell/screen.rs` |
 
 Next: [Sound and music](Sound-and-music). See also [Module-scene](Module-scene),
-[Module-render](Module-render), [Module-d3d](Module-d3d), [Module-gfx](Module-gfx),
+[Module-render](Module-render), [Module-draw-calls](Module-draw-calls), [Module-gfx](Module-gfx),
 [Object files](Object-files), [Course files](Course-files).

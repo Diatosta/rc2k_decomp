@@ -82,7 +82,7 @@ What `platform/` still reaches up to: the screen-mode and renderer-switching cod
 `set_screen_mode`, the renderer swaps: they read the game's graphics owner and the renderers) and a few single uses
 (`input::pad`, `gfx::notice_text`, `install::mac_bundle`). The program's ending and fault report are
 reached from below through handlers registered at start (`platform::ffi::process`), and the 3D layer's recorder is
-`d3d::device`.
+`draw_calls::fans::noted`.
 
 ## `threading`: the game's threads
 

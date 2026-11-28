@@ -1,4 +1,4 @@
-//! The 3D scene: the game's own code above the Direct3D layer (`d3d`).
+//! The 3D scene: the game's own code above the Direct3D layer (`draw_calls`).
 
 pub mod add_car_light;
 pub mod add_car_lights;

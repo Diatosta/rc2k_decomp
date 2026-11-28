@@ -35,7 +35,7 @@ audio driver for it, and is there a GPU API SDL's GPU device supports (Vulkan, M
 | `input.rs` | Joysticks, gamepads and wheels as the game's controllers; force feedback through SDL's haptics. | Add a controller mapping if SDL does not know the built-in pad. |
 | `sound.rs` | Sound output: a small mixer that plays the game's sound buffers, with volume, pan and 3D placing, into one SDL audio stream. | Nothing, where SDL has audio. |
 | `shell/film.rs` | The films, decoded with `rc2k_core::film` and shown as frames. | Nothing. |
-| (`d3d/device.rs`, not in the platform) | The 3D layer the game's drawing code stands on: textures, the start and end of a scene, and collecting the drawing commands for a renderer. | Nothing. |
+| (`draw_calls/`, not in the platform) | The 3D layer the game's drawing code stands on: textures, the start and end of a scene, and collecting the drawing commands for a renderer. | Nothing. |
 | `sync.rs` | Threads, events and locks, on Rust's standard library. | Nothing. |
 | `timing.rs` | Counters, the clocks and the optional profiler (the log line that reads them is `shell/timing_report.rs`). | Nothing, unless you want the profiler. |
 | `pacing.rs` | The frames' pace: one frame for each refresh of the display SDL reports (60 a second when it reports none), by sleeping until the next frame is due. | Nothing. If your way of showing a frame already waits for the display, say so in `set_display` and the pace does not wait as well. |

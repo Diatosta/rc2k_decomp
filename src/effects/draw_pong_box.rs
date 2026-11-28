@@ -36,14 +36,14 @@ fn corners(pong: &Pong, fl: &WindscreenFlakes, v: &[[u8; 10]; 4]) {
 /// The corners projected, and their depth.
 fn projected(
     front: &crate::scene::polygon_work_store::PolygonWork,
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     fl: &WindscreenFlakes,
 ) {
     projected_x87(front, buffer, &mut fl.tables.borrow_mut());
 }
 
 pub(super) fn draw_pong_box(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     pong: &Pong,
     fl: &WindscreenFlakes,
     v: [[u8; 10]; 4],
@@ -113,7 +113,7 @@ fn corners_x87(v: &[[u8; 10]; 4], p: &PongState, sq: &mut WindscreenFlakeTables)
 /// place on the screen and its depth times the inverse scale into the four vertices.
 fn projected_x87(
     front: &crate::scene::polygon_work_store::PolygonWork,
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     sq: &mut WindscreenFlakeTables,
 ) {
     let inverse = bh::ld(sq.inverse);

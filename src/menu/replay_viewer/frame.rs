@@ -2,9 +2,9 @@
 //! replay's end (`replay_at_end`) the screen is cleared (`gfx::clear_back_surface`); the scene
 //! begins; unless at the end, the block's cameras are put into it (`drive::replay_frame_marks`)
 //! and the frame is drawn (`race::show_replay_still`). When a picture is asked
-//! (`snapshot_asked`), the request is cleared, the scene ends (`d3d::end_scene`), the picture is
+//! (`snapshot_asked`), the request is cleared, the scene ends (`draw_calls::states::scene_layer::end_layer`), the picture is
 //! saved (`snapshot`) and shown. Else, when stopped (`viewer_stopped` 1), the list's
-//! texture (`viewer_list_texture`, `d3d::set_texture`), eight render states, each item, the bar's
+//! texture (`viewer_list_texture`, `draw_calls::states::set_texture`), eight render states, each item, the bar's
 //! quads (`drive::tyre_quad`: the frame, with blocks the bar, the two marks and the place shown
 //! along it, the four buttons) and the panel (`menu::replay_viewer::panel`) are drawn; the scene
 //! ends and the frame is shown (`gfx::show_frame`).
@@ -25,7 +25,10 @@ pub(super) fn viewer_frame(o: Owners<'static>) -> Result<bool, Refused> {
         crate::gfx::clear_back_surface::clear_back_surface(gfx, system)?;
     }
     // Beginning the scene cannot fail.
-    crate::d3d::device::begin_layer(&o.gfx.d3d, o.scene.scratch.game_scratch());
+    crate::draw_calls::states::scene_layer::begin_layer(
+        &o.gfx.draw_calls,
+        o.scene.scratch.game_scratch(),
+    );
     if !race.shared.replay_file().replay_at_end {
         crate::drive::replay_frame_marks::replay_frame_marks(race)?;
         crate::race::show_replay_still::show_replay_still(race, o)?;
@@ -33,14 +36,14 @@ pub(super) fn viewer_frame(o: Owners<'static>) -> Result<bool, Refused> {
     if replay.replay_view().snapshot_asked.get() {
         replay.replay_view().snapshot_asked.set(false);
         // Nor can ending it.
-        crate::d3d::device::end_layer(&o.gfx.d3d);
+        crate::draw_calls::states::scene_layer::end_layer(&o.gfx.draw_calls);
         crate::menu::replay_viewer::snapshot::viewer_snapshot(gfx, o.system)?;
     } else {
         let stopped_now = race.shared.replay_file().viewer_stopped;
         if stopped_now {
             stopped(race, o)?;
         }
-        crate::d3d::device::end_layer(&o.gfx.d3d);
+        crate::draw_calls::states::scene_layer::end_layer(&o.gfx.draw_calls);
         // The highlighted button's name goes over the finished frame; a render has none.
         if stopped_now && !crate::video::active() {
             crate::menu::replay_viewer::tip::draw(o)?;
@@ -61,9 +64,12 @@ fn stopped(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
     let shared = &race.shared;
     use rc2k_core::race::viewer_flow::{LIST_STATES, bar_places, mark_x, place_x};
     let part = o.scene.scratch.game_scratch();
-    crate::d3d::set_texture::set_texture(part, shared.replay_file().viewer_list_texture);
+    crate::draw_calls::states::set_texture::set_texture(
+        part,
+        shared.replay_file().viewer_list_texture,
+    );
     for (value, state) in LIST_STATES {
-        crate::d3d::set_render_state::set_render_state(part, value, state);
+        crate::draw_calls::states::set_render_state::set_render_state(part, value, state);
     }
     let list = &replay.replay_view().viewer_list;
     for (index, item) in (0..).zip(&list.items) {

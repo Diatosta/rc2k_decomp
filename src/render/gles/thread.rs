@@ -168,7 +168,7 @@ impl Front {
             pending,
             &mut self.background_held,
             bytes,
-            crate::d3d::device::handles().pictures,
+            crate::draw_calls::handles::handles().pictures,
             |rows| {
                 picture = Some(rows.to_vec());
                 Ok(())

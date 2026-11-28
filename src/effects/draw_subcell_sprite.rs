@@ -28,7 +28,7 @@ const SUBCELLS: u32 = 0x400;
 /// The square about the projected place.
 fn square(
     front: &crate::scene::polygon_work_store::PolygonWork,
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     effects: &crate::effects::owner::Effects,
 ) {
     square_x87(front, buffer, &mut effects.frame.draw_work.borrow_mut());
@@ -40,7 +40,7 @@ fn square(
     reason = "the original's registers, the effects' groups and the owners"
 )]
 pub(super) fn draw_subcell_sprite(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     masks: &Masks,
     ring: &Ring,
     scene: &crate::scene::owner::Scene,
@@ -108,7 +108,7 @@ use crate::math::x87_float as bh;
 /// projected, the half side scaled by the depth, and the four vertices' corners about the place.
 fn square_x87(
     front: &crate::scene::polygon_work_store::PolygonWork,
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     dw: &mut DrawWork,
 ) {
     let [x, y, depth] = dw.turned.map(bh::ld);

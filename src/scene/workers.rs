@@ -686,7 +686,7 @@ fn draw_parts(
     // The render states' cache as the list began, what each other part starts from.
     let scratch_owner = &owners.scene.scratch;
     let first_cache = &scratch_owner.game_scratch().cache;
-    let cache_start = crate::d3d::render_cache::current(first_cache);
+    let cache_start = crate::draw_calls::states::render_cache::current(first_cache);
     // The held matrix columns likewise (`scene::view_matrices::Held`), in the race's
     // matrices; every part, the first too, holds its own while the scope is open.
     let point_count = owners.race.course.course.borrow().scene_point_count;
@@ -716,7 +716,7 @@ fn draw_parts(
         let view = scratch_owner.claim_view(slots[n], &turn);
         scratch.points.begin_run(point_count);
         crate::math::x87::set_control_word(control);
-        crate::d3d::run_states::begin_run(scratch, &cache_start);
+        crate::draw_calls::states::run_states::begin_run(scratch, &cache_start);
         crate::scene::view_matrices::begin_part(scratch, columns_start);
         let result = part(
             PartRun {
@@ -727,11 +727,11 @@ fn draw_parts(
             },
             lent.reads(),
         );
-        let states = crate::d3d::run_states::end_run(scratch);
+        let states = crate::draw_calls::states::run_states::end_run(scratch);
         let columns = crate::scene::view_matrices::end_part(scratch).unwrap_or(columns_start);
         ended(n);
         scratch.points.end_run();
-        let noted = crate::d3d::device::take_noted(scratch);
+        let noted = crate::draw_calls::fans::noted::take_noted(scratch);
         set_index(0);
         OtherRun {
             result,
@@ -804,19 +804,23 @@ fn draw_parts(
     for (n, mut run) in others.into_iter().enumerate() {
         result = result.and(run.result);
         // Its fans before it set a state draw with what the earlier runs left.
-        let carried = crate::d3d::run_states::carried(first_cache);
-        crate::d3d::run_states::patch(&mut run.noted.commands, &run.states, &carried);
-        crate::d3d::device::put_noted(scratch_owner.game_scratch(), run.noted);
-        crate::d3d::run_states::carry(first_cache, &run.states, &cache_start);
+        let carried = crate::draw_calls::states::run_states::carried(first_cache);
+        crate::draw_calls::states::run_states::patch(
+            &mut run.noted.commands,
+            &run.states,
+            &carried,
+        );
+        crate::draw_calls::fans::noted::put_noted(scratch_owner.game_scratch(), run.noted);
+        crate::draw_calls::states::run_states::carry(first_cache, &run.states, &cache_start);
         crate::scene::view_matrices::merge_columns(matrices, &columns_start, &run.columns);
         if result.is_ok() {
             // What it draws takes the merged states.
-            crate::d3d::device::forget_states(scratch_owner.game_scratch());
+            crate::draw_calls::fans::noted::forget_states(scratch_owner.game_scratch());
             result = after(n + 1);
         }
     }
     // The game's thread drew run 0 with its own states: the next fan takes the merged ones.
-    crate::d3d::device::forget_states(scratch_owner.game_scratch());
+    crate::draw_calls::fans::noted::forget_states(scratch_owner.game_scratch());
     result
 }
 
@@ -825,7 +829,7 @@ struct OtherRun {
     result: Result<(), Refused>,
     noted: crate::render::CommandList,
     /// Where it set the render states.
-    states: crate::d3d::run_states::RunStates,
+    states: crate::draw_calls::states::run_states::RunStates,
     /// The held matrix columns it left.
     columns: crate::scene::view_matrices::Columns,
 }
@@ -890,7 +894,7 @@ impl<'a> Helper<'a> {
 /// What a part's state was as it handed a piece aside: what the piece starts from.
 struct AsideStart {
     point_count: u32,
-    cache: crate::d3d::render_cache::Cache,
+    cache: crate::draw_calls::states::render_cache::Cache,
     columns: Option<crate::scene::view_matrices::Columns>,
     control: u16,
     in_race: bool,
@@ -904,7 +908,7 @@ struct AsideStart {
 pub struct AsideRun {
     pub result: Result<(), Refused>,
     pub noted: crate::render::CommandList,
-    states: crate::d3d::run_states::RunStates,
+    states: crate::draw_calls::states::run_states::RunStates,
     /// The held matrix columns it left, if it held any.
     columns: Option<crate::scene::view_matrices::Columns>,
 }
@@ -921,13 +925,13 @@ fn run_aside(
     scratch.records_taken.set(start.records_taken);
     scratch.screen_size.set(start.screen_size);
     crate::math::x87::set_control_word(start.control);
-    crate::d3d::run_states::begin_run(scratch, &start.cache);
+    crate::draw_calls::states::run_states::begin_run(scratch, &start.cache);
     crate::scene::view_matrices::set_part_columns(scratch, start.columns);
     let result = piece(scratch, reads);
-    let states = crate::d3d::run_states::end_run(scratch);
+    let states = crate::draw_calls::states::run_states::end_run(scratch);
     let columns = crate::scene::view_matrices::end_part(scratch);
     scratch.points.end_run();
-    let noted = crate::d3d::device::take_noted(scratch);
+    let noted = crate::draw_calls::fans::noted::take_noted(scratch);
     AsideRun {
         result,
         noted,
@@ -977,11 +981,17 @@ impl Aside<'_> {
                 run_aside(&scratch, &self.start, lent.reads(), piece)
             }
         };
-        let carried = crate::d3d::run_states::carried(&self.part.cache);
-        crate::d3d::run_states::patch(&mut run.noted.commands, &run.states, &carried);
-        let now = crate::d3d::render_cache::current(&self.part.cache);
-        if crate::d3d::run_states::drew_before_texture(&run.noted.commands, &run.states)
-            && !crate::d3d::render_cache::same_texture(&now, &self.start.cache)
+        let carried = crate::draw_calls::states::run_states::carried(&self.part.cache);
+        crate::draw_calls::states::run_states::patch(
+            &mut run.noted.commands,
+            &run.states,
+            &carried,
+        );
+        let now = crate::draw_calls::states::render_cache::current(&self.part.cache);
+        if crate::draw_calls::states::run_states::drew_before_texture(
+            &run.noted.commands,
+            &run.states,
+        ) && !crate::draw_calls::states::render_cache::same_texture(&now, &self.start.cache)
         {
             crate::program_log::log(
                 "workers: a piece drawn aside drew before setting its texture (not as one thread)",
@@ -997,8 +1007,8 @@ impl Aside<'_> {
             std::ptr::eq(self.part, self.scratch.game_scratch()),
             "a piece drawn aside of a part other than the first"
         );
-        crate::d3d::device::put_noted(self.part, run.noted);
-        crate::d3d::run_states::carry_set(&self.part.cache, &run.states);
+        crate::draw_calls::fans::noted::put_noted(self.part, run.noted);
+        crate::draw_calls::states::run_states::carry_set(&self.part.cache, &run.states);
         // The point records it wrote, as the part would have them after it; the piece's own
         // set back to 0 for the next piece.
         {
@@ -1006,7 +1016,7 @@ impl Aside<'_> {
             crate::scene::point_records::put_written(&scratch, self.part);
             crate::scene::point_records::clear_written(&scratch);
         }
-        crate::d3d::device::forget_states(self.part);
+        crate::draw_calls::fans::noted::forget_states(self.part);
         run.result
     }
 
@@ -1051,7 +1061,7 @@ pub fn draw_aside<'a, R>(
 ) -> R {
     let start = AsideStart {
         point_count,
-        cache: crate::d3d::render_cache::current(&part.cache),
+        cache: crate::draw_calls::states::render_cache::current(&part.cache),
         columns: crate::scene::view_matrices::part_columns(part),
         control: crate::math::x87::control_word(),
         in_race: part.in_race.get(),

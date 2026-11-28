@@ -66,7 +66,7 @@ pub fn write_screen_pcx(
 ) -> Result<bool, Refused> {
     // A frame the GPU holds (a race, a replay's view, a 3D menu) is not in the canvas yet: the
     // picture would be the canvas's key colour where the 3D is.
-    if let Some(screen) = crate::d3d::device::screen(&system.session.screen.copied()) {
+    if let Some(screen) = crate::draw_calls::fans::noted::screen(&system.session.screen.copied()) {
         crate::render::bring_back(&screen);
     }
     let path = match name {

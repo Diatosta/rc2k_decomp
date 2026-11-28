@@ -9,7 +9,7 @@ use crate::errors::Refused;
 
 /// A number of the score as three digits.
 fn number(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     pong: &Pong,
     fl: &WindscreenFlakes,
     field: fn(&mut PongState) -> &mut u32,
@@ -28,7 +28,7 @@ fn number(
 
 // The logic is in `rc2k_core::effects::pong::{best, score_digits}`
 pub(super) fn pong_score(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     pong: &Pong,
     fl: &WindscreenFlakes,
     scene: &crate::scene::owner::Scene,

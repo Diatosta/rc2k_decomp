@@ -28,8 +28,8 @@
 //! vertices or of more than 256, a list entry past the work table and an entry without its
 //! vertex.
 
-use crate::d3d::NO_TEXTURE;
-use crate::d3d::vertices_store::PolygonVertices;
+use crate::draw_calls::fans::vertices_store::PolygonVertices;
+use crate::draw_calls::texture_store::NO_TEXTURE;
 use crate::errors::BadInput;
 use crate::math::x87;
 use crate::math::x87_float;
@@ -155,7 +155,7 @@ fn passes(mode: PolygonMode) -> (Shade, smallvec::SmallVec<[Pass; 2]>) {
 
 /// What the function asks of the code around it.
 pub trait Outside: submit_polygon::Outside {
-    /// `d3d::set_render_state`.
+    /// `draw_calls::states::set_render_state`.
     fn state(&mut self, state: u32, value: u32);
 }
 
@@ -540,7 +540,7 @@ impl submit_polygon::Outside for Game<'_> {
     fn set_texture(&mut self, texture: u32) {
         submit_polygon::Game(self.0, self.1).set_texture(texture);
     }
-    fn draw_fan(&mut self, vertices: &[crate::d3d::Vertex]) {
+    fn draw_fan(&mut self, vertices: &[crate::draw_calls::fans::Vertex]) {
         submit_polygon::Game(self.0, self.1).draw_fan(vertices);
     }
     fn bad_vertex(&mut self, buffer: &PolygonVertices, screen: &crate::memory::session::Screen) {
@@ -550,7 +550,7 @@ impl submit_polygon::Outside for Game<'_> {
 
 impl Outside for Game<'_> {
     fn state(&mut self, state: u32, value: u32) {
-        crate::d3d::set_render_state::set_render_state(self.0, value, state);
+        crate::draw_calls::states::set_render_state::set_render_state(self.0, value, state);
     }
 }
 

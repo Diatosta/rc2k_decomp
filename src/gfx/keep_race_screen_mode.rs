@@ -9,13 +9,13 @@ use crate::gfx::owner::Gfx;
 pub(super) fn keep_race_screen_mode(
     gfx: &Gfx,
     system: &crate::system::owner::System,
-    d3d: &crate::d3d::owner::D3d,
+    draw_calls: &crate::draw_calls::owner::DrawCalls,
     mode: u32,
 ) -> Result<bool, Refused> {
     let display = &gfx.display;
     display.mode.race_mode.set(mode);
     let menu = rc2k_core::gfx::screen_modes::menu_mode_for(mode);
-    let works = crate::gfx::try_screen_mode::try_screen_mode(gfx, system, d3d, menu)?;
+    let works = crate::gfx::try_screen_mode::try_screen_mode(gfx, system, draw_calls, menu)?;
     if works {
         display.mode.menu_mode.set(menu);
     }

@@ -3,7 +3,7 @@
 //! texture offsets, over the texture size); the point turned by the given turn, times the
 //! shape's scale plus its centre; colour white under the quad record's alpha, specular 0.
 
-use crate::d3d::vertices_store::Vertex;
+use crate::draw_calls::fans::vertices_store::Vertex;
 use crate::hud::owner::Hud;
 use crate::math::rotate_float_point_about_y::rotate_float_point_about_y_plain;
 use rc2k_core::hud::disc;

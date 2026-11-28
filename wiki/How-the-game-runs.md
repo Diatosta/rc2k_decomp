@@ -173,7 +173,7 @@ simulation steps, with the inputs coming from the replay file. More in
 
 The game's 3D code (`src/scene/`, `src/race/frame_draw/`) does its own geometry: it turns, lights
 and clips every triangle itself and hands finished, screen-space triangles to a thin layer,
-`src/d3d/`. That layer passes them as a list of drawing commands to a **backend**
+`src/draw_calls/`. That layer passes them as a list of drawing commands to a **backend**
 (`src/render/mod.rs`, the `Backend` trait), which draws them:
 
 | Backend | File | Used |
@@ -189,7 +189,7 @@ starts. More in [Drawing a frame](Drawing-a-frame).
 ## The platform layer
 
 `rc2k_platform/src/` is everything between the game and the computer: the window and its events
-(`mod.rs`), the frame's end (`shell/frame.rs`) and the 3D layer's hand-over to the backends (`d3d/device.rs`), sound output
+(`mod.rs`), the frame's end (`shell/frame.rs`) and the 3D layer's hand-over to the backends (`draw_calls/fans/noted.rs`), sound output
 (`sound.rs`), controllers (`input.rs`), threads and locks (`sync.rs`),
 operating-system facts (`os/`), and bindings to C libraries (`ffi/`). It is built on SDL3. The
 game's own code does not call SDL or the operating system directly; if you are porting to a new

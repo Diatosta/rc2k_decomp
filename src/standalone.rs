@@ -5,7 +5,7 @@
 //! A refusal (`BadInput`) ends the program with its reason; a fatal error is reported by
 //! `fatal::report` and ends it. What the window would tell the main loop is set by `stand_in`.
 
-use crate::d3d::owner::D3d;
+use crate::draw_calls::owner::DrawCalls;
 use crate::errors::Refused;
 use crate::gfx::owner::Gfx;
 use crate::owners::Owners;
@@ -357,7 +357,7 @@ fn log_stand_in(what: &str, value: u32) {
 fn start(o: Owners<'static>) {
     // The fatal-error reporter finds the owners here from any thread.
     crate::threading::thread_slot::publish(SlotOwners::of(o));
-    crate::d3d::device::set_handles(o.gfx);
+    crate::draw_calls::handles::set_handles(o.gfx);
     set_up_fixed_objects(o.gfx, &o.data.slots);
     seed_clock_and_random(o.system, &o.race.shared.random);
     check_machine(o.system);
@@ -365,9 +365,9 @@ fn start(o: Owners<'static>) {
     make_save_folders();
     read_command_line_and_install_state(o);
     load_language_and_game_data(o);
-    probe_display(o.gfx, &o.gfx.d3d, o.system);
+    probe_display(o.gfx, &o.gfx.draw_calls, o.system);
     start_workers(o);
-    choose_screen_modes(o.gfx, &o.gfx.d3d, o.system);
+    choose_screen_modes(o.gfx, &o.gfx.draw_calls, o.system);
     stand_in_window_state(o.system);
     run_main_loop(o);
     shut_down(o);
@@ -503,9 +503,11 @@ fn load_language_and_game_data(o: Owners<'static>) {
 
 /// The 3D cards and the display modes the screen can take. `system::open_window` and
 /// `gfx::probe_exclusive_mode` are SDL's (`SDL_DOES`).
-fn probe_display(gfx: &'static Gfx, d3d: &'static D3d, system: &'static System) {
+fn probe_display(gfx: &'static Gfx, draw_calls: &'static DrawCalls, system: &'static System) {
     rust("gfx::list_primary_modes");
-    if let Err(e) = crate::gfx::list_primary_modes::list_primary_modes(&gfx.display, system, d3d) {
+    if let Err(e) =
+        crate::gfx::list_primary_modes::list_primary_modes(&gfx.display, system, draw_calls)
+    {
         refused("gfx::list_primary_modes", e);
     }
 }
@@ -526,9 +528,9 @@ fn start_workers(o: Owners<'static>) {
 
 /// The screen modes, the picture buffer and the pixel converters. `sound::open_cd_audio` is not
 /// called: there is no CD audio here.
-fn choose_screen_modes(gfx: &'static Gfx, d3d: &'static D3d, system: &'static System) {
+fn choose_screen_modes(gfx: &'static Gfx, draw_calls: &'static DrawCalls, system: &'static System) {
     rust("gfx::choose_screen_modes");
-    if let Err(e) = crate::shell::screen::choose_screen_modes(gfx, d3d, system) {
+    if let Err(e) = crate::shell::screen::choose_screen_modes(gfx, draw_calls, system) {
         refused("gfx::choose_screen_modes", e.into());
     }
     rust("gfx::allocate_picture_buffer");
@@ -765,7 +767,7 @@ pub fn run(log_file: &Path, frames: u32) -> ! {
     // SAFETY: once, here, on the main thread.
     let owners = Owners::build();
     crate::error_dialog::publish(owners);
-    crate::d3d::device::register_game_scratch(&owners.scene.scratch);
+    crate::draw_calls::fans::noted::register_game_scratch(&owners.scene.scratch);
     start(owners);
     finish("start came to its end", 0)
 }

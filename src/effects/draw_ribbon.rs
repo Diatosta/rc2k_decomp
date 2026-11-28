@@ -19,7 +19,7 @@ const CELLS: u32 = 0x41;
 /// The two places projected and the ribbon's corners.
 fn ribbon(
     front: &crate::scene::polygon_work_store::PolygonWork,
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     effects: &crate::effects::owner::Effects,
 ) {
     let frame = &effects.frame;
@@ -38,7 +38,7 @@ fn ribbon(
     reason = "the effects' groups, the owners and the vertex buffer"
 )]
 pub(super) fn draw_ribbon(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     masks: &Masks,
     cell: u32,
     alpha: u32,
@@ -98,7 +98,7 @@ use crate::math::x87_float as bh;
 /// `ribbon`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn ribbon_x87(
     front: &crate::scene::polygon_work_store::PolygonWork,
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     dw: &mut DrawWork,
     vv: &mut ViewVars,
 ) {

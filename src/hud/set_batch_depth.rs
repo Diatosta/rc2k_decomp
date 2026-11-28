@@ -1,7 +1,7 @@
 //! The four polygon vertices given the HUD's rhw (`HudBlock.rhw`), depth (`HudBlock.depth`) and
 //! specular 0.
 
-use crate::d3d::vertices_store::PolygonVertices;
+use crate::draw_calls::fans::vertices_store::PolygonVertices;
 use crate::hud::owner::Hud;
 
 use crate::math::x87;

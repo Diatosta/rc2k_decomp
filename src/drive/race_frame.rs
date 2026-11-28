@@ -27,9 +27,13 @@ pub(super) fn race_frame_over(
         use crate::debug::timing::{Stage, start, stop};
         let begun = start();
         // `scene::begin_scene` never loses the frame here.
-        crate::scene::begin_scene::begin_scene(race, &o.gfx.d3d, o.scene.scratch.game_scratch());
+        crate::scene::begin_scene::begin_scene(
+            race,
+            &o.gfx.draw_calls,
+            o.scene.scratch.game_scratch(),
+        );
         { crate::race::draw_race_scene::draw_race_scene(race, o) }?;
-        crate::scene::end_scene::end_scene(&o.gfx.d3d);
+        crate::scene::end_scene::end_scene(&o.gfx.draw_calls);
         over();
         stop(Stage::Scene, begun);
         // The frame's sound tick is in `draw_race_scene`.

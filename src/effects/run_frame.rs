@@ -82,7 +82,7 @@ impl<'a> EffectsView<'a> {
     reason = "the owners one frame of the effects reads, as they are lent"
 )]
 pub fn run_frame(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     race: &Race,
     scene: &crate::scene::owner::Scene,
     effects: &crate::effects::owner::Effects,

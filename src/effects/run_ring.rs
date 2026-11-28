@@ -380,7 +380,7 @@ struct Sprite {
     reason = "the original's registers, the effects' groups and the owners"
 )]
 fn draw(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     masks: &Masks,
     ring: &Ring,
     scene: &crate::scene::owner::Scene,
@@ -416,7 +416,7 @@ fn draw(
     reason = "the effects' groups, the owners and the view's fog"
 )]
 fn drift_kind(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     masks: &Masks,
     ring: &Ring,
     e: u32,
@@ -467,7 +467,7 @@ fn drift_kind(
     reason = "the effects' groups, the owners and the view's fog"
 )]
 fn fading_kind(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     masks: &Masks,
     ring: &Ring,
     e: u32,
@@ -582,7 +582,7 @@ fn pull_toward(
     reason = "the effects' groups, the owners and the view's fog"
 )]
 fn boxed_kind(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     masks: &Masks,
     ring: &Ring,
     e: u32,
@@ -639,7 +639,7 @@ fn boxed_kind(
 }
 
 pub(super) fn run_ring(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     masks: &Masks,
     ring: &Ring,
     scene: &crate::scene::owner::Scene,

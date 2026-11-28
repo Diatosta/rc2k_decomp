@@ -1,7 +1,7 @@
 //! The name plates: texts drawn into the views' plate textures (`race::update_name_plates` ->
 //! `race::draw_name_plate` / `race::draw_plate_by_id` / `race::draw_time_plate`). A plate's surface
-//! is locked (`d3d::lock_texture`), cleared and written with `text::draw_text_keep_regs`, then
-//! unlocked (`d3d::unlock_texture`).
+//! is locked (`draw_calls::texture_store::lock_texture`), cleared and written with `text::draw_text_keep_regs`, then
+//! unlocked (`draw_calls::texture_store::unlock_texture`).
 
 use crate::errors::Refused;
 use crate::gfx::owner::Gfx;
@@ -9,7 +9,7 @@ use crate::race::owner::Race;
 use crate::race::owner_frame::Frame;
 use crate::strings::owner::Strings;
 
-/// Draws a name on slot `slot`'s surface, locked and unlocked (`d3d::lock_texture`; nothing is
+/// Draws a name on slot `slot`'s surface, locked and unlocked (`draw_calls::texture_store::lock_texture`; nothing is
 /// drawn when it fails): three lines' height is cleared and text `text` is drawn three times in
 /// the name font (box 0x168 wide) at x 4, -0x74, -0xEC and y 0, a line, two lines (a long name
 /// wrapped over the plate's three rows).
@@ -20,7 +20,9 @@ fn draw_name_plate(
 ) -> Result<(), Refused> {
     let fonts = &gfx.fonts;
     let text = text.into();
-    use crate::d3d::{lock_texture::lock_texture_in, unlock_texture::unlock_texture};
+    use crate::draw_calls::texture_store::{
+        lock_texture::lock_texture_in, unlock_texture::unlock_texture,
+    };
     if !lock_texture_in(gfx, slot)? {
         return Ok(());
     }
@@ -61,7 +63,9 @@ fn draw_plate_by_id(
 /// the name's three lines: two lines and three rows are cleared, and the texts at `label_behind`
 /// and `label_ahead` are drawn in the time font (box 0x80 wide) at x 4, y three and four lines.
 fn draw_time_plate(frame: &Frame, slot: u32, gfx: &'static Gfx) -> Result<(), Refused> {
-    use crate::d3d::{lock_texture::lock_texture_in, unlock_texture::unlock_texture};
+    use crate::draw_calls::texture_store::{
+        lock_texture::lock_texture_in, unlock_texture::unlock_texture,
+    };
     if !lock_texture_in(gfx, slot)? {
         return Ok(());
     }

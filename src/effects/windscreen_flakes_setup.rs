@@ -18,7 +18,7 @@ const STATES: [(u32, u32); 7] = [
 ];
 
 pub(super) fn windscreen_flakes_setup(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     fl: &WindscreenFlakes,
     scene: &crate::scene::owner::Scene,
 ) {
@@ -27,7 +27,7 @@ pub(super) fn windscreen_flakes_setup(
 
 /// The set-up with the texture places `places` (`effects::pong_setup` has its own).
 pub(super) fn setup_with(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     fl: &WindscreenFlakes,
     places: [f32; 4],
     scene: &crate::scene::owner::Scene,

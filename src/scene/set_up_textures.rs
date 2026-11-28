@@ -19,14 +19,16 @@ pub fn set_up_textures(
     shared: &RaceShared,
     scene: &crate::scene::owner::Scene,
     gfx: &crate::gfx::owner::Gfx,
-    d3d: &crate::d3d::owner::D3d,
+    draw_calls: &crate::draw_calls::owner::DrawCalls,
 ) -> Result<(), Refused> {
     let drawing = &scene.drawing;
     crate::logfile::load_times::mark("build_texture_catalogue");
-    build_texture_catalogue_logged(shared, scene, gfx, d3d)?;
+    build_texture_catalogue_logged(shared, scene, gfx, draw_calls)?;
     drawing.scene.borrow_mut().mirror_picture = 0;
     crate::logfile::load_times::mark("allocate_textures_for");
-    let (_, system) = crate::d3d::device::allocate_textures_for(0, 1, 3, 4, 0, gfx, d3d);
+    let (_, system) = crate::draw_calls::texture_store::allocate::allocate_textures_for(
+        0, 1, 3, 4, 0, gfx, draw_calls,
+    );
     drawing.scene.borrow_mut().mirror_picture = system;
     Ok(())
 }

@@ -11,7 +11,7 @@ use crate::errors::{BadInput, Refused};
 /// `draw_lens_flare`.
 pub(super) fn flare_frame(
     engine_tables: crate::math::engine_tables::EngineTablesRef,
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     paths: &Paths,
     scene: &crate::scene::owner::Scene,
     effects: &crate::effects::owner::Effects,

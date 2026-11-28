@@ -50,7 +50,7 @@ pub fn add_polygon(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Refused
                 part,
             )
         };
-        let span = |of: fn(&crate::d3d::vertices_store::Vertex) -> f32| {
+        let span = |of: fn(&crate::draw_calls::fans::vertices_store::Vertex) -> f32| {
             pen.vertices
                 .read()
                 .iter()

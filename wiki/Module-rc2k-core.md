@@ -27,7 +27,7 @@ so on.
 | Folder | Holds |
 | --- | --- |
 | `audio`, `sound` | Voice and mixer rules, levels, command layouts; the race's sound decisions. |
-| `d3d`, `scene`, `hud`, `effects` | Geometry, lighting, fog, texture levels, HUD shapes, particle and weather rules. |
+| `draw_calls`, `scene`, `hud`, `effects` | Geometry, lighting, fog, texture levels, HUD shapes, particle and weather rules. |
 | `drive`, `physics`, `race` | The simulation's steps, the car model's formulas, replay block sizes and packing (`drive/replay_frames.rs`, `drive/rle.rs`), course records, pace notes. |
 | `files` | Path rules, wildcards, the packed-file format (`packed.rs`), settings lines. |
 | `gfx` | PCX and PNG decoding (`pcx.rs`, `png.rs`), pixel conversion, glyph cutting, screen-mode choice. |

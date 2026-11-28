@@ -12,7 +12,7 @@
 //!
 //! Refuses null settings (a null quad cannot come: the quad is the vertices' own).
 
-use crate::d3d::vertices_store::Vertex;
+use crate::draw_calls::fans::vertices_store::Vertex;
 use crate::errors::{BadInput, Refused};
 use crate::math::x87;
 
@@ -153,7 +153,7 @@ fn cut_to_rectangle(polygon: Vec<Corner>, rect: [f32; 4]) -> Vec<Corner> {
 /// A part of a larger split screen: the quad cut to the part's rectangle (the front end's window
 /// holds it). Whether all of the quad is outside.
 fn clip_to_part(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     scene: &crate::scene::owner::Scene,
 ) -> bool {
     let window = &scene.scratch.front_end_polygon().window;
@@ -187,7 +187,7 @@ fn clip_to_part(
 /// Whether all the quad is outside. The quad is the polygon vertices' first four; vertex
 /// numbers wrap at 4.
 pub fn clip_quad(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     scene: &crate::scene::owner::Scene,
     effects: &crate::effects::owner::Effects,
 ) -> Result<bool, Refused> {
@@ -292,7 +292,7 @@ pub fn clip_quad(
 
 /// `scene::draw_fan` of the polygon vertices.
 pub fn draw_fan(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     scene: &crate::scene::owner::Scene,
 ) {
     crate::scene::draw_fan::draw_fan(

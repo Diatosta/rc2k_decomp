@@ -6,8 +6,8 @@
 pub mod audio;
 pub mod checksum;
 pub mod cli;
-pub mod d3d;
 pub mod discord;
+pub mod draw_calls;
 pub mod drive;
 pub mod effects;
 pub mod fatal;

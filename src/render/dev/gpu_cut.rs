@@ -29,7 +29,7 @@
 //!   not drawn.
 
 use crate::render::batches::{Batch, Batches};
-use rc2k_core::d3d::pixel::Comparison;
+use rc2k_core::draw_calls::pixel::Comparison;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 /// The cuts that are on.
@@ -364,7 +364,7 @@ mod tests {
     /// Batches of three fans: two plain and, between them, one blended and filtered linearly.
     fn some_batches() -> Batches {
         use crate::render::{TestCommand, list};
-        use rc2k_core::d3d::render_state::{RenderState, STATES};
+        use rc2k_core::draw_calls::render_state::{RenderState, STATES};
         use rc2k_core::scene::render_states::*;
         let fan = |settings: &[(u32, u32)], x: f32| {
             let mut words = [0; STATES];

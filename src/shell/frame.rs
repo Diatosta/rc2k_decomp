@@ -34,7 +34,8 @@ fn show_frame(o: &crate::owners::Owners<'static>, screen: &Screen) -> Result<(),
     {
         // The framebuffer's mode first, its memory then the GPU's or ours.
         crate::platform::handheld::open_screen()?;
-        if let Some(target) = crate::d3d::device::screen(&o.system.session.screen.copied())
+        if let Some(target) =
+            crate::draw_calls::fans::noted::screen(&o.system.session.screen.copied())
             && crate::render::show_on_panel(
                 racing,
                 &target,
@@ -54,7 +55,8 @@ fn show_frame(o: &crate::owners::Owners<'static>, screen: &Screen) -> Result<(),
     {
         // The OpenGL backend's own window shows its frames itself (the debug UI, drawn through
         // SDL's renderer, is not over them).
-        if let Some(target) = crate::d3d::device::screen(&o.system.session.screen.copied())
+        if let Some(target) =
+            crate::draw_calls::fans::noted::screen(&o.system.session.screen.copied())
             && crate::render::show_on_gl_window(
                 racing,
                 &target,
@@ -69,7 +71,7 @@ fn show_frame(o: &crate::owners::Owners<'static>, screen: &Screen) -> Result<(),
         let renderer = screen.renderer;
         // A race on the GPU: its picture, the canvas's written pixels over it.
         let finishing = std::time::Instant::now();
-        let gpu_view = crate::d3d::device::screen(&o.system.session.screen.copied())
+        let gpu_view = crate::draw_calls::fans::noted::screen(&o.system.session.screen.copied())
             .and_then(|target| crate::render::finish_frame(racing, &target))
             .map(|colour| crate::shell::screen::make_view(renderer, colour))
             .is_some();
@@ -219,7 +221,7 @@ pub fn frame_counters() -> [u64; 5] {
     use std::sync::atomic::Ordering::Relaxed;
     [
         crate::render::COUNTERS.raster_micros.load(Relaxed),
-        crate::d3d::device::NOTE_MICROS.load(Relaxed),
+        crate::draw_calls::fans::note_fan::NOTE_MICROS.load(Relaxed),
         timing::SHOW_MICROS.load(Relaxed),
         crate::render::COUNTERS.fans.load(Relaxed),
         crate::render::COUNTERS.pixels.load(Relaxed),
@@ -248,7 +250,7 @@ pub fn show_frame_now(o: crate::owners::Owners<'static>) -> bool {
     crate::input::osk_draw::draw(o);
     let drawing = &o.gfx.drawing;
     // The 3D drawing noted so far, before the screen is shown, written or changed.
-    crate::d3d::device::flush();
+    crate::draw_calls::fans::noted::flush();
     crate::gfx::draw2d::check::end_frame(o.gfx, o.menus.screens.loop_flags.menu.get().ok());
     {
         if o.system.session.flags.quitting.is_set() {
@@ -263,7 +265,7 @@ pub fn show_frame_now(o: crate::owners::Owners<'static>) -> bool {
             started: false,
         };
         let screen_target = (shot_wanted || video_wanted)
-            .then(|| crate::d3d::device::screen(&o.system.session.screen.copied()))
+            .then(|| crate::draw_calls::fans::noted::screen(&o.system.session.screen.copied()))
             .flatten();
         if let Some(target) = &screen_target {
             let began = std::time::Instant::now();
@@ -322,7 +324,8 @@ pub fn show_frame_now(o: crate::owners::Owners<'static>) -> bool {
             let shown = SHOWN.fetch_add(1, Ordering::SeqCst) + 1;
             let wanted = FRAMES_TO_SHOW.load(Ordering::SeqCst);
             if wanted != 0 && shown == wanted {
-                if let Some(target) = crate::d3d::device::screen(&o.system.session.screen.copied())
+                if let Some(target) =
+                    crate::draw_calls::fans::noted::screen(&o.system.session.screen.copied())
                 {
                     crate::render::bring_back(&target);
                 }

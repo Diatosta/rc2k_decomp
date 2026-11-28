@@ -13,7 +13,7 @@
 //! `lights` entries (unless -1) wanted in kind 0xDC's first slot and the next; the places mapped,
 //! the slots' textures loaded; the sound tick 0xC; the panel set up unless `no_place`. Then the
 //! views: one (`views` 1: car A's, the scene, ticks 0xD and 0xE around
-//! `d3d::copy_screen_to_texture`, the overlays, tick 0xF, the mirror if the view's flags have bit
+//! `draw_calls::texture_store::copy_screen_to_texture`, the overlays, tick 0xF, the mirror if the view's flags have bit
 //! 3), or two halves (`split` 1 side by side, else one above the other; with three or four players
 //! each player's part of the layout chosen with the split key, `race::split_layout`, and no
 //! mirrors), each with its window (`view_size`, `view_zoom`, `scene::set_view_window`), its car,
@@ -157,7 +157,7 @@ fn view_rest(
         crate::debug::imgui_sdl::view_drawn(&o.race.frame, o.scene);
     }
     if blit {
-        crate::d3d::copy_screen_to_texture::copy_screen_to_texture(
+        crate::draw_calls::texture_store::copy_screen_to_texture::copy_screen_to_texture(
             &o.race.frame,
             o.scene,
             &o.system.session.screen.copied(),

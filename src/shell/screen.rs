@@ -83,7 +83,7 @@ pub static FRAMES_TO_SHOW: AtomicU32 = AtomicU32::new(0);
 /// when no mode works.
 pub fn choose_screen_modes(
     gfx: &'static Gfx,
-    d3d: &crate::d3d::owner::D3d,
+    draw_calls: &crate::draw_calls::owner::DrawCalls,
     system: &System,
 ) -> Result<(), crate::errors::FatalError> {
     let gfx_display = &gfx.display;
@@ -131,7 +131,7 @@ pub fn choose_screen_modes(
     }
     // The graphics options' choices made: the list the options page shows its resolution from (not
     // made yet at the start, so made whatever the caller holds).
-    let made = crate::gfx::screen_mode_choices::screen_mode_choices(gfx, d3d, system, false);
+    let made = crate::gfx::screen_mode_choices::screen_mode_choices(gfx, draw_calls, system, false);
     if let Err(e) = made {
         log(&format!(
             "platform: the screen mode choices are not made: {e:?}"
@@ -304,7 +304,7 @@ fn set_screen_mode(
         bits,
         pixels,
     });
-    crate::d3d::device::describe_texture_formats(gfx);
+    crate::draw_calls::texture_store::formats::describe_texture_formats(gfx);
     log(&format!(
         "platform: screen mode {mode:#x}: {width} x {height}, {bits} bits"
     ));
@@ -334,12 +334,12 @@ fn set_mode_variables(
     // trial's 0x40 more found the pool full). A race's own frame being re-made keeps them: the
     // stage's textures do not depend on the frame's size, and nothing would load them again.
     if !keep_textures {
-        crate::d3d::device::release_all_textures(gfx);
+        crate::draw_calls::texture_store::allocate::release_all_textures(gfx);
     }
     system.session.screen.borrow_mut().width = width;
     system.session.screen.borrow_mut().height = height;
     system.session.screen.borrow_mut().bits = bits;
-    if let Some(scratch) = crate::d3d::device::game_scratch() {
+    if let Some(scratch) = crate::draw_calls::fans::noted::game_scratch() {
         crate::scene::workers::set_game_part_screen(scratch, width, height, bits);
     }
     system.session.screen.borrow_mut().bytes = bytes;
@@ -471,7 +471,7 @@ pub fn phone_default_size() -> Option<(u32, u32)> {
 /// `gfx::set_screen_mode`: the screen in `mode`; false (and logged) if it cannot be.
 pub fn set_mode_now(mode: u32, gfx: &Gfx, system: &System) -> bool {
     // The 3D drawing noted so far, before the screen is shown, written or changed.
-    crate::d3d::device::flush();
+    crate::draw_calls::fans::noted::flush();
     let done = set_screen_mode(mode, Purpose::Race, false, gfx, system);
     if let Err(why) = &done {
         log(&format!("platform: screen mode {mode:#x}: {why}"));
@@ -484,7 +484,7 @@ pub fn set_mode_now(mode: u32, gfx: &Gfx, system: &System) -> bool {
 /// and everything else the race holds stay. False (and logged) if it cannot be; the old frame
 /// is then still the screen.
 #[cfg(not(handheld))]
-/// The caller flushes the 3D drawing noted so far first (`d3d::device::flush`).
+/// The caller flushes the 3D drawing noted so far first (`draw_calls::fans::noted::flush`).
 pub fn remake_race_frame_now(gfx: &Gfx, system: &System) -> bool {
     let mode = gfx.display.mode.race_mode.get();
     let done = set_screen_mode(mode, Purpose::Race, true, gfx, system);
@@ -500,7 +500,7 @@ pub fn remake_race_frame_now(gfx: &Gfx, system: &System) -> bool {
 /// logged) if it cannot be.
 pub fn set_menu_mode_now(gfx: &Gfx, system: &System) -> bool {
     // The 3D drawing noted so far, before the screen is shown, written or changed.
-    crate::d3d::device::flush();
+    crate::draw_calls::fans::noted::flush();
     // The menus' frame is always 800 x 600 (the kind of pixel the race's): what the options
     // keep as the menus' mode no longer changes it.
     let mode = window_system::menu_mode(
@@ -520,7 +520,7 @@ pub fn set_menu_mode_now(gfx: &Gfx, system: &System) -> bool {
 /// screen); whether the surface is locked after it.
 pub fn lock_surface(gfx: &Gfx, system: &System) -> bool {
     // The 3D drawing noted so far, before the screen is shown, written or changed.
-    crate::d3d::device::flush();
+    crate::draw_calls::fans::noted::flush();
     let have = SCREEN.lock().is_ok_and(|screen| screen.is_some());
     if !system.session.flags.quitting.is_set() && have {
         gfx.locked.surface.set(true);

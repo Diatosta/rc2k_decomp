@@ -24,7 +24,7 @@ fn turn(weather: &Weather, p: &[[u8; 10]; 3]) {
 /// Both ends projected and the quad's x, y and depth.
 fn project(
     front: &crate::scene::polygon_work_store::PolygonWork,
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     weather: &Weather,
 ) {
     project_x87(
@@ -36,7 +36,7 @@ fn project(
 }
 
 pub(super) fn draw_rain_streak(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     weather: &Weather,
     place: [[u8; 10]; 3],
     scene: &crate::scene::owner::Scene,
@@ -103,7 +103,7 @@ fn turn_x87(p: &[[u8; 10]; 3], r: &mut RainState) {
 /// `project`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn project_x87(
     front: &crate::scene::polygon_work_store::PolygonWork,
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     r: &mut RainState,
     k: &RainRules,
 ) {

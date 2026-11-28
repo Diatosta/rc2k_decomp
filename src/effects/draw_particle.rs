@@ -10,7 +10,7 @@ use crate::math::x87;
 
 /// `colour` is the vertices' colour, `size` the half side.
 pub fn draw_particle(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     view_matrix: &crate::scene::matrix::Matrix,
     place: [[u8; 10]; 3],
     colour: u32,

@@ -39,7 +39,7 @@ fn fade(weather: &Weather, effects: &crate::effects::owner::Effects) {
 /// The projected square, its depth and u.
 fn square(
     front: &crate::scene::polygon_work_store::PolygonWork,
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     weather: &Weather,
     i: u32,
 ) {
@@ -103,7 +103,7 @@ fn refusal(weather: &Weather, effects: &crate::effects::owner::Effects) -> Optio
 }
 
 pub(super) fn draw_snow(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     weather: &Weather,
     scene: &crate::scene::owner::Scene,
     effects: &crate::effects::owner::Effects,

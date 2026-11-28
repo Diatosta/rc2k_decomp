@@ -4,7 +4,7 @@
 use std::cell::Cell;
 use std::cell::RefCell;
 
-use crate::d3d::owner::D3d;
+use crate::draw_calls::owner::DrawCalls;
 use crate::gfx::bar_store::BarVars;
 use crate::gfx::blit::Blitter;
 use crate::gfx::build_game_fonts::GameFontsMemory;
@@ -176,7 +176,7 @@ pub struct Drawing {
     pub blit: Blitter,
     pub bar: BarVars,
     /// The surface the screen is drawn on: atomic cells, which the drawing threads read through
-    /// `d3d::device::Handles` while the game's thread waits.
+    /// `draw_calls::handles::Handles` while the game's thread waits.
     pub draw_surface: DrawSurface,
     pub surfaces: Surfaces,
     /// The picture buffer's number while it is the surface (`gfx::picture_as_surface`).
@@ -200,7 +200,7 @@ impl Drawing {
 pub struct Card3d {
     pub upload: Upload,
     /// The card's tables: atomic cells, which the drawing threads read through
-    /// `d3d::device::Handles` while the game's thread waits.
+    /// `draw_calls::handles::Handles` while the game's thread waits.
     pub texture_tables: Textures,
     pub windscreen_drop_batch: WindscreenDrops,
 }
@@ -237,7 +237,7 @@ pub struct Gfx {
     pub drawing: Drawing,
     pub card: Card3d,
     /// The 3D cards' settings, scene flag and modes.
-    pub d3d: D3d,
+    pub draw_calls: DrawCalls,
 }
 
 impl Gfx {
@@ -258,7 +258,7 @@ impl Gfx {
             fonts: FontStores::new(),
             drawing: Drawing::new(),
             card: Card3d::new(),
-            d3d: D3d::new(),
+            draw_calls: DrawCalls::new(),
         }
     }
 }

@@ -156,7 +156,7 @@ fn square_x87_matches() {
                             .scratch
                             .front_end_polygon(),
                         crate::test_support::own::race().engine_tables(),
-                        &crate::d3d::vertices_store::VERTICES,
+                        &crate::draw_calls::fans::vertices_store::VERTICES,
                         b[3].number(),
                         b[4].number() / 4,
                         &mut dw.borrow_mut(),

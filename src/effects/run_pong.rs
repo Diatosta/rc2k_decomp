@@ -18,7 +18,7 @@ fn box_values(place: [f32; 2], size: [f32; 2]) -> [[u8; 10]; 4] {
 }
 
 pub(super) fn run_pong(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     race: &crate::race::owner::Race,
     pong: &Pong,
     fl: &WindscreenFlakes,

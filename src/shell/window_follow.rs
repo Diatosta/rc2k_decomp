@@ -90,7 +90,7 @@ pub fn follow(o: crate::owners::Owners<'static>, now: u64) {
         .menu_mode
         .set(rc2k_core::gfx::screen_modes::menu_mode_for(mode));
     if let Err(why) =
-        crate::gfx::screen_mode_choices::screen_mode_choices(gfx, &gfx.d3d, system, false)
+        crate::gfx::screen_mode_choices::screen_mode_choices(gfx, &gfx.draw_calls, system, false)
     {
         log(&format!(
             "platform: the screen mode choices are not made again: {why:?}"
@@ -102,7 +102,7 @@ pub fn follow(o: crate::owners::Owners<'static>, now: u64) {
     ));
     if frame_is_race {
         // The 3D drawing noted so far, before the screen is changed.
-        crate::d3d::device::flush();
+        crate::draw_calls::fans::noted::flush();
         crate::shell::screen::remake_race_frame_now(gfx, system);
     }
 }

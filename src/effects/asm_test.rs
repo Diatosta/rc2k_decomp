@@ -842,7 +842,7 @@ pub(super) struct VertexWord(usize);
 #[cfg(test)]
 impl crate::memory::session::Cell32 for VertexWord {
     fn bits(&self) -> u32 {
-        let v = crate::d3d::vertices_store::VERTICES.read()[self.0 / 32];
+        let v = crate::draw_calls::fans::vertices_store::VERTICES.read()[self.0 / 32];
         match self.0 % 32 {
             0x0 => v.x.to_bits(),
             0x4 => v.y.to_bits(),
@@ -853,7 +853,7 @@ impl crate::memory::session::Cell32 for VertexWord {
     }
 
     fn set_bits(&self, bits: u32) {
-        let mut vertices = crate::d3d::vertices_store::VERTICES.write();
+        let mut vertices = crate::draw_calls::fans::vertices_store::VERTICES.write();
         let v = &mut vertices[self.0 / 32];
         let value = f32::from_bits(bits);
         match self.0 % 32 {

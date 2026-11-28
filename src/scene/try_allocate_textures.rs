@@ -97,7 +97,7 @@ pub fn try_allocate_textures(
     shared: &RaceShared,
     scene: &Scene,
     gfx: &crate::gfx::owner::Gfx,
-    d3d: &crate::d3d::owner::D3d,
+    draw_calls: &crate::draw_calls::owner::DrawCalls,
 ) -> Result<Memory, BadInput> {
     Ok(rc2k_core::scene::textures::try_allocate(
         &mut GameMemory { shared, scene },
@@ -108,15 +108,16 @@ pub fn try_allocate_textures(
                 Call::Allocate(ask) => {
                     // A failure of the allocation raises its fatal error; it never comes back
                     // as a refusal.
-                    let (video, system) = crate::d3d::device::allocate_textures_for(
-                        ask.video as u32,
-                        !ask.video as u32,
-                        ask.level,
-                        ask.pixel_kind,
-                        ask.mips,
-                        gfx,
-                        d3d,
-                    );
+                    let (video, system) =
+                        crate::draw_calls::texture_store::allocate::allocate_textures_for(
+                            ask.video as u32,
+                            !ask.video as u32,
+                            ask.level,
+                            ask.pixel_kind,
+                            ask.mips,
+                            gfx,
+                            draw_calls,
+                        );
                     return Some(if ask.video { video } else { system });
                 }
             }

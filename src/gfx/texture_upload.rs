@@ -260,7 +260,7 @@ pub struct Textures {
     /// Five pairs of a size's number and the size (256, 128, 64, 32, 1024).
     pub sizes: [SharedWord; 10],
     /// A pixel kind's description (by handle into `descriptions`, `format_of`; kind 0 none), filled
-    /// by `d3d::find_texture_formats`.
+    /// by `draw_calls::texture_store::formats::describe_texture_formats`.
     pub kinds: [SharedWord; 5],
     /// Five descriptions of 0x40 bytes: 555, 1555, 4444, 8888 and
     /// the screen's (set by `platform::set_mode`).

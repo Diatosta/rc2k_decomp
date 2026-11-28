@@ -2,7 +2,7 @@
 //! texture worked on (`mud_texture`, number `n`). The texture's slot (kind 0x100's first slot +
 //! `n`) is forgotten (`scene::forget_slot_texture`), `texture_changes` goes up by 0x10000, and
 //! the texture (kind 0x100's first texture + `n`, kept in `mud_locked`; none: nothing more) is
-//! locked (`d3d::lock_texture`; a failed lock: nothing more). Then:
+//! locked (`draw_calls::texture_store::lock_texture`; a failed lock: nothing more). Then:
 //! - the throws: `mud_thrown_in[n]` (the wheels' thrown mud, a float) is rounded into
 //!   `mud_throws`, which is then read back as a float and, when below 0.0, becomes 0.0's bits
 //!   (negative counts are 0). Unless the texture's count `mud_thrown_counts[n]` is past 0x60000,
@@ -11,7 +11,7 @@
 //! - the splashes: the same from `mud_splashes_in[n]` into `mud_splashes`, unless the count
 //!   `mud_splash_counts[n]` has reached 0x1000 (also checked before each): `race::splash_mud`.
 //!
-//! Then the texture is unlocked (`d3d::unlock_texture`).
+//! Then the texture is unlocked (`draw_calls::texture_store::unlock_texture`).
 //!
 //! See `race/mud.rs`. Refuses (before anything) a texture past 3 and no mud, and its callees'
 //! refusals (the counts, the throws and the random state are put back).
@@ -67,7 +67,7 @@ pub fn update_mud_texture(
     if texture == 0 {
         return Ok(());
     }
-    if !crate::d3d::lock_texture::lock_texture_in(gfx, texture)? {
+    if !crate::draw_calls::texture_store::lock_texture::lock_texture_in(gfx, texture)? {
         return Ok(());
     }
     // The throws.
@@ -115,7 +115,10 @@ pub fn update_mud_texture(
             }
         }
     }
-    crate::d3d::unlock_texture::unlock_texture(gfx, race.shared.vars().mud_locked)?;
+    crate::draw_calls::texture_store::unlock_texture::unlock_texture(
+        gfx,
+        race.shared.vars().mud_locked,
+    )?;
     Ok(())
 }
 

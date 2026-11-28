@@ -87,7 +87,7 @@ pub(super) fn project_corners(window: &WindowValues, corners: &mut [[f32; 3]; 4]
 pub(super) fn project_into_vertices(
     window: &WindowValues,
     corners: &[[f32; 3]; 4],
-    vertices: &mut [crate::d3d::vertices_store::Vertex],
+    vertices: &mut [crate::draw_calls::fans::vertices_store::Vertex],
     depth_to_z: impl Fn(X) -> X,
 ) {
     for (vertex, corner) in vertices.iter_mut().zip(corners) {

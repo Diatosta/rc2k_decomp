@@ -50,7 +50,7 @@ fn int_over_two(
 /// in `quad_corners` .. `RaceVars.quad_corners[5]`) with texture place / `k256` / `k65536` at every
 /// corner (kept in `quad_uv` / `RaceVars.quad_uv[4]`), colour 0xFF000000, `polygon_vertex_count` 4;
 /// drawn with the glow's render states, texture `KindSlots.kind_first_slots[192]`
-/// (`scene::set_texture`), the device's unclipped fan (`d3d::draw_fan_unclipped`), then the depth
+/// (`scene::set_texture`), the device's unclipped fan (`draw_calls::fans::draw_fan_unclipped`), then the depth
 /// buffer on.
 pub(super) fn draw_view_backdrop(
     reads: crate::scene::workers::DrawReads<'_>,
@@ -106,7 +106,7 @@ pub(super) fn draw_view_backdrop(
         reads.object_tables,
         reads.kind_textures.first_slot(192),
     );
-    crate::d3d::draw_fan_unclipped::draw_fan_unclipped(part, &view.polygon, buffer);
+    crate::draw_calls::fans::draw_fan_unclipped::draw_fan_unclipped(part, &view.polygon, buffer);
     crate::scene::depth_buffer_on::depth_buffer(part, true);
 }
 

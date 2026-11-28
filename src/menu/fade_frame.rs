@@ -22,8 +22,12 @@ pub(super) fn fade_frame(o: Owners<'static>) -> Result<bool, Refused> {
     if copied.is_none() {
         return Ok(false);
     }
-    crate::scene::begin_scene::begin_scene(o.race, &o.gfx.d3d, o.scene.scratch.game_scratch());
+    crate::scene::begin_scene::begin_scene(
+        o.race,
+        &o.gfx.draw_calls,
+        o.scene.scratch.game_scratch(),
+    );
     crate::screens::draw_fade_overlay::draw_fade_overlay(o)?;
-    crate::scene::end_scene::end_scene(&o.gfx.d3d);
+    crate::scene::end_scene::end_scene(&o.gfx.draw_calls);
     Ok(crate::shell::frame::show_frame_now(o))
 }

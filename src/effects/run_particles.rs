@@ -201,7 +201,7 @@ fn retire(r: &mut [Particle], first: u32, e: u32) -> Result<u32, BadInput> {
     reason = "the effects' groups, the owners and the vertex buffer"
 )]
 pub fn run_particles(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     frame: &Frame,
     particles: &Particles,
     ring: &Ring,

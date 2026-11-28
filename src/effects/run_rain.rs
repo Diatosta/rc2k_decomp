@@ -49,7 +49,7 @@ fn keep_y(weather: &Weather, i: usize) {
 }
 
 pub fn run_rain(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     race: &Race,
     weather: &Weather,
     scene: &crate::scene::owner::Scene,

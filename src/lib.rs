@@ -12,8 +12,8 @@ use rc2k_platform as platform;
 
 mod audio;
 mod clock;
-mod d3d;
 mod debug;
+mod draw_calls;
 mod drive;
 mod effects;
 mod error_dialog;

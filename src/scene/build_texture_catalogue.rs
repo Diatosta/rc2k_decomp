@@ -136,7 +136,7 @@ pub fn build_texture_catalogue_logged(
     shared: &crate::race::owner_shared::RaceShared,
     scene: &crate::scene::owner::Scene,
     gfx: &crate::gfx::owner::Gfx,
-    d3d: &crate::d3d::owner::D3d,
+    draw_calls: &crate::draw_calls::owner::DrawCalls,
 ) -> Result<(), Refused> {
     build_texture_catalogue(
         &mut |call| {
@@ -146,14 +146,16 @@ pub fn build_texture_catalogue_logged(
                 Call::Raise { level, tag } => {
                     raise_texture_needs(level, tag, scene);
                 }
-                Call::Release => crate::d3d::device::release_all_textures(gfx),
+                Call::Release => {
+                    crate::draw_calls::texture_store::allocate::release_all_textures(gfx);
+                }
                 Call::CountNeeds => {
                     count_texture_needs(scene)?;
                 }
             }
             Ok(())
         },
-        &mut || Ok(try_allocate_textures(shared, scene, gfx, d3d)?),
+        &mut || Ok(try_allocate_textures(shared, scene, gfx, draw_calls)?),
         scene,
     )
 }

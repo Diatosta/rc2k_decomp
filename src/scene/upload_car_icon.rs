@@ -13,10 +13,10 @@
 //!   or two different numbers, is a fatal error (0x80A18761 .. 0x80A18767). The picture is
 //!   halved that many times (`halve_texture`) and the six places and sizes stored are shifted
 //!   right by it.
-//! - The texture locked (`d3d::lock_texture`, which makes it the blitters' surface); if it
+//! - The texture locked (`draw_calls::texture_store::lock_texture`, which makes it the blitters' surface); if it
 //!   locked, the icon's piece blitted (`gfx::blit_components`, the picture's row bytes being
 //!   its height times 4: right for a square sheet) and the texture unlocked
-//!   (`d3d::unlock_texture`).
+//!   (`draw_calls::texture_store::unlock_texture`).
 //!
 //! Two call sites in `scene::load_hud_car_icons`. Refuses a texture of 0x140 or more, a record
 //! without its format, and what the pixel functions refuse; a refusal after the pictures are
@@ -87,7 +87,7 @@ pub fn upload_car_icon(
     stored.piece = stored.piece.map(|value| value >> shift);
     // The texture locked (making it the surface): if it locked, the icon's piece
     // blitted and the texture unlocked.
-    if crate::d3d::lock_texture::lock_texture_in(gfx, texture)? {
+    if crate::draw_calls::texture_store::lock_texture::lock_texture_in(gfx, texture)? {
         let piece = Piece {
             rectangle: stored.piece,
             x: stored.target_x,
@@ -96,7 +96,7 @@ pub fn upload_car_icon(
             row_bytes: height.wrapping_mul(4),
         };
         let blitted = blit_components(&gfx.pixel.formats, &piece, &game_target(gfx)?, gfx, system);
-        crate::d3d::unlock_texture::unlock_texture(gfx, texture)?;
+        crate::draw_calls::texture_store::unlock_texture::unlock_texture(gfx, texture)?;
         blitted?;
     }
     Ok(())

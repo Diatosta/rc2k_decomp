@@ -19,8 +19,8 @@
 //! atomic load per list and per frame.
 
 use crate::render::{Command, CommandList, TextureId, TextureNote};
-use rc2k_core::d3d::pixel::BlendFactor;
-use rc2k_core::d3d::render_state::DrawState;
+use rc2k_core::draw_calls::pixel::BlendFactor;
+use rc2k_core::draw_calls::render_state::DrawState;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};

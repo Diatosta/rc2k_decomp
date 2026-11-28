@@ -2,7 +2,7 @@
 //! `drive::tyre_screen_parts`, `drive::tyre_turned_quad`, `drive::tyre_quad`. This file: the
 //! places, the quads' shared steps and the tests' frame.
 
-use crate::d3d::vertices_store::{PolygonVertices, Vertex};
+use crate::draw_calls::fans::vertices_store::{PolygonVertices, Vertex};
 use crate::errors::Refused;
 use std::cell::Cell;
 
@@ -10,14 +10,14 @@ use crate::math::x87_float::{int, ld, st, stf};
 use crate::race::viewer_screen_store::QuadScales;
 pub use rc2k_core::hud::anchor::Spread;
 
-/// `d3d::set_texture` on `part`.
+/// `draw_calls::states::set_texture` on `part`.
 pub fn set_texture(part: &crate::scene::scratch_store::PartScratch, texture: u32) {
-    crate::d3d::set_texture::set_texture(part, texture);
+    crate::draw_calls::states::set_texture::set_texture(part, texture);
 }
 
-/// `d3d::set_render_state` on `part`.
+/// `draw_calls::states::set_render_state` on `part`.
 pub fn set_render_state(part: &crate::scene::scratch_store::PartScratch, value: u32, state: u32) {
-    crate::d3d::set_render_state::set_render_state(part, value, state);
+    crate::draw_calls::states::set_render_state::set_render_state(part, value, state);
 }
 
 /// The quads' fixed words: z 0, rhw 1.0, the colour, the specular 0.
@@ -111,9 +111,13 @@ fn quad_tail_math(rect: [u32; 4], vertices: &mut [Vertex], screen: [u32; 2], scr
     );
 }
 
-/// The draw (`d3d::draw_vertex_strip`) of 4 vertices.
+/// The draw (`draw_calls::fans::draw_vertex_strip`) of 4 vertices.
 pub fn draw(part: &crate::scene::scratch_store::PartScratch) -> Result<(), Refused> {
-    crate::d3d::draw_vertex_strip::draw_vertex_strip(part, &part.vertices.read()[..], 4)?;
+    crate::draw_calls::fans::draw_vertex_strip::draw_vertex_strip(
+        part,
+        &part.vertices.read()[..],
+        4,
+    )?;
     Ok(())
 }
 

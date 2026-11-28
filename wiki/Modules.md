@@ -43,7 +43,7 @@ For how the modules work together, start at [How the game runs](How-the-game-run
 | --- | --- |
 | [`gfx`](Module-gfx) | 2D graphics: the screen surface, pictures (PCX, PNG), fonts and glyphs, screen modes, screenshots. |
 | [`text`](Module-text) | Drawing and measuring text with the game's fonts. |
-| [`d3d`](Module-d3d) | The thin 3D drawing layer the scene hands finished triangles to. |
+| [`draw_calls`](Module-draw-calls) | The thin 3D drawing layer the scene hands finished triangles to. |
 | [`render`](Module-render) | The renderers: the command list and the three backends (GPU, OpenGL ES, software). |
 | [`shell`](Module-small-modules) | The game-facing half of the platform: SDL's events into the game's input, the films, the touch menu, the log's timing line. |
 | [`platform`](Module-platform) | Everything between the game and the computer: window, events, sound output, controllers, films, threads, the operating system. |

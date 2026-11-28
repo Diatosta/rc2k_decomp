@@ -217,7 +217,12 @@ fn load_course_data(
     s.step(
         Word::TexturesAlloc,
         &mut || {
-            crate::scene::set_up_textures::set_up_textures(&race.shared, scene, o.gfx, &o.gfx.d3d)
+            crate::scene::set_up_textures::set_up_textures(
+                &race.shared,
+                scene,
+                o.gfx,
+                &o.gfx.draw_calls,
+            )
         },
         Some(0xE),
     )?;

@@ -1,7 +1,7 @@
 //! `scene::load_slot_texture`: gives a texture slot the texture it wants, if it holds another.
 //!
 //! Nothing if the slot wants none (its wanted entry is -1) or holds what it wants (its loaded
-//! entry). Else `scene::load_texture` (which is only `d3d::copy_to_device_texture` of the Direct3D
+//! entry). Else `scene::load_texture` (which is only `draw_calls::texture_store::copy_to_device_texture` of the Direct3D
 //! layer) with the texture and the slot, the loads counter + 1, and the slot holds it. Refuses a
 //! slot past the table.
 
@@ -21,7 +21,7 @@ pub fn load_slot_texture(
     else {
         return Ok(());
     };
-    crate::d3d::device::load_texture(wanted, slot);
+    crate::draw_calls::texture_store::hold::load_texture(wanted, slot);
     {
         let mut work = frame.frame_work.borrow_mut();
         work.kind_textures_done = work.kind_textures_done.wrapping_add(1);

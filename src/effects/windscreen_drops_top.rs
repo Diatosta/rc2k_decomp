@@ -2,12 +2,12 @@
 //! from its start, the ease and the rate, the place (the settings' `light_point_b_negated`) and two axes made
 //! one long and square, then (only when the place's way faces away from the third axis) the 0x30
 //! windscreen drop points scaled and turned onto the axes. Unless the rate is 0, the drops' frame
-//! runs, the vertices left in the ring are drawn (`d3d::draw_marks_windscreen_drops`, the
+//! runs, the vertices left in the ring are drawn (`draw_calls::fans::draw_marks_windscreen_drops`, the
 //! platform's), and with the settings' `windscreen_wet` and the drift on the drops step. Finally the marks'
 //! texture and a polygon vertex count of 4 are set.
 //!
 //! Screen: the rain drops on the windscreen in the in-car view (confirmed: gone with
-//! `d3d::draw_marks_windscreen_drops` cut). Drawn as hexagons.
+//! `draw_calls::fans::draw_marks_windscreen_drops` cut). Drawn as hexagons.
 //!
 //! Works on the effects settings.
 //!
@@ -30,7 +30,7 @@ use crate::scene::vector3::normalise;
 const POINTS: u32 = 0x30;
 
 pub fn windscreen_drops_top(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     frame: &Frame,
     masks: &Masks,
     drops: &WindscreenDrops,

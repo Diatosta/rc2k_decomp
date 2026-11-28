@@ -1,8 +1,8 @@
 //! `effects::swap_mask`: when the settings' `sound_objects_shown` differs from the last seen (then it is kept),
 //! the effects' mask texture is refilled from mask block A (or mask block B when it is set; the
-//! choice is kept): the mask texture slot locked (`d3d::lock_texture`, the platform's), rows 0 ..
+//! choice is kept): the mask texture slot locked (`draw_calls::texture_store::lock_texture`, the platform's), rows 0 ..
 //! 0x7D of 0x100 pixels (the locked surface's width each) put at y + 0x80 by
-//! `gfx::put_surface_pixel`, unlocked (`d3d::unlock_texture`), and the effects' texture slot
+//! `gfx::put_surface_pixel`, unlocked (`draw_calls::texture_store::unlock_texture`), and the effects' texture slot
 //! forgotten (`scene::forget_slot_texture`).//! Works on the effects settings.
 //!
 //! Refuses null settings (before anything) and a locked texture (the surface after the lock) wider
@@ -11,7 +11,7 @@
 use crate::effects::mask_store::{Mask, Masks};
 use crate::errors::{BadInput, Refused};
 
-/// The lock and unlock (`d3d::lock_texture`,
+/// The lock and unlock (`draw_calls::texture_store::lock_texture`,
 /// `unlock_texture`), `gfx::put_surface_pixel`, `scene::forget_slot_texture`.
 // The logic is in `rc2k_core::effects::masks::{swapped, check_width, texture_pixels}`
 pub fn swap_mask(

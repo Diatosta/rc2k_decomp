@@ -13,8 +13,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 /// copied in nor merged, each part's work on its own (the replays' every flush the same as on
 /// one thread).
 pub struct PartScratch {
-    /// The polygon vertex buffer (`d3d::vertices_store`).
-    pub vertices: crate::d3d::vertices_store::PolygonVertices,
+    /// The polygon vertex buffer (`draw_calls::fans::vertices_store`).
+    pub vertices: crate::draw_calls::fans::vertices_store::PolygonVertices,
     /// The polygon work: the entries, their lists, the clipper's pool
     /// (`scene::polygon_store`).
     pub polygon: crate::scene::polygon_store::PolygonWork,
@@ -32,22 +32,22 @@ pub struct PartScratch {
     /// The scene points past the count while the part is drawn in a run
     /// (`race::scene_points::OwnPoints`).
     pub points: crate::race::scene_points::OwnPoints,
-    /// The render states' and the current texture's cache (`d3d::render_cache::OwnCache`):
+    /// The render states' and the current texture's cache (`draw_calls::states::render_cache::OwnCache`):
     /// part 0's is always in use, the others' while their run is drawn.
-    pub cache: crate::d3d::render_cache::OwnCache,
-    /// Where such a part first set each state (`d3d::run_states::OwnRun`).
-    pub run: crate::d3d::run_states::OwnRun,
-    /// The drawing it has noted (`d3d::device::Noted`): the first part's what the game's
+    pub cache: crate::draw_calls::states::render_cache::OwnCache,
+    /// Where such a part first set each state (`draw_calls::states::run_states::OwnRun`).
+    pub run: crate::draw_calls::states::run_states::OwnRun,
+    /// The drawing it has noted (`draw_calls::fans::noted::Noted`): the first part's what the game's
     /// thread flushes, the others' put after it at their runs' ends. Behind a mutex: it is
-    /// reached by the game's thread (`d3d::device::game_part`) as well as by the part's own.
-    pub noted: crate::d3d::device::Noted,
+    /// reached by the game's thread (`draw_calls::fans::noted::game_part`) as well as by the part's own.
+    pub noted: crate::draw_calls::fans::noted::Noted,
     /// Whether a race is on (`race::numbers_store::Numbers::in_race`) as the parts of a
     /// drawing scope read it, set from the store before the scope opens (`draw_parts`): the
     /// GPU draws only then. Read through `in_race`.
     pub in_race: std::cell::Cell<bool>,
     /// The screen's width, height and bits per pixel (`session::Screen`) as the parts of a
     /// drawing scope read them for the noted drawing, set from the store before the scope
-    /// opens (`draw_parts`), as `in_race` is. Read by `d3d::device`.
+    /// opens (`draw_parts`), as `in_race` is. Read by `draw_calls::fans::noted`.
     pub screen_size: std::cell::Cell<[u32; 3]>,
 }
 
@@ -56,7 +56,7 @@ impl PartScratch {
     /// zeroed.
     const fn new(first: bool) -> Self {
         Self {
-            vertices: crate::d3d::vertices_store::PolygonVertices::new(),
+            vertices: crate::draw_calls::fans::vertices_store::PolygonVertices::new(),
             polygon: crate::scene::polygon_store::PolygonWork::new(),
             records: crate::scene::point_records::new_records(),
             records_written: crate::scene::point_records::new_written(),
@@ -64,12 +64,12 @@ impl PartScratch {
             columns: crate::scene::view_matrices::OwnColumns::new(),
             points: crate::race::scene_points::OwnPoints::new(),
             cache: if first {
-                crate::d3d::render_cache::OwnCache::first()
+                crate::draw_calls::states::render_cache::OwnCache::first()
             } else {
-                crate::d3d::render_cache::OwnCache::new()
+                crate::draw_calls::states::render_cache::OwnCache::new()
             },
-            run: crate::d3d::run_states::OwnRun::new(),
-            noted: crate::d3d::device::Noted::new(),
+            run: crate::draw_calls::states::run_states::OwnRun::new(),
+            noted: crate::draw_calls::fans::noted::Noted::new(),
             in_race: std::cell::Cell::new(false),
             screen_size: std::cell::Cell::new([0; 3]),
         }

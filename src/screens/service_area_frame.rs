@@ -20,9 +20,13 @@ pub fn service_area_frame(o: Owners<'static>) -> Result<(), Refused> {
     if copied.is_none() {
         return Ok(());
     }
-    crate::scene::begin_scene::begin_scene(o.race, &o.gfx.d3d, o.scene.scratch.game_scratch());
+    crate::scene::begin_scene::begin_scene(
+        o.race,
+        &o.gfx.draw_calls,
+        o.scene.scratch.game_scratch(),
+    );
     draw_service_boxes::draw_service_boxes(o)?;
-    crate::scene::end_scene::end_scene(&o.gfx.d3d);
+    crate::scene::end_scene::end_scene(&o.gfx.draw_calls);
     let drawn = draw_locked(o.gfx, o.system, || {
         draw_service_area::draw_service_area(
             o,

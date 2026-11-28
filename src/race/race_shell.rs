@@ -58,7 +58,7 @@ use crate::errors::{BadInput, Refused};
 
 /// Releases the stage's textures (`gfx::release_all_textures`).
 pub(super) fn release_stage_textures(gfx: &crate::gfx::owner::Gfx) {
-    crate::d3d::device::release_all_textures(gfx);
+    crate::draw_calls::texture_store::allocate::release_all_textures(gfx);
 }
 
 /// Seals the stage time: the first block's time (`stage_time`, held to 0x22550FF unsigned; its

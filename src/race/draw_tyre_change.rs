@@ -1,6 +1,6 @@
 //! Draws the tyre change's texture (`texture`, then copied to the device's `device_texture`) for
 //! the given device, the clip's left and right being kept round it. The texture is locked
-//! (`d3d::lock_texture`); unless that failed or the texture was drawn before (`drawn` 1), the
+//! (`draw_calls::texture_store::lock_texture`); unless that failed or the texture was drawn before (`drawn` 1), the
 //! strings 0x129, 0x12A and 0x12B are drawn in the game fonts (`FontBlock.game_fonts`) with
 //! `text::draw_string_by_id`. Then (also after a failed lock) the best time's panels are filled
 //! (`gfx::fill_rect`, `texture_rect`, palette `palette`) and drawn: string 0x12E and the record's
@@ -8,12 +8,12 @@
 //! down (`text::draw_text_keep_regs`), and the record's name (`record_name`); then the
 //! device's own panel for player 0 (`player`) or the other half, with string 0x12D and the time
 //! (the device's `clock`) when the device's `stage` is 1, else 0x12C. The texture is unlocked
-//! (`d3d::unlock_texture`), copied to the device (`d3d::copy_to_device_texture`, the platform's)
+//! (`draw_calls::texture_store::unlock_texture`), copied to the device (`draw_calls::texture_store::copy_to_device_texture`, the platform's)
 //! and `drawn` set to 1. The text is built with `strings::append_string_by_id` and `append_time`.
 //! Called twice by `tyre_change_gauge`. Refused: a text longer than the text buffer, and what its
 //! calls refuse.
 
-use crate::d3d::with_locked_texture::{CopyWhen, with_locked_texture};
+use crate::draw_calls::texture_store::with_locked_texture::{CopyWhen, with_locked_texture};
 use crate::errors::{BadInput, Refused};
 use crate::race::owner::Race;
 use crate::race::owner_shared::RaceShared;

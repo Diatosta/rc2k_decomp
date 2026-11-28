@@ -390,7 +390,7 @@ pub fn wanted() -> bool {
     drawn()
         && crate::render::gpu_running()
         && crate::render::frame_on_gpu()
-        && !crate::d3d::device::game_scratch()
+        && !crate::draw_calls::fans::noted::game_scratch()
             .is_some_and(|scratch| crate::scene::workers::in_race(scratch.game_scratch()))
 }
 

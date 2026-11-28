@@ -79,7 +79,7 @@ const CORNER_PAIRS: [u32; 4] = [0, 4, 0xC, 8];
 /// (sixteen-bit differences; `DrawWork.half[0]`, `DrawWork.half[1]`); 0 for a record with
 /// both 0.
 pub fn scale_corners(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     effects: &crate::effects::owner::Effects,
 ) {
     {

@@ -4,7 +4,7 @@
 //!
 //! The ground picture's name is the `GroundNames.ground`-th of six (`files\m\snow1.pcx`, `mud1`,
 //! `dust1`, `mud1`, `mud1`, `gumbo0`); it is read twice and never used (a slip kept as is). The
-//! surface's lock and unlock are `d3d::lock_texture` / `d3d::unlock_texture`. Refuses a ground past
+//! surface's lock and unlock are `draw_calls::texture_store::lock_texture` / `draw_calls::texture_store::unlock_texture`. Refuses a ground past
 //! the six names (before anything), a surface wider than 256 (after the lock, unlocked again; the
 //! three blocks are left taken), memory or a picture not had, as its steps do.
 
@@ -63,13 +63,13 @@ pub fn put_pixel(
     Ok(())
 }
 
-/// `d3d::lock_texture` (`lock`) or `d3d::unlock_texture` of the texture slot `slot` (their
+/// `draw_calls::texture_store::lock_texture` (`lock`) or `draw_calls::texture_store::unlock_texture` of the texture slot `slot` (their
 /// flags unread).
 pub fn lock(gfx: &crate::gfx::owner::Gfx, slot: u32, lock: bool) -> Result<(), Refused> {
     if lock {
-        crate::d3d::lock_texture::lock_texture_in(gfx, slot)?;
+        crate::draw_calls::texture_store::lock_texture::lock_texture_in(gfx, slot)?;
     } else {
-        crate::d3d::unlock_texture::unlock_texture(gfx, slot)?;
+        crate::draw_calls::texture_store::unlock_texture::unlock_texture(gfx, slot)?;
     }
     Ok(())
 }
@@ -125,7 +125,7 @@ fn mask(
     Ok(())
 }
 
-/// The ground's name skipped to; the three blocks taken; the surface locked (`d3d::lock_texture`);
+/// The ground's name skipped to; the three blocks taken; the surface locked (`draw_calls::texture_store::lock_texture`);
 /// the kind (held to 0 .. 0x21) its picture number's two digits in the three paths; each mask
 /// (`gfx::read_picture_file`) into its block and drawn (`gfx::put_surface_pixel`); unlocked, the
 /// texture slot forgotten (`scene::forget_slot_texture`), the 0x80000 block's list freed,

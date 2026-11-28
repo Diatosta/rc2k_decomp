@@ -108,7 +108,7 @@ impl Gpu {
             return Ok(Underlay::None);
         };
         let bytes = self.width as usize * self.height as usize * 4;
-        let buffers = crate::d3d::device::handles().pictures;
+        let buffers = crate::draw_calls::handles::handles().pictures;
         if check::wanted() {
             *picture_copy = match &pending {
                 Pending::Buffer { handle, .. } => {

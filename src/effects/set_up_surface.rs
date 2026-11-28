@@ -3,7 +3,7 @@
 //! surface; a ring of 0x400 records of 0x94 bytes; two tables of texture places (0x40 cells of an 8
 //! x 8 grid, and 0x40 of 4 x 4 sub-cells).
 //!
-//! The surface's lock and unlock are `d3d::lock_texture` / `d3d::unlock_texture`. Refuses memory
+//! The surface's lock and unlock are `draw_calls::texture_store::lock_texture` / `draw_calls::texture_store::unlock_texture`. Refuses memory
 //! not had; a surface under 256 x 256 or a picture not read, after the lock (unlocked again, the
 //! 0x40000 block left taken).
 
@@ -55,7 +55,7 @@ fn unlock_refusing(
     Err(BadInput(why).into())
 }
 
-/// `memory::allocate`, `d3d::lock_texture` / `unlock_texture`, `gfx::read_picture_file`,
+/// `memory::allocate`, `draw_calls::texture_store::lock_texture` / `unlock_texture`, `gfx::read_picture_file`,
 /// `gfx::put_surface_pixel`, `scene::forget_slot_texture`, `memory::free_list`.
 pub(super) fn set_up_surface(
     ring: &Ring,

@@ -1,12 +1,12 @@
 //! `scene::clear_depth_buffer`: clears the depth buffer over the whole screen.
 //!
 //! Only with `ObjectTables.d3d_drawing_on` not 0: the rectangle `SceneDraw.cleared_rectangle` = 0,
-//! 0, the screen's width and height, and `d3d::clear_viewport` (the viewport's depth-buffer clear
+//! 0, the screen's width and height, and `draw_calls::states::scene_layer::clear_viewport` (the viewport's depth-buffer clear
 //! over that one rectangle).
 
 // ---- game data ----
 
-/// The depth buffer cleared over the whole screen (`d3d::clear_viewport`), unless there
+/// The depth buffer cleared over the whole screen (`draw_calls::states::scene_layer::clear_viewport`), unless there
 /// is no 3D.
 pub fn clear_depth_buffer(
     scene: &crate::scene::owner::Scene,
@@ -24,5 +24,5 @@ pub fn clear_depth_buffer(
     );
     let own = [0, 0, width, height];
     polygons.scalars.borrow_mut().cleared_rectangle = own;
-    crate::d3d::device::clear_viewport(part, own);
+    crate::draw_calls::states::scene_layer::clear_viewport(part, own);
 }

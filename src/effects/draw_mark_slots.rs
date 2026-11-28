@@ -37,7 +37,7 @@ fn refusal(effects: &crate::effects::owner::Effects) -> Option<&'static str> {
 
 /// `add_mark_slot`, `scene::set_texture`, `scene::draw_fan`.
 pub fn draw_mark_slots(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     race: &Race,
     paths: &Paths,
     scene: &crate::scene::owner::Scene,

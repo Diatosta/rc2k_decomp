@@ -5,7 +5,7 @@
 //! The arithmetic is the x87's, in plain Rust over `X` (`math/x87_float.rs`); the tests compare
 //! it with recorded vectors (`data/vectors`).
 
-use crate::d3d::vertices_store::Vertex;
+use crate::draw_calls::fans::vertices_store::Vertex;
 use crate::errors::{BadInput, Refused};
 use crate::hud::block_store::HudBlock;
 use crate::hud::owner::Hud;

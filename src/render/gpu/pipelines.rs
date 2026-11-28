@@ -1,7 +1,7 @@
 //! The shaders, samplers and pipelines, and the numbers that choose among them.
 
 use super::*;
-use rc2k_core::d3d::pixel::{BlendFactor as StateFactor, Comparison, Culling};
+use rc2k_core::draw_calls::pixel::{BlendFactor as StateFactor, Comparison, Culling};
 
 /// The sampler a batch's texture is read with: the batch's own, the smaller levels only when it
 /// has a texture.

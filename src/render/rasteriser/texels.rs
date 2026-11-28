@@ -2,7 +2,7 @@
 //! nearest and bilinear fetches, four lanes at a time where the processor has them.
 
 use super::*;
-use rc2k_core::d3d::pixel::usual_alpha_fill;
+use rc2k_core::draw_calls::pixel::usual_alpha_fill;
 
 /// The 16-bit formats' tables met so far: each pixel's 0xAARRGGBB, by the four masks.
 pub(super) type Table = std::sync::Arc<Vec<u32>>;

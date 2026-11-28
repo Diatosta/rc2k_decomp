@@ -12,7 +12,7 @@ use rc2k_core::gfx::screen_modes::DRAWS_3D;
 pub(super) fn try_screen_mode(
     gfx: &Gfx,
     system: &crate::system::owner::System,
-    d3d: &crate::d3d::owner::D3d,
+    draw_calls: &crate::draw_calls::owner::DrawCalls,
     mode: u32,
 ) -> Result<bool, Refused> {
     let display = &gfx.display;
@@ -34,8 +34,10 @@ pub(super) fn try_screen_mode(
         if display.mode.mode_flags.get() & DRAWS_3D == 0 {
             return Ok(true);
         }
-        crate::d3d::device::allocate_textures_now(0x40, 0x40, 1, 2, 0, gfx, d3d)?;
-        crate::d3d::device::release_all_textures(gfx);
+        crate::draw_calls::texture_store::allocate::allocate_textures_now(
+            0x40, 0x40, 1, 2, 0, gfx, draw_calls,
+        )?;
+        crate::draw_calls::texture_store::allocate::release_all_textures(gfx);
         Ok(true)
     })
 }

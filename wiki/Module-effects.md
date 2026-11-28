@@ -38,7 +38,7 @@ fixed-size list that overwrites its oldest entry.
 
 ## Calls and callers
 
-It draws through [`d3d`](Module-d3d) and uses [`scene`](Module-scene) for projection and
+It draws through [`draw_calls`](Module-draw-calls) and uses [`scene`](Module-scene) for projection and
 textures and `math` throughout. [`physics`](Module-physics) calls the emitters;
 [`race`](Module-race) calls the set-up and the per-frame functions.
 

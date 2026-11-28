@@ -31,7 +31,7 @@ fn times(effects: &Effects) -> [(f32, &Cell<f32>); 2] {
 /// Draws the frame: `cars_particles`, `view_heading`, `view_motion`, `begin_quads`,
 /// `scene::depth_test_on`.
 pub fn draw_frame(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     race: &Race,
     scene: &crate::scene::owner::Scene,
     effects: &Effects,

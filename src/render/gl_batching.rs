@@ -223,7 +223,7 @@ mod tests {
     use super::super::batches::NO_TEXTURE;
     use super::super::{Command, TestCommand, list};
     use super::*;
-    use rc2k_core::d3d::render_state::{RenderState, STATES};
+    use rc2k_core::draw_calls::render_state::{RenderState, STATES};
     use rc2k_core::scene::render_states::*;
 
     /// A small linear congruential generator: the same streams on every run.
@@ -623,7 +623,7 @@ mod dump_breaks {
 
     use super::super::batches::{Batch, Batches};
     use super::super::{CommandList, TextureNote};
-    use rc2k_core::d3d::render_state::{RenderState, STATES};
+    use rc2k_core::draw_calls::render_state::{RenderState, STATES};
 
     struct Reader<'a>(&'a [u8]);
     impl Reader<'_> {
@@ -659,7 +659,7 @@ mod dump_breaks {
             let (data, rest) = r.0.split_at(len);
             r.0 = rest;
             notes.push(TextureNote {
-                pixels: crate::d3d::device::test_level(data.to_vec()),
+                pixels: crate::draw_calls::texture_store::levels::test_level(data.to_vec()),
                 len,
                 width: w,
                 height: h,

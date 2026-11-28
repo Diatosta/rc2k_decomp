@@ -98,11 +98,17 @@ pub fn rescale_to_surface(
         && surface.row_gap.get() == 0
         && surface.pixels.get() == crate::gfx::locked_pixels::SCREEN
         && gfx.drawing.on_picture.get().is_none()
-        && crate::d3d::device::screen(&system.session.screen.copied()).is_some_and(|screen| {
-            screen.width == width as usize
-                && screen.height == height as usize
-                && crate::render::background::defer_pixels(&screen, made.generation, &made.pixels)
-        });
+        && crate::draw_calls::fans::noted::screen(&system.session.screen.copied()).is_some_and(
+            |screen| {
+                screen.width == width as usize
+                    && screen.height == height as usize
+                    && crate::render::background::defer_pixels(
+                        &screen,
+                        made.generation,
+                        &made.pixels,
+                    )
+            },
+        );
     for (n, row) in made.pixels.chunks_exact(row_len).enumerate() {
         if !by_background {
             out.must_write_bytes_at((n as u32).wrapping_mul(stride), row, "the surface");

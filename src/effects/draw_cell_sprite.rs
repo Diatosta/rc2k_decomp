@@ -26,7 +26,7 @@ const ANGLES: u32 = 0x1000;
 fn square(
     front: &crate::scene::polygon_work_store::PolygonWork,
     engine_tables: crate::math::engine_tables::EngineTablesRef,
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     k: u32,
     angle: u32,
     effects: &crate::effects::owner::Effects,
@@ -49,7 +49,7 @@ fn square(
     reason = "the original's five registers and the cell places, and now the two owners"
 )]
 pub(super) fn draw_cell_sprite(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     masks: &Masks,
     ring: &Ring,
     scene: &crate::scene::owner::Scene,
@@ -151,7 +151,7 @@ fn turned_half(x: bh::X, y: bh::X, sine: bh::X, cosine: bh::X) -> [u32; 2] {
 fn square_x87(
     front: &crate::scene::polygon_work_store::PolygonWork,
     engine_tables: crate::math::engine_tables::EngineTablesRef,
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     k: usize,
     angle: usize,
     dw: &mut DrawWork,

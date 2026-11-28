@@ -11,7 +11,7 @@
 //! capability the game asks about, so one always fits. Refuses (before anything) more than 0x20 entries,
 //! the table's room.
 
-use crate::d3d::owner::D3d;
+use crate::draw_calls::owner::DrawCalls;
 use crate::errors::{BadInput, Refused};
 use crate::gfx::owner::Display;
 use crate::system::owner::System;
@@ -27,7 +27,7 @@ const DEVICE_PIXEL_KINDS: u32 = 0xA00;
 pub fn mark_3d_modes(
     display: &Display,
     system: &System,
-    d3d: &D3d,
+    draw_calls: &DrawCalls,
     kind: u32,
 ) -> Result<(), Refused> {
     if system.session.host.has_fpu.load(Relaxed) != 1 {
@@ -38,7 +38,7 @@ pub fn mark_3d_modes(
         return Err(BadInput("more screen modes than the table has room for").into());
     }
     // Every capability is on.
-    let cards = d3d.cards.get();
+    let cards = draw_calls.settings.get();
     cards.fog_state.set(1);
     cards.mips.set(1);
     let before: Vec<rc2k_core::system::tables::Entry> = {

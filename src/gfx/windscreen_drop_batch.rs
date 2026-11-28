@@ -1,7 +1,7 @@
-//! The windscreen drop batch drawn by d3d (the fans, the records).
+//! The windscreen drop batch drawn by draw_calls (the fans, the records).
 //! `effects::shapes` makes the fans (indices) and the records' fixed parts once;
 //! `effects::windscreen_drops_top` / `windscreen_drops_frame` fill the records and ask
-//! `d3d::draw_marks_windscreen_drops` to draw.
+//! `draw_calls::fans::draw_marks_windscreen_drops` to draw.
 
 use crate::memory::plain_buffer::PlainBuffer;
 

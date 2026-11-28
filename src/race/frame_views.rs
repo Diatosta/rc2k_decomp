@@ -216,7 +216,7 @@ pub fn load_first_car(shared: &RaceShared) -> Result<(), Refused> {
 /// `Textures::first_textures[200]`: each pixel goes through `gfx::pixel_to_components`
 /// (the screen's format) and back through
 /// `gfx::components_to_pixel` (the destination's) with alpha 0xFF, over the destination's width and
-/// height. Both surfaces are locked and unlocked (`d3d::lock_texture` / `d3d::unlock_texture`).
+/// height. Both surfaces are locked and unlocked (`draw_calls::texture_store::lock_texture` / `draw_calls::texture_store::unlock_texture`).
 /// Refuses (before the copy) a null destination format.
 fn copy_mirror_picture(
     frame: &Frame,
@@ -227,7 +227,9 @@ fn copy_mirror_picture(
     let gfx_drawing = &gfx.drawing;
     // Logic in `rc2k_core::race::view_steps::copy_picture` (the last pixel's bits carried from
     // pixel to pixel as the game's; the formats' conversions the gfx module's).
-    use crate::d3d::{lock_texture::lock_texture_in, unlock_texture::unlock_texture};
+    use crate::draw_calls::texture_store::{
+        lock_texture::lock_texture_in, unlock_texture::unlock_texture,
+    };
     use rc2k_core::race::view_steps::{PictureCopy, copy_picture};
     let (from, to) = (
         scene.drawing.scene.borrow().mirror_picture,
@@ -438,7 +440,7 @@ pub(super) fn draw_screen_tint(
 }
 
 /// With the device on (`d3d_drawing_on`), sets the clip rectangle (`cleared_rectangle` ..) to the
-/// whole screen and clears the depth there (`d3d::clear_viewport_unless_held`).
+/// whole screen and clears the depth there (`draw_calls::clear_viewport_unless_held`).
 fn clear_view_depth(
     scene: &crate::scene::owner::Scene,
     system: &crate::system::owner::System,
@@ -657,7 +659,7 @@ pub fn run_view_marks(
     done
 }
 
-/// The same clear as `d3d::clear_viewport` (flag 2) over `cleared_rectangle`, unless
+/// The same clear as `draw_calls::states::scene_layer::clear_viewport` (flag 2) over `cleared_rectangle`, unless
 /// `v3_driver_fix` is not 0.
 fn clear_viewport_unless_held(
     v3_driver_fix: u32,
@@ -665,7 +667,7 @@ fn clear_viewport_unless_held(
     own: [u32; 4],
 ) {
     if v3_driver_fix == 0 {
-        crate::d3d::device::clear_viewport(part, own);
+        crate::draw_calls::states::scene_layer::clear_viewport(part, own);
     }
 }
 

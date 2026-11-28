@@ -17,7 +17,7 @@ const FAR_ENOUGH: f32 = 4096.0;
 
 /// The item's texture shift added to the places.
 fn shifted_places(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     item: &WindscreenFlakeItem,
 ) {
     shifted_places_x87(buffer, item);
@@ -31,7 +31,7 @@ fn corners(fl: &WindscreenFlakes, v: &[[u8; 10]; 2]) {
 /// The corners projected, and their depth.
 fn projected(
     front: &crate::scene::polygon_work_store::PolygonWork,
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     fl: &WindscreenFlakes,
     effects: &crate::effects::owner::Effects,
 ) {
@@ -45,7 +45,7 @@ fn projected(
 
 /// Draws `item` in `colour`.
 pub(super) fn draw_windscreen_flake(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     fl: &WindscreenFlakes,
     item: &WindscreenFlakeItem,
     colour: u32,
@@ -76,7 +76,7 @@ use crate::math::x87_float as bh;
 /// `shifted_places`'s arithmetic as plain Rust on the x87 model, in the same order: the item's
 /// texture shift added to each of the four vertices' places.
 fn shifted_places_x87(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     item: &WindscreenFlakeItem,
 ) {
     let mut vertices = buffer.write();
@@ -110,7 +110,7 @@ fn corners_x87(v: &[[u8; 10]; 2], sq: &mut WindscreenFlakeTables) {
 /// vertices.
 fn projected_x87(
     front: &crate::scene::polygon_work_store::PolygonWork,
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     k: &MarksKindFloats,
     sq: &mut WindscreenFlakeTables,
 ) {

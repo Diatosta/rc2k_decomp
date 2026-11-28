@@ -103,7 +103,7 @@ const PT: &std::ffi::CStr = c"pt";
 pub fn log_bad_polygon(
     view: &crate::race::view_scratch::ViewScratch,
     screen: &crate::memory::session::Screen,
-    vertices: &[crate::d3d::vertices_store::Vertex],
+    vertices: &[crate::draw_calls::fans::vertices_store::Vertex],
 ) -> Result<(), BadInput> {
     let count: u32 = view.polygon.scalars.borrow().polygon_vertex_count;
     if count > MOST {

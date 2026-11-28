@@ -3,7 +3,7 @@
 //! round its place plus `TyreChange::wheel`'s place, with the given colour and the texture
 //! rectangle (`quad_tail`), drawn (place 5).
 
-use crate::d3d::vertices_store::Vertex;
+use crate::draw_calls::fans::vertices_store::Vertex;
 use crate::drive::tyre_parts::*;
 use crate::errors::Refused;
 use crate::math::x87_float::{int, ld, stf};
