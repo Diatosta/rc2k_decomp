@@ -1,7 +1,7 @@
 //! The input thread's routine ("INPUTTDB"). Unless its slot's flag is already 1: the flag set,
 //! "INPUTTDB:START" logged, DirectInput made (none: to the end), the keyboard, the mouse and the
 //! joysticks set up, the priority raised. Then every 20 ms (one wait for the time left on the tick
-//! count, kept in `last_tick`; 5 ms looks while that clock is not the machine's): `clocks.key_ticks` one more for each 20 ms gone, the keyboard and the mouse
+//! count, kept in `last`; 5 ms looks while that clock is not the machine's): `clocks.key_ticks` one more for each 20 ms gone, the keyboard and the mouse
 //! read, a tick of the devices, a wait of up to a second while the window is not the active one
 //! (ended by its becoming active); until
 //! the game is quitting. The end: both devices given back, the mouse, the keyboard and DirectInput
@@ -12,7 +12,6 @@
 //! the key table), so nothing is made, read or released for them. Refuses what its steps refuse.
 
 use crate::errors::Refused;
-use crate::input::devices::records;
 use crate::input::owner::Input;
 use crate::system::owner::System;
 
@@ -73,18 +72,16 @@ pub fn input_thread(
         // DirectInput made (in Rust, on SDL's joysticks); the keyboard and the mouse are
         // SDL's events: nothing to make for them.
         let direct_input = crate::input::di_objects::create_input();
-        input.devices.direct_input.set(direct_input);
         if direct_input == 0 {
             break 'work;
         }
+        input.devices.set_direct_input(Some(direct_input));
         crate::input::list_joysticks::list_joysticks(input, system);
         set_priority(2);
         let mut last = crate::clock::tick_count::tick_count(&system.session.picture_clock).get();
-        input.devices.last_tick.set(last);
         loop {
             let mut gone;
             loop {
-                last = input.devices.last_tick.get();
                 gone = crate::clock::tick_count::tick_count(&system.session.picture_clock)
                     .since(rc2k_core::system::time::Millis::new(last));
                 if gone >= TICK_MS {
@@ -106,7 +103,6 @@ pub fn input_thread(
                     break;
                 }
             }
-            input.devices.last_tick.set(last);
             if crate::platform::input::take_devices_changed() {
                 crate::input::list_joysticks::list_new_joysticks(input, system);
             }
@@ -117,13 +113,12 @@ pub fn input_thread(
             }
         }
     }
-    for record in records(&input.devices) {
-        crate::input::release_device::release_device(&input.devices, record)?;
+    for slot in input.devices.slots() {
+        crate::input::release_device::release_device(&input.devices, &mut slot.lock())?;
     }
-    let direct_input = input.devices.direct_input.get();
-    if direct_input != 0 {
+    if let Some(direct_input) = input.devices.direct_input() {
         crate::input::di_objects::release(direct_input);
-        input.devices.direct_input.set(0);
+        input.devices.set_direct_input(None);
     }
     log(QUIT_TEXT);
     set_priority(0);

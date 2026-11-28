@@ -91,7 +91,7 @@ pub fn draw_player_page(
     };
     let details = rc2k_core::screens::player_details::Details {
         controller_item: layout.controller_item,
-        controllers: input.devices.controller_count.get() != 0,
+        controllers: input.devices.controller_count() != 0,
         name: crate::screens::game_screen::player_name_of(crate::game_data::player_names::name_of(
             &player,
         )?),

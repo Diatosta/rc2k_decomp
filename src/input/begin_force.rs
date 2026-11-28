@@ -8,7 +8,8 @@ use crate::input::di_objects::{Property, set_property};
 
 use crate::input::di_harness::fatal;
 use crate::input::owner::Input;
-use crate::input::types::{DiPropDword, DiPropHeader, InputDevice};
+use crate::input::store::Device;
+use crate::input::types::{DiPropDword, DiPropHeader};
 use rc2k_core::input::acquire::gain;
 use std::mem::size_of;
 
@@ -28,30 +29,31 @@ pub(super) fn dword_property(data: u32) -> DiPropDword {
 }
 
 /// See the header.
-pub fn begin_force(input: &Input, record: &InputDevice) -> Result<(), Refused> {
-    if entry_of(&input.devices, record)?.force_feedback.get() != 1 {
+pub fn begin_force(input: &Input, device: &mut Device) -> Result<(), Refused> {
+    if !entry_of(&input.devices, &device.record)?.force_feedback {
         return Ok(());
     }
     crate::logfile::log_write::log_nul(&USING_TEXT, true, 2);
-    let device = record.device.get();
-    let Some(gain) = gain(record.strength.get()) else {
-        set_property(device, Property::AutoCenter(&dword_property(1)));
+    let record = &mut *device.record;
+    let object = record.device.unwrap_or(0);
+    let Some(gain) = gain(record.strength) else {
+        set_property(object, Property::AutoCenter(&dword_property(1)));
         return Ok(());
     };
-    if set_property(device, Property::AutoCenter(&dword_property(0))) != 0 {
+    if set_property(object, Property::AutoCenter(&dword_property(0))) != 0 {
         return Err(fatal(0x8023_8421).into());
     }
-    if set_property(device, Property::FfGain(&dword_property(gain))) != 0 {
+    if set_property(object, Property::FfGain(&dword_property(gain))) != 0 {
         return Err(fatal(0x8023_8422).into());
     }
     crate::input::di_objects::enum_effects(
-        device,
+        object,
         |info| crate::input::effect_found::callback(&input.guids, info, record),
         0,
     );
-    for (n, effect) in record.effects.iter().enumerate() {
-        crate::input::make_effect::make_effect(&input.devices, record, effect, n as u32)?;
+    for n in 0..record.effects.len() {
+        crate::input::make_effect::make_effect(record, n)?;
     }
-    record.effects_on.set(1);
+    device.link.set_effects_on(true);
     Ok(())
 }

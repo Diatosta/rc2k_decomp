@@ -158,7 +158,6 @@ fn back_hold(input: &Input, down: bool, now: Millis) -> BackHold {
 /// What the controller page reads: refused before anything.
 pub(super) fn controller_page_refuses<'a>(
     menus: &Menus,
-    input: &Input,
     data: &'a crate::game_data::owner::GameData,
 ) -> Result<crate::game_data::players_store::PlayerCell<'a>, Refused> {
     let Some(player) =
@@ -166,16 +165,12 @@ pub(super) fn controller_page_refuses<'a>(
     else {
         return Err(crate::errors::BadInput("no current player record").into());
     };
-    let device = player.get().controller;
-    if device != 0 && input.devices.device(0).is_none() {
-        return Err(crate::errors::BadInput("no input device").into());
-    }
     Ok(player)
 }
 
 /// The player's controller (none: items 3 to 6 off and string 0x56D), else items 3 to 6 on; the
 /// device's name; the shifter switch; item 4 only for a device that has it, with its strength (a
-/// percent, or string 0x56D). Refuses no current player record, or no input device for a player
+/// percent, or string 0x56D). Refuses no current player record, or a device of the player's past the controllers' table for a player
 /// that has one.
 pub fn draw_controller_page(
     o: crate::owners::Owners<'static>,
@@ -186,7 +181,7 @@ pub fn draw_controller_page(
     let menus = o.menus;
     // The logic is in `rc2k_core::screens::controller_page::controller_page`.
     use rc2k_core::screens::controller_page::{Controller, Font, Work, controller_page};
-    let player = controller_page_refuses(menus, input, data)?;
+    let player = controller_page_refuses(menus, data)?;
     let p = player.get();
     let device = p.controller;
     use crate::screens::game_screen::HeldText;
@@ -198,13 +193,13 @@ pub fn draw_controller_page(
     // Device n is the controllers' record n - 1.
     let Some(entry) = (device as usize)
         .checked_sub(1)
-        .and_then(|n| input.devices.controllers.get(n))
+        .and_then(|n| input.devices.controller(n))
     else {
         return Err(BadInput("a player's device past the controllers").into());
     };
     let c = Controller {
-        name: crate::screens::game_screen::held_field(&entry.name)?,
-        has_strength: entry.force_feedback.get() == 1,
+        name: crate::screens::game_screen::held_bytes(&entry.name)?,
+        has_strength: entry.force_feedback,
         mode: crate::input::profiles::with_profile(
             input,
             menus.screens.event.read().current_player,

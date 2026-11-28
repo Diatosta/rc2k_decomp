@@ -1,30 +1,28 @@
-//! A device given back: with a DirectInput `device`,
+//! A device given back: with a DirectInput device,
 //! `Unacquire`, its effects stopped (`input::end_force`) when its controller's entry
-//! (`controllers`) has `force_feedback` 1, `Release`, `device` 0; then `acquired`
-//! and `effects_on` 0 and its readings cleared (`input::clear_device_readings`).
+//! (`controllers`) has force feedback, `Release`, no device; then `acquired`
+//! and the link's `effects_on` off and its readings cleared (`input::clear_device_readings`).
 //!
 //! Refuses (before anything) a controller number past 16 with a device.
 
 use crate::errors::Refused;
 use crate::input::clear_device_readings::clear_device_readings;
-use crate::input::device_effects::controller;
-use crate::input::store::Devices;
-use crate::input::types::InputDevice;
+use crate::input::di_harness::entry_of;
+use crate::input::store::{Device, Devices};
 
-/// The device `record` given back.
-pub(super) fn release_device(devices: &Devices, record: &InputDevice) -> Result<(), Refused> {
-    let device = record.device.get();
-    if device != 0 {
-        let effects = controller(devices, record)?.force_feedback.get() == 1;
-        crate::input::di_objects::unacquire(device);
+/// The device `device` given back.
+pub(super) fn release_device(devices: &Devices, device: &mut Device) -> Result<(), Refused> {
+    if let Some(object) = device.record.device {
+        let effects = entry_of(devices, &device.record)?.force_feedback;
+        crate::input::di_objects::unacquire(object);
         if effects {
-            crate::input::end_force::end_force(devices, record)?;
+            crate::input::end_force::end_force(devices, &mut device.record)?;
         }
-        crate::input::di_objects::release(device);
-        record.device.set(0);
+        crate::input::di_objects::release(object);
+        device.record.device = None;
     }
-    record.acquired.set(0);
-    record.effects_on.set(0);
-    clear_device_readings(record);
+    device.record.acquired = false;
+    device.link.set_effects_on(false);
+    clear_device_readings(device);
     Ok(())
 }

@@ -1,10 +1,11 @@
 //! What a force-feedback effect's function does with a change.
 //!
-//! A change is 1 set up, 2 start, 3 values, 4 stop, with two signed values; each of a record's
-//! six effects answers with stores into its effect and at most one DirectInput call (start, set
+//! A change (set up, start, values, stop) comes with two signed values; each of a record's six
+//! effects answers with stores into its effect and at most one DirectInput call (start, set
 //! parameters with flags, stop). A value v is stored as `(v x 10000) >> 8` (arithmetic, signed
 //! dword).
 
+use super::effects::Change;
 use crate::Invalid;
 
 /// Rows in effect 1's table (four dwords each).
@@ -15,16 +16,12 @@ pub const ROWS: i32 = 14;
 pub enum Field {
     /// The effect's duration.
     Duration,
-    /// The first axis.
-    FirstAxis,
-    /// The effect's envelope pointer: made to point at the effect's own envelope.
-    EnvelopePointer,
-    /// The envelope's fade time.
-    FadeTime,
+    /// The effect's envelope: it has one, with this fade time (its other figures are 0).
+    Envelope,
     /// A dword of the type-specific parameters.
     Specific(u32),
-    /// The found flag (1 when the device listed one of its kind).
-    Found,
+    /// The found flag (cleared).
+    NotFound,
 }
 
 /// The DirectInput call a change ends with.
@@ -55,12 +52,12 @@ fn blend(a: u32, b: u32, by: u32) -> u32 {
     ((((b.wrapping_sub(a) as i32).wrapping_mul(by as i32)) >> 8) as u32).wrapping_add(a)
 }
 
-/// Effect `number`'s answer to `change` with values `arg_a`, `arg_b`. `sensitivity` is asked
+/// Effect `number` (0 .. 5)'s answer to `change` with values `arg_a`, `arg_b`. `sensitivity` is asked
 /// only for effect 5's set-up, `row` only for effect 1's values. Refused: for effect 1's
 /// values, a row past the table or a blend of 0 (a division by zero).
 pub fn plan(
-    number: u32,
-    change: u32,
+    number: usize,
+    change: Change,
     arg_a: u32,
     arg_b: u32,
     sensitivity: impl FnOnce() -> u32,
@@ -69,37 +66,33 @@ pub fn plan(
     let mut p = Plan::default();
     let s = &mut p.stores;
     match (change, number) {
-        (1, 1) => s.push((Field::Specific(0), 0)),
-        (1, 2 | 3 | 5) => {
-            let long = [0, 0, 500_000, 250_000, 0, 200_000][number as usize];
+        (Change::SetUp, 1) => s.push((Field::Specific(0), 0)),
+        (Change::SetUp, 2 | 3 | 5) => {
+            let long = [0, 0, 500_000, 250_000, 0, 200_000][number];
             s.push((Field::Duration, long));
-            if number == 5 {
-                s.push((Field::FirstAxis, 4));
-            }
             if number != 3 {
-                s.push((Field::EnvelopePointer, 0));
-                s.push((Field::FadeTime, long));
+                s.push((Field::Envelope, long));
             }
             if number == 2 {
                 s.push((Field::Specific(3), 100_000));
             }
             s.push((Field::Specific(0), 0));
             if number == 5 && sensitivity() > 1 {
-                s.push((Field::Found, 0));
+                s.push((Field::NotFound, 0));
             }
         }
-        (1, 4) => {
+        (Change::SetUp, 4) => {
             s.push((Field::Specific(1), 0));
             s.push((Field::Specific(2), 0));
         }
-        (2, 0 | 1 | 4) => p.call = Some(Call::Start),
-        (3, 0) => {
+        (Change::Start, 0 | 1 | 4) => p.call = Some(Call::Start),
+        (Change::Set, 0) => {
             s.push((Field::Specific(1), value(arg_a)));
             s.push((Field::Specific(2), value(arg_a)));
             s.push((Field::Specific(0), value(arg_b)));
             p.call = Some(Call::Set(0x100));
         }
-        (3, 1) => {
+        (Change::Set, 1) => {
             if !(0..ROWS).contains(&(arg_a as i32)) {
                 return Err(Invalid("a row past the effect's table"));
             }
@@ -117,16 +110,16 @@ pub fn plan(
             p.division = Some((second, 10_000_000i32.wrapping_rem(second as i32) as u32));
             p.call = Some(Call::Set(0x100));
         }
-        (3, 2 | 3 | 5) => {
+        (Change::Set, 2 | 3 | 5) => {
             s.push((Field::Specific(0), value(arg_a)));
             p.call = Some(Call::Set(0x2000_0100));
         }
-        (3, 4) => {
+        (Change::Set, 4) => {
             s.push((Field::Specific(1), value(arg_a)));
             s.push((Field::Specific(2), value(arg_a)));
             p.call = Some(Call::Set(0x100));
         }
-        (4, _) => p.call = Some(Call::Stop),
+        (Change::Stop, _) => p.call = Some(Call::Stop),
         _ => {}
     }
     Ok(p)
@@ -139,7 +132,7 @@ mod tests {
     #[test]
     fn changes() {
         let none = |_| unreachable!();
-        let p = plan(0, 3, 0x80, 0xFFFF_FF00, || unreachable!(), none).unwrap();
+        let p = plan(0, Change::Set, 0x80, 0xFFFF_FF00, || unreachable!(), none).unwrap();
         assert_eq!(p.call, Some(Call::Set(0x100)));
         assert_eq!(
             p.stores,
@@ -149,30 +142,47 @@ mod tests {
                 (Field::Specific(0), (-10000i32) as u32)
             ]
         );
-        let p = plan(5, 1, 0, 0, || 2, none).unwrap();
+        let p = plan(5, Change::SetUp, 0, 0, || 2, none).unwrap();
         assert_eq!(p.stores.first(), Some(&(Field::Duration, 200_000)));
-        assert_eq!(p.stores.last(), Some(&(Field::Found, 0)));
-        assert_eq!(plan(5, 1, 0, 0, || 1, none).unwrap().stores.len(), 5);
-        assert_eq!(plan(3, 1, 0, 0, || 9, none).unwrap().stores.len(), 2);
-        assert_eq!(plan(3, 2, 0, 0, || 9, none).unwrap(), Plan::default());
+        assert_eq!(p.stores.last(), Some(&(Field::NotFound, 0)));
         assert_eq!(
-            plan(4, 2, 0, 0, || 9, none).unwrap().call,
+            plan(5, Change::SetUp, 0, 0, || 1, none)
+                .unwrap()
+                .stores
+                .len(),
+            3
+        );
+        assert_eq!(
+            plan(3, Change::SetUp, 0, 0, || 9, none)
+                .unwrap()
+                .stores
+                .len(),
+            2
+        );
+        assert_eq!(
+            plan(3, Change::Start, 0, 0, || 9, none).unwrap(),
+            Plan::default()
+        );
+        assert_eq!(
+            plan(4, Change::Start, 0, 0, || 9, none).unwrap().call,
             Some(Call::Start)
         );
-        assert_eq!(plan(2, 4, 0, 0, || 9, none).unwrap().call, Some(Call::Stop));
-        assert_eq!(plan(0, 7, 0, 0, || 9, none).unwrap(), Plan::default());
+        assert_eq!(
+            plan(2, Change::Stop, 0, 0, || 9, none).unwrap().call,
+            Some(Call::Stop)
+        );
     }
 
     #[test]
     fn effect_1_rows() {
         let row = |n: u32| [n * 0x100, 0x200, n * 0x100 + 0x100, 0x400];
-        let p = plan(1, 3, 2, 0x80, || 9, row).unwrap();
+        let p = plan(1, Change::Set, 2, 0x80, || 9, row).unwrap();
         // first 0x200 + 0x80, second 0x200 + 0x100.
         assert_eq!(p.stores[0], (Field::Specific(0), value(0x280)));
         assert_eq!(p.stores[1], (Field::Specific(3), 10_000_000 / 0x300));
         assert_eq!(p.division, Some((0x300, 10_000_000 % 0x300)));
-        assert!(plan(1, 3, 14, 0, || 9, row).is_err());
-        assert!(plan(1, 3, 0xFFFF_FFFF, 0, || 9, row).is_err());
-        assert!(plan(1, 3, 0, 0, || 9, |_| [0, 0, 0, 0]).is_err());
+        assert!(plan(1, Change::Set, 14, 0, || 9, row).is_err());
+        assert!(plan(1, Change::Set, 0xFFFF_FFFF, 0, || 9, row).is_err());
+        assert!(plan(1, Change::Set, 0, 0, || 9, |_| [0, 0, 0, 0]).is_err());
     }
 }

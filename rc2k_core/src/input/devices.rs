@@ -1,15 +1,9 @@
-//! A player's input device: the record the input thread keeps for each (its layout), what a
-//! reading is, the device command's steps. The reading itself is `input::profile::readings`.
+//! A player's input device: what a reading is, the device kinds, the device command's steps.
+//! The reading itself is `input::profile::readings`.
 
 use crate::Invalid;
 use crate::system::time::Millis;
 
-pub const RECORD_LEN: usize = 0x4F8;
-pub const KIND: usize = 8;
-pub const BUTTONS: usize = 0x38;
-pub const BINDINGS: usize = 0x41C;
-pub const READINGS: usize = 0x4DC;
-pub const BITS: usize = 0x4E8;
 /// All of a reading: left (whose axis is negated), and the others.
 pub(crate) const FULL_LEFT: u32 = 0xFFFF_FF00;
 pub const FULL: u32 = 0x100;
@@ -17,20 +11,13 @@ pub const FULL: u32 = 0x100;
 /// The bits a reading has with the hat centred.
 pub const HAT_CENTRED: u32 = 0xE00;
 
-pub type Record = [u8; RECORD_LEN];
 /// The key table the bindings' keys index (256 bytes).
 pub type KeyTable = [u8; 0x100];
 /// The device's state (DirectInput's `DIJOYSTATE`, 0x50 bytes).
 pub type State = [u8; 0x50];
 
-/// The record's dword at an offset; `None` past the record.
-pub fn dword(record: &Record, at: usize) -> Option<u32> {
-    let bytes = record.get(at..at.checked_add(4)?)?;
-    Some(u32::from_le_bytes(bytes.try_into().ok()?))
-}
-
 /// A reading of a device: steering, brake, throttle and the bits.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Readings {
     pub steering: u32,
     pub brake: u32,
@@ -38,36 +25,85 @@ pub struct Readings {
     pub bits: u32,
 }
 
+impl Readings {
+    /// A device with nothing read: no axes, the hat centred.
+    pub const CLEARED: Self = Self {
+        steering: 0,
+        brake: 0,
+        throttle: 0,
+        bits: HAT_CENTRED,
+    };
+}
+
 /// One player on two devices: the second's three readings added to the first's, and of its bits
 /// those of 0x70FF.
-pub fn merge_readings(first: &mut [u32; 4], second: &[u32; 4]) {
-    for n in 0..3 {
-        first[n] = first[n].wrapping_add(second[n]);
+pub fn merge_readings(first: &mut Readings, second: &Readings) {
+    first.steering = first.steering.wrapping_add(second.steering);
+    first.brake = first.brake.wrapping_add(second.brake);
+    first.throttle = first.throttle.wrapping_add(second.throttle);
+    first.bits |= second.bits & 0x70FF;
+}
+
+/// How a device's axes are used: 1 digital (every reading all or nothing), 2 one axis for
+/// throttle and brake, 3 an axis each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeviceKind {
+    Digital,
+    Combined,
+    Separate,
+}
+
+impl DeviceKind {
+    /// The kind a settings word names (1 ..= 3); `None` for any other word.
+    pub fn from_code(code: u32) -> Option<Self> {
+        match code {
+            1 => Some(Self::Digital),
+            2 => Some(Self::Combined),
+            3 => Some(Self::Separate),
+            _ => None,
+        }
     }
-    first[3] |= second[3] & 0x70FF;
+
+    /// The word the kind is kept as (in the logs and the saved controls).
+    pub fn code(self) -> u32 {
+        match self {
+            Self::Digital => 1,
+            Self::Combined => 2,
+            Self::Separate => 3,
+        }
+    }
+
+    /// The device's kind from the controls' sensitivity level (0 gives `Combined`); refused: a
+    /// level past 3.
+    pub fn from_level(level: u32) -> Result<Self, Invalid> {
+        if level == 0 {
+            return Ok(Self::Combined);
+        }
+        Self::from_code(level).ok_or(Invalid("a controller sensitivity level past 3"))
+    }
+
+    /// Whether a device of this kind reads two axes of the state (all but the third kind).
+    pub fn reads_two_axes(self) -> bool {
+        self != Self::Separate
+    }
 }
 
-/// The twelve bindings of a device's record: each (the player's controls' key byte, the controls'
-/// word, the record's place).
-pub const DEVICE_BINDINGS: [(usize, usize, usize); 12] = [
-    (0x54, 0x2C, 0x41C),
-    (0x55, 0x30, 0x42C),
-    (0x56, 0x24, 0x43C),
-    (0x57, 0x28, 0x44C),
-    (0x59, 0x34, 0x45C),
-    (0x5A, 0x38, 0x46C),
-    (0x58, 0x3C, 0x47C),
-    (0x5B, 0x4C, 0x48C),
-    (0x5C, 0x48, 0x49C),
-    (0x5D, 0x40, 0x4AC),
-    (0x5E, 0x44, 0x4BC),
-    (0x5F, 0x50, 0x4CC),
+/// The twelve bindings of a device's record, in the record's order: each (the player's controls'
+/// key byte, the controls' word).
+pub const DEVICE_BINDINGS: [(usize, usize); 12] = [
+    (0x54, 0x2C),
+    (0x55, 0x30),
+    (0x56, 0x24),
+    (0x57, 0x28),
+    (0x59, 0x34),
+    (0x5A, 0x38),
+    (0x58, 0x3C),
+    (0x5B, 0x4C),
+    (0x5C, 0x48),
+    (0x5D, 0x40),
+    (0x5E, 0x44),
+    (0x5F, 0x50),
 ];
-
-/// The device's kind from the controls' kind (0 gives 2).
-pub fn device_kind(kind: u32) -> u32 {
-    if kind == 0 { 2 } else { kind }
-}
 
 /// A step of the input thread's device command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,8 +139,8 @@ pub const SWITCH_COMMAND: u32 = 4;
 pub fn command_steps(
     command: u8,
     device: u8,
-    two_devices: u32,
-    one_player: u32,
+    two_devices: bool,
+    one_player: bool,
     players: u32,
 ) -> Result<Vec<CommandStep>, Invalid> {
     use CommandStep::*;
@@ -133,7 +169,7 @@ pub fn command_steps(
         }
         3 => {
             let mut v = vec![SetUp(0), Reading(0, true)];
-            if two_devices != 0 || one_player != 1 {
+            if two_devices || !one_player {
                 v.extend([SecondApart, SetUp(1), Reading(1, true)]);
             }
             for n in 2..players.min(4) as usize {
@@ -184,22 +220,51 @@ mod tests {
 
     #[test]
     fn commands() {
-        assert!(command_steps(1, 2, 0, 0, 2).is_err());
-        assert!(command_steps(1, 2, 0, 0, 3).is_ok());
-        assert!(command_steps(1, 4, 0, 0, 4).is_err());
-        assert_eq!(command_steps(3, 0, 0, 1, 1).unwrap().len(), 5);
-        assert_eq!(command_steps(3, 0, 1, 1, 2).unwrap().len(), 8);
+        assert!(command_steps(1, 2, false, false, 2).is_err());
+        assert!(command_steps(1, 2, false, false, 3).is_ok());
+        assert!(command_steps(1, 4, false, false, 4).is_err());
+        assert_eq!(command_steps(3, 0, false, true, 1).unwrap().len(), 5);
+        assert_eq!(command_steps(3, 0, true, true, 2).unwrap().len(), 8);
         // Players 3 and 4: each apart from the earlier ones, set up and read.
-        assert_eq!(command_steps(3, 0, 1, 2, 4).unwrap().len(), 8 + 6);
-        assert_eq!(command_steps(2, 0, 0, 2, 4).unwrap().len(), 7 + 4);
-        assert_eq!(command_steps(4, 0, 0, 1, 1).unwrap().len(), 10);
-        assert!(command_steps(9, 0, 0, 0, 1).unwrap().is_empty());
+        assert_eq!(command_steps(3, 0, true, false, 4).unwrap().len(), 8 + 6);
+        assert_eq!(command_steps(2, 0, false, false, 4).unwrap().len(), 7 + 4);
+        assert_eq!(command_steps(4, 0, false, true, 1).unwrap().len(), 10);
+        assert!(command_steps(9, 0, false, false, 1).unwrap().is_empty());
     }
 
     #[test]
     fn merges() {
-        let mut a = [1, 2, 3, 0x8000];
-        merge_readings(&mut a, &[1, 1, 1, 0xFFFF]);
-        assert_eq!(a, [2, 3, 4, 0xF0FF]);
+        let mut a = Readings {
+            steering: 1,
+            brake: 2,
+            throttle: 3,
+            bits: 0x8000,
+        };
+        let b = Readings {
+            steering: 1,
+            brake: 1,
+            throttle: 1,
+            bits: 0xFFFF,
+        };
+        merge_readings(&mut a, &b);
+        assert_eq!(
+            a,
+            Readings {
+                steering: 2,
+                brake: 3,
+                throttle: 4,
+                bits: 0xF0FF
+            }
+        );
+    }
+
+    #[test]
+    fn kinds() {
+        assert_eq!(DeviceKind::from_level(0), Ok(DeviceKind::Combined));
+        assert_eq!(DeviceKind::from_level(3), Ok(DeviceKind::Separate));
+        assert!(DeviceKind::from_level(4).is_err());
+        assert!(DeviceKind::Digital.reads_two_axes());
+        assert!(!DeviceKind::Separate.reads_two_axes());
+        assert_eq!(DeviceKind::from_code(2).map(DeviceKind::code), Some(2));
     }
 }

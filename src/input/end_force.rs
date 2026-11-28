@@ -10,19 +10,19 @@ use crate::input::types::InputDevice;
 /// See the header.
 pub(super) fn end_force(
     devices: &Devices,
-    record: &InputDevice,
+    record: &mut InputDevice,
 ) -> Result<(), crate::errors::BadInput> {
-    if entry_of(devices, record)?.force_feedback.get() != 1 {
+    if !entry_of(devices, record)?.force_feedback {
         return Ok(());
     }
     let prop = crate::input::begin_force::dword_property(1);
     crate::input::di_objects::set_property(
-        record.device.get(),
+        record.device.unwrap_or(0),
         crate::input::di_objects::Property::AutoCenter(&prop),
     );
-    for e in &record.effects {
+    for e in &mut record.effects {
         crate::input::effect_objects::release_effect(e);
-        e.found.set(0);
+        e.found = false;
     }
     Ok(())
 }

@@ -1,18 +1,17 @@
 //! DirectInput's `EnumEffects` callback: each of the
-//! device record's six effects whose `kind` is the found
+//! device record's six effects whose kind is the found
 //! effect's type (`DIEFFECTINFOA`'s `eff_type`, its low byte) takes it, unless it already has
-//! one (`found` 1) that is the GUID it wants (`wanted` points at it): `found` 1, `eff_type`,
-//! `static_params` and `dynamic_params` the info's, `guid` its GUID. So each effect ends with
-//! its wanted GUID when the device has it, else with the last of its type listed. Always
-//! goes on (returns 1).
+//! one that is the GUID it wants (`EFFECT_KINDS`): `found`, and what the info lists. So each
+//! effect ends with its wanted GUID when the device has it, else with the last of its type
+//! listed. Always goes on (returns 1).
 
 use crate::errors::BadInput;
 use crate::input::guids::InputGuids;
-use crate::input::types::{DiEffectInfo, InputDevice};
+use crate::input::types::{DiEffectInfo, EFFECT_KINDS, InputDevice};
 
 /// `effect_found` as DirectInput calls it: what Rust callers hand `EnumEffects`, the
 /// device record the effects are listed for.
-pub fn callback(guids: &InputGuids, info: &DiEffectInfo, record: &InputDevice) -> u32 {
+pub fn callback(guids: &InputGuids, info: &DiEffectInfo, record: &mut InputDevice) -> u32 {
     match effect_found(guids, info, record) {
         Ok(go_on) => go_on,
         Err(e) => {
@@ -25,7 +24,7 @@ pub fn callback(guids: &InputGuids, info: &DiEffectInfo, record: &InputDevice) -
 pub(super) fn effect_found(
     guids: &InputGuids,
     info: &DiEffectInfo,
-    record: &InputDevice,
+    record: &mut InputDevice,
 ) -> Result<u32, BadInput> {
     use rc2k_core::input::force::{Found, Listed, take_listed};
     let listed = Listed {
@@ -34,35 +33,18 @@ pub(super) fn effect_found(
         static_params: info.static_params,
         dynamic_params: info.dynamic_params,
     };
-    for e in &record.effects {
+    for (e, (kind, wanted_guid)) in record.effects.iter_mut().zip(EFFECT_KINDS) {
         let mut f = Found {
-            found: e.found.get(),
-            listed: Listed {
-                guid: e.guid.read(),
-                eff_type: e.eff_type.get(),
-                static_params: e.static_params.get(),
-                dynamic_params: e.dynamic_params.get(),
-            },
+            found: e.found,
+            listed: e.listed,
         };
         // The wanted GUID is read only where the core asks for it.
-        let failed = std::cell::Cell::new(None);
-        let taken = take_listed(e.kind.get(), &mut f, &listed, || {
-            crate::input::guids::guid_of(guids, e.wanted.get()).unwrap_or_else(|err| {
-                failed.set(Some(err));
-                [0; 16]
-            })
-        });
-        if let Some(err) = failed.take() {
-            return Err(err);
-        }
+        let taken = take_listed(kind, &mut f, &listed, || wanted_guid.guid(guids));
         if !taken {
             continue;
         }
-        e.found.set(f.found);
-        e.eff_type.set(f.listed.eff_type);
-        e.static_params.set(f.listed.static_params);
-        e.dynamic_params.set(f.listed.dynamic_params);
-        e.guid.write(&f.listed.guid);
+        e.found = f.found;
+        e.listed = f.listed;
     }
     Ok(1)
 }

@@ -6,7 +6,6 @@
 use crate::d3d::vertices_store::Vertex;
 use crate::drive::tyre_parts::*;
 use crate::errors::Refused;
-use crate::input::types::InputDevice;
 use crate::math::x87_float::{int, ld, stf};
 use crate::race::owner_shared::RaceShared;
 use crate::race::tyre_store::TyreChange;
@@ -38,8 +37,8 @@ fn turn(ty: &mut TyreChange, gauge: u32, d: [f32; 4], v: &mut [Vertex], two_pi: 
     v[1].y = stf(y + ld(ty.neg_half_h_cos));
 }
 
-/// The texture rectangle `uv`, the screen rectangle `rect`, the colour `colour`, the input device
-/// `device`.
+/// The texture rectangle `uv`, the screen rectangle `rect`, the colour `colour`, the tyre change
+/// gauge `gauge`.
 #[allow(
     clippy::too_many_arguments,
     reason = "the tyre change, the quad's inputs, the owners and the part drawn on"
@@ -49,7 +48,7 @@ pub fn tyre_turned_quad(
     uv: [u32; 4],
     rect: [f32; 4],
     colour: u32,
-    device: &InputDevice,
+    gauge: u32,
     system: &crate::system::owner::System,
     scales: crate::race::viewer_screen_store::QuadScales,
     part: &crate::scene::scratch_store::PartScratch,
@@ -58,7 +57,7 @@ pub fn tyre_turned_quad(
     system.machine().scratch.set(0x40C9_0FDB);
     turn(
         &mut shared.tyre_change_mut(),
-        device.gauge.get(),
+        gauge,
         rect,
         &mut buffer.write()[..4],
         system.machine().scratch.get(),

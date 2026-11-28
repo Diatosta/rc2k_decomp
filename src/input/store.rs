@@ -1,42 +1,144 @@
-//! The input module's variables, three records of named fields (the keyboard file's layouts
-//! are `input::layouts`):
-//! - `Devices` (`DEVICES`): the settings' switches (`nojoysticks` ...), the DirectInput
-//!   objects, the joystick's state, caps and properties, the key tables (down, now, before,
-//!   pressed, repeat: a byte a key), the mouse word, the two device records
-//!   (0x4F8 bytes each, `types::InputDevice`; `input_devices` points at them), the controllers'
-//!   table (`types::Controller`) and the input command;
+//! The input module's variables, records of named fields (the keyboard file's layouts are
+//! `input::layouts`):
+//! - `Devices` (`DEVICES`): the settings' switches (`nojoysticks` ...), the DirectInput object,
+//!   the key tables (down, now, before, pressed, repeat: a byte a key), the mouse word, the
+//!   four device slots (`DeviceSlot`), the controllers' list and the input command;
 //! - `Keyboard` (`KEYBOARD`): the yes/no key, the built-in layout's tables, the silent keys'
-//!   bitmap and the dead keys' list;
-//! - `Mouse` (`MOUSE`): the mouse's position, clicks and buttons.
+//!   bitmap and the dead keys' list.
 //!
-//! The effects' GUIDs and the DirectInput identifiers are constants (`input::guids`): the device
-//! records' effect slots name them by handle. `input_devices` names the records by handle
-//! (`DEVICE_TAG`, `Devices::device`).
+//! A device slot is a record the input thread owns (`types::InputDevice`, behind a lock) and a
+//! link (`DeviceLink`) of what the two threads share: the readings the game takes, the
+//! effects' switch and the changes the game leaves for the effects. The controllers' list is
+//! written by the input thread when it lists the pads and read by the game's menus: one lock.
 //!
 //! `ForceFeedback`: the force-feedback effects' clock, the race switch, the surfaces' effect
 //! kinds and the effects' constants.
 //!
-//! Threads: the input thread polls and the game's thread reads (atomic cells and volatile
-//! bytes).
+//! Threads: the input thread polls and the game's thread reads (atomic cells, volatile bytes
+//! and the locks above).
 
 use crate::errors::BadInput;
-use crate::input::guids::EffectGuid;
-use crate::input::types::{Controller, ForceEffect, InputDevice};
-use crate::memory::cells::ZeroCells;
+use crate::input::types::{CONTROLLERS, Controller, InputDevice};
 use crate::memory::plain_buffer::PlainBuffer;
-use crate::memory::session::{Byte, Bytes, ConstFloat, Dword};
+use crate::memory::session::{Byte, Bytes, ConstFloat, Dword, GameThread};
+use rc2k_core::input::devices::Readings;
+use rc2k_core::input::effects::EFFECTS;
+use rc2k_core::race::tyre_change::Gauge;
 use std::cell::Cell;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::AtomicU32;
+use std::sync::atomic::Ordering::{Acquire, Relaxed, Release};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 // ---- the devices ----
 
 /// A key table: a byte a scan code (0x80 down / pressed).
 pub const KEYS: usize = 0x80;
 
+/// The devices the players drive with: two players' and the third's and fourth's.
+pub const DEVICES: usize = 4;
+
+/// What the input thread and the game's thread share of one device.
+pub struct DeviceLink {
+    /// Whether its effects run: the input thread sets it, the game's thread looks before it
+    /// asks for a change.
+    effects_on: AtomicBool,
+    /// A change each effect is asked for, left by the game's thread (`input::set_effect`) for
+    /// the input thread to take (0: none).
+    pending: [AtomicU32; EFFECTS],
+    /// The device's last reading: the input thread writes it, the game's thread reads it.
+    readings: Mutex<Readings>,
+}
+
+impl DeviceLink {
+    const fn new() -> Self {
+        Self {
+            effects_on: AtomicBool::new(false),
+            pending: [const { AtomicU32::new(0) }; EFFECTS],
+            readings: Mutex::new(Readings::CLEARED),
+        }
+    }
+
+    pub fn effects_on(&self) -> bool {
+        self.effects_on.load(Acquire)
+    }
+
+    pub fn set_effects_on(&self, on: bool) {
+        self.effects_on.store(on, Release);
+    }
+
+    /// The change waiting for effect `effect` (0: none).
+    pub fn pending(&self, effect: usize) -> u32 {
+        self.pending[effect].load(Relaxed)
+    }
+
+    /// Leaves `request` for effect `effect`, in place of any waiting one.
+    pub fn request(&self, effect: usize, request: u32) -> Result<(), BadInput> {
+        self.pending
+            .get(effect)
+            .ok_or(BadInput("an effect past the six"))?
+            .store(request, Relaxed);
+        Ok(())
+    }
+
+    /// The change waiting for effect `effect`, taken (0: none).
+    pub fn take_pending(&self, effect: usize) -> u32 {
+        self.pending[effect].swap(0, Relaxed)
+    }
+
+    /// The device's last reading.
+    pub fn readings(&self) -> Readings {
+        *self.readings.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn set_readings(&self, readings: Readings) {
+        *self.readings.lock().unwrap_or_else(PoisonError::into_inner) = readings;
+    }
+}
+
+/// One of the four devices: the input thread's record and the link with the game's thread.
+pub struct DeviceSlot {
+    record: Mutex<InputDevice>,
+    pub link: DeviceLink,
+}
+
+impl DeviceSlot {
+    pub(super) const fn new(controller: u32) -> Self {
+        Self {
+            record: Mutex::new(InputDevice::new(controller)),
+            link: DeviceLink::new(),
+        }
+    }
+
+    /// The record, for the input thread (the game's thread takes it only to read or leave the
+    /// controller number).
+    pub fn record(&self) -> MutexGuard<'_, InputDevice> {
+        self.record.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The record, locked, and the link: what the input thread's functions work on.
+    pub fn lock(&self) -> Device<'_> {
+        Device {
+            record: self.record(),
+            link: &self.link,
+        }
+    }
+}
+
+/// A device's record held with its link.
+pub struct Device<'a> {
+    pub record: MutexGuard<'a, InputDevice>,
+    pub link: &'a DeviceLink,
+}
+
+/// The controllers listed: the input thread lists them, the menus read them.
+pub struct ControllerList {
+    entries: [Controller; CONTROLLERS],
+    count: usize,
+}
+
 /// The input thread's and the settings' variables.
-#[derive(rc2k_derive::ZeroCells)]
 pub struct Devices {
-    /// The input thread's last tick (ms).
-    pub last_tick: Dword,
     /// `nojoy`: no joysticks listed.
     pub no_joysticks: Dword,
     /// `joymode`: the configuration's kind.
@@ -57,25 +159,10 @@ pub struct Devices {
     pub two_devices_one_player: Dword,
     /// `nonlinearsteering`.
     pub nonlinear_steering: Dword,
-    /// The `IDirectInputA`.
-    pub direct_input: Dword,
-    /// A device being made.
-    pub new_joystick: Dword,
-    /// Its `IDirectInputDevice2A`.
-    pub new_joystick2: Dword,
-    /// The device's state, 0x50 bytes (DirectInput's `DIJOYSTATE`).
-    pub device_state: [Dword; 20],
-    /// A `DIDEVCAPS`.
-    pub joystick_caps: Bytes<0x2C>,
-    /// A `DIPROPDWORD`.
-    pub dword_property: Bytes<0x14>,
-    /// A `DIPROPRANGE`.
-    pub range_property: Bytes<0x18>,
+    /// The `IDirectInputA`, made by the input thread when it starts.
+    direct_input: Mutex<Option<u32>>,
     /// The dead key pending (`key_to_char`).
     pub dead_key: Byte,
-    /// Nothing reads them; they keep the key tables after them on a dword's boundary (the cells
-    /// take no padding).
-    pub _gap_6ad1: Bytes<0xB>,
     /// What the window's messages keep, by scan code; its first
     /// byte the pending key of `input::take_key`.
     pub keys_down: Bytes<KEYS>,
@@ -89,69 +176,22 @@ pub struct Devices {
     pub key_repeat: Bytes<KEYS>,
     /// Buttons, x << 8, y << 20.
     pub mouse_word: Dword,
-    /// The force-feedback effects' parameter rows (16 bytes each).
-    pub effect_rows: [[Dword; 4]; 14],
-    /// The two records, by handle (`DEVICE_TAG | n`, never changed; 0 none).
-    pub input_devices: [Dword; 4],
-    pub records: [InputDevice; 4],
-    pub controller_count: Dword,
-    pub controllers: [Controller; 16],
+    slots: [DeviceSlot; DEVICES],
+    /// Each device's tyre change gauge (`race::tyre_change_gauge`): the game's thread alone
+    /// keeps it.
+    tyre_gauges: GameThread<[Cell<Gauge>; DEVICES]>,
+    controllers: Mutex<ControllerList>,
+    /// What the game's thread asks the input thread to do (`input::device_command`): written by
+    /// the game's thread and taken (swapped with 0) by the input thread.
     pub input_command: Dword,
-    /// Three GUIDs the effect slots point at.
-    pub guids: Bytes<0x30>,
     /// The race's players as the device commands see them: written by the game's thread before
     /// it posts the race's "create controls" command, read by the input thread (which does not
     /// reach the race's view).
     pub race_players: Dword,
 }
 
-const EFFECTS: usize = 6;
-
-/// The six effects of a record, in order: the kind wanted (1 constant, 3 periodic, 4 condition)
-/// and the GUID wanted.
-const EFFECT_KINDS: [(u32, EffectGuid); EFFECTS] = [
-    (4, EffectGuid::Spring),
-    (3, EffectGuid::Sine),
-    (3, EffectGuid::Sine),
-    (1, EffectGuid::ConstantForce),
-    (4, EffectGuid::Damper),
-    (1, EffectGuid::ConstantForce),
-];
-
-/// A device record as the game starts it: the force feedback at 75 with the dead and end zones
-/// at 10, the axes in the state's fifth, third and second dwords (`axis_code` 0x02011000), the
-/// second axis pick, sensitivity 2, and its six effects set up by `EFFECT_KINDS`.
-const fn record(controller: u32) -> InputDevice {
-    let mut effects = [const { ForceEffect::ZERO }; EFFECTS];
-    let mut k = 0;
-    while k < EFFECTS {
-        let (kind, wanted) = EFFECT_KINDS[k];
-        effects[k] = ForceEffect {
-            change: Dword::new(k as u32),
-            kind: Dword::new(kind),
-            wanted: Dword::new(wanted.handle()),
-            ..ForceEffect::ZERO
-        };
-        k += 1;
-    }
-    InputDevice {
-        controller: Dword::new(controller),
-        strength: Dword::new(75),
-        dead_zone: Dword::new(10),
-        end_zone: Dword::new(10),
-        axis_code: Dword::new(0x0201_1000),
-        axis_pick: Dword::new(1),
-        sensitivity: Dword::new(2),
-        effects,
-        ..InputDevice::ZERO
-    }
-}
-
-/// The three interface identifiers the device set-up passes to DirectInput (`IDirectInputA`,
-/// `IDirectInput2A`, `IDirectInputDevice2A`), 16 bytes each.
-const INTERFACE_GUIDS: [u8; 0x30] = *b"\x60\x13\x52\x89\x8a\xaa\xcf\x11\xbf\xc7\x44\x45\x53\x54\x00\x00\x62\xe6\x44\x59\x8a\xaa\xcf\x11\xbf\xc7\x44\x45\x53\x54\x00\x00\x80\xe6\x44\x59\x2e\xc9\xcf\x11\xbf\xc7\x44\x45\x53\x54\x00\x00";
-
-const EFFECT_ROWS: [[u32; 4]; 14] = [
+/// The effects' parameter rows (four values each) the surface effect blends between.
+pub const EFFECT_ROWS: [[u32; 4]; 14] = [
     [0x30, 0x64, 0x0, 0x226],
     [0x10, 0x32, 0x20, 0x14A],
     [0x1E, 0x64, 0x96, 0xC8],
@@ -168,40 +208,49 @@ const EFFECT_ROWS: [[u32; 4]; 14] = [
     [0x20, 0x32, 0x96, 0x50],
 ];
 
-const fn effect_rows() -> [[Dword; 4]; 14] {
-    let mut out: [[Dword; 4]; 14] = ZeroCells::ZERO;
-    let mut k = 0;
-    while k < 14 {
-        let mut j = 0;
-        while j < 4 {
-            out[k][j] = Dword::new(EFFECT_ROWS[k][j]);
-            j += 1;
-        }
-        k += 1;
-    }
-    out
-}
-
 impl Devices {
     pub const fn new() -> Self {
         Devices {
+            no_joysticks: Dword::new(0),
+            joy_mode: Dword::new(0),
             // -1: none picked (the configuration's axes, zones and strength).
             joy_code: Dword::new(u32::MAX),
             joy_dead_zone: Dword::new(u32::MAX),
             joy_end_zone: Dword::new(u32::MAX),
             alt_axes_code: Dword::new(u32::MAX),
+            no_force_feedback: Dword::new(0),
             ff_gain: Dword::new(u32::MAX),
-            effect_rows: effect_rows(),
-            input_devices: [
-                Dword::new(DEVICE_TAG),
-                Dword::new(DEVICE_TAG | 1),
-                Dword::new(DEVICE_TAG | 2),
-                Dword::new(DEVICE_TAG | 3),
+            two_devices_one_player: Dword::new(0),
+            nonlinear_steering: Dword::new(0),
+            direct_input: Mutex::new(None),
+            dead_key: Byte::new(0),
+            keys_down: Bytes::new([0; KEYS]),
+            keys_now: Bytes::new([0; KEYS]),
+            keys_before: Bytes::new([0; KEYS]),
+            keys_pressed: Bytes::new([0; KEYS]),
+            key_repeat: Bytes::new([0; KEYS]),
+            mouse_word: Dword::new(0),
+            slots: [
+                DeviceSlot::new(0),
+                DeviceSlot::new(1),
+                DeviceSlot::new(2),
+                DeviceSlot::new(3),
             ],
-            records: [record(0), record(1), record(2), record(3)],
-            guids: Bytes::new(INTERFACE_GUIDS),
+            tyre_gauges: GameThread::new(
+                [const {
+                    Cell::new(Gauge {
+                        gauge: 0,
+                        stage: 0,
+                        clock: 0,
+                    })
+                }; DEVICES],
+            ),
+            controllers: Mutex::new(ControllerList {
+                entries: [Controller::UNLISTED; CONTROLLERS],
+                count: 0,
+            }),
+            input_command: Dword::new(0),
             race_players: Dword::new(1),
-            ..ZeroCells::ZERO
         }
     }
 }
@@ -216,30 +265,16 @@ impl Devices {
         table
     }
 
-    /// Device `n`'s record (by handle: `device_of`); `None` for a device the table holds as 0.
-    pub fn device(&self, n: usize) -> Option<&InputDevice> {
-        device_of(self, self.input_devices[n].get())
+    /// Device `n`'s slot; refused: a device past the four.
+    pub fn slot(&self, n: usize) -> Result<&DeviceSlot, BadInput> {
+        self.slots
+            .get(n)
+            .ok_or(BadInput("an input device past the table"))
     }
 
-    /// Device `n` as the drive code indexes it: past the two handles (`n` up to 7) it reads the
-    /// first record's bytes (the drive code only refuses `n` past 7). What those hold is no
-    /// handle: a 0 is no device, any other value is refused.
-    pub fn input_device(&self, n: usize) -> Result<Option<&InputDevice>, BadInput> {
-        if n < self.input_devices.len() {
-            return Ok(self.device(n));
-        }
-        let at = 4 * (n - self.input_devices.len());
-        let held = self.records[0]
-            .to_bytes()
-            .get(at..at + 4)
-            .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
-            .ok_or(BadInput("an input device past the table"))?;
-        if held == 0 {
-            return Ok(None);
-        }
-        Err(BadInput(
-            "an input device past the table that holds no record's handle",
-        ))
+    /// The four slots.
+    pub fn slots(&self) -> &[DeviceSlot; DEVICES] {
+        &self.slots
     }
 
     /// Key `key`'s state in that table (the window's messages write it: 0xFF down).
@@ -251,22 +286,72 @@ impl Devices {
             self.keys_now.set(key - KEYS, state);
         }
     }
-}
 
-/// A device record by handle: `DEVICE_TAG | n` for `records[n]`.
-const DEVICE_TAG: u32 = 0xCE00_0000;
-
-/// The record a handle names (`None` for 0). A value that is no handle ends the program.
-pub(super) fn device_of(devices: &Devices, handle: u32) -> Option<&InputDevice> {
-    if handle == 0 {
-        return None;
+    /// Device `n`'s tyre change gauge, from the game's thread; refused: a device past the four.
+    pub fn tyre_gauge(&self, n: usize) -> Result<Gauge, BadInput> {
+        Ok(self
+            .tyre_gauges
+            .get()
+            .get(n)
+            .ok_or(BadInput("an input device past the table"))?
+            .get())
     }
-    match devices.records.get((handle ^ DEVICE_TAG) as usize) {
-        Some(record) => Some(record),
-        None => crate::fatal::raise::end(
-            "input::store::device_of",
-            crate::errors::BadInput("a device record's handle that names none"),
-        ),
+
+    /// Device `n`'s tyre change gauge set, from the game's thread.
+    pub fn set_tyre_gauge(&self, n: usize, gauge: Gauge) -> Result<(), BadInput> {
+        self.tyre_gauges
+            .get()
+            .get(n)
+            .ok_or(BadInput("an input device past the table"))?
+            .set(gauge);
+        Ok(())
+    }
+
+    /// The `IDirectInputA` the input thread made (`None` before, or when it could not).
+    pub fn direct_input(&self) -> Option<u32> {
+        *self
+            .direct_input
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn set_direct_input(&self, object: Option<u32>) {
+        *self
+            .direct_input
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = object;
+    }
+
+    fn list(&self) -> MutexGuard<'_, ControllerList> {
+        self.controllers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// How many controllers are listed.
+    pub fn controller_count(&self) -> u32 {
+        self.list().count as u32
+    }
+
+    /// Controller `n`'s entry (any of the table's 16: one not listed is blank).
+    pub fn controller(&self, n: usize) -> Option<Controller> {
+        self.list().entries.get(n).copied()
+    }
+
+    /// The controllers listed, in order.
+    pub fn listed_controllers(&self) -> Vec<Controller> {
+        let list = self.list();
+        list.entries[..list.count].to_vec()
+    }
+
+    /// Entry `slot` written as `entry`; the table's count grows by one when `slot` is the next
+    /// place.
+    pub fn list_controller(&self, slot: usize, entry: Controller) {
+        let mut list = self.list();
+        list.entries[slot] = entry;
+        if slot == list.count {
+            list.count += 1;
+        }
     }
 }
 
@@ -299,47 +384,15 @@ key_names: PlainBuffer::new(with_runs::<256>(&[(2, b"\x05\x00\x06\x00\x07\x00\x0
     }
 }
 
-/// The mouse's position, clicks and buttons.
-pub struct Mouse {
-    /// The mouse's x and y (signed).
-    pub x: Cell<u32>,
-    pub y: Cell<u32>,
-    /// Last frame's x and y.
-    pub last_x: Cell<u32>,
-    pub last_y: Cell<u32>,
-    /// The left and right clicks.
-    pub left_click: Cell<u32>,
-    pub right_click: Cell<u32>,
-    /// The buttons' bits (bit 0 left, bit 1 right).
-    pub buttons: Cell<u32>,
-    pub left_button: Cell<u32>,
-    pub right_button: Cell<u32>,
-}
-
-impl Mouse {
-    pub const fn new() -> Self {
-        Mouse {
-            x: Cell::new(0),
-            y: Cell::new(0),
-            last_x: Cell::new(0),
-            last_y: Cell::new(0),
-            left_click: Cell::new(0),
-            right_click: Cell::new(0),
-            buttons: Cell::new(0),
-            left_button: Cell::new(0),
-            right_button: Cell::new(0),
-        }
-    }
-}
-
 /// The force-feedback effects' clock, surface kinds and constants.
 pub struct ForceFeedback {
     /// The force-feedback effects' last clock.
     pub last_time: Dword,
     pub rate: Dword,
     pub steps: Dword,
-    /// The effects run in a race.
-    pub race_on: Dword,
+    /// The effects run in a race: the input thread's commands switch it, the game's thread
+    /// looks before it asks for a "set".
+    race_on: AtomicBool,
     /// A surface's effect kind, 16 of them.
     pub surface_effect_kinds: [u32; 16],
     /// 10.0.
@@ -353,12 +406,21 @@ pub struct ForceFeedback {
 }
 
 impl ForceFeedback {
+    /// Whether the effects run in a race.
+    pub fn race_on(&self) -> bool {
+        self.race_on.load(Acquire)
+    }
+
+    pub fn set_race_on(&self, on: bool) {
+        self.race_on.store(on, Release);
+    }
+
     pub const fn new() -> Self {
         ForceFeedback {
             last_time: Dword::new(0),
             rate: Dword::new(0),
             steps: Dword::new(0),
-            race_on: Dword::new(0),
+            race_on: AtomicBool::new(false),
             surface_effect_kinds: [0, 1, 2, 3, 6, 9, 4, 0xD, 0xC, 8, 0xA, 7, 0xB, 0, 0, 0],
             effect_ten: ConstFloat::new(10.0),
             effect_angle_scale: ConstFloat::new(162.97466),
@@ -371,6 +433,71 @@ impl ForceFeedback {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A change left for an effect waits there, in place of an earlier one, until it is taken;
+    /// an effect past the six is refused.
+    #[test]
+    fn a_link_holds_one_change_per_effect() {
+        let link = DeviceLink::new();
+        assert!(!link.effects_on());
+        link.request(2, 0x12).unwrap();
+        link.request(2, 0x34).unwrap();
+        assert_eq!((link.pending(2), link.pending(1)), (0x34, 0));
+        assert_eq!(link.take_pending(2), 0x34);
+        assert_eq!(link.take_pending(2), 0);
+        assert!(link.request(EFFECTS, 1).is_err());
+        link.set_effects_on(true);
+        assert!(link.effects_on());
+    }
+
+    /// The readings are one value, whole to the reader.
+    #[test]
+    fn a_link_holds_a_whole_reading() {
+        let link = DeviceLink::new();
+        assert_eq!(link.readings(), Readings::CLEARED);
+        let read = Readings {
+            steering: 1,
+            brake: 2,
+            throttle: 3,
+            bits: 4,
+        };
+        link.set_readings(read);
+        assert_eq!(link.readings(), read);
+    }
+
+    /// An entry written at the next place is counted; one written over an earlier place only
+    /// replaces it; a blank place past the count is there to read, not counted.
+    #[test]
+    fn the_controller_list_counts_what_is_listed() {
+        let devices = Devices::new();
+        assert_eq!(devices.controller_count(), 0);
+        let entry = |axes| Controller {
+            axes,
+            ..Controller::UNLISTED
+        };
+        devices.list_controller(0, entry(2));
+        devices.list_controller(1, entry(3));
+        devices.list_controller(0, entry(4));
+        assert_eq!(devices.controller_count(), 2);
+        let axes: Vec<u32> = devices
+            .listed_controllers()
+            .iter()
+            .map(|c| c.axes)
+            .collect();
+        assert_eq!(axes, [4, 3]);
+        assert_eq!(devices.controller(5).map(|c| c.axes), Some(0));
+        assert!(devices.controller(CONTROLLERS).is_none());
+    }
+
+    /// The four slots start with their controller numbers 0 to 3; a fifth is refused.
+    #[test]
+    fn the_slots_start_numbered() {
+        let devices = Devices::new();
+        for n in 0..DEVICES {
+            assert_eq!(devices.slot(n).unwrap().record().controller, n as u32);
+        }
+        assert!(devices.slot(DEVICES).is_err());
+    }
 
     /// The row the surface effect falls back to with the engine's vibration off shakes with no
     /// magnitude at either end of the speed blend and has periods to blend (a period of 0 is a

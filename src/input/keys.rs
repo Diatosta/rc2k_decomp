@@ -30,17 +30,10 @@ pub fn unpack_mouse(devices: &Devices) -> (u32, i32, i32) {
     rc2k_core::input::frame::unpack_mouse(devices.mouse_word.get())
 }
 
-/// `unpack_mouse` into the mouse's position and buttons (bit 0 left, bit 1 right); gives
-/// what `unpack_mouse` gives.
-fn take_mouse(input: &Input) -> (u32, i32, i32) {
-    let (buttons, x, y) = unpack_mouse(&input.devices);
-    input.mouse().x.set(x as u32);
-    input.mouse().y.set(y as u32);
-    let [all, left, right] = rc2k_core::input::frame::buttons(buttons);
-    input.mouse().buttons.set(all);
-    input.mouse().left_button.set(left);
-    input.mouse().right_button.set(right);
-    (buttons, x, y)
+/// The mouse's left and right buttons (bit 0 and bit 1 of the mouse word's buttons).
+fn mouse_buttons(devices: &Devices) -> (bool, bool) {
+    let (buttons, _, _) = unpack_mouse(devices);
+    rc2k_core::input::frame::mouse_buttons(buttons)
 }
 
 /// Copies `keys_down` to `keys_now`.
@@ -50,16 +43,11 @@ pub fn copy_keys(devices: &Devices) {
     devices.keys_now.write(&t.now);
 }
 
-/// The left and right buttons (their low bytes) as keys 0x73 and 0x74; gives the right one.
-pub fn buttons_to_keys(input: &Input) -> u32 {
-    let (left, right) = (
-        input.mouse().left_button.get(),
-        input.mouse().right_button.get(),
-    );
-    let mut t = tables(&input.devices);
+/// The left and right buttons as keys 0x73 and 0x74.
+fn buttons_to_keys(devices: &Devices, left: bool, right: bool) {
+    let mut t = tables(devices);
     t.buttons_to_keys(left, right);
-    input.devices.keys_now.write(&t.now);
-    right
+    devices.keys_now.write(&t.now);
 }
 
 /// Sets `keys_pressed` to the keys down now and not before (their low bits only, a dword at
@@ -81,12 +69,9 @@ fn repeat_keys(devices: &Devices) {
     devices.keys_pressed.write(&t.pressed);
 }
 
-/// The left and right clicks from keys 0x73 and 0x74 pressed (low bits); gives the right one.
-fn take_mouse_clicks(input: &Input) -> u32 {
-    let clicks = tables(&input.devices).clicks();
-    input.mouse().left_click.set(clicks[0]);
-    input.mouse().right_click.set(clicks[1]);
-    clicks[1]
+/// The right click from key 0x74 pressed (its low bit).
+fn right_click(devices: &Devices) -> u32 {
+    tables(devices).clicks()[1]
 }
 
 pub type Screenshot<'a> = &'a mut dyn FnMut();
@@ -99,7 +84,7 @@ fn screenshot_if_key(devices: &Devices, shot: Screenshot) {
 }
 
 /// With screenshots on, `check` (`screenshot_if_key`); then the two physics debug words 0.
-pub fn end_frame(race: &Race, shots_on: u32, check: Screenshot) {
+pub fn end_frame(race: &Race, shots_on: bool, check: Screenshot) {
     let left = rc2k_core::input::frame::end_frame(shots_on, check);
     // Not cleared once the debug overlay's keys are used (`debug::overlay`).
     let kept = crate::debug::overlay::words();
@@ -109,32 +94,27 @@ pub fn end_frame(race: &Race, shots_on: u32, check: Screenshot) {
     }
 }
 
-/// The mouse kept as last frame's, the clicks and `keys_pressed`
-/// 0; `take_mouse`, `copy_keys`, each pair of keys (the two Ctrl keys, the two
-/// Shift keys) made one (both the `or` of the two), `buttons_to_keys`,
-/// `find_pressed_keys`, `repeat_keys`, `take_mouse_clicks`, `end_frame`. The right click
+/// `keys_pressed` 0; the mouse's buttons taken, `copy_keys`, each pair of keys (the two Ctrl
+/// keys, the two Shift keys) made one (both the `or` of the two), `buttons_to_keys`,
+/// `find_pressed_keys`, `repeat_keys`, the clicks, `end_frame`. The right click
 /// and the last key dword are returned.
 pub fn update_input(o: Owners<'static>) -> (u32, u32) {
-    update_input_in(o.input, o.race, o.gfx.shots.on.get(), &mut || {
+    update_input_in(o.input, o.race, o.gfx.shots.on.get() != 0, &mut || {
         game_screenshot(o.gfx, o.system);
     })
 }
 
-fn update_input_in(input: &Input, race: &Race, shots_on: u32, shot: Screenshot) -> (u32, u32) {
-    input.mouse().last_x.set(input.mouse().x.get());
-    input.mouse().last_y.set(input.mouse().y.get());
-    input.mouse().left_click.set(0);
-    input.mouse().right_click.set(0);
+fn update_input_in(input: &Input, race: &Race, shots_on: bool, shot: Screenshot) -> (u32, u32) {
     input.devices.keys_pressed.write(&[0u8; KEYS_LEN]);
-    take_mouse(input);
+    let (left_down, right_down) = mouse_buttons(&input.devices);
     copy_keys(&input.devices);
     let mut t = tables(&input.devices);
     t.join_pairs();
     input.devices.keys_now.write(&t.now);
-    buttons_to_keys(input);
+    buttons_to_keys(&input.devices, left_down, right_down);
     let (_, pressed) = find_pressed_keys(&input.devices);
     repeat_keys(&input.devices);
-    let right = take_mouse_clicks(input);
+    let right = right_click(&input.devices);
     // The debug overlay's keys, taken from the game (`debug::overlay`).
     crate::debug::overlay::take_keys(&input.devices);
     end_frame(race, shots_on, &mut || {

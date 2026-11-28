@@ -5,7 +5,6 @@
 
 mod acquire_device;
 pub(crate) mod append_key_name;
-mod axis_found;
 mod begin_effects;
 mod begin_force;
 mod clear_device_readings;

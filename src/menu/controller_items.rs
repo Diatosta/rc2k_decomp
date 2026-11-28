@@ -5,10 +5,10 @@
 //! - next / previous controller: up (after the count, 0) or down (0 or less: the count); then
 //!   the release with 0, else the set-up.
 //!
-//! Refusals (before anything): no current player record; a set-up to make without a first
-//! input device record.
+//! Refusals (before anything): no current player record; a sensitivity level past 3 for a
+//! set-up to make.
 
-use crate::errors::{BadInput, Refused};
+use crate::errors::Refused;
 use crate::input::owner::Input;
 use crate::input::request_device_release::request_device_release;
 use crate::input::request_device_setup::request_device_setup;
@@ -24,16 +24,12 @@ fn player<'a>(
 }
 
 fn count(input: &Input) -> u32 {
-    input.devices.controller_count.get()
+    input.devices.controller_count()
 }
 
-/// Whether the set-up would ask for the device; refused without a record to ask with.
-fn would_apply(input: &Input, controller: u32) -> Result<bool, Refused> {
-    let applies = rc2k_core::menu::steps::listed(controller, count(input));
-    if applies && input.devices.device(0).is_none() {
-        return Err(BadInput("no first input device record").into());
-    }
-    Ok(applies)
+/// Whether the set-up would ask for the device.
+fn would_apply(input: &Input, controller: u32) -> bool {
+    rc2k_core::menu::steps::listed(controller, count(input))
 }
 
 /// `menu::apply_controller`.
@@ -44,7 +40,7 @@ pub(super) fn apply_controller(
 ) -> Result<(), Refused> {
     let p = player(menus, data)?;
     let c = p.get().controller;
-    if would_apply(input, c)? {
+    if would_apply(input, c) {
         set_up_device(input, p, c)?;
     }
     Ok(())
@@ -66,11 +62,7 @@ fn set_up_device(input: &Input, p: PlayerCell, c: u32) -> Result<(), Refused> {
 /// The release for 0, else the set-up; refused (before anything) as the set-up is. The choice
 /// is kept by what the controller is (`input::device_ids`).
 fn choose(menus: &Menus, input: &Input, p: PlayerCell, c: u32) -> Result<(), Refused> {
-    let applies = if c == 0 {
-        false
-    } else {
-        would_apply(input, c)?
-    };
+    let applies = if c == 0 { false } else { would_apply(input, c) };
     p.update(|q| q.controller = c);
     crate::input::device_ids::note_choice(input, menus.screens.event.read().current_player, c);
     if c == 0 {

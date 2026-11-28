@@ -4,13 +4,12 @@
 //! player's (`two_devices_one_player` not 0), for car A again on the second device. Otherwise
 //! (no effects on the first device, or one device a player), unless one player is playing, for
 //! player B's car on the second device with the second view block. Each only if that device has
-//! effects (`effects_on` 1). See `input/effects.rs`. Refuses (before anything: the way through is
-//! worked out first) a car number past the eight sound objects and a null device on the way
-//! taken. The third and fourth players of a larger split screen then get theirs on devices 2 and 3.
+//! effects on. See `input/effects.rs`. Refuses (before anything: the way through is worked out
+//! first) a car number past the eight sound objects. The third and fourth players of a larger
+//! split screen then get theirs on devices 2 and 3.
 
 use crate::errors::{BadInput, Refused};
 use crate::input::owner::Input;
-use crate::input::store::device_of;
 use crate::memory::session::Dword;
 use crate::race::owner::Race;
 use crate::sound::owner::Sound;
@@ -21,7 +20,6 @@ use crate::system::owner::System;
 pub struct Vars<'a> {
     pub cars: [u32; 2],
     pub sound: &'a crate::sound::store::SoundShared,
-    pub devices: &'a [Dword; 4],
     pub views: [u32; 2],
     pub objects: &'a [crate::sound::store::SoundObjectCell; 8],
     pub two_devices: &'a Dword,
@@ -38,7 +36,6 @@ impl<'a> Vars<'a> {
             // Player A's and B's cars; the player and sound object counts are in `sound`.
             cars: sound.race.sounds().player_cars,
             sound: &sound.threads.shared,
-            devices: &input.devices.input_devices,
             views: race.shared.view().view_blocks,
             objects: sound.race.objects.get(),
             two_devices: &input.devices.two_devices_one_player,
@@ -58,50 +55,45 @@ fn update_effects_with(input: &Input, system: &System, v: &Vars<'_>) -> Result<(
     let p = Players {
         cars: v.cars,
         one_player: v.sound.one_player(),
-        // the devices by handle: the core only asks whether one is none (0)
         // (the force feedback is for the first two players' devices)
-        devices: [v.devices[0].get(), v.devices[1].get()],
+        devices: [0, 1],
         // The view blocks by handle (the core only passes them on).
         views: v.views,
         one_players_devices: v.two_devices.is_set(),
     };
-    let loaded = loads(&p, |device| {
-        device_of(&input.devices, device).is_some_and(|record| record.effects_on.get() == 1)
-    })?;
+    let slots = input.devices.slots();
+    let loaded = loads(&p, |device| slots[device].link.effects_on())?;
     for load in loaded {
         if load.update {
             let object = v
                 .objects
                 .get(load.car as usize)
                 .ok_or(BadInput("a car past the sound objects' table"))?;
-            let device = device_of(&input.devices, load.device)
-                .ok_or(BadInput("a load on a null device"))?;
             let blocks = v.car_blocks.borrow();
             let view = blocks
                 .of(load.view)
                 .ok_or(BadInput("a load on no view block"))?;
-            // The player's switch is the profile of the race device (the slot the handle is in).
-            let engine = v
-                .devices
-                .iter()
-                .position(|d| d.get() == load.device)
-                .is_none_or(|slot| crate::input::profiles::race_engine_vibration(input, slot));
+            // The player's switch is the profile of the race device.
+            let engine = crate::input::profiles::race_engine_vibration(input, load.device);
             crate::input::update_car_effects::update_car_effects(
                 &input.force_feedback,
                 view,
                 object,
-                device,
+                &slots[load.device].link,
                 engine,
                 system,
             )?;
         }
     }
     // The third and fourth players' cars, each on its own device if that has effects.
-    for n in 2..v.players.min(4) as usize {
-        let Some(device) = device_of(&input.devices, v.devices[n].get()) else {
-            continue;
-        };
-        if device.effects_on.get() != 1 {
+    for (n, slot) in slots
+        .iter()
+        .enumerate()
+        .take(v.players.min(4) as usize)
+        .skip(2)
+    {
+        let link = &slot.link;
+        if !link.effects_on() {
             continue;
         }
         let object = v
@@ -112,7 +104,7 @@ fn update_effects_with(input: &Input, system: &System, v: &Vars<'_>) -> Result<(
             &input.force_feedback,
             &v.car_blocks.borrow().cars[n],
             object,
-            device,
+            link,
             crate::input::profiles::race_engine_vibration(input, n),
             system,
         )?;

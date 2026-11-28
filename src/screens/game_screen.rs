@@ -146,21 +146,6 @@ fn text_in(run: &dyn crate::memory::place::Run, at: usize) -> Vec<u8> {
     text
 }
 
-/// A name in a field of a typed table (a record's `name`), held for drawing with the table's
-/// bytes as they are now; refused without its NUL inside the field or past the held room.
-/// The screens build their rows and draw them in the same call, so nothing changes the
-/// field in between.
-pub(super) fn held_field(
-    field: &dyn crate::memory::place::Run,
-) -> Result<HeldText, crate::errors::BadInput> {
-    let mut text = text_in(field, 0);
-    held_name(if text.pop() == Some(0) {
-        Some(text)
-    } else {
-        None
-    })
-}
-
 /// A name in a field of a typed entry (a best time's `name`), held for drawing; refused without
 /// its NUL inside the field or past the held room.
 pub(super) fn held_bytes(field: &[u8]) -> Result<HeldText, crate::errors::BadInput> {

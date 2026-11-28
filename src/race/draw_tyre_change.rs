@@ -15,9 +15,9 @@
 
 use crate::d3d::with_locked_texture::{CopyWhen, with_locked_texture};
 use crate::errors::{BadInput, Refused};
-use crate::input::types::InputDevice;
 use crate::race::owner::Race;
 use crate::race::owner_shared::RaceShared;
+use rc2k_core::race::tyre_change::Gauge;
 
 fn clip(edge: &std::cell::Cell<u32>) -> u32 {
     edge.get()
@@ -374,12 +374,12 @@ fn draw_title(
     Ok(())
 }
 
-/// Draws the tyre change's texture for the device `device`.
+/// Draws the tyre change's texture for the gauge `gauge`.
 pub fn draw_tyre_change(
     o: crate::owners::Owners<'static>,
     race: &'static Race,
     shared: &RaceShared,
-    device: &InputDevice,
+    gauge: Gauge,
 ) -> Result<(), Refused> {
     let (gfx, strings) = (o.gfx, o.strings);
     let so = o.string_owners();
@@ -439,8 +439,8 @@ pub fn draw_tyre_change(
                     0x80
                 };
                 fill(race, x, 0xB2, 0x80, 0x4B, gfx)?;
-                if device.stage.get() == 1 {
-                    let time = device.clock.get();
+                if gauge.stage == 1 {
+                    let time = gauge.clock;
                     { build_text(so, strings, 0x12D, Some(time)) }?;
                     three_times(gfx, strings, x.wrapping_add(4), 0xB2)?;
                     shared.tyre_change_mut().prompt_width[half as usize] = 0;

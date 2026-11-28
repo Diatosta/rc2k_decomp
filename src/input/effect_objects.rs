@@ -1,77 +1,61 @@
 //! A force-feedback effect's DirectInput object (`IDirectInputEffect`, an effect's `object`;
 //! the effects are a device record's six), asked by the game's
 //! four small functions, each doing nothing when the effect has no object:
-//! - `input::release_effect`: `Stop`, `Release`, `object` 0;
+//! - `input::release_effect`: `Stop`, `Release`, no object;
 //! - `input::start_effect`: `Download`, `Start` (one iteration, no flags);
 //! - `input::set_effect_parameters`: `SetParameters` with the effect's
-//!   `DIEFFECT` (`effect`) and the flags;
+//!   parameters and the flags;
 //! - `input::stop_effect`: `Stop`.
 
 use crate::input::di_objects::EffectParameters;
-use crate::input::types::ForceEffect;
+use crate::input::types::{EFFECT_KINDS, ForceEffect};
+use rc2k_core::input::force::{DIRECTION, type_specific};
 
-/// What the DirectInput stand-in takes from the effect's `DIEFFECT`. Its pointers
-/// (`directions`, `envelope`, `type_specific`) say whether the part is there; they always
-/// point at the effect's own arrays (`effect_changes`, `make_effect`), so those are read.
-pub(super) fn parameters_of(effect: &ForceEffect) -> EffectParameters {
-    let d = &effect.effect;
-    let specific = d.type_specific_size.get() / 4;
+/// What the DirectInput stand-in takes from effect `number`'s parameters: the direction (always
+/// the one of `DIRECTION`), the envelope when it has one (only its fade time is not 0) and the
+/// type-specific parameters its kind has.
+pub(super) fn parameters_of(effect: &ForceEffect, number: usize) -> EffectParameters {
+    let count = type_specific(EFFECT_KINDS[number].0).len();
     EffectParameters {
-        duration: d.duration.get(),
-        gain: d.gain.get(),
-        direction: (d.directions.is_set() && d.axes_count.get() > 0)
-            .then(|| effect.directions[0].get() as i32),
-        envelope: (d.envelope.is_set()).then(|| {
-            let e = &effect.envelope;
-            [
-                e.attack_level.get(),
-                e.attack_time.get(),
-                e.fade_level.get(),
-                e.fade_time.get(),
-            ]
-        }),
-        type_specific: (d.type_specific.is_set()).then(|| {
-            effect
-                .type_specific
+        duration: effect.duration,
+        gain: effect.gain,
+        direction: Some(DIRECTION as i32),
+        envelope: effect.envelope_fade.map(|fade| [0, 0, 0, fade]),
+        type_specific: Some(
+            effect.type_specific[..count]
                 .iter()
-                .take(specific as usize)
-                .map(|v| v.get() as i32)
-                .collect()
-        }),
+                .map(|&v| v as i32)
+                .collect(),
+        ),
     }
 }
 
 /// Gives the effect's DirectInput object back.
-pub(super) fn release_effect(effect: &ForceEffect) {
-    let object = effect.object.get();
-    if object != 0 {
+pub(super) fn release_effect(effect: &mut ForceEffect) {
+    if let Some(object) = effect.object.take() {
         crate::input::di_objects::stop(object);
         crate::input::di_objects::release(object);
-        effect.object.set(0);
     }
 }
 
 /// Downloads and starts the effect.
 pub(super) fn start_effect(effect: &ForceEffect) {
-    let object = effect.object.get();
-    if object != 0 {
+    if let Some(object) = effect.object {
         crate::input::di_objects::download(object);
         crate::input::di_objects::start(object, 1, 0);
     }
 }
 
-/// Sets the effect's parameters with `flags`.
-pub(super) fn set_effect_parameters(effect: &ForceEffect, flags: u32) {
-    let object = effect.object.get();
-    if object != 0 {
-        crate::input::di_objects::set_parameters(object, &parameters_of(effect), flags);
+/// Sets the parameters of effect `number` with `flags`.
+pub(super) fn set_effect_parameters(effect: &ForceEffect, number: usize, flags: u32) {
+    if let Some(object) = effect.object {
+        crate::input::di_objects::set_parameters(object, &parameters_of(effect, number), flags);
     }
 }
 
 /// Stops the effect.
 pub fn stop_effect(effect: &ForceEffect) {
-    let object = effect.object.get();
-    if object != 0 {
+    if let Some(object) = effect.object {
         crate::input::di_objects::stop(object);
     }
 }

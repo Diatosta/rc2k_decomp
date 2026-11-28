@@ -10,14 +10,10 @@ pub fn device_axes(device: u32, input: &crate::input::owner::Input) -> Result<[u
     if device > 7 {
         return Err(BadInput("a device past 7").into());
     }
-    let Some(d) = input.devices.input_device(device as usize)? else {
-        return Err(BadInput("a null input device").into());
-    };
-    let [first_reading, second_reading, mut steering] = d
-        .readings
-        .each_ref()
-        .map(crate::memory::session::Dword::get);
-    let bits = d.bits.get();
+    let readings = input.devices.slot(device as usize)?.link.readings();
+    let [first_reading, second_reading, mut steering] =
+        [readings.steering, readings.brake, readings.throttle];
+    let bits = readings.bits;
     if input.devices.nonlinear_steering.get() != 0 {
         steering = device_curve(steering);
     }

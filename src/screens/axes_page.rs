@@ -30,7 +30,7 @@ struct Shown {
 fn shown(o: crate::owners::Owners<'static>, input: &Input) -> Result<Option<Shown>, Refused> {
     let data = o.data;
     let menus = o.menus;
-    let player = controller_page_refuses(menus, input, data)?;
+    let player = controller_page_refuses(menus, data)?;
     let controller = player.get().controller;
     let current = menus.screens.event.read().current_player;
     let kind = crate::input::profiles::controller_kind(input, controller);

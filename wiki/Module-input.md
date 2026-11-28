@@ -12,6 +12,17 @@ through `platform::input`.
 The owner is `Input` (`src/input/owner.rs`); its parts are in `src/input/store.rs`
 (devices, readings, effect records) and `src/input/layouts.rs` (keyboard layouts).
 
+What the input thread and the game's thread share is kept in locks and atomics, the rest in
+plain typed fields (`src/input/types.rs`):
+
+- each of the four devices is a slot: a record only the input thread works on (behind a lock;
+  the game's thread takes it only to read or set the controller number) and a link of what
+  they share: the device's last reading, whether its effects run, and the change each effect is
+  waiting to be told;
+- the list of controllers is one lock: the input thread lists the pads, the menus read it;
+- the key tables are shared atomic bytes (the window's events write them);
+- the tyre change gauges of the four devices belong to the game's thread alone.
+
 ## Main entry points
 
 | Item | File | What it does |

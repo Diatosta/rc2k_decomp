@@ -1,81 +1,94 @@
 //! DirectInput's `EnumDevices` callback: with fewer than 16 controllers the found joystick is
-//! looked at through a device made for it and the next controller entry (0x50 bytes) filled:
-//! capabilities' flags, device type, axes, buttons, hats, attached and force-feedback flags
-//! (force feedback only when `no_force_feedback` is 0), instance GUID and its name as "(n) name"
-//! in lower case. Any failure leaves the entry and the count. Both objects are given back in the
-//! end. With 16 the listing stops (returns 0), else it goes on (1). A joystick plugged in when
-//! the table is full takes the place of an entry whose joystick is no longer plugged in.
+//! looked at through a device made for it and the next controller entry filled: axes, buttons,
+//! attached and force-feedback flags (force feedback only when `no_force_feedback` is 0),
+//! instance GUID and its name as "(n) name" in lower case. Any failure leaves the entry and the
+//! count. Both objects are given back in the end. With 16 the listing stops (returns 0), else it
+//! goes on (1). A joystick plugged in when the table is full takes the place of an entry whose
+//! joystick is no longer plugged in.
 
 use crate::errors::BadInput;
 use crate::input::di_harness::{CAPS_LEN, CONTROLLERS};
 use crate::input::owner::Input;
-use crate::input::types::{Controller, DiDeviceInstance, Guid};
+use crate::input::types::{CONTROLLER_NAME_LEN, Controller, DiDeviceInstance, Guid};
 use crate::system::owner::System;
 
-/// Looks the joystick over and fills the entry `entry`, number `slot` of the table: false at the
-/// first failure.
+/// The objects made to look a joystick over, given back when they go.
+#[derive(Default)]
+struct Looking {
+    device: Option<u32>,
+    second: Option<u32>,
+}
+
+impl Drop for Looking {
+    fn drop(&mut self) {
+        for object in [self.second.take(), self.device.take()]
+            .into_iter()
+            .flatten()
+        {
+            crate::input::di_objects::release(object);
+        }
+    }
+}
+
+/// Looks the joystick over and gives the entry for it, number `slot` of the table: `None` at
+/// the first failure. `old` is the entry the joystick takes the place of.
 fn look_over(
     input: &Input,
     system: &System,
     instance: &DiDeviceInstance,
     slot: u32,
-    entry: &Controller,
-) -> Result<bool, BadInput> {
+    old: Controller,
+    looking: &mut Looking,
+) -> Result<Option<Controller>, BadInput> {
     use crate::input::di_objects as di;
-    let direct_input = input.devices.direct_input.get();
+    let direct_input = input.devices.direct_input().unwrap_or(0);
     let made = di::create_device(direct_input, &instance.instance);
-    if di::store(&input.devices.new_joystick, made) != 0 {
-        return Ok(false);
+    if di::store_handle(&mut looking.device, made) != 0 {
+        return Ok(None);
     }
-    let device = input.devices.new_joystick.get();
+    let device = looking.device.unwrap_or(0);
     let made = di::query_interface(device, &input.guids.device2);
-    if di::store(&input.devices.new_joystick2, made) != 0 {
-        return Ok(false);
+    if di::store_handle(&mut looking.second, made) != 0 {
+        return Ok(None);
     }
-    let device2 = input.devices.new_joystick2.get();
+    let device2 = looking.second.unwrap_or(0);
     if di::set_data_format(device2) != 0 {
-        return Ok(false);
+        return Ok(None);
     }
     if di::set_cooperative_level(device2, system.session.host.window.get(), 5) != 0 {
-        return Ok(false);
+        return Ok(None);
     }
     let Ok(caps) = di::get_capabilities(device2, CAPS_LEN as u32) else {
-        return Ok(false);
+        return Ok(None);
     };
-    // The one write that can be refused comes first: from here on nothing fails, so a device
-    // that cannot be looked over leaves its entry as it was.
     use rc2k_core::input::joystick::{NAME_ROOM, name_prefix};
-    let mut name = name_prefix(slot);
+    let mut text = name_prefix(slot);
     // room 0x19 is never refused
     if let Ok(printable) =
         crate::strings::copy_printable::printable_lowered(&instance.instance_name, NAME_ROOM)
     {
-        name.extend(printable);
+        text.extend(printable);
     }
-    entry.name.write_at(0, &name, "a controller's name")?;
-    di::enum_objects(
-        device2,
-        |object| crate::input::axis_found::callback(&input.guids, object, entry),
-        0,
-    );
-    entry.dev_type.set(instance.dev_type);
-    entry.instance.write(&instance.instance);
+    if text.len() > CONTROLLER_NAME_LEN {
+        return Err(BadInput("a controller's name"));
+    }
+    let mut name = [0u8; CONTROLLER_NAME_LEN];
+    name[..text.len()].copy_from_slice(&text);
     let f = rc2k_core::input::joystick::found(
         caps.flags,
         caps.axes,
         caps.buttons,
-        caps.hats,
-        input.devices.no_force_feedback.get(),
+        input.devices.no_force_feedback.is_set(),
     );
-    entry.caps_flags.set(f.caps_flags);
-    entry.axes.set(f.axes);
-    entry.buttons.set(f.buttons);
-    entry.hats.set(f.hats);
-    entry.attached.set(f.attached);
-    if let Some(force) = f.force_feedback {
-        entry.force_feedback.set(force);
-    }
-    Ok(true)
+    Ok(Some(Controller {
+        axes: f.axes,
+        buttons: f.buttons,
+        attached: f.attached,
+        // Not written when the configuration turned force feedback off.
+        force_feedback: f.force_feedback.unwrap_or(old.force_feedback),
+        instance: instance.instance,
+        name,
+    }))
 }
 
 /// What `EnumDevices` is told of a listing that ended in `result`: the refusal reported and the
@@ -119,16 +132,16 @@ fn list_into(
     instance: &DiDeviceInstance,
     slot: u32,
 ) -> Result<bool, BadInput> {
-    let entry = &input.devices.controllers[slot as usize];
-    let listed = look_over(input, system, instance, slot, entry)?;
-    for cell in [&input.devices.new_joystick2, &input.devices.new_joystick] {
-        let object = cell.get();
-        if object != 0 {
-            crate::input::di_objects::release(object);
-            cell.set(0);
-        }
-    }
-    Ok(listed)
+    let old = input
+        .devices
+        .controller(slot as usize)
+        .ok_or(BadInput("a controller entry past the table"))?;
+    let mut looking = Looking::default();
+    let Some(entry) = look_over(input, system, instance, slot, old, &mut looking)? else {
+        return Ok(false);
+    };
+    input.devices.list_controller(slot as usize, entry);
+    Ok(true)
 }
 
 pub fn joystick_found(
@@ -136,13 +149,11 @@ pub fn joystick_found(
     system: &System,
     instance: &DiDeviceInstance,
 ) -> Result<u32, BadInput> {
-    let count = input.devices.controller_count.get();
+    let count = input.devices.controller_count();
     if count >= CONTROLLERS {
         return Ok(0);
     }
-    if list_into(input, system, instance, count)? {
-        input.devices.controller_count.set(count.wrapping_add(1));
-    }
+    list_into(input, system, instance, count)?;
     Ok(1)
 }
 
@@ -156,10 +167,11 @@ pub fn replace_unplugged(
     instance: &DiDeviceInstance,
     attached: &[Guid],
 ) -> Result<u32, BadInput> {
-    let count = input.devices.controller_count.get() as usize;
-    let Some(slot) = input.devices.controllers[..count]
+    let Some(slot) = input
+        .devices
+        .listed_controllers()
         .iter()
-        .position(|entry| !attached.contains(&entry.instance.read()))
+        .position(|entry| !attached.contains(&entry.instance))
     else {
         return Ok(0);
     };

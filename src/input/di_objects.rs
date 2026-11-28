@@ -18,8 +18,7 @@
 //! `DI_OK` (0) or a `DIERR_` the way DirectInput would.
 
 use crate::input::types::{
-    DiDevCaps, DiDeviceInstance, DiDeviceObjectInstance, DiEffectInfo, DiJoyState, DiPropDword,
-    DiPropRange, Guid,
+    DiDevCaps, DiDeviceInstance, DiEffectInfo, DiJoyState, DiPropDword, DiPropRange, Guid,
 };
 use std::collections::HashMap;
 use std::mem::size_of;
@@ -76,24 +75,6 @@ pub fn guid(d1: u32, d2: u16, d3: u16, d4: [u8; 8]) -> [u8; 16] {
     g[6..8].copy_from_slice(&d3.to_le_bytes());
     g[8..].copy_from_slice(&d4);
     g
-}
-
-/// The axes' GUIDs in the game's bits' order: x, y, z, rx, ry, rz (`GUID_XAxis` ..).
-fn axis_guid(n: usize) -> [u8; 16] {
-    let d1 = [
-        0xA36D_02E0,
-        0xA36D_02E1,
-        0xA36D_02E2,
-        0xA36D_02F4,
-        0xA36D_02F5,
-        0xA36D_02E3,
-    ][n];
-    guid(
-        d1,
-        0xC9F3,
-        0x11CF,
-        [0xBF, 0xC7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00],
-    )
 }
 
 /// `IID_IDirectInputDevice2A`.
@@ -185,17 +166,17 @@ fn id_of(this: u32) -> u32 {
 }
 
 /// A made object's handle put where the game's method call would have put it: `Ok` its
-/// handle into `cell`; a failure but `DIERR_INVALIDPARAM` (which touched nothing) leaves
-/// 0 there, as DirectInput's methods do. The `HRESULT`.
-pub fn store(cell: &crate::memory::session::Dword, made: Result<u32, i32>) -> i32 {
+/// handle into `place`; a failure but `DIERR_INVALIDPARAM` (which touched nothing) leaves
+/// none there, as DirectInput's methods do. The `HRESULT`.
+pub fn store_handle(place: &mut Option<u32>, made: Result<u32, i32>) -> i32 {
     match made {
         Ok(handle) => {
-            cell.set(handle);
+            *place = Some(handle);
             DI_OK
         }
         Err(hr) => {
             if hr != DIERR_INVALIDPARAM {
-                cell.set(0);
+                *place = None;
             }
             hr
         }
@@ -364,37 +345,6 @@ pub(super) fn get_capabilities(this: u32, size: u32) -> Result<DiDevCaps, i32> {
         hardware_revision: 0,
         ff_driver_version: 0,
     })
-}
-
-/// `EnumObjects`' callback gets each `DIDEVICEOBJECTINSTANCEA` and answers 0 to stop.
-pub(super) fn enum_objects(
-    this: u32,
-    mut callback: impl FnMut(&DiDeviceObjectInstance) -> u32,
-    _flags: u32,
-) -> i32 {
-    let Some((_, d)) = device_of(this) else {
-        return DIERR_INVALIDPARAM;
-    };
-    for n in 0..6 {
-        if d.axes & (1 << n) == 0 {
-            continue;
-        }
-        let object = DiDeviceObjectInstance {
-            size: size_of::<DiDeviceObjectInstance>() as u32,
-            guid_type: axis_guid(n),
-            // The axis's place in DIJOYSTATE.
-            offset: 4 * n as u32,
-            // An absolute axis, its number.
-            kind: 2 | (n as u32) << 8,
-            flags: 0,
-            name: [0; 260],
-            rest: [0; 24],
-        };
-        if callback(&object) == 0 {
-            break;
-        }
-    }
-    DI_OK
 }
 
 /// The axes a property's header names: by an offset into `DIJOYSTATE` (dwHow 1) or every one

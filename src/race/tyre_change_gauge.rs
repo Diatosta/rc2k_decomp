@@ -20,7 +20,6 @@
 //! Refuses (before anything) a player past 7 or a missing device.
 
 use crate::errors::{BadInput, Refused};
-use crate::input::types::InputDevice;
 use crate::owners::Owners;
 use crate::race::owner::Race;
 use rc2k_core::race::tyre_change::{Gauge, Io, turn};
@@ -54,14 +53,14 @@ pub fn press_time(race: &Race, s: i32) -> i32 {
 struct GameIo {
     o: Owners<'static>,
     race: &'static Race,
-    device: &'static InputDevice,
+    /// The device the gauge is of: its number, and what it shares with the input thread.
+    number: usize,
+    link: &'static crate::input::store::DeviceLink,
 }
 
 impl GameIo {
-    fn store(&self, g: &Gauge) {
-        self.device.gauge.set(g.gauge);
-        self.device.stage.set(g.stage);
-        self.device.clock.set(g.clock);
+    fn store(&self, g: &Gauge) -> Result<(), BadInput> {
+        self.o.input.devices.set_tyre_gauge(self.number, *g)
     }
 }
 
@@ -72,14 +71,14 @@ impl Io for GameIo {
     }
     fn pressed(&mut self) -> Result<bool, Refused> {
         // The button is the low byte of the device's `bits`.
-        Ok(self.device.bits.get() & 0xFF != 0)
+        Ok(self.link.readings().bits & 0xFF != 0)
     }
     fn draw(&mut self, g: &Gauge) -> Result<(), Refused> {
         let race = self.race;
         let shared = &race.shared;
-        self.store(g);
-        // The drawing takes the device itself (its x87 turn reads the gauge).
-        crate::race::draw_tyre_change::draw_tyre_change(self.o, race, shared, self.device)
+        self.store(g)?;
+        // The drawing takes the gauge (its x87 turn reads it).
+        crate::race::draw_tyre_change::draw_tyre_change(self.o, race, shared, *g)
     }
     fn press_time(&mut self, s: u32) -> u32 {
         press_time(self.race, s as i32) as u32
@@ -105,20 +104,19 @@ pub fn tyre_change_gauge(o: Owners<'static>, start: bool, player: u32) -> Result
     if player > 7 {
         return Err(BadInput("a tyre change player past 7").into());
     }
-    let Some(d) = input.devices.input_device(player as usize)? else {
-        return Err(BadInput("a tyre change player without a device").into());
-    };
+    let slot = input.devices.slot(player as usize)?;
     race.shared.tyre_change_mut().player = player;
-    let mut io = GameIo { o, race, device: d };
-    let mut gauge = Gauge {
-        gauge: d.gauge.get(),
-        stage: d.stage.get(),
-        clock: d.clock.get(),
+    let mut io = GameIo {
+        o,
+        race,
+        number: player as usize,
+        link: &slot.link,
     };
+    let mut gauge = input.devices.tyre_gauge(player as usize)?;
     let before = gauge;
     let result = turn(start, &mut gauge, &mut io)?;
     if gauge != before {
-        io.store(&gauge);
+        io.store(&gauge)?;
     }
     system.machine().scratch.set(result);
     Ok(result)

@@ -11,11 +11,12 @@ use std::sync::atomic::Ordering;
 
 /// The controllers' table as names and serial numbers, in its order.
 pub(crate) fn listed(input: &Input) -> Vec<Listed> {
-    let count = input.devices.controller_count.get() as usize;
-    input.devices.controllers[..count.min(input.devices.controllers.len())]
+    input
+        .devices
+        .listed_controllers()
         .iter()
         .map(|entry| {
-            let info = crate::input::di_objects::device_info(&entry.instance.read());
+            let info = crate::input::di_objects::device_info(&entry.instance);
             Listed {
                 name: info.as_ref().map_or_else(String::new, |i| i.name.clone()),
                 serial: info.and_then(|i| i.serial),

@@ -11,7 +11,7 @@ pub(super) fn list_joysticks(input: &Input, system: &crate::system::owner::Syste
         return;
     }
     crate::input::di_objects::enum_devices(
-        input.devices.direct_input.get(),
+        input.devices.direct_input().unwrap_or(0),
         4,
         |instance| crate::input::joystick_found::callback(input, system, instance),
         1,
@@ -28,14 +28,15 @@ pub(super) fn list_joysticks(input: &Input, system: &crate::system::owner::Syste
 /// entry, and the players who chose it, stay as they were; with the table full, a pad plugged
 /// in takes the place of an entry whose pad is unplugged.
 pub(super) fn list_new_joysticks(input: &Input, system: &crate::system::owner::System) {
-    if input.devices.no_joysticks.is_set() || input.devices.direct_input.get() == 0 {
+    if input.devices.no_joysticks.is_set() || input.devices.direct_input().is_none() {
         return;
     }
-    let before = input.devices.controller_count.get();
+    let before = input.devices.controller_count();
+    let direct_input = input.devices.direct_input().unwrap_or(0);
     // The joysticks plugged in now: an entry of the table that is not one of them is unplugged.
     let mut attached = Vec::new();
     crate::input::di_objects::enum_devices(
-        input.devices.direct_input.get(),
+        direct_input,
         4,
         |instance| {
             attached.push(instance.instance);
@@ -44,13 +45,15 @@ pub(super) fn list_new_joysticks(input: &Input, system: &crate::system::owner::S
         1,
     );
     crate::input::di_objects::enum_devices(
-        input.devices.direct_input.get(),
+        direct_input,
         4,
         |instance| {
-            let count = input.devices.controller_count.get() as usize;
-            let listed = input.devices.controllers[..count]
+            let count = input.devices.controller_count() as usize;
+            let listed = input
+                .devices
+                .listed_controllers()
                 .iter()
-                .any(|c| c.instance.read() == instance.instance);
+                .any(|c| c.instance == instance.instance);
             if listed {
                 1
             } else if count < CONTROLLERS as usize {
@@ -61,7 +64,7 @@ pub(super) fn list_new_joysticks(input: &Input, system: &crate::system::owner::S
         },
         1,
     );
-    let after = input.devices.controller_count.get();
+    let after = input.devices.controller_count();
     // Plugged in or out: the players' controllers worked out again (`input::device_ids`).
     input
         .devices_listed

@@ -7,19 +7,8 @@
 
 use crate::errors::Refused;
 use crate::input::owner::Input;
-use crate::input::store::Devices;
 use crate::race::owner::Race;
 use crate::system::owner::System;
-
-/// Device `n`'s record: a command names a device the table holds.
-fn device(
-    devices: &Devices,
-    n: usize,
-) -> Result<&crate::input::types::InputDevice, crate::errors::BadInput> {
-    devices.device(n).ok_or(crate::errors::BadInput(
-        "a device command for a device without a record",
-    ))
-}
 
 /// The command `command` (its low byte the command, the next the device; see the header).
 pub fn device_command(
@@ -34,20 +23,23 @@ pub fn device_command(
         let steps = command_steps(
             command as u8,
             (command >> 8) as u8,
-            input.devices.two_devices_one_player.get(),
-            sound.players(),
+            input.devices.two_devices_one_player.is_set(),
+            sound.players() == 1,
             input.devices.race_players.get(),
         )?;
         for step in steps {
             match step {
-                EffectsOn(on) => input.force_feedback.race_on.set(on as u32),
+                EffectsOn(on) => input.force_feedback.set_race_on(on),
                 Release(n) => crate::input::release_device::release_device(
                     &input.devices,
-                    device(&input.devices, n)?,
+                    &mut input.devices.slot(n)?.lock(),
                 )?,
                 Acquire(n) => {
-                    let record = device(&input.devices, n)?;
-                    crate::input::acquire_device::acquire_device(input, system, record)?;
+                    crate::input::acquire_device::acquire_device(
+                        input,
+                        system,
+                        &mut input.devices.slot(n)?.lock(),
+                    )?;
                 }
                 EndEffects => crate::input::end_effects::end_effects(input)?,
                 Tick => crate::input::input_tick::input_tick(input, sound, system, race)?,
@@ -68,11 +60,11 @@ pub fn device_command(
                         input,
                         system,
                         n,
-                        device(&input.devices, n)?,
+                        &mut input.devices.slot(n)?.lock(),
                         &race.shared.state.controls[n],
                     )?;
                 }
-                Reading(n, on) => device(&input.devices, n)?.reading.set(on as u32),
+                Reading(n, on) => input.devices.slot(n)?.record().reading = on,
                 SecondApart => {
                     if race.shared.state.controls[0].controller.get()
                         == race.shared.state.controls[1].controller.get()

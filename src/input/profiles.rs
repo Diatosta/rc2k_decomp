@@ -50,8 +50,8 @@ fn identity(
 )> {
     let at = controller.checked_sub(1)? as usize;
     let id = id_of(&crate::input::device_ids::listed(input), at)?;
-    let entry = input.devices.controllers.get(at)?;
-    let info = crate::input::di_objects::device_info(&entry.instance.read())?;
+    let entry = input.devices.controller(at)?;
+    let info = crate::input::di_objects::device_info(&entry.instance)?;
     Some((id, info))
 }
 
@@ -100,7 +100,7 @@ pub fn race_pictures(
 )> {
     let profile = race_profile(input, device)?;
     // The record's controller is a place in the table counted from 0; the profiles count from 1.
-    let controller = input.devices.device(device)?.controller.get() + 1;
+    let controller = input.devices.slot(device).ok()?.record().controller + 1;
     let (_, info) = identity(input, controller)?;
     let pictures =
         rc2k_core::input::icons::Pictures::of(info.kind, profile.button_icons, info.icon_family)?;
@@ -157,8 +157,8 @@ pub fn menu_map_of(input: &Input, name: &str) -> Option<rc2k_core::input::profil
 
 /// What the first device reads now, as the profiles take it.
 pub fn first_reading(input: &Input) -> Option<RawInput> {
-    let record = input.devices.device(0)?;
-    crate::input::di_objects::profile_reading(record.device.get())
+    let device = input.devices.slot(0).ok()?.record().device?;
+    crate::input::di_objects::profile_reading(device)
 }
 
 /// The controller's bindings page was entered for `player`: their profile for the controller they

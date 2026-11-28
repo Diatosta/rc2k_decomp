@@ -7,12 +7,12 @@
 //! rounds as the game's x87 does. Refuses (before anything) a surface number past the table's 16.
 
 use crate::errors::{BadInput, Refused};
-use crate::input::store::ForceFeedback;
-use crate::input::types::InputDevice;
+use crate::input::store::{DeviceLink, ForceFeedback};
 use crate::math::x87::mul_to_int;
 use crate::math::x87_float::{Loadable, ld, st, to_int};
 use crate::memory::plain_floats::FloatRow;
 use crate::system::owner::System;
+use rc2k_core::input::effects::Change;
 use rc2k_core::input::feedback::surface_effect;
 
 #[derive(Clone, Copy)]
@@ -30,14 +30,21 @@ enum Effect {
 /// next request that has none of its own repeats.
 struct Requests<'a> {
     feedback: &'a ForceFeedback,
-    device: &'a InputDevice,
+    link: &'a DeviceLink,
     last_strength: u32,
 }
 
 impl Requests<'_> {
     fn set(&mut self, effect: Effect, a: u32, b: u32) -> Result<(), Refused> {
         self.last_strength = b;
-        crate::input::set_effect::set_effect(self.feedback, self.device, effect as u32, 3, a, b)
+        crate::input::set_effect::set_effect(
+            self.feedback,
+            self.link,
+            effect as usize,
+            Change::Set,
+            a,
+            b,
+        )
     }
 }
 
@@ -64,12 +71,12 @@ fn knock(
 }
 
 /// The car's feedback for the frame, the angle written to `scratch`. `view` the view block,
-/// `o` the car's sound object, `device` the device's record.
+/// `o` the car's sound object, `link` the device's.
 fn update_car_effects_with(
     effects: &ForceFeedback,
     view: &crate::physics::car_store::Car,
     o: &crate::sound::store::SoundObjectCell,
-    device: &InputDevice,
+    link: &DeviceLink,
     engine_vibration: bool,
     scratch: &std::cell::Cell<u32>,
 ) -> Result<(), Refused> {
@@ -79,7 +86,7 @@ fn update_car_effects_with(
     }
     let mut out = Requests {
         feedback: effects,
-        device,
+        link,
         last_strength: 0,
     };
     o.borrow_mut().wheels_off = view.front_wheels_off;
@@ -204,7 +211,7 @@ pub fn update_car_effects(
     effects: &ForceFeedback,
     view: &crate::physics::car_store::Car,
     object: &crate::sound::store::SoundObjectCell,
-    device: &InputDevice,
+    link: &DeviceLink,
     engine_vibration: bool,
     system: &System,
 ) -> Result<(), Refused> {
@@ -212,7 +219,7 @@ pub fn update_car_effects(
         effects,
         view,
         object,
-        device,
+        link,
         engine_vibration,
         &system.machine().scratch,
     )

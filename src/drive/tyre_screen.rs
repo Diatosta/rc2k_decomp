@@ -54,9 +54,7 @@ pub fn tyre_screen(
         tyre.wheel[1] = y;
         tyre.player = car;
     }
-    let Some(device) = input.devices.input_device(car as usize)? else {
-        return Err(crate::errors::BadInput("a tyre screen car without a device").into());
-    };
+    let gauge = input.devices.tyre_gauge(car as usize)?.gauge;
     // What the quads are drawn from; none of it changes while they are.
     let (device_texture, panel, panel_texture, wheel, wheel_texture, turning_texture, turning_rect) = {
         let tyre = shared.tyre_change();
@@ -100,7 +98,7 @@ pub fn tyre_screen(
         turning_texture,
         turning_rect,
         0xFF_FFFF,
-        device,
+        gauge,
         system,
         scales,
         part,
