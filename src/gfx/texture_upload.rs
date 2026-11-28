@@ -8,7 +8,8 @@ use crate::gfx::read_texture_picture::read_texture_picture;
 use crate::gfx::texture_pixels::{
     KEPT, alpha_from_kept, grade_texture, grading, key_texture_colours, least_colour,
 };
-use crate::memory::session::{Run, SharedWord};
+use std::cell::Cell;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 pub const TEXTURES: u32 = 0x140;
 
@@ -54,112 +55,137 @@ pub struct TextureRecord {
 }
 
 crate::memory::cells::plain_record!(TextureRecord = (5 + 9 + 9 + 7) * 4);
-impl TextureRecord {
-    /// The record's dwords, in the game's order.
-    const fn words(&self) -> [u32; 30] {
-        let mut w = [0u32; 30];
-        w[0] = self.kind;
-        w[1] = self.width;
-        w[2] = self.height;
-        w[3] = self.format;
-        w[4] = self.levels;
-        let mut n = 0;
-        while n < 9 {
-            w[5 + n] = self.surfaces[n];
-            w[14 + n] = self.textures[n];
-            n += 1;
-        }
-        w[23] = self.keeps_alpha;
-        w[24] = self.locked;
-        w[25] = self.holds;
-        w[26] = self.texture;
-        w[27] = self.handle;
-        w[28] = self.material;
-        w[29] = self.material_handle;
-        w
+/// Atomic cells with these first values.
+const fn atomics<const N: usize>(values: [u32; N]) -> [AtomicU32; N] {
+    let mut out = [const { AtomicU32::new(0) }; N];
+    let mut i = 0;
+    while i < N {
+        out[i] = AtomicU32::new(values[i]);
+        i += 1;
     }
+    out
+}
 
-    fn from_words(w: [u32; 30]) -> Self {
-        Self {
-            kind: w[0],
-            width: w[1],
-            height: w[2],
-            format: w[3],
-            levels: w[4],
-            surfaces: std::array::from_fn(|n| w[5 + n]),
-            textures: std::array::from_fn(|n| w[14 + n]),
-            keeps_alpha: w[23],
-            locked: w[24],
-            holds: w[25],
-            texture: w[26],
-            handle: w[27],
-            material: w[28],
-            material_handle: w[29],
-        }
+/// The values of atomic cells.
+fn loads<const N: usize>(cells: &[AtomicU32; N]) -> [u32; N] {
+    std::array::from_fn(|n| cells[n].load(Relaxed))
+}
+
+/// Stores `values` in atomic cells.
+fn stores<const N: usize>(cells: &[AtomicU32; N], values: [u32; N]) {
+    for (cell, value) in cells.iter().zip(values) {
+        cell.store(value, Relaxed);
     }
 }
 
-/// A texture record kept as dwords (a pool's cell): read and written whole as
-/// `Shared<TextureRecord>` was, through its cells.
-#[repr(transparent)]
-pub struct RecordCell([SharedWord; 30]);
-
-/// A record's dwords as a run.
-impl Run for RecordCell {
-    fn count(&self) -> usize {
-        self.0.len()
-    }
-    fn bits(&self, i: usize) -> u32 {
-        self.0[i].get()
-    }
-    fn set_bits(&self, i: usize, v: u32) {
-        self.0[i].set(v);
-    }
+/// A texture's record as the drawing threads and the game's thread share it, a named atomic per
+/// field. The game's thread writes it; the drawing threads read it only while the game's thread
+/// waits, so relaxed loads and stores see whole records, and reading it costs no write to a
+/// shared cache line (a lock would, on every fan).
+pub struct RecordCell {
+    kind: AtomicU32,
+    width: AtomicU32,
+    height: AtomicU32,
+    format: AtomicU32,
+    levels: AtomicU32,
+    surfaces: [AtomicU32; 9],
+    textures: [AtomicU32; 9],
+    keeps_alpha: AtomicU32,
+    locked: AtomicU32,
+    holds: AtomicU32,
+    texture: AtomicU32,
+    handle: AtomicU32,
+    material: AtomicU32,
+    material_handle: AtomicU32,
 }
 
 impl RecordCell {
     pub const fn new(record: TextureRecord) -> Self {
-        Self(crate::gfx::dwords(record.words()))
+        Self {
+            kind: AtomicU32::new(record.kind),
+            width: AtomicU32::new(record.width),
+            height: AtomicU32::new(record.height),
+            format: AtomicU32::new(record.format),
+            levels: AtomicU32::new(record.levels),
+            surfaces: atomics(record.surfaces),
+            textures: atomics(record.textures),
+            keeps_alpha: AtomicU32::new(record.keeps_alpha),
+            locked: AtomicU32::new(record.locked),
+            holds: AtomicU32::new(record.holds),
+            texture: AtomicU32::new(record.texture),
+            handle: AtomicU32::new(record.handle),
+            material: AtomicU32::new(record.material),
+            material_handle: AtomicU32::new(record.material_handle),
+        }
     }
 
-    /// A copy of the record (its fields may be read half changed).
+    /// A copy of the record.
     pub fn get(&self) -> TextureRecord {
-        TextureRecord::from_words(crate::memory::session::read_all(&self.0))
+        TextureRecord {
+            kind: self.kind.load(Relaxed),
+            width: self.width.load(Relaxed),
+            height: self.height.load(Relaxed),
+            format: self.format.load(Relaxed),
+            levels: self.levels.load(Relaxed),
+            surfaces: loads(&self.surfaces),
+            textures: loads(&self.textures),
+            keeps_alpha: self.keeps_alpha.load(Relaxed),
+            locked: self.locked.load(Relaxed),
+            holds: self.holds.load(Relaxed),
+            texture: self.texture.load(Relaxed),
+            handle: self.handle.load(Relaxed),
+            material: self.material.load(Relaxed),
+            material_handle: self.material_handle.load(Relaxed),
+        }
     }
 
     pub fn set(&self, record: TextureRecord) {
-        crate::memory::session::write_all(&self.0, record.words());
+        self.kind.store(record.kind, Relaxed);
+        self.width.store(record.width, Relaxed);
+        self.height.store(record.height, Relaxed);
+        self.format.store(record.format, Relaxed);
+        self.levels.store(record.levels, Relaxed);
+        stores(&self.surfaces, record.surfaces);
+        stores(&self.textures, record.textures);
+        self.keeps_alpha.store(record.keeps_alpha, Relaxed);
+        self.locked.store(record.locked, Relaxed);
+        self.holds.store(record.holds, Relaxed);
+        self.texture.store(record.texture, Relaxed);
+        self.handle.store(record.handle, Relaxed);
+        self.material.store(record.material, Relaxed);
+        self.material_handle.store(record.material_handle, Relaxed);
     }
 
     /// The width, read alone.
     pub fn width(&self) -> u32 {
-        self.0[1].get()
+        self.width.load(Relaxed)
     }
 
     /// The height, read alone.
     pub fn height(&self) -> u32 {
-        self.0[2].get()
+        self.height.load(Relaxed)
     }
 
     /// The pixel kind's description (a handle), read alone.
     pub fn format(&self) -> u32 {
-        self.0[3].get()
+        self.format.load(Relaxed)
     }
 
     /// The first level's surface, read alone.
     pub fn first_surface(&self) -> u32 {
-        self.0[5].get()
+        self.surfaces[0].load(Relaxed)
     }
 
     /// 1 while the first level's surface is locked, read alone.
     pub fn locked(&self) -> u32 {
-        self.0[24].get()
+        self.locked.load(Relaxed)
     }
 
     pub fn set_locked(&self, locked: u32) {
-        self.0[24].set(locked);
+        self.locked.store(locked, Relaxed);
     }
 
+    /// The record changed by `change` (game's thread only: a read and a write).
     pub fn update(&self, change: impl FnOnce(&mut TextureRecord)) {
         let mut record = self.get();
         change(&mut record);
@@ -167,71 +193,51 @@ impl RecordCell {
     }
 }
 
-impl TextureFormat {
-    /// The description's dwords, in the game's order.
-    const fn words(&self) -> [u32; 16] {
-        let mut w = [0u32; 16];
-        w[0] = self.found;
-        w[1] = self.bytes_per_pixel;
-        w[2] = self.format.layout;
-        let mut n = 0;
-        while n < 4 {
-            w[3 + n] = self.format.masks[n];
-            n += 1;
-        }
-        w[7] = self.number;
-        let mut n = 0;
-        while n < 8 {
-            w[8 + n] = self.dd[n];
-            n += 1;
-        }
-        w
-    }
-
-    fn from_words(w: [u32; 16]) -> Self {
-        Self {
-            found: w[0],
-            bytes_per_pixel: w[1],
-            format: PixelFormat {
-                layout: w[2],
-                masks: std::array::from_fn(|n| w[3 + n]),
-            },
-            number: w[7],
-            dd: std::array::from_fn(|n| w[8 + n]),
-        }
-    }
-}
-
-/// A pixel kind's description kept as dwords (as `RecordCell`).
-#[repr(transparent)]
-pub struct FormatCell([SharedWord; 16]);
-
-/// A description's dwords as a run.
-impl Run for FormatCell {
-    fn count(&self) -> usize {
-        self.0.len()
-    }
-    fn bits(&self, i: usize) -> u32 {
-        self.0[i].get()
-    }
-    fn set_bits(&self, i: usize, v: u32) {
-        self.0[i].set(v);
-    }
+/// A pixel kind's description, shared as `RecordCell` is.
+pub struct FormatCell {
+    found: AtomicU32,
+    bytes_per_pixel: AtomicU32,
+    layout: AtomicU32,
+    masks: [AtomicU32; 4],
+    number: AtomicU32,
+    dd: [AtomicU32; 8],
 }
 
 impl FormatCell {
     pub const fn new(format: TextureFormat) -> Self {
-        Self(crate::gfx::dwords(format.words()))
+        Self {
+            found: AtomicU32::new(format.found),
+            bytes_per_pixel: AtomicU32::new(format.bytes_per_pixel),
+            layout: AtomicU32::new(format.format.layout),
+            masks: atomics(format.format.masks),
+            number: AtomicU32::new(format.number),
+            dd: atomics(format.dd),
+        }
     }
 
     pub fn get(&self) -> TextureFormat {
-        TextureFormat::from_words(crate::memory::session::read_all(&self.0))
+        TextureFormat {
+            found: self.found.load(Relaxed),
+            bytes_per_pixel: self.bytes_per_pixel.load(Relaxed),
+            format: PixelFormat {
+                layout: self.layout.load(Relaxed),
+                masks: loads(&self.masks),
+            },
+            number: self.number.load(Relaxed),
+            dd: loads(&self.dd),
+        }
     }
 
     pub fn set(&self, format: TextureFormat) {
-        crate::memory::session::write_all(&self.0, format.words());
+        self.found.store(format.found, Relaxed);
+        self.bytes_per_pixel.store(format.bytes_per_pixel, Relaxed);
+        self.layout.store(format.format.layout, Relaxed);
+        stores(&self.masks, format.format.masks);
+        self.number.store(format.number, Relaxed);
+        stores(&self.dd, format.dd);
     }
 
+    /// The description changed by `change` (game's thread only: a read and a write).
     pub fn update(&self, change: impl FnOnce(&mut TextureFormat)) {
         let mut format = self.get();
         change(&mut format);
@@ -240,28 +246,26 @@ impl FormatCell {
 }
 
 /// A pool of texture records (the system's or the video's) and how many are made.
-#[cfg_attr(test, repr(C))]
 pub struct Pool {
     /// The textures made (`Textures.system.count` / `Textures.video.count`), at most `TEXTURES`.
-    pub count: SharedWord,
+    pub count: Cell<u32>,
     /// The records, 0x140 of 0x78 bytes; free ones hold -1 in `holds`.
     pub records: [RecordCell; TEXTURES as usize],
 }
 
 /// The 3D card's tables and the textures' records.
-#[cfg_attr(test, repr(C))]
 pub struct Textures {
     /// 1 while the textures being made are of the alpha kind.
-    pub alpha_kind: SharedWord,
+    pub alpha_kind: Cell<u32>,
     /// The first video texture of the batch being made.
-    pub first_video: SharedWord,
+    pub first_video: Cell<u32>,
     /// The first system texture of the batch being made.
-    pub first_system: SharedWord,
+    pub first_system: Cell<u32>,
     /// Five pairs of a size's number and the size (256, 128, 64, 32, 1024).
-    pub sizes: [SharedWord; 10],
+    pub sizes: [Cell<u32>; 10],
     /// A pixel kind's description (by handle into `descriptions`, `format_of`; kind 0 none), filled
     /// by `draw_calls::texture_store::formats::describe_texture_formats`.
-    pub kinds: [SharedWord; 5],
+    pub kinds: [Cell<u32>; 5],
     /// Five descriptions of 0x40 bytes: 555, 1555, 4444, 8888 and
     /// the screen's (set by `platform::set_mode`).
     pub descriptions: [FormatCell; 5],
@@ -299,9 +303,20 @@ const NO_FORMAT: TextureFormat = TextureFormat {
     dd: [0; 8],
 };
 
+/// Cells with these first values.
+const fn cells<const N: usize>(values: [u32; N]) -> [Cell<u32>; N] {
+    let mut out = [const { Cell::new(0) }; N];
+    let mut i = 0;
+    while i < N {
+        out[i] = Cell::new(values[i]);
+        i += 1;
+    }
+    out
+}
+
 const fn pool() -> Pool {
     Pool {
-        count: SharedWord::new(0),
+        count: Cell::new(0),
         records: [const { RecordCell::new(FREE) }; TEXTURES as usize],
     }
 }
@@ -318,11 +333,11 @@ impl Textures {
     /// The 3D card's tables.
     pub const fn new() -> Self {
         Textures {
-            alpha_kind: SharedWord::new(0),
-            first_video: SharedWord::new(0),
-            first_system: SharedWord::new(0),
-            sizes: crate::gfx::dwords([0, 0x100, 1, 0x80, 2, 0x40, 3, 0x20, 4, 0x400]),
-            kinds: crate::gfx::dwords([
+            alpha_kind: Cell::new(0),
+            first_video: Cell::new(0),
+            first_system: Cell::new(0),
+            sizes: cells([0, 0x100, 1, 0x80, 2, 0x40, 3, 0x20, 4, 0x400]),
+            kinds: cells([
                 0,
                 format_of(0), // 555
                 format_of(1), // 1555
@@ -336,6 +351,13 @@ impl Textures {
     }
 }
 
+/// The description a format value names in `descriptions`: a handle (`FORMAT_TAG | k`); None
+/// for 0 and for a number that is no handle.
+pub fn description_of(descriptions: &[FormatCell; 5], format: u32) -> Option<&FormatCell> {
+    let k = format.checked_sub(FORMAT_TAG)?;
+    descriptions.get(k as usize)
+}
+
 impl Textures {
     /// A pool: 0 the system's, 1 the video's.
     pub fn pool(&self, pool: usize) -> &Pool {
@@ -345,8 +367,7 @@ impl Textures {
     /// The description a format value names: a handle (`FORMAT_TAG | k`); None for 0 and for a
     /// number that is no handle (a kind read past the table).
     pub fn description(&self, format: u32) -> Option<&FormatCell> {
-        let k = format.checked_sub(FORMAT_TAG)?;
-        self.descriptions.get(k as usize)
+        description_of(&self.descriptions, format)
     }
 
     /// Kind `n`'s description's number in `descriptions` (None: none). A value that is no handle
@@ -366,31 +387,16 @@ impl Textures {
         Some(k)
     }
 
-    /// The kinds table's entry `n` (not checked against the table: a kind past it reads on into the
-    /// fields after it, a raw number that is no handle). Inside the table: the description's
-    /// handle, 0 none.
+    /// The kinds table's entry `n`: the description's handle, 0 none. A kind past the table (the
+    /// game only makes textures of the kinds 0 to 4) ends the program.
     pub fn kind_entry(&self, n: usize) -> u32 {
-        if n < self.kinds.len() {
-            return self.kind_index(n).map_or(0, |k| FORMAT_TAG | k as u32);
+        if n >= self.kinds.len() {
+            crate::fatal::raise::end(
+                "gfx::texture_upload::kind_entry",
+                BadInput("a texture kind past the kinds table"),
+            );
         }
-        self.dword_from_kinds(n)
-            .unwrap_or_else(|e| crate::fatal::raise::end("gfx::texture_upload::kind_entry", e))
-    }
-
-    /// Dword `n` counted from the kinds table, on through the fields after it in the record's order
-    /// (the kind comes from a byte of the caller's value, so it can name any of 256). Past the last
-    /// field is refused.
-    fn dword_from_kinds(&self, n: usize) -> Result<u32, BadInput> {
-        let (video, system) = (&self.video, &self.system);
-        let runs: [&dyn Run; 6] = [
-            &self.kinds,
-            &self.descriptions,
-            &video.count,
-            &video.records,
-            &system.count,
-            &system.records,
-        ];
-        crate::memory::session::read_runs(&runs, n, "gfx::texture_upload::kind_entry")
+        self.kind_index(n).map_or(0, |k| FORMAT_TAG | k as u32)
     }
 }
 
@@ -558,30 +564,46 @@ pub fn keep_second_picture(
 mod tests {
     use super::*;
 
-    /// A kind past the kinds table reads on through the fields after it in the record's order, to
-    /// the end of the last; the first past it is refused.
+    /// The kinds table's entries are the descriptions' handles, 0 for none.
     #[test]
-    fn kind_entry_reads_on_through_the_fields() {
+    fn kind_entry_names_the_description_of_the_kind() {
         let t = Box::new(Textures::new());
-        let (video, system) = (&t.video, &t.system);
-        let runs: [&dyn Run; 6] = [
-            &t.kinds,
-            &t.descriptions,
-            &video.count,
-            &video.records,
-            &system.count,
-            &system.records,
-        ];
-        let mut expected = Vec::new();
-        for (r, run) in runs.iter().enumerate() {
-            for i in 0..run.count() {
-                run.set_bits(i, 0x4000_0000 + (r * 0x10000 + i) as u32);
-                expected.push(run.bits(i));
-            }
+        assert_eq!(t.kind_entry(0), 0);
+        for n in 1..5 {
+            assert_eq!(t.kind_entry(n), t.kinds[n].get());
+            assert_eq!(t.kind_entry(n) & 0xFF00_0000, FORMAT_TAG);
         }
-        for (n, want) in expected.iter().enumerate() {
-            assert_eq!(t.dword_from_kinds(n).ok(), Some(*want), "dword {n}");
-        }
-        assert!(t.dword_from_kinds(expected.len()).is_err());
+    }
+
+    /// A record is read and changed whole; a field read alone is the record's.
+    #[test]
+    fn a_record_is_read_and_changed_whole() {
+        let cell = RecordCell::new(FREE);
+        cell.update(|record| {
+            record.width = 64;
+            record.surfaces[0] = 7;
+        });
+        cell.set_locked(1);
+        let record = cell.get();
+        assert_eq!(
+            (record.width, record.surfaces[0], record.locked),
+            (64, 7, 1)
+        );
+        assert_eq!(
+            (cell.width(), cell.first_surface(), cell.locked()),
+            (64, 7, 1)
+        );
+        assert_eq!(record.holds, u32::MAX);
+    }
+
+    /// A handle names the description at its place; one past the five names none.
+    #[test]
+    fn a_description_is_found_by_its_handle() {
+        let descriptions = [const { FormatCell::new(NO_FORMAT) }; 5];
+        descriptions[3].update(|d| d.bytes_per_pixel = 4);
+        let found = description_of(&descriptions, FORMAT_TAG | 3).map(FormatCell::get);
+        assert_eq!(found.map(|d| d.bytes_per_pixel), Some(4));
+        assert!(description_of(&descriptions, FORMAT_TAG | 5).is_none());
+        assert!(description_of(&descriptions, 0).is_none());
     }
 }

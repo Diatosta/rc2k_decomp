@@ -448,11 +448,10 @@ fn make_screen_pixels(
         .with_write_hook(crate::gfx::draw2d::quads::before_canvas_write),
     );
     crate::gfx::locked_pixels::register(crate::gfx::locked_pixels::SCREEN, &pixels);
-    gfx.drawing
-        .draw_surface
-        .present_pixels
-        .set(crate::gfx::locked_pixels::SCREEN);
-    gfx.drawing.draw_surface.present_pitch.set(bytes * width);
+    gfx.draw_calls
+        .presented
+        .set_pixels(crate::gfx::locked_pixels::SCREEN);
+    gfx.draw_calls.presented.set_pitch(bytes * width);
     gfx.drawing.draw_surface.present_gap.set(0u32);
     // "There are surfaces": what the game's own code asks.
     gfx.drawing.surfaces.present.set(true);
@@ -528,7 +527,7 @@ pub fn lock_surface(gfx: &Gfx, system: &System) -> bool {
         let s = &gfx.drawing.draw_surface;
         let (row_bytes, pitch): (u32, u32) = (
             system.session.screen.copied().row_bytes,
-            gfx.drawing.draw_surface.present_pitch.get(),
+            gfx.draw_calls.presented.pitch(),
         );
         s.width.set(system.session.screen.copied().width);
         s.height.set(system.session.screen.copied().height);
@@ -538,7 +537,7 @@ pub fn lock_surface(gfx: &Gfx, system: &System) -> bool {
         s.row_dwords.set(system.session.screen.copied().row_dwords);
         s.format.set(crate::gfx::pixel_format::SCREEN_FORMAT);
         s.pitch.set(pitch);
-        s.pixels.set(gfx.drawing.draw_surface.present_pixels.get());
+        s.pixels.set(gfx.draw_calls.presented.pixels());
         crate::gfx::surface::on_address(gfx);
         s.row_gap.set(pitch.wrapping_sub(row_bytes));
         set_clip([s.x.get(), s.y.get(), s.width.get(), s.height.get()], gfx);

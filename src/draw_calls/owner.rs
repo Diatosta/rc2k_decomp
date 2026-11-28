@@ -1,5 +1,6 @@
 //! The drawing layer's state in one struct, held by the graphics owner (`Gfx::draw_calls`).
 
+use crate::draw_calls::handles::PresentedFrame;
 use crate::draw_calls::settings_store::DrawSettings;
 use crate::memory::session::GameThread;
 
@@ -9,12 +10,15 @@ pub struct DrawCalls {
     /// alone reaches them. The render states and the texture a part's fans are noted with are
     /// each part's own (`draw_calls::states::render_cache`).
     pub settings: GameThread<DrawSettings>,
+    /// Where the presented picture lies: the drawing threads read it too.
+    pub presented: PresentedFrame,
 }
 
 impl DrawCalls {
     pub const fn new() -> Self {
         DrawCalls {
             settings: GameThread::new(DrawSettings::new()),
+            presented: PresentedFrame::new(),
         }
     }
 }

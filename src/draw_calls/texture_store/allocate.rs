@@ -6,8 +6,8 @@ use super::levels::{
 };
 use super::{LEVELS, MOST};
 use crate::draw_calls::fans::noted::flush;
-use crate::draw_calls::handles::textures;
 use crate::errors::FatalError;
+use crate::gfx::texture_upload::Textures;
 use rc2k_core::fatal::Context;
 
 fn fatal(code: u32) -> FatalError {
@@ -15,8 +15,8 @@ fn fatal(code: u32) -> FatalError {
 }
 
 /// A size by its number in the card's sizes table (five pairs of a number and the size).
-fn size_of(code: u32) -> Option<u32> {
-    let sizes = &textures().sizes;
+fn size_of(tables: &Textures, code: u32) -> Option<u32> {
+    let sizes = &tables.sizes;
     (0..sizes.len() / 2)
         .find(|&n| sizes[2 * n].get() == code)
         .map(|n| sizes[2 * n + 1].get())
@@ -24,6 +24,7 @@ fn size_of(code: u32) -> Option<u32> {
 
 /// One texture more in a pool: its record made and its levels' memory.
 fn make_texture(
+    tables: &Textures,
     pool: usize,
     description: u32,
     width: u32,
@@ -31,52 +32,53 @@ fn make_texture(
     levels: u32,
 ) -> Result<u32, FatalError> {
     let full = if pool == 0 { 0x80D1_8501 } else { 0x80D1_8601 };
-    let pool_vars = textures().pool(pool);
+    let pool_vars = tables.pool(pool);
     let number: u32 = pool_vars.count.get();
     if number >= MOST {
         return Err(fatal(full));
     }
     pool_vars.count.set(number + 1);
-    pool_vars.records[number as usize].update(|record| {
-        record.kind = if pool == 0 { 1 } else { 2 };
-        record.width = width;
-        record.height = height;
-        record.format = description;
-        record.levels = levels;
-        let bytes = format_at(description).bytes_per_pixel;
-        let mut memory = LEVELS_MEMORY.lock().unwrap();
-        levels_changed();
-        if memory.is_empty() {
-            memory.resize_with(SURFACES, || None);
-        }
-        for level in 0..LEVELS {
-            let surface = surface_number(pool, number, level);
-            if level < levels {
-                let (w, h) = ((width >> level).max(1), (height >> level).max(1));
-                if let Some(old) = &memory[surface] {
-                    crate::render::texture_gone(old.id);
-                }
-                memory[surface] = Some(Level::new(
-                    new_level_id(surface),
-                    surface,
-                    w * bytes,
-                    vec![0; (w * h * bytes) as usize],
-                ));
-                record.surfaces[level as usize] = object(surface);
-            } else {
-                if let Some(old) = &memory[surface] {
-                    crate::render::texture_gone(old.id);
-                }
-                memory[surface] = None;
-                record.surfaces[level as usize] = 0;
+    let record_cell = &pool_vars.records[number as usize];
+    let mut record = record_cell.get();
+    record.kind = if pool == 0 { 1 } else { 2 };
+    record.width = width;
+    record.height = height;
+    record.format = description;
+    record.levels = levels;
+    let bytes = format_at(description).bytes_per_pixel;
+    let mut memory = LEVELS_MEMORY.lock().unwrap();
+    levels_changed();
+    if memory.is_empty() {
+        memory.resize_with(SURFACES, || None);
+    }
+    for level in 0..LEVELS {
+        let surface = surface_number(pool, number, level);
+        if level < levels {
+            let (w, h) = ((width >> level).max(1), (height >> level).max(1));
+            if let Some(old) = &memory[surface] {
+                crate::render::texture_gone(old.id);
             }
+            memory[surface] = Some(Level::new(
+                new_level_id(surface),
+                surface,
+                w * bytes,
+                vec![0; (w * h * bytes) as usize],
+            ));
+            record.surfaces[level as usize] = object(surface);
+        } else {
+            if let Some(old) = &memory[surface] {
+                crate::render::texture_gone(old.id);
+            }
+            memory[surface] = None;
+            record.surfaces[level as usize] = 0;
         }
-        if pool == 1 {
-            record.holds = u32::MAX;
-            record.texture = 1;
-            record.handle = number + 1;
-        }
-    });
+    }
+    if pool == 1 {
+        record.holds = u32::MAX;
+        record.texture = 1;
+        record.handle = number + 1;
+    }
+    record_cell.set(record);
     Ok(number)
 }
 
@@ -90,9 +92,9 @@ fn allocate_textures(
     draw_calls: &crate::draw_calls::owner::DrawCalls,
 ) -> Result<(), FatalError> {
     let card = &gfx.card;
-    let width = size_of(sizes & 0xFF).ok_or(fatal(0x80A1_8641))?;
+    let width = size_of(&card.texture_tables, sizes & 0xFF).ok_or(fatal(0x80A1_8641))?;
     let height = if sizes & 0x1000 != 0 {
-        size_of((sizes >> 8) & 0xFF).ok_or(fatal(0x80A1_8642))?
+        size_of(&card.texture_tables, (sizes >> 8) & 0xFF).ok_or(fatal(0x80A1_8642))?
     } else {
         width
     };
@@ -114,11 +116,11 @@ fn allocate_textures(
         .first_system
         .set(card.texture_tables.system.count.get());
     for _ in 0..video {
-        make_texture(1, description, width, height, levels)?;
+        make_texture(&card.texture_tables, 1, description, width, height, levels)?;
     }
     let alpha: u32 = card.texture_tables.alpha_kind.get();
     for _ in 0..system {
-        let number = make_texture(0, description, width, height, levels)?;
+        let number = make_texture(&card.texture_tables, 0, description, width, height, levels)?;
         card.texture_tables.system.records[number as usize].update(|r| r.keeps_alpha = alpha);
     }
     Ok(())

@@ -40,8 +40,9 @@ Three folders under `src/draw_calls/`, one function per game call, plus the shar
   `note_fan.rs`).
 - `texture_store/`: the texture records' formats, the levels' memory, allocating and releasing,
   locking, loading a video texture and the mirror's copy.
-- `handles.rs`: the graphics owner's tables as the drawing threads and the platform's callbacks reach
-  them.
+- `handles.rs`: the few tables the drawing threads and the platform's callbacks read (the texture
+  records and descriptions, the presented picture's place); everything else of the graphics owner is the
+  game's thread's alone.
 
 ## Calls and callers
 

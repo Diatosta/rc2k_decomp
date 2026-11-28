@@ -108,16 +108,3 @@ pub(crate) mod typefaces;
 pub(crate) mod upload;
 pub(crate) mod windscreen_drop_batch;
 pub(crate) mod with_locked_surface;
-
-/// An array of dwords with these first values (the blocks' tables).
-pub(crate) const fn dwords<const N: usize>(
-    values: [u32; N],
-) -> [crate::memory::session::SharedWord; N] {
-    let mut out = [const { crate::memory::session::SharedWord::new(0) }; N];
-    let mut i = 0;
-    while i < N {
-        out[i] = crate::memory::session::SharedWord::new(values[i]);
-        i += 1;
-    }
-    out
-}

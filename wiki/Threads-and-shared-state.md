@@ -63,7 +63,7 @@ them. What matters is the *type* of each field, because the type decides who may
 ### 1. Atomic cells: anyone, any time
 
 Values that more than one of the original's threads read or write are **atomic cells**:
-`AtomicU32` (the standard one) and, in `src/memory/session.rs`, `Word`, `Byte`, `Flag`, `Float`, `Int`, `Bytes<N>` and `SharedWord`. Each is a
+`AtomicU32` (the standard one) and, in `src/memory/session.rs`, `Word`, `Byte`, `Flag`, `Float`, `Int` and `Bytes<N>`. Each is a
 thin wrapper round a standard atomic integer. A small record of several numbers two threads
 share (the joystick settings, the audio options, a stream player) is a `SharedRecord`: copied out
 and in whole under a lock. Reading or writing one is always safe; there is

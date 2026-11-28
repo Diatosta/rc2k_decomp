@@ -1,9 +1,8 @@
 //! The screen mode's choice and the draw surface's description (what `gfx::try_screen_mode` leaves
 //! of the mode chosen, `platform` presents, the race's drawing code writes pixels through).
-//! The draw surface's numbers are atomic (a static of the Direct3D layer holds it); the mode
-//! choice is plain cells.
+//! Both are plain cells: only the game's thread reaches them (the presented picture's place, which
+//! the drawing threads read, is `draw_calls::handles::PresentedFrame`).
 
-use crate::memory::session::SharedWord;
 use std::cell::Cell;
 
 /// The screen mode chosen.
@@ -28,60 +27,54 @@ impl ScreenMode {
 
 /// The surface the screen is drawn on.
 pub struct DrawSurface {
-    /// The presented picture's row pitch (`platform`).
-    pub present_pitch: SharedWord,
-    /// The presented picture's pixels.
-    pub present_pixels: SharedWord,
     /// The bytes after a row.
-    pub present_gap: SharedWord,
+    pub present_gap: Cell<u32>,
     /// The frames presented.
-    pub frames: SharedWord,
+    pub frames: Cell<u32>,
     /// The surface's left.
-    pub x: SharedWord,
+    pub x: Cell<u32>,
     /// Its top.
-    pub y: SharedWord,
+    pub y: Cell<u32>,
     /// Its width.
-    pub width: SharedWord,
+    pub width: Cell<u32>,
     /// Its height (rows).
-    pub height: SharedWord,
+    pub height: Cell<u32>,
     /// Bits a pixel.
-    pub bits_per_pixel: SharedWord,
+    pub bits_per_pixel: Cell<u32>,
     /// Bytes a pixel.
-    pub bytes_per_pixel: SharedWord,
+    pub bytes_per_pixel: Cell<u32>,
     /// Bytes a row.
-    pub row_bytes: SharedWord,
+    pub row_bytes: Cell<u32>,
     /// Dwords a row.
-    pub row_dwords: SharedWord,
+    pub row_dwords: Cell<u32>,
     /// The pixel format record, by handle (`gfx::pixel_format::layout`).
-    pub format: SharedWord,
+    pub format: Cell<u32>,
     /// The row pitch.
-    pub pitch: SharedWord,
+    pub pitch: Cell<u32>,
     /// The pixels (a pointer).
-    pub pixels: SharedWord,
+    pub pixels: Cell<u32>,
     /// The bytes after a row's pixels.
-    pub row_gap: SharedWord,
+    pub row_gap: Cell<u32>,
 }
 
 impl DrawSurface {
     /// The surface.
     pub const fn new() -> Self {
         DrawSurface {
-            present_pitch: SharedWord::new(0x0),
-            present_pixels: SharedWord::new(0x0),
-            present_gap: SharedWord::new(0x0),
-            frames: SharedWord::new(0x0),
-            x: SharedWord::new(0x0),
-            y: SharedWord::new(0x0),
-            width: SharedWord::new(0x0),
-            height: SharedWord::new(0x0),
-            bits_per_pixel: SharedWord::new(0x0),
-            bytes_per_pixel: SharedWord::new(0x0),
-            row_bytes: SharedWord::new(0x0),
-            row_dwords: SharedWord::new(0x0),
-            format: SharedWord::new(crate::gfx::pixel_format::SCREEN_FORMAT),
-            pitch: SharedWord::new(0x0),
-            pixels: SharedWord::new(0x0),
-            row_gap: SharedWord::new(0x0),
+            present_gap: Cell::new(0x0),
+            frames: Cell::new(0x0),
+            x: Cell::new(0x0),
+            y: Cell::new(0x0),
+            width: Cell::new(0x0),
+            height: Cell::new(0x0),
+            bits_per_pixel: Cell::new(0x0),
+            bytes_per_pixel: Cell::new(0x0),
+            row_bytes: Cell::new(0x0),
+            row_dwords: Cell::new(0x0),
+            format: Cell::new(crate::gfx::pixel_format::SCREEN_FORMAT),
+            pitch: Cell::new(0x0),
+            pixels: Cell::new(0x0),
+            row_gap: Cell::new(0x0),
         }
     }
 }

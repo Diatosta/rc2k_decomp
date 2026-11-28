@@ -111,42 +111,44 @@ fn check_cells<T: Cells>(record: &T, name: &str) {
 
 #[test]
 fn a_record_s_cells_tile_it_and_copy_as_raw_copies_do() {
-    use crate::memory::session::{Byte, SharedWord, Word};
+    use crate::memory::session::{Byte, Word};
+    use std::sync::atomic::AtomicU32;
     #[repr(C)]
     #[derive(rc2k_derive::Cells)]
     struct Record {
-        a: SharedWord,
+        a: AtomicU32,
         b: [Word; 3],
         c: [Byte; 6],
-        d: [SharedWord; 4],
+        d: [AtomicU32; 4],
     }
     let record = Record {
-        a: SharedWord::new(1),
+        a: AtomicU32::new(1),
         b: [Word::new(2), Word::new(3), Word::new(4)],
         c: [0u8; 6].map(Byte::new),
-        d: [0u32; 4].map(SharedWord::new),
+        d: [0u32; 4].map(AtomicU32::new),
     };
     check_cells(&record, "Record");
 }
 
 #[test]
 fn a_byte_written_into_a_dword_keeps_its_other_bytes() {
-    use crate::memory::session::{Byte, SharedWord, Word};
+    use crate::memory::session::{Byte, Word};
+    use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
     #[repr(C)]
     #[derive(rc2k_derive::Cells)]
     struct Mixed {
-        a: SharedWord,
+        a: AtomicU32,
         b: Word,
         c: Byte,
         d: Byte,
-        e: [SharedWord; 2],
+        e: [AtomicU32; 2],
     }
     let m = Mixed {
-        a: SharedWord::new(0x4433_2211),
+        a: AtomicU32::new(0x4433_2211),
         b: Word::new(0x6655),
         c: Byte::new(0x77),
         d: Byte::new(0x88),
-        e: [SharedWord::new(0xCCBB_AA99), SharedWord::new(0x1122_33DD)],
+        e: [AtomicU32::new(0xCCBB_AA99), AtomicU32::new(0x1122_33DD)],
     };
     // Each scalar its own run; the array one run of dwords.
     let (start, run) = m.cell_run(5);
@@ -154,13 +156,13 @@ fn a_byte_written_into_a_dword_keeps_its_other_bytes() {
     let (start, run) = m.cell_run(13);
     assert_eq!((start, run.len(), run.width()), (8, 8, 4));
     store_cells(&m, 1, &[0xEE]).unwrap();
-    assert_eq!(m.a.get(), 0x4433_EE11);
+    assert_eq!(m.a.load(Relaxed), 0x4433_EE11);
     store_cells(&m, 3, &[0x01, 0x02, 0x03, 0x04, 0x05, 0x06]).unwrap();
     assert_eq!(
-        (m.a.get(), m.b.get(), m.c.get(), m.d.get()),
+        (m.a.load(Relaxed), m.b.get(), m.c.get(), m.d.get()),
         (0x0133_EE11, 0x0302, 0x04, 0x05)
     );
-    assert_eq!(m.e[0].get(), 0xCCBB_AA06);
+    assert_eq!(m.e[0].load(Relaxed), 0xCCBB_AA06);
     let mut out = [0; 6];
     load_cells(&m, 7, &mut out).unwrap();
     assert_eq!(out, [0x05, 0x06, 0xAA, 0xBB, 0xCC, 0xDD]);
@@ -169,7 +171,7 @@ fn a_byte_written_into_a_dword_keeps_its_other_bytes() {
 #[derive(rc2k_derive::Cells, rc2k_derive::ZeroCells)]
 #[repr(C)]
 struct ZeroRecord {
-    count: crate::memory::session::SharedWord,
+    count: AtomicU32,
     scale: crate::memory::session::PlainFloat,
     flags: [crate::memory::session::Word; 2],
     gap: crate::memory::session::Bytes<4>,
@@ -182,7 +184,7 @@ fn a_zero_record_is_all_zero_and_can_be_built_on() {
     load_cells(&zero, 0, &mut bytes).unwrap();
     assert_eq!(bytes, [0; size_of::<ZeroRecord>()]);
     let built = ZeroRecord {
-        count: crate::memory::session::SharedWord::new(3),
+        count: AtomicU32::new(3),
         ..ZeroCells::ZERO
     };
     load_cells(&built, 0, &mut bytes).unwrap();
@@ -202,16 +204,16 @@ fn bytes_of<T: Cells>(record: &T) -> Vec<u8> {
 /// `SameShape` between plain and atomic arrays gives what the byte-run copies give.
 #[test]
 fn same_shape_arrays_match_the_run_copies() {
-    use crate::memory::session::{Float, PlainFloat, SharedWord};
+    use crate::memory::session::{Float, Int, PlainFloat};
     use std::cell::Cell;
     for seed in 1..6 {
         let from: [Cell<u32>; 9] = std::array::from_fn(|_| Cell::new(0));
         let start: [Cell<u32>; 9] = std::array::from_fn(|_| Cell::new(0));
         varied(&from, seed);
         varied(&start, seed ^ (seed << 3)); // some cells equal, some not
-        let (old, new): ([SharedWord; 9], [SharedWord; 9]) = (
-            std::array::from_fn(|_| SharedWord::new(7)),
-            std::array::from_fn(|_| SharedWord::new(7)),
+        let (old, new): ([Int; 9], [Int; 9]) = (
+            std::array::from_fn(|_| Int::new(7)),
+            std::array::from_fn(|_| Int::new(7)),
         );
         copy_whole(&from, &old);
         from.copy_cells_to(&new);
@@ -242,29 +244,29 @@ fn same_shape_arrays_match_the_run_copies() {
 /// frame views).
 fn new_start<const N: usize>(
     plain: &[std::cell::Cell<u32>; N],
-) -> [crate::memory::session::SharedWord; N] {
-    let out: [crate::memory::session::SharedWord; N] =
-        std::array::from_fn(|_| crate::memory::session::SharedWord::new(0));
+) -> [crate::memory::session::Int; N] {
+    let out: [crate::memory::session::Int; N] =
+        std::array::from_fn(|_| crate::memory::session::Int::new(0));
     plain.copy_cells_to(&out);
     out
 }
 
 #[test]
 fn a_record_without_a_fixed_layout_is_copied_merged_and_visited_by_field() {
-    use crate::memory::session::{Byte, SharedWord, Word};
+    use crate::memory::session::{Byte, Int, Word};
     // No `repr(C)`: only `Cells`, no byte view.
     #[derive(rc2k_derive::Cells)]
     struct Free {
         a: Byte,
-        b: SharedWord,
+        b: Int,
         c: [Word; 2],
-        d: [SharedWord; 2],
+        d: [Int; 2],
     }
     let make = |seed: u32| Free {
         a: Byte::new(seed as u8),
-        b: SharedWord::new(seed * 3),
+        b: Int::new(seed as i32 * 3),
         c: [Word::new(seed as u16 + 1), Word::new(seed as u16 + 2)],
-        d: [SharedWord::new(seed + 7), SharedWord::new(seed + 8)],
+        d: [Int::new(seed as i32 + 7), Int::new(seed as i32 + 8)],
     };
     struct Leaves(Vec<String>);
     impl CellVisitor for Leaves {

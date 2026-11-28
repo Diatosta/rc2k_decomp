@@ -1,5 +1,5 @@
 //! With a front surface, locks the screen (failing, nothing), zeroes its rows
-//! (the screen's height of its row dwords from `present_pixels`, `present_gap` bytes between them)
+//! (the screen's height of its row dwords from the presented picture's pixels, `present_gap` bytes between them)
 //! and unlocks it, on every path. A height of 0 is refused, before anything.
 
 use crate::errors::{BadInput, Refused};
@@ -20,11 +20,11 @@ pub fn clear_back_surface(
     // Each row's dwords, then the gap to the next.
     let dwords = system.session.screen.copied().row_dwords;
     let rows = crate::gfx::rows::Rows::new(
-        drawing.draw_surface.present_pixels.get(),
+        gfx.draw_calls.presented.pixels(),
         (4 * dwords).wrapping_add(drawing.draw_surface.present_gap.get()),
         system.session.screen.copied().height,
     );
-    let handle = drawing.draw_surface.present_pixels.get();
+    let handle = gfx.draw_calls.presented.pixels();
     let recording = crate::gfx::draw2d::enabled() && handle == crate::gfx::locked_pixels::SCREEN;
     let pitch = (4 * dwords).wrapping_add(drawing.draw_surface.present_gap.get());
     // On the screen, the GPU is told to draw black over all of it: the canvas is not written.

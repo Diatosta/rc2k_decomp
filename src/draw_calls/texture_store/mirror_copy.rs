@@ -1,10 +1,10 @@
 //! The mirror's picture: the screen copied into a system texture.
 
 use super::MOST;
-use super::formats::{format_at, record_at};
+use super::formats::format_at;
 use super::levels::{LEVELS_MEMORY, surface_number};
 use crate::draw_calls::fans::noted::{flush, screen};
-use crate::draw_calls::handles::draw_surface;
+use crate::draw_calls::handles::{presented, record_at};
 
 /// The screen into system texture `number`'s first level, as DirectDraw's `Blt` without
 /// rectangles does it: stretched to the texture's size, each texel the screen's pixel at
@@ -72,7 +72,7 @@ pub fn copy_screen_to_system_texture(
         ((c * most + 127) / 255) << shift
     };
     let rows = crate::gfx::rows::Rows::new(
-        draw_surface().present_pixels.get(),
+        presented().pixels(),
         screen.pitch as u32,
         screen.height as u32,
     );

@@ -2,51 +2,14 @@
 //! and format, the window's state, what the processor is and has, the window handles, and the
 //! clocks the key thread and the menus keep.
 //!
-//! The numbers other threads share are atomics of their own (`AtomicU32` and `Flag`); a table
-//! the Direct3D layer's static reaches keeps its numbers as `SharedWord`s.
+//! The numbers other threads share are atomics of their own (`AtomicU32` and `Flag`).
 
 #![allow(unsafe_code)]
 
 use std::cell::{Cell, UnsafeCell};
 use std::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, Ordering::Relaxed};
 
-/// A number of the graphics tables the Direct3D layer's static reads (the draw surface's description,
-/// the texture tables): an atomic cell with plain loads and stores.
-#[repr(transparent)]
-pub struct SharedWord(AtomicU32);
-
-impl SharedWord {
-    pub const fn new(value: u32) -> Self {
-        Self(AtomicU32::new(value))
-    }
-
-    pub fn get(&self) -> u32 {
-        self.0.load(Relaxed)
-    }
-
-    pub fn set(&self, value: u32) {
-        self.0.store(value, Relaxed);
-    }
-
-    /// The atomic itself, for code that wants more than a load and a store.
-    pub fn atomic(&self) -> &AtomicU32 {
-        &self.0
-    }
-}
-
-/// The values of a run of dwords (a list or table of the game's).
-pub fn read_all<C: Cell32, const N: usize>(cells: &[C; N]) -> [u32; N] {
-    std::array::from_fn(|k| cells[k].bits())
-}
-
-/// Stores a run of dwords.
-pub fn write_all<C: Cell32, const N: usize>(cells: &[C; N], values: [u32; N]) {
-    for (cell, value) in cells.iter().zip(values) {
-        cell.set_bits(value);
-    }
-}
-
-/// The bits of a run of dwords or floats (`Cell32`), as the bytes read whole.
+/// The bits of a run of floats (`Cell32`), as the bytes read whole.
 pub fn read_bits<C: Cell32, const N: usize>(cells: &[C; N]) -> [u32; N] {
     std::array::from_fn(|k| cells[k].bits())
 }
@@ -203,8 +166,8 @@ pub fn write_runs(
     Ok(())
 }
 
-/// A 32-bit cell read and written by its bits (the float code's loads and stores): a `SharedWord` or a
-/// `Float` (a parameter that may be either, the damage model's).
+/// A 32-bit cell read and written by its bits (the float code's loads and stores): a `Float` or a
+/// `PlainFloat` (a parameter that may be either, the damage model's).
 pub trait Cell32 {
     fn bits(&self) -> u32;
     fn set_bits(&self, bits: u32);
@@ -220,15 +183,6 @@ impl<T: Cell32 + ?Sized> Cell32 for &T {
     }
 }
 
-impl Cell32 for SharedWord {
-    fn bits(&self) -> u32 {
-        self.get()
-    }
-    fn set_bits(&self, bits: u32) {
-        self.set(bits);
-    }
-}
-
 impl Cell32 for Float {
     fn bits(&self) -> u32 {
         self.bits()
@@ -239,7 +193,7 @@ impl Cell32 for Float {
 }
 
 /// One of the game's 0 / 1 dwords (a loop's "done" flag, "in the race"): the same four bytes as
-/// a `SharedWord`, read as a truth value. Only 0 and 1 are ever stored.
+/// an `Int`, read as a truth value. Only 0 and 1 are ever stored.
 #[repr(transparent)]
 pub struct Flag(AtomicU32);
 

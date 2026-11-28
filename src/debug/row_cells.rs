@@ -39,12 +39,6 @@ impl Raw for std::sync::atomic::AtomicU32 {
     }
 }
 
-impl Raw for crate::memory::session::SharedWord {
-    fn raw(&self) -> u32 {
-        self.get()
-    }
-}
-
 impl Raw for std::cell::Cell<u32> {
     fn raw(&self) -> u32 {
         self.get()

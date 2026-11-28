@@ -2,8 +2,9 @@
 //! triangle lists drawn as fans.
 
 use super::noted::{NotedLevel, Pending, note};
+use crate::draw_calls::handles::record_at;
 use crate::draw_calls::texture_store::MOST;
-use crate::draw_calls::texture_store::formats::{format_at, record_at};
+use crate::draw_calls::texture_store::formats::format_at;
 use crate::draw_calls::texture_store::levels::{
     LevelFacts, level_facts, levels_changes, surface_number,
 };

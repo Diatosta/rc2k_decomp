@@ -18,7 +18,7 @@ memory use.
 
 | Item | File | What it does |
 | --- | --- | --- |
-| `Float`, `Int`, `Word`, `Flag`, `SharedWord` | `src/memory/session.rs` | Cells any thread may read and write (atomics underneath). A shared number of its own is a plain `AtomicU32`; `SharedWord` is the one the graphics tables keep for the Direct3D layer's static. |
+| `Float`, `Int`, `Word`, `Flag` | `src/memory/session.rs` | Cells any thread may read and write (atomics underneath). A shared number of its own is a plain `AtomicU32`. |
 | `SharedRecord<T>` | `src/memory/shared_record.rs` | A small record two threads share, copied out and in whole under a lock (the stream players, the advanced audio options, the joystick settings). |
 | `GameThread<T>` and the plain cells | `src/memory/session.rs` | Cells and wrappers for data only the game thread reaches. |
 | `Cells`, `ByteView` | `src/memory/cells.rs` | Traits (derived) that let a record of cells be copied, merged and visited field by field, or found by byte offset. |

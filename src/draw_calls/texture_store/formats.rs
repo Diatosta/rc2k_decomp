@@ -1,8 +1,8 @@
 //! The texture formats: the four descriptions a device would have found, and the lookup of a
 //! record's format.
 
-use crate::draw_calls::handles::textures;
-use crate::gfx::texture_upload::TextureFormat;
+use crate::draw_calls::handles::descriptions;
+use crate::gfx::texture_upload::{TextureFormat, description_of};
 
 /// The four formats described, and every texture kind given the
 /// 32-bit one (the 16-bit formats were a 16-bit screen's kinds; they stay as formats a
@@ -44,20 +44,12 @@ pub fn describe_texture_formats(gfx: &crate::gfx::owner::Gfx) {
     }
 }
 
-/// A record of a pool (0 system, 1 video).
-pub(crate) fn record_at(
-    pool: usize,
-    number: u32,
-) -> &'static crate::gfx::texture_upload::RecordCell {
-    &textures().pool(pool).records[number as usize]
-}
-
 /// The texture format a record's or a kind's handle names. The textures are made with kinds 2 .. 4
 /// only (`allocate_textures`' callers), whose entries are always handles
 /// (`describe_texture_formats`, the first values), and a record's format is one of those or 0,
 /// which the fans and the screen's copy test first. One that names none ends the program.
 pub(crate) fn format_at(format: u32) -> TextureFormat {
-    match textures().description(format) {
+    match description_of(descriptions(), format) {
         Some(d) => d.get(),
         None => crate::fatal::raise::end(
             "a texture format",

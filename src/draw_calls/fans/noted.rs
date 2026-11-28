@@ -6,7 +6,7 @@
 //! pixel sees the same operations in the same order as one by one. A texture is noted by where
 //! its memory is (that does not change before the flush) and drawn from as it is then.
 
-use crate::draw_calls::handles::draw_surface;
+use crate::draw_calls::handles::presented;
 use crate::draw_calls::texture_store::levels::LevelFacts;
 use crate::render::{CommandList, Target, TextureId};
 use crate::scene::scratch_store::{DrawingScratch, PartScratch};
@@ -139,7 +139,7 @@ fn figures_of(screen: &crate::memory::session::Screen) -> (u32, u32, u32) {
 /// The screen as the game has it now, with the figures of `screen` (the game's thread, outside
 /// a drawing scope).
 pub fn screen(screen: &crate::memory::session::Screen) -> Option<Target> {
-    let pixels = draw_surface().present_pixels.get();
+    let pixels = presented().pixels();
     crate::gfx::locked_pixels::bytes_of(pixels)?;
     Some(screen_of(pixels, figures_of(screen)))
 }
@@ -147,10 +147,9 @@ pub fn screen(screen: &crate::memory::session::Screen) -> Option<Target> {
 /// The screen whose pixels are `pixels`, a handle that names bytes.
 fn screen_of(pixels: u32, (width, height, bits): (u32, u32, u32)) -> Target {
     // The renderers draw on the bytes where they lie.
-    let surface = draw_surface();
     Target {
         pixels,
-        pitch: surface.present_pitch.get() as usize,
+        pitch: presented().pitch() as usize,
         width: width as usize,
         height: height as usize,
         bits,
@@ -163,7 +162,7 @@ pub(super) fn note(part: &PartScratch, what: impl FnOnce(&mut Pending)) {
     {
         let pending = &mut *part.noted.lock();
         // A fan asks every time: the pixels' bytes are looked up only when they may differ.
-        let pixels = draw_surface().present_pixels.get();
+        let pixels = presented().pixels();
         if !pending.screen_pixels.has_bytes(pixels) {
             return;
         }

@@ -1,9 +1,9 @@
 //! A video texture made to hold a system texture: `scene::load_texture`.
 
-use super::formats::record_at;
 use super::levels::{LEVELS_MEMORY, surface_number};
 use super::{LEVELS, MOST};
 use crate::draw_calls::fans::noted::flush;
+use crate::draw_calls::handles::record_at;
 use crate::program_log::log;
 
 /// `scene::load_texture` for Rust callers: video texture `video` holds system texture

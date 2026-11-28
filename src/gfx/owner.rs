@@ -175,8 +175,7 @@ impl FontStores {
 pub struct Drawing {
     pub blit: Blitter,
     pub bar: BarVars,
-    /// The surface the screen is drawn on: atomic cells, which the drawing threads read through
-    /// `draw_calls::handles::Handles` while the game's thread waits.
+    /// The surface the screen is drawn on: the game's thread's alone.
     pub draw_surface: DrawSurface,
     pub surfaces: Surfaces,
     /// The picture buffer's number while it is the surface (`gfx::picture_as_surface`).
@@ -199,8 +198,9 @@ impl Drawing {
 /// batch.
 pub struct Card3d {
     pub upload: Upload,
-    /// The card's tables: atomic cells, which the drawing threads read through
-    /// `draw_calls::handles::Handles` while the game's thread waits.
+    /// The card's tables: the game's thread's, except the texture records and descriptions (atomic
+    /// cells), which the drawing threads read through `draw_calls::handles::Handles` while the
+    /// game's thread waits.
     pub texture_tables: Textures,
     pub windscreen_drop_batch: WindscreenDrops,
 }
