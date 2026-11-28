@@ -3,7 +3,8 @@
 //!   zones (`end_zone_pct`, `centre_dead_zone_pct`), step the `strength` (by ten, 0 .. 100), turn
 //!   the `controller_mode`'s bit 0;
 //! - the best scores' page (`pages.scores_page`, 0 .. 10) and the replays' range
-//!   (`pages.replay_page`, 0 .. 5) one more or less, wrapping, then the replays' caption;
+//!   (`pages.replay_page`, 0 .. 5; 0 .. 4 on a saving screen) one more or less, wrapping, then the
+//!   replays' caption;
 //! - `menu::player_N_car_specs`: `menu::show_car_specs` for player N (0 .. 3);
 //! - `menu::toggle_caption_choice`: the caption choice's bit 0 turned over and its string
 //!   (0x4FC + it) into the caption;
@@ -18,6 +19,7 @@ use crate::menu::owner::Tables;
 use crate::menu::screen_loop::Entry;
 use rc2k_core::menu::player::Player;
 use rc2k_core::menu::steps;
+use rc2k_core::saves::auto_slots::{Kind, ListUse};
 
 /// The current player's record.
 fn player<'a>(
@@ -29,7 +31,7 @@ fn player<'a>(
 }
 
 // The logic is in `rc2k_core::menu::player` (the player's fields) and `rc2k_core::menu::steps`
-// (`scores_page`, `replay_range`, `flip`).
+// (`scores_page`, `flip`).
 
 /// The current player's record changed by `f`.
 fn with_player(
@@ -82,25 +84,17 @@ pub fn previous_scores_page(tables: &Tables) {
     tables.pages.write().scores_page = value;
 }
 
-pub(super) fn previous_replay_range(
+/// The replays' list one range on or back (`up`), on a screen for `using`, and the range's caption.
+pub(super) fn step_replay_range(
     menus: &Menus,
     tables: &Tables,
     text: &crate::screens::text_buffers_store::TextBuffers,
     strings: &crate::strings::owner::Strings,
+    up: bool,
+    using: ListUse,
 ) -> Result<(), BadInput> {
-    let value = steps::replay_range(tables.pages.read().replay_page, false);
-    tables.pages.write().replay_page = value;
-    crate::screens::best_scores::replay_range_caption(&menus.tables.pages, text, strings)
-}
-
-pub(super) fn next_replay_range(
-    menus: &Menus,
-    tables: &Tables,
-    text: &crate::screens::text_buffers_store::TextBuffers,
-    strings: &crate::strings::owner::Strings,
-) -> Result<(), BadInput> {
-    let value = steps::replay_range(tables.pages.read().replay_page, true);
-    tables.pages.write().replay_page = value;
+    let page = tables.pages.read().replay_page;
+    tables.pages.write().replay_page = Kind::Replay.step_page(page, up, using);
     crate::screens::best_scores::replay_range_caption(&menus.tables.pages, text, strings)
 }
 

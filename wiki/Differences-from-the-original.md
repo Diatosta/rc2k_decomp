@@ -24,7 +24,7 @@ the switches of the command line are on [Running and options](Running-and-option
 - **An on-screen keyboard** for typing with a pad: [Controllers and input](#controllers-and-input).
 - **Auto-saving**: two switches on the advanced page, off at first, write each finished stage's replay and a
   championship's saved game on their own into auto files (twenty replays, ten saved games), shown as an "Auto" page of the
-  replay and saved-game lists: [Replays](#replays), [Saves and files](#saves-and-files).
+  replay and saved-game loading lists (the saving lists show the player's pages only): [Replays](#replays), [Saves and files](#saves-and-files).
 - **Lobby passwords, ping, un-ready and `/kick`** to put a player out: [Network play](#network-play).
 - **Computer drivers (bots) in network races**, switched by the host in the lobby: [Network play](#network-play).
 - **A player who leaves a network race** has their car taken out of it, with a message to the others, and **the other cars on the map disc**: [Network play](#network-play).
@@ -115,8 +115,11 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
   and four players' HUDs are the one-player HUD in each part, laid out by the part's own shape and kept inside the box. The messages of the race (the question to retire, "get ready" and the others) show in every part, centred on it, for two players side by side on a wide screen as for three and four. The course is not cut at the sides
   by the 4:3 view's cone, nor are the cars' bodies (a car toward a side of a wide view is drawn
   whole, not as its lamps and shadow alone), and a big wall whose first corner lies outside the
-  cone is kept when another corner reaches into it (checked on a 32:9 view against a build that
-  draws everything: nothing left out).
+  cone is kept when another corner reaches into it. The cells outside the 4:3 cone are no longer
+  left out at all on views wider than 16:9, nor with the "far" and "farthest" draw distances (a
+  record's faces reach far from its cell, into a wide view: a forest's tree wall ended in a slanted
+  edge at 32:9). Checked on a 32:9 view against a build that draws everything: nothing left out;
+  the draw takes about 8% more CPU time a frame there.
 - **Draw distance** (the graphics page's last row, "original" at first). The original draws a square of
   twice the stage's reach cells around the view, the reach being where its fog ends. On a wide
   screen the view's sides run out of that square before the fog hides the end, so the course
@@ -294,10 +297,11 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
   in `rc2k.toml`) saves the replay of each stage the player's car finished, in any mode that records one, as the
   replay menu's save would (the same files and formats: the own format, and the 1999 one beside it where it can hold
   the race), into one of twenty files `savedata/replay/auto0` .. `auto19`. Once all twenty are in use the oldest is
-  replaced. The replay load and save lists have a sixth page, "Auto", that shows the twenty newest, newest first,
+  replaced. The replay load list has a sixth page, "Auto", that shows the twenty newest, newest first,
   named by the car, the stage and the time of day ("206 WRC Hafren 14:07", with "S3" after the stage's name in a
-  championship, for the stage's number in its rally). The page can be loaded from and watched; a row chosen on
-  the saving screen is refused with the menu's refusal sound. With the switch off nothing changes: the files and the
+  championship, for the stage's number in its rally). The page can be loaded from and watched. The saving screen
+  has no such page: its page steps stop at the last of the hundred slots, and it opens on that page when the
+  Auto page was the one shown last. With the switch off nothing changes: the files and the
   hundred slots are never touched.
 - **A saved replay shows the race's places at the checkpoints.** The original placed a replay's
   checkpoint times against whatever rivals the game held when the replay was watched, so a replay opened
@@ -434,9 +438,10 @@ or IPX connection), and Steam when Valve's library is beside the program (it is 
 
 - **Auto-saving progress.** The advanced page's "auto-saving progress" switch (off at first; `auto_save_progress`
   in `rc2k.toml`) saves a championship's game on its own where the game offers a save (so never where a saved game could not be made by hand): at a stage's review when the "saving after every stage" switch is on or a service comes next, and at the end of a section, into one of ten files `savedata/savegame/auto0` ..
-  `auto9`, in the saved game's own format. Once all ten are in use the oldest is replaced. The load and save lists of
-  saved games have an eleventh page, "Auto", with the ten newest, newest first, named by the car, the stage, its
-  number in the rally and the time of day; it can be loaded from, but not saved into (the refusal sound). The
+  `auto9`, in the saved game's own format. Once all ten are in use the oldest is replaced. The load list of
+  saved games has an eleventh page, "Auto", with the ten newest, newest first, named by the car, the stage, its
+  number in the rally and the time of day; it can be loaded from, and the saving screen does not show it (its page steps stop at the last of the
+  hundred slots, and it opens on that page when the Auto page was the one shown last). The
   hundred slots and their files are never touched ([Saved games](Saved-games)).
 - Every file the original wrote keeps its format: replays, saved games, car set-ups, best times,
   `var/ral.cfg`. The menus' changes to `var/ral.cfg` are written whole or not at all (a name beside it, then put in its place), so that a crash or a full disk cannot leave a cut file.

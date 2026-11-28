@@ -29,6 +29,14 @@ pub const LISTED_REPLAYS: u32 = FIRST_LISTED + Kind::Replay.count() as u32;
 /// not there (or whose head is not a head of its kind).
 pub type Stamps = [Option<u32>];
 
+/// What a list screen is for. A saving screen shows the player's pages only: the Auto page is
+/// read-only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ListUse {
+    Loading,
+    Saving,
+}
+
 /// What an auto-saved file holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -42,6 +50,41 @@ impl Kind {
         match self {
             Kind::Replay => 20,
             Kind::Savegame => 10,
+        }
+    }
+
+    /// The Auto page of the kind's list, which is its last page when loading.
+    pub const fn auto_page(self) -> u32 {
+        match self {
+            Kind::Replay => REPLAY_PAGE,
+            Kind::Savegame => SAVEGAME_PAGE,
+        }
+    }
+
+    /// The last page the kind's list shows on a screen of this use: the Auto page when loading,
+    /// the last of the player's pages when saving.
+    pub const fn last_page(self, using: ListUse) -> u32 {
+        match using {
+            ListUse::Loading => self.auto_page(),
+            ListUse::Saving => self.auto_page() - 1,
+        }
+    }
+
+    /// The page a screen of this use opens on when the list remembers `page`: the Auto page is
+    /// not opened on a saving screen, the last of the player's pages is.
+    pub fn page_to_open(self, page: u32, using: ListUse) -> u32 {
+        page.min(self.last_page(using))
+    }
+
+    /// The page one on (`up`, past the last page to 0) or back (below 0 to the last page), signed.
+    pub fn step_page(self, page: u32, up: bool, using: ListUse) -> u32 {
+        let last = self.last_page(using);
+        if up {
+            let next = page.wrapping_add(1);
+            if (next as i32) > last as i32 { 0 } else { next }
+        } else {
+            let before = page.wrapping_sub(1);
+            if (before as i32) < 0 { last } else { before }
         }
     }
 
@@ -247,6 +290,49 @@ mod tests {
     use super::*;
 
     const KINDS: [Kind; 2] = [Kind::Replay, Kind::Savegame];
+
+    #[test]
+    fn loading_lists_end_with_the_auto_page() {
+        use ListUse::Loading;
+        assert_eq!(Kind::Replay.step_page(5, true, Loading), 0);
+        assert_eq!(Kind::Replay.step_page(0, false, Loading), 5);
+        assert_eq!(Kind::Replay.step_page(2, false, Loading), 1);
+        assert_eq!(Kind::Savegame.step_page(10, true, Loading), 0);
+        assert_eq!(Kind::Savegame.step_page(0, false, Loading), 10);
+        assert_eq!(Kind::Savegame.step_page(4, true, Loading), 5);
+    }
+
+    #[test]
+    fn saving_lists_stop_at_the_last_ordinary_page() {
+        use ListUse::Saving;
+        assert_eq!(Kind::Replay.step_page(4, true, Saving), 0);
+        assert_eq!(Kind::Replay.step_page(0, false, Saving), 4);
+        assert_eq!(Kind::Replay.step_page(3, true, Saving), 4);
+        assert_eq!(Kind::Savegame.step_page(9, true, Saving), 0);
+        assert_eq!(Kind::Savegame.step_page(0, false, Saving), 9);
+        for kind in KINDS {
+            assert!(kind.last_page(Saving) < kind.auto_page());
+            // No step reaches the Auto page.
+            for page in 0..=kind.last_page(Saving) {
+                assert!(kind.step_page(page, true, Saving) <= kind.last_page(Saving));
+                assert!(kind.step_page(page, false, Saving) <= kind.last_page(Saving));
+            }
+        }
+    }
+
+    #[test]
+    fn a_saving_screen_does_not_open_on_the_auto_page() {
+        for kind in KINDS {
+            let last = kind.last_page(ListUse::Saving);
+            assert_eq!(kind.page_to_open(kind.auto_page(), ListUse::Saving), last);
+            assert_eq!(kind.page_to_open(2, ListUse::Saving), 2);
+            assert_eq!(kind.page_to_open(last, ListUse::Saving), last);
+            assert_eq!(
+                kind.page_to_open(kind.auto_page(), ListUse::Loading),
+                kind.auto_page()
+            );
+        }
+    }
 
     fn none(kind: Kind) -> Vec<Option<u32>> {
         vec![None; kind.count()]

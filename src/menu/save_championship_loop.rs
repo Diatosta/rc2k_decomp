@@ -5,12 +5,13 @@
 
 use crate::errors::Refused;
 use crate::menu::draw_lists_store::DRAW_LISTS;
-use crate::menu::owner::Screens;
+use crate::menu::owner::{Menus, Screens};
 use crate::menu::screen_id::ScreenId;
 use crate::menu::screen_items_store::slot;
 use crate::menu::screen_loop::{
     Callee, Entry, Flow, Frames, Keys, List, Screen, Step, screen_entry,
 };
+use rc2k_core::saves::auto_slots::{Kind, ListUse};
 
 fn before(screens: &Screens) -> Result<(), Refused> {
     screens.draw_work.write().escape_pressed = false;
@@ -18,6 +19,13 @@ fn before(screens: &Screens) -> Result<(), Refused> {
         slot::SAVE_CHAMPIONSHIP,
         screens.items.first(slot::SAVE_CHAMPIONSHIP),
     );
+    Ok(())
+}
+
+/// The list opens on a page the player saves into, never on the read-only Auto page.
+fn open_on_ordinary_page(menus: &Menus) -> Result<(), Refused> {
+    let page = menus.tables.pages.read().save_page;
+    menus.tables.pages.write().save_page = Kind::Savegame.page_to_open(page, ListUse::Saving);
     Ok(())
 }
 
@@ -55,7 +63,10 @@ pub const SCREEN: Screen = Screen {
             run: false,
         },
     ],
-    before: &[Step::DoScreens(before)],
+    before: &[
+        Step::DoScreens(before),
+        Step::DoMenus(open_on_ordinary_page),
+    ],
     background: &[Step::Call(Callee::LoadBackground(|m| {
         &m.texts.save_championship_picture
     }))],

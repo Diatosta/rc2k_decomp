@@ -1,7 +1,7 @@
 //! Which Rust function runs each function the menus' items and the draw lists name (typed
 //! tables, `rc2k_core::menu::tables`); `table_calls.rs` calls these. Kept by hand.
 
-use crate::errors::Refused;
+use crate::errors::{BadInput, Refused};
 use crate::game_data::player;
 use crate::menu::advanced_audio_loop;
 use crate::menu::apply_screen_mode;
@@ -261,28 +261,21 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
             player_actions::previous_scores_page(&menus.tables);
             Ok(())
         }
-        ItemFn::PreviousSavePage => {
-            item_actions::previous_save_page(&menus.tables);
+        ItemFn::SavegamePage { up, using } => {
+            step_items::step_savegame_page(&menus.tables, up, using);
             Ok(())
         }
-        ItemFn::NextSavegamePage => {
-            step_items::next_savegame_page(&menus.tables);
-            Ok(())
-        }
-        ItemFn::PreviousReplayRange => player_actions::previous_replay_range(
+        ItemFn::ReplayRange { up, using } => player_actions::step_replay_range(
             menus,
             &menus.tables,
             &menus.text_buffers,
             o.strings,
+            up,
+            using,
         )
         .map_err(Into::into),
-        ItemFn::NextReplayRange => {
-            player_actions::next_replay_range(menus, &menus.tables, &menus.text_buffers, o.strings)
-                .map_err(Into::into)
-        }
         ItemFn::BeginSavegameName if auto_pages::savegames_on_auto_page(o) => {
-            auto_pages::refuse(o);
-            Ok(())
+            Err(BadInput("a saved game named on the read-only Auto page").into())
         }
         ItemFn::BeginSavegameName => Ok(begin_savegame_name::begin_savegame_name(
             menus, o.saves, true, data,
@@ -304,8 +297,7 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
             Ok(())
         }
         ItemFn::BeginReplayName if auto_pages::replays_on_auto_page(o) => {
-            auto_pages::refuse(o);
-            Ok(())
+            Err(BadInput("a replay named on the read-only Auto page").into())
         }
         ItemFn::BeginReplayName => Ok(begin_replay_name::begin_replay_name(
             menus, o.race, true, data,

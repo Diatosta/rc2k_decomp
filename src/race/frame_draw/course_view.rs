@@ -99,8 +99,8 @@ pub fn points_there(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), 
 /// face's switches word has a bit of `race().frame.frame_work.face_hide_mask`; else by its first
 /// point's record: `object_position` = |x| and `face_depth` = depth + `depth_shift` as whole
 /// numbers, hidden when the depth is below |x| (the sign of the difference); on a view wider than
-/// 4:3 a face of corners is hidden only when each of its corners is. Refused (before anything):
-/// no point records or points.
+/// 4:3 (and with the farther draw distances on any) a face of corners is hidden only when each of
+/// its corners is. Refused (before anything): no point records or points.
 fn face_hidden(
     ctx: &crate::race::view_scratch::DrawCtx<'_>,
     face: &rc2k_core::race::faces::Face,
@@ -131,9 +131,11 @@ fn face_hidden(
     if cuts.hidden || !hidden_by_depth(depth as u32, x as u32, widening) {
         return Ok(false);
     }
-    // On a wide view a face of corners (kinds below 0x10) can reach into the cone from a first
-    // corner outside it: it is hidden only when every corner is.
-    if widening > 1.0 && face.kind() < CORNERLESS_KIND {
+    // On a wide view (or a far draw distance) a face of corners (kinds below 0x10) can reach into
+    // the cone from a first corner outside it: it is hidden only when every corner is.
+    if crate::race::draw_distance_choice::get().tests_every_corner(widening)
+        && face.kind() < CORNERLESS_KIND
+    {
         for n in 1..4 {
             let point = face.point(n);
             if n == 3 && point == u32::MAX {
@@ -393,18 +395,20 @@ pub fn face_hide_mask(
 /// Marks the far cells: every `course_grid` cell's top bits cleared (& 0x0FFFFFFF); then each cell
 /// (column x, row z, each less the half `grid_half`) turned by `view_turn_matrix` (the
 /// length of the middle taken): not marked when the length is below 2.0; marked (bit 31) when the
-/// turned z is below 0, or when |x / 2| - 2 is not below z, or when the length is not below `limit`
-/// (as a float). The limit and the turned values are locals: nothing reads them back from
-/// `far_cell_limit`, `turned_x` / `turned_z` or `work_float_b`.
+/// turned z is below 0, or when |x / 2| - 2 is not below z (`cone_cut`; else a cell is left to the
+/// faces' own sight test), or when the length is not below `limit` (as a float). The limit and
+/// the turned values are locals: nothing reads them back from `far_cell_limit`, `turned_x` /
+/// `turned_z` or `work_float_b`.
 pub fn mark_far_cells(
     numbers: &crate::race::numbers_store::Numbers,
     scratch: &crate::race::view_scratch::ViewScratch,
     limit: u32,
     widening: f32,
+    cone_cut: bool,
 ) -> Result<(), BadInput> {
     let view = &scratch.grid;
     crate::math::x87_float::at_rounding!(|r| mark_far_cells_with(
-        r, numbers, scratch, view, limit, widening
+        r, numbers, scratch, view, limit, widening, cone_cut
     ));
     Ok(())
 }
@@ -417,6 +421,7 @@ fn mark_far_cells_with<R: crate::math::x87_float::Rounds>(
     view: &crate::race::view_grid::GridSlot,
     limit: u32,
     widening: f32,
+    cone_cut: bool,
 ) {
     use crate::math::x87::{
         below_or_unordered, float_hypot_with, from_int_with, scaled_abs_less_below_with,
@@ -449,7 +454,7 @@ fn mark_far_cells_with<R: crate::math::x87_float::Rounds>(
         if below_or_unordered(length, two) {
             continue;
         }
-        let mark = (!cuts.cells
+        let mark = ((cone_cut && !cuts.cells)
             && (below_or_unordered(z, zero)
                 || !scaled_abs_less_below_with(r, x, point_five, two, z)))
             || (!cuts.distance && !below_or_unordered(length, limit));
@@ -488,7 +493,9 @@ pub fn prepare_course_view(
         let original_half = grid.half.wrapping_sub(grid.half_beyond_original);
         crate::race::draw_distance_choice::get().far_limit(limit, original_half, grid.half)
     };
-    mark_far_cells(reads.numbers, view, limit, side_widening(reads, view))?;
+    let widening = side_widening(reads, view);
+    let cone_cut = crate::race::draw_distance_choice::get().cuts_cells_to_cone(widening);
+    mark_far_cells(reads.numbers, view, limit, widening, cone_cut)?;
     Ok(())
 }
 

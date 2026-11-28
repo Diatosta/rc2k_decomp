@@ -10,6 +10,14 @@ use crate::menu::screen_items_store::slot;
 use crate::menu::screen_loop::{
     Callee, Entry, Flow, Frames, Keys, List, Outcome, Screen, ScreenFlag, Step,
 };
+use rc2k_core::saves::auto_slots::{Kind, ListUse};
+
+/// The list opens on a page the player saves into, never on the read-only Auto page.
+fn open_on_ordinary_page(menus: &Menus) -> Result<(), Refused> {
+    let page = menus.tables.pages.read().replay_page;
+    menus.tables.pages.write().replay_page = Kind::Replay.page_to_open(page, ListUse::Saving);
+    Ok(())
+}
 
 fn each_frame(entry: &Entry) -> Result<Flow, Refused> {
     let menus = entry.menus;
@@ -63,7 +71,10 @@ pub const SCREEN: Screen = Screen {
             run: false,
         },
     ],
-    before: &[Step::WriteFlag(ScreenFlag::EscapePressed, false)],
+    before: &[
+        Step::WriteFlag(ScreenFlag::EscapePressed, false),
+        Step::DoMenus(open_on_ordinary_page),
+    ],
     background: &[Step::Call(Callee::LoadBackground(|m| {
         &m.texts.save_replay_picture
     }))],

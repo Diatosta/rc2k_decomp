@@ -7,6 +7,7 @@ use super::navigation::Link;
 use super::player::Setting;
 use super::starters::Seats;
 use super::tables::{DrawList, ItemSprite, Menu, MenuItem, MenuLabel};
+use crate::saves::auto_slots::ListUse;
 use crate::screens::menus::Behind;
 
 /// A function a menu item names (its keys' and its action's).
@@ -41,10 +42,16 @@ pub enum ItemFn {
     ToggleRepairChoice,
     NextScoresPage,
     PreviousScoresPage,
-    PreviousSavePage,
-    NextSavegamePage,
-    PreviousReplayRange,
-    NextReplayRange,
+    /// A saved games' list screen's page left or right.
+    SavegamePage {
+        up: bool,
+        using: ListUse,
+    },
+    /// A replays' list screen's page left or right.
+    ReplayRange {
+        up: bool,
+        using: ListUse,
+    },
     BeginSavegameName,
     LoadSavegame,
     LoadChampionshipTableLoop,
@@ -433,10 +440,38 @@ impl ItemFn {
         ItemFn::ToggleRepairChoice,
         ItemFn::NextScoresPage,
         ItemFn::PreviousScoresPage,
-        ItemFn::PreviousSavePage,
-        ItemFn::NextSavegamePage,
-        ItemFn::PreviousReplayRange,
-        ItemFn::NextReplayRange,
+        ItemFn::SavegamePage {
+            up: false,
+            using: ListUse::Loading,
+        },
+        ItemFn::SavegamePage {
+            up: true,
+            using: ListUse::Loading,
+        },
+        ItemFn::SavegamePage {
+            up: false,
+            using: ListUse::Saving,
+        },
+        ItemFn::SavegamePage {
+            up: true,
+            using: ListUse::Saving,
+        },
+        ItemFn::ReplayRange {
+            up: false,
+            using: ListUse::Loading,
+        },
+        ItemFn::ReplayRange {
+            up: true,
+            using: ListUse::Loading,
+        },
+        ItemFn::ReplayRange {
+            up: false,
+            using: ListUse::Saving,
+        },
+        ItemFn::ReplayRange {
+            up: true,
+            using: ListUse::Saving,
+        },
         ItemFn::BeginSavegameName,
         ItemFn::LoadSavegame,
         ItemFn::LoadChampionshipTableLoop,
@@ -11910,8 +11945,14 @@ pub static MENUS: [Menu; 99] = [
                 on_key: [
                     ItemFn::Nothing,
                     ItemFn::Nothing,
-                    ItemFn::PreviousSavePage,
-                    ItemFn::NextSavegamePage,
+                    ItemFn::SavegamePage {
+                        up: false,
+                        using: ListUse::Loading,
+                    },
+                    ItemFn::SavegamePage {
+                        up: true,
+                        using: ListUse::Loading,
+                    },
                 ],
                 action: ItemFn::Nothing,
                 passed_over: false,
@@ -12210,8 +12251,14 @@ pub static MENUS: [Menu; 99] = [
                 on_key: [
                     ItemFn::Nothing,
                     ItemFn::Nothing,
-                    ItemFn::PreviousSavePage,
-                    ItemFn::NextSavegamePage,
+                    ItemFn::SavegamePage {
+                        up: false,
+                        using: ListUse::Saving,
+                    },
+                    ItemFn::SavegamePage {
+                        up: true,
+                        using: ListUse::Saving,
+                    },
                 ],
                 action: ItemFn::Nothing,
                 passed_over: false,
@@ -14345,8 +14392,14 @@ pub static MENUS: [Menu; 99] = [
                 on_key: [
                     ItemFn::Nothing,
                     ItemFn::Nothing,
-                    ItemFn::PreviousReplayRange,
-                    ItemFn::NextReplayRange,
+                    ItemFn::ReplayRange {
+                        up: false,
+                        using: ListUse::Saving,
+                    },
+                    ItemFn::ReplayRange {
+                        up: true,
+                        using: ListUse::Saving,
+                    },
                 ],
                 action: ItemFn::Nothing,
                 passed_over: false,
@@ -14890,8 +14943,14 @@ pub static MENUS: [Menu; 99] = [
                 on_key: [
                     ItemFn::Nothing,
                     ItemFn::Nothing,
-                    ItemFn::PreviousReplayRange,
-                    ItemFn::NextReplayRange,
+                    ItemFn::ReplayRange {
+                        up: false,
+                        using: ListUse::Loading,
+                    },
+                    ItemFn::ReplayRange {
+                        up: true,
+                        using: ListUse::Loading,
+                    },
                 ],
                 action: ItemFn::Nothing,
                 passed_over: false,

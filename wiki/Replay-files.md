@@ -19,7 +19,7 @@ Paths are relative to the game's folder (the one that holds `files` and `var`).
 | `var/tmprpl` | The last race's replay. Written during every race, overwritten by the next. In the own format (see "The own format"). |
 | `savedata/replay/replayNN` | A saved replay in the original's format, `NN` = slot `00` .. `99`. Made from the last race's replay or from the viewer. |
 | `savedata/replay/replayNN.rc2r` | The same slot's replay in the own format, beside the original's. |
-| `savedata/replay/autoN` (and `.rc2r`) | An auto-saved replay (the advanced page's "auto-saving replays"), `N` = `0` .. `19` (twenty, as many as a page of the replay list holds): written like a slot's, after each stage the player's car finished, into the file after the newest (an empty one first), so the oldest is replaced. The replay lists show them as their last page, "Auto", newest first by the time stamp in each header. The viewer knows them as slots from 512 (512 + N). |
+| `savedata/replay/autoN` (and `.rc2r`) | An auto-saved replay (the advanced page's "auto-saving replays"), `N` = `0` .. `19` (twenty, as many as a page of the replay list holds): written like a slot's, after each stage the player's car finished, into the file after the newest (an empty one first), so the oldest is replaced. The replay load list shows them as its last page, "Auto", newest first by the time stamp in each header. The viewer knows them as slots from 512 (512 + N). |
 | `files/replay/replayNN` (and `.rc2r`) | Replays shipped with the game (the viewer knows them as slots 100 and up). The folder may be empty. |
 
 The original's files and the own format's share the layout of the header, the blocks' packing and the index; the

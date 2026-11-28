@@ -13,6 +13,27 @@ Each entry says:
 
 ---
 
+## Far cells outside the cone took whole walls of a wide view away
+
+*Original*: the far cells' marking of the course view. *Fixed*: 2026-11-28.
+
+- **What**: the course's records are put in a grid of cells; a cell behind the view, or outside a
+  cone to its sides (a cone cut for the 4:3 view), is not drawn, by the cell's own place. A record's
+  faces can reach a dozen cells from its cell (a forest's tree wall is one record), so a wall whose
+  cell lay outside the cone vanished with the part of it that lay in view.
+- **In game**: at 32:9 (and any view wider than 16:9, and at the farther draw distances on every
+  view), a forest's far tree wall ended in a straight slanted edge near a side of the screen, with
+  plain sky behind it, and grew in as the car turned.
+- **Seen**: the owner's replay, the Kershope stage at 5120 x 1412, the replay viewer's first chase
+  camera; then drawing that frame with each of the view's cuts turned off in turn (only the cells'
+  cone cut brought the wall back).
+- **Fix**: the cone cut is kept only for the "original" draw distance up to a 16:9 view (so what
+  was drawn there is unchanged); wider views and the farther draw distances leave the cells to the
+  faces' own sight test, which on those also asks every corner of a face of corners
+  (`rc2k_core::race::draw_distance`, `race::frame_draw::mark_far_cells`).
+
+---
+
 ## Wide views lost the sides of big walls
 
 *Original*: the face gathering of the course view. *Fixed*: 2026-11-27.

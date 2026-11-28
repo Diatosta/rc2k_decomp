@@ -1,5 +1,4 @@
-//! Item actions of menu items: `menu::show_intro` (films, then back), `previous_save_page` (the
-//! page one less, from 0 round to 9), `service::open_steering_box` / `open_brake_box` (the box
+//! Item actions of menu items: `menu::show_intro` (films, then back), `service::open_steering_box` / `open_brake_box` (the box
 //! turned over, its page 3 or 4), `view_stage_details` (a time trial's stage details, else the
 //! stage view), `new_simulation_if_unlocked` (the simulation, else the refusal's sound 8 and a
 //! quarter of a second's pause, which a key ends) and `start_arcade` (level and stage 0, the first player's units
@@ -7,7 +6,6 @@
 
 use crate::errors::Refused;
 use crate::menu::owner::Screens;
-use crate::menu::owner::Tables;
 use crate::menu::screen_id::ScreenId;
 use crate::menu::screen_loop::{Entry, run_screen};
 use crate::owners::Owners;
@@ -17,11 +15,6 @@ pub(super) fn show_intro(o: Owners<'static>) -> Result<(), Refused> {
     crate::menu::play_films::play_films(o, true)?;
     crate::menu::go_back::go_back(o.menus);
     Ok(())
-}
-
-pub(super) fn previous_save_page(tables: &Tables) {
-    tables.pages.write().save_page =
-        rc2k_core::menu::steps::savegame_page(tables.pages.read().save_page, false);
 }
 
 /// The steering (page 3) or brake (page 4) box.

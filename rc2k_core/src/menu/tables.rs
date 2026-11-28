@@ -118,10 +118,47 @@ mod tests {
     }
 
     // The menus' hash changed with the typed fields (`Behind`, `Link`, `passed_over`: their debug
-    // text differs); every item's words were compared with the numbers the table had before and
+    // text differs; the list screens' page steps name what the screen is for); every item's words were compared with the numbers the table had before and
     // are the same. The lists' hash is as it was.
-    const FROZEN_MENUS: u64 = 0x370f_e71a_e4f4_b541;
+    const FROZEN_MENUS: u64 = 0x6a0b_5565_97f8_0f3d;
     const FROZEN_LISTS: u64 = 0xa9db_5fd8_cdce_a49a;
+
+    /// A list screen's page steps know what the screen is for: the menus whose items name a save
+    /// step by saving, the others by loading.
+    #[test]
+    fn page_steps_follow_what_the_list_screen_is_for() {
+        use crate::saves::auto_slots::ListUse;
+        let mut seen = [0usize; 2];
+        for menu in MENUS.iter() {
+            let saves = menu.items.iter().any(|i| {
+                matches!(
+                    i.action,
+                    ItemFn::BeginSavegameName | ItemFn::BeginReplayName
+                )
+            });
+            let loads = menu
+                .items
+                .iter()
+                .any(|i| matches!(i.action, ItemFn::LoadSavegame));
+            for item in menu.items.iter() {
+                for key in item.on_key {
+                    if let ItemFn::SavegamePage { using, .. } | ItemFn::ReplayRange { using, .. } =
+                        key
+                    {
+                        seen[usize::from(using == ListUse::Saving)] += 1;
+                        if saves {
+                            assert_eq!(using, ListUse::Saving);
+                        }
+                        if loads {
+                            assert_eq!(using, ListUse::Loading);
+                        }
+                    }
+                }
+            }
+        }
+        // Two page steps (back, on) on each of the four list screens.
+        assert_eq!(seen, [4, 4]);
+    }
 
     /// The options menu: its items from advanced to back follow in both directions.
     #[test]

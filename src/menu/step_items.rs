@@ -9,6 +9,7 @@ use crate::menu::owner::Tables;
 use crate::menu::player_settings::current;
 use crate::owners::Owners;
 use rc2k_core::menu::player::{Setting, stepped};
+use rc2k_core::saves::auto_slots::{Kind, ListUse};
 
 /// The current player's `setting` (nationality, view, second view, race number) one step on
 /// or back (see `rc2k_core::menu::player::stepped`).
@@ -37,9 +38,8 @@ pub(super) fn car_button(o: Owners<'static>, button: Which) -> Result<(), Refuse
     press(o.menus, button, &mut |call| make_call(o, call), data)
 }
 
-/// The saved games' list one page on (`menu::next_savegame_page`): adds 1 to
-/// `MenuPages.save_page`, and above 9 goes back to 0.
-pub(super) fn next_savegame_page(tables: &Tables) {
+/// The saved games' list one page on or back (`up`), on a screen for `using`.
+pub(super) fn step_savegame_page(tables: &Tables, up: bool, using: ListUse) {
     let page = tables.pages.read().save_page;
-    tables.pages.write().save_page = rc2k_core::menu::steps::savegame_page(page, true);
+    tables.pages.write().save_page = Kind::Savegame.step_page(page, up, using);
 }

@@ -104,7 +104,25 @@ impl DrawDistance {
         }
         (u64::from(limit) * u64::from(half) / u64::from(original)) as u32
     }
+
+    /// Whether the far cells outside the view's cone are left out (the cell's own place decides;
+    /// a record's faces can reach a long way from its cell, into the sight of a wide view). The
+    /// original's choice keeps the cut up to `ORIGINAL_CONE_WIDENING_MOST` (16:9, as it has always
+    /// been drawn); the farther choices and wider views leave it to the faces' own sight test.
+    pub fn cuts_cells_to_cone(self, widening: f32) -> bool {
+        self == DrawDistance::Original && widening <= ORIGINAL_CONE_WIDENING_MOST
+    }
+
+    /// Whether a face is hidden only when every one of its corners is out of sight (else its
+    /// first corner decides): on every view wider than 4:3, and for the farther choices on all.
+    pub fn tests_every_corner(self, widening: f32) -> bool {
+        self != DrawDistance::Original || widening > 1.0
+    }
 }
+
+/// The widest view (16:9 over 4:3, a little over for the rounding) whose far cells the original's
+/// choice still cuts to the view's cone.
+pub const ORIGINAL_CONE_WIDENING_MOST: f32 = 1.34;
 
 /// The entries the sort lists hold at the original's draw distance.
 pub const ORIGINAL_LIST_ROOM: u32 = 0x1000;
@@ -154,6 +172,22 @@ mod tests {
         assert_eq!(DrawDistance::Farthest.half(20), 32);
         // A reach already past the choice's most is not shrunk.
         assert_eq!(DrawDistance::Far.half(20), 20);
+    }
+
+    #[test]
+    fn the_cuts_to_the_sides_by_choice_and_view() {
+        // 4:3, 16:10 and 16:9 keep the original's cone cut; 21:9 and 32:9 do not.
+        for widening in [1.0, 1.2, 16.0 / 9.0 / (4.0 / 3.0)] {
+            assert!(DrawDistance::Original.cuts_cells_to_cone(widening));
+        }
+        for widening in [21.0 / 9.0 / (4.0 / 3.0), 32.0 / 9.0 / (4.0 / 3.0)] {
+            assert!(!DrawDistance::Original.cuts_cells_to_cone(widening));
+        }
+        assert!(!DrawDistance::Far.cuts_cells_to_cone(1.0));
+        assert!(!DrawDistance::Farthest.cuts_cells_to_cone(1.0));
+        assert!(!DrawDistance::Original.tests_every_corner(1.0));
+        assert!(DrawDistance::Original.tests_every_corner(1.2));
+        assert!(DrawDistance::Far.tests_every_corner(1.0));
     }
 
     #[test]
