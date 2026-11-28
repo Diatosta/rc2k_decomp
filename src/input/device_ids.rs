@@ -132,7 +132,7 @@ pub fn source_changed(
     in_race: bool,
 ) {
     give_chosen(input, data);
-    if !in_race || input.devices.race_players.get() > 1 {
+    if !in_race || input.devices.race_player_count() > 1 {
         return;
     }
     let controls = &race.shared.state.controls[0];
@@ -146,10 +146,8 @@ pub fn source_changed(
     ));
     controls.controller.set(wanted);
     // Only when no other command waits for the input thread.
-    let _ = input.devices.input_command.atomic().compare_exchange(
-        0,
-        rc2k_core::input::devices::SWITCH_COMMAND,
-        Ordering::SeqCst,
-        Ordering::SeqCst,
-    );
+    input
+        .devices
+        .commands
+        .post_if_idle(rc2k_core::input::devices::DeviceCommand::SwitchPlayerOne);
 }

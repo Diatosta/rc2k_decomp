@@ -326,8 +326,8 @@ fn view(race: &'static Race, o: Owners<'static>, start: Start) -> Result<Viewed,
             return Ok(Viewed::Left);
         }
         if replay.replay_view().wait_key_release.get() {
-            if devices.keys_down.get(usize::from(scan_codes::ESCAPE)) == 0
-                && devices.keys_down.get(usize::from(scan_codes::ENTER)) == 0
+            if !devices.keys_down.is_down(usize::from(scan_codes::ESCAPE))
+                && !devices.keys_down.is_down(usize::from(scan_codes::ENTER))
             {
                 replay.replay_view().wait_key_release.set(false);
             }

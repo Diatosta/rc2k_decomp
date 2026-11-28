@@ -15,12 +15,7 @@ pub fn input_tick(
     system: &crate::system::owner::System,
     race: &crate::race::owner::Race,
 ) -> Result<(), Refused> {
-    let command = input
-        .devices
-        .input_command
-        .atomic()
-        .swap(0, std::sync::atomic::Ordering::SeqCst);
-    if command != 0 {
+    if let Some(command) = input.devices.commands.take()? {
         return crate::input::device_command::device_command(input, command, sound, system, race);
     }
     let slots = input.devices.slots();

@@ -1,8 +1,8 @@
 //! The input module's variables, records of named fields (the keyboard file's layouts are
 //! `input::layouts`):
 //! - `Devices` (`DEVICES`): the settings' switches (`nojoysticks` ...), the DirectInput object,
-//!   the key tables (down, now, before, pressed, repeat: a byte a key), the mouse word, the
-//!   four device slots (`DeviceSlot`), the controllers' list and the input command;
+//!   the key tables (`KeyTable`: down, now, before, pressed, repeat), the mouse word, the
+//!   four device slots (`DeviceSlot`), the controllers' list and the command mailbox;
 //! - `Keyboard` (`KEYBOARD`): the yes/no key, the built-in layout's tables, the silent keys'
 //!   bitmap and the dead keys' list.
 //!
@@ -14,29 +14,59 @@
 //! `ForceFeedback`: the force-feedback effects' clock, the race switch, the surfaces' effect
 //! kinds and the effects' constants.
 //!
-//! Threads: the input thread polls and the game's thread reads (atomic cells, volatile bytes
-//! and the locks above).
+//! Threads: the input thread polls and the game's thread reads (atomics and the locks above).
+//! Lock order: a device slot's record, then the controllers' list or a link's readings; nothing
+//! is taken while the list's or the readings' lock is held. The key tables, the mailbox and the
+//! other single words are atomics and take no lock.
 
 use crate::errors::BadInput;
+use crate::input::key_table::KeyTable;
 use crate::input::types::{CONTROLLERS, Controller, InputDevice};
 use crate::memory::plain_buffer::PlainBuffer;
-use crate::memory::session::{Byte, Bytes, ConstFloat, Dword, GameThread};
-use rc2k_core::input::devices::Readings;
+use crate::memory::session::{ConstFloat, Dword, GameThread};
+use rc2k_core::input::devices::{DeviceCommand, Readings};
 use rc2k_core::input::effects::EFFECTS;
+use rc2k_core::input::frame::Mouse;
 use rc2k_core::race::tyre_change::Gauge;
 use std::cell::Cell;
 use std::sync::atomic::AtomicBool;
-use std::sync::atomic::AtomicU32;
-use std::sync::atomic::Ordering::{Acquire, Relaxed, Release};
+use std::sync::atomic::Ordering::{self, Acquire, Relaxed, Release};
+use std::sync::atomic::{AtomicU8, AtomicU32};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 // ---- the devices ----
 
-/// A key table: a byte a scan code (0x80 down / pressed).
-pub const KEYS: usize = 0x80;
+pub use crate::input::key_table::KEYS;
 
 /// The devices the players drive with: two players' and the third's and fourth's.
 pub const DEVICES: usize = 4;
+
+/// What the game's thread asks of the input thread: one command waits at a time; the input
+/// thread takes it (and so empties the box) at the start of a tick.
+pub struct CommandMailbox(AtomicU32);
+
+impl CommandMailbox {
+    const fn new() -> Self {
+        Self(AtomicU32::new(0))
+    }
+
+    /// Leaves `command`, in place of any waiting one.
+    pub fn post(&self, command: DeviceCommand) {
+        self.0.store(command.to_word(), Ordering::SeqCst);
+    }
+
+    /// Leaves `command` only when none waits; whether it was left.
+    pub fn post_if_idle(&self, command: DeviceCommand) -> bool {
+        self.0
+            .compare_exchange(0, command.to_word(), Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok()
+    }
+
+    /// The waiting command, taken.
+    pub fn take(&self) -> Result<Option<DeviceCommand>, BadInput> {
+        DeviceCommand::from_word(self.0.swap(0, Ordering::SeqCst)).map_err(|e| BadInput(e.0))
+    }
+}
 
 /// What the input thread and the game's thread share of one device.
 pub struct DeviceLink {
@@ -162,32 +192,32 @@ pub struct Devices {
     /// The `IDirectInputA`, made by the input thread when it starts.
     direct_input: Mutex<Option<u32>>,
     /// The dead key pending (`key_to_char`).
-    pub dead_key: Byte,
+    pub dead_key: AtomicU8,
     /// What the window's messages keep, by scan code; its first
     /// byte the pending key of `input::take_key`.
-    pub keys_down: Bytes<KEYS>,
+    pub keys_down: KeyTable,
     /// The frame's copy.
-    pub keys_now: Bytes<KEYS>,
+    pub keys_now: KeyTable,
     /// Last frame's.
-    pub keys_before: Bytes<KEYS>,
+    pub keys_before: KeyTable,
     /// The keys that went down this frame, or auto-repeat.
-    pub keys_pressed: Bytes<KEYS>,
+    pub keys_pressed: KeyTable,
     /// The frames a key has been held.
-    pub key_repeat: Bytes<KEYS>,
-    /// Buttons, x << 8, y << 20.
-    pub mouse_word: Dword,
+    pub key_repeat: KeyTable,
+    /// The mouse, packed (`Mouse::unpack`): buttons, x << 8, y << 20. Nothing writes it in this
+    /// program (taps are another path), so a read gives no buttons and the origin.
+    mouse_word: AtomicU32,
     slots: [DeviceSlot; DEVICES],
     /// Each device's tyre change gauge (`race::tyre_change_gauge`): the game's thread alone
     /// keeps it.
     tyre_gauges: GameThread<[Cell<Gauge>; DEVICES]>,
     controllers: Mutex<ControllerList>,
-    /// What the game's thread asks the input thread to do (`input::device_command`): written by
-    /// the game's thread and taken (swapped with 0) by the input thread.
-    pub input_command: Dword,
+    /// What the game's thread asks the input thread to do (`input::device_command`).
+    pub commands: CommandMailbox,
     /// The race's players as the device commands see them: written by the game's thread before
-    /// it posts the race's "create controls" command, read by the input thread (which does not
-    /// reach the race's view).
-    pub race_players: Dword,
+    /// it posts the race's start command, read by the input thread (which does not reach the
+    /// race's view).
+    race_player_count: AtomicU32,
 }
 
 /// The effects' parameter rows (four values each) the surface effect blends between.
@@ -223,13 +253,13 @@ impl Devices {
             two_devices_one_player: Dword::new(0),
             nonlinear_steering: Dword::new(0),
             direct_input: Mutex::new(None),
-            dead_key: Byte::new(0),
-            keys_down: Bytes::new([0; KEYS]),
-            keys_now: Bytes::new([0; KEYS]),
-            keys_before: Bytes::new([0; KEYS]),
-            keys_pressed: Bytes::new([0; KEYS]),
-            key_repeat: Bytes::new([0; KEYS]),
-            mouse_word: Dword::new(0),
+            dead_key: AtomicU8::new(0),
+            keys_down: KeyTable::new(),
+            keys_now: KeyTable::new(),
+            keys_before: KeyTable::new(),
+            keys_pressed: KeyTable::new(),
+            key_repeat: KeyTable::new(),
+            mouse_word: AtomicU32::new(0),
             slots: [
                 DeviceSlot::new(0),
                 DeviceSlot::new(1),
@@ -249,8 +279,8 @@ impl Devices {
                 entries: [Controller::UNLISTED; CONTROLLERS],
                 count: 0,
             }),
-            input_command: Dword::new(0),
-            race_players: Dword::new(1),
+            commands: CommandMailbox::new(),
+            race_player_count: AtomicU32::new(1),
         }
     }
 }
@@ -260,8 +290,8 @@ impl Devices {
     /// reads the frame's table.
     pub fn key_table(&self) -> [u8; 0x100] {
         let mut table = [0u8; 0x100];
-        table[..KEYS].copy_from_slice(&self.keys_down.read());
-        table[KEYS..].copy_from_slice(&self.keys_now.read());
+        table[..KEYS].copy_from_slice(&self.keys_down.snapshot());
+        table[KEYS..].copy_from_slice(&self.keys_now.snapshot());
         table
     }
 
@@ -277,14 +307,29 @@ impl Devices {
         &self.slots
     }
 
-    /// Key `key`'s state in that table (the window's messages write it: 0xFF down).
+    /// Key `key`'s state in that table (the window's messages write it: `DOWN` or 0).
     pub fn set_key_state(&self, key: u8, state: u8) {
         let key = key as usize;
         if key < KEYS {
-            self.keys_down.set(key, state);
+            self.keys_down.set_byte(key, state);
         } else {
-            self.keys_now.set(key - KEYS, state);
+            self.keys_now.set_byte(key - KEYS, state);
         }
+    }
+
+    /// The mouse.
+    pub fn mouse(&self) -> Mouse {
+        Mouse::unpack(self.mouse_word.load(Relaxed))
+    }
+
+    /// The race's players, as the device commands count them.
+    pub fn race_player_count(&self) -> u32 {
+        self.race_player_count.load(Relaxed)
+    }
+
+    /// The race's players set, before the race's start command is posted.
+    pub fn set_race_player_count(&self, players: u32) {
+        self.race_player_count.store(players, Relaxed);
     }
 
     /// Device `n`'s tyre change gauge, from the game's thread; refused: a device past the four.
@@ -386,10 +431,8 @@ key_names: PlainBuffer::new(with_runs::<256>(&[(2, b"\x05\x00\x06\x00\x07\x00\x0
 
 /// The force-feedback effects' clock, surface kinds and constants.
 pub struct ForceFeedback {
-    /// The force-feedback effects' last clock.
-    pub last_time: Dword,
-    pub rate: Dword,
-    pub steps: Dword,
+    /// The tick count the effects were last brought up to date at (the input thread's).
+    last_time: AtomicU32,
     /// The effects run in a race: the input thread's commands switch it, the game's thread
     /// looks before it asks for a "set".
     race_on: AtomicBool,
@@ -415,11 +458,18 @@ impl ForceFeedback {
         self.race_on.store(on, Release);
     }
 
+    /// The tick count the effects were last updated at.
+    pub fn last_time(&self) -> u32 {
+        self.last_time.load(Relaxed)
+    }
+
+    pub fn set_last_time(&self, tick_count: u32) {
+        self.last_time.store(tick_count, Relaxed);
+    }
+
     pub const fn new() -> Self {
         ForceFeedback {
-            last_time: Dword::new(0),
-            rate: Dword::new(0),
-            steps: Dword::new(0),
+            last_time: AtomicU32::new(0),
             race_on: AtomicBool::new(false),
             surface_effect_kinds: [0, 1, 2, 3, 6, 9, 4, 0xD, 0xC, 8, 0xA, 7, 0xB, 0, 0, 0],
             effect_ten: ConstFloat::new(10.0),

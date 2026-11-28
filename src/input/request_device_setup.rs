@@ -1,11 +1,12 @@
 //! The first input device's record is given a controller and its settings, and the input thread
-//! is asked to give the device back and acquire it again (command 1, device 0): `controller` the
+//! is asked to give the device back and acquire it again (`DeviceCommand::Reacquire`, device 0): `controller` the
 //! given controller, `sensitivity` the given sensitivity, `kind` the one it gives (the combined
 //! kind for 0), `axis_code` the given axes' code, `strength` 0, `dead_zone` and `end_zone` the
 //! given zones. Not DirectInput itself: the request is the input thread's to act on. Refuses
 //! (before anything) a sensitivity past 3.
 
 use crate::errors::BadInput;
+use rc2k_core::input::devices::DeviceCommand;
 
 /// See the header.
 pub fn request_device_setup(
@@ -33,6 +34,9 @@ pub fn request_device_setup(
         record.dead_zone = s.dead_zone;
         record.end_zone = s.end_zone;
     }
-    input.devices.input_command.set(1);
+    input
+        .devices
+        .commands
+        .post(DeviceCommand::Reacquire { device: 0 });
     Ok(())
 }

@@ -26,14 +26,23 @@ pub const PAIRS: [(usize, usize); 2] = [
 /// The screenshot key, looked at in the frame's copy.
 pub const SCREENSHOT_KEY: u8 = scan_codes::PAD_0;
 
-/// The mouse word's parts: the buttons (low byte), x (bits 8 .. 19) and y (bits 20 .. 31),
-/// both signed.
-pub fn unpack_mouse(word: u32) -> (u32, i32, i32) {
-    (
-        word & 0xFF,
-        ((word << 12) as i32) >> 20,
-        (word as i32) >> 20,
-    )
+/// The mouse: the buttons' byte (bit 0 left, bit 1 right) and the pointer's place, signed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Mouse {
+    pub buttons: u32,
+    pub x: i32,
+    pub y: i32,
+}
+
+impl Mouse {
+    /// The mouse a word holds: the buttons (low byte), x (bits 8 .. 19) and y (bits 20 .. 31).
+    pub fn unpack(word: u32) -> Self {
+        Mouse {
+            buttons: word & 0xFF,
+            x: ((word << 12) as i32) >> 20,
+            y: (word as i32) >> 20,
+        }
+    }
 }
 
 /// The mouse's left (bit 0) and right (bit 1) buttons of the buttons byte.
@@ -135,7 +144,14 @@ mod tests {
 
     #[test]
     fn mouse_and_keys() {
-        assert_eq!(unpack_mouse(0xFFF8_0102), (2, -0x7FF, -1));
+        assert_eq!(
+            Mouse::unpack(0xFFF8_0102),
+            Mouse {
+                buttons: 2,
+                x: -0x7FF,
+                y: -1
+            }
+        );
         assert_eq!(mouse_buttons(3), (true, true));
         assert_eq!(mouse_buttons(0xFC), (false, false));
         let mut t = KeyTables {

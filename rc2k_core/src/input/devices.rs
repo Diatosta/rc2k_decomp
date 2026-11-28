@@ -125,34 +125,72 @@ pub enum CommandStep {
     BeginEffects,
 }
 
-/// The command that sets player 1's device up again for a race in progress (a phone's touch
-/// pad and a controller changing places).
-pub const SWITCH_COMMAND: u32 = 4;
+/// What the game's thread asks the input thread to do with the devices.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeviceCommand {
+    /// Give device `device` back and acquire it again with its record's new settings.
+    Reacquire { device: usize },
+    /// The race's end: the effects off and ended, both devices (and the third's and fourth's)
+    /// given back and no longer read.
+    EndRace,
+    /// The race's start: the devices set up from the players' controls and read, the effects
+    /// begun.
+    StartRace,
+    /// Player 1's device changed during a race (a phone's touch pad and a controller changing
+    /// places): set up again for the controls it has now.
+    SwitchPlayerOne,
+}
 
-/// The steps of command `command` (`device` too for 1): 1 gives the device back and acquires it
-/// again; 2 (the race's end) turns the effects off and ends them, waits a tick, gives both devices
-/// back and stops reading them; 3 (the race's start) sets up and reads device 0, device 1 too
-/// unless one player is on one device, begins the effects, waits a tick and
-/// turns them on. Refused: a device past 1 for 1 (past 3 with `players` of more than two).
-/// `players` is the race's players: the third and fourth (a larger split screen) have devices 2
-/// and 3, set up and given back like the others.
+impl DeviceCommand {
+    /// The command as one word for a mailbox: the kind in the low byte, the device in the next;
+    /// never 0.
+    pub fn to_word(self) -> u32 {
+        match self {
+            DeviceCommand::Reacquire { device } => 1 | (device as u32) << 8,
+            DeviceCommand::EndRace => 2,
+            DeviceCommand::StartRace => 3,
+            DeviceCommand::SwitchPlayerOne => 4,
+        }
+    }
+
+    /// The command a mailbox word holds; `Ok(None)` for 0 (no command).
+    pub fn from_word(word: u32) -> Result<Option<Self>, Invalid> {
+        Ok(Some(match word & 0xFF {
+            0 if word == 0 => return Ok(None),
+            1 => DeviceCommand::Reacquire {
+                device: (word >> 8) as usize,
+            },
+            2 => DeviceCommand::EndRace,
+            3 => DeviceCommand::StartRace,
+            4 => DeviceCommand::SwitchPlayerOne,
+            _ => return Err(Invalid("an input command that is none of the four")),
+        }))
+    }
+}
+
+/// The steps of a device command: `Reacquire` gives the device back and acquires it again;
+/// `EndRace` turns the effects off and ends them, waits a tick, gives the devices back and stops
+/// reading them; `StartRace` sets up and reads device 0, device 1 too unless one player is on
+/// one device, begins the effects, waits a tick and turns them on. Refused: a device past 1 for
+/// `Reacquire` (past 3 with `players` of more than two). `players` is the race's players: the
+/// third and fourth (a larger split screen) have devices 2 and 3, set up and given back like the
+/// others.
 pub fn command_steps(
-    command: u8,
-    device: u8,
+    command: DeviceCommand,
     two_devices: bool,
     one_player: bool,
     players: u32,
 ) -> Result<Vec<CommandStep>, Invalid> {
     use CommandStep::*;
     Ok(match command {
-        1 => {
+        DeviceCommand::Reacquire { device } => {
             let last = if players > 2 { 3 } else { 1 };
             if device > last {
                 return Err(Invalid("a device past the race's players"));
             }
-            vec![Release(device as usize), Acquire(device as usize)]
+            vec![Release(device), Acquire(device)]
         }
-        2 => {
+        DeviceCommand::EndRace => {
             let mut v = vec![
                 EffectsOn(false),
                 EndEffects,
@@ -167,7 +205,7 @@ pub fn command_steps(
             }
             v
         }
-        3 => {
+        DeviceCommand::StartRace => {
             let mut v = vec![SetUp(0), Reading(0, true)];
             if two_devices || !one_player {
                 v.extend([SecondApart, SetUp(1), Reading(1, true)]);
@@ -178,9 +216,9 @@ pub fn command_steps(
             v.extend([BeginEffects, Tick, EffectsOn(true)]);
             v
         }
-        // Player 1's device changed during a race: the effects ended, the device given back
-        // and set up for the controls it has now, the effects begun again.
-        4 => vec![
+        // The effects ended, the device given back and set up for the controls it has now, the
+        // effects begun again.
+        DeviceCommand::SwitchPlayerOne => vec![
             EffectsOn(false),
             EndEffects,
             Tick,
@@ -192,7 +230,6 @@ pub fn command_steps(
             Tick,
             EffectsOn(true),
         ],
-        _ => vec![],
     })
 }
 
@@ -220,16 +257,39 @@ mod tests {
 
     #[test]
     fn commands() {
-        assert!(command_steps(1, 2, false, false, 2).is_err());
-        assert!(command_steps(1, 2, false, false, 3).is_ok());
-        assert!(command_steps(1, 4, false, false, 4).is_err());
-        assert_eq!(command_steps(3, 0, false, true, 1).unwrap().len(), 5);
-        assert_eq!(command_steps(3, 0, true, true, 2).unwrap().len(), 8);
+        use DeviceCommand::*;
+        let steps = |c, two, one, players| command_steps(c, two, one, players);
+        assert!(steps(Reacquire { device: 2 }, false, false, 2).is_err());
+        assert!(steps(Reacquire { device: 2 }, false, false, 3).is_ok());
+        assert!(steps(Reacquire { device: 4 }, false, false, 4).is_err());
+        assert_eq!(steps(StartRace, false, true, 1).unwrap().len(), 5);
+        assert_eq!(steps(StartRace, true, true, 2).unwrap().len(), 8);
         // Players 3 and 4: each apart from the earlier ones, set up and read.
-        assert_eq!(command_steps(3, 0, true, false, 4).unwrap().len(), 8 + 6);
-        assert_eq!(command_steps(2, 0, false, false, 4).unwrap().len(), 7 + 4);
-        assert_eq!(command_steps(4, 0, false, true, 1).unwrap().len(), 10);
-        assert!(command_steps(9, 0, false, false, 1).unwrap().is_empty());
+        assert_eq!(steps(StartRace, true, false, 4).unwrap().len(), 8 + 6);
+        assert_eq!(steps(EndRace, false, false, 4).unwrap().len(), 7 + 4);
+        assert_eq!(steps(SwitchPlayerOne, false, true, 1).unwrap().len(), 10);
+    }
+
+    /// A command goes through a mailbox word and back; 0 is none, a kind past 4 is refused.
+    #[test]
+    fn commands_make_words() {
+        use DeviceCommand::*;
+        for command in [
+            Reacquire { device: 0 },
+            Reacquire { device: 3 },
+            EndRace,
+            StartRace,
+            SwitchPlayerOne,
+        ] {
+            assert_ne!(command.to_word(), 0);
+            assert_eq!(
+                DeviceCommand::from_word(command.to_word()),
+                Ok(Some(command))
+            );
+        }
+        assert_eq!(DeviceCommand::from_word(0), Ok(None));
+        assert!(DeviceCommand::from_word(9).is_err());
+        assert!(DeviceCommand::from_word(0x300).is_err());
     }
 
     #[test]

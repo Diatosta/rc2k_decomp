@@ -188,9 +188,10 @@ pub fn race_loop(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
                 if or != 0 {
                     // Which keys (by scan code), and the window's own state of them, for the
                     // credits race that ends at once after the intro.
-                    let keys = |table: &crate::memory::session::Bytes<0x80>| {
-                        (0..0x80usize)
-                            .filter(|&n| table.get(n) != 0)
+                    let keys = |table: &crate::input::key_table::KeyTable| {
+                        table
+                            .down_keys()
+                            .into_iter()
                             .map(|n| format!("{n:#x}"))
                             .collect::<Vec<_>>()
                             .join(" ")
@@ -215,8 +216,7 @@ pub fn race_loop(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
             let binding_pressed = pause_binding.pressed(binding_down);
             if devices
                 .keys_pressed
-                .get(usize::from(rc2k_core::input::scan_codes::ESCAPE))
-                != 0
+                .is_down(usize::from(rc2k_core::input::scan_codes::ESCAPE))
                 || binding_pressed
             {
                 let answer = { crate::drive::quit_question::quit_question(race, o) }?;

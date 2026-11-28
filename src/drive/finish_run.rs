@@ -53,7 +53,7 @@ pub fn finish_run(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), 
         ) {
             break;
         }
-        let pressed = |key: usize| input.devices.keys_pressed.get(key) != 0;
+        let pressed = |key: usize| input.devices.keys_pressed.is_down(key);
         if pressed(usize::from(scan_codes::ESCAPE))
             || pressed(usize::from(scan_codes::ENTER))
             || input.pad_pressed_since(pad_at_start)

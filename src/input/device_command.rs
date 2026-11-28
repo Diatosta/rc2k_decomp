@@ -1,19 +1,20 @@
-//! The input thread's command: 1 gives the device back and acquires it again; 2 (the race's
-//! end) switches the race off, ends the effects, ticks, gives both devices back; 3 (the race's
-//! start) sets up device 0 from player 1's controls and, unless one player uses one device,
-//! device 1 from player 2's, begins the effects, ticks and switches the race
-//! on; 4 (a phone's player 1 changing between the touch pad and a controller in a race) sets
-//! device 0 up again; others do nothing. Refuses (before anything) a device past 1 for command 1.
+//! The input thread's command (`DeviceCommand`): `Reacquire` gives the device back and acquires
+//! it again; `EndRace` switches the race off, ends the effects, ticks, gives both devices back;
+//! `StartRace` sets up device 0 from player 1's controls and, unless one player uses one device,
+//! device 1 from player 2's, begins the effects, ticks and switches the race on;
+//! `SwitchPlayerOne` (a phone's player 1 changing between the touch pad and a controller in a
+//! race) sets device 0 up again. Refuses (before anything) a device past 1 for `Reacquire`.
 
 use crate::errors::Refused;
 use crate::input::owner::Input;
 use crate::race::owner::Race;
 use crate::system::owner::System;
+use rc2k_core::input::devices::DeviceCommand;
 
-/// The command `command` (its low byte the command, the next the device; see the header).
+/// The command `command` (see the header).
 pub fn device_command(
     input: &Input,
-    command: u32,
+    command: DeviceCommand,
     sound: &crate::sound::store::SoundShared,
     system: &System,
     race: &Race,
@@ -21,11 +22,10 @@ pub fn device_command(
     use rc2k_core::input::devices::{CommandStep::*, command_steps};
     {
         let steps = command_steps(
-            command as u8,
-            (command >> 8) as u8,
+            command,
             input.devices.two_devices_one_player.is_set(),
             sound.players() == 1,
-            input.devices.race_players.get(),
+            input.devices.race_player_count(),
         )?;
         for step in steps {
             match step {

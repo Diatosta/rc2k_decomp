@@ -349,7 +349,7 @@ fn watch(o: Owners<'static>, render: &Render, mut child: Child) -> Ended {
         }
         crate::input::menu_pad::take_answer(o.input);
         let key = crate::input::take_key::take_key(o.input);
-        let (buttons, x, y) = crate::input::keys::unpack_mouse(&o.input.devices);
+        let rc2k_core::input::frame::Mouse { buttons, x, y } = o.input.devices.mouse();
         // The button is where the panel was laid out.
         let (x, y) = panel.point(x, y);
         let down = buttons & 1 != 0;

@@ -19,7 +19,7 @@ use rc2k_core::input::scan_codes;
 
 /// Whether the key (a scan code) is down in the key-down table.
 fn down(devices: &Devices, key: u8) -> bool {
-    devices.keys_down.get(usize::from(key)) != 0
+    devices.keys_down.is_down(usize::from(key))
 }
 
 /// True if a keyboard layout is set.
@@ -74,13 +74,19 @@ fn typed(input: &Input, key_word: u32) -> Result<u32, BadInput> {
         &silent_keys,
         down(scan_codes::LEFT_SHIFT) || down(scan_codes::RIGHT_SHIFT),
         down(scan_codes::RIGHT_ALT),
-        input.devices.dead_key.get(),
+        input
+            .devices
+            .dead_key
+            .load(std::sync::atomic::Ordering::Relaxed),
     )?;
     if let (Some(layout), false) = (switched, own_layout) {
         layouts.set_current(layout);
     }
     if let Some(pending) = typed.pending {
-        input.devices.dead_key.set(pending);
+        input
+            .devices
+            .dead_key
+            .store(pending, std::sync::atomic::Ordering::Relaxed);
     }
     Ok(typed.code)
 }

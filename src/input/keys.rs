@@ -17,37 +17,30 @@ use rc2k_core::input::frame::KeyTables;
 
 fn tables(devices: &Devices) -> KeyTables {
     KeyTables {
-        now: devices.keys_now.read(),
-        before: devices.keys_before.read(),
-        pressed: devices.keys_pressed.read(),
-        repeat: devices.key_repeat.read(),
+        now: devices.keys_now.snapshot(),
+        before: devices.keys_before.snapshot(),
+        pressed: devices.keys_pressed.snapshot(),
+        repeat: devices.key_repeat.snapshot(),
     }
 }
 
-/// The mouse word as the buttons (low byte), the x (bits 8 .. 19) and the y (bits 20 .. 31),
-/// both signed.
-pub fn unpack_mouse(devices: &Devices) -> (u32, i32, i32) {
-    rc2k_core::input::frame::unpack_mouse(devices.mouse_word.get())
-}
-
-/// The mouse's left and right buttons (bit 0 and bit 1 of the mouse word's buttons).
+/// The mouse's left and right buttons.
 fn mouse_buttons(devices: &Devices) -> (bool, bool) {
-    let (buttons, _, _) = unpack_mouse(devices);
-    rc2k_core::input::frame::mouse_buttons(buttons)
+    rc2k_core::input::frame::mouse_buttons(devices.mouse().buttons)
 }
 
 /// Copies `keys_down` to `keys_now`.
 pub fn copy_keys(devices: &Devices) {
     let mut t = tables(devices);
-    t.copy_keys(&devices.keys_down.read());
-    devices.keys_now.write(&t.now);
+    t.copy_keys(&devices.keys_down.snapshot());
+    devices.keys_now.store(&t.now);
 }
 
 /// The left and right buttons as keys 0x73 and 0x74.
 fn buttons_to_keys(devices: &Devices, left: bool, right: bool) {
     let mut t = tables(devices);
     t.buttons_to_keys(left, right);
-    devices.keys_now.write(&t.now);
+    devices.keys_now.store(&t.now);
 }
 
 /// Sets `keys_pressed` to the keys down now and not before (their low bits only, a dword at
@@ -55,8 +48,8 @@ fn buttons_to_keys(devices: &Devices, left: bool, right: bool) {
 fn find_pressed_keys(devices: &Devices) -> (u32, u32) {
     let mut t = tables(devices);
     let found = t.find_pressed();
-    devices.keys_before.write(&t.before);
-    devices.keys_pressed.write(&t.pressed);
+    devices.keys_before.store(&t.before);
+    devices.keys_pressed.store(&t.pressed);
     found
 }
 
@@ -65,8 +58,8 @@ fn find_pressed_keys(devices: &Devices) -> (u32, u32) {
 fn repeat_keys(devices: &Devices) {
     let mut t = tables(devices);
     t.repeat();
-    devices.key_repeat.write(&t.repeat);
-    devices.keys_pressed.write(&t.pressed);
+    devices.key_repeat.store(&t.repeat);
+    devices.keys_pressed.store(&t.pressed);
 }
 
 /// The right click from key 0x74 pressed (its low bit).
@@ -78,7 +71,7 @@ pub type Screenshot<'a> = &'a mut dyn FnMut();
 
 /// Takes a screenshot while the screenshot key (Numpad 0) is down in `keys_now`.
 fn screenshot_if_key(devices: &Devices, shot: Screenshot) {
-    if rc2k_core::input::frame::screenshot_wanted(devices.keys_now.get(SCREENSHOT_KEY)) {
+    if rc2k_core::input::frame::screenshot_wanted(devices.keys_now.byte(SCREENSHOT_KEY)) {
         shot();
     }
 }
@@ -105,12 +98,12 @@ pub fn update_input(o: Owners<'static>) -> (u32, u32) {
 }
 
 fn update_input_in(input: &Input, race: &Race, shots_on: bool, shot: Screenshot) -> (u32, u32) {
-    input.devices.keys_pressed.write(&[0u8; KEYS_LEN]);
+    input.devices.keys_pressed.store(&[0u8; KEYS_LEN]);
     let (left_down, right_down) = mouse_buttons(&input.devices);
     copy_keys(&input.devices);
     let mut t = tables(&input.devices);
     t.join_pairs();
-    input.devices.keys_now.write(&t.now);
+    input.devices.keys_now.store(&t.now);
     buttons_to_keys(&input.devices, left_down, right_down);
     let (_, pressed) = find_pressed_keys(&input.devices);
     repeat_keys(&input.devices);

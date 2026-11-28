@@ -165,9 +165,10 @@ fn act(o: &Owners<'static>, window: sdl::Window, gestures: Vec<Gesture>, now: u6
                 // A replay being shown reads Escape's state, not the key taken: the double tap
                 // also holds the key down a moment, as a keyboard's Escape does.
                 if o.race.course.in_race() {
-                    o.input
-                        .devices
-                        .set_key_state(rc2k_core::input::scan_codes::ESCAPE, 0xFF);
+                    o.input.devices.set_key_state(
+                        rc2k_core::input::scan_codes::ESCAPE,
+                        crate::input::key_table::DOWN,
+                    );
                     ESCAPE_UNTIL.store(now + ESCAPE_HOLD_MS, Relaxed);
                 }
             }

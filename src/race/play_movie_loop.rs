@@ -46,7 +46,7 @@ pub(super) fn play_movie_loop(
     let _racing = crate::race::blend::Racing::begin(race);
     loop {
         race_parts::input_update(o);
-        if input.devices.keys_pressed.get(1) != 0 || input.pad_pressed_since(pad_at_start) {
+        if input.devices.keys_pressed.is_down(1) || input.pad_pressed_since(pad_at_start) {
             break;
         }
         { crate::drive::race_step::race_step(o, race) }?;

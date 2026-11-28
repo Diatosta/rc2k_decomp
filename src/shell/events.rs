@@ -143,7 +143,9 @@ pub fn pump(o: crate::owners::Owners<'static>) {
                 // code (0xFF: down); a key that goes down, or repeats, is the pending key, as the
                 // key thread makes it.
                 if down {
-                    input.devices.set_key_state(key, 0xFF);
+                    input
+                        .devices
+                        .set_key_state(key, crate::input::key_table::DOWN);
                     crate::input::take_key::pending_key(input)
                         .store(key, std::sync::atomic::Ordering::SeqCst);
                 } else {
@@ -609,7 +611,11 @@ pub(crate) fn menu_action(
         }
         A::Tab => scancode::TAB,
         A::LeaveRace | A::LeaveRaceEnd => {
-            let state = if action == A::LeaveRace { 0xFF } else { 0 };
+            let state = if action == A::LeaveRace {
+                crate::input::key_table::DOWN
+            } else {
+                0
+            };
             input
                 .devices
                 .set_key_state(game_key(scancode::ESCAPE), state);

@@ -7,9 +7,12 @@ use crate::race::trap::Trap;
 
 pub const KIND_ORDER_LEN: u32 = rc2k_core::race::cars::KIND_ORDER_LEN;
 
-/// Sets `Devices.input_command` to 2.
+/// Posts the race's end command to the input thread.
 pub fn release_controls(input: &crate::input::owner::Input) {
-    input.devices.input_command.set(2);
+    input
+        .devices
+        .commands
+        .post(rc2k_core::input::devices::DeviceCommand::EndRace);
 }
 
 /// Clears the eight blocks' `stop_state`.

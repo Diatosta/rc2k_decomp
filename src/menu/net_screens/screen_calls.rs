@@ -79,7 +79,7 @@ pub fn other_key(o: crate::owners::Owners<'static>, key: u8) -> Result<(), Refus
         o.input
             .devices
             .keys_down
-            .get(usize::from(rc2k_core::input::scan_codes::PAD_PLUS)),
+            .byte(usize::from(rc2k_core::input::scan_codes::PAD_PLUS)),
         o.strings,
         &o.system.work().files,
     )

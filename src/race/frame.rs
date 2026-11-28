@@ -94,7 +94,7 @@ pub const BIT_KEYS: [usize; 7] = [
     scan_codes::F11 as usize,
 ];
 fn pressed(devices: &crate::input::store::Devices, key: usize) -> bool {
-    devices.keys_pressed.get(key) != 0
+    devices.keys_pressed.is_down(key)
 }
 
 /// The modifiers that pick a race key's player (`rc2k_core::race::keys::key_player`), either
@@ -160,7 +160,7 @@ pub fn race_keys(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
         BIT_KEYS as BITS, COUNTED_VIEWS, Key, SHARED_BIT, first_key, flip_bit, key_player,
         number_row_for, split_flip, volume_key, volume_step,
     };
-    let held = |code: usize| devices.keys_now.get(code) != 0;
+    let held = |code: usize| devices.keys_now.is_down(code);
     // A race key is down by its F key or by the number-row key standing in for it, unless a
     // player's keyboard controls use that number key.
     let by_row = |k: Key| {

@@ -20,7 +20,11 @@ plain typed fields (`src/input/types.rs`):
   they share: the device's last reading, whether its effects run, and the change each effect is
   waiting to be told;
 - the list of controllers is one lock: the input thread lists the pads, the menus read it;
-- the key tables are shared atomic bytes (the window's events write them);
+- the key tables (`KeyTable`, `src/input/key_table.rs`) are shared atomic bytes, one a scan code (the
+  window's events write them);
+- the game's thread asks the input thread for something through one mailbox (`CommandMailbox`) that
+  holds a typed `DeviceCommand` (give a device back and acquire it again, the race's start, the race's
+  end, a phone's player 1 changing controls); the input thread takes it at the start of a tick;
 - the tyre change gauges of the four devices belong to the game's thread alone.
 
 ## Main entry points

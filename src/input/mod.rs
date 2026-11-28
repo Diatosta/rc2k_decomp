@@ -24,6 +24,7 @@ mod guids;
 pub(crate) mod input_thread;
 mod input_tick;
 mod joystick_found;
+pub(crate) mod key_table;
 pub(crate) mod key_to_char;
 pub(crate) mod keys;
 mod layouts;

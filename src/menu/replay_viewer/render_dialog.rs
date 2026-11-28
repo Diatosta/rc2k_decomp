@@ -135,7 +135,7 @@ pub fn ask(o: Owners<'static>, marks: bool, target: &Target) -> Option<Settings>
         }
         // The mouse: a click on a row chooses it; on a value it also steps it, and on a button it
         // presses it.
-        let (buttons, x, y) = crate::input::keys::unpack_mouse(&o.input.devices);
+        let rc2k_core::input::frame::Mouse { buttons, x, y } = o.input.devices.mouse();
         // The rows are where the panel was laid out.
         let (x, y) = panel.point(x, y);
         let down = buttons & 1 != 0;

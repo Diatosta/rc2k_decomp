@@ -20,7 +20,7 @@ use rc2k_core::drive::race_ticks;
 fn any_ending_key(input: &crate::input::owner::Input) -> u32 {
     (1..0x80usize)
         .filter(|&k| race_ticks::ends_pause(k))
-        .fold(0u32, |o, k| o | input.devices.keys_pressed.get(k) as u32)
+        .fold(0u32, |o, k| o | input.devices.keys_pressed.byte(k) as u32)
 }
 
 pub fn pause_until_key(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), Refused> {
