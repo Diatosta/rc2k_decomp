@@ -227,14 +227,14 @@ fn save_name(o: Owners<'static>, stamp: u32) -> Result<[u8; SLOT_NAME_LEN], Refu
         Some(id) => game_text(o, id)?,
         None => Vec::new(),
     };
-    let (event_type, stages_done) = {
+    let (event_kind, stages_done) = {
         let event = o.menus.screens.event.read();
-        (event.event_type, event.stages_done)
+        (event.event_kind, event.stages_done)
     };
     let parts = auto_slots::Name {
         car: &car,
         place: &place,
-        stage_in_rally: auto_slots::stage_in_rally(event_type, stages_done),
+        stage_in_rally: auto_slots::stage_in_rally(event_kind, stages_done),
         stamp,
     };
     // The text is as wide as a typed name may be, as the list shows names of that width.

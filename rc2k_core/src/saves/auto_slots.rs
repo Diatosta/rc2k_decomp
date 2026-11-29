@@ -6,7 +6,7 @@
 //! own time stamps (the head's time word, to the minute), and a tie is told apart by the order
 //! the files are written in.
 
-use crate::menu::event::EventType;
+use crate::menu::event::EventKind;
 
 /// The most files of a kind.
 const MOST: usize = 20;
@@ -212,10 +212,12 @@ pub fn next_file(stamps: &Stamps) -> usize {
         })
 }
 
-/// The number the name gives the stage in its rally: a championship's stage is the one after those done so far in the section (counted at the stage's review,
-/// before it is counted as done); other events have none.
-pub fn stage_in_rally(event_type: EventType, stages_done: u32) -> Option<u32> {
-    event_type.is_championship().then(|| stages_done + 1)
+/// The number the name gives the stage in its rally: in a championship (the A8's too), the one
+/// after those done so far in the section (counted at the stage's review, before it is counted
+/// as done); other events have none. The event is told by its kind: the menus' event type stays
+/// the single rally's whatever is played.
+pub fn stage_in_rally(event_kind: EventKind, stages_done: u32) -> Option<u32> {
+    event_kind.is_championship().then(|| stages_done + 1)
 }
 
 /// The longest a name may be, its NUL left out (the slot's 0x20 bytes).
@@ -500,10 +502,11 @@ mod tests {
 
     #[test]
     fn only_a_championship_counts_its_stages() {
-        assert_eq!(stage_in_rally(EventType::Championship, 4), Some(5));
-        assert_eq!(stage_in_rally(EventType::A8Championship, 0), Some(1));
-        assert_eq!(stage_in_rally(EventType::SingleRally, 4), None);
-        assert_eq!(stage_in_rally(EventType::TimeTrial, 0), None);
+        assert_eq!(stage_in_rally(EventKind::ChampionshipOne, 4), Some(5));
+        assert_eq!(stage_in_rally(EventKind::ChampionshipFour, 0), Some(1));
+        assert_eq!(stage_in_rally(EventKind::SingleRallyOne, 4), None);
+        assert_eq!(stage_in_rally(EventKind::TimeTrialOne, 0), None);
+        assert_eq!(stage_in_rally(EventKind::Arcade, 0), None);
     }
 
     #[test]
