@@ -189,7 +189,7 @@ pub fn monitor_modes() -> sdl::DisplayModes {
     }
     // The browser: its window's size (the picture fills it) and its screen's (the full screen).
     #[cfg(web)]
-    if let Some(sizes) = ffi::web::sizes() {
+    if let Some(sizes) = crate::platform::ffi::web::sizes() {
         let modes = vec![
             (sizes.window.0, sizes.window.1, 60.0),
             (sizes.screen.0, sizes.screen.1, 60.0),

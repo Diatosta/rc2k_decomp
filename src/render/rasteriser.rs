@@ -23,6 +23,8 @@
 
 #![allow(unsafe_code)]
 
+// The four-lane path exists for the processors with a vector unit it is written for.
+#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 mod simd;
 mod texels;
 
@@ -33,6 +35,7 @@ use std::arch::x86::*;
 #[cfg(target_arch = "x86_64")]
 use std::arch::x86_64::*;
 
+#[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))]
 use self::simd::*;
 pub(crate) use self::texels::to_argb;
 use self::texels::*;
