@@ -11,12 +11,14 @@ Module paths are written as in the code: `race::replay` is the file `src/race/re
 file, with a comment at the top that says what it does and who calls it. Reading those comments
 is the quickest way to learn a part.
 
-## The three crates
+## The crates
 
 | Crate | What is in it |
 | --- | --- |
-| `src/` (`rc2k_decomp`) | The game: its state, its flow, drawing, sound, input, and the platform layer underneath. |
+| `src/` (`rc2k_decomp`) | The game: its state, its flow, drawing, sound, input, and the window's shell. |
 | `rc2k_core/` | The game's rules as plain functions with no state of their own and no platform: sizes, formulas, table lookups, file layouts, the event flows. It has no unsafe code and its tests run anywhere. |
+| `rc2k_base/` | The foundation the game stands on: the typed cells and stores (`memory`), the exact arithmetic and random streams (`math`), text building (`strings`), the refusal types (`errors`) and the program's log. Used in the game as `crate::memory`, `crate::math` and so on. |
+| `rc2k_platform/` | The platform layer: SDL and the other C libraries (`ffi/`), sound output, controllers, threads and locks, operating-system facts (`os/`). Used in the game as `crate::platform`. |
 | `rc2k_derive/` | Small derive macros used by the state types. |
 
 A function in `src/` often gathers values from the game's state, calls a function in
@@ -25,13 +27,14 @@ A function in `src/` often gathers values from the game's state, calls a functio
 
 ## The state: owners
 
-The game's variables are not globals. They live in twelve structs called **owners**, one per
+The game's variables are not globals. They live in thirteen structs called **owners**, one per
 area, each defined in its module's `owner.rs` and collected in `src/owners.rs`:
 
 | Owner | Holds |
 | --- | --- |
 | `Race` (`src/race/owner.rs`) | Everything about the race in progress: cars, physics, course, views, replay, HUD, effects. The largest by far. |
-| `Menus` (`src/menu/owner.rs`) | The front end: screens, players, championships, results. |
+| `Menus` (`src/menu/owner.rs`) | The front end: screens, championships, results. |
+| `GameData` (`src/game_data/owner.rs`) | The cars, the players, the cheats and the service area, shared by the menus and the simulation. |
 | `Scene` | The 3D scene: objects, textures, the drawing's working memory. |
 | `Gfx` | 2D graphics: the screen, pictures, fonts, the 3D layer's state. |
 | `Sound`, `Audio` | The game's side of the sound, and the audio thread's side. |
@@ -43,7 +46,7 @@ area, each defined in its module's `owner.rs` and collected in `src/owners.rs`:
 | `Install` | The installer and the installation record. |
 
 They are built once at start-up (`Owners::build`) and never freed. `Owners` is a small struct of
-references to all twelve; it is passed down the call chain, and a function takes only the owners
+references to all thirteen; it is passed down the call chain, and a function takes only the owners
 it needs. If you want to know where a variable lives, find its owner's struct and follow the
 fields. More in [State and memory](State-and-memory).
 
@@ -69,10 +72,9 @@ and calls `start`. `start` is a plain list of steps, each a function further dow
 | `run_main_loop` | Runs the game until the player quits. | `system::main_loop` |
 | `shut_down` | Closes the network, restores settings, shows a fatal report if there is one. | `src/standalone.rs` |
 
-The original program paused for about a second in several places here and timed the
-processor's clock at every start. Those waits are gone: the steps run one after another without
-sleeping, and the main loop looks for its window every few milliseconds instead of waiting a
-full second first.
+The steps run one after another without sleeping. Before `start`, `run` looks for the game's data
+(`first_run::find_game_data`): a program started where there is none shows the first-run page,
+which asks for the game's folder or zip.
 
 `system::main_loop` is short. If the program was started from the game's download folder, or
 asked to uninstall, it runs the installer (`install::run_installer`, see
@@ -188,13 +190,15 @@ starts. More in [Drawing a frame](Drawing-a-frame).
 
 ## The platform layer
 
-`rc2k_platform/src/` is everything between the game and the computer: the window and its events
-(`mod.rs`), the frame's end (`shell/frame.rs`) and the 3D layer's hand-over to the backends (`draw_calls/fans/noted.rs`), sound output
-(`sound.rs`), controllers (`input.rs`), threads and locks (`sync.rs`),
-operating-system facts (`os/`), and bindings to C libraries (`ffi/`). It is built on SDL3. The
-game's own code does not call SDL or the operating system directly; if you are porting to a new
-system, this is the folder to read (see [Porting to a new platform](Porting-to-a-new-platform)).
-The part that knows the game's owners (the window's events, the films, the touch menu) is `src/shell/`.
+`rc2k_platform/src/` is everything between the game and the computer: the window's events
+(`event.rs`), sound output (`sound.rs`), controllers (`input.rs`, `pad_backend.rs`), threads and
+locks (`sync.rs`), frame pacing (`pacing.rs`), operating-system facts (`os/`), and bindings to C
+libraries (`ffi/`). It is built on SDL3. The game's own code does not call SDL or the operating
+system directly; if you are porting to a new system, this is the folder to read (see
+[Porting to a new platform](Porting-to-a-new-platform)).
+The part that knows the game's owners (the window's events, the screen's memory, the frame's end,
+the films, the touch menu) is `src/shell/`; the hand-over of the 3D layer's commands to the
+backends is `src/draw_calls/fans/noted.rs`.
 
 ## The threads
 
@@ -217,16 +221,12 @@ additions, and are arranged so that the picture is the same as one thread would 
 
 ## Errors
 
-Two kinds of failure end the program on purpose, and both are worth knowing when you read the
-code:
-
-- `FatalError` (`rc2k_base/src/errors.rs`): a condition the original game treated as fatal, with its error
-  code. `src/fatal/` shows the report.
-- `BadInput`: the code met a value it cannot handle sensibly (an index outside a table, a
-  damaged file). Rather than carry on with wrong data, the function returns the reason up the
-  call chain and the program ends with it in `rc2k.log`.
-
-Most functions return `Result<_, Refused>`, where `Refused` is either of these.
+A function that can fail returns `Result<_, Refused>` (`rc2k_base/src/errors.rs`). A
+`FatalError` (a condition the original treated as fatal) and a `BadInput` (a value the code
+cannot handle sensibly) end the program with their reason; a `Recover` (a damaged file of the
+player's) tells the player and goes back to the main menu. The kinds, and the rule of no
+hidden fallbacks, are on [State and memory](State-and-memory#errors) and
+[Code conventions](Code-conventions#errors).
 
 ## Where to look for...
 

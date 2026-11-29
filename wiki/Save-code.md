@@ -24,8 +24,7 @@ of the options menu (below "advanced"; the options of the pause menu in a race h
   read them? Choose "small codes"."; in Portuguese the buttons are just **pequenos** and **grandes**, to fit). The button is dimmed when both give the same codes (a short save
   that one large code holds whole is cut into parts only by the small density). A screen too small to draw
   a large code at three pixels a module starts with the small ones. The camera page reads either kind and
-  a set of either, as the parts say their own count and check number; a code made by an earlier version
-  (small parts only) reads as before, and an earlier version reads large parts too.
+  a set of either, as the parts say their own count and check number.
 - **copy** puts the whole text in the system's clipboard. **paste** reads the clipboard. **camera**
   opens a camera (SDL's camera API) and looks for a QR code shown on another screen, with a small live
   picture of what the camera sees; Back (Escape) stops. The camera button is dimmed when SDL sees no
@@ -98,10 +97,10 @@ In this order in the code:
 | Car set-ups | Each slot's name and six values | The same slots; other slots stay |
 | Best times | Only the entries a player made (below), with the tyre change record | The importing game's players' entries; its made-up ones stay |
 
-**The settings are not in it** (the owner's decision: a code must not override them). An import never
+**The settings are not in it** (a code must not override them). An import never
 changes the options or `var/rc2k.toml`. The rally times and stage records, which the game keeps in its
 options file, are ranked in like the other best times; the file is saved with its own settings as they
-are. Not in it either: the replays (they are files), and what belongs to the machine.
+are. Not in it either: the replays (they are files), the auto-saved games (only the hundred numbered slots go in), and what belongs to the machine.
 
 A section that is not in the code is left as it is.
 
@@ -146,7 +145,7 @@ payload, before deflating, is:
 
 Numbers marked "count" or "list" are 7-bit groups, low first (a LEB128 number).
 
-**Version 1** codes (the first release) still read: their payload began with the settings (a length-first
+**Version 1** codes still read: their payload began with the settings (a length-first
 text, flag 1) and their saved games were not rearranged. The settings are read past and ignored.
 
 ### Parts

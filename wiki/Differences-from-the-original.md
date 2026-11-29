@@ -76,7 +76,7 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
   "test new mode"; a "more options" button opens the second, which holds the rows added since (rain
   and snow, frame limit, 3D resolution, HUD area, anisotropic filtering, anti-aliasing, sharp scaling). Its "back"
   returns to the first page. Pad, keyboard and mouse move through both like the other pages.
-- **Rain and snow** (graphics page 2; before the split it came after the headlights; it was on the advanced page): on or off
+- **Rain and snow** (graphics page 2): on or off
   for the next race, kept in `var/ral.cfg` as before.
 - **3D resolution** (graphics page 2): the race's 3D is drawn at 50, 75, 100 (the default), 125, 150,
   175 or 200 % of the screen's size. Below 100 it is enlarged; above 100 it is drawn larger and
@@ -495,7 +495,9 @@ or IPX connection), and Steam when Valve's library is beside the program (it is 
   championships, `--launch <file>`), into a replay or into the network lobby, with no menus and
   no films.
 - **A folder with no game data** opens a page asking for a folder or a zip (picked or dropped on
-  the window), or takes `--game-data <folder|zip>`.
+  the window), or takes `--game-data <folder|zip>`. The game's folder is looked for in what was
+  picked and in the folders up to three levels down (a zip of the folder, or of a folder that holds
+  it, works); the nearest one found is used.
 - A Discord status on Windows, Linux and macOS (the Discord app on the same machine only; `discord_status = false` in `rc2k.toml` turns it off): [Discord status](Discord-status).
 - A second copy in the same folder is refused unless `--allow-another` is given.
 - Closing the window ends the game properly, saving the options and the session's records.

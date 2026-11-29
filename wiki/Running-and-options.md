@@ -251,10 +251,10 @@ card's AV1 encoder renders about twice as fast as the software one (25 against 1
 second on a busy machine); the rest of the time goes to the game's own drawing and the read-back
 of the picture from the card. On the GPU renderer's Vulkan device each frame's picture is queued
 to come back while the next frame is simulated and drawn, and taken a frame later straight into
-the encoder's buffer, so the read-back and the copy no longer stop the game's thread for the whole
+the encoder's buffer, so the read-back and the copy do not stop the game's thread for the whole
 of the card's work (the pictures and their order are the same; the other renderers bring the
 frame back at once). The
-conversion to 4:2:0 NV12 (BT.601 studio range, as `ffmpeg`'s own default for RGB) is done by two small passes on the card, so only 1.5 bytes a pixel come back instead of 4 and no encoder converts anything: it works for every encoder (NVENC, AMF, Quick Sync, VAAPI, VideoToolbox on macOS, x264). The colours are the same with every encoder; they differ from the earlier processor conversion by under 1 level on average (rounding and chroma siting). A frame that cannot stay on the card (menus on the other renderers) is converted on the processor with the same numbers. On macOS the card's H.264 encoder is VideoToolbox (constant quality; not run on a Mac yet). At 5120 x 1440 on the Radeon RX 9070 XT this renders about 94 frames a second where 55 were reached before, and the encoder is the limit. When the hardware encoder made a picture that does not decode cleanly (checked at the
+conversion to 4:2:0 NV12 (BT.601 studio range, as `ffmpeg`'s own default for RGB) is done by two small passes on the card, so only 1.5 bytes a pixel come back instead of 4 and no encoder converts anything: it works for every encoder (NVENC, AMF, Quick Sync, VAAPI, VideoToolbox on macOS, x264). The colours are the same with every encoder. A frame that cannot stay on the card (menus on the other renderers) is converted on the processor with the same numbers. On macOS the card's H.264 encoder is VideoToolbox (constant quality; not run on a Mac yet). At 5120 x 1440 on the Radeon RX 9070 XT this renders about 94 frames a second, and the encoder is the limit. When the hardware encoder made a picture that does not decode cleanly (checked at the
 end, while the sound is joined to it: the viewer's panel says "finishing the video" for that time) the render goes again with the software encoder, from
 the viewer automatically, from the command line by ending with exit code 4 and removing the
 video. `--encoder software` never uses the card's. On a Radeon RX 9070 XT a 1920 x 1080 render
@@ -350,6 +350,7 @@ characters.
 | `-v` | Shows the version in a box and ends. |
 | `-a` | No sound. |
 | `-u` | Uninstalls the game in this folder ([Installing the game](Installing-the-game)). |
+| `-p`, `-i` | An installation without the installer's pages: the installer's own call, not for a player's use. |
 | `-c 1`, `-c 2` | In 1999, told the game to pass over the second or the first 3D card. Still read, but today's renderers do not choose between cards. |
 
 ## Options
@@ -374,13 +375,14 @@ and takes one in from the clipboard or a camera: [Save code](Save-code).
 
 ## Environment variables
 
-Two are useful to anyone (`RC2K_RENDERER` has a switch of its own, `--renderer`, which wins):
+These are useful to anyone (`RC2K_RENDERER` has a switch of its own, `--renderer`, which wins):
 
 | Variable | Effect |
 | --- | --- |
 | `RC2K_RENDERER` | Same as `--renderer`, which outranks it: `software` draws with the software rasteriser instead of the GPU. `gl` asks for OpenGL (desktop). `gpu` (or nothing) is the default: the GPU API first, then OpenGL, then the rasteriser. On the handheld `gles` means the same as `gpu`. An unknown value is noted in the log and ignored. |
 | `RC2K_MONITOR_SIZES`, `RC2K_DESKTOP_SIZE` | `WxH` lists (comma separated) and one `WxH`: stand in for the display's modes and desktop size in the graphics page's resolution list, for trials on a machine without that display. |
-| `RC2K_NO_ERROR_DIALOG` | Any value: an error that ends the program is not shown on a panel waiting for a key; the program ends at once, as before the panel existed. For unattended runs. |
+| `RC2K_NO_ERROR_DIALOG` | Any value: an error that ends the program is not shown on a panel waiting for a key; the program ends at once. For unattended runs. (Builds made with the `remote` feature show the panel only when `RC2K_ERROR_DIALOG` is set.) |
+| `RC2K_STEAM_LIBRARY`, `RC2K_STEAM_OFF` | The first names the file of Valve's Steam library to load, tried before the program's folder and the system's path ([Network play](Network-play#playing-through-steam)). With the second set, Steam's library is not loaded at all (in builds made with the `remote` feature). |
 | `RC2K_FRAMES` | A number: the program ends itself after that many pictures and leaves the last one in `rc2k_frame.raw`. For quick automated checks. |
 
 The rest are diagnostics for people working on the code. They change nothing unless set.

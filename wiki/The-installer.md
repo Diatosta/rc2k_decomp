@@ -27,6 +27,11 @@ command line (`system::read_command_line`) and whatever record of an installatio
 | The folder has the game's data but no installation record | The program was started in the CD's files (or a copy of them). | `install::record::is_source_folder` |
 | The command line has `-u` | Uninstall the installation in this folder. | `install.flags.updating` |
 
+A program started where there is no game data at all shows the first-run page before this
+(`src/first_run.rs`): it asks for the folder or zip the data is in (the game's folder is looked for
+up to three folders down), and goes on in what it finds as an installed game or as the installer's
+source. See [Running and options](Running-and-options).
+
 "The CD's files" means a folder holding the disc's contents, with its `FILES` folder. It does
 not have to be a CD: a copy on the hard disk works the same, and that is the expected way to
 install today.
@@ -73,14 +78,14 @@ stacked one under the other, each centred, the whole centred in the box (`rc2k_c
 | Main | `model.rs` (`apply_marks`) | Install, play the installed copy, uninstall. Items that do not apply cannot be chosen. |
 | Language | `model.rs`, `page_actions.rs` | Choose the game's language. Not shown if the CD has only one, or if this build is installed already. The choice is loaded at once, so the following pages are in that language. |
 | Drive | `page_actions.rs` | Windows only: choose the drive. On systems without drive letters the page is not part of the flow. |
-| Folder | `page_actions.rs`, `model.rs` | Type or accept the folder. A bad name shows why (`check_folder_name.rs`). |
+| Folder | `page_actions.rs`, `model.rs` | Type or accept the folder. A bad name shows why (`folders::has_bad_name`). |
 | Not enough room | `model.rs` | Shown if the disk is too small; the player may go on anyway (a link's action, `Action::GoOnAnyway`). |
 | Removal | `page_actions.rs` | For an uninstall: remove everything, keep the saves and settings, or go back. |
 
 Between pages the installer does work that shows no page of its own: copying the files
 (`install_files.rs`, with the progress display of `install_frames.rs`; Escape cancels),
 removing the installation (`uninstall.rs`), making the installed copy the one that runs
-(`open_installed.rs`).
+(`installed_folder.rs`).
 
 ### The flow
 

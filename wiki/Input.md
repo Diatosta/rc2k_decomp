@@ -48,7 +48,7 @@ key alone (before text input has started, a few frames after the field opens) ty
 Any keyboard layout or input method SDL knows therefore types, accented letters included (the
 characters Windows-1252 has: e, c, a with their accents; others are dropped). The game's own
 layout tables (`input::key_to_char`, `src/input/layouts.rs`, with the language, see
-[Language files](Language-files)) no longer type into fields; they serve the yes/no questions
+[Language files](Language-files)) do not type into fields; they serve the yes/no questions
 and the key names. While a field is edited SDL is told where it is (`SDL_SetTextInputArea`: a band
 across the window at the field's height, the middle where the field does not say) so an input
 method's candidate list and a screen keyboard keep clear of it. Text input stays on while a field
@@ -180,12 +180,10 @@ comes back).
 - If SDL can open force feedback for a device, its effects are available; a pad with only
   rumble motors reports force feedback too, and its effects are played on the motors (below).
 
-The original talked to DirectInput. `src/input/pad.rs` is what the game's device layer uses
-instead, on top of the list above: `plugged_in` lists the pads, a `Pad` is one opened (its axes
+`src/input/pad.rs` is what the game's device layer uses, on top of the list above: `plugged_in` lists the pads, a `Pad` is one opened (its axes
 with the range, dead zone and saturation the game sets, acquire and give back, its reading, its
 force-feedback gain and self-centring) and a `PadEffect` is one of its effects (handed to the
-platform each time it changes, given back when dropped). A failure is a `PadError`; there are
-no handles or codes of DirectInput's left.
+platform each time it changes, given back when dropped). A failure is a `PadError`.
 
 ### The input thread
 
@@ -199,11 +197,9 @@ Each turn (`src/input/input_tick.rs`):
    changes are passed on (`input::device_effects`).
 
 While the window is not the active one the thread turns only once a second; it looks for the
-window's becoming active every 10 ms, so the controllers answer at once on coming back. The
-original slept the whole second, and also slept a second at every race's start before it began
-the force-feedback effects (time for DirectInput to take the device); that sleep is gone.
+window's becoming active every 10 ms, so the controllers answer at once on coming back.
 
-There are two device records, for player 1 and player 2 (`src/input/devices.rs`). One player
+There are four device records, one for each player (`src/input/devices.rs`, `store.rs`). One player
 can also use two devices at once, a wheel and separate pedals for instance; the second
 device's readings are then added to the first's.
 

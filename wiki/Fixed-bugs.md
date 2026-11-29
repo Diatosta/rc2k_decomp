@@ -1,5 +1,7 @@
 # Fixed bugs
 
+*Category: [About](About)*
+
 Bugs of the original `RAL.EXE` that the Rust version fixes. Up to the parity milestone the
 Rust code kept every one of the original's slips, so that it could be compared with the
 original function by function; since then each bug is fixed as its code is converted.

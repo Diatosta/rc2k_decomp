@@ -5,8 +5,8 @@
 The thin 3D drawing layer. The original game used Direct3D only to fill triangles: every vertex
 arrived already transformed, lit and clipped. This module keeps that boundary. The scene code
 calls it to draw a fan of screen-space vertices, set a render state or a texture, or lock a
-texture to write its pixels, and it passes that on to the platform, which notes it for a
-renderer.
+texture to write its pixels, and it notes the call as a drawing command for a
+renderer ([`render`](Module-render)). Every texture is 32-bit.
 
 ## State
 

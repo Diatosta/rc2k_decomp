@@ -21,7 +21,7 @@ All commands are run from the repository's top folder. The repository and the cr
 | iPhone / iPad | `./build.sh ios` | Linux, with Apple's iOS SDK from Xcode (`tools/ios/README.md`), or a Mac with Xcode | `dist/ios/Rally Championship.ipa`, unsigned |
 | Android | `tools/android/build.sh [x86_64] [arm64]` | Linux, with the Android SDK and NDK (`tools/android/README.md`) | `dist/android/rc2k-<abi>.apk` |
 | Steam Deck (and older Linux systems) | `./build.sh deck` | Linux, with Docker | `dist/deck/`: `rc2k`, `rally.sh`, `libsteam_api.so` with `RC2K_STEAM=1` |
-| Anbernic RG34XXSP | `./build.sh handheld` | Linux, with Docker | `dist/handheld/`: `rc2k`, `Rally.sh` |
+| Anbernic RG34XXSP | `./build.sh handheld` | Linux, with Docker | `dist/handheld/`: `rc2k`, `Rally.sh`, `rally-image.png` |
 | Web (experimental) | `./build.sh web` | Linux, with Emscripten | `dist/web/`: `rc2k.js`, `rc2k.wasm`, `index.html`, `unzip.js`, `coi-serviceworker.js`, `serve.py`, and the saves page (`saves.html`, `saves.js`, `codes_worker.js`, `rc2k_web_codes.wasm`) |
 
 `./build.sh` with no target lists them. The switches:
@@ -221,9 +221,9 @@ tools/anbernic/run.sh cargo build --release --target aarch64-unknown-linux-gnu -
 ```
 
 and puts the program, stripped, in `dist/handheld/rc2k` with the device's menu entry
-`Rally.sh` beside it. The program with its line tables stays at
-`target/a64-linux/aarch64-unknown-linux-gnu/release/rc2k`. `--deploy` copies both files to the
-device over SSH. `tools/anbernic/README.md` has the details, including how the game's files
+`Rally.sh` and the entry's picture (`rally-image.png`) beside it. The program with its line tables stays at
+`target/a64-linux/aarch64-unknown-linux-gnu/release/rc2k`. `--deploy` copies the program, the entry
+and its picture to the device over SSH (and lists the picture in the device's game list once). `tools/anbernic/README.md` has the details, including how the game's files
 get onto the device the first time.
 
 ## The web build (experimental)
@@ -267,7 +267,7 @@ on `localhost` / `127.0.0.1` (the page `serve.py` serves) or in a browser where 
   game's own canvas (SDL puts each frame on it from the page's thread).
 - **Gamepads.** SDL's Emscripten gamepad driver reads the page's Gamepad API from the thread that
   started it, which cannot be the worker (it has no `navigator.getGamepads`), so
-  `platform/web_pads.rs` samples the pads on the page's thread and copies each into an SDL
+  `rc2k_platform/src/web_pads.rs` samples the pads on the page's thread and copies each into an SDL
   virtual joystick: a pad with the browser's standard layout becomes a virtual gamepad (menus,
   button pictures and the game's controller code treat it as any gamepad), another a joystick of
   its raw axes and buttons. As the browsers' rule is, a pad shows at its first button press.
@@ -305,7 +305,7 @@ over its place), no socket is opened and Steam is not there.
 | `windows` | the folder `DEPLOY_WINDOWS` names |
 | `windows-x64` | the folder `DEPLOY_WINDOWS_X64` names |
 | `web` | the folder `DEPLOY_WEB` names |
-| `handheld` | the device `ANBERNIC_HOST` names, over SSH: `rc2k` into the game's folder there, `Rally.sh` beside that folder |
+| `handheld` | the device `ANBERNIC_HOST` names, over SSH: `rc2k` into the game's folder there, `Rally.sh` and its picture beside that folder |
 | `mac` | on a Mac, `MAC_GAME_DIR` (default `~/rally`); from Linux, the same folder on the Mac |
 
 A folder is made if it is not there. Files of the same names are replaced, everything else in

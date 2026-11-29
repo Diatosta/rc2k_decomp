@@ -26,6 +26,8 @@ The window's size, place and open tabs are remembered in `var/imgui.ini`.
 | Windows 64-bit, Linux, macOS | yes |
 | Windows 32-bit | no (the window's library has no 32-bit Windows version) |
 | Anbernic handheld | no (its picture goes straight to the screen, with no window to draw over) |
+| Android, iOS | no |
+| Web | no (the window's library is not built for it) |
 
 ## The tabs
 

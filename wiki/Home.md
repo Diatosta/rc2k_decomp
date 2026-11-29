@@ -22,6 +22,7 @@ read and write the game's files.
   straight into a race), options, environment variables, logs.
 - [Controllers](Controllers): keyboard, pads, wheels, force feedback.
 - [Network play](Network-play): a game between machines.
+- [Discord status](Discord-status): what Discord shows while you play on a desktop.
 - [The debug window](The-debug-window): the developers' pages as a window over the game.
 - [Platforms](Platforms): what runs where.
 - [Android](Android): the phone and tablet build: installing the app, putting the game's files in, the touch controls, building it.

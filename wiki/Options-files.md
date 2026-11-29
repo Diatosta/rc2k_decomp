@@ -27,8 +27,8 @@ At start-up:
 A value in `var/rc2k.toml` that is not valid (a word where a number goes, a number out of range,
 a text too long) does not stop the game: that one value keeps its built-in value, the other
 values of the file are read, and a notice names the values that were reset (also logged as a
-`notice:` line). A file that is not TOML at all, or is of a newer version, still stops the program
-with the reason shown. The file is not rewritten until the options are next saved, and then the
+`notice:` line). A file of a newer version still stops the program with the reason shown; a file that is not
+TOML at all is not used (see the rules for reading, below). The file is not rewritten until the options are next saved, and then the
 reset values are written.
 
 When the game saves its options it writes `var/rc2k.toml`. It saves when the program ends (also when
@@ -136,6 +136,7 @@ each, written in decimal in the file; to read one, turn it into hexadecimal (`32
 | `split_layout` | The layout of a split screen of three or four players, as its place in the layouts the F2 key cycles through (with four players quarters, rows, columns; with three one wide view above two, rows, columns, quarters). `0`, the first, is the default and is left out. An older file's `split_many` is read and ignored. |
 | `discord_status` | `false` turns the [Discord status](Discord-status) off (desktop builds). Left out when on (the default); the file is its only switch. |
 | `discord_application_id` | The Discord application whose status is set, in place of the built-in one. Left out for the built-in one. |
+| `[display.video]` | What the replay viewer's render dialog was last set to: `size` (`[width, height]`, when not the screen's), `fps` (when not 60), `quality` (`"low"`, `"medium"`, `"best"`; left out for `"high"`), `encoder` (`"software"`, left out for the automatic choice) and `sound` (`false` when the video has none). Each key is left out when it has its default; the part's choice is not kept. See [Running and options](Running-and-options). |
 
 ### Sound
 
@@ -149,7 +150,7 @@ A **sound mode** is one number, written in decimal; turn it into hexadecimal to 
 | Digits | Meaning |
 | --- | --- |
 | last three (`0x___`) | The quality, which decides the sample format the sounds are made ready in. Its last digit says how many times the sample rate is halved: the four qualities of the advanced audio page are `0x212` (lowest, a quarter of the rate), `0x222` (a quarter), `0x221` (half) and `0x220` (full rate); the middle digit is the sample size. |
-| `0x1000`, `0x2000` | The sound device. `0x1000` is DirectSound, the only one now. `0x2000` was Aureal's A3D; an options file that names it is read as the same mode on DirectSound. |
+| `0x1000`, `0x2000` | The sound device. `0x1000` is the original's DirectSound, the one every mode has now (the sound itself goes to SDL's output). `0x2000` was Aureal's A3D; an options file that names it is read as the same mode on DirectSound. |
 | `0x10000`, `0x20000`, `0x40000` | How the sound is made. `0x10000`: each voice has its own buffer. `0x20000`: static buffers. `0x40000`: the game's own mixer (Dolby). |
 | `0x100000` | The original's 3D sound. Not used any more: a mode that has it is read without it (plain stereo). |
 | `0x400000` | 16 channels (without it, 8). |

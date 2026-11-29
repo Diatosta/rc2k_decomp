@@ -50,14 +50,17 @@ the game; both are listed.
 
 | Word | Meaning |
 | --- | --- |
-| owner | One of the twelve structs that between them hold all of the game's state ([State and memory](State-and-memory)). |
+| owner | One of the thirteen structs that between them hold all of the game's state ([State and memory](State-and-memory)). |
 | store | A struct that groups related variables inside an owner (files named `*_store.rs`). |
 | cell | A small type holding one value, read and written through a shared reference. Every field of a store is one. |
 | handle | A typed number that names an entry of a table, used where the original kept an address. |
 | place | A buffer together with an offset into it. |
 | refusal | A function's way of giving up: a `FatalError` (the original's own fatal errors) or a `BadInput` (a value the code cannot handle sensibly). Either ends the program with its reason in the log. |
-| platform layer | `rc2k_platform/src/`: everything between the game and the system it runs on. |
+| platform layer | `rc2k_platform/src/`: everything between the game and the system it runs on (the game uses it as `crate::platform`). |
+| foundation | `rc2k_base/src/`: the crate below the others, with the errors, the maths, the memory helpers, the strings and the program's log. |
 | slot (thread) | The game's record of one of its threads. |
+| pad | A joystick, gamepad or wheel, as the game's input code sees it (the pad API). |
+| transport | What a network session's operations go through (listing, hosting, joining, sending, receiving), as methods of one `Transport` ([Network internals](Network-internals)). |
 | pending key | The latest key press, waiting for the game to take it. |
 | reading, binding | The value a device gives for a control, and what a control is bound to ([Input](Input)). |
 
@@ -72,7 +75,7 @@ the game; both are listed.
 | fan | A run of finished, screen-space vertices drawn as triangles sharing the first vertex: the unit the game's 3D code hands on. |
 | render state | A numbered drawing setting (blending, depth test and so on). |
 | command list | The frame's drawing, noted in order for the renderer. |
-| backend (renderer) | What draws the command list: the GPU renderer, the OpenGL ES renderer or the software rasteriser ([Drawing a frame](Drawing-a-frame)). |
+| backend (renderer) | What draws the command list: the GPU renderer, the OpenGL renderer (OpenGL ES on the handheld) or the software rasteriser ([Drawing a frame](Drawing-a-frame)). |
 | batch | Fans that share their settings, drawn in one go. |
 | canvas | The memory picture the game's 2D drawing writes into. |
 | virtual screen | The screen size the game's 2D positions are worked out in, scaled to the window. |
@@ -103,7 +106,8 @@ the game; both are listed.
 | channel | A place a voice plays in. |
 | stream | Music played from its file a piece at a time. |
 | cue | A few spoken sounds played in a row, as the co-driver's calls are. |
-| sound mode | One number that stands for the sound's quality, channels and kind of output. |
+| sound mode | One value (`SoundMode`) that stands for the sound's quality, channels and mixing switches (more channels, Dolby). |
+| plain stereo | The one way sound is placed: by volume and pan only. |
 
 ## Network
 

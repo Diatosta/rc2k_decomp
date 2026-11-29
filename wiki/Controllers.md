@@ -175,8 +175,8 @@ old texts; the keyboard always has its own).
   button actions of the race ends the gauge, so the first one the profile binds, gear up first,
   is shown); with the keyboard, numbers or the switch off the prompt is the original's text.
 
-The pictures are blended over the screen as white shapes with soft edges (16 and 32 bits, in
-the menus and over a race's frame), scaled down from the atlas's 128 px cells to the size drawn
+The pictures are blended over the screen as white shapes with soft edges (in the menus and
+over a race's frame), scaled down from the atlas's 128 px cells to the size drawn
 with an area filter (each pixel the mean of the cell pixels it covers, weighted by how much of
 each it covers) so the circles stay smooth. Where the GPU's own picture shows through a pixel the
 canvas has not written, the pixel is written white with the picture's alpha in its top byte

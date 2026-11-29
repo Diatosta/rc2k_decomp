@@ -53,8 +53,7 @@ when the game waits for its commands, see above):
 2. take the queued commands;
 3. update the voices (`src/audio/update_voices.rs`).
 
-The 1999 game also restored sound buffers that Windows had taken away for another program.
-That cannot happen here; a buffer that cannot be played is noted in `rc2k.log` and stays silent.
+A buffer that cannot be played is noted in `rc2k.log` and stays silent.
 
 ### Samples, voices and channels
 
@@ -134,7 +133,7 @@ There are two stream players sharing that code, driven by the Stream and Music c
 game side picks the tune: the menus' music, a race's music chosen at stage load
 (`src/race/music.rs`), and the other tunes (the `play_tune_*` files in `src/sound/`). `sound::stop_music` stops it; `sound::set_music_volume` follows the options.
 
-The original could also play CD audio tracks. There is no CD here, and those calls are gone.
+Music is only ever played from files: the game has no CD audio.
 
 ## The co-driver
 
@@ -178,15 +177,10 @@ between them (the Mode command) when a race starts and ends.
 | Channels | How many sounds can be heard at once. |
 | Dolby | The game mixes all channels itself (`src/audio/mixer.rs`, `mix_channels.rs`) and writes the result to the primary buffer. |
 
-Every mode places a sound by its own volume and pan: the original's other ways are gone. Its
-3D sound (the sound card's 3D placing, with the page's "3D sound" option), the EAX reverb rooms
-(ten presets chosen per stage, for the sound cards of 1999 that had them), the card's own 3D
-buffers and its voice manager, and Aureal's A3D, are all removed: no system has them, and the
-output here (`rc2k_platform/src/sound.rs`) has no 3D placing. The program once had a reverb of its
-own in the device mixer, driven by the course's weight around the car, and took it out too: the
-weight only follows the geometry around the car, so the game's data cannot drive a reverb well. An
-options file that names a 3D, card 3D buffers or EAX mode (or A3D) loads as the same mode in plain
-stereo (see [Options files](Options-files)), and the settings `ignoreds3d`, `ignoredsv` and
+Every mode places a sound by its own volume and pan, in plain stereo: there is no 3D placing,
+no reverb and no sound-card extension, and the output (`rc2k_platform/src/sound.rs`) has none.
+An options file of an older program that names a 3D, card 3D buffers, EAX or A3D mode loads as
+the same mode in plain stereo (see [Options files](Options-files)), and the settings `ignoreds3d`, `ignoredsv` and
 `ignoreeax` are read and skipped.
 
 The Dolby mode's faults in the original (no music in races, quieter and harsher effects) are

@@ -24,7 +24,7 @@ loaded samples are kept by `src/audio/sample_data.rs`.
 | `read_sample` | `src/audio/samples.rs` | Reads one sample file and prepares it for playing. |
 | `start_stream`, `feed_stream`, `stop_stream` | `src/audio/stream.rs` | Music and speech played from a file piece by piece. |
 | `mix_channels`, `write_mix` | `src/audio/mixer.rs` | The game's own mixer: channels mixed into one buffer. |
-| `set_mode` | `src/audio/set_mode.rs` | Switches the sound mode (stereo, 3D, the surround mode). |
+| `set_mode` | `src/audio/set_mode.rs` | Switches the sound mode (quality, channel count, the Dolby surround mix) between the menus and a race. |
 | `open_sound`, `close_sound` | `src/audio/sound_device.rs` | Opens and closes the sound device. |
 | `close_all` | `src/audio/close_all.rs` | Stops and frees everything at the end. |
 
@@ -37,7 +37,7 @@ and no place.
 
 ## Calls and callers
 
-It plays through `platform::sound` (SDL underneath) and reads files through
+It plays through `platform::sound` (the platform sound API of buffer handles, SDL underneath) and reads files through
 [`files`](Module-files). Its commands come from [`sound`](Module-sound); `physics`, `race`,
 `drive` and `menu` reach it only for a few queries. The thread is started by `threading`.
 

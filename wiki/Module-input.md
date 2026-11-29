@@ -45,6 +45,8 @@ plain typed fields (`src/input/types.rs`):
 | `update_car_effects`, `update_effects` | files of the same names | Force feedback from the car's state. |
 | `append_key_name` | `src/input/append_key_name.rs` | A key's name as text, for the controls screen. |
 | `Layouts` | `src/input/layouts.rs` | The keyboard layout in use. |
+| `profiles.rs` | `src/input/profiles.rs` | The players' controller profiles at run time: one for each controller a player has used. |
+| `osk_draw.rs`, `typed_text.rs` | `src/input/` | The on-screen keyboard drawn over a text field, and the typed characters the fields take. |
 
 ## How it is laid out
 

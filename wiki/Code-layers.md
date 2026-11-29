@@ -1,6 +1,6 @@
 # Code layers
 
-*Category: Module reference*
+*Category: [Module reference](Modules)*
 
 The modules of `src/` sit in layers. The rule is one line: **a module may use its own layer and
 the layers below it, never one above.** The code does not hold the map everywhere yet: the
@@ -23,9 +23,9 @@ the other), then `rc2k_base`, `rc2k_platform`, and the program. So a helper both
 `rc2k_base` need goes in `rc2k_core` (as `math::round_even` does), never in `rc2k_base`.
 
 `rc2k_base` is its own crate so that the compiler, not the script, keeps the foundation from looking
-up: it cannot name an owner, a screen or the platform. `src/lib.rs` re-exports its modules
-(`errors`, `math`, `memory`, `program_log`, `strings`) under their old paths, so `crate::memory::...`
-reads as before. What the foundation could not hold stayed above it: the methods that read the
+up: it cannot name an owner, a screen or the platform. `src/lib.rs` brings its modules
+(`errors`, `math`, `memory`, `program_log`, `strings`) in under the same names, so `crate::memory::...`
+reads as if they were folders of `src/`; `rc2k_platform` is `crate::platform` the same way. What the foundation could not hold stayed above it: the methods that read the
 game's own tables through a generic table (`race::work_store::RaceWorkReads`,
 `race::car_parts_store::CarPartsReads`: extension traits, since a crate cannot add methods to another's
 type), `owners::Owners::string_owners` (the strings take the owners they read, not the whole set), and
@@ -40,7 +40,7 @@ makes a test depend on the machine.
 | # | Layer | Modules | What it is | Why it sits here |
 | --- | --- | --- | --- | --- |
 | 0 | foundation | `errors`, `memory`, `math`, `strings`, `program_log` (the crate `rc2k_base`) | Typed cells and stores, the x87-exact arithmetic, text building. | Everything stands on these; they must know nothing of the game's objects, or every module depends on every other through them. The compiler enforces it: the crate has no way to name what is above. |
-| 1 | platform | `platform` (with `platform::ffi`, `platform::os`), `threading`, `logfile`, `files`, `clock`, `language` | The only code that talks to the system: SDL, libc, Win32, Android / iOS glue, files, threads, the clock, the log, the loading of the language's files. | A port touches this layer and nothing else. `platform::ffi` is its leaf: wrappers over one foreign API each, using nothing of `platform` above them. |
+| 1 | platform | `platform` (the crate `rc2k_platform`, with `platform::ffi`, `platform::os`), `platform_link`, `threading`, `logfile`, `files`, `clock`, `language` | The only code that talks to the system: SDL, libc, Win32, Android / iOS glue, files, threads, the clock, the log, the loading of the language's files. | A port touches this layer and nothing else. `platform::ffi` is its leaf: wrappers over one foreign API each, using nothing of `platform` above them. |
 | 2 | engine | `render`, `gfx`, `text`, `draw_calls`, `video`, `audio`, `sound`, `input`, `net` | Services over the platform that a game needs: drawing back ends, pictures and fonts, the mixer and its command queue, devices, the wire protocol. | They serve any screen or race; they must not know which one is running. |
 | 3 | simulation | `physics`, `scene`, `effects`, `hud`, `drive`, `race`, `records`, `saves`, `settings`, `service`, `game_data` | The race: the car, the course, the 3D scene, weather and marks, the replay, saved state. | Held races and replays are decided here; it must run the same whatever front end started it. |
 | 4 | front end | `menu`, `screens`, `save_code`, `install`, `first_run`, `error_dialog`, `single_copy` | What the player navigates: menus, pages, the installer, dialogs. | Uses the simulation (starts races, shows results); the simulation never asks the menus anything. |
@@ -68,12 +68,12 @@ makes a test depend on the machine.
    renderer names its formats, usages, blend factors and so on through the wrapper's own types),
    Dear ImGui's SDL side and its safe API (`ffi::imgui`, `ffi::imgui::ui`), Valve's Steam library
    (`ffi::steam`, with the byte readers of its callbacks in `rc2k_core::net::steam_callbacks`),
-   Bonjour (`ffi::mdns`). At the start (2026-11-19) there were 28 uses outside; now none.
-2. **`platform::ffi` looks at nothing above it** (clean: `web`, `arch`, `vibrate` and `process` live in `ffi`; the program's `finish` and fault report reach the signal handlers through `ffi::process::set_handlers`).
+   Bonjour (`ffi::mdns`).
+2. **`platform::ffi` looks at nothing above it.** `web`, `arch`, `vibrate` and `process` live in `ffi`; the program's `finish` and fault report reach the signal handlers through `ffi::process::set_handlers` (`src/platform_link.rs` builds the set).
 3. **`rc2k_core` does no I/O**: no files, sockets, threads, clock reads, environment or process.
    Value types under those paths (`std::time::Duration`, `std::net::Ipv4Addr`) are allowed.
 4. An upward use that only **names an owner type** (`crate::menu::owner::Menus` as a parameter) is
-   counted apart (`up-owner`, 447) from one that calls code (`up`, 612): the first is cured by passing
+   counted apart (`up-owner`, 322) from one that calls code (`up`, 225): the first is cured by passing
    a narrower value, the second by moving code.
 
 5. **Game code does not name a target.** What a system can do is a constant in `platform::caps`

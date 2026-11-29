@@ -126,6 +126,6 @@ Collapsed=0
 The file can be deleted at any time; the window then opens in its default place. It is made
 only by builds that have the debug window (not the 32-bit Windows build or the handheld's).
 
-Code: `src/program_log.rs` and `src/standalone.rs` (`rc2k.log`), `src/bin/rc2k.rs`
+Code: `rc2k_base/src/program_log.rs` and `src/standalone.rs` (`rc2k.log`), `src/bin/rc2k.rs`
 (its name), `src/logfile/start_log.rs` and `src/logfile/write_line.rs` (`var/logfile.txt`),
 `rc2k_core/src/files/log.rs` (the head's lines), `src/debug/imgui_sdl.rs` (`var/imgui.ini`).

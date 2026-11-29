@@ -83,7 +83,8 @@ The texts themselves are not built in: they come from the language's file (see
 
 | Data | Where |
 | --- | --- |
-| The lists of what to copy and what to remove, the installer's file names and pages | `src/install/vars.rs` (the coding is on [Installer data](Installer-data)) |
+| The lists of what to copy and what to remove | `rc2k_core/src/install/script.rs` (their form is on [Installer data](Installer-data)) |
+| The installer's file names and fixed paths, its pages | `src/install/vars.rs`, `rc2k_core/src/install/pages.rs` |
 | Network identifiers (the application's id, fixed names) | `src/net/store.rs` |
 
 ### Numbers

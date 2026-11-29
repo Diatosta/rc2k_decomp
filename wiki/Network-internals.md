@@ -40,7 +40,7 @@ program, not with the 1999 game.
   answers `PONG` with the same stamp, and the host folds the round trip into a moving average
   (three parts old, one new) and sends every machine the figures (`PINGS`); the lobby shows
   them after the names (`Session::ping_of`). A frame of a kind a machine does not know is
-  passed over, not an error; the protocol's mark is `RC2KNET5` since these frames came (and `RC2KNET6` since the bots' messages, below).
+  passed over, not an error; the protocol's mark is `RC2KNET6`.
 - **Finding a session** is a small UDP question sent to a given address, or broadcast on the
   local network. A host answers with its description (`discovery.rs`); the sessions heard are kept
   by instance, at most 64. With no address the
@@ -51,7 +51,7 @@ program, not with the 1999 game.
   cut. A joined machine that hears nothing from its host for 30 s (the host pings every second)
   has lost the session.
 - **Joining** is a TCP connection to the host (`peer.rs` on the joiner, `host.rs` on the
-  host). The default port is DirectPlay's old one, 47624.
+  host). The default port is 47624.
 - **The connection is a seam** (`wire.rs`): the session talks to each machine through a `Wire`
   (read, write, clone, shut down, time limits). TCP is one; Steam's relay (`net::steam`, Valve's library loaded at run
   time through its flat C interface) is the other: a host listens through a Steam lobby and a joiner connects to
@@ -221,7 +221,7 @@ view, the cockpit, the sound listener and the HUD follow that car
 | Limit | Value |
 | --- | --- |
 | Players in a race | 8 |
-| A race message | 255 bytes |
+| A race message | 254 bytes |
 | Messages kept per player's inbox | 64 |
 | Session survives the host leaving | No |
 | Plays against the 1999 program | No |

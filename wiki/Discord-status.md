@@ -1,5 +1,7 @@
 # Discord status
 
+*Category: [Getting started](Getting-started)*
+
 While the game runs on Windows, Linux or macOS, the Discord app can show what the player is
 doing (Discord's "Rich Presence"). The handheld, Android, iOS and web builds do not have it.
 

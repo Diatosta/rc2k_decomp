@@ -35,9 +35,10 @@ Every build held the frame rate. On the GPU renderer this program used between a
 (Linux) and a third (Windows under Proton) of the original's processor time. The software
 rasteriser used three to four cores at this size.
 
-These figures are from before the later speed work, which mostly served the handheld; they
-were not taken again afterwards. The 62 frames a second were the program's own limit then (a
-wait of 16 ms a frame); it now follows the display's refresh, 60 a second on this display. The script is `tools/vanilla_bench.py`.
+The figures were taken at one point of the project and are not repeated for every change; the
+program has since been made faster, mostly for the handheld. The 62 frames a second were the
+program's own limit then (a wait of 16 ms a frame); the frame rate now follows the display's
+refresh. The script is `tools/vanilla_bench.py`.
 
 ## The handheld
 
@@ -70,6 +71,12 @@ drawn with the blend off and by a copy of the shader with no alpha test: no pixe
 and the GPU can reject hidden pixels before it shades them (about a frame and a half a
 second more on the dry stage).
 
+Two more savings are made before the GPU is asked to draw. The fans of a part are gathered into
+batches (see [Drawing a frame](Drawing-a-frame)), and a fan drawn exactly like the one before it
+(the snow's flakes are a long run of these) joins that batch without its draw being worked out
+again. And where the GL lets a pixel shader read what the target holds (the handheld's does), a
+cut-out layer and the layer drawn over it at once are one draw, not two.
+
 The GPU's program for the 3D is made once for each kind of batch it meets (with or without a
 texture, fog, an alpha test, a second texture layer; about eight kinds in a race), instead
 of one program that reads those choices for every pixel and carries every vertex value
@@ -90,6 +97,8 @@ in under half a second, where it took about four and a half with the pauses kept
 | --- | --- |
 | `--renderer software` (or `RC2K_RENDERER=software`) | Forces the software rasteriser: no GPU needed, several cores used. |
 | One processor core | The views and mirrors are prepared one after another instead of side by side. The picture is the same. |
+| The graphics page's 3D resolution | A 3D drawn below 100 % costs less to fill and is enlarged over the screen (sharp scaling changes only how); above 100 % it costs more and is scaled down. |
+| Anti-aliasing and anisotropic filtering | More work for the GPU on every pass of the 3D; off by default. |
 | Split screen, mirrors, rain | More to draw per frame. |
 
 The environment variables are listed on [Running and options](Running-and-options); what runs

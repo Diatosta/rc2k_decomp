@@ -37,7 +37,7 @@ album named "Rally Championship", so the Photos or Gallery app shows them togeth
 - iOS: the album is made through the Photos framework the first time and every later picture
   joins it. That needs the read-write photo permission, asked the first time (in English or
   Portuguese by the phone's language). If it is refused, or the framework fails, the picture goes
-  into the camera roll with the add-only permission, as before.
+  into the camera roll with the add-only permission.
 - Android (10 and later): the picture is inserted into the media store under Pictures / Rally
   Championship, a folder the Gallery and Google Photos list as the album of that name. Older
   versions skip it.

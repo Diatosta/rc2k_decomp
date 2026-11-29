@@ -22,9 +22,9 @@ the current car's block into one working copy, the **work car**, runs on that, a
 back (`drive::load_car`, `drive::store_car`). The physics' fixed constants are in `Numbers` (`src/race/numbers_store.rs`); its scratch
 values are in `PhysicsTables` (`src/physics/tables_store.rs`).
 
-The first part of a car block, about 170 fields, is everything needed to carry the car on from
-one moment to the next. That part is what a replay stores once a second
-(see [Replay files](Replay-files)).
+A car block holds everything needed to carry the car on from one moment to the next. That
+state is what a replay stores once a second (see [Replay files](Replay-files)); the replay file
+keeps its own field order, which the block's Rust layout does not follow.
 
 Positions are whole numbers in 1/65536ths of a unit; speeds, forces and matrices are floats.
 The arithmetic follows the original's floating-point precision and rounding exactly

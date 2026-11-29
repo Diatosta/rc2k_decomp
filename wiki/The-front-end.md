@@ -93,7 +93,8 @@ set-up names. Its state is in `src/menu/text_entry.rs`: the length so far, the l
 and a copy of the text as it was, which Escape brings back. Each use has a small editor that
 runs once a frame while the entry is going on and takes the keys before the menu does:
 `menu::edit_player_name`, `menu::edit_savegame_name`, `menu::edit_replay_name`,
-`menu::service_area::edit_setup_name`. Enter ends the entry and keeps the text.
+`menu::service_area::edit_setup_name`. Enter ends the entry and keeps the text. The characters come from SDL's text input, or from the on-screen keyboard
+when the field is entered from a controller (see [Input](Input)).
 
 ## Events
 
@@ -138,6 +139,12 @@ does what each record's kind says: a welcome page, a stage, a service, the secti
 and points, or the championship's end. After a stage come the inspection
 (`menu::inspection_pass`: a car too damaged is out) and a review menu from which the player can
 save the championship (`src/menu/save_championship_loop.rs`).
+
+With the advanced page's auto-save switches on, a finished stage's replay and a championship's
+progress are also written to their own **auto** files (`src/saves/auto_save.rs`). The saved
+games' and replays' lists show them as their last page, the Auto page, newest first
+(`src/menu/auto_pages.rs`); the screens that save into a slot skip that page, so a slot the
+player saves into is never an auto file. See [Saved games](Saved-games).
 
 ### The service area
 

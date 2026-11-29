@@ -9,7 +9,7 @@ in the repository that drive the game automatically, and what to run before send
 ## Unit tests
 
 ```sh
-cargo test -p rc2k_core
+cargo test -p rc2k_core -p rc2k_base -p rc2k_platform
 CARGO_TARGET_DIR=target/linux cargo test --target x86_64-unknown-linux-gnu -p rc2k_decomp
 ```
 
@@ -20,6 +20,10 @@ CARGO_TARGET_DIR=target/linux cargo test --target x86_64-unknown-linux-gnu -p rc
   cargo xwin test -p rc2k_core --xwin-arch x86 --target i686-pc-windows-msvc    # run under Wine
   ```
 
+- **`rc2k_base`** (errors, maths, memory, strings, the program's log) and **`rc2k_platform`** (the
+  platform layer) have their own tests, and the shared test parts (the lock for tests that write
+  process-wide state, the frozen results, the recorded vectors) live in `rc2k_base`'s
+  `test_support`.
 - **`rc2k_decomp`** (the game crate) has tests for the code that holds state.
 
 One test of `rc2k_core` reads a game file when told where it is: the Indeo 4 decoder's
@@ -41,7 +45,7 @@ implementation:
 | Frozen results | hash tables in the tests | One hash per named set of cases; a test checks its results still hash the same. |
 
 If a change is *meant* to alter results, the tables are made again deliberately (the test
-support code in `src/test_support/` says how); a table that changes by accident is a bug
+support code in `rc2k_base/src/test_support/` says how: `RC2K_FREEZE_OUT=<file>` writes the frozen hashes as table lines); a table that changes by accident is a bug
 found.
 
 The tests are built lightly optimised (`[profile.test]` in `Cargo.toml`), which makes them
@@ -53,10 +57,11 @@ several times faster.
 cargo fmt
 cargo clippy --target i686-pc-windows-msvc
 cargo clippy --target i686-pc-windows-msvc --tests -p rc2k_decomp
-CARGO_TARGET_DIR=target/linux cargo clippy --target x86_64-unknown-linux-gnu -p rc2k_decomp --tests
+CARGO_TARGET_DIR=target/linux cargo clippy --target x86_64-unknown-linux-gnu -p rc2k_decomp --tests --features remote
 ```
 
-Clippy must give no warnings. The handheld's code is checked in its container:
+Clippy must give no warnings (`--features remote` also lints the test driver's code, which only that
+feature builds). The handheld's code is checked in its container:
 
 ```sh
 tools/anbernic/run.sh cargo clippy --target aarch64-unknown-linux-gnu -p rc2k_decomp --features remote --tests
@@ -149,6 +154,12 @@ a throwaway copy of that folder into a throwaway home, accepting every page, and
 for the Windows build under Wine, in a throwaway Wine prefix. Neither touches your real home
 or installation. Run both after changing anything in `src/install/`.
 
+`tools/uninstest.sh` does the same for the uninstaller: for each build named in `BINS` and each
+removal choice ("remove all", "keep savedata") it installs into a throwaway home, adds marker files
+(a saved game, a file of the player's own, a neighbouring folder), runs the uninstaller (`rc2k -u`)
+from the installed copy, and lists what is left; with two builds the lists must be identical. It
+prints `UNINSTALL_OK` or `UNINSTALL_FAILED <reason>`.
+
 ## Fuzzing
 
 ```sh
@@ -190,6 +201,6 @@ prints how fast it decoded. Without the two variables the test does nothing.
 3. If the change could touch the simulation: play a replay and look for `replay check`
    differences in `rc2k.log`, or compare a held race before and after.
 4. If it could touch drawing: compare screenshots of the same held race or replay.
-5. If it touches `src/install/`: both installer tests.
+5. If it touches `src/install/`: the installer tests and the uninstaller test.
 6. If it changes anything the wiki describes (a switch, a file format, a module's job), change
    the wiki page in the same commit.

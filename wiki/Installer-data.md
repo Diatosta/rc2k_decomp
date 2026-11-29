@@ -76,28 +76,28 @@ A source folder with several languages has a `lang.cfg` file naming them and, fo
 folder prefix; `files/locale` and `files/speech` then exist once per language under that
 prefix. See [Install records](Install-records) for `lang.cfg`.
 
-### The list's coding
+### The list's form
 
-For the curious, the built-in list is a string of bytes read from left to right:
+The built-in list is a tree of three kinds of entry, walked from the left, from the folder the
+installer copies from:
 
-| Byte | Meaning |
+| Entry | Meaning |
 | --- | --- |
-| `01` name | Enter the folder `name` (make it in the destination). |
-| `02` | Go back up one folder. |
-| `03` pattern | Copy the files matching `pattern` (`*.txt`) in the current folder. |
-| `04` name | Copy the folder `name` and everything under it. |
-| `08` n | What follows, up to the matching `09`, only for an installation of kind n or larger. |
-| `06`, `09` | Nothing. |
-| anything else | The end. |
+| A folder with its entries | The folder is made in the destination; its entries are looked for inside it. |
+| A file pattern (`*.txt`) | The files matching it in the current folder. |
+| A folder tree | The folder and everything under it. |
 
-Names are plain text and end at the next byte below `0x20`. A `%` in a name is replaced by
-the language's folder prefix. The uninstaller runs a second list of the same kind that names
-what to remove (everything, or everything but `savedata` and `var`).
+The installer first lists, on the disc, everything the tree names: the folders, the files its
+patterns match and every folder and file under its trees. That one plan is what it copies, and
+what the uninstaller later removes from the installed folder. A `%` in a name is replaced by the
+language's folder prefix. The uninstaller has two lists of its own: the game's files (the files
+in the folder and `files`), and the saves and settings (`savedata` and `var`), which it leaves
+alone when asked to keep them.
 
 ## Code
 
 `src/install/open_installer.rs` (loading the three files), `src/install/install_frames.rs`
 (the progress bar), `rc2k_core/src/install/script.rs` (the lists of folders and files),
-`src/install/plan.rs`, `src/install/install_files.rs`
+`src/install/plan.rs` (the plan), `src/install/install_files.rs`
 (copying), `src/install/record.rs` (recognising a source folder), `src/install/vars.rs`
 (the built-in lists and file names, in `vars::fixed`).

@@ -1,5 +1,6 @@
-//! `#[derive(Cells)]` and `#[derive(ByteView)]` for `rc2k_decomp::cells`, `#[derive(ZeroCells)]`, and
-//! `#[derive(PlainRecord)]` for the plain records that replace the stores of cells.
+//! `#[derive(PlainRecord)]` for the game's stores, which are plain records: merged and walked field
+//! by field; `#[derive(ZeroCells)]` for a record's all-zero first value. `#[derive(Cells)]` and
+//! `#[derive(ByteView)]` for records of cells, which only the tests use now.
 //! `Cells` makes a record of cells copy, merge and be visited field by field, in any layout.
 //! `ByteView` adds the byte view of a `#[repr(C)]` or `#[repr(transparent)]` record: the runs of
 //! cells found by byte offset, and the debug pages' field paths. Both derives check at compile

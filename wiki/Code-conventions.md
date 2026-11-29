@@ -10,11 +10,13 @@ what new and reworked code is held to.
 
 | Path | What it holds |
 | --- | --- |
-| `src/` | The game crate, `rc2k_decomp`: state, flow, drawing, sound, input, the platform layer. |
+| `src/` | The game crate, `rc2k_decomp`: state, flow, drawing, sound, input. |
 | `rc2k_core/` | The game's rules as plain functions: no state of their own, no platform, no unsafe code. Most unit tests are here. |
+| `rc2k_base/` | The foundation `src/` stands on: the typed cells (`memory`), the exact arithmetic (`math`), texts (`strings`), the error types and the program's log. |
+| `rc2k_platform/` | The platform layer: SDL3 and the system's services (sound output, controllers, events, threads, the C libraries' wrappers). No game type in it. |
 | `rc2k_derive/` | Derive macros for the typed records the state is made of. |
 
-Inside `src/` there is one folder per area of the game ([Modules](Modules)).
+Inside `src/` there is one folder per area of the game ([Modules](Modules)); which may use which is in [Code layers](Code-layers).
 
 **One function per file.** Most files hold one function of the game, named after the file:
 `src/physics/car_physics_step.rs` holds `car_physics_step`. The comment at the top of the file
@@ -26,15 +28,15 @@ New logic that can be written without the game's state belongs in `rc2k_core`, w
 
 ## State: owners and cells
 
-The game has no global variables. Its state lives in twelve structs called **owners**, one per
+The game has no global variables. Its state lives in thirteen structs called **owners**, one per
 area (`Race`, `Menus`, `Scene`, `Gfx`, `Sound`, `Audio`, `Input`, `Net`, `Saves`, `Strings`,
-`System`, `Install`), each defined in its module's `owner.rs`. They are built once at start-up
+`System`, `Install`, `GameData`), each defined in its module's `owner.rs`. They are built once at start-up
 and handed down the call chain; `Owners` (`src/owners.rs`) is a small struct of references to
-all twelve. A function takes the owners, or the parts of one, that it needs.
+all thirteen. A function takes the owners, or the parts of one, that it needs.
 
 Inside an owner, values are held in **cells**: small typed containers that can be read and
 written through a shared reference, atomic where more than one thread reaches them
-(`src/memory/`). So state is passed as `&`, not `&mut`, and which thread may touch what is
+(`rc2k_base/src/memory/`). So state is passed as `&`, not `&mut`, and which thread may touch what is
 said by the cell's type.
 
 More in [State and memory](State-and-memory) and
@@ -43,13 +45,14 @@ More in [State and memory](State-and-memory) and
 ## Errors
 
 There are no hidden fallbacks. A function that cannot do its job says so, and the program ends
-with the reason rather than carry on with wrong data. The types are in `src/errors.rs`:
+with the reason rather than carry on with wrong data. The types are in `rc2k_base/src/errors.rs`:
 
 | Type | Meaning |
 | --- | --- |
 | `FatalError { code, message }` | A condition the original game treated as fatal, with its error number. The game's error report is shown. |
 | `BadInput(reason)` | A value the code cannot handle sensibly: an index outside a table, a damaged file, a case the original itself went wrong on. The reason goes to `rc2k.log`. |
-| `Refused` | Either of the two, for functions that can meet both. |
+| `Recover(reason)` | A trouble the game can go back from: a player's file or a stage's data that cannot be used. The player is told and the game goes on in the main menu. |
+| `Refused` | Any of the three, for functions that can meet more than one. |
 
 Most functions return `Result<_, Refused>` (or `Result<_, BadInput>`) and pass errors up with
 `?`. Do not swallow an error, substitute a default, or `unwrap` on data that comes from a file
@@ -58,10 +61,11 @@ or the network.
 ## Unsafe code
 
 - `rc2k_core` forbids unsafe code outright.
-- The game crate denies it by default. A file may allow it only by saying so at its top, and
-  only two kinds of file do: the wrappers around C libraries (`rc2k_platform/src/ffi/`, and a few
-  platform, renderer and scene files) and the handful of memory primitives the cells stand on
-  (`src/memory/`).
+- `rc2k_base`, `rc2k_platform` and the game crate deny it by default. A file may allow it only by
+  saying so at its top, and only two kinds of file do: the wrappers around C libraries and the
+  system (`rc2k_platform/src/ffi/` and a few more files of that crate) and the handful of memory
+  primitives the cells stand on (`rc2k_base/src/memory/`). The game crate itself has only a few
+  such files (the software renderer, the screen's pixels, the texture levels).
 - Every unsafe block has a `// SAFETY:` comment saying why it is sound; every unsafe function
   has a `# Safety` section saying what its callers must promise. Clippy enforces both.
 - Unsafe code is acceptable when it is proven sound and documented at the spot. Speed alone is
