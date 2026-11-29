@@ -13,9 +13,5 @@ pub(super) fn put_back_motion_vectors(car: &mut Car, tables: &PhysicsTables) {
         car.velocity[k] = tables.kept_vectors[k];
         car.spin[k] = tables.kept_vectors[4 + k];
     }
-    car_frame_motion(
-        &car.velocity,
-        &car.car_inverse_matrix,
-        &mut car.local_velocity,
-    );
+    car.local_velocity = car_frame_motion(&car.velocity, &car.car_inverse_matrix);
 }

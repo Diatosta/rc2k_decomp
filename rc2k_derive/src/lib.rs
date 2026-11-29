@@ -1,5 +1,6 @@
-//! `#[derive(Cells)]` and `#[derive(ByteView)]` for `rc2k_decomp::cells`, `#[derive(ZeroCells)]`, and
-//! `#[derive(PlainRecord)]` for the plain records that replace the stores of cells.
+//! `#[derive(PlainRecord)]` for the game's stores, which are plain records: merged and walked field
+//! by field; `#[derive(ZeroCells)]` for a record's all-zero first value. `#[derive(Cells)]` and
+//! `#[derive(ByteView)]` for records of cells, which only the tests use now.
 //! `Cells` makes a record of cells copy, merge and be visited field by field, in any layout.
 //! `ByteView` adds the byte view of a `#[repr(C)]` or `#[repr(transparent)]` record: the runs of
 //! cells found by byte offset, and the debug pages' field paths. Both derives check at compile
@@ -301,7 +302,6 @@ fn byte_view_impl(input: &DeriveInput, cfg: Tokens) -> Result<Tokens, Tokens> {
         // SAFETY: `#[repr(C)]` over `ByteView` fields and no byte outside them (checked
         // above), so any bytes make a value and every byte is in a cell.
         unsafe impl #with crate::memory::cells::ByteView for #name #of #clause {
-            #[cfg(test)]
             fn field_path(&self, offset: usize, path: &mut String) -> &'static str {
                 #starts
                 let field = starts.partition_point(|&start| start <= offset).wrapping_sub(1);
@@ -335,7 +335,7 @@ fn byte_view_impl(input: &DeriveInput, cfg: Tokens) -> Result<Tokens, Tokens> {
 
 /// `#[derive(ZeroCells)]` for `crate::memory::cells::ZeroCells`: the record whose every field is
 /// zero, as a constant, so a store's `new()` can name only the fields that start non-zero
-/// (`Record { count: Dword::new(3), ..ZeroCells::ZERO }`). Every field's type is `ZeroCells`.
+/// (`Record { count: AtomicU32::new(3), ..ZeroCells::ZERO }`). Every field's type is `ZeroCells`.
 #[proc_macro_derive(ZeroCells)]
 pub fn derive_zero_cells(input: TokenStream) -> TokenStream {
     expand_zero_cells(input.into()).into()
@@ -377,18 +377,71 @@ fn expand_zero_cells(input: Tokens) -> Tokens {
 /// values (numbers, arrays, records of them) merged and walked field by field. The walk names
 /// the fields as `#[derive(Cells)]` does (a field named `inline` adds nothing to the path); a
 /// field marked `#[plain(bytes)]` (a byte array that was a run of byte cells) is one run with no
-/// index. Every field must be `PlainRecord` (checked at compile time); `Clone` is derived apart.
-#[proc_macro_derive(PlainRecord, attributes(plain))]
+/// index; one marked `#[plain(word)]` (a `bool` or a state type that was a `u32` word, or an array
+/// of them) is walked and merged as that word. A field marked `#[hash_path = "name"]` is walked under that name instead of its own
+/// (a field renamed after hashes were recorded keeps its old path). Every field must be
+/// `PlainRecord` (checked at compile time); `Clone` is derived apart.
+#[proc_macro_derive(PlainRecord, attributes(plain, hash_path))]
 pub fn derive_plain_record(input: TokenStream) -> TokenStream {
     expand_plain_record(input.into()).into()
 }
 
 /// Whether a field carries `#[plain(bytes)]`.
 fn is_plain_bytes(field: &syn::Field) -> bool {
+    has_plain_attribute(field, "bytes")
+}
+
+/// Whether a field carries `#[plain(word)]`.
+fn is_plain_word(field: &syn::Field) -> bool {
+    has_plain_attribute(field, "word")
+}
+
+/// Whether a field carries `#[plain(<word>)]`.
+fn has_plain_attribute(field: &syn::Field, word: &str) -> bool {
     field
         .attrs
         .iter()
-        .any(|a| a.path().is_ident("plain") && quote!(#a).to_string().contains("bytes"))
+        .any(|a| a.path().is_ident("plain") && quote!(#a).to_string().contains(word))
+}
+
+/// The name a field is walked under: its `#[hash_path = "name"]`, else its own.
+fn hash_path(field: &syn::Field, own: &Tokens) -> Result<String, Tokens> {
+    let mut found: Option<String> = None;
+    for attr in field
+        .attrs
+        .iter()
+        .filter(|a| a.path().is_ident("hash_path"))
+    {
+        let syn::Meta::NameValue(pair) = &attr.meta else {
+            return Err(
+                syn::Error::new_spanned(attr, "hash_path: write #[hash_path = \"name\"]")
+                    .to_compile_error(),
+            );
+        };
+        let syn::Expr::Lit(syn::ExprLit {
+            lit: syn::Lit::Str(name),
+            ..
+        }) = &pair.value
+        else {
+            return Err(
+                syn::Error::new_spanned(attr, "hash_path: the name is a string").to_compile_error(),
+            );
+        };
+        if found.replace(name.value()).is_some() {
+            return Err(syn::Error::new_spanned(attr, "hash_path: given twice").to_compile_error());
+        }
+    }
+    Ok(found.unwrap_or_else(|| own.to_string()))
+}
+
+/// How a field of a plain record is walked.
+enum FieldKind {
+    /// A `PlainRecord`.
+    Plain,
+    /// A run of byte cells (`#[plain(bytes)]`).
+    Bytes,
+    /// A flag or state held as one 32-bit word (`#[plain(word)]`).
+    Word,
 }
 
 /// The code `#[derive(PlainRecord)]` writes for the item `input`, or the compile error.
@@ -403,48 +456,87 @@ fn expand_plain_record(input: Tokens) -> Tokens {
         Ok(fields) => fields,
         Err(error) => return error,
     };
-    let bytes: Vec<bool> = match &input.data {
-        Data::Struct(s) => s.fields.iter().map(is_plain_bytes).collect(),
+    let kinds: Vec<FieldKind> = match &input.data {
+        Data::Struct(s) => s
+            .fields
+            .iter()
+            .map(|field| {
+                if is_plain_bytes(field) {
+                    FieldKind::Bytes
+                } else if is_plain_word(field) {
+                    FieldKind::Word
+                } else {
+                    FieldKind::Plain
+                }
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let paths: Vec<String> = match &input.data {
+        Data::Struct(s) => {
+            match s
+                .fields
+                .iter()
+                .zip(&names)
+                .map(|(field, own)| hash_path(field, own))
+                .collect::<Result<_, _>>()
+            {
+                Ok(paths) => paths,
+                Err(error) => return error,
+            }
+        }
         _ => Vec::new(),
     };
     let mut clause = clause.cloned().unwrap_or_else(|| syn::parse_quote!(where));
-    for (ty, is_bytes) in types.iter().zip(&bytes) {
-        if !is_bytes {
-            clause
+    for (ty, kind) in types.iter().zip(&kinds) {
+        match kind {
+            FieldKind::Plain => clause
                 .predicates
-                .push(syn::parse_quote!(#ty: crate::memory::plain_record::PlainRecord));
+                .push(syn::parse_quote!(#ty: crate::memory::plain_record::PlainRecord)),
+            FieldKind::Word => clause
+                .predicates
+                .push(syn::parse_quote!(#ty: crate::memory::plain_record::WordField)),
+            FieldKind::Bytes => {}
         }
     }
     let merges: Vec<_> = names
         .iter()
-        .zip(&bytes)
-        .map(|(n, is_bytes)| {
-            if *is_bytes {
-                quote! {
-                    for ((to, now), start) in self.#n.iter_mut().zip(&now.#n).zip(&start.#n) {
-                        if now != start {
-                            *to = *now;
-                        }
+        .zip(&kinds)
+        .map(|(n, kind)| match kind {
+            FieldKind::Bytes => quote! {
+                for ((to, now), start) in self.#n.iter_mut().zip(&now.#n).zip(&start.#n) {
+                    if now != start {
+                        *to = *now;
                     }
                 }
-            } else {
-                quote! {
-                    crate::memory::plain_record::PlainRecord::merge_changes(
-                        &mut self.#n, &now.#n, &start.#n,
-                    );
-                }
-            }
+            },
+            FieldKind::Word => quote! {
+                crate::memory::plain_record::WordField::merge_changes(
+                    &mut self.#n, &now.#n, &start.#n,
+                );
+            },
+            FieldKind::Plain => quote! {
+                crate::memory::plain_record::PlainRecord::merge_changes(
+                    &mut self.#n, &now.#n, &start.#n,
+                );
+            },
         })
         .collect();
     let visits: Vec<_> = names
         .iter()
-        .zip(&bytes)
-        .map(|(n, is_bytes)| {
-            let text = n.to_string();
-            let walk = if *is_bytes {
-                quote! { crate::memory::plain_record::visit_bytes(&self.#n[..], visitor); }
-            } else {
-                quote! { crate::memory::plain_record::PlainRecord::visit(&self.#n, visitor); }
+        .zip(&kinds)
+        .zip(&paths)
+        .map(|((n, kind), text)| {
+            let walk = match kind {
+                FieldKind::Bytes => {
+                    quote! { crate::memory::plain_record::visit_bytes(&self.#n[..], visitor); }
+                }
+                FieldKind::Word => {
+                    quote! { crate::memory::plain_record::WordField::visit(&self.#n, visitor); }
+                }
+                FieldKind::Plain => {
+                    quote! { crate::memory::plain_record::PlainRecord::visit(&self.#n, visitor); }
+                }
             };
             if text == "inline" {
                 walk
@@ -459,17 +551,19 @@ fn expand_plain_record(input: Tokens) -> Tokens {
         .collect();
     let fills: Vec<_> = names
         .iter()
-        .zip(&bytes)
-        .map(|(n, is_bytes)| {
-            if *is_bytes {
-                quote! {
-                    {
-                        let len = self.#n.len();
-                        self.#n.copy_from_slice(&bytes[*at..*at + len]);
-                        *at += len;
-                    }
+        .zip(&kinds)
+        .map(|(n, kind)| match kind {
+            FieldKind::Bytes => quote! {
+                {
+                    let len = self.#n.len();
+                    self.#n.copy_from_slice(&bytes[*at..*at + len]);
+                    *at += len;
                 }
-            } else {
+            },
+            FieldKind::Word => {
+                quote! { crate::memory::plain_record::WordField::fill(&mut self.#n, bytes, at); }
+            }
+            FieldKind::Plain => {
                 quote! { crate::memory::plain_record::PlainRecord::fill(&mut self.#n, bytes, at); }
             }
         })
@@ -480,7 +574,6 @@ fn expand_plain_record(input: Tokens) -> Tokens {
                 #( #merges )*
             }
 
-            #[cfg(test)]
             fn fill(&mut self, bytes: &[u8], at: &mut usize) {
                 #( #fills )*
             }
@@ -523,22 +616,22 @@ mod tests {
     #[test]
     fn byte_view_needs_a_repr_that_fixes_the_layout() {
         rejected(
-            expand_byte_view(quote! { struct Loose { a: Dword } }),
+            expand_byte_view(quote! { struct Loose { a: AtomicU32 } }),
             "needs #[repr(C)] or #[repr(transparent)]",
         );
         rejected(
-            expand_byte_view(quote! { #[repr(u8)] struct Narrow { a: Dword } }),
+            expand_byte_view(quote! { #[repr(u8)] struct Narrow { a: AtomicU32 } }),
             "needs #[repr(C)] or #[repr(transparent)]",
         );
         assert!(
             !text(expand_byte_view(
-                quote! { #[repr(C)] struct Fixed { a: Dword } }
+                quote! { #[repr(C)] struct Fixed { a: AtomicU32 } }
             ))
             .contains("compile_error")
         );
         assert!(
             !text(expand_byte_view(
-                quote! { #[repr(transparent)] struct One(Dword); }
+                quote! { #[repr(transparent)] struct One(AtomicU32); }
             ))
             .contains("compile_error")
         );
@@ -560,8 +653,10 @@ mod tests {
 
     #[test]
     fn a_record_without_generics_has_every_field_checked_at_compile_time() {
-        let out = text(expand_cells(quote! { struct Pair { a: Dword, b: Word } }));
-        assert!(out.contains("is_cells :: < Dword >"));
+        let out = text(expand_cells(
+            quote! { struct Pair { a: AtomicU32, b: Word } },
+        ));
+        assert!(out.contains("is_cells :: < AtomicU32 >"));
         assert!(out.contains("is_cells :: < Word >"));
         // field by field, in the fields' order
         let (a, b) = (out.find("self . a").unwrap(), out.find("self . b").unwrap());
@@ -597,7 +692,7 @@ mod tests {
         // The two `panic!` arms are in the generated code: reached by the users' tests (a
         // byte outside every field); here the text shows they are there.
         let out = text(expand_byte_view(
-            quote! { #[repr(C)] struct One { a: Dword } },
+            quote! { #[repr(C)] struct One { a: AtomicU32 } },
         ));
         assert_eq!(out.matches("outside the record").count(), 2);
     }
@@ -605,25 +700,51 @@ mod tests {
     #[test]
     fn a_field_named_inline_adds_nothing_to_the_path() {
         let out = text(expand_cells(
-            quote! { struct Part { inline: Dword, other: Dword } },
+            quote! { struct Part { inline: AtomicU32, other: AtomicU32 } },
         ));
         assert!(out.contains("enter (\"other\")"));
         assert!(!out.contains("enter (\"inline\")"));
         let view = text(expand_byte_view(
-            quote! { #[repr(C)] struct Part { inline: Dword, other: Dword } },
+            quote! { #[repr(C)] struct Part { inline: AtomicU32, other: AtomicU32 } },
         ));
         assert!(view.contains("push_str (\"\")"));
         assert!(view.contains("push_str (\".other\")"));
     }
 
     #[test]
+    fn a_plain_field_with_a_hash_path_is_walked_under_that_name() {
+        let out = text(expand_plain_record(quote! {
+            struct Part { #[hash_path = "reserved_44"] padding: u32, other: u32 }
+        }));
+        assert!(out.contains("enter (\"reserved_44\")"));
+        assert!(!out.contains("enter (\"padding\")"));
+        assert!(out.contains("enter (\"other\")"));
+        // the field is still reached by its own name
+        assert!(out.contains("self . padding"));
+        rejected(
+            expand_plain_record(quote! { struct Part { #[hash_path = 4] a: u32 } }),
+            "the name is a string",
+        );
+        rejected(
+            expand_plain_record(quote! { struct Part { #[hash_path] a: u32 } }),
+            "write #[hash_path",
+        );
+        rejected(
+            expand_plain_record(
+                quote! { struct Part { #[hash_path = "a"] #[hash_path = "b"] a: u32 } },
+            ),
+            "given twice",
+        );
+    }
+
+    #[test]
     fn zero_cells_gives_every_field_its_zero() {
         let out = text(expand_zero_cells(
-            quote! { struct Pair { a: Dword, b: Word } },
+            quote! { struct Pair { a: AtomicU32, b: Word } },
         ));
-        assert!(out.contains("a : < Dword as crate :: memory :: cells :: ZeroCells > :: ZERO"));
-        let tuple = text(expand_zero_cells(quote! { struct Wrap(Dword); }));
-        assert!(tuple.contains("Wrap (< Dword as"));
+        assert!(out.contains("a : < AtomicU32 as crate :: memory :: cells :: ZeroCells > :: ZERO"));
+        let tuple = text(expand_zero_cells(quote! { struct Wrap(AtomicU32); }));
+        assert!(tuple.contains("Wrap (< AtomicU32 as"));
         let unit = text(expand_zero_cells(quote! { struct Nothing; }));
         assert!(unit.contains("const ZERO : Self = Nothing"));
     }

@@ -26,15 +26,15 @@ use crate::physics::tables_store::RecordAt;
 
 // Core: `rc2k_core::physics::contacts::touches` and `walls::raised_hit` (the x87 steps stay).
 fn steps(c: &ContactInputs<'_>, car: &mut Car) -> Result<(), Refused> {
-    c.contact.borrow_mut().ground_contact_started = 0;
+    c.contact.borrow_mut().ground_contact_started = false;
     { lowest_body_point(car, c.numbers, c.contact, &c.ground.probes.borrow()) }?;
     let depth = c.contact.borrow().lowest_depth;
     let limit = rc2k_core::physics::contacts::GROUND_LIMIT;
-    if !rc2k_core::physics::contacts::touches(depth, limit, car.all_wheels_off != 0) {
+    if !rc2k_core::physics::contacts::touches(depth, limit, car.all_wheels_off) {
         return Ok(());
     }
     let n = point_number(c.contact)?;
-    c.contact.borrow_mut().ground_contact_started = 1;
+    c.contact.borrow_mut().ground_contact_started = true;
     car.contact_point.set_at(0, car.probe_point_x[n]);
     car.contact_point.set_at(1, car.probe_point_y[n]);
     car.contact_point.set_at(2, car.probe_point_z[n]);

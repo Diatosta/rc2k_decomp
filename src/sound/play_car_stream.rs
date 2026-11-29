@@ -1,6 +1,6 @@
 //! `sound::play_car_stream`: the car shown's sound stream started.
 //!
-//! The car (as `menu::load_car_background` finds it, 0x21 counting as 0x17): `CarStream.on` is 1,
+//! The car (as `menu::load_car_background` finds it, 0x21 counting as 0x17): `CarStream.on` is set,
 //! `CarStream.stream` is `MenuLists.car_streams[0][car]`, `CarStream.place` is 0, and
 //! `sound::start_stream` is called with the name and the volume `MenuOptions.menu_voices_volume`. Five
 //! call sites, next to `load_car_background`'s. Refuses what the record's lookup refuses.
@@ -36,9 +36,10 @@ pub fn play_car_stream(
     menus: &Menus,
     sound: &crate::sound::owner::Sound,
     names: &crate::audio::names_store::SampleNames,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     // The logic is `rc2k_core::sound::set_up::car_stream`.
-    let car = shown_car(menus)?;
+    let car = shown_car(menus, data)?;
     let failed = std::cell::Cell::new(None);
     let s = rc2k_core::sound::set_up::car_stream(
         car_stream(&menus.lists, car)?,

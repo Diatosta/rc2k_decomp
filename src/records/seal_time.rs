@@ -5,25 +5,21 @@
 //! `race::seal_block`.
 
 use crate::race::save_seal::seal_block;
-pub fn sealed_value(time: u32, cheats: u32, patch_switch: u32) -> u32 {
-    rc2k_core::files::records::sealed_value(time, cheats, patch_switch != 0)
-}
-
 /// The block's eight bytes.
 pub use rc2k_core::files::records::seal_block as block;
 
 /// `time` and the block's three bytes in; the sealed block's two dwords out.
 pub fn seal_time(
-    menus: &crate::menu::owner::Menus,
     race: &crate::race::owner::Race,
     time: u32,
     bytes: [u8; 3],
+    data: &crate::game_data::owner::GameData,
 ) -> [u32; 2] {
     let replay = &race.replay;
-    let value = sealed_value(
+    let value = rc2k_core::files::records::sealed_value(
         time,
-        menus.play.cheats.read().cheats,
-        race.shared.work().patch_switch(),
+        data.cheats.read().cheats,
+        race.shared.work().patch_switch() != 0,
     );
     let bytes = block(value, bytes);
     let [b0, b1, b2, b3, b4, b5, b6, b7] = bytes;

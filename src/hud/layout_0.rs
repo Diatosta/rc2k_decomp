@@ -15,6 +15,9 @@ use crate::hud::owner::Hud;
 use crate::hud::pen::Pen;
 use crate::race::owner_frame::Frame;
 use rc2k_core::hud::panels;
+use rc2k_core::hud::pieces::{
+    CAR_INFO, DRIVER_INFO, MAP_AREA, PACE_NOTES, PROGRESS_BAR, REV_COUNTER, has,
+};
 
 /// The car's icon at the corner: the first full-size one, or with three or four players the
 /// half-size one of the part's car drawn as large (its texture rectangle a quarter of the first's).
@@ -45,13 +48,13 @@ pub(super) fn layout_0_on(frame: &Frame, hud: &mut Hud, pen: Pen, map: u32) -> R
     let flags = panel.hud_flags[0];
     begin_dials(hud);
     hud.block.texture = map;
-    if flags & 0x10 != 0 {
+    if has(flags, MAP_AREA) {
         dials::disc(frame, hud, pen, &dials::DISC_0)?;
     }
     hud.block.texture = texture::SPRITES;
     // The progress bar runs over the whole width of the screen, whatever the HUD's box: its end
     // caps, and the clocks on them, keep to the edges and its middle stretches.
-    if flags & 0x40 != 0 {
+    if has(flags, PROGRESS_BAR) {
         keep(hud, Keep::Bar);
         draw_stage_bar::draw_stage_bar(frame, hud, pen)?;
         keep_layout(hud);
@@ -59,37 +62,37 @@ pub(super) fn layout_0_on(frame: &Frame, hud: &mut Hud, pen: Pen, map: u32) -> R
     white_opaque(hud, texture::ICONS);
     icons::icons(frame, hud, pen, &icons::LAYOUT_0)?;
     white_opaque(hud, texture::NEEDLES_AND_DIGITS);
-    if flags & 0x20 != 0 {
+    if has(flags, CAR_INFO) {
         sprite(frame, hud, pen, 0x49, 9, 0x215)?;
         let gear = gear_rect(hud, panel.view_a.gear);
         sprite(frame, hud, pen, gear, 0x11, 0x21D)?;
     }
     let pick = needle_sign(hud, panel.start_values[0]);
-    if flags & 1 != 0 {
+    if has(flags, REV_COUNTER) {
         sprite(frame, hud, pen, pick, 0x21, 0x1B8)?;
     }
     hud.block.texture = texture::SPRITES;
-    if flags & 0x10 != 0 {
+    if has(flags, MAP_AREA) {
         // A part of a split screen draws the markers of its own view's disc.
         let slot = pen.scope.player.map_or(0, |n| n.min(3));
         draw_map_cars::draw_map_cars(frame, hud, pen, slot, false)?;
         sprite(frame, hud, pen, 0x5F, 0x282, 0x1B8)?;
     }
-    if flags & 0x40 != 0 {
+    if has(flags, PROGRESS_BAR) {
         keep(hud, Keep::BarMarker);
         draw_marker::draw_other_markers(frame, hud, pen)?;
         draw_marker::draw_marker(frame, hud, pen)?;
         keep_layout(hud);
     }
-    hud.block.quad.colour = 0xFFFF_FFFF;
-    if flags & 0x80 != 0 {
+    hud.block.quad.colour = rc2k_core::hud::quads::WHITE;
+    if has(flags, PACE_NOTES) {
         draw_signs::draw_signs(frame, hud, pen, &draw_signs::LAYOUT_0)?;
     }
     hud.block.texture = texture::NEEDLES_AND_DIGITS;
-    if flags & 1 != 0 {
+    if has(flags, REV_COUNTER) {
         dials::needle(frame, hud, pen, &dials::NEEDLE_0)?;
     }
-    if flags & 0x40 != 0 {
+    if has(flags, PROGRESS_BAR) {
         keep(hud, Keep::Bar);
         let panels = [
             (
@@ -115,9 +118,8 @@ pub(super) fn layout_0_on(frame: &Frame, hud: &mut Hud, pen: Pen, map: u32) -> R
         }
         keep_layout(hud);
     }
-    if flags & 2 != 0 {
-        let v = panel.view_a.place;
-        if v != 0xFFFF_FFFF {
+    if has(flags, DRIVER_INFO) {
+        if let Some(v) = panel.view_a.place {
             let d = time_digits(hud, v, 2);
             sign(hud, v, 0, 1);
             sprite(frame, hud, pen, d[4], 0x60, row(frame, 0x36))?;
@@ -129,7 +131,7 @@ pub(super) fn layout_0_on(frame: &Frame, hud: &mut Hud, pen: Pen, map: u32) -> R
         let xs = [0x2E, 0x42, 0x56, 0x5E, 0x72, 0x86, 0x8E, 0xA2];
         lap_panel(frame, hud, pen, t, xs, row(frame, 0x63))?;
     }
-    if flags & 0x20 != 0 {
+    if has(flags, CAR_INFO) {
         let v = panel.view_a.speed;
         leading_time(frame, hud, pen, v, [0x43, 0x57, 0x6B], 0x23F)?;
     }

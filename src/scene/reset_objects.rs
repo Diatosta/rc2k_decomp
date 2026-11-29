@@ -38,7 +38,7 @@ pub fn reset_objects(
             .tables
             .borrow_mut()
             .object_kinds
-            .fill(u32::MAX);
+            .fill(rc2k_core::scene::textures::NONE);
         Ok(())
     }
 }

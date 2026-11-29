@@ -6,6 +6,6 @@ use crate::system::owner::System;
 
 pub fn update_frame_clock(system: &System) -> u32 {
     let now = tick_count(&system.session.picture_clock);
-    system.clocks().frame.set(now);
-    now
+    system.clocks().frame.set(now.get());
+    now.get()
 }

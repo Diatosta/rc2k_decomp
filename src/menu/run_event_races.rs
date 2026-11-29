@@ -14,13 +14,15 @@
 
 use crate::errors::Fault;
 use crate::errors::{BadInput, Refused};
-use crate::memory::session::DwordLike;
-use crate::menu::drivers_store::IN_EVENT;
-use crate::menu::owner::{Cars, Play, Screens};
+
+use crate::game_data::drivers_store::IN_EVENT;
+use crate::game_data::owner::Cars;
+use crate::menu::owner::{Play, Screens};
 use crate::menu::standings::*;
 use crate::owners::Owners;
-use crate::race::owner::Race;
+use crate::race::state_store::{Word, state_word};
 use rc2k_core::menu::event_races::{self as races, PICKED, Step, Var};
+use rc2k_core::race::outcome::RaceOutcome;
 
 /// The game for `rc2k_core::menu::event_races`: the variables at their addresses, the
 /// steps, the race and the front end.
@@ -52,13 +54,11 @@ impl<'a> Game<'a> {
     }
 }
 
-/// The variables that are in the physics block.
-fn cell(race: &Race, v: Var) -> &dyn DwordLike {
+/// The variables that are words of the race's state.
+fn word(v: Var) -> Word {
     match v {
-        Var::CheatSwitch => &race.shared.state.settings.direction,
-        Var::RaceKept => &race.shared.state.settings.kept,
-        Var::Result => &race.shared.state.results.results[0].result,
-        Var::Result2 => &race.shared.state.results.results[1].result,
+        Var::CheatSwitch => state_word!(settings.direction),
+        Var::RaceKept => state_word!(settings.kept),
         Var::Cheats => unreachable!("the cheats are plain fields, `get` and `set` handle them"),
         Var::Kept => unreachable!("the kept word is a plain field, `get` and `set` handle it"),
         Var::GoesOn | Var::Current => {
@@ -72,22 +72,37 @@ impl races::EventRaces for Game<'_> {
 
     fn get(&mut self, v: Var) -> u32 {
         match v {
-            Var::Cheats => return self.play.cheats.read().cheats,
+            Var::Cheats => return self.owners.data.cheats.read().cheats,
             Var::Kept => return self.screens.flow.read().kept,
-            Var::GoesOn => return self.screens.event.read().event_goes_on,
+            Var::GoesOn => return u32::from(self.screens.event.read().event_goes_on),
             Var::Current => return self.screens.event.read().current_player,
             _ => {}
         }
-        cell(self.owners.race, v).get()
+        self.owners.race.shared.state.word(word(v))
+    }
+
+    fn outcome(&mut self, car: u32) -> RaceOutcome {
+        self.owners.race.shared.state.data().outcome(car as usize)
+    }
+
+    fn clear_outcome(&mut self, car: u32) {
+        self.owners
+            .race
+            .shared
+            .state
+            .data_mut()
+            .set_outcome(car as usize, RaceOutcome::NoResult);
     }
 
     fn set(&mut self, v: Var, value: u32) {
         match v {
-            Var::Cheats => self.play.cheats.write().cheats = value,
+            Var::Cheats => self.owners.data.cheats.write().cheats = value,
             Var::Kept => self.screens.flow.write().kept = value,
-            Var::GoesOn => self.screens.event.write().event_goes_on = value,
+            Var::GoesOn => {
+                self.screens.event.write().event_goes_on = rc2k_core::menu::flow::flag_of(value);
+            }
             Var::Current => self.screens.event.write().current_player = value,
-            _ => cell(self.owners.race, v).set(value),
+            _ => self.owners.race.shared.state.set_word(word(v), value),
         }
     }
 
@@ -105,40 +120,48 @@ impl races::EventRaces for Game<'_> {
                 tables,
             )?,
             Step::ResetPlayerTimes => {
-                crate::menu::reset_player_times::reset_player_times(screens, play)?;
+                crate::menu::reset_player_times::reset_player_times(
+                    screens,
+                    &self.owners.data.slots,
+                )?;
             }
             Step::StandingsFromDrivers => {
                 crate::menu::standings_from_drivers::standings_from_drivers(
-                    crate::strings::append_string_by_id::StringOwners::of(self.owners),
+                    self.owners.string_owners(),
                     self.cars,
                     tables,
                 )?;
             }
             Step::SortByTime => {
-                crate::menu::sort_standings_by_time::sort_standings_by_time(screens, play, tables)?;
+                crate::menu::sort_standings_by_time::sort_standings_by_time(
+                    screens,
+                    &self.owners.data.slots,
+                    tables,
+                )?;
             }
             Step::CopySummary => {
                 crate::menu::copy_standings_summary::copy_standings_summary(screens, tables)?;
             }
             Step::RaceInfo => {
-                // The summary's variable: 1 while it is there (the race reads it:
+                // The summary's block, 0 for none (the race reads it:
                 // `RACE_STATE.settings.rivals`).
-                race.shared
-                    .state
-                    .settings
-                    .rivals
-                    .set(play.champ_view.read().summary);
-                race.shared.state.settings.stage.set(
-                    self.pack
-                        .stage(&self.owners.system.records().stage_tables)?,
-                );
+                race.shared.state.data_mut().settings.rivals =
+                    play.champ_view.read().summary_word();
+                let stage = self
+                    .pack
+                    .stage(&self.owners.system.records().stage_tables())?;
+                race.shared.state.data_mut().settings.stage = stage;
             }
             Step::Race { next } => {
-                crate::race::single_rally_race::single_rally_race(self.owners, u32::from(next), 1)?;
+                crate::race::single_rally_race::single_rally_race(
+                    self.owners,
+                    u32::from(next),
+                    rc2k_core::menu::flow::RaceKind::Championship.word(),
+                )?;
             }
             Step::ReloadFrontEnd => crate::menu::reload_front_end::reload_front_end(self.owners)?,
             Step::ClearServiceSpent => {
-                crate::menu::clear_service_spent::clear_service_spent(play)?;
+                crate::menu::clear_service_spent::clear_service_spent(&self.owners.data.slots)?;
             }
         }
 
@@ -173,19 +196,20 @@ impl races::EventRaces for Game<'_> {
     }
 
     fn takes_part(&mut self, i: u32) -> bool {
-        player_in(self.play, i).get().entry == races::TAKES_PART
+        player(&self.owners.data.slots, i).get().participation()
+            == rc2k_core::menu::player::Participation::TakesPart
     }
 
     fn fourth_out(&mut self) {
-        player_in(self.play, 3).update(|q| {
-            q.time = races::FOURTH_TIME;
-            q.entry = races::FOURTH_ENTRY;
+        player(&self.owners.data.slots, 3).update(|q| {
+            q.time = rc2k_core::menu::event::NO_TIME;
+            q.set_participation(rc2k_core::menu::player::Participation::Out);
         });
     }
 }
 
 pub fn run_event_races(o: Owners<'static>) -> Result<(), Refused> {
-    let (cars, screens, play) = (&o.menus.cars, &o.menus.screens, &o.menus.play);
+    let (cars, screens, play) = (&o.data.cars, &o.menus.screens, &o.menus.play);
     let walked = walked(cars)?;
     let few_running = walked < PICKED as usize
         || cars.drivers.read().drivers[..PICKED as usize]
@@ -196,16 +220,11 @@ pub fn run_event_races(o: Owners<'static>) -> Result<(), Refused> {
     if few_running {
         return Err(BadInput("fewer than 178 drivers, or fewer than four still running").into());
     }
-    let mode: u32 = screens.event.read().event_kind;
-    if let Some((n, _)) = races::players_of(mode)
-        && n > 4
-    {
-        return Err(BadInput("a player of the event's mode missing").into());
-    }
-    let reset_only = { play.champ_view.read().reset_times } == 1;
+    let mode = races::RacesMode::of_event_mode(screens.event.read().event_kind);
+    let reset_only = play.champ_view.read().reset_times;
     let rec = crate::menu::calc_cpu_times::record(screens, o.system, &o.saves.best_tables)?;
     crate::menu::calc_cpu_times::check(cars, screens, o.system, o.race, rec)?;
-    let pack = crate::records::trakpak_entry::track_of(&o.system.records().stage_tables, rec)?;
+    let pack = crate::records::trakpak_entry::track_of(&o.system.records().stage_tables(), rec)?;
     let mut game = Game {
         cars,
         screens,

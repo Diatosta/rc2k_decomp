@@ -5,41 +5,61 @@
 use crate::errors::Refused;
 use crate::install::folders::{Folders, Native};
 use crate::install::owner::Install;
-use rc2k_core::install::model::{EditHost, Facts, List};
+use rc2k_core::install::flow::Page;
+use rc2k_core::install::model::{EditHost, Facts, PathProblem};
 use std::cell::Cell;
 
-/// The item each list had highlighted when it was left.
-pub struct Highlights([Cell<u32>; 8]);
+/// The item each page had highlighted when it was left.
+pub struct Highlights {
+    language: Cell<usize>,
+    main: Cell<usize>,
+    drive: Cell<usize>,
+    folder: Cell<usize>,
+    no_room: Cell<usize>,
+    removal: Cell<usize>,
+}
 
 impl Highlights {
+    /// Every page on the item it first shows highlighted.
     pub const fn new() -> Self {
-        let mut cells = [const { Cell::new(0) }; 8];
-        let mut n = 0;
-        while n < cells.len() {
-            cells[n] = Cell::new(List::ALL[n].first_highlight());
-            n += 1;
+        Self {
+            language: Cell::new(Page::Language.first_highlight()),
+            main: Cell::new(Page::Main.first_highlight()),
+            drive: Cell::new(Page::Drive.first_highlight()),
+            folder: Cell::new(Page::Folder.first_highlight()),
+            no_room: Cell::new(Page::NoRoom.first_highlight()),
+            removal: Cell::new(Page::Removal.first_highlight()),
         }
-        Self(cells)
     }
 
-    pub fn get(&self, list: List) -> u32 {
-        self.0[list as usize].get()
+    fn of(&self, page: Page) -> &Cell<usize> {
+        match page {
+            Page::Language => &self.language,
+            Page::Main => &self.main,
+            Page::Drive => &self.drive,
+            Page::Folder => &self.folder,
+            Page::NoRoom => &self.no_room,
+            Page::Removal => &self.removal,
+        }
     }
 
-    pub fn set(&self, list: List, highlight: u32) {
-        self.0[list as usize].set(highlight);
+    pub fn get(&self, page: Page) -> usize {
+        self.of(page).get()
+    }
+
+    pub fn set(&self, page: Page, highlight: usize) {
+        self.of(page).set(highlight);
     }
 }
 
 /// What the pages depend on, as the installer is now.
-pub(super) fn facts(install: &Install) -> Facts {
+pub(super) fn facts(install: &Install, path_problem: PathProblem) -> Facts {
     Facts {
         same_version: install.run.same_version.get(),
-        installed: install.names.status.get() != 0,
-        update_entry: install.flags.update_entry.get(),
-        languages: install.names.language_count.get(),
-        drives: install.run.drive_count.get(),
-        path_problem: install.run.path_problem.get().code(),
+        installed: install.names.status.get().is_recorded(),
+        languages: install.names.language_count(),
+        drives: install.run.drive_count(),
+        path_problem,
         folder_most: <Native as Folders>::field_most(FOLDER_MOST),
         folder_width: <Native as Folders>::field_width(FOLDER_WIDTH),
     }
@@ -55,30 +75,23 @@ pub(super) const TEXT_AT: usize = if <Native as Folders>::DRIVES { 2 } else { 0 
 
 /// The folder field's text: the folder typed from `TEXT_AT` to its NUL.
 pub(super) fn typed_text(install: &Install) -> Vec<u8> {
-    install.paths.typed.text_from(TEXT_AT)
+    crate::files::ansi_bytes(&install.paths.typed.text_from(TEXT_AT))
 }
 
-/// `text` as the folder field's text (cut to its place, NUL-ended).
+/// `text` as the folder field's text (cut to its place).
 pub(super) fn store_typed_text(install: &Install, text: &[u8]) {
-    install.paths.typed.set_from(TEXT_AT, text);
-}
-
-/// The font of an edit's kind.
-pub(super) fn edit_font(
-    install: &Install,
-    font_kind: u8,
-) -> Result<crate::gfx::typefaces::FontId, crate::errors::BadInput> {
-    let font = crate::install::vars::InstallerPages::kind_font(install, 5 + 8 * font_kind as u32);
-    crate::install::vars::InstallerPages::font_of(install, u32::from(font))
+    let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
+    install
+        .paths
+        .typed
+        .set_from(TEXT_AT, &crate::files::ansi_text(&text[..end]));
 }
 
 /// What the folder field's keys ask of the installer: the width of a text in the field's font,
 /// the strings, the system's first folder.
 pub(super) struct FolderHost {
     pub so: crate::strings::append_string_by_id::StringOwners<'static>,
-    pub install: &'static Install,
     pub gfx: &'static crate::gfx::owner::Gfx,
-    pub font_kind: u8,
     pub most: u8,
 }
 
@@ -92,7 +105,7 @@ impl EditHost for FolderHost {
         let limit = u32::from(self.most)
             .wrapping_add(TEXT_AT as u32)
             .wrapping_add(1);
-        let font = edit_font(self.install, self.font_kind)?;
+        let font = crate::install::page_fonts::MEASURING_FONT;
         let (width, _) = crate::install::installer::measure_text(font, &measured, limit, self.gfx)?;
         Ok(width)
     }
@@ -107,7 +120,8 @@ impl EditHost for FolderHost {
         // The folder typed holds it as the field's text, whole when the field starts at its start.
         <Native as Folders>::first_folder()
             .filter(|_| TEXT_AT == 0)
-            .map(|mut first| {
+            .map(|first| {
+                let mut first = crate::files::ansi_bytes(&first);
                 first.truncate(255);
                 first
             })

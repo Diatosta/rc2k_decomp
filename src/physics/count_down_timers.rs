@@ -22,7 +22,7 @@ pub(super) fn count_down_timers(car: &mut Car, vars: &RaceVars) {
     let facts = StepFacts {
         steps: car.run_ticks,
         switches: [car.finish_flag, car.go_stand_timer, car.started_stand_timer],
-        mode: vars.run_kind.get(),
+        mode: vars.run_kind,
         bits: car.parts_present,
         gear: car.gear,
         figure: car.engine_speed_scaled,

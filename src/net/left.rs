@@ -10,6 +10,8 @@
 
 use crate::net::owner::Net;
 use crate::race::owner::Race;
+use rc2k_core::net::ids::PlayerId;
+use rc2k_core::race::cars::DriverKind;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -73,14 +75,17 @@ fn forget() {
     notices().clear();
 }
 
-/// The session's player with DirectPlay id `id` was destroyed (the receiving thread): in a race,
+/// The session's player with id `id` was destroyed (the receiving thread): in a race,
 /// that player has left it.
-pub(super) fn player_destroyed(net: &Net, id: u32) {
+pub(super) fn player_destroyed(net: &Net, id: PlayerId) {
     if !RACING.load(Ordering::SeqCst) || !net.race_slot.is_on() {
         return;
     }
     for n in 0..net.race_slot.players().min(PLAYERS as u32) {
-        let known = net.vars.player_block(n).is_ok_and(|b| b.id.get() == id);
+        let known = net
+            .vars
+            .player_block(n)
+            .is_ok_and(|b| b.id.get() == Some(id));
         if known && n != net.race_slot.player() {
             LEFT[n as usize].store(true, Ordering::SeqCst);
         }
@@ -140,7 +145,7 @@ pub fn apply(race: &Race, net: &Net) {
     if car.finish_flag != 0 {
         return;
     }
-    car.driver_kind = 0u32;
+    car.driver_kind = DriverKind::Empty;
     let block = net.vars.player_block(number as u32);
     let name = block.map(|b| b.name.text().to_vec()).unwrap_or_default();
     let id = rc2k_core::strings::own::id::LEFT_RACE;

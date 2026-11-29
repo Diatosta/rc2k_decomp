@@ -7,12 +7,15 @@ use crate::errors::{BadInput, Refused};
 use crate::menu::owner::Menus;
 use crate::menu::standings::*;
 
-pub fn inspection_faults(menus: &Menus) -> Result<(), Refused> {
+pub fn inspection_faults(
+    menus: &Menus,
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), Refused> {
     let n: u32 = menus.screens.event.read().current_player;
     if n >= 4 {
         return Err(BadInput("a current player past 3 or missing").into());
     }
-    let p = player(menus, n);
+    let p = player(&data.slots, n);
     let fault = crate::errors::Fault::default();
     let flags =
         rc2k_core::menu::inspection::faults(|k| fault.ok(past_limit(&menus.screens, p, k as u32)));

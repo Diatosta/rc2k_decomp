@@ -5,6 +5,7 @@
 
 pub(crate) mod close_stream;
 pub(crate) mod copy_file;
+pub(crate) mod damaged_data;
 pub(crate) mod directories;
 pub(crate) mod drive_free_space_kb;
 pub(crate) mod drive_type;
@@ -34,6 +35,12 @@ pub(crate) mod write_stream_block;
 
 pub use rc2k_core::files::ansi::{ansi_bytes, ansi_text};
 
+/// A failed file job in the log: what the game was doing (`job`), the file (`path`, without its
+/// NUL) and the step and the system's reason it stopped at.
+pub fn log_failure(job: &str, path: &[u8], failure: &rc2k_core::files::io::IoFailure) {
+    crate::program_log::log(&format!("files: {job} \"{}\": {failure}", ansi_text(path)));
+}
+
 /// The text in `bytes` up to its NUL (not included); a text with no NUL in them is refused.
 pub fn cstring_in(bytes: &[u8]) -> Result<Vec<u8>, crate::errors::BadInput> {
     match bytes.iter().position(|&b| b == 0) {
@@ -52,6 +59,11 @@ pub fn host_path(path: &[u8]) -> std::path::PathBuf {
         Some(own) => host_path_of(&own),
         None => host_path_of(path),
     }
+}
+
+/// `host_path` for a path held as text (the installer's): the same conversion.
+pub fn host_path_text(path: &str) -> std::path::PathBuf {
+    host_path(&ansi_bytes(path))
 }
 
 /// `host_path` for a path the instance does not redirect (the folder's own).
@@ -86,31 +98,41 @@ fn host_path_of(path: &[u8]) -> std::path::PathBuf {
         PathBuf::new()
     };
     for name in text.split('/').filter(|n| !n.is_empty()) {
-        if name == "." || name == ".." {
-            at = at.join(name);
-            continue;
-        }
-        // A name the folder's listing already holds is taken from it: one lookup for every
-        // later file of the folder (a listing and a stat each cost far more than the lookup on
-        // the browser's file storage).
-        if let Some(real) = folder_names::known(&at, name) {
-            at = at.join(real);
-            continue;
-        }
-        let exact = at.join(name);
-        if exact.symlink_metadata().is_ok() {
-            at = exact;
-            continue;
-        }
-        at = match folder_names::found_in(&at, name) {
-            Some(real) => at.join(real),
-            None => exact,
-        };
+        at = find_in(&at, name);
     }
     if text.ends_with('/') {
         at.push("");
     }
     at
+}
+
+/// `name` in `folder` as the disk spells it, without regard to case: the path of the entry that
+/// is there, else `name` as written (a file to be made). `.` and `..` are kept.
+#[cfg(unix)]
+pub fn find_in(folder: &std::path::Path, name: &str) -> std::path::PathBuf {
+    if name == "." || name == ".." {
+        return folder.join(name);
+    }
+    // A name the folder's listing already holds is taken from it: one lookup for every later
+    // file of the folder (a listing and a stat each cost far more than the lookup on the
+    // browser's file storage).
+    if let Some(real) = folder_names::known(folder, name) {
+        return folder.join(real);
+    }
+    let exact = folder.join(name);
+    if exact.symlink_metadata().is_ok() {
+        return exact;
+    }
+    match folder_names::found_in(folder, name) {
+        Some(real) => folder.join(real),
+        None => exact,
+    }
+}
+
+/// `name` in `folder`: where the system's names do not depend on case, as written.
+#[cfg(windows)]
+pub fn find_in(folder: &std::path::Path, name: &str) -> std::path::PathBuf {
+    folder.join(name)
 }
 
 /// The names of the folders the game's paths went through, as they are written on the disk, for
@@ -222,7 +244,7 @@ pub mod state {
     }
     /// How the game is installed (0 .. 3), as the installer's record says; `resolve_path` looks at
     /// it.
-    pub static MEDIA_MODE: crate::memory::session::Dword = crate::memory::session::Dword::new(0);
+    pub static MEDIA_MODE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     /// The base directory (0x100 bytes) and, after it, the locale directory (0x100 bytes):
     /// strings, empty at the start.
     pub const DIRECTORIES_LEN: usize = 0x200;
@@ -246,6 +268,11 @@ pub mod state {
     /// Directory `n`'s first byte (0 base, 1 locale).
     pub fn directory_byte(n: usize) -> u8 {
         DIRECTORIES.get(n * DIRECTORY_LEN as usize)
+    }
+
+    /// Whether directory `n` holds a text (its first byte is not the NUL).
+    pub fn directory_is_set(n: usize) -> bool {
+        directory_byte(n) != 0
     }
 
     pub fn set_directory_byte(n: usize, byte: u8) {

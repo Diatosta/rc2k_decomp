@@ -69,12 +69,6 @@ impl<C: crate::memory::session::Cell32> MatrixWords for [C] {
     }
 }
 
-impl<C: crate::memory::session::Cell32, const N: usize> MatrixWords for [C; N] {
-    fn word(&self, n: usize) -> Option<u32> {
-        self.get(n).map(C::bits)
-    }
-}
-
 impl<const N: usize> MatrixWords for crate::memory::plain_floats::PlainFloats<N> {
     fn word(&self, n: usize) -> Option<u32> {
         (n < N).then(|| self.bits_at(n))
@@ -100,23 +94,6 @@ pub(super) fn matrix_float(
     matrix_cell(matrix, offset).map(f32::from_bits)
 }
 
-/// The car the emitters are on (`EmitterVars.car`, a handle); refused when none is set.
-pub(super) fn emitting_car(
-    effects: &crate::effects::owner::Effects,
-) -> Result<&'static CarEffects, BadInput> {
-    effects
-        .car_record(effects.kinds.emitter.borrow().car)
-        .ok_or(BadInput("no car for the emitters"))
-}
-
-/// Whether the emitters are on a car whose matrix is set (the emitters' refusal).
-pub(super) fn car_with_matrix(effects: &Effects) -> Result<bool, Refused> {
-    match effects.car_record(effects.kinds.emitter.borrow().car) {
-        Some(car) => Ok(effects.has_whole(car)),
-        None => Ok(false),
-    }
-}
-
 /// The rate gate's outcome, worked out without writing.
 pub struct Gate {
     /// `RingWork.rate`.
@@ -135,8 +112,8 @@ pub fn gate(
     effects: &Effects,
     wheel: &MarkRecord,
     object: &CarEffects,
-    a: &impl crate::memory::session::Cell32,
-    b: &impl crate::memory::session::Cell32,
+    a: impl crate::math::x87::Flt,
+    b: impl crate::math::x87::Flt,
     k: &[f32; 4],
 ) -> Result<Gate, Refused> {
     Ok({
@@ -153,7 +130,7 @@ pub(super) fn gate_with(
     rate: i32,
 ) -> Result<Gate, Refused> {
     Ok({
-        let sum = object.rate.get().wrapping_add(rate as u32);
+        let sum = object.rate.wrapping_add(rate as u32);
         if (sum as i32) < 0x1000 {
             return Ok(Gate {
                 rate,
@@ -161,7 +138,7 @@ pub(super) fn gate_with(
                 passes: false,
             });
         }
-        let total = wheel.pace.get().wrapping_add(object.pace.get());
+        let total = wheel.pace.wrapping_add(object.pace);
         let limit = sum.wrapping_add(sum).wrapping_sub(sum >> 1);
         if (total as i32) < limit as i32 {
             return Ok(Gate {
@@ -174,7 +151,7 @@ pub(super) fn gate_with(
         let rest = (total as i64 % limit as i32 as i64) as u32;
         // Moving unless both are plain zero (the bits tested).
         let still = |v: f32| v == 0.0 && v.is_sign_positive();
-        let moving = !still(wheel.local_velocity_x.get()) || !still(wheel.local_velocity_z.get());
+        let moving = !still(wheel.local_velocity_x) || !still(wheel.local_velocity_z);
         Gate {
             rate,
             count: Some(rest),

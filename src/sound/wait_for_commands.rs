@@ -40,6 +40,6 @@ impl Parts for Game {
 }
 
 /// With the game's parts: what `start` and the route call.
-pub fn wait_in_game(o: crate::owners::Owners<'static>) {
+pub fn wait_for_sound_commands(o: crate::owners::Owners<'static>) {
     wait_for_commands(&mut Game { o });
 }

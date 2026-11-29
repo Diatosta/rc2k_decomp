@@ -10,7 +10,7 @@
 //! `menu::handle_keys`: 1 next frame, 2 (Escape) leave, 3 (Enter) the highlighted item's action
 //! runs (`menu::run_item_action`, the highlight saved to the screen's variable around it); then
 //! leave if `loop_flags.ask_leave`, `event.event_over` or `loop_flags.leave_screen` (cleared) is
-//! set, else next frame if `draw_work.action_mode` is 2, else leave if `loop_flags.event_left`
+//! set, else next frame if `draw_work.action_stays` is set, else leave if `loop_flags.event_left`
 //! is set, else set up again; anything else leaves. Optional per-screen behaviour is described
 //! at the fields of `Screen`.
 //!
@@ -22,7 +22,7 @@
 //!
 //! A refusal goes back to the loop's caller; a failed `Step::CallOrFatal` is the fatal error.
 
-use crate::errors::{FatalError, Refused};
+use crate::errors::{BadInput, FatalError, Refused};
 use crate::input::take_key::take_key;
 use crate::menu::handle_keys::handle_keys;
 use crate::menu::lists_store::{CarList, CarListParts};
@@ -36,10 +36,26 @@ use crate::menu::update_blink::update_blink;
 use crate::owners::Owners;
 use crate::program_log::log;
 use crate::system::owner::System;
+use rc2k_core::menu::event::MapStage;
 pub use rc2k_core::menu::keys::MenuSound;
 use rc2k_core::menu::keys::Pressed;
 pub use rc2k_core::menu::screen_loop::{ActionResult, Exit};
 use rc2k_core::menu::screen_loop::{AskShape, Place, ScreenHost, Shape, screen_loop as core_loop};
+use std::sync::OnceLock;
+
+/// What runs in a menu's frame on behalf of the developers' pages: it runs the screen a page
+/// asked for and says whether it ran one.
+pub type DebugServe = fn(Owners<'static>) -> Result<bool, Refused>;
+
+static DEBUG_SERVE: OnceLock<DebugServe> = OnceLock::new();
+
+/// Registers the developers' pages' part of a menu's frame, once, at the program's start (the
+/// menu does not name the pages). Without one, a menu's frame serves nothing.
+pub fn set_debug_serve(serve: DebugServe) {
+    if DEBUG_SERVE.set(serve).is_err() {
+        crate::program_log::log("menu: the developers' pages were registered twice");
+    }
+}
 
 /// The frame routine a screen runs each frame (named in the screen's description).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -57,88 +73,60 @@ pub enum ScreenVar {
     ArcadeLevel,
     /// `play.arcade.stage`.
     ArcadeStage,
-    /// `play.champ_view.stage_mode`.
-    StageMode,
     /// `play.cheats.notice_due`.
     NoticeDue,
-    /// `screens.draw_work.action_mode`.
-    ActionMode,
-    /// `screens.event.clears_escape_flag`.
-    ClearsEscapeFlag,
     /// `screens.event.current_player`.
     CurrentPlayer,
     /// `screens.event.stage_in_section`.
     EventIndex,
     /// `screens.event.section`.
     EventSection,
-    /// `screens.event.service.next`.
-    ServiceNext,
     /// `screens.event.stage.group`.
     StageGroup,
     /// `screens.event.stage.number`.
     StageNumber,
     /// `screens.event.stage.sub`.
     StageSub,
-    /// `screens.flow.left_service`.
-    LeftService,
-    /// `screens.flow.quiet`.
-    Quiet,
     /// The highlighted item, `screens.loop_flags.item`.
     Highlight,
     /// The highlight a screen keeps between visits: `screens.items.current[slot]`.
     SavedItem(usize),
-    /// `tables.pages.yes_no_answer`.
-    YesNoAnswer,
 }
 
 impl ScreenVar {
     /// The variable's value in `menus`.
-    pub fn get(self, menus: &Menus) -> u32 {
+    pub fn get(self, menus: &Menus, data: &crate::game_data::owner::GameData) -> u32 {
         let screens = &menus.screens;
         match self {
             ScreenVar::ArcadeLevel => menus.play.arcade.read().level,
             ScreenVar::ArcadeStage => menus.play.arcade.read().stage,
-            ScreenVar::StageMode => menus.play.champ_view.read().stage_mode,
-            ScreenVar::NoticeDue => menus.play.cheats.read().notice_due,
-            ScreenVar::ActionMode => screens.draw_work.read().action_mode,
-            ScreenVar::ClearsEscapeFlag => screens.event.read().clears_escape_flag,
+            ScreenVar::NoticeDue => data.cheats.read().notice_due,
             ScreenVar::CurrentPlayer => screens.event.read().current_player,
             ScreenVar::EventIndex => screens.event.read().stage_in_section,
             ScreenVar::EventSection => screens.event.read().section,
-            ScreenVar::ServiceNext => screens.event.read().service.next,
             ScreenVar::StageGroup => screens.event.read().stage.group,
             ScreenVar::StageNumber => screens.event.read().stage.number,
             ScreenVar::StageSub => screens.event.read().stage.sub,
-            ScreenVar::LeftService => screens.flow.read().left_service,
-            ScreenVar::Quiet => screens.flow.read().quiet,
             ScreenVar::Highlight => screens.loop_flags.read().item,
             ScreenVar::SavedItem(slot) => screens.items.current(slot),
-            ScreenVar::YesNoAnswer => menus.tables.pages.read().yes_no_answer,
         }
     }
 
     /// Sets the variable in `menus`.
-    pub fn set(self, menus: &Menus, value: u32) {
+    pub fn set(self, menus: &Menus, value: u32, data: &crate::game_data::owner::GameData) {
         let screens = &menus.screens;
         match self {
             ScreenVar::ArcadeLevel => menus.play.arcade.write().level = value,
             ScreenVar::ArcadeStage => menus.play.arcade.write().stage = value,
-            ScreenVar::StageMode => menus.play.champ_view.write().stage_mode = value,
-            ScreenVar::NoticeDue => menus.play.cheats.write().notice_due = value,
-            ScreenVar::ActionMode => screens.draw_work.write().action_mode = value,
-            ScreenVar::ClearsEscapeFlag => screens.event.write().clears_escape_flag = value,
+            ScreenVar::NoticeDue => data.cheats.write().notice_due = value,
             ScreenVar::CurrentPlayer => screens.event.write().current_player = value,
             ScreenVar::EventIndex => screens.event.write().stage_in_section = value,
             ScreenVar::EventSection => screens.event.write().section = value,
-            ScreenVar::ServiceNext => screens.event.write().service.next = value,
             ScreenVar::StageGroup => screens.event.write().stage.group = value,
             ScreenVar::StageNumber => screens.event.write().stage.number = value,
             ScreenVar::StageSub => screens.event.write().stage.sub = value,
-            ScreenVar::LeftService => screens.flow.write().left_service = value,
-            ScreenVar::Quiet => screens.flow.write().quiet = value,
             ScreenVar::Highlight => screens.loop_flags.write().item = value,
             ScreenVar::SavedItem(slot) => screens.items.set_current(slot, value),
-            ScreenVar::YesNoAnswer => menus.tables.pages.write().yes_no_answer = value,
         }
     }
 }
@@ -166,6 +154,16 @@ pub enum ScreenFlag {
     StandingsShown,
     /// `tables.captions.left_by_key`.
     LeftByKey,
+    /// `screens.draw_work.action_stays`.
+    ActionStays,
+    /// `tables.pages.said_yes`.
+    SaidYes,
+    /// `screens.flow.left_service`.
+    LeftService,
+    /// `screens.flow.quiet`.
+    Quiet,
+    /// `screens.event.service.next`.
+    ServiceNext,
 }
 
 impl ScreenFlag {
@@ -183,6 +181,11 @@ impl ScreenFlag {
             ScreenFlag::SkipEditValues => screens.state.read().menus.skip_edit_values,
             ScreenFlag::StandingsShown => screens.state.read().menus.standings_shown,
             ScreenFlag::LeftByKey => menus.tables.captions.read().left_by_key,
+            ScreenFlag::ActionStays => screens.draw_work.read().action_stays,
+            ScreenFlag::SaidYes => menus.tables.pages.read().said_yes,
+            ScreenFlag::LeftService => screens.flow.read().left_service,
+            ScreenFlag::Quiet => screens.flow.read().quiet,
+            ScreenFlag::ServiceNext => screens.event.read().service.next,
         }
     }
 
@@ -200,6 +203,11 @@ impl ScreenFlag {
             ScreenFlag::SkipEditValues => screens.state.write().menus.skip_edit_values = on,
             ScreenFlag::StandingsShown => screens.state.write().menus.standings_shown = on,
             ScreenFlag::LeftByKey => menus.tables.captions.write().left_by_key = on,
+            ScreenFlag::ActionStays => screens.draw_work.write().action_stays = on,
+            ScreenFlag::SaidYes => menus.tables.pages.write().said_yes = on,
+            ScreenFlag::LeftService => screens.flow.write().left_service = on,
+            ScreenFlag::Quiet => screens.flow.write().quiet = on,
+            ScreenFlag::ServiceNext => screens.event.write().service.next = on,
         }
     }
 }
@@ -345,6 +353,8 @@ pub enum Step {
     Call(Callee),
     /// Writes a game variable.
     Write(ScreenVar, u32),
+    /// Sets the stage the stage pages' map shows.
+    ShowMap(MapStage),
     /// Sets or clears a game flag.
     WriteFlag(ScreenFlag, bool),
     /// Sets the menu's sound variable.
@@ -387,9 +397,11 @@ impl Step {
         &self,
         menus: &Menus,
         scratch: &crate::scene::scratch_store::DrawingScratch,
+        data: &crate::game_data::owner::GameData,
     ) -> bool {
         match *self {
-            Step::Write(variable, value) => variable.set(menus, value),
+            Step::Write(variable, value) => variable.set(menus, value, data),
+            Step::ShowMap(stage) => menus.play.champ_view.write().stage_mode = stage,
             Step::WriteFlag(flag, on) => flag.set(menus, on),
             Step::Sound(sound) => menus.screens.entry.set_sound(sound),
             Step::WriteScene(variable, value) => variable.set(scratch, value),
@@ -499,7 +511,7 @@ pub struct Frames {
     /// set-up and before each frame, and a list of their own in the scene list only here.
     pub first_frame_lists: Option<&'static [List]>,
     /// "Next frame" (after `handle_keys` returns 1, and after an action that leaves 2 in
-    /// `draw_work.action_mode`) goes to the `after_first_frame` steps, not past them. A `Flow`
+    /// `draw_work.action_stays`) goes to the `after_first_frame` steps, not past them. A `Flow`
     /// those steps return is honoured on every screen.
     pub next_frame_repeats_first: bool,
     /// Steps before the first frame after set-up.
@@ -566,7 +578,7 @@ pub struct Screen {
     pub after_restored: &'static [Step],
     /// What the loop returns, where it returns something: read from the game's
     /// variables as the loop leaves them.
-    pub result: Option<fn(&Menus) -> u32>,
+    pub result: Option<fn(&Menus) -> Option<u32>>,
     /// `captions.left_by_key` is cleared and the highlight put in place (with the Escape check)
     /// after the first frame, not at the start of set-up, and set-up stores neither
     /// `entry.menu_sound` nor `loop_flags.leave_screen` after the lists: the main menu.
@@ -628,7 +640,7 @@ impl Screen {
 }
 
 /// What a screen is entered with that its steps read: the list of cars its carousel shows
-/// (`scene::set_up_carousel` reads it for menus 0xD and 0xE).
+/// (`scene::set_up_carousel` reads it for the given-cars menus).
 /// It also carries the menus' owner, which the steps read.
 #[derive(Clone, Copy)]
 pub struct Entry {
@@ -657,6 +669,7 @@ impl Entry {
     pub fn set_up(&self) -> SetUp<'_> {
         SetUp {
             menus: self.menus,
+            data: self.owners.data,
             cars: self.cars,
             front_end: self.front_end,
             race: self.owners.race,
@@ -690,6 +703,7 @@ impl Entry {
 #[derive(Clone, Copy)]
 pub struct SetUp<'a> {
     pub menus: &'a Menus,
+    pub data: &'a crate::game_data::owner::GameData,
     pub cars: Option<CarList>,
     front_end: &'a crate::scene::polygon_work_store::PolygonWork,
     race: &'a crate::race::owner::Race,
@@ -733,7 +747,7 @@ impl SetUp<'_> {
     /// Sets up the carousel with the given list of cars.
     pub(super) fn carousel_with(&self, cars: Option<CarList>) -> Result<(), Refused> {
         crate::scene::set_up_carousel::set_up_carousel(
-            CarListParts::of(self.menus),
+            CarListParts::of(self.menus, self.data),
             &self.scene.scratch,
             cars,
         )
@@ -755,11 +769,12 @@ pub(super) fn prepare_scene(owners: &Owners<'static>) {
     );
 }
 
-/// `scene::set_up_carousel`, with the list of cars menus 0xD and 0xE show.
+/// `scene::set_up_carousel`, with the list of cars the given-cars menus show.
 /// (`_scene`: the loops pass it; the carousel's set-up writes the front end's slot.)
 pub fn carousel(entry: &Entry, cars: Option<CarList>) -> Result<(), Refused> {
+    let data = entry.owners.data;
     crate::scene::set_up_carousel::set_up_carousel(
-        CarListParts::of(entry.menus),
+        CarListParts::of(entry.menus, data),
         &entry.owners.scene.scratch,
         cars,
     )
@@ -843,9 +858,20 @@ pub enum Callee {
     SetUpFrontEndScene,
 }
 
+/// How a called function ended.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Outcome {
+    /// It went through (the only outcome of most).
+    Done,
+    /// It stopped short: a picture that did not load, or the replay name entry's early exit
+    /// (Escape, or the cursor off).
+    Stopped,
+}
+
 impl Callee {
-    /// Runs the function: whether it failed (false for those that cannot).
-    pub fn run(self, entry: &Entry) -> Result<bool, Refused> {
+    /// Runs the function.
+    pub fn run(self, entry: &Entry) -> Result<Outcome, Refused> {
+        let data = entry.owners.data;
         let menus = entry.menus;
         let (audio, input, sound) = (entry.owners.audio, entry.owners.input, entry.owners.sound);
         let play = &menus.play;
@@ -867,7 +893,7 @@ impl Callee {
                 )?;
             }
             Self::PrepareScene => prepare_scene(&entry.owners),
-            Self::ApplyController => ci::apply_controller(menus, input)?,
+            Self::ApplyController => ci::apply_controller(menus, input, data)?,
             Self::ReleaseController => ci::release_controller(input),
             Self::DrawStageMap => crate::menu::stage_choice::draw_stage_map(entry.owners)?,
             Self::StopStream => crate::sound::stop_stream::stop_stream(entry.owners),
@@ -888,13 +914,14 @@ impl Callee {
                 menus,
                 sound,
                 &audio.sample_names,
+                data,
             )?,
             Self::AxisMoved(axis) => {
                 // The bindings page is entered: the player's profile is kept for its undo, the
                 // page waits a moment before it reads the controller.
                 if axis == 0 {
                     let current = menus.screens.event.read().current_player;
-                    if let Some(player) = crate::menu::player::player(menus, current) {
+                    if let Some(player) = crate::game_data::player::player(&data.slots, current) {
                         crate::input::profiles::remember_for_undo(
                             input,
                             current,
@@ -904,18 +931,21 @@ impl Callee {
                     crate::system::pause::hold(entry.owners, 250);
                 }
             }
-            Self::RankStageTimes => rs::rank_stage_times(menus)?,
-            Self::RankTotals => rs::rank_totals(menus)?,
-            Self::ScoreFourPlayers => rs::score_four_players(menus, entry.owners.system)?,
-            Self::ScoreTwoPlayers => rs::score_two_players(menus, entry.owners.system)?,
+            Self::RankStageTimes => rs::rank_stage_times(menus, data)?,
+            Self::RankTotals => rs::rank_totals(menus, data)?,
+            Self::ScoreFourPlayers => rs::score_four_players(menus, entry.owners.system, data)?,
+            Self::ScoreTwoPlayers => rs::score_two_players(menus, entry.owners.system, data)?,
             Self::PlayStageSpeech => v::play_stage_speech(entry.owners)?,
             Self::PlayRallySpeech => v::play_rally_speech(entry.owners)?,
             Self::LoadWelcomePicture => v::load_welcome_picture(entry.owners)?,
-            Self::LoadServiceBackground => crate::service::load_background::load_background_in(
-                menus,
-                entry.owners.gfx,
-                entry.owners.system,
-            )?,
+            Self::LoadServiceBackground => {
+                crate::menu::service_area::load_background::load_background_in(
+                    menus,
+                    entry.owners.gfx,
+                    entry.owners.system,
+                    data,
+                )?;
+            }
             Self::MarkStageChoice => {
                 crate::menu::mark_stage_choice::mark_stage_choice(&play.champ_view);
             }
@@ -925,34 +955,43 @@ impl Callee {
                     menus,
                     screens,
                     &mut GameCanvas::new(entry.owners.gfx),
+                    data,
                 )?;
             }
             Self::EditSetupName => {
-                crate::service::edit_setup_name::edit_setup_name(
+                crate::menu::service_area::edit_setup_name::edit_setup_name(
                     entry.owners.input,
-                    crate::strings::append_string_by_id::StringOwners::of(entry.owners),
+                    entry.owners.string_owners(),
                     menus,
-                    &menus.service,
+                    &data.service,
                     &mut GameCanvas::new(entry.owners.gfx),
+                    data,
                 )?;
             }
             Self::EditSavegameName => crate::menu::edit_savegame_name::edit_savegame_name(
                 entry.owners.input,
-                crate::strings::append_string_by_id::StringOwners::of(entry.owners),
+                entry.owners.string_owners(),
                 menus,
                 entry.owners.saves,
                 &mut GameCanvas::new(entry.owners.gfx),
                 &mut |slot| {
-                    crate::menu::edit_savegame_name::save_game(menus, entry.owners.saves, slot);
+                    crate::menu::edit_savegame_name::save_game(
+                        menus,
+                        entry.owners.saves,
+                        slot,
+                        data,
+                    );
                 },
+                data,
             )?,
             Self::EditReplayName => {
                 return crate::menu::edit_replay_name::edit_replay_name(
                     entry.owners.input,
-                    crate::strings::append_string_by_id::StringOwners::of(entry.owners),
+                    entry.owners.string_owners(),
                     menus,
                     entry.owners.race,
                     &mut GameCanvas::new(entry.owners.gfx),
+                    data,
                 );
             }
             Self::CheckCheatName => {
@@ -968,18 +1007,24 @@ impl Callee {
                     menus,
                     entry.owners.gfx,
                     entry.owners.system,
+                    data,
                 )?;
             }
             Self::LoadPicture(path) => {
-                return Ok(!crate::gfx::load_picture::load_picture_with(
+                let loaded = crate::gfx::load_picture::load_picture_with(
                     path(menus),
                     entry.owners.gfx,
                     entry.owners.system,
-                )?);
+                )?;
+                return Ok(if loaded {
+                    Outcome::Done
+                } else {
+                    Outcome::Stopped
+                });
             }
             Self::ConvertPicture => {
                 crate::gfx::convert_picture::convert_picture_now_in(entry.owners.gfx)?;
-                return Ok(false);
+                return Ok(Outcome::Done);
             }
             Self::SetUpFrontEnd => {
                 crate::logfile::load_times::begin("front end: sprites, names, best times");
@@ -996,13 +1041,11 @@ impl Callee {
                 crate::scene::set_up_front_end_scene::set_up_front_end_scene_in(entry.owners)?;
             }
         }
-        Ok(false)
+        Ok(Outcome::Done)
     }
 }
 
-/// Clears the Escape flags if they are set, whether or not one of the four screens that set
-/// `event.clears_escape_flag` (start rally, options, player 1 details, information) has been
-/// seen. Fixed bug (`wiki/Fixed-bugs.md`, Escape on the "leave?" question leaves the screen
+/// Clears the Escape flags if they are set, whatever screen is up. Fixed bug (`wiki/Fixed-bugs.md`, Escape on the "leave?" question leaves the screen
 /// anyway): before, a "no" given with Escape left the screen below at its next frame.
 /// Returns whether it was set (and so `leave_screen` was cleared with it).
 fn clear_escape(screens: &Screens) -> bool {
@@ -1016,7 +1059,7 @@ fn clear_escape(screens: &Screens) -> bool {
 
 /// A call whose failure is the fatal error `code`.
 fn call_or_fatal(entry: &Entry, function: Callee, code: u32) -> Result<(), Refused> {
-    if { function.run(entry) }? {
+    if { function.run(entry) }? == Outcome::Stopped {
         log(&format!("a screen loop raises fatal error {code:#x}"));
         return Err(FatalError { code, message: "" }.into());
     }
@@ -1026,9 +1069,10 @@ fn call_or_fatal(entry: &Entry, function: Callee, code: u32) -> Result<(), Refus
 /// Runs the steps of one place. Anything but `Flow::On` comes from a `DoFlow` step, after
 /// which the rest of the place is not run.
 fn run(steps: &[Step], entry: &Entry) -> Result<Flow, Refused> {
+    let data = entry.owners.data;
     let menus = entry.menus;
     for step in steps {
-        if step.write(menus, &entry.owners.scene.scratch) {
+        if step.write(menus, &entry.owners.scene.scratch, data) {
             continue;
         }
         match *step {
@@ -1059,6 +1103,7 @@ fn run(steps: &[Step], entry: &Entry) -> Result<Flow, Refused> {
             Step::DoScreens(what) => what(&menus.screens)?,
             Step::DoMenus(what) => what(menus)?,
             Step::Write(..)
+            | Step::ShowMap(_)
             | Step::WriteFlag(..)
             | Step::Sound(_)
             | Step::WriteScene(..)
@@ -1151,7 +1196,7 @@ impl ScreenHost for MenuHost<'_> {
         let menus = self.entry.menus;
         menus.tables.captions.write().left_by_key = false;
         self.screens().loop_flags.write().item =
-            ScreenVar::SavedItem(self.screen.saved_item).get(menus);
+            ScreenVar::SavedItem(self.screen.saved_item).get(menus, self.entry.owners.data);
         clear_escape(self.screens());
     }
 
@@ -1228,7 +1273,10 @@ impl ScreenHost for MenuHost<'_> {
     }
 
     fn debug_serve(&mut self) -> Result<bool, Refused> {
-        crate::debug::screens::serve(self.entry.owners)
+        match DEBUG_SERVE.get() {
+            Some(serve) => serve(self.entry.owners),
+            None => Ok(false),
+        }
     }
 
     fn note_frame_time(&mut self) {
@@ -1264,7 +1312,8 @@ impl ScreenHost for MenuHost<'_> {
     }
 
     fn keep_action_item(&mut self, item: u32) {
-        self.action_item().set(self.entry.menus, item);
+        self.action_item()
+            .set(self.entry.menus, item, self.entry.owners.data);
     }
 
     fn clear_escape(&mut self) -> bool {
@@ -1274,7 +1323,7 @@ impl ScreenHost for MenuHost<'_> {
     fn run_item_action(&mut self) -> Result<ActionResult, Refused> {
         if let Some(invite) = self.invited.take() {
             crate::program_log::log("menu: an invitation to a network game is followed");
-            crate::net::start_link::start_link_invited(self.entry.owners, invite)?;
+            crate::menu::net_screens::start_link::start_link_invited(self.entry.owners, invite)?;
             return Ok(ActionResult::default());
         }
         run_item_action(self.entry.owners, self.action_menu)
@@ -1285,12 +1334,14 @@ impl ScreenHost for MenuHost<'_> {
     }
 
     fn restore_action_item(&mut self) {
-        let kept = self.action_item().get(self.entry.menus);
+        let kept = self
+            .action_item()
+            .get(self.entry.menus, self.entry.owners.data);
         self.screens().loop_flags.write().item = kept;
     }
 
     fn clear_answer(&mut self) {
-        self.entry.menus.tables.pages.write().yes_no_answer = 0u32;
+        self.entry.menus.tables.pages.write().said_yes = false;
     }
 
     fn take_key(&mut self) -> Result<(), Refused> {
@@ -1333,7 +1384,7 @@ impl ScreenHost for MenuHost<'_> {
     }
 
     fn answered_yes(&self) -> bool {
-        self.entry.menus.tables.pages.read().yes_no_answer == 1
+        self.entry.menus.tables.pages.read().said_yes
     }
 
     fn save_leave_item(&mut self) {
@@ -1342,7 +1393,11 @@ impl ScreenHost for MenuHost<'_> {
             .screen
             .leave_saved_item
             .unwrap_or(self.screen.saved_item);
-        ScreenVar::SavedItem(kept).set(menus, self.screens().loop_flags.read().item);
+        ScreenVar::SavedItem(kept).set(
+            menus,
+            self.screens().loop_flags.read().item,
+            self.entry.owners.data,
+        );
     }
 }
 
@@ -1363,17 +1418,17 @@ pub fn screen_loop(_screens: &Screens, screen: &Screen, entry: &Entry) -> Result
 
 /// `menu::confirm_leaving`: the question's screen (`menu::leave_question_loop`),
 /// which reads nothing it is entered with.
-pub fn confirm_leaving(o: Owners<'static>) -> Result<u32, Refused> {
+pub fn confirm_leaving(o: Owners<'static>) -> Result<bool, Refused> {
     let mut asked = Ok(());
     let answer = {
         crate::menu::confirm_leaving::confirm_leaving(o.menus, &mut || {
             if o.system.session.flags.quitting.is_set() {
                 // The window was closed: leaving is the answer. Fixed bug (`wiki/Fixed-bugs.md`,
                 // the "leave?" question loops once the game is quitting).
-                o.menus.tables.pages.write().yes_no_answer = 1u32;
+                o.menus.tables.pages.write().said_yes = true;
                 return;
             }
-            asked = run_screen(ScreenId::LeaveQuestion, &Entry::new(o)).map(|_| ());
+            asked = run_screen(ScreenId::LeaveQuestion, &Entry::new(o));
         })
     };
     asked.map(|()| answer)
@@ -1391,21 +1446,32 @@ pub fn screen_entry(o: Owners<'static>, id: ScreenId) -> Result<(), Refused> {
     let exit = screen_loop(screens, screen, &Entry::new(o))?;
     log(&format!("{name}: has left the screen ({exit})"));
     if id.changes_settings() {
-        crate::saves::save_game_data::save_settings_in_game(o);
+        crate::saves::save_game_data::save_options_when_left(o);
     }
     Ok(())
 }
 
 /// A screen loop run from Rust (the event flows, `confirm_leaving`), entered with what the
 /// screen reads from its caller (`Entry`: the list of cars of `select_car_loop` and
-/// `car_specs_display_loop`). Returns the screen's result where it has one.
-pub fn run_screen(id: ScreenId, entry: &Entry) -> Result<Option<u32>, Refused> {
+/// `car_specs_display_loop`).
+pub fn run_screen(id: ScreenId, entry: &Entry) -> Result<(), Refused> {
+    leave_result(id, entry).map(|_| ())
+}
+
+/// Runs a screen that leaves a slot chosen (the replay slots' screens): the slot, none when
+/// none was chosen. Refuses a screen without a result.
+pub fn run_slot_screen(id: ScreenId, entry: &Entry) -> Result<Option<u32>, Refused> {
+    leave_result(id, entry)?.ok_or(BadInput("a slot screen without its result").into())
+}
+
+/// Runs the screen; what its `result` makes of the menus afterwards, when it has one.
+fn leave_result(id: ScreenId, entry: &Entry) -> Result<Option<Option<u32>>, Refused> {
     let screen = id.screen();
     let menus = entry.menus;
     let screens = &menus.screens;
     { screen_loop(screens, screen, entry) }?;
     if id.changes_settings() {
-        crate::saves::save_game_data::save_settings_in_game(entry.owners);
+        crate::saves::save_game_data::save_options_when_left(entry.owners);
     }
     Ok(screen.result.map(|result| result(menus)))
 }

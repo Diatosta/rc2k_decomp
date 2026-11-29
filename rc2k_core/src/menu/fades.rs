@@ -1,58 +1,42 @@
-//! The inspection's fades: the see-through of the fade's quad by the time gone. The length
-//! (`MenuState.menus.fade_length`, ms) is cut in a hundred steps; the see-through goes from 0 up to
-//! the full one in, or from it down out, a hundredth of it a step.
+//! The inspection's fades: the see-through of the fade's quad by the time gone. The fade lasts
+//! `LENGTH` ms, cut in a hundred steps; the see-through goes from 0 up to the full one in, or
+//! from it down out, a hundredth of it a step.
+
+use crate::screens::panels::FULL_SEE;
+
+/// How long a fade lasts, in ms.
+pub const LENGTH: u32 = 0x1F4;
 
 /// The steps of a fade.
 pub const STEPS: u32 = 100;
 
-/// A length of 1 .. 99 ms makes a step of 0 ms, which `step` divides by.
-pub fn too_short(length: u32) -> bool {
-    (1..STEPS).contains(&length)
-}
+/// How long one step lasts, in ms.
+const STEP_MS: u32 = LENGTH / STEPS;
+
+/// A fade out with no time gone: the original divides by 0 (fatal error 0x80701010).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DivideByZero;
 
 /// The see-through a fade starts at.
-pub fn first_see(out: bool, full: u32) -> u32 {
-    if out { full } else { 0 }
-}
-
-/// Why a step cannot be made.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Stop {
-    /// A length of 0, or no time gone on the way out: fatal error 0x80701010.
-    DivideByZero,
-    /// A step of 0 ms (a length of 1 .. 99 ms), refused before it is divided by.
-    ShortStep,
+pub fn first_see(out: bool) -> u32 {
+    if out { FULL_SEE } else { 0 }
 }
 
 /// The step at `gone` ms: the see-through to write, or none (on the way in with no time
-/// gone, or while a hundredth of the full one is still 0). `full` is asked only past the
-/// checks.
-pub fn step(
-    gone: u32,
-    length: u32,
-    full: impl FnOnce() -> u32,
-    out: bool,
-) -> Result<Option<u32>, Stop> {
-    if gone == 0 && !out {
-        return Ok(None);
-    }
-    if length == 0 || gone == 0 {
-        return Err(Stop::DivideByZero);
-    }
-    let per_step = length / STEPS;
-    if per_step == 0 {
-        return Err(Stop::ShortStep);
+/// gone, or while a hundredth of the full one is still 0).
+pub fn step(gone: u32, out: bool) -> Result<Option<u32>, DivideByZero> {
+    if gone == 0 {
+        return if out { Err(DivideByZero) } else { Ok(None) };
     }
     // How many hundredths of the length have gone.
-    let share = gone / per_step;
-    let full = full();
-    let scaled = share.wrapping_mul(full);
+    let share = gone / STEP_MS;
+    let scaled = share.wrapping_mul(FULL_SEE);
     if out {
         // The full one less the share of it; a share of 0 makes it 1.
         Ok(Some(if scaled == 0 {
             1
         } else {
-            full.wrapping_sub(scaled / STEPS)
+            FULL_SEE.wrapping_sub(scaled / STEPS)
         }))
     } else {
         Ok((scaled != 0).then_some(scaled / STEPS))
@@ -60,8 +44,8 @@ pub fn step(
 }
 
 /// The fade is over once the time gone reaches the length (signed).
-pub fn over(gone: u32, length: u32) -> bool {
-    gone as i32 >= length as i32
+pub fn over(gone: u32) -> bool {
+    gone as i32 >= LENGTH as i32
 }
 
 #[cfg(test)]
@@ -70,23 +54,17 @@ mod tests {
 
     #[test]
     fn steps() {
-        assert!(too_short(1) && too_short(99) && !too_short(0) && !too_short(100));
-        assert_eq!(first_see(true, 0xFF), 0xFF);
-        assert_eq!(first_see(false, 0xFF), 0);
-        assert_eq!(step(0, 1000, || 0xFF, false), Ok(None));
-        assert_eq!(step(0, 1000, || 0xFF, true), Err(Stop::DivideByZero));
-        assert_eq!(step(5, 0, || 0xFF, false), Err(Stop::DivideByZero));
-        assert_eq!(step(5, 50, || 0xFF, false), Err(Stop::ShortStep));
-        // in: 370 ms of 1000: 37 hundredths of 0xFF.
-        assert_eq!(step(370, 1000, || 0xFF, false), Ok(Some(37 * 0xFF / 100)));
+        assert_eq!(first_see(true), FULL_SEE);
+        assert_eq!(first_see(false), 0);
+        assert_eq!(step(0, false), Ok(None));
+        assert_eq!(step(0, true), Err(DivideByZero));
+        // in: 370 ms of 500: 74 hundredths of the full one.
+        assert_eq!(step(370, false), Ok(Some(74 * FULL_SEE / 100)));
         // in, under a step: nothing written.
-        assert_eq!(step(5, 1000, || 0xFF, false), Ok(None));
+        assert_eq!(step(4, false), Ok(None));
         // out: the full one less the share; a share of 0 makes it 1.
-        assert_eq!(
-            step(370, 1000, || 0xFF, true),
-            Ok(Some(0xFF - 37 * 0xFF / 100))
-        );
-        assert_eq!(step(5, 1000, || 0xFF, true), Ok(Some(1)));
-        assert!(over(1000, 1000) && !over(999, 1000) && !over(0x8000_0000, 1000));
+        assert_eq!(step(370, true), Ok(Some(FULL_SEE - 74 * FULL_SEE / 100)));
+        assert_eq!(step(4, true), Ok(Some(1)));
+        assert!(over(LENGTH) && !over(LENGTH - 1) && !over(0x8000_0000));
     }
 }

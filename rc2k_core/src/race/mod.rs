@@ -19,6 +19,7 @@ pub mod loading;
 pub mod map;
 pub mod mud;
 pub mod music;
+pub mod outcome;
 pub mod overview;
 pub mod pace;
 pub mod pace_notes;

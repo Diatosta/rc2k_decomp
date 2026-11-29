@@ -5,12 +5,19 @@
 /// The camera modes a draw picks from.
 pub const MODES: u32 = 0x34;
 
+/// The wish that draws a camera mode of kind 0 (any mode not of kind 0, in fact: see `fits`).
+pub const DRAW_WISH_KIND_0: u32 = 0x23;
+/// The wish that draws a camera mode of kind 1.
+pub const DRAW_WISH_KIND_1: u32 = 0x24;
+/// The wish that draws a camera mode of kind 2.
+pub const DRAW_WISH_KIND_2: u32 = 0x25;
+
 /// The wishes that draw a mode, and the kind each stops at.
 pub fn wish_kind(wish: u32) -> Option<u32> {
     match wish {
-        0x23 => Some(0),
-        0x24 => Some(1),
-        0x25 => Some(2),
+        DRAW_WISH_KIND_0 => Some(0),
+        DRAW_WISH_KIND_1 => Some(1),
+        DRAW_WISH_KIND_2 => Some(2),
         _ => None,
     }
 }
@@ -120,7 +127,7 @@ mod tests {
 
     #[test]
     fn picks() {
-        assert_eq!(wish_kind(0x24), Some(1));
+        assert_eq!(wish_kind(DRAW_WISH_KIND_1), Some(1));
         assert_eq!(wish_kind(0x26), None);
         assert!(fits(0, 1));
         assert!(!fits(0, 0));

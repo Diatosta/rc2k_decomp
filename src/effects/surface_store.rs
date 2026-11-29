@@ -17,7 +17,9 @@ pub struct SurfaceTables {
 impl SurfaceTables {
     pub const fn new() -> Self {
         SurfaceTables {
-            places: Places([0; 4352]),
+            places: Places {
+                quads: [[0.0; 4]; PLACE_QUADS],
+            },
             lives_by_flags: [0x0, 0xFA, 0x1F4, 0x3E8],
             lives_by_level: [0x7D, 0xFA, 0x177, 0x1F4, 0x28F, 0x2EE, 0x36B, 0x3E8, 0x0],
             colours: [
@@ -42,22 +44,23 @@ impl SurfaceTables {
     }
 }
 
-/// The places' bytes, kept as little-endian words (every access is a whole aligned word).
-pub struct Places([u32; 4352]);
+/// How many texture places (quads of u0, v0, u1, v1) the table holds: 0x40 cells, then 16 sub-cells
+/// to each cell.
+pub const PLACE_QUADS: usize = 0x40 + 0x40 * 16;
+
+/// The texture places: a quad of u0, v0, u1, v1 to each cell, then to each sub-cell.
+pub struct Places {
+    pub quads: [[f32; 4]; PLACE_QUADS],
+}
 
 impl Places {
-    /// The size in bytes.
-    pub const fn len(&self) -> usize {
-        4 * self.0.len()
-    }
-
-    /// The word at a byte offset (a multiple of 4, inside the table).
-    pub fn get_u32(&self, offset: usize) -> u32 {
-        self.0[offset / 4]
-    }
-
-    /// Sets the word at a byte offset (a multiple of 4, inside the table).
-    pub fn set_u32(&mut self, offset: usize, value: u32) {
-        self.0[offset / 4] = value;
+    /// The quad `index` (cell numbers first, then the sub-cells); refuses one past the table.
+    pub fn quad(&self, index: usize) -> Result<[f32; 4], crate::errors::BadInput> {
+        self.quads
+            .get(index)
+            .copied()
+            .ok_or(crate::errors::BadInput(
+                "a texture place past the surface places",
+            ))
     }
 }

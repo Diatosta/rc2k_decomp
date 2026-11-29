@@ -3,9 +3,20 @@
 //! path rather than by address. Nothing in production uses it.
 //!
 //! The list is the stores' own (`listed_stores`); a repeated name is found at its first entry.
+//!
+//! A store of plain fields (a `PlainRecord` in a `RefCell`, or a fixed one) is listed with
+//! `on_plain(&store)` (`on_plain_fixed(&field)` for a record nothing writes): its paths are the
+//! record's own field paths as the walk of `PlainRecord::visit` reports them (`.figures[2]`, an
+//! array's run as its element 0), its bytes the fields' little-endian ones, a float by its bits.
+//! A test then reaches it by name like any store (`state::walk`, `Snapshot::of`), and nothing
+//! but the record's derive is written per store. To list one: derive
+//! `Clone, rc2k_derive::PlainRecord` on its record and add one `listed!(name, on_plain(..))`
+//! line; the record's holder must be reachable as `&'static` from the owners.
 
 use crate::memory::cells::Cells;
+use crate::memory::plain_record::PlainRecord;
 use crate::owners::Owners;
+use crate::test_support::plain_paths;
 
 /// One store of the list: its name, the store, and how many of its first bytes are the
 /// game's where that is known (a store's record may be rounded up past the game's last byte).
@@ -61,8 +72,6 @@ pub trait Walk {
     fn range_bytes(&self, path: &str, length: usize) -> Vec<u8>;
     /// The cells `range_bytes` names set from `bytes`; says whether the record held that many.
     fn set_range_bytes(&self, path: &str, bytes: &[u8]) -> bool;
-    /// The address of the first cell `path` names (`paths::first_addr`).
-    fn first_addr(&self, path: &str) -> Option<usize>;
     /// A copy of every cell of the record behind the store; the function returned puts the
     /// copy back (a store that is a part of a record keeps the whole record).
     fn keep(&self) -> Box<dyn Fn() + '_>;
@@ -98,10 +107,6 @@ impl<T: Cells> Walk for T {
         super::paths::set_field_range(self, path, bytes)
     }
 
-    fn first_addr(&self, path: &str) -> Option<usize> {
-        super::paths::first_addr(self, path)
-    }
-
     fn keep(&self) -> Box<dyn Fn() + '_> {
         kept(self)
     }
@@ -128,11 +133,6 @@ impl<S: Cells> Walk for OnGame<S> {
         super::paths::set_field_range(self.whole, path, bytes)
     }
 
-    fn first_addr(&self, path: &str) -> Option<usize> {
-        crate::memory::session::assert_game_thread();
-        super::paths::first_addr(self.whole, path)
-    }
-
     fn keep(&self) -> Box<dyn Fn() + '_> {
         crate::memory::session::assert_game_thread();
         kept(self.whole)
@@ -141,6 +141,144 @@ impl<S: Cells> Walk for OnGame<S> {
     fn first_field(&self) -> &'static str {
         self.first
     }
+}
+
+/// Where a plain record is held: read as a copy, put back whole (refused where nothing may
+/// write it).
+trait Holder: 'static {
+    type Record: PlainRecord;
+    fn read(&self) -> Self::Record;
+    fn write(&self, record: Self::Record) -> bool;
+}
+
+impl<T: PlainRecord + 'static> Holder for std::cell::RefCell<T> {
+    type Record = T;
+
+    fn read(&self) -> T {
+        self.borrow().clone()
+    }
+
+    fn write(&self, record: T) -> bool {
+        *self.borrow_mut() = record;
+        true
+    }
+}
+
+/// A single plain value in a `Cell`.
+impl<T: PlainRecord + Copy + 'static> Holder for std::cell::Cell<T> {
+    type Record = T;
+
+    fn read(&self) -> T {
+        self.get()
+    }
+
+    fn write(&self, record: T) -> bool {
+        self.set(record);
+        true
+    }
+}
+
+/// A record no code writes after start-up: listed to be read, never put back.
+struct Fixed<T: 'static>(&'static T);
+
+impl<T: PlainRecord + 'static> Holder for Fixed<T> {
+    type Record = T;
+
+    fn read(&self) -> T {
+        self.0.clone()
+    }
+
+    fn write(&self, _record: T) -> bool {
+        false
+    }
+}
+
+/// A game-thread plain record as a listed store (see the module doc).
+struct OnPlain<H: Holder + 'static> {
+    holder: &'static H,
+}
+
+#[allow(
+    unsafe_code,
+    reason = "the registry's stores are shared as the owners are"
+)]
+// SAFETY: as `GameThread`: the data is reached only after the game-thread check.
+unsafe impl<H: Holder> Sync for OnPlain<H> {}
+
+impl<H: Holder> OnPlain<H> {
+    /// Where in the record's flat bytes the field `path` starts (the whole record: the start).
+    fn start(record: &H::Record, path: &str) -> Option<usize> {
+        if path.is_empty() {
+            Some(0)
+        } else {
+            plain_paths::flat_offset(record, path)
+        }
+    }
+}
+
+impl<H: Holder> Walk for OnPlain<H> {
+    fn path_bytes(&self, path: &str) -> Option<Vec<u8>> {
+        crate::memory::session::assert_game_thread();
+        plain_paths::bytes(&self.holder.read(), path)
+    }
+
+    fn set_path_bytes(&self, path: &str, bytes: &[u8]) -> bool {
+        crate::memory::session::assert_game_thread();
+        let mut record = self.holder.read();
+        plain_paths::set_bytes(&mut record, path, bytes) && self.holder.write(record)
+    }
+
+    fn range_bytes(&self, path: &str, length: usize) -> Vec<u8> {
+        crate::memory::session::assert_game_thread();
+        let record = self.holder.read();
+        let flat = plain_paths::flat_bytes(&record);
+        match Self::start(&record, path) {
+            Some(from) => flat[from..flat.len().min(from + length)].to_vec(),
+            None => Vec::new(),
+        }
+    }
+
+    fn set_range_bytes(&self, path: &str, bytes: &[u8]) -> bool {
+        crate::memory::session::assert_game_thread();
+        let mut record = self.holder.read();
+        let mut flat = plain_paths::flat_bytes(&record);
+        let Some(from) = Self::start(&record, path).filter(|from| from + bytes.len() <= flat.len())
+        else {
+            return false;
+        };
+        flat[from..from + bytes.len()].copy_from_slice(bytes);
+        plain_paths::set_flat_bytes(&mut record, &flat);
+        self.holder.write(record)
+    }
+
+    fn keep(&self) -> Box<dyn Fn() + '_> {
+        crate::memory::session::assert_game_thread();
+        let copy = self.holder.read();
+        Box::new(move || {
+            // A fixed record refuses the write: it is not put back, it never changed.
+            self.holder.write(copy.clone());
+        })
+    }
+}
+
+/// A game-thread `RefCell` of a plain record as a listed store.
+fn on_plain<T: PlainRecord + 'static>(
+    cell: &'static std::cell::RefCell<T>,
+) -> &'static OnPlain<std::cell::RefCell<T>> {
+    Box::leak(Box::new(OnPlain { holder: cell }))
+}
+
+/// A game-thread `Cell` of a plain value as a listed store.
+fn on_cell<T: PlainRecord + Copy + 'static>(
+    cell: &'static std::cell::Cell<T>,
+) -> &'static OnPlain<std::cell::Cell<T>> {
+    Box::leak(Box::new(OnPlain { holder: cell }))
+}
+
+/// A plain record nothing writes as a listed store (read by path, never put back).
+fn on_plain_fixed<T: PlainRecord + 'static>(record: &'static T) -> &'static OnPlain<Fixed<T>> {
+    let holder: &'static Fixed<T> = Box::leak(Box::new(Fixed(record)));
+    Box::leak(Box::new(OnPlain { holder }))
 }
 
 /// A game-thread byte buffer (`PlainBuffer`) as a listed store: the path is always the whole
@@ -184,10 +322,6 @@ impl<const N: usize> Walk for OnBuffer<N> {
     fn set_range_bytes(&self, path: &str, bytes: &[u8]) -> bool {
         crate::memory::session::assert_game_thread();
         path.is_empty() && self.buffer.write_at(0, bytes, "a registry store").is_ok()
-    }
-
-    fn first_addr(&self, _path: &str) -> Option<usize> {
-        None
     }
 
     fn keep(&self) -> Box<dyn Fn() + '_> {
@@ -259,10 +393,6 @@ impl Walk for OnList {
         path.is_empty() && self.put(bytes)
     }
 
-    fn first_addr(&self, _path: &str) -> Option<usize> {
-        None
-    }
-
     fn keep(&self) -> Box<dyn Fn() + '_> {
         crate::memory::session::assert_game_thread();
         let copy = self.list.get();
@@ -298,20 +428,12 @@ fn on_game_from<S: Cells>(whole: &'static S, first: &'static str) -> &'static On
 fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
     vec![
         listed!(
-            "logfile.write_line.state.ENABLED",
-            &crate::logfile::write_line::state::ENABLED,
-        ),
-        listed!(
             "logfile.write_line.state.LEVEL",
             &crate::logfile::write_line::state::LEVEL,
         ),
         listed!(
             "logfile.write_line.state.INDENT",
             &crate::logfile::write_line::state::INDENT,
-        ),
-        listed!(
-            "logfile.write_line.state.LINE_START",
-            &crate::logfile::write_line::state::LINE_START,
         ),
         listed!(
             "owners.system.work.numbers",
@@ -321,10 +443,7 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
             "owners.race.shared.random.state",
             &o.race.shared.random.state
         ),
-        listed!(
-            "owners.strings.text.show_hours",
-            on_game(&o.strings.text.show_hours),
-        ),
+        listed!("owners.strings.settings", on_plain(&o.strings.settings)),
         listed!(
             "owners.strings.text.buffer",
             on_buffer(&o.strings.text.buffer.text),
@@ -332,10 +451,6 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
         listed!(
             "owners.strings.text.seal_text",
             on_buffer(&o.strings.text.seal_text),
-        ),
-        listed!(
-            "owners.strings.lexicon.recompile_level",
-            on_game(&o.strings.lexicon.recompile_level),
         ),
         listed!(
             "owners.strings.language.locale",
@@ -353,10 +468,6 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
         listed!(
             "owners.strings.lexicon.empty_message",
             on_buffer(&o.strings.lexicon.empty_message),
-        ),
-        listed!(
-            "owners.strings.language.units",
-            on_game(&o.strings.language.units)
         ),
         listed!(
             "owners.strings.lexicon.work",
@@ -377,10 +488,6 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
             "owners.gfx.fonts.blended_palette",
             on_game(&o.gfx.fonts.blended_palette),
         ),
-        listed!(
-            "owners.strings.text.blend_mode",
-            on_game(&o.strings.text.blend_mode),
-        ),
         listed!("files.state.PATHS", &crate::files::state::PATHS),
         listed!("fatal.state.CODE", &crate::fatal::state::CODE),
         listed!("fatal.state.CAPTION", &crate::fatal::state::CAPTION),
@@ -390,39 +497,13 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
         listed!("files.state.DIRECTORIES", &crate::files::state::DIRECTORIES),
         listed!(
             "owners.strings.lexicon.kilobytes",
-            on_game(&o.strings.lexicon.memory.kilobytes),
+            on_cell(&o.strings.lexicon.memory.kilobytes),
         ),
         listed!(
             "owners.strings.lexicon.list",
             on_list(&o.strings.lexicon.memory.memory),
         ),
-        listed!("owners.gfx.png.setting", on_game(&o.gfx.png.setting),),
-        listed!(
-            "owners.gfx.pictures.showing",
-            on_game(&o.gfx.pictures.showing),
-        ),
-        listed!(
-            "owners.gfx.drawing.row_table",
-            on_game(&o.gfx.drawing.row_table),
-        ),
-        listed!("owners.net.vars.receive_done", &o.net.vars.receive_done,),
-        listed!("owners.net.vars.chat", &o.net.vars.chat,),
-        listed!("owners.net.vars.chat_line", &o.net.vars.chat_line,),
-        listed!("owners.net.vars.chat_text", &o.net.vars.chat_text,),
-        listed!("owners.net.vars.event", &o.net.vars.event,),
-        listed!("owners.net.vars.stage_item", &o.net.vars.stage_item,),
-        listed!("owners.net.vars.all_raced", &o.net.vars.all_raced,),
-        listed!("owners.net.vars.race_over", &o.net.vars.race_over,),
-        listed!("owners.net.vars.sync_first", &o.net.vars.sync_first,),
-        listed!("owners.net.vars.synced", &o.net.vars.synced,),
-        listed!(
-            "owners.net.main.settings.edit.edited",
-            on_game(&o.net.main.get().settings.edit.edited),
-        ),
-        listed!(
-            "owners.net.main.settings.edit.edit_width",
-            on_game(&o.net.main.get().settings.edit.edit_width),
-        ),
+        listed!("owners.gfx.pictures.state", on_plain(&o.gfx.pictures.state),),
         listed!(
             "owners.net.main.settings.edit.text_before_edit",
             on_buffer(&o.net.main.get().settings.edit.text_before_edit),
@@ -436,10 +517,6 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
             on_buffer(&o.net.main.get().settings.saved_name),
         ),
         listed!(
-            "owners.net.main.sessions.listed_at",
-            on_game(&o.net.main.get().sessions.listed_at),
-        ),
-        listed!(
             "owners.net.main.setup.player_name",
             on_buffer(&o.net.main.get().setup.player_name),
         ),
@@ -448,60 +525,16 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
             on_buffer(&o.net.main.get().setup.machine_name),
         ),
         listed!(
-            "owners.net.main.setup.most_players",
-            on_game(&o.net.main.get().setup.most_players),
-        ),
-        listed!(
-            "owners.net.main.setup.session_user_values",
-            on_buffer(&o.net.main.get().setup.session_user_values),
-        ),
-        listed!(
             "owners.net.main.setup.host_address",
             on_buffer(&o.net.main.get().setup.host_address),
-        ),
-        listed!(
-            "owners.net.main.setup.port",
-            on_game(&o.net.main.get().setup.port),
         ),
         listed!(
             "owners.net.main.setup.saved_connection",
             on_buffer(&o.net.main.get().setup.saved_connection),
         ),
         listed!(
-            "owners.net.main.address.elements",
-            on_game(&o.net.main.get().address.elements),
-        ),
-        listed!(
-            "owners.net.main.address.address",
-            on_game(&o.net.main.get().address.address),
-        ),
-        listed!(
-            "owners.net.main.address.address_size",
-            on_game(&o.net.main.get().address.address_size),
-        ),
-        listed!(
             "owners.net.main.joined.joined",
             on_buffer(&o.net.main.get().joined.joined),
-        ),
-        listed!(
-            "owners.net.main.joined.joined_name",
-            on_buffer(&o.net.main.get().joined.joined_name),
-        ),
-        listed!(
-            "owners.net.main.joined.joined_most",
-            on_game(&o.net.main.get().joined.joined_most),
-        ),
-        listed!(
-            "owners.net.main.joined.joined_user_values",
-            on_buffer(&o.net.main.get().joined.joined_user_values),
-        ),
-        listed!(
-            "owners.net.main.lobby.edit.edited",
-            on_game(&o.net.main.get().lobby.edit.edited),
-        ),
-        listed!(
-            "owners.net.main.lobby.edit.edit_width",
-            on_game(&o.net.main.get().lobby.edit.edit_width),
         ),
         listed!(
             "owners.net.main.lobby.edit.text_before_edit",
@@ -512,76 +545,36 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
             on_buffer(&o.net.main.get().lobby.chat_input),
         ),
         listed!(
-            "owners.net.main.lobby.listed_at",
-            on_game(&o.net.main.get().lobby.listed_at),
+            "owners.net.main.lobby.chat",
+            on_buffer(&o.net.main.get().lobby.chat),
         ),
         listed!(
-            "owners.net.main.lobby.car_item",
-            on_game(&o.net.main.get().lobby.car_item),
+            "owners.net.main.lobby.chat_line",
+            on_buffer(&o.net.main.get().lobby.chat_line),
         ),
         listed!(
-            "owners.net.main.lobby.mode",
-            on_game(&o.net.main.get().lobby.mode),
+            "owners.net.main.settings.edit",
+            on_plain(&o.net.main.get().settings.edit.values),
         ),
         listed!(
-            "owners.net.main.lobby.first_host",
-            on_game(&o.net.main.get().lobby.first_host),
+            "owners.net.main.lobby.edit",
+            on_plain(&o.net.main.get().lobby.edit.values),
         ),
         listed!(
-            "owners.net.main.lobby.send_buffer",
-            on_buffer(&o.net.main.get().lobby.send_buffer),
+            "owners.net.main.sessions",
+            on_plain(&o.net.main.get().sessions.values),
         ),
         listed!(
-            "owners.net.main.lobby.show_gaps",
-            on_game(&o.net.main.get().lobby.show_gaps),
+            "owners.net.main.setup",
+            on_plain(&o.net.main.get().setup.values),
         ),
         listed!(
-            "owners.net.main.lobby.data_size",
-            on_game(&o.net.main.get().lobby.data_size),
+            "owners.net.main.lobby",
+            on_plain(&o.net.main.get().lobby.values),
         ),
-        listed!(
-            "owners.net.main.lobby.after_race",
-            on_game(&o.net.main.get().lobby.after_race),
-        ),
-        listed!(
-            "owners.net.main.lobby.racing",
-            on_game(&o.net.main.get().lobby.racing),
-        ),
-        listed!(
-            "owners.net.main.lobby.sync_clock",
-            on_game(&o.net.main.get().lobby.sync_clock),
-        ),
-        listed!(
-            "owners.net.main.lobby.sequence",
-            on_game(&o.net.main.get().lobby.sequence),
-        ),
-        listed!(
-            "owners.net.main.lobby.replay_kept",
-            on_game(&o.net.main.get().lobby.replay_kept),
-        ),
-        listed!(
-            "owners.net.main.lobby._pad_cells",
-            on_buffer(&o.net.main.get().lobby._pad_cells),
-        ),
-        listed!("owners.net.button.text", on_game(&o.net.button.get().text),),
-        listed!(
-            "owners.net.button.flags",
-            on_game(&o.net.button.get().flags),
-        ),
-        listed!("owners.net.button.x", on_game(&o.net.button.get().x),),
-        listed!("owners.net.button.y", on_game(&o.net.button.get().y),),
-        listed!(
-            "owners.net.button.width",
-            on_game(&o.net.button.get().width),
-        ),
-        listed!(
-            "owners.net.button.tiles",
-            on_game(&o.net.button.get().tiles),
-        ),
-        listed!("owners.net.button.item", on_game(&o.net.button.get().item),),
         listed!(
             "owners.saves.save_games.kept_a",
-            on_game(&o.saves.save_games.kept_a),
+            on_cell(&o.saves.save_games.kept_a),
         ),
         listed!(
             "owners.saves.save_games.file",
@@ -589,31 +582,19 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
         ),
         listed!(
             "owners.saves.save_games.kept_b",
-            on_game(&o.saves.save_games.kept_b),
+            on_cell(&o.saves.save_games.kept_b),
         ),
         listed!(
-            "owners.menus.service.set_ups.file",
-            on_buffer(&o.menus.service.set_ups.file),
+            "owners.data.service.set_ups.file",
+            on_buffer(&o.data.service.set_ups.file),
         ),
         listed!(
-            "owners.menus.service.set_ups.names",
-            on_buffer(&o.menus.service.set_ups.names),
+            "owners.data.service.set_ups.names",
+            on_buffer(&o.data.service.set_ups.names),
         ),
         listed!(
-            "owners.menus.service.set_ups.kept",
-            on_game(&o.menus.service.set_ups.kept),
-        ),
-        listed!(
-            "owners.saves.files.options_path",
-            on_buffer(&o.saves.files.options_path),
-        ),
-        listed!(
-            "owners.saves.files.savegame_template",
-            on_buffer(&o.saves.files.savegame_template),
-        ),
-        listed!(
-            "owners.menus.service.template",
-            on_game(&o.menus.service.template),
+            "owners.data.service.set_ups.kept",
+            on_cell(&o.data.service.set_ups.kept),
         ),
         listed!(
             "owners.race.replay.snapshot",
@@ -621,7 +602,7 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
         ),
         listed!(
             "owners.system.session.screen",
-            on_game(o.system.session.screen.get()),
+            on_plain(o.system.session.screen.cell()),
         ),
         listed!("owners.system.session.flags", &o.system.session.flags,),
         listed!("owners.system.session.host", &o.system.session.host,),
@@ -634,11 +615,11 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
         listed!("owners.system.clocks", on_game(o.system.clocks()),),
         listed!(
             "owners.saves.files.options_kept",
-            on_game(&o.saves.files.options_kept),
+            on_plain(&o.saves.files.options_kept),
         ),
         listed!(
             "owners.input.keyboard.silent_keys",
-            on_game(&o.input.keyboard().silent_keys),
+            on_plain_fixed(&o.input.keyboard().silent_keys),
         ),
         listed!(
             "owners.input.keyboard.compose",
@@ -657,32 +638,20 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
             on_buffer(&o.input.keyboard().key_names),
         ),
         listed!(
-            "owners.input.keyboard.unused",
-            on_game(&o.input.keyboard()._unused_826c),
-        ),
-        listed!(
             "owners.sound.menu.next_sound_time",
-            on_game(o.sound.menu.next_sound_time.get()),
+            on_plain(o.sound.menu.next_sound_time.get()),
         ),
         listed!(
             "owners.sound.race.sounds_on",
-            on_game(o.sound.race.sounds_on.get()),
-        ),
-        listed!(
-            "owners.menus.play.slots.pointers",
-            on_game(&o.menus.play.slots.pointers),
+            on_plain_fixed(&o.sound.race.sounds_on),
         ),
         listed!(
             "owners.saves.best_times.list",
             on_list(&o.saves.best_times.memory),
         ),
         listed!(
-            "owners.saves.best_times.allocated",
-            on_game(&o.saves.best_times.allocated),
-        ),
-        listed!(
-            "owners.saves.best_times.loaded",
-            on_game(&o.saves.best_times.loaded),
+            "owners.saves.best_times.state",
+            on_plain(o.saves.best_times.state_cell()),
         ),
         listed!(
             "owners.system.start.texts.version",
@@ -702,188 +671,52 @@ fn listed_stores(o: Owners<'static>) -> Vec<Listed> {
         ),
         listed!(
             "owners.race.replay.marks_settings",
-            on_game(o.race.replay.viewer_and_kinds.marks_settings.get()),
+            on_plain(o.race.replay.viewer_and_kinds.marks_settings.get()),
         ),
         listed!(
-            "owners.race.replay.viewer_panel.untyped_tail",
-            on_game(
-                &o.race
-                    .replay
-                    .viewer_and_kinds
-                    .viewer_panel
-                    .get()
-                    .untyped_tail
-            ),
+            "owners.race.replay.viewer_panel",
+            on_plain(o.race.replay.viewer_and_kinds.viewer_panel.get()),
         ),
         listed!(
-            "owners.race.replay.viewer_panel.texel_scale",
-            on_game(
-                &o.race
-                    .replay
-                    .viewer_and_kinds
-                    .viewer_panel
-                    .get()
-                    .texel_scale
-            ),
-        ),
-        listed!(
-            "owners.race.replay.viewer_panel.reciprocal_width_800",
-            on_game(
-                &o.race
-                    .replay
-                    .viewer_and_kinds
-                    .viewer_panel
-                    .get()
-                    .reciprocal_width_800
-            ),
-        ),
-        listed!(
-            "owners.race.replay.viewer_panel.reciprocal_height_600",
-            on_game(
-                &o.race
-                    .replay
-                    .viewer_and_kinds
-                    .viewer_panel
-                    .get()
-                    .reciprocal_height_600
-            ),
-        ),
-        listed!(
-            "owners.race.shared.replay_file.replays_on",
-            on_game(&o.race.shared.replay_file().replays_on),
-        ),
-        listed!(
-            "owners.race.shared.replay_file.no_replay_switch",
-            on_game(&o.race.shared.replay_file().no_replay_switch),
-        ),
-        listed!(
-            "owners.race.shared.replay_file.chunks_plain",
-            on_game(&o.race.shared.replay_file().chunks_plain),
-        ),
-        listed!(
-            "owners.race.shared.replay_file.replay_closed",
-            on_game(&o.race.shared.replay_file().replay_closed),
-        ),
-        listed!(
-            "owners.race.shared.replay_file.replay_open",
-            on_game(&o.race.shared.replay_file().replay_open),
-        ),
-        listed!(
-            "owners.race.shared.replay_file.replay_handle",
-            on_game(&o.race.shared.replay_file().replay_handle),
-        ),
-        listed!(
-            "owners.race.shared.replay_file.replay_at_end",
-            on_game(&o.race.shared.replay_file().replay_at_end),
-        ),
-        listed!(
-            "owners.race.shared.replay_file.hold_car_revs",
-            on_game(&o.race.shared.replay_file().hold_car_revs),
-        ),
-        listed!(
-            "owners.race.shared.replay_file.viewer_stopped",
-            on_game(&o.race.shared.replay_file().viewer_stopped),
-        ),
-        listed!(
-            "owners.race.shared.replay_file.viewer_mode",
-            on_game(&o.race.shared.replay_file().viewer_mode),
-        ),
-        listed!(
-            "owners.race.shared.replay_file.viewer_slot",
-            on_game(&o.race.shared.replay_file().viewer_slot),
-        ),
-        listed!(
-            "owners.race.shared.replay_file.viewer_sound",
-            on_game(&o.race.shared.replay_file().viewer_sound),
-        ),
-        listed!(
-            "owners.race.shared.replay_file.viewer_editing",
-            on_game(&o.race.shared.replay_file().viewer_editing),
-        ),
-        listed!(
-            "owners.race.shared.replay_file.season_code",
-            on_game(&o.race.shared.replay_file().season_code),
-        ),
-        listed!(
-            "owners.race.shared.replay_file.viewer_first_texture_a",
-            on_game(&o.race.shared.replay_file().viewer_first_texture_a),
-        ),
-        listed!(
-            "owners.race.shared.replay_file.viewer_list_texture",
-            on_game(&o.race.shared.replay_file().viewer_list_texture),
-        ),
-        listed!(
-            "owners.race.shared.replay_file.viewer_panel_texture",
-            on_game(&o.race.shared.replay_file().viewer_panel_texture),
-        ),
-        listed!(
-            "owners.race.shared.replay_file.viewer_device_texture",
-            on_game(&o.race.shared.replay_file().viewer_device_texture),
-        ),
-        listed!(
-            "owners.race.shared.replay_file.viewer_stage_loaded",
-            on_game(&o.race.shared.replay_file().viewer_stage_loaded),
-        ),
-        listed!(
-            "owners.race.shared.replay_file.viewer_fonts_built",
-            on_game(&o.race.shared.replay_file().viewer_fonts_built),
-        ),
-        listed!(
-            "owners.race.shared.replay_file.index.magic",
-            on_game(&o.race.shared.replay_file().index.magic),
-        ),
-        listed!(
-            "owners.race.shared.replay_file.index.seal",
-            on_game(&o.race.shared.replay_file().index.seal),
-        ),
-        listed!(
-            "owners.race.shared.replay_file.index.block_count",
-            on_game(&o.race.shared.replay_file().index.block_count),
-        ),
-        listed!(
-            "owners.race.shared.replay_file.index.frame_count",
-            on_game(&o.race.shared.replay_file().index.frame_count),
-        ),
-        listed!(
-            "owners.race.shared.replay_file.index.block_places",
-            on_game(&o.race.shared.replay_file().index.block_places),
+            "owners.race.shared.replay_file",
+            on_plain(o.race.shared.replay_file_cell()),
         ),
         listed!(
             "owners.race.course.grip_change",
             on_game(o.race.course.grip_change()),
         ),
         listed!(
-            "owners.race.shared.vars.mud_scale_a",
-            on_game(&o.race.shared.vars.get().mud_scale_a),
-        ),
-        listed!("owners.race.shared.state", &o.race.shared.state,),
-        listed!(
-            "owners.effects.masks.edge_settings.factor",
-            on_game(&o.race.effects.get().masks.edge_settings.factor),
+            "owners.race.shared.vars",
+            on_plain(o.race.shared.vars_cell()),
         ),
         listed!(
-            "owners.effects.masks.edge_settings.done",
-            on_game(&o.race.effects.get().masks.edge_settings.done),
+            "owners.race.shared.state",
+            on_plain(o.race.shared.state.data_cell()),
+        ),
+        listed!("owners.race.shared.controls", &o.race.shared.state.controls),
+        listed!(
+            "owners.effects.masks.edge_settings.scalars",
+            on_plain(&o.race.effects.get().masks.edge_settings.scalars),
         ),
         listed!(
-            "owners.effects.masks.edge_settings.scale",
-            on_game(&o.race.effects.get().masks.edge_settings.scale),
+            "owners.effects.masks.ground_names.choice",
+            on_plain(&o.race.effects.get().masks.ground_names.choice),
+        ),
+        listed!(
+            "owners.race.physics.wheel_work",
+            on_plain(o.race.physics.wheel_work()),
+        ),
+        listed!(
+            "owners.race.physics.gear",
+            on_plain(o.race.physics.gear_cell()),
+        ),
+        listed!(
+            "owners.race.shared.tables",
+            on_plain(o.race.shared.tables_cell()),
         ),
         listed!(
             "owners.effects.masks.edge_settings.path",
             on_buffer(&o.race.effects.get().masks.edge_settings.path),
-        ),
-        listed!(
-            "owners.effects.masks.edge_settings.tilt_scale",
-            on_game(&o.race.effects.get().masks.edge_settings.tilt_scale),
-        ),
-        listed!(
-            "owners.effects.masks.ground_names.ground",
-            on_game(&o.race.effects.get().masks.ground_names.ground),
-        ),
-        listed!(
-            "owners.effects.masks.ground_names.ground_path",
-            on_game(&o.race.effects.get().masks.ground_names.ground_path),
         ),
         listed!(
             "owners.effects.masks.ground_names.names",
@@ -938,6 +771,61 @@ pub fn listed() -> &'static [Entry] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A plain store is walked by the record's field paths, written whole or by a range, put
+    /// back by a snapshot; a fixed one is read only.
+    #[test]
+    fn plain_stores_are_reached_by_field_path() {
+        use crate::test_support::state::{Snapshot, walk};
+        let _g = crate::test_support::test_lock();
+        let scalars = "owners.effects.masks.edge_settings.scalars";
+        let snapshot = Snapshot::of(&[scalars, "owners.race.physics.gear"]);
+        let store = walk(scalars);
+        assert_eq!(
+            store.path_bytes(".factor"),
+            Some(1.0f32.to_le_bytes().to_vec())
+        );
+        assert_eq!(store.path_bytes(".done"), Some(vec![0]));
+        assert_eq!(
+            store.path_bytes(".scale[1]"),
+            Some(1000.0f32.to_le_bytes().to_vec())
+        );
+        assert!(store.set_path_bytes(".done", &[1]));
+        assert!(store.set_path_bytes(".scale[2]", &5.0f32.to_le_bytes()));
+        assert!(!store.set_path_bytes(".scale[2]", &[1]));
+        assert!(!store.set_path_bytes(".nothing", &[1, 2, 3, 4]));
+        assert_eq!(store.path_bytes(".done"), Some(vec![1]));
+        let mut bytes = store.range_bytes(".scale[1]", 8);
+        assert_eq!(bytes.len(), 8);
+        bytes[..4].copy_from_slice(&7.0f32.to_le_bytes());
+        assert!(store.set_range_bytes(".scale[1]", &bytes));
+        assert_eq!(
+            store.path_bytes(".scale[1]"),
+            Some(7.0f32.to_le_bytes().to_vec())
+        );
+        assert!(!store.set_range_bytes(".scale[1]", &[0; 64]));
+        let gear = walk("owners.race.physics.gear");
+        assert!(gear.set_path_bytes(".figures[3]", &9.0f32.to_le_bytes()));
+        assert_eq!(
+            gear.path_bytes(".figures[3]"),
+            Some(9.0f32.to_le_bytes().to_vec())
+        );
+        snapshot.restore();
+        assert_eq!(store.path_bytes(".done"), Some(vec![0]));
+        assert_eq!(
+            store.path_bytes(".scale[1]"),
+            Some(1000.0f32.to_le_bytes().to_vec())
+        );
+        assert_eq!(
+            gear.path_bytes(".figures[3]"),
+            Some(0.0f32.to_le_bytes().to_vec())
+        );
+
+        let silent = walk("owners.input.keyboard.silent_keys");
+        assert_eq!(silent.path_bytes("[3]"), Some(18u32.to_le_bytes().to_vec()));
+        assert!(!silent.set_path_bytes("[3]", &[0; 4]));
+        assert_eq!(silent.path_bytes("[3]"), Some(18u32.to_le_bytes().to_vec()));
+    }
 
     /// A store's game range is not empty; a store that starts inside a record names a field the
     /// record has.

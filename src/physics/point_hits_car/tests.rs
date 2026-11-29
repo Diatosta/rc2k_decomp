@@ -16,7 +16,7 @@ fn blocks() -> Vec<Block> {
             }],
             ulps: 0,
             plain: |_| {
-                x87_1(
+                scale_object_point_down(
                     &mut crate::test_support::own::race()
                         .physics
                         .contact()
@@ -38,7 +38,7 @@ fn blocks() -> Vec<Block> {
             }],
             ulps: 0,
             plain: |_| {
-                x87_2(
+                scale_contact_point_up(
                     &mut crate::test_support::own::race()
                         .physics
                         .contact()
@@ -55,7 +55,7 @@ fn blocks() -> Vec<Block> {
             }],
             ulps: 0,
             plain: |_| {
-                x87_3(
+                set_car_contact_point(
                     &crate::test_support::own::race().physics.contact().borrow(),
                     &crate::test_support::race_places::numbers(),
                     &mut crate::test_support::own::race().shared.car_mut(),

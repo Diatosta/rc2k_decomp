@@ -12,10 +12,11 @@
 //! way (`gl_batching`), which makes each part's batches while the GL draws the part before.
 //! The calls into the library are `ffi::gl`'s.
 
-mod bench;
 mod draw;
 mod layer2d;
-pub(crate) mod mip_levels;
+mod mirror;
+mod multisample;
+mod pipeline_change;
 mod present;
 mod programs;
 mod sources;
@@ -23,43 +24,59 @@ mod targets;
 mod textures;
 mod thread;
 
+use self::multisample::Through;
 use self::sources::*;
 pub use self::thread::Front;
 #[cfg(handheld)]
 pub use self::thread::start_if_wanted;
 use self::thread::*;
 #[cfg(not(handheld))]
-pub use self::thread::{start_on_window, stop, window};
+pub use self::thread::{publish_window_size, start_on_window, stop, window};
 
-use super::batches::{Batch, Batches, NO_TEXTURE, PassKind, PipelineKey, PixelValues, ShaderKind};
+use super::batches::{
+    Batch, Batches, NO_TEXTURE, PassKind, PipelineKey, PixelValues, SAMPLER_COUNT, ShaderKind,
+};
+use super::canvas_rows;
 use super::dev::gpu_cut::Cuts;
-use super::gl_batching::{Background, Batched, Job, Part, Written};
+use super::gl_batching::{Batched, Job, MirrorStep, Part, Written};
 use super::{CommandList, Target, TextureNote};
-use super::{background, canvas_rows};
 use crate::gfx::draw2d::quads;
 use crate::platform::ffi::gl::Gles;
 use crate::program_log::log;
+use rc2k_core::draw_calls::pixel::BlendFactor;
+use rc2k_core::draw_calls::pixel::{Comparison, Mixing, ShaderBlend};
+use rc2k_core::gfx::scaled_frame::{
+    self, Filter, FrameSize, HighFrame, ScaledFrame, Slot, SmallFrame, Step, Surface,
+};
+use rc2k_core::gfx::texture_levels;
 use std::collections::HashMap;
 use std::ffi::CStr;
 use std::sync::mpsc::{Receiver, SyncSender, channel, sync_channel};
 
-/// A canvas pixel the game has not written (`gpu::UNWRITTEN`'s kin).
-pub const UNWRITTEN: u32 = 0xA5FF_00FF;
-
+/// The extension that lets a fragment shader read what the target holds (`gl_LastFragColorARM`).
+const SHADER_FRAMEBUFFER_FETCH: &[u8] = b"GL_ARM_shader_framebuffer_fetch";
+/// The one for the depth (`gl_LastFragDepthARM`): the same shaders read it.
+const SHADER_FRAMEBUFFER_FETCH_DEPTH: &[u8] = b"GL_ARM_shader_framebuffer_fetch_depth_stencil";
 const TEXTURE_2D: u32 = 0x0DE1;
 const TEXTURE0: u32 = 0x84C0;
 const TEXTURE_2D_ARRAY: u32 = 0x8C1A;
 const READ_FRAMEBUFFER: u32 = 0x8CA8;
 const DRAW_FRAMEBUFFER: u32 = 0x8CA9;
 const UNSIGNED_SHORT: u32 = 0x1403;
-const RGBA: u32 = 0x1908;
 const UNSIGNED_BYTE: u32 = 0x1401;
 const FRAMEBUFFER: u32 = 0x8D40;
 const ARRAY_BUFFER: u32 = 0x8892;
 const DEPTH_TEST: u32 = 0x0B71;
 const BLEND: u32 = 0x0BE2;
+const SRC_COLOUR: u32 = 0x0300;
+const ONE_MINUS_SRC_COLOUR: u32 = 0x0301;
 const SRC_ALPHA: u32 = 0x0302;
 const ONE_MINUS_SRC_ALPHA: u32 = 0x0303;
+const DST_ALPHA: u32 = 0x0304;
+const ONE_MINUS_DST_ALPHA: u32 = 0x0305;
+const DST_COLOUR: u32 = 0x0306;
+const ONE_MINUS_DST_COLOUR: u32 = 0x0307;
+const FRAMEBUFFER_COMPLETE: u32 = 0x8CD5;
 const CULL_FACE: u32 = 0x0B44;
 const SCISSOR_TEST: u32 = 0x0C11;
 const TRIANGLES: u32 = 4;
@@ -69,6 +86,7 @@ const DEPTH_BIT: u32 = 0x0100;
 /// The panel.
 pub const PANEL: (i32, i32) = (720, 480);
 
+#[derive(Clone)]
 struct Quad {
     program: u32,
     flip: i32,
@@ -98,44 +116,6 @@ struct Locations {
     second: ValueLocations,
 }
 
-/// What one of the scene's programs is made for.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-enum ProgramKind {
-    /// Every batch, each pass's function, mixing and flags read for every pixel;
-    /// `discard_free`: with no alpha test, for the batches that cannot fail it.
-    Any { discard_free: bool },
-    /// The batches of one kind, with nothing of it decided per pixel.
-    Made(ShaderKind),
-}
-
-impl ProgramKind {
-    /// The program for `batch`: its kind's own, or (`for_any`) one of the two for every kind.
-    fn of(batch: &Batch, for_any: bool) -> ProgramKind {
-        if for_any {
-            ProgramKind::Any {
-                discard_free: batch.discard_free,
-            }
-        } else {
-            ProgramKind::Made(ShaderKind::of(batch))
-        }
-    }
-
-    /// Whether the program has no alpha test.
-    fn discard_free(&self) -> bool {
-        match self {
-            ProgramKind::Any { discard_free } => *discard_free,
-            ProgramKind::Made(kind) => kind.first.alpha_function == 0,
-        }
-    }
-
-    fn defines(&self) -> String {
-        match self {
-            ProgramKind::Any { discard_free } => ShaderKind::defines_for_any(*discard_free),
-            ProgramKind::Made(kind) => kind.defines(),
-        }
-    }
-}
-
 /// One of the scene's programs, and what its uniforms were last given: they are the
 /// program's own and stay with it from flush to flush.
 struct SceneProgram {
@@ -146,29 +126,41 @@ struct SceneProgram {
     second: Option<PixelValues>,
 }
 
-/// A pass's kind: its alpha test, its mixing, whether it has a texture, takes the texel's
-/// alpha, is fogged.
-const fn pass(
-    alpha_function: u8,
-    mixing: u8,
-    textured: bool,
-    texel_alpha: bool,
-    fog: bool,
-) -> PassKind {
-    PassKind {
-        alpha_function,
-        mixing,
-        textured,
-        texel_alpha,
-        fog,
-    }
-}
+/// A pass with no alpha test, no texture and no fog: the base the kinds below change.
+const PLAIN_PASS: PassKind = PassKind {
+    alpha_test: None,
+    mixing: Mixing::Modulate,
+    textured: false,
+    texel_alpha: false,
+    fog: false,
+};
+
+/// A pass fogged.
+const FOGGED: PassKind = PassKind {
+    fog: true,
+    ..PLAIN_PASS
+};
+
+/// A pass with a texture, mixed with the colour by product.
+const TEXTURED: PassKind = PassKind {
+    mixing: Mixing::Product,
+    textured: true,
+    ..PLAIN_PASS
+};
+
+/// A pass with a texture, mixed with the colour by product, and fogged.
+const TEXTURED_FOGGED: PassKind = PassKind {
+    fog: true,
+    ..TEXTURED
+};
 
 /// A kind of one pass.
 const fn alone(first: PassKind) -> ShaderKind {
     ShaderKind {
         first,
         second: None,
+        first_blend: None,
+        second_adds: false,
     }
 }
 
@@ -176,35 +168,68 @@ const fn alone(first: PassKind) -> ShaderKind {
 /// programs are made when the renderer starts. A kind not listed still draws: its program is
 /// made when first met, and the log says which it was.
 const KINDS_AT_START: [ShaderKind; 9] = [
-    alone(pass(0, 0, false, false, false)),
-    alone(pass(5, 0, false, false, false)),
-    alone(pass(0, 0, false, false, true)),
-    alone(pass(0, 4, true, false, false)),
-    alone(pass(0, 4, true, false, true)),
-    alone(pass(5, 4, true, false, false)),
-    alone(pass(5, 4, true, false, true)),
-    alone(pass(5, 0, true, true, false)),
+    alone(PLAIN_PASS),
+    alone(PassKind {
+        alpha_test: Some(Comparison::Greater),
+        ..PLAIN_PASS
+    }),
+    alone(FOGGED),
+    alone(TEXTURED),
+    alone(TEXTURED_FOGGED),
+    alone(PassKind {
+        alpha_test: Some(Comparison::Greater),
+        ..TEXTURED
+    }),
+    alone(PassKind {
+        alpha_test: Some(Comparison::Greater),
+        ..TEXTURED_FOGGED
+    }),
+    alone(PassKind {
+        alpha_test: Some(Comparison::Greater),
+        mixing: Mixing::Modulate,
+        textured: true,
+        texel_alpha: true,
+        fog: false,
+    }),
     ShaderKind {
-        first: pass(0, 4, true, false, true),
-        second: Some(pass(5, 4, true, false, true)),
+        first: TEXTURED_FOGGED,
+        second: Some(PassKind {
+            alpha_test: Some(Comparison::Greater),
+            ..TEXTURED_FOGGED
+        }),
+        first_blend: None,
+        second_adds: false,
     },
 ];
 
-/// Whether each batch is drawn by a program made for its kind (`ProgramKind::Made`): unless
-/// `RC2K_SHADER_KINDS=0`, read once.
-fn kinds_wanted() -> bool {
-    static WANTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *WANTED.get_or_init(|| std::env::var("RC2K_SHADER_KINDS").map_or(true, |v| v != "0"))
-}
+/// A cut-out pass: textured, fogged, its alpha test keeping what is above nothing.
+const CUT_OUT: PassKind = PassKind {
+    alpha_test: Some(Comparison::Greater),
+    ..TEXTURED_FOGGED
+};
+
+/// The kinds of a cut-out with a second pass over it, made when the renderer starts where the
+/// shaders read the target (`reads_target_of`): the second pass blends by its alpha, or adds.
+const KINDS_READING_THE_TARGET: [ShaderKind; 2] = [
+    ShaderKind {
+        first: CUT_OUT,
+        second: Some(CUT_OUT),
+        first_blend: Some(ShaderBlend::ByAlpha),
+        second_adds: false,
+    },
+    ShaderKind {
+        first: CUT_OUT,
+        second: Some(CUT_OUT),
+        first_blend: Some(ShaderBlend::ByAlpha),
+        second_adds: true,
+    },
+];
 
 /// Where a pass's `PixelValues` go.
 #[derive(Default, Clone)]
 struct ValueLocations {
     fog_colour: i32,
     alpha_reference: i32,
-    alpha_function: i32,
-    mixing: i32,
-    flags: i32,
 }
 
 /// The sizes whose textures one draw can read together: a stage's are all one of these.
@@ -235,7 +260,7 @@ fn unit_of(size: (usize, usize)) -> u16 {
 }
 
 /// Whether textures `a` and `b` can be read in one draw.
-fn same_array(a: &TextureNote, b: &TextureNote) -> bool {
+pub(crate) fn same_array(a: &TextureNote, b: &TextureNote) -> bool {
     let (a, b) = ((a.width, a.height), (b.width, b.height));
     a == b || (MAIN_SIZES.contains(&a) && MAIN_SIZES.contains(&b))
 }
@@ -249,15 +274,17 @@ struct CachedTexture {
 
 pub struct Gpu {
     gl: Gles,
+    /// The scene's shaders read the target, so that the batches join a second pass to a first
+    /// pass with an alpha (`reads_target_of`).
+    reads_target: bool,
     /// The diagnostic cuts in force for the flush being drawn (the live set, read once per
     /// flush), none unless asked for.
     cuts: Cuts,
-    /// The scene's programs made so far. The first is the one for every batch with no cut,
-    /// which the others fall back to.
+    /// The scene's programs made so far.
     programs: Vec<SceneProgram>,
     /// Which of `programs` draws a kind under the shader cuts of the given bits: made on
-    /// first use, or (it did not build) another's.
-    program_numbers: HashMap<(u32, ProgramKind), usize>,
+    /// first use.
+    program_numbers: HashMap<(u32, ShaderKind), usize>,
     overlay: Quad,
     canvas_quad: Quad,
     target_quad: Quad,
@@ -274,10 +301,12 @@ pub struct Gpu {
     /// The arrays hold their smaller levels (from the first batch that asked for them on).
     mip_levels: bool,
     empty_array: u32,
+    /// The vertex layers' buffers, kept between flushes.
+    layer_scratch: draw::LayerScratch,
     /// The menu's wash texture (its size and number), once one has been sent.
     wash: Option<(u32, (i32, i32))>,
     scene_array: u32,
-    samplers: [u32; 8],
+    samplers: [u32; SAMPLER_COUNT],
     framebuffer: u32,
     colour: u32,
     depth: u32,
@@ -302,6 +331,18 @@ pub struct Gpu {
     /// The programs of the start are made: one made from here on holds a frame up.
     set_up_done: bool,
     textures: super::TextureMap<CachedTexture>,
+    /// The rear-view mirror's picture (`mirror`), once a frame asked for it.
+    mirror: Option<mirror::MirrorLayers>,
+    /// The program that stretches the frame into it.
+    stretch: Option<Quad>,
+    /// The program that copies the frame's picture into a multisampled target, once a draw
+    /// asked for it.
+    copy: Option<Quad>,
+    /// The program that enlarges a smaller 3D with sharp scaling, once a frame asked for it.
+    sharp: Option<Quad>,
+    /// The multisampled targets (`multisample`) and the anisotropy the samplers were set to.
+    multisampled: multisample::MultisampledTargets,
+    anisotropy: u32,
 }
 
 /// The targets of a menu's 3D drawn larger than the menu's frame, so that it is sharp on a window
@@ -368,7 +409,9 @@ impl Gpu {
         if let Some(line) = Cuts::start_from_env() {
             log(&line);
         }
+        let reads_target = Self::reads_target_of(&gl);
         let mut gpu = Gpu {
+            reads_target,
             cuts: Cuts::default(),
             programs: Vec::new(),
             program_numbers: HashMap::new(),
@@ -411,9 +454,10 @@ impl Gpu {
             arrays: HashMap::new(),
             mip_levels: false,
             empty_array: 0,
+            layer_scratch: draw::LayerScratch::default(),
             wash: None,
             scene_array: 0,
-            samplers: [0; 8],
+            samplers: [0; SAMPLER_COUNT],
             framebuffer: 0,
             small: None,
             high: None,
@@ -428,36 +472,57 @@ impl Gpu {
             depth_is_new: true,
             set_up_done: false,
             textures: Default::default(),
+            mirror: None,
+            stretch: None,
+            copy: None,
+            sharp: None,
+            multisampled: Default::default(),
+            anisotropy: 1,
             gl,
         };
         if let Err(why) = gpu.set_up() {
             return Err((why, gpu.gl.close_after_failure()));
         }
         gpu.set_up_done = true;
+        gpu.note_sampling_limits();
         Ok(gpu)
     }
 
+    /// Whether the scene's shaders read what the target holds (the batches then join a second
+    /// pass to a first pass with an alpha of its own): a mobile GL that has the extension for
+    /// it. The log says which way the passes are drawn.
+    fn reads_target_of(gl: &Gles) -> bool {
+        let reads = !gl.is_desktop()
+            && gl.has_extension(&[SHADER_FRAMEBUFFER_FETCH])
+            && gl.has_extension(&[SHADER_FRAMEBUFFER_FETCH_DEPTH]);
+        log(&format!(
+            "render: a second pass over a first pass with an alpha is {}",
+            if reads {
+                "drawn in the first pass's draw (the shader reads the target: \
+                 GL_ARM_shader_framebuffer_fetch and its depth)"
+            } else {
+                "drawn as a draw of its own (the GL cannot read the target's colour and depth in a shader)"
+            }
+        ));
+        reads
+    }
+
     fn set_up(&mut self) -> Result<(), String> {
-        let for_any = ProgramKind::Any {
-            discard_free: false,
-        };
-        let first = self.scene_program(Cuts::default(), for_any)?;
-        self.programs.push(first);
-        self.program_numbers.insert((0, for_any), 0);
         // Made now, so that no frame that needs one waits for the compiler.
         let started = std::time::Instant::now();
-        if kinds_wanted() {
-            for kind in KINDS_AT_START {
-                self.program_number(Cuts::default(), ProgramKind::Made(kind));
-            }
-            log(&format!(
-                "render: {} scene programs made for the kinds of batch in {:.0} ms",
-                KINDS_AT_START.len(),
-                started.elapsed().as_secs_f64() * 1000.0
-            ));
+        let target_kinds = if self.reads_target {
+            KINDS_READING_THE_TARGET.as_slice()
         } else {
-            self.program_number(Cuts::default(), ProgramKind::Any { discard_free: true });
+            &[]
+        };
+        for &kind in KINDS_AT_START.iter().chain(target_kinds) {
+            self.program_number(Cuts::default(), kind)?;
         }
+        log(&format!(
+            "render: {} scene programs made for the kinds of batch in {:.0} ms",
+            KINDS_AT_START.len() + target_kinds.len(),
+            started.elapsed().as_secs_f64() * 1000.0
+        ));
         self.overlay = self.quad(QUAD_VS, OVERLAY_FS)?;
         self.canvas_quad = self.quad(FIT_VS, CANVAS_FS)?;
         self.target_quad = self.quad(FIT_VS, TARGET_FS)?;
@@ -499,7 +564,7 @@ impl Gpu {
         gl.bind_buffer(ARRAY_BUFFER, self.layers);
         gl.attribute(7, 4, UNSIGNED_SHORT, false, 8, 0);
         self.samplers = gl.gen_samplers();
-        self.set_filters(false, false);
+        self.set_filters();
         self.framebuffer = gl.gen_framebuffer();
         self.colour = gl.gen_texture();
         for canvas in &mut self.canvases {
@@ -529,15 +594,6 @@ fn set_values(gl: &Gles, at: &ValueLocations, held: &mut Option<PixelValues>, v:
     if was.is_none_or(|w| w.alpha_reference != v.alpha_reference) {
         gl.uniform_1f(at.alpha_reference, v.alpha_reference);
     }
-    if was.is_none_or(|w| w.alpha_function != v.alpha_function) {
-        gl.uniform_1i(at.alpha_function, v.alpha_function);
-    }
-    if was.is_none_or(|w| w.mixing != v.mixing) {
-        gl.uniform_1i(at.mixing, v.mixing);
-    }
-    if was.is_none_or(|w| w.flags != v.flags) {
-        gl.uniform_1i(at.flags, v.flags);
-    }
     *held = Some(*v);
 }
 
@@ -555,23 +611,22 @@ fn note_if_slow(what: &str, since: std::time::Instant, bytes: usize) {
     }
 }
 
-/// Every pixel of the canvas marked as not written.
-pub(super) fn mark_unwritten(canvas: &mut [u8]) {
-    canvas.as_chunks_mut::<4>().0.fill(UNWRITTEN.to_le_bytes());
-}
+/// GL's `SRC_ALPHA_SATURATE` blend factor.
+const GL_SRC_ALPHA_SATURATE: u32 = 0x0308;
 
-fn blend_factor(factor: u32) -> u32 {
+fn blend_factor(factor: BlendFactor) -> u32 {
     // As the rasteriser's `factor`.
     match factor {
-        1 => 0,
-        3 => 0x0300,
-        4 => 0x0301,
-        5 => 0x0302,
-        6 => 0x0303,
-        7 => 0x0304,
-        8 => 0x0305,
-        9 => 0x0306,
-        10 => 0x0307,
-        _ => 1,
+        BlendFactor::Zero => 0,
+        BlendFactor::SourceColour => SRC_COLOUR,
+        BlendFactor::OneMinusSourceColour => ONE_MINUS_SRC_COLOUR,
+        BlendFactor::SourceAlpha => SRC_ALPHA,
+        BlendFactor::OneMinusSourceAlpha => ONE_MINUS_SRC_ALPHA,
+        BlendFactor::TargetAlpha => DST_ALPHA,
+        BlendFactor::OneMinusTargetAlpha => ONE_MINUS_DST_ALPHA,
+        BlendFactor::TargetColour => DST_COLOUR,
+        BlendFactor::OneMinusTargetColour => ONE_MINUS_DST_COLOUR,
+        BlendFactor::SourceAlphaSaturate => GL_SRC_ALPHA_SATURATE,
+        BlendFactor::One => 1,
     }
 }

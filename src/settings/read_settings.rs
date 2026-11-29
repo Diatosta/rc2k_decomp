@@ -2,20 +2,18 @@
 //! of those variables, the key list and parser are `rc2k_core::files::settings`.
 
 use crate::errors::BadInput;
-use crate::memory::session::DwordLike;
 use crate::owners::Owners;
+use crate::race::settings_copy::AsWord;
 use crate::settings::read_text::read_text;
 use crate::strings::same_text::case_table;
+use rc2k_core::strings::own::id::DAMAGED_FILE;
 
 // ---- game data ----
 
-/// Where a setting's variable lives: its store's cell
-/// (`tests::targets_are_the_variables_the_games_table_names` checks each cell).
+/// Where a setting's variable lives: how to read and write it in its store.
 #[derive(Clone, Copy)]
 enum Target {
-    /// A whole aligned dword of a store (`dword!`).
-    Dword(fn(Owners<'static>) -> &'static dyn DwordLike),
-    /// A field of a store of plain values, read and written by functions (`plain!`).
+    /// A variable of a store, read and written by functions (the macros below).
     Plain {
         get: fn(Owners<'static>) -> u32,
         set: fn(Owners<'static>, u32),
@@ -25,7 +23,8 @@ enum Target {
     Unaligned(fn(Owners<'static>, u32)),
     /// A key that is read and has no variable: a setting for the 1999 game's machines (its
     /// own heap, the process's priority, CD audio, the search for 3D cards, the processor's
-    /// extensions).
+    /// extensions, the Direct3D switches nothing used, the DirectSound 3D, voice manager and EAX
+    /// switches). An old file with one is accepted.
     Ignored,
 }
 
@@ -33,7 +32,6 @@ impl Target {
     /// The variable's number now; none for a key that has no variable here.
     fn get(self, o: Owners<'static>) -> Option<u32> {
         match self {
-            Target::Dword(cell) => Some(cell(o).get()),
             Target::Plain { get, .. } => Some(get(o)),
             Target::Unaligned(_) | Target::Ignored => None,
         }
@@ -42,7 +40,6 @@ impl Target {
     /// The four bytes of the variable set.
     fn set(self, o: Owners<'static>, number: u32) {
         match self {
-            Target::Dword(cell) => cell(o).set(number),
             Target::Plain { set, .. } => set(o, number),
             Target::Unaligned(set) => set(o, number),
             Target::Ignored => {}
@@ -50,16 +47,64 @@ impl Target {
     }
 }
 
-/// `dword!(o => o.owner.field)`: the dword as a `Target` (a `fn` item, so the table stays
-/// `const`); `o` names the owners the path starts from.
-macro_rules! dword {
+/// `flag!(o => o.owner.field)`: a `Flag` as a `Target` (any number but 0 sets it).
+macro_rules! flag {
     ($o:ident => $($path:tt)+) => {
-        Target::Dword({
-            fn cell($o: Owners<'static>) -> &'static dyn DwordLike {
-                &$($path)+
-            }
-            cell
-        })
+        Target::Plain {
+            get: {
+                fn get($o: Owners<'static>) -> u32 {
+                    u32::from($($path)+.is_set())
+                }
+                get
+            },
+            set: {
+                fn set($o: Owners<'static>, number: u32) {
+                    $($path)+.set(number != 0);
+                }
+                set
+            },
+        }
+    };
+}
+
+/// `atomic!(o => o.owner.field)`: an `AtomicU32` as a `Target`.
+macro_rules! atomic {
+    ($o:ident => $($path:tt)+) => {
+        Target::Plain {
+            get: {
+                fn get($o: Owners<'static>) -> u32 {
+                    $($path)+.load(std::sync::atomic::Ordering::Relaxed)
+                }
+                get
+            },
+            set: {
+                fn set($o: Owners<'static>, number: u32) {
+                    $($path)+.store(number, std::sync::atomic::Ordering::Relaxed);
+                }
+                set
+            },
+        }
+    };
+}
+
+/// `shared_record!(o => o.owner.record; field)`: a field of a record shared between threads as a
+/// `Target` (a flag field is set by any number but 0).
+macro_rules! shared_record {
+    ($o:ident => $record:expr; $($field:tt)+) => {
+        Target::Plain {
+            get: {
+                fn get($o: Owners<'static>) -> u32 {
+                    AsWord::to_word($record.get().$($field)+)
+                }
+                get
+            },
+            set: {
+                fn set($o: Owners<'static>, number: u32) {
+                    $record.update(|record| record.$($field)+ = AsWord::from_word(number));
+                }
+                set
+            },
+        }
     };
 }
 
@@ -104,8 +149,29 @@ macro_rules! plain {
     };
 }
 
-/// `work_dword!(o => field)`: a field of the race's work variables as a `Target`.
-macro_rules! work_dword {
+/// `refcell!(o => o.owner.store; field)`: a field of a plain record held in a `RefCell` as a
+/// `Target` (each borrow lasts the one statement).
+macro_rules! refcell {
+    ($o:ident => $store:expr; $($field:tt)+) => {
+        Target::Plain {
+            get: {
+                fn get($o: Owners<'static>) -> u32 {
+                    $store.borrow().$($field)+
+                }
+                get
+            },
+            set: {
+                fn set($o: Owners<'static>, number: u32) {
+                    $store.borrow_mut().$($field)+ = number;
+                }
+                set
+            },
+        }
+    };
+}
+
+/// `work_field!(o => field)`: a field of the race's work variables as a `Target`.
+macro_rules! work_field {
     ($o:ident => $($field:tt)+) => {
         Target::Plain {
             get: {
@@ -133,6 +199,24 @@ fn set_frame_counter_shown(o: Owners<'static>, number: u32) {
     o.race.frame.counter_mut().show = number;
 }
 
+/// `nonetwork`: the network is not started (any value but 0).
+fn no_network_switched(o: Owners<'static>) -> u32 {
+    u32::from(o.net.vars.receive_done.is_set())
+}
+
+fn set_no_network_switched(o: Owners<'static>, number: u32) {
+    o.net.vars.receive_done.set(number != 0);
+}
+
+/// `noreplay`: replays are not recorded (any value but 0).
+fn no_replay_switched(o: Owners<'static>) -> u32 {
+    u32::from(o.race.shared.replay_file().no_replay_switch)
+}
+
+fn set_no_replay_switched(o: Owners<'static>, number: u32) {
+    o.race.shared.replay_file_mut().no_replay_switch = number != 0;
+}
+
 /// `key`: the first dword of the replay seal's key.
 fn seal_key_first(o: Owners<'static>) -> u32 {
     o.race.replay.seal_work().key[0]
@@ -144,12 +228,12 @@ fn set_seal_key_first(o: Owners<'static>, number: u32) {
 
 /// `wrreplayenable`: `ViewerAndKinds.viewer_panel.untyped_tail[0]` (unaligned, in the viewer panel's tail).
 fn set_developer_keys(o: Owners<'static>, number: u32) {
-    o.race.viewer_panel().set_developer_keys(number);
+    o.race.viewer_panel_mut().set_developer_keys(number);
 }
 
 /// `wrreplayrate`: `ViewerAndKinds.viewer_panel.untyped_tail[1]` (unaligned, in the viewer panel's tail).
 fn set_picture_rate(o: Owners<'static>, number: u32) {
-    o.race.viewer_panel().set_picture_rate(number);
+    o.race.viewer_panel_mut().set_picture_rate(number);
 }
 
 /// The settings file.
@@ -159,7 +243,7 @@ static PATH: &[u8; 12] = b"var\\ral.cfg\0";
 const ENTRIES: [(&[u8], Target); 77] = [
     (
         b"notaskswitch",
-        dword!(o => o.system.window_loop().no_task_switch),
+        plain_cell!(o => o.system.window_loop().no_task_switch),
     ),
     (b"noprichange", Target::Ignored),
     (b"ignoremmx", Target::Ignored),
@@ -167,56 +251,47 @@ const ENTRIES: [(&[u8], Target); 77] = [
     (b"ignoreamdk3d", Target::Ignored),
     (b"altmemenable", Target::Ignored),
     (b"altmemheapsize", Target::Ignored),
-    (b"noaudio", dword!(o => o.audio.state.no_audio)),
-    (b"nosound", dword!(o => o.audio.state.no_audio)),
+    (b"noaudio", flag!(o => o.audio.state.settings.no_audio)),
+    (b"nosound", flag!(o => o.audio.state.settings.no_audio)),
     (b"nocdaudio", Target::Ignored),
-    (b"nomusic", dword!(o => o.audio.state.no_music)),
+    (b"nomusic", flag!(o => o.audio.state.settings.no_music)),
     (
         b"audiobasefreq",
-        dword!(o => o.audio.state.mix_rate_setting),
+        atomic!(o => o.audio.state.settings.mix_rate),
     ),
-    (b"ignoreds3d", dword!(o => o.audio.state.no_listener)),
-    (b"ignoredsv", dword!(o => o.audio.state.ignore_dsv_setting)),
-    (b"ignoreeax", dword!(o => o.audio.state.ignore_eax_setting)),
-    (b"ignorea3d", dword!(o => o.audio.state.ignore_a3d_setting)),
-    (b"wavheapsize", dword!(o => o.audio.state.sample_buffer_kb)),
+    (b"ignoreds3d", Target::Ignored),
+    (b"ignoredsv", Target::Ignored),
+    (b"ignoreeax", Target::Ignored),
+    (b"ignorea3d", Target::Ignored),
+    (
+        b"wavheapsize",
+        atomic!(o => o.audio.state.settings.sample_buffer_kb),
+    ),
     (
         b"bundleheapsize",
         plain_cell!(o => o.gfx.fonts.glyph_tables.units),
     ),
     (
         b"imageheapsize",
-        dword!(o => o.strings.lexicon.memory.kilobytes),
+        plain_cell!(o => o.strings.lexicon.memory.kilobytes),
     ),
     (
         b"gamegfxheapsize",
         plain_cell!(o => o.gfx.fonts.game_fonts_memory.units),
     ),
-    (
-        b"forcedx5",
-        plain_cell!(o => o.gfx.d3d.cards.get().force_dx5),
-    ),
+    (b"forcedx5", Target::Ignored),
     (b"forceno3dcard", Target::Ignored),
     (b"ignoreprimary", Target::Ignored),
     (b"ignoresecondary", Target::Ignored),
-    (b"agpmode", plain_cell!(o => o.gfx.d3d.cards.get().agp_mode)),
+    (b"agpmode", Target::Ignored),
+    (b"force3dtrans", Target::Ignored),
+    (b"force3dalpha", Target::Ignored),
+    (b"force3dshadow", Target::Ignored),
+    (b"force3dfogging", Target::Ignored),
     (
-        b"force3dtrans",
-        plain_cell!(o => o.gfx.d3d.cards.get().force_trans),
+        b"textflashmode",
+        refcell!(o => o.strings.settings; blend_mode),
     ),
-    (
-        b"force3dalpha",
-        plain_cell!(o => o.gfx.d3d.cards.get().force_alpha),
-    ),
-    (
-        b"force3dshadow",
-        plain_cell!(o => o.gfx.d3d.cards.get().force_shadow),
-    ),
-    (
-        b"force3dfogging",
-        plain_cell!(o => o.gfx.d3d.cards.get().force_fogging),
-    ),
-    (b"textflashmode", dword!(o => o.strings.text.blend_mode)),
     (
         b"videomodemain",
         plain_cell!(o => o.gfx.display.mode.menu_mode),
@@ -229,23 +304,50 @@ const ENTRIES: [(&[u8], Target); 77] = [
         b"v3driverfix",
         plain_cell!(o => o.scene.drawing.v3_driver_fix.get()),
     ),
-    (b"nopngdecode", dword!(o => o.gfx.png.setting)),
-    (b"nojoy", dword!(o => o.input.devices.no_joysticks)),
-    (b"joymode", dword!(o => o.input.devices.joy_mode)),
-    (b"joycode", dword!(o => o.input.devices.joy_code)),
-    (b"joylowerdz", dword!(o => o.input.devices.joy_dead_zone)),
-    (b"joyupperdz", dword!(o => o.input.devices.joy_end_zone)),
+    (
+        b"nopngdecode",
+        refcell!(o => o.gfx.pictures.state; png_setting),
+    ),
+    (
+        b"nojoy",
+        shared_record!(o => o.input.devices.joystick; no_joysticks),
+    ),
+    (
+        b"joymode",
+        shared_record!(o => o.input.devices.joystick; config.kind),
+    ),
+    (
+        b"joycode",
+        shared_record!(o => o.input.devices.joystick; config.axis_code),
+    ),
+    (
+        b"joylowerdz",
+        shared_record!(o => o.input.devices.joystick; config.dead_zone),
+    ),
+    (
+        b"joyupperdz",
+        shared_record!(o => o.input.devices.joystick; config.end_zone),
+    ),
     (
         b"noforcefeedback",
-        dword!(o => o.input.devices.no_force_feedback),
+        shared_record!(o => o.input.devices.joystick; no_force_feedback),
     ),
-    (b"joyffgain", dword!(o => o.input.devices.ff_gain)),
+    (
+        b"joyffgain",
+        shared_record!(o => o.input.devices.joystick; config.strength),
+    ),
     (
         b"mergejoy",
-        dword!(o => o.input.devices.two_devices_one_player),
+        shared_record!(o => o.input.devices.joystick; two_devices_one_player),
     ),
-    (b"nonetwork", dword!(o => o.net.vars.receive_done)),
-    (b"inetport", dword!(o => o.net.setup().port)),
+    (
+        b"nonetwork",
+        Target::Plain {
+            get: no_network_switched,
+            set: set_no_network_switched,
+        },
+    ),
+    (b"inetport", refcell!(o => o.net.setup().values; port)),
     (b"screensnapshot", plain_cell!(o => o.gfx.shots.on)),
     (
         b"framecounter",
@@ -256,17 +358,20 @@ const ENTRIES: [(&[u8], Target); 77] = [
     ),
     (
         b"noreplay",
-        dword!(o => o.race.shared.replay_file().no_replay_switch),
+        Target::Plain {
+            get: no_replay_switched,
+            set: set_no_replay_switched,
+        },
     ),
     (
         b"replaykeys",
-        dword!(o => o.race.shared.replay_file().viewer_editing),
+        refcell!(o => o.race.shared.replay_file_cell(); viewer_editing),
     ),
     (
         b"logfile",
-        dword!(_o => crate::logfile::write_line::state::LEVEL),
+        atomic!(_o => crate::logfile::write_line::state::LEVEL),
     ),
-    (b"nofmv", dword!(o => o.system.machine().no_fmv)),
+    (b"nofmv", plain_cell!(o => o.system.machine().no_fmv)),
     (
         b"key",
         Target::Plain {
@@ -276,12 +381,9 @@ const ENTRIES: [(&[u8], Target); 77] = [
     ),
     (
         b"allsecretcars",
-        plain!(o => o.menus.play.cheats; all_secret_cars),
+        plain!(o => o.data.cheats; all_secret_cars),
     ),
-    (
-        b"secretcar",
-        plain!(o => o.menus.play.cheats; all_secret_cars),
-    ),
+    (b"secretcar", plain!(o => o.data.cheats; all_secret_cars)),
     (
         b"usesavegamekeys",
         plain_cell!(o => o.saves.savegame_preview.use_savegame_keys),
@@ -290,10 +392,10 @@ const ENTRIES: [(&[u8], Target); 77] = [
         b"sensiblesaving",
         plain!(o => o.menus.screens.state; menus.review_kind),
     ),
-    (b"noprecipitation", work_dword!(o => no_precipitation)),
+    (b"noprecipitation", work_field!(o => no_precipitation)),
     (
         b"seasoncode",
-        dword!(o => o.race.shared.replay_file().season_code),
+        refcell!(o => o.race.shared.replay_file_cell(); season_code),
     ),
     (
         b"noautoneutral",
@@ -304,27 +406,30 @@ const ENTRIES: [(&[u8], Target); 77] = [
     ),
     (
         b"nonlinearsteering",
-        dword!(o => o.input.devices.nonlinear_steering),
+        shared_record!(o => o.input.devices.joystick; nonlinear_steering),
     ),
     (b"wrreplayenable", Target::Unaligned(set_developer_keys)),
     (b"wrreplayrate", Target::Unaligned(set_picture_rate)),
-    (b"alt2axcode", dword!(o => o.input.devices.alt_axes_code)),
-    (b"fizpatch", work_dword!(o => patches[0])),
-    (b"patchmaxdrawdistance", work_dword!(o => patches[1])),
-    (b"patchstickygrass", work_dword!(o => patches[2])),
-    (b"patchgravity", work_dword!(o => patches[3])),
-    (b"patchdamages", work_dword!(o => patches[4])),
-    (b"patchbrakegrip", work_dword!(o => patches[5])),
-    (b"patchaccelgrip", work_dword!(o => patches[6])),
-    (b"patchslidegrip", work_dword!(o => patches[7])),
-    (b"patchgripgrass", work_dword!(o => patches[8])),
-    (b"patchgriptarmac", work_dword!(o => patches[9])),
-    (b"patchgripsnow", work_dword!(o => patches[10])),
-    (b"patchgripmud", work_dword!(o => patches[11])),
-    (b"patchgripgravel", work_dword!(o => patches[12])),
+    (
+        b"alt2axcode",
+        shared_record!(o => o.input.devices.joystick; config.axis_pick),
+    ),
+    (b"fizpatch", work_field!(o => patches[0])),
+    (b"patchmaxdrawdistance", work_field!(o => patches[1])),
+    (b"patchstickygrass", work_field!(o => patches[2])),
+    (b"patchgravity", work_field!(o => patches[3])),
+    (b"patchdamages", work_field!(o => patches[4])),
+    (b"patchbrakegrip", work_field!(o => patches[5])),
+    (b"patchaccelgrip", work_field!(o => patches[6])),
+    (b"patchslidegrip", work_field!(o => patches[7])),
+    (b"patchgripgrass", work_field!(o => patches[8])),
+    (b"patchgriptarmac", work_field!(o => patches[9])),
+    (b"patchgripsnow", work_field!(o => patches[10])),
+    (b"patchgripmud", work_field!(o => patches[11])),
+    (b"patchgripgravel", work_field!(o => patches[12])),
     (
         b"lexcontrol",
-        dword!(o => o.strings.lexicon.recompile_level),
+        refcell!(o => o.strings.settings; recompile_level),
     ),
     (
         b"sparksmode",
@@ -359,117 +464,71 @@ pub fn set_value(o: Owners<'static>, key: &str, number: u32) -> bool {
     }
 }
 
+/// Reads the settings file and applies it. A file that does not parse (one cut off inside a
+/// line, say) is damaged: the player is told (`saves::damaged_file`) and no setting of it is
+/// applied, so the game starts with its defaults.
 pub fn read_settings(o: Owners<'static>) -> Result<(), BadInput> {
-    match read_text(o.system, &PATH[..PATH.len() - 1])? {
-        Some(text) => apply_settings(o, &text),
-        None => Ok(()),
+    let Some(text) = read_text(o.system, &PATH[..PATH.len() - 1])? else {
+        return Ok(());
+    };
+    apply_or_tell(o, &text);
+    Ok(())
+}
+
+/// The text's settings applied; a text that does not parse is told as damaged and none of it is
+/// applied.
+fn apply_or_tell(o: Owners<'static>, text: &[u8]) {
+    if let Err(BadInput(why)) = apply_settings(o, text) {
+        crate::saves::damaged_file::tell(DAMAGED_FILE, "ral.cfg", why);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ENTRIES, Owners, Target};
+    use super::{ENTRIES, Owners, Target, apply_or_tell};
 
-    /// Where each setting's variable is: its store (a registry name) and the field in it, by
-    /// path. The game's table holds the variables' addresses; these are the places of them.
-    const PLACES: [(&str, &str, &str); 17] = [
-        (
-            "notaskswitch",
-            "owners.system.window_loop",
-            ".no_task_switch",
-        ),
-        ("imageheapsize", "owners.strings.lexicon.kilobytes", ""),
-        ("textflashmode", "owners.strings.text.blend_mode", ""),
-        ("nopngdecode", "owners.gfx.png.setting", ""),
-        ("nonetwork", "owners.net.vars.receive_done", ""),
-        ("inetport", "owners.net.main.setup.port", ""),
-        (
-            "noreplay",
-            "owners.race.shared.replay_file.no_replay_switch",
-            "",
-        ),
-        (
-            "replaykeys",
-            "owners.race.shared.replay_file.viewer_editing",
-            "",
-        ),
-        ("logfile", "logfile.write_line.state.LEVEL", ""),
-        ("nofmv", "owners.system.machine", ".no_fmv"),
-        (
-            "sensiblesaving",
-            "owners.menus.screens.state",
-            ".menus.review_kind",
-        ),
-        (
-            "seasoncode",
-            "owners.race.shared.replay_file.season_code",
-            "",
-        ),
-        (
-            "noautoneutral",
-            "owners.race.shared.physics_tables",
-            ".no_auto_neutral",
-        ),
+    /// A `var\ral.cfg` cut inside a line (its text ends with a key) is not applied at all, and
+    /// does not end the program; the same text whole is applied.
+    #[test]
+    fn a_cut_settings_text_is_passed_over() {
+        let _lock = crate::test_support::test_lock();
+        let o = crate::test_support::own::owners();
+        let before = super::value_of(o, "sparksmode").unwrap();
+        let wanted = before.wrapping_add(1);
+        apply_or_tell(o, format!("sparksmode {wanted}\r\nignoremmx\0").as_bytes());
+        assert_eq!(super::value_of(o, "sparksmode"), Some(before));
+        apply_or_tell(o, format!("sparksmode {wanted}\r\n\0").as_bytes());
+        assert_eq!(super::value_of(o, "sparksmode"), Some(wanted));
+        super::set_value(o, "sparksmode", before);
+    }
+
+    /// Where the two unaligned settings' variables are: the store (a registry name) and the
+    /// field in it, by path.
+    const PLACES: [(&str, &str, &str); 2] = [
         (
             "wrreplayenable",
-            "owners.race.replay.viewer_panel.untyped_tail",
-            "",
+            "owners.race.replay.viewer_panel",
+            ".untyped_tail",
         ),
         (
             "wrreplayrate",
-            "owners.race.replay.viewer_panel.untyped_tail",
-            "",
+            "owners.race.replay.viewer_panel",
+            ".untyped_tail",
         ),
-        ("lexcontrol", "owners.strings.lexicon.recompile_level", ""),
-        ("sparksmode", "owners.menus.screens.event", ".sparks_mode"),
     ];
 
-    /// The settings whose variables are atomic fields of the audio and input threads' shared
-    /// records, which no registry store lists: the table's functions are their only places.
-    const THREAD_SHARED: [&str; 19] = [
+    /// The settings whose variables are flags: any number but 0 reads back as 1.
+    const FLAG_KEYS: [&str; 9] = [
         "noaudio",
         "nosound",
         "nomusic",
-        "audiobasefreq",
-        "ignoreds3d",
-        "ignoredsv",
-        "ignoreeax",
-        "ignorea3d",
-        "wavheapsize",
+        "noreplay",
+        "nonetwork",
         "nojoy",
-        "joymode",
-        "joycode",
-        "joylowerdz",
-        "joyupperdz",
         "noforcefeedback",
-        "joyffgain",
         "mergejoy",
         "nonlinearsteering",
-        "alt2axcode",
     ];
-
-    #[test]
-    fn targets_are_the_variables_the_games_table_names() {
-        for (key, target) in ENTRIES {
-            let name = String::from_utf8_lossy(key);
-            let cell: *const () = match target {
-                Target::Dword(cell) => std::ptr::from_ref(cell(Owners::the())).cast(),
-                // Plain fields have no cell; the tests below check them by writing.
-                Target::Plain { .. } => continue,
-                // Their cells are bytes of a tail: checked by writing, in the test below.
-                Target::Unaligned(_) | Target::Ignored => continue,
-            };
-            if THREAD_SHARED.contains(&&*name) {
-                continue;
-            }
-            let (_, store, path) = PLACES
-                .iter()
-                .find(|(k, _, _)| k.as_bytes() == key)
-                .unwrap_or_else(|| panic!("no place for {name}"));
-            let first = crate::test_support::state::walk(store).first_addr(path);
-            assert_eq!(Some(cell.addr()), first, "{name}");
-        }
-    }
 
     /// The two unaligned settings write the four bytes at their place in the viewer panel's
     /// untyped tail (bytes 3 and 7 of it, as in the game's image) and only those.
@@ -504,25 +563,63 @@ mod tests {
         }
     }
 
+    /// The keys of variables the game dropped (`forcedx5`, `agpmode`, `force3d*`, `ignorea3d`,
+    /// `ignoreds3d`, `ignoredsv`, `ignoreeax`) are still accepted in an old file: the rest of the file applies and nothing else moves.
+    #[test]
+    fn keys_of_dropped_variables_are_accepted_and_skipped() {
+        let _lock = crate::test_support::test_lock();
+        let o = Owners::the();
+        let dropped = [
+            b"forcedx5".as_slice(),
+            b"agpmode",
+            b"force3dtrans",
+            b"force3dalpha",
+            b"force3dshadow",
+            b"force3dfogging",
+            b"ignorea3d",
+            b"ignoreds3d",
+            b"ignoredsv",
+            b"ignoreeax",
+        ];
+        for key in dropped {
+            let n = ENTRIES.iter().position(|(k, _)| *k == key).unwrap();
+            assert!(matches!(ENTRIES[n].1, Target::Ignored));
+        }
+        let start = dword_values(o);
+        let text = "forcedx5=1\r\nagpmode 2\r\nforce3dtrans=3\r\nforce3dalpha=4\r\nforce3dshadow=5\r\nforce3dfogging=6\r\nignorea3d=0\r\nignoreds3d=1\r\nignoredsv=1\r\nignoreeax=1\r\nnomusic=1\r\n\0";
+        super::apply_settings(o, text.as_bytes()).unwrap();
+        let find = |key: &[u8]| ENTRIES.iter().position(|(k, _)| *k == key).unwrap();
+        let now = dword_values(o);
+        assert_eq!(now[find(b"nomusic")], Some(1));
+        for (m, value) in now.iter().enumerate() {
+            if m != find(b"nomusic") {
+                assert_eq!(
+                    *value,
+                    start[m],
+                    "{}",
+                    String::from_utf8_lossy(ENTRIES[m].0)
+                );
+            }
+        }
+        for (m, (_, target)) in ENTRIES.iter().enumerate() {
+            if let Some(value) = start[m] {
+                target.set(o, value);
+            }
+        }
+    }
+
     #[test]
     fn table_reads_whole() {
         let table = rc2k_core::files::settings::SETTINGS;
         assert_eq!(table.len(), super::ENTRIES.len());
     }
 
-    /// The targets are in the key list's order, with the kinds it names.
+    /// The targets are in the key list's order.
     #[test]
     fn table_matches_the_keys() {
-        use rc2k_core::files::settings::Kind;
-        for (n, (key, target)) in ENTRIES.iter().enumerate() {
+        for (n, (key, _)) in ENTRIES.iter().enumerate() {
             let setting = rc2k_core::files::settings::Setting(n);
             assert_eq!(setting.name(), *key);
-            let kind = match target {
-                Target::Dword(_) | Target::Plain { .. } => Kind::Dword,
-                Target::Unaligned(_) => Kind::Unaligned,
-                Target::Ignored => Kind::Dword,
-            };
-            assert_eq!(setting.kind(), kind, "{}", String::from_utf8_lossy(key));
         }
     }
 
@@ -561,9 +658,15 @@ mod tests {
                 let mut changed: Vec<String> = Vec::new();
                 for (m, (other, _)) in ENTRIES.iter().enumerate() {
                     if now[m] != start[m] {
+                        let other_name = String::from_utf8_lossy(other);
+                        let stored = if FLAG_KEYS.contains(&&*other_name) {
+                            1
+                        } else {
+                            number
+                        };
                         assert_eq!(
                             now[m],
-                            Some(number),
+                            Some(stored),
                             "{name}: {}",
                             String::from_utf8_lossy(other)
                         );
@@ -571,7 +674,7 @@ mod tests {
                     }
                 }
                 match target {
-                    Target::Dword(_) | Target::Plain { .. } => {
+                    Target::Plain { .. } => {
                         // A key whose number equals the variable's start value changes nothing.
                         assert!(changed.contains(&name), "{name} did not reach its variable");
                         assert_eq!(now_unaligned, start_unaligned, "{name}");
@@ -604,8 +707,8 @@ mod tests {
                     }
                 }
                 let [keys, rate] = start_unaligned;
-                o.race.viewer_panel().set_developer_keys(keys);
-                o.race.viewer_panel().set_picture_rate(rate);
+                o.race.viewer_panel_mut().set_developer_keys(keys);
+                o.race.viewer_panel_mut().set_picture_rate(rate);
             }
         }
         assert_eq!(dword_values(o), start);
@@ -620,13 +723,14 @@ mod tests {
         let o = Owners::the();
         let start = dword_values(o);
         let start_unaligned = unaligned_values(o);
-        super::apply_settings(o, b"nomusic=7\r\nforcedx5\r\nsparksmode 3\r\n\0").unwrap();
+        super::apply_settings(o, b"nomusic=7\r\njoymode\r\nsparksmode 3\r\n\0").unwrap();
         let now = dword_values(o);
         let find = |key: &[u8]| ENTRIES.iter().position(|(k, _)| *k == key).unwrap();
-        assert_eq!(now[find(b"nomusic")], Some(7));
-        assert_eq!(now[find(b"forcedx5")], Some(0));
+        // (A flag: any number but 0 is set.)
+        assert_eq!(now[find(b"nomusic")], Some(1));
+        assert_eq!(now[find(b"joymode")], Some(0));
         assert_eq!(now[find(b"sparksmode")], Some(3));
-        let untouched = [b"notaskswitch".as_slice(), b"noaudio", b"agpmode"];
+        let untouched = [b"notaskswitch".as_slice(), b"noaudio", b"nojoy"];
         for key in untouched {
             assert_eq!(
                 now[find(key)],

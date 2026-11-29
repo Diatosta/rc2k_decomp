@@ -3,10 +3,11 @@
 //! whole canvas put over the target); at the frame's end the two pictures are compared and
 //! the differing pixels counted in the log. A check only: it costs about twice the drawing.
 
-use crate::platform::ffi::sdl_gpu::{CommandBuffer, RenderPass, Texture, Transfer};
+use crate::platform::ffi::sdl_gpu::{
+    CommandBuffer, RenderPass, Texture, TextureUsage, Transfer, TransferUsage,
+};
 use crate::program_log::log;
 use crate::render::gpu::{Gpu, UNWRITTEN};
-use sdl3_sys::everything::*;
 
 /// Whether the check is asked for.
 pub fn wanted() -> bool {
@@ -177,17 +178,16 @@ impl Gpu {
             colour: self.make_texture(
                 width,
                 height,
-                SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER,
+                TextureUsage::COLOUR_TARGET | TextureUsage::SAMPLER,
             )?,
             depth: self.make_texture_of(
                 crate::render::gpu::DEPTH_FORMAT,
                 width,
                 height,
-                SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET,
+                TextureUsage::DEPTH_TARGET,
             )?,
-            canvas: self.make_texture(width, height, SDL_GPU_TEXTUREUSAGE_SAMPLER)?,
-            canvas_transfer: self
-                .make_transfer(SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, width * height * 4)?,
+            canvas: self.make_texture(width, height, TextureUsage::SAMPLER)?,
+            canvas_transfer: self.make_transfer(TransferUsage::Upload, width * height * 4)?,
             depth_is_new: true,
             width,
             height,

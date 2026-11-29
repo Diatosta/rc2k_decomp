@@ -37,13 +37,13 @@ album named "Rally Championship", so the Photos or Gallery app shows them togeth
 - iOS: the album is made through the Photos framework the first time and every later picture
   joins it. That needs the read-write photo permission, asked the first time (in English or
   Portuguese by the phone's language). If it is refused, or the framework fails, the picture goes
-  into the camera roll with the add-only permission, as before.
+  into the camera roll with the add-only permission.
 - Android (10 and later): the picture is inserted into the media store under Pictures / Rally
   Championship, a folder the Gallery and Google Photos list as the album of that name. Older
   versions skip it.
 
 The outcome is a line in the log; a failure never stops the game. Code:
-`src/platform/ffi/photo_library.rs`, `tools/android/app/java/org/rc2k/rally/Photos.java`,
+`rc2k_platform/src/ffi/photo_library.rs`, `tools/android/app/java/org/rc2k/rally/Photos.java`,
 `tools/ios/*.lproj/InfoPlist.strings`.
 
 ## The file
@@ -56,5 +56,5 @@ format, as the original's were (a 16-bit screen mode keeps the 5-6-5 rounding).
 
 Code: `src/gfx/take_screenshot.rs`, `src/gfx/write_screen_pcx.rs`, `src/gfx/shots.rs`,
 `rc2k_core/src/gfx/png_write.rs`,
-`src/race/viewer_snapshot.rs`, `src/race/find_snapshot_number.rs`,
+`src/menu/replay_viewer/snapshot.rs`,
 `src/race/replay_screenshot.rs`.

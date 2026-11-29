@@ -24,7 +24,8 @@ pub struct Layout {
     pub step: i32,
     /// Rows in a column.
     pub rows: u32,
-    /// Pages in the table (100 names or more).
+    /// Pages in the table (100 names or more, the Auto page last for the saved games and the
+    /// replays).
     pub pages: u32,
     /// What a page past the table is refused as.
     pub past: &'static str,
@@ -36,7 +37,7 @@ pub const SAVED_GAMES: Layout = Layout {
     first_y: 0xB5,
     step: 0x1D,
     rows: 5,
-    pages: 10,
+    pages: 11,
     past: "a page past the saved games' names",
 };
 
@@ -56,7 +57,7 @@ pub const REPLAYS: Layout = Layout {
     first_y: 0xB5,
     step: 0x1B,
     rows: 10,
-    pages: 5,
+    pages: 6,
     past: "slot page past the name table",
 };
 
@@ -165,7 +166,12 @@ mod tests {
         assert_eq!(s.0.len(), 10);
         assert_eq!(s.0[0], "Names n50 0xcf 0xb5");
         assert_eq!(s.0[9], "Names n59 0x21c 0x129");
-        assert!(names(&mut Record::default(), &SAVED_GAMES, 10, |n| n).is_err());
+        // The Auto page is the eleventh: its ten names follow the hundred.
+        let mut s = Record::default();
+        names(&mut s, &SAVED_GAMES, 10, |n| n).unwrap();
+        assert_eq!(s.0[0], "Names n100 0xcf 0xb5");
+        assert_eq!(s.0[9], "Names n109 0x21c 0x129");
+        assert!(names(&mut Record::default(), &SAVED_GAMES, 11, |n| n).is_err());
         let mut s = Record::default();
         setup_page(&mut s, LOAD_SETUP_TITLE, 2, |n| n).unwrap();
         assert_eq!(s.0[0], "Setups s4dd 0x190 0xe");
@@ -173,6 +179,10 @@ mod tests {
         let mut s = Record::default();
         names(&mut s, &REPLAYS, 4, |n| n).unwrap();
         assert_eq!(s.0[0], "Names n80 0xc6 0xb5");
-        assert!(names(&mut Record::default(), &REPLAYS, 5, |n| n).is_err());
+        // The Auto page is the sixth: ten names in its first column, ten places in its second.
+        let mut s = Record::default();
+        names(&mut s, &REPLAYS, 5, |n| n).unwrap();
+        assert_eq!((s.0[0].as_str(), s.0.len()), ("Names n100 0xc6 0xb5", 20));
+        assert!(names(&mut Record::default(), &REPLAYS, 6, |n| n).is_err());
     }
 }

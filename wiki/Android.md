@@ -38,13 +38,47 @@ The app does not install the game and has no installer: it plays a game folder k
 private storage (`files/game`), which file managers cannot reach on current Android. There are
 two ways in.
 
-**On the device, from a zip.** Make a zip of the game's folder (`files`, and `var` and
-`savedata` if you have them; the folder may be one level inside the zip) and copy it to the
-device. Started with no game data, the app shows a page with two buttons; tap "Pick a zip
-file" and choose the zip in Android's file picker. The app copies it into its storage, unpacks
-it there and goes on into the game. (Folders cannot be picked on Android, and the page says
-so.) A zip larger than 4 GB, or an encrypted one, is not read. If it fails, the second way is the one to fall
-back on.
+**On the device, from a zip.** Make a zip of the game's folder (see [The zip](#the-zip)
+below) and copy it to the device, for example into Downloads. Started with no game data, the
+app shows a page with two buttons; tap "Pick a zip file" and choose the zip in Android's file
+picker. Then:
+
+1. The app copies the zip into its own storage (`files/game/picked.zip`): Android's picker
+   gives only a stream to read, not a file.
+2. It unpacks the zip there, into `files/game`, and deletes the copy. A page shows what is
+   being done, a bar and the megabytes done; a 600 MB zip takes about half a minute.
+3. It looks for the game in `files/game` and in the folders within it (up to three down), and plays the
+   game where it is: nothing is installed or copied further. The folders for the saves and
+   the settings (`savedata` and its folders, `var`) are made there when the zip had none.
+
+The zip on the device's own storage is not used again and can be deleted. The next start goes
+straight into the game. (Folders cannot be picked on Android, and the page says so.) If it
+fails, the page says why in full. Its "Share the log" button sends what it did through
+Android's share sheet (as `files/game/first-run.log`, a copy going to Downloads): the zip
+picked, the reason, and for a zip with no game data the names at its top and just inside
+them, which show how it is laid out. The second way is the one to fall back on.
+
+#### The zip
+
+The game is found by one file, `files/d/gfx/jade.bun`, which must be at the top of the zip or
+in a folder up to three folders down (as in `game.zip/Rally/RC2k/files/...`); a folder deeper
+than that is not looked into. Either of these works:
+
+```
+game.zip                      game.zip
+├── files/                    └── RC2k/              (any name)
+│   ├── d/gfx/jade.bun            ├── files/
+│   └── ...                       │   ├── d/gfx/jade.bun
+├── savedata/   (optional)        │   └── ...
+└── var/        (optional)        ├── savedata/      (optional)
+                                  └── var/           (optional)
+```
+
+- **What to zip:** the CD's or the download's files, or an installed game's folder (with its
+  `var` and `savedata`, to bring the settings and saves along). Names are found whatever their
+  case (`FILES`, `Files`).
+- **Not read:** a zip of 4 GB or more (zip64), an encrypted zip, or one compressed by another
+  way than "store" or "deflate" (the usual ones are both). A file in it over 1 GB is refused.
 
 **From a computer, with `adb`.** This is the way the project's automated tests use. It needs a package
 made debuggable, which the released one is not (so that no other app with `adb` rights can read
@@ -88,6 +122,8 @@ The controls are a virtual gamepad ("Touch screen") the game reads like any othe
 profile on the controller page works as a pad's does. Fingers work together, and a finger sliding
 from one pedal to the next presses the next. The layout keeps out of the screen's notch and
 rounded corners (SDL's safe area).
+
+The touch layout of the pages (taller buttons, hints that name the slides) is chosen at run time: any build shows it with `--pointer touch` or `pointer = "touch"` under `[display]` in `var/rc2k.toml` (see [Options files](Options-files)), so it can be looked at and tested on a PC.
 
 In the menus: a tap chooses the item under the finger; a drag up or down moves along the list; a
 drag sideways steps a value (and turns the main menu's carousel); BACK in the corner, two fingers
@@ -154,10 +190,11 @@ has one, so it is not offered. A GL ES backend on the game's own window is not b
 ### When the phone's GPU is refused
 
 The GPU device is made at the start, before the race's size is chosen. SDL's Vulkan driver is told
-to do without three features the game never uses (shader clip distance, anisotropic filtering,
-indirect draws with a first instance), which some phones' drivers (Mali) do not offer, so they no
-longer keep a phone out. Depth clamping the scene's pipeline does use: a phone whose driver lacks
-it gets a device without it and the pipelines clip instead. If SDL still finds no device, the log
+to do without two features the game never uses (shader clip distance, indirect draws with a
+first instance), which some phones' drivers (Mali) do not offer, so such a phone still gets a
+device. Depth clamping and anisotropic filtering (the graphics page's option) the game does use: a
+phone whose driver lacks either gets a device without it, the pipelines clip instead of
+clamping, and the anisotropic row offers nothing above off. If SDL still finds no device, the log
 says why (SDL's own warnings and errors for the GPU, video and render categories are written to
 `rc2k.log` on Android, as `sdl[category N, priority M]: ...` lines) and the 3D goes on the software
 rasteriser. The race is then at most 1280 pixels wide (the screen's ratio kept) unless a size was

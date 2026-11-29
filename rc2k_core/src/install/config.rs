@@ -1,5 +1,5 @@
-//! The installation's files: the record `var\ral.zog`, the edition file `files\d\gfx\sku`
-//! and the languages file `lang.cfg`, all settings texts (`files::settings`).
+//! The installation's files: the record `var\ral.zog` and the languages file `lang.cfg`, both
+//! settings texts (`files::settings`).
 
 use crate::Invalid;
 use crate::files::settings::{find_key, number, value};
@@ -74,69 +74,8 @@ pub fn record_text(installed_from: &[u8], locale: Option<&[u8]>, mode: u32) -> V
     out
 }
 
-/// The edition file's key.
-pub const SKU: &[u8] = b"sku";
-
-/// What the edition file's `sku` sets: the marks `oem:` and `dvd:` (each sets its switch to 1,
-/// absent ones keep their value), a number, after the next `:` a second, after the next `.`
-/// (within 254 characters) a third.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Sku {
-    pub oem: bool,
-    pub dvd: bool,
-    pub number: u32,
-    pub second: Option<u8>,
-    pub third: Option<u8>,
-}
-
-/// The edition read from the edition file's text; `None` without the key.
-pub fn read_sku(text: &(impl Bytes + ?Sized), case: &CaseTable) -> Result<Option<Sku>, Invalid> {
-    let Some(mut at) = find_key(text, SKU, case)? else {
-        return Ok(None);
-    };
-    let byte = |n: usize| {
-        text.byte(n)
-            .ok_or(Invalid("the edition file without its NUL"))
-    };
-    let mut sku = Sku::default();
-    loop {
-        let mark = [byte(at)?, byte(at + 1)?, byte(at + 2)?, byte(at + 3)?];
-        match &mark {
-            b"oem:" => sku.oem = true,
-            b"dvd:" => sku.dvd = true,
-            _ => break,
-        }
-        at += 4;
-    }
-    sku.number = number(text, at)?;
-    // On to after the next `:`, however far.
-    loop {
-        let c = byte(at)?;
-        at += 1;
-        match c {
-            0 => return Ok(Some(sku)),
-            b':' => break,
-            _ => {}
-        }
-    }
-    sku.second = Some(number(text, at)? as u8);
-    // On to after the next `.`, within 254 characters.
-    for seen in 1.. {
-        let c = byte(at)?;
-        at += 1;
-        if c == 0 || seen == 255 {
-            return Ok(Some(sku));
-        }
-        if c == b'.' {
-            break;
-        }
-    }
-    sku.third = Some(number(text, at)? as u8);
-    Ok(Some(sku))
-}
-
-/// A language's slot: 0x80 bytes, two texts each ended by a NUL (`name:directory` in the
-/// file); nine of them.
+/// The room a language's `name:directory` value has in the file's reading: a value of this many
+/// bytes or more is refused; nine languages.
 pub const SLOT: usize = 0x80;
 pub const SLOTS: usize = 9;
 
@@ -145,29 +84,29 @@ pub(crate) const LANGUAGE_KEYS: [&[u8]; SLOTS] = [
     b"lang1", b"lang2", b"lang3", b"lang4", b"lang5", b"lang6", b"lang7", b"lang8", b"lang9",
 ];
 
-/// The languages found in the text, in key order: each slot and its value. Refused: a value of
-/// `SLOT` bytes or more.
+/// The languages' `name:directory` values found in the text, in key order (`lang1` first).
+/// Refused: a value of `SLOT` bytes or more.
 pub(crate) fn find_languages(
     text: &(impl Bytes + ?Sized),
     case: &CaseTable,
-) -> Result<Vec<(usize, Vec<u8>)>, Invalid> {
+) -> Result<Vec<Vec<u8>>, Invalid> {
     let mut found = Vec::new();
-    for (slot, key) in LANGUAGE_KEYS.iter().enumerate() {
+    for key in LANGUAGE_KEYS {
         if let Some(at) = find_key(text, key, case)? {
             let v = value(text, at)?;
             if v.len() >= SLOT {
                 return Err(Invalid("a language longer than its slot"));
             }
-            found.push((slot, v));
+            found.push(v);
         }
     }
     Ok(found)
 }
 
-/// The languages the file names: each slot and its `name:directory` value, in key order.
+/// The languages the file names: their `name:directory` values, in key order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Languages {
-    pub found: Vec<(usize, Vec<u8>)>,
+    pub found: Vec<Vec<u8>>,
 }
 
 /// The languages the text names. Refused: a value of `SLOT` bytes or more.
@@ -180,25 +119,34 @@ pub fn read_languages(
     })
 }
 
-/// The slots kept (`SLOTS` x `SLOT` bytes): those that start with a character above a
-/// space other than `:` and have a `:` (anywhere in the slot), the `:` made a NUL, moved
-/// together to the front in order. Their count.
-pub fn keep_languages(slots: &mut [u8]) -> u32 {
-    let mut kept = 0usize;
-    for slot in 0..SLOTS {
-        let from = slot * SLOT;
-        let text = &mut slots[from..from + SLOT];
-        if text[0] <= b' ' || text[0] == b':' {
+/// A language the installer offers: its name (what the language page shows) and its directory
+/// (what `%` stands for in a path).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Language {
+    pub name: Vec<u8>,
+    pub directory: Vec<u8>,
+}
+
+/// The languages kept out of the `found` values (`name:directory`, in key order): those
+/// that start with a character above a space other than `:` and have a `:`, which ends the name.
+/// Each text ends at its first NUL.
+pub fn keep_languages(found: &[Vec<u8>]) -> Vec<Language> {
+    let mut kept = Vec::new();
+    for value in found {
+        if value.first().is_none_or(|&c| c <= b' ' || c == b':') {
             continue;
         }
-        let Some(colon) = text.iter().position(|&c| c == b':') else {
+        let Some(colon) = value.iter().position(|&c| c == b':') else {
             continue;
         };
+        let mut text = value.clone();
         text[colon] = 0;
-        slots.copy_within(from..from + SLOT, kept * SLOT);
-        kept += 1;
+        let mut texts = text.split(|&c| c == 0);
+        let name = texts.next().unwrap_or_default().to_vec();
+        let directory = texts.next().unwrap_or_default().to_vec();
+        kept.push(Language { name, directory });
     }
-    kept as u32
+    kept
 }
 
 /// The slot of language `number` (from 1): `None` for a number above `count`. Refused: 0 and
@@ -211,16 +159,6 @@ pub fn language_slot(number: u32, count: u32) -> Result<Option<usize>, Invalid> 
         return Err(Invalid("a language number without a slot"));
     }
     Ok(Some(number as usize - 1))
-}
-
-/// A language's directory: its slot's second text. Refused: a slot whose two texts do not
-/// end inside it.
-pub fn language_directory(slot: &[u8]) -> Result<&[u8], Invalid> {
-    let mut texts = slot.split(|&c| c == 0);
-    let (Some(_), Some(directory), Some(_)) = (texts.next(), texts.next(), texts.next()) else {
-        return Err(Invalid("a language slot whose texts do not end in it"));
-    };
-    Ok(directory)
 }
 
 #[cfg(test)]
@@ -268,31 +206,6 @@ mod tests {
     }
 
     #[test]
-    fn sku() {
-        let case = CaseTable::ascii();
-        let s = read_sku(&text(b"sku=dvd:oem:3:$1f.0x20\r\n"), &case)
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            s,
-            Sku {
-                oem: true,
-                dvd: true,
-                number: 3,
-                second: Some(0x1F),
-                third: Some(0x20)
-            }
-        );
-        let s = read_sku(&text(b"sku=42\r\n"), &case).unwrap().unwrap();
-        assert_eq!((s.number, s.second, s.third), (42, None, None));
-        assert_eq!(read_sku(&text(b"other=1\r\n"), &case), Ok(None));
-        let mut far = b"sku=1:2".to_vec();
-        far.extend([b'x'; 254]);
-        far.extend(b".9\r\n");
-        assert_eq!(read_sku(&text(&far), &case).unwrap().unwrap().third, None);
-    }
-
-    #[test]
     fn languages() {
         let case = CaseTable::ascii();
         let found = find_languages(
@@ -301,16 +214,15 @@ mod tests {
         )
         .unwrap();
         assert_eq!(found.len(), 3);
-        let mut slots = vec![0u8; SLOT * SLOTS];
-        for (slot, v) in &found {
-            slots[slot * SLOT..slot * SLOT + v.len()].copy_from_slice(v);
-        }
-        assert_eq!(keep_languages(&mut slots), 1);
-        assert_eq!(&slots[..12], b"Third\0third\0");
-        assert_eq!(language_directory(&slots[..SLOT]), Ok(b"third".as_slice()));
+        assert_eq!(
+            keep_languages(&found),
+            [Language {
+                name: b"Third".to_vec(),
+                directory: b"third".to_vec()
+            }]
+        );
         assert_eq!(language_slot(1, 1), Ok(Some(0)));
         assert_eq!(language_slot(2, 1), Ok(None));
         assert!(language_slot(0, 1).is_err());
-        assert!(language_directory(&[b'a'; SLOT]).is_err());
     }
 }

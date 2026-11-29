@@ -4,7 +4,7 @@
 //! failed read (nothing written then but the packed bytes).
 
 use crate::errors::{BadInput, Refused};
-use crate::files::handle::read_slice;
+use crate::files::handle::{FileId, read_slice};
 use crate::race::owner::Race;
 use crate::system::owner::System;
 
@@ -15,7 +15,7 @@ use crate::system::owner::System;
 pub fn read_packed(
     race: &Race,
     system: &System,
-    file: u32,
+    file: FileId,
     count: u32,
 ) -> Result<(u32, bool, Option<bool>), Refused> {
     match read(race, system, file, count) {
@@ -32,7 +32,7 @@ pub fn read_packed(
 fn read(
     race: &Race,
     system: &System,
-    file: u32,
+    file: FileId,
     count: u32,
 ) -> Result<(u32, bool, Option<bool>), Refused> {
     let work = &system.work();
@@ -42,7 +42,7 @@ fn read(
         }
         let mut bytes = vec![0u8; count as usize];
         let (n, ok) = read_slice(file, &mut bytes);
-        race.viewer_buffers()
+        race.viewer_buffers_mut()
             .put_in_block(0, &bytes[..n as usize], "a replay block read")?;
         return Ok((n, !ok, None));
     };
@@ -52,7 +52,9 @@ fn read(
     if !ok {
         return Ok((n, true, None));
     }
-    let out =
-        crate::drive::unpack_rle::unpack_rle(race.viewer_buffers(), &work.files.buffer.read())?;
+    let out = crate::drive::unpack_rle::unpack_rle(
+        &mut race.viewer_buffers_mut(),
+        &work.files.buffer.read(),
+    )?;
     Ok((out, false, Some(out == 0)))
 }

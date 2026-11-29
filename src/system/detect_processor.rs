@@ -3,8 +3,10 @@
 //! plain FPU test on a processor without it. The clock is no longer timed (a quarter of a
 //! second at every start, for the log alone): `cpu_mhz` stays 0.
 
-use crate::memory::session::{Machine, PlainDword};
+use crate::memory::session::Machine;
 use rc2k_core::system::processor::{Var, detect};
+use std::cell::Cell;
+use std::sync::atomic::Ordering::Relaxed;
 
 /// Whether toggling `bit` in the flags changes them: yes on every processor these builds can
 /// run on, which all have SSE2.
@@ -72,7 +74,7 @@ impl Processor for Real {
 
 /// Each variable but the FPU's word (the scratch buffer's first bytes) and the FPU flag
 /// (`HostShared`, read by the audio thread).
-fn cell(m: &Machine, v: Var) -> &PlainDword {
+fn cell(m: &Machine, v: Var) -> &Cell<u32> {
     match v {
         Var::Family => &m.cpu_family,
         Var::Signature => &m.cpu_signature,
@@ -95,7 +97,7 @@ pub fn detect_processor(p: &dyn Processor, system: &crate::system::owner::System
             system.work().files.buffer.set(1, (value >> 8) as u8);
         } else {
             if v == Var::HasFpu {
-                system.session.host.has_fpu.set(value);
+                system.session.host.has_fpu.store(value, Relaxed);
             } else {
                 cell(system.machine(), v).set(value);
             }
@@ -106,7 +108,7 @@ pub fn detect_processor(p: &dyn Processor, system: &crate::system::owner::System
             system.work().files.buffer.get_u32(0)
         } else {
             if v == Var::HasFpu {
-                system.session.host.has_fpu.get()
+                system.session.host.has_fpu.load(Relaxed)
             } else {
                 cell(system.machine(), v).get()
             }

@@ -20,20 +20,20 @@ fn held(name: &[u8]) -> Vec<u8> {
 pub(super) fn cars_of_race(
     race: &Race,
     net: &Net,
-    menus: &crate::menu::owner::Menus,
     saves: &crate::saves::owner::Saves,
+    data: &crate::game_data::owner::GameData,
 ) -> Extension {
-    let view = race.shared.view.get();
-    let cars = (view.race_cars.get() as usize).clamp(1, MAX_CARS);
+    let view = race.shared.view();
+    let cars = (view.race_cars as usize).clamp(1, MAX_CARS);
     let network = net.race_slot.is_on();
     let players = if network {
         net.race_slot.players() as usize
     } else {
-        view.players.get() as usize
+        view.players as usize
     };
     let mut entries = Vec::with_capacity(cars);
     for car in 0..cars {
-        let kind = race.shared.vars.get().race_car_kinds[car].get();
+        let kind = race.shared.vars().race_car_kinds[car];
         let player = car < players;
         let (flags, name) = if player && network {
             let own = car as u32 == net.race_slot.player();
@@ -50,7 +50,10 @@ pub(super) fn cars_of_race(
                 };
             (flags, name)
         } else if player {
-            let name = held(&crate::menu::player_names::name_bytes(menus, car));
+            let name = held(&crate::game_data::player_names::name_bytes(
+                &data.slots,
+                car,
+            ));
             let own = if car == 0 { flag::OWN } else { 0 };
             (flag::PLAYER | flag::LOCAL | own, name)
         } else {
@@ -64,8 +67,7 @@ pub(super) fn cars_of_race(
     }
     // The rivals the race ranks split times against, for a replay played back later.
     let rivals =
-        crate::physics::fill_rival_table::race_rivals(race.shared.vars.get(), &saves.best_tables)
-            .ok();
+        crate::physics::fill_rival_table::race_rivals(&race.shared.vars(), &saves.best_tables).ok();
     // The league table the race compares split times against (a time trial's, a championship's).
     let league = {
         let league = race.course.league();

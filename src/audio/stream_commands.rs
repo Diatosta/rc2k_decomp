@@ -10,19 +10,21 @@
 //! `wiki/Fixed-bugs.md`).
 
 use crate::audio::own::{AudioOwn, AudioThread};
+use crate::audio::store::StreamSlot;
 use crate::audio::stream::*;
 use crate::errors::Refused;
-use crate::memory::session::Shared;
 use rc2k_core::audio::commands::StreamAction;
+use rc2k_core::audio::streams::{Started, TuneFile};
+use std::sync::atomic::Ordering::Relaxed;
 
-fn playing(player: &Shared<AudioStream>) -> bool {
-    player.get().playing == 1
+fn playing(player: &StreamSlot) -> bool {
+    player.get().playing
 }
 
 /// The core's player: one of the stream players, `path` the file it starts (none for a stop).
 struct GamePlayer<'a> {
     state: &'a AudioOwn,
-    player: &'a Shared<AudioStream>,
+    player: &'a StreamSlot,
     path: Option<StreamPath<'a>>,
 }
 
@@ -64,7 +66,7 @@ impl rc2k_core::audio::streams::Player for GamePlayer<'_> {
     fn keep_volume(&mut self, volume: u32) {
         self.player.update(|s| s.volume = volume);
     }
-    fn start(&mut self) -> Result<bool, Refused> {
+    fn start(&mut self) -> Result<Started, Refused> {
         let path = self
             .path
             .ok_or(crate::errors::BadInput("a stream started without a file"))?;
@@ -72,8 +74,7 @@ impl rc2k_core::audio::streams::Player for GamePlayer<'_> {
         self.with(|s| start_stream(state, s, || path.text()))
     }
     fn feed(&mut self) -> Result<(), Refused> {
-        let state = self.state;
-        self.with(|s| feed_stream(state, s)).map(|_| ())
+        self.with(feed_stream).map(|_| ())
     }
     fn stop(&mut self) -> Result<(), Refused> {
         self.with(stop_stream)
@@ -85,16 +86,21 @@ impl rc2k_core::audio::streams::Player for GamePlayer<'_> {
 
 impl rc2k_core::audio::streams::Tunes for GamePlayer<'_> {
     fn name(&mut self, n: u32) {
-        let d = crate::strings::format_u32::format_u32(n, 0x12);
+        let d =
+            crate::strings::format_u32::format_u32(n, rc2k_core::strings::format::Pad::Zeros(2));
         // The tune's number written as text into the path, after its first 0xE bytes.
         if let Err(e) = self.state.music_path.write_at(0xE, &d, "a tune's path") {
             crate::fatal::raise::end("audio::stream_commands", e);
         }
     }
-    fn exists(&mut self) -> Result<bool, Refused> {
+    fn exists(&mut self) -> Result<TuneFile, Refused> {
         let path =
             crate::memory::session::TextPlace::text(&self.state.music_path, "a tune's path")?;
-        Ok(crate::files::file_exists::file_exists(&path)?)
+        Ok(if crate::files::file_exists::file_exists(&path)? {
+            TuneFile::Found
+        } else {
+            TuneFile::Missing
+        })
     }
     fn gave_up(&mut self, tune: u32) {
         crate::program_log::log(&format!(
@@ -137,9 +143,9 @@ pub fn music_command(
     action: StreamAction,
 ) -> Result<(), Refused> {
     let mut m = rc2k_core::audio::streams::Music {
-        next_tune: state.next_tune.get(),
-        no_music: state.no_music.get(),
-        turn: state.tune_turn.get(),
+        next_tune: state.vars().next_tune,
+        no_music: state.settings.no_music.is_set(),
+        turn: state.settings.tune_turn.load(Relaxed),
     };
     let mut p = GamePlayer {
         state,
@@ -147,7 +153,7 @@ pub fn music_command(
         path: Some(StreamPath::Music(&state.music_path)),
     };
     let done = rc2k_core::audio::streams::music_command(&mut p, &mut m, tune, next, volume, action);
-    state.next_tune.set(m.next_tune);
-    state.tune_turn.set(m.turn);
+    state.vars_mut().next_tune = m.next_tune;
+    state.settings.tune_turn.store(m.turn, Relaxed);
     done
 }

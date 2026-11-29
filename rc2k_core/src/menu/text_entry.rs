@@ -3,6 +3,8 @@
 //! the players' names fitted to their width.
 
 use crate::Invalid;
+use crate::input::key_meaning::KeyMeaning;
+use crate::input::scan_codes;
 
 /// The bytes the helpers copy and clear: a text field is 0x20 bytes with its NUL.
 pub const TEXT_LEN: usize = 0x1F;
@@ -118,11 +120,11 @@ pub enum Key {
     None,
     /// 1: the name from before comes back, the entry ends.
     Escape,
-    /// 0x1C: an empty name is replaced by the one from before; the entry ends.
+    /// Enter: an empty name is replaced by the one from before; the entry ends.
     Enter,
-    /// 0x6E: the name cleared.
+    /// Delete: the name cleared.
     Clear,
-    /// 0x0E: the last character taken off.
+    /// Backspace: the last character taken off.
     Backspace,
     /// Any other: its character (`key_to_char`) typed.
     Other(u8),
@@ -130,12 +132,14 @@ pub enum Key {
 
 pub fn key(k: u8) -> Key {
     match k {
-        0 => Key::None,
-        1 => Key::Escape,
-        0x1C => Key::Enter,
-        0x6E => Key::Clear,
-        0x0E => Key::Backspace,
-        k => Key::Other(k),
+        scan_codes::NO_KEY => Key::None,
+        k => match KeyMeaning::of(k) {
+            KeyMeaning::Escape => Key::Escape,
+            KeyMeaning::Enter => Key::Enter,
+            KeyMeaning::Delete => Key::Clear,
+            KeyMeaning::Backspace => Key::Backspace,
+            _ => Key::Other(k),
+        },
     }
 }
 
@@ -155,18 +159,26 @@ pub fn too_wide(width: i32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::input::scan_codes;
 
     #[test]
     fn entry() {
         assert_eq!(
-            (key(0), key(1), key(0x1C), key(0x6E), key(0x0E), key(0x10)),
+            (
+                key(0),
+                key(scan_codes::ESCAPE),
+                key(scan_codes::ENTER),
+                key(scan_codes::DELETE),
+                key(scan_codes::BACKSPACE),
+                key(scan_codes::Q)
+            ),
             (
                 Key::None,
                 Key::Escape,
                 Key::Enter,
                 Key::Clear,
                 Key::Backspace,
-                Key::Other(0x10)
+                Key::Other(scan_codes::Q)
             )
         );
         assert!(appends(b'a', 5, 5) && !appends(b'a', 6, 5) && !appends(0, 0, 5));

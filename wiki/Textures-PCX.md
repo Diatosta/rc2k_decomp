@@ -3,7 +3,7 @@
 *Category: [Data formats](Data-formats)*
 
 Most of the game's pictures are PCX files: every texture, the sprites and font sheets, the
-masks, some full-screen pictures, and the screenshots the game writes. This page says which
+masks, some full-screen pictures, and the installer's and lobby's backgrounds. This page says which
 kinds of PCX the game reads, how it turns them into pixels, and what a file must look like to
 be accepted.
 
@@ -18,7 +18,6 @@ Numbers are little-endian. "Word" means an unsigned 16-bit number.
 | `files/d/fnt/*.PCX` | Font sheets and the fonts' palette: see [Fonts](Fonts). |
 | `files/d/gfx/BACKDROP.PCX`, `CHATZONE.PCX` | The installer's and the network lobby's backgrounds. |
 | `files/g/graphics/sprites/*.PCX`, `files/g/graphics/screens/*.PCX` | The menus' sprite sheets and a screen picture. |
-| `savedata/snapshot/NNN.pcx`, `NNN.pcx` | Screenshots the game writes: see [Screenshots](Screenshots). |
 
 A picture named with `.png` whose file is missing is looked for with `.pcx` instead, so a PCX
 can stand in for any [PNG screen](Screens-PNG).
@@ -188,7 +187,7 @@ it stays inside the row).
 ## Code
 
 `src/gfx/read_pcx.rs`, `src/gfx/read_pcx_8bit.rs`, `src/gfx/read_pcx_24bit.rs`,
-`src/gfx/lay_out_pcx.rs`, `rc2k_core/src/gfx/pcx.rs` (the decoder and the screenshot
-writer), `src/gfx/read_picture_file.rs` (PNG or PCX), `src/gfx/texture_pixels.rs` and
+`src/gfx/lay_out_pcx.rs`, `rc2k_core/src/gfx/pcx.rs` (the decoder),
+`src/gfx/read_picture_file.rs` (PNG or PCX), `src/gfx/texture_pixels.rs` and
 `rc2k_core/src/gfx/pixels.rs` (see-through colours, masks, grading),
 `src/gfx/load_picture_to_texture.rs`.

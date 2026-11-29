@@ -36,8 +36,7 @@ pub fn place_spline(
     effects: &crate::effects::owner::Effects,
 ) -> Result<(), Refused> {
     let setup = &effects.setup;
-    let settings: u32 = setup.settings.is_set.get();
-    if settings == 0 {
+    if !setup.settings.is_set.get() {
         return Err(BadInput("no marks settings").into());
     }
     let marks = effects.settings()?;
@@ -47,7 +46,7 @@ pub fn place_spline(
     {
         let k = paths.spline_constants.place_k;
         let [a, b, c, d] = records(n);
-        let (abc, dsize) = sizes(&marks.listener_scale, k[0], k[1]);
+        let (abc, dsize) = sizes(marks.listener_scale, k[0], k[1]);
         for r in [a, b, c] {
             r.put(paths, 0x24, abc)?;
         }
@@ -57,7 +56,11 @@ pub fn place_spline(
         }
         let status = x87::compare_status(b.get(paths, 0x24)?, k[2]);
         setup.work.borrow_mut().fpu_status = status as u32;
-        let f = if status == 0x100 { k[4] } else { k[3] };
+        let f = if status == crate::math::x87::C0 {
+            k[4]
+        } else {
+            k[3]
+        };
         b.put(paths, 0x2C, x87::mul(b.get(paths, 0x24)?, f).to_bits())?;
         paths.spline_head.borrow_mut().switch = 0;
         place_graded_points(&effects.stage()?.object_points, paths, b)?;

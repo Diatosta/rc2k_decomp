@@ -38,9 +38,9 @@ fn rally_times_places<'t>(
         let kind = screens.event.read().stage.group;
         let stages = system
             .records()
-            .stage_tables
+            .stage_tables()
             .group_event_table(kind, screens.event.read().stage.sub)?;
-        let tables = &system.records().stage_tables;
+        let tables = &system.records().stage_tables();
         let stage =
             crate::records::stages_store::row(tables, stages, screens.event.read().stage.number)?;
         let n = stage.record(tables)?.event_slot() as usize;

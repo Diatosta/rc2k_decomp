@@ -3,15 +3,16 @@
 
 use crate::errors::Refused;
 use crate::owners::Owners;
+use rc2k_core::race::outcome::RaceOutcome;
 
 /// This machine's car's time (`stage_time`) and whether it did not finish
-/// (`stop_state` is -1: `u32::MAX`, else 0).
-pub fn lets_race(o: Owners<'static>) -> Result<(u32, u32), Refused> {
+/// (`stop_state` is no result).
+pub fn lets_race(o: Owners<'static>) -> Result<(u32, bool), Refused> {
     let race = o.race;
-    race.shared.view.get().after_credits.set(0);
+    race.shared.view_mut().after_credits = 0;
     // The eight stored cars' `stop_state` (out).
     for car in &mut race.car_blocks_mut().cars[..8] {
-        car.stop_state = 0;
+        car.stop_state = RaceOutcome::RACING;
     }
     crate::net::set_hud_options::set_hud_options(race, o.net, o.gfx)?;
     // The race is recorded as a single race is: every car's inputs, the cars' state each frame.
@@ -28,7 +29,7 @@ pub fn lets_race(o: Owners<'static>) -> Result<(u32, u32), Refused> {
     crate::net::keep_hud_options::keep_hud_options(&race.shared, o.net)?;
     let block = race
         .shared
-        .race_car(race.shared.view.get().local_car.get() as usize)?;
+        .race_car(race.shared.view().local_car as usize)?;
     // The logic is in `rc2k_core::net::record::not_finished`.
     Ok((
         block.stage_time,

@@ -16,7 +16,7 @@ fn faces() {
     assert_eq!(
         face_under_point(1, || 0, 0x100, tri, all_in),
         FaceTest::Inside {
-            half: 0,
+            second_half: false,
             corners: [4, 8, 0xC]
         }
     );
@@ -49,7 +49,7 @@ fn faces() {
     assert_eq!(
         out,
         FaceTest::Inside {
-            half: 1,
+            second_half: true,
             corners: [0x10, 0xC, 8]
         }
     );

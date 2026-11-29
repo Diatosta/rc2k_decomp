@@ -50,10 +50,6 @@ pub enum OptionSwitch {
     CarShadows,
     /// Headlights (also copied to the race settings).
     Headlights,
-    /// DirectSound 3D.
-    Ds3d,
-    /// EAX.
-    Eax,
     /// Dolby.
     Dolby,
     /// The channels.

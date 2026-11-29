@@ -216,6 +216,8 @@ enlarged on a taller one, so they take the same share of a 1080-line, 1440-line 
 `--render-replay` plays a replay without a window on the screen or a sound device, as fast as
 the frames can be drawn, and writes the picture and the game's sound as a video file. The replay
 runs tick for tick as when it is watched; only the clock is the video's own.
+The random numbers (the lit roadside objects, the camera cuts, the mud, the particles) start from the
+replay's own recorded seed, so the same replay always renders to the same pictures.
 
 ```
 rc2k --render-replay savedata/replay/replay00 --out run.mp4 --size 1920x1080 --fps 60
@@ -249,10 +251,10 @@ card's AV1 encoder renders about twice as fast as the software one (25 against 1
 second on a busy machine); the rest of the time goes to the game's own drawing and the read-back
 of the picture from the card. On the GPU renderer's Vulkan device each frame's picture is queued
 to come back while the next frame is simulated and drawn, and taken a frame later straight into
-the encoder's buffer, so the read-back and the copy no longer stop the game's thread for the whole
+the encoder's buffer, so the read-back and the copy do not stop the game's thread for the whole
 of the card's work (the pictures and their order are the same; the other renderers bring the
 frame back at once). The
-conversion to 4:2:0 NV12 (BT.601 studio range, as `ffmpeg`'s own default for RGB) is done by two small passes on the card, so only 1.5 bytes a pixel come back instead of 4 and no encoder converts anything: it works for every encoder (NVENC, AMF, Quick Sync, VAAPI, VideoToolbox on macOS, x264). The colours are the same with every encoder; they differ from the earlier processor conversion by under 1 level on average (rounding and chroma siting). A frame that cannot stay on the card (menus on the other renderers) is converted on the processor with the same numbers. On macOS the card's H.264 encoder is VideoToolbox (constant quality; not run on a Mac yet). At 5120 x 1440 on the Radeon RX 9070 XT this renders about 94 frames a second where 55 were reached before, and the encoder is the limit. When the hardware encoder made a picture that does not decode cleanly (checked at the
+conversion to 4:2:0 NV12 (BT.601 studio range, as `ffmpeg`'s own default for RGB) is done by two small passes on the card, so only 1.5 bytes a pixel come back instead of 4 and no encoder converts anything: it works for every encoder (NVENC, AMF, Quick Sync, VAAPI, VideoToolbox on macOS, x264). The colours are the same with every encoder. A frame that cannot stay on the card (menus on the other renderers) is converted on the processor with the same numbers. On macOS the card's H.264 encoder is VideoToolbox (constant quality; not run on a Mac yet). At 5120 x 1440 on the Radeon RX 9070 XT this renders about 94 frames a second, and the encoder is the limit. When the hardware encoder made a picture that does not decode cleanly (checked at the
 end, while the sound is joined to it: the viewer's panel says "finishing the video" for that time) the render goes again with the software encoder, from
 the viewer automatically, from the command line by ending with exit code 4 and removing the
 video. `--encoder software` never uses the card's. On a Radeon RX 9070 XT a 1920 x 1080 render
@@ -293,6 +295,7 @@ The choices but the part are kept in `var/rc2k.toml` (`[display.video]`: `size`,
 | Switch | Effect |
 | --- | --- |
 | `--renderer <gpu \| gl \| software>` | What draws the 3D. `gpu` (the default): the GPU API first, then OpenGL 3.3, then the software rasteriser, each if the one before does not start. `gl`: OpenGL (desktop only), the rasteriser if it does not start. `software`: the rasteriser only, which needs no GPU and uses several processor cores. On the handheld `gles` is another name for `gpu`. Any other value stops the program before anything loads, with the names that are valid. The switch wins over the environment variable `RC2K_RENDERER`, and that over the renderer the advanced page keeps in `var/rc2k.toml`. A renderer chosen on the advanced page while the game runs is swapped in at once (desktop) and then outranks all of these until the program ends. The log's `render:` lines say which renderer started. |
+| `--pointer <mouse \| touch>` | How the pages are laid out for this run: for a mouse and the keys, or for a finger (taller buttons with more room between them, hints that name the slides instead of the keys). Without it the options file's `pointer` is used, and without that the build's own: `touch` on the phones and tablets, `mouse` elsewhere. On a desktop build `touch` only shows the touch layout (the taps themselves are taken by touch builds only); the mouse and the keys still work. Any other value stops the program before anything loads. |
 | `--allow-another` | Start although another copy of the program already runs in this folder. Without it the second copy stops at once with a message that names this switch. |
 | `--instance <1 .. 8>` | Run as that numbered instance of the folder, beside the others, with nothing written by two at once: its own lock (`rc2k.lock`, `rc2k.lock.<n>`; a taken one stops the start), log (`rc2k-<n>.log`) and, from 2 up, its own `var` and `savedata` folders in `instances/<n>/` (the options, best times, saved games, replays, snapshots, the game's log and the debug window's layout). The first start of an instance copies the folder's `var` files (not the game's log) so it begins with the same options; its `savedata` begins empty. Shared and read only: the game's `files`, films and languages. Shared and to be told apart by the player: the network port (give each hosting instance its own with `--port`), the controllers and the sound device. `--instance 1` is the folder's own folders. |
 | `--game-data <folder \| zip>` | Where to take the game's data from when the program's folder has none. Without it, the first-run page opens (see below). |
@@ -303,7 +306,7 @@ page that asks for the game: pick a folder or a zip file on disk, or drop one on
 installation record) is entered and the game runs in it as it is; a folder in the download / CD
 layout is entered and the installer runs on it; a zip is first unpacked into
 `rally-championship-source` in the user's data folder (`$XDG_DATA_HOME`, `%LOCALAPPDATA%`,
-else `~/.local/share`) and then treated as a folder. The game's folder may be one level inside
+else `~/.local/share`) and then treated as a folder. The game's folder may be up to three levels inside
 what was picked. Zips over 4 GB (zip64), encrypted ones and a name that would leave the unpacking
 folder are not read. On iOS there is no page: the app writes `Put the game here.txt` into its Documents folder (so the Files app lists Rally Championship under On My iPhone) and a message box says to copy the game's folder or a zip there and start again. The web build has its own page in the browser.
 
@@ -347,6 +350,7 @@ characters.
 | `-v` | Shows the version in a box and ends. |
 | `-a` | No sound. |
 | `-u` | Uninstalls the game in this folder ([Installing the game](Installing-the-game)). |
+| `-p`, `-i` | An installation without the installer's pages: the installer's own call, not for a player's use. |
 | `-c 1`, `-c 2` | In 1999, told the game to pass over the second or the first 3D card. Still read, but today's renderers do not choose between cards. |
 
 ## Options
@@ -371,13 +375,14 @@ and takes one in from the clipboard or a camera: [Save code](Save-code).
 
 ## Environment variables
 
-Two are useful to anyone (`RC2K_RENDERER` has a switch of its own, `--renderer`, which wins):
+These are useful to anyone (`RC2K_RENDERER` has a switch of its own, `--renderer`, which wins):
 
 | Variable | Effect |
 | --- | --- |
 | `RC2K_RENDERER` | Same as `--renderer`, which outranks it: `software` draws with the software rasteriser instead of the GPU. `gl` asks for OpenGL (desktop). `gpu` (or nothing) is the default: the GPU API first, then OpenGL, then the rasteriser. On the handheld `gles` means the same as `gpu`. An unknown value is noted in the log and ignored. |
 | `RC2K_MONITOR_SIZES`, `RC2K_DESKTOP_SIZE` | `WxH` lists (comma separated) and one `WxH`: stand in for the display's modes and desktop size in the graphics page's resolution list, for trials on a machine without that display. |
-| `RC2K_NO_ERROR_DIALOG` | Any value: an error that ends the program is not shown on a panel waiting for a key; the program ends at once, as before the panel existed. For unattended runs. |
+| `RC2K_NO_ERROR_DIALOG` | Any value: an error that ends the program is not shown on a panel waiting for a key; the program ends at once. For unattended runs. (Builds made with the `remote` feature show the panel only when `RC2K_ERROR_DIALOG` is set.) |
+| `RC2K_STEAM_LIBRARY`, `RC2K_STEAM_OFF` | The first names the file of Valve's Steam library to load, tried before the program's folder and the system's path ([Network play](Network-play#playing-through-steam)). With the second set, Steam's library is not loaded at all (in builds made with the `remote` feature). |
 | `RC2K_FRAMES` | A number: the program ends itself after that many pictures and leaves the last one in `rc2k_frame.raw`. For quick automated checks. |
 
 The rest are diagnostics for people working on the code. They change nothing unless set.
@@ -389,16 +394,16 @@ The rest are diagnostics for people working on the code. They change nothing unl
 | `RC2K_CAR_PART` | `0` turns off drawing the player's car as a separate piece of its view. |
 | `RC2K_FACE_RUNS` | `0` draws the course's sorted faces on the view's thread alone; a number cuts every such list into that many runs (with `RC2K_DRAW_SERIAL` any number, one after another). Unset: runs as the idle drawing threads allow. |
 | `RC2K_DRAW_SERIAL` | Draws the threaded parts one after another on the game's thread, to tell threading problems from merging problems. |
+| `RC2K_VIEW_CUTS` | A developer switch: a comma list of the view's cuts to turn off, `cells`, `hidden`, `corners` (what is left out by where the view looks; `sight` is the three), `distance` (the far cells' limit) and `depth` (the far depth every polygon is clipped at; `all` is the five), to draw frames with and without them and compare. The picture's lighting changes with what is drawn, so compare by day. Unset, the game cuts as always. |
 | `RC2K_MIRROR_ALWAYS` | Draws the rear-view mirror in every view, replays included, whatever the options say. |
 | `RC2K_2D_QUADS` | `0`: the menus' 2D is uploaded as pixels instead of being drawn by the GPU as rectangles. |
-| `RC2K_FAST_PATH` | Handheld: `0` draws every batch with the alpha test and the blend as the game set them, also where they change no pixel. |
-| `RC2K_SHADER_KINDS` | Handheld: `0` draws the 3D with one shader program that reads each batch's choices (texture, fog, alpha test, second pass) for every pixel, instead of a program built for each kind of batch. The picture is the same either way. |
 | `RC2K_2D_CHECK`, `RC2K_QUAD_CHECK`, `RC2K_CANVAS_CHECK`, `RC2K_BACKGROUND_CHECK`, `RC2K_CHECK_SAME`, `RC2K_FRAME_VIEW_CHECK` | Self-checks of the drawing: the picture is made two ways and compared, with differences logged. |
-| `RC2K_COMPARE_FRAME`, `RC2K_COMPARE_OUT` | A file of a frame to compare the GPU's picture with, and where to write the result. |
 | `RC2K_DUMP` | Writes a frame's drawing commands to a file. |
 | `RC2K_GPU_CUT` | A list of names (`fog`, `alpha`, `tex`, `blend`, ...): each removes one kind of GPU work, to see what it costs. The picture is wrong under a cut. |
 | `RC2K_GPU_TIME` | A number n: every n-th frame, measure how long the GPU still needed after the last command. |
-| `RC2K_GL_BENCH`, `RC2K_BREAKS_DUMP`, `RC2K_SEETHRU_AREA`, `RC2K_SEETHRU_DUMP` | Measurements of the handheld's OpenGL ES drawing. |
+| `RC2K_BREAKS_DUMP`, `RC2K_SEETHRU_AREA`, `RC2K_SEETHRU_DUMP` | Measurements of the handheld's OpenGL ES drawing. |
+| `RC2K_BATCH_DUMPS` | Read by the batching tests (not the game): a folder of `RC2K_DUMP` files (`.bin`), each batched the ways the game does, timed and checked to give the same batches with and without the shortcut for a fan drawn like the one before. |
+| `RC2K_STAGE_TIMES` | Handheld and phone builds: add the game's stage times (logic, scene, sound) to the log's five-second lines. Unset, no clock is read for them. The debug window's Profiler tab times them whenever it is open. |
 | `RC2K_MIX_WAV` | With a remote build: the sound mixed in a race (fixed 20 ms turns, as `RC2K_MIX_HASH`) written to this WAV file (16-bit stereo, 44100 Hz), to listen to without an audio device. |
 | `RC2K_SIM_HASH`, `RC2K_SIM_CHUNKS`, `RC2K_FAN_HASH`, `RC2K_SOUND_HASH`, `RC2K_MIX_HASH`, `RC2K_COURSE_HASH` | Log a running hash of the simulation, the drawing commands, the sound commands, the mixed sound or the loaded course, to compare two runs. |
 | `RC2K_DIR` | Web build only: the folder the game's files are in. |
@@ -407,7 +412,7 @@ In the web build the page's address sets them: `?env=NAME=VALUE`, repeated for e
 
 Builds made with the `remote` feature (for automated tests, see [Testing](Testing)) read a few
 more: `RC2K_REMOTE`, `RC2K_REMOTE_STICK`, `RC2K_HELD_RACE`, `RC2K_SPEED`, `RC2K_SLOW_FRAMES`,
-`RC2K_SHOT_CLOCKS`, `RC2K_MANGLE`, `RC2K_LOAD_TIMES`, `RC2K_LOSE_FRAMES` and
+`RC2K_SHOT_CLOCKS`, `RC2K_HELD_SHOTS`, `RC2K_MANGLE`, `RC2K_LOAD_TIMES`, `RC2K_LOSE_FRAMES` and
 `RC2K_FAIL_RENDERER`. Ordinary builds ignore them.
 
 ## The logs

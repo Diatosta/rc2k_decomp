@@ -4,8 +4,11 @@
 use crate::errors::Refused;
 use crate::physics::car_store::Car;
 use crate::race::owner::Race;
+use rc2k_core::input::scan_codes;
+use rc2k_core::race::outcome::RaceOutcome;
+use std::sync::atomic::Ordering::Relaxed;
 
-/// Carry when every player is out (`stop_state` not 0): the chosen car's with `session` 1, else
+/// Carry when every player is out (`stop_state` no longer racing): the chosen car's with `session` 1, else
 /// each of the `players` players'. Refused, before anything: a chosen car past 7 or more than 8
 /// players.
 pub fn players_all_out(
@@ -16,12 +19,14 @@ pub fn players_all_out(
     use rc2k_core::race::cars::{Players, players_all_out};
     {
         let trap = crate::race::trap::Trap::new();
-        let out =
-            |n: u32| trap.keep_read(shared.race_car(n as usize).map(|car| car.stop_state)) != 0;
+        let out = |n: u32| {
+            trap.keep_read(shared.race_car(n as usize).map(|car| car.stop_state))
+                != RaceOutcome::RACING
+        };
         let players = if let Some(net_race) = net_race.get() {
             Players::Chosen(net_race.player)
         } else {
-            Players::First(shared.view.get().players.get())
+            Players::First(shared.view().players)
         };
         let all = players_all_out(players, out)?;
         trap.finish()?;
@@ -45,14 +50,11 @@ fn set_both_counters(race: &Race, value: u32) {
 }
 
 /// The view car `n`'s number: `view_cars`, `RaceView::view_cars[1]`, `local_car`.
-pub fn view_car(
-    view: &crate::race::view_store::RaceView,
-    n: usize,
-) -> &crate::memory::session::PlainDword {
+pub fn view_car(view: &crate::race::view_store::RaceView, n: usize) -> u32 {
     match n {
-        0 => &view.view_cars[0],
-        1 => &view.view_cars[1],
-        2 => &view.local_car,
+        0 => view.view_cars[0],
+        1 => view.view_cars[1],
+        2 => view.local_car,
         _ => panic!("a view car past the third"),
     }
 }
@@ -79,24 +81,40 @@ pub(super) fn load_view_car(
 // The race keys, by PC scan code (set 1) in `keys_pressed`: F1 .. F5 (0x3B ..), F6 .. F12 for the
 // view block's option bits, or the number row standing in for them. A modifier held in `keys_now`
 // picks the player they act on (`player` below): Ctrl the second, Alt the third, Shift the fourth.
-const LEFT_CTRL_KEY: usize = 0x1D;
-const NEXT_VIEW_KEY: usize = 0x3B;
-const SPLIT_KEY: usize = 0x3C;
-const DOWN_KEY: usize = 0x3D;
-const UP_KEY: usize = 0x3E;
-const SHARED_KEY: usize = 0x3F;
+const NEXT_VIEW_KEY: usize = scan_codes::F1 as usize;
+const SPLIT_KEY: usize = scan_codes::F2 as usize;
+const DOWN_KEY: usize = scan_codes::F3 as usize;
+const UP_KEY: usize = scan_codes::F4 as usize;
+const SHARED_KEY: usize = scan_codes::F5 as usize;
 /// The keys that flip a bit of the view block's `option_bits` (`rc2k_core::race::keys::BIT_KEYS` by
 /// place): their key bytes, in the order tested.
-pub const BIT_KEYS: [usize; 7] = [0x58, 0x42, 0x41, 0x44, 0x43, 0x40, 0x57];
+pub const BIT_KEYS: [usize; 7] = [
+    scan_codes::F12 as usize,
+    scan_codes::F8 as usize,
+    scan_codes::F7 as usize,
+    scan_codes::F10 as usize,
+    scan_codes::F9 as usize,
+    scan_codes::F6 as usize,
+    scan_codes::F11 as usize,
+];
 fn pressed(devices: &crate::input::store::Devices, key: usize) -> bool {
-    devices.keys_pressed.get(key) != 0
+    devices.keys_pressed.is_down(key)
 }
 
 /// The modifiers that pick a race key's player (`rc2k_core::race::keys::key_player`), either
 /// side, by key code.
-const CTRL_KEYS: [usize; 2] = [LEFT_CTRL_KEY, 0x61];
-const ALT_KEYS: [usize; 2] = [0x38, 0x64]; // right Alt is AltGr
-const SHIFT_KEYS: [usize; 2] = [0x2A, 0x36];
+const CTRL_KEYS: [usize; 2] = [
+    scan_codes::LEFT_CTRL as usize,
+    scan_codes::RIGHT_CTRL as usize,
+];
+const ALT_KEYS: [usize; 2] = [
+    scan_codes::LEFT_ALT as usize,
+    scan_codes::RIGHT_ALT as usize,
+];
+const SHIFT_KEYS: [usize; 2] = [
+    scan_codes::LEFT_SHIFT as usize,
+    scan_codes::RIGHT_SHIFT as usize,
+];
 
 /// Player `player`'s car block, which the race keys change: the first two by their views (as the
 /// original's Ctrl chose the second view), the third and fourth by their own cars; none for a
@@ -106,7 +124,7 @@ fn player_car(race: &Race, player: usize) -> Result<Option<std::cell::RefMut<'_,
     if player < 2 {
         return Ok(Some(shared.view_car_or_end_mut(player)));
     }
-    if player >= shared.view.get().players.get() as usize {
+    if player >= shared.view().players as usize {
         return Ok(None);
     }
     Ok(Some(
@@ -128,10 +146,8 @@ fn f_key(key: rc2k_core::race::keys::Key) -> usize {
 }
 
 /// Whether one of the players' keyboard controls uses key `code`.
-fn bound_to_controls(menus: &crate::menu::owner::Menus, code: usize) -> bool {
-    menus
-        .play
-        .slots
+fn bound_to_controls(data: &crate::game_data::owner::GameData, code: usize) -> bool {
+    data.slots
         .records
         .iter()
         .any(|p| p.get().keys.contains(&(code as u8)))
@@ -148,12 +164,12 @@ pub fn race_keys(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
         BIT_KEYS as BITS, COUNTED_VIEWS, Key, SHARED_BIT, first_key, flip_bit, key_player,
         number_row_for, split_flip, volume_key, volume_step,
     };
-    let held = |code: usize| devices.keys_now.get(code) != 0;
+    let held = |code: usize| devices.keys_now.is_down(code);
     // A race key is down by its F key or by the number-row key standing in for it, unless a
     // player's keyboard controls use that number key.
     let by_row = |k: Key| {
         number_row_for(f_key(k))
-            .is_some_and(|row| pressed(devices, row) && !bound_to_controls(o.menus, row))
+            .is_some_and(|row| pressed(devices, row) && !bound_to_controls(o.data, row))
     };
     let key = first_key(|k| pressed(devices, f_key(k)) || by_row(k));
     let any = |keys: [usize; 2]| keys.into_iter().any(held);
@@ -176,7 +192,7 @@ pub fn race_keys(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
             }
         }
         Some(Key::Split) => {
-            let players = shared.view.get().players.get();
+            let players = shared.view().players;
             if players == 1 {
                 return Ok(());
             }
@@ -185,8 +201,8 @@ pub fn race_keys(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
                 crate::race::split_layout::cycle(players);
                 return Ok(());
             }
-            let (split, counter) = split_flip(shared.vars.get().split.get());
-            shared.vars.get().split.set(split);
+            let (split, counter) = split_flip(shared.vars().split);
+            shared.vars_mut().split = split;
             set_both_counters(race, counter);
         }
         Some(k @ (Key::VolumeDown | Key::VolumeUp)) => {
@@ -197,13 +213,13 @@ pub fn race_keys(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
             let (step, counter) = volume_key(up, music);
             set_both_counters(race, counter);
             if music {
-                let from = sound.menu.options.race_music_volume.get();
+                let from = sound.menu.options.read().race_music_volume;
                 let volume = volume_step(from, step);
-                sound.menu.options.race_music_volume.set(volume);
+                sound.menu.options.write().race_music_volume = volume;
                 crate::sound::set_music_volume::set_music_volume(volume, o);
             } else {
-                let volume = volume_step(state.master_volume.get(), step);
-                state.master_volume.set(volume);
+                let volume = volume_step(state.settings.master_volume.load(Relaxed), step);
+                state.settings.master_volume.store(volume, Relaxed);
                 // The sound command 8 with the volume.
                 crate::sound::send_command_8::send_command_8(audio, volume);
             }

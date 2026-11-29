@@ -5,11 +5,15 @@
 //! `RACE_LIST_TAG` and an offset in the table they lie in; the cues' and surface sets' lists by
 //! their byte offset in the block of lists after the table, the kinds' records by their number.
 //!
-//! Structs of atomic cells with the game's starting values (`tests`). The race's sets are named
-//! lists; the read-on order of `RaceField` is what the sound hash's list words rely on.
+//! Plain tables with the game's starting values (`tests`); nothing writes them after the game
+//! starts, which is what lets the audio thread read them. The race's sets are named lists; the
+//! read-on order of `RaceField` is what the sound hash's list words rely on.
 
-use crate::memory::session::{Dword, with_runs};
+use crate::memory::session::with_runs;
 use rc2k_core::audio::commands::RaceField;
+
+/// The dword that ends a list of sounds.
+const LIST_END: u32 = u32::MAX;
 
 /// Handle of the race's sets: in place of a list's address the table holds
 /// `TAG | field << 16 | entry` (the field's number in `RaceField::ALL`, the entry in it);
@@ -42,16 +46,7 @@ impl MenuSounds {
     pub const fn new() -> Self {
         MenuSounds {
             list: [
-                0x1c7,
-                0x1c8,
-                0x1c9,
-                0x1ca,
-                0x163,
-                0x197,
-                0x1cb,
-                0xe4,
-                0x1cc,
-                0xffff_ffff,
+                0x1c7, 0x1c8, 0x1c9, 0x1ca, 0x163, 0x197, 0x1cb, 0xe4, 0x1cc, LIST_END,
             ],
         }
     }
@@ -67,25 +62,25 @@ impl MenuSounds {
 /// reader that knows that order).
 pub struct SoundSets {
     /// The first car's sets by kind of car, three dwords each (two sounds, -1).
-    pub kind_sets_first: [Dword; 102],
+    pub kind_sets_first: [u32; 102],
     /// A set of the first car (sound numbers ending in -1).
-    pub first_set_a: [Dword; 23],
+    pub first_set_a: [u32; 23],
     /// Another of the first car.
-    pub first_set_c: [Dword; 94],
+    pub first_set_c: [u32; 94],
     /// The second car's sets by kind of car, three dwords each.
-    pub kind_sets_second: [Dword; 102],
+    pub kind_sets_second: [u32; 102],
     /// A set of the second car.
-    pub second_set_a: [Dword; 23],
+    pub second_set_a: [u32; 23],
     /// Another of the second car.
-    pub second_set_b: [Dword; 95],
+    pub second_set_b: [u32; 95],
     /// The set loaded when the two cars differ.
-    pub last_set: [Dword; 31],
+    pub last_set: [u32; 31],
     /// Another of the first car.
-    pub first_set_b: [Dword; 54],
+    pub first_set_b: [u32; 54],
     /// The only set of a replay.
-    pub replay_set: [Dword; 8],
+    pub replay_set: [u32; 8],
     /// Two sets (pointers) a kind of car.
-    pub kinds: [Dword; 87],
+    pub kinds: [u32; 87],
 }
 
 /// The ten dwords the race's sounds are sent with (`sound::play_placed_sound`,
@@ -100,13 +95,13 @@ pub struct SoundRequest {
     /// The pitch, a float's bits (`sound::revs_sound::fill_pitch_and_volume`), then the whole
     /// number sent.
     pub pitch: u32,
-    /// The volume, a float's bits, then (without 3D) the whole number sent.
+    /// The volume, a float's bits, then the whole number sent.
     pub volume: u32,
     /// Where the sound is, three floats.
     pub place: [f32; 3],
-    /// Without 3D, the angle (the arctangent of the place's third float over its first).
+    /// The angle (the arctangent of the place's third float over its first).
     pub angle: u32,
-    /// Without 3D, the place between left and right (a whole number).
+    /// The place between left and right (a whole number).
     pub pan: u32,
     /// The pitch's factor, a float.
     pub pitch_factor: f32,
@@ -150,21 +145,21 @@ impl SoundRequest {
 /// The starting values of `kind_sets_first`.
 #[rustfmt::skip]
 const KIND_SETS_FIRST: [u32; 102] = [
-    0, 2, 0xFFFFFFFF, 4, 6, 0xFFFFFFFF, 8, 10, 0xFFFFFFFF, 12, 14, 0xFFFFFFFF, 16, 18, 0xFFFFFFFF,
-    20, 22, 0xFFFFFFFF, 24, 26, 0xFFFFFFFF, 28, 30, 0xFFFFFFFF, 32, 34, 0xFFFFFFFF, 36, 38,
-    0xFFFFFFFF, 40, 42, 0xFFFFFFFF, 44, 46, 0xFFFFFFFF, 48, 50, 0xFFFFFFFF, 52, 54, 0xFFFFFFFF, 56,
-    58, 0xFFFFFFFF, 60, 62, 0xFFFFFFFF, 64, 66, 0xFFFFFFFF, 68, 70, 0xFFFFFFFF, 72, 74, 0xFFFFFFFF,
-    76, 78, 0xFFFFFFFF, 80, 82, 0xFFFFFFFF, 84, 86, 0xFFFFFFFF, 88, 90, 0xFFFFFFFF, 92, 94,
-    0xFFFFFFFF, 96, 98, 0xFFFFFFFF, 100, 102, 0xFFFFFFFF, 104, 106, 0xFFFFFFFF, 108, 110,
-    0xFFFFFFFF, 112, 114, 0xFFFFFFFF, 116, 118, 0xFFFFFFFF, 120, 122, 0xFFFFFFFF, 124, 126,
-    0xFFFFFFFF, 128, 130, 0xFFFFFFFF, 132, 134, 0xFFFFFFFF,
+    0, 2, LIST_END, 4, 6, LIST_END, 8, 10, LIST_END, 12, 14, LIST_END, 16, 18, LIST_END,
+    20, 22, LIST_END, 24, 26, LIST_END, 28, 30, LIST_END, 32, 34, LIST_END, 36, 38,
+    LIST_END, 40, 42, LIST_END, 44, 46, LIST_END, 48, 50, LIST_END, 52, 54, LIST_END, 56,
+    58, LIST_END, 60, 62, LIST_END, 64, 66, LIST_END, 68, 70, LIST_END, 72, 74, LIST_END,
+    76, 78, LIST_END, 80, 82, LIST_END, 84, 86, LIST_END, 88, 90, LIST_END, 92, 94,
+    LIST_END, 96, 98, LIST_END, 100, 102, LIST_END, 104, 106, LIST_END, 108, 110,
+    LIST_END, 112, 114, LIST_END, 116, 118, LIST_END, 120, 122, LIST_END, 124, 126,
+    LIST_END, 128, 130, LIST_END, 132, 134, LIST_END,
 ];
 
 /// The starting values of `first_set_a`.
 #[rustfmt::skip]
 const FIRST_SET_A: [u32; 23] = [
     136, 140, 142, 146, 150, 152, 156, 160, 162, 166, 170, 172, 176, 180, 182, 186, 190, 192, 196,
-    200, 202, 206, 0xFFFFFFFF,
+    200, 202, 206, LIST_END,
 ];
 
 /// The starting values of `first_set_c`.
@@ -182,21 +177,21 @@ const FIRST_SET_C: [u32; 94] = [
 /// The starting values of `kind_sets_second`.
 #[rustfmt::skip]
 const KIND_SETS_SECOND: [u32; 102] = [
-    1, 3, 0xFFFFFFFF, 5, 7, 0xFFFFFFFF, 9, 11, 0xFFFFFFFF, 13, 15, 0xFFFFFFFF, 17, 19, 0xFFFFFFFF,
-    21, 23, 0xFFFFFFFF, 25, 27, 0xFFFFFFFF, 29, 31, 0xFFFFFFFF, 33, 35, 0xFFFFFFFF, 37, 39,
-    0xFFFFFFFF, 41, 43, 0xFFFFFFFF, 45, 47, 0xFFFFFFFF, 49, 51, 0xFFFFFFFF, 53, 55, 0xFFFFFFFF, 57,
-    59, 0xFFFFFFFF, 61, 63, 0xFFFFFFFF, 65, 67, 0xFFFFFFFF, 69, 71, 0xFFFFFFFF, 73, 75, 0xFFFFFFFF,
-    77, 79, 0xFFFFFFFF, 81, 83, 0xFFFFFFFF, 85, 87, 0xFFFFFFFF, 89, 91, 0xFFFFFFFF, 93, 95,
-    0xFFFFFFFF, 97, 99, 0xFFFFFFFF, 101, 103, 0xFFFFFFFF, 105, 107, 0xFFFFFFFF, 109, 111,
-    0xFFFFFFFF, 113, 115, 0xFFFFFFFF, 117, 119, 0xFFFFFFFF, 121, 123, 0xFFFFFFFF, 125, 127,
-    0xFFFFFFFF, 129, 131, 0xFFFFFFFF, 133, 135, 0xFFFFFFFF,
+    1, 3, LIST_END, 5, 7, LIST_END, 9, 11, LIST_END, 13, 15, LIST_END, 17, 19, LIST_END,
+    21, 23, LIST_END, 25, 27, LIST_END, 29, 31, LIST_END, 33, 35, LIST_END, 37, 39,
+    LIST_END, 41, 43, LIST_END, 45, 47, LIST_END, 49, 51, LIST_END, 53, 55, LIST_END, 57,
+    59, LIST_END, 61, 63, LIST_END, 65, 67, LIST_END, 69, 71, LIST_END, 73, 75, LIST_END,
+    77, 79, LIST_END, 81, 83, LIST_END, 85, 87, LIST_END, 89, 91, LIST_END, 93, 95,
+    LIST_END, 97, 99, LIST_END, 101, 103, LIST_END, 105, 107, LIST_END, 109, 111,
+    LIST_END, 113, 115, LIST_END, 117, 119, LIST_END, 121, 123, LIST_END, 125, 127,
+    LIST_END, 129, 131, LIST_END, 133, 135, LIST_END,
 ];
 
 /// The starting values of `second_set_a`.
 #[rustfmt::skip]
 const SECOND_SET_A: [u32; 23] = [
     137, 141, 143, 147, 151, 153, 157, 161, 163, 167, 171, 173, 177, 181, 183, 187, 191, 193, 197,
-    201, 203, 207, 0xFFFFFFFF,
+    201, 203, 207, LIST_END,
 ];
 
 /// The starting values of `second_set_b`.
@@ -209,14 +204,14 @@ const SECOND_SET_B: [u32; 95] = [
     0x182, 0x188, 0x184, 0x18A, 0x18C, 0x186, 0x196, 0x190, 0x194, 0x192, 0x19C, 0x19E, 0x1A2,
     0x1A6, 0x198, 0x1A4, 0x1A8, 0x1AA, 0x19A, 0x1A0, 0x146, 0x148, 0x14A, 0x14C, 0x14E, 0x150,
     0x152, 0x154, 0x156, 0x158, 0x15A, 0x15C, 0x15E, 0x160, 0x162, 0x164, 0x140, 0x166, 0x168,
-    0xFFFFFFFF,
+    LIST_END,
 ];
 
 /// The starting values of `last_set`.
 #[rustfmt::skip]
 const LAST_SET: [u32; 31] = [
     138, 139, 144, 145, 148, 149, 154, 155, 158, 159, 164, 165, 168, 169, 174, 175, 178, 179, 184,
-    185, 188, 189, 194, 195, 198, 199, 204, 205, 208, 209, 0xFFFFFFFF,
+    185, 188, 189, 194, 195, 198, 199, 204, 205, 208, 209, LIST_END,
 ];
 
 /// The starting values of `first_set_b`.
@@ -225,13 +220,13 @@ const FIRST_SET_B: [u32; 54] = [
     210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 229, 230,
     231, 228, 227, 232, 233, 234, 235, 236, 0x1B0, 0x1B1, 0x1B2, 0x1B3, 0x1B4, 0x1B5, 0x1B6, 0x1B7,
     0x1B8, 0x1B9, 0x1BA, 0x1BB, 0x1BC, 0x1BD, 0x1BE, 0x1BF, 0x1C0, 0x1C1, 0x1C2, 0x1C3, 0x1AB,
-    0x1AC, 0x1AD, 0x1C4, 0x1C5, 0x1C6, 0xFFFFFFFF,
+    0x1AC, 0x1AD, 0x1C4, 0x1C5, 0x1C6, LIST_END,
 ];
 
 /// The starting values of `replay_set`.
 #[rustfmt::skip]
 const REPLAY_SET: [u32; 8] = [
-    0x1AF, 0x1AE, 0x1BB, 0x1BC, 0x1B2, 0x1B7, 0x1B8, 0xFFFFFFFF,
+    0x1AF, 0x1AE, 0x1BB, 0x1BC, 0x1B2, 0x1B7, 0x1B8, LIST_END,
 ];
 
 /// The starting values of `kinds`.
@@ -279,16 +274,16 @@ const RACE_KINDS: [u32; 87] = [
 impl SoundSets {
     pub const fn new() -> Self {
         SoundSets {
-            kind_sets_first: Dword::array(KIND_SETS_FIRST),
-            first_set_a: Dword::array(FIRST_SET_A),
-            first_set_c: Dword::array(FIRST_SET_C),
-            kind_sets_second: Dword::array(KIND_SETS_SECOND),
-            second_set_a: Dword::array(SECOND_SET_A),
-            second_set_b: Dword::array(SECOND_SET_B),
-            last_set: Dword::array(LAST_SET),
-            first_set_b: Dword::array(FIRST_SET_B),
-            replay_set: Dword::array(REPLAY_SET),
-            kinds: Dword::array(RACE_KINDS),
+            kind_sets_first: KIND_SETS_FIRST,
+            first_set_a: FIRST_SET_A,
+            first_set_c: FIRST_SET_C,
+            kind_sets_second: KIND_SETS_SECOND,
+            second_set_a: SECOND_SET_A,
+            second_set_b: SECOND_SET_B,
+            last_set: LAST_SET,
+            first_set_b: FIRST_SET_B,
+            replay_set: REPLAY_SET,
+            kinds: RACE_KINDS,
         }
     }
 }
@@ -350,9 +345,8 @@ impl SoundSets {
             .kinds
             .get(n)
             .filter(|_| n < Self::KIND_ENTRIES)
-            .ok_or(crate::errors::BadInput("a race sound kind past the table"))?
-            .get();
-        match race_list_of(handle) {
+            .ok_or(crate::errors::BadInput("a race sound kind past the table"))?;
+        match race_list_of(*handle) {
             Some((field, entry)) => {
                 Ok(rc2k_core::audio::commands::SoundList::Race { field, entry })
             }
@@ -380,8 +374,8 @@ impl SoundSets {
             } => Ok(Some(0)),
             ListPlace::At { field, index } => {
                 let run = self.runs()[field as usize];
-                debug_assert_eq!(run.count(), field.dwords());
-                Ok(Some(run.bits(index)))
+                debug_assert_eq!(run.len(), field.dwords());
+                Ok(Some(run[index]))
             }
             ListPlace::PastSets => Ok(None),
             ListPlace::StartsPastSets => {
@@ -392,7 +386,7 @@ impl SoundSets {
 
     /// The stored fields in the read-on order, each a run of dwords (`RaceField::Tail` holds
     /// nothing: it reads as 0).
-    fn runs(&self) -> [&dyn crate::memory::session::Run; 10] {
+    fn runs(&self) -> [&[u32]; 10] {
         [
             &self.kind_sets_first,
             &self.first_set_a,
@@ -404,6 +398,23 @@ impl SoundSets {
             &self.first_set_b,
             &self.replay_set,
             &self.kinds,
+        ]
+    }
+
+    /// The fields as `runs` gives them, to change (the tests fill them with known words).
+    #[cfg(test)]
+    fn runs_mut(&mut self) -> [&mut [u32]; 10] {
+        [
+            &mut self.kind_sets_first,
+            &mut self.first_set_a,
+            &mut self.first_set_c,
+            &mut self.kind_sets_second,
+            &mut self.second_set_a,
+            &mut self.second_set_b,
+            &mut self.last_set,
+            &mut self.first_set_b,
+            &mut self.replay_set,
+            &mut self.kinds,
         ]
     }
 
@@ -494,13 +505,10 @@ impl CueLists {
 pub struct SoundSet {
     /// The sound's number, added to the object's `sound_offset`.
     pub sound: u32,
-    /// Read by no sound code and 0 in every set of the shipped data, so not converted to a
-    /// float (a spare word, probably an input range's start).
-    pub unused_float_04: u32,
-    /// As `unused_float_04` (probably the range's end).
-    pub unused_float_08: u32,
-    /// As `unused_float_04` (probably the range's span).
-    pub unused_float_0c: u32,
+    /// Three words read by no sound code and 0 in every set of the shipped data (probably an
+    /// input range's start, end and span); the data's byte layout and its checksum test keep
+    /// their place.
+    pub padding_after_sound: [u32; 3],
     /// The pitch at input 0.
     pub pitch_low: u32,
     /// The pitch's end (the span's second value).
@@ -525,9 +533,7 @@ impl SoundSet {
         }
         Self {
             sound: word(b, at),
-            unused_float_04: word(b, at + 0x04),
-            unused_float_08: word(b, at + 0x08),
-            unused_float_0c: word(b, at + 0x0C),
+            padding_after_sound: [word(b, at + 0x04), word(b, at + 0x08), word(b, at + 0x0C)],
             pitch_low: word(b, at + 0x10),
             pitch_high: word(b, at + 0x14),
             pitch_scale: word(b, at + 0x18),
@@ -541,9 +547,7 @@ impl SoundSet {
     const fn from_words(d: &[u32], at: usize) -> Self {
         Self {
             sound: d[at],
-            unused_float_04: d[at + 1],
-            unused_float_08: d[at + 2],
-            unused_float_0c: d[at + 3],
+            padding_after_sound: [d[at + 1], d[at + 2], d[at + 3]],
             pitch_low: d[at + 4],
             pitch_high: d[at + 5],
             pitch_scale: d[at + 6],
@@ -563,9 +567,9 @@ impl SoundSet {
     fn words(&self) -> [u32; 10] {
         [
             self.sound,
-            self.unused_float_04,
-            self.unused_float_08,
-            self.unused_float_0c,
+            self.padding_after_sound[0],
+            self.padding_after_sound[1],
+            self.padding_after_sound[2],
             self.pitch_low,
             self.pitch_high,
             self.pitch_scale,
@@ -892,14 +896,14 @@ impl SurfaceSets {
 /// The spot voices.
 pub struct SpotVoices {
     /// 0x48 records (`sound::spot_voices`), the game thread's, borrowed for a statement at a time.
-    pub voices: std::cell::RefCell<[crate::sound::spot_voices::SpotVoice; 72]>,
+    pub voices: std::cell::RefCell<[rc2k_core::sound::spot_voices::Voice; 72]>,
 }
 
 impl SpotVoices {
     pub const fn new() -> Self {
         SpotVoices {
             voices: std::cell::RefCell::new(
-                [const { crate::sound::spot_voices::SpotVoice::free() }; 72],
+                [const { rc2k_core::sound::spot_voices::Voice::free() }; 72],
             ),
         }
     }
@@ -925,7 +929,7 @@ mod tests {
         ]
         .into_iter()
         .flatten()
-        .flat_map(|word| word.get().to_le_bytes())
+        .flat_map(|word| word.to_le_bytes())
         .collect()
     }
 
@@ -933,10 +937,7 @@ mod tests {
     #[test]
     fn the_sound_tables_keep_the_bytes_of_the_image() {
         let fnv = |bytes: Vec<u8>| {
-            let mut hash = 0xcbf2_9ce4_8422_2325_u64;
-            for byte in &bytes {
-                hash = (hash ^ u64::from(*byte)).wrapping_mul(0x100_0000_01b3);
-            }
+            let hash = rc2k_core::checksum::fnv1a(&bytes);
             (bytes.len(), hash)
         };
         assert_eq!(
@@ -980,7 +981,7 @@ mod tests {
             .voices
             .borrow()
             .iter()
-            .flat_map(|v| v.to_words())
+            .flat_map(rc2k_core::sound::spot_voices::Voice::to_words)
             .flat_map(u32::to_le_bytes)
             .collect();
         assert_eq!(fnv(voice_bytes), (5760, 0xd258_8b64_db91_c525));
@@ -1018,8 +1019,9 @@ mod tests {
     /// The flat dwords of the 1999 layout: every field in order.
     fn flat(sets: &SoundSets) -> Vec<u32> {
         sets.runs()
-            .iter()
-            .flat_map(|run| (0..run.count()).map(|i| run.bits(i)))
+            .into_iter()
+            .flatten()
+            .copied()
             .chain([0])
             .collect()
     }
@@ -1028,10 +1030,10 @@ mod tests {
     /// the 1999 layout's bytes does.
     #[test]
     fn list_entries_read_as_the_byte_read() {
-        let sets = Box::new(SoundSets::new());
-        for (k, run) in sets.runs().iter().enumerate() {
-            for i in 0..run.count() {
-                run.set_bits(i, 0x7000_0000 + (OLD_FIELD_OFFSETS[k] / 4) + i as u32);
+        let mut sets = Box::new(SoundSets::new());
+        for (k, run) in sets.runs_mut().into_iter().enumerate() {
+            for (i, word) in run.iter_mut().enumerate() {
+                *word = 0x7000_0000 + (OLD_FIELD_OFFSETS[k] / 4) + i as u32;
             }
         }
         let filled = flat(&sets);
@@ -1090,7 +1092,7 @@ mod tests {
                 let got = sets.list_entry(field, entry, n).unwrap();
                 assert_eq!(got, flat.get(start + n).copied());
                 assert!(start + n < kinds_start, "{list:?} reaches the kinds");
-                if got == Some(u32::MAX) {
+                if got == Some(LIST_END) {
                     break;
                 }
                 n += 1;
@@ -1101,7 +1103,7 @@ mod tests {
     #[test]
     fn racesoundsets_kind_lists_are_their_handles() {
         for n in 0..72 {
-            let handle = crate::test_support::own::sound().threads.sets.kinds[n].get();
+            let handle = crate::test_support::own::sound().threads.sets.kinds[n];
             let at = SoundSets::kind_list_of(n).unwrap();
             let (field, entry) = race_list_of(handle).unwrap();
             assert_eq!(
@@ -1123,7 +1125,7 @@ mod tests {
                 .list(cue)
                 .unwrap();
             // The list ends in -1 inside the lists.
-            assert!((0..6).any(|k| list.get(k) == Ok(u32::MAX)), "{cue}");
+            assert!((0..6).any(|k| list.get(k) == Ok(LIST_END)), "{cue}");
         }
         assert!(
             crate::test_support::own::sound()

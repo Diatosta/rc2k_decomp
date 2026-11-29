@@ -6,6 +6,8 @@ use crate::errors::Refused;
 use crate::files::numbered_path::numbered_path_bytes;
 use crate::files::read_file::read_file_into;
 use crate::owners::Owners;
+use crate::saves::owner::SAVEGAME_TEMPLATE;
+use crate::service::read_setup_slot::SETUP_TEMPLATE;
 use rc2k_core::saves::code::best::{self, DriverNames};
 use rc2k_core::saves::code::{
     BestTimes, GAME_STATE_LEN, Game, NAME_LEN, PlayerState, SETUP_VALUES, SLOTS, Setup,
@@ -20,10 +22,14 @@ const GAME_HEAD_LEN: usize = 0x30;
 
 /// The names of the game's 180 drivers, which its made-up best times carry.
 pub fn driver_names(o: Owners<'static>) -> Result<DriverNames, Refused> {
-    let so = crate::strings::append_string_by_id::StringOwners::of(o);
+    let so = o.string_owners();
     let mut names = Vec::new();
     for n in 0..crate::saves::drivers::DRIVERS {
-        names.push(crate::saves::drivers::Driver::of(o.menus, n)?.name(so)?.1);
+        names.push(
+            crate::saves::drivers::Driver::of(&o.data.cars, n)?
+                .name(so)?
+                .1,
+        );
     }
     Ok(DriverNames(names))
 }
@@ -31,7 +37,7 @@ pub fn driver_names(o: Owners<'static>) -> Result<DriverNames, Refused> {
 /// The six tables' bytes, if the best times are loaded.
 pub(super) fn current_tables(o: Owners<'static>) -> Result<Option<[Vec<u8>; 6]>, Refused> {
     let times = &o.saves.best_times;
-    if [times.allocated.get(), times.loaded.get()] != [1, 1] {
+    if !times.is_ready() {
         return Ok(None);
     }
     let mut tables: [Vec<u8>; 6] = Default::default();
@@ -48,11 +54,10 @@ fn now() -> u32 {
 }
 
 /// The car set-ups the files hold, by slot.
-pub fn setups(o: Owners<'static>) -> Result<Vec<Setup>, Refused> {
-    let template = o.menus.service.template.read();
+pub fn setups() -> Result<Vec<Setup>, Refused> {
     let mut out = Vec::new();
     for slot in 0..SLOTS as u32 {
-        let path = numbered_path_bytes(&template[..template.len() - 1], slot)?;
+        let path = numbered_path_bytes(SETUP_TEMPLATE, slot)?;
         let mut file = [0u8; kept::SETUP_LEN];
         let read = read_file_into(&path[..], &mut file, 0)?;
         if !read.ok {
@@ -79,12 +84,11 @@ pub fn setups(o: Owners<'static>) -> Result<Vec<Setup>, Refused> {
 }
 
 /// The saved games the files hold, by slot.
-pub fn games(o: Owners<'static>) -> Result<Vec<Game>, Refused> {
-    let template = o.saves.files.savegame_template.read();
+pub fn games() -> Result<Vec<Game>, Refused> {
     let mut out = Vec::new();
     let mut file = vec![0u8; GAME_FILE_LEN];
     for slot in 0..SLOTS as u32 {
-        let path = numbered_path_bytes(&template[..template.len() - 1], slot)?;
+        let path = numbered_path_bytes(SAVEGAME_TEMPLATE, slot)?;
         file.fill(0);
         let read = read_file_into(&path[..], &mut file, 0)?;
         if !read.ok {
@@ -125,8 +129,8 @@ pub fn gather(o: Owners<'static>) -> Result<PlayerState, Refused> {
     Ok(PlayerState {
         made: now(),
         program: env!("CARGO_PKG_VERSION").to_owned(),
-        games: Some(games(o)?),
-        setups: Some(setups(o)?),
+        games: Some(games()?),
+        setups: Some(setups()?),
         best,
     })
 }

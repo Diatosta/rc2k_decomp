@@ -16,11 +16,11 @@ use crate::errors::Refused;
 use crate::race::owner::Race;
 use rc2k_core::drive::race_ticks;
 
-/// Whether a key ends the pause: any of 1 .. 0x7F but 0x1D, 0x38, 0x0F, 0x3B .. 0x44, 0x57.
+/// Whether a key ends the pause: any of 1 .. 0x7F but the left Ctrl, the left Alt, Tab, F1 .. F10 and F11.
 fn any_ending_key(input: &crate::input::owner::Input) -> u32 {
     (1..0x80usize)
         .filter(|&k| race_ticks::ends_pause(k))
-        .fold(0u32, |o, k| o | input.devices.keys_pressed.get(k) as u32)
+        .fold(0u32, |o, k| o | input.devices.keys_pressed.byte(k) as u32)
 }
 
 pub fn pause_until_key(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), Refused> {
@@ -31,40 +31,33 @@ pub fn pause_until_key(race: &Race, o: crate::owners::Owners<'static>) -> Result
         take_key(input);
     }
     stop_race_sounds(o)?;
-    shared.vars.get().scene_switch.set(1);
+    shared.vars_mut().scene_switch = true;
     for c in 0..2 {
         race.car_blocks_mut().cars[c as usize].notice_id = 0xCB;
         race.car_blocks_mut().cars[c as usize].notice_time_b = 0;
         race.car_blocks_mut().cars[c as usize].notice_time = u32::MAX;
     }
-    shared.vars.get().pause_wait.set(0x1E);
+    shared.vars_mut().pause_wait = 0x1E;
     // Entered from the wait held, or from a turn.
     let mut hold = true;
     loop {
         if hold {
-            let wait = shared.vars.get().pause_wait.get();
+            let wait = shared.vars().pause_wait;
             if race_ticks::held_wait(wait) != wait {
-                shared
-                    .vars
-                    .get()
-                    .pause_wait
-                    .set(race_ticks::held_wait(wait));
+                shared.vars_mut().pause_wait = race_ticks::held_wait(wait);
             }
         }
         take_key(input);
         race_frame(race, o)?;
-        if system.session.flags.window_active.get() == 0 {
+        if !system.session.flags.window_active.is_set() {
             hold = true;
             continue;
         }
         hold = false;
         input_update(o);
-        if shared.vars.get().pause_wait.get() != 0 {
-            shared
-                .vars
-                .get()
-                .pause_wait
-                .set(shared.vars.get().pause_wait.get() - 1);
+        let wait = shared.vars().pause_wait;
+        if wait != 0 {
+            shared.vars_mut().pause_wait = wait - 1;
             continue;
         }
         race_keys(race, o)?;
@@ -73,11 +66,11 @@ pub fn pause_until_key(race: &Race, o: crate::owners::Owners<'static>) -> Result
         }
     }
     for c in 0..2 {
-        race.car_blocks_mut().cars[c as usize].notice_shown = 0;
+        race.car_blocks_mut().cars[c as usize].notice_shown = false;
         race.car_blocks_mut().cars[c as usize].notice_id = 0;
         race.car_blocks_mut().cars[c as usize].notice_last = 0;
     }
-    shared.vars.get().scene_switch.set(0);
+    shared.vars_mut().scene_switch = false;
     wake_car_sounds(race, o.sound, o.audio, &o.system.session.picture_clock)?;
     take_key(input);
     race.car_blocks_mut().cars[0].input_keys = 0;

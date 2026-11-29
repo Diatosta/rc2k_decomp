@@ -15,7 +15,7 @@ pub fn air_drag(car: &Car, tables: &mut PhysicsTables, numbers: &Numbers) {
         let motion = car.local_velocity.at(i);
         *force = square_times_over(motion, k, d);
         let a = abs_of(*force);
-        let below = compare_full(motion, zero) & 0x100 != 0;
+        let below = x87::status_below(compare_full(motion, zero));
         *force = if below { a } else { x87::negated(a) };
     }
 }

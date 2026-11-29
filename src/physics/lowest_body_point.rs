@@ -27,12 +27,12 @@ pub(super) fn lowest_body_point(
     let mut work = contact.borrow_mut();
     if n > 4 {
         work.lowest_depth = 0x64_0000;
-        work.lowest_point = u32::MAX;
+        work.lowest_point = None;
         for k in 4..n {
             let depth = probes.probe_height[k as usize];
             if (depth.wrapping_sub(work.lowest_depth) as i32) < 0 {
                 work.lowest_depth = depth;
-                work.lowest_point = k;
+                work.lowest_point = Some(k);
             }
         }
     }

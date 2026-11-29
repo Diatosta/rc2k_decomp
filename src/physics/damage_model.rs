@@ -140,6 +140,51 @@ pub(super) mod proof {
         cells(t).iter().map(|c| c.load(Relaxed)).collect()
     }
 
+    /// The car's dwords in the order of its walk, a flag's word as 0 or 1 (the results are
+    /// hashed as the flags' truth: a flag word that came in as a random number is no result).
+    fn car_words(car: &Car) -> Vec<u32> {
+        use crate::test_support::plain_paths::{flat_bytes, flat_offset};
+        let bytes = flat_bytes(car);
+        let mut words: Vec<u32> = bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|word| u32::from_le_bytes(*word))
+            .collect();
+        for (name, count) in crate::physics::car_offsets_1999::FLAG_FIELDS {
+            let at = flat_offset(car, &format!(".{name}")).expect("a flag field") / 4;
+            for word in &mut words[at..at + count] {
+                *word = u32::from(*word != 0);
+            }
+        }
+        words
+    }
+
+    /// `fill` for the car, one draw for each dword of its walk.
+    fn fill_car(car: &mut Car, rng: &mut Rng) {
+        let count = car_words(car).len();
+        let mut bytes: Vec<u8> = (0..count)
+            .flat_map(|_| random_bits(rng).to_le_bytes())
+            .collect();
+        // The states a car holds as words only ever hold the words the game writes: who drives
+        // (0, 1, 2), the last gear change (0, 1, -1), the gearbox (0, 1, 2), the parts left
+        // (0, 1, -1) and which wheels drive (0, 1; a plain word).
+        let states: [(&str, &[u32]); 5] = [
+            ("parts_state", &[0, 1, u32::MAX]),
+            ("driver_kind", &[0, 1, 2]),
+            ("gear_changed", &[0, 1, u32::MAX]),
+            ("gearbox_kind", &[0, 1, 2]),
+            ("drive_kind", &[0, 1]),
+        ];
+        for (name, words) in states {
+            let at = crate::test_support::plain_paths::flat_offset(car, &format!(".{name}"))
+                .expect("a state field");
+            let drawn = u32::from_le_bytes(bytes[at..at + 4].try_into().expect("a word"));
+            bytes[at..at + 4].copy_from_slice(&words[drawn as usize % words.len()].to_le_bytes());
+        }
+        crate::test_support::plain_paths::set_flat_bytes(car, &bytes);
+    }
+
     /// A car, the model and the race work, each with its own state.
     pub struct State {
         pub car: Box<Car>,
@@ -158,7 +203,7 @@ pub(super) mod proof {
 
         fn words(&self) -> [Vec<u32>; 3] {
             [
-                words(&*self.car),
+                car_words(&self.car),
                 crate::physics::store::words_of(&self.damage).to_vec(),
                 words(&*self.work),
             ]
@@ -166,11 +211,11 @@ pub(super) mod proof {
     }
 
     /// `same_result` with 20,000 runs and a seed made of the name, against the hash frozen
-    /// for the name.
+    /// for the name. The name picks the cases, so it stays when the function it proves is
+    /// renamed (a new name would need a new hash, which only the original's arithmetic can
+    /// give).
     pub fn prove(name: &str, new: impl Fn(&mut State) + Sync) {
-        let seed = name.bytes().fold(0xCBF2_9CE4_8422_2325u64, |h, b| {
-            (h ^ u64::from(b)).wrapping_mul(0x100_0000_01B3)
-        });
+        let seed = rc2k_core::checksum::fnv1a(name.as_bytes());
         let digest = same_result(seed, 20_000, new);
         check_one("damage_model", name, digest, FROZEN);
     }
@@ -189,7 +234,7 @@ pub(super) mod proof {
     pub fn same_result(seed: u64, runs: u32, new: impl Fn(&mut State) + Sync) -> Digest {
         // `fill`'s draws: one a cell.
         let draws_a_run =
-            size_of::<Car>() / 4 + size_of::<DamageModel>() / 4 + size_of::<RaceWork>() / 4;
+            car_words(&Car::new()).len() + size_of::<DamageModel>() / 4 + size_of::<RaceWork>() / 4;
         let parts = std::thread::available_parallelism()
             .map_or(1, std::num::NonZero::get)
             .min(8) as u32;
@@ -240,7 +285,7 @@ pub(super) mod proof {
     ) -> Vec<u64> {
         let mut b = State::new();
         runs.map(|_| {
-            fill(&*b.car, &mut rng);
+            fill_car(&mut b.car, &mut rng);
             fill_model(&mut b.damage, &mut rng);
             fill(&*b.work, &mut rng);
             new(&mut b);
@@ -255,62 +300,65 @@ pub(super) mod proof {
         .collect()
     }
 
-    /// The proofs' hashes, frozen (`RC2K_FREEZE_OUT` to make them again).
+    /// The proofs' hashes, frozen (`RC2K_FREEZE_OUT` to make them again). They hash the car's
+    /// flags as 0 or 1 (`car_words`) and its two states as the words the game writes (`fill_car`); they
+    /// were made by the arithmetic that took the flags and states as numbers, run through this same
+    /// harness, so they stand for the original's results.
     const FROZEN: &[(&str, u64)] = &[
-        ("damage_model::add_hit_to_gear_gauge", 0x11f8db37b85d51ce),
-        ("damage_model::add_product", 0x411bba95a497ba86),
-        ("damage_model::add_rate_to_clutch", 0x0fdb256e9a6321fc),
-        ("damage_model::add_rate_to_gauge", 0x31f04384593e5066),
-        ("damage_model::add_scaled_triple", 0x150af4d569c2cc2f),
-        ("damage_model::add_triple_product", 0x518e7dee7c54b648),
+        ("damage_model::add_hit_to_gear_gauge", 0xd8aff3109969b983),
+        ("damage_model::add_product", 0xad61f862718fb391),
+        ("damage_model::add_rate_to_clutch", 0xc7eb5221c660e3d0),
+        ("damage_model::add_rate_to_gauge", 0x85810dba55075677),
+        ("damage_model::add_scaled_triple", 0x9cf920a152f1b7b3),
+        ("damage_model::add_triple_product", 0xbf3527913bb5b089),
+        ("damage_model::add_wear", 0x8dcc82913ee467a2),
         (
             "damage_model::add_wear into another cell",
-            0x8af035af60279c81,
+            0xcc1b4045f6882933,
         ),
-        ("damage_model::add_wear", 0xec89ae00ca81a814),
-        ("damage_model::blend_wear_figures", 0x9f10b11c95326c7b),
+        ("damage_model::blend_wear_figures", 0x88c18f745f591487),
+        ("damage_model::blend_wheel_loads", 0xb061a38cda0a121c),
         (
             "damage_model::blend_wheel_loads at rest",
-            0xe51e8026749b4af3,
+            0x66417472214cfd36,
         ),
-        ("damage_model::blend_wheel_loads", 0xa908737bb52b2aed),
-        ("damage_model::brake_share_step", 0xd5cc6b4047865999),
-        ("damage_model::brake_wear_step", 0x7227f4aa693df1a9),
-        ("damage_model::drive_a_slip_step", 0xecf9ad16f44a4f21),
+        ("damage_model::brake_share_step", 0x2e28dc58688e1dec),
+        ("damage_model::brake_wear_step", 0x6c5fdaa139a7862a),
+        ("damage_model::drive_a_slip_step", 0xb1748612a867a733),
+        ("damage_model::drive_extrapolation_step", 0xaabbe24a54b43886),
         (
             "damage_model::drive_extrapolation_step with a separate carried figure",
-            0x1ffabc1bb9e28915,
+            0x3ae53503a6c3fe2a,
         ),
-        ("damage_model::drive_extrapolation_step", 0xadc21ccda3ec1e19),
-        ("damage_model::engine_damage_carry", 0xdea97d497afd8b6a),
-        ("damage_model::engine_over_limit", 0x1b507f396a494b7d),
-        ("damage_model::engine_speed_share_step", 0x1d27663d172da8cc),
-        ("damage_model::fail_wheel", 0x8a3d04dfa1b61d33),
-        ("damage_model::finish_shares", 0x8bd9ef8b2f66e777),
-        ("damage_model::gauge_totals", 0xd7cfffa1b9331d78),
-        ("damage_model::gear_wear_from_speed", 0x3d1bcaafe41001f4),
-        ("damage_model::hit_figures", 0x68ea7af21b35a43a),
-        ("damage_model::hit_size_and_dive", 0x4472be5e3ce21e50),
-        ("damage_model::lerp_gap", 0x5448a264ab84b653),
-        ("damage_model::means_and_engine_speed", 0x97e0f03c97789afc),
-        ("damage_model::part_hit_figures", 0x6a260b41215e1ab7),
-        ("damage_model::scale_car_figures", 0x5d4bc0894df6cdb4),
-        ("damage_model::scale_hit_size", 0xe1f9bc751dab6234),
-        ("damage_model::scale_part_hit_figures", 0xd12862292ad5c7c3),
-        ("damage_model::speed_share_step", 0x16c9076b22fa9317),
-        ("damage_model::square_dive", 0x3f25024a706b045c),
-        ("damage_model::square_into another cell", 0x4ced68c142a12d8c),
-        ("damage_model::square_into", 0x880ed04b838c35d3),
-        ("damage_model::subtract_rate", 0xeddb5a8d03be7afd),
-        ("damage_model::subtract_wear", 0xeb3c0cf88aa1ecc5),
-        ("damage_model::the touch-down load", 0xfd7a21512cda4784),
+        ("damage_model::engine_damage_carry", 0xf4bdad5d736f629d),
+        ("damage_model::engine_over_limit", 0x9fc296ee6cf9f4d7),
+        ("damage_model::engine_speed_share_step", 0xf221719a3b65c607),
+        ("damage_model::fail_wheel", 0x9a391776f323723f),
+        ("damage_model::finish_shares", 0xdbcbd44806b11bb7),
+        ("damage_model::gauge_totals", 0xf3f918d88eaa2eda),
+        ("damage_model::gear_wear_from_speed", 0x5c8df1d86d90fdf2),
+        ("damage_model::hit_figures", 0x0304f47eeb6c9bc3),
+        ("damage_model::hit_size_and_dive", 0xefb8068b0100ea92),
+        ("damage_model::lerp_gap", 0xed8d3ace8e686b01),
+        ("damage_model::means_and_engine_speed", 0xf83baf79a614124d),
+        ("damage_model::part_hit_figures", 0xacc10bffc3d34688),
+        ("damage_model::scale_car_figures", 0x4619a462727b883b),
+        ("damage_model::scale_hit_size", 0xe72743ca19937a9f),
+        ("damage_model::scale_part_hit_figures", 0x375d926e20d20f5f),
+        ("damage_model::speed_share_step", 0xe4ba2b429f844b52),
+        ("damage_model::square_dive", 0xbfe65f79832c8c12),
+        ("damage_model::square_into", 0xd5b9e61ba933f116),
+        ("damage_model::square_into another cell", 0x841b6a7afd2bef82),
+        ("damage_model::subtract_rate", 0x2ecff41bf97f9f39),
+        ("damage_model::subtract_wear", 0x3084c7e4b5539567),
+        ("damage_model::the touch-down load", 0x25a857943fdccdef),
         (
             "damage_model::wheel_ride_height_from_share",
-            0x27220bfa69faf96d,
+            0x8cce7f0a3b61f7f3,
         ),
         (
             "damage_model::wheel_stiffness_from_share",
-            0x2e3c6126b55a7366,
+            0x6fd089b8422d02e4,
         ),
     ];
 }

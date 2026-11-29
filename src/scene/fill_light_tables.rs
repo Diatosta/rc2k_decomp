@@ -14,7 +14,9 @@ pub fn fill_light_tables(
     race: &crate::race::owner::Race,
 ) -> Result<(), crate::errors::BadInput> {
     let course = &race.course;
-    let mut t = scene.light_tables.borrow_mut();
+    let mut guard = scene.light_tables.borrow_mut();
+    // Through the guard once, so that the tables below borrow apart.
+    let t = &mut *guard;
     let prefs = course.stage_prefs.borrow().clone();
     let plain =
         rc2k_core::scene::lamps::plain_light(race.shared.switches.borrow().scene_set_up, || {
@@ -32,16 +34,11 @@ pub fn fill_light_tables(
     };
     fill_light_ramp(ramp, &mut t.light_table);
     // The four lamp tables and, the other way, their colours.
-    for (which, colour) in [
-        (0, prefs.lamp_table_a),
-        (1, prefs.lamp_table_b),
-        (2, prefs.car_light_table),
+    for (table, colour) in [
+        (&mut t.lamp_table_a, prefs.lamp_table_a),
+        (&mut t.lamp_table_b, prefs.lamp_table_b),
+        (&mut t.car_light_table, prefs.car_light_table),
     ] {
-        let table = match which {
-            0 => &mut t.lamp_table_a,
-            1 => &mut t.lamp_table_b,
-            _ => &mut t.car_light_table,
-        };
         let colour = if plain { [p[0], p[1], p[2]] } else { colour };
         fill_light_scale(colour, table);
     }

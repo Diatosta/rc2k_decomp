@@ -11,7 +11,7 @@ pub struct SplitTables {
     pub arcade_kind: u32,
     /// The replay still / marks flag (`race::show_replay_still`, `race::frame_views`,
     /// `physics::camera_frame`, `drive::set_listener`).
-    pub still: u32,
+    pub still: bool,
     /// The timer's factor once finished (`physics::race_timers`).
     pub timer_factor: f32,
     /// The splits' checkpoint list; [0] is the start's checkpoint, [1 + split] the split's
@@ -45,7 +45,7 @@ impl SplitTables {
     pub const fn new() -> Self {
         Self {
             arcade_kind: 0,
-            still: 0,
+            still: false,
             timer_factor: 2.5,
             checkpoints: [0; 257],
             stage_numbers: [0; 256],

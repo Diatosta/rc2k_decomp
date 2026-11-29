@@ -14,29 +14,10 @@ use crate::errors::{BadInput, Refused};
 use crate::menu::owner::Menus;
 use crate::menu::standings::*;
 
-/// An entry's driver (computer) or player.
-#[derive(Clone, Copy)]
-enum Owner<'a> {
-    Driver(usize),
-    Player(PlayerCell<'a>),
-}
-
-fn owner<'a>(
-    menus: &'a Menus,
-    e: &rc2k_core::saves::rankings::HistoryEntry,
-) -> Result<Owner<'a>, Refused> {
-    match e.player {
-        0 => Ok(Owner::Driver(crate::menu::find_cpu_team::find_cpu_team(
-            menus, e.first,
-        )?)),
-        n if n <= 4 => Ok(Owner::Player(player(menus, n - 1))),
-        _ => Err(BadInput("a player past 4 or missing").into()),
-    }
-}
-
 pub fn award_overall_points(
     menus: &Menus,
     tables: &crate::saves::best_times::BestTables,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     let screens = &menus.screens;
     {
@@ -47,7 +28,7 @@ pub fn award_overall_points(
         let mut all = walked_entries_b(tables)?;
         let mut owners = Vec::with_capacity(all.len());
         for e in &all {
-            owners.push(owner(menus, e)?);
+            owners.push(owner(e, data)?);
         }
         use rc2k_core::menu::points::{Points, total};
         let mut points = Points::default();
@@ -59,7 +40,7 @@ pub fn award_overall_points(
             e.overall[section as usize] = given;
             match o {
                 Owner::Driver(d) => {
-                    *menus.cars.drivers.write().drivers[d].overall(section as usize) = given;
+                    *data.cars.drivers.write().drivers[d].overall(section as usize) = given;
                 }
                 Owner::Player(p) => p.update(|q| q.overall_points[section as usize] = given),
             }
@@ -68,7 +49,9 @@ pub fn award_overall_points(
             let total = total(std::array::from_fn(|k| e.overall[k]));
             e.overall[6] = total;
             match o {
-                Owner::Driver(d) => *menus.cars.drivers.write().drivers[d].overall_total() = total,
+                Owner::Driver(d) => {
+                    *data.cars.drivers.write().drivers[d].overall_total() = total;
+                }
                 Owner::Player(p) => p.update(|q| q.overall_points[6] = total),
             }
         }

@@ -62,12 +62,12 @@ impl Running {
         }
     }
 
-    /// The backend that draws the frame's commands where the game has no window of the
-    /// OpenGL backend's own: the GPU API's, or on the handheld its GL ES.
-    pub(crate) fn drawing(&mut self) -> Option<&mut dyn super::Backend> {
-        #[cfg(not(handheld))]
-        return self.vulkan().map(|gpu| gpu as &mut dyn super::Backend);
-        #[cfg(handheld)]
-        return self.gl().map(|gl| gl as &mut dyn super::Backend);
+    /// The backend that draws the frame's commands, whichever runs.
+    pub(crate) fn drawing(&mut self) -> &mut dyn super::Backend {
+        match self {
+            Running::Gl(front) => front,
+            #[cfg(not(handheld))]
+            Running::Vulkan(gpu) => &mut **gpu,
+        }
     }
 }

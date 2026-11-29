@@ -22,16 +22,16 @@ fn car_step(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refuse
     let block = race.shared.work().car_block(slot as usize);
     race.shared.work_mut().work_block = block;
     crate::drive::load_car::load_car(&race.shared)?;
-    if race.shared.car().driver_kind != 0 {
+    if race.shared.car().driver_kind.is_car() {
         crate::drive::read_car_controls::read_car_controls(race, scene, net)?;
         crate::physics::gear_input_rules::gear_input_rules(
             &mut race.shared.car_mut(),
             &mut race.shared.run_mut().gear_inputs,
-            race.shared.vars.get(),
+            &race.shared.vars(),
         );
         crate::drive::steer_inputs::steer_inputs(race, scene);
         crate::drive::pedal_inputs::pedal_inputs(race);
-        crate::drive::reset_request::reset_request(race, scene)?;
+        crate::drive::reset_request::reset_request(race)?;
         crate::physics::car_physics_step::car_physics_step(o, race)?;
         crate::net::race_step::race_step(race, net)?;
     }
@@ -47,7 +47,7 @@ fn car_step(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refuse
 pub fn replay_step(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refused> {
     let (sound, scene) = (o.sound, o.scene);
     let shared = &race.shared;
-    race_steps::check_cars(shared.view.get().race_cars.get())?;
+    race_steps::check_cars(shared.view().race_cars)?;
     crate::drive::choose_shown_cars::choose_shown_cars_in(race, o.net)?;
     crate::drive::keep_replay_frame::keep_replay_frame(race)?;
     crate::drive::play_replay_frame::play_replay_frame(race, o.system)?;
@@ -61,13 +61,13 @@ pub fn replay_step(o: crate::owners::Owners<'static>, race: &Race) -> Result<(),
     race.car_blocks_mut().cars[0].previous_step_clock = value;
     race_steps::each_car(
         || shared.work().current_car,
-        || shared.view.get().race_cars.get(),
+        || shared.view().race_cars,
         |n| shared.work_mut().current_car = n,
         || car_step(o, race),
     )?;
     crate::drive::replay_check::note(race)?;
     crate::drive::animate_stage::animate_stage(race, scene)?;
-    crate::drive::race_mode_cars::race_mode_cars(race, scene)?;
+    crate::drive::race_mode_cars::race_mode_cars(race)?;
     crate::drive::duel_sound_levels::duel_sound_levels(race, sound);
     crate::drive::countdown_beeps::countdown_beeps(race, o.audio)?;
     crate::drive::two_car_order::two_car_order(race)?;

@@ -8,14 +8,13 @@ use crate::menu::owner::Menus;
 use crate::menu::owner::Tables;
 use crate::menu::screen_id::ScreenId;
 use crate::menu::screen_items_store::slot;
-use crate::menu::screen_loop::{
-    Callee, Flow, Frames, List, Screen, ScreenVar, SetUp, Step, screen_entry,
-};
+use crate::menu::screen_loop::{Callee, Flow, Frames, List, Screen, SetUp, Step, screen_entry};
+use rc2k_core::scene::carousel::CarouselMenu;
 
 fn set_up_first(set_up: &SetUp) -> Result<(), Refused> {
     let screens = &set_up.menus.screens;
-    screens.flow.write().turning = 0x1u32;
-    screens.carousel.write().menu = 0x1u32;
+    screens.flow.write().turning = true;
+    screens.carousel.write().menu = CarouselMenu::StartRally;
     set_up.carousel_with(None)?;
     let item = screens.items.current(slot::START_RALLY);
     screens.loop_flags.write().item = item;
@@ -59,10 +58,9 @@ pub const SCREEN: Screen = Screen {
         },
     ],
     set_up_first: &[Step::DoSetUp(set_up_first)],
-    background: &[
-        Step::Write(ScreenVar::ClearsEscapeFlag, 0x1),
-        Step::Call(Callee::LoadBackground(|m| &m.texts.start_rally_picture)),
-    ],
+    background: &[Step::Call(Callee::LoadBackground(|m| {
+        &m.texts.start_rally_picture
+    }))],
     after_first_frame: &[Step::DoTablesFlow(after_first_frame)],
     leaving: &[Step::DoMenus(leaving)],
     frames: Frames {

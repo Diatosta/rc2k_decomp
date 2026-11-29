@@ -24,6 +24,7 @@
 //! than 0, 4, 8, 9 and a colour index out of its table, and its callees' own refusals (a broken
 //! ring). A particle is updated in place under one lock of the ring.
 
+use crate::effects::blocks::slot;
 use crate::effects::blocks_store::{Particle, ParticleKind};
 use crate::effects::owner::Effects;
 use crate::effects::particles_store::Particles;
@@ -111,7 +112,7 @@ fn advance(p: &mut Particle, effects: &Effects, ring: &Ring) -> Result<Outcome, 
             gain_colour(p, tuning.dust[1], t);
             let s = x87::compare_status(tuning.dust[2], p.motion_y);
             effects.setup.work.borrow_mut().fpu_status = s as u32;
-            if s != 0x100 {
+            if s != crate::math::x87::C0 {
                 Outcome::Burst
             } else if p.motion_y & 0x8000_0000 == 0 {
                 Outcome::Trail
@@ -160,14 +161,7 @@ fn advance(p: &mut Particle, effects: &Effects, ring: &Ring) -> Result<Outcome, 
             }
             let mut size = p.size;
             if kind == ParticleKind::Burst9 {
-                let s = effects
-                    .setup
-                    .work
-                    .borrow()
-                    .seed
-                    .wrapping_mul(0x9D)
-                    .wrapping_add(0x47);
-                effects.setup.work.borrow_mut().seed = s;
+                let s = effects.setup.work.borrow_mut().draw_seed();
                 if s.rotate_right(16) & 0x7F == 0 {
                     size = size.wrapping_add(BIGGER);
                 }
@@ -185,24 +179,16 @@ fn advance(p: &mut Particle, effects: &Effects, ring: &Ring) -> Result<Outcome, 
 /// on past it when it is that one, else it is unlinked and linked in just before the first
 /// free one, so the live ones stay together from there on. The ring's new first free one.
 fn retire(r: &mut [Particle], first: u32, e: u32) -> Result<u32, BadInput> {
-    let bad = || BadInput("a particle past the ring");
-    let len = r.len();
-    let slot = |n: u32| {
-        (n as usize)
-            .checked_sub(1)
-            .filter(|&i| i < len)
-            .ok_or_else(bad)
-    };
-    let (e_slot, first_slot) = (slot(e)?, slot(first)?);
+    let (e_slot, first_slot) = (slot(r, e)?, slot(r, first)?);
     if e == first {
         return Ok(r[e_slot].after);
     }
     let (before, after) = (r[e_slot].before, r[e_slot].after);
-    let (before_slot, after_slot) = (slot(before)?, slot(after)?);
+    let (before_slot, after_slot) = (slot(r, before)?, slot(r, after)?);
     r[before_slot].after = after;
     r[after_slot].before = before;
     let last = r[first_slot].before;
-    let last_slot = slot(last)?;
+    let last_slot = slot(r, last)?;
     r[first_slot].before = e;
     r[last_slot].after = e;
     r[e_slot].before = last;
@@ -215,7 +201,7 @@ fn retire(r: &mut [Particle], first: u32, e: u32) -> Result<u32, BadInput> {
     reason = "the effects' groups, the owners and the vertex buffer"
 )]
 pub fn run_particles(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     frame: &Frame,
     particles: &Particles,
     ring: &Ring,
@@ -225,12 +211,11 @@ pub fn run_particles(
     view: crate::effects::run_frame::EffectsView<'_>,
 ) -> Result<(), Refused> {
     use crate::effects::{burst_particles, draw_particle, trail_particles};
-    if effects.setup.settings.is_set.get() == 0 {
+    if !effects.setup.settings.is_set.get() {
         return Err(BadInput("no marks settings").into());
     }
     {
-        let marks = effects.settings()?;
-        if marks.race_done.get() == 0 {
+        if effects.settings()?.race_done == 0 {
             return Ok(());
         }
         crate::effects::set_quad_uvs::set_quad_uvs(buffer, scene, effects);
@@ -257,7 +242,7 @@ pub fn run_particles(
                 }
                 let s = x87::compare_status(p.y, p.ground);
                 effects.setup.work.borrow_mut().fpu_status = s as u32;
-                if s == 0x100 {
+                if s == crate::math::x87::C0 {
                     return Ok((next, Outcome::Dies));
                 }
                 Ok((next, advance(p, effects, ring)?))
@@ -314,16 +299,9 @@ pub fn run_particles(
         if effects.setup.frame.steps.get() & 7 != 0 {
             return Ok(());
         }
-        sound.race.stage.get().borrow_mut().random[0] = 1;
+        sound.race.stage.get().borrow_mut().random[0] = true;
         let seed = || {
-            let s = effects
-                .setup
-                .work
-                .borrow()
-                .seed
-                .wrapping_mul(0x9D)
-                .wrapping_add(0x47);
-            effects.setup.work.borrow_mut().seed = s;
+            let s = effects.setup.work.borrow_mut().draw_seed();
             s & 0xFFFF
         };
         let r = seed();

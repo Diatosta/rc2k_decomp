@@ -4,8 +4,10 @@
 //! (`owner.rs`).
 
 pub(crate) mod allocate_best_times;
+pub(crate) mod auto_save;
 pub(crate) mod best_times;
 mod best_times_store;
+pub(crate) mod damaged_file;
 pub(crate) mod default_best_scores;
 pub(crate) mod default_championship_times;
 pub(crate) mod default_checkpoint_times;
@@ -15,14 +17,12 @@ pub(crate) mod default_stage_times_alt;
 pub(crate) mod default_times;
 pub(crate) mod delete_all;
 pub(crate) mod drivers;
+pub(crate) mod empty_names;
 pub(crate) mod free_best_times;
 pub(crate) mod gather_savegame;
-mod keep_player_settings;
 pub(crate) mod list_car_numbers;
 pub(crate) mod load_best_times;
 mod load_options;
-pub(crate) mod load_savegame;
-pub(crate) mod name_cell;
 pub(crate) mod options_files;
 pub(crate) mod options_state;
 pub(crate) mod owner;

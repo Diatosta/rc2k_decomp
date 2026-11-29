@@ -15,8 +15,8 @@ pub fn two_car_order(race: &Race) -> Result<(), crate::errors::BadInput> {
             _ => block.checkpoint_offset[1], // places::TIE_BREAK
         }
     };
-    let players = race.shared.view.get().players.get();
-    if places::ranks_many(race.shared.vars.get().run_kind.get(), players) {
+    let players = race.shared.view().players;
+    if places::ranks_many(race.shared.vars().run_kind, players) {
         // A split screen of three or four: every player's place.
         if let Some(order) = places::many_car_order(players as usize, figure) {
             for (car, place) in order.into_iter().enumerate() {
@@ -26,8 +26,8 @@ pub fn two_car_order(race: &Race) -> Result<(), crate::errors::BadInput> {
         return Ok(());
     }
     let order = places::two_car_order(
-        race.shared.vars.get().run_kind.get(),
-        race.shared.view.get().players.get(),
+        race.shared.vars().run_kind,
+        race.shared.view().players,
         figure,
         0,
     );

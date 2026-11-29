@@ -6,15 +6,14 @@
 //! read from memory as it then is (in place, later ones see earlier results). The fourth column's
 //! four floats are not written.
 
-use crate::math::cells::{Cells, Words};
 use crate::math::x87;
 
 /// The x87 version, for `effects::cars_particles` (unconverted). The cells are the matrix's
 /// and the result's from their first dword on.
-pub fn adjugate_matrix(matrix: &(impl Words + ?Sized), out: &(impl Cells + ?Sized)) {
+pub fn adjugate_matrix(matrix: &[f32], out: &mut [f32]) {
     use rc2k_core::scene::matrices::COFACTORS;
-    let get = |o: u32| matrix.float(o as usize / 4);
-    let put = |o: u32, v: f32| out.set_float(o as usize / 4, v);
+    let get = |o: u32| matrix[o as usize / 4];
+    let mut put = |o: u32, v: f32| out[o as usize / 4] = v;
     for (to, [a, b, c, d]) in COFACTORS {
         put(to, x87::product_difference(get(a), get(b), get(c), get(d)));
     }

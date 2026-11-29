@@ -16,26 +16,22 @@ pub fn credits_race(race: &'static Race, o: crate::owners::Owners<'static>) -> R
     let frame = &race.frame;
     crate::program_log::log("race::credits_race: the demonstration starts");
     race.course.set_replay_mode(0);
-    race.shared.replay_file().hold_car_revs.set(0);
-    race.shared.tables().noise_seed.set(0x1234_5678);
+    race.shared.replay_file_mut().hold_car_revs = false;
+    race.shared.tables_mut().noise_seed = 0x1234_5678;
     race.physics.split_tables_mut().arcade_kind = 2;
-    race.shared.switches.borrow_mut().editor_mode = 0;
+    race.shared.switches.borrow_mut().editor_mode = false;
     crate::race::set_up_credits_race::set_up_credits_race(race, &o)?;
     crate::race::race_cars::set_up_arcade_cars(race)?;
     crate::race::race_shell::set_start_states(race, &o.net.race_slot)?;
     race.shared.work_mut().in_credits = 1;
     let word = |n: usize| &WORDS[n];
     crate::logfile::log_write::log_nul(word(0), false, 1);
-    log_int(race.shared.vars.get().stage_number.get() as i32, false, 1);
+    log_int(race.shared.vars().stage_number as i32, false, 1);
     crate::logfile::log_write::log_nul(word(1), false, 1);
-    log_int(
-        race.shared.vars.get().race_car_kinds[0].get() as i32,
-        true,
-        1,
-    );
+    log_int(race.shared.vars().race_car_kinds[0] as i32, true, 1);
     crate::race::stage_loading::load_stage(race, o)?;
     crate::race::frame_text::roll_credits(
-        crate::strings::append_string_by_id::StringOwners::of(o),
+        o.string_owners(),
         frame,
         0,
         &mut crate::text::draw_text::GameCanvas::new(o.gfx),
@@ -43,7 +39,7 @@ pub fn credits_race(race: &'static Race, o: crate::owners::Owners<'static>) -> R
         o.system,
         o.audio,
     )?;
-    race.shared.view.get().after_credits.set(0);
+    race.shared.view_mut().after_credits = 0;
     crate::drive::play_race::play_race(race, o)?;
     race.shared.work_mut().in_credits = 0;
     crate::race::race_end::tidy_everything(race, o)

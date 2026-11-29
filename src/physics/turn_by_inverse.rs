@@ -9,7 +9,6 @@ use crate::physics::car_store::Car;
 use crate::scene::rotate_point::rotate_point;
 
 /// The vector `v`, in floats, turned by the car's inverse matrix.
-pub(super) fn turn_by_inverse(car: &Car, v: &mut [f32; 3]) {
-    let out = rotate_point(&car.car_inverse_matrix, v.map(extended));
-    *v = out.map(rounded_value);
+pub(super) fn turn_by_inverse(car: &Car, v: [f32; 3]) -> [f32; 3] {
+    rotate_point(&car.car_inverse_matrix, v.map(extended)).map(rounded_value)
 }

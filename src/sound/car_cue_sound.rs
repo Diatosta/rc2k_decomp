@@ -1,8 +1,8 @@
 //! `sound::car_cue_sound`: a car's second one-off sound (`cue_sound`, which the physics' cues set:
 //! `physics::sound_cue_e5`, `physics::place_sound_e5`).
 //!
-//! Takes the car's sound object and the request. Nothing when the sound is -2 (none); else it is
-//! taken (set to -2) into the request, with its volume and the sample's own rate through
+//! Takes the car's sound object and the request. Nothing when no sound waits; else it is
+//! taken (set to none) into the request, with its volume and the sample's own rate through
 //! `sound::sample_settings`. A volume of 0 stops the sound (`sound::stop_sound`); else the volume
 //! and rate go into the request as floats, with the place, and `sound::play_placed_sound` plays it.
 //! Refuses (before anything) a null object and a sound past the sample records.
@@ -30,14 +30,13 @@ pub(super) fn car_cue_sound(
         |sample| record(audio, sample).map(|_| ()),
         |sample, volume, rate| sample_settings(audio, sample, volume, rate),
     )?;
-    let (sound, turn) = taken;
-    if turn == OneOff::Nothing {
+    let Some((sound, turn)) = taken else {
         return Ok(());
-    }
+    };
     so.borrow_mut().cue_sound = waiting;
     request.sound = sound;
     match turn {
-        OneOff::Nothing | OneOff::Quiet { .. } => Ok(()),
+        OneOff::Quiet { .. } => Ok(()),
         OneOff::Stop { .. } => crate::sound::turn_parts::stop(request, audio),
         OneOff::Play { volume, rate } => {
             request.volume = from_int(volume as i32);

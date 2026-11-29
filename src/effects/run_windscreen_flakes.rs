@@ -25,7 +25,7 @@ fn less(k: f32, z: f32) -> [u8; 10] {
     reason = "the effects' groups, the owners and the vertex buffer"
 )]
 pub(super) fn run_windscreen_flakes(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     masks: &Masks,
     drops: &WindscreenDrops,
     fl: &WindscreenFlakes,
@@ -45,7 +45,7 @@ pub(super) fn run_windscreen_flakes(
     reason = "the effects' groups, the owners and the vertex buffer"
 )]
 fn run(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     masks: &Masks,
     drops: &WindscreenDrops,
     fl: &WindscreenFlakes,
@@ -59,8 +59,8 @@ fn run(
         crate::effects::windscreen_flakes_setup::windscreen_flakes_setup(buffer, fl, scene);
         let [a, b, c, d] = fl.state.borrow().run_places;
         for (n, (u, v)) in [(a, b), (c, b), (c, d), (a, d)].into_iter().enumerate() {
-            buffer.vertices[n].u.set(u);
-            buffer.vertices[n].v.set(v);
+            buffer.write()[n].u = u;
+            buffer.write()[n].v = v;
         }
         if setup.kind_floats.borrow().running != 0 {
             windscreen_flakes_spawn(shared, drops, fl, effects)?;
@@ -112,9 +112,7 @@ use crate::math::x87_float as bh;
 /// `less`'s x87 block as plain Rust on the x87 model (3 instructions), same order: the two
 /// floats `v[0]` and `v[1]`, the difference as ten bytes.
 fn less_x87(k: f32, z: f32) -> [u8; 10] {
-    let t0 = bh::ld(k);
-    let t1 = t0 - bh::ld(z);
-    bh::f80(t1)
+    bh::f80(bh::ld(k) - bh::ld(z))
 }
 
 #[cfg(test)]

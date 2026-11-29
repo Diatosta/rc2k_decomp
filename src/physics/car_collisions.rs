@@ -16,11 +16,11 @@ use crate::physics::car_store::Car;
 use crate::physics::corner_hits_car::{CornerWork, corner_hits_car};
 use crate::physics::step_families::CollisionInputs;
 use crate::race::view_store::RaceView;
-use crate::scene::matrix::{PLACED_BASE, matrix_of, placed, product, store_matrix};
+use crate::scene::matrix::{PLACED_BASE, placed, product};
 
 /// The cars looked at: the race's car count, at least one (the loop runs once).
 fn cars(view: &RaceView) -> u32 {
-    view.race_cars.get().max(1)
+    view.race_cars.max(1)
 }
 
 /// The eight corners of the box around a car, in its own frame (the sign of each axis by corner).
@@ -37,10 +37,10 @@ const CORNERS: [[f32; 3]; 8] = [
 
 pub fn car_collisions(c: &CollisionInputs<'_>, car: &mut Car) -> Result<(), Refused> {
     let (work, car_now) = (c.contact.work, car);
-    if !matches!(c.vars.run_kind.get(), 0 | 2) {
+    if !matches!(c.vars.borrow().run_kind, 0 | 2) {
         return Ok(());
     }
-    let n = cars(c.view);
+    let n = cars(&c.view.borrow());
     if n > 8 {
         return Err(BadInput("more than eight cars (g_carBlocks' room)").into());
     }
@@ -48,14 +48,14 @@ pub fn car_collisions(c: &CollisionInputs<'_>, car: &mut Car) -> Result<(), Refu
         return Err(BadInput("a null car block").into());
     }
     {
-        let corner_work = CornerWork::new();
+        let mut corner_work = CornerWork::new();
         for car in 0..n {
             if car == work.borrow().current_car {
                 continue;
             }
             // A car block of the eight, not null (both checked above).
             let mut block = c.contact.shared.race_car_or_end_mut(car as usize);
-            if block.driver_kind == 0 {
+            if !block.driver_kind.is_car() {
                 continue;
             }
             let place = [0usize, 1, 2].map(|k| {
@@ -67,19 +67,11 @@ pub fn car_collisions(c: &CollisionInputs<'_>, car: &mut Car) -> Result<(), Refu
             let at_place = placed(PLACED_BASE, place);
             let turned = {
                 let mut kept = c.matrices.borrow_mut();
-                kept.turned_matrix = product(
-                    &matrix_of(&car_now.crash_matrix),
-                    &at_place,
-                    kept.turned_matrix,
-                );
+                kept.turned_matrix = product(&car_now.crash_matrix, &at_place, kept.turned_matrix);
                 kept.turned_matrix
             };
-            let between = product(
-                &turned,
-                &matrix_of(&block.car_inverse_matrix),
-                matrix_of(&corner_work.matrix),
-            );
-            store_matrix(&corner_work.matrix, &between);
+            let between = product(&turned, &block.car_inverse_matrix, corner_work.matrix);
+            corner_work.matrix = between;
             for corner in CORNERS {
                 for (cell, value) in corner_work.corner_in.iter().zip(corner) {
                     cell.set(value);

@@ -4,7 +4,17 @@
 //! borrow lasting one statement.
 
 use crate::memory::session::GameThread;
+use rc2k_core::menu::event::MapStage;
+use rc2k_core::menu::modes::EventMode;
 use std::cell::{RefCell, RefMut};
+use std::num::NonZeroU32;
+
+/// The number of the block the standings summary lies in. The race's settings copy it whole
+/// (`RaceData.settings.rivals`) and only ask whether it is there.
+pub type SummaryBlock = NonZeroU32;
+
+/// The block the summary is given when the best times hold it.
+pub const SUMMARY_BLOCK: SummaryBlock = NonZeroU32::MIN;
 
 /// The rows the results and standings pages show.
 #[derive(Clone, Copy)]
@@ -57,16 +67,15 @@ pub struct ChampValues {
     pub shown_stage: ShownStage,
     /// The stage pages' record switches.
     pub switches: RecordSwitches,
-    /// The event's mode: 2, 3 or 0x13.
-    pub event_mode: u32,
-    /// 1 while the standings summary is taken (`menu::set_up_front_end`): the race's rivals
-    /// dword (`RACE_STATE.settings.rivals`, `RACE_VARS.rivals`) copies it, 1 meaning the summary.
-    pub summary: u32,
-    /// 2 a championship's stage page, 3 a record's (`menu::stage_choice`).
-    pub stage_mode: u32,
-    /// 1 resets the players' times at the event's start (`menu::run_championship`;
-    /// `saves::load_savegame` clears it).
-    pub reset_times: u32,
+    /// The event's mode.
+    pub event_mode: EventMode,
+    /// The block the standings summary lies in while it is taken (`menu::set_up_front_end`).
+    pub summary: Option<SummaryBlock>,
+    /// The stage the stage pages' map shows (`menu::stage_choice`).
+    pub stage_mode: MapStage,
+    /// True resets the players' times at the event's start (`menu::run_championship`;
+    /// `menu::load_savegame` clears it).
+    pub reset_times: bool,
     /// The services counted in the event (`menu::begin_event` clears it, `menu::run_championship`
     /// counts in it; saved with the options).
     pub services: u32,
@@ -74,6 +83,13 @@ pub struct ChampValues {
 
 /// The championship's view.
 pub struct ChampView(GameThread<RefCell<ChampValues>>);
+
+impl ChampValues {
+    /// The summary's block as the race's settings hold it: its number, 0 for none.
+    pub fn summary_word(&self) -> u32 {
+        self.summary.map_or(0, SummaryBlock::get)
+    }
+}
 
 impl ChampView {
     pub const fn new() -> Self {
@@ -96,10 +112,10 @@ impl ChampView {
                 records_set: 0x1,
                 records_alt: 0x1,
             },
-            event_mode: 0x2,
-            summary: 0,
-            stage_mode: 0x1,
-            reset_times: 0x0,
+            event_mode: EventMode::Championship,
+            summary: None,
+            stage_mode: MapStage::Choice,
+            reset_times: false,
             services: 0x0,
         })))
     }
@@ -129,16 +145,23 @@ pub enum TimesVariable {
     StageTimesAlt,
 }
 
+/// The names of the four tables in the game's data: the addresses the image's stage tables' list
+/// held for them.
+const STAGE_TIMES_NAME: u32 = 0x7556D8;
+const COURSE_TIMES_NAME: u32 = 0x7556E0;
+const TIME_TRIAL_TIMES_NAME: u32 = 0x7556E8;
+const STAGE_TIMES_ALT_NAME: u32 = 0x7556E4;
+
 impl TimesVariable {
     /// The variable the game's name `name` (the variable's address in the game's data, as the
     /// image's stage tables' list held it) stands for (the tests' oracle of `image_name`).
     #[cfg(test)]
     pub const fn named(name: u32) -> Option<TimesVariable> {
         match name {
-            0x7556D8 => Some(TimesVariable::StageTimes),
-            0x7556E0 => Some(TimesVariable::CourseTimes),
-            0x7556E8 => Some(TimesVariable::TimeTrialTimes),
-            0x7556E4 => Some(TimesVariable::StageTimesAlt),
+            STAGE_TIMES_NAME => Some(TimesVariable::StageTimes),
+            COURSE_TIMES_NAME => Some(TimesVariable::CourseTimes),
+            TIME_TRIAL_TIMES_NAME => Some(TimesVariable::TimeTrialTimes),
+            STAGE_TIMES_ALT_NAME => Some(TimesVariable::StageTimesAlt),
             _ => None,
         }
     }
@@ -147,10 +170,10 @@ impl TimesVariable {
     /// what a read on through the tables sees (`records::stages_store::Piece`).
     pub const fn image_name(self) -> u32 {
         match self {
-            TimesVariable::StageTimes => 0x7556D8,
-            TimesVariable::CourseTimes => 0x7556E0,
-            TimesVariable::TimeTrialTimes => 0x7556E8,
-            TimesVariable::StageTimesAlt => 0x7556E4,
+            TimesVariable::StageTimes => STAGE_TIMES_NAME,
+            TimesVariable::CourseTimes => COURSE_TIMES_NAME,
+            TimesVariable::TimeTrialTimes => TIME_TRIAL_TIMES_NAME,
+            TimesVariable::StageTimesAlt => STAGE_TIMES_ALT_NAME,
         }
     }
 }
@@ -162,11 +185,11 @@ mod tests {
     #[test]
     fn the_times_variables_are_named_by_address() {
         assert_eq!(
-            TimesVariable::named(0x7556D8),
+            TimesVariable::named(STAGE_TIMES_NAME),
             Some(TimesVariable::StageTimes)
         );
         assert_eq!(
-            TimesVariable::named(0x7556E4),
+            TimesVariable::named(STAGE_TIMES_ALT_NAME),
             Some(TimesVariable::StageTimesAlt)
         );
         assert_eq!(TimesVariable::named(0x7556DC), None);

@@ -7,6 +7,7 @@
 
 use crate::owners::Owners;
 use rc2k_core::audio::commands::SoundList;
+use std::sync::atomic::Ordering::Relaxed;
 
 pub use rc2k_core::sound::set_up::Step;
 
@@ -19,7 +20,7 @@ pub(super) fn run_step(step: Step, o: Owners<'static>) -> Result<(), crate::erro
         Step::LoadRaceSounds => {
             crate::sound::load_race_sounds::load_race_sounds(o.race, o.sound, o.audio)?;
         }
-        Step::Wait => crate::sound::wait_for_commands::wait_in_game(o),
+        Step::Wait => crate::sound::wait_for_commands::wait_for_sound_commands(o),
     }
     Ok(())
 }
@@ -28,14 +29,14 @@ pub fn apply_settings(o: Owners<'static>) -> Result<(), crate::errors::Refused> 
     use rc2k_core::sound::set_up::menus;
 
     let steps = menus(
-        o.audio.state.menu_sound_mode.get(),
+        o.audio.state.settings.menu_sound_mode.get(),
         SoundList::Menu,
-        o.audio.levels.general_volume.get(),
+        o.audio.levels.general_volume.load(Relaxed),
     );
     for s in steps {
         run_step(s, o)?;
     }
-    o.audio.state.sounds_held_back.set(0);
+    o.audio.state.settings.sounds_held_back.set(false);
 
     Ok(())
 }

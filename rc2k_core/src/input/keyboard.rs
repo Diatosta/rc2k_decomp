@@ -16,7 +16,7 @@ pub struct Layout<'a> {
     pub alt_gr: Option<&'a dyn Bytes>,
 }
 
-/// Which layout layout mode 2 switches to: Alt or AltGr with the left shift the first,
+/// Which layout switching layouts goes to: Alt or AltGr with the left shift the first,
 /// with the right shift the second.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Switch {
@@ -24,14 +24,16 @@ pub enum Switch {
     Second,
 }
 
+/// Which layout Alt (or AltGr) with a shift key switches to; none unless the layouts switch
+/// (`switches_layouts`).
 pub fn switch(
-    mode: u8,
+    switches_layouts: bool,
     alt: bool,
     alt_gr: bool,
     left_shift: bool,
     right_shift: bool,
 ) -> Option<Switch> {
-    if mode != 2 || !(alt || alt_gr) {
+    if !switches_layouts || !(alt || alt_gr) {
         return None;
     }
     if left_shift {
@@ -240,8 +242,8 @@ mod tests {
         );
         assert_eq!(typed(15, false, false, 0).code, 0); // silent
         assert_eq!(typed(5, false, true, 0).code, 0); // no AltGr table
-        assert_eq!(switch(2, true, false, false, true), Some(Switch::Second));
-        assert_eq!(switch(1, true, false, true, false), None);
+        assert_eq!(switch(true, true, false, false, true), Some(Switch::Second));
+        assert_eq!(switch(false, true, false, true, false), None);
     }
 
     #[test]

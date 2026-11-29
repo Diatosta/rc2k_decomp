@@ -14,12 +14,11 @@ use crate::physics::crossed_edge_contact::check_probe;
 use crate::physics::step_families::ContactInputs;
 
 /// The steps, not guarded (the probe checked before).
-// Core: `rc2k_core::physics::walls::{NONE_CROSSED, raised_hit}`.
+// Core: `rc2k_core::physics::walls::{raised_hit}`.
 pub fn steps(c: &ContactInputs<'_>, car: &mut Car) -> Result<(), Refused> {
-    let n = c.ground.probes.borrow().crossed_probe;
-    if n == rc2k_core::physics::walls::NONE_CROSSED {
+    let Some(n) = c.ground.probes.borrow().crossed_probe else {
         return Ok(());
-    }
+    };
     let k = n as usize;
     car.contact_point.set_at(0, car.probe_point_x[k]);
     car.contact_point.set_at(1, car.probe_point_y[k]);
@@ -38,14 +37,14 @@ pub fn steps(c: &ContactInputs<'_>, car: &mut Car) -> Result<(), Refused> {
     ) {
         car.contact_depth = hit;
     }
-    car.contact_flag = 1;
+    car.contact_flag = true;
     car.wall_hit_timer = 0x32;
     crate::physics::feel_ground::feel_ground(&c.ground, car)
 }
 
-/// The probe checked (-1 is none).
+/// The probe checked (none passes).
 pub fn check(probes: &ProbeLists) -> Result<(), Refused> {
-    if probes.crossed_probe == rc2k_core::physics::walls::NONE_CROSSED {
+    if probes.crossed_probe.is_none() {
         return Ok(());
     }
     check_probe(probes)

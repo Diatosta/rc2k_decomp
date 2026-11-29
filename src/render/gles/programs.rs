@@ -5,11 +5,17 @@ use super::*;
 
 impl Gpu {
     pub(super) fn program(&self, vertex: &CStr, fragment: &CStr) -> Result<u32, String> {
-        let (v, f) = (
-            self.gl.compile_shader(0x8B31, vertex)?,
-            self.gl.compile_shader(0x8B30, fragment)?,
-        );
-        Ok(self.gl.link_program(v, f))
+        let vertex_shader = self.gl.compile_shader(0x8B31, vertex)?;
+        let fragment_shader = match self.gl.compile_shader(0x8B30, fragment) {
+            Ok(shader) => shader,
+            Err(why) => {
+                self.gl.delete_shader(vertex_shader);
+                return Err(why);
+            }
+        };
+        self.gl
+            .link_program(vertex_shader, fragment_shader)
+            .map_err(|why| format!("the program does not link: {why}"))
     }
 
     pub(super) fn uniform(&self, program: u32, name: &str) -> i32 {
@@ -28,12 +34,23 @@ impl Gpu {
         })
     }
 
+    /// The quad program of `fragment` (with the full-screen vertex program), a program that does
+    /// not build ends the program.
+    pub(super) fn quad_or_end(&self, fragment: &CStr) -> Quad {
+        self.quad(QUAD_VS, fragment).unwrap_or_else(|why| {
+            crate::fatal::raise::end(
+                "render::gles",
+                crate::errors::BadInput(Box::leak(why.into_boxed_str())),
+            )
+        })
+    }
+
     /// The scene's program for `kind` with the shader cuts of `cuts` defined, and where its
     /// values go; its picture units are set.
     pub(super) fn scene_program(
         &self,
         cuts: Cuts,
-        kind: ProgramKind,
+        kind: ShaderKind,
     ) -> Result<SceneProgram, String> {
         let defines = kind.defines();
         let text = |source: &CStr| {
@@ -42,13 +59,9 @@ impl Gpu {
                 .map_err(|_| "the scene's shader holds a NUL".to_string())
         };
         let program = self.program(&text(SCENE_VS)?, &text(SCENE_FS)?)?;
-        // A value the kind's program does not read has no place (-1), and setting it does nothing.
         let values = |suffix: &str| ValueLocations {
             fog_colour: self.uniform(program, &format!("fog_colour{suffix}")),
             alpha_reference: self.uniform(program, &format!("alpha_reference{suffix}")),
-            alpha_function: self.uniform(program, &format!("alpha_function{suffix}")),
-            mixing: self.uniform(program, &format!("mixing{suffix}")),
-            flags: self.uniform(program, &format!("flags{suffix}")),
         };
         let locations = Locations {
             size: self.uniform(program, "size"),
@@ -71,83 +84,43 @@ impl Gpu {
         })
     }
 
-    /// Which of `programs` draws `kind` under the shader cuts of `cuts`: made on first use. One
-    /// that does not build is logged once and another drawn with from then on: the program for
-    /// every kind (with the alpha test, if the one without is what failed), then the first.
-    /// Making one leaves it the program in use.
-    pub(super) fn program_number(&mut self, cuts: Cuts, kind: ProgramKind) -> usize {
+    /// Which of `programs` draws `kind` under the shader cuts of `cuts`: made on first use (a
+    /// program that does not build is an error). Making one leaves it the program in use.
+    pub(super) fn program_number(&mut self, cuts: Cuts, kind: ShaderKind) -> Result<usize, String> {
         let shader_cuts = cuts.shader_part();
         let key = (shader_cuts.bits(), kind);
         if let Some(&number) = self.program_numbers.get(&key) {
-            return number;
+            return Ok(number);
         }
         let started = std::time::Instant::now();
-        let number = match self.scene_program(shader_cuts, kind) {
-            Ok(program) => {
-                self.programs.push(program);
-                // A kind missing from `KINDS_AT_START` holds a frame up once: the log names it,
-                // so that it can be added there.
-                if self.set_up_done && cuts == Cuts::default() {
-                    log(&format!(
-                        "render: a scene program made while drawing, in {:.1} ms, for {kind:?}",
-                        started.elapsed().as_secs_f64() * 1000.0
-                    ));
-                }
-                self.programs.len() - 1
-            }
-            Err(why) => {
-                log(&format!(
-                    "render: the scene's shader for {kind:?} with cuts {} failed: {why}",
-                    cuts.names()
-                ));
-                match kind {
-                    ProgramKind::Made(_) => self.program_number(
-                        cuts,
-                        ProgramKind::Any {
-                            discard_free: kind.discard_free(),
-                        },
-                    ),
-                    ProgramKind::Any { discard_free: true } => self.program_number(
-                        cuts,
-                        ProgramKind::Any {
-                            discard_free: false,
-                        },
-                    ),
-                    ProgramKind::Any {
-                        discard_free: false,
-                    } => 0,
-                }
-            }
-        };
+        let program = self.scene_program(shader_cuts, kind).map_err(|why| {
+            format!(
+                "the scene's shader for {kind:?} with cuts {} failed: {why}",
+                cuts.names()
+            )
+        })?;
+        self.programs.push(program);
+        // A kind missing from `KINDS_AT_START` holds a frame up once: the log names it, so that
+        // it can be added there.
+        if self.set_up_done && cuts == Cuts::default() {
+            log(&format!(
+                "render: a scene program made while drawing, in {:.1} ms, for {kind:?}",
+                started.elapsed().as_secs_f64() * 1000.0
+            ));
+        }
+        let number = self.programs.len() - 1;
         self.program_numbers.insert(key, number);
-        number
+        Ok(number)
     }
 
-    /// Takes the live cuts for the flush about to be drawn: the samplers' filters (the scene's
-    /// programs are chosen by the cuts batch by batch).
+    /// Takes the live cuts for the flush about to be drawn (the scene's programs are chosen by
+    /// the shader cuts batch by batch; the batches have the state cuts applied).
     pub(super) fn take_cuts(&mut self) {
         let cuts = crate::render::dev::gpu_cut::live();
         if cuts == self.cuts {
             return;
         }
-        self.set_filters(cuts.nearest, cuts.linear);
         log(&format!("render: GPU cuts now on: {}", cuts.names()));
         self.cuts = cuts;
-    }
-
-    /// Every sampler's filter: nearest for the even ones and linear for the odd, unless a cut
-    /// makes all one or the other; the last four (mipmapping) are linear across the nearest smaller
-    /// level.
-    pub(super) fn set_filters(&self, nearest: bool, linear_cut: bool) {
-        for (n, &sampler) in self.samplers.iter().enumerate() {
-            let linear = (n & 1 != 0 || linear_cut) && !nearest;
-            let filter = if linear { 0x2601 } else { 0x2600 };
-            let far = if linear && n & 4 != 0 { 0x2701 } else { filter };
-            let wrap = if n & 2 != 0 { 0x812F } else { 0x2901 };
-            self.gl.sampler_parameter(sampler, 0x2801, far);
-            self.gl.sampler_parameter(sampler, 0x2800, filter);
-            self.gl.sampler_parameter(sampler, 0x2802, wrap);
-            self.gl.sampler_parameter(sampler, 0x2803, wrap);
-        }
     }
 }

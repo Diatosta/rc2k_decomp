@@ -7,9 +7,8 @@ use crate::menu::draw_lists_store::DRAW_LISTS;
 use crate::menu::owner::Screens;
 use crate::menu::screen_id::ScreenId;
 use crate::menu::screen_items_store::slot;
-use crate::menu::screen_loop::{
-    Asking, Callee, Frames, List, Screen, ScreenVar, Step, screen_entry,
-};
+use crate::menu::screen_loop::{Asking, Callee, Frames, List, Screen, Step, screen_entry};
+use rc2k_core::menu::event::MapStage;
 
 fn before(screens: &Screens) -> Result<(), Refused> {
     screens
@@ -37,7 +36,7 @@ pub const SCREEN: Screen = Screen {
         },
     ],
     before: &[Step::DoScreens(before)],
-    after_lists: &[Step::Write(ScreenVar::StageMode, 0x3)],
+    after_lists: &[Step::ShowMap(MapStage::Championship)],
     background: &[Step::Call(Callee::DrawStageMap)],
     after_first_frame: &[Step::Call(Callee::PlayStageSpeech)],
     after: &[Step::Call(Callee::StopStream)],

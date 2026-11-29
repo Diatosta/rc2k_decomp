@@ -55,22 +55,20 @@ pub(super) fn set_switch(menus: &Menus, system: &System, s: Switch, on: bool) {
     }
 }
 
-/// Player `n`'s record.
-pub fn player(menus: &Menus, n: u32) -> crate::menu::standings::PlayerCell<'_> {
-    &menus.play.slots.records[n as usize]
-}
-
 pub fn yes(pages: &MenuPages) -> bool {
-    pages.read().yes_no_answer == 1
+    pages.read().said_yes
 }
 
 /// The current player's record, refused past the four.
-pub fn current_player(menus: &Menus) -> Result<crate::menu::standings::PlayerCell<'_>, BadInput> {
+pub fn current_player<'a>(
+    menus: &Menus,
+    data: &'a crate::game_data::owner::GameData,
+) -> Result<crate::menu::standings::PlayerCell<'a>, BadInput> {
     let n = menus.screens.event.read().current_player;
     if n >= 4 {
         return Err(BadInput("a current player past the four"));
     }
-    Ok(player(menus, n))
+    Ok(crate::menu::standings::player(&data.slots, n))
 }
 
 /// The stage chosen: the stage table of `EventState.stage.group` and `EventState.stage.sub`, then
@@ -90,10 +88,10 @@ pub fn stage_record(menus: &Menus, system: &System) -> Result<RecordRef, BadInpu
     }
     let stages = system
         .records()
-        .stage_tables
+        .stage_tables()
         .group_event_table(kind, event.read().stage.sub)?;
     crate::records::stages_store::row(
-        &system.records().stage_tables,
+        &system.records().stage_tables(),
         stages,
         event.read().stage.number,
     )
@@ -112,7 +110,9 @@ pub fn stage_times<'t>(
     } else {
         &tables.time_trial_times
     };
-    let stage = record.record(&system.records().stage_tables)?.event_slot() as usize;
+    let stage = record
+        .record(&system.records().stage_tables())?
+        .event_slot() as usize;
     if !table.with(|t| stage < t.stages.len())? {
         return Err(BadInput("a stage past its best times table"));
     }

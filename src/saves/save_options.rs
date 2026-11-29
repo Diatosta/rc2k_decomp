@@ -17,22 +17,18 @@ fn file_len() -> usize {
     HEAD_LEN + rc2k_core::options::model::PIECES_LEN + 4
 }
 
-/// True if the file was written.
-pub(super) fn save_options(
-    o: Owners<'static>,
-    path: &crate::memory::plain_buffer::PlainBuffer<12>,
-) -> Result<bool, Refused> {
+/// The file written; a write that fails is logged and the game goes on.
+pub(super) fn save_options(o: Owners<'static>, path: &[u8]) -> Result<(), Refused> {
     let file = &o.system.work().files.buffer;
     let owned = capture(o)?.to_pieces();
     let pieces: Vec<&[u8]> = owned.iter().map(std::vec::Vec::as_slice).collect();
     let bytes = rc2k_core::saves::kept::options_file(packed_local_time(), &pieces);
     file.write_at(0, &bytes, "the scratch buffer")?;
-    Ok(write_file_from_buffer(
-        &crate::files::cstring_in(&path.read())?,
-        file,
-        file_len() as u32,
-    )?
-    .ok)
+    let written = write_file_from_buffer(path, file, file_len() as u32)?;
+    if !written.ok {
+        crate::program_log::log("saves: the old options file was not written");
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -49,9 +45,7 @@ mod tests {
             .to_pieces();
         let refs: Vec<&[u8]> = owned.iter().map(Vec::as_slice).collect();
         let bytes = rc2k_core::saves::kept::options_file(0, &refs);
-        let sum = bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
-            (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
-        });
+        let sum = rc2k_core::checksum::fnv1a(&bytes);
         assert_eq!((bytes.len(), sum), (file_len(), 2_461_667_189_847_992_428));
     }
 }

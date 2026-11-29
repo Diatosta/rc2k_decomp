@@ -25,7 +25,7 @@ pub fn match_spot_voices(sound: &crate::sound::owner::Sound) -> Result<(), Refus
             kind: spot.kind,
         })
         .collect();
-    let kinds: [u32; MOST_KIND as usize + 1] = sound.race.spot_kinds.get().kind_sounds;
+    let kinds: [Option<u32>; MOST_KIND as usize + 1] = sound.race.spot_kinds.get().kind_sounds;
     let mut voices = load_voices(sound);
     rc2k_core::sound::spot_voices::match_spots(&spots, &mut voices, &kinds)?;
     store_voices(sound, &voices);

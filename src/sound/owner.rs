@@ -3,7 +3,7 @@
 
 use std::cell::RefCell;
 
-use crate::memory::session::{GameThread, PlainDword};
+use crate::memory::session::GameThread;
 use crate::sound::sets_store::{
     CueLists, MenuSounds, SoundKinds, SoundRequest, SoundSets, SpotVoices, SurfaceSets,
 };
@@ -33,8 +33,8 @@ pub struct RaceSoundState {
     pub surface_sets: GameThread<SurfaceSets>,
     pub spot_voices: GameThread<SpotVoices>,
     pub car_stream: GameThread<RefCell<CarStream>>,
-    /// 1 at start; the race's sounds switched.
-    pub sounds_on: GameThread<PlainDword>,
+    /// Whether the race's sounds are on: true from the start, and nothing switches it.
+    pub sounds_on: bool,
 }
 
 impl RaceSoundState {
@@ -53,7 +53,7 @@ impl RaceSoundState {
             surface_sets: GameThread::new(SurfaceSets::new()),
             spot_voices: GameThread::new(SpotVoices::new()),
             car_stream: GameThread::new(RefCell::new(CarStream::new())),
-            sounds_on: GameThread::new(PlainDword::new(1)),
+            sounds_on: true,
         }
     }
 
@@ -68,31 +68,29 @@ impl RaceSoundState {
     }
 }
 
-/// The menus' sound pacing and the kept sound settings: the game thread's alone (`options` keeps
-/// atomic cells because the option tables and the saved file address them as cells; no other
-/// thread reads them).
+/// The menus' sound pacing and the kept sound settings: the game thread's alone.
 pub struct MenuSoundState {
     /// The clock the next menu sound may be heard at.
-    pub next_sound_time: GameThread<PlainDword>,
+    pub next_sound_time: GameThread<RefCell<u32>>,
     pub options: SoundOptions,
 }
 
 impl MenuSoundState {
     pub const fn new() -> Self {
         MenuSoundState {
-            next_sound_time: GameThread::new(PlainDword::new(0)),
+            next_sound_time: GameThread::new(RefCell::new(0)),
             options: SoundOptions::new(),
         }
     }
 }
 
 /// What threads other than the game's read of the sound state; the game's thread writes all of
-/// it, and the cells are atomic.
+/// it (`shared` in atomics, the sets and menu sounds never after the game starts).
 ///
 /// - The input thread (force feedback) reaches `shared` only: whether one player races and how many
 ///   sound objects are in use (`input::input_tick` takes `&SoundShared`, nothing else).
 /// - The audio thread reaches `sets` and `menu_sounds` only: the lists a load command names
-///   (`audio::thread::AudioInputs`). The game's thread fills them before it queues that command.
+///   (`audio::thread::AudioInputs`). Both are constants.
 pub struct SoundForThreads {
     pub shared: SoundShared,
     /// The sets of sounds a race loads.

@@ -9,22 +9,16 @@ impl Session {
     #[cfg(test)]
     pub(super) fn host_anywhere(
         desc: Desc,
-        signal: Signal,
         password: &[u8],
         pace: Pace,
     ) -> std::io::Result<Arc<Session>> {
-        Session::host_bound(desc, 0, signal, password, pace)
+        Session::host_bound(desc, 0, password, pace)
     }
 
     /// The host's session made, locked by `password` unless it is empty: joiners must prove they
     /// know it, and the session's description says it is locked.
-    pub fn host_locked(
-        desc: Desc,
-        port: u16,
-        signal: Signal,
-        password: &[u8],
-    ) -> std::io::Result<Arc<Session>> {
-        Session::host_bound(desc, port, signal, password, Pace::default())
+    pub fn host_locked(desc: Desc, port: u16, password: &[u8]) -> std::io::Result<Arc<Session>> {
+        Session::host_bound(desc, port, password, Pace::default())
     }
 
     /// `host_locked` at `port`, or at the TCP port the system gives when it is 0 (the UDP
@@ -32,7 +26,6 @@ impl Session {
     fn host_bound(
         desc: Desc,
         port: u16,
-        signal: Signal,
         password: &[u8],
         pace: Pace,
     ) -> std::io::Result<Arc<Session>> {
@@ -40,7 +33,7 @@ impl Session {
         let port = listener.local_addr()?.port();
         let udp = UdpSocket::bind(("0.0.0.0", port))?;
         udp.set_read_timeout(Some(Duration::from_millis(300)))?;
-        let session = Session::host_over_paced(desc, port, signal, password, pace);
+        let session = Session::host_over_paced(desc, port, password, pace);
         *session
             .listener_at
             .lock()
@@ -55,17 +48,11 @@ impl Session {
 
     /// The host's session made with no listener of its own: machines come through connections
     /// handed to `serve_wire` (a kind of connection that finds its own machines).
-    pub fn host_over(desc: Desc, port: u16, signal: Signal, password: &[u8]) -> Arc<Session> {
-        Session::host_over_paced(desc, port, signal, password, Pace::default())
+    pub fn host_over(desc: Desc, port: u16, password: &[u8]) -> Arc<Session> {
+        Session::host_over_paced(desc, port, password, Pace::default())
     }
 
-    fn host_over_paced(
-        mut desc: Desc,
-        port: u16,
-        signal: Signal,
-        password: &[u8],
-        pace: Pace,
-    ) -> Arc<Session> {
+    fn host_over_paced(mut desc: Desc, port: u16, password: &[u8], pace: Pace) -> Arc<Session> {
         desc.current_players = 0;
         let lock = if password.is_empty() {
             desc.flags &= !DPSESSION_PASSWORDREQUIRED;
@@ -84,7 +71,6 @@ impl Session {
                 desc,
                 ..Default::default()
             },
-            signal,
             port,
             lock,
             pace,
@@ -161,7 +147,10 @@ impl Session {
             // Another version of this protocol is told so (the machine shows its reason);
             // anything else is not a machine of this game and is dropped.
             if first.get(1..8) == Some(MAGIC_FAMILY) {
-                let _ = write_frame(&mut stream, &W::default().u8(REFUSE).u32(DPERR_VERSION).0);
+                let _ = write_frame(
+                    &mut stream,
+                    &W::default().u8(REFUSE).u32(NetError::Version.code()).0,
+                );
             }
             return;
         }
@@ -172,7 +161,10 @@ impl Session {
             std::thread::sleep(self.pace.wrong_guess);
             let _ = write_frame(
                 &mut stream,
-                &W::default().u8(REFUSE).u32(DPERR_INVALIDPASSWORD).0,
+                &W::default()
+                    .u8(REFUSE)
+                    .u32(NetError::InvalidPassword.code())
+                    .0,
             );
             return;
         }
@@ -181,7 +173,7 @@ impl Session {
             if s.world.desc.flags & DPSESSION_JOINDISABLED != 0 {
                 let _ = write_frame(
                     &mut stream,
-                    &W::default().u8(REFUSE).u32(DPERR_NONEWPLAYERS).0,
+                    &W::default().u8(REFUSE).u32(NetError::NoNewPlayers.code()).0,
                 );
                 return;
             }
@@ -223,7 +215,7 @@ impl Session {
                 Some(REQUEST) => {
                     let Some(request) = r.u32() else { break };
                     let Some(op) = Op::read(&mut r) else { break };
-                    let (result, id) = self.host_op(op, machine);
+                    let (result, id) = answer_words(self.host_op(op, machine));
                     self.to_machine(
                         machine,
                         &W::default().u8(REPLY).u32(request).u32(result).u32(id).0,
@@ -357,10 +349,10 @@ impl Session {
         let (messages, events) = {
             let mut s = self.lock();
             let messages = apply(&mut s.world, &change, self.me);
-            let events: Vec<u32> = if messages.is_empty() {
+            let events: Vec<Event> = if messages.is_empty() {
                 vec![]
             } else {
-                s.events.values().copied().collect()
+                s.events.values().flatten().cloned().collect()
             };
             let to = s.events.keys().next().copied().unwrap_or(0);
             for m in &messages {
@@ -383,14 +375,14 @@ impl Session {
             }
         }
         if !messages.is_empty() {
-            for e in events {
-                (self.signal)(e);
+            for event in events {
+                event.set();
             }
         }
     }
 
-    /// A request of machine `machine` done (or not): DirectPlay's result and a new id.
-    pub(super) fn host_op(&self, op: Op, machine: u32) -> (u32, Id) {
+    /// A request of machine `machine` done (or not): the id of what it made (0 for nothing).
+    pub(super) fn host_op(&self, op: Op, machine: u32) -> Result<Id, NetError> {
         let change = {
             let mut s = self.lock();
             let w = &s.world;
@@ -403,7 +395,7 @@ impl Session {
                         || w.players.len() >= PLAYERS_MOST
                         || !fits(name, data)
                     {
-                        Err(DPERR_CANTADDPLAYER)
+                        Err(NetError::CantAddPlayer)
                     } else {
                         Ok(())
                     }
@@ -412,39 +404,37 @@ impl Session {
                     if w.groups.len() < GROUPS_MOST && fits(name, data) {
                         Ok(())
                     } else {
-                        Err(DPERR_CANTADDPLAYER)
+                        Err(NetError::CantAddPlayer)
                     }
                 }
                 Op::AddToGroup(g, p) | Op::RemoveFromGroup(g, p) => {
                     match (w.groups.get(g), w.players.contains_key(p)) {
-                        (None, _) => Err(DPERR_INVALIDGROUP),
-                        (_, false) => Err(DPERR_INVALIDPLAYER),
+                        (None, _) => Err(NetError::InvalidGroup),
+                        (_, false) => Err(NetError::InvalidPlayer),
                         (Some(group), true) => {
                             if matches!(op, Op::RemoveFromGroup(..)) && !group.members.contains(p) {
-                                Err(DPERR_INVALIDPLAYER)
+                                Err(NetError::InvalidPlayer)
                             } else {
                                 Ok(())
                             }
                         }
                     }
                 }
-                Op::SetPlayerData(_, d) if d.len() > DATA_MOST => Err(DPERR_ACCESSDENIED),
+                Op::SetPlayerData(_, d) if d.len() > DATA_MOST => Err(NetError::AccessDenied),
                 Op::DestroyPlayer(p) | Op::SetPlayerData(p, _) => match owned(p) {
-                    None => Err(DPERR_INVALIDPLAYER),
-                    Some(false) => Err(DPERR_ACCESSDENIED),
+                    None => Err(NetError::InvalidPlayer),
+                    Some(false) => Err(NetError::AccessDenied),
                     Some(true) => Ok(()),
                 },
                 Op::SetDesc(_) => {
                     if machine == 1 {
                         Ok(())
                     } else {
-                        Err(DPERR_ACCESSDENIED)
+                        Err(NetError::AccessDenied)
                     }
                 }
             };
-            if let Err(e) = result {
-                return (e, 0);
-            }
+            result?;
             let mut new = 0;
             let mut fresh = || {
                 new = s.next_id;
@@ -486,7 +476,7 @@ impl Session {
         };
         let (change, new) = change;
         self.host_change(change);
-        (DP_OK, new)
+        Ok(new)
     }
 
     /// A message handed to its addressees' machines.
@@ -515,9 +505,9 @@ impl Session {
                     None => {}
                 }
             }
-            let events: Vec<u32> = local
+            let events: Vec<Event> = local
                 .iter()
-                .filter_map(|p| s.events.get(p).copied())
+                .filter_map(|p| s.events.get(p).cloned().flatten())
                 .collect();
             (local, remote, events)
         };
@@ -531,8 +521,8 @@ impl Session {
                 });
             }
         }
-        for e in events {
-            (self.signal)(e);
+        for event in events {
+            event.set();
         }
         for (machine, p) in remote {
             self.to_machine(

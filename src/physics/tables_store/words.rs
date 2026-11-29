@@ -83,7 +83,7 @@ impl Surface {
             "accel_grip" => scalar(&mut s.accel_grip, index, next),
             "brake_grip" => scalar(&mut s.brake_grip, index, next),
             "mud_rates" => in_array(&mut s.mud_rates, index, next),
-            "reserved_18" => in_array(&mut s.reserved_18, index, next),
+            "reserved_18" => in_array(&mut s.unread_surface_figures, index, next),
             "drag" => scalar(&mut s.drag, index, next),
             "rolling_drag_min_speed" => scalar(&mut s.rolling_drag_min_speed, index, next),
             "grip" => scalar(&mut s.grip, index, next),

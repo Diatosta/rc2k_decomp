@@ -9,20 +9,19 @@
 
 use crate::errors::Refused;
 use crate::physics::car_store::Car;
-use rc2k_core::physics::gearbox::{GearChange, gear_change};
+use rc2k_core::physics::gearbox::GearChange;
 
 /// On the current car's sound object and the word at this place.
-// Core: `rc2k_core::physics::gearbox::gear_change`.
 fn gear_change_sound_at(
     o: &crate::sound::store::SoundObjectCell,
-    word: i32,
+    change: Option<GearChange>,
 ) -> Result<(), Refused> {
-    if let Some(change) = gear_change(word) {
+    if let Some(change) = change {
         match change {
-            GearChange::Up => o.borrow_mut().slots[2].start = 1,
-            GearChange::Down => o.borrow_mut().slots[3].start = 1,
+            GearChange::Up => o.borrow_mut().slots[2].start = true,
+            GearChange::Down => o.borrow_mut().slots[3].start = true,
         }
-        o.borrow_mut().new_revs = 1;
+        o.borrow_mut().new_revs = true;
     }
     Ok(())
 }

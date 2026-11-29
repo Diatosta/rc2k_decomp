@@ -4,6 +4,44 @@
 use crate::Invalid;
 use crate::math::random::Random;
 
+/// Who drives a car's block (the block's "grades' mode"): nobody, a player, or the computer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DriverKind {
+    /// The block holds no car in the race.
+    #[default]
+    Empty,
+    /// A player's car.
+    Player,
+    /// A computer's car: a started car, or a bot.
+    Computer,
+}
+
+impl DriverKind {
+    /// The word a car's block keeps for it: 0, 1 or 2.
+    pub const fn word(self) -> u32 {
+        match self {
+            Self::Empty => 0,
+            Self::Player => 1,
+            Self::Computer => 2,
+        }
+    }
+
+    /// The kind a block's word stands for: 0 and 1 as named, any other word the computer's
+    /// (the game writes no other).
+    pub const fn from_word(word: u32) -> Self {
+        match word {
+            0 => Self::Empty,
+            1 => Self::Player,
+            _ => Self::Computer,
+        }
+    }
+
+    /// Whether the block holds a car (a player's or the computer's).
+    pub const fn is_car(self) -> bool {
+        !matches!(self, Self::Empty)
+    }
+}
+
 /// The cars the per-car tables hold (file numbers, kinds, car records).
 pub(crate) const TABLE_CARS: u32 = 0x22;
 
@@ -389,6 +427,15 @@ pub fn arcade_swap_draw(noise: u32, cars: u32) -> (u32, u32) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn driver_kind_words() {
+        for kind in [DriverKind::Empty, DriverKind::Player, DriverKind::Computer] {
+            assert_eq!(DriverKind::from_word(kind.word()), kind);
+        }
+        assert_eq!(DriverKind::from_word(3), DriverKind::Computer);
+        assert!(!DriverKind::Empty.is_car() && DriverKind::Player.is_car());
+    }
+
     use super::*;
 
     #[test]

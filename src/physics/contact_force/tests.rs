@@ -1,9 +1,10 @@
 use super::*;
 use crate::math::cell_x87::CellX87;
 use crate::math::x87_mem::{Base, view};
-use crate::memory::session::{PlainDword, PlainFloat};
+use crate::memory::session::PlainFloat;
 use crate::test_support::own::race;
 use crate::test_support::vectors::block_vectors::{Block, In, Operand, Out, sparse};
+use std::cell::Cell;
 
 /// Three floats of a test buffer at `off`.
 fn three(base: usize, off: usize) -> &'static [PlainFloat; 3] {
@@ -17,7 +18,7 @@ fn one(base: usize, off: usize) -> &'static PlainFloat {
 
 /// The three floats' bits.
 fn bits(cells: &[PlainFloat; 3]) -> [u32; 3] {
-    crate::math::cells::load(cells)
+    crate::memory::session::read_bits(cells)
 }
 
 /// Three buffer floats set to the bits `v`.
@@ -64,7 +65,8 @@ fn blocks() -> Vec<Block> {
             ulps: 0,
             plain: |_| {
                 let normal_y = race().physics.contact().borrow().contact_normal[1];
-                let depth = x87_2(normal_y, &crate::test_support::race_places::numbers());
+                let depth =
+                    lowest_contact_depth(normal_y, &crate::test_support::race_places::numbers());
                 crate::test_support::own::scene().draw_work_mut().scratch = depth;
             },
         },
@@ -82,7 +84,7 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                let (share, factor) = x87_3(
+                let (share, factor) = normal_push_share(
                     one(a[1], 0).ld(),
                     &crate::test_support::race_places::numbers(),
                     one(a[1], 4).bits(),
@@ -107,7 +109,7 @@ fn blocks() -> Vec<Block> {
             }],
             ulps: 0,
             plain: |a| {
-                let side = x87_4(bits(three(a[0], 12)), bits(three(a[0], 0)));
+                let side = side_speed_of(bits(three(a[0], 12)), bits(three(a[0], 0)));
                 set(three(a[0], 12), side);
             },
         },
@@ -129,7 +131,10 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                a[2].set_tbyte(0, x87_5(one(a[1], 0).ld(), &race().shared.physics_tables()));
+                a[2].set_tbyte(
+                    0,
+                    normal_part(one(a[1], 0).ld(), &race().shared.physics_tables()),
+                );
             },
         },
         Block {
@@ -162,8 +167,8 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                let (length, status) = x87_6(bits(three(a[0], 4)), one(a[0], 0).bits());
-                view::<PlainDword>(a[0], 16).set(length);
+                let (length, status) = slide_length(bits(three(a[0], 4)), one(a[0], 0).bits());
+                view::<Cell<u32>>(a[0], 16).set(length);
                 a[1].set_word(0, status);
             },
         },
@@ -175,13 +180,13 @@ fn blocks() -> Vec<Block> {
             }],
             ulps: 0,
             plain: |a| {
-                let (slide, held) = x87_7(
+                let (slide, held) = scale_slide_to_limit(
                     one(a[0], 4).bits(),
                     bits(three(a[0], 8)),
-                    view::<PlainDword>(a[0], 0).get(),
+                    view::<Cell<u32>>(a[0], 0).get(),
                 );
                 set(three(a[0], 8), slide);
-                view::<PlainDword>(a[0], 0).set(held);
+                view::<Cell<u32>>(a[0], 0).set(held);
             },
         },
         Block {
@@ -219,7 +224,7 @@ fn blocks() -> Vec<Block> {
             ulps: 0,
             plain: |a| {
                 let mut out = [0.0f32; 3];
-                x87_8(
+                total_over_step_time(
                     bits(three(a[1], 0)),
                     &crate::test_support::race_places::numbers(),
                     &mut out,

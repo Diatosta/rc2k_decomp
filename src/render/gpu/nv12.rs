@@ -5,9 +5,8 @@
 //! of any make, or x264.
 
 use super::{Gpu, OVERLAY_VERT, Pipeline, PipelineSpec, Texture, UV_FRAG, Y_FRAG};
-use crate::platform::ffi::sdl_gpu::{self, ShaderCode};
+use crate::platform::ffi::sdl_gpu::{self, ShaderCode, ShaderStage, TextureFormat, TextureUsage};
 use rc2k_core::gfx::nv12::{even_size, frame_bytes};
-use sdl3_sys::everything::*;
 
 /// The two planes' targets and pipelines for frames of one size.
 pub struct Planes {
@@ -33,26 +32,18 @@ impl Gpu {
     pub(super) fn make_plane_pipeline(
         &self,
         fragment: ShaderCode,
-        format: SDL_GPUTextureFormat,
+        format: TextureFormat,
         uniforms: u32,
     ) -> Result<Pipeline, String> {
-        let vertex = self.shader(OVERLAY_VERT, SDL_GPU_SHADERSTAGE_VERTEX, 0, 0)?;
-        let fragment = match self.shader(fragment, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, uniforms) {
+        let vertex = self.shader(OVERLAY_VERT, ShaderStage::Vertex, 0, 0)?;
+        let fragment = match self.shader(fragment, ShaderStage::Fragment, 1, uniforms) {
             Ok(shader) => shader,
             Err(why) => {
                 self.device.release_shader(vertex);
                 return Err(why);
             }
         };
-        let spec = PipelineSpec {
-            vertices: None,
-            colour: SDL_GPUColorTargetDescription {
-                format,
-                blend_state: SDL_GPUColorTargetBlendState::default(),
-            },
-            rasterizer: SDL_GPURasterizerState::default(),
-            depth: None,
-        };
+        let spec = PipelineSpec::replacing(format);
         let pipeline = self.device.create_pipeline(vertex, fragment, &spec);
         self.device.release_shader(vertex);
         self.device.release_shader(fragment);
@@ -69,17 +60,11 @@ impl Gpu {
         if let Some(old) = self.planes.take() {
             old.release(self.device);
         }
-        let usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
-        let luma = self.make_texture_of(SDL_GPU_TEXTUREFORMAT_R8_UNORM, size.0, size.1, usage)?;
-        let chroma = self.make_texture_of(
-            SDL_GPU_TEXTUREFORMAT_R8G8_UNORM,
-            size.0 / 2,
-            size.1 / 2,
-            usage,
-        )?;
-        let luma_pipeline = self.make_plane_pipeline(Y_FRAG, SDL_GPU_TEXTUREFORMAT_R8_UNORM, 0)?;
-        let chroma_pipeline =
-            self.make_plane_pipeline(UV_FRAG, SDL_GPU_TEXTUREFORMAT_R8G8_UNORM, 0)?;
+        let usage = TextureUsage::COLOUR_TARGET;
+        let luma = self.make_texture_of(TextureFormat::Luma, size.0, size.1, usage)?;
+        let chroma = self.make_texture_of(TextureFormat::Chroma, size.0 / 2, size.1 / 2, usage)?;
+        let luma_pipeline = self.make_plane_pipeline(Y_FRAG, TextureFormat::Luma, 0)?;
+        let chroma_pipeline = self.make_plane_pipeline(UV_FRAG, TextureFormat::Chroma, 0)?;
         self.planes = Some(Planes {
             size,
             luma,

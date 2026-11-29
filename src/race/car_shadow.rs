@@ -1,7 +1,7 @@
 //! The car's shadow (the tree under `cast_car_shadows`): a dark polygon under each car, the hull of
 //! its corners on the ground, cut by the course's faces. It is drawn for each car whose state bits
 //! say it casts a shadow, once for the "reduced" car shadows option and twice for "full"
-//! (`settings_words[2]`): once cast along the stage's sun height, once with the sun straight above
+//! (`graphics.car_shadows`): once cast along the stage's sun height, once with the sun straight above
 //! at height 0x40. This file holds its leaves and shared code. The working values are a
 //! `ShadowWork` of its own: the point records of 0x20 bytes at `work.points` (`ShadowPoint`: x, y,
 //! z as whole numbers, then the angle, the distance and a zero), their count `work.point_count`,
@@ -10,51 +10,56 @@
 use crate::errors::{BadInput, Refused};
 use crate::math::cell_x87::CellX87;
 use crate::memory::plain_floats::FloatRow;
-use crate::memory::session::{PlainByte, PlainDword, PlainFloat};
+use crate::memory::session::PlainFloat;
 use crate::physics::car_store::Car;
 use crate::physics::ground_query::{GroundEnv, GroundSearch};
+use crate::race::car_parts_store::CarPartsReads;
 use crate::race::owner_course::CourseReads;
 use crate::race::scene_points::{OwnPoints, point_word, point_xz, put_point_word};
 use crate::race::trap::Trap;
+use crate::race::work_store::RaceWorkReads;
 use crate::scene::polygon::{list_cell, old_list_cell};
 use crate::scene::polygon_store::PolygonEntry;
+use crate::scene::polygon_work_store::Sides;
+use rc2k_core::scene::polygon_mode::PolygonMode;
+use std::cell::Cell;
 
 /// One shadow point (0x20 bytes): the corner of the car's shadow, first as floats, then
 /// as whole numbers.
 pub(super) struct ShadowPoint {
     /// X.
-    pub x: PlainDword,
+    pub x: Cell<u32>,
     /// Y.
-    pub y: PlainDword,
+    pub y: Cell<u32>,
     /// Z.
-    pub z: PlainDword,
+    pub z: Cell<u32>,
     /// The angle from the first point (`fpatan` of x and z), then whole numbers.
-    pub angle: PlainDword,
+    pub angle: Cell<u32>,
     /// The distance from the car.
-    pub length: PlainDword,
+    pub length: Cell<u32>,
     /// 0 once the angles are laid (`race::car_shadow::shadow_angles`).
-    pub zeroed: PlainDword,
+    pub zeroed: Cell<u32>,
     /// The record's last two dwords; only moved with the record when points are swapped or
     /// sorted, never read for a value.
-    pub carried_words: [PlainDword; 2],
+    pub carried_words: [Cell<u32>; 2],
 }
 
 impl ShadowPoint {
     /// A record of zeros.
     pub const fn new() -> Self {
         Self {
-            x: PlainDword::new(0),
-            y: PlainDword::new(0),
-            z: PlainDword::new(0),
-            angle: PlainDword::new(0),
-            length: PlainDword::new(0),
-            zeroed: PlainDword::new(0),
-            carried_words: [PlainDword::new(0), PlainDword::new(0)],
+            x: Cell::new(0),
+            y: Cell::new(0),
+            z: Cell::new(0),
+            angle: Cell::new(0),
+            length: Cell::new(0),
+            zeroed: Cell::new(0),
+            carried_words: [Cell::new(0), Cell::new(0)],
         }
     }
 
     /// The record's eight dwords, in order (it is swapped and sorted whole).
-    pub fn words(&self) -> [&PlainDword; 8] {
+    pub fn words(&self) -> [&Cell<u32>; 8] {
         [
             &self.x,
             &self.y,
@@ -75,11 +80,11 @@ pub(super) struct ShadowWork {
     /// The shadow's points, records of 0x20 bytes (0x40 at most), the hull's records after.
     points: [ShadowPoint; 0x100],
     /// The car's corners (`shadow_point_count`; from its block's `probe_count`).
-    point_count: PlainDword,
+    point_count: Cell<u32>,
     /// The length of the farthest point (`shadow_points`).
     farthest_length: PlainFloat,
     /// The farthest point's number.
-    farthest: PlainDword,
+    farthest: Cell<u32>,
     /// The first point's angle (`shadow_angles`).
     first_angle: PlainFloat,
     /// Cos(turn) x cot(sun) (`sun_slant`).
@@ -87,47 +92,47 @@ pub(super) struct ShadowWork {
     /// Sin(turn) x cot(sun).
     slant_z: PlainFloat,
     /// The shadow hull's points.
-    hull_count: PlainDword,
+    hull_count: Cell<u32>,
     /// What the shadow is raised above the face (0x1999, `cast_car_shadows`).
-    lift: PlainDword,
+    lift: Cell<u32>,
     /// The shadow's texture (0xC3).
-    texture: PlainDword,
+    texture: Cell<u32>,
     /// The three corners (scene point numbers) of the course face the shadow is cut to.
-    face_corners: [PlainDword; 3],
+    face_corners: [Cell<u32>; 3],
     /// The edge cut by: x and z from, x and z to (`clip_to_edge`).
-    edge: [PlainDword; 4],
+    edge: [Cell<u32>; 4],
     /// `edge_crossing`'s work dwords.
-    crossing: [PlainDword; 14],
+    crossing: [Cell<u32>; 14],
     /// The next new scene point (`shadow_on_face`, `edge_crossing`).
-    next_point: PlainDword,
+    next_point: Cell<u32>,
     /// The hull's list.
-    list: [PlainDword; 64],
+    list: [Cell<u32>; 64],
     /// Its count.
-    list_count: PlainDword,
+    list_count: Cell<u32>,
     /// The ground's height under the car.
-    ground: PlainDword,
+    ground: Cell<u32>,
 }
 
 impl ShadowWork {
     pub fn new() -> Self {
         Self {
             points: std::array::from_fn(|_| ShadowPoint::new()),
-            point_count: PlainDword::new(0),
+            point_count: Cell::new(0),
             farthest_length: PlainFloat::new(0.0),
-            farthest: PlainDword::new(0),
+            farthest: Cell::new(0),
             first_angle: PlainFloat::new(0.0),
             slant_x: PlainFloat::new(0.0),
             slant_z: PlainFloat::new(0.0),
-            hull_count: PlainDword::new(0),
-            lift: PlainDword::new(0),
-            texture: PlainDword::new(0),
-            face_corners: [const { PlainDword::new(0) }; 3],
-            edge: [const { PlainDword::new(0) }; 4],
-            crossing: [const { PlainDword::new(0) }; 14],
-            next_point: PlainDword::new(0),
-            list: [const { PlainDword::new(0) }; 64],
-            list_count: PlainDword::new(0),
-            ground: PlainDword::new(0),
+            hull_count: Cell::new(0),
+            lift: Cell::new(0),
+            texture: Cell::new(0),
+            face_corners: [const { Cell::new(0) }; 3],
+            edge: [const { Cell::new(0) }; 4],
+            crossing: [const { Cell::new(0) }; 14],
+            next_point: Cell::new(0),
+            list: [const { Cell::new(0) }; 64],
+            list_count: Cell::new(0),
+            ground: Cell::new(0),
         }
     }
 }
@@ -222,7 +227,7 @@ fn shadow_hull(work: &ShadowWork) -> Result<(), Refused> {
     let at = |n: usize| point_at(work, n as u32);
     let mut records: Vec<Record> = Vec::new();
     for n in 0..hull_records(count) {
-        records.push(at(n)?.words().map(PlainDword::get));
+        records.push(at(n)?.words().map(Cell::get));
     }
     let before = records.clone();
     let h = hull(&mut records, count)?;
@@ -307,7 +312,7 @@ fn inside_edge(
 ) -> Result<bool, BadInput> {
     let (x, z) = point_xz(course, points, n)?;
     use crate::math::x87_float::{X, compare, int};
-    let word = |d: &dyn crate::memory::session::DwordLike| int(d.get() as i32);
+    let word = |d: &Cell<u32>| int(d.get() as i32);
     let c = &work.edge;
     let first = (int(x as i32) - word(&c[0])) * (word(&c[3]) - word(&c[1]));
     let second = (int(z as i32) - word(&c[1])) * (word(&c[2]) - word(&c[0]));
@@ -350,13 +355,11 @@ fn crossing_block(
     };
     poly.clip.borrow_mut().work[2] = whole(0)? as u32;
     poly.clip.borrow_mut().work[4] = whole(2)? as u32;
-    let float = |a: &dyn crate::memory::session::DwordLike,
-                 b: &dyn crate::memory::session::DwordLike| {
-        stf(ld(a.get()) + (ld(b.get()) - ld(a.get())) * share)
-    };
+    let float =
+        |a: &Cell<u32>, b: &Cell<u32>| stf(ld(a.get()) + (ld(b.get()) - ld(a.get())) * share);
     poly.clip.borrow_mut().work[10] = float(&ea.u2, &eb.u2).to_bits();
     poly.clip.borrow_mut().work[11] = float(&ea.v2, &eb.v2).to_bits();
-    let byte = |a: &PlainByte, b: &PlainByte| {
+    let byte = |a: &Cell<u8>, b: &Cell<u8>| {
         let (a, b) = (int(a.get().into()), int(b.get().into()));
         to_int(a + (b - a) * share) as u32
     };
@@ -379,7 +382,7 @@ fn edge_crossing(
     let (pa, pb) = (ea.point.get(), eb.point.get());
     let c = &work.edge;
     let w = &work.crossing;
-    let rd = |d: &dyn crate::memory::session::DwordLike| d.get();
+    let rd = |d: &Cell<u32>| d.get();
     let points = &ctx.part.points;
     let ((bx, bz), (ax, az)) = (
         point_xz(ctx.reads.course(), points, pb)?,
@@ -596,7 +599,7 @@ fn raise_onto_face(
 /// (`work.next_point`), entries from 0x20, the 0x40 point records after the scene's marked unmade;
 /// `clip_shadow_to_face`; with three vertices or more each is raised onto the face, projected
 /// (`scene::project_polygon`, `scene::fog_polygon`), cut by depth (unless all or none are outside)
-/// and to the screen and drawn (`scene::draw_polygon_in_game`) in mode 5 with texture
+/// and to the screen and drawn (`scene::draw_polygon_with_steps`) in mode 5 with texture
 /// `work.texture`. Refused: what the projection and the clips refuse (after the work is set; not
 /// met with a hull's few vertices) and a hull list past 0x40.
 fn shadow_on_face(
@@ -615,8 +618,7 @@ fn shadow_on_face(
         ctx.view.polygon.scalars.borrow_mut().polygon_next_entry = 0x20u32;
         let scene_points: u32 = ctx.reads.course_work.get().scene_point_count;
         work.next_point.set(scene_points.wrapping_add(0x30));
-        ctx.view.polygon.scalars.borrow_mut().polygon_sides[0] = 0u32;
-        ctx.view.polygon.scalars.borrow_mut().polygon_sides[1] = 1u32;
+        ctx.view.polygon.scalars.borrow_mut().polygon_sides = Sides::SECOND_ONLY;
         return Ok(());
     }
     let polygon = &ctx.part.polygon;
@@ -628,8 +630,7 @@ fn shadow_on_face(
     ctx.view.polygon.scalars.borrow_mut().polygon_next_entry = 0x20u32;
     let scene_points: u32 = ctx.reads.course_work.get().scene_point_count;
     work.next_point.set(scene_points.wrapping_add(0x30));
-    ctx.view.polygon.scalars.borrow_mut().polygon_sides[0] = 0u32;
-    ctx.view.polygon.scalars.borrow_mut().polygon_sides[1] = 1u32;
+    ctx.view.polygon.scalars.borrow_mut().polygon_sides = Sides::SECOND_ONLY;
     let mut at = (scene_points & 0xFFF) * 0x20;
     for _ in 0..0x40 {
         crate::scene::point_records::put_field(
@@ -657,7 +658,7 @@ fn shadow_on_face(
     crate::scene::project_polygon::project_polygon(
         ctx.part,
         &ctx.view.polygon,
-        ctx.reads,
+        &ctx.reads,
         ctx.view,
     )?;
     crate::scene::fog_polygon::fog_polygon(ctx.part, ctx.view)?;
@@ -687,16 +688,15 @@ fn shadow_on_face(
     if ctx.view.polygon.scalars.borrow().polygon_vertex_count < 3 {
         return Ok(());
     }
-    ctx.view.polygon.scalars.borrow_mut().polygon_textures[0] = u32::MAX;
+    ctx.view.polygon.scalars.borrow_mut().polygon_textures[0] = rc2k_core::scene::textures::NONE;
     ctx.view.polygon.scalars.borrow_mut().polygon_textures[1] = work.texture.get();
-    ctx.view.polygon.scalars.borrow_mut().polygon_sides[0] = 0u32;
-    ctx.view.polygon.scalars.borrow_mut().polygon_sides[1] = 1u32;
-    ctx.view.face.borrow_mut().polygon_mode = 5u32;
-    crate::scene::draw_polygon::draw_polygon_in_game(
+    ctx.view.polygon.scalars.borrow_mut().polygon_sides = Sides::SECOND_ONLY;
+    ctx.view.face.borrow_mut().polygon_mode = PolygonMode::Glossed.word();
+    crate::scene::draw_polygon::draw_polygon_with_steps(
         ctx.view,
         ctx.part,
-        ctx.reads,
-        ctx.reads.screen,
+        &ctx.reads,
+        &ctx.reads.screen,
     )?;
     Ok(())
 }
@@ -916,7 +916,7 @@ fn cast_car_shadow(
 
 /// Turns the depth test off and sets `work.lift` to 0x1999; then for each race car whose state bits
 /// are not 0 reads its block directly and its corner count from its `probe_count`, and calls
-/// `cast_car_shadow` once with `settings_words[2]` set, then once more with the sun at height 0x40;
+/// `cast_car_shadow` once with `graphics.car_shadows` set, then once more with the sun at height 0x40;
 /// the depth test goes back on. Refused (before anything): no cars or more than eight, or a null
 /// block.
 pub(super) fn cast_car_shadows(
@@ -957,7 +957,7 @@ pub(super) fn cast_car_shadows(
             .car_parts
             .car(ctx.reads.work.block_number(n as usize)?)
             .body_matrix;
-        if first_pass(ctx.reads.vars.settings_word(2)) {
+        if first_pass(ctx.reads.vars.graphics().car_shadows) {
             let sun: u32 = ctx.reads.stage_prefs.read(|p| p.sun_height);
             cast_car_shadow(ctx, &work, &car, &body_matrix, sun)?;
         }
@@ -1226,13 +1226,13 @@ mod vector_tests {
                 sun_slant(&work, sun, turn);
                 let at = [r.float(), r.float(), r.float()];
                 let point = ShadowPoint {
-                    x: PlainDword::new(at[0]),
-                    y: PlainDword::new(at[1]),
-                    z: PlainDword::new(at[2]),
-                    angle: PlainDword::new(0),
-                    length: PlainDword::new(0),
-                    zeroed: PlainDword::new(0),
-                    carried_words: [PlainDword::new(0), PlainDword::new(0)],
+                    x: Cell::new(at[0]),
+                    y: Cell::new(at[1]),
+                    z: Cell::new(at[2]),
+                    angle: Cell::new(0),
+                    length: Cell::new(0),
+                    zeroed: Cell::new(0),
+                    carried_words: [Cell::new(0), Cell::new(0)],
                 };
                 let got = [
                     work.slant_x.get().to_bits(),

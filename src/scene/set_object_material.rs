@@ -16,19 +16,16 @@
 //! parts are all 0: they never are. Refuses an object's number past the tables and, for a moving
 //! kind, no state.
 //!
-//! The work is `set_object_material_plain`, through `rc2k_core::scene::materials` (the fraction a
-//! plain float; the x87 version stays for the callers in unconverted code).
+//! The phases and the ways come from `rc2k_core::scene::materials`; the fraction is worked out
+//! here, on the x87's rounding.
 
 use crate::errors::BadInput;
 use crate::math::x87;
 use crate::math::x87_float as bh;
+use rc2k_core::scene::materials::{LENGTHS, MOST_STEP, MOVING, Phase, move_by, next_phase_word};
 
 // ---- game data ----
 const OBJECTS: u32 = 0xFF;
-/// The phases' lengths: four bases, four random parts, and a 0. Neither
-/// `LightWork::phase_lengths` nor `ObjectTables::phase_work` is stored to: nothing reads them.
-const LENGTHS: [u32; 9] = [200, 400, 200, 400, 400, 400, 400, 400, 0];
-
 /// The face whose record holds the state (the view's current course face), or None
 /// without the course faces. (An object of two shapes before the view's first face has no face
 /// to read; no kind in the game's files has that material, so it never comes into play.)
@@ -59,26 +56,26 @@ fn step_shape(
         }))
     };
     let [mut last, mut time, mut length, mut phase] = read()?;
-    if time.wrapping_add(clock.wrapping_sub(last).min(100)) >= length {
+    if time.wrapping_add(clock.wrapping_sub(last).min(MOST_STEP)) >= length {
         // The phase advances: in the list's order, after the views before this one have
         // stepped the face (the mirror then finds the view's new state and does not advance
         // it again, as when one thread draws them in turn).
         crate::memory::draw_order::wait_for_earlier_runs();
         [last, time, length, phase] = read()?;
     }
-    time = time.wrapping_add(clock.wrapping_sub(last).min(100));
+    time = time.wrapping_add(clock.wrapping_sub(last).min(MOST_STEP));
     while time >= length {
         time -= length;
-        phase = (phase + 1) & 3;
+        phase = next_phase_word(phase);
         let part =
             ((random.next_drawing() as u64 * LENGTHS[4 + phase as usize] as u64) >> 32) as u32;
         length = part.wrapping_add(LENGTHS[phase as usize]);
     }
-    let fraction = match phase {
-        1 => x87::int_ratio(time as i32, length as i32),
-        2 => 1.0,
-        3 => bh::stf(bh::ONE - bh::int(time as i32) / bh::int(length as i32)),
-        _ => 0.0,
+    let fraction = match Phase::from_word(phase) {
+        Phase::Rising => x87::int_ratio(time as i32, length as i32),
+        Phase::Together => 1.0,
+        Phase::Falling => bh::stf(bh::ONE - bh::int(time as i32) / bh::int(length as i32)),
+        Phase::Apart => 0.0,
     };
     object.borrow_mut().move_fraction = fraction.to_bits();
     let mut b = [0u8; 16];
@@ -101,18 +98,18 @@ pub fn set_object_material(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Resu
         0x20,
     )?);
     let state = state(&ctx.reads.stage.course, &ctx.view.face);
-    if way == 4 && state.is_none() {
+    if way == MOVING && state.is_none() {
         return Err(BadInput("a moving object without its state"));
     }
     ctx.view.object.borrow_mut().move_by = 0;
-    ctx.view.polygon.scalars.borrow_mut().polygon_colour = 0x00FF_FFFFu32;
+    ctx.view.polygon.scalars.borrow_mut().polygon_colour = rc2k_core::scene::lamps::WHITE;
     ctx.view.cars.borrow_mut().other_way_kind = way;
-    if let (4, Some(state)) = (way, state) {
+    if let (MOVING, Some(state)) = (way, state) {
         let points: [u32; 2] = [
             ctx.reads.object_slots.first_point(object as usize),
             ctx.reads.object_slots.first_point(object as usize + 1),
         ];
-        ctx.view.object.borrow_mut().move_by = points[1].wrapping_sub(points[0]).wrapping_mul(12);
+        ctx.view.object.borrow_mut().move_by = move_by(points);
         step_shape(
             ctx.reads.course(),
             &ctx.race.shared.random,

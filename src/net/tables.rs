@@ -65,7 +65,7 @@ impl NetTables {
 }
 
 /// The network's list.
-pub fn list(link: &Link) -> &[crate::memory::session::Dword; 4] {
+pub fn list(link: &Link) -> &crate::memory::SharedList {
     link.memory()
 }
 
@@ -93,7 +93,7 @@ fn listed(link: &Link, index: u32, count: u32, codes: [u32; 2]) -> Result<(), Re
 }
 
 /// `f` on connection `index` (`net::connection_entry`'s checks first).
-pub(super) fn with_connection<R>(
+pub(crate) fn with_connection<R>(
     link: &Link,
     index: u32,
     f: impl FnOnce(&mut Connection) -> R,
@@ -110,7 +110,7 @@ pub(super) fn with_connection<R>(
 }
 
 /// `f` on session `index` (`net::session_entry`'s checks first).
-pub(super) fn with_session<R>(
+pub(crate) fn with_session<R>(
     link: &Link,
     index: u32,
     f: impl FnOnce(&mut Session) -> R,
@@ -151,38 +151,35 @@ mod tests {
 
     #[test]
     fn a_connection_is_found_kept_and_found_again() {
+        use crate::memory::HeldList;
         let net = crate::test_support::own::net();
         let _lock = crate::test_support::test_lock();
         let figures = crate::memory::figures();
-        let kept_list: Vec<u32> = net
-            .link
-            .memory()
-            .iter()
-            .map(crate::memory::session::Dword::get)
-            .collect();
+        let kept_list = net.link.memory().get();
         let bytes = |b: &crate::memory::plain_buffer::PlainBuffer<16>| {
             (0..16).map(|k| b.get(k)).collect::<Vec<u8>>()
         };
         let kept_saved = bytes(&net.setup().saved_connection);
         let kept_name: Vec<u8> = (0..64).map(|k| net.settings().saved_name.get(k)).collect();
         let kept_count = net.link.connections().get();
-        net.link.memory().iter().for_each(|d| d.set(0));
+        net.link.memory().set(crate::memory::MemoryList::default());
         take(&net.link).unwrap();
         net.link.connections().set(0);
-        // DirectPlay's arguments: the provider's GUID, the data, the name record (+8 the
-        // short name).
+        // What the transport lists: the provider's GUID, the address, the name.
         let guid: [u8; 16] = std::array::from_fn(|k| k as u8 + 1);
         let data = vec![7u8; 5];
         let found = crate::net::connection_found::connection_found(
             &net.link,
             crate::test_support::own::strings(),
             &crate::race::viewer_screen_store::NET_TEXTS,
-            &guid,
-            &data,
-            b"Test Link\0",
+            &crate::net::transport::ConnectionInfo {
+                provider: guid,
+                address: data.clone(),
+                name: b"Test Link\0".to_vec(),
+            },
         )
         .unwrap();
-        assert_eq!(found, 1);
+        assert_eq!(found, rc2k_core::net::lists::Flow::Continue);
         assert_eq!(net.link.connections().get(), 1);
         let (name, provider, copied) =
             with_connection(&net.link, 0, |c| (c.name, c.provider, c.data.clone())).unwrap();
@@ -197,11 +194,7 @@ mod tests {
         );
         crate::net::free_messages::free_messages(net).unwrap();
         assert!(!net.link.tables().is_taken());
-        net.link
-            .memory()
-            .iter()
-            .zip(kept_list)
-            .for_each(|(d, v)| d.set(v));
+        net.link.memory().set(kept_list);
         kept_saved
             .iter()
             .enumerate()

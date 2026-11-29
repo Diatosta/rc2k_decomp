@@ -29,7 +29,7 @@ pub(super) fn probe_at(
         )
     }?;
     let search = c.search.borrow();
-    if search.found == 0 {
+    if !search.found {
         return Ok(false);
     }
     *slot = search.slot;

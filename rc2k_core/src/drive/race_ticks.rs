@@ -2,6 +2,8 @@
 //! "quit?" question's answers and the best frame kept, the keys that end a pause, and when the
 //! tyre-change screen shows.
 
+use crate::input::scan_codes;
+
 /// The fatal error a tick raises with the first car block's car number at 0.
 pub const NO_CAR_FATAL: u32 = 0x8060_0655;
 
@@ -74,10 +76,16 @@ pub fn quit_answer(key: u32, mode: u32, third: bool) -> Option<u32> {
     }
 }
 
-/// Whether a key down (scan code 1 .. 0x7F) ends the pause: any but Ctrl (0x1D), Alt (0x38),
-/// Tab (0x0F), F1 .. F10 (0x3B ..= 0x44) and F11 (0x57).
+/// Whether a key down (scan code 1 .. 0x7F) ends the pause: any but the left Ctrl, the left Alt,
+/// Tab, F1 .. F10 and F11.
 pub fn ends_pause(key: usize) -> bool {
-    !matches!(key, 0x1D | 0x38 | 0x0F | 0x3B..=0x44 | 0x57)
+    const LEFT_CTRL: usize = scan_codes::LEFT_CTRL as usize;
+    const LEFT_ALT: usize = scan_codes::LEFT_ALT as usize;
+    const TAB: usize = scan_codes::TAB as usize;
+    const F1: usize = scan_codes::F1 as usize;
+    const F10: usize = scan_codes::F10 as usize;
+    const F11: usize = scan_codes::F11 as usize;
+    !matches!(key, LEFT_CTRL | LEFT_ALT | TAB | F1..=F10 | F11)
 }
 
 /// The pause's wait while the window is not active: held at 10 when it is 10 or less (unsigned),
@@ -139,7 +147,12 @@ mod tests {
         assert_eq!(quit_answer(2, 1, true), Some(0xFFFF_FFFE));
         assert_eq!(quit_answer(2, 2, true), None);
         assert_eq!(quit_answer(0, 0, true), None);
-        assert!(ends_pause(1) && !ends_pause(0x3B) && !ends_pause(0x57) && ends_pause(0x45));
+        assert!(
+            ends_pause(scan_codes::ESCAPE as usize)
+                && !ends_pause(scan_codes::F1 as usize)
+                && !ends_pause(scan_codes::F11 as usize)
+                && ends_pause(scan_codes::NUM_LOCK as usize)
+        );
         assert_eq!(held_wait(30), 30);
         assert_eq!(held_wait(3), 10);
         assert!(tyre_change_shown(1) && !tyre_change_shown(0) && !tyre_change_shown(u32::MAX));

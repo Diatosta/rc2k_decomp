@@ -12,13 +12,13 @@
 //! `physics::vector_bits`.
 //!
 //! The flow and the calls are Rust; each straight float run is plain Rust over `X` in the
-//! `x87_1` .. `x87_8` functions below.
+//! functions below.
 //!
 //! Takes: the record the force goes to.
 
 use crate::math::cell_x87::PlainX87;
 use crate::math::matrix3::{extended, rounded_value};
-use crate::math::x87::{compare_80, neg_rounded};
+use crate::math::x87::{compare_80, neg_rounded, status_above, status_equal};
 use crate::math::x87_float::compare;
 use crate::math::x87_float::int;
 use crate::math::x87_float::{X, f80, ld, st};
@@ -60,43 +60,44 @@ pub(super) fn contact_force(
     let turn_cross = cross(turn_speed, point);
     let point_speed = add(turn_cross, car_speed);
     let mut depth = neg_rounded(dot(point_speed, normal)).to_bits();
-    depth = hold_low(depth, x87_2(normal[1], numbers));
+    depth = hold_low(depth, lowest_contact_depth(normal[1], numbers));
     // The push the turn would give.
     let lever = turn(&car.car_inverse_matrix, cross(point, normal));
     let inertia = numbers.inertia.map(|c| c.bits());
     let lever_inertia = turn(&car.crash_matrix, multiply(lever, inertia));
     let lever = cross(point, lever_inertia);
     let turn_push = neg_rounded(dot(lever, normal)).to_bits();
-    let (_share, factor) = x87_3(ld(SHARE_NUMERATOR.to_bits()), numbers, turn_push, depth);
+    let (_share, factor) =
+        normal_push_share(ld(SHARE_NUMERATOR.to_bits()), numbers, turn_push, depth);
     // The normal push, the speed along the normal and across it.
     let mut normal_push = scale(normal, extended(factor));
     let along = dot(point_speed, normal);
     let normal_speed = scale(normal, along);
-    let side_speed = x87_4(point_speed, normal_speed);
+    let side_speed = side_speed_of(point_speed, normal_speed);
     let speed_length = rounded_value(length(normal_speed)).to_bits();
     let contact_value = rounded_value(length(side_speed)).to_bits();
     let mut extra = [0; 3];
     if physics_tables.contact_step != 0 {
         normal_push = [0; 3];
         extra = normal;
-        let part = x87_5(ld(NORMAL_FACTOR.to_bits()), physics_tables);
+        let part = normal_part(ld(NORMAL_FACTOR.to_bits()), physics_tables);
         extra = scale(extra, part);
     }
     normal_push = add(normal_push, extra);
     let slide_limit_held = crate::math::x87::loaded(slide_limit).to_bits();
     // The slide against the motion, held to the limit's length.
     let mut slide = negate(side_speed);
-    if compare_80(length(slide), ZERO) & 0x4000 != 0 {
+    if status_equal(compare_80(length(slide), ZERO)) {
         slide = [0; 3];
     }
-    let (slide_length, status) = x87_6(slide, slide_limit_held);
-    if status & 0x4100 == 0 {
-        slide = x87_7(slide_limit_held, slide, slide_length).0;
+    let (slide_length, status) = slide_length(slide, slide_limit_held);
+    if status_above(status) {
+        slide = scale_slide_to_limit(slide_limit_held, slide, slide_length).0;
     }
     // The sum into the record.
     let total = turn(&car.car_inverse_matrix, add(slide, normal_push));
     let record = physics_tables.record_mut(record);
-    x87_8(total, numbers, &mut record.force);
+    total_over_step_time(total, numbers, &mut record.force);
     let turned_point = turn(&car.car_inverse_matrix, point);
     record.point = turned_point.map(f32::from_bits);
     let mut work = contact.borrow_mut();
@@ -109,76 +110,48 @@ pub(super) fn contact_force(
 
 /// One straight x87 run in plain Rust over `X`: the contact's normal y gives the lowest depth,
 /// `1 - |y| + hundredth`, stored as a float's bits.
-fn x87_2(normal_y: u32, numbers: &Numbers) -> u32 {
-    let t0 = X(1.0);
-    let t1 = ld(normal_y);
-    let t2 = t1.abs();
-    let t3 = t0 - t2;
-    let t4 = numbers.hundredth_a.ld();
-    let t5 = t3 + t4;
-    st(t5)
+fn lowest_contact_depth(normal_y: u32, numbers: &Numbers) -> u32 {
+    st(X(1.0) - ld(normal_y).abs() + numbers.hundredth_a.ld())
 }
 
 /// The share and the factor on the normal push, as plain Rust over `X`:
 /// `share = numerator / (turn_push + one)`, `factor = depth * share`; both as float bits.
-fn x87_3(numerator: X, numbers: &Numbers, turn_push: u32, depth: u32) -> (u32, u32) {
-    let t1 = ld(turn_push);
-    let t2 = numbers.one.ld();
-    let t3 = t1 + t2;
-    let t4 = numerator / t3;
-    let share = st(t4);
-    let t5 = ld(depth);
-    let t6 = ld(share);
-    let t7 = t5 * t6;
-    (share, st(t7))
+fn normal_push_share(numerator: X, numbers: &Numbers, turn_push: u32, depth: u32) -> (u32, u32) {
+    let share = st(numerator / (ld(turn_push) + numbers.one.ld()));
+    (share, st(ld(depth) * ld(share)))
 }
 
 /// One straight x87 run as plain Rust over `X`: the speed across the normal is the point's speed
 /// less the speed along it.
-fn x87_4(side_speed: [u32; 3], normal_speed: [u32; 3]) -> [u32; 3] {
+fn side_speed_of(side_speed: [u32; 3], normal_speed: [u32; 3]) -> [u32; 3] {
     std::array::from_fn(|k| st(ld(side_speed[k]) - ld(normal_speed[k])))
 }
 
 /// The part of the normal a contact step adds, `(factor * contact_step) / contact_steps`, as 80
 /// bits.
-fn x87_5(normal_factor: X, tables: &PhysicsTables) -> [u8; 10] {
-    let t1 = int(tables.contact_step as i32);
-    let t2 = normal_factor * t1;
-    let t3 = int(tables.contact_steps as i32);
-    let t4 = t2 / t3;
-    f80(t4)
+fn normal_part(normal_factor: X, tables: &PhysicsTables) -> [u8; 10] {
+    let stepped = normal_factor * int(tables.contact_step as i32);
+    f80(stepped / int(tables.contact_steps as i32))
 }
 
 /// One straight x87 run as plain Rust over `X`: the slide's length (stored as the work value),
 /// compared with the limit.
-fn x87_6(slide: [u32; 3], slide_limit_held: u32) -> (u32, u16) {
-    let t0 = ld(slide[0]);
-    let t1 = t0 * t0;
-    let t2 = ld(slide[1]);
-    let t3 = t2 * t2;
-    let t4 = ld(slide[2]);
-    let t5 = t4 * t4;
-    let t6 = t3 + t5;
-    let t7 = t1 + t6;
-    let t8 = t7.sqrt();
-    let t9 = ld(slide_limit_held);
-    (st(t8), compare(t8, t9))
+fn slide_length(slide: [u32; 3], slide_limit_held: u32) -> (u32, u16) {
+    let length = X::length_of(slide.map(ld));
+    (st(length), compare(length, ld(slide_limit_held)))
 }
 
 /// One straight x87 run as plain Rust over `X`: the slide scaled to the limit's length. Returns
 /// the slide and the work value it leaves.
-fn x87_7(slide_limit_held: u32, slide: [u32; 3], scratch: u32) -> ([u32; 3], u32) {
-    let t0 = ld(slide_limit_held);
-    let t1 = ld(scratch);
-    let t2 = t0 / t1;
-    (slide.map(|part| st(ld(part) * t2)), st(t2))
+fn scale_slide_to_limit(slide_limit_held: u32, slide: [u32; 3], scratch: u32) -> ([u32; 3], u32) {
+    let scale = ld(slide_limit_held) / ld(scratch);
+    (slide.map(|part| st(ld(part) * scale)), st(scale))
 }
 
 /// One straight x87 run as plain Rust over `X`: the total over the step time.
-fn x87_8(total: [u32; 3], numbers: &Numbers, d: &mut [f32; 3]) {
-    for k in 0..3 {
-        let t2 = ld(total[k]) / numbers.step_time.ld();
-        d[k].st(t2);
+fn total_over_step_time(total: [u32; 3], numbers: &Numbers, d: &mut [f32; 3]) {
+    for (force, part) in d.iter_mut().zip(total) {
+        force.st(ld(part) / numbers.step_time.ld());
     }
 }
 

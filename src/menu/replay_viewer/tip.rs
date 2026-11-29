@@ -16,7 +16,7 @@ use rc2k_core::strings::own::id;
 
 /// Where the highlight is now.
 fn highlight(race: &Race, choice: u32) -> Highlight {
-    let editing = race.viewer_buffers().camera_edit.get();
+    let editing = race.viewer_buffers().camera_edit;
     if editing != 0 {
         Highlight::Editing(editing)
     } else if render_row::selected(race) {
@@ -72,7 +72,7 @@ fn text_of(o: Owners<'static>, highlight: Highlight) -> String {
 
 /// The box and the name drawn over the frame, if the name is still to show.
 pub fn draw(o: Owners<'static>) -> Result<(), Refused> {
-    let highlight = highlight(o.race, o.menus.list.read().choice);
+    let highlight = highlight(o.race, o.menus.list.item()?);
     let elapsed = o.race.replay.viewer_tip.elapsed_millis(highlight);
     let Some(strength) = strength(elapsed) else {
         return Ok(());
@@ -87,12 +87,8 @@ pub fn draw(o: Owners<'static>) -> Result<(), Refused> {
 const LABEL_TOP: i32 = 235;
 
 fn draw_label(o: Owners<'static>, text: &[u8], strength: u8) {
-    let locked_here = o.gfx.locked.surface.get() != 1;
-    if locked_here && crate::platform::lock_surface(o.gfx, o.system) < 1 {
+    let Some(_locked) = crate::gfx::with_locked_surface::lock_or_join(o.gfx, o.system) else {
         return;
-    }
+    };
     crate::gfx::notice_text::draw(o, text, LABEL_TOP, strength);
-    if locked_here {
-        crate::platform::unlock_surface(o.gfx);
-    }
 }

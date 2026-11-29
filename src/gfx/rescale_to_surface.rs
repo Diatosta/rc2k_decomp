@@ -26,7 +26,6 @@ pub struct Rescaled {
     last_scratch: Option<[u8; 4]>,
     /// A running fold of the pixels, for the course hash (always 0 without the test driver).
     fold: u64,
-    work: rc2k_core::gfx::picture::Work,
 }
 
 /// `surface` is the surface drawn on. `kept` is the last rescale's result: used when it was made
@@ -85,37 +84,31 @@ pub fn rescale_to_surface(
     let stride = row_len as u32 + surface.row_gap.get();
     let recording = crate::gfx::draw2d::enabled()
         && surface.pixels.get() == crate::gfx::locked_pixels::SCREEN
-        && gfx
-            .drawing
-            .on_picture
-            .load(std::sync::atomic::Ordering::Relaxed)
-            == 0;
+        && gfx.drawing.on_picture.get().is_none();
     // On the screen the GPU keeps the picture as the frame's background when it can: the canvas
     // is not written.
     if size == 4
         && surface.row_gap.get() == 0
         && surface.pixels.get() == crate::gfx::locked_pixels::SCREEN
-        && gfx
-            .drawing
-            .on_picture
-            .load(std::sync::atomic::Ordering::Relaxed)
-            == 0
+        && gfx.drawing.on_picture.get().is_none()
     {
         crate::render::wash::note_pixels(made.generation, &made.pixels, width, height);
     }
     let by_background = size == 4
         && surface.row_gap.get() == 0
         && surface.pixels.get() == crate::gfx::locked_pixels::SCREEN
-        && gfx
-            .drawing
-            .on_picture
-            .load(std::sync::atomic::Ordering::Relaxed)
-            == 0
-        && crate::d3d::device::screen(system.session.screen.get()).is_some_and(|screen| {
-            screen.width == width as usize
-                && screen.height == height as usize
-                && crate::render::background::defer_pixels(&screen, made.generation, &made.pixels)
-        });
+        && gfx.drawing.on_picture.get().is_none()
+        && crate::draw_calls::fans::noted::screen(&system.session.screen.copied()).is_some_and(
+            |screen| {
+                screen.width == width as usize
+                    && screen.height == height as usize
+                    && crate::render::background::defer_pixels(
+                        &screen,
+                        made.generation,
+                        &made.pixels,
+                    )
+            },
+        );
     for (n, row) in made.pixels.chunks_exact(row_len).enumerate() {
         if !by_background {
             out.must_write_bytes_at((n as u32).wrapping_mul(stride), row, "the surface");
@@ -142,21 +135,11 @@ pub fn rescale_to_surface(
         gfx.pixel.formats.scratch.set(scratch);
     }
     crate::remote::texture_row(u32::MAX, 0, 0, &made.fold.to_le_bytes());
-    let work = &made.work;
-    rescaler.step_x.set(work.step_x);
-    rescaler.step_x_fraction.set(work.step_x_fraction);
-    rescaler.step_y.set(work.step_y);
-    rescaler.step_y_fraction.set(work.step_y_fraction);
-    rescaler.weight_x.set(work.weight_x);
-    rescaler.weight_y.set(work.weight_y);
-    rescaler.columns_left.set(0);
-    rescaler.rows_left.set(0);
     Ok(())
 }
 
-/// The picture rescaled to the surface's size and format: its pixels row after row, and what the
-/// work leaves in the rescaler's variables. The parts of the last pixel are left in the
-/// components, and the scratch bytes of the last bit-by-bit packing in the pixel format's scratch.
+/// The picture rescaled to the surface's size and format: its pixels row after row. The parts of
+/// the last pixel are left in the components, and the scratch bytes of the last bit-by-bit packing in the pixel format's scratch.
 /// `key` is `rescale_to_surface`'s.
 fn rescale_pixels(
     key: [u32; 7],
@@ -178,7 +161,7 @@ fn rescale_pixels(
         width
     };
     let mut pixels = Vec::with_capacity(centre as usize * height as usize * size as usize);
-    let work = crate::gfx::picture::with_buffer(&gfx.pictures.buffers, from, |decoded| {
+    crate::gfx::picture::with_buffer(&gfx.pictures.buffers, from, |decoded| {
         rc2k_core::gfx::picture::rescale(
             &rc2k_core::gfx::picture::Sizes {
                 from_width,
@@ -220,6 +203,5 @@ fn rescale_pixels(
         last_parts,
         last_scratch,
         fold,
-        work,
     })
 }

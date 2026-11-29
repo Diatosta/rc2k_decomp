@@ -13,6 +13,7 @@
 //! or run on is refused.
 
 use crate::Invalid;
+use crate::strings::table::{BRANCH_FLAG, FLAG_RANGE};
 use std::collections::HashMap;
 
 /// What `compile` makes.
@@ -39,6 +40,11 @@ pub struct Compiled {
 pub const TABLE_ROOM: usize = 0xFFD0;
 /// The word the blanks between two words become, before it is unescaped to a space.
 const SPACE: &[u8] = b"\\s";
+/// The bytes a phrase may have before it is too long, and a word's (one more).
+const MESSAGE_ROOM: usize = 0x80;
+const WORD_ROOM: u32 = 0x80;
+/// The most phrases and words one bundle indexes.
+const MOST_INDICES: usize = 0x10000;
 
 struct Word {
     /// As written in the file, which is what words are told apart by.
@@ -80,7 +86,7 @@ struct Token {
 }
 
 fn is_word_byte(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || byte >= 0x80
+    byte.is_ascii_alphanumeric() || !byte.is_ascii()
 }
 
 struct Source<'a>(&'a [u8]);
@@ -106,7 +112,7 @@ impl Source<'_> {
         let mut place = scan;
         loop {
             let byte = self.at(place);
-            if matches!(byte, 0 | 0x0A | 0x0D | b';') {
+            if matches!(byte, 0 | b'\n' | b'\r' | b';') {
                 return Ok(Token {
                     length: 0,
                     start: None,
@@ -114,7 +120,7 @@ impl Source<'_> {
                     after: place,
                 });
             }
-            if byte > 0x20 {
+            if byte > b' ' {
                 break;
             }
             place += 1;
@@ -133,11 +139,11 @@ impl Source<'_> {
         let escaped = |place: &mut usize, length: &mut u32| -> Result<(), Invalid> {
             let kind = self.at(*place);
             *place += 1;
-            if kind <= 0x20 {
+            if kind <= b' ' {
                 return Err(Invalid("language file: Invalid special symbol type"));
             }
             if kind == b'#' {
-                if self.at(*place) <= 0x20 || self.at(*place + 1) <= 0x20 {
+                if self.at(*place) <= b' ' || self.at(*place + 1) <= b' ' {
                     return Err(Invalid("language file: Invalid special symbol type"));
                 }
                 *length += 2;
@@ -155,7 +161,7 @@ impl Source<'_> {
                     let byte = self.within(place)?;
                     place += 1;
                     match byte {
-                        b'{' | b';' | 0x0A | 0x0D => {
+                        b'{' | b';' | b'\n' | b'\r' => {
                             return Err(Invalid("language file: Missing start or end of group"));
                         }
                         b'\\' => {
@@ -186,7 +192,7 @@ impl Source<'_> {
             }
             b'~' => {
                 for _ in 0..3 {
-                    if self.at(place) <= 0x20 {
+                    if self.at(place) <= b' ' {
                         return Err(Invalid("language file: Invalid DBCS type"));
                     }
                     place += 1;
@@ -257,8 +263,8 @@ fn unescaped(raw: &[u8]) -> Result<Vec<u8>, Invalid> {
             let kind = text.get(place).copied().unwrap_or(0);
             place += 1;
             let value = match kind {
-                b'n' => 0x0A,
-                b's' => 0x20,
+                b'n' => b'\n',
+                b's' => b' ',
                 b't' => 9,
                 b'1'..=b'9' => kind - b'0',
                 b'#' => {
@@ -320,13 +326,13 @@ pub fn compile(text: &[u8], arena_bytes: u32) -> Result<Compiled, Invalid> {
             match source.at(place) {
                 0 => break true,
                 b';' | 0x0D => {
-                    while source.within(place)? != 0x0A {
+                    while source.within(place)? != b'\n' {
                         place += 1;
                     }
                     place += 1;
                     lines += 1;
                 }
-                0x0A => {
+                b'\n' => {
                     place += 1;
                     lines += 1;
                 }
@@ -345,7 +351,7 @@ pub fn compile(text: &[u8], arena_bytes: u32) -> Result<Compiled, Invalid> {
             if byte == b';' {
                 return Err(Invalid("language file: Message body not defined"));
             }
-            if byte <= 0x20 {
+            if byte <= b' ' {
                 break;
             }
             counted += 1;
@@ -361,7 +367,7 @@ pub fn compile(text: &[u8], arena_bytes: u32) -> Result<Compiled, Invalid> {
             if byte == b';' {
                 return Err(Invalid("language file: Message body not defined"));
             }
-            if byte != 9 && byte != 0x20 {
+            if byte != b'\t' && byte != b' ' {
                 break;
             }
         }
@@ -383,7 +389,7 @@ pub fn compile(text: &[u8], arena_bytes: u32) -> Result<Compiled, Invalid> {
                 }
                 break token.after;
             }
-            if token.length > 0x7F {
+            if token.length >= WORD_ROOM {
                 return Err(Invalid("language file: Word too long"));
             }
             // The word, kept once.
@@ -414,7 +420,7 @@ pub fn compile(text: &[u8], arena_bytes: u32) -> Result<Compiled, Invalid> {
                     words.len() - 1
                 }
             };
-            if message.len() == 0x80 {
+            if message.len() == MESSAGE_ROOM {
                 return Err(Invalid("language file: Phrase too long"));
             }
             message.push(word);
@@ -460,7 +466,7 @@ pub fn compile(text: &[u8], arena_bytes: u32) -> Result<Compiled, Invalid> {
 
     // Offsets and numbers.
     let entries = messages.len() + words.len();
-    if entries > 0x10000 {
+    if entries > MOST_INDICES {
         return Err(Invalid("language file: More than 64K indices in bundle"));
     }
     let index_size = entries as u32 * 4;
@@ -576,12 +582,12 @@ fn words_of(
     let entry = id as usize * 4;
     let head = read_u32(table, entry)?;
     let flag = (head >> 24) as usize;
-    if flag < 0x80 {
+    if flag < BRANCH_FLAG {
         out.push(WordAt { entry, named_at });
         return Ok(());
     }
     let at = (head & 0x00FF_FFFF) as usize;
-    for child in 0..0x100 - flag {
+    for child in 0..FLAG_RANGE - flag {
         let name = at + child * 2;
         let id = u16::from_le_bytes([byte(table, name)?, byte(table, name + 1)?]);
         words_of(table, id as u32, Some(name), depth + 1, out)?;

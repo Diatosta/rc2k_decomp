@@ -1,4 +1,4 @@
-//! When the current car's entry in `listed_car_sounds` is not -1, its sound object (in the race's
+//! When the current car's entry in `listed_car_sounds` is not none, its sound object (in the race's
 //! sound objects) gets the cue 0xE5, a cue count of 0 and its update flag set (a reading: a sound
 //! to play).
 //!
@@ -15,18 +15,17 @@ use rc2k_core::physics::listed_cars::{CUE_E5, cue_e5_object};
 // Core: `rc2k_core::physics::listed_cars::{cue_e5_object, CUE_E5}`.
 fn sound_cue_e5_at(
     current: u32,
-    listed: [u32; 8],
+    listed: [Option<u32>; 8],
     sound: &crate::sound::owner::Sound,
 ) -> Result<(), Refused> {
     // `cue_e5_object` refuses a car past 7 before it asks for its entry.
     let object = cue_e5_object(current, |car| listed[car as usize])?;
     if let Some(number) = object {
         let o = SoundObject::of(sound, number)?;
-        let [(_, sound), (_, volume), (_, play)] = CUE_E5;
-        o.borrow_mut().cue_sound = sound;
-        o.borrow_mut().cue_volume = volume;
+        o.borrow_mut().cue_sound = Some(CUE_E5.sound);
+        o.borrow_mut().cue_volume = CUE_E5.volume;
         // The play switch, the cell the revs' new reading flag shares.
-        o.borrow_mut().new_revs = play;
+        o.borrow_mut().new_revs = CUE_E5.play;
     }
     Ok(())
 }

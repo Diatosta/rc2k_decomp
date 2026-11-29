@@ -306,13 +306,21 @@ impl MenuControl {
     /// The direction of a hat that is this control's, for the four moves.
     pub(crate) fn hat_bit(self) -> Option<u8> {
         match self {
-            MenuControl::Up => Some(1),
-            MenuControl::Right => Some(2),
-            MenuControl::Down => Some(4),
-            MenuControl::Left => Some(8),
+            MenuControl::Up => Some(hat::UP),
+            MenuControl::Right => Some(hat::RIGHT),
+            MenuControl::Down => Some(hat::DOWN),
+            MenuControl::Left => Some(hat::LEFT),
             _ => None,
         }
     }
+}
+
+/// The bits of a hat's direction word, one for each of the four directions.
+pub mod hat {
+    pub const UP: u8 = 1;
+    pub const RIGHT: u8 = 2;
+    pub const DOWN: u8 = 4;
+    pub const LEFT: u8 = 8;
 }
 
 impl Bindings {
@@ -617,6 +625,11 @@ impl Profile {
         }
         crate::input::known_devices::apply_defaults(&mut profile);
         profile
+    }
+
+    /// Puts the profile back to what `new` makes for a controller of `kind`, keeping the device.
+    pub fn reset(&mut self, kind: Kind) {
+        *self = Profile::new(self.device.clone(), kind);
     }
 
     /// The settings of axis `axis` (the default for one the profile has not set).
@@ -1034,6 +1047,33 @@ impl Row {
         Row::Menu(MenuControl::Tab),
     ];
 
+    /// The rows that bind the car's own actions to a button or a hat direction.
+    pub const DRIVING: [Row; 11] = [
+        Row::Left,
+        Row::Right,
+        Row::Accelerate,
+        Row::Brake,
+        Row::GearUp,
+        Row::GearDown,
+        Row::Handbrake,
+        Row::Camera,
+        Row::Pause,
+        Row::Lights,
+        Row::Reset,
+    ];
+
+    /// The H shifter's rows.
+    pub const SHIFTER: [Row; 8] = [
+        Row::Shifter(Gear::Forward(1)),
+        Row::Shifter(Gear::Forward(2)),
+        Row::Shifter(Gear::Forward(3)),
+        Row::Shifter(Gear::Forward(4)),
+        Row::Shifter(Gear::Forward(5)),
+        Row::Shifter(Gear::Forward(6)),
+        Row::Shifter(Gear::Forward(7)),
+        Row::Shifter(Gear::Reverse),
+    ];
+
     /// The rows the page lists before the menu controls: `LISTED`, and with the H shifter
     /// switched on the gears' too.
     pub fn listed(shifter: bool) -> &'static [Row] {
@@ -1116,6 +1156,18 @@ impl Row {
         })
     }
 
+    /// The digital rows that share this row's group (itself included): a button or a hat
+    /// direction is bound once within a group, while two groups may use the same one (a driving
+    /// action and a menu control are never read together). None for an axis row.
+    fn group(self) -> &'static [Row] {
+        match self {
+            Row::Shifter(_) => &Row::SHIFTER,
+            Row::Menu(_) => &Row::MENU,
+            Row::SteeringAxis | Row::AccelerateAxis | Row::BrakeAxis => &[],
+            _ => &Row::DRIVING,
+        }
+    }
+
     /// Whether the row takes an axis (the other rows take a button or a hat direction).
     pub fn takes_axis(self) -> bool {
         matches!(
@@ -1178,30 +1230,52 @@ pub fn detect(now: &RawInput, rest: &RawInput, axis_count: usize, axes: bool) ->
     None
 }
 
+impl Bindings {
+    /// The binding of a digital row; none for an axis row.
+    fn row_slot_mut(&mut self, row: Row) -> Option<&mut Option<Digital>> {
+        match row {
+            Row::Shifter(gear) => self.gear_mut(gear),
+            Row::Menu(control) => Some(self.menu_mut(control)),
+            _ => self.digital_mut(row.action()?),
+        }
+    }
+
+    /// Binds `input` to the digital row `row`. When another row of its group has `input`, that
+    /// row takes the binding `row` had (the keyboard page's swap), so a group never binds one
+    /// input twice.
+    fn bind_digital(&mut self, row: Row, input: Digital) {
+        let Some(slot) = self.row_slot_mut(row) else {
+            return;
+        };
+        let previous = slot.replace(input);
+        let clashing = row
+            .group()
+            .iter()
+            .copied()
+            .filter(|&other| other != row)
+            .find(|&other| self.row_slot_mut(other).is_some_and(|s| *s == Some(input)));
+        if let Some(other) = clashing
+            && let Some(slot) = self.row_slot_mut(other)
+        {
+            *slot = previous;
+        }
+    }
+}
+
 /// What the profile does for a learnt thing.
 /// - an axis for the accelerate and brake axis rows: a pedal when it rested at an end of its
 ///   travel (past three quarters), else one side of it, the side it moved to;
 /// - an axis for the steering row: steering, taking the side it moved to as right (moved the
 ///   other way, the axis is inverted);
-/// - a button or a hat direction: the digital row's binding.
+/// - a button or a hat direction: the digital row's binding; a row of its group (the driving
+///   actions, the shifter's gears, the menu controls) that has the input takes the one the
+///   learnt row had.
 ///
-/// A row never changes the bindings of the others: a button for accelerate leaves the axis
-/// that accelerates as it was.
+/// An axis row and a digital row never change each other: a button for accelerate leaves the
+/// axis that accelerates as it was.
 pub fn learn(profile: &mut Profile, row: Row, learned: Learned) {
     match learned {
-        Learned::Digital(digital) => {
-            if let Some(action) = row.action() {
-                if let Some(slot) = profile.bindings.digital_mut(action) {
-                    *slot = Some(digital);
-                }
-            } else if let Row::Shifter(gear) = row
-                && let Some(slot) = profile.bindings.gear_mut(gear)
-            {
-                *slot = Some(digital);
-            } else if let Row::Menu(control) = row {
-                *profile.bindings.menu_mut(control) = Some(digital);
-            }
-        }
+        Learned::Digital(digital) => profile.bindings.bind_digital(row, digital),
         Learned::Axis { axis, rest, now } => {
             let up = now > rest;
             let using = if rest.abs() > 3 * 32768 / 4 {
@@ -1220,6 +1294,22 @@ pub fn learn(profile: &mut Profile, row: Row, learned: Learned) {
                     profile.settings_mut(axis).invert = !up;
                 }
                 _ => {}
+            }
+        }
+    }
+}
+
+/// Takes the row's binding away: a digital row its button or hat direction, an axis row its axis
+/// (a menu control then takes the menus' default for the controller again).
+pub fn clear(profile: &mut Profile, row: Row) {
+    let bindings = &mut profile.bindings;
+    match row {
+        Row::SteeringAxis => bindings.steering_axis = None,
+        Row::AccelerateAxis => bindings.accelerate_axis = None,
+        Row::BrakeAxis => bindings.brake_axis = None,
+        _ => {
+            if let Some(slot) = bindings.row_slot_mut(row) {
+                *slot = None;
             }
         }
     }
@@ -1708,16 +1798,19 @@ mod tests {
     #[test]
     fn gears_are_learnt_shown_and_saved() {
         let mut p = Profile::new(id(), Kind::Wheel);
-        let found = Learned::Digital(Digital::Button { button: 4 });
         for (n, row) in Row::ALL[14..].iter().enumerate() {
             assert!(!row.takes_axis());
             assert_eq!(shown(&p, *row), Shown::Nothing);
-            learn(&mut p, *row, found);
-            assert_eq!(shown(&p, *row), Shown::Button(5), "row {n}");
+            learn(
+                &mut p,
+                *row,
+                Learned::Digital(Digital::Button { button: n as u8 }),
+            );
+            assert_eq!(shown(&p, *row), Shown::Button(n as u32 + 1), "row {n}");
             assert_eq!(Row::of_control(row.control()), Some(*row));
         }
         assert_eq!(p.bindings.gear_5, Some(Digital::Button { button: 4 }));
-        assert_eq!(p.bindings.reverse, Some(Digital::Button { button: 4 }));
+        assert_eq!(p.bindings.reverse, Some(Digital::Button { button: 7 }));
         let text = toml::to_string(&p).unwrap();
         for word in [
             "[bindings.gear_1]",
@@ -1827,13 +1920,15 @@ mod tests {
         let found = detect(&hat, &RawInput::default(), 6, false).unwrap();
         learn(&mut p, Row::Lights, found);
         assert_eq!(shown(&p, Row::Lights), Shown::Hat(HatDirection::Left));
+        // the cross's left was steer left: it swaps with what the lights had
+        assert_eq!(shown(&p, Row::Left), Shown::Button(7));
         // a button for accelerate leaves the axis that accelerates
-        let found = Learned::Digital(Digital::Button { button: 1 });
+        let found = Learned::Digital(Digital::Button { button: 9 });
         learn(&mut p, Row::Accelerate, found);
         assert!(p.bindings.accelerate_axis.is_some());
-        assert_eq!(shown(&p, Row::Accelerate), Shown::Button(2));
+        assert_eq!(shown(&p, Row::Accelerate), Shown::Button(10));
         assert_eq!(shown(&p, Row::BrakeAxis), Shown::Axis(4, Some(true)));
-        assert_eq!(shown(&p, Row::Left), Shown::Hat(HatDirection::Left));
+        assert_eq!(shown(&p, Row::Right), Shown::Hat(HatDirection::Right));
         // the wipers have no row and no binding: the race reads none
         assert_eq!(p.bindings.digital(Action::Wipers), None);
         // every listed row has its control number back
@@ -1885,5 +1980,140 @@ mod tests {
         let bare: Profile = toml::from_str("[device]\nname = \"X\"\nnth = 1\n").unwrap();
         assert_eq!(bare.full_rotation_degrees, 900);
         assert_eq!(bare.bindings, Bindings::default());
+    }
+
+    fn button(button: u8) -> Learned {
+        Learned::Digital(Digital::Button { button })
+    }
+
+    #[test]
+    fn learning_an_input_another_driving_action_has_swaps_the_two() {
+        // a gamepad: B (button 1) is the handbrake
+        let mut p = Profile::new(id(), Kind::Pad);
+        let b = p.bindings.handbrake;
+        assert_eq!(b, Some(Digital::Button { button: 1 }));
+        let accelerate_before = p.bindings.accelerate;
+        assert_eq!(accelerate_before, None);
+        learn(&mut p, Row::Accelerate, button(1));
+        assert_eq!(p.bindings.accelerate, b);
+        // the handbrake has what accelerate had: nothing
+        assert_eq!(p.bindings.handbrake, accelerate_before);
+        // a second swap, with both bound
+        learn(&mut p, Row::Brake, button(0));
+        assert_eq!(p.bindings.brake, Some(Digital::Button { button: 0 }));
+        assert_eq!(p.bindings.gear_up, None);
+        learn(&mut p, Row::Brake, button(1));
+        assert_eq!(p.bindings.brake, Some(Digital::Button { button: 1 }));
+        assert_eq!(p.bindings.accelerate, Some(Digital::Button { button: 0 }));
+        // learning what the row already has changes nothing
+        let before = p.bindings.clone();
+        learn(&mut p, Row::Brake, button(1));
+        assert_eq!(p.bindings, before);
+    }
+
+    #[test]
+    fn a_hat_direction_swaps_like_a_button_and_axes_are_left_alone() {
+        let mut p = Profile::new(id(), Kind::Pad);
+        let left = Digital::Hat {
+            hat: 0,
+            direction: HatDirection::Left,
+        };
+        let steer_axis = p.bindings.steering_axis;
+        let accelerate_axis = p.bindings.accelerate_axis;
+        learn(&mut p, Row::Right, Learned::Digital(left));
+        assert_eq!(p.bindings.right, Some(left));
+        assert_eq!(
+            p.bindings.left,
+            Some(Digital::Hat {
+                hat: 0,
+                direction: HatDirection::Right
+            })
+        );
+        // a button on accelerate beside the axis that accelerates: both stay
+        learn(&mut p, Row::Accelerate, button(9));
+        assert_eq!(p.bindings.accelerate_axis, accelerate_axis);
+        assert_eq!(p.bindings.steering_axis, steer_axis);
+    }
+
+    #[test]
+    fn the_driving_the_shifter_and_the_menu_groups_are_independent() {
+        let mut p = Profile::new(id(), Kind::Pad);
+        learn(&mut p, Row::Menu(MenuControl::Enter), button(1));
+        // the handbrake still has button 1, and the menu control too
+        assert_eq!(p.bindings.handbrake, Some(Digital::Button { button: 1 }));
+        assert_eq!(p.bindings.menu_enter, Some(Digital::Button { button: 1 }));
+        learn(&mut p, Row::Shifter(Gear::Forward(1)), button(1));
+        assert_eq!(p.bindings.handbrake, Some(Digital::Button { button: 1 }));
+        assert_eq!(p.bindings.menu_enter, Some(Digital::Button { button: 1 }));
+        // within the menu group: a swap
+        learn(&mut p, Row::Menu(MenuControl::Back), button(3));
+        learn(&mut p, Row::Menu(MenuControl::Back), button(1));
+        assert_eq!(p.bindings.menu_back, Some(Digital::Button { button: 1 }));
+        assert_eq!(p.bindings.menu_enter, Some(Digital::Button { button: 3 }));
+        // within the shifter: a swap
+        learn(&mut p, Row::Shifter(Gear::Forward(2)), button(5));
+        learn(&mut p, Row::Shifter(Gear::Reverse), button(5));
+        assert_eq!(p.bindings.reverse, Some(Digital::Button { button: 5 }));
+        assert_eq!(p.bindings.gear_2, None);
+    }
+
+    #[test]
+    fn the_groups_hold_the_rows_that_share_an_input() {
+        let driving: Vec<Row> = Row::LISTED
+            .into_iter()
+            .filter(|row| !row.takes_axis())
+            .collect();
+        assert_eq!(driving, Row::DRIVING);
+        assert_eq!(Row::ALL[14..], Row::SHIFTER);
+        for row in Row::DRIVING {
+            assert_eq!(row.group(), Row::DRIVING);
+        }
+        assert!(Row::AccelerateAxis.group().is_empty());
+        assert_eq!(Row::Shifter(Gear::Reverse).group(), Row::SHIFTER);
+        assert_eq!(Row::Menu(MenuControl::Tab).group(), Row::MENU);
+    }
+
+    #[test]
+    fn clearing_takes_a_rows_binding_away_and_only_that() {
+        let mut p = Profile::new(id(), Kind::Pad);
+        let before = p.bindings.clone();
+        clear(&mut p, Row::Handbrake);
+        assert_eq!(p.bindings.handbrake, None);
+        assert_eq!(shown(&p, Row::Handbrake), Shown::Nothing);
+        clear(&mut p, Row::AccelerateAxis);
+        assert_eq!(p.bindings.accelerate_axis, None);
+        assert_eq!(p.bindings.brake_axis, before.brake_axis);
+        clear(&mut p, Row::SteeringAxis);
+        assert_eq!(p.bindings.steering_axis, None);
+        let expected = Bindings {
+            handbrake: None,
+            accelerate_axis: None,
+            steering_axis: None,
+            ..before
+        };
+        assert_eq!(p.bindings, expected);
+        // a cleared binding is absent from the file and reads back as absent
+        let text = toml::to_string(&p).unwrap();
+        assert!(!text.contains("[bindings.handbrake]"));
+        assert_eq!(toml::from_str::<Profile>(&text).unwrap(), p);
+        // menu and shifter rows too
+        learn(&mut p, Row::Menu(MenuControl::Up), button(2));
+        learn(&mut p, Row::Shifter(Gear::Forward(3)), button(4));
+        clear(&mut p, Row::Menu(MenuControl::Up));
+        clear(&mut p, Row::Shifter(Gear::Forward(3)));
+        assert_eq!((p.bindings.menu_up, p.bindings.gear_3), (None, None));
+    }
+
+    #[test]
+    fn the_default_controls_are_what_a_new_controller_gets() {
+        for kind in [Kind::Pad, Kind::Wheel, Kind::Joystick] {
+            let mut p = Profile::new(id(), kind);
+            learn(&mut p, Row::Accelerate, button(1));
+            clear(&mut p, Row::SteeringAxis);
+            p.settings_mut(0).invert = true;
+            p.shifter = true;
+            p.reset(kind);
+            assert_eq!(p, Profile::new(id(), kind));
+        }
     }
 }

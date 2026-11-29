@@ -17,9 +17,8 @@
 //! entry is made, and `emit_rolling_particles_rated`'s.
 
 use crate::effects::emit_rolling_particles_rated::emit_rolling_particles_rated;
-use crate::effects::emitters::car_with_matrix;
-use crate::effects::emitters::emitting_car;
 use crate::effects::emitters::*;
+use crate::effects::entry_kind;
 use crate::effects::jitter_point::jitter_point;
 use crate::effects::owner::Effects;
 use crate::effects::particles_store::Particles;
@@ -57,10 +56,10 @@ struct Pace {
 fn pace(effects: &Effects, wheel: &MarkRecord) -> Result<Pace, Refused> {
     Ok({
         let grown = x87::abs_sum_to_int_kept(
-            &wheel.local_velocity_z,
-            &wheel.local_velocity_x,
-            &wheel.driven_speed,
-            wheel.pace.get(),
+            wheel.local_velocity_z,
+            wheel.local_velocity_x,
+            wheel.driven_speed,
+            wheel.pace,
         );
         if grown.0 < STEP {
             return Ok(Pace {
@@ -70,14 +69,14 @@ fn pace(effects: &Effects, wheel: &MarkRecord) -> Result<Pace, Refused> {
         }
         let [k1, k2, least] = strength_k(effects);
         let (kept, status) = x87::abs_blend_compare(
-            &wheel.local_velocity_x,
+            wheel.local_velocity_x,
             k1,
-            &wheel.driven_speed,
-            &wheel.local_velocity_z,
+            wheel.driven_speed,
+            wheel.local_velocity_z,
             k2,
             least,
         );
-        let under = status & 0x700 == 0x100;
+        let under = status & x87::C0_TO_C2 == x87::C0;
         Pace {
             grown,
             strength: Some((kept, under)),
@@ -90,6 +89,7 @@ fn refusal(
     effects: &Effects,
     ring: &Ring,
     wheel: &MarkRecord,
+    object: &CarEffects,
 ) -> Result<Option<&'static str>, Refused> {
     Ok({
         match pace(effects, wheel)?.strength {
@@ -97,7 +97,7 @@ fn refusal(
             _ => return Ok(None),
         }
         next_entry(ring)?;
-        if !car_with_matrix(effects)? {
+        if !effects.has_whole(object) {
             return Ok(Some("a null car object or matrix"));
         }
         None
@@ -108,31 +108,31 @@ fn refusal(
 fn emit_particle_1(
     particles: &Particles,
     ring: &Ring,
-    wheel: &MarkRecord,
+    wheel: &mut MarkRecord,
     object: &CarEffects,
     effects: &Effects,
 ) -> Result<(), Refused> {
     {
-        if let Some(why) = refusal(effects, ring, wheel)? {
+        if let Some(why) = refusal(effects, ring, wheel, object)? {
             return Err(BadInput(why).into());
         }
-        let mut set = particles.kind1_set.borrow_mut();
-        let flags = wheel.flags.get();
+        let mut set = particles.rolling_dust_set.borrow_mut();
+        let flags = wheel.flags;
         let p = pace(effects, wheel)?;
         ring.work.borrow_mut().whole = p.grown.0 as u32;
-        wheel.pace.set(p.grown.1.to_bits());
+        wheel.pace = p.grown.1.to_bits();
         let Some((kept, under)) = p.strength else {
             return Ok(());
         };
         let rest = p.grown.0 % STEP;
         ring.work.borrow_mut().whole = rest as u32;
-        wheel.pace.set(x87::from_int(rest).to_bits());
+        wheel.pace = x87::from_int(rest).to_bits();
         ring.work.borrow_mut().whole = kept;
         if under {
             return Ok(());
         }
         let one = effects.setup.floats.one;
-        if x87::compare_status(kept, one) != 0x100 {
+        if x87::compare_status(kept, one) != x87::C0 {
             ring.work.borrow_mut().whole = one.to_bits();
         }
         let strength: u32 = ring.work.borrow().whole;
@@ -143,15 +143,19 @@ fn emit_particle_1(
         if next_entry(ring)?.is_none() {
             return Ok(());
         }
-        let e = take_entry(ring, effects, object.tag.get() & 0xFF_FFFF, 1)?;
+        let e = take_entry(
+            ring,
+            effects,
+            object.tag & 0xFF_FFFF,
+            entry_kind::ROLLING_DUST,
+        )?;
         let slot = crate::effects::ring_entries::Slot::new(ring, e);
-        let car = emitting_car(effects)?;
+        let car = object;
         let m = &car.whole(&*effects.car_parts()?)?;
         let side = (next_c5_plain(&mut set.side_random) & 0x3FFF) as i32 - 0x2000;
-        effects.setup.frame.emit_side.set(side as u32);
         let place: [[u8; 10]; 3] = crate::effects::try_from_fn(|k| {
             Ok(x87::plus_int_times_80(
-                &wheel.place[k],
+                wheel.place[k],
                 effects.kinds.emitter.borrow().side_b[k],
                 side,
             ))
@@ -168,15 +172,11 @@ fn emit_particle_1(
                 let k4 = 4 * k as u32;
                 let f = [0, 1, 2].map(|i| set.motion_k[3 * k + i]);
                 x87::three_products_80([
-                    [matrix_float(m, k4)?, wheel.local_velocity_x.get(), f[0]],
-                    [
-                        matrix_float(m, 0x20 + k4)?,
-                        wheel.local_velocity_z.get(),
-                        f[1],
-                    ],
+                    [matrix_float(m, k4)?, wheel.local_velocity_x, f[0]],
+                    [matrix_float(m, 0x20 + k4)?, wheel.local_velocity_z, f[1]],
                     [
                         effects.kinds.emitter.borrow().side_b[k],
-                        wheel.driven_speed.get(),
+                        wheel.driven_speed,
                         f[2],
                     ],
                 ])
@@ -201,7 +201,7 @@ fn emit_particle_1(
         slot.put(|en| &mut en.alpha, fade.to_bits())?;
         slot.put(|en| &mut en.car, effects.kinds.emitter.borrow().car)?;
         slot.put(|en| &mut en.size_goal, SIZE)?;
-        slot.put(|en| &mut en.car_pace, car.pace.get())?;
+        slot.put(|en| &mut en.car_pace, car.pace)?;
         slot.put(
             |en| &mut en.size,
             x87::int_times(SIZE as i32, set.size_k).to_bits(),
@@ -214,11 +214,11 @@ fn emit_particle_1(
 pub fn emit_rolling_dust(
     particles: &Particles,
     ring: &Ring,
-    wheel: &MarkRecord,
+    wheel: &mut MarkRecord,
     object: &CarEffects,
     effects: &Effects,
 ) -> Result<(), Refused> {
-    if particles.kind1_choice.get() != 0 {
+    if particles.rated_rolling_choice.get() {
         emit_rolling_particles_rated(particles, ring, wheel, object, effects)
     } else {
         emit_particle_1(particles, ring, wheel, object, effects)

@@ -18,8 +18,8 @@ pub fn ease_down(value: &mut u32, target: u32) -> u32 {
 
 /// Unless `blocked`, `value` follows `target` << 8: set to it when `jump` is set, else stepped
 /// by 4 towards it. Returns the goal, None when blocked.
-pub fn ease_value(blocked: u32, jump: u32, target: u32, value: &mut u32) -> Option<u32> {
-    if blocked != 0 {
+pub fn ease_value(blocked: bool, jump: u32, target: u32, value: &mut u32) -> Option<u32> {
+    if blocked {
         return None;
     }
     let goal = target << 8;
@@ -64,12 +64,12 @@ mod tests {
     #[test]
     fn follows() {
         let mut v = 0;
-        assert_eq!(ease_value(1, 0, 1, &mut v), None);
-        assert_eq!(ease_value(0, 0, 1, &mut v), Some(0x100));
+        assert_eq!(ease_value(true, 0, 1, &mut v), None);
+        assert_eq!(ease_value(false, 0, 1, &mut v), Some(0x100));
         assert_eq!(v, 4);
-        assert_eq!(ease_value(0, 1, 1, &mut v), Some(0x100));
+        assert_eq!(ease_value(false, 1, 1, &mut v), Some(0x100));
         assert_eq!(v, 0x100);
-        assert_eq!(ease_value(0, 0, 0, &mut v), Some(0));
+        assert_eq!(ease_value(false, 0, 0, &mut v), Some(0));
         assert_eq!(v, 0xFC);
     }
 }

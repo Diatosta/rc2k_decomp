@@ -16,14 +16,14 @@ use crate::race::owner_shared::RaceShared;
 /// screen (fixed: `wiki/Fixed-bugs.md`, "Split-screen divider left in a replay").
 pub(super) fn shown_layout(shared: &RaceShared) -> u32 {
     {
-        let views = shared.view.get().views.get();
+        let views = shared.view().views;
         if views == 1 {
             0
         } else if views > 2 {
             // Three or four players: the larger split screen's layout, by their count.
             views.min(4)
         } else {
-            shared.vars.get().split.get()
+            shared.vars().split
         }
     }
 }
@@ -53,10 +53,11 @@ pub fn overlay_pass(
         race.frame.panel.borrow().hud_flags[0],
         race.frame.panel.borrow().hud_flags[1],
     ];
-    if race.shared.view.get().views.get() == 2 {
+    if race.shared.view().views == 2 {
         for n in 0..2 {
-            if race.frame.cars.car(n)?.view_covered.get() != 0 {
-                let value = race.frame.panel.borrow().hud_flags[n] & 0x40;
+            if race.frame.cars.car(n)?.view_covered {
+                let value =
+                    race.frame.panel.borrow().hud_flags[n] & rc2k_core::hud::pieces::PROGRESS_BAR;
                 race.frame.panel.borrow_mut().hud_flags[n] = value;
                 race.frame.panel.borrow_mut().lights[n].width = 0;
             }
@@ -81,8 +82,11 @@ pub fn overlay_pass(
     crate::scene::full_view_window::full_view_window(race, scene, system);
     crate::scene::set_render_state::set_render_state(part, 3, 3);
     // Read by the next frame's first view (`view_scratch::filter_input`) and the menus.
-    polygons.scalars.borrow_mut().plain_first = 1;
-    polygons.scalars.borrow_mut().plain_second = 1;
+    {
+        let mut scalars = polygons.scalars.borrow_mut();
+        scalars.filter.first_plain = true;
+        scalars.filter.second_plain = true;
+    }
     crate::hud::draw_view_strips::draw_view_strips(&crate::hud::draw_view_strip::Overlay {
         race,
         scratch,

@@ -6,7 +6,7 @@
 //! value, whose upper half the conversion gets as it was, and pixels of other sizes are not
 //! read (the last value is used). Refuses what `open_stream` refuses.
 
-use crate::errors::Refused;
+use crate::errors::{BadInput, Refused};
 use crate::files::search::DIRECTORY;
 use crate::files::stream::with_stream;
 use crate::files::write_stream_block::write_stream_all;
@@ -66,7 +66,7 @@ pub fn write_screen_pcx(
 ) -> Result<bool, Refused> {
     // A frame the GPU holds (a race, a replay's view, a 3D menu) is not in the canvas yet: the
     // picture would be the canvas's key colour where the 3D is.
-    if let Some(screen) = crate::d3d::device::screen(system.session.screen.get()) {
+    if let Some(screen) = crate::draw_calls::fans::noted::screen(&system.session.screen.copied()) {
         crate::render::bring_back(&screen);
     }
     let path = match name {
@@ -74,12 +74,21 @@ pub fn write_screen_pcx(
         None => next_snapshot_path(),
     };
     with_stream(|stream| {
-        if !crate::files::open_stream::open_stream(stream, &path, 1)? {
+        if let Err(failure) = crate::files::open_stream::open_stream(
+            stream,
+            &path,
+            rc2k_core::files::io::Mode::Create,
+        )? {
+            crate::files::log_failure("opening the screenshot", &path, &failure);
             return Ok(false);
         }
         let mut ok = match picture(gfx, system)? {
             Some(png) => {
                 let written = write_stream_all(stream, &png)?;
+                if let Err(failure) = &written {
+                    crate::files::log_failure("writing the screenshot", &path, failure);
+                }
+                let written = written.is_ok();
                 // The browser keeps no file the player can reach: the picture is also handed
                 // over as a download.
                 #[cfg(web)]
@@ -95,7 +104,10 @@ pub fn write_screen_pcx(
             None => false,
         };
         let closed = crate::files::close_stream::close_stream(stream)?;
-        ok = ok && closed;
+        if let Err(failure) = &closed {
+            crate::files::log_failure("closing the screenshot", &path, failure);
+        }
+        ok = ok && closed.is_ok();
         Ok(ok)
     })
     .inspect(|&written| {
@@ -115,8 +127,10 @@ fn picture(
     let mut carried: u32 = 0x80;
     let mut rgb = Vec::new();
     let width = gfx.drawing.draw_surface.width.get();
-    let mut y = 0u32;
-    loop {
+    if rows.count() == 0 {
+        return Err(BadInput("a surface without rows").into());
+    }
+    for y in 0..rows.count() {
         let format =
             crate::gfx::pixel_format::layout(system, gfx, gfx.drawing.draw_surface.format.get())?;
         // The row's pixels (none for other sizes).
@@ -149,10 +163,6 @@ fn picture(
         let w = width as usize;
         for x in 0..w {
             rgb.extend_from_slice(&[planes[x], planes[w + x], planes[2 * w + x]]);
-        }
-        y += 1;
-        if y == rows.count() {
-            break;
         }
     }
     Ok(Some(rc2k_core::gfx::png_write::encode_rgb(

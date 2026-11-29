@@ -8,16 +8,15 @@ use crate::drive::finish_store::Finish;
 use crate::physics::camera_store::CameraWork;
 use crate::physics::contact_store::{ContactWork, ProbeLists};
 use crate::physics::ground_query::GroundSearch;
-use crate::physics::wheel_work::WheelWork;
 use crate::race::groups_store::ViewAndRecords;
 use std::sync::OnceLock;
 
 /// `(offset, store, field path)`, sorted by offset.
 #[rustfmt::skip]
 const FIELDS: &[(usize, &str, &str)] = &[
-    (0x1C2C64, "owners.race.replay.viewer_panel.texel_scale", ""),
-    (0x1C2C68, "owners.race.replay.viewer_panel.reciprocal_width_800", ""),
-    (0x1C2C6C, "owners.race.replay.viewer_panel.reciprocal_height_600", ""),
+    (0x1C2C64, "owners.race.replay.viewer_panel", ".texel_scale"),
+    (0x1C2C68, "owners.race.replay.viewer_panel", ".reciprocal_width_800"),
+    (0x1C2C6C, "owners.race.replay.viewer_panel", ".reciprocal_height_600"),
     (0x1C5CFC, "owners.race.course.numbers", ".hundredth_a"),
     (0x1C5D00, "owners.race.course.numbers", ".two_and_a_quarter"),
     (0x1C5D14, "owners.race.course.numbers", ".hundred"),
@@ -230,18 +229,18 @@ const FIELDS: &[(usize, &str, &str)] = &[
     (0x223AE4, "owners.race.shared.buffers.engine_tables", ".sines[0]"),
     (0x223AE8, "owners.race.shared.buffers.engine_tables", ".sines[1]"),
     (0x223AF4, "owners.race.shared.buffers.engine_tables", ".sines[4]"),
-    (0x223DA8, "owners.race.shared.vars.mud_scale_a", "[0]"),
-    (0x223DAC, "owners.race.shared.vars.mud_scale_a", "[1]"),
+    (0x223DA8, "owners.race.shared.vars", ".mud_scale_a[0]"),
+    (0x223DAC, "owners.race.shared.vars", ".mud_scale_a[1]"),
     (0x22400C, "owners.scene.draw_work", ".scratch"),
     (0x22401C, "owners.scene.draw_work", ".work_float_a"),
     (0x224020, "owners.scene.draw_work", ".work_float_b"),
     (0x224040, "owners.scene.draw_work", ".surface_point[0]"),
     (0x224044, "owners.scene.draw_work", ".surface_point[1]"),
     (0x224048, "owners.scene.draw_work", ".surface_point[2]"),
-    (0x237638, "owners.scene.line_and_shake", ".camera_shake_x"),
-    (0x23763C, "owners.scene.line_and_shake", ".camera_shake_y"),
-    (0x237640, "owners.scene.line_and_shake", ".camera_shake_z"),
-    (0x237644, "owners.scene.line_and_shake", ".camera_shake_listener"),
+    (0x237638, "owners.race.shared.line_and_shake", ".camera_shake_x"),
+    (0x23763C, "owners.race.shared.line_and_shake", ".camera_shake_y"),
+    (0x237640, "owners.race.shared.line_and_shake", ".camera_shake_z"),
+    (0x237644, "owners.race.shared.line_and_shake", ".camera_shake_listener"),
     (0x239824, "owners.race.physics.ground_search", ".x"),
     (0x23982C, "owners.race.physics.ground_search", ".z"),
     (0x24BB38, "owners.race.replay.finish", ".car_lift"),
@@ -602,18 +601,16 @@ fn work_field(path: &str) -> Option<WorkBits> {
     }
 }
 
-/// The start and tables work (not walked by path: its one place here is `view_share`).
-const TABLES: &str = "owners.race.shared.tables";
 /// The race's work variables (a plain record, not walked): its one place here is `patch_factors[1]`.
 const WORK: &str = "owners.race.shared.work";
 
 /// The best-line place and the camera shake (plain fields, not cells): their registry name.
-const LINE_AND_SHAKE: &str = "owners.scene.line_and_shake";
+const LINE_AND_SHAKE: &str = "owners.race.shared.line_and_shake";
 
 /// How a field of the best-line place and camera shake is read and written as bits.
 type ShakeBits = (
-    fn(&crate::scene::line_shake_store::LineAndShake) -> u32,
-    fn(&mut crate::scene::line_shake_store::LineAndShake, u32),
+    fn(&crate::race::line_shake_store::LineAndShake) -> u32,
+    fn(&mut crate::race::line_shake_store::LineAndShake, u32),
 );
 
 /// The best-line and shake record's field at `path`.
@@ -697,46 +694,6 @@ fn contact_word<'a>(work: &'a mut ContactWork, path: &str) -> Option<&'a mut u32
         _ => return None,
     };
     array.get_mut(index)
-}
-
-/// The drive's working figures (plain fields, not cells): their registry name.
-const WHEEL_WORK: &str = "owners.race.physics.wheel_work";
-
-/// The word of the drive's working figures at `path` (`.name[index]`).
-fn wheel_word<'a>(work: &'a mut WheelWork, path: &str) -> Option<&'a mut u32> {
-    let (name, index) = path.strip_suffix(']')?.rsplit_once('[')?;
-    let array = match name {
-        ".wheel_slips" => &mut work.wheel_slips[..],
-        ".drive_forces" => &mut work.drive_forces[..],
-        ".drive_slip" => &mut work.drive_slip[..],
-        _ => return None,
-    };
-    array.get_mut(index.parse::<usize>().ok()?)
-}
-
-/// The gearbox figures (plain cells, not walked): their registry name.
-const GEAR: &str = "owners.race.physics.gear";
-
-/// The gearbox figures' cell at `path`.
-fn gear_cell<'a>(
-    gear: &'a crate::physics::gear_store::GearFigures,
-    path: &str,
-) -> Option<&'a dyn crate::memory::session::Cell32> {
-    Some(match path {
-        ".shift_up_point" => &gear.shift_up_point,
-        ".shift_down_point" => &gear.shift_down_point,
-        ".shift_down_clutch_point" => &gear.shift_down_clutch_point,
-        ".shift_ratio_figure" => &gear.shift_ratio_figure,
-        ".drive_torque_figure" => &gear.drive_torque_figure,
-        ".figures[0]" => &gear.figures[0],
-        ".figures[1]" => &gear.figures[1],
-        ".figures[2]" => &gear.figures[2],
-        ".figures[3]" => &gear.figures[3],
-        ".test_marks[0]" => &gear.test_marks[0],
-        ".test_marks[1]" => &gear.test_marks[1],
-        ".test_marks[2]" => &gear.test_marks[2],
-        _ => return None,
-    })
 }
 
 /// The registry name the game's float constants are read under.
@@ -865,14 +822,6 @@ fn store_bytes(name: &str, path: &str) -> Option<Vec<u8>> {
         let mut work = *super::own::race().course.course.borrow();
         return Some(course_word(&mut work, path)?.to_le_bytes().to_vec());
     }
-    if name == WHEEL_WORK {
-        let mut work = super::own::race().physics.wheel_work().borrow().clone();
-        return Some(wheel_word(&mut work, path)?.to_le_bytes().to_vec());
-    }
-    if name == GEAR {
-        let cell = gear_cell(super::own::race().physics.gear(), path)?;
-        return Some(cell.bits().to_le_bytes().to_vec());
-    }
     if name == FINISH {
         let (get, _) = finish_field(path)?;
         return Some(
@@ -888,7 +837,7 @@ fn store_bytes(name: &str, path: &str) -> Option<Vec<u8>> {
     if name == LINE_AND_SHAKE {
         let (get, _) = shake_field(path)?;
         return Some(
-            get(&super::own::scene().line_and_shake())
+            get(&super::own::race().shared.line_and_shake())
                 .to_le_bytes()
                 .to_vec(),
         );
@@ -922,10 +871,6 @@ fn store_bytes(name: &str, path: &str) -> Option<Vec<u8>> {
         let mut tables = super::own::race().shared.physics_tables().clone();
         let word = tables.word_mut(path)?;
         return Some(word.bits().to_le_bytes().to_vec());
-    }
-    if name == TABLES && path == ".view_share" {
-        let share = super::own::race().shared.tables().view_share.get();
-        return Some(share.to_bits().to_le_bytes().to_vec());
     }
     if name == VIEW {
         let (get, _) = view_field(path)?;
@@ -1004,27 +949,6 @@ fn set_store_bytes(name: &str, path: &str, bytes: &[u8]) -> bool {
         *slot = u32::from_le_bytes(word);
         return true;
     }
-    if name == WHEEL_WORK {
-        let Ok(word) = <[u8; 4]>::try_from(bytes) else {
-            return false;
-        };
-        let mut work = super::own::race().physics.wheel_work().borrow_mut();
-        let Some(slot) = wheel_word(&mut work, path) else {
-            return false;
-        };
-        *slot = u32::from_le_bytes(word);
-        return true;
-    }
-    if name == GEAR {
-        let Ok(word) = <[u8; 4]>::try_from(bytes) else {
-            return false;
-        };
-        let Some(cell) = gear_cell(super::own::race().physics.gear(), path) else {
-            return false;
-        };
-        cell.set_bits(u32::from_le_bytes(word));
-        return true;
-    }
     if name == FINISH {
         let (Some((_, set)), Ok(word)) = (finish_field(path), <[u8; 4]>::try_from(bytes)) else {
             return false;
@@ -1050,7 +974,7 @@ fn set_store_bytes(name: &str, path: &str, bytes: &[u8]) -> bool {
             return false;
         };
         set(
-            &mut super::own::scene().line_and_shake_mut(),
+            &mut super::own::race().shared.line_and_shake_mut(),
             u32::from_le_bytes(word),
         );
         return true;
@@ -1103,14 +1027,6 @@ fn set_store_bytes(name: &str, path: &str, bytes: &[u8]) -> bool {
             return false;
         };
         slot.set_bits(u32::from_le_bytes(word));
-        return true;
-    }
-    if name == TABLES && path == ".view_share" {
-        let Ok(word) = <[u8; 4]>::try_from(bytes) else {
-            return false;
-        };
-        let share = &super::own::race().shared.tables().view_share;
-        share.set(f32::from_bits(u32::from_le_bytes(word)));
         return true;
     }
     if name == VIEW {

@@ -16,10 +16,10 @@ fn stage_record_in(
 ) -> Result<RecordRef, BadInput> {
     let base = system
         .records()
-        .stage_tables
+        .stage_tables()
         .level_table(play.arcade.read().level)?;
     crate::records::stages_store::row(
-        &system.records().stage_tables,
+        &system.records().stage_tables(),
         base,
         play.arcade.read().stage,
     )
@@ -41,9 +41,9 @@ fn draw_stage_best_and_fastest(
         let record = stage_record_in(system, play)?;
         let units = crate::strings::units::units(o.strings);
         crate::strings::append_speed::append_speed(
-            crate::strings::append_string_by_id::StringOwners::of(o),
+            o.string_owners(),
             record
-                .record(&system.records().stage_tables)?
+                .record(&system.records().stage_tables())?
                 .holder(RecordHolder::Fastest)
                 .speed,
             true,
@@ -60,12 +60,12 @@ fn draw_stage_best_and_fastest(
             figure: times.head.key,
         };
         let held = record
-            .record(&system.records().stage_tables)?
+            .record(&system.records().stage_tables())?
             .holder(RecordHolder::Fastest);
         let top = Holder {
             nation: held.nation,
             name: HeldText::Held(
-                record.holder_text(&system.records().stage_tables, RecordHolder::Fastest)?,
+                record.holder_text(&system.records().stage_tables(), RecordHolder::Fastest)?,
             ),
             car: held.car,
             figure: held.speed,
@@ -113,7 +113,9 @@ pub fn draw_rally_stage_info(
     )?;
     let times = crate::screens::stage_panel::best_of(
         course_times,
-        record.record(&system.records().stage_tables)?.event_slot(),
+        record
+            .record(&system.records().stage_tables())?
+            .event_slot(),
     )?;
     draw_stage_best_and_fastest(o, play, system, &times, canvas)
 }

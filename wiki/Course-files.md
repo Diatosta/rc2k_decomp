@@ -45,7 +45,7 @@ space after the points is used for points it makes while drawing.
 | `0x08` | u32 | Number of faces. Must be 1 .. `0xFFFFF`. |
 | `0x0C` | u32 | Number of points. |
 | `0x10` | u32 | Not read. |
-| `0x14` | u32 | A face number kept with the start place below; `0xFFFFFFFF` for none. |
+| `0x14` | u32 | Not read (a face number, `0xFFFFFFFF` for none, in the game's files). |
 | `0x2C` | u32 | A camera figure of the saved view. |
 | `0x4C` | u32 | The saved view's heading. |
 | `0x6C` | u32 | The saved view's depth figure. |
@@ -198,7 +198,7 @@ Every field is a u32 or a table of u32 unless noted.
 | `0x18C8` | 3 × `0x100` | Three lists of picture numbers that the stage loads besides its textures. |
 | `0x1BC8` | 4 | How many cells away the course is drawn. |
 | `0x1BCC` | `0x400` | A tint for each of the 256 textures. |
-| `0x1FCC` .. `0x204B` | 4 each | The draw distance: the current values, then six tables of five entries (one per draw-distance setting) for the reach and the fog distances. |
+| `0x1FCC` .. `0x204B` | 4 each | The draw distance: the current values, the level, then six tables of five entries (one per level) for the reach and the fog distances. The game has no draw distance option; it takes the entry of the level the file holds. |
 | `0x204C` | 3 × 4 | The colour of this stage's mud: red, green, blue. |
 | `0x2058` | 4 | The scale of the shine on cars. |
 | `0x205C`, `0x2064` | 4, 8 | Figures for the roughness of the surface under the wheels. |

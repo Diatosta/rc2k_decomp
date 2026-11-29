@@ -8,8 +8,8 @@
 
 use super::CodeError;
 use crate::saves::entries::{
-    BestTime, ENTRY_LEN, Entry, Field, NAME_MOVED, PER_LIST, RECORD_FIELDS, Ranked, SCORE_FIELDS,
-    TIME_FIELDS, TIME_LEN,
+    BestTime, ENTRY_LEN, Entry, Field, NAME_MOVED, NAME_ROOM, PER_LIST, RECORD_FIELDS, Ranked,
+    SCORE_FIELDS, TIME_FIELDS, TIME_LEN,
 };
 use crate::saves::scores::{ENTRY_LEN as SCORE_LEN, NAME_MOVED as SCORE_NAME_MOVED, ScoreEntry};
 
@@ -39,7 +39,7 @@ trait Item: Copy {
     /// The fields a ranking moves, from `from`.
     fn take(&mut self, from: &Self, fields: &[Field]);
     fn made_up(&self, names: &DriverNames) -> bool {
-        self.player() == 0 && names.has(&self.name()[..0x20])
+        self.player() == 0 && names.has(&self.name()[..NAME_ROOM])
     }
 }
 
@@ -266,7 +266,13 @@ pub struct StageRecord {
 pub const RECORD_LEN: usize = 0xA4;
 /// The parts of a stage record a new holder changes: the class times and speeds, and both
 /// holders.
-const RECORD_PARTS: [std::ops::Range<usize>; 2] = [0x18..0x34, 0x54..RECORD_LEN];
+const RECORD_PARTS: [std::ops::Range<usize>; 2] = [CLASS_FIGURES, HOLDERS_FROM..RECORD_LEN];
+/// The class times and speeds of a stage record.
+const CLASS_FIGURES: std::ops::Range<usize> = 0x18..0x34;
+/// Where the two holders' names start in a stage record (each `NAME_ROOM` bytes).
+const HOLDER_NAMES: [usize; 2] = [0x54, 0x7C];
+/// The first holder's name: the holders (name and what follows) start here.
+const HOLDERS_FROM: usize = HOLDER_NAMES[0];
 const RECORD_TAG: usize = 0;
 const RECORD_TRACK: usize = 4;
 const MOST_RECORDS: usize = 256;
@@ -412,18 +418,57 @@ pub fn merge(
 /// Whether the entry is one a player could have made, as far as its numbers say.
 fn entry_ok(kind: Kind, entry: &[u8]) -> bool {
     let word = |at: usize| u32::from_le_bytes(entry[at..at + 4].try_into().expect("a dword"));
-    let (player, nation, group, car, new_at, name_at) = match kind {
-        Kind::Score => (word(4), word(8), word(0x10), word(0xC), 0x14, 0x18),
-        Kind::Level | Kind::Time => (word(4), word(8), word(0x1C), word(0x10), 0x40, 0x20),
+    let layout = match kind {
+        Kind::Score => SCORE_LAYOUT,
+        Kind::Level | Kind::Time => TIMED_LAYOUT,
     };
-    let name = &entry[name_at..name_at + 0x20];
-    player <= 4
-        && nation < 0x100
-        && group < 0x100
-        && car < 0x400
-        && word(new_at) <= 1
-        && name.iter().take_while(|&&b| b != 0).all(|&b| b >= 0x20)
+    let name = &entry[layout.name..layout.name + NAME_ROOM];
+    word(layout.player) <= MOST_PLAYER
+        && word(layout.nation) < NATIONS
+        && word(layout.group) < GROUPS
+        && word(layout.car) < CARS
+        && word(layout.new) <= 1
+        && name
+            .iter()
+            .take_while(|&&b| b != 0)
+            .all(|&b| b >= FIRST_PRINTABLE)
 }
+
+/// Where an entry keeps the words `entry_ok` checks (byte offsets) and its name.
+struct EntryLayout {
+    player: usize,
+    nation: usize,
+    group: usize,
+    car: usize,
+    new: usize,
+    name: usize,
+}
+
+/// The best scores' entries.
+const SCORE_LAYOUT: EntryLayout = EntryLayout {
+    player: 4,
+    nation: 8,
+    group: 0x10,
+    car: 0xC,
+    new: 0x14,
+    name: 0x18,
+};
+/// The level and time entries.
+const TIMED_LAYOUT: EntryLayout = EntryLayout {
+    player: 4,
+    nation: 8,
+    group: 0x1C,
+    car: 0x10,
+    new: 0x40,
+    name: 0x20,
+};
+/// The highest player number, and the limits (exclusive) of an entry's nation, group and car.
+const MOST_PLAYER: u32 = 4;
+const NATIONS: u32 = 0x100;
+const GROUPS: u32 = 0x100;
+const CARS: u32 = 0x400;
+/// The first character a name may hold (a space; below are control characters).
+const FIRST_PRINTABLE: u8 = b' ';
 
 /// Checks what a code says of the best times before anything is done with it.
 pub fn check(real: &[Real]) -> Result<(), CodeError> {
@@ -506,7 +551,8 @@ pub(crate) fn check_rallies(times: &[RallyTime]) -> Result<(), CodeError> {
 
 /// Whether a stage record names one of `players` as a holder.
 fn held_by(record: &[u8], players: &[Vec<u8>]) -> bool {
-    [&record[0x54..0x74], &record[0x7C..0x9C]]
+    HOLDER_NAMES
+        .map(|at| &record[at..at + NAME_ROOM])
         .iter()
         .any(|name| {
             let name = until_nul(name);
@@ -588,9 +634,14 @@ pub(crate) fn check_records(records: &[StageRecord]) -> Result<(), CodeError> {
         if r.bytes.len() != RECORD_LEN {
             return Err(CodeError::Range("a stage record of the wrong size"));
         }
-        for at in [0x54, 0x7C] {
-            let name = &r.bytes[at..at + 0x20];
-            if !name.contains(&0) || name.iter().take_while(|&&b| b != 0).any(|&b| b < 0x20) {
+        for at in HOLDER_NAMES {
+            let name = &r.bytes[at..at + NAME_ROOM];
+            if !name.contains(&0)
+                || name
+                    .iter()
+                    .take_while(|&&b| b != 0)
+                    .any(|&b| b < FIRST_PRINTABLE)
+            {
                 return Err(CodeError::Range("a record holder's name that is not one"));
             }
         }
@@ -807,7 +858,7 @@ mod tests {
         let record = |track: u8, holder: &[u8]| {
             let mut r = vec![0u8; RECORD_LEN];
             r[4] = track;
-            r[0x54..0x54 + holder.len()].copy_from_slice(holder);
+            r[HOLDERS_FROM..HOLDERS_FROM + holder.len()].copy_from_slice(holder);
             r[0x18] = track + 100;
             r
         };
@@ -817,8 +868,11 @@ mod tests {
         check_records(&found).unwrap();
         let mut mine = [record(1, b"Tommi"), record(2, b"Juha")].concat();
         assert_eq!(merge_records(&mut mine, &mut [], &found), 1);
-        assert_eq!(&mine[RECORD_LEN + 0x54..RECORD_LEN + 0x57], b"Ana");
-        assert_eq!(&mine[0x54..0x59], b"Tommi");
+        assert_eq!(
+            &mine[RECORD_LEN + HOLDERS_FROM..RECORD_LEN + HOLDERS_FROM + 3],
+            b"Ana"
+        );
+        assert_eq!(&mine[HOLDERS_FROM..HOLDERS_FROM + 5], b"Tommi");
         // Another course in that place: not placed.
         let mut other = [record(1, b"Tommi"), record(9, b"Juha")].concat();
         assert_eq!(merge_records(&mut other, &mut [], &found), 0);

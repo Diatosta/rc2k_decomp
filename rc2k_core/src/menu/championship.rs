@@ -4,6 +4,7 @@
 
 use super::flow::{Call, Game, Var};
 use super::leaving::Switch;
+use super::modes::{ClassMode, EventMode};
 
 /// The records' kinds (their first dword).
 pub const STAGE: u32 = 0;
@@ -140,10 +141,15 @@ fn begin<G: Game>(e: &mut G, course: Course) -> Result<At, G::Error> {
     e.set(Var::Answer, 0);
     e.set_flag(Switch::LeaveScreen, false);
     e.set_flag(Switch::EventLeft, false);
-    e.set(Var::Mode, if a8 { 0x13 } else { 2 });
-    e.set(Var::ModeAB40, if a8 { 1 } else { 2 });
+    let (event_mode, class_mode) = if a8 {
+        (EventMode::A8, ClassMode::A8)
+    } else {
+        (EventMode::Championship, ClassMode::Championship)
+    };
+    e.set(Var::Mode, event_mode.word());
+    e.set(Var::ModeAB40, class_mode.word());
     if e.get(start_section) == 0 {
-        let welcome = if e.get(Var::Mode) == 2 {
+        let welcome = if e.get(Var::Mode) == EventMode::Championship.word() {
             Call::ChampionshipWelcome
         } else {
             Call::A8Welcome
@@ -280,6 +286,8 @@ fn standings<G: Game>(e: &mut G, course: Course) -> Result<At, G::Error> {
     if screens(e, &[Call::SectionFinish])? {
         return Ok(At::End);
     }
+    // The section's end offers saving whatever the saving switch says.
+    e.run(Call::AutoSaveProgress)?;
     e.run(Call::ChampionshipStandingsReview)?;
     e.set(Var::ResetTimes, 0);
     e.set(Var::GoesOn, 1);
@@ -386,11 +394,11 @@ fn races<G: Game>(e: &mut G, course: Course) -> Result<At, G::Error> {
         }
     };
     if reviewed {
-        let review = if e.get(Var::ReviewKind) != 0 || e.get(Var::ServiceNext) == 1 {
-            Call::ChampionshipServiceReview
-        } else {
-            Call::ChampionshipRacesReview
-        };
+        let review = stage_review(e.get(Var::ReviewKind), e.get(Var::ServiceNext));
+        // Only the service review has the save item: the stage's other review offers none.
+        if review == Call::ChampionshipServiceReview {
+            e.run(Call::AutoSaveProgress)?;
+        }
         e.run(review)?;
         if e.yes() || e.flag(Switch::EscapePressed) || e.flag(Switch::AskLeave) {
             return Ok(At::End);
@@ -402,6 +410,16 @@ fn races<G: Game>(e: &mut G, course: Course) -> Result<At, G::Error> {
         e.set(Var::Services, 0);
     }
     Ok(At::Record)
+}
+
+/// The review after a stage: the one with the save item (the "saving after every stage" switch
+/// on, or a service next), else the one without.
+fn stage_review(saving_every_stage: u32, service_next: u32) -> Call {
+    if saving_every_stage != 0 || service_next == 1 {
+        Call::ChampionshipServiceReview
+    } else {
+        Call::ChampionshipRacesReview
+    }
 }
 
 /// The finish: the championship's final screens and score tables (not for a game started from a
@@ -437,6 +455,63 @@ mod tests {
         assert!(!log.has("Continuing=0"));
     }
 
+    /// The review that offers saving is preceded by the championship's auto-save, and the end,
+    /// which offers none, is not.
+    #[test]
+    fn a_review_is_preceded_by_the_auto_save() {
+        let mut log = Log::default()
+            .with(Var::StagesDone, 1)
+            .on(
+                "FindRecord",
+                vec![
+                    vec![(Var::Record(0), STAGE)],
+                    vec![(Var::Record(0), THE_END)],
+                ],
+            )
+            .reply(
+                "NextRecordKind",
+                vec![
+                    Said::Kind(SERVICE),
+                    Said::Kind(SERVICE),
+                    Said::Kind(THE_END),
+                ],
+            );
+        run(&mut log, false).unwrap();
+        let at = |step: &str| log.steps.iter().position(|s| s == step);
+        let (save, review) = (at("AutoSaveProgress"), at("ChampionshipServiceReview"));
+        assert!(save.is_some() && review.is_some());
+        assert_eq!(save.map(|n| n + 1), review);
+    }
+
+    /// The auto-save is where the game offers saving: before a service or, with "saving after
+    /// every stage" on, at every stage's review; with it off the stage's review has no save item.
+    #[test]
+    fn the_review_with_a_save_item_follows_the_switch_or_a_service() {
+        assert_eq!(stage_review(0, 0), Call::ChampionshipRacesReview);
+        assert_eq!(stage_review(1, 0), Call::ChampionshipServiceReview);
+        assert_eq!(stage_review(0, 1), Call::ChampionshipServiceReview);
+        let steps_with = |every_stage: u32| {
+            let mut log = Log::default()
+                .with(Var::StagesDone, 1)
+                .with(Var::ReviewKind, every_stage)
+                .on(
+                    "FindRecord",
+                    vec![
+                        vec![(Var::Record(0), STAGE)],
+                        vec![(Var::Record(0), THE_END)],
+                    ],
+                )
+                .reply(
+                    "NextRecordKind",
+                    vec![Said::Kind(STAGE), Said::Kind(STAGE), Said::Kind(THE_END)],
+                );
+            run(&mut log, false).unwrap();
+            log
+        };
+        assert!(!steps_with(0).has("AutoSaveProgress"));
+        assert!(steps_with(1).has("AutoSaveProgress"));
+    }
+
     #[test]
     fn stage_then_end() {
         // Record 0 a stage, the next an end (the log's records all read 0 but for the
@@ -461,6 +536,7 @@ mod tests {
         assert!(log.has("BestOverallScores"));
         assert!(log.has("StagesDone=2"));
         assert!(log.has("Services=0"));
+        assert!(!log.has("AutoSaveProgress"));
 
         let mut log = Log::default()
             .with(Var::StartSection { a8: true }, 3)

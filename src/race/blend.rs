@@ -15,6 +15,7 @@ use crate::physics::car_store::Car;
 use crate::race::blocks_store::BLOCK_COUNT;
 use crate::race::owner::Race;
 use rc2k_core::race::blend as core;
+use smallvec::SmallVec;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
@@ -262,7 +263,7 @@ pub fn ticks_done(race: &Race, rest: u32, ticking: bool) {
 pub struct Blended<'a> {
     race: &'a Race,
     /// Each blended car's number, its tick's values and the blend.
-    saved: Vec<(usize, Snap, Snap)>,
+    saved: SmallVec<[(usize, Snap, Snap); 8]>,
 }
 
 impl<'a> Blended<'a> {
@@ -271,7 +272,7 @@ impl<'a> Blended<'a> {
     /// blocks are still as the last tick left them.
     pub fn new(race: &'a Race) -> Self {
         let alpha = f32::from_bits(race.frame.blend.alpha.swap(0x3F80_0000, Relaxed));
-        let mut saved = Vec::new();
+        let mut saved = SmallVec::new();
         if smooth_on() && alpha < 1.0 {
             let pairs = race.frame.blend.pairs();
             for (n, (pair, car)) in pairs

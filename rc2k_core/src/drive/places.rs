@@ -97,6 +97,10 @@ pub fn many_car_order(players: usize, figure: impl Fn(usize, u32) -> u32) -> Opt
     )
 }
 
+/// The gap a car's block holds while none has been noted: all ones, so that any gap noted is
+/// below it (`note_gap` compares unsigned).
+pub const NO_GAP: u32 = u32::MAX;
+
 /// The gap ahead or behind: the car's checkpoint against the lead car's (ahead: car - lead,
 /// behind: lead - car), plus one; it replaces `best` when below it (unsigned).
 pub fn note_gap(car: u32, lead: u32, behind: bool, best: &mut u32) -> u32 {

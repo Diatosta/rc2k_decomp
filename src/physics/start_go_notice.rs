@@ -20,7 +20,7 @@ pub(super) fn start_go_notice(
 ) -> Result<(), Refused> {
     let c: &mut crate::physics::car_store::Car = car;
     let facts = GoFacts {
-        mode: c.driver_kind,
+        driver: c.driver_kind,
         countdown: c.time_left,
         gone: c.go_stand_timer,
         finished: c.finish_flag,

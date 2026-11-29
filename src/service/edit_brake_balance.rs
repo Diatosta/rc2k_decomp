@@ -11,6 +11,7 @@ pub(super) fn edit_brake_balance(
     menus: &Menus,
     system: &System,
     input: &crate::input::owner::Input,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
-    simple_page(menus, system, input, BRAKE_BALANCE)
+    simple_page(menus, system, input, BRAKE_BALANCE, data)
 }

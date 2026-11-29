@@ -112,6 +112,113 @@ pub fn replay_name(file: &[u8]) -> Option<[u8; SETUP_NAME_LEN]> {
         })
 }
 
+/// Why a kept file is damaged, for the log.
+pub mod why {
+    /// The read or the close failed.
+    pub const UNREADABLE: &str = "the file could not be read";
+    /// The file is shorter than a whole one.
+    pub const CUT_SHORT: &str = "the file is cut short";
+    /// The head is not a file of its kind's.
+    pub const WRONG_KIND: &str = "the file does not begin as a file of its kind does";
+    /// The end mark is missing after the pieces.
+    pub const UNENDED: &str = "the file does not end as it should (out of date?)";
+}
+
+/// What reading a kept file (a saved game, replay, set-up, the options or the best times) came
+/// to, for the callers that go on by it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeptRead {
+    /// The file was whole and its contents are in the game.
+    Taken,
+    /// There is no such file: nothing was read, and nothing is wrong.
+    Absent,
+    /// The file is there and cannot be used (the reason has gone to the log).
+    Damaged,
+}
+
+impl KeptRead {
+    /// Whether the file's contents are in the game.
+    pub fn is_taken(self) -> bool {
+        self == KeptRead::Taken
+    }
+}
+
+/// What a slot's file turned out to be (a saved game's, a replay's).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SlotFile {
+    /// There is no such file: an empty slot.
+    Absent,
+    /// A file that cannot be used, and why (for the log).
+    Damaged(&'static str),
+    /// A file of the right kind and length, with this name.
+    Named([u8; SETUP_NAME_LEN]),
+}
+
+/// What a slot's file read says about it: `bytes_read` is what the read gave (`None` when the
+/// file could not be opened), `read_worked` whether the read and the close succeeded, `whole`
+/// the length a good file has at least, and `name` the slot's name when the head is right.
+pub fn judge_slot(
+    bytes_read: Option<u32>,
+    read_worked: bool,
+    whole: usize,
+    name: Option<[u8; SETUP_NAME_LEN]>,
+) -> SlotFile {
+    let Some(bytes_read) = bytes_read else {
+        return SlotFile::Absent;
+    };
+    if !read_worked {
+        return SlotFile::Damaged(why::UNREADABLE);
+    }
+    if (bytes_read as usize) < whole {
+        return SlotFile::Damaged(why::CUT_SHORT);
+    }
+    match name {
+        Some(name) => SlotFile::Named(name),
+        None => SlotFile::Damaged(why::WRONG_KIND),
+    }
+}
+
+/// What a file of a head and pieces (the options') turned out to be.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PiecesFile<'a> {
+    /// There is no such file.
+    Absent,
+    /// A file that cannot be used, and why (for the log).
+    Damaged(&'static str),
+    /// The pieces of a whole file of the right kind, its end mark in place.
+    Whole(Vec<&'a [u8]>),
+}
+
+/// What a read of the options' file says about it: `block` holds what the read left in its
+/// buffer (only its first `bytes_read` bytes are the file's), `letters` are the file's kind and
+/// `sizes` the pieces after the head.
+pub fn judge_pieces<'a>(
+    bytes_read: Option<u32>,
+    read_worked: bool,
+    block: &'a [u8],
+    letters: [u8; 4],
+    sizes: &[usize],
+) -> PiecesFile<'a> {
+    let Some(bytes_read) = bytes_read else {
+        return PiecesFile::Absent;
+    };
+    if !read_worked {
+        return PiecesFile::Damaged(why::UNREADABLE);
+    }
+    let file = &block[..block.len().min(bytes_read as usize)];
+    if file.len() < HEAD_LEN + sizes.iter().sum::<usize>() + END_MARK.len() {
+        return PiecesFile::Damaged(why::CUT_SHORT);
+    }
+    if !head_ok(file, letters) {
+        return PiecesFile::Damaged(why::WRONG_KIND);
+    }
+    match pieces(file, sizes) {
+        Ok((pieces, true)) => PiecesFile::Whole(pieces),
+        Ok((_, false)) => PiecesFile::Damaged(why::UNENDED),
+        Err(_) => PiecesFile::Damaged(why::CUT_SHORT),
+    }
+}
+
 /// A slot's head and name, the first 48 bytes of its file.
 pub fn slot_head(
     letters: [u8; 4],
@@ -148,14 +255,16 @@ mod tests {
         assert_eq!((setup_name(&f), f[0x44]), (Some([b'n'; 0x20]), 6));
     }
 
+    #[test]
+    fn only_a_taken_file_is_taken() {
+        assert!(KeptRead::Taken.is_taken());
+        assert!(!KeptRead::Absent.is_taken() && !KeptRead::Damaged.is_taken());
+    }
+
     /// The heads and setup file of varied values, as first kept (a checksum of each).
     #[test]
     fn heads_and_setup_file_are_unchanged() {
-        let checksum = |bytes: &[u8]| {
-            bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
-                (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
-            })
-        };
+        let checksum = crate::checksum::fnv1a;
         let name: [u8; SETUP_NAME_LEN] = std::array::from_fn(|i| (i * 7 + 3) as u8);
         let values = [0x0102_0304, 0x8000_0000, 7, 0xFFFF_FFFF, 0, 0x55AA_55AA];
         assert_eq!(
@@ -174,5 +283,67 @@ mod tests {
                 5_800_007_505_835_171_205,
             ]
         );
+    }
+
+    #[test]
+    fn a_slot_file_is_judged_by_its_length_and_head() {
+        let name = Some([b'n'; SETUP_NAME_LEN]);
+        assert_eq!(judge_slot(None, false, 0x30, None), SlotFile::Absent);
+        assert_eq!(
+            judge_slot(Some(0x30), true, 0x30, name),
+            SlotFile::Named([b'n'; SETUP_NAME_LEN])
+        );
+        // A file longer than needed is as good.
+        assert!(matches!(
+            judge_slot(Some(0x40), true, 0x30, name),
+            SlotFile::Named(_)
+        ));
+        // Cut short, even with a head that reads (the rest is what an earlier file left).
+        assert!(matches!(
+            judge_slot(Some(0x2F), true, 0x30, name),
+            SlotFile::Damaged(_)
+        ));
+        assert!(matches!(
+            judge_slot(Some(0), true, 0x30, None),
+            SlotFile::Damaged(_)
+        ));
+        assert!(matches!(
+            judge_slot(Some(0x30), false, 0x30, name),
+            SlotFile::Damaged(_)
+        ));
+        assert!(matches!(
+            judge_slot(Some(0x30), true, 0x30, None),
+            SlotFile::Damaged(_)
+        ));
+    }
+
+    #[test]
+    fn an_options_file_is_judged_whole_or_damaged() {
+        let file = options_file(7, &[b"ab", b"cde"]);
+        fn judge(len: Option<u32>, worked: bool, block: &[u8]) -> PiecesFile<'_> {
+            judge_pieces(len, worked, block, OPTIONS, &[2, 3])
+        }
+        let mut stale = file.clone();
+        stale.resize(0x40, 0xEE);
+        let all = Some(file.len() as u32);
+        assert_eq!(judge(None, false, &stale), PiecesFile::Absent);
+        assert_eq!(
+            judge(all, true, &stale),
+            PiecesFile::Whole(vec![&b"ab"[..], &b"cde"[..]])
+        );
+        // Cut: the bytes after the cut are the buffer's, not the file's.
+        for cut in [0, 5, HEAD_LEN, file.len() - 1] {
+            assert!(matches!(
+                judge(Some(cut as u32), true, &stale),
+                PiecesFile::Damaged(_)
+            ));
+        }
+        assert!(matches!(judge(all, false, &stale), PiecesFile::Damaged(_)));
+        let mut wrong = stale.clone();
+        wrong[0] = b'X';
+        assert!(matches!(judge(all, true, &wrong), PiecesFile::Damaged(_)));
+        let mut unended = stale.clone();
+        unended[file.len() - 1] = 0;
+        assert!(matches!(judge(all, true, &unended), PiecesFile::Damaged(_)));
     }
 }

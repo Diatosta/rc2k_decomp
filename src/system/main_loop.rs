@@ -11,6 +11,7 @@ use crate::errors::Refused;
 use crate::owners::Owners;
 use crate::program_log::log;
 use crate::threading::thread_slot::SlotOwners;
+use std::sync::atomic::Ordering::Relaxed;
 
 /// `logfile::log_write` of a line of the game's log.
 fn log_line(text: &std::ffi::CStr) {
@@ -48,30 +49,24 @@ fn run(o: Owners<'static>) -> Result<(), Refused> {
             log_line(c"Leaving main loop...");
             return Ok(());
         }
-        if session.flags.window_active.is_set() && session.key_clock.ticks.is_set() {
+        if session.flags.window_active.is_set() && session.key_clock.ticks.load(Relaxed) != 0 {
             break;
         }
         crate::clock::sleep::sleep(10);
     }
-    crate::platform::set_menu_mode_now(gfx, o.system);
+    crate::shell::screen::set_menu_mode_now(gfx, o.system);
     crate::sound::apply_settings::apply_settings(o)?;
     crate::gfx::load_jade::load_jade(gfx, o.system)?;
     crate::menu::build_notice::build_notice(menus, o.strings);
     // A program in the download folder installs from it (`install::record`); and with
     // `-u` (`flags.updating`) it uninstalls where it is: its record is in the installed folder, so
     // the uninstall runs from there.
-    if install.flags.update_entry.get().is_some()
-        || crate::install::record::is_source_folder()
-        || install.flags.updating.get()
-    {
+    if crate::install::record::is_source_folder() || install.flags.updating.get() {
         crate::install::run_installer::run_installer(install, o)?;
         return quit_and_leave(SlotOwners::of(o));
     }
     if !install.flags.installing.get() {
-        crate::install::runs_from_source::source_against_directory(
-            install,
-            &mut crate::install::outside::Game { install },
-        )?;
+        crate::install::record::read_installed(install);
     }
     install.flags.clear_command();
     crate::menu::run_front_end::run_front_end(o)?;
@@ -79,11 +74,11 @@ fn run(o: Owners<'static>) -> Result<(), Refused> {
     if session.flags.quitting.is_set() {
         // Saved on this way out too (fixed: `wiki/Fixed-bugs.md`, "Options lost when the game
         // is closed by its window").
-        crate::saves::save_game_data::save_in_game(o, saves)?;
+        crate::saves::save_game_data::save_game_data_to_files(o, saves)?;
         log_line(c"Leaving main loop...");
         return Ok(());
     }
-    crate::saves::save_game_data::save_in_game(o, saves)?;
-    crate::saves::free_best_times::free_in_game(saves)?;
+    crate::saves::save_game_data::save_game_data_to_files(o, saves)?;
+    crate::saves::free_best_times::free_best_times(&saves.best_times, &saves.best_tables)?;
     quit_and_leave(SlotOwners::of(o))
 }

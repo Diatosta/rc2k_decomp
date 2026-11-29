@@ -2,7 +2,6 @@
 //! the light at a place and the face corners' colours.
 
 use crate::Invalid;
-use crate::race::layouts::VIEWS_MOST;
 
 /// Whether a race car's lights are drawn: it has lights, it is drawn (any car in modes 0 and 2,
 /// else the shown car), and the shown car is not standing nor hidden; each asked only when needed.
@@ -19,14 +18,22 @@ pub fn lights_drawn(
         && !(shown && hidden())
 }
 
-/// A nibble-wise step: `prev`'s bits in `keep` and `bits`.
-fn set(prev: u32, keep: u32, bits: u32) -> u32 {
-    (prev & keep) | bits
+/// The light word's nibble that holds the lamps' pattern (bits 0 ..= 3).
+const PATTERN_NIBBLE: u32 = 0;
+/// The nibble that holds whether the lights are on (bits 4 ..= 7; 2 on, 1 on with the beams).
+const ON_NIBBLE: u32 = 1;
+/// The nibble that holds the high beam's state (bits 8 ..= 11).
+const HIGH_NIBBLE: u32 = 2;
+
+/// `word` with its nibble `nibble` (0 the lowest) set to `value` (at most 0xF).
+fn put_nibble(word: u32, nibble: u32, value: u32) -> u32 {
+    let at = 4 * nibble;
+    (word & !(0xF << at)) | (value << at)
 }
 
-/// A drawn car's light word from `prev`: 0x21; for the shown car with beams 0x12, then 0x14
-/// unless the kind is 1, then 0x11 unless it is 2 or 3; then 0x100 in the third nibble, 0x200
-/// with `high` (the shown car only).
+/// A drawn car's light word from `prev`: on 2, pattern 1; for the shown car with beams on 1 and
+/// pattern 2, then 4 unless the kind is 1, then 1 unless it is 2 or 3; then 1 in the high nibble,
+/// 2 with `high` (the shown car only).
 pub fn light_word(
     prev: u32,
     shown: bool,
@@ -34,22 +41,22 @@ pub fn light_word(
     kind: impl FnOnce() -> u32,
     high: u32,
 ) -> u32 {
-    let mut w = set(prev, 0xFFFF_FF0F, 0x20);
-    w = set(w, 0xFFFF_FFF0, 1);
+    let mut w = put_nibble(prev, ON_NIBBLE, 2);
+    w = put_nibble(w, PATTERN_NIBBLE, 1);
     if shown && beams() {
-        w = set(w, 0xFFFF_FF0F, 0x10);
-        w = set(w, 0xFFFF_FFF0, 2);
+        w = put_nibble(w, ON_NIBBLE, 1);
+        w = put_nibble(w, PATTERN_NIBBLE, 2);
         let kind = kind();
         if kind != 1 {
-            w = set(w, 0xFFFF_FFF0, 4);
+            w = put_nibble(w, PATTERN_NIBBLE, 4);
             if kind != 2 && kind != 3 {
-                w = set(w, 0xFFFF_FFF0, 1);
+                w = put_nibble(w, PATTERN_NIBBLE, 1);
             }
         }
     }
-    w = set(w, 0xFFFF_F0FF, 0x100);
+    w = put_nibble(w, HIGH_NIBBLE, 1);
     if high != 0 && (high != 1 || shown) {
-        w = set(w, 0xFFFF_F0FF, 0x200);
+        w = put_nibble(w, HIGH_NIBBLE, 2);
     }
     w
 }
@@ -92,8 +99,8 @@ pub enum PartWake {
 }
 
 /// A part slot by its wake flag and its count.
-pub fn part_wake(flag: u32, count: u32) -> PartWake {
-    if flag != 0 || count < WAKE_COUNT {
+pub fn part_wake(left: bool, count: u32) -> PartWake {
+    if left || count < WAKE_COUNT {
         PartWake::Left
     } else if count == WAKE_COUNT {
         PartWake::WokenNow
@@ -134,40 +141,20 @@ pub fn cars_together(run_kind: u32) -> bool {
     matches!(run_kind, 0 | 2)
 }
 
-/// The cars the views of a split screen show, in the views' order (at most `VIEWS_MOST`).
+/// The cars of a network race's players (on this machine and the others), bit n for car n; the
+/// computer's cars are not among them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ViewCars {
-    cars: [u32; VIEWS_MOST],
-    count: usize,
-}
+pub struct PlayerCars(pub u8);
 
-impl ViewCars {
-    /// The cars of `views` views, view `n`'s `car(n)`; refused past `VIEWS_MOST` views (before
-    /// any is asked), or as `car` refuses.
-    pub fn try_from_fn<E: From<Invalid>>(
-        views: u32,
-        mut car: impl FnMut(usize) -> Result<u32, E>,
-    ) -> Result<Self, E> {
-        let count = views as usize;
-        if count > VIEWS_MOST {
-            return Err(Invalid("more views than a split screen has").into());
-        }
-        let mut cars = [0; VIEWS_MOST];
-        for (n, held) in cars.iter_mut().enumerate().take(count) {
-            *held = car(n)?;
-        }
-        Ok(Self { cars, count })
+impl PlayerCars {
+    /// How many players there are.
+    fn count(self) -> u32 {
+        self.0.count_ones()
     }
 
-    /// The views' cars; refused past `VIEWS_MOST` views.
-    pub fn new(cars: &[u32]) -> Result<Self, Invalid> {
-        let views = u32::try_from(cars.len()).unwrap_or(u32::MAX);
-        Self::try_from_fn(views, |n| Ok(cars[n]))
-    }
-
-    /// Whether a view shows `car`.
-    pub fn shows(&self, car: u32) -> bool {
-        self.cars[..self.count].contains(&car)
+    /// Whether `car` is a player's.
+    fn has(self, car: u32) -> bool {
+        car < u8::BITS && self.0 & (1 << car) != 0
     }
 }
 
@@ -176,30 +163,29 @@ impl ViewCars {
 /// (`LampCars::light`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LampCars {
-    /// One car's: on a network race's machine, its own car; in a network race's replay shown in
-    /// one view, the car followed, as its machine lit it.
+    /// One car's: on a network race's machine, its own car.
     One(u32),
     /// A race's players' cars: its first so many (the players' cars come before the computer's).
     FirstPlayers(u32),
-    /// A network race's replay split between players: the cars the views show, each lit as a
-    /// player's car of a split-screen race of them.
-    Shown(ViewCars),
+    /// A network race's replay, shown in one view or split: every player's car of the race, shown
+    /// in a view or not, each lit as a player's car of a split-screen race (where every car on the
+    /// road is a player's and lights it). The replay is watched as a race of all its players, not
+    /// from one of its machines.
+    Players(PlayerCars),
 }
 
 impl LampCars {
     /// The rule for a view: in a network race this machine's car (`network_car`); in a network
-    /// race's replay its views' cars (`replay_views`), or with one view the car it follows (the
-    /// drawn view's, `drawn_view_car`); else the race's players (`players`, asked only then).
+    /// race's replay its players' cars (`network_replay`), whatever the views; else the race's
+    /// players (`players`, asked only then).
     pub fn of_view(
         network_car: Option<u32>,
-        replay_views: Option<ViewCars>,
-        drawn_view_car: impl FnOnce() -> u32,
+        network_replay: Option<PlayerCars>,
         players: impl FnOnce() -> u32,
     ) -> Self {
-        match (network_car, replay_views) {
+        match (network_car, network_replay) {
             (Some(car), _) => Self::One(car),
-            (None, Some(views)) if views.count > 1 => Self::Shown(views),
-            (None, Some(_)) => Self::One(drawn_view_car()),
+            (None, Some(cars)) => Self::Players(cars),
             (None, None) => Self::FirstPlayers(players()),
         }
     }
@@ -209,7 +195,7 @@ impl LampCars {
         match self {
             Self::One(_) => 1,
             Self::FirstPlayers(count) => count,
-            Self::Shown(views) => views.count as u32,
+            Self::Players(cars) => cars.count(),
         }
     }
 
@@ -218,7 +204,7 @@ impl LampCars {
         match self {
             Self::One(lit) => car == lit,
             Self::FirstPlayers(count) => car < count,
-            Self::Shown(views) => views.shows(car),
+            Self::Players(cars) => cars.has(car),
         }
     }
 
@@ -241,6 +227,61 @@ impl LampCars {
         (all || self.is_player(car))
             && skipped != Some(car)
             && (self.players() == 1 || cars_together(run_kind()) || car == view_car())
+    }
+}
+
+/// The most cars a race has.
+pub const MOST_CARS: usize = 8;
+
+/// A car whose headlights light the view: its number and the marks count its headlight strength
+/// is scaled by (`headlight_index`).
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub struct Headlight {
+    pub car: u32,
+    pub marks_count: u32,
+}
+
+/// The cars whose headlights light a view's places (those with their lights on that
+/// `LampCars::light` names), in the cars' order: worked out once for the view, as nothing it
+/// reads changes while the view is drawn.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct HeadlightPlan {
+    lights: [Headlight; MOST_CARS],
+    count: usize,
+}
+
+impl HeadlightPlan {
+    /// A plan with no headlights.
+    pub const fn new() -> Self {
+        Self {
+            lights: [Headlight {
+                car: 0,
+                marks_count: 0,
+            }; MOST_CARS],
+            count: 0,
+        }
+    }
+
+    /// Adds the next car's headlight; refused past the eight cars.
+    pub fn push(&mut self, light: Headlight) -> Result<(), Invalid> {
+        let slot = self
+            .lights
+            .get_mut(self.count)
+            .ok_or(Invalid("more than eight headlights"))?;
+        *slot = light;
+        self.count += 1;
+        Ok(())
+    }
+
+    /// The headlights, in the cars' order.
+    pub fn lights(&self) -> &[Headlight] {
+        &self.lights[..self.count]
+    }
+}
+
+impl Default for HeadlightPlan {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -282,7 +323,12 @@ pub fn check_light_colour(
     if (0..cars).any(|n| block(n) == 0) {
         return Err(Invalid("a null car block"));
     }
-    if lamps() > MOST_LIGHT_LAMPS {
+    check_lamp_count(lamps())
+}
+
+/// The light colour's refusal for the lamps gathered: more than 16.
+pub fn check_lamp_count(lamps: u32) -> Result<(), Invalid> {
+    if lamps > MOST_LIGHT_LAMPS {
         return Err(Invalid("more than 16 lamps"));
     }
     Ok(())
@@ -328,8 +374,27 @@ mod tests {
         assert!(check_light_colour(1, |_| 0, || 0).is_err());
         assert!(check_light_colour(1, |_| 1, || 17).is_err());
         assert!(check_light_colour(1, |_| 1, || 16).is_ok());
+        assert!(check_lamp_count(16).is_ok());
+        assert!(check_lamp_count(17).is_err());
         assert_eq!(corner_colour(5, false, || unreachable!()), 5);
         assert_eq!(corner_colour(5, true, || (1, 2)), 8);
+    }
+
+    #[test]
+    fn headlight_plans_keep_their_order_up_to_eight() {
+        let mut plan = HeadlightPlan::new();
+        assert!(plan.lights().is_empty());
+        for car in 0..MOST_CARS as u32 {
+            plan.push(Headlight {
+                car,
+                marks_count: car + 10,
+            })
+            .unwrap();
+        }
+        assert_eq!(plan.lights().len(), MOST_CARS);
+        assert_eq!(plan.lights()[3].car, 3);
+        assert_eq!(plan.lights()[3].marks_count, 13);
+        assert!(plan.push(Headlight::default()).is_err());
     }
 
     /// The cars of 0 .. 8 that `lamps` lights in a view of `view_car`.
@@ -367,39 +432,37 @@ mod tests {
 
     #[test]
     fn lamp_cars_in_network_replays() {
-        let views = |cars: &[u32]| ViewCars::new(cars).unwrap();
-        // Followed in one view: the followed car alone (the drawn view's).
-        let followed = LampCars::of_view(None, Some(views(&[5])), || 5, || unreachable!());
-        assert_eq!(followed, LampCars::One(5));
-        assert_eq!(lit(followed, false, None, 0, 5), [5]);
-        // A group split between four players: each of the four in every view where the cars
-        // share the road, whichever view; the others (also those before the group) never.
-        let group = LampCars::of_view(
-            None,
-            Some(views(&[4, 5, 6, 7])),
-            || unreachable!(),
-            || unreachable!(),
-        );
-        assert_eq!(group, LampCars::Shown(views(&[4, 5, 6, 7])));
-        for view_car in 4..8 {
-            assert_eq!(lit(group, false, None, 0, view_car), [4, 5, 6, 7]);
-            assert_eq!(lit(group, false, None, 1, view_car), [view_car]);
+        let eight = PlayerCars(0xFF);
+        // Every player's car in every view where the cars share the road, in one view as split
+        // between players, the cars not shown in a view too; only the view's own car elsewhere.
+        let lamps = LampCars::of_view(None, Some(eight), || unreachable!());
+        assert_eq!(lamps, LampCars::Players(eight));
+        for view_car in 0..8 {
+            assert_eq!(
+                lit(lamps, false, None, 0, view_car),
+                [0, 1, 2, 3, 4, 5, 6, 7]
+            );
+            assert_eq!(lit(lamps, false, None, 1, view_car), [view_car]);
         }
-        assert_eq!(lit(group, false, Some(6), 2, 4), [4, 5, 7]);
-        // A pair: both cars in both views.
-        let pair = LampCars::of_view(None, Some(views(&[0, 1])), || 0, || 1);
+        // An object is not lit by its own car's lamps.
+        assert_eq!(lit(lamps, false, Some(6), 2, 4), [0, 1, 2, 3, 4, 5, 7]);
+        // Five players and three computer cars: the computer's light nothing without the option.
+        let five = LampCars::of_view(None, Some(PlayerCars(0x1F)), || unreachable!());
+        assert_eq!(lit(five, false, None, 0, 1), [0, 1, 2, 3, 4]);
+        assert_eq!(lit(five, true, Some(0), 0, 1), [1, 2, 3, 4, 5, 6, 7]);
+        // Two players: both cars.
+        let pair = LampCars::of_view(None, Some(PlayerCars(0b11)), || unreachable!());
         assert_eq!(lit(pair, false, None, 0, 1), [0, 1]);
         // A network race and a race keep their rules.
         assert_eq!(
-            LampCars::of_view(Some(3), Some(views(&[0, 1])), || 0, || 4),
+            LampCars::of_view(Some(3), Some(eight), || unreachable!()),
             LampCars::One(3)
         );
         assert_eq!(
-            LampCars::of_view(None, None, || unreachable!(), || 4),
+            LampCars::of_view(None, None, || 4),
             LampCars::FirstPlayers(4)
         );
-        assert!(ViewCars::new(&[0, 1, 2, 3, 4]).is_err());
-        assert!(views(&[2, 3, 4]).shows(4) && !views(&[2, 3, 4]).shows(5));
+        assert!(PlayerCars(0b100).has(2) && !PlayerCars(0b100).has(3) && !PlayerCars(0xFF).has(8));
     }
 
     #[test]
@@ -457,9 +520,9 @@ mod tests {
 
     #[test]
     fn parts() {
-        assert_eq!(part_wake(1, 20), PartWake::Left);
-        assert_eq!(part_wake(0, 9), PartWake::Left);
-        assert_eq!(part_wake(0, 10), PartWake::WokenNow);
-        assert_eq!(part_wake(0, 11), PartWake::Woken);
+        assert_eq!(part_wake(true, 20), PartWake::Left);
+        assert_eq!(part_wake(false, 9), PartWake::Left);
+        assert_eq!(part_wake(false, 10), PartWake::WokenNow);
+        assert_eq!(part_wake(false, 11), PartWake::Woken);
     }
 }

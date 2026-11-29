@@ -10,7 +10,7 @@
 //! angle (`face_angle`: the arctangent, + 0x80 & 0xFF), the car's speed x 65536 (`face_speed`)
 //! and the point / 65536 (`object_point_turned`); then by kind: 2, 7, 3, 8, 4 `touch_face`; 6,
 //! 9, 5, 1, 10 `physics::restore_saved_car`, `physics::feel_ground`, `touch_face` and the push
-//! back: minus the car's speed, level (y 0), made one long (`race::normalise_work_vector`) as
+//! back: minus the car's speed, level (y 0), made one long (`race::norms::normalised`) as
 //! the normal, with the speeds and the point (y 0) taken, no slide limit, and
 //! `physics::contact_force` into contact record 0.
 //!
@@ -18,30 +18,27 @@
 //! `contacts::UNSET_KIND`: stage 22 has such a face), and what its calls refuse.
 
 use crate::errors::Refused;
-use crate::math::x87::compare_80;
 use crate::math::x87::int_hypot;
-use crate::math::x87::length_80;
 use crate::math::x87_float::to_int;
-use crate::math::x87_float::{int, st};
+use crate::math::x87_float::{X, int, st};
 use crate::memory::plain_floats::FloatRow;
 use crate::physics::car_store::Car;
 use crate::physics::contact_force::contact_force;
 use crate::physics::contact_store::ContactWork;
-use crate::physics::flow::{ZERO_BITS as ZERO, negated_velocity};
 use crate::physics::step_families::ContactInputs;
 use crate::physics::tables_store::RecordAt;
 use crate::physics::touch_face::touch_face;
 use crate::physics::vector_bits::bits_of;
-use crate::race::norms::normalise_work_vector;
+use crate::physics::wall_push_back::{PushBack, push_back_normal};
 use crate::race::numbers_store::Numbers;
 use rc2k_core::physics::face_contacts::{self as contacts, FaceObject, Inside};
 
 fn touch(
     c: &ContactInputs<'_>,
-    scene: &crate::scene::owner::Scene,
+    reads: &crate::scene::physics_reads::PhysicsReads<'_>,
     car: &mut Car,
 ) -> Result<(), Refused> {
-    { touch_face(c, scene, car) }?;
+    { touch_face(c, reads, car) }?;
     Ok(())
 }
 
@@ -50,7 +47,7 @@ fn touch(
 pub fn steps(
     c: &ContactInputs<'_>,
     number: u32,
-    scene: &crate::scene::owner::Scene,
+    reads: &crate::scene::physics_reads::PhysicsReads<'_>,
     car: &mut Car,
 ) -> Result<(), Refused> {
     c.contact.borrow_mut().face_number = number;
@@ -69,7 +66,7 @@ pub fn steps(
             offset,
         )?)
     };
-    if crate::scene::kind_hidden_at::kind_hidden_at(c.course, c.shared, face, scene)? {
+    if crate::scene::kind_hidden_at::kind_hidden_at(c.course, c.shared, face, reads.object_kinds)? {
         return Ok(());
     }
     let mut refused = None;
@@ -86,12 +83,12 @@ pub fn steps(
         FaceObject::NotObject => return Ok(()),
         FaceObject::TouchOnly => {
             c.contact.borrow_mut().contact_kind = 0xFF;
-            return touch(c, scene, car);
+            return touch(c, reads, car);
         }
         FaceObject::Object(object) => object,
     };
     c.contact.borrow_mut().face_object = object;
-    let kind = scene.objects.tables.borrow().object_kind(object);
+    let kind = reads.object_kinds.borrow().object_kind(object);
     if let Err(e) = contacts::check_material(kind) {
         crate::program_log::log(&format!(
             "physics::face_contact: face {}: object {object}, kind {kind:#x}, car {} at {:?}",
@@ -109,10 +106,14 @@ pub fn steps(
     if contacts::object_tried(face_byte(0x25)?, c.work.borrow().stage_direction, object).is_err() {
         return Ok(());
     }
-    for (k, o) in [8u32, 0xC, 0x10].iter().enumerate() {
-        scene.object_work_mut().angles[k] = contacts::turn_word(face_byte(*o)?);
+    let angles = [8u32, 0xC, 0x10].map(|o| face_byte(o).map(contacts::turn_word));
+    {
+        let mut work = c.contact.borrow_mut();
+        for (k, angle) in angles.into_iter().enumerate() {
+            work.object_angles[k] = angle?;
+        }
+        work.object_size = face_byte(0x18)?;
     }
-    scene.object_work_mut().size = face_byte(0x18)?;
     // The face is both the record and the object here.
     let (inside, point) =
         { crate::physics::scene_point_hits_car::scene_point_hits_car(c, face, car) }?;
@@ -140,28 +141,28 @@ pub fn steps(
         let distance = int_hypot(dx as i32, dz as i32) as u32;
         let face_object = c.contact.borrow().face_object;
         let (reach, _) = contacts::reach(
-            scene.loaded_slots().radii[face_object as usize],
-            scene.object_work().size,
+            reads.loaded_slots.borrow().radii[face_object as usize],
+            c.contact.borrow().object_size,
         );
         if contacts::out_of_reach(reach, distance) {
             return Ok(());
         }
         // The scene point is the record, the face the object.
-        if !{ crate::physics::object_hits_car::object_hits_car(c, point, face, scene, car) }? {
+        if !{ crate::physics::object_hits_car::object_hits_car(c, point, face, reads, car) }? {
             return Ok(());
         }
     }
     // Inside.
     let contact_kind = {
         let mut work = c.contact.borrow_mut();
-        x87_1(&mut work, c.numbers);
+        set_face_angle(&mut work, c.numbers);
         work.face_angle = work.face_angle.wrapping_add(0x80) & 0xFF;
-        x87_2(&mut work, car, c.numbers);
+        set_face_speed_and_point(&mut work, car, c.numbers);
         work.contact_kind
     };
     match contacts::inside(contact_kind) {
         Inside::PushBack => {}
-        Inside::Touch => return touch(c, scene, car),
+        Inside::Touch => return touch(c, reads, car),
         Inside::Nothing => return Ok(()),
     }
     {
@@ -172,17 +173,9 @@ pub fn steps(
         )
     }?;
     { crate::physics::feel_ground::feel_ground(&c.ground, car) }?;
-    touch(c, scene, car)?;
+    touch(c, reads, car)?;
     // Pushed back against the motion, level.
-    let mut scratch = c.frame.scratch_mut();
-    scratch.work_vector = negated_velocity(car);
-    if compare_80(length_80(scratch.work_vector), ZERO) & 0x4000 != 0 {
-        scratch.work_vector = [0.0f32.to_bits(); 3];
-    }
-    scratch.work_vector[1] = 0;
-    normalise_work_vector(c.numbers, &mut scratch, scene);
-    let normal = scratch.work_vector;
-    drop(scratch);
+    let normal = push_back_normal(c, car, PushBack::Level);
     {
         let mut work = c.contact.borrow_mut();
         work.contact_normal = normal;
@@ -204,44 +197,26 @@ pub fn steps(
 
 // ---- the x87 arithmetic ----
 
-/// One straight x87 run as plain Rust over `X`.
-fn x87_1(contact: &mut ContactWork, numbers: &Numbers) {
-    let t0 = int(contact.object_point_offset[0] as i32);
-    let t1 = int(contact.object_point_offset[2] as i32);
-    let t2 = t0.atan2(t1);
-    let t3 = numbers.k256.ld();
-    let t4 = t2 * t3;
-    let t5 = numbers.one_over_two_pi.ld();
-    let t6 = t4 * t5;
-    contact.face_angle = to_int(t6) as u32;
+/// The face's angle: the angle of the object point's offset (x against z) x 256 / 2 pi, as a
+/// whole number.
+fn set_face_angle(contact: &mut ContactWork, numbers: &Numbers) {
+    let angle = int(contact.object_point_offset[0] as i32)
+        .atan2(int(contact.object_point_offset[2] as i32));
+    contact.face_angle = to_int(angle * numbers.k256.ld() * numbers.one_over_two_pi.ld()) as u32;
 }
 
-/// One straight x87 run as plain Rust over `X`.
-fn x87_2(contact: &mut ContactWork, car: &Car, numbers: &Numbers) {
-    let t0 = car.velocity.ld(0);
-    let t1 = t0 * t0;
-    let t2 = car.velocity.ld(2);
-    let t3 = t2 * t2;
-    let t4 = car.velocity.ld(1);
-    let t5 = t4 * t4;
-    let t6 = t3 + t5;
-    let t7 = t1 + t6;
-    let t8 = t7.sqrt();
-    let t9 = numbers.k65536.ld();
-    let t10 = t8 * t9;
-    contact.face_speed = to_int(t10) as u32;
-    let t11 = int(contact.contact_point[0] as i32);
-    let t12 = numbers.k65536.ld();
-    let t13 = t11 / t12;
-    contact.object_point_turned[0] = st(t13);
-    let t14 = int(contact.contact_point[1] as i32);
-    let t15 = numbers.k65536.ld();
-    let t16 = t14 / t15;
-    contact.object_point_turned[1] = st(t16);
-    let t17 = int(contact.contact_point[2] as i32);
-    let t18 = numbers.k65536.ld();
-    let t19 = t17 / t18;
-    contact.object_point_turned[2] = st(t19);
+/// The face's speed (the car's speed's length x 65536, as a whole number) and the contact
+/// point over 65536, as the object point turned.
+fn set_face_speed_and_point(contact: &mut ContactWork, car: &Car, numbers: &Numbers) {
+    let speed = X::length_of([car.velocity.ld(0), car.velocity.ld(1), car.velocity.ld(2)]);
+    contact.face_speed = to_int(speed * numbers.k65536.ld()) as u32;
+    for (turned, point) in contact
+        .object_point_turned
+        .iter_mut()
+        .zip(contact.contact_point)
+    {
+        *turned = st(int(point as i32) / numbers.k65536.ld());
+    }
 }
 
 #[cfg(test)]

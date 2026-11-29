@@ -72,7 +72,7 @@ pub fn note(race: &Race) -> Result<(), BadInput> {
     // The cars' state as the replay file keeps it, field by field at the file's offsets, so
     // the hash does not depend on how the live record lies in memory.
     let kept = crate::drive::replay_state::gather(&race.car_blocks().cars, &race.shared.work());
-    let cars = race.shared.view.get().race_cars.get().min(4) as usize;
+    let cars = race.shared.view().race_cars.min(4) as usize;
     for (car, (block, kept_car)) in race
         .car_blocks()
         .cars

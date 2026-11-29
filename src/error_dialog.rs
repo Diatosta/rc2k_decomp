@@ -19,6 +19,7 @@ use crate::gfx::typefaces::fonts;
 use crate::owners::Owners;
 use crate::platform::pointer;
 use crate::text::draw_text::{GameCanvas, draw_text_at};
+use rc2k_core::input::scan_codes;
 use std::cell::Cell;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -108,6 +109,16 @@ pub fn notice(text: &str) {
     if !shown {
         queue(text);
     }
+}
+
+/// `notice` of the own text `id` in the language in use, its "{}" replaced by `with`.
+pub fn notice_with(id: u32, with: &str) {
+    notice(&text_with(id, with));
+}
+
+/// `notice_with`, once for each `key` in the run.
+pub fn notice_with_once(key: &str, id: u32, with: &str) {
+    notice_once(key, &text_with(id, with));
 }
 
 /// A notice that waits for the next menu frame, where a panel over a running race would stall
@@ -273,29 +284,22 @@ const LINE_H: i32 = 30;
 /// A way's row: its button's height and the row's pitch. On a touch screen the buttons are
 /// taller (1.6 lines) with a gap of half a button between them, so a finger does not hit the
 /// next one.
-const WAY_BUTTON_H: i32 = pointer::by_style(34, 48);
-const WAY_H: i32 = pointer::by_style(40, 72);
+const WAY_BUTTON_H: pointer::ByStyle = pointer::ByStyle::new(34, 48);
+const WAY_H: pointer::ByStyle = pointer::ByStyle::new(40, 72);
 const _: () = assert!(
-    !pointer::is_touch()
-        || (WAY_BUTTON_H * 2 >= LINE_H * 3 && (WAY_H - WAY_BUTTON_H) * 2 >= WAY_BUTTON_H)
+    WAY_BUTTON_H.touch * 2 >= LINE_H * 3
+        && (WAY_H.touch - WAY_BUTTON_H.touch) * 2 >= WAY_BUTTON_H.touch
 );
 /// The font's own top offset puts its letters a little below the y they are given.
 const TEXT_UP: i32 = 12;
 
-/// The keys that answer (the game's key codes).
-const KEY_ENTER: u8 = 0x1C;
-const KEY_PAD_ENTER: u8 = 0x60;
-const KEY_ESCAPE: u8 = 0x01;
-const KEY_UP: u8 = 0x66;
-const KEY_DOWN: u8 = 0x6B;
-
 /// The answer a key gives with `ways` and `chosen`: (the way chosen, the way confirmed).
 fn after_key(key: u8, chosen: usize, ways: &[Way]) -> (usize, Option<Way>) {
     match key {
-        KEY_UP => (chosen.saturating_sub(1), None),
-        KEY_DOWN => ((chosen + 1).min(ways.len() - 1), None),
-        KEY_ENTER | KEY_PAD_ENTER => (chosen, Some(ways[chosen])),
-        KEY_ESCAPE => (chosen, ways.last().copied()),
+        scan_codes::UP => (chosen.saturating_sub(1), None),
+        scan_codes::DOWN => ((chosen + 1).min(ways.len() - 1), None),
+        scan_codes::ENTER | scan_codes::PAD_ENTER => (chosen, Some(ways[chosen])),
+        scan_codes::ESCAPE => (chosen, ways.last().copied()),
         _ => (chosen, None),
     }
 }
@@ -377,9 +381,7 @@ fn run(
         if o.system.session.flags.quitting.is_set() {
             return gone(drawn);
         }
-        if o.gfx.locked.surface.get() == 1 {
-            crate::platform::unlock_surface(o.gfx);
-        }
+        crate::shell::screen::unlock_surface(o.gfx);
         let Some(locked) = crate::gfx::with_locked_surface::lock(o.gfx, o.system) else {
             return gone(drawn);
         };
@@ -473,10 +475,11 @@ fn draw(
         }
         lines
     };
+    let (way_button_h, way_h) = (WAY_BUTTON_H.get(), WAY_H.get());
     let panel_h = (MARGIN
         + LINE_H * 2
         + body.len() as i32 * LINE_H
-        + labels.len() as i32 * WAY_H
+        + labels.len() as i32 * way_h
         + LINE_H
         + MARGIN)
         .min(h - 20);
@@ -496,13 +499,13 @@ fn draw(
     put(title, left + MARGIN, y + LINE_H / 2, &mut canvas);
     y += LINE_H * 2;
     for line in &body {
-        if y + LINE_H > top + panel_h - labels.len() as i32 * WAY_H - LINE_H {
+        if y + LINE_H > top + panel_h - labels.len() as i32 * way_h - LINE_H {
             break;
         }
         put(line, left + MARGIN, y + LINE_H / 2, &mut canvas);
         y += LINE_H;
     }
-    let mut y = top + panel_h - MARGIN - LINE_H - labels.len() as i32 * WAY_H;
+    let mut y = top + panel_h - MARGIN - LINE_H - labels.len() as i32 * way_h;
     let mut rects = Vec::new();
     for (n, (label, held)) in labels.iter().enumerate() {
         let colour = if *held {
@@ -512,12 +515,12 @@ fn draw(
         } else {
             WAY
         };
-        let rect = [left + MARGIN, y, inner, WAY_BUTTON_H];
+        let rect = [left + MARGIN, y, inner, way_button_h];
         rects.push(rect);
         fill(o, rect, colour);
         let x = left + (panel_w - measure(label)) / 2;
-        put(label, x, y + WAY_BUTTON_H / 2, &mut canvas);
-        y += WAY_H;
+        put(label, x, y + way_button_h / 2, &mut canvas);
+        y += way_h;
     }
     let x = left + (panel_w - measure(keys_line)) / 2;
     put(
@@ -550,14 +553,17 @@ mod tests {
     #[test]
     fn keys_move_confirm_and_leave() {
         let ways = [Way::Continue, Way::Quit];
-        assert_eq!(after_key(KEY_DOWN, 0, &ways), (1, None));
-        assert_eq!(after_key(KEY_DOWN, 1, &ways), (1, None));
-        assert_eq!(after_key(KEY_UP, 0, &ways), (0, None));
-        assert_eq!(after_key(KEY_ENTER, 1, &ways), (1, Some(Way::Quit)));
-        assert_eq!(after_key(KEY_ESCAPE, 0, &ways), (0, Some(Way::Quit)));
+        assert_eq!(after_key(scan_codes::DOWN, 0, &ways), (1, None));
+        assert_eq!(after_key(scan_codes::DOWN, 1, &ways), (1, None));
+        assert_eq!(after_key(scan_codes::UP, 0, &ways), (0, None));
+        assert_eq!(after_key(scan_codes::ENTER, 1, &ways), (1, Some(Way::Quit)));
+        assert_eq!(
+            after_key(scan_codes::ESCAPE, 0, &ways),
+            (0, Some(Way::Quit))
+        );
         assert_eq!(after_key(0, 0, &ways), (0, None));
         assert_eq!(
-            after_key(KEY_PAD_ENTER, 0, &[Way::Quit]),
+            after_key(scan_codes::PAD_ENTER, 0, &[Way::Quit]),
             (0, Some(Way::Quit))
         );
     }

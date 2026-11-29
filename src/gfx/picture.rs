@@ -258,10 +258,7 @@ mod tests {
                 png_file: gfx.png.file.values(),
                 png_header: gfx.png.header.values(),
                 planes: gfx.pictures.planes.read().to_vec(),
-                registry: crate::test_support::state::Snapshot::of(&[
-                    "owners.gfx.pictures.showing",
-                    "owners.gfx.png.setting",
-                ]),
+                registry: crate::test_support::state::Snapshot::of(&["owners.gfx.pictures.state"]),
             }
         }
 
@@ -310,7 +307,11 @@ mod tests {
         file.extend(1..=8u8);
         file.push(0x0C);
         file.extend((0..256u32).flat_map(|k| [k as u8, (2 * k) as u8, (3 * k) as u8]));
-        let name = format!("target/rc2k_picture_test_{}.pcx", std::process::id());
+        // The system's temporary folder: a build's own target folder may be elsewhere.
+        let name = std::env::temp_dir()
+            .join(format!("rc2k_picture_test_{}.pcx", std::process::id()))
+            .to_string_lossy()
+            .into_owned();
         std::fs::write(&name, &file).unwrap();
         let mut path = [0u8; 64];
         path[..name.len()].copy_from_slice(name.as_bytes());
@@ -378,7 +379,11 @@ mod tests {
     /// The picture buffer's first 6 x 4 bytes after `read_png` of `file`.
     fn read_png_file(file: &[u8]) -> Vec<u8> {
         let gfx = crate::test_support::own::gfx();
-        let name = format!("target/rc2k_png_test_{}.png", std::process::id());
+        // The system's temporary folder: a build's own target folder may be elsewhere.
+        let name = std::env::temp_dir()
+            .join(format!("rc2k_png_test_{}.png", std::process::id()))
+            .to_string_lossy()
+            .into_owned();
         std::fs::write(&name, file).unwrap();
         let read = crate::gfx::read_png::read_png(
             &gfx.png,

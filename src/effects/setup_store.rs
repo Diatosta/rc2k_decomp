@@ -2,8 +2,8 @@
 
 /// The marks' clock (`effects::tick_clock`).
 pub struct MarksClock {
-    /// 0 until `effects::tick_clock` has run once (`init_marks` clears it).
-    pub started: u32,
+    /// Clear until `effects::tick_clock` has run once (`init_marks` clears it).
+    pub started: bool,
     /// The scene clock at the last tick.
     pub last: u32,
     /// The clock's ticks since the last frame (0 unless the settings' `other_marks_shown` is 1).
@@ -30,7 +30,7 @@ pub struct MarksClock {
 impl MarksClock {
     pub const fn new() -> Self {
         Self {
-            started: 0,
+            started: false,
             last: 0,
             frame_ticks: 0,
             ticks_scaled: 0.0,
@@ -45,18 +45,18 @@ impl MarksClock {
     }
 }
 
-/// The marks' settings flag: it is 1 once the game has handed `effects::init_marks` the
-/// settings, and 0 before (nothing runs without them). The settings are the race's one
+/// The marks' settings flag: set once the game has handed `effects::init_marks` the
+/// settings, clear before (nothing runs without them). The settings are the race's one
 /// record, `EFFECTS_SETTINGS`.
 pub struct SettingsPointer {
-    /// 1 when the settings are set, else 0.
-    pub is_set: core::cell::Cell<u32>,
+    /// Whether the settings are set.
+    pub is_set: core::cell::Cell<bool>,
 }
 
 impl SettingsPointer {
     pub const fn new() -> Self {
         Self {
-            is_set: core::cell::Cell::new(0),
+            is_set: core::cell::Cell::new(false),
         }
     }
 }

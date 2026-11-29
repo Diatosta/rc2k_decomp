@@ -15,7 +15,7 @@
 //! read, kind 2 into `camera_drop`).
 
 use crate::errors::Refused;
-use crate::math::cell_x87::{CellX87, PlainX87};
+use crate::math::cell_x87::PlainX87;
 use crate::math::x87;
 use crate::math::x87_float::to_int;
 use crate::math::x87_float::{int, ld};
@@ -61,7 +61,7 @@ pub fn load_car_specs(
     course: &Course,
     physics_tables: &mut PhysicsTables,
     car: &mut Car,
-    gear_figures: &GearFigures,
+    gear_figures: &mut GearFigures,
 ) -> Result<(), Refused> {
     let kind = car.car_kind;
     let spec = record(car_specs, car);
@@ -71,9 +71,9 @@ pub fn load_car_specs(
     if below(car.engine_speed_limit, course.numbers.thousand.get()) {
         car.engine_speed_limit = x87::loaded(course.numbers.thousand);
     }
-    for figure in &gear_figures.figures {
-        if below(figure.get(), course.numbers.eight.get()) {
-            figure.set(x87::loaded(course.numbers.eight));
+    for figure in &mut gear_figures.figures {
+        if below(*figure, course.numbers.eight.get()) {
+            *figure = x87::loaded(course.numbers.eight);
         }
     }
     words(physics_tables, spec);
@@ -91,120 +91,80 @@ pub fn load_car_specs(
 
 // ---- the x87 arithmetic ----
 
-/// One straight x87 run as plain Rust over `X`.
+/// The gear figures, the engine's speed limit, the shift points and the rev limits from the car's
+/// spec: the four whole-number figures as floats, the shift-up point (and its ratio figure), the
+/// two shift-down points (a tenth above their spec figures), the drive torque figure (the over-top
+/// figure x `rev_limit_scale` over the speed limit) and `rev_limit` (the speed limit x
+/// `rev_top_scale`).
 fn load_figures_and_shift_points(
     car: &mut Car,
     tables: &mut PhysicsTables,
     numbers: &Numbers,
-    gear_figures: &GearFigures,
+    gear_figures: &mut GearFigures,
     s: &CarSpec,
 ) {
-    let t0 = int(s.figures[0] as i32);
-    gear_figures.figures[0].st(t0);
-    let t1 = int(s.figures[1] as i32);
-    gear_figures.figures[1].st(t1);
-    let t2 = int(s.figures[2] as i32);
-    gear_figures.figures[2].st(t2);
-    let t3 = int(s.figures[3] as i32);
-    gear_figures.figures[3].st(t3);
-    let t4 = int(s.engine_top as i32);
-    car.engine_speed_limit.st(t4);
-    let t5 = numbers.spec_scale_1b8.ld();
-    car.spec_scale_copy.st(t5);
-    let t6 = ld(s.shift_points[0]);
-    gear_figures.shift_up_point.st(t6);
-    let t7 = numbers.spec_scale_a4.ld();
-    let t8 = t6 * t7;
-    gear_figures.shift_ratio_figure.st(t8);
-    let t9 = ld(s.shift_points[1]);
-    let t10 = numbers.tenths[0].ld();
-    let t11 = t9 + t10;
-    gear_figures.shift_down_point.st(t11);
-    let t12 = ld(s.shift_points[2]);
-    let t13 = numbers.tenths[0].ld();
-    let t14 = t12 + t13;
-    gear_figures.shift_down_clutch_point.st(t14);
-    let t15 = int(s.over_top as i32);
-    let t16 = numbers.rev_limit_scale.ld();
-    let t17 = t15 * t16;
-    let t18 = car.engine_speed_limit.ld();
-    let t19 = t17 / t18;
-    gear_figures.drive_torque_figure.st(t19);
-    let t20 = car.engine_speed_limit.ld();
-    let t21 = numbers.rev_top_scale.ld();
-    let t22 = t20 * t21;
-    tables.rev_limit.st(t22);
+    for (figure, whole) in gear_figures.figures.iter_mut().zip(s.figures) {
+        figure.st(int(whole as i32));
+    }
+    car.engine_speed_limit.st(int(s.engine_top as i32));
+    car.spec_scale_copy.st(numbers.spec_scale_1b8.ld());
+    let shift_up = ld(s.shift_points[0]);
+    gear_figures.shift_up_point.st(shift_up);
+    gear_figures
+        .shift_ratio_figure
+        .st(shift_up * numbers.spec_scale_a4.ld());
+    gear_figures
+        .shift_down_point
+        .st(ld(s.shift_points[1]) + numbers.tenths[0].ld());
+    gear_figures
+        .shift_down_clutch_point
+        .st(ld(s.shift_points[2]) + numbers.tenths[0].ld());
+    let over_top = int(s.over_top as i32) * numbers.rev_limit_scale.ld();
+    gear_figures
+        .drive_torque_figure
+        .st(over_top / car.engine_speed_limit.ld());
+    tables
+        .rev_limit
+        .st(car.engine_speed_limit.ld() * numbers.rev_top_scale.ld());
 }
 
-/// One straight x87 run as plain Rust over `X`.
+/// A whole-number ratio figure x 65536 over a thousand, to a whole number.
+fn ratio_in_65536ths(numbers: &Numbers, figure: u32) -> u32 {
+    to_int(int(figure as i32) * numbers.k65536.ld() / numbers.thousand.ld()) as u32
+}
+
+/// The three `spec_ints` from the spec's three whole-number figures.
 fn scale_record_ratios(tables: &mut PhysicsTables, numbers: &Numbers, s: &CarSpec) {
-    let t0 = int(s.whole_figures[0] as i32);
-    let t1 = numbers.k65536.ld();
-    let t2 = t0 * t1;
-    let t3 = numbers.thousand.ld();
-    let t4 = t2 / t3;
-    tables.spec_ints[0] = to_int(t4) as u32;
-    let t5 = int(s.whole_figures[1] as i32);
-    let t6 = numbers.k65536.ld();
-    let t7 = t5 * t6;
-    let t8 = numbers.thousand.ld();
-    let t9 = t7 / t8;
-    tables.spec_ints[1] = to_int(t9) as u32;
-    let t10 = int(s.whole_figures[2] as i32);
-    let t11 = numbers.k65536.ld();
-    let t12 = t10 * t11;
-    let t13 = numbers.thousand.ld();
-    let t14 = t12 / t13;
-    tables.spec_ints[2] = to_int(t14) as u32;
+    for (ratio, figure) in tables.spec_ints.iter_mut().zip(s.whole_figures) {
+        *ratio = ratio_in_65536ths(numbers, figure);
+    }
 }
 
-/// One straight x87 run as plain Rust over `X`.
+/// The three `spec_ints` from the default figures.
 fn scale_default_ratios(tables: &mut PhysicsTables, numbers: &Numbers) {
-    let t0 = int(tables.spec_default_bc0[0] as i32);
-    let t1 = numbers.k65536.ld();
-    let t2 = t0 * t1;
-    let t3 = numbers.thousand.ld();
-    let t4 = t2 / t3;
-    tables.spec_ints[0] = to_int(t4) as u32;
-    let t5 = int(tables.spec_default_bc0[1] as i32);
-    let t6 = numbers.k65536.ld();
-    let t7 = t5 * t6;
-    let t8 = numbers.thousand.ld();
-    let t9 = t7 / t8;
-    tables.spec_ints[1] = to_int(t9) as u32;
-    let t10 = int(tables.spec_default_bc0[2] as i32);
-    let t11 = numbers.k65536.ld();
-    let t12 = t10 * t11;
-    let t13 = numbers.thousand.ld();
-    let t14 = t12 / t13;
-    tables.spec_ints[2] = to_int(t14) as u32;
+    for (ratio, figure) in tables.spec_ints.iter_mut().zip(tables.spec_default_bc0) {
+        *ratio = ratio_in_65536ths(numbers, figure);
+    }
 }
 
-/// One straight x87 run as plain Rust over `X`.
+/// The two `spec_drive` figures: the spec's weights x `gravity`.
 fn scale_record_grips(tables: &mut PhysicsTables, s: &CarSpec) {
-    let t0 = ld(s.weights[0]);
-    let t1 = tables.gravity.ld();
-    let t2 = t0 * t1;
-    tables.spec_drive[0].st(t2);
-    let t3 = ld(s.weights[1]);
-    let t4 = tables.gravity.ld();
-    let t5 = t3 * t4;
-    tables.spec_drive[1].st(t5);
+    for (drive, weight) in tables.spec_drive.iter_mut().zip(s.weights) {
+        drive.st(ld(weight) * tables.gravity.ld());
+    }
 }
 
 /// `k` is the drive kind (0 .. 2): kind 2 reads past the two rev limits into `camera_drop` (a slip
-/// kept as is).
+/// kept as is). The idle engine speed is that limit; the stall speed a hundred above it.
 fn set_rev_limits(tables: &mut PhysicsTables, numbers: &Numbers, k: usize) {
     let limit = [
         tables.rev_limits[0].to_bits(),
         tables.rev_limits[1].to_bits(),
         tables.camera_drop.to_bits(),
     ][k];
-    let t0 = crate::math::x87_float::ld(limit);
-    tables.idle_engine_speed.st(t0);
-    let t1 = numbers.hundred.ld();
-    let t2 = t0 + t1;
-    tables.stall_engine_speed.st(t2);
+    let idle = ld(limit);
+    tables.idle_engine_speed.st(idle);
+    tables.stall_engine_speed.st(idle + numbers.hundred.ld());
 }
 
 #[cfg(test)]

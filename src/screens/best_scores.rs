@@ -14,6 +14,8 @@ use crate::screens::game_screen::GameScreen;
 use crate::screens::game_screen::{Held, HeldText};
 use crate::system::owner::System;
 use crate::text::draw_text::Canvas;
+use rc2k_core::menu::modes::EventMode;
+use rc2k_core::saves::rankings::END;
 use rc2k_core::screens::best_scores::{Row, Rows};
 
 /// The page's entry of one of the page title lists (`page_titles_a`, 12 entries, or
@@ -162,7 +164,7 @@ pub(super) fn draw_scores(
                     nation: e.nation,
                     car: e.car,
                     marked: e.mark == 1,
-                    ends: e.first == u32::MAX,
+                    ends: e.first == END,
                 }),
         };
         draw_held_rows(o, t, &ten, canvas)
@@ -247,13 +249,20 @@ pub fn best_scores_caption(
 }
 
 /// The caption "n-m", n = `pages.replay_page` x 20, m = n + 19 (`strings::append_u32`,
-/// `append_minus`).
+/// `append_minus`); "Auto" on the last page.
 pub fn replay_range_caption(
     pages: &MenuPages,
     text: &crate::screens::text_buffers_store::TextBuffers,
+    strings: &crate::strings::owner::Strings,
 ) -> Result<(), BadInput> {
     // The logic is in `rc2k_core::screens::best_scores::range_caption`.
-    let mut bytes = rc2k_core::screens::best_scores::range_caption(pages.read().replay_page);
+    let mut bytes = rc2k_core::screens::best_scores::range_caption(
+        pages.read().replay_page,
+        &crate::strings::append_string_by_id::own_text(
+            strings,
+            rc2k_core::strings::own::id::AUTO_PAGE,
+        ),
+    );
     bytes.push(0);
     text.caption.write_at(0, &bytes, "the caption")
 }
@@ -273,17 +282,20 @@ pub struct StageTimes {
 
 fn champ_records(menus: &Menus, system: &System) -> Result<RecordTable, BadInput> {
     let screens = &menus.screens;
-    system.records().stage_tables.group_event_table(
+    system.records().stage_tables().group_event_table(
         screens.event.read().stage.group,
         screens.event.read().stage.sub,
     )
 }
 
+/// The stage group whose times are in the second table of stage times.
+const ALT_TABLE_GROUP: u32 = 1;
+
 fn champ_table<'t>(
     menus: &Menus,
     tables: &'t crate::saves::best_times::BestTables,
 ) -> &'t StageTable {
-    if menus.screens.event.read().stage.group == 1 {
+    if menus.screens.event.read().stage.group == ALT_TABLE_GROUP {
         &tables.stage_times_alt
     } else {
         &tables.time_trial_times
@@ -293,7 +305,7 @@ fn champ_table<'t>(
 fn rally_records(menus: &Menus, system: &System) -> Result<RecordTable, BadInput> {
     system
         .records()
-        .stage_tables
+        .stage_tables()
         .level_table(menus.play.arcade.read().level)
 }
 
@@ -329,15 +341,9 @@ pub(super) fn draw_times_heading(
     // The logic is in `rc2k_core::screens::best_scores::heading`.
     {
         let base = (p.records)(menus, system)?;
-        let id = base.title(&system.records().stage_tables)?;
-        let record = base.row(&system.records().stage_tables, (p.record)(menus))?;
-        let line = || -> Result<Vec<u8>, Refused> {
-            stage_line_without_nul(
-                crate::strings::append_string_by_id::StringOwners::of(o),
-                0x482,
-                record,
-            )
-        };
+        let id = base.title(&system.records().stage_tables())?;
+        let record = base.row(&system.records().stage_tables(), (p.record)(menus))?;
+        let line = || -> Result<Vec<u8>, Refused> { stage_line_without_nul(o, 0x482, record) };
         rc2k_core::screens::best_scores::heading(&mut ScoresScreen::new(canvas, o), id, Some(&line))
     }
 }
@@ -345,11 +351,11 @@ pub(super) fn draw_times_heading(
 /// The stage line (`page_settings::stage_line_bytes`) without its NUL; refused past the line
 /// buffer.
 fn stage_line_without_nul(
-    so: crate::strings::append_string_by_id::StringOwners<'_>,
+    o: crate::owners::Owners<'_>,
     id: u32,
     record: RecordRef,
 ) -> Result<Vec<u8>, Refused> {
-    let mut line = crate::screens::page_settings::stage_line_bytes(so, id, record)?;
+    let mut line = crate::screens::page_settings::stage_line_bytes(o, id, record)?;
     if line.len() > 0x100 {
         return Err(BadInput("a stage line past the line buffer").into());
     }
@@ -376,8 +382,8 @@ pub fn draw_stage_times(
     }
     draw_times_heading(o, system, p, canvas)?;
     let group = base
-        .row(&system.records().stage_tables, (p.record)(menus))?
-        .record(&system.records().stage_tables)?
+        .row(&system.records().stage_tables(), (p.record)(menus))?
+        .record(&system.records().stage_tables())?
         .event_slot();
     let keep = if p.rally { Keep::Below4 } else { Keep::Nothing };
     draw_time_rows(o, table, group as usize, keep, canvas)?;
@@ -412,13 +418,13 @@ fn draw_time_rows(
             nation: e.head.nation,
             car: e.head.car,
             marked: e.head.mark == 1,
-            ends: e.head.first == u32::MAX,
+            ends: e.head.first == END,
         });
     let fault = Fault::default();
     let row = |n: u32| held_row(&fault, &ten[n as usize], true);
     let ends = |n: u32| match ten.get(n as usize) {
         Some(e) => e.ends,
-        None => fault.ok(after.map(|v| v == u32::MAX).ok_or(BadInput(
+        None => fault.ok(after.map(|v| v == END).ok_or(BadInput(
             "an entry after the ten past the best times' block",
         ))),
     };
@@ -444,8 +450,8 @@ pub fn record_at(
     index: u32,
 ) -> Result<RecordRef, crate::errors::BadInput> {
     crate::records::find_record::find_record_in(
-        &system.records().stage_tables,
-        system.records().stage_tables.championship(),
+        &system.records().stage_tables(),
+        system.records().stage_tables().championship(),
         index as i32,
         menus.screens.event.read().section,
     )
@@ -457,8 +463,8 @@ pub(super) fn section_there(
     system: &System,
 ) -> Result<bool, crate::errors::BadInput> {
     crate::records::find_record::has_section(
-        &system.records().stage_tables,
-        system.records().stage_tables.championship(),
+        &system.records().stage_tables(),
+        system.records().stage_tables().championship(),
         menus.screens.event.read().section,
         0x400,
     )
@@ -480,22 +486,16 @@ pub fn draw_record_heading(
             return Err(BadInput("a section past the record table").into());
         }
         let first = record_at(menus, system, 0)?;
-        let id = if menus.play.champ_view.read().event_mode == 0x13 {
+        let id = if menus.play.champ_view.read().event_mode == EventMode::A8 {
             crate::screens::stage_panel::section_title(
                 &menus.lists,
                 menus.screens.event.read().section,
             )?
         } else {
-            first.record(&system.records().stage_tables)?.name()
+            first.record(&system.records().stage_tables())?.name()
         };
         let record = record_at(menus, system, menus.screens.event.read().stage_in_section)?;
-        let line = || -> Result<Vec<u8>, Refused> {
-            stage_line_without_nul(
-                crate::strings::append_string_by_id::StringOwners::of(o),
-                0x481,
-                record,
-            )
-        };
+        let line = || -> Result<Vec<u8>, Refused> { stage_line_without_nul(o, 0x481, record) };
         rc2k_core::screens::best_scores::heading(&mut ScoresScreen::new(canvas, o), id, Some(&line))
     }
 }
@@ -517,16 +517,18 @@ pub fn draw_record_times(
     let record = record_at(menus, system, menus.screens.event.read().stage_in_section)?;
     // The record's fields are read at once (nothing drawn in between writes them).
     let fastest = record
-        .record(&system.records().stage_tables)?
+        .record(&system.records().stage_tables())?
         .holder(Holder::Fastest);
     let (top_speed, times_at, nation, car) = (
         fastest.speed,
-        record.record(&system.records().stage_tables)?.event_slot(),
+        record
+            .record(&system.records().stage_tables())?
+            .event_slot(),
         fastest.nation,
         fastest.car,
     );
     let speed = crate::strings::append_speed::append_speed(
-        crate::strings::append_string_by_id::StringOwners::of(o),
+        o.string_owners(),
         top_speed,
         true,
         crate::strings::units::units(o.strings),
@@ -536,7 +538,7 @@ pub fn draw_record_times(
     rc2k_core::screens::best_scores::fastest(
         &mut ScoresScreen::new(canvas, o),
         nation,
-        HeldText::Held(record.holder_text(&system.records().stage_tables, Holder::Fastest)?),
+        HeldText::Held(record.holder_text(&system.records().stage_tables(), Holder::Fastest)?),
         car,
         &speed,
     )
@@ -568,7 +570,7 @@ pub(super) fn draw_scores_with_heading(
     let menus = o.menus;
     t.at.need(&o.saves.best_tables, "no best scores table")?;
     // The logic is in `rc2k_core::screens::best_scores::scores_heading`, `heading`.
-    let section = (menus.play.champ_view.read().event_mode == 0x13)
+    let section = (menus.play.champ_view.read().event_mode == EventMode::A8)
         .then(|| {
             crate::screens::stage_panel::section_title(
                 &menus.lists,

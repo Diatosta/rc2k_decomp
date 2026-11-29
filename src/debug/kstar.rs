@@ -9,11 +9,12 @@
 
 use crate::memory::plain_floats::FloatRow;
 use crate::physics::car_store::Car;
+use crate::platform::ffi::imgui::ui::{TreeNodeFlags, Ui};
+use crate::race::error_list_store::{KEPT_ENTRIES, KeptPlace};
 use crate::race::owner::Race;
 use crate::race::owner_shared::RaceShared;
 use crate::race::view_vars_store::ViewRecord;
 use crate::scene::owner::Scene;
-use dear_imgui_rs::{TreeNodeFlags, Ui};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
@@ -22,8 +23,6 @@ fn first_car(race: &Race) -> std::cell::Ref<'_, Car> {
     std::cell::Ref::map(race.car_blocks(), |blocks| &blocks.cars[0])
 }
 
-/// The kept places: 0x100 entries of 0x20 bytes.
-const ERROR_ENTRIES: usize = 0x100;
 const GROUP_COUNT: usize = 32;
 /// The lights' table: 0x22 models of 12 lights of 3 dwords.
 const LIGHTS_LEN: usize = crate::race::lights_store::LIGHTS_BYTES;
@@ -134,15 +133,6 @@ static KEPT: Mutex<usize> = Mutex::new(0);
 /// Group `g`'s entry in the car's face table, to write in the scene's draw switches.
 fn set_group(scene: &Scene, g: usize, value: u32) {
     scene.draw_switches_mut().group_table[g] = value;
-}
-
-/// The error list's dword `offset` bytes into entry `n`.
-fn kept(race: &Race, n: usize, offset: usize) -> u32 {
-    race.frame.error_list().get_u32(0x20 * n + offset)
-}
-
-fn set_kept(race: &Race, n: usize, offset: usize, v: u32) {
-    race.frame.error_list_mut().set_u32(0x20 * n + offset, v);
 }
 
 /// The fixed-point (16.16) figure with a drag; true when changed.
@@ -266,22 +256,29 @@ fn kept_places(race: &Race, ui: &Ui) {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     if ui.button("Keep the car's place") {
         // The first free.
-        if let Some(n) = (0..ERROR_ENTRIES).find(|&n| kept(race, n, 0x1C) == 0) {
+        let free = (0..KEPT_ENTRIES).find(|&n| !race.frame.error_list().kept_place(n).in_use);
+        if let Some(n) = free {
             let car = first_car(race);
-            set_kept(race, n, 0, car.camera_view);
-            for (k, place) in car.position.map(f32::to_bits).into_iter().enumerate() {
-                set_kept(race, n, 4 + 4 * k, place);
-            }
-            set_kept(race, n, 0x10, car.car_heading);
-            set_kept(race, n, 0x1C, 1);
+            let place = KeptPlace {
+                camera_view: car.camera_view,
+                position: car.position,
+                heading: car.car_heading,
+                in_use: true,
+            };
+            drop(car);
+            race.frame.error_list_mut().keep_place(n, &place);
             *last = n;
         }
     }
     ui.same_line();
     ui.text_disabled("Kept in memory only, until the stage is loaded again");
-    for n in (0..ERROR_ENTRIES).filter(|&n| kept(race, n, 0x1C) != 0) {
+    for n in 0..KEPT_ENTRIES {
+        let kept = race.frame.error_list().kept_place(n);
+        if !kept.in_use {
+            continue;
+        }
         let _id = ui.push_id(n);
-        let place = [4, 8, 12].map(|o| kept(race, n, o) as i32 >> 16);
+        let place = kept.position.map(|v| v.to_bits() as i32 >> 16);
         ui.text(format!(
             "{n:3}{} at ({}, {}, {})",
             if n == *last { "*" } else { " " },
@@ -292,18 +289,16 @@ fn kept_places(race: &Race, ui: &Ui) {
         ui.same_line();
         if ui.button("Go") {
             // The car put there.
-            let position = [0, 1, 2].map(|k| f32::from_bits(kept(race, n, 4 + 4 * k)));
-            let (heading, view) = (kept(race, n, 0x10), kept(race, n, 0));
             let mut blocks = race.car_blocks_mut();
             let car = &mut blocks.cars[0];
-            car.position = position;
-            car.car_heading = heading;
-            car.camera_view = view;
+            car.position = kept.position;
+            car.car_heading = kept.heading;
+            car.camera_view = kept.camera_view;
             *last = n;
         }
         ui.same_line();
         if ui.button("Forget") {
-            set_kept(race, n, 0x1C, 0);
+            race.frame.error_list_mut().forget_place(n);
         }
     }
 }
@@ -361,7 +356,7 @@ fn checkpoint_place(race: &Race, n: usize) -> Option<[i32; 3]> {
 
 /// Mode 0xC: 25 checkpoints around the car's, heights less its own.
 fn heights(race: &Race, ui: &Ui) {
-    let count = race.shared.vars.get().checkpoint_count.get() as usize;
+    let count = race.shared.vars().checkpoint_count as usize;
     let here = first_car(race).checkpoint as usize;
     let Some(own) = checkpoint_place(race, here).map(|p| p[1]) else {
         ui.text("No checkpoints");
@@ -381,7 +376,7 @@ fn heights(race: &Race, ui: &Ui) {
 
 /// Mode 0x12: the checkpoints' line from above and the car on it.
 fn course_map(race: &Race, ui: &Ui) {
-    let count = race.shared.vars.get().checkpoint_count.get() as usize;
+    let count = race.shared.vars().checkpoint_count as usize;
     let places: Vec<[i32; 3]> = (0..count)
         .step_by((count / 2000).max(1))
         .filter_map(|n| checkpoint_place(race, n))
@@ -433,7 +428,7 @@ pub(super) fn over_picture(
     ui: &Ui,
 ) {
     let sun = *scene.scratch.main_view(0).polygon.sun.borrow();
-    if !SUN.load(Relaxed) || sun.on_screen == 0 {
+    if !SUN.load(Relaxed) || !sun.on_screen {
         return;
     }
     let [w, h] = ui.io().display_size();

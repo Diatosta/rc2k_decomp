@@ -5,17 +5,16 @@
 //! A refusal (`BadInput`) ends the program with its reason; a fatal error is reported by
 //! `fatal::report` and ends it. What the window would tell the main loop is set by `stand_in`.
 
-use crate::d3d::owner::D3d;
+use crate::draw_calls::owner::DrawCalls;
 use crate::errors::Refused;
 use crate::gfx::owner::Gfx;
-use crate::install::outside::Game as Outside;
-use crate::menu::owner::Menus;
 use crate::owners::Owners;
 use crate::program_log::{LOG_PATH, log};
 use crate::system::owner::System;
 use crate::threading::thread_slot::SlotOwners;
 use std::path::Path;
 use std::sync::atomic::Ordering;
+use std::sync::atomic::Ordering::Relaxed;
 
 // ---- what the faults catch ----
 
@@ -256,8 +255,8 @@ pub fn leave_on_close(o: Owners<'static>) -> ! {
     // A render made the program's own way of drawing (its size, its clock): it saves nothing.
     if !crate::video::active()
         && !crate::saves::delete_all::deleted()
-        && [tables.allocated.get(), tables.loaded.get()] == [1, 1]
-        && let Err(e) = crate::saves::save_game_data::save_in_game(o, saves)
+        && tables.is_ready()
+        && let Err(e) = crate::saves::save_game_data::save_game_data_to_files(o, saves)
     {
         log(&format!(
             "standalone: the game's data was not saved on closing: {e:?}"
@@ -345,9 +344,9 @@ fn refused(name: &str, e: Refused) {
     crate::fatal::raise::refused(name, e);
 }
 
-fn stand_in(what: &str, variable: &crate::memory::session::Dword, value: u32) {
+/// Logs a stand-in for what the 1999 game's window or threads set: the variable's value.
+fn log_stand_in(what: &str, value: u32) {
     log(&format!("standalone: stand-in: {what} (= {value})"));
-    variable.set(value);
 }
 
 /// The game's start-up, in its steps. The checks after the platform's calls (already
@@ -358,17 +357,17 @@ fn stand_in(what: &str, variable: &crate::memory::session::Dword, value: u32) {
 fn start(o: Owners<'static>) {
     // The fatal-error reporter finds the owners here from any thread.
     crate::threading::thread_slot::publish(SlotOwners::of(o));
-    crate::d3d::device::set_handles(o.gfx);
-    set_up_fixed_objects(o.gfx, o.menus);
+    crate::draw_calls::handles::set_handles(o.gfx);
+    set_up_fixed_objects(o.gfx, &o.data.slots);
     seed_clock_and_random(o.system, &o.race.shared.random);
     check_machine(o.system);
     read_settings_and_start_log(o);
     make_save_folders();
     read_command_line_and_install_state(o);
     load_language_and_game_data(o);
-    probe_display(o.gfx, &o.gfx.d3d, o.system);
+    probe_display(o.gfx, &o.gfx.draw_calls, o.system);
     start_workers(o);
-    choose_screen_modes(o.gfx, &o.gfx.d3d, o.system);
+    choose_screen_modes(o.gfx, &o.gfx.draw_calls, o.system);
     stand_in_window_state(o.system);
     run_main_loop(o);
     shut_down(o);
@@ -378,11 +377,9 @@ fn start(o: Owners<'static>) {
 /// `gfx::glyph_store`; `gfx::build_fonts` hangs the rest) and the surface's pixel format (the
 /// format record of `session::SCREEN`, named by its handle; the platform sets it again at every
 /// lock).
-fn set_up_fixed_objects(gfx: &'static Gfx, menus: &'static Menus) {
-    crate::menu::players_store::point_players(menus);
-    gfx.fonts.typefaces.objects[56]
-        .palette
-        .set(crate::gfx::glyph_store::SHEET_PLACE);
+fn set_up_fixed_objects(gfx: &'static Gfx, slots: &crate::game_data::players_store::PlayerSlots) {
+    crate::game_data::players_store::point_players(slots);
+    gfx.fonts.typefaces.objects[56].set_palette(crate::gfx::glyph_store::SHEET_PLACE);
     gfx.drawing
         .draw_surface
         .format
@@ -426,7 +423,7 @@ fn read_settings_and_start_log(o: Owners<'static>) {
     }
 }
 
-/// The folders the game saves into but never makes (`install::make_folders` makes them only
+/// The folders the game saves into but never makes (`install::install_files` makes them only
 /// from the installer's script): made here when missing, in the game's folder, as the game's
 /// path templates name them; not in the download folder, where the program is the installer.
 fn make_save_folders() {
@@ -458,45 +455,34 @@ fn make_save_folders() {
 fn read_command_line_and_install_state(o: Owners<'static>) {
     let system = o.system;
     // `system::detect_processor` (called above) has set it from `cpuid`.
-    if system.session.host.has_fpu.get() != 1 {
+    if system.session.host.has_fpu.load(Relaxed) != 1 {
         finish("fatal error 0x900010FF, FPU is required", 1);
     }
     rust("system::read_command_line");
     if let Err(why) = crate::system::read_command_line::read_own_command_line(o) {
         refused("system::read_command_line", why.into());
     }
-    let mut outside = Outside { install: o.install };
-    rust("install::find_clio");
-    if let Err(e) = crate::install::find_clio::find_clio(o.install, &mut outside) {
-        refused("install::find_clio", e);
+    rust("install::start_checks::find_clio");
+    if let Err(e) = crate::install::start_checks::find_clio(o.install) {
+        refused("install::start_checks::find_clio", e);
     }
-    rust("install::check_at_start");
-    let no_audio = &o.audio.state.no_audio;
-    if let Err(e) = crate::install::check_at_start::check_at_start(
-        o.install,
-        &o.menus.text_buffers,
-        system,
-        &mut outside,
-        no_audio,
-    ) {
-        refused("install::check_at_start", e);
+    rust("install::start_checks::check_at_start");
+    let no_audio = &o.audio.state.settings.no_audio;
+    if let Err(e) = crate::install::start_checks::check_at_start(o.install, no_audio) {
+        refused("install::start_checks::check_at_start", e);
     }
-    rust("install::read_languages");
-    if let Err(e) = crate::install::read_languages::load_languages(
-        o.install,
-        o.system,
-        crate::install::LANG_CFG,
-    )
-    .map_err(Refused::from)
-    {
-        refused("install::read_languages", e);
-    }
-    rust("install::read_record");
+    rust("install::config_files::load_languages");
     if let Err(e) =
-        crate::install::read_record::load_record(o.system, &o.install.texts.record_path.text())
+        crate::install::config_files::load_languages(o.install, o.system, crate::install::LANG_CFG)
             .map_err(Refused::from)
     {
-        refused("install::read_record", e);
+        refused("install::config_files::load_languages", e);
+    }
+    rust("install::config_files::load_record");
+    if let Err(e) = crate::install::config_files::load_record(o.system, crate::install::RECORD_PATH)
+        .map_err(Refused::from)
+    {
+        refused("install::config_files::load_record", e);
     }
 }
 
@@ -510,16 +496,18 @@ fn load_language_and_game_data(o: Owners<'static>) {
         refused("language::load_language", e);
     }
     rust("system::load_game_data");
-    if let Err(e) = crate::system::load_game_data::load_in_game(o) {
+    if let Err(e) = crate::system::load_game_data::load_game_data_from_files(o) {
         refused("system::load_game_data", e);
     }
 }
 
 /// The 3D cards and the display modes the screen can take. `system::open_window` and
 /// `gfx::probe_exclusive_mode` are SDL's (`SDL_DOES`).
-fn probe_display(gfx: &'static Gfx, d3d: &'static D3d, system: &'static System) {
+fn probe_display(gfx: &'static Gfx, draw_calls: &'static DrawCalls, system: &'static System) {
     rust("gfx::list_primary_modes");
-    if let Err(e) = crate::gfx::list_primary_modes::list_primary_modes(&gfx.display, system, d3d) {
+    if let Err(e) =
+        crate::gfx::list_primary_modes::list_primary_modes(&gfx.display, system, draw_calls)
+    {
         refused("gfx::list_primary_modes", e);
     }
 }
@@ -533,16 +521,16 @@ fn start_workers(o: Owners<'static>) {
         refused("threading::start_workers", e.into());
     }
     rust("sound::wait_for_commands");
-    crate::sound::wait_for_commands::wait_in_game(o);
+    crate::sound::wait_for_commands::wait_for_sound_commands(o);
     // No extra wait is needed here: SDL's sound is ready once the audio thread has taken its
     // commands.
 }
 
 /// The screen modes, the picture buffer and the pixel converters. `sound::open_cd_audio` is not
 /// called: there is no CD audio here.
-fn choose_screen_modes(gfx: &'static Gfx, d3d: &'static D3d, system: &'static System) {
+fn choose_screen_modes(gfx: &'static Gfx, draw_calls: &'static DrawCalls, system: &'static System) {
     rust("gfx::choose_screen_modes");
-    if let Err(e) = crate::platform::choose_screen_modes(gfx, d3d, system) {
+    if let Err(e) = crate::shell::screen::choose_screen_modes(gfx, draw_calls, system) {
         refused("gfx::choose_screen_modes", e.into());
     }
     rust("gfx::allocate_picture_buffer");
@@ -553,21 +541,18 @@ fn choose_screen_modes(gfx: &'static Gfx, d3d: &'static D3d, system: &'static Sy
     if let Err(e) = crate::gfx::set_component_format::set_component_format(&gfx.pixel.formats) {
         refused("gfx::set_component_format", e);
     }
-    rust("gfx::fill_thirds_table");
-    crate::gfx::fill_thirds_table::fill_thirds_table(gfx);
 }
 
 /// What the window's procedure and the key thread tell the main loop (the films play from
 /// `platform/film.rs`).
 fn stand_in_window_state(system: &'static System) {
     let flags = &system.session.flags;
-    stand_in("the window is the active one", &flags.window_active, 1);
-    stand_in(
-        "the window has the focus (until SDL says otherwise)",
-        &flags.window_focused,
-        1,
-    );
-    stand_in("the key thread runs", &system.session.key_clock.ticks, 1);
+    log_stand_in("the window is the active one", 1);
+    flags.window_active.set(true);
+    log_stand_in("the window has the focus (until SDL says otherwise)", 1);
+    flags.window_focused.set(true);
+    log_stand_in("the key thread runs", 1);
+    system.session.key_clock.ticks.store(1, Relaxed);
 }
 
 fn run_main_loop(o: Owners<'static>) {
@@ -672,33 +657,38 @@ fn refuse_second_copy(why: &str) -> ! {
     std::process::exit(3)
 }
 
+/// The program on iOS, where it is an application: `entry` runs from SDL's application loop and
+/// this returns the exit code when it ends.
+#[cfg(target_os = "ios")]
+pub fn run_application(arguments: impl IntoIterator<Item = String>, entry: fn()) -> i32 {
+    crate::platform::ffi::sdl::run_application(arguments, entry)
+}
+
 /// Starts the platform and goes through `start`. The current
 /// directory has to be the game's. Does not come back.
 /// `frames`, if not 0: the program ends itself after that many frames were shown.
 pub fn run(log_file: &Path, frames: u32) -> ! {
-    crate::platform::ffi::process::set_handlers(crate::platform::ffi::process::Handlers {
+    crate::platform::ffi::process::set_handlers(crate::platform_link::handlers(
         finish,
         report_fault,
-    });
+    ));
+    crate::menu::screen_loop::set_debug_serve(crate::debug::screens::serve);
     crate::memory::session::set_game_thread();
-    crate::platform::FRAMES_TO_SHOW.store(frames, Ordering::SeqCst);
+    crate::shell::screen::FRAMES_TO_SHOW.store(frames, Ordering::SeqCst);
     crate::platform::timing::start_threads();
     crate::platform::input::SdlBackend::start();
     // Before any path is read: a program in a macOS bundle runs in the bundle's folder.
     #[cfg(target_os = "macos")]
-    let bundle_folder = crate::platform::os::enter_bundle_folder();
+    let bundle_folder = crate::install::mac_bundle::enter_folder();
     // An iOS app has no folder of its own to start in: its Documents folder is the game's.
     #[cfg(target_os = "ios")]
     if let Err(e) = crate::platform::os::enter_documents() {
         log(&format!("standalone: the Documents folder: {e}"));
         std::process::exit(1);
     }
-    // Absolute: the installer changes the current folder (`install::make_folders`).
-    let switches = rc2k_core::system::program_switches::Switches::from_args(
-        &crate::platform::os::program_args()[1..],
-    )
-    .unwrap_or_default();
-    if let Err(why) = crate::video::begin(&switches) {
+    // Absolute: the installer changes the current folder (`install::folders::set_cd`).
+    let switches = crate::platform::os::program_switches();
+    if let Err(why) = crate::video::begin(switches) {
         refuse_second_copy(&why);
     }
     // Before the folder's lock and log: a folder with no game data is replaced by the one the
@@ -777,7 +767,7 @@ pub fn run(log_file: &Path, frames: u32) -> ! {
     // SAFETY: once, here, on the main thread.
     let owners = Owners::build();
     crate::error_dialog::publish(owners);
-    crate::d3d::device::register_game_scratch(&owners.scene.scratch);
+    crate::draw_calls::fans::noted::register_game_scratch(&owners.scene.scratch);
     start(owners);
     finish("start came to its end", 0)
 }

@@ -8,7 +8,7 @@ use crate::menu::draw_lists_store::DRAW_LISTS;
 use crate::menu::owner::Tables;
 use crate::menu::screen_items_store::slot;
 use crate::menu::screen_loop::{
-    Asking, Callee, Flow, Frames, List, MenuSound, Screen, ScreenVar, Step,
+    Asking, Callee, Flow, Frames, List, MenuSound, Screen, ScreenFlag, Step,
 };
 
 fn after_first_frame(tables: &Tables) -> Result<Flow, Refused> {
@@ -42,7 +42,7 @@ pub const SCREEN: Screen = Screen {
             run: false,
         },
     ],
-    before: &[Step::Write(ScreenVar::YesNoAnswer, 0x0)],
+    before: &[Step::WriteFlag(ScreenFlag::SaidYes, false)],
     set_up_first: &[Step::Call(Callee::MarkStageChoice)],
     background: &[Step::Call(Callee::DrawStageMap)],
     after_first_frame: &[Step::DoTablesFlow(after_first_frame)],

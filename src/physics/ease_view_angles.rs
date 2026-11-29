@@ -2,7 +2,7 @@
 //! the record's three angle changes, times `k65536`, rounded and shifted left 16, is added to
 //! `camera_offset_turns`.
 
-use crate::math::cell_x87::CellX87;
+use crate::math::cell_x87::PlainX87;
 use crate::math::x87_float::ld;
 use crate::math::x87_float::to_int;
 use crate::memory::plain_floats::FloatRow;
@@ -13,7 +13,7 @@ use crate::physics::car_store::Car;
 use crate::race::groups_store::ViewAndRecords;
 use crate::race::numbers_store::Numbers;
 use crate::race::owner_shared::RaceShared;
-use crate::race::tables_store::RaceTables;
+use std::cell::Cell;
 
 /// The exact version, for `physics::update_camera`.
 pub fn ease_view_angles(
@@ -27,9 +27,10 @@ pub fn ease_view_angles(
         return Ok(());
     }
     share_done(shared, car, &view_record);
-    let scratch = crate::memory::session::PlainDword::new(0);
+    let view_share = shared.tables().view_share;
+    let scratch = Cell::new(0);
     for (k, rate) in view_record.turn_rates.iter().enumerate().take(3) {
-        x87_1(numbers, shared.tables(), *rate, &scratch);
+        scaled_turn_rate(numbers, view_share, *rate, &scratch);
         let turns = &mut car.camera_offset_turns;
         turns.set_bits_at(k, turns.bits_at(k).wrapping_add(scratch.get() << 16));
     }
@@ -42,18 +43,9 @@ pub fn ease_view_angles(
 /// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
 /// `int [scratch] = ([s + 0] * [view_share]) * [k65536]` (`[s + 0]` a record's turn rate, passed by
 ///  value)
-fn x87_1(
-    numbers: &Numbers,
-    tables: &RaceTables,
-    rate: u32,
-    scratch: &crate::memory::session::PlainDword,
-) {
-    let t0 = ld(rate);
-    let t1 = tables.view_share.ld();
-    let t2 = t0 * t1;
-    let t3 = numbers.k65536.ld();
-    let t4 = t2 * t3;
-    scratch.set(to_int(t4) as u32);
+fn scaled_turn_rate(numbers: &Numbers, view_share: f32, rate: u32, scratch: &Cell<u32>) {
+    let scaled = ld(rate) * view_share.ld() * numbers.k65536.ld();
+    scratch.set(to_int(scaled) as u32);
 }
 
 #[cfg(test)]
@@ -77,9 +69,9 @@ mod reference_vectors {
             ],
             ulps: 0,
             plain: |a| {
-                x87_1(
+                scaled_turn_rate(
                     &crate::test_support::race_places::numbers(),
-                    race().shared.tables(),
+                    race().shared.tables().view_share,
                     crate::math::x87_mem::Base::dword(a[0], 0),
                     &crate::test_support::own::scene().scratch_cell(),
                 );

@@ -31,8 +31,11 @@ pub fn splash_mud(
     };
     let n = texture_and_mud(shared, mud)?;
     // `mud_splash_counts` holds each texture's count (the texture is 0 .. 3).
-    let count_cell = &shared.vars.get().mud_splash_counts[n as usize];
-    count_cell.set(count_cell.get().wrapping_add(1));
+    {
+        let mut vars = shared.vars_mut();
+        let count = &mut vars.mud_splash_counts[n as usize];
+        *count = count.wrapping_add(1);
+    }
     let (mut x, mut y) = splash_place(shared.random.next_drawing());
     let strength = strength_at(mud, n, x, y)?;
     if !splash_lands(strength, || shared.random.next_drawing() & 0xFF) {
@@ -42,31 +45,29 @@ pub fn splash_mud(
     // when they skip a place.
     let mut pattern = splash_pattern(shared.random.next_drawing());
     let mut colours = (pattern >> 2) as usize; // the pattern's place: whole dwords
-    shared.vars.get().mud_row.set(0u32);
+    shared.vars_mut().mud_row = 0u32;
     for row in 0..SPLASH_SIDE {
-        shared.vars.get().mud_column.set(0u32);
+        shared.vars_mut().mud_column = 0u32;
         for column in 0..SPLASH_SIDE {
             pattern = mud_texel(pattern, x, y, scene, gfx, system)?;
             if muddy(pattern) {
                 // The pattern's place is 16 x (0 .. 15) and the splash steps it 16 times:
                 // at most 0xFF, inside the 256 colours.
-                let colour = shared
-                    .vars
-                    .get()
+                let colour = *shared
+                    .vars()
                     .mud_colours
                     .get(colours)
-                    .ok_or(BadInput("a mud colour past the 256"))?
-                    .get();
+                    .ok_or(BadInput("a mud colour past the 256"))?;
                 let faded = fade_colour(pattern, colour, colour >> 24);
                 pattern = put_mud_texel(faded | MUD_TOP, x, y, scene, gfx, system)?;
             }
             colours += 1;
             x = x.wrapping_add(1);
-            shared.vars.get().mud_column.set(column + 1);
+            shared.vars_mut().mud_column = column + 1;
         }
         x = x.wrapping_sub(4);
         y = y.wrapping_add(1);
-        shared.vars.get().mud_row.set(row + 1);
+        shared.vars_mut().mud_row = row + 1;
     }
     Ok(())
 }

@@ -21,7 +21,7 @@ holds, the cue queues), the menus' sound state, and the part shared with the oth
 | `queue.rs` | `src/sound/queue.rs` | The command queue and its lock. |
 | `play_sound_in`, `stop_sound` | `src/sound/play_sound.rs`, `src/sound/stop_sound.rs` | Play or stop a sample. |
 | `play_menu_sound` | `src/sound/play_menu_sound.rs` | The menus' clicks. |
-| `play_placed_sound` | `src/sound/play_placed_sound.rs` | A sound at a place in the world. |
+| `play_placed_sound` | `src/sound/play_placed_sound.rs` | A sound at a place around the car: its place becomes a volume and a left-right pan (the sound is plain stereo). |
 | `start_stream`, `stop_stream`, `stop_music` | files of the same names | Music and speech streams. |
 | `play_tune` | `src/sound/senders.rs` | Starts a piece of music by number. |
 | `load_race_sounds`, `set_up_race_sounds` | files of the same names | The sounds a stage needs. |

@@ -31,7 +31,7 @@ pub(super) fn cue_car_sound(
             Ok(o) => o.borrow().in_use,
             Err(e) => {
                 failed.set(Some(e));
-                0
+                false
             }
         },
     )?;

@@ -4,14 +4,15 @@
 //! over) or the controller page is learning. Otherwise the menu sound and
 //! `loop_flags.leave_screen` are cleared and the key is taken (`input::take_key`), first through
 //! `menu::handle_yes_no`:
-//! - none or 0x38: `Pressed::Nothing`;
-//! - Escape (1): `loop_flags.leave_screen`, `draw_work.escape_pressed` and
+//! - none or the ignored key: `Pressed::Nothing`;
+//! - Escape: on the graphics page's second part, the page turns back to its first
+//!   (`Pressed::Nothing`); elsewhere `loop_flags.leave_screen`, `draw_work.escape_pressed` and
 //!   `captions.left_by_key` set; `Pressed::Escape`;
-//! - Enter (0x1C): the Enter menu sound, the last-key time set to the clock, the Enter
+//! - Enter: the Enter menu sound, the last-key time set to the clock, the Enter
 //!   click played; `Pressed::Enter`;
-//! - any other: the last-key time set, then the four `move_highlight_*` (0x66, 0x6B, 0x69,
-//!   0x68), a screenshot (0x52), `loop_flags.toggle` flipped (0x20), 60 added to the service
-//!   time budget when bit 14 of the cheat bits is set (0x14); `Pressed::Nothing`.
+//! - any other: the last-key time set, then the four `move_highlight_*` (up, down, right,
+//!   left), a screenshot, `loop_flags.toggle` flipped (the D key), 60 added to the service
+//!   time budget when bit 14 of the cheat bits is set (the T key); `Pressed::Nothing`.
 //!
 //! Refuses, on a yes/no screen, a missing keyboard layout (before the key is taken).
 
@@ -26,11 +27,12 @@ use rc2k_core::menu::keys::Pressed;
 /// `elapsed` is the time since the screen's set-up; its low byte is replaced by the key for the
 /// yes / no screen.
 pub fn handle_keys(o: Owners<'static>, elapsed: u32) -> Result<Pressed, Refused> {
+    let data = o.data;
     use rc2k_core::menu::keys::{self, Action, Move};
     let menus = o.menus;
     let nothing = Pressed::Nothing;
     if keys::keys_off(menus.screens.state.read().service_ui.box_shown, || {
-        menus.screens.controls.learning.get()
+        menus.screens.controls.learning.get().is_some()
     }) {
         return Ok(nothing);
     }
@@ -44,13 +46,8 @@ pub fn handle_keys(o: Owners<'static>, elapsed: u32) -> Result<Pressed, Refused>
         return Ok(nothing);
     }
     let key_over_elapsed = elapsed & !0xFF | key as u32;
-    handle_yes_no(
-        crate::strings::append_string_by_id::StringOwners::of(o),
-        o.input,
-        menus,
-        key_over_elapsed,
-    )?;
-    let action = keys::action(key, || menus.play.cheats.read().cheats);
+    handle_yes_no(o.string_owners(), o.input, menus, key_over_elapsed)?;
+    let action = keys::action(key, || data.cheats.read().cheats);
     match action {
         Action::Ignored => return Ok(nothing),
         Action::Escape => {

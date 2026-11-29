@@ -21,8 +21,8 @@ This project keeps the game code and replaces what is underneath:
 
 | Layer | Where | What it is |
 | --- | --- | --- |
-| The game's network code | `src/net/*.rs` | The original's logic: lobby, settings, race messages. It asks for DirectPlay-style operations. |
-| DirectPlay's operations | `src/net/dp_objects.rs`, `src/net/dplay.rs` | The same operations (list sessions, host, join, create a player, send, receive) as plain functions. |
+| The game's network code | `src/net/*.rs` | The original's logic: lobby, settings, race messages. It asks the transport for the operations it needs. |
+| The transport | `src/net/transport.rs` | The operations the original asked DirectPlay for (list sessions, host, join, create a player, send, receive) as methods of one `Transport`, with typed player and group ids (`rc2k_core/src/net/ids.rs`) and a typed `NetError` (`rc2k_core/src/net/error.rs`) in place of numbers and result codes. |
 | Sessions | `src/net/dp_session/` | This project's own implementation of those operations over ordinary sockets. It knows nothing about the game and is tested on its own over the loopback address. |
 
 Because the bottom layer is new, a network game is only possible between copies of this
@@ -40,7 +40,7 @@ program, not with the 1999 game.
   answers `PONG` with the same stamp, and the host folds the round trip into a moving average
   (three parts old, one new) and sends every machine the figures (`PINGS`); the lobby shows
   them after the names (`Session::ping_of`). A frame of a kind a machine does not know is
-  passed over, not an error; the protocol's mark is `RC2KNET5` since these frames came (and `RC2KNET6` since the bots' messages, below).
+  passed over, not an error; the protocol's mark is `RC2KNET6`.
 - **Finding a session** is a small UDP question sent to a given address, or broadcast on the
   local network. A host answers with its description (`discovery.rs`); the sessions heard are kept
   by instance, at most 64. With no address the
@@ -51,7 +51,7 @@ program, not with the 1999 game.
   cut. A joined machine that hears nothing from its host for 30 s (the host pings every second)
   has lost the session.
 - **Joining** is a TCP connection to the host (`peer.rs` on the joiner, `host.rs` on the
-  host). The default port is DirectPlay's old one, 47624.
+  host). The default port is 47624.
 - **The connection is a seam** (`wire.rs`): the session talks to each machine through a `Wire`
   (read, write, clone, shut down, time limits). TCP is one; Steam's relay (`net::steam`, Valve's library loaded at run
   time through its flat C interface) is the other: a host listens through a Steam lobby and a joiner connects to
@@ -76,10 +76,10 @@ thread waits on. No connection is made until the player opens the network menu.
 | Step | Code | What happens |
 | --- | --- | --- |
 | Network menu | `src/menu/network_rally_loop.rs` | The entry point from the main menu. |
-| Settings | `src/net/settings_loop.rs` | The network settings; from here the connection is chosen. |
-| Connection | `src/net/choose_connection.rs` | The list of connections to choose from. |
-| Sessions | `src/net/find_sessions.rs`, `choose_session.rs` | Lists the sessions that answered; the player picks one, or hosts (`host_session.rs`, `join_session.rs`). |
-| Lobby | `src/net/lobby_loop.rs` | Everyone gathers here. |
+| Settings | `src/menu/net_screens/settings_loop.rs` | The network settings; from here the connection is chosen. |
+| Connection | `src/menu/net_screens/choose_connection.rs` | The list of connections to choose from. |
+| Sessions | `src/net/find_sessions.rs`, `src/menu/net_screens/choose_session.rs` | Lists the sessions that answered; the player picks one, or hosts (`host_session.rs`, `join_session.rs`). |
+| Lobby | `src/menu/net_screens/lobby_loop.rs` | Everyone gathers here. |
 
 Operations that can take a while (opening a session, listing sessions) can be **posted** to
 the receive thread (`net::post_call`), so the menu keeps drawing while they run.
@@ -221,7 +221,7 @@ view, the cockpit, the sound listener and the HUD follow that car
 | Limit | Value |
 | --- | --- |
 | Players in a race | 8 |
-| A race message | 255 bytes |
+| A race message | 254 bytes |
 | Messages kept per player's inbox | 64 |
 | Session survives the host leaving | No |
 | Plays against the 1999 program | No |
@@ -243,8 +243,8 @@ view, the cockpit, the sound listener and the HUD follow that car
 | The overall picture | the comment at the top of `src/net/mod.rs` |
 | Sockets, hosting, joining | `src/net/dp_session/` |
 | The frames, ops and changes, and their limits | `rc2k_core/src/net/protocol.rs` |
-| The operations the game asks for | `src/net/dp_objects.rs` |
-| The lobby | `src/net/lobby_loop.rs`, `lobby.rs` |
+| The operations the game asks for | `src/net/transport.rs` |
+| The lobby | `src/menu/net_screens/lobby_loop.rs`, `lobby_frame.rs`; `src/net/player_sync.rs` |
 | Starting a race together | `src/net/lets_rally.rs`, `race_wait.rs`, `set_up_race.rs` |
 | What is sent | `src/net/send_turn.rs` and the three `send_*.rs` files |
 | What is done with a received message | `src/net/take_messages.rs`, `apply_message.rs` |

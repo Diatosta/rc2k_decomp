@@ -33,7 +33,6 @@ pub fn load_stage(race: &'static Race, o: crate::owners::Owners<'static>) -> Res
     crate::logfile::load_times::begin("load_stage: loading picture, car sounds");
     let indent = |by: i32| {
         crate::logfile::write_line::state::INDENT
-            .atomic()
             .fetch_add(by as u32, std::sync::atomic::Ordering::Relaxed);
     };
     let mut word = 0;
@@ -53,7 +52,7 @@ pub fn load_stage(race: &'static Race, o: crate::owners::Owners<'static>) -> Res
         crate::gfx::show_picture_file::show_picture_file(o, &o.menus.texts.loading_pcx)?;
         crate::race::loading_bar_frame::picture_shown();
     }
-    race.shared.view.get().lights_follow_view.set(0u32);
+    race.shared.view_mut().network_replay_players = 0u32;
     race.replay.replay_frames_mut().last_kept = u32::MAX;
     crate::logfile::load_times::mark("wake car sounds");
     crate::race::sounds::wake_car_sounds(race, o.sound, o.audio, &o.system.session.picture_clock)?;
@@ -83,7 +82,7 @@ pub fn load_stage(race: &'static Race, o: crate::owners::Owners<'static>) -> Res
     log();
     indent(3);
     crate::logfile::load_times::phase("load_stage: music");
-    if race.replay.no_place() != 0 {
+    if race.replay.no_place() {
         crate::race::music::game_music(&race.shared, o);
     } else {
         crate::race::music::game_music_8(o);
@@ -92,7 +91,7 @@ pub fn load_stage(race: &'static Race, o: crate::owners::Owners<'static>) -> Res
     log();
     indent(3);
     crate::logfile::load_times::phase("load_stage: create controls");
-    crate::race::create_controls::create_controls(input, race.shared.view.get().players.get());
+    crate::race::create_controls::create_controls(input, race.shared.view().players);
     indent(-3);
     log();
     indent(3);
@@ -101,23 +100,23 @@ pub fn load_stage(race: &'static Race, o: crate::owners::Owners<'static>) -> Res
     crate::logfile::load_times::phase("load_stage: starting values");
     crate::scene::restart_clock::restart_clock(
         &race.shared,
-        crate::clock::tick_count::tick_count(&o.system.session.picture_clock),
+        crate::clock::tick_count::tick_count(&o.system.session.picture_clock).get(),
     );
     let clock: u32 = race.shared.run().scene_clock;
     race.shared.run_mut().race_clock_now = clock;
     race.shared.run_mut().race_clock_base = clock;
-    race.frame.panel.borrow_mut().lights[0].lit = u32::MAX;
-    race.frame.panel.borrow_mut().lights[1].lit = u32::MAX;
+    race.frame.panel.borrow_mut().lights[0].lit = None;
+    race.frame.panel.borrow_mut().lights[1].lit = None;
     for car in &mut race.car_blocks_mut().cars[..8] {
         car.light_hold_steps = 3;
     }
     for car in &mut race.car_blocks_mut().cars[..8] {
         car.value_jump_steps = 8;
     }
-    race.shared.switches.borrow_mut().scene_set_up = 1;
-    race.shared.switches.borrow_mut().view_marks_on = 1;
-    race.shared.view.get().view_on[0].set(1);
-    race.shared.view.get().view_on[1].set(1);
+    race.shared.switches.borrow_mut().scene_set_up = true;
+    race.shared.switches.borrow_mut().view_marks_on = true;
+    race.shared.view_mut().view_on[0] = 1;
+    race.shared.view_mut().view_on[1] = 1;
     indent(-3);
     log();
     log();

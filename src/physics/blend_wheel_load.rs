@@ -13,7 +13,7 @@ use crate::race::numbers_store::Numbers;
 /// The blend of this step.
 pub(super) fn blend_wheel_load(car: &mut Car, numbers: &Numbers) {
     let depth = &car.contact_depth;
-    let less = |a: f32, b: f32| compare_full(a, b) & 0x100 != 0;
+    let less = |a: f32, b: f32| x87::status_below(compare_full(a, b));
     if less(*depth, WHEEL_LOAD_LIMIT) {
         return;
     }

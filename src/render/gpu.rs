@@ -11,10 +11,13 @@
 
 mod device;
 mod draw;
+mod multisample;
 mod nv12;
 mod pipelines;
 mod quads;
 mod readback;
+mod sharp;
+pub use readback::Collected;
 mod stretch;
 mod targets;
 mod uploads;
@@ -22,25 +25,34 @@ mod uploads;
 #[cfg(target_os = "android")]
 pub use self::device::probe_early;
 pub use self::device::{make_device, size_targets, software_phone, start, stop, wanted};
+use self::multisample::MultisampledTargets;
 use self::pipelines::*;
 
-use super::batches::{Batch, Batches, PipelineKey};
+use super::background::Picture;
+use super::batches::{Batch, Batches, PipelineKey, SAMPLER_COUNT, SAMPLER_MIPS, sampler_index};
 use super::dev::check;
 use super::dev::gpu_cut::Cuts;
-use super::gles::mip_levels;
+use super::flush::{FlushPlan, FlushRequest, Flusher, Underlay};
+use super::textures::Held;
 use super::{CommandList, Target, TextureNote};
 use crate::platform::ffi::sdl_gpu::{
-    self, Buffer, Device, Fence, Pipeline, PipelineSpec, Sampler, Shader, ShaderCode, Texture,
-    Transfer,
+    self, Blend, BlendFactor, Buffer, CompareOp, CullMode, DepthTest, Device, Fence, Pipeline,
+    PipelineSpec, Rasterizer, Sampler, Shader, ShaderCode, ShaderStage, Texture, TextureFormat,
+    TextureUsage, Transfer, TransferUsage, VertexAttribute, VertexFormat,
 };
 use crate::program_log::log;
-use sdl3_sys::everything::*;
+use rc2k_core::gfx::scaled_frame::{
+    self, Filter, FrameSize, HighFrame, ScaledFrame, Slot, SmallFrame, Step, Surface,
+    scaled_rectangle,
+};
+use rc2k_core::gfx::texture_levels;
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
 /// A canvas pixel the game has not written: magenta, with an alpha byte the screen's pixels are
 /// not written with (`overlay.frag`).
-pub const UNWRITTEN: u32 = 0xA5FF_00FF;
+pub use rc2k_core::gfx::atlas::UNWRITTEN_PIXEL as UNWRITTEN;
 
 /// A shader's code from `shaders/`: its SPIR-V, and on macOS its MSL.
 macro_rules! shader_code {
@@ -58,23 +70,28 @@ const SCENE_FRAG: ShaderCode = shader_code!("scene.frag");
 const OVERLAY_VERT: ShaderCode = shader_code!("overlay.vert");
 const OVERLAY_FRAG: ShaderCode = shader_code!("overlay.frag");
 const MERGE_FRAG: ShaderCode = shader_code!("merge.frag");
+/// A picture copied as it is (`multisample`).
+const COPY_FRAG: ShaderCode = shader_code!("copy.frag");
 /// The video's conversion to NV12 (`nv12`).
 const Y_FRAG: ShaderCode = shader_code!("nv12_y.frag");
 const UV_FRAG: ShaderCode = shader_code!("nv12_uv.frag");
 /// The frame stretched to a smaller picture (`stretch`).
 const STRETCH_FRAG: ShaderCode = shader_code!("stretch.frag");
+const MIP_DOWN_FRAG: ShaderCode = shader_code!("mip_down.frag");
+/// A smaller 3D enlarged with sharp scaling (`sharp`).
+const SHARP_FRAG: ShaderCode = shader_code!("sharp.frag");
 
-const COLOUR_FORMAT: SDL_GPUTextureFormat = SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM;
-pub(in crate::render) const DEPTH_FORMAT: SDL_GPUTextureFormat = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
+const COLOUR_FORMAT: TextureFormat = TextureFormat::Colour;
+pub(in crate::render) const DEPTH_FORMAT: TextureFormat = TextureFormat::Depth;
 const VERTEX_BYTES: u32 = 32;
 
+/// The GPU's texture for one of the game's, held by the `Flusher`'s store.
 struct CachedTexture {
     texture: Texture,
-    width: usize,
-    height: usize,
-    stale: bool,
     /// The levels it was made with (1 until a batch asks for mipmapping).
     levels: u32,
+    /// Whether it was made as a target too (the mirror's picture is copied into it on the card).
+    blit_target: bool,
 }
 
 /// The targets a frame is drawn into, at the screen's size.
@@ -134,8 +151,6 @@ pub struct Gpu {
     /// The retained background (`background`) and its upload buffer.
     background: Texture,
     background_transfer: Transfer,
-    /// What `background` holds.
-    background_holds: Option<super::background::Held>,
     /// With `RC2K_BACKGROUND_CHECK`: the frame drawn a second time as the canvas carried the
     /// background (`check`).
     pub(in crate::render) check: Option<check::Check>,
@@ -163,15 +178,29 @@ pub struct Gpu {
     scene_vert: Shader,
     scene_frag: Shader,
     overlay: Pipeline,
-    pipelines: HashMap<PipelineKey, Pipeline>,
-    /// By `linear as usize + 2 * clamp as usize + 4 * mips as usize`.
-    samplers: [Sampler; 8],
+    pipelines: HashMap<(PipelineKey, u32), Pipeline>,
+    /// The lists a flush fills, kept from one flush to the next.
+    scratch: draw::FlushScratch,
+    /// The scene's, by `linear as usize + 2 * clamp as usize + 4 * mips as usize`: linear ones
+    /// filter anisotropically when the player chose it (`anisotropy`).
+    samplers: [Sampler; SAMPLER_COUNT],
+    /// The anisotropy the scene's samplers were made with (1: none), and the samples a pixel of
+    /// the 3D has (1: none) the targets and pipelines are made for.
+    anisotropy: u32,
+    samples: u32,
+    /// The multisampled targets and the pipeline that copies a picture into one
+    /// (`multisample`).
+    multisampled: MultisampledTargets,
+    copy: Pipeline,
+    /// Linear, clamped, never anisotropic: what the menu's merge reads the frame with.
+    smooth: Sampler,
     /// Whether textures are made with their smaller levels: set the first time a batch asks for
     /// mipmapping, so a game that never does pays no memory for them.
     mip_levels: bool,
     nearest: Sampler,
     white: Texture,
-    textures: super::TextureMap<CachedTexture>,
+    /// What the GPU holds of the game's textures and of the background (`background`).
+    flusher: Flusher<CachedTexture>,
     vertices: Buffer,
     vertices_room: u32,
     transfer: Transfer,
@@ -188,6 +217,14 @@ pub struct Gpu {
     planes: Option<nv12::Planes>,
     /// The target and buffer of the frame's stretched copy (`stretch`), once a frame asked for it.
     stretched: Option<stretch::Stretched>,
+    /// The pipeline that stretches the frame, once a frame asked for it.
+    stretch: Pipeline,
+    /// The pipeline that makes a smaller level of a picture from the one above (`stretch`).
+    mip_down: Pipeline,
+    /// The pipeline that enlarges a smaller 3D with sharp scaling (`sharp`), once a frame asked for it.
+    sharp: Pipeline,
+    /// The rear-view mirror's picture kept on the card (`stretch`), once a frame asked for it.
+    mirror: Option<stretch::MirrorPicture>,
     /// The diagnostic cuts of the flush last drawn (`gpu_cut`), to log their changes.
     cuts: Cuts,
 }
@@ -202,7 +239,6 @@ impl Gpu {
             canvas_transfer: Transfer::NONE,
             background: Texture::NONE,
             background_transfer: Transfer::NONE,
-            background_holds: None,
             check: None,
             quads: None,
             width: 0,
@@ -219,11 +255,17 @@ impl Gpu {
             scene_frag: Shader::NONE,
             overlay: Pipeline::NONE,
             pipelines: HashMap::new(),
-            samplers: [Sampler::NONE; 8],
+            scratch: draw::FlushScratch::default(),
+            samplers: [Sampler::NONE; SAMPLER_COUNT],
+            anisotropy: 1,
+            samples: 1,
+            multisampled: MultisampledTargets::default(),
+            copy: Pipeline::NONE,
+            smooth: Sampler::NONE,
             mip_levels: false,
             nearest: Sampler::NONE,
             white: Texture::NONE,
-            textures: Default::default(),
+            flusher: Flusher::default(),
             vertices: Buffer::NONE,
             vertices_room: 0,
             transfer: Transfer::NONE,
@@ -233,6 +275,10 @@ impl Gpu {
             video_transfer: Transfer::NONE,
             planes: None,
             stretched: None,
+            stretch: Pipeline::NONE,
+            mip_down: Pipeline::NONE,
+            sharp: Pipeline::NONE,
+            mirror: None,
             cuts: Cuts::default(),
         };
         if let Some(line) = Cuts::start_from_env() {
@@ -249,10 +295,10 @@ impl Gpu {
     /// needs.
     fn make_fixed_parts(&mut self) -> Result<(), String> {
         let gpu = self;
-        gpu.scene_vert = gpu.shader(SCENE_VERT, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1)?;
-        gpu.scene_frag = gpu.shader(SCENE_FRAG, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1)?;
-        let overlay_vert = gpu.shader(OVERLAY_VERT, SDL_GPU_SHADERSTAGE_VERTEX, 0, 0)?;
-        let overlay_frag = gpu.shader(OVERLAY_FRAG, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0);
+        gpu.scene_vert = gpu.shader(SCENE_VERT, ShaderStage::Vertex, 0, 1)?;
+        gpu.scene_frag = gpu.shader(SCENE_FRAG, ShaderStage::Fragment, 1, 1)?;
+        let overlay_vert = gpu.shader(OVERLAY_VERT, ShaderStage::Vertex, 0, 0)?;
+        let overlay_frag = gpu.shader(OVERLAY_FRAG, ShaderStage::Fragment, 1, 0);
         let overlay_frag = match overlay_frag {
             Ok(shader) => shader,
             Err(why) => {
@@ -265,8 +311,8 @@ impl Gpu {
         gpu.device.release_shader(overlay_vert);
         gpu.device.release_shader(overlay_frag);
         gpu.overlay = overlay?;
-        let merge_vert = gpu.shader(OVERLAY_VERT, SDL_GPU_SHADERSTAGE_VERTEX, 0, 0)?;
-        let merge_frag = gpu.shader(MERGE_FRAG, SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 0);
+        let merge_vert = gpu.shader(OVERLAY_VERT, ShaderStage::Vertex, 0, 0)?;
+        let merge_frag = gpu.shader(MERGE_FRAG, ShaderStage::Fragment, 3, 0);
         let merge_frag = match merge_frag {
             Ok(shader) => shader,
             Err(why) => {
@@ -278,16 +324,10 @@ impl Gpu {
         gpu.device.release_shader(merge_vert);
         gpu.device.release_shader(merge_frag);
         gpu.merge = merge?;
-        for mips in [false, true] {
-            for clamp in [false, true] {
-                for linear in [false, true] {
-                    gpu.samplers[linear as usize + 2 * clamp as usize + 4 * mips as usize] =
-                        gpu.make_sampler(linear, clamp, mips)?;
-                }
-            }
-        }
+        gpu.make_samplers()?;
+        gpu.smooth = gpu.make_sampler(true, true, false, 1)?;
         gpu.nearest = gpu.samplers[0];
-        gpu.white = gpu.make_texture(1, 1, SDL_GPU_TEXTUREUSAGE_SAMPLER)?;
+        gpu.white = gpu.make_texture(1, 1, TextureUsage::SAMPLER)?;
         gpu.upload_white()
     }
 
@@ -316,6 +356,7 @@ impl Gpu {
         if !self.merge.is_none() {
             device.release_pipeline(self.merge);
         }
+        self.release_multisampled();
         self.release_targets(&Targets {
             colour: self.colour,
             depth: self.depth,
@@ -336,8 +377,8 @@ impl Gpu {
         for (_, pipeline) in self.pipelines.drain() {
             device.release_pipeline(pipeline);
         }
-        for (_, cached) in self.textures.drain() {
-            device.release_texture(cached.texture);
+        for held in self.flusher.textures.drain() {
+            device.release_texture(held.gpu.texture);
         }
         for object in [self.scene_vert, self.scene_frag] {
             if !object.is_none() {
@@ -347,7 +388,7 @@ impl Gpu {
         if !self.overlay.is_none() {
             device.release_pipeline(self.overlay);
         }
-        for sampler in self.samplers {
+        for sampler in self.samplers.into_iter().chain([self.smooth]) {
             if !sampler.is_none() {
                 device.release_sampler(sampler);
             }
@@ -373,13 +414,14 @@ impl Gpu {
         if let Some(stretched) = self.stretched.take() {
             stretched.release(device);
         }
-    }
-}
-
-/// Every pixel of the canvas marked as not written.
-pub(super) fn mark_unwritten(canvas: &mut [u8]) {
-    for pixel in canvas.as_chunks_mut::<4>().0 {
-        *pixel = UNWRITTEN.to_le_bytes();
+        if let Some(mirror) = self.mirror.take() {
+            mirror.release(device);
+        }
+        for pipeline in [self.stretch, self.mip_down, self.sharp] {
+            if !pipeline.is_none() {
+                device.release_pipeline(pipeline);
+            }
+        }
     }
 }
 
@@ -408,6 +450,3 @@ impl super::Backend for Gpu {
         }
     }
 }
-
-#[cfg(test)]
-mod comparison;

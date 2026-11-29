@@ -3,10 +3,13 @@
 
 use crate::errors::{BadInput, Refused};
 use crate::physics::car_store::Car;
+use crate::race::car_parts_store::CarPartsReads;
 use crate::race::owner::Race;
 use crate::race::owner_frame::Frame;
 use crate::race::owner_shared::RaceShared;
 use crate::race::trap::Trap;
+use crate::race::work_store::RaceWorkReads;
+use smallvec::SmallVec;
 
 /// Sets the view window to the whole screen: `view_size` / `SceneDraw.view_size[1]` the screen's
 /// size, `view_offset` / `SceneDraw.view_offset[1]` 0, `view_zoom` 0x100. The first view's
@@ -19,8 +22,8 @@ pub fn full_view_window(
     window: &crate::scene::view_window::ViewWindow,
 ) {
     let session = &system.session;
-    window.borrow_mut().view_size[0] = session.screen.get().width.get();
-    window.borrow_mut().view_size[1] = session.screen.get().height.get();
+    window.borrow_mut().view_size[0] = session.screen.copied().width;
+    window.borrow_mut().view_size[1] = session.screen.copied().height;
     window.borrow_mut().view_offset[0] = 0;
     window.borrow_mut().view_offset[1] = 0;
     window.borrow_mut().view_zoom = 0x100;
@@ -28,7 +31,7 @@ pub fn full_view_window(
     crate::scene::set_view_window::set_view_window(
         race.course.reads(),
         &draw,
-        session.screen.get(),
+        &session.screen.copied(),
         window,
         &race.frame.view_and_records.borrow().view_vars,
         &crate::race::vars_store::SCALE_FACTOR,
@@ -71,7 +74,7 @@ pub fn mirror_view_window(
     };
     // The mirror keeps to the part of the screen clear of a phone's notch and home indicator.
     let [inset_x, inset_y, inset_width, inset_height] =
-        crate::hud::safe_inset::get((reads.screen.width.get(), reads.screen.height.get()), None);
+        crate::hud::safe_inset::get((reads.screen.width, reads.screen.height), None);
     let Some(MirrorRect {
         x: place_x,
         y: place_y,
@@ -107,7 +110,7 @@ pub fn mirror_view_window(
     crate::scene::set_view_window::set_view_window_reaching(
         reads.course(),
         draw,
-        reads.screen,
+        &reads.screen,
         &poly.window,
         &view.vars.borrow(),
         &crate::race::vars_store::SCALE_FACTOR,
@@ -122,7 +125,7 @@ pub fn mirror_view_window(
         part,
     )?;
     // `draw_mode` is not written here either: see `full_view_window`.
-    poly.scalars.borrow_mut().view_mirrored = 1;
+    poly.scalars.borrow_mut().view_mirrored = true;
     Ok(())
 }
 
@@ -135,14 +138,14 @@ pub(super) fn draw_flat_triangle(
     let buffer = &part.vertices;
     // 1.0 at x, y of each of the three vertices; 0.0 at the rest of their floats (z, rhw, u, v) and
     // the specular.
-    for vertex in &buffer.vertices[..3] {
-        vertex.x.set(1.0f32);
-        vertex.y.set(1.0f32);
-        vertex.z.set(0.0);
-        vertex.u.set(0.0);
-        vertex.v.set(0.0);
-        vertex.rhw.set(0.0);
-        vertex.specular.set(0);
+    for vertex in &mut buffer.write()[..3] {
+        vertex.x = 1.0;
+        vertex.y = 1.0;
+        vertex.z = 0.0;
+        vertex.u = 0.0;
+        vertex.v = 0.0;
+        vertex.rhw = 0.0;
+        vertex.specular = 0;
     }
     scene
         .scratch
@@ -165,7 +168,7 @@ fn shadow_refuses(
     if corner >= 0x100 {
         return Err(BadInput("a shadow corner past g_marksCorners").into());
     }
-    if effects.setup.settings.is_set.get() == 0 {
+    if !effects.setup.settings.is_set.get() {
         return Err(BadInput("no marks settings").into());
     }
     match sh.angle_refuses(effects) {
@@ -179,7 +182,7 @@ fn shadow_refuses(
 fn draw_marks_overlays(
     ctx: &crate::race::view_scratch::DrawCtx<'_>,
     gfx: &crate::gfx::owner::Gfx,
-    cheats: &crate::menu::cheats_store::Cheats,
+    cheats: &crate::game_data::cheats_store::Cheats,
     effects: &crate::effects::owner::Effects,
 ) -> Result<(), Refused> {
     shadow_refuses(&crate::effects::draw_shadow::first(effects), effects)?;
@@ -213,7 +216,7 @@ pub fn load_first_car(shared: &RaceShared) -> Result<(), Refused> {
 /// `Textures::first_textures[200]`: each pixel goes through `gfx::pixel_to_components`
 /// (the screen's format) and back through
 /// `gfx::components_to_pixel` (the destination's) with alpha 0xFF, over the destination's width and
-/// height. Both surfaces are locked and unlocked (`d3d::lock_texture` / `d3d::unlock_texture`).
+/// height. Both surfaces are locked and unlocked (`draw_calls::texture_store::lock_texture` / `draw_calls::texture_store::unlock_texture`).
 /// Refuses (before the copy) a null destination format.
 fn copy_mirror_picture(
     frame: &Frame,
@@ -224,12 +227,18 @@ fn copy_mirror_picture(
     let gfx_drawing = &gfx.drawing;
     // Logic in `rc2k_core::race::view_steps::copy_picture` (the last pixel's bits carried from
     // pixel to pixel as the game's; the formats' conversions the gfx module's).
-    use crate::d3d::{lock_texture::lock_texture_in, unlock_texture::unlock_texture};
+    use crate::draw_calls::texture_store::{
+        lock_texture::lock_texture_in, unlock_texture::unlock_texture,
+    };
     use rc2k_core::race::view_steps::{PictureCopy, copy_picture};
     let (from, to) = (
         scene.drawing.scene.borrow().mirror_picture,
         scene.textures.first_textures()[200],
     );
+    // The card keeps the picture and copies it itself: the pixels are not the picture.
+    if crate::render::mirror::copy(to) {
+        return Ok(());
+    }
     if !lock_texture_in(gfx, from)? {
         return Ok(());
     }
@@ -315,16 +324,14 @@ pub(super) fn forget_view_textures(
     let frame = &race.frame;
     let shared = &race.shared;
     let textures = &scene.textures;
-    // Logic in `rc2k_core::race::view_steps::{FORGET_ORDER, forgets, mirror_on, check_slots}`
+    // Logic in `rc2k_core::race::view_steps::{FORGET_ORDER, forgets, check_slots}`
     // (each switch read where the game reads it).
     use crate::scene::forget_slot_texture::forget_slot_texture;
     use rc2k_core::race::view_steps::{
-        FORGET_COST, FORGET_ORDER, Forget, MIRROR_BIT, MIRROR_COST, check_slots, forgets, mirror_on,
+        FORGET_COST, FORGET_ORDER, Forget, MIRROR_BIT, MIRROR_COST, check_slots, forgets,
     };
-    let (Ok(first), Ok(second)) = (
-        shared.view.get().view_number(0),
-        shared.view.get().view_number(1),
-    ) else {
+    let (Ok(first), Ok(second)) = (shared.view().view_number(0), shared.view().view_number(1))
+    else {
         return Err(BadInput("a view without its car block").into());
     };
     let blocks = [first, second];
@@ -333,15 +340,15 @@ pub(super) fn forget_view_textures(
     // (the switch, the slot's variable) of each.
     let slot_of = |n: usize| textures.kinds.borrow().kind_first_slots[n];
     let source = |f: Forget| match f {
-        Forget::Changing(v) => (field(blocks[v], |car| car.map_redrawn), slot_of(198 + v)),
+        Forget::Changing(v) => (
+            field(blocks[v], |car| u32::from(car.map_redrawn)),
+            slot_of(198 + v),
+        ),
         Forget::Counted(v) => (field(blocks[v], |car| car.notice_counter), slot_of(196 + v)),
         Forget::Extra(n) => (frame.overlay().forget_flags[n], slot_of(220 + n)),
     };
-    let mirror = mirror_on(
-        u32::from(frame.frame_work.borrow().mirror_wanted),
-        frame.frame_work.borrow().mirror_switch,
-    );
-    let mut slots: Vec<u32> = FORGET_ORDER
+    let mirror = frame.frame_work.borrow().mirror_wanted;
+    let mut slots: SmallVec<[u32; 7]> = FORGET_ORDER
         .iter()
         .map(|&(f, _)| source(f))
         .filter(|&(switch, _)| forgets(switch))
@@ -412,7 +419,7 @@ pub(super) fn draw_screen_tint(
         ctx.view.quad.borrow_mut().colour[0] = NIGHT_COLOUR;
         return crate::scene::draw_tinted_quad::draw_tinted_quad(ctx);
     }
-    let sun = ctx.view.polygon.sun.borrow().on_screen;
+    let sun = u32::from(ctx.view.polygon.sun.borrow().on_screen);
     let a = glare_alpha(fog.borrow().far);
     ctx.view.quad.borrow_mut().colour[1] = a;
     let mut done = Ok(());
@@ -433,7 +440,7 @@ pub(super) fn draw_screen_tint(
 }
 
 /// With the device on (`d3d_drawing_on`), sets the clip rectangle (`cleared_rectangle` ..) to the
-/// whole screen and clears the depth there (`d3d::clear_viewport_unless_held`).
+/// whole screen and clears the depth there (`draw_calls::clear_viewport_unless_held`).
 fn clear_view_depth(
     scene: &crate::scene::owner::Scene,
     system: &crate::system::owner::System,
@@ -446,8 +453,8 @@ fn clear_view_depth(
     }
     poly.scalars.borrow_mut().cleared_rectangle[0] = 0;
     poly.scalars.borrow_mut().cleared_rectangle[1] = 0;
-    poly.scalars.borrow_mut().cleared_rectangle[2] = session.screen.get().width.get();
-    poly.scalars.borrow_mut().cleared_rectangle[3] = session.screen.get().height.get();
+    poly.scalars.borrow_mut().cleared_rectangle[2] = session.screen.copied().width;
+    poly.scalars.borrow_mut().cleared_rectangle[3] = session.screen.copied().height;
     let rectangle = poly.scalars.borrow().cleared_rectangle;
     clear_viewport_unless_held(scene.drawing.v3_driver_fix.get().get(), part, rectangle);
 }
@@ -462,13 +469,13 @@ pub fn draw_own_car(
     ctx: &crate::race::view_scratch::DrawCtx<'_>,
     system: &crate::system::owner::System,
     gfx: &crate::gfx::owner::Gfx,
-    cheats: &crate::menu::cheats_store::Cheats,
+    cheats: &crate::game_data::cheats_store::Cheats,
     effects: &crate::effects::owner::Effects,
 ) -> Result<(), Refused> {
     let (race, scene) = (ctx.race, ctx.scene);
     // Logic in `rc2k_core::race::view_steps::{car_number, seen_inside, clears_depth}`.
     use rc2k_core::race::view_steps::{car_number, clears_depth, seen_inside};
-    if ctx.reads.switches.scene_set_up() == 0 {
+    if !ctx.reads.switches.scene_set_up() {
         return Ok(());
     }
     let number = ctx.reads.view.drawn_view_car(ctx.view.drawn_view(race))?;
@@ -483,10 +490,10 @@ pub fn draw_own_car(
         return Ok(());
     }
     let block = ctx.reads.frame_cars.car(car)?;
-    ctx.view.light.borrow_mut().car_light = block.light_colour.get();
+    ctx.view.light.borrow_mut().car_light = block.light_colour;
     let clears = clears_depth(
-        block.surface_noise_a.get(),
-        || block.surface_noise_b.get(),
+        block.surface_noise_a,
+        || block.surface_noise_b,
         || ctx.view.object.borrow().view_cleared[0],
     );
     if clears {
@@ -543,49 +550,50 @@ pub fn run_view_marks(
     use rc2k_core::race::view_steps::{
         CAR_RECORDS, check_view_marks, first_word, layout_index, marks_shown,
     };
-    if ctx.reads.switches.view_marks_on() == 0 {
+    if !ctx.reads.switches.view_marks_on() {
         return Ok(());
     }
     let view = ctx.view.drawn_view(race);
-    let records = race.car_records()?;
+    let records = race.car_record_indices()?;
     check_view_marks(
         u32::from(race.shared.view_car(view as usize).is_some()),
         |b| u32::from(records.get(b as usize).is_some()),
-        || effects.setup.settings.is_set.get(),
+        || u32::from(effects.setup.settings.is_set.get()),
     )?;
     let (other, own) = marks_shown(
         view,
         ctx.reads.vars.scene_switch(),
         race.physics.split_tables().still,
     );
-    race.effects_settings().other_marks_shown.set(other);
-    race.effects_settings().own_marks_shown.set(own);
+    {
+        let mut settings = race.effects_settings_mut();
+        settings.other_marks_shown = other;
+        settings.own_marks_shown = own;
+    }
     let layout_at = layout_index(view, ctx.reads.vars.split());
     // The marks' layout number: the two-player layouts' table has none for a larger split's views.
     let layout = crate::race::frame_store::VIEW_LAYOUTS
         .get(layout_at as usize)
         .copied()
         .unwrap_or(0);
-    race.effects_settings().marks_layout.set(layout);
-    let whole = crate::scene::matrix::matrix_of(
-        &ctx.reads
-            .car_parts
-            .car(ctx.reads.view.view_number(view as usize)?)
-            .whole_matrix,
-    );
+    race.effects_settings_mut().marks_layout = layout;
+    let whole = ctx
+        .reads
+        .car_parts
+        .car(ctx.reads.view.view_number(view as usize)?)
+        .whole_matrix;
     race.frame.view_kept.borrow_mut().view_place = whole;
     crate::drive::share_all_cars::share_all_cars(
         race,
         sound,
-        scene,
         crate::drive::set_listener::ListenerView::of(ctx.view, race),
         ctx.reads.net_race,
     )?;
     let first = first_word(ctx.reads.vars.run_kind());
     for b in 0..CAR_RECORDS {
-        race.car_record(b as usize)?.streaks_on.set(first);
+        race.car_record_mut(b as usize)?.streaks_on = first;
     }
-    race.car_record(view as usize)?.streaks_on.set(1);
+    race.car_record_mut(view as usize)?.streaks_on = 1;
     let centre = (
         ctx.view.polygon.window.borrow().view_centre[0],
         ctx.view.polygon.window.borrow().view_centre[1],
@@ -611,12 +619,12 @@ pub fn run_view_marks(
     } else {
         let n = crate::race::frame_store::VIEW_LAYOUTS[layout_at as usize] as usize;
         let centre_x = int_over_times(
-            session.screen.get().width.get(),
+            session.screen.copied().width,
             ctx.reads.numbers.k800.get(),
             crate::race::frame_store::VIEW_SCALE_X[n],
         );
         let centre_y = int_over_times(
-            session.screen.get().height.get(),
+            session.screen.copied().height,
             ctx.reads.numbers.k600.get(),
             crate::race::frame_store::VIEW_SCALE_Y[n],
         );
@@ -626,7 +634,7 @@ pub fn run_view_marks(
     }
     // No register is read or left.
     let done = crate::effects::frame_marks::frame_marks(race, scene, effects).and_then(|_| {
-        if race.frame.frame_work.borrow().drawing == 0 {
+        if !race.frame.frame_work.borrow().drawing {
             crate::effects::run_frame::run_frame(
                 &ctx.part.vertices,
                 race,
@@ -651,7 +659,7 @@ pub fn run_view_marks(
     done
 }
 
-/// The same clear as `d3d::clear_viewport` (flag 2) over `cleared_rectangle`, unless
+/// The same clear as `draw_calls::states::scene_layer::clear_viewport` (flag 2) over `cleared_rectangle`, unless
 /// `v3_driver_fix` is not 0.
 fn clear_viewport_unless_held(
     v3_driver_fix: u32,
@@ -659,7 +667,7 @@ fn clear_viewport_unless_held(
     own: [u32; 4],
 ) {
     if v3_driver_fix == 0 {
-        crate::d3d::device::clear_viewport(part, own);
+        crate::draw_calls::states::scene_layer::clear_viewport(part, own);
     }
 }
 

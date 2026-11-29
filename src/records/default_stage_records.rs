@@ -8,9 +8,9 @@
 
 use crate::errors::{BadInput, Refused};
 use crate::math::next_random::Randoms;
-use crate::menu::owner::Menus;
 use crate::records::stages_store::{HOLDER_NAME_LEN, Holder, HolderRow, RecordTable, StageTables};
 use crate::saves::drivers::Driver;
+use rc2k_core::files::records::RecordKind;
 
 /// More records than any table has.
 const MOST_RECORDS: usize = 0x1000;
@@ -39,10 +39,10 @@ fn holder(
 
 pub fn default_stage_records(
     so: crate::strings::append_string_by_id::StringOwners<'_>,
-    menus: &Menus,
     random: &Randoms,
-    stages: &StageTables,
+    stages: &mut StageTables,
     table: RecordTable,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     if table
         .row(stages, 0)?
@@ -55,20 +55,21 @@ pub fn default_stage_records(
     let mut made = Vec::new();
     for n in 0..records(stages, table)? {
         let record = table.row(stages, n as u32)?.record(stages)?;
-        if record.tag() != 0 {
+        if record.kind() != RecordKind::Stage {
             continue;
         }
-        let first = Driver::of(menus, random.random_below(0xAA)?)?;
+        let first = Driver::of(&data.cars, random.random_below(0xAA)?)?;
         let time = random.random_below(0xAA)?.wrapping_add(1000);
-        let time_trial = Driver::of(menus, random.random_below(0xAA)?)?;
+        let time_trial = Driver::of(&data.cars, random.random_below(0xAA)?)?;
         let speed = random.random_below(0xAA)?.wrapping_add(1000);
         let both = [holder(so, first, time)?, holder(so, time_trial, speed)?];
         if both.iter().any(|(_, name)| name.len() > HOLDER_NAME_LEN) {
             return Err(BadInput("a driver's name past a record holder's 0x20 bytes").into());
         }
-        made.push((record, both));
+        made.push((n, both));
     }
-    for (record, [(first, first_name), (time_trial, time_trial_name)]) in made {
+    for (n, [(first, first_name), (time_trial, time_trial_name)]) in made {
+        let record = &mut table.rows_mut(stages)[n];
         record.set_holder(Holder::Fastest, &first, &first_name);
         record.set_holder(Holder::TimeTrial, &time_trial, &time_trial_name);
     }

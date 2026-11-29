@@ -11,6 +11,8 @@ use crate::files::numbered_path::numbered_path_bytes;
 use crate::files::write_file::write_file_from;
 use crate::owners::Owners;
 use crate::save_code::gather;
+use crate::saves::owner::SAVEGAME_TEMPLATE;
+use crate::service::read_setup_slot::SETUP_TEMPLATE;
 use rc2k_core::options::Options;
 use rc2k_core::saves::code::best;
 use rc2k_core::saves::code::{CodeError, PlayerState, Summary};
@@ -114,26 +116,24 @@ pub fn commit(o: Owners<'static>, plan: Plan) -> Result<(), Refused> {
         for (bytes, n) in tables.iter().zip(gather::FILE_TABLES) {
             o.saves.best_tables.typed(n).set_bytes(bytes)?;
         }
-        if !crate::saves::save_best_times::in_game(o.saves)? {
+        if !crate::saves::save_best_times::in_game(o.saves)?.is_written() {
             return Err(BadInput("the best times file could not be written").into());
         }
     }
     let time = now_packed();
     if let Some(setups) = &plan.state.setups {
-        let template = o.menus.service.template.read();
         for s in setups {
-            let path = numbered_path_bytes(&template[..template.len() - 1], u32::from(s.slot))?;
+            let path = numbered_path_bytes(SETUP_TEMPLATE, u32::from(s.slot))?;
             let file = kept::setup_file(time, &s.name, s.values);
             if !write_file_from(&path[..], &file)?.ok {
                 return Err(BadInput("a set-up file could not be written").into());
             }
-            crate::service::read_setup_slot::read_setup_slot(&o.menus.service, u32::from(s.slot))?;
+            crate::service::read_setup_slot::read_setup_slot(&o.data.service, u32::from(s.slot))?;
         }
     }
     if let Some(games) = &plan.state.games {
-        let template = o.saves.files.savegame_template.read();
         for g in games {
-            let path = numbered_path_bytes(&template[..template.len() - 1], u32::from(g.slot))?;
+            let path = numbered_path_bytes(SAVEGAME_TEMPLATE, u32::from(g.slot))?;
             let mut file = vec![0u8; 0x8000];
             file[..0x30].copy_from_slice(&kept::slot_head(
                 kept::SAVEGAME,

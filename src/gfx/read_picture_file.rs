@@ -7,8 +7,9 @@
 //! 2: success, nothing done) or replaced by `files\d\gfx\chatzone.pcx`, and other paths go to
 //! `read_pcx` alone. Refuses a path of fewer than four characters and what the readers refuse.
 
-use crate::errors::{BadInput, Refused};
+use crate::errors::Refused;
 use crate::files::swap_missing_extension::swap_missing_extension;
+use crate::gfx::picture_error::{PictureError, was_read};
 use crate::gfx::read_pcx::read_pcx;
 use crate::gfx::read_png::read_png;
 
@@ -27,7 +28,7 @@ pub fn read_picture_file(
         return lenient(read_pcx(&text, gfx), &text);
     }
     let text = swap_missing_extension(path)?;
-    match reader(ending(&text)?, png.setting.get()) {
+    match reader(ending(&text)?, gfx.pictures.state().png_setting) {
         Reader::PngThenPcx => {
             // A file the PNG reader refuses is damaged, not missing: not tried as a PCX.
             match read_png(png, &text, gfx, system) {
@@ -49,9 +50,9 @@ pub fn read_picture_file(
 }
 
 /// A picture whose data the readers refuse is shown as missing, with one notice for the
-/// player; the program goes on.
-fn lenient(read: Result<bool, BadInput>, path: &[u8]) -> Result<bool, Refused> {
-    match read {
+/// player; the program goes on. Another failure is logged with its reason.
+fn lenient(read: Result<(), PictureError>, path: &[u8]) -> Result<bool, Refused> {
+    match was_read(read, path) {
         Err(why) => {
             damaged(path, why.0);
             Ok(false)

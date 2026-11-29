@@ -77,7 +77,7 @@ fn camera_of(race: &Race, c: usize, byte: u32, last_frame: LastFrame) -> Result<
             if let Some(mode) = mode {
                 car.camera_view = mode;
             }
-            car.camera_switch_active = 0;
+            car.camera_switch_active = false;
             car.camera_switch_clock = car.step_clock;
         }
         WishStep::Nothing(_) => {}
@@ -87,7 +87,7 @@ fn camera_of(race: &Race, c: usize, byte: u32, last_frame: LastFrame) -> Result<
                 let car = &mut blocks.cars[c];
                 car.camera_blend_view = wish;
                 car.camera_view = wish;
-                car.camera_switch_active = 0;
+                car.camera_switch_active = false;
                 car.camera_switch_clock = car.step_clock;
             }
             last_frame.set(race, 0);
@@ -106,7 +106,7 @@ fn steps(race: &Race) -> Result<(), Refused> {
     // and 7) and has the fifth to the eighth follow the camera kept for them while the replay is
     // open (the one an unedited block names, until chosen in the viewer).
     use rc2k_core::race::layouts::{CameraSource, camera_source};
-    let cars = if race.viewer_buffers().extra_tape.is_set() {
+    let cars = if race.viewer_buffers().extra_tape {
         rc2k_core::race::replay_v2::MAX_CARS
     } else {
         2
@@ -114,10 +114,9 @@ fn steps(race: &Race) -> Result<(), Refused> {
     for c in 0..cars {
         let (byte, last_frame) = match camera_source(c) {
             Some(CameraSource::Head(byte)) => (head_byte(race, byte), LastFrame::Car(c)),
-            Some(CameraSource::Live(n)) => (
-                race.viewer_buffers().live_cameras[n].get(),
-                LastFrame::Live(n),
-            ),
+            Some(CameraSource::Live(n)) => {
+                (race.viewer_buffers().live_cameras[n], LastFrame::Live(n))
+            }
             None => return Err(BadInput("a camera of a car past the eighth").into()),
         };
         camera_of(race, c, byte, last_frame)?;
@@ -129,15 +128,15 @@ fn steps(race: &Race) -> Result<(), Refused> {
     // all is the head's HUD switches' (bytes 2 and 3), in every layout.
     use rc2k_core::race::layouts::Shown;
     let options = shown_hud().unwrap_or([
-        shared.view.get().player_options[0].get(),
-        shared.view.get().player_options[1].get(),
+        shared.view().player_options[0],
+        shared.view().player_options[1],
     ]);
     match crate::race::viewer::layout_shown(race, head_byte(race, 5) as u8) {
         Some(Shown::Group { .. }) => group_hud(race, options[0]),
         Some(Shown::Pair { first, .. }) if first > 0 => {
-            let view = shared.view.get();
-            for (view_car, bits) in view.view_cars.iter().zip(options) {
-                if let Some(car) = race.car_blocks_mut().cars.get_mut(view_car.get() as usize) {
+            let view_cars = shared.view().view_cars;
+            for (view_car, bits) in view_cars.iter().zip(options) {
+                if let Some(car) = race.car_blocks_mut().cars.get_mut(*view_car as usize) {
                     car.option_bits = bits;
                 }
             }
@@ -148,16 +147,12 @@ fn steps(race: &Race) -> Result<(), Refused> {
         }
     }
     // The head's bytes 2 .. 5 into the view switches.
-    for (k, to) in [
-        &shared.view.get().view_on[0],
-        &shared.view.get().view_on[1],
-        &shared.view.get().after_credits,
-        &shared.view.get().view_switch,
-    ]
-    .into_iter()
-    .enumerate()
+    let bytes = [2, 3, 4, 5].map(|k| head_byte(race, k));
     {
-        to.set(head_byte(race, 2 + k));
+        let mut view = shared.view_mut();
+        view.view_on = [bytes[0], bytes[1]];
+        view.after_credits = bytes[2];
+        view.view_switch = bytes[3];
     }
     Ok(())
 }
@@ -173,11 +168,11 @@ fn group_hud(race: &Race, own: u32) {
         .ext
         .as_ref()
         .map_or(0, rc2k_core::race::replay_v2::Extension::state_mask);
-    let view = race.shared.view.get();
-    let first = view.split_first.get() as usize;
+    let view = race.shared.view();
+    let first = view.split_first as usize;
     let mut blocks = race.car_blocks_mut();
-    let firsts = [view.view_cars[0].get(), view.view_cars[1].get()].map(|car| car as usize);
-    for part in 0..(view.views.get() as usize).min(4) {
+    let firsts = view.view_cars.map(|car| car as usize);
+    for part in 0..(view.views as usize).min(4) {
         let car = firsts.get(part).copied().unwrap_or(first + part);
         if car < 8 && states & (1 << car) != 0 {
             blocks.cars[car].option_bits = own;

@@ -4,7 +4,7 @@
 //!
 //! The ground picture's name is the `GroundNames.ground`-th of six (`files\m\snow1.pcx`, `mud1`,
 //! `dust1`, `mud1`, `mud1`, `gumbo0`); it is read twice and never used (a slip kept as is). The
-//! surface's lock and unlock are `d3d::lock_texture` / `d3d::unlock_texture`. Refuses a ground past
+//! surface's lock and unlock are `draw_calls::texture_store::lock_texture` / `draw_calls::texture_store::unlock_texture`. Refuses a ground past
 //! the six names (before anything), a surface wider than 256 (after the lock, unlocked again; the
 //! three blocks are left taken), memory or a picture not had, as its steps do.
 
@@ -63,13 +63,13 @@ pub fn put_pixel(
     Ok(())
 }
 
-/// `d3d::lock_texture` (`lock`) or `d3d::unlock_texture` of the texture slot `slot` (their
+/// `draw_calls::texture_store::lock_texture` (`lock`) or `draw_calls::texture_store::unlock_texture` of the texture slot `slot` (their
 /// flags unread).
 pub fn lock(gfx: &crate::gfx::owner::Gfx, slot: u32, lock: bool) -> Result<(), Refused> {
     if lock {
-        crate::d3d::lock_texture::lock_texture_in(gfx, slot)?;
+        crate::draw_calls::texture_store::lock_texture::lock_texture_in(gfx, slot)?;
     } else {
-        crate::d3d::unlock_texture::unlock_texture(gfx, slot)?;
+        crate::draw_calls::texture_store::unlock_texture::unlock_texture(gfx, slot)?;
     }
     Ok(())
 }
@@ -108,7 +108,7 @@ fn mask(
             &masks
                 .ground_names
                 .names
-                .text_from(masks.ground_names.ground_path.get() as usize),
+                .text_from(masks.ground_names.choice.borrow().ground_path as usize),
             gfx,
             system,
         )?;
@@ -125,11 +125,11 @@ fn mask(
     Ok(())
 }
 
-/// The ground's name skipped to; the three blocks taken; the surface locked (`d3d::lock_texture`);
+/// The ground's name skipped to; the three blocks taken; the surface locked (`draw_calls::texture_store::lock_texture`);
 /// the kind (held to 0 .. 0x21) its picture number's two digits in the three paths; each mask
 /// (`gfx::read_picture_file`) into its block and drawn (`gfx::put_surface_pixel`); unlocked, the
 /// texture slot forgotten (`scene::forget_slot_texture`), the 0x80000 block's list freed,
-/// `MaskBlocks.seen` -1.
+/// `MaskBlocks.seen` none.
 pub(super) fn load_mask_pictures(
     masks: &Masks,
     scene: &crate::scene::owner::Scene,
@@ -137,7 +137,7 @@ pub(super) fn load_mask_pictures(
     effects: &crate::effects::owner::Effects,
     system: &crate::system::owner::System,
 ) -> Result<(), Refused> {
-    let ground: i32 = masks.ground_names.ground.get() as i32;
+    let ground: i32 = masks.ground_names.choice.borrow().ground as i32;
     if ground >= NAMES {
         return Err(BadInput("a ground past the six names").into());
     }
@@ -155,7 +155,7 @@ pub(super) fn load_mask_pictures(
         }
         name += 1;
     }
-    masks.ground_names.ground_path.set(name as u32);
+    masks.ground_names.choice.borrow_mut().ground_path = name as u32;
     // The masks and the picture copy are Rust's, counted on their lists.
     for (mask, bordered) in [(Mask::Plain, false), (Mask::Bordered, true)] {
         let list = MaskBlockList::new(&masks.blocks, bordered);
@@ -204,6 +204,6 @@ pub(super) fn load_mask_pictures(
         scene,
     )?;
     crate::memory::free_list::free_list(&masks.picture_copy)?;
-    masks.blocks.borrow_mut().seen = u32::MAX;
+    masks.blocks.borrow_mut().seen = None;
     Ok(())
 }

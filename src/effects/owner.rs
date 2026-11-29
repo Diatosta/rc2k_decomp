@@ -30,14 +30,54 @@ pub struct Effects {
 }
 
 impl Effects {
-    /// The marks' settings the race handed `effects::init_marks`; refused while there are none.
-    pub fn settings(
+    /// The marks' settings the race handed `effects::init_marks`, as the cell that holds them;
+    /// refused while there are none.
+    fn settings_cell(
         &self,
-    ) -> Result<&'static crate::race::effects_settings_store::EffectsSettings, BadInput> {
+    ) -> Result<
+        &'static std::cell::RefCell<crate::race::effects_settings_store::EffectsSettings>,
+        BadInput,
+    > {
         match self.setup.marks.get() {
-            Some(marks) if self.setup.settings.is_set.get() != 0 => Ok(marks),
+            Some(marks) if self.setup.settings.is_set.get() => Ok(marks),
             _ => Err(BadInput("no marks settings")),
         }
+    }
+
+    /// The marks' settings, to read; refused while there are none.
+    pub fn settings(
+        &self,
+    ) -> Result<
+        std::cell::Ref<'static, crate::race::effects_settings_store::EffectsSettings>,
+        BadInput,
+    > {
+        self.settings_cell().map(std::cell::RefCell::borrow)
+    }
+
+    /// The marks' settings, to write: no other borrow of them may be held; refused while there
+    /// are none.
+    pub fn settings_mut(
+        &self,
+    ) -> Result<
+        std::cell::RefMut<'static, crate::race::effects_settings_store::EffectsSettings>,
+        BadInput,
+    > {
+        self.settings_cell().map(std::cell::RefCell::borrow_mut)
+    }
+
+    /// Car `n`'s memory list for its block's points (`CarEffects::points_list`); a car past
+    /// the eight is refused, so is a missing settings record.
+    pub fn car_points_list(
+        &self,
+        n: usize,
+    ) -> Result<crate::race::effects_settings_store::CarPointsList<'static>, BadInput> {
+        if n >= crate::race::effects_settings_store::CARS {
+            return Err(BadInput("a car's points list past the eight"));
+        }
+        Ok(crate::race::effects_settings_store::CarPointsList::new(
+            self.settings_cell()?,
+            n,
+        ))
     }
 
     /// The car blocks the race handed `init_marks` with its settings record; refused before
@@ -77,8 +117,19 @@ impl Effects {
     pub fn car_record(
         &self,
         handle: u32,
-    ) -> Option<&'static crate::race::effects_settings_store::CarEffects> {
-        self.setup.marks.get().and_then(|m| m.car_or_none(handle))
+    ) -> Option<std::cell::Ref<'static, crate::race::effects_settings_store::CarEffects>> {
+        let cell = self.setup.marks.get()?;
+        (handle != 0).then(|| std::cell::Ref::map(cell.borrow(), |m| m.car(handle)))
+    }
+
+    /// The car record a handle names, to write (see `car_record`): no other borrow of the
+    /// settings may be held.
+    pub fn car_record_mut(
+        &self,
+        handle: u32,
+    ) -> Option<std::cell::RefMut<'static, crate::race::effects_settings_store::CarEffects>> {
+        let cell = self.setup.marks.get()?;
+        (handle != 0).then(|| std::cell::RefMut::map(cell.borrow_mut(), |m| m.car_mut(handle)))
     }
 
     /// Whether `car`'s whole matrix's block is set.

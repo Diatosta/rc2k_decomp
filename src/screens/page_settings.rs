@@ -9,9 +9,13 @@ use crate::screens::text_buffers_store::TextBuffers;
 /// Player `n` (1 to 4) becomes the current one
 /// and its 0x2C bytes of bindings into the page's copy (`keys.tables.controls`). Refuses a player
 /// without its record.
-pub fn pick_player(menus: &Menus, n: u32) -> Result<(), Refused> {
+pub fn pick_player(
+    menus: &Menus,
+    n: u32,
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), Refused> {
     // The logic is in `rc2k_core::screens::page_values` (`Player::picked`).
-    let (_, copy) = crate::menu::player::player(menus, n)
+    let (_, copy) = crate::game_data::player::player(&data.slots, n)
         .ok_or(BadInput("a player without its record"))?
         .get()
         .picked();
@@ -20,7 +24,7 @@ pub fn pick_player(menus: &Menus, n: u32) -> Result<(), Refused> {
     Ok(())
 }
 
-/// The audio options (quality, channels, Dolby, EAX, DS3D) into the sound page's work
+/// The audio options (quality, channels, Dolby) into the sound page's work
 /// variables (the options).
 pub fn load_audio_settings(menus: &Menus, audio: &crate::audio::owner::Audio) {
     // The logic is in `rc2k_core::screens::page_values::audio_page`.
@@ -43,21 +47,21 @@ fn push_id(
 /// (`strings::append_fraction`), ": ", the name of its track-pack entry
 /// (`records::trakpak_entry`'s first dword, a string id), and its NUL.
 pub(super) fn stage_line_bytes(
-    so: crate::strings::append_string_by_id::StringOwners<'_>,
+    o: crate::owners::Owners<'_>,
     id: u32,
     record: RecordRef,
 ) -> Result<Vec<u8>, Refused> {
-    crate::screens::draw_stage_heading::heading_text(so, record, id)
+    crate::screens::draw_stage_heading::heading_text(o, record, id)
 }
 
 /// The stage line both stage pages build in the line buffer.
 fn stage_line(
-    so: crate::strings::append_string_by_id::StringOwners<'_>,
+    o: crate::owners::Owners<'_>,
     text: &TextBuffers,
     id: u32,
     record: RecordRef,
 ) -> Result<(), Refused> {
-    let line = stage_line_bytes(so, id, record)?;
+    let line = stage_line_bytes(o, id, record)?;
     if line.len() > rc2k_core::screens::page_values::STAGE_LINE_ROOM {
         return Err(BadInput("a stage line past its buffer").into());
     }
@@ -109,7 +113,7 @@ pub fn stage_options_texts(o: Owners<'static>) -> Result<(), Refused> {
         menus.play.champ_view.read().shown_stage.group,
     );
     let text = &menus.text_buffers;
-    let stages = &o.system.records().stage_tables;
+    let stages = &o.system.records().stage_tables();
     stage_refuses(stages, a, b)?;
     // The logic is in `rc2k_core::screens::page_values` (the items and the caption).
     use rc2k_core::screens::page_values::{stage_options_caption, stage_options_items};
@@ -128,16 +132,11 @@ pub fn stage_options_texts(o: Owners<'static>) -> Result<(), Refused> {
         b,
         menus.play.champ_view.read().shown_stage.number,
     )?;
-    set_item(items, 3, base.title(&o.system.records().stage_tables)?)?;
-    stage_line(
-        crate::strings::append_string_by_id::StringOwners::of(o),
-        text,
-        0x481,
-        record,
-    )?;
+    set_item(items, 3, base.title(&o.system.records().stage_tables())?)?;
+    stage_line(o, text, 0x481, record)?;
     let mut caption = Vec::new();
     push_id(
-        crate::strings::append_string_by_id::StringOwners::of(o),
+        o.string_owners(),
         &mut caption,
         stage_options_caption(menus.screens.state.read().menus.caption_choice),
     )?;
@@ -157,7 +156,7 @@ pub fn stage_choice_texts(o: Owners<'static>) -> Result<(), Refused> {
         menus.screens.event.read().stage.sub,
     );
     let text = &menus.text_buffers;
-    let stages = &o.system.records().stage_tables;
+    let stages = &o.system.records().stage_tables();
     stage_refuses(stages, a, b)?;
     // Item 1 of the "menu" the head points to (the labels; kept as is).
     let item_1 = crate::menu::menus_store::labels_slot(
@@ -177,11 +176,6 @@ pub fn stage_choice_texts(o: Owners<'static>) -> Result<(), Refused> {
         .tables
         .menus
         .labels
-        .set_dword(item_1, base.title(&o.system.records().stage_tables)?)?;
-    stage_line(
-        crate::strings::append_string_by_id::StringOwners::of(o),
-        text,
-        0x482,
-        record,
-    )
+        .set_dword(item_1, base.title(&o.system.records().stage_tables())?)?;
+    stage_line(o, text, 0x482, record)
 }

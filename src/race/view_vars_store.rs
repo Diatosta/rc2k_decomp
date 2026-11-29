@@ -73,9 +73,10 @@ pub struct ViewRecord {
     pub angles: [u32; 3],
     /// `mspx`, `mspy`, `mspz` (floats; the views' shares).
     pub speeds: [u32; 3],
-    /// The record's dword before `fish`; copied with the rest of the record and never
-    /// used otherwise.
-    pub reserved_34: u32,
+    /// The record's dword before `fish`: the views copy it into their aux word and the
+    /// blend step on into another, which nothing reads.
+    #[hash_path = "reserved_34"]
+    pub unread_aux: u32,
     /// `fish` (a whole number).
     pub fish: u32,
     /// How long a change into this mode takes (ticks; `physics::camera_view::share_done`).
@@ -112,7 +113,7 @@ impl ViewRecord {
             s[0],
             s[1],
             s[2],
-            self.reserved_34,
+            self.unread_aux,
             self.fish,
         ]
     }
@@ -408,7 +409,7 @@ impl ViewRecord {
             focus: [w[4], w[5], w[6]],
             angles: [w[7], w[8], w[9]],
             speeds: [w[10], w[11], w[12]],
-            reserved_34: w[13],
+            unread_aux: w[13],
             fish: w[14],
             change_time: w[15],
             turn_rates: [w[16], w[17], w[18]],
@@ -434,7 +435,6 @@ impl ViewRecord {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::memory::session::{PlainDword, PlainFloat};
 
     #[test]
     fn a_view_record_is_found_by_its_place_and_one_past_the_52_is_refused() {
@@ -449,123 +449,6 @@ mod tests {
             ));
         }
         assert!(ViewVars::record_of(places, 52).is_err());
-    }
-
-    /// Every call a walk makes, as text.
-    #[derive(Default)]
-    struct Trace(Vec<String>);
-
-    impl crate::memory::cells::CellVisitor for Trace {
-        fn enter(&mut self, name: &'static str) {
-            self.0.push(format!("enter {name}"));
-        }
-        fn index(&mut self, i: usize) {
-            self.0.push(format!("index {i}"));
-        }
-        fn leave(&mut self) {
-            self.0.push("leave".into());
-        }
-        fn leaf(&mut self, bytes: &[u8]) {
-            self.0.push(format!("leaf {bytes:?}"));
-        }
-    }
-
-    /// The view variables as they were held in cells.
-    #[derive(rc2k_derive::Cells)]
-    struct VarsInCells {
-        view_car_flag_a: PlainFloat,
-        view_car_stage: PlainDword,
-        view_car_flag_b: PlainDword,
-        drawn_car: PlainDword,
-        camera_height_bias: PlainDword,
-        camera_bias_scale: PlainFloat,
-        camera_bias_limit: PlainFloat,
-        view_scale: PlainFloat,
-        view_place: [PlainDword; 3],
-        view_place_f: [PlainFloat; 3],
-        view_x: PlainDword,
-        view_z: PlainDword,
-        view_angles: [PlainDword; 6],
-        camera_zoom_hold: PlainFloat,
-        camera_vector: [PlainFloat; 3],
-        camera_distance: PlainFloat,
-        view_kind: PlainDword,
-    }
-
-    /// A view record as it was held in cells.
-    #[derive(rc2k_derive::Cells)]
-    struct RecordInCells {
-        kind: PlainDword,
-        offset: [PlainDword; 3],
-        focus: [PlainDword; 3],
-        angles: [PlainDword; 3],
-        speeds: [PlainDword; 3],
-        reserved_34: PlainDword,
-        fish: PlainDword,
-        change_time: PlainDword,
-        turn_rates: [PlainDword; 3],
-        halve_tilt: PlainDword,
-        fixed_zoom: PlainDword,
-        height_bias: PlainDword,
-        blend: PlainDword,
-    }
-
-    /// The group as it was held in cells.
-    #[derive(rc2k_derive::Cells)]
-    struct GroupInCells {
-        view_vars: VarsInCells,
-        records: [RecordInCells; 52],
-    }
-
-    /// The plain group walks as the cells of its shape did: the same paths and bytes, which is
-    /// what keeps the walks the tests and the simulation hash take.
-    #[test]
-    fn the_plain_group_walks_as_the_cells_of_its_shape() {
-        use crate::memory::cells::Cells;
-        let plain = ViewAndRecords::new();
-        let cells = GroupInCells {
-            view_vars: VarsInCells {
-                view_car_flag_a: PlainFloat::new(plain.view_vars.view_car_flag_a),
-                view_car_stage: PlainDword::new(plain.view_vars.view_car_stage),
-                view_car_flag_b: PlainDword::new(plain.view_vars.view_car_flag_b),
-                drawn_car: PlainDword::new(plain.view_vars.drawn_car),
-                camera_height_bias: PlainDword::new(plain.view_vars.camera_height_bias),
-                camera_bias_scale: PlainFloat::new(plain.view_vars.camera_bias_scale),
-                camera_bias_limit: PlainFloat::new(plain.view_vars.camera_bias_limit),
-                view_scale: PlainFloat::new(plain.view_vars.view_scale),
-                view_place: PlainDword::array(plain.view_vars.view_place),
-                view_place_f: PlainFloat::array(plain.view_vars.view_place_f),
-                view_x: PlainDword::new(plain.view_vars.view_x),
-                view_z: PlainDword::new(plain.view_vars.view_z),
-                view_angles: PlainDword::array(plain.view_vars.view_angles),
-                camera_zoom_hold: PlainFloat::new(plain.view_vars.camera_zoom_hold),
-                camera_vector: PlainFloat::array(plain.view_vars.camera_vector),
-                camera_distance: PlainFloat::new(plain.view_vars.camera_distance),
-                view_kind: PlainDword::new(plain.view_vars.view_kind),
-            },
-            records: std::array::from_fn(|n| {
-                let r = &plain.records[n];
-                RecordInCells {
-                    kind: PlainDword::new(r.kind),
-                    offset: PlainDword::array(r.offset),
-                    focus: PlainDword::array(r.focus),
-                    angles: PlainDword::array(r.angles),
-                    speeds: PlainDword::array(r.speeds),
-                    reserved_34: PlainDword::new(r.reserved_34),
-                    fish: PlainDword::new(r.fish),
-                    change_time: PlainDword::new(r.change_time),
-                    turn_rates: PlainDword::array(r.turn_rates),
-                    halve_tilt: PlainDword::new(r.halve_tilt),
-                    fixed_zoom: PlainDword::new(r.fixed_zoom),
-                    height_bias: PlainDword::new(r.height_bias),
-                    blend: PlainDword::new(r.blend),
-                }
-            }),
-        };
-        let (mut from_cells, mut from_plain) = (Trace::default(), Trace::default());
-        cells.visit(&mut from_cells);
-        crate::memory::plain_record::PlainRecord::visit(&plain, &mut from_plain);
-        assert_eq!(from_plain.0, from_cells.0);
     }
 
     #[test]

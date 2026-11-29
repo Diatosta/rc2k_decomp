@@ -1,11 +1,12 @@
 //! `menu::unused_cspecs_loop`: a car specification screen with the carousel of
-//! menu 0xC, background `cspecs.png`. Nothing in the menus reaches it; reached from the
+//! the fixed-cars menu, background `cspecs.png`. Nothing in the menus reaches it; reached from the
 //! debug UI's "Screens" tab (`debug::screens`). What it was for is not known; a reading.
 
 use crate::errors::Refused;
 use crate::menu::draw_lists_store::DRAW_LISTS;
 use crate::menu::owner::Screens;
 use crate::menu::screen_loop::{Callee, List, Screen, SetUp, Step};
+use rc2k_core::scene::carousel::CarouselMenu;
 
 /// `ScreenItems.current[33]`'s slot, the item kept between visits.
 const SLOT: usize = 33;
@@ -18,11 +19,11 @@ fn before(screens: &Screens) -> Result<(), Refused> {
 // The scene is prepared after the carousel, so the front car is not left white.
 fn set_up_first(set_up: &SetUp) -> Result<(), Refused> {
     let screens = &set_up.menus.screens;
-    screens.flow.write().turning = 0x1u32;
-    screens.carousel.write().menu = 0xCu32;
+    screens.flow.write().turning = true;
+    screens.carousel.write().menu = CarouselMenu::FixedCars;
     set_up.carousel_with(None)?;
     screens.loop_flags.write().item = screens.items.current(SLOT);
-    screens.flow.write().turning = 0x0u32;
+    screens.flow.write().turning = false;
     screens.carousel.write().front = 0x0u32;
     screens.event.write().shown.car = 0x0u32;
     set_up.set_view(7, -50, 0x100);

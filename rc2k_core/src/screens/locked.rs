@@ -15,13 +15,13 @@ fn cheat(cheats: u32, bit: u32) -> bool {
     cheats & (1 << bit) != 0
 }
 
-/// `note_locked_item_3`: with item 3 chosen and its switch not 1.
-pub fn item_3(cheats: u32, item: u32, switch: u32) -> Note {
+/// `note_locked_item_3`: with item 3 chosen and the new simulation not unlocked.
+pub fn item_3(cheats: u32, item: u32, unlocked: bool) -> Note {
     if cheat(cheats, ITEM_3_CHEAT) {
         return Note { show: false };
     }
     Note {
-        show: item == 3 && switch != 1,
+        show: item == 3 && !unlocked,
     }
 }
 
@@ -46,10 +46,10 @@ mod tests {
 
     #[test]
     fn notes() {
-        assert_eq!(item_3(1 << 0x11, 3, 0), Note { show: false });
-        assert_eq!(item_3(0, 3, 0), Note { show: true });
-        assert!(!item_3(0, 3, 1).show);
-        assert!(!item_3(0, 2, 0).show);
+        assert_eq!(item_3(1 << 0x11, 3, false), Note { show: false });
+        assert_eq!(item_3(0, 3, false), Note { show: true });
+        assert!(!item_3(0, 3, true).show);
+        assert!(!item_3(0, 2, false).show);
         assert_eq!(stage(1, 4, |_| 0), Note { show: false });
         assert_eq!(stage(0, 7, |_| 0), Note { show: false });
         assert_eq!(stage(0, 4, |i| (i == 2) as u8), Note { show: false });

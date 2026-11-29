@@ -3,14 +3,27 @@
 //! (bits 6 and 7) and the kind (low nibble); a kind 2 item has choices, 2 bytes each, whose first
 //! bytes have marks too.
 
+use crate::input::scan_codes;
+
+/// The bits of an item's first byte that are its marks (bits 6 and 7).
+const MARKS: u8 = 0xC0;
+/// The mark bits of an item that is greyed (one of the two, not both).
+const GREYED_MARKS: [u8; 2] = [0x40, 0x80];
+/// The low nibble of an item's first byte: its kind.
+const KIND: u8 = 0xF;
+/// The kind of an item that has choices.
+const CHOICES_KIND: u8 = 2;
+/// The kind of an item that cannot be chosen.
+const UNCHOOSABLE_KIND: u8 = 5;
+
 /// An item's or a choice's first byte without its marks.
 pub fn unmarked(byte: u8) -> u8 {
-    byte & 0x3F
+    byte & !MARKS
 }
 
 /// Whether an item of this first byte has choices (kind 2).
 pub fn has_choices(byte: u8) -> bool {
-    byte & 0xF == 2
+    byte & KIND == CHOICES_KIND
 }
 
 /// The rounds a count byte's loop makes: 0 goes round 256 times.
@@ -21,12 +34,17 @@ pub fn rounds(count: u8) -> u32 {
 /// `menu::list_item_unusable`: an item of this first byte cannot be chosen: marked exactly
 /// 0x40 or 0x80, or of kind 5.
 pub fn unusable(byte: u8) -> bool {
-    matches!(byte & 0xC0, 0x40 | 0x80) || byte & 0xF == 5
+    GREYED_MARKS.contains(&(byte & MARKS)) || byte & KIND == UNCHOOSABLE_KIND
 }
 
 /// The keys that move the highlight, in the order of a neighbours table's entries: back
 /// and on, and the other way.
-pub const MOVES: [u8; 4] = [0x66, 0x6B, 0x68, 0x69];
+pub const MOVES: [u8; 4] = [
+    scan_codes::UP,
+    scan_codes::DOWN,
+    scan_codes::LEFT,
+    scan_codes::RIGHT,
+];
 
 /// What a key does to the highlight.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,9 +53,9 @@ pub enum Step {
     Moved(u8),
     /// The table's entry is negative (this): not moved.
     Blocked(u8),
-    /// 0x68 or 0x69 without a table: not moved.
+    /// Left or right without a table: not moved.
     NoTable,
-    /// Not a moving key; whether it is below 0x69.
+    /// Not a moving key; whether it is below the right arrow's code.
     Other { below: bool },
 }
 
@@ -46,7 +64,9 @@ pub enum Step {
 /// place (0 .. 3), asked only when there is one.
 pub fn step(key: u8, from: u8, count: u8, table: bool, entry: impl Fn(usize) -> u8) -> Step {
     let Some(place) = MOVES.iter().position(|&k| k == key) else {
-        return Step::Other { below: key < 0x69 };
+        return Step::Other {
+            below: key < scan_codes::RIGHT,
+        };
     };
     if table {
         let to = entry(place);
@@ -57,7 +77,7 @@ pub fn step(key: u8, from: u8, count: u8, table: bool, entry: impl Fn(usize) -> 
         };
     }
     match key {
-        0x66 => {
+        scan_codes::UP => {
             let to = from.wrapping_sub(1);
             Step::Moved(if (to as i8) < 0 {
                 count.wrapping_sub(1)
@@ -65,7 +85,7 @@ pub fn step(key: u8, from: u8, count: u8, table: bool, entry: impl Fn(usize) -> 
                 to
             })
         }
-        0x6B => {
+        scan_codes::DOWN => {
             let to = from.wrapping_add(1);
             Step::Moved(if to < count { to } else { 0 })
         }
@@ -96,16 +116,25 @@ mod tests {
     #[test]
     fn steps() {
         let none = |_| unreachable!();
-        assert_eq!(step(0x66, 0, 5, false, none), Step::Moved(4));
-        assert_eq!(step(0x6B, 4, 5, false, none), Step::Moved(0));
-        assert_eq!(step(0x6B, 2, 5, false, none), Step::Moved(3));
-        assert_eq!(step(0x68, 2, 5, false, none), Step::NoTable);
+        assert_eq!(step(scan_codes::UP, 0, 5, false, none), Step::Moved(4));
+        assert_eq!(step(scan_codes::DOWN, 4, 5, false, none), Step::Moved(0));
+        assert_eq!(step(scan_codes::DOWN, 2, 5, false, none), Step::Moved(3));
+        assert_eq!(step(scan_codes::LEFT, 2, 5, false, none), Step::NoTable);
         assert_eq!(step(0x10, 2, 5, false, none), Step::Other { below: true });
         assert_eq!(step(0x70, 2, 5, true, none), Step::Other { below: false });
         let table = [7u8, 0x80, 1, 2];
-        assert_eq!(step(0x66, 2, 5, true, |k| table[k]), Step::Moved(7));
-        assert_eq!(step(0x6B, 2, 5, true, |k| table[k]), Step::Blocked(0x80));
-        assert_eq!(step(0x69, 2, 5, true, |k| table[k]), Step::Moved(2));
+        assert_eq!(
+            step(scan_codes::UP, 2, 5, true, |k| table[k]),
+            Step::Moved(7)
+        );
+        assert_eq!(
+            step(scan_codes::DOWN, 2, 5, true, |k| table[k]),
+            Step::Blocked(0x80)
+        );
+        assert_eq!(
+            step(scan_codes::RIGHT, 2, 5, true, |k| table[k]),
+            Step::Moved(2)
+        );
     }
 
     #[test]

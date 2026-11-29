@@ -5,31 +5,35 @@
 // trait what its callers promise (`# Safety`), the tests' own too.
 #![deny(clippy::undocumented_unsafe_blocks, clippy::missing_safety_doc)]
 
+// The foundation is its own crate (`rc2k_base`); its modules keep their paths here.
+use rc2k_base::{errors, math, memory, program_log, strings};
+// The platform is its own crate too; its modules keep their paths here.
+use rc2k_platform as platform;
+
 mod audio;
 mod clock;
-mod d3d;
 mod debug;
+mod draw_calls;
 mod drive;
 mod effects;
 mod error_dialog;
-mod errors;
 mod fatal;
 mod files;
 mod first_run;
+mod game_data;
 mod gfx;
 mod hud;
 mod input;
 mod install;
 mod language;
 mod logfile;
-mod math;
-mod memory;
+#[cfg(test)]
+mod made_text_tests;
 mod menu;
 mod net;
 mod owners;
 mod physics;
-mod platform;
-mod program_log;
+mod platform_link;
 mod race;
 mod records;
 mod remote;
@@ -44,7 +48,6 @@ mod shell;
 mod single_copy;
 mod sound;
 pub mod standalone;
-mod strings;
 mod system;
 #[cfg(test)]
 mod test_support;

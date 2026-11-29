@@ -9,6 +9,7 @@ use crate::race::owner_course::Course;
 use crate::race::view_state::ViewState;
 use crate::scene::draw_described_object::{DescribedMatrix, Description};
 use crate::scene::view_matrices::ViewMatrices;
+use rc2k_core::scene::lamps::LightKind;
 
 /// `race::draw_distance_settings`: the draw distance's level
 /// (`race().course.stage_prefs.draw_distance_level`, held to 0 ..= 4 by sign) picks from six
@@ -307,7 +308,7 @@ pub fn view_matrices(
         m,
         *view.state.borrow(),
         &mut view.car.borrow_mut(),
-        view.polygon.scalars.borrow().view_mirrored != 0,
+        view.polygon.scalars.borrow().view_mirrored,
     )
 }
 
@@ -332,7 +333,7 @@ fn view_own_matrices(
     car: &mut crate::physics::car_store::ViewCar,
     mirrored: bool,
 ) -> Result<(), BadInput> {
-    use crate::scene::matrix::{matrix_of, multiply_matrices};
+    use crate::scene::matrix::multiply_matrices;
     use crate::scene::view_matrix::{Axis, inverted_turn, set_fine_turn};
     if mirrored {
         {
@@ -343,7 +344,7 @@ fn view_own_matrices(
     }
     let view: u32 = car.camera_view;
     if view <= 3 {
-        m.borrow_mut().view_turn_matrix = inverted_turn(course, &matrix_of(&car.crash_matrix));
+        m.borrow_mut().view_turn_matrix = inverted_turn(course, &car.crash_matrix);
     } else {
         m.borrow_mut().view_turn_matrix = crate::race::matrices_store::identity_matrix();
         for angles in [[0usize, 1, 2], [3, 4, 5]] {
@@ -440,16 +441,16 @@ pub fn camera_view(
         let car = view.car.borrow();
         own.view_car_flag_a_bits = car.camera_switch_share.to_bits();
         own.view_car_stage = car.camera_view;
-        vars.view_car_flag_b = car.camera_mode_is_2_or_3;
+        vars.view_car_flag_b = u32::from(car.camera_mode_is_2_or_3);
         vars.view_car_flag_a = car.camera_switch_share;
         vars.view_car_stage = car.camera_view;
     }
-    if reads.switches.scene_set_up() == 0 {
+    if !reads.switches.scene_set_up() {
         place_view(reads.engine_tables, reads.course(), view)?;
         view_matrices(reads.course(), m, view)?;
         return Ok(());
     }
-    let place: [u32; 3] = if view.polygon.scalars.borrow().view_mirrored == 0 {
+    let place: [u32; 3] = if !view.polygon.scalars.borrow().view_mirrored {
         view.vars.borrow_mut().view_scale = view.car.borrow().camera_zoom;
         for (from, to) in [
             (view.car.borrow().camera_heading, 0usize),
@@ -467,7 +468,7 @@ pub fn camera_view(
         let mut kept = m.borrow_mut();
         kept.turned_matrix = crate::scene::matrix::product(
             &crate::race::matrices_store::mirror_work_matrix(),
-            &crate::scene::matrix::matrix_of(&view.car.borrow().crash_matrix),
+            &view.car.borrow().crash_matrix,
             kept.turned_matrix,
         );
         kept.view_turn_copy =
@@ -512,7 +513,7 @@ pub fn camera_view(
         crate::scene::set_view_window::set_view_window(
             reads.course(),
             &reads.scene_draw,
-            reads.screen,
+            &reads.screen,
             &view.polygon.window,
             &view.vars.borrow(),
             &crate::race::vars_store::SCALE_FACTOR,
@@ -559,9 +560,9 @@ pub fn draw_sky(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), Refu
     ctx.view.light.borrow_mut().light_turns[1] = 0;
     ctx.view.face.borrow_mut().no_far_clip = 1;
     crate::scene::glow_render_states::glow_render_states(ctx.part);
-    ctx.view.light.borrow_mut().light_kind = 0u32;
+    ctx.view.light.borrow_mut().light_kind = LightKind::Off;
     // The matrix is taken where its copy was left: past `made_object_matrix`.
-    crate::scene::draw_scene_object::draw_scene_object_in_game(
+    crate::scene::draw_scene_object::draw_scene_object_with_steps(
         ctx,
         Some(Description::Floats(
             &ctx.view.matrices,
@@ -582,7 +583,7 @@ fn place_sun(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), Refused
     let sun = &ctx.view.polygon.sun;
     {
         let mut sun = sun.borrow_mut();
-        sun.on_screen = 0;
+        sun.on_screen = false;
         sun.size = 0;
     }
     if ctx
@@ -607,7 +608,7 @@ fn place_sun(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), Refused
     );
     // The direction and the turned point are locals: nothing reads `FrameWork.sun_floats` or
     // `sun_points`.
-    let turned = crate::scene::rotate_point::rotate_point_by(
+    let turned = crate::scene::rotate_point::rotate_point(
         &ctx.view.matrices.borrow().made_object_matrix,
         [to_tbyte(dir[0]), to_tbyte(dir[1]), to_tbyte(dir[2])],
     );
@@ -631,15 +632,15 @@ fn place_sun(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), Refused
             window.borrow().view_centre[0],
         ],
         flat,
-        &crate::memory::session::Dword::new(0),
+        &std::cell::Cell::new(0u32),
     );
     let (ix, iy) = (ix as u32, iy as u32);
-    let on = ix < ctx.reads.screen.width.get() && iy < ctx.reads.screen.height.get();
+    let on = ix < ctx.reads.screen.width && iy < ctx.reads.screen.height;
     {
         let mut sun = sun.borrow_mut();
         sun.place = [fx.to_bits(), fy.to_bits()];
         sun.hit = [ix, iy];
-        sun.on_screen = u32::from(on);
+        sun.on_screen = on;
     }
     let size = sun_size(
         fx,

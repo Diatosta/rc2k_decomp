@@ -24,7 +24,7 @@ pub struct Hint {
 /// A text's width in a font, measured without drawing.
 pub fn width_of(font: FontId, text: &[u8], canvas: &mut GameCanvas) -> i32 {
     let mut copy = font.object(canvas.typefaces()).get();
-    copy.mode = rc2k_core::strings::text::MODE_MEASURE;
+    copy.mode = rc2k_core::strings::text::FontMode::Measure;
     let mut nul = text.to_vec();
     nul.push(0);
     crate::text::measure_text::measure_text(&mut copy, &nul[..], 0, canvas)
@@ -42,7 +42,7 @@ pub fn pictures_in_use(
     rc2k_core::input::profile::Bindings,
 )> {
     let current = o.menus.screens.event.read().current_player;
-    let controller = crate::menu::player::player(o.menus, current)
+    let controller = crate::game_data::player::player(&o.data.slots, current)
         .map_or(0, |p| p.get().controller)
         .max(1);
     crate::input::profiles::pictures(o.input, current, controller)

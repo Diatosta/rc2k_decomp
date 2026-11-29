@@ -19,7 +19,7 @@ fn tick_from(shared: &RaceShared, now: u32) {
 pub fn race_clock_tick(shared: &RaceShared, clock: &crate::clock::tick_count::PictureClock) {
     let now = crate::scene::restart_clock::restart_clock(
         shared,
-        crate::clock::tick_count::tick_count(clock),
+        crate::clock::tick_count::tick_count(clock).get(),
     );
     tick_from(shared, now);
 }

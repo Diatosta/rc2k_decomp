@@ -43,7 +43,7 @@ fn place_with(
     turns: Turns,
     second: &dyn Fn() -> [i32; 3],
 ) {
-    let figures = if shared.vars.get().split.get() == SECOND_RECORD_MODE {
+    let figures = if shared.vars().split == SECOND_RECORD_MODE {
         &lights_data.place_second
     } else {
         &lights_data.place_usual
@@ -147,10 +147,7 @@ pub fn place_camera(
 /// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
 /// `ext [o + 0] = int [v + 0] / [k65536]`; the value is `o`'s ten bytes.
 fn view_turn_part(v: i32, numbers: &Numbers) -> [u8; 10] {
-    let t0 = int(v);
-    let t1 = ld(numbers.k65536.get());
-    let t2 = t0 / t1;
-    f80(t2)
+    f80(int(v) / ld(numbers.k65536.get()))
 }
 
 #[cfg(test)]
@@ -181,7 +178,9 @@ mod reference_vectors {
                 a[2].set_tbyte(
                     0,
                     view_turn_part(
-                        view::<crate::memory::session::Dword>(a[0], 0).get() as i32,
+                        view::<std::sync::atomic::AtomicU32>(a[0], 0)
+                            .load(std::sync::atomic::Ordering::Relaxed)
+                            as i32,
                         &crate::test_support::race_places::numbers(),
                     ),
                 );

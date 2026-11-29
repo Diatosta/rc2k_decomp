@@ -13,6 +13,7 @@ use crate::physics::damage_model::{figure, store, update, value};
 use crate::physics::flow::{below_or_unordered, c0};
 use crate::physics::store::DamageModel;
 use crate::race::work_store::RaceWork;
+use rc2k_core::physics::gearbox::GearChange;
 
 /// `Car.gear_wear[1][gear]` (the gear is -1 .. 7; `gear_wear` is indexed by gear + 1).
 fn gear_gauge(car: &mut Car, gear: i32) -> &mut f32 {
@@ -177,19 +178,20 @@ pub fn steps(car: &mut Car, damage: &mut DamageModel, work: &RaceWork) {
             )
         });
     }
-    if damage.gear_changed == 1 {
+    let change = GearChange::from_word(damage.gear_changed as u32);
+    if change == Some(GearChange::Up) {
         add_rate_to_clutch(car, damage.gauge_rates[16]);
     }
-    if damage.gear_changed == -1 {
+    if change == Some(GearChange::Down) {
         add_rate_to_clutch(car, damage.gauge_rates[17]);
     }
     let gear = damage.gear;
-    if damage.gear_changed == 1 {
+    if change == Some(GearChange::Up) {
         let gauge = gear_gauge(car, gear);
         add_rate_to_gauge(gauge, damage.gauge_rates[18]);
     }
     let gear = damage.gear;
-    if damage.gear_changed == -1 {
+    if change == Some(GearChange::Down) {
         let gauge = gear_gauge(car, gear);
         add_rate_to_gauge(gauge, damage.gauge_rates[19]);
     }

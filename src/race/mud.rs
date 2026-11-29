@@ -1,8 +1,8 @@
 //! `race::loadlevel_init`'s "render3d initmud": 64 KB on `CourseLists.mud_list[0]` for the mud
 //! (`mud`), the car's mud file (`files\b\mudfile.0xx`, xx the car's file number) read into it, the
 //! mud's state cleared, and 256 colours sampled from a picture surface
-//! (`Textures::first_textures[193]`, locked and unlocked by `d3d::lock_texture` /
-//! `d3d::unlock_texture`).
+//! (`Textures::first_textures[193]`, locked and unlocked by `draw_calls::texture_store::lock_texture` /
+//! `draw_calls::texture_store::unlock_texture`).
 
 use crate::errors::BadInput;
 use crate::errors::Refused;
@@ -84,35 +84,39 @@ fn load_mud(
         kinds,
         shared.own_car(net_race).car_kind,
     ));
-    shared.vars.get().mud_path.set(0x11, tens as u8);
-    shared.vars.get().mud_path.set(0x12, units as u8);
+    let path = {
+        let mut vars = shared.vars_mut();
+        vars.mud_path[0x11] = tens as u8;
+        vars.mud_path[0x12] = units as u8;
+        let end = vars
+            .mud_path
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(vars.mud_path.len());
+        vars.mud_path[..end].to_vec()
+    };
     let mut mud = vec![0; MUD_LEN as usize];
-    crate::files::read_whole_file::read_whole_file_into(
-        &shared.vars.get().mud_path.text(),
-        &mut mud,
-    )?;
+    crate::files::read_whole_file::read_whole_file_into(&path, &mut mud)?;
     Ok(mud)
 }
 
 /// Zeroes the 18 mud dwords and the two after them.
 fn clear_mud_state(shared: &RaceShared) {
     // The 18 dwords from `mud_frames` to the end of `mud_splash_counts`.
-    let v = shared.vars.get();
-    v.mud_frames.set(0);
-    v.mud_texture.set(0);
-    for k in 0..4 {
-        v.mud_thrown_in[k].set(0.0);
-        v.mud_splashes_in[k].set(0.0);
-        v.mud_thrown_counts[k].set(0);
-        v.mud_splash_counts[k].set(0);
-    }
-    v.mud_turn_a[0].set(0);
-    v.mud_turn_b[0].set(0);
+    let mut v = shared.vars_mut();
+    v.mud_frames = 0;
+    v.mud_texture = 0;
+    v.mud_thrown_in = [0.0; 4];
+    v.mud_splashes_in = [0.0; 4];
+    v.mud_thrown_counts = [0; 4];
+    v.mud_splash_counts = [0; 4];
+    v.mud_turn_a[0] = 0;
+    v.mud_turn_b[0] = 0;
 }
 
-/// Samples 256 colours from the locked surface (`d3d::lock_texture`): colour n at
+/// Samples 256 colours from the locked surface (`draw_calls::texture_store::lock_texture`): colour n at
 /// (0x89 + (n & 3) + (n >> 5) * 4, 0x68 + ((n & 0x1C) >> 2)) by `mud_pixel`; then unlocks it
-/// (`d3d::unlock_texture`).
+/// (`draw_calls::texture_store::unlock_texture`).
 fn sample_mud_colours(
     shared: &RaceShared,
     scene: &crate::scene::owner::Scene,
@@ -121,13 +125,19 @@ fn sample_mud_colours(
 ) -> Result<(), Refused> {
     let textures = &scene.textures;
     // `Textures::first_textures[193]`: the surface sampled.
-    crate::d3d::lock_texture::lock_texture_in(gfx, textures.first_textures()[193])?;
+    crate::draw_calls::texture_store::lock_texture::lock_texture_in(
+        gfx,
+        textures.first_textures()[193],
+    )?;
     // Logic in `rc2k_core::race::mud::sample_place`.
     for n in 0..rc2k_core::race::mud::SAMPLES {
         let (x, y) = rc2k_core::race::mud::sample_place(n);
-        shared.vars.get().mud_colours[n as usize].set(mud_pixel(x, y, gfx, system)?);
+        shared.vars_mut().mud_colours[n as usize] = mud_pixel(x, y, gfx, system)?;
     }
-    crate::d3d::unlock_texture::unlock_texture(gfx, textures.first_textures()[193])?;
+    crate::draw_calls::texture_store::unlock_texture::unlock_texture(
+        gfx,
+        textures.first_textures()[193],
+    )?;
     Ok(())
 }
 

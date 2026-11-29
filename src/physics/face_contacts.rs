@@ -9,8 +9,8 @@ use crate::physics::step_families::ContactInputs;
 
 pub fn face_contacts(
     c: &ContactInputs<'_>,
-    scene: &crate::scene::owner::Scene,
+    reads: &crate::scene::physics_reads::PhysicsReads<'_>,
     car: &mut Car,
 ) -> Result<(), Refused> {
-    face_contacts_around(c, scene, car)
+    face_contacts_around(c, reads, car)
 }

@@ -10,7 +10,7 @@ use crate::net::send_message::send_payload;
 use crate::physics::car_store::Car;
 use crate::race::owner::Race;
 use rc2k_core::net::message::Payload;
-use rc2k_core::net::race::Limit::{Free, Gauge, Gear, Large, Pedal};
+use rc2k_core::net::race::Limit::{Checkpoint, Free, Gauge, Gear, Large, Pedal, Position};
 use rc2k_core::net::race::{Kind, Limit};
 
 /// What one of the three sends: its log text  and its kind (the
@@ -49,9 +49,9 @@ const INPUT_FIELDS: [Field; 4] = [
 /// The place (put where the car is to be on arrival), the matrix's first
 /// twelve, the spin, the velocities, and others.
 const POSITION_FIELDS: [Field; 40] = [
-    (|c| (&mut c.position[0]).into(), Free),
-    (|c| (&mut c.position[1]).into(), Free),
-    (|c| (&mut c.position[2]).into(), Free),
+    (|c| (&mut c.position[0]).into(), Position),
+    (|c| (&mut c.position[1]).into(), Position),
+    (|c| (&mut c.position[2]).into(), Position),
     (|c| (&mut c.crash_matrix[0]).into(), Gauge),
     (|c| (&mut c.crash_matrix[1]).into(), Gauge),
     (|c| (&mut c.crash_matrix[2]).into(), Gauge),
@@ -73,8 +73,8 @@ const POSITION_FIELDS: [Field; 40] = [
     (|c| (&mut c.spin[0]).into(), Large),
     (|c| (&mut c.spin[1]).into(), Large),
     (|c| (&mut c.spin[2]).into(), Large),
-    (|c| (&mut c.checkpoint).into(), Free),
-    (|c| (&mut c.reset_checkpoint).into(), Free),
+    (|c| (&mut c.checkpoint).into(), Checkpoint),
+    (|c| (&mut c.reset_checkpoint).into(), Checkpoint),
     (|c| (&mut c.gear).into(), Gear),
     (|c| (&mut c.engine_speed).into(), Large),
     (|c| (&mut c.drive_speed_a).into(), Large),
@@ -165,7 +165,7 @@ mod tests {
         );
     }
 
-    /// The limits are the ranges the core's table matched by position.
+    /// The limits are the ranges the core's table matched by position (and the checkpoints').
     #[test]
     fn the_limits_are_the_old_ranges() {
         for kind in [Kind::Inputs, Kind::Position, Kind::Extra] {
@@ -178,6 +178,10 @@ mod tests {
                     0x64..=0x80 | 0xB4..=0xE0 | 0x600..=0x60C => Limit::Gauge,
                     0x184..=0x18C | 0x198..=0x1AC | 0x1B8 | 0x1BC | 0x1D8 => Limit::Large,
                     0x638..=0x648 => Limit::Pedal,
+                    // The checkpoints: limited since, where the old table took any value.
+                    0x94 | 0x98 => Limit::Checkpoint,
+                    // The place: limited since, to a float that is a number.
+                    0x134..=0x13C => Limit::Position,
                     _ => Limit::Free,
                 };
                 assert_eq!(*limit, old, "{at:#x}");

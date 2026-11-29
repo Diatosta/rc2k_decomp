@@ -6,7 +6,7 @@
 //! own length.
 
 use crate::math::matrix3::rounded_value;
-use crate::math::x87::{abs_compare, compare_full, ext_div2};
+use crate::math::x87::{abs_compare, compare_full, ext_div2, status_below, status_equal};
 use crate::physics::car_store::Car;
 use crate::physics::dot_product::dot_product;
 use crate::physics::figures::{STALL_SHARE, STALL_SPEED};
@@ -17,13 +17,13 @@ use crate::physics::vector_length::vector_length;
 pub(super) fn stall_when_still(car: &mut Car, tables: &mut PhysicsTables) {
     let kept = tables.kept_motion;
     let length = rounded_value(vector_length(&kept));
-    if compare_full(length, ZERO) & 0x4000 == 0 {
+    if !status_equal(compare_full(length, ZERO)) {
         tables.stall_figure = ext_div2(dot_product(&car.local_velocity, &kept), length, length);
     }
-    if abs_compare(length, STALL_SPEED) & 0x100 != 0 {
+    if status_below(abs_compare(length, STALL_SPEED)) {
         return;
     }
-    if compare_full(tables.stall_figure, STALL_SHARE) & 0x100 == 0 {
+    if !status_below(compare_full(tables.stall_figure, STALL_SHARE)) {
         return;
     }
     if tables.no_auto_neutral != 0 {

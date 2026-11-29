@@ -47,7 +47,7 @@ pub(super) fn game_course(race: &Race) -> Course {
     Course {
         faces: 0,
         window: (0, len),
-        count: shared.vars.get().checkpoint_count.get(),
+        count: shared.vars().checkpoint_count,
     }
 }
 

@@ -15,7 +15,7 @@ use crate::errors::{BadInput, Refused};
 use crate::race::owner_shared::RaceShared;
 
 pub(super) fn view_frame(shared: &RaceShared, effects: &Effects) -> Result<(), Refused> {
-    if effects.setup.settings.is_set.get() == 0 {
+    if !effects.setup.settings.is_set.get() {
         return Err(BadInput("no marks settings").into());
     }
     {

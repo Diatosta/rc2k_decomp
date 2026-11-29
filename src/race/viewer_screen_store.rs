@@ -3,187 +3,184 @@
 //! switches kept, the frame-picture recording state (three unaligned dwords), the NET and display
 //! text strings (left as unknown bytes), the view marks' state and the listener place and turn.
 
-use crate::memory::first_cells::{plain_dwords, plain_dwords_of_text};
-use crate::memory::session::{PlainDword, PlainFloat};
-#[cfg(test)]
-use crate::test_support::own::race;
+use crate::memory::first_cells::words_of_text;
 
-/// The panel's plain cells, only the game's thread reaches them. `#[repr(C)]` in the panel's
-/// order: reads that run on from one field into the next (`camera_name`, `rectangle_at`) count
-/// dwords across the fields as the block lays them out.
+/// A rectangle: x, y, width, height.
+pub type Rect = [u32; 4];
+
+/// The panel's plain fields, held by the game's thread (`race::owner_views::Race::viewer_panel`).
+/// `#[repr(C)]` in the panel's order: reads that run on from one field into the next
+/// (`camera_name`, `rectangle_at`) count dwords across the fields in this order.
+#[derive(Clone, rc2k_derive::PlainRecord)]
 #[repr(C)]
-pub struct ViewerPanelBlock {
+pub struct ViewerPanel {
     /// 16-bit text ids of the camera names, read and written by `menu::replay_viewer::panel`
     /// and the camera actions; reached through `camera_name`, not by this field.
-    pub camera_name_ids: [PlainDword; 24],
+    pub camera_name_ids: [u32; 24],
     /// Rectangle (0,0,800,32) of the viewer
     /// bar's frame (`menu::replay_viewer::frame`).
-    pub bar_frame_rect: [PlainDword; 4],
+    pub bar_frame_rect: Rect,
     /// First button rectangle
     /// (`menu::replay_viewer::frame`).
-    pub button_rect_a: [PlainDword; 4],
+    pub button_rect_a: Rect,
     /// Second button rectangle
     /// (`menu::replay_viewer::frame`).
-    pub button_rect_b: [PlainDword; 4],
+    pub button_rect_b: Rect,
     /// Third button rectangle
     /// (`menu::replay_viewer::frame`).
-    pub button_rect_c: [PlainDword; 4],
+    pub button_rect_c: Rect,
     /// Fourth button rectangle
     /// (`menu::replay_viewer::frame`).
-    pub button_rect_d: [PlainDword; 4],
+    pub button_rect_d: Rect,
     /// The bar's rectangle (x, y, w at +8, h)
     /// (`menu::replay_viewer::frame`).
-    pub bar_rect: [PlainDword; 4],
+    pub bar_rect: Rect,
     /// A mark's rectangle, x written each frame
     /// (`menu::replay_viewer::frame`).
-    pub mark_rect: [PlainDword; 4],
+    pub mark_rect: Rect,
     /// The place marker's rectangle, x written
     /// each frame (`menu::replay_viewer::frame`).
-    pub place_rect: [PlainDword; 4],
+    pub place_rect: Rect,
     /// The item quad's place, zero at the start
     /// (`menu::replay_viewer::item`).
-    pub item_place: [PlainDword; 4],
+    pub item_place: Rect,
     /// The quad's screen rectangle, scratch,
     /// zero at the start (`menu::replay_viewer::panel`, `drive::tyre_screen_parts`).
-    pub screen_rect: [PlainDword; 4],
+    pub screen_rect: Rect,
     /// The quad's texture rectangle,
     /// scratch, zero at the start (`menu::replay_viewer::panel`, `drive::tyre_screen_parts`,
     /// `race::draw_tyre_change`).
-    pub texture_rect: [PlainDword; 4],
+    pub texture_rect: Rect,
     /// Texture rectangles the viewer list's items point to; never read by name.
-    pub viewer_item_rects_a: [PlainDword; 40],
+    pub viewer_item_rects_a: [u32; 40],
     /// Texture rectangle (249,0,7,29)
     /// of a mark (`menu::replay_viewer::frame`).
-    pub mark_picture_rect: [PlainDword; 4],
+    pub mark_picture_rect: Rect,
     /// A rectangle the viewer list points to; never read by name.
-    pub viewer_item_rect_b: [PlainDword; 4],
+    pub viewer_item_rect_b: Rect,
     /// Texture rectangle (48,48,48,48)
     /// of the place marker (`menu::replay_viewer::frame`).
-    pub place_picture_rect: [PlainDword; 4],
+    pub place_picture_rect: Rect,
     /// Texture rectangles the viewer list's items point to; never read by name.
-    pub viewer_item_rects_c: [PlainDword; 76],
+    pub viewer_item_rects_c: [u32; 76],
     /// Texture rectangle
     /// (0,240,16,16) of a button end (`menu::replay_viewer::frame`).
-    pub button_picture_rect: [PlainDword; 4],
+    pub button_picture_rect: Rect,
     /// Texture rectangle (15,240,241,16)
     /// of a button body (`menu::replay_viewer::frame`).
-    pub button_body_rect: [PlainDword; 4],
+    pub button_body_rect: Rect,
     /// The bar frame's texture rectangle (1,241,14,14), 20 bytes: plus 0.5f as its fifth
     /// dword (`menu::replay_viewer::frame`).
-    pub frame_picture_rect: [PlainDword; 5],
+    pub frame_picture_rect: [u32; 5],
     /// The constant 1.0 (`race::tyre_change_gauge`).
-    pub one: PlainFloat,
+    pub one: f32,
     /// The texel scale, 1/256 (`drive::tyre_quad`, `drive::tyre_turned_quad`).
-    pub texel_scale: PlainFloat,
+    pub texel_scale: f32,
     /// 0.00125 = 1/800, what the screen's width is multiplied by to scale the tyre quad's
     /// x (`drive::tyre_quad`, `drive::tyre_turned_quad`).
-    pub reciprocal_width_800: PlainFloat,
+    pub reciprocal_width_800: f32,
     /// 0.00167 = 1/600, what the screen's height is multiplied by to scale the tyre
     /// quad's y (`drive::tyre_quad`, `drive::tyre_turned_quad`).
-    pub reciprocal_height_600: PlainFloat,
-    /// Two names of texture rectangles; a camera byte 2 or 3 picks one
+    pub reciprocal_height_600: f32,
+    /// Two texture rectangles, as byte offsets in the panel; a camera byte 2 or 3 picks one
     /// (`menu::replay_viewer::item`).
-    pub switch_pictures_a: [PlainDword; 2],
-    /// Four names of texture rectangles, by camera byte 5 (`menu::replay_viewer::item`).
-    pub switch_pictures_b: [PlainDword; 4],
-    /// Three names of texture rectangles, by camera byte 4 (`menu::replay_viewer::item`).
-    pub switch_pictures_c: [PlainDword; 3],
+    pub switch_pictures_a: [u32; 2],
+    /// Four texture rectangles, as byte offsets in the panel, by camera byte 5 (`menu::replay_viewer::item`).
+    pub switch_pictures_b: Rect,
+    /// Three texture rectangles, as byte offsets in the panel, by camera byte 4 (`menu::replay_viewer::item`).
+    pub switch_pictures_c: [u32; 3],
     /// Whether the replay's physics patches are in force (`race::replay_patches`).
-    pub patches_in_force: PlainDword,
+    pub patches_in_force: u32,
     /// The 13 patch switches kept while a replay's are in force (`race::replay_patches`).
-    pub kept_patch_switches: [PlainDword; 13],
+    pub kept_patch_switches: [u32; 13],
     /// The frames are saved as pictures (`race::viewer`, `race::replay_screenshot`).
-    pub replay_recording: PlainDword,
+    pub replay_recording: u32,
     /// The picture clock, moved to `clock::tick_count::PICTURE_CLOCK.clock`; the bytes
     /// stay, unused.
-    pub picture_clock_unused: PlainDword,
+    pub picture_clock_unused: u32,
     /// Whether the pictures have started, moved to
     /// `clock::tick_count::PICTURE_CLOCK.started`; the bytes stay, unused.
-    pub pictures_started_unused: PlainDword,
+    pub pictures_started_unused: u32,
     /// The pictures' folder: the text rpl and a NUL (`race::start_frame_pictures`).
-    pub picture_folder: PlainDword,
+    pub picture_folder: u32,
     /// The 15-byte picture name rpl\000000.png, taken in place; the last 3 bytes
     /// are not a whole dword (`race::replay_screenshot`).
-    pub picture_name: [PlainDword; 3],
+    pub picture_name: [u32; 3],
     /// The untyped tail: the viewer's texts and unaligned values, reached through `text`
     /// and the unaligned readers below.
-    pub untyped_tail: [PlainDword; 167],
+    pub untyped_tail: [u32; 167],
 }
 
-impl ViewerPanelBlock {
+impl ViewerPanel {
     /// The viewer panel at the start: its rectangles, camera names, picture numbers and the
     /// texts it keeps after them.
     pub const fn new() -> Self {
-        ViewerPanelBlock {
-            camera_name_ids: plain_dwords([
+        ViewerPanel {
+            camera_name_ids: [
                 0x1CA01D1, 0x1C901D0, 0x1B801B6, 0x1C201C1, 0x1AA01A9, 0x1D201AB, 0x1D401D3,
                 0x1A601D5, 0x1A801A7, 0x1AD01AC, 0x1AF01AE, 0x1B101B0, 0x1B301B2, 0x1B501B4,
                 0x1B901B7, 0x1BB01BA, 0x1BD01BC, 0x1BF01BE, 0x1C301C0, 0x1C501C4, 0x1C701C6,
                 0x1CB01C8, 0x1CD01CC, 0x1CE,
-            ]),
-            bar_frame_rect: plain_dwords([0, 0, 0x320, 0x20]),
-            button_rect_a: plain_dwords([0, 0x1F, 0x10, 0x10]),
-            button_rect_b: plain_dwords([0xF, 0x1F, 0x182, 0x10]),
-            button_rect_c: plain_dwords([0x190, 0x1F, 0x10, 0x10]),
-            button_rect_d: plain_dwords([0x19F, 0x1F, 0x181, 0x10]),
-            bar_rect: plain_dwords([0x6C, 3, 0x248, 0x1A]),
-            mark_rect: plain_dwords([0, 2, 7, 0x1C]),
-            place_rect: plain_dwords([0, 4, 0x18, 0x18]),
-            viewer_item_rects_a: plain_dwords([
+            ],
+            bar_frame_rect: [0, 0, 0x320, 0x20],
+            button_rect_a: [0, 0x1F, 0x10, 0x10],
+            button_rect_b: [0xF, 0x1F, 0x182, 0x10],
+            button_rect_c: [0x190, 0x1F, 0x10, 0x10],
+            button_rect_d: [0x19F, 0x1F, 0x181, 0x10],
+            bar_rect: [0x6C, 3, 0x248, 0x1A],
+            mark_rect: [0, 2, 7, 0x1C],
+            place_rect: [0, 4, 0x18, 0x18],
+            viewer_item_rects_a: [
                 0, 0, 0x30, 0x30, 0x30, 0, 0xFFFFFFD0, 0x30, 0x30, 0, 0x30, 0x30, 0x60, 0,
                 0xFFFFFFD0, 0x30, 0x60, 0, 0x30, 0x30, 0x90, 0, 0xFFFFFFD0, 0x30, 0x91, 0, 0x2F,
                 0x30, 0xBF, 0, 0xFFFFFFD1, 0x30, 0xC1, 0, 0x30, 0x30, 0xF0, 0, 0xFFFFFFD0, 0x30,
-            ]),
-            mark_picture_rect: plain_dwords([0xF9, 0, 7, 0x1D]),
-            viewer_item_rect_b: plain_dwords([0, 0x30, 0x30, 0x30]),
-            place_picture_rect: [const { PlainDword::new(0x30) }; 4],
-            viewer_item_rects_c: plain_dwords([
+            ],
+            mark_picture_rect: [0xF9, 0, 7, 0x1D],
+            viewer_item_rect_b: [0, 0x30, 0x30, 0x30],
+            place_picture_rect: [0x30; 4],
+            viewer_item_rects_c: [
                 0x60, 0x30, 0x30, 0x30, 0x90, 0x30, 0x30, 0x30, 0xC0, 0x30, 0x14, 0x30, 0xD9, 0x30,
                 0x22, 0x30, 0, 0x60, 0x30, 0x30, 0x30, 0x60, 0x30, 0x30, 0x60, 0x60, 0x30, 0x30,
                 0x90, 0x60, 0x30, 0x30, 0xC0, 0x60, 0x30, 0x30, 0, 0x90, 0x30, 0x30, 0x30, 0x90,
                 0x30, 0x30, 0x60, 0x90, 0x30, 0x30, 0x90, 0x90, 0x30, 0x30, 0xC0, 0x90, 0x30, 0x30,
                 0, 0xC0, 0x30, 0x30, 0x30, 0xC0, 0x30, 0x30, 0x60, 0xC0, 0x30, 0x30, 0x90, 0xC0,
                 0x30, 0x30, 0xC0, 0xC0, 0x30, 0x30,
-            ]),
-            button_picture_rect: plain_dwords([0, 0xF0, 0x10, 0x10]),
-            button_body_rect: plain_dwords([0xF, 0xF0, 0xF1, 0x10]),
-            frame_picture_rect: plain_dwords([1, 0xF1, 0xE, 0xE, 0x3F000000]),
-            one: PlainFloat::new(1.0),
-            texel_scale: PlainFloat::new(0.00390625),
-            reciprocal_width_800: PlainFloat::new(0.00125),
-            reciprocal_height_600: PlainFloat::new(0.0016666667),
-            switch_pictures_a: plain_dwords([0x5C2C0C, 0x5C2B1C]),
-            switch_pictures_b: plain_dwords([0x5C2B3C, 0x5C2B4C, 0x5C2B5C, 0x5C2B6C]),
-            switch_pictures_c: plain_dwords([0x5C2B7C, 0x5C2B8C, 0x5C2B9C]),
-            picture_folder: PlainDword::new(0x6C7072),
-            picture_name: plain_dwords_of_text::<3>(b"rpl\\000000.p"),
-            untyped_tail: plain_dwords_of_text::<167>(TAIL_TEXT),
-            item_place: [const { PlainDword::new(0) }; 4],
-            screen_rect: [const { PlainDword::new(0) }; 4],
-            texture_rect: [const { PlainDword::new(0) }; 4],
-            patches_in_force: PlainDword::new(0),
-            kept_patch_switches: [const { PlainDword::new(0) }; 13],
-            replay_recording: PlainDword::new(0),
-            picture_clock_unused: PlainDword::new(0),
-            pictures_started_unused: PlainDword::new(0),
+            ],
+            button_picture_rect: [0, 0xF0, 0x10, 0x10],
+            button_body_rect: [0xF, 0xF0, 0xF1, 0x10],
+            frame_picture_rect: [1, 0xF1, 0xE, 0xE, 0x3F000000],
+            one: 1.0,
+            texel_scale: 0.00390625,
+            reciprocal_width_800: 0.00125,
+            reciprocal_height_600: 0.0016666667,
+            switch_pictures_a: [0x2F0, 0x200],
+            switch_pictures_b: [0x220, 0x230, 0x240, 0x250],
+            switch_pictures_c: [0x260, 0x270, 0x280],
+            picture_folder: 0x6C7072,
+            picture_name: words_of_text::<3>(b"rpl\\000000.p"),
+            untyped_tail: words_of_text::<167>(TAIL_TEXT),
+            item_place: [0; 4],
+            screen_rect: [0; 4],
+            texture_rect: [0; 4],
+            patches_in_force: 0,
+            kept_patch_switches: [0; 13],
+            replay_recording: 0,
+            picture_clock_unused: 0,
+            pictures_started_unused: 0,
         }
     }
 }
 
-/// The panel as a field of the replay's `viewer_and_kinds`.
-#[cfg(test)]
-pub struct InGroup;
-
-#[cfg(test)]
-impl core::ops::Deref for InGroup {
-    type Target = ViewerPanelBlock;
-    fn deref(&self) -> &ViewerPanelBlock {
-        &race().replay.viewer_and_kinds.viewer_panel
-    }
+/// The panel's three scales a quad is drawn with.
+#[derive(Clone, Copy)]
+pub struct QuadScales {
+    /// What a texture rectangle's whole numbers are multiplied by.
+    pub texel: f32,
+    /// What the screen's width is multiplied by to scale a quad's x.
+    pub reciprocal_width: f32,
+    /// What the screen's height is multiplied by to scale a quad's y.
+    pub reciprocal_height: f32,
 }
-
-#[cfg(test)]
-pub static VIEWER_PANEL: InGroup = InGroup;
 
 /// The tail's first bytes at the start: the last bytes of the picture name, the viewer's
 /// settings (`wrreplayenable`, `wrreplayrate`, the picture time), and the texts the network code
@@ -252,20 +249,27 @@ pub mod texts {
     pub const NET_JOIN_COMPLETE: usize = 0x22B;
     /// "NET: Disable new players"
     pub const NET_DISABLE_NEW_PLAYERS: usize = 0x23E;
-    /// "NET: Create dplobby"
-    pub const NET_CREATE_DLOBBY: usize = 0x272;
     /// "NET: Create player"
     pub const NET_CREATE_PLAYER: usize = 0x286;
 }
 
-impl ViewerPanelBlock {
+impl ViewerPanel {
+    /// The scales a quad is drawn with.
+    pub fn quad_scales(&self) -> QuadScales {
+        QuadScales {
+            texel: self.texel_scale,
+            reciprocal_width: self.reciprocal_width_800,
+            reciprocal_height: self.reciprocal_height_600,
+        }
+    }
+
     /// Whether the developer's keys work in the viewer (1): an unaligned dword in the tail.
     pub fn developer_keys(&self) -> u32 {
         self.tail_read(DEVELOPER_KEYS_AT)
     }
 
     /// Sets the developer's keys flag (the `wrreplayenable` setting writes it).
-    pub fn set_developer_keys(&self, value: u32) {
+    pub fn set_developer_keys(&mut self, value: u32) {
         self.tail_write(DEVELOPER_KEYS_AT, value);
     }
 
@@ -274,7 +278,7 @@ impl ViewerPanelBlock {
         self.tail_read(PICTURE_RATE_AT)
     }
 
-    pub fn set_picture_rate(&self, value: u32) {
+    pub fn set_picture_rate(&mut self, value: u32) {
         self.tail_write(PICTURE_RATE_AT, value);
     }
 
@@ -283,7 +287,7 @@ impl ViewerPanelBlock {
         self.tail_read(PICTURE_TIME_AT)
     }
 
-    pub(super) fn set_picture_time(&self, value: u32) {
+    pub fn set_picture_time(&mut self, value: u32) {
         self.tail_write(PICTURE_TIME_AT, value);
     }
 
@@ -297,46 +301,35 @@ impl ViewerPanelBlock {
     }
 
     /// The rectangle of the picture `n` in switch table `table` (0 `switch_pictures_a`, 1
-    /// `switch_pictures_b`, 2 `switch_pictures_c`; the tables name their rectangles by image
-    /// address). The three tables are one run of nine names, which an `n` past a table's end reads
-    /// on into; past the run, or a name off the panel, is refused.
+    /// `switch_pictures_b`, 2 `switch_pictures_c`). The three tables are one run of nine offsets,
+    /// which an `n` past a table's end reads on into; past the run, or an offset off the panel, is
+    /// refused.
     pub fn switch_picture(
         &self,
         table: usize,
         n: u32,
     ) -> Result<[u32; 4], crate::errors::BadInput> {
-        let run: [&PlainDword; 9] = [
-            &self.switch_pictures_a[0],
-            &self.switch_pictures_a[1],
-            &self.switch_pictures_b[0],
-            &self.switch_pictures_b[1],
-            &self.switch_pictures_b[2],
-            &self.switch_pictures_b[3],
-            &self.switch_pictures_c[0],
-            &self.switch_pictures_c[1],
-            &self.switch_pictures_c[2],
+        let run: [u32; 9] = [
+            self.switch_pictures_a[0],
+            self.switch_pictures_a[1],
+            self.switch_pictures_b[0],
+            self.switch_pictures_b[1],
+            self.switch_pictures_b[2],
+            self.switch_pictures_b[3],
+            self.switch_pictures_c[0],
+            self.switch_pictures_c[1],
+            self.switch_pictures_c[2],
         ];
         let first = [0usize, 2, 6]
             .get(table)
             .ok_or(crate::errors::BadInput("a switch table past the 3"))?;
-        let cell = usize::try_from(n)
+        let name = usize::try_from(n)
             .ok()
             .and_then(|n| run.get(first + n))
             .ok_or(crate::errors::BadInput(
                 "a camera byte past the switch pictures",
             ))?;
-        self.rectangle(cell.get() as usize)
-    }
-
-    /// The rectangle (four dwords) the image address `ida` in the panel names; an address off the
-    /// panel is refused.
-    pub fn rectangle(&self, ida: usize) -> Result<[u32; 4], crate::errors::BadInput> {
-        if !(START..END).contains(&ida) {
-            return Err(crate::errors::BadInput(
-                "a switch picture's name off the panel",
-            ));
-        }
-        self.rectangle_at(ida - START)
+        self.rectangle_at(*name as usize)
     }
 
     /// The rectangle (four dwords) at byte `offset` of the panel.
@@ -354,9 +347,9 @@ impl ViewerPanelBlock {
         let mut n = n;
         macro_rules! fields {
             ($($field:expr),* $(,)?) => {$(
-                let field = &$field;
+                let field = &$field[..];
                 if n < field.len() {
-                    return Some(field[n].get());
+                    return Some(field[n]);
                 }
                 n -= field.len();
             )*};
@@ -384,13 +377,13 @@ impl ViewerPanelBlock {
             self.frame_picture_rect,
         );
         let floats = [
-            &self.one,
-            &self.texel_scale,
-            &self.reciprocal_width_800,
-            &self.reciprocal_height_600,
+            self.one,
+            self.texel_scale,
+            self.reciprocal_width_800,
+            self.reciprocal_height_600,
         ];
         if n < floats.len() {
-            return Some(floats[n].bits());
+            return Some(floats[n].to_bits());
         }
         n -= floats.len();
         fields!(
@@ -429,23 +422,25 @@ impl ViewerPanelBlock {
     /// The dword at byte `at` of the tail: unaligned, so made of the two cells it spans.
     fn tail_read(&self, at: usize) -> u32 {
         let (n, shift) = Self::tail_cells(at);
-        let low = self.untyped_tail[n].get();
+        let low = self.untyped_tail[n];
         match shift {
             0 => low,
-            _ => (low >> shift) | (self.untyped_tail[n + 1].get() << (32 - shift)),
+            _ => (low >> shift) | (self.untyped_tail[n + 1] << (32 - shift)),
         }
     }
 
     /// `tail_read`'s write: the bytes of the two cells it spans that the dword covers.
-    fn tail_write(&self, at: usize, value: u32) {
+    fn tail_write(&mut self, at: usize, value: u32) {
         let (n, shift) = Self::tail_cells(at);
         if shift == 0 {
-            self.untyped_tail[n].set(value);
+            self.untyped_tail[n] = value;
             return;
         }
-        let (low, high) = (&self.untyped_tail[n], &self.untyped_tail[n + 1]);
-        low.set(low.get() & !(u32::MAX << shift) | value << shift);
-        high.set(high.get() & (u32::MAX << shift) | value >> (32 - shift));
+        let [low, high] = &mut self.untyped_tail[n..n + 2] else {
+            unreachable!("two cells")
+        };
+        *low = *low & !(u32::MAX << shift) | value << shift;
+        *high = *high & (u32::MAX << shift) | value >> (32 - shift);
     }
 
     /// The tail's cell holding byte `at` and the dword's bit shift in it.
@@ -460,46 +455,32 @@ const DEVELOPER_KEYS_AT: usize = 3;
 const PICTURE_RATE_AT: usize = 7;
 const PICTURE_TIME_AT: usize = 11;
 
-/// The image address of the panel's first byte.
-pub const START: usize = 0x5C291C;
-/// The image address of the panel's end (the marks' settings follow).
-pub const END: usize = 0x5C2F84;
-
-const _: () = assert!(END - START == core::mem::size_of::<ViewerPanelBlock>());
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn tail_dwords_read_and_write_unaligned() {
-        let _g = crate::test_support::test_lock();
-        let v = &*VIEWER_PANEL;
-        let kept: Vec<u32> = v
-            .untyped_tail
-            .iter()
-            .map(crate::memory::session::PlainDword::get)
-            .collect();
+        let mut v = ViewerPanel::new();
         for (k, at) in [0, 3, 7, 11].into_iter().enumerate() {
-            for (n, c) in v.untyped_tail.iter().enumerate() {
-                c.set(0xA5A5_0000 | n as u32);
+            for (n, c) in v.untyped_tail.iter_mut().enumerate() {
+                *c = 0xA5A5_0000 | n as u32;
             }
-            let tail_bytes = || {
-                let mut bytes = vec![0; 24];
-                crate::memory::cells::load_cells(&v.untyped_tail, 0, &mut bytes).unwrap();
-                bytes
+            let tail_bytes = |v: &ViewerPanel| -> Vec<u8> {
+                v.untyped_tail
+                    .iter()
+                    .flat_map(|w| w.to_le_bytes())
+                    .take(24)
+                    .collect()
             };
-            let before = tail_bytes();
+            let before = tail_bytes(&v);
             let value = 0x1122_3344 + k as u32;
             v.tail_write(at, value);
-            let after = tail_bytes();
+            let after = tail_bytes(&v);
             let mut want = before.clone();
             want[at..at + 4].copy_from_slice(&value.to_le_bytes());
             assert_eq!(after, want, "{at}");
             assert_eq!(v.tail_read(at), value);
-        }
-        for (c, k) in v.untyped_tail.iter().zip(kept) {
-            c.set(k);
         }
     }
 
@@ -508,52 +489,49 @@ mod tests {
     #[test]
     fn the_walk_over_the_fields_matches_the_layout() {
         use std::mem::offset_of;
-        let v = &*VIEWER_PANEL;
-        assert!(v.word(size_of::<ViewerPanelBlock>() / 4 - 1).is_some());
-        assert_eq!(v.word(size_of::<ViewerPanelBlock>() / 4), None);
+        let v = ViewerPanel::new();
+        assert!(v.word(size_of::<ViewerPanel>() / 4 - 1).is_some());
+        assert_eq!(v.word(size_of::<ViewerPanel>() / 4), None);
         let at = |offset: usize| v.word(offset / 4).unwrap();
         assert_eq!(
-            at(offset_of!(ViewerPanelBlock, camera_name_ids)),
-            v.camera_name_ids[0].get()
+            at(offset_of!(ViewerPanel, camera_name_ids)),
+            v.camera_name_ids[0]
+        );
+        assert_eq!(at(offset_of!(ViewerPanel, bar_rect) + 8), v.bar_rect[2]);
+        assert_eq!(
+            at(offset_of!(ViewerPanel, frame_picture_rect) + 16),
+            v.frame_picture_rect[4]
+        );
+        assert_eq!(at(offset_of!(ViewerPanel, one)), v.one.to_bits());
+        assert_eq!(
+            at(offset_of!(ViewerPanel, reciprocal_height_600)),
+            v.reciprocal_height_600.to_bits()
         );
         assert_eq!(
-            at(offset_of!(ViewerPanelBlock, bar_rect) + 8),
-            v.bar_rect[2].get()
+            at(offset_of!(ViewerPanel, switch_pictures_c) + 8),
+            v.switch_pictures_c[2]
         );
         assert_eq!(
-            at(offset_of!(ViewerPanelBlock, frame_picture_rect) + 16),
-            v.frame_picture_rect[4].get()
-        );
-        assert_eq!(at(offset_of!(ViewerPanelBlock, one)), v.one.bits());
-        assert_eq!(
-            at(offset_of!(ViewerPanelBlock, reciprocal_height_600)),
-            v.reciprocal_height_600.bits()
+            at(offset_of!(ViewerPanel, kept_patch_switches) + 48),
+            v.kept_patch_switches[12]
         );
         assert_eq!(
-            at(offset_of!(ViewerPanelBlock, switch_pictures_c) + 8),
-            v.switch_pictures_c[2].get()
+            at(offset_of!(ViewerPanel, picture_name) + 8),
+            v.picture_name[2]
         );
         assert_eq!(
-            at(offset_of!(ViewerPanelBlock, kept_patch_switches) + 48),
-            v.kept_patch_switches[12].get()
+            at(offset_of!(ViewerPanel, untyped_tail) + 4 * 166),
+            v.untyped_tail[166]
         );
-        assert_eq!(
-            at(offset_of!(ViewerPanelBlock, picture_name) + 8),
-            v.picture_name[2].get()
-        );
-        assert_eq!(
-            at(offset_of!(ViewerPanelBlock, untyped_tail) + 4 * 166),
-            v.untyped_tail[166].get()
-        );
-        assert_eq!(v.camera_name(0), v.camera_name_ids[0].get() as u16);
-        assert_eq!(v.camera_name(1), (v.camera_name_ids[0].get() >> 16) as u16);
-        assert!(v.rectangle_at(size_of::<ViewerPanelBlock>() - 15).is_err());
-        assert!(v.rectangle_at(size_of::<ViewerPanelBlock>() - 16).is_ok());
+        assert_eq!(v.camera_name(0), v.camera_name_ids[0] as u16);
+        assert_eq!(v.camera_name(1), (v.camera_name_ids[0] >> 16) as u16);
+        assert!(v.rectangle_at(size_of::<ViewerPanel>() - 15).is_err());
+        assert!(v.rectangle_at(size_of::<ViewerPanel>() - 16).is_ok());
     }
 
     #[test]
     fn the_switch_tables_name_their_pictures() {
-        let v = &*VIEWER_PANEL;
+        let v = ViewerPanel::new();
         for k in 0..9usize {
             // The three tables hold two, four and three names, one run.
             let (table, n) = match k {
@@ -561,14 +539,14 @@ mod tests {
                 2..6 => (1, k - 2),
                 _ => (2, k - 6),
             };
-            let cell = match table {
-                0 => &v.switch_pictures_a[n],
-                1 => &v.switch_pictures_b[n],
-                _ => &v.switch_pictures_c[n],
+            let name = match table {
+                0 => v.switch_pictures_a[n],
+                1 => v.switch_pictures_b[n],
+                _ => v.switch_pictures_c[n],
             };
             assert_eq!(
                 v.switch_picture(table, n as u32).unwrap(),
-                v.rectangle(cell.get() as usize).unwrap()
+                v.rectangle_at(name as usize).unwrap()
             );
         }
         assert!(v.switch_picture(0, 9).is_err());

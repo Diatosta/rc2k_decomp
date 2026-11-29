@@ -16,6 +16,7 @@ use crate::menu::event_store::EventWord;
 use crate::menu::lists_store::CarList;
 use crate::menu::screen_id::ScreenId;
 use crate::menu::screen_loop::{Entry, run_screen};
+use rc2k_core::menu::event::{EventKind, EventType};
 use rc2k_core::menu::leaving::Switch;
 use rc2k_core::menu::starters;
 
@@ -40,15 +41,23 @@ impl starters::Event for Game<'_> {
     fn get(&mut self, v: starters::Var) -> u32 {
         match var(v) {
             Slot::Event(word) => word.get(&self.menus.screens.event),
-            Slot::LastCar => self.menus.cars.table.read().last_car,
+            Slot::LastCar => self.owners.data.cars.table.read().last_car,
         }
     }
 
     fn set(&mut self, v: starters::Var, value: u32) {
         match var(v) {
             Slot::Event(word) => word.set(&self.menus.screens.event, value),
-            Slot::LastCar => self.menus.cars.table.write().last_car = value,
+            Slot::LastCar => self.owners.data.cars.table.write().last_car = value,
         }
+    }
+
+    fn set_event_type(&mut self, kind: EventType) {
+        self.menus.screens.event.write().event_type = kind;
+    }
+
+    fn set_event_kind(&mut self, kind: EventKind) {
+        self.menus.screens.event.write().event_kind = kind;
     }
 
     fn flag(&mut self, s: Switch) -> bool {
@@ -63,15 +72,17 @@ impl starters::Event for Game<'_> {
         use crate::menu as m;
         use starters::Call as C;
         match c {
-            C::RepairCar => crate::service::repair_parts::repair_car_in(self.menus)?,
+            C::RepairCar => {
+                crate::service::repair_parts::repair_car_in(self.menus, self.owners.data)?;
+            }
             C::BeginEvent => m::begin_event::begin_event(
-                &self.menus.cars,
+                self.owners.data,
                 &self.menus.play,
                 &self.menus.screens,
             )?,
-            C::ResetDrivers => m::reset_drivers::reset_drivers(self.menus)?,
+            C::ResetDrivers => m::reset_drivers::reset_drivers(self.owners.data)?,
             C::ResetDriverCondition => {
-                m::reset_driver_condition::reset_driver_condition(self.menus)?;
+                m::reset_driver_condition::reset_driver_condition(self.owners.data)?;
             }
             C::SelectCar(list) => {
                 self.cars = Some(list);
@@ -92,7 +103,9 @@ impl starters::Event for Game<'_> {
                     }
                 }
             }
-            C::TakeShownCar => m::take_shown_car::take_shown_car(self.menus, self.cars)?,
+            C::TakeShownCar => {
+                m::take_shown_car::take_shown_car(self.menus, self.cars, self.owners.data)?;
+            }
             C::HideAllInGameOptions => {
                 m::hide_all_in_game_options::hide_all_in_game_options(self.menus)?;
             }
@@ -115,7 +128,6 @@ enum Slot {
 fn var(v: starters::Var) -> Slot {
     use starters::Var as V;
     match v {
-        V::EventType => Slot::Event(EventWord::EventType),
         V::RepairSet => Slot::LastCar, // 0xF
         V::PlayerCount => Slot::Event(EventWord::PlayerCount),
         V::Index => Slot::Event(EventWord::StageInSection),
@@ -123,7 +135,6 @@ fn var(v: starters::Var) -> Slot {
         V::StagesDone => Slot::Event(EventWord::StagesDone),
         V::Continuing => Slot::Event(EventWord::ContinuingSave),
         V::Current => Slot::Event(EventWord::CurrentPlayer),
-        V::EventMode => Slot::Event(EventWord::EventKind),
     }
 }
 
@@ -138,18 +149,22 @@ pub(super) fn start_event_with<'a>(
     s: &Starter,
     answer: Option<crate::menu::launch::CarAnswer<'a>>,
 ) -> Result<(), Refused> {
+    let data = o.data;
     let menus = o.menus;
     // The logic is in `rc2k_core::menu::starters::start`. The players' own settings come back
     // afterwards (`menu::own_settings`).
-    crate::menu::own_settings::around_championship(menus, || {
-        starters::start(
-            s.kind,
-            &mut Game {
-                menus,
-                owners: o,
-                cars: None,
-                answer,
-            },
-        )
-    })
+    crate::menu::own_settings::around_championship(
+        || {
+            starters::start(
+                s.kind,
+                &mut Game {
+                    menus,
+                    owners: o,
+                    cars: None,
+                    answer,
+                },
+            )
+        },
+        data,
+    )
 }

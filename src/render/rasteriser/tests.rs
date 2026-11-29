@@ -68,19 +68,21 @@ fn draw(size: usize, scalar: bool) -> (Vec<u32>, Vec<f32>) {
         v(70.0, 66.0, 0.7, 0x8000_00FF),
         v(10.0, 50.0, 0.4, 0xFFFF_FFFF),
     ];
-    let mut states = [0u32; 0x40];
-    states[0x07] = 1;
-    states[0x17] = 4;
-    states[0x0E] = 1;
-    states[0x1B] = 1;
-    states[0x13] = 5;
-    states[0x14] = 6;
-    states[0x16] = 1;
+    let state = DrawState {
+        depth_test: true,
+        depth_function: Comparison::LessOrEqual,
+        depth_write: true,
+        blend: true,
+        source_blend: BlendFactor::SourceAlpha,
+        target_blend: BlendFactor::OneMinusSourceAlpha,
+        cull: Culling::Off,
+        ..DrawState::default()
+    };
     SCALAR_ONLY.store(scalar, std::sync::atomic::Ordering::SeqCst);
     {
         let mut frame = Frame::new(&mut pixels, w, w, h, &mut depth);
         for tile in frame.tiles(size).iter_mut() {
-            tile.draw_fan(&fan, &States(&states), None);
+            tile.draw_fan(&fan, &state, None);
             tile.clear_depth([0, 0, 5, 5]);
         }
     }
@@ -127,6 +129,37 @@ fn a_texture_of_no_size_reads_as_one_texel_and_does_not_panic() {
             // Nothing to read: the first texel's place holds no bytes, which read as zero.
             assert_eq!(texels.argb(3, -2), to_argb(0, &masks));
             assert_eq!(texture.texel(-5, 9, clamp), 0);
+        }
+    }
+}
+
+#[test]
+fn a_huge_or_infinite_place_in_a_texture_is_a_texel_not_an_overflow() {
+    let masks = [0xFF, 0xFF00, 0xFF_0000, 0xFF00_0000];
+    let pixels: Vec<u8> = (0..64u8).collect();
+    let texture = Texture {
+        pixels: &pixels,
+        width: 4,
+        height: 4,
+        pitch: 16,
+        bytes: 4,
+        masks,
+        lower: &[],
+    };
+    for clamp in [true, false] {
+        let texels = Texels::of(&texture, clamp);
+        for place in [
+            1e30f32,
+            -1e30,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::NAN,
+            1e-40,
+        ] {
+            // Must not panic (the tests build with overflow checks).
+            texels.bilinear(place, place);
+            texels.bilinear(place, 0.5);
+            texels.nearest(place, place);
         }
     }
 }

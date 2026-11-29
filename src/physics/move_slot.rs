@@ -28,7 +28,7 @@ use crate::math::x87_float as bh;
 use crate::physics::axis_turn_matrix::axis_turn_matrix;
 use crate::physics::step_families::SlotInputs;
 use crate::race::work_store::{RaceSlot, RaceWork};
-use crate::scene::matrix::{matrix_of, product};
+use crate::scene::matrix::{product, store_matrix};
 use crate::scene::view_matrix::{square_matrix, unit_vector};
 
 /// The first rows of one of the race work's matrices (floats held in dwords) into a matrix.
@@ -38,30 +38,15 @@ fn copy_held_matrix(from: &[u32], to: &mut [f32; 16]) {
     }
 }
 
-/// The three dwords the spin's axis is made of: the spin's length and the two after it.
-struct SpinAxis([u32; 3]);
-
-impl crate::math::cells::Words for SpinAxis {
-    fn bits(&self, n: usize) -> u32 {
-        self.0[n]
-    }
-}
-
-impl crate::math::cells::Cells for SpinAxis {
-    fn set_bits(&self, _: usize, _: u32) {
-        unreachable!("the spin axis is only read")
-    }
-}
-
 /// The spin's axis for slot `number`, whose spin length is `spin_length` (the table's copy of the
 /// slot is not yet updated): the length and the two dwords read on after it, which are the next
 /// slot's `part` and first place number, or after the last slot `slot_count` and `part_fling`.
-fn spin_axis(work: &RaceWork, number: usize, spin_length: f32) -> SpinAxis {
+fn spin_axis(work: &RaceWork, number: usize, spin_length: f32) -> [f32; 3] {
     let (second, third) = match work.race_slots.get(number + 1) {
         Some(next) => (next.part, next.place[0]),
         None => (work.slot_count, work.part_fling.to_bits()),
     };
-    SpinAxis([spin_length.to_bits(), second, third])
+    [spin_length, f32::from_bits(second), f32::from_bits(third)]
 }
 
 /// The slot `s`, number `number` of the table, moved in place. `s` is a copy of the table's slot
@@ -74,15 +59,18 @@ pub fn move_slot(c: &SlotInputs<'_>, s: &mut RaceSlot, number: usize) -> Result<
     // Tested as a dword: any bit set (a NaN too) means a spin.
     if s.spin_length.to_bits() != 0 {
         let axis = spin_axis(&c.work.borrow(), number, s.spin_length);
-        unit_vector(c.course.reads(), &axis, &c.course.turn_work().spin_axis);
+        let (axis, _) = unit_vector(c.course.reads(), axis);
+        for (cell, part) in c.course.turn_work().spin_axis.iter().zip(axis) {
+            cell.set(part);
+        }
         c.course
             .turn_work()
             .spin_angle
             .set(x87::mul(s.spin_length, dt));
-        axis_turn_matrix(c.course, &c.course.turn_work().turn_matrix);
-        square_matrix(c.course.reads(), &c.course.turn_work().turn_matrix);
-        let slot_matrix = matrix_of(&s.matrix);
-        let turn_now = matrix_of(&c.course.turn_work().turn_matrix);
+        let mut turn_now = axis_turn_matrix(c.course);
+        square_matrix(c.course.reads(), &mut turn_now);
+        store_matrix(&c.course.turn_work().turn_matrix, &turn_now);
+        let slot_matrix = s.matrix;
         let turned = {
             let mut kept = c.matrices.borrow_mut();
             kept.turned_matrix = product(&slot_matrix, &turn_now, kept.turned_matrix);
@@ -125,7 +113,7 @@ pub fn move_slot(c: &SlotInputs<'_>, s: &mut RaceSlot, number: usize) -> Result<
     for cell in &mut s.spin {
         *cell = negated(mul(*cell, half));
     }
-    if abs_compare(s.motion[1], c.numbers.one) & 0x100 != 0 {
+    if x87::status_below(abs_compare(s.motion[1], c.numbers.one)) {
         copy_held_matrix(&c.work.borrow().part_matrix_flat[..12], &mut s.matrix);
         let n = s.part % 20;
         if (n.wrapping_sub(5) as i32) >= 0 && (n.wrapping_sub(9) as i32) < 0 {
@@ -150,11 +138,11 @@ mod tests {
         work.slot_count = 0x1357_9BDF;
         work.part_fling = f32::from_bits(0x4000_0001);
         assert_eq!(
-            spin_axis(&work, 2, f32::from_bits(0x0BAD_F00D)).0,
+            spin_axis(&work, 2, f32::from_bits(0x0BAD_F00D)).map(f32::to_bits),
             [0x0BAD_F00D, 0x1234_5678, 0x9ABC_DEF0]
         );
         assert_eq!(
-            spin_axis(&work, 7, f32::from_bits(0x0102_0304)).0,
+            spin_axis(&work, 7, f32::from_bits(0x0102_0304)).map(f32::to_bits),
             [0x0102_0304, 0x1357_9BDF, 0x4000_0001]
         );
     }

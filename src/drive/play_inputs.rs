@@ -10,8 +10,8 @@ pub fn play_inputs(race: &Race) -> Result<(), BadInput> {
     let shared = &race.shared;
     let replay = &race.replay;
     let car = shared.work().current_car;
-    let extended = race.viewer_buffers().extra_tape.is_set();
-    let tail = race.viewer_buffers().v2.is_set() && (4..8).contains(&car);
+    let extended = race.viewer_buffers().extra_tape;
+    let tail = race.viewer_buffers().v2 && (4..8).contains(&car);
     if !on_tape(car, extended) && !tail {
         return Ok(());
     }
@@ -49,11 +49,11 @@ mod tests {
         let _g = crate::test_support::test_lock();
         let race = race();
         let kept_block = race.viewer_buffers().block_bytes();
-        let kept_flag = race.viewer_buffers().extra_tape.is_set();
+        let kept_flag = race.viewer_buffers().extra_tape;
         let kept = race.shared.run().input_words;
         let kept_car = race.shared.work().current_car;
         let kept_tenth = race.replay.replay_frames().tenth;
-        race.viewer_buffers().extra_tape.set(true);
+        race.viewer_buffers_mut().extra_tape = true;
         race.replay.staging_mut().clear_extra_tape();
         race.replay.replay_frames_mut().tenth = 37;
         let value = |car: u32, k: u32| (car + 1) * 0x101 + k * 0x20;
@@ -81,17 +81,17 @@ mod tests {
             assert_eq!(race.shared.run().input_words[1], value(car, 1), "car {car}");
         }
         // Without the extra tape cars 2 and 3 are not on the tape.
-        race.viewer_buffers().extra_tape.set(false);
+        race.viewer_buffers_mut().extra_tape = false;
         race.shared.work_mut().current_car = 2;
         race.shared.run_mut().input_words[1] = 77;
         play_inputs(race).unwrap();
         assert_eq!(race.shared.run().input_words[1], 77);
-        race.viewer_buffers().extra_tape.set(kept_flag);
+        race.viewer_buffers_mut().extra_tape = kept_flag;
         race.replay.staging_mut().clear_extra_tape();
         race.shared.work_mut().current_car = kept_car;
         race.replay.replay_frames_mut().tenth = kept_tenth;
         race.shared.run_mut().input_words = kept;
-        race.viewer_buffers()
+        race.viewer_buffers_mut()
             .put_in_block(0, &kept_block, "test")
             .ok();
     }

@@ -16,7 +16,7 @@ fn pairs<'a>(
     sound: &'a crate::sound::owner::Sound,
     race: &Race,
 ) -> Result<Vec<(&'a SoundObjectCell, usize)>, BadInput> {
-    let count = sound.threads.shared.count.get();
+    let count = sound.threads.shared.objects_in_use();
     if count == 0 || count > 8 {
         return Err(BadInput("a sound object count of 0 or over 8"));
     }
@@ -34,7 +34,7 @@ fn pairs<'a>(
 
 /// The logic is `rc2k_core::sound::cars::voice_mark`.
 pub fn mark_car_voices(sound: &crate::sound::owner::Sound, race: &Race) -> Result<(), Refused> {
-    if sound.race.sounds().mark_car_voices != 1 {
+    if !sound.race.sounds().mark_car_voices {
         return Ok(());
     }
     for (n, (o, car)) in pairs(sound, race)?.into_iter().enumerate() {
@@ -42,8 +42,7 @@ pub fn mark_car_voices(sound: &crate::sound::owner::Sound, race: &Race) -> Resul
             .frame
             .cars
             .car(race.shared.work().block_number(car)?)?
-            .driver_kind
-            .get();
+            .driver_kind;
         let (sounds, voice) = rc2k_core::sound::cars::voice_mark(n as u32, kind);
         o.borrow_mut().in_use = sounds;
         if let Some(voice) = voice {

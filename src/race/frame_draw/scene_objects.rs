@@ -4,9 +4,17 @@
 use super::*;
 use crate::errors::{BadInput, Refused};
 use crate::physics::figures::GROUND_DROP;
+use crate::race::car_parts_store::CarPartsReads;
 use crate::race::lamp_work::Flare;
 use crate::race::view_scratch::DrawCtx;
+use crate::race::work_store::RaceWorkReads;
 use crate::scene::draw_described_object::{DescribedMatrix, Description};
+use crate::scene::polygon_work_store::FilterSwitches;
+use crate::scene::polygon_work_store::Sides;
+use rc2k_core::scene::lamps::LightKind;
+use rc2k_core::scene::polygon_mode::PolygonMode;
+use rc2k_core::words::optional_from_word;
+use std::cell::Cell;
 
 /// `race::start_kept_reflections`: the 0x400 kept reflection normals cleared to -999 and
 /// `reflections_kept` 1.
@@ -42,7 +50,7 @@ fn draw_slot_object(
     if ctx.reads.view.players() != 1 && mode != 0 && mode != 2 {
         let n = object.wrapping_sub(0x50);
         if ctx.reads.frame_work.listed_car_sounds()[((n / 0x14) & 7) as usize]
-            != ctx.view.drawn_view(race)
+            != optional_from_word(ctx.view.drawn_view(race))
         {
             return Ok(());
         }
@@ -56,8 +64,8 @@ fn draw_slot_object(
         ctx.reads.stage_prefs.read(|p| p.sun_turn).wrapping_neg();
     ctx.view.light.borrow_mut().light_turns[1] = ctx.reads.stage_prefs.read(|p| p.sun_height);
     ctx.view.light.borrow_mut().view_kind = 1;
-    ctx.view.light.borrow_mut().light_kind = 2;
-    ctx.view.matrices.borrow_mut().object_turn_matrix = matrix::matrix_of(&slot.matrix);
+    ctx.view.light.borrow_mut().light_kind = LightKind::Gathered;
+    ctx.view.matrices.borrow_mut().object_turn_matrix = slot.matrix;
     let place = [
         slot.place[0],
         slot.place[1].wrapping_add(slot.draw_height_offset),
@@ -88,7 +96,7 @@ fn draw_slot_object(
     }
     start_kept_reflections(ctx.view);
     // The object is placed by `turned_matrix`, as the matrices' calls leave it.
-    crate::scene::draw_scene_object::draw_scene_object_in_game(
+    crate::scene::draw_scene_object::draw_scene_object_with_steps(
         ctx,
         Some(Description::Floats(
             &ctx.view.matrices,
@@ -179,12 +187,11 @@ pub fn draw_screen_quad(
     crate::scene::clip_polygon_to_screen::clip_polygon_to_screen(part, poly, reads.course())?;
     if poly.scalars.borrow().polygon_vertex_count >= 3 {
         crate::scene::depth_buffer_on::depth_buffer(part, false);
-        poly.scalars.borrow_mut().polygon_textures[0] = u32::MAX;
-        face.borrow_mut().polygon_mode = 0u32;
-        poly.scalars.borrow_mut().polygon_sides[0] = 1u32;
-        poly.scalars.borrow_mut().polygon_sides[1] = 0u32;
-        crate::scene::draw_polygon::draw_polygon_in_game(view, part, reads, screen)?;
-        face.borrow_mut().polygon_mode = 0u32;
+        poly.scalars.borrow_mut().polygon_textures[0] = rc2k_core::scene::textures::NONE;
+        face.borrow_mut().polygon_mode = PolygonMode::Plain.word();
+        poly.scalars.borrow_mut().polygon_sides = Sides::FIRST_ONLY;
+        crate::scene::draw_polygon::draw_polygon_with_steps(view, part, &reads, screen)?;
+        face.borrow_mut().polygon_mode = PolygonMode::Plain.word();
         crate::scene::depth_buffer_on::depth_buffer(part, true);
     }
     poly.scalars.borrow_mut().polygon_colour = 0x00FF_FFFFu32;
@@ -206,9 +213,8 @@ pub fn draw_view_tint(
     view.quad.borrow_mut().corners[4] = 0u32;
     view.quad.borrow_mut().corners[5] = view.polygon.window.borrow().view_size[1];
     view.quad.borrow_mut().colour[0] = 0x20_4080u32;
-    poly.scalars.borrow_mut().polygon_textures[0] = u32::MAX;
-    poly.scalars.borrow_mut().polygon_sides[0] = 1u32;
-    poly.scalars.borrow_mut().polygon_sides[1] = 0u32;
+    poly.scalars.borrow_mut().polygon_textures[0] = rc2k_core::scene::textures::NONE;
+    poly.scalars.borrow_mut().polygon_sides = Sides::FIRST_ONLY;
     draw_screen_quad(poly, part, face, reads, screen, view)
 }
 
@@ -223,7 +229,7 @@ pub fn add_car_depth_entry(ctx: &DrawCtx, car: usize, number: u32) -> Result<(),
     if n >= SORT_MAX {
         return Err(BadInput("a depth entry past the 0x1000").into());
     }
-    let place = crate::memory::session::read_bits(&ctx.reads.frame_cars.car(car)?.position);
+    let place = ctx.reads.frame_cars.car(car)?.position;
     for (k, &p) in place.iter().enumerate() {
         ctx.view.object.borrow_mut().place[k] = p;
     }
@@ -288,11 +294,15 @@ pub(super) fn add_flare(ctx: &DrawCtx) -> Result<(), BadInput> {
 pub(super) fn place_flare(ctx: &DrawCtx, car: usize, point: [u32; 3]) -> Result<(), BadInput> {
     let t = crate::math::x87::rotate_rounding(
         point.map(|v| v as i32),
-        &crate::memory::session::read_bits(&ctx.reads.frame_cars.car(car)?.crash_matrix),
+        &ctx.reads
+            .frame_cars
+            .car(car)?
+            .crash_matrix
+            .map(f32::to_bits),
     );
     for (k, v) in t.iter().enumerate() {
         ctx.view.object.borrow_mut().place[k] =
-            v.wrapping_add(ctx.reads.frame_cars.car(car)?.position[k].get());
+            v.wrapping_add(ctx.reads.frame_cars.car(car)?.position[k]);
     }
     ctx.view.cars.borrow_mut().object_number = 0x39u32;
     add_flare(ctx)?;
@@ -375,19 +385,19 @@ pub fn car_light_flares(ctx: &DrawCtx, car: usize) -> Result<(), Refused> {
         }
         return Ok(());
     }
-    if ctx.reads.switches.scene_set_up() == 0 {
+    if !ctx.reads.switches.scene_set_up() {
         return Ok(());
     }
-    let kind = ctx.reads.frame_cars.car(car)?.car_kind.get();
+    let kind = ctx.reads.frame_cars.car(car)?.car_kind;
     let valid = kind < 0x22 && race.kind_tables().kind_shows_parts[kind as usize] != 0;
     if valid {
         if !crate::math::x87::below_or_unordered(
-            ctx.reads.frame_cars.car(car)?.electrics_damage.get(),
+            ctx.reads.frame_cars.car(car)?.electrics_damage,
             ctx.reads.numbers.hundred.get(),
         ) {
             return Ok(());
         }
-        let present = ctx.reads.frame_cars.car(car)?.parts_present.get();
+        let present = ctx.reads.frame_cars.car(car)?.parts_present;
         ctx.view.cars.borrow_mut().parts_present = present;
         // A second test of the same kind follows; it can never fail here.
     }
@@ -396,7 +406,7 @@ pub fn car_light_flares(ctx: &DrawCtx, car: usize) -> Result<(), Refused> {
     // The table is the image's and nothing writes it: its entries are 0 .. 33, the 34 records'.
     let record = index as usize;
     ctx.view.light.borrow_mut().view_kind = 1u32;
-    ctx.view.light.borrow_mut().light_kind = 3u32;
+    ctx.view.light.borrow_mut().light_kind = LightKind::Car;
     ctx.view.object.borrow_mut().size = 2u32;
     ctx.view.light.borrow_mut().other_light = 0x0060_6060u32;
     let pair = |at: u32, left: u32, right: u32| light_pair(ctx, car, record, at, left, right);
@@ -429,7 +439,7 @@ pub fn car_light_flares(ctx: &DrawCtx, car: usize) -> Result<(), Refused> {
 /// `car_light_flares`. Refuses (before anything) no cars (the loop tests at its end) or more than
 /// eight, a null block, or a depth list without room for every car's entries.
 pub fn car_lights(ctx: &DrawCtx) -> Result<(), Refused> {
-    if ctx.reads.switches.scene_set_up() == 0 {
+    if !ctx.reads.switches.scene_set_up() {
         return Ok(());
     }
     // The null block's refusal comes between the two checks.
@@ -490,10 +500,8 @@ pub(super) fn scale_object_turn(ctx: &DrawCtx) -> Result<(), BadInput> {
 }
 
 /// `race::place_object_matrix`: `made_object_matrix` for an object placed at `place` ..
-/// (after `scene::set_light_direction`). With `light_turn_off` 0: turned about y, x and
-/// z (16 bits a turn) by `angles[1]`, `angles`, `angles[2]`
-/// negated, unscaled. Else (nothing more with `view_kind` 4) by the object's material
-/// (a field of its kind's 0x80-byte record at `object_materials`): 1 and 2 facing the view
+/// (after `scene::set_light_direction`). Nothing more with `view_kind` 4; else by the object's
+/// material (a field of its kind's 0x80-byte record at `object_materials`): 1 and 2 facing the view
 /// (`view_back_matrix`); 5 turned about y by
 /// `race().frame.view_and_records.view_vars.view_angles[3]` and the view's y angle (fine turns);
 /// else about y by -`angles`, then with `angles[1]` tilted about x round
@@ -501,9 +509,7 @@ pub(super) fn scale_object_turn(ctx: &DrawCtx) -> Result<(), BadInput> {
 /// `described_cleared[2]` again round `described_cleared`; then scaled by
 /// `size` / 16.
 pub fn place_object_matrix(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), BadInput> {
-    use crate::scene::matrix::{
-        multiply_matrices, set_light_direction, set_turn_x, set_turn_y, set_turn_z_16,
-    };
+    use crate::scene::matrix::{multiply_matrices, set_light_direction, set_turn_x, set_turn_y};
     use crate::scene::view_matrix::{Axis, set_fine_turn};
     let tables = ctx.reads.engine_tables;
     let object_place = &ctx.view.object;
@@ -511,38 +517,6 @@ pub fn place_object_matrix(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Resu
         let mut kept = ctx.view.matrices.borrow_mut();
         let view_turn = kept.view_turn_matrix;
         set_light_direction(tables, &mut kept, &view_turn, &ctx.view.light);
-    }
-    if ctx.reads.light_work.light_turn_off == 0 {
-        {
-            let mut kept = ctx.view.matrices.borrow_mut();
-            let m = &mut *kept;
-            set_turn_y(
-                tables,
-                &mut m.turn_y_matrix,
-                &mut m.turn_y_work,
-                object_place.borrow().angles[1].wrapping_neg(),
-            );
-            set_turn_x(
-                tables,
-                &mut m.turn_x_matrix,
-                &mut m.turn_x_work,
-                object_place.borrow().angles[0].wrapping_neg(),
-            );
-            multiply_matrices(&m.turn_y_matrix, &m.turn_x_matrix, &mut m.turned_matrix);
-            set_turn_z_16(
-                tables,
-                &mut m.turn_z_matrix,
-                &mut m.turn_z_work,
-                object_place.borrow().angles[2].wrapping_neg(),
-            );
-            multiply_matrices(
-                &m.turned_matrix,
-                &m.turn_z_matrix,
-                &mut m.object_turn_matrix,
-            );
-        }
-        placed_object_tail(ctx);
-        return Ok(());
     }
     if ctx.view.light.borrow().view_kind == 4 {
         return Ok(());
@@ -684,8 +658,8 @@ pub fn draw_flare(
     view.cars.borrow_mut().object_number = held.object_number;
     ctx.view.light.borrow_mut().view_kind = 2u32;
     place_object_matrix(ctx)?;
-    ctx.view.light.borrow_mut().light_kind = 0u32;
-    crate::scene::draw_scene_object::draw_scene_object_in_game(ctx, Some(entry))
+    ctx.view.light.borrow_mut().light_kind = LightKind::Off;
+    crate::scene::draw_scene_object::draw_scene_object_with_steps(ctx, Some(entry))
 }
 
 /// `race::draw_lamp_flare`: lamp `lamp` (`lamps`): its point (`scene_points`) into
@@ -708,10 +682,10 @@ fn draw_lamp_flare(ctx: &crate::race::view_scratch::DrawCtx<'_>, lamp: u32) -> R
     ctx.view.cars.borrow_mut().object_number = marker;
     ctx.view.light.borrow_mut().view_kind = 2u32;
     place_object_matrix(ctx)?;
-    ctx.view.light.borrow_mut().light_kind = 0u32;
+    ctx.view.light.borrow_mut().light_kind = LightKind::Off;
     // The object is placed by `turned_matrix`, as `place_object_matrix` leaves it
     // (`view_kind` is 2 here, so it always ends by placing the object).
-    crate::scene::draw_scene_object::draw_scene_object_in_game(
+    crate::scene::draw_scene_object::draw_scene_object_with_steps(
         ctx,
         Some(Description::Floats(
             &ctx.view.matrices,
@@ -727,18 +701,14 @@ fn draw_face_entry(ctx: &crate::race::view_scratch::DrawCtx<'_>, face: u32) -> R
     ctx.view.face.borrow_mut().course_face = face;
     let kind = crate::race::course_places::face_field::<u8>(ctx.reads.course(), face, 0)?;
     if kind == 0xFF || kind < 0x10 {
-        ctx.view.polygon.scalars.borrow_mut().smooth = 1;
-        ctx.view.polygon.scalars.borrow_mut().plain_first = 1;
-        ctx.view.polygon.scalars.borrow_mut().plain_second = 1;
+        ctx.view.polygon.scalars.borrow_mut().filter = FilterSwitches::ALL_ON;
         if kind == 0xFF {
             // The description is the face.
             crate::scene::draw_described_object::draw_described_face(ctx, face)?;
         } else {
             crate::race::course_faces::draw_tinted_face(ctx, face)?;
         }
-        ctx.view.polygon.scalars.borrow_mut().smooth = 0;
-        ctx.view.polygon.scalars.borrow_mut().plain_first = 0;
-        ctx.view.polygon.scalars.borrow_mut().plain_second = 0;
+        ctx.view.polygon.scalars.borrow_mut().filter = FilterSwitches::default();
     }
     Ok(())
 }
@@ -787,8 +757,8 @@ pub fn draw_list_entry(
 /// past its own 8 bytes).
 pub fn draw_entries<'a>(
     ctx: &crate::race::view_scratch::DrawCtx<'_>,
-    count: &crate::memory::session::PlainDword,
-    from: impl Fn(usize) -> &'a [crate::memory::session::PlainDword],
+    count: &Cell<u32>,
+    from: impl Fn(usize) -> &'a [Cell<u32>],
 ) -> Result<(), Refused> {
     draw_entries_around(ctx, count, from, None)
 }
@@ -797,8 +767,8 @@ pub fn draw_entries<'a>(
 /// `race::car_part::CarAside::entry_word`) taken from `car`, which drew it aside.
 pub fn draw_entries_around<'a>(
     ctx: &crate::race::view_scratch::DrawCtx<'_>,
-    count: &crate::memory::session::PlainDword,
-    from: impl Fn(usize) -> &'a [crate::memory::session::PlainDword],
+    count: &Cell<u32>,
+    from: impl Fn(usize) -> &'a [Cell<u32>],
     car: Option<&crate::race::car_part::CarAside<'_, '_>>,
 ) -> Result<(), Refused> {
     let entries = from(0)

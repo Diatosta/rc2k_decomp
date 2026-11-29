@@ -24,7 +24,7 @@ fn turn(weather: &Weather, p: &[[u8; 10]; 3]) {
 /// Both ends projected and the quad's x, y and depth.
 fn project(
     front: &crate::scene::polygon_work_store::PolygonWork,
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     weather: &Weather,
 ) {
     project_x87(
@@ -36,14 +36,14 @@ fn project(
 }
 
 pub(super) fn draw_rain_streak(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     weather: &Weather,
     place: [[u8; 10]; 3],
     scene: &crate::scene::owner::Scene,
     effects: &crate::effects::owner::Effects,
 ) -> Result<(), Refused> {
     {
-        if effects.setup.settings.is_set.get() == 0 {
+        if !effects.setup.settings.is_set.get() {
             return Err(BadInput("no marks settings").into());
         }
         turn(weather, &place);
@@ -74,151 +74,92 @@ pub(super) fn draw_rain_streak(
     Ok(())
 }
 
-use crate::effects::plain::st_cell;
+use crate::effects::turn_point::{by_columns, on_screen};
 use crate::math::x87_float as bh;
 
 /// `turn`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn turn_x87(p: &[[u8; 10]; 3], r: &mut RainState) {
-    let t0 = bh::from_f80(p[2]);
-    let t1 = bh::from_f80(p[1]);
-    let t2 = bh::from_f80(p[0]);
-    let t3 = t0 * bh::ld(r.point_scale[0]);
-    r.second[0] = f32::from_bits(bh::st(t3));
-    let t4 = t1 * bh::ld(r.point_scale[1]);
-    r.second[1] = f32::from_bits(bh::st(t4));
-    let t5 = t2 * bh::ld(r.point_scale[2]);
-    r.second[2] = f32::from_bits(bh::st(t5));
-    let t6 = t3 * bh::ld(r.matrix_copy[0]);
-    let t7 = t4 * bh::ld(r.matrix_copy[3]);
-    let t8 = t5 * bh::ld(r.matrix_copy[6]);
-    let t9 = t7 + t8;
-    let t10 = t6 + t9;
-    let t11 = t10 + bh::int(r.point[0] as i32);
-    r.turned[0] = f32::from_bits(bh::st(t11));
-    let t12 = t3 * bh::ld(r.matrix_copy[1]);
-    let t13 = t4 * bh::ld(r.matrix_copy[4]);
-    let t14 = t5 * bh::ld(r.matrix_copy[7]);
-    let t15 = t13 + t14;
-    let t16 = t12 + t15;
-    let t17 = t16 + bh::int(r.point[1] as i32);
-    r.turned[1] = f32::from_bits(bh::st(t17));
-    let t18 = t3 * bh::ld(r.matrix_copy[2]);
-    let t19 = t4 * bh::ld(r.matrix_copy[5]);
-    let t20 = t5 * bh::ld(r.matrix_copy[8]);
-    let t21 = t19 + t20;
-    let t22 = t18 + t21;
-    let t23 = t22 + bh::int(r.point[2] as i32);
-    r.depth = f32::from_bits(bh::st(t23));
-    r.turned[2] = f32::from_bits(bh::st(t23));
-    let t24 = bh::ld(r.second[1]);
-    let t25 = t24 - bh::ld(r.motion[1]);
-    let t26 = bh::ld(r.second[0]);
-    let t27 = t26 - bh::ld(r.motion[0]);
-    let t28 = bh::ld(r.second[2]);
-    let t29 = t28 - bh::ld(r.motion[2]);
-    let t30 = t27 * bh::ld(r.matrix_copy[0]);
-    let t31 = t25 * bh::ld(r.matrix_copy[3]);
-    let t32 = t29 * bh::ld(r.matrix_copy[6]);
-    let t33 = t31 + t32;
-    let t34 = t30 + t33;
-    let t35 = t34 + bh::int(r.point[0] as i32);
-    r.second[0] = f32::from_bits(bh::st(t35));
-    let t36 = t27 * bh::ld(r.matrix_copy[1]);
-    let t37 = t25 * bh::ld(r.matrix_copy[4]);
-    let t38 = t29 * bh::ld(r.matrix_copy[7]);
-    let t39 = t37 + t38;
-    let t40 = t36 + t39;
-    let t41 = t40 + bh::int(r.point[1] as i32);
-    r.second[1] = f32::from_bits(bh::st(t41));
-    let t42 = t27 * bh::ld(r.matrix_copy[2]);
-    let t43 = t25 * bh::ld(r.matrix_copy[5]);
-    let t44 = t29 * bh::ld(r.matrix_copy[8]);
-    let t45 = t43 + t44;
-    let t46 = t42 + t45;
-    let t47 = t46 + bh::int(r.point[2] as i32);
-    r.second[2] = f32::from_bits(bh::st(t47));
+    let [from_z, from_y, from_x] = [p[2], p[1], p[0]].map(bh::from_f80);
+    let scaled = [
+        from_z * bh::ld(r.point_scale[0]),
+        from_y * bh::ld(r.point_scale[1]),
+        from_x * bh::ld(r.point_scale[2]),
+    ];
+    for (kept, value) in r.second.iter_mut().zip(scaled) {
+        *kept = bh::stf(value);
+    }
+    let [turned_x, turned_y, depth] = by_columns(&r.matrix_copy, scaled, r.point);
+    r.turned[0] = bh::stf(turned_x);
+    r.turned[1] = bh::stf(turned_y);
+    r.depth = bh::stf(depth);
+    r.turned[2] = bh::stf(depth);
+    let moved = [0, 1, 2].map(|axis| bh::ld(r.second[axis]) - bh::ld(r.motion[axis]));
+    let [second_x, second_y, second_z] = by_columns(&r.matrix_copy, moved, r.point);
+    r.second[0] = bh::stf(second_x);
+    r.second[1] = bh::stf(second_y);
+    r.second[2] = bh::stf(second_z);
 }
 
 /// `project`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn project_x87(
     front: &crate::scene::polygon_work_store::PolygonWork,
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     r: &mut RainState,
     k: &RainRules,
 ) {
-    let t0 = bh::ld(r.second[2]);
-    let t1 = bh::ld(front.window.borrow().view_scale) / t0;
-    let t2 = bh::ld(r.turned[2]);
-    let t3 = bh::ld(front.window.borrow().view_scale) / t2;
-    let t4 = bh::ld(r.second[0]);
-    let t5 = bh::ld(r.second[1]);
-    let t6 = bh::ld(r.turned[0]);
-    let t7 = bh::ld(r.turned[1]);
-    let t8 = t4 * t1;
-    let t9 = t5 * t1;
-    let t10 = t6 * t3;
-    let t11 = t7 * t3;
-    let t12 = t1 * bh::ld(k.view_scale[0]);
-    let t13 = t3 * bh::ld(k.view_scale[1]);
-    let t14 = t8 + crate::math::x87_float::ld(front.window.borrow().view_centre[0]);
-    r.ends[0][0] = f32::from_bits(bh::st(t14));
-    let t15 = -t9;
-    let t16 = t15 + crate::math::x87_float::ld(front.window.borrow().view_centre[1]);
-    r.ends[0][1] = f32::from_bits(bh::st(t16));
-    let t17 = t10 + crate::math::x87_float::ld(front.window.borrow().view_centre[0]);
-    r.ends[1][0] = f32::from_bits(bh::st(t17));
-    let t18 = -t11;
-    let t19 = t18 + crate::math::x87_float::ld(front.window.borrow().view_centre[1]);
-    r.ends[1][1] = f32::from_bits(bh::st(t19));
-    r.ends[0][2] = f32::from_bits(bh::st(t12));
-    r.ends[1][2] = f32::from_bits(bh::st(t13));
-    let t20 = bh::ONE;
-    let t21 = t20 / bh::ld(front.window.borrow().farthest);
-    let t22 = bh::ld(r.ends[1][0]);
-    let t23 = t22 - bh::ld(r.ends[0][0]);
-    r.edge_a[1] = f32::from_bits(bh::st(t23));
-    let t24 = t23 * t23;
-    let t25 = bh::ld(r.ends[1][1]);
-    let t26 = t25 - bh::ld(r.ends[0][1]);
-    let t27 = -t26;
-    r.edge_a[0] = f32::from_bits(bh::st(t27));
-    let t28 = t27 * t27;
-    let t29 = t24 + t28;
-    let t30 = t29.sqrt();
-    let t31 = bh::ld(k.half_width) / t30;
-    let t32 = t31 * bh::ld(r.edge_a[0]);
-    let t33 = t32 * bh::ld(r.ends[0][2]);
-    r.edge_a[0] = f32::from_bits(bh::st(t33));
-    let t34 = t32 * bh::ld(r.ends[1][2]);
-    r.edge_b[0] = f32::from_bits(bh::st(t34));
-    let t35 = t31 * bh::ld(r.edge_a[1]);
-    let t36 = t35 * bh::ld(r.ends[0][2]);
-    r.edge_a[1] = f32::from_bits(bh::st(t36));
-    let t37 = t35 * bh::ld(r.ends[1][2]);
-    r.edge_b[1] = f32::from_bits(bh::st(t37));
-    r.depth_scale = f32::from_bits(bh::st(t21));
-    let t38 = bh::ld(r.second[2]);
-    let t39 = t38 * bh::ld(r.depth_scale);
-    st_cell(&buffer.vertices[0].z, t39);
-    st_cell(&buffer.vertices[1].z, t39);
-    st_cell(&buffer.vertices[2].z, t39);
-    st_cell(&buffer.vertices[3].z, t39);
-    let t40 = bh::ld(r.ends[0][0]);
-    st_cell(&buffer.vertices[0].x, t40);
-    let t41 = t40 - bh::ld(r.edge_a[0]);
-    st_cell(&buffer.vertices[1].x, t41);
-    let t42 = bh::ld(r.ends[1][0]);
-    st_cell(&buffer.vertices[3].x, t42);
-    let t43 = t42 - bh::ld(r.edge_b[0]);
-    st_cell(&buffer.vertices[2].x, t43);
-    let t44 = bh::ld(r.ends[0][1]);
-    st_cell(&buffer.vertices[0].y, t44);
-    let t45 = t44 - bh::ld(r.edge_a[1]);
-    st_cell(&buffer.vertices[1].y, t45);
-    let t46 = bh::ld(r.ends[1][1]);
-    st_cell(&buffer.vertices[3].y, t46);
-    let t47 = t46 - bh::ld(r.edge_b[1]);
-    st_cell(&buffer.vertices[2].y, t47);
+    let window = *front.window.borrow();
+    let second = on_screen(
+        &window,
+        bh::ld(r.second[0]),
+        bh::ld(r.second[1]),
+        bh::ld(r.second[2]),
+    );
+    let turned = on_screen(
+        &window,
+        bh::ld(r.turned[0]),
+        bh::ld(r.turned[1]),
+        bh::ld(r.turned[2]),
+    );
+    let second_rim = second.scale * bh::ld(k.view_scale[0]);
+    let turned_rim = turned.scale * bh::ld(k.view_scale[1]);
+    r.ends[0][0] = bh::stf(second.x);
+    r.ends[0][1] = bh::stf(second.y);
+    r.ends[1][0] = bh::stf(turned.x);
+    r.ends[1][1] = bh::stf(turned.y);
+    r.ends[0][2] = bh::stf(second_rim);
+    r.ends[1][2] = bh::stf(turned_rim);
+    let depth_scale = bh::ONE / bh::ld(front.window.borrow().farthest);
+    let run_x = bh::ld(r.ends[1][0]) - bh::ld(r.ends[0][0]);
+    r.edge_a[1] = bh::stf(run_x);
+    let run_x_squared = run_x * run_x;
+    let rise_y = -(bh::ld(r.ends[1][1]) - bh::ld(r.ends[0][1]));
+    r.edge_a[0] = bh::stf(rise_y);
+    let rise_y_squared = rise_y * rise_y;
+    let length = (run_x_squared + rise_y_squared).sqrt();
+    let width_per_length = bh::ld(k.half_width) / length;
+    let across_x = width_per_length * bh::ld(r.edge_a[0]);
+    r.edge_a[0] = bh::stf(across_x * bh::ld(r.ends[0][2]));
+    r.edge_b[0] = bh::stf(across_x * bh::ld(r.ends[1][2]));
+    let across_y = width_per_length * bh::ld(r.edge_a[1]);
+    r.edge_a[1] = bh::stf(across_y * bh::ld(r.ends[0][2]));
+    r.edge_b[1] = bh::stf(across_y * bh::ld(r.ends[1][2]));
+    r.depth_scale = bh::stf(depth_scale);
+    let depth = bh::ld(r.second[2]) * bh::ld(r.depth_scale);
+    for corner in 0..4 {
+        buffer.write()[corner].z = bh::stf(depth);
+    }
+    let second_end_x = bh::ld(r.ends[0][0]);
+    buffer.write()[0].x = bh::stf(second_end_x);
+    buffer.write()[1].x = bh::stf(second_end_x - bh::ld(r.edge_a[0]));
+    let turned_end_x = bh::ld(r.ends[1][0]);
+    buffer.write()[3].x = bh::stf(turned_end_x);
+    buffer.write()[2].x = bh::stf(turned_end_x - bh::ld(r.edge_b[0]));
+    let second_end_y = bh::ld(r.ends[0][1]);
+    buffer.write()[0].y = bh::stf(second_end_y);
+    buffer.write()[1].y = bh::stf(second_end_y - bh::ld(r.edge_a[1]));
+    let turned_end_y = bh::ld(r.ends[1][1]);
+    buffer.write()[3].y = bh::stf(turned_end_y);
+    buffer.write()[2].y = bh::stf(turned_end_y - bh::ld(r.edge_b[1]));
 }
 
 #[cfg(test)]

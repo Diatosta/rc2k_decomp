@@ -10,13 +10,14 @@ use crate::menu::screen_items_store::slot;
 use crate::menu::screen_loop::{
     Callee, Flow, Frames, List, MenuSound, Screen, ScreenFlag, SetUp, Step, screen_entry,
 };
+use rc2k_core::scene::carousel::CarouselMenu;
 
 fn set_up_first(set_up: &SetUp) -> Result<(), Refused> {
     let screens = &set_up.menus.screens;
     set_up.set_view(7, 10, 0x100);
     set_up.prepare_scene();
-    screens.flow.write().turning = 0x1u32;
-    screens.carousel.write().menu = 0x5u32;
+    screens.flow.write().turning = true;
+    screens.carousel.write().menu = CarouselMenu::ArcadeSelectLevel;
     set_up.carousel_with(None)?;
     let item = screens.items.current(slot::ARCADE_SELECT_LEVEL);
     screens.loop_flags.write().item = item;

@@ -6,7 +6,7 @@
 
 /// Rounds to the nearest, ties to even; what does not fit (and NaN) gives `i32::MIN`.
 pub fn fistp64(v: f64) -> i32 {
-    let r = v.round_ties_even();
+    let r = super::round_even::round_ties_even(v);
     if r.is_nan() || r < i32::MIN as f64 || r >= 2147483648.0 {
         i32::MIN
     } else {

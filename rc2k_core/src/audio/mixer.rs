@@ -6,23 +6,23 @@
 //! mode's effects a harsh edge).
 
 use crate::Invalid;
+use crate::audio::modes::SoundMode;
+use crate::audio::voices::VoiceKind;
 
 /// A sample format bit: eight bits a value (unsigned, 0x80 the middle), else sixteen.
 pub(crate) const EIGHT_BITS: u32 = 0x10;
 /// A sample format bit: one value a frame, else left and right.
 pub(crate) const MONO: u32 = 0x100;
-/// A channel's kind that goes back to its start at its end.
-pub const LOOPING: u32 = 1;
-
 /// What the mixer reads and changes of a channel.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Channel {
-    /// 1 while it plays.
-    pub used: u32,
+    /// Whether it plays.
+    pub used: bool,
     pub format: u32,
     /// Its length in frames.
     pub length: u32,
-    pub kind: u32,
+    /// A looping channel goes back to its start at its end.
+    pub kind: VoiceKind,
     /// The frame it is at, 32.32.
     pub position: u32,
     pub fraction: u32,
@@ -68,7 +68,7 @@ fn blended(c: &Channel, byte: &impl Fn(u32) -> u8) -> (i32, i32) {
     }
     let next = match c.position.wrapping_add(1) {
         n if n < c.length => n,
-        _ if c.kind == LOOPING => 0,
+        _ if c.kind == VoiceKind::Looping => 0,
         _ => c.position,
     };
     let (l1, r1) = sample(c.format, next, byte);
@@ -96,7 +96,7 @@ pub fn mix_channels(
     if frames as usize * 2 > mix.len() {
         return Err(Invalid("more frames than the mix buffer holds"));
     }
-    if frames == 0 && channels.iter().any(|c| c.used == 1) {
+    if frames == 0 && channels.iter().any(|c| c.used) {
         return Err(Invalid(
             "no frames to mix (the original's count runs 2^32 times)",
         ));
@@ -104,7 +104,7 @@ pub fn mix_channels(
     let mix = &mut mix[..frames as usize * 2];
     mix.fill(0);
     for (n, c) in channels.iter_mut().enumerate() {
-        if c.used != 1 {
+        if !c.used {
             continue;
         }
         let byte = |at: u32| data(n, at);
@@ -116,10 +116,10 @@ pub fn mix_channels(
             c.fraction = fraction;
             c.position = c.position.wrapping_add(c.step).wrapping_add(carry as u32);
             if c.position >= c.length {
-                if c.kind == LOOPING {
+                if c.kind == VoiceKind::Looping {
                     c.position = 0;
                 } else {
-                    c.used = 0;
+                    c.used = false;
                     break;
                 }
             }
@@ -130,7 +130,8 @@ pub fn mix_channels(
 
 /// The bytes a frame of the sound buffer's format (`mode`'s `EIGHT_BITS` and `MONO`):
 /// 1, 2 or 4 (sixteen bits are always stereo here).
-pub fn frame_bytes(mode: u32) -> usize {
+pub fn frame_bytes(mode: SoundMode) -> usize {
+    let mode = mode.bits();
     match (mode & EIGHT_BITS != 0, mode & MONO != 0) {
         (false, _) => 4,
         (true, true) => 1,
@@ -143,7 +144,7 @@ pub fn frame_bytes(mode: u32) -> usize {
 /// and moved up by 0x80; else sixteen bits stereo (each `>> 14`, held to -0x8000 ..= 0x7FFF).
 /// Refused (before anything): more frames than `mix` holds; sixteen bits with a right sample that
 /// clips.
-pub fn write_mix(mode: u32, mix: &[i32], parts: &mut [&mut [u8]]) -> Result<(), Invalid> {
+pub fn write_mix(mode: SoundMode, mix: &[i32], parts: &mut [&mut [u8]]) -> Result<(), Invalid> {
     let size = frame_bytes(mode);
     let total: usize = parts.iter().map(|p| p.len() / size).sum();
     if total * 2 > mix.len() {
@@ -194,17 +195,17 @@ mod tests {
         let data: [Vec<u8>; 2] = [vec![0x90, 0x70, 0x80], vec![1, 0, 2, 0, 3, 0, 4, 0]];
         let mut channels = [
             Channel {
-                used: 1,
+                used: true,
                 format: EIGHT_BITS | MONO,
                 length: 3,
-                kind: LOOPING,
+                kind: VoiceKind::Looping,
                 step: 1,
                 left: 2,
                 right: 3,
                 ..Channel::default()
             },
             Channel {
-                used: 1,
+                used: true,
                 length: 2,
                 step: 1,
                 left: 1,
@@ -219,16 +220,21 @@ mod tests {
             &[0x20 + 1, 0x30 + 2, -0x20 + 3, -0x30 + 4, 0, 0, 0x20, 0x30]
         );
         assert_eq!(mix[8], 7);
-        assert_eq!((channels[0].position, channels[0].used), (1, 1));
-        assert_eq!((channels[1].position, channels[1].used), (2, 0));
+        assert_eq!((channels[0].position, channels[0].used), (1, true));
+        assert_eq!((channels[1].position, channels[1].used), (2, false));
         // Eight bits stereo, split over two parts.
         let mix = [0x4000 * 3, -0x4000 * 200, 0, 0x4000];
         let (mut a, mut b) = ([0u8; 2], [0u8; 2]);
-        write_mix(EIGHT_BITS, &mix, &mut [&mut a, &mut b]).unwrap();
+        write_mix(
+            SoundMode::from_bits(EIGHT_BITS),
+            &mix,
+            &mut [&mut a, &mut b],
+        )
+        .unwrap();
         assert_eq!((a, b), ([0x83, 0x00], [0x80, 0x81]));
         // Sixteen bits: a right sample that clips is refused.
         let mut c = [0u8; 4];
-        assert!(write_mix(0, &[0, 0x4000 * 0x9000], &mut [&mut c]).is_err());
+        assert!(write_mix(SoundMode::NONE, &[0, 0x4000 * 0x9000], &mut [&mut c]).is_err());
         assert!(mix_channels(1, &mut [], &|_, _| 0, &mut [0; 2]).is_err());
     }
 
@@ -239,7 +245,7 @@ mod tests {
         let data = [100i16, 200].map(i16::to_le_bytes).concat();
         let byte = |_: usize, at: u32| data[at as usize];
         let channel = |kind| Channel {
-            used: 1,
+            used: true,
             format: MONO,
             length: 2,
             kind,
@@ -248,21 +254,16 @@ mod tests {
             right: 1,
             ..Channel::default()
         };
-        let mut c = [channel(0)];
+        let mut c = [channel(VoiceKind::Overlapping)];
         let mut mix = [0i32; 8];
         mix_channels(4, &mut c, &byte, &mut mix).unwrap();
         assert_eq!(mix, [100, 100, 150, 150, 200, 200, 200, 200]);
-        let mut c = [channel(LOOPING)];
+        let mut c = [channel(VoiceKind::Looping)];
         mix_channels(4, &mut c, &byte, &mut mix).unwrap();
         assert_eq!(mix, [100, 100, 150, 150, 200, 200, 150, 150]);
     }
 
-    /// FNV-1a over bytes, folded into `hash`.
-    fn fnv(hash: u64, bytes: &[u8]) -> u64 {
-        bytes.iter().fold(hash, |h, &b| {
-            (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
-        })
-    }
+    use crate::checksum::{FNV1A_START, fnv1a_continue as fnv};
 
     const FROZEN_MIX: u64 = 2_630_935_495_345_432_356;
 
@@ -288,6 +289,7 @@ mod tests {
             pattern(4, 2000),
             pattern(5, 800),
         ];
+        use VoiceKind::{Looping, Overlapping};
         let channel = |format, length, kind, step, step_fraction, left, right, used| Channel {
             used,
             format,
@@ -300,14 +302,23 @@ mod tests {
             ..Channel::default()
         };
         let mut channels = [
-            channel(0, 1000, LOOPING, 1, 0, 0x800, 0x800, 1),
-            channel(EIGHT_BITS | MONO, 300, 0, 0, 0xC000_0000, 0xC00, 0x400, 1),
-            channel(MONO, 800, LOOPING, 0, 0x5555_5555, 0x600, 0xA00, 1),
-            channel(0, 500, 0, 1, 0x2000_0000, 0x200, 0xE00, 1),
-            channel(0, 200, LOOPING, 1, 0, 0x800, 0x800, 0),
+            channel(0, 1000, Looping, 1, 0, 0x800, 0x800, true),
+            channel(
+                EIGHT_BITS | MONO,
+                300,
+                Overlapping,
+                0,
+                0xC000_0000,
+                0xC00,
+                0x400,
+                true,
+            ),
+            channel(MONO, 800, Looping, 0, 0x5555_5555, 0x600, 0xA00, true),
+            channel(0, 500, Overlapping, 1, 0x2000_0000, 0x200, 0xE00, true),
+            channel(0, 200, Looping, 1, 0, 0x800, 0x800, false),
         ];
         let byte = |n: usize, at: u32| data[n][at as usize % data[n].len()];
-        let mut hash = 0xcbf2_9ce4_8422_2325u64;
+        let mut hash = FNV1A_START;
         let mut mix = [0i32; 0x3C00 / 4];
         let mut frames = 0u32;
         for (round, pull) in [1u32, 7, 64, 1023, 333, 1500, 5, 1200, 3]
@@ -325,7 +336,7 @@ mod tests {
                     .collect::<Vec<u8>>(),
             );
             // Clipped into each format, the part sizes cut at odd places.
-            for mode in [0, EIGHT_BITS, EIGHT_BITS | MONO] {
+            for mode in [0, EIGHT_BITS, EIGHT_BITS | MONO].map(SoundMode::from_bits) {
                 let size = frame_bytes(mode);
                 let total = pull as usize * size;
                 let cut = (round * 3 + 1) % pull as usize * size;
@@ -338,7 +349,7 @@ mod tests {
             }
         }
         for c in &channels {
-            hash = fnv(hash, &[c.used as u8]);
+            hash = fnv(hash, &[u8::from(c.used)]);
             hash = fnv(hash, &c.position.to_le_bytes());
             hash = fnv(hash, &c.fraction.to_le_bytes());
         }

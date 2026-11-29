@@ -3,7 +3,8 @@
 //! view's slope and near value, the corner order tables). Held on the game's thread; the drawing
 //! parts read a copy of the few fields they use (`DrawnView`).
 
-use crate::memory::session::{ConstFloat, PlainDword};
+use crate::memory::session::ConstFloat;
+use std::cell::RefCell;
 
 /// The face's surface kinds by kind byte (`race::course_faces`, `physics::wheel_surfaces`,
 /// `race::best_line`); nothing writes them.
@@ -44,51 +45,52 @@ pub const CORNER_UV_OFFSETS: [u32; 32] = [
 ];
 
 /// The race's views and counts.
+#[derive(Clone, rc2k_derive::PlainRecord)]
 pub struct RaceView {
-    /// Not 0 while a replay of a network race is viewed: the headlights then light the road
-    /// for the drawn view's car (`race::frame_draw::lights`), as a network race's for its own.
-    pub lights_follow_view: PlainDword,
+    /// While a replay of a network race is viewed, its players' cars (bit n for car n; never 0
+    /// then), else 0: whose headlights light the road and the objects
+    /// (`race::frame_draw::lamp_cars`).
+    pub network_replay_players: u32,
     /// The lamps wanted; only the debug watch list reads it.
-    pub lamps_wanted: PlainDword,
+    pub lamps_wanted: u32,
     /// Each view on (`race::draw_race_scene`, `race::show_replay_still`).
-    pub view_on: [PlainDword; 2],
+    pub view_on: [u32; 2],
     /// The two players' option bits (`drive::replay_cameras`, `race::settings_copy`).
-    pub player_options: [PlainDword; 2],
+    pub player_options: [u32; 2],
     /// The race's ticks run while below it (`drive::race_tick`; `race::credits_race`).
-    pub after_credits: PlainDword,
+    pub after_credits: u32,
     /// The view switch (`drive::choose_shown_cars`, `drive::replay_cameras`).
-    pub view_switch: PlainDword,
+    pub view_switch: u32,
     /// The race's cars.
-    pub race_cars: PlainDword,
+    pub race_cars: u32,
     /// The players (`settings.race_mode`; `[shaunnumplayers]`).
-    pub players: PlainDword,
+    pub players: u32,
     /// The views shown (`race::draw_race_scene`'s one view; the second player's).
-    pub views: PlainDword,
+    pub views: u32,
     /// The view being drawn.
-    pub drawn_view: PlainDword,
+    pub drawn_view: u32,
     /// This machine's car (`net::lets_race`).
-    pub local_car: PlainDword,
+    pub local_car: u32,
     /// Each view's car.
-    pub view_cars: [PlainDword; 2],
+    pub view_cars: [u32; 2],
     /// Each view's car block (by handle: `blocks_store::block_ref`; read through `view_block`).
-    pub view_blocks: [PlainDword; 2],
+    pub view_blocks: [u32; 2],
     /// The first car of the group of players a replay's layout splits the screen between (the
     /// cars a group shows are the ones from it on: view `n` shows car `split_first + n`); 0 when
     /// no group is shown (`drive::choose_shown_cars`).
-    pub split_first: PlainDword,
+    pub split_first: u32,
     /// The clock at the frame's start (`race::show_frame`).
-    pub clock_base: PlainDword,
+    pub clock_base: u32,
     /// The frame's time (`race::show_frame`).
-    pub frame_time: PlainDword,
+    pub frame_time: u32,
 }
 
 /// What the drawing parts read of the views, copied when a drawing scope opens.
 #[derive(Clone, Copy)]
 pub struct DrawnView {
     players: u32,
-    views: u32,
     race_cars: u32,
-    lights_follow_view: u32,
+    network_replay_players: u32,
     view_cars: [u32; 2],
     view_blocks: [u32; 2],
     split_first: u32,
@@ -98,12 +100,12 @@ pub struct DrawnView {
 /// when used), or a drawing part's copy.
 #[derive(Clone, Copy)]
 pub enum DrawnViewRef<'a> {
-    Store(&'a RaceView),
+    Store(&'a RefCell<RaceView>),
     Copy(&'a DrawnView),
 }
 
-impl<'a> From<&'a RaceView> for DrawnViewRef<'a> {
-    fn from(view: &'a RaceView) -> Self {
+impl<'a> From<&'a RefCell<RaceView>> for DrawnViewRef<'a> {
+    fn from(view: &'a RefCell<RaceView>) -> Self {
         Self::Store(view)
     }
 }
@@ -112,40 +114,32 @@ impl DrawnViewRef<'_> {
     /// The players whose parts the screen is split between (`RaceView::split_parts`).
     pub fn players(self) -> u32 {
         match self {
-            Self::Store(v) => v.split_parts(),
+            Self::Store(v) => v.borrow().split_parts(),
             Self::Copy(v) => v.players,
-        }
-    }
-
-    /// The views shown (`RaceView::views`).
-    pub fn views(self) -> u32 {
-        match self {
-            Self::Store(v) => v.views.get(),
-            Self::Copy(v) => v.views,
         }
     }
 
     /// The race's cars (`RaceView::race_cars`).
     pub fn race_cars(self) -> u32 {
         match self {
-            Self::Store(v) => v.race_cars.get(),
+            Self::Store(v) => v.borrow().race_cars,
             Self::Copy(v) => v.race_cars,
         }
     }
 
-    /// Not 0 while a network race's replay lights the road for the car followed
-    /// (`RaceView::lights_follow_view`).
-    pub fn lights_follow_view(self) -> u32 {
+    /// The players' cars of the network race whose replay is viewed, bit n for car n; 0 for
+    /// none viewed (`RaceView::network_replay_players`).
+    pub fn network_replay_players(self) -> u32 {
         match self {
-            Self::Store(v) => v.lights_follow_view.get(),
-            Self::Copy(v) => v.lights_follow_view,
+            Self::Store(v) => v.borrow().network_replay_players,
+            Self::Copy(v) => v.network_replay_players,
         }
     }
 
     /// The car view `n` shows (`RaceView::view_car_number`).
     pub(super) fn view_car_number(self, n: usize) -> Result<u32, crate::errors::BadInput> {
         match self {
-            Self::Store(v) => v.view_car_number(n),
+            Self::Store(v) => v.borrow().view_car_number(n),
             Self::Copy(v) => match v.view_cars.get(n) {
                 Some(car) => Ok(*car),
                 None if n < 4 => Ok(v.split_first + n as u32),
@@ -157,7 +151,7 @@ impl DrawnViewRef<'_> {
     /// The number of view `n`'s car block (`RaceView::view_number`).
     pub(super) fn view_number(self, n: usize) -> Result<usize, crate::errors::BadInput> {
         match self {
-            Self::Store(v) => v.view_number(n),
+            Self::Store(v) => v.borrow().view_number(n),
             Self::Copy(v) => match v.view_blocks.get(n) {
                 Some(block) => crate::race::blocks_store::number_of(*block),
                 None if n < 4 => Ok(v.split_first as usize + n),
@@ -188,25 +182,25 @@ const AFTER_KINDS: [u32; 159] = [
 impl RaceView {
     pub const fn new() -> Self {
         Self {
-            lights_follow_view: PlainDword::new(0),
-            lamps_wanted: PlainDword::new(0),
-            view_on: [const { PlainDword::new(0) }; 2],
-            player_options: [const { PlainDword::new(0) }; 2],
-            after_credits: PlainDword::new(0),
-            view_switch: PlainDword::new(0),
-            race_cars: PlainDword::new(0),
-            players: PlainDword::new(1),
-            views: PlainDword::new(0),
-            drawn_view: PlainDword::new(0),
-            local_car: PlainDword::new(0),
-            view_cars: [PlainDword::new(0), PlainDword::new(1)],
+            network_replay_players: 0,
+            lamps_wanted: 0,
+            view_on: [0; 2],
+            player_options: [0; 2],
+            after_credits: 0,
+            view_switch: 0,
+            race_cars: 0,
+            players: 1,
+            views: 0,
+            drawn_view: 0,
+            local_car: 0,
+            view_cars: [0, 1],
             view_blocks: [
-                PlainDword::new(crate::race::blocks_store::block_handle(0)),
-                PlainDword::new(crate::race::blocks_store::block_handle(1)),
+                crate::race::blocks_store::block_handle(0),
+                crate::race::blocks_store::block_handle(1),
             ],
-            split_first: PlainDword::new(0),
-            clock_base: PlainDword::new(0),
-            frame_time: PlainDword::new(0),
+            split_first: 0,
+            clock_base: 0,
+            frame_time: 0,
         }
     }
 
@@ -214,20 +208,19 @@ impl RaceView {
     /// two (a group of players of a replay, which may be more than the replay's players), else the
     /// players.
     pub fn split_parts(&self) -> u32 {
-        let views = self.views.get();
-        if views > 2 { views } else { self.players.get() }
+        let views = self.views;
+        if views > 2 { views } else { self.players }
     }
 
     /// What the drawing parts read, as it stands.
     pub fn drawn(&self) -> DrawnView {
         DrawnView {
             players: self.split_parts(),
-            views: self.views.get(),
-            race_cars: self.race_cars.get(),
-            lights_follow_view: self.lights_follow_view.get(),
-            view_cars: std::array::from_fn(|n| self.view_cars[n].get()),
-            view_blocks: std::array::from_fn(|n| self.view_blocks[n].get()),
-            split_first: self.split_first.get(),
+            race_cars: self.race_cars,
+            network_replay_players: self.network_replay_players,
+            view_cars: self.view_cars,
+            view_blocks: self.view_blocks,
+            split_first: self.split_first,
         }
     }
 }
@@ -240,24 +233,24 @@ impl RaceView {
         if let Some(kind) = SURFACE_KINDS.get(n) {
             return Ok(*kind);
         }
-        // The dword's place in the old record, whose first dword was `lights_follow_view`.
+        // The dword's place in the old record, whose first dword is now `network_replay_players`.
         let place = n + 1;
-        let pair = |cells: &[PlainDword; 2], first: usize| cells[place - first].get();
+        let pair = |cells: &[u32; 2], first: usize| cells[place - first];
         let word = match place {
-            99 => self.lamps_wanted.get(),
+            99 => self.lamps_wanted,
             106 | 107 => pair(&self.view_on, 106),
             108 | 109 => pair(&self.player_options, 108),
-            110 => self.after_credits.get(),
-            111 => self.view_switch.get(),
-            113 => self.race_cars.get(),
-            114 => self.players.get(),
-            115 => self.views.get(),
-            116 => self.drawn_view.get(),
-            117 => self.local_car.get(),
+            110 => self.after_credits,
+            111 => self.view_switch,
+            113 => self.race_cars,
+            114 => self.players,
+            115 => self.views,
+            116 => self.drawn_view,
+            117 => self.local_car,
             119 | 120 => pair(&self.view_cars, 119),
             121 | 122 => pair(&self.view_blocks, 121),
-            155 => self.clock_base.get(),
-            156 => self.frame_time.get(),
+            155 => self.clock_base,
+            156 => self.frame_time,
             _ => match AFTER_KINDS.get(n - 4) {
                 Some(word) => *word,
                 None => {
@@ -277,9 +270,9 @@ impl RaceView {
     /// The number of view `n`'s car block, refused for none.
     pub(super) fn view_number(&self, n: usize) -> Result<usize, crate::errors::BadInput> {
         match self.view_blocks.get(n) {
-            Some(block) => crate::race::blocks_store::number_of(block.get()),
+            Some(block) => crate::race::blocks_store::number_of(*block),
             // The further views of a split screen show their own player's car.
-            None if n < 4 => Ok(self.split_first.get() as usize + n),
+            None if n < 4 => Ok(self.split_first as usize + n),
             None => Err(crate::errors::BadInput("a view past the four")),
         }
     }
@@ -288,8 +281,8 @@ impl RaceView {
     /// more than two players each further view's own player's. One past the four is refused.
     pub(super) fn view_car_number(&self, n: usize) -> Result<u32, crate::errors::BadInput> {
         match self.view_cars.get(n) {
-            Some(car) => Ok(car.get()),
-            None if n < 4 => Ok(self.split_first.get() + n as u32),
+            Some(car) => Ok(*car),
+            None if n < 4 => Ok(self.split_first + n as u32),
             None => Err(crate::errors::BadInput("a view past the four")),
         }
     }
@@ -310,12 +303,12 @@ mod surface_kind_tests {
     /// an index far past the record is refused.
     #[test]
     fn surface_kind_reads_the_kinds_and_refuses_far_past_them() {
-        let view = RaceView::new();
+        let mut view = RaceView::new();
         for (n, kind) in SURFACE_KINDS.iter().enumerate() {
             assert_eq!(view.surface_kind(n).ok(), Some(*kind), "index {n}");
         }
         // The record's players dword (layout dword 114) is dword 113 of the reach.
-        view.players.set(7);
+        view.players = 7;
         assert_eq!(view.surface_kind(113).ok(), Some(7));
         // The first corner-order dword, a constant of the record's start (layout dword 44).
         assert_eq!(view.surface_kind(43).ok(), Some(0x2030001));

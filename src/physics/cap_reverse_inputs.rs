@@ -9,7 +9,7 @@ use crate::race::numbers_store::Numbers;
 use rc2k_core::physics::drive_forces::cap_reverse;
 use std::cell::RefCell;
 
-/// The converted version (`rc2k_core::physics::drive_forces::cap_reverse`) on the gear,
+/// `rc2k_core::physics::drive_forces::cap_reverse` on the gear,
 /// the forward speed and the two wheel slips; compares and copies of floats only, the same
 /// at any precision.
 pub(super) fn cap_reverse_inputs(car: &Car, work: &RefCell<WheelWork>, numbers: &Numbers) {

@@ -10,13 +10,15 @@
 use crate::clock::packed_local_time::packed_local_time;
 use crate::errors::{BadInput, Refused};
 use crate::files::numbered_path::numbered_path_bytes;
-use crate::files::write_file::write_file_from;
+use crate::files::write_file::{Written, write_file_from};
 use crate::menu::owner::Menus;
 use crate::service::owner::Service;
 use crate::service::pages::{
     BRAKE_BALANCE, GEAR_RATIO, RIDE_HEIGHT, STEERING_SENSITIVITY, SUSPENSION_STIFFNESS, TYRE,
 };
-use crate::service::read_setup_slot::{NAME_LEN, SETUP_FILE_LEN, SLOT_COUNT, slot_name};
+use crate::service::read_setup_slot::{
+    NAME_LEN, SETUP_FILE_LEN, SETUP_TEMPLATE, SLOT_COUNT, slot_name,
+};
 use crate::service::state::current_player;
 
 /// The set-up file's bytes: the chosen tyre, ride height, suspension stiffness and gear ratio
@@ -42,16 +44,17 @@ fn setup_file_bytes(
     )
 }
 
-/// True if the file was written.
-pub(super) fn write_setup_slot(
+/// Whether the file was written.
+pub(crate) fn write_setup_slot(
     menus: &Menus,
     service: &'static Service,
     slot: u32,
-) -> Result<bool, Refused> {
+    data: &crate::game_data::owner::GameData,
+) -> Result<Written, Refused> {
     if slot >= SLOT_COUNT {
         return Err(BadInput("slot past the name table").into());
     }
-    let Some(player) = current_player(menus) else {
+    let Some(player) = current_player(menus, data) else {
         return Err(BadInput("no current player object: the original reads through null").into());
     };
     {
@@ -63,9 +66,8 @@ pub(super) fn write_setup_slot(
             player.get(),
         );
         file.write_at(0, &bytes, "the setup file")?;
-        let template = service.template.read();
-        let path = numbered_path_bytes(&template[..template.len() - 1], slot)?;
-        Ok(write_file_from(&path[..], &file.read()[..SETUP_FILE_LEN])?.ok)
+        let path = numbered_path_bytes(SETUP_TEMPLATE, slot)?;
+        Ok(write_file_from(&path[..], &file.read()[..SETUP_FILE_LEN])?.into())
     }
 }
 
@@ -80,7 +82,7 @@ mod tests {
     #[test]
     fn the_setup_file_round_trips_byte_for_byte() {
         let _lock = crate::test_support::test_lock();
-        let items = &crate::test_support::own::menus().service.setups;
+        let items = &crate::test_support::own::data().service.setups;
         let kept: Vec<u32> = items.iter().map(|item| item.chosen.get()).collect();
         for (n, item) in items.iter().enumerate() {
             item.chosen.set(0x11 * (n as u32 + 1));
@@ -90,7 +92,7 @@ mod tests {
         player.steering_sensitivity = 0x47;
         let name = [b's'; NAME_LEN];
         let bytes = setup_file_bytes(
-            &crate::test_support::own::menus().service,
+            &crate::test_support::own::data().service,
             0x1234_5678,
             &name,
             player,

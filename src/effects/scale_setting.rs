@@ -16,13 +16,13 @@ pub fn scale_setting(
     effects: &crate::effects::owner::Effects,
 ) -> Result<(), Refused> {
     {
-        let settings: u32 = effects.setup.settings.is_set.get();
-        if settings == 0 {
+        if !effects.setup.settings.is_set.get() {
             return Err(BadInput("no marks settings").into());
         }
         let marks = effects.settings()?;
-        let n = marks.setting_to_scale.get() as i32;
-        fl.state.borrow_mut().scaled_setting = x87::int_times(n, &masks.edge_settings.factor);
+        let n = marks.setting_to_scale as i32;
+        fl.state.borrow_mut().scaled_setting =
+            x87::int_times(n, masks.edge_settings.scalars.borrow().factor);
     }
     Ok(())
 }

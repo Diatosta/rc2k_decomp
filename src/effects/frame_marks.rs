@@ -21,7 +21,15 @@ pub fn frame_marks(
 ) -> Result<(), Refused> {
     let shared = &race.shared;
     let course = &race.course;
-    let marks = effects.settings()?;
+    let (listener_near, after_loading_copy, other_marks_shown, fresh_marks) = {
+        let marks = effects.settings()?;
+        (
+            marks.listener_near,
+            marks.after_loading_copy,
+            marks.other_marks_shown,
+            marks.fresh_marks_flags[1],
+        )
+    };
     {
         let start = crate::effects::cycles::start();
         if let Some(now) = start {
@@ -35,11 +43,11 @@ pub fn frame_marks(
         }
         {
             let mut kinds = effects.setup.kind_floats.borrow_mut();
-            kinds.fading = marks.listener_near.get();
-            kinds.other = marks.after_loading_copy.get();
-            kinds.running = marks.other_marks_shown.get();
+            kinds.fading = listener_near;
+            kinds.other = after_loading_copy;
+            kinds.running = other_marks_shown;
         }
-        effects.setup.clock.borrow_mut().settings_copies[0] = marks.fresh_marks_flags[1].get();
+        effects.setup.clock.borrow_mut().settings_copies[0] = fresh_marks;
         scale_vectors_by::scale_vectors_by(effects);
         morph_object_points::morph_object_points(
             course,
@@ -49,7 +57,7 @@ pub fn frame_marks(
             effects,
         )?;
         view_frame::view_frame(shared, effects)?;
-        marks.fresh_marks_flags[1].set(0);
+        effects.settings_mut()?.fresh_marks_flags[1] = 0;
         effects
             .setup
             .frame

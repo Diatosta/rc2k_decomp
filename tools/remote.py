@@ -29,6 +29,7 @@
     remote.py pilot seconds              the game's computer driver drives the player's car, with a trace
     remote.py drive on|off               the game's computer driver at the player's wheel, or not
     remote.py log [n]                    the game's log, last n lines
+    remote.py alive                      exit 0 while the program runs, 1 once it has ended (works on a build without the `remote` feature)
     remote.py stop                       quits, then ends it
 
 --handheld (or RC2K_REMOTE_HOST=root@address) drives the handheld over SSH; its address and key
@@ -291,8 +292,6 @@ def start(software, fresh, profile=False, game_args=()):
         renderer += f"RC2K_GPU_CUT={os.environ['RC2K_GPU_CUT']} "
     if profile:
         renderer += 'RC2K_PROFILE=1 '
-    if os.environ.get('RC2K_GL_BENCH'):  # the GL driver's costs, every n-th big part (handheld)
-        renderer += f"RC2K_GL_BENCH={int(os.environ['RC2K_GL_BENCH'])} "
     if os.environ.get('RC2K_GPU_TIME'):  # every n-th frame waited for, the GPU's own time logged (handheld)
         renderer += f"RC2K_GPU_TIME={int(os.environ['RC2K_GPU_TIME'])} "
     for name in ('RC2K_SEETHRU_AREA', 'RC2K_SEETHRU_DUMP'):  # see-through area diagnostic (render/seethru.rs)
@@ -304,15 +303,20 @@ def start(software, fresh, profile=False, game_args=()):
         renderer += f"RC2K_SHOT_CLOCKS={','.join(str(int(c)) for c in os.environ['RC2K_SHOT_CLOCKS'].split(','))} "
     if os.environ.get('RC2K_DUMP'):  # the n-th big flush's commands to rc2k_frame_dump.bin
         renderer += f"RC2K_DUMP={int(os.environ['RC2K_DUMP'])} "
-    for switch in ('RC2K_MIRROR_BESIDE', 'RC2K_MIRROR_ALWAYS', 'RC2K_DRAW_SERIAL', 'RC2K_PLAYERS_BESIDE', 'RC2K_CAR_PART', 'RC2K_CANVAS_CHECK', 'RC2K_SHADER_KINDS'):  # the mirror beside (0: after), shown, parts serial, the players' views beside, the car on a helper, the canvas rows' check, the handheld's scene programs by kind of batch (0: two for every kind)
+    for switch in ('RC2K_MIRROR_BESIDE', 'RC2K_MIRROR_ALWAYS', 'RC2K_DRAW_SERIAL', 'RC2K_PLAYERS_BESIDE', 'RC2K_CAR_PART', 'RC2K_CANVAS_CHECK'):  # the mirror beside (0: after), shown, parts serial, the players' views beside, the car on a helper, the canvas rows' check
         if os.environ.get(switch):
             renderer += f'{switch}={int(os.environ[switch] != "0")} '
     if os.environ.get('RC2K_LOAD_TIMES'):  # a stage load's step times in the log (src/race/load_times.rs)
         renderer += 'RC2K_LOAD_TIMES=1 '
+    if os.environ.get('RC2K_FRAMES'):  # the program ends itself after this many frames (src/bin/rc2k.rs)
+        renderer += f"RC2K_FRAMES={int(os.environ['RC2K_FRAMES'])} "
     if HOST:
         # the player's var and savedata kept whole before the run (copied aside, then renamed in
         # one step), so a failed copy never passes for a kept one
-        ssh(f'rm -rf {FOLDER}; mkdir -p {FOLDER}; cd {DEVICE_GAME} || exit 1; '
+        # a copy already running keeps the single-copy lock: a second would end at once and the
+        # first (with its own switches, or none) would go on being driven
+        begun = ssh('if pgrep -x rc2k_remote >/dev/null; then echo "a copy is running: stop it first"; exit 1; fi; '
+            f'rm -rf {FOLDER}; mkdir -p {FOLDER}; cd {DEVICE_GAME} || exit 1; '
             'if [ ! -d .remote_kept ]; then rm -rf .remote_kept.new; mkdir .remote_kept.new && '
             'cp -r var savedata .remote_kept.new/ && mv .remote_kept.new .remote_kept || '
             '{ echo "could not keep var and savedata: not started"; exit 1; }; fi; '
@@ -323,7 +327,11 @@ def start(software, fresh, profile=False, game_args=()):
             'kill -STOP $(cat /tmp/rc2k_paused) 2>/dev/null; pkill dmenu.bin; sleep 1; '
             # Knulli's sound server (PipeWire) is found through this; the stock OS has none
             '[ -S /var/run/pipewire-0 ] && export XDG_RUNTIME_DIR=/var/run; '
-            f'RC2K_REMOTE={FOLDER} {renderer} nohup ./rc2k_remote {" ".join(shlex.quote(a) for a in game_args)} > rc2k.out 2>&1 < /dev/null & echo started')
+            # silent, as on the PC, unless RC2K_REMOTE_LOUD=1 (a test about sound)
+            + ('' if os.environ.get('RC2K_REMOTE_LOUD') == '1' else 'SDL_AUDIODRIVER=dummy ')
+            + f'RC2K_REMOTE={FOLDER} {renderer} nohup ./rc2k_remote {" ".join(shlex.quote(a) for a in game_args)} > rc2k.out 2>&1 < /dev/null & echo started')
+        if begun.returncode != 0:
+            sys.exit(f'not started: {begun.stdout.decode(errors="replace").strip()}')
     else:
         shutil.rmtree(FOLDER, ignore_errors=True)
         os.makedirs(FOLDER)
@@ -339,6 +347,14 @@ def start(software, fresh, profile=False, game_args=()):
         if os.environ.get('RC2K_REMOTE_NET_PORT'):
             set_network_port(f'{GAME}/var/rc2k.toml', int(os.environ['RC2K_REMOTE_NET_PORT']))
         env = dict(os.environ, RC2K_REMOTE=FOLDER, RC2K_STEAM_OFF='1')  # a test copy never starts Steam's library
+        # A test copy is silent, windowless and blind to the machine's controllers (no sound or
+        # rumble reaching whoever uses the machine), whatever the calling shell exports;
+        # RC2K_REMOTE_LOUD=1 keeps the caller's own settings, for a test about sound or pads.
+        if os.environ.get('RC2K_REMOTE_LOUD') != '1':
+            env.update(SDL_AUDIODRIVER='dummy',
+                       SDL_JOYSTICK_IGNORE_DEVICES_EXCEPT='0x0000/0x0000',
+                       SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT='0x0000/0x0000')
+            env.setdefault('SDL_VIDEODRIVER', 'offscreen')
         if software:
             env['RC2K_RENDERER'] = 'software'
         if os.environ.get('RC2K_FAIL_RENDERER'):
@@ -524,6 +540,8 @@ def main():
         sys.exit(0 if text else 1)
     elif command == 'press':
         sys.exit(0 if press(rest[0], float(rest[1]) if len(rest) > 1 else 5.0) else 1)
+    elif command == 'alive':
+        sys.exit(0 if running() else 1)
     elif command == 'log':
         log(int(rest[0]) if rest else 30)
     elif command in ('key', 'text', 'down', 'up', 'pad', 'padaxis', 'joy', 'state', 'cars', 'time', 'chat', 'renderer', 'invite', 'clipset', 'clipget', 'camframe'):

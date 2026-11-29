@@ -24,6 +24,7 @@ use crate::errors::BadInput;
 use crate::gfx::jade_store::JadeFont;
 use crate::gfx::owner::FontStores;
 use rc2k_core::strings::bytes::Bytes as _;
+use std::cell::Cell;
 use std::sync::{Arc, Mutex};
 
 /// A palette's bytes.
@@ -35,7 +36,7 @@ const FIRST_OWN_PALETTE: usize = 17;
 const FIRST_FIXED_PALETTE: usize = 16;
 /// The blended font's palette (15 entries are made, `text::blend_font`).
 pub const BLENDED_PLACE: u32 = 16 << 10;
-/// The replay viewer's panel fonts' palette (`race::viewer_palettes`).
+/// The replay viewer's panel fonts' palette (`menu::replay_viewer::palettes`).
 pub const VIEWER_PALETTE: u32 = 17 << 10;
 /// The loading font's palette: the fonts block's palette sheet (`gfx::build_fonts`).
 pub const SHEET_PLACE: u32 = 18 << 10;
@@ -216,7 +217,7 @@ pub enum CellPalette {
 }
 
 impl CellPalette {
-    fn cells(self, fonts: &FontStores) -> &[crate::memory::session::PlainDword; 256] {
+    fn cells(self, fonts: &FontStores) -> &[Cell<u32>; 256] {
         match self {
             CellPalette::Blended => &fonts.blended_palette,
             CellPalette::Sheet => &fonts.font_block.palette_sheet,
@@ -242,7 +243,7 @@ fn cell_palette_offset(place: u32) -> Option<(CellPalette, usize)> {
 }
 
 /// Byte `at` of a cell palette's 256 pixels, read from its cells.
-fn cell_palette_byte(cells: &[crate::memory::session::PlainDword; 256], at: usize) -> Option<u8> {
+fn cell_palette_byte(cells: &[Cell<u32>; 256], at: usize) -> Option<u8> {
     let cell = cells.get(at / 4)?;
     Some(cell.get().to_le_bytes()[at % 4])
 }
@@ -268,11 +269,7 @@ pub enum Glyphs<'a> {
     /// From this offset in the jade font's fields, read from its cells.
     Jade(&'a JadeFont, usize),
     /// From this offset in a palette held in cells.
-    Cells(
-        CellPalette,
-        &'a [crate::memory::session::PlainDword; 256],
-        usize,
-    ),
+    Cells(CellPalette, &'a [Cell<u32>; 256], usize),
 }
 
 impl rc2k_core::strings::bytes::Bytes for Glyphs<'_> {

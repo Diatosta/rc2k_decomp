@@ -20,7 +20,7 @@
 
 use crate::errors::{BadInput, FatalError, Refused};
 use crate::math::x87;
-use crate::math::x87_float::{ONE, Rounds, at_rounding, int, ld, st};
+use crate::math::x87_float::{Ambient, ONE, Rounds, at_rounding, int, ld};
 use crate::math::x87_mem::{Base, fstp};
 use crate::scene::point_records;
 
@@ -60,16 +60,9 @@ pub(crate) fn rotate_at(p: [i32; 3], m: &[f32; 16]) -> [f32; 3] {
 
 /// `rotate_at` at the rounding `r`.
 fn rotate_at_with<R: Rounds>(r: R, p: [i32; 3], m: &[f32; 16]) -> [f32; 3] {
-    let t0 = r.int(p[2]);
-    let t1 = r.int(p[1]);
-    let t2 = r.int(p[0]);
-    let t10 = r.ld(m[0]) * t2 + (r.ld(m[4]) * t1 + r.ld(m[8]) * t0);
-    let t12 = t10 + r.ld(m[12]);
-    let t20 = r.ld(m[1]) * t2 + (r.ld(m[5]) * t1 + r.ld(m[9]) * t0);
-    let t22 = t20 + r.ld(m[13]);
-    let t30 = t2 * r.ld(m[2]) + (t0 * r.ld(m[10]) + t1 * r.ld(m[6]));
-    let t32 = t30 + r.ld(m[14]);
-    [r.stf(t12), r.stf(t22), r.stf(t32)]
+    let bits = m.map(f32::to_bits);
+    let place = crate::scene::rotate_point::turned(r, &bits[..], p.map(|part| r.int(part)));
+    place.map(|part| r.stf(part))
 }
 
 /// The view window's values the screen's place is made with.
@@ -112,16 +105,20 @@ pub(crate) fn to_screen(
 /// With the flat depth: the depth goes to `checked`, and the one divided by is the whole
 /// number plus one. The screen's x and y, as bits.
 fn screen_flat(view: [f32; 3], s: Screen, checked: impl Base) -> [u32; 2] {
-    let t0 = ld(view[0]);
-    let t1 = ld(view[1]);
     fstp(checked, 0x0, ld(view[2]));
-    let t5 = int(s.flat_depth) + ONE;
-    let t7 = ld(s.scale) / t5;
-    let t8 = t1 * t7;
-    let t9 = t0 * t7;
-    let t12 = -t8 + ld(s.centre[1]);
-    let t14 = t9 + ld(s.centre[0]);
-    [st(t14), st(t12)]
+    screen_at(Ambient, view, s, int(s.flat_depth) + ONE)
+}
+
+/// The view's x and y `view` on the screen with the divisor `depth`: x = x' * (scale / depth) +
+/// centre x, y = centre y - y' * (the same), as bits.
+fn screen_at<R: Rounds>(r: R, view: [f32; 3], s: Screen, depth: R::Reg) -> [u32; 2] {
+    let scale = r.ld(s.scale) / depth;
+    let up = r.ld(view[1]) * scale;
+    let across = r.ld(view[0]) * scale;
+    [
+        r.st(across + r.ld(s.centre[0])),
+        r.st(-up + r.ld(s.centre[1])),
+    ]
 }
 
 /// The usual way: x = x' * (scale / depth) + centre x, y = centre y - y' * (the same).
@@ -131,21 +128,14 @@ fn screen_plain(view: [f32; 3], s: Screen) -> [u32; 2] {
 
 /// `screen_plain` at the rounding `r`.
 fn screen_plain_with<R: Rounds>(r: R, view: [f32; 3], s: Screen) -> [u32; 2] {
-    let t0 = r.ld(view[0]);
-    let t1 = r.ld(view[1]);
-    let t4 = r.ld(s.scale) / r.ld(view[2]);
-    let t5 = t1 * t4;
-    let t6 = t0 * t4;
-    let t9 = -t5 + r.ld(s.centre[1]);
-    let t11 = t6 + r.ld(s.centre[0]);
-    [r.st(t11), r.st(t9)]
+    screen_at(r, view, s, r.ld(view[2]))
 }
 
 /// The offset of a point's record, or the fatal error for a number too high.
 // Logic: `rc2k_core::scene::projection::record_offset`
 pub fn record_offset(
     point: u32,
-    reads: crate::scene::workers::DrawReads<'_>,
+    reads: &crate::scene::workers::DrawReads<'_>,
 ) -> Result<u32, FatalError> {
     use rc2k_core::scene::projection::TooHigh;
     rc2k_core::scene::projection::record_offset(
@@ -171,7 +161,7 @@ pub(crate) fn make_scene_record(
     part: &crate::scene::scratch_store::PartScratch,
     point: u32,
     record: u32,
-    reads: crate::scene::workers::DrawReads<'_>,
+    reads: &crate::scene::workers::DrawReads<'_>,
     view: &crate::race::view_scratch::ViewScratch,
 ) -> Result<(), BadInput> {
     if !crate::race::scene_points::held(&reads.stage.course) {
@@ -192,7 +182,7 @@ pub(crate) fn make_scene_record(
             &view.polygon.window,
             reads.course_work.get().flat_depth,
             flat,
-            &crate::memory::session::Dword::new(0),
+            &std::cell::Cell::new(0u32),
         );
     }
     if reads.light_work.draw_mode == 1 {
@@ -205,7 +195,7 @@ pub(crate) fn make_scene_record(
 pub fn project_point(
     part: &crate::scene::scratch_store::PartScratch,
     point: u32,
-    reads: crate::scene::workers::DrawReads<'_>,
+    reads: &crate::scene::workers::DrawReads<'_>,
     view: &crate::race::view_scratch::ViewScratch,
 ) -> Result<Projected, Refused> {
     let offset = record_offset(point, reads)?;

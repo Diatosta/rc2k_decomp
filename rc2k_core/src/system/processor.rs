@@ -13,6 +13,24 @@ pub(crate) const ID_FLAG: u32 = 0x20_0000;
 /// The vendors' texts as `cpuid` 0's second, fourth and third result words.
 pub(crate) const AMD: [u32; 3] = [0x6874_7541, 0x6974_6E65, 0x444D_4163];
 pub(crate) const CYRIX: [u32; 3] = [0x6972_7943, 0x736E_4978, 0x6461_6574];
+/// The first extended `cpuid` leaf (which also answers the highest extended leaf) and the one
+/// after it, whose fourth result word holds the extended features.
+const EXTENDED_FIRST: u32 = 0x8000_0000;
+const EXTENDED_FEATURES: u32 = 0x8000_0001;
+/// The bits of leaf 1's features (the fourth result word); `FEATURE_3DNOW` is the extended leaf's.
+const FEATURE_FPU: u32 = 1 << 0;
+const FEATURE_TSC: u32 = 1 << 4;
+const FEATURE_CMOV: u32 = 1 << 15;
+const FEATURE_MMX: u32 = 1 << 23;
+const FEATURE_SSE: u32 = 1 << 25;
+const FEATURE_3DNOW: u32 = 1 << 31;
+/// Where the family sits in leaf 1's signature, and its width mask.
+const FAMILY_SHIFT: u32 = 8;
+const FAMILY_MASK: u32 = 0xF;
+/// An FPU after reset has the control word's reserved bits clear and the exception masks and
+/// precision set: these bits, and what they read.
+const FPU_CONTROL_MASK: u16 = 0x103F;
+const FPU_CONTROL_RESET: u16 = 0x3F;
 
 /// What the processor answers (the platform's, or a test's).
 pub trait Processor {
@@ -59,7 +77,7 @@ fn detect_fpu(p: &dyn Processor, put: &mut dyn FnMut(Var, u32)) {
         return;
     }
     put(Var::FpuWord, control as u32);
-    if control & 0x103F == 0x3F {
+    if control & FPU_CONTROL_MASK == FPU_CONTROL_RESET {
         put(Var::HasFpu, 1);
     }
 }
@@ -87,14 +105,14 @@ fn detect_cpuid(
     put(Var::Vendor(2), c);
     let (signature, _, _, features) = p.cpuid(1);
     put(Var::Signature, signature);
-    put(Var::Family, (signature >> 8) & 0xF);
+    put(Var::Family, (signature >> FAMILY_SHIFT) & FAMILY_MASK);
     // Each feature, with whether its instruction is tried (the filter's place 0 after it).
     for (bit, var, tried) in [
-        (1, Var::HasFpu, false),
-        (0x10, Var::HasTsc, true),
-        (0x8000, Var::HasCmov, false),
-        (0x80_0000, Var::HasMmx, true),
-        (0x200_0000, Var::HasSse, true),
+        (FEATURE_FPU, Var::HasFpu, false),
+        (FEATURE_TSC, Var::HasTsc, true),
+        (FEATURE_CMOV, Var::HasCmov, false),
+        (FEATURE_MMX, Var::HasMmx, true),
+        (FEATURE_SSE, Var::HasSse, true),
     ] {
         if features & bit != 0 {
             if tried {
@@ -104,12 +122,15 @@ fn detect_cpuid(
         }
     }
     let vendor = [0, 1, 2].map(|n| get(Var::Vendor(n)));
-    if vendor == AMD && p.cpuid(0x8000_0000).0 != 0 && p.cpuid(0x8000_0001).3 & 0x8000_0000 != 0 {
+    if vendor == AMD
+        && p.cpuid(EXTENDED_FIRST).0 != 0
+        && p.cpuid(EXTENDED_FEATURES).3 & FEATURE_3DNOW != 0
+    {
         put(Var::Has3dNow, 1);
     }
     // "CyrixInstead": asked, nothing kept.
-    if vendor == CYRIX && p.cpuid(0x8000_0000).0 > 0x8000_0000 {
-        let _ = p.cpuid(0x8000_0001);
+    if vendor == CYRIX && p.cpuid(EXTENDED_FIRST).0 > EXTENDED_FIRST {
+        let _ = p.cpuid(EXTENDED_FEATURES);
     }
     true
 }
@@ -153,9 +174,10 @@ mod tests {
     fn amd_with_everything() {
         let mut leaves = HashMap::new();
         leaves.insert(0, (1, AMD[0], AMD[2], AMD[1]));
-        leaves.insert(1, (0x0000_0612, 0, 0, 0x0280_8011));
-        leaves.insert(0x8000_0000, (0x8000_0001, 0, 0, 0));
-        leaves.insert(0x8000_0001, (0, 0, 0, 0x8000_0000));
+        let everything = FEATURE_FPU | FEATURE_TSC | FEATURE_CMOV | FEATURE_MMX | FEATURE_SSE;
+        leaves.insert(1, (0x0000_0612, 0, 0, everything));
+        leaves.insert(EXTENDED_FIRST, (EXTENDED_FEATURES, 0, 0, 0));
+        leaves.insert(EXTENDED_FEATURES, (0, 0, 0, FEATURE_3DNOW));
         let f = Fake {
             toggles: [true, true],
             leaves,

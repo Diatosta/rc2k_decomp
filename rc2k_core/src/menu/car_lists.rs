@@ -59,17 +59,26 @@ pub fn without_secret(
         .collect()
 }
 
-/// The car added to a list of `room` dwords unless it is there; true if it was added.
+/// What adding a car to a list came to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Added {
+    /// The car was put on the list.
+    Put,
+    /// The list had the car already.
+    AlreadyThere,
+}
+
+/// The car added to a list of `room` dwords unless it is there.
 /// Refused: no room for the car and the end after it.
-pub(crate) fn add_car(cars: &mut Vec<u32>, room: usize, car: u32) -> Result<bool, Invalid> {
+pub(crate) fn add_car(cars: &mut Vec<u32>, room: usize, car: u32) -> Result<Added, Invalid> {
     if cars.contains(&car) {
-        return Ok(false);
+        return Ok(Added::AlreadyThere);
     }
     if cars.len() + 2 > room {
         return Err(Invalid("a list of cars without room for one more"));
     }
     cars.push(car);
-    Ok(true)
+    Ok(Added::Put)
 }
 
 /// The lists of cars the menus hand to the car screens and the carousels.
@@ -84,7 +93,7 @@ pub enum CarList {
     WithClio,
     /// The championship's.
     Championship,
-    /// The A8 game's (and the six fixed kinds' carousel, menu 0xC).
+    /// The A8 game's (and the six fixed kinds' carousel).
     A8,
     /// The cheat "Unlock Cars"'s (bit 1).
     Cheat,
@@ -209,9 +218,9 @@ pub fn apply_cheats(
             Cheat::Car(both) => {
                 a.cheats &= !(1 << bit);
                 let car = car(bit);
-                if add_car(&mut first.cars, first.room, car)? {
+                if add_car(&mut first.cars, first.room, car)? == Added::Put {
                     first.changed = true;
-                    if both && add_car(&mut second.cars, second.room, car)? {
+                    if both && add_car(&mut second.cars, second.room, car)? == Added::Put {
                         second.changed = true;
                     }
                 }
@@ -248,8 +257,8 @@ mod tests {
         assert!(without_secret(&[vec![2]], &[2], 5).is_err());
         assert!(without_secret(&[vec![1, 3]], &[2], 1).is_err());
         let mut cars = vec![1];
-        assert_eq!(add_car(&mut cars, 3, 1), Ok(false));
-        assert_eq!(add_car(&mut cars, 3, 2), Ok(true));
+        assert_eq!(add_car(&mut cars, 3, 1), Ok(Added::AlreadyThere));
+        assert_eq!(add_car(&mut cars, 3, 2), Ok(Added::Put));
         assert!(add_car(&mut cars, 3, 4).is_err());
     }
 

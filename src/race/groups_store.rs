@@ -11,14 +11,14 @@
 use crate::memory::session::GameThread;
 use crate::race::effects_settings_store::EffectsSettings;
 use crate::race::view_vars_store::{ViewRecord, ViewVars};
-use crate::race::viewer_screen_store::ViewerPanelBlock;
+use crate::race::viewer_screen_store::ViewerPanel;
 
 /// The viewer's panel and the marks' settings.
 pub struct ViewerAndKinds {
     /// `race::viewer_screen_store`.
-    pub viewer_panel: GameThread<ViewerPanelBlock>,
+    pub viewer_panel: GameThread<std::cell::RefCell<ViewerPanel>>,
     /// `race::effects_settings_store`.
-    pub marks_settings: GameThread<EffectsSettings>,
+    pub marks_settings: GameThread<std::cell::RefCell<EffectsSettings>>,
 }
 
 /// The view variables and the 52 view records after them.
@@ -34,8 +34,8 @@ pub struct ViewAndRecords {
 impl ViewerAndKinds {
     pub const fn new() -> Self {
         ViewerAndKinds {
-            viewer_panel: GameThread::new(ViewerPanelBlock::new()),
-            marks_settings: GameThread::new(EffectsSettings::new()),
+            viewer_panel: GameThread::new(std::cell::RefCell::new(ViewerPanel::new())),
+            marks_settings: GameThread::new(std::cell::RefCell::new(EffectsSettings::new())),
         }
     }
 }

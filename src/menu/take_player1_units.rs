@@ -4,12 +4,11 @@
 //! 1 for metric. Called at the start of each kind of event (`menu::single_rally` and more).
 
 use crate::errors::Refused;
-use crate::menu::owner::Menus;
 
 pub fn take_player1_units(
-    menus: &Menus,
     strings: &crate::strings::owner::Strings,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
-    crate::strings::units::set_units(strings, menus.play.slots.records[0].get().metric_units);
+    crate::strings::units::set_units(strings, data.slots.records[0].get().metric_units);
     Ok(())
 }

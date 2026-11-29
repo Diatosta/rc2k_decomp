@@ -53,7 +53,7 @@ fn saved_face_or_flip(probes: &ProbeLists, k: usize) -> u32 {
     if k < 64 {
         probes.probe_saved_faces[k]
     } else {
-        probes.probe_face_flip[k - 64]
+        u32::from(probes.probe_face_flip[k - 64])
     }
 }
 
@@ -100,7 +100,7 @@ mod tests {
             *cell = 0x100 + k as u32;
         }
         for (k, cell) in probes.probe_face_flip.iter_mut().enumerate() {
-            *cell = 0x200 + k as u32;
+            *cell = k % 2 == 1;
         }
         for n in 0..=0x7C {
             let mut new = car_with_1999_bytes(|at| fill[at]);

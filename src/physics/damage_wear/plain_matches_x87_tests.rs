@@ -25,12 +25,10 @@ fn wear_additions_and_subtractions() {
 fn gap_square_and_figures() {
     prove("lerp_gap", |s| lerp_gap(&mut s.damage));
     prove("square_into", |s| {
-        square_into(&mut s.damage.stiffness_body_factor);
+        s.damage.stiffness_body_factor = squared(s.damage.stiffness_body_factor);
     });
     prove("square_into another cell", |s| {
-        let mut x = s.damage.stiffness_body_factor;
-        square_into(&mut x);
-        s.damage.scratch = x;
+        s.damage.scratch = squared(s.damage.stiffness_body_factor);
     });
     prove("hit_figures", |s| hit_figures(&mut s.damage));
     prove("blend_wear_figures", |s| {

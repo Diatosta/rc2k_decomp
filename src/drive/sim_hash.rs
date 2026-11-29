@@ -25,12 +25,7 @@ fn is_gap(path: &str) -> bool {
     })
 }
 
-/// FNV-1a over `bytes`, 64 bits.
-fn fnv1a(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
-        (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
-    })
-}
+use rc2k_core::checksum::fnv1a;
 
 /// The hash of the eight cars' fields in groups, one for each car (`.cars[3]`): each is the sum of one hash per run of like cells over its path, length and
 /// bytes. The groups added up are the whole blocks' hash (`total`).
@@ -274,8 +269,8 @@ mod tests {
     fn a_gap_does_not_change_the_hash() {
         #[derive(rc2k_derive::Cells)]
         struct Padded {
-            value: crate::memory::session::PlainDword,
-            _pad_value: crate::memory::session::PlainDword,
+            value: std::cell::Cell<u32>,
+            _pad_value: std::cell::Cell<u32>,
         }
         let record: Padded = crate::memory::cells::zeroed_cells();
         let first = record_hash(&record);

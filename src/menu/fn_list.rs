@@ -39,10 +39,13 @@ impl FnList {
     fn code(self) -> u32 {
         match self {
             FnList::Draw { list, from } => ((list as u32) << 16 | from as u32) + 1,
-            FnList::Menus => u32::MAX,
+            FnList::Menus => MENUS_CODE,
         }
     }
 }
+
+/// The code of the menus' own list in a list pointer.
+const MENUS_CODE: u32 = u32::MAX;
 
 /// A list pointer: none (0, as the image starts) or a list.
 pub struct ListCell(Cell<u32>);
@@ -55,7 +58,7 @@ impl ListCell {
     pub fn get(&self) -> Result<FnList, BadInput> {
         match self.0.get() {
             0 => Err(BadInput("a screen's function list not set")),
-            u32::MAX => Ok(FnList::Menus),
+            MENUS_CODE => Ok(FnList::Menus),
             n => {
                 let n = n - 1;
                 Ok(FnList::Draw {

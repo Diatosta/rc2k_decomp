@@ -24,7 +24,6 @@ pub(super) fn find_car_checkpoint(
     course: &Course,
     shared: &RaceShared,
     car: &Car,
-    scene: &crate::scene::owner::Scene,
 ) -> Result<u32, Refused> {
     let at = (car.position.bits_at(0), car.position.bits_at(2));
     {
@@ -32,12 +31,11 @@ pub(super) fn find_car_checkpoint(
         search.x = at.0;
         search.z = at.1;
     }
-    if shared.vars.get().checkpoint_count.get() == 0 {
+    if shared.vars().checkpoint_count == 0 {
         return Ok(0);
     }
     let (from, to) = progress::near_window(car.checkpoint);
-    let near =
-        crate::race::start_place::nearest_checkpoint_in(physics, course, shared, from, to, scene)?;
+    let near = crate::race::start_place::nearest_checkpoint_in(physics, course, shared, from, to)?;
     // The nearest checkpoint's distance.
     shared.physics_tables_mut().nearest_checkpoint_distance = ext_div2(
         int_80(near.distance as i32, false),
@@ -45,7 +43,7 @@ pub(super) fn find_car_checkpoint(
         0x3F80_0000,
     );
     if progress::search_all(near.distance) {
-        return crate::race::start_place::nearest_checkpoint_at(physics, course, shared, at, scene);
+        return crate::race::start_place::nearest_checkpoint_at(physics, course, shared, at);
     }
     Ok(near.checkpoint)
 }

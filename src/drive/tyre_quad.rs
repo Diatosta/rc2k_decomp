@@ -5,49 +5,27 @@
 
 use crate::drive::tyre_parts::*;
 use crate::errors::Refused;
-use crate::memory::session::PlainDword;
-use crate::race::viewer_screen_store::ViewerPanelBlock;
+use crate::race::viewer_screen_store::QuadScales;
 use rc2k_core::drive::tyre_screen::quad_corners;
 
-/// The texture rectangle at `uv`, the screen rectangle `rect`, the colour `colour`; For the
-/// viewer's items, whose picture is a kept address (a rectangle or a switch table's entry).
-pub fn tyre_quad(
-    uv: [u32; 4],
-    rect: &[PlainDword; 4],
-    colour: u32,
-    panel: &ViewerPanelBlock,
-    system: &crate::system::owner::System,
-    part: &crate::scene::scratch_store::PartScratch,
-    spread: Spread,
-) -> Result<(), Refused> {
-    quad_of(
-        uv,
-        rect.each_ref().map(PlainDword::get),
-        colour,
-        panel,
-        system,
-        part,
-        spread,
-    )
-}
-
-/// `tyre_quad` on the rectangles' values.
+/// The quad of the screen rectangle `rect` (x, y, width, height) textured from the rectangle `uv`
+/// of the texture, in the colour `colour`, drawn on `part`.
 pub(crate) fn quad_of(
     uv: [u32; 4],
     rect: [u32; 4],
     colour: u32,
-    panel: &ViewerPanelBlock,
+    scales: QuadScales,
     system: &crate::system::owner::System,
     part: &crate::scene::scratch_store::PartScratch,
     spread: Spread,
 ) -> Result<(), Refused> {
     let buffer = &part.vertices;
     let corners = quad_corners(rect);
-    for (k, [x, y]) in corners.into_iter().enumerate() {
-        buffer.vertices[k].x.set(x);
-        buffer.vertices[k].y.set(y);
+    for (vertex, [x, y]) in buffer.write().iter_mut().zip(corners) {
+        vertex.x = x;
+        vertex.y = y;
     }
     quad_words(buffer, colour);
-    quad_tail(buffer, uv, panel, system, spread);
+    quad_tail(buffer, uv, scales, system, spread);
     draw(part)
 }

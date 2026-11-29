@@ -10,12 +10,13 @@ use crate::menu::screen_items_store::slot;
 use crate::menu::screen_loop::{
     Callee, Flow, Frames, List, Screen, ScreenFlag, SetUp, Step, screen_entry,
 };
+use rc2k_core::scene::carousel::CarouselMenu;
 
 fn set_up_first(set_up: &SetUp) -> Result<(), Refused> {
     let menus = set_up.menus;
     menus.tables.captions.write().left_by_key = false;
-    menus.screens.flow.write().turning = 0x1u32;
-    menus.screens.carousel.write().menu = 0x2u32;
+    menus.screens.flow.write().turning = true;
+    menus.screens.carousel.write().menu = CarouselMenu::NewSimulation;
     set_up.carousel_with(None)?;
     let item = menus
         .screens

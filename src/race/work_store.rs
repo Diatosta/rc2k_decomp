@@ -297,47 +297,28 @@ impl RaceWork {
 /// The race's work variables as one reader finds them (`memory::drawn_table`).
 pub type RaceWorkRef<'a> = crate::memory::drawn_table::DrawnTable<'a, RaceWork>;
 
-/// The work variables borrowed from a `RaceWorkRef`: read through `Deref`.
-pub enum WorkGuard<'a> {
-    Store(std::cell::Ref<'a, RaceWork>),
-    Copy(&'a RaceWork),
-}
-
-impl std::ops::Deref for WorkGuard<'_> {
-    type Target = RaceWork;
-
-    fn deref(&self) -> &RaceWork {
-        match self {
-            Self::Store(work) => work,
-            Self::Copy(work) => work,
-        }
-    }
-}
-
-impl<'a> RaceWorkRef<'a> {
-    /// The work variables for a short read (the store's own, on the game's thread, must not be
-    /// written while the guard lives).
-    pub fn borrow(self) -> WorkGuard<'a> {
-        match self {
-            Self::Store(store) => WorkGuard::Store(store.borrow()),
-            Self::Copy(work) => WorkGuard::Copy(work),
-        }
-    }
-}
-
-impl RaceWorkRef<'_> {
+/// Reads of the race's work variables through a `RaceWorkRef`.
+pub trait RaceWorkReads {
     /// `RaceWork::has_car_block`.
-    pub fn has_car_block(self, n: usize) -> bool {
+    fn has_car_block(self, n: usize) -> bool;
+
+    /// `RaceWork::block_number`.
+    fn block_number(self, n: usize) -> Result<usize, BadInput>;
+
+    /// Whether the credits' race is on.
+    fn in_credits(self) -> bool;
+}
+
+impl RaceWorkReads for RaceWorkRef<'_> {
+    fn has_car_block(self, n: usize) -> bool {
         self.read(|work| work.has_car_block(n))
     }
 
-    /// `RaceWork::block_number`.
-    pub fn block_number(self, n: usize) -> Result<usize, BadInput> {
+    fn block_number(self, n: usize) -> Result<usize, BadInput> {
         self.read(|work| work.block_number(n))
     }
 
-    /// Whether the credits' race is on.
-    pub fn in_credits(self) -> bool {
+    fn in_credits(self) -> bool {
         self.read(|work| work.in_credits != 0)
     }
 }
@@ -588,10 +569,13 @@ mod tests {
 
     #[test]
     fn car_records_resolve_to_their_places() {
+        let race = crate::test_support::own::race();
         for k in 0..8 {
+            let at = race.car_record_index(k).unwrap();
+            assert_eq!(race.car_record_indices().unwrap()[k], at);
             assert!(std::ptr::eq(
-                crate::test_support::own::race().car_records().unwrap()[k],
-                crate::test_support::own::race().car_record(k).unwrap()
+                &raw const *race.car_record(k).unwrap(),
+                &raw const race.effects_settings().cars[at]
             ));
         }
         assert!(crate::test_support::own::race().car_record(8).is_err());

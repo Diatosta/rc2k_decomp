@@ -22,15 +22,18 @@ pub fn normalised(numbers: &Numbers, v: [u32; 3]) -> ([u32; 3], u32) {
     (v, length.to_bits())
 }
 
-/// Makes `work_vector` one long (`normalised`); the length goes into `scratch`.
-pub fn normalise_work_vector(
-    numbers: &Numbers,
-    scratch: &mut FrameScratch,
-    scene: &crate::scene::owner::Scene,
-) {
-    let (v, length) = normalised(numbers, scratch.work_vector);
+/// Makes `work_vector` one long (`normalised`).
+pub fn normalise_work_vector(numbers: &Numbers, scratch: &mut FrameScratch) {
+    scratch.work_vector = normalised(numbers, scratch.work_vector).0;
+}
+
+/// The vector `v` made one long, through the frame's work vector: it is left there, as the
+/// contact steps leave theirs (the next stage load's normals start from what the last step left).
+pub fn normalised_through_work_vector(race: &Race, v: [u32; 3]) -> [u32; 3] {
+    let mut scratch = race.frame.scratch_mut();
     scratch.work_vector = v;
-    scene.draw_work_mut().scratch = length;
+    normalise_work_vector(&race.course.numbers, &mut scratch);
+    scratch.work_vector
 }
 
 /// A triangle's normal worked out from its points.
@@ -108,7 +111,8 @@ fn face_normals(
     rc2k_core::race::faces::check_face_count(count)?;
     let points: u32 = race.course.course.borrow().scene_point_count;
     // The fourth corner the last drawn face left is -1 for a face of three points.
-    let fourth_corner_set = crate::race::face_work::last_fourth_corner(scratch) != u32::MAX;
+    let fourth_corner_set =
+        crate::race::face_work::last_fourth_corner(scratch) != rc2k_core::race::faces::NO_CORNER;
     let mut out = Normals {
         faces: Vec::new(),
         work_vector,

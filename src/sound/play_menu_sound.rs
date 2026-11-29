@@ -12,6 +12,7 @@ use crate::audio::owner::Audio;
 use crate::clock::tick_count::tick_count;
 use crate::menu::owner::Menus;
 use crate::sound::owner::Sound;
+use std::sync::atomic::Ordering::Relaxed;
 
 /// Plays the menu's sound `sound` (0: none), the gap since the last one taken from the picture
 /// clock.
@@ -29,19 +30,25 @@ pub fn play_menu_sound(
     }
     let Some((next, pick)) = menu_sound(
         sound,
-        tick_count(picture_clock),
-        sounds.menu.next_sound_time.get().get(),
+        tick_count(picture_clock).get(),
+        *sounds.menu.next_sound_time.get().borrow(),
     ) else {
         return;
     };
-    sounds.menu.next_sound_time.get().set(next);
+    *sounds.menu.next_sound_time.get().borrow_mut() = next;
     let Some((sound, volume)) = pick else {
         return;
     };
     let volume: u32 = match volume {
-        MenuVolume::A => audio.levels.race_effects_volume.get(),
+        MenuVolume::A => audio.levels.race_effects_volume.load(Relaxed),
         MenuVolume::B => menus.screens.flow.read().menu_sounds_volume,
         MenuVolume::C => menus.options.snapshot().menu_effects_volume,
     };
-    crate::sound::play_sound::play_sound_in(audio, sound, volume, 0xFFFF_FF91, [0; 3]);
+    crate::sound::play_sound::play_sound_in(
+        audio,
+        sound,
+        volume,
+        crate::sound::sample_settings::OWN,
+        0,
+    );
 }

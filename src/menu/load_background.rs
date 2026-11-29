@@ -27,10 +27,7 @@ pub fn load_background_in(
     // Whether the file was read is not looked at.
     load_picture_with(path, gfx, system)?;
     convert_picture_now_in(gfx)?;
-    gfx.pictures
-        .picture
-        .flags
-        .set(gfx.display.mode.mode_flags.get() & 0xFFF);
+    crate::gfx::picture_as_surface::take_mode_flags(gfx);
     picture_as_surface(gfx)?;
     let call = BlitCall::sprite(menus, FRAME_SPRITE, 0, 0, canvas.clip_right());
     { canvas.blit_glyph(call) }?;

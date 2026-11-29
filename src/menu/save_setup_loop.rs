@@ -6,7 +6,7 @@ use crate::menu::draw_lists_store::DRAW_LISTS;
 use crate::menu::screen_id::ScreenId;
 use crate::menu::screen_items_store::slot;
 use crate::menu::screen_loop::{
-    Callee, Entry, Flow, Frames, List, Screen, ScreenVar, SetUp, Step, screen_entry,
+    Callee, Entry, Flow, Frames, List, Screen, ScreenFlag, SetUp, Step, screen_entry,
 };
 
 fn prepare(set_up: &SetUp) -> Result<(), Refused> {
@@ -23,7 +23,7 @@ fn each_frame(entry: &Entry) -> Result<Flow, Refused> {
         if screens.entry.read().typing {
             return Ok(Flow::NextFrame);
         }
-        screens.draw_work.write().action_mode = 0x2u32;
+        screens.draw_work.write().action_stays = true;
         return Ok(Flow::Leave);
     }
     Ok(Flow::On)
@@ -47,9 +47,9 @@ pub const SCREEN: Screen = Screen {
             run: false,
         },
     ],
-    set_up_first: &[Step::Write(ScreenVar::LeftService, 0x0)],
+    set_up_first: &[Step::WriteFlag(ScreenFlag::LeftService, false)],
     prepare: &[Step::DoSetUp(prepare)],
-    after: &[Step::Write(ScreenVar::LeftService, 0x1)],
+    after: &[Step::WriteFlag(ScreenFlag::LeftService, true)],
     frames: Frames {
         each_frame: &[Step::DoFlow(each_frame)],
         ..Frames::DEFAULT

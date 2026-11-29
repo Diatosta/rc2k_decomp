@@ -1,4 +1,4 @@
-//! Closes the open DirectPlay session, if any.
+//! Closes the open session, if any.
 
 use crate::net::link::Link;
 pub(super) fn close_session(link: &Link) {

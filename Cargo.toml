@@ -1,6 +1,6 @@
 # The game's logic, platform-free (Linux and Windows tests): `rc2k_core/`.
 [workspace]
-members = ["rc2k_core", "rc2k_derive", "android", "tools/web/codes"]
+members = ["rc2k_base", "rc2k_core", "rc2k_derive", "rc2k_platform", "android", "tools/web/codes"]
 exclude = ["fuzz"]
 
 [workspace.lints.clippy]
@@ -20,9 +20,9 @@ edition = "2024"
 
 [features]
 # Remote control for automated test runs (`src/remote.rs`, `tools/remote.py`).
-remote = []
+remote = ["rc2k_base/remote", "rc2k_platform/remote"]
 # iOS: build SDL from its source and link it in (needs Apple's iOS SDK; `./build.sh ios`).
-ios-sdl-source = ["sdl3-sys/build-from-source-static"]
+ios-sdl-source = ["rc2k_platform/ios-sdl-source"]
 
 [lib]
 crate-type = ["rlib"]
@@ -34,65 +34,19 @@ path = "src/bin/rc2k.rs"
 
 [dependencies]
 rc2k_derive = { path = "rc2k_derive" }
+rc2k_base = { path = "rc2k_base" }
+rc2k_platform = { path = "rc2k_platform" }
 rc2k_core = { path = "rc2k_core" }
 miniz_oxide = "0.8"
-sdl3-sys = "0.7"
 # The standalone's rasteriser: a big triangle's rows over the processor's threads.
 rayon = "1.10"
 # Short lists of a polygon's vertices kept off the heap: these are made for every polygon.
 smallvec = { version = "1", features = ["const_generics"] }
 
-# The debug UI (`src/debug/`): Dear ImGui (docking branch), its C++ built from source;
-# the SDL glue is ours (`debug::imgui_sdl`). Its crate has no 32-bit Windows target: the
-# 32-bit build has no debug UI.
-[target.'cfg(all(target_pointer_width = "64", not(target_os = "android"), not(target_os = "ios"), not(all(target_os = "linux", target_arch = "aarch64"))))'.dependencies]
-dear-imgui-rs = { version = "0.21", default-features = false }
-dear-imgui-sys = { version = "0.21", default-features = false, features = ["build-from-source"] }
-
-# The system's own facts on Unix (`src/platform/os/unix.rs`): free space, memory, the stack, `_exit`.
-# Bonjour (mDNS) for finding network games where broadcasts do not reach, beside the broadcast
-# probe: a host announces itself, a search hears it. iOS has its own (`net::bonjour`).
-[target.'cfg(not(any(target_os = "ios", target_os = "emscripten")))'.dependencies]
-mdns-sd = { version = "=0.21.7", default-features = false }
-
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
-
-# On Linux SDL is built from its source and linked into the program: one program for every
-# distribution, nothing to install.
-[target.'cfg(target_os = "linux")'.dependencies]
-sdl3-sys = { version = "0.7", features = ["build-from-source-static"] }
-
-# On macOS the same (SDL on Cocoa and Metal): one program in its
-# `.app`, nothing to install (`deploy_standalone.sh mac`). Without SDL's camera: the game has
-# no use for one, and its AVFoundation capture calls are missing from Darling, where it is tested.
-[target.'cfg(target_os = "macos")'.dependencies]
-sdl3-sys = { version = "0.7", features = ["build-from-source-static", "no-sdl-camera"] }
-
-# iOS (`tools/ios/README.md`): SDL's UIKit and Metal backends. SDL is linked as a library
-# built elsewhere (`ios-sdl-source` builds it from source, which needs Apple's SDK), so that
-# `cargo check --target aarch64-apple-ios` works without the SDK. SDL's camera is on (the save
-# code page's QR scan; its CoreMedia driver links AVFoundation, CoreMedia and CoreVideo).
-[target.'cfg(target_os = "ios")'.dependencies]
-sdl3-sys = "0.7"
-
-# The handheld has neither X11 nor Wayland: SDL for its audio and joystick, the frames go to
-# the framebuffer (`handheld`).
-[target.'cfg(all(target_os = "linux", target_arch = "aarch64"))'.dependencies]
-sdl3-sys = { version = "0.7", features = ["build-from-source-static", "sdl-unix-console-build"] }
-
-# The web build (`tools/web/build.sh`): Emscripten links its own SDL3 port (`-sUSE_SDL=3`).
-[target.'cfg(target_os = "emscripten")'.dependencies]
-sdl3-sys = { version = "0.7", features = ["no-link"] }
-
-# Android: SDL is built by `tools/android/` (its Java glue must match) and linked as a shared
-# library; the program is a shared library its activity loads (`src/android.rs`).
-[target.'cfg(target_os = "android")'.dependencies]
-sdl3-sys = { version = "0.7", features = ["no-link"] }
-
-# Windows' own (`src/platform/os/windows.rs`, the fault handler, the profiler, the shortcuts).
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_LibraryLoader", "Win32_System_SystemServices", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Console", "Win32_System_Threading", "Win32_System_Diagnostics_Debug", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_Security", "Win32_System_IO", "Win32_System_SystemInformation", "Win32_Globalization", "Win32_System_Environment", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry", "Win32_System_WindowsProgramming", "Win32_System_Memory", "Win32_System_Kernel", "Win32_System_Com", "Win32_UI_Shell"] }
+# The foundation's shared test parts (the lock, the frozen results, the recorded vectors).
+[dev-dependencies]
+rc2k_base = { path = "rc2k_base", features = ["test-support"] }
+rc2k_platform = { path = "rc2k_platform", features = ["test-support"] }
 
 [lints]
 workspace = true
@@ -109,6 +63,9 @@ codegen-units = 1
 # and the tests compare NaN results by class, not payload (LLVM folds NaN payloads freely).
 [profile.test]
 opt-level = 1
+# Line tables only: a failing test's backtrace still names files and lines, at about 40 % less
+# build folder (4.1 GB to 2.4 GB for the game's tests) and less work in a cold build.
+debug = "line-tables-only"
 
 # The libraries the slowest tests spend their time in (the QR reader and the vectors' inflater)
 # are fully optimised: the tests' own code stays at level 1.

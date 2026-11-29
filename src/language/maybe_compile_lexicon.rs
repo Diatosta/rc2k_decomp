@@ -6,13 +6,13 @@
 use crate::errors::Refused;
 use crate::language::compile_lexicon::compile_lexicon;
 
-/// `plus_key` is the numpad plus key's state (key 0x4E of the input devices' key states).
+/// `plus_key` is the numpad plus key's state (the key's entry in the input devices' key states).
 pub fn maybe_compile_lexicon(
     plus_key: u8,
     strings: &crate::strings::owner::Strings,
     scratch: &crate::files::scratch::Scratch,
 ) -> Result<(), Refused> {
-    let level = strings.lexicon.recompile_level.get();
+    let level = strings.settings().recompile_level;
     if rc2k_core::strings::lexicon::recompile_wanted(level, plus_key) {
         compile_lexicon(strings, scratch)?;
     }

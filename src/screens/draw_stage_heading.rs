@@ -17,16 +17,16 @@ use rc2k_core::screens::stage_panel::stage_line;
 /// The same line starting with another label string (the stage panels build one with 0x482).
 /// The logic is in `rc2k_core::screens::stage_panel::stage_line`.
 pub(super) fn heading_text(
-    o: StringOwners<'_>,
+    o: crate::owners::Owners<'_>,
     record: RecordRef,
     label: u32,
 ) -> Result<Vec<u8>, Refused> {
     let fault = crate::errors::Fault::default();
-    let stages = &o.system.records().stage_tables;
+    let stages = &o.system.records().stage_tables();
     let name = || -> Result<u32, Refused> { Ok(track_of(stages, record)?.name(stages)?) };
-    let number = record.record(&o.system.records().stage_tables)?.number();
+    let number = record.record(&o.system.records().stage_tables())?.number();
     let line = stage_line(
-        &mut |id| fault.ok(string_bytes(o, id)),
+        &mut |id| fault.ok(string_bytes(o.string_owners(), id)),
         label,
         number,
         &name,
@@ -51,11 +51,11 @@ pub(super) fn draw_stage_heading(
     record: RecordRef,
     canvas: &mut dyn Canvas,
 ) -> Result<bool, Refused> {
-    let stages = &o.system.records().stage_tables;
+    let stages = &o.system.records().stage_tables();
     let name = || -> Result<u32, Refused> { Ok(track_of(stages, record)?.name(stages)?) };
     rc2k_core::screens::stage_panel::heading(
         &mut PanelScreen::new(canvas, o),
-        record.record(&o.system.records().stage_tables)?.number(),
+        record.record(&o.system.records().stage_tables())?.number(),
         &name,
     )
 }

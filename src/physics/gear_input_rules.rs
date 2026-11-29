@@ -20,7 +20,7 @@ pub fn gear_input_rules(car: &mut Car, inputs: &mut GearInputs, vars: &RaceVars)
         state: car.tyre_change_state,
         box_mode: car.gearbox_kind,
         timer: car.run_ticks,
-        race_mode: vars.run_kind.get(),
+        race_mode: vars.run_kind,
         switches: [car.go_stand_timer, car.started_stand_timer, car.finish_flag],
     };
     let mut gear = car.gear;

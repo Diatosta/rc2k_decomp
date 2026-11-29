@@ -9,7 +9,7 @@
 //! switches set to 1 before each face). The point records are a cache of projections that
 //! depend on the point and the view alone, so a record made again in another run holds the
 //! same values. The render states and the texture are put together in the runs' order
-//! (`d3d::run_states`). A described face whose shape moves draws a random number and keeps
+//! (`draw_calls::states::run_states`). A described face whose shape moves draws a random number and keeps
 //! its own state in its own face: the numbers wait for the earlier runs
 //! (`memory::draw_order`), and no two runs draw the same face.
 //!

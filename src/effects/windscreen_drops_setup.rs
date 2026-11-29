@@ -21,7 +21,7 @@ const STATES: [(u32, u32); 8] = [
 ];
 
 pub fn windscreen_drops_setup(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     drops: &WindscreenDrops,
     scene: &crate::scene::owner::Scene,
 ) {
@@ -36,20 +36,20 @@ pub fn windscreen_drops_setup(
         for (value, state) in STATES {
             set_render_state(part, value, state);
         }
-        for item in buffer.vertices.iter().take(6) {
-            item.rhw.set(x87::from_int(0x100));
+        for item in buffer.write().iter_mut().take(6) {
+            item.rhw = x87::from_int(0x100);
         }
-        for item in buffer.vertices.iter().take(6) {
-            item.colour.set(0xFFFF_FFFFu32);
-            item.specular.set(0xFF00_0000u32);
+        for item in buffer.write().iter_mut().take(6) {
+            item.colour = 0xFFFF_FFFFu32;
+            item.specular = 0xFF00_0000u32;
         }
         let side = drops.hex.borrow().side;
         for (n, (u, v)) in [(0.0, 0.0), (side, 0.0), (side, side), (0.0, side)]
             .into_iter()
             .enumerate()
         {
-            buffer.vertices[n].u.set(u);
-            buffer.vertices[n].v.set(v);
+            buffer.write()[n].u = u;
+            buffer.write()[n].v = v;
         }
         scene
             .scratch

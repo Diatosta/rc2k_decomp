@@ -12,8 +12,6 @@
 //! anything.
 use crate::errors::Fault;
 use crate::errors::{BadInput, Refused};
-use crate::memory::session::write_all;
-use crate::menu::owner::Menus;
 use crate::menu::owner::Screens;
 use crate::menu::standings::*;
 
@@ -41,60 +39,68 @@ const EQUALS: [&std::ffi::CStr; 13] = [
 const PARTS: u32 = 14;
 /// The current player and its car's table.
 fn player_and_table<'a>(
-    menus: &'a Menus,
     screens: &Screens,
-) -> Result<(PlayerCell<'a>, crate::menu::cars_store::DescriptionTable), BadInput> {
+    data: &'a crate::game_data::owner::GameData,
+) -> Result<
+    (
+        PlayerCell<'a>,
+        crate::game_data::cars_store::DescriptionTable,
+    ),
+    BadInput,
+> {
     let n: u32 = screens.event.read().current_player;
     if n >= 4 {
         return Err(BadInput("a current player past 3 or missing"));
     }
-    let p = player(menus, n);
-    Ok((p, car_table(menus, p)?))
+    let p = player(&data.slots, n);
+    Ok((p, car_table(p, data)?))
 }
 
-/// The player `p`'s car's table (the car table's row for the car; car 0x21 as 0x17).
+/// The car number whose table is read as `SPECIAL_CAR_AS`'s.
+const SPECIAL_CAR: u32 = 0x21;
+/// The car number the table of `SPECIAL_CAR` is read as.
+const SPECIAL_CAR_AS: u32 = 0x17;
+
+/// The player `p`'s car's table (the car table's row for the car; `SPECIAL_CAR` as `SPECIAL_CAR_AS`).
 pub fn car_table(
-    menus: &Menus,
     p: PlayerCell,
-) -> Result<crate::menu::cars_store::DescriptionTable, BadInput> {
+    data: &crate::game_data::owner::GameData,
+) -> Result<crate::game_data::cars_store::DescriptionTable, BadInput> {
     let car = match p.get().car_number {
-        0x21 => 0x17,
+        SPECIAL_CAR => SPECIAL_CAR_AS,
         c => c,
     };
     // Entries up to 0xFF are possible, past the table's 34: refused there.
-    crate::menu::cars_store::description_table(
-        &menus.cars.table,
-        crate::menu::cars_store::car_entry(menus, car)?,
+    crate::game_data::cars_store::description_table(
+        &data.cars.table,
+        crate::game_data::cars_store::car_entry(&data.cars.table, car)?,
     )
 }
 
-pub fn driver_stats(menus: &Menus, screens: &Screens) -> Result<(), Refused> {
+pub fn driver_stats(
+    screens: &Screens,
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), Refused> {
     use crate::logfile::log_int::log_int;
-    use rc2k_core::menu::driver_figures::{Car, Constants, Table, figures};
-    let (p, t) = player_and_table(menus, screens)?;
+    use rc2k_core::menu::driver_figures::{Car, Table, figures};
+    let (p, t) = player_and_table(screens, data)?;
     let fault = Fault::default();
-    let table = Table::read(|o| fault.ok(t.dword(&menus.cars.table, o)));
+    let table = Table::read(|o| fault.ok(t.dword(&data.cars.table, o)));
     let car = Car {
         wear: std::array::from_fn(|k| p.get().damage[k]),
         fitted: p.get().state_flags,
         setup: [p.get().ride_height, p.get().suspension_stiffness],
     };
     fault.check()?;
-    let c = Constants {
-        steps: screens.state.read().driver_stats.steps,
-        scale: screens.state.read().driver_stats.scale,
-        keep_part_1: screens.state.read().driver_stats.switch_a,
-        short_part_5: screens.state.read().driver_stats.switch_b,
-    };
-    let f = figures(&table, &car, &c);
-    write_all(&menus.service.repair_times, f.values);
+    let f = figures(&table, &car);
+    data.service.repair_times.set(f.values);
     {
         let mut state = screens.state.write();
         state.driver_stats.highs = f.highs;
         state.driver_stats.limits = f.limits;
         state.driver_stats.total = f.total;
     }
-    let setups = &menus.service.setups;
+    let setups = &data.service.setups;
     for (cell, value) in [
         &setups[2].chosen,
         &setups[2].installed,

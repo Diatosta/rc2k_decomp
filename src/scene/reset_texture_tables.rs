@@ -5,19 +5,21 @@
 
 // ---- game data ----
 
+use rc2k_core::scene::textures::NONE;
+
 pub fn reset_texture_tables(scene: &crate::scene::owner::Scene) {
     scene.texture_places_mut().kind_slot_bytes = 0; // TexturePlaces.kind_slot_bytes, cleared first
     // The two tables of textures needed, the first slots and the first textures: 0x1000 bytes each.
     {
         let mut levels = scene.texture_levels_mut();
-        levels.video_levels.fill(u32::MAX);
-        levels.system_levels.fill(u32::MAX);
+        levels.video_levels.fill(NONE);
+        levels.system_levels.fill(NONE);
     }
     scene
         .textures
         .kinds
         .borrow_mut()
         .kind_first_slots
-        .fill(u32::MAX);
-    scene.textures.first_textures_mut().fill(u32::MAX);
+        .fill(NONE);
+    scene.textures.first_textures_mut().fill(NONE);
 }

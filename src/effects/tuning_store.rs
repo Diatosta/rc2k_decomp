@@ -27,9 +27,6 @@ pub struct MarksFrame {
     pub clock6: Cell<f32>,
     /// The share the draw took (`effects::run_frame`).
     pub draw_share: Cell<f32>,
-    /// A particle's side / size in hand while it is emitted (`effects::emit_rolling_dust`,
-    /// `effects::emit_wheel_grit_bursts`; a scratch).
-    pub emit_side: Cell<u32>,
     /// The frame steps counted (cleared at `effects::init_marks`).
     pub steps: Cell<u32>,
 }
@@ -47,7 +44,6 @@ impl MarksFrame {
             clock5: Cell::new(0.0),
             clock6: Cell::new(0.0),
             draw_share: Cell::new(0.0),
-            emit_side: Cell::new(0x0),
             steps: Cell::new(0x0),
         }
     }

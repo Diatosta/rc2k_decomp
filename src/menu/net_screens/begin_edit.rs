@@ -1,0 +1,49 @@
+//! Starts editing an item's text: notes the item, text, the widest it may be and its font, and
+//! keeps the text's 64 bytes so Escape can put them back.
+
+use crate::net::owner::Net;
+use crate::net::store::{EditedText, Editing};
+use rc2k_core::net::editing;
+
+/// Starts the edit `edit` of `text` for item `item`.
+pub fn begin_edit(
+    net: &Net,
+    edit: &Editing,
+    item: u32,
+    text: EditedText,
+    width: u32,
+    font: crate::gfx::typefaces::FontId,
+) -> Result<(), crate::errors::Refused> {
+    edit.vals_mut().edited = Some(item);
+    edit.edit_text.set(text);
+    edit.vals_mut().edit_width = width;
+    edit.edit_font.set(font);
+    let kept = text
+        .text(net)
+        .read_at(0, editing::TEXT_LEN, "an edited text")?;
+    Ok(edit.text_before_edit.write_at(0, &kept, "an edited text")?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::net::store::NetMain;
+
+    /// The settings and the lobby each keep their own edit: starting one leaves the other
+    /// untouched, and Escape's copy comes from the text edited.
+    #[test]
+    fn each_screen_edits_apart() {
+        let main = NetMain::new();
+        main.settings.edit.vals_mut().edited = None;
+        main.lobby.edit.vals_mut().edited = None;
+        main.setup.machine_name.set(0, b'A');
+        main.settings.edit.edit_text.set(EditedText::MachineName);
+        assert_eq!(
+            main.settings.edit.edit_text.get(),
+            Some(EditedText::MachineName)
+        );
+        assert_eq!(main.lobby.edit.edit_text.get(), None);
+        assert_eq!(main.lobby.edit.vals().edited, None);
+        assert_eq!(main.settings.edit.text_before_edit.get(0), 0);
+    }
+}

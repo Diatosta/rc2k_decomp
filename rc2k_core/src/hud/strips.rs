@@ -46,8 +46,8 @@ impl Strip {
 
 /// A view block's strip from its `covered`, `shown`, `clock` and
 /// `period` fields.
-pub fn strip(covered: u32, shown: u32, clock: u32, period: u32) -> Strip {
-    if covered != 0 || shown == 0 {
+pub fn strip(covered: bool, shown: bool, clock: u32, period: u32) -> Strip {
+    if covered || !shown {
         return Strip::Hidden;
     }
     if (period as i32) <= 0 {
@@ -180,10 +180,10 @@ pub fn quad_inputs(left: u32, width: u32, sizes: &[u32; 4], rows: u32) -> Vec<(u
     out
 }
 
-/// The tail's quads (drawn by `hud::draw_view_strips` too): shown with the strips' bit 0x40 and
+/// The tail's quads (drawn by `hud::draw_view_strips` too): shown with the progress bar's piece and
 /// `RaceVars.split` (the players) 0.
 pub fn tail_shown(shown: u32, players: u32) -> bool {
-    shown & 0x40 != 0 && players == 0
+    super::pieces::has(shown, super::pieces::PROGRESS_BAR) && players == 0
 }
 
 /// The tail's two quads: (the virtual top, height, left, width), the texture rows.
@@ -200,7 +200,8 @@ mod tests {
 
     #[test]
     fn strips() {
-        let block = |fa8: u32, on: u32, clock: u32, period: u32| strip(fa8, on, clock, period);
+        let block =
+            |fa8: u32, on: u32, clock: u32, period: u32| strip(fa8 != 0, on != 0, clock, period);
         assert_eq!(block(1, 1, 0, 0), Strip::Hidden);
         assert_eq!(block(0, 0, 0, 0), Strip::Hidden);
         assert_eq!(block(0, 1, 5, 0x8000_0000), Strip::Steady);

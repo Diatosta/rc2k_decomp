@@ -1,6 +1,6 @@
 //! Queues a damage notice (`notice` id, 0xCF on; `rank`, its level 1 .. 4; `value`, a gauge value)
 //! in the work car's queue of up to 0x20 entries (`notice_count`, `notice_ids`, `notice_values`,
-//! `notice_ranks`), when `option_bits` has bit 2 and the queue is not full. With a rank other than
+//! `notice_ranks`), when `option_bits` has the message display and the queue is not full. With a rank other than
 //! 0, an entry of the same value and a non-zero rank is kept at the largest rank (its id with it),
 //! unsigned; otherwise (rank 0, or no such entry) a new entry is added. `physics::take_notice`
 //! takes entries off; `race::start_car` empties the queue. The only caller is
@@ -43,7 +43,12 @@ pub(super) fn queue_notice(
 ) -> Result<(), Refused> {
     let was = load(car);
     let mut q = was;
-    q.queue(car.option_bits, notice, rank, value)?;
+    q.queue(
+        rc2k_core::hud::pieces::has(car.option_bits, rc2k_core::hud::pieces::MESSAGE_DISPLAY),
+        notice,
+        rank,
+        value,
+    )?;
     store(car, &was, &q);
     Ok(())
 }

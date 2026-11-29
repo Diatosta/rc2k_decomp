@@ -5,42 +5,84 @@
 //! scroll, the skid slots, ...) and the values the two hand to each other (the notices, the
 //! parts' damage limits) are not here and are still read from the blocks.
 //!
+//! The game's thread holds the snapshot as a plain record (`FrameCars`); a drawing scope lends the
+//! parts a copy of it (`LentCars`), and `FrameCarsRef` is what a reader holds of either.
+//!
 //! With `RC2K_FRAME_VIEW_CHECK` the snapshot is compared with the blocks at the end of the
 //! drawing: a field the drawing changed is logged (it would not belong here).
 
 use crate::errors::BadInput;
-use crate::memory::session::{Cell32, Dword, Float};
+use crate::memory::session::GameThread;
 use crate::physics::car_store::Car;
-use crate::physics::flow::Bits;
 use crate::race::blocks_store::BLOCK_COUNT;
 use crate::race::owner::Race;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::cell::{Ref, RefCell};
+use std::ops::Deref;
 
+/// Whether a field of a car block and the snapshot's copy of it hold the same bits.
+trait SameBits {
+    fn same_bits(&self, other: &Self) -> bool;
+}
+
+macro_rules! same_bits_by_value {
+    ($($word:ty),*) => {$(
+        impl SameBits for $word {
+            fn same_bits(&self, other: &Self) -> bool {
+                self == other
+            }
+        }
+    )*};
+}
+same_bits_by_value!(u32, i32, bool, rc2k_core::race::cars::DriverKind);
+
+impl SameBits for f32 {
+    fn same_bits(&self, other: &Self) -> bool {
+        self.to_bits() == other.to_bits()
+    }
+}
+
+impl<T: SameBits, const N: usize> SameBits for [T; N] {
+    fn same_bits(&self, other: &Self) -> bool {
+        self.iter().zip(other).all(|(a, b)| a.same_bits(b))
+    }
+}
+
+/// `car_view! { plain { fields of the car block's own types } flags { fields of the block that
+/// the snapshot keeps as bools } places { fields of three floats that the snapshot keeps as the
+/// integer places they are } }`: the snapshot's record and its two operations, from the one
+/// list.
 macro_rules! car_view {
-    ($($(#[$doc:meta])* $field:ident: $t:ty,)*) => {
-        /// One car's physics-owned fields (named as in `physics::car_store::Car`, on atomics:
-        /// the drawing parts read them).
+    (plain {$($field:ident: $t:ty,)*} flags {$($flag:ident,)*} places {$($place:ident,)*}) => {
+        /// One car's physics-owned fields (named and typed as in `physics::car_store::Car`; the
+        /// words the drawing only tests are bools).
+        #[derive(Clone, Copy)]
         pub struct CarView {
-            $($(#[$doc])* pub $field: $t,)*
+            $(pub $field: $t,)*
+            $(pub $flag: bool,)*
+            $(pub $place: [u32; 3],)*
         }
 
         impl CarView {
-            const fn new() -> Self {
+            /// The fields of `car`.
+            fn of(car: &Car) -> Self {
                 CarView {
-                    $($field: crate::memory::cells::ZeroCells::ZERO,)*
+                    $($field: car.$field,)*
+                    $($flag: car.$flag != 0,)*
+                    $($place: car.$place.map(f32::to_bits),)*
                 }
-            }
-
-            /// Every field from `car`.
-            fn take(&self, car: &Car) {
-                $(Snap::snap(&car.$field, &self.$field);)*
             }
 
             /// The fields that differ from `car`'s.
             fn changed(&self, car: &Car) -> Vec<&'static str> {
                 let mut out = Vec::new();
-                $(if !Snap::same(&car.$field, &self.$field) {
+                $(if !self.$field.same_bits(&car.$field) {
                     out.push(stringify!($field));
+                })*
+                $(if self.$flag != (car.$flag != 0) {
+                    out.push(stringify!($flag));
+                })*
+                $(if self.$place != car.$place.map(f32::to_bits) {
+                    out.push(stringify!($place));
                 })*
                 out
             }
@@ -49,112 +91,157 @@ macro_rules! car_view {
 }
 
 car_view! {
-    position: [Dword; 3],
-    car_kind: Dword,
-    crash_matrix: [Float; 16],
-    car_inverse_matrix: [Float; 16],
-    camera_view: Dword,
-    camera_mode_is_2_or_3: Dword,
-    camera_switch_share: Float,
-    option_bits: Dword,
-    parts_present: Dword,
-    driver_kind: Dword,
-    lights_on: Dword,
-    electrics_damage: Float,
-    engine_speed: Float,
-    engine_sound_speed_int: Dword,
-    gear: Dword,
-    checkpoint: Dword,
-    car_heading: Dword,
-    stage_time: Dword,
-    time_left: Dword,
-    run_ticks: Dword,
-    splits_passed: Dword,
-    split_times: [Dword; 16],
-    split_gaps: [Dword; 7],
-    pace_gaps_eased: [Dword; 2],
-    mode2_place: Dword,
-    false_start_count: Dword,
-    car_event_position: Dword,
-    car_event_count: Dword,
-    car_event_codes: [Dword; 8],
-    two_car_place: Dword,
-    eased_value: Dword,
-    step_clock: Dword,
-    view_covered: Dword,
-    tyre_change_state: Dword,
-    light_colour: Dword,
-    start_slot_value: Dword,
-    drive_speed_a: Float,
-    drive_speed_b: Float,
-    brake: Dword,
-    electrical_failures: [Dword; 7],
-    steer_angle_visual: Dword,
-    driven_wheel_turns: [Dword; 2],
-    wheel_spring_force: [Dword; 4],
-    wheel_squeeze: [Float; 4],
-    skid_grip: [Float; 2],
-    wheel_ground_x: [Dword; 4],
-    wheel_ground_height: [Dword; 4],
-    wheel_ground_z: [Dword; 4],
-    surface_noise_a: Dword,
-    surface_noise_b: Dword,
-}
-
-/// A plain field of a car block (a word, or an array of them) copied into, and compared with,
-/// the snapshot's atomic cells of the same shape.
-trait Snap<To: ?Sized> {
-    /// Every word put into the cells.
-    fn snap(&self, to: &To);
-    /// Whether every word equals the cell's bits.
-    fn same(&self, to: &To) -> bool;
-}
-
-impl<T: Bits, C: Cell32> Snap<C> for T {
-    fn snap(&self, to: &C) {
-        to.set_bits(self.word_bits());
+    plain {
+    car_kind: u32,
+    crash_matrix: [f32; 16],
+    car_inverse_matrix: [f32; 16],
+    camera_view: u32,
+    camera_switch_share: f32,
+    option_bits: u32,
+    parts_present: u32,
+    driver_kind: rc2k_core::race::cars::DriverKind,
+    lights_on: bool,
+    camera_mode_is_2_or_3: bool,
+    view_covered: bool,
+    electrics_damage: f32,
+    engine_speed: f32,
+    engine_sound_speed_int: u32,
+    gear: i32,
+    checkpoint: u32,
+    car_heading: u32,
+    stage_time: u32,
+    time_left: u32,
+    run_ticks: u32,
+    splits_passed: u32,
+    split_times: [u32; 16],
+    split_gaps: [u32; 7],
+    pace_gaps_eased: [u32; 2],
+    mode2_place: u32,
+    false_start_count: u32,
+    car_event_position: u32,
+    car_event_count: u32,
+    car_event_codes: [u32; 8],
+    two_car_place: u32,
+    eased_value: u32,
+    step_clock: u32,
+    tyre_change_state: u32,
+    light_colour: u32,
+    start_slot_value: u32,
+    drive_speed_a: f32,
+    drive_speed_b: f32,
+    brake: u32,
+    electrical_failures: [bool; 7],
+    steer_angle_visual: u32,
+    driven_wheel_turns: [u32; 2],
+    wheel_spring_force: [u32; 4],
+    wheel_squeeze: [f32; 4],
+    skid_grip: [f32; 2],
+    wheel_ground_x: [u32; 4],
+    wheel_ground_height: [u32; 4],
+    wheel_ground_z: [u32; 4],
+    surface_noise_a: u32,
+    surface_noise_b: u32,
     }
-    fn same(&self, to: &C) -> bool {
-        to.bits() == self.word_bits()
+    flags {
+    }
+    places {
+        position,
     }
 }
 
-impl<T: Bits, C: Cell32, const N: usize> Snap<[C; N]> for [T; N] {
-    fn snap(&self, to: &[C; N]) {
-        for (from, to) in self.iter().zip(to) {
-            to.set_bits(from.word_bits());
-        }
-    }
-    fn same(&self, to: &[C; N]) -> bool {
-        self.iter()
-            .zip(to)
-            .all(|(from, to)| to.bits() == from.word_bits())
-    }
-}
+/// The snapshot of every car, as held between `take` and `release`.
+#[derive(Clone)]
+struct CarViews([CarView; BLOCK_COUNT]);
 
-/// The snapshot of every car and whether one is held, kept by the frame owner
-/// (`Frame::cars`) and read by the drawing parts through `scene::workers::DrawReads::frame_cars`.
-pub struct FrameCars {
-    cars: [CarView; BLOCK_COUNT],
-    /// A snapshot is held (between `take` and `release`).
-    held: AtomicBool,
-}
+const NONE_HELD: BadInput = BadInput("a car's snapshot read outside the race's drawing");
+const PAST_THE_BLOCKS: BadInput = BadInput("a car past the blocks");
+
+/// The snapshot as the game's thread holds it, kept by the frame owner (`Frame::cars`): none
+/// outside a frame's drawing. Borrowed for one statement at a time.
+pub struct FrameCars(GameThread<RefCell<Option<CarViews>>>);
 
 impl FrameCars {
     pub const fn new() -> Self {
-        FrameCars {
-            cars: [const { CarView::new() }; BLOCK_COUNT],
-            held: AtomicBool::new(false),
-        }
+        FrameCars(GameThread::new(RefCell::new(None)))
     }
 
     /// Car `n`'s snapshot. Refused outside a frame's drawing (no snapshot held) or past the
     /// blocks.
-    pub fn car(&self, n: usize) -> Result<&CarView, BadInput> {
-        if !self.held.load(Ordering::Acquire) {
-            return Err(BadInput("a car's snapshot read outside the race's drawing"));
+    pub fn car(&self, n: usize) -> Result<CarRef<'_>, BadInput> {
+        FrameCarsRef::from(self).car(n)
+    }
+
+    /// A copy of the snapshot for a drawing scope's parts.
+    pub fn lend(&self) -> LentCars {
+        LentCars(self.0.get().borrow().clone())
+    }
+}
+
+/// A copy of the snapshot lent to the parts of one drawing scope, as it stood when the scope
+/// opened.
+pub struct LentCars(Option<CarViews>);
+
+/// The snapshot as one reader finds it: the game's thread's own, or a drawing part's copy.
+#[derive(Clone, Copy)]
+pub enum FrameCarsRef<'a> {
+    Store(&'a FrameCars),
+    Copy(&'a LentCars),
+}
+
+impl<'a> FrameCarsRef<'a> {
+    /// Car `n`'s snapshot. Refused outside a frame's drawing (no snapshot held) or past the
+    /// blocks.
+    pub fn car(self, n: usize) -> Result<CarRef<'a>, BadInput> {
+        match self {
+            Self::Store(store) => Ref::filter_map(store.0.get().borrow(), |held| {
+                held.as_ref().and_then(|views| views.0.get(n))
+            })
+            .map(CarRef::Store)
+            .map_err(|held| {
+                if held.is_none() {
+                    NONE_HELD
+                } else {
+                    PAST_THE_BLOCKS
+                }
+            }),
+            Self::Copy(lent) => lent
+                .0
+                .as_ref()
+                .ok_or(NONE_HELD)?
+                .0
+                .get(n)
+                .map(CarRef::Copy)
+                .ok_or(PAST_THE_BLOCKS),
         }
-        self.cars.get(n).ok_or(BadInput("a car past the blocks"))
+    }
+}
+
+impl<'a> From<&'a FrameCars> for FrameCarsRef<'a> {
+    fn from(store: &'a FrameCars) -> Self {
+        Self::Store(store)
+    }
+}
+
+impl<'a> From<&'a LentCars> for FrameCarsRef<'a> {
+    fn from(copy: &'a LentCars) -> Self {
+        Self::Copy(copy)
+    }
+}
+
+/// A car's snapshot held while it is read: a borrow of the store's, or a part's copy.
+pub enum CarRef<'a> {
+    Store(Ref<'a, CarView>),
+    Copy(&'a CarView),
+}
+
+impl Deref for CarRef<'_> {
+    type Target = CarView;
+
+    fn deref(&self) -> &CarView {
+        match self {
+            Self::Store(view) => view,
+            Self::Copy(view) => view,
+        }
     }
 }
 
@@ -178,24 +265,23 @@ impl Drop for Held<'_> {
 /// The snapshot of every car block (on the game's thread, before any view is drawn).
 fn take(race: &Race) {
     let blocks = &race.car_blocks().cars;
-    let frame = &race.frame.cars;
-    for (view, car) in frame.cars.iter().zip(blocks) {
-        view.take(car);
-    }
-    frame.held.store(true, Ordering::Release);
+    let views = CarViews(std::array::from_fn(|n| CarView::of(&blocks[n])));
+    *race.frame.cars.0.get().borrow_mut() = Some(views);
 }
 
 /// The drawing is over: the snapshot no longer read (and, with `RC2K_FRAME_VIEW_CHECK`, compared
 /// with the blocks).
 fn release(race: &Race) {
-    let frame = &race.frame.cars;
-    frame.held.store(false, Ordering::Release);
+    let held = race.frame.cars.0.get().borrow_mut().take();
     static CHECK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if !*CHECK.get_or_init(|| std::env::var_os("RC2K_FRAME_VIEW_CHECK").is_some()) {
         return;
     }
+    let Some(held) = held else {
+        return;
+    };
     let blocks = &race.car_blocks().cars;
-    for (n, (view, car)) in frame.cars.iter().zip(blocks).enumerate() {
+    for (n, (view, car)) in held.0.iter().zip(blocks).enumerate() {
         let changed = view.changed(car);
         if !changed.is_empty() {
             crate::program_log::log(&format!(

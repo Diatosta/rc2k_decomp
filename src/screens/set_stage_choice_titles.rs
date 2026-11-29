@@ -39,7 +39,7 @@ pub fn set_stage_choice_titles(
     tables
         .menus
         .labels
-        .set_dword(item_1, s.table.title(&system.records().stage_tables)?)?;
+        .set_dword(item_1, s.table.title(&system.records().stage_tables())?)?;
 
     Ok(())
 }

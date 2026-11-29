@@ -16,6 +16,7 @@
 
 use crate::errors::Refused;
 use crate::race::owner::Race;
+use crate::race::work_store::RaceWorkReads;
 
 /// With `RC2K_MIRROR_ALWAYS` (a check): the mirror drawn in every view, replays' included,
 /// whatever the car's options and the mirror switch say, so that the mirror's drawing can be
@@ -38,10 +39,7 @@ pub fn draw_mirror_view(
     reads: crate::scene::workers::DrawReads<'_>,
 ) -> Result<Option<crate::race::draw_view_scene::ViewOutput>, Refused> {
     view.take_vars(reads);
-    if reads.no_place != 0
-        || reads.work.in_credits()
-        || (reads.switches.scene_set_up() == 0 && !always())
-    {
+    if reads.no_place || reads.work.in_credits() || (!reads.switches.scene_set_up() && !always()) {
         return Ok(None);
     }
     // The main view's depth (`view_depth[1]` as its `scene::set_view_window` leaves it:
@@ -58,7 +56,14 @@ pub fn draw_mirror_view(
         // A mirror starts from no filter switches (`race::view_scratch::filter_input`: only the
         // first view's slot reads the front end's).
         crate::race::draw_view_scene::draw_view_scene(
-            race, scene, input, view, [0; 3], part, reads, None,
+            race,
+            scene,
+            input,
+            view,
+            crate::scene::polygon_work_store::FilterSwitches::default(),
+            part,
+            reads,
+            None,
         )
     })();
     view.vars.borrow_mut().view_scale = saved;

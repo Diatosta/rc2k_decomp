@@ -6,10 +6,8 @@
 //! size / picture size; of the fraction the top eight bits weigh the pixel and its right neighbour,
 //! and the row and the row below (the last row is its own row below). Three bytes of each pixel are
 //! made that way; the fourth is left as it was. The memory is given back. The right neighbour of a
-//! row's last pixel is the next row's first, and for the last row four bytes past the copy. Leaves
-//! the steps (`step_x` .. `step_y_fraction`), the last weights (`weight_x`, `weight_y`), and 0 in
-//! the two counters (`columns_left`, `rows_left`). Refuses sizes of 0, a decoded height above the
-//! row table's room, and null pointers.
+//! row's last pixel is the next row's first, and for the last row four bytes past the copy. Refuses
+//! sizes of 0, a decoded height above the row table's room, and null pointers.
 
 use crate::errors::{BadInput, Refused};
 use crate::gfx::fill_row_table::ROW_TABLE_ROOM;
@@ -17,28 +15,11 @@ use crate::gfx::picture::{has_picture, read_bytes, with_picture};
 use crate::memory::MemoryList;
 use crate::memory::free_list::free_list;
 use crate::memory::plain_buffer::PlainBuffer;
-use std::cell::Cell;
 
 /// The rescaler's variables (`gfx::rescale_picture`, `gfx::rescale_to_surface`).
 pub struct Rescaler {
     /// `Rescaler.copy_memory.head`: the list the copy's memory is on (16 bytes).
     pub copy_memory: crate::memory::PlainList,
-    /// Whole pixels a step across.
-    pub step_x: Cell<u32>,
-    /// The step's fraction.
-    pub step_x_fraction: Cell<u32>,
-    /// Whole rows a step down.
-    pub step_y: Cell<u32>,
-    /// The step's fraction.
-    pub step_y_fraction: Cell<u32>,
-    /// The weight across.
-    pub weight_x: Cell<u32>,
-    /// The weight down.
-    pub weight_y: Cell<u32>,
-    /// The columns left (left at 0).
-    pub columns_left: Cell<u32>,
-    /// The rows left (left at 0).
-    pub rows_left: Cell<u32>,
     /// The pixel's three parts (`rescale_to_surface`), the fourth byte left as it was.
     pub components: PlainBuffer<4>,
 }
@@ -52,14 +33,6 @@ impl Rescaler {
                 cursor: 0,
                 remaining: 0,
             }),
-            step_x: Cell::new(0),
-            step_x_fraction: Cell::new(0),
-            step_y: Cell::new(0),
-            step_y_fraction: Cell::new(0),
-            weight_x: Cell::new(0),
-            weight_y: Cell::new(0),
-            columns_left: Cell::new(0),
-            rows_left: Cell::new(0),
             components: PlainBuffer::new([0; 4]),
         }
     }
@@ -103,7 +76,7 @@ pub(super) fn rescale_picture(
             .wrapping_add(gap as usize);
     }
     // The picture's pixels made in its buffer, four bytes apart, three of each written.
-    let work = with_picture(pictures, |to| {
+    with_picture(pictures, |to| {
         let mut out = 0usize;
         rc2k_core::gfx::picture::rescale(
             &rc2k_core::gfx::picture::Sizes {
@@ -129,14 +102,6 @@ pub(super) fn rescale_picture(
         )
         .expect("the sizes were checked")
     })?;
-    rescaler.step_x.set(work.step_x);
-    rescaler.step_x_fraction.set(work.step_x_fraction);
-    rescaler.step_y.set(work.step_y);
-    rescaler.step_y_fraction.set(work.step_y_fraction);
-    rescaler.weight_x.set(work.weight_x);
-    rescaler.weight_y.set(work.weight_y);
-    rescaler.columns_left.set(0);
-    rescaler.rows_left.set(0);
     free_list(list)?;
     Ok(())
 }

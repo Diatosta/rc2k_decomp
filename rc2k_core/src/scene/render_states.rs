@@ -12,14 +12,19 @@ const fn set(state: u32, value: u32) -> Setting {
     Setting { state, value }
 }
 
+pub const TEXTURE_ADDRESS: u32 = 3;
 pub const Z_ENABLE: u32 = 7;
 pub const Z_WRITE_ENABLE: u32 = 0xE;
+pub const ALPHA_TEST_ENABLE: u32 = 0xF;
 pub const TEXTURE_MAG: u32 = 0x11;
 pub const TEXTURE_MIN: u32 = 0x12;
 pub const SRC_BLEND: u32 = 0x13;
 pub const DEST_BLEND: u32 = 0x14;
 pub const TEXTURE_MAP_BLEND: u32 = 0x15;
+pub const CULL_MODE: u32 = 0x16;
 pub const Z_FUNC: u32 = 0x17;
+pub const ALPHA_REFERENCE: u32 = 0x18;
+pub const ALPHA_FUNC: u32 = 0x19;
 pub const ALPHA_BLEND_ENABLE: u32 = 0x1B;
 pub const FOG_ENABLE: u32 = 0x1C;
 pub const FOG_COLOUR: u32 = 0x22;

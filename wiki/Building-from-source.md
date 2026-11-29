@@ -21,7 +21,7 @@ All commands are run from the repository's top folder. The repository and the cr
 | iPhone / iPad | `./build.sh ios` | Linux, with Apple's iOS SDK from Xcode (`tools/ios/README.md`), or a Mac with Xcode | `dist/ios/Rally Championship.ipa`, unsigned |
 | Android | `tools/android/build.sh [x86_64] [arm64]` | Linux, with the Android SDK and NDK (`tools/android/README.md`) | `dist/android/rc2k-<abi>.apk` |
 | Steam Deck (and older Linux systems) | `./build.sh deck` | Linux, with Docker | `dist/deck/`: `rc2k`, `rally.sh`, `libsteam_api.so` with `RC2K_STEAM=1` |
-| Anbernic RG34XXSP | `./build.sh handheld` | Linux, with Docker | `dist/handheld/`: `rc2k`, `Rally.sh` |
+| Anbernic RG34XXSP | `./build.sh handheld` | Linux, with Docker | `dist/handheld/`: `rc2k`, `Rally.sh`, `rally-image.png` |
 | Web (experimental) | `./build.sh web` | Linux, with Emscripten | `dist/web/`: `rc2k.js`, `rc2k.wasm`, `index.html`, `unzip.js`, `coi-serviceworker.js`, `serve.py`, and the saves page (`saves.html`, `saves.js`, `codes_worker.js`, `rc2k_web_codes.wasm`) |
 
 `./build.sh` with no target lists them. The switches:
@@ -32,7 +32,7 @@ All commands are run from the repository's top folder. The repository and the cr
 | `--debug` | An unoptimised build. |
 | `--deploy` | After building, copy `dist/<target>/` where `deploy.local` says ([below](#deploying)). |
 | `--arch x64` or `--arch a64` | `mac` only: build for Intel or for Apple silicon alone. |
-| `--pgo` | `handheld` only: build with a recorded profile ([below](#a-profile-guided-handheld-build)). |
+| `--pgo` | `linux`, `deck` and `handheld`: build with a recorded profile ([below](#profile-guided-builds)). Stops where the profile has not been made. |
 
 The layout is the same for every target: `dist/<target>/` holds the program and everything it
 needs beside it. For the desktop targets, copy the folder's contents into the game's folder (the
@@ -221,9 +221,9 @@ tools/anbernic/run.sh cargo build --release --target aarch64-unknown-linux-gnu -
 ```
 
 and puts the program, stripped, in `dist/handheld/rc2k` with the device's menu entry
-`Rally.sh` beside it. The program with its line tables stays at
-`target/a64-linux/aarch64-unknown-linux-gnu/release/rc2k`. `--deploy` copies both files to the
-device over SSH. `tools/anbernic/README.md` has the details, including how the game's files
+`Rally.sh` and the entry's picture (`rally-image.png`) beside it. The program with its line tables stays at
+`target/a64-linux/aarch64-unknown-linux-gnu/release/rc2k`. `--deploy` copies the program, the entry
+and its picture to the device over SSH (and lists the picture in the device's game list once). `tools/anbernic/README.md` has the details, including how the game's files
 get onto the device the first time.
 
 ## The web build (experimental)
@@ -267,7 +267,7 @@ on `localhost` / `127.0.0.1` (the page `serve.py` serves) or in a browser where 
   game's own canvas (SDL puts each frame on it from the page's thread).
 - **Gamepads.** SDL's Emscripten gamepad driver reads the page's Gamepad API from the thread that
   started it, which cannot be the worker (it has no `navigator.getGamepads`), so
-  `platform/web_pads.rs` samples the pads on the page's thread and copies each into an SDL
+  `rc2k_platform/src/web_pads.rs` samples the pads on the page's thread and copies each into an SDL
   virtual joystick: a pad with the browser's standard layout becomes a virtual gamepad (menus,
   button pictures and the game's controller code treat it as any gamepad), another a joystick of
   its raw axes and buttons. As the browsers' rule is, a pad shows at its first button press.
@@ -305,7 +305,7 @@ over its place), no socket is opened and Steam is not there.
 | `windows` | the folder `DEPLOY_WINDOWS` names |
 | `windows-x64` | the folder `DEPLOY_WINDOWS_X64` names |
 | `web` | the folder `DEPLOY_WEB` names |
-| `handheld` | the device `ANBERNIC_HOST` names, over SSH: `rc2k` into the game's folder there, `Rally.sh` beside that folder |
+| `handheld` | the device `ANBERNIC_HOST` names, over SSH: `rc2k` into the game's folder there, `Rally.sh` and its picture beside that folder |
 | `mac` | on a Mac, `MAC_GAME_DIR` (default `~/rally`); from Linux, the same folder on the Mac |
 
 A folder is made if it is not there. Files of the same names are replaced, everything else in
@@ -325,7 +325,7 @@ DEPLOY_WINDOWS=/home/sam/games/rally-win
 DEPLOY_WINDOWS_X64=/home/sam/games/rally-win/x64  # started from the game's folder: x64/rc2k.exe
 DEPLOY_WEB=/srv/www/rally
 
-# The handheld (build.sh handheld --deploy, tools/anbernic/pgo.sh, tools/remote.py --handheld)
+# The handheld (build.sh handheld --deploy, tools/pgo/pgo.sh a64, tools/remote.py --handheld)
 ANBERNIC_HOST=root@192.0.2.20
 ANBERNIC_KEY=/home/sam/.ssh/handheld_key          # default: ~/.ssh/rg34xxsp (remote.py has none)
 ANBERNIC_GAME=/userdata/roms/ports/rally          # default: this folder
@@ -348,7 +348,7 @@ starts and plays with or without it. `RC2K_STEAM=1 ./build.sh <target>` is for a
 copies Valve's library (`libsteam_api.so`, `steam_api.dll` / `steam_api64.dll`, `libsteam_api.dylib`) next to the
 program, from the Steamworks SDK's `redistributable_bin` folder (`STEAM_SDK_LOCATION` names the SDK's folder; the
 copy `steamworks-sys` 0.13.0 leaves in cargo's registry is used when it is not set). The program is written against
-the interface versions of that SDK (see `src/net/steam/flat.rs`), so ship that SDK's library.
+the interface versions of that SDK (see `rc2k_platform/src/ffi/steam.rs`), so ship that SDK's library.
 
 ### The older script: `deploy_standalone.sh`
 
@@ -367,12 +367,40 @@ the target, the wrapper takes the game's folder from `STANDALONE_DIR` (or, witho
 folder above `GAME_DIR`) and copies the 32-bit Windows program into it, the 64-bit one into
 its `x64` folder and the Linux one into its `linux` folder, as it always did.
 
-### A profile-guided handheld build
+### Profile-guided builds
 
-`tools/anbernic/pgo.sh` builds an instrumented program, drives it on the handheld to collect a
-profile, and writes `target/a64-pgo/rc2k.profdata`. `./build.sh handheld --pgo` then
-builds with that profile. It needs `llvm-profdata` of the same LLVM version as the Rust
-compiler.
+A profile-guided build (PGO) is built with a record of where the program spends its time: the
+compiler lays the code out and inlines by it. The program does the same with or without a
+profile (replays and races come out identical); it only runs faster. The profile is made on the
+machine that has the game's files, kept per processor kind, and used by the targets of that kind:
+
+| Kind | Made on | Used by `./build.sh <target> --pgo` |
+| --- | --- | --- |
+| `x64` | this machine, headless | `linux`, `deck` |
+| `a64` | the handheld, over SSH | `handheld` |
+
+```sh
+tools/pgo/pgo.sh x64      # builds the game instrumented, trains it, writes target/pgo/x64.profdata
+tools/pgo/pgo.sh a64      # the same on the handheld (RC2K_REMOTE_HOST and RC2K_REMOTE_KEY, or ANBERNIC_HOST / ANBERNIC_KEY in deploy.local)
+./build.sh linux --pgo    # builds with target/pgo/x64.profdata (dist/linux/)
+```
+
+The training (`tools/pgo/train.py`) runs the instrumented program the way a player starts it, by
+its launch switches: the title screens, races in the chase view, on a split screen and in the
+cockpit (snow and rain), with the software renderer as well, a replay played and a replay
+rendered (the first two need replays in slots 0 and 1 of the installed game's `savedata`; the
+handheld trains the title screens and three races). The computer drives the other cars; the
+players' cars stand at the start. The program that is trained is the one that ships: a build with
+a different cargo feature (the `remote` test door, for one) names its functions differently, and a
+profile finds a function by its name.
+
+`./build.sh <target> --pgo` stops, with the reason, where the profile for the target has not been
+made, where `llvm-profdata` is not of the LLVM version of the Rust compiler's (`rustup component
+add llvm-tools` gives the right one) or for a target without a profile-guided build (the
+Windows, macOS, iOS, Android and web builds: a Linux profile does not serve Windows, whose
+function names differ). A function changed since the training is built as without a profile:
+train again after larger changes. A profile-guided build has a cargo folder of its own (`target/linux-pgo`,
+`target/a64-linux-pgo`, `target/deck-pgo`).
 
 ## Running it
 

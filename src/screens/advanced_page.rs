@@ -29,6 +29,8 @@ fn row_name(row: usize) -> u32 {
         Kind::DeleteData => id::DELETE_DATA,
         Kind::ShareLog => id::SHARE_LOG,
         Kind::SmoothFrames => id::SMOOTH_FRAMES,
+        Kind::AutoSaveReplays => id::AUTO_SAVE_REPLAYS,
+        Kind::AutoSaveProgress => id::AUTO_SAVE_PROGRESS,
         Kind::Flag { key, .. } => match key {
             "framecounter" => first(2),
             "nofmv" => first(3),
@@ -138,6 +140,16 @@ pub fn draw_advanced(
                 id::OFF
             }),
             Kind::SmoothFrames => own(if values.smooth_frames {
+                id::ON
+            } else {
+                id::OFF
+            }),
+            Kind::AutoSaveReplays => own(if values.auto_save_replays {
+                id::ON
+            } else {
+                id::OFF
+            }),
+            Kind::AutoSaveProgress => own(if values.auto_save_progress {
                 id::ON
             } else {
                 id::OFF

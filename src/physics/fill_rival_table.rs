@@ -26,7 +26,7 @@ pub fn race_rivals(
         })
         .collect();
     // The standings summary (`RACE_STATE.settings.rivals` is 1 while it is there).
-    if vars.rivals.get() != 0 {
+    if vars.rivals != 0 {
         let rows = tables.summary.with(|t| t.rows)?;
         for (to, r) in rivals.iter_mut().zip(rows.iter()) {
             *to = Rival {

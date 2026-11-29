@@ -1,43 +1,4 @@
-//! A screenshot taken, and the fatal error's own font loaded.
-
-/// What taking a screenshot needs.
-pub trait Shooting {
-    type Error;
-    /// Whether screenshots are on (not 0).
-    fn screenshots_on(&mut self) -> u32;
-    /// Whether the surface is locked already (1).
-    fn surface_locked(&mut self) -> u32;
-    /// `Shots.locked_here`: 1 while the lock is the screenshot's own.
-    fn locked_here(&mut self) -> u32;
-    fn set_locked_here(&mut self, value: u32);
-    /// Locks the surface; true when the lock failed.
-    fn lock(&mut self) -> Result<bool, Self::Error>;
-    /// Writes the screen to a PCX file.
-    fn write(&mut self) -> Result<(), Self::Error>;
-    /// Unlocks the surface.
-    fn unlock(&mut self) -> Result<(), Self::Error>;
-}
-
-/// With screenshots on: the surface locked unless it is (a failed lock ends it), written,
-/// unlocked again if it was locked here; the "locked here" switch 0 at the end.
-pub fn take_screenshot<S: Shooting>(s: &mut S) -> Result<(), S::Error> {
-    if s.screenshots_on() == 0 {
-        return Ok(());
-    }
-    if s.surface_locked() != 1 {
-        if s.lock()? {
-            s.set_locked_here(0);
-            return Ok(());
-        }
-        s.set_locked_here(1);
-    }
-    s.write()?;
-    if s.locked_here() == 1 {
-        s.unlock()?;
-    }
-    s.set_locked_here(0);
-    Ok(())
-}
+//! The fatal error's own font loaded.
 
 /// The jade font's room: its file must be smaller.
 pub const JADE_ROOM: u32 = 0x1400;
@@ -63,60 +24,8 @@ pub fn jade_read(ok: bool, bytes: Option<u32>) -> Result<(), u32> {
 mod tests {
     use super::*;
 
-    struct Fake {
-        on: u32,
-        locked: u32,
-        here: u32,
-        lock_fails: bool,
-        calls: String,
-    }
-
-    impl Shooting for Fake {
-        type Error = ();
-        fn screenshots_on(&mut self) -> u32 {
-            self.on
-        }
-        fn surface_locked(&mut self) -> u32 {
-            self.locked
-        }
-        fn locked_here(&mut self) -> u32 {
-            self.here
-        }
-        fn set_locked_here(&mut self, value: u32) {
-            self.here = value;
-        }
-        fn lock(&mut self) -> Result<bool, ()> {
-            self.calls.push('l');
-            Ok(self.lock_fails)
-        }
-        fn write(&mut self) -> Result<(), ()> {
-            self.calls.push('w');
-            Ok(())
-        }
-        fn unlock(&mut self) -> Result<(), ()> {
-            self.calls.push('u');
-            Ok(())
-        }
-    }
-
-    fn run(on: u32, locked: u32, lock_fails: bool) -> (String, u32) {
-        let mut f = Fake {
-            on,
-            locked,
-            here: 7,
-            lock_fails,
-            calls: String::new(),
-        };
-        take_screenshot(&mut f).unwrap();
-        (f.calls, f.here)
-    }
-
     #[test]
-    fn screenshots() {
-        assert_eq!(run(0, 0, false), (String::new(), 7));
-        assert_eq!(run(1, 0, false), ("lwu".into(), 0));
-        assert_eq!(run(1, 0, true), ("l".into(), 0));
-        assert_eq!(run(1, 1, false), ("w".into(), 0));
+    fn jade_reads() {
         assert_eq!(jade_read(false, None), Err(JADE_UNREAD));
         assert_eq!(jade_read(true, Some(0x1400)), Err(JADE_TOO_BIG));
         assert_eq!(jade_read(true, Some(0x13FF)), Ok(()));

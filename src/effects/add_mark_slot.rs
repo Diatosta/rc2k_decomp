@@ -1,17 +1,21 @@
 //! `effects::add_mark_slot`: the last free slot of the mark slots (from 0x1F down, free
-//! when its life is 0 or less) taken: life 0x3C, the caller's two values, 0, and a float of
+//! when its life is 0 or less) taken: life 0x3C, the caller's two values, and a float of
 //! the slot's own random (the slots' random times 0xC5 plus 0x5D, its low word, plus a
 //! constant). Nothing when none is free.
 //!
-//! `what` is the marks' point the slot sits at and `matrix` its matrix handle
-//! (`mark_slots::VIEW_PLACE_MATRIX`). The float first gets `SlotTuning.first_float`, then the
+//! `what` is the marks' point the slot sits at and `matrix` the matrix it is turned by. The float first gets `SlotTuning.first_float`, then the
 //! random at once: only the second is kept.
 
+use crate::effects::mark_slots::SlotMatrix;
 use crate::math::x87_float as bh;
 
 const TIME: u32 = 0x3C;
 
-pub(super) fn add_mark_slot(what: u32, matrix: u32, effects: &crate::effects::owner::Effects) {
+pub(super) fn add_mark_slot(
+    what: u32,
+    matrix: SlotMatrix,
+    effects: &crate::effects::owner::Effects,
+) {
     let blocks = &effects.blocks;
     let mut slots = blocks.slots.borrow_mut();
     let Some(slot) = slots
@@ -28,7 +32,6 @@ pub(super) fn add_mark_slot(what: u32, matrix: u32, effects: &crate::effects::ow
     let float = bh::stf(bh::int((random & 0xFFFF) as i32) + bh::ld(tuning.base));
     slot.life = TIME;
     slot.point = what;
-    slot.matrix = matrix;
-    slot.spare = 0;
+    slot.matrix = Some(matrix);
     slot.size = float;
 }

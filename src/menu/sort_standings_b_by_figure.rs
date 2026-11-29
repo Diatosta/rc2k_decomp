@@ -8,10 +8,11 @@ use crate::menu::standings::*;
 pub(super) fn sort_standings_b_by_figure(
     menus: &Menus,
     tables: &crate::saves::best_times::BestTables,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     sort_table_b(
         &menus.screens,
-        &menus.play,
+        &data.slots,
         tables,
         rc2k_core::saves::rankings::BKey::Total,
         false,

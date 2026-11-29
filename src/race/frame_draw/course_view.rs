@@ -6,6 +6,7 @@ use crate::math::x87_float as bh;
 use crate::race::owner_course::CourseReads;
 use crate::race::trap::Trap;
 use crate::race::view_scratch::{DrawCtx, SortLists};
+use std::cell::Cell;
 
 /// The shift added to a face's depth before it is tested against the view's depth.
 const DEPTH_SHIFT: f32 = 3_000_000.0;
@@ -60,7 +61,7 @@ pub fn side_widening(
         let size = view.polygon.window.borrow().view_size;
         (size[0], size[1])
     } else {
-        (reads.screen.width.get(), reads.screen.height.get())
+        (reads.screen.width, reads.screen.height)
     };
     rc2k_core::scene::view_window::side_widening(width, height)
 }
@@ -74,7 +75,7 @@ pub fn point_record(
     let record = crate::scene::point_records::of_scene_point(point);
     if crate::scene::point_records::field(ctx.part, record, 0)? != point {
         crate::scene::project_point::make_scene_record(
-            ctx.part, point, record, ctx.reads, ctx.view,
+            ctx.part, point, record, &ctx.reads, ctx.view,
         )?;
     }
     Ok(record)
@@ -94,8 +95,9 @@ pub fn points_there(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), 
 /// `race().frame.view_and_records.view_vars.view_hides` entry is 0, `scene_set_up` is set and the
 /// face's switches word has a bit of `race().frame.frame_work.face_hide_mask`; else by its first
 /// point's record: `object_position` = |x| and `face_depth` = depth + `depth_shift` as whole
-/// numbers, hidden when the depth is below |x| (the sign of the difference). Refused (before
-/// anything): no point records or points.
+/// numbers, hidden when the depth is below |x| (the sign of the difference); on a view wider than
+/// 4:3 a face of corners is hidden only when each of its corners is. Refused (before anything):
+/// no point records or points.
 fn face_hidden(
     ctx: &crate::race::view_scratch::DrawCtx<'_>,
     face: &rc2k_core::race::faces::Face,
@@ -106,31 +108,53 @@ fn face_hidden(
     let shows: u32 = *crate::race::view_vars_store::VIEW_HIDES
         .get(view as usize)
         .ok_or(BadInput("the view hides: a camera view past the table"))?;
-    let hiding = if shows == 0 {
-        ctx.reads.switches.scene_set_up()
-    } else {
-        0
-    };
-    let (_, hidden) = hidden_by_switches(shows, hiding, || {
+    let (_, hidden) = hidden_by_switches(shows, ctx.reads.switches.scene_set_up(), || {
         face.switches() as u32 & ctx.view.face.borrow().face_hide_mask
     });
     if hidden {
         return Ok(true);
     }
     points_there(ctx)?;
-    let record = point_record(ctx, face.point(0))?;
-    let x = bh::to_int(bh::ld(crate::scene::point_records::field(ctx.part, record, 0x10)?).abs());
+    let widening = side_widening(ctx.reads, ctx.view);
+    let cuts = crate::race::view_cuts::off();
+    let (x, depth) = corner_place(ctx, face.point(0))?;
     ctx.view.object.borrow_mut().position[0] = x as u32;
+    ctx.view.object.borrow_mut().face_depth = depth as u32;
+    if cuts.hidden || !hidden_by_depth(depth as u32, x as u32, widening) {
+        return Ok(false);
+    }
+    // On a wide view a face of corners (kinds below 0x10) can reach into the cone from a first
+    // corner outside it: it is hidden only when every corner is.
+    if rc2k_core::race::view::tests_every_corner(widening) && face.kind() < CORNERLESS_KIND {
+        for n in 1..4 {
+            let point = face.point(n);
+            if n == 3 && point == u32::MAX {
+                break;
+            }
+            let (x, depth) = corner_place(ctx, point)?;
+            if !hidden_by_depth(depth as u32, x as u32, widening) {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// The kind from which a face is a single object, placed by its first point only.
+const CORNERLESS_KIND: u8 = 0x10;
+
+/// Scene point `point`'s |x| and its depth plus `DEPTH_SHIFT`, as whole numbers.
+fn corner_place(
+    ctx: &crate::race::view_scratch::DrawCtx<'_>,
+    point: u32,
+) -> Result<(i32, i32), Refused> {
+    let record = point_record(ctx, point)?;
+    let x = bh::to_int(bh::ld(crate::scene::point_records::field(ctx.part, record, 0x10)?).abs());
     let depth = crate::math::x87::add_to_int(
         crate::scene::point_records::field(ctx.part, record, 0x18)?,
         DEPTH_SHIFT,
     );
-    ctx.view.object.borrow_mut().face_depth = depth as u32;
-    Ok(hidden_by_depth(
-        depth as u32,
-        x as u32,
-        side_widening(ctx.reads, ctx.view),
-    ))
+    Ok((x, depth))
 }
 
 /// Works out the depth key of `face` (records of 0x40 at `course_faces`) into
@@ -356,9 +380,11 @@ pub fn face_hide_mask(
 /// Marks the far cells: every `course_grid` cell's top bits cleared (& 0x0FFFFFFF); then each cell
 /// (column x, row z, each less the half `grid_half`) turned by `view_turn_matrix` (the
 /// length of the middle taken): not marked when the length is below 2.0; marked (bit 31) when the
-/// turned z is below 0, or when |x / 2| - 2 is not below z, or when the length is not below `limit`
-/// (as a float). The limit and the turned values are locals: nothing reads them back from
-/// `far_cell_limit`, `turned_x` / `turned_z` or `work_float_b`.
+/// turned z is below 0, or when |x / 2| - 2 is not below z (only on a view up to 16:9: wider, a
+/// cell is left to the faces' own sight test), or when the length is not below `limit` (as a
+/// float). The limit and
+/// the turned values are locals: nothing reads them back from `far_cell_limit`, `turned_x` /
+/// `turned_z` or `work_float_b`.
 pub fn mark_far_cells(
     numbers: &crate::race::numbers_store::Numbers,
     scratch: &crate::race::view_scratch::ViewScratch,
@@ -384,6 +410,7 @@ fn mark_far_cells_with<R: crate::math::x87_float::Rounds>(
     use crate::math::x87::{
         below_or_unordered, float_hypot_with, from_int_with, scaled_abs_less_below_with,
     };
+    let cuts = crate::race::view_cuts::off();
     let mut grid = view.borrow_mut();
     for cell in &mut grid.cells {
         *cell &= 0x0FFF_FFFF;
@@ -399,6 +426,7 @@ fn mark_far_cells_with<R: crate::math::x87_float::Rounds>(
         half => half,
     };
     let mut out = [0u32; 8];
+    let cone_cut = rc2k_core::race::view::cuts_cells_to_cone(widening);
     for cell in 0..0x400u32 {
         let x = (cell & 0x1F).wrapping_sub(half);
         let z = (cell >> 5).wrapping_sub(half);
@@ -410,9 +438,10 @@ fn mark_far_cells_with<R: crate::math::x87_float::Rounds>(
         if below_or_unordered(length, two) {
             continue;
         }
-        let mark = below_or_unordered(z, zero)
-            || !scaled_abs_less_below_with(r, x, point_five, two, z)
-            || !below_or_unordered(length, limit);
+        let mark = ((cone_cut && !cuts.cells)
+            && (below_or_unordered(z, zero)
+                || !scaled_abs_less_below_with(r, x, point_five, two, z)))
+            || (!cuts.distance && !below_or_unordered(length, limit));
         if mark {
             grid.cells[cell as usize] |= 0x8000_0000;
         }
@@ -435,7 +464,7 @@ pub fn prepare_course_view(
         &view.grid,
         &view.vars.borrow(),
     )?;
-    if reads.switches.scene_set_up() == 0 {
+    if !reads.switches.scene_set_up() {
         return Ok(());
     }
     let limit = if reads.vars.checkpoint_count() >= 2 {
@@ -461,22 +490,16 @@ pub fn visible_records(
     view: &crate::race::view_grid::GridSlot,
 ) -> Result<Vec<u32>, BadInput> {
     let grid = view.borrow();
-    let list = rc2k_core::race::view::visible_records(
+    Ok(rc2k_core::race::view::visible_records(
         grid.cells.iter().copied(),
         course.course.get().course_record_count,
-    )
-    .into_iter()
-    .collect();
-    Ok(list)
+    ))
 }
 
 /// Sorts the sort list or the depth list: with two entries or more, the list's quicksort (and its
 /// twin: 8-byte entries by their first dword, the largest first) from its first entry to its last.
 /// Refused (before anything): a sort that would go past the list. `entries` is the list's cells.
-pub fn sort_entries(
-    count: &crate::memory::session::PlainDword,
-    entries: &[crate::memory::session::PlainDword],
-) -> Result<(), Refused> {
+pub fn sort_entries(count: &Cell<u32>, entries: &[Cell<u32>]) -> Result<(), Refused> {
     use rc2k_core::race::quick_sort::Order;
     let n: u32 = count.get();
     crate::race::sorting::sort_cells::<2>(entries, n, 0, Order::Down)

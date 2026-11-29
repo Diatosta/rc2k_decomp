@@ -30,14 +30,15 @@ fn with_target(
     menus: &Menus,
     stepper: Stepper,
     f: impl FnOnce(u32) -> u32,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), BadInput> {
     match stepper.target {
         Target::Chosen(setup) => {
-            let cell = &setup_item(&menus.service, setup).chosen;
+            let cell = &setup_item(&data.service, setup).chosen;
             cell.set(f(cell.get()));
         }
         Target::CarField(field) => {
-            let player = current_player(menus).ok_or(BadInput(
+            let player = current_player(menus, data).ok_or(BadInput(
                 "no current player object: the original reads through null",
             ))?;
             player.update(|q| {
@@ -49,10 +50,17 @@ fn with_target(
     Ok(())
 }
 
-pub fn step(menus: &Menus, stepper: Stepper) -> Result<(), Refused> {
-    with_target(menus, stepper, |value| {
-        rc2k_core::service::repairs::step(value as i32, stepper.max, stepper.up) as u32
-    })?;
+pub fn step(
+    menus: &Menus,
+    stepper: Stepper,
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), Refused> {
+    with_target(
+        menus,
+        stepper,
+        |value| rc2k_core::service::repairs::step(value as i32, stepper.max, stepper.up) as u32,
+        data,
+    )?;
     Ok(())
 }
 

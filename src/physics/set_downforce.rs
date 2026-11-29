@@ -10,7 +10,7 @@ use crate::physics::figures::DOWNFORCE_FACTOR;
 use crate::physics::tables_store::PhysicsTables;
 
 pub(super) fn set_downforce(car: &Car, tables: &mut PhysicsTables) {
-    if car.rear_wheels_off != 0 {
+    if car.rear_wheels_off {
         return;
     }
     let (load, negative) = square_times_plus_times(

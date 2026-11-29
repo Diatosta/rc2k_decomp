@@ -29,9 +29,6 @@ pub fn keys_or(keys: &[u8; KEY_COUNT]) -> u8 {
 /// The cars a race has (the car tables' length).
 pub const CARS: u32 = 8;
 
-/// No device (`FrameWork.listed_car_sounds[0][car]`).
-pub const NO_DEVICE: u32 = u32::MAX;
-
 /// Refused: a current car past the tables (checked before anything else).
 pub fn check_car(car: u32) -> Result<(), Invalid> {
     if car >= CARS {

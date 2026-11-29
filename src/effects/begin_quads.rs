@@ -11,7 +11,7 @@ const STATES: [(u32, u32); 5] = [(4, 0x15), (5, 0x13), (6, 0x14), (0, 0x1C), (1,
 
 /// Sets the texture, the depth state and the render states, then readies the four vertices.
 pub(super) fn begin_quads(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     effects: &crate::effects::owner::Effects,
     scene: &crate::scene::owner::Scene,
 ) {
@@ -34,12 +34,13 @@ pub(super) fn begin_quads(
         };
         let uv = [(a, b), (c, b), (c, d), (a, d)];
         for (k, (u, v)) in uv.into_iter().enumerate() {
-            let at = &buffer.vertices[k];
-            at.rhw.set(rhw);
-            at.colour.set(0xFFFF_FFFF);
-            at.specular.set(0);
-            at.u.set(u);
-            at.v.set(v);
+            let mut vertices = buffer.write();
+            let at = &mut vertices[k];
+            at.rhw = rhw;
+            at.colour = 0xFFFF_FFFF;
+            at.specular = 0;
+            at.u = u;
+            at.v = v;
         }
         scene
             .scratch

@@ -11,10 +11,9 @@ use crate::memory::plain_floats::FloatRowMut;
 use crate::physics::drive_torque_share::drive_torque_share;
 use crate::physics::engine_torque::engine_torque;
 use crate::physics::revs_from_wheels::revs_from_wheels;
+use crate::platform::ffi::imgui::ui::Ui;
 use crate::race::owner::Race;
 use crate::race::owner_shared::RaceShared;
-use crate::scene::owner::Scene;
-use dear_imgui_rs::Ui;
 use std::sync::Mutex;
 
 /// The speed at the graph's right edge.
@@ -95,7 +94,7 @@ fn put_table_places(shared: &RaceShared, saved: [f32; 5]) {
 }
 
 /// `f` run, the variables it writes put back after it.
-fn kept<T>(shared: &RaceShared, scene: &Scene, f: impl FnOnce() -> T) -> T {
+fn kept<T>(shared: &RaceShared, f: impl FnOnce() -> T) -> T {
     let saved_tables = table_places(shared);
     let car = {
         let car = shared.car();
@@ -108,9 +107,7 @@ fn kept<T>(shared: &RaceShared, scene: &Scene, f: impl FnOnce() -> T) -> T {
             car.drive_speed_b,
         )
     };
-    let work = scene.draw_work().clone();
     let result = f();
-    *scene.draw_work_mut() = work;
     put_table_places(shared, saved_tables);
     let mut now = shared.car_mut();
     now.gear = car.0;
@@ -123,10 +120,10 @@ fn kept<T>(shared: &RaceShared, scene: &Scene, f: impl FnOnce() -> T) -> T {
 }
 
 /// The drive at the engine's speed and the car's throttle.
-fn torque(race: &Race, scene: &Scene) {
+fn torque(race: &Race) {
     let shared = &race.shared;
     let course = &race.course;
-    engine_torque(&race.course, &race.shared, scene);
+    engine_torque(&race.course, &race.shared);
     {
         let mut tables = shared.physics_tables_mut();
         tables.drive_ratio = sum_times_int_over_minus(
@@ -138,7 +135,7 @@ fn torque(race: &Race, scene: &Scene) {
         let gear = shared.car().gear;
         tables.drive_torque = mul_div2(
             tables.drive_ratio,
-            &race.gear().drive_torque_figure,
+            race.gear().drive_torque_figure,
             tables.gear_ratios[(gear + 1) as usize],
             course.numbers.k10000,
         );
@@ -150,13 +147,12 @@ fn torque(race: &Race, scene: &Scene) {
         &race.shared.car(),
         &mut race.shared.physics_tables_mut(),
         &race.course.numbers,
-        scene,
     );
 }
 
 /// The drive at `speed`, full throttle: None at or above the limit, or where the engine's
 /// speed is no number (a ratio of 0).
-fn drive_at(race: &Race, scene: &Scene, speed: f32) -> Option<(f32, f32)> {
+fn drive_at(race: &Race, speed: f32) -> Option<(f32, f32)> {
     let shared = &race.shared;
     shared.car_mut().drive_speed_a = speed;
     shared.car_mut().drive_speed_b = speed;
@@ -173,12 +169,12 @@ fn drive_at(race: &Race, scene: &Scene, speed: f32) -> Option<(f32, f32)> {
         return None;
     }
     shared.car_mut().throttle = 0x100;
-    torque(race, scene);
+    torque(race);
     Some((shared.physics_tables().drive_torque, revs / limit))
 }
 
 /// The measuring, without its drawing.
-fn measure(race: &Race, scene: &Scene) -> Option<Measured> {
+fn measure(race: &Race) -> Option<Measured> {
     let shared = &race.shared;
     let course = &race.course;
     let limit = shared.car().engine_speed_limit;
@@ -186,16 +182,15 @@ fn measure(race: &Race, scene: &Scene) -> Option<Measured> {
     if limit.is_nan() || limit <= 0.0 || count == 0 {
         return None;
     }
-    let figure = |f: &dyn crate::memory::session::FloatLike| f.get();
-    let up = figure(&race.gear().shift_up_point);
-    let clutch = figure(&race.gear().shift_down_clutch_point);
-    let down = figure(&race.gear().shift_down_point);
+    let up = race.gear().shift_up_point;
+    let clutch = race.gear().shift_down_clutch_point;
+    let down = race.gear().shift_down_point;
     let (air, rolling) = (
         course.numbers.air_drag.get(),
         course.numbers.rolling_drag.get(),
     );
     let k = course.numbers.k10000.get();
-    Some(kept(shared, scene, || {
+    Some(kept(shared, || {
         let mut gears = Vec::new();
         let mut best = [f32::MIN; POINTS];
         for gear in 1..=count {
@@ -203,7 +198,7 @@ fn measure(race: &Race, scene: &Scene) -> Option<Measured> {
             let mut curve = Vec::new();
             for (n, best) in best.iter_mut().enumerate() {
                 let speed = n as f32 / POINTS as f32 * TOP_SPEED;
-                let Some((drive, part)) = drive_at(race, scene, speed) else {
+                let Some((drive, part)) = drive_at(race, speed) else {
                     continue;
                 };
                 *best = best.max(drive);
@@ -242,7 +237,7 @@ fn measure(race: &Race, scene: &Scene) -> Option<Measured> {
 
 /// The car's speed and its drive right now, full throttle, in a forward gear
 /// below the limit.
-fn cursor(race: &Race, scene: &Scene) -> Option<(f32, f32, f32, i32)> {
+fn cursor(race: &Race) -> Option<(f32, f32, f32, i32)> {
     let shared = &race.shared;
     let gear = shared.car().gear;
     let speed = shared.car().drive_speed_a;
@@ -253,17 +248,17 @@ fn cursor(race: &Race, scene: &Scene) -> Option<(f32, f32, f32, i32)> {
     {
         return None;
     }
-    let (drive, part) = kept(&race.shared, scene, || drive_at(race, scene, speed))?;
+    let (drive, part) = kept(&race.shared, || drive_at(race, speed))?;
     Some((speed, drive, part, gear))
 }
 
 /// The tab.
-pub fn tab(race: &Race, scene: &Scene, ui: &Ui) {
+pub fn tab(race: &Race, ui: &Ui) {
     let mut measured = MEASURED
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     if ui.button("Measure the car") || measured.is_none() {
-        *measured = measure(race, scene);
+        *measured = measure(race);
     }
     ui.same_line();
     ui.text_disabled("the last car simulated, full throttle; measure again after a change of car");
@@ -291,7 +286,7 @@ pub fn tab(race: &Race, scene: &Scene, ui: &Ui) {
     ui.text_colored(DRAG, "drag");
     ui.same_line();
     ui.text_colored(NET, "best drive less drag");
-    let live = cursor(race, scene);
+    let live = cursor(race);
     let high = m
         .gears
         .iter()
@@ -331,7 +326,7 @@ pub fn tab(race: &Race, scene: &Scene, ui: &Ui) {
         .iter()
         .zip(&race.gear().test_gears)
         .enumerate()
-        .map(|(n, (s, g))| (n as f32, s.get(), (g.get() as usize).min(6)))
+        .map(|(n, (s, g))| (n as f32, *s, (*g as usize).min(6)))
         .collect();
     let top = samples.iter().map(|s| s.1).fold(0.0_f32, f32::max);
     if top > 0.0 {
@@ -380,15 +375,10 @@ mod tests {
                     car.drive_speed_a.to_bits(),
                     car.drive_speed_b.to_bits(),
                 ),
-                format!("{:?}", crate::test_support::own::scene().draw_work()),
             )
         };
         let before = snapshot();
-        let m = measure(
-            crate::test_support::own::race(),
-            crate::test_support::own::scene(),
-        )
-        .expect("a car");
+        let m = measure(crate::test_support::own::race()).expect("a car");
         assert_eq!(snapshot(), before);
         assert_eq!(m.gears.len(), 1);
         assert!(!m.gears[0].is_empty());
@@ -403,13 +393,7 @@ mod tests {
         let _lock = crate::test_support::test_lock();
         let was = shared.car().engine_speed_limit;
         shared.car_mut().engine_speed_limit = 0.0;
-        assert!(
-            measure(
-                crate::test_support::own::race(),
-                crate::test_support::own::scene()
-            )
-            .is_none()
-        );
+        assert!(measure(crate::test_support::own::race()).is_none());
         shared.car_mut().engine_speed_limit = was;
     }
 }

@@ -12,11 +12,12 @@
 //! `apply` here).
 
 use crate::errors::BadInput;
-use crate::menu::owner::{Menus, Screens};
+use crate::menu::owner::Screens;
 use crate::race::owner::Race;
 use crate::records::stages_store::{RecordRef, RecordTable};
 use crate::saves::drivers::Driver;
 use rc2k_core::Invalid;
+use rc2k_core::files::records::RecordKind;
 use rc2k_core::saves::defaults::{Filled, Record};
 
 /// A piece written to the game's log: a text or a number, with or without a new line after it.
@@ -47,7 +48,7 @@ pub(super) fn to_nowhere(_: Piece) {}
 pub(super) struct GameSource<'a> {
     pub log: Log<'a>,
     pub so: crate::strings::append_string_by_id::StringOwners<'a>,
-    pub menus: &'a Menus,
+    pub data: &'a crate::game_data::owner::GameData,
     pub race: &'a Race,
 }
 
@@ -61,7 +62,7 @@ impl rc2k_core::saves::defaults::Source for GameSource<'_> {
     }
 
     fn driver(&mut self, number: u32) -> Result<rc2k_core::saves::defaults::Driver, Invalid> {
-        let driver = Driver::of(self.menus, number).map_err(|e| Invalid(e.0))?;
+        let driver = Driver::of(&self.data.cars, number).map_err(|e| Invalid(e.0))?;
         let (name_id, name) = driver.name(self.so).map_err(|e| Invalid(e.0))?;
         Ok(rc2k_core::saves::defaults::Driver {
             fields: [driver.class(), driver.nation(), driver.car()],
@@ -103,7 +104,7 @@ pub fn read_record(
     let r = record.record(stages)?;
     let times = r.class_times();
     Ok(Record {
-        tag: r.tag(),
+        kind: r.kind(),
         track: r.track(),
         length: times[0],
         time: times[3],
@@ -116,7 +117,7 @@ pub fn read_record(
 #[derive(Clone, Copy)]
 pub enum Target<'a> {
     Stages(&'a crate::memory::owned::Owned<rc2k_core::saves::entries::StageTimes>),
-    Rally(&'a [crate::saves::best_times_store::TimeEntry; 20]),
+    Rally(&'a std::cell::RefCell<[rc2k_core::saves::entries::BestTime; 20]>),
 }
 
 /// Writes what a function of the time tables worked out: its blocks into `tables` (the
@@ -136,16 +137,20 @@ pub fn apply(
                     for (n, e) in block.entries.iter().enumerate() {
                         all.get_mut(block.first + n)
                             .ok_or(BadInput("a made-up time past its table"))?
-                            .fill_made_up(e, block.time_at == 0x18);
+                            .fill_made_up(e, block.field);
                     }
                     Ok::<_, BadInput>(())
                 })??,
                 Target::Rally(table) => {
+                    let mut table = table.borrow_mut();
                     for (n, e) in block.entries.iter().enumerate() {
-                        table
-                            .get(block.first + n)
-                            .ok_or(BadInput("a made-up time past its table"))?
-                            .fill_made_up(e, block.time_at)?;
+                        let entry = table
+                            .get_mut(block.first + n)
+                            .ok_or(BadInput("a made-up time past its table"))?;
+                        if e.driver.name.len() > rc2k_core::saves::entries::NAME_ROOM {
+                            return Err(BadInput("a made-up name longer than the name field"));
+                        }
+                        entry.fill_made_up(e, block.field);
                     }
                 }
             }
@@ -168,7 +173,7 @@ pub fn records(
     table: RecordTable,
 ) -> Result<usize, BadInput> {
     for n in 1..=0x1000u32 {
-        if table.row(stages, n)?.tag(stages) == u32::MAX {
+        if table.row(stages, n)?.kind(stages) == RecordKind::End {
             return Ok(n as usize);
         }
     }

@@ -50,8 +50,6 @@ pub struct FrameWork {
     pub sun_size: u32,
     /// Whether the mirror's picture is wanted this frame.
     pub mirror_wanted: bool,
-    /// The mirror's switch, used by `race::frame_views`.
-    pub mirror_switch: u32,
     /// The views' values kept between steps of `race::frame_views`.
     pub view_kept: [u32; 2],
     /// The view textures to load again, one bit each.
@@ -62,13 +60,13 @@ pub struct FrameWork {
     /// `effects::stage_record`'s number, [7] `effects::draw_plane`'s switch and `effects::pong`'s
     /// shown flag.
     pub lead_kept: [u32; 8],
-    /// Each car's listed sound, -1 for none.
-    pub listed_car_sounds: [u32; 8],
+    /// Each car's listed sound, none when it is not listed.
+    pub listed_car_sounds: [Option<u32>; 8],
     /// Set while a view is being drawn.
-    pub drawing: u32,
+    pub drawing: bool,
     /// 1 while the replay's still frame is shown (set and cleared by `race::show_replay_still`);
     /// `race::lay_skidmarks_if_on` lays no skid marks while it is set.
-    pub replay_still_on: u32,
+    pub replay_still_on: bool,
     /// The corner each map picture was last drawn at (`rc2k_core::race::map::PICTURES`, by the
     /// picture), none while it holds no drawn map (`race::map_scroll`).
     pub map_pictures: [Option<[u32; 2]>; rc2k_core::race::map::PICTURES],
@@ -94,14 +92,13 @@ impl FrameWork {
             view_out: 0,
             sun_size: 0,
             mirror_wanted: false,
-            mirror_switch: 0,
             view_kept: [0; 2],
             view_textures_forgotten: 0,
             kind_textures_done: 0,
             lead_kept: [0; 8],
-            listed_car_sounds: [0; 8],
-            drawing: 0,
-            replay_still_on: 0,
+            listed_car_sounds: [Some(0); 8],
+            drawing: false,
+            replay_still_on: false,
             map_pictures: [None; rc2k_core::race::map::PICTURES],
             camera_car: [0; 3],
             part_place: [0xFFFFA000, 0xC000, 0x20000],
@@ -121,7 +118,7 @@ pub enum FrameWorkRef<'a> {
 
 impl FrameWorkRef<'_> {
     /// Each car's listed sound.
-    pub fn listed_car_sounds(self) -> [u32; 8] {
+    pub fn listed_car_sounds(self) -> [Option<u32>; 8] {
         match self {
             Self::Store(store) => store.borrow().listed_car_sounds,
             Self::Copy(record) => record.listed_car_sounds,
@@ -129,7 +126,7 @@ impl FrameWorkRef<'_> {
     }
 
     /// Whether a view is being drawn.
-    pub fn drawing(self) -> u32 {
+    pub fn drawing(self) -> bool {
         match self {
             Self::Store(store) => store.borrow().drawing,
             Self::Copy(record) => record.drawing,

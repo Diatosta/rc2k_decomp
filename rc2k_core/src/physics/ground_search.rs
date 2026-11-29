@@ -19,8 +19,11 @@ pub enum FaceTest {
     Flags(u32),
     /// Out at an edge: its ends are the same place, or the point is on its other side.
     Edge,
-    /// Inside: the half (0, or 1 for a quad's second) and its three corners (face offsets).
-    Inside { half: u32, corners: [u32; 3] },
+    /// Inside: whether it is a quad's second half, and its three corners (face offsets).
+    Inside {
+        second_half: bool,
+        corners: [u32; 3],
+    },
 }
 
 /// One edge between two corners (face offsets): `side` answers `None` when its ends are the
@@ -48,7 +51,7 @@ pub fn face_under_point(
         return FaceTest::Flags(f);
     }
     let first = FaceTest::Inside {
-        half: 0,
+        second_half: false,
         corners: [4, 8, 0xC],
     };
     if corner(0xC) == corner(0x10) {
@@ -67,7 +70,7 @@ pub fn face_under_point(
         Some(true) => {
             if inner(&mut side, 0x10, 0xC) && inner(&mut side, 8, 0x10) {
                 FaceTest::Inside {
-                    half: 1,
+                    second_half: true,
                     corners: [0x10, 0xC, 8],
                 }
             } else {

@@ -56,9 +56,11 @@ is on [Differences from the original](Differences-from-the-original).
 
 The program does not have to be among the CD's files. Started in a folder with no game data,
 it opens a page that asks for the game's folder or a zip of it (pick one, or drop it on the
-window); `--game-data <folder or zip>` names it on the command line. What it finds decides
+window); `--game-data <folder or zip>` names it on the command line. The game's folder may lie up
+to three folders inside what is picked. What it finds decides
 what happens next: the CD's files start the installer, an installed game is played where it
-is ([Running and options](Running-and-options)).
+is ([Running and options](Running-and-options)). A zip is unpacked first (a page shows how
+far it is); its layout is the one [Android's zip](Android#the-zip) has.
 
 ### Where the game goes
 
@@ -92,7 +94,7 @@ ends. A program that does not run from a bundle installs as on Linux.
 
 Moved, a bundle that holds `Contents/Resources/files` still runs from its new place: it always
 reads its files from itself and writes in Application Support. A bundle placed next to a game
-folder (`files`, `var`, `savedata` beside it) runs in that folder as before.
+folder (`files`, `var`, `savedata` beside it) runs in that folder.
 
 The folder field of the installer's folder page shows a path longer than the box by its end,
 with "..." in place of the start.
@@ -208,7 +210,7 @@ checkout, with `ANBERNIC_HOST` in `deploy.local`) copies all three files and doe
 To update, copy `rc2k` again (step 3). The saved games are in
 `/userdata/roms/ports/rally/savedata`, the log in `/userdata/roms/ports/rally/rc2k.log`.
 
-On the stock system the game's folder was `/mnt/mmc/Roms/APPS/rally`; `Rally.sh` names
+On the device's stock system the game's folder is `/mnt/mmc/Roms/APPS/rally`; `Rally.sh` names
 Knulli's folder, so it has to be edited there. More for developers is in
 `tools/anbernic/README.md` in the repository.
 

@@ -7,15 +7,10 @@ use crate::owners::Owners;
 use crate::platform::ffi::sdl_camera::{self, Camera, Frame, Permission};
 use crate::platform::pointer;
 use crate::save_code::page_draw as draw;
+use rc2k_core::input::scan_codes;
 use rc2k_core::saves::code::parts::{self, Assembly, Part, Taken};
 use rc2k_core::saves::code::{START, qr};
 use rc2k_core::strings::own::id;
-
-const KEY_ESCAPE: u8 = 0x01;
-const KEY_ENTER: u8 = 0x1C;
-const KEY_TAB: u8 = 0x0F;
-const KEY_LEFT: u8 = 0x68;
-const KEY_RIGHT: u8 = 0x69;
 
 /// Where frames come from.
 enum Source {
@@ -235,9 +230,7 @@ pub fn run(o: Owners<'static>) -> Result<Option<String>, u32> {
                 Read::Nothing => {}
             }
         }
-        if o.gfx.locked.surface.get() == 1 {
-            crate::platform::unlock_surface(o.gfx);
-        }
+        crate::shell::screen::unlock_surface(o.gfx);
         let Some(locked) = crate::gfx::with_locked_surface::lock(o.gfx, o.system) else {
             return Ok(None);
         };
@@ -253,9 +246,9 @@ pub fn run(o: Owners<'static>) -> Result<Option<String>, u32> {
             return Ok(None);
         }
         let step = match crate::input::take_key::take_key(o.input) {
-            KEY_ESCAPE | KEY_ENTER => return Ok(None),
-            KEY_LEFT => count - 1,
-            KEY_RIGHT | KEY_TAB => 1,
+            scan_codes::ESCAPE | scan_codes::ENTER => return Ok(None),
+            scan_codes::LEFT => count - 1,
+            scan_codes::RIGHT | scan_codes::TAB => 1,
             _ => 0,
         };
         if step != 0 && count > 1 {

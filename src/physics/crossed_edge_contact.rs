@@ -36,7 +36,9 @@ fn side(path: &Path, x: u32, z: u32) -> bool {
 // Core: `rc2k_core::physics::walls::{path_side, crossed_edge}`.
 pub fn steps(c: &ContactInputs<'_>, car: &mut Car) -> Result<(), Refused> {
     let probes = c.ground.probes.borrow().clone();
-    let k = probes.crossed_probe as usize;
+    let k = probes
+        .crossed_probe
+        .ok_or(crate::errors::BadInput("no probe point crossed an edge"))? as usize;
     let path = Path {
         before: (probes.saved_probe_x[k], probes.saved_probe_z[k]),
         now: (probes.probe_x[k], probes.probe_z[k]),
@@ -104,5 +106,8 @@ pub fn steps(c: &ContactInputs<'_>, car: &mut Car) -> Result<(), Refused> {
 
 /// The probe checked: refused past 0x3F.
 pub fn check_probe(probes: &ProbeLists) -> Result<(), Refused> {
-    Ok(walls::check_probe(probes.crossed_probe)?)
+    let n = probes
+        .crossed_probe
+        .ok_or(crate::errors::BadInput("no probe point crossed an edge"))?;
+    Ok(walls::check_probe(n)?)
 }

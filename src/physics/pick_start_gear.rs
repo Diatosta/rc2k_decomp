@@ -38,7 +38,7 @@ pub(super) fn pick_start_gear(
         car.gear = gear;
         revs_speed(car, tables)?;
         car.engine_speed = over_top(car);
-        Ok(below(car.engine_speed, gear_figures.shift_up_point.get()))
+        Ok(below(car.engine_speed, gear_figures.shift_up_point))
     })?;
     let Some(gear) = taken else {
         return Ok(());

@@ -11,6 +11,7 @@ use crate::input::osk_draw::fill;
 use crate::owners::Owners;
 use crate::platform::pointer;
 use crate::text::draw_text::{GameCanvas, draw_text_at};
+use rc2k_core::input::scan_codes;
 use rc2k_core::race::render_dialog::{Quality, VideoEncoder};
 use rc2k_core::strings::own::id;
 use std::path::PathBuf;
@@ -337,9 +338,7 @@ fn watch(o: Owners<'static>, render: &Render, mut child: Child) -> Ended {
         if let Some((_, frames)) = progress {
             pace.note(began.elapsed().as_secs_f64(), frames);
         }
-        if o.gfx.locked.surface.get() == 1 {
-            crate::platform::unlock_surface(o.gfx);
-        }
+        crate::shell::screen::unlock_surface(o.gfx);
         let Some(locked) = crate::gfx::with_locked_surface::lock(o.gfx, o.system) else {
             return stop(&mut child);
         };
@@ -350,7 +349,7 @@ fn watch(o: Owners<'static>, render: &Render, mut child: Child) -> Ended {
         }
         crate::input::menu_pad::take_answer(o.input);
         let key = crate::input::take_key::take_key(o.input);
-        let (buttons, x, y) = crate::input::keys::unpack_mouse(&o.input.devices);
+        let rc2k_core::input::frame::Mouse { buttons, x, y } = o.input.devices.mouse();
         // The button is where the panel was laid out.
         let (x, y) = panel.point(x, y);
         let down = buttons & 1 != 0;
@@ -371,7 +370,11 @@ fn watch(o: Owners<'static>, render: &Render, mut child: Child) -> Ended {
             clicked |= hit;
         }
         was_down = down;
-        if matches!(key, 0x01 | 0x1C | 0x60) || clicked {
+        if matches!(
+            key,
+            scan_codes::ESCAPE | scan_codes::ENTER | scan_codes::PAD_ENTER
+        ) || clicked
+        {
             return stop(&mut child);
         }
     }

@@ -62,8 +62,8 @@ pub(super) fn tick_clock(
     let mut c = setup.clock.borrow_mut();
     {
         let clock: u32 = shared.run().scene_clock;
-        if c.started == 0 {
-            c.started = 1;
+        if !c.started {
+            c.started = true;
             c.last = clock;
             c.now = clock;
             c.before = clock;
@@ -76,7 +76,7 @@ pub(super) fn tick_clock(
         c.before = last;
         c.last = clock;
         let marks = crate::effects::setup::effects_settings(effects)?;
-        let ticks = if marks.other_marks_shown.get() == 1 {
+        let ticks = if marks.other_marks_shown == 1 {
             clock.wrapping_sub(last)
         } else {
             0
@@ -106,7 +106,7 @@ const CURVE_RECORDS: u32 = 0x20;
 /// - the copy's 0 .. 0xFFD less a ramp from 0 by (copy 0xFFF - copy 0) / 0x1000;
 /// - 0x800 times three 20-bit randoms and (the seed >> 30, three bits) times 0.0625 plus
 ///   `SnowLight.spread_base`; then 0x800 times two remainders (of a division by 0xC00);
-/// - `SnowState.flag` 0, the 0x20 records' four quarters, the three quads.
+/// - the 0x20 records' four quarters, the three quads.
 ///
 /// Refuses a divisor that is 0 or 1 or -1 (the division would trap).
 // The logic is in `rc2k_core::effects::noise::{walk, smooth, random_tables, record_values}`
@@ -184,7 +184,6 @@ pub(super) fn make_noise_curve(
         }
     }
     effects.setup.work.borrow_mut().seed = t.seed;
-    weather.snow.borrow_mut().flag = 0;
     let values = light.record_values.map(f32::to_bits);
     let layout = core::record_values(values);
     for record in weather
@@ -219,6 +218,7 @@ pub(super) fn make_noise_curve(
 /// the one record the settings flag stands for); refused while it is not set.
 pub fn effects_settings(
     effects: &crate::effects::owner::Effects,
-) -> Result<&'static crate::race::effects_settings_store::EffectsSettings, BadInput> {
+) -> Result<std::cell::Ref<'static, crate::race::effects_settings_store::EffectsSettings>, BadInput>
+{
     effects.settings()
 }

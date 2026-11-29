@@ -1,7 +1,7 @@
 use super::*;
 use crate::math::cell_x87::PlainX87;
 use crate::math::x87_float::compare;
-use crate::physics::store::laid;
+use crate::physics::store::place;
 use crate::test_support::own::race;
 
 /// The status word of the engine's speed against its limit times the factor.
@@ -29,11 +29,11 @@ fn blocks() -> Vec<Block> {
                     writes: &[],
                 },
                 Operand::Buffer {
-                    reads: &[(laid!(0x35B35C), In::F)],
+                    reads: &[(place!(fixed_point_scale), In::F)],
                     writes: &[
-                        (laid!(0x35B3F8), Out::F),
-                        (laid!(0x35B3FC), Out::F),
-                        (laid!(0x35B400), Out::F),
+                        (place!(ride_height_share), Out::F),
+                        (place!(stiffness_share), Out::F),
+                        (place!(brake_balance_share), Out::F),
                     ],
                 },
             ],
@@ -45,9 +45,9 @@ fn blocks() -> Vec<Block> {
             operands: vec![
                 Operand::Buffer {
                     reads: &[
-                        (laid!(0x35B34C), In::F),
-                        (laid!(0x35B3FC), In::F),
-                        (laid!(0x35B474), In::F),
+                        (place!(gauge_top), In::F),
+                        (place!(stiffness_share), In::F),
+                        (place!(wheel_stiffness_lerp[0]), In::F),
                     ],
                     writes: &[],
                 },
@@ -58,21 +58,21 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                wheel_stiffness_from_share(
-                    dm(a[0]),
-                    dm(a[0]).wheel_stiffness_lerp[0],
-                    &mut crate::test_support::own::race()
-                        .shared
-                        .car_mut()
-                        .wheel_stiffness[0],
-                );
+                crate::test_support::own::race()
+                    .shared
+                    .car_mut()
+                    .wheel_stiffness[0] =
+                    wheel_stiffness_from_share(dm(a[0]), dm(a[0]).wheel_stiffness_lerp[0]);
             },
         },
         Block {
             name: "damage_factors line 63",
             operands: vec![
                 Operand::Buffer {
-                    reads: &[(laid!(0x35B34C), In::F), (laid!(0x35B3F8), In::F)],
+                    reads: &[
+                        (place!(gauge_top), In::F),
+                        (place!(ride_height_share), In::F),
+                    ],
                     writes: &[],
                 },
                 Operand::RaceBlock {
@@ -82,20 +82,17 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                wheel_ride_height_from_share(
-                    dm(a[0]),
-                    &mut crate::test_support::own::race()
-                        .shared
-                        .car_mut()
-                        .wheel_ride_height[0],
-                );
+                crate::test_support::own::race()
+                    .shared
+                    .car_mut()
+                    .wheel_ride_height[0] = wheel_ride_height_from_share(dm(a[0]));
             },
         },
         Block {
             name: "damage_factors line 71",
             operands: vec![
                 Operand::Buffer {
-                    reads: &[(laid!(0x35B34C), In::F), (laid!(0x35B350), In::F)],
+                    reads: &[(place!(gauge_top), In::F), (place!(gauge_low), In::F)],
                     writes: &[],
                 },
                 Operand::RaceBlock {
@@ -107,11 +104,9 @@ fn blocks() -> Vec<Block> {
             plain: |a| {
                 let mut car = crate::test_support::own::race().shared.car_mut();
                 let car = &mut *car;
-                fail_wheel(
-                    dm(a[0]),
-                    &mut car.wheel_stiffness[0],
-                    &mut car.wheel_ride_height[0],
-                );
+                let worn_out = worn_out_wheel(dm(a[0]));
+                car.wheel_stiffness[0] = worn_out.stiffness;
+                car.wheel_ride_height[0] = worn_out.ride_height;
             },
         },
         Block {
@@ -119,9 +114,9 @@ fn blocks() -> Vec<Block> {
             operands: vec![
                 Operand::Buffer {
                     reads: &[
-                        (laid!(0x35B34C), In::F),
-                        (laid!(0x35B3FC), In::F),
-                        (laid!(0x35B478), In::F),
+                        (place!(gauge_top), In::F),
+                        (place!(stiffness_share), In::F),
+                        (place!(wheel_stiffness_lerp[1]), In::F),
                     ],
                     writes: &[],
                 },
@@ -132,21 +127,21 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                wheel_stiffness_from_share(
-                    dm(a[0]),
-                    dm(a[0]).wheel_stiffness_lerp[1],
-                    &mut crate::test_support::own::race()
-                        .shared
-                        .car_mut()
-                        .wheel_stiffness[1],
-                );
+                crate::test_support::own::race()
+                    .shared
+                    .car_mut()
+                    .wheel_stiffness[1] =
+                    wheel_stiffness_from_share(dm(a[0]), dm(a[0]).wheel_stiffness_lerp[1]);
             },
         },
         Block {
             name: "damage_factors line 91",
             operands: vec![
                 Operand::Buffer {
-                    reads: &[(laid!(0x35B34C), In::F), (laid!(0x35B3F8), In::F)],
+                    reads: &[
+                        (place!(gauge_top), In::F),
+                        (place!(ride_height_share), In::F),
+                    ],
                     writes: &[],
                 },
                 Operand::RaceBlock {
@@ -156,20 +151,17 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                wheel_ride_height_from_share(
-                    dm(a[0]),
-                    &mut crate::test_support::own::race()
-                        .shared
-                        .car_mut()
-                        .wheel_ride_height[1],
-                );
+                crate::test_support::own::race()
+                    .shared
+                    .car_mut()
+                    .wheel_ride_height[1] = wheel_ride_height_from_share(dm(a[0]));
             },
         },
         Block {
             name: "damage_factors line 99",
             operands: vec![
                 Operand::Buffer {
-                    reads: &[(laid!(0x35B34C), In::F), (laid!(0x35B350), In::F)],
+                    reads: &[(place!(gauge_top), In::F), (place!(gauge_low), In::F)],
                     writes: &[],
                 },
                 Operand::RaceBlock {
@@ -181,11 +173,9 @@ fn blocks() -> Vec<Block> {
             plain: |a| {
                 let mut car = crate::test_support::own::race().shared.car_mut();
                 let car = &mut *car;
-                fail_wheel(
-                    dm(a[0]),
-                    &mut car.wheel_stiffness[1],
-                    &mut car.wheel_ride_height[1],
-                );
+                let worn_out = worn_out_wheel(dm(a[0]));
+                car.wheel_stiffness[1] = worn_out.stiffness;
+                car.wheel_ride_height[1] = worn_out.ride_height;
             },
         },
         Block {
@@ -193,9 +183,9 @@ fn blocks() -> Vec<Block> {
             operands: vec![
                 Operand::Buffer {
                     reads: &[
-                        (laid!(0x35B34C), In::F),
-                        (laid!(0x35B3FC), In::F),
-                        (laid!(0x35B47C), In::F),
+                        (place!(gauge_top), In::F),
+                        (place!(stiffness_share), In::F),
+                        (place!(wheel_stiffness_lerp[2]), In::F),
                     ],
                     writes: &[],
                 },
@@ -206,21 +196,21 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                wheel_stiffness_from_share(
-                    dm(a[0]),
-                    dm(a[0]).wheel_stiffness_lerp[2],
-                    &mut crate::test_support::own::race()
-                        .shared
-                        .car_mut()
-                        .wheel_stiffness[2],
-                );
+                crate::test_support::own::race()
+                    .shared
+                    .car_mut()
+                    .wheel_stiffness[2] =
+                    wheel_stiffness_from_share(dm(a[0]), dm(a[0]).wheel_stiffness_lerp[2]);
             },
         },
         Block {
             name: "damage_factors line 119",
             operands: vec![
                 Operand::Buffer {
-                    reads: &[(laid!(0x35B34C), In::F), (laid!(0x35B3F8), In::F)],
+                    reads: &[
+                        (place!(gauge_top), In::F),
+                        (place!(ride_height_share), In::F),
+                    ],
                     writes: &[],
                 },
                 Operand::RaceBlock {
@@ -230,20 +220,17 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                wheel_ride_height_from_share(
-                    dm(a[0]),
-                    &mut crate::test_support::own::race()
-                        .shared
-                        .car_mut()
-                        .wheel_ride_height[2],
-                );
+                crate::test_support::own::race()
+                    .shared
+                    .car_mut()
+                    .wheel_ride_height[2] = wheel_ride_height_from_share(dm(a[0]));
             },
         },
         Block {
             name: "damage_factors line 127",
             operands: vec![
                 Operand::Buffer {
-                    reads: &[(laid!(0x35B34C), In::F), (laid!(0x35B350), In::F)],
+                    reads: &[(place!(gauge_top), In::F), (place!(gauge_low), In::F)],
                     writes: &[],
                 },
                 Operand::RaceBlock {
@@ -255,11 +242,9 @@ fn blocks() -> Vec<Block> {
             plain: |a| {
                 let mut car = crate::test_support::own::race().shared.car_mut();
                 let car = &mut *car;
-                fail_wheel(
-                    dm(a[0]),
-                    &mut car.wheel_stiffness[2],
-                    &mut car.wheel_ride_height[2],
-                );
+                let worn_out = worn_out_wheel(dm(a[0]));
+                car.wheel_stiffness[2] = worn_out.stiffness;
+                car.wheel_ride_height[2] = worn_out.ride_height;
             },
         },
         Block {
@@ -267,9 +252,9 @@ fn blocks() -> Vec<Block> {
             operands: vec![
                 Operand::Buffer {
                     reads: &[
-                        (laid!(0x35B34C), In::F),
-                        (laid!(0x35B3FC), In::F),
-                        (laid!(0x35B480), In::F),
+                        (place!(gauge_top), In::F),
+                        (place!(stiffness_share), In::F),
+                        (place!(wheel_stiffness_lerp[3]), In::F),
                     ],
                     writes: &[],
                 },
@@ -280,21 +265,21 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                wheel_stiffness_from_share(
-                    dm(a[0]),
-                    dm(a[0]).wheel_stiffness_lerp[3],
-                    &mut crate::test_support::own::race()
-                        .shared
-                        .car_mut()
-                        .wheel_stiffness[3],
-                );
+                crate::test_support::own::race()
+                    .shared
+                    .car_mut()
+                    .wheel_stiffness[3] =
+                    wheel_stiffness_from_share(dm(a[0]), dm(a[0]).wheel_stiffness_lerp[3]);
             },
         },
         Block {
             name: "damage_factors line 147",
             operands: vec![
                 Operand::Buffer {
-                    reads: &[(laid!(0x35B34C), In::F), (laid!(0x35B3F8), In::F)],
+                    reads: &[
+                        (place!(gauge_top), In::F),
+                        (place!(ride_height_share), In::F),
+                    ],
                     writes: &[],
                 },
                 Operand::RaceBlock {
@@ -304,20 +289,17 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                wheel_ride_height_from_share(
-                    dm(a[0]),
-                    &mut crate::test_support::own::race()
-                        .shared
-                        .car_mut()
-                        .wheel_ride_height[3],
-                );
+                crate::test_support::own::race()
+                    .shared
+                    .car_mut()
+                    .wheel_ride_height[3] = wheel_ride_height_from_share(dm(a[0]));
             },
         },
         Block {
             name: "damage_factors line 155",
             operands: vec![
                 Operand::Buffer {
-                    reads: &[(laid!(0x35B34C), In::F), (laid!(0x35B350), In::F)],
+                    reads: &[(place!(gauge_top), In::F), (place!(gauge_low), In::F)],
                     writes: &[],
                 },
                 Operand::RaceBlock {
@@ -329,11 +311,9 @@ fn blocks() -> Vec<Block> {
             plain: |a| {
                 let mut car = crate::test_support::own::race().shared.car_mut();
                 let car = &mut *car;
-                fail_wheel(
-                    dm(a[0]),
-                    &mut car.wheel_stiffness[3],
-                    &mut car.wheel_ride_height[3],
-                );
+                let worn_out = worn_out_wheel(dm(a[0]));
+                car.wheel_stiffness[3] = worn_out.stiffness;
+                car.wheel_ride_height[3] = worn_out.ride_height;
             },
         },
         Block {
@@ -355,19 +335,24 @@ fn blocks() -> Vec<Block> {
                     writes: &[(0x31A430, Out::F), (0x31A434, Out::F)],
                 },
                 Operand::Buffer {
-                    reads: &[(laid!(0x35B364), In::F)],
-                    writes: &[(laid!(0x35B36C), Out::F), (laid!(0x35B3E4), Out::F)],
+                    reads: &[(place!(quarter), In::F)],
+                    writes: &[(place!(scratch), Out::F), (place!(drive_kind), Out::F)],
                 },
             ],
             ulps: 0,
-            plain: |a| means_and_engine_speed(&mut race().shared.car_mut(), dm(a[1])),
+            plain: |a| {
+                dm(a[1]).scratch = means_and_engine_speed(&mut race().shared.car_mut(), dm(a[1]));
+            },
         },
         Block {
             name: "damage_factors line 186",
             operands: vec![
                 Operand::Buffer {
-                    reads: &[(laid!(0x35B34C), In::F), (laid!(0x35B36C), In::F)],
-                    writes: &[(laid!(0x35B36C), Out::F), (laid!(0x35B398), Out::F)],
+                    reads: &[(place!(gauge_top), In::F), (place!(scratch), In::F)],
+                    writes: &[
+                        (place!(scratch), Out::F),
+                        (place!(engine_speed_share), Out::F),
+                    ],
                 },
                 Operand::RaceBlock {
                     reads: &[(0x31A184, In::F), (0x31A1B4, In::F)],
@@ -375,21 +360,24 @@ fn blocks() -> Vec<Block> {
                 },
             ],
             ulps: 0,
-            plain: |a| engine_speed_share_step(&race().shared.car(), dm(a[0])),
+            plain: |a| {
+                dm(a[0]).scratch =
+                    engine_speed_share_step(&race().shared.car(), dm(a[0]), dm(a[0]).scratch);
+            },
         },
         Block {
             name: "damage_factors line 198",
             operands: vec![
                 Operand::Buffer {
                     reads: &[
-                        (laid!(0x35B34C), In::F),
-                        (laid!(0x35B36C), In::F),
-                        (laid!(0x35B378), In::F),
+                        (place!(gauge_top), In::F),
+                        (place!(scratch), In::F),
+                        (place!(speed_range), In::F),
                     ],
                     writes: &[
-                        (laid!(0x35B36C), Out::F),
-                        (laid!(0x35B39C), Out::F),
-                        (laid!(0x35B3E0), Out::F),
+                        (place!(scratch), Out::F),
+                        (place!(speed_share), Out::F),
+                        (place!(point_surface_copy), Out::F),
                     ],
                 },
                 Operand::RaceBlock {
@@ -398,14 +386,20 @@ fn blocks() -> Vec<Block> {
                 },
             ],
             ulps: 0,
-            plain: |a| speed_share_step(&race().shared.car(), dm(a[0])),
+            plain: |a| {
+                dm(a[0]).scratch =
+                    speed_share_step(&race().shared.car(), dm(a[0]), dm(a[0]).scratch);
+            },
         },
         Block {
             name: "damage_factors line 213",
             operands: vec![
                 Operand::Buffer {
-                    reads: &[(laid!(0x35B36C), In::F), (laid!(0x35B378), In::F)],
-                    writes: &[(laid!(0x35B36C), Out::F), (laid!(0x35B3A0), Out::F)],
+                    reads: &[(place!(scratch), In::F), (place!(speed_range), In::F)],
+                    writes: &[
+                        (place!(scratch), Out::F),
+                        (place!(drive_a_slip_share), Out::F),
+                    ],
                 },
                 Operand::RaceBlock {
                     reads: &[(0x31A184, In::F), (0x31A194, In::F)],
@@ -413,18 +407,24 @@ fn blocks() -> Vec<Block> {
                 },
             ],
             ulps: 0,
-            plain: |a| drive_a_slip_step(&race().shared.car(), dm(a[0])),
+            plain: |a| {
+                dm(a[0]).scratch =
+                    drive_a_slip_step(&race().shared.car(), dm(a[0]), dm(a[0]).scratch);
+            },
         },
         Block {
             name: "damage_factors line 225",
             operands: vec![
                 Operand::Buffer {
                     reads: &[
-                        (laid!(0x35B36C), In::F),
-                        (laid!(0x35B378), In::F),
-                        (laid!(0x35B6F4), In::F),
+                        (place!(scratch), In::F),
+                        (place!(speed_range), In::F),
+                        (place!(figures[31]), In::F),
                     ],
-                    writes: &[(laid!(0x35B36C), Out::F), (laid!(0x35B3A4), Out::F)],
+                    writes: &[
+                        (place!(scratch), Out::F),
+                        (place!(drive_b_slip_share), Out::F),
+                    ],
                 },
                 Operand::RaceBlock {
                     reads: &[(0x31A184, In::F), (0x31A190, In::F)],
@@ -433,7 +433,8 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                dm(a[0]).drive_b_slip_share = drive_extrapolation_step(
+                dm(a[0]).drive_b_slip_share = speed_gap_share(dm(a[0]), dm(a[0]).scratch);
+                dm(a[0]).scratch = extrapolated_gap(
                     &race().shared.car(),
                     dm(a[0]),
                     &crate::test_support::own::race().shared.car().drive_speed_a,
@@ -446,11 +447,14 @@ fn blocks() -> Vec<Block> {
             operands: vec![
                 Operand::Buffer {
                     reads: &[
-                        (laid!(0x35B36C), In::F),
-                        (laid!(0x35B378), In::F),
-                        (laid!(0x35B6F4), In::F),
+                        (place!(scratch), In::F),
+                        (place!(speed_range), In::F),
+                        (place!(figures[31]), In::F),
                     ],
-                    writes: &[(laid!(0x35B36C), Out::F), (laid!(0x35B3A8), Out::F)],
+                    writes: &[
+                        (place!(scratch), Out::F),
+                        (place!(drive_a_extrapolated_share), Out::F),
+                    ],
                 },
                 Operand::RaceBlock {
                     reads: &[(0x31A184, In::F), (0x31A194, In::F)],
@@ -459,7 +463,8 @@ fn blocks() -> Vec<Block> {
             ],
             ulps: 0,
             plain: |a| {
-                dm(a[0]).drive_a_extrapolated_share = drive_extrapolation_step(
+                dm(a[0]).drive_a_extrapolated_share = speed_gap_share(dm(a[0]), dm(a[0]).scratch);
+                dm(a[0]).scratch = extrapolated_gap(
                     &race().shared.car(),
                     dm(a[0]),
                     &crate::test_support::own::race().shared.car().drive_speed_b,
@@ -470,17 +475,20 @@ fn blocks() -> Vec<Block> {
         Block {
             name: "damage_factors line 253",
             operands: vec![Operand::Buffer {
-                reads: &[(laid!(0x35B36C), In::F), (laid!(0x35B378), In::F)],
-                writes: &[(laid!(0x35B3AC), Out::F), (laid!(0x35B3F4), Out::F)],
+                reads: &[(place!(scratch), In::F), (place!(speed_range), In::F)],
+                writes: &[
+                    (place!(drive_b_extrapolated_share), Out::F),
+                    (place!(wheels_down), Out::F),
+                ],
             }],
             ulps: 0,
-            plain: |a| finish_shares(dm(a[0])),
+            plain: |a| finish_shares(dm(a[0]), dm(a[0]).scratch),
         },
         Block {
             name: "damage_factors line 262",
             operands: vec![Operand::Buffer {
                 reads: &[],
-                writes: &[(laid!(0x35B3F4), Out::F)],
+                writes: &[(place!(wheels_down), Out::F)],
             }],
             ulps: 0,
             plain: |a| dm(a[0]).wheels_down = 1.0,
@@ -489,7 +497,7 @@ fn blocks() -> Vec<Block> {
             name: "damage_factors line 268",
             operands: vec![Operand::Buffer {
                 reads: &[],
-                writes: &[(laid!(0x35B3B0), Out::F)],
+                writes: &[(place!(brake_share), Out::F)],
             }],
             ulps: 0,
             plain: |a| dm(a[0]).brake_share = 0.0,
@@ -502,8 +510,8 @@ fn blocks() -> Vec<Block> {
                     writes: &[],
                 },
                 Operand::Buffer {
-                    reads: &[(laid!(0x35B35C), In::F)],
-                    writes: &[(laid!(0x35B3B0), Out::F)],
+                    reads: &[(place!(fixed_point_scale), In::F)],
+                    writes: &[(place!(brake_share), Out::F)],
                 },
             ],
             ulps: 0,
@@ -517,7 +525,7 @@ fn blocks() -> Vec<Block> {
                     writes: &[],
                 },
                 Operand::Buffer {
-                    reads: &[(laid!(0x35B37C), In::F)],
+                    reads: &[(place!(engine_limit_factor), In::F)],
                     writes: &[],
                 },
                 Operand::Buffer {
@@ -532,7 +540,7 @@ fn blocks() -> Vec<Block> {
             name: "damage_factors line 302",
             operands: vec![Operand::Buffer {
                 reads: &[],
-                writes: &[(laid!(0x35B3B4), Out::F)],
+                writes: &[(place!(on_surface_5), Out::F)],
             }],
             ulps: 0,
             plain: |a| dm(a[0]).on_surface_5 = 0.0,
@@ -546,49 +554,53 @@ fn blocks() -> Vec<Block> {
                 },
                 Operand::Buffer {
                     reads: &[
-                        (laid!(0x35B378), In::F),
-                        (laid!(0x35B394), In::F),
-                        (laid!(0x35B624), In::F),
+                        (place!(speed_range), In::F),
+                        (place!(hit_divisor), In::F),
+                        (place!(gauge_rates[21]), In::F),
                     ],
-                    writes: &[(laid!(0x35B36C), Out::F), (laid!(0x35B3C8), Out::F)],
+                    writes: &[(place!(scratch), Out::F), (place!(hit_size), Out::F)],
                 },
             ],
             ulps: 0,
-            plain: |a| hit_size_and_dive(&race().shared.car(), dm(a[1])),
+            plain: |a| {
+                dm(a[1]).scratch = hit_size_and_dive(&race().shared.car(), dm(a[1]));
+            },
         },
         Block {
             name: "damage_factors line 337",
             operands: vec![Operand::Buffer {
-                reads: &[(laid!(0x35B36C), In::F), (laid!(0x35B620), In::F)],
-                writes: &[(laid!(0x35B36C), Out::F)],
+                reads: &[(place!(scratch), In::F), (place!(gauge_rates[20]), In::F)],
+                writes: &[(place!(scratch), Out::F)],
             }],
             ulps: 0,
-            plain: |a| square_dive(dm(a[0])),
+            plain: |a| {
+                dm(a[0]).scratch = square_dive(dm(a[0]), dm(a[0]).scratch);
+            },
         },
         Block {
             name: "damage_factors line 350",
             operands: vec![Operand::Buffer {
                 reads: &[
-                    (laid!(0x35B360), In::F),
-                    (laid!(0x35B364), In::F),
-                    (laid!(0x35B36C), In::F),
-                    (laid!(0x35B3CC), In::F),
-                    (laid!(0x35B3D0), In::F),
-                    (laid!(0x35B3D4), In::F),
-                    (laid!(0x35B3D8), In::F),
-                    (laid!(0x35B3DC), In::F),
+                    (place!(half), In::F),
+                    (place!(quarter), In::F),
+                    (place!(scratch), In::F),
+                    (place!(wheel_loads[0]), In::F),
+                    (place!(wheel_loads[1]), In::F),
+                    (place!(wheel_loads[2]), In::F),
+                    (place!(wheel_loads[3]), In::F),
+                    (place!(wheel_load_mean), In::F),
                 ],
                 writes: &[
-                    (laid!(0x35B36C), Out::F),
-                    (laid!(0x35B3CC), Out::F),
-                    (laid!(0x35B3D0), Out::F),
-                    (laid!(0x35B3D4), Out::F),
-                    (laid!(0x35B3D8), Out::F),
-                    (laid!(0x35B3DC), Out::F),
+                    (place!(scratch), Out::F),
+                    (place!(wheel_loads[0]), Out::F),
+                    (place!(wheel_loads[1]), Out::F),
+                    (place!(wheel_loads[2]), Out::F),
+                    (place!(wheel_loads[3]), Out::F),
+                    (place!(wheel_load_mean), Out::F),
                 ],
             }],
             ulps: 0,
-            plain: |a| blend_wheel_loads(dm(a[0])),
+            plain: |a| blend_wheel_loads_noting_half_mean(dm(a[0])),
         },
     ]
 }

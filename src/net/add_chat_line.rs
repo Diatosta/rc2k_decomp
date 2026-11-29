@@ -2,12 +2,10 @@
 //! lines no wider than the chat's width, each entering at the bottom while the top one drops.
 //! Does nothing for an empty message. A character wider than a whole line, or a chat text with
 //! no line end, is refused (the cutting would never end). Lines that would not all fit the chat's
-//! room empty the oldest ones (`rc2k_core::net::chat::scrolled`). The received messages' lock is
-//! held while it runs.
+//! room empty the oldest ones (`rc2k_core::net::chat::scrolled`).
 
 use crate::errors::{BadInput, Refused};
 use crate::gfx::owner::Gfx;
-use crate::memory::session::Bytes;
 use crate::net::owner::Net;
 use crate::text::draw_text::GameCanvas;
 use crate::text::measure_text::measure_text_at;
@@ -15,20 +13,21 @@ use crate::text::measure_text::measure_text_at;
 const CHAT_FONT: crate::gfx::typefaces::FontId = crate::gfx::typefaces::fonts::CHAT_LINE;
 const LINE_WIDTH: u32 = 0x30C;
 
-/// Byte `i` of `b` (refused past its end).
-fn at<const N: usize>(b: &Bytes<N>, i: usize) -> Result<u8, BadInput> {
-    if i < N {
-        Ok(b.get(i))
-    } else {
-        Err(BadInput("past the end of a chat buffer"))
-    }
+/// The room of a line said, its NUL included.
+const SAID_ROOM: usize = 128;
+
+/// Byte `i` of `text` (refused past its end).
+fn at(text: &[u8], i: usize) -> Result<u8, BadInput> {
+    text.get(i)
+        .copied()
+        .ok_or(BadInput("past the end of a chat buffer"))
 }
 
-/// "name> text" and its NUL, cut to `chat_text`'s room (fixed: "A long chat message overruns
-/// the chat line" in `wiki/Fixed-bugs.md`).
-fn said_text(net: &Net, name: &[u8], message: &[u8]) -> Vec<u8> {
+/// "name> text" and its NUL, cut to the room of a line said (fixed: "A long chat message
+/// overruns the chat line" in `wiki/Fixed-bugs.md`).
+fn said_text(name: &[u8], message: &[u8]) -> Vec<u8> {
     let mut text = [name, b"> ", message].concat();
-    text.truncate(net.vars.chat_text.read().len() - 1);
+    text.truncate(SAID_ROOM - 1);
     text.push(0);
     text
 }
@@ -51,9 +50,8 @@ pub(super) fn add_chat_line(
     if message.is_empty() {
         return Ok(());
     }
-    let text = said_text(net, &net.vars.player_block(player)?.name.text(), message);
-    net.vars.chat_text.write_at(0, &text, "the chat's text")?;
-    let (line, chat, said) = (&net.vars.chat_line, &net.vars.chat, &net.vars.chat_text);
+    let said = said_text(&net.vars.player_block(player)?.name.text(), message);
+    let (line, chat) = (&net.lobby().chat_line, &net.lobby().chat);
     let mut text = 0usize;
     let line_room = line.read().len();
     loop {
@@ -61,7 +59,7 @@ pub(super) fn add_chat_line(
         let mut built: Vec<u8> = Vec::new();
         let mut cut = false;
         loop {
-            let c = at(said, text)?;
+            let c = at(&said, text)?;
             if built.len() >= line_room {
                 return Err(BadInput("past the end of a chat buffer").into());
             }
@@ -95,7 +93,7 @@ pub(super) fn add_chat_line(
         }
         line.write_at(0, &built, "the chat's line")?;
         built.truncate(built.iter().position(|&b| b == 0).unwrap_or(0) + 1);
-        if built[0] == 0 && at(said, text)? != 0 {
+        if built[0] == 0 && at(&said, text)? != 0 {
             return Err(
                 BadInput("a character wider than a chat line: the original never ends").into(),
             );
@@ -104,7 +102,7 @@ pub(super) fn add_chat_line(
         let scrolled = rc2k_core::net::chat::scrolled(&chat.read(), &built[..built.len() - 1])
             .map_err(BadInput::from)?;
         chat.write_at(0, &scrolled, "the chat's text")?;
-        if at(said, text)? == 0 {
+        if at(&said, text)? == 0 {
             return Ok(());
         }
     }
@@ -116,11 +114,8 @@ mod said_tests {
 
     #[test]
     fn a_line_is_kept_and_a_long_one_cut_to_its_room() {
-        assert_eq!(
-            said_text(crate::test_support::own::net(), b"Ana", b"hi"),
-            b"Ana> hi\0"
-        );
-        let long = said_text(crate::test_support::own::net(), &[b'n'; 31], &[b'm'; 255]);
+        assert_eq!(said_text(b"Ana", b"hi"), b"Ana> hi\0");
+        let long = said_text(&[b'n'; 31], &[b'm'; 255]);
         assert_eq!(long.len(), 128);
         assert_eq!(long.last(), Some(&0));
     }

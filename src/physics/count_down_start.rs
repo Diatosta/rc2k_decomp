@@ -20,7 +20,7 @@ pub fn count_down_start(
     sound: &crate::sound::owner::Sound,
 ) -> Result<(), Refused> {
     let mut c = CarStart {
-        finished: car.finish_flag,
+        finished: car.finish_flag != 0,
         timer: car.run_ticks,
         countdown: car.time_left,
         ..CarStart::default()

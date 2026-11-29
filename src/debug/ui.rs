@@ -8,10 +8,12 @@
 use crate::debug::timing::STAGES;
 use crate::debug::wear_page::SURFACES;
 use crate::owners::Owners;
+use crate::platform::ffi::imgui::ui::{
+    Condition, TableColumnFlags, TableColumnWidth, TableFlags, TreeNodeFlags, Ui,
+};
 use crate::race::owner::Race;
 use crate::race::owner_frame::Frame;
 use crate::race::owner_physics::Physics;
-use dear_imgui_rs::{Condition, TableColumnFlags, TableColumnWidth, TableFlags, TreeNodeFlags, Ui};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
@@ -23,36 +25,30 @@ pub enum Shown {
     Surface,
 }
 
+/// Where the display page drew a figure on its 800 x 600 screen.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct PagePlace {
+    pub x: u32,
+    pub y: u32,
+}
+
+impl PagePlace {
+    /// A figure the page did not draw (or one that has no place of its own).
+    pub const NONE: Self = Self { x: 0, y: 0 };
+}
+
 /// A figure of the display page: its name, the developers' label, how it is shown, the cell
-/// read, whether the page drew a bar of it, and its place on the page's 800 x 600 screen.
+/// read, whether the page drew a bar of it, and its place on the page's screen.
 pub struct Row {
-    name: &'static str,
-    label: &'static str,
-    shown: Shown,
-    cell: for<'a> fn(&Owners<'a>) -> u32,
-    bar: bool,
-    place: (u32, u32),
+    pub name: &'static str,
+    pub label: &'static str,
+    pub shown: Shown,
+    pub cell: for<'a> fn(&Owners<'a>) -> u32,
+    pub bar: bool,
+    pub place: PagePlace,
 }
 
 impl Row {
-    pub const fn typed(
-        name: &'static str,
-        label: &'static str,
-        shown: Shown,
-        cell: for<'a> fn(&Owners<'a>) -> u32,
-        bar: bool,
-        place: (u32, u32),
-    ) -> Self {
-        Self {
-            name,
-            label,
-            shown,
-            cell,
-            bar,
-            place,
-        }
-    }
-
     fn value(&self, o: &Owners<'static>) -> u32 {
         (self.cell)(o)
     }
@@ -161,7 +157,7 @@ fn draw_probes(race: &Race, system: &crate::system::owner::System, ui: &Ui) {
         let Some(p) = place([x, y, z]) else {
             continue;
         };
-        let found = wk.probe_found[n] != 0;
+        let found = wk.probe_found[n];
         if found && let Some(g) = place([x, wk.probe_ground_height[n] as i32, z]) {
             list.add_line(p, g, [1.0, 1.0, 0.0, 1.0]).build();
         }
@@ -275,16 +271,16 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
                     body(ui, || crate::debug::switches::tab(race, ui));
                 }
                 if let Some(_tab) = ui.tab_item("Rivals") {
-                    body(ui, || rivals(crate::strings::append_string_by_id::StringOwners::of(*o), &race.physics, ui));
+                    body(ui, || rivals((*o).string_owners(), &race.physics, ui));
                 }
                 if let Some(_tab) = ui.tab_item("Effects") {
                     body(ui, || crate::debug::effects_page::tab(o.race.effects.get(), o.scene, ui));
                 }
                 if let Some(_tab) = ui.tab_item("Dyno") {
-                    body(ui, || crate::debug::dyno::tab(race, o.scene, ui));
+                    body(ui, || crate::debug::dyno::tab(race, ui));
                 }
                 if let Some(_tab) = ui.tab_item("Players") {
-                    body(ui, || crate::debug::players::tab(o.menus, race, ui));
+                    body(ui, || crate::debug::players::tab(race, ui, o.data));
                 }
                 if let Some(_tab) = ui.tab_item("Screens") {
                     body(ui, || screens(o.saves, ui));
@@ -417,12 +413,12 @@ fn group_table(ui: &Ui, o: &Owners<'static>, group: &Group, wanted: &str) {
         ui.text_disabled(row.label);
         if ui.is_item_hovered() {
             let hex = format!("{value:08x}");
-            ui.tooltip_text(if row.place == (0, 0) {
+            ui.tooltip_text(if row.place == PagePlace::NONE {
                 hex
             } else {
                 format!(
                     "{hex}; at ({}, {}) on the developers' page",
-                    row.place.0, row.place.1
+                    row.place.x, row.place.y
                 )
             });
         }
@@ -670,10 +666,7 @@ fn profiler(o: &Owners<'static>, ui: &Ui) {
         "Physics",
         &[
             ("Ticks a frame", format!("{:.1}", t.ticks)),
-            (
-                "Cars in the race",
-                format!("{}", shared.view.get().race_cars.get()),
-            ),
+            ("Cars in the race", format!("{}", shared.view().race_cars)),
         ],
     );
     section(
@@ -695,10 +688,16 @@ fn profiler(o: &Owners<'static>, ui: &Ui) {
             ("Voices stopping", format!("{stopping}")),
             (
                 "Voices made (for the race's sounds)",
-                format!("{}", state.voice_count.get()),
+                format!("{}", state.facts.voice_count.load(Relaxed)),
             ),
-            ("Channels in use", format!("{}", state.channels_used.get())),
-            ("Mode's bits", format!("{:08x}", state.sound_mode.get())),
+            (
+                "Channels in use",
+                format!("{}", state.facts.channels_used.load(Relaxed)),
+            ),
+            (
+                "Mode's bits",
+                format!("{:08x}", state.facts.sound_mode.get().bits()),
+            ),
         ],
     );
     section(
@@ -773,14 +772,14 @@ const DUMPS: [(&str, &str, DumpWord, usize, usize); 4] = [
     (
         "Car 1's times at the splits",
         "Noted at each split; kept in the player's +0x20C after the race; hundredths of a second.",
-        |race, n| race.shared.state.results.results[0].data[n].get(),
+        |race, n| race.shared.state.data().results.results[0].data[n],
         1,
         16,
     ),
     (
         "Car 2's times at the splits",
         "As car 1's.",
-        |race, n| race.shared.state.results.results[1].data[n].get(),
+        |race, n| race.shared.state.data().results.results[1].data[n],
         1,
         16,
     ),

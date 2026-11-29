@@ -7,7 +7,6 @@
 //! viewer's actions share.
 
 use crate::errors::BadInput;
-use crate::math::cells::Cells;
 use crate::race::owner::Race;
 
 /// The slot number of `var\tmprpl` as it is.
@@ -35,23 +34,23 @@ impl CameraByte {
     pub fn read(self, race: &Race, what: &'static str) -> Result<u8, BadInput> {
         let buffers = race.viewer_buffers();
         match self.0 {
-            u32::MAX => Ok(buffers.block[BLOCK_LAST].get().to_le_bytes()[3]),
-            n if (n as usize) < TABLE_LEN => Ok(buffers.block_cameras.get(n as usize)),
+            u32::MAX => Ok(buffers.block[BLOCK_LAST].to_le_bytes()[3]),
+            n if (n as usize) < TABLE_LEN => Ok(buffers.camera_byte(n as usize)),
             _ => Err(BadInput(what)),
         }
     }
 
     pub fn write(self, race: &Race, value: u8, what: &'static str) -> Result<(), BadInput> {
-        let buffers = race.viewer_buffers();
+        let mut buffers = race.viewer_buffers_mut();
         match self.0 {
             u32::MAX => {
-                let mut bytes = buffers.block[BLOCK_LAST].get().to_le_bytes();
+                let mut bytes = buffers.block[BLOCK_LAST].to_le_bytes();
                 bytes[3] = value;
-                buffers.block[BLOCK_LAST].set(u32::from_le_bytes(bytes));
+                buffers.block[BLOCK_LAST] = u32::from_le_bytes(bytes);
                 Ok(())
             }
             n if (n as usize) < TABLE_LEN => {
-                buffers.block_cameras.set(n as usize, value);
+                buffers.set_camera_byte(n as usize, value);
                 Ok(())
             }
             _ => Err(BadInput(what)),
@@ -81,28 +80,27 @@ pub enum ShownCamera {
 /// players), none for a byte that names nothing the replay has. A replay of the own format asks
 /// its players; the first format's has its own layouts (`layouts::first_format_shown`).
 pub fn layout_shown(race: &Race, layout: u8) -> Option<rc2k_core::race::layouts::Shown> {
-    if race.viewer_buffers().v2.is_set() {
+    if race.viewer_buffers().v2 {
         return race.replay.v2().lock().ext.as_ref()?.shows(layout);
     }
-    rc2k_core::race::layouts::first_format_shown(layout, race.viewer_buffers().extra_tape.is_set())
+    rc2k_core::race::layouts::first_format_shown(layout, race.viewer_buffers().extra_tape)
 }
 
 /// Whether the stage may split the screen into more than two parts (`layouts::splits_past_two`):
 /// a race of more than two players, or the viewer's open replay of the own format that offers a
 /// group of them.
 pub fn splits_past_two(race: &Race) -> bool {
-    let viewed_group =
-        if race.shared.replay_file().replay_open.is_set() && race.viewer_buffers().v2.is_set() {
-            race.replay
-                .v2()
-                .lock()
-                .ext
-                .as_ref()
-                .map_or(0, rc2k_core::race::replay_v2::Extension::split_players)
-        } else {
-            0
-        };
-    rc2k_core::race::layouts::splits_past_two(race.shared.view.get().players.get(), viewed_group)
+    let viewed_group = if race.shared.replay_open() && race.viewer_buffers().v2 {
+        race.replay
+            .v2()
+            .lock()
+            .ext
+            .as_ref()
+            .map_or(0, rc2k_core::race::replay_v2::Extension::split_players)
+    } else {
+        0
+    };
+    rc2k_core::race::layouts::splits_past_two(race.shared.view().players, viewed_group)
 }
 
 /// A camera button's player and the car that player drives.
@@ -115,7 +113,7 @@ pub struct CameraButton {
 /// The car of player `player` of the replay open: a replay of the own format names them, else
 /// the player is the car of the same number.
 fn player_car(race: &Race, player: usize) -> Option<usize> {
-    if race.viewer_buffers().v2.is_set() {
+    if race.viewer_buffers().v2 {
         let v2 = race.replay.v2().lock();
         return v2.ext.as_ref()?.player_cars().get(player).copied();
     }
@@ -157,7 +155,7 @@ pub fn camera_buttons(
 pub fn shown_camera(race: &Race, block: u32, camera: u32) -> Result<ShownCamera, BadInput> {
     use rc2k_core::race::layouts::{CameraSource, camera_source};
     let base = block.wrapping_mul(8);
-    if race.viewer_buffers().extra_tape.is_set() {
+    if race.viewer_buffers().extra_tape {
         let layout = camera_byte(5u32.wrapping_add(base)).read(race, "a replay camera byte")?;
         if (4..=9).contains(&layout) && layout_shown(race, layout).is_none() {
             return Err(BadInput("a layout of a player the replay does not have"));
@@ -184,58 +182,52 @@ impl ShownCamera {
     pub fn read(self, race: &Race) -> Result<u8, BadInput> {
         match self {
             ShownCamera::Block(at) => at.read(race, "a replay camera byte"),
-            ShownCamera::Live(n) => u8::try_from(race.viewer_buffers().live_cameras[n].get())
+            ShownCamera::Live(n) => u8::try_from(race.viewer_buffers().live_cameras[n])
                 .map_err(|_| BadInput("a live camera past a byte")),
         }
     }
 }
 
-/// Whether `n` cells from `at` lie in `table`.
-fn inside(table: &dyn Cells, at: usize, n: usize) -> Result<(), BadInput> {
+/// Whether `n` dwords from `at` lie in a table of `len`.
+fn inside(len: usize, at: usize, n: usize) -> Result<(), BadInput> {
     match at.checked_add(n) {
-        Some(end) if end <= table.count() => Ok(()),
+        Some(end) if end <= len => Ok(()),
         _ => Err(BadInput("past a replay table")),
     }
 }
 
-/// Copies `dwords` cells from `from`'s cell `from_at` on to `to`'s cell `to_at` on, forwards;
-/// past either table is refused before anything is written.
+/// Copies `dwords` dwords from `from`'s dword `from_at` on to `to`'s dword `to_at` on; past
+/// either table is refused before anything is written.
 pub fn move_cells(
-    to: &dyn Cells,
+    to: &mut [u32],
     to_at: usize,
-    from: &dyn Cells,
+    from: &[u32],
     from_at: usize,
     dwords: usize,
 ) -> Result<(), BadInput> {
-    inside(from, from_at, dwords)?;
-    inside(to, to_at, dwords)?;
-    for n in 0..dwords {
-        to.set_bits(to_at + n, from.bits(from_at + n));
-    }
+    inside(from.len(), from_at, dwords)?;
+    inside(to.len(), to_at, dwords)?;
+    to[to_at..to_at + dwords].copy_from_slice(&from[from_at..from_at + dwords]);
     Ok(())
 }
 
-/// The same move within one table from the last dword down (for an overlapping move up).
-pub fn move_cells_back(
-    table: &dyn Cells,
+/// The same move within one table, the source and the target overlapping where they do.
+pub fn move_within(
+    table: &mut [u32],
     to_at: usize,
     from_at: usize,
     dwords: usize,
 ) -> Result<(), BadInput> {
-    inside(table, from_at, dwords)?;
-    inside(table, to_at, dwords)?;
-    for n in (0..dwords).rev() {
-        table.set_bits(to_at + n, table.bits(from_at + n));
-    }
+    inside(table.len(), from_at, dwords)?;
+    inside(table.len(), to_at, dwords)?;
+    table.copy_within(from_at..from_at + dwords, to_at);
     Ok(())
 }
 
-/// Sets `dwords` cells of `table` from `at` on to 0.
-pub fn clear_cells(table: &dyn Cells, at: usize, dwords: usize) -> Result<(), BadInput> {
-    inside(table, at, dwords)?;
-    for n in 0..dwords {
-        table.set_bits(at + n, 0);
-    }
+/// Sets `dwords` dwords of `table` from `at` on to 0.
+pub fn clear_cells(table: &mut [u32], at: usize, dwords: usize) -> Result<(), BadInput> {
+    inside(table.len(), at, dwords)?;
+    table[at..at + dwords].fill(0);
     Ok(())
 }
 

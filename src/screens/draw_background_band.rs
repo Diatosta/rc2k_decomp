@@ -1,4 +1,4 @@
-//! Draws a band of the background again, only while `flow.left_service` is 1: the background
+//! Draws a band of the background again, only while `flow.left_service` is set: the background
 //! sprite with the clip rectangle narrowed to the band for that one blit. Used by the setup and
 //! saved game screens. What the band covers has not been seen; the name is a reading.
 
@@ -16,6 +16,6 @@ pub fn draw_background_band(
     use rc2k_core::screens::controller_page::{Font, Work, background_band};
     background_band(
         &mut crate::screens::game_screen::GameScreen::<Font, Work>::new(canvas, o),
-        { menus.screens.flow.read().left_service } == 1,
+        menus.screens.flow.read().left_service,
     )
 }

@@ -2,6 +2,7 @@
 //! connection list does not show it.
 
 use crate::net::dp_session::{Desc, Session, Wire};
+use rc2k_core::net::error::NetError;
 use std::sync::Arc;
 
 /// Whether Steam can be used: never here.
@@ -20,6 +21,6 @@ pub fn lobbies(_application: [u8; 16]) -> Vec<Desc> {
 }
 
 /// A connection to the host of the lobby `instance` stands for: never reached.
-pub fn join(_instance: &[u8; 16]) -> Result<Box<dyn Wire>, u32> {
-    Err(crate::net::dp_session::DPERR_NOCONNECTION)
+pub fn join(_instance: &[u8; 16]) -> Result<Box<dyn Wire>, NetError> {
+    Err(NetError::NoConnection)
 }

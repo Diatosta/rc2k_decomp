@@ -6,10 +6,11 @@
 use crate::errors::Refused;
 use crate::gfx::owner::Gfx;
 use crate::net::add_chat_line::{add_chat_line, text_in};
-use crate::net::dplay_send::dplay_send;
 use crate::net::owner::Net;
+use crate::net::transport_send::transport_send;
+use rc2k_core::net::ids::Target;
 use rc2k_core::net::message::{CHAT_TEXT_MOST, Message};
-pub(super) fn send_chat(
+pub(crate) fn send_chat(
     net: &Net,
     gfx: &'static Gfx,
     player: u32,
@@ -19,20 +20,20 @@ pub(super) fn send_chat(
     let text = text_in(message)?;
     let text = &text[..text.len().min(CHAT_TEXT_MOST)];
     if net.vars.own.state().is_host() {
+        add_chat_line(net, gfx, player, message)?;
+        if !text.is_empty()
+            && let Some(own) = net.link.own_player()
         {
-            let _received = net.lock_received();
-            add_chat_line(net, gfx, player, message)?;
-        }
-        if !text.is_empty() {
-            crate::net::relay_chat::relay_chat(net, net.link.player_id(), text)?;
+            crate::net::relay_chat::relay_chat(net, own, text)?;
         }
         return Ok(());
     }
     let line = Message::Chat(text.to_vec()).encode();
-    net.lobby()
-        .send_buffer
-        .write_at(0, &line, "the send buffer")?;
-    let host = crate::net::dp_objects::host_player(net.link.dplay()).unwrap_or(net.link.send_to());
-    dplay_send(&net.link, host, &line);
+    let host = net
+        .link
+        .transport()
+        .and_then(|transport| transport.host_player())
+        .map_or_else(|| net.link.send_target(), Target::Player);
+    transport_send(&net.link, host, &line);
     Ok(())
 }

@@ -17,25 +17,22 @@ use rc2k_core::physics::splits::{at_split_end, check_tracked, split_ahead};
 // Core: `rc2k_core::physics::splits::{check_tracked, at_split_end, split_ahead}`.
 pub fn track_checkpoints(
     c: &CheckpointInputs<'_>,
-    scene: &crate::scene::owner::Scene,
     sound: &crate::sound::owner::Sound,
     audio: &crate::audio::owner::Audio,
     car: &mut Car,
 ) -> Result<(), Refused> {
     let physics_store = c.physics;
     let checkpoint = {
-        crate::physics::find_car_checkpoint::find_car_checkpoint(
-            c.physics, c.course, c.shared, car, scene,
-        )
+        crate::physics::find_car_checkpoint::find_car_checkpoint(c.physics, c.course, c.shared, car)
     }?;
     check_tracked(checkpoint, car.splits_passed)?;
     car.checkpoint = checkpoint;
-    scene.line_and_shake_mut().line_place = checkpoint;
+    c.shared.line_and_shake_mut().line_place = checkpoint;
     {
         crate::physics::checkpoint_offset::checkpoint_offset(
             c.shared.buffers.engine_tables(),
             c.course,
-            c.vars,
+            &c.vars.borrow(),
             c.checkpoints,
             car,
         )
@@ -43,7 +40,7 @@ pub fn track_checkpoints(
     crate::physics::off_line_warnings::off_line_warnings(
         c.frame_work,
         &c.work.borrow(),
-        c.shared.replay_file(),
+        c.shared.replay_file().hold_car_revs,
         &c.tables.borrow(),
         c.checkpoints,
         car,

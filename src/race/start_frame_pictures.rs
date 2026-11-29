@@ -16,18 +16,17 @@ pub fn start_frame_pictures(
     picture_ms: u32,
 ) -> Result<(), Refused> {
     use rc2k_core::race::viewer::{picture_rate, picture_time};
-    let panel = race.viewer_panel();
+    let mut panel = race.viewer_panel_mut();
     let rate = picture_rate(panel.picture_rate());
     if panel.picture_rate() != rate {
         panel.set_picture_rate(rate);
     }
     panel.set_picture_time(picture_time(picture_ms, rate));
     // Whether the folder was made does not matter.
-    crate::files::directories::make_directory(&crate::files::cstring_in(
-        &panel.picture_folder.get().to_le_bytes(),
-    )?);
-    panel.replay_recording.set(1);
-    clock.started.set(0);
-    clock.clock.set(0);
+    let _ = crate::files::directories::make_directory(&crate::files::host_path(
+        &crate::files::cstring_in(&panel.picture_folder.to_le_bytes())?,
+    ));
+    panel.replay_recording = 1;
+    clock.stop();
     Ok(())
 }

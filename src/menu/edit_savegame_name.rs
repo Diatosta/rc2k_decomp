@@ -17,6 +17,7 @@
 //! taken: a name past the list, a length outside 0 .. 0x1F, no keyboard layout.
 
 use crate::errors::{BadInput, Refused};
+use crate::files::write_file::Written;
 use crate::input::take_key::take_key;
 use crate::menu::add_text_length::add_text_length;
 use crate::menu::backspace_savegame_name::backspace_savegame_name;
@@ -54,10 +55,15 @@ fn highlighted_slot(pages: &MenuPages, loop_flags: &LoopFlags) -> u32 {
 /// Saves the game in `slot`. When the file cannot be written the slot's name goes back to the
 /// one from before, so the list does not show a game that was not saved. A slot or a state the
 /// writer refuses ends the program with the reason.
-pub(super) fn save_game(menus: &Menus, saves: &'static Saves, slot: u32) {
-    match write_savegame_slot(menus, saves, slot) {
-        Ok(true) => {}
-        Ok(false) => {
+pub(super) fn save_game(
+    menus: &Menus,
+    saves: &'static Saves,
+    slot: u32,
+    data: &'static crate::game_data::owner::GameData,
+) {
+    match write_savegame_slot(menus, saves, slot, data) {
+        Ok(Written::Whole) => {}
+        Ok(Written::Failed) => {
             crate::program_log::log(&format!(
                 "saves: the saved game in slot {slot} was not written"
             ));
@@ -65,6 +71,7 @@ pub(super) fn save_game(menus: &Menus, saves: &'static Saves, slot: u32) {
             let _ = restore_text(
                 menus,
                 crate::saves::write_savegame_slot::slot_name(saves, slot),
+                data,
             );
         }
         Err(why) => {
@@ -82,6 +89,7 @@ pub fn edit_savegame_name(
     saves: &'static Saves,
     canvas: &mut dyn Canvas,
     save: &mut dyn FnMut(u32),
+    data: &'static crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     let screens = &menus.screens;
     // Everything that could be refused, before the key is taken.
@@ -105,7 +113,7 @@ pub fn edit_savegame_name(
                 canvas,
             )?;
             if entry::too_wide(measured.width as i32) {
-                backspace_savegame_name(menus, saves)?;
+                backspace_savegame_name(menus, saves, data)?;
             }
         }
         Ok(())
@@ -117,14 +125,14 @@ pub fn edit_savegame_name(
     match entry::key(key) {
         Key::None => {}
         Key::Escape => {
-            restore_text(menus, name)?;
+            restore_text(menus, name, data)?;
             screens.entry.write().typing = false;
             return Ok(());
         }
         Key::Enter => {
             if length(menus) == 0 {
-                restore_text(menus, name)?;
-                add_text_length(menus, name)?;
+                restore_text(menus, name, data)?;
+                add_text_length(menus, name, data)?;
             }
             screens.entry.write().typing = false;
             end_name(menus, name)?;
@@ -134,8 +142,8 @@ pub fn edit_savegame_name(
             ));
             return Ok(());
         }
-        Key::Clear => clear_text(menus, name)?,
-        Key::Backspace => backspace_savegame_name(menus, saves)?,
+        Key::Clear => clear_text(menus, name, data)?,
+        Key::Backspace => backspace_savegame_name(menus, saves, data)?,
         // Printable keys come as typed text, not as keys.
         Key::Other(_) => {}
     }

@@ -11,14 +11,14 @@ use crate::errors::{BadInput, Refused};
 /// `draw_lens_flare`.
 pub(super) fn flare_frame(
     engine_tables: crate::math::engine_tables::EngineTablesRef,
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     paths: &Paths,
     scene: &crate::scene::owner::Scene,
     effects: &crate::effects::owner::Effects,
 ) -> Result<(), Refused> {
     let part = scene.scratch.game_scratch();
     {
-        if effects.setup.settings.is_set.get() == 0 {
+        if !effects.setup.settings.is_set.get() {
             return Err(BadInput("no marks settings").into());
         }
         crate::scene::set_texture::set_texture(
@@ -28,7 +28,7 @@ pub(super) fn flare_frame(
         );
         crate::scene::depth_test_off::depth_test_off(part);
         let marks = effects.settings()?;
-        if marks.listener_figures[0].get() != 0 {
+        if marks.listener_figures[0] != 0 {
             crate::effects::draw_lens_flare::draw_lens_flare(
                 engine_tables,
                 buffer,

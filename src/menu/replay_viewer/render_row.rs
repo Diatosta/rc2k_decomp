@@ -13,13 +13,6 @@ use crate::race::owner::Race;
 use crate::race::render_row::selected;
 use rc2k_core::race::render_dialog::Part;
 
-/// The viewer's number of the key table's down, up, left and right arrows, and Enter.
-pub const KEY_UP: u8 = 0x66;
-pub const KEY_DOWN: u8 = 0x6B;
-pub const KEY_LEFT: u8 = 0x68;
-pub const KEY_RIGHT: u8 = 0x69;
-pub const KEY_ENTER: u8 = 0x1C;
-
 /// The lower row's buttons (the third row is as far below it as it is below the upper).
 pub const LOWER_ROW: std::ops::RangeInclusive<u32> = 13..=25;
 
@@ -65,13 +58,12 @@ pub fn draw_button(
         return Ok(());
     }
     let replay = &race.replay;
-    let panel = race.viewer_panel();
     let ViewerPicture::Rectangle(offset) =
         ReplayViewBlock::item_picture(replay.replay_view(), CAMERA_ITEM)?
     else {
         return Ok(());
     };
-    let uv = panel.rectangle_at(offset)?;
+    let uv = race.viewer_panel().rectangle_at(offset)?;
     let place = |index: u32| -> Result<[u32; 4], Refused> {
         let bytes = ReplayViewBlock::item_place(replay.replay_view(), index)?
             .read_array::<16>("a viewer item's place")?;
@@ -87,10 +79,8 @@ pub fn draw_button(
     let (upper, lower) = (place(0)?, place(*LOWER_ROW.start())?);
     let width = (uv[2] as i32).unsigned_abs();
     let y = lower[1].wrapping_add(lower[1].wrapping_sub(upper[1]));
-    panel.item_place[0].set(400u32.wrapping_sub(width / 2));
-    panel.item_place[1].set(y);
-    panel.item_place[2].set(width);
-    panel.item_place[3].set(lower[3]);
+    let item_place = [400u32.wrapping_sub(width / 2), y, width, lower[3]];
+    race.viewer_panel_mut().item_place = item_place;
     let colour = rc2k_core::race::viewer::item_colour(
         0,
         selected(race),
@@ -102,11 +92,11 @@ pub fn draw_button(
                 .wrapping_sub(list_state.read().move_clock)
         },
     );
-    crate::drive::tyre_quad::tyre_quad(
+    crate::drive::tyre_quad::quad_of(
         uv,
-        &panel.item_place,
+        item_place,
         colour,
-        panel,
+        race.viewer_panel().quad_scales(),
         system,
         scene.scratch.game_scratch(),
         rc2k_core::hud::anchor::Spread::Centred,
@@ -120,7 +110,7 @@ pub fn draw_button(
 /// written. Cancelling the dialog changes nothing.
 pub fn render(race: &'static Race, o: Owners<'static>) -> Result<(), Refused> {
     let replay = &race.replay;
-    let blocks = race.shared.replay_file().index.block_count.get();
+    let blocks = race.shared.replay_file().index.block_count;
     if blocks == 0 {
         return Ok(());
     }
@@ -132,8 +122,8 @@ pub fn render(race: &'static Race, o: Owners<'static>) -> Result<(), Refused> {
     let name = file_name(&crate::platform::os::local_time());
     let out = folder.join(&name);
     let (mark_in, mark_out) = (
-        race.viewer_buffers().mark_in.get(),
-        race.viewer_buffers().mark_out.get(),
+        race.viewer_buffers().mark_in,
+        race.viewer_buffers().mark_out,
     );
     let marks = (mark_in, mark_out) != rc2k_core::race::viewer_flow::opened_marks(blocks);
     let target = crate::menu::replay_viewer::render_dialog::Target {
@@ -166,10 +156,8 @@ pub fn render(race: &'static Race, o: Owners<'static>) -> Result<(), Refused> {
         );
         return Ok(());
     }
-    let screen = o.system.session.screen.get();
-    let size = chosen
-        .size
-        .unwrap_or((screen.width.get(), screen.height.get()));
+    let screen = o.system.session.screen.copied();
+    let size = chosen.size.unwrap_or((screen.width, screen.height));
     let job = crate::menu::replay_viewer::render_progress::Render {
         replay: folder.join(temp_name),
         out,
@@ -181,8 +169,8 @@ pub fn render(race: &'static Race, o: Owners<'static>) -> Result<(), Refused> {
         from,
         to,
         hud_bits: crate::drive::replay_cameras::shown_hud().unwrap_or([
-            race.shared.view.get().player_options[0].get(),
-            race.shared.view.get().player_options[1].get(),
+            race.shared.view().player_options[0],
+            race.shared.view().player_options[1],
         ]),
     };
     crate::menu::replay_viewer::render_progress::run(o, &job);

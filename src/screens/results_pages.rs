@@ -24,6 +24,8 @@ use crate::screens::best_scores::{record_at, section_there};
 use crate::screens::game_screen::{HeldText, held_name};
 use crate::strings::append_time::show_hours;
 use crate::text::draw_text::Canvas;
+use rc2k_core::menu::modes::EventMode;
+use rc2k_core::screens::results_pages::PAGE_ROWS;
 
 #[derive(Clone, Copy)]
 enum Heading {
@@ -33,14 +35,21 @@ enum Heading {
     Record,
 }
 
+/// Which of an entry's two times a page shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TimeField {
+    /// The rally's total (`rally_time`).
+    Rally,
+    /// The stage's time (`stage_time`).
+    Stage,
+}
+
 /// What tells the four apart.
 #[derive(Clone, Copy)]
 pub struct Page {
     heading: Heading,
-    /// The time drawn and its gap: the rally's (`rally_time`) or the stage's (`stage_time`).
-    time: u32,
-    /// The "not timed" check's field for others' rows and for a player's.
-    check: (u32, u32),
+    /// The time drawn and its gap, and the one the "not timed" check looks at.
+    time: TimeField,
     /// The first time: true the class's (`find_class_time`), false the first classed
     /// entry's (`first_overall_time`).
     by_class: bool,
@@ -48,26 +57,22 @@ pub struct Page {
 
 const CLASS_RALLY: Page = Page {
     heading: Heading::Titles(0x4EA, 0x4ED),
-    time: 0x18,
-    check: (0x18, 0x18),
+    time: TimeField::Rally,
     by_class: true,
 };
 pub const OVERALL_RALLY: Page = Page {
     heading: Heading::Titles(0x4EB, 0x4EE),
-    time: 0x18,
-    check: (0x18, 0x18),
+    time: TimeField::Rally,
     by_class: false,
 };
 const CLASS_STAGE: Page = Page {
     heading: Heading::Record,
-    time: 0x14,
-    check: (0x14, 0x14),
+    time: TimeField::Stage,
     by_class: true,
 };
 const OVERALL_STAGE: Page = Page {
     heading: Heading::Record,
-    time: 0x14,
-    check: (0x14, 0x14),
+    time: TimeField::Stage,
     by_class: false,
 };
 
@@ -84,28 +89,24 @@ fn draw_results_page(
     if !section_there(menus, system)? {
         return Err(BadInput("a section past the record table").into());
     }
-    let rally = page.time == 0x18;
+    let rally = page.time == TimeField::Rally;
     let first = if page.by_class {
         crate::menu::find_class_time::find_class_time(class, rally, tables)?
     } else {
-        first_overall_time(2, rally, tables)?
+        first_overall_time(rally, tables)?
     };
     let first_row = menus.play.champ_view.read().rows.first_row;
-    let end = first_row.wrapping_add(10);
     // every row found before anything is drawn
-    let mut rows = Vec::new();
-    let mut row = first_row;
-    loop {
-        rows.push(if page.by_class {
-            find_ranked_entry(row, class, tables)?
-        } else {
-            find_ranked_position(row, tables)?
-        });
-        row = row.wrapping_add(1);
-        if row == end || rows.len() > 0x400 {
-            break;
-        }
-    }
+    let rows = (0..PAGE_ROWS)
+        .map(|k| {
+            let row = first_row.wrapping_add(k);
+            if page.by_class {
+                find_ranked_entry(row, class, tables)
+            } else {
+                find_ranked_position(row, tables)
+            }
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     // The logic is in `rc2k_core::screens::results_pages` (the rows' entries read here, the record
     // heading drawn here first).
     use rc2k_core::screens::results_pages::{
@@ -119,14 +120,14 @@ fn draw_results_page(
                 } else {
                     normal
                 },
-                name: if menus.play.champ_view.read().event_mode == 0x13 {
+                name: if menus.play.champ_view.read().event_mode == EventMode::A8 {
                     crate::screens::stage_panel::section_title(
                         &menus.lists,
                         menus.screens.event.read().section,
                     )?
                 } else {
                     record_at(menus, system, 0)?
-                        .record(&system.records().stage_tables)?
+                        .record(&system.records().stage_tables())?
                         .name()
                 },
             },
@@ -135,26 +136,22 @@ fn draw_results_page(
                 Drawn::Drawn
             }
         };
-        // A time field of the page's (`stage_time` the time, `rally_time` the total).
-        let time_at = |e: &rc2k_core::saves::entries::BestTime, at: u32| {
-            if at == 0x18 {
-                e.head.rally_time
-            } else {
-                e.head.key
-            }
+        // The page's time of an entry (`stage_time` the time, `rally_time` the total).
+        let time_at = |e: &rc2k_core::saves::entries::BestTime| match page.time {
+            TimeField::Rally => e.head.rally_time,
+            TimeField::Stage => e.head.key,
         };
         let rows: Vec<Row<HeldText>> = rows
             .into_iter()
             .map(|e| {
                 let player = (e.head.player as i32) > 0;
-                let check = if player { page.check.1 } else { page.check.0 };
                 Ok(Row {
                     player,
                     position: e.head.figure,
                     name: held_name(e.name_text())?,
                     finished: e.head.entered == 1,
-                    not_timed: time_at(&e, check) == NONE,
-                    time: time_at(&e, page.time),
+                    not_timed: time_at(&e) == NONE,
+                    time: time_at(&e),
                     nation: e.head.nation,
                     car: e.head.car,
                 })

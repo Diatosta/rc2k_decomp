@@ -58,7 +58,12 @@ fn shifted_places_x87_matches() {
             staged(
                 b[1],
                 &[0x18, 0x1C, 0x38, 0x3C, 0x58, 0x5C, 0x78, 0x7C],
-                || super::shifted_places_x87(&crate::d3d::vertices_store::VERTICES, &item),
+                || {
+                    super::shifted_places_x87(
+                        &crate::draw_calls::fans::vertices_store::VERTICES,
+                        &item,
+                    );
+                },
             );
         },
     );
@@ -200,7 +205,7 @@ fn projected_x87_matches() {
                                 .scene
                                 .scratch
                                 .front_end_polygon(),
-                            &crate::d3d::vertices_store::VERTICES,
+                            &crate::draw_calls::fans::vertices_store::VERTICES,
                             &k.borrow(),
                             &mut sq.borrow_mut(),
                         );

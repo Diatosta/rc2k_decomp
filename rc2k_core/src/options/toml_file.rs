@@ -382,6 +382,19 @@ mod tests {
     }
 
     #[test]
+    fn a_removed_draw_distance_key_is_ignored() {
+        // Files written while the graphics page had a draw distance row still have its key.
+        let base = sample();
+        for value in ["far", "farthest", "original", "x"] {
+            let text =
+                format!("version = 2\n[display]\nrace_mode = 9\ndraw_distance = \"{value}\"\n");
+            let o = read_options(&text, &base).unwrap().unwrap();
+            assert_eq!(o.display.race_mode, 9);
+        }
+        assert!(!write(&base, None).unwrap().contains("draw_distance"));
+    }
+
+    #[test]
     fn the_split_layout_is_kept_and_an_old_switch_is_ignored() {
         let base = sample();
         // The old advanced page's switch is read and ignored.

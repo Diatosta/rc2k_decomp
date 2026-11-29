@@ -4,7 +4,7 @@
 //! (the x87 code's shared dword, the physics' work floats, the turns' sines): plain fields
 //! (`scene::owner::Scene::draw_work`).
 
-use crate::memory::session::PlainDword;
+use std::cell::Cell;
 
 /// The scene's draw variables: a plain record (`session::DrawPlain`), written on the game's
 /// thread between frames and read there and, as a copy made when a drawing scope opens, by the
@@ -40,23 +40,18 @@ impl SceneDraw {
 /// (`Scene::draw_work`, `Scene::draw_work_mut`).
 #[derive(Clone, Debug)]
 pub struct DrawWork {
-    /// A work dword (`physics::engine_torque`, `physics::wheel_springs`);
-    /// `race::find_present_courses`' four-byte probe.
-    pub work_dword: u32,
-    /// The camera's heading, saved round a step (`physics::camera_avoid_ground`).
-    pub camera_heading_saved: u32,
-    /// The camera's heading kept from step to step (`physics::camera_avoid_ground`).
-    pub camera_heading_kept: u32,
-    /// Five words `physics::camera_avoid_ground` keeps.
-    pub camera_saved: [u32; 5],
     /// The x87 code's shared work dword: every converted helper that stored to it still does.
     pub scratch: u32,
-    /// A work float (`physics::drive_torque_share`, `physics::drive_grip_forces`,
-    /// `physics::drive_wheels_step`).
+    /// Two work floats the physics keeps in locals; the tests that replay recorded x87 runs
+    /// feed the run's inputs and read its results here.
+    #[cfg(test)]
     pub work_float_a: f32,
-    /// A work float (the same).
+    /// The second of the two.
+    #[cfg(test)]
     pub work_float_b: f32,
-    /// A wheel's surface point: x, then y and z less x (`physics::wheel_surfaces`).
+    /// A wheel's surface point: x, then y and z less x. The physics keeps it in a local; the
+    /// tests that replay recorded x87 runs feed the run's inputs and read its results here.
+    #[cfg(test)]
     pub surface_point: [u32; 3],
     /// Sine and cosine of the x turn (`scene::matrix`).
     pub turn_x_work: [f32; 2],
@@ -72,13 +67,12 @@ impl DrawWork {
     /// The work words with their first values (the ones not named here start at zero).
     pub const fn new() -> Self {
         Self {
-            work_dword: 0,
-            camera_heading_saved: 0,
-            camera_heading_kept: 0,
-            camera_saved: [0; 5],
             scratch: 0x10000,
+            #[cfg(test)]
             work_float_a: 0.0,
+            #[cfg(test)]
             work_float_b: f32::from_bits(0x00010000),
+            #[cfg(test)]
             surface_point: [0x10000; 3],
             turn_x_work: [0.0; 2],
             turn_y_work: [0.0; 2],
@@ -92,22 +86,22 @@ impl DrawWork {
 /// starts at the scene's value and puts its value back when it is dropped.
 pub struct ScratchCell<'a> {
     scene: &'a crate::scene::owner::Scene,
-    cell: PlainDword,
+    cell: Cell<u32>,
 }
 
 impl<'a> ScratchCell<'a> {
     pub fn new(scene: &'a crate::scene::owner::Scene) -> Self {
         Self {
             scene,
-            cell: PlainDword::new(scene.draw_work().scratch),
+            cell: Cell::new(scene.draw_work().scratch),
         }
     }
 }
 
 impl std::ops::Deref for ScratchCell<'_> {
-    type Target = PlainDword;
+    type Target = Cell<u32>;
 
-    fn deref(&self) -> &PlainDword {
+    fn deref(&self) -> &Cell<u32> {
         &self.cell
     }
 }

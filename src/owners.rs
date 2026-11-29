@@ -5,6 +5,7 @@
 //! (`tools/m6_count.py` leaves it out).
 
 use crate::audio::owner::Audio;
+use crate::game_data::owner::GameData;
 use crate::gfx::owner::Gfx;
 use crate::input::owner::Input;
 use crate::install::owner::Install;
@@ -14,6 +15,7 @@ use crate::race::owner::Race;
 use crate::saves::owner::Saves;
 use crate::scene::owner::Scene;
 use crate::sound::owner::Sound;
+use crate::strings::append_string_by_id::StringOwners;
 use crate::strings::owner::Strings;
 use crate::system::owner::System;
 
@@ -29,9 +31,23 @@ pub struct Owners<'a> {
     pub net: &'a Net,
     pub gfx: &'a Gfx,
     pub menus: &'a Menus,
+    /// The game's data (cars, players, cheats, service): the front end's own, shared with the
+    /// simulation below it.
+    pub data: &'a GameData,
     pub install: &'a Install,
     pub saves: &'a Saves,
     pub strings: &'a Strings,
+}
+
+impl<'a> Owners<'a> {
+    /// The owners a string id's text can come from (`strings::append_string_by_id`).
+    pub fn string_owners(self) -> StringOwners<'a> {
+        StringOwners {
+            strings: self.strings,
+            menus: self.menus,
+            install: self.install,
+        }
+    }
 }
 
 impl Owners<'static> {
@@ -56,6 +72,7 @@ impl Owners<'static> {
                     + size_of::<Audio>()
                     + size_of::<Gfx>()
                     + size_of::<Menus>()
+                    + size_of::<GameData>()
                     + size_of::<Saves>()
                     + size_of::<Strings>()
                     + size_of::<Install>()
@@ -72,6 +89,7 @@ impl Owners<'static> {
                 net: leak(Net::new()),
                 gfx: leak(Gfx::new()),
                 menus: leak(Menus::new()),
+                data: leak(GameData::new()),
                 install: leak(Install::new()),
                 saves: leak(Saves::new()),
                 strings: leak(Strings::new()),

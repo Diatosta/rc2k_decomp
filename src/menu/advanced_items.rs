@@ -3,7 +3,7 @@
 //! `var\ral.cfg` is set in the game's variable when it takes effect at once or in the next race,
 //! and written to the file as the game reads it; the drawing threads and the renderer go to
 //! the options file (saved when the page is left, `ScreenId::changes_settings`). A changed renderer
-//! is also swapped in at once on the desktop (`platform::swap_renderer`); the handheld's is only
+//! is also swapped in at once on the desktop (`shell::screen::swap_renderer`); the handheld's is only
 //! the one tried first at the next start.
 
 use crate::errors::Refused;
@@ -79,6 +79,8 @@ fn current(o: Owners<'static>) -> Values {
         renderer: Renderer::of(crate::render::choice::wanted().as_deref()),
         quit_pictures: crate::drive::quit_question::pictures_on(),
         smooth_frames: crate::race::blend::smooth_on(),
+        auto_save_replays: crate::saves::auto_save::replays_on(),
+        auto_save_progress: crate::saves::auto_save::progress_on(),
         flags,
     }
 }
@@ -169,7 +171,7 @@ fn swap_renderer(o: &Owners<'static>, renderer: Renderer) {
             Renderer::Gl => Wish::Gl,
             Renderer::Software => Wish::Software,
         };
-        if let Err(why) = crate::platform::swap_renderer(o, wish) {
+        if let Err(why) = crate::shell::screen::swap_renderer(o, wish) {
             crate::program_log::log(&format!(
                 "advanced: the renderer {} was not swapped in: {why}",
                 renderer.name()
@@ -202,7 +204,7 @@ pub fn toggle_rain_and_snow(o: Owners<'static>) -> Result<(), Refused> {
         NO_PRECIPITATION,
         number,
     );
-    if let Err(e) = std::fs::write(&path, &file) {
+    if let Err(e) = crate::files::write_file::write_whole_atomic(&path, &file) {
         crate::program_log::log(&format!("graphics: var\\ral.cfg could not be written: {e}"));
     }
     Ok(())
@@ -238,6 +240,12 @@ pub fn apply(o: Owners<'static>) -> Result<(), Refused> {
             Kind::SmoothFrames if new.smooth_frames != old.smooth_frames => {
                 crate::race::blend::set_smooth(new.smooth_frames);
             }
+            Kind::AutoSaveReplays if new.auto_save_replays != old.auto_save_replays => {
+                crate::saves::auto_save::set_replays_on(new.auto_save_replays);
+            }
+            Kind::AutoSaveProgress if new.auto_save_progress != old.auto_save_progress => {
+                crate::saves::auto_save::set_progress_on(new.auto_save_progress);
+            }
             Kind::Flag { key, inverted } if new.flags[n] != old.flags[n] => {
                 let number = flag_number(inverted, new.flags[n]);
                 if row.when != When::NextStart {
@@ -252,7 +260,7 @@ pub fn apply(o: Owners<'static>) -> Result<(), Refused> {
     }
     if let Some(file) = text {
         let path = cfg_path();
-        if let Err(e) = std::fs::write(&path, &file) {
+        if let Err(e) = crate::files::write_file::write_whole_atomic(&path, &file) {
             crate::program_log::log(&format!("advanced: var\\ral.cfg could not be written: {e}"));
         }
     }

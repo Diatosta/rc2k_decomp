@@ -27,8 +27,8 @@ At start-up:
 A value in `var/rc2k.toml` that is not valid (a word where a number goes, a number out of range,
 a text too long) does not stop the game: that one value keeps its built-in value, the other
 values of the file are read, and a notice names the values that were reset (also logged as a
-`notice:` line). A file that is not TOML at all, or is of a newer version, still stops the program
-with the reason shown. The file is not rewritten until the options are next saved, and then the
+`notice:` line). A file of a newer version still stops the program with the reason shown; a file that is not
+TOML at all is not used (see the rules for reading, below). The file is not rewritten until the options are next saved, and then the
 reset values are written.
 
 When the game saves its options it writes `var/rc2k.toml`. It saves when the program ends (also when
@@ -118,9 +118,15 @@ each, written in decimal in the file; to read one, turn it into hexadecimal (`32
 | `race_mode` | The screen mode of the races, in the same form. `3414144` is `0x341880`: size `0x80` (1920 x 1280 in the game's table of sizes), 32 bits, primary card, triple buffering (`0x40000`), the 3D marks. |
 | `mipmapping` | The graphics page's mipmapping switch: 0 off, 1 on. Mipmapping draws a texture in smaller pre-reduced copies when it is far away; the choice is held to what the card can do (this program's value is 0 or 1 whatever is written). All three renderers (software, OpenGL, GPU API) draw with it. |
 | `render_scale` | The graphics page's "3D resolution": the percent of the screen's width and height the race's 3D is drawn at before it is enlarged or (above 100) scaled down over the screen, 50, 75, 100, 125, 150, 175 or 200 (a value between goes down to the one below; 0 or over 200 is an error). Left out for the default, 100. The menus' pictures, the dashboard and the texts are always drawn at full size; the menus' 3D models are drawn, on the GPU renderers, at the size their frame has in the window times this percent (the software rasteriser at the frame's size). |
+| `anisotropic_filtering` | The graphics page's anisotropic filtering of the textures, as the number of samples: 2, 4, 8 or 16 (a value between goes down to the one below; 0 or over 16 is an error). Left out for off. The renderer caps it at what the card takes, and the software rasteriser and the handheld ignore it (the value stays in the file). |
+| `multisampling` | The graphics page's anti-aliasing of the 3D, as the number of samples: 2, 4 or 8 (a value between goes down to the one below; 0 or over 8 is an error). Left out for off. Capped and ignored as `anisotropic_filtering`. |
+| `sharp_scaling` | The graphics page's sharp scaling: `true` enlarges a 3D drawn smaller than the screen (`render_scale` under 100) with each pixel crisp across the middle of its width and blended only across its edges, in place of the nearest pixel. Left out for off. All renderers carry it out. |
 | `renderer` | The advanced page's renderer, swapped in at once on the desktop and tried first at start: `"gpu"` (the GPU first, the normal order) or `"software"`. Left out until chosen. `--renderer` and `RC2K_RENDERER` outrank it; when it cannot start, the normal order runs and the file is not changed. |
+| `pointer` | How the pages are laid out: `"mouse"` (the keys and the mouse) or `"touch"` (taller buttons, more room between them, hints for a finger's slides). Left out for the build's own: `touch` on the phones and tablets, `mouse` elsewhere. `--pointer` outranks it. Setting `"touch"` on a desktop shows the touch layout there (the taps themselves are taken by touch builds only). A word other than the two is reset and named in the notice. |
 | `draw_threads` | The advanced page's number of parts of a frame drawn at once, 1 or more (more than the machine can draw at once counts as the most). Left out for the most. |
 | `quit_pictures` | The advanced page's "buttons in the quit question" switch (it also covers the tyre change's prompt): `false` draws the race's quit question as the game's own line, without the controller's pictures and their dark box, and the tyre change's prompt without the button's picture. Left out when on (the default). |
+| `auto_save_replays` | The advanced page's "auto-saving replays" switch: `true` saves the replay of each finished stage into twenty auto files (`savedata/replay/auto0` .. `auto19`; [Replay files](Replay-files)). Left out when off (the default). |
+| `auto_save_progress` | The advanced page's "auto-saving progress" switch: `true` saves a championship's game after each stage into ten auto files (`savedata/savegame/auto0` .. `auto9`; [Saved games](Saved-games)). Left out when off (the default). |
 | `frame_limit` | The graphics page's "frame limit": `"off"` (nothing in the program waits for a frame's time; a display that waits for its refresh still does), `"display"` (one frame for each refresh; with `smooth_frames` off, every second or third on a display faster than 100 Hz) or a number of frames a second (with `smooth_frames` off a number over 100 counts as 100). Left out for the default, `"display"`. The race's speed does not depend on it. |
 | `race_size` | `[width, height]`: the race's size when it is none of the game's own eight (the graphics page's "resolution" offers the monitor's modes and the usual sizes beside them). The `race_mode` beside it then holds 800 x 600 (`0x02`), which the original's file reads. Left out when the size is one of the game's. Also where a window the player resized is remembered: its size, listed on the page as "W x H (window)" until another size is chosen. |
 | `custom_width`, `custom_height` | A size set by hand, any shape (320 to 16384 across, 240 to 16384 down; both keys or neither): the race uses it from the start, whatever was chosen before, and the page lists it as "custom W x H". Take both keys out to go back to the page's choice. Left out when unset. |
@@ -130,6 +136,7 @@ each, written in decimal in the file; to read one, turn it into hexadecimal (`32
 | `split_layout` | The layout of a split screen of three or four players, as its place in the layouts the F2 key cycles through (with four players quarters, rows, columns; with three one wide view above two, rows, columns, quarters). `0`, the first, is the default and is left out. An older file's `split_many` is read and ignored. |
 | `discord_status` | `false` turns the [Discord status](Discord-status) off (desktop builds). Left out when on (the default); the file is its only switch. |
 | `discord_application_id` | The Discord application whose status is set, in place of the built-in one. Left out for the built-in one. |
+| `[display.video]` | What the replay viewer's render dialog was last set to: `size` (`[width, height]`, when not the screen's), `fps` (when not 60), `quality` (`"low"`, `"medium"`, `"best"`; left out for `"high"`), `encoder` (`"software"`, left out for the automatic choice) and `sound` (`false` when the video has none). Each key is left out when it has its default; the part's choice is not kept. See [Running and options](Running-and-options). |
 
 ### Sound
 
@@ -143,21 +150,20 @@ A **sound mode** is one number, written in decimal; turn it into hexadecimal to 
 | Digits | Meaning |
 | --- | --- |
 | last three (`0x___`) | The quality, which decides the sample format the sounds are made ready in. Its last digit says how many times the sample rate is halved: the four qualities of the advanced audio page are `0x212` (lowest, a quarter of the rate), `0x222` (a quarter), `0x221` (half) and `0x220` (full rate); the middle digit is the sample size. |
-| `0x1000`, `0x2000` | The sound device. `0x1000` is DirectSound, the only one now. `0x2000` was Aureal's A3D; an options file that names it is read as the same mode with DirectSound's 3D sound in its place. |
+| `0x1000`, `0x2000` | The sound device. `0x1000` is the original's DirectSound, the one every mode has now (the sound itself goes to SDL's output). `0x2000` was Aureal's A3D; an options file that names it is read as the same mode on DirectSound. |
 | `0x10000`, `0x20000`, `0x40000` | How the sound is made. `0x10000`: each voice has its own buffer. `0x20000`: static buffers. `0x40000`: the game's own mixer (Dolby). |
-| `0x100000` | 3D sound. |
+| `0x100000` | The original's 3D sound. Not used any more: a mode that has it is read without it (plain stereo). |
 | `0x400000` | 16 channels (without it, 8). |
-| `0x800000` | The card's own 3D buffers are used (set with 3D sound when the card has free ones). |
-| `0x1000000` | EAX (3D sound with a reverb room chosen per stage). |
+| `0x800000`, `0x1000000` | The original's card 3D buffers and EAX (3D sound with a reverb room chosen per stage). Not used any more: a mode that has them is read without them (plain stereo). |
 | `0x2000000` | Dolby (always with the game's own mixer: a Dolby mode is `0x2040000` plus the quality). |
 
 | Key | What it does |
 | --- | --- |
 | `menu_sound_mode` | The sound mode of the menus. The game sets it to `0x11221` (`70177`: DirectSound, own buffers, half the sample rate) whenever the audio options are applied; 0 means not yet chosen. |
-| `race_sound_mode` | The sound mode of the races, built from the advanced audio page (`[pages] audio`) and what the machine has. `0x11221` is the plain mode; with 3D sound it carries `0x100000` (`0x111221`), with the card's own buffers `0x911221`, with EAX also `0x1000000` (`0x1911221`). 0 means not yet chosen. |
+| `race_sound_mode` | The sound mode of the races, built from the advanced audio page (`[pages] audio`) and what the machine has. `0x11221` is the plain mode. A mode of an old file that carries the original's 3D sound (`0x100000`, `0x111221`), its card's own buffers (`0x911221`) or EAX (`0x1000000`, `0x1911221`) is read as the same mode without those bits, from either file. 0 means not yet chosen. |
 | `master_volume` | The master volume the audio thread holds, 0 .. 64. A fresh game holds 65, which counts as full. It follows the slider `general_volume`. |
 | `general_volume` | The sound page's "general volume" slider, 0 .. 64: it is sent to the audio thread as the master volume, at start and at each step. |
-| `unread_option_f0` | A sound option the old file has room for; nothing reads it (a fresh game holds 1). Kept so the old file can be written back as it was. |
+| `unread_option_f0` | A sound option the old file has room for (a fresh game holds 1). The original read it only when it opened the CD audio (1: take the music volumes from the CD's own, then clear it); this game has no CD audio, so it is only kept, to write the old file back as it was. |
 | `race_music_on` | The race music: 0 off, 1 on. The music of the races (tune 8) plays only while it is 1; the sound page shows it as an off / on row. |
 | `tune_turn` | Which tune the music plays next: a counter the audio thread keeps for the music's order and saves, so the tunes go on from where they stopped. |
 | `music_volume` | The volume the menus' music is started at, 0 .. 64. At the start of the front end it is set from `menu_music_volume`. |
@@ -213,10 +219,10 @@ rows below give each place (`switches[0]` is the first) and its default for a fr
 | Place | Name | What it does |
 | --- | --- | --- |
 | `audio[0]` | audio quality | 0 lowest .. 3 highest (default 3): the sample rate and size of the sounds (see the qualities under Sound). |
-| `audio[1]` | DirectSound 3D | 3D sound: 0 off, 1 on. Turning it on turns Dolby off. |
-| `audio[2]` | EAX | The reverb rooms: 0 off, 1 on. Turning it on turns 3D sound on and Dolby off. |
-| `audio[3]` | retired A3D | The original's switch for Aureal's A3D sound. There is no A3D any more: no page shows it, nothing reads it, and a file loaded at start has it set to 0. Kept so that a file is written back as it was read. |
-| `audio[4]` | Dolby | The game's own mixer: 0 off, 1 on. Turning it on turns 3D sound and EAX off. |
+| `audio[1]` | retired 3D sound | The original's DirectSound 3D switch. There is no 3D sound any more: no page shows it, nothing reads it, and a file loaded at start has it set to 0. Kept so that the file keeps its layout. |
+| `audio[2]` | retired EAX | The original's switch for the reverb rooms. Retired as `audio[1]` is. |
+| `audio[3]` | retired A3D | The original's switch for Aureal's A3D sound. Retired as `audio[1]` is (a file that had it on loads with Dolby off, as the original's page did). |
+| `audio[4]` | Dolby | The game's own mixer: 0 off, 1 on. |
 | `audio[5]` | channels | How many sounds can be heard at once: 0 eight, 1 sixteen (default 1). |
 
 | Key | What it does |
@@ -405,8 +411,10 @@ Rules for reading:
   file again. A later version can add keys without older builds losing them. A key the program
   knows is written as the option now is: one back at its default (a window, no password, no size
   set by hand) is taken out of the file.
-- A list of the wrong length, a text too long for its buffer, a GUID that is not one, or a file
-  that is not valid TOML, stops the program with a message in `rc2k.log`.
+- A file that is not valid TOML is not used: the options are the built-in values, `rc2k.log` says
+  why, a notice names the file, and the next save writes the file anew.
+- A list of the wrong length, a text too long for its buffer or a GUID that is not one stops the
+  program with a message in `rc2k.log`.
 - A `version` higher than this program knows (2) stops it too: the file is from a newer build.
 - A file of version 1 (the first, which held the names, records and tables as strings of
   hexadecimal digits) is not read: it counts as not there, so the options come from
@@ -432,9 +440,9 @@ The head:
 | `0x08` | 4 | u32 | Version, `0x00050004`. |
 | `0x0C` | 4 | u32 | Date and time written, in the form described under [Car setups](Car-setups). |
 
-A file that does not begin with `R5CI` and this version is passed over as if it were not there.
-One that does, but has no `####` at `0xB666`, stops the game with the error "ral.dat out of
-date".
+A file that is not exactly this long, does not begin with `R5CI` and this version, or has no
+`####` at `0xB666` is damaged (or out of date): nothing of it is used, `rc2k.log` says why, and a
+notice names the file. The game starts with its built-in values, as when there is no file.
 
 The values have no gaps or alignment between them, which is why some offsets are odd. The
 "Key" column is the value's name in the program's model of the options; it is the key in `var/rc2k.toml` too, but for the players (`players.records`, `players.names`: see above) and the record tables (`records.*`). A size of `0x4` is one u32.
@@ -446,9 +454,9 @@ The values have no gaps or alignment between them, which is why some offsets are
 | `0x0018` | `0x4` | `display.race_mode` | The race's screen mode. A mode saved at 16 bits a pixel (both modes) is taken as the same size at 32 bits: the screen always has 32. |
 | `0x001C` | `0x4` | `display.mipmapping` | Mipmapping, 0 or 1. |
 | `0x0020` | `0x4` | `sound.menu_sound_mode` | The menus' sound mode. |
-| `0x0024` | `0x4` | `sound.race_sound_mode` | The race's sound mode. A mode of the original's A3D option (bit `0x2000`) is read as the same mode with 3D sound instead (bit `0x1000`), from either file; with it the A3D switch of `pages.audio` is read as the 3D sound switch. |
+| `0x0024` | `0x4` | `sound.race_sound_mode` | The race's sound mode. A mode of the original's A3D option (bit `0x2000`) is read as the same mode on DirectSound (bit `0x1000`), and the original's 3D sound, card 3D buffers and EAX bits (`0x100000`, `0x800000`, `0x1000000`) are cleared, from either file. |
 | `0x0028` | `0x4` | `sound.master_volume` | Master volume. |
-| `0x002C` | `0x4` | `sound.unread_option_f0` | Kept, not used. |
+| `0x002C` | `0x4` | `sound.unread_option_f0` | Kept, not used (the original's CD audio start read it). |
 | `0x0030` | `0x4` | `sound.race_music_on` | Music in races, 0 or 1. |
 | `0x0034` | `0x4` | `sound.tune_turn` | Which tune plays next. |
 | `0x0038` | `0x4` | `sound.music_volume` | Music volume. |
@@ -474,7 +482,7 @@ The values have no gaps or alignment between them, which is why some offsets are
 | `0x0B60` | `0x4` | `sound.codriver_voice_volume` | The "co-driver's voice" slider. |
 | `0x0B64` | `0x4` | `sound.engine_volume` | The "car engine" slider. |
 | `0x0B68` | `0x2C` | `pages.switches` | Eleven u32s, the graphics options page: mipmapping, buffering, two screen-mode switches, lens flare, two unused percentages, reflections, car shadows, car detail, headlights. |
-| `0x0B94` | `0x18` | `pages.audio` | Six u32s, the audio options page: quality, 3D sound, EAX, the A3D switch of the original (not used: 0 after a load), Dolby, channels. |
+| `0x0B94` | `0x18` | `pages.audio` | Six u32s, the audio options page: quality, the three switches of the original's 3D sound, EAX and A3D (not used: 0 after a load), Dolby, channels. |
 | `0x0BAC` | `0x4` | `pages.services` | Services counted. |
 | `0x0BB0` | `0x4` | `pages.event_kept` | A value kept between an event's races. |
 | `0x0BB4` | `0x4` | `pages.race_settings` | The first word of the race settings. |

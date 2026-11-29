@@ -17,6 +17,7 @@ use crate::scene::map_texture_places::map_texture_places;
 /// Its seven calls in order. The slots-in-use count the textures' loading gives back is the
 /// row place of a lone entry.
 pub fn run(o: crate::owners::Owners<'static>) -> Result<(), crate::errors::Refused> {
+    let data = o.data;
     let (scene, race, menus, system) = (o.scene, o.race, o.menus, o.system);
     let scratch = o.scene.scratch.front_end();
     clear_depth_buffer(
@@ -26,7 +27,7 @@ pub fn run(o: crate::owners::Owners<'static>) -> Result<(), crate::errors::Refus
         &scratch.polygon,
     );
     assign_kind_textures(scene)?;
-    choose_carousel_pictures(menus, scene)?;
+    choose_carousel_pictures(menus, scene, data)?;
     assign_menu_textures(&menus.screens.carousel, scene)?;
     map_texture_places(scene);
     let count = load_slot_textures(&race.frame, scene)?;

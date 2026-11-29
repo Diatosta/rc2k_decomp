@@ -6,9 +6,11 @@
 
 use crate::errors::BadInput;
 use crate::input::owner::Input;
-use crate::menu::owner::Menus;
 
-pub fn drop_missing_controllers(menus: &Menus, input: &Input) -> Result<(), BadInput> {
-    crate::input::device_ids::give_chosen(menus, input);
+pub fn drop_missing_controllers(
+    input: &Input,
+    data: &crate::game_data::owner::GameData,
+) -> Result<(), BadInput> {
+    crate::input::device_ids::give_chosen(input, data);
     Ok(())
 }

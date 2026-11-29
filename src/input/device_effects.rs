@@ -1,52 +1,42 @@
 //! A device's force-feedback effects told their
-//! changes: with its `effects_on` 1, a DirectInput `device` and its controller's
-//! entry (`controllers`) `force_feedback` 1, each of its six `effects` that has an `object`
-//! and a change waiting (`pending`, taken and set to 0): its
-//! `change` function called with the change's low byte, bits 8 .. 19 and bits 20 .. 31 (each
-//! signed), the record and the effect.
+//! changes: with its effects on, a pad and its controller's
+//! entry (`controllers`) with force feedback, each of its six `effects` that has an object
+//! and a change waiting (taken): its change function called with the change, its two values
+//! (each signed), the device and the effect.
 //!
 //! Refuses (before anything) a controller number past the table's 16.
 
-use crate::errors::{BadInput, Refused};
-use crate::input::store::Devices;
-use crate::input::types::{Controller, InputDevice};
+use crate::errors::Refused;
+use crate::input::shared::entry_of;
+use crate::input::store::{DeviceSlot, Devices};
 
-pub const CONTROLLERS: u32 = 16;
-
-/// The record's controller entry, or the refusal.
-pub fn controller<'a>(
-    devices: &'a Devices,
-    record: &InputDevice,
-) -> Result<&'a Controller, Refused> {
-    let n = record.controller.get();
-    if n >= CONTROLLERS {
-        return Err(BadInput("a controller number past the table's 16").into());
-    }
-    Ok(&devices.controllers[n as usize])
-}
-
-/// The pending changes of the device `record`'s effects.
-pub(super) fn device_effects(devices: &Devices, record: &InputDevice) -> Result<(), Refused> {
-    if record.effects_on.get() != 1 || record.device.get() == 0 {
+/// The pending changes of the device `slot`'s effects.
+pub(super) fn device_effects(devices: &Devices, slot: &DeviceSlot) -> Result<(), Refused> {
+    let mut device = slot.lock();
+    if !device.link.effects_on() || device.record.device.is_none() {
         return Ok(());
     }
-    if controller(devices, record)?.force_feedback.get() != 1 {
+    if !entry_of(devices, &device.record)?.force_feedback {
         return Ok(());
     }
-    for effect in &record.effects {
-        if effect.object.get() == 0 {
+    for number in 0..device.record.effects.len() {
+        if device.record.effects[number].object.is_none() {
             continue;
         }
-        let change = effect.pending.get();
-        effect.pending.set(0);
+        let change = device.link.take_pending(number);
         if change == 0 {
             continue;
         }
         let (what, a, b) = rc2k_core::input::effects::change(change);
-        let function = effect.change.get();
-        crate::input::effect_changes::effect_change_at(
-            devices, function, record, effect, what, a as u32, b as u32,
-        )?;
+        if let Some(what) = what {
+            crate::input::effect_changes::effect_change(
+                number,
+                &mut device.record,
+                what,
+                a as u32,
+                b as u32,
+            )?;
+        }
     }
     Ok(())
 }

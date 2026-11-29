@@ -2,7 +2,7 @@
 //! height); the clock restarted and the sound tick clock set to it; `play_end` -1; the
 //! start `start_clock`. Each frame: the lead car's revs 0, `input::update`, the time
 //! (`drive::finish_timing`); until the time reaches the length (`finish_lengths[finished]`) or
-//! Esc or key 0x1C is down: the car's `camera_view` 6, the first car loaded
+//! Esc or Enter is down: the car's `camera_view` 6, the first car loaded
 //! (`race::load_first_car`), the camera (`drive::finish_camera`, `physics::camera_frame`), the
 //! car stored (`drive::store_first_car`), the race's frame (`drive::race_frame`).
 //!
@@ -17,6 +17,7 @@ use crate::memory::plain_floats::FloatRow;
 use crate::memory::plain_floats::FloatRowMut;
 use crate::physics::flow::c0;
 use crate::race::owner::Race;
+use rc2k_core::input::scan_codes;
 
 /// The car's lift: `CarBlocks.cars[0].position[1]` += `car_lift` x `k65536`.
 fn lift_car(race: &Race, k65536: crate::memory::session::ConstFloat) {
@@ -34,7 +35,7 @@ pub fn finish_run(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), 
     lift_car(race, race.course.numbers.k65536);
     restart_clock(race, &o.system.session.picture_clock);
     race.frame.clock_ticks_mut().sound_tick_last = race.shared.run().scene_clock;
-    race.replay.replay_view().play_end.set(u32::MAX);
+    race.replay.replay_view().play_end.set(None);
     restart_clock(race, &o.system.session.picture_clock);
     race.replay.finish_mut().start_clock = race.shared.run().scene_clock;
     let pad_at_start = input.pad_marker();
@@ -42,7 +43,7 @@ pub fn finish_run(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), 
         sound.race.objects.get()[0].borrow_mut().revs = 0;
         input_update(o);
         crate::drive::finish_timing::finish_timing(race, scene, &o.system.session.picture_clock);
-        let n = race.shared.state.results.finished.get();
+        let n = race.shared.state.data().results.finished;
         if n > 1 {
             return Err(BadInput("a finish length past the table's two").into());
         }
@@ -52,8 +53,11 @@ pub fn finish_run(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), 
         ) {
             break;
         }
-        let pressed = |key: usize| input.devices.keys_pressed.get(key) != 0;
-        if pressed(1) || pressed(0x1C) || input.pad_pressed_since(pad_at_start) {
+        let pressed = |key: usize| input.devices.keys_pressed.is_down(key);
+        if pressed(usize::from(scan_codes::ESCAPE))
+            || pressed(usize::from(scan_codes::ENTER))
+            || input.pad_pressed_since(pad_at_start)
+        {
             break;
         }
         race.car_blocks_mut().cars[0].camera_view = 6;
@@ -61,7 +65,6 @@ pub fn finish_run(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), 
         crate::drive::finish_camera::finish_camera(&race.frame.view_and_records, &race.replay);
         crate::physics::camera_frame::camera_frame(
             &crate::physics::step_inputs::StepInputs::of(race).camera(),
-            scene,
             &mut race.shared.car_mut(),
         )?;
         crate::drive::store_first_car::store_first_car(&race.shared)?;

@@ -6,10 +6,11 @@ use crate::errors::Refused;
 use crate::net::owner::Net;
 use crate::race::owner::Race;
 use rc2k_core::net::{bots, record};
+use rc2k_core::race::cars::DriverKind;
 use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
 
 /// The host's setting as its record says (0 when no host is listed).
-pub(super) fn host_setting(net: &Net) -> u32 {
+pub(crate) fn host_setting(net: &Net) -> u32 {
     (0..net.race_slot.players())
         .map(|n| net.vars.player_block_or_end(n))
         .find(|block| block.record.state().is_host())
@@ -27,7 +28,7 @@ fn host_direction(net: &Net) -> u8 {
 }
 
 /// Whether the host has the bots start spread on the course like the arcade's opponents.
-pub(super) fn host_arcade_start(net: &Net) -> bool {
+pub(crate) fn host_arcade_start(net: &Net) -> bool {
     bots::arcade_start(host_direction(net))
 }
 
@@ -40,12 +41,12 @@ fn host_kind(net: &Net) -> u32 {
 }
 
 /// The bots a race of the listed players would have.
-pub(super) fn listed_count(net: &Net) -> u32 {
+pub(crate) fn listed_count(net: &Net) -> u32 {
     bots::count(host_setting(net), net.race_slot.players())
 }
 
 /// The host presses the bots' button: the next setting, published at once with the record.
-pub(super) fn cycle_own_setting(net: &Net) -> Result<(), Refused> {
+pub(crate) fn cycle_own_setting(net: &Net) -> Result<(), Refused> {
     let held = net.vars.own.get().byte(record::DIRECTION);
     let next = bots::next_setting(bots::setting(held));
     net.vars
@@ -55,7 +56,7 @@ pub(super) fn cycle_own_setting(net: &Net) -> Result<(), Refused> {
 }
 
 /// The host presses the way-to-start button: grid, then arcade, published with the record.
-pub(super) fn toggle_own_start(net: &Net) -> Result<(), Refused> {
+pub(crate) fn toggle_own_start(net: &Net) -> Result<(), Refused> {
     let held = net.vars.own.get().byte(record::DIRECTION);
     net.vars.own.update(|r| {
         r.set_byte(
@@ -80,18 +81,14 @@ pub fn number(race: &Race, k: u32) -> u32 {
 
 /// Gives the race's bots their driver: the computer drives them (as it drives the arcade's
 /// cars) with a pace of their own. Called when the race's cars have been set up.
-pub fn make_drivers(
-    race: &Race,
-    net: &Net,
-    scene: &crate::scene::owner::Scene,
-) -> Result<(), Refused> {
+pub fn make_drivers(race: &Race, net: &Net) -> Result<(), Refused> {
     let (players, count) = (net.race_slot.players(), net.race_slot.bots());
     if count != 0 && host_arcade_start(net) {
-        place_like_arcade(race, scene, players, count)?;
+        place_like_arcade(race, players, count)?;
     }
     for k in 0..count {
         let car = &mut race.car_blocks_mut().cars[(players + k) as usize];
-        car.driver_kind = 2;
+        car.driver_kind = DriverKind::Computer;
         car.start_share = bots::pace_share(k);
     }
     Ok(())
@@ -99,12 +96,7 @@ pub fn make_drivers(
 
 /// Puts the bots where `bots::arcade_places` says, on the line of checkpoints, instead of on
 /// the grid. Every machine works from the players' places on the grid, which are the same.
-fn place_like_arcade(
-    race: &Race,
-    scene: &crate::scene::owner::Scene,
-    players: u32,
-    count: u32,
-) -> Result<(), Refused> {
+fn place_like_arcade(race: &Race, players: u32, count: u32) -> Result<(), Refused> {
     let shared = &race.shared;
     let checkpoints: Vec<u32> = race.car_blocks().cars[..players as usize]
         .iter()
@@ -113,18 +105,20 @@ fn place_like_arcade(
     let places = bots::arcade_places(
         &checkpoints,
         count,
-        shared.vars.get().checkpoint_count.get(),
+        shared.vars().checkpoint_count,
         race.physics.split_tables().split_colour_count,
     );
     let c = crate::physics::step_inputs::StepInputs::of(race).reset();
     for (k, place) in places.into_iter().enumerate() {
         shared.work_mut().current_car = players + k as u32;
         crate::drive::load_car::load_car(shared)?;
-        scene.line_and_shake_mut().line_place = place;
-        scene.line_and_shake_mut().line_fraction = 0;
-        crate::race::start_place::place_car_on_line(shared, &race.course, scene)?;
-        let nearest =
-            crate::race::start_place::nearest_checkpoint(c.physics, c.course, shared, scene)?;
+        {
+            let mut line = shared.line_and_shake_mut();
+            line.line_place = place;
+            line.line_fraction = 0;
+        }
+        crate::race::start_place::place_car_on_line(shared, &race.course)?;
+        let nearest = crate::race::start_place::nearest_checkpoint(c.physics, c.course, shared)?;
         let checks = rc2k_core::race::start::start_checks(
             crate::race::checkpoints_store::check_count(shared.checkpoints(), nearest as usize),
         );
@@ -136,7 +130,7 @@ fn place_like_arcade(
             car.splits_passed = checks;
             car.splits_recorded = checks;
         }
-        crate::race::car_starts::reset_car_motion(&c, scene)?;
+        crate::race::car_starts::reset_car_motion(&c)?;
         crate::drive::store_car::store_car(shared)?;
     }
     Ok(())

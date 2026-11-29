@@ -1,6 +1,6 @@
 //! The graphics options' screen mode choices, in the record `gfx::choices_store` (`made`: made, the
 //! video card (0 primary, 1 secondary), the resolution (a place in the list), the buffering (0
-//! double, 1 triple), mipmapping, the two cards present, the list made, the mipmapping's limit, the
+//! double, 1 triple), mipmapping, the list made, the mipmapping's limit, the
 //! list's length, the list: 16 bytes a resolution, its width, height, pixel kind's figure and the
 //! mode). The card is the mode's bit `display.modes.kind_bits` (0x1000: the secondary).
 //!
@@ -9,7 +9,7 @@
 //!   it works and the mipmapping choice is not above the texture figure (`cards.mips`) it is kept
 //!   (`gfx::keep_race_screen_mode`); either way the menus' mode set again
 //!   (`gfx::set_menu_screen_mode`); failure if it did not work.
-//! - Not made: the card from the race screen mode (0x1000 or not), the cards present, then as made
+//! - Not made: the card from the race screen mode (0x1000 or not), then as made
 //!   without a choice to try, from the race screen mode.
 //! - Made and no choice to try (or not made): the list made again from the mode table's modes of
 //!   the pixel kind (`system::find_entry_with_bits`, `system::next_entry`), each with its size and
@@ -24,7 +24,7 @@
 //! write over the constants after the record) and a size's place of 0x1000 or more when made (it
 //! would read that far past the list).
 
-use crate::d3d::owner::D3d;
+use crate::draw_calls::owner::DrawCalls;
 use crate::errors::{BadInput, Refused};
 use crate::gfx::modes::Modes;
 use crate::gfx::owner::{Display, Gfx};
@@ -86,9 +86,9 @@ fn modes_of(display: &Display, kind: u32) -> Option<Vec<usize>> {
     if kind > 1 {
         return None;
     }
-    let modes = &display.modes;
-    let bits = modes.kind_bits[kind as usize].get();
-    let (mut at, mut left) = first_with_bits(modes, bits, Modes::TABLE_AT, modes.count.get())?;
+    let modes = display.modes.borrow();
+    let bits = modes.kind_bits[kind as usize];
+    let (mut at, mut left) = first_with_bits(&modes, bits, Modes::TABLE_AT, modes.count)?;
     let mut found = Vec::new();
     loop {
         found.push(at);
@@ -97,7 +97,7 @@ fn modes_of(display: &Display, kind: u32) -> Option<Vec<usize>> {
             break;
         }
         // The mode table's entries are two dwords each (`Modes::table`).
-        match first_with_bits(modes, bits, at + 2, left - 1) {
+        match first_with_bits(&modes, bits, at + 2, left - 1) {
             Some(next) => (at, left) = next,
             None => break,
         }
@@ -110,20 +110,20 @@ fn modes_of(display: &Display, kind: u32) -> Option<Vec<usize>> {
 /// made without modes).
 pub fn screen_mode_choices(
     gfx: &Gfx,
-    d3d: &D3d,
+    draw_calls: &DrawCalls,
     system: &crate::system::owner::System,
     try_choice: bool,
 ) -> Result<bool, Refused> {
     let display = &gfx.display;
     let failed = || Ok(false);
-    let made = display.choices.made.get() == 1;
+    let made = display.choices.made.get();
     // The way taken and what decides it, before anything is written.
     let kind = if made {
         display.choices.card.get()
     } else {
         mc::kind_of_race(
             display.mode.race_mode.get(),
-            display.modes.kind_bits[0].get(),
+            display.modes.borrow().kind_bits[0],
         )
     };
     let rebuilding = !made || !try_choice;
@@ -153,15 +153,21 @@ pub fn screen_mode_choices(
                 return failed();
             }
             let mode = mc::tried_mode(
-                display.modes.kind_bits[kind as usize].get(),
+                display.modes.borrow().kind_bits[kind as usize],
                 list_mode(display, place)?,
-                display.modes.third_bits[third as usize].get(),
+                display.modes.borrow().third_bits[third as usize],
             );
-            let tried = crate::gfx::try_screen_mode::try_screen_mode(gfx, system, d3d, mode)?;
-            let worked =
-                tried && mc::kept(display.choices.mipmapping.get(), d3d.cards.get().mips.get());
+            let tried =
+                crate::gfx::try_screen_mode::try_screen_mode(gfx, system, draw_calls, mode)?;
+            let worked = tried
+                && mc::kept(
+                    display.choices.mipmapping.get(),
+                    draw_calls.settings.get().mips.get(),
+                );
             if worked {
-                crate::gfx::keep_race_screen_mode::keep_race_screen_mode(gfx, system, d3d, mode)?;
+                crate::gfx::keep_race_screen_mode::keep_race_screen_mode(
+                    gfx, system, draw_calls, mode,
+                )?;
                 // A size chosen from the list is no longer the window's own.
                 if crate::gfx::monitor_sizes::size_of_mode(mode)
                     != crate::gfx::monitor_sizes::window()
@@ -169,55 +175,55 @@ pub fn screen_mode_choices(
                     crate::gfx::monitor_sizes::set_window(None);
                 }
             }
-            crate::platform::set_menu_mode_now(gfx, system);
+            crate::shell::screen::set_menu_mode_now(gfx, system);
             if !worked {
                 return failed();
             }
             return Ok(true);
         }
-        return rebuild(display, d3d, current, modes);
+        return rebuild(display, draw_calls, current, modes);
     }
     display.choices.card.set(kind);
-    // The one card there is: a primary one that draws in 3D.
-    display.choices.has_primary.set(1);
-    display.choices.has_secondary.set(0);
-    rebuild(display, d3d, display.mode.race_mode.get(), modes)
+    rebuild(display, draw_calls, display.mode.race_mode.get(), modes)
 }
 
 /// The list made again, `current` the mode kept.
 fn rebuild(
     display: &Display,
-    d3d: &D3d,
+    draw_calls: &DrawCalls,
     current: u32,
     modes: Option<Vec<usize>>,
 ) -> Result<bool, Refused> {
-    display.choices.listed.set(0);
+    display.choices.listed.set(false);
     display.choices.resolutions.set(0);
     let Some(modes) = modes else {
         return Ok(false);
     };
     let mut all = Vec::new();
-    for &at in &modes {
-        let mode = display.modes.dword(at)?;
-        let (size_key, kind_key) = mc::keys(mode);
-        let size = entry_of(&display.modes, size_key, Modes::SIZES_AT, 8)?;
-        let kind = entry_of(&display.modes, kind_key, Modes::PIXEL_KINDS_AT, 2)?;
-        // The entries' second dwords: the size's two halves, the kind's figure.
-        let size_halves = display.modes.dword(size + 1)?;
-        all.push(mc::Listed {
-            width: size_halves & 0xFFFF,
-            height: size_halves >> 16,
-            figure: display.modes.dword(kind + 1)?,
-            mode,
-        });
+    {
+        let table = display.modes.borrow();
+        for &at in &modes {
+            let mode = table.dword(at)?;
+            let (size_key, kind_key) = mc::keys(mode);
+            let size = entry_of(&table, size_key, Modes::SIZES_AT, 8)?;
+            let kind = entry_of(&table, kind_key, Modes::PIXEL_KINDS_AT, 2)?;
+            // The entries' second dwords: the size's two halves, the kind's figure.
+            let size_halves = table.dword(size + 1)?;
+            all.push(mc::Listed {
+                width: size_halves & 0xFFFF,
+                height: size_halves >> 16,
+                figure: table.dword(kind + 1)?,
+                mode,
+            });
+        }
     }
     // The sizes beyond the game's table: the monitor's modes, the usual sizes that fit its
     // desktop and the size set by hand, each as the first mode's kind with a size of its own.
     if let Some(first) = all.first().copied() {
-        let (modes, desktop) = crate::platform::monitor_modes();
+        let (modes, desktop) = crate::shell::screen::monitor_modes();
         // A phone whose 3D is on the software rasteriser cannot carry the screen's full size: the
         // desktop is taken as the cut size (the size set by hand stays what the player chose).
-        let cap = crate::render::gpu::software_phone()
+        let cap = crate::render::session::software_phone()
             .then(|| rc2k_core::gfx::resolutions::capped_desktop(desktop, SOFTWARE_PHONE_WIDTH))
             .flatten();
         let desktop = cap.or(desktop);
@@ -314,8 +320,11 @@ fn rebuild(
             .set(display.choices.resolutions.get() + 1);
         listed.push(l.mode);
     }
-    display.choices.mip_limit.set(d3d.cards.get().mips.get());
-    display.choices.listed.set(1);
+    display
+        .choices
+        .mip_limit
+        .set(draw_calls.settings.get().mips.get());
+    display.choices.listed.set(true);
     display
         .choices
         .resolution
@@ -323,10 +332,11 @@ fn rebuild(
     let race = display.mode.race_mode.get();
     let failed = std::cell::Cell::new(None);
     let (place, third) = mc::race_place(&listed, race, || {
-        entry_or_past(&display.modes, mc::third_key(race), Modes::KINDS_AT, 3)
+        let table = display.modes.borrow();
+        entry_or_past(&table, mc::third_key(race), Modes::KINDS_AT, 3)
             // (a third's entry: the race mode's key may be none of the three, then the place past
             // `kinds` is `other_tables`' first entry)
-            .and_then(|e| display.modes.dword(e + 1))
+            .and_then(|e| table.dword(e + 1))
             .unwrap_or_else(|e| {
                 failed.set(Some(e));
                 0
@@ -342,6 +352,6 @@ fn rebuild(
         display.choices.mip_limit.get(),
     );
     display.choices.mipmapping.set(figure);
-    display.choices.made.set(1);
+    display.choices.made.set(true);
     Ok(true)
 }

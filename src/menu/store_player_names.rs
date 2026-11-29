@@ -6,18 +6,16 @@
 //! with what follows it in the player. Refuses a missing player.
 
 use crate::errors::BadInput;
-use crate::menu::owner::Menus;
-use crate::menu::owner::Play;
-use crate::menu::player_names::{cars, name_bytes};
+use crate::game_data::player_names::{cars, name_bytes};
+use crate::game_data::players_store::PlayerSlots;
 
 /// `log` gets each line's text.
 pub(super) fn store_player_names(
-    menus: &Menus,
-    play: &Play,
+    slots: &PlayerSlots,
     log: &mut dyn FnMut(&[u8]),
 ) -> Result<(), BadInput> {
-    for (player, car) in cars(play).iter().enumerate() {
-        let name = name_bytes(menus, player);
+    for (player, car) in cars(slots).iter().enumerate() {
+        let name = name_bytes(slots, player);
         car.update(|p| p.name_copy = name);
         // Logged up to its NUL, read on past the copy's room.
         let bytes = car.get().to_le_bytes();

@@ -2,6 +2,7 @@
 //! done for it, until a tag 3 or 4.
 
 use crate::Invalid;
+use crate::files::records::{RALLY_END, SECTION, SERVICE_AREA, STAGE};
 
 /// The records the walk may look at: `index` 0 .. 63.
 pub const MOST_RECORDS: u32 = 64;
@@ -25,10 +26,10 @@ pub enum Step {
 impl Step {
     pub fn of(tag: u32) -> Step {
         match tag {
-            0 => Step::CpuTimes,
-            1 => Step::Condition,
-            3 => Step::Ended,
-            4 => Step::Stop,
+            STAGE => Step::CpuTimes,
+            SERVICE_AREA => Step::Condition,
+            RALLY_END => Step::Ended,
+            SECTION => Step::Stop,
             _ => Step::Other,
         }
     }
@@ -39,11 +40,12 @@ impl Step {
         !matches!(self, Step::Ended | Step::Stop)
     }
 
-    /// `EventState.service.spread_first` after this record's step, if it is written.
-    pub fn first(self) -> Option<u32> {
+    /// Whether the next computer driver's spread is the first (`EventState.service.spread_first`)
+    /// after this record's step, if the step writes it.
+    pub fn spread_first(self) -> Option<bool> {
         match self {
-            Step::CpuTimes => Some(0),
-            Step::Condition => Some(1),
+            Step::CpuTimes => Some(false),
+            Step::Condition => Some(true),
             _ => None,
         }
     }
@@ -101,8 +103,8 @@ mod tests {
             ]
         );
         assert_eq!(checked, vec![1]);
-        assert_eq!(Step::CpuTimes.first(), Some(0));
-        assert_eq!(Step::Other.first(), None);
+        assert_eq!(Step::CpuTimes.spread_first(), Some(false));
+        assert_eq!(Step::Other.spread_first(), None);
         assert!(walk::<Invalid>(60, |_| 2, |_| Ok(())).is_err());
         assert_eq!(
             walk::<Invalid>(63, |_| 4, |_| Ok(())),

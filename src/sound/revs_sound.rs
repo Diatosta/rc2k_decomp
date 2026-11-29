@@ -115,7 +115,7 @@ pub(super) fn fill_pitch_and_volume(
 ) {
     request.pitch = st(linear(pitch_input, set.pitch_scale, set.pitch_low));
     let volume = linear(volume_input, set.volume_scale, set.volume_low);
-    if so.borrow().view_flag == 0 {
+    if !so.borrow().other_view {
         // On the road the surface's gain scales the volume, before it is rounded.
         request.volume = st(volume * ld(gain));
     } else {
@@ -176,7 +176,7 @@ mod reference_vectors {
                 plain: |a| {
                     with_object(a[0], |bx| {
                         let set = view::<SoundSet>(a[1], 0);
-                        bx.borrow_mut().view_flag = 1;
+                        bx.borrow_mut().other_view = true;
                         with_request(a[2], |request| {
                             fill_request(
                                 bx,
@@ -232,7 +232,7 @@ mod reference_vectors {
                     with_object(a[0], |bx| {
                         with_surface(a[2], |sf| {
                             let set = view::<SoundSet>(a[1], 0);
-                            bx.borrow_mut().view_flag = 0;
+                            bx.borrow_mut().other_view = false;
                             with_request(a[3], |request| {
                                 fill_request(
                                     bx,

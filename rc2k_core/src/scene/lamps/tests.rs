@@ -42,33 +42,42 @@ fn point_lights() {
 
 #[test]
 fn plain() {
-    assert!(plain_light(0, || 0) && !plain_light(1, || unreachable!()));
+    assert!(plain_light(false, || 0) && !plain_light(true, || unreachable!()));
 }
 
 #[test]
 fn object_lights() {
-    assert_eq!(object_light(5, || unreachable!()), ObjectLight::White);
     assert_eq!(
-        object_light(2, || true),
+        object_light(LightKind::White, || unreachable!()),
+        ObjectLight::White
+    );
+    assert_eq!(
+        object_light(LightKind::Gathered, || true),
         ObjectLight::Gathered {
             clear_strength: true,
             own_car: false
         }
     );
     assert_eq!(
-        object_light(2, || false),
+        object_light(LightKind::Gathered, || false),
         ObjectLight::Gathered {
             clear_strength: false,
             own_car: false
         }
     );
     assert_eq!(
-        object_light(3, || unreachable!()),
+        object_light(LightKind::Car, || unreachable!()),
         ObjectLight::Gathered {
             clear_strength: false,
             own_car: true
         }
     );
-    assert_eq!(object_light(0, || unreachable!()), ObjectLight::Nothing);
-    assert_eq!(object_light(4, || unreachable!()), ObjectLight::Nothing);
+    assert_eq!(
+        object_light(LightKind::Off, || unreachable!()),
+        ObjectLight::Nothing
+    );
+    assert_eq!(
+        object_light(LightKind::Lamps, || unreachable!()),
+        ObjectLight::Nothing
+    );
 }

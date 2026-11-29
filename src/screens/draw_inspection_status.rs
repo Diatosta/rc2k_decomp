@@ -23,7 +23,7 @@ use crate::text::draw_text::Canvas;
 pub fn inspection_status(
     screens: &Screens,
     service: &crate::service::owner::Service,
-    player: crate::menu::standings::PlayerCell,
+    player: crate::game_data::players_store::PlayerCell,
 ) -> Result<(i32, Option<u32>), crate::errors::BadInput> {
     use rc2k_core::screens::inspection::{PARTS, Part, status};
     let parts: [Part; 13] = std::array::from_fn(|n| {
@@ -32,7 +32,7 @@ pub fn inspection_status(
             damage: player.get().damage[item as usize - 2] as i32,
             threshold: screens.state.read().driver_stats.limits[item as usize - 2] as i32,
             weight: screens.state.read().driver_stats.penalties[item as usize - 2] as i32,
-            repairing: repair_flag(service, item) != 0,
+            repairing: repair_flag(service, item),
         }
     });
     let (condition, last) = status(&parts);
@@ -46,11 +46,12 @@ pub fn draw_inspection_status(
     screens: &Screens,
     canvas: &mut dyn Canvas,
 ) -> Result<bool, Refused> {
+    let data = o.data;
     let menus = o.menus;
-    let Some(player) = current_player(menus) else {
+    let Some(player) = current_player(menus, data) else {
         return Err(BadInput("no current player object: the original reads through null").into());
     };
-    let (condition, _) = inspection_status(screens, &menus.service, player)?;
+    let (condition, _) = inspection_status(screens, &data.service, player)?;
     // The logic is in `rc2k_core::screens::inspection::inspection_status`.
     let out = rc2k_core::screens::inspection::inspection_status(
         &mut crate::screens::game_screen::GameScreen::<

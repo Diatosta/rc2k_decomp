@@ -11,6 +11,8 @@
 //! block).
 
 use crate::errors::{BadInput, Refused};
+use rc2k_core::scene::lamps::LightKind;
+use std::cell::Cell;
 
 /// What `scene::draw_scene_object` would refuse for `object`: in a race (`in_race`) a car
 /// (0x50 ..) without its block.
@@ -33,7 +35,7 @@ pub enum Description<'a> {
     /// The material record of an object kind (and what follows it in the tables).
     Material(u32),
     /// The view's own cells (the object matrix slots, or a sort list from a flare's entry on).
-    PlainCells(&'a [crate::memory::session::PlainDword]),
+    PlainCells(&'a [Cell<u32>]),
     /// One of a view's matrices, its floats read as the bytes they are when the description is
     /// read (not before: the drawing writes them).
     Floats(
@@ -90,7 +92,7 @@ impl Description<'_> {
                 Ok(bytes)
             }
             Description::PlainCells(cells) => Self::from_words(
-                cells.iter().map(crate::memory::session::PlainDword::get),
+                cells.iter().map(Cell::get),
                 len,
                 "a described object past its cells",
             ),
@@ -141,14 +143,14 @@ fn draw_description(
     let place = u32::from_le_bytes([head[4], head[5], head[6], head[7]]);
     let shown = object <= 0x64
         && place < ctx.reads.course_work.get().scene_point_count
-        && !(ctx.reads.switches.scene_set_up() != 0 && object == 0x3F);
+        && !(ctx.reads.switches.scene_set_up() && object == 0x3F);
     if shown {
         check_object(ctx.reads.number_vars, &ctx.reads.work.borrow(), object)?;
     }
     ctx.view.cars.borrow_mut().object_number = object;
     let end = || {
         ctx.view.object.borrow_mut().only_object = 0u32;
-        ctx.view.object.borrow_mut().object_place = u32::MAX;
+        ctx.view.object.borrow_mut().object_place = None;
     };
     if object > 0x64 {
         end();
@@ -158,7 +160,7 @@ fn draw_description(
         end();
         return Ok(());
     }
-    ctx.view.object.borrow_mut().object_place = place;
+    ctx.view.object.borrow_mut().object_place = Some(place);
     if !shown {
         end();
         return Ok(());
@@ -225,13 +227,13 @@ fn draw_description(
     }
     ctx.view.light.borrow_mut().view_kind = 2u32;
     crate::race::frame_draw::place_object_matrix(ctx)?;
-    ctx.view.light.borrow_mut().light_kind = 2u32;
+    ctx.view.light.borrow_mut().light_kind = LightKind::Gathered;
     let object: u32 = ctx.view.cars.borrow().object_number;
     let kind: u32 = ctx.reads.object_tables.object_kind(object);
     if crate::scene::polygon::material_run_byte(ctx.reads.polygon_tables, kind, 0x1F)? != 0 {
-        ctx.view.light.borrow_mut().light_kind = 1u32;
+        ctx.view.light.borrow_mut().light_kind = LightKind::Table;
     }
-    crate::scene::draw_scene_object::draw_scene_object_in_game(
+    crate::scene::draw_scene_object::draw_scene_object_with_steps(
         ctx,
         Some(Description::Material(kind)),
     )?;
@@ -242,11 +244,10 @@ fn draw_description(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::memory::session::PlainDword;
 
     #[test]
     fn a_description_is_read_to_its_length_and_refused_past_its_cells() {
-        let cells: Vec<PlainDword> = (1..=3).map(PlainDword::new).collect();
+        let cells: Vec<Cell<u32>> = (1..=3).map(Cell::new).collect();
         let description = Description::PlainCells(&cells);
         let tables = crate::scene::polygon_store::PolygonTables::new();
         let tables = crate::scene::polygon_store::PolygonTablesRef::Copy(&tables);

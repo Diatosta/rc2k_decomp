@@ -5,7 +5,7 @@
 //! b:
 //! - for b < 4 its y is replaced: the list's seventh y less `handling[4]`, plus `probe_lift` unless
 //!   bit b + 5 of `parts_present` is set and then unless bit b + 1 is; less `probe_share` times
-//!   `handling[3]` (the point's own y only goes to the scratch dword);
+//!   `handling[3]` (the point's own y is not used);
 //! - the point is turned by the crash matrix (`scene::rotate_point`), its x y z kept as floats
 //!   (`probe_turned_x`, `probe_turned_y`, `probe_turned_z`), and as whole numbers times 65536 plus the car's `position` in
 //!   `probe_x`, `probe_y`, `probe_z`;
@@ -102,17 +102,13 @@ fn probe_points(
     points: &OwnPoints,
     work: &mut ProbeLists,
 ) -> Result<(), Refused> {
-    // The work values the point's steps spill through (each is stored before it is read).
-    let scratch = crate::memory::session::PlainDword::new(0);
     let k65536 = c.numbers.k65536.get();
-    work.crossed_probe = u32::MAX;
+    work.crossed_probe = None;
     for b in 0..n {
         let i = b as usize;
         let z = car.probe_point_z[i];
         let y = car.probe_point_y[i];
         let y = if b < 4 {
-            // The point's height goes through the scratch dword (a float's bits).
-            scratch.set(x87::loaded(y).to_bits());
             let add;
             (add, _) = ground::wheel_lifted(car.parts_present, b);
             less_plus_less_product_80(
@@ -150,12 +146,12 @@ fn probe_points(
         };
         ground_search_at(env, q)?;
         work.probe_ground_height[i] = 0;
-        if q.found == 0 {
-            work.crossed_probe = b;
-            work.probe_found[i] = 0;
+        if !q.found {
+            work.crossed_probe = Some(b);
+            work.probe_found[i] = false;
             continue;
         }
-        work.probe_found[i] = 1;
+        work.probe_found[i] = true;
         work.probe_ground_height[i] = q.height;
         let cell = ground::noise_cell(q.x, q.z);
         let trap = crate::physics::cells::Trap::new();
@@ -172,24 +168,23 @@ fn probe_points(
         let n = cell.corners.map(noise);
         trap.finish()?;
         let (_, _, n5c, _) = ground::bump_noise(n, q.x, q.z);
-        scratch.set(n5c);
         let bump = bh::to_int(
             bh::int(n5c as i32) * car.ground_bump_scale.ld() * c.numbers.k256.ld()
                 / c.numbers.hundred.ld(),
         );
-        scratch.set(bump as u32);
         work.probe_ground_height[i] = work.probe_ground_height[i].wrapping_add(bump as u32);
-        work.probe_face_flip[i] = q.half;
+        work.probe_face_flip[i] = q.second_half;
         work.probe_share_u[i] = q.plane_f;
         work.probe_share_v[i] = q.plane_g;
         let d = work.probe_y[i].wrapping_sub(work.probe_ground_height[i]);
         work.probe_height[i] = d;
         if b < 4 {
-            scratch.set(x87::loaded(car.crash_matrix.at(5)).to_bits());
-            if x87::compare_status(scratch.get(), ZERO) & 0x100 != 0 {
-                scratch.set(x87::loaded(ZERO).to_bits());
+            // The car's upright share, raised to 0 when below it.
+            let mut upright_share = x87::loaded(car.crash_matrix.at(5)).to_bits();
+            if x87::status_below(x87::compare_status(upright_share, ZERO)) {
+                upright_share = x87::loaded(ZERO).to_bits();
             }
-            work.probe_height[i] = x87::int_times_to_int(d as i32, scratch.get()) as u32;
+            work.probe_height[i] = x87::int_times_to_int(d as i32, upright_share) as u32;
         }
         car.probe_point_face[b as usize] = q.slot;
     }
@@ -217,9 +212,9 @@ pub fn probe_ground(c: &GroundInputs<'_>, car: &mut Car) -> Result<(), Refused> 
     )
 }
 
-/// The same for the drawing (`race::face_hide_mask`): its ground search, its probe lists and its
-/// work values on records of its own, not the physics' work and the scene's scratch (nothing the
-/// drawing does reads them after), the scene points through the drawing part's `points`.
+/// The same for the drawing (`race::face_hide_mask`): its ground search and its probe lists on
+/// records of its own, not the physics' (nothing the drawing does reads them after), the scene
+/// points through the drawing part's `points`.
 pub fn probe_ground_in_view(
     c: &ProbeInputs<'_>,
     car: &mut Car,

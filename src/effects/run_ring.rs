@@ -10,6 +10,7 @@
 //! a null object where one is read, and the draws' own refusals for an entry that may be drawn.
 
 use crate::effects::emitters::matrix_float;
+use crate::effects::entry_kind;
 use crate::effects::mask_store::Masks;
 use crate::effects::ring_entries::walk_ring_copies;
 use crate::effects::ring_store::Ring;
@@ -18,7 +19,6 @@ use crate::effects::ring_store::{Entry, RingKinds};
 use crate::effects::setup_store::MarksClock;
 use crate::effects::tuning_store::MarksFloats;
 use crate::errors::{BadInput, Refused};
-use crate::math::cell_x87::CellX87;
 use crate::math::matrix3::extended;
 use crate::math::x87;
 use crate::race::effects_settings_store::{CarEffects, EffectsSettings};
@@ -33,7 +33,7 @@ fn entry_flag(marks: &EffectsSettings, tag: u32) -> Result<u32, BadInput> {
     marks
         .cars
         .get((tag / record) as usize)
-        .map(|car| car.streaks_on.get())
+        .map(|car| car.streaks_on)
         .ok_or(BadInput("a ring entry's tag past the cars"))
 }
 
@@ -45,7 +45,7 @@ fn k(cell: &f32) -> u32 {
 fn entry_car(
     en: &Entry,
     effects: &crate::effects::owner::Effects,
-) -> Result<&'static CarEffects, Refused> {
+) -> Result<std::cell::Ref<'static, CarEffects>, Refused> {
     effects
         .car_record(en.car)
         .ok_or_else(|| BadInput("a ring entry without its car").into())
@@ -70,7 +70,7 @@ fn whole_of(
     effects
         .car_parts()
         .ok()
-        .and_then(|blocks| blocks.of(car.whole_block.get()).map(|b| b.whole_matrix))
+        .and_then(|blocks| blocks.of(car.whole_block).map(|b| b.whole_matrix))
         .ok_or(BadInput("a ring entry without its object"))
 }
 
@@ -210,7 +210,7 @@ fn aged(
         if life < t {
             return Ok(true);
         }
-        ground && x87::compare_status(en.place[1], en.ground_y) == 0x100
+        ground && x87::compare_status(en.place[1], en.ground_y) == x87::C0
     })
 }
 
@@ -241,7 +241,8 @@ fn at_place(en: &Entry) -> Result<[[u8; 10]; 3], Refused> {
 
 /// The settings' flag for the entry.
 fn shown(effects: &crate::effects::owner::Effects, en: &Entry) -> Result<bool, Refused> {
-    Ok(entry_flag(effects.settings()?, en.emitter_tag)? != 0)
+    let marks = effects.settings()?;
+    Ok(entry_flag(&marks, en.emitter_tag)? != 0)
 }
 
 /// The alpha (top byte) as a whole number (through `RingWork.whole`).
@@ -353,13 +354,13 @@ fn outside_and_away(
 ) -> Result<bool, Refused> {
     Ok({
         let car = entry_car(en, effects)?;
-        box_(ring, en, &whole_of(car, effects)?, car);
+        box_(ring, en, &whole_of(&car, effects)?, &car);
         let outside = (en.box_limit[0] as i32) < (ring.work.borrow().extent[0] as i32)
             || (en.box_limit[1] as i32) < (ring.work.borrow().extent[1] as i32);
         if !outside {
             return Ok(false);
         }
-        facing(ring, car, effects);
+        facing(ring, &car, effects);
         crate::math::x87::bits_at_or_below(ring.work.borrow().facing, 0.0)
     })
 }
@@ -379,7 +380,7 @@ struct Sprite {
     reason = "the original's registers, the effects' groups and the owners"
 )]
 fn draw(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     masks: &Masks,
     ring: &Ring,
     scene: &crate::scene::owner::Scene,
@@ -415,7 +416,7 @@ fn draw(
     reason = "the effects' groups, the owners and the view's fog"
 )]
 fn drift_kind(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     masks: &Masks,
     ring: &Ring,
     e: u32,
@@ -466,7 +467,7 @@ fn drift_kind(
     reason = "the effects' groups, the owners and the view's fog"
 )]
 fn fading_kind(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     masks: &Masks,
     ring: &Ring,
     e: u32,
@@ -485,14 +486,14 @@ fn fading_kind(
             en.alpha = 0;
         }
         if shown(effects, en)? {
-            let p = if kind == 0xD {
+            let p = if kind == entry_kind::EXHAUST_SMOKE {
                 on_object(en, effects)?
             } else {
                 at_place(en)?
             };
             let [cell, angle] = [en.cell, en.angle];
             let alpha = whole_alpha(ring, en)?;
-            let size = if kind == 1 {
+            let size = if kind == entry_kind::ROLLING_DUST {
                 bh::to_int(
                     bh::ld(en.size) + bh::ld(en.size_factor) * bh::ld(k(&ring.kinds.k1_size)),
                 )
@@ -519,23 +520,23 @@ fn fading_kind(
             )?;
         }
         spin_and_move(en, true, effects)?;
-        if c.gain.is_some() && kind == 0xD {
+        if c.gain.is_some() && kind == entry_kind::EXHAUST_SMOKE {
             gain_y(en, c.gain()?, effects)?;
         }
         damp3(ring, en, c.damp, effects)?;
         match kind {
-            6 | 0x15 => {
+            entry_kind::WHEEL_DUST_CLOUD | entry_kind::ROLLING_RATED => {
                 if outside_and_away(ring, en, effects)? {
                     pull_size(ring, en, c.pull()?, effects)?;
                 }
                 fade(en, effects)?;
             }
-            1 => {
+            entry_kind::ROLLING_DUST => {
                 pull_size(ring, en, c.pull()?, effects)?;
                 fade(en, effects)?;
                 pull_toward(ring, en, effects)?;
             }
-            0xD => {
+            entry_kind::EXHAUST_SMOKE => {
                 pull_size(ring, en, c.pull()?, effects)?;
                 fade(en, effects)?;
             }
@@ -559,15 +560,15 @@ fn pull_toward(
     {
         let car = entry_car(en, effects)?;
         let mut length = [0u8; 10];
-        pull_length(ring, en, &whole_of(car, effects)?, &mut length);
+        pull_length(ring, en, &whole_of(&car, effects)?, &mut length);
         if ring.work.borrow().near.is_sign_negative() {
             return Ok(());
         }
-        pull_facing(ring, car, &length, effects);
+        pull_facing(ring, &car, &length, effects);
         if crate::math::x87::bits_at_or_below(ring.work.borrow().facing, 0.0) {
             return Ok(());
         }
-        pull_strength(ring, en, car, effects);
+        pull_strength(ring, en, &car, effects);
         if (ring.work.borrow().whole as i32) > (setup.floats.pull_limit) {
             en.size_factor = x87::loaded(setup.floats.fixed_16_scale);
         }
@@ -581,7 +582,7 @@ fn pull_toward(
     reason = "the effects' groups, the owners and the view's fog"
 )]
 fn boxed_kind(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     masks: &Masks,
     ring: &Ring,
     e: u32,
@@ -625,7 +626,8 @@ fn boxed_kind(
             view,
         )?;
     }
-    box_place(ring, en, entry_car(en, effects)?);
+    let car = entry_car(en, effects)?;
+    box_place(ring, en, &car);
     let mut outside = (en.box_limit[0] as i32) < (ring.work.borrow().extent[0] as i32);
     if !outside && both {
         outside = (en.box_limit[1] as i32) < (ring.work.borrow().extent[1] as i32);
@@ -633,11 +635,11 @@ fn boxed_kind(
     if !outside && x87::compare_status(en.place[1], ring.work.borrow().top) == 0 {
         return Ok(true);
     }
-    Ok(x87::compare_status(en.place[1], en.ground_y) == 0x100)
+    Ok(x87::compare_status(en.place[1], en.ground_y) == x87::C0)
 }
 
 pub(super) fn run_ring(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     masks: &Masks,
     ring: &Ring,
     scene: &crate::scene::owner::Scene,
@@ -649,7 +651,7 @@ pub(super) fn run_ring(
     }
     walk_ring_copies(ring, |e, en| {
         Ok(match en.kind {
-            5 => drift_kind(
+            entry_kind::SLIP_SPRAY => drift_kind(
                 buffer,
                 masks,
                 ring,
@@ -665,7 +667,7 @@ pub(super) fn run_ring(
                 effects,
                 view,
             )?,
-            0xB => drift_kind(
+            entry_kind::SLIP_SNOW_CLOUD => drift_kind(
                 buffer,
                 masks,
                 ring,
@@ -681,79 +683,79 @@ pub(super) fn run_ring(
                 effects,
                 view,
             )?,
-            6 => fading_kind(
+            entry_kind::WHEEL_DUST_CLOUD => fading_kind(
                 buffer,
                 masks,
                 ring,
                 e,
                 en,
-                6,
+                entry_kind::WHEEL_DUST_CLOUD,
                 &k6(&ring.kinds),
                 scene,
                 effects,
                 view,
             )?,
-            0x15 => fading_kind(
+            entry_kind::ROLLING_RATED => fading_kind(
                 buffer,
                 masks,
                 ring,
                 e,
                 en,
-                0x15,
+                entry_kind::ROLLING_RATED,
                 &k15(&ring.kinds),
                 scene,
                 effects,
                 view,
             )?,
-            1 => fading_kind(
+            entry_kind::ROLLING_DUST => fading_kind(
                 buffer,
                 masks,
                 ring,
                 e,
                 en,
-                1,
+                entry_kind::ROLLING_DUST,
                 &k1(&ring.kinds),
                 scene,
                 effects,
                 view,
             )?,
-            0xD => fading_kind(
+            entry_kind::EXHAUST_SMOKE => fading_kind(
                 buffer,
                 masks,
                 ring,
                 e,
                 en,
-                0xD,
+                entry_kind::EXHAUST_SMOKE,
                 &kd(&ring.kinds),
                 scene,
                 effects,
                 view,
             )?,
-            0x13 => fading_kind(
+            entry_kind::TWIN_FIRST => fading_kind(
                 buffer,
                 masks,
                 ring,
                 e,
                 en,
-                0x13,
+                entry_kind::TWIN_FIRST,
                 &k13(&ring.kinds),
                 scene,
                 effects,
                 view,
             )?,
-            0x16 => fading_kind(
+            entry_kind::TWIN_SECOND => fading_kind(
                 buffer,
                 masks,
                 ring,
                 e,
                 en,
-                0x16,
+                entry_kind::TWIN_SECOND,
                 &k16(&ring.kinds),
                 scene,
                 effects,
                 view,
             )?,
-            0x10 => boxed_kind(
+            entry_kind::GRIT_BURST_SECOND => boxed_kind(
                 buffer,
                 masks,
                 ring,
@@ -765,7 +767,7 @@ pub(super) fn run_ring(
                 effects,
                 view,
             )?,
-            0x11 => boxed_kind(
+            entry_kind::GRIT_BURST_FIRST => boxed_kind(
                 buffer,
                 masks,
                 ring,
@@ -782,93 +784,44 @@ pub(super) fn run_ring(
     })
 }
 
-use crate::effects::plain::ldi_cell;
+use crate::effects::plain::ldi_word;
 use crate::math::x87_float as bh;
-
-/// A float of a car record in the settings, loaded onto the x87 model's stack.
-fn car_float(cell: &impl crate::memory::session::Cell32) -> bh::X {
-    cell.ld()
-}
 
 /// The car's 3 x 3 turning matrix (the record's `matrix`, 4 floats a row): cell `n`.
 fn turn(car: &CarEffects, n: usize) -> bh::X {
-    car_float(&car.matrix[n])
+    bh::ld(car.matrix[n])
+}
+
+/// The ring entry's place less the car's place (words 12 to 14 of `whole`), kept in `w.away`.
+fn set_away(en: &Entry, w: &mut RingWork, whole: &[u32; 16]) {
+    for k in 0..3 {
+        w.away[k] = bh::stf(bh::ld(en.place[k]) - bh::ld(whole[12 + k]));
+    }
+}
+
+/// How far the point `p` reaches along the car's first and third turning columns, each as a
+/// whole number of its magnitude (the second column's result is never used).
+fn extent_of(car: &CarEffects, p: [bh::X; 3]) -> [u32; 2] {
+    let [x, y, z] = p;
+    let first = turn(car, 0) * x + (turn(car, 4) * y + turn(car, 8) * z);
+    let third = x * turn(car, 2) + (z * turn(car, 10) + y * turn(car, 6));
+    [first, third].map(|part| bh::to_int(part.abs()) as u32)
 }
 
 /// `box_`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn box_x87(en: &Entry, w: &mut RingWork, whole: &[u32; 16], car: &CarEffects) {
-    let t0 = bh::ld(en.place[0]);
-    let t1 = t0 - bh::ld(whole[12]);
-    w.away[0] = bh::stf(t1);
-    let t2 = bh::ld(en.place[1]);
-    let t3 = t2 - bh::ld(whole[13]);
-    w.away[1] = bh::stf(t3);
-    let t4 = bh::ld(en.place[2]);
-    let t5 = t4 - bh::ld(whole[14]);
-    w.away[2] = bh::stf(t5);
-    let t6 = bh::ld(w.away[2]);
-    let t7 = bh::ld(w.away[1]);
-    let t8 = bh::ld(w.away[0]);
-    let t9 = turn(car, 0);
-    let t10 = t9 * t8;
-    let t11 = turn(car, 4);
-    let t12 = t11 * t7;
-    let t13 = turn(car, 8);
-    let t14 = t13 * t6;
-    let t15 = t12 + t14;
-    let t16 = t10 + t15;
-    let t17 = turn(car, 1);
-    let t18 = t17 * t8;
-    let t19 = turn(car, 5);
-    let t20 = t19 * t7;
-    let t21 = turn(car, 9);
-    let t22 = t21 * t6;
-    let t23 = t20 + t22;
-    let _t24 = t18 + t23;
-    let t25 = turn(car, 2);
-    let t26 = t8 * t25;
-    let t27 = turn(car, 6);
-    let t28 = t7 * t27;
-    let t29 = turn(car, 10);
-    let t30 = t6 * t29;
-    let t31 = t30 + t28;
-    let t32 = t26 + t31;
-    let t33 = t16.abs();
-    w.extent[0] = bh::to_int(t33) as u32;
-    let t34 = t32.abs();
-    w.extent[1] = bh::to_int(t34) as u32;
+    set_away(en, w, whole);
+    w.extent = extent_of(car, w.away.map(bh::ld));
 }
 
 /// `facing`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn facing_x87(car: &CarEffects, f: &MarksFloats, w: &mut RingWork) {
-    let t0 = bh::ld(w.away[0]);
-    let t1 = t0 * t0;
-    let t2 = bh::ld(w.away[1]);
-    let t3 = t2 * t2;
-    let t4 = bh::ld(w.away[2]);
-    let t5 = t4 * t4;
-    let t6 = t3 + t5;
-    let t7 = t1 + t6;
-    let t8 = t7.sqrt();
-    let t9 = bh::ld(f.one) / t8;
-    let t10 = bh::ld(w.away[0]);
-    let t11 = t10 * t9;
-    w.away[0] = bh::stf(t11);
-    let t12 = bh::ld(w.away[1]);
-    let t13 = t12 * t9;
-    w.away[1] = bh::stf(t13);
-    let t14 = bh::ld(w.away[2]);
-    let t15 = t9 * t14;
-    w.away[2] = bh::stf(t15);
-    let t16 = bh::ld(w.away[0]);
-    let t17 = t16 * car_float(&car.motion[0]);
-    let t18 = bh::ld(w.away[1]);
-    let t19 = t18 * car_float(&car.motion[1]);
-    let t20 = bh::ld(w.away[2]);
-    let t21 = t20 * car_float(&car.motion[2]);
-    let t22 = t19 + t21;
-    let t23 = t17 + t22;
-    w.facing = bh::stf(t23);
+    let length = bh::X::length_of(w.away.map(bh::ld));
+    let inverse = bh::ld(f.one) / length;
+    for away in &mut w.away {
+        *away = bh::stf(bh::ld(*away) * inverse);
+    }
+    w.facing = bh::stf(bh::dot3(w.away.map(bh::ld), car.motion.map(bh::ld)));
 }
 
 /// `pull_length`'s arithmetic as plain Rust on the x87 model, in the same order.
@@ -880,63 +833,23 @@ fn pull_length_x87(
     w: &mut RingWork,
     rk: &RingKinds,
 ) {
-    let t0 = bh::ld(en.place[0]);
-    let t1 = t0 - bh::ld(whole[12]);
-    w.away[0] = bh::stf(t1);
-    let t2 = bh::ld(en.place[1]);
-    let t3 = t2 - bh::ld(whole[13]);
-    w.away[1] = bh::stf(t3);
-    let t4 = bh::ld(en.place[2]);
-    let t5 = t4 - bh::ld(whole[14]);
-    w.away[2] = bh::stf(t5);
-    let t6 = bh::ld(w.away[0]);
-    let t7 = t6 * t6;
-    let t8 = bh::ld(w.away[1]);
-    let t9 = t8 * t8;
-    let t10 = bh::ld(w.away[2]);
-    let t11 = t10 * t10;
-    let t12 = t9 + t11;
-    let t13 = t7 + t12;
-    let t14 = t13.sqrt();
-    let t15 = t14 - bh::ld(rk.near_less);
-    w.near = bh::stf(t15);
-    *l = bh::f80(t14);
+    set_away(en, w, whole);
+    let length = bh::X::length_of(w.away.map(bh::ld));
+    w.near = bh::stf(length - bh::ld(rk.near_less));
+    *l = bh::f80(length);
 }
 
 /// `pull_facing`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn pull_facing_x87(car: &CarEffects, l: &[u8; 10], f: &MarksFloats, w: &mut RingWork) {
-    let t0 = bh::from_f80(*l);
-    let t1 = bh::ld(f.one) / t0;
-    let t2 = bh::ld(w.away[0]);
-    let t3 = t2 * t1;
-    w.away[0] = bh::stf(t3);
-    let t4 = bh::ld(w.away[1]);
-    let t5 = t4 * t1;
-    w.away[1] = bh::stf(t5);
-    let t6 = bh::ld(w.away[2]);
-    let t7 = t1 * t6;
-    w.away[2] = bh::stf(t7);
-    let t8 = ldi_cell(&car.pace);
-    let t9 = bh::ld(f.one) / t8;
-    let t10 = car_float(&car.motion[0]);
-    let t11 = t10 * t9;
-    w.turned[0] = bh::stf(t11);
-    let t12 = car_float(&car.motion[1]);
-    let t13 = t12 * t9;
-    w.turned[1] = bh::stf(t13);
-    let t14 = car_float(&car.motion[2]);
-    let t15 = t9 * t14;
-    w.turned[2] = bh::stf(t15);
-    let t16 = bh::ld(w.away[0]);
-    let t17 = t16 * bh::ld(w.turned[0]);
-    let t18 = bh::ld(w.away[1]);
-    let t19 = t18 * bh::ld(w.turned[1]);
-    let t20 = bh::ld(w.away[2]);
-    let t21 = t20 * bh::ld(w.turned[2]);
-    let t22 = t19 + t21;
-    let t23 = t17 + t22;
-    let t24 = -t23;
-    w.facing = bh::stf(t24);
+    let inverse = bh::ld(f.one) / bh::from_f80(*l);
+    for away in &mut w.away {
+        *away = bh::stf(bh::ld(*away) * inverse);
+    }
+    let inverse_pace = bh::ld(f.one) / ldi_word(car.pace);
+    for k in 0..3 {
+        w.turned[k] = bh::stf(bh::ld(car.motion[k]) * inverse_pace);
+    }
+    w.facing = bh::stf(-bh::dot3(w.away.map(bh::ld), w.turned.map(bh::ld)));
 }
 
 /// `pull_strength`'s arithmetic as plain Rust on the x87 model, in the same order.
@@ -949,56 +862,19 @@ fn pull_strength_x87(
     w: &mut RingWork,
     rk: &RingKinds,
 ) {
-    let t0 = ldi_cell(&car.pace);
-    let t1 = t0 * bh::ld(rk.near_scale);
-    let t2 = t1 + bh::ld(f.one);
-    let t3 = bh::ld(f.one) / t2;
-    let t4 = bh::ld(f.one) - t3;
-    w.whole = bh::st(t4);
-    let t5 = bh::ld(f.fixed_16_scale);
-    let t6 = t5 - bh::ld(en.size_factor);
-    let t7 = bh::ld(rk.near_rate);
-    let t8 = t7 * bh::ld(w.whole);
-    let t9 = t6 * t8;
-    let t10 = t9 * crate::math::x87_float::int(c.frame_ticks as i32);
-    let t11 = t10 + bh::ld(en.size_factor);
-    w.whole = bh::to_int(t11) as u32;
-    en.size_factor = <f32 as bh::Stored>::stored(t11);
+    let nearness = ldi_word(car.pace) * bh::ld(rk.near_scale) + bh::ld(f.one);
+    let closeness = bh::ld(f.one) - bh::ld(f.one) / nearness;
+    w.whole = bh::st(closeness);
+    let remaining = bh::ld(f.fixed_16_scale) - bh::ld(en.size_factor);
+    let rate = bh::ld(rk.near_rate) * bh::ld(w.whole);
+    let grown = remaining * rate * bh::int(c.frame_ticks as i32) + bh::ld(en.size_factor);
+    w.whole = bh::to_int(grown) as u32;
+    en.size_factor = <f32 as bh::Stored>::stored(grown);
 }
 
 /// `box_place`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn box_place_x87(en: &Entry, w: &mut RingWork, car: &CarEffects) {
-    let t0 = bh::ld(en.place[2]);
-    let t1 = bh::ld(en.place[1]);
-    let t2 = bh::ld(en.place[0]);
-    let t3 = turn(car, 0);
-    let t4 = t3 * t2;
-    let t5 = turn(car, 4);
-    let t6 = t5 * t1;
-    let t7 = turn(car, 8);
-    let t8 = t7 * t0;
-    let t9 = t6 + t8;
-    let t10 = t4 + t9;
-    let t11 = turn(car, 1);
-    let t12 = t11 * t2;
-    let t13 = turn(car, 5);
-    let t14 = t13 * t1;
-    let t15 = turn(car, 9);
-    let t16 = t15 * t0;
-    let t17 = t14 + t16;
-    let _t18 = t12 + t17;
-    let t19 = turn(car, 2);
-    let t20 = t2 * t19;
-    let t21 = turn(car, 6);
-    let t22 = t1 * t21;
-    let t23 = turn(car, 10);
-    let t24 = t0 * t23;
-    let t25 = t24 + t22;
-    let t26 = t20 + t25;
-    let t27 = t10.abs();
-    w.extent[0] = bh::to_int(t27) as u32;
-    let t28 = t26.abs();
-    w.extent[1] = bh::to_int(t28) as u32;
+    w.extent = extent_of(car, en.place.map(bh::ld));
 }
 
 #[cfg(test)]

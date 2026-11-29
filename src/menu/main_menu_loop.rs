@@ -4,16 +4,14 @@
 //! - `captions.left_by_key` is cleared and the highlight put in place only after the first frame
 //!   (`late_highlight`), and `cheats.notice_due` = 1 is stored before every frame;
 //! - an idle timer at the top of each frame (`idle`): while `loop_flags.idle` is not 0 (set by
-//!   `menu::update_blink` after 300,000 ms without a key) `loop_flags.idle_frames` counts up,
-//!   and unless `nofmv` in `var\ral.cfg` is 1, `menu::play_films` plays the intro film, the flag
-//!   is cleared and the screen set up again;
+//!   `menu::update_blink` after 300,000 ms without a key), and unless `nofmv` in `var\ral.cfg`
+//!   is 1, `menu::play_films` plays the intro film, the flag is cleared and the screen set up again;
 //! - after an action: `restart_action_check`;
 //! - leaving is always asked about, and after a "yes" the loop returns at once
 //!   (`always_asks`); the quit switch leads to the question too.
 
 use crate::errors::Refused;
 use crate::menu::draw_lists_store::DRAW_LISTS;
-use crate::menu::owner::Menus;
 use crate::menu::screen_items_store::slot;
 use crate::menu::screen_loop::{
     ActionCheck, Asking, Callee, Entry, Flow, Frames, Keys, List, MenuSound, SceneVar, Screen,
@@ -21,7 +19,7 @@ use crate::menu::screen_loop::{
 };
 use crate::menu::update_blink::update_blink;
 use crate::program_log::log;
-use crate::system::owner::System;
+use rc2k_core::scene::carousel::CarouselMenu;
 
 fn set_up_first(entry: &Entry) -> Result<(), Refused> {
     let menus = entry.menus;
@@ -39,8 +37,8 @@ fn set_up_first(entry: &Entry) -> Result<(), Refused> {
         .screens
         .entry
         .set_sound(rc2k_core::menu::keys::MenuSound::None);
-    menus.screens.flow.write().turning = 1u32;
-    menus.screens.carousel.write().menu = 0u32;
+    menus.screens.flow.write().turning = true;
+    menus.screens.carousel.write().menu = CarouselMenu::MainMenu;
     carousel(entry, None)?;
     let item = menus.screens.items.current(slot::MAIN_MENU);
     menus.screens.loop_flags.write().item = item;
@@ -49,10 +47,11 @@ fn set_up_first(entry: &Entry) -> Result<(), Refused> {
 }
 
 /// The loop has just set the set-up time to the frame clock.
-fn before_first_frame(menus: &Menus, system: &System) -> Result<(), Refused> {
+fn before_first_frame(entry: &Entry) -> Result<(), Refused> {
+    let (menus, system, data) = (entry.menus, entry.owners.system, entry.owners.data);
     let play = &menus.play;
     play.champ_view.write().key_clock.last_key_time = system.clocks().setup_time.get();
-    play.cheats.write().notice_due = 1u32;
+    data.cheats.write().notice_due = 1u32;
 
     Ok(())
 }
@@ -63,9 +62,6 @@ fn idle(entry: &Entry) -> Result<Flow, Refused> {
     if !menus.screens.loop_flags.read().idle {
         return Ok(Flow::On);
     }
-    let mut flags = menus.screens.loop_flags.write();
-    flags.idle_frames = flags.idle_frames.wrapping_add(1);
-    drop(flags);
     if entry.owners.system.machine().no_fmv.get() == 1 {
         return Ok(Flow::On);
     }
@@ -146,7 +142,7 @@ pub const SCREEN: Screen = Screen {
         ..Keys::DEFAULT
     },
     frames: Frames {
-        before_first_frame: &[Step::DoMenusSystem(before_first_frame)],
+        before_first_frame: &[Step::Do(before_first_frame)],
         before_frame: &[Step::Write(ScreenVar::NoticeDue, 1)],
         after_blink: &[Step::DoFlow(idle)],
         ..Frames::DEFAULT

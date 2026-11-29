@@ -36,13 +36,13 @@ impl Gpu {
         (width, height): (usize, usize),
     ) {
         let gl = &self.gl;
-        let count = mip_levels::level_count(width, height);
+        let count = texture_levels::level_count(width, height);
         for level in 1..count {
             gl.tex_image_3d_level_empty(
                 level as i32,
                 0x8058,
-                mip_levels::side_at(width, level) as i32,
-                mip_levels::side_at(height, level) as i32,
+                texture_levels::side_at(width, level) as i32,
+                texture_levels::side_at(height, level) as i32,
                 array.capacity,
             );
         }
@@ -131,8 +131,11 @@ impl Gpu {
     }
 
     pub(super) fn bring_texture_up(&mut self, note: &TextureNote, bytes: &[u8]) {
-        crate::render::UPLOADS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        crate::render::UPLOAD_BYTES
+        crate::render::COUNTERS
+            .uploads
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        crate::render::COUNTERS
+            .upload_bytes
             .fetch_add(bytes.len() as u64, std::sync::atomic::Ordering::Relaxed);
         let size = (note.width, note.height);
         let known = self
@@ -156,12 +159,19 @@ impl Gpu {
         gl.tex_sub_image_layer(layer, note.width as i32, note.height as i32, bytes);
         if self.arrays.get(&size).is_some_and(|a| a.levelled) {
             let whole = note.width * note.height * 4;
-            for (n, (w, h, level)) in
-                mip_levels::lower_levels(&bytes[..whole.min(bytes.len())], note.width, note.height)
-                    .iter()
-                    .enumerate()
-            {
-                gl.tex_sub_image_layer_level(n as i32 + 1, layer, *w as i32, *h as i32, level);
+            let lower = texture_levels::lower_levels(
+                &bytes[..whole.min(bytes.len())],
+                note.width,
+                note.height,
+            );
+            for (n, level) in lower.iter().enumerate() {
+                gl.tex_sub_image_layer_level(
+                    n as i32 + 1,
+                    layer,
+                    level.width as i32,
+                    level.height as i32,
+                    &level.pixels,
+                );
             }
         }
         self.textures.insert(

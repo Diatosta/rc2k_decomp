@@ -156,10 +156,10 @@ pub(super) fn reset_refresh(scratch: &crate::scene::scratch_store::DrawingScratc
 /// stage's end is past 0x201).
 pub fn listed_checkpoints(race: &Race) -> Result<Option<Vec<u32>>, Refused> {
     let shared = &race.shared;
-    if (shared.vars.get().checkpoint_count.get().wrapping_sub(2) as i32) < 0 {
+    if (shared.vars().checkpoint_count.wrapping_sub(2) as i32) < 0 {
         return Ok(None);
     }
-    let end = shared.vars.get().last_checkpoint.get();
+    let end = shared.vars().last_checkpoint;
     let table = race.checkpoints();
     let trap = Trap::new();
     let listed = rc2k_core::race::checkpoints::listed_checkpoints(end, |n| {

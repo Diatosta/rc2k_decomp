@@ -31,7 +31,7 @@ fn log_text(text: &std::ffi::CStr, newline: bool) {
     crate::logfile::log_write::log_nul(text.to_bytes(), newline, 1);
 }
 
-pub(super) fn read_replay_header(race: &Race) {
+pub(crate) fn read_replay_header(race: &Race) {
     // Logic in `rc2k_core::race::replay::{HEADER_SETTINGS, read_logged}`.
     log_text(TITLE, true);
     for s in HEADER_SETTINGS {
@@ -39,14 +39,14 @@ pub(super) fn read_replay_header(race: &Race) {
         setting_set(race, s, word);
         // A kind goes into its block and into `race_car_kinds`.
         if let Setting::Kind(n) = s {
-            race.shared.vars.get().race_car_kinds[n as usize].set(word);
+            race.shared.vars_mut().race_car_kinds[n as usize] = word;
         }
     }
     // The header names four cars' models; a replay of the own format names every car's in its
     // extension, and the cars after the fourth are built from those.
     if let Some(ext) = race.replay.v2().lock().ext.as_ref() {
         for (n, car) in ext.cars.iter().enumerate().take(MAX_CARS) {
-            race.shared.vars.get().race_car_kinds[n].set(car.kind);
+            race.shared.vars_mut().race_car_kinds[n] = car.kind;
             race.car_blocks_mut().cars[n].car_kind = car.kind;
         }
     }

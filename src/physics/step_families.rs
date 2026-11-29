@@ -19,7 +19,6 @@ use crate::race::numbers_store::Numbers;
 use crate::race::owner_course::Course;
 use crate::race::owner_physics::Physics;
 use crate::race::owner_shared::RaceShared;
-use crate::race::tables_store::RaceTables;
 use crate::race::vars_store::RaceVars;
 use crate::race::view_store::RaceView;
 use crate::race::work_store::RaceWork;
@@ -76,8 +75,7 @@ pub struct CameraInputs<'a> {
     pub tables: &'a DrawArc<PhysicsTables>,
     pub camera: &'a RefCell<CameraWork>,
     /// The replay still flag (`SplitTables.still`), as it is when the inputs are built.
-    pub still: u32,
-    pub race_tables: &'a RaceTables,
+    pub still: bool,
     pub shared: &'a RaceShared,
     pub frame_work: &'a FrameWorkStore,
     pub view_records: &'a DrawArc<ViewAndRecords>,
@@ -116,10 +114,10 @@ pub struct ResetInputs<'a> {
     pub course: &'a Course,
     pub work: &'a DrawArc<RaceWork>,
     pub shared: &'a RaceShared,
-    pub vars: &'a RaceVars,
-    pub view: &'a RaceView,
+    pub vars: &'a RefCell<RaceVars>,
+    pub view: &'a RefCell<RaceView>,
     /// The finish state's "no place" switch.
-    pub no_place: u32,
+    pub no_place: bool,
     pub matrices: &'a DrawPlain<SceneMatrices>,
     pub ground: GroundInputs<'a>,
 }
@@ -130,8 +128,8 @@ pub struct ResetInputs<'a> {
 pub struct CollisionInputs<'a> {
     pub contact: ContactInputs<'a>,
     pub matrices: &'a DrawPlain<SceneMatrices>,
-    pub vars: &'a RaceVars,
-    pub view: &'a RaceView,
+    pub vars: &'a RefCell<RaceVars>,
+    pub view: &'a RefCell<RaceView>,
 }
 
 /// What the clear-place search reads: the reset chain it ends in and the collision steps it
@@ -152,10 +150,10 @@ pub struct CheckpointInputs<'a> {
     pub shared: &'a RaceShared,
     pub tables: &'a DrawArc<PhysicsTables>,
     pub work: &'a DrawArc<RaceWork>,
-    pub vars: &'a RaceVars,
+    pub vars: &'a RefCell<RaceVars>,
     pub frame_work: &'a FrameWorkStore,
     /// The finish state's "no place" switch.
-    pub no_place: u32,
+    pub no_place: bool,
     pub checkpoints: crate::race::checkpoints_store::CheckpointsRef<'a>,
 }
 
@@ -166,7 +164,7 @@ pub struct LightingInputs<'a> {
     pub course: &'a Course,
     pub search: &'a RefCell<GroundSearch>,
     pub probe: &'a RefCell<GroundProbe>,
-    pub vars: &'a RaceVars,
+    pub vars: &'a RefCell<RaceVars>,
     pub polygon_tables: crate::scene::polygon_store::PolygonTablesRef<'a>,
 }
 
@@ -179,8 +177,8 @@ pub struct WheelInputs<'a> {
     pub course: &'a Course,
     pub shared: &'a RaceShared,
     pub probes: &'a RefCell<ProbeLists>,
-    pub view: &'a RaceView,
-    pub vars: &'a RaceVars,
+    pub view: &'a RefCell<RaceView>,
+    pub vars: &'a RefCell<RaceVars>,
 }
 
 /// What the moving slots read: the slots and their scratch places, the physics numbers, the
@@ -204,7 +202,6 @@ impl<'a> StepInputs<'a> {
             tables: self.tables,
             camera: self.physics.camera_cell(),
             still: self.physics.split_tables().still,
-            race_tables: self.race_tables,
             shared: self.shared,
             frame_work: &self.frame.frame_work,
             view_records: &self.frame.view_and_records,

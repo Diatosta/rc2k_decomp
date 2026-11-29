@@ -15,11 +15,16 @@ the switches of the command line are on [Running and options](Running-and-option
 
 - **Wide screens and any resolution**, 32:9 included, a window you can resize freely, with full
   screen and borderless modes (Alt+Enter): [Graphics and the screen](#graphics-and-the-screen).
-- **The GPU renderer and a 3D resolution up to 200 %**: [Graphics and the screen](#graphics-and-the-screen).
+- **The GPU renderer, a 3D resolution up to 200 %, anisotropic filtering, anti-aliasing and sharp scaling**, on a second graphics page: [Graphics and the screen](#graphics-and-the-screen).
 - **Frame rates above 100** (smooth frames), a frame limit: [Frame rate](#frame-rate).
 - **Full play with a pad**, with the controller's own button pictures, profiles per controller,
   wheels, an H shifter and rumble: [Controllers and input](#controllers-and-input).
+- **Plain stereo is the one way sound is placed**: the 3D sound and EAX options of the advanced audio page, their reverb rooms and the output's 3D placing are gone; an options file that names them loads as the same sound mode in plain stereo: [Sound](#sound).
+- **Controller bindings that swap, clear and reset**: [Controllers and input](#controllers-and-input).
 - **An on-screen keyboard** for typing with a pad: [Controllers and input](#controllers-and-input).
+- **Auto-saving**: two switches on the advanced page, off at first, write each finished stage's replay and a
+  championship's saved game on their own into auto files (twenty replays, ten saved games), shown as an "Auto" page of the
+  replay and saved-game loading lists (the saving lists show the player's pages only): [Replays](#replays), [Saves and files](#saves-and-files).
 - **Lobby passwords, ping, un-ready and `/kick`** to put a player out: [Network play](#network-play).
 - **Computer drivers (bots) in network races**, switched by the host in the lobby: [Network play](#network-play).
 - **A player who leaves a network race** has their car taken out of it, with a message to the others, and **the other cars on the map disc**: [Network play](#network-play).
@@ -30,6 +35,7 @@ the switches of the command line are on [Running and options](Running-and-option
 - **Playing through Steam** (in progress): [Network play](#network-play).
 - **Replays rendered to a video**, from the viewer's camera button in a third row and from the command line:
   [Replays](#replays).
+- **A replay looks the same at every viewing** (camera cuts, lit roadside objects, particles): [Replays](#replays).
 - **The render dialog, its progress panel and the notices scale with the screen** (laid out for 600
   lines and enlarged on a taller one, so they are not tiny on a 1440-line or a phone's screen); video
   rendering is a desktop feature for now: phones and the web build show no render button.
@@ -66,12 +72,39 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
 - **Mipmapping** (the graphics page's switch, off at first) now works on every renderer: far
   textures are drawn from smaller pre-reduced copies on the GPU renderers and the software one
   alike.
-- **Rain and snow** (graphics page, after the headlights; it was on the advanced page): on or off
+- **Two graphics pages**: the first keeps the game's own rows (video card, resolution, buffering,
+  mipmapping, lens flare, reflections, car shadows, car detail, highlights) and the screen row, with
+  "test new mode"; a "more options" button opens the second, which holds the rows added since (rain
+  and snow, frame limit, 3D resolution, HUD area, anisotropic filtering, anti-aliasing, sharp scaling); there
+  the same button reads "first page" and comes back, as on the advanced page; "test new mode" is on both,
+  and "back" leaves the page from either. Pad, keyboard and mouse move through both like the other pages.
+- **Rain and snow** (graphics page 2): on or off
   for the next race, kept in `var/ral.cfg` as before.
-- **3D resolution** (graphics page): the race's 3D is drawn at 50, 75, 100 (the default), 125, 150,
+- **3D resolution** (graphics page 2): the race's 3D is drawn at 50, 75, 100 (the default), 125, 150,
   175 or 200 % of the screen's size. Below 100 it is enlarged; above 100 it is drawn larger and
   scaled down, which smooths the edges (supersampling). The dashboard and the texts stay at full
   size. The handheld no longer draws at half size by itself: set the row to 50 %.
+- **Anisotropic filtering** (graphics page 2; off by default): 2x, 4x, 8x or 16x, up to what
+  the graphics card takes. Textures seen at a slant (the road, the grass) stay sharper into the
+  distance; the smaller levels of a picture are then blended across (trilinear); the OpenGL renderer makes the
+  smaller levels of its textures for it even with mipmapping off, as the driver filters anisotropically
+  only across levels. On the GPU
+  renderer (Vulkan, Metal) and the OpenGL renderer on a PC; the software rasteriser and the
+  handheld's GL ES show the row greyed. Kept in `var/rc2k.toml`; off, every picture is the same as before.
+- **Anti-aliasing** (graphics page 2; off by default): multisampling of the 3D at 2x, 4x or 8x, up to what
+  the card takes, smoothing the edges of the 3D (the car, the fences, the signs) without the cost of
+  a larger 3D resolution. The 3D is drawn into multisampled targets and resolved before the 2D is
+  drawn over it, so the dashboard and the texts are unchanged. Same renderers as
+  above; off, every picture is the same as before.
+- **Sharp scaling** (graphics page 2; off by default): with the 3D resolution under 100 %, the
+  small 3D is enlarged over the screen with the nearest pixel, which at 75 % makes some pixels one
+  screen pixel wide and some two (a staircase on every slanted edge). Switched on, each pixel keeps
+  its colour across the middle of its width and blends into its neighbour only across the edge,
+  in the width of one screen pixel: crisp where the scale is a whole number (at 50 % the picture
+  is the same as before), smooth where it is not. All three renderers (GPU API, OpenGL,
+  software). It does not change a 3D drawn larger (which is scaled down with a smoothing filter),
+  the frame's stretch to the window (done by the window system) or the menus' 3D. Kept in
+  `var/rc2k.toml`; off, every picture is the same as before.
 - **Screen sizes.** The resolution list holds the monitor's own modes, the usual sizes of 4:3,
   16:10, 16:9, 21:9 and 32:9 that fit the desktop and those of the game's eight that fit it, each with its ratio, listed by width, then height (the
   same order on every platform, a phone's or a page's own size included). Any
@@ -97,7 +130,7 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
   across the part's width. A 4:3 screen is the layout itself and draws as before.
 - **Wide screens.** On a screen wider than 4:3 the 3D keeps its field of view up and down and
   shows more to the sides; the HUD keeps its 800 x 600 shape with its pieces in the corners and
-  edges. The graphics page's "HUD area" row (the whole screen at first) confines the HUD to a
+  edges. The graphics page 2's "HUD area" row (the whole screen at first) confines the HUD to a
   centred 4:3, 16:9 or 21:9 box. With one player the progress bar along the top runs over the
   whole width whatever the box: its end caps, with the clocks, the car's icon and name, keep to
   the screen's edges and its middle stretches between them; the marker stands at the same place as the parts for its progress, so it meets a part's end and reaches the bar's end at the finish on every screen shape. With two players the one progress bar
@@ -107,7 +140,12 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
   three and four players' split screens each map disc shows the other players' cars as markers in
   their stage-bar colours (not the computer's), placed for its own player's car; three
   and four players' HUDs are the one-player HUD in each part, laid out by the part's own shape and kept inside the box. The messages of the race (the question to retire, "get ready" and the others) show in every part, centred on it, for two players side by side on a wide screen as for three and four. The course is not cut at the sides
-  by the 4:3 view's cone. The loading screen, the roadside tyre change and the replay viewer keep
+  by the 4:3 view's cone, nor are the cars' bodies (a car toward a side of a wide view is drawn
+  whole, not as its lamps and shadow alone), and a big wall whose first corner lies outside the
+  cone is kept when another corner reaches into it. The cells outside the 4:3 cone are no longer
+  left out at all on views wider than 16:9 (a record's faces reach far from its cell, into a wide view: a forest's tree wall ended in a slanted
+  edge at 32:9). Checked on a 32:9 view against a build that draws everything: nothing left out;
+  the draw takes about 8% more CPU time a frame there. The loading screen, the roadside tyre change and the replay viewer keep
   their 4:3 shape in the middle: the loading picture has the menus' blurred wash beside it, the
   tyre change's dark backdrop and the replay viewer's bars span the whole width.
 - **A window you can resize.** In window mode the window can be dragged to any size (320 x 240 at
@@ -149,13 +187,14 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
   between two of the race's ticks are drawn blended between the last two, so motion is smooth at
   120, 144 or 240 Hz. The picture is up to a tick behind the simulation. Rain and snow on the
   windscreen appear at most once a tick, so a faster display gets no more of them.
-- **Frame limit** (graphics page, the display's own pace at first): no limit, the display's pace,
+- **Frame limit** (graphics page 2, the display's own pace at first): no limit, the display's pace,
   30 or 60 a second, or the rates that divide the display's refresh (a half, a third, a quarter;
   with smooth frames the display's own rate and its half, up to 1000 a second).
 - The program starts in under half a second: the pauses the 1999 start-up made are gone.
 
 ## Menus and settings
 
+- **The installer takes folder paths of any length**: the original refused a folder of 255 characters or more.
 - **The installer keeps the folder's case**: a folder typed as `C:\Games\RC2k` is made and recorded
   with that spelling (the original lowered every letter); folders are still compared without case.
 - **Advanced** (an item after the original's on the options page, and on the in-race options):
@@ -163,7 +202,8 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
   question", and the switches that lived in `var/ral.cfg` shown as the feature they control:
   frame counter, films, screenshots, non-linear steering, automatic neutral,
   "saving after every stage" (`sensiblesaving`: every
-  stage's review screen offers saving, not only the one before a service), and, on a second part of the page reached by its "more" button ("first page" comes back), "controls from saved games" (whether a loaded championship brings its own
+  stage's review screen offers saving, not only the one before a service), "auto-saving replays" and "auto-saving
+  progress" ([Replays](#replays), [Saves and files](#saves-and-files)), and, on a second part of the page reached by its "more" button ("first page" comes back), "controls from saved games" (whether a loaded championship brings its own
   keys, controller set-up and gearing, or keeps the players' current ones) (some take effect at the next race or start, and the row says so). "Apply"
   writes them ([Running and options](Running-and-options), [Settings files](Settings-files)).
 - **Delete all saved data** (the last row on the advanced page's second part): for starting
@@ -212,6 +252,11 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
   original; the controller page's "engine vibration" row (on at first, set for each player and
   controller) leaves that out, so a wheel feels
   only the road: [Controllers](Controllers#engine-vibration).
+- **Bindings that swap, clear and reset.** On the buttons page, learning a button or hat direction
+  that another driving action already has swaps the two (as the keyboard page does), so a button
+  never drives two actions; the H shifter's gears and the menu controls swap inside their own
+  groups. Delete or Backspace, or a pad's Back held for a second, clears the row being learnt,
+  and a "default controls" item puts the controller's profile back to what a newly chosen controller gets: [Controllers](Controllers#setting-up-a-controller-for-driving).
 - **On-screen keyboard** for typing with a pad: below or above the field, one tile a key, the
   typed text in a line at the top (stars for a password), pages of symbols and accented letters.
   A system with its own screen keyboard shows that one instead.
@@ -246,6 +291,12 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
 - The game waits less on the audio thread, so a stage starts and a race ends sooner.
 - The engine sounds play as the original's plain loops, and there is no reverb: both were tried
   and taken out.
+- Sound is placed by volume and pan only (plain stereo). The advanced audio page has quality,
+  channels, Dolby and sound when not in front; the original's 3D sound, EAX (reverb rooms) and the
+  voice manager of the sound card are gone with the output's own 3D placing, and so are the
+  `ignoreds3d`, `ignoredsv` and `ignoreeax` settings (still accepted in a settings file and
+  skipped). An options file that names a 3D, hardware 3D or EAX sound mode, or the page's 3D and
+  EAX switches, loads as the same mode in plain stereo ([Options files](Options-files)).
 - The game's CD audio is gone (the music is the game's files). The first logo film, `allogo.avi`,
   shown only on 16-bit screens in 1999, always plays.
 
@@ -265,11 +316,26 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
 
 ## Replays
 
+- **Auto-saving replays.** The advanced page's "auto-saving replays" switch (off at first; `auto_save_replays`
+  in `rc2k.toml`) saves the replay of each stage the player's car finished, in any mode that records one, as the
+  replay menu's save would (the same files and formats: the own format, and the 1999 one beside it where it can hold
+  the race), into one of twenty files `savedata/replay/auto0` .. `auto19`. Once all twenty are in use the oldest is
+  replaced. The replay load list has a sixth page, "Auto", that shows the twenty newest, newest first,
+  named by the car, the stage and the time of day ("206 WRC Hafren 14:07", with "S3" after the stage's name in a
+  championship, for the stage's number in its rally). The page can be loaded from and watched. The saving screen
+  has no such page: its page steps stop at the last of the hundred slots, and it opens on that page when the
+  Auto page was the one shown last. With the switch off nothing changes: the files and the
+  hundred slots are never touched.
 - **A saved replay shows the race's places at the checkpoints.** The original placed a replay's
   checkpoint times against whatever rivals the game held when the replay was watched, so a replay opened
   later showed other places than the race (46th for a 1st, or none in a time trial). A replay of the own
   format keeps the race's rivals and league table and shows the race's places; see
   [Fixed bugs](Fixed-bugs#a-saved-replay-showed-other-places-at-the-checkpoints-than-the-race).
+- **A replay just opened shows its layout before it is played.** In the original a replay opened from the
+  menus (or after a race) was drawn, until it was first played, as the race the game held last: one view of
+  the first car, whatever car or layout the car item chose. Here the still frame shows the chosen car, pair
+  or group (in its arrangement) at once; see
+  [Fixed bugs](Fixed-bugs#a-replay-viewers-still-frame-ignored-the-layout-until-first-played).
 - **The viewer names the highlighted button.** The original's viewer has only pictures on its buttons. Here,
   when the highlight moves to another button (the arrows, the pad, and when the viewer opens on its play
   button), the button's name shows centred just under the render button, so it hides nothing of the panel, in the
@@ -308,6 +374,11 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
   [--fps N] [--quality low|medium|high|best] [--no-sound] [--from SECONDS] [--to SECONDS]` does it
   without a window (the part ends at the whole second after `--to`). The video is written through an
   `ffmpeg` on the path (H.264 with AAC sound when it has them).
+- **A replay looks the same at every viewing.** The random numbers of a viewed replay (which roadside
+  objects light up, the replay camera's cuts, the mud on the car, the particles) start from the
+  seed the replay's header records, not from the time as in the original, so watching it twice, or
+  rendering it to a video twice, gives the same pictures (night frames included). It is the same
+  for both replay formats; the race itself is not changed.
 - **`--replay <slot|file>`** starts a saved replay at once, `--then menus` or `--then quit`.
 - **Every race is recorded in a replay format of its own** (see [Replay files](Replay-files)): up to eight cars,
   all of them recorded, the computer's cars and the other machines' cars of a network race too (their motion is
@@ -317,7 +388,7 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
   byte as the original wrote it. The replays list marks a slot "old" after its name when it holds only the original's file, a new slot shows its name alone; a slot with both
   files loads the new one, and a slot with only the original's file (one copied in) loads that as it was. Old
   files play as they always did. A recording takes about 130 KB a minute for one car and up to about 2 MB a
-  minute for eight cars of which seven are driven elsewhere. Every car of such a replay is drawn with its own model (the original's header names four), and in a network race's replay the followed car's headlights light the road, or, split between players, every shown car's in every view (as in a split-screen race). A replay of the new format can be 90 minutes long (the original's was cut at 30); its original-format twin is cut at 30 minutes.
+  minute for eight cars of which seven are driven elsewhere. Every car of such a replay is drawn with its own model (the original's header names four), and in a network race's replay every player's car's headlights light the road in every view, followed in one view or split between players (as in a split-screen race); the viewer draws with the player's graphics options, as a race does. A replay of the new format can be 90 minutes long (the original's was cut at 30); its original-format twin is cut at 30 minutes.
 - The viewer's **car item** goes through the **players** only (a race's human players, also those on other
   machines), never a computer car; the computer's cars are still drawn and drive in the replay. It also
   works for a network race's replay and for races of more than four players. The item's picture shows the
@@ -388,8 +459,15 @@ or IPX connection), and Steam when Valve's library is beside the program (it is 
 
 ## Saves and files
 
+- **Auto-saving progress.** The advanced page's "auto-saving progress" switch (off at first; `auto_save_progress`
+  in `rc2k.toml`) saves a championship's game on its own where the game offers a save (so never where a saved game could not be made by hand): at a stage's review when the "saving after every stage" switch is on or a service comes next, and at the end of a section, into one of ten files `savedata/savegame/auto0` ..
+  `auto9`, in the saved game's own format. Once all ten are in use the oldest is replaced. The load list of
+  saved games has an eleventh page, "Auto", with the ten newest, newest first, named by the car, the stage, its
+  number in the rally and the time of day; it can be loaded from, and the saving screen does not show it (its page steps stop at the last of the
+  hundred slots, and it opens on that page when the Auto page was the one shown last). The
+  hundred slots and their files are never touched ([Saved games](Saved-games)).
 - Every file the original wrote keeps its format: replays, saved games, car set-ups, best times,
-  `var/ral.cfg`.
+  `var/ral.cfg`. The menus' changes to `var/ral.cfg` are written whole or not at all (a name beside it, then put in its place), so that a crash or a full disk cannot leave a cut file.
 - **Save code**: the options menu's "save code" page shows the player's saved games, car set-ups and best
   times (not the settings, not the replays) as a text on the left and a QR code of it on the right, with
   buttons to copy the text, paste one from the clipboard, and read one from a camera. A code that comes in
@@ -404,7 +482,7 @@ or IPX connection), and Steam when Valve's library is beside the program (it is 
   where the details are, "Quit"; Up / Down and Enter, or a pad's buttons) in place of the
   "Guru Meditation" box. Troubles belonging to one file no longer end the game: a damaged saved
   game is not loaded, a replay that cannot be read is skipped (a slot with no replay in it, or a last race that was never recorded, does nothing at all, as in the original: no notice), and options that are not valid are
-  reset to their defaults, each with a notice. So are a picture that cannot be read (shown as
+  reset to their defaults, each with a notice. A saved game or replay file that is cut short or is not what its name says is told the same way and its slot stays empty (the original read the head of the file before it, kept in its buffer). A damaged `var/ral.dat`, `var/hst.dat`, `var/ral.cfg` or `var/rc2k.toml` (cut, garbled, or not valid TOML) is not used: the game starts with its defaults, the notice names the file, and nothing of it is half-applied. A stage's object file whose data is damaged goes back to the main menu with the panel. So are a picture that cannot be read (shown as
   missing), a sound file that holds no sound the game can play (silent; a sound file that is simply not there stays silent with a line in the log only, as the stock game's lists name some it never shipped), and a
   replay whose data breaks while it plays (it stops there, or goes back as below); each is told once, in the language in use. A start-up film (the logos, the intro) that is missing or cannot be played is skipped with a line in the log only. A network
   player's message that cannot be understood is dropped, and the notice comes at the next menu
@@ -424,7 +502,9 @@ or IPX connection), and Steam when Valve's library is beside the program (it is 
   championships, `--launch <file>`), into a replay or into the network lobby, with no menus and
   no films.
 - **A folder with no game data** opens a page asking for a folder or a zip (picked or dropped on
-  the window), or takes `--game-data <folder|zip>`.
+  the window), or takes `--game-data <folder|zip>`. The game's folder is looked for in what was
+  picked and in the folders up to three levels down (a zip of the folder, or of a folder that holds
+  it, works); the nearest one found is used.
 - A Discord status on Windows, Linux and macOS (the Discord app on the same machine only; `discord_status = false` in `rc2k.toml` turns it off): [Discord status](Discord-status).
 - A second copy in the same folder is refused unless `--allow-another` is given.
 - Closing the window ends the game properly, saving the options and the session's records.
@@ -434,6 +514,7 @@ or IPX connection), and Steam when Valve's library is beside the program (it is 
 - Windows (32 and 64 bits), Linux, macOS, the Steam Deck, the Anbernic RG34XXSP handheld,
   Android phones and tablets, and the iPhone and iPad; see [Platforms](Platforms), and
   [Installing the game](Installing-the-game) for each one's steps. The program carries the project's icon on every system.
+- The pages' touch layout (taller buttons, hints for a finger's slides) is the phones' and tablets' own; `--pointer touch` or `pointer = "touch"` in `var/rc2k.toml` shows it on any build, for trying it out ([Options files](Options-files)).
 - On macOS the installer makes a self-contained "Rally Championship.app" in Applications.
 - Builds: `./build.sh <target>`, and `build.cmd` on Windows itself ([Building from
   source](Building-from-source)).
@@ -448,8 +529,8 @@ or IPX connection), and Steam when Valve's library is beside the program (it is 
   and copies it in seconds (the original's copy was slow here). It has no page for the kind of
   installation (always the full one), no DirectX set-up and no registration; it makes ordinary
   shortcuts. It does not copy the CD's `ral.exe`. The original's other ways in are gone too:
-  the update copied from the Clio's disc (the Clio's car is still offered when its file is
-  among the game's files) and the `-i` and `-p` switches that installed without the pages.
+  the update copied from the Clio's disc, and the main page's update entry (the Clio's car is
+  still offered when its file is among the game's files) and the `-i` and `-p` switches that installed without the pages.
 - "Uninstall Rally" runs the installed program itself (`rc2k -u`). More on [Installing the
   game](Installing-the-game).
 

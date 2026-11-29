@@ -10,9 +10,8 @@
 //! steps). Refuses (before anything) a null wheel, a null object, and a null car or matrix when an
 //! entry is made.
 
-use crate::effects::emitters::car_with_matrix;
-use crate::effects::emitters::emitting_car;
 use crate::effects::emitters::*;
+use crate::effects::entry_kind;
 use crate::effects::particles_store::Particles;
 use crate::errors::{BadInput, Refused};
 use crate::math::matrix3::rounded_value;
@@ -29,15 +28,8 @@ fn rate(
     effects: &crate::effects::owner::Effects,
 ) -> Result<i32, Refused> {
     Ok({
-        let [k1, k2, k3, k4] = particles.kind21_set.borrow().rate_k;
-        x87::speed_rate_to_int(
-            &wheel.driven_speed,
-            k1,
-            k2,
-            k3,
-            effects.setup.floats.one,
-            k4,
-        )
+        let [k1, k2, k3, k4] = particles.rolling_rated_set.borrow().rate_k;
+        x87::speed_rate_to_int(wheel.driven_speed, k1, k2, k3, effects.setup.floats.one, k4)
     })
 }
 
@@ -55,7 +47,7 @@ fn refusal(
         }
         // The ring full: nothing more is read.
         next_entry(ring)?;
-        if !car_with_matrix(effects)? {
+        if !effects.has_whole(object) {
             return Ok(Some("a null car object or matrix"));
         }
         None
@@ -65,7 +57,7 @@ fn refusal(
 pub(super) fn emit_rolling_particles_rated(
     particles: &Particles,
     ring: &Ring,
-    wheel: &MarkRecord,
+    wheel: &mut MarkRecord,
     object: &CarEffects,
     effects: &crate::effects::owner::Effects,
 ) -> Result<(), Refused> {
@@ -76,16 +68,21 @@ pub(super) fn emit_rolling_particles_rated(
         let g = gate_with(wheel, object, rate(particles, wheel, effects)?)?;
         ring.work.borrow_mut().rate = g.rate as u32;
         if let Some(count) = g.count {
-            wheel.pace.set(count);
+            wheel.pace = count;
         }
         if !g.passes || next_entry(ring)?.is_none() {
             return Ok(());
         }
-        let e = take_entry(ring, effects, object.tag.get() & 0xFF_FFFF, 0x15)?;
+        let e = take_entry(
+            ring,
+            effects,
+            object.tag & 0xFF_FFFF,
+            entry_kind::ROLLING_RATED,
+        )?;
         let slot = crate::effects::ring_entries::Slot::new(ring, e);
-        let car = emitting_car(effects)?;
+        let car = object;
         let m = &car.whole(&*effects.car_parts()?)?;
-        let mut set = particles.kind21_set.borrow_mut();
+        let mut set = particles.rolling_rated_set.borrow_mut();
         let r = next_c5_plain(&mut set.side_random);
         let (a, b) = ((r & 1) as i32 - 1, (r & 1) as i32);
         effects.kinds.emitter.borrow_mut().sides[0] = a as u32;
@@ -97,7 +94,7 @@ pub(super) fn emit_rolling_particles_rated(
                 matrix_float(m, k)?,
                 b,
                 matrix_float(m, 0x20 + k)?,
-                &wheel.place[k as usize / 4],
+                wheel.place[k as usize / 4],
             ))
         })?;
         slot.put(|en| &mut en.place[2], rounded_value(place[2]))?;
@@ -111,9 +108,9 @@ pub(super) fn emit_rolling_particles_rated(
             );
             let f = [0, 1, 2].map(|i| set.motion_k[3 * k + i]);
             Ok(x87::three_products([
-                [first, wheel.local_velocity_x.get(), f[0]],
-                [third, wheel.local_velocity_z.get(), f[1]],
-                [third, wheel.driven_speed.get(), f[2]],
+                [first, wheel.local_velocity_x, f[0]],
+                [third, wheel.local_velocity_z, f[1]],
+                [third, wheel.driven_speed, f[2]],
             ]))
         })?;
         slot.put(|en| &mut en.motion[2], motion[2])?;
@@ -123,14 +120,7 @@ pub(super) fn emit_rolling_particles_rated(
         slot.put(|en| &mut en.angle_rate, (r & 0x3F).wrapping_sub(0x20))?;
         slot.put(|en| &mut en.angle, r.rotate_right(6) & 0xFFF)?;
         slot.put(|en| &mut en.cell, LOOK)?;
-        let s = effects
-            .setup
-            .work
-            .borrow()
-            .seed
-            .wrapping_mul(0x9D)
-            .wrapping_add(0x47);
-        effects.setup.work.borrow_mut().seed = s;
+        let s = effects.setup.work.borrow_mut().draw_seed();
         slot.put(
             |en| &mut en.size,
             x87::from_int(((s & 0x3FFF) + 0x4000) as i32).to_bits(),
@@ -145,9 +135,9 @@ pub(super) fn emit_rolling_particles_rated(
             effects.setup.floats.two_fifty_five.to_bits(),
         )?;
         slot.put(|en| &mut en.car, effects.kinds.emitter.borrow().car)?;
-        let size = car.rate.get().wrapping_add(g.rate as u32);
+        let size = car.rate.wrapping_add(g.rate as u32);
         slot.put(|en| &mut en.size_goal, size)?;
-        slot.put(|en| &mut en.car_pace, car.pace.get())?;
+        slot.put(|en| &mut en.car_pace, car.pace)?;
         slot.put(
             |en| &mut en.size,
             x87::int_times(size as i32, set.size_k).to_bits(),

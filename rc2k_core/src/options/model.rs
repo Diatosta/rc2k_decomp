@@ -2,6 +2,7 @@
 //! after its head) has a field here; `Options::visit` lists them in the file's order, the one
 //! place that order is written.
 
+use crate::audio::modes::SoundMode;
 use serde::{Deserialize, Serialize};
 
 /// The pieces' lengths together.
@@ -17,6 +18,20 @@ pub trait Field {
     fn put(&self, out: &mut Vec<u8>);
     /// Takes the piece's bytes (`byte_len()` of them).
     fn take(&mut self, bytes: &[u8]);
+}
+
+impl Field for SoundMode {
+    fn byte_len(&self) -> usize {
+        4
+    }
+    fn put(&self, out: &mut Vec<u8>) {
+        self.bits().put(out);
+    }
+    fn take(&mut self, bytes: &[u8]) {
+        let mut bits = 0u32;
+        bits.take(bytes);
+        *self = SoundMode::from_bits(bits);
+    }
 }
 
 impl Field for u32 {
@@ -101,10 +116,35 @@ pub struct Display {
         with = "crate::gfx::render_scale::as_option"
     )]
     pub render_scale: u32,
+    /// Anisotropic filtering of the textures, as the number of samples (only in the new file;
+    /// 1, off, when missing).
+    #[serde(
+        default = "crate::gfx::sampling_levels::anisotropy_option::default_value",
+        skip_serializing_if = "crate::gfx::sampling_levels::Levels::is_off",
+        with = "crate::gfx::sampling_levels::anisotropy_option"
+    )]
+    pub anisotropic_filtering: u32,
+    /// Multisample anti-aliasing of the 3D, as the number of samples (only in the new file; 1,
+    /// off, when missing).
+    #[serde(
+        default = "crate::gfx::sampling_levels::multisampling_option::default_value",
+        skip_serializing_if = "crate::gfx::sampling_levels::Levels::is_off",
+        with = "crate::gfx::sampling_levels::multisampling_option"
+    )]
+    pub multisampling: u32,
+    /// A 3D drawn smaller than the screen (the 3D resolution under 100 percent) enlarged with
+    /// sharp pixels blended only across their edges, in place of the nearest pixel (only in the
+    /// new file; off when missing).
+    #[serde(default, skip_serializing_if = "is_off")]
+    pub sharp_scaling: bool,
     /// The renderer tried first at start (`"gpu"` or `"software"`; the advanced page sets it).
     /// Only in the new file; left out when nothing was chosen, which is the normal order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub renderer: Option<String>,
+    /// How the pages are laid out: `"mouse"` or `"touch"` (only in the new file; left out for
+    /// the build's own: touch on a phone or tablet, the mouse elsewhere).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pointer: Option<crate::system::pointer_style::PointerStyle>,
     /// The race's size when it is none of the game's own list (`[width, height]`; only in the
     /// new file, left out when the size is one of the list's, which `race_mode` names).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -136,6 +176,14 @@ pub struct Display {
     /// Off, a frame shows the last tick, at most a hundred a second.
     #[serde(default = "on", skip_serializing_if = "is_on")]
     pub smooth_frames: bool,
+    /// Each finished stage's replay is saved into the auto replays (only in the new file; off
+    /// when missing).
+    #[serde(default, skip_serializing_if = "is_off")]
+    pub auto_save_replays: bool,
+    /// A championship's saved game is saved into the auto saved games after each stage (only
+    /// in the new file; off when missing).
+    #[serde(default, skip_serializing_if = "is_off")]
+    pub auto_save_progress: bool,
     /// The layout of a split screen of three or four players, by its place in the layouts the
     /// race cycles through (only in the new file; the first when missing).
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -188,6 +236,10 @@ fn is_on(value: &bool) -> bool {
     *value
 }
 
+fn is_off(value: &bool) -> bool {
+    !*value
+}
+
 fn is_zero(value: &u32) -> bool {
     *value == 0
 }
@@ -200,15 +252,21 @@ impl Default for Display {
             mipmapping: 0,
             frame_limit: Default::default(),
             render_scale: crate::gfx::render_scale::DEFAULT,
+            anisotropic_filtering: crate::gfx::sampling_levels::OFF,
+            multisampling: crate::gfx::sampling_levels::OFF,
+            sharp_scaling: false,
             race_size: None,
             custom_width: None,
             custom_height: None,
             window_mode: None,
             hud_box: None,
             renderer: None,
+            pointer: None,
             draw_threads: None,
             quit_pictures: true,
             smooth_frames: true,
+            auto_save_replays: false,
+            auto_save_progress: false,
             split_layout: 0,
             discord_status: true,
             discord_application_id: None,
@@ -227,10 +285,11 @@ fn film_volume_full() -> u32 {
 /// The sound settings.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Sound {
-    pub menu_sound_mode: u32,
-    pub race_sound_mode: u32,
+    pub menu_sound_mode: SoundMode,
+    pub race_sound_mode: SoundMode,
     pub master_volume: u32,
-    /// Kept in the old file and read by no other code.
+    /// Kept in the old file; only the original's CD audio start read it (1: take the music
+    /// volumes from the CD's own), and this game has no CD audio.
     pub unread_option_f0: u32,
     pub race_music_on: u32,
     /// Which tune comes next.
@@ -266,8 +325,8 @@ pub struct Sound {
 impl Default for Sound {
     fn default() -> Self {
         Self {
-            menu_sound_mode: 0,
-            race_sound_mode: 0,
+            menu_sound_mode: SoundMode::NONE,
+            race_sound_mode: SoundMode::NONE,
             master_volume: 0,
             unread_option_f0: 0,
             race_music_on: 0,
@@ -310,8 +369,8 @@ pub struct Network {
 pub struct Pages {
     /// The pages' work copies, the first switch up to the headlights.
     pub switches: Words<11>,
-    /// The audio quality, DirectSound 3D, EAX, a switch no longer used (Aureal's A3D, which
-    /// the files still hold), Dolby and the channels.
+    /// The audio quality, three switches no longer used (3D sound, EAX and Aureal's A3D, which
+    /// the files still hold, always off), Dolby and the channels.
     pub audio: Words<6>,
     /// The services counted.
     pub services: u32,
@@ -380,19 +439,19 @@ pub struct Options {
 }
 
 impl Options {
-    /// Options read from a file that names Aureal's A3D, which the game no longer has, become
-    /// the nearest it has: the sound modes on DirectSound with their 3D kept, and the page's
-    /// A3D switch off with DirectSound 3D on in its place.
-    pub fn without_a3d(&mut self) {
-        use crate::audio::device::without_a3d;
-        self.sound.menu_sound_mode = without_a3d(self.sound.menu_sound_mode);
-        self.sound.race_sound_mode = without_a3d(self.sound.race_sound_mode);
-        if let [_, ds3d, _, a3d, dolby, _] = self.pages.audio.0.as_mut_slice()
-            && *a3d != 0
-        {
-            *a3d = 0;
-            *ds3d = 1;
-            *dolby = 0;
+    /// Options read from a file of when the game had 3D sound, EAX or Aureal's A3D become the
+    /// same in plain stereo: the sound modes without the bits of those (an A3D mode on
+    /// DirectSound), and the audio page's switches for them off (the A3D switch took Dolby's
+    /// place: Dolby off with it).
+    pub fn in_plain_stereo(&mut self) {
+        use crate::audio::modes::plain_mode;
+        self.sound.menu_sound_mode = plain_mode(self.sound.menu_sound_mode);
+        self.sound.race_sound_mode = plain_mode(self.sound.race_sound_mode);
+        if let [_, ds3d, eax, a3d, dolby, _] = self.pages.audio.0.as_mut_slice() {
+            if *a3d != 0 {
+                *dolby = 0;
+            }
+            (*ds3d, *eax, *a3d) = (0, 0, 0);
         }
     }
 

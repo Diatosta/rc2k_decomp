@@ -3,37 +3,26 @@
 //! flare, reflection, shadow, car detail and headlight settings.
 
 use crate::gfx::owner::Gfx;
-use crate::memory::session::PlainDword;
 use crate::race::owner::Race;
 use crate::race::owner_shared::RaceShared;
 use rc2k_core::net::cars;
 
 /// The switches, in order (their bits: `rc2k_core::net::cars::HUD_SWITCH_BITS`).
-fn switches(race: &Race) -> [&PlainDword; 9] {
+fn switches(race: &Race) -> [u32; 9] {
+    let data = race.shared.state.data();
+    let car = &data.settings.cars[0];
     [
-        &race.shared.state.settings.cars[0].map_area,
-        &race.shared.state.settings.cars[0].rear_mirror,
-        &race.shared.state.settings.cars[0].rev_counter,
-        &race.shared.state.settings.cars[0].message_display,
-        &race.shared.state.settings.cars[0].driver_info,
-        &race.shared.state.settings.cars[0].metric_units,
-        &race.shared.state.settings.cars[0].progress_bar,
-        &race.shared.state.settings.cars[0].car_info,
-        &race.shared.state.settings.cars[0].pace_notes,
+        car.map_area,
+        car.rear_mirror,
+        car.rev_counter,
+        car.message_display,
+        car.driver_info,
+        car.metric_units,
+        car.progress_bar,
+        car.car_info,
+        car.pace_notes,
     ]
 }
-/// The settings words copied to the race's variables
-/// (`crate::test_support::own::race().shared.vars.settings_words`).
-fn copied_words(race: &Race) -> [&PlainDword; 5] {
-    [
-        &race.shared.state.settings.lens_flare,
-        &race.shared.state.settings.reflections,
-        &race.shared.state.settings.car_shadows,
-        &race.shared.state.settings.car_detail,
-        &race.shared.state.settings.headlights,
-    ]
-}
-
 /// This machine's car's block.
 pub(super) fn own_block(
     shared: &RaceShared,
@@ -46,28 +35,17 @@ pub(super) fn set_hud_options(
     net: &crate::net::owner::Net,
     gfx: &Gfx,
 ) -> Result<(), crate::errors::BadInput> {
-    let mut bits = race.shared.state.results.hud_bits_current.get();
+    let mut bits = race.shared.state.data().results.hud_bits_current;
     // The logic is in `rc2k_core::net::cars::hud_bits`.
     if bits == cars::NOT_KEPT {
-        bits = cars::hud_bits(switches(race).map(PlainDword::get));
+        bits = cars::hud_bits(switches(race));
     }
     let mut block = own_block(&race.shared, net.race_slot.player())?;
     block.option_bits = bits;
-    block.camera_view = race.shared.state.settings.cars[0].view.get();
-    race.shared
-        .vars
-        .get()
-        .mip_setting
-        .set(gfx.display.choices.mipmapping.get());
-    for (to, from) in race
-        .shared
-        .vars
-        .get()
-        .settings_words
-        .iter()
-        .zip(copied_words(race))
-    {
-        to.set(from.get());
-    }
+    block.camera_view = race.shared.state.data().settings.cars[0].view;
+    let options = race.shared.state.data().settings.visual_options();
+    let mut vars = race.shared.vars_mut();
+    vars.mip_setting = gfx.display.choices.mipmapping.get();
+    vars.graphics = options;
     Ok(())
 }

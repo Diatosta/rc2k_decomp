@@ -1,8 +1,11 @@
 //! The arcade event: from the car choice on, a level after another, six stages a level; a failed
 //! race retries the level from its first stage. Its steps, on `Arcade`.
 
+use super::event::EventKind;
 use super::leaving::Switch;
+use super::player::Participation;
 use crate::Invalid;
+use crate::race::outcome::RaceOutcome;
 
 /// The variables.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,9 +19,8 @@ pub enum Var {
     /// The stage's two figures.
     Figure768,
     Figure758,
-    /// The number of players and the event mode.
+    /// The number of players.
     PlayerCount,
-    EventMode,
     /// The stage (1 .. 6) and the level (1 .. 5).
     Stage,
     Level,
@@ -32,15 +34,11 @@ pub enum Var {
     /// The cheat switch and the cheat bits.
     CheatSwitch,
     Cheats,
-    /// The race's result (-1 none).
-    RaceResult,
     /// The race's two figures.
     RaceFigureFFC,
     RaceFigure000,
     /// A best was made.
     Qualifies,
-    /// Player 0's `entry` field.
-    Player0Entry,
 }
 
 /// The steps, by the place they are called at.
@@ -85,8 +83,14 @@ pub trait Arcade {
     type Error: From<Invalid>;
     fn get(&mut self, v: Var) -> u32;
     fn set(&mut self, v: Var, value: u32);
+    /// Sets how the first player is in the event.
+    fn set_player0_participation(&mut self, to: Participation);
+    /// Sets how the event's players take part.
+    fn set_event_kind(&mut self, kind: EventKind);
     fn flag(&mut self, s: Switch) -> bool;
     fn set_flag(&mut self, s: Switch, on: bool);
+    /// What the race left for the first player's car.
+    fn race_outcome(&mut self) -> RaceOutcome;
     fn step(&mut self, s: Step) -> Result<(), Self::Error>;
 
     fn yes(&mut self) -> bool {
@@ -99,8 +103,6 @@ pub const CHEAT: u32 = 1 << 0x12;
 /// The last level, and the stages of a level.
 pub(crate) const LAST_LEVEL: u32 = 5;
 pub const STAGES: i32 = 6;
-/// The race's result without a time.
-pub(crate) const NO_RESULT: u32 = u32::MAX;
 
 enum At {
     Level,
@@ -141,7 +143,7 @@ fn stage<A: Arcade>(e: &mut A) -> Result<At, A::Error> {
     }
     e.step(Step::RepairCar)?;
     e.step(Step::Race)?;
-    if e.get(Var::RaceResult) == NO_RESULT {
+    if !e.race_outcome().has_result() {
         e.set(Var::Figure768, 0);
         e.set(Var::Failed, 1);
     } else {
@@ -195,14 +197,14 @@ fn stage<A: Arcade>(e: &mut A) -> Result<At, A::Error> {
 /// `menu::arcade_event` (player 0 there, the caller's check).
 pub fn arcade_event<A: Arcade>(e: &mut A) -> Result<(), A::Error> {
     e.step(Step::ClearHudBits)?;
-    e.set(Var::Player0Entry, 1);
+    e.set_player0_participation(Participation::TakesPart);
     e.set(Var::Failed, 0);
     e.step(Step::HideAllInGameOptions)?;
     for v in [Var::TotalA8, Var::Total798, Var::TotalB8, Var::Figure768] {
         e.set(v, 0);
     }
     e.set(Var::PlayerCount, 1);
-    e.set(Var::EventMode, 0x1D);
+    e.set_event_kind(EventKind::Arcade);
     e.set_flag(Switch::EventLeft, false);
     e.set(Var::Stage, 1);
     let mut at = At::Level;
@@ -246,7 +248,7 @@ pub fn arcade_event<A: Arcade>(e: &mut A) -> Result<(), A::Error> {
                         e.set(v, 0);
                     }
                     e.set(Var::Stage, 1);
-                    e.set(Var::Player0Entry, 1);
+                    e.set_player0_participation(Participation::TakesPart);
                     e.set(Var::Failed, 0);
                     At::Stage
                 }
@@ -275,6 +277,8 @@ mod tests {
         switches: HashMap<String, bool>,
         steps: Vec<String>,
         script: HashMap<String, Vec<Vec<(Var, u32)>>>,
+        /// The first car's outcome of the races (a result 0 until set).
+        outcome: Option<RaceOutcome>,
         switch_script: HashMap<String, Vec<Vec<(Switch, bool)>>>,
         calls: HashMap<String, usize>,
     }
@@ -287,11 +291,20 @@ mod tests {
         fn set(&mut self, v: Var, value: u32) {
             self.vars.insert(format!("{v:?}"), value);
         }
+        fn set_player0_participation(&mut self, to: Participation) {
+            self.vars.insert("Player0Entry".into(), to.word());
+        }
+        fn set_event_kind(&mut self, kind: EventKind) {
+            self.vars.insert("EventMode".into(), kind.word());
+        }
         fn flag(&mut self, s: Switch) -> bool {
             *self.switches.get(&format!("{s:?}")).unwrap_or(&false)
         }
         fn set_flag(&mut self, s: Switch, on: bool) {
             self.switches.insert(format!("{s:?}"), on);
+        }
+        fn race_outcome(&mut self) -> RaceOutcome {
+            self.outcome.unwrap_or(RaceOutcome::Finished(0))
         }
         fn step(&mut self, s: Step) -> Result<(), Invalid> {
             let name = format!("{s:?}");
@@ -346,9 +359,10 @@ mod tests {
 
     #[test]
     fn retry_and_leave() {
-        let mut log = Log::default();
-        log.script
-            .insert("Race".into(), vec![vec![(Var::RaceResult, NO_RESULT)]]);
+        let mut log = Log {
+            outcome: Some(RaceOutcome::NoResult),
+            ..Log::default()
+        };
         log.switch_script.insert(
             "RetryReview".into(),
             vec![vec![(Switch::LeftWithCarry, true)]],

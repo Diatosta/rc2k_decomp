@@ -49,10 +49,10 @@ pub const SEAL_VERSION: u8 = 6;
 /// The sealed part's key, "halfmoon".
 pub const SEAL_KEY: [u32; 2] = [0x666C_6168, 0x6E6F_6F6D];
 
-/// Whether replays are recorded: on (1), not a demonstration (0), and the race's own switch
-/// (`no_replay`) not 1. A network race records too.
-pub fn replays_on(on: u32, demo: u32, no_replay: u32) -> bool {
-    on == 1 && demo == 0 && no_replay != 1
+/// Whether replays are recorded: the settings file does not turn them off (`noreplay`) and the
+/// race's own switch (`no_replay`) is not set. A network race records too.
+pub fn replays_on(file_no_replay: bool, race_no_replay: bool) -> bool {
+    !file_no_replay && !race_no_replay
 }
 
 /// Whether the disc has room for a replay (KB free, unsigned).
@@ -175,6 +175,17 @@ pub const HEADER_SETTINGS: [Setting; 13] = [
     Setting::GameOver(1),
 ];
 
+/// What the viewed replay's random numbers start from (which roadside objects light up, the
+/// camera cuts, the mud, the particles): the header's seed mixed with a constant so that a header
+/// without one (0) still gives a state the generator runs from. The same replay, the same numbers.
+pub fn viewing_seed(header_seed: u32) -> u32 {
+    const SALT: u32 = 0x5EED_0001;
+    match header_seed ^ SALT {
+        0 => SALT,
+        seed => seed,
+    }
+}
+
 /// The settings logged when a header is read (all but the seed), in order.
 pub fn read_logged() -> &'static [Setting] {
     &HEADER_SETTINGS[1..]
@@ -188,10 +199,17 @@ mod tests {
     const PLAIN_PACKED_HASH: u64 = 13_287_960_318_591_659_994;
 
     #[test]
+    fn a_viewing_seed_follows_the_header_and_is_never_zero() {
+        assert_eq!(viewing_seed(7), viewing_seed(7));
+        assert_ne!(viewing_seed(7), viewing_seed(8));
+        assert_ne!(viewing_seed(0), 0);
+        assert_ne!(viewing_seed(0x5EED_0001), 0);
+    }
+
+    #[test]
     fn recording() {
-        assert!(replays_on(1, 0, 0));
-        assert!(!replays_on(2, 0, 0) && !replays_on(1, 1, 0));
-        assert!(!replays_on(1, 0, 1));
+        assert!(replays_on(false, false));
+        assert!(!replays_on(true, false) && !replays_on(false, true));
         assert!(room_for_replay(0x7800) && !room_for_replay(0x77FF));
         assert_eq!(frame_added(0x10, 98), (99, false));
         assert_eq!(frame_added(0x10, 99), (100, true));
@@ -241,11 +259,7 @@ mod tests {
         bytes
     }
 
-    fn fnv(bytes: &[u8]) -> u64 {
-        bytes.iter().fold(0xCBF2_9CE4_8422_2325u64, |h, &b| {
-            (h ^ u64::from(b)).wrapping_mul(0x100_0000_01B3)
-        })
-    }
+    use crate::checksum::fnv1a as fnv;
 
     /// The block of a one- or two-player race is what it was; a block with the extra tape is the
     /// same bytes and the tape after them, and both pack and unpack whole.

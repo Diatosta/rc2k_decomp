@@ -1,11 +1,17 @@
 //! The work car: the copy of the current car's block that the physics step works on.
 //! `drive::load_car` copies the current car's block (the same layout) into it
-//! and `drive::store_car` back. Most names are readings; `reserved_*` runs are places no ported
-//! code names. Its layout is Rust's own: no code addresses it by byte (the replay file's layout
-//! is `drive::replay_state`'s, field by field).
+//! and `drive::store_car` back. Most names are readings; `padding_*` words are places no ported
+//! code reads (the replay file keeps them). Its layout is Rust's own: no code addresses it by
+//! byte (the replay file's layout is `drive::replay_state`'s, field by field). A field renamed
+//! after the held races' hashes were recorded keeps its old name as its `#[hash_path]`.
+
+use rc2k_core::physics::gearbox::{GearChange, GearboxKind};
+use rc2k_core::physics::parts::PartsLeft;
+use rc2k_core::race::cars::DriverKind;
+use rc2k_core::race::outcome::RaceOutcome;
 
 /// The record: the work car, the cars' blocks and a view's copy of its car (`ViewCar`).
-#[derive(Clone, rc2k_derive::PlainRecord)]
+#[derive(Clone, rc2k_derive::PlainRecord, rc2k_derive::ZeroCells)]
 pub struct Car {
     /// The replay frame's head (camera words and bytes, `drive::replay_cameras`).
     pub frame_head: [u32; 2],
@@ -18,7 +24,8 @@ pub struct Car {
     /// Steps since the run began (0x320 the go point).
     pub run_ticks: u32,
     /// Set once in gear at the start (reading).
-    pub start_in_gear: u32,
+    #[plain(word)]
+    pub start_in_gear: bool,
     /// False-start penalty count.
     pub false_start_count: u32,
     /// Set-up 0 .. 256 (reading).
@@ -27,29 +34,34 @@ pub struct Car {
     pub car_kind: u32,
     /// Set-up's gear ratios 0 .. 4.
     pub gear_ratio_setting: u32,
-    /// Tyres 0 .. 5 (-1 unset).
-    pub tyre_kind: u32,
+    /// The tyres' row of the tables (0 .. 5), none while unset (the word -1).
+    pub tyre_kind: Option<u32>,
     /// Set-up 0 .. 256.
     pub ride_height: u32,
     /// Set-up 0 .. 256.
     pub suspension_stiffness: u32,
-    /// 2 automatic, else manual.
-    pub gearbox_kind: u32,
+    /// The gearbox the player chose (the word: 0 manual, 1 semi-automatic, 2 automatic).
+    #[plain(word)]
+    pub gearbox_kind: GearboxKind,
     /// Set-up 0 .. 256.
     pub steering_sensitivity: u32,
-    /// Drive layout (1 both axles).
+    /// Drive layout (1 both axles; the assembly's vectors give it any word).
     pub drive_kind: u32,
-    /// Only cleared at the start (`drive::clear_start_state`); nothing else uses it.
-    pub reserved_44: u32,
+    /// The "digs" figure of the original's debug variable list: only cleared at the start
+    /// (`drive::clear_start_state`); nothing else uses it. The replay file keeps a word for it.
+    #[hash_path = "reserved_44"]
+    pub debug_digs: u32,
     /// Per part (six): 1 once the part's wake count reached 10 and the part's sound object was
     /// woken (`race::wake_part_sounds`). Never cleared but with the block.
-    pub part_woken: [u32; 6],
+    #[plain(word)]
+    pub part_woken: [bool; 6],
     /// Least wheel grip scaled; scales the ground's bumps.
     pub ground_bump_scale: f32,
     /// Eight 0 .. 1 gauges, one per octant of a hit's direction.
     pub impact_octant_marks: [f32; 8],
     /// The lights switched on.
-    pub lights_on: u32,
+    #[plain(word)]
+    pub lights_on: bool,
     /// Stage time in steps after the start.
     pub stage_time: u32,
     /// Race mode 2's countdown.
@@ -70,8 +82,10 @@ pub struct Car {
     pub finish_flag: u32,
     /// Splits whose figure is kept.
     pub splits_recorded: u32,
-    /// -1 stood still too long, 2 stopped after the finish.
-    pub stop_state: u32,
+    /// How the car stands in the race: racing, no result (stood still too long), left, or its
+    /// finish (the word 2 once it stopped after the finish).
+    #[plain(word)]
+    pub stop_state: RaceOutcome,
     /// The 4 x 4 orientation matrix (the crash matrix); the translation row is its last.
     pub crash_matrix: [f32; 16],
     /// World position x, y, z (x 65536).
@@ -130,8 +144,9 @@ pub struct Car {
     pub grip_force_sum: f32,
     /// Steering pull from steering damage.
     pub steer_trim: u32,
-    /// Nothing reads or writes it.
-    pub reserved_20c: u32,
+    /// Nothing reads or writes it; the replay file keeps a word here.
+    #[hash_path = "reserved_20c"]
+    pub padding_after_steer_trim: u32,
     /// The four terms: lateral, engine braking, yaw, lean.
     pub grip_forces: [f32; 4],
     /// Flags: bit 2 damage notices, bit 8 sound speed scale.
@@ -141,28 +156,36 @@ pub struct Car {
     /// Size of the contact.
     pub contact_depth: f32,
     /// 1 on any contact this step.
-    pub contact_flag: u32,
-    /// 1 a gear change happened, -1 refused.
-    pub gear_changed: i32,
+    #[plain(word)]
+    pub contact_flag: bool,
+    /// The change the last gearbox turn made (the word: 1 up, -1 down, 0 none).
+    #[plain(word)]
+    pub gear_changed: Option<GearChange>,
     /// 1 from every gear change until `drive::set_listener` hands it to the effects' splines
     /// (`spline_gear_changed`) and clears it.
-    pub gear_change_pending: u32,
+    #[plain(word)]
+    pub gear_change_pending: bool,
     /// The colour the face's light gives the car.
     pub light_colour: u32,
     /// Light index 0..0xFF from the face's corner lights.
     pub light_level: u32,
     /// 1 when the front wheels are off the ground.
-    pub front_wheels_off: u32,
+    #[plain(word)]
+    pub front_wheels_off: bool,
     /// 1 when the rear wheels are off the ground.
-    pub rear_wheels_off: u32,
+    #[plain(word)]
+    pub rear_wheels_off: bool,
     /// 1 when the driven wheels are off the ground.
-    pub driven_wheels_off: u32,
+    #[plain(word)]
+    pub driven_wheels_off: bool,
     /// 1 when all four wheels are off the ground.
-    pub all_wheels_off: u32,
+    #[plain(word)]
+    pub all_wheels_off: bool,
     /// Ground points on hard surfaces among the first four.
     pub hard_ground_count: u32,
-    /// 0 no driver, 1 a player's car, 2 a computer car.
-    pub driver_kind: u32,
+    /// Who drives the block's car (the word: 0 nobody, 1 a player, 2 the computer).
+    #[plain(word)]
+    pub driver_kind: DriverKind,
     /// Probe points in use (at most 0x40).
     pub probe_count: u32,
     /// Steps the reset key has been held.
@@ -181,8 +204,9 @@ pub struct Car {
     pub turned_cue_time: u32,
     /// Share blending the two surface records.
     pub surface_blend: f32,
-    /// 1 some parts gone, -1 others missing, 0 all present.
-    pub parts_state: u32,
+    /// Which parts are gone (the word: 1 some of the first set, -1 some of the second, 0 none).
+    #[plain(word)]
+    pub parts_state: PartsLeft,
     /// The wheels' slip speed (car_sound_state).
     pub slip_speed: f32,
     /// Slip speed share for the voices.
@@ -194,7 +218,8 @@ pub struct Car {
     /// Bits 1..8: parts and tyres still on the car.
     pub parts_present: u32,
     /// 1 when a drive-train gauge is at the top.
-    pub damage_failed: u32,
+    #[plain(word)]
+    pub damage_failed: bool,
     /// Brake fade gauge (reading).
     pub brake_fade: f32,
     /// Two damper wear gauges.
@@ -259,13 +284,17 @@ pub struct Car {
     /// Steering factor from the steering damage.
     pub steering_efficiency: f32,
     /// Intermittent failures: electrics, then lights FL, FR, RL, RR, spots, brake.
-    pub electrical_failures: [u32; 7],
+    #[plain(word)]
+    pub electrical_failures: [bool; 7],
     /// Set once by chance from the brake damage.
-    pub handbrake_failed: u32,
+    #[plain(word)]
+    pub handbrake_failed: bool,
     /// By chance each step: the gearbox does nothing.
-    pub gear_change_blocked: u32,
+    #[plain(word)]
+    pub gear_change_blocked: bool,
     /// By chance each step: put in neutral.
-    pub forced_neutral: u32,
+    #[plain(word)]
+    pub forced_neutral: bool,
     /// Bit n: gear n - 1 barred.
     pub lost_gear_bits: u32,
     /// Per-wheel ride height %.
@@ -334,7 +363,8 @@ pub struct Car {
     /// The start numbers they were put at.
     pub pace_starts: [u32; 2],
     /// 1 once the pace cars are placed.
-    pub pace_placed: u32,
+    #[plain(word)]
+    pub pace_placed: bool,
     /// The checkpoints between the two pace cars.
     pub pace_apart: u32,
     /// Push apart of the two pace cars (`start_cars_behind`: +-(8 - gap) x scale), added to the
@@ -355,7 +385,8 @@ pub struct Car {
     /// Clock when the camera switch began.
     pub camera_switch_clock: u32,
     /// View-switch flag: 1 while the camera changes mode.
-    pub camera_switch_active: u32,
+    #[plain(word)]
+    pub camera_switch_active: bool,
     /// Steps the switch lasts (10 when begun).
     pub camera_switch_length: u32,
     /// Blend share 0..1 of the switch.
@@ -378,7 +409,8 @@ pub struct Car {
     /// (`race::frame_draw::view`); the other six unused.
     pub kept_focus_point: [u32; 9],
     /// 1 when the camera mode is 2 or 3.
-    pub camera_mode_is_2_or_3: u32,
+    #[plain(word)]
+    pub camera_mode_is_2_or_3: bool,
     /// The six parts' wake counts (`race::frame_draw`'s lights,
     /// `drive::share_car_state`).
     pub part_wake_counts: [u32; 6],
@@ -391,7 +423,8 @@ pub struct Car {
     /// Id of the last notice shown.
     pub notice_last: u32,
     /// 1 while a notice is shown.
-    pub notice_shown: u32,
+    #[plain(word)]
+    pub notice_shown: bool,
     /// The notice's time, counted down.
     pub notice_time: u32,
     /// Second notice time.
@@ -444,7 +477,8 @@ pub struct Car {
     /// Contact point z.
     pub contact_point_z: u32,
     /// 1 when the body touches.
-    pub contact_found: u32,
+    #[plain(word)]
+    pub contact_found: bool,
     /// The contact's depth or force (reading).
     pub contact_value: u32,
     /// Seven parts' damage figures.
@@ -465,7 +499,8 @@ pub struct Car {
     /// `race::map_scroll`).
     pub map_corner: [u32; 2],
     /// 1 when the map picture was redrawn this step.
-    pub map_redrawn: u32,
+    #[plain(word)]
+    pub map_redrawn: bool,
     /// The car on the course map x, y (16.16).
     pub map_place: [u32; 2],
     /// The car's place in the map picture x, y.
@@ -517,7 +552,8 @@ pub struct Car {
     /// first whose `stop_state` is set; also clears `driver_kind`): the view is then not drawn
     /// (`draw_view_scene` and `draw_view_overlays` only tint it) and its notice strip stays hidden
     /// (`hud::strips`). Zeroed by the block reset.
-    pub view_covered: u32,
+    #[plain(word)]
+    pub view_covered: bool,
     /// Set to 10 by the resets; no reader.
     pub reset_marker: u32,
     /// Steps while ease_car_value jumps to the target.
@@ -554,259 +590,10 @@ impl Car {
     /// suspension stiffness 0x40) and the parts present (all bits).
     pub const fn new() -> Self {
         Car {
-            frame_head: [0; 2],
-            step_clock: 0,
-            noise_word: 0,
-            car_flags: 0,
-            run_ticks: 0,
-            start_in_gear: 0,
-            false_start_count: 0,
-            brake_balance: 0,
-            car_kind: 0,
-            gear_ratio_setting: 0,
-            tyre_kind: 0,
             ride_height: 0x80,
             suspension_stiffness: 0x40,
-            gearbox_kind: 0,
-            steering_sensitivity: 0,
-            drive_kind: 0,
-            reserved_44: 0,
-            part_woken: [0; 6],
-            ground_bump_scale: 0.0,
-            impact_octant_marks: [0.0; 8],
-            lights_on: 0,
-            stage_time: 0,
-            time_left: 0,
-            splits_passed: 0,
-            reset_checkpoint: 0,
-            checkpoint: 0,
-            last_pace_call: 0,
-            started_stand_timer: 0,
-            go_stand_timer: 0,
-            finish_flag: 0,
-            splits_recorded: 0,
-            stop_state: 0,
-            crash_matrix: [0.0; 16],
-            position: [0.0; 3],
-            split_times: [0; 16],
-            drive_slip_speed: 0.0,
-            spin: [0.0; 3],
-            spin_length: 0.0,
-            velocity: [0.0; 3],
-            local_velocity: [0.0; 3],
-            drive_speed_a: 0.0,
-            drive_speed_b: 0.0,
-            mean_drive_speed: 0.0,
-            speed: 0.0,
-            side_speed_held: 0.0,
-            gear_change_hold: 0,
-            drive_cut_steps: 0,
-            gear: 0,
-            engine_speed: 0.0,
-            engine_speed_limit: 0.0,
-            spec_scale_copy: 0.0,
-            engine_sound_revs: 0,
-            stuck_count: 0,
-            position_message_word: 0,
-            rev_cut_count: 0,
-            wall_hit_timer: 0,
-            driven_wheel_turns: [0; 2],
-            eased_yaw_spin: 0.0,
-            grip_force_sum: 0.0,
-            steer_trim: 0,
-            reserved_20c: 0,
-            grip_forces: [0.0; 4],
-            option_bits: 0,
-            contact_point: [0.0; 3],
-            contact_depth: 0.0,
-            contact_flag: 0,
-            gear_changed: 0,
-            gear_change_pending: 0,
-            light_colour: 0,
-            light_level: 0,
-            front_wheels_off: 0,
-            rear_wheels_off: 0,
-            driven_wheels_off: 0,
-            all_wheels_off: 0,
-            hard_ground_count: 0,
-            driver_kind: 0,
-            probe_count: 0,
-            reset_key_count: 0,
-            stopped_steps: 0,
-            tyre_change_state: 0,
-            off_line_steps: 0,
-            turned_steps: 0,
-            off_line_cue_time: 0,
-            turned_cue_time: 0,
-            surface_blend: 0.0,
-            parts_state: 0,
-            slip_speed: 0.0,
-            sound_slip_share: 0.0,
-            sound_level: 0.0,
-            sound_speed: 0.0,
             parts_present: u32::MAX,
-            damage_failed: 0,
-            brake_fade: 0.0,
-            damper_wear: [0.0; 2],
-            brake_heat: [0.0; 2],
-            engine_heat: 0.0,
-            engine_damage: 0.0,
-            exhaust_damage: 0.0,
-            turbo_damage: 0.0,
-            cooling_damage: 0.0,
-            clutch_damage: 0.0,
-            differential_damage: 0.0,
-            gear_wear: [0.0; 9],
-            gearbox_damage: 0.0,
-            wheel_hit_damage: [0.0; 4],
-            body_hit_damage: 0.0,
-            body_damage: 0.0,
-            electrics_damage: 0.0,
-            light_damage: [0.0; 6],
-            lights_damage: 0.0,
-            steering_damage: 0.0,
-            suspension_damage: [0.0; 4],
-            overall_suspension_damage: 0.0,
-            brake_wear_a: 0.0,
-            brake_wear_b: 0.0,
-            brake_damage: 0.0,
-            tyre_wears: [0.0; 4],
-            tyre_wear: 0.0,
-            damage_levels: [0; 35],
-            engine_power_factor: 0.0,
-            brake_efficiency: [0.0; 2],
-            drive_efficiency: [0.0; 2],
-            steering_efficiency: 0.0,
-            electrical_failures: [0; 7],
-            handbrake_failed: 0,
-            gear_change_blocked: 0,
-            forced_neutral: 0,
-            lost_gear_bits: 0,
-            wheel_ride_height: [0.0; 4],
-            wheel_stiffness: [0.0; 4],
-            stiffness_mean: 0.0,
-            ride_height_mean: 0.0,
-            hit_cooldown: 0,
-            input_throttle: 0,
-            input_keys: 0,
-            input_steering: 0,
-            input_brake: 0,
-            keys_pressed: 0,
-            notice_count: 0,
-            notice_ids: [0; 32],
-            notice_values: [0; 32],
-            notice_ranks: [0; 32],
-            top_speed: 0.0,
-            wheel_squeeze: [0.0; 4],
-            wheel_squeeze_last: [0.0; 4],
-            checkpoint_offset: [0; 2],
-            pace_gaps: [0; 2],
-            pace_gaps_eased: [0; 2],
-            throttle: 0,
-            brake: 0,
-            handbrake: 0,
-            steering: 0,
-            steering_raw: 0,
-            steer_angle: 0,
-            steer_angle_visual: 0,
-            mode2_place: 0,
-            mode2_behind: 0,
-            pace_cars: [0; 2],
-            pace_starts: [0; 2],
-            pace_placed: 0,
-            pace_apart: 0,
-            pace_push: 0.0,
-            start_share: 0.0,
-            start_blend_share: 0.0,
-            start_blend: 0.0,
-            camera_view: 0,
-            camera_blend_view: 0,
-            camera_view_return: 0,
-            camera_switch_clock: 0,
-            camera_switch_active: 0,
-            camera_switch_length: 0,
-            camera_switch_share: 0.0,
-            camera_roll: 0.0,
-            camera_position: [0.0; 3],
-            camera_heading: 0,
-            camera_roll_turn: 0,
-            camera_pitch: 0,
-            camera_offset_turns: [0.0; 3],
-            camera_zoom: 0.0,
-            kept_focus_point: [0; 9],
-            camera_mode_is_2_or_3: 0,
-            part_wake_counts: [0; 6],
-            notice_id: 0,
-            notice_counter: 0,
-            notice_last: 0,
-            notice_shown: 0,
-            notice_time: 0,
-            notice_time_b: 0,
-            kept_view_place: [0.0; 3],
-            surface_noise_a: 0,
-            surface_noise_b: 0,
-            surface_noise_second: 0,
-            vertical_speed_change: 0.0,
-            wheel_spring_force: [0; 4],
-            wheel_surface_a: [0; 5],
-            wheel_surface_b: [0; 5],
-            point_wear_factor: [0.0; 5],
-            wheel_cell_a_byte18: [0; 5],
-            wheel_cell_b_byte18: [0; 5],
-            wheel_cell_a_byte14: [0; 5],
-            wheel_cell_b_byte14: [0; 5],
-            wheel_surface_blend: [0.0; 5],
-            car_heading: 0,
-            car_pitch: 0,
-            car_roll: 0,
-            car_inverse_matrix: [0.0; 16],
-            split_gaps: [0; 7],
-            contact_point_x: 0,
-            contact_point_ground: 0,
-            contact_point_z: 0,
-            contact_found: 0,
-            contact_value: 0,
-            part_damage_limits: [0; 7],
-            saved_point_figures: [0; 20],
-            start_slot_value: 0,
-            shown_steering: 0,
-            engine_sound_speed_int: 0,
-            marks_on: 0,
-            map_corner: [0; 2],
-            map_redrawn: 0,
-            map_place: [0; 2],
-            map_picture_place: [0; 2],
-            probe_point_x: [0.0; 64],
-            probe_point_y: [0.0; 64],
-            probe_point_z: [0.0; 64],
-            probe_point_face: [0; 64],
-            camera_ground_faces: [0; 5],
-            group_mask: 0,
-            engine_speed_scaled: 0.0,
-            previous_step_clock: 0,
-            wheel_ground_x: [0; 4],
-            wheel_ground_height: [0; 4],
-            wheel_ground_z: [0; 4],
-            skid_grip: [0.0; 2],
-            skid_slots: [0; 4],
-            car_event_times: [0; 8],
-            car_event_codes: [0; 8],
-            car_event_count: 0,
-            car_event_limit: 0,
-            car_event_position: 0,
-            two_car_place: 0,
-            view_covered: 0,
-            reset_marker: 0,
-            value_jump_steps: 0,
-            light_hold_steps: 0,
-            eased_target: 0,
-            eased_value: 0,
-            glide_target: [0.0; 3],
-            glide_steps_left: 0,
-            kept_throttle_word: 0,
-            kept_keys_word: 0,
-            kept_steering_word: 0,
-            kept_brake_word: 0,
+            ..<Car as crate::memory::cells::ZeroCells>::ZERO
         }
     }
 }

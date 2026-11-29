@@ -1,5 +1,7 @@
 # Fixed bugs
 
+*Category: [About](About)*
+
 Bugs of the original `RAL.EXE` that the Rust version fixes. Up to the parity milestone the
 Rust code kept every one of the original's slips, so that it could be compared with the
 original function by function; since then each bug is fixed as its code is converted.
@@ -12,6 +14,85 @@ Each entry says:
 - **Fix**: what the Rust version does instead, and where.
 
 ---
+
+## A stage with no race left the screen in the race's mode
+
+*Original*: `race::single_rally_race` (0x4843EC, the early return at 0x4845F9).
+*Fixed*: 2026-11-29.
+
+- **What**: a championship stage first switches the screen to the race's mode and shows the
+  loading picture. When the current player is no longer in the event (retired or left on an
+  earlier stage), there is no race and the function returns there, without switching the
+  screen back to the menus' mode as it does after a race.
+- **In game**: the next results page loads its picture at the screen's size. In the original
+  that was the race's size, a size the picture buffer held; with a race size above
+  800 x 600 (a wide or high-resolution race) the picture no longer fits, and the game ended
+  with "a decoded pixel past the picture buffer". It happens when the last player in a
+  stage's turn is out of the event, or when a saved game resumes on such a stage.
+- **Seen**: yes, loading an edited saved game at a race size of 5120 x 1412; then read in
+  the code.
+- **Fix**: on that path the screen goes back to the menus' mode before the function returns
+  (`src/race/single_rally.rs`, `single_rally`).
+
+## Far cells outside the cone took whole walls of a wide view away
+
+*Original*: the far cells' marking of the course view. *Fixed*: 2026-11-28.
+
+- **What**: the course's records are put in a grid of cells; a cell behind the view, or outside a
+  cone to its sides (a cone cut for the 4:3 view), is not drawn, by the cell's own place. A record's
+  faces can reach a dozen cells from its cell (a forest's tree wall is one record), so a wall whose
+  cell lay outside the cone vanished with the part of it that lay in view.
+- **In game**: at 32:9 (and any view wider than 16:9), a forest's far tree wall ended in a straight slanted
+  edge near a side of the screen, with plain sky behind it, and grew in as the car turned.
+- **Seen**: the owner's replay, the Kershope stage at 5120 x 1412, the replay viewer's first chase
+  camera; then drawing that frame with each of the view's cuts turned off in turn (only the cells'
+  cone cut brought the wall back).
+- **Fix**: the cone cut is kept up to a 16:9 view (so what was drawn there is unchanged); wider
+  views leave the cells to the faces' own sight test, which on those also asks every corner of a
+  face of corners (`rc2k_core::race::view::cuts_cells_to_cone`, `race::frame_draw::mark_far_cells`).
+
+---
+
+## Wide views lost the sides of big walls
+
+*Original*: the face gathering of the course view. *Fixed*: 2026-11-27.
+
+- **What**: a course face was left out of the view when its first corner lay outside the 4:3
+  view's cone, though its other corners could lie inside it. On a wide view (widened by the
+  screen's shape) a big wall that way was dropped whole while the part of it in view showed.
+- **In game**: at 32:9, a stretch of a forest's tree wall near a side of the screen showed
+  another wall, farther back, in its place (different texture and lighting, a visible seam).
+  The original's 4:3 view hardly meets it.
+- **Seen**: in play at 32:9, then measured by drawing replay frames with every view cut off and
+  comparing (the one face cut that made a difference was this).
+- **Fix**: on a view wider than 4:3 a face of corners is hidden only when each corner is
+  (`race::frame_draw::face_hidden`); the 4:3 view's test is unchanged.
+
+---
+
+## Damaged saved files were half read, or ended the game
+
+*Original*: the saved game, replay and options readers; `var\hst.dat`'s reader; the menus'
+writing of `var\ral.cfg`. *Fixed*: 2026-11-26.
+
+- **What**: the readers of a saved game's slot, a replay's head and `var\ral.dat` took a file
+  that read without an error as read whole, though the read had given fewer bytes than the file
+  has: what the previous file had left in the shared buffer decided the rest. The best times'
+  reader put each table in place as it read it, so a file cut inside the fourth table left three
+  new tables and three old. A `var\ral.dat` without its end mark was applied, then ended the game
+  ("ral.dat out of date"). The advanced page and the graphics page wrote `var\ral.cfg` in place,
+  so a crash in the write left a cut file, and a `var\ral.cfg` cut inside a line ended the game
+  at the next start.
+- **In game**: never seen in normal play. A file cut by a full disk, a crash or a copy gone
+  wrong showed a saved game or replay with another file's tail, options half taken, or a game that
+  would not start again.
+- **Seen**: read in the code, and tried with cut and garbled files.
+- **Fix**: a file counts only when the read gave all of it (`kept::judge_slot`, `judge_pieces`
+  in `rc2k_core`); the best times are put in place only when every table was read; a damaged
+  file is not used, the game goes on (an empty slot, the defaults) and a notice names the file;
+  `var\ral.cfg` is written to a name beside it and moved into place. A replay's index entry that
+  points past the end of the file (or whose place and size would wrap when added) is refused
+  instead of added unchecked. Files that are whole read exactly as before.
 
 ## Sounds stuck on after a stage ends (lost sound commands)
 
@@ -362,7 +443,32 @@ Seen by sending damaged race messages on purpose. The game copies each message f
 straight into that player's car, with no checks, so a gear of 8 read past the gear table (now the
 game stopped instead), and values that are not numbers kept the car searching for a clear place on
 every step, dropping the frame rate to almost nothing. A race message holding values no car could
-have is now ignored, with one line in the log.
+have is now ignored, with one line in the log. That includes a car's checkpoint past the last a
+course can have (found later in a code review): the map of the other cars read it past the
+checkpoint tables, which stopped the game of every other player. A car's place that is not a
+number, or is thousands of kilometres from the course, is ignored the same way.
+
+## A modified player can send the lobby a car that does not exist
+
+Found in a code review. A player's data names its car and nationality as one byte each, and the
+lobby drew the car's and the flag's picture straight from them: a car or flag past the tables ended
+the game of every other player. Such a byte now becomes the first car or flag, with one line in the
+log.
+
+## Any player could pass for the host
+
+Found in a code review. The host's own messages (its calls to wait for everyone, its order for a
+chat line, its race messages for the computer drivers) were taken from any player whose data said it
+was the host, which a modified game can say as it likes. They are now taken only from the
+session's real host.
+
+## A chat line or a loading figure could show under the wrong player
+
+Found in a code review. A chat line waited for the lobby kept its author's place in the list, and a
+loading figure was kept by place, so when a player left in between they showed against the next
+player. Both are now kept by the player's identity, and a line whose author has left is dropped.
+The list of players is also made aside and put in place at once, so a message that arrives while
+the lobby lists the players is no longer dropped or misfiled.
 
 ## One long network message stops all network messages
 
@@ -445,7 +551,7 @@ has the same fixed addresses, but its network mode could not be run here to see 
 
 **Seen or read:** read in `install::make_folders` (0x413A97) and seen in the standalone's trace (2026-10-20); the stop seen under Wine (2026-11-07).
 
-**Fix:** the walk treats the path's end as its closing `\`: the last folder is gone into or made there, and the walk ends without reading past the path.
+**Fix:** the walk treats the path's end as its closing `\`: the last folder is gone into or made there, and the walk ends without reading past the path. Later the walk itself went: the installer makes a folder and those above it with the system's own call (`install::folders::make_folder`), so no path is read by hand.
 
 ## A championship's settings stay after it
 
@@ -1084,3 +1190,21 @@ has the same fixed addresses, but its network mode could not be run here to see 
 - **In game**: choosing the two cars together, the item's picture showed the players the other way round from the screen.
 - **Seen or read**: seen in play (a two-player replay, both layouts), and read in the table.
 - **Fix**: the picture follows the split (`rc2k_core::race::car_item::car_picture`), as the pictures of the further players' pairs and groups do.
+
+## A replay viewer's still frame ignored the layout until first played
+
+*Original*: `menu::replay_viewer`, `drive::choose_shown_cars`. *Fixed*: 2026-11-24.
+
+- **What**: the cars shown and the views follow the replay's layout only in the replay mode "playing", which the viewer set only when its play began. Opened from the menus (or after a race) the mode was still the race's (recording, or none), and the still frame, which steps and draws the replay's cars to the place shown, was laid out as that race: the players' own views (one), whatever the layout said. The stepping (moving the place shown before the first play) also acted on the players' recorded change-view presses, which a playing replay ignores.
+- **In game**: until the replay was first played, the viewer showed the first car alone whatever the car item chose (the second car, the two cars together, and here the further players, the pairs and the groups in each of their arrangements); a replay played once in the session, or launched with `--replay`, showed the choice at once.
+- **Seen or read**: seen in play (a replay opened from the menus at the game's start and after a race, the car item gone round while paused); the original's own viewer read in the converted code, which kept its order (not run in the original).
+- **Fix**: the viewer puts the replay mode to playing once the replay is opened and its stage loaded (`rc2k_core::drive::replay_frames::VIEWER_MODE`), so its still frames are stepped and laid out as its play; the layout's rule is `replay_frames::draws_replay`.
+
+## The replay viewer ignored the graphics options
+
+*Original*: `race::viewer_load_stage`, `race::copy_settings_in`. *Fixed*: 2026-11-25.
+
+- **What**: a race takes the graphics options (lens flare, reflections, car shadows, the cars' see-through windows, the headlights option "all cars") into the race's own variables when it is set up; the replay viewer loads its stage without that step, so it drew with whatever those variables held: their first values (no see-through windows, the players' lamps alone) when no race had been run since the game started, else the last race's, with reflections forced on by the menus' 3D.
+- **In game**: the same replay looked different opened at the game's start and after a race: with the headlights option "all cars" and see-through windows for all cars, at the start the cars were dark and flat (no other car's lamps on them, no windows) and the road dimmer; after a race they were lit and detailed.
+- **Seen or read**: seen in play (a night replay opened at the start and after a race); read in the original's order, kept by the converted code.
+- **Fix**: the viewer sets the race's graphics options from the player's options when it loads the replay's stage (`RaceVars::set_graphics_options`, the same as a race's set-up), so a replay looks the same however it was opened.

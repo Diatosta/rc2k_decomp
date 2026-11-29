@@ -1,10 +1,11 @@
 //! SDL's events under the game: closing the window sets the quit switch, and the keys and
 //! buttons the menus know become the game's pending key.
 
+use crate::input::menu_pad::{PadContext, PadEdge};
 use crate::platform::event::{Event, JoystickId, PadButton, StickAxis, scancode};
 use crate::platform::ffi::sdl;
 use crate::program_log::log;
-use rc2k_core::input::profile::MenuControl;
+use rc2k_core::input::profile::{MenuControl, hat};
 
 /// Set by `restore_window` (any thread): the window is restored at the next pump, on the
 /// thread that made it.
@@ -21,11 +22,11 @@ fn restore_if_asked() {
     if !RESTORE.swap(false, std::sync::atomic::Ordering::Relaxed) {
         return;
     }
-    let Ok(screen) = crate::platform::SCREEN.lock() else {
+    let Ok(screen) = crate::shell::screen::SCREEN.lock() else {
         return;
     };
     if let Some(screen) = screen.as_ref() {
-        crate::platform::input_window(screen.window).restore_if_minimised();
+        crate::shell::screen::input_window(screen.window).restore_if_minimised();
     }
 }
 
@@ -85,10 +86,11 @@ fn end_if_not_left() {
 
 /// SDL's events: the window's closing, and the keys the menus take.
 pub fn pump(o: crate::owners::Owners<'static>) {
+    let data = o.data;
     let (input, system) = (o.input, o.system);
     restore_if_asked();
     // Controllers plugged in or out: the players given the ones they chose.
-    crate::input::device_ids::after_listing(o.menus, input);
+    crate::input::device_ids::after_listing(input, data);
     crate::remote::poll(&o, &o.race.course);
     // The browser's gamepads copied into SDL's virtual ones (the page's API is not on this thread).
     #[cfg(web)]
@@ -99,9 +101,7 @@ pub fn pump(o: crate::owners::Owners<'static>) {
             crate::platform::window_mode::set(crate::platform::window_mode::WindowMode::Window);
         }
     }
-    while let Some(event) =
-        crate::platform::event::next(|event| crate::debug::imgui_sdl::event(event.as_sdl()))
-    {
+    while let Some(event) = crate::platform::event::next(crate::debug::imgui_sdl::event) {
         match event {
             Event::Quit if HOLD_QUIT.load(std::sync::atomic::Ordering::Relaxed) => {
                 log("platform: the window was closed during the copy: quitting at its end");
@@ -112,20 +112,24 @@ pub fn pump(o: crate::owners::Owners<'static>) {
                 system.session.flags.quitting.set(true);
                 end_if_not_left();
             }
-            // As the window's procedure on `WM_ACTIVATE`: the input thread reads the devices
-            // (and does not sleep a second a tick) while it is 1.
             Event::Resized => {
                 #[cfg(not(handheld))]
                 crate::shell::window_follow::note_resize(u64::from(crate::platform::os::ticks()));
             }
             Event::Focus(focused) => {
-                system.session.flags.window_focused.set(focused as u32);
+                // The input thread reads the devices (and does not sleep a second a tick) while
+                // the window is focused.
+                system.session.flags.window_focused.set(focused);
                 // Fingers on the screen when the app is sent away or comes back may never
                 // be lifted for it (a system gesture took them).
                 #[cfg(touch_screen)]
                 crate::shell::touch_menu::release_all();
             }
             Event::ToggleDebugUi => crate::debug::overlay::toggle_ui(),
+            Event::ToggleWindowMode => {
+                crate::platform::window_mode::set(crate::platform::window_mode::toggled());
+                super::screen::apply_window_mode();
+            }
             Event::Text(text) => crate::input::typed_text::typed_by_keyboard(&text),
             Event::Key { scancode, down } => {
                 if down && matches!(scancode, 40 | 88) {
@@ -139,7 +143,9 @@ pub fn pump(o: crate::owners::Owners<'static>) {
                 // code (0xFF: down); a key that goes down, or repeats, is the pending key, as the
                 // key thread makes it.
                 if down {
-                    input.devices.set_key_state(key, 0xFF);
+                    input
+                        .devices
+                        .set_key_state(key, crate::input::key_table::DOWN);
                     crate::input::take_key::pending_key(input)
                         .store(key, std::sync::atomic::Ordering::SeqCst);
                 } else {
@@ -197,7 +203,7 @@ pub fn pump(o: crate::owners::Owners<'static>) {
         // Player 1's controls changed hands (a controller used, a finger down in a race, a
         // controller gone): the game's device for the car follows.
         if crate::platform::touch::take_source_change() {
-            crate::input::device_ids::source_changed(o.menus, input, o.race, driving(o.race));
+            crate::input::device_ids::source_changed(o.data, input, o.race, driving(o.race));
         }
         crate::platform::touch::update(touch_controls_live(o.race), now);
     }
@@ -214,12 +220,12 @@ pub fn pump(o: crate::owners::Owners<'static>) {
 /// SDL's text input on while a text field is edited and off after (a screen keyboard, where
 /// the system has one, shows with it).
 fn sync_text_input() {
-    let screen = crate::platform::SCREEN.lock();
+    let screen = crate::shell::screen::SCREEN.lock();
     let window = screen
         .as_ref()
         .ok()
         .and_then(|screen| screen.as_ref())
-        .map(|screen| crate::platform::input_window(screen.window));
+        .map(|screen| crate::shell::screen::input_window(screen.window));
     let has_keyboard =
         || window.is_some_and(crate::platform::ffi::sdl::Window::has_screen_keyboard);
     if let Some(on) = crate::input::typed_text::sync(has_keyboard)
@@ -238,7 +244,7 @@ fn sync_text_input() {
 /// Whether a race is being driven: the pad and the wheel are then the player's controls. In the
 /// replay viewer a race is loaded, but its list is a menu: the pad works it as it works the menus.
 pub(crate) fn driving(race: &crate::race::owner::Race) -> bool {
-    race.course.in_race() && race.shared.replay_file().hold_car_revs.get() == 0
+    race.course.in_race() && !race.shared.replay_file().hold_car_revs
 }
 
 /// Whether the race's own touch controls are live: a race is driven by a player (not the
@@ -251,7 +257,7 @@ pub(crate) fn touch_controls_live(race: &crate::race::owner::Race) -> bool {
     driving(race)
         && race.shared.work().in_credits == 0
         && !rc2k_core::drive::replay_frames::plays_inputs(race.course.replay_mode())
-        && race.shared.vars.get().scene_switch.get() == 0
+        && !race.shared.vars().scene_switch
 }
 
 /// What the race waits for while its touch controls are off: the quit question's yes and no, or
@@ -262,7 +268,7 @@ pub(crate) fn touch_asked(
     race: &crate::race::owner::Race,
 ) -> Option<rc2k_core::input::touch::Asked> {
     use rc2k_core::input::touch::Asked;
-    if !driving(race) || race.shared.vars.get().scene_switch.get() == 0 {
+    if !driving(race) || !race.shared.vars().scene_switch {
         return None;
     }
     Some(if crate::drive::quit_question::asking() {
@@ -357,7 +363,9 @@ fn pad_button(
     }
     let in_race = driving;
     let now = u64::from(crate::platform::os::ticks());
-    if let Some(action) = lock_menu_pad().button(button, down, in_race, now) {
+    if let Some(action) =
+        lock_menu_pad().button(button, PadEdge::of(down), PadContext::of(in_race), now)
+    {
         menu_action(input, action);
     }
 }
@@ -393,8 +401,8 @@ fn joystick_in_menus(
                     crate::platform::ffi::sdl_input::joystick_name_for_id(id, "a joystick"),
                     n + 1,
                     match n {
-                        1 => " (enter)",
-                        2 => " (back)",
+                        ENTER_BUTTON => " (enter)",
+                        BACK_BUTTON => " (back)",
                         _ => "",
                     }
                 ));
@@ -402,17 +410,21 @@ fn joystick_in_menus(
             let button = match n {
                 // The second and third buttons: cross and circle on a wheel with a PlayStation
                 // pad's faces (square is the first).
-                1 if !given_up(MenuControl::Enter) => PadButton::South,
-                2 if !given_up(MenuControl::Back) => PadButton::East,
+                ENTER_BUTTON if !given_up(MenuControl::Enter) => PadButton::South,
+                BACK_BUTTON if !given_up(MenuControl::Back) => PadButton::East,
                 _ => return,
             };
-            lock_menu_pad().button(button, down, in_race, now)
+            lock_menu_pad().button(button, PadEdge::of(down), PadContext::of(in_race), now)
         }
     };
     if let Some(action) = action {
         menu_action(input, action);
     }
 }
+
+/// A raw joystick's second and third buttons (0-based) are the menus' enter and back.
+const ENTER_BUTTON: u8 = 1;
+const BACK_BUTTON: u8 = 2;
 
 /// The menu bindings of the controller `id` (see `input::profiles::menu_map_of`).
 fn menu_map(
@@ -453,13 +465,13 @@ fn pad_bound_controls(
     use std::collections::HashMap;
     static CROSS: std::sync::Mutex<Option<HashMap<JoystickId, u8>>> = std::sync::Mutex::new(None);
     let bit = match button {
-        PadButton::DpadUp => 1,
-        PadButton::DpadRight => 2,
-        PadButton::DpadDown => 4,
-        PadButton::DpadLeft => 8,
-        _ => 0,
+        PadButton::DpadUp => Some(hat::UP),
+        PadButton::DpadRight => Some(hat::RIGHT),
+        PadButton::DpadDown => Some(hat::DOWN),
+        PadButton::DpadLeft => Some(hat::LEFT),
+        _ => None,
     };
-    let what = if bit != 0 {
+    let what = if let Some(bit) = bit {
         let mut cross = CROSS
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -527,7 +539,9 @@ fn bound_menu_controls(
         if down && matches!(button, B::South | B::East) {
             input.note_pad_press(false);
         }
-        if let Some(action) = lock_menu_pad().button(button, down, in_race, now) {
+        if let Some(action) =
+            lock_menu_pad().button(button, PadEdge::of(down), PadContext::of(in_race), now)
+        {
             menu_action(input, action);
         }
     }
@@ -601,7 +615,11 @@ pub(crate) fn menu_action(
         }
         A::Tab => scancode::TAB,
         A::LeaveRace | A::LeaveRaceEnd => {
-            let state = if action == A::LeaveRace { 0xFF } else { 0 };
+            let state = if action == A::LeaveRace {
+                crate::input::key_table::DOWN
+            } else {
+                0
+            };
             input
                 .devices
                 .set_key_state(game_key(scancode::ESCAPE), state);
@@ -616,65 +634,103 @@ pub(crate) fn menu_action(
 /// 1 .. 0x58, and the key thread's own numbers for the extended keys it
 /// looks at (0x9C .. 0xDD become 0x60 .. 0x7A). 0: a key the game does not know.
 fn game_key(scancode: i32) -> u8 {
+    use rc2k_core::input::scan_codes as k;
     const LETTERS: [u8; 26] = [
-        0x1E, 0x30, 0x2E, 0x20, 0x12, 0x21, 0x22, 0x23, 0x17, 0x24, 0x25, 0x26, 0x32, 0x31, 0x18,
-        0x19, 0x10, 0x13, 0x1F, 0x14, 0x16, 0x2F, 0x11, 0x2D, 0x15, 0x2C,
+        k::A,
+        k::B,
+        k::C,
+        k::D,
+        k::E,
+        k::F,
+        k::G,
+        k::H,
+        k::I,
+        k::J,
+        k::K,
+        k::L,
+        k::M,
+        k::N,
+        k::O,
+        k::P,
+        k::Q,
+        k::R,
+        k::S,
+        k::T,
+        k::U,
+        k::V,
+        k::W,
+        k::X,
+        k::Y,
+        k::Z,
     ];
-    const KEYPAD: [u8; 10] = [0x4F, 0x50, 0x51, 0x4B, 0x4C, 0x4D, 0x47, 0x48, 0x49, 0x52];
+    const KEYPAD: [u8; 10] = [
+        k::PAD_1,
+        k::PAD_2,
+        k::PAD_3,
+        k::PAD_4,
+        k::PAD_5,
+        k::PAD_6,
+        k::PAD_7,
+        k::PAD_8,
+        k::PAD_9,
+        k::PAD_0,
+    ];
+    use crate::platform::event::scancode as sc;
     match scancode {
-        4..=29 => LETTERS[(scancode - 4) as usize],
-        30..=38 => (scancode - 30 + 2) as u8,    // 1 .. 9
-        39 => 0x0B,                              // 0
-        40 => 0x1C,                              // return
-        41 | 270 => 0x01,                        // escape, and a phone's back button
-        42 => 0x0E,                              // backspace
-        43 => 0x0F,                              // tab
-        44 => 0x39,                              // space
-        45 => 0x0C,                              // minus
-        46 => 0x0D,                              // equals
-        47 => 0x1A,                              // [
-        48 => 0x1B,                              // ]
-        49 | 50 => 0x2B,                         // backslash
-        51 => 0x27,                              // ;
-        52 => 0x28,                              // '
-        53 => 0x29,                              // `
-        54 => 0x33,                              // ,
-        55 => 0x34,                              // .
-        56 => 0x35,                              // /
-        57 => 0x3A,                              // caps lock
-        58..=67 => (scancode - 58 + 0x3B) as u8, // F1 .. F10
-        68 => 0x57,                              // F11
-        69 => 0x58,                              // F12
-        71 => 0x46,                              // scroll lock
-        73 => 0x6D,                              // insert
-        74 => 0x65,                              // home
-        75 => 0x67,                              // page up
-        76 => 0x6E,                              // delete
-        77 => 0x6A,                              // end
-        78 => 0x6C,                              // page down
-        79 => 0x69,                              // right
-        80 => 0x68,                              // left
-        81 => 0x6B,                              // down
-        82 => 0x66,                              // up
-        83 => 0x45,                              // num lock
-        84 => 0x62,                              // keypad /
-        85 => 0x37,                              // keypad *
-        86 => 0x4A,                              // keypad -
-        87 => 0x4E,                              // keypad +
-        88 => 0x60,                              // keypad enter
-        89..=97 => KEYPAD[(scancode - 89) as usize],
-        98 => 0x52,  // keypad 0
-        99 => 0x53,  // keypad .
-        100 => 0x56, // the key beside left shift
-        101 => 0x7A, // menu
-        224 => 0x1D, // left ctrl
-        225 => 0x2A, // left shift
-        226 => 0x38, // left alt
-        227 => 0x78, // left windows
-        228 => 0x61, // right ctrl
-        229 => 0x36, // right shift
-        230 => 0x64, // right alt (AltGr)
-        231 => 0x79, // right windows
+        sc::A..=sc::Z => LETTERS[(scancode - sc::A) as usize],
+        sc::DIGIT_1..=sc::DIGIT_9 => (scancode - sc::DIGIT_1 + i32::from(k::DIGIT_1)) as u8,
+        sc::DIGIT_0 => k::DIGIT_0,
+        sc::RETURN => k::ENTER,
+        // A phone's back button is the escape key too.
+        sc::ESCAPE | sc::BACK => k::ESCAPE,
+        sc::BACKSPACE => k::BACKSPACE,
+        sc::TAB => k::TAB,
+        sc::SPACE => k::SPACE,
+        sc::MINUS => k::MINUS,
+        sc::EQUALS => k::EQUALS,
+        sc::LEFT_BRACKET => k::LEFT_BRACKET,
+        sc::RIGHT_BRACKET => k::RIGHT_BRACKET,
+        sc::BACKSLASH | sc::NON_US_HASH => k::BACKSLASH,
+        sc::SEMICOLON => k::SEMICOLON,
+        sc::APOSTROPHE => k::APOSTROPHE,
+        sc::GRAVE => k::GRAVE,
+        sc::COMMA => k::COMMA,
+        sc::PERIOD => k::PERIOD,
+        sc::SLASH => k::SLASH,
+        sc::CAPS_LOCK => k::CAPS_LOCK,
+        sc::F1..=sc::F10 => (scancode - sc::F1 + i32::from(k::F1)) as u8,
+        sc::F11 => k::F11,
+        sc::F12 => k::F12,
+        sc::SCROLL_LOCK => k::SCROLL_LOCK,
+        sc::INSERT => k::INSERT,
+        sc::HOME => k::HOME,
+        sc::PAGE_UP => k::PAGE_UP,
+        sc::DELETE => k::DELETE,
+        sc::END => k::END,
+        sc::PAGE_DOWN => k::PAGE_DOWN,
+        sc::RIGHT => k::RIGHT,
+        sc::LEFT => k::LEFT,
+        sc::DOWN => k::DOWN,
+        sc::UP => k::UP,
+        sc::NUM_LOCK => k::NUM_LOCK,
+        sc::PAD_DIVIDE => k::PAD_DIVIDE,
+        sc::PAD_MULTIPLY => k::PAD_MULTIPLY,
+        sc::PAD_MINUS => k::PAD_MINUS,
+        sc::PAD_PLUS => k::PAD_PLUS,
+        sc::PAD_ENTER => k::PAD_ENTER,
+        sc::PAD_1..=sc::PAD_9 => KEYPAD[(scancode - sc::PAD_1) as usize],
+        sc::PAD_0 => k::PAD_0,
+        sc::PAD_PERIOD => k::PAD_PERIOD,
+        sc::NON_US_BACKSLASH => k::BESIDE_LEFT_SHIFT,
+        sc::APPLICATION => k::MENU,
+        sc::LEFT_CTRL => k::LEFT_CTRL,
+        sc::LEFT_SHIFT => k::LEFT_SHIFT,
+        sc::LEFT_ALT => k::LEFT_ALT,
+        sc::LEFT_GUI => k::LEFT_WINDOWS,
+        sc::RIGHT_CTRL => k::RIGHT_CTRL,
+        sc::RIGHT_SHIFT => k::RIGHT_SHIFT,
+        sc::RIGHT_ALT => k::RIGHT_ALT,
+        sc::RIGHT_GUI => k::RIGHT_WINDOWS,
         _ => 0,
     }
 }
@@ -684,9 +740,9 @@ fn osk_asks(input: &crate::input::owner::Input, asks: crate::input::typed_text::
     use crate::input::typed_text::Asks;
     let key = match asks {
         Asks::Nothing => return,
-        Asks::Backspace => 0x0E,
-        Asks::Done => 0x1C,
-        Asks::Cancel => 0x01,
+        Asks::Backspace => rc2k_core::input::scan_codes::BACKSPACE,
+        Asks::Done => rc2k_core::input::scan_codes::ENTER,
+        Asks::Cancel => rc2k_core::input::scan_codes::ESCAPE,
     };
     if asks == Asks::Backspace {
         crate::input::typed_text::osk_erased();
@@ -700,12 +756,12 @@ fn osk_asks(input: &crate::input::owner::Input, asks: crate::input::typed_text::
 #[cfg(touch_screen)]
 fn touch_tick(o: &crate::owners::Owners<'static>, now: u64) {
     let window = {
-        let screen = crate::platform::SCREEN.lock();
+        let screen = crate::shell::screen::SCREEN.lock();
         screen
             .as_ref()
             .ok()
             .and_then(|screen| screen.as_ref())
-            .map(|screen| crate::platform::input_window(screen.window))
+            .map(|screen| crate::shell::screen::input_window(screen.window))
     };
     #[cfg(phone)]
     if touch_asked(o.race).is_some() {
@@ -729,12 +785,12 @@ fn touch_finger(
     now: u64,
 ) {
     let window = {
-        let screen = crate::platform::SCREEN.lock();
+        let screen = crate::shell::screen::SCREEN.lock();
         screen
             .as_ref()
             .ok()
             .and_then(|screen| screen.as_ref())
-            .map(|screen| crate::platform::input_window(screen.window))
+            .map(|screen| crate::shell::screen::input_window(screen.window))
     };
     let Some(window) = window else {
         // No window to size the gestures by: a lifting still takes its finger off the list.
@@ -776,7 +832,7 @@ fn touch_finger(
 fn set_viewer_sideways(race: &crate::race::owner::Race) {
     use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
     static IN_VIEWER: AtomicBool = AtomicBool::new(false);
-    let viewing = race.course.in_race() && race.shared.replay_file().hold_car_revs.get() != 0;
+    let viewing = race.course.in_race() && race.shared.replay_file().hold_car_revs;
     if IN_VIEWER.swap(viewing, Relaxed) != viewing {
         crate::shell::touch_menu::set_direct_sideways(viewing);
     }

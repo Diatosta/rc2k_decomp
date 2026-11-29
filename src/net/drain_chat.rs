@@ -5,22 +5,26 @@
 
 use crate::errors::Refused;
 use crate::gfx::owner::Gfx;
-use crate::net::chat_line_locked::chat_line_locked;
+use crate::net::add_chat_line::add_chat_line;
 use crate::net::owner::Net;
 
-/// Every waiting message added as `net::chat_line_locked` adds it; the first refusal ends it.
-pub(super) fn drain_chat(net: &Net, gfx: &'static Gfx) -> Result<(), Refused> {
+/// Every waiting message added as `net::add_chat_line` adds it; the first refusal ends it.
+pub(crate) fn drain_chat(net: &Net, gfx: &'static Gfx) -> Result<(), Refused> {
     let mut waiting = net.take_waiting_chat();
     // The host's numbers, for lines that arrived together (a stable sort: unnumbered ones, which
     // only the host has, stay as they came).
     waiting.sort_by_key(|line| line.sequence);
     for line in waiting {
-        chat_line_locked(net, gfx, line.player, &line.text)?;
+        // The author's place in the list now: a line whose author has left since is dropped.
+        let Some(player) = net.place_of(line.author)? else {
+            crate::program_log::log("net: a chat line whose author has left is dropped");
+            continue;
+        };
+        add_chat_line(net, gfx, player, &line.text)?;
         if line.sequence.is_none() {
-            let id = net.vars.player_block(line.player)?.id.get();
             crate::net::relay_chat::relay_chat(
                 net,
-                id,
+                line.author,
                 crate::net::add_chat_line::text_in(&line.text)?,
             )?;
         }

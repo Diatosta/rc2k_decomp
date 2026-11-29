@@ -1,5 +1,5 @@
 //! Counts three counters of the work car (`started_stand_timer` .. `finish_flag`) in turn. One
-//! that is not 0: at 300 `stop_state` is set (-1 for the first two, 2 for the third) and it
+//! that is not 0: at 300 `stop_state` is set (no result for the first two, the line crossed for the third) and it
 //! returns; otherwise while `speed` is below `one` (1.0; unordered counts as below) it goes up,
 //! and on reaching 300 (unsigned) the same. A reading: the car has stood still too long after a
 //! start or a finish.

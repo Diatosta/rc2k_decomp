@@ -25,13 +25,7 @@ impl Gpu {
                 );
                 // The menus' 3D of the next frames is drawn at the size this frame's place has in
                 // the window, times the 3D's share.
-                crate::render::set_menu_high(if menu {
-                    let enlarged = u64::from(fit.width) * 100 / (width.max(1) as u64);
-                    let share = u64::from(crate::render::render_scale());
-                    (enlarged * share / 100).min(400) as u32
-                } else {
-                    0
-                });
+                crate::render::set_menu_high(menu, u64::from(fit.width), width.max(1) as u64);
                 let placed = Placement {
                     fit: [
                         fit.x as f32 / w as f32,
@@ -80,7 +74,7 @@ impl Gpu {
         gl.bind_texture(TEXTURE_2D, texture);
         gl.bind_sampler(1, 0);
         // Linear, and the edges held: the small picture is magnified over the whole window.
-        gl.tex_image_2d(0x8058, size.0, size.1, RGBA, UNSIGNED_BYTE, Some(wash));
+        gl.tex_image_2d(0x8058, size.0, size.1, Some(wash));
         gl.tex_parameter(TEXTURE_2D, 0x2801, 0x2601);
         gl.tex_parameter(TEXTURE_2D, 0x2800, 0x2601);
         gl.tex_parameter(TEXTURE_2D, 0x2802, 0x812F);
@@ -163,8 +157,7 @@ impl Gpu {
             return;
         };
         let mut rgba = vec![0u8; width as usize * height as usize * 4];
-        self.gl
-            .read_pixels(width, height, RGBA, UNSIGNED_BYTE, &mut rgba);
+        self.gl.read_pixels(width, height, &mut rgba);
         // Bottom row first and red first as the GL gives them: top first, blue first.
         let stride = width as usize * 4;
         let mut bgra = Vec::with_capacity(rgba.len());
@@ -183,8 +176,7 @@ impl Gpu {
         let (width, height) = (self.width, self.height);
         let mut out = vec![0u8; width as usize * height as usize * 4];
         self.gl.bind_framebuffer(FRAMEBUFFER, self.framebuffer);
-        self.gl
-            .read_pixels(width, height, RGBA, UNSIGNED_BYTE, &mut out);
+        self.gl.read_pixels(width, height, &mut out);
         out
     }
 }

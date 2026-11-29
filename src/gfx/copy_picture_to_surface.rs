@@ -1,5 +1,5 @@
 //! Copies the picture buffer onto the surface, row by row: the background of a menu frame.
-//! If the surface is not locked (`locked.surface` is 0) it is locked first, and nothing is copied
+//! If the surface is not locked (`locked.surface` is off) it is locked first, and nothing is copied
 //! if that fails; it is then unlocked again afterwards. The copy takes `height` rows of
 //! `row_dwords` dwords from the buffer, which it reads without gaps, and after each row moves on
 //! `row_gap` more bytes on the surface. All of these are read after the lock, which sets them. The
@@ -45,14 +45,14 @@ pub struct GameSurface<'a>(
 
 impl PictureSurface for GameSurface<'_> {
     fn locked(&self) -> bool {
-        self.0.locked.surface.get() != 0
+        self.0.locked.surface.get()
     }
     fn lock(&mut self) -> bool {
         // Locked.
-        crate::platform::lock_surface(self.0, self.1) >= 1
+        crate::shell::screen::lock_surface(self.0, self.1)
     }
     fn unlock(&mut self) {
-        crate::platform::unlock_surface(self.0);
+        crate::shell::screen::unlock_surface(self.0);
     }
     fn pixels(&self) -> u32 {
         crate::gfx::surface::handle(self.0)
@@ -71,7 +71,8 @@ impl PictureSurface for GameSurface<'_> {
         &self.0.pictures
     }
     fn note_wash(&mut self, rows: u32, row_bytes: usize) {
-        let Some(target) = crate::d3d::device::screen(self.1.session.screen.get()) else {
+        let Some(target) = crate::draw_calls::fans::noted::screen(&self.1.session.screen.copied())
+        else {
             return;
         };
         if self.pixels() == target.pixels
@@ -88,7 +89,8 @@ impl PictureSurface for GameSurface<'_> {
         }
     }
     fn defer_background(&mut self) -> bool {
-        let Some(target) = crate::d3d::device::screen(self.1.session.screen.get()) else {
+        let Some(target) = crate::draw_calls::fans::noted::screen(&self.1.session.screen.copied())
+        else {
             return false;
         };
         let whole_rows = self.row_gap() == 0 && self.row_dwords() as usize * 4 == target.pitch;

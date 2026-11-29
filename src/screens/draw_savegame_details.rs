@@ -15,7 +15,7 @@
 
 use crate::errors::Refused;
 use crate::records::find_record::find_record_in;
-use crate::saves::gather_savegame::CAR_LEN;
+use crate::saves::gather_savegame::{CAR_LEN, Head};
 use crate::saves::owner::Saves;
 use crate::screens::stage_panel::section_title;
 use crate::system::owner::System;
@@ -24,6 +24,8 @@ use crate::text::draw_text::Canvas;
 // ---- game data ----
 
 const PAYLOAD_OFFSET: usize = 0x30;
+/// The dwords of the saved game's head before its cars.
+const HEAD_DWORDS: usize = Head::ALL.len();
 
 /// Returns whether the last text drawn was too wide for its box.
 pub fn draw_savegame_details(
@@ -32,8 +34,7 @@ pub fn draw_savegame_details(
     system: &System,
     canvas: &mut dyn Canvas,
 ) -> Result<bool, Refused> {
-    // The logic is in `rc2k_core::screens::savegame_preview::details`; the saved game's dwords
-    // are copied into the preview's variables first.
+    // The logic is in `rc2k_core::screens::savegame_preview::details`.
     use rc2k_core::screens::savegame_preview::{Car, Title, details};
     {
         // The read file's dwords and cars, by position in it.
@@ -42,26 +43,25 @@ pub fn draw_savegame_details(
             let b = file.read_at(at, 4, "a saved game's head")?;
             Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
         };
-        for (n, cell) in saves.savegame_preview.saved.iter().enumerate() {
-            cell.set(saved_dword(PAYLOAD_OFFSET + 4 * n)?);
-        }
-        let cars_at = PAYLOAD_OFFSET + 4 * saves.savegame_preview.saved.len();
-        let players = saves.savegame_preview.saved[0].get() as i32;
-        let index = saves.savegame_preview.saved[2].get() as i32;
-        let section = saves.savegame_preview.saved[3].get();
-        let a8_mode = saves.savegame_preview.saved[5].get() == 0x13;
-        let table = system.records().stage_tables.championship();
+        let head = |n: usize| saved_dword(PAYLOAD_OFFSET + 4 * n);
+        let cars_at = PAYLOAD_OFFSET + 4 * HEAD_DWORDS;
+        let players = head(Head::PlayerCount.index())? as i32;
+        let index = head(Head::StageInSection.index())? as i32;
+        let section = head(Head::Section.index())?;
+        let a8_mode =
+            head(Head::EventMode.index())? == rc2k_core::menu::modes::EventMode::A8.word();
+        let table = system.records().stage_tables().championship();
         let title = Title {
             a8_mode,
             section: if a8_mode {
                 section_title(&o.menus.lists, section)?
             } else {
-                find_record_in(&system.records().stage_tables, table, 0, section)?
-                    .record(&system.records().stage_tables)?
+                find_record_in(&system.records().stage_tables(), table, 0, section)?
+                    .record(&system.records().stage_tables())?
                     .name()
             },
-            stage: find_record_in(&system.records().stage_tables, table, index, section)?
-                .record(&system.records().stage_tables)?
+            stage: find_record_in(&system.records().stage_tables(), table, index, section)?
+                .record(&system.records().stage_tables())?
                 .number(),
         };
         let car = |row: usize| -> Result<Car<_>, crate::errors::BadInput> {

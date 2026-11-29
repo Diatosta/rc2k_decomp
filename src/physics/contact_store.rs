@@ -10,12 +10,12 @@
 #[derive(Clone, Default)]
 pub struct ContactWork {
     /// 0 then 1 in `physics::ground_contact`; shown on the developers' page.
-    pub ground_contact_started: u32,
+    pub ground_contact_started: bool,
     /// The deepest point's depth (`physics::lowest_body_point`, `crash_contact`,
     /// `ground_contact`, `find_clear_place`).
     pub lowest_depth: u32,
-    /// The deepest point's number, -1 for none.
-    pub lowest_point: u32,
+    /// The deepest point's number, none when there is no point below the wheels.
+    pub lowest_point: Option<u32>,
     /// A share held to 0 .. 1 (`lowest_body_point`, `set_wheel_weights`), a float's bits.
     pub wheel_share: u32,
     /// The surface's normal, three floats' bits (`physics::contact_force`, `crash_contact`,
@@ -56,15 +56,20 @@ pub struct ContactWork {
     pub face_speed: u32,
     /// The point over the scale, three floats' bits.
     pub object_point_scaled: [u32; 3],
+    /// The face's object's turns about x, y and z (`physics::face_contact` sets them,
+    /// `object_turn_matrix` reads them).
+    pub object_angles: [u32; 3],
+    /// The face's object's size, 16 for natural (`physics::face_contact`, `object_turn_matrix`).
+    pub object_size: u32,
 }
 
 impl ContactWork {
     /// Every field 0.
     pub const fn new() -> Self {
         ContactWork {
-            ground_contact_started: 0,
+            ground_contact_started: false,
             lowest_depth: 0,
-            lowest_point: 0,
+            lowest_point: Some(0),
             wheel_share: 0,
             contact_normal: [0; 3],
             contact_point: [0; 3],
@@ -83,6 +88,8 @@ impl ContactWork {
             face_angle: 0,
             face_speed: 0,
             object_point_scaled: [0; 3],
+            object_angles: [0; 3],
+            object_size: 0,
         }
     }
 }
@@ -115,13 +122,13 @@ pub struct ProbeLists {
     /// wheels' heights (`wheel_springs`, `lowest_body_point`, `race::car_starts`).
     pub probe_height: [u32; 64],
     /// Whether the ground was found under each probe point (`physics::probe_ground`).
-    pub probe_found: [u32; 64],
+    pub probe_found: [bool; 64],
     /// The probe points' faces saved (`physics::save_car_state`, `restore_saved_car`,
     /// `wall_contacts`).
     pub probe_saved_faces: [u32; 64],
-    /// The found face's half flag per probe point (`physics::probe_ground`, `wheel_surfaces`,
+    /// Whether the found face is a quad's second half, per probe point (`physics::probe_ground`, `wheel_surfaces`,
     /// `crash_contact`).
-    pub probe_face_flip: [u32; 64],
+    pub probe_face_flip: [bool; 64],
     /// The point's share in the face's cell, first (`physics::probe_ground`, `wheel_surfaces`).
     pub probe_share_u: [f32; 64],
     /// The point's share in the face's cell, second (`physics::probe_ground`, `wheel_surfaces`).
@@ -132,9 +139,9 @@ pub struct ProbeLists {
     pub saved_probe_z: [u32; 64],
     /// The probe points' faces kept (`physics::probe_and_keep`, `crossed_edge_contact`).
     pub saved_probe_faces: [u32; 64],
-    /// The probe point that crossed an edge, -1 for none (`probe_ground`,
+    /// The probe point that crossed an edge, none when no point did (`probe_ground`,
     /// `crossed_edge`).
-    pub crossed_probe: u32,
+    pub crossed_probe: Option<u32>,
 }
 
 impl ProbeLists {
@@ -148,15 +155,15 @@ impl ProbeLists {
             probe_turned_y: [0.0; 64],
             probe_turned_z: [0.0; 64],
             probe_height: [0; 64],
-            probe_found: [0; 64],
+            probe_found: [false; 64],
             probe_saved_faces: [0; 64],
-            probe_face_flip: [0; 64],
+            probe_face_flip: [false; 64],
             probe_share_u: [0.0; 64],
             probe_share_v: [0.0; 64],
             saved_probe_x: [0; 64],
             saved_probe_z: [0; 64],
             saved_probe_faces: [0; 64],
-            crossed_probe: 0,
+            crossed_probe: Some(0),
         }
     }
 }

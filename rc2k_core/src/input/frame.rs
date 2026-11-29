@@ -5,29 +5,49 @@
 //! pressed when it went down this frame, or by auto-repeat: held 0x41 frames, it is pressed
 //! again each frame.
 
+use super::scan_codes;
+
 /// Keys in a table.
 pub const KEYS: usize = 0x80;
 /// The mouse's buttons as keys.
 pub(crate) const LEFT_BUTTON_KEY: usize = 0x73;
 pub(crate) const RIGHT_BUTTON_KEY: usize = 0x74;
 /// Pairs of keys made one: the two controls, the two shifts.
-pub const PAIRS: [(usize, usize); 2] = [(0x1D, 0x61), (0x2A, 0x36)];
-/// The screenshot key, looked at in the frame's copy.
-pub const SCREENSHOT_KEY: usize = 0x52;
-
-/// The mouse word's parts: the buttons (low byte), x (bits 8 .. 19) and y (bits 20 .. 31),
-/// both signed.
-pub fn unpack_mouse(word: u32) -> (u32, i32, i32) {
+pub const PAIRS: [(usize, usize); 2] = [
     (
-        word & 0xFF,
-        ((word << 12) as i32) >> 20,
-        (word as i32) >> 20,
-    )
+        scan_codes::LEFT_CTRL as usize,
+        scan_codes::RIGHT_CTRL as usize,
+    ),
+    (
+        scan_codes::LEFT_SHIFT as usize,
+        scan_codes::RIGHT_SHIFT as usize,
+    ),
+];
+/// The screenshot key, looked at in the frame's copy.
+pub const SCREENSHOT_KEY: u8 = scan_codes::PAD_0;
+
+/// The mouse: the buttons' byte (bit 0 left, bit 1 right) and the pointer's place, signed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Mouse {
+    pub buttons: u32,
+    pub x: i32,
+    pub y: i32,
 }
 
-/// The buttons as the game keeps them: all, the left (bit 0), the right (bit 1).
-pub fn buttons(buttons: u32) -> [u32; 3] {
-    [buttons, buttons & 1, (buttons >> 1) & 1]
+impl Mouse {
+    /// The mouse a word holds: the buttons (low byte), x (bits 8 .. 19) and y (bits 20 .. 31).
+    pub fn unpack(word: u32) -> Self {
+        Mouse {
+            buttons: word & 0xFF,
+            x: ((word << 12) as i32) >> 20,
+            y: (word as i32) >> 20,
+        }
+    }
+}
+
+/// The mouse's left (bit 0) and right (bit 1) buttons of the buttons byte.
+pub fn mouse_buttons(buttons: u32) -> (bool, bool) {
+    (buttons & 1 != 0, buttons & 2 != 0)
 }
 
 /// The frame's key tables: now, before, pressed and repeat.
@@ -55,9 +75,9 @@ impl KeyTables {
     }
 
     /// The buttons' low bytes as their keys.
-    pub fn buttons_to_keys(&mut self, left: u32, right: u32) {
-        self.now[LEFT_BUTTON_KEY] = left as u8;
-        self.now[RIGHT_BUTTON_KEY] = right as u8;
+    pub fn buttons_to_keys(&mut self, left: bool, right: bool) {
+        self.now[LEFT_BUTTON_KEY] = u8::from(left);
+        self.now[RIGHT_BUTTON_KEY] = u8::from(right);
     }
 
     /// The keys down now and not before (their low bits only, a dword at a time), and
@@ -106,8 +126,8 @@ pub(crate) const DEBUG_WORDS: usize = 2;
 
 /// `input::end_frame`: with screenshots on, `check` looks at the screenshot key; the dwords as
 /// left.
-pub fn end_frame(screenshots_on: u32, check: impl FnOnce()) -> [u32; DEBUG_WORDS] {
-    if screenshots_on != 0 {
+pub fn end_frame(screenshots_on: bool, check: impl FnOnce()) -> [u32; DEBUG_WORDS] {
+    if screenshots_on {
         check();
     }
     [0; DEBUG_WORDS]
@@ -124,27 +144,35 @@ mod tests {
 
     #[test]
     fn mouse_and_keys() {
-        assert_eq!(unpack_mouse(0xFFF8_0102), (2, -0x7FF, -1));
-        assert_eq!(buttons(3), [3, 1, 1]);
+        assert_eq!(
+            Mouse::unpack(0xFFF8_0102),
+            Mouse {
+                buttons: 2,
+                x: -0x7FF,
+                y: -1
+            }
+        );
+        assert_eq!(mouse_buttons(3), (true, true));
+        assert_eq!(mouse_buttons(0xFC), (false, false));
         let mut t = KeyTables {
             now: [0; KEYS],
             before: [0; KEYS],
             pressed: [0; KEYS],
             repeat: [0; KEYS],
         };
-        t.now[0x1D] = 1;
+        t.now[scan_codes::LEFT_CTRL as usize] = 1;
         t.now[5] = 1;
         t.before[6] = 1;
         t.now[6] = 1;
         t.repeat[6] = 0x40;
         let mut down = [0; KEYS];
-        down[0x1D] = 1;
+        down[scan_codes::LEFT_CTRL as usize] = 1;
         down[5] = 1;
         down[6] = 1;
         t.copy_keys(&down);
         t.join_pairs();
-        assert_eq!(t.now[0x61], 1);
-        t.buttons_to_keys(1, 0);
+        assert_eq!(t.now[scan_codes::RIGHT_CTRL as usize], 1);
+        t.buttons_to_keys(true, false);
         t.find_pressed();
         t.repeat();
         assert_eq!((t.pressed[5], t.pressed[6], t.repeat[6]), (1, 1, 0x40));
@@ -155,9 +183,9 @@ mod tests {
     #[test]
     fn frame_end() {
         let mut checked = false;
-        assert_eq!(end_frame(0, || checked = true), [0, 0]);
+        assert_eq!(end_frame(false, || checked = true), [0, 0]);
         assert!(!checked);
-        end_frame(1, || checked = true);
+        end_frame(true, || checked = true);
         assert!(checked);
         assert!(!screenshot_wanted(0) && screenshot_wanted(2));
     }

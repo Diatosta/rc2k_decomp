@@ -65,13 +65,13 @@ pub(crate) fn settle_speed(speed: f32, step: f32) -> Option<f32> {
 /// Whether the engine stalls into neutral: the switch set, in gear, the engine speed below
 /// `limit` (or unordered) and `block` 0.
 pub fn drops_to_neutral(
-    switch: u32,
+    switch: bool,
     gear: i32,
     engine: f32,
     limit: f32,
-    block: impl FnOnce() -> u32,
+    block: impl FnOnce() -> bool,
 ) -> bool {
-    switch != 0 && gear != 0 && below(engine as f64, limit as f64) && block() == 0
+    switch && gear != 0 && below(engine as f64, limit as f64) && !block()
 }
 
 #[cfg(test)]
@@ -156,11 +156,11 @@ mod tests {
         assert_eq!(settle_speed(0.005, 0.01), Some(0.0));
         assert_eq!(settle_speed(-0.0, 0.01), None);
         assert_eq!(settle_speed(1.0, f32::NAN), Some(0.0));
-        assert!(drops_to_neutral(1, 2, 100.0, 200.0, || 0));
-        assert!(drops_to_neutral(1, 2, f32::NAN, 200.0, || 0));
-        assert!(!drops_to_neutral(1, 2, 200.0, 200.0, || 0));
-        assert!(!drops_to_neutral(1, 0, 100.0, 200.0, || 0));
-        assert!(!drops_to_neutral(1, 2, 100.0, 200.0, || 1));
+        assert!(drops_to_neutral(true, 2, 100.0, 200.0, || false));
+        assert!(drops_to_neutral(true, 2, f32::NAN, 200.0, || false));
+        assert!(!drops_to_neutral(true, 2, 200.0, 200.0, || false));
+        assert!(!drops_to_neutral(true, 0, 100.0, 200.0, || false));
+        assert!(!drops_to_neutral(true, 2, 100.0, 200.0, || true));
     }
 
     #[test]

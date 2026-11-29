@@ -1,5 +1,5 @@
 //! `scene::set_fog_colour`: the fog's colour: kept as the fade start and given to Direct3D (render
-//! state 0x22 = the colour with its top byte set, through `d3d::set_render_state`).
+//! state 0x22 = the colour with its top byte set, through `draw_calls::states::set_render_state`).
 
 // Logic: `rc2k_core::scene::render_states::fog_colour`
 pub fn set_fog_colour(
@@ -9,5 +9,5 @@ pub fn set_fog_colour(
 ) {
     poly.scalars.borrow_mut().fade_from = colour;
     let s = rc2k_core::scene::render_states::fog_colour(colour);
-    crate::d3d::set_render_state::set_render_state(part, s.value, s.state);
+    crate::draw_calls::states::set_render_state::set_render_state(part, s.value, s.state);
 }

@@ -16,7 +16,7 @@ fn blocks() -> Vec<Block> {
             }],
             ulps: 0,
             plain: |_| {
-                x87_1(
+                set_face_angle(
                     &mut crate::test_support::own::race()
                         .physics
                         .contact()
@@ -46,7 +46,7 @@ fn blocks() -> Vec<Block> {
             }],
             ulps: 0,
             plain: |_| {
-                x87_2(
+                set_face_speed_and_point(
                     &mut crate::test_support::own::race()
                         .physics
                         .contact()

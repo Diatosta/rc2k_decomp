@@ -2,16 +2,28 @@
 //! controller) and the state of the player's car (which car, damage, setup, wear). What is known
 //! of it; the rest are gaps.
 
-use crate::menu::event::HOUR;
+use crate::input::scan_codes;
+use crate::menu::event::NO_TIME;
 
 /// The players.
 pub const PLAYERS: u32 = 4;
 
+/// A standings number not given yet (the player's four `number_*` words at the start).
+pub const NOT_NUMBERED: u32 = u32::MAX;
+
+/// `state_flags` with every bit set: the car's parts are all fitted (the start's value, and
+/// after a repair).
+pub const ALL_STATE_BITS: u32 = u32::MAX;
+
+/// `hud_bits` of an event's start: every bit set.
+pub const ALL_HUD_BITS: i32 = -1;
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct Player {
-    /// Nothing reads or writes it (the saved games carry it as it is).
-    pub unused_0: u32,
+    /// The player's number from 0 at the start of the game; nothing reads it after (the saved
+    /// games carry it as it is).
+    pub index_at_start: u32,
     /// The player's nationality (0 Great Britain, 1 Argentina, ..; `CaptionTables.nationalities[0]`
     /// has their strings, the flag is sprite 0x1C + it).
     pub nationality: u32,
@@ -59,17 +71,18 @@ pub struct Player {
     /// shown for a device that has it).
     pub strength: u32,
     /// The word between `strength` and the bindings; no page or race
-    /// copy reads it (the device set-up reads the car's copy of it as a gap).
-    pub unused_4c: u32,
+    /// copy reads it (the device set-up reads the car's copy of it as a gap); the saved games
+    /// keep its place.
+    pub padding_after_strength: u32,
     /// The controller's bindings (`ControlsBlock`), which the controller pages copy out
     /// (`screens::pick_player_n`) and back (`menu::keep_player_keys`).
     pub bindings: ControlsBlock,
-    /// Nothing reads or writes it.
-    pub unused_7c: [u8; 8],
+    /// Nothing reads or writes it; the saved games keep its place.
+    pub padding_after_bindings: [u8; 8],
     /// Zeroed for each player by `menu::begin_event` and `menu::reset_single_event`; nothing
     /// reads it.
     pub unread_84: u32,
-    /// The stage's time (`HOUR`: none yet; `menu::reset_player_times`).
+    /// The stage's time (`NO_TIME`: none yet; `menu::reset_player_times`).
     pub time: u32,
     /// The event's total time (`menu::reset_player_totals`; 0 at `menu::begin_event`).
     pub total: u32,
@@ -82,9 +95,8 @@ pub struct Player {
     pub stage_points: [u32; 7],
     /// Six sections' overall points and their total (`menu::award_overall_points`).
     pub overall_points: [u32; 7],
-    /// How the player is in the event: 1 taking part (`TAKES_PART`), 2 an entry below
-    /// the score (`entry_kind`), 6 out (`menu::reset_player_times`).
-    pub entry: u32,
+    /// How the player is in the event, as the record keeps it (`participation`).
+    pub entry_word: u32,
     /// The car's fourteen parts' damage (the service and inspection pages' figures).
     pub damage: [u32; 14],
     pub tyre: u32,
@@ -133,8 +145,8 @@ pub struct Player {
     /// The car's eight impact marks (`impact_octant_marks`, 0 .. 1 floats' bits, one per
     /// octant of a hit's direction), carried from stage to stage; a body repair zeroes them.
     pub impact_marks: [u32; 8],
-    /// Nothing reads or writes it.
-    pub unused_26c: [u8; 8],
+    /// Nothing reads or writes it; the saved games keep its place.
+    pub padding_after_impact_marks: [u8; 8],
     /// The A8 championship's start section, 0 .. 6 (`SCREEN_FLOW.start_section_a8`;
     /// player 0's, kept in the saved game).
     pub saved_start_section_a8: u32,
@@ -322,7 +334,7 @@ macro_rules! layout {
 }
 
 layout! {
-    0x000 word unused_0,
+    0x000 word index_at_start,
     0x004 word nationality,
     0x008 word car_number,
     0x00C word view,
@@ -339,9 +351,9 @@ layout! {
     0x040 word end_zone_pct,
     0x044 word centre_dead_zone_pct,
     0x048 word strength,
-    0x04C word unused_4c,
+    0x04C word padding_after_strength,
     0x050 controls bindings,
-    0x07C bytes unused_7c,
+    0x07C bytes padding_after_bindings,
     0x084 word unread_84,
     0x088 word time,
     0x08C word total,
@@ -349,7 +361,7 @@ layout! {
     0x094 word figure,
     0x098 words stage_points,
     0x0B4 words overall_points,
-    0x0D0 word entry,
+    0x0D0 word entry_word,
     0x0D4 words damage,
     0x10C word tyre,
     0x110 word brake_balance,
@@ -376,7 +388,7 @@ layout! {
     0x1F8 words tyre_wear,
     0x20C bytes best_line,
     0x24C words impact_marks,
-    0x26C bytes unused_26c,
+    0x26C bytes padding_after_impact_marks,
     0x274 word saved_start_section_a8,
     0x278 word state_flags,
     0x27C word result_word,
@@ -511,34 +523,78 @@ impl SetupField {
     }
 }
 
-/// A player's `entry` while taking part.
-pub const TAKES_PART: u32 = 1;
-/// A player's `entry` once out of the event (`menu::reset_player_times`).
-pub const OUT: u32 = 6;
+/// How a player is in the event, as the record keeps it: a word, of which three are the game's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Participation {
+    /// Taking part.
+    TakesPart,
+    /// Failed the inspection (an entry below the score, `entry_kind`).
+    FailedInspection,
+    /// Out of the event (`menu::reset_player_times`).
+    Out,
+    /// Any other word a file holds.
+    Other(u32),
+}
+
+impl Participation {
+    const TAKES_PART_WORD: u32 = 1;
+    const FAILED_INSPECTION_WORD: u32 = 2;
+    const OUT_WORD: u32 = 6;
+
+    /// The state a record's word holds.
+    pub const fn from_word(word: u32) -> Self {
+        match word {
+            Self::TAKES_PART_WORD => Participation::TakesPart,
+            Self::FAILED_INSPECTION_WORD => Participation::FailedInspection,
+            Self::OUT_WORD => Participation::Out,
+            other => Participation::Other(other),
+        }
+    }
+
+    /// The word the record holds for the state.
+    pub const fn word(self) -> u32 {
+        match self {
+            Participation::TakesPart => Self::TAKES_PART_WORD,
+            Participation::FailedInspection => Self::FAILED_INSPECTION_WORD,
+            Participation::Out => Self::OUT_WORD,
+            Participation::Other(word) => word,
+        }
+    }
+}
 
 impl Player {
+    /// How the player is in the event.
+    pub const fn participation(&self) -> Participation {
+        Participation::from_word(self.entry_word)
+    }
+
+    /// Sets how the player is in the event.
+    pub const fn set_participation(&mut self, to: Participation) {
+        self.entry_word = to.word();
+    }
+
     /// `menu::begin_event` and `reset_single_event`: no total, `unread_84` 0, taking part.
     pub fn begin(&mut self) {
         self.total = 0;
         self.unread_84 = 0;
-        self.entry = TAKES_PART;
+        self.set_participation(Participation::TakesPart);
     }
 
     /// `menu::reset_player_times`: no stage time yet, out.
     pub fn reset_times(&mut self) {
-        self.time = HOUR;
-        self.entry = OUT;
+        self.time = NO_TIME;
+        self.set_participation(Participation::Out);
     }
 
     /// `menu::reset_player_totals`: no total or stage time yet.
     pub fn reset_totals(&mut self) {
-        self.total = HOUR;
-        self.time = HOUR;
+        self.total = NO_TIME;
+        self.time = NO_TIME;
     }
 
     /// `menu::ready_players`: taking part again, time and figure 0.
     pub fn ready(&mut self) {
-        self.entry = TAKES_PART;
+        self.set_participation(Participation::TakesPart);
         self.time = 0;
         self.figure = 0;
     }
@@ -546,11 +602,11 @@ impl Player {
     /// `menu::add_player_times`: one that took part has its stage time added to its
     /// total, another both none yet.
     pub fn add_time(&mut self) {
-        if self.entry == TAKES_PART {
+        if self.participation() == Participation::TakesPart {
             self.total = self.total.wrapping_add(self.time);
         } else {
-            self.time = HOUR;
-            self.total = HOUR;
+            self.time = NO_TIME;
+            self.total = NO_TIME;
         }
     }
 
@@ -579,10 +635,14 @@ impl Player {
     }
 }
 
-/// `menu::set_player_entry_kind`: the current player's `entry` for a score: 1 at 100 or more
-/// (signed), else 2.
-pub fn entry_kind(score: i32) -> u32 {
-    if score >= 100 { 1 } else { 2 }
+/// `menu::set_player_entry_kind`: the current player's `entry` for a score: taking part at 100
+/// or more (signed), else failed.
+pub fn entry_kind(score: i32) -> Participation {
+    if score >= 100 {
+        Participation::TakesPart
+    } else {
+        Participation::FailedInspection
+    }
 }
 
 /// Up by one, back to 0 after `last`.
@@ -640,8 +700,6 @@ pub fn stepped(s: Setting, value: u32, up: bool) -> u32 {
 
 /// The keys a player drives with.
 pub const KEYS: usize = 12;
-/// Escape's scan code: the redefining ends unchanged.
-pub const KEY_ESCAPE: u8 = 1;
 
 /// The work copy with `key` put at `place`; false (nothing changed) if the key is reserved.
 /// A key the copy already has gets the place's old key (the two swap).
@@ -684,7 +742,7 @@ pub fn redefine(keys: [u8; KEYS], place: usize, key: u8, reserved: &[u8]) -> Red
     if key == 0 {
         return Redefined::Waiting;
     }
-    if key == KEY_ESCAPE {
+    if key == scan_codes::ESCAPE {
         return Redefined::Done {
             keys,
             placed: false,
@@ -806,7 +864,11 @@ mod tests {
     fn small() {
         assert_eq!(
             (entry_kind(100), entry_kind(99), entry_kind(-200)),
-            (1, 2, 2)
+            (
+                Participation::TakesPart,
+                Participation::FailedInspection,
+                Participation::FailedInspection
+            )
         );
     }
 
@@ -814,7 +876,10 @@ mod tests {
     fn redefining() {
         let keys = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
         assert_eq!(redefine(keys, 0, 0, &[]), Redefined::Waiting);
-        assert_eq!(redefine(keys, 0, 0x3B, &[0x3B]), Redefined::Waiting);
+        assert_eq!(
+            redefine(keys, 0, scan_codes::F1, &[scan_codes::F1]),
+            Redefined::Waiting
+        );
         let Redefined::Done {
             keys: k,
             placed: true,
@@ -856,12 +921,12 @@ mod tests {
         let mut p = Player::from_le_bytes([0; 0x28c]);
         p.time = 5;
         p.total = u32::MAX;
-        p.entry = TAKES_PART;
+        p.set_participation(Participation::TakesPart);
         p.add_time();
         assert_eq!((p.time, p.total), (5, 4));
-        p.entry = 2;
+        p.set_participation(Participation::FailedInspection);
         p.add_time();
-        assert_eq!((p.time, p.total), (HOUR, HOUR));
+        assert_eq!((p.time, p.total), (NO_TIME, NO_TIME));
         p.clear_results();
         let b = p.to_le_bytes();
         let at = |o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
@@ -885,7 +950,10 @@ mod tests {
         assert_eq!(p.to_le_bytes(), bytes);
         let mut q = p;
         q.store(&[(0x8C, 5), (0xD0, 1), (0x98, 7), (0xCC, 8), (0xD4, 9)]);
-        assert_eq!((q.total, q.entry, q.stage_points[0]), (5, 1, 7));
+        assert_eq!(
+            (q.total, q.participation(), q.stage_points[0]),
+            (5, Participation::TakesPart, 7)
+        );
         assert_eq!((q.overall_points[6], q.damage[0]), (8, 9));
         assert_eq!(q.word(0xD0), 1);
         assert_eq!(q.word(4), p.nationality);

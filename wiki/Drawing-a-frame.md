@@ -8,7 +8,7 @@ parts (menus, text, the HUD) come in, and how views are drawn on several threads
 
 The game side is `src/scene/` (objects, polygons, textures, lighting), `src/race/frame_draw/`
 and `src/race/draw_race_scene.rs` (what a race draws), `src/effects/` and `src/hud/`. The thin
-layer between game and renderer is `src/d3d/` and `src/d3d/device.rs`. The renderers
+layer between game and renderer is `src/draw_calls/` (`fans/noted.rs` collects the commands). The renderers
 are in `src/render/`.
 
 ## The idea in one paragraph
@@ -96,23 +96,25 @@ face names a texture slot, and `scene::load_slot_textures` and its relatives mak
 pictures this frame needs are loaded at a sensible size (`texture_levels.rs`,
 `texture_needs.rs`).
 
-## The thin layer: `d3d`
+## The thin layer: `draw_calls`
 
 The game's 3D code ends in a handful of calls: set a render state
-(`d3d::set_render_state`), set the texture (`d3d::set_texture`), draw a fan of finished
-vertices (`d3d::draw_fan`), draw the HUD's batch of triangles (`d3d::draw_hud_batch`), clear
+(`draw_calls::states::set_render_state`), set the texture (`draw_calls::states::set_texture`), draw a fan of finished
+vertices (`draw_calls::fans::draw_fan`), draw the HUD's batch of triangles (`draw_calls::fans::draw_hud_batch`), clear
 the depth buffer. A **render state** is a numbered setting: depth test on or off, how a
 see-through pixel blends, fog on or off, texture filtering.
 
 In this program these calls draw nothing. They **note** what was asked
-(`src/d3d/recorder.rs`, `src/d3d/device.rs`) as a list of commands.
+(`src/draw_calls/fans/recorder.rs`, `src/draw_calls/fans/noted.rs`) as a list of commands.
 
 ## The command list
 
-`src/render/mod.rs` defines what the renderers must agree on (how a frame ends is `render/frame_end.rs` on the systems with a window and `render/frame_end_panel.rs` on the handheld, chosen once, with the same function names; the backend that runs, the GPU API's or the OpenGL one, is held behind one lock in `render/backend.rs`, never both):
+`src/render/mod.rs` defines what the renderers must agree on (how a frame ends is `render/frame_end.rs`, one file for every backend (the handheld's panel has no window, stretched or queued read-back of its own); the renderers' start, stop, window and targets' size are one facade, `render/session.rs`, which is all the shell and the remote driver name; whether a GPU backend holds the frame is told to the 2D recorder by `render/gpu_frame.rs` alone; the backend that runs, the GPU API's or the OpenGL one, is held behind one lock in `render/backend.rs`, never both):
 
 - `Command::Fan`: a span of vertices, the render states in force, the texture, and the fan's
-  bounds on the screen.
+  bounds on the screen. The states are a `RenderState` (`rc2k_core::draw_calls::render_state`): the
+  device's state words and, decoded from them once, the `DrawState` (culling, depth test,
+  alpha test, blend, fog, mixing, filters) that the rasteriser and the batches read by field.
 - `Command::Clear`: set the depth buffer back in a rectangle (a new view begins). The game does not
   clear the depth at every frame's start, so the GPU renderers (Vulkan/Metal and OpenGL ES) reset
   the whole depth buffer when a frame ends; otherwise the last frame's depths would hide patches
@@ -122,14 +124,29 @@ In this program these calls draw nothing. They **note** what was asked
 - `Backend`: the trait a renderer implements. It has one job, `draw(target, commands)`.
 
 A vertex is already on the screen: x, y, depth, a colour, a second colour for shine and fog,
-and texture coordinates.
+and texture coordinates. Every texture is 32 bits a pixel.
+
+## Batches and the flush
+
+The GPU renderers do not draw fan by fan. `src/render/batches.rs` gathers a part's fans into
+triangles in one list and **batches**: runs of triangles that share their render states and
+texture and are drawn in one call; the order the game noted them in is kept where it changes
+the picture. A fan drawn exactly like the one
+before it (same states, same texture, same corner opacity: the snow's flakes are a long run of
+these) goes straight onto that fan's batch without its draw being worked out again; the batches
+are the same as without that shortcut.
+
+What a frame's 3D, 2D and background need from the card is planned once for both GPU backends
+(`render/flush.rs`): the textures to bring up, the canvas's written runs, the 2D quads, the
+menu's background and the 3D's scale. The GPU API backend draws the plan where it stands; the
+OpenGL backend's game side sends it down a channel to the GL thread.
 
 ## The three renderers
 
 | Renderer | File | Where | How |
 | --- | --- | --- | --- |
-| GPU | `src/render/gpu.rs` (its parts by concern in `src/render/gpu/`: device, pipelines, targets, uploads, draw (a flush planned, its textures and transfers staged, then the copy pass and the render passes), readback) | Desktop (Vulkan on Windows and Linux, Metal on macOS), through SDL's GPU API. | Fans become triangles in one buffer, grouped into batches that share states and texture (`src/render/batches.rs`), drawn with three small shaders (`src/render/shaders/`). |
-| OpenGL / OpenGL ES | `src/render/gles.rs` (its parts in `src/render/gles/`: shader sources, programs, textures, targets, draw, present, and the GL thread) | The handheld (OpenGL ES 3), and on the desktop the renderer after the GPU API in the default order (an OpenGL 3.3 core context on a hidden SDL window). | The same batches, drawn through OpenGL ES 3. A thread of its own holds the GL context; another prepares each part's batches one part ahead (`src/render/gl_batching.rs`). A batch whose pixels are all opaque and cannot fail the alpha test is drawn with the blend off by a copy of the shader without the test: the picture is the same, and the GPU can skip hidden pixels before shading them. On the desktop the same shader text runs under desktop GLSL's version line (`#version 330 core` in place of `#version 300 es`, swapped when the shader is compiled), the context is made on the GL thread on a window the game's thread creates, and that window is the one the player sees while the GL runs (the game's own window, which SDL's renderer is made on, is hidden): each frame's end goes to it as the handheld's goes to its panel, the target shown with the canvas's written pixels over it, and a frame the GL does not hold shown from the canvas's picture, with no read-back (a screenshot still brings the frame back into the canvas). The debug UI, which SDL's renderer draws, is not over the GL's frames. For machines without Vulkan or Direct3D 12 (not on macOS: there an OpenGL context can only be made on the main thread, and a Mac without Metal goes to the software renderer). Each desktop backend can be stopped and started again while the game runs (the advanced page's renderer swap, `platform::swap_renderer`): the GPU API's resources are released and its device destroyed after the window's renderer on it; the GL thread's context and window are destroyed (the game's own window is shown again, where the GL's was) once both of its threads are joined; a started backend draws every texture and the canvas up again as the frames name them. The 3D's shader is built once per kind of batch (`batches::ShaderKind`: textured or not, fogged or not, which alpha test, a second pass or none), with those choices as constants and only the vertex values the kind reads. |
+| GPU | `src/render/gpu.rs` (its parts by concern in `src/render/gpu/`: device, pipelines, targets, uploads, draw (a flush planned by `render/flush.rs`, its textures and transfers staged, then the copy pass and the render passes), readback, stretch (the frame stretched to a small picture)) | Desktop (Vulkan on Windows and Linux, Metal on macOS), through SDL's GPU API. | Fans become triangles in one buffer, grouped into batches that share states and texture (`src/render/batches.rs`), drawn with shaders written once for every API (`src/render/shaders/`: the scene's 3D, the glyph quads, the 2D canvas's overlay, and a few small ones for stretching, merging, mipmaps and sharp scaling). The picture a view's rear-view mirror is drawn from (the frame stretched to a small texture) stays on the card: it is stretched into a texture of its own, copied and loaded into the video texture by the card (`src/render/mirror.rs`; the smaller levels of mipmapping come from the same averages on the card), with nothing brought back and no wait for the frame's drawing; the software renderer, and a card that cannot keep the picture, read the frame back as before. |
+| OpenGL / OpenGL ES | `src/render/gles.rs` (its parts in `src/render/gles/`: shader sources, programs, textures, mirror, targets, draw, present, and the GL thread) | The handheld (OpenGL ES 3), and on the desktop the renderer after the GPU API in the default order (an OpenGL 3.3 core context on a hidden SDL window). | The same batches, drawn through OpenGL ES 3. A thread of its own holds the GL context; another prepares each part's batches one part ahead (`src/render/gl_batching.rs`). A batch whose pixels are all opaque and cannot fail the alpha test is drawn with the blend off by a copy of the shader without the test: the picture is the same, and the GPU can skip hidden pixels before shading them. A fan drawn again at once over the same places, without a depth write and blended by its alpha (the ground's second texture, a shadow over a hedge), joins the first fan's draw as its second pass, the shader making that blend. Where the GL lets a fragment shader read what the target holds (`GL_ARM_shader_framebuffer_fetch` and its depth form, which the handheld's has; the log line `a second pass over a first pass with an alpha` says which way it goes), a first fan with an alpha of its own (a cut-out) takes its second pass in the same way: the shader reads the target, blends the first pass onto it by the first pass's alpha and the second onto that, and a pixel the first pass's alpha test rejected keeps its depth as it was (the shader writes back the depth it read). A second pass may also add its colour (source alpha, one) in the same way. Without the extension such a pair stays two draws. The desktop renderers keep their batches. On the desktop the same shader text runs under desktop GLSL's version line (`#version 330 core` in place of `#version 300 es`, swapped when the shader is compiled), the context is made on the GL thread on a window the game's thread creates, and that window is the one the player sees while the GL runs (the game's own window, which SDL's renderer is made on, is hidden): each frame's end goes to it as the handheld's goes to its panel, the target shown with the canvas's written pixels over it, and a frame the GL does not hold shown from the canvas's picture, with no read-back (a screenshot still brings the frame back into the canvas). The debug UI, which SDL's renderer draws, is not over the GL's frames. For machines without Vulkan (not on macOS: there an OpenGL context can only be made on the main thread, and a Mac without Metal goes to the software renderer). Each desktop backend can be stopped and started again while the game runs (the advanced page's renderer swap, `shell::screen::swap_renderer`): the GPU API's resources are released and its device destroyed after the window's renderer on it; the GL thread's context and window are destroyed (the game's own window is shown again, where the GL's was) once both of its threads are joined; a started backend draws every texture and the canvas up again as the frames name them. The 3D's shader is built once per kind of batch (`batches::ShaderKind`: textured or not, fogged or not, which alpha test, a second pass or none), with those choices as constants and only the vertex values the kind reads. The rear-view mirror's picture stays on the card here too (`src/render/gles/mirror.rs`): a shader stretches the frame into layers of the texture arrays, the copy and the load are copies between layers, the smaller levels are made from the loaded layer; the game's thread does not wait for the GL. |
 | Software | `src/render/software.rs`, `src/render/rasteriser.rs` (the four-lane row path in `rasteriser/simd.rs`, the texel reads in `rasteriser/texels.rs`) | Anywhere, as the fallback or by choice. | The processor fills every triangle, with a depth buffer, texturing, blending and fog as the states say. The picture is cut into tiles spread over the processor's cores; the result is identical to one thread's. With the graphics page's mipmapping on, a textured triangle that is smaller on the screen than its texture reads a smaller copy of the texture (each texel the average of four of the level above, made the first time the texture is drawn and again when it is written), chosen for the triangle from how its texels change across the screen; with it off, the first level only, as before. The OpenGL renderer does the same on the GPU (its texture arrays get their smaller levels the first time a drawn triangle asks for them, so a game that never turns mipmapping on pays nothing; the levels add a third to each array's memory); the GPU API renderer does the same (its textures are made with their levels, uploaded from the same averages, and a sampler that reads linearly inside the nearest smaller level is bound for a mipmapping batch; the levels are made the first time a batch asks, which makes the textures again, and add a third to each texture's memory). |
 
 `src/render/choice.rs` picks one at start: the GPU API first, then OpenGL, then the software
@@ -150,7 +167,7 @@ screen's pixel format (always 32 bits a pixel, XRGB):
 - text: `src/text/` draws strings glyph by glyph (`gfx::blit_glyph`; see [Fonts](Fonts));
 - boxes and bars: `gfx::rect` and the bar blitters.
 
-`src/platform/mod.rs` holds that picture (`Screen`) and `src/shell/frame.rs` puts it on the window when the game
+`src/shell/screen.rs` holds that picture (`Screen`) and `src/shell/frame.rs` puts it on the window when the game
 shows a frame.
 
 On the GPU renderers, 2D and 3D have to be combined, because the 3D is on the GPU and the 2D
@@ -172,6 +189,29 @@ the low-resolution 3D, stays what the 2D after the 3D is drawn over; at the fram
 takes the large picture wherever the frame is unchanged since the 3D and the frame's own enlarged
 picture elsewhere (text and buttons over the models). The software rasteriser draws the models at
 the frame's size.
+
+With anti-aliasing chosen on the graphics page (GPU API and desktop OpenGL renderers), each flush's
+3D goes through multisampled colour and depth targets: the target's picture so far is copied into
+them, the batches drawn, and the samples resolved back into the target when the pass ends, so the
+2D and every read-back still see one sample a pixel. The depth stays multisampled across the
+flushes of a frame.
+Anisotropic filtering is the scene samplers' anisotropy (with a blended mipmap step), and
+changes nothing else (`src/render/gpu/multisample.rs`, `src/render/gles/multisample.rs`).
+
+With sharp scaling chosen and the 3D resolution under 100 %, the small 3D comes back over the screen
+through a pass of its own in place of the card's blit (`src/render/gpu/sharp.rs`, `sharp.frag`; the
+OpenGL renderer's `SHARP_FS`; the software one's `Small::enlarge_to`): each screen pixel reads the
+small picture at the place `rc2k_core::gfx::sharp_scaling` works out, whole pixels where the scale
+covers them and a blend across their edges only.
+
+How a 3D drawn at another size than the screen's is made is one plan for every renderer
+(`rc2k_core/src/gfx/scaled_frame.rs`, with the arithmetic in `render_scale.rs`): a race's 3D at a
+share of the screen (drawn small, then brought back over the screen) and a menu's 3D at the
+window's size (the picture so far enlarged, the 3D over it, the same 3D again in the frame's own
+picture) are two kinds of frame, each a list of passes, their sizes and their order. The GPU API
+backend walks the plan in `scaled_passes` (`src/render/gpu/draw.rs`), the OpenGL one in
+`draw_scaled` (`src/render/gles/targets.rs`), and the software renderer takes its sizes from it
+(`src/render/small_frame.rs`).
 
 ## Views side by side on several threads
 
@@ -227,9 +267,9 @@ are described in [Threads and shared state](Threads-and-shared-state).
 | What a render state means to a GPU | `src/render/batches.rs` (`batches/keys.rs`, `batches/build.rs`) |
 | The software rasteriser | `src/render/rasteriser.rs` |
 | Which renderer starts | `src/render/choice.rs` |
-| Drawing on several threads | `src/scene/workers.rs`, `src/scene/workers/list_runs.rs`, `src/memory/part_cell.rs` |
-| The screen's memory and the window | `src/platform/mod.rs` |
+| Drawing on several threads | `src/scene/workers.rs`, `src/scene/workers/list_runs.rs`, `rc2k_base/src/memory/part_cell.rs` |
+| The screen's memory and the window | `src/shell/screen.rs` |
 
 Next: [Sound and music](Sound-and-music). See also [Module-scene](Module-scene),
-[Module-render](Module-render), [Module-d3d](Module-d3d), [Module-gfx](Module-gfx),
+[Module-render](Module-render), [Module-draw-calls](Module-draw-calls), [Module-gfx](Module-gfx),
 [Object files](Object-files), [Course files](Course-files).

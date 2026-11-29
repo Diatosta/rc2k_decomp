@@ -76,8 +76,8 @@ from a PC) is the case that has been tried.
    folder only once it holds something.)
 2. Open the Files app: Browse, On My iPhone, Rally Championship.
 3. Copy the game's folder there, or a zip of it (from iCloud Drive, AirDrop, a USB stick, or a
-   computer's file sharing: Finder or iTunes show the same folder). The game's folder may be one
-   level inside the zip. A zip larger than 4 GB, or an encrypted one, is not read.
+   computer's file sharing: Finder or iTunes show the same folder). The game's folder may be up to
+   three folders inside the zip. A zip larger than 4 GB, or an encrypted one, is not read.
 4. Start the app again. A zip is unpacked first, which takes a moment.
 
 `var` and `savedata` are written there too, so saved games stay when the app is installed

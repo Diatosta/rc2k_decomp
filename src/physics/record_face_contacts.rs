@@ -22,7 +22,7 @@ pub fn record_faces(course: &Course, n: u32) -> Result<(u32, u32), Refused> {
 pub fn steps(
     c: &ContactInputs<'_>,
     record: u32,
-    scene: &crate::scene::owner::Scene,
+    reads: &crate::scene::physics_reads::PhysicsReads<'_>,
     car: &mut Car,
 ) -> Result<(), Refused> {
     let (first, last) = record_faces(c.course, record)?;
@@ -30,7 +30,7 @@ pub fn steps(
         first,
         last,
         c.course.course.borrow().course_face_count,
-        |number| face_contact::steps(c, number, scene, car),
+        |number| face_contact::steps(c, number, reads, car),
     )?;
     Ok(())
 }

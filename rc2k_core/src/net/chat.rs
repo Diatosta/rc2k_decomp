@@ -73,10 +73,11 @@ pub fn shown_port(port: u32) -> u32 {
     if port == 0 { DEFAULT_PORT } else { port }
 }
 
-/// The most players as typed, held to 2 .. 8 (signed), and to 4 with `notice_kind` 2.
-pub fn most_players(typed: u32, notice_kind: u8) -> u32 {
+/// The most players as typed, held to 2 .. 8 (signed), and to 4 where `held_to_four` (the
+/// limited edition: `lists::LIMITED_EDITION`).
+pub fn most_players(typed: u32, held_to_four: bool) -> u32 {
     let n = (typed as i32).clamp(2, 8);
-    (if notice_kind == 2 { n.min(4) } else { n }) as u32
+    (if held_to_four { n.min(4) } else { n }) as u32
 }
 
 #[cfg(test)]
@@ -138,10 +139,10 @@ mod tests {
 
     #[test]
     fn players() {
-        assert_eq!(most_players(1, 0), 2);
-        assert_eq!(most_players(9, 0), 8);
-        assert_eq!(most_players(u32::MAX, 0), 2);
-        assert_eq!(most_players(6, 2), 4);
-        assert_eq!(most_players(3, 2), 3);
+        assert_eq!(most_players(1, false), 2);
+        assert_eq!(most_players(9, false), 8);
+        assert_eq!(most_players(u32::MAX, false), 2);
+        assert_eq!(most_players(6, true), 4);
+        assert_eq!(most_players(3, true), 3);
     }
 }

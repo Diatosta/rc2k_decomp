@@ -8,7 +8,7 @@
 //! - 0x10.. n: extended glyph (((code - 0x10) << 8 | n) >> 1) + number of normal glyphs;
 //! - other: x -= code.
 //!
-//! Except in `MODE_AT_X` each line is measured before it is drawn. In `MODE_MEASURE` nothing is
+//! Except in `FontMode::AtX` each line is measured before it is drawn. In `FontMode::Measure` nothing is
 //! drawn and the font object is updated instead.
 
 use crate::errors::Refused;
@@ -151,7 +151,7 @@ pub fn refusal<T>(result: Result<T, AdaptError>) -> Result<T, Refused> {
     }
 }
 
-/// `font` is changed only in `MODE_MEASURE`. An error can only come from the blitter; by then
+/// `font` is changed only in `FontMode::Measure`. An error can only come from the blitter; by then
 /// earlier glyphs are drawn. The text is read up to where the core stops (a text that does not end
 /// is refused).
 pub fn draw_text(
@@ -178,7 +178,7 @@ pub fn draw_text(
 }
 
 /// `draw_text` with the font named by its handle. The object is only written (it
-/// only changes in `MODE_MEASURE`) if the canvas keeps font changes.
+/// only changes in `FontMode::Measure`) if the canvas keeps font changes.
 pub fn draw_text_at(
     font: impl Into<FontRef>,
     text: &(impl Bytes + ?Sized),

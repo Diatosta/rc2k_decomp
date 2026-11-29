@@ -41,7 +41,7 @@ pub fn pick_replay_camera(race: &Race, wish: u32) -> Result<Option<u32>, Refused
     let mode = kept_mode(
         mode,
         || race.car_blocks().cars[0].car_kind,
-        || race.shared.view.get().players.get() != 1,
+        || race.shared.view().players != 1,
         || race.car_blocks().cars[1].car_kind,
     );
     Ok(Some(mode))

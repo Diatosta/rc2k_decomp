@@ -14,6 +14,8 @@ pub const LAST_RACE: u32 = 0xDE;
 pub const GIVEN_FILE: u32 = 0xDD;
 /// The slots from which the game's own replays are numbered.
 pub(crate) const OWN_FROM: u32 = 100;
+/// The slots of the auto-saved replays: from here, one for each file.
+pub const AUTO_FROM: u32 = 0x200;
 
 /// A replay's file by its slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,6 +28,8 @@ pub enum ReplayFile {
     Own(u32),
     /// A file named when the program was started.
     Given,
+    /// `savedata\replay\autoN`, the auto-saved replay `N`, numbered from `AUTO_FROM`.
+    Auto(usize),
 }
 
 impl ReplayFile {
@@ -36,6 +40,12 @@ impl ReplayFile {
             Self::Given
         } else if slot < OWN_FROM {
             Self::Saved(slot)
+        } else if let Some(file) = slot
+            .checked_sub(AUTO_FROM)
+            .map(|file| file as usize)
+            .filter(|&file| file < crate::saves::auto_slots::Kind::Replay.count())
+        {
+            Self::Auto(file)
         } else {
             Self::Own(slot - OWN_FROM)
         }
@@ -56,7 +66,7 @@ pub enum Step {
 }
 
 /// One frame on (`frame` + 1; past 99 the next block from frame 0).
-pub fn step(open: bool, block: u32, frame: u32, blocks: u32, play_end: u32) -> Step {
+pub fn step(open: bool, block: u32, frame: u32, blocks: u32, play_end: Option<u32>) -> Step {
     if !open {
         return Step::Closed;
     }
@@ -74,10 +84,8 @@ pub fn step(open: bool, block: u32, frame: u32, blocks: u32, play_end: u32) -> S
         };
     }
     let block = block.wrapping_add(1);
-    if block >= play_end {
-        return Step::PlayEnd {
-            end: block == play_end,
-        };
+    if let Some(end) = play_end.filter(|&end| block >= end) {
+        return Step::PlayEnd { end: block == end };
     }
     Step::On {
         block,
@@ -374,11 +382,8 @@ pub enum Action {
     MarkIn,
     /// The second mark at the block shown.
     MarkOut,
-    /// Play from the start, or from here.
-    PlayHere {
-        /// From the block and frame shown, not from the start.
-        from_here: bool,
-    },
+    /// Play from the block and frame shown.
+    PlayHere,
     /// Play the marked clip.
     PlayMarked,
     /// 0x23: from the start again and again until a key ends a play.
@@ -442,7 +447,7 @@ impl Action {
             3 => Goto(self::Goto::Back(10)),
             4 => Goto(self::Goto::Back(1)),
             5 => FrameBack,
-            6 => PlayHere { from_here: false },
+            6 | 0x22 => PlayHere,
             7 => FrameOn,
             8 => Goto(self::Goto::On(1)),
             9 => Goto(self::Goto::On(10)),
@@ -476,7 +481,6 @@ impl Action {
             0x1F => Step { back: false },
             0x20 => Undo { end_edit: true },
             0x21 => EndEdit,
-            0x22 => PlayHere { from_here: true },
             0x23 => PlayAgain,
             0x24 => EditAndStep {
                 camera: 1,
@@ -655,12 +659,18 @@ mod tests {
         assert_eq!(ReplayFile::of(0xDE), ReplayFile::LastRace);
         assert_eq!(ReplayFile::of(99), ReplayFile::Saved(99));
         assert_eq!(ReplayFile::of(105), ReplayFile::Own(5));
-        assert_eq!(ReplayFile::of(GIVEN_FILE), ReplayFile::Given);
-        assert_eq!(step(false, 0, 0, 9, 9), Step::Closed);
-        assert_eq!(step(true, 9, 0, 9, 9), Step::AtLast { last: true });
-        assert_eq!(step(true, 10, 0, 9, 9), Step::AtLast { last: false });
+        assert_eq!(ReplayFile::of(AUTO_FROM), ReplayFile::Auto(0));
+        assert_eq!(ReplayFile::of(AUTO_FROM + 19), ReplayFile::Auto(19));
         assert_eq!(
-            step(true, 3, 5, 9, 9),
+            ReplayFile::of(AUTO_FROM + 20),
+            ReplayFile::Own(AUTO_FROM + 20 - 100)
+        );
+        assert_eq!(ReplayFile::of(GIVEN_FILE), ReplayFile::Given);
+        assert_eq!(step(false, 0, 0, 9, Some(9)), Step::Closed);
+        assert_eq!(step(true, 9, 0, 9, Some(9)), Step::AtLast { last: true });
+        assert_eq!(step(true, 10, 0, 9, Some(9)), Step::AtLast { last: false });
+        assert_eq!(
+            step(true, 3, 5, 9, Some(9)),
             Step::On {
                 block: 3,
                 frame: 6,
@@ -668,15 +678,23 @@ mod tests {
             }
         );
         assert_eq!(
-            step(true, 3, 99, 9, 9),
+            step(true, 3, 99, 9, Some(9)),
             Step::On {
                 block: 4,
                 frame: 0,
                 read: true
             }
         );
-        assert_eq!(step(true, 3, 99, 9, 4), Step::PlayEnd { end: true });
-        assert_eq!(step(true, 3, 99, 9, 2), Step::PlayEnd { end: false });
+        assert_eq!(step(true, 3, 99, 9, Some(4)), Step::PlayEnd { end: true });
+        assert_eq!(step(true, 3, 99, 9, Some(2)), Step::PlayEnd { end: false });
+        assert_eq!(
+            step(true, 3, 99, 9, None),
+            Step::On {
+                block: 4,
+                frame: 0,
+                read: true
+            }
+        );
     }
 
     #[test]

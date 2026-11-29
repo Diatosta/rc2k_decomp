@@ -1,26 +1,15 @@
-//! Each of a page's pieces drawn at its place: a plain text piece as its string in the font of its
-//! marks; else by the item's kind: an edit its text (with the caret after it while it is edited), a
-//! text its string and the item's appended text, an action its drawing action. Refused: no pieces.
-//! The caller has locked the surface.
+//! Each of a page's pieces drawn at its place, by its role: a link's text or an edit's label as its
+//! string in the font its marks give it, an edit's field its text (with the caret after it while it
+//! is edited), a text its string and the item's appended text. Refused: no pieces. The caller has
+//! locked the surface.
 
 use crate::errors::{BadInput, Refused};
 use crate::install::installer::{draw_string, draw_text, push_string_by_id, store_text};
-use crate::install::lay_out_pieces::{Piece, item_of};
-use crate::install::vars::InstallerPages;
+use crate::install::page_fonts::{MEASURING_FONT, drawing_font};
+use crate::install::page_pieces::{Piece, end_text_line, item_of};
 use crate::strings::owner::Strings;
-use rc2k_core::install::model::{Kind, PageDef};
+use rc2k_core::install::model::{Kind, PageDef, TextKind};
 use rc2k_core::install::pieces::{self, Way};
-
-fn font(
-    install: &crate::install::owner::Install,
-    index: u32,
-) -> Result<crate::gfx::typefaces::FontId, BadInput> {
-    crate::install::vars::InstallerPages::font_of(install, index)
-}
-
-fn colour(install: &crate::install::owner::Install, marks: u8, kind: u32) -> u32 {
-    InstallerPages::kind_font(install, pieces::colour_at(marks, kind)) as u32
-}
 
 /// `path` kept whole when it and the `caret` after it fit in `widest` pixels (`width` measures a
 /// text); else its end with "..." in place of the start, as much of the end as fits, so the caret
@@ -58,7 +47,6 @@ fn fit_path_end(path: &[u8], caret: &[u8], widest: u32, width: impl Fn(&[u8]) ->
 
 pub(super) fn draw_pieces(
     so: crate::strings::append_string_by_id::StringOwners<'static>,
-    install: &'static crate::install::owner::Install,
     def: &PageDef,
     laid: &[Piece],
     strings: &'static Strings,
@@ -68,14 +56,14 @@ pub(super) fn draw_pieces(
         return Err(BadInput("a page of no pieces").into());
     }
     for piece in laid {
-        let first = piece.marks;
+        let marks = piece.marks;
         let (x, y) = (piece.x, piece.y);
-        match Way::of(first, piece.kind) {
+        match piece.role.way() {
             Way::String { font_kind } => {
                 draw_string(
                     so,
                     piece.text as u32,
-                    font(install, colour(install, first, font_kind))?,
+                    drawing_font(font_kind, marks)?,
                     x,
                     y,
                     gfx,
@@ -85,17 +73,17 @@ pub(super) fn draw_pieces(
                 let Kind::Edit(edit) = &item_of(def, piece)?.kind else {
                     return Err(BadInput("an edit piece of an item that is no edit").into());
                 };
-                let edit_font = font(install, colour(install, first, u32::from(edit.font_kind)))?;
+                let edit_font = drawing_font(TextKind::Field, marks)?;
                 let mut text = edit.text.clone();
                 let mut caret = Vec::new();
-                let with_caret = pieces::caret(first, edit.flags());
+                let with_caret = pieces::caret(marks, edit.editing, edit.shows_caret);
                 if with_caret {
                     push_string_by_id(so, &mut caret, 4);
                 }
                 if SHOWN_BY_ITS_END {
                     // The folder's path is shown by its end when it is longer than the field,
                     // measured with the measuring font of the field's kind.
-                    let measuring = crate::install::page_state::edit_font(install, edit.font_kind)?;
+                    let measuring = MEASURING_FONT;
                     text = fit_path_end(&text, &caret, u32::from(edit.width), |t| {
                         let mut t = t.to_vec();
                         t.push(0);
@@ -128,20 +116,12 @@ pub(super) fn draw_pieces(
                 let mut text = Vec::new();
                 push_string_by_id(so, &mut text, piece.text as u32);
                 if ends_line {
-                    crate::install::end_text_line::end_text_line(&mut text);
+                    end_text_line(&mut text);
                 }
                 text.push(0);
                 store_text(&strings.text.buffer.text, &text);
-                draw_text(
-                    font(install, colour(install, first, u32::from(font_kind)))?,
-                    &text,
-                    x,
-                    y,
-                    gfx,
-                )?;
+                draw_text(drawing_font(font_kind, marks)?, &text, x, y, gfx)?;
             }
-            Way::Action => return Err(BadInput("an action item (the pages hold none)").into()),
-            Way::Other => {}
         }
     }
     Ok(())

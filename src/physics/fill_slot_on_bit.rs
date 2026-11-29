@@ -17,7 +17,7 @@ pub(super) fn fill_slot_on_bit(
     work: &mut RaceWork,
     car: &mut Car,
     bit: u32,
-    scene: &crate::scene::owner::Scene,
+    reads: &crate::scene::physics_reads::PhysicsReads<'_>,
 ) -> Result<(), Refused> {
     let (_, cleared) = take_bit(car.parts_present, bit);
     let Some(cleared) = cleared else {
@@ -27,5 +27,5 @@ pub(super) fn fill_slot_on_bit(
         return Err(BadInput("a part past 0xFF").into());
     };
     car.parts_present = cleared;
-    fill_race_slot(numbers, work, car, part, scene)
+    fill_race_slot(numbers, work, car, part, reads)
 }

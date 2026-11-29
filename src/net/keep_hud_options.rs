@@ -6,10 +6,7 @@ pub(super) fn keep_hud_options(
     shared: &RaceShared,
     net: &crate::net::owner::Net,
 ) -> Result<(), crate::errors::BadInput> {
-    shared
-        .state
-        .results
-        .hud_bits_current
-        .set(own_block(shared, net.race_slot.player())?.option_bits);
+    shared.state.data_mut().results.hud_bits_current =
+        own_block(shared, net.race_slot.player())?.option_bits;
     Ok(())
 }

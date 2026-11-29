@@ -13,6 +13,7 @@
 // The commands run on macOS only; the other Unix systems build the module for its tests.
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
+use crate::install::tree_walk::{Kind, Links, Unreadable, walk};
 use std::path::{Path, PathBuf};
 
 /// The installed bundle's name.
@@ -51,17 +52,24 @@ fn destinations() -> Vec<PathBuf> {
 /// The folder `from` copied to `to` with its links and permissions.
 fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
-    for entry in std::fs::read_dir(from)? {
-        let entry = entry?;
-        let (source, target) = (entry.path(), to.join(entry.file_name()));
-        let kind = entry.file_type()?;
-        if kind.is_symlink() {
+    let walked = walk(from, Links::Keep);
+    if let Some(Unreadable { folder, reason }) = walked.unreadable.into_iter().next() {
+        return Err(std::io::Error::new(
+            reason.kind(),
+            format!("{}: {reason}", folder.display()),
+        ));
+    }
+    for node in walked.nodes {
+        let target = to.join(&node.path);
+        match node.kind {
+            Kind::Folder => std::fs::create_dir_all(&target)?,
+            Kind::File => {
+                std::fs::copy(from.join(&node.path), &target)?;
+            }
             #[cfg(unix)]
-            std::os::unix::fs::symlink(std::fs::read_link(&source)?, &target)?;
-        } else if kind.is_dir() {
-            copy_tree(&source, &target)?;
-        } else {
-            std::fs::copy(&source, &target)?;
+            Kind::Link(destination) => std::os::unix::fs::symlink(destination, &target)?,
+            #[cfg(not(unix))]
+            Kind::Link(_) => {}
         }
     }
     Ok(())
@@ -176,6 +184,37 @@ pub fn remove() {
             place.display()
         ));
     }
+}
+
+/// On macOS a program started from its `.app` bundle (from Finder, or `open`) runs in `/`.
+/// - An installed bundle (it holds `Contents/Resources/files`) reads the game's files from
+///   itself and runs in the user's Application Support folder, where `var` and `savedata` are
+///   written; the bundle is not written to.
+/// - Any other bundle (`<folder>/<name>.app/Contents/MacOS/rc2k`) makes the folder that holds
+///   it current, as `linux/rc2k` is started in the game's folder.
+///
+/// The folder made current; None for a program outside a bundle (started where it is to run);
+/// the error when the folder cannot be made current.
+#[cfg(target_os = "macos")]
+pub fn enter_folder() -> std::io::Result<Option<std::path::PathBuf>> {
+    let exe = std::env::current_exe()?;
+    let Some(bundle) = bundle_of(&exe) else {
+        return Ok(None);
+    };
+    let files = files_in(&bundle);
+    if files.is_dir()
+        && let Some(support) = support_folder()
+    {
+        std::fs::create_dir_all(&support)?;
+        std::env::set_current_dir(&support)?;
+        crate::files::redirect::add("files", &files.to_string_lossy());
+        return Ok(Some(support));
+    }
+    let Some(folder) = bundle.parent() else {
+        return Ok(None);
+    };
+    std::env::set_current_dir(folder)?;
+    Ok(Some(folder.to_path_buf()))
 }
 
 #[cfg(test)]

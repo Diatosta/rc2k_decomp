@@ -39,8 +39,8 @@ pub struct Leaving {
     pub left_with_carry: bool,
     /// The screen loop asks whether to leave.
     pub ask_leave: bool,
-    /// What the screen being left returns: -1 on going back, or a value the screen picked.
-    pub result: u32,
+    /// What the screen being left returns: none on going back, or a value the screen picked.
+    pub result: Option<u32>,
 }
 
 impl Leaving {
@@ -48,7 +48,7 @@ impl Leaving {
     pub fn go_back(&mut self) {
         self.event_left = false;
         self.leave_screen = true;
-        self.result = u32::MAX;
+        self.result = None;
     }
 
     /// `menu::ask_to_leave`.
@@ -63,12 +63,12 @@ impl Leaving {
     }
 }
 
-/// A yes/no question's state: 1 on a screen that asks, the answer (1 yes, 0 no) and whether it
+/// A yes/no question's state: whether the screen asks, the answer (yes or no) and whether it
 /// was answered (`CaptionTables.left_by_key`, which the screen loops also read as "left").
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Question {
     pub asking: bool,
-    pub answer: u32,
+    pub yes: bool,
     pub answered: bool,
 }
 
@@ -84,7 +84,7 @@ impl Question {
         let Some(yes) = said else {
             return false;
         };
-        self.answer = yes as u32;
+        self.yes = yes;
         self.answered = true;
         leaving.go_back();
         true
@@ -92,23 +92,23 @@ impl Question {
 
     /// `menu::confirm_leaving` before the question's screen: no answer yet.
     pub fn begin(&mut self) {
-        self.answer = 0;
+        self.yes = false;
     }
 
     /// `menu::confirm_leaving` after it: an answered question's switches and answer
     /// cleared; then yes leaves the screen and the event. The answer left.
-    pub fn confirm(&mut self, leaving: &mut Leaving) -> u32 {
+    pub fn confirm(&mut self, leaving: &mut Leaving) -> bool {
         if self.answered {
             leaving.event_left = false;
             leaving.leave_screen = false;
             self.answered = false;
-            self.answer = 0;
+            self.yes = false;
         }
-        if self.answer == 1 {
+        if self.yes {
             leaving.event_left = true;
             leaving.leave_screen = true;
         }
-        self.answer
+        self.yes
     }
 }
 
@@ -125,7 +125,7 @@ mod tests {
         l.go_back();
         assert_eq!(
             (l.event_left, l.leave_screen, l.result),
-            (false, true, u32::MAX)
+            (false, true, None)
         );
         l.leave_with_carry();
         l.ask_to_leave();
@@ -137,15 +137,15 @@ mod tests {
         let mut l = Leaving::default();
         assert!(!q.answer_key(&mut l, None) && l == Leaving::default());
         assert!(q.answer_key(&mut l, Some(true)));
-        assert_eq!((q.answer, q.answered, l.leave_screen), (1, true, true));
+        assert_eq!((q.yes, q.answered, l.leave_screen), (true, true, true));
         // Answered on the question's screen: cleared, not leaving.
-        assert_eq!(q.confirm(&mut l), 0);
+        assert!(!q.confirm(&mut l));
         assert_eq!(
             (q.answered, l.event_left, l.leave_screen),
             (false, false, false)
         );
-        q.answer = 1;
-        assert_eq!(q.confirm(&mut l), 1);
+        q.yes = true;
+        assert!(q.confirm(&mut l));
         assert_eq!((l.event_left, l.leave_screen), (true, true));
     }
 }

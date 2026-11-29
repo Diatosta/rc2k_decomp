@@ -18,12 +18,12 @@ fn box_values(place: [f32; 2], size: [f32; 2]) -> [[u8; 10]; 4] {
 }
 
 pub(super) fn run_pong(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     race: &crate::race::owner::Race,
     pong: &Pong,
     fl: &WindscreenFlakes,
     scene: &crate::scene::owner::Scene,
-    cheats: &crate::menu::cheats_store::Cheats,
+    cheats: &crate::game_data::cheats_store::Cheats,
     effects: &crate::effects::owner::Effects,
 ) -> Result<(), Refused> {
     use crate::effects::draw_pong_box::draw_pong_box;

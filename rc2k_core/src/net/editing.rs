@@ -1,12 +1,11 @@
-//! The network screens' text being edited: one item's text at a time (the item noted, -1 for
-//! none), 64 bytes kept for Escape, characters added while the text is narrower than allowed.
+//! The network screens' text being edited: one item's text at a time (the item noted, or none
+//! when none), 64 bytes kept for Escape, characters added while the text is narrower than allowed.
 //! Like `crate::install::edits`, with the network's own keys and room.
 
 use crate::Invalid;
+use crate::input::key_meaning::KeyMeaning;
 use crate::strings::bytes::Bytes;
 
-/// The item edited when none is.
-pub const NOT_EDITING: u32 = u32::MAX;
 /// A text's bytes (cleared, and kept for Escape).
 pub const TEXT_LEN: usize = 0x40;
 /// The most characters a text takes.
@@ -31,11 +30,11 @@ pub enum EditKey {
 
 impl EditKey {
     pub fn of(key: u8) -> EditKey {
-        match key {
-            1 => EditKey::Escape,
-            0x1C => EditKey::Enter,
-            0x6E => EditKey::Clear,
-            0x0E => EditKey::Backspace,
+        match KeyMeaning::of(key) {
+            KeyMeaning::Escape => EditKey::Escape,
+            KeyMeaning::Enter => EditKey::Enter,
+            KeyMeaning::Delete => EditKey::Clear,
+            KeyMeaning::Backspace => EditKey::Backspace,
             _ => EditKey::Other,
         }
     }
@@ -115,14 +114,15 @@ impl Setting {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::input::scan_codes;
 
     #[test]
     fn keys() {
-        assert_eq!(EditKey::of(1), EditKey::Escape);
-        assert_eq!(EditKey::of(0x1C), EditKey::Enter);
-        assert_eq!(EditKey::of(0x6E), EditKey::Clear);
-        assert_eq!(EditKey::of(0x0E), EditKey::Backspace);
-        assert_eq!(EditKey::of(0x1E), EditKey::Other);
+        assert_eq!(EditKey::of(scan_codes::ESCAPE), EditKey::Escape);
+        assert_eq!(EditKey::of(scan_codes::ENTER), EditKey::Enter);
+        assert_eq!(EditKey::of(scan_codes::DELETE), EditKey::Clear);
+        assert_eq!(EditKey::of(scan_codes::BACKSPACE), EditKey::Backspace);
+        assert_eq!(EditKey::of(scan_codes::A), EditKey::Other);
         assert_eq!(last_char(b"abc\0"), Ok(Some(2)));
         assert_eq!(last_char(b"\0x"), Ok(None));
         assert!(last_char(b"ab").is_err());

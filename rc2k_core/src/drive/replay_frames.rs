@@ -129,12 +129,16 @@ pub fn plays_inputs(mode: u32) -> bool {
     mode == PLAYING
 }
 
-/// Whether the frame drawn is a replay's, so drawn as its blocks' layouts say: while a replay
-/// plays, or while the replay viewer draws its still frame (`still`), which it does before the
-/// replay is first played too.
-pub fn draws_replay(mode: u32, still: bool) -> bool {
-    mode == PLAYING || still
+/// Whether the frame drawn is a replay's, so drawn as its blocks' layouts say (the views, their
+/// cars and the split): while the replay viewer is open, which plays its replay in this mode and
+/// puts the mode to it from the replay's opening (`VIEWER_MODE`), so that the still frame is drawn
+/// as the play draws it before the replay was first played too.
+pub fn draws_replay(mode: u32) -> bool {
+    mode == PLAYING
 }
+
+/// The mode while the replay viewer is open, its still frames as well as its play.
+pub const VIEWER_MODE: u32 = PLAYING;
 
 /// Whether a car's inputs are recorded: None unless recording; else for the cars below the
 /// race's count (`RaceView.players`, asked only while recording).
@@ -283,13 +287,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_replay_is_drawn_while_it_plays_or_stands_still_in_the_viewer() {
-        assert!(draws_replay(PLAYING, false));
-        assert!(draws_replay(PLAYING, true));
-        // The viewer's still frame before the replay was first played.
-        assert!(draws_replay(0, true));
-        assert!(!draws_replay(RECORDING, false));
-        assert!(!draws_replay(0, false));
+    fn a_replay_is_drawn_while_the_viewer_shows_it() {
+        assert!(draws_replay(PLAYING));
+        // The viewer's still frame before the replay was first played: the viewer's mode.
+        assert!(draws_replay(VIEWER_MODE));
+        // A race being recorded, and the race the game holds before any (the mode the viewer
+        // found when opened from the menus).
+        assert!(!draws_replay(RECORDING));
+        assert!(!draws_replay(0));
     }
 
     #[test]

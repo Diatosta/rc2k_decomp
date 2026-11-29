@@ -10,6 +10,7 @@ use crate::physics::camera_store::CameraWork;
 use crate::physics::camera_view::record;
 use crate::physics::car_store::Car;
 use crate::race::groups_store::ViewAndRecords;
+use crate::race::line_shake_store::LineAndShake;
 use crate::race::view_vars_store::ViewRecord;
 
 /// The exact version, for `physics::update_camera`: `s` the view's record.
@@ -18,9 +19,9 @@ pub fn take_first_view(
     car: &Car,
     view_records: &DrawArc<ViewAndRecords>,
     s: &ViewRecord,
-    scene: &crate::scene::owner::Scene,
+    shake: &LineAndShake,
 ) -> Result<(), crate::errors::BadInput> {
-    camera.view_a_offset = x87_1(s.offset_bits(), scene);
+    camera.view_a_offset = shaken_offset(s.offset_bits(), shake);
     take_figures(
         s,
         [
@@ -54,23 +55,15 @@ pub(super) fn take_figures(s: &ViewRecord, floats: [&mut [f32; 3]; 3], dwords: [
 
 // ---- the x87 arithmetic ----
 
-/// (`[s + 4]` .. `[s + 0xC]` the record's offset, passed by value) `[view_a_offset] = [s + 4] +
-/// [camera_shake_x]`
-fn x87_1(offset: [u32; 3], scene: &crate::scene::owner::Scene) -> [f32; 3] {
-    let shake = *scene.line_and_shake();
-    let t0 = ld(offset[0]);
-    let t1 = ld(shake.camera_shake_x);
-    let t2 = t0 + t1;
-    let o0 = stf(t2);
-    let t3 = ld(offset[1]);
-    let t4 = ld(shake.camera_shake_y);
-    let t5 = t3 + t4;
-    let o1 = stf(t5);
-    let t6 = ld(offset[2]);
-    let t7 = ld(shake.camera_shake_z);
-    let t8 = t6 + t7;
-    let o2 = stf(t8);
-    [o0, o1, o2]
+/// The record's offset (passed by value) plus the camera shake, each part stored as a float:
+/// `[view_offset] = [offset] + [camera_shake]`, as plain Rust over `X`.
+pub(super) fn shaken_offset(offset: [u32; 3], shake: &LineAndShake) -> [f32; 3] {
+    let shakes = [
+        shake.camera_shake_x,
+        shake.camera_shake_y,
+        shake.camera_shake_z,
+    ];
+    std::array::from_fn(|axis| stf(ld(offset[axis]) + ld(shakes[axis])))
 }
 
 #[cfg(test)]
@@ -96,9 +89,9 @@ mod reference_vectors {
                 crate::test_support::own::race()
                     .physics
                     .camera_mut()
-                    .view_a_offset = x87_1(
+                    .view_a_offset = shaken_offset(
                     [4, 8, 0xC].map(|o| crate::math::x87_mem::Base::dword(a[0], o)),
-                    crate::test_support::own::scene(),
+                    &crate::test_support::own::race().shared.line_and_shake(),
                 );
             },
         }]

@@ -21,12 +21,24 @@
 //! pasting and camera editing work on them unchanged.
 
 use crate::race::layouts;
+use crate::race::lights::PlayerCars;
 use crate::race::replay::HEADER_MAGIC;
 
 /// The header's first dword of a replay of this format, "RC2R".
 pub const MAGIC: u32 = 0x5232_4352;
 /// The header's version (the first format's are 0x50400 and 0x50401).
 pub const VERSION: u32 = 0x0002_0000;
+/// Where the header keeps its magic.
+pub const MAGIC_AT: usize = 0;
+/// Where the header keeps its version.
+pub const VERSION_AT: usize = 8;
+/// Where the header keeps the date the replay was made (packed local time).
+pub const DATE_AT: usize = 0xC;
+/// Where the header keeps the replay's name.
+pub const NAME_AT: usize = 0x10;
+/// Where the header keeps the cars' header (`viewer_flow::CAR_HEADER_LEN` bytes of the race's
+/// settings, the sealed part and the physics switches).
+pub const CARS_AT: usize = 0x30;
 /// Where the header keeps the extension's length (the first format's header has zero there).
 pub const EXT_LEN_AT: usize = 0x1B0;
 /// The header's bytes before the extension.
@@ -628,6 +640,14 @@ impl Extension {
             .fold(0, |m, (n, _)| m | 1 << n)
     }
 
+    /// A network race's (one with cars recorded by their states: driven on other machines) human
+    /// players' cars, bit n for car n (at most `MAX_CARS`, as read); none for a race of one
+    /// machine.
+    pub fn network_players(&self) -> Option<PlayerCars> {
+        (self.state_mask() != 0)
+            .then(|| PlayerCars(self.player_cars().into_iter().fold(0, |m, n| m | 1 << n)))
+    }
+
     /// The car numbers of the human players, in order.
     pub fn player_cars(&self) -> Vec<usize> {
         self.cars
@@ -713,6 +733,12 @@ pub fn layout_of_player(k: u32) -> u32 {
     u32::from(layouts::layout_of_player(k as usize))
 }
 
+/// `len` bytes of `data` from `place`: the file supplies both numbers, so the end is not added
+/// up (it would wrap), and `None` is what runs past the data.
+fn bytes_at(data: &[u8], place: usize, len: usize) -> Option<&[u8]> {
+    data.get(place..)?.get(..len)
+}
+
 fn parse_rivals(body: &[u8]) -> Option<Vec<Rival>> {
     let n = u32::from_le_bytes(body.get(..4)?.try_into().ok()?) as usize;
     if n > MOST_RIVALS || body.len() < 4 + 12 * n {
@@ -786,7 +812,7 @@ pub struct ReplayFile {
 }
 
 fn dword_at(data: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(data.get(at..at + 4)?.try_into().ok()?))
+    Some(u32::from_le_bytes(bytes_at(data, at, 4)?.try_into().ok()?))
 }
 
 impl ReplayFile {
@@ -809,7 +835,7 @@ impl ReplayFile {
         };
         let extension = if format == FileFormat::Own {
             let len = dword_at(data, EXT_LEN_AT)? as usize;
-            Some(Extension::parse(data.get(HEADER_LEN..HEADER_LEN + len)?)?)
+            Some(Extension::parse(bytes_at(data, HEADER_LEN, len)?)?)
         } else {
             None
         };
@@ -818,7 +844,7 @@ impl ReplayFile {
             FileFormat::Original { .. } => (INDEX_LEN, crate::race::replay::MOST_BLOCKS as usize),
         };
         let index = data.len().checked_sub(index_len)?;
-        if data.get(index..index + 4)? != b"RCIB" {
+        if bytes_at(data, index, 4)? != b"RCIB" {
             return None;
         }
         let count = dword_at(data, index + 8)? as usize;
@@ -830,7 +856,7 @@ impl ReplayFile {
             let place = dword_at(data, index + 16 + 8 * k)? as usize;
             let size = dword_at(data, index + 20 + 8 * k)? as i32;
             let block = if size < 0 {
-                let packed = data.get(place..place + size.unsigned_abs() as usize)?;
+                let packed = bytes_at(data, place, size.unsigned_abs() as usize)?;
                 let mut out = vec![0u8; block_len];
                 let n = crate::drive::rle::unpack_rle(&packed, |at, b| {
                     if let Some(slot) = out.get_mut(at as usize) {
@@ -840,7 +866,7 @@ impl ReplayFile {
                 .ok()?;
                 (n as usize == block_len).then_some(out)?
             } else {
-                data.get(place..place + size as usize)
+                bytes_at(data, place, size as usize)
                     .filter(|b| b.len() == block_len)?
                     .to_vec()
             };
@@ -1079,6 +1105,8 @@ mod tests {
         assert_eq!(Extension::parse(&more), Some(ext.clone()));
         assert_eq!(ext.state_mask(), 0b110);
         assert_eq!(ext.player_cars(), vec![0, 1]);
+        // A network race: its players' cars, not the computer's.
+        assert_eq!(ext.network_players(), Some(PlayerCars(0b11)));
         assert!(!ext.old_format_holds());
         assert_eq!(Extension::parse(&bytes[..bytes.len() - 40]), None);
     }
@@ -1186,6 +1214,8 @@ mod tests {
         let mut net = local(3, 1);
         net.cars[1].flags = flag::PLAYER | flag::STATES;
         assert_eq!(net.split_players(), 3);
+        assert_eq!(net.network_players(), Some(PlayerCars(0b111)));
+        assert_eq!(four.network_players(), None);
         // Players that are not the first cars cannot be split (the views show cars by number).
         net.cars.swap(0, 3);
         assert_eq!(net.split_players(), 0);
@@ -1397,5 +1427,41 @@ mod tests {
         assert!(is_replay_magic(HEADER_MAGIC) && is_replay_magic(MAGIC));
         assert_eq!(&MAGIC.to_le_bytes(), b"RC2R");
         assert_eq!(BLOCK_BYTES, 0x2E50 + TAIL_BYTES);
+    }
+
+    /// A file whose index points past its end (or whose numbers would wrap when added) is
+    /// refused, whatever its place and size.
+    #[test]
+    fn an_index_entry_past_the_file_is_refused() {
+        let one = ReplayFile {
+            format: FileFormat::Own,
+            header: header(MAGIC, VERSION),
+            extension: Some(Extension {
+                rivals: None,
+                league: None,
+                cars: vec![entry(5, flag::PLAYER | flag::LOCAL, "Ann")],
+            }),
+            blocks: vec![vec![0u8; BLOCK_BYTES]],
+        };
+        let good = one.to_bytes();
+        assert!(ReplayFile::parse(&good).is_some());
+        let index = good.len() - OWN_INDEX_LEN;
+        for (place, size) in [
+            (u32::MAX, 1u32),
+            (u32::MAX, u32::MAX),
+            (u32::MAX, (-1i32) as u32),
+            (0, i32::MAX as u32),
+            (0, i32::MIN as u32 + 1),
+            (good.len() as u32, 1),
+        ] {
+            let mut bytes = good.clone();
+            bytes[index + 16..index + 20].copy_from_slice(&place.to_le_bytes());
+            bytes[index + 20..index + 24].copy_from_slice(&size.to_le_bytes());
+            assert_eq!(ReplayFile::parse(&bytes), None, "{place:#x} {size:#x}");
+        }
+        // An extension longer than the file.
+        let mut bytes = good.clone();
+        bytes[EXT_LEN_AT..EXT_LEN_AT + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(ReplayFile::parse(&bytes), None);
     }
 }

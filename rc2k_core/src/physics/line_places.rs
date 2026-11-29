@@ -1,11 +1,10 @@
 //! Where a car may be put on the line: a checkpoint too near the stage's ends or another car is
 //! no place for it. Every comparison takes the sign of the difference.
 
+use crate::race::cars::DriverKind;
+
 /// How near the stage's start and end (in checkpoints) no car is put.
 pub(crate) const END_MARGIN: u32 = 8;
-
-/// A block's state when it is a computer car's, for `reset_point_blocked`.
-pub(crate) const IN_STAGE: u32 = 2;
 
 /// Whether a checkpoint is less than `END_MARGIN` from the start (signed).
 pub(crate) fn near_start(checkpoint: u32) -> bool {
@@ -49,12 +48,12 @@ impl Blocked {
 /// The candidate checked against one block; `count` and the block's checkpoint are asked only
 /// where needed.
 pub fn reset_point_blocked(
-    state: u32,
+    driver: DriverKind,
     candidate: u32,
     count: impl FnOnce() -> u32,
     checkpoint: impl FnOnce() -> u32,
 ) -> Blocked {
-    if state != IN_STAGE {
+    if driver != DriverKind::Computer {
         return Blocked::Away;
     }
     if near_start(candidate) {
@@ -106,18 +105,23 @@ mod tests {
     #[test]
     fn blocked() {
         assert_eq!(
-            reset_point_blocked(1, 0, || unreachable!(), || unreachable!()),
+            reset_point_blocked(DriverKind::Player, 0, || unreachable!(), || unreachable!()),
             Blocked::Away
         );
         assert_eq!(
-            reset_point_blocked(2, 7, || unreachable!(), || unreachable!()),
+            reset_point_blocked(
+                DriverKind::Computer,
+                7,
+                || unreachable!(),
+                || unreachable!()
+            ),
             Blocked::Start
         );
         assert_eq!(
-            reset_point_blocked(2, 92, || 100, || unreachable!()),
+            reset_point_blocked(DriverKind::Computer, 92, || 100, || unreachable!()),
             Blocked::End { end: 92 }
         );
-        let b = reset_point_blocked(2, 50, || 100, || 57);
+        let b = reset_point_blocked(DriverKind::Computer, 50, || 100, || 57);
         assert_eq!(
             b,
             Blocked::Gap {
@@ -126,10 +130,10 @@ mod tests {
                 blocked: true
             }
         );
-        assert!(reset_point_blocked(2, 50, || 100, || 58).carry());
-        assert!(!reset_point_blocked(2, 50, || 100, || 59).carry());
-        assert!(!reset_point_blocked(2, 50, || 100, || 42).carry());
-        assert!(reset_point_blocked(2, 50, || 100, || 43).carry());
+        assert!(reset_point_blocked(DriverKind::Computer, 50, || 100, || 58).carry());
+        assert!(!reset_point_blocked(DriverKind::Computer, 50, || 100, || 59).carry());
+        assert!(!reset_point_blocked(DriverKind::Computer, 50, || 100, || 42).carry());
+        assert!(reset_point_blocked(DriverKind::Computer, 50, || 100, || 43).carry());
     }
 
     #[test]

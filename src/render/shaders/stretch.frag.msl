@@ -3,22 +3,22 @@
 
 using namespace metal;
 
-struct _39
+struct _60
 {
     int4 _m0;
 };
 
 struct main0_out
 {
-    float4 m_28 [[color(0)]];
+    float4 m_57 [[color(0)]];
 };
 
-fragment main0_out main0(constant _39& _41 [[buffer(0)]], texture2d<float> _22 [[texture(0)]], sampler _22Smplr [[sampler(0)]], float4 gl_FragCoord [[position]])
+fragment main0_out main0(constant _60& _62 [[buffer(0)]], texture2d<float> _51 [[texture(0)]], sampler _51Smplr [[sampler(0)]], float4 gl_FragCoord [[position]])
 {
     main0_out out = {};
-    int2 _17 = int2(gl_FragCoord.xy);
-    int2 _26 = int2(_22.get_width(), _22.get_height());
-    out.m_28 = _22.read(uint2(int2((_17.x * _26.x) / _41._m0.x, (_17.y * _26.y) / _41._m0.y)), 0);
+    int2 _46 = int2(gl_FragCoord.xy);
+    int2 _55 = int2(_51.get_width(), _51.get_height());
+    out.m_57 = float4(_51.read(uint2(int2((_46.x * _55.x) / _62._m0.x, (_46.y * _55.y) / _62._m0.y)), 0).xyz, 1.0);
     return out;
 }
 

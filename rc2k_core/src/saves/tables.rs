@@ -3,6 +3,7 @@
 //! ending with a -1, a stage's tag 0). The sixth and the seventh end with -1.
 
 use crate::Invalid;
+use crate::files::records::RecordKind;
 
 pub const TABLES: usize = 9;
 /// A stage's entry in the two tables of stages, in bytes.
@@ -20,15 +21,15 @@ pub trait FileTable: Sized {
     fn write(&self) -> Vec<u8>;
 }
 
-/// The records with tag 0, up to the table's -1 (`tag` is record n's first dword; the first
-/// record is not looked at for the end). Refused: no end within `MOST_RECORDS`.
-pub fn count_stages(tag: impl Fn(u32) -> u32) -> Result<u32, Invalid> {
+/// The stages, up to the table's end (`kind` is record n's kind; the first record is not looked
+/// at for the end). Refused: no end within `MOST_RECORDS`.
+pub fn count_stages(kind: impl Fn(u32) -> RecordKind) -> Result<u32, Invalid> {
     let mut stages = 0;
     for n in 0..MOST_RECORDS {
-        if tag(n) == 0 {
+        if kind(n) == RecordKind::Stage {
             stages += 1;
         }
-        if tag(n + 1) == u32::MAX {
+        if kind(n + 1) == RecordKind::End {
             return Ok(stages);
         }
     }
@@ -50,11 +51,11 @@ mod tests {
     #[test]
     fn stages_and_sizes() {
         let tags = [5u32, 0, 0, 3, 0, u32::MAX];
-        assert_eq!(count_stages(|n| tags[n as usize]), Ok(3));
+        assert_eq!(count_stages(|n| RecordKind::of(tags[n as usize])), Ok(3));
         // the first record's -1 is not an end
         let tags = [u32::MAX, 0, u32::MAX];
-        assert_eq!(count_stages(|n| tags[n as usize]), Ok(1));
-        assert!(count_stages(|_| 0).is_err());
+        assert_eq!(count_stages(|n| RecordKind::of(tags[n as usize])), Ok(1));
+        assert!(count_stages(|_| RecordKind::Stage).is_err());
         assert_eq!(sizes(2)[2], 0xC30);
         assert_eq!(sizes(2)[8], 0xC30);
     }
@@ -68,11 +69,7 @@ mod golden {
     use crate::saves::entries::{LevelScores, StageTimes};
     use crate::saves::scores::BestScores;
 
-    fn checksum(bytes: &[u8]) -> u64 {
-        bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
-            (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
-        })
-    }
+    use crate::checksum::fnv1a as checksum;
 
     fn written<T: FileTable>(len: u32, salt: u32) -> Vec<u8> {
         let bytes: Vec<u8> = (0..len)

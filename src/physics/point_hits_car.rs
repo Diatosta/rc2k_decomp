@@ -52,7 +52,7 @@ pub(super) fn point_hits_car(
     }
     let scaled = {
         let mut work = c.contact.borrow_mut();
-        x87_1(&mut work, c.numbers);
+        scale_object_point_down(&mut work, c.numbers);
         work.object_point_turned = work.object_point_scaled;
         work.object_point_turned
     };
@@ -60,7 +60,7 @@ pub(super) fn point_hits_car(
     let (x, z, kind) = {
         let mut work = c.contact.borrow_mut();
         work.object_point_turned = turned;
-        x87_2(&mut work, c.numbers);
+        scale_contact_point_up(&mut work, c.numbers);
         (
             work.contact_point[0],
             work.contact_point[2],
@@ -77,13 +77,13 @@ pub(super) fn point_hits_car(
         return Ok(false);
     }
     if contacts::kind_hits(kind) {
-        x87_3(&c.contact.borrow(), c.numbers, car);
+        set_car_contact_point(&c.contact.borrow(), c.numbers, car);
         let speed_length = rounded_value(vector_length(&car.velocity));
         c.contact.borrow_mut().contact_speed_length = speed_length.to_bits();
         if let Some(hit) = rc2k_core::physics::walls::raised_hit(speed_length, car.contact_depth) {
             car.contact_depth = hit;
         }
-        car.contact_flag = 1;
+        car.contact_flag = true;
         car.wall_hit_timer = 0x32;
     }
     Ok(true)
@@ -91,38 +91,28 @@ pub(super) fn point_hits_car(
 
 // ---- the x87 arithmetic ----
 
-/// One straight x87 run as plain Rust over `X`.
-fn x87_1(contact: &mut ContactWork, numbers: &Numbers) {
+/// The object point's whole-number offsets divided by 65536, as floats.
+fn scale_object_point_down(contact: &mut ContactWork, numbers: &Numbers) {
     for k in 0..3 {
-        let t0 = int(contact.object_point_offset[k] as i32);
-        let t1 = numbers.k65536.ld();
-        let t2 = t0 / t1;
-        contact.object_point_scaled[k] = st(t2);
+        let offset = int(contact.object_point_offset[k] as i32);
+        contact.object_point_scaled[k] = st(offset / numbers.k65536.ld());
     }
 }
 
-/// One straight x87 run as plain Rust over `X`: the turned point times 65536 as whole numbers.
-fn x87_2(contact: &mut ContactWork, numbers: &Numbers) {
+/// The turned point times 65536 as whole numbers.
+fn scale_contact_point_up(contact: &mut ContactWork, numbers: &Numbers) {
     for k in 0..3 {
-        let t0 = ld(contact.object_point_turned[k]);
-        let t1 = numbers.k65536.ld();
-        let t2 = t0 * t1;
-        contact.contact_point[k] = to_int(t2) as u32;
+        let turned = ld(contact.object_point_turned[k]);
+        contact.contact_point[k] = to_int(turned * numbers.k65536.ld()) as u32;
     }
 }
 
-/// One straight x87 run as plain Rust over `X`.
-fn x87_3(contact: &ContactWork, numbers: &Numbers, car: &mut Car) {
-    let t0 = int(contact.contact_point[0] as i32);
-    let t1 = numbers.k65536.ld();
-    let t2 = t0 / t1;
-    car.contact_point.st_at(0, t2);
-    let t3 = X(0.0);
-    car.contact_point.st_at(1, t3);
-    let t4 = int(contact.contact_point[2] as i32);
-    let t5 = numbers.k65536.ld();
-    let t6 = t4 / t5;
-    car.contact_point.st_at(2, t6);
+/// The car's contact point: the contact's x and z (whole numbers) divided by 65536, and 0 for y.
+fn set_car_contact_point(contact: &ContactWork, numbers: &Numbers, car: &mut Car) {
+    let along = |k: usize| int(contact.contact_point[k] as i32) / numbers.k65536.ld();
+    car.contact_point.st_at(0, along(0));
+    car.contact_point.st_at(1, X(0.0));
+    car.contact_point.st_at(2, along(2));
 }
 
 #[cfg(test)]

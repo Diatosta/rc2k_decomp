@@ -10,7 +10,7 @@
 //! then `menu::show_in_game_options`.
 //!
 //! `run_event` is shared with `menu::run_a8_championship` (`a8`: its differences). The calls go
-//! through `event_flow::Call`; `saves::load_savegame` and the five starters
+//! through `event_flow::Call`; `menu::load_savegame` and the five starters
 //! (`menu::start_championship_*`) run it. Refuses what its callees refuse.
 
 use crate::errors::Refused;

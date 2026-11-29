@@ -1,6 +1,6 @@
 //! A plot on ImGui's window draw list, for the debug UI's graphs.
 
-use dear_imgui_rs::Ui;
+use crate::platform::ffi::imgui::ui::Ui;
 
 /// The most grid lines drawn along one axis.
 const MOST_GRID_LINES: f32 = 64.0;

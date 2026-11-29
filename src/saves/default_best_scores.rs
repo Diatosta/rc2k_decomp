@@ -9,7 +9,6 @@
 //! past the 180, and a name that does not fit.
 
 use crate::errors::Refused;
-use crate::menu::owner::Menus;
 use crate::race::owner::Race;
 use crate::saves::best_times::BestTables;
 use crate::saves::default_times::{GameSource, to_nowhere};
@@ -17,7 +16,7 @@ use rc2k_core::saves::defaults::best_scores;
 
 pub fn default_best_scores(
     so: crate::strings::append_string_by_id::StringOwners<'_>,
-    menus: &Menus,
+    data: &crate::game_data::owner::GameData,
     race: &Race,
     tables: &BestTables,
 ) -> Result<(), Refused> {
@@ -30,7 +29,7 @@ pub fn default_best_scores(
         &mut GameSource {
             log: &mut to_nowhere,
             so,
-            menus,
+            data,
             race,
         },
         counts,

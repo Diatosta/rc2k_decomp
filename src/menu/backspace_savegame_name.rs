@@ -14,24 +14,26 @@ use crate::saves::owner::Saves;
 pub(super) fn backspace_savegame_name(
     menus: &Menus,
     saves: &'static Saves,
+    data: &'static crate::game_data::owner::GameData,
 ) -> Result<(), BadInput> {
     if length(menus) == 0 {
         return Ok(());
     }
-    backspace_name(menus, savegame_name(menus, saves)?)
+    backspace_name(menus, savegame_name(menus, saves)?, data)
 }
 
 /// Takes the last character off the entry being typed into `name`.
 pub(super) fn backspace_name(
     menus: &Menus,
     name: crate::memory::place::BytePlace,
+    data: &'static crate::game_data::owner::GameData,
 ) -> Result<(), BadInput> {
     if length(menus) == 0 {
         return Ok(());
     }
-    let mut e = text_entry(menus);
+    let mut e = text_entry(menus, data);
     if let Some(at) = e.backspace(NAME_LEN)? {
-        put_entry(menus, &e);
+        put_entry(menus, &e, data);
         name.add(at as u32).write(&[0], "a saved game's name")?;
     }
     Ok(())

@@ -27,7 +27,7 @@ fn corners(ground: &GroundSearch, corner_lights: [u32; 4]) -> u32 {
 // Core: `rc2k_core::physics::lighting`.
 pub fn car_lighting(
     c: &LightingInputs<'_>,
-    scene: &crate::scene::owner::Scene,
+    reads: &crate::scene::physics_reads::PhysicsReads<'_>,
     car: &mut Car,
 ) -> Result<(), Refused> {
     {
@@ -45,7 +45,7 @@ pub fn car_lighting(
     if !crate::race::course_places::held(&c.course.stage.course) {
         return Err(BadInput("no course faces").into());
     }
-    if c.search.borrow().half == 1 {
+    if c.search.borrow().second_half {
         let mut search = c.search.borrow_mut();
         let (s, t) = lighting::half_shares(1, search.share_s, search.share_t);
         search.share_s = s;
@@ -71,20 +71,20 @@ pub fn car_lighting(
     let light = corners(&c.search.borrow(), corner_lights);
     car.light_level = light;
     if car.light_hold_steps != 0 {
-        let held = lighting::hold_change(light, light_kept, c.vars.scene_switch.get() != 0);
+        let held = lighting::hold_change(light, light_kept, c.vars.borrow().scene_switch);
         car.light_level = held.light;
     }
     let light = car.light_level;
     if light >= lighting::TABLE {
         return Err(BadInput("a light index past 0xFF").into());
     }
-    let colour = scene.light_tables.borrow().light_table[light as usize];
+    let colour = reads.light_tables.borrow().light_table[light as usize];
     car.light_colour = colour;
     if face_byte(2)? & 4 == 0 {
         return Ok(());
     }
     let lamp_tables = {
-        let tables = scene.light_tables.borrow();
+        let tables = reads.light_tables.borrow();
         [(0x28u32, tables.lamp_table_a), (0x2C, tables.lamp_table_b)]
     };
     for (first, table) in lamp_tables {

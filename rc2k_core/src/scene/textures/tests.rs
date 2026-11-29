@@ -1,6 +1,15 @@
 use super::*;
 
 #[test]
+fn a_texture_word_names_nothing_a_place_or_a_kind() {
+    assert_eq!(Page::of(NONE), Page::Nothing);
+    assert_eq!(Page::of(0x8000_0001), Page::Place(1));
+    assert_eq!(Page::of(0xFFFF_FFFE), Page::Place(0x7FFF_FFFE));
+    assert_eq!(Page::of(0x7FFF_FFFF), Page::Kind(0x7FFF_FFFF));
+    assert_eq!(Page::of(0x3F), Page::Kind(0x3F));
+}
+
+#[test]
 fn small() {
     assert_eq!(
         [0, 0x7F, 0x80, 0xFF, 0x100, 0x13F, 0x140, u32::MAX].map(no_mips_for),
@@ -188,7 +197,7 @@ fn allocations() {
         asks.push(c);
         Some(5)
     };
-    assert_eq!(try_allocate(&mut m, &mut call), Ok(true));
+    assert_eq!(try_allocate(&mut m, &mut call), Ok(super::Memory::Had));
     assert_eq!(asks[1], Call::Number(90));
     assert_eq!(asks[3], Call::Number(20));
     assert_eq!(m.slots, [(0x90, 5), (0x80DC, 5)]);

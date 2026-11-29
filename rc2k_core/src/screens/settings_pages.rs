@@ -34,29 +34,12 @@ fn names<S: Screen<Font = Font, Work = Work>>(
     Ok(last)
 }
 
-/// The sound page's menu items in the order they are set (true: choosable): 4 and 5 on, then
-/// off those the card lacks (3D sound, EAX).
-pub fn sound_items(has_3d: bool, has_eax: bool) -> Vec<(u32, bool)> {
-    let mut out = vec![(4, true), (5, true)];
-    for (has, item) in [(has_3d, 4), (has_eax, 5)] {
-        if !has {
-            out.push((item, false));
-        }
-    }
-    out
-}
-
-/// The sound page's six names (each a string id), from y 0x10B every 0x1B.
+/// The sound page's four names (each a string id), from y 0x10B every 0x1B.
 pub fn sound<S: Screen<Font = Font, Work = Work>>(
     s: &mut S,
-    ids: [u32; 6],
+    ids: [u32; 4],
 ) -> Result<Drawn, S::Error> {
     names(s, ids.into_iter().zip((0..).map(|n| 0x10B + 0x1B * n)))
-}
-
-/// The graphics page's item 2 is choosable when both its switches are on (they sum to 2).
-pub fn graphics_item(a: u32, b: u32) -> bool {
-    a.wrapping_add(b) == 2
 }
 
 /// The graphics page's first row (y 0xDC moved up three rows for the rows below the
@@ -83,41 +66,16 @@ pub fn graphics<S: Screen<Font = Font, Work = Work>>(
     Ok(last)
 }
 
-/// The graphics page's frame limit: `text` (no NUL) in the names' column on row 10, below the
-/// rain and snow row.
-pub fn graphics_frame_limit<S: Screen<Font = Font, Work = Work>>(
+/// A value on the graphics page, `text` (no NUL) in the names' column on `row` (counted as
+/// `graphics` counts them: row 0 is the first name's, a row every 0x1B pixels). The first part of
+/// the page has the screen mode's there, the second its rain and snow, frame limit, 3D
+/// resolution, HUD area, anisotropic filtering and anti-aliasing.
+pub fn graphics_value<S: Screen<Font = Font, Work = Work>>(
     s: &mut S,
+    row: i32,
     text: &[u8],
 ) -> Result<Drawn, S::Error> {
-    s.line(Font::Value, text, 0x1D1, GRAPHICS_TOP + 0x1B * 10)
-}
-
-/// The graphics page's rain and snow switch: `text` (no NUL) in the names' column on row 9, after
-/// the headlights.
-pub fn graphics_rain_and_snow<S: Screen<Font = Font, Work = Work>>(
-    s: &mut S,
-    text: &[u8],
-) -> Result<Drawn, S::Error> {
-    s.line(Font::Value, text, 0x1D1, GRAPHICS_TOP + 0x1B * 9)
-}
-
-/// The graphics page's 3D resolution: `text` (no NUL) in the names' column on row 11.
-pub fn graphics_render_scale<S: Screen<Font = Font, Work = Work>>(
-    s: &mut S,
-    text: &[u8],
-) -> Result<Drawn, S::Error> {
-    s.line(Font::Value, text, 0x1D1, GRAPHICS_TOP + 0x1B * 11)
-}
-
-/// The graphics page's HUD area and screen mode: `hud_box` and `window` (no NUL) in the names'
-/// column on rows 12 and 13.
-pub fn graphics_display<S: Screen<Font = Font, Work = Work>>(
-    s: &mut S,
-    hud_box: &[u8],
-    window: &[u8],
-) -> Result<Drawn, S::Error> {
-    s.line(Font::Value, hud_box, 0x1D1, GRAPHICS_TOP + 0x1B * 12)?;
-    s.line(Font::Value, window, 0x1D1, GRAPHICS_TOP + 0x1B * 13)
+    s.line(Font::Value, text, 0x1D1, GRAPHICS_TOP + 0x1B * row)
 }
 
 /// The advanced page's values: `texts[n]` (no NUL) in the names' column on row `n`.
@@ -304,7 +262,9 @@ mod tests {
 
     #[test]
     fn pages() {
-        assert_eq!(sound_items(true, false), [(4, true), (5, true), (5, false)]);
+        let mut s = Record::default();
+        sound(&mut s, [1, 2, 3, 4]).unwrap();
+        assert_eq!(s.0[3], "Value s4 0x1d1 0x15c");
         let mut s = Record::default();
         graphics(&mut s, [1, 2, 3, 4, 5, 6, 7, 8], b"640 x 480 (4:3)").unwrap();
         assert_eq!(s.0[1], "Value \"640 x 480 (4:3)\\0\" 0x1d1 0xa6");

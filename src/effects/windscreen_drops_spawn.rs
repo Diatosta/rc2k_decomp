@@ -38,22 +38,16 @@ pub(super) fn windscreen_drops_spawn(
         }
         let old = x87::set_chop();
         rate(drops, effects);
-        let status = setup.work.borrow().fpu_status & 0x700;
+        let status = setup.work.borrow().fpu_status & crate::effects::work_store::COMPARE_BITS;
         setup.work.borrow_mut().fpu_status = status;
-        if status != 0x100 {
+        if status != crate::effects::work_store::COMPARE_BELOW {
             let v = drops.state.borrow().spawn_rate;
             let n = x87::to_int(v).min(MOST);
             for _ in 0..n.max(0) {
                 pick_windscreen_drop(drops, effects)?;
             }
             let share = x87::fraction_times_to_int(v, drops.hex.borrow().share_k);
-            let s = setup
-                .work
-                .borrow()
-                .seed
-                .wrapping_mul(0x9D)
-                .wrapping_add(0x47);
-            setup.work.borrow_mut().seed = s;
+            let s = setup.work.borrow_mut().draw_seed();
             if ((s >> 8) & 0xFFFF) as i32 <= share {
                 pick_windscreen_drop(drops, effects)?;
             }
@@ -66,31 +60,37 @@ pub(super) fn windscreen_drops_spawn(
 use crate::effects::view_vectors_store::KeptView;
 use crate::math::x87_float as bh;
 
+/// How fast drops (or flakes) spawn: the rate times the tilted angle's sine (stored as a float),
+/// plus the rate times the tilt point's depth, negated, times the cosine and `constant`.
+pub(super) fn spawn_rate_of(
+    tilted: bh::X,
+    rate: bh::X,
+    point_depth: bh::X,
+    constant: bh::X,
+) -> f32 {
+    let by_sine = bh::stf(tilted.sin() * rate);
+    bh::stf(-(rate * point_depth) * tilted.cos() * constant + bh::ld(by_sine))
+}
+
 /// `rate`'s arithmetic as plain Rust on the x87 model, in the same order.
 fn rate_x87(
     drops: &WindscreenDrops,
     kv: &KeptView,
     work: &std::cell::RefCell<crate::effects::work_store::MarksWork>,
 ) {
-    let t0 = bh::ld(kv.first_angle);
-    let t1 = t0 + bh::ld(drops.tilt.borrow().tilt);
-    let t2 = t1.sin();
-    let t3 = t2 * bh::ld(drops.state.borrow().rate);
-    drops.state.borrow_mut().spawn_rate = f32::from_bits(bh::st(t3));
-    let t4 = bh::ld(drops.state.borrow().rate);
-    let t5 = t4 * bh::ld(drops.tilt.borrow().point[2]);
-    let t6 = -t5;
-    let t7 = bh::ld(kv.first_angle);
-    let t8 = t7 + bh::ld(drops.tilt.borrow().tilt);
-    let t9 = t8.cos();
-    let t10 = t6 * t9;
-    let t11 = t10 * bh::ld(drops.hex.borrow().spawn_k[0]);
-    let t12 = t11 + bh::ld(drops.state.borrow().spawn_rate);
-    drops.state.borrow_mut().spawn_rate = f32::from_bits(bh::st(t12));
-    let t13 = bh::ld(drops.state.borrow().spawn_rate);
+    let tilt = drops.tilt.borrow();
+    let tilted = bh::ld(kv.first_angle) + bh::ld(tilt.tilt);
+    let spawn_k = drops.hex.borrow().spawn_k;
+    let mut state = drops.state.borrow_mut();
+    state.spawn_rate = spawn_rate_of(
+        tilted,
+        bh::ld(state.rate),
+        bh::ld(tilt.point[2]),
+        bh::ld(spawn_k[0]),
+    );
     crate::effects::plain::set_status(
         work,
-        bh::compare(t13, bh::ld(drops.hex.borrow().spawn_k[1])),
+        bh::compare(bh::ld(state.spawn_rate), bh::ld(spawn_k[1])),
     );
 }
 

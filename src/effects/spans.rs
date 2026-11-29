@@ -147,7 +147,7 @@ fn sorted(mut t: [u32; 6]) -> ([u32; 6], u16) {
         let mut status = 0;
         for c in 0..2 {
             status = x87::compare_status(t[2 * c + 3], t[2 * c + 1]);
-            if status == 0x100 {
+            if status == crate::math::x87::C0 {
                 swapped = true;
                 t.swap(2 * c, 2 * c + 2);
                 t.swap(2 * c + 1, 2 * c + 3);

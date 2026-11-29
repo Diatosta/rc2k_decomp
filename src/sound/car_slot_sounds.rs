@@ -8,7 +8,8 @@
 
 use crate::errors::Refused;
 use crate::sound::sets_store::SoundRequest;
-use crate::sound::store::{ObjectSlot, SLOT_B_AT};
+use crate::sound::store::ObjectSlot;
+use rc2k_core::sound::engine::TimedSlot;
 use rc2k_core::sound::engine::{computers, placed_slots};
 
 /// The timed slots of object `so`, through `request`.
@@ -23,12 +24,12 @@ pub fn car_slot_sounds(
         return Ok(());
     }
     request.place = so.borrow().place;
-    let view_flag = so.borrow().view_flag;
-    for at in placed_slots(view_flag == 0) {
+    let other_view = so.borrow().other_view;
+    for at in placed_slots(!other_view) {
         let slot = ObjectSlot::new(so, at);
         crate::sound::play_timed_slot::play_timed_slot(&slot, request, sound, audio)?;
     }
     request.place = so.borrow().place_b;
-    let slot = ObjectSlot::new(so, SLOT_B_AT);
+    let slot = ObjectSlot::new(so, TimedSlot::SecondPlace);
     crate::sound::play_timed_slot::play_timed_slot(&slot, request, sound, audio)
 }

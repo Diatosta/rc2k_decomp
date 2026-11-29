@@ -66,7 +66,7 @@ impl<'a> ListenerView<'a> {
         let frame = &race.frame;
         let kept = *frame.view_kept.borrow();
         Self {
-            drawn_view: race.shared.view.get().drawn_view.get(),
+            drawn_view: race.shared.view().drawn_view,
             view_matrix: kept.view_matrix,
             view_turn_matrix: kept.view_turn_matrix,
             view_place: frame.view_and_records.borrow().view_vars.view_place,
@@ -77,7 +77,6 @@ impl<'a> ListenerView<'a> {
 
 pub fn set_listener(
     race: &Race,
-    scene: &crate::scene::owner::Scene,
     view: ListenerView<'_>,
     net_race: &rc2k_core::net::net_race::NetRaceSlot,
 ) -> Result<(), Refused> {
@@ -97,30 +96,24 @@ pub fn set_listener(
         )
         .marks_count;
     drop(s);
-    race.effects_settings().listener_car_place[2].set(x87::from_int(place[2] as i32));
-    race.effects_settings().listener_car_place[1].set(x87::from_int(place[1] as i32));
-    race.effects_settings().listener_car_place[0].set(x87::from_int(place[0] as i32));
-    race.effects_settings()
-        .listener_near
-        .set(u32::from(listener::car_ahead(strength)));
-    for (cell, place) in race
-        .effects_settings()
-        .listener_place
-        .iter()
-        .zip(view.view_place)
-    {
-        cell.set(place.wrapping_neg());
+    // The settings are written to from here to the end; nothing in between reads them.
+    let mut guard = race.effects_settings_mut();
+    let settings = &mut *guard;
+    settings.listener_car_place[2] = x87::from_int(place[2] as i32);
+    settings.listener_car_place[1] = x87::from_int(place[1] as i32);
+    settings.listener_car_place[0] = x87::from_int(place[0] as i32);
+    settings.listener_near = u32::from(listener::car_ahead(strength));
+    for (cell, place) in settings.listener_place.iter_mut().zip(view.view_place) {
+        *cell = place.wrapping_neg();
     }
     for (k, figure) in listener::TURN_FIGURES.into_iter().enumerate() {
-        race.effects_settings().listener_turn[k].set(view.view_turn_matrix[figure]);
+        settings.listener_turn[k] = view.view_turn_matrix[figure];
     }
     let sun = *view.sun.borrow();
-    race.effects_settings().listener_figures[0].set(listener::first_figure(
-        race.shared.vars.get().settings_words[0].get(),
-        || sun.view_out,
-    ));
-    race.effects_settings().listener_figures[1].set(sun.place[0]);
-    race.effects_settings().listener_figures[2].set(sun.place[1]);
+    settings.listener_figures[0] =
+        listener::first_figure(race.shared.vars().graphics.lens_flare, || sun.view_out);
+    settings.listener_figures[1] = sun.place[0];
+    settings.listener_figures[2] = sun.place[1];
     let f = listener::listener_points(f, GROUND_DROP);
     for (k, &v) in f.iter().enumerate() {
         physics.camera_mut().listener_points[k] = v as u32;
@@ -143,19 +136,19 @@ pub fn set_listener(
         kept.made_object_matrix
     };
     for (first, out, negate) in [
-        (0, &race.effects_settings().light_point_a_negated, true),
-        (0, &race.effects_settings().light_point_a, false),
-        (3, &race.effects_settings().light_point_b_negated, true),
-        (3, &race.effects_settings().light_point_b, false),
+        (0, &mut settings.light_point_a_negated, true),
+        (0, &mut settings.light_point_a, false),
+        (3, &mut settings.light_point_b_negated, true),
+        (3, &mut settings.light_point_b, false),
     ] {
         let p = [
             int_80(f[first], negate),
             int_80(f[first + 1], false),
             int_80(f[first + 2], false),
         ];
-        let r = crate::scene::rotate_point::rotate_point_by(&made, p);
-        for (cell, e) in out.iter().zip(r.iter()) {
-            cell.set(ext_to_int(*e) as u32);
+        let r = crate::scene::rotate_point::rotate_point(&made, p);
+        for (cell, e) in out.iter_mut().zip(r.iter()) {
+            *cell = ext_to_int(*e) as u32;
         }
     }
     let switches = listener::switches(
@@ -164,19 +157,19 @@ pub fn set_listener(
         car.surface_noise_b,
     );
     for (cell, v) in [
-        &race.effects_settings().windscreen_drops_rate_factor,
-        &race.effects_settings().rain_drops,
-        &race.effects_settings().windscreen_drops_wanted,
-        &race.effects_settings().windscreen_flakes_rate_factor,
-        &race.effects_settings().snow_flakes,
-        &race.effects_settings().mask_rate_switch,
-        &race.effects_settings().windscreen_wet,
-        &race.effects_settings().mask_number,
+        &mut settings.windscreen_drops_rate_factor,
+        &mut settings.rain_drops,
+        &mut settings.windscreen_drops_wanted,
+        &mut settings.windscreen_flakes_rate_factor,
+        &mut settings.snow_flakes,
+        &mut settings.mask_rate_switch,
+        &mut settings.windscreen_wet,
+        &mut settings.mask_number,
     ]
     .into_iter()
     .zip(switches)
     {
-        cell.set(v);
+        *cell = v;
     }
     let (old, handbrake, steer_angle_visual, engine_speed, engine_speed_scaled) = (
         car.gear_change_pending,
@@ -186,26 +179,20 @@ pub fn set_listener(
         car.engine_speed_scaled,
     );
     drop(car);
-    if old != 0 {
-        race.effects_settings().spline_gear_changed.set(old);
+    if old {
+        settings.spline_gear_changed = 1;
     }
-    race.shared.own_car_mut(net_race).gear_change_pending = 0;
-    race.effects_settings()
-        .spline_handbrake
-        .set(u32::from(handbrake != 0));
-    race.effects_settings().listener_scale.set(bh::stf(
+    race.shared.own_car_mut(net_race).gear_change_pending = false;
+    settings.spline_handbrake = u32::from(handbrake != 0);
+    settings.listener_scale = bh::stf(
         bh::int(steer_angle_visual as i32) / bh::int(0x2000_0000)
-            + bh::ld(scene.line_and_shake().camera_shake_listener),
-    ));
-    race.effects_settings()
-        .engine_speed_copy
-        .set(x87::loaded(engine_speed));
-    race.effects_settings()
-        .engine_speed_scaled_copy
-        .set(x87::loaded(engine_speed_scaled));
-    if physics.split_tables().still != 0 {
-        race.effects_settings().spline_handbrake.set(0);
-        race.effects_settings().spline_gear_changed.set(0);
+            + bh::ld(race.shared.line_and_shake().camera_shake_listener),
+    );
+    settings.engine_speed_copy = x87::loaded(engine_speed);
+    settings.engine_speed_scaled_copy = x87::loaded(engine_speed_scaled);
+    if physics.split_tables().still {
+        settings.spline_handbrake = 0;
+        settings.spline_gear_changed = 0;
     }
     Ok(())
 }

@@ -1,5 +1,5 @@
 //! What goes to the GPU between draws: the transfer buffer, the white texture, the room for a
-//! frame's vertices, the pipeline changes noted, and the menu's background.
+//! frame's vertices, and the pipeline changes noted.
 
 use super::*;
 
@@ -16,7 +16,7 @@ impl Gpu {
     }
 
     pub(super) fn upload_white(&self) -> Result<(), String> {
-        let transfer = self.make_transfer(SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, 4)?;
+        let transfer = self.make_transfer(TransferUsage::Upload, 4)?;
         self.fill_transfer(transfer, 0, &[0xFF; 4])?;
         // The command buffer is submitted at once.
         let commands = self.device.acquire_command_buffer()?;
@@ -48,7 +48,7 @@ impl Gpu {
             if !self.transfer.is_none() {
                 self.device.release_transfer(self.transfer);
             }
-            self.transfer = self.make_transfer(SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, room)?;
+            self.transfer = self.make_transfer(TransferUsage::Upload, room)?;
             self.transfer_room = room;
         }
         Ok(())
@@ -62,61 +62,20 @@ impl Gpu {
         }
     }
 
-    /// Forgets what is known of textures whose memory has changed, and lets go of those whose
-    /// memory is gone.
-    pub(super) fn take_changes(&mut self) {
-        let changes = crate::render::take_changed_textures();
-        for pixels in changes.written {
-            if let Some(texture) = self.textures.get_mut(&pixels) {
-                texture.stale = true;
-            }
-        }
-        for pixels in changes.gone {
-            if let Some(gone) = self.textures.remove(&pixels) {
-                self.device.release_texture(gone.texture);
-            }
+    /// The textures the game has let go of, released.
+    pub(super) fn release_gone(
+        &mut self,
+        gone: Vec<(crate::render::TextureId, Held<CachedTexture>)>,
+    ) {
+        for (_, held) in gone {
+            self.device.release_texture(held.gpu.texture);
         }
     }
 
-    /// The noted background brought up to the GPU if it is not there already: whether the
-    /// background texture is to be drawn under the canvas, and whether its upload is to be sent.
-    pub(super) fn bring_up_background(
-        &mut self,
-        picture_copy: &mut Option<Vec<u8>>,
-    ) -> Result<(bool, bool), String> {
-        use crate::render::background::Pending;
-        let Some(pending) = crate::render::background::take() else {
-            return Ok((false, false));
-        };
-        let bytes = self.width as usize * self.height as usize * 4;
-        let buffers = crate::d3d::device::handles().pictures;
-        if check::wanted() {
-            *picture_copy = match &pending {
-                Pending::Buffer { handle, .. } => {
-                    crate::gfx::picture::with_buffer_unchanged(buffers, *handle, |b| {
-                        b.get(..bytes).map(<[u8]>::to_vec)
-                    })
-                    .ok()
-                    .flatten()
-                }
-                Pending::Copy(picture) => picture.get(..bytes).map(<[u8]>::to_vec),
-                Pending::Rescaled { pixels, .. } => pixels.get(..bytes).map(<[u8]>::to_vec),
-            };
-        }
-        let upload = crate::render::background::bring_up(
-            pending,
-            &mut self.background_holds,
-            bytes,
-            buffers,
-            |picture| {
-                self.device
-                    .fill_transfer(self.background_transfer, 0, picture, true)
-            },
-        )?;
-        if upload {
-            crate::render::BACKGROUND_UPLOAD_BYTES
-                .fetch_add(bytes as u64, std::sync::atomic::Ordering::Relaxed);
-        }
-        Ok((true, upload))
+    /// What the game has changed of its textures since the last flush taken in: written ones
+    /// are held stale, and those whose memory is gone are released.
+    pub(super) fn take_changes(&mut self) {
+        let gone = self.flusher.textures.take_changes();
+        self.release_gone(gone);
     }
 }

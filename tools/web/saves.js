@@ -1,6 +1,6 @@
 // The web build's save-data worker: the player's saves and settings in the origin's private
 // storage (OPFS) as one zip, and back. The folder is the one the installed game uses
-// (`home/.local/share/rally-championship`, see `src/platform/web.rs`).
+// (`home/.local/share/rally-championship`, see `rc2k_platform/src/ffi/web.rs`).
 //
 // Kept: everything under `savedata/` and the files `var/hst.dat`, `var/ral.dat`, `var/ral.cfg`
 // and `var/rc2k.toml`. Nothing else is read from or written into a zip, so a zip from elsewhere

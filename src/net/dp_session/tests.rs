@@ -2,10 +2,8 @@ use std::io::{Read, Write};
 
 use super::*;
 
-fn quiet(_: u32) {}
-
 fn session() -> Arc<Session> {
-    Session::new(2, World::default(), Arc::new(quiet), 0, None)
+    Session::new(2, World::default(), 0, None)
 }
 
 fn message(len: usize) -> Incoming {
@@ -55,11 +53,11 @@ fn a_message_too_long_to_take_holds_up_nothing() {
     let s = session();
     s.lock().wait(message(MESSAGE_MOST + 1));
     s.lock().wait(message(MESSAGE_MOST));
-    let Some(Ok(taken)) = s.receive(MESSAGE_MOST) else {
+    let Some(taken) = s.receive() else {
         panic!("the message that fits");
     };
     assert_eq!(taken.data.len(), MESSAGE_MOST);
-    assert!(s.receive(MESSAGE_MOST).is_none());
+    assert!(s.receive().is_none());
 }
 
 #[test]
@@ -92,13 +90,13 @@ fn le(words: &[u32]) -> Vec<u8> {
 /// socket: another port, a few times), with the waits shortened; its port.
 fn host_anywhere(desc: Desc, password: &[u8]) -> (Arc<Session>, u16) {
     (0..10)
-        .find_map(|_| {
-            match Session::host_anywhere(desc.clone(), Arc::new(quiet), password, Pace::quick()) {
+        .find_map(
+            |_| match Session::host_anywhere(desc.clone(), password, Pace::quick()) {
                 Ok(session) => Some((session.clone(), session.port)),
                 Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => None,
                 Err(e) => panic!("a hosted session: {e}"),
-            }
-        })
+            },
+        )
         .expect("a hosted session on one of ten ports")
 }
 
@@ -213,10 +211,7 @@ fn the_hosts_frames_are_frozen() {
     ];
     frames.sort_by_key(|f| f[0]);
     // REPLY: the request, the result, the player's id.
-    assert_eq!(
-        frames[0],
-        [vec![REPLY], le(&[1, DP_OK, 0x0010_0001])].concat()
-    );
+    assert_eq!(frames[0], [vec![REPLY], le(&[1, 0, 0x0010_0001])].concat());
     // CHANGE: PlayerAdded (0), the id, the player (name, data, machine 2).
     let added = [
         vec![CHANGE, 0],
@@ -278,7 +273,10 @@ fn a_closed_session_refuses_with_its_result() {
     let mut peer = connect(port);
     write_frame(&mut peer, &[vec![JOIN], MAGIC.to_vec()].concat()).unwrap();
     let answer = host_frame(&mut peer).unwrap();
-    assert_eq!(answer, [vec![REFUSE], le(&[DPERR_NONEWPLAYERS])].concat());
+    assert_eq!(
+        answer,
+        [vec![REFUSE], le(&[NetError::NoNewPlayers.code()])].concat()
+    );
     host.close();
 }
 
@@ -315,7 +313,7 @@ fn the_hosts_closing_frame_is_frozen() {
     assert_eq!(host_frame(&mut peer).expect("the bye"), vec![BYE]);
 }
 
-/// A joiner of another version of the protocol is refused with `DPERR_VERSION` (the first
+/// A joiner of another version of the protocol is refused with `NetError::Version` (the first
 /// version's mark `RC2KNET1` is one), not dropped silently.
 #[test]
 fn another_version_is_refused_with_its_result() {
@@ -324,7 +322,7 @@ fn another_version_is_refused_with_its_result() {
     write_frame(&mut old, &[vec![JOIN], b"RC2KNET1".to_vec()].concat()).unwrap();
     assert_eq!(
         host_frame(&mut old).expect("the refusal"),
-        [vec![REFUSE], le(&[DPERR_VERSION])].concat()
+        [vec![REFUSE], le(&[NetError::Version.code()])].concat()
     );
     host.close();
 }
@@ -358,8 +356,12 @@ fn the_host_puts_a_player_out() {
         }
     }
     let player = player.expect("the reply with the player");
-    assert_eq!(host.kick(0x7777), DPERR_INVALIDPLAYER);
-    assert_eq!(host.kick(player), DP_OK);
+    let player = PlayerId::new(player).expect("a player's id");
+    assert_eq!(
+        host.kick(PlayerId::new(0x7777).unwrap()),
+        Err(NetError::InvalidPlayer)
+    );
+    assert_eq!(host.kick(player), Ok(()));
     let mut kicked = false;
     while let Ok(frame) = host_frame(&mut peer) {
         kicked |= frame == vec![KICKED];
@@ -370,7 +372,7 @@ fn the_host_puts_a_player_out() {
 
 /// A host with a password: its description says it is locked; a joiner is asked a challenge
 /// and gets in only with the right password; the wrong one and none are refused with
-/// `DPERR_INVALIDPASSWORD`; an open session never asks.
+/// `NetError::InvalidPassword`; an open session never asks.
 #[test]
 fn a_locked_session_lets_in_only_the_right_password() {
     let (host, port) = host_anywhere(wire_desc(), b"rally");
@@ -385,19 +387,19 @@ fn a_locked_session_lets_in_only_the_right_password() {
     assert!(!asked.windows(5).any(|w| w == b"rally"));
     drop(peer);
     assert_eq!(
-        Session::join_with(at, Arc::new(quiet), b"wrong").err(),
-        Some(DPERR_INVALIDPASSWORD)
+        Session::join_with(at, b"wrong").err(),
+        Some(NetError::InvalidPassword)
     );
     assert_eq!(
-        Session::join_with(at, Arc::new(quiet), b"").err(),
-        Some(DPERR_INVALIDPASSWORD)
+        Session::join_with(at, b"").err(),
+        Some(NetError::InvalidPassword)
     );
-    let guest = Session::join_with(at, Arc::new(quiet), b"rally").expect("the right password");
+    let guest = Session::join_with(at, b"rally").expect("the right password");
     assert_ne!(guest.world().desc.flags & DPSESSION_PASSWORDREQUIRED, 0);
     // The host's own description changes do not unlock it.
     let mut open = wire_desc();
     open.flags = 0;
-    assert_eq!(host.set_desc(open), DP_OK);
+    assert_eq!(host.set_desc(open), Ok(()));
     assert_ne!(host.world().desc.flags & DPSESSION_PASSWORDREQUIRED, 0);
     guest.close();
     host.close();
@@ -409,7 +411,7 @@ fn an_open_session_asks_no_password() {
     let (host, port) = wire_host();
     assert_eq!(host.world().desc.flags & DPSESSION_PASSWORDREQUIRED, 0);
     let at = SocketAddr::from(([127, 0, 0, 1], port));
-    let guest = Session::join_with(at, Arc::new(quiet), b"unneeded").expect("an open session");
+    let guest = Session::join_with(at, b"unneeded").expect("an open session");
     guest.close();
     host.close();
 }
@@ -418,36 +420,38 @@ fn an_open_session_asks_no_password() {
 /// host's player and the joined one swap messages, and the host's closing ends the session.
 #[test]
 fn a_session_runs_over_an_in_memory_connection() {
-    let host = Session::host_over(wire_desc(), 0, Arc::new(quiet), b"");
+    let host = Session::host_over(wire_desc(), 0, b"");
     let (host_end, guest_end) = Pipe::pair();
     host.serve_wire(Box::new(host_end));
-    let guest = Session::join_over(Box::new(guest_end), 0, Arc::new(quiet), b"").expect("joined");
-    let (result, mine) = host.create_player("host", &[], 0);
-    assert_eq!(result, DP_OK);
-    let (result, theirs) = guest.create_player("guest", &[7], 0);
-    assert_eq!(result, DP_OK);
+    let guest = Session::join_over(Box::new(guest_end), 0, b"").expect("joined");
+    let mine = host
+        .create_player("host", &[], None)
+        .expect("the host's player");
+    let theirs = guest
+        .create_player("guest", &[7], None)
+        .expect("the guest's player");
     assert_eq!(host.world().players.len(), 2);
 
-    let wait_for = |session: &Session, to: Id| {
+    let wait_for = |session: &Session, to: PlayerId| {
         for _ in 0..200 {
-            match session.receive(MESSAGE_MOST) {
-                Some(Ok(m)) if m.to == to && m.from != 0 => return m,
+            match session.receive() {
+                Some(m) if m.to == Some(to) && m.from.is_some() => return m,
                 Some(_) => {}
                 None => std::thread::sleep(Duration::from_millis(10)),
             }
         }
         panic!("no message came");
     };
-    assert_eq!(guest.send(theirs, mine, b"to host"), DP_OK);
+    assert_eq!(guest.send(theirs, Target::Player(mine), b"to host"), Ok(()));
     let m = wait_for(&host, mine);
-    assert_eq!((m.from, m.data), (theirs, b"to host".to_vec()));
-    assert_eq!(host.send(mine, theirs, b"to guest"), DP_OK);
+    assert_eq!((m.from, m.data), (Some(theirs), b"to host".to_vec()));
+    assert_eq!(host.send(mine, Target::Player(theirs), b"to guest"), Ok(()));
     let m = wait_for(&guest, theirs);
-    assert_eq!((m.from, m.data), (mine, b"to guest".to_vec()));
+    assert_eq!((m.from, m.data), (Some(mine), b"to guest".to_vec()));
 
     host.close();
     for _ in 0..200 {
-        if guest.send(theirs, mine, b"x") == DPERR_SESSIONLOST {
+        if guest.send(theirs, Target::Player(mine), b"x") == Err(NetError::SessionLost) {
             return;
         }
         std::thread::sleep(Duration::from_millis(10));
@@ -461,9 +465,13 @@ fn a_session_runs_over_an_in_memory_connection() {
 fn a_machines_ping_is_measured_and_told_to_all() {
     let (host, port) = wire_host();
     let at = SocketAddr::from(([127, 0, 0, 1], port));
-    let guest = Session::join_with(at, Arc::new(quiet), b"").expect("joined");
-    let (_, mine) = guest.create_player("guest", &[1], 0);
-    let (_, theirs) = host.create_player("host", &[2], 0);
+    let guest = Session::join_with(at, b"").expect("joined");
+    let mine = guest
+        .create_player("guest", &[1], None)
+        .expect("the guest's player");
+    let theirs = host
+        .create_player("host", &[2], None)
+        .expect("the host's player");
     let mut seen = (None, None);
     let until = Instant::now() + Duration::from_secs(10);
     while Instant::now() < until {
@@ -521,32 +529,38 @@ fn a_pong_without_a_ping_is_passed_over() {
     write_frame(&mut peer, &[vec![JOIN], MAGIC.to_vec()].concat()).unwrap();
     host_frame(&mut peer).expect("the welcome");
     let pong = |stamp: u32| [vec![PONG], le(&[stamp])].concat();
-    // Whether the host sent a `PINGS` within `wait`, and the stamp of the last ping it sent (the
-    // host remembers only the latest few, so the answer goes at once).
-    let listen = |peer: &mut TcpStream, wait: Duration| {
-        peer.set_read_timeout(Some(Duration::from_millis(20)))
-            .unwrap();
-        let (mut told, mut stamp) = (false, None);
-        let until = Instant::now() + wait;
-        while Instant::now() < until {
-            if let Ok(frame) = read_frame(peer) {
-                told |= frame[0] == PINGS;
-                if frame[0] == PING {
-                    stamp = Some(u32::from_le_bytes(frame[1..5].try_into().unwrap()));
+    // What the host sent while listening: whether a `PINGS`, and the stamp of the last ping (the
+    // host remembers only the latest few, so the answer goes at once). Listening ends when `done`
+    // says so of what was heard, or at `ceiling`: a thing that must happen is waited for up to a
+    // generous ceiling (a loaded machine is slow, not wrong), a thing that must not happen is
+    // listened for during a short window.
+    let listen =
+        |peer: &mut TcpStream, ceiling: Duration, done: &dyn Fn(bool, Option<u32>) -> bool| {
+            peer.set_read_timeout(Some(Duration::from_millis(20)))
+                .unwrap();
+            let (mut told, mut stamp) = (false, None);
+            let until = Instant::now() + ceiling;
+            while Instant::now() < until && !done(told, stamp) {
+                if let Ok(frame) = read_frame(peer) {
+                    told |= frame[0] == PINGS;
+                    if frame[0] == PING {
+                        stamp = Some(u32::from_le_bytes(frame[1..5].try_into().unwrap()));
+                    }
                 }
             }
-        }
-        (told, stamp)
-    };
+            (told, stamp)
+        };
+    let ceiling = Duration::from_secs(20);
+    let window = Duration::from_millis(300);
     write_frame(&mut peer, &pong(0x1234_5678)).unwrap();
-    let (told, stamp) = listen(&mut peer, Duration::from_millis(300));
+    let (told, stamp) = listen(&mut peer, ceiling, &|_, stamp| stamp.is_some());
     assert!(!told, "an unasked PONG was answered");
     let stamp = stamp.expect("a ping");
     // The ping's own answer counts once.
     write_frame(&mut peer, &pong(stamp)).unwrap();
-    assert!(listen(&mut peer, Duration::from_millis(300)).0);
+    assert!(listen(&mut peer, ceiling, &|told, _| told).0);
     write_frame(&mut peer, &pong(stamp)).unwrap();
-    assert!(!listen(&mut peer, Duration::from_millis(300)).0);
+    assert!(!listen(&mut peer, window, &|_, _| false).0);
     host.close();
 }
 
@@ -598,10 +612,10 @@ impl Wire for Stalled {
 /// frames go through a queue of its own, never under a lock all the sends share.
 #[test]
 fn a_machine_that_reads_nothing_holds_up_no_other() {
-    let host = Session::host_over(wire_desc(), 0, Arc::new(quiet), b"");
+    let host = Session::host_over(wire_desc(), 0, b"");
     let (host_end, guest_end) = Pipe::pair();
     host.serve_wire(Box::new(host_end));
-    let guest = Session::join_over(Box::new(guest_end), 0, Arc::new(quiet), b"").expect("joined");
+    let guest = Session::join_over(Box::new(guest_end), 0, b"").expect("joined");
     let stalled = Stalled {
         released: Arc::new(AtomicBool::new(false)),
     };
@@ -613,8 +627,7 @@ fn a_machine_that_reads_nothing_holds_up_no_other() {
     for _ in 0..50 {
         host.to_machine(99, &[PING, 1, 0, 0, 0]);
     }
-    let (result, _) = host.create_player("host", &[], 0);
-    assert_eq!(result, DP_OK);
+    assert!(host.create_player("host", &[], None).is_ok());
     // (Both sends returned: a send held up by the stalled machine would not get here.)
     // The machine that reads was told all the same.
     for _ in 0..200 {
@@ -651,7 +664,7 @@ fn a_machine_whose_queue_fills_is_cut() {
 #[test]
 fn a_host_that_goes_silent_loses_the_session() {
     let (host_end, guest_end) = Pipe::pair();
-    let session = Session::new(2, World::default(), Arc::new(quiet), 0, None);
+    let session = Session::new(2, World::default(), 0, None);
     let reader = session.clone();
     let follow = std::thread::spawn(move || {
         reader.follow_host(Box::new(guest_end), Duration::from_millis(20));
@@ -690,7 +703,7 @@ fn a_round_trip_average_cannot_overflow() {
 
 /// A welcome as a host that does not keep to the limits would send it: `players` players with
 /// names of `name_len` bytes. The welcome waits in the connection before the join is made.
-fn welcome_over_limits(players: u32, name_len: usize) -> Result<Arc<Session>, u32> {
+fn welcome_over_limits(players: u32, name_len: usize) -> Result<Arc<Session>, NetError> {
     let (mut host_end, guest_end) = Pipe::pair();
     let mut welcome = W::default()
         .u8(WELCOME)
@@ -707,7 +720,7 @@ fn welcome_over_limits(players: u32, name_len: usize) -> Result<Arc<Session>, u3
     }
     welcome = welcome.u32(0);
     write_frame(&mut host_end, &welcome.0).unwrap();
-    Session::join_over(Box::new(guest_end), 0, Arc::new(quiet), b"")
+    Session::join_over(Box::new(guest_end), 0, b"")
 }
 
 /// Guards the joining machine against a host that lists more players than a session holds, or
@@ -719,11 +732,11 @@ fn a_welcome_past_the_limits_is_refused() {
     joined.close();
     assert_eq!(
         welcome_over_limits(PLAYERS_MOST as u32 + 1, 4).err(),
-        Some(DPERR_NOCONNECTION)
+        Some(NetError::NoConnection)
     );
     assert_eq!(
         welcome_over_limits(1, NAME_MOST_FOR_TEST + 1).err(),
-        Some(DPERR_NOCONNECTION)
+        Some(NetError::NoConnection)
     );
 }
 

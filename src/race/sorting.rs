@@ -3,8 +3,8 @@
 //! (both included) are read, sorted, and the changed ones written back.
 
 use crate::errors::Refused;
-use crate::memory::session::PlainDword;
 use rc2k_core::race::quick_sort::{Order, quick_sort};
+use std::cell::Cell;
 
 /// The `count` records of `records` (each as its `N` dwords, `words`) sorted by dword `key` in
 /// `order`, the changed records written back whole (nothing is done with fewer than two).
@@ -14,7 +14,7 @@ pub(super) fn sort_records<T, const N: usize>(
     count: u32,
     key: usize,
     order: Order,
-    words: impl Fn(&T) -> [&PlainDword; N],
+    words: impl Fn(&T) -> [&Cell<u32>; N],
 ) -> Result<(), Refused> {
     if count < 2 {
         return Ok(());
@@ -26,13 +26,14 @@ pub(super) fn sort_records<T, const N: usize>(
         ))?;
     let mut list: Vec<[u32; N]> = records
         .iter()
-        .map(|record| words(record).map(PlainDword::get))
+        .map(|record| words(record).map(Cell::get))
         .collect();
-    let before = list.clone();
     quick_sort(&mut list, key, order)?;
-    for ((now, was), record) in list.iter().zip(&before).zip(records) {
-        if now != was {
-            for (cell, value) in words(record).into_iter().zip(now) {
+    // The cells still hold the records as they were: only the changed ones are written.
+    for (now, record) in list.iter().zip(records) {
+        let cells = words(record);
+        if cells.map(Cell::get) != *now {
+            for (cell, value) in cells.into_iter().zip(now) {
                 cell.set(*value);
             }
         }
@@ -44,25 +45,25 @@ pub(super) fn sort_records<T, const N: usize>(
 /// on the cells themselves (the changed records written back). Refuses (before anything)
 /// more records than `cells` holds.
 pub(super) fn sort_cells<const N: usize>(
-    cells: &[PlainDword],
+    cells: &[Cell<u32>],
     count: u32,
     key: usize,
     order: Order,
 ) -> Result<(), Refused> {
     let (records, _) = cells.as_chunks::<N>();
-    sort_records(records, count, key, order, <[PlainDword; N]>::each_ref)
+    sort_records(records, count, key, order, <[Cell<u32>; N]>::each_ref)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn cells(values: &[u32]) -> Vec<PlainDword> {
-        values.iter().map(|&v| PlainDword::new(v)).collect()
+    fn cells(values: &[u32]) -> Vec<Cell<u32>> {
+        values.iter().map(|&v| Cell::new(v)).collect()
     }
 
-    fn values(cells: &[PlainDword]) -> Vec<u32> {
-        cells.iter().map(PlainDword::get).collect()
+    fn values(cells: &[Cell<u32>]) -> Vec<u32> {
+        cells.iter().map(Cell::get).collect()
     }
 
     /// Records of two dwords sorted up and down by their first dword, the second carried along;

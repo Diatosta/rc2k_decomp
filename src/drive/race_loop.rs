@@ -13,21 +13,19 @@ use crate::errors::{BadInput, Refused};
 use crate::race::owner::Race;
 use crate::race::owner_shared::RaceShared;
 use rc2k_core::net::net_race::NetRace;
+use rc2k_core::race::outcome::RaceOutcome;
 
 /// Whether the pause binding is down for a view's car (the key word's bit 0x40).
-fn pause_down(
-    shared: &RaceShared,
-    view: &crate::memory::session::PlainDword,
-) -> Result<bool, BadInput> {
+fn pause_down(shared: &RaceShared, view_block: u32) -> Result<bool, BadInput> {
     let blocks = shared.car_blocks();
-    let car = blocks.of(view.get()).ok_or(BadInput("a view's block"))?;
+    let car = blocks.of(view_block).ok_or(BadInput("a view's block"))?;
     Ok(car.input_keys & 0x40 != 0)
 }
 
 /// Whether the third or fourth player's pause binding is down (a split screen of three or four
 /// players: their cars' blocks; the first two are the views').
 fn more_players_pause_down(race: &Race) -> bool {
-    let players = race.shared.view.get().players.get().min(4) as usize;
+    let players = race.shared.view().players.min(4) as usize;
     (2..players).any(|n| race.car_blocks().cars[n].input_keys & 0x40 != 0)
 }
 
@@ -83,13 +81,17 @@ pub(crate) fn net_player_car(
     }))
 }
 
-fn put_answer(race: &Race, net: &crate::net::owner::Net, answer: u32) -> Result<(), BadInput> {
+fn put_answer(
+    race: &Race,
+    net: &crate::net::owner::Net,
+    answer: RaceOutcome,
+) -> Result<(), BadInput> {
     let shared = &race.shared;
     if let Some(net_race) = net.race_slot.get() {
         net_player_car(net_race, shared)?.stop_state = answer;
         return Ok(());
     }
-    let players = shared.view.get().players.get();
+    let players = shared.view().players;
     let seats = crate::race::race_cars::seats(race);
     for car in 0..seats {
         race.car_blocks_mut().cars[car].stop_state = answer;
@@ -101,7 +103,7 @@ fn put_answer(race: &Race, net: &crate::net::owner::Net, answer: u32) -> Result<
     }
     for car in 0..seats {
         if race.car_blocks().cars[car].finish_flag != 0 {
-            race.car_blocks_mut().cars[car].stop_state = 2;
+            race.car_blocks_mut().cars[car].stop_state = RaceOutcome::CROSSED_THE_LINE;
         }
     }
     Ok(())
@@ -141,12 +143,12 @@ pub fn race_loop(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
         race.car_blocks_mut().cars[c as usize].reset_marker = 10;
     }
     system.window_loop().paused.set(0);
-    race.shared.vars.get().scene_switch.set(0);
+    race.shared.vars_mut().scene_switch = false;
     crate::remote::race_loop_begins();
     restart_clock(race, &system.session.picture_clock);
     let _racing = crate::race::blend::Racing::begin(race);
     race.frame.clock_ticks_mut().sound_tick_last = race.shared.run().scene_clock;
-    race.replay.replay_view().play_end.set(u32::MAX);
+    race.replay.replay_view().play_end.set(None);
     let mut pause_binding = PauseBinding::new();
     let pad_at_start = input.pad_marker();
     loop {
@@ -154,7 +156,7 @@ pub fn race_loop(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
         let scene_clock = race.shared.run().scene_clock;
         race.shared.run_mut().race_clock_base = scene_clock;
         let paused = loop {
-            let away = system.session.flags.window_active.get() == 0;
+            let away = !system.session.flags.window_active.is_set();
             if away && net_goes_on_paused(o) {
                 // Not active, but the race goes on for the others: step it without the keys
                 // (the frame is not drawn while the window is not active).
@@ -191,9 +193,10 @@ pub fn race_loop(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
                 if or != 0 {
                     // Which keys (by scan code), and the window's own state of them, for the
                     // credits race that ends at once after the intro.
-                    let keys = |table: &crate::memory::session::Bytes<0x80>| {
-                        (0..0x80usize)
-                            .filter(|&n| table.get(n) != 0)
+                    let keys = |table: &crate::input::key_table::KeyTable| {
+                        table
+                            .down_keys()
+                            .into_iter()
                             .map(|n| format!("{n:#x}"))
                             .collect::<Vec<_>>()
                             .join(" ")
@@ -208,12 +211,19 @@ pub fn race_loop(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
                     return Ok(());
                 }
             }
-            let binding_down = pause_down(&race.shared, &race.shared.view.get().view_blocks[0])?
-                || (race.shared.view.get().views.get() != 1
-                    && pause_down(&race.shared, &race.shared.view.get().view_blocks[1])?)
+            let (view_blocks, views) = {
+                let view = race.shared.view();
+                (view.view_blocks, view.views)
+            };
+            let binding_down = pause_down(&race.shared, view_blocks[0])?
+                || (views != 1 && pause_down(&race.shared, view_blocks[1])?)
                 || more_players_pause_down(race);
             let binding_pressed = pause_binding.pressed(binding_down);
-            if devices.keys_pressed.get(1) != 0 || binding_pressed {
+            if devices
+                .keys_pressed
+                .is_down(usize::from(rc2k_core::input::scan_codes::ESCAPE))
+                || binding_pressed
+            {
                 let answer = { crate::drive::quit_question::quit_question(race, o) }?;
                 if answer == 0 {
                     pause_binding.answered();
@@ -225,7 +235,7 @@ pub fn race_loop(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
                         race.shared.run().scene_clock
                     ));
                 }
-                put_answer(race, o.net, answer)?;
+                put_answer(race, o.net, RaceOutcome::from_word(answer))?;
                 return Ok(());
             }
             if system.window_loop().paused.get() != 0 {
@@ -236,8 +246,8 @@ pub fn race_loop(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
             // quit it (the car did not finish).
             if crate::net::left::session_ended() {
                 race.shared
-                    .race_car_mut(race.shared.view.get().local_car.get() as usize)?
-                    .stop_state = u32::MAX;
+                    .race_car_mut(race.shared.view().local_car as usize)?
+                    .stop_state = RaceOutcome::NoResult;
                 return Ok(());
             }
             let begun = crate::debug::timing::start();

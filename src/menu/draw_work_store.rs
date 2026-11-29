@@ -21,11 +21,11 @@ pub struct DrawValues {
     pub button_x: u32,
     /// The y of the last plain button drawn. Read by the buttons that borrow it.
     pub button_y: u32,
-    /// What the screen being left returns: -1 on going back (`menu::go_back`), or the replay
-    /// slot a naming screen picked (`menu::save_replay_loop`).
-    pub leave_result: u32,
-    /// What the item's action leaves: 2 = stay on the screen as it is (`menu::screen_loop`).
-    pub action_mode: u32,
+    /// What the screen being left returns: none on going back (`menu::go_back`), or the replay
+    /// slot a naming screen picked (`menu::save_replay_loop`). Slot 0 until a screen leaves.
+    pub leave_result: Option<u32>,
+    /// The item's action leaves the screen as it is (`menu::screen_loop`).
+    pub action_stays: bool,
     /// The screen was left with Escape.
     pub escape_pressed: bool,
 }
@@ -37,8 +37,8 @@ impl DrawWork {
             cursor_on: true,
             button_x: 0x0,
             button_y: 0x0,
-            leave_result: 0x0,
-            action_mode: 0x0,
+            leave_result: Some(0),
+            action_stays: false,
             escape_pressed: false,
         })))
     }

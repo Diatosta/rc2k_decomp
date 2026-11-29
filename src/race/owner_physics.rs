@@ -21,7 +21,7 @@ use std::cell::{Ref, RefCell, RefMut};
 /// touches them; the drawing's searches have their own copies).
 struct PhysicsMain {
     pub camera: RefCell<CameraWork>,
-    pub gear: GearFigures,
+    pub gear: RefCell<GearFigures>,
     pub ground_search: RefCell<GroundSearch>,
     pub probes: RefCell<ProbeLists>,
     pub contact: RefCell<ContactWork>,
@@ -39,7 +39,7 @@ impl PhysicsMain {
     pub const fn new() -> Self {
         PhysicsMain {
             camera: RefCell::new(CameraWork::new()),
-            gear: GearFigures::new(),
+            gear: RefCell::new(GearFigures::new()),
             ground_search: RefCell::new(GroundSearch::new()),
             probes: RefCell::new(ProbeLists::new()),
             contact: RefCell::new(ContactWork::new()),
@@ -84,8 +84,19 @@ impl Physics {
     }
 
     /// The gearbox figures and the test drive's results.
-    pub fn gear(&self) -> &GearFigures {
+    pub fn gear(&self) -> Ref<'_, GearFigures> {
+        self.main.get().gear.borrow()
+    }
+
+    /// The gearbox figures' cell, for the test registry.
+    #[cfg(test)]
+    pub fn gear_cell(&self) -> &RefCell<GearFigures> {
         &self.main.get().gear
+    }
+
+    /// The gearbox figures, to write: no other borrow may be held.
+    pub fn gear_mut(&self) -> RefMut<'_, GearFigures> {
+        self.main.get().gear.borrow_mut()
     }
 
     /// The ground search's record: the place asked for, the face found, its shares and height. The

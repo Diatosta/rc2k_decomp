@@ -4,32 +4,33 @@
 
 use crate::errors::Refused;
 use crate::net::owner::Net;
+use rc2k_core::net::ids::PlayerId;
 use rc2k_core::net::message::Message;
-use std::sync::atomic::{AtomicU8, Ordering};
+use rc2k_core::net::shares::Shares;
+use std::sync::Mutex;
 
-/// A player whose load has not been heard of.
-const UNKNOWN: u8 = u8::MAX;
+/// The shares heard of (`rc2k_core::net::shares`).
+static SHARES: Mutex<Shares> = Mutex::new(Shares::new());
 
-static SHARES: [AtomicU8; rc2k_core::net::players::MOST as usize] =
-    [const { AtomicU8::new(UNKNOWN) }; rc2k_core::net::players::MOST as usize];
+fn shares() -> std::sync::MutexGuard<'static, Shares> {
+    SHARES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 /// Forgets every player's share.
 pub fn clear() {
-    for share in &SHARES {
-        share.store(UNKNOWN, Ordering::SeqCst);
-    }
+    shares().clear();
 }
 
-/// Notes player `player`'s share (held to 100; a player past the table is not noted).
-pub fn note(player: u32, share: u8) {
-    if let Some(slot) = SHARES.get(player as usize) {
-        slot.store(share.min(100), Ordering::SeqCst);
-    }
+/// Notes the share of the player with id `id` (held to 100).
+pub fn note(id: PlayerId, share: u8) {
+    shares().note(id, share);
 }
 
 /// Whether a game with other players is going: what the loading screen is shown for.
 pub fn in_game(net: &Net) -> bool {
-    net.link.has_dplay() && net.race_slot.players() > 1
+    net.link.has_transport() && net.race_slot.players() > 1
 }
 
 /// This machine's load is `share` percent done: noted for its own player and sent to the others.
@@ -38,10 +39,12 @@ pub fn report(net: &Net, share: u32) {
         return;
     }
     let share = share.min(100) as u8;
-    note(net.race_slot.player(), share);
-    crate::net::dplay_send::dplay_send(
+    if let Some(own) = net.link.own_player() {
+        note(own, share);
+    }
+    crate::net::transport_send::transport_send(
         &net.link,
-        net.link.send_to(),
+        net.link.send_target(),
         &Message::Loading { share }.encode(),
     );
 }
@@ -49,10 +52,10 @@ pub fn report(net: &Net, share: u32) {
 /// The players that have a share, in the players' order: their names and shares.
 pub fn listed(net: &Net) -> Result<Vec<(Vec<u8>, u8)>, Refused> {
     let mut list = Vec::new();
-    for n in 0..net.race_slot.players().min(SHARES.len() as u32) {
-        let share = SHARES[n as usize].load(Ordering::SeqCst);
-        if share != UNKNOWN {
-            list.push((net.vars.player_block(n)?.name.text().to_vec(), share));
+    for n in 0..net.race_slot.players() {
+        let block = net.vars.player_block(n)?;
+        if let Some(share) = block.id.get().and_then(|id| shares().of(id)) {
+            list.push((block.name.text().to_vec(), share));
         }
     }
     Ok(list)
@@ -75,9 +78,9 @@ pub fn draw(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
         return Ok(());
     }
     let font = crate::gfx::typefaces::fonts::LIST;
-    let height = font.object(&o.gfx.fonts.typefaces).line_height.get() as i32;
-    let screen = o.system.session.screen.get();
-    let (width, tall) = (screen.width.get(), screen.height.get());
+    let height = font.object(&o.gfx.fonts.typefaces).line_height() as i32;
+    let screen = o.system.session.screen.copied();
+    let (width, tall) = (screen.width, screen.height);
     let (left, mut y) =
         rc2k_core::race::loading::list_origin(width, tall, players.len() as u32, height as u32);
     let mut canvas = crate::text::draw_text::GameCanvas::new(o.gfx);
@@ -123,20 +126,4 @@ pub fn draw(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
         y += height;
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn shares_are_held_to_100_and_a_player_past_the_table_is_passed_over() {
-        let _lock = crate::test_support::test_lock();
-        clear();
-        note(1, 250);
-        note(99, 5);
-        assert_eq!(SHARES[1].load(Ordering::SeqCst), 100);
-        assert_eq!(SHARES[0].load(Ordering::SeqCst), UNKNOWN);
-        clear();
-    }
 }

@@ -9,7 +9,6 @@ use crate::scene::file_numbers_store::{ObjectFileNumbers, PathText};
 use crate::scene::kind_texture_store::{KindSlots, KindTextures};
 use crate::scene::light_tables_store::LightTables;
 use crate::scene::light_work_store::LightWork;
-use crate::scene::line_shake_store::LineAndShake;
 use crate::scene::object_slots_store::{LoadedSlots, SlotShapes};
 use crate::scene::object_store::ObjectWork;
 use crate::scene::object_tables_store::{ObjectKinds, TextureLevels};
@@ -54,9 +53,6 @@ struct SceneMain {
     texture_levels: RefCell<TextureLevels>,
     /// The work words: borrowed for one statement at a time (`Scene::draw_work`).
     draw_work: RefCell<DrawWork>,
-    /// The best-line place and the camera shake: borrowed for one statement at a time
-    /// (`Scene::line_and_shake`).
-    line_and_shake: RefCell<LineAndShake>,
 }
 
 impl Scene {
@@ -86,14 +82,16 @@ impl Scene {
         self.main.get().draw_switches.borrow_mut()
     }
 
-    /// The best-line place and the camera shake, read: no write borrow may be held.
-    pub fn line_and_shake(&self) -> Ref<'_, LineAndShake> {
-        self.main.get().line_and_shake.borrow()
-    }
-
-    /// The best-line place and the camera shake, to write: no other borrow may be held.
-    pub fn line_and_shake_mut(&self) -> RefMut<'_, LineAndShake> {
-        self.main.get().line_and_shake.borrow_mut()
+    /// The tables the physics steps read.
+    pub fn physics_reads(&self) -> crate::scene::physics_reads::PhysicsReads<'_> {
+        let main = self.main.get();
+        crate::scene::physics_reads::PhysicsReads {
+            object_kinds: &self.objects.tables,
+            object_slots: &self.objects.slots,
+            loaded_slots: &main.loaded_slots,
+            light_tables: &self.light_tables,
+            light_work: &main.light_work,
+        }
     }
 
     /// The lights' work variables, read: no write borrow may be held.
@@ -237,7 +235,6 @@ impl Scene {
                 loaded_slots: RefCell::new(LoadedSlots::new()),
                 texture_levels: RefCell::new(TextureLevels::new()),
                 draw_work: RefCell::new(DrawWork::new()),
-                line_and_shake: RefCell::new(LineAndShake::new()),
             }),
         }
     }

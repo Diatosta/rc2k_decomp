@@ -4,9 +4,9 @@
 
 use crate::effects::owner::Effects;
 use crate::effects::setup::effects_settings;
+use crate::platform::ffi::imgui::ui::{TreeNodeFlags, Ui};
 use crate::race::effects_settings_store::EffectsSettings;
 use crate::scene::owner::Scene;
-use dear_imgui_rs::{TreeNodeFlags, Ui};
 
 /// Where a figure is read.
 #[derive(Clone, Copy)]
@@ -28,6 +28,13 @@ enum Figure {
 impl From<u32> for Figure {
     fn from(v: u32) -> Self {
         Figure::Whole(v)
+    }
+}
+
+/// A flag shows as the word it was: 1 or 0.
+impl From<bool> for Figure {
+    fn from(v: bool) -> Self {
+        Figure::Whole(u32::from(v))
     }
 }
 
@@ -85,12 +92,9 @@ const GROUPS: &[(&str, &[Row])] = &[
     (
         "The car",
         &[
-            (
-                "change_gear",
-                Through(|s| s.spline_gear_changed.get().into()),
-            ),
-            ("hand_brake", Through(|s| s.spline_handbrake.get().into())),
-            ("backfire", Through(|s| s.cars[0].gear_notice.get().into())),
+            ("change_gear", Through(|s| s.spline_gear_changed.into())),
+            ("hand_brake", Through(|s| s.spline_handbrake.into())),
+            ("backfire", Through(|s| s.cars[0].gear_notice.into())),
             (
                 "car angle",
                 Cell(|effects, _| effects.frame.view_vars.borrow().heading.into()),
@@ -99,9 +103,9 @@ const GROUPS: &[(&str, &[Row])] = &[
                 "car direction of travel",
                 Cell(|effects, _| effects.frame.view_vars.borrow().facing.into()),
             ),
-            ("car x", Through(|s| s.listener_car_place[0].get().into())),
-            ("car y", Through(|s| s.listener_car_place[1].get().into())),
-            ("car z", Through(|s| s.listener_car_place[2].get().into())),
+            ("car x", Through(|s| s.listener_car_place[0].into())),
+            ("car y", Through(|s| s.listener_car_place[1].into())),
+            ("car z", Through(|s| s.listener_car_place[2].into())),
             (
                 "?wheels.vect1.x",
                 Cell(|effects, _| effects.kinds.emitter.borrow().side_b[0].into()),
@@ -176,27 +180,27 @@ const GROUPS: &[(&str, &[Row])] = &[
     (
         "Windows",
         &[
-            ("window 0", Through(|s| s.cars[0].face_sums[0].get().into())),
-            ("window 1", Through(|s| s.cars[0].face_sums[1].get().into())),
-            ("window 2", Through(|s| s.cars[0].face_sums[2].get().into())),
-            ("window 3", Through(|s| s.cars[0].face_sums[3].get().into())),
-            ("window 4", Through(|s| s.cars[0].face_sums[4].get().into())),
-            ("window 5", Through(|s| s.cars[0].face_sums[5].get().into())),
+            ("window 0", Through(|s| s.cars[0].face_sums[0].into())),
+            ("window 1", Through(|s| s.cars[0].face_sums[1].into())),
+            ("window 2", Through(|s| s.cars[0].face_sums[2].into())),
+            ("window 3", Through(|s| s.cars[0].face_sums[3].into())),
+            ("window 4", Through(|s| s.cars[0].face_sums[4].into())),
+            ("window 5", Through(|s| s.cars[0].face_sums[5].into())),
         ],
     ),
 ];
 
 /// The three sets of six cracks: the first car's line sums, shares and point counts.
 const CRACK_SETS: [fn(&EffectsSettings, usize) -> u32; 3] = [
-    |s, n| s.cars[0].kind_sums[n].get(),
-    |s, n| s.cars[0].kind_shares[n].get(),
-    |s, n| s.cars[0].kind_counts[n].get(),
+    |s, n| s.cars[0].kind_sums[n],
+    |s, n| s.cars[0].kind_shares[n],
+    |s, n| s.cars[0].kind_counts[n],
 ];
 
 fn read(effects: &Effects, scene: &Scene, at: At) -> Option<Figure> {
     match at {
         Cell(read) => Some(read(effects, scene)),
-        Through(read) => effects_settings(effects).ok().map(read),
+        Through(read) => effects_settings(effects).ok().map(|s| read(&s)),
     }
 }
 
@@ -268,7 +272,7 @@ fn cracks(ui: &Ui, effects: &Effects) {
         ));
         for (set, figure) in CRACK_SETS.iter().enumerate() {
             let figures: Vec<String> = (0..6)
-                .map(|n| shown(effects_settings(effects).ok().map(|s| figure(s, n).into())))
+                .map(|n| shown(effects_settings(effects).ok().map(|s| figure(&s, n).into())))
                 .collect();
             ui.text(format!("Set {}: {}", set + 1, figures.join("  ")));
         }

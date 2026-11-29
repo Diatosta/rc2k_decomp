@@ -21,11 +21,11 @@ fn clear_notice(shared: &RaceShared) {
     car.notice_last = 0;
     car.notice_id = 0;
     car.notice_time = 0;
-    car.notice_shown = 0;
+    car.notice_shown = false;
 }
 
 /// Then `physics::reset_car`.
-pub fn reset_request(race: &Race, scene: &crate::scene::owner::Scene) -> Result<(), Refused> {
+pub fn reset_request(race: &Race) -> Result<(), Refused> {
     let race_owner = race;
 
     if !reset_counts(race_owner.shared.car().run_ticks) {
@@ -33,7 +33,7 @@ pub fn reset_request(race: &Race, scene: &crate::scene::owner::Scene) -> Result<
     }
     if !reset_held(
         race_owner.shared.car().input_keys,
-        race_owner.shared.vars.get().run_kind.get(),
+        race_owner.shared.vars().run_kind,
         || c0(race_owner.shared.car().speed, RESET_SPEED_LIMIT),
     ) {
         if race_owner.shared.car().reset_key_count != 0 {
@@ -62,7 +62,6 @@ pub fn reset_request(race: &Race, scene: &crate::scene::owner::Scene) -> Result<
     {
         crate::physics::reset_car::reset_car(
             &crate::physics::step_inputs::StepInputs::of(race).reset(),
-            scene,
         )
     }?;
     Ok(())

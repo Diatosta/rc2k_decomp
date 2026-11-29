@@ -9,7 +9,7 @@
 //! unlock; show the frame. A failed lock, scene beginning or showing ends it there. A list ends with -1.
 
 use crate::errors::Refused;
-use crate::gfx::with_locked_surface::with_locked_surface;
+use crate::gfx::with_locked_surface::draw_locked;
 use crate::menu::fn_list::ListCell;
 use crate::owners::Owners;
 use crate::shell::frame::show_frame_now;
@@ -49,42 +49,40 @@ pub fn frame_callback(
     o: Owners<'static>,
     menu: crate::menu::menus_store::MenuId,
 ) -> Result<bool, Refused> {
-    let menus = o.menus;
-    let play = &menus.play;
-    let first = with_locked_surface(
-        crate::gfx::with_locked_surface::lock(o.gfx, o.system),
-        || {
-            copy_picture(o.gfx, o.system)?;
-            draw_menu(o, menu)?;
-            run_listed(o, &o.menus.screens.flow.draw_list)
-        },
-    )?;
+    let data = o.data;
+    let _menus = o.menus;
+    let first = draw_locked(o.gfx, o.system, || {
+        copy_picture(o.gfx, o.system)?;
+        draw_menu(o, menu)?;
+        run_listed(o, &o.menus.screens.flow.draw_list)
+    })?;
     if first.is_none() {
         return Ok(false);
     }
-    crate::scene::begin_scene::begin_scene(o.race, &o.gfx.d3d, o.scene.scratch.game_scratch());
+    crate::scene::begin_scene::begin_scene(
+        o.race,
+        &o.gfx.draw_calls,
+        o.scene.scratch.game_scratch(),
+    );
     run_listed(o, &o.menus.screens.flow.scene_list)?;
-    crate::scene::end_scene::end_scene(&o.gfx.d3d);
-    let second = with_locked_surface(
-        crate::gfx::with_locked_surface::lock(o.gfx, o.system),
-        || {
-            run_listed(o, &o.menus.screens.flow.overlay_list)?;
-            if notice::drawn_now(crate::strings::locale::notice_kind(o.strings), || {
-                play.cheats.read().notice_due
-            }) {
-                play.cheats.write().notice_due = 0u32;
-                crate::text::draw_string_by_id::draw_string_by_id_at(
-                    crate::strings::append_string_by_id::StringOwners::of(o),
-                    notice::STRING,
-                    NOTICE_FONT,
-                    notice::AT.0 as i32,
-                    notice::AT.1 as i32,
-                    &mut GameCanvas::new(o.gfx),
-                )?;
-            }
-            Ok(())
-        },
-    )?;
+    crate::scene::end_scene::end_scene(&o.gfx.draw_calls);
+    let second = draw_locked(o.gfx, o.system, || {
+        run_listed(o, &o.menus.screens.flow.overlay_list)?;
+        if notice::drawn_now(crate::strings::locale::notice_kind(o.strings), || {
+            data.cheats.read().notice_due
+        }) {
+            data.cheats.write().notice_due = 0u32;
+            crate::text::draw_string_by_id::draw_string_by_id_at(
+                o.string_owners(),
+                notice::STRING,
+                NOTICE_FONT,
+                notice::AT.0 as i32,
+                notice::AT.1 as i32,
+                &mut GameCanvas::new(o.gfx),
+            )?;
+        }
+        Ok(())
+    })?;
     if second.is_none() {
         return Ok(false);
     }

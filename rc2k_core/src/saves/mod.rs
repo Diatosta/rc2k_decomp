@@ -1,5 +1,6 @@
 //! What the game keeps between runs.
 
+pub mod auto_slots;
 pub mod cars;
 pub mod code;
 pub mod defaults;

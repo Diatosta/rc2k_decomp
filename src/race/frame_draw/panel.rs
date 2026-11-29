@@ -6,12 +6,14 @@ use crate::race::owner_frame::Frame;
 use crate::race::owner_shared::RaceShared;
 use crate::race::panel_store::{Marks, Panel};
 use crate::race::tables_store::Listed;
+use rc2k_core::words::optional_from_word;
+use smallvec::SmallVec;
 
 /// The panel's seven-byte label " CAR nn" for the neighbouring car: `car_number`'s two digits (tens
 /// and units, each + '0' as a byte), or seven spaces when `neighbour` is -1 (no car there). The
 /// label's eighth byte is kept.
-pub fn car_label(label_at: &mut [u32; 2], car_number: u32, neighbour: u32) {
-    let label = rc2k_core::race::start::car_label(car_number, neighbour == u32::MAX);
+pub fn car_label(label_at: &mut [u32; 2], car_number: u32, neighbour: Option<u32>) {
+    let label = rc2k_core::race::start::car_label(car_number, neighbour.is_none());
     let kept = label_at[1].to_le_bytes()[3];
     label_at[0] = u32::from_le_bytes([label[0], label[1], label[2], label[3]]);
     label_at[1] = u32::from_le_bytes([label[4], label[5], label[6], kept]);
@@ -23,14 +25,14 @@ pub fn car_label(label_at: &mut [u32; 2], car_number: u32, neighbour: u32) {
 /// 4 (rather than 8). Refused (before anything): a count past the buffer's 0x40 dwords, and more
 /// splits passed than the block's 16 times.
 pub fn split_colours(
-    cars: &crate::race::frame_view::FrameCars,
+    cars: crate::race::frame_view::FrameCarsRef<'_>,
     car: usize,
     colours: &mut [u32; 64],
     count: u32,
 ) -> Result<(), Refused> {
     use rc2k_core::race::frame::{SPLIT_UNREACHED, check_split_colours, split_colours};
     let block = cars.car(car)?;
-    let n = block.splits_passed.get();
+    let n = block.splits_passed;
     check_split_colours(count, n)?;
     if n as i32 > 0 && n as usize > block.split_times.len() {
         return Err(BadInput("more splits than a block's times").into());
@@ -41,10 +43,7 @@ pub fn split_colours(
     if n as i32 <= 0 {
         return Ok(());
     }
-    let splits: Vec<u32> = block.split_times[..n as usize]
-        .iter()
-        .map(crate::memory::session::Dword::get)
-        .collect();
+    let splits: SmallVec<[u32; 64]> = block.split_times[..n as usize].iter().copied().collect();
     let wanted = split_colours(&splits);
     for (cell, &c) in colours.iter_mut().zip(wanted.iter()) {
         *cell = c;
@@ -60,29 +59,28 @@ pub fn panel_players(race: &Race) -> Result<(), BadInput> {
     let frame = &race.frame;
     use rc2k_core::race::frame::{PanelPlayers, panel_players};
     {
-        let step = panel_players(shared.vars.get().run_kind.get(), || {
-            shared.view.get().players.get()
-        });
+        let step = panel_players(shared.vars().run_kind, || shared.view().players);
         if step == PanelPlayers::Kept {
             return Ok(());
         }
-        frame.panel.borrow_mut().view_a.place = u32::MAX;
-        frame.panel.borrow_mut().view_b.place = u32::MAX;
+        frame.panel.borrow_mut().view_a.place = None;
+        frame.panel.borrow_mut().view_b.place = None;
         if step == PanelPlayers::One {
             return Ok(());
         }
-        frame.panel.borrow_mut().view_a.back = u32::MAX;
-        frame.panel.borrow_mut().view_a.front = u32::MAX;
+        frame.panel.borrow_mut().view_a.back = None;
+        frame.panel.borrow_mut().view_a.front = None;
         // Each view block's `two_car_place`, as far as the race works it out (`shown_place`).
         let field = |n: usize| -> Result<u32, BadInput> {
             let kept = shared
                 .view_car(n)
                 .ok_or(BadInput("a view without its car block"))?
                 .two_car_place;
-            Ok(shown_place(race, shared.view.get().view_number(n)?, kept))
+            let number = shared.view().view_number(n)?;
+            Ok(shown_place(race, number, kept))
         };
-        frame.panel.borrow_mut().view_a.place = field(0)?;
-        frame.panel.borrow_mut().view_b.place = field(1)?;
+        frame.panel.borrow_mut().view_a.place = optional_from_word(field(0)?);
+        frame.panel.borrow_mut().view_b.place = optional_from_word(field(1)?);
     }
     Ok(())
 }
@@ -90,7 +88,7 @@ pub fn panel_players(race: &Race) -> Result<(), BadInput> {
 /// Sets `lamps_wanted` = `lamp_count`, with bit 0 set when a race car has `driver_kind` and
 /// `lights_on` both set. Refused (before anything): more than eight cars (past `car_blocks`).
 pub fn lamps_wanted(
-    frame_cars: &crate::race::frame_view::FrameCars,
+    frame_cars: crate::race::frame_view::FrameCarsRef<'_>,
     work: &crate::race::work_store::RaceWork,
     race_view: crate::race::view_store::DrawnViewRef<'_>,
     lamps: &crate::race::lamp_work::LampWork,
@@ -103,7 +101,7 @@ pub fn lamps_wanted(
     let mut any_lit = false;
     for n in 0..cars {
         let this_car = frame_cars.car(work.block_number(n as usize)?)?;
-        any_lit |= car_lit(this_car.driver_kind.get(), || this_car.lights_on.get());
+        any_lit |= car_lit(this_car.driver_kind, || this_car.lights_on);
     }
     let count = lamps.borrow().lamp_count;
     lamps.borrow_mut().lamps_wanted = lamps_wanted(count, any_lit);
@@ -131,7 +129,10 @@ pub fn view_value(
     sun: &crate::scene::polygon_work_store::ViewSun,
     view: u32,
 ) -> Result<(usize, u32), Refused> {
-    Ok((drawn_view(race_view, view)?, sun.borrow().on_screen))
+    Ok((
+        drawn_view(race_view, view)?,
+        u32::from(sun.borrow().on_screen),
+    ))
 }
 
 /// The value into the view's block `eased_target` (`view_value`).
@@ -143,13 +144,13 @@ pub fn store_view_value(race: &Race, block: usize, value: u32) -> Result<(), Ref
 /// The view's value (`ViewSun::view_out`, `FrameWork.view_out`) = the drawn view's block
 /// `eased_value`.
 pub fn fetch_view_value(
-    cars: &crate::race::frame_view::FrameCars,
+    cars: crate::race::frame_view::FrameCarsRef<'_>,
     race_view: crate::race::view_store::DrawnViewRef<'_>,
     sun: &crate::scene::polygon_work_store::ViewSun,
     view: u32,
 ) -> Result<(), Refused> {
     let b = drawn_view(race_view, view)?;
-    let value = cars.car(b)?.eased_value.get();
+    let value = cars.car(b)?.eased_value;
     sun.borrow_mut().view_out = value;
     Ok(())
 }
@@ -248,12 +249,12 @@ pub(super) fn panel_half(race: &Race, car: usize, first: bool) -> Result<(), Bad
     let whole = shown_whole(race.car_parts().cars[car].shown_engine_speed);
     let car = race.frame.cars.car(car)?;
     put(0, whole as u32);
-    put(1, car.engine_sound_speed_int.get());
-    put(2, car.gear.get());
+    put(1, car.engine_sound_speed_int);
+    put(2, car.gear as u32);
     let at =
         |n: u32| crate::race::checkpoints_store::distance_run_on(race.checkpoints(), n as usize);
     let from: u32 = race.physics.split_tables().checkpoints[0];
-    let d = travelled(at(car.checkpoint.get()), at(from));
+    let d = travelled(at(car.checkpoint), at(from));
     let (unit, miles) = (
         race.course.numbers.k65536.get(),
         race.course.numbers.metres_in_mile.get(),
@@ -264,16 +265,16 @@ pub(super) fn panel_half(race: &Race, car: usize, first: bool) -> Result<(), Bad
         network_car_distances(race, unit, miles, from)?;
         network_disc_cars(race);
     }
-    put(4, car.stage_time.get().wrapping_mul(10));
-    put(3, car.split_gaps[0].get());
+    put(4, car.stage_time.wrapping_mul(10));
+    put(3, car.split_gaps[0]);
     // The negated gap: `-(split_gaps[1])`.
-    put(6, car.split_gaps[1].get().wrapping_neg());
-    put(5, car.split_gaps[2].get());
+    put(6, car.split_gaps[1].wrapping_neg());
+    put(5, car.split_gaps[2]);
     if first {
         let mut panel = race.frame.panel.borrow_mut();
-        panel.view_a.front = car.split_gaps[3].get();
-        panel.view_a.back = car.split_gaps[4].get();
-        panel.split_6 = car.split_gaps[6].get();
+        panel.view_a.front = optional_from_word(car.split_gaps[3]);
+        panel.view_a.back = optional_from_word(car.split_gaps[4]);
+        panel.split_6 = car.split_gaps[6];
     }
     Ok(())
 }
@@ -281,32 +282,32 @@ pub(super) fn panel_half(race: &Race, car: usize, first: bool) -> Result<(), Bad
 /// Sets the `k`th of a view's seven shown values (the two views' records have the same fields in
 /// two types): whole, speed, gear, place, time, split 2, negated gap.
 fn put_shown(panel: &mut Panel, first: bool, k: usize, value: u32) {
-    macro_rules! shown_fields {
+    macro_rules! put_field {
         ($v:expr) => {
-            [
-                &mut $v.whole,
-                &mut $v.speed,
-                &mut $v.gear,
-                &mut $v.place,
-                &mut $v.time,
-                &mut $v.split2,
-                &mut $v.negated,
-            ]
+            match k {
+                0 => $v.whole = value,
+                1 => $v.speed = value,
+                2 => $v.gear = value,
+                3 => $v.place = optional_from_word(value),
+                4 => $v.time = value,
+                5 => $v.split2 = value,
+                6 => $v.negated = value,
+                _ => unreachable!("a shown value past the seven"),
+            }
         };
     }
-    let fields = if first {
-        shown_fields!(panel.view_a)
+    if first {
+        put_field!(panel.view_a);
     } else {
-        shown_fields!(panel.view_b)
-    };
-    *fields[k] = value;
+        put_field!(panel.view_b);
+    }
 }
 
 /// A network race's cars' distances shown, for the stage bar's markers of the other cars (the
 /// same figure as the first view's distance).
 fn network_car_distances(race: &Race, unit: f32, miles: f32, from: u32) -> Result<(), BadInput> {
     let count = race.frame.panel.borrow().network_cars.min(8) as usize;
-    let own = race.shared.view.get().view_number(0)? as u32;
+    let own = race.shared.view().view_number(0)? as u32;
     race.frame.panel.borrow_mut().network_own = own;
     car_distances(race, count, unit, miles, from)
 }
@@ -324,7 +325,7 @@ fn network_disc_cars(race: &Race) {
         )
     };
     let mut shown = 0u32;
-    if count > 1 && race.shared.vars.get().checkpoint_count.get() >= 2 {
+    if count > 1 && race.shared.vars().checkpoint_count >= 2 {
         let at = |n: usize| {
             let car = race.shared.race_car(n).ok()?;
             crate::race::map_scroll::map_position(race, &car).ok()
@@ -334,7 +335,7 @@ fn network_disc_cars(race: &Race) {
                 let in_race = race
                     .shared
                     .race_car(n)
-                    .is_ok_and(|car| car.driver_kind != 0);
+                    .is_ok_and(|car| car.driver_kind.is_car());
                 let Some(place) = at(n).filter(|_| in_race) else {
                     continue;
                 };
@@ -354,8 +355,8 @@ fn network_disc_cars(race: &Race) {
 /// The place car `car` shows from its kept `two_car_place` (`places::shown_place`).
 fn shown_place(race: &Race, car: usize, kept: u32) -> u32 {
     rc2k_core::drive::places::shown_place(
-        race.shared.vars.get().run_kind.get(),
-        race.shared.view.get().players.get(),
+        race.shared.vars().run_kind,
+        race.shared.view().players,
         car,
         kept,
     )
@@ -372,7 +373,7 @@ fn panel_split_players(race: &Race, players: usize) {
 /// Computer cars are not shown. With one player the discs keep what `network_disc_cars` made (the
 /// first) or show nothing (the others).
 fn split_disc_cars(race: &Race) -> Result<(), BadInput> {
-    let view = race.shared.view.get();
+    let view = race.shared.view();
     let players = (view.split_parts() as usize).min(4);
     if players < 2 {
         race.frame.panel.borrow_mut().disc_cars_more = [0; 3];
@@ -382,10 +383,10 @@ fn split_disc_cars(race: &Race) -> Result<(), BadInput> {
         let car = race.shared.race_car(car).ok()?;
         crate::race::map_scroll::map_position(race, &car).ok()
     };
-    let enough = race.shared.vars.get().checkpoint_count.get() >= 2;
+    let enough = race.shared.vars().checkpoint_count >= 2;
     let cars = (0..players)
         .map(|p| view.view_number(p))
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<Result<SmallVec<[_; 4]>, _>>()?;
     // The first view's disc and the three others', worked on as copies and put back at the end.
     let (mut discs, mut all_offsets) = {
         let panel = race.frame.panel.borrow();
@@ -435,14 +436,11 @@ fn car_distances(
     use rc2k_core::race::panel::{distance_shown, travelled};
     for n in 0..count.min(8) {
         // Part `n` shows the car `view_number(n)`: the same car but in a group of players.
-        let car = race
-            .frame
-            .cars
-            .car(race.shared.view.get().view_number(n)?)?;
+        let car = race.frame.cars.car(race.shared.view().view_number(n)?)?;
         let at = |n: u32| {
             crate::race::checkpoints_store::distance_run_on(race.checkpoints(), n as usize)
         };
-        let d = travelled(at(car.checkpoint.get()), at(from));
+        let d = travelled(at(car.checkpoint), at(from));
         race.frame.panel.borrow_mut().car_distances[n] =
             distance_shown(d as i32, unit, miles).to_bits();
     }
@@ -454,25 +452,30 @@ pub fn panel_values_plain(race: &Race) -> Result<(), BadInput> {
     {
         // A split screen of more than two players: each player's values for the HUD of the
         // player's part, taken the way the first view's are, before the two views' own.
-        let players = race.shared.view.get().split_parts() as usize;
+        let players = race.shared.view().split_parts() as usize;
         if players > 2 {
             for n in 0..players.min(4) {
                 // The part's own player's car (the first to the fourth, or those of a group).
-                let car = race.shared.view.get().view_number(n)?;
+                let car = race.shared.view().view_number(n)?;
                 panel_half(race, car, true)?;
-                let place = shown_place(race, car, race.frame.cars.car(car)?.two_car_place.get());
+                let place = shown_place(race, car, race.frame.cars.car(car)?.two_car_place);
                 let mut panel = race.frame.panel.borrow_mut();
                 panel.parts[n] = panel.view_a;
-                panel.parts[n].place = place;
+                panel.parts[n].place = optional_from_word(place);
                 panel.part_cars[n] = car as u32;
             }
         }
-        panel_half(race, race.shared.view.get().view_number(0)?, true)?;
-        panel_half(race, race.shared.view.get().view_number(1)?, false)?;
+        // Each view's number read on its own: the halves are drawn with the race in hand.
+        let numbers = [
+            race.shared.view().view_number(0)?,
+            race.shared.view().view_number(1)?,
+        ];
+        panel_half(race, numbers[0], true)?;
+        panel_half(race, numbers[1], false)?;
         split_disc_cars(race)?;
         // A split screen of more than two players shows each player's progress on its own part's
         // bar (`hud::layout_many`), from the same distances the network markers use.
-        let players = race.shared.view.get().split_parts() as usize;
+        let players = race.shared.view().split_parts() as usize;
         panel_split_players(race, players);
         if players > 2 {
             let (unit, miles) = (
@@ -495,14 +498,15 @@ pub fn panel_values_plain(race: &Race) -> Result<(), BadInput> {
 /// read.
 pub fn wake_part_sounds(race: &Race, sound: &crate::sound::owner::Sound) -> Result<(), Refused> {
     let shared = &race.shared;
-    let cars = shared.view.get().race_cars.get().max(1);
+    let cars = shared.view().race_cars.max(1);
     if cars > 8 {
         return Err(BadInput("more than eight race cars").into());
     }
     let current: u32 = shared.work().current_car;
     // The plan: (block slot to set, whether to wake the object) by car.
-    let mut plan: Vec<(usize, usize)> = Vec::new();
-    let mut woken: Vec<&crate::sound::store::SoundObjectCell> = Vec::new();
+    // At most eight cars of six parts each, so nothing here reaches the heap.
+    let mut plan: SmallVec<[(usize, usize); 48]> = SmallVec::new();
+    let mut woken: SmallVec<[&crate::sound::store::SoundObjectCell; 8]> = SmallVec::new();
     for car in 0..cars {
         let object = crate::sound::store::SoundObject::of(sound, car & 7)?;
         let mut wake = false;
@@ -510,7 +514,7 @@ pub fn wake_part_sounds(race: &Race, sound: &crate::sound::owner::Sound) -> Resu
         let block = std::cell::Ref::map(shared.car_blocks(), |blocks| &blocks.cars[block_number]);
         // Every flag set: each slot is `Left` whatever its count, nothing to plan (the flags only
         // go 0 -> 1, `part_woken` has no other writer).
-        if block.part_woken.iter().all(|flag| *flag != 0) {
+        if block.part_woken.iter().all(|flag| *flag) {
             continue;
         }
         for slot in 0..6usize {
@@ -527,8 +531,8 @@ pub fn wake_part_sounds(race: &Race, sound: &crate::sound::owner::Sound) -> Resu
             if current > 7 {
                 return Err(BadInput("g_currentCar past the eight").into());
             }
-            let view: u32 = race.frame.frame_work.borrow().listed_car_sounds[current as usize];
-            if view != u32::MAX {
+            let view = race.frame.frame_work.borrow().listed_car_sounds[current as usize];
+            if view.is_some() {
                 wake = true;
             }
         }
@@ -537,12 +541,12 @@ pub fn wake_part_sounds(race: &Race, sound: &crate::sound::owner::Sound) -> Resu
         }
     }
     for (block, slot) in plan {
-        shared.car_blocks_mut().cars[block].part_woken[slot] = 1;
+        shared.car_blocks_mut().cars[block].part_woken[slot] = true;
     }
     for object in woken {
         let mut object = object.borrow_mut();
-        object.slot_c.start = 1;
-        object.new_revs = 1;
+        object.slot_c.start = true;
+        object.new_revs = true;
     }
     Ok(())
 }
@@ -557,11 +561,11 @@ pub fn wake_part_sounds(race: &Race, sound: &crate::sound::owner::Sound) -> Resu
 pub fn panel_neighbours(race: &Race) -> Result<(), Refused> {
     let frame = &race.frame;
     let shared = &race.shared;
-    if shared.vars.get().run_kind.get() != 2 {
+    if shared.vars().run_kind != 2 {
         return Ok(());
     }
-    let a = race.frame.cars.car(shared.view.get().view_number(0)?)?;
-    let place = a.mode2_place.get();
+    let a = race.frame.cars.car(shared.view().view_number(0)?)?;
+    let place = a.mode2_place;
     // The place indexes unchecked: the cars by place start at `computer_ease_speed` (slot 0, the
     // float 30.0) and run on into `arcade_car_kinds`; the numbers' `number_before_first` is the
     // entry at place -1.
@@ -580,20 +584,20 @@ pub fn panel_neighbours(race: &Race) -> Result<(), Refused> {
     };
     let behind = block_of(on(Listed::ComputerEaseSpeed, place.wrapping_add(1))?)?;
     let ahead = block_of(on(Listed::ComputerEaseSpeed, place)?)?;
-    frame.panel.borrow_mut().view_a.place = place;
-    frame.panel.borrow_mut().view_a.time = a.time_left.get().wrapping_mul(10);
+    frame.panel.borrow_mut().view_a.place = optional_from_word(place);
+    frame.panel.borrow_mut().view_a.time = a.time_left.wrapping_mul(10);
     use rc2k_core::race::frame::neighbour_number;
-    let number = behind.car_kind.get();
-    let back = neighbour_number(place == shared.tables().arcade_cars.get(), number);
+    let number = behind.car_kind;
+    let back = neighbour_number(place == shared.tables().arcade_cars, number);
     frame.panel.borrow_mut().view_a.back = back;
     let number_behind = on(Listed::ArcadeCarNumbers, place)?;
     car_label(&mut frame.overlay_mut().label_behind, number_behind, back);
-    frame.panel.borrow_mut().view_a.split2 = a.pace_gaps_eased[1].get();
-    let front = neighbour_number(place == 1, ahead.car_kind.get());
+    frame.panel.borrow_mut().view_a.split2 = a.pace_gaps_eased[1];
+    let front = neighbour_number(place == 1, ahead.car_kind);
     frame.panel.borrow_mut().view_a.front = front;
     let number_ahead = on(Listed::NumberBeforeFirst, place)?;
     car_label(&mut frame.overlay_mut().label_ahead, number_ahead, front);
-    frame.panel.borrow_mut().view_a.negated = a.pace_gaps_eased[0].get().wrapping_neg();
+    frame.panel.borrow_mut().view_a.negated = a.pace_gaps_eased[0].wrapping_neg();
     Ok(())
 }
 
@@ -612,12 +616,12 @@ pub fn panel_motion_plain(race: &Race) -> Result<(), BadInput> {
             race.course.numbers.k65536.get(),
         );
         for view in 0..2 {
-            let b = race.shared.view.get().view_number(view)?;
+            let b = race.shared.view().view_number(view)?;
             let car = &race.car_blocks().cars[b];
             let mut out = [0; 3];
             out[0] = motion(car.map_picture_place[0] as i32, half, small).to_bits();
             out[1] = motion(car.map_picture_place[1] as i32, half, small).to_bits();
-            let turn = heading_turn(race.frame.cars.car(b)?.car_heading.get());
+            let turn = heading_turn(race.frame.cars.car(b)?.car_heading);
             out[2] = heading(turn as i32, half, big).to_bits();
             let mut panel = race.frame.panel.borrow_mut();
             if view == 0 {
@@ -627,18 +631,17 @@ pub fn panel_motion_plain(race: &Race) -> Result<(), BadInput> {
             }
         }
         // A split screen of three or four: the further players' maps move with their cars too.
-        let players = race.shared.view.get().split_parts() as usize;
+        let players = race.shared.view().split_parts() as usize;
         for n in 2..players.min(4) {
-            let car = &race.car_blocks().cars[race.shared.view.get().view_number(n)?];
+            let car = &race.car_blocks().cars[race.shared.view().view_number(n)?];
             let mut out = [0; 3];
             out[0] = motion(car.map_picture_place[0] as i32, half, small).to_bits();
             out[1] = motion(car.map_picture_place[1] as i32, half, small).to_bits();
             let turn = heading_turn(
                 race.frame
                     .cars
-                    .car(race.shared.view.get().view_number(n)?)?
-                    .car_heading
-                    .get(),
+                    .car(race.shared.view().view_number(n)?)?
+                    .car_heading,
             );
             out[2] = heading(turn as i32, half, big).to_bits();
             race.frame.panel.borrow_mut().parts[n].motion = out;
@@ -661,11 +664,11 @@ pub fn panel_marks(race: &Race) -> Result<(), BadInput> {
             }
         }
         // The split screen's third and fourth views have signs of their own, when they are shown.
-        let views = race.shared.view.get().views.get().clamp(2, 4) as usize;
+        let views = race.shared.view().views.clamp(2, 4) as usize;
         for view in 0..views {
-            let b = race.shared.view.get().view_number(view)?;
-            let offset = race.frame.cars.car(b)?.car_event_position.get();
-            let count = race.frame.cars.car(b)?.car_event_count.get();
+            let b = race.shared.view().view_number(view)?;
+            let offset = race.frame.cars.car(b)?.car_event_position;
+            let count = race.frame.cars.car(b)?.car_event_count;
             let codes = &race.frame.cars.car(b)?.car_event_codes;
             let past = std::cell::Cell::new(false);
             let m = rc2k_core::race::frame::view_marks(offset, count, |k| {
@@ -674,7 +677,7 @@ pub fn panel_marks(race: &Race) -> Result<(), BadInput> {
                         past.set(true);
                         0
                     },
-                    crate::memory::session::Dword::get,
+                    |&code| code,
                 )
             });
             if past.get() {
@@ -683,10 +686,8 @@ pub fn panel_marks(race: &Race) -> Result<(), BadInput> {
             let mut panel = frame.panel.borrow_mut();
             let shown = marks_of_view_mut(&mut panel, view);
             shown.base = m.base;
-            if count != 0 {
-                for k in 0..m.shown {
-                    shown.marks[k as usize] = m.marks[k as usize];
-                }
+            for k in 0..m.shown as usize {
+                shown.marks[k] = m.marks[k];
             }
         }
     }
@@ -711,7 +712,7 @@ pub fn countdown_lights(frame: &Frame, view: usize, block: usize) -> Result<(), 
             panel.lights[view].drop = 0;
         }
         frame.overlay_mut().forget_flags[view] = 0;
-        if frame.cars.car(block)?.false_start_count.get() != 0 {
+        if frame.cars.car(block)?.false_start_count != 0 {
             return Ok(());
         }
         use rc2k_core::race::start::lights;
@@ -720,7 +721,6 @@ pub fn countdown_lights(frame: &Frame, view: usize, block: usize) -> Result<(), 
                 .cars
                 .car(block)?
                 .run_ticks
-                .get()
                 .wrapping_sub(crate::race::overlay_store::COUNTDOWN_START),
         ) else {
             return Ok(());
@@ -743,7 +743,7 @@ fn both_countdown_lights(race: &Race) -> Result<(), BadInput> {
     let frame = &race.frame;
     {
         for view in 0..2 {
-            countdown_lights(frame, view, race.shared.view.get().view_number(view)?)?;
+            countdown_lights(frame, view, race.shared.view().view_number(view)?)?;
         }
     }
     Ok(())
@@ -756,9 +756,8 @@ pub fn check_split_colours(race: &Race) -> Result<(), Refused> {
         let n = race
             .frame
             .cars
-            .car(race.shared.view.get().view_number(view)?)?
-            .splits_passed
-            .get();
+            .car(race.shared.view().view_number(view)?)?
+            .splits_passed;
         rc2k_core::race::frame::check_split_colours(fill, n)?;
     }
     Ok(())
@@ -770,7 +769,7 @@ pub fn check_split_colours(race: &Race) -> Result<(), Refused> {
 fn both_split_colours(race: &Race) -> Result<(), Refused> {
     check_split_colours(race)?;
     for view in 0..2 {
-        let car = race.shared.view.get().view_number(view)?;
+        let car = race.shared.view().view_number(view)?;
         let count = race.physics.split_tables().split_colour_count;
         let mut overlay = race.frame.overlay_mut();
         let buffer = if view == 0 {
@@ -778,23 +777,20 @@ fn both_split_colours(race: &Race) -> Result<(), Refused> {
         } else {
             &mut overlay.overlay_part_kinds_b
         };
-        split_colours(&race.frame.cars, car, buffer, count)?;
+        split_colours((&race.frame.cars).into(), car, buffer, count)?;
     }
     Ok(())
 }
 
 /// `panel_neighbours`' refusal, before anything is written.
 pub(super) fn check_panel_neighbours(
-    cars: &crate::race::frame_view::FrameCars,
+    cars: crate::race::frame_view::FrameCarsRef<'_>,
     shared: &RaceShared,
 ) -> Result<(), Refused> {
-    if shared.vars.get().run_kind.get() != 2 {
+    if shared.vars().run_kind != 2 {
         return Ok(());
     }
-    let place = cars
-        .car(shared.view.get().view_number(0)?)?
-        .mode2_place
-        .get();
+    let place = cars.car(shared.view().view_number(0)?)?.mode2_place;
     // The cars by place (from `computer_ease_speed`, see `panel_neighbours`) at the place and the
     // one after.
     for n in [place, place.wrapping_add(1)] {
@@ -812,7 +808,7 @@ pub(super) fn check_panel_neighbours(
 /// `panel_marks`, `both_countdown_lights` and `both_split_colours`. Refused (before anything): what
 /// `panel_neighbours` or `both_split_colours` would refuse.
 pub fn set_up_panel(race: &Race) -> Result<(), Refused> {
-    check_panel_neighbours(&race.frame.cars, &race.shared)?;
+    check_panel_neighbours((&race.frame.cars).into(), &race.shared)?;
     check_split_colours(race)?;
     panel_values_plain(race)?;
     panel_neighbours(race)?;

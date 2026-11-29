@@ -20,10 +20,11 @@ pub fn update(
     menus: &Menus,
     scene: &crate::scene::owner::Scene,
     entries: [u32; 4],
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), BadInput> {
-    let (carousel, cars) = (&menus.screens.carousel, &menus.cars.table);
+    let (carousel, cars) = (&menus.screens.carousel, &data.cars.table);
     let scene_textures = &scene.textures;
-    let Some(table) = carousel.list()? else {
+    let Some(table) = carousel.list() else {
         return Err(BadInput("no carousel entries' records"));
     };
     let mut wanted = [0u32; 4];
@@ -35,11 +36,11 @@ pub fn update(
         // The list is a run of record pointers, one dword per entry.
         record = menus
             .lists
-            .car_entry(CarListParts::of(menus), table, entry)?;
+            .car_entry(CarListParts::of(menus, data), table, entry)?;
         if record == 0 {
             return Err(BadInput("a carousel entry without its record"));
         }
-        wanted[n] = crate::menu::cars_store::description(cars, record)?.car;
+        wanted[n] = crate::game_data::cars_store::description(cars, record)?.car;
     }
     let first_slot: u32 = scene_textures.kinds.borrow().kind_first_slots[KIND];
     if first_slot.checked_add(32).is_none_or(|end| end > SLOTS) {

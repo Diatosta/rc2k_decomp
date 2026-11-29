@@ -3,7 +3,7 @@
 //! record
 //! of the record table (`records::find_record`, 0xA4 a record); event mode 2 is the
 //! championship.
-//! - `count_stage_pages`: how many records after the stage's have a first dword 0, into
+//! - `count_stage_pages`: how many records after the stage's are stages too, into
 //!   `event.stage.pages`.
 //! - `previous_stage_page` / `next_stage_page`: `event.stage.page` one less or more, wrapping
 //!   over 0 .. `event.stage.pages`; `index` = `event.stage.first_on_page` + the page, then the map
@@ -34,13 +34,13 @@ use rc2k_core::menu::stage_screens;
 
 /// The record `index` / `section` pick.
 fn stage_record(screens: &Screens, system: &System) -> Result<RecordRef, Refused> {
-    let table = system.records().stage_tables.championship();
+    let table = system.records().stage_tables().championship();
     let section = screens.event.read().section;
-    if !has_section(&system.records().stage_tables, table, section, 600)? {
+    if !has_section(&system.records().stage_tables(), table, section, 600)? {
         return Err(BadInput("a section past the record table").into());
     }
     Ok(find_record_in(
-        &system.records().stage_tables,
+        &system.records().stage_tables(),
         table,
         screens.event.read().stage_in_section as i32,
         section,
@@ -58,11 +58,11 @@ fn small_section(menus: &Menus) -> Result<u32, Refused> {
 }
 
 pub fn count_stage_pages(screens: &Screens, system: &System) -> Result<(), Refused> {
-    let stages = &system.records().stage_tables;
+    let stages = &system.records().stage_tables();
     let record = stage_record(screens, system)?;
     let fault = Fault::default();
     let n = rc2k_core::menu::event::stage_pages(|k| {
-        fault.ok(record.offset(stages, k).map(|r| r.tag(stages)))
+        fault.ok(record.offset(stages, k).map(|r| r.kind(stages)))
     });
     fault.check()?;
     let n = n.ok_or(BadInput("more than 256 stage pages"))?;
@@ -77,7 +77,7 @@ pub fn play_stage_speech(o: crate::owners::Owners<'static>) -> Result<(), Refuse
     if championship(&menus.play.champ_view) {
         let fault = std::cell::Cell::new(None);
         let at = stage_screens::stage_speech(
-            record.record(&system.records().stage_tables)?.track(),
+            record.record(&system.records().stage_tables())?.track(),
             |n| {
                 menus.lists.stage_speech(n as usize).unwrap_or_else(|e| {
                     fault.set(Some(e));
@@ -90,7 +90,7 @@ pub fn play_stage_speech(o: crate::owners::Owners<'static>) -> Result<(), Refuse
         }
         let at = at?;
         *sound.race.car_stream.get().borrow_mut() = CarStream {
-            on: 1,
+            on: true,
             stream: at,
             place: 0,
         };
@@ -173,17 +173,18 @@ pub(super) fn step_stage_page(o: Owners<'static>, up: bool) -> Result<(), Refuse
 /// The stage item's two looks: what is behind its text, its sprite and its highlight font.
 pub(super) fn style_stage_item(menus: &Menus, b: bool) -> Result<(), Refused> {
     use crate::menu::item_sprites_store::ItemSprite;
+    use rc2k_core::screens::menus::Behind;
     let item = crate::menu::item_at::item_at(menus, 1)?;
     let (a, c, font) = if b {
         (
-            0xFFFF_FFA7,
+            Behind::RightButton,
             ItemSprite::List(1),
             crate::gfx::typefaces::fonts::STAGE_ITEM_B,
         )
     } else {
         (
-            0xFFFF_FFA9,
-            ItemSprite::Sprite(0xFFFF_FFA9),
+            Behind::Nothing,
+            ItemSprite::None,
             crate::gfx::typefaces::fonts::STAGE_TITLE,
         )
     };

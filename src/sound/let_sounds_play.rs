@@ -6,5 +6,5 @@
 use crate::audio::owner::Audio;
 
 pub fn let_sounds_play_in(audio: &Audio) {
-    audio.state.sounds_held_back.set(0);
+    audio.state.settings.sounds_held_back.set(false);
 }

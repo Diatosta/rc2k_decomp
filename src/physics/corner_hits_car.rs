@@ -10,7 +10,7 @@
 use crate::errors::Refused;
 use crate::math::cell_x87::CellX87;
 use crate::math::matrix3::extended;
-use crate::math::x87::{abs_compare, ext_times};
+use crate::math::x87::{abs_compare, ext_times, status_below};
 use crate::math::x87_float::from_f80;
 use crate::memory::session::{Cell32, PlainFloat};
 use crate::physics::car_store::Car;
@@ -29,7 +29,7 @@ pub(super) struct CornerWork {
     /// The corner turned and scaled (written by every test; `bump_cars` reads the last one).
     pub corner_turned: [PlainFloat; 3],
     /// The matrix between the cars.
-    pub matrix: [PlainFloat; 24],
+    pub matrix: [f32; 16],
 }
 
 impl CornerWork {
@@ -37,7 +37,7 @@ impl CornerWork {
         Self {
             corner_in: PlainFloat::array([0.0; 3]),
             corner_turned: PlainFloat::array([0.0; 3]),
-            matrix: PlainFloat::array([0.0; 24]),
+            matrix: [0.0; 16],
         }
     }
 }
@@ -51,10 +51,10 @@ pub(super) fn corner_inside(corner: &CornerWork, numbers: &Numbers) -> bool {
         .map(|x| ext_times(extended(x.get()), k));
     let turned = rotate_point(&corner.matrix, point);
     for (n, e) in turned.iter().enumerate() {
-        x87_1(numbers, e, &corner.corner_turned[n]);
+        store_over_65536(numbers, e, &corner.corner_turned[n]);
     }
     let box_size = PlainFloat::array(BOX_SIZE);
-    (0..3).all(|n| abs_compare(&corner.corner_turned[n], &box_size[n]) & 0x100 != 0)
+    (0..3).all(|n| status_below(abs_compare(&corner.corner_turned[n], &box_size[n])))
 }
 
 /// `block` the other car's block, `other_car_number` its number.
@@ -85,12 +85,9 @@ pub(super) fn corner_hits_car(
 
 /// The game's x87 arithmetic as plain Rust over `X`, on the variables
 /// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// `[o + 0] = ext [e + 0] / [k65536]`
-fn x87_1(numbers: &Numbers, e: &[u8; 10], o: &impl Cell32) {
-    let t0 = from_f80(*e);
-    let t1 = numbers.k65536.ld();
-    let t2 = t0 / t1;
-    o.st(t2);
+/// `[o + 0] = ext [e + 0] / [k65536]`, as plain Rust over `X`.
+fn store_over_65536(numbers: &Numbers, e: &[u8; 10], o: &impl Cell32) {
+    o.st(from_f80(*e) / numbers.k65536.ld());
 }
 
 #[cfg(test)]
@@ -118,7 +115,7 @@ mod reference_vectors {
             ],
             ulps: 0,
             plain: |a| {
-                x87_1(
+                store_over_65536(
                     &crate::test_support::race_places::numbers(),
                     view(a[0], 0),
                     &HostCell(a[2]),

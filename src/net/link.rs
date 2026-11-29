@@ -1,41 +1,73 @@
-//! The network link: the DirectPlay objects this machine holds (the session object, the lobby
-//! object, its player and the group messages go to), the session description it opens, and the
-//! connection and session lists with the address being built. `Link` owns the objects' ids:
-//! every release goes through it, and what is still held when it is dropped is released then.
-//! The receiving thread reaches the ids through atomic cells, as before.
+//! The network link: the transport this machine holds, its player and the group the messages go
+//! to, the session description it opens, and the connection and session lists with the address
+//! being built. `Link` owns the transport: every release goes through it, and what is still held
+//! when it is dropped is released then. The receiving thread reaches the transport and the ids
+//! through shared cells, and the session description behind a lock.
 
 use crate::errors::Refused;
+use crate::memory::SharedList;
 use crate::memory::owned::Owned;
-use crate::memory::session::{Bytes, Dword};
-use crate::net::dp_objects::Element;
-use crate::net::store::{SessionDesc, zeros};
+use crate::net::shared_bytes::SharedBytes;
+use crate::net::shared_id::SharedId;
 use crate::net::tables::NetTables;
-use std::sync::Mutex;
+use crate::net::transport::Transport;
+use rc2k_core::net::address::Element;
+use rc2k_core::net::ids::{GroupId, PlayerId, Target};
+use rc2k_core::net::protocol::Desc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+
+/// How many connections or sessions are listed, which the receiving thread's enumeration of
+/// sessions counts as the game's thread counts the connections.
+pub struct ListedCount(AtomicU32);
+
+impl ListedCount {
+    const fn new() -> Self {
+        Self(AtomicU32::new(0))
+    }
+
+    pub fn get(&self) -> u32 {
+        self.0.load(Ordering::Relaxed)
+    }
+
+    pub fn set(&self, count: u32) {
+        self.0.store(count, Ordering::Relaxed);
+    }
+}
 
 /// The link's cells, shared with the receiving thread.
 pub struct LinkCells {
-    /// The network's memory list (`memory::List`, 16 bytes) the tables are counted on.
-    memory: [Dword; 4],
+    /// The network's memory list the tables are counted on.
+    memory: SharedList,
     /// The connections listed.
-    pub connections: Dword,
+    connections: ListedCount,
     /// The sessions listed.
-    pub sessions: Dword,
-    /// 1 while a DirectPlay session is open.
-    session_open: Dword,
-    /// This player's DirectPlay id.
-    player_id: Dword,
+    sessions: ListedCount,
+    /// A session is open.
+    session_open: AtomicBool,
+    /// This player's id.
+    player_id: SharedId<PlayerId>,
     /// The group the messages go to.
-    send_to: Dword,
-    /// The `IDirectPlay4A` object (0: none).
-    dplay: Dword,
-    /// The `IDirectPlayLobby2A` object (0: none).
-    lobby: Dword,
+    send_group: SharedId<GroupId>,
+    /// The transport (none until it is made, and again once it is released).
+    transport: Mutex<Option<Arc<Transport>>>,
     /// The machine's name, copied here by `net::host_session` before the session is opened on
     /// the receiving thread (`posted_open_host`), which may not reach the game thread's settings.
-    host_name: Bytes<64>,
+    host_name: SharedBytes<64>,
     /// The description of the session being opened or hosted.
-    session_desc: SessionDesc,
+    session_desc: Mutex<Desc>,
 }
+
+/// A session description with nothing in it.
+const EMPTY_DESC: Desc = Desc {
+    flags: 0,
+    instance: [0; 16],
+    application: [0; 16],
+    max_players: 0,
+    current_players: 0,
+    name: String::new(),
+    user: [0; 4],
+};
 
 pub struct Link {
     cells: LinkCells,
@@ -48,136 +80,142 @@ impl Link {
     pub const fn new() -> Self {
         Link {
             cells: LinkCells {
-                memory: zeros(),
-                connections: Dword::new(0),
-                sessions: Dword::new(0),
-                session_open: Dword::new(0),
-                player_id: Dword::new(0),
-                send_to: Dword::new(0),
-                dplay: Dword::new(0),
-                lobby: Dword::new(0),
-                host_name: Bytes::new([0; 64]),
-                session_desc: SessionDesc::zero(),
+                memory: SharedList::empty(),
+                connections: ListedCount::new(),
+                sessions: ListedCount::new(),
+                session_open: AtomicBool::new(false),
+                player_id: SharedId::none(),
+                send_group: SharedId::none(),
+                transport: Mutex::new(None),
+                host_name: SharedBytes::new([0; 64]),
+                session_desc: Mutex::new(EMPTY_DESC),
             },
             tables: Owned::new("no network lists"),
             elements: Mutex::new(Vec::new()),
         }
     }
 
-    // ---- the DirectPlay objects ----
+    // ---- the transport ----
 
-    /// The DirectPlay object's id (0: none).
-    pub fn dplay(&self) -> u32 {
-        self.cells.dplay.get()
+    fn lock_transport(&self) -> std::sync::MutexGuard<'_, Option<Arc<Transport>>> {
+        self.cells
+            .transport
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// The DirectPlay object is made.
-    pub(super) fn has_dplay(&self) -> bool {
-        self.dplay() != 0
+    /// The transport, if one is made. What holds it past the link's releasing it finds its session
+    /// closed.
+    pub(crate) fn transport(&self) -> Option<Arc<Transport>> {
+        self.lock_transport().clone()
     }
 
-    /// A test's object kept as the DirectPlay object: the link releases it.
-    #[cfg(test)]
-    pub(super) fn set_dplay(&self, id: u32) {
-        self.cells.dplay.set(id);
+    /// The transport is made.
+    pub(crate) fn has_transport(&self) -> bool {
+        self.lock_transport().is_some()
     }
 
-    /// The cell `co_create` puts the DirectPlay object's id in.
-    pub(super) fn dplay_cell(&self) -> &Dword {
-        &self.cells.dplay
+    /// A transport made and kept (a test's, hosted by it: the link releases it).
+    pub(super) fn set_transport(&self, transport: Arc<Transport>) {
+        *self.lock_transport() = Some(transport);
     }
 
-    /// The lobby object's id (0: none).
-    pub fn lobby(&self) -> u32 {
-        self.cells.lobby.get()
+    /// The transport's session closed and the transport forgotten: whether there was one.
+    pub(super) fn release_transport(&self) -> bool {
+        let Some(transport) = self.lock_transport().take() else {
+            return false;
+        };
+        transport.close();
+        true
     }
 
-    /// The cell `co_create` puts the lobby object's id in.
-    pub(super) fn lobby_cell(&self) -> &Dword {
-        &self.cells.lobby
-    }
-
-    /// This machine's player (0: none).
-    pub(super) fn player_id(&self) -> u32 {
+    /// This machine's player, if it has been made.
+    pub(super) fn own_player(&self) -> Option<PlayerId> {
         self.cells.player_id.get()
     }
 
-    pub(super) fn set_player_id(&self, id: u32) {
+    pub(super) fn set_player_id(&self, id: PlayerId) {
         self.cells.player_id.set(id);
     }
 
-    /// The group the messages go to.
-    pub(super) fn send_to(&self) -> u32 {
-        self.cells.send_to.get()
+    /// The group the messages go to, if it has been made or found.
+    pub(super) fn send_group(&self) -> Option<GroupId> {
+        self.cells.send_group.get()
     }
 
-    pub(super) fn set_send_to(&self, id: u32) {
-        self.cells.send_to.set(id);
+    pub(super) fn set_send_group(&self, group: GroupId) {
+        self.cells.send_group.set(group);
     }
 
-    /// The DirectPlay object released and forgotten: the references it has left, or none when
-    /// there was no object.
-    pub(super) fn release_dplay(&self) -> Option<u32> {
-        let id = self.dplay();
-        if id == 0 {
-            return None;
-        }
-        let left = crate::net::dp_objects::release(id);
-        self.cells.dplay.set(0);
-        Some(left)
-    }
-
-    /// The lobby object released and forgotten: the references it has left, or none when
-    /// there was no object.
-    pub(super) fn release_lobby(&self) -> Option<u32> {
-        let id = self.lobby();
-        if id == 0 {
-            return None;
-        }
-        let left = crate::net::dp_objects::release(id);
-        self.cells.lobby.set(0);
-        Some(left)
+    /// Whom the game's messages go to: its group, else everyone.
+    pub(super) fn send_target(&self) -> Target {
+        self.send_group().map_or(Target::Everyone, Target::Group)
     }
 
     /// The session closed if one is open.
     pub(super) fn close_session(&self) {
-        if self.cells.session_open.get() == 1 {
-            self.cells.session_open.set(0);
-            crate::net::dp_objects::close(self.dplay());
+        if self.cells.session_open.swap(false, Ordering::Relaxed)
+            && let Some(transport) = self.transport()
+        {
+            transport.close();
         }
     }
 
     /// The session is open.
     pub(super) fn mark_session_open(&self) {
-        self.cells.session_open.set(1);
+        self.cells.session_open.store(true, Ordering::Relaxed);
     }
 
     // ---- the session's description ----
 
-    /// The session description.
-    pub(super) fn session_desc(&self) -> &SessionDesc {
-        &self.cells.session_desc
+    /// The session description as it stands now.
+    pub(super) fn session_desc(&self) -> Desc {
+        self.lock_desc().clone()
+    }
+
+    /// The session description with `name` (up to its NUL) as its name.
+    pub(super) fn session_desc_named(&self, name: &[u8]) -> Desc {
+        let mut desc = self.session_desc();
+        desc.name = crate::net::transport::name_text(name);
+        desc
+    }
+
+    /// The session description changed by `change`, under its lock.
+    pub(super) fn update_session_desc(&self, change: impl FnOnce(&mut Desc)) {
+        change(&mut self.lock_desc());
+    }
+
+    /// The session description emptied.
+    pub(super) fn clear_session_desc(&self) {
+        *self.lock_desc() = EMPTY_DESC;
+    }
+
+    fn lock_desc(&self) -> std::sync::MutexGuard<'_, Desc> {
+        self.cells
+            .session_desc
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// The machine's name as a hosted session is opened with it.
-    pub fn host_name(&self) -> &Bytes<64> {
+    pub fn host_name(&self) -> &SharedBytes<64> {
         &self.cells.host_name
     }
 
     // ---- the lists ----
 
     /// The connections listed.
-    pub fn connections(&self) -> &Dword {
+    pub fn connections(&self) -> &ListedCount {
         &self.cells.connections
     }
 
     /// The sessions listed.
-    pub fn sessions(&self) -> &Dword {
+    pub fn sessions(&self) -> &ListedCount {
         &self.cells.sessions
     }
 
     /// The network's memory list the tables are counted on.
-    pub fn memory(&self) -> &[Dword; 4] {
+    pub fn memory(&self) -> &SharedList {
         &self.cells.memory
     }
 
@@ -229,9 +267,8 @@ impl Link {
 }
 
 impl Drop for Link {
-    /// What is still held is released: the DirectPlay object, then the lobby.
+    /// What is still held is released: the transport.
     fn drop(&mut self) {
-        self.release_dplay();
-        self.release_lobby();
+        self.release_transport();
     }
 }

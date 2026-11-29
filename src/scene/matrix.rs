@@ -5,10 +5,10 @@
 //! rows and columns and moved by the fourth row's first three floats.
 //! The two turning matrices keep their other floats (an identity's).
 
-use crate::math::cells::Cells;
 use crate::math::engine_tables::EngineTablesRef;
 use crate::math::x87;
 use crate::math::x87_float as bh;
+use crate::memory::session::PlainFloat;
 use crate::scene::project_point::rotate_at;
 use crate::scene::view_matrices::MatrixValues;
 
@@ -46,15 +46,10 @@ pub const TURN_Z_BASE: Matrix = ones_at(&[10, 15]);
 /// The placed matrix before its place is set: `placed`'s base.
 pub const PLACED_BASE: Matrix = ones_at(&[0, 5, 10, 15]);
 
-/// The sixteen floats `cells` hold.
-pub fn matrix_of(cells: &(impl crate::math::cells::Words + ?Sized)) -> Matrix {
-    std::array::from_fn(|n| cells.float(n))
-}
-
 /// `matrix` into the sixteen cells `cells`.
-pub fn store_matrix(cells: &(impl Cells + ?Sized), matrix: &Matrix) {
-    for (n, &value) in matrix.iter().enumerate() {
-        cells.set_float(n, value);
+pub fn store_matrix(cells: &[PlainFloat; 16], matrix: &Matrix) {
+    for (cell, &value) in cells.iter().zip(matrix) {
+        cell.set(value);
     }
 }
 
@@ -79,7 +74,7 @@ pub fn turned_y(tables: EngineTablesRef, mut matrix: Matrix, angle: u32) -> (Mat
     (matrix, [sine, cosine])
 }
 
-/// `matrix` turned about z by `angle`, sixteen bits a turn (`scene::set_turn_z_16`), with the
+/// `matrix` turned about z by `angle`, sixteen bits a turn, with the
 /// sine and the cosine.
 pub fn turned_z_16(tables: EngineTablesRef, mut matrix: Matrix, angle: u32) -> (Matrix, [f32; 2]) {
     let (sine, cosine) = sine_cosine(tables, angle);
@@ -151,19 +146,6 @@ pub fn set_turn_y(tables: EngineTablesRef, turn_y: &mut Matrix, work: &mut [f32;
     let (matrix, sine_cosine) = turned_y(tables, *turn_y, angle);
     *work = sine_cosine;
     *turn_y = matrix;
-}
-
-/// `scene::set_turn_z_16`: as `set_turn_x`, about the z axis (the matrix and
-/// the work of `scene::view_matrix::set_fine_turn`, whose angle is 32 bits a turn).
-pub fn set_turn_z_16(
-    tables: EngineTablesRef,
-    turn_z: &mut Matrix,
-    work: &mut [f32; 2],
-    angle: u32,
-) {
-    let (matrix, sine_cosine) = turned_z_16(tables, *turn_z, angle);
-    *work = sine_cosine;
-    *turn_z = matrix;
 }
 
 /// `scene::set_place`, on the placed matrix.

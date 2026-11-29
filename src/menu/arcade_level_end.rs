@@ -16,12 +16,13 @@ pub fn arcade_level_end(
     _sound: &crate::sound::owner::Sound,
     entry: &Entry,
 ) -> Result<(), Refused> {
+    let data = entry.owners.data;
     let play = &menus.play;
     use rc2k_core::menu::arcade::{first_win, won, won_level};
     if !won(play.results.read().players[0].position) {
         crate::sound::play_tune_7::play_tune_7(entry.owners);
         run_screen(ScreenId::ArcadeLevelEndResults, entry)?;
-        play.arcade.write().retry = 1u32;
+        play.arcade.write().retry = true;
         return Ok(());
     }
     let level = won_level(play.arcade.read().level)?;
@@ -31,11 +32,16 @@ pub fn arcade_level_end(
         play.arcade.open(level as usize);
         let shown = entry.with_list(Some(CarList::Shown));
         run_screen(ScreenId::CarSpecsDisplay, &shown)?;
-        crate::menu::arcade_steps::add_shown_car(menus)?;
-        crate::menu::arcade_steps::remove_shown_car(menus, &mut || {
-            crate::saves::list_car_numbers::list_car_numbers_in(menus).map_err(Refused::from)
-        })?;
+        crate::menu::arcade_steps::add_shown_car(menus, data)?;
+        crate::menu::arcade_steps::remove_shown_car(
+            menus,
+            &mut || {
+                crate::saves::list_car_numbers::list_car_numbers_in(&data.cars)
+                    .map_err(Refused::from)
+            },
+            data,
+        )?;
     }
-    crate::saves::save_game_data::save_in_game(entry.owners, entry.owners.saves)?;
+    crate::saves::save_game_data::save_game_data_to_files(entry.owners, entry.owners.saves)?;
     Ok(())
 }

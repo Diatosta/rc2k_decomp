@@ -1,12 +1,13 @@
-//! The Steam side, over Valve's library loaded at run time (`flat`). One Steam client for the
+//! The Steam side, over Valve's library loaded at run time (`platform::ffi::steam`). One Steam client for the
 //! program, started the first time something asks for it; a thread of its own runs Steam's
 //! callbacks and moves the relay connections' messages into their readers' buffers.
 
-use super::callbacks::{self, id};
-use super::flat::Flat;
 use super::{PROVIDER, desc_from_data, desc_to_data, instance_lobby, keys, lobby_instance};
 use crate::net::dp_session::wire::Inbox;
 use crate::net::dp_session::{Desc, Session, Wire, protocol_tag};
+use crate::platform::ffi::steam::Flat;
+use rc2k_core::net::error::NetError;
+use rc2k_core::net::steam_callbacks::{self as callbacks, id};
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -115,8 +116,8 @@ impl Steam {
                     return;
                 };
                 let event = match change.state {
-                    callbacks::state::CONNECTING => ListenEvent::Connecting(change.conn),
-                    callbacks::state::CONNECTED => ListenEvent::Connected(change.conn),
+                    callbacks::ConnectionState::Connecting => ListenEvent::Connecting(change.conn),
+                    callbacks::ConnectionState::Connected => ListenEvent::Connected(change.conn),
                     _ => return,
                 };
                 if let Some(to) = self
@@ -243,7 +244,10 @@ impl Link {
             return false;
         };
         steam.flat.receive(c.0, &mut |m| self.inbox.put(m));
-        let over = !steam.flat.state(c.0).is_some_and(callbacks::is_live);
+        let over = !steam
+            .flat
+            .state(c.0)
+            .is_some_and(callbacks::ConnectionState::is_live);
         if over {
             // what arrived with the end is taken first
             steam.flat.receive(c.0, &mut |m| self.inbox.put(m));
@@ -547,10 +551,9 @@ pub fn lobbies(application: [u8; 16]) -> Vec<Desc> {
 }
 
 /// Joins the lobby `instance` stands for and connects to its owner through Steam's relay.
-pub fn join(instance: &[u8; 16]) -> Result<Box<dyn Wire>, u32> {
-    use crate::net::dp_session::{DPERR_NOCONNECTION, DPERR_TIMEOUT};
-    let lobby = instance_lobby(instance).ok_or(DPERR_NOCONNECTION)?;
-    let steam = state().ok_or(DPERR_NOCONNECTION)?;
+pub fn join(instance: &[u8; 16]) -> Result<Box<dyn Wire>, NetError> {
+    let lobby = instance_lobby(instance).ok_or(NetError::NoConnection)?;
+    let steam = state().ok_or(NetError::NoConnection)?;
     let (tx, rx) = mpsc::channel();
     steam.flat.join_lobby(
         lobby,
@@ -560,8 +563,8 @@ pub fn join(instance: &[u8; 16]) -> Result<Box<dyn Wire>, u32> {
     );
     match Steam::wait(&rx) {
         Some(true) => {}
-        Some(false) => return Err(DPERR_NOCONNECTION),
-        None => return Err(DPERR_TIMEOUT),
+        Some(false) => return Err(NetError::NoConnection),
+        None => return Err(NetError::Timeout),
     }
     // From here the guard leaves the lobby again on any failure.
     let guard = LobbyGuard {
@@ -571,19 +574,21 @@ pub fn join(instance: &[u8; 16]) -> Result<Box<dyn Wire>, u32> {
     let owner = steam.flat.lobby_owner(lobby);
     let conn = steam.flat.connect_p2p(owner);
     if conn == 0 {
-        return Err(DPERR_NOCONNECTION);
+        return Err(NetError::NoConnection);
     }
     // closes the connection on any failure below
     let conn = Connection(conn);
     let deadline = Instant::now() + STEP_WAIT;
     loop {
         match steam.flat.state(conn.0) {
-            Some(callbacks::state::CONNECTED) => break,
-            Some(callbacks::state::CONNECTING | callbacks::state::FINDING_ROUTE) => {}
-            _ => return Err(DPERR_NOCONNECTION),
+            Some(callbacks::ConnectionState::Connected) => break,
+            Some(
+                callbacks::ConnectionState::Connecting | callbacks::ConnectionState::FindingRoute,
+            ) => {}
+            _ => return Err(NetError::NoConnection),
         }
         if Instant::now() > deadline {
-            return Err(DPERR_TIMEOUT);
+            return Err(NetError::Timeout);
         }
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -612,7 +617,6 @@ mod tests {
                 ..Desc::default()
             },
             0,
-            Arc::new(|_| {}),
             b"",
         );
         host(&session, &session.world().desc, false).expect("a lobby");

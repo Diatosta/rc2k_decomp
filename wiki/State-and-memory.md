@@ -12,12 +12,13 @@ If you only want to find a variable, skip to "Finding a variable" near the end.
 
 ## Owners
 
-All of the game's state is in twelve structs, the **owners** (`src/owners.rs`):
+All of the game's state is in thirteen structs, the **owners** (`src/owners.rs`):
 
 | Owner | Defined in | Area |
 | --- | --- | --- |
 | `Race` | `src/race/owner.rs` | The race in progress. |
 | `Menus` | `src/menu/owner.rs` | The front end. |
+| `GameData` | `src/game_data/owner.rs` | The cars, players, cheats and service area's state, shared by the front end and the simulation. |
 | `Scene` | `src/scene/owner.rs` | The 3D scene and drawing work. |
 | `Gfx` | `src/gfx/owner.rs` | The screen, pictures, fonts, the 3D layer's state. |
 | `Sound` | `src/sound/owner.rs` | The game's side of sound. |
@@ -25,12 +26,12 @@ All of the game's state is in twelve structs, the **owners** (`src/owners.rs`):
 | `Input` | `src/input/owner.rs` | Keys, devices, force feedback. |
 | `Net` | `src/net/owner.rs` | Network play. |
 | `Saves` | `src/saves/owner.rs` | Options, saved games, best times. |
-| `Strings` | `src/strings/owner.rs` | The language's texts. |
+| `Strings` | `rc2k_base/src/strings/owner.rs` | The language's texts. |
 | `System` | `src/system/owner.rs` | Session flags, clocks, the machine's facts. |
 | `Install` | `src/install/owner.rs` | The installer. |
 
-`Owners::build` makes all twelve once, at start-up, and they live until the program ends.
-`Owners` itself is just twelve references and is cheap to copy.
+`Owners::build` makes all thirteen once, at start-up, and they live until the program ends.
+`Owners` itself is just thirteen references and is cheap to copy.
 
 There are no global variables for game state. A function gets the state it works on as
 arguments: either the whole `Owners` (written `o` in the code), or, more often lower down,
@@ -55,58 +56,43 @@ finish sequence), `src/menu/event_store.rs` (the event in progress), and about a
 A store's file is the place to learn what a group of variables means. Because the meanings
 were worked out from behaviour, the comments say so where a meaning is only a best reading.
 
+Most stores are **plain records**: ordinary structs of `u32`, `f32`, `bool`, arrays and
+smaller records. The owner holds one in a `GameThread<RefCell<T>>` and hands it out through
+accessors (`race.shared.view()` to read, `view_mut()` to change). A record that has to be
+compared, merged or hashed field by field says so with `#[derive(PlainRecord)]`
+(`rc2k_derive`, `rc2k_base/src/memory/plain_record.rs`): a drawing part's own copy of the
+cars, and the check hash of a held race, use it.
+
 ## Cells
 
-A field of a store is not a bare `u32`. It is a **cell**: a small type that holds one value
-and lets it be read and written through a shared reference (`.get()`, `.set(v)`). The game's
-code changes its state from many places, often while other parts hold a reference to the same
-store, and cells are what make that legal in Rust without locks.
+A value that more than one thread reads or writes is a **cell**: a small type that holds one
+value and lets it be read and written through a shared reference (`.get()`, `.set(v)`),
+without locks and without tearing (`rc2k_base/src/memory/session.rs`).
 
-There are two families (`src/memory/session.rs`):
+| Type | Holds |
+| --- | --- |
+| `Int`, `Flag`, `Float`, `Word`, `Byte` | One number, a switch, a float (stored as its bits), a 16-bit or an 8-bit value, each in a standard atomic integer. |
+| `Bytes<N>` | A fixed number of byte cells (a text). |
+| `Plain<T>`, `PlainFloat` | One value only the game thread reaches: a standard `Cell`. |
+| `PlainBuffer<N>`, `PlainFloats<N>` | A buffer of bytes or a row of floats only the game thread reaches. |
 
-| | Atomic cells | Plain cells |
-| --- | --- | --- |
-| Types | `Dword`, `Int`, `Float`, `Flag`, `Word`, `Byte`, `Bytes<N>` | `PlainDword`, `PlainInt`, `PlainFloat`, `PlainFlag`, `PlainWord`, `PlainByte`, `PlainBytes<N>`, `Plain<T>` |
-| Made of | A standard atomic integer | A standard `Cell` |
-| May be used by | Any thread | One thread at a time |
-| Used for | State the input, audio or network thread also reads | Everything else |
-
-A float cell stores the float's bits, so `Float` and `Dword` are the same size and a value can
-be read either way, which the original code sometimes does.
-
-Plain cells are faster, but nothing stops two threads from using one at once except the
+Plain values are faster, but nothing stops two threads from using one at once except the
 wrapper they sit in:
 
 - `GameThread<T>`: only the game thread may reach `T`.
-- `DrawShared<T>`: game-thread state that is lent read-only to the drawing helpers while a
-  frame's parts are drawn.
-- `PartCell<T>` (`src/memory/part_cell.rs`): state that belongs to one drawing part at a time.
+- `DrawPlain<T>` and `DrawArc<T>`: game-thread state that the drawing helpers get as a copy
+  (or a shared pointer to one) while a frame's parts are drawn.
+- `PartCell<T>` (`rc2k_base/src/memory/part_cell.rs`): state that belongs to one drawing part
+  at a time.
 
 These wrappers, and the checks a debug build makes on them, are described in
 [Threads and shared state](Threads-and-shared-state).
-
-### Records with a fixed layout
-
-Most stores can have any layout; the compiler arranges them. A few records must keep an exact
-byte layout, because they are written to a file or copied as bytes: a car's state in a replay
-block, a saved game, the options file's records.
-
-Two derive macros from `rc2k_derive` serve both kinds:
-
-- `#[derive(Cells)]` lets a record of cells be copied, compared and visited field by field,
-  whatever its layout. This is how a car block is copied into the work car and back.
-- `#[derive(ByteView)]` goes on a record with a fixed layout (`#[repr(C)]`) and adds a view of
-  it as bytes: "the cells that make up bytes `0x134` to `0x140`". This is how a replay block
-  or a saved game is filled from and written to a file without any pointer casts
-  (`src/memory/cells.rs`).
-
-Both macros check at compile time that every field is a cell or made of cells.
 
 ## Handles instead of addresses
 
 The original stored addresses inside its data: a menu item pointed at its font, a car slot
 pointed at its car block, a texture record pointed at its pixels. Stored addresses are what
-make old code fragile, and they are gone. In their place are **handles**: small typed numbers
+make old code fragile, and this program has none. In their place are **handles**: small typed numbers
 that only mean something to the table they index.
 
 | Handle | Names | Resolved by |
@@ -123,12 +109,12 @@ someone else's memory.
 
 ## Buffers and places
 
-Text and byte buffers are `Bytes<N>` or `PlainBytes<N>`: a fixed number of byte cells. The
+Text and byte buffers are `Bytes<N>` or `PlainBuffer<N>`: a fixed number of bytes. The
 game's texts are bytes in the Windows-1252 encoding, ending in a zero byte, as in the original
 (file names and menu texts both).
 
 Many old routines took "a pointer to where the next character goes". Their Rust versions take
-a **place**: a buffer together with an offset into it (`BytePlace`, `src/memory/place.rs`). A
+a **place**: a buffer together with an offset into it (`BytePlace`, `rc2k_base/src/memory/place.rs`). A
 place can be moved along and written through, and writes past the buffer's end are refused
 rather than landing in a neighbour.
 
@@ -136,13 +122,13 @@ Larger memory comes in three forms:
 
 | Need | Type | Notes |
 | --- | --- | --- |
-| A table that used to be a heap block (the best times, for one) | `Owned<T>` (`src/memory/owned.rs`) | A typed value, lent for one step with `.with(...)`. Counted on the game's memory lists so the game's own memory report stays the same. |
-| Pixels: the screen, textures | `PoolBytes` (`src/platform/pool.rs`) | Blocks of bytes reused through a pool; reads and writes are checked against the length. |
+| A table of some size (the best times, for one) | `Owned<T>` (`rc2k_base/src/memory/owned.rs`) | A typed value, lent for one step with `.with(...)`. Counted on the game's memory lists so the game's own memory report stays the same. |
+| Pixels: the screen, textures | `PoolBytes` (`rc2k_platform/src/pool.rs`) | Blocks of bytes reused through a pool; reads and writes are checked against the length. |
 | The course, objects, sample data | `Vec`s and typed structs inside their owner | Loaded at stage load, dropped at its end. |
 
 ## Errors
 
-A function that can fail returns `Result<_, Refused>` (`src/errors.rs`). `Refused` is one of:
+A function that can fail returns `Result<_, Refused>` (`rc2k_base/src/errors.rs`). `Refused` is one of:
 
 - `FatalError { code, message }`: a failure the original game also treated as fatal, with the
   original's error code. The program shows the game's error report and ends.
@@ -150,6 +136,8 @@ A function that can fail returns `Result<_, Refused>` (`src/errors.rs`). `Refuse
   table, a count that makes no sense, a damaged file. The original would have carried on and
   read or written the wrong memory. Here the reason travels up the call chain and the program
   ends with it in `rc2k.log`.
+- `Recover(reason)`: a file of the player's or a stage's data that cannot be used. The player
+  is told, and the game goes back to the main menu where it can.
 
 There are no silent fallbacks. If a value cannot be handled, the program says so and stops,
 which is how most of the original's latent memory bugs were found (see
@@ -157,7 +145,7 @@ which is how most of the original's latent memory bugs were found (see
 
 ## Where unsafe code is allowed
 
-The game crate is compiled with unsafe code **denied** (`src/lib.rs`). A file or item that
+The game crate is compiled with unsafe code **denied** (`src/lib.rs`, and the same in `rc2k_base`). A file or item that
 needs it must opt in with an `allow` and a stated reason, and each unsafe block carries a
 comment saying why it is sound. `rc2k_core` **forbids** unsafe code outright; it cannot be
 switched on there.
@@ -166,10 +154,10 @@ The opt-ins are few and of two kinds:
 
 | Where | Why |
 | --- | --- |
-| `src/platform/ffi/` | Calls into C libraries: SDL, OpenGL ES, Dear ImGui, the operating system. |
-| `src/platform/`, `src/render/` | Handing memory to those libraries; processor-specific instructions in the rasteriser. |
-| `src/memory/` | The building blocks themselves: the `Sync` promises of `GameThread`, `DrawShared` and `PartCell`, the byte views, copies through atomics (the page pool is `src/platform/pool.rs`). |
-| `src/owners.rs` | Building the owners on a large temporary stack. |
+| `rc2k_platform/src/ffi/` | Calls into C libraries: SDL, OpenGL ES, Dear ImGui, the operating system. |
+| `rc2k_platform/src/` | Handing memory to those libraries; the page pool (`pool.rs`). |
+| `rc2k_base/src/memory/`, `rc2k_base/src/math/` | The building blocks themselves: the `Sync` promises of `GameThread`, `PartCell` and the lent plain stores, copies through atomics, the x87 operand views. |
+| `src/render/`, `src/shell/screen.rs`, `src/draw_calls/texture_store/levels.rs` | Pixel memory shared with the renderers; processor-specific instructions in the rasteriser. |
 
 Everything else, which is nearly all of the game (menus, race, physics, scene, sound, network,
 installer, saves), is safe Rust on top of those blocks. `tools/count_unsafe.py` counts the
@@ -185,9 +173,8 @@ unsafe blocks, so a change that adds one shows up.
    works well.
 
 Going the other way, from code to state: a line such as
-`race.shared.view.get().race_cars.get()` reads *owner* `race`, *group* `shared`, *store*
-`view` (a `GameThread`, hence the first `.get()`), *field* `race_cars` (a cell, hence the
-second).
+`race.shared.view().race_cars` reads *owner* `race`, *group* `shared`, *store* `view` (a plain
+record behind an accessor), *field* `race_cars` (a plain number).
 
 The debug window can show many stores live while the game runs; see
 [The debug window](The-debug-window).
@@ -197,12 +184,12 @@ The debug window can show many stores live while the game runs; see
 | To change or understand | Start in |
 | --- | --- |
 | The list of owners and how they are built | `src/owners.rs` |
-| Cell types and the thread wrappers | `src/memory/session.rs` |
-| Copying and byte views of records | `src/memory/cells.rs`, `rc2k_derive/src/lib.rs` |
-| Places in buffers | `src/memory/place.rs` |
-| Owned tables | `src/memory/owned.rs` |
-| Pixel memory | `src/platform/pool.rs` |
-| Errors | `src/errors.rs`, `src/fatal/` |
+| Cell types and the thread wrappers | `rc2k_base/src/memory/session.rs` |
+| Plain records and their merge and hash | `rc2k_base/src/memory/plain_record.rs`, `rc2k_derive/src/lib.rs` |
+| Places in buffers | `rc2k_base/src/memory/place.rs` |
+| Owned tables | `rc2k_base/src/memory/owned.rs` |
+| Pixel memory | `rc2k_platform/src/pool.rs` |
+| Errors | `rc2k_base/src/errors.rs`, `src/fatal/` |
 | A car's fields, as a large worked example of a store | `src/physics/car_store.rs` |
 
 Next: [The installer](The-installer). See also [Module-memory](Module-memory),

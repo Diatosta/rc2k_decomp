@@ -24,7 +24,7 @@ pub fn draw_savegame_preview(
     let savegame_preview = &saves.savegame_preview;
     // The logic is in `rc2k_core::screens::savegame_preview::preview` (the slot); the panels
     // are converted in their own functions.
-    use rc2k_core::screens::savegame_preview::{NO_SLOT, Preview, preview};
+    use rc2k_core::screens::savegame_preview::{Preview, preview};
     let page = menus.tables.pages.read().save_page;
     match preview(
         menus.screens.loop_flags.read().item,
@@ -32,19 +32,19 @@ pub fn draw_savegame_preview(
         savegame_preview.shown_slot.get(),
     ) {
         Preview::NoSlot => {
-            savegame_preview.nothing_to_show.set(1u32);
-            savegame_preview.shown_slot.set(NO_SLOT);
+            savegame_preview.nothing_to_show.set(true);
+            savegame_preview.shown_slot.set(None);
             return draw_empty_savegame(o, canvas);
         }
         Preview::Slot { slot, read: true } => {
             // Refused before anything is written: a slot past the list.
-            let found = read_savegame_slot_in(saves, slot)?;
-            savegame_preview.shown_slot.set(slot);
-            savegame_preview.nothing_to_show.set(!found as u32);
+            let found = read_savegame_slot_in(saves, slot)?.is_taken();
+            savegame_preview.shown_slot.set(Some(slot));
+            savegame_preview.nothing_to_show.set(!found);
         }
         Preview::Slot { .. } => {}
     }
-    if savegame_preview.nothing_to_show.get() == 1 {
+    if savegame_preview.nothing_to_show.get() {
         draw_empty_savegame(o, canvas)
     } else {
         draw_savegame_details(o, saves, system, canvas)

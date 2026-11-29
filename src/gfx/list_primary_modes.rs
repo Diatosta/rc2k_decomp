@@ -13,10 +13,10 @@ pub const PRIMARY: u32 = 0x1000;
 pub fn list_primary_modes(
     display: &Display,
     system: &crate::system::owner::System,
-    d3d: &crate::d3d::owner::D3d,
+    draw_calls: &crate::draw_calls::owner::DrawCalls,
 ) -> Result<(), Refused> {
     standalone_modes(display, PRIMARY)?;
-    mark_3d_modes(display, system, d3d, PRIMARY)?;
+    mark_3d_modes(display, system, draw_calls, PRIMARY)?;
     Ok(())
 }
 
@@ -27,24 +27,24 @@ const TABLE_ROOM: u32 = 0x20;
 /// `gfx::mode_callback` enters a mode: the card's, the kind's and the size's bits, once each, while
 /// the table has room.
 pub(super) fn standalone_modes(display: &Display, card: u32) -> Result<(), BadInput> {
-    let table = &display.modes.table;
+    let mut modes = display.modes.borrow_mut();
     // The 32-bit pixel kind alone (the second of the two): the screen is never 16 bits.
-    let kind_bit: u32 = display.modes.pixel_kinds[2].get();
+    let kind_bit: u32 = modes.pixel_kinds[2];
     for size in 0..8usize {
-        let size_bit: u32 = display.modes.sizes[2 * size].get();
+        let size_bit: u32 = modes.sizes[2 * size];
         let mode = card | kind_bit | size_bit;
-        let count: u32 = display.modes.count.get();
+        let count: u32 = modes.count;
         if count > TABLE_ROOM {
             return Err(BadInput("more screen modes than the table has room for"));
         }
-        if (0..count as usize).any(|n| table[2 * n].get() & mode == mode) {
+        if (0..count as usize).any(|n| modes.table[2 * n] & mode == mode) {
             continue;
         }
         if count >= TABLE_ROOM {
             return Ok(());
         }
-        table[2 * count as usize].set(mode);
-        display.modes.count.set(count + 1);
+        modes.table[2 * count as usize] = mode;
+        modes.count = count + 1;
     }
     Ok(())
 }

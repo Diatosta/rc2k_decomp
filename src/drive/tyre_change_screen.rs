@@ -10,18 +10,10 @@ pub fn tyre_change_screen(
     system: &crate::system::owner::System,
     scene: &crate::scene::owner::Scene,
 ) -> Result<(), Refused> {
-    if !rc2k_core::drive::race_ticks::tyre_change_shown(
-        race.frame.cars.car(0)?.tyre_change_state.get(),
-    ) {
+    if !rc2k_core::drive::race_ticks::tyre_change_shown(race.frame.cars.car(0)?.tyre_change_state) {
         return Ok(());
     }
-    let shared = &race.shared;
-    crate::drive::tyre_screen::tyre_screen(
-        race,
-        shared.vars.get().split.get(),
-        0,
-        input,
-        system,
-        scene,
-    )
+    // Read on its own: the screen draws race frames, which write the race's variables.
+    let split = race.shared.vars().split;
+    crate::drive::tyre_screen::tyre_screen(race, split, 0, input, system, scene)
 }

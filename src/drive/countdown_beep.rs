@@ -12,7 +12,7 @@ use rc2k_core::drive::countdown::{self, Beep};
 pub fn countdown_beep(
     race: &Race,
     block: &Car,
-    store: impl FnOnce(u32),
+    store: impl FnOnce(Option<u32>),
     audio: &crate::audio::owner::Audio,
 ) -> Result<(), Refused> {
     let beep = countdown::countdown_beep(block.false_start_count, block.driver_kind, || {
@@ -20,14 +20,13 @@ pub fn countdown_beep(
             .run_ticks
             .wrapping_sub(crate::race::overlay_store::COUNTDOWN_START)
     });
-    let (second, cue) = match beep {
-        Beep::Idle | Beep::Before(_) => return Ok(()),
-        Beep::At { second, cue, .. } => (second, cue),
+    let Beep::At { second, .. } = beep else {
+        return Ok(());
     };
     store(second);
-    if cue {
+    if let Some(cued) = beep.cued_second() {
         // The cue is only for 0 .. SECONDS.
-        let sound = crate::race::overlay_store::COUNTDOWN_SOUNDS[second as usize];
+        let sound = crate::race::overlay_store::COUNTDOWN_SOUNDS[cued as usize];
         crate::drive::countdown_cue::countdown_cue(race, sound, audio)?;
     }
     Ok(())

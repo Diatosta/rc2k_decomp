@@ -1,5 +1,5 @@
 //! The 1999 byte layout of the work car record, for the tests whose subject is where a field sat
-//! in the 1999 game (`(field, offset, length)`; places no code read are not in it). The record
+//! in the 1999 game (`(field, offset, length)`, a field named by its hash path; places no code read are not in it). The record
 //! itself keeps no layout: the offsets of the 1999 code, the replay file's and the recorded
 //! vectors' are mapped to fields here, and nowhere else.
 
@@ -265,6 +265,71 @@ const FIELDS: [(&str, usize, usize); 253] = [
     ("kept_brake_word", 0xfdc, 4),
 ];
 
+/// The fields the record holds as flags, each with its number of words: a word of 0 or 1 in the
+/// 1999 layout.
+pub(crate) const FLAG_FIELDS: [(&str, usize); 21] = [
+    ("start_in_gear", 1),
+    ("part_woken", 6),
+    ("lights_on", 1),
+    ("contact_flag", 1),
+    ("gear_change_pending", 1),
+    ("front_wheels_off", 1),
+    ("rear_wheels_off", 1),
+    ("driven_wheels_off", 1),
+    ("all_wheels_off", 1),
+    ("damage_failed", 1),
+    ("electrical_failures", 7),
+    ("handbrake_failed", 1),
+    ("gear_change_blocked", 1),
+    ("forced_neutral", 1),
+    ("camera_switch_active", 1),
+    ("pace_placed", 1),
+    ("camera_mode_is_2_or_3", 1),
+    ("notice_shown", 1),
+    ("contact_found", 1),
+    ("map_redrawn", 1),
+    ("view_covered", 1),
+];
+
+/// The fields the record holds as states, each with how many words the game writes there (the
+/// words 0 up to this many less one): who drives (0 .. 3), the last gear change (0 and 1 here:
+/// -1 is a word of 0xFF bytes, which a byte-wise fill cannot give), the gearbox (0 .. 3)
+/// and the parts left (0 and 1 here, as the gear change).
+pub(crate) const STATE_FIELDS: [(&str, u8); 4] = [
+    ("parts_state", 2),
+    ("driver_kind", 3),
+    ("gear_changed", 2),
+    ("gearbox_kind", 3),
+];
+
+/// The byte `byte` at the 1999 offset `offset` as the record can hold it: a flag word's first
+/// byte is 0 or 1, a state word's one of its words and the other three bytes 0 (what the game
+/// wrote there), any other byte stays.
+pub fn as_held(offset: usize, byte: u8) -> u8 {
+    let word_of = |name: &str| {
+        FIELDS
+            .iter()
+            .find(|(field, _, _)| *field == name)
+            .map(|(_, start, len)| (*start, *len))
+    };
+    let in_flag = FIELDS
+        .iter()
+        .filter(|(name, _, _)| FLAG_FIELDS.iter().any(|(flag, _)| flag == name))
+        .find(|(_, start, len)| (*start..start + len).contains(&offset));
+    match in_flag {
+        Some((_, start, _)) if (offset - start).is_multiple_of(4) => return byte & 1,
+        Some(_) => return 0,
+        None => {}
+    }
+    for (name, words) in STATE_FIELDS {
+        let (start, len) = word_of(name).expect("a field of the car");
+        if (start..start + len).contains(&offset) {
+            return if offset == start { byte % words } else { 0 };
+        }
+    }
+    byte
+}
+
 /// Where each field of `FIELDS` starts in the flat bytes of a car's walk, found once (every car
 /// walks its fields in the same order).
 fn field_places() -> &'static [usize; FIELDS.len()] {
@@ -389,7 +454,7 @@ pub fn car_with_1999_bytes(fill: impl Fn(usize) -> u8) -> Car {
     let mut flat = flat_bytes(&car);
     for ((_, start, len), place) in FIELDS.iter().zip(field_places()) {
         for k in 0..*len {
-            flat[place + k] = fill(start + k);
+            flat[place + k] = as_held(start + k, fill(start + k));
         }
     }
     set_flat_bytes(&mut car, &flat);

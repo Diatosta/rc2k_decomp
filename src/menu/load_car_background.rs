@@ -12,8 +12,8 @@ use crate::menu::owner::Menus;
 use crate::text::draw_text::GameCanvas;
 
 /// The car of the entry shown, 0x21 counting as 0x17.
-pub fn shown_car(menus: &Menus) -> Result<u32, Refused> {
-    let car = read(menus, shown_description(menus)?)?.car;
+pub fn shown_car(menus: &Menus, data: &crate::game_data::owner::GameData) -> Result<u32, Refused> {
+    let car = read(shown_description(menus, data)?, data)?.car;
     Ok(rc2k_core::menu::slides::picture_car(car))
 }
 
@@ -21,9 +21,10 @@ pub fn load_car_background(
     menus: &'static Menus,
     gfx: &'static crate::gfx::owner::Gfx,
     system: &crate::system::owner::System,
+    data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     let page = rc2k_core::menu::slides::background_page(menus.screens.event.read().shown.car_page)?;
-    let car = shown_car(menus)?;
+    let car = shown_car(menus, data)?;
     let path = crate::menu::texts_store::text_at(
         &menus.texts,
         menus.lists.page_picture(page, car as usize)?,

@@ -2,6 +2,7 @@
 //! network and the audio side read too.
 
 use crate::errors::BadInput;
+use crate::files::handle::FileId;
 use crate::memory::session::{DrawArc, DrawPlain, GameThread};
 use crate::physics::car_store::Car;
 use crate::physics::run_store::PhysicsRun;
@@ -9,6 +10,7 @@ use crate::physics::tables_store::PhysicsTables;
 use crate::race::blocks_store::CarBlocks;
 use crate::race::buffers_store::Buffers;
 use crate::race::checkpoints_store::{Checkpoints, CheckpointsRef};
+use crate::race::line_shake_store::LineAndShake;
 use crate::race::replay::Replays;
 use crate::race::replay_file_store::ReplayFileBlock;
 use crate::race::replay_path::Templates;
@@ -21,7 +23,7 @@ use crate::race::view_store::RaceView;
 use crate::race::viewer_buffers_store::ViewerBuffers;
 use crate::race::work_store::RaceWork;
 use rc2k_core::net::net_race::NetRace;
-use std::cell::{Ref, RefCell, RefMut};
+use std::cell::{Cell, Ref, RefCell, RefMut};
 
 /// The race's stores the menus, the network and the audio side read too.
 pub struct RaceShared {
@@ -32,9 +34,9 @@ pub struct RaceShared {
     /// The checkpoint tables: shared with the drawing parts copy-on-write.
     pub checkpoints: DrawArc<Checkpoints>,
     /// One copy: no drawing part writes it.
-    pub vars: crate::memory::session::GameThread<RaceVars>,
+    vars: GameThread<RefCell<RaceVars>>,
     /// One copy: no drawing part writes it.
-    pub view: GameThread<RaceView>,
+    view: GameThread<RefCell<RaceView>>,
     /// One copy: no drawing part writes it.
     pub switches: DrawPlain<FrameSwitches>,
     /// One copy: the drawing only reads it.
@@ -54,6 +56,8 @@ pub struct RaceShared {
     pub heard_turn: GameThread<crate::race::heard_turn::HeardTurn>,
     /// Whether the cars of the replay now viewed are all heard (`race::heard_cars`).
     pub every_car_heard: std::sync::atomic::AtomicBool,
+    /// Whether a free play race starts its car at the start line (`race::free_play_start`).
+    pub free_play_at_start: std::sync::atomic::AtomicBool,
     main: GameThread<SharedMain>,
     /// The random numbers: the main generator and the sounds' and drawing's own streams. Drawing
     /// threads draw from it in the list's order (`Randoms::next_drawing`).
@@ -63,15 +67,20 @@ pub struct RaceShared {
 /// What only the game's thread reaches among the shared stores (no drawing part and no other
 /// thread touches them).
 struct SharedMain {
-    tables: RaceTables,
+    tables: RefCell<RaceTables>,
     tyre_change: RefCell<TyreChange>,
-    replay_file: ReplayFileBlock,
+    replay_file: RefCell<ReplayFileBlock>,
+    /// The replay file, while it is open (not part of the replay file block: a file is not a
+    /// value to copy, merge or walk).
+    replay_open_file: Cell<Option<FileId>>,
     replays: Replays,
     /// `race::viewer_buffers_store`: the replay viewer's buffers.
-    viewer: ViewerBuffers,
+    viewer: RefCell<ViewerBuffers>,
     /// The race's clocks and input words. Borrowed for one statement at a time; the drawing
     /// parts read the scene clock from the copy their scope was opened with.
     run: RefCell<PhysicsRun>,
+    /// The best-line place and the camera shake (`race::line_shake_store`).
+    line_and_shake: RefCell<LineAndShake>,
 }
 
 impl RaceShared {
@@ -81,8 +90,8 @@ impl RaceShared {
             state: RaceState::new(),
             buffers: Buffers::new(),
             checkpoints: DrawArc::new(Checkpoints::new),
-            vars: crate::memory::session::GameThread::new(RaceVars::new()),
-            view: GameThread::new(RaceView::new()),
+            vars: GameThread::new(RefCell::new(RaceVars::new())),
+            view: GameThread::new(RefCell::new(RaceView::new())),
             switches: DrawPlain::new(FrameSwitches::new()),
             physics_tables: DrawArc::new(PhysicsTables::new),
             car: GameThread::new(RefCell::new(Car::new())),
@@ -93,16 +102,53 @@ impl RaceShared {
             replay_templates: Templates::new(),
             heard_turn: GameThread::new(crate::race::heard_turn::HeardTurn::new()),
             every_car_heard: std::sync::atomic::AtomicBool::new(false),
+            free_play_at_start: std::sync::atomic::AtomicBool::new(false),
             random: crate::math::next_random::Randoms::new(),
             main: GameThread::new(SharedMain {
-                tables: RaceTables::new(),
+                tables: RefCell::new(RaceTables::new()),
                 tyre_change: RefCell::new(TyreChange::new()),
-                replay_file: ReplayFileBlock::new(),
+                replay_file: RefCell::new(ReplayFileBlock::new()),
+                replay_open_file: Cell::new(None),
                 replays: Replays::new(),
-                viewer: ViewerBuffers::new(),
+                viewer: RefCell::new(ViewerBuffers::new()),
                 run: RefCell::new(PhysicsRun::new()),
+                line_and_shake: RefCell::new(LineAndShake::new()),
             }),
         }
+    }
+
+    /// The race's variables, read: no write borrow may be held.
+    pub fn vars(&self) -> Ref<'_, RaceVars> {
+        self.vars.get().borrow()
+    }
+
+    /// The race's variables, to write: no other borrow may be held (read what the new value
+    /// needs into a local first).
+    pub fn vars_mut(&self) -> RefMut<'_, RaceVars> {
+        self.vars.get().borrow_mut()
+    }
+
+    /// The race's variables' cell, for readers that borrow it as they use it
+    /// (`DrawnVarsRef::Store`, the physics steps) and the test registry.
+    pub fn vars_cell(&self) -> &RefCell<RaceVars> {
+        self.vars.get()
+    }
+
+    /// The race's views and counts, read: no write borrow may be held.
+    pub fn view(&self) -> Ref<'_, RaceView> {
+        self.view.get().borrow()
+    }
+
+    /// The race's views and counts, to write: no other borrow may be held (read what the new
+    /// value needs into a local first).
+    pub fn view_mut(&self) -> RefMut<'_, RaceView> {
+        self.view.get().borrow_mut()
+    }
+
+    /// The views' cell, for readers that borrow it as they use it (`DrawnViewRef::Store`, the
+    /// physics steps) and the test registry.
+    pub fn view_cell(&self) -> &RefCell<RaceView> {
+        self.view.get()
     }
 
     /// The checkpoint tables, on the game's thread.
@@ -178,7 +224,29 @@ impl RaceShared {
         self.main.get().run.borrow_mut()
     }
 
-    pub fn tables(&self) -> &RaceTables {
+    /// The best-line place and the camera shake, read: no write borrow may be held.
+    pub fn line_and_shake(&self) -> Ref<'_, LineAndShake> {
+        self.main.get().line_and_shake.borrow()
+    }
+
+    /// The best-line place and the camera shake, to write: no other borrow may be held.
+    pub fn line_and_shake_mut(&self) -> RefMut<'_, LineAndShake> {
+        self.main.get().line_and_shake.borrow_mut()
+    }
+
+    /// The start and tables work, read: no write borrow may be held.
+    pub fn tables(&self) -> Ref<'_, RaceTables> {
+        self.main.get().tables.borrow()
+    }
+
+    /// The start and tables work, to write: no other borrow may be held.
+    pub fn tables_mut(&self) -> RefMut<'_, RaceTables> {
+        self.main.get().tables.borrow_mut()
+    }
+
+    /// The start and tables work's cell, for the test registry.
+    #[cfg(test)]
+    pub fn tables_cell(&self) -> &RefCell<RaceTables> {
         &self.main.get().tables
     }
 
@@ -192,7 +260,38 @@ impl RaceShared {
         self.main.get().tyre_change.borrow_mut()
     }
 
-    pub fn replay_file(&self) -> &ReplayFileBlock {
+    /// The replay's file state and index, read: no write borrow may be held.
+    pub fn replay_file(&self) -> Ref<'_, ReplayFileBlock> {
+        self.main.get().replay_file.borrow()
+    }
+
+    /// The replay's file state and index, to write: no other borrow may be held.
+    pub fn replay_file_mut(&self) -> RefMut<'_, ReplayFileBlock> {
+        self.main.get().replay_file.borrow_mut()
+    }
+
+    /// The replay file, while it is open.
+    pub fn replay_file_id(&self) -> Option<FileId> {
+        self.main.get().replay_open_file.get()
+    }
+
+    /// Whether the replay file is open.
+    pub fn replay_open(&self) -> bool {
+        self.replay_file_id().is_some()
+    }
+
+    /// The open replay file set (none: the file was closed or never opened).
+    pub fn set_replay_file_id(&self, file: Option<FileId>) {
+        self.main.get().replay_open_file.set(file);
+    }
+
+    /// The open replay file taken: none is open after.
+    pub fn take_replay_file_id(&self) -> Option<FileId> {
+        self.main.get().replay_open_file.take()
+    }
+
+    /// The replay file block's cell, for the settings table and the test registry.
+    pub fn replay_file_cell(&self) -> &RefCell<ReplayFileBlock> {
         &self.main.get().replay_file
     }
 
@@ -200,8 +299,14 @@ impl RaceShared {
         &self.main.get().replays
     }
 
-    pub fn viewer_buffers(&self) -> &ViewerBuffers {
-        &self.main.get().viewer
+    /// The replay viewer's buffers, read: no write borrow may be held.
+    pub fn viewer_buffers(&self) -> Ref<'_, ViewerBuffers> {
+        self.main.get().viewer.borrow()
+    }
+
+    /// The replay viewer's buffers, to write: no other borrow may be held.
+    pub fn viewer_buffers_mut(&self) -> RefMut<'_, ViewerBuffers> {
+        self.main.get().viewer.borrow_mut()
     }
 
     /// The number of car `n`'s block, refused for a value that names no block (see
@@ -317,8 +422,8 @@ impl RaceShared {
 
     /// The number of view `n`'s block (None for none).
     pub fn view_index(&self, n: usize) -> Option<usize> {
-        match self.view.get().view_blocks.get(n) {
-            Some(block) => CarBlocks::index_of(block.get()),
+        match self.view().view_blocks.get(n) {
+            Some(block) => CarBlocks::index_of(*block),
             // The further views of a split screen show their own player's car.
             None if n < 4 => CarBlocks::index_of(crate::race::blocks_store::block_handle(n)),
             None => None,
@@ -351,7 +456,7 @@ impl RaceShared {
     /// machine the cockpit's effects, the mud and the listener follow its car, not the host's).
     pub fn own_car_number(&self, net_race: Option<NetRace>) -> usize {
         if net_race.is_some() {
-            let local = self.view.get().local_car.get() as usize;
+            let local = self.view().local_car as usize;
             if local < 8 { local } else { 0 }
         } else {
             0

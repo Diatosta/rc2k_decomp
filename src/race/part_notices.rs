@@ -14,7 +14,7 @@ const TOP: i32 = 132;
 
 /// The block of the car part `view` shows.
 fn car_of(race: &Race, view: usize) -> Option<usize> {
-    let number = race.shared.view.get().view_number(view).ok()?;
+    let number = race.shared.view().view_number(view).ok()?;
     (number < race.car_blocks().cars.len()).then_some(number)
 }
 
@@ -22,7 +22,7 @@ fn car_of(race: &Race, view: usize) -> Option<usize> {
 /// the first two (`race::update_name_plates`): the asked notice becomes the shown one, so the next
 /// one in the car's queue can follow.
 pub(super) fn take_asked(race: &Race) {
-    let views = race.shared.view.get().views.get();
+    let views = race.shared.view().views;
     if views <= 2 {
         return;
     }
@@ -39,21 +39,21 @@ pub(super) fn take_asked(race: &Race) {
         car.notice_last = asked;
         car.notice_id = 0;
         car.notice_counter = 1;
-        car.notice_shown = 1;
+        car.notice_shown = true;
     }
 }
 
 /// Draws each part's notice, while its flash is on, over the frame (the surface locked).
 pub fn draw(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
-    let views = race.shared.view.get().views.get();
-    if views <= 2 || race.shared.replay_file().hold_car_revs.get() != 0 {
+    let views = race.shared.view().views;
+    if views <= 2 || race.shared.replay_file().hold_car_revs {
         return Ok(());
     }
     let Some(split) = crate::race::split_layout::shown_split(race, views) else {
         return Ok(());
     };
-    let screen = o.system.session.screen.get();
-    let size = (screen.width.get(), screen.height.get());
+    let screen = o.system.session.screen.copied();
+    let size = (screen.width, screen.height);
     for view in 0..views.min(4) {
         let Some(part) = split.part_of(views, view, size) else {
             continue;
@@ -75,12 +75,8 @@ pub fn draw(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             continue;
         }
         let mut text = Vec::new();
-        if crate::strings::append_string_by_id::push_string(
-            crate::strings::append_string_by_id::StringOwners::of(o),
-            &mut text,
-            id,
-        )
-        .is_err()
+        if crate::strings::append_string_by_id::push_string(o.string_owners(), &mut text, id)
+            .is_err()
         {
             continue;
         }

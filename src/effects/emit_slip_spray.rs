@@ -10,9 +10,8 @@
 //! read.
 
 use crate::effects::emit_slip_spray_store::SlipSpraySet;
-use crate::effects::emitters::car_with_matrix;
-use crate::effects::emitters::emitting_car;
 use crate::effects::emitters::*;
+use crate::effects::entry_kind;
 use crate::effects::jitter_point::jitter_point;
 use crate::effects::owner::Effects;
 use crate::errors::{BadInput, Refused};
@@ -59,6 +58,7 @@ pub fn refusal(
     effects: &Effects,
     set: &JitterSet<'_>,
     wheel: &MarkRecord,
+    object: &CarEffects,
 ) -> Result<Option<&'static str>, Refused> {
     Ok({
         if !emits(set, wheel)? {
@@ -66,7 +66,7 @@ pub fn refusal(
         }
         // The ring full: nothing more is read.
         next_entry(&effects.ring)?;
-        if !car_with_matrix(effects)? {
+        if !effects.has_whole(object) {
             return Ok(Some("a null car object or matrix"));
         }
         None
@@ -76,7 +76,7 @@ pub fn refusal(
 /// Whether the wheel's `local_velocity_z` passes the set's test.
 fn emits(set: &JitterSet<'_>, wheel: &MarkRecord) -> Result<bool, Refused> {
     Ok({
-        let speed = wheel.local_velocity_z.get().abs();
+        let speed = wheel.local_velocity_z.abs();
         if set.over_one {
             x87::to_int(speed) > 1
         } else {
@@ -90,10 +90,10 @@ pub(super) fn emit_slip_spray(
     wheel: &MarkRecord,
     object: &CarEffects,
 ) -> Result<(), Refused> {
-    let mut set = effects.particles.kind5_set.borrow_mut();
+    let mut set = effects.particles.slip_spray_set.borrow_mut();
     emit_slip_spray_with(
         effects,
-        &mut JitterSet::new(5, false, 0x1388, &mut set),
+        &mut JitterSet::new(entry_kind::SLIP_SPRAY, false, 0x1388, &mut set),
         wheel,
         object,
     )
@@ -108,24 +108,24 @@ pub(super) fn emit_slip_spray_with(
 ) -> Result<(), Refused> {
     let (ring, kinds) = (&effects.ring, &effects.kinds);
     {
-        if let Some(why) = refusal(effects, set, wheel)? {
+        if let Some(why) = refusal(effects, set, wheel, object)? {
             return Err(BadInput(why).into());
         }
-        let strength = x87::loaded(&wheel.local_velocity_z).abs();
+        let strength = x87::loaded(wheel.local_velocity_z).abs();
         kinds.emitter.borrow_mut().strength = strength;
         if !emits(set, wheel)? || next_entry(ring)?.is_none() {
             return Ok(());
         }
-        let e = take_entry(ring, effects, object.tag.get() & 0xFF_FFFF, set.kind)?;
+        let e = take_entry(ring, effects, object.tag & 0xFF_FFFF, set.kind)?;
         let slot = crate::effects::ring_entries::Slot::new(ring, e);
         let (sign, strength) = if kinds.emitter.borrow().record & 1 == 0 {
-            (-1i32, x87::sub(strength, &wheel.local_velocity_x))
+            (-1i32, x87::sub(strength, wheel.local_velocity_x))
         } else {
-            (1, x87::add(strength, &wheel.local_velocity_x))
+            (1, x87::add(strength, wheel.local_velocity_x))
         };
         kinds.emitter.borrow_mut().sign = sign as u32;
         kinds.emitter.borrow_mut().strength = strength;
-        let car = emitting_car(effects)?;
+        let car = object;
         let m = &car.whole(&*effects.car_parts()?)?;
         let r = next_c5_plain(set.place_random);
         let (a, b) = (((r & 0x3FFF) as i32) - 0x2000, (r & 0x3FFF) as i32);
@@ -139,7 +139,7 @@ pub(super) fn emit_slip_spray_with(
                     matrix_float(m, k)?,
                     b,
                     matrix_float(m, 0x20 + k)?,
-                    &wheel.place[k as usize / 4],
+                    wheel.place[k as usize / 4],
                     matrix_float(m, 0x30 + k)?,
                 )
             })
@@ -164,7 +164,7 @@ pub(super) fn emit_slip_spray_with(
             [extended(set.spread), motion[2], motion[1], motion[0]],
             effects,
         );
-        let speed = wheel.local_velocity_z.get();
+        let speed = wheel.local_velocity_z;
         // (Motion z first, then y, then x.)
         for (n, moved) in moved.into_iter().enumerate() {
             let row = matrix_float(m, 0x28 - 4 * n as u32)?;
@@ -177,7 +177,7 @@ pub(super) fn emit_slip_spray_with(
             |en| &mut en.angle_rate,
             x87::float_times_int_to_int(set.spin, sign) as u32,
         )?;
-        slot.put(|en| &mut en.cell, wheel.flags.get() & 0x3F)?;
+        slot.put(|en| &mut en.cell, wheel.flags & 0x3F)?;
         slot.put(|en| &mut en.size, ((last >> 2) & 0xFFF) + 0x7800)?;
         slot.put(|en| &mut en.alpha, 0xFF00_0000)?;
         slot.put(|en| &mut en.life, set.life)?;

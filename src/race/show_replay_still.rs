@@ -11,6 +11,7 @@
 use crate::errors::{BadInput, Refused};
 use crate::physics::flow::g;
 use crate::race::owner::Race;
+use rc2k_core::race::cars::DriverKind;
 
 /// The frame's block copied to the replay's (`drive::load_replay_cars` reads it).
 fn load_frame(race: &Race) {
@@ -18,13 +19,12 @@ fn load_frame(race: &Race) {
 }
 
 pub fn show_replay_still(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), Refused> {
-    let scene = o.scene;
     use crate::drive::*;
-    if !(1..=8).contains(&race.shared.view.get().race_cars.get()) {
+    if !(1..=8).contains(&race.shared.view().race_cars) {
         return Err(BadInput("a cars' count of 0 or past 8").into());
     }
-    race.physics.split_tables_mut().still = 1;
-    race.frame.frame_work.borrow_mut().replay_still_on = 1;
+    race.physics.split_tables_mut().still = true;
+    race.frame.frame_work.borrow_mut().replay_still_on = true;
     load_frame(race);
     load_replay_cars::load_replay_cars(race);
     replay_cameras::replay_cameras(race)?;
@@ -43,11 +43,10 @@ pub fn show_replay_still(race: &Race, o: crate::owners::Owners<'static>) -> Resu
     race.shared.work_mut().current_car = 0;
     loop {
         load_car::load_car(&race.shared)?;
-        if !matches!(race.shared.car().driver_kind, 0 | 2) {
+        if race.shared.car().driver_kind == DriverKind::Player {
             race.replay.replay_frames_mut().step_first = 1;
             crate::physics::camera_frame::camera_frame(
                 &crate::physics::step_inputs::StepInputs::of(race).camera(),
-                scene,
                 &mut race.shared.car_mut(),
             )?;
             race.replay.replay_frames_mut().step_first = 0;
@@ -55,19 +54,19 @@ pub fn show_replay_still(race: &Race, o: crate::owners::Owners<'static>) -> Resu
         store_car::store_car(&race.shared)?;
         let next = race.shared.work().current_car.wrapping_add(1);
         race.shared.work_mut().current_car = next;
-        if race.shared.work().current_car == race.shared.view.get().race_cars.get() {
+        if race.shared.work().current_car == race.shared.view().race_cars {
             break;
         }
     }
-    race.shared.view.get().view_on[0].set(0);
-    race.shared.view.get().view_on[1].set(0);
-    race.frame.frame_work.borrow_mut().drawing = 1;
-    let kept = race.shared.vars.get().scene_switch.get();
-    race.shared.vars.get().scene_switch.set(1);
+    race.shared.view_mut().view_on[0] = 0;
+    race.shared.view_mut().view_on[1] = 0;
+    race.frame.frame_work.borrow_mut().drawing = true;
+    let kept = race.shared.vars().scene_switch;
+    race.shared.vars_mut().scene_switch = true;
     crate::race::draw_race_scene::draw_race_scene(race, o)?;
-    race.shared.vars.get().scene_switch.set(kept);
-    race.frame.frame_work.borrow_mut().drawing = 0;
-    race.frame.frame_work.borrow_mut().replay_still_on = 0;
-    race.physics.split_tables_mut().still = 0;
+    race.shared.vars_mut().scene_switch = kept;
+    race.frame.frame_work.borrow_mut().drawing = false;
+    race.frame.frame_work.borrow_mut().replay_still_on = false;
+    race.physics.split_tables_mut().still = false;
     Ok(())
 }

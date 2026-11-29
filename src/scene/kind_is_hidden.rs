@@ -3,22 +3,25 @@
 //! on.
 
 use crate::errors::Refused;
+use crate::memory::session::DrawPlain;
 use crate::race::owner_shared::RaceShared;
+use crate::scene::object_tables_store::ObjectKinds;
+use rc2k_core::menu::flow::RaceKind;
 
 /// Whether the object is hidden.
 pub fn kind_is_hidden(
     shared: &RaceShared,
     object: u32,
-    scene: &crate::scene::owner::Scene,
+    kinds: &DrawPlain<ObjectKinds>,
 ) -> Result<(bool, u32), Refused> {
     // Logic: `rc2k_core::scene::kinds::kind_is_hidden`.
     let settings = rc2k_core::scene::kinds::HideSettings {
         switch: shared.work().in_credits != 0,
-        mode: shared.vars.get().run_kind.get(),
+        arcade: shared.vars().run_kind == RaceKind::Arcade.word(),
     };
     Ok(rc2k_core::scene::kinds::kind_is_hidden(
         settings,
         object,
-        |n| scene.objects.tables.borrow().object_kind(n as u32),
+        |n| kinds.borrow().object_kind(n as u32),
     )?)
 }

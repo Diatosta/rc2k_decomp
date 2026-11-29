@@ -25,9 +25,9 @@ pub fn touches(depth: u32, limit: u32, all_off: bool) -> bool {
 /// The depth limit for a ground contact.
 pub const GROUND_LIMIT: u32 = 0x1000;
 
-/// The face normal's offsets a contact takes: the first set when the point's flip is 1.
-pub fn normal_offsets(flip: u32) -> [u32; 3] {
-    if flip == 1 {
+/// The face normal's offsets a contact takes: the first set when the point's face is flipped.
+pub fn normal_offsets(flip: bool) -> [u32; 3] {
+    if flip {
         [0x1C, 0x34, 0x3C]
     } else {
         [0x18, 0x30, 0x38]

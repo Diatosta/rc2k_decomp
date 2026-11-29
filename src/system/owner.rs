@@ -5,7 +5,7 @@ use crate::files::scratch::Scratch as FileScratch;
 use crate::logfile::numeric::SCRATCH_LEN;
 use crate::memory::plain_buffer::PlainBuffer;
 use crate::memory::session::{
-    Clocks, DrawShared, GameThread, HostShared, KeyClock, Machine, Screen, WindowLoopState,
+    Clocks, DrawPlain, GameThread, HostShared, KeyClock, Machine, Screen, WindowLoopState,
     WindowShared,
 };
 use crate::records::stages_store::StageTables;
@@ -18,7 +18,7 @@ use crate::system::start_texts::StartTexts;
 pub struct Session {
     /// Lent to the drawing parts (`scene::workers::Lent`): the game's thread sets the mode between
     /// frames.
-    pub screen: DrawShared<Screen>,
+    pub screen: DrawPlain<Screen>,
     /// The window's flags the audio, key and network threads read (`quitting`, focus, active).
     pub flags: WindowShared,
     /// The window handle and the FPU flag the audio thread reads.
@@ -33,7 +33,7 @@ pub struct Session {
 impl Session {
     pub const fn new() -> Self {
         Session {
-            screen: DrawShared::new(Screen::new()),
+            screen: DrawPlain::new(Screen::new()),
             flags: WindowShared::new(),
             host: HostShared::new(),
             key_clock: KeyClock::new(),
@@ -80,14 +80,24 @@ impl Work {
 }
 
 pub struct Records {
-    pub stage_tables: StageTables,
+    stage_tables: std::cell::RefCell<StageTables>,
 }
 
 impl Records {
     pub const fn new() -> Self {
         Records {
-            stage_tables: StageTables::new(),
+            stage_tables: std::cell::RefCell::new(StageTables::new()),
         }
+    }
+
+    /// The stages' tables.
+    pub fn stage_tables(&self) -> std::cell::Ref<'_, StageTables> {
+        self.stage_tables.borrow()
+    }
+
+    /// The stages' tables, to write: no other borrow may be held.
+    pub fn stage_tables_mut(&self) -> std::cell::RefMut<'_, StageTables> {
+        self.stage_tables.borrow_mut()
     }
 }
 

@@ -2,7 +2,7 @@
 //! limits, and the verdict. A part's index is its place in the player's `damage` and in the
 //! limits and penalties, fourteen each.
 
-use crate::menu::player::entry_kind;
+use crate::menu::player::{Participation, entry_kind};
 
 /// The parts inspected, by index; index 4 is not looked at.
 pub const INSPECTED: [usize; 13] = [0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13];
@@ -18,7 +18,7 @@ pub fn faults(past: impl Fn(usize) -> bool) -> [u32; 13] {
 pub struct Verdict {
     pub penalties: u32,
     pub score: u32,
-    pub kind: u32,
+    pub kind: Participation,
 }
 
 /// `menu::inspection_verdict`: the penalties (`penalty` by index) of the inspected parts
@@ -56,9 +56,12 @@ mod tests {
             Verdict {
                 penalties: 40,
                 score: 60,
-                kind: 2
+                kind: Participation::FailedInspection
             }
         );
-        assert_eq!(verdict(|_| false, |_| false, |_| 0).kind, 1);
+        assert_eq!(
+            verdict(|_| false, |_| false, |_| 0).kind,
+            Participation::TakesPart
+        );
     }
 }

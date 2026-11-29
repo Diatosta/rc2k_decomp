@@ -1,6 +1,5 @@
 //! `menu::hide_all_in_game_options`: four items of the in-game options menu given an empty string,
-//! the skip mark (`skip_mark`, passed over by the moves) and -0x57 as `behind` (a reading: the cars
-//! on the front end's carousel at their start).
+//! passed over by the moves and nothing behind them.
 //!
 //! They are the in-game options menu's items 3 .. 6 (`menu/in_game_options_items.rs`): this hides
 //! all four, as `menu::hide_in_game_options` hides the last ones.

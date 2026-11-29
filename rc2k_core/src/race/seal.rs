@@ -1,16 +1,20 @@
 //! The race's results file: bytes packed by runs, the stage's time sealed, and a block
 //! enciphered by a DES-like cipher.
 
+use super::outcome::RaceOutcome;
+
 /// The longest time sealed (0x22550FF).
 pub(crate) const MOST_TIME: u32 = 0x0225_50FF;
 
-/// The first block's time (held to `MOST_TIME`, or `absent` when that is negative) xor the
-/// key, rotated right by the key's low five bits. `time` is asked only when used.
-pub fn seal_time(absent: u32, time: impl FnOnce() -> u32, key: u32) -> u32 {
-    let v = if (absent as i32) >= 0 {
+/// The first block's time (held to `MOST_TIME`, or the word of its outcome when that is
+/// negative) xor the key, rotated right by the key's low five bits. `time` is asked only when
+/// used.
+pub fn seal_time(outcome: RaceOutcome, time: impl FnOnce() -> u32, key: u32) -> u32 {
+    let word = outcome.word();
+    let v = if (word as i32) >= 0 {
         time().min(MOST_TIME)
     } else {
-        absent
+        word
     };
     (v ^ key).rotate_right(key & 0x1F)
 }
@@ -193,10 +197,16 @@ mod tests {
 
     #[test]
     fn time() {
-        assert_eq!(seal_time(0, || 5, 0), 5);
-        assert_eq!(seal_time(0, || u32::MAX, 0), MOST_TIME);
-        assert_eq!(seal_time(u32::MAX, || unreachable!(), 0), u32::MAX);
-        assert_eq!(seal_time(0, || 1, 0x21), (1u32 ^ 0x21).rotate_right(1));
+        assert_eq!(seal_time(RaceOutcome::RACING, || 5, 0), 5);
+        assert_eq!(seal_time(RaceOutcome::RACING, || u32::MAX, 0), MOST_TIME);
+        assert_eq!(
+            seal_time(RaceOutcome::NoResult, || unreachable!(), 0),
+            u32::MAX
+        );
+        assert_eq!(
+            seal_time(RaceOutcome::RACING, || 1, 0x21),
+            (1u32 ^ 0x21).rotate_right(1)
+        );
     }
 
     #[test]

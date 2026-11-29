@@ -7,7 +7,13 @@
 use crate::physics::car_store::Car;
 use crate::race::work_store::{RaceSlot, RaceWork};
 use rc2k_core::drive::replay_frames::{CAR_DWORDS, ReplayFrame, SLOT_DWORDS, START_DWORDS};
+use rc2k_core::physics::gearbox::GearChange;
+use rc2k_core::physics::gearbox::GearboxKind;
+use rc2k_core::physics::parts::PartsLeft;
+use rc2k_core::race::cars::DriverKind;
+use rc2k_core::race::outcome::RaceOutcome;
 use rc2k_core::race::replay_v2::{CarState, HEAD_CARS, STATE_AT, TAIL_CARS};
+use rc2k_core::words::{optional_from_word, optional_to_word};
 
 const CAR_BYTES: usize = 4 * CAR_DWORDS;
 /// A loose part's bytes in the file.
@@ -57,6 +63,57 @@ macro_rules! le_view {
     )*};
 }
 le_view!(u32, i32, f32);
+
+/// A flag the file holds as a word, 1 or 0 (any other word reads as set).
+impl LeView for bool {
+    const BYTES: usize = 4;
+    fn load(&self, out: &mut [u8]) {
+        out.copy_from_slice(&u32::from(*self).to_le_bytes());
+    }
+    fn store(&mut self, bytes: &[u8]) {
+        *self = u32::from_le_bytes(bytes.try_into().expect("a word")) != 0;
+    }
+}
+
+/// A gear change the file holds as a word: 1 up, -1 down, 0 none.
+impl LeView for Option<GearChange> {
+    const BYTES: usize = 4;
+    fn load(&self, out: &mut [u8]) {
+        out.copy_from_slice(&GearChange::word(*self).to_le_bytes());
+    }
+    fn store(&mut self, bytes: &[u8]) {
+        *self = GearChange::from_word(u32::from_le_bytes(bytes.try_into().expect("a word")));
+    }
+}
+
+/// A state the file holds as its word (`word` / `from_word` of the core's type).
+macro_rules! state_le_view {
+    ($($t:ty),*) => {$(
+        impl LeView for $t {
+            const BYTES: usize = 4;
+            fn load(&self, out: &mut [u8]) {
+                out.copy_from_slice(&self.word().to_le_bytes());
+            }
+            fn store(&mut self, bytes: &[u8]) {
+                *self = <$t>::from_word(u32::from_le_bytes(bytes.try_into().expect("a word")));
+            }
+        }
+    )*};
+}
+// Who drives a car (0, 1 or 2), the gearbox (0, 1 or 2), which parts are gone (0, 1 or -1) and
+// how a car stands in the race (0 racing, 2 finished, -1 no result, -2 left, any other word).
+state_le_view!(DriverKind, GearboxKind, PartsLeft, RaceOutcome);
+
+/// A number that may be none, as the file's word: -1 for none.
+impl LeView for Option<u32> {
+    const BYTES: usize = 4;
+    fn load(&self, out: &mut [u8]) {
+        out.copy_from_slice(&optional_to_word(*self).to_le_bytes());
+    }
+    fn store(&mut self, bytes: &[u8]) {
+        *self = optional_from_word(u32::from_le_bytes(bytes.try_into().expect("a word")));
+    }
+}
 
 impl<T: LeView, const N: usize> LeView for [T; N] {
     const BYTES: usize = N * T::BYTES;
@@ -132,7 +189,7 @@ fn car_fields(car: &mut Car, m: &mut impl Move) {
     m.plain(0x38, &mut car.gearbox_kind);
     m.plain(0x3c, &mut car.steering_sensitivity);
     m.plain(0x40, &mut car.drive_kind);
-    m.plain(0x44, &mut car.reserved_44);
+    m.plain(0x44, &mut car.debug_digs);
     m.plain(0x48, &mut car.part_woken);
     m.plain(0x60, &mut car.ground_bump_scale);
     m.plain(0x64, &mut car.impact_octant_marks);
@@ -176,7 +233,7 @@ fn car_fields(car: &mut Car, m: &mut impl Move) {
     m.plain(0x200, &mut car.eased_yaw_spin);
     m.plain(0x204, &mut car.grip_force_sum);
     m.plain(0x208, &mut car.steer_trim);
-    m.plain(0x20c, &mut car.reserved_20c);
+    m.plain(0x20c, &mut car.padding_after_steer_trim);
     m.plain(0x210, &mut car.grip_forces);
     m.plain(OPTION_BITS_AT, &mut car.option_bits);
     m.plain(0x224, &mut car.contact_point);
@@ -507,9 +564,14 @@ mod tests {
         core::array::from_fn(|_| car_of(fill))
     }
 
-    /// The file's starting state with the places no record holds set to `UNUSED_BYTE`.
+    /// The file's starting state with the places no record holds set to `UNUSED_BYTE` and the
+    /// flag words 0 or 1.
     fn with_unused_places(mut bytes: Vec<u8>) -> Vec<u8> {
         for k in 0..4 {
+            for n in 0..CAR_BYTES {
+                let at = k * CAR_BYTES + n;
+                bytes[at] = crate::physics::car_offsets_1999::as_held(n, bytes[at]);
+            }
             for (at, len) in CAR_UNUSED {
                 let from = k * CAR_BYTES + at;
                 bytes[from..from + len].fill(UNUSED_BYTE);

@@ -33,17 +33,17 @@ pub fn init_marks(
     let paths = &effects.paths;
     {
         // Every read of the settings is a field of the race's record.
-        let marks = race.effects_settings();
-        if marks.mark_car_file_number.get() >= KINDS {
+        let marks = race.effects_settings_cell();
+        if marks.borrow().mark_car_file_number >= KINDS {
             return Err(BadInput("a marks kind of 0x22 or more").into());
         }
         effects.setup.marks.set(Some(marks));
         effects.setup.car_blocks.set(Some(&race.shared.car_blocks));
         effects.setup.car_parts.set(Some(&race.shared.car_parts));
         effects.setup.stage.set(Some(&race.course.stage));
-        effects.setup.settings.is_set.set(1);
+        effects.setup.settings.is_set.set(true);
         effects.setup.work.borrow_mut().seed = seed;
-        effects.setup.clock.borrow_mut().started = 0;
+        effects.setup.clock.borrow_mut().started = false;
         crate::logfile::load_times::mark("load_kind_data");
         edges::load_kind_data(race, effects, scene, gfx, system)?;
         crate::logfile::load_times::mark("make_wave_tables");
@@ -68,20 +68,15 @@ pub fn init_marks(
         blocks::allocate_ring(&effects.particles, ring)?;
         crate::logfile::load_times::mark("set_up_blocks");
         lines::set_up_blocks(course, race.faces(), paths, scene, effects)?;
-        marks.fresh_marks_flags[1].set(1);
+        marks.borrow_mut().fresh_marks_flags[1] = 1;
         effects.setup.clock.borrow_mut().settings_copies = [1; 2];
         crate::logfile::load_times::mark("tick_clock");
         setup::tick_clock(&race.shared, effects)?;
         effects.setup.frame.steps.set(0);
         let less = effects.setup.floats.one;
-        for (n, side) in [
-            &system.session.screen.get().width,
-            &system.session.screen.get().height,
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let half = side.get() >> 1;
+        let screen = system.session.screen.copied();
+        for (n, side) in [screen.width, screen.height].into_iter().enumerate() {
+            let half = side >> 1;
             // The screen's middle x, it less `MarksFloats.one`, the same for y.
             let mut clip = effects.clipping.clip.borrow_mut();
             clip.edges[2 * n] = x87::from_int(half as i32);

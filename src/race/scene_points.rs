@@ -64,6 +64,15 @@ impl OwnPoints {
     fn own_from(&self) -> usize {
         self.from.get()
     }
+
+    /// The `N` dwords from byte `start` of the points, when they lie wholly in own points the
+    /// part has already reached in this run; `None` for any other read.
+    fn reached_dwords<const N: usize>(&self, start: usize) -> Option<[u32; N]> {
+        let from = start.checked_sub(self.own_from())?;
+        let tail = self.tail.borrow();
+        let (found, _) = tail.get(from..from.checked_add(4 * N)?)?.as_chunks::<4>();
+        Some(std::array::from_fn(|k| u32::from_le_bytes(found[k])))
+    }
 }
 
 impl Default for OwnPoints {
@@ -229,40 +238,69 @@ fn bytes(
         .ok_or_else(|| outside(tables, "a read outside the scene points", at, len, caller))
 }
 
-/// The `N` bytes at place `at`, refused as `bytes`, without a heap copy.
+/// `into`'s length of bytes at place `at`, refused as `bytes`, without a heap copy.
 #[track_caller]
-#[inline]
-fn array<const N: usize>(
+#[inline(never)]
+fn read_into(
     tables: &CourseData,
     points: &OwnPoints,
     at: u32,
-) -> Result<[u8; N], BadInput> {
+    into: &mut [u8],
+) -> Result<(), BadInput> {
     let caller = std::panic::Location::caller();
+    let len = into.len();
     if at < base() {
-        let mut to = [0; N];
-        to.copy_from_slice(&bytes(tables, points, at, N)?);
-        return Ok(to);
+        into.copy_from_slice(&bytes(tables, points, at, len)?);
+        return Ok(());
     }
     let start = (at - base()) as usize;
-    let mut to = [0; N];
-    read_at(tables, points, start, &mut to)?
-        .map(|()| to)
-        .ok_or_else(|| outside(tables, "a read outside the scene points", at, N, caller))
+    read_at(tables, points, start, into)?
+        .ok_or_else(|| outside(tables, "a read outside the scene points", at, len, caller))
+}
+
+/// Whether the shared points can be read: the byte path reads them first even for a read
+/// wholly in own points, and is refused when they cannot be, so the direct read is too.
+fn shared_readable(tables: &CourseData) -> bool {
+    table(tables).len().is_ok()
+}
+
+/// The `N` dwords at place `at`, refused as `bytes`. A read wholly in the shared points, or
+/// wholly in own points already reached (what nearly every read is), is loaded straight; the
+/// others go through bytes.
+#[track_caller]
+#[inline]
+fn dwords<const N: usize>(
+    tables: &CourseData,
+    points: &OwnPoints,
+    at: u32,
+) -> Result<[u32; N], BadInput> {
+    if let Some(start) = at.checked_sub(base()).map(|offset| offset as usize) {
+        let end = start.checked_add(4 * N);
+        if end.is_some_and(|end| end <= points.own_from()) {
+            if let Some(found) = table(tables).dwords::<N>(start)? {
+                return Ok(found);
+            }
+        } else if shared_readable(tables)
+            && let Some(found) = points.reached_dwords::<N>(start)
+        {
+            return Ok(found);
+        }
+    }
+    let mut raw = [[0u8; 4]; N];
+    read_into(tables, points, at, raw.as_flattened_mut())?;
+    Ok(raw.map(u32::from_le_bytes))
 }
 
 /// The dword at place `at`.
 #[track_caller]
 fn word(tables: &CourseData, points: &OwnPoints, at: u32) -> Result<u32, BadInput> {
-    array(tables, points, at).map(u32::from_le_bytes)
+    dwords::<1>(tables, points, at).map(|[word]| word)
 }
 
 /// The three dwords of the point at place `at`.
 #[track_caller]
 fn point(tables: &CourseData, points: &OwnPoints, at: u32) -> Result<[u32; 3], BadInput> {
-    let b: [u8; 12] = array(tables, points, at)?;
-    Ok(std::array::from_fn(|k| {
-        u32::from_le_bytes([b[4 * k], b[4 * k + 1], b[4 * k + 2], b[4 * k + 3]])
-    }))
+    dwords(tables, points, at)
 }
 
 /// Point `n`'s place.
@@ -388,4 +426,70 @@ pub(super) fn with_test_points<R>(tables: &CourseData, words: &[u32], f: impl Fn
     }
     crate::race::course_places::first_points_changed(tables);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Course data holding `count` points whose dwords are 100, 101, 102, .. (point `n` is
+    /// 100 + 3n, 101 + 3n, 102 + 3n), with room for two more.
+    fn course_with_points(count: u32) -> CourseData {
+        let data = CourseData::new();
+        let bytes: Vec<u8> = (0..3 * (count + 2))
+            .flat_map(|k| (100 + k).to_le_bytes())
+            .collect();
+        data.points.set(&bytes).expect("the points fit their room");
+        data
+    }
+
+    #[test]
+    fn typed_reads_give_the_points_the_shared_table_holds() {
+        let data = course_with_points(5);
+        let own = no_own();
+        for n in 0..7 {
+            let expected = [100 + 3 * n, 101 + 3 * n, 102 + 3 * n];
+            assert_eq!(point(&data, &own, place(n)), Ok(expected));
+            assert_eq!(word(&data, &own, place(n) + 8), Ok(expected[2]));
+        }
+        // Two points in one read, and a read past the held points refused.
+        assert_eq!(
+            dwords::<6>(&data, &own, place(1)),
+            Ok([103, 104, 105, 106, 107, 108])
+        );
+        assert!(point(&data, &own, place(7)).is_err());
+        assert!(dwords::<2>(&data, &own, place(6) + 8).is_err());
+    }
+
+    #[test]
+    fn typed_reads_of_own_points_see_what_the_part_wrote() {
+        let data = course_with_points(5);
+        let own = OwnPoints::new();
+        own.begin_run(3);
+        // Below the count: the shared points. From the count on: not yet reached, then
+        // reached from the shared ones, then as the part wrote them.
+        assert_eq!(point(&data, &own, place(2)), Ok([106, 107, 108]));
+        assert_eq!(point(&data, &own, place(3)), Ok([109, 110, 111]));
+        assert!(own.reached_dwords::<3>(36).is_some());
+        let written = [7u32, 8, 9]
+            .iter()
+            .flat_map(|w| w.to_le_bytes())
+            .collect::<Vec<_>>();
+        assert_eq!(write_at(&data, &own, 36, &written), Ok(Some(())));
+        assert_eq!(point(&data, &own, place(3)), Ok([7, 8, 9]));
+        // The shared point is as it was; a read across the count takes both halves.
+        assert_eq!(point(&data, &no_own(), place(3)), Ok([109, 110, 111]));
+        assert_eq!(
+            dwords::<6>(&data, &own, place(2)),
+            Ok([106, 107, 108, 7, 8, 9])
+        );
+        own.end_run();
+        assert_eq!(point(&data, &own, place(3)), Ok([109, 110, 111]));
+    }
+
+    #[test]
+    fn typed_reads_are_refused_without_points() {
+        let data = CourseData::new();
+        assert!(point(&data, &no_own(), place(0)).is_err());
+    }
 }

@@ -1,49 +1,28 @@
-//! `gfx::take_screenshot`: with screenshots on, the screen saved as `000.png` and on: the surface
-//! locked unless it is (`gfx::lock_surface`; a failed lock ends it; `locked_here` 1 while it is
-//! this function's lock), written (`gfx::write_screen_pcx`), unlocked again if it was locked here
-//! (`gfx::unlock_surface`), `locked_here` 0. The lock and unlock (the platform's) and the writer
-//! are called directly.
+//! With screenshots on, the screen saved as a picture file: the surface is locked for the write
+//! unless the caller holds the lock already (a failed lock ends it), and unlocked again after it
+//! if it was locked here, on every path.
 
 use crate::errors::Refused;
 
-use crate::gfx::owner::Gfx;
-
-/// The parts: the game's memory, the platform's lock and unlock, the writer.
-struct Shot<'a> {
-    gfx: &'a Gfx,
-    system: &'a crate::system::owner::System,
-}
-
-impl rc2k_core::gfx::screenshot::Shooting for Shot<'_> {
-    type Error = Refused;
-    fn screenshots_on(&mut self) -> u32 {
-        self.gfx.shots.on.get()
-    }
-    fn surface_locked(&mut self) -> u32 {
-        self.gfx.locked.surface.get()
-    }
-    fn locked_here(&mut self) -> u32 {
-        self.gfx.shots.locked_here.get()
-    }
-    fn set_locked_here(&mut self, value: u32) {
-        self.gfx.shots.locked_here.set(value);
-    }
-    fn lock(&mut self) -> Result<bool, Refused> {
-        // Not locked.
-        Ok(crate::platform::lock_surface(self.gfx, self.system) < 1)
-    }
-    fn write(&mut self) -> Result<(), Refused> {
-        crate::gfx::write_screen_pcx::write_screen_pcx(None, true, self.gfx, self.system)?;
-        Ok(())
-    }
-    fn unlock(&mut self) -> Result<(), Refused> {
-        crate::platform::unlock_surface(self.gfx);
-        Ok(())
-    }
-}
 pub fn take_screenshot(
     gfx: &crate::gfx::owner::Gfx,
     system: &crate::system::owner::System,
 ) -> Result<(), Refused> {
-    rc2k_core::gfx::screenshot::take_screenshot(&mut Shot { gfx, system })
+    if gfx.shots.on.get() == 0 {
+        return Ok(());
+    }
+    let Some(_locked) = crate::gfx::with_locked_surface::lock_or_join(gfx, system) else {
+        return Ok(());
+    };
+    crate::gfx::write_screen_pcx::write_screen_pcx(None, true, gfx, system)?;
+    Ok(())
+}
+
+/// `take_screenshot` when `key` is the screenshot key (a page's or list's key that no other
+/// meaning took).
+pub fn take_screenshot_if_key(key: u8, o: crate::owners::Owners<'static>) -> Result<(), Refused> {
+    if key == rc2k_core::input::frame::SCREENSHOT_KEY {
+        take_screenshot(o.gfx, o.system)?;
+    }
+    Ok(())
 }

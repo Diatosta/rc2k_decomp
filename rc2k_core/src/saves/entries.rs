@@ -4,6 +4,7 @@
 //! seven groups of ten `Entry`s (arcade levels 0 .. 5 and the "class times" page).
 
 use crate::menu::bests::NewBest;
+use crate::saves::defaults::TimeField;
 use crate::saves::name_id::NameId;
 
 pub const ENTRY_LEN: usize = 0x50;
@@ -324,6 +325,8 @@ pub struct BestTime {
 
 pub const TIME_LEN: usize = 0x9C;
 pub const CHECKPOINTS: usize = 16;
+/// A checkpoint time not set (a fresh best time has none).
+pub const NO_CHECKPOINT: u32 = u32::MAX;
 
 impl BestTime {
     /// From its 0x9C bytes.
@@ -379,14 +382,13 @@ impl BestTime {
         }
     }
 
-    /// A made-up time (`saves::defaults`): the key or, with `rally`, the rally time; the driver's
+    /// A made-up time (`saves::defaults`): the key or, in the rally field, the rally time; the driver's
     /// group, nationality, car and name; cheats 0xB; the guessed checkpoints when it has them.
-    pub fn fill_made_up(&mut self, e: &crate::saves::defaults::TimeEntry, rally: bool) {
+    pub fn fill_made_up(&mut self, e: &crate::saves::defaults::TimeEntry, field: TimeField) {
         let h = &mut self.head;
-        if rally {
-            h.rally_time = e.time;
-        } else {
-            h.key = e.time;
+        match field {
+            TimeField::Rally => h.rally_time = e.time,
+            TimeField::Stage => h.key = e.time,
         }
         h.group = e.driver.fields[0];
         h.nation = e.driver.fields[1];
@@ -604,11 +606,11 @@ mod tests {
             },
             checkpoints: Some(std::array::from_fn(|n| n as u32 * 3)),
         };
-        for (time_at, rally) in [(0x14, false), (0x18, true)] {
+        for field in [TimeField::Stage, TimeField::Rally] {
             let mut bytes: Vec<u8> = (0..TIME_LEN).map(|n| n as u8).collect();
             let mut typed = BestTime::read(&bytes);
-            e.write(&mut bytes, time_at);
-            typed.fill_made_up(&e, rally);
+            e.write(&mut bytes, field);
+            typed.fill_made_up(&e, field);
             let mut out = vec![0; TIME_LEN];
             typed.write(&mut out);
             assert_eq!(out, bytes);

@@ -92,7 +92,6 @@ impl Steps<'_> {
     /// Moves the log's indent by `by`.
     fn indent(&mut self, by: i32) {
         crate::logfile::write_line::state::INDENT
-            .atomic()
             .fetch_add(by as u32, std::sync::atomic::Ordering::Relaxed);
     }
 
@@ -153,8 +152,8 @@ fn begin_level(
     let scene = o.scene;
     s.log(Word::Start);
     s.indent(3);
-    let mut direction: u32 = race.shared.vars.get().direction.get();
-    if [0x1F, 0x22, 0x51].contains(&race.shared.vars.get().stage_number.get()) {
+    let mut direction: u32 = race.shared.vars().direction;
+    if [0x1F, 0x22, 0x51].contains(&race.shared.vars().stage_number) {
         direction ^= 1;
     }
     race.shared.work_mut().stage_direction = direction;
@@ -195,7 +194,9 @@ fn load_course_data(
     s.log(Word::LoadTextureInfo);
     s.indent(3);
     level::load_texture_info(&race.course, scene)?;
-    level::set_course_number(race.shared.vars.get().stage_number.get(), race, scene)?;
+    // Read on its own: the call is handed the race, whose variables it may write.
+    let stage_number = race.shared.vars().stage_number;
+    level::set_course_number(stage_number, race, scene)?;
     s.mark(6)?;
     s.indent(-3);
     s.step(
@@ -216,7 +217,12 @@ fn load_course_data(
     s.step(
         Word::TexturesAlloc,
         &mut || {
-            crate::scene::set_up_textures::set_up_textures(&race.shared, scene, o.gfx, &o.gfx.d3d)
+            crate::scene::set_up_textures::set_up_textures(
+                &race.shared,
+                scene,
+                o.gfx,
+                &o.gfx.draw_calls,
+            )
         },
         Some(0xE),
     )?;
@@ -294,8 +300,7 @@ fn init_marks_and_lights(
     s.log(Word::InitMark);
     s.indent(3);
     let enabled = crate::logfile::write_line::state::ENABLED
-        .atomic()
-        .swap(0, std::sync::atomic::Ordering::Relaxed);
+        .swap(false, std::sync::atomic::Ordering::Relaxed);
     crate::effects::init_mark_step::init_mark_step(
         race,
         o.race.effects.get(),
@@ -304,7 +309,7 @@ fn init_marks_and_lights(
         system,
         o.net,
     )?;
-    crate::logfile::write_line::state::ENABLED.set(enabled);
+    crate::logfile::write_line::state::ENABLED.store(enabled, std::sync::atomic::Ordering::Relaxed);
     s.mark(0x5E)?;
     s.indent(-3);
     // refresh init and the refresh flags.
@@ -314,7 +319,7 @@ fn init_marks_and_lights(
     let flags: u32 = race.course.stage_prefs.borrow().refresh_flags_a;
     scene.light_work_mut().marks_mask = (flags & 2) >> 1;
     for car in &mut race.car_blocks_mut().cars[..8] {
-        car.lights_on = flags & 1;
+        car.lights_on = flags & 1 != 0;
     }
     scene.light_work_mut().lamps_mask = race.course.stage_prefs.borrow().refresh_flags_b & 1;
     s.indent(-3);
@@ -330,7 +335,7 @@ fn init_marks_and_lights(
     s.step(
         Word::Render3dInit,
         &mut || {
-            crate::scene::allocate_point_records::allocate_point_records_in_game(
+            crate::scene::allocate_point_records::allocate_point_records(
                 &scene.scratch,
                 &race.course,
             )?;
@@ -377,7 +382,6 @@ fn finish_level(
                 race.engine_tables(),
                 &race.frame.matrices,
                 &mut race.shared.car_mut(),
-                scene,
             );
             Ok(())
         },
@@ -387,7 +391,7 @@ fn finish_level(
     s.log(Word::StoreNorms);
     s.indent(3);
     crate::race::norms::store_norms(race, scene)?;
-    if race.replay.no_place() == 0 {
+    if !race.replay.no_place() {
         s.indent(-3);
         s.step(
             Word::InitCheckpoints,

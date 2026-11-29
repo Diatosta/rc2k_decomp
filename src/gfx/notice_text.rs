@@ -7,7 +7,7 @@
 
 use crate::errors::Refused;
 use crate::owners::Owners;
-use rc2k_core::strings::text::{MODE_AT_X, MODE_MEASURE};
+use rc2k_core::strings::text::FontMode;
 
 /// Pixels kept round the letters in the picture, for the outline.
 const MARGIN: i32 = 4;
@@ -174,10 +174,10 @@ fn capture_picture(o: Owners<'static>, text: &[u8]) -> Option<Picture> {
     bytes.push(0);
     // The race's notice font, drawn from x as given.
     let mut font = o.gfx.fonts.font_block.game_fonts[2].get();
-    font.mode = MODE_AT_X;
+    font.mode = FontMode::AtX;
     let mut canvas = crate::text::draw_text::GameCanvas::new(o.gfx);
     let mut measure = font;
-    measure.mode = MODE_MEASURE;
+    measure.mode = FontMode::Measure;
     let text_width =
         crate::text::measure_text::measure_text(&mut measure, &bytes[..], 0, &mut canvas)
             .map_or(0, |m| m.width as i32);
@@ -214,8 +214,8 @@ fn capture_picture(o: Owners<'static>, text: &[u8]) -> Option<Picture> {
 /// Draws `text` (ANSI bytes, no NUL) with its letters' top at `top` (in 800 x 600 layout units),
 /// centred across the screen, at `strength` (0 ..= 255). The surface must be locked.
 pub fn draw(o: Owners<'static>, text: &[u8], top: i32, strength: u8) {
-    let screen = o.system.session.screen.get();
-    let area = [0, 0, screen.width.get() as i32, screen.height.get() as i32];
+    let screen = o.system.session.screen.copied();
+    let area = [0, 0, screen.width as i32, screen.height as i32];
     draw_in(o, text, area, top, strength);
 }
 
@@ -309,8 +309,8 @@ fn paint(
     shape: Option<u32>,
 ) {
     use crate::gfx::surface::{Target, surface};
-    let screen = o.system.session.screen.get();
-    let (w, h) = (screen.width.get() as i32, screen.height.get() as i32);
+    let screen = o.system.session.screen.copied();
+    let (w, h) = (screen.width as i32, screen.height as i32);
     let real = surface(o.gfx);
     let Some(Target::Locked(handle)) = real.target else {
         return;
@@ -391,13 +391,7 @@ fn paint(
 }
 
 #[cfg(phone)]
-/// A run of equal pixels in a row of a text picture.
-pub struct Run {
-    pub x: i32,
-    pub y: i32,
-    pub len: i32,
-    pub rgb: [u8; 3],
-}
+pub use crate::platform::touch::Run;
 
 /// The text in the notice font as runs of pixels (with the picture's width and height), for a
 /// renderer that draws them as rectangles at any scale. None where the screen is not 32 bits.

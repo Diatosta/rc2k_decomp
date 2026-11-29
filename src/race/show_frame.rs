@@ -12,12 +12,12 @@ pub fn show_frame(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), 
     let (system, scene) = (o.system, o.scene);
     let frame = &race.frame;
     let locked = crate::scene::lock_frame::lock_frame(o.gfx, o.system);
-    if locked < 1 || lose_this_frame() {
+    if !locked || lose_this_frame() {
         return Ok(());
     }
     if race.shared.work().in_credits != 0 {
         crate::race::frame_text::roll_credits(
-            crate::strings::append_string_by_id::StringOwners::of(o),
+            o.string_owners(),
             frame,
             1,
             &mut crate::text::draw_text::GameCanvas::new(o.gfx),
@@ -42,10 +42,10 @@ pub fn show_frame(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), 
     }
     let clock = crate::scene::restart_clock::restart_clock(
         &race.shared,
-        crate::clock::tick_count::tick_count(&system.session.picture_clock),
+        crate::clock::tick_count::tick_count(&system.session.picture_clock).get(),
     );
-    let time = clock.wrapping_sub(race.shared.view.get().clock_base.get());
-    race.shared.view.get().frame_time.set(time);
+    let time = clock.wrapping_sub(race.shared.view().clock_base);
+    race.shared.view_mut().frame_time = time;
     crate::race::measure_frame_rate::measure_frame_rate(race, scene);
     Ok(())
 }

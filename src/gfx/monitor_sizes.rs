@@ -128,8 +128,8 @@ pub fn race_mode_for(
 ) -> Option<u32> {
     let table: Vec<(u32, u32, u32)> = (0..8)
         .map(|n| {
-            let size = modes.sizes[2 * n + 1].get();
-            (size & 0xFFFF, size >> 16, modes.sizes[2 * n].get())
+            let size = modes.sizes[2 * n + 1];
+            (size & 0xFFFF, size >> 16, modes.sizes[2 * n])
         })
         .collect();
     mode_for(race, &table, width, height)

@@ -58,7 +58,7 @@ pub(super) fn edge_normal(
     let dx = second_x.wrapping_sub(first_x);
     let dz = second_z.wrapping_sub(first_z);
     let d = [dx, dz];
-    let turns = x87_1(&course.numbers, d) & 0xFFFF;
+    let turns = angle_in_turns(&course.numbers, d) & 0xFFFF;
     let heading = (turns << 16).wrapping_add(0x4000_0000);
     let (out, _) =
         rotate_float_point_about_y(engine_tables, 0.0, 0.0, course.numbers.one.get(), heading);
@@ -77,7 +77,6 @@ pub struct WallFaces {
 // Core: `rc2k_core::physics::walls::shared_edge` (the edge's heading stays x87).
 pub fn steps(
     c: &ContactInputs<'_>,
-    scene: &crate::scene::owner::Scene,
     faces: WallFaces,
     probe: u32,
     car: &mut Car,
@@ -86,7 +85,7 @@ pub fn steps(
     let wall_corners = corners(c.course, faces.before)?;
     let (shared, to, from) = walls::shared_edge(|j| wall_corners[j], face_corners);
     if !shared {
-        return crate::physics::wall_push_back::steps(c, scene, car);
+        return crate::physics::wall_push_back::steps(c, car);
     }
     // Along the edge.
     let n = probe;
@@ -127,18 +126,11 @@ pub fn steps(
 
 // ---- the x87 arithmetic ----
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// `int [scratch] = (atan2(int [d + 0], int [d + 4]) * [one_over_two_pi]) * [k65536]`
-fn x87_1(numbers: &Numbers, d: [u32; 2]) -> u32 {
-    let t0 = int(d[0] as i32);
-    let t1 = int(d[1] as i32);
-    let t2 = t0.atan2(t1);
-    let t3 = numbers.one_over_two_pi.ld();
-    let t4 = t2 * t3;
-    let t5 = numbers.k65536.ld();
-    let t6 = t4 * t5;
-    to_int(t6) as u32
+/// `int [scratch] = (atan2(int [d + 0], int [d + 4]) * [one_over_two_pi]) * [k65536]`, as plain
+/// Rust over `X`: the angle of `d` in 65536ths of a turn.
+fn angle_in_turns(numbers: &Numbers, d: [u32; 2]) -> u32 {
+    let angle = int(d[0] as i32).atan2(int(d[1] as i32));
+    to_int(angle * numbers.one_over_two_pi.ld() * numbers.k65536.ld()) as u32
 }
 
 #[cfg(test)]
@@ -162,7 +154,8 @@ mod reference_vectors {
             ],
             ulps: 0,
             plain: |a| {
-                let turns = x87_1(&crate::test_support::race_places::numbers(), *view(a[0], 0));
+                let turns =
+                    angle_in_turns(&crate::test_support::race_places::numbers(), *view(a[0], 0));
                 crate::test_support::own::scene().draw_work_mut().scratch = turns;
             },
         }]

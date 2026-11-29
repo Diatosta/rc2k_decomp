@@ -6,7 +6,6 @@ use crate::effects::particles_store::Particles;
 use crate::effects::ring_store::Ring;
 use crate::errors::{BadInput, Refused};
 use crate::math::x87;
-use crate::memory::session::PlainFloat;
 
 const PLACES_LEN: u32 = 0x7024;
 const RING_LEN: u32 = 0x4C000;
@@ -22,28 +21,13 @@ pub(super) fn allocate_places(effects: &crate::effects::owner::Effects) -> Resul
     crate::memory::owned::count_on(&effects.blocks.places.list, PLACES_LEN)
 }
 
-/// Particle `p`, a particle of `Particles::ring` (taken by `allocate_ring`, given back by
-/// `effects::tidy_marks`) named by its number + 1 (0 none), as in the links and in
-/// `RingPool.ring` / `RingPool.free`, as it is now; refused for none or a number past the ring.
-pub(super) fn read_particle(particles: &Particles, p: u32) -> Result<Particle, BadInput> {
-    particles
-        .ring
-        .with(|r| r.get((p as usize).checked_sub(1)?).copied())?
-        .ok_or(BadInput("a particle past the ring"))
-}
-
-/// Particle `p` changed by `change`; refused as `read_particle`, and then nothing is written.
-pub(super) fn update_particle(
-    particles: &Particles,
-    p: u32,
-    change: impl FnOnce(&mut Particle),
-) -> Result<(), BadInput> {
-    particles
-        .ring
-        .with(|r| {
-            change(r.get_mut((p as usize).checked_sub(1)?)?);
-            Some(())
-        })?
+/// The place in `ring` (`Particles::ring`, taken by `allocate_ring`, given back by
+/// `effects::tidy_marks`) of particle `p`, named by its number + 1 (0 none), as in the links and in
+/// `RingPool.ring` / `RingPool.free`; refused for none or a number past the ring.
+pub(super) fn slot(ring: &[Particle], p: u32) -> Result<usize, BadInput> {
+    (p as usize)
+        .checked_sub(1)
+        .filter(|&index| index < ring.len())
         .ok_or(BadInput("a particle past the ring"))
 }
 
@@ -95,7 +79,7 @@ const CORNER_PAIRS: [u32; 4] = [0, 4, 0xC, 8];
 /// (sixteen-bit differences; `DrawWork.half[0]`, `DrawWork.half[1]`); 0 for a record with
 /// both 0.
 pub fn scale_corners(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     effects: &crate::effects::owner::Effects,
 ) {
     {
@@ -108,11 +92,12 @@ pub fn scale_corners(
                 for h in 0..2 {
                     let v = x87::int_times(word(o + 2 * h as u32) as i32, scale);
                     values[2 * k + h] = v.to_bits();
-                    let vertex = &buffer.vertices[k];
+                    let mut vertices = buffer.write();
+                    let vertex = &mut vertices[k];
                     if h == 0 {
-                        vertex.u.set(v);
+                        vertex.u = v;
                     } else {
-                        vertex.v.set(v);
+                        vertex.v = v;
                     }
                 }
             }
@@ -144,24 +129,24 @@ pub(super) fn reset_settings_blocks(
     effects: &crate::effects::owner::Effects,
 ) -> Result<(), Refused> {
     {
-        let marks = effects.settings()?;
+        let mut marks = effects.settings_mut()?;
         for n in (0..SETTINGS_BLOCKS).rev() {
-            let car = &marks.cars[n as usize];
+            let car = &mut marks.cars[n as usize];
             for (cell, v) in car
                 .motion
-                .iter()
-                .chain(&car.steps[0])
+                .iter_mut()
+                .chain(&mut car.steps[0])
                 .zip(effects.kinds.emitter.borrow().settings_start)
             {
-                cell.set(x87::loaded(v));
+                *cell = x87::loaded(v);
             }
-            let last = car.steps[0].each_ref().map(PlainFloat::get);
-            for steps in &car.steps[1..] {
-                for (cell, v) in steps.iter().zip(last) {
-                    cell.set(v);
+            let last = car.steps[0];
+            for steps in &mut car.steps[1..] {
+                for (cell, v) in steps.iter_mut().zip(last) {
+                    *cell = v;
                 }
             }
-            car.reset_wait.set(8);
+            car.reset_wait = 8;
         }
     }
     Ok(())

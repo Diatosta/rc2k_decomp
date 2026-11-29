@@ -6,18 +6,17 @@
 //! effects' kind switch is set). A dead entry is moved to just before the cursor.
 //!
 //! The x87 blocks are plain Rust on the x87 model (`math::x87_float`), over the entries and the
-//! game's variables; the fog likewise. Refuses, before anything (the walk simulated), null
-//! settings, a null entry or link on the way, and a colour index out of its table.
+//! game's variables; the fog likewise. Refuses null settings, a null entry or link on the way,
+//! and a colour index out of its table (at the streak it reaches).
 
+use crate::effects::entry_kind;
 use crate::effects::mask_store::Masks;
-use crate::effects::ring_entries::{entry, ld, set, st, walk_ring};
+use crate::effects::ring_entries::{entry, get, ld, set, st, walk_ring};
 use crate::effects::ring_store::Ring;
 use crate::effects::setup_store::MarksClock;
 use crate::errors::{BadInput, Refused};
 use crate::math::x87;
 use crate::scene::fog_at::fog_at;
-
-const STREAK: u32 = 0x12;
 
 /// A new streak's place turned into its last place, and a first move.
 fn first_frame(
@@ -79,53 +78,9 @@ fn colour_at(
     }
 }
 
-/// Why it refuses, if it does: the walk worked out first, nothing written.
-fn refusal(
-    ring: &Ring,
-    effects: &crate::effects::owner::Effects,
-    fog: &crate::scene::fog::Fog,
-) -> Result<Option<&'static str>, Refused> {
-    Ok({
-        let Ok(marks) = effects.settings() else {
-            return Ok(Some("no marks settings"));
-        };
-        let ticks: u32 = effects.setup.clock.borrow().frame_ticks;
-        let mut e: u32 = ring.work.borrow().cursor;
-        let count = ring.work.borrow().count as i32;
-        if count > 0 && (e == 0 || entry(ring, e)?.prev == 0) {
-            return Ok(Some("a null ring entry"));
-        }
-        for _ in 0..count.max(0) {
-            if e == 0 || entry(ring, e)?.prev == 0 || entry(ring, e)?.next == 0 {
-                return Ok(Some("a null ring entry or link"));
-            }
-            if marks.cars[0].streaks_on.get() != 0 && entry(ring, e)?.kind == STREAK {
-                let life = entry(ring, e)?.life;
-                if life >= ticks
-                    && x87::compare_status(entry(ring, e)?.place[1], entry(ring, e)?.ground_y)
-                        != 0x100
-                {
-                    if fog_at(fog, 0).is_err() {
-                        return Ok(Some("the fog table is not there"));
-                    }
-                    let i = x87::int_times_to_int(
-                        life.wrapping_sub(ticks) as i32,
-                        entry(ring, e)?.alpha_fade,
-                    );
-                    if !(0..colour_count(effects)).contains(&i) {
-                        return Ok(Some("a streak's colour index past its table"));
-                    }
-                }
-            }
-            e = entry(ring, e)?.next;
-        }
-        None
-    })
-}
-
 /// The streak step at e (see the header): whether the entry dies.
 fn streak(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     view_matrix: &crate::scene::matrix::Matrix,
     ring: &Ring,
     e: u32,
@@ -134,24 +89,26 @@ fn streak(
     fog: &crate::scene::fog::Fog,
 ) -> Result<bool, Refused> {
     let t: u32 = effects.setup.clock.borrow().frame_ticks;
-    let life = entry(ring, e)?.life;
+    let before = entry(ring, e)?;
+    let life = before.life;
     set(ring, e, life.wrapping_sub(t), |en| &mut en.life)?;
     if life < t {
         return Ok(true);
     }
-    if x87::compare_status(entry(ring, e)?.place[1], entry(ring, e)?.ground_y) == 0x100 {
+    if x87::compare_status(before.place[1], before.ground_y) == x87::C0 {
         return Ok(true);
     }
-    if entry(ring, e)?.place[0].to_bits() == 0 {
+    if before.place[0].to_bits() == 0 {
         first_frame(view_matrix, ring, e, effects);
     }
     move_on(ring, e, effects);
-    effects.frame.draw_work.borrow_mut().second[0] = entry(ring, e)?.last_place[0];
-    effects.frame.draw_work.borrow_mut().second[1] = entry(ring, e)?.last_place[1];
-    effects.frame.draw_work.borrow_mut().second[2] = entry(ring, e)?.last_place[2];
+    let moved = entry(ring, e)?;
+    effects.frame.draw_work.borrow_mut().second[0] = moved.last_place[0];
+    effects.frame.draw_work.borrow_mut().second[1] = moved.last_place[1];
+    effects.frame.draw_work.borrow_mut().second[2] = moved.last_place[2];
     turn_place(view_matrix, ring, e, effects);
     let marks = effects.settings()?;
-    if marks.own_marks_shown.get() != 0 || marks.other_marks_shown.get() == 1 {
+    if marks.own_marks_shown != 0 || marks.other_marks_shown == 1 {
         set(ring, e, effects.frame.draw_work.borrow().turned[0], |en| {
             &mut en.last_place[0]
         })?;
@@ -162,10 +119,12 @@ fn streak(
             &mut en.last_place[2]
         })?;
     }
-    buffer.vertices[0]
-        .specular
-        .set(fog_at(fog, entry(ring, e)?.last_place[2].to_bits())?);
-    let i = x87::int_times_to_int(entry(ring, e)?.life as i32, entry(ring, e)?.alpha_fade);
+    let drawn = entry(ring, e)?;
+    buffer.write()[0].specular = fog_at(fog, drawn.last_place[2].to_bits())?;
+    let i = x87::int_times_to_int(drawn.life as i32, drawn.alpha_fade);
+    if !(0..colour_count(effects)).contains(&i) {
+        return Err(BadInput("a streak's colour index past its table").into());
+    }
     ring.work.borrow_mut().whole = i as u32;
     let colour = colour_at(&effects.masks, ring, i as usize, effects);
     crate::effects::draw_ribbon::draw_ribbon(
@@ -186,62 +145,35 @@ fn move_on(ring: &Ring, e: u32, effects: &crate::effects::owner::Effects) {
 }
 
 pub fn run_ribbons(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     ring: &Ring,
     scene: &crate::scene::owner::Scene,
     effects: &crate::effects::owner::Effects,
     view: crate::effects::run_frame::EffectsView<'_>,
 ) -> Result<(), Refused> {
     let (view_matrix, fog) = (view.view_matrix, view.fog);
-    if let Some(why) = refusal(ring, effects, fog)? {
-        return Err(BadInput(why).into());
-    }
+    // No settings: nothing to walk with, even for an empty ring.
+    effects.settings()?;
     walk_ring(ring, |e| {
         // The settings' streak switch: the first car record's `streaks_on`.
-        Ok(effects.settings()?.cars[0].streaks_on.get() != 0
-            && entry(ring, e)?.kind == STREAK
+        Ok(effects.settings()?.cars[0].streaks_on != 0
+            && get(ring, e, |en| en.kind)? == entry_kind::STREAK
             && streak(buffer, &view_matrix, ring, e, scene, effects, fog)?)
     })
 }
 
 use crate::effects::frame_state_store::DrawWork;
+use crate::effects::turn_point::by_view_matrix;
 use crate::math::x87_float as bh;
 use crate::math::x87_float::int;
 
 /// The entry's place turned by the view matrix (its rows' x, y, z columns plus the translation
-/// in cells 12 .. 14), in the x87's order: the three results unrounded to a stored float.
+/// in cells 12 .. 14), the three results unrounded.
 fn view_turned(view_matrix: &crate::scene::matrix::Matrix, ring: &Ring, e: u32) -> [bh::X; 3] {
-    let t0 = ld(ring, e, |en| en.place[2]);
-    let t1 = ld(ring, e, |en| en.place[1]);
-    let t2 = ld(ring, e, |en| en.place[0]);
-    let t3 = bh::ld(view_matrix[0]);
-    let t4 = t3 * t2;
-    let t5 = bh::ld(view_matrix[4]);
-    let t6 = t5 * t1;
-    let t7 = bh::ld(view_matrix[8]);
-    let t8 = t7 * t0;
-    let t9 = t6 + t8;
-    let t10 = t4 + t9;
-    let t11 = t10 + bh::ld(view_matrix[12]);
-    let t12 = bh::ld(view_matrix[1]);
-    let t13 = t12 * t2;
-    let t14 = bh::ld(view_matrix[5]);
-    let t15 = t14 * t1;
-    let t16 = bh::ld(view_matrix[9]);
-    let t17 = t16 * t0;
-    let t18 = t15 + t17;
-    let t19 = t13 + t18;
-    let t20 = t19 + bh::ld(view_matrix[13]);
-    let t21 = bh::ld(view_matrix[2]);
-    let t22 = t2 * t21;
-    let t23 = bh::ld(view_matrix[6]);
-    let t24 = t1 * t23;
-    let t25 = bh::ld(view_matrix[10]);
-    let t26 = t0 * t25;
-    let t27 = t26 + t24;
-    let t28 = t22 + t27;
-    let t29 = t28 + bh::ld(view_matrix[14]);
-    [t11, t20, t29]
+    by_view_matrix(
+        view_matrix,
+        std::array::from_fn(|axis| ld(ring, e, |en| en.place[axis])),
+    )
 }
 
 /// `first_frame`'s arithmetic as plain Rust on the x87 model, in the same order.

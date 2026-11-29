@@ -11,57 +11,49 @@
 //! flags of 0x100 or more when an entry is made (the life would be read past the lives table's
 //! four).
 
-use crate::effects::emitters::car_with_matrix;
-use crate::effects::emitters::emitting_car;
 use crate::effects::emitters::*;
+use crate::effects::entry_kind;
 use crate::effects::mask_store::Masks;
 use crate::effects::owner::Effects;
 use crate::effects::particles_store::Particles;
 use crate::errors::{BadInput, Refused};
 use crate::math::matrix3::rounded_value;
 use crate::math::x87;
-use crate::memory::session::PlainFloat;
 use crate::race::effects_settings_store::{CarEffects, MarkRecord};
 
 /// The motion: per axis (x, y, z) the three (factor, wheel speed) pairs; the scales are
 /// `WheelFadeSet.motion_k[3 * axis + n]`.
 /// A wheel record's speed figure.
-type Speed = fn(&MarkRecord) -> &PlainFloat;
+type Speed = fn(&MarkRecord) -> f32;
 
 fn motion_factors(effects: &Effects) -> [[(f32, Speed); 3]; 3] {
     [
         [
             (effects.kinds.emitter.borrow().side_a[0], |w| {
-                &w.local_velocity_x
+                w.local_velocity_x
             }),
             (effects.kinds.emitter.borrow().side_b[0], |w| {
-                &w.local_velocity_z
+                w.local_velocity_z
             }),
-            (effects.kinds.emitter.borrow().side_b[0], |w| {
-                &w.driven_speed
-            }),
+            (effects.kinds.emitter.borrow().side_b[0], |w| w.driven_speed),
         ],
         [
             (effects.kinds.emitter.borrow().side_a[1], |w| {
-                &w.local_velocity_x
+                w.local_velocity_x
             }),
             (effects.kinds.emitter.borrow().side_b[1], |w| {
-                &w.local_velocity_z
+                w.local_velocity_z
             }),
-            (effects.kinds.emitter.borrow().side_b[1], |w| {
-                &w.driven_speed
-            }),
+            (effects.kinds.emitter.borrow().side_b[1], |w| w.driven_speed),
         ],
         [
             (effects.kinds.emitter.borrow().side_a[2], |w| {
-                &w.local_velocity_x
+                w.local_velocity_x
             }),
             (effects.kinds.emitter.borrow().side_b[2], |w| {
-                &w.local_velocity_z
+                w.local_velocity_z
             }),
-            (effects.kinds.emitter.borrow().side_b[2], |w| {
-                &w.driven_speed
-            }),
+            (effects.kinds.emitter.borrow().side_b[2], |w| w.driven_speed),
         ],
     ]
 }
@@ -75,17 +67,17 @@ fn refusal(
     object: &CarEffects,
 ) -> Result<Option<&'static str>, Refused> {
     Ok({
-        let flags = wheel.flags.get();
+        let flags = wheel.flags;
         if flags & 0xC0 == 0 {
             return Ok(None);
         }
-        let set = particles.kind6_set.borrow();
+        let set = particles.wheel_dust_set.borrow();
         if !gate(
             effects,
             wheel,
             object,
-            &wheel.driven_speed,
-            &wheel.local_velocity_z,
+            wheel.driven_speed,
+            wheel.local_velocity_z,
             &set.rate_k,
         )?
         .passes
@@ -93,7 +85,7 @@ fn refusal(
         {
             return Ok(None);
         }
-        if !car_with_matrix(effects)? {
+        if !effects.has_whole(object) {
             return Ok(Some("a null car object or matrix"));
         }
         if flags >> 6 > 3 {
@@ -109,7 +101,7 @@ pub(super) fn emit_wheel_dust_cloud(
     masks: &Masks,
     particles: &Particles,
     ring: &Ring,
-    wheel: &MarkRecord,
+    wheel: &mut MarkRecord,
     object: &CarEffects,
     effects: &Effects,
 ) -> Result<(), Refused> {
@@ -117,29 +109,34 @@ pub(super) fn emit_wheel_dust_cloud(
         if let Some(why) = refusal(effects, particles, ring, wheel, object)? {
             return Err(BadInput(why).into());
         }
-        let flags = wheel.flags.get();
+        let flags = wheel.flags;
         if flags & 0xC0 == 0 {
             return Ok(());
         }
-        let mut set = particles.kind6_set.borrow_mut();
+        let mut set = particles.wheel_dust_set.borrow_mut();
         let g = gate(
             effects,
             wheel,
             object,
-            &wheel.driven_speed,
-            &wheel.local_velocity_z,
+            wheel.driven_speed,
+            wheel.local_velocity_z,
             &set.rate_k,
         )?;
         ring.work.borrow_mut().rate = g.rate as u32;
         if let Some(count) = g.count {
-            wheel.pace.set(count);
+            wheel.pace = count;
         }
         if !g.passes || next_entry(ring)?.is_none() {
             return Ok(());
         }
-        let e = take_entry(ring, effects, object.tag.get() & 0xFF_FFFF, 6)?;
+        let e = take_entry(
+            ring,
+            effects,
+            object.tag & 0xFF_FFFF,
+            entry_kind::WHEEL_DUST_CLOUD,
+        )?;
         let slot = crate::effects::ring_entries::Slot::new(ring, e);
-        let car = emitting_car(effects)?;
+        let car = object;
         let m = &car.whole(&*effects.car_parts()?)?;
         let r = next_c5_plain(&mut set.side_random);
         let (a, b) = ((r & 1) as i32 - 1, (r & 1) as i32);
@@ -153,7 +150,7 @@ pub(super) fn emit_wheel_dust_cloud(
                     matrix_float(m, k)?,
                     b,
                     matrix_float(m, 0x20 + k)?,
-                    &wheel.place[k as usize / 4],
+                    wheel.place[k as usize / 4],
                 )
             })
         })?;
@@ -167,7 +164,7 @@ pub(super) fn emit_wheel_dust_cloud(
                 x87::three_products(crate::effects::try_from_fn(|n| {
                     Ok({
                         let (f, s) = factors[a][n];
-                        [f, s(wheel).get(), set.motion_k[3 * a + n]]
+                        [f, s(wheel), set.motion_k[3 * a + n]]
                     })
                 })?)
             })
@@ -179,14 +176,7 @@ pub(super) fn emit_wheel_dust_cloud(
         slot.put(|en| &mut en.angle_rate, (r & 0x3F).wrapping_sub(0x20))?;
         slot.put(|en| &mut en.angle, r.rotate_right(6) & 0xFFF)?;
         slot.put(|en| &mut en.cell, flags & 0x3F)?;
-        let s = effects
-            .setup
-            .work
-            .borrow()
-            .seed
-            .wrapping_mul(0x9D)
-            .wrapping_add(0x47);
-        effects.setup.work.borrow_mut().seed = s;
+        let s = effects.setup.work.borrow_mut().draw_seed();
         slot.put(
             |en| &mut en.size,
             x87::from_int(((s & 0x3FFF) + 0x4000) as i32).to_bits(),
@@ -202,9 +192,9 @@ pub(super) fn emit_wheel_dust_cloud(
             effects.setup.floats.two_fifty_five.to_bits(),
         )?;
         slot.put(|en| &mut en.car, effects.kinds.emitter.borrow().car)?;
-        let size = car.rate.get().wrapping_add(g.rate as u32);
+        let size = car.rate.wrapping_add(g.rate as u32);
         slot.put(|en| &mut en.size_goal, size)?;
-        slot.put(|en| &mut en.car_pace, car.pace.get())?;
+        slot.put(|en| &mut en.car_pace, car.pace)?;
         slot.put(
             |en| &mut en.size,
             x87::int_times_plus(size as i32, set.size_k[0], set.size_k[1]).to_bits(),

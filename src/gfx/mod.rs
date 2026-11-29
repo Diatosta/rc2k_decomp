@@ -27,7 +27,6 @@ mod decode_png;
 pub(crate) mod describe_format;
 pub(crate) mod fade_colour;
 mod fill_row_table;
-pub(crate) mod fill_thirds_table;
 mod fonts_store;
 pub(crate) mod free_fonts;
 pub(crate) mod free_glyph_tables;
@@ -49,9 +48,10 @@ pub(crate) mod notice_text;
 pub(crate) mod owner;
 mod palette_pixels_to_dwords;
 pub(crate) mod palette_to_dwords;
-mod pcx;
+pub(crate) mod pcx;
 pub(crate) mod picture;
 pub(crate) mod picture_as_surface;
+mod picture_error;
 pub(crate) mod pixel_format;
 pub(crate) mod pixel_to_components;
 mod pixels_to_dwords;
@@ -108,27 +108,3 @@ pub(crate) mod typefaces;
 pub(crate) mod upload;
 pub(crate) mod windscreen_drop_batch;
 pub(crate) mod with_locked_surface;
-
-/// An array of dwords with these first values (the blocks' tables).
-pub(crate) const fn dwords<const N: usize>(values: [u32; N]) -> [crate::memory::session::Dword; N] {
-    let mut out = [const { crate::memory::session::Dword::new(0) }; N];
-    let mut i = 0;
-    while i < N {
-        out[i] = crate::memory::session::Dword::new(values[i]);
-        i += 1;
-    }
-    out
-}
-
-/// `dwords` for the tables only the game's thread reaches.
-pub(crate) const fn plain_dwords<const N: usize>(
-    values: [u32; N],
-) -> [crate::memory::session::PlainDword; N] {
-    let mut out = [const { crate::memory::session::PlainDword::new(0) }; N];
-    let mut i = 0;
-    while i < N {
-        out[i] = crate::memory::session::PlainDword::new(values[i]);
-        i += 1;
-    }
-    out
-}

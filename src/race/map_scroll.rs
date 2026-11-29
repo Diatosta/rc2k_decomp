@@ -42,7 +42,7 @@ pub(super) fn map_tiles(
 
 /// What `scroll_map` reads through the course: refused before anything.
 pub(super) fn scroll_refuses(race: &Race) -> Result<(), Refused> {
-    if race.shared.vars.get().checkpoint_count.get() >= 2
+    if race.shared.vars().checkpoint_count >= 2
         && (!crate::race::course_places::held(&race.course.stage.course)
             || !crate::race::scene_points::held(&race.course.stage.course))
     {
@@ -163,8 +163,8 @@ fn scroll_map_with(
         .get(picture)
         .copied()
         .ok_or(BadInput("a map picture past the four"))?;
-    car.map_redrawn = 0;
-    if race.shared.vars.get().checkpoint_count.get() < 2 {
+    car.map_redrawn = false;
+    if race.shared.vars().checkpoint_count < 2 {
         return Ok(());
     }
     place_on_map(race, car)?;
@@ -181,7 +181,7 @@ fn scroll_map_with(
     }
     if redraws(moved, held, car.map_corner) {
         redraw(car)?;
-        car.map_redrawn = 1;
+        car.map_redrawn = true;
         race.frame.frame_work.borrow_mut().map_pictures[picture] = Some(car.map_corner);
     }
     car.map_picture_place[0] = picture_place(corner_x, map_x);
@@ -208,18 +208,18 @@ pub(super) fn scroll_maps(
         if third_only {
             0
         } else {
-            race.shared.view.get().views.get()
+            race.shared.view().views
         },
     );
     for &v in views {
-        let car = view_car(race.shared.view.get(), v).get() & 7;
+        let car = view_car(&race.shared.view(), v) & 7;
         if !race.shared.work().has_car_block(car as usize) {
             return Err(BadInput("a view car without its block").into());
         }
     }
     scroll_refuses(race)?;
     for &v in views {
-        let n = view_car(race.shared.view.get(), v).get();
+        let n = view_car(&race.shared.view(), v);
         let mut car = race
             .shared
             .race_car_or_mut((n & 7) as usize, "a view car's block")?;
@@ -227,10 +227,10 @@ pub(super) fn scroll_maps(
     }
     // A split screen of three or four: the further players' maps, each in a texture of its own.
     if !third_only {
-        let players = race.shared.view.get().split_parts().min(4) as usize;
+        let players = race.shared.view().split_parts().min(4) as usize;
         for n in 2..players {
             let mut car = race.shared.race_car_or_mut(
-                race.shared.view.get().view_number(n)?,
+                race.shared.view().view_number(n)?,
                 "a further player's car block",
             )?;
             scroll_map_with(race, &mut car, n, |car| {

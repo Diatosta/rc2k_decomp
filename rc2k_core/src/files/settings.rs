@@ -145,15 +145,6 @@ pub fn number(text: &(impl Bytes + ?Sized), place: usize) -> Result<u32, Invalid
     Ok(if negative { n.wrapping_neg() } else { n })
 }
 
-/// How a setting's variable sits in the game's memory.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    /// A whole aligned dword.
-    Dword,
-    /// A dword that straddles two cells, so its owner stores the four bytes itself.
-    Unaligned,
-}
-
 /// A setting of `var\ral.cfg`: its place in [`SETTINGS`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Setting(pub usize);
@@ -161,95 +152,91 @@ pub struct Setting(pub usize);
 impl Setting {
     /// The key the setting is written under.
     pub fn name(self) -> &'static [u8] {
-        SETTINGS[self.0].0
-    }
-
-    /// How its variable is stored.
-    pub fn kind(self) -> Kind {
-        SETTINGS[self.0].1
+        SETTINGS[self.0]
     }
 }
 
-/// The 77 settings in the order they are applied: key (lower case) and kind. Two keys may name
-/// one variable (`noaudio` / `nosound`, `allsecretcars` / `secretcar`); the later one wins.
-pub const SETTINGS: [(&[u8], Kind); 77] = [
-    (b"notaskswitch", Kind::Dword),
-    (b"noprichange", Kind::Dword),
-    (b"ignoremmx", Kind::Dword),
-    (b"ignorekatmai", Kind::Dword),
-    (b"ignoreamdk3d", Kind::Dword),
-    (b"altmemenable", Kind::Dword),
-    (b"altmemheapsize", Kind::Dword),
-    (b"noaudio", Kind::Dword),
-    (b"nosound", Kind::Dword),
-    (b"nocdaudio", Kind::Dword),
-    (b"nomusic", Kind::Dword),
-    (b"audiobasefreq", Kind::Dword),
-    (b"ignoreds3d", Kind::Dword),
-    (b"ignoredsv", Kind::Dword),
-    (b"ignoreeax", Kind::Dword),
-    (b"ignorea3d", Kind::Dword),
-    (b"wavheapsize", Kind::Dword),
-    (b"bundleheapsize", Kind::Dword),
-    (b"imageheapsize", Kind::Dword),
-    (b"gamegfxheapsize", Kind::Dword),
-    (b"forcedx5", Kind::Dword),
-    (b"forceno3dcard", Kind::Dword),
-    (b"ignoreprimary", Kind::Dword),
-    (b"ignoresecondary", Kind::Dword),
-    (b"agpmode", Kind::Dword),
-    (b"force3dtrans", Kind::Dword),
-    (b"force3dalpha", Kind::Dword),
-    (b"force3dshadow", Kind::Dword),
-    (b"force3dfogging", Kind::Dword),
-    (b"textflashmode", Kind::Dword),
-    (b"videomodemain", Kind::Dword),
-    (b"videomodegame", Kind::Dword),
-    (b"v3driverfix", Kind::Dword),
-    (b"nopngdecode", Kind::Dword),
-    (b"nojoy", Kind::Dword),
-    (b"joymode", Kind::Dword),
-    (b"joycode", Kind::Dword),
-    (b"joylowerdz", Kind::Dword),
-    (b"joyupperdz", Kind::Dword),
-    (b"noforcefeedback", Kind::Dword),
-    (b"joyffgain", Kind::Dword),
-    (b"mergejoy", Kind::Dword),
-    (b"nonetwork", Kind::Dword),
-    (b"inetport", Kind::Dword),
-    (b"screensnapshot", Kind::Dword),
-    (b"framecounter", Kind::Dword),
-    (b"noreplay", Kind::Dword),
-    (b"replaykeys", Kind::Dword),
-    (b"logfile", Kind::Dword),
-    (b"nofmv", Kind::Dword),
-    (b"key", Kind::Dword),
-    (b"allsecretcars", Kind::Dword),
-    (b"secretcar", Kind::Dword),
-    (b"usesavegamekeys", Kind::Dword),
-    (b"sensiblesaving", Kind::Dword),
-    (b"noprecipitation", Kind::Dword),
-    (b"seasoncode", Kind::Dword),
-    (b"noautoneutral", Kind::Dword),
-    (b"nonlinearsteering", Kind::Dword),
-    (b"wrreplayenable", Kind::Unaligned),
-    (b"wrreplayrate", Kind::Unaligned),
-    (b"alt2axcode", Kind::Dword),
-    (b"fizpatch", Kind::Dword),
-    (b"patchmaxdrawdistance", Kind::Dword),
-    (b"patchstickygrass", Kind::Dword),
-    (b"patchgravity", Kind::Dword),
-    (b"patchdamages", Kind::Dword),
-    (b"patchbrakegrip", Kind::Dword),
-    (b"patchaccelgrip", Kind::Dword),
-    (b"patchslidegrip", Kind::Dword),
-    (b"patchgripgrass", Kind::Dword),
-    (b"patchgriptarmac", Kind::Dword),
-    (b"patchgripsnow", Kind::Dword),
-    (b"patchgripmud", Kind::Dword),
-    (b"patchgripgravel", Kind::Dword),
-    (b"lexcontrol", Kind::Dword),
-    (b"sparksmode", Kind::Dword),
+/// The 77 settings' keys (lower case) in the order they are applied. Two keys may name one
+/// variable (`noaudio` / `nosound`, `allsecretcars` / `secretcar`); the later one wins. A key whose
+/// variable the program no longer has is still listed: an old file with it is accepted.
+pub const SETTINGS: [&[u8]; 77] = [
+    b"notaskswitch",
+    b"noprichange",
+    b"ignoremmx",
+    b"ignorekatmai",
+    b"ignoreamdk3d",
+    b"altmemenable",
+    b"altmemheapsize",
+    b"noaudio",
+    b"nosound",
+    b"nocdaudio",
+    b"nomusic",
+    b"audiobasefreq",
+    b"ignoreds3d",
+    b"ignoredsv",
+    b"ignoreeax",
+    b"ignorea3d",
+    b"wavheapsize",
+    b"bundleheapsize",
+    b"imageheapsize",
+    b"gamegfxheapsize",
+    b"forcedx5",
+    b"forceno3dcard",
+    b"ignoreprimary",
+    b"ignoresecondary",
+    b"agpmode",
+    b"force3dtrans",
+    b"force3dalpha",
+    b"force3dshadow",
+    b"force3dfogging",
+    b"textflashmode",
+    b"videomodemain",
+    b"videomodegame",
+    b"v3driverfix",
+    b"nopngdecode",
+    b"nojoy",
+    b"joymode",
+    b"joycode",
+    b"joylowerdz",
+    b"joyupperdz",
+    b"noforcefeedback",
+    b"joyffgain",
+    b"mergejoy",
+    b"nonetwork",
+    b"inetport",
+    b"screensnapshot",
+    b"framecounter",
+    b"noreplay",
+    b"replaykeys",
+    b"logfile",
+    b"nofmv",
+    b"key",
+    b"allsecretcars",
+    b"secretcar",
+    b"usesavegamekeys",
+    b"sensiblesaving",
+    b"noprecipitation",
+    b"seasoncode",
+    b"noautoneutral",
+    b"nonlinearsteering",
+    b"wrreplayenable",
+    b"wrreplayrate",
+    b"alt2axcode",
+    b"fizpatch",
+    b"patchmaxdrawdistance",
+    b"patchstickygrass",
+    b"patchgravity",
+    b"patchdamages",
+    b"patchbrakegrip",
+    b"patchaccelgrip",
+    b"patchslidegrip",
+    b"patchgripgrass",
+    b"patchgriptarmac",
+    b"patchgripsnow",
+    b"patchgripmud",
+    b"patchgripgravel",
+    b"lexcontrol",
+    b"sparksmode",
 ];
 
 /// What a settings text sets: each setting it has, in [`SETTINGS`] order, with the number of its
@@ -259,7 +246,7 @@ pub fn parse_settings(
     case: &CaseTable,
 ) -> Result<Vec<(Setting, u32)>, Invalid> {
     let mut found = Vec::new();
-    for (n, (key, _)) in SETTINGS.iter().enumerate() {
+    for (n, key) in SETTINGS.iter().enumerate() {
         if let Some(place) = find_key(text, key, case)? {
             found.push((Setting(n), number(text, place)?));
         }
@@ -324,12 +311,7 @@ mod tests {
         );
         assert_eq!(parsed(b"\0"), []);
         assert!(parse_settings(&b"no nul"[..], &case).is_err());
-        assert_eq!(Setting(0).kind(), Kind::Dword);
-        let unaligned: Vec<_> = (0..77)
-            .filter(|&n| Setting(n).kind() == Kind::Unaligned)
-            .map(|n| name(Setting(n)))
-            .collect();
-        assert_eq!(unaligned, ["wrreplayenable", "wrreplayrate"]);
+        assert_eq!(name(Setting(0)), "notaskswitch");
     }
 
     const TEXT: &[u8] = b"; ral.cfg\r\n  LogFile=10\r\nscreen 800\r\nempty\r\nname000 \"A B\"\tx\r\nhex=$1F\r\nneg = -0x10\r\nlast\0";
@@ -360,13 +342,13 @@ mod tests {
 }
 
 /// What `var\name.cfg` gives a driver: key `name000` .. `name179`, then up to three words: a name
-/// (at most 30 characters kept), a number under 0x28 for the driver record's +0, one under 0x22 for
-/// its +4; a number too large is left out, a missing word ends the entry.
+/// (at most 30 characters kept), the driver's nation (a number under `NATIONS`) and car (under
+/// `CARS`); a number too large is left out, a missing word ends the entry.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DriverName {
     pub name: Option<Vec<u8>>,
-    pub first: Option<u32>,
-    pub second: Option<u32>,
+    pub nation: Option<u32>,
+    pub car: Option<u32>,
 }
 
 /// The names file's entries, one per driver (`None` for a driver without its key).
@@ -387,6 +369,9 @@ pub fn read_driver_names(
 
 /// The drivers' entries.
 pub const DRIVERS: usize = 180;
+/// The nations and the cars a driver's entry can name (numbers below these are kept).
+const NATIONS: u32 = 0x28;
+const CARS: u32 = 0x22;
 /// The most of a name kept.
 pub(crate) const NAME_MAX: usize = 30;
 
@@ -418,12 +403,12 @@ pub fn driver_names(
         let w = next_argument(text, w.next)?;
         if w.len != 0 {
             let n = number(text, w.start)?;
-            entry.first = (n < 0x28).then_some(n);
+            entry.nation = (n < NATIONS).then_some(n);
         }
         let w = next_argument(text, w.next)?;
         if w.len != 0 {
             let n = number(text, w.start)?;
-            entry.second = (n < 0x22).then_some(n);
+            entry.car = (n < CARS).then_some(n);
         }
         out.push(Some(entry));
     }

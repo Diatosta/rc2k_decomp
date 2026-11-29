@@ -18,6 +18,7 @@ use crate::program_log::log;
 use crate::threading::request_quit::request_quit_in;
 use crate::threading::thread_slot::SlotThread;
 use std::sync::atomic::Ordering;
+use std::sync::atomic::Ordering::Relaxed;
 
 pub use rc2k_core::fatal::{Context, Leave, report_text};
 
@@ -28,7 +29,7 @@ const CAPTION_NAME_AT: usize = 7;
 fn text_from_game(context: Option<&Context>) -> Vec<u8> {
     let message = crate::fatal::state::message().map(str::as_bytes);
     let last_file = crate::files::state::last_file_path();
-    report_text(CODE.get(), message, last_file.as_deref(), context)
+    report_text(CODE.load(Relaxed), message, last_file.as_deref(), context)
 }
 
 /// What the reporter needs from outside, so that a test can stand in for it.
@@ -45,7 +46,7 @@ pub fn report(
     context: Option<&Context>,
     outside: &mut Outside,
 ) -> Result<Leave<SlotThread>, BadInput> {
-    let code: u32 = CODE.get();
+    let code: u32 = CODE.load(Relaxed);
     let text = text_from_game(context);
     if !rc2k_core::fatal::fits(text.len()) {
         return Err(BadInput("the report does not fit its buffer"));
@@ -53,7 +54,7 @@ pub fn report(
     if REPORTED.atomic().swap(1, Ordering::SeqCst) != 1 {
         TEXT.write_at(0, &text, "the report")?;
         TEXT.write_at(text.len(), &[0], "the report")?;
-        crate::logfile::write_line::set_enabled(1);
+        crate::logfile::write_line::set_enabled(true);
         (outside.log)(&CAPTION.read()[CAPTION_NAME_AT..]);
         (outside.log)(&text);
     }
@@ -86,7 +87,7 @@ pub(super) fn report_now(context: Option<&Context>) {
         },
         own_thread: &SlotThread::current,
     };
-    let code = CODE.get();
+    let code = CODE.load(Relaxed);
     // The player is told before the report asks the game to quit (a quitting game shows
     // nothing).
     if code & rc2k_core::fatal::FATAL != 0 && REPORTED.get() != 1 {

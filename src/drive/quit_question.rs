@@ -49,15 +49,15 @@ pub fn quit_question(race: &Race, o: crate::owners::Owners<'static>) -> Result<u
     stop_race_sounds(o)?;
     // A button from before the question answers nothing.
     crate::input::menu_pad::take_answer(input);
-    shared.vars.get().scene_switch.set(1);
+    shared.vars_mut().scene_switch = true;
     let (best_frame, _) = race_ticks::best_frame(race.car_blocks().cars[0].step_clock);
     if race_ticks::keeps_frame(best_frame, replay.replay_frames().last_kept) {
         replay.replay_frames_mut().last_kept = best_frame;
     }
-    let kind = race_ticks::quit_notice(shared.vars.get().no_replay.get() != 0);
+    let kind = race_ticks::quit_notice(shared.vars().no_replay);
     // With pictures for the answers the question is drawn here, over the frame, with them in the
     // text; the race's own notice then stays off.
-    let third = shared.vars.get().no_replay.get() != 0 && shared.vars.get().run_kind.get() != 2;
+    let third = shared.vars().no_replay && shared.vars().run_kind != 2;
     let inline = Inline::of(o, kind, third);
     for c in 0..8 {
         race.car_blocks_mut().cars[c as usize].notice_id = if inline.is_some() { 0 } else { kind };
@@ -72,18 +72,14 @@ pub fn quit_question(race: &Race, o: crate::owners::Owners<'static>) -> Result<u
         // A gamepad's button answers directly: this question has no items on screen to choose from.
         let key_answer = match crate::input::menu_pad::take_answer(input) {
             Some(answer) => answer,
-            None => {
-                crate::input::yes_no_key::yes_no_key(
-                    crate::strings::append_string_by_id::StringOwners::of(o),
-                    input,
-                )
-            }?,
+            None => { crate::input::yes_no_key::yes_no_key(o.string_owners(), input) }?,
         };
-        match race_ticks::quit_answer(
-            key_answer,
-            shared.vars.get().run_kind.get(),
-            shared.vars.get().no_replay.get() != 0,
-        ) {
+        // Read first: borrows in the scrutinee would live through the arms, which draw frames.
+        let (run_kind, no_replay) = {
+            let vars = shared.vars();
+            (vars.run_kind, vars.no_replay)
+        };
+        match race_ticks::quit_answer(key_answer, run_kind, no_replay) {
             Some(answer) => break answer,
             None => {
                 // A network race with bots does not stop for the question.
@@ -100,11 +96,11 @@ pub fn quit_question(race: &Race, o: crate::owners::Owners<'static>) -> Result<u
     for c in 0..8 {
         let mut blocks = race.car_blocks_mut();
         let car = &mut blocks.cars[c];
-        car.notice_shown = 0;
+        car.notice_shown = false;
         car.notice_id = 0;
         car.notice_last = 0;
     }
-    shared.vars.get().scene_switch.set(0);
+    shared.vars_mut().scene_switch = false;
     wake_car_sounds(race, o.sound, o.audio, &o.system.session.picture_clock)?;
     for c in 0..8 {
         race.car_blocks_mut().cars[c as usize].input_keys = 0;
@@ -126,14 +122,13 @@ fn answer_hint(o: crate::owners::Owners<'static>) {
     let Some((family, hints)) = crate::gfx::button_hints::menu_hints(o, &wanted, None) else {
         return;
     };
-    let locked_here = o.gfx.locked.surface.get() != 1;
-    if locked_here && crate::platform::lock_surface(o.gfx, o.system) < 1 {
+    let Some(_locked) = crate::gfx::with_locked_surface::lock_or_join(o.gfx, o.system) else {
         return;
-    }
+    };
     let mut canvas = crate::text::draw_text::GameCanvas::new(o.gfx);
     let width = crate::gfx::button_hints::line_width(&hints, &mut canvas);
-    let screen = o.system.session.screen.get();
-    let (w, h) = (screen.width.get() as i32, screen.height.get() as i32);
+    let screen = o.system.session.screen.copied();
+    let (w, h) = (screen.width as i32, screen.height as i32);
     // On a dark plate: a pixel of the race's frame is not the canvas's to blend with, so the
     // pictures go over pixels the plate has written.
     let (plate_w, plate_h) = (
@@ -147,9 +142,6 @@ fn answer_hint(o: crate::owners::Owners<'static>) {
         PLATE,
     );
     crate::gfx::button_hints::draw_line(o, family, &hints, left, top);
-    if locked_here {
-        crate::platform::unlock_surface(o.gfx);
-    }
 }
 
 /// The question's own text with a picture after each key letter ("RETIRAR? (s [X]/n [O])"): the
@@ -194,12 +186,8 @@ impl Inline {
         };
         let mut icons = vec![icon(C::Enter)?, icon(C::Back)?];
         let mut text = Vec::new();
-        crate::strings::append_string_by_id::push_string(
-            crate::strings::append_string_by_id::StringOwners::of(o),
-            &mut text,
-            kind,
-        )
-        .ok()?;
+        crate::strings::append_string_by_id::push_string(o.string_owners(), &mut text, kind)
+            .ok()?;
         let mut letters = race_ticks::answer_letters(&text)?;
         // The third answer's letter has its picture when the question offers that answer.
         match (letters.len(), third, icon(C::Third)) {
@@ -220,13 +208,12 @@ impl Inline {
     /// screen's height over 600, the pictures drawn after at the enlarged size.
     fn draw(&self, o: crate::owners::Owners<'static>) {
         use crate::text::draw_text::{GameCanvas, draw_text};
-        let locked_here = o.gfx.locked.surface.get() != 1;
-        if locked_here && crate::platform::lock_surface(o.gfx, o.system) < 1 {
+        let Some(_locked) = crate::gfx::with_locked_surface::lock_or_join(o.gfx, o.system) else {
             return;
-        }
+        };
         let mut canvas = GameCanvas::new(o.gfx);
         let mut font = question_font(o).get();
-        font.mode = rc2k_core::strings::text::MODE_AT_X;
+        font.mode = rc2k_core::strings::text::FontMode::AtX;
         let line = font.line_height;
         // The pictures are as tall as the capitals and centred on them: the rows the question's
         // first letter covers (the line height also holds room above and below the letters).
@@ -236,7 +223,7 @@ impl Inline {
         let pad = 6;
         let width_of = |bytes: &[u8], canvas: &mut GameCanvas| {
             let mut copy = font;
-            copy.mode = rc2k_core::strings::text::MODE_MEASURE;
+            copy.mode = rc2k_core::strings::text::FontMode::Measure;
             let mut nul = bytes.to_vec();
             nul.push(0);
             crate::text::measure_text::measure_text(&mut copy, &nul[..], 0, canvas)
@@ -253,8 +240,8 @@ impl Inline {
         let space = (width_of(b" ", &mut canvas) / 2).max(2);
         let widths: Vec<i32> = parts.iter().map(|p| width_of(p, &mut canvas)).collect();
         let total = widths.iter().sum::<i32>() + self.icons.len() as i32 * (2 * space + size);
-        let screen = o.system.session.screen.get();
-        let (w, h) = (screen.width.get() as i32, screen.height.get() as i32);
+        let screen = o.system.session.screen.copied();
+        let (w, h) = (screen.width as i32, screen.height as i32);
         let (plate_w, plate_h) = (total + 2 * pad, line + 2 * pad);
         let grow = (h as f32 / 600.0).max(1.0).min(w as f32 / plate_w as f32);
         let scaled = |v: i32| (v as f32 * grow).round() as i32;
@@ -315,9 +302,6 @@ impl Inline {
                 cell_top,
                 cell,
             );
-        }
-        if locked_here {
-            crate::platform::unlock_surface(o.gfx);
         }
     }
 }

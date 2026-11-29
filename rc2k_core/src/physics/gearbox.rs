@@ -2,6 +2,7 @@
 //! asked for, the held inputs by the car's state, the change heard, and which box runs a turn.
 
 use crate::Invalid;
+use crate::race::cars::DriverKind;
 
 /// The gears that cannot be taken: bit gear + 1 set (gears -1 ..= 7, so bits 0 ..= 8).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -133,8 +134,8 @@ pub struct GearInputs {
 pub struct GearCar {
     /// The tyre-change (grades) state: the rules apply when it is 0 or -1.
     pub state: u32,
-    /// The box kind: 2 joins or swaps the two inputs.
-    pub box_mode: u32,
+    /// The box kind: the automatic joins or swaps the two inputs.
+    pub box_mode: GearboxKind,
     /// The start timer (below 0x320 by its sign: still starting).
     pub timer: u32,
     /// The race mode (1 keeps the inputs while starting).
@@ -161,7 +162,7 @@ impl GearInputs {
             return None;
         }
         let mut joined = None;
-        if car.box_mode == 2 {
+        if car.box_mode == GearboxKind::Automatic {
             if *gear == 0 {
                 self.joined = 1;
                 let mut v = self.first;
@@ -201,19 +202,64 @@ impl GearInputs {
     }
 }
 
-/// A gear change whose sound is to be played.
+/// The gearbox a player chose for a car (the car screen's three choices).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GearboxKind {
+    /// The gears are changed by the keys alone.
+    #[default]
+    Manual,
+    /// The keys change the gears; at the start line and when the revs run out of the gear's
+    /// range the box helps (`manual_gearbox`'s start-line rules).
+    SemiAutomatic,
+    /// The box changes the gears, and the two gear inputs are forward and reverse.
+    Automatic,
+}
+
+impl GearboxKind {
+    /// The word a car's block keeps for it: 0, 1 or 2.
+    pub const fn word(self) -> u32 {
+        match self {
+            Self::Manual => 0,
+            Self::SemiAutomatic => 1,
+            Self::Automatic => 2,
+        }
+    }
+
+    /// The kind a block's word stands for: 0 and 2 as named, any other word the semi-automatic
+    /// (the game writes no other; the car screen has three choices).
+    pub const fn from_word(word: u32) -> Self {
+        match word {
+            0 => Self::Manual,
+            2 => Self::Automatic,
+            _ => Self::SemiAutomatic,
+        }
+    }
+}
+
+/// A gear change the car's last gearbox turn made, up or down.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GearChange {
     Up,
     Down,
 }
 
-/// A gear-changed word of 1 is a change up, -1 down, anything else none.
-pub fn gear_change(word: i32) -> Option<GearChange> {
-    match word {
-        1 => Some(GearChange::Up),
-        -1 => Some(GearChange::Down),
-        _ => None,
+impl GearChange {
+    /// The word a car keeps for its last gear change: 1 up, -1 down; none is 0.
+    pub fn word(change: Option<Self>) -> u32 {
+        match change {
+            None => 0,
+            Some(Self::Up) => 1,
+            Some(Self::Down) => -1i32 as u32,
+        }
+    }
+
+    /// The change a car's word stands for: 1 up, -1 down, any other word none.
+    pub fn from_word(word: u32) -> Option<Self> {
+        match word as i32 {
+            1 => Some(Self::Up),
+            -1 => Some(Self::Down),
+            _ => None,
+        }
     }
 }
 
@@ -236,23 +282,23 @@ pub(crate) const ASKED_MASK: u32 = 0xF00;
 pub(crate) const NONE_ASKED: u32 = 0xE00;
 
 /// Chooses the turn from the car's finish, the race mode, the start timer (by sign against
-/// 0x320), the grade mode, the inputs word and the box's kind, each asked only where it is read.
+/// 0x320), who drives, the inputs word and the box's kind, each asked only where it is read.
 pub fn gearbox_turn(
     finished: u32,
     race_mode: impl FnOnce() -> u32,
     timer: impl FnOnce() -> u32,
-    grade_mode: impl FnOnce() -> u32,
+    driver: impl FnOnce() -> DriverKind,
     inputs: impl FnOnce() -> u32,
-    kind: impl FnOnce() -> u32,
+    kind: impl FnOnce() -> GearboxKind,
 ) -> GearboxTurn {
     if finished != 0 || (race_mode() != 1 && (timer().wrapping_sub(0x320) as i32) < 0) {
         return GearboxTurn::Idle;
     }
-    if grade_mode() == 2 {
+    if driver() == DriverKind::Computer {
         GearboxTurn::Manual
     } else if inputs() & ASKED_MASK != NONE_ASKED {
         GearboxTurn::Asked
-    } else if kind() == 2 {
+    } else if kind() == GearboxKind::Automatic {
         GearboxTurn::Auto
     } else {
         GearboxTurn::Manual

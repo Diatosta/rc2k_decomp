@@ -9,5 +9,5 @@ pub(super) fn choose_key(screens: &Screens, place: u32) {
     let r = rc2k_core::menu::player::Redefining::start(place);
 
     screens.entry.write().redefining_key = r.on;
-    screens.entry.write().redefined_key_place = r.place;
+    screens.entry.write().redefined_key_place = Some(r.place);
 }

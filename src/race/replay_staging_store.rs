@@ -11,7 +11,6 @@
 //! to and from the block as dwords.
 
 use crate::errors::BadInput;
-use crate::memory::session::PlainDword;
 use rc2k_core::drive::replay_frames::{
     EXTRA_TAPE_BYTES, EXTRA_TAPE_CARS, FRAME_BYTES, ReplayFrame, START_DWORDS, TAPE_CARS, TENTHS,
     TapePlace, tape_place,
@@ -168,12 +167,14 @@ impl ReplayStaging {
 pub fn load_from_block(race: &crate::race::owner::Race) {
     let buffers = race.viewer_buffers();
     let mut staging = race.replay.staging_mut();
-    staging.set_frame_words(buffers.block.iter().map(PlainDword::get));
-    if buffers.extra_tape.is_set() {
-        staging.set_extra_tape_words(buffers.block_extra.iter().map(PlainDword::get));
+    staging.set_frame_words(buffers.block.iter().copied());
+    if buffers.extra_tape {
+        staging.set_extra_tape_words(buffers.block_extra.iter().copied());
     }
     drop(staging);
-    if buffers.v2.is_set() {
+    let v2 = buffers.v2;
+    drop(buffers);
+    if v2 {
         load_tail(race);
     }
 }
@@ -194,18 +195,21 @@ fn load_tail(race: &crate::race::owner::Race) {
 
 /// The staging's frame (and with the extra tape, that too) copied into the replay block.
 pub fn store_in_block(race: &crate::race::owner::Race) {
-    let buffers = race.viewer_buffers();
     let words = race.replay.staging().words();
     let (frame, extra) = words.split_at(FRAME_BYTES / 4);
-    for (cell, &word) in buffers.block.iter().zip(frame) {
-        cell.set(word);
-    }
-    if buffers.extra_tape.is_set() {
-        for (cell, &word) in buffers.block_extra.iter().zip(extra) {
-            cell.set(word);
+    let v2 = {
+        let mut buffers = race.viewer_buffers_mut();
+        for (cell, &word) in buffers.block.iter_mut().zip(frame) {
+            *cell = word;
         }
-    }
-    if buffers.v2.is_set() {
+        if buffers.extra_tape {
+            for (cell, &word) in buffers.block_extra.iter_mut().zip(extra) {
+                *cell = word;
+            }
+        }
+        buffers.v2
+    };
+    if v2 {
         store_tail(race);
     }
 }
@@ -219,7 +223,7 @@ fn store_tail(race: &crate::race::owner::Race) {
         v2.tail.to_bytes(&head, v2.state_mask())
     };
     if let Err(why) =
-        race.viewer_buffers()
+        race.viewer_buffers_mut()
             .put_in_block(EXTENDED_FRAME_BYTES, &bytes, "the replay's tail")
     {
         crate::memory::host_hooks::log(&format!("replay: the tail is not kept: {why:?}"));

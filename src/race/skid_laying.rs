@@ -90,12 +90,13 @@ pub fn add_skid_point(race: &Race, slot: &mut u32) -> Result<(), Refused> {
 
 /// What `lay_skidmarks` reads: the cars' blocks.
 fn cars_refuse(shared: &RaceShared) -> Result<(), Refused> {
-    for n in 0..shared.view.get().race_cars.get().min(8) {
+    let race_cars = shared.view().race_cars;
+    for n in 0..race_cars.min(8) {
         if !shared.work().has_car_block(n as usize) {
             return Err(BadInput("a race car without its block").into());
         }
     }
-    if shared.view.get().race_cars.get() > 8 {
+    if shared.view().race_cars > 8 {
         return Err(BadInput("more than eight race cars").into());
     }
     Ok(())
@@ -111,7 +112,7 @@ pub fn lay_skidmarks(race: &Race) -> Result<(), Refused> {
     let shared = &race.shared;
     use crate::race::skidmarks::int_80;
     cars_refuse(&race.shared)?;
-    let count = shared.view.get().race_cars.get();
+    let count = shared.view().race_cars;
     if count == 0 {
         return Ok(());
     }
@@ -128,9 +129,9 @@ pub fn lay_skidmarks(race: &Race) -> Result<(), Refused> {
             .car(shared.work().block_number(c as usize)?)?;
         for wheel in 0..4usize {
             let slot = &mut slots[wheel];
-            let on = car.wheel_squeeze[wheel].bits() != 0
-                && !crate::math::x87::below_or_unordered(&car.skid_grip[wheel / 2], grip)
-                && car.parts_present.get() & (1 << (5 + wheel)) != 0;
+            let on = car.wheel_squeeze[wheel].to_bits() != 0
+                && !crate::math::x87::below_or_unordered(car.skid_grip[wheel / 2], grip)
+                && car.parts_present & (1 << (5 + wheel)) != 0;
             if !on {
                 *slot = u32::MAX;
                 continue;
@@ -141,7 +142,7 @@ pub fn lay_skidmarks(race: &Race) -> Result<(), Refused> {
                 &car.wheel_ground_z,
             ];
             for (i, run) in place.into_iter().enumerate() {
-                skids.borrow_mut().skid_place[i] = run[wheel].get();
+                skids.borrow_mut().skid_place[i] = run[wheel];
             }
             let side = if wheel % 2 == 0 {
                 0x1555u32
@@ -183,9 +184,7 @@ pub fn lay_skidmarks(race: &Race) -> Result<(), Refused> {
 /// is set.
 pub(super) fn lay_skidmarks_if_on(race: &Race) -> Result<(), Refused> {
     let frame = &race.frame;
-    if race.shared.vars.get().scene_switch.get() != 0
-        || frame.frame_work.borrow().replay_still_on != 0
-    {
+    if race.shared.vars().scene_switch || frame.frame_work.borrow().replay_still_on {
         return Ok(());
     }
     lay_skidmarks(race)

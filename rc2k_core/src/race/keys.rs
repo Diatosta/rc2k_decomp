@@ -1,5 +1,11 @@
 //! The race's view and sound keys: the first key down (tested in a fixed order) and its effect.
 
+use crate::hud::pieces::{
+    CAR_INFO, DRIVER_INFO, MAP_AREA, MESSAGE_DISPLAY, PACE_NOTES, PROGRESS_BAR, REAR_MIRROR,
+    REV_COUNTER,
+};
+use crate::input::scan_codes;
+
 /// A race key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
@@ -19,17 +25,17 @@ pub enum Key {
 
 /// The keys that flip a view-flags bit: (bit, counter when now clear, when set), in test order.
 pub const BIT_KEYS: [(u32, u32, u32); 7] = [
-    (0x10, 0x117, 0x118),
-    (0x08, 0x119, 0x11A),
-    (0x80, 0x11B, 0x11C),
-    (0x01, 0x11D, 0x11E),
-    (0x04, 0x11F, 0x120),
-    (0x02, 0x121, 0x122),
-    (0x20, 0x123, 0x124),
+    (MAP_AREA, 0x117, 0x118),
+    (REAR_MIRROR, 0x119, 0x11A),
+    (PACE_NOTES, 0x11B, 0x11C),
+    (REV_COUNTER, 0x11D, 0x11E),
+    (MESSAGE_DISPLAY, 0x11F, 0x120),
+    (DRIVER_INFO, 0x121, 0x122),
+    (CAR_INFO, 0x123, 0x124),
 ];
 
 /// The shared key's bit and its counters (clear, set).
-pub const SHARED_BIT: (u32, u32, u32) = (0x40, 0x125, 0x126);
+pub const SHARED_BIT: (u32, u32, u32) = (PROGRESS_BAR, 0x125, 0x126);
 
 /// The first key down (`down` asked in order, until one is).
 pub fn first_key(mut down: impl FnMut(Key) -> bool) -> Option<Key> {
@@ -70,10 +76,14 @@ pub const COUNTED_VIEWS: u32 = 7;
 /// F10, minus for F11 and equals for F12; none for any other key. A browser keeps most F keys for
 /// itself, the number row it leaves to the page.
 pub fn number_row_for(f_key: usize) -> Option<usize> {
+    const F1: usize = scan_codes::F1 as usize;
+    const F10: usize = scan_codes::F10 as usize;
+    const F11: usize = scan_codes::F11 as usize;
+    const F12: usize = scan_codes::F12 as usize;
     match f_key {
-        0x3B..=0x44 => Some(f_key - 0x3B + 0x02),
-        0x57 => Some(0x0C),
-        0x58 => Some(0x0D),
+        F1..=F10 => Some(f_key - F1 + scan_codes::DIGIT_1 as usize),
+        F11 => Some(scan_codes::MINUS as usize),
+        F12 => Some(scan_codes::EQUALS as usize),
         _ => None,
     }
 }
@@ -98,11 +108,23 @@ mod tests {
 
     #[test]
     fn the_number_row_stands_in_for_the_f_keys() {
-        assert_eq!(number_row_for(0x3B), Some(0x02));
-        assert_eq!(number_row_for(0x44), Some(0x0B));
-        assert_eq!(number_row_for(0x57), Some(0x0C));
-        assert_eq!(number_row_for(0x58), Some(0x0D));
-        assert_eq!(number_row_for(0x1C), None);
+        assert_eq!(
+            number_row_for(scan_codes::F1 as usize),
+            Some(scan_codes::DIGIT_1 as usize)
+        );
+        assert_eq!(
+            number_row_for(scan_codes::F10 as usize),
+            Some(scan_codes::DIGIT_0 as usize)
+        );
+        assert_eq!(
+            number_row_for(scan_codes::F11 as usize),
+            Some(scan_codes::MINUS as usize)
+        );
+        assert_eq!(
+            number_row_for(scan_codes::F12 as usize),
+            Some(scan_codes::EQUALS as usize)
+        );
+        assert_eq!(number_row_for(scan_codes::ENTER as usize), None);
     }
 
     #[test]

@@ -23,17 +23,9 @@ pub struct ObjectWork {
     /// The car being loaded, its part, the car's first slot (`scene::load_object`; [1] read by
     /// `scene::add_object_shape`).
     pub loading_car: [u32; 3],
-    /// The object's x, y, depth: `physics::fill_race_slot`'s own (the drawing's is each view's,
-    /// `ctx.view.object.position`).
-    pub object_position: [u32; 3],
     /// Cleared by `race::draw_view_scene`: each view has its own in
     /// `ObjectPlace::view_cleared`; only the developers' watch row reads this one.
     pub view_cleared: [u32; 2],
-    /// The object's size: the physics' contact tests' own (the drawing's is `ctx.view.object.size`).
-    pub size: u32,
-    /// The object's angles, x y z: the physics' (`physics::object_turn_matrix`); the drawing's
-    /// are the view's (`scene::object_place`).
-    pub angles: [u32; 3],
     /// The car's part values (`race::car_parts`).
     pub part_values: [u32; 3],
     /// The car's part weights (`race::car_parts`).
@@ -53,10 +45,7 @@ impl ObjectWork {
             loading_kind: 0,
             loading_slot: 0,
             loading_car: [0; 3],
-            object_position: [0; 3],
             view_cleared: [0; 2],
-            size: 0,
-            angles: [0; 3],
             part_values: [0; 3],
             part_weights: [0; 4],
             shape_firsts: [0; 3],

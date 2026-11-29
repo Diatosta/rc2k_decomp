@@ -7,17 +7,18 @@
 
 use crate::effects::emit_twin_particle_first::{TwinSet, emit_twin};
 use crate::effects::emit_twin_particle_first_store::TwinTuning;
+use crate::effects::entry_kind;
 use crate::effects::owner::Effects;
 use crate::errors::Refused;
 use crate::race::effects_settings_store::CarEffects;
 
 /// `emit_twin_particle_second`'s variables.
-pub(super) fn twenty_second(effects: &Effects) -> TwinSet<'_> {
+pub(super) fn twin_second(effects: &Effects) -> TwinSet<'_> {
     TwinSet {
-        kind: 0x16,
+        kind: entry_kind::TWIN_SECOND,
         level: 1,
         flags: 0x33,
-        tuning: &effects.particles.twenty_second_tuning,
+        tuning: &effects.particles.twin_second_tuning,
     }
 }
 
@@ -25,12 +26,12 @@ pub(super) fn emit_twin_particle_second(
     effects: &Effects,
     object: &CarEffects,
 ) -> Result<(), Refused> {
-    emit_twin(effects, &twenty_second(effects), object)
+    emit_twin(effects, &twin_second(effects), object)
 }
 
 impl TwinTuning {
     /// The values the game starts with.
-    pub(super) const fn twenty_second() -> Self {
+    pub(super) const fn twin_second() -> Self {
         TwinTuning {
             chance_random: 0x0,
             lift: 65536.0,

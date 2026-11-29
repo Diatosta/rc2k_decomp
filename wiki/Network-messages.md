@@ -18,7 +18,7 @@ the [Glossary](Glossary)).
 - One machine **hosts** a session. Every other machine holds one TCP connection to the host.
   Machines never talk to each other directly: the host passes messages on.
 - A session is found with a UDP probe sent to the same port number.
-- The default port is `0xBA08` (47624), DirectPlay's old port. The options can name another.
+- The default port is `0xBA08` (47624). The options can name another.
 - The host owns the session's state: its description, the list of players, the list of
   groups. Other machines ask the host for changes, and the host tells every machine each
   change it makes.
@@ -63,14 +63,14 @@ player typed or, with no address, to the network's broadcast address and to its 
 
 | Offset | Size | Content |
 | --- | --- | --- |
-| 0 | 8 | The text `RC2KNET4`. |
+| 0 | 8 | The text `RC2KNET6`. |
 | 8 | 16 | The application's GUID. |
 
 A host with a session of that application answers the sender with:
 
 | Size | Content |
 | --- | --- |
-| 8 | `RC2KNET4`. |
+| 8 | `RC2KNET6`. |
 | 4 | u32: the TCP port to connect to. |
 | varies | The session's description. |
 
@@ -90,7 +90,7 @@ first byte of a frame says what it is.
 
 | First byte | Name | Direction | Rest of the frame |
 | --- | --- | --- | --- |
-| `01` | join | machine → host | `RC2KNET4`. Must be the first frame. The last character of the text is the protocol's version (`4`); a join that starts `RC2KNET` with another version is answered with a refuse (reason `0x887700E0`, not a DirectPlay number) and a host that ends the connection on the join is taken for an older version. |
+| `01` | join | machine → host | `RC2KNET6`. Must be the first frame. The last character of the text is the protocol's version (`6`); a join that starts `RC2KNET` with another version is answered with a refuse (reason `0x887700E0`, not a DirectPlay number) and a host that ends the connection on the join is taken for an older version. |
 | `02` | welcome | host → machine | u32 your machine number; description; u32 count and that many (u32 id, player); u32 count and that many (u32 id, group). |
 | `03` | refuse | host → machine | u32 reason (a DirectPlay error number). Sent in place of the welcome when joining is off. |
 | `04` | request | machine → host | u32 request number; one operation (below). |
@@ -101,6 +101,9 @@ first byte of a frame says what it is.
 | `09` | bye | host → every machine | Nothing. The host is closing the session. |
 | `0B` | challenge | host → machine | Only in a locked session (its description has the flag `0x400`), in answer to the join: 16 bytes of the host's salt, 16 bytes of a fresh challenge. |
 | `0C` | proof | machine → host | 32 bytes: the answer to the challenge (below). |
+| `0D` | ping | host → machine | u32 the host's clock in ms. Sent to each machine every second. |
+| `0E` | pong | machine → host | u32 the same stamp, given back. |
+| `0F` | pings | host → every machine | u32 count, then that many (u32 machine number, u32 round trip in ms): the host's moving average for each machine. |
 | `0A` | kicked | host → machine | Nothing. The host has put this machine out; the host ends its connection after it, and the machine's players go as when a machine leaves. |
 
 A **locked session** is joined in two more steps. After the join the host sends a challenge; the
@@ -233,7 +236,7 @@ remote car with these through its own physics.
 | 34 .. 38 | Throttle, brake, handbrake, steering, and the steering before smoothing. | i32 |
 | 39 | A word of the car's own state. | u32 |
 
-**Computer drivers.** With bots on (the host's button in the lobby), the race has the players' cars and then the bots' cars after them, up to eight in all. Every machine drives a bot's car with the game's computer driver, from the same start, so no inputs are sent for it; the host sends the `PGSM` and `XGSM` of each bot car as `0x62` messages, and the others glide the car to the position as they do a player's. The protocol's mark is `RC2KNET6` since this message came.
+**Computer drivers.** With bots on (the host's button in the lobby), the race has the players' cars and then the bots' cars after them, up to eight in all. Every machine drives a bot's car with the game's computer driver, from the same start, so no inputs are sent for it; the host sends the `PGSM` and `XGSM` of each bot car as `0x62` messages, and the others glide the car to the position as they do a player's.
 
 **`XGSM`: the rest.** Nine values: eight impact figures, one for each of the car's eight
 corner regions (f32, 0 to about 1), and whether the lights are on.
@@ -259,7 +262,7 @@ A machine joins a session called "Friday" that has one player, the host's.
 Machine → host, the join frame (length 9):
 
 ```
-09 00 00 00  01  52 43 32 4B 4E 45 54 31
+09 00 00 00  01  52 43 32 4B 4E 45 54 36
 ```
 
 Host → machine, the welcome (shown in parts):
@@ -304,7 +307,7 @@ Later, in a race, the joined machine's player (id 2) sends its inputs to everyon
 ## Code
 
 `src/net/dp_session/` (the session layer: `host.rs`, `peer.rs`, `discovery.rs`,
-`tests.rs`; the frames and changes are `rc2k_core/src/net/protocol.rs`), `src/net/dp_objects.rs` (the DirectPlay-shaped
+`tests.rs`; the frames and changes are `rc2k_core/src/net/protocol.rs`), `src/net/transport.rs` (the typed
 interface the game's code calls), `rc2k_core/src/net/message.rs` and `messages.rs` (the
 game's messages by first byte), `rc2k_core/src/net/race.rs` (race message kinds, timing,
 arrival), `src/net/send_inputs.rs` (which of the car's values each kind carries),

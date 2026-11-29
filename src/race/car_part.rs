@@ -22,13 +22,16 @@
 
 use crate::errors::Refused;
 use crate::race::view_scratch::{DrawCtx, ViewScratch};
+use crate::race::work_store::RaceWorkReads;
+use crate::scene::polygon_work_store::FilterSwitches;
+use std::cell::Cell;
 
 /// The number of the view's own car (the car `race::draw_car_entry` takes) when its depth
 /// entry will be in the view's list: added by `race::car_lights` with the scene set up and the
 /// car's lights' bit, which the view's cars' state already holds (`race::car_light_modes`).
 pub fn own_car(ctx: &DrawCtx<'_>) -> Option<u32> {
     use rc2k_core::race::lights::lights_on;
-    if ctx.reads.switches.scene_set_up() == 0 {
+    if !ctx.reads.switches.scene_set_up() {
         return None;
     }
     let n = ctx
@@ -47,11 +50,7 @@ pub fn own_car(ctx: &DrawCtx<'_>) -> Option<u32> {
 /// `race::draw_list_entry` draws with the texture filter's switches set to 0 after it (kind
 /// 0xFF or below 0x10): the car's entry, after the whole sort list, then finds them at 0. A
 /// face whose kind cannot be read answers no (the list's drawing refuses it, as before).
-pub(super) fn filter_cleared(
-    ctx: &DrawCtx<'_>,
-    entries: &[crate::memory::session::PlainDword],
-    count: u32,
-) -> bool {
+pub(super) fn filter_cleared(ctx: &DrawCtx<'_>, entries: &[Cell<u32>], count: u32) -> bool {
     for entry in entries.as_chunks::<2>().0.iter().take(count as usize) {
         let word = entry[1].get() & 0x7FFF_FFFF;
         if word >> 24 != 0 {
@@ -85,9 +84,7 @@ pub(super) fn draw_with_car_aside<'a, R>(
         let copy = ctx.scene.scratch.car_view();
         copy.copy_drawing_from(ctx.view);
         let mut scalars = copy.polygon.scalars.borrow_mut();
-        scalars.smooth = 0;
-        scalars.plain_first = 0;
-        scalars.plain_second = 0;
+        scalars.filter = FilterSwitches::default();
     }
     ctx.scene.scratch.taken().copy_drawing_from(ctx.view);
     let DrawCtx {

@@ -131,7 +131,8 @@ fn loading_bar_frame(o: crate::owners::Owners<'static>, share: u32) -> Result<()
 }
 
 fn frame(o: crate::owners::Owners<'static>, share: u32) -> Result<(), Refused> {
-    let (race, system, scene, gfx, d3d) = (o.race, o.system, o.scene, o.gfx, &o.gfx.d3d);
+    let (race, system, scene, gfx, draw_calls) =
+        (o.race, o.system, o.scene, o.gfx, &o.gfx.draw_calls);
     let session = &system.session;
     let shared = &race.shared;
     // Logic in `rc2k_core::race::loading::{frame_tried}`.
@@ -145,18 +146,18 @@ fn frame(o: crate::owners::Owners<'static>, share: u32) -> Result<(), Refused> {
     }
     // A frame that cannot be drawn is skipped: the load goes on and the next frame tries again.
     'frame: {
-        let active: u32 = session.flags.window_active.get();
-        if active == 0 || !frame_tried(active, system.window_loop().lost.get()) {
+        let active = session.flags.window_active.is_set();
+        if !frame_tried(active, system.window_loop().lost.get()) {
             break 'frame;
         }
-        begin_scene::begin_scene(race, d3d, o.scene.scratch.game_scratch());
-        let framed: u32 = shared.switches.borrow().editor_mode;
-        shared.switches.borrow_mut().editor_mode = 0u32;
+        begin_scene::begin_scene(race, draw_calls, o.scene.scratch.game_scratch());
+        let framed = shared.switches.borrow().editor_mode;
+        shared.switches.borrow_mut().editor_mode = false;
         choose_view_window::choose_view_window(race, scene, system);
         shared.switches.borrow_mut().editor_mode = framed;
         crate::race::loading_bar_quad::loading_bar_quad(race, system, scene, o.net, share)?;
-        end_scene::end_scene(d3d);
-        if lock_frame::lock_frame(gfx, system) < 1 {
+        end_scene::end_scene(draw_calls);
+        if !lock_frame::lock_frame(gfx, system) {
             break 'frame;
         }
         // The other players' loads, as 2D text over the frame.

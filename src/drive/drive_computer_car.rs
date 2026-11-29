@@ -14,7 +14,7 @@ use crate::math::x87::{
     compare_full, float_hypot_to_int, int_toward_to_int, mul2_to_int, times_fist_compare,
 };
 use crate::memory::plain_floats::FloatRow;
-use crate::race::norms::normalise_work_vector;
+use crate::race::norms::normalised_through_work_vector;
 use crate::race::owner::Race;
 use crate::race::owner_course::Course;
 use crate::race::owner_shared::RaceShared;
@@ -28,7 +28,7 @@ fn held(
     n: u32,
     k: u32,
 ) -> u32 {
-    let i = driver::held_index(n, k, shared.vars.get().checkpoint_count.get());
+    let i = driver::held_index(n, k, shared.vars().checkpoint_count);
     table(shared.checkpoints(), i as usize)
 }
 
@@ -58,14 +58,10 @@ fn flat_way(from: &[u32], to: &[u32]) -> [f32; 3] {
     [x, 0, z].map(|v| x87::from_int(v as i32))
 }
 
-/// The vector `from` made one long, through the work vector and `race::normalise_work_vector`.
-fn normalised(race: &Race, scene: &crate::scene::owner::Scene, from: &[f32]) -> [f32; 3] {
-    let mut scratch = race.frame.scratch_mut();
-    for k in 0..3 {
-        scratch.work_vector[k] = from[k].to_bits();
-    }
-    normalise_work_vector(&race.course.numbers, &mut scratch, scene);
-    std::array::from_fn(|k| f32::from_bits(scratch.work_vector[k]))
+/// The vector `from` made one long (`race::norms::normalised_through_work_vector`).
+fn normalised(race: &Race, from: &[f32]) -> [f32; 3] {
+    let made = normalised_through_work_vector(race, std::array::from_fn(|k| from[k].to_bits()));
+    made.map(f32::from_bits)
 }
 
 /// The range of the slot's point in `driver_points_now` / `_then` (four dwords a slot), where
@@ -78,15 +74,20 @@ fn slot_point(slot: u32) -> Result<std::ops::Range<usize>, BadInput> {
     Ok(at..at + 4)
 }
 
-pub fn drive_computer_car(race: &Race, scene: &crate::scene::owner::Scene) -> Result<(), Refused> {
-    let course = &race.course;
-    let reaches = race.shared.car().run_ticks >= driver::FIRST_STEP
-        && compare_full(
+/// Whether the computer drives the work car this step: far enough into the race, and the car's
+/// tilt (`crash_matrix[5]`) not below the driver's limit.
+pub fn reaches_driving(race: &Race) -> bool {
+    race.shared.car().run_ticks >= driver::FIRST_STEP
+        && !x87::status_below(compare_full(
             race.shared.car().crash_matrix.at(5),
             race.shared.work().driver_tilt_limit,
-        ) & 0x100
-            == 0;
-    if reaches && race.shared.vars.get().checkpoint_count.get() == 0 {
+        ))
+}
+
+pub fn drive_computer_car(race: &Race) -> Result<(), Refused> {
+    let course = &race.course;
+    let reaches = reaches_driving(race);
+    if reaches && race.shared.vars().checkpoint_count == 0 {
         return Err(BadInput("no checkpoints (the tables' indices would be -1)").into());
     }
     // Held to the end: nothing called below reads the race's work variables.
@@ -209,7 +210,7 @@ pub fn drive_computer_car(race: &Race, scene: &crate::scene::owner::Scene) -> Re
     if driver::eased(want) {
         w.driver_wanted_speed = int_toward_to_int(
             want as i32,
-            race.shared.tables().computer_ease_speed.get(),
+            race.shared.tables().computer_ease_speed,
             w.driver_start_blend,
         ) as u32;
     }
@@ -253,11 +254,11 @@ pub fn drive_computer_car(race: &Race, scene: &crate::scene::owner::Scene) -> Re
     w.driver_to[1] = 0;
     let flat = flat_way(&w.driver_from, &w.driver_to);
     w.driver_flat[..3].copy_from_slice(&flat);
-    let unit = normalised(race, scene, &w.driver_flat);
+    let unit = normalised(race, &w.driver_flat);
     w.driver_flat_unit[..3].copy_from_slice(&unit);
     let ahead = cross_of(&w.driver_flat_unit, &w.driver_vector);
     w.driver_ahead[..3].copy_from_slice(&ahead);
-    let ahead = normalised(race, scene, &w.driver_ahead);
+    let ahead = normalised(race, &w.driver_ahead);
     w.driver_ahead[..3].copy_from_slice(&ahead);
     let (k1, k2) = (w.driver_speed_scale, course.numbers.k65536.get());
     w.driver_step_x = mul2_to_int(w.driver_ahead[0], k1, k2) as u32;
@@ -270,7 +271,7 @@ pub fn drive_computer_car(race: &Race, scene: &crate::scene::owner::Scene) -> Re
     w.driver_points_now[here.start + 1] = 0;
     let way = flat_way(&w.driver_points_now[here], &w.driver_to);
     w.driver_way[..3].copy_from_slice(&way);
-    let unit = normalised(race, scene, &w.driver_way);
+    let unit = normalised(race, &w.driver_way);
     w.driver_way_unit[..3].copy_from_slice(&unit);
     w.driver_side[2] = x87::loaded(race.shared.car().crash_matrix.at(10));
     w.driver_side[0] = x87::negated(race.shared.car().crash_matrix.at(2));
@@ -285,7 +286,11 @@ pub fn drive_computer_car(race: &Race, scene: &crate::scene::owner::Scene) -> Re
         course.numbers.zero.get(),
     );
     w.driver_bend_index = i as u32;
-    let steer = driver::steering(i as u32, status & 0x100 != 0, race.shared.car().gear == -1);
+    let steer = driver::steering(
+        i as u32,
+        x87::status_below(status),
+        race.shared.car().gear == -1,
+    );
     w.driver_steer = steer;
     let s = w.driver_slot;
     let (left, reversing, handbrake) =

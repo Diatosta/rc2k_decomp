@@ -14,16 +14,15 @@ pub(super) fn free_rev_clutch(
     course: &Course,
     shared: &RaceShared,
     figures: &crate::physics::gear_store::GearFigures,
-    scene: &crate::scene::owner::Scene,
 ) -> Result<(), Refused> {
     let gear = shared.car().gear;
-    if gear == 0 || shared.car().driven_wheels_off == 0 {
+    if gear == 0 || !shared.car().driven_wheels_off {
         return Ok(());
     }
     if !(-1..=7).contains(&gear) {
         return Err(BadInput("a gear outside g_gearRatios (-1 ..= 7)").into());
     }
-    free_rev(course, shared, figures, scene);
+    free_rev(course, shared, figures);
     wheels_from_revs_at(&mut shared.car_mut(), &shared.physics_tables().gear_ratios)?;
     Ok(())
 }

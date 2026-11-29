@@ -44,10 +44,9 @@ fn matrix_and_wheels(
     engine_tables: crate::math::engine_tables::EngineTablesRef,
     ground: &GroundInputs<'_>,
     matrices: &DrawPlain<SceneMatrices>,
-    scene: &crate::scene::owner::Scene,
     car: &mut Car,
 ) -> Result<[u32; 4], Refused> {
-    crate::race::stage_prefs::get_mat_crash(engine_tables, matrices, car, scene);
+    crate::race::stage_prefs::get_mat_crash(engine_tables, matrices, car);
     crate::physics::probe_ground::probe_ground(ground, car)?;
     Ok(wheels(&ground.probes.borrow()))
 }
@@ -58,7 +57,7 @@ fn matrix_and_wheels(
 /// wheels 0 + 2 against 1 + 3, the pitch towards 0 + 1 against 2 + 3, each step halved; once more
 /// the matrix and the wheels, then the car's y and the four wheels and the four after them are
 /// lowered by the lowest wheel.
-pub fn settle_car(c: &ResetInputs<'_>, scene: &crate::scene::owner::Scene) -> Result<(), Refused> {
+pub fn settle_car(c: &ResetInputs<'_>) -> Result<(), Refused> {
     let physics = c.physics;
     let shared = c.shared;
     crate::physics::set_handling::set_handling(&mut c.physics.damage_mut(), c.numbers, c.shared)?;
@@ -72,7 +71,6 @@ pub fn settle_car(c: &ResetInputs<'_>, scene: &crate::scene::owner::Scene) -> Re
             shared.buffers.engine_tables(),
             &c.ground,
             c.matrices,
-            scene,
             &mut shared.car_mut(),
         )?;
         settle_step(
@@ -92,7 +90,6 @@ pub fn settle_car(c: &ResetInputs<'_>, scene: &crate::scene::owner::Scene) -> Re
         shared.buffers.engine_tables(),
         &c.ground,
         c.matrices,
-        scene,
         &mut shared.car_mut(),
     )?;
     let mut lowest = 0x64_0000u32;
@@ -123,14 +120,11 @@ pub fn settle_car(c: &ResetInputs<'_>, scene: &crate::scene::owner::Scene) -> Re
 /// `camera_pitch` / `camera_roll_turn`; `stuck_count`, `drive_speed_a`, `drive_speed_b`, `gear`,
 /// `eased_yaw_spin`, `grip_force_sum`, `wall_hit_timer` 0; with `camera_view_return` not 0,
 /// `camera_blend_view` and `camera_view` get it less one and `camera_view_return` 0.
-pub fn reset_car_motion(
-    c: &ResetInputs<'_>,
-    scene: &crate::scene::owner::Scene,
-) -> Result<(), Refused> {
+pub fn reset_car_motion(c: &ResetInputs<'_>) -> Result<(), Refused> {
     let shared = c.shared;
     let physics = c.physics;
-    settle_car(c, scene)?;
-    crate::race::start_place::invert_car_matrix(c.course, &mut shared.car_mut(), scene);
+    settle_car(c)?;
+    crate::race::start_place::invert_car_matrix(c.course, &mut shared.car_mut());
     let mut car = shared.car_mut();
     car.velocity = [0.0; 3];
     car.local_velocity = [1.0, 0.0, 0.0];
@@ -189,14 +183,13 @@ fn move_turned(course: &Course, shared: &RaceShared, x: u32, z: u32) {
 /// `tyre_change_state` 0. Refused: a nearest checkpoint past the lists (when met).
 pub fn start_car(
     c: &ResetInputs<'_>,
-    scene: &crate::scene::owner::Scene,
     net_race: &rc2k_core::net::net_race::NetRaceSlot,
 ) -> Result<(), Refused> {
     let course = &c.course;
     {
         let mut car = c.shared.car_mut();
         car.notice_count = 0;
-        car.camera_switch_active = 0;
+        car.camera_switch_active = false;
         car.map_corner = [0x8000_0000; 2];
         car.engine_sound_revs = 0;
         car.engine_speed = 0.0;
@@ -209,25 +202,23 @@ pub fn start_car(
         car.brake = 0;
         car.handbrake = 0;
     }
-    if c.vars.run_kind.get() != 4 || crate::debug::screens::free_play_placed() {
+    if c.vars.borrow().run_kind != 4 || crate::race::free_play_start::is_on(c.shared) {
         // The start's pure parts are in `rc2k_core::race::start`.
         use rc2k_core::race::start::{side_offset, start_checkpoint, starts_aside};
         let first = crate::race::race_init::first_check_checkpoint(c.course, c.shared)?;
-        let mode: u32 = c.vars.run_kind.get();
+        let mode: u32 = c.vars.borrow().run_kind;
         let place = start_checkpoint(first, mode, c.work.borrow().current_car);
-        scene.line_and_shake_mut().line_place = place;
-        scene.line_and_shake_mut().line_fraction = 0;
-        if c.no_place != 0 {
-            scene.line_and_shake_mut().line_place = 0;
-            scene.line_and_shake_mut().line_fraction = 0;
+        {
+            let mut line = c.shared.line_and_shake_mut();
+            (line.line_place, line.line_fraction) = if c.no_place { (0, 0) } else { (place, 0) };
         }
-        crate::race::start_place::place_car_on_line(c.shared, course, scene)?;
-        if c.no_place == 0 {
+        crate::race::start_place::place_car_on_line(c.shared, course)?;
+        if !c.no_place {
             move_turned(c.course, c.shared, 0, 0xFFFE_0000);
             let side = starts_aside(
                 u32::from(net_race.is_on()),
-                || c.vars.run_kind.get(),
-                || c.view.players.get(),
+                || c.vars.borrow().run_kind,
+                || c.view.borrow().players,
             );
             if side {
                 move_turned(
@@ -239,8 +230,7 @@ pub fn start_car(
             }
         }
     }
-    let nearest =
-        crate::race::start_place::nearest_checkpoint(c.physics, c.course, c.shared, scene)?;
+    let nearest = crate::race::start_place::nearest_checkpoint(c.physics, c.course, c.shared)?;
     {
         let mut car = c.shared.car_mut();
         car.checkpoint = nearest;
@@ -259,7 +249,7 @@ pub fn start_car(
         car.splits_passed = checks;
         car.splits_recorded = checks;
     }
-    reset_car_motion(c, scene)?;
+    reset_car_motion(c)?;
     let mut car = c.shared.car_mut();
     car.reset_key_count = 0;
     car.stopped_steps = 0;
@@ -272,11 +262,10 @@ pub fn start_car(
 /// Refused (before anything): no cars or more than 8.
 pub fn start_cars(
     race: &Race,
-    scene: &crate::scene::owner::Scene,
     net_race: &rc2k_core::net::net_race::NetRaceSlot,
 ) -> Result<(), Refused> {
     let shared = &race.shared;
-    let cars: u32 = shared.view.get().race_cars.get();
+    let cars: u32 = shared.view().race_cars;
     if cars == 0 || cars > MOST_CARS {
         return Err(BadInput("no cars or more than eight").into());
     }
@@ -285,7 +274,6 @@ pub fn start_cars(
         crate::drive::load_car::load_car(shared)?;
         start_car(
             &crate::physics::step_inputs::StepInputs::of(race).reset(),
-            scene,
             net_race,
         )?;
         // Clears the damage limits and the first 18 saved point figures.

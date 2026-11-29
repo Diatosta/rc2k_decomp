@@ -7,12 +7,12 @@
 //! rounds as the game's x87 does. Refuses (before anything) a surface number past the table's 16.
 
 use crate::errors::{BadInput, Refused};
-use crate::input::store::ForceFeedback;
-use crate::input::types::InputDevice;
+use crate::input::store::{DeviceLink, ForceFeedback};
 use crate::math::x87::mul_to_int;
 use crate::math::x87_float::{Loadable, ld, st, to_int};
 use crate::memory::plain_floats::FloatRow;
 use crate::system::owner::System;
+use rc2k_core::input::effects::Change;
 use rc2k_core::input::feedback::surface_effect;
 
 #[derive(Clone, Copy)]
@@ -30,14 +30,21 @@ enum Effect {
 /// next request that has none of its own repeats.
 struct Requests<'a> {
     feedback: &'a ForceFeedback,
-    device: &'a InputDevice,
+    link: &'a DeviceLink,
     last_strength: u32,
 }
 
 impl Requests<'_> {
     fn set(&mut self, effect: Effect, a: u32, b: u32) -> Result<(), Refused> {
         self.last_strength = b;
-        crate::input::set_effect::set_effect(self.feedback, self.device, effect as u32, 3, a, b)
+        crate::input::set_effect::set_effect(
+            self.feedback,
+            self.link,
+            effect as usize,
+            Change::Set,
+            a,
+            b,
+        )
     }
 }
 
@@ -64,14 +71,14 @@ fn knock(
 }
 
 /// The car's feedback for the frame, the angle written to `scratch`. `view` the view block,
-/// `o` the car's sound object, `device` the device's record.
+/// `o` the car's sound object, `link` the device's.
 fn update_car_effects_with(
     effects: &ForceFeedback,
     view: &crate::physics::car_store::Car,
     o: &crate::sound::store::SoundObjectCell,
-    device: &InputDevice,
+    link: &DeviceLink,
     engine_vibration: bool,
-    scratch: &crate::memory::session::PlainDword,
+    scratch: &std::cell::Cell<u32>,
 ) -> Result<(), Refused> {
     let surface = o.borrow().surface;
     if surface >= KIND_COUNT {
@@ -79,10 +86,10 @@ fn update_car_effects_with(
     }
     let mut out = Requests {
         feedback: effects,
-        device,
+        link,
         last_strength: 0,
     };
-    o.borrow_mut().flag_ac = view.front_wheels_off;
+    o.borrow_mut().wheels_off = view.front_wheels_off;
     let ten = effects.effect_ten.get();
     o.borrow_mut().effect_in[0] = mul_to_int(view.local_velocity.bits_at(0), ten) as u32;
     o.borrow_mut().effect_in[1] =
@@ -134,16 +141,16 @@ fn update_car_effects_with(
         }
         _ => {
             out.set(Effect::Fourth, 0, strength())?;
-            if o.borrow().flag_ac != 0 {
+            if o.borrow().wheels_off {
                 // Wheels off the ground.
-                o.borrow_mut().landed = 1;
+                o.borrow_mut().landed = true;
                 out.set(Effect::Steering, 0, strength())?;
                 out.set(Effect::Surface, 0, 0x100)?;
                 out.set(Effect::Fourth, 0, strength())?;
                 landed_now = true;
-            } else if o.borrow().landed == 1 {
+            } else if o.borrow().landed {
                 // Back on the ground.
-                o.borrow_mut().landed = 0;
+                o.borrow_mut().landed = false;
                 out.set(Effect::Steering, 0x100, strength())?;
                 let carried = out.last_strength;
                 out.set(Effect::Landing, 0x100, carried)?;
@@ -164,7 +171,7 @@ fn update_car_effects_with(
         // The knock effect, once per knock.
         let force = o.borrow().knock;
         let mut counted = false;
-        if force != 0 && o.borrow().flag_ac == 0 {
+        if force != 0 && !o.borrow().wheels_off {
             if o.borrow().knock_count == 0 {
                 let push = if (force as i32) < 0 {
                     0xFFFF_FF00
@@ -204,7 +211,7 @@ pub fn update_car_effects(
     effects: &ForceFeedback,
     view: &crate::physics::car_store::Car,
     object: &crate::sound::store::SoundObjectCell,
-    device: &InputDevice,
+    link: &DeviceLink,
     engine_vibration: bool,
     system: &System,
 ) -> Result<(), Refused> {
@@ -212,7 +219,7 @@ pub fn update_car_effects(
         effects,
         view,
         object,
-        device,
+        link,
         engine_vibration,
         &system.machine().scratch,
     )

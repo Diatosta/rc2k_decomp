@@ -19,6 +19,7 @@ Paths are relative to the game's folder (the one that holds `files` and `var`).
 | `var/tmprpl` | The last race's replay. Written during every race, overwritten by the next. In the own format (see "The own format"). |
 | `savedata/replay/replayNN` | A saved replay in the original's format, `NN` = slot `00` .. `99`. Made from the last race's replay or from the viewer. |
 | `savedata/replay/replayNN.rc2r` | The same slot's replay in the own format, beside the original's. |
+| `savedata/replay/autoN` (and `.rc2r`) | An auto-saved replay (the advanced page's "auto-saving replays"), `N` = `0` .. `19` (twenty, as many as a page of the replay list holds): written like a slot's, after each stage the player's car finished, into the file after the newest (an empty one first), so the oldest is replaced. The replay load list shows them as its last page, "Auto", newest first by the time stamp in each header. The viewer knows them as slots from 512 (512 + N). |
 | `files/replay/replayNN` (and `.rc2r`) | Replays shipped with the game (the viewer knows them as slots 100 and up). The folder may be empty. |
 
 The original's files and the own format's share the layout of the header, the blocks' packing and the index; the
@@ -94,7 +95,7 @@ The race's settings, each a u32:
 | `0x054`, `0x058` | The co-driver's voice for car 0 and car 1 (0 or 1). |
 | `0x05C` | Arcade mode: the start place. |
 | `0x060` | Arcade mode: the number of arcade cars. |
-| `0x064` | Arcade mode: the random seed. |
+| `0x064` | Arcade mode: the random seed. The viewer does not play the race's own numbers back from it: a viewing's random choices (which roadside objects light up, camera cuts, mud, particles) start from this seed mixed with a constant, so the same replay looks the same at every viewing. |
 | `0x068`, `0x06C` | Game-over flag of player 1 and player 2. |
 
 When the viewer opens a replay it copies these settings into the race's own variables and loads
@@ -447,7 +448,7 @@ file (a replay copied in by hand), and shows an own-format slot's name alone; a 
 file. A replay of the original's format that is viewed and saved is saved as it was (in the original's format
 alone).
 
-**Cars and lights in the viewer.** The header names four cars' models; the viewer takes every car's model from the `CARS` section (up to eight), so cars 4 and on are built, textured and drawn as in the race (before, they were built with a stale model: plain white or in pieces). In a replay of a network race shown in one view, the headlights of the car followed light the road and the objects around it, as the race lit the machine's own car's (before, only the first car's did, and the objects were lit by the first car's lamps whichever car was followed). Split between players (a pair or a group), every car the views show lights the road and objects in every view, as the players' cars of a split-screen race do where the cars share the road (a network race, the arcade race); in the other run kinds each view has its own car's light alone. Before, each view of such a split lit only its own car's road, so the other shown cars drove with no light pool before them. The computer's cars and the cars not shown light nothing, unless the headlights option is "all cars". Replays of local races keep the race's rule.
+**Cars and lights in the viewer.** The header names four cars' models; the viewer takes every car's model from the `CARS` section (up to eight), so cars 4 and on are built, textured and drawn as in the race. A replay of a network race is watched as a race of all its players: in one view as split between players (a pair or a group), every player's car of the race lights the road and objects in every view, the cars not shown in a view too, as the players' cars of a split-screen race do where the cars share the road (a network race, the arcade race); in the other run kinds each view has its own car's light alone. The computer's cars light nothing, unless the headlights option is "all cars". Replays of local races keep the race's rule. The viewer draws with the player's graphics options (lens flare, reflections, car shadows, see-through windows, the headlights option), as a race does.
 
 ### Sound and the split screen
 
@@ -474,8 +475,7 @@ default first:
 A replay of three or four players (a local split-screen race, or any three or four players) has the first group for
 all of them; five players have it for the first four (the fifth has no one to share a screen with); six also 11
 and 12; seven and eight also the second group. 10 and 11 are the numbers written before a group kept its
-arrangement: a block of an older file with 10 or 11 shows its group in the default arrangement (before, the
-arrangement chosen for races at the time it was watched). A local split-screen race records the first group in the
+arrangement: a block of an older file with 10 or 11 shows its group in the default arrangement (the arrangement chosen for races at the time it is watched). A local split-screen race records the first group in the
 arrangement the screen is split in as each block is raced. The viewer's car item offers the layouts after the single
 players, each group's arrangements one after the other, its picture showing the split: a pair's the panel's pair
 picture of the split (5 and 6 drawn over its 1 and 2), a group's the box divided as the screen is in the layout's
@@ -506,7 +506,7 @@ The format is the 1999 game's; this project adds the extra tape of races of more
 than two players and, for every race, an own format (see "The own format"). A replay recorded by the original program
 plays in this one; one recorded here of one or two players has the same bytes, so the original
 should play it too. There are three version numbers: `0x00050400` (the original's layout), `0x00050401` (the same with the extra
-tape: written by earlier builds for races of three or four players, still read) and `0x00020000` (the own
+tape: for races of three or four players, still read) and `0x00020000` (the own
 format).
 
 Playback only gives the recorded race if the physics behaves exactly as it did when recording.

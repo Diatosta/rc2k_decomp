@@ -1,47 +1,33 @@
-//! Takes one message from DirectPlay (room for 0x100 bytes); the size is 0 if there is none
-//! or it is too big. Returns the sender (0 a system message) and the size; the bytes are in
-//! `receive_data`. No check for a missing object: the caller makes it.
+//! Takes one message from the transport (room for 0x100 bytes). Returns the sender (none: a
+//! system message) and the bytes, or nothing when none waits. No check for a missing transport:
+//! the caller makes it.
 
 use crate::net::owner::Net;
+use rc2k_core::net::ids::PlayerId;
 
-/// The buffer's size.
+/// The room a message has.
 pub const ROOM: u32 = 0x100;
 const _: () = assert!(ROOM as usize == crate::net::dp_session::MESSAGE_MOST);
 
-/// A message taken (`size` 0: none).
+/// A message taken.
 #[derive(Clone, Copy, Debug)]
 pub struct Received {
-    pub from: u32,
+    /// The sending player; none for a system message.
+    pub from: Option<PlayerId>,
+    /// The message's size.
     pub size: u32,
+    /// The message's bytes, the rest of the room 0.
+    pub data: [u8; ROOM as usize],
 }
-pub fn receive_message(net: &Net) -> Received {
-    net.vars.receiver.received_size.set(ROOM);
-    let mut data = [0u8; ROOM as usize];
-    let r = crate::net::dp_objects::receive(net.link.dplay(), &mut data);
-    if let Some((from, to)) = r.from_to {
-        net.vars.receiver.received_from.set(from);
-        net.vars.receiver.received_to.set(to);
-    }
-    if let Some(size) = r.size {
-        net.vars.receiver.received_size.set(size);
-    }
-    if r.result == 0 {
-        net.vars
-            .receiver
-            .receive_data
-            .write_at(
-                0,
-                &data[..r.size.unwrap_or(0) as usize],
-                "the received message",
-            )
-            .unwrap_or_else(|e| crate::fatal::raise::end("net::receive_message", e));
-    }
-    let result = r.result;
-    if result != 0 {
-        net.vars.receiver.received_size.set(0);
-    }
-    Received {
-        from: net.vars.receiver.received_from.get(),
-        size: net.vars.receiver.received_size.get(),
-    }
+
+pub fn receive_message(net: &Net) -> Option<Received> {
+    let packet = net.link.transport()?.receive()?;
+    // Every message waiting fits the room (`dp_session` drops longer ones).
+    let mut taken = Received {
+        from: packet.from,
+        size: packet.data.len().min(ROOM as usize) as u32,
+        data: [0; ROOM as usize],
+    };
+    taken.data[..taken.size as usize].copy_from_slice(&packet.data[..taken.size as usize]);
+    Some(taken)
 }

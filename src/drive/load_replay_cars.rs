@@ -13,9 +13,9 @@ pub fn load_replay_cars(race: &Race) {
         &mut race.car_blocks_mut().cars,
         &mut race.shared.work_mut(),
     );
-    if race.viewer_buffers().v2.is_set() {
+    if race.viewer_buffers().v2 {
         let keys = race.replay.v2().lock().tail.keyframes;
-        let count = race.shared.view.get().race_cars.get() as usize;
+        let count = race.shared.view().race_cars as usize;
         scatter_tail(&keys, &mut race.car_blocks_mut().cars, count);
     }
 }

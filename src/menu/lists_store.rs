@@ -5,8 +5,8 @@
 //! (`runs_from_map_overlays`).
 
 use crate::audio::names_store::NameList;
+use crate::game_data::cars_store::car_handle;
 use crate::memory::session::{GameThread, Run};
-use crate::menu::cars_store::car_handle;
 use crate::menu::texts_store::{MenuText, SpeechRow};
 pub use rc2k_core::menu::car_lists::CarList;
 use std::cell::{Ref, RefCell, RefMut};
@@ -16,16 +16,19 @@ use std::cell::{Ref, RefCell, RefMut};
 #[derive(Clone, Copy)]
 pub struct CarListParts<'a> {
     pub service: &'a crate::service::owner::Service,
-    pub cars: &'a crate::menu::owner::Cars,
+    pub cars: &'a crate::game_data::owner::Cars,
     pub carousel: &'a crate::menu::carousel_store::Carousel,
     pub lists: &'a MenuLists,
 }
 
 impl<'a> CarListParts<'a> {
-    pub fn of(menus: &'a crate::menu::owner::Menus) -> Self {
+    pub fn of(
+        menus: &'a crate::menu::owner::Menus,
+        data: &'a crate::game_data::owner::GameData,
+    ) -> Self {
         CarListParts {
-            service: &menus.service,
-            cars: &menus.cars,
+            service: &data.service,
+            cars: &data.cars,
             carousel: &menus.screens.carousel,
             lists: &menus.lists,
         }
@@ -101,10 +104,10 @@ pub struct ListTables {
     pub page_pictures_c: [u32; 25],
     /// The fourth of the four lists.
     pub page_pictures_d: [u32; 25],
-    /// What the lists above were found by; only read on into.
+    /// Four words after the lists above, only read on into: they hold no text.
     pub page_picture_lists: [u32; 4],
     pub gap_after_page_picture_lists: [u32; 1],
-    /// What the car pages were found by; only read on into.
+    /// Four words after those, only read on into: they hold no text.
     pub page_functions: [u32; 4],
     pub gap_after_page_functions: [u32; 1],
     /// The car pages' title strings, ended by -1 (`screens::car_page_title`).
@@ -136,7 +139,7 @@ pub struct ListTables {
     /// The stage panel's durations in minutes, by entry +8
     /// (`screens::stage_panel`; the table runs on over unreferenced bytes).
     pub durations: [u32; 37],
-    /// The service pictures' paths (`service::load_background`).
+    /// The service pictures' paths (`menu::service_area::load_background`).
     pub service_pictures: [u32; 60],
     pub gap_after_service_pictures: [u32; 1],
     /// The path "files\g\frnt\back.pcx", as dwords (only read on into).
@@ -435,9 +438,9 @@ impl MenuLists {
             page_pictures_b: PAGE_PICTURES_B,
             page_pictures_c: PAGE_PICTURES_C,
             page_pictures_d: PAGE_PICTURES_D,
-            page_picture_lists: PAGE_PICTURE_LISTS,
+            page_picture_lists: [NO_TEXT; 4],
             gap_after_page_picture_lists: [0xffff_ffff],
-            page_functions: PAGE_FUNCTIONS,
+            page_functions: [NO_TEXT; 4],
             gap_after_page_functions: [0xffff_ffff],
             car_page_titles: CAR_PAGE_TITLES,
             slideshow_templates: SLIDESHOW_TEMPLATES,
@@ -589,8 +592,9 @@ impl MenuLists {
         &self,
         menus: &crate::menu::owner::Menus,
         slot: usize,
+        data: &crate::game_data::owner::GameData,
     ) -> Result<u32, crate::errors::BadInput> {
-        let segments = self.runs_from_map_overlays(CarListParts::of(menus));
+        let segments = self.runs_from_map_overlays(CarListParts::of(menus, data));
         crate::memory::session::read_runs(&runs_of(&segments), slot, "a map overlay")
     }
 
@@ -731,7 +735,7 @@ impl MenuLists {
 
 impl MenuLists {
     /// A list of cars, from its first entry to the end of these lists: a list is read on to its
-    /// end mark, and a list of one shown twice (menu 0xE) is read on past its field into the
+    /// end mark, and a list of one shown twice (the given-from-second menu) is read on past its field into the
     /// next.
     pub fn car_entry(
         &self,
@@ -821,7 +825,7 @@ const PAGE_PICTURES_A: [u32; 25] = [
     MenuText::hncvc_png.key(), MenuText::nsmvc_png.key(), MenuText::pgtvc_png.key(),
     MenuText::frtvc_png.key(), MenuText::sdovc_png.key(), MenuText::stivc_png.key(),
     MenuText::sdfvc_png.key(), MenuText::ptcvc_png.key(), MenuText::fmxvc_png.key(),
-    MenuText::fpmvc_png.key(), MenuText::oscvc_png.key(), MenuText::rclvc_png.key(), 0xFFFFFFFF,
+    MenuText::fpmvc_png.key(), MenuText::oscvc_png.key(), MenuText::rclvc_png.key(), END,
 ];
 
 /// The starting values of `page_pictures_b`.
@@ -834,7 +838,7 @@ const PAGE_PICTURES_B: [u32; 25] = [
     MenuText::hncdm_png.key(), MenuText::nsmdm_png.key(), MenuText::pgtdm_png.key(),
     MenuText::frtdm_png.key(), MenuText::sdodm_png.key(), MenuText::stidm_png.key(),
     MenuText::sdfdm_png.key(), MenuText::ptcdm_png.key(), MenuText::fmxdm_png.key(),
-    MenuText::fpmdm_png.key(), MenuText::oscdm_png.key(), MenuText::rcldm_png.key(), 0xFFFFFFFF,
+    MenuText::fpmdm_png.key(), MenuText::oscdm_png.key(), MenuText::rcldm_png.key(), END,
 ];
 
 /// The starting values of `page_pictures_c`.
@@ -847,7 +851,7 @@ const PAGE_PICTURES_C: [u32; 25] = [
     MenuText::hncen_png.key(), MenuText::nsmen_png.key(), MenuText::pgten_png.key(),
     MenuText::frten_png.key(), MenuText::sdoen_png.key(), MenuText::stien_png.key(),
     MenuText::sdfen_png.key(), MenuText::ptcen_png.key(), MenuText::fmxen_png.key(),
-    MenuText::fpmen_png.key(), MenuText::oscen_png.key(), MenuText::rclen_png.key(), 0xFFFFFFFF,
+    MenuText::fpmen_png.key(), MenuText::oscen_png.key(), MenuText::rclen_png.key(), END,
 ];
 
 /// The starting values of `page_pictures_d`.
@@ -860,25 +864,20 @@ const PAGE_PICTURES_D: [u32; 25] = [
     MenuText::hnctc_png.key(), MenuText::nsmtc_png.key(), MenuText::pgttc_png.key(),
     MenuText::frttc_png.key(), MenuText::sdotc_png.key(), MenuText::stitc_png.key(),
     MenuText::sdftc_png.key(), MenuText::ptctc_png.key(), MenuText::fmxtc_png.key(),
-    MenuText::fpmtc_png.key(), MenuText::osctc_png.key(), MenuText::rcltc_png.key(), 0xFFFFFFFF,
+    MenuText::fpmtc_png.key(), MenuText::osctc_png.key(), MenuText::rcltc_png.key(), END,
 ];
 
-/// The starting values of `page_picture_lists`.
-#[rustfmt::skip]
-const PAGE_PICTURE_LISTS: [u32; 4] = [
-    0x759942, 0x759A0A, 0x759A6E, 0x7599A6,
-];
+/// The word that ends a list of words in the tables here.
+const END: u32 = u32::MAX;
 
-/// The starting values of `page_functions`.
-#[rustfmt::skip]
-const PAGE_FUNCTIONS: [u32; 4] = [
-    0x469C40, 0x469F12, 0x46A193, 0x469CA0,
-];
+/// The key of no text: `menu::texts_store::text_at` refuses it, so a read that runs on into the
+/// words that keep it finds no picture.
+const NO_TEXT: u32 = 0;
 
 /// The starting values of `car_page_titles`.
 #[rustfmt::skip]
 const CAR_PAGE_TITLES: [u32; 5] = [
-    0x24C, 0x249, 0x24B, 0x24A, 0xFFFFFFFF,
+    0x24C, 0x249, 0x24B, 0x24A, END,
 ];
 
 /// The starting values of `slideshow_templates`.
@@ -897,7 +896,7 @@ const SLIDESHOW_TEMPLATES: [u32; 24] = [
 /// The starting values of `inspection_faults`.
 #[rustfmt::skip]
 const INSPECTION_FAULTS: [u32; 14] = [
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFFFFFFFF,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, END,
 ];
 
 /// The starting values of `car_kinds`.
@@ -905,19 +904,19 @@ const INSPECTION_FAULTS: [u32; 14] = [
 const CAR_KINDS: [u32; 35] = [
     0x191, 0x193, 0x195, 0x197, 0x199, 0x19B, 0x1C3, 0x19F, 0x1A1, 0x1A3, 0x1A5, 0x1A7, 0x1A9,
     0x1AB, 0x1AD, 0x1AF, 0x1B1, 0x1B3, 0x1B5, 0x1B7, 0x1B9, 0x1BB, 0x1BD, 0x1BF, 0x19D, 0x1C1,
-    0x1C5, 0x1C7, 0x1C9, 0x1CB, 0x1CD, 0x1CF, 0x1D1, 0x23A, 0xFFFFFFFF,
+    0x1C5, 0x1C7, 0x1C9, 0x1CB, 0x1CD, 0x1CF, 0x1D1, 0x23A, END,
 ];
 
 /// The starting values of `section_titles`.
 #[rustfmt::skip]
 const SECTION_TITLES: [u32; 7] = [
-    0x3D6, 0x3D7, 0x3D8, 0x3D9, 0x3DA, 0x3DB, 0xFFFFFFFF,
+    0x3D6, 0x3D7, 0x3D8, 0x3D9, 0x3DA, 0x3DB, END,
 ];
 
 /// The starting values of `page_titles_a`.
 #[rustfmt::skip]
 const PAGE_TITLES_A: [u32; 12] = [
-    0x361, 0x360, 0x35F, 0x362, 0x35E, 0x363, 0x364, 0x365, 0x366, 0x367, 0x368, 0xFFFFFFFF,
+    0x361, 0x360, 0x35F, 0x362, 0x35E, 0x363, 0x364, 0x365, 0x366, 0x367, 0x368, END,
 ];
 
 /// The starting values of `page_titles_b`.
@@ -936,7 +935,7 @@ const RALLY_SPEECHES: [u32; 6] = [
 #[rustfmt::skip]
 const DURATIONS: [u32; 37] = [
     17, 14, 20, 21, 23, 20, 31, 27, 23, 30, 13, 25, 13, 8, 8, 10, 26, 29, 5, 9, 8, 9, 3, 9, 14, 17,
-    15, 17, 13, 13, 7, 11, 15, 6, 14, 16, 0xFFFFFFFF,
+    15, 17, 13, 13, 7, 11, 15, 6, 14, 16, END,
 ];
 
 /// The starting values of `service_pictures`.
@@ -1004,7 +1003,8 @@ mod run_on_tests {
     ];
 
     /// The lists' whole bytes, as a checksum: a wrong dword in a row shows here. The dwords are
-    /// the image's, in its order (the menus' draw list, nothing's, first: 25 times -1).
+    /// the image's, in its order (the menus' draw list, nothing's, first: 25 times -1), but for the
+    /// eight words that held addresses of the image (`NO_TEXT` now).
     #[test]
     fn the_menu_lists_keep_the_bytes_of_the_image() {
         let lists = MenuLists::new();
@@ -1017,14 +1017,9 @@ mod run_on_tests {
         for part in IN_ORDER {
             dwords.extend(tables.part(part));
         }
-        let mut hash = 0xcbf2_9ce4_8422_2325_u64;
-        let mut length = 0;
-        for byte in dwords.iter().flat_map(|d| d.to_le_bytes()) {
-            hash = (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3);
-            length += 1;
-        }
-        assert_eq!(length, 2888);
-        assert_eq!(hash, 0x119b_0f69_279b_ce27);
+        let bytes: Vec<u8> = dwords.iter().flat_map(|d| d.to_le_bytes()).collect();
+        assert_eq!(bytes.len(), 2888);
+        assert_eq!(rc2k_core::checksum::fnv1a(&bytes), 0xbb08_dd1d_8f66_a72c);
     }
 
     /// The lists, every dword from `welcome_championship` to the end of the record numbered.
@@ -1062,6 +1057,7 @@ mod run_on_tests {
     /// game's checks let through.
     #[test]
     fn list_readers_run_on_as_the_old_read() {
+        let data = crate::test_support::own::data();
         let l = numbered();
         for n in 0..0x21 {
             assert_eq!(
@@ -1104,13 +1100,14 @@ mod run_on_tests {
         assert!(l.page_picture(4, 0).is_err());
         // Up to the first run that lives outside this record (the service's repair flags).
         let menus = crate::test_support::own::menus();
-        let room: usize = l.runs_from_map_overlays(CarListParts::of(menus))[..FIRST_MOVED_RUN]
+        let room: usize = l.runs_from_map_overlays(CarListParts::of(menus, data))
+            [..FIRST_MOVED_RUN]
             .iter()
             .map(Run::count)
             .sum();
         for n in 0..room {
             assert_eq!(
-                l.map_overlay(menus, n).ok(),
+                l.map_overlay(menus, n, data).ok(),
                 old(&l, Part::MapOverlays, n),
                 "map overlay {n}"
             );
@@ -1121,10 +1118,11 @@ mod run_on_tests {
     /// runs into what follows it, gaps included, to the end of the runs.
     #[test]
     fn car_lists_start_at_their_runs() {
+        let data = crate::test_support::own::data();
         let l = MenuLists::new();
         let menus = crate::test_support::own::menus();
-        let cars = &menus.cars.lists;
-        let segments = l.runs_from_map_overlays(CarListParts::of(menus));
+        let cars = &data.cars.lists;
+        let segments = l.runs_from_map_overlays(CarListParts::of(menus, data));
         let all = runs_of(&segments);
         let total: usize = all.iter().map(|r| r.count()).sum();
         let foreign = |at: usize| match &segments[at] {
@@ -1168,11 +1166,11 @@ mod run_on_tests {
             let left: usize = all[start..].iter().map(|r| r.count()).sum();
             assert!(left <= total && left > table_len);
             assert!(
-                l.car_entry(CarListParts::of(menus), list, (left - 1) as u32)
+                l.car_entry(CarListParts::of(menus, data), list, (left - 1) as u32)
                     .is_ok()
             );
             assert!(
-                l.car_entry(CarListParts::of(menus), list, left as u32)
+                l.car_entry(CarListParts::of(menus, data), list, left as u32)
                     .is_err()
             );
         }
@@ -1187,11 +1185,15 @@ mod run_on_tests {
         let left: usize = all[start..].iter().map(|r| r.count()).sum();
         assert!(left > 22);
         assert!(
-            l.car_entry(CarListParts::of(menus), CarList::Cheat, (left - 1) as u32)
-                .is_ok()
+            l.car_entry(
+                CarListParts::of(menus, data),
+                CarList::Cheat,
+                (left - 1) as u32
+            )
+            .is_ok()
         );
         assert!(
-            l.car_entry(CarListParts::of(menus), CarList::Cheat, left as u32)
+            l.car_entry(CarListParts::of(menus, data), CarList::Cheat, left as u32)
                 .is_err()
         );
     }

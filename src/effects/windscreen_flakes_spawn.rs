@@ -42,9 +42,9 @@ pub(super) fn windscreen_flakes_spawn(
         }
         let old = x87::set_chop();
         rate(drops, fl, effects);
-        let status = setup.work.borrow().fpu_status & 0x700;
+        let status = setup.work.borrow().fpu_status & crate::effects::work_store::COMPARE_BITS;
         setup.work.borrow_mut().fpu_status = status;
-        if status != 0x100 {
+        if status != crate::effects::work_store::COMPARE_BELOW {
             let v = fl.timing.borrow().spawn_rate;
             let n = x87::to_int(v).min(MOST);
             for _ in 0..n.max(0) {
@@ -68,6 +68,7 @@ pub(super) fn windscreen_flakes_spawn(
 }
 
 use crate::effects::view_vectors_store::KeptView;
+use crate::effects::windscreen_drops_spawn::spawn_rate_of;
 use crate::effects::windscreen_flakes_store::{WindscreenFlakeState, WindscreenFlakeTiming};
 use crate::math::x87_float as bh;
 
@@ -79,23 +80,18 @@ fn rate_x87(
     ss: &WindscreenFlakeState,
     work: &std::cell::RefCell<crate::effects::work_store::MarksWork>,
 ) {
-    let t0 = bh::ld(kv.first_angle);
-    let t1 = t0 + bh::ld(drops.tilt.borrow().tilt);
-    let t2 = t1.sin();
-    let t3 = t2 * bh::ld(sti.rate);
-    sti.spawn_rate = f32::from_bits(bh::st(t3));
-    let t4 = bh::ld(sti.rate);
-    let t5 = t4 * bh::ld(drops.tilt.borrow().point[2]);
-    let t6 = -t5;
-    let t7 = bh::ld(kv.first_angle);
-    let t8 = t7 + bh::ld(drops.tilt.borrow().tilt);
-    let t9 = t8.cos();
-    let t10 = t6 * t9;
-    let t11 = t10 * bh::ld(ss.rate_constants[0]);
-    let t12 = t11 + bh::ld(sti.spawn_rate);
-    sti.spawn_rate = f32::from_bits(bh::st(t12));
-    let t13 = bh::ld(sti.spawn_rate);
-    crate::effects::plain::set_status(work, bh::compare(t13, bh::ld(ss.rate_constants[1])));
+    let tilt = drops.tilt.borrow();
+    let tilted = bh::ld(kv.first_angle) + bh::ld(tilt.tilt);
+    sti.spawn_rate = spawn_rate_of(
+        tilted,
+        bh::ld(sti.rate),
+        bh::ld(tilt.point[2]),
+        bh::ld(ss.rate_constants[0]),
+    );
+    crate::effects::plain::set_status(
+        work,
+        bh::compare(bh::ld(sti.spawn_rate), bh::ld(ss.rate_constants[1])),
+    );
 }
 
 #[cfg(test)]

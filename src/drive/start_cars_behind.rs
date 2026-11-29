@@ -20,6 +20,7 @@ use rc2k_core::drive::pace_cars::{
     ahead_of_lead, ease_jump, ease_step, first_starts, gap_start, gaps, passed, push_apart,
     wanted_gap,
 };
+use rc2k_core::drive::places::NO_GAP;
 
 /// The block of the car in start slot `slot`, or the refusal for none.
 fn car(shared: &RaceShared, slot: u32) -> Result<std::cell::Ref<'_, Car>, BadInput> {
@@ -42,8 +43,8 @@ fn set_lead(race: &Race, change: impl FnOnce(&mut Car)) {
 fn car_by_start(shared: &RaceShared, k: u32) -> Result<u32, BadInput> {
     let tables = shared.tables();
     match k as usize {
-        n if n < tables.arcade_car_kinds.len() => Ok(tables.arcade_car_kinds[n].get()),
-        n if n == tables.arcade_car_kinds.len() => Ok(tables.number_before_first.get()),
+        n if n < tables.arcade_car_kinds.len() => Ok(tables.arcade_car_kinds[n]),
+        n if n == tables.arcade_car_kinds.len() => Ok(tables.number_before_first),
         n => tables.dword_from(crate::race::tables_store::Listed::ArcadeCarKinds, n),
     }
 }
@@ -52,7 +53,7 @@ fn car_by_start(shared: &RaceShared, k: u32) -> Result<u32, BadInput> {
 fn refusal(race: &Race) -> Result<Option<&'static str>, BadInput> {
     let lead = lead(race);
     let shared = &race.shared;
-    let count = shared.tables().arcade_cars.get();
+    let count = shared.tables().arcade_cars;
     if count > 0x58 {
         return Ok(Some("a start count above 0x58 (the start tables' room)"));
     }
@@ -77,16 +78,15 @@ fn put_car(
     number: usize,
     dist: u32,
     speed: f32,
-    scene: &crate::scene::owner::Scene,
 ) -> Result<(), Refused> {
     set_lead(race, |l| l.pace_starts[number] = start);
-    race.shared.tables().start_slot.set(start);
+    race.shared.tables_mut().start_slot = start;
     let car = car_by_start(&race.shared, start)?;
     race.shared.work_mut().current_car = car;
     set_lead(race, |l| l.pace_cars[slot] = car);
     crate::drive::load_car::load_car(&race.shared)?;
-    race.shared.tables().start_speed.set(speed);
-    crate::drive::start_car_on_line::start_car_on_line(race, dist, scene)?;
+    race.shared.tables_mut().start_speed = speed;
+    crate::drive::start_car_on_line::start_car_on_line(race, dist)?;
     crate::drive::store_car::store_car(&race.shared)?;
     Ok(())
 }
@@ -100,41 +100,30 @@ fn clear_car(shared: &RaceShared, car: u32) -> Result<(), Refused> {
     Ok(())
 }
 
-pub fn start_cars_behind(race: &Race, scene: &crate::scene::owner::Scene) -> Result<(), Refused> {
+pub fn start_cars_behind(race: &Race) -> Result<(), Refused> {
     let course = &race.course;
     if let Some(why) = refusal(race)? {
         return Err(BadInput(why).into());
     }
     // Block 0, the lead car: mode 2's pace-car state is kept in its fields.
-    if lead(race).pace_placed == 0 {
-        let [(a, a_dist), (b, b_dist)] = first_starts(race.shared.tables().start_place.get());
-        race.shared.tables().pace_start_a.set(a);
-        race.shared.tables().pace_start_b.set(b);
-        race.shared.tables().pace_distance_a.set(a_dist);
-        race.shared.tables().pace_distance_b.set(b_dist);
-        for (start, slot, dist) in [
-            (
-                &race.shared.tables().pace_start_a,
-                0,
-                &race.shared.tables().pace_distance_a,
-            ),
-            (
-                &race.shared.tables().pace_start_b,
-                1,
-                &race.shared.tables().pace_distance_b,
-            ),
-        ] {
-            put_car(race, start.get(), slot, 0, dist.get(), 0.0, scene)?;
+    if !lead(race).pace_placed {
+        let [(a, a_dist), (b, b_dist)] = first_starts(race.shared.tables().start_place);
+        race.shared.tables_mut().pace_start_a = a;
+        race.shared.tables_mut().pace_start_b = b;
+        race.shared.tables_mut().pace_distance_a = a_dist;
+        race.shared.tables_mut().pace_distance_b = b_dist;
+        for (start, slot, dist) in [(a, 0, a_dist), (b, 1, b_dist)] {
+            put_car(race, start, slot, 0, dist, 0.0)?;
         }
-        set_lead(race, |l| l.pace_placed = 1);
+        set_lead(race, |l| l.pace_placed = true);
     }
-    let count = race.shared.tables().arcade_cars.get();
+    let count = race.shared.tables().arcade_cars;
     let start = gap_start(lead(race).mode2_place, count);
     let word = crate::drive::start_car_on_line::car_number(&race.shared, start as usize)?;
     let (pass, back, sum) = gaps(word);
-    race.shared.tables().pace_pass_gap.set(pass);
-    race.shared.tables().pace_back_gap.set(back);
-    race.shared.tables().pace_gap_sum.set(sum);
+    race.shared.tables_mut().pace_pass_gap = pass;
+    race.shared.tables_mut().pace_back_gap = back;
+    race.shared.tables_mut().pace_gap_sum = sum;
     'moves: {
         if lead(race).mode2_behind != 0 {
             let (c, lead_checkpoint, behind) = {
@@ -144,8 +133,8 @@ pub fn start_cars_behind(race: &Race, scene: &crate::scene::owner::Scene) -> Res
             let gone = car(&race.shared, c)?
                 .checkpoint
                 .wrapping_sub(lead_checkpoint);
-            if passed(gone, race.shared.tables().pace_pass_gap.get()) {
-                let to = lead_checkpoint.wrapping_sub(race.shared.tables().pace_back_gap.get());
+            if passed(gone, race.shared.tables().pace_pass_gap) {
+                let to = lead_checkpoint.wrapping_sub(race.shared.tables().pace_back_gap);
                 if crate::drive::checkpoint_taken::checkpoint_taken(race, to) {
                     break 'moves;
                 }
@@ -154,21 +143,21 @@ pub fn start_cars_behind(race: &Race, scene: &crate::scene::owner::Scene) -> Res
                     l.pace_cars[0] = l.pace_cars[1];
                     l.pace_starts[0] = l.pace_starts[1];
                 });
-                let start = race.shared.tables().arcade_cars.get().wrapping_sub(behind);
+                let start = race.shared.tables().arcade_cars.wrapping_sub(behind);
+                let back_gap = race.shared.tables().pace_back_gap;
                 put_car(
                     race,
                     start,
                     1,
                     1,
-                    race.shared.tables().pace_back_gap.get().wrapping_neg(),
+                    back_gap.wrapping_neg(),
                     course.numbers.twenty.get(),
-                    scene,
                 )?;
                 set_lead(race, |l| l.mode2_behind = l.mode2_behind.wrapping_sub(1));
             }
         }
         let behind = lead(race).mode2_behind;
-        if behind == race.shared.tables().arcade_cars.get().wrapping_sub(3) {
+        if behind == race.shared.tables().arcade_cars.wrapping_sub(3) {
             break 'moves;
         }
         if behind
@@ -176,9 +165,8 @@ pub fn start_cars_behind(race: &Race, scene: &crate::scene::owner::Scene) -> Res
                 .shared
                 .tables()
                 .arcade_cars
-                .get()
                 .wrapping_sub(2)
-                .wrapping_sub(race.shared.tables().best_place.get())
+                .wrapping_sub(race.shared.tables().best_place)
         {
             break 'moves;
         }
@@ -187,10 +175,10 @@ pub fn start_cars_behind(race: &Race, scene: &crate::scene::owner::Scene) -> Res
             (l.pace_cars[1], l.checkpoint)
         };
         let ahead = lead_checkpoint.wrapping_sub(car(&race.shared, c)?.checkpoint);
-        if !passed(ahead, race.shared.tables().pace_pass_gap.get()) {
+        if !passed(ahead, race.shared.tables().pace_pass_gap) {
             break 'moves;
         }
-        let to = lead_checkpoint.wrapping_add(race.shared.tables().pace_back_gap.get());
+        let to = lead_checkpoint.wrapping_add(race.shared.tables().pace_back_gap);
         if crate::drive::checkpoint_taken::checkpoint_taken(race, to) {
             break 'moves;
         }
@@ -203,22 +191,14 @@ pub fn start_cars_behind(race: &Race, scene: &crate::scene::owner::Scene) -> Res
             .shared
             .tables()
             .arcade_cars
-            .get()
             .wrapping_sub(3)
             .wrapping_sub(behind);
-        put_car(
-            race,
-            start,
-            0,
-            0,
-            race.shared.tables().pace_back_gap.get(),
-            course.numbers.twenty.get(),
-            scene,
-        )?;
+        let back_gap = race.shared.tables().pace_back_gap;
+        put_car(race, start, 0, 0, back_gap, course.numbers.twenty.get())?;
         set_lead(race, |l| l.mode2_behind = l.mode2_behind.wrapping_add(1));
     }
     if lead(race).finish_flag == 0 {
-        set_lead(race, |l| l.pace_gaps = [u32::MAX; 2]);
+        set_lead(race, |l| l.pace_gaps = [NO_GAP; 2]);
         let (mode2_behind, lead_checkpoint, mut carried_gap, pace_cars) = {
             let l = lead(race);
             // The carried gap: the lead's `checkpoint_offset[1]` for the first car, then the gap
@@ -230,12 +210,7 @@ pub fn start_cars_behind(race: &Race, scene: &crate::scene::owner::Scene) -> Res
                 l.pace_cars,
             )
         };
-        let mut behind = race
-            .shared
-            .tables()
-            .arcade_cars
-            .get()
-            .wrapping_sub(mode2_behind);
+        let mut behind = race.shared.tables().arcade_cars.wrapping_sub(mode2_behind);
         for slot in [pace_cars[1], pace_cars[0]] {
             let (b_checkpoint, b_offset) = {
                 let b = car(&race.shared, slot)?;
@@ -252,22 +227,22 @@ pub fn start_cars_behind(race: &Race, scene: &crate::scene::owner::Scene) -> Res
         set_lead(race, |l| l.mode2_place = behind);
         let gap = |other: u32| {
             wanted_gap(
-                race.shared.tables().pace_gap_sum.get(),
+                race.shared.tables().pace_gap_sum,
                 other,
-                race.shared.tables().pace_back_gap.get(),
+                race.shared.tables().pace_back_gap,
             )
         };
         let mut l = race.car_blocks_mut();
         let l = &mut l.cars[0];
         let mut to_ease = true;
-        if l.pace_gaps[1] == u32::MAX {
+        if l.pace_gaps[1] == NO_GAP {
             if l.mode2_behind == 0 {
                 to_ease = false;
             } else {
                 l.pace_gaps[1] = gap(l.pace_gaps[0]);
             }
         }
-        if to_ease && l.pace_gaps[0] == u32::MAX && l.mode2_place != 1 {
+        if to_ease && l.pace_gaps[0] == NO_GAP && l.mode2_place != 1 {
             l.pace_gaps[0] = gap(l.pace_gaps[1]);
         }
         for k in [1, 0] {
@@ -295,7 +270,7 @@ pub fn start_cars_behind(race: &Race, scene: &crate::scene::owner::Scene) -> Res
     };
     // The whole numbers are stored first and each is turned into its float in place
     // (the two cars differ: a gap of 0 pushes nothing).
-    let k = race.shared.tables().pace_push_scale.get();
+    let k = race.shared.tables().pace_push_scale;
     for (slot, push) in [(first_slot, push), (second_slot, push.wrapping_neg())] {
         race.shared
             .race_car_or_mut(slot as usize, "a car's block")?

@@ -1,6 +1,6 @@
 //! `scene::set_up_carousel`: the carousel of the current menu: its entries' kinds, the
-//! eight textures of its menu, its size, place and spacing. Takes a list of cars (menus 0xD
-//! and 0xE only).
+//! eight textures of its menu, its size, place and spacing. Takes a list of cars (the given-cars menus
+//! only).
 //!
 //! 21 menus have their own set-up, all here. Seventeen are only stores
 //! (`scene/carousel_set_ups.rs`): the carousel is switched on, the eight textures are set to
@@ -26,14 +26,13 @@ use crate::menu::lists_store::{CarList, CarListParts};
 use crate::scene::carousel_set_ups::PLAIN;
 
 // ---- game data ----
-const MENUS: u32 = 0x16;
 use crate::menu::carousel_store::Carousel;
-use rc2k_core::scene::carousel;
+use rc2k_core::menu::navigation::Way;
+use rc2k_core::scene::carousel::{self, CarouselMenu};
 
 /// A dword of the menus' carousel or of its list of textures.
 #[derive(Clone, Copy)]
 pub enum Field {
-    SetUp,
     /// `Carousel::textures[k]`.
     Texture(usize),
     /// `carousel.kinds[k]`.
@@ -41,7 +40,6 @@ pub enum Field {
     Count,
     Front,
     Angle,
-    Direction,
     Spacing,
     Y,
     Z,
@@ -53,13 +51,11 @@ impl Field {
     pub fn set(self, carousel: &Carousel, value: u32) {
         let mut fields = carousel.write();
         match self {
-            Field::SetUp => fields.set_up = value,
             Field::Texture(k) => fields.textures[k] = value,
             Field::Kind(k) => fields.kinds[k] = value,
             Field::Count => fields.count = value,
             Field::Front => fields.front = value,
             Field::Angle => fields.angle = value,
-            Field::Direction => fields.direction = value,
             Field::Spacing => fields.spacing = value,
             Field::Y => fields.y = value,
             Field::Z => fields.z = value,
@@ -75,6 +71,8 @@ pub enum Op {
     Set(Field, u32),
     /// A dword of the race block's, found at run time (those statics do not deref in a `const`).
     Run(fn(&crate::scene::scratch_store::DrawingScratch, u32), u32),
+    /// The carousel at rest (its turn's direction).
+    AtRest,
     /// The eight textures of the menu set to -1.
     Fill,
 }
@@ -83,7 +81,7 @@ pub enum Op {
 const CARS_TAIL: [Op; 9] = [
     Op::Set(Field::Front, 0),
     Op::Set(Field::Angle, 0),
-    Op::Set(Field::Direction, 0),
+    Op::AtRest,
     Op::Set(Field::Spacing, 0x36BC0),
     Op::Set(Field::Y, 0xFFFF_4000),
     Op::Set(Field::Z, 0x5F000),
@@ -98,7 +96,7 @@ const CARS_TAIL: [Op; 9] = [
     ),
 ];
 
-/// The six kinds of menu 0xC.
+/// The six kinds of the fixed-cars menu.
 const FIXED_KINDS: [u32; 6] = [0x195, 0x199, 0x19F, 0x1A5, 0x1AD, 0x1BD];
 
 /// A store of the tables (never a `Fill`).
@@ -106,6 +104,7 @@ fn run_op(carousel: &Carousel, scratch: &crate::scene::scratch_store::DrawingScr
     match op {
         Op::Set(field, value) => field.set(carousel, value),
         Op::Run(write, value) => write(scratch, value),
+        Op::AtRest => carousel.write().direction = Way::Still,
         Op::Fill => unreachable!("the cars' tail has no fill"),
     }
 }
@@ -123,7 +122,7 @@ fn reading<R>(
         Ok(word) => word,
         Err(e) => {
             failed.set(Some(e));
-            u32::MAX
+            carousel::END
         }
     };
     let result = f(&read);
@@ -143,15 +142,16 @@ fn check_cars(parts: CarListParts, list: CarList, from_second: bool) -> Result<(
     reading(parts, list, |read| {
         let failed = std::cell::Cell::new(None);
         // A car's number: the first dword of the description its handle names.
-        let number = |car: u32| match crate::menu::cars_store::description(&parts.cars.table, car)
-            .map(|d| d.car)
-        {
-            Ok(n) => n,
-            Err(e) => {
-                failed.set(Some(e));
-                u32::MAX
-            }
-        };
+        let number =
+            |car: u32| match crate::game_data::cars_store::description(&parts.cars.table, car)
+                .map(|d| d.car)
+            {
+                Ok(n) => n,
+                Err(e) => {
+                    failed.set(Some(e));
+                    carousel::END
+                }
+            };
         let checked = carousel::check_cars(read, number, from_second);
         failed.take().map_or(Ok(checked), Err)
     })???;
@@ -166,15 +166,14 @@ fn cars(
     size: u32,
 ) -> Result<(), BadInput> {
     {
-        parts.carousel.write().set_up = 1;
         parts.carousel.set_list(list);
         let mut n = 0;
         loop {
             let car = list_entry(parts, list, n)?;
-            if car == u32::MAX {
+            if car == carousel::END {
                 break;
             }
-            let first = crate::menu::cars_store::description(&parts.cars.table, car)?.car;
+            let first = crate::game_data::cars_store::description(&parts.cars.table, car)?.car;
             // `car_kinds` has 35 entries; a number past them is refused (fixed: "Four tables
             // read past their end" in `wiki/Fixed-bugs.md`).
             let kind = *parts
@@ -197,7 +196,7 @@ fn cars(
     Ok(())
 }
 
-/// `list` is the list of cars for menus 0xD and 0xE (the other menus use their own).
+/// `list` is the list of cars for the given-cars menus (the other menus use their own).
 // Logic: `rc2k_core::scene::carousel::{check_cars, list_end}`
 pub fn set_up_carousel(
     parts: CarListParts,
@@ -206,17 +205,13 @@ pub fn set_up_carousel(
 ) -> Result<(), Refused> {
     let given = || list.ok_or(BadInput("no list of cars"));
     {
-        let menu: u32 = parts.carousel.read().menu;
-        if menu >= MENUS {
-            return Ok(());
-        }
+        let menu = parts.carousel.read().menu;
         match menu {
-            0xB => {
+            CarouselMenu::AllCars => {
                 check_cars(parts, CarList::First, false)?;
                 cars(parts, scratch, CarList::First, 0xF)?;
             }
-            0xC => {
-                parts.carousel.write().set_up = 1;
+            CarouselMenu::FixedCars => {
                 parts.carousel.set_list(CarList::A8);
                 scratch.front_end().object.borrow_mut().size = 0xCu32;
                 parts.carousel.write().kinds[..FIXED_KINDS.len()].copy_from_slice(&FIXED_KINDS);
@@ -226,15 +221,14 @@ pub fn set_up_carousel(
                     run_op(parts.carousel, scratch, op);
                 }
             }
-            0xD => {
+            CarouselMenu::GivenCars => {
                 let list = given()?;
                 check_cars(parts, list, false)?;
                 cars(parts, scratch, list, 0xC)?;
             }
-            0xE => {
+            CarouselMenu::GivenFromSecond => {
                 let list = given()?;
                 check_cars(parts, list, true)?;
-                parts.carousel.write().set_up = 1;
                 let count = reading(parts, list, |read| carousel::list_end(read, 1).unwrap_or(0))?;
                 if count == 1 {
                     let first = list_entry(parts, list, 0)?;
@@ -248,11 +242,12 @@ pub fn set_up_carousel(
                     match *op {
                         Op::Set(field, value) => field.set(parts.carousel, value),
                         Op::Run(write, value) => write(scratch, value),
-                        Op::Fill => parts.carousel.write().textures = [u32::MAX; 8],
+                        Op::AtRest => parts.carousel.write().direction = Way::Still,
+                        Op::Fill => parts.carousel.write().textures = [carousel::NONE; 8],
                     }
                 }
                 // Without network play the main menu has no network entry in its carousel.
-                if !crate::platform::caps::NETWORK && menu == 0 {
+                if !crate::platform::caps::NETWORK && menu == CarouselMenu::MainMenu {
                     let mut carousel = parts.carousel.write();
                     carousel.kinds[2] = carousel.kinds[3];
                     carousel.kinds[3] = carousel.kinds[4];

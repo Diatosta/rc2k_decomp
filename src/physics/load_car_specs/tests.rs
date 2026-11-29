@@ -73,7 +73,7 @@ fn blocks() -> Vec<Block> {
                     &mut race().shared.car_mut(),
                     &mut race().shared.physics_tables_mut(),
                     &crate::test_support::race_places::numbers(),
-                    race().gear(),
+                    &mut race().gear_mut(),
                     &spec_at(a[0], 0x64, 0xB0),
                 );
             },

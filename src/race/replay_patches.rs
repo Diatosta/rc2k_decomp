@@ -17,13 +17,16 @@ pub(super) fn apply_replay_patches(race: &Race) -> Result<(), Refused> {
     let shared = &race.shared;
     if patches_change(
         race.replay_work().patches_in_header,
-        race.viewer_panel().patches_in_force.get(),
+        race.viewer_panel().patches_in_force,
         false,
     ) {
-        race.viewer_panel().patches_in_force.set(1);
         let current = shared.work().patches;
-        for (to, from) in race.viewer_panel().kept_patch_switches.iter().zip(current) {
-            to.set(from);
+        {
+            let mut panel = race.viewer_panel_mut();
+            panel.patches_in_force = 1;
+            for (to, from) in panel.kept_patch_switches.iter_mut().zip(current) {
+                *to = from;
+            }
         }
         let mut work = shared.work_mut();
         for (to, from) in work
@@ -50,17 +53,14 @@ pub(super) fn restore_replay_patches(race: &Race) -> Result<(), Refused> {
     let shared = &race.shared;
     if patches_change(
         race.replay_work().patches_in_header,
-        race.viewer_panel().patches_in_force.get(),
+        race.viewer_panel().patches_in_force,
         true,
     ) {
-        race.viewer_panel().patches_in_force.set(0);
+        race.viewer_panel_mut().patches_in_force = 0;
+        let kept = race.viewer_panel().kept_patch_switches;
         let mut work = shared.work_mut();
-        for (to, from) in work
-            .patches
-            .iter_mut()
-            .zip(race.viewer_panel().kept_patch_switches.iter())
-        {
-            *to = from.get();
+        for (to, from) in work.patches.iter_mut().zip(kept) {
+            *to = from;
         }
         work.patches_applied = 0;
         crate::physics::apply_patches::apply_patches(

@@ -14,6 +14,7 @@ use crate::physics::car_store::Car;
 use crate::physics::damage_gauges::raise;
 use crate::physics::damage_model::{figure, held_low, lerp_table};
 use crate::physics::store::DamageModel;
+use rc2k_core::words::optional_from_word;
 
 /// The wear of this step: the gauges raised or lowered by their rates times the shares,
 /// the lerps of the speed shares, and the hit figures.
@@ -75,19 +76,19 @@ pub fn steps(car: &mut Car, damage: &mut DamageModel) -> Result<(), BadInput> {
         &damage.lerp_tables_b[2],
         damage.gauge_low,
     );
-    square_into(&mut damage.stiffness_body_factor);
+    damage.stiffness_body_factor = squared(damage.stiffness_body_factor);
     damage.stiffness_suspension_factor = lerp_table(
         car.stiffness_mean,
         &damage.lerp_tables_b[0],
         damage.gauge_low,
     );
-    square_into(&mut damage.stiffness_suspension_factor);
+    damage.stiffness_suspension_factor = squared(damage.stiffness_suspension_factor);
     damage.ride_height_body_factor = lerp_table(
         car.ride_height_mean,
         &damage.lerp_tables_b[1],
         damage.gauge_low,
     );
-    square_into(&mut damage.ride_height_body_factor);
+    damage.ride_height_body_factor = squared(damage.ride_height_body_factor);
     damage.front_slip_wear_factor = lerp_table(
         damage.drive_a_slip_share,
         &damage.lerp_tables[3],
@@ -105,7 +106,7 @@ pub fn steps(car: &mut Car, damage: &mut DamageModel) -> Result<(), BadInput> {
     // code read the second at the first column's pair instead of the surface's (fixed: "Tyre
     // wear on snow, ice, water, dust and grass taken from the wrong surface" in
     // wiki/Fixed-bugs.md); its weight, `surface_blend`, is 0 on every shipped stage.
-    let tyre_kind = damage.tyre_kind;
+    let tyre_kind = optional_from_word(damage.tyre_kind);
     let pair = damage.wear_columns[(damage.surface & 0xF) as usize];
     let first = damage.wear_figure_entry(tyre_kind, pair[0])?;
     let second = damage.wear_figure_entry(tyre_kind, pair[1])?;
@@ -135,10 +136,10 @@ fn lerp_gap(m: &mut DamageModel) {
     m.overheat_excess = (figure(m.engine_speed_share) - figure(m.cooling_capacity)) as f32;
 }
 
-/// `x * x`.
-fn square_into(x: &mut f32) {
-    let value = figure(*x);
-    *x = (value * value) as f32;
+/// `x * x`, worked at double precision and rounded to a float.
+fn squared(x: f32) -> f32 {
+    let value = figure(x);
+    (value * value) as f32
 }
 
 /// The three hit figures, each the product of the surface wear, the speed share and the

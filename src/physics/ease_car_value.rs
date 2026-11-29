@@ -12,7 +12,7 @@ pub(super) fn ease_car_value(car: &mut Car, vars: &RaceVars) {
     let was = car.eased_value;
     let mut value = was;
     ease_value(
-        vars.scene_switch.get(),
+        vars.scene_switch,
         car.value_jump_steps,
         car.eased_target,
         &mut value,

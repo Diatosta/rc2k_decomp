@@ -27,7 +27,7 @@ pub(super) fn texture_and_mud(
     shared: &RaceShared,
     mud: &crate::memory::owned::Owned<Vec<u8>>,
 ) -> Result<u32, Refused> {
-    let n: u32 = shared.vars.get().mud_texture.get();
+    let n: u32 = shared.vars().mud_texture;
     if n > rc2k_core::race::mud::MOST_TEXTURE {
         return Err(BadInput("a mud texture past 3 (the map would be read past its end)").into());
     }

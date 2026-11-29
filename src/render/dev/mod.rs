@@ -9,7 +9,6 @@
 //! | `RC2K_DUMP=n` | write the n-th flush of 1000 fans or more to `rc2k_frame_dump.bin` |
 //! | `RC2K_FAN_HASH` | log a hash of every race flush's commands |
 //! | `RC2K_SEETHRU_AREA`, `RC2K_SEETHRU_DUMP` | the see-through areas' pixel measurement and its dumps |
-//! | `RC2K_GL_BENCH=n` | the GL thread's bench of one part in n |
 //! | `RC2K_GPU_CUT` | the GPU draw's cut list (also the debug window's Switches) |
 //! | `RC2K_GPU_TIME=n` | the GPU's wait measured every n-th frame |
 //! | `RC2K_BACKGROUND_CHECK`, `RC2K_CHECK_SAME` | the GPU's second drawing and its comparison |
@@ -39,8 +38,6 @@ pub struct DevSwitches {
     pub seethru: bool,
     /// `RC2K_SEETHRU_DUMP`: the folder for the dumps.
     pub seethru_dump: Option<PathBuf>,
-    /// `RC2K_GL_BENCH`: the bench measures every this many parts.
-    pub gl_bench_every: Option<u32>,
     /// `RC2K_GPU_CUT`: the list of cuts.
     pub gpu_cut: Option<String>,
     /// `RC2K_GPU_TIME`: the frames between waits.
@@ -64,9 +61,6 @@ impl DevSwitches {
             fan_hash: set("RC2K_FAN_HASH"),
             seethru: text("RC2K_SEETHRU_AREA").is_some_and(|v| v != "0" && !v.is_empty()),
             seethru_dump: std::env::var_os("RC2K_SEETHRU_DUMP").map(Into::into),
-            gl_bench_every: text("RC2K_GL_BENCH")
-                .and_then(|v| v.trim().parse().ok())
-                .filter(|&n| n > 0),
             gpu_cut: text("RC2K_GPU_CUT"),
             gpu_time_every: text("RC2K_GPU_TIME").and_then(|v| v.trim().parse().ok()),
             #[cfg(not(handheld))]

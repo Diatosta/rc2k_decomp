@@ -1,11 +1,12 @@
 //! The first input device's record is given a controller and its settings, and the input thread
-//! is asked to give the device back and acquire it again (command 1, device 0): `controller` the
-//! given controller, `sensitivity` the given sensitivity, `kind` the sensitivity (2 for 0),
-//! `axis_code` the given axes' code, `strength` 0, `dead_zone` and `end_zone` the given zones.
-//! Not DirectInput itself: the request is the input thread's to act on. Refuses (before
-//! anything) no first record.
+//! is asked to give the device back and acquire it again (`DeviceCommand::Reacquire`, device 0):
+//! `controller` the given controller, `sensitivity` the given sensitivity, `kind` the one it gives (the combined
+//! kind for 0), `axis_code` the given axes' code, `strength` 0, `dead_zone` and `end_zone` the
+//! given zones. The request is the input thread's to act on. Refuses
+//! (before anything) a sensitivity past 3.
 
 use crate::errors::BadInput;
+use rc2k_core::input::devices::DeviceCommand;
 
 /// See the header.
 pub fn request_device_setup(
@@ -16,23 +17,26 @@ pub fn request_device_setup(
     end_zone: u32,
     input: &crate::input::owner::Input,
 ) -> Result<(), BadInput> {
-    let Some(record) = input.devices.device(0) else {
-        return Err(BadInput("no first input device record"));
-    };
     let s = rc2k_core::input::joystick::device_setup(
         controller,
         sensitivity,
         axis_code,
         dead_zone,
         end_zone,
-    );
-    record.controller.set(s.controller);
-    record.sensitivity.set(s.sensitivity);
-    record.kind.set(s.kind);
-    record.axis_code.set(s.axis_code);
-    record.strength.set(s.strength);
-    record.dead_zone.set(s.dead_zone);
-    record.end_zone.set(s.end_zone);
-    input.devices.input_command.set(1);
+    )?;
+    {
+        let mut record = input.devices.slot(0)?.record();
+        record.controller = s.controller;
+        record.sensitivity = s.sensitivity;
+        record.kind = Some(s.kind);
+        record.axis_code = s.axis_code;
+        record.strength = s.strength;
+        record.dead_zone = s.dead_zone;
+        record.end_zone = s.end_zone;
+    }
+    input
+        .devices
+        .commands
+        .post(DeviceCommand::Reacquire { device: 0 });
     Ok(())
 }

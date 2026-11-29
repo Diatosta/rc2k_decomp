@@ -8,7 +8,7 @@
 pub struct Pen<'a> {
     pub polygons: &'a crate::scene::polygon_work_store::PolygonWork,
     /// The vertex buffer (the game's thread's part's: the HUD draws after the parts).
-    pub vertices: &'a crate::d3d::vertices_store::PolygonVertices,
+    pub vertices: &'a crate::draw_calls::fans::vertices_store::PolygonVertices,
     /// That part, whose render states the HUD's batches set and draw with.
     pub part: &'a crate::scene::scratch_store::PartScratch,
     pub system: &'a crate::system::owner::System,

@@ -1,7 +1,7 @@
 //! The name plates: texts drawn into the views' plate textures (`race::update_name_plates` ->
 //! `race::draw_name_plate` / `race::draw_plate_by_id` / `race::draw_time_plate`). A plate's surface
-//! is locked (`d3d::lock_texture`), cleared and written with `text::draw_text_keep_regs`, then
-//! unlocked (`d3d::unlock_texture`).
+//! is locked (`draw_calls::texture_store::lock_texture`), cleared and written with `text::draw_text_keep_regs`, then
+//! unlocked (`draw_calls::texture_store::unlock_texture`).
 
 use crate::errors::Refused;
 use crate::gfx::owner::Gfx;
@@ -9,7 +9,7 @@ use crate::race::owner::Race;
 use crate::race::owner_frame::Frame;
 use crate::strings::owner::Strings;
 
-/// Draws a name on slot `slot`'s surface, locked and unlocked (`d3d::lock_texture`; nothing is
+/// Draws a name on slot `slot`'s surface, locked and unlocked (`draw_calls::texture_store::lock_texture`; nothing is
 /// drawn when it fails): three lines' height is cleared and text `text` is drawn three times in
 /// the name font (box 0x168 wide) at x 4, -0x74, -0xEC and y 0, a line, two lines (a long name
 /// wrapped over the plate's three rows).
@@ -20,7 +20,9 @@ fn draw_name_plate(
 ) -> Result<(), Refused> {
     let fonts = &gfx.fonts;
     let text = text.into();
-    use crate::d3d::{lock_texture::lock_texture_in, unlock_texture::unlock_texture};
+    use crate::draw_calls::texture_store::{
+        lock_texture::lock_texture_in, unlock_texture::unlock_texture,
+    };
     if !lock_texture_in(gfx, slot)? {
         return Ok(());
     }
@@ -30,7 +32,7 @@ fn draw_name_plate(
     crate::gfx::rows::clear_surface_rows(0, name_rows(line), gfx)?;
     fonts.font_block.game_fonts[2].update(|f| f.box_width = NAME_BOX);
     for (x, y) in name_places(line) {
-        draw_text_in_game(&fonts.font_block.game_fonts[2], text, x, y, gfx)?;
+        draw_plate_text(&fonts.font_block.game_fonts[2], text, x, y, gfx)?;
     }
     unlock_texture(gfx, slot)?;
     Ok(())
@@ -61,7 +63,9 @@ fn draw_plate_by_id(
 /// the name's three lines: two lines and three rows are cleared, and the texts at `label_behind`
 /// and `label_ahead` are drawn in the time font (box 0x80 wide) at x 4, y three and four lines.
 fn draw_time_plate(frame: &Frame, slot: u32, gfx: &'static Gfx) -> Result<(), Refused> {
-    use crate::d3d::{lock_texture::lock_texture_in, unlock_texture::unlock_texture};
+    use crate::draw_calls::texture_store::{
+        lock_texture::lock_texture_in, unlock_texture::unlock_texture,
+    };
     if !lock_texture_in(gfx, slot)? {
         return Ok(());
     }
@@ -84,7 +88,7 @@ fn draw_time_plate(frame: &Frame, slot: u32, gfx: &'static Gfx) -> Result<(), Re
             .flat_map(|d| d.to_le_bytes())
             .collect();
         gfx.fonts.font_block.game_fonts[3].update(|f| f.box_width = TIME_BOX);
-        draw_bytes_in_game(&gfx.fonts.font_block.game_fonts[3], &text, x, y, gfx)?;
+        draw_plate_bytes(&gfx.fonts.font_block.game_fonts[3], &text, x, y, gfx)?;
     }
     unlock_texture(gfx, slot)?;
     Ok(())
@@ -166,25 +170,25 @@ pub(super) fn update_name_plates(
         b.notice_last = asked;
         b.notice_id = 0;
         b.notice_counter = 1;
-        b.notice_shown = 1;
+        b.notice_shown = true;
     }
     Ok(())
 }
 
 /// Draws `text` in `font` at (`x`, `y`) on the plate's surface (as `text::draw_text_keep_regs`);
 /// returns whether it was too wide.
-pub(super) fn draw_text_in_game(
+pub(super) fn draw_plate_text(
     font: &crate::gfx::typefaces::FontObject,
     text: impl Into<crate::memory::place::BytePlace>,
     x: u32,
     y: u32,
     gfx: &'static crate::gfx::owner::Gfx,
 ) -> Result<bool, Refused> {
-    draw_bytes_in_game(font, &text.into().bytes("a name plate's text")?, x, y, gfx)
+    draw_plate_bytes(font, &text.into().bytes("a name plate's text")?, x, y, gfx)
 }
 
-/// As `draw_text_in_game`, the text's bytes in hand.
-pub(super) fn draw_bytes_in_game(
+/// As `draw_plate_text`, the text's bytes in hand.
+pub(super) fn draw_plate_bytes(
     font: &crate::gfx::typefaces::FontObject,
     text: &(impl rc2k_core::strings::bytes::Bytes + ?Sized),
     x: u32,

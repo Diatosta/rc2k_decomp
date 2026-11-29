@@ -33,12 +33,12 @@ pub(super) fn feel_ground(c: &GroundInputs<'_>, car: &mut Car) -> Result<(), Ref
         car.wheel_squeeze[2].to_bits(),
         car.wheel_squeeze[3].to_bits(),
     ]);
-    car.front_wheels_off = u32::from(off.front);
-    car.rear_wheels_off = u32::from(off.back);
-    car.all_wheels_off = u32::from(off.all);
-    let driven = u32::from(off.driven(car.drive_kind));
+    car.front_wheels_off = off.front;
+    car.rear_wheels_off = off.back;
+    car.all_wheels_off = off.all;
+    let driven = off.driven(car.drive_kind);
     car.driven_wheels_off = driven;
-    if driven == 0 {
+    if !driven {
         car.stuck_count = 0;
     }
     // The face's word is not kept; the read still refuses a face outside the course.

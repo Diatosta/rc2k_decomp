@@ -2,9 +2,9 @@
 //! picked through the list (`draw_polygon.rs` has an entry's layout).
 
 use crate::errors::BadInput;
-use crate::memory::session::PlainDword;
 pub use crate::scene::draw_polygon::{ENTRIES, MOST};
 use crate::scene::polygon_store::{PolygonEntry, PolygonWork};
+use std::cell::Cell;
 
 /// The work table's entry `n` (the 64 of the polygon, then the 64 kept for the fan) in the
 /// drawing part's work. A number past the table is refused.
@@ -17,13 +17,13 @@ pub fn entry(work: &PolygonWork, n: usize) -> Result<&PolygonEntry, BadInput> {
 /// The list's cell `n`. The list has room for 64 numbers, and a polygon of more vertices (up to
 /// `MOST`, or a clip's up to twice that) goes on into the old list's place and the gap after
 /// it, which the old list's cells share.
-pub fn list_cell(work: &PolygonWork, n: usize) -> &PlainDword {
+pub fn list_cell(work: &PolygonWork, n: usize) -> &Cell<u32> {
     let after_list = n.wrapping_sub(work.list.len());
     let after_old = after_list.wrapping_sub(work.old_list.len());
     work.list
         .get(n)
         .or_else(|| work.old_list.get(after_list))
-        .or_else(|| work.reserved_2400.get(after_old))
+        .or_else(|| work.list_overflow.get(after_old))
         .unwrap_or_else(|| {
             crate::fatal::raise::end(
                 "a polygon list cell past the lists",
@@ -33,7 +33,7 @@ pub fn list_cell(work: &PolygonWork, n: usize) -> &PlainDword {
 }
 
 /// The list kept before a clip, cell `n`: the list's cell 64 + `n` (as `list_cell`).
-pub fn old_list_cell(work: &PolygonWork, n: usize) -> &PlainDword {
+pub fn old_list_cell(work: &PolygonWork, n: usize) -> &Cell<u32> {
     list_cell(work, work.list.len() + n)
 }
 
@@ -107,25 +107,26 @@ pub fn texture_info_byte(
 /// A polygon's entries: on the stack for all but the largest polygons.
 pub type Listed<'w> = smallvec::SmallVec<[&'w PolygonEntry; 32]>;
 
-/// The polygon's entries in the list's order. Refuses more vertices than the vertex buffer
-/// holds and a list entry past the table.
-pub fn listed<'w>(
+/// The polygon's entries in the list's order, pushed on `entries` (empty). Refuses more
+/// vertices than the vertex buffer holds and a list entry past the table. The list is the
+/// caller's, not returned: it is a few hundred bytes, which each return would copy.
+pub fn list_into<'w>(
     work: &'w PolygonWork,
     poly: &crate::scene::polygon_work_store::PolygonWork,
-) -> Result<Listed<'w>, BadInput> {
+    entries: &mut Listed<'w>,
+) -> Result<(), BadInput> {
     let count: u32 = poly.scalars.borrow().polygon_vertex_count;
     if count > MOST {
         return Err(BadInput("a polygon of more than 256 vertices"));
     }
-    (0..count as usize)
-        .map(|n| {
-            let number: u32 = list_cell(work, n).get();
-            if number >= ENTRIES {
-                return Err(BadInput("a list entry past the work table"));
-            }
-            entry(work, number as usize)
-        })
-        .collect()
+    for n in 0..count as usize {
+        let number: u32 = list_cell(work, n).get();
+        if number >= ENTRIES {
+            return Err(BadInput("a list entry past the work table"));
+        }
+        entries.push(entry(work, number as usize)?);
+    }
+    Ok(())
 }
 
 #[cfg(test)]

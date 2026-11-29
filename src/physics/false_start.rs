@@ -17,7 +17,6 @@ use rc2k_core::physics::start::CarStart;
 // Core: `rc2k_core::physics::start::CarStart::false_start`.
 pub fn false_start(
     inputs: &ResetInputs<'_>,
-    scene: &crate::scene::owner::Scene,
     net_race: &rc2k_core::net::net_race::NetRaceSlot,
 ) -> Result<(), Refused> {
     let mut car = inputs.shared.car_mut();
@@ -51,7 +50,7 @@ pub fn false_start(
     car.notice_time_b = notice.second_time;
     drop(car);
     if done.put_back {
-        { crate::race::car_starts::start_car(inputs, scene, net_race) }?;
+        { crate::race::car_starts::start_car(inputs, net_race) }?;
     }
     Ok(())
 }

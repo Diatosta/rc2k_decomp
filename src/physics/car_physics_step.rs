@@ -44,21 +44,19 @@ use crate::race::owner_course::Course;
 fn motion(
     course: &Course,
     matrices: &DrawPlain<SceneMatrices>,
-    switches: crate::race::switches_store::FrameSwitchesRef<'_>,
     physics_tables: &PhysicsTables,
     car: &mut Car,
-    scene: &crate::scene::owner::Scene,
 ) {
     ph::move_car::move_car(car, &course.numbers);
     ph::spin_matrix::spin_matrix(course, matrices, car);
-    ph::lever_pushes::lever_pushes(&course.numbers, switches, physics_tables, car);
-    crate::race::start_place::invert_car_matrix(course, car, scene);
+    ph::lever_pushes::lever_pushes(&course.numbers, physics_tables, car);
+    crate::race::start_place::invert_car_matrix(course, car);
     ph::update_car_angles::update_car_angles(course, car);
 }
 
 /// The steps. Each callee reads what it needs from memory.
 pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refused> {
-    let (sound, scene) = (o.sound, o.scene);
+    let (sound, reads) = (o.sound, o.scene.physics_reads());
     let inputs = crate::physics::step_inputs::StepInputs::of(race);
     ph::stir_car_word::stir_car_word(&mut race.shared.car_mut());
     ph::load_car_specs::load_car_specs(
@@ -66,13 +64,13 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
         &race.course,
         &mut race.shared.physics_tables_mut(),
         &mut race.shared.car_mut(),
-        race.gear(),
+        &mut race.gear_mut(),
     )?;
     ph::make_gear_ratios::make_gear_ratios(
         &race.shared.car(),
         &mut race.shared.physics_tables_mut(),
         &race.course.numbers,
-        race.gear(),
+        &race.gear(),
     )?;
     ph::store_motion_length::store_motion_length(&mut race.shared.car_mut());
     ph::set_handling::set_handling(
@@ -89,16 +87,16 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
     }
     let vertical = loaded(race.shared.car().velocity.bits_at(1));
     race.shared.physics_tables_mut().vertical_speed = vertical;
-    race.shared.car_mut().contact_flag = 0;
+    race.shared.car_mut().contact_flag = false;
     race.shared.car_mut().contact_point = [0.0; 3];
     race.shared.car_mut().contact_depth = 0.0;
-    crate::race::start_place::invert_car_matrix(&race.course, &mut race.shared.car_mut(), scene);
+    crate::race::start_place::invert_car_matrix(&race.course, &mut race.shared.car_mut());
     ph::feel_ground::feel_ground(&inputs.ground(), &mut race.shared.car_mut())?;
     ph::start_skid_mark::start_skid_mark(&mut race.shared.car_mut());
     ph::probe_and_keep::probe_and_keep(&inputs.ground(), &mut race.shared.car_mut())?;
-    ph::ease_car_value::ease_car_value(&mut race.shared.car_mut(), race.shared.vars.get());
-    ph::count_down_timers::count_down_timers(&mut race.shared.car_mut(), race.shared.vars.get());
-    ph::wheel_surfaces::wheel_surfaces(&inputs.wheels(), scene, &mut race.shared.car_mut())?;
+    ph::ease_car_value::ease_car_value(&mut race.shared.car_mut(), &race.shared.vars());
+    ph::count_down_timers::count_down_timers(&mut race.shared.car_mut(), &race.shared.vars());
+    ph::wheel_surfaces::wheel_surfaces(&inputs.wheels(), &mut race.shared.car_mut())?;
     ph::surface_noise::surface_noise(
         crate::race::prefs_store::StagePrefsRef::Store(&race.course.stage_prefs),
         &race.course.numbers,
@@ -117,8 +115,8 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
         &race.course.numbers,
     );
     ph::set_downforce::set_downforce(&race.shared.car(), &mut race.shared.physics_tables_mut());
-    ph::gearbox_step::gearbox_step(&race.course.numbers, &race.shared, race.gear())?;
-    { ph::drive_force::drive_force(&race.course, &race.shared, race.gear(), scene) }?;
+    ph::gearbox_step::gearbox_step(&race.course.numbers, &race.shared, &race.gear())?;
+    { ph::drive_force::drive_force(&race.course, &race.shared, &race.gear()) }?;
     // The side speed held within the limit.
     let value = race.shared.car().local_velocity.at(0);
     race.shared.car_mut().side_speed_held = value;
@@ -133,19 +131,17 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
         &race.course.numbers,
         race.course.grip_change(),
         race.engine_tables(),
-        scene,
     );
     ph::drive_wheels_step::drive_wheels_step(
         &race.course,
-        race.shared.vars.get(),
+        &race.shared.vars(),
         &mut race.shared.physics_tables_mut(),
         race.physics.wheel_work(),
         &mut race.shared.car_mut(),
-        scene,
     )?;
     ph::settle_drive_speeds::settle_drive_speeds(&race.course.numbers, &race.shared)?;
-    ph::free_rev_in_neutral::free_rev_in_neutral(&race.course, &race.shared, race.gear(), scene);
-    ph::free_rev_clutch::free_rev_clutch(&race.course, &race.shared, race.gear(), scene)?;
+    ph::free_rev_in_neutral::free_rev_in_neutral(&race.course, &race.shared, &race.gear());
+    ph::free_rev_clutch::free_rev_clutch(&race.course, &race.shared, &race.gear())?;
     // The engine's speed held.
     if race.shared.car().brake == 0 {
         hold_low(
@@ -171,7 +167,6 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
         &race.physics.probes().borrow(),
         &race.course.numbers,
         &race.shared,
-        scene,
     );
     ph::crash_contact::crash_contact(&inputs.contact(sound), &mut race.shared.car_mut())?;
     ph::apply_wheel_forces::apply_wheel_forces(
@@ -188,10 +183,8 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
     motion(
         &race.course,
         &race.frame.matrices,
-        crate::race::switches_store::FrameSwitchesRef::Store(&race.shared.switches),
         &race.shared.physics_tables(),
         &mut race.shared.car_mut(),
-        scene,
     );
     race.shared.physics_tables_mut().top_speed = rounded_value(ph::vector_length::vector_length(
         &race.shared.car().velocity,
@@ -203,11 +196,7 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
         ph::feel_ground::feel_ground(&inputs.ground(), &mut race.shared.car_mut())?;
 
         ph::crossed_edge::crossed_edge(&inputs.contact(sound), &mut race.shared.car_mut())?;
-        ph::wall_contacts::wall_contacts(
-            &inputs.contact(sound),
-            scene,
-            &mut race.shared.car_mut(),
-        )?;
+        ph::wall_contacts::wall_contacts(&inputs.contact(sound), &mut race.shared.car_mut())?;
         ph::ground_contact::ground_contact(&inputs.contact(sound), &mut race.shared.car_mut())?;
         {
             ph::car_collisions::car_collisions(
@@ -217,7 +206,7 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
         }?;
         ph::face_contacts::face_contacts(
             &inputs.contact(sound),
-            scene,
+            &reads,
             &mut race.shared.car_mut(),
         )?;
         ph::keep_motion::keep_motion(&race.shared.car(), &mut race.shared.physics_tables_mut());
@@ -248,10 +237,8 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
         motion(
             &race.course,
             &race.frame.matrices,
-            crate::race::switches_store::FrameSwitchesRef::Store(&race.shared.switches),
             &race.shared.physics_tables(),
             &mut race.shared.car_mut(),
-            scene,
         );
         race.shared.physics_tables_mut().clear_place_count = 0;
         let step = race.shared.physics_tables().contact_step.wrapping_add(1);
@@ -265,7 +252,7 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
                 &mut race.shared.car_mut(),
                 &race.shared.physics_tables(),
             );
-            ph::find_clear_place::find_clear_place(&inputs.clear_place(sound), scene)?;
+            ph::find_clear_place::find_clear_place(&inputs.clear_place(sound), &reads)?;
             break;
         }
     }
@@ -277,13 +264,12 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
         ph::limit_motion::limit_motion(&mut race.shared.car_mut(), &race.shared.physics_tables());
     }
     ph::feel_ground::feel_ground(&inputs.ground(), &mut race.shared.car_mut())?;
-    ph::reset_when_stuck::reset_when_stuck(&inputs.reset(), scene)?;
+    ph::reset_when_stuck::reset_when_stuck(&inputs.reset())?;
     let view_turn = race.frame.view_kept.borrow().view_turn_matrix;
     ph::engine_sound::engine_sound(&race.course.numbers, &view_turn, &race.shared, sound)?;
     ph::spin_wheels::spin_wheels(&mut race.shared.car_mut(), &race.course.numbers);
     ph::track_checkpoints::track_checkpoints(
         &inputs.checkpoints(),
-        scene,
         sound,
         o.audio,
         &mut race.shared.car_mut(),
@@ -297,10 +283,10 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
     ph::count_down_notice::count_down_notice(&mut race.shared.car_mut());
     ph::accumulate_mud::accumulate_mud(
         &race.shared.car(),
-        race.shared.vars.get(),
+        &mut race.shared.vars_mut(),
         race.kind_tables(),
     );
-    x87_1(race, race.course.numbers.half);
+    set_speed_changes(race, race.course.numbers.half);
     ph::store_motion_length::store_motion_length(&mut race.shared.car_mut());
     ph::damage_step::damage_step(
         &mut race.shared.car_mut(),
@@ -313,7 +299,7 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
         &view_turn,
         &race.shared,
         race.kind_tables(),
-        scene,
+        &reads,
         sound,
     )?;
     ph::damage_notices::damage_notices(&mut race.shared.car_mut(), &mut race.physics.damage_mut())?;
@@ -329,8 +315,8 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
         .listed_car_sounds
         .get(car_number)
         .ok_or(BadInput("a car number past the eight"))?;
-    if listed != u32::MAX {
-        ph::camera_frame::camera_frame(&inputs.camera(), scene, &mut race.shared.car_mut())?;
+    if listed.is_some() {
+        ph::camera_frame::camera_frame(&inputs.camera(), &mut race.shared.car_mut())?;
     }
     ph::hold_spin_on_ground::hold_spin_on_ground(
         &mut race.shared.car_mut(),
@@ -340,9 +326,9 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
         &race.course.numbers,
         &mut race.shared.work_mut(),
         &mut race.shared.car_mut(),
-        scene,
+        &reads,
     )?;
-    ph::car_lighting::car_lighting(&inputs.lighting(), scene, &mut race.shared.car_mut())?;
+    ph::car_lighting::car_lighting(&inputs.lighting(), &reads, &mut race.shared.car_mut())?;
     ph::sum_forces::sum_forces(
         &race.course.numbers,
         &race.shared.physics_tables(),
@@ -350,7 +336,7 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
     );
     ph::blend_wheel_load::blend_wheel_load(&mut race.shared.car_mut(), &race.course.numbers);
     ph::share_engine_sound::share_engine_sound(&race.shared.car(), sound, &race.shared.work())?;
-    ph::false_start::false_start(&inputs.reset(), scene, &o.net.race_slot)?;
+    ph::false_start::false_start(&inputs.reset(), &o.net.race_slot)?;
     ph::value_notice::value_notice(&mut race.shared.car_mut());
     Ok(())
 }
@@ -364,21 +350,15 @@ pub fn car_physics_step(o: crate::owners::Owners<'static>, race: &Race) -> Resul
 
 // ---- the x87 arithmetic ----
 
-/// The game's x87 arithmetic as plain Rust over `X`, on the variables
-/// named below (`[name]`: a float; `int [..]`: a whole number; `ext [..]`: 80 bits):
-/// `[mean_drive_speed] = ([drive_speed_a] + [drive_speed_b]) * [half]`
-/// `[vertical_speed_change] = [car vertical velocity] - [vertical_speed]`
-fn x87_1(race: &Race, half: crate::memory::session::ConstFloat) {
-    let t0 = race.shared.car().drive_speed_a.ld();
-    let t1 = race.shared.car().drive_speed_b.ld();
-    let t2 = t0 + t1;
-    let t3 = half.ld();
-    let t4 = t2 * t3;
-    race.shared.car_mut().mean_drive_speed.st(t4);
-    let t5 = race.shared.car().velocity.ld(1);
-    let t6 = race.shared.physics_tables().vertical_speed.ld();
-    let t7 = t5 - t6;
-    race.shared.car_mut().vertical_speed_change.st(t7);
+/// `[mean_drive_speed] = ([drive_speed_a] + [drive_speed_b]) * [half]` and
+/// `[vertical_speed_change] = [car vertical velocity] - [vertical_speed]`, as plain Rust over `X`.
+fn set_speed_changes(race: &Race, half: crate::memory::session::ConstFloat) {
+    let mean =
+        (race.shared.car().drive_speed_a.ld() + race.shared.car().drive_speed_b.ld()) * half.ld();
+    race.shared.car_mut().mean_drive_speed.st(mean);
+    let change =
+        race.shared.car().velocity.ld(1) - race.shared.physics_tables().vertical_speed.ld();
+    race.shared.car_mut().vertical_speed_change.st(change);
 }
 
 #[cfg(test)]
@@ -402,7 +382,7 @@ mod reference_vectors {
             }],
             ulps: 0,
             plain: |_| {
-                x87_1(
+                set_speed_changes(
                     race(),
                     crate::test_support::race_places::number_constant(".half"),
                 );

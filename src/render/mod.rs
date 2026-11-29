@@ -1,4 +1,4 @@
-//! The renderer's boundary: the frame's 3D as commands the game's Direct3D layer (`d3d::device`)
+//! The renderer's boundary: the frame's 3D as commands the game's draw-calls layer (`draw_calls::fans::noted`)
 //! notes, and a `Backend` that draws them. Everything the backends must agree on is here; each
 //! one's own way of drawing is in its file.
 
@@ -9,11 +9,14 @@ pub(crate) mod background;
 mod batches;
 mod canvas_rows;
 pub(crate) mod choice;
+mod counters;
 pub(crate) mod dev;
-#[cfg_attr(handheld, path = "frame_end_panel.rs")]
+mod flush;
 mod frame_end;
 mod gl_batching;
 pub(crate) mod gles;
+mod gpu_frame;
+pub(crate) mod mirror;
 pub(crate) mod wash;
 // The handheld has no Vulkan: its GPU is reached through `gles`, by the same name here.
 #[cfg(handheld)]
@@ -23,16 +26,22 @@ pub(crate) mod gpu;
 pub(crate) mod rasteriser;
 #[cfg(target_arch = "aarch64")]
 mod rasteriser_neon;
+pub(crate) mod sampling;
+pub(crate) mod session;
 mod small_frame;
 mod software;
+mod textures;
 
+pub use self::counters::COUNTERS;
 pub use self::frame_end::*;
-use std::collections::HashSet;
+pub(crate) use self::textures::{
+    keep_level_changes, noted_bytes, take_level_changes, texture_as_bgra,
+};
+pub use self::textures::{texture_gone, texture_written};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
-/// Direct3D's render states a command carries.
-pub const STATES: usize = 0x40;
+use rc2k_core::draw_calls::render_state::RenderState;
 
 /// A map keyed by texture ids: the ids are two small integers, which the std hasher's SipHash
 /// costs far more to hash than the lookup is worth (one per run of fans in a flush).
@@ -61,7 +70,7 @@ impl std::hash::Hasher for TextureIdHasher {
     }
 }
 
-/// A texture level of the Direct3D layer (`d3d::device`): the number of its surface and a
+/// A texture level of the draw-calls layer (`draw_calls::texture_store::levels`): the number of its surface and a
 /// serial no other level, past or present, has. A level let go and made again under the same
 /// surface number is another id, so what a cache holds under the old one is never taken for it.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -70,10 +79,13 @@ pub struct TextureId {
     pub serial: u32,
 }
 
+/// The bytes of a noted texture's pixel: every texture is 32-bit.
+pub const TEXEL_BYTES: usize = 4;
+
 /// A texture's first level as noted: which it is and how it is laid out.
 #[derive(Clone, Copy)]
 pub struct TextureNote {
-    /// The level, whose `len` bytes `d3d::device::level_bytes` hands out.
+    /// The level, whose `len` bytes `draw_calls::texture_store::levels::level_bytes` hands out.
     pub pixels: TextureId,
     pub len: usize,
     pub width: usize,
@@ -106,7 +118,7 @@ pub enum Command {
         /// In the list's `vertices`: a fan has no vertices of its own (an allocation each).
         vertices: VertexSpan,
         /// Shared between fans with the same states, which most of a frame's are.
-        states: std::sync::Arc<[u32; STATES]>,
+        state: std::sync::Arc<RenderState>,
         texture: Option<TextureNote>,
         /// The vertices' bounds on the screen: (left, top, right, bottom).
         bounds: (f32, f32, f32, f32),
@@ -188,7 +200,7 @@ impl CommandList {
     pub fn push_fan(
         &mut self,
         vertices: &[crate::render::rasteriser::Vertex],
-        states: std::sync::Arc<[u32; STATES]>,
+        state: std::sync::Arc<RenderState>,
         texture: Option<TextureNote>,
         bounds: (f32, f32, f32, f32),
     ) {
@@ -202,7 +214,7 @@ impl CommandList {
         }
         self.commands.push(Command::Fan {
             vertices: span,
-            states,
+            state,
             texture,
             bounds,
         });
@@ -271,7 +283,7 @@ pub fn give_back(mut list: CommandList) {
 pub enum TestCommand {
     Fan {
         vertices: Vec<crate::render::rasteriser::Vertex>,
-        states: std::sync::Arc<[u32; STATES]>,
+        state: std::sync::Arc<RenderState>,
         texture: Option<TextureNote>,
         bounds: (f32, f32, f32, f32),
     },
@@ -286,10 +298,10 @@ pub fn list(commands: impl IntoIterator<Item = TestCommand>) -> CommandList {
         match command {
             TestCommand::Fan {
                 vertices,
-                states,
+                state,
                 texture,
                 bounds,
-            } => list.push_fan(&vertices, states, texture, bounds),
+            } => list.push_fan(&vertices, state, texture, bounds),
             TestCommand::Clear(rect) => list.push_clear(rect),
         }
     }
@@ -346,12 +358,18 @@ fn flush_scale() -> u32 {
 static FLUSH_RACING: AtomicBool = AtomicBool::new(false);
 
 /// The percent of the menus' frame the window shows it at (the frame's place in the window,
-/// times the 3D's share), set by the platform when it is above 100; 0 when the frame is shown
-/// at its own size or less.
+/// times the 3D's share), set by the platform; 0 for a race's frame.
 static MENU_HIGH: AtomicU32 = AtomicU32::new(0);
 
-/// Sets the size the window shows a menu's frame at (`menu_high_percent`).
-pub fn set_menu_high(percent: u32) {
+/// Sets the size the window shows the frame at, for the menus' 3D of the next frames: the frame
+/// (`frame_width` wide) is placed `placed_width` wide in the window when `menu` says it is a
+/// menu's; a race's frame has no larger 3D.
+pub fn set_menu_high(menu: bool, placed_width: u64, frame_width: u64) {
+    let percent = if menu {
+        rc2k_core::gfx::render_scale::window_share(placed_width, frame_width, render_scale())
+    } else {
+        0
+    };
     MENU_HIGH.store(percent, Relaxed);
 }
 
@@ -359,12 +377,8 @@ pub fn set_menu_high(percent: u32) {
 /// is more than the frame's own size: the menus' models then keep the window's sharpness while
 /// the 2D stays the frame's pixels enlarged.
 fn menu_high_percent() -> Option<u32> {
-    let percent = MENU_HIGH.load(Relaxed);
-    (percent > 100 && !FLUSH_RACING.load(Relaxed)).then_some(percent)
+    rc2k_core::gfx::render_scale::menu_high(MENU_HIGH.load(Relaxed), FLUSH_RACING.load(Relaxed))
 }
-
-/// Whether the GPU holds the frame: the 3D of a race or of a menu on the GPU backend.
-static GPU_HOLDS_FRAME: AtomicBool = AtomicBool::new(false);
 
 /// Whether the GPU drew 3D since the last frame's end. A menu frame with none (a fade, a list
 /// of texts) goes back to the rasteriser's picture at its end, for 2D code that reads the
@@ -376,46 +390,40 @@ static GPU_DREW_THIS_FRAME: AtomicBool = AtomicBool::new(false);
 /// the GPU as a race's does: its 2D before and after the 3D is the canvas's written pixels, put
 /// over the target at each flush.
 pub fn draw(screen: (usize, usize), racing: bool, target: &Target, commands: CommandList) {
-    FLUSH_SCALE.store(if racing { render_scale() } else { 100 }, Relaxed);
+    FLUSH_SCALE.store(
+        rc2k_core::gfx::render_scale::flush_share(racing, render_scale()),
+        Relaxed,
+    );
     FLUSH_RACING.store(racing, Relaxed);
     if target.bits == 32 {
         let mut running = backend::lock();
-        if let Some(gpu) = running.as_mut().and_then(backend::Running::drawing) {
+        if let Some(running) = running.as_mut() {
+            target.require_tight_rows();
             // On the first one, the picture so far goes over as written pixels: the canvas is
             // whole.
-            if !GPU_HOLDS_FRAME.swap(true, Relaxed) {
+            if !gpu_frame::set_holds_frame(true) {
                 // The rasteriser's picture, written in place, unnoted.
                 target.note_all_rows_written();
             }
             GPU_DREW_THIS_FRAME.store(true, Relaxed);
-            gpu.draw(target, commands);
+            running.drawing().draw(target, commands);
             return;
         }
     }
-    let Some(commands) = frame_end::draw_on_gl(target, commands) else {
-        return;
-    };
     give_frame_back(target);
     // Whatever was noted for a GPU is on the canvas before the rasteriser draws.
-    crate::gfx::draw2d::quads::before_canvas_write();
+    gpu_frame::draw_noted_2d_on_canvas();
     software::Software { screen }.draw(target, commands);
-}
-
-/// Whether the GPU holds the frame now (the canvas is then only what the game wrote since the
-/// last flush).
-pub fn frame_on_gpu() -> bool {
-    GPU_HOLDS_FRAME.load(Relaxed)
 }
 
 /// The GPU's picture back in the canvas, if it holds the frame and something wants the true one.
 pub fn bring_back(target: &Target) {
-    if !GPU_HOLDS_FRAME.load(Relaxed) {
+    if !gpu_frame::holds_frame() {
         return;
     }
     let began = std::time::Instant::now();
     bring_back_now(target);
-    READ_BACKS.fetch_add(1, Relaxed);
-    READ_BACK_MICROS.fetch_add(began.elapsed().as_micros() as u64, Relaxed);
+    note_read_back(began);
 }
 
 /// The frames of a video being rendered, read back from the GPU one frame behind the game: the
@@ -440,46 +448,18 @@ fn frame_stays_on_gpu(racing: bool) -> bool {
 /// The frame back for good: the rasteriser draws from here.
 fn give_frame_back(target: &Target) {
     bring_back(target);
-    GPU_HOLDS_FRAME.store(false, Relaxed);
+    gpu_frame::set_holds_frame(false);
 }
 
-// ---- textures' changes ----
-
-/// The textures changed since a GPU last asked, by their ids.
-#[derive(Default)]
-pub(crate) struct TextureChanges {
-    /// Written: what a GPU holds of them is to be brought up again.
-    pub written: HashSet<TextureId>,
-    /// Gone (their memory given back): what a GPU holds of them is to be let go.
-    pub gone: HashSet<TextureId>,
-}
-
-impl TextureChanges {
-    fn note(&mut self, pixels: TextureId, gone: bool) {
-        if gone {
-            self.written.remove(&pixels);
-            self.gone.insert(pixels);
-        } else if !self.gone.contains(&pixels) {
-            self.written.insert(pixels);
-        }
-    }
-}
-
-static CHANGED_TEXTURES: Mutex<Option<TextureChanges>> = Mutex::new(None);
-
-/// Whether a GPU backend has started: only then are the textures' changes kept (nothing
+/// A GPU backend has started and keeps textures: their changes are kept from now on (nothing
 /// else asks for them).
-static GPU_STARTED: AtomicBool = AtomicBool::new(false);
-
-/// A GPU backend has started and keeps textures: their changes are kept from now on.
 pub(crate) fn gpu_started() {
-    crate::gfx::draw2d::quads::gpu_changed();
-    GPU_STARTED.store(true, Relaxed);
+    gpu_frame::set_started(true);
 }
 
 /// Whether a GPU backend is running: what started, not what was asked for.
 pub fn gpu_running() -> bool {
-    GPU_STARTED.load(Relaxed)
+    gpu_frame::started()
 }
 
 /// The renderer that draws the 3D now, as a wish names it: OpenGL, the GPU API (on the handheld
@@ -494,142 +474,18 @@ pub fn running_wish() -> choice::Wish {
     }
 }
 
-/// Whether the software renderer keeps smaller levels of textures (`software`): only then are
-/// the textures' changes kept for it (they tell it which levels are stale).
-static LEVELS_KEPT: AtomicBool = AtomicBool::new(false);
-
-static LEVEL_CHANGES: Mutex<Vec<TextureId>> = Mutex::new(Vec::new());
-
-/// From now on the textures' changes are kept for the software renderer's smaller levels.
-pub(crate) fn keep_level_changes() {
-    LEVELS_KEPT.store(true, Relaxed);
-}
-
-/// The textures written or gone since the last call (when `keep_level_changes` was called).
-pub(crate) fn take_level_changes() -> Vec<TextureId> {
-    std::mem::take(&mut *LEVEL_CHANGES.lock().unwrap())
-}
-
-fn note_texture_change(pixels: TextureId, gone: bool) {
-    if LEVELS_KEPT.load(Relaxed) {
-        LEVEL_CHANGES.lock().unwrap().push(pixels);
-    }
-    if GPU_STARTED.load(Relaxed) {
-        CHANGED_TEXTURES
-            .lock()
-            .unwrap()
-            .get_or_insert_default()
-            .note(pixels, gone);
-    }
-}
-
-/// The texture `pixels` is being written.
-pub fn texture_written(pixels: TextureId) {
-    note_texture_change(pixels, false);
-}
-
-/// The texture `pixels` is gone: its memory has been given back.
-pub fn texture_gone(pixels: TextureId) {
-    note_texture_change(pixels, true);
-}
-
-pub(crate) fn take_changed_textures() -> TextureChanges {
-    CHANGED_TEXTURES.lock().unwrap().take().unwrap_or_default()
-}
-
-/// A noted texture's bytes (`note.len` of them). A level that is gone while a fan still names it
-/// ends the program.
-pub(crate) fn noted_bytes<'a>(note: &TextureNote) -> &'a [u8] {
-    // SAFETY: `level_bytes`' promise. The noted fans are drawn (the rasteriser's tiles, the
-    // GPU's uploads, the dumps) only inside `d3d::device::flush`'s drawing, on the game's thread
-    // with its drawing threads joined before it returns, and the slices are dropped with that
-    // drawing (`'a` does not bind them: the callers' discipline). Every write to a level's
-    // pixels and every letting go of one flushes the noted drawing that reads it first
-    // (`lock_surface`, `hold_texture`, `copy_screen_to_system_texture`, `allocate_textures_now`
-    // before `make_texture` replaces a level, `release_all_textures`), so neither meets a
-    // slice that is still drawn from.
-    unsafe { crate::d3d::device::level_bytes(note.pixels) }.unwrap_or_else(|| {
-        crate::fatal::raise::end(
-            "a texture's pixels",
-            crate::errors::BadInput("a noted texture's level is gone"),
-        )
-    })
-}
-
-/// A texture's pixels as bytes of 0xAARRGGBB, its rows without gaps.
-pub(crate) fn texture_as_bgra(note: &TextureNote) -> Vec<u8> {
-    pixels_as_bgra(noted_bytes(note), note)
-}
-
-/// `pixels`, laid out as `note` says, as bytes of 0xAARRGGBB, its rows without gaps. A pixel
-/// past the end of `pixels` counts as zero bits.
-fn pixels_as_bgra(pixels: &[u8], note: &TextureNote) -> Vec<u8> {
-    let mut out = Vec::with_capacity(note.width * note.height * 4);
-    // How a pixel's raw bits become 0xAARRGGBB (`rasteriser::to_argb`), worked out once.
-    enum Convert {
-        /// A 16-bit format: its table.
-        Table(std::sync::Arc<Vec<u32>>),
-        /// 32 bits already laid out as 0xAARRGGBB (or with no alpha, which is made full).
-        Same {
-            alpha: u32,
-        },
-        Masks,
-    }
-    let m = note.masks;
-    let convert = if note.bytes == 2 {
-        Convert::Table(crate::render::rasteriser::table_for(&m))
-    } else if note.bytes == 4
-        && m[0] == 0xFF
-        && m[1] == 0xFF00
-        && m[2] == 0xFF_0000
-        && (m[3] == 0 || m[3] == 0xFF00_0000)
-    {
-        Convert::Same {
-            alpha: if m[3] == 0 { 0xFF00_0000 } else { 0 },
-        }
-    } else {
-        Convert::Masks
-    };
-    for y in 0..note.height {
-        let start = y * note.pitch;
-        // A whole row inside the pixels, in one of the two usual layouts: converted as a run.
-        let row = pixels.get(start..start + note.width * note.bytes);
-        match (row, &convert) {
-            (Some(row), Convert::Table(table)) => {
-                for pixel in row.as_chunks::<2>().0 {
-                    let argb = table[u16::from_le_bytes(*pixel) as usize & 0xFFFF];
-                    out.extend_from_slice(&argb.to_le_bytes());
-                }
-            }
-            (Some(row), Convert::Same { alpha }) => {
-                for pixel in row.as_chunks::<4>().0 {
-                    let argb = u32::from_le_bytes(*pixel) | alpha;
-                    out.extend_from_slice(&argb.to_le_bytes());
-                }
-            }
-            // Any other layout, or a row that runs past the pixels: pixel by pixel.
-            _ => {
-                for x in 0..note.width {
-                    let at = start + x * note.bytes;
-                    let mut raw = [0u8; 4];
-                    if let Some(from) = pixels.get(at..at + note.bytes) {
-                        raw[..note.bytes].copy_from_slice(from);
-                    }
-                    let pixel = u32::from_le_bytes(raw);
-                    let argb = match &convert {
-                        Convert::Table(table) => table[pixel as usize & 0xFFFF],
-                        Convert::Same { alpha } => pixel | alpha,
-                        Convert::Masks => crate::render::rasteriser::to_argb(pixel, &m),
-                    };
-                    out.extend_from_slice(&argb.to_le_bytes());
-                }
-            }
-        }
-    }
-    out
-}
-
 impl Target {
+    /// Ends the program unless the rows have no gap (`pitch` is `width * 4`): the GL and GPU
+    /// backends read and write the canvas as `height` rows of `width` pixels.
+    fn require_tight_rows(&self) {
+        if self.pitch != self.width * 4 {
+            crate::fatal::raise::end(
+                "render::draw",
+                crate::errors::BadInput("a 32-bit target whose rows are wider than its pixels"),
+            );
+        }
+    }
+
     /// `f` on the screen's rows: for the backends, which draw while the game's code waits for
     /// the call (nothing else writes the canvas meanwhile).
     fn with_canvas<R>(&self, f: impl FnOnce(&mut [u8]) -> R) -> R {
@@ -701,53 +557,11 @@ impl Target {
     }
 }
 
-/// For the timing line (`platform::show`): fans drawn and the microseconds
-/// spent drawing them (at the flushes).
-pub static FANS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub static RASTER_MICROS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// The flushes that drew something and the pixels written (for `platform::report_timing`).
-/// The parallel drawing's wall time and the threads' time inside the tiles (summed), in
-/// microseconds: how well the tiles keep the threads busy.
-pub static PARALLEL_MICROS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub static TILE_MICROS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub static FLUSHES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub static PIXELS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// The GPU's frames read back into the canvas, and the textures (and their bytes) sent up to
-/// it (for `platform::report_timing`): the costs that vary along a stage on the handheld.
-pub static READ_BACKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-/// The time the game's thread spent in those read-backs, in microseconds.
-pub static READ_BACK_MICROS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub static UPLOADS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub static UPLOAD_BYTES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-/// The bytes of the canvas and of the retained background sent up to the PC's GPU backend.
-pub static CANVAS_UPLOAD_BYTES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-/// The PC's GPU backend's flushes, and how many of them sent canvas rows up.
-pub static GPU_FLUSHES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub static CANVAS_UPLOADS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub static BACKGROUND_UPLOAD_BYTES: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(0);
-/// The GPU's draw calls (a run of triangles drawn alike each): what the handheld's driver
-/// spends its time on.
-pub static GPU_DRAWS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-/// Of them, the draws by a scene program with no alpha test (`Batch::discard_free`), and
-/// the times the GL thread went from one of its scene programs to another within a flush.
-pub static GPU_FREE_DRAWS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub static GPU_PROGRAM_SWITCHES: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(0);
-/// The GL thread's time at its jobs, and the game's waiting to hand it one (its queue full),
-/// in microseconds: which of the two the frame waits for.
-pub static GL_BUSY_MICROS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub static GL_WAIT_MICROS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-/// Making the batches from the commands (the batching thread's time beside the GL's,
-/// `gl_batching`), and of the GL thread's time showing the target (its swap) (microseconds).
-pub static GL_BATCHING_MICROS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub static GL_SHOW_MICROS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
 #[cfg(test)]
 mod tests {
-    use super::{Command, CommandList, TestCommand, TextureChanges, TextureId, TextureMap, list};
+    use super::{Command, CommandList, RenderState, TestCommand, TextureId, TextureMap, list};
+    use rc2k_core::draw_calls::render_state::{STATES, StateWords};
+    use rc2k_core::scene::render_states::{ALPHA_BLEND_ENABLE, Z_WRITE_ENABLE};
 
     /// A scene of `count` commands as the game notes them: fans of 3 to 12 corners (most past
     /// six), runs of shared states, textures and clears between, from a fixed seed.
@@ -757,17 +571,17 @@ mod tests {
             state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             state
         };
-        let mut states = std::sync::Arc::new([0u32; super::STATES]);
+        let mut state = std::sync::Arc::new(RenderState::new([0; STATES]));
         (0..count)
             .map(|n| {
                 if next() % 29 == 0 {
                     return TestCommand::Clear([n, n + 1, n + 40, n + 30]);
                 }
                 if next() % 7 == 0 {
-                    let mut changed = *states;
-                    changed[0x1B] = next() % 2;
-                    changed[0x0E] = next() % 2;
-                    states = std::sync::Arc::new(changed);
+                    let mut changed: StateWords = *state.words();
+                    changed[ALPHA_BLEND_ENABLE as usize] = next() % 2;
+                    changed[Z_WRITE_ENABLE as usize] = next() % 2;
+                    state = std::sync::Arc::new(RenderState::new(changed));
                 }
                 let corners = 3 + (next() % 10) as usize;
                 let vertices = (0..corners)
@@ -797,7 +611,7 @@ mod tests {
                 });
                 TestCommand::Fan {
                     vertices,
-                    states: std::sync::Arc::clone(&states),
+                    state: std::sync::Arc::clone(&state),
                     texture,
                     bounds: (0.0, 0.0, 640.0, 480.0),
                 }
@@ -814,19 +628,19 @@ mod tests {
                 (
                     Command::Fan {
                         vertices,
-                        states,
+                        state,
                         texture,
                         bounds,
                     },
                     TestCommand::Fan {
                         vertices: want_vertices,
-                        states: want_states,
+                        state: want_state,
                         texture: want_texture,
                         bounds: want_bounds,
                     },
                 ) => {
                     assert_eq!(noted.fan_vertices(*vertices), &want_vertices[..], "{n}");
-                    assert!(std::sync::Arc::ptr_eq(states, want_states), "{n}");
+                    assert!(std::sync::Arc::ptr_eq(state, want_state), "{n}");
                     assert_eq!(
                         texture.map(|t| t.pixels),
                         want_texture.map(|t| t.pixels),
@@ -841,7 +655,7 @@ mod tests {
     }
 
     /// A scene noted in one list and the same scene noted by parts and joined in their order
-    /// (`d3d::device::put_noted`) read back as the scene, and give the same batches, plain and
+    /// (`draw_calls::fans::noted::put_noted`) read back as the scene, and give the same batches, plain and
     /// with second passes joined: the fans' vertices in their list draw what each fan's own did.
     #[test]
     fn a_scene_noted_whole_or_by_parts_reads_back_and_batches_the_same() {
@@ -918,136 +732,5 @@ mod tests {
             }),
             None
         );
-    }
-
-    /// The upload's conversion gives what `rasteriser::to_argb` gives for every pixel, in
-    /// each layout the fast paths take and one they do not.
-    #[test]
-    fn texture_conversion_matches_the_masks() {
-        let layouts: [(usize, [u32; 4]); 5] = [
-            (2, [0x001F, 0x07E0, 0xF800, 0]),
-            (2, [0x000F, 0x00F0, 0x0F00, 0xF000]),
-            (4, [0xFF, 0xFF00, 0xFF_0000, 0xFF00_0000]),
-            (4, [0xFF, 0xFF00, 0xFF_0000, 0]),
-            (4, [0xFF, 0xFF00, 0xFF_0000, 0x8000_0000]),
-        ];
-        for (bytes, masks) in layouts {
-            let (width, height) = (16usize, 16usize);
-            let mut state = 0x1234_5678u32;
-            let raw: Vec<u8> = (0..width * height * bytes)
-                .map(|_| {
-                    state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-                    (state >> 24) as u8
-                })
-                .collect();
-            let id = crate::d3d::device::test_level(raw.clone());
-            let note = super::TextureNote {
-                pixels: id,
-                len: raw.len(),
-                width,
-                height,
-                pitch: width * bytes,
-                bytes,
-                masks,
-            };
-            let got = super::texture_as_bgra(&note);
-            for (n, chunk) in raw.chunks_exact(bytes).enumerate() {
-                let mut word = [0u8; 4];
-                word[..bytes].copy_from_slice(chunk);
-                let want = crate::render::rasteriser::to_argb(u32::from_le_bytes(word), &masks);
-                assert_eq!(
-                    got[n * 4..n * 4 + 4],
-                    want.to_le_bytes(),
-                    "{bytes} {masks:x?} {n}"
-                );
-            }
-        }
-    }
-
-    /// Rows with a gap after them are read at the pitch, and pixels past the end of the bytes
-    /// (a last row cut short) count as zero bits, in every layout.
-    #[test]
-    fn texture_conversion_follows_the_pitch_and_a_short_end() {
-        let layouts: [(usize, [u32; 4]); 4] = [
-            (2, [0x001F, 0x07E0, 0xF800, 0]),
-            (4, [0xFF, 0xFF00, 0xFF_0000, 0xFF00_0000]),
-            (4, [0xFF, 0xFF00, 0xFF_0000, 0]),
-            (4, [0xFF, 0xFF00, 0xFF_0000, 0x8000_0000]),
-        ];
-        for (bytes, masks) in layouts {
-            let (width, height) = (5usize, 4usize);
-            let pitch = width * bytes + 6;
-            let mut state = 0x9E37_79B9u32;
-            // The last row lacks its last pixel and a byte of the one before.
-            let raw: Vec<u8> = (0..pitch * (height - 1) + (width - 1) * bytes - 1)
-                .map(|_| {
-                    state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-                    (state >> 24) as u8
-                })
-                .collect();
-            let note = super::TextureNote {
-                pixels: TextureId {
-                    surface: 0,
-                    serial: 0,
-                },
-                len: raw.len(),
-                width,
-                height,
-                pitch,
-                bytes,
-                masks,
-            };
-            let got = super::pixels_as_bgra(&raw, &note);
-            assert_eq!(got.len(), width * height * 4);
-            for y in 0..height {
-                for x in 0..width {
-                    let at = y * pitch + x * bytes;
-                    let mut word = [0u8; 4];
-                    if let Some(from) = raw.get(at..at + bytes) {
-                        word[..bytes].copy_from_slice(from);
-                    }
-                    let want = crate::render::rasteriser::to_argb(u32::from_le_bytes(word), &masks);
-                    let n = y * width + x;
-                    assert_eq!(
-                        got[n * 4..n * 4 + 4],
-                        want.to_le_bytes(),
-                        "{bytes} {masks:x?} {x} {y}"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn a_texture_gone_is_not_also_written() {
-        let p = |surface: u32| TextureId { surface, serial: 0 };
-        let mut changes = TextureChanges::default();
-        changes.note(p(1), false);
-        changes.note(p(1), false);
-        changes.note(p(2), false);
-        changes.note(p(2), true);
-        // Gone, then written again under the same id: still to be let go.
-        changes.note(p(3), true);
-        changes.note(p(3), false);
-        let mut written: Vec<_> = changes.written.iter().map(|t| t.surface).collect();
-        let mut gone: Vec<_> = changes.gone.iter().map(|t| t.surface).collect();
-        written.sort();
-        gone.sort();
-        assert_eq!(written, [1]);
-        assert_eq!(gone, [2, 3]);
-    }
-
-    #[test]
-    fn a_level_made_again_under_a_surface_is_another_id() {
-        let first = crate::d3d::device::test_level(vec![1; 4]);
-        let second = TextureId {
-            serial: first.serial.wrapping_add(1_000_000),
-            ..first
-        };
-        // SAFETY: nothing writes the test level.
-        unsafe {
-            assert_eq!(crate::d3d::device::level_bytes(first), Some(&[1u8; 4][..]));
-            assert_eq!(crate::d3d::device::level_bytes(second), None);
-        }
     }
 }

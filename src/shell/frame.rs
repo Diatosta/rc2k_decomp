@@ -7,14 +7,19 @@
 //! - `pump_messages_now`, `run_frame_now`: the window's events, then the frame's function.
 //! - `frame_counters`, `screen_size`, `screen_pixels`: the debug window's figures.
 
+#[cfg(phone)]
+use super::screen::input_window;
+use super::screen::{FRAMES_TO_SHOW, SCREEN, SHOWN, Screen};
+#[cfg(not(handheld))]
+use super::screen::{GPU_VIEW, WASH_TEXTURE};
 use super::{events, timing_report};
 #[cfg(not(handheld))]
 use crate::platform::ffi::sdl;
-use crate::platform::{FRAMES_TO_SHOW, SCREEN, SHOWN, Screen, pacing, timing};
 #[cfg(not(handheld))]
-use crate::platform::{GPU_VIEW, WASH_TEXTURE, safe_area};
+use crate::platform::safe_area;
 #[cfg(phone)]
-use crate::platform::{input_window, os, touch};
+use crate::platform::{os, touch};
+use crate::platform::{pacing, timing};
 use crate::program_log::log;
 use std::sync::atomic::Ordering;
 
@@ -29,7 +34,8 @@ fn show_frame(o: &crate::owners::Owners<'static>, screen: &Screen) -> Result<(),
     {
         // The framebuffer's mode first, its memory then the GPU's or ours.
         crate::platform::handheld::open_screen()?;
-        if let Some(target) = crate::d3d::device::screen(o.system.session.screen.get())
+        if let Some(target) =
+            crate::draw_calls::fans::noted::screen(&o.system.session.screen.copied())
             && crate::render::show_on_panel(
                 racing,
                 &target,
@@ -49,7 +55,8 @@ fn show_frame(o: &crate::owners::Owners<'static>, screen: &Screen) -> Result<(),
     {
         // The OpenGL backend's own window shows its frames itself (the debug UI, drawn through
         // SDL's renderer, is not over them).
-        if let Some(target) = crate::d3d::device::screen(o.system.session.screen.get())
+        if let Some(target) =
+            crate::draw_calls::fans::noted::screen(&o.system.session.screen.copied())
             && crate::render::show_on_gl_window(
                 racing,
                 &target,
@@ -64,9 +71,9 @@ fn show_frame(o: &crate::owners::Owners<'static>, screen: &Screen) -> Result<(),
         let renderer = screen.renderer;
         // A race on the GPU: its picture, the canvas's written pixels over it.
         let finishing = std::time::Instant::now();
-        let gpu_view = crate::d3d::device::screen(o.system.session.screen.get())
+        let gpu_view = crate::draw_calls::fans::noted::screen(&o.system.session.screen.copied())
             .and_then(|target| crate::render::finish_frame(racing, &target))
-            .map(|colour| crate::platform::make_view(renderer, colour))
+            .map(|colour| crate::shell::screen::make_view(renderer, colour))
             .is_some();
         timing::note_span(
             &timing::FINISH_MICROS,
@@ -164,13 +171,7 @@ fn show_fitted(
     });
     // The menus' 3D of the next frames is drawn at the size this frame's place has in the window,
     // times the 3D's share.
-    crate::render::set_menu_high(if screen.menu {
-        let enlarged = u64::from(fit.width) * 100 / u64::from(frame_width.max(1));
-        let share = u64::from(crate::render::render_scale());
-        (enlarged * share / 100).min(400) as u32
-    } else {
-        0
-    });
+    crate::render::set_menu_high(screen.menu, u64::from(fit.width), u64::from(frame_width));
     renderer.clear_black();
     if fit.is_whole(window) {
         renderer.draw_whole(texture);
@@ -213,11 +214,11 @@ fn draw_wash(renderer: sdl::Renderer, window: (u32, u32)) {
 pub fn frame_counters() -> [u64; 5] {
     use std::sync::atomic::Ordering::Relaxed;
     [
-        crate::render::RASTER_MICROS.load(Relaxed),
-        crate::d3d::device::NOTE_MICROS.load(Relaxed),
+        crate::render::COUNTERS.raster_micros.load(Relaxed),
+        crate::draw_calls::fans::note_fan::NOTE_MICROS.load(Relaxed),
         timing::SHOW_MICROS.load(Relaxed),
-        crate::render::FANS.load(Relaxed),
-        crate::render::PIXELS.load(Relaxed),
+        crate::render::COUNTERS.fans.load(Relaxed),
+        crate::render::COUNTERS.pixels.load(Relaxed),
     ]
 }
 
@@ -225,16 +226,16 @@ pub fn frame_counters() -> [u64; 5] {
 #[cfg(debug_ui)]
 pub fn screen_size(system: &crate::system::owner::System) -> (u32, u32) {
     (
-        system.session.screen.get().width.get(),
-        system.session.screen.get().height.get(),
+        system.session.screen.copied().width,
+        system.session.screen.copied().height,
     )
 }
 
 /// The screen's pixels (its width times its height).
 #[cfg(debug_ui)]
 pub fn screen_pixels(system: &crate::system::owner::System) -> u64 {
-    u64::from(system.session.screen.get().width.get())
-        * u64::from(system.session.screen.get().height.get())
+    u64::from(system.session.screen.copied().width)
+        * u64::from(system.session.screen.copied().height)
 }
 
 /// the frame drawn shown, at the display's pace (`pacing`); false while
@@ -243,7 +244,7 @@ pub fn show_frame_now(o: crate::owners::Owners<'static>) -> bool {
     crate::input::osk_draw::draw(o);
     let drawing = &o.gfx.drawing;
     // The 3D drawing noted so far, before the screen is shown, written or changed.
-    crate::d3d::device::flush();
+    crate::draw_calls::fans::noted::flush();
     crate::gfx::draw2d::check::end_frame(o.gfx, o.menus.screens.loop_flags.menu.get().ok());
     {
         if o.system.session.flags.quitting.is_set() {
@@ -258,7 +259,7 @@ pub fn show_frame_now(o: crate::owners::Owners<'static>) -> bool {
             started: false,
         };
         let screen_target = (shot_wanted || video_wanted)
-            .then(|| crate::d3d::device::screen(o.system.session.screen.get()))
+            .then(|| crate::draw_calls::fans::noted::screen(&o.system.session.screen.copied()))
             .flatten();
         if let Some(target) = &screen_target {
             let began = std::time::Instant::now();
@@ -297,10 +298,6 @@ pub fn show_frame_now(o: crate::owners::Owners<'static>) -> bool {
             }
             drawing
                 .draw_surface
-                .flipped
-                .set(drawing.draw_surface.flipped.get() ^ 1);
-            drawing
-                .draw_surface
                 .frames
                 .set(drawing.draw_surface.frames.get().wrapping_add(1));
             if let Some(pixels) = shot {
@@ -321,7 +318,9 @@ pub fn show_frame_now(o: crate::owners::Owners<'static>) -> bool {
             let shown = SHOWN.fetch_add(1, Ordering::SeqCst) + 1;
             let wanted = FRAMES_TO_SHOW.load(Ordering::SeqCst);
             if wanted != 0 && shown == wanted {
-                if let Some(target) = crate::d3d::device::screen(o.system.session.screen.get()) {
+                if let Some(target) =
+                    crate::draw_calls::fans::noted::screen(&o.system.session.screen.copied())
+                {
                     crate::render::bring_back(&target);
                 }
                 let _ = std::fs::write("rc2k_frame.raw", screen.pixels.to_vec());

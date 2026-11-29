@@ -2,11 +2,31 @@
 //! one-off hit and cue sounds and the voices' marks.
 
 use crate::Invalid;
+use crate::race::cars::DriverKind;
+
+/// The two speech cues that are very long: after one the next cue is held off by `LONG_CUE_PAUSE`.
+const LONG_CUE_SOUNDS: [u32; 2] = [0x13F, 0x140];
+/// The ms added to a long cue's due time.
+const LONG_CUE_PAUSE: u32 = 0x100_0000;
 
 /// A rate or volume that means the sample's own (-0x6F).
 pub const OWN: u32 = 0xFFFF_FF91;
-/// No one-off sound waiting (-2).
+/// The word that stands for "no sound" where a sound is kept as a word (-2): the sound objects'
+/// words of the differential tests, the debug watch and the voices' words.
 pub const NONE: u32 = 0xFFFF_FFFE;
+
+/// A sound kept as a word, as an optional sound (`NONE`: none).
+pub fn sound_from_word(word: u32) -> Option<u32> {
+    (word != NONE).then_some(word)
+}
+
+/// An optional sound as the word it is kept as (`NONE` for none).
+pub fn sound_to_word(sound: Option<u32>) -> u32 {
+    sound.unwrap_or(NONE)
+}
+
+/// The word of a cue queue's place when none is begun (-1).
+const NO_PLACE_WORD: u32 = u32::MAX;
 /// The most cues a queue holds.
 pub(crate) const MOST_CUES: u32 = 16;
 /// The most sounds a cue holds.
@@ -26,8 +46,8 @@ pub struct Cue {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CueQueue {
     pub first: u32,
-    /// The place in the first cue (-1: none begun).
-    pub place: u32,
+    /// The place in the first cue (none: none begun).
+    pub place: Option<u32>,
     /// When the next sound is due.
     pub due: u32,
     pub count: u32,
@@ -39,7 +59,7 @@ impl CueQueue {
     pub fn from_words(w: &[u32; 0x84]) -> Self {
         let mut q = CueQueue {
             first: w[0],
-            place: w[1],
+            place: (w[1] != NO_PLACE_WORD).then_some(w[1]),
             due: w[2],
             count: w[3],
             ..CueQueue::default()
@@ -58,7 +78,12 @@ impl CueQueue {
     /// As the game's 0x84 dwords.
     pub fn to_words(&self) -> [u32; 0x84] {
         let mut w = [0u32; 0x84];
-        w[..4].copy_from_slice(&[self.first, self.place, self.due, self.count]);
+        w[..4].copy_from_slice(&[
+            self.first,
+            self.place.unwrap_or(NO_PLACE_WORD),
+            self.due,
+            self.count,
+        ]);
         for (k, cue) in self.cues.iter().enumerate() {
             w[4 + 8 * k] = cue.first;
             w[5 + 8 * k] = cue.count;
@@ -138,23 +163,24 @@ pub fn cue_turn<E: From<Invalid>>(
     {
         return Err(Invalid("a cue of more than six sounds").into());
     }
-    if q.place != u32::MAX && (clock.wrapping_sub(q.due) as i32) < 0 {
+    if q.place.is_some() && (clock.wrapping_sub(q.due) as i32) < 0 {
         return Ok(CueTurn::NotDue);
     }
-    q.place = q.place.wrapping_add(1);
-    while q.place >= q.cues[0].count {
-        let place = q.place;
+    let mut place = q.place.map_or(0, |at| at.wrapping_add(1));
+    q.place = Some(place);
+    while place >= q.cues[0].count {
         drop(q, place)?;
-        q.place = 0;
+        q.place = Some(0);
         if q.count == 0 {
-            q.place = u32::MAX;
+            q.place = None;
             return Ok(CueTurn::RanOut { place });
         }
+        place = 0;
     }
-    let sound = q.cues[0].sounds[q.place as usize];
+    let sound = q.cues[0].sounds[place as usize];
     q.due = duration(sound)?.wrapping_add(0x19).wrapping_add(clock);
-    if sound == 0x13F || sound == 0x140 {
-        q.due = q.due.wrapping_add(0x100_0000);
+    if LONG_CUE_SOUNDS.contains(&sound) {
+        q.due = q.due.wrapping_add(LONG_CUE_PAUSE);
     }
     Ok(CueTurn::Play { sound })
 }
@@ -163,9 +189,9 @@ pub fn cue_turn<E: From<Invalid>>(
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TimedSlot {
     pub sound: u32,
-    /// 1: start it.
-    pub start: u32,
-    pub playing: u32,
+    /// Whether it is asked to start (cleared by the slot's turn).
+    pub start: bool,
+    pub playing: bool,
     /// When it ends.
     pub ends: u32,
     pub volume: u32,
@@ -200,21 +226,21 @@ pub fn slot_turn<E>(
     settings: impl FnOnce(u32, u32, u32) -> Result<(u32, u32), E>,
     duration: impl FnOnce(u32, u32) -> Result<u32, E>,
 ) -> Result<SlotTurn, E> {
-    if s.start == 1 {
-        if s.sound == ALWAYS_STARTS || s.playing != 1 {
+    if s.start {
+        if s.sound == ALWAYS_STARTS || !s.playing {
             let (volume, rate) = settings(s.sound, s.volume, s.rate)?;
             let ends = duration(s.sound, rate)?.wrapping_add(clock);
-            s.start = 0;
+            s.start = false;
             s.ends = ends;
-            s.playing = 1;
+            s.playing = true;
             return Ok(SlotTurn::Start { volume, rate, ends });
         }
-        s.start = 0;
-    } else if s.playing != 1 {
+        s.start = false;
+    } else if !s.playing {
         return Ok(SlotTurn::Nothing);
     }
     if (clock.wrapping_sub(s.ends) as i32) >= 0 {
-        s.playing = 0;
+        s.playing = false;
     }
     Ok(SlotTurn::Checked)
 }
@@ -222,8 +248,6 @@ pub fn slot_turn<E>(
 /// What a one-off sound's turn did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OneOff {
-    /// None waiting.
-    Nothing,
     /// Taken, but too quiet: nothing sent.
     Quiet { volume: u32, rate: u32 },
     /// Taken, and stopped (a volume of 0, the cue sound).
@@ -232,25 +256,24 @@ pub enum OneOff {
     Play { volume: u32, rate: u32 },
 }
 
-/// A car's one-off sound (`waiting`, -2 none) taken, with its volume and the sample's own rate
-/// (`settings`): under `least` (4 for a hit, 1 for a cue) it is not played, and with `stop_quiet`
+/// A car's one-off sound (`waiting`, none when nothing waits) taken, with its volume and the sample's own rate
+/// (`settings`; none when nothing waits): under `least` (4 for a hit, 1 for a cue) it is not played, and with `stop_quiet`
 /// (the cue) stopped instead. `record` refuses a sound past the samples, before anything.
 pub fn one_off<E>(
-    waiting: &mut u32,
+    waiting: &mut Option<u32>,
     volume: u32,
     least: u32,
     stop_quiet: bool,
     record: impl FnOnce(u32) -> Result<(), E>,
     settings: impl FnOnce(u32, u32, u32) -> Result<(u32, u32), E>,
-) -> Result<(u32, OneOff), E> {
-    let sound = *waiting;
-    if sound == NONE {
-        return Ok((sound, OneOff::Nothing));
-    }
+) -> Result<Option<(u32, OneOff)>, E> {
+    let Some(sound) = *waiting else {
+        return Ok(None);
+    };
     record(sound)?;
-    *waiting = NONE;
+    *waiting = None;
     let (volume, rate) = settings(sound, volume, OWN)?;
-    Ok((
+    Ok(Some((
         sound,
         if volume >= least {
             OneOff::Play { volume, rate }
@@ -259,7 +282,7 @@ pub fn one_off<E>(
         } else {
             OneOff::Quiet { volume, rate }
         },
-    ))
+    )))
 }
 
 /// A whole number as an `f32`.
@@ -269,11 +292,11 @@ pub fn from_int(v: i32) -> u32 {
 
 /// A car's voice marks by its car's kind (`kind`) and its place `n`: (whether it
 /// sounds, and its voice when set: 0, or !n for a computer's car).
-pub fn voice_mark(n: u32, kind: u32) -> (u32, Option<u32>) {
-    match kind {
-        0 => (0, None),
-        1 => (1, Some(0)),
-        _ => (1, Some(!n)),
+pub fn voice_mark(n: u32, driver: DriverKind) -> (bool, Option<u32>) {
+    match driver {
+        DriverKind::Empty => (false, None),
+        DriverKind::Player => (true, Some(0)),
+        DriverKind::Computer => (true, Some(!n)),
     }
 }
 
@@ -293,7 +316,7 @@ mod tests {
     #[test]
     fn cues() {
         let mut q = CueQueue {
-            place: u32::MAX,
+            place: None,
             count: 2,
             ..CueQueue::default()
         };
@@ -306,7 +329,7 @@ mod tests {
             cue_turn(&mut q, true, 1000, d, x),
             Ok(CueTurn::Play { sound: 10 })
         );
-        assert_eq!((q.place, q.due), (0, 1125));
+        assert_eq!((q.place, q.due), (Some(0), 1125));
         assert_eq!(cue_turn(&mut q, true, 1124, d, x), Ok(CueTurn::NotDue));
         assert_eq!(
             cue_turn(&mut q, true, 1125, d, x),
@@ -322,7 +345,7 @@ mod tests {
             cue_turn(&mut q, true, 2000, d, x),
             Ok(CueTurn::RanOut { place: 1 })
         );
-        assert_eq!(q.place, u32::MAX);
+        assert_eq!(q.place, None);
         assert_eq!(cue_turn(&mut q, false, 0, d, x), Ok(CueTurn::NotInUse));
         let mut q = CueQueue {
             count: 3,
@@ -340,7 +363,7 @@ mod tests {
         let set = |_, v, r| Ok::<_, ()>((v, r));
         let mut s = TimedSlot {
             sound: 3,
-            start: 1,
+            start: true,
             volume: 9,
             rate: 7,
             ..TimedSlot::default()
@@ -357,17 +380,17 @@ mod tests {
             slot_turn(&mut s, 149, set, |_, _| Ok(50)),
             Ok(SlotTurn::Checked)
         );
-        assert_eq!(s.playing, 1);
+        assert!(s.playing);
         assert_eq!(
             slot_turn(&mut s, 150, set, |_, _| Ok(50)),
             Ok(SlotTurn::Checked)
         );
-        assert_eq!(s.playing, 0);
+        assert!(!s.playing);
         assert_eq!(
             slot_turn(&mut s, 150, set, |_, _| Ok(50)),
             Ok(SlotTurn::Nothing)
         );
-        let mut w = 5;
+        let mut w = Some(5);
         assert_eq!(
             one_off(
                 &mut w,
@@ -377,10 +400,10 @@ mod tests {
                 |_| Ok::<_, ()>(()),
                 |_, v, _| Ok((v, 1))
             ),
-            Ok((5, OneOff::Quiet { volume: 3, rate: 1 }))
+            Ok(Some((5, OneOff::Quiet { volume: 3, rate: 1 })))
         );
-        assert_eq!(w, NONE);
-        let mut w = 5;
+        assert_eq!(w, None);
+        let mut w = Some(5);
         assert_eq!(
             one_off(
                 &mut w,
@@ -390,9 +413,30 @@ mod tests {
                 |_| Ok::<_, ()>(()),
                 |_, v, _| Ok((v, 1))
             ),
-            Ok((5, OneOff::Stop { volume: 0, rate: 1 }))
+            Ok(Some((5, OneOff::Stop { volume: 0, rate: 1 })))
         );
-        assert_eq!(voice_mark(2, 3), (1, Some(!2)));
+        assert_eq!(
+            one_off(
+                &mut w,
+                3,
+                4,
+                false,
+                |_| Ok::<_, ()>(()),
+                |_, v, _| Ok((v, 1))
+            ),
+            Ok(None)
+        );
+        assert_eq!(voice_mark(2, DriverKind::Computer), (true, Some(!2)));
+        assert_eq!(sound_from_word(NONE), None);
+        assert_eq!(sound_from_word(7), Some(7));
+        assert_eq!(sound_to_word(None), NONE);
+        assert_eq!(sound_to_word(Some(7)), 7);
+        let q = CueQueue {
+            place: None,
+            ..CueQueue::default()
+        };
+        assert_eq!(CueQueue::from_words(&q.to_words()).place, None);
+        assert_eq!(q.to_words()[1], u32::MAX);
         assert_eq!(from_int(-3), (-3.0f32).to_bits());
     }
 }

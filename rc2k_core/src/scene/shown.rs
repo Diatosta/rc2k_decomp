@@ -5,6 +5,8 @@
 pub const OBJECTS: u32 = 0x100;
 /// The texture set of the objects drawn with the other set.
 pub const OTHER_SET: u32 = 0x108;
+/// The kind of the object outside a race that takes the other texture set.
+const OTHER_WAY_KIND: u32 = 0x23A;
 
 /// What the race's tests read, each asked for where they read it: the object, the kind
 /// test's switches, an object's kind, the other way, whether the special objects are shown,
@@ -14,7 +16,7 @@ pub trait RaceObject {
     fn kind_switch(&self) -> bool;
     fn kind_mode(&self) -> u32;
     fn kind(&self, object: u32) -> u32;
-    fn other_way(&self) -> u32;
+    fn other_way(&self) -> bool;
     fn shown(&self) -> u32;
     fn which(&self) -> u32;
     fn only(&self) -> u32;
@@ -30,7 +32,7 @@ pub fn race_shown(o: &impl RaceObject) -> bool {
     if (o.kind_switch() || o.kind_mode() == 2) && matches!(o.kind(object), 0x30 | 0x4E) {
         return false;
     }
-    let other_way = o.other_way() != 0;
+    let other_way = o.other_way();
     let which = o.which();
     let special = object == 0x38 || (0x3A..0x40).contains(&object);
     if special
@@ -78,7 +80,7 @@ pub fn texture_set(
         return Err(SetError::TooHigh);
     }
     let other = if !in_race {
-        kind(object) == 0x23A
+        kind(object) == OTHER_WAY_KIND
     } else {
         let car_object = object.wrapping_sub(0x50);
         car_object < 0xA0 && car_word(car_object / 0x14).ok_or(SetError::NoBlock)? == 0x21

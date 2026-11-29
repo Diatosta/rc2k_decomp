@@ -5,31 +5,31 @@
 
 use crate::errors::BadInput;
 use crate::memory::plain_buffer::PlainBuffer;
-use crate::memory::session::{PlainByte, PlainDword};
+use std::cell::Cell;
 
 /// A polygon work entry (0x44 bytes).
 pub struct PolygonEntry {
     /// The scene point's number.
-    pub point: PlainDword,
+    pub point: Cell<u32>,
     /// The point record (`PointRecord`) of its projection.
-    pub record: PlainDword,
+    pub record: Cell<u32>,
     /// The texture u.
-    pub u: PlainDword,
+    pub u: Cell<u32>,
     /// The texture v.
-    pub v: PlainDword,
+    pub v: Cell<u32>,
     /// The second texture u.
-    pub u2: PlainDword,
+    pub u2: Cell<u32>,
     /// The second texture v.
-    pub v2: PlainDword,
+    pub v2: Cell<u32>,
     /// The light (colour).
-    pub light: PlainDword,
+    pub light: Cell<u32>,
     /// The lamp light, added to the light before drawing (`race::course_faces`: a
     /// corner's; 0 for skidmarks and tinted quads). A reading.
-    pub lamp_light: PlainDword,
+    pub lamp_light: Cell<u32>,
     /// The fog byte.
-    pub fog: PlainByte,
+    pub fog: Cell<u8>,
     /// The amount (alpha) byte.
-    pub amount: PlainByte,
+    pub amount: Cell<u8>,
     /// The two top bytes of the dword holding `fog` and `amount`; copied along with the
     /// entry, never given a meaning (padding).
     pub pad_22: PlainBuffer<2>,
@@ -38,19 +38,24 @@ pub struct PolygonEntry {
 }
 
 impl PolygonEntry {
+    /// Whether the entry has its vertex's point record (a record's number is never 0).
+    pub fn has_record(&self) -> bool {
+        self.record.get() != 0
+    }
+
     /// An entry of zeros.
     pub const fn new() -> Self {
         Self {
-            point: PlainDword::new(0),
-            record: PlainDword::new(0),
-            u: PlainDword::new(0),
-            v: PlainDword::new(0),
-            u2: PlainDword::new(0),
-            v2: PlainDword::new(0),
-            light: PlainDword::new(0),
-            lamp_light: PlainDword::new(0),
-            fog: PlainByte::new(0),
-            amount: PlainByte::new(0),
+            point: Cell::new(0),
+            record: Cell::new(0),
+            u: Cell::new(0),
+            v: Cell::new(0),
+            u2: Cell::new(0),
+            v2: Cell::new(0),
+            light: Cell::new(0),
+            lamp_light: Cell::new(0),
+            fog: Cell::new(0),
+            amount: Cell::new(0),
             pad_22: PlainBuffer::new([0; 2]),
             work: PlainBuffer::new([0; 32]),
         }
@@ -151,14 +156,14 @@ pub struct PolygonWork {
     /// `race::car_shadow`, `race::skidmarks`).
     pub entries: [PolygonEntry; 0x80],
     /// The entries' numbers in drawing order (`scene::draw_polygon`, `scene::clip`).
-    pub list: [PlainDword; 64],
+    pub list: [Cell<u32>; 64],
     /// The list before a clip (`scene::clip`, `race::car_shadow`).
-    pub old_list: [PlainDword; 64],
-    /// 0x600 bytes between the old list and the record pool: a polygon of more than 128
-    /// vertices lists on into them (`scene::polygon::list_cell`).
-    pub reserved_2400: [PlainDword; 0x180],
+    pub old_list: [Cell<u32>; 64],
+    /// The room (0x600 bytes) between the old list and the record pool that a polygon of more
+    /// than 128 vertices lists on into (`scene::polygon::list_cell`).
+    pub list_overflow: [Cell<u32>; 0x180],
     /// The point records a clip makes, 0x2020 bytes (`scene::clip`, `scene::draw_flat_quad`).
-    pub record_pool: [PlainDword; 0x808],
+    pub record_pool: [Cell<u32>; 0x808],
 }
 
 /// The textures' records and the objects' materials, after the work: shared by every drawing
@@ -182,10 +187,10 @@ impl PolygonWork {
     pub const fn new() -> Self {
         Self {
             entries: [const { PolygonEntry::new() }; 0x80],
-            list: [const { PlainDword::new(0) }; 64],
-            old_list: [const { PlainDword::new(0) }; 64],
-            reserved_2400: [const { PlainDword::new(0) }; 0x180],
-            record_pool: [const { PlainDword::new(0) }; 0x808],
+            list: [const { Cell::new(0) }; 64],
+            old_list: [const { Cell::new(0) }; 64],
+            list_overflow: [const { Cell::new(0) }; 0x180],
+            record_pool: [const { Cell::new(0) }; 0x808],
         }
     }
 }

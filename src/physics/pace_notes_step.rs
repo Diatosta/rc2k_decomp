@@ -15,21 +15,20 @@ use crate::memory::plain_floats::FloatRow;
 use crate::physics::car_store::Car;
 use crate::physics::figures::PACE_SCALE;
 use crate::physics::step_families::CheckpointInputs;
-use crate::race::replay_file_store::ReplayFileBlock;
 use crate::race::work_store::RaceWork;
-use rc2k_core::physics::pace_calls::{call_target, calling, calls};
+use rc2k_core::physics::pace_calls::{CallGates, call_target, calling, calls};
 
-/// The gates' variables (each must be 0; the last is "1000 or more").
-fn gates(work: &RaceWork, replay_file: &ReplayFileBlock, car: &Car) -> [u32; 7] {
-    [
-        car.finish_flag,
-        car.go_stand_timer,
-        car.started_stand_timer,
-        replay_file.hold_car_revs.get(),
-        u32::from(work.in_credits != 0),
-        car.false_start_count,
-        car.all_wheels_off,
-    ]
+/// What keeps the pace notes quiet this step.
+fn gates(work: &RaceWork, hold_car_revs: bool, car: &Car) -> CallGates {
+    CallGates {
+        finish: car.finish_flag,
+        go_stand_timer: car.go_stand_timer,
+        started_stand_timer: car.started_stand_timer,
+        held_revs: hold_car_revs,
+        in_credits: work.in_credits != 0,
+        false_starts: car.false_start_count,
+        all_wheels_off: car.all_wheels_off,
+    }
 }
 const ONE_F32: u32 = 0x3F80_0000;
 
@@ -41,10 +40,11 @@ pub fn pace_notes_step(
     car: &mut Car,
 ) -> Result<(), Refused> {
     let (physics, numbers, frame_work) = (c.physics, c.numbers, &c.frame_work);
-    let (work, vars, replay_file) = (c.work, c.vars, c.shared.replay_file());
+    let work = c.work;
+    let hold_car_revs = c.shared.replay_file().hold_car_revs;
     let scene_clock = c.shared.run().scene_clock;
     if !calling(
-        gates(&work.borrow(), replay_file, car),
+        &gates(&work.borrow(), hold_car_revs, car),
         car.driver_kind,
         car.run_ticks,
     ) {
@@ -57,7 +57,11 @@ pub fn pace_notes_step(
         numbers.eight,
         ONE_F32,
     );
-    let target = call_target(car.reset_checkpoint, ahead, vars.checkpoint_count.get());
+    let target = call_target(
+        car.reset_checkpoint,
+        ahead,
+        c.vars.borrow().checkpoint_count,
+    );
     if let Some((last, _)) = calls(target, car.last_pace_call) {
         car.last_pace_call = last;
         let mut checkpoint = last;

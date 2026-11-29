@@ -3,10 +3,9 @@
 //! them); the other a car block's state, of "car1" and "car2", which were both the first block
 //! (a slip in the dump; here every car). The button writes the same to the log.
 
-use crate::menu::owner::Menus;
 use crate::physics::car_store::Car;
+use crate::platform::ffi::imgui::ui::{TableFlags, Ui};
 use crate::race::owner::Race;
-use dear_imgui_rs::{TableFlags, Ui};
 
 /// The player dump's labels and offsets, in its order.
 const PLAYER_ROWS: [(&str, usize); 51] = [
@@ -71,21 +70,21 @@ type CarField = fn(&Car) -> u32;
 
 /// The car dump's labels and fields (it shows `racefinished` twice).
 const CAR_ROWS: [(&str, CarField); 7] = [
-    ("driver", |c| c.driver_kind),
+    ("driver", |c| c.driver_kind.word()),
     ("racefinished", |c| c.finish_flag),
     ("currsegment", |c| c.splits_passed),
     ("nextcheckpoint", |c| c.splits_recorded),
     ("timetaken", |c| c.stage_time),
     ("outoftime", |c| c.go_stand_timer),
-    ("gameoverflag", |c| c.stop_state),
+    ("gameoverflag", |c| c.stop_state.word()),
 ];
 
 fn figure(word: u32) -> String {
     format!("{}", word as i32)
 }
 
-fn player_figure(menus: &Menus, player: usize, offset: usize) -> String {
-    figure(menus.play.slots.records[player].get().word(offset))
+fn player_figure(player: usize, offset: usize, data: &crate::game_data::owner::GameData) -> String {
+    figure(data.slots.records[player].get().word(offset))
 }
 
 fn car_figure(race: &Race, car: usize, field: CarField) -> String {
@@ -93,8 +92,8 @@ fn car_figure(race: &Race, car: usize, field: CarField) -> String {
 }
 
 /// The player's name, to its NUL.
-fn name(menus: &Menus, player: usize) -> String {
-    let record = menus.play.slots.records[player].get();
+fn name(player: usize, data: &crate::game_data::owner::GameData) -> String {
+    let record = data.slots.records[player].get();
     let bytes: Vec<u8> = record
         .name_copy
         .iter()
@@ -105,21 +104,18 @@ fn name(menus: &Menus, player: usize) -> String {
 }
 
 /// Both dumps to the log.
-fn write_log(menus: &Menus, race: &Race) {
+fn write_log(race: &Race, data: &crate::game_data::owner::GameData) {
     use crate::program_log::log;
     for player in 0..4 {
         log(&format!("DATA DUMP OF PLAYER {}", player + 1));
         for (label, offset) in PLAYER_ROWS {
-            log(&format!(
-                "{label}: {}",
-                player_figure(menus, player, offset)
-            ));
+            log(&format!("{label}: {}", player_figure(player, offset, data)));
         }
-        log(&format!("NameStore: {}", name(menus, player)));
+        log(&format!("NameStore: {}", name(player, data)));
     }
     log(&format!(
         "shaungmode: {}",
-        figure(race.shared.vars.get().run_kind.get())
+        figure(race.shared.vars().run_kind)
     ));
     for car in 0..CARS {
         log(&format!("car {}", car + 1));
@@ -160,18 +156,18 @@ fn table(
 }
 
 /// The tab.
-pub fn tab(menus: &Menus, race: &Race, ui: &Ui) {
+pub fn tab(race: &Race, ui: &Ui, data: &crate::game_data::owner::GameData) {
     if ui.button("Write both dumps to the log") {
-        write_log(menus, race);
+        write_log(race, data);
     }
     ui.same_line();
     ui.text(format!(
         "shaungmode (run kind): {}",
-        figure(race.shared.vars.get().run_kind.get())
+        figure(race.shared.vars().run_kind)
     ));
     if ui.collapsing_header(
         "Cars (the race dump)",
-        dear_imgui_rs::TreeNodeFlags::DEFAULT_OPEN,
+        crate::platform::ffi::imgui::ui::TreeNodeFlags::DEFAULT_OPEN,
     ) {
         table(
             ui,
@@ -188,7 +184,7 @@ pub fn tab(menus: &Menus, race: &Race, ui: &Ui) {
     }
     if ui.collapsing_header(
         "Players (the data dump)",
-        dear_imgui_rs::TreeNodeFlags::DEFAULT_OPEN,
+        crate::platform::ffi::imgui::ui::TreeNodeFlags::DEFAULT_OPEN,
     ) {
         table(
             ui,
@@ -197,12 +193,12 @@ pub fn tab(menus: &Menus, race: &Race, ui: &Ui) {
             "player",
             &mut std::iter::once((
                 "NameStore".to_owned(),
-                (0..4).map(|p| name(menus, p)).collect(),
+                (0..4).map(|p| name(p, data)).collect(),
             ))
             .chain(PLAYER_ROWS.iter().map(|&(label, offset)| {
                 (
                     label.to_owned(),
-                    (0..4).map(|p| player_figure(menus, p, offset)).collect(),
+                    (0..4).map(|p| player_figure(p, offset, data)).collect(),
                 )
             })),
         );

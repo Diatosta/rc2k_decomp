@@ -732,6 +732,15 @@ pub fn speech_entry(
     Ok(entry)
 }
 
+/// `speech_entry`, none at the row's end.
+pub fn speech_part(
+    names: &crate::audio::names_store::SampleNames,
+    row: u32,
+    place: u32,
+) -> Result<Option<u32>, crate::errors::BadInput> {
+    Ok(Some(speech_entry(names, row, place)?).filter(|&entry| entry != SPEECH_END))
+}
+
 /// Where the text of `key` is (`MenuText::key`).
 pub fn text_at(
     texts: &'static MenuTexts,
@@ -748,55 +757,19 @@ pub fn text_at(
 mod tests {
     use super::*;
 
-    /// The speech tables' entries as the 1999 image addressed them (car rows then stage rows).
-    const SPEECH_ADDRESSES: [u32; 216] = [
-        0x50a15d, 0x50a17e, 0xffffffff, 0x50a19f, 0x50a1bf, 0xffffffff, 0x50a1df, 0x50a201,
-        0xffffffff, 0x50a223, 0x50a243, 0xffffffff, 0x50a263, 0x50a285, 0xffffffff, 0x50a2a7,
-        0x50a2c5, 0xffffffff, 0x50a3e3, 0x50a402, 0xffffffff, 0x50a2e3, 0x50a304, 0xffffffff,
-        0x50a325, 0x50a344, 0xffffffff, 0x50a363, 0x50a384, 0xffffffff, 0x50a3a5, 0x50a3c4,
-        0xffffffff, 0x50a3e3, 0x50a402, 0xffffffff, 0x50a421, 0x50a441, 0xffffffff, 0x50a461,
-        0x50a481, 0xffffffff, 0x50a4a1, 0x50a4bf, 0xffffffff, 0x50a4dd, 0x50a4fe, 0xffffffff,
-        0x50a51f, 0x50a541, 0xffffffff, 0x50a563, 0x50a583, 0xffffffff, 0x50a5a3, 0x50a5c5,
-        0xffffffff, 0x50a5e7, 0x50a609, 0xffffffff, 0x50a62b, 0x50a64c, 0xffffffff, 0x50a66d,
-        0x50a68c, 0xffffffff, 0x50a6ab, 0x50a6ca, 0xffffffff, 0x50a6e9, 0x50a706, 0xffffffff,
-        0x50962f, 0x509c71, 0x5097a9, 0xffffffff, 0x50964d, 0x509c94, 0x5097cb, 0xffffffff,
-        0x50966b, 0x509cb7, 0x5097ed, 0xffffffff, 0x509689, 0x509cda, 0x50980f, 0xffffffff,
-        0x5096a7, 0x509cfd, 0x509831, 0xffffffff, 0x5096c5, 0x509d20, 0x509853, 0xffffffff,
-        0x50962f, 0x509d43, 0x509875, 0xffffffff, 0x50964d, 0x509d66, 0x509897, 0xffffffff,
-        0x50966b, 0x509d89, 0x5098b9, 0xffffffff, 0x509689, 0x509dac, 0x5098db, 0xffffffff,
-        0x5096a7, 0x509dcf, 0x5098fd, 0xffffffff, 0x5096c5, 0x509df2, 0x50991f, 0xffffffff,
-        0x50962f, 0x509e15, 0x509941, 0xffffffff, 0x50964d, 0x509e38, 0x509963, 0xffffffff,
-        0x50966b, 0x509e5b, 0x509985, 0xffffffff, 0x509689, 0x509e7e, 0x5099a7, 0xffffffff,
-        0x5096a7, 0x509ea1, 0x5099c9, 0xffffffff, 0x5096c5, 0x509ec4, 0x5099eb, 0xffffffff,
-        0x50962f, 0x509ee7, 0x509a0d, 0xffffffff, 0x50964d, 0x509f0a, 0x509a2f, 0xffffffff,
-        0x50966b, 0x509f2d, 0x509a51, 0xffffffff, 0x509689, 0x509f50, 0x509a73, 0xffffffff,
-        0x5096a7, 0x509f73, 0x509a95, 0xffffffff, 0x5096c5, 0x509f96, 0x509ab7, 0xffffffff,
-        0x50962f, 0x509fb9, 0x509ad9, 0xffffffff, 0x50964d, 0x509fdc, 0x509afb, 0xffffffff,
-        0x50966b, 0x509fff, 0x509b1d, 0xffffffff, 0x509689, 0x50a022, 0x509b3f, 0xffffffff,
-        0x5096a7, 0x50a045, 0x509b61, 0xffffffff, 0x5096c5, 0x50a068, 0x509b83, 0xffffffff,
-        0x50962f, 0x50a08b, 0x509ba5, 0xffffffff, 0x50964d, 0x50a0ae, 0x509bc7, 0xffffffff,
-        0x50966b, 0x50a0d1, 0x509be9, 0xffffffff, 0x509689, 0x50a0f4, 0x509c0b, 0xffffffff,
-        0x5096a7, 0x50a117, 0x509c2d, 0xffffffff, 0x5096c5, 0x50a13a, 0x509c4f, 0xffffffff,
-    ];
-
+    /// The speech tables' keys, car rows then stage rows (a checksum of them as little-endian
+    /// dwords).
     #[test]
-    fn the_speech_entries_keep_the_keys_of_their_old_addresses() {
-        let mut now: Vec<&u32> = Vec::new();
+    fn the_speech_entries_keep_their_keys() {
+        let mut bytes = Vec::new();
         for row in &CAR_SPEECH_ENTRIES {
-            now.extend(row);
+            bytes.extend(row.iter().flat_map(|key| key.to_le_bytes()));
         }
         for row in &STAGE_SPEECH_ENTRIES {
-            now.extend(row);
+            bytes.extend(row.iter().flat_map(|key| key.to_le_bytes()));
         }
-        assert_eq!(now.len(), SPEECH_ADDRESSES.len());
-        for (n, (key, address)) in now.iter().zip(SPEECH_ADDRESSES).enumerate() {
-            let expected = if address == 0xffff_ffff {
-                address
-            } else {
-                address - 0x506E6C + crate::audio::names_store::FIRST_KEY
-            };
-            assert_eq!(**key, expected, "entry {n}");
-        }
+        assert_eq!(bytes.len(), 4 * (CAR_ENTRIES + STAGE_ENTRIES));
+        assert_eq!(crate::test_support::hash(&bytes), 11552915994620342997);
     }
 
     #[test]

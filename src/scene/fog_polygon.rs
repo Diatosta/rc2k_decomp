@@ -10,7 +10,7 @@
 
 use crate::errors::{BadInput, Refused};
 use crate::math::x87;
-use crate::scene::polygon::{Listed, listed};
+use crate::scene::polygon::{Listed, list_into};
 
 // ---- game data ----
 const TABLE_LEN: u32 = crate::scene::fog::TABLE_LEN as u32;
@@ -20,7 +20,9 @@ pub fn fog_polygon(
     view: &crate::race::view_scratch::ViewScratch,
 ) -> Result<(), Refused> {
     let polygon_work = &part.polygon;
-    fog_entries(part, &listed(polygon_work, &view.polygon)?, view)
+    let mut entries = Listed::new();
+    list_into(polygon_work, &view.polygon, &mut entries)?;
+    fog_entries(part, &entries, view)
 }
 
 /// `fog_polygon` on the polygon's entries as listed.
@@ -33,7 +35,7 @@ pub fn fog_entries(
     if entries.is_empty() {
         return Err(BadInput("a polygon of no vertices").into());
     }
-    if entries.iter().any(|entry| entry.record.get() == 0) {
+    if entries.iter().any(|entry| !entry.has_record()) {
         return Err(BadInput("an entry without its record").into());
     }
     let length = table_length(view)?;

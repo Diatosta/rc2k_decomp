@@ -14,9 +14,7 @@ use rc2k_core::scene::objects::object_rooms as rooms;
 /// The points and the faces are Rust's (`scene::object_points_store`, `scene::object_faces_store`),
 /// counted on the list.
 // Logic: `rc2k_core::scene::objects::object_rooms`
-pub fn allocate_object_memory_in_game(
-    course: &crate::race::owner_course::Course,
-) -> Result<(), Refused> {
+pub fn allocate_object_memory(course: &crate::race::owner_course::Course) -> Result<(), Refused> {
     let (points, faces) = rooms(course.in_race());
     let list = &course.memory().object_points_list;
     {

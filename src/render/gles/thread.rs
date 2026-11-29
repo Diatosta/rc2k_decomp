@@ -3,6 +3,9 @@
 
 use super::*;
 use crate::render::backend::{self, Running};
+use crate::render::flush::{FlushPlan, FlushRequest, Flusher};
+use crate::render::textures::Held;
+use rc2k_core::gfx::mirror_picture::MirrorStages;
 
 /// What the GL's thread hands back when it ends: the hidden window its context was on (the
 /// game's thread destroys it, as it made it); the panel's context lives on with the program.
@@ -16,7 +19,10 @@ pub(super) type Closed = ();
 pub(super) type Failed = (String, Option<Closed>);
 
 /// The GL's two threads.
-#[cfg_attr(handheld, allow(dead_code))] // only the desktop's swap joins them
+#[cfg_attr(
+    handheld,
+    allow(dead_code, reason = "only the desktop's swap joins them")
+)]
 pub(super) struct Threads {
     batching: std::thread::JoinHandle<()>,
     gl: std::thread::JoinHandle<Option<Closed>>,
@@ -26,14 +32,16 @@ pub(super) struct Threads {
 pub struct Front {
     jobs: SyncSender<Job<Part>>,
     /// The batching thread and the GL's, joined by `stop`.
-    #[cfg_attr(handheld, allow(dead_code))]
-    // only the desktop's swap joins them
+    #[cfg_attr(
+        handheld,
+        allow(dead_code, reason = "only the desktop's swap joins them")
+    )]
     threads: Threads,
-    /// The textures up to date on the GPU, with their sizes.
-    known: crate::render::TextureMap<(usize, usize)>,
+    /// What the GL holds of the game's textures and of the background, at the screen's size.
+    flusher: Flusher<()>,
     size: (i32, i32),
-    /// What the GL's background texture holds, at the screen's size.
-    background_held: Option<background::Held>,
+    /// Where the mirror's picture is on the GL.
+    mirror: MirrorStages<()>,
     /// The version of the wash (`render::wash`) the GL holds.
     wash_held: u64,
 }
@@ -47,19 +55,41 @@ pub(super) const JOBS_WAITING: usize = 2;
 /// Parts batched and waiting for the GL's thread at most.
 pub(super) const BATCHED_WAITING: usize = 1;
 
+/// Whether one of the GL's two threads ended in a panic (the panic hook has logged it).
+static THREAD_PANICKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Noted at the top of a GL thread: if the thread unwinds, `THREAD_PANICKED` is set.
+struct NotePanic;
+
+impl Drop for NotePanic {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            THREAD_PANICKED.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+}
+
+/// Ends the program: a GL thread is gone while the game still hands it work, and the reason says
+/// whether it panicked.
+fn thread_gone() -> ! {
+    let reason = if THREAD_PANICKED.load(std::sync::atomic::Ordering::Relaxed) {
+        "the GL's thread panicked (the log has the panic)"
+    } else {
+        "the GL's thread has ended"
+    };
+    crate::fatal::raise::end("render::gles", crate::errors::BadInput(reason))
+}
+
 impl Front {
     fn send(&self, job: Job<Part>) {
         let start = std::time::Instant::now();
         let sent = self.jobs.send(job);
-        crate::render::GL_WAIT_MICROS.fetch_add(
+        crate::render::COUNTERS.gl_wait_micros.fetch_add(
             start.elapsed().as_micros() as u64,
             std::sync::atomic::Ordering::Relaxed,
         );
         if sent.is_err() {
-            crate::fatal::raise::end(
-                "render::gles",
-                crate::errors::BadInput("the GL's thread has ended"),
-            );
+            thread_gone();
         }
     }
 
@@ -71,76 +101,72 @@ impl Front {
         let size = (target.width as i32, target.height as i32);
         if size != self.size {
             // The GL's background texture is remade at the new size.
-            self.background_held = None;
+            self.flusher.forget_background();
             self.size = size;
         }
-        crate::render::FANS.fetch_add(commands.len() as u64, std::sync::atomic::Ordering::Relaxed);
-        crate::render::FLUSHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        crate::render::COUNTERS
+            .fans
+            .fetch_add(commands.len() as u64, std::sync::atomic::Ordering::Relaxed);
+        crate::render::COUNTERS
+            .flushes
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         crate::render::dev::seethru::note_list(&commands, self.size.0 as u32, self.size.1 as u32);
-        let changes = crate::render::take_changed_textures();
-        for pixels in changes.written.iter().chain(&changes.gone) {
-            self.known.remove(pixels);
-        }
-        if !changes.gone.is_empty() {
-            self.send(Job::Forget(changes.gone.into_iter().collect()));
-        }
-        let (width, _) = self.size;
-        let mut uploads = Vec::new();
-        // Each texture the fans read once, in the order they first read them.
-        for note in commands.textures() {
-            if self.known.get(&note.pixels) != Some(&(note.width, note.height)) {
-                uploads.push((*note, crate::render::texture_as_bgra(note)));
-                self.known.insert(note.pixels, (note.width, note.height));
-            }
-        }
-        let quads = quads::take().fitted_to((width as u32, self.size.1 as u32));
-        let background = self.take_background();
-        let stride = width as usize * 4;
+        let stride = self.size.0 as usize * 4;
         let rows = canvas_rows::written_rows(target, canvas);
-        let written = canvas_rows::written_runs(&rows)
-            .into_iter()
-            .map(|(first, last)| {
-                let rows = &mut canvas[first * stride..(last + 1) * stride];
-                let bytes = rows.to_vec();
-                mark_unwritten(rows);
-                Written { first, last, bytes }
+        let plan = self.flusher.plan(&FlushRequest {
+            size: (self.size.0 as u32, self.size.1 as u32),
+            textures: commands.textures(),
+            rows: &rows,
+            keep_background: false,
+        });
+        let FlushPlan {
+            gone,
+            uploads,
+            runs,
+            quads,
+            underlay,
+            scale,
+            menu_high,
+            ..
+        } = plan.unwrap_or_else(|why| {
+            crate::fatal::raise::end(
+                "render::gles",
+                crate::errors::BadInput(Box::leak(why.into_boxed_str())),
+            )
+        });
+        self.forget_gone(gone);
+        // The GL holds each texture it is sent, at its size.
+        for (note, _) in &uploads {
+            self.flusher
+                .textures
+                .insert(note.pixels, Held::fresh((note.width, note.height), ()));
+        }
+        let written = runs
+            .iter()
+            .map(|&(first, last)| Written {
+                first,
+                last,
+                bytes: canvas[first * stride..(last + 1) * stride].to_vec(),
             })
             .collect();
+        canvas_rows::mark_runs_unwritten(canvas, &runs, stride);
         self.send(Job::Draw(Part {
             commands,
             uploads,
             written,
             quads,
-            background,
+            background: underlay,
             size: self.size,
-            scale: crate::render::flush_scale(),
-            high: crate::render::menu_high_percent().unwrap_or(0),
+            scale,
+            high: menu_high,
         }));
     }
 
-    /// The noted background (`background`), if there is one, as the part brings it: its picture
-    /// when the GL's texture does not hold it already.
-    fn take_background(&mut self) -> Option<Background> {
-        let pending = background::take()?;
-        let bytes = self.size.0 as usize * self.size.1 as usize * 4;
-        let mut picture = None;
-        let sent = background::bring_up(
-            pending,
-            &mut self.background_held,
-            bytes,
-            crate::d3d::device::handles().pictures,
-            |rows| {
-                picture = Some(rows.to_vec());
-                Ok(())
-            },
-        );
-        if let Err(why) = sent {
-            crate::fatal::raise::end(
-                "render::gles",
-                crate::errors::BadInput(Box::leak(why.into_boxed_str())),
-            );
+    /// The textures the game has let go of, which the GL lets go of too.
+    fn forget_gone(&self, gone: Vec<(crate::render::TextureId, Held<()>)>) {
+        if !gone.is_empty() {
+            self.send(Job::Forget(gone.into_iter().map(|(id, _)| id).collect()));
         }
-        Some(picture.map_or(Background::Held, Background::Upload))
     }
 
     /// The frame's end: what the canvas has written over the target, and the target shown.
@@ -181,10 +207,7 @@ impl Front {
         let (answer, picture) = channel();
         self.send(Job::ReadTarget(answer));
         let Ok(picture) = picture.recv() else {
-            crate::fatal::raise::end(
-                "render::gles",
-                crate::errors::BadInput("the GL's thread has ended"),
-            );
+            thread_gone();
         };
         // Red first and bottom row first, as the GL gives them: the game's blue first, top first.
         let stride = self.size.0 as usize * 4;
@@ -224,10 +247,7 @@ impl Front {
         let (answer, picture) = channel();
         self.send(Job::ReadTarget(answer));
         let Ok(picture) = picture.recv() else {
-            crate::fatal::raise::end(
-                "render::gles",
-                crate::errors::BadInput("the GL's thread has ended"),
-            );
+            thread_gone();
         };
         let mut out = Vec::with_capacity(size.0 * size.1);
         for y in 0..size.1 {
@@ -314,8 +334,19 @@ pub fn start_on_window(
     let runs = backend::gl_runs();
     if runs {
         *window_lock() = Some(handle);
+        publish_window_size(handle);
     }
     runs
+}
+
+/// The window's size in pixels handed to the GL's thread, which must not ask SDL for it (the
+/// window's calls are the game's thread's). Called on the game's thread when the window starts
+/// and for every frame shown. The size published, when SDL knows it.
+#[cfg(not(handheld))]
+pub fn publish_window_size(window: crate::platform::ffi::sdl::Window) -> Option<(u32, u32)> {
+    let size = window.pixel_size()?;
+    crate::platform::ffi::gl::publish_drawable_size(size);
+    Some(size)
 }
 
 /// The window the OpenGL backend shows its frames on while it runs: the game's window in all but
@@ -380,24 +411,28 @@ pub(super) fn start_with(open: impl FnOnce() -> Result<Gles, Failed> + Send + 's
         log("render: the software rasteriser draws the 3D (--renderer or RC2K_RENDERER)");
         return;
     }
+    THREAD_PANICKED.store(false, std::sync::atomic::Ordering::Relaxed);
     let (jobs, to_batch) = sync_channel(JOBS_WAITING);
     let (batched, to_draw) = sync_channel(BATCHED_WAITING);
     let (answer, started) = channel();
     let thread = std::thread::Builder::new()
         .name("GL".into())
-        .spawn(move || match Gpu::new(open) {
-            Ok(gpu) => {
-                let _ = answer.send(Ok(()));
-                gpu.run(to_draw)
-            }
-            Err((why, window)) => {
-                let _ = answer.send(Err(why));
-                window
+        .spawn(move || {
+            let _note = NotePanic;
+            match Gpu::new(open) {
+                Ok(gpu) => {
+                    let _ = answer.send(Ok(gpu.reads_target));
+                    gpu.run(to_draw)
+                }
+                Err((why, window)) => {
+                    let _ = answer.send(Err(why));
+                    window
+                }
             }
         });
     let outcome = match thread {
         Ok(handle) => match started.recv() {
-            Ok(Ok(())) => Ok(handle),
+            Ok(Ok(reads_target)) => Ok((handle, reads_target)),
             Ok(Err(why)) => {
                 // The thread has ended; its window is destroyed here.
                 #[cfg(not(handheld))]
@@ -411,11 +446,12 @@ pub(super) fn start_with(open: impl FnOnce() -> Result<Gles, Failed> + Send + 's
         Err(why) => Err(why.to_string()),
     };
     // The GL's thread, without its batches' sender, ends when this does not start.
-    let outcome = outcome.and_then(|gl| {
+    let outcome = outcome.and_then(|(gl, reads_target)| {
         let spawned = std::thread::Builder::new()
             .name("GL batches".into())
             .spawn(move || {
-                crate::render::gl_batching::run(to_batch, batched, same_array, bench::enabled());
+                let _note = NotePanic;
+                crate::render::gl_batching::run(to_batch, batched, same_array, reads_target);
             });
         match spawned {
             Ok(batching) => Ok(Threads { batching, gl }),
@@ -444,9 +480,9 @@ pub(super) fn start_with(open: impl FnOnce() -> Result<Gles, Failed> + Send + 's
             *held = Some(Running::Gl(Front {
                 jobs,
                 threads,
-                known: Default::default(),
+                flusher: Flusher::default(),
                 size: (0, 0),
-                background_held: None,
+                mirror: MirrorStages::new((), ()),
                 wash_held: 0,
             }));
             crate::render::gpu_started();
@@ -496,13 +532,14 @@ impl Gpu {
                     if let Some(high) = self.high.as_mut() {
                         high.depth_is_new = true;
                     }
+                    self.multisampled.new_frame();
                     if let Some(sampler) = &mut sampler {
                         match waited {
                             Some(waited) => sampler.counted(waited),
                             None => sampler.skipped(),
                         }
                     }
-                    crate::render::GL_SHOW_MICROS.fetch_add(
+                    crate::render::COUNTERS.gl_show_micros.fetch_add(
                         start.elapsed().as_micros() as u64,
                         std::sync::atomic::Ordering::Relaxed,
                     );
@@ -521,8 +558,11 @@ impl Gpu {
                 Job::ReadTarget(answer) => {
                     let _ = answer.send(self.read_target());
                 }
+                Job::Mirror(MirrorStep::Capture { size }) => self.mirror_capture(size),
+                Job::Mirror(MirrorStep::Copy) => self.mirror_copy(),
+                Job::Mirror(MirrorStep::Load { video, size }) => self.mirror_load(video, size),
             }
-            crate::render::GL_BUSY_MICROS.fetch_add(
+            crate::render::COUNTERS.gl_busy_micros.fetch_add(
                 start.elapsed().as_micros() as u64,
                 std::sync::atomic::Ordering::Relaxed,
             );
@@ -531,5 +571,40 @@ impl Gpu {
         return Some(self.gl.close());
         #[cfg(handheld)]
         None
+    }
+}
+
+impl crate::render::mirror::MirrorBackend for Front {
+    fn capture_mirror(&mut self, target: &Target, canvas: &mut [u8], size: (u32, u32)) -> bool {
+        if (target.width as i32, target.height as i32) != self.size || size.0 == 0 || size.1 == 0 {
+            return false;
+        }
+        // The frame's end first, as a read-back of it does.
+        self.draw(target, canvas, CommandList::new());
+        self.mirror.capture();
+        self.send(Job::Mirror(MirrorStep::Capture {
+            size: (size.0 as usize, size.1 as usize),
+        }));
+        true
+    }
+
+    fn copy_mirror(&mut self) {
+        self.mirror.copy();
+        self.send(Job::Mirror(MirrorStep::Copy));
+    }
+
+    fn load_mirror(&mut self, video: crate::render::TextureId, size: (u32, u32)) -> bool {
+        if self.mirror.loaded().is_none() {
+            return false;
+        }
+        // Whatever the game wrote to textures before is taken in first: the load is the last word
+        // on this one's picture, and a note of an earlier write must not bring its bytes up
+        // over it.
+        let gone = self.flusher.textures.take_changes();
+        self.forget_gone(gone);
+        let size = (size.0 as usize, size.1 as usize);
+        self.flusher.textures.insert(video, Held::fresh(size, ()));
+        self.send(Job::Mirror(MirrorStep::Load { video, size }));
+        true
     }
 }

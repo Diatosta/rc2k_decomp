@@ -7,7 +7,7 @@ use crate::errors::{BadInput, Refused};
 use crate::physics::figures::GROUND_DROP;
 use crate::race::owner::Race;
 use crate::scene::matrix::{
-    PLACED_BASE, TURN_X_BASE, TURN_Y_BASE, matrix_of, placed, product, turned_x, turned_y,
+    PLACED_BASE, TURN_X_BASE, TURN_Y_BASE, placed, product, turned_x, turned_y,
 };
 
 /// The five axle values (`rc2k_core::race::car_parts::axles`) from the model's record
@@ -45,35 +45,35 @@ fn car_part_matrices(
     let mut c = race.shared.race_car_mut(car)?;
     let block_number = race.shared.work().block_number(car)?;
     let p = race.frame.cars.car(block_number)?;
-    let Some(ax) = axles(race, p.car_kind.get())? else {
+    let Some(ax) = axles(race, p.car_kind)? else {
         return Err(BadInput("a car model whose axle scaling would fault").into());
     };
-    let mut shown = loaded(&p.engine_speed);
+    let mut shown = loaded(p.engine_speed);
     if below_or_unordered(shown, race.shared.physics_tables().idle_engine_speed) {
         shown = loaded(race.shared.physics_tables().idle_engine_speed);
     }
-    let on = p.lights_on.get();
+    let on = u32::from(p.lights_on);
     let s = mark_switches(&PartState {
         on,
         marks_mask: scene.light_work().marks_mask,
         lamps_mask: scene.light_work().lamps_mask,
-        inside: p.brake.get(),
-        mode: p.camera_view.get(),
-        reversing: p.gear.get(),
-        broken: std::array::from_fn(|k| p.electrical_failures[1 + k].get()),
-        flags: p.parts_present.get(),
+        inside: p.brake,
+        mode: p.camera_view,
+        reversing: p.gear as u32,
+        broken: std::array::from_fn(|k| u32::from(p.electrical_failures[1 + k])),
+        flags: p.parts_present,
     });
     c.marks_on = s.marks_on;
-    let slow = below_or_unordered(p.electrics_damage.get(), race.course.numbers.hundred.get());
+    let slow = below_or_unordered(p.electrics_damage, race.course.numbers.hundred.get());
     {
         let mut parts = race.car_parts_mut();
         let part = &mut parts.cars[block_number];
         part.shown_engine_speed = shown;
         part.mode_on = s.mode_on;
         part.part_switches[..s.bytes.len()].copy_from_slice(&s.bytes);
-        part.marks_count = marks_bytes(s.count, slow, on);
+        part.marks_count = marks_bytes(s.count, slow, on != 0);
     }
-    c.shown_steering = steering(p.steer_angle_visual.get());
+    c.shown_steering = steering(p.steer_angle_visual);
     let [front, rear_lift, height, front_z, _] = ax;
     {
         let mut camera = race.physics.camera_mut();
@@ -84,26 +84,19 @@ fn car_part_matrices(
         camera.axle_front_z = front_z;
     }
     scene.object_work_mut().part_values[2] = c.shown_steering;
-    scene.object_work_mut().part_values[0] = p.driven_wheel_turns[0].get();
-    scene.object_work_mut().part_values[1] = p.driven_wheel_turns[1].get();
-    race.frame.matrices.borrow_mut().body_turn_matrix = matrix_of(&p.crash_matrix);
+    scene.object_work_mut().part_values[0] = p.driven_wheel_turns[0];
+    scene.object_work_mut().part_values[1] = p.driven_wheel_turns[1];
+    race.frame.matrices.borrow_mut().body_turn_matrix = p.crash_matrix;
     for (weight, force) in scene
         .object_work_mut()
         .part_weights
         .iter_mut()
         .zip(&p.wheel_spring_force)
     {
-        *weight = force.get();
+        *weight = *force;
     }
     let matrices = &race.frame.matrices;
-    let car_place = placed(
-        PLACED_BASE,
-        [
-            p.position[0].get(),
-            p.position[1].get(),
-            p.position[2].get(),
-        ],
-    );
+    let car_place = placed(PLACED_BASE, [p.position[0], p.position[1], p.position[2]]);
     race.frame.frame_work.borrow_mut().placed_matrix = car_place;
     // (x, z, the x turn, the height, the matrix): the four wheels.
     // The loop below writes part value 2, so the values it reads are copied first.
@@ -184,19 +177,17 @@ pub(super) fn ready_car_parts(
 ) -> Result<(), Refused> {
     let frame = &race.frame;
     use rc2k_core::race::car_parts::{check_part_cars, parts_shown};
-    let count = race.shared.view.get().race_cars.get();
+    let count = race.shared.view().race_cars;
     check_part_cars(count, |n| {
         u32::from(race.shared.work().has_car_block(n as usize))
     })?;
-    // With no cars the loop still looks at car 0.
-    let mut c = 0u32;
-    loop {
-        let car = c as usize;
+    // `check_part_cars` made sure there is at least one car.
+    for car in 0..count as usize {
         // Refused when the car has no block.
         race.shared.race_car(car)?;
         let block_number = race.shared.work().block_number(car)?;
         let view = race.frame.cars.car(block_number)?;
-        if parts_shown(view.driver_kind.get()) {
+        if parts_shown(view.driver_kind) {
             car_part_matrices(race, car, scene)?;
             let work = *frame.frame_work.borrow();
             let body_turn = frame.matrices.borrow().body_turn_matrix;
@@ -209,10 +200,6 @@ pub(super) fn ready_car_parts(
             part.body_matrix = body_turn;
             part.place_matrix = work.placed_matrix;
             part.whole_matrix = whole;
-        }
-        c += 1;
-        if c == count {
-            break;
         }
     }
     Ok(())

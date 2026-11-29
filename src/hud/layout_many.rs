@@ -168,8 +168,8 @@ impl Slots {
 /// by the part's own shape. Each player's map disc has a texture of its own, and the map of the
 /// first goes when the overview map has its picture.
 pub fn layout_many(frame: &Frame, hud: &mut Hud, pen: Pen, views: u32) -> Result<(), Refused> {
-    let screen = pen.system.session.screen.get();
-    let size = (screen.width.get(), screen.height.get());
+    let screen = pen.system.session.screen.copied();
+    let size = (screen.width, screen.height);
     let Some(split) = frame.panel.borrow().many_split else {
         return Ok(());
     };
@@ -282,9 +282,5 @@ pub fn layout_many(frame: &Frame, hud: &mut Hud, pen: Pen, views: u32) -> Result
 
 /// The start value of player `n`'s needle sign: the first two players' own, the others' the first's.
 fn kept_start(panel: &Panel, n: usize, first: u32) -> u32 {
-    match n {
-        0 => first,
-        1 => panel.start_values[1],
-        _ => first,
-    }
+    if n == 1 { panel.start_values[1] } else { first }
 }

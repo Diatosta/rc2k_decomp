@@ -1,7 +1,7 @@
 //! The films: `gfx::play_film`, here an AVI reader of its own and the decoders of
 //! `rc2k_core::film` (Indeo 4, MPEG-1 video, MPEG audio layer II).
 //!
-//! A film: nothing with the setting `nofmv`; otherwise the reports (`Reports.on`) are off while it
+//! A film: nothing with the setting `nofmv`; otherwise the reports (`Reports`) are off while it
 //! plays and a pending key is thrown away (`input::take_key`). The path is resolved
 //! (`files::resolve_path`), looked for (`files::file_exists`) and opened (failing: straight to the
 //! close). Then each frame: the messages (`system::pump_messages`), the stream's next frame at its
@@ -214,9 +214,17 @@ impl FilmDecoder {
         each: &mut dyn FnMut(&Yuv) -> Result<(), String>,
     ) -> Result<(), String> {
         match self {
-            Self::Mpeg(decoder) => match decoder.decode(packet.unwrap_or(&[])).map_err(|e| e.0)? {
-                Some(p) => each(&Yuv::of_mpeg(p)),
-                None => Ok(()),
+            // A refused packet gives no picture (as the Indeo decoder's): the film goes on
+            // with the next one.
+            Self::Mpeg(decoder) => match decoder.decode(packet.unwrap_or(&[])) {
+                Ok(Some(p)) => each(&Yuv::of_mpeg(p)),
+                Ok(None) => Ok(()),
+                Err(why) => {
+                    log(&format!(
+                        "gfx::play_film: a video packet passed over: {why}"
+                    ));
+                    Ok(())
+                }
             },
             Self::Indeo(decoder) => decoder.decode_each(packet, &mut |p| each(&Yuv::of_indeo(p))),
         }
@@ -245,7 +253,7 @@ fn blit(p: &Picture, gfx: &Gfx, system: &System) {
     let pitch = s.pitch.get();
     let pixels = s.pixels.get();
     // masks: blue, green, red, alpha
-    let mask = |n: u32| system.session.screen.get().format[1 + n as usize].get();
+    let mask = |n: u32| system.session.screen.copied().format[1 + n as usize];
     let (mb, mg, mr) = (mask(0), mask(1), mask(2));
     if pixels == 0 || sw == 0 || sh == 0 || w == 0 || h == 0 || !matches!(bytes, 2 | 4) {
         return;
@@ -300,7 +308,11 @@ fn open(path: &str) -> Result<Film, String> {
                 .collect::<Option<_>>()
                 .ok_or("a frame past the end of the file")?,
             file: path.to_string(),
-            frame: std::time::Duration::from_micros(avi.frame_us.max(1) as u64),
+            // A corrupt header's time held to a second a frame: the wait for a frame does
+            // not look at the window or the keys.
+            frame: std::time::Duration::from_micros(u64::from(
+                avi.frame_us.clamp(1, MOST_FRAME_US),
+            )),
             decoder: FilmDecoder::Indeo(Box::new(indeo4::Decoder::new())),
             sound: None,
             what: format!(
@@ -323,10 +335,10 @@ fn open(path: &str) -> Result<Film, String> {
             None
         } else {
             match mpeg_film::decoded_sound(&audio) {
-                Some(s) => Some((s.pcm, s.sample_rate, s.channels)),
-                None => {
+                Ok(s) => Some((s.pcm, s.sample_rate, s.channels)),
+                Err(why) => {
                     log(&format!(
-                        "gfx::play_film: {path}: played without sound: nothing decoded"
+                        "gfx::play_film: {path}: played without sound: {why}"
                     ));
                     None
                 }
@@ -375,9 +387,14 @@ fn play_film(
     }
     crate::render::wash::set_film_showing(true);
     let _shown = Shown;
-    let gfx_reports = &o.gfx.reports;
-    let reports: u32 = gfx_reports.on.get();
-    gfx_reports.on.set(0);
+    o.gfx.reports.silenced(|| play_film_silenced(o, path))
+}
+
+/// `play_film` once the reports are off.
+fn play_film_silenced(
+    o: crate::owners::Owners<'static>,
+    path: &dyn crate::memory::session::TextPlace,
+) -> bool {
     // A key pending before the film is dropped (`input::take_key`).
     crate::input::take_key::take_key(o.input);
     // the open: the path resolved (`files::resolve_path`), there (`files::file_exists`)
@@ -415,9 +432,11 @@ fn play_film(
             }
         }
     }
-    gfx_reports.on.set(reports);
     ended
 }
+
+/// The longest an AVI's frame is shown, in microseconds.
+const MOST_FRAME_US: u32 = 1_000_000;
 
 /// A picture more than this many frames behind the film's clock is not converted or shown.
 const DROP_AFTER_FRAMES: u32 = 2;
@@ -432,6 +451,10 @@ struct Clock<'a> {
     sound: Option<&'a crate::platform::ffi::sdl::PlayedSound>,
     /// When the first picture was shown.
     start: std::cell::Cell<Option<std::time::Instant>>,
+    /// When the whole sound was first found played, and its length: the clock goes on from
+    /// there on the wall clock (a film whose pictures outlast its sound, a damaged sound
+    /// stream's end dropped, would otherwise wait for good on a clock stopped at its end).
+    sound_end: std::cell::Cell<Option<(std::time::Instant, std::time::Duration)>>,
 }
 
 impl Clock<'_> {
@@ -445,6 +468,13 @@ impl Clock<'_> {
         }
     }
 
+    /// The time since the first picture was shown.
+    fn wall(&self) -> std::time::Duration {
+        self.start
+            .get()
+            .map_or(std::time::Duration::ZERO, |start| start.elapsed())
+    }
+
     fn now(&self) -> std::time::Duration {
         let Some(start) = self.start.get() else {
             return std::time::Duration::ZERO;
@@ -454,7 +484,14 @@ impl Clock<'_> {
             None => wall,
             Some(sound) => {
                 let heard = sound.played();
-                if !heard.is_zero() {
+                if sound.all_played() {
+                    let (at, length) = self.sound_end.get().unwrap_or_else(|| {
+                        let end = (std::time::Instant::now(), heard);
+                        self.sound_end.set(Some(end));
+                        end
+                    });
+                    length + at.elapsed()
+                } else if !heard.is_zero() {
                     heard
                 } else if wall < SOUND_START_WAIT {
                     std::time::Duration::ZERO
@@ -462,6 +499,34 @@ impl Clock<'_> {
                     wall
                 }
             }
+        }
+    }
+}
+
+/// How long the wait for a picture's time sleeps between looks at the window and the keys.
+const WAIT_STEP: std::time::Duration = std::time::Duration::from_millis(4);
+
+/// Waits until the film's clock reaches `due` (or stalls, see `pacing::still_waiting`), handling
+/// the window's messages and the keys all the while, so a clock that stops cannot freeze the
+/// window or the skip key. Some(key) ends the film: the key pressed, or 0 for a closed window.
+fn wait_until_due(
+    o: crate::owners::Owners<'static>,
+    clock: &Clock,
+    due: std::time::Duration,
+) -> Option<u8> {
+    loop {
+        let now = clock.now();
+        if !rc2k_core::film::pacing::still_waiting(due, now, clock.wall()) {
+            return None;
+        }
+        std::thread::sleep((due - now).min(WAIT_STEP));
+        crate::shell::frame::pump_messages_now(o);
+        if o.system.session.flags.quitting.is_set() {
+            return Some(0);
+        }
+        let key = crate::input::take_key::take_key(o.input);
+        if key != 0 {
+            return Some(key);
         }
     }
 }
@@ -483,6 +548,7 @@ fn run(film: &mut Film, o: crate::owners::Owners<'static>) -> u8 {
     let clock = Clock {
         sound: sound.as_ref(),
         start: std::cell::Cell::new(None),
+        sound_end: std::cell::Cell::new(None),
     };
     let frame = film.frame;
     // The number the next decoded picture has, and the next to show.
@@ -540,13 +606,10 @@ fn run(film: &mut Film, o: crate::owners::Owners<'static>) -> u8 {
         }
         // the frame's time on the film's clock
         let due = frame * shown;
-        if next.is_some() {
-            while let Some(wait) = due.checked_sub(clock.now()) {
-                if wait.is_zero() {
-                    break;
-                }
-                std::thread::sleep(wait.min(std::time::Duration::from_millis(4)));
-            }
+        if next.is_some()
+            && let Some(key) = wait_until_due(o, &clock, due)
+        {
+            break key;
         }
         shown += 1;
         let Some(next) = next else {

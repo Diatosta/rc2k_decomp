@@ -28,7 +28,7 @@ pub fn prepare_menu_scene(
     set_view_window(
         race.course.reads(),
         &draw,
-        system.session.screen.get(),
+        &system.session.screen.copied(),
         &scratch.polygon.window,
         &race.frame.view_and_records.borrow().view_vars,
         &crate::race::vars_store::SCALE_FACTOR,

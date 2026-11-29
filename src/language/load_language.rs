@@ -48,11 +48,7 @@ fn built(
     with_nul: bool,
 ) -> Result<Vec<u8>, BadInput> {
     let mut bytes = Vec::new();
-    push_string(
-        crate::strings::append_string_by_id::StringOwners::of(o),
-        &mut bytes,
-        id,
-    )?;
+    push_string(o.string_owners(), &mut bytes, id)?;
     if bytes.len() >= 0x100 {
         return Err(BadInput(
             "a string of the language's set-up longer than expected",
@@ -106,7 +102,7 @@ pub fn load_language(
     let units = file.units as u32;
     crate::strings::units::set_units(strings, units);
     // Each car's copy of the units.
-    for player in &o.menus.play.slots.records {
+    for player in &o.data.slots.records {
         player.update(|p| p.metric_units = units);
     }
 

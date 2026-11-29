@@ -16,7 +16,7 @@ use crate::race::owner_shared::RaceShared;
 use crate::race::vars_store::RaceVars;
 
 fn count(shared: &RaceShared) -> Result<u32, Refused> {
-    let n: u32 = shared.vars.get().checkpoint_count.get();
+    let n: u32 = shared.vars().checkpoint_count;
     if n > MOST_CHECKS {
         return Err(BadInput("more checkpoints than the lists hold").into());
     }
@@ -50,16 +50,15 @@ fn get(course: &Course, n: u32, k: u32) -> Result<u32, BadInput> {
 /// `place_y` (plus `ground_drop`), `place_z` and `place_heading`, then into the work car's place
 /// and heading; refuses no checkpoints or more
 /// than the lists.
-pub fn place_car_on_line(
-    shared: &RaceShared,
-    course: &Course,
-    scene: &crate::scene::owner::Scene,
-) -> Result<(), Refused> {
+pub fn place_car_on_line(shared: &RaceShared, course: &Course) -> Result<(), Refused> {
     use rc2k_core::race::checkpoints::{lerp, line_neighbours};
     let count = count(shared)?;
     {
-        let (c, n) = line_neighbours(scene.line_and_shake().line_place, count)?;
-        let t: u32 = scene.line_and_shake().line_fraction;
+        let (line_place, t) = {
+            let line = shared.line_and_shake();
+            (line.line_place, line.line_fraction)
+        };
+        let (c, n) = line_neighbours(line_place, count)?;
         let (_, a) = check_point(shared.checkpoints(), course, c)?;
         let (_, b) = check_point(shared.checkpoints(), course, n)?;
         let (x, _) = lerp(get(course, a, 0)?, get(course, b, 0)?, t);
@@ -85,37 +84,32 @@ pub fn place_car_on_line(
     }
 }
 
-/// `race::distance_to_checkpoint`: for `c` a checkpoint (0 .. count - 1, a signed test), sets
-/// `scratch` to the distance in x and z (`x87::int_hypot`) from (`ground_x`, `ground_z`) to its
-/// face's first point; else to -1. Refuses a checkpoint past the list.
+/// `race::distance_to_checkpoint`: for `c` a checkpoint (0 .. count - 1, a signed test), the
+/// distance in x and z (`x87::int_hypot`) from (`ground_x`, `ground_z`) to its face's first
+/// point; else -1. Refuses a checkpoint past the list.
 fn distance_to_checkpoint(
     physics: &Physics,
     course: &Course,
     checkpoints: crate::race::checkpoints_store::CheckpointsRef,
     vars: &RaceVars,
     c: u32,
-    scene: &crate::scene::owner::Scene,
-) -> Result<(), Refused> {
+) -> Result<u32, Refused> {
     // The distance is the x87's.
-    let count: u32 = vars.checkpoint_count.get();
+    let count: u32 = vars.checkpoint_count;
     if !rc2k_core::race::checkpoints::on_line(c, count) {
-        scene.draw_work_mut().scratch = u32::MAX;
-        return Ok(());
+        return Ok(u32::MAX);
     }
     if c >= MOST_CHECKS {
         return Err(BadInput("a checkpoint past the list").into());
     }
-    {
-        let (_, point) = check_point(checkpoints, course, c)?;
-        let (x, z) = {
-            let search = physics.ground_search().borrow();
-            (search.x, search.z)
-        };
-        let dx = get(course, point, 0)?.wrapping_sub(x) as i32;
-        let dz = get(course, point, 2)?.wrapping_sub(z) as i32;
-        scene.draw_work_mut().scratch = x87::int_hypot(dx, dz) as u32;
-    }
-    Ok(())
+    let (_, point) = check_point(checkpoints, course, c)?;
+    let (x, z) = {
+        let search = physics.ground_search().borrow();
+        (search.x, search.z)
+    };
+    let dx = get(course, point, 0)?.wrapping_sub(x) as i32;
+    let dz = get(course, point, 2)?.wrapping_sub(z) as i32;
+    Ok(x87::int_hypot(dx, dz) as u32)
 }
 
 /// The nearest of a stretch of checkpoints and its distance.
@@ -134,7 +128,6 @@ pub fn nearest_checkpoint_in(
     shared: &RaceShared,
     from: u32,
     to: u32,
-    scene: &crate::scene::owner::Scene,
 ) -> Result<Nearest, Refused> {
     count(shared)?;
     let steps = if from < to { to - from } else { 1 };
@@ -156,18 +149,11 @@ pub fn nearest_checkpoint_in(
             &mut c,
             to,
             &mut nearest,
-            scene,
         );
         if measured.is_err() || c < to {
-            distance_to_checkpoint(
-                physics,
-                course,
-                shared.checkpoints(),
-                shared.vars.get(),
-                c,
-                scene,
-            )?;
-            nearest.consider(c, scene.draw_work().scratch);
+            let distance =
+                distance_to_checkpoint(physics, course, shared.checkpoints(), &shared.vars(), c)?;
+            nearest.consider(c, distance);
             c = c.wrapping_add(1);
         }
         if c >= to {
@@ -212,24 +198,22 @@ fn measure_held(
     c: &mut u32,
     to: u32,
     nearest: &mut rc2k_core::race::checkpoints::Nearest,
-    scene: &crate::scene::owner::Scene,
 ) -> Result<(), BadInput> {
     use crate::race::course_places::with_faces_and_points;
     let data = &course.stage.course;
     if !crate::race::course_places::held(data) || !crate::race::scene_points::held(data) {
         return Ok(());
     }
-    let (checkpoints, vars) = (shared.checkpoints(), shared.vars.get());
-    let count: u32 = vars.checkpoint_count.get();
+    let checkpoints = shared.checkpoints();
+    let count: u32 = shared.vars().checkpoint_count;
     let (x, z) = place;
     // With rounding to nearest the distance is `round(sqrt(dx^2 + dz^2))` in plain doubles,
     // rising with the sum: a checkpoint whose sum is at least (nearest + 1)^2 cannot be kept,
     // and its root is not taken (the bound is exact while the nearest is below 2^26).
     let plain = crate::math::x87::rounds_to_nearest();
-    let mut last = None;
     let point_count = course.course.borrow().scene_point_count;
     let changes = crate::race::course_places::first_points_changes(data);
-    let measured = PLACES.with_borrow_mut(|kept| {
+    PLACES.with_borrow_mut(|kept| {
         if kept.changes != changes || kept.point_count != point_count {
             kept.changes = changes;
             kept.point_count = point_count;
@@ -271,33 +255,26 @@ fn measure_held(
                 if !beyond {
                     nearest.consider(*c, x87::int_hypot(dx, dz) as u32);
                 }
-                last = Some((dx, dz));
                 *c += 1;
             }
         })
-    });
-    // The last one measured leaves its distance in `scratch`, as `distance_to_checkpoint` does.
-    if let Some((dx, dz)) = last {
-        scene.draw_work_mut().scratch = x87::int_hypot(dx, dz) as u32;
-    }
-    measured
+    })
 }
 
 /// `race::nearest_checkpoint`: copies the work car's x and z into `ground_x` / `ground_z`. With
 /// checkpoints it returns the nearest of them all (`nearest_checkpoint_in` 0 .. count), its
-/// distance going into `scratch` and / 65536 into `nearest_checkpoint_distance`; else 0. Refuses
+/// distance / 65536 going into `nearest_checkpoint_distance`; else 0. Refuses
 /// more checkpoints than the lists, before anything.
 pub fn nearest_checkpoint(
     physics: &Physics,
     course: &Course,
     shared: &RaceShared,
-    scene: &crate::scene::owner::Scene,
 ) -> Result<u32, Refused> {
     let (x, z) = {
         let car = shared.car();
         (car.position[0].to_bits(), car.position[2].to_bits())
     };
-    nearest_checkpoint_at(physics, course, shared, (x, z), scene)
+    nearest_checkpoint_at(physics, course, shared, (x, z))
 }
 
 /// `nearest_checkpoint` for a car at `(x, z)` (as bits), for the callers that hold the work car.
@@ -306,7 +283,6 @@ pub fn nearest_checkpoint_at(
     course: &Course,
     shared: &RaceShared,
     (x, z): (u32, u32),
-    scene: &crate::scene::owner::Scene,
 ) -> Result<u32, Refused> {
     let count = count(shared)?;
     {
@@ -318,8 +294,7 @@ pub fn nearest_checkpoint_at(
         if count == 0 {
             return Ok(0);
         }
-        let near = nearest_checkpoint_in(physics, course, shared, 0, count, scene)?;
-        scene.draw_work_mut().scratch = near.distance;
+        let near = nearest_checkpoint_in(physics, course, shared, 0, count)?;
         let units = rc2k_core::race::checkpoints::distance_units(
             near.distance,
             course.numbers.k65536.get(),
@@ -330,11 +305,9 @@ pub fn nearest_checkpoint_at(
 }
 
 /// `race::invert_car_matrix`: the car's inverse matrix from its crash matrix.
-pub fn invert_car_matrix(course: &Course, car: &mut Car, scene: &crate::scene::owner::Scene) {
+pub fn invert_car_matrix(course: &Course, car: &mut Car) {
     let crash = car.crash_matrix;
-    let length = crate::math::cells::via_cells(&mut car.car_inverse_matrix, |inverse| {
-        crate::scene::view_matrix::invert_turn(course.reads(), &crash, inverse)
-    });
-    // The matrix's last length is left in `scratch`.
-    scene.draw_work_mut().scratch = length;
+    // The matrix's last length it works out is of no use here.
+    let _ =
+        crate::scene::view_matrix::invert_turn(course.reads(), &crash, &mut car.car_inverse_matrix);
 }

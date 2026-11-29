@@ -1,6 +1,6 @@
-//! The race's settings copied between the front end's ("Graham's") and the race's ("Shaun's")
-//! variables and car blocks, and logged: `race::copy_settings_in` ("COPY GRAHAM TO SHAUN", before
-//! a race) and `race::copy_settings_out` ("COPY SHAUN TO GRAHAM", after it). Each is a plain
+//! The race's settings copied between the front end's variables and car blocks and the race's, and
+//! logged: `race::copy_settings_in` (front end to race, before a race) and
+//! `race::copy_settings_out` (race to front end, after it). Each is a plain
 //! function that loops over the two cars and the `GAUGES` table and does the few steps that
 //! differ by hand, in a fixed order (the log's lines are in that order too). A step-list machine
 //! is kept as a test reference (`old_machine`), against which `new_copies_match_the_machine`
@@ -9,15 +9,14 @@
 use crate::errors::Refused;
 use crate::gfx::owner::Gfx;
 use crate::math::x87;
-#[cfg(test)]
-use crate::memory::session::Dword;
-use crate::memory::session::{DwordLike, PlainDword};
 use crate::owners::Owners;
 use crate::physics::car_store::Car;
 use crate::race::owner::Race;
-use crate::race::owner_shared::RaceShared;
 use crate::race::state_store::RaceCar;
-#[cfg(test)]
+use rc2k_core::hud::pieces::bits_from_settings;
+use rc2k_core::race::outcome::RaceOutcome;
+use rc2k_core::words::optional_to_word;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 #[cfg(test)]
 mod old_machine;
 
@@ -27,7 +26,7 @@ mod old_machine;
 pub enum StepOperand {
     /// A cell of the physics block (the reference machine's tables).
     #[cfg(test)]
-    Cell(&'static Dword),
+    Cell(&'static AtomicU32),
     /// A word of player `n`'s settings in the race's variables (`settings.cars[n]`), by field.
     #[cfg(test)]
     Setting(usize, SettingWord),
@@ -45,10 +44,10 @@ pub enum StepOperand {
     /// A float of car block n picked by a field function, by its bits (for tests).
     #[cfg(test)]
     CarFloatAt(usize, CarFloat),
-    /// A dword of one of the owners (`var!(@o menus.options.lens_flare)`).
-    Owned(for<'a> fn(&'a Owners<'a>) -> &'a dyn DwordLike),
-    /// A dword of the race's (`var!(@race shared.vars.direction)`).
-    RaceVar(fn(&Race) -> &dyn DwordLike),
+    /// A plain dword cell of one of the owners (`var!(@o gfx.display.choices.mipmapping)`).
+    Owned(for<'a> fn(&'a Owners<'a>) -> &'a std::cell::Cell<u32>),
+    /// A dword of one of the owners that other threads read (`var!(@atomic audio.levels.engine_volume)`).
+    OwnedAtomic(for<'a> fn(&'a Owners<'a>) -> &'a AtomicU32),
     /// A field of a store of plain values, read and written by functions
     /// (`var!(@plain menus.options; lens_flare)`).
     Plain {
@@ -57,7 +56,7 @@ pub enum StepOperand {
     },
 }
 use crate::memory::plain_place::WordMut;
-use StepOperand::{CarCell, Owned, Plain, RaceVar};
+use StepOperand::{CarCell, Owned, OwnedAtomic, Plain};
 #[cfg(test)]
 use StepOperand::{CarFloatAt, CarWordAt};
 #[cfg(test)]
@@ -80,20 +79,20 @@ impl StepOperand {
     pub fn get_with(self, o: &Owners<'static>) -> u32 {
         match self {
             #[cfg(test)]
-            Cell(cell) => cell.get(),
+            Cell(cell) => cell.load(Relaxed),
             #[cfg(test)]
-            Setting(n, f) => f(&o.race.shared.state.settings.cars[n]).get(),
+            Setting(n, f) => *f(&mut o.race.shared.state.data_mut().settings.cars[n]),
             #[cfg(test)]
-            ResultSecs(n) => o.race.shared.state.results.results[n].secs.bits(),
+            ResultSecs(n) => o.race.shared.state.data().results.results[n].secs.to_bits(),
             #[cfg(test)]
-            ResultMark(n, k) => o.race.shared.state.results.results[n].impact_marks[k].get(),
+            ResultMark(n, k) => o.race.shared.state.data().results.results[n].impact_marks[k],
             CarCell(n, f) => f(&mut o.race.car_blocks_mut().cars[n]).bits(),
             #[cfg(test)]
             CarWordAt(n, f) => *f(&mut o.race.car_blocks_mut().cars[n]),
             #[cfg(test)]
             CarFloatAt(n, f) => f(&mut o.race.car_blocks_mut().cars[n]).to_bits(),
             Owned(f) => f(o).get(),
-            RaceVar(f) => f(o.race).get(),
+            OwnedAtomic(f) => f(o).load(Relaxed),
             Plain { get, .. } => get(o),
         }
     }
@@ -102,20 +101,24 @@ impl StepOperand {
     pub fn set_with(self, o: &Owners<'static>, v: u32) {
         match self {
             #[cfg(test)]
-            Cell(cell) => cell.set(v),
+            Cell(cell) => cell.store(v, Relaxed),
             #[cfg(test)]
-            Setting(n, f) => f(&o.race.shared.state.settings.cars[n]).set(v),
+            Setting(n, f) => *f(&mut o.race.shared.state.data_mut().settings.cars[n]) = v,
             #[cfg(test)]
-            ResultSecs(n) => o.race.shared.state.results.results[n].secs.set_bits(v),
+            ResultSecs(n) => {
+                o.race.shared.state.data_mut().results.results[n].secs = f32::from_bits(v);
+            }
             #[cfg(test)]
-            ResultMark(n, k) => o.race.shared.state.results.results[n].impact_marks[k].set(v),
+            ResultMark(n, k) => {
+                o.race.shared.state.data_mut().results.results[n].impact_marks[k] = v;
+            }
             CarCell(n, f) => f(&mut o.race.car_blocks_mut().cars[n]).set_bits(v),
             #[cfg(test)]
             CarWordAt(n, f) => *f(&mut o.race.car_blocks_mut().cars[n]) = v,
             #[cfg(test)]
             CarFloatAt(n, f) => *f(&mut o.race.car_blocks_mut().cars[n]) = f32::from_bits(v),
             Owned(f) => f(o).set(v),
-            RaceVar(f) => f(o.race).set(v),
+            OwnedAtomic(f) => f(o).store(v, Relaxed),
             Plain { set, .. } => set(o, v),
         }
     }
@@ -150,20 +153,90 @@ macro_rules! car_bits {
     };
 }
 
-/// `var!(@o field ..)`: a dword of one of the owners as a `StepOperand` (a `fn` item, as `car!`);
-/// `var!(@gfx field ..)` one of the graphics owner's, `var!(@race field ..)` one of the race's.
+/// `var!(@tables field)` / `var!(@replay_file field)`: a dword of the race's start and tables record / of the replay file's state (`@shared read, write, field`: through the race's shared accessors). `var!(@o field ..)`: a dword of one of the owners as a `StepOperand` (a `fn` item, as `car!`);
+/// `var!(@gfx field ..)` one of the graphics owner's; `var!(@vars field ..)` / `var!(@view field ..)` a field of the race's variables / views.
 macro_rules! var {
     (@plain $($store:ident).+; $($f:tt)+) => {
         $crate::race::settings_copy::StepOperand::Plain {
             get: {
                 fn get(o: &$crate::owners::Owners<'static>) -> u32 {
-                    o.$($store).+.read().$($f)+
+                    $crate::race::settings_copy::AsWord::to_word(o.$($store).+.read().$($f)+)
                 }
                 get
             },
             set: {
                 fn set(o: &$crate::owners::Owners<'static>, value: u32) {
-                    o.$($store).+.write().$($f)+ = value;
+                    o.$($store).+.write().$($f)+ = $crate::race::settings_copy::AsWord::from_word(value);
+                }
+                set
+            },
+        }
+    };
+    (@state $($f:tt)+) => {
+        $crate::race::settings_copy::StepOperand::Plain {
+            get: {
+                fn get(o: &$crate::owners::Owners<'static>) -> u32 {
+                    $crate::race::settings_copy::AsWord::to_word(o.race.shared.state.data().$($f)+)
+                }
+                get
+            },
+            set: {
+                fn set(o: &$crate::owners::Owners<'static>, value: u32) {
+                    o.race.shared.state.data_mut().$($f)+ = $crate::race::settings_copy::AsWord::from_word(value);
+                }
+                set
+            },
+        }
+    };
+    (@tables $f:ident) => {
+        var!(@shared tables, tables_mut, $f)
+    };
+    (@replay_file $f:ident) => {
+        var!(@shared replay_file, replay_file_mut, $f)
+    };
+    (@shared $read:ident, $write:ident, $f:ident) => {
+        $crate::race::settings_copy::StepOperand::Plain {
+            get: {
+                fn get(o: &$crate::owners::Owners<'static>) -> u32 {
+                    $crate::race::settings_copy::AsWord::to_word(o.race.shared.$read().$f)
+                }
+                get
+            },
+            set: {
+                fn set(o: &$crate::owners::Owners<'static>, value: u32) {
+                    o.race.shared.$write().$f = $crate::race::settings_copy::AsWord::from_word(value);
+                }
+                set
+            },
+        }
+    };
+    (@vars $($f:tt)+) => {
+        $crate::race::settings_copy::StepOperand::Plain {
+            get: {
+                fn get(o: &$crate::owners::Owners<'static>) -> u32 {
+                    $crate::race::settings_copy::AsWord::to_word(o.race.shared.vars().$($f)+)
+                }
+                get
+            },
+            set: {
+                fn set(o: &$crate::owners::Owners<'static>, value: u32) {
+                    o.race.shared.vars_mut().$($f)+ = $crate::race::settings_copy::AsWord::from_word(value);
+                }
+                set
+            },
+        }
+    };
+    (@view $($f:tt)+) => {
+        $crate::race::settings_copy::StepOperand::Plain {
+            get: {
+                fn get(o: &$crate::owners::Owners<'static>) -> u32 {
+                    $crate::race::settings_copy::AsWord::to_word(o.race.shared.view().$($f)+)
+                }
+                get
+            },
+            set: {
+                fn set(o: &$crate::owners::Owners<'static>, value: u32) {
+                    o.race.shared.view_mut().$($f)+ = $crate::race::settings_copy::AsWord::from_word(value);
                 }
                 set
             },
@@ -171,23 +244,23 @@ macro_rules! var {
     };
     (@o $($f:tt)+) => {
         $crate::race::settings_copy::StepOperand::Owned({
-            fn f<'a>(o: &'a $crate::owners::Owners<'a>) -> &'a dyn $crate::memory::session::DwordLike {
+            fn f<'a>(o: &'a $crate::owners::Owners<'a>) -> &'a std::cell::Cell<u32> {
                 &o.$($f)+
             }
             f
         })
     };
-    (@race $($f:tt)+) => {
-        $crate::race::settings_copy::StepOperand::RaceVar({
-            fn f(race: &$crate::race::owner::Race) -> &dyn $crate::memory::session::DwordLike {
-                &race.$($f)+
+    (@atomic $($f:tt)+) => {
+        $crate::race::settings_copy::StepOperand::OwnedAtomic({
+            fn f<'a>(o: &'a $crate::owners::Owners<'a>) -> &'a std::sync::atomic::AtomicU32 {
+                &o.$($f)+
             }
             f
         })
     };
     (@gfx $($f:tt)+) => {
         $crate::race::settings_copy::StepOperand::Owned({
-            fn f<'a>(o: &'a $crate::owners::Owners<'a>) -> &'a dyn $crate::memory::session::DwordLike {
+            fn f<'a>(o: &'a $crate::owners::Owners<'a>) -> &'a std::cell::Cell<u32> {
                 &o.gfx.$($f)+
             }
             f
@@ -195,6 +268,40 @@ macro_rules! var {
     };
 }
 pub(crate) use {car, car_bits, var};
+
+/// A field of the race's stores a table entry names, as the word the tables move: the numbers
+/// the front end and the log know (a flag is 0 or 1; any other word read into one is "set").
+pub trait AsWord: Sized {
+    fn to_word(self) -> u32;
+    fn from_word(word: u32) -> Self;
+}
+
+impl AsWord for u32 {
+    fn to_word(self) -> u32 {
+        self
+    }
+    fn from_word(word: u32) -> Self {
+        word
+    }
+}
+
+impl AsWord for bool {
+    fn to_word(self) -> u32 {
+        u32::from(self)
+    }
+    fn from_word(word: u32) -> Self {
+        word != 0
+    }
+}
+
+impl AsWord for RaceOutcome {
+    fn to_word(self) -> u32 {
+        self.word()
+    }
+    fn from_word(word: u32) -> Self {
+        RaceOutcome::from_word(word)
+    }
+}
 
 /// The effects of the copies besides moving cells: the log and the three routines the
 /// end of a copy runs. The live one is `GameEffects`; the test captures them.
@@ -242,7 +349,7 @@ impl Effects for GameEffects<'_> {
     }
 }
 
-/// `race::copy_settings_in`: "COPY GRAHAM TO SHAUN".
+/// `race::copy_settings_in`: the front end's settings into the race's (logged as a copy in).
 pub fn copy_settings_in(
     race: &Race,
     gfx: &Gfx,
@@ -251,7 +358,7 @@ pub fn copy_settings_in(
     copy_in(race, gfx, &mut GameEffects(tables))
 }
 
-/// `race::copy_settings_out`: "COPY SHAUN TO GRAHAM"; skipped (and logged so)
+/// `race::copy_settings_out`: the race's settings back to the front end's (logged as a copy out); skipped (and logged so)
 /// while a replay is shown.
 pub(super) fn copy_settings_out(
     race: &Race,
@@ -279,7 +386,7 @@ fn log_cars(race: &Race, fx: &mut impl Effects) {
         logged_int(fx, &label("shauncarnum1"), c.car_kind);
         fx.text(&label("carpartsleft"), false);
         fx.hex8(c.parts_present);
-        logged_int(fx, &label("shauntyretype1"), c.tyre_kind);
+        logged_int(fx, &label("shauntyretype1"), optional_to_word(c.tyre_kind));
         for ((gauge, _), name) in GAUGES.iter().zip(GAUGE_NAMES) {
             fx.text(&label(name), false);
             fx.float(*gauge(c));
@@ -289,7 +396,7 @@ fn log_cars(race: &Race, fx: &mut impl Effects) {
             fx.float(*mark);
         }
         // Car 2's lines are logged only when the race has exactly two players.
-        if car == 0 && shared.view.get().players.get() != 2 {
+        if car == 0 && shared.view().players != 2 {
             break;
         }
     }
@@ -298,11 +405,7 @@ fn log_cars(race: &Race, fx: &mut impl Effects) {
 /// The arcade positions, logged at the end of both copies.
 fn log_arcade_positions(race: &Race, fx: &mut impl Effects) {
     let shared = &race.shared;
-    logged_int(
-        fx,
-        "[arcadestartposition]",
-        shared.tables().start_place.get(),
-    );
+    logged_int(fx, "[arcadestartposition]", shared.tables().start_place);
     logged_int(
         fx,
         "[car1.arcadeposition]",
@@ -311,153 +414,155 @@ fn log_arcade_positions(race: &Race, fx: &mut impl Effects) {
     logged_int(
         fx,
         "[onerace.car1arcadeposition]",
-        shared.state.results.figure_000.get(),
+        shared.state.data().results.figure_000,
     );
 }
 
 use crate::race::race_cars::seats;
 
 /// The race's players in order (0 the current player's, 1 player 1's, then 3 and 4's when the split
-/// screen has them): the number and the settings (the car block is `car_blocks().cars[number]`).
-fn players(race: &Race) -> impl Iterator<Item = (usize, &crate::race::state_store::RaceCar)> {
-    (0..seats(race)).map(|k| (k, race.shared.state.car(k)))
+/// screen has them): the number and a copy of the settings (the car block is
+/// `car_blocks().cars[number]`).
+fn players(race: &Race) -> Vec<(usize, RaceCar)> {
+    let data = race.shared.state.data();
+    (0..seats(race)).map(|k| (k, data.car(k).clone())).collect()
 }
 
 /// The front end's settings into the race's (`copy_settings_in`), in the log's order.
 fn copy_in(race: &Race, gfx: &Gfx, fx: &mut impl Effects) -> Result<(), Refused> {
     let shared = &race.shared;
-    let (settings, results, vars, view) = (
-        &shared.state.settings,
-        &shared.state.results,
-        shared.vars.get(),
-        shared.view.get(),
-    );
     fx.text(RULE, true);
     fx.text("COPY GRAHAM TO SHAUN", true);
 
     // The race's variables take the front end's settings first.
-    vars.no_replay.set(settings.no_replay.get());
-    vars.rivals.set(settings.rivals.get());
-    vars.race_car_kinds[0].set(settings.car_kind_current.get());
-    vars.race_car_kinds[1].set(settings.car_kind_first.get());
-    view.players.set(settings.race_mode.get());
-    vars.split.set(settings.kept.get());
-    vars.stage_number.set(settings.stage.get());
-    vars.direction.set(settings.direction.get());
-    vars.race_level.set(results.race_level.get());
-    vars.race_stage.set(results.race_stage.get());
-    // The race's stage counts from 0, the front end's from 1.
-    vars.race_stage.set(vars.race_stage.get().wrapping_sub(1));
-    vars.run_kind.set(settings.run_kind.get());
-    view.race_cars.set(view.players.get());
-    // Players 3 and 4 (a split screen of more than two): their kinds and tyres.
-    for (k, kind) in vars.race_car_kinds[..seats(race)]
-        .iter()
-        .enumerate()
-        .skip(2)
+    let (settings, results) = {
+        let data = shared.state.data();
+        (data.settings.clone(), data.results.clone())
+    };
     {
-        kind.set(shared.state.car_kind(k).get());
+        let mut vars = shared.vars_mut();
+        vars.no_replay = settings.no_replay != 0;
+        vars.rivals = settings.rivals;
+        vars.race_car_kinds[0] = settings.car_kind_current;
+        vars.race_car_kinds[1] = settings.car_kind_first;
+        shared.view_mut().players = settings.race_mode;
+        vars.split = settings.kept;
+        vars.stage_number = settings.stage;
+        vars.direction = settings.direction;
+        vars.race_level = results.race_level;
+        // The race's stage counts from 0, the front end's from 1.
+        vars.race_stage = results.race_stage.wrapping_sub(1);
+        vars.run_kind = settings.run_kind;
+        let players = shared.view().players;
+        shared.view_mut().race_cars = players;
+        // Players 3 and 4 (a split screen of more than two): their kinds and tyres.
+        let data = shared.state.data();
+        for (k, kind) in vars.race_car_kinds[..seats(race)]
+            .iter_mut()
+            .enumerate()
+            .skip(2)
+        {
+            *kind = data.car_kind(k);
+        }
+        for (k, tyre) in vars.car_tyres[..seats(race)].iter_mut().enumerate() {
+            *tyre = data.car(k).tyre;
+        }
+        vars.mip_setting = gfx.display.choices.mipmapping.get();
+        vars.graphics = settings.visual_options();
     }
-    for (k, tyre) in vars.car_tyres[..seats(race)].iter().enumerate() {
-        tyre.set(shared.state.car(k).tyre.get());
-    }
-    vars.mip_setting.set(gfx.display.choices.mipmapping.get());
-    vars.settings_words[0].set(settings.lens_flare.get());
-    vars.settings_words[1].set(settings.reflections.get());
-    vars.settings_words[2].set(settings.car_shadows.get());
-    vars.settings_words[3].set(settings.car_detail.get());
-    vars.settings_words[4].set(settings.headlights.get());
 
-    let cells: [(&str, &dyn crate::memory::session::DwordLike); 14] = [
-        ("[shaunnumplayers]", &view.players),
-        ("[shaunsplitmode]", &vars.split),
-        ("[shauntracknum]", &vars.stage_number),
-        ("[shauncrsdirec]", &vars.direction),
-        ("[shaunrallynumber]", &vars.race_level),
-        ("[shaunstagenumber]", &vars.race_stage),
-        ("[shaungmode]", &vars.run_kind),
-        ("[shaunnumcars]", &view.race_cars),
-        ("[shaunmipmapping]", &vars.mip_setting),
-        ("[shaunlensflare]", &vars.settings_words[0]),
-        ("[shaunreflections]", &vars.settings_words[1]),
-        ("[shauncarshadow]", &vars.settings_words[2]),
-        ("[shauncardetail]", &vars.settings_words[3]),
-        ("[shaunheadlights]", &vars.settings_words[4]),
-    ];
-    for (label, cell) in cells {
-        logged_int(fx, label, cell.get());
+    let logged: [(&str, u32); 14] = {
+        let vars = shared.vars();
+        [
+            ("[shaunnumplayers]", shared.view().players),
+            ("[shaunsplitmode]", vars.split),
+            ("[shauntracknum]", vars.stage_number),
+            ("[shauncrsdirec]", vars.direction),
+            ("[shaunrallynumber]", vars.race_level),
+            ("[shaunstagenumber]", vars.race_stage),
+            ("[shaungmode]", vars.run_kind),
+            ("[shaunnumcars]", shared.view().race_cars),
+            ("[shaunmipmapping]", vars.mip_setting),
+            ("[shaunlensflare]", vars.graphics.lens_flare),
+            ("[shaunreflections]", vars.graphics.reflections),
+            ("[shauncarshadow]", vars.graphics.car_shadows),
+            ("[shauncardetail]", vars.graphics.car_detail),
+            ("[shaunheadlights]", vars.graphics.headlights),
+        ]
+    };
+    for (label, value) in logged {
+        logged_int(fx, label, value);
     }
 
     // The car blocks' settings. The brake-like settings are percentages: below 0 is 0,
     // 100 or more is 0x100 (full), else the setting x 2.56 (the x87's product, rounded).
     let brake_scale = race.course.numbers.brake_scale.get();
-    for (k, s) in players(race) {
+    for (k, mut s) in players(race) {
         let c = &mut race.car_blocks_mut().cars[k];
         for (field, setting) in SETTING_BRAKES {
-            let held = rc2k_core::race::cars::held_brake(setting(s).get() as i32, |v| {
+            let held = rc2k_core::race::cars::held_brake(*setting(&mut s) as i32, |v| {
                 x87::int_times_to_int(v, brake_scale) as u32
             });
             *field(c) = held;
         }
-        c.gear_ratio_setting = s.gear_ratio.get();
+        c.gear_ratio_setting = s.gear_ratio;
     }
     // The first car's brake balance is turned round: 0x100 less itself.
     {
         let balance = &mut race.car_blocks_mut().cars[0].brake_balance;
         *balance = 0x100u32.wrapping_sub(*balance);
     }
-    for (car, colour) in vars.car_colours[..seats(race)].iter().enumerate() {
-        colour.set(shared.state.car(car).controls.gearing.get());
+    for car in 0..seats(race) {
+        let gearing = shared.state.controls[car].gearing();
+        shared.vars_mut().car_gearings[car] = gearing;
     }
     for (k, s) in players(race) {
-        race.car_blocks_mut().cars[k].start_slot_value = s.race_number.get();
+        race.car_blocks_mut().cars[k].start_slot_value = s.race_number;
     }
     for (k, s) in players(race) {
         let c = &mut race.car_blocks_mut().cars[k];
-        c.camera_view = s.view.get();
-        c.camera_blend_view = s.view.get();
+        c.camera_view = s.view;
+        c.camera_blend_view = s.view;
     }
 
-    let hud_bits = [&results.hud_bits_current, &results.hud_bits_first];
-    logged_int(fx, "[onerace.car1overbits]", hud_bits[0].get());
-    logged_int(fx, "[onerace.car2overbits]", hud_bits[1].get());
+    logged_int(fx, "[onerace.car1overbits]", results.hud_bits_current);
+    logged_int(fx, "[onerace.car2overbits]", results.hud_bits_first);
     // The head-up display's option bits: the results' word, unless it is -1 (all ones);
     // then the bits are made from the player's own on/off settings.
     for (car, _) in players(race) {
         let bits = hud_bits_of(race, car);
         race.car_blocks_mut().cars[car].option_bits = bits;
-        if let Some(options) = view.player_options.get(car) {
-            options.set(bits);
+        if let Some(options) = shared.view_mut().player_options.get_mut(car) {
+            *options = bits;
         }
     }
 
     // The gauges: the front end keeps them as whole numbers, the cars as floats (converted exactly
     // as the x87 does, so large numbers round as they always did).
-    for (car, s) in players(race) {
+    for (car, mut s) in players(race) {
+        let marks = shared.state.data().result(car).impact_marks;
         let c = &mut race.car_blocks_mut().cars[car];
         for (gauge, setting) in GAUGES {
-            *gauge(c) = x87::from_int(setting(s).get() as i32);
+            *gauge(c) = x87::from_int(*setting(&mut s) as i32);
         }
-        for (mark, saved) in c
-            .impact_octant_marks
-            .iter_mut()
-            .zip(result_marks(shared, car))
-        {
-            *mark = f32::from_bits(saved.get());
+        for (mark, saved) in c.impact_octant_marks.iter_mut().zip(marks) {
+            *mark = f32::from_bits(saved);
         }
     }
 
     for car in 0..seats(race) {
-        race.car_blocks_mut().cars[car].parts_present = shared.state.flags(car).get();
+        let flags = shared.state.data().flags(car);
+        race.car_blocks_mut().cars[car].parts_present = flags;
     }
-    shared.tables().start_place.set(results.figure_000.get());
-    race.car_blocks_mut().cars[0].mode2_place = results.figure_000.get();
+    shared.tables_mut().start_place = results.figure_000;
+    race.car_blocks_mut().cars[0].mode2_place = results.figure_000;
 
     log_cars(race, fx);
 
     fx.clear_player_absences(race);
     for (car, _) in players(race) {
-        race.car_blocks_mut().cars[car].stop_state = shared.state.result(car).result.get();
+        let result = shared.state.data().result(car).result;
+        race.car_blocks_mut().cars[car].stop_state = result;
     }
     log_arcade_positions(race, fx);
     fx.copy_league_table(race)?;
@@ -472,40 +577,42 @@ fn copy_out(race: &Race, fx: &mut impl Effects) -> Result<(), Refused> {
     let shared = &race.shared;
     fx.text(RULE, true);
     fx.text("COPY SHAUN TO GRAHAM", true);
-    if shared.replay_file().hold_car_revs.get() != 0 {
+    if shared.replay_file().hold_car_revs {
         fx.text("SKIPPING - REPLAY!", true);
     } else {
         for car in 0..seats(race) {
-            shared
-                .state
-                .hud_bits(car)
-                .set(race.car_blocks().cars[car].option_bits);
+            let bits = race.car_blocks().cars[car].option_bits;
+            *shared.state.data_mut().hud_bits_mut(car) = bits;
         }
         // The gauges back to whole numbers (rounded as the x87's control
         // word says, to the nearest by default), the impact marks' bits as they are.
-        for (car, s) in players(race) {
+        for car in 0..seats(race) {
             let mut c = race.car_blocks().cars[car].clone();
+            let mut data = shared.state.data_mut();
             for (gauge, setting) in GAUGES {
-                setting(s).set(x87::to_int(*gauge(&mut c)) as u32);
+                *setting(data.car_mut(car)) = x87::to_int(*gauge(&mut c)) as u32;
             }
-            for (mark, saved) in c.impact_octant_marks.iter().zip(result_marks(shared, car)) {
-                saved.set(mark.to_bits());
+            for (saved, mark) in data
+                .result_mut(car)
+                .impact_marks
+                .iter_mut()
+                .zip(&c.impact_octant_marks)
+            {
+                *saved = mark.to_bits();
             }
         }
         fx.store_results_by_mode(race);
-        for (car, _) in players(race) {
-            let c = &race.car_blocks().cars[car];
-            shared.state.result(car).result.set(c.stop_state);
-        }
-        for (car, _) in players(race) {
-            let c = &race.car_blocks().cars[car];
-            shared.state.result(car).secs.set(x87::loaded(c.top_speed));
+        for car in 0..seats(race) {
+            let stop_state = race.car_blocks().cars[car].stop_state;
+            shared.state.data_mut().result_mut(car).result = stop_state;
         }
         for car in 0..seats(race) {
-            shared
-                .state
-                .flags(car)
-                .set(race.car_blocks().cars[car].parts_present);
+            let top_speed = race.car_blocks().cars[car].top_speed;
+            shared.state.data_mut().result_mut(car).secs = x87::loaded(top_speed);
+        }
+        for car in 0..seats(race) {
+            let parts_present = race.car_blocks().cars[car].parts_present;
+            *shared.state.data_mut().flags_mut(car) = parts_present;
         }
         log_cars(race, fx);
         log_arcade_positions(race, fx);
@@ -515,64 +622,59 @@ fn copy_out(race: &Race, fx: &mut impl Effects) -> Result<(), Refused> {
     Ok(())
 }
 
-/// Car `car`'s eight impact marks in the results record (`results[car].impact_marks`).
-fn result_marks(shared: &RaceShared, car: usize) -> &[PlainDword; 8] {
-    &shared.state.result(car).impact_marks
-}
-
 /// A float of a car block, picked by field.
 type CarFloat = for<'a> fn(&'a mut Car) -> &'a mut f32;
 /// A dword of a car block, picked by field.
 type CarWord = fn(&mut Car) -> &mut u32;
 /// A word of a player's settings record in the race's variables, picked by field.
-type SettingWord = fn(&RaceCar) -> &PlainDword;
+type SettingWord = fn(&mut RaceCar) -> &mut u32;
 
 /// The race's car blocks and the front end's per-car settings records: the 43 gauges of a
 /// car (damage and wear), each with the settings word it is kept in.
 const GAUGES: [(CarFloat, SettingWord); 43] = [
-    (|c| &mut c.engine_damage, |r| &r.damage[0]),
-    (|c| &mut c.exhaust_damage, |r| &r.damage[2]),
-    (|c| &mut c.electrics_damage, |r| &r.damage[3]),
-    (|c| &mut c.turbo_damage, |r| &r.damage[4]),
-    (|c| &mut c.cooling_damage, |r| &r.damage[6]),
-    (|c| &mut c.steering_damage, |r| &r.damage[7]),
-    (|c| &mut c.clutch_damage, |r| &r.damage[8]),
-    (|c| &mut c.differential_damage, |r| &r.damage[10]),
-    (|c| &mut c.overall_suspension_damage, |r| &r.wear[27]),
-    (|c| &mut c.tyre_wear, |r| &r.wear[35]),
-    (|c| &mut c.brake_damage, |r| &r.wear[30]),
-    (|c| &mut c.lights_damage, |r| &r.wear[22]),
-    (|c| &mut c.gearbox_damage, |r| &r.wear[9]),
-    (|c| &mut c.body_damage, |r| &r.damage[1]),
-    (|c| &mut c.gear_wear[0], |r| &r.wear[0]),
-    (|c| &mut c.gear_wear[2], |r| &r.wear[2]),
-    (|c| &mut c.gear_wear[3], |r| &r.wear[3]),
-    (|c| &mut c.gear_wear[4], |r| &r.wear[4]),
-    (|c| &mut c.gear_wear[5], |r| &r.wear[5]),
-    (|c| &mut c.gear_wear[6], |r| &r.wear[6]),
-    (|c| &mut c.gear_wear[7], |r| &r.wear[7]),
-    (|c| &mut c.gear_wear[8], |r| &r.wear[8]),
-    (|c| &mut c.wheel_hit_damage[0], |r| &r.wear[10]),
-    (|c| &mut c.wheel_hit_damage[1], |r| &r.wear[11]),
-    (|c| &mut c.wheel_hit_damage[2], |r| &r.wear[12]),
-    (|c| &mut c.wheel_hit_damage[3], |r| &r.wear[13]),
-    (|c| &mut c.body_hit_damage, |r| &r.wear[14]),
-    (|c| &mut c.light_damage[0], |r| &r.wear[16]),
-    (|c| &mut c.light_damage[1], |r| &r.wear[17]),
-    (|c| &mut c.light_damage[2], |r| &r.wear[18]),
-    (|c| &mut c.light_damage[3], |r| &r.wear[19]),
-    (|c| &mut c.light_damage[4], |r| &r.wear[20]),
-    (|c| &mut c.light_damage[5], |r| &r.wear[21]),
-    (|c| &mut c.suspension_damage[0], |r| &r.wear[23]),
-    (|c| &mut c.suspension_damage[1], |r| &r.wear[24]),
-    (|c| &mut c.suspension_damage[2], |r| &r.wear[25]),
-    (|c| &mut c.suspension_damage[3], |r| &r.wear[26]),
-    (|c| &mut c.brake_wear_a, |r| &r.wear[28]),
-    (|c| &mut c.brake_wear_b, |r| &r.wear[29]),
-    (|c| &mut c.tyre_wears[0], |r| &r.wear[31]),
-    (|c| &mut c.tyre_wears[1], |r| &r.wear[32]),
-    (|c| &mut c.tyre_wears[2], |r| &r.wear[33]),
-    (|c| &mut c.tyre_wears[3], |r| &r.wear[34]),
+    (|c| &mut c.engine_damage, |r| &mut r.damage[0]),
+    (|c| &mut c.exhaust_damage, |r| &mut r.damage[2]),
+    (|c| &mut c.electrics_damage, |r| &mut r.damage[3]),
+    (|c| &mut c.turbo_damage, |r| &mut r.damage[4]),
+    (|c| &mut c.cooling_damage, |r| &mut r.damage[6]),
+    (|c| &mut c.steering_damage, |r| &mut r.damage[7]),
+    (|c| &mut c.clutch_damage, |r| &mut r.damage[8]),
+    (|c| &mut c.differential_damage, |r| &mut r.damage[10]),
+    (|c| &mut c.overall_suspension_damage, |r| &mut r.wear[27]),
+    (|c| &mut c.tyre_wear, |r| &mut r.wear[35]),
+    (|c| &mut c.brake_damage, |r| &mut r.wear[30]),
+    (|c| &mut c.lights_damage, |r| &mut r.wear[22]),
+    (|c| &mut c.gearbox_damage, |r| &mut r.wear[9]),
+    (|c| &mut c.body_damage, |r| &mut r.damage[1]),
+    (|c| &mut c.gear_wear[0], |r| &mut r.wear[0]),
+    (|c| &mut c.gear_wear[2], |r| &mut r.wear[2]),
+    (|c| &mut c.gear_wear[3], |r| &mut r.wear[3]),
+    (|c| &mut c.gear_wear[4], |r| &mut r.wear[4]),
+    (|c| &mut c.gear_wear[5], |r| &mut r.wear[5]),
+    (|c| &mut c.gear_wear[6], |r| &mut r.wear[6]),
+    (|c| &mut c.gear_wear[7], |r| &mut r.wear[7]),
+    (|c| &mut c.gear_wear[8], |r| &mut r.wear[8]),
+    (|c| &mut c.wheel_hit_damage[0], |r| &mut r.wear[10]),
+    (|c| &mut c.wheel_hit_damage[1], |r| &mut r.wear[11]),
+    (|c| &mut c.wheel_hit_damage[2], |r| &mut r.wear[12]),
+    (|c| &mut c.wheel_hit_damage[3], |r| &mut r.wear[13]),
+    (|c| &mut c.body_hit_damage, |r| &mut r.wear[14]),
+    (|c| &mut c.light_damage[0], |r| &mut r.wear[16]),
+    (|c| &mut c.light_damage[1], |r| &mut r.wear[17]),
+    (|c| &mut c.light_damage[2], |r| &mut r.wear[18]),
+    (|c| &mut c.light_damage[3], |r| &mut r.wear[19]),
+    (|c| &mut c.light_damage[4], |r| &mut r.wear[20]),
+    (|c| &mut c.light_damage[5], |r| &mut r.wear[21]),
+    (|c| &mut c.suspension_damage[0], |r| &mut r.wear[23]),
+    (|c| &mut c.suspension_damage[1], |r| &mut r.wear[24]),
+    (|c| &mut c.suspension_damage[2], |r| &mut r.wear[25]),
+    (|c| &mut c.suspension_damage[3], |r| &mut r.wear[26]),
+    (|c| &mut c.brake_wear_a, |r| &mut r.wear[28]),
+    (|c| &mut c.brake_wear_b, |r| &mut r.wear[29]),
+    (|c| &mut c.tyre_wears[0], |r| &mut r.wear[31]),
+    (|c| &mut c.tyre_wears[1], |r| &mut r.wear[32]),
+    (|c| &mut c.tyre_wears[2], |r| &mut r.wear[33]),
+    (|c| &mut c.tyre_wears[3], |r| &mut r.wear[34]),
 ];
 
 /// The log names of the gauges in `GAUGES` (`[carN.name]`).
@@ -624,60 +726,61 @@ const GAUGE_NAMES: [&str; 43] = [
 
 /// The settings words of a car that are held to 0 .. 0x100 (`Brake`), then the gear ratio.
 const SETTING_BRAKES: [(CarWord, SettingWord); 4] = [
-    (|c| &mut c.steering_sensitivity, |r| &r.steering_sensitivity),
-    (|c| &mut c.brake_balance, |r| &r.brake_balance),
-    (|c| &mut c.ride_height, |r| &r.ride_height),
-    (|c| &mut c.suspension_stiffness, |r| &r.suspension_stiffness),
+    (
+        |c| &mut c.steering_sensitivity,
+        |r| &mut r.steering_sensitivity,
+    ),
+    (|c| &mut c.brake_balance, |r| &mut r.brake_balance),
+    (|c| &mut c.ride_height, |r| &mut r.ride_height),
+    (
+        |c| &mut c.suspension_stiffness,
+        |r| &mut r.suspension_stiffness,
+    ),
 ];
 
 /// Car `car`'s HUD pieces as a race takes them in: the results' word, unless it is -1 (all ones);
 /// then the bits are made from the player's own on/off settings.
 fn hud_bits_of(race: &Race, car: usize) -> u32 {
-    let shared = &race.shared;
-    let bits = shared.state.hud_bits(car).get();
+    let (bits, mut player) = {
+        let data = race.shared.state.data();
+        (data.hud_bits(car), data.car(car).clone())
+    };
     if bits != 0xFFFF_FFFF {
         return bits;
     }
-    let player = shared.state.car(car);
-    OPTION_BITS
-        .iter()
-        .filter(|(setting, _)| setting(player).get() != 0)
-        .fold(0, |bits, (_, bit)| bits | bit)
+    bits_from_settings(OPTION_SETTINGS.map(|setting| *setting(&mut player)))
 }
 
 /// A player record's HUD pieces, by the same rule as `hud_bits_of`: its own word unless it is -1,
 /// then its on/off settings (the visual preferences page's).
-pub fn player_hud_bits(p: &crate::menu::player::Player) -> u32 {
+pub fn player_hud_bits(p: &crate::game_data::player::Player) -> u32 {
     if p.hud_bits != -1 {
         return p.hud_bits as u32;
     }
-    [
-        (p.map_area, 0x10),
-        (p.rear_mirror, 0x8),
-        (p.rev_counter, 0x1),
-        (p.message_display, 0x4),
-        (p.driver_info, 0x2),
-        (p.metric_units, 0x100),
-        (p.progress_bar, 0x40),
-        (p.car_info, 0x20),
-        (p.pace_notes, 0x80),
-    ]
-    .into_iter()
-    .filter(|&(setting, _)| setting != 0)
-    .fold(0, |bits, (_, bit)| bits | bit)
+    bits_from_settings([
+        p.map_area,
+        p.rear_mirror,
+        p.rev_counter,
+        p.message_display,
+        p.driver_info,
+        p.metric_units,
+        p.progress_bar,
+        p.car_info,
+        p.pace_notes,
+    ])
 }
 
-/// The head-up display's option bits: the settings word and the bit it sets.
-const OPTION_BITS: [(SettingWord, u32); 9] = [
-    (|r| &r.map_area, 0x10),
-    (|r| &r.rear_mirror, 0x8),
-    (|r| &r.rev_counter, 0x1),
-    (|r| &r.message_display, 0x4),
-    (|r| &r.driver_info, 0x2),
-    (|r| &r.metric_units, 0x100),
-    (|r| &r.progress_bar, 0x40),
-    (|r| &r.car_info, 0x20),
-    (|r| &r.pace_notes, 0x80),
+/// The head-up display's on/off settings of a race car, in the order of `SETTING_PIECES`.
+const OPTION_SETTINGS: [SettingWord; 9] = [
+    |r| &mut r.map_area,
+    |r| &mut r.rear_mirror,
+    |r| &mut r.rev_counter,
+    |r| &mut r.message_display,
+    |r| &mut r.driver_info,
+    |r| &mut r.metric_units,
+    |r| &mut r.progress_bar,
+    |r| &mut r.car_info,
+    |r| &mut r.pace_notes,
 ];
 
 #[cfg(test)]
@@ -689,7 +792,7 @@ mod tests {
     /// A player record and the race's copy of it give the same HUD pieces, each setting its bit.
     #[test]
     fn a_players_hud_bits_follow_the_races_rule() {
-        let mut p = crate::menu::player::Player::from_file_bytes([0; 0x28c]);
+        let mut p = crate::game_data::player::Player::from_file_bytes([0; 0x28c]);
         p.hud_bits = -1;
         assert_eq!(player_hud_bits(&p), 0);
         p.rev_counter = 1;
@@ -698,8 +801,6 @@ mod tests {
         assert_eq!(player_hud_bits(&p), 0x1 | 0x10 | 0x80);
         p.hud_bits = 0x40;
         assert_eq!(player_hud_bits(&p), 0x40);
-        let bits: Vec<u32> = OPTION_BITS.iter().map(|&(_, bit)| bit).collect();
-        assert_eq!(bits, [0x10, 0x8, 0x1, 0x4, 0x2, 0x100, 0x40, 0x20, 0x80]);
     }
 
     /// A log and routine calls captured as text (floats by their bits).
@@ -808,8 +909,8 @@ mod tests {
         let _lock = crate::test_support::test_lock();
         let race = race();
         let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
-        let in_steps = old_machine::graham_to_shaun();
-        let out_steps = old_machine::shaun_to_graham();
+        let in_steps = old_machine::front_end_to_race();
+        let out_steps = old_machine::race_to_front_end();
         for (copy_in, steps) in [(true, &in_steps), (false, &out_steps)] {
             let cells = operands(steps);
             let kept = snapshot(&cells);
@@ -819,8 +920,8 @@ mod tests {
                     c.set(rng.word());
                 }
                 let start = snapshot(&cells);
-                branches[0] += u32::from(race.shared.view.get().players.get() == 2);
-                branches[1] += u32::from(race.shared.replay_file().hold_car_revs.get() != 0);
+                branches[0] += u32::from(race.shared.view().players == 2);
+                branches[1] += u32::from(race.shared.replay_file().hold_car_revs);
 
                 let mut old_log = Capture::default();
                 let old_result = old_machine::run(race, &mut old_log, steps);

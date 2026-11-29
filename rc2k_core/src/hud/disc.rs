@@ -55,7 +55,7 @@ pub fn vertex(e: RingEntry, d: &Disc) -> DiscVertex {
 
 /// White under the quad record's alpha (its low byte).
 pub fn white_under(alpha: u32) -> u32 {
-    (alpha << 24) | 0xFF_FFFF
+    (alpha << 24) | crate::scene::lamps::WHITE
 }
 
 /// `hud::turned_vertex`'s texture place: `p` plus `shift`, over `scale`.

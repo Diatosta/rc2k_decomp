@@ -26,7 +26,7 @@ pub fn below(a: impl crate::math::x87::Flt, b: impl crate::math::x87::Flt) -> bo
 
 /// The exact version, for `physics::engine_torque_or_cut`, `drive_force`, `free_rev*`,
 /// `acceleration_run`.
-pub fn engine_torque(course: &Course, shared: &RaceShared, scene: &crate::scene::owner::Scene) {
+pub fn engine_torque(course: &Course, shared: &RaceShared) {
     let shared_store = shared;
     let s = x87::div(
         shared_store.car().engine_speed,
@@ -34,7 +34,6 @@ pub fn engine_torque(course: &Course, shared: &RaceShared, scene: &crate::scene:
     );
     if below(s, course.numbers.one.get()) && !below(s, ZERO) {
         let i = trunc_mul_to_int(s, course.numbers.eight.get()) as u32;
-        scene.draw_work_mut().work_dword = i;
         let k = i as usize;
         let force = lerp_table(
             s,

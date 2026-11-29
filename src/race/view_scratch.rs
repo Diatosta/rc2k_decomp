@@ -22,8 +22,8 @@
 //! (`scene::polygon_work_store`).
 
 use crate::errors::BadInput;
-use crate::memory::session::PlainDword;
 use crate::race::plain_slot::PlainSlot;
+use crate::scene::polygon_work_store::FilterSwitches;
 
 /// The most entries in either list.
 pub const ENTRIES: usize = 0x1000;
@@ -36,32 +36,32 @@ const CELLS: usize = 4 * ENTRIES + 0x10;
 /// that a flare's entry is read on into as a description of 0x3C bytes
 /// (`scene::draw_described_object`), past the last sort entry.
 pub struct SortLists {
-    cells: [PlainDword; CELLS],
-    pub depth_entry_count: PlainDword,
-    pub sort_entry_count: PlainDword,
+    cells: [std::cell::Cell<u32>; CELLS],
+    pub depth_entry_count: std::cell::Cell<u32>,
+    pub sort_entry_count: std::cell::Cell<u32>,
 }
 
 impl SortLists {
     const fn new() -> Self {
         Self {
-            cells: [const { PlainDword::new(0) }; CELLS],
-            depth_entry_count: PlainDword::new(0),
-            sort_entry_count: PlainDword::new(0),
+            cells: [const { std::cell::Cell::new(0) }; CELLS],
+            depth_entry_count: std::cell::Cell::new(0),
+            sort_entry_count: std::cell::Cell::new(0),
         }
     }
 
     /// The depth entries' cells.
-    pub fn depth_entries(&self) -> &[PlainDword] {
+    pub fn depth_entries(&self) -> &[std::cell::Cell<u32>] {
         &self.cells[..2 * ENTRIES]
     }
 
     /// The sort entries' cells.
-    pub fn sort_entries(&self) -> &[PlainDword] {
+    pub fn sort_entries(&self) -> &[std::cell::Cell<u32>] {
         &self.cells[2 * ENTRIES..4 * ENTRIES]
     }
 
     /// Depth entry `n` (the key, the second word). One past the 0x1000 refused.
-    pub(super) fn depth_entry(&self, n: u32) -> Result<&[PlainDword], BadInput> {
+    pub(super) fn depth_entry(&self, n: u32) -> Result<&[std::cell::Cell<u32>], BadInput> {
         let n = n as usize;
         self.depth_entries()
             .get(2 * n..2 * n + 2)
@@ -69,7 +69,7 @@ impl SortLists {
     }
 
     /// Sort entry `n`. One past the 0x1000 refused.
-    pub fn sort_entry(&self, n: u32) -> Result<&[PlainDword], BadInput> {
+    pub fn sort_entry(&self, n: u32) -> Result<&[std::cell::Cell<u32>], BadInput> {
         let n = n as usize;
         self.sort_entries()
             .get(2 * n..2 * n + 2)
@@ -78,12 +78,12 @@ impl SortLists {
 
     /// The cells from depth entry `n` on to the end (the sort entries and the overrun after
     /// them): what a flare drawn the described way reads as its description.
-    pub(super) fn depth_from(&self, n: usize) -> &[PlainDword] {
+    pub(super) fn depth_from(&self, n: usize) -> &[std::cell::Cell<u32>] {
         self.cells.get(2 * n..).unwrap_or(&[])
     }
 
     /// The same from sort entry `n` on.
-    pub(super) fn sort_from(&self, n: usize) -> &[PlainDword] {
+    pub(super) fn sort_from(&self, n: usize) -> &[std::cell::Cell<u32>] {
         self.cells.get(2 * ENTRIES + 2 * n..).unwrap_or(&[])
     }
 }
@@ -264,7 +264,7 @@ impl ViewScratch {
     /// it before each is drawn).
     pub fn drawn_view(&self, race: &crate::race::owner::Race) -> u32 {
         match self.number() {
-            4 => race.shared.view.get().drawn_view.get(),
+            4 => race.shared.view().drawn_view,
             // With more than two players the four slots are the players' views (no mirrors).
             n if race
                 .frame
@@ -368,16 +368,11 @@ impl<'a> DrawCtx<'a> {
 pub fn filter_input(
     scratch: &crate::scene::scratch_store::DrawingScratch,
     slot: usize,
-) -> [u32; 3] {
+) -> FilterSwitches {
     if slot == 0 {
-        let from = &scratch.front_end().polygon;
-        [
-            from.scalars.borrow().smooth,
-            from.scalars.borrow().plain_first,
-            from.scalars.borrow().plain_second,
-        ]
+        scratch.front_end().polygon.scalars.borrow().filter
     } else {
-        [0; 3]
+        FilterSwitches::default()
     }
 }
 

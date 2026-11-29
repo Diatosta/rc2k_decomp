@@ -4,7 +4,7 @@
 //! The face's number within the object is the view's `face_number`.
 //!
 //! The face's see-through value starts at 0x100, then five tests (in
-//! `rc2k_core::scene::face_tests::dropped`) can each drop the face ("its group" is the low
+//! `rc2k_core::scene::face_drop_rules::dropped`) can each drop the face ("its group" is the low
 //! five bits of the face's `group`):
 //! 1. Only outside a race: the object's kind is looked for among the known object kinds,
 //!    as an entry or as an entry plus 1 (`scene::find_object_kind`); if it is there, two
@@ -30,10 +30,11 @@
 //! their tables, no block for kind 0x1C, and what its parts refuse.
 
 use crate::errors::{BadInput, Refused};
+use crate::race::work_store::RaceWorkReads;
 use crate::scene::face_faces_away::face_faces_away;
 use crate::scene::face_list::FaceList;
 use crate::scene::face_sort_key::face_sort_key;
-use rc2k_core::scene::face_tests::{Face, FaceWorld, dropped, listed_key};
+use rc2k_core::scene::face_drop_rules::{Face, FaceWorld, dropped, listed_key};
 
 // ---- game data ----
 
@@ -49,7 +50,7 @@ struct GameFace<'a>(
     &'a crate::race::car_draw_state::CarDrawState,
     &'a crate::physics::car_store::ViewCar,
     &'a crate::race::plain_slot::PlainSlot<crate::race::view_vars_store::ViewVarsCopy>,
-    crate::scene::workers::DrawReads<'a>,
+    &'a crate::scene::workers::DrawReads<'a>,
 );
 
 impl FaceWorld for GameFace<'_> {
@@ -89,7 +90,10 @@ impl FaceWorld for GameFace<'_> {
         [15, 16].map(|k| self.4.borrow().group_masks[k])
     }
     // The mask asked for here is the groups of the parts still on the car, not the face group mask.
-    #[allow(clippy::misnamed_getters)]
+    #[allow(
+        clippy::misnamed_getters,
+        reason = "the groups of the parts still on the car, not the face group mask"
+    )]
     fn group_mask(&self) -> u32 {
         self.4.borrow().shown_groups
     }
@@ -106,7 +110,7 @@ impl FaceWorld for GameFace<'_> {
         )))
     }
     fn no_second_mask(&self) -> u32 {
-        self.5.camera_switch_active
+        u32::from(self.5.camera_switch_active)
     }
     fn second_mask(&self) -> u32 {
         self.4.borrow().group_mask
@@ -120,7 +124,7 @@ impl FaceWorld for GameFace<'_> {
     fn groups_which(&self) -> u32 {
         self.4.borrow().groups_which
     }
-    fn see_through_on(&self) -> u32 {
+    fn see_through_on(&self) -> bool {
         self.3.borrow().fading
     }
     fn see_through_value(&self) -> u32 {
@@ -174,7 +178,7 @@ fn face_bytes(
     ))
 }
 
-// Logic: `rc2k_core::scene::face_tests::{dropped, listed_key}`
+// Logic: `rc2k_core::scene::face_drop_rules::{dropped, listed_key}`
 pub fn list_object_face(
     ctx: &crate::race::view_scratch::DrawCtx<'_>,
     face: usize,
@@ -188,7 +192,7 @@ pub fn list_object_face(
     if list.len() as u32 >= LIST_ROOM {
         return Err(BadInput("no room in the list of faces").into());
     }
-    ctx.view.object.borrow_mut().see_through = 0x100u32;
+    ctx.view.object.borrow_mut().see_through = crate::scene::object_place::SOLID;
     let (bytes, count) = face_bytes(&ctx.reads.stage.object_faces, face)?;
     let mut world = GameFace(
         race,
@@ -198,7 +202,7 @@ pub fn list_object_face(
         &ctx.view.cars,
         &ctx.view.car.borrow(),
         &ctx.view.vars,
-        ctx.reads,
+        &ctx.reads,
     );
     let answer = dropped(&mut world, bytes);
     world.1.finish()?;

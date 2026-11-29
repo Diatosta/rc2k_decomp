@@ -42,7 +42,7 @@ fn mark(
 // Core: `rc2k_core::drive::lit_faces::{touch, fall_mark, lucky}`.
 pub fn touch_face(
     c: &ContactInputs<'_>,
-    scene: &crate::scene::owner::Scene,
+    reads: &crate::scene::physics_reads::PhysicsReads<'_>,
     car: &mut Car,
 ) -> Result<(), Refused> {
     let (number, kind, speed) = {
@@ -83,7 +83,7 @@ pub fn touch_face(
             }
             Touch::Sound => {}
         }
-        { place_sound_object(&c.sound, scene, car) }?;
+        { place_sound_object(&c.sound, reads, car) }?;
         c.lit_faces.borrow_mut().count = count + 1;
         Ok(())
     })()

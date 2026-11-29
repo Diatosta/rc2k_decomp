@@ -22,26 +22,25 @@ pub fn car_input_words(
 ) -> Result<(), Refused> {
     let race_owner = race;
     let frame = &race.frame;
-    use rc2k_core::drive::inputs::{NO_DEVICE, ReplayWords, check_car, device_words, replay_words};
+    use rc2k_core::drive::inputs::{ReplayWords, check_car, device_words, replay_words};
     let car = race_owner.shared.work().current_car;
     check_car(car)?;
     let mut device = frame.frame_work.borrow().listed_car_sounds[car as usize];
     // A replay that hears every car lists each by its own number, which names no device.
     if crate::race::heard_cars::is_on(&race_owner.shared) {
-        device = NO_DEVICE;
+        device = None;
     }
     // The third and fourth players of a larger split screen have no sound object or view
     // to list them by: their devices are their own numbers.
-    if device == NO_DEVICE
+    if device.is_none()
         && !net.race_slot.is_on()
-        && (2..race_owner.shared.view.get().players.get()).contains(&car)
+        && (2..race_owner.shared.view().players).contains(&car)
     {
-        device = car;
+        device = Some(car);
     }
-    let readings = if device != NO_DEVICE {
-        Some(crate::drive::device_axes::device_axes(device, input)?)
-    } else {
-        None
+    let readings = match device {
+        Some(device) => Some(crate::drive::device_axes::device_axes(device, input)?),
+        None => None,
     };
     let words = device_words(readings);
     for (k, v) in words.iter().enumerate() {

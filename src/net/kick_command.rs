@@ -11,7 +11,7 @@ use crate::net::owner::Net;
 const COMMAND: &[u8] = b"/kick ";
 
 /// Whether `typed` is the kick command (case ignored, with a space after it).
-pub(super) fn is_kick(typed: &[u8]) -> bool {
+pub(crate) fn is_kick(typed: &[u8]) -> bool {
     typed.len() >= COMMAND.len() && typed[..COMMAND.len()].eq_ignore_ascii_case(COMMAND)
 }
 
@@ -22,7 +22,7 @@ fn kick_name(typed: &[u8]) -> &[u8] {
 
 /// Runs the command in `typed` (the typed line up to its end): the player named is put out when
 /// this machine hosts; a line tells the result.
-pub(super) fn kick_command(
+pub(crate) fn kick_command(
     net: &Net,
     strings: &crate::strings::owner::Strings,
     gfx: &'static Gfx,
@@ -39,6 +39,7 @@ pub(super) fn kick_command(
         say(0)
     } else {
         let own = net.race_slot.player();
+        // The player named: its id, which a block has once the player is listed.
         let mut found = None;
         for n in 0..net.race_slot.players() {
             let block = net.vars.player_block(n)?;
@@ -49,13 +50,14 @@ pub(super) fn kick_command(
         }
         match found {
             None => say(1),
-            Some(id) if crate::net::dp_objects::kick(net.link.dplay(), id) == 0 => say(2),
-            Some(_) => say(3),
+            Some(id) => match id.zip(net.link.transport()) {
+                Some((id, transport)) if transport.kick(id).is_ok() => say(2),
+                _ => say(3),
+            },
         }
     };
     // The chat takes a text up to its NUL.
     answer.push(0);
-    let _received = net.lock_received();
     add_chat_line(net, gfx, net.race_slot.player(), &answer)?;
     Ok(())
 }

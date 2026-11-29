@@ -15,7 +15,7 @@ pub fn read(lead: &Car) -> [u32; 8] {
         lead.camera_pitch,
         lead.camera_heading,
         lead.camera_roll_turn,
-        lead.camera_mode_is_2_or_3,
+        u32::from(lead.camera_mode_is_2_or_3),
     ]
 }
 
@@ -28,5 +28,5 @@ pub fn write(lead: &mut Car, values: [u32; 8]) {
     lead.camera_pitch = values[4];
     lead.camera_heading = values[5];
     lead.camera_roll_turn = values[6];
-    lead.camera_mode_is_2_or_3 = values[7];
+    lead.camera_mode_is_2_or_3 = values[7] != 0;
 }

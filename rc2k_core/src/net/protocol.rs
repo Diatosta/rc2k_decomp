@@ -3,6 +3,7 @@
 //! limits no machine's message may pass. No socket, thread or clock is in it: the sessions in
 //! `net::dp_session` carry these bytes.
 
+use crate::net::error::NetError;
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 
@@ -241,6 +242,26 @@ impl Op {
     }
 }
 
+/// What the host answers a request with: the id of what it made (0 for nothing), or why not.
+pub type Answer = Result<Id, NetError>;
+
+/// An answer as a reply frame carries it: the result number, then the id (0 on a failure).
+pub fn answer_words(answer: Answer) -> (u32, Id) {
+    match answer {
+        Ok(id) => (0, id),
+        Err(e) => (e.code(), 0),
+    }
+}
+
+/// The answer a reply frame's two words say.
+pub fn answer_of(result: u32, id: Id) -> Answer {
+    if result == 0 {
+        Ok(id)
+    } else {
+        Err(NetError::from_code(result))
+    }
+}
+
 // The frames' first bytes.
 pub const JOIN: u8 = 1;
 pub const WELCOME: u8 = 2;
@@ -454,6 +475,25 @@ pub fn apply(world: &mut World, change: &Change, me: u32) -> Vec<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    /// An answer goes into a reply's two words and comes out as it was.
+    #[test]
+    fn an_answer_is_carried_by_a_result_and_an_id() {
+        assert_eq!(answer_words(Ok(0x0010_0001)), (0, 0x0010_0001));
+        assert_eq!(
+            answer_words(Err(NetError::Timeout)),
+            (NetError::Timeout.code(), 0)
+        );
+        for answer in [
+            Ok(7),
+            Ok(0),
+            Err(NetError::InvalidPlayer),
+            Err(NetError::Other(5)),
+        ] {
+            let (result, id) = answer_words(answer);
+            assert_eq!(answer_of(result, id), answer);
+        }
+    }
+
     use super::*;
 
     /// Dwords as little-endian bytes.

@@ -8,6 +8,7 @@ use crate::net::lobby::{log_bytes, log_int_nl};
 use crate::net::store::NetShared;
 use crate::race::owner::Race;
 use rc2k_core::net::record;
+use rc2k_core::physics::gearbox::GearboxKind;
 
 const RULE: &std::ffi::CStr = c"------------------------";
 const START: &std::ffi::CStr = c"LOADING NETWORK START   ";
@@ -50,61 +51,59 @@ pub fn set_up_race(
     let bots = rc2k_core::net::bots::count(crate::net::bots::host_setting(o.net), players);
     o.net.race_slot.set_bots(bots);
     let cars = players + bots;
-    race.shared
-        .view
-        .get()
-        .local_car
-        .set(o.net.race_slot.player());
+    race.shared.view_mut().local_car = o.net.race_slot.player();
     for n in 0..players {
         let record = vars.player_block(n)?.record.get();
         let seat = record::seat(|n| record.byte(n));
-        let v = race.shared.vars.get();
-        v.race_car_kinds[n as usize].set(seat.car);
-        v.car_colours[n as usize].set(seat.colours);
-        v.start_numbers[n as usize].set(seat.race_number);
+        let mut v = race.shared.vars_mut();
+        v.race_car_kinds[n as usize] = seat.car;
+        // The lobby's record keeps the gearbox choice in the byte it calls the colours.
+        v.car_gearings[n as usize] = seat.colours;
+        v.start_numbers[n as usize] = seat.race_number;
         if let Some((stage, direction)) = seat.stage {
-            v.stage_number.set(stage);
-            v.direction.set(direction);
+            v.stage_number = stage;
+            v.direction = direction;
         }
     }
     let kinds = crate::net::bots::kinds(race, o.net, bots)?;
-    let host_kind = race.shared.vars.get().race_car_kinds[0].get();
+    let host_kind = race.shared.vars().race_car_kinds[0];
     for k in 0..bots {
         let car = (players + k) as usize;
-        let v = race.shared.vars.get();
-        v.race_car_kinds[car].set(kinds.get(k as usize).copied().unwrap_or(host_kind));
-        v.car_colours[car].set(1);
-        v.start_numbers[car].set(crate::net::bots::number(race, k));
+        let number = crate::net::bots::number(race, k);
+        let mut v = race.shared.vars_mut();
+        v.race_car_kinds[car] = kinds.get(k as usize).copied().unwrap_or(host_kind);
+        v.car_gearings[car] = 1;
+        v.start_numbers[car] = number;
     }
-    race.shared.vars.get().run_kind.set(0);
-    race.shared.view.get().race_cars.set(cars);
-    race.shared.view.get().players.set(1);
-    race.shared.switches.borrow_mut().editor_mode = 0;
+    race.shared.vars_mut().run_kind = 0;
+    race.shared.view_mut().race_cars = cars;
+    race.shared.view_mut().players = 1;
+    race.shared.switches.borrow_mut().editor_mode = false;
     crate::net::reset_cars::reset_cars(race)?;
     crate::race::race_cars::set_up_arcade_cars(race)?;
     crate::race::race_shell::set_start_states(race, &o.net.race_slot)?;
     // Each stored block's gearbox kind and start slot value, from the race's tables.
-    for (car, colours) in race.car_blocks_mut().cars[..8]
+    for (car, gearing) in race.car_blocks_mut().cars[..8]
         .iter_mut()
-        .zip(&race.shared.vars.get().car_colours)
+        .zip(&race.shared.vars().car_gearings)
     {
-        car.gearbox_kind = colours.get();
+        car.gearbox_kind = GearboxKind::from_word(*gearing);
     }
     for (car, number) in race.car_blocks_mut().cars[..8]
         .iter_mut()
-        .zip(&race.shared.vars.get().start_numbers)
+        .zip(&race.shared.vars().start_numbers)
     {
-        car.start_slot_value = number.get();
+        car.start_slot_value = *number;
     }
     log_bytes(RULE.to_bytes(), true, 1);
     log_bytes(START.to_bytes(), true, 1);
     for (label, value) in COUNTS {
         log_bytes(label.to_bytes(), false, 1);
         let value = match value {
-            Count::RaceCars => race.shared.view.get().race_cars.get(),
-            Count::Players => race.shared.view.get().players.get(),
+            Count::RaceCars => race.shared.view().race_cars,
+            Count::Players => race.shared.view().players,
             Count::LocalPlayer => o.net.race_slot.player(),
-            Count::Kind(n) => race.shared.vars.get().race_car_kinds[n].get(),
+            Count::Kind(n) => race.shared.vars().race_car_kinds[n],
         };
         log_int_nl(value, 1);
     }

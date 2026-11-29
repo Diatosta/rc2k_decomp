@@ -22,9 +22,10 @@ pub struct Surface {
     /// centre point's go to `mud_scale_a` ([0] -> throws, scaled by the drive speed; [1] ->
     /// splashes, scaled by the slip; `physics::accumulate_mud`). Probable.
     pub mud_rates: [f32; 2],
-    /// No code reads or writes it (data only); kept so the record keeps its 0x30 bytes, as the
-    /// recorded vectors lay it out.
-    pub reserved_18: [u32; 2],
+    /// Two figures of the surface data that no code reads or writes; kept so the record keeps
+    /// its 0x30 bytes, as the recorded vectors lay it out.
+    #[hash_path = "reserved_18"]
+    pub unread_surface_figures: [u32; 2],
     /// The drag (10.0 on two grasses, `patchstickygrass`).
     pub drag: f32,
     /// The speed over the ground above which the rolling drag applies (the centre point's blend is
@@ -250,12 +251,23 @@ impl Surface {
             accel_grip: f[1],
             brake_grip: f[2],
             mud_rates: [f[3], f[4]],
-            reserved_18: [f[5].to_bits(), f[6].to_bits()],
+            unread_surface_figures: [f[5].to_bits(), f[6].to_bits()],
             drag: f[7],
             rolling_drag_min_speed: f[8],
             grip: f[9],
             wear_factor: f[10],
         }
+    }
+}
+
+impl PhysicsTables {
+    /// The first four wheels' loads added in order, each sum rounded as the x87 rounds.
+    pub(crate) fn total_wheel_load(&self) -> crate::math::x87_float::X {
+        use crate::math::cell_x87::PlainX87;
+        self.wheel_loads[0].ld()
+            + self.wheel_loads[1].ld()
+            + self.wheel_loads[2].ld()
+            + self.wheel_loads[3].ld()
     }
 }
 
@@ -317,8 +329,6 @@ impl PhysicsTables {
     }
 }
 
-#[cfg(test)]
-mod old_cells;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

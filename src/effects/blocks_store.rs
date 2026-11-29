@@ -1,7 +1,7 @@
 //! The marks' blocks: the ring's particles, the places, links, slopes and corners.
 
 use crate::errors::BadInput;
-use crate::memory::session::PlainWord;
+use std::cell::Cell;
 
 const RING_ENTRY: u32 = rc2k_core::effects::rings::RING_ENTRY;
 
@@ -158,13 +158,13 @@ impl CornerSlopes {
 /// A corner record (0x80 bytes of 16-bit words: four (u, v) pairs of a cell's texture
 /// places, and what `effects::scale_corners` scales).
 pub struct Corner {
-    pub words: [PlainWord; 0x40],
+    pub words: [Cell<u16>; 0x40],
 }
 
 impl Corner {
     pub const fn new() -> Self {
         Corner {
-            words: [const { PlainWord::new(0) }; 0x40],
+            words: [const { Cell::new(0) }; 0x40],
         }
     }
 }

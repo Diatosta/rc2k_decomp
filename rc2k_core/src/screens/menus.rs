@@ -55,21 +55,44 @@ pub(crate) fn item_text<S: Screen<Work = Work>>(
     Ok(())
 }
 
-/// What is behind an item's text: nothing, or one of the buttons below.
-pub const NOTHING: u32 = 0xFFFF_FFA9;
-pub(crate) const OWN_BUTTON: u32 = 0xFFFF_FFA5;
-pub(crate) const RIGHT_BUTTON: u32 = 0xFFFF_FFA7;
-pub(crate) const CENTRED_BUTTON: u32 = 0xFFFF_FFA6;
-/// Also nothing, looked at only when the item is not highlighted; as a highlighted item's sprite
-/// it means nothing at all behind it.
-pub const NOTHING_EITHER: u32 = 0xFFFF_FFAA;
+/// What is behind an item's text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Behind {
+    /// Nothing.
+    Nothing,
+    /// Nothing while the item is not highlighted; behind the highlighted item its sprite is
+    /// drawn (an arrow beside a list's row), unless the sprite is `ItemSprite::Hidden`.
+    NothingEither,
+    /// The item's own button.
+    OwnButton,
+    /// A button as wide as the text, right-aligned.
+    RightButton,
+    /// A button as wide as the text, centred.
+    CentredButton,
+    /// The item's sprite.
+    Sprite,
+}
+
+impl Behind {
+    /// Whether a button is behind the text.
+    fn is_button(self) -> bool {
+        matches!(
+            self,
+            Self::OwnButton | Self::RightButton | Self::CentredButton
+        )
+    }
+}
 
 /// What an item's sprite field holds: a sprite number, or for a button one of the menus' lists of
-/// five sprite numbers.
+/// five sprite numbers, or no sprite.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ItemSprite {
     Number(u32),
     List(usize),
+    /// No sprite.
+    None,
+    /// No sprite, and nothing behind the item whether it is highlighted or not.
+    Hidden,
 }
 
 /// A menu item (0x5C bytes): the fields the drawing reads.
@@ -88,8 +111,8 @@ pub struct Item<F> {
     /// The item's font; `pulse_font` is the highlighted item's second font.
     pub font: F,
     pub pulse_font: F,
-    /// What is behind the text (`NOTHING` and the buttons).
-    pub behind: u32,
+    /// What is behind the text.
+    pub behind: Behind,
     pub sprite: ItemSprite,
     /// The text is drawn spaced out.
     pub spaced: bool,
@@ -134,6 +157,7 @@ fn draw_sprite<S: MenuScreen>(
     match sprite {
         ItemSprite::Number(glyph) => s.sprite(glyph, x as i32, y as i32),
         ItemSprite::List(list) => s.list_sprite(list, x as i32, y as i32),
+        ItemSprite::None | ItemSprite::Hidden => Ok(()),
     }
 }
 
@@ -152,28 +176,27 @@ pub fn items<S: MenuScreen>(
         let highlighted = current == it.kind;
         if !highlighted {
             match it.behind {
-                NOTHING | NOTHING_EITHER => {}
-                OWN_BUTTON => s.own_button(n)?,
-                RIGHT_BUTTON => s.text_button(TextButton::Right, n)?,
-                CENTRED_BUTTON => s.text_button(TextButton::Centred, n)?,
-                _ => draw_sprite(s, it.sprite, it.x, it.y)?,
+                Behind::Nothing | Behind::NothingEither => {}
+                Behind::OwnButton => s.own_button(n)?,
+                Behind::RightButton => s.text_button(TextButton::Right, n)?,
+                Behind::CentredButton => s.text_button(TextButton::Centred, n)?,
+                Behind::Sprite => draw_sprite(s, it.sprite, it.x, it.y)?,
             }
-        } else if it.sprite != ItemSprite::Number(NOTHING_EITHER) {
+        } else if it.sprite != ItemSprite::Hidden {
             match it.behind {
-                NOTHING => {}
-                OWN_BUTTON => s.own_button(n)?,
-                RIGHT_BUTTON => s.text_button(TextButton::HighlightedRight, n)?,
-                CENTRED_BUTTON => s.text_button(TextButton::HighlightedCentred, n)?,
-                _ => draw_sprite(s, it.sprite, it.x, it.y)?,
+                Behind::Nothing => {}
+                Behind::OwnButton => s.own_button(n)?,
+                Behind::RightButton => s.text_button(TextButton::HighlightedRight, n)?,
+                Behind::CentredButton => s.text_button(TextButton::HighlightedCentred, n)?,
+                Behind::Sprite | Behind::NothingEither => draw_sprite(s, it.sprite, it.x, it.y)?,
             }
         }
-        let is_button = matches!(it.behind, OWN_BUTTON | RIGHT_BUTTON | CENTRED_BUTTON);
-        let (mut x, y) = if is_button {
+        let (mut x, y) = if it.behind.is_button() {
             (it.x, it.y.wrapping_sub(3))
         } else {
             (it.text_x, it.text_y)
         };
-        if it.behind == RIGHT_BUTTON {
+        if it.behind == Behind::RightButton {
             x = x.wrapping_sub(4);
         }
         let font = if highlighted {
@@ -306,10 +329,10 @@ mod tests {
             spaced: false,
         };
         let list = [
-            item(1, 0x40, ItemSprite::Number(0x40)),
-            item(2, RIGHT_BUTTON, ItemSprite::Number(0)),
-            item(3, 0x41, ItemSprite::Number(0x41)),
-            item(4, CENTRED_BUTTON, ItemSprite::Number(NOTHING_EITHER)),
+            item(1, Behind::Sprite, ItemSprite::Number(0x40)),
+            item(2, Behind::RightButton, ItemSprite::Number(0)),
+            item(3, Behind::Sprite, ItemSprite::Number(0x41)),
+            item(4, Behind::CentredButton, ItemSprite::Hidden),
         ];
         let mut s = Record::default();
         items(&mut s, &list, 3, 7).unwrap();
@@ -333,5 +356,38 @@ mod tests {
                 "5 s1 10 17",
             ]
         );
+    }
+
+    /// A list's rows (nothing behind them, a sprite kept for the cursor) show the sprite only
+    /// behind the highlighted row; a hidden sprite shows nothing even when highlighted.
+    #[test]
+    fn a_list_rows_sprite_shows_when_highlighted() {
+        let row = |kind, behind, sprite| Item {
+            x: 10,
+            y: 20,
+            text_x: 30,
+            text_y: 40,
+            kind,
+            id: 1,
+            font: 5,
+            pulse_font: 6,
+            behind,
+            sprite,
+            spaced: false,
+        };
+        let list = [
+            row(1, Behind::NothingEither, ItemSprite::Number(0x1)),
+            row(2, Behind::NothingEither, ItemSprite::Number(0x1)),
+            row(3, Behind::NothingEither, ItemSprite::Hidden),
+            row(4, Behind::Nothing, ItemSprite::Number(0x1)),
+        ];
+        let drawn = |current| {
+            let mut s = Record::default();
+            items(&mut s, &list, current, 0).unwrap();
+            s.0.iter().filter(|l| l.starts_with("sprite")).count()
+        };
+        assert_eq!(drawn(2), 1);
+        assert_eq!(drawn(3), 0);
+        assert_eq!(drawn(4), 0);
     }
 }

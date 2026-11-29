@@ -1,103 +1,43 @@
-//! The network's variables, typed: `NetShared` (chat,
-//! send and receive buffers, the received message stores and the chat zone's picture), `Button` (`net::draw_button`'s) and
-//! `NetMain`'s records (the item edited, this machine's settings, the address being built, the
-//! session joined, the lobby's `LobbyVars`), which only the game's thread reaches.
-//!
-//! Two kinds of cell structs, by thread. The receiving thread shares `NetShared`: atomic cells
-//! with plain relaxed loads and stores, the receiving thread's own in `ReceiverState`; the
-//! players' inboxes are behind the received messages' lock (`Inboxes`). What only the game's
-//! thread reaches is plain cells in `NetMain`; the DirectPlay and service provider GUIDs are
-//! never written and are constants.
+//! The network's variables, typed: `NetShared` (what the receiving thread really shares with
+//! the game's thread: a few flags and counters and the players' blocks), `Button`
+//! (`menu::net_screens::draw_button`'s) and `NetMain`'s records (the item edited, this machine's
+//! settings, the address being built, the session joined, the lobby's chat and `LobbyValues`),
+//! which only the game's thread reaches.
 //!
 //! The receiving thread's reach, field by field:
-//! - It writes, the game thread reads: `receive_done`, `receiver` (`receiving`, `posted_result`,
-//!   `posted_answered`, `messages_taken`, `sync_answer`, `sync`: the round of a host's first
-//!   call), `all_raced`, `race_over`, `synced`, `sync_first`, `stage_item` (a host made), `own`
-//!   (the host bit), `received`, `chat`, `chat_line`, `chat_text`, and with a lost session
-//!   (`destroy_connection`) the `Link`'s objects and lists.
-//! - The game thread writes, it reads: `receiver.posting`, `receiver.posted_call`, `event`; and
-//!   the `Link`'s `host_name`, `session_desc`, `send_to`, `dplay`.
+//! - It writes, the game thread reads: `NetShared::receive_done`, `ReceiverState::receiving`,
+//!   `posted_result`, `posted_answered`, `NetShared::all_raced`, `race_over`, `sync_first`,
+//!   `stage_item` (a host made), `own` (the host bit), the players' blocks, and with a lost
+//!   session (`destroy_connection`) the `Link`'s objects and lists.
+//! - The game thread writes, the receiving thread reads: `ReceiverState::posting`,
+//!   `posted_call`, `NetShared::event`; and the `Link`'s `host_name`, `session_desc`,
+//!   `send_to`, `dplay`.
+//! - Both write: `ReceiverState::round` (the lobby counts it up, a joiner takes the host's),
+//!   `round_unknown`, `synced`.
 //! - The network game's on / off, this machine's player and the players' count are
 //!   `Net::race_slot` (`rc2k_core::net::net_race`), read by the drawing threads too (lights, HUD
 //!   icons).
-//! - Game thread only (`LobbyVars`): `mode`, `sequence`, `first_host`, `send_buffer`,
-//!   `show_gaps`, `data_size`, `racing`, `after_race`, `sync_clock`.
+//! - Game thread only (`NetMain`): everything else, among it the chat's lines and `LobbyValues`.
+
+use std::cell::{Cell, Ref, RefCell, RefMut};
+use std::sync::Mutex;
 
 use crate::memory::plain_buffer::PlainBuffer;
-use crate::memory::session::{Byte, Bytes, Dword, Flag, PlainByte, PlainDword, Word, with_runs};
+use crate::memory::session::{Byte, Flag, with_runs};
 use crate::net::shared_bytes::SharedBytes;
+use crate::net::shared_event::SharedEvent;
+use crate::net::shared_id::SharedId;
+use rc2k_core::net::error::NetError;
+use rc2k_core::net::ids::PlayerId;
 use rc2k_core::net::inbox::Inbox;
 use rc2k_core::net::players::State;
 use rc2k_core::net::record::{self, Record};
-
-pub(crate) const fn zeros<const N: usize>() -> [Dword; N] {
-    [const { Dword::new(0) }; N]
-}
+use rc2k_core::net::screens::LinkMode;
 
 /// The game's application GUID: never written.
 pub const APP_GUID: [u8; 16] = with_runs::<16>(&[
     (0, b"\x80\xb0\xfa\xb5W\x09\xd1\x11\x91\xc0"),
     (11, b"\xc0\xf0\x1a\x9f\xb3"),
-]);
-
-/// `IID_IDirectPlay4A`: never written.
-pub(super) const IID_DPLAY4A: [u8; 16] = with_runs::<16>(&[
-    (0, b"A\xfe>\x13\xdc2\xd0\x11\x9c\xfb"),
-    (11, b"\xa0\xc9\x0aC\xcb"),
-]);
-
-/// `IID_IDirectPlayLobby2A`: never written.
-pub(super) const IID_LOBBY2A: [u8; 16] = with_runs::<16>(&[
-    (0, b"\x80\xaf\xb4\x1b\x03\xa3\xd0\x11\x9cO"),
-    (11, b"\xa0\xc9\x05B^"),
-]);
-
-/// `CLSID_DirectPlay`: never written.
-pub(super) const CLSID_DPLAY: [u8; 16] = with_runs::<16>(&[
-    (0, b" m\xeb\xd1#\x89\xd0\x11\x9d\x97"),
-    (11, b"\xa0\xc9\x0aC\xcb"),
-]);
-
-/// `CLSID_DirectPlayLobby`: never written.
-pub(super) const CLSID_LOBBY: [u8; 16] = with_runs::<16>(&[
-    (0, b"\x10\xf8\xe8/\xa5\xb2\xd0\x11\xa7\x87"),
-    (12, b"\xf8\x03\xab\xfc"),
-]);
-
-/// `DPSPGUID_TCPIP`: never written.
-pub const SP_TCPIP: [u8; 16] = with_runs::<16>(&[
-    (0, b"\xe0^\xe96w\x85\xcf\x11\x96\x0c"),
-    (11, b"\x80\xc7SN\x82"),
-]);
-
-/// `DPSPGUID_SERIAL`: never written.
-pub(super) const SP_SERIAL: [u8; 16] = with_runs::<16>(&[
-    (0, b"`h\x1d\x0f\xd9\x88\xcf\x11\x9cN"),
-    (11, b"\xa0\xc9\x05B^"),
-]);
-
-/// `DPSPGUID_MODEM`: never written.
-pub(super) const SP_MODEM: [u8; 16] = with_runs::<16>(&[
-    (0, b"`\xa7\xeaDh\xcb\xcf\x11\x9cN"),
-    (11, b"\xa0\xc9\x05B^"),
-]);
-
-/// `DPAID_ServiceProvider`: never written.
-pub(super) const AID_SERVICE_PROVIDER: [u8; 16] = with_runs::<16>(&[
-    (0, b"\xc0\x16\xd9\x07\xaf\xe0\xcf\x11\x9cN"),
-    (11, b"\xa0\xc9\x05B^"),
-]);
-
-/// `DPAID_INet`: never written.
-pub(super) const AID_INET: [u8; 16] = with_runs::<16>(&[
-    (0, b"\xa0M\xa5\xc4\xaf\xe0\xcf\x11\x9cN"),
-    (11, b"\xa0\xc9\x05B^"),
-]);
-
-/// `DPAID_INetPort`: never written.
-pub(super) const AID_INET_PORT: [u8; 16] = with_runs::<16>(&[
-    (0, b"AER\xe4\xa5\x8e\xd1\x11\x8a\x96"),
-    (11, b"`\x97\xb0\x14\x11"),
 ]);
 
 /// "susanivanovafanclub", the host's group's name; never written.
@@ -223,33 +163,29 @@ impl SharedRecord {
     }
 }
 
-/// A player's block: name, id, record and the copy of the messages taken for the race. The
-/// messages themselves wait in the player's `Inbox`, behind the received messages' lock.
+/// A player's block: name, id and record, which the receiving thread reads as it handles a
+/// message and the game's thread rewrites with the listing of the players (under the roster's
+/// lock). The messages themselves wait in the player's `Inbox`, behind the received messages'
+/// lock.
 pub struct PlayerBlock {
     /// The player's name.
     pub name: SharedBytes<32>,
-    /// Its DirectPlay id.
-    pub id: Dword,
+    /// Its id (none: no player listed in this block).
+    pub id: SharedId<PlayerId>,
     /// Its record.
     pub record: SharedRecord,
-    /// The count of their copy for the race (`net::copy_received`).
-    pub copied_count: Dword,
-    /// Their copy (`net::apply_received`).
-    pub copied: SharedBytes<0x4000>,
 }
 
 impl PlayerBlock {
     pub const fn zero() -> Self {
         Self {
             name: SharedBytes::new([0; 32]),
-            id: Dword::new(0),
+            id: SharedId::none(),
             record: SharedRecord::zero(),
-            copied_count: Dword::new(0),
-            copied: SharedBytes::new([0; 0x4000]),
         }
     }
 
-    /// Everything but the copy of the messages, as a value.
+    /// Everything of the block, as a value.
     pub fn view(&self) -> PlayerView {
         PlayerView {
             name: self.name.read(),
@@ -258,19 +194,15 @@ impl PlayerBlock {
         }
     }
 
-    /// This block's contents and `other`'s exchanged, the copy of the messages with them.
+    /// This block's contents and `other`'s exchanged.
     pub fn swap_with(&self, other: &Self) {
         self.name.swap_with(&other.name);
         let id = self.id.get();
-        self.id.set(other.id.get());
-        other.id.set(id);
+        self.id.put(other.id.get());
+        other.id.put(id);
         let record = self.record.get();
         self.record.set(other.record.get());
         other.record.set(record);
-        let count = self.copied_count.get();
-        self.copied_count.set(other.copied_count.get());
-        other.copied_count.set(count);
-        self.copied.swap_with(&other.copied);
     }
 }
 
@@ -278,7 +210,8 @@ impl PlayerBlock {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlayerView {
     pub name: [u8; 32],
-    pub id: u32,
+    /// The player's id (none sorts before any).
+    pub id: Option<PlayerId>,
     pub record: PlayerRecord,
 }
 
@@ -290,7 +223,7 @@ impl PlayerView {
     }
 }
 
-/// The players' inboxes: one per block, under one lock that also covers the chat's texts.
+/// The players' inboxes: one per block, under one lock.
 pub struct Inboxes(std::sync::LazyLock<std::sync::Mutex<[Inbox; 8]>>);
 
 impl Inboxes {
@@ -324,68 +257,45 @@ pub(super) fn inbox_of(
         .ok_or(crate::errors::BadInput("a player number of 8 or more"))
 }
 
-/// `bytes` into `cells`' dwords, little-endian (a GUID's 16 bytes into four).
-pub fn put_bytes(cells: &[Dword], bytes: &[u8]) {
-    for (cell, b) in cells.iter().zip(bytes.chunks(4)) {
-        let mut v = cell.get().to_le_bytes();
-        v[..b.len()].copy_from_slice(b);
-        cell.set(u32::from_le_bytes(v));
+/// The texts an edit works on: the settings' machine name, host address and players' count,
+/// and the chat's input line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditedText {
+    MachineName = 1,
+    HostAddress = 2,
+    MostPlayers = 3,
+    ChatInput = 4,
+}
+
+impl EditedText {
+    /// The text's buffer.
+    pub fn text(
+        self,
+        net: &crate::net::owner::Net,
+    ) -> &crate::memory::plain_buffer::PlainBuffer<64> {
+        match self {
+            EditedText::MachineName => &net.setup().machine_name,
+            EditedText::HostAddress => &net.setup().host_address,
+            EditedText::MostPlayers => &net.settings().most_players_text,
+            EditedText::ChatInput => &net.lobby().chat_input,
+        }
     }
 }
 
-/// DirectPlay's `DPSESSIONDESC2` (80 bytes).
-pub struct SessionDesc {
-    pub size: Dword,
-    pub flags: Dword,
-    /// The session's GUID.
-    pub instance: [Dword; 4],
-    /// The application's GUID.
-    pub application: [Dword; 4],
-    pub max_players: Dword,
-    pub current_players: Dword,
-    pub name: Dword,
-    pub password: Dword,
-    pub reserved: [Dword; 2],
-    pub user: [Dword; 4],
-}
+/// Which text an edit works on (none: nothing is edited).
+pub struct EditedTextCell(crate::memory::session::Plain<Option<EditedText>>);
 
-impl SessionDesc {
-    pub const fn zero() -> Self {
-        Self {
-            size: Dword::new(0),
-            flags: Dword::new(0),
-            instance: zeros(),
-            application: zeros(),
-            max_players: Dword::new(0),
-            current_players: Dword::new(0),
-            name: Dword::new(0),
-            password: Dword::new(0),
-            reserved: zeros(),
-            user: zeros(),
-        }
+impl EditedTextCell {
+    pub const fn new() -> Self {
+        Self(crate::memory::session::Plain::new(None))
     }
 
-    /// Every field 0 (`system::zero_memory` of its 0x50 bytes).
-    pub fn clear(&self) {
-        for d in [
-            &self.size,
-            &self.flags,
-            &self.max_players,
-            &self.current_players,
-            &self.name,
-            &self.password,
-        ] {
-            d.set(0);
-        }
-        for d in self
-            .instance
-            .iter()
-            .chain(&self.application)
-            .chain(&self.reserved)
-            .chain(&self.user)
-        {
-            d.set(0);
-        }
+    pub fn get(&self) -> Option<EditedText> {
+        self.0.get()
+    }
+
+    pub fn set(&self, text: EditedText) {
+        self.0.set(Some(text));
     }
 }
 
@@ -394,23 +304,42 @@ impl SessionDesc {
 /// the lobby each have their own.
 pub struct Editing {
     /// The text of the item edited (none: nothing is edited).
-    pub edit_text: crate::net::begin_edit::EditedTextCell,
-    /// The item edited (-1: none).
-    pub edited: PlainDword,
-    /// The widest the edited text may be.
-    pub edit_width: PlainDword,
+    pub edit_text: EditedTextCell,
+    /// The item edited and the widest the text may be (`EditValues`).
+    pub values: RefCell<EditValues>,
     /// The font the edited text is measured with.
     pub edit_font: crate::gfx::typefaces::FontCell,
     /// The edited text as it was before the edit, put back by Escape.
     pub text_before_edit: PlainBuffer<64>,
 }
 
+/// What a text edit keeps as plain values.
+#[derive(Clone, rc2k_derive::PlainRecord)]
+pub struct EditValues {
+    /// The item edited (none: nothing is edited).
+    pub edited: Option<u32>,
+    /// The widest the edited text may be.
+    pub edit_width: u32,
+}
+
 impl Editing {
+    /// The edit's values, to read: no write borrow may be held.
+    pub fn vals(&self) -> Ref<'_, EditValues> {
+        self.values.borrow()
+    }
+
+    /// The edit's values, to write: no other borrow may be held.
+    pub fn vals_mut(&self) -> RefMut<'_, EditValues> {
+        self.values.borrow_mut()
+    }
+
     pub const fn new() -> Self {
         Self {
-            edit_text: crate::net::begin_edit::EditedTextCell::new(),
-            edited: PlainDword::new(0),
-            edit_width: PlainDword::new(0),
+            edit_text: EditedTextCell::new(),
+            values: RefCell::new(EditValues {
+                edited: None,
+                edit_width: 0,
+            }),
             // 0 in the image: the first font's number; read only once an edit has set it.
             edit_font: crate::gfx::typefaces::FontCell::new(
                 crate::gfx::typefaces::FontId::numbered(0),
@@ -442,92 +371,99 @@ impl SettingsScreen {
 
 /// The sessions list screen's state, the game thread's.
 pub struct SessionsScreen {
+    /// The sessions' plain values (`SessionsValues`).
+    pub values: RefCell<SessionsValues>,
+}
+
+/// The sessions list's plain values.
+#[derive(Clone, rc2k_derive::PlainRecord)]
+pub struct SessionsValues {
     /// The time of the sessions' last listing.
-    pub listed_at: PlainDword,
+    pub listed_at: u32,
 }
 
 impl SessionsScreen {
+    /// The values, to read: no write borrow may be held.
+    pub fn vals(&self) -> Ref<'_, SessionsValues> {
+        self.values.borrow()
+    }
+
+    /// The values, to write: no other borrow may be held.
+    pub fn vals_mut(&self) -> RefMut<'_, SessionsValues> {
+        self.values.borrow_mut()
+    }
+
     pub const fn new() -> Self {
         Self {
-            listed_at: PlainDword::new(0),
+            values: RefCell::new(SessionsValues { listed_at: 0 }),
         }
     }
 }
 
-/// This machine's network settings and name: the fields kept in the options file, the
-/// player's name and a hosted session's mark.
+/// The four values of the game's own in a hosted session's description: a fixed mark (the
+/// second's bit 0 says the session is this game's). Nobody types them and nothing compares them
+/// as a password.
+pub const SESSION_MARK: [u32; 4] = [0x17, 1, 0, 0];
+
+/// This machine's network settings and name: the fields kept in the options file and the
+/// player's name.
 pub struct SetupVars {
     /// This player's name.
     pub player_name: PlainBuffer<32>,
     /// The machine's name (kept in `var\ral.dat`).
     pub machine_name: PlainBuffer<64>,
-    /// The most players a hosted session takes (kept).
-    pub most_players: PlainDword,
-    /// The four values of the game's own in a hosted session's description: a fixed mark
-    /// (the second's bit 0 says the session is this game's). Nobody types them and nothing
-    /// compares them as a password.
-    pub session_user_values: PlainBuffer<16>,
     /// The host's address (TCP/IP), kept.
     pub host_address: PlainBuffer<64>,
-    /// The TCP/IP port (the `inetport` setting, kept).
-    pub port: PlainDword,
+    /// The most players a hosted session takes and the TCP/IP port (`SetupValues`).
+    pub values: RefCell<SetupValues>,
     /// The saved connection's GUID (kept).
     pub saved_connection: PlainBuffer<16>,
 }
 
+/// This machine's kept network settings.
+#[derive(Clone, rc2k_derive::PlainRecord)]
+pub struct SetupValues {
+    /// The most players a hosted session takes (kept).
+    pub most_players: u32,
+    /// The TCP/IP port (the `inetport` setting, kept).
+    pub port: u32,
+}
+
 impl SetupVars {
+    /// The kept settings, to read: no write borrow may be held.
+    pub fn vals(&self) -> Ref<'_, SetupValues> {
+        self.values.borrow()
+    }
+
+    /// The kept settings, to write: no other borrow may be held.
+    pub fn vals_mut(&self) -> RefMut<'_, SetupValues> {
+        self.values.borrow_mut()
+    }
+
     pub const fn new() -> Self {
         Self {
             player_name: PlainBuffer::new([0; 32]),
             machine_name: PlainBuffer::new([0; 64]),
-            most_players: PlainDword::new(0x8),
-            session_user_values: PlainBuffer::new(with_runs::<16>(&[(0, b"\x17\x00\x00\x00\x01")])),
             host_address: PlainBuffer::new([0; 64]),
-            port: PlainDword::new(0),
+            values: RefCell::new(SetupValues {
+                most_players: 0x8,
+                port: 0,
+            }),
             saved_connection: PlainBuffer::new([0; 16]),
         }
     }
 }
 
-/// The address being built for a connection, the game thread's.
-pub struct AddressVars {
-    /// The address elements added.
-    pub elements: PlainDword,
-    /// The compound address (0: it is kept in `net::link::Link`'s tables).
-    pub address: PlainDword,
-    /// The compound address's size.
-    pub address_size: PlainDword,
-}
-
-impl AddressVars {
-    pub const fn new() -> Self {
-        Self {
-            elements: PlainDword::new(0),
-            address: PlainDword::new(0),
-            address_size: PlainDword::new(0),
-        }
-    }
-}
-
-/// The joined variables, the game thread's.
+/// The session joined, the game thread's.
 pub struct JoinedVars {
     /// The joined session's GUID.
     pub joined: PlainBuffer<16>,
-    /// Its name.
-    pub joined_name: PlainBuffer<64>,
-    /// Its most players.
-    pub joined_most: PlainDword,
-    /// Its description's four values of the game's own (the host's mark).
-    pub joined_user_values: PlainBuffer<16>,
 }
 
 impl JoinedVars {
     pub const fn new() -> Self {
         Self {
             joined: PlainBuffer::new([0; 16]),
-            joined_name: PlainBuffer::new([0; 64]),
-            joined_most: PlainDword::new(0),
-            joined_user_values: PlainBuffer::new([0; 16]),
         }
     }
 }
@@ -538,63 +474,79 @@ pub struct LobbyScreen {
     pub edit: Editing,
     /// What this player types into the chat.
     pub chat_input: PlainBuffer<64>,
+    /// The chat's lines (0x300 bytes), the newest last.
+    pub chat: PlainBuffer<768>,
+    /// A chat line being cut: what `net::add_chat_line` measures a new line with, the bytes
+    /// of earlier lines left after it.
+    pub chat_line: PlainBuffer<128>,
+    /// What the screens are for now (the lobby until a link is started).
+    pub mode: Cell<LinkMode>,
+    /// The lobby's plain values (`LobbyValues`).
+    pub values: RefCell<LobbyValues>,
+}
+
+/// The lobby screen's plain values.
+#[derive(Clone, rc2k_derive::PlainRecord)]
+pub struct LobbyValues {
     /// The time of the players' last listing.
-    pub listed_at: PlainDword,
+    pub listed_at: u32,
     /// The lobby's car item can be chosen.
-    pub car_item: PlainDword,
-    /// 0 the settings, 1 host, 2 join, 3 lobby.
-    pub mode: PlainDword,
-    /// The first player not the host.
-    pub first_host: PlainDword,
-    /// The message being sent.
-    pub send_buffer: PlainBuffer<256>,
+    #[plain(word)]
+    pub car_item: bool,
     /// Times shown as gaps.
-    pub show_gaps: PlainDword,
-    /// The size of the player data listed.
-    pub data_size: PlainDword,
+    #[plain(word)]
+    pub show_gaps: bool,
     /// Back in the lobby after a race.
-    pub after_race: PlainDword,
+    #[plain(word)]
+    pub after_race: bool,
     /// The players are not listed again.
-    pub racing: PlainDword,
+    #[plain(word)]
+    pub racing: bool,
     /// The time of the last sync message.
-    pub sync_clock: PlainDword,
+    pub sync_clock: u32,
     /// The sequence byte of the messages sent.
-    pub sequence: PlainByte,
-    /// 1 when the last network race's replay is kept and can be saved from the lobby.
-    pub replay_kept: PlainByte,
-    /// Two bytes that fill the record's last dword (`Cells` takes no padding); nothing
-    /// reads or writes them.
-    pub _pad_cells: PlainBuffer<2>,
+    pub sequence: u8,
+    /// The last network race's replay is kept and can be saved from the lobby.
+    pub replay_kept: bool,
 }
 
 impl LobbyScreen {
+    /// The values, to read: no write borrow may be held.
+    pub fn vals(&self) -> Ref<'_, LobbyValues> {
+        self.values.borrow()
+    }
+
+    /// The values, to write: no other borrow may be held.
+    pub fn vals_mut(&self) -> RefMut<'_, LobbyValues> {
+        self.values.borrow_mut()
+    }
+
     pub const fn new() -> Self {
         Self {
             edit: Editing::new(),
             chat_input: PlainBuffer::new([0; 64]),
-            listed_at: PlainDword::new(0),
-            car_item: PlainDword::new(0x1),
-            mode: PlainDword::new(0x3),
-            first_host: PlainDword::new(0),
-            send_buffer: PlainBuffer::new([0; 256]),
-            show_gaps: PlainDword::new(0),
-            data_size: PlainDword::new(0),
-            after_race: PlainDword::new(0),
-            racing: PlainDword::new(0),
-            sync_clock: PlainDword::new(0),
-            sequence: PlainByte::new(128),
-            replay_kept: PlainByte::new(0),
-            _pad_cells: PlainBuffer::new([0; 2]),
+            chat: PlainBuffer::new([0; 768]),
+            chat_line: PlainBuffer::new([0; 128]),
+            mode: Cell::new(LinkMode::Lobby),
+            values: RefCell::new(LobbyValues {
+                listed_at: 0,
+                car_item: true,
+                show_gaps: false,
+                after_race: false,
+                racing: false,
+                sync_clock: 0,
+                sequence: 128,
+                replay_kept: false,
+            }),
         }
     }
 }
 
 /// The network's variables only the game's thread reaches, in plain cells: this machine's
-/// settings, the address being built, the session joined and the state of each screen. The
-/// receiving thread reads and writes none of them (it works on `NetShared`).
+/// settings, the session joined and the state of each screen. The receiving thread reads and
+/// writes none of them (it works on `NetShared`).
 pub struct NetMain {
     pub setup: SetupVars,
-    pub address: AddressVars,
     pub joined: JoinedVars,
     pub settings: SettingsScreen,
     pub sessions: SessionsScreen,
@@ -605,7 +557,6 @@ impl NetMain {
     pub const fn new() -> Self {
         NetMain {
             setup: SetupVars::new(),
-            address: AddressVars::new(),
             joined: JoinedVars::new(),
             settings: SettingsScreen::new(),
             sessions: SessionsScreen::new(),
@@ -616,82 +567,78 @@ impl NetMain {
 
 /// What the receiving thread works with and hands to the game thread.
 pub struct ReceiverState {
-    /// The receiving thread is busy.
-    pub receiving: Dword,
-    /// The messages the receiving thread took, counted.
-    pub messages_taken: Dword,
-    /// The sync round, counted up at each lobby.
-    pub sync: Byte,
-    /// The race-sync answer sent (0x41 or 0x51, the round).
-    pub sync_answer: Word,
+    /// The receiving thread is busy with a turn of messages (`net::stop` waits for it).
+    pub receiving: Flag,
+    /// The sync round, counted up at each lobby (the game's thread) and taken from the host's
+    /// first call by a joiner (the receiving thread).
+    pub round: Byte,
     /// This machine has joined a session and not yet heard the host's round. Every machine
     /// counts the rounds up as it enters the lobby, so one that joins after races (the host
     /// lets players in again between them, `net::enable_new_players`) is behind the others:
     /// it takes the round of the host's first call.
     pub round_unknown: Flag,
-    /// The bytes of the message `net::receive_message` took.
-    pub receive_data: Bytes<256>,
-    /// The sender of the message taken.
-    pub received_from: Dword,
-    /// Its addressee.
-    pub received_to: Dword,
-    /// The size of the buffer / the message taken.
-    pub received_size: Dword,
-    /// DirectPlay's calls are made on the receiving thread.
-    pub posting: Dword,
-    /// The call posted to the receiving thread.
-    pub posted_call: Dword,
-    /// Its result.
-    pub posted_result: Dword,
+    /// The transport's calls are made on the receiving thread.
+    pub posting: Flag,
+    /// A call is posted to the receiving thread and not yet taken.
+    pub posted_call: Flag,
+    /// The posted call's result.
+    posted_result: Mutex<Result<(), NetError>>,
     /// The receiving thread has answered.
-    pub posted_answered: Dword,
+    pub posted_answered: Flag,
 }
 
 impl ReceiverState {
+    /// The result of the call last posted.
+    pub fn posted_result(&self) -> Result<(), NetError> {
+        *self
+            .posted_result
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The posted call's result kept, for the game's thread to take.
+    pub fn set_posted_result(&self, result: Result<(), NetError>) {
+        *self
+            .posted_result
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = result;
+    }
+
     pub const fn new() -> Self {
         Self {
-            receiving: Dword::new(0),
-            messages_taken: Dword::new(0),
-            sync: Byte::new(0),
-            sync_answer: Word::new(0),
+            receiving: Flag::new(false),
+            round: Byte::new(0),
             round_unknown: Flag::new(false),
-            receive_data: Bytes::new([0; 256]),
-            received_from: Dword::new(0),
-            received_to: Dword::new(0),
-            received_size: Dword::new(0),
-            posting: Dword::new(0),
-            posted_call: Dword::new(0),
-            posted_result: Dword::new(0),
-            posted_answered: Dword::new(0),
+            posting: Flag::new(false),
+            posted_call: Flag::new(false),
+            posted_result: Mutex::new(Ok(())),
+            posted_answered: Flag::new(false),
         }
     }
 }
 
-/// The network's variables the receiving thread shares with the game thread (atomic cells).
+/// The network's variables the receiving thread shares with the game thread: its few flags and
+/// counters, the receiving thread's event, this machine's record and the players' blocks. What
+/// each is and which thread writes it is in the module's header.
 pub struct NetShared {
     /// Set when the receiving thread has ended; also the `nonetwork` setting's variable
     /// (`settings::read_settings`).
-    pub receive_done: Dword,
-    /// The chat's lines (0x300 bytes).
-    pub chat: Bytes<768>,
-    /// A chat line being cut.
-    pub chat_line: Bytes<128>,
-    /// A chat message "name> text".
-    pub chat_text: Bytes<128>,
+    pub receive_done: Flag,
     /// What the receiving thread works with.
     pub receiver: ReceiverState,
-    /// The receiving thread's event (a handle).
-    pub event: Dword,
+    /// The receiving thread's event (an event handle: none before `net::set_up` and after
+    /// `net::shut_down`).
+    pub event: SharedEvent,
     /// The lobby's stage item can be chosen.
-    pub stage_item: Dword,
+    pub stage_item: Flag,
     /// This machine's player record.
     pub own: SharedRecord,
     /// Every player is ready.
-    pub all_raced: Dword,
+    pub all_raced: Flag,
     /// Every player has finished.
-    pub race_over: Dword,
+    pub race_over: Flag,
     /// The sync table is not cleared yet.
-    pub sync_first: Dword,
+    pub sync_first: Flag,
     /// Whether each player has answered the sync.
     pub synced: [Flag; 8],
     /// The players' blocks.
@@ -701,17 +648,14 @@ pub struct NetShared {
 impl NetShared {
     pub const fn new() -> Self {
         NetShared {
-            receive_done: Dword::new(0),
-            chat: Bytes::new([0; 768]),
-            chat_line: Bytes::new([0; 128]),
-            chat_text: Bytes::new([0; 128]),
+            receive_done: Flag::new(false),
             receiver: ReceiverState::new(),
-            event: Dword::new(0),
-            stage_item: Dword::new(0x1),
+            event: SharedEvent::none(),
+            stage_item: Flag::new(true),
             own: SharedRecord::zero(),
-            all_raced: Dword::new(0),
-            race_over: Dword::new(0),
-            sync_first: Dword::new(0x1),
+            all_raced: Flag::new(false),
+            race_over: Flag::new(false),
+            sync_first: Flag::new(true),
             synced: [const { Flag::new(false) }; 8],
             received: [const { PlayerBlock::zero() }; 8],
         }
@@ -729,7 +673,7 @@ impl NetShared {
 
     /// Player `n`'s block for a core's closure, which cannot carry a refusal: a number the
     /// block table has no room for ends the program with it.
-    pub(super) fn player_block_or_end(&self, n: u32) -> &PlayerBlock {
+    pub(crate) fn player_block_or_end(&self, n: u32) -> &PlayerBlock {
         self.player_block(n)
             .unwrap_or_else(|e| crate::fatal::raise::end("a player's block", e))
     }
@@ -758,36 +702,9 @@ impl NetShared {
     }
 }
 
-/// `net::draw_button`'s arguments and measurements, the game thread's.
-pub struct Button {
-    /// `net::draw_button`'s string.
-    pub text: PlainDword,
-    /// Its flags.
-    pub flags: PlainDword,
-    /// Its x.
-    pub x: PlainDword,
-    /// Its y.
-    pub y: PlainDword,
-    /// Its width.
-    pub width: PlainDword,
-    /// Its frame's tiles.
-    pub tiles: PlainDword,
-    /// Its item.
-    pub item: PlainDword,
-}
-
-impl Button {
-    pub const fn new() -> Self {
-        Button {
-            text: PlainDword::new(0),
-            flags: PlainDword::new(0),
-            x: PlainDword::new(0),
-            y: PlainDword::new(0),
-            width: PlainDword::new(0),
-            tiles: PlainDword::new(0),
-            item: PlainDword::new(0),
-        }
-    }
+/// A flag taken: whether it was set, and cleared at the same time (an atomic swap).
+pub fn take_flag(flag: &Flag) -> bool {
+    flag.atomic().swap(0, std::sync::atomic::Ordering::SeqCst) != 0
 }
 
 #[cfg(test)]

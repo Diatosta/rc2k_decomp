@@ -3,6 +3,11 @@
 /// Five minutes without a key, in ms.
 pub(crate) const IDLE_AFTER_MS: i32 = 300_000;
 
+/// The bit of the time since the last key that is clear while the highlight is on (256 ms).
+const HIGHLIGHT_BIT: u32 = 0x100;
+/// The bit of the time since the cursor moved that is clear while the cursor is on (512 ms).
+const CURSOR_BIT: u32 = 0x200;
+
 /// The highlight's blink, the text entry's cursor and idle, for a clock value: the highlight
 /// is on while bit 8 of the time since the last key (`last_key`) is clear, 256 ms on and
 /// 256 off, and stays off while `blink_off` is 1; the cursor is on while bit 9 of the time
@@ -15,8 +20,8 @@ pub fn blink_states(
     blink_off: bool,
 ) -> (bool, bool, bool) {
     let since_key = clock.wrapping_sub(last_key);
-    let blink = !blink_off && since_key & 0x100 == 0;
-    let cursor_on = clock.wrapping_sub(cursor_time) & 0x200 == 0;
+    let blink = !blink_off && since_key & HIGHLIGHT_BIT == 0;
+    let cursor_on = clock.wrapping_sub(cursor_time) & CURSOR_BIT == 0;
     let idle = since_key as i32 >= IDLE_AFTER_MS;
     (blink, cursor_on, idle)
 }

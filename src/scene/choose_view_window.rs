@@ -15,8 +15,8 @@ pub fn choose_view_window(
     // Logic: `rc2k_core::scene::view_window::choose`.
     use rc2k_core::scene::view_window::{ViewSettings, choose};
     let settings = ViewSettings {
-        framed: shared.switches.borrow().editor_mode != 0,
-        wide: shared.switches.borrow().scene_set_up != 0,
+        framed: shared.switches.borrow().editor_mode,
+        wide: shared.switches.borrow().scene_set_up,
         mode: scene.draw_work().view_mode,
     };
     // The front end's window: the menus, the loading bar and the HUD's full view.
@@ -24,8 +24,8 @@ pub fn choose_view_window(
     let window = &view.window;
     let chosen = choose(settings, || {
         [
-            session.screen.get().width.get(),
-            session.screen.get().height.get(),
+            session.screen.copied().width,
+            session.screen.copied().height,
         ]
     });
     {
@@ -38,7 +38,7 @@ pub fn choose_view_window(
     crate::scene::set_view_window::set_view_window(
         race.course.reads(),
         &draw,
-        system.session.screen.get(),
+        &system.session.screen.copied(),
         window,
         &race.frame.view_and_records.borrow().view_vars,
         &crate::race::vars_store::SCALE_FACTOR,

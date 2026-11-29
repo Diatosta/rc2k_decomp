@@ -1,5 +1,5 @@
 //! The audio thread takes the commands the game queued (`sound/queue.rs`), oldest first: 1 start
-//! a voice; 2 set the EAX room; 3 load a sound list; 4 free the voices; 5 set the mode; 7 stop all
+//! a voice; 3 load a sound list; 4 free the voices; 5 set the mode; 7 stop all
 //! voices; 8 the master volume; 9 the stream command; 0xB the music command; 0xA ends the turn's
 //! taking. A command is dropped from the queue when done; the queue counts it as waiting until
 //! then.
@@ -22,9 +22,6 @@ pub fn take_commands(
         match command {
             Command::Start(start) => {
                 crate::audio::start_voice::start_voice(audio, start.sound as i32, &start)?;
-            }
-            Command::Room(room) => {
-                audio.state.eax_room.set(room);
             }
             Command::Load(list) => {
                 audio.state.sound_list_loaded.set(list);

@@ -11,7 +11,7 @@
 //! Three more lines say how much of every fan's area (solid and see-through) the handheld's
 //! fast path (`batches::fan_fast_path`) takes: drawn with no alpha test, with the blend off,
 //! or either. On the PC they are what the handheld would take; the handheld's own run
-//! counts the draws too (`GPU_FREE_DRAWS` in the platform log).
+//! counts the draws too (`gpu_free_draws` in the platform log).
 //!
 //! `RC2K_SEETHRU_DUMP=<folder>` also saves the 8 biggest see-through textures of the first
 //! report as PNG files (colour, and the alpha channel as grey) the first time a frame reads
@@ -19,6 +19,8 @@
 //! atomic load per list and per frame.
 
 use crate::render::{Command, CommandList, TextureId, TextureNote};
+use rc2k_core::draw_calls::pixel::BlendFactor;
+use rc2k_core::draw_calls::render_state::DrawState;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -143,15 +145,15 @@ static STATE: Mutex<Option<State>> = Mutex::new(None);
 
 /// What a fan's states say apart from its texture: the blend's factors, whether it writes
 /// depth, and whether it is textured, fogged and alpha tested.
-fn kind_of(states: &[u32; crate::render::STATES], textured: bool) -> String {
+fn kind_of(draw: &DrawState, textured: bool) -> String {
     format!(
         "blend {}/{} depth_write={} {} fog={} alpha_test={}",
-        states[0x13],
-        states[0x14],
-        u8::from(states[0x0E] != 0),
+        draw.source_blend.code(),
+        draw.target_blend.code(),
+        u8::from(draw.depth_write),
         if textured { "textured" } else { "plain" },
-        u8::from(states[0x1C] != 0),
-        u8::from(states[0x0F] != 0),
+        u8::from(draw.fog),
+        u8::from(draw.alpha_test),
     )
 }
 
@@ -171,7 +173,7 @@ pub fn note_list(list: &CommandList, width: u32, height: u32) {
     for command in &list.commands {
         let Command::Fan {
             vertices,
-            states,
+            state: render_state,
             texture,
             ..
         } = command
@@ -200,7 +202,8 @@ pub fn note_list(list: &CommandList, width: u32, height: u32) {
                 .entry(note.pixels)
                 .or_insert_with(|| all_opaque(&crate::render::texture_as_bgra(&note)))
         });
-        let fast = crate::render::batches::fan_fast_path(states, fan, texture_full);
+        let draw = render_state.draw();
+        let fast = crate::render::batches::fan_fast_path(draw, fan, texture_full);
         if fast.discard_free {
             state.discard_free.add(1, triangles, pixels);
         }
@@ -210,12 +213,16 @@ pub fn note_list(list: &CommandList, width: u32, height: u32) {
         if fast.discard_free || fast.blend_off {
             state.either.add(1, triangles, pixels);
         }
-        if states[0x1B] == 0 {
+        if !draw.blend {
             state.solid.add(1, triangles, pixels);
             continue;
         }
         state.see_through.add(1, triangles, pixels);
-        let keeps_source = matches!((states[0x13], states[0x14]), (5, 6) | (2, 1));
+        let keeps_source = matches!(
+            draw.blend_factors(),
+            Some((BlendFactor::SourceAlpha, BlendFactor::OneMinusSourceAlpha))
+                | Some((BlendFactor::One, BlendFactor::Zero))
+        );
         let full_alpha = fan.iter().all(|v| v[4] >> 24 == 0xFF);
         if keeps_source && full_alpha && texture_full {
             state.no_effect.add(1, triangles, pixels);
@@ -238,7 +245,7 @@ pub fn note_list(list: &CommandList, width: u32, height: u32) {
         }
         state
             .kinds
-            .entry(kind_of(states, texture.is_some()))
+            .entry(kind_of(draw, texture.is_some()))
             .or_default()
             .add(1, triangles, pixels);
         let id = texture.map(|t| t.pixels);

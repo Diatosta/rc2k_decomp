@@ -12,6 +12,7 @@ use crate::input::osk_draw::fill;
 use crate::owners::Owners;
 use crate::platform::pointer;
 use crate::text::draw_text::{GameCanvas, draw_text_at};
+use rc2k_core::input::scan_codes;
 use rc2k_core::race::render_dialog::{Dialog, Key, Outcome, Part, Row, Settings};
 use rc2k_core::strings::own::id;
 
@@ -21,7 +22,7 @@ use rc2k_core::strings::own::id;
 fn page_sizes(o: Owners<'static>) -> Vec<(u32, u32)> {
     let choices = &o.gfx.display.choices;
     let mut sizes: Vec<(u32, u32)> = Vec::new();
-    if choices.listed.get() == 1 {
+    if choices.listed.get() {
         for n in 0..choices.resolutions.get() {
             let (Ok(w), Ok(h)) = (
                 choices.list.dword(n, 0, "a screen mode"),
@@ -34,15 +35,15 @@ fn page_sizes(o: Owners<'static>) -> Vec<(u32, u32)> {
             }
         }
     } else {
-        let modes = &o.gfx.display.modes;
+        let modes = o.gfx.display.modes.borrow();
         let table: Vec<(u32, u32)> = (0..8)
             .map(|n| {
-                let size = modes.sizes[2 * n + 1].get();
+                let size = modes.sizes[2 * n + 1];
                 (size & 0xFFFF, size >> 16)
             })
             .filter(|&(w, h)| w > 0 && h > 0)
             .collect();
-        let (found, desktop) = crate::platform::monitor_modes();
+        let (found, desktop) = crate::shell::screen::monitor_modes();
         let monitor = rc2k_core::gfx::resolutions::modes_as_sizes(&found);
         sizes = table.clone();
         sizes.extend(rc2k_core::gfx::resolutions::extra_sizes(
@@ -73,22 +74,14 @@ const MARGIN: i32 = 20;
 /// The font's own top offset puts its letters a little below the y they are given.
 const TEXT_UP: i32 = 12;
 
-const KEY_ENTER: u8 = 0x1C;
-const KEY_PAD_ENTER: u8 = 0x60;
-const KEY_ESCAPE: u8 = 0x01;
-const KEY_UP: u8 = 0x66;
-const KEY_DOWN: u8 = 0x6B;
-const KEY_LEFT: u8 = 0x68;
-const KEY_RIGHT: u8 = 0x69;
-
 fn key_of(code: u8) -> Option<Key> {
     match code {
-        KEY_UP => Some(Key::Up),
-        KEY_DOWN => Some(Key::Down),
-        KEY_LEFT => Some(Key::Left),
-        KEY_RIGHT => Some(Key::Right),
-        KEY_ENTER | KEY_PAD_ENTER => Some(Key::Enter),
-        KEY_ESCAPE => Some(Key::Escape),
+        scan_codes::UP => Some(Key::Up),
+        scan_codes::DOWN => Some(Key::Down),
+        scan_codes::LEFT => Some(Key::Left),
+        scan_codes::RIGHT => Some(Key::Right),
+        scan_codes::ENTER | scan_codes::PAD_ENTER => Some(Key::Enter),
+        scan_codes::ESCAPE => Some(Key::Escape),
         _ => None,
     }
 }
@@ -128,9 +121,7 @@ pub fn ask(o: Owners<'static>, marks: bool, target: &Target) -> Option<Settings>
         if o.system.session.flags.quitting.is_set() {
             return None;
         }
-        if o.gfx.locked.surface.get() == 1 {
-            crate::platform::unlock_surface(o.gfx);
-        }
+        crate::shell::screen::unlock_surface(o.gfx);
         let locked = crate::gfx::with_locked_surface::lock(o.gfx, o.system)?;
         let (places, panel) = draw(o, &dialog, encoder, target);
         drop(locked);
@@ -144,7 +135,7 @@ pub fn ask(o: Owners<'static>, marks: bool, target: &Target) -> Option<Settings>
         }
         // The mouse: a click on a row chooses it; on a value it also steps it, and on a button it
         // presses it.
-        let (buttons, x, y) = crate::input::keys::unpack_mouse(&o.input.devices);
+        let rc2k_core::input::frame::Mouse { buttons, x, y } = o.input.devices.mouse();
         // The rows are where the panel was laid out.
         let (x, y) = panel.point(x, y);
         let down = buttons & 1 != 0;
@@ -202,7 +193,7 @@ fn draw(
 ) -> (Vec<(Row, [i32; 4])>, crate::gfx::ui_scale::Panel) {
     use crate::gfx::button_hints::width_of;
     let mut canvas = GameCanvas::new(o.gfx);
-    let screen = o.system.session.screen.get();
+    let screen = o.system.session.screen.copied();
     // Laid out on the virtual screen, enlarged to the real one at the end.
     let view = crate::gfx::ui_scale::View::now(o);
     let (w, h) = (view.width, view.height);
@@ -275,7 +266,7 @@ fn draw(
             match s.size {
                 Some(size) => size_text(size),
                 None => own(o, id::RENDER_SCREEN)
-                    .replace("{}", &size_text((screen.width.get(), screen.height.get()))),
+                    .replace("{}", &size_text((screen.width, screen.height))),
             },
         ),
         (Row::FrameRate, id::RENDER_FPS, s.fps.to_string()),

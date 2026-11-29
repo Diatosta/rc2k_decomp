@@ -22,7 +22,7 @@ pub(super) fn ease_low_speed_forces(
     let speed = car.local_velocity.bits_at(2);
     tables.low_speed_share = 1.0;
     let limit = LOW_SPEED_LIMIT;
-    if abs_compare(speed, limit) & 0x100 == 0 {
+    if !x87::status_below(abs_compare(speed, limit)) {
         return;
     }
     // The product is rounded to a float where it is stored.

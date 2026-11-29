@@ -22,30 +22,30 @@ fn log_number(v: u32) {
 /// Writes a finish routine variable: a word of the race's shared state, a drawing store's plain
 /// cell (the finish routine's own variables, the view records), or a field of its owner.
 fn set_var(race: &Race, v: Var, value: u32) {
-    let (vars, view) = (race.shared.vars.get(), race.shared.view.get());
+    let mut vars = race.shared.vars_mut();
     match v {
         Var::D60101C => race.physics.split_tables_mut().arcade_kind = value,
-        Var::D621514 => race.shared.switches.borrow_mut().editor_mode = value,
-        Var::D623854 => vars.direction.set(value),
-        Var::D6235FC => vars.car_tyres[0].set(value),
-        Var::RaceMode => vars.run_kind.set(value),
-        Var::D6238A4 => vars.split.set(value),
-        Var::RaceCars => view.players.set(value),
-        Var::D63DB90 => view.race_cars.set(value),
-        Var::D6238A8 => vars.settings_words[0].set(value),
-        Var::D6238AC => vars.settings_words[1].set(value),
-        Var::D6238B0 => vars.settings_words[2].set(value),
-        Var::D6238B4 => vars.settings_words[3].set(value),
-        Var::D6238B8 => vars.settings_words[4].set(value),
-        Var::D621890 => race.shared.switches.borrow_mut().view_marks_on = value,
-        Var::D6238CC => vars.race_level.set(value),
-        Var::D6238D0 => vars.race_stage.set(value),
-        Var::D64BB18 => race.replay.finish_mut().no_place = value,
-        Var::D5C2F88 => race.effects_settings().race_done.set(value),
+        Var::D621514 => race.shared.switches.borrow_mut().editor_mode = value != 0,
+        Var::D623854 => vars.direction = value,
+        Var::D6235FC => vars.car_tyres[0] = value,
+        Var::RaceMode => vars.run_kind = value,
+        Var::D6238A4 => vars.split = value,
+        Var::RaceCars => race.shared.view_mut().players = value,
+        Var::D63DB90 => race.shared.view_mut().race_cars = value,
+        Var::D6238A8 => vars.graphics.lens_flare = value,
+        Var::D6238AC => vars.graphics.reflections = value,
+        Var::D6238B0 => vars.graphics.car_shadows = value,
+        Var::D6238B4 => vars.graphics.car_detail = value,
+        Var::D6238B8 => vars.graphics.headlights = value,
+        Var::D621890 => race.shared.switches.borrow_mut().view_marks_on = value != 0,
+        Var::D6238CC => vars.race_level = value,
+        Var::D6238D0 => vars.race_stage = value,
+        Var::D64BB18 => race.replay.finish_mut().no_place = value != 0,
+        Var::D5C2F88 => race.effects_settings_mut().race_done = value,
         // View record 6's first two angles (the finish camera's).
         Var::D606744 => race.frame.view_and_records.borrow_mut().records[6].angles[0] = value,
         Var::D606748 => race.frame.view_and_records.borrow_mut().records[6].angles[1] = value,
-        Var::D63DB84 => view.after_credits.set(value),
+        Var::D63DB84 => race.shared.view_mut().after_credits = value,
     }
 }
 
@@ -76,22 +76,24 @@ pub fn finish_race(race: &'static Race, o: crate::owners::Owners<'static>) -> Re
     let replay = &race.replay;
     // The stage index is not checked against the seven (a read past them reads the fields
     // after the table).
-    race_owner.shared.vars.get().stage_number.set(
-        replay
-            .finish()
-            .finish_stage(race_owner.shared.state.results.stage_index.get() as usize)?,
-    );
-    race_owner.shared.vars.get().race_car_kinds[0]
-        .set(race_owner.shared.state.results.finish_kind.get());
-    race.car_blocks_mut().cars[0].car_kind = race_owner.shared.vars.get().race_car_kinds[0].get();
+    let finish_stage = replay
+        .finish()
+        .finish_stage(race_owner.shared.state.data().results.stage_index as usize)?;
+    let finish_kind = race_owner.shared.state.data().results.finish_kind;
+    {
+        let mut vars = race_owner.shared.vars_mut();
+        vars.stage_number = finish_stage;
+        vars.race_car_kinds[0] = finish_kind;
+    }
+    race.car_blocks_mut().cars[0].car_kind = finish_kind;
     race.car_blocks_mut().cars[0].start_slot_value =
-        race_owner.shared.state.results.finish_player.get();
+        race_owner.shared.state.data().results.finish_player;
     log_line(c"----------------------");
     log_line(c"CALLING FINISH ROUTINE");
     log_text(c"[shauntracknum]");
-    log_number(race_owner.shared.vars.get().stage_number.get());
+    log_number(race_owner.shared.vars().stage_number);
     log_text(c"[shauncarnum1]");
-    log_number(race_owner.shared.vars.get().race_car_kinds[0].get());
+    log_number(race_owner.shared.vars().race_car_kinds[0]);
     log_text(c"[car1.ctd_carnum]");
     log_number(race.car_blocks().cars[0].start_slot_value);
     set_up(race);

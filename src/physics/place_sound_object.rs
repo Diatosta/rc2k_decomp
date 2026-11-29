@@ -22,7 +22,7 @@ const OBJECT_KIND_SOUNDS: [u32; 16] = [
 // Core: `rc2k_core::physics::sound_places::{object_sound, place}`.
 pub fn place_sound_object(
     c: &SoundInputs<'_>,
-    scene: &crate::scene::owner::Scene,
+    reads: &crate::scene::physics_reads::PhysicsReads<'_>,
     car: &mut Car,
 ) -> Result<(), Refused> {
     if !listed(c.frame_work, c.work.borrow().current_car)? {
@@ -32,7 +32,7 @@ pub fn place_sound_object(
     let trap = crate::physics::cells::Trap::new();
     let sound = object_sound(
         face_object,
-        |thing| scene.objects.tables.borrow().object_kind(thing),
+        |thing| reads.object_kinds.borrow().object_kind(thing),
         |kind| {
             // The material's kind byte (the low byte of its tenth word).
             trap.keep(crate::scene::polygon::material_run_byte(

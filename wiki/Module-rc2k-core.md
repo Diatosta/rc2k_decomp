@@ -13,7 +13,7 @@ A function in `src/` typically gathers values from an owner, calls a function in
 to decide something, and stores the result. Where the logic is a longer sequence that needs
 to call back into the game (run a screen, play a sound, read a file), `rc2k_core` defines a
 trait for what it needs and `src/` implements it. For example the event flows are written in
-`rc2k_core::menu::flow` against a trait, and `src/menu/flow_game.rs` (`Game`) is the game's
+`rc2k_core::menu::flow` against a trait (`Game`), and `src/menu/flow_game.rs` (`Game`) is the game's
 side of it; the screens' layout rules in `rc2k_core::screens` draw through the traits
 implemented in `src/screens/game_screen.rs`.
 
@@ -27,10 +27,11 @@ so on.
 | Folder | Holds |
 | --- | --- |
 | `audio`, `sound` | Voice and mixer rules, levels, command layouts; the race's sound decisions. |
-| `d3d`, `scene`, `hud`, `effects` | Geometry, lighting, fog, texture levels, HUD shapes, particle and weather rules. |
+| `draw_calls`, `scene`, `hud`, `effects` | Geometry, lighting, fog, texture levels, HUD shapes, particle and weather rules. |
 | `drive`, `physics`, `race` | The simulation's steps, the car model's formulas, replay block sizes and packing (`drive/replay_frames.rs`, `drive/rle.rs`), course records, pace notes. |
 | `files` | Path rules, wildcards, the packed-file format (`packed.rs`), settings lines. |
-| `gfx` | PCX and PNG decoding (`pcx.rs`, `png.rs`), pixel conversion, glyph cutting, screen-mode choice. |
+| `gfx` | PCX and PNG decoding (`pcx.rs`, `png.rs`) and writing, pixel conversion, glyph cutting, screen-mode choice, the scaled frame's plan (`scaled_frame.rs`), the frame limit. |
+| `film` | The films' decoders: MPEG-1 video and MP2 sound, Indeo 4 video, and the pacing of a film's frames. |
 | `input` | Key tables, device and force-feedback rules. |
 | `install` | The installer's pages, script and record rules. |
 | `math` | Vectors, the random generator, portable sine / cosine. |
@@ -39,19 +40,21 @@ so on.
 | `options`, `saves` | The options model and its two file forms (`options/toml_file.rs`, `options/old_file.rs`); best times, scores and the saved game's layout. |
 | `strings` | Text handling, the language file and lexicon. |
 | `system`, `threading`, `memory`, `fatal` | Command line, time packing, machine facts, and small rules of those areas. |
+| `cli.rs`, `discord.rs`, `words.rs`, `checksum.rs` | The table of every command-line switch, what the Discord status says, numbers kept as "may be none" words, and the checksum the tests freeze records with. |
 
 ## rc2k_derive
 
-`rc2k_derive/` is a small procedural-macro crate with three derives used on the game's
-records in `src/`:
+`rc2k_derive/` is a small procedural-macro crate with four derives used on the game's
+records in `src/` and `rc2k_base`:
 
 | Derive | What it gives a struct |
 | --- | --- |
 | `Cells` | Copying, merging and visiting its cells field by field. |
 | `ByteView` | For a struct with a fixed layout: finding its cells by byte offset, and the field paths the debug window shows. |
 | `ZeroCells` | A way to make it with every cell zero. |
+| `PlainRecord` | For a record of plain values (numbers, arrays, records of them): merging and walking it field by field. |
 
-The traits they implement are in `src/memory/cells.rs`.
+The traits they implement are in `rc2k_base/src/memory/` (`cells.rs`, `plain_record.rs`).
 
 ## Running its tests
 

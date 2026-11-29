@@ -11,7 +11,7 @@ pub struct RaceClock {
     pub turns: u32,
 }
 
-/// The least time between turns, in milliseconds.
+/// The least time between turns (the audio thread's turn too), in milliseconds.
 pub(crate) const TURN_MS: u32 = 20;
 
 impl RaceClock {

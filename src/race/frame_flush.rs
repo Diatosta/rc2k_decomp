@@ -50,7 +50,7 @@ fn int_over_two(
 /// in `quad_corners` .. `RaceVars.quad_corners[5]`) with texture place / `k256` / `k65536` at every
 /// corner (kept in `quad_uv` / `RaceVars.quad_uv[4]`), colour 0xFF000000, `polygon_vertex_count` 4;
 /// drawn with the glow's render states, texture `KindSlots.kind_first_slots[192]`
-/// (`scene::set_texture`), the device's unclipped fan (`d3d::draw_fan_unclipped`), then the depth
+/// (`scene::set_texture`), the device's unclipped fan (`draw_calls::fans::draw_fan_unclipped`), then the depth
 /// buffer on.
 pub(super) fn draw_view_backdrop(
     reads: crate::scene::workers::DrawReads<'_>,
@@ -67,36 +67,37 @@ pub(super) fn draw_view_backdrop(
     let top = view.polygon.window.borrow().view_offset[1];
     view.quad.borrow_mut().corners[4] = top;
     view.quad.borrow_mut().corners[5] = top.wrapping_add(view.polygon.window.borrow().view_size[1]);
-    let v = &buffer.vertices;
+    let mut v = buffer.write();
     let x0 = int_and_one(reads.course(), view.quad.borrow().corners[0], false);
-    v[0].x.set(x0);
-    v[3].x.set(x0);
+    v[0].x = x0;
+    v[3].x = x0;
     let x1 = int_and_one(reads.course(), view.quad.borrow().corners[1], true);
-    v[1].x.set(x1);
-    v[2].x.set(x1);
+    v[1].x = x1;
+    v[2].x = x1;
     let y0 = int_and_one(reads.course(), view.quad.borrow().corners[4], false);
-    v[0].y.set(y0);
-    v[1].y.set(y0);
+    v[0].y = y0;
+    v[1].y = y0;
     let y1 = int_and_one(reads.course(), view.quad.borrow().corners[5], true);
-    v[2].y.set(y1);
-    v[3].y.set(y1);
+    v[2].y = y1;
+    v[3].y = y1;
     let (a, b) = (reads.numbers.k256.get(), reads.numbers.k65536.get());
-    for vertex in &v[..4] {
-        vertex.u.set(int_over_two(view.quad.borrow().uv[0], a, b));
+    for vertex in &mut v[..4] {
+        vertex.u = int_over_two(view.quad.borrow().uv[0], a, b);
     }
-    for vertex in &v[..4] {
-        vertex.v.set(int_over_two(view.quad.borrow().uv[4], a, b));
+    for vertex in &mut v[..4] {
+        vertex.v = int_over_two(view.quad.borrow().uv[4], a, b);
     }
-    for vertex in &v[..4] {
-        vertex.colour.set(0xFF00_0000);
+    for vertex in &mut v[..4] {
+        vertex.colour = 0xFF00_0000;
     }
     // The depth, 1/w and specular are set to 0 here, so that the backdrop does not hang on what
     // the buffer held from the drawing before it (the mirror is drawn on a thread of its own).
-    for vertex in &v[..4] {
-        vertex.z.set(0.0);
-        vertex.rhw.set(0.0);
-        vertex.specular.set(0);
+    for vertex in &mut v[..4] {
+        vertex.z = 0.0;
+        vertex.rhw = 0.0;
+        vertex.specular = 0;
     }
+    drop(v);
     // The count in the view's own polygon work.
     view.polygon.scalars.borrow_mut().polygon_vertex_count = 4;
     crate::scene::glow_render_states::glow_render_states(part);
@@ -105,7 +106,7 @@ pub(super) fn draw_view_backdrop(
         reads.object_tables,
         reads.kind_textures.first_slot(192),
     );
-    crate::d3d::draw_fan_unclipped::draw_fan_unclipped(part, &view.polygon, buffer);
+    crate::draw_calls::fans::draw_fan_unclipped::draw_fan_unclipped(part, &view.polygon, buffer);
     crate::scene::depth_buffer_on::depth_buffer(part, true);
 }
 

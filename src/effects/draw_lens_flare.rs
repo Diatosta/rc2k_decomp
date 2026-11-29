@@ -19,13 +19,12 @@ const PARTS: u32 = 0x11;
 
 pub fn draw_lens_flare(
     engine_tables: crate::math::engine_tables::EngineTablesRef,
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     paths: &Paths,
     scene: &crate::scene::owner::Scene,
     effects: &crate::effects::owner::Effects,
 ) -> Result<(), Refused> {
-    let settings: u32 = effects.setup.settings.is_set.get();
-    if settings == 0 {
+    if !effects.setup.settings.is_set.get() {
         return Err(BadInput("no marks settings").into());
     }
     let marks = effects.settings()?;
@@ -53,19 +52,19 @@ pub fn draw_lens_flare(
             .borrow()
             .view_centre[1],
     ];
-    let dx = x87::sub(marks.listener_figures[1].get(), cx);
-    let dy = -x87::sub(marks.listener_figures[2].get(), cy);
+    let dx = x87::sub(marks.listener_figures[1], cx);
+    let dy = -x87::sub(marks.listener_figures[2], cy);
     effects.frame.draw_frame.borrow_mut().flare_way = [dx, dy];
     {
         let mut parts = effects.frame.flare_parts.borrow_mut();
         parts.unit = [x87::loaded(dx), x87::loaded(dy), 0.0];
-        crate::scene::vector3::normalise_plain(&mut parts.unit);
+        crate::scene::vector3::normalise(&mut parts.unit);
     }
     let length = crate::math::x87::float_hypot(dx, dy);
     effects.frame.draw_frame.borrow_mut().flare_length = length;
     let scales = effects.frame.flare_scales.borrow();
     let alpha = bh::to_int(bh::ld(scales.fade[1]) - bh::ld(length) * bh::ld(scales.fade[0])).max(0);
-    let product = u64::from(marks.listener_figures[0].get()) * u64::from(alpha as u32);
+    let product = u64::from(marks.listener_figures[0]) * u64::from(alpha as u32);
     let alpha = (product as u32) >> 8;
     let size_k = scales.size_k;
     let parts = effects.frame.flare_parts.borrow();

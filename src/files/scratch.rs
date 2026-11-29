@@ -1,6 +1,7 @@
 //! The 64 KB scratch the game's loaders share (the packed copy of a file, the replay's
 //! packing, the map's read buffer, the installer's pages, the PNG decoder's info).
 
+use crate::files::handle::FileId;
 use crate::memory::plain_buffer::PlainBuffer;
 
 /// The shared 64 KB scratch.
@@ -26,7 +27,7 @@ impl Scratch {
     /// (`what` names it).
     pub fn read_from(
         &self,
-        file: u32,
+        file: FileId,
         count: u32,
         what: &str,
     ) -> Result<(u32, bool), crate::errors::BadInput> {

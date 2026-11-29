@@ -11,6 +11,7 @@ use rc2k_core::menu::text_entry::text_length;
 pub fn add_text_length(
     menus: &Menus,
     text: impl Into<crate::memory::place::BytePlace>,
+    data: &'static crate::game_data::owner::GameData,
 ) -> Result<(), BadInput> {
     let text = text.into();
     let fault = crate::errors::Fault::default();
@@ -23,6 +24,6 @@ pub fn add_text_length(
     });
     fault.check()?;
     let len = len?;
-    with_entry(menus, |e| e.add_length(len));
+    with_entry(menus, |e| e.add_length(len), data);
     Ok(())
 }

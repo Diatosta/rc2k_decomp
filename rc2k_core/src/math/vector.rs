@@ -100,25 +100,33 @@ pub struct Search {
     pub half: f32,
 }
 
+/// The x87 status word's condition bits a compare of the cosines leaves: C0 for below, C0 with
+/// C2 for no number; C2 alone (which a compare never leaves) ends the search.
 #[cfg(test)]
+const BELOW: u32 = 0x100;
+#[cfg(test)]
+const UNORDERED: u32 = 0x500;
+#[cfg(test)]
+const ENDS_SEARCH: u32 = 0x400;
+
 /// The angle whose cosine is `cosine` (the two vectors' dot product, normalised first),
-/// found by 16 halvings, and the last compare's status (0x100 for less, 0x500 for
-/// unordered, else 0).
+/// found by 16 halvings, and the last compare's status (`BELOW`, `UNORDERED`, else 0).
+#[cfg(test)]
 pub(crate) fn search_angle(cosine: f32, k: Search) -> (f32, u32) {
     let d = cosine as f64;
     let (mut angle, mut step, mut status) = (k.start, k.step, 0);
     for _ in 0..16 {
         let c = super::portable::cos(angle as f64);
         status = if c.is_nan() || d.is_nan() {
-            0x500
+            UNORDERED
         } else if c < d {
-            0x100
+            BELOW
         } else {
             0
         };
         match status {
-            0x400 => break,
-            0x100 => angle -= step,
+            ENDS_SEARCH => break,
+            BELOW => angle -= step,
             _ => angle += step,
         }
         step *= k.half;

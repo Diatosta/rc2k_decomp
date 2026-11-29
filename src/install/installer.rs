@@ -2,36 +2,16 @@
 //! they make and the functions its page tables hold.
 //!
 //! The installer runs only with its script set up (`-u`:
-//! `install::check_at_start`). Its pages are `rc2k_core::install::model` pages
+//! `install::start_checks`). Its pages are `rc2k_core::install::model` pages
 //! (`install::run_page`); `install::run_pages` goes from page to page by the answer.
 
 use crate::errors::{FatalError, Refused};
+use crate::install::install_error::InstallError;
 use crate::memory::place::BytePlace;
-use crate::memory::plain_buffer::PlainBuffer;
-
-/// The installer's constant texts.
-pub struct InstallTexts {
-    /// ".".
-    pub dot: PlainBuffer<2>,
-    /// "..".
-    pub dotdot: PlainBuffer<3>,
-    /// "*.*".
-    pub star: PlainBuffer<4>,
-    /// The installation's record.
-    pub record_path: PlainBuffer<12>,
-}
-
-/// The installer's texts.
-impl InstallTexts {
-    pub const fn new() -> Self {
-        InstallTexts {
-            dot: PlainBuffer::new(*b".\0"),
-            dotdot: PlainBuffer::new(*b"..\0"),
-            star: PlainBuffer::new(*b"*.*\0"),
-            record_path: PlainBuffer::new(*b"var\\ral.zog\0"),
-        }
-    }
-}
+use rc2k_core::files::io::{IoFailure, Step};
+use std::cell::Cell;
+use std::fs::File;
+use std::sync::atomic::Ordering::Relaxed;
 
 // The base and locale directories: `files::state::{base_directory, locale_directory}`.
 
@@ -41,12 +21,11 @@ pub(super) const FULL_INSTALLATION: u32 = 3;
 /// The installation is a full one (the only kind this installer makes): the game reads the
 /// media mode (`files::state::MEDIA_MODE`) to know where its files are.
 pub(super) fn set_full_installation() {
-    crate::files::state::MEDIA_MODE.set(FULL_INSTALLATION);
+    crate::files::state::MEDIA_MODE.store(FULL_INSTALLATION, Relaxed);
 }
 
-// The installer's other variables (the update switch, the remove-items switch, the install.bun
-// flag, the room by installation, the list variables, the third page's action, the file
-// search record and its skip mask) are in `install::vars`.
+// The installer's other variables (the run's flags and counters, the paths, the record's status
+// and the language list) are in `install::vars`.
 
 /// A read or write of the installer's code is refused: the program ends naming it (the
 /// script and its pages have no way to carry the refusal back).
@@ -56,14 +35,6 @@ pub fn refuse(e: crate::errors::BadInput) -> ! {
 
 pub fn fatal(code: u32) -> Refused {
     FatalError { code, message: "" }.into()
-}
-
-/// The NUL-ended text at `place` (a refused read ends the installer, as every wrapper here).
-pub fn text_at(place: impl Into<BytePlace>) -> Vec<u8> {
-    place
-        .into()
-        .text("an installer text")
-        .unwrap_or_else(|e| refuse(e))
 }
 
 /// `bytes`, the whole text a builder made (its NULs too), written at `at`.
@@ -83,90 +54,28 @@ pub(super) fn push_string_by_id(
     crate::menu::event_flow::refuse_here(pushed, "install::installer: a string");
 }
 
-/// Makes `path` the current directory; whether it worked.
-pub(super) fn set_cd(path: &[u8]) -> bool {
-    crate::files::directories::set_current_directory(path)
-}
-
-/// `files::remove_directory` (remove a directory): whether it worked.
-pub fn remove_dir(path: &[u8]) -> bool {
-    crate::files::directories::remove_directory(path)
-}
-
-/// Deletes the file `path`; whether it worked.
-pub fn delete_file(path: &[u8]) -> bool {
-    crate::files::directories::delete_file(path)
-}
-
-/// `path` in the installer's one form of a folder (with its NUL); None when the path is not
-/// taken.
-pub fn normalise(path: &[u8]) -> Result<Option<Vec<u8>>, Refused> {
-    Ok(crate::install::normalise_path::normalised_bytes(
-        path,
-        &mut || crate::install::normalise_path::current_directory(),
-    )?)
-}
-
-/// Copies the file `from` to `to`; whether it worked.
-pub fn copy_file(from: &[u8], to: &[u8]) -> Result<bool, Refused> {
-    Ok(crate::files::copy_file::copy_file(from, to)?)
-}
-
-/// The path the game opens (without its NUL).
-pub fn resolve_path(path: &[u8]) -> Result<Vec<u8>, Refused> {
-    Ok(crate::files::resolve_path::resolve(path)?)
-}
-
-/// Starts a file search on `pattern`, passing over the `skipped` attributes; whether a file was
-/// found.
-pub fn find_first(pattern: &[u8], skipped: u32) -> bool {
-    crate::race::find_snapshot_number::find_first(pattern, skipped)
-}
-
-/// The search's next file not of the `skipped` attributes; whether one was found.
-pub(super) fn find_next(skipped: u32) -> bool {
-    crate::race::find_snapshot_number::find_next_wanted(skipped)
-}
-
-pub fn close_search() {
-    crate::files::search::close();
-}
-
-/// A pause that a key ends, the window's events going on.
-pub fn pause(o: crate::owners::Owners<'static>, milliseconds: u32) {
-    crate::system::pause::pause(o, milliseconds);
-}
-
-/// A pause that keys do not end, the window's events going on.
-pub fn hold(o: crate::owners::Owners<'static>, milliseconds: u32) {
-    crate::system::pause::hold(o, milliseconds);
-}
-
-pub fn sleep(milliseconds: u32) {
-    crate::clock::sleep::sleep(milliseconds);
-}
-
-/// The pending key (0: none).
-pub fn take_key(input: &crate::input::owner::Input) -> u8 {
-    crate::input::take_key::take_key(input)
-}
-
-/// Whether the surface is locked.
-pub fn lock(gfx: &crate::gfx::owner::Gfx, system: &crate::system::owner::System) -> bool {
-    crate::platform::lock_surface(gfx, system) >= 1
-}
-
-pub fn unlock(gfx: &crate::gfx::owner::Gfx) {
-    crate::platform::unlock_surface(gfx);
-}
-
-/// Whether it was shown.
-pub fn show(o: crate::owners::Owners<'static>) -> bool {
-    crate::shell::frame::show_frame_now(o)
-}
-
-pub fn pump(o: crate::owners::Owners<'static>) {
-    crate::shell::frame::pump_messages_now(o);
+/// Copies the file `from` to `to` (paths in the system's one form), its last write time with
+/// it; what stopped it, if something did. The copy is a new file: the source's permissions
+/// (a CD's files are read-only) are not copied.
+pub fn copy_file(from: &str, to: &str) -> Result<(), InstallError> {
+    let failed = |step| move |reason: std::io::Error| IoFailure::new(step, reason.to_string());
+    let copied = || {
+        let mut source =
+            File::open(crate::files::host_path_text(from)).map_err(failed(Step::OpenSource))?;
+        let mut target =
+            File::create(crate::files::host_path_text(to)).map_err(failed(Step::OpenTarget))?;
+        std::io::copy(&mut source, &mut target).map_err(failed(Step::Write))?;
+        let time = source
+            .metadata()
+            .and_then(|m| m.modified())
+            .map_err(failed(Step::ReadTime))?;
+        target.set_modified(time).map_err(failed(Step::SetTime))
+    };
+    copied().map_err(|failure| InstallError::Copy {
+        from: from.to_string(),
+        to: to.to_string(),
+        failure,
+    })
 }
 
 /// A frame of the installer's for `screens::run_frame`; true when it failed.
@@ -279,8 +188,8 @@ pub fn measure_string(
 
 /// 0x100 colours of `from` made pixels of the surface's format into `to`.
 pub(super) fn components_to_pixels(
-    from: &[crate::memory::session::PlainDword; 256],
-    to: &[crate::memory::session::PlainDword; 256],
+    from: &[Cell<u32>; 256],
+    to: &[Cell<u32>; 256],
     gfx: &crate::gfx::owner::Gfx,
     system: &crate::system::owner::System,
 ) {
@@ -298,14 +207,6 @@ pub fn load_language(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
     crate::language::load_language::load_language(o, &mut || {
         crate::language::compile_lexicon::compile_lexicon(o.strings, &o.system.work().files)
     })
-}
-
-/// The key (0: none).
-pub fn list_take_key(
-    list_state: &crate::menu::list_state::ListState,
-    input: &crate::input::owner::Input,
-) -> Result<u8, Refused> {
-    Ok(crate::menu::list_take_key::list_take_key(list_state, input))
 }
 
 /// How the install or uninstall ended, logged.

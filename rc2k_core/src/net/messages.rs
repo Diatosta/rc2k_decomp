@@ -2,6 +2,7 @@
 //! to wait for everyone (with the round) and the other machines' answers to them, and
 //! the race's messages (top bit set) that go into the sender's inbox.
 
+use crate::net::ids::PlayerId;
 #[cfg(test)]
 use crate::net::inbox::LONGEST;
 use crate::net::players::State;
@@ -74,6 +75,13 @@ pub fn this_round(length: u32, round_and_sync: impl FnOnce() -> (u8, u8)) -> boo
 
 /// Whether a call is answered: of this round, on a machine not the host (`own_state` its
 /// record's state).
+/// Whether a message of the host's kind (the calls, the host's order for a chat line, the
+/// bots' race messages) came from the session's host: its sender is the host's player. A
+/// sender's own player data says whether it is the host, and any machine can claim that.
+pub fn from_host(sender: PlayerId, host: Option<PlayerId>) -> bool {
+    host == Some(sender)
+}
+
 pub fn answers_call(this_round: bool, own_state: State) -> bool {
     this_round && !own_state.is_host()
 }
@@ -97,6 +105,14 @@ pub(crate) fn race_fits(length: u32) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_the_hosts_player_is_the_host() {
+        let id = |n| PlayerId::new(n).unwrap();
+        assert!(super::from_host(id(5), Some(id(5))));
+        assert!(!super::from_host(id(6), Some(id(5))));
+        assert!(!super::from_host(id(5), None));
+    }
+
     use super::*;
 
     #[test]

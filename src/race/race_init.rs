@@ -6,6 +6,7 @@
 
 use crate::errors::BadInput;
 use crate::errors::Refused;
+use crate::memory::plain_place::WordMut;
 use crate::physics::car_store::Car;
 use crate::race::owner::Race;
 use crate::race::owner_course::Course;
@@ -21,19 +22,19 @@ pub fn block(shared: &RaceShared, n: u32) -> Result<std::cell::RefMut<'_, Car>, 
 }
 
 /// The car block's dword the core's race state and overlay tables name.
-pub(super) fn block_word(car: &mut Car, word: BlockWord) -> Result<&mut u32, BadInput> {
+pub(super) fn block_word(car: &mut Car, word: BlockWord) -> Result<WordMut<'_>, BadInput> {
     const OUT: BadInput = BadInput("a car block entry the race state does not have");
     Ok(match word {
-        BlockWord::NoticeId => &mut car.notice_id,
-        BlockWord::NoticeCounter => &mut car.notice_counter,
-        BlockWord::NoticeLast => &mut car.notice_last,
-        BlockWord::NoticeShown => &mut car.notice_shown,
-        BlockWord::NoticeTime => &mut car.notice_time,
-        BlockWord::NoticeTimeB => &mut car.notice_time_b,
-        BlockWord::SplitGap(n) => car.split_gaps.get_mut(n).ok_or(OUT)?,
-        BlockWord::EventCode(n) => car.car_event_codes.get_mut(n).ok_or(OUT)?,
-        BlockWord::EventCount => &mut car.car_event_count,
-        BlockWord::EventPosition => &mut car.car_event_position,
+        BlockWord::NoticeId => (&mut car.notice_id).into(),
+        BlockWord::NoticeCounter => (&mut car.notice_counter).into(),
+        BlockWord::NoticeLast => (&mut car.notice_last).into(),
+        BlockWord::NoticeShown => (&mut car.notice_shown).into(),
+        BlockWord::NoticeTime => (&mut car.notice_time).into(),
+        BlockWord::NoticeTimeB => (&mut car.notice_time_b).into(),
+        BlockWord::SplitGap(n) => car.split_gaps.get_mut(n).ok_or(OUT)?.into(),
+        BlockWord::EventCode(n) => car.car_event_codes.get_mut(n).ok_or(OUT)?.into(),
+        BlockWord::EventCount => (&mut car.car_event_count).into(),
+        BlockWord::EventPosition => (&mut car.car_event_position).into(),
     })
 }
 
@@ -53,7 +54,7 @@ pub fn reset_car_starts(shared: &RaceShared) -> Result<(), BadInput> {
         {
             block(shared, n)?.run_ticks = value;
             block(shared, n)?.step_clock = value;
-            block(shared, n)?.start_in_gear = 0;
+            block(shared, n)?.start_in_gear = false;
             block(shared, n)?.false_start_count = 0;
         }
     }
@@ -83,7 +84,7 @@ pub fn reset_car_race_state(race: &Race) -> Result<(), BadInput> {
     use rc2k_core::race::cars::{BLANK_TEXT, RACE_STATE, UNSET_TEXT};
     for n in 0..BLOCKS {
         for (word, v) in RACE_STATE {
-            *block_word(&mut *block(shared, n)?, word)? = v;
+            block_word(&mut *block(shared, n)?, word)?.set_bits(v);
         }
     }
     // `label_behind` and `label_ahead`: four dwords of spaces.
@@ -101,8 +102,8 @@ pub fn reset_car_race_state(race: &Race) -> Result<(), BadInput> {
 /// look that would run past the list.
 pub fn first_check_checkpoint(course: &Course, shared: &RaceShared) -> Result<u32, Refused> {
     // Logic in `rc2k_core::race::checkpoints::first_check_checkpoint`.
-    let count: u32 = shared.vars.get().checkpoint_count.get();
-    let last = || shared.vars.get().last_checkpoint.get();
+    let count: u32 = shared.vars().checkpoint_count;
+    let last = || shared.vars().last_checkpoint;
     let trap = Trap::new();
     let look = rc2k_core::race::checkpoints::first_check_checkpoint(count, last, |n| {
         let face: u32 = crate::race::checkpoints_store::face(shared.checkpoints(), n as usize);
@@ -134,7 +135,7 @@ mod tests {
             |c| c.notice_last,
             |c| c.notice_id,
             |c| c.notice_counter,
-            |c| c.notice_shown,
+            |c| if c.notice_shown { 0x105 } else { 0 },
             |c| c.split_gaps[0],
             |c| c.split_gaps[1],
             |c| c.split_gaps[2],
@@ -143,7 +144,7 @@ mod tests {
         ];
         for (k, ((word, _), field)) in RACE_STATE.into_iter().zip(state).enumerate() {
             let marker = 0x100 + k as u32;
-            *block_word(&mut car, word).unwrap() = marker;
+            block_word(&mut car, word).unwrap().set_bits(marker);
             assert_eq!(field(&car), marker, "{word:?}");
         }
         let overlay: [fn(&Car) -> u32; 10] = [
@@ -160,7 +161,7 @@ mod tests {
         ];
         for (k, (word, field)) in OVERLAY_CLEARED.into_iter().zip(overlay).enumerate() {
             let marker = 0x200 + k as u32;
-            *block_word(&mut car, word).unwrap() = marker;
+            block_word(&mut car, word).unwrap().set_bits(marker);
             assert_eq!(field(&car), marker, "{word:?}");
         }
         assert!(block_word(&mut car, BlockWord::SplitGap(7)).is_err());

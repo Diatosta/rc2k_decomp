@@ -1,5 +1,5 @@
 //! `effects::pick_shapes`: both shape sets A and B get |the picks' `flags` entry at the
-//! index| (the same entry read twice: a slip kept as is), with their flags set to 2, or 0
+//! index| (the same entry read twice: a slip kept as is), with their `second` set, or clear
 //! when the entry is negative.
 //!
 //! Refuses (before anything) an index of 0x100 or more (the table's 256 entries; its writer masks
@@ -13,11 +13,11 @@ use crate::errors::Refused;
 pub fn pick_shapes(masks: &Masks, drops: &WindscreenDrops) -> Result<(), Refused> {
     use rc2k_core::effects::steps;
     let index = steps::shape_entry(drops.picks.borrow().index)?;
-    // (the flag, the shape): `MaskPicks.flags[0]` / shape set A, `MaskPicks.flags[1]` /
+    // (the switch, the shape): `MaskPicks.second[0]` / shape set A, `MaskPicks.second[1]` /
     // shape set B.
     for n in 0..2 {
         let picked = steps::pick_shapes(drops.picks.borrow().table[index] as i32);
-        drops.picks.borrow_mut().flags[n] = picked.flag;
+        drops.picks.borrow_mut().second[n] = picked.second;
         masks.vars.borrow_mut().shapes[n].ease_step = picked.shapes;
     }
     Ok(())

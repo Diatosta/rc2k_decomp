@@ -13,6 +13,7 @@ use crate::math::x87_float::to_int;
 use crate::physics::flow::c0;
 use crate::race::owner::Race;
 use crate::race::owner_shared::RaceShared;
+use rc2k_core::race::cars::DriverKind;
 
 /// `to` = `from` (signed) x `by`, as a whole number rounded as the x87 rounds.
 fn scaled(from: u32, by: f32) -> u32 {
@@ -68,13 +69,13 @@ fn steer(shared: &RaceShared, cell: &mut u32, step: u32) {
     }
 }
 
-/// (the exact one, for `drive::simple_car_step`, `drive::replay_step` and
+/// (the exact one, for `drive::replay_step` and
 /// `race::step_replay_cars`).
 pub fn steer_inputs(race: &Race, scene: &crate::scene::owner::Scene) {
     let race_owner = race;
     let course = &race_owner.course;
     let mut keys = race_owner.shared.run().gear_inputs.steer == 0;
-    if !keys && race_owner.shared.car().driver_kind != 2 {
+    if !keys && race_owner.shared.car().driver_kind != DriverKind::Computer {
         keys = race_owner.shared.car().input_keys & 0x1000 != 0;
     }
     if keys {

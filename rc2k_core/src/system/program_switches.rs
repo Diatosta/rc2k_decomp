@@ -3,8 +3,9 @@
 //! (`--allow-another`), or runs as a numbered instance with its own saved state (`--instance`). The words after the program's own name, as `menu::launch` takes them.
 
 /// The switches that take a value (the next word, or after `=`).
-pub(crate) const VALUED: [&str; 12] = [
+pub(crate) const VALUED: [&str; 13] = [
     "renderer",
+    "pointer",
     "instance",
     "game-data",
     "render-replay",
@@ -26,6 +27,8 @@ pub const PLAIN: [&str; 2] = ["--allow-another", "--no-sound"];
 pub struct Switches {
     /// `--renderer`'s value as given (the last one), for the renderer's choice to check.
     pub renderer: Option<String>,
+    /// `--pointer`: how the player points for this run, whatever the build and the options say.
+    pub pointer: Option<crate::system::pointer_style::PointerStyle>,
     /// `--allow-another`: this copy starts although another copy is running in the folder.
     pub allow_another: bool,
     /// `--instance`'s number, 1 ..= `MOST_INSTANCES`: this copy is that instance of the folder.
@@ -180,6 +183,15 @@ impl Switches {
                 found.quality = Some(crate::race::render_dialog::Quality::of(&value).ok_or_else(
                     || format!("--quality {value}: low, medium, high or best is wanted"),
                 )?);
+            } else if key == "pointer" {
+                found.pointer = Some(
+                    crate::system::pointer_style::PointerStyle::of(&value).ok_or_else(|| {
+                        format!(
+                            "--pointer {value}: {} is wanted",
+                            crate::system::pointer_style::PointerStyle::names()
+                        )
+                    })?,
+                );
             } else {
                 found.renderer = Some(value);
             }
@@ -207,6 +219,17 @@ mod tests {
         let s = Switches::from_args(&["--renderer=gpu", "--renderer", "software"]).unwrap();
         assert_eq!(s.renderer.as_deref(), Some("software"));
         assert!(!s.allow_another);
+    }
+
+    #[test]
+    fn a_pointer_style_is_a_known_name() {
+        use crate::system::pointer_style::PointerStyle;
+        let s = Switches::from_args(&["--pointer", "touch"]).unwrap();
+        assert_eq!(s.pointer, Some(PointerStyle::Touch));
+        let s = Switches::from_args(&["--pointer=mouse", "--pointer=touch"]).unwrap();
+        assert_eq!(s.pointer, Some(PointerStyle::Touch));
+        assert!(Switches::from_args(&["--pointer", "finger"]).is_err());
+        assert!(Switches::from_args(&["--pointer"]).is_err());
     }
 
     #[test]

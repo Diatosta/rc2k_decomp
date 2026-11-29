@@ -25,6 +25,7 @@ use crate::race::owner_shared::RaceShared;
 use crate::scene::owner::Scene;
 use crate::scene::texture_needs::TEXTURES;
 use rc2k_core::Invalid;
+use rc2k_core::scene::textures::Memory;
 
 // ---- game data ----
 
@@ -61,15 +62,16 @@ impl rc2k_core::scene::textures::TextureMemory for GameMemory<'_> {
         level_size(&self.scene.texture_levels(), level as usize)
     }
     fn mips(&self) -> u32 {
-        self.shared.vars.get().mip_setting.get()
+        self.shared.vars().mip_setting
     }
     fn level_mips(&self, level: u32) -> u32 {
         self.scene.texture_levels().level_mips[level as usize]
     }
     fn forget_kinds(&mut self) {
         let textures = &self.scene.textures;
-        textures.kinds.borrow_mut().kind_first_slots[..TEXTURES].fill(u32::MAX);
-        textures.first_textures_mut()[..TEXTURES].fill(u32::MAX);
+        textures.kinds.borrow_mut().kind_first_slots[..TEXTURES]
+            .fill(rc2k_core::scene::textures::NONE);
+        textures.first_textures_mut()[..TEXTURES].fill(rc2k_core::scene::textures::NONE);
     }
     fn set_first_slot(&mut self, texture: u32, slot: u32) {
         self.scene.textures.kinds.borrow_mut().kind_first_slots[texture as usize] = slot;
@@ -95,8 +97,8 @@ pub fn try_allocate_textures(
     shared: &RaceShared,
     scene: &Scene,
     gfx: &crate::gfx::owner::Gfx,
-    d3d: &crate::d3d::owner::D3d,
-) -> Result<bool, BadInput> {
+    draw_calls: &crate::draw_calls::owner::DrawCalls,
+) -> Result<Memory, BadInput> {
     Ok(rc2k_core::scene::textures::try_allocate(
         &mut GameMemory { shared, scene },
         &mut |call| {
@@ -106,15 +108,16 @@ pub fn try_allocate_textures(
                 Call::Allocate(ask) => {
                     // A failure of the allocation raises its fatal error; it never comes back
                     // as a refusal.
-                    let (video, system) = crate::d3d::device::allocate_textures_for(
-                        ask.video as u32,
-                        !ask.video as u32,
-                        ask.level,
-                        ask.pixel_kind,
-                        ask.mips,
-                        gfx,
-                        d3d,
-                    );
+                    let (video, system) =
+                        crate::draw_calls::texture_store::allocate::allocate_textures_for(
+                            ask.video as u32,
+                            !ask.video as u32,
+                            ask.level,
+                            ask.pixel_kind,
+                            ask.mips,
+                            gfx,
+                            draw_calls,
+                        );
                     return Some(if ask.video { video } else { system });
                 }
             }

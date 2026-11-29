@@ -114,7 +114,7 @@ impl Checkpoints {
     }
 
     /// The hash lines of the tables: each table one run of dwords under its name, the gap a run of
-    /// zeros (`record_hash`'s way).
+    /// zeros under the name it was hashed under, `.reserved_f130` (`record_hash`'s way).
     #[cfg(feature = "remote")]
     pub fn hash(&self) -> u64 {
         use crate::drive::sim_hash::dword_run_hash;
@@ -244,7 +244,7 @@ mod tests {
         checkpoint_faces: [u32; ROOM],
         check_counts: [u32; ROOM - 2],
         angles: [u32; ROOM],
-        reserved_f130: [u32; GAP],
+        padding_after_angles: [u32; GAP],
         distances: [u32; ROOM],
         map_x: [u32; ROOM],
         map_y: [u32; ROOM],
@@ -262,7 +262,7 @@ mod tests {
                 &self.checkpoint_faces[..],
                 &self.check_counts,
                 &self.angles,
-                &self.reserved_f130,
+                &self.padding_after_angles,
                 &self.distances,
                 &self.map_x,
                 &self.map_y,
@@ -282,7 +282,7 @@ mod tests {
             checkpoint_faces: [0; ROOM],
             check_counts: [0; ROOM - 2],
             angles: [0; ROOM],
-            reserved_f130: [0; GAP],
+            padding_after_angles: [0; GAP],
             distances: [0; ROOM],
             map_x: [0; ROOM],
             map_y: [0; ROOM],

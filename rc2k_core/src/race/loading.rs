@@ -131,8 +131,8 @@ pub fn quad_corners(x0: i32, x1: i32, y0: i32, y1: i32) -> [(f32, f32); 4] {
 }
 
 /// A frame is tried with the window active and the surfaces not lost (`lost` not 1).
-pub fn frame_tried(active: u32, lost: u32) -> bool {
-    active != 0 && lost != 1
+pub fn frame_tried(window_active: bool, lost: u32) -> bool {
+    window_active && lost != 1
 }
 
 pub fn restored(lost_before: u32, lost_after: u32) -> (u32, bool, bool) {
@@ -156,8 +156,8 @@ mod tests {
 
     #[test]
     fn frames() {
-        assert!(frame_tried(1, 0) && !frame_tried(0, 0) && !frame_tried(1, 1));
-        assert!(frame_tried(1, 2));
+        assert!(frame_tried(true, 0) && !frame_tried(false, 0) && !frame_tried(true, 1));
+        assert!(frame_tried(true, 2));
         assert_eq!(restored(1, 0), (0, true, false));
         assert_eq!(restored(0, 0), (1, false, true));
         assert_eq!(restored(1, 1), (1, false, true));

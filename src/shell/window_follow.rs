@@ -45,13 +45,13 @@ pub fn follow(o: crate::owners::Owners<'static>, now: u64) {
     }
     let racing = o.race.course.in_race();
     let (size, frame_is_race) = {
-        let Ok(mut screen) = crate::platform::SCREEN.lock() else {
+        let Ok(mut screen) = crate::shell::screen::SCREEN.lock() else {
             return;
         };
         let Some(screen) = screen.as_mut() else {
             return;
         };
-        let shown = crate::platform::input_window(screen.window);
+        let shown = crate::shell::screen::input_window(screen.window);
         if window_mode::get() != WindowMode::Window || shown.is_full_screen() {
             LAST_EVENT.store(NONE, Relaxed);
             return;
@@ -77,7 +77,8 @@ pub fn follow(o: crate::owners::Owners<'static>, now: u64) {
     let (gfx, system) = (o.gfx, o.system);
     let display = &gfx.display;
     let race = display.mode.race_mode.get();
-    let Some(mode) = crate::gfx::monitor_sizes::race_mode_for(&display.modes, race, size.0, size.1)
+    let Some(mode) =
+        crate::gfx::monitor_sizes::race_mode_for(&display.modes.borrow(), race, size.0, size.1)
     else {
         log("platform: the window's new size cannot be kept (no number left for it)");
         return;
@@ -89,7 +90,7 @@ pub fn follow(o: crate::owners::Owners<'static>, now: u64) {
         .menu_mode
         .set(rc2k_core::gfx::screen_modes::menu_mode_for(mode));
     if let Err(why) =
-        crate::gfx::screen_mode_choices::screen_mode_choices(gfx, &gfx.d3d, system, false)
+        crate::gfx::screen_mode_choices::screen_mode_choices(gfx, &gfx.draw_calls, system, false)
     {
         log(&format!(
             "platform: the screen mode choices are not made again: {why:?}"
@@ -101,8 +102,8 @@ pub fn follow(o: crate::owners::Owners<'static>, now: u64) {
     ));
     if frame_is_race {
         // The 3D drawing noted so far, before the screen is changed.
-        crate::d3d::device::flush();
-        crate::platform::remake_race_frame_now(gfx, system);
+        crate::draw_calls::fans::noted::flush();
+        crate::shell::screen::remake_race_frame_now(gfx, system);
     }
 }
 

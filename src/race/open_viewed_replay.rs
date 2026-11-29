@@ -1,7 +1,7 @@
 //! `race::open_viewed_replay`: opens a replay for the viewer. Its file (`race::replay_path`; the
 //! last race's only when one was recorded, `replay_closed`; a saved one, below 100 after the
-//! path's, is copied over `var\tmprpl` first, `files::copy_file`) is opened (mode 0) into `h`,
-//! with `replay_open` 1, block and frame 0. Its header (0x430 bytes into `Replays.header`:
+//! path's, is copied over `var\tmprpl` first, `files::copy_file`) is opened (mode 0) and kept as
+//! the replay file, block and frame 0. Its header (0x430 bytes into `Replays.header`:
 //! "REPL", version) and its index (the last 0x3850 bytes into "RCIB": its name, the block count
 //! held to 0x708, more than 0) are read; each block is read (`drive::read_replay_frame_0`) for its
 //! first 8 bytes and the block's cameras (`block_cameras`); the marks are set round the whole; the
@@ -17,6 +17,7 @@ use crate::files::handle;
 use crate::race::owner::Race;
 use crate::race::replay_path::replay_path;
 
+use rc2k_core::race::replay_v2::{CARS_AT, MAGIC_AT, VERSION_AT};
 use rc2k_core::race::viewer_flow::{HEADER_LEN, INDEX_LEN};
 
 /// How opening a replay went.
@@ -63,7 +64,7 @@ pub fn open_viewed_replay(
     let mut path = crate::race::replay_path::file_to_load(slot, found.path);
     if last_race_missing(
         found.last_race,
-        || shared.replay_file().replay_closed.get(), /* a replay was recorded */
+        || shared.replay_file().replay_closed, /* a replay was recorded */
     ) {
         return missing();
     }
@@ -76,14 +77,12 @@ pub fn open_viewed_replay(
             None => return missing(),
         }
         // A saved replay is copied over the last race's first.
-        let copied = crate::files::copy_file::copy_file(
-            &path,
-            &crate::race::replay_path::last_race(replay),
-        )?;
-        if !copied {
+        let last_race = crate::race::replay_path::last_race(replay);
+        if let Err(failure) = crate::files::copy_file::copy_file(&path, &last_race)? {
+            crate::files::log_failure("copying the replay", &path, &failure);
             return failed();
         }
-        path = crate::race::replay_path::last_race(replay);
+        path = last_race;
     }
     let Some(file) = handle::open_by_mode(&path, 0)? else {
         return if copied_first(found.number) {
@@ -92,8 +91,7 @@ pub fn open_viewed_replay(
             missing()
         };
     };
-    shared.replay_file().replay_handle.set(file);
-    shared.replay_file().replay_open.set(true);
+    shared.set_replay_file_id(Some(file));
     replay.replay_view().replay_block.set(0);
     replay.replay_view().replay_frame.set(0);
     // Whether a buffer's read is good (`read_good`), given its first word after.
@@ -101,29 +99,28 @@ pub fn open_viewed_replay(
         read_good(!ok, n, len, first(), header)
     };
     let mut header = shared.replays().header.read();
-    let got = handle::read_slice(shared.replay_file().replay_handle.get(), &mut header);
+    let got = handle::read_slice(file, &mut header);
     shared.replays().header.write(&header);
     if !good(
         got,
         HEADER_LEN,
-        &|| race.shared.replays().header.get_u32(0),
+        &|| race.shared.replays().header.get_u32(MAGIC_AT),
         true,
-    ) || !version_good(shared.replays().header.get_u32(8))
+    ) || !version_good(shared.replays().header.get_u32(VERSION_AT))
     {
         return failed();
     }
     // The blocks of a replay with the extra tape hold it after their frame.
-    race.viewer_buffers().extra_tape.set(
-        rc2k_core::race::replay::read_version(shared.replays().header.get_u32(8)) == Some(true),
-    );
+    race.viewer_buffers_mut().extra_tape =
+        rc2k_core::race::replay::read_version(shared.replays().header.get_u32(VERSION_AT))
+            == Some(true);
     // A camera chosen in the viewer for another replay's car is not this one's: the cars start on
     // the camera of a block not edited, as the first four do.
-    for chosen in &race.viewer_buffers().live_cameras {
-        chosen.set(crate::race::viewer_buffers_store::LIVE_CAMERA_START);
-    }
+    race.viewer_buffers_mut().live_cameras =
+        [crate::race::viewer_buffers_store::LIVE_CAMERA_START; 4];
     // A replay of the own format has its cars after the header and a tail to each block.
-    let own = shared.replays().header.get_u32(8) == rc2k_core::race::replay_v2::VERSION;
-    race.viewer_buffers().v2.set(own);
+    let own = shared.replays().header.get_u32(VERSION_AT) == rc2k_core::race::replay_v2::VERSION;
+    race.viewer_buffers_mut().v2 = own;
     {
         let mut v2 = replay.v2().lock();
         v2.ext = None;
@@ -135,7 +132,7 @@ pub fn open_viewed_replay(
             .header
             .get_u32(rc2k_core::race::replay_v2::EXT_LEN_AT) as usize;
         let mut bytes = vec![0u8; len.min(0x1_0000)];
-        let (n, ok) = handle::read_slice(shared.replay_file().replay_handle.get(), &mut bytes);
+        let (n, ok) = handle::read_slice(file, &mut bytes);
         let extension = (ok && len <= 0x1_0000 && n as usize == len)
             .then(|| rc2k_core::race::replay_v2::Extension::parse(&bytes))
             .flatten();
@@ -153,53 +150,54 @@ pub fn open_viewed_replay(
     } else {
         (INDEX_LEN, rc2k_core::race::replay::MOST_BLOCKS)
     };
-    let at = {
-        handle::seek(
-            shared.replay_file().replay_handle.get(),
-            index_len.wrapping_neg() as i32,
-            2,
-        )
+    let at = handle::seek(file, index_len.wrapping_neg() as i32, 2);
+    shared.replay_file_mut().index.clear();
+    // The index is read only where the seek to it worked.
+    let read = at.map(|_| {
+        shared
+            .replay_file_mut()
+            .index
+            .read_from(file, index_len as usize)
+    });
+    let Some(read) = read else {
+        return failed();
     };
-    shared.replay_file().index.clear();
-    if at.is_none()
-        || !good(
-            shared
-                .replay_file()
-                .index
-                .read_from(shared.replay_file().replay_handle.get(), index_len as usize),
-            index_len,
-            &|| race.shared.replay_file().index.magic.get(),
-            false,
-        )
-    {
+    if !good(
+        read,
+        index_len,
+        &|| race.shared.replay_file().index.magic,
+        false,
+    ) {
         return failed();
     }
-    match index_blocks(shared.replay_file().index.block_count.get(), most) {
+    let held = index_blocks(shared.replay_file().index.block_count, most);
+    match held {
         Blocks::Bad => return failed(),
-        Blocks::Held(n) => shared.replay_file().index.block_count.set(n),
+        Blocks::Held(n) => shared.replay_file_mut().index.block_count = n,
         Blocks::Kept => {}
     }
-    let mut block = 0u32;
-    loop {
+    // The block count is positive here (`index_blocks` refused the others).
+    let block_count = shared.replay_file().index.block_count;
+    for block in 0..block_count {
         if { crate::drive::read_replay_frame_0::read_replay_frame_0(race, system, block) }? {
             return failed();
         }
-        crate::race::viewer::move_cells(
-            &race.viewer_buffers().block_cameras,
-            2 * block as usize,
-            &race.viewer_buffers().block,
-            0,
-            CAMERA_DWORDS,
-        )?;
-        block += 1;
-        if block == shared.replay_file().index.block_count.get() {
-            break;
+        {
+            let mut buffers = race.viewer_buffers_mut();
+            let buffers = &mut *buffers;
+            crate::race::viewer::move_cells(
+                &mut buffers.block_cameras,
+                2 * block as usize,
+                &buffers.block,
+                0,
+                CAMERA_DWORDS,
+            )?;
         }
     }
-    let (mark_in, mark_out) = opened_marks(shared.replay_file().index.block_count.get());
-    race.viewer_buffers().mark_in.set(mark_in);
-    race.viewer_buffers().mark_out.set(mark_out);
-    race.viewer_buffers().block_used.set(0);
+    let (mark_in, mark_out) = opened_marks(shared.replay_file().index.block_count);
+    race.viewer_buffers_mut().mark_in = mark_in;
+    race.viewer_buffers_mut().mark_out = mark_out;
+    race.viewer_buffers_mut().block_used = 0;
     if { crate::drive::read_replay_frame_0::read_replay_frame_0(race, system, 0) }? {
         return failed();
     }
@@ -208,7 +206,7 @@ pub fn open_viewed_replay(
         shared
             .replays()
             .header
-            .read_at(0x30, CAR_HEADER_LEN, "the replay header's stage")?;
+            .read_at(CARS_AT, CAR_HEADER_LEN, "the replay header's stage")?;
     put_header_stage(race, &stage);
     crate::race::replay_patches::apply_replay_patches(race)?;
     Ok(Opened::Yes)

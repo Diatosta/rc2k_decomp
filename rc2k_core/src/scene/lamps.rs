@@ -71,8 +71,8 @@ pub fn add_point_lights(
 }
 
 /// The plain colours (both switches 0) or the scene's.
-pub fn plain_light(switch: u32, other_switch: impl FnOnce() -> u32) -> bool {
-    switch == 0 && other_switch() == 0
+pub fn plain_light(scene_set_up: bool, other_switch: impl FnOnce() -> u32) -> bool {
+    !scene_set_up && other_switch() == 0
 }
 
 /// What the object's light does by the light's kind.
@@ -88,26 +88,53 @@ pub enum ObjectLight {
     Nothing,
 }
 
-/// The white `ObjectLight::White` adds.
-pub const WHITE: u32 = 0x00FF_FFFF;
+/// A colour word's three colour bytes (the byte above is its alpha).
+pub const RGB_MASK: u32 = 0x00FF_FFFF;
+/// The white `ObjectLight::White` adds, and every unlit vertex has: all three colour bytes full.
+pub const WHITE: u32 = RGB_MASK;
 
-/// The light's kind's way; `key_down` is asked for kind 2 only.
-pub fn object_light(kind: u32, key_down: impl FnOnce() -> bool) -> ObjectLight {
+/// How the object being drawn is lit.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LightKind {
+    /// Not lit: every vertex white.
+    #[default]
+    Off = 0,
+    /// By the light table at the object's level, and what is added.
+    Table = 1,
+    /// By the lamps and what is added (the scenery's and the described objects').
+    Gathered = 2,
+    /// By the lit car's own light with the lamps' blended in.
+    Car = 3,
+    /// By the lamps alone (the menus' objects).
+    Lamps = 4,
+    /// White added, nothing gathered.
+    White = 5,
+}
+
+impl LightKind {
+    /// The kind's word.
+    pub const fn word(self) -> u32 {
+        self as u32
+    }
+}
+
+/// The light's kind's way; `key_down` is asked for the gathered kind only.
+pub fn object_light(kind: LightKind, key_down: impl FnOnce() -> bool) -> ObjectLight {
     match kind {
-        5 => ObjectLight::White,
-        1 => ObjectLight::Gathered {
+        LightKind::White => ObjectLight::White,
+        LightKind::Table => ObjectLight::Gathered {
             clear_strength: true,
             own_car: false,
         },
-        2 => ObjectLight::Gathered {
+        LightKind::Gathered => ObjectLight::Gathered {
             clear_strength: key_down(),
             own_car: false,
         },
-        3 => ObjectLight::Gathered {
+        LightKind::Car => ObjectLight::Gathered {
             clear_strength: false,
             own_car: true,
         },
-        _ => ObjectLight::Nothing,
+        LightKind::Off | LightKind::Lamps => ObjectLight::Nothing,
     }
 }
 

@@ -3,7 +3,7 @@
 //! class, `figure` the position), each ending in a fatal error when it finds nothing:
 //! `find_ranked_entry` (a class at a position; 0x8070A7F9), `find_ranked_position` (0x8070A7FF),
 //! `find_champ_position` (in the championship's history, 0x78-byte `ChampEntry` entries;
-//! 0x8070A7FC) and `first_overall_time` (the first entry with a class, else the first entry;
+//! 0x8070A7FC) and `first_overall_time` (the first entry with a class;
 //! its rally or stage time; 0x8070A982).
 //!
 //! Every entry is compared before the end mark is looked at (the first one too). Refuses (before
@@ -42,7 +42,7 @@ fn search<T: Walked + Copy + Default>(
 ) -> Result<T, Refused> {
     use rc2k_core::menu::standings::{Found, search};
     let found = search(
-        |n| t.first_at(n as usize).unwrap_or(u32::MAX),
+        |n| t.first_or_end(n as usize),
         |n| t.entries.get(n as usize).is_some_and(&wanted),
         LIMIT,
     );
@@ -88,16 +88,11 @@ pub fn find_champ_position(
     })?
 }
 
-/// Table A's time (`rally` the total, else the time).
+/// The time of table A's first entry that has a class (`rally` the total, else the time).
 pub fn first_overall_time(
-    kind: u32,
     rally: bool,
     tables: &crate::saves::best_times::BestTables,
 ) -> Result<u32, Refused> {
-    let e = if kind == 2 {
-        with_a(tables, |t| search(t, |e| e.head.group != 0, NO_CLASS))??
-    } else {
-        with_a(tables, |t| t.entries[0])?
-    };
+    let e = with_a(tables, |t| search(t, |e| e.head.group != 0, NO_CLASS))??;
     Ok(if rally { e.head.rally_time } else { e.head.key })
 }

@@ -1,6 +1,6 @@
 //! The names of the 20 replay slots of the current page (`pages.replay_page`) in two columns
-//! of 10: the save and load replay pages' drawer. Refuses a page past the fifth (the table
-//! has 100 names).
+//! of 10: the save and load replay pages' drawer. Refuses a page past the sixth, the Auto
+//! one (the table has 100 names and the page's twenty).
 
 use crate::errors::Refused;
 use crate::text::draw_text::Canvas;

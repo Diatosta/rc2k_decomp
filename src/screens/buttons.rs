@@ -88,7 +88,9 @@ pub fn draw_button(
         ItemSprite::List(n) => &ITEM_SPRITES[n],
         ItemSprite::Sprite(0) => return Err(BadInput("a button without sprites").into()),
         // A sprite number where the item should point at a list of five is refused.
-        ItemSprite::Sprite(_) => return Err(BadInput("a button's sprites at no list").into()),
+        ItemSprite::Sprite(_) | ItemSprite::None => {
+            return Err(BadInput("a button's sprites at no list").into());
+        }
     };
     let sprites = [list[kind.left_at], list[kind.right_at], list[4]];
     let place = &menus.screens.draw_work;
@@ -167,13 +169,8 @@ pub(super) fn draw_text_button(
         crate::menu::menus_store::font_of(item.fixed().measuring_font),
         &o.gfx.fonts.typefaces,
     )?;
-    let measured = measure_string_by_id_at(
-        crate::strings::append_string_by_id::StringOwners::of(o),
-        item.state().string,
-        font,
-        0,
-        canvas,
-    )?;
+    let measured =
+        measure_string_by_id_at(o.string_owners(), item.state().string, font, 0, canvas)?;
     draw_button(
         menus,
         kind,

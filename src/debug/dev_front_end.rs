@@ -5,11 +5,12 @@
 //! `e:\rally5\bin` file.
 
 use crate::errors::Refused;
-use crate::memory::session::DwordLike;
 use crate::owners::Owners;
 use crate::race::owner::Race;
+use crate::race::state_store::{Word, state_word};
 use crate::scene::owner::Scene;
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use rc2k_core::menu::player::ALL_HUD_BITS;
 
 /// The settings' numbers.
 struct Settings {
@@ -66,9 +67,9 @@ fn set_up_race(race: &Race) -> Result<(), Refused> {
     let s = &SETTINGS;
     let car = s.car.load(Relaxed);
     let gears = s.gears.load(Relaxed);
-    shared.vars.get().stage_number.set(s.course.load(Relaxed));
-    shared.vars.get().race_car_kinds[0].set(car);
-    shared.vars.get().race_car_kinds[1].set((car + 1) % 0x17);
+    shared.vars_mut().stage_number = s.course.load(Relaxed);
+    shared.vars_mut().race_car_kinds[0] = car;
+    shared.vars_mut().race_car_kinds[1] = (car + 1) % 0x17;
     // The two blocks' start slots. The set-up figures and tyres stay the player's
     // (`copy_settings_in`; the developers' front end set defaults here).
     for (block, slot) in race.car_blocks_mut().cars[..2].iter_mut().zip([1, 2]) {
@@ -77,15 +78,15 @@ fn set_up_race(race: &Race) -> Result<(), Refused> {
     for block in &mut race.car_blocks_mut().cars[..2] {
         block.camera_view = 4;
     }
-    shared.vars.get().car_colours[0].set(gears);
-    shared.vars.get().car_colours[1].set(gears);
-    shared.vars.get().mip_setting.set(s.mips.load(Relaxed));
-    shared.vars.get().run_kind.set(s.mode.load(Relaxed));
-    shared.vars.get().direction.set(s.direction.load(Relaxed));
-    shared.view.get().race_cars.set(s.cars.load(Relaxed) + 1);
-    shared.view.get().players.set(s.screens.load(Relaxed) + 1);
-    shared.vars.get().race_level.set(s.rally.load(Relaxed));
-    shared.vars.get().race_stage.set(s.stage.load(Relaxed));
+    shared.vars_mut().car_gearings[0] = gears;
+    shared.vars_mut().car_gearings[1] = gears;
+    shared.vars_mut().mip_setting = s.mips.load(Relaxed);
+    shared.vars_mut().run_kind = s.mode.load(Relaxed);
+    shared.vars_mut().direction = s.direction.load(Relaxed);
+    shared.view_mut().race_cars = s.cars.load(Relaxed) + 1;
+    shared.view_mut().players = s.screens.load(Relaxed) + 1;
+    shared.vars_mut().race_level = s.rally.load(Relaxed);
+    shared.vars_mut().race_stage = s.stage.load(Relaxed);
     // What a race's start had left of the last, in both blocks: the damage and wear gauges
     // (the neutral gear's wear too, which the network race's clearing leaves).
     for block in &mut race.car_blocks_mut().cars[..2] {
@@ -101,26 +102,26 @@ fn round_a_race(
     o: Owners<'static>,
     f: impl FnOnce() -> Result<(), Refused>,
 ) -> Result<(), Refused> {
+    let data = o.data;
     let race = o.race;
     let shared = &race.shared;
     // The game's own mode change, which the race's sound objects are made from (without them, a race
     // with no engine heard); the menus' own put back after.
     let s = &SETTINGS;
     let car = s.car.load(Relaxed);
-    let settings = &shared.state.settings;
-    let menus: [(&dyn DwordLike, u32); 6] = [
-        (&settings.car_kind_current, car),
-        (&settings.car_kind_first, (car + 1) % 0x17),
-        (&settings.run_kind, s.mode.load(Relaxed)),
-        (&settings.race_mode, s.screens.load(Relaxed) + 1),
-        (&settings.cars[0].codriver_sex, 0),
-        (&settings.cars[1].codriver_sex, 1),
+    let menus: [(Word, u32); 6] = [
+        (state_word!(settings.car_kind_current), car),
+        (state_word!(settings.car_kind_first), (car + 1) % 0x17),
+        (state_word!(settings.run_kind), s.mode.load(Relaxed)),
+        (state_word!(settings.race_mode), s.screens.load(Relaxed) + 1),
+        (state_word!(settings.cars[0].codriver_sex), 0),
+        (state_word!(settings.cars[1].codriver_sex), 1),
     ];
-    let kept = menus.map(|(cell, _)| cell.get());
+    let kept = menus.map(|(word, _)| shared.state.word(word));
     // The player's HUD, keys and set-up, before the tab's own over them.
-    crate::race::single_rally::player_settings_in(o.menus, o.race)?;
-    for (cell, v) in menus {
-        cell.set(v);
+    crate::race::single_rally::player_settings_in(o.menus, o.race, data)?;
+    for (word, v) in menus {
+        shared.state.set_word(word, v);
     }
     use crate::race::single_rally::{Call, step};
     use crate::race::{race_end, race_shell, stage_free};
@@ -144,8 +145,8 @@ fn round_a_race(
     step(o, Call::SetUpFrontEndScene)?;
     step(o, Call::SetUpEngine)?;
     step(o, Call::TakeKey)?;
-    for ((cell, _), v) in menus.into_iter().zip(kept) {
-        cell.set(v);
+    for ((word, _), v) in menus.into_iter().zip(kept) {
+        shared.state.set_word(word, v);
     }
     Ok(())
 }
@@ -155,14 +156,15 @@ fn test_course(o: Owners<'static>) -> Result<(), Refused> {
     let race = o.race;
     round_a_race(o, || {
         race.course.set_replay_mode(1);
-        race.shared.tables().noise_seed.set(0x1234_5678);
+        race.shared.tables_mut().noise_seed = 0x1234_5678;
         race.physics.split_tables_mut().arcade_kind = 2;
-        race.shared.switches.borrow_mut().editor_mode = 0;
+        race.shared.switches.borrow_mut().editor_mode = false;
         // Free play leaves the car where it was: on another course, or with no race
         // yet, that is nowhere, and the first search ends the game.
         let course = SETTINGS.course.load(Relaxed);
-        crate::debug::screens::place_free_play(
-            !crate::debug::screens::raced() || race.shared.vars.get().stage_number.get() != course,
+        crate::race::free_play_start::set(
+            &race.shared,
+            !crate::debug::screens::raced() || race.shared.vars().stage_number != course,
         );
         // The player's settings, as a race from the menus; then this tab's.
         crate::race::settings_copy::copy_settings_in(race, o.gfx, &o.saves.best_tables)?;
@@ -172,7 +174,7 @@ fn test_course(o: Owners<'static>) -> Result<(), Refused> {
         stage_loading::load_stage(race, o)?;
         race_end::record_replay_header(race);
         replay::open_replay(race, o)?;
-        race.shared.view.get().after_credits.set(0);
+        race.shared.view_mut().after_credits = 0;
         crate::drive::play_race::play_race(race, o)?;
         replay::close_replay(race, o.system)?;
         race_end::tidy_everything(race, o)
@@ -186,16 +188,17 @@ fn finish_sequence(o: Owners<'static>) -> Result<(), Refused> {
         let s = &SETTINGS;
         let car = s.car.load(Relaxed);
         race.course.set_replay_mode(1);
-        let results = &race.shared.state.results;
-        race.replay.finish_mut().no_place = 1;
-        results
-            .stage_index
-            .set(s.course.load(Relaxed).saturating_sub(1).min(5));
-        results.finish_kind.set(car);
-        results.finish_player.set(0x45);
-        results.finished.set(car & 1);
+        race.replay.finish_mut().no_place = true;
+        {
+            let mut data = race.shared.state.data_mut();
+            let results = &mut data.results;
+            results.stage_index = s.course.load(Relaxed).saturating_sub(1).min(5);
+            results.finish_kind = car;
+            results.finish_player = 0x45;
+            results.finished = car & 1;
+        }
         let result = crate::drive::finish_race::finish_race(race, o);
-        race.replay.finish_mut().no_place = 0;
+        race.replay.finish_mut().no_place = false;
         result
     })
 }
@@ -216,8 +219,8 @@ fn last_replay(o: Owners<'static>) -> Result<(), Refused> {
     let course = &race.course;
     round_a_race(o, || {
         course.set_replay_mode(2);
-        shared.view.get().player_options[0].set(u32::MAX);
-        shared.view.get().player_options[1].set(u32::MAX);
+        shared.view_mut().player_options[0] = ALL_HUD_BITS as u32;
+        shared.view_mut().player_options[1] = ALL_HUD_BITS as u32;
         let result = crate::menu::replay_viewer::replay_mode::replay_mode(
             race,
             o,
@@ -244,7 +247,7 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
 
 mod tab {
     use super::*;
-    use dear_imgui_rs::Ui;
+    use crate::platform::ffi::imgui::ui::Ui;
 
     /// A setting with its names, stepped by buttons.
     fn pick(ui: &Ui, label: &str, value: &AtomicU32, names: &[&str]) {

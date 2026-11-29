@@ -12,6 +12,7 @@
 
 use crate::effects::rain_store::Weather;
 use crate::effects::snow_store::SnowLight;
+use crate::effects::turn_point::{by_view_matrix, by_view_rotation};
 use crate::errors::Refused;
 use crate::math::x87;
 use crate::math::x87_float as bh;
@@ -28,7 +29,7 @@ fn turn_light(frame: &Frame, view_matrix: &crate::scene::matrix::Matrix, weather
 }
 
 pub fn run_snow(
-    buffer: &crate::d3d::vertices_store::PolygonVertices,
+    buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     race: &Race,
     weather: &Weather,
     scene: &crate::scene::owner::Scene,
@@ -41,13 +42,12 @@ pub fn run_snow(
     let (snow, l) = (&weather.snow, &weather.snow_light);
     {
         let marks = effects.settings()?;
-        l.borrow_mut().kept = marks.snow_light_words[1].get();
+        l.borrow_mut().kept = marks.snow_light_words[1];
         turn_light(frame, &view.view_matrix, weather);
         crate::effects::make_fade_colours::make_fade_colours(view.light, weather, effects);
-        let mut flakes = marks.snow_flakes.get() as i32;
+        let mut flakes = marks.snow_flakes as i32;
         snow.borrow_mut().flakes = flakes as u32;
         if flakes == 0 {
-            snow.borrow_mut().flag = 0;
             return Ok(());
         }
         if flakes > MOST {
@@ -57,10 +57,10 @@ pub fn run_snow(
         {
             let mut s = snow.borrow_mut();
             for n in 0..9 {
-                s.view_matrix[n] = marks.listener_turn[n].get();
+                s.view_matrix[n] = marks.listener_turn[n];
             }
             for n in 0..3 {
-                s.view_place[n] = marks.listener_place[n].get();
+                s.view_place[n] = marks.listener_place[n];
             }
         }
         crate::effects::place_snow_view::place_snow_view(weather);
@@ -79,12 +79,13 @@ pub fn run_snow(
         let [u0, v0, u1, v1] = l.borrow().uv;
         let uv = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)];
         for (n, (u, v)) in uv.into_iter().enumerate() {
-            let at = &buffer.vertices[n];
-            at.rhw.set(rhw);
-            at.colour.set(light);
-            at.specular.set(0u32);
-            at.u.set(u);
-            at.v.set(v);
+            let mut vertices = buffer.write();
+            let at = &mut vertices[n];
+            at.rhw = rhw;
+            at.colour = light;
+            at.specular = 0u32;
+            at.u = u;
+            at.v = v;
         }
         scene
             .scratch
@@ -97,7 +98,7 @@ pub fn run_snow(
         snow.borrow_mut().inverse = inverse;
         let marks = effects.settings()?;
         let clock = race.shared.run().scene_clock;
-        if marks.other_marks_shown.get() != 0 {
+        if marks.other_marks_shown != 0 {
             let (last_clock, fall) = {
                 let s = snow.borrow();
                 (s.last_clock, s.fall)
@@ -119,123 +120,22 @@ pub fn run_snow(
     Ok(())
 }
 
-/// `turn_light`'s arithmetic as plain Rust on the x87 model, in the same order.
+/// `turn_light`'s arithmetic as plain Rust on the x87 model, in the same order: the light's place
+/// and way (their parts taken last to first) turned by the kept view place, then by the view
+/// matrix; the place gets both translations, the way none.
 fn turn_light_x87(frame: &Frame, view_matrix: &crate::scene::matrix::Matrix, l: &mut SnowLight) {
     let view_place = frame.view_kept.borrow().view_place;
-    let t0 = bh::ld(l.light_source[0]);
-    let t1 = bh::ld(l.light_source[1]);
-    let t2 = bh::ld(l.light_source[2]);
-    let t3 = bh::ld(view_place[0]);
-    let t4 = t3 * t2;
-    let t5 = bh::ld(view_place[4]);
-    let t6 = t5 * t1;
-    let t7 = bh::ld(view_place[8]);
-    let t8 = t7 * t0;
-    let t9 = t6 + t8;
-    let t10 = t4 + t9;
-    let t11 = t10 + bh::ld(view_place[12]);
-    let t12 = bh::ld(view_place[1]);
-    let t13 = t12 * t2;
-    let t14 = bh::ld(view_place[5]);
-    let t15 = t14 * t1;
-    let t16 = bh::ld(view_place[9]);
-    let t17 = t16 * t0;
-    let t18 = t15 + t17;
-    let t19 = t13 + t18;
-    let t20 = t19 + bh::ld(view_place[13]);
-    let t21 = bh::ld(view_place[2]);
-    let t22 = t2 * t21;
-    let t23 = bh::ld(view_place[6]);
-    let t24 = t1 * t23;
-    let t25 = bh::ld(view_place[10]);
-    let t26 = t0 * t25;
-    let t27 = t26 + t24;
-    let t28 = t22 + t27;
-    let t29 = t28 + bh::ld(view_place[14]);
-    let t30 = bh::ld(view_matrix[0]);
-    let t31 = t30 * t11;
-    let t32 = bh::ld(view_matrix[4]);
-    let t33 = t32 * t20;
-    let t34 = bh::ld(view_matrix[8]);
-    let t35 = t34 * t29;
-    let t36 = t33 + t35;
-    let t37 = t31 + t36;
-    let t38 = t37 + bh::ld(view_matrix[12]);
-    let t39 = bh::ld(view_matrix[1]);
-    let t40 = t39 * t11;
-    let t41 = bh::ld(view_matrix[5]);
-    let t42 = t41 * t20;
-    let t43 = bh::ld(view_matrix[9]);
-    let t44 = t43 * t29;
-    let t45 = t42 + t44;
-    let t46 = t40 + t45;
-    let t47 = t46 + bh::ld(view_matrix[13]);
-    let t48 = bh::ld(view_matrix[2]);
-    let t49 = t11 * t48;
-    let t50 = bh::ld(view_matrix[6]);
-    let t51 = t20 * t50;
-    let t52 = bh::ld(view_matrix[10]);
-    let t53 = t29 * t52;
-    let t54 = t53 + t51;
-    let t55 = t49 + t54;
-    let t56 = t55 + bh::ld(view_matrix[14]);
-    l.light_place[0] = f32::from_bits(bh::st(t38));
-    l.light_place[1] = f32::from_bits(bh::st(t47));
-    l.light_place[2] = f32::from_bits(bh::st(t56));
-    let t57 = bh::ld(l.light_source_way[0]);
-    let t58 = bh::ld(l.light_source_way[1]);
-    let t59 = bh::ld(l.light_source_way[2]);
-    let t60 = bh::ld(view_place[0]);
-    let t61 = t60 * t59;
-    let t62 = bh::ld(view_place[4]);
-    let t63 = t62 * t58;
-    let t64 = bh::ld(view_place[8]);
-    let t65 = t64 * t57;
-    let t66 = t63 + t65;
-    let t67 = t61 + t66;
-    let t68 = bh::ld(view_place[1]);
-    let t69 = t68 * t59;
-    let t70 = bh::ld(view_place[5]);
-    let t71 = t70 * t58;
-    let t72 = bh::ld(view_place[9]);
-    let t73 = t72 * t57;
-    let t74 = t71 + t73;
-    let t75 = t69 + t74;
-    let t76 = bh::ld(view_place[2]);
-    let t77 = t59 * t76;
-    let t78 = bh::ld(view_place[6]);
-    let t79 = t58 * t78;
-    let t80 = bh::ld(view_place[10]);
-    let t81 = t57 * t80;
-    let t82 = t81 + t79;
-    let t83 = t77 + t82;
-    let t84 = bh::ld(view_matrix[0]);
-    let t85 = t84 * t67;
-    let t86 = bh::ld(view_matrix[4]);
-    let t87 = t86 * t75;
-    let t88 = bh::ld(view_matrix[8]);
-    let t89 = t88 * t83;
-    let t90 = t87 + t89;
-    let t91 = t85 + t90;
-    let t92 = bh::ld(view_matrix[1]);
-    let t93 = t92 * t67;
-    let t94 = bh::ld(view_matrix[5]);
-    let t95 = t94 * t75;
-    let t96 = bh::ld(view_matrix[9]);
-    let t97 = t96 * t83;
-    let t98 = t95 + t97;
-    let t99 = t93 + t98;
-    let t100 = bh::ld(view_matrix[2]);
-    let t101 = t67 * t100;
-    let t102 = bh::ld(view_matrix[6]);
-    let t103 = t75 * t102;
-    let t104 = bh::ld(view_matrix[10]);
-    let t105 = t83 * t104;
-    let t106 = t105 + t103;
-    let t107 = t101 + t106;
-    l.light_way[0] = f32::from_bits(bh::st(t91));
-    l.light_way[1] = f32::from_bits(bh::st(t99));
-    l.light_way[2] = f32::from_bits(bh::st(t107));
+    let last_to_first = |v: [f32; 3]| [v[2], v[1], v[0]].map(bh::ld);
+    let place = by_view_matrix(
+        view_matrix,
+        by_view_matrix(&view_place, last_to_first(l.light_source)),
+    );
+    l.light_place = place.map(|part| f32::from_bits(bh::st(part)));
+    let way = by_view_rotation(
+        view_matrix,
+        by_view_rotation(&view_place, last_to_first(l.light_source_way)),
+    );
+    l.light_way = way.map(|part| f32::from_bits(bh::st(part)));
 }
 
 #[cfg(test)]

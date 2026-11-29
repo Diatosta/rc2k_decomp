@@ -4,8 +4,17 @@
 //! `menu::championship` (the two championships' driver) and `menu::welcome` (their
 //! welcomes); the starters keep their own (`menu::starters`).
 
+use super::event::{EventKind, EventType};
 use super::leaving::Switch;
+use super::player::Participation;
 use crate::Invalid;
+use crate::race::outcome::RaceOutcome;
+
+/// A flag read from a flow variable: set when the word is 1, as the menus test their flags (the
+/// flows write only 0 and 1 to the variables that hold one).
+pub fn flag_of(word: u32) -> bool {
+    word == 1
+}
 
 /// The game's variables the flows read and write.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,10 +23,6 @@ pub enum Var {
     Answer,
     /// The number of players.
     PlayerCount,
-    /// The event mode, 9 .. 0x18 (`menu::run_event_races`).
-    EventMode,
-    /// The kind of event: 3 the time trial, 4 and 5 the championships.
-    EventType,
     /// The championship view's event mode: 2, 3, 0x13.
     Mode,
     /// The current player.
@@ -28,11 +33,6 @@ pub enum Var {
     Qualifies,
     /// A service is due.
     ServiceDue,
-    /// The race's two results (-1 none, -2 left).
-    RaceResult,
-    RaceResult2,
-    /// Player k's race result, for k 2 and 3 (the split screen's third and fourth players).
-    RaceResultOf(u32),
     /// 1 picks the single rally's first car list.
     CarListKind,
     /// The cheat bits.
@@ -42,8 +42,6 @@ pub enum Var {
     Cleared(u32),
     /// Player n's time.
     PlayerTime(u32),
-    /// Player n's `entry` field.
-    PlayerEntry(u32),
     /// 1 when a saved game goes on.
     Continuing,
     /// The stages done.
@@ -78,6 +76,38 @@ pub enum Var {
 }
 
 pub use super::car_lists::CarList;
+
+/// What a race is started for (`race::single_rally_race`'s kind).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RaceKind {
+    /// The single rally's races.
+    SingleRally,
+    /// The championships' event races.
+    Championship,
+    /// The arcade's stages.
+    Arcade,
+    /// The time trial's races (the rally's times are copied first).
+    TimeTrial,
+}
+
+impl RaceKind {
+    /// The word the race keeps for the kind.
+    pub const fn word(self) -> u32 {
+        match self {
+            Self::SingleRally => 0,
+            Self::Championship => 1,
+            Self::Arcade => 2,
+            Self::TimeTrial => 3,
+        }
+    }
+}
+
+/// What loading a picture came to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PictureRead {
+    Loaded,
+    Unreadable,
+}
 
 /// The welcomes' pictures (with the title bar).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,6 +169,9 @@ pub enum Call {
     RecordEntriesPass,
     BestTimesLoop,
     InspectionPass,
+    /// The championship saved on its own (`saves::auto_save::save_progress`), where the review
+    /// offers saving.
+    AutoSaveProgress,
     ChampionshipServiceReview,
     ChampionshipRacesReview,
     ChampionshipFinish,
@@ -166,7 +199,7 @@ pub enum Call {
     /// `race::single_rally_race`: `next` when another player's race follows, `kind`.
     Race {
         next: bool,
-        kind: u32,
+        kind: RaceKind,
     },
     StageResultLoop,
     TimeTrialResultsLoop,
@@ -197,6 +230,12 @@ pub trait Game {
     type Error: From<Invalid>;
     fn get(&mut self, v: Var) -> u32;
     fn set(&mut self, v: Var, value: u32);
+    /// Sets the kind of event.
+    fn set_event_type(&mut self, kind: EventType);
+    /// Sets how the event's players take part (`menu::run_event_races`).
+    fn set_event_kind(&mut self, kind: EventKind);
+    /// Sets how player `player` (0 .. 3) is in the event.
+    fn set_participation(&mut self, player: u32, to: Participation);
     fn flag(&mut self, s: Switch) -> bool;
     fn set_flag(&mut self, s: Switch, on: bool);
     /// A callee whose answer the flows do not read.
@@ -204,7 +243,7 @@ pub trait Game {
     /// `menu::next_record_kind`: the kind of the record after the found one.
     fn next_record_kind(&mut self) -> Result<u32, Self::Error>;
     /// `gfx::load_picture_with_overlay`: false when the picture could not be read.
-    fn load_picture(&mut self, p: Picture) -> Result<bool, Self::Error>;
+    fn load_picture(&mut self, p: Picture) -> Result<PictureRead, Self::Error>;
     /// `input::take_key`: the key waiting, if any.
     fn take_key(&mut self) -> Result<Option<u8>, Self::Error>;
     /// `system::wait_or_key`: a key within `ms` milliseconds, if any.
@@ -213,6 +252,8 @@ pub trait Game {
     fn stream_playing(&mut self) -> Result<bool, Self::Error>;
     /// The car list the next car choice shows.
     fn hand_cars(&mut self, list: CarList);
+    /// What the race left for player `car`'s car.
+    fn race_outcome(&mut self, car: u32) -> RaceOutcome;
     /// The fatal error `code` with `message`.
     fn fatal(&mut self, code: u32, message: &'static str) -> Self::Error;
 
@@ -254,6 +295,10 @@ pub(crate) mod log {
         pub writes: HashMap<String, Vec<Vec<(Var, u32)>>>,
         /// The same for the leaving switches.
         pub switch_writes: HashMap<String, Vec<Vec<(Switch, bool)>>>,
+        /// Per callee: the race outcomes its calls in turn leave for the cars (by car).
+        pub outcome_writes: HashMap<String, Vec<Vec<(u32, RaceOutcome)>>>,
+        /// The cars' outcomes now (a car not in it has the result 0).
+        pub outcomes: HashMap<u32, RaceOutcome>,
         pub replies: HashMap<String, Vec<Said>>,
         pub calls: HashMap<String, usize>,
     }
@@ -270,6 +315,11 @@ pub(crate) mod log {
 
         pub fn on_switches(mut self, callee: &str, writes: Vec<Vec<(Switch, bool)>>) -> Self {
             self.switch_writes.insert(callee.to_string(), writes);
+            self
+        }
+
+        pub fn on_outcomes(mut self, callee: &str, writes: Vec<Vec<(u32, RaceOutcome)>>) -> Self {
+            self.outcome_writes.insert(callee.to_string(), writes);
             self
         }
 
@@ -319,6 +369,13 @@ pub(crate) mod log {
             for (s, on) in switch_writes {
                 self.switches.insert(format!("{s:?}"), on);
             }
+            let outcome_writes = self
+                .outcome_writes
+                .get(&n)
+                .and_then(|w| w.get(k))
+                .cloned()
+                .unwrap_or_default();
+            self.outcomes.extend(outcome_writes);
             self.replies.get(&n).and_then(|r| r.get(k)).copied()
         }
 
@@ -343,6 +400,18 @@ pub(crate) mod log {
             self.vars.insert(format!("{v:?}"), value);
         }
 
+        fn set_event_type(&mut self, kind: EventType) {
+            self.steps.push(format!("EventType={kind:?}"));
+        }
+
+        fn set_event_kind(&mut self, kind: EventKind) {
+            self.steps.push(format!("EventMode={}", kind.word()));
+        }
+
+        fn set_participation(&mut self, player: u32, to: Participation) {
+            self.steps.push(format!("PlayerEntry({player})={to:?}"));
+        }
+
         fn flag(&mut self, s: Switch) -> bool {
             *self.switches.get(&format!("{s:?}")).unwrap_or(&false)
         }
@@ -365,11 +434,17 @@ pub(crate) mod log {
             })
         }
 
-        fn load_picture(&mut self, p: Picture) -> Result<bool, Invalid> {
-            Ok(!matches!(
-                self.note(format!("LoadPicture({p:?})")),
-                Some(Said::Unreadable)
-            ))
+        fn load_picture(&mut self, p: Picture) -> Result<PictureRead, Invalid> {
+            Ok(
+                if matches!(
+                    self.note(format!("LoadPicture({p:?})")),
+                    Some(Said::Unreadable)
+                ) {
+                    PictureRead::Unreadable
+                } else {
+                    PictureRead::Loaded
+                },
+            )
         }
 
         fn take_key(&mut self) -> Result<Option<u8>, Invalid> {
@@ -392,8 +467,24 @@ pub(crate) mod log {
             self.steps.push(format!("CarList({list:?})"));
         }
 
+        fn race_outcome(&mut self, car: u32) -> RaceOutcome {
+            *self.outcomes.get(&car).unwrap_or(&RaceOutcome::Finished(0))
+        }
+
         fn fatal(&mut self, _: u32, message: &'static str) -> Invalid {
             Invalid(message)
         }
+    }
+}
+
+#[cfg(test)]
+mod flag_tests {
+    use super::flag_of;
+
+    #[test]
+    fn flags_of_words() {
+        assert!(!flag_of(0));
+        assert!(flag_of(1));
+        assert!(!flag_of(2));
     }
 }

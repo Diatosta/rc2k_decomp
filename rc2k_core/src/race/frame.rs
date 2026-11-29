@@ -2,6 +2,7 @@
 //! the objects' bytes.
 
 use crate::Invalid;
+use crate::race::cars::DriverKind;
 
 /// The dwords each view's colour buffer holds.
 pub(crate) const COLOUR_BUFFER_DWORDS: u32 = 0x40;
@@ -61,9 +62,9 @@ pub fn panel_players(mode: u32, players: impl FnOnce() -> u32) -> PanelPlayers {
     }
 }
 
-/// A neighbour's car number on the panel: -1 when none, else its number.
-pub fn neighbour_number(at_end: bool, number: u32) -> u32 {
-    if at_end { u32::MAX } else { number }
+/// A neighbour's car number on the panel: none at the end of the field, else its number.
+pub fn neighbour_number(at_end: bool, number: u32) -> Option<u32> {
+    (!at_end).then_some(number)
 }
 
 /// The marks one view shows on the panel.
@@ -105,8 +106,8 @@ pub fn lamps_wanted(lamps: u32, any_lit: bool) -> u32 {
 }
 
 /// Whether a race car's lights are wanted: its parts shown and its lights on.
-pub fn car_lit(parts_shown: u32, lights: impl FnOnce() -> u32) -> bool {
-    parts_shown != 0 && lights() != 0
+pub fn car_lit(driver: DriverKind, lights: impl FnOnce() -> bool) -> bool {
+    driver.is_car() && lights()
 }
 
 /// The keys past which a sort entry's first dword stays 0.
@@ -226,13 +227,16 @@ mod tests {
         assert_eq!(panel_players(1, || unreachable!()), PanelPlayers::Kept);
         assert_eq!(panel_players(0, || 1), PanelPlayers::One);
         assert_eq!(panel_players(0, || 2), PanelPlayers::Two);
-        assert_eq!(neighbour_number(true, 5), u32::MAX);
+        assert_eq!(neighbour_number(true, 5), None);
+        assert_eq!(neighbour_number(false, 5), Some(5));
         let m = view_marks(10, 6, |k| k * 10);
         assert_eq!((m.base, m.shown, m.marks), (410, 4, [1, 11, 21, 31]));
         assert_eq!(view_marks(0, 0, |_| unreachable!()).shown, 0);
         assert_eq!(hold_to_limit(11, 10), 10);
         assert_eq!(lamps_wanted(6, true), 7);
-        assert!(car_lit(1, || 2) && !car_lit(0, || unreachable!()));
+        assert!(
+            car_lit(DriverKind::Player, || true) && !car_lit(DriverKind::Empty, || unreachable!())
+        );
     }
 
     #[test]

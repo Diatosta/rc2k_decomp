@@ -19,7 +19,7 @@
 //! written is put back.
 
 use crate::errors::Refused;
-use crate::math::x87::{mul_div_status, mul_status};
+use crate::math::x87::{mul_div_status, mul_status, status_below};
 use crate::memory::plain_floats::FloatRow;
 use crate::physics::car_store::Car;
 use crate::physics::figures::{AUTO_GEAR_ENGINE_SHARE, AUTO_GEAR_SPEED_DOWN, AUTO_GEAR_SPEED_UP};
@@ -72,9 +72,9 @@ fn tests(
     car.engine_speed = kept;
     shifts::auto_tests(
         gear,
-        || car.all_wheels_off != 0,
+        || car.all_wheels_off,
         || car.brake != 0,
-        || !below(over, gear_figures.shift_up_point.get()),
+        || !below(over, gear_figures.shift_up_point),
         || !below(car.local_velocity.at(2), AUTO_GEAR_SPEED_DOWN),
         || {
             let over = over_top(car).to_bits();
@@ -82,13 +82,18 @@ fn tests(
                 return Ok(false);
             }
             let (rb, rl) = (ratio(tables, gear)?, ratio(tables, gear.wrapping_sub(1))?);
-            if mul_div_status(over, rb, rl, &gear_figures.shift_ratio_figure) & 0x100 == 0 {
+            if !status_below(mul_div_status(
+                over,
+                rb,
+                rl,
+                gear_figures.shift_ratio_figure,
+            )) {
                 return Ok(false);
             }
             let point = if shifts::down_point_clutch(car.brake) {
-                gear_figures.shift_down_clutch_point.get()
+                gear_figures.shift_down_clutch_point
             } else {
-                gear_figures.shift_down_point.get()
+                gear_figures.shift_down_point
             };
             Ok(below(over, point))
         },
@@ -105,7 +110,7 @@ pub(super) fn auto_gearbox(
     numbers: &Numbers,
     gear_figures: &GearFigures,
 ) -> Result<(), Refused> {
-    car.gear_changed = 0;
+    car.gear_changed = None;
     let mut to = 'first: {
         if bit(car, car.gear)? {
             break 'first Shift::Neutral;
@@ -114,13 +119,11 @@ pub(super) fn auto_gearbox(
             break 'first Shift::Neutral;
         }
         if car.gear == 0 {
-            if mul_status(
+            if !status_below(mul_status(
                 car.engine_speed_limit,
                 AUTO_GEAR_ENGINE_SHARE,
                 car.engine_speed,
-            ) & 0x100
-                == 0
-            {
+            )) {
                 return Ok(());
             }
             break 'first if inputs.joined == u32::MAX {
@@ -129,14 +132,14 @@ pub(super) fn auto_gearbox(
                 Shift::Start
             };
         }
-        if car.forced_neutral != 0 {
+        if car.forced_neutral {
             break 'first Shift::Neutral;
         }
         if car.gear_change_hold != 0 {
             car.gear_change_hold = car.gear_change_hold.wrapping_sub(1);
             return Ok(());
         }
-        if car.gear_change_blocked != 0 {
+        if car.gear_change_blocked {
             return Ok(());
         }
         tests(car, tables, gear_figures)?

@@ -16,6 +16,7 @@ off = "não"
 h_shifter = "caixa em H"
 button_icons = "ícones dos botões"
 engine_vibration = "vibração do motor"
+default_controls = "controlos por omissão"
 
 [joystick_axis]
 x = "eixo x"
@@ -121,6 +122,10 @@ full_screen = "ecrã inteiro"
 borderless = "sem bordas"
 custom = "personalizado"
 render_scale = "resolução 3D"
+anisotropy = "filtragem anisotrópica"
+anti_aliasing = "anti-aliasing"
+sharp_scaling = "escala nítida"
+more = "mais opções"
 
 # The replay viewer's row that renders the replay to a video file.
 [viewer]
@@ -196,6 +201,10 @@ tip_speed_normal = "velocidade: normal"
 tip_speed_half = "velocidade: metade"
 tip_speed_quarter = "velocidade: um quarto"
 
+# The last page of the saved games' and replays' lists: the ten newest auto saves.
+[saves]
+auto_page = "Auto"
+
 # The replays list: the tags after a slot's name.
 [replays]
 old = "[antigo]"
@@ -232,6 +241,8 @@ quit_pictures = "botões na pergunta de saída"
 smooth_frames = "quadros suaves"
 saved_game_controls = "controlos dos jogos gravados"
 save_every_stage = "gravar depois de cada troço"
+auto_save_replays = "gravar replays sozinho"
+auto_save_progress = "gravar progresso sozinho"
 more = "mais"
 first = "primeira página"
 gpu = "GPU"
@@ -277,6 +288,7 @@ keys = "Cima e Baixo escolhem, Enter confirma"
 damaged_savegame = "O jogo guardado na posição {} está danificado e não foi carregado."
 damaged_replay = "A repetição na posição {} está danificada ou não pode ser lida."
 settings_reset = "As definições de var/rc2k.toml que não eram válidas voltaram ao valor por omissão: {}"
+damaged_file = "O ficheiro {} está danificado e não foi usado: o jogo continua com os valores por omissão."
 main_menu = "Menu principal"
 bad_picture = "A imagem {} não pôde ser lida e aparece em falta."
 bad_sound = "O som {} não pôde ser lido e fica em silêncio."
