@@ -38,7 +38,7 @@ fn time_recorded_flushes() {
                 flush.height,
                 &opaque,
                 same_array,
-                true,
+                Layering::with_fast_path(true),
             );
             batches = made.batches.len();
             give_back_batches(made);
@@ -73,7 +73,14 @@ fn print_recorded_fingerprints() {
         let opaque = |note: &TextureNote| flush.is_opaque(note);
         let (width, height) = (flush.width, flush.height);
         let layered = |fast_path| {
-            Batches::of_layered(&flush.list, width, height, &opaque, same_array, fast_path)
+            Batches::of_layered(
+                &flush.list,
+                width,
+                height,
+                &opaque,
+                same_array,
+                Layering::with_fast_path(fast_path),
+            )
         };
         for (way, made) in [
             ("plain", Batches::of(&flush.list, width, height, None)),
@@ -98,13 +105,17 @@ fn print_recorded_fingerprints() {
 fn recorded_flushes_batch_the_same_with_the_short_path() {
     for (name, flush) in recorded_flushes() {
         let opaque = |note: &TextureNote| flush.is_opaque(note);
-        for fast_path in [false, true] {
+        for (fast_path, reads_target) in [(false, false), (true, false), (true, true)] {
+            let layering = Layering {
+                fast_path,
+                reads_target,
+            };
             let batch = |repeats| {
                 super::tests::batched(
                     &flush.list,
                     (flush.width, flush.height),
                     Some(same_array),
-                    fast_path,
+                    layering,
                     Some(&opaque),
                     repeats,
                 )
@@ -112,7 +123,7 @@ fn recorded_flushes_batch_the_same_with_the_short_path() {
             super::tests::assert_the_same_batches(
                 &batch(true),
                 &batch(false),
-                &format!("{name}, fast {fast_path}"),
+                &format!("{name}, {layering:?}"),
             );
         }
     }

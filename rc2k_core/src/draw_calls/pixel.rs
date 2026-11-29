@@ -62,6 +62,12 @@ impl Comparison {
             Comparison::Always => true,
         }
     }
+
+    /// Whether a value equal to the reference stays: the depth test passes again at the depth
+    /// a fragment has just written.
+    pub fn keeps_equal(self) -> bool {
+        self.keeps(0.5, 0.5)
+    }
 }
 
 /// A blend's source or target factor (Direct3D's numbering).
@@ -103,6 +109,33 @@ impl BlendFactor {
     /// The factor's number.
     pub const fn code(self) -> u8 {
         self as u8
+    }
+}
+
+/// A blend a shader can make itself, for a pass it draws onto what is behind (`ShaderBlend::of`):
+/// the target's colour and alpha are read, the blend made, and the result written.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum ShaderBlend {
+    /// The pass's colour is what the target holds afterwards.
+    Replace,
+    /// The pass's colour by its alpha over the target (source alpha / inverse source alpha).
+    ByAlpha,
+    /// The pass's colour times its alpha added to the target's (source alpha / one).
+    Additive,
+}
+
+impl ShaderBlend {
+    /// The blend that `factors` (the source's and the target's; `None`: no blend) stand for, when
+    /// it is one of the two.
+    pub fn of(factors: Option<(BlendFactor, BlendFactor)>) -> Option<ShaderBlend> {
+        match factors {
+            None | Some((BlendFactor::One, BlendFactor::Zero)) => Some(ShaderBlend::Replace),
+            Some((BlendFactor::SourceAlpha, BlendFactor::OneMinusSourceAlpha)) => {
+                Some(ShaderBlend::ByAlpha)
+            }
+            Some((BlendFactor::SourceAlpha, BlendFactor::One)) => Some(ShaderBlend::Additive),
+            Some(_) => None,
+        }
     }
 }
 
@@ -189,6 +222,48 @@ mod tests {
         assert_eq!(kept(Comparison::NotEqual), [true, false, true]);
         assert_eq!(kept(Comparison::GreaterOrEqual), [false, true, true]);
         assert_eq!(kept(Comparison::Always), [true; 3]);
+    }
+
+    #[test]
+    fn only_the_comparisons_that_keep_what_is_equal_pass_at_an_equal_depth() {
+        let equal_keepers: Vec<_> = Comparison::ALL
+            .into_iter()
+            .filter(|c| c.keeps_equal())
+            .collect();
+        assert_eq!(
+            equal_keepers,
+            [
+                Comparison::Equal,
+                Comparison::LessOrEqual,
+                Comparison::GreaterOrEqual,
+                Comparison::Always
+            ]
+        );
+    }
+
+    #[test]
+    fn a_shader_makes_the_blends_that_replace_or_go_by_alpha() {
+        use BlendFactor::*;
+        assert_eq!(ShaderBlend::of(None), Some(ShaderBlend::Replace));
+        assert_eq!(
+            ShaderBlend::of(Some((One, Zero))),
+            Some(ShaderBlend::Replace)
+        );
+        assert_eq!(
+            ShaderBlend::of(Some((SourceAlpha, OneMinusSourceAlpha))),
+            Some(ShaderBlend::ByAlpha)
+        );
+        assert_eq!(
+            ShaderBlend::of(Some((SourceAlpha, One))),
+            Some(ShaderBlend::Additive)
+        );
+        // Plain adding, multiplying and the swapped factors are not made by the shader.
+        assert_eq!(ShaderBlend::of(Some((One, One))), None);
+        assert_eq!(ShaderBlend::of(Some((Zero, SourceColour))), None);
+        assert_eq!(
+            ShaderBlend::of(Some((OneMinusSourceAlpha, SourceAlpha))),
+            None
+        );
     }
 
     #[test]

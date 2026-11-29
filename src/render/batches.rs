@@ -1,7 +1,7 @@
 //! The commands as a GPU wants them: triangles in one list, and runs of them drawn alike. What a
 //! state means is decided here, the same for every GPU backend; nothing here touches one.
 
-use rc2k_core::draw_calls::pixel::{BlendFactor, Comparison, Culling, Mixing};
+use rc2k_core::draw_calls::pixel::{BlendFactor, Comparison, Culling, Mixing, ShaderBlend};
 use rc2k_core::draw_calls::render_state::DrawState;
 
 use super::{Command, CommandList, TextureId, TextureNote};
@@ -25,6 +25,14 @@ pub struct Second {
     pub clamp: bool,
     /// Read from the texture's smaller levels as the face shrinks (the game's mip filter).
     pub mips: bool,
+    /// How the batch's own pass is blended onto the target by the shader, which reads what the
+    /// target holds (`Layering::reads_target`): the pass has an alpha of its own (a cut-out), so
+    /// what the second pass lands on depends on what is behind. `None`: the pass leaves exactly
+    /// its colour (an opaque texture and colours), so the draw never reads the target.
+    pub first_blend: Option<ShaderBlend>,
+    /// How this pass lands on what the first pass left: by its alpha, or (only where the shader
+    /// reads the target, `Layering::reads_target`) added by its alpha.
+    pub blend: ShaderBlend,
 }
 
 /// How many samplers there are: a filter, a wrap and the mipmapping, each on or off.
@@ -43,6 +51,28 @@ impl Second {
     /// The place of the sampler this pass reads its texture with (`sampler_index`).
     pub const fn sampler_index(&self) -> usize {
         sampler_index(self.linear, self.clamp, self.mips)
+    }
+}
+
+/// What the GPU's drawing lets the layered batches (`Batches::of_layered`) do.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Layering {
+    /// Each fan's batch is told what it can leave out (`fan_fast_path`).
+    pub fast_path: bool,
+    /// The fragment shader can read what the target holds (framebuffer fetch): a second pass
+    /// over a first pass with an alpha of its own joins it too, the first pass blended in the
+    /// shader (`Second::first_blend`), and so does one that adds its colour (`Second::blend`).
+    pub reads_target: bool,
+}
+
+impl Layering {
+    /// The layering with the fast path as given and no reading of the target.
+    #[cfg(test)]
+    pub const fn with_fast_path(fast_path: bool) -> Layering {
+        Layering {
+            fast_path,
+            reads_target: false,
+        }
     }
 }
 
@@ -97,8 +127,10 @@ pub struct Batches {
     pub vertex_textures: Vec<[u16; 2]>,
     /// Layered: whether two textures can be read in one draw.
     layered: Option<fn(&TextureNote, &TextureNote) -> bool>,
-    /// Fans are given their `fan_fast_path` (`of_layered` with `fast_path`).
+    /// Fans are given their `fan_fast_path` (`Layering::fast_path`).
     fast_path: bool,
+    /// Second passes join first passes with an alpha (`Layering::reads_target`).
+    reads_target: bool,
     /// The target's width and height (`apart`).
     size: (f64, f64),
     /// The pixels each batch can touch, while they are being gathered.
@@ -137,6 +169,7 @@ impl Batches {
             vertex_textures,
             layered,
             fast_path,
+            reads_target,
             size,
             areas,
             triangle_areas,
@@ -155,6 +188,7 @@ impl Batches {
         vertex_textures.clear();
         *layered = None;
         *fast_path = false;
+        *reads_target = false;
         *size = (0.0, 0.0);
         areas.clear();
         triangle_areas.clear();

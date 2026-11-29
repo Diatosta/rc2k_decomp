@@ -421,7 +421,7 @@ pub(super) fn start_with(open: impl FnOnce() -> Result<Gles, Failed> + Send + 's
             let _note = NotePanic;
             match Gpu::new(open) {
                 Ok(gpu) => {
-                    let _ = answer.send(Ok(()));
+                    let _ = answer.send(Ok(gpu.reads_target));
                     gpu.run(to_draw)
                 }
                 Err((why, window)) => {
@@ -432,7 +432,7 @@ pub(super) fn start_with(open: impl FnOnce() -> Result<Gles, Failed> + Send + 's
         });
     let outcome = match thread {
         Ok(handle) => match started.recv() {
-            Ok(Ok(())) => Ok(handle),
+            Ok(Ok(reads_target)) => Ok((handle, reads_target)),
             Ok(Err(why)) => {
                 // The thread has ended; its window is destroyed here.
                 #[cfg(not(handheld))]
@@ -446,12 +446,12 @@ pub(super) fn start_with(open: impl FnOnce() -> Result<Gles, Failed> + Send + 's
         Err(why) => Err(why.to_string()),
     };
     // The GL's thread, without its batches' sender, ends when this does not start.
-    let outcome = outcome.and_then(|gl| {
+    let outcome = outcome.and_then(|(gl, reads_target)| {
         let spawned = std::thread::Builder::new()
             .name("GL batches".into())
             .spawn(move || {
                 let _note = NotePanic;
-                crate::render::gl_batching::run(to_batch, batched, same_array);
+                crate::render::gl_batching::run(to_batch, batched, same_array, reads_target);
             });
         match spawned {
             Ok(batching) => Ok(Threads { batching, gl }),

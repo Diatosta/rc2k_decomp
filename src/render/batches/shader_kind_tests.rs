@@ -132,7 +132,9 @@ fn a_batchs_kind_is_its_passes_kinds() {
         ShaderKind::of(&batch),
         ShaderKind {
             first,
-            second: None
+            second: None,
+            first_blend: None,
+            second_adds: false,
         }
     );
     // A second pass's test is kept whatever the first's is: only the first's is known to
@@ -143,6 +145,8 @@ fn a_batchs_kind_is_its_passes_kinds() {
         linear: true,
         clamp: false,
         mips: false,
+        first_blend: None,
+        blend: ShaderBlend::ByAlpha,
     });
     let second = PassKind {
         alpha_test: Some(Comparison::Greater),
@@ -155,7 +159,23 @@ fn a_batchs_kind_is_its_passes_kinds() {
         ShaderKind::of(&batch),
         ShaderKind {
             first,
-            second: Some(second)
+            second: Some(second),
+            first_blend: None,
+            second_adds: false,
+        }
+    );
+    // A first pass the shader blends onto the target is a kind of its own.
+    batch.second = batch.second.map(|second| Second {
+        first_blend: Some(ShaderBlend::ByAlpha),
+        ..second
+    });
+    assert_eq!(
+        ShaderKind::of(&batch),
+        ShaderKind {
+            first,
+            second: Some(second),
+            first_blend: Some(ShaderBlend::ByAlpha),
+            second_adds: false,
         }
     );
 }
@@ -196,6 +216,8 @@ fn a_kinds_defines_name_its_numbers_and_only_the_values_it_reads() {
     let alone = ShaderKind {
         first,
         second: None,
+        first_blend: None,
+        second_adds: false,
     };
     assert_eq!(
         without_constants(alone.defines()),
@@ -208,6 +230,8 @@ fn a_kinds_defines_name_its_numbers_and_only_the_values_it_reads() {
             &values(7, 2, TEXTURED | TEXTURE_HAS_ALPHA),
             false,
         )),
+        first_blend: None,
+        second_adds: false,
     };
     assert_eq!(
         without_constants(with_second.defines()),
@@ -215,6 +239,26 @@ fn a_kinds_defines_name_its_numbers_and_only_the_values_it_reads() {
          #define NO_DISCARD\n#define SECOND\n#define SECOND_TEXTURE\n\
          #define ALPHA_FUNCTION2 7\n#define MIXING2 0\n#define FLAGS2 3\n"
     );
+    // A first pass blended in the shader onto the target: it reads the target, by alpha or not.
+    let by_alpha = ShaderKind {
+        first_blend: Some(ShaderBlend::ByAlpha),
+        ..with_second
+    };
+    let replacing = ShaderKind {
+        first_blend: Some(ShaderBlend::Replace),
+        ..with_second
+    };
+    let defines = |kind: ShaderKind| without_constants(kind.defines());
+    assert!(defines(by_alpha).contains("#define FETCH_FIRST\n#define FIRST_BLEND_BY_ALPHA\n"));
+    assert!(defines(replacing).contains("#define FETCH_FIRST\n"));
+    assert!(!defines(replacing).contains("FIRST_BLEND_BY_ALPHA"));
+    assert!(!defines(with_second).contains("FETCH_FIRST"));
+    let adds = ShaderKind {
+        second_adds: true,
+        ..with_second
+    };
+    assert!(defines(adds).contains("#define SECOND_ADDS\n"));
+    assert!(!defines(with_second).contains("SECOND_ADDS"));
 }
 
 #[test]

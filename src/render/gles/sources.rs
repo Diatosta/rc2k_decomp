@@ -73,6 +73,10 @@ void main() {
 /// shaders.
 pub(super) const SCENE_FS: &CStr = shader_text!(
     "#version 300 es
+#ifdef FETCH_FIRST
+#extension GL_ARM_shader_framebuffer_fetch : require
+#extension GL_ARM_shader_framebuffer_fetch_depth_stencil : require
+#endif
 precision mediump float;
 in highp vec4 v_colour; in highp float v_w;
 #ifdef FIRST_TEXTURE
@@ -136,6 +140,14 @@ vec4 fog_applied(vec4 c, float fog, vec4 fog_colour, int flags) {
 #else
 #define SECOND_PASS ((flags & FLAG_SECOND) != 0)
 #endif
+// `source` blended onto `under` by its alpha (the target's alpha takes the same factors), or,
+// with `adds`, added by it.
+vec4 blended(vec4 source, vec4 under, bool adds) {
+    return adds
+        ? vec4(source.rgb * source.a + under.rgb, source.a * source.a + under.a)
+        : vec4(source.rgb * source.a + under.rgb * (1.0 - source.a),
+               source.a * source.a + under.a * (1.0 - source.a));
+}
 void main() {
     vec4 colour = v_colour / v_w;
     vec4 c = colour;
@@ -150,17 +162,47 @@ void main() {
         c = mixed(colour, texel, mixing, flags);
     }
 #endif
+#ifdef FETCH_FIRST
+    // The first pass has an alpha of its own: its test fails for some pixels, which keep what the
+    // target holds, and the pass is blended onto that here, the target being read.
+    vec4 behind = gl_LastFragColorARM;
+    bool first_kept = true;
+#ifndef NO_DISCARD
+    first_kept = alpha_function == 0 || passes(alpha_function, alpha_reference, c.a);
+#endif
+    // The draw writes depth for the first pass, but a pixel whose test failed leaves the depth as
+    // it was, and the second pass over it is tested against that depth and writes none: the
+    // depth test is the batch's less-or-equal.
+    gl_FragDepth = gl_FragCoord.z;
+    if (!first_kept) {
+        highp float depth_behind = gl_LastFragDepthARM;
+        if (gl_FragCoord.z > depth_behind) discard;
+        gl_FragDepth = depth_behind;
+    }
+#else
 #ifndef NO_DISCARD
     // Left out of the program for batches whose test cannot fail (`Batch::discard_free`): a
     // shader with a `discard` cannot have its hidden pixels rejected before it runs.
     if (alpha_function != 0 && !passes(alpha_function, alpha_reference, c.a)) discard;
+#endif
 #endif
 #ifdef FIRST_FOG
     c = fog_applied(c, v_fog / v_w, fog_colour, flags);
 #endif
 #ifdef SECOND
     if (SECOND_PASS) {
+#ifdef FETCH_FIRST
+        // What the target holds once the first pass is drawn, in bytes as the target holds it.
+        vec4 under = behind;
+        if (first_kept) {
+#ifdef FIRST_BLEND_BY_ALPHA
+            c = blended(c, behind, false);
+#endif
+            under = floor(c * 255.0 + 0.5) / 255.0;
+        }
+#else
         vec4 under = floor(c * 255.0 + 0.5) / 255.0;
+#endif
         vec4 colour2 = v_colour2 / v_w;
         vec4 d = colour2;
 #ifdef SECOND_TEXTURE
@@ -173,8 +215,16 @@ void main() {
 #ifdef SECOND_FOG
             d = fog_applied(d, v_fog2 / v_w, fog_colour2, flags2);
 #endif
-            c = vec4(d.rgb * d.a + under.rgb * (1.0 - d.a), d.a * d.a + under.a * (1.0 - d.a));
+#ifdef SECOND_ADDS
+            c = blended(d, under, true);
+#else
+            c = blended(d, under, false);
+#endif
         } else {
+#ifdef FETCH_FIRST
+            // Neither pass draws here: the pixel and its depth stay as they are.
+            if (!first_kept) discard;
+#endif
             c = under;
         }
     }

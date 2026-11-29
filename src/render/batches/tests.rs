@@ -294,6 +294,145 @@ fn a_second_pass_joins_only_over_an_opaque_full_alpha_first() {
     }
 }
 
+/// `joined`, layered, the shader reading the target or not.
+fn joined_layered(commands: impl IntoIterator<Item = TestCommand>, reads_target: bool) -> Batches {
+    Batches::of_layered(
+        &list(commands),
+        640,
+        480,
+        &|t: &TextureNote| t.pixels.surface == OPAQUE,
+        |_, _| true,
+        Layering {
+            fast_path: true,
+            reads_target,
+        },
+    )
+}
+
+#[test]
+fn a_second_pass_joins_a_first_with_alpha_only_where_the_shader_reads_the_target() {
+    let (first, second) = passes();
+    // A cut-out first pass, then one with corners that are not opaque, then no texture's say.
+    for first_fan in [
+        textured(4, 0xFF00_0000, SEE_THROUGH, first),
+        textured(4, 0xFE00_0000, OPAQUE, first),
+    ] {
+        let commands = [first_fan, textured(4, 0x8000_0000, OPAQUE, second)];
+        let apart = joined_layered(commands.clone(), false);
+        assert!(apart.batches.iter().all(|b| b.second.is_none()));
+        assert_eq!(apart.batches.len(), 2);
+        let one = joined_layered(commands, true);
+        assert_eq!(one.batches.len(), 1);
+        let batch = &one.batches[0];
+        assert_eq!(batch.vertices, 6);
+        // The shader makes the blends and the target is read: the pipeline blends nothing.
+        assert_eq!(batch.pipeline.blend, None);
+        assert!(batch.pipeline.depth_write);
+        let joined = batch.second.expect("a second pass");
+        assert_eq!(joined.first_blend, Some(ShaderBlend::ByAlpha));
+        assert_eq!(
+            ShaderKind::of(batch).first_blend,
+            Some(ShaderBlend::ByAlpha)
+        );
+    }
+}
+
+#[test]
+fn a_first_pass_that_leaves_its_colour_never_has_the_target_read() {
+    let (first, second) = passes();
+    let commands = [
+        textured(4, 0xFF00_0000, OPAQUE, first),
+        textured(4, 0x8000_0000, SEE_THROUGH, second),
+    ];
+    let plain = joined_layered(commands.clone(), false);
+    let reading = joined_layered(commands, true);
+    assert_eq!(plain.batches, reading.batches);
+    assert_eq!(reading.batches[0].second.unwrap().first_blend, None);
+}
+
+#[test]
+fn a_second_pass_over_a_first_with_alpha_needs_the_less_or_equal_depth_test_the_shader_repeats() {
+    let (mut first, mut second) = passes();
+    for (function, joins) in [
+        (4, true),
+        (7, false),
+        (3, false),
+        (8, false),
+        (2, false),
+        (5, false),
+    ] {
+        first[0x17] = function;
+        second[0x17] = function;
+        let b = joined_layered(
+            [
+                textured(4, 0xFF00_0000, SEE_THROUGH, first),
+                textured(4, 0x8000_0000, OPAQUE, second),
+            ],
+            true,
+        );
+        assert_eq!(b.batches.len() == 1, joins, "depth function {function}");
+    }
+}
+
+#[test]
+fn a_second_pass_that_adds_joins_only_where_the_shader_reads_the_target() {
+    let (first, mut second) = passes();
+    // Source alpha / one.
+    second[0x14] = 2;
+    for first_fan in [
+        textured(4, 0xFF00_0000, OPAQUE, first),
+        textured(4, 0xFF00_0000, SEE_THROUGH, first),
+    ] {
+        let commands = [first_fan, textured(4, 0x8000_0000, OPAQUE, second)];
+        assert_eq!(joined_layered(commands.clone(), false).batches.len(), 2);
+        let one = joined_layered(commands, true);
+        assert_eq!(one.batches.len(), 1);
+        let joined = one.batches[0].second.expect("a second pass");
+        assert_eq!(joined.blend, ShaderBlend::Additive);
+        assert!(ShaderKind::of(&one.batches[0]).second_adds);
+    }
+    // The one-pass-at-a-time batching of the desktop does not take it.
+    let desktop = joined([
+        textured(4, 0xFF00_0000, OPAQUE, first),
+        textured(4, 0x8000_0000, OPAQUE, second),
+    ]);
+    assert_eq!(desktop.batches.len(), 2);
+}
+
+#[test]
+fn a_second_pass_that_adds_needs_a_depth_test_that_passes_at_the_first_passs_depth() {
+    let (mut first, mut second) = passes();
+    second[0x14] = 2;
+    for (function, joins) in [(4, true), (2, false)] {
+        first[0x17] = function;
+        second[0x17] = function;
+        let b = joined_layered(
+            [
+                textured(4, 0xFF00_0000, OPAQUE, first),
+                textured(4, 0x8000_0000, OPAQUE, second),
+            ],
+            true,
+        );
+        assert_eq!(b.batches.len() == 1, joins, "depth function {function}");
+    }
+}
+
+#[test]
+fn a_first_pass_blended_in_no_way_the_shader_makes_takes_no_second_pass() {
+    let (mut first, second) = passes();
+    // Adding (one, one) is not made by the shader.
+    first[0x13] = 2;
+    first[0x14] = 2;
+    let b = joined_layered(
+        [
+            textured(4, 0xFF00_0000, SEE_THROUGH, first),
+            textured(4, 0x8000_0000, OPAQUE, second),
+        ],
+        true,
+    );
+    assert_eq!(b.batches.len(), 2);
+}
+
 /// `textured`'s, with a texture of `size` x `size`.
 fn sized(texture: u32, size: usize, x: f32, states: [u32; STATES]) -> TestCommand {
     let mut command = textured(3, 0xFF00_0000, texture, states);
@@ -329,7 +468,7 @@ fn layered_batches_join_across_textures_of_the_same_arrays() {
         480,
         &|_| false,
         same,
-        false,
+        Layering::with_fast_path(false),
     );
     // The 64 x 64 one apart (it overlaps the first two: the last one, apart from it,
     // gathers back into theirs).
@@ -460,7 +599,14 @@ fn layered_faces_drawn_twice_gather_past_neighbours_sharing_an_edge() {
         face(two, shine),
     ]);
     let same = |_: &TextureNote, _: &TextureNote| true;
-    let layered = Batches::of_layered(&commands, 640, 480, &|_| false, same, false);
+    let layered = Batches::of_layered(
+        &commands,
+        640,
+        480,
+        &|_| false,
+        same,
+        Layering::with_fast_path(false),
+    );
     assert_eq!(layered.batches.len(), 2);
     assert_eq!(layered.batches[0].pipeline.blend, None);
     assert_eq!(
@@ -480,7 +626,14 @@ fn layered_faces_drawn_twice_gather_past_neighbours_sharing_an_edge() {
         face(over, first),
         face(over, shine),
     ]);
-    let layered = Batches::of_layered(&commands, 640, 480, &|_| false, same, false);
+    let layered = Batches::of_layered(
+        &commands,
+        640,
+        480,
+        &|_| false,
+        same,
+        Layering::with_fast_path(false),
+    );
     assert_eq!(layered.batches.len(), 4);
 }
 
@@ -581,7 +734,14 @@ fn fans_of_the_fast_path_say_so_in_their_batches_and_merge_by_it() {
         corners(0x8000_0000, 200.0),
         corners(0xFF00_0000, 300.0),
     ]);
-    let with = Batches::of_layered(&commands, 640, 480, &|_| false, same, true);
+    let with = Batches::of_layered(
+        &commands,
+        640,
+        480,
+        &|_| false,
+        same,
+        Layering::with_fast_path(true),
+    );
     // The full alpha fans leave out the alpha test and the blend and are one batch past the
     // fan between (apart from them); the half alpha one keeps both.
     let kinds: Vec<_> = with
@@ -591,7 +751,14 @@ fn fans_of_the_fast_path_say_so_in_their_batches_and_merge_by_it() {
         .collect();
     assert_eq!(kinds, [(true, None, 9), (false, ALPHA_BLEND, 3)]);
     // Off, nothing differs from the game's states.
-    let without = Batches::of_layered(&commands, 640, 480, &|_| false, same, false);
+    let without = Batches::of_layered(
+        &commands,
+        640,
+        480,
+        &|_| false,
+        same,
+        Layering::with_fast_path(false),
+    );
     assert!(without.batches.iter().all(|b| !b.discard_free));
     assert!(
         without
@@ -624,6 +791,9 @@ fn scene(seed: u32, count: usize) -> CommandList {
         random >> 8
     };
     let (ground, shine) = passes();
+    // The shine that adds (source alpha / one) instead of blending by alpha.
+    let mut glow = shine;
+    glow[0x14] = 2;
     let flake = fast_states(Some((5, 6)), 0, 0);
     let mut cutout = fast_states(Some((5, 6)), 7, 0x80);
     cutout[0x0E] = 1;
@@ -679,7 +849,8 @@ fn scene(seed: u32, count: usize) -> CommandList {
                     if states == ground && next() % 2 == 0 {
                         let mut again = commands.last().cloned().unwrap();
                         if let TestCommand::Fan { state, .. } = &mut again {
-                            *state = std::sync::Arc::new(RenderState::new(shine));
+                            let over = if next() % 3 == 0 { glow } else { shine };
+                            *state = std::sync::Arc::new(RenderState::new(over));
                         }
                         commands.push(again);
                     }
@@ -696,13 +867,14 @@ pub(super) fn batched(
     commands: &CommandList,
     (width, height): (u32, u32),
     layered: Option<SameArray>,
-    fast_path: bool,
+    layering: Layering,
     opaque: Option<&dyn Fn(&TextureNote) -> bool>,
     repeats: bool,
 ) -> Batches {
     let mut out = Batches {
         layered,
-        fast_path,
+        fast_path: layering.fast_path,
+        reads_target: layering.reads_target,
         size: (f64::from(width), f64::from(height)),
         ..spare_batches()
     };
@@ -731,27 +903,32 @@ fn a_fan_drawn_like_the_one_before_joins_it_as_if_found_out_afresh() {
     let opaque = |t: &TextureNote| t.pixels.surface == OPAQUE;
     let same = |a: &TextureNote, b: &TextureNote| (a.width, a.height) == (b.width, b.height);
     let ways = [
-        (None, false),
-        (Some(same as SameArray), false),
-        (Some(same as SameArray), true),
+        (None, Layering::with_fast_path(false)),
+        (Some(same as SameArray), Layering::with_fast_path(false)),
+        (Some(same as SameArray), Layering::with_fast_path(true)),
+        (
+            Some(same as SameArray),
+            Layering {
+                fast_path: true,
+                reads_target: true,
+            },
+        ),
     ];
     for seed in 1..=8 {
         let commands = scene(seed, 600);
-        for (layered, fast_path) in ways {
+        for (layered, layering) in ways {
             for seconds in [None, Some(&opaque as &dyn Fn(&TextureNote) -> bool)] {
                 let what = format!(
-                    "seed {seed}, layered {}, fast {fast_path}, seconds {}",
+                    "seed {seed}, layered {}, {layering:?}, seconds {}",
                     layered.is_some(),
                     seconds.is_some()
                 );
-                let repeated = batched(&commands, (640, 480), layered, fast_path, seconds, true);
-                let afresh = batched(&commands, (640, 480), layered, fast_path, seconds, false);
+                let repeated = batched(&commands, (640, 480), layered, layering, seconds, true);
+                let afresh = batched(&commands, (640, 480), layered, layering, seconds, false);
                 assert_the_same_batches(&repeated, &afresh, &what);
                 // The public ways make what the same loop does.
                 let made = match layered {
-                    Some(same) => {
-                        Batches::of_layered(&commands, 640, 480, &opaque, same, fast_path)
-                    }
+                    Some(same) => Batches::of_layered(&commands, 640, 480, &opaque, same, layering),
                     None => Batches::of(&commands, 640, 480, seconds),
                 };
                 if layered.is_none() || seconds.is_some() {

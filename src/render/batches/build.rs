@@ -2,6 +2,9 @@ use super::*;
 
 /// A fan that can take a second pass.
 pub(super) struct LastFan {
+    /// How the fan's own pass is blended by the shader when the second pass joins it
+    /// (`Second::first_blend`).
+    first_blend: Option<ShaderBlend>,
     /// Its triangles' first vertex and count: the last batch's tail.
     first_vertex: u32,
     vertices: u32,
@@ -199,8 +202,12 @@ impl Batch {
                     linear,
                     clamp,
                     mips,
+                    first_blend,
+                    blend,
                 } = a;
                 *values == b.values
+                    && *first_blend == b.first_blend
+                    && *blend == b.blend
                     && *linear == b.linear
                     && *clamp == b.clamp
                     && *mips == b.mips
@@ -358,18 +365,24 @@ impl Batches {
     /// which one each vertex's passes take from `vertex_textures`: batches that differ only in
     /// their textures are drawn as one when `same_array` says each pass's textures can be
     /// read in one draw. The order and the gathering's rule are `of`'s, so the picture is.
-    /// With `fast_path`, each fan's batch is told what it can leave out (`fan_fast_path`).
+    /// `layering` says what the GPU's drawing offers: each fan's batch told what it can leave
+    /// out (`fan_fast_path`), and second passes over first passes with an alpha of their own.
     pub fn of_layered(
         commands: &CommandList,
         width: u32,
         height: u32,
         opaque: &dyn Fn(&TextureNote) -> bool,
         same_array: fn(&TextureNote, &TextureNote) -> bool,
-        fast_path: bool,
+        layering: Layering,
     ) -> Batches {
+        let Layering {
+            fast_path,
+            reads_target,
+        } = layering;
         let start = Batches {
             layered: Some(same_array),
             fast_path,
+            reads_target,
             ..spare_batches()
         };
         Batches::of_in(start, commands, width, height, Some(opaque))
@@ -587,9 +600,10 @@ impl Batches {
         })
     }
 
-    /// Notes the fan just pushed as one that can take a second pass, when its own pass leaves
-    /// exactly its colour: depth written, an opaque texture, every corner's alpha full, its
-    /// alpha test passed at a full alpha, and a blend (if any) that keeps a full alpha's source.
+    /// Notes the fan just pushed as one that can take a second pass: its own pass writes depth
+    /// and colour (replacing the target, or by its alpha), and either leaves exactly its colour
+    /// (an opaque texture, every corner's alpha full, its alpha test passed at a full alpha) or,
+    /// when the shader can read the target (`reads_target`), is blended by the shader.
     fn note_first(
         &mut self,
         vertices: &[Vertex],
@@ -603,32 +617,39 @@ impl Batches {
         let count = (vertices.len() as u32 - 2) * 3;
         let pipeline = &batch.pipeline;
         // The cheapest and most telling tests first: most fans are not first passes.
-        if pipeline.depth_write
-            && pipeline.colour
-            && batch.scissor.is_none()
-            && (pipeline.blend.is_none()
-                || pipeline.blend == ALPHA_BLEND
-                || pipeline.blend == REPLACING)
-            && texture.is_some_and(opaque)
-            && corners_are_opaque(vertices)
-            && alpha_passes(&batch.values, 1.0)
-        {
-            self.last_fan = Some(LastFan {
-                first_vertex: self.vertices.len() as u32 - count,
-                vertices: count,
-                places: vertices.iter().map(|v| [v[0], v[1], v[2], v[3]]).collect(),
-                batch: Batch {
-                    first_vertex: 0,
-                    vertices: 0,
-                    ..*batch
-                },
-                area: Area::around(vertices),
-            });
+        if !(pipeline.depth_write && pipeline.colour && batch.scissor.is_none()) {
+            return;
         }
+        // An adding first pass never leaves its colour, and none is joined.
+        let Some(blend) = ShaderBlend::of(pipeline.blend).filter(|b| *b != ShaderBlend::Additive)
+        else {
+            return;
+        };
+        let leaves_its_colour = texture.is_some_and(opaque)
+            && corners_are_opaque(vertices)
+            && alpha_passes(&batch.values, 1.0);
+        if !leaves_its_colour && !self.reads_target {
+            return;
+        }
+        self.last_fan = Some(LastFan {
+            first_blend: (!leaves_its_colour).then_some(blend),
+            first_vertex: self.vertices.len() as u32 - count,
+            vertices: count,
+            places: vertices.iter().map(|v| [v[0], v[1], v[2], v[3]]).collect(),
+            batch: Batch {
+                first_vertex: 0,
+                vertices: 0,
+                ..*batch
+            },
+            area: Area::around(vertices),
+        });
     }
 
     /// Joins the fan as the last fan's second pass, when it is one: the same places, depth
-    /// tested alike without writing, blended by its alpha. False when it is not.
+    /// tested alike without writing, blended by its alpha (or, where the shader reads the target,
+    /// added by it). False when it is not. Over a first pass the shader blends, the depth test
+    /// must be the less-or-equal the shader repeats for a pixel that pass left alone; for a second
+    /// pass that adds, it must pass at the depth the first pass wrote.
     fn join_second(
         &mut self,
         vertices: &[Vertex],
@@ -645,11 +666,17 @@ impl Batches {
                 .iter()
                 .zip(vertices)
                 .all(|(p, v)| p[..] == v[..4]);
+        let blend = match ShaderBlend::of(pipeline.blend) {
+            Some(ShaderBlend::ByAlpha) => ShaderBlend::ByAlpha,
+            Some(ShaderBlend::Additive) if self.reads_target => ShaderBlend::Additive,
+            _ => return false,
+        };
         if !same_places
             || pipeline.depth_write
-            || pipeline.blend != ALPHA_BLEND
             || pipeline.depth_function != first.batch.pipeline.depth_function
             || pipeline.cull != first.batch.pipeline.cull
+            || (first.first_blend.is_some() && pipeline.depth_function != Comparison::LessOrEqual)
+            || (blend == ShaderBlend::Additive && !pipeline.depth_function.keeps_equal())
         {
             return false;
         }
@@ -659,6 +686,8 @@ impl Batches {
             linear: state.linear,
             clamp: state.clamped,
             mips: state.mipmapped,
+            first_blend: first.first_blend,
+            blend,
         };
         // The first fan's triangles leave the last batch, which they end, for a batch of
         // their own with the second pass.

@@ -554,22 +554,26 @@ impl Gles {
         MULTISAMPLING.nearest(samples.max(0) as u32)
     }
 
-    /// The most anisotropy the context's textures take (1: none), when the driver has the
-    /// extension for it.
-    pub fn max_anisotropy(&self) -> u32 {
+    /// Whether the context lists one of the extensions `names`.
+    pub fn has_extension(&self, names: &[&[u8]]) -> bool {
         let mut count = 0;
         // SAFETY: room for the one out-value.
         unsafe { (self.table.glGetIntegerv)(0x821D, &raw mut count) };
-        let has = (0..count.max(0) as u32).any(|n| {
+        (0..count.max(0) as u32).any(|n| {
             // SAFETY: the GL answers a NUL-ended text that stays valid, or null.
             let name = unsafe { (self.table.glGetStringi)(0x1F03, n) };
             // SAFETY: as above; a non-null answer is a C string.
-            !name.is_null()
-                && matches!(
-                    unsafe { CStr::from_ptr(name) }.to_bytes(),
-                    b"GL_EXT_texture_filter_anisotropic" | b"GL_ARB_texture_filter_anisotropic"
-                )
-        });
+            !name.is_null() && names.contains(&unsafe { CStr::from_ptr(name) }.to_bytes())
+        })
+    }
+
+    /// The most anisotropy the context's textures take (1: none), when the driver has the
+    /// extension for it.
+    pub fn max_anisotropy(&self) -> u32 {
+        let has = self.has_extension(&[
+            b"GL_EXT_texture_filter_anisotropic",
+            b"GL_ARB_texture_filter_anisotropic",
+        ]);
         if !has {
             return 1;
         }

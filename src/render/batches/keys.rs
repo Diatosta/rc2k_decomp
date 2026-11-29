@@ -157,6 +157,12 @@ impl PassKind {
 pub struct ShaderKind {
     pub first: PassKind,
     pub second: Option<PassKind>,
+    /// The first pass is blended onto what the target holds, which the shader reads
+    /// (`Second::first_blend`); only with a second pass.
+    pub first_blend: Option<ShaderBlend>,
+    /// The second pass adds its colour to what the first left, rather than blending by its alpha
+    /// (`Second::blend`).
+    pub second_adds: bool,
 }
 
 impl ShaderKind {
@@ -166,6 +172,10 @@ impl ShaderKind {
             second: batch
                 .second
                 .map(|second| PassKind::of(&second.values, false)),
+            first_blend: batch.second.and_then(|second| second.first_blend),
+            second_adds: batch
+                .second
+                .is_some_and(|second| second.blend == ShaderBlend::Additive),
         }
     }
 
@@ -185,11 +195,17 @@ impl ShaderKind {
             }
         };
         define(self.first.alpha_test.is_none(), "NO_DISCARD");
+        define(self.first_blend.is_some(), "FETCH_FIRST");
+        define(
+            self.first_blend == Some(ShaderBlend::ByAlpha),
+            "FIRST_BLEND_BY_ALPHA",
+        );
         define(self.first.textured, "FIRST_TEXTURE");
         define(self.first.fog, "FIRST_FOG");
         if let Some(second) = self.second {
             define(true, "SECOND");
             define(second.textured, "SECOND_TEXTURE");
+            define(self.second_adds, "SECOND_ADDS");
             define(second.fog, "SECOND_FOG");
             lines += &format!(
                 "#define ALPHA_FUNCTION2 {}\n#define MIXING2 {}\n#define FLAGS2 {}\n",

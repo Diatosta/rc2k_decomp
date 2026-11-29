@@ -44,7 +44,7 @@ use crate::gfx::draw2d::quads;
 use crate::platform::ffi::gl::Gles;
 use crate::program_log::log;
 use rc2k_core::draw_calls::pixel::BlendFactor;
-use rc2k_core::draw_calls::pixel::{Comparison, Mixing};
+use rc2k_core::draw_calls::pixel::{Comparison, Mixing, ShaderBlend};
 use rc2k_core::gfx::scaled_frame::{
     self, Filter, FrameSize, HighFrame, ScaledFrame, Slot, SmallFrame, Step, Surface,
 };
@@ -53,6 +53,10 @@ use std::collections::HashMap;
 use std::ffi::CStr;
 use std::sync::mpsc::{Receiver, SyncSender, channel, sync_channel};
 
+/// The extension that lets a fragment shader read what the target holds (`gl_LastFragColorARM`).
+const SHADER_FRAMEBUFFER_FETCH: &[u8] = b"GL_ARM_shader_framebuffer_fetch";
+/// The one for the depth (`gl_LastFragDepthARM`): the same shaders read it.
+const SHADER_FRAMEBUFFER_FETCH_DEPTH: &[u8] = b"GL_ARM_shader_framebuffer_fetch_depth_stencil";
 const TEXTURE_2D: u32 = 0x0DE1;
 const TEXTURE0: u32 = 0x84C0;
 const TEXTURE_2D_ARRAY: u32 = 0x8C1A;
@@ -155,6 +159,8 @@ const fn alone(first: PassKind) -> ShaderKind {
     ShaderKind {
         first,
         second: None,
+        first_blend: None,
+        second_adds: false,
     }
 }
 
@@ -191,6 +197,31 @@ const KINDS_AT_START: [ShaderKind; 9] = [
             alpha_test: Some(Comparison::Greater),
             ..TEXTURED_FOGGED
         }),
+        first_blend: None,
+        second_adds: false,
+    },
+];
+
+/// A cut-out pass: textured, fogged, its alpha test keeping what is above nothing.
+const CUT_OUT: PassKind = PassKind {
+    alpha_test: Some(Comparison::Greater),
+    ..TEXTURED_FOGGED
+};
+
+/// The kinds of a cut-out with a second pass over it, made when the renderer starts where the
+/// shaders read the target (`reads_target_of`): the second pass blends by its alpha, or adds.
+const KINDS_READING_THE_TARGET: [ShaderKind; 2] = [
+    ShaderKind {
+        first: CUT_OUT,
+        second: Some(CUT_OUT),
+        first_blend: Some(ShaderBlend::ByAlpha),
+        second_adds: false,
+    },
+    ShaderKind {
+        first: CUT_OUT,
+        second: Some(CUT_OUT),
+        first_blend: Some(ShaderBlend::ByAlpha),
+        second_adds: true,
     },
 ];
 
@@ -243,6 +274,9 @@ struct CachedTexture {
 
 pub struct Gpu {
     gl: Gles,
+    /// The scene's shaders read the target, so that the batches join a second pass to a first
+    /// pass with an alpha (`reads_target_of`).
+    reads_target: bool,
     /// The diagnostic cuts in force for the flush being drawn (the live set, read once per
     /// flush), none unless asked for.
     cuts: Cuts,
@@ -375,7 +409,9 @@ impl Gpu {
         if let Some(line) = Cuts::start_from_env() {
             log(&line);
         }
+        let reads_target = Self::reads_target_of(&gl);
         let mut gpu = Gpu {
+            reads_target,
             cuts: Cuts::default(),
             programs: Vec::new(),
             program_numbers: HashMap::new(),
@@ -452,15 +488,39 @@ impl Gpu {
         Ok(gpu)
     }
 
+    /// Whether the scene's shaders read what the target holds (the batches then join a second
+    /// pass to a first pass with an alpha of its own): a mobile GL that has the extension for
+    /// it. The log says which way the passes are drawn.
+    fn reads_target_of(gl: &Gles) -> bool {
+        let reads = !gl.is_desktop()
+            && gl.has_extension(&[SHADER_FRAMEBUFFER_FETCH])
+            && gl.has_extension(&[SHADER_FRAMEBUFFER_FETCH_DEPTH]);
+        log(&format!(
+            "render: a second pass over a first pass with an alpha is {}",
+            if reads {
+                "drawn in the first pass's draw (the shader reads the target: \
+                 GL_ARM_shader_framebuffer_fetch and its depth)"
+            } else {
+                "drawn as a draw of its own (the GL cannot read the target's colour and depth in a shader)"
+            }
+        ));
+        reads
+    }
+
     fn set_up(&mut self) -> Result<(), String> {
         // Made now, so that no frame that needs one waits for the compiler.
         let started = std::time::Instant::now();
-        for kind in KINDS_AT_START {
+        let target_kinds = if self.reads_target {
+            KINDS_READING_THE_TARGET.as_slice()
+        } else {
+            &[]
+        };
+        for &kind in KINDS_AT_START.iter().chain(target_kinds) {
             self.program_number(Cuts::default(), kind)?;
         }
         log(&format!(
             "render: {} scene programs made for the kinds of batch in {:.0} ms",
-            KINDS_AT_START.len(),
+            KINDS_AT_START.len() + target_kinds.len(),
             started.elapsed().as_secs_f64() * 1000.0
         ));
         self.overlay = self.quad(QUAD_VS, OVERLAY_FS)?;
