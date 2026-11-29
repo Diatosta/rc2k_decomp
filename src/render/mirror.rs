@@ -90,7 +90,43 @@ pub fn load(system: u32, video: TextureId, size: (u32, u32)) -> bool {
     true
 }
 
+/// The textures are released (a race's or a menu's end, a screen mode set): a picture the card
+/// kept is for none of them any more, and a later texture given the same number is the game's.
+pub fn forget() {
+    ON_CARD.store(false, Relaxed);
+    DESTINATION.store(u32::MAX, Relaxed);
+}
+
+/// The game writes the pixels of system texture `system` (a picture loaded into it, a lock):
+/// they are its picture from here, so the card's is forgotten if it was for that texture.
+pub fn written(system: u32) {
+    if DESTINATION.load(Relaxed) == system {
+        forget();
+    }
+}
+
 /// Whether the picture last captured is on the card, for the texture `system`.
 pub fn kept_for(system: u32) -> bool {
     ON_CARD.load(Relaxed) && DESTINATION.load(Relaxed) == system
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One test: the picture's state is the program's, so two tests would race on it.
+    #[test]
+    fn writes_and_releases_forget_the_cards_picture() {
+        DESTINATION.store(7, Relaxed);
+        ON_CARD.store(true, Relaxed);
+        written(8);
+        assert!(kept_for(7));
+        written(7);
+        assert!(!kept_for(7));
+        DESTINATION.store(7, Relaxed);
+        ON_CARD.store(true, Relaxed);
+        forget();
+        assert!(!kept_for(7));
+        assert!(!copy(7));
+    }
 }

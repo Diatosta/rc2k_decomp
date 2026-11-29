@@ -41,6 +41,13 @@ pub(crate) fn surface_number(pool: usize, texture: u32, level: u32) -> usize {
     (pool * MOST as usize + texture as usize) * LEVELS as usize + level as usize
 }
 
+/// The system texture whose level surface `number` (`surface_number`) is, if it is one of the
+/// system pool's.
+fn system_texture_of(number: usize) -> Option<u32> {
+    let per_pool = MOST as usize * LEVELS as usize;
+    (number < per_pool).then(|| (number / LEVELS as usize) as u32)
+}
+
 pub(super) const SURFACES: usize = 2 * MOST as usize * LEVELS as usize;
 
 pub(super) static LEVELS_MEMORY: Mutex<Vec<Option<Level>>> = Mutex::new(Vec::new());
@@ -139,6 +146,9 @@ pub fn lock_surface(surface: u32, description: &crate::gfx::upload::SurfaceDesc)
     if let Some(pixels) = pixels {
         crate::render::texture_written(pixels);
     }
+    if let Some(system) = system_texture_of(number) {
+        crate::render::mirror::written(system);
+    }
     let mut memory = LEVELS_MEMORY.lock().unwrap();
     match memory.get_mut(number).and_then(|l| l.as_mut()) {
         Some(level) => {
@@ -149,5 +159,20 @@ pub fn lock_surface(surface: u32, description: &crate::gfx::upload::SurfaceDesc)
             true
         }
         None => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_surfaces_system_texture() {
+        assert_eq!(system_texture_of(surface_number(0, 5, 0)), Some(5));
+        assert_eq!(
+            system_texture_of(surface_number(0, MOST - 1, LEVELS - 1)),
+            Some(MOST - 1)
+        );
+        assert_eq!(system_texture_of(surface_number(1, 5, 0)), None);
     }
 }
