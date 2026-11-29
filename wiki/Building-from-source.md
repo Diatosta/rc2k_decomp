@@ -32,7 +32,7 @@ All commands are run from the repository's top folder. The repository and the cr
 | `--debug` | An unoptimised build. |
 | `--deploy` | After building, copy `dist/<target>/` where `deploy.local` says ([below](#deploying)). |
 | `--arch x64` or `--arch a64` | `mac` only: build for Intel or for Apple silicon alone. |
-| `--pgo` | `handheld` only: build with a recorded profile ([below](#a-profile-guided-handheld-build)). |
+| `--pgo` | `linux`, `deck` and `handheld`: build with a recorded profile ([below](#profile-guided-builds)). Stops where the profile has not been made. |
 
 The layout is the same for every target: `dist/<target>/` holds the program and everything it
 needs beside it. For the desktop targets, copy the folder's contents into the game's folder (the
@@ -325,7 +325,7 @@ DEPLOY_WINDOWS=/home/sam/games/rally-win
 DEPLOY_WINDOWS_X64=/home/sam/games/rally-win/x64  # started from the game's folder: x64/rc2k.exe
 DEPLOY_WEB=/srv/www/rally
 
-# The handheld (build.sh handheld --deploy, tools/anbernic/pgo.sh, tools/remote.py --handheld)
+# The handheld (build.sh handheld --deploy, tools/pgo/pgo.sh a64, tools/remote.py --handheld)
 ANBERNIC_HOST=root@192.0.2.20
 ANBERNIC_KEY=/home/sam/.ssh/handheld_key          # default: ~/.ssh/rg34xxsp (remote.py has none)
 ANBERNIC_GAME=/userdata/roms/ports/rally          # default: this folder
@@ -367,12 +367,40 @@ the target, the wrapper takes the game's folder from `STANDALONE_DIR` (or, witho
 folder above `GAME_DIR`) and copies the 32-bit Windows program into it, the 64-bit one into
 its `x64` folder and the Linux one into its `linux` folder, as it always did.
 
-### A profile-guided handheld build
+### Profile-guided builds
 
-`tools/anbernic/pgo.sh` builds an instrumented program, drives it on the handheld to collect a
-profile, and writes `target/a64-pgo/rc2k.profdata`. `./build.sh handheld --pgo` then
-builds with that profile. It needs `llvm-profdata` of the same LLVM version as the Rust
-compiler.
+A profile-guided build (PGO) is built with a record of where the program spends its time: the
+compiler lays the code out and inlines by it. The program does the same with or without a
+profile (replays and races come out identical); it only runs faster. The profile is made on the
+machine that has the game's files, kept per processor kind, and used by the targets of that kind:
+
+| Kind | Made on | Used by `./build.sh <target> --pgo` |
+| --- | --- | --- |
+| `x64` | this machine, headless | `linux`, `deck` |
+| `a64` | the handheld, over SSH | `handheld` |
+
+```sh
+tools/pgo/pgo.sh x64      # builds the game instrumented, trains it, writes target/pgo/x64.profdata
+tools/pgo/pgo.sh a64      # the same on the handheld (RC2K_REMOTE_HOST and RC2K_REMOTE_KEY, or ANBERNIC_HOST / ANBERNIC_KEY in deploy.local)
+./build.sh linux --pgo    # builds with target/pgo/x64.profdata (dist/linux/)
+```
+
+The training (`tools/pgo/train.py`) runs the instrumented program the way a player starts it, by
+its launch switches: the title screens, races in the chase view, on a split screen and in the
+cockpit (snow and rain), with the software renderer as well, a replay played and a replay
+rendered (the first two need replays in slots 0 and 1 of the installed game's `savedata`; the
+handheld trains the title screens and three races). The computer drives the other cars; the
+players' cars stand at the start. The program that is trained is the one that ships: a build with
+a different cargo feature (the `remote` test door, for one) names its functions differently, and a
+profile finds a function by its name.
+
+`./build.sh <target> --pgo` stops, with the reason, where the profile for the target has not been
+made, where `llvm-profdata` is not of the LLVM version of the Rust compiler's (`rustup component
+add llvm-tools` gives the right one) or for a target without a profile-guided build (the
+Windows, macOS, iOS, Android and web builds: a Linux profile does not serve Windows, whose
+function names differ). A function changed since the training is built as without a profile:
+train again after larger changes. A profile-guided build has a cargo folder of its own (`target/linux-pgo`,
+`target/a64-linux-pgo`, `target/deck-pgo`).
 
 ## Running it
 

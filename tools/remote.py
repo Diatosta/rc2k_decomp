@@ -29,6 +29,7 @@
     remote.py pilot seconds              the game's computer driver drives the player's car, with a trace
     remote.py drive on|off               the game's computer driver at the player's wheel, or not
     remote.py log [n]                    the game's log, last n lines
+    remote.py alive                      exit 0 while the program runs, 1 once it has ended (works on a build without the `remote` feature)
     remote.py stop                       quits, then ends it
 
 --handheld (or RC2K_REMOTE_HOST=root@address) drives the handheld over SSH; its address and key
@@ -307,6 +308,8 @@ def start(software, fresh, profile=False, game_args=()):
             renderer += f'{switch}={int(os.environ[switch] != "0")} '
     if os.environ.get('RC2K_LOAD_TIMES'):  # a stage load's step times in the log (src/race/load_times.rs)
         renderer += 'RC2K_LOAD_TIMES=1 '
+    if os.environ.get('RC2K_FRAMES'):  # the program ends itself after this many frames (src/bin/rc2k.rs)
+        renderer += f"RC2K_FRAMES={int(os.environ['RC2K_FRAMES'])} "
     if HOST:
         # the player's var and savedata kept whole before the run (copied aside, then renamed in
         # one step), so a failed copy never passes for a kept one
@@ -537,6 +540,8 @@ def main():
         sys.exit(0 if text else 1)
     elif command == 'press':
         sys.exit(0 if press(rest[0], float(rest[1]) if len(rest) > 1 else 5.0) else 1)
+    elif command == 'alive':
+        sys.exit(0 if running() else 1)
     elif command == 'log':
         log(int(rest[0]) if rest else 30)
     elif command in ('key', 'text', 'down', 'up', 'pad', 'padaxis', 'joy', 'state', 'cars', 'time', 'chat', 'renderer', 'invite', 'clipset', 'clipget', 'camframe'):

@@ -5,6 +5,9 @@
 #     ./build.sh <target> [--deploy] [--release|--debug] [--pgo] [--arch x64|a64]
 #     ./build.sh                    lists the targets
 #
+# --pgo builds with the profile tools/pgo/pgo.sh made (linux and deck use x64's, handheld a64's) and
+# stops where there is none.
+#
 # dist/<target>/ holds the program and everything it needs beside it, the same for every
 # target: copy the folder's contents into the game's folder (the one with `files` and `var`)
 # and it runs. Cargo's own folders stay as they were (target/, target/x64, target/linux ..).
@@ -24,24 +27,27 @@ cd "$(dirname "$0")"
 
 usage() {
     cat <<'EOF'
-usage: ./build.sh <target> [--deploy] [--release|--debug]
+usage: ./build.sh <target> [--deploy] [--release|--debug] [--pgo]
 
 targets:
   windows       Windows, 32 bits (crossed with cargo-xwin)    dist/windows/
   windows-x64   Windows, 64 bits (crossed with cargo-xwin)    dist/windows-x64/
   linux         Linux, x86-64                                 dist/linux/
+                (--pgo: the same)
   mac           macOS, Intel and Apple silicon in one bundle  dist/mac/
                 (on a Mac; from elsewhere on MAC_HOST over SSH; --arch x64|a64 for one)
   ios           iPhone / iPad, crossed on Linux (needs Apple's SDK)   dist/ios/
                 (tools/ios/README.md: the SDK, signing and installing from Linux)
   deck          Steam Deck (Linux x86-64 in a Docker container of Ubuntu 22.04, glibc 2.35;
                 tuned for its Zen 2 processor, with Steam)    dist/deck/
+                (--pgo: with the profile of tools/pgo/pgo.sh x64)
   handheld      Anbernic RG34XXSP (in its Docker container)   dist/handheld/
-                (--pgo: with the profile of tools/anbernic/pgo.sh)
+                (--pgo: with the profile of tools/pgo/pgo.sh a64)
   web           WebAssembly through Emscripten (experimental) dist/web/
 
 --deploy   also copy dist/<target>/ where deploy.local says (see the top of this script)
 --debug    an unoptimised build (default: --release)
+--pgo      a profile-guided build, with the profile tools/pgo/pgo.sh made (stops where there is none)
 EOF
 }
 
@@ -74,12 +80,35 @@ if [ -z "$TARGET" ]; then usage; exit 0; fi
 
 # shellcheck disable=SC1091
 [ -f deploy.local ] && source deploy.local
+# shellcheck disable=SC1091
+source tools/pgo/lib.sh
 
 DIST="dist/$TARGET"
 # Cargo's switches for the profile and the features, and the profile's folder name.
 CARGO_FLAGS=()
 [ "$PROFILE" = release ] && CARGO_FLAGS+=(--release)
 [ -n "${RC2K_FEATURES:-}" ] && CARGO_FLAGS+=(--features "$RC2K_FEATURES")
+
+# With --pgo: the profile's kind for the target, checked and its flags found; stops where the
+# target has no profile-guided build or the profile has not been made. PGO_FLAGS is empty without
+# --pgo, and the folder name's suffix `-pgo` keeps the profile-guided build's cargo folder apart
+# from the plain one (the flags differ: neither would reuse the other's work).
+PGO_FLAGS=""
+PGO_SUFFIX=""
+if $PGO; then
+    case "$TARGET" in
+        linux|deck) pgo_kind=x64 ;;
+        handheld) pgo_kind=a64 ;;
+        windows|windows-x64) fail "--pgo: no profile-guided build for $TARGET (a profile finds a function by its name, and Windows names differ from Linux's: it needs a training of its own, on Windows)" ;;
+        *) fail "--pgo: no profile-guided build for $TARGET (only linux, deck and handheld)" ;;
+    esac
+    pgo_check_llvm || exit 1
+    pgo_require_profile "$pgo_kind" || exit 1
+    PGO_FLAGS="$(pgo_use_flags "$pgo_kind")"
+    PGO_SUFFIX="-pgo"
+fi
+# The containers' scripts (tools/deck/run.sh, tools/anbernic/run.sh) add this to their rustc flags.
+export RC2K_PGO_RUSTFLAGS="$PGO_FLAGS"
 
 # An empty dist/<target>/.
 fresh_dist() {
@@ -170,10 +199,12 @@ build_windows() {
 build_linux() {
     need cargo "install rustup (https://rustup.rs)"
     need cmake "SDL is built from source: install cmake and your system's video and sound development packages"
-    CARGO_TARGET_DIR=target/linux CARGO_PROFILE_RELEASE_DEBUG=line-tables-only \
+    local target_dir="target/linux$PGO_SUFFIX" pgo_env=()
+    $PGO && pgo_env=("CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=$PGO_FLAGS")
+    env ${pgo_env[@]+"${pgo_env[@]}"} CARGO_TARGET_DIR="$target_dir" CARGO_PROFILE_RELEASE_DEBUG=line-tables-only \
         cargo build ${CARGO_FLAGS[@]+"${CARGO_FLAGS[@]}"} --target x86_64-unknown-linux-gnu --bin rc2k
     fresh_dist
-    cp "target/linux/x86_64-unknown-linux-gnu/$PROFILE/rc2k" "$DIST/"
+    cp "$target_dir/x86_64-unknown-linux-gnu/$PROFILE/rc2k" "$DIST/"
     split_debug_info "$DIST/rc2k"
     copy_steam_library linux64 libsteam_api.so "$DIST"
     if command -v objdump >/dev/null 2>&1; then
@@ -190,8 +221,8 @@ build_linux() {
 build_deck() {
     need docker "the Steam Deck's build runs in a container (tools/deck/Dockerfile)"
     docker build -q -t rc2k-deck tools/deck >/dev/null
-    local target_dir="${CARGO_TARGET_DIR:-target/deck}"
-    tools/deck/run.sh env CARGO_PROFILE_RELEASE_DEBUG=line-tables-only \
+    local target_dir="${CARGO_TARGET_DIR:-target/deck$PGO_SUFFIX}"
+    CARGO_TARGET_DIR="$target_dir" tools/deck/run.sh env CARGO_PROFILE_RELEASE_DEBUG=line-tables-only \
         cargo build ${CARGO_FLAGS[@]+"${CARGO_FLAGS[@]}"} --target x86_64-unknown-linux-gnu --bin rc2k
     fresh_dist
     cp "$target_dir/x86_64-unknown-linux-gnu/$PROFILE/rc2k" "$DIST/"
@@ -208,19 +239,10 @@ build_deck() {
 build_handheld() {
     need docker "the handheld's build runs in a container (tools/anbernic/Dockerfile)"
     docker build -q -t rc2k-anbernic tools/anbernic >/dev/null
-    local built
-    if $PGO; then
-        local profile="$PWD/target/a64-pgo/rc2k.profdata"
-        [ -f "$profile" ] || fail "no $profile: run tools/anbernic/pgo.sh first"
-        tools/anbernic/run.sh env CARGO_TARGET_DIR=target/a64-linux-pgo \
-            CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C target-cpu=cortex-a53 -C profile-use=$profile -C llvm-args=-pgo-warn-missing-function=false" \
-            cargo build ${CARGO_FLAGS[@]+"${CARGO_FLAGS[@]}"} --target aarch64-unknown-linux-gnu --bin rc2k
-        built="target/a64-linux-pgo/aarch64-unknown-linux-gnu/$PROFILE/rc2k"
-    else
-        tools/anbernic/run.sh cargo build ${CARGO_FLAGS[@]+"${CARGO_FLAGS[@]}"} \
-            --target aarch64-unknown-linux-gnu --bin rc2k
-        built="target/a64-linux/aarch64-unknown-linux-gnu/$PROFILE/rc2k"
-    fi
+    local target_dir="target/a64-linux$PGO_SUFFIX"
+    tools/anbernic/run.sh env CARGO_TARGET_DIR="$target_dir" cargo build ${CARGO_FLAGS[@]+"${CARGO_FLAGS[@]}"} \
+        --target aarch64-unknown-linux-gnu --bin rc2k
+    local built="$target_dir/aarch64-unknown-linux-gnu/$PROFILE/rc2k"
     fresh_dist
     tools/anbernic/run.sh aarch64-linux-gnu-strip -o "$DIST/rc2k" "$built"
     cp tools/anbernic/Rally.sh "$DIST/"

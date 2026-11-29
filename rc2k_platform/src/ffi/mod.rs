@@ -18,7 +18,7 @@ pub mod linux_handheld;
 #[cfg(not(any(target_os = "ios", web)))]
 pub mod mdns;
 #[cfg(rc2k_pgo)]
-mod pgo;
+pub mod pgo;
 #[cfg(phone)]
 mod phone_vibrator;
 pub mod photo_library;

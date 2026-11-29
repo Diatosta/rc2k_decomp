@@ -315,8 +315,7 @@ What each target needs:
 - **iPhone / iPad**: on Linux, clang, lld, cmake and Apple's iOS SDK taken from an Xcode
   download; on a Mac, Xcode. See [tools/ios/README.md](tools/ios/README.md).
 - **Handheld**: Docker. The build runs in a container of the handheld's stock system
-  (`tools/anbernic/Dockerfile`; `tools/anbernic/run.sh` runs a command in it). `--pgo`
-  builds with the profile `tools/anbernic/pgo.sh` made.
+  (`tools/anbernic/Dockerfile`; `tools/anbernic/run.sh` runs a command in it).
 - **Web**: the Emscripten SDK in `~/emsdk` and a nightly toolchain with the
   `wasm32-unknown-emscripten` target and `rust-src`. Serve it with
   `python3 dist/web/serve.py dist/web`. This build is unfinished.
