@@ -358,16 +358,18 @@ fn set_mode_variables(
     let (layout, number) = describe_masks(&gfx.pixel.formats, [masks[0], masks[1], masks[2], 0]);
     let six: [u32; 6] = [layout, masks[0], masks[1], masks[2], 0, number];
     system.session.screen.borrow_mut().format = six;
-    // The screen's own texture description (`texture_tables.descriptions[4]`).
-    gfx.card.texture_tables.descriptions[4].update(|d| {
-        d.found = 1;
-        d.bytes_per_pixel = bytes;
-        d.format = rc2k_core::gfx::pixels::PixelFormat {
-            layout: six[0],
-            masks: [six[1], six[2], six[3], six[4]],
-        };
-        d.number = six[5];
-    });
+    // The screen's own texture description.
+    gfx.card.texture_tables.descriptions[crate::gfx::texture_upload::SCREEN_DESCRIPTION].update(
+        |d| {
+            d.found = 1;
+            d.bytes_per_pixel = bytes;
+            d.format = rc2k_core::gfx::pixels::PixelFormat {
+                layout: six[0],
+                masks: [six[1], six[2], six[3], six[4]],
+            };
+            d.number = six[5];
+        },
+    );
     Ok(ModeSizes {
         width,
         height,

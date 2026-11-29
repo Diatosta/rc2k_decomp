@@ -237,8 +237,6 @@ fn pixels_as_bgra(pixels: &[u8], note: &TextureNote) -> Vec<u8> {
     let mut out = Vec::with_capacity(note.width * note.height * 4);
     // How a pixel's raw bits become 0xAARRGGBB (`rasteriser::to_argb`), worked out once.
     enum Convert {
-        /// A 16-bit format: its table.
-        Table(std::sync::Arc<Vec<u32>>),
         /// 32 bits already laid out as 0xAARRGGBB (or with no alpha, which is made full).
         Same {
             alpha: u32,
@@ -246,9 +244,7 @@ fn pixels_as_bgra(pixels: &[u8], note: &TextureNote) -> Vec<u8> {
         Masks,
     }
     let m = note.masks;
-    let convert = if note.bytes == 2 {
-        Convert::Table(crate::render::rasteriser::table_for(&m))
-    } else if let Some(alpha) = usual_alpha_fill(note.bytes, &m) {
+    let convert = if let Some(alpha) = usual_alpha_fill(note.bytes, &m) {
         Convert::Same { alpha }
     } else {
         Convert::Masks
@@ -258,12 +254,6 @@ fn pixels_as_bgra(pixels: &[u8], note: &TextureNote) -> Vec<u8> {
         // A whole row inside the pixels, in one of the two usual layouts: converted as a run.
         let row = pixels.get(start..start + note.width * note.bytes);
         match (row, &convert) {
-            (Some(row), Convert::Table(table)) => {
-                for pixel in row.as_chunks::<2>().0 {
-                    let argb = table[u16::from_le_bytes(*pixel) as usize & 0xFFFF];
-                    out.extend_from_slice(&argb.to_le_bytes());
-                }
-            }
             (Some(row), Convert::Same { alpha }) => {
                 for pixel in row.as_chunks::<4>().0 {
                     let argb = u32::from_le_bytes(*pixel) | alpha;
@@ -280,7 +270,6 @@ fn pixels_as_bgra(pixels: &[u8], note: &TextureNote) -> Vec<u8> {
                     }
                     let pixel = u32::from_le_bytes(raw);
                     let argb = match &convert {
-                        Convert::Table(table) => table[pixel as usize & 0xFFFF],
                         Convert::Same { alpha } => pixel | alpha,
                         Convert::Masks => crate::render::rasteriser::to_argb(pixel, &m),
                     };
@@ -300,9 +289,7 @@ mod tests {
     /// each layout the fast paths take and one they do not.
     #[test]
     fn texture_conversion_matches_the_masks() {
-        let layouts: [(usize, [u32; 4]); 5] = [
-            (2, [0x001F, 0x07E0, 0xF800, 0]),
-            (2, [0x000F, 0x00F0, 0x0F00, 0xF000]),
+        let layouts: [(usize, [u32; 4]); 3] = [
             (4, [0xFF, 0xFF00, 0xFF_0000, 0xFF00_0000]),
             (4, [0xFF, 0xFF00, 0xFF_0000, 0]),
             (4, [0xFF, 0xFF00, 0xFF_0000, 0x8000_0000]),
@@ -344,8 +331,7 @@ mod tests {
     /// (a last row cut short) count as zero bits, in every layout.
     #[test]
     fn texture_conversion_follows_the_pitch_and_a_short_end() {
-        let layouts: [(usize, [u32; 4]); 4] = [
-            (2, [0x001F, 0x07E0, 0xF800, 0]),
+        let layouts: [(usize, [u32; 4]); 3] = [
             (4, [0xFF, 0xFF00, 0xFF_0000, 0xFF00_0000]),
             (4, [0xFF, 0xFF00, 0xFF_0000, 0]),
             (4, [0xFF, 0xFF00, 0xFF_0000, 0x8000_0000]),

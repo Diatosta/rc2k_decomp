@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 pub const TEXTURES: u32 = 0x140;
 
-/// A pixel kind's description, 0x40 bytes: five (555, 1555, 4444, 8888 and the screen's).
+/// A pixel kind's description (see `Textures::descriptions`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct TextureFormat {
@@ -23,11 +23,9 @@ pub struct TextureFormat {
     pub format: PixelFormat,
     /// The format's number (`gfx::describe_format` writes it after the masks).
     pub number: u32,
-    /// DirectDraw's pixel format: size, flags, four-CC, bits, the masks red, green, blue, alpha.
-    pub dd: [u32; 8],
 }
 
-crate::memory::cells::plain_record!(TextureFormat = 3 * 4 + 5 * 4 + 8 * 4);
+crate::memory::cells::plain_record!(TextureFormat = 3 * 4 + 5 * 4);
 /// A texture's record, 0x78 bytes (the system and video textures).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -200,7 +198,6 @@ pub struct FormatCell {
     layout: AtomicU32,
     masks: [AtomicU32; 4],
     number: AtomicU32,
-    dd: [AtomicU32; 8],
 }
 
 impl FormatCell {
@@ -211,7 +208,6 @@ impl FormatCell {
             layout: AtomicU32::new(format.format.layout),
             masks: atomics(format.format.masks),
             number: AtomicU32::new(format.number),
-            dd: atomics(format.dd),
         }
     }
 
@@ -224,7 +220,6 @@ impl FormatCell {
                 masks: loads(&self.masks),
             },
             number: self.number.load(Relaxed),
-            dd: loads(&self.dd),
         }
     }
 
@@ -234,7 +229,6 @@ impl FormatCell {
         self.layout.store(format.format.layout, Relaxed);
         stores(&self.masks, format.format.masks);
         self.number.store(format.number, Relaxed);
-        stores(&self.dd, format.dd);
     }
 
     /// The description changed by `change` (game's thread only: a read and a write).
@@ -266,8 +260,8 @@ pub struct Textures {
     /// A pixel kind's description (by handle into `descriptions`, `format_of`; kind 0 none), filled
     /// by `draw_calls::texture_store::formats::describe_texture_formats`.
     pub kinds: [Cell<u32>; 5],
-    /// Five descriptions of 0x40 bytes: 555, 1555, 4444, 8888 and
-    /// the screen's (set by `platform::set_mode`).
+    /// Five descriptions, of which two are used: the 32-bit one (`ARGB_DESCRIPTION`) and the
+    /// screen's (`SCREEN_DESCRIPTION`, set by `shell::screen`).
     pub descriptions: [FormatCell; 5],
     /// The video textures (`Textures.video.count`, `Textures.video.records[0].0[0]`).
     pub video: Pool,
@@ -300,7 +294,6 @@ const NO_FORMAT: TextureFormat = TextureFormat {
         masks: [0; 4],
     },
     number: 0,
-    dd: [0; 8],
 };
 
 /// Cells with these first values.
@@ -323,10 +316,15 @@ const fn pool() -> Pool {
 
 /// A texture format by handle: `FORMAT_TAG | n` for `descriptions[n]`, 0 none.
 pub const FORMAT_TAG: u32 = 0xCC00_0000;
+/// The description of the 32-bit texture format (blue, green, red, alpha in the low byte first).
+pub const ARGB_DESCRIPTION: usize = 3;
+/// The description of the screen's own format.
+pub const SCREEN_DESCRIPTION: usize = 4;
+
 /// The handle for `descriptions[index]`.
-const fn format_of(index: u32) -> u32 {
+const fn format_of(index: usize) -> u32 {
     assert!(index < 5);
-    FORMAT_TAG | index
+    FORMAT_TAG | index as u32
 }
 
 impl Textures {
@@ -339,10 +337,10 @@ impl Textures {
             sizes: cells([0, 0x100, 1, 0x80, 2, 0x40, 3, 0x20, 4, 0x400]),
             kinds: cells([
                 0,
-                format_of(0), // 555
-                format_of(1), // 1555
-                format_of(2), // 4444
-                format_of(4), // the screen's
+                format_of(ARGB_DESCRIPTION),
+                format_of(ARGB_DESCRIPTION),
+                format_of(ARGB_DESCRIPTION),
+                format_of(SCREEN_DESCRIPTION),
             ]),
             descriptions: [const { FormatCell::new(NO_FORMAT) }; 5],
             video: pool(),

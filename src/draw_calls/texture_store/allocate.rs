@@ -46,6 +46,13 @@ fn make_texture(
     record.format = description;
     record.levels = levels;
     let bytes = format_at(description).bytes_per_pixel;
+    // The drawing reads every texture as 32-bit texels (`render::TEXEL_BYTES`).
+    if bytes as usize != crate::render::TEXEL_BYTES {
+        crate::fatal::raise::end(
+            "a texture's format",
+            crate::errors::BadInput("a texture that is not 32-bit"),
+        );
+    }
     let mut memory = LEVELS_MEMORY.lock().unwrap();
     levels_changed();
     if memory.is_empty() {

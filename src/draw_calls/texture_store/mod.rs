@@ -28,5 +28,3 @@ pub(crate) const MOST: u32 = 0x140;
 const LEVELS: u32 = 9;
 /// The texture number that means "none".
 pub const NO_TEXTURE: u32 = 0xFFFF_FC43;
-/// A `DDERR`, for a surface that is not there.
-const NOT_THERE: i32 = 0x8876_0000u32 as i32 | 0x1C2;

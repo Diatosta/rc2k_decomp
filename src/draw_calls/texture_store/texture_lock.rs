@@ -2,7 +2,7 @@
 //! `draw_calls::texture_store::texture_surface_info`): what they share, and their test. A system texture's record
 //! (`Textures.system.records`, `TextureRecord`): `width`, `height`, `format` (its pixel kind's
 //! description: bytes a pixel and the format), `surfaces[0]` its first level's surface
-//! (`draw_calls::texture_store::levels::lock_surface` / `unlock_surface`), `locked`.
+//! (`draw_calls::texture_store::levels::lock_surface`), `locked`.
 
 use crate::errors::FatalError;
 use crate::gfx::texture_upload::RecordCell;

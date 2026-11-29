@@ -34,8 +34,8 @@ use std::arch::x86::*;
 use std::arch::x86_64::*;
 
 use self::simd::*;
+pub(crate) use self::texels::to_argb;
 use self::texels::*;
-pub(crate) use self::texels::{table_for, to_argb};
 use rc2k_core::draw_calls::pixel::{BlendFactor, Comparison, Culling, Mixing};
 use rc2k_core::draw_calls::render_state::DrawState;
 use rc2k_core::gfx::texture_levels::lower_levels;
@@ -245,16 +245,6 @@ impl Cells<'_> {
     }
 }
 
-/// The 16-bit texel at byte `at` of a texture's bytes (a place past them ends the program).
-#[inline(always)]
-fn texel16(pixels: &[u8], at: usize) -> u32 {
-    u32::from(u16::from_ne_bytes(
-        *pixels[at..]
-            .first_chunk()
-            .expect("rasteriser: a texel past its texture"),
-    ))
-}
-
 /// The 32-bit texel at byte `at` of a texture's bytes.
 #[inline(always)]
 fn texel32(pixels: &[u8], at: usize) -> u32 {
@@ -265,8 +255,8 @@ fn texel32(pixels: &[u8], at: usize) -> u32 {
     )
 }
 
-/// A texture's first level: rows `pitch` bytes apart, `bytes` a pixel, the four masks
-/// blue, green, red, alpha.
+/// A texture's first level: rows `pitch` bytes apart, `bytes` a pixel (`TEXEL_BYTES`), the four
+/// masks blue, green, red, alpha.
 pub struct Texture<'a> {
     pub pixels: &'a [u8],
     pub width: usize,
@@ -349,16 +339,9 @@ impl Texture<'_> {
             Self::place(y, self.height, clamp),
         );
         let place = y * self.pitch + x * self.bytes;
-        match self.bytes {
-            2 => self
-                .pixels
-                .get(place..place + 2)
-                .map_or(0, |b| u16::from_le_bytes([b[0], b[1]]) as u32),
-            _ => self
-                .pixels
-                .get(place..place + 4)
-                .map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])),
-        }
+        self.pixels
+            .get(place..place + 4)
+            .map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
     }
 
     fn has_alpha(&self) -> bool {

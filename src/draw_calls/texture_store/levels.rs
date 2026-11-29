@@ -3,7 +3,7 @@
 
 #![allow(unsafe_code)]
 
-use super::{LEVELS, MOST, NOT_THERE};
+use super::{LEVELS, MOST};
 use crate::draw_calls::fans::noted::{flush, reads_texture};
 use crate::render::TextureId;
 use std::sync::Mutex;
@@ -119,10 +119,11 @@ pub(super) fn object(number: usize) -> u32 {
     number as u32 + 1
 }
 
-/// DirectDraw's `Lock` of a texture's surface (`draw_calls::texture_store::lock_texture`,
-/// `gfx::upload_texture_picture`): the pixels' address and the pitch of
-/// the surface description at `description`; `NOT_THERE` for a surface with no memory.
-pub fn lock_surface(surface: u32, description: &crate::gfx::upload::SurfaceDesc) -> i32 {
+/// A texture's surface locked (`draw_calls::texture_store::lock_texture`,
+/// `gfx::upload_texture_picture`): the pixels' address and the pitch put into
+/// the surface description at `description`; false for a surface with no memory. The pixels are
+/// the level's own, so there is nothing to unlock.
+pub fn lock_surface(surface: u32, description: &crate::gfx::upload::SurfaceDesc) -> bool {
     let number = surface.wrapping_sub(1) as usize;
     // The texture is to be written: the noted drawing that reads it first (only then:
     // the mud's, the map's and the HUD's textures are locked every frame).
@@ -145,13 +146,8 @@ pub fn lock_surface(surface: u32, description: &crate::gfx::upload::SurfaceDesc)
                 .pixels
                 .set(crate::gfx::locked_pixels::level(number));
             description.pitch.set(level.pitch);
-            0
+            true
         }
-        None => NOT_THERE,
+        None => false,
     }
-}
-
-/// DirectDraw's `Unlock`: the pixels are the level's already.
-pub fn unlock_surface(_surface: u32) -> i32 {
-    0
 }

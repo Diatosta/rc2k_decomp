@@ -79,8 +79,8 @@ pub struct TextureId {
     pub serial: u32,
 }
 
-/// The most bytes a noted texture's pixel may have (a texel is read into one `u32`).
-pub const MOST_TEXEL_BYTES: usize = 4;
+/// The bytes of a noted texture's pixel: every texture is 32-bit.
+pub const TEXEL_BYTES: usize = 4;
 
 /// A texture's first level as noted: which it is and how it is laid out.
 #[derive(Clone, Copy)]

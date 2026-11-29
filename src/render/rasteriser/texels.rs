@@ -1,14 +1,8 @@
-//! Reading a texture's texels for the rasteriser: the colour-mask tables, the formats, and the
+//! Reading a texture's texels for the rasteriser: the formats, and the
 //! nearest and bilinear fetches, four lanes at a time where the processor has them.
 
 use super::*;
 use rc2k_core::draw_calls::pixel::usual_alpha_fill;
-
-/// The 16-bit formats' tables met so far: each pixel's 0xAARRGGBB, by the four masks.
-pub(super) type Table = std::sync::Arc<Vec<u32>>;
-
-pub(super) static TABLES: std::sync::Mutex<Vec<([u32; 4], Table)>> =
-    std::sync::Mutex::new(Vec::new());
 
 /// A pixel of `masks` as 0xAARRGGBB (a channel without a mask: 0xFF).
 pub(crate) fn to_argb(pixel: u32, masks: &[u32; 4]) -> u32 {
@@ -27,22 +21,8 @@ pub(crate) fn to_argb(pixel: u32, masks: &[u32; 4]) -> u32 {
     out
 }
 
-pub(crate) fn table_for(masks: &[u32; 4]) -> Table {
-    let mut tables = TABLES
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some((_, t)) = tables.iter().find(|(m, _)| m == masks) {
-        return t.clone();
-    }
-    let t: Table = std::sync::Arc::new((0..0x1_0000u32).map(|p| to_argb(p, masks)).collect());
-    tables.push((*masks, t.clone()));
-    t
-}
-
 /// How a texture's raw pixel becomes 0xAARRGGBB.
 pub(super) enum Kind {
-    /// A 16-bit format: its table.
-    Table(Table),
     /// A 32-bit A8R8G8B8 (or X8R8G8B8: the alpha made full by this).
     Usual(u32),
     /// Any other: channel by channel.
@@ -71,9 +51,7 @@ pub(super) struct Texels<'a> {
 impl<'a> Texels<'a> {
     pub(super) fn of(texture: &'a Texture<'a>, clamp: bool) -> Self {
         let m = texture.masks;
-        let kind = if texture.bytes == 2 {
-            Kind::Table(table_for(&m))
-        } else if let Some(alpha) = usual_alpha_fill(texture.bytes, &m) {
+        let kind = if let Some(alpha) = usual_alpha_fill(texture.bytes, &m) {
             Kind::Usual(alpha)
         } else {
             Kind::Other
@@ -86,7 +64,7 @@ impl<'a> Texels<'a> {
             clamp,
             masks: (w.is_power_of_two() && h.is_power_of_two())
                 .then_some((w as i32 - 1, h as i32 - 1)),
-            whole: matches!(texture.bytes, 2 | 4) && texture.pixels.len() >= needed,
+            whole: texture.bytes == 4 && texture.pixels.len() >= needed,
             shifts: (texture.pitch.is_power_of_two() && texture.bytes.is_power_of_two()).then(
                 || {
                     (
@@ -116,16 +94,11 @@ impl<'a> Texels<'a> {
         let place = y * t.pitch + x * t.bytes;
         let raw = if self.whole {
             // `whole`: the bytes hold every place (checked in `of`), so the reads are inside.
-            if t.bytes == 2 {
-                texel16(t.pixels, place)
-            } else {
-                texel32(t.pixels, place)
-            }
+            texel32(t.pixels, place)
         } else {
             t.texel(x as i32, y as i32, true)
         };
         match &self.kind {
-            Kind::Table(table) => table[raw as usize & 0xFFFF],
             Kind::Usual(full) => raw | full,
             Kind::Other => to_argb(raw, &t.masks),
         }
@@ -133,7 +106,7 @@ impl<'a> Texels<'a> {
 
     /// Four texels' 0xAARRGGBB (the lanes of `live`; the others 0): `argb` four times, but
     /// the usual cases (a whole texture, wrapped by powers of two or clamped, 32-bit
-    /// A8R8G8B8 or a 16-bit table) chosen once for the four.
+    /// A8R8G8B8) chosen once for the four.
     #[inline(always)]
     #[cfg_attr(
         not(any(target_arch = "x86", target_arch = "x86_64")),
@@ -161,13 +134,6 @@ impl<'a> Texels<'a> {
                     if live >> lane & 1 != 0 {
                         // `whole`, and the place wrapped or clamped into the texture.
                         out[lane] = texel32(t.pixels, place(xs[lane], ys[lane])) | full;
-                    }
-                }
-            }
-            (Kind::Table(table), true) => {
-                for lane in 0..4 {
-                    if live >> lane & 1 != 0 {
-                        out[lane] = table[texel16(t.pixels, place(xs[lane], ys[lane])) as usize];
                     }
                 }
             }
@@ -272,7 +238,6 @@ impl Texels<'_> {
                 let at = at[lane] as u32 as usize;
                 out[corner][lane] = match &self.kind {
                     Kind::Usual(full) => texel32(t.pixels, at) | full,
-                    Kind::Table(table) => table[texel16(t.pixels, at) as usize],
                     Kind::Other => 0,
                 };
             }

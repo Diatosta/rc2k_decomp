@@ -9,7 +9,6 @@ pub const POOL: u32 = 0x140;
 /// The fatal errors: locked twice, the lock failed, the unlock failed.
 pub const LOCKED_TWICE: u32 = 0x8021_A171;
 pub const LOCK_FAILED: u32 = 0x8021_A172;
-pub const UNLOCK_FAILED: u32 = 0x8021_A173;
 
 fn in_pool(slot: u32) -> Result<(), Invalid> {
     if slot >= POOL {
@@ -48,7 +47,7 @@ pub fn lock(slot: u32, surface: u32, locked: impl FnOnce() -> u32) -> Result<Loc
 pub enum Unlock {
     /// Nothing to do: no surface, or not locked.
     Nothing,
-    /// The surface's `Unlock` (a failure is `UNLOCK_FAILED`), locked 0.
+    /// Locked 0.
     Unlock,
 }
 

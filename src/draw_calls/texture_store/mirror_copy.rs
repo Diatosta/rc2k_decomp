@@ -52,8 +52,8 @@ pub fn copy_screen_to_system_texture(
         return;
     }
     let format = format_at(record.format);
-    let bytes = format.bytes_per_pixel as usize;
-    let masks = format.format.masks;
+    let bytes = crate::render::TEXEL_BYTES;
+    let alpha = format.format.masks[3];
     let memory = LEVELS_MEMORY.lock().unwrap();
     let Some(level) = memory
         .get(surface_number(0, number, 0))
@@ -62,15 +62,6 @@ pub fn copy_screen_to_system_texture(
         return;
     };
     let (w, h) = (record.width as usize, record.height as usize);
-    // A component (0 .. 255) into a mask's place.
-    let put = |c: u32, mask: u32| -> u32 {
-        if mask == 0 {
-            return 0;
-        }
-        let shift = mask.trailing_zeros();
-        let most = mask >> shift;
-        ((c * most + 127) / 255) << shift
-    };
     let rows = crate::gfx::rows::Rows::new(
         presented().pixels(),
         screen.pitch as u32,
@@ -94,16 +85,16 @@ pub fn copy_screen_to_system_texture(
                     u32::from_le_bytes(row[sx * 4..sx * 4 + 4].try_into().unwrap())
                 }
             };
-            let (red, green, blue) = (p >> 16 & 0xFF, p >> 8 & 0xFF, p & 0xFF);
-            let texel = put(blue, masks[0]) | put(green, masks[1]) | put(red, masks[2]) | masks[3];
+            // Both 32-bit formats a texture has (`Textures::kinds`) keep blue, green and red
+            // where the screen does.
+            let texel = (p & 0x00FF_FFFF) | alpha;
             let at = y * level.pitch as usize + x * bytes;
             // A texel past the level's end is left out.
             if at + bytes <= level.pixels.len() {
-                let _ = level.pixels.write_at(
-                    at as u32,
-                    &texel.to_le_bytes()[..bytes.min(4)],
-                    "the texture's texel",
-                );
+                let _ =
+                    level
+                        .pixels
+                        .write_at(at as u32, &texel.to_le_bytes(), "the texture's texel");
             }
         }
     }
