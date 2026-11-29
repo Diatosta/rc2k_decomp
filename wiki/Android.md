@@ -47,7 +47,7 @@ picker. Then:
    gives only a stream to read, not a file.
 2. It unpacks the zip there, into `files/game`, and deletes the copy. A page shows what is
    being done, a bar and the megabytes done; a 600 MB zip takes about half a minute.
-3. It looks for the game in `files/game` and in each folder just inside it, and plays the
+3. It looks for the game in `files/game` and in the folders within it (up to three down), and plays the
    game where it is: nothing is installed or copied further. The folders for the saves and
    the settings (`savedata` and its folders, `var`) are made there when the zip had none.
 
@@ -61,8 +61,8 @@ them, which show how it is laid out. The second way is the one to fall back on.
 #### The zip
 
 The game is found by one file, `files/d/gfx/jade.bun`, which must be at the top of the zip or
-in one folder just inside it; a folder deeper than that is not looked into. Either of these
-works:
+in a folder up to three folders down (as in `game.zip/Rally/RC2k/files/...`); a folder deeper
+than that is not looked into. Either of these works:
 
 ```
 game.zip                      game.zip
@@ -79,8 +79,6 @@ game.zip                      game.zip
   case (`FILES`, `Files`).
 - **Not read:** a zip of 4 GB or more (zip64), an encrypted zip, or one compressed by another
   way than "store" or "deflate" (the usual ones are both). A file in it over 1 GB is refused.
-- **A common mistake** is one folder too many, as in `game.zip/Rally/RC2k/files/...`: zip the
-  folder that holds `files`, or the files inside it.
 
 **From a computer, with `adb`.** This is the way the project's automated tests use. It needs a package
 made debuggable, which the released one is not (so that no other app with `adb` rights can read

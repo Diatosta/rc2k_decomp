@@ -22,7 +22,8 @@ fn note(line: &str) {
         .push(line.to_string());
 }
 
-/// The most names of a folder the record of a refused pick lists, per level.
+/// The most names of a folder the record of a refused pick lists, per level, and the most
+/// folders it says why of.
 const LISTED_NAMES: usize = 20;
 
 /// The names in `folder` and in the folders just inside it, for the record of a pick with no
@@ -208,6 +209,33 @@ fn unpack(path: &Path, into: &Path, report: Report) -> Result<(), String> {
     Ok(())
 }
 
+/// How many folders down from the picked one the game's folder is looked for.
+const SEARCH_DEPTH: usize = 3;
+
+/// `folder` and the folders within it down to `SEARCH_DEPTH`, level by level, each level in
+/// name order: the nearest game folder is the one found.
+fn folders_within(folder: &Path) -> Vec<PathBuf> {
+    let mut found = vec![folder.to_path_buf()];
+    let mut level = vec![folder.to_path_buf()];
+    for _ in 0..SEARCH_DEPTH {
+        let mut next = Vec::new();
+        for at in &level {
+            if let Ok(list) = std::fs::read_dir(at) {
+                let mut inside: Vec<PathBuf> = list
+                    .flatten()
+                    .map(|e| e.path())
+                    .filter(|p| p.is_dir())
+                    .collect();
+                inside.sort();
+                next.extend(inside);
+            }
+        }
+        found.extend(next.iter().cloned());
+        level = next;
+    }
+    found
+}
+
 /// The folder the game goes on in for what was picked, with its kind; a zip is unpacked.
 fn game_folder(picked: &Path, report: Report) -> Result<(PathBuf, Kind), String> {
     let folder = if picked.is_file() {
@@ -222,17 +250,9 @@ fn game_folder(picked: &Path, report: Report) -> Result<(PathBuf, Kind), String>
     } else {
         picked.to_path_buf()
     };
-    // The game's folder is the picked one, or a folder just inside it (a zip of the folder).
-    let mut candidates = vec![folder.clone()];
-    if let Ok(list) = std::fs::read_dir(&folder) {
-        let mut inside: Vec<PathBuf> = list
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.is_dir())
-            .collect();
-        inside.sort();
-        candidates.extend(inside);
-    }
+    // The game's folder is the picked one, or a folder within it (a zip of the folder, or of a
+    // folder that holds it).
+    let candidates = folders_within(&folder);
     for c in &candidates {
         let kind = kind_of(c);
         if kind != Kind::Nothing {
@@ -240,8 +260,8 @@ fn game_folder(picked: &Path, report: Report) -> Result<(PathBuf, Kind), String>
         }
     }
     note_contents(&folder);
-    // Why each folder looked in is not the game's.
-    for c in &candidates {
+    // Why each folder looked in is not the game's (the first ones: the nearest).
+    for c in candidates.iter().take(LISTED_NAMES) {
         let reach = match game_data::marker_reach(|rel| exists(c, rel)) {
             Some(part) => format!("has {part}, not the rest of {}", game_data::MARKER),
             None => "has no files folder".to_string(),
@@ -249,7 +269,7 @@ fn game_folder(picked: &Path, report: Report) -> Result<(PathBuf, Kind), String>
         note(&format!("{}: {reach}", c.display()));
     }
     Err(format!(
-        "{}: no game data here ({} is not in it, nor in a folder just inside it)",
+        "{}: no game data here ({} is not in it, nor in a folder up to {SEARCH_DEPTH} down)",
         picked.display(),
         game_data::MARKER
     ))
@@ -309,8 +329,8 @@ pub(super) fn find_game_data(given: Option<&str>) {
     if !crate::platform::caps::FOLDERS {
         return;
     }
-    // The game is in the current folder, or (Android) in a folder just inside it, unpacked
-    // there by an earlier start.
+    // The game is in the current folder, or (Android) in a folder within it, unpacked there by
+    // an earlier start.
     #[cfg(target_os = "android")]
     let inside = || {
         game_folder(Path::new("."), &mut |_| {})

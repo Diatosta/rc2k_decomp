@@ -306,7 +306,7 @@ page that asks for the game: pick a folder or a zip file on disk, or drop one on
 installation record) is entered and the game runs in it as it is; a folder in the download / CD
 layout is entered and the installer runs on it; a zip is first unpacked into
 `rally-championship-source` in the user's data folder (`$XDG_DATA_HOME`, `%LOCALAPPDATA%`,
-else `~/.local/share`) and then treated as a folder. The game's folder may be one level inside
+else `~/.local/share`) and then treated as a folder. The game's folder may be up to three levels inside
 what was picked. Zips over 4 GB (zip64), encrypted ones and a name that would leave the unpacking
 folder are not read. On iOS there is no page: the app writes `Put the game here.txt` into its Documents folder (so the Files app lists Rally Championship under On My iPhone) and a message box says to copy the game's folder or a zip there and start again. The web build has its own page in the browser.
 
