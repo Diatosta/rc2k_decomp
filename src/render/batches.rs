@@ -4,7 +4,7 @@
 use rc2k_core::draw_calls::pixel::{BlendFactor, Comparison, Culling, Mixing};
 use rc2k_core::draw_calls::render_state::DrawState;
 
-use super::{Command, CommandList, TextureNote};
+use super::{Command, CommandList, TextureId, TextureNote};
 
 /// A vertex as the game makes it: x, y, z, 1/w, colour, specular, u, v.
 pub type Vertex = crate::render::rasteriser::Vertex;
@@ -76,6 +76,14 @@ pub struct Batch {
     pub discard_free: bool,
 }
 
+/// The arrays a gathering builds the batches' vertices and layers in (`Batches::gather`): swapped
+/// for the batches' own, so that both keep their room for the next flush.
+#[derive(Default)]
+struct Gathered {
+    vertices: Vec<Vertex>,
+    vertex_textures: Vec<[u16; 2]>,
+}
+
 #[derive(Default)]
 pub struct Batches {
     pub vertices: Vec<Vertex>,
@@ -95,11 +103,24 @@ pub struct Batches {
     size: (f64, f64),
     /// The pixels each batch can touch, while they are being gathered.
     areas: Vec<Area>,
+    /// Layered, each triangle's area, by its number (its first vertex over 3), while the batches
+    /// are being gathered.
+    triangle_areas: Vec<Area>,
+    /// Room for the next gathering's vertices.
+    spare: Gathered,
+    /// Whether the second passes are being made (`of` with a say on opaque textures): `seconds`
+    /// has a place for every vertex.
+    with_seconds: bool,
+    /// The second passes' values of the vertices that have one, by the vertex's number, in that
+    /// order, until the gathering has put each vertex where it goes and writes them to `seconds`.
+    second_values: Vec<(u32, [u32; 4])>,
     /// The last fan, while it can still take a second pass.
     last_fan: Option<LastFan>,
+    /// How the last fan is drawn, while its batch is the last one (`push_fan`).
+    repeat: Option<Repeat>,
     /// Each of `textures`' number, by its id; the last one numbered (`texture_number`).
     texture_numbers: super::TextureMap<u32>,
-    last_texture: Option<(super::TextureId, u32)>,
+    last_texture: Option<(TextureId, u32)>,
 }
 
 /// A pass without a texture, in `Batches::vertex_textures`.
@@ -118,7 +139,12 @@ impl Batches {
             fast_path,
             size,
             areas,
+            triangle_areas,
+            spare,
+            with_seconds,
+            second_values,
             last_fan,
+            repeat,
             texture_numbers,
             last_texture,
         } = self;
@@ -131,7 +157,13 @@ impl Batches {
         *fast_path = false;
         *size = (0.0, 0.0);
         areas.clear();
+        triangle_areas.clear();
+        spare.vertices.clear();
+        spare.vertex_textures.clear();
+        *with_seconds = false;
+        second_values.clear();
         *last_fan = None;
+        *repeat = None;
         texture_numbers.clear();
         *last_texture = None;
     }
@@ -165,6 +197,8 @@ pub(super) fn give_back_batches(mut batches: Batches) {
     }
 }
 
+#[cfg(test)]
+mod recorded_tests;
 #[cfg(test)]
 mod shader_kind_tests;
 #[cfg(test)]

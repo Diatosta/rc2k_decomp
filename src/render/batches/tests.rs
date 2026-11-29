@@ -607,3 +607,157 @@ fn fans_of_the_fast_path_say_so_in_their_batches_and_merge_by_it() {
     };
     assert_eq!(places(&with), places(&without));
 }
+
+/// Whether two textures can be read in one draw (`Batches::of_layered`).
+type SameArray = fn(&TextureNote, &TextureNote) -> bool;
+
+/// How many fans each run of the same draw has at most, in `scene`.
+const LONGEST_RUN: u32 = 7;
+
+/// A made-up scene as the game notes it: runs of fans drawn alike (flakes, hedges, ground faces
+/// with their second passes, cut-outs, fans with no texture) of every few places, with depth
+/// clears between, from a fixed seed.
+fn scene(seed: u32, count: usize) -> CommandList {
+    let mut random = seed;
+    let mut next = move || {
+        random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        random >> 8
+    };
+    let (ground, shine) = passes();
+    let flake = fast_states(Some((5, 6)), 0, 0);
+    let mut cutout = fast_states(Some((5, 6)), 7, 0x80);
+    cutout[0x0E] = 1;
+    let mut solid = [0; STATES];
+    solid[0x0E] = 1;
+    let kinds = [ground, shine, flake, cutout, solid];
+    let mut commands = Vec::new();
+    while commands.len() < count {
+        match next() % 12 {
+            0 => commands.push(TestCommand::Clear([0, 0, 640, 480])),
+            1 => {
+                let at = next() % 400;
+                commands.push(TestCommand::Clear([at as usize, 20, 100 + at as usize, 90]));
+            }
+            _ => {
+                let states = kinds[(next() % kinds.len() as u32) as usize];
+                let texture = [0, OPAQUE, SEE_THROUGH, 0x3000][(next() % 4) as usize];
+                let size = [64, 128, 256][(next() % 3) as usize];
+                let alpha = [0xFF, 0xFF, 0x80][(next() % 3) as usize];
+                for _ in 0..=next() % LONGEST_RUN {
+                    let corners = 3 + (next() % 3) as usize;
+                    let (x, y) = ((next() % 600) as f32, (next() % 440) as f32);
+                    let spread = [6.0, 30.0, 200.0][(next() % 3) as usize];
+                    let corner = |n: usize| {
+                        let (dx, dy) = ([0.0, 1.0, 1.0, 0.0, 0.5][n], [0.0, 0.0, 1.0, 1.0, 1.2][n]);
+                        let place = |at: f32, d: f32| (at + d * spread).to_bits();
+                        [
+                            place(x, dx),
+                            place(y, dy),
+                            0,
+                            0,
+                            alpha << 24 | 0xFFFFFF,
+                            0,
+                            0,
+                            0,
+                        ]
+                    };
+                    let mut fan = textured(corners, 0, texture, states);
+                    if let TestCommand::Fan {
+                        vertices,
+                        texture: note,
+                        ..
+                    } = &mut fan
+                    {
+                        *vertices = (0..corners).map(corner).collect();
+                        match note {
+                            Some(note) if texture != 0 => (note.width, note.height) = (size, size),
+                            _ => *note = None,
+                        }
+                    }
+                    commands.push(fan);
+                    // A second pass: the same places again, depth tested and not written.
+                    if states == ground && next() % 2 == 0 {
+                        let mut again = commands.last().cloned().unwrap();
+                        if let TestCommand::Fan { state, .. } = &mut again {
+                            *state = std::sync::Arc::new(RenderState::new(shine));
+                        }
+                        commands.push(again);
+                    }
+                }
+            }
+        }
+    }
+    list(commands)
+}
+
+/// The commands as `Batches::of_in` batches them, every fan found out afresh (`push_fan`'s
+/// general path) when `repeats` is false, and not drawn as the fan before it was.
+pub(super) fn batched(
+    commands: &CommandList,
+    (width, height): (u32, u32),
+    layered: Option<SameArray>,
+    fast_path: bool,
+    opaque: Option<&dyn Fn(&TextureNote) -> bool>,
+    repeats: bool,
+) -> Batches {
+    let mut out = Batches {
+        layered,
+        fast_path,
+        size: (f64::from(width), f64::from(height)),
+        ..spare_batches()
+    };
+    for command in &commands.commands {
+        if !repeats {
+            out.repeat = None;
+        }
+        out.push_command(commands, command, (width, height), opaque);
+    }
+    out.gather();
+    out
+}
+
+/// What of two batches' make has to be the same (the textures by their ids).
+pub(super) fn assert_the_same_batches(a: &Batches, b: &Batches, what: &str) {
+    assert_eq!(a.vertices, b.vertices, "{what}: vertices");
+    assert_eq!(a.batches, b.batches, "{what}: batches");
+    assert_eq!(a.seconds, b.seconds, "{what}: seconds");
+    assert_eq!(a.vertex_textures, b.vertex_textures, "{what}: layers");
+    let ids = |x: &Batches| -> Vec<_> { x.textures.iter().map(|t| t.pixels).collect() };
+    assert_eq!(ids(a), ids(b), "{what}: textures");
+}
+
+#[test]
+fn a_fan_drawn_like_the_one_before_joins_it_as_if_found_out_afresh() {
+    let opaque = |t: &TextureNote| t.pixels.surface == OPAQUE;
+    let same = |a: &TextureNote, b: &TextureNote| (a.width, a.height) == (b.width, b.height);
+    let ways = [
+        (None, false),
+        (Some(same as SameArray), false),
+        (Some(same as SameArray), true),
+    ];
+    for seed in 1..=8 {
+        let commands = scene(seed, 600);
+        for (layered, fast_path) in ways {
+            for seconds in [None, Some(&opaque as &dyn Fn(&TextureNote) -> bool)] {
+                let what = format!(
+                    "seed {seed}, layered {}, fast {fast_path}, seconds {}",
+                    layered.is_some(),
+                    seconds.is_some()
+                );
+                let repeated = batched(&commands, (640, 480), layered, fast_path, seconds, true);
+                let afresh = batched(&commands, (640, 480), layered, fast_path, seconds, false);
+                assert_the_same_batches(&repeated, &afresh, &what);
+                // The public ways make what the same loop does.
+                let made = match layered {
+                    Some(same) => {
+                        Batches::of_layered(&commands, 640, 480, &opaque, same, fast_path)
+                    }
+                    None => Batches::of(&commands, 640, 480, seconds),
+                };
+                if layered.is_none() || seconds.is_some() {
+                    assert_the_same_batches(&made, &repeated, &what);
+                }
+            }
+        }
+    }
+}

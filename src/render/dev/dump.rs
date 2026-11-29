@@ -158,3 +158,95 @@ pub fn hash_if_asked(list: &CommandList, in_race: bool) {
         h.finish()
     ));
 }
+
+/// A flush read back from a dump file (`dump_if_asked`'s format), for the tests that batch
+/// recorded frames. The files hold the game's textures, so they are not in the repository.
+#[cfg(test)]
+pub(crate) struct Recorded {
+    pub width: u32,
+    pub height: u32,
+    pub list: CommandList,
+    notes: Vec<crate::render::TextureNote>,
+    opaque: Vec<bool>,
+}
+
+#[cfg(test)]
+impl Recorded {
+    pub fn read(path: &std::path::Path) -> Recorded {
+        use crate::render::TextureNote;
+        use rc2k_core::draw_calls::render_state::{RenderState, STATES};
+
+        struct Reader<'a>(&'a [u8]);
+        impl Reader<'_> {
+            fn dword(&mut self) -> u32 {
+                let (head, rest) = self.0.split_first_chunk::<4>().unwrap();
+                self.0 = rest;
+                u32::from_le_bytes(*head)
+            }
+        }
+        let file = std::fs::read(path).unwrap();
+        assert_eq!(&file[..8], b"RC2KDUMP");
+        let mut r = Reader(&file[8..]);
+        let (width, height, _bits) = (r.dword(), r.dword(), r.dword());
+        let mut notes = Vec::new();
+        for _ in 0..r.dword() {
+            let [w, h, pitch, each] = [0; 4].map(|_: u8| r.dword() as usize);
+            let masks = [0; 4].map(|_: u8| r.dword());
+            let len = r.dword() as usize;
+            let (data, rest) = r.0.split_at(len);
+            r.0 = rest;
+            notes.push(TextureNote {
+                pixels: crate::draw_calls::texture_store::levels::test_level(data.to_vec()),
+                len,
+                width: w,
+                height: h,
+                pitch,
+                bytes: each,
+                masks,
+            });
+        }
+        let opaque = notes
+            .iter()
+            .map(|n| crate::render::gl_batching::opaque_picture(&crate::render::texture_as_bgra(n)))
+            .collect();
+        let mut list = CommandList::new();
+        let mut shared: Option<std::sync::Arc<RenderState>> = None;
+        for _ in 0..r.dword() {
+            if r.dword() == 1 {
+                let corners = r.dword() as usize;
+                let vertices: Vec<[u32; 8]> = (0..corners)
+                    .map(|_| [0; 8].map(|_: u8| r.dword()))
+                    .collect();
+                let words = [0; STATES].map(|_: u8| r.dword());
+                if shared.as_deref().map(RenderState::words) != Some(&words) {
+                    shared = Some(std::sync::Arc::new(RenderState::new(words)));
+                }
+                let number = r.dword();
+                let texture = (number != NO_TEXTURE_NUMBER).then(|| notes[number as usize]);
+                list.push_fan(
+                    &vertices,
+                    shared.clone().unwrap(),
+                    texture,
+                    (f32::MIN, f32::MIN, f32::MAX, f32::MAX),
+                );
+            } else {
+                list.push_clear([0; 4].map(|_: u8| r.dword() as usize));
+            }
+        }
+        Recorded {
+            width,
+            height,
+            list,
+            notes,
+            opaque,
+        }
+    }
+
+    /// Whether every pixel of the texture has a full alpha (the batching's `opaque`).
+    pub fn is_opaque(&self, note: &crate::render::TextureNote) -> bool {
+        self.notes
+            .iter()
+            .position(|n| n.pixels == note.pixels)
+            .is_some_and(|n| self.opaque[n])
+    }
+}

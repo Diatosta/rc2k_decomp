@@ -90,7 +90,7 @@ pub enum MirrorStep {
 
 /// Whether every pixel's alpha of a texture's picture (`texture_as_bgra`'s bytes) is full: a
 /// first pass over it can take a second (`Batches::of`).
-fn opaque_picture(bytes: &[u8]) -> bool {
+pub(super) fn opaque_picture(bytes: &[u8]) -> bool {
     bytes
         .as_chunks::<4>()
         .0
@@ -618,25 +618,8 @@ mod dump_breaks {
     //! differ in each thing a draw sets. Skips without the file (it holds the game's textures, so
     //! it is not in the repository).
 
+    use super::super::TextureNote;
     use super::super::batches::{Batch, Batches};
-    use super::super::{CommandList, TextureNote};
-    use rc2k_core::draw_calls::render_state::{RenderState, STATES};
-
-    struct Reader<'a>(&'a [u8]);
-    impl Reader<'_> {
-        fn dword(&mut self) -> u32 {
-            let (head, rest) = self.0.split_first_chunk::<4>().unwrap();
-            self.0 = rest;
-            u32::from_le_bytes(*head)
-        }
-    }
-
-    /// As `gles::same_array`.
-    fn same_array(a: &TextureNote, b: &TextureNote) -> bool {
-        const MAIN_SIZES: [(usize, usize); 2] = [(128, 128), (256, 256)];
-        let (a, b) = ((a.width, a.height), (b.width, b.height));
-        a == b || (MAIN_SIZES.contains(&a) && MAIN_SIZES.contains(&b))
-    }
 
     #[test]
     fn what_splits_a_recorded_frames_batches() {
@@ -644,62 +627,11 @@ mod dump_breaks {
             println!("SKIPPED: no RC2K_BREAKS_DUMP");
             return;
         };
-        let file = std::fs::read(path).unwrap();
-        assert_eq!(&file[..8], b"RC2KDUMP");
-        let mut r = Reader(&file[8..]);
-        let (width, height, _bits) = (r.dword(), r.dword(), r.dword());
-        let mut notes = Vec::new();
-        for _ in 0..r.dword() {
-            let [w, h, pitch, each] = [0; 4].map(|_: u8| r.dword() as usize);
-            let masks = [0; 4].map(|_: u8| r.dword());
-            let len = r.dword() as usize;
-            let (data, rest) = r.0.split_at(len);
-            r.0 = rest;
-            notes.push(TextureNote {
-                pixels: crate::draw_calls::texture_store::levels::test_level(data.to_vec()),
-                len,
-                width: w,
-                height: h,
-                pitch,
-                bytes: each,
-                masks,
-            });
-        }
-        let opaque_of: Vec<bool> = notes
-            .iter()
-            .map(|n| super::opaque_picture(&super::super::texture_as_bgra(n)))
-            .collect();
-        let mut list = CommandList::new();
-        let mut shared: Option<std::sync::Arc<RenderState>> = None;
-        for _ in 0..r.dword() {
-            if r.dword() == 1 {
-                let corners = r.dword() as usize;
-                let vertices: Vec<[u32; 8]> = (0..corners)
-                    .map(|_| [0; 8].map(|_: u8| r.dword()))
-                    .collect();
-                let words = [0; STATES].map(|_: u8| r.dword());
-                if shared.as_deref().map(RenderState::words) != Some(&words) {
-                    shared = Some(std::sync::Arc::new(RenderState::new(words)));
-                }
-                let number = r.dword();
-                let texture = (number != crate::render::dev::dump::NO_TEXTURE_NUMBER)
-                    .then(|| notes[number as usize]);
-                list.push_fan(
-                    &vertices,
-                    shared.clone().unwrap(),
-                    texture,
-                    (f32::MIN, f32::MIN, f32::MAX, f32::MAX),
-                );
-            } else {
-                list.push_clear([0; 4].map(|_: u8| r.dword() as usize));
-            }
-        }
-        let opaque = |note: &TextureNote| {
-            notes
-                .iter()
-                .position(|n| n.pixels == note.pixels)
-                .is_some_and(|n| opaque_of[n])
-        };
+        let recorded = crate::render::dev::dump::Recorded::read(std::path::Path::new(&path));
+        let (width, height) = (recorded.width, recorded.height);
+        let list = &recorded.list;
+        let opaque = |note: &TextureNote| recorded.is_opaque(note);
+        let same_array = crate::render::gles::same_array;
         // The batches' fingerprints, unlayered (the PC's GPU), with second passes, and layered.
         {
             use std::hash::{Hash, Hasher};
@@ -718,13 +650,13 @@ mod dump_breaks {
                     h.finish()
                 );
             };
-            print("plain", &Batches::of(&list, width, height, None));
-            print("seconds", &Batches::of(&list, width, height, Some(&opaque)));
+            print("plain", &Batches::of(list, width, height, None));
+            print("seconds", &Batches::of(list, width, height, Some(&opaque)));
             print(
                 "layered",
-                &Batches::of_layered(&list, width, height, &opaque, same_array, false),
+                &Batches::of_layered(list, width, height, &opaque, same_array, false),
             );
-            let fast = Batches::of_layered(&list, width, height, &opaque, same_array, true);
+            let fast = Batches::of_layered(list, width, height, &opaque, same_array, true);
             let switches = fast
                 .batches
                 .windows(2)
@@ -769,7 +701,7 @@ mod dump_breaks {
             println!(
                 "FAST PATH: {} batches (without: {}), {} with no alpha test, {} of them with the blend off, {} with the blend off in all, {} program switches",
                 fast.batches.len(),
-                Batches::of_layered(&list, width, height, &opaque, same_array, false)
+                Batches::of_layered(list, width, height, &opaque, same_array, false)
                     .batches
                     .len(),
                 fast.batches.iter().filter(|b| b.discard_free).count(),
@@ -785,7 +717,7 @@ mod dump_breaks {
             );
         }
         let start = std::time::Instant::now();
-        let batches = Batches::of_layered(&list, width, height, &opaque, same_array, true);
+        let batches = Batches::of_layered(list, width, height, &opaque, same_array, true);
         let took = start.elapsed();
         let changes = |f: &dyn Fn(&Batch, &Batch) -> bool| {
             batches

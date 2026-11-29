@@ -226,7 +226,7 @@ fn unit_of(size: (usize, usize)) -> u16 {
 }
 
 /// Whether textures `a` and `b` can be read in one draw.
-fn same_array(a: &TextureNote, b: &TextureNote) -> bool {
+pub(crate) fn same_array(a: &TextureNote, b: &TextureNote) -> bool {
     let (a, b) = ((a.width, a.height), (b.width, b.height));
     a == b || (MAIN_SIZES.contains(&a) && MAIN_SIZES.contains(&b))
 }
