@@ -13,6 +13,25 @@ Each entry says:
 
 ---
 
+## A stage with no race left the screen in the race's mode
+
+*Original*: `race::single_rally_race` (0x4843EC, the early return at 0x4845F9).
+*Fixed*: 2026-11-29.
+
+- **What**: a championship stage first switches the screen to the race's mode and shows the
+  loading picture. When the current player is no longer in the event (retired or left on an
+  earlier stage), there is no race and the function returns there, without switching the
+  screen back to the menus' mode as it does after a race.
+- **In game**: the next results page loads its picture at the screen's size. In the original
+  that was the race's size, a size the picture buffer held; with a race size above
+  800 x 600 (a wide or high-resolution race) the picture no longer fits, and the game ended
+  with "a decoded pixel past the picture buffer". It happens when the last player in a
+  stage's turn is out of the event, or when a saved game resumes on such a stage.
+- **Seen**: yes, loading an edited saved game at a race size of 5120 x 1412; then read in
+  the code.
+- **Fix**: on that path the screen goes back to the menus' mode before the function returns
+  (`src/race/single_rally.rs`, `single_rally`).
+
 ## Far cells outside the cone took whole walls of a wide view away
 
 *Original*: the far cells' marking of the course view. *Fixed*: 2026-11-28.

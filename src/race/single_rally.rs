@@ -409,8 +409,11 @@ fn single_rally(
         .participation()
         != Participation::TakesPart
     {
-        // The current player's record is not in use: no race.
+        // The current player's record is not in use: no race. The screen goes back to the menus'
+        // mode: the next menu picture is made at the screen's size, and at a race size above the
+        // menus' it would not fit the picture buffer.
         state.data_mut().results.results[0].result = RaceOutcome::NoResult;
+        step(Call::MenuScreenModeWithoutRace)?;
         return finish(menus, race, step);
     }
 
@@ -513,6 +516,9 @@ pub enum Call {
     TakeKey,
     /// `sound::play_tune_3`.
     PlayTune3,
+    /// `gfx::set_menu_screen_mode` on a stage with no race (not in the original: see
+    /// `single_rally`).
+    MenuScreenModeWithoutRace,
 }
 
 /// Does one of the race's calls.
@@ -533,7 +539,7 @@ pub fn step(o: crate::owners::Owners<'static>, call: Call) -> Result<(), Refused
         )?,
         Call::SetUpRaceSounds => crate::sound::set_up_race_sounds::set_up_race_sounds(o)?,
         Call::RaceFromMenu => crate::race::race_end::race_from_menu(o)?,
-        Call::SetMenuScreenMode => {
+        Call::SetMenuScreenMode | Call::MenuScreenModeWithoutRace => {
             crate::shell::screen::set_menu_mode_now(o.gfx, o.system);
         }
         Call::ClearRaceSoundObjects => {
@@ -1004,6 +1010,10 @@ mod vector_tests {
         fn call(&mut self, place: u32) -> Result<(), Refused> {
             let c = self.case;
             let o = self.o;
+            // The fixed path's call has no counterpart in the recorded results.
+            if place == Call::MenuScreenModeWithoutRace as u32 {
+                return Ok(());
+            }
             self.log.push((place, digest()));
             if c.fail_at == Some(place) {
                 return Err(BadInput("injected").into());
