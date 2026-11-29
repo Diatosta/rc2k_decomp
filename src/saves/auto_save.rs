@@ -20,6 +20,9 @@ use rc2k_core::saves::auto_slots::{self, FIRST_LISTED, Kind};
 use rc2k_core::saves::kept;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+/// The record of the first player: records are numbered from 0.
+const FIRST_PLAYER_RECORD: u32 = 0;
+
 static REPLAYS_ON: AtomicBool = AtomicBool::new(false);
 static PROGRESS_ON: AtomicBool = AtomicBool::new(false);
 
@@ -194,8 +197,8 @@ fn game_text(o: Owners<'static>, id: u32) -> Result<Vec<u8>, Refused> {
 /// The name an auto save of the stage just raced gets: the first player's car, the stage, the
 /// stage's number in the rally in a championship, the time of day.
 fn save_name(o: Owners<'static>, stamp: u32) -> Result<[u8; SLOT_NAME_LEN], Refused> {
-    let car =
-        crate::game_data::player::player(&o.data.slots, 1).map(|player| player.get().car_number);
+    let car = crate::game_data::player::player(&o.data.slots, FIRST_PLAYER_RECORD)
+        .map(|player| player.get().car_number);
     let car_text = car.and_then(|car| {
         o.data
             .cars
