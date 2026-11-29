@@ -183,6 +183,12 @@ flushes of a frame.
 Anisotropic filtering is the scene samplers' anisotropy (with a blended mipmap step), and
 changes nothing else (`src/render/gpu/multisample.rs`, `src/render/gles/multisample.rs`).
 
+With sharp scaling chosen and the 3D resolution under 100 %, the small 3D comes back over the screen
+through a pass of its own in place of the card's blit (`src/render/gpu/sharp.rs`, `sharp.frag`; the
+OpenGL renderer's `SHARP_FS`; the software one's `Small::enlarge_to`): each screen pixel reads the
+small picture at the place `rc2k_core::gfx::sharp_scaling` works out, whole pixels where the scale
+covers them and a blend across their edges only.
+
 ## Views side by side on several threads
 
 In the original, one thread drew the first view, then its mirror, then the second view. Here,

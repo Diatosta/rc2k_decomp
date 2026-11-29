@@ -132,6 +132,11 @@ pub struct Display {
         with = "crate::gfx::sampling_levels::multisampling_option"
     )]
     pub multisampling: u32,
+    /// A 3D drawn smaller than the screen (the 3D resolution under 100 percent) enlarged with
+    /// sharp pixels blended only across their edges, in place of the nearest pixel (only in the
+    /// new file; off when missing).
+    #[serde(default, skip_serializing_if = "is_off")]
+    pub sharp_scaling: bool,
     /// The renderer tried first at start (`"gpu"` or `"software"`; the advanced page sets it).
     /// Only in the new file; left out when nothing was chosen, which is the normal order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -249,6 +254,7 @@ impl Default for Display {
             render_scale: crate::gfx::render_scale::DEFAULT,
             anisotropic_filtering: crate::gfx::sampling_levels::OFF,
             multisampling: crate::gfx::sampling_levels::OFF,
+            sharp_scaling: false,
             race_size: None,
             custom_width: None,
             custom_height: None,

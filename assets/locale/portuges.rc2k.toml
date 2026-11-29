@@ -123,6 +123,7 @@ custom = "personalizado"
 render_scale = "resolução 3D"
 anisotropy = "filtragem anisotrópica"
 anti_aliasing = "anti-aliasing"
+sharp_scaling = "escala nítida"
 more = "mais opções"
 
 # The replay viewer's row that renders the replay to a video file.

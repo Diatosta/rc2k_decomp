@@ -133,6 +133,8 @@ pub mod id {
     pub const ANTI_ALIASING: u32 = FIRST + 0x1DB;
     /// The graphics page's button to its second part.
     pub const GRAPHICS_MORE: u32 = FIRST + 0x1DC;
+    /// The graphics page's row for sharp scaling.
+    pub const SHARP_SCALING: u32 = FIRST + 0x1DD;
     /// The advanced page: its name (also the options menu's item), then the rows' names in
     /// the order of `options::advanced::ROWS` (the eighth text, rain and snow, names the graphics
     /// page's item), then the renderer names and the "next start" note.
@@ -367,6 +369,7 @@ pub const KEYS: &[(&str, u32)] = &[
     ("graphics.anisotropy", id::ANISOTROPY),
     ("graphics.anti_aliasing", id::ANTI_ALIASING),
     ("graphics.more", id::GRAPHICS_MORE),
+    ("graphics.sharp_scaling", id::SHARP_SCALING),
     ("graphics.hud_box", id::HUD_BOX),
     ("graphics.window_mode", id::WINDOW_MODE),
     ("graphics.window", id::WINDOW),

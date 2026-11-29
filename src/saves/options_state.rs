@@ -40,6 +40,7 @@ pub fn capture(o: Owners<'static>) -> Result<Options, Refused> {
     options.display.render_scale = crate::render::render_scale();
     options.display.anisotropic_filtering = crate::render::sampling::chosen_anisotropy();
     options.display.multisampling = crate::render::sampling::chosen_samples();
+    options.display.sharp_scaling = crate::render::sampling::sharp_scaling();
     options.display.renderer = crate::render::choice::wanted();
     options.display.pointer = crate::platform::pointer::chosen();
     options.display.draw_threads = crate::scene::workers::chosen_threads();
@@ -88,6 +89,7 @@ pub fn apply(o: Owners<'static>, options: &Options) -> Result<(), Refused> {
         options.display.anisotropic_filtering,
         options.display.multisampling,
     );
+    crate::render::sampling::set_sharp_scaling(options.display.sharp_scaling);
     crate::render::choice::set_wanted(options.display.renderer.clone());
     crate::platform::pointer::set_chosen(options.display.pointer);
     crate::scene::workers::set_threads(options.display.draw_threads);

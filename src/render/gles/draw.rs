@@ -216,6 +216,7 @@ impl Gpu {
             share: scale,
             menu_high: high,
             through_targets: !self.cuts.half,
+            sharp: crate::render::sampling::sharp_scaling(),
         });
         let made = match frame {
             ScaledFrame::Whole => {

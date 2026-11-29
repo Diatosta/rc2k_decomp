@@ -5,7 +5,8 @@
 //!
 //! Two kinds of frame exist. A race's 3D at a share of the screen (`Small`): the screen's
 //! picture made the drawn size, the 3D over it, the result brought back over the screen (the
-//! nearest pixel when enlarging, the bilinear filter when reducing). A menu's 3D at the size
+//! nearest pixel when enlarging, or the sharp filter of `sharp_scaling` when that is chosen; the
+//! bilinear filter when reducing). A menu's 3D at the size
 //! the window shows the frame (`High`): the picture so far enlarged, or merged with what an
 //! earlier flush of the frame left, the 3D over it, the same 3D again in the frame's own
 //! picture (which the 2D after it is drawn over), and that picture kept to tell where the 2D is.
@@ -89,6 +90,9 @@ impl Surface {
 pub enum Filter {
     Nearest,
     Linear,
+    /// The nearest pixel where a pixel's width is covered whole, blended across its edges
+    /// (`sharp_scaling`); only for a picture enlarged.
+    Sharp,
 }
 
 /// One pass of a scaled frame.
@@ -117,6 +121,9 @@ pub struct SmallFrame {
     /// The target's size: large enough for the screen's picture too (a share under 100 draws in
     /// a corner of it).
     pub target: FrameSize,
+    /// The 3D is enlarged back over the screen with sharp scaling (`Filter::Sharp`) in place of
+    /// the nearest pixel; never above 100 percent, where it is reduced.
+    pub sharp: bool,
 }
 
 /// A menu's 3D drawn larger than the frame.
@@ -147,6 +154,9 @@ pub struct Request {
     /// Whether the 3D may go through other targets: it has something to draw, and no debug cut or
     /// check asks for it drawn whole.
     pub through_targets: bool,
+    /// Whether a 3D drawn smaller than the screen is enlarged with `Filter::Sharp` in place of
+    /// the nearest pixel.
+    pub sharp: bool,
 }
 
 impl ScaledFrame {
@@ -158,6 +168,7 @@ impl ScaledFrame {
             share,
             menu_high,
             through_targets,
+            sharp,
         } = *request;
         if !through_targets {
             return ScaledFrame::Whole;
@@ -168,6 +179,7 @@ impl ScaledFrame {
                 percent: share,
                 drawn,
                 target: drawn.at_least(screen),
+                sharp: sharp && share < 100,
             });
         }
         match menu_high {
@@ -196,10 +208,10 @@ impl ScaledFrame {
                 },
                 Step::ScreenFrom {
                     from: Surface::Small,
-                    filter: if small.percent > 100 {
-                        Filter::Linear
-                    } else {
-                        Filter::Nearest
+                    filter: match (small.percent > 100, small.sharp) {
+                        (true, _) => Filter::Linear,
+                        (false, true) => Filter::Sharp,
+                        (false, false) => Filter::Nearest,
                     },
                 },
             ],
@@ -286,6 +298,7 @@ mod tests {
             share,
             menu_high,
             through_targets: true,
+            sharp: false,
         }
     }
 
@@ -373,6 +386,39 @@ mod tests {
         for percent in [125, 200] {
             assert_eq!(small_steps(percent)[2], back(Filter::Linear));
         }
+    }
+
+    #[test]
+    fn the_sharp_filter_takes_the_place_of_the_nearest_pixel_when_enlarging_only() {
+        let sharp = |percent| {
+            ScaledFrame::plan(&Request {
+                sharp: true,
+                ..request(percent, None)
+            })
+            .steps(None)[2]
+        };
+        let back = |filter| Step::ScreenFrom {
+            from: Surface::Small,
+            filter,
+        };
+        for percent in [50, 75] {
+            assert_eq!(sharp(percent), back(Filter::Sharp));
+        }
+        // Reducing is not helped by it; nor is the menus' enlarged 3D.
+        for percent in [125, 200] {
+            assert_eq!(sharp(percent), back(Filter::Linear));
+        }
+        let menu = ScaledFrame::plan(&Request {
+            sharp: true,
+            ..request(100, Some(250))
+        });
+        assert!(menu.steps(None).iter().all(|step| !matches!(
+            step,
+            Step::ScreenFrom {
+                filter: Filter::Sharp,
+                ..
+            }
+        )));
     }
 
     #[test]

@@ -134,6 +134,7 @@ impl Gpu {
         // The 3D of a race at a share of the screen's size drawn into the small targets, a menu's
         // at the window's size into the larger ones (the debug cuts and the check draw it whole).
         let screen = FrameSize::new(self.width, self.height);
+        let sharp = crate::render::sampling::sharp_scaling();
         let frame = ScaledFrame::plan(&scaled_frame::Request {
             screen,
             share: percent,
@@ -142,10 +143,16 @@ impl Gpu {
                 && !cuts.scene
                 && !cuts.half
                 && self.check.is_none(),
+            sharp,
         });
         match frame {
             ScaledFrame::Whole => {}
-            ScaledFrame::Small(small) => self.ensure_small(small)?,
+            ScaledFrame::Small(small) => {
+                self.ensure_small(small)?;
+                if small.sharp {
+                    self.sharp_pipeline()?;
+                }
+            }
             ScaledFrame::High(high) => self.ensure_menu_high(high)?,
         }
         // Multisampling (the debug cuts and the check draw it whole, as the plain passes).
@@ -539,13 +546,17 @@ impl Gpu {
                 }
                 Step::ScreenFrom { from, filter } => {
                     let (from_colour, _) = self.surface_textures(&small, &high, from);
-                    buffer.blit(
-                        from_colour,
-                        size(from),
-                        self.colour,
-                        full_size,
-                        filter == Filter::Linear,
-                    );
+                    if filter == Filter::Sharp {
+                        self.enlarge_sharp(buffer, from_colour, size(from), full_size);
+                    } else {
+                        buffer.blit(
+                            from_colour,
+                            size(from),
+                            self.colour,
+                            full_size,
+                            filter == Filter::Linear,
+                        );
+                    }
                 }
                 Step::Keep { into } => {
                     let kept = high.as_ref().expect("made in the plan").kept;

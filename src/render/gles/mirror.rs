@@ -33,12 +33,7 @@ impl Gpu {
     /// The stretching program, made when first needed.
     fn stretch_quad(&mut self) -> &Quad {
         if self.stretch.is_none() {
-            let made = self.quad(QUAD_VS, STRETCH_FS).unwrap_or_else(|why| {
-                crate::fatal::raise::end(
-                    "render::gles",
-                    crate::errors::BadInput(Box::leak(why.into_boxed_str())),
-                )
-            });
+            let made = self.quad_or_end(STRETCH_FS);
             self.stretch = Some(made);
         }
         self.stretch.as_ref().expect("made above")

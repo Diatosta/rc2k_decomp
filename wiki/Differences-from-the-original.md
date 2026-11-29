@@ -15,7 +15,7 @@ the switches of the command line are on [Running and options](Running-and-option
 
 - **Wide screens and any resolution**, 32:9 included, a window you can resize freely, with full
   screen and borderless modes (Alt+Enter): [Graphics and the screen](#graphics-and-the-screen).
-- **The GPU renderer, a 3D resolution up to 200 %, anisotropic filtering and anti-aliasing**, on a second graphics page: [Graphics and the screen](#graphics-and-the-screen).
+- **The GPU renderer, a 3D resolution up to 200 %, anisotropic filtering, anti-aliasing and sharp scaling**, on a second graphics page: [Graphics and the screen](#graphics-and-the-screen).
 - **Frame rates above 100** (smooth frames), a frame limit: [Frame rate](#frame-rate).
 - **Full play with a pad**, with the controller's own button pictures, profiles per controller,
   wheels, an H shifter and rumble: [Controllers and input](#controllers-and-input).
@@ -74,7 +74,7 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
 - **Two graphics pages**: the first keeps the game's own rows (video card, resolution, buffering,
   mipmapping, lens flare, reflections, car shadows, car detail, highlights) and the screen row, with
   "test new mode"; a "more options" button opens the second, which holds the rows added since (rain
-  and snow, frame limit, 3D resolution, HUD area, anisotropic filtering, anti-aliasing). Its "back"
+  and snow, frame limit, 3D resolution, HUD area, anisotropic filtering, anti-aliasing, sharp scaling). Its "back"
   returns to the first page. Pad, keyboard and mouse move through both like the other pages.
 - **Rain and snow** (graphics page 2; before the split it came after the headlights; it was on the advanced page): on or off
   for the next race, kept in `var/ral.cfg` as before.
@@ -94,6 +94,15 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
   a larger 3D resolution. The 3D is drawn into multisampled targets and resolved before the 2D is
   drawn over it, so the dashboard and the texts are unchanged. Same renderers as
   above; off, every picture is the same as before.
+- **Sharp scaling** (graphics page 2; off by default): with the 3D resolution under 100 %, the
+  small 3D is enlarged over the screen with the nearest pixel, which at 75 % makes some pixels one
+  screen pixel wide and some two (a staircase on every slanted edge). Switched on, each pixel keeps
+  its colour across the middle of its width and blends into its neighbour only across the edge,
+  in the width of one screen pixel: crisp where the scale is a whole number (at 50 % the picture
+  is the same as before), smooth where it is not. All three renderers (GPU API, OpenGL,
+  software). It does not change a 3D drawn larger (which is scaled down with a smoothing filter),
+  the frame's stretch to the window (done by the window system) or the menus' 3D. Kept in
+  `var/rc2k.toml`; off, every picture is the same as before.
 - **Screen sizes.** The resolution list holds the monitor's own modes, the usual sizes of 4:3,
   16:10, 16:9, 21:9 and 32:9 that fit the desktop and those of the game's eight that fit it, each with its ratio, listed by width, then height (the
   same order on every platform, a phone's or a page's own size included). Any

@@ -346,6 +346,10 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
             crate::render::sampling::step_samples(matches!(f, ItemFn::NextAntiAliasing));
             Ok(())
         }
+        ItemFn::ToggleSharpScaling => {
+            crate::render::sampling::toggle_sharp_scaling();
+            Ok(())
+        }
         ItemFn::PreviousHudBox | ItemFn::NextHudBox => {
             crate::hud::box_ratio::step(matches!(f, ItemFn::NextHudBox));
             Ok(())

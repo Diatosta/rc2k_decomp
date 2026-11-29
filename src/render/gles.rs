@@ -304,6 +304,8 @@ pub struct Gpu {
     /// The program that copies the frame's picture into a multisampled target, once a draw
     /// asked for it.
     copy: Option<Quad>,
+    /// The program that enlarges a smaller 3D with sharp scaling, once a frame asked for it.
+    sharp: Option<Quad>,
     /// The multisampled targets (`multisample`) and the anisotropy the samplers were set to.
     multisampled: multisample::MultisampledTargets,
     anisotropy: u32,
@@ -437,6 +439,7 @@ impl Gpu {
             mirror: None,
             stretch: None,
             copy: None,
+            sharp: None,
             multisampled: Default::default(),
             anisotropy: 1,
             gl,

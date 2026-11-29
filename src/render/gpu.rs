@@ -16,6 +16,7 @@ mod nv12;
 mod pipelines;
 mod quads;
 mod readback;
+mod sharp;
 pub use readback::Collected;
 mod stretch;
 mod targets;
@@ -77,6 +78,8 @@ const UV_FRAG: ShaderCode = shader_code!("nv12_uv.frag");
 /// The frame stretched to a smaller picture (`stretch`).
 const STRETCH_FRAG: ShaderCode = shader_code!("stretch.frag");
 const MIP_DOWN_FRAG: ShaderCode = shader_code!("mip_down.frag");
+/// A smaller 3D enlarged with sharp scaling (`sharp`).
+const SHARP_FRAG: ShaderCode = shader_code!("sharp.frag");
 
 const COLOUR_FORMAT: TextureFormat = TextureFormat::Colour;
 pub(in crate::render) const DEPTH_FORMAT: TextureFormat = TextureFormat::Depth;
@@ -218,6 +221,8 @@ pub struct Gpu {
     stretch: Pipeline,
     /// The pipeline that makes a smaller level of a picture from the one above (`stretch`).
     mip_down: Pipeline,
+    /// The pipeline that enlarges a smaller 3D with sharp scaling (`sharp`), once a frame asked for it.
+    sharp: Pipeline,
     /// The rear-view mirror's picture kept on the card (`stretch`), once a frame asked for it.
     mirror: Option<stretch::MirrorPicture>,
     /// The diagnostic cuts of the flush last drawn (`gpu_cut`), to log their changes.
@@ -272,6 +277,7 @@ impl Gpu {
             stretched: None,
             stretch: Pipeline::NONE,
             mip_down: Pipeline::NONE,
+            sharp: Pipeline::NONE,
             mirror: None,
             cuts: Cuts::default(),
         };
@@ -411,7 +417,7 @@ impl Gpu {
         if let Some(mirror) = self.mirror.take() {
             mirror.release(device);
         }
-        for pipeline in [self.stretch, self.mip_down] {
+        for pipeline in [self.stretch, self.mip_down, self.sharp] {
             if !pipeline.is_none() {
                 device.release_pipeline(pipeline);
             }

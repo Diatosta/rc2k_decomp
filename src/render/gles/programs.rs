@@ -34,6 +34,17 @@ impl Gpu {
         })
     }
 
+    /// The quad program of `fragment` (with the full-screen vertex program), a program that does
+    /// not build ends the program.
+    pub(super) fn quad_or_end(&self, fragment: &CStr) -> Quad {
+        self.quad(QUAD_VS, fragment).unwrap_or_else(|why| {
+            crate::fatal::raise::end(
+                "render::gles",
+                crate::errors::BadInput(Box::leak(why.into_boxed_str())),
+            )
+        })
+    }
+
     /// The scene's program for `kind` with the shader cuts of `cuts` defined, and where its
     /// values go; its picture units are set.
     pub(super) fn scene_program(

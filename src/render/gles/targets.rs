@@ -179,10 +179,15 @@ impl Gpu {
                 }
                 Step::ScreenFrom { from, filter } => {
                     self.plain_state();
+                    if filter == Filter::Sharp {
+                        self.enlarge_sharp(from, drawn(from), (width, height));
+                    } else {
+                        let gl = &self.gl;
+                        gl.bind_framebuffer(READ_FRAMEBUFFER, self.framebuffer_of(from));
+                        gl.bind_framebuffer(DRAW_FRAMEBUFFER, self.framebuffer);
+                        gl.blit_colour(drawn(from), (width, height), filter == Filter::Linear);
+                    }
                     let gl = &self.gl;
-                    gl.bind_framebuffer(READ_FRAMEBUFFER, self.framebuffer_of(from));
-                    gl.bind_framebuffer(DRAW_FRAMEBUFFER, self.framebuffer);
-                    gl.blit_colour(drawn(from), (width, height), filter == Filter::Linear);
                     gl.bind_framebuffer(FRAMEBUFFER, self.framebuffer);
                     gl.viewport(0, 0, width, height);
                 }
@@ -199,6 +204,31 @@ impl Gpu {
             }
         }
         Ok(())
+    }
+
+    /// The `drawn` part of `surface`'s picture enlarged over the whole screen (`full`) with sharp
+    /// scaling, in the state `plain_state` leaves.
+    fn enlarge_sharp(&mut self, surface: Surface, drawn: (i32, i32), full: (i32, i32)) {
+        if self.sharp.is_none() {
+            self.sharp = Some(self.quad_or_end(SHARP_FS));
+        }
+        let quad = self.sharp.clone().expect("made above");
+        let picture = match surface {
+            Surface::Screen => self.colour,
+            Surface::Small => self.small.as_ref().expect("made before").colour,
+            Surface::High(n) => self.high.as_ref().expect("made before").colour[n],
+        };
+        let sizes = [full.0, full.1, drawn.0, drawn.1].map(|n| n as f32);
+        let gl = &self.gl;
+        gl.bind_framebuffer(FRAMEBUFFER, self.framebuffer);
+        gl.viewport(0, 0, full.0, full.1);
+        gl.use_program(quad.program);
+        gl.uniform_1i(self.uniform(quad.program, "small_picture"), 0);
+        gl.uniform_4fv(self.uniform(quad.program, "sizes"), &sizes);
+        gl.active_texture(TEXTURE0);
+        gl.bind_texture(TEXTURE_2D, picture);
+        gl.bind_sampler(0, 0);
+        gl.draw_arrays(TRIANGLES, 0, 3);
     }
 
     /// The frame buffer object of `surface`.

@@ -323,6 +323,32 @@ uniform sampler2D frame; uniform vec2 picture;
 "
 );
 
+/// A 3D drawn smaller than the screen enlarged over it with sharp scaling: each screen pixel
+/// reads the four pixels of the small picture around `sharp_position` (the picture is the
+/// corner of its texture, `sizes` the screen's width and height then its own) and takes their
+/// bilinear mean. The same place in the picture's rows as the screen pixel has in the target's, as
+/// the picture and the target both are frame buffer objects.
+pub(super) const SHARP_FS: &CStr = shader_text!(
+    "#version 300 es
+precision highp float; precision highp int;
+out vec4 result;
+uniform sampler2D small_picture; uniform vec4 sizes;
+",
+    include_str!("../shaders/sharp_rules.glsl"),
+    "void main() {
+    vec2 place = sharp_position(floor(gl_FragCoord.xy), sizes.xy, sizes.zw) - 0.5;
+    ivec2 first = ivec2(floor(place));
+    vec2 across = place - vec2(first);
+    ivec2 last = ivec2(sizes.zw) - 1;
+    ivec2 a = clamp(first, ivec2(0), last);
+    ivec2 b = clamp(first + 1, ivec2(0), last);
+    vec4 low = mix(texelFetch(small_picture, a, 0), texelFetch(small_picture, ivec2(b.x, a.y), 0), across.x);
+    vec4 high = mix(texelFetch(small_picture, ivec2(a.x, b.y), 0), texelFetch(small_picture, b, 0), across.x);
+    result = mix(low, high, across.y);
+}
+"
+);
+
 /// The frame buffer object's picture copied as it is, pixel for pixel, into a target of the same
 /// size (the colour a multisampled 3D draw starts from).
 pub(super) const COPY_FS: &CStr = c"#version 300 es

@@ -266,7 +266,11 @@ fn draw(into: &Target, noted: &mut CommandList, screen: (usize, usize)) {
     });
     if let Some(s) = small {
         // SAFETY: as above.
-        s.enlarge_to(unsafe { into.bytes() }, into.pitch);
+        s.enlarge_to(
+            unsafe { into.bytes() },
+            into.pitch,
+            crate::render::sampling::sharp_scaling(),
+        );
     }
     use std::sync::atomic::Ordering::Relaxed;
     COUNTERS.fans.fetch_add(fans, Relaxed);

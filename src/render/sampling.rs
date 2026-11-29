@@ -1,15 +1,19 @@
-//! The graphics page's two picture-quality choices that only a GPU renderer carries out (anisotropic
+//! The graphics page's picture-quality choices. Two only a GPU renderer carries out (anisotropic
 //! filtering of the textures and multisample anti-aliasing of the 3D), what the running renderer
 //! can do, and what the choices come to on it. The software rasteriser and the handheld's GL ES
 //! take neither: the page greys the rows there, and the choices stay in the options file for
-//! another renderer.
+//! another renderer. The third, sharp scaling of a 3D drawn smaller than the screen, every
+//! renderer carries out.
 
 use rc2k_core::gfx::sampling_levels::{ANISOTROPY, MULTISAMPLING, OFF};
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
 /// The player's choices, as numbers of samples (1: off).
 static CHOSEN_ANISOTROPY: AtomicU32 = AtomicU32::new(OFF);
 static CHOSEN_SAMPLES: AtomicU32 = AtomicU32::new(OFF);
+
+/// Whether the player chose sharp scaling.
+static CHOSEN_SHARP: AtomicBool = AtomicBool::new(false);
 
 /// What the running renderer takes at most (1: nothing): set by a GPU backend when it starts
 /// and put back to 1 when it stops.
@@ -88,4 +92,19 @@ pub fn step_samples(up: bool) {
         let next = MULTISAMPLING.step(chosen_samples(), up, LIMIT_SAMPLES.load(Relaxed));
         CHOSEN_SAMPLES.store(next, Relaxed);
     }
+}
+
+/// Whether a 3D drawn smaller than the screen is enlarged with sharp scaling.
+pub fn sharp_scaling() -> bool {
+    CHOSEN_SHARP.load(Relaxed)
+}
+
+/// Sets the sharp scaling choice (the options' load).
+pub fn set_sharp_scaling(on: bool) {
+    CHOSEN_SHARP.store(on, Relaxed);
+}
+
+/// Sharp scaling switched the other way.
+pub fn toggle_sharp_scaling() {
+    CHOSEN_SHARP.fetch_xor(true, Relaxed);
 }

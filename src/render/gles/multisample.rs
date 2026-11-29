@@ -158,12 +158,7 @@ impl Gpu {
     /// The copying program, made when first needed.
     fn copy_quad(&mut self) -> Quad {
         if self.copy.is_none() {
-            let made = self.quad(QUAD_VS, COPY_FS).unwrap_or_else(|why| {
-                crate::fatal::raise::end(
-                    "render::gles",
-                    crate::errors::BadInput(Box::leak(why.into_boxed_str())),
-                )
-            });
+            let made = self.quad_or_end(COPY_FS);
             self.gl.use_program(made.program);
             self.gl.uniform_1i(self.uniform(made.program, "frame"), 0);
             self.copy = Some(made);
