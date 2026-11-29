@@ -2,7 +2,7 @@
 //! (what "test new mode" acts on), the second the rows added since (rain and snow, frame limit,
 //! 3D resolution, HUD area, anisotropic filtering, anti-aliasing, sharp scaling). One menu holds both: a part
 //! shows its items and hides the others (`screens::draw_graphics_settings`), and one button turns
-//! to the other part and back, as the advanced page's does.
+//! to the other part and back, as the advanced page's does; "back" leaves the page from either.
 
 use crate::errors::Refused;
 use crate::menu::owner::Menus;
@@ -21,19 +21,16 @@ pub(super) fn reset() {
     SECOND.store(false, Ordering::Relaxed);
 }
 
-/// The page shows its other part, with the cursor on the button that leads back: "back" on the
-/// second part, "more" on the first.
+/// The page shows its other part, with the cursor kept on the turning button.
 pub(super) fn turn(menus: &Menus) -> Result<(), Refused> {
-    let second = !SECOND.fetch_xor(true, Ordering::Relaxed);
-    let item = if second { BACK_ITEM } else { TURN_ITEM };
-    menus.screens.loop_flags.write().item = item;
-    menus
-        .screens
-        .items
-        .set_current(crate::menu::screen_items_store::slot::VISUAL_OPTIONS, item);
+    SECOND.fetch_xor(true, Ordering::Relaxed);
+    menus.screens.loop_flags.write().item = TURN_ITEM;
+    menus.screens.items.set_current(
+        crate::menu::screen_items_store::slot::VISUAL_OPTIONS,
+        TURN_ITEM,
+    );
     Ok(())
 }
 
-/// The page's "back" and "more" buttons.
-const BACK_ITEM: u32 = 1;
+/// The page's turning button ("more options" on the first part, "first page" on the second).
 const TURN_ITEM: u32 = 0x13;

@@ -50,11 +50,6 @@ pub fn handle_keys(o: Owners<'static>, elapsed: u32) -> Result<Pressed, Refused>
     let action = keys::action(key, || data.cheats.read().cheats);
     match action {
         Action::Ignored => return Ok(nothing),
-        // On the graphics page's second part Escape goes back to the first, as its "back" does.
-        Action::Escape if crate::menu::graphics_page::second_part() => {
-            crate::menu::graphics_page::turn(menus)?;
-            return Ok(nothing);
-        }
         Action::Escape => {
             menus.screens.loop_flags.write().leave_screen = true;
             menus.screens.draw_work.write().escape_pressed = true;

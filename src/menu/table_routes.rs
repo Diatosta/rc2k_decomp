@@ -397,10 +397,6 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
             step_items::colour(&menus.tables, start_pick_b(&menus.screens.flow), false)
         }
         ItemFn::Nothing => Ok(()),
-        // The graphics page's second part goes back to its first.
-        ItemFn::GoBack if crate::menu::graphics_page::second_part() => {
-            crate::menu::graphics_page::turn(menus)
-        }
         ItemFn::GoBack => {
             go_back::go_back(menus);
             Ok(())

@@ -75,8 +75,9 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
 - **Two graphics pages**: the first keeps the game's own rows (video card, resolution, buffering,
   mipmapping, lens flare, reflections, car shadows, car detail, highlights) and the screen row, with
   "test new mode"; a "more options" button opens the second, which holds the rows added since (rain
-  and snow, frame limit, 3D resolution, HUD area, anisotropic filtering, anti-aliasing, sharp scaling). Its "back"
-  returns to the first page. Pad, keyboard and mouse move through both like the other pages.
+  and snow, frame limit, 3D resolution, HUD area, anisotropic filtering, anti-aliasing, sharp scaling); there
+  the same button reads "first page" and comes back, as on the advanced page; "test new mode" is on both,
+  and "back" leaves the page from either. Pad, keyboard and mouse move through both like the other pages.
 - **Rain and snow** (graphics page 2): on or off
   for the next race, kept in `var/ral.cfg` as before.
 - **3D resolution** (graphics page 2): the race's 3D is drawn at 50, 75, 100 (the default), 125, 150,

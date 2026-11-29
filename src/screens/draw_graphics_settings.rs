@@ -107,8 +107,7 @@ const SECOND_PART: [Placed; 7] = [
 /// part, so an item `raised` by the difference stands on another row.
 const FIRST_ROW_Y: i32 = 147;
 const ROW_STEP: i32 = 27;
-/// The turning button (above "test new mode"), and the test button; the back button turns the
-/// second part back (`menu::table_routes`).
+/// The turning button (above "test new mode") and the test button, on both parts.
 const TURN_ITEM: u32 = 0x13;
 const APPLY_ITEM: u32 = 0xF;
 
@@ -138,21 +137,21 @@ fn arrange_items(menus: &Menus, second: bool) -> Result<(), Refused> {
     for (item, string) in GAME_ROWS {
         set_look(menus, item, shown_look(string), second)?;
     }
-    // The test button, and the turning button reading "more": only the first part has them.
-    for (item, string, behind) in [
-        (APPLY_ITEM, 0x38E, Behind::RightButton),
-        (
-            TURN_ITEM,
-            rc2k_core::strings::own::id::GRAPHICS_MORE,
-            Behind::RightButton,
-        ),
-    ] {
+    // The test button and the turning button are on both parts; the turning button reads "more
+    // options" on the first and "first page" on the second.
+    use rc2k_core::strings::own::id::{ADVANCED_FIRST, GRAPHICS_MORE};
+    let turn_text = if second {
+        ADVANCED_FIRST
+    } else {
+        GRAPHICS_MORE
+    };
+    for (item, string) in [(APPLY_ITEM, 0x38E), (TURN_ITEM, turn_text)] {
         let look = Look {
             string,
             passed_over: false,
-            behind,
+            behind: Behind::RightButton,
         };
-        set_look(menus, item, look, second)?;
+        set_look(menus, item, look, false)?;
     }
     Ok(())
 }
