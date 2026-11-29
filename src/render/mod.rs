@@ -358,12 +358,18 @@ fn flush_scale() -> u32 {
 static FLUSH_RACING: AtomicBool = AtomicBool::new(false);
 
 /// The percent of the menus' frame the window shows it at (the frame's place in the window,
-/// times the 3D's share), set by the platform when it is above 100; 0 when the frame is shown
-/// at its own size or less.
+/// times the 3D's share), set by the platform; 0 for a race's frame.
 static MENU_HIGH: AtomicU32 = AtomicU32::new(0);
 
-/// Sets the size the window shows a menu's frame at (`menu_high_percent`).
-pub fn set_menu_high(percent: u32) {
+/// Sets the size the window shows the frame at, for the menus' 3D of the next frames: the frame
+/// (`frame_width` wide) is placed `placed_width` wide in the window when `menu` says it is a
+/// menu's; a race's frame has no larger 3D.
+pub fn set_menu_high(menu: bool, placed_width: u64, frame_width: u64) {
+    let percent = if menu {
+        rc2k_core::gfx::render_scale::window_share(placed_width, frame_width, render_scale())
+    } else {
+        0
+    };
     MENU_HIGH.store(percent, Relaxed);
 }
 
@@ -371,8 +377,7 @@ pub fn set_menu_high(percent: u32) {
 /// is more than the frame's own size: the menus' models then keep the window's sharpness while
 /// the 2D stays the frame's pixels enlarged.
 fn menu_high_percent() -> Option<u32> {
-    let percent = MENU_HIGH.load(Relaxed);
-    (percent > 100 && !FLUSH_RACING.load(Relaxed)).then_some(percent)
+    rc2k_core::gfx::render_scale::menu_high(MENU_HIGH.load(Relaxed), FLUSH_RACING.load(Relaxed))
 }
 
 /// Whether the GPU drew 3D since the last frame's end. A menu frame with none (a fade, a list
@@ -385,7 +390,10 @@ static GPU_DREW_THIS_FRAME: AtomicBool = AtomicBool::new(false);
 /// the GPU as a race's does: its 2D before and after the 3D is the canvas's written pixels, put
 /// over the target at each flush.
 pub fn draw(screen: (usize, usize), racing: bool, target: &Target, commands: CommandList) {
-    FLUSH_SCALE.store(if racing { render_scale() } else { 100 }, Relaxed);
+    FLUSH_SCALE.store(
+        rc2k_core::gfx::render_scale::flush_share(racing, render_scale()),
+        Relaxed,
+    );
     FLUSH_RACING.store(racing, Relaxed);
     if target.bits == 32 {
         let mut running = backend::lock();

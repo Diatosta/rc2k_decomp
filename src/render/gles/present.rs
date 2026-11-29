@@ -25,13 +25,7 @@ impl Gpu {
                 );
                 // The menus' 3D of the next frames is drawn at the size this frame's place has in
                 // the window, times the 3D's share.
-                crate::render::set_menu_high(if menu {
-                    let enlarged = u64::from(fit.width) * 100 / (width.max(1) as u64);
-                    let share = u64::from(crate::render::render_scale());
-                    (enlarged * share / 100).min(400) as u32
-                } else {
-                    0
-                });
+                crate::render::set_menu_high(menu, u64::from(fit.width), width.max(1) as u64);
                 let placed = Placement {
                     fit: [
                         fit.x as f32 / w as f32,

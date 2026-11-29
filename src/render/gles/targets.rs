@@ -1,4 +1,4 @@
-//! The render targets (the small frame, the high-resolution one), their draw passes, the
+//! The render targets (the small frame, the high-resolution one), the scaled frame's passes, the
 //! merge, and the canvas textures.
 
 use super::*;
@@ -28,8 +28,9 @@ impl Gpu {
         Ok(())
     }
 
-    /// The small target at `width` x `height`, made or made again.
-    pub(super) fn ensure_small(&mut self, width: i32, height: i32) -> Result<(), String> {
+    /// The small target at the frame's target size, made or made again.
+    pub(super) fn ensure_small(&mut self, frame: SmallFrame) -> Result<(), String> {
+        let (width, height) = pixels(frame.target);
         if self
             .small
             .as_ref()
@@ -70,60 +71,14 @@ impl Gpu {
         Ok(())
     }
 
-    /// The part's 3D at `percent` of the screen's size: the picture so far made smaller (or
-    /// larger), the batches drawn over it, the result brought back over the target.
-    pub(super) fn draw_batches_small(
-        &mut self,
-        batches: &Batches,
-        (width, height): (i32, i32),
-        percent: u32,
-    ) -> Result<(), String> {
-        let part = (
-            rc2k_core::gfx::render_scale::scaled(width as usize, percent) as i32,
-            rc2k_core::gfx::render_scale::scaled(height as usize, percent) as i32,
-        );
-        // The target holds the screen's picture too (a share under 100 draws in the corner).
-        self.ensure_small(part.0.max(width), part.1.max(height))?;
-        let gl = &self.gl;
-        let small = self.small.as_mut().expect("made above");
-        gl.disable(SCISSOR_TEST);
-        gl.bind_framebuffer(READ_FRAMEBUFFER, self.framebuffer);
-        gl.bind_framebuffer(DRAW_FRAMEBUFFER, small.framebuffer);
-        gl.blit_colour((width, height), part, false);
-        gl.bind_framebuffer(FRAMEBUFFER, small.framebuffer);
-        gl.viewport(0, 0, part.0, part.1);
-        if std::mem::replace(&mut small.depth_is_new, false) {
-            gl.depth_mask(true);
-            gl.clear_depth(1.0);
-            gl.clear(DEPTH_BIT);
-        }
-        let small_framebuffer = small.framebuffer;
-        let through = Through {
-            slot: Slot::Small,
-            framebuffer: small_framebuffer,
-            colour: small.colour,
-            size: small.size,
-            viewport: part,
-            percent,
-        };
-        self.draw_batches_through(batches, (width, height), &through)?;
-        self.plain_state();
-        let gl = &self.gl;
-        gl.bind_framebuffer(READ_FRAMEBUFFER, small_framebuffer);
-        gl.bind_framebuffer(DRAW_FRAMEBUFFER, self.framebuffer);
-        // Reduced with the bilinear filter (the mean of four pixels at 200 percent).
-        gl.blit_colour(part, (width, height), percent > 100);
-        gl.bind_framebuffer(FRAMEBUFFER, self.framebuffer);
-        gl.viewport(0, 0, width, height);
-        Ok(())
-    }
-
-    /// The larger targets of a menu's 3D at `size`, made or made again.
+    /// The larger targets of a menu's 3D, made or made again; the kept picture is the screen's
+    /// size.
     pub(super) fn ensure_high(
         &mut self,
-        size: (i32, i32),
-        frame: (i32, i32),
+        large: HighFrame,
+        screen: FrameSize,
     ) -> Result<(), String> {
+        let (size, frame) = (pixels(large.size), pixels(screen));
         if self
             .high
             .as_ref()
@@ -181,87 +136,121 @@ impl Gpu {
         }
     }
 
-    /// A menu part's 3D at `percent` of the frame's size: the picture so far enlarged (or, when an
-    /// earlier part of the frame drew 3D, what that left, with the 2D drawn since in its place),
-    /// the batches drawn over it; and the same batches in the frame's own picture, which the 2D
-    /// after them is drawn over, kept to tell where that 2D is (`MERGE_FS`).
-    pub(super) fn draw_batches_high(
+    /// The part's 3D through the scaled frame's passes, in the order its plan gives (see
+    /// `scaled_frame`): a race's at a share of the screen's size, or a menu's larger than the
+    /// frame, the larger picture merged with the frame's after an earlier part of the frame drew
+    /// 3D (`MERGE_FS`).
+    pub(super) fn draw_scaled(
         &mut self,
         batches: &Batches,
-        (width, height): (i32, i32),
+        screen: FrameSize,
+        frame: ScaledFrame,
+    ) -> Result<(), String> {
+        let (width, height) = pixels(screen);
+        let drawn = |surface| pixels(frame.drawn(surface, screen));
+        self.gl.disable(SCISSOR_TEST);
+        for step in frame.steps(self.frame_high) {
+            match step {
+                Step::ScreenInto { into, filter } => {
+                    let gl = &self.gl;
+                    gl.bind_framebuffer(READ_FRAMEBUFFER, self.framebuffer);
+                    gl.bind_framebuffer(DRAW_FRAMEBUFFER, self.framebuffer_of(into));
+                    gl.blit_colour((width, height), drawn(into), filter == Filter::Linear);
+                }
+                Step::Merge { held, into } => {
+                    let size = drawn(Surface::High(into));
+                    let gl = &self.gl;
+                    let high = self.high.as_ref().expect("made before");
+                    gl.bind_framebuffer(FRAMEBUFFER, high.framebuffer[into]);
+                    gl.viewport(0, 0, size.0, size.1);
+                    self.bind_merge_inputs(held);
+                    self.draw_quad(
+                        &self.merge_quad,
+                        true,
+                        Some(Placement {
+                            fit: [0.0, 0.0, 1.0, 1.0],
+                            bars: true,
+                            sharp: true,
+                        }),
+                    );
+                }
+                Step::Draw { target, percent } => {
+                    self.draw_into(batches, screen, frame, target, percent)?;
+                }
+                Step::ScreenFrom { from, filter } => {
+                    self.plain_state();
+                    let gl = &self.gl;
+                    gl.bind_framebuffer(READ_FRAMEBUFFER, self.framebuffer_of(from));
+                    gl.bind_framebuffer(DRAW_FRAMEBUFFER, self.framebuffer);
+                    gl.blit_colour(drawn(from), (width, height), filter == Filter::Linear);
+                    gl.bind_framebuffer(FRAMEBUFFER, self.framebuffer);
+                    gl.viewport(0, 0, width, height);
+                }
+                Step::Keep { into } => {
+                    self.plain_state();
+                    let gl = &self.gl;
+                    let kept = self.high.as_ref().expect("made before").kept_framebuffer;
+                    gl.bind_framebuffer(READ_FRAMEBUFFER, self.framebuffer);
+                    gl.bind_framebuffer(DRAW_FRAMEBUFFER, kept);
+                    gl.blit_colour((width, height), (width, height), false);
+                    gl.bind_framebuffer(FRAMEBUFFER, self.framebuffer);
+                    self.frame_high = Some(into);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The frame buffer object of `surface`.
+    fn framebuffer_of(&self, surface: Surface) -> u32 {
+        match surface {
+            Surface::Screen => self.framebuffer,
+            Surface::Small => self.small.as_ref().expect("made before").framebuffer,
+            Surface::High(n) => self.high.as_ref().expect("made before").framebuffer[n],
+        }
+    }
+
+    /// The batches drawn into `target` at `percent` of the screen's size: it is bound, its
+    /// viewport set to the part the 3D takes, and its depth cleared the frame's first time.
+    fn draw_into(
+        &mut self,
+        batches: &Batches,
+        screen: FrameSize,
+        frame: ScaledFrame,
+        target: Surface,
         percent: u32,
     ) -> Result<(), String> {
-        let size = (
-            rc2k_core::gfx::render_scale::scaled(width as usize, percent) as i32,
-            rc2k_core::gfx::render_scale::scaled(height as usize, percent) as i32,
-        );
-        self.ensure_high(size, (width, height))?;
-        let gl = &self.gl;
-        gl.disable(SCISSOR_TEST);
-        let high = self.high.as_ref().expect("made above");
-        let into = match self.frame_high {
-            None => {
-                gl.bind_framebuffer(READ_FRAMEBUFFER, self.framebuffer);
-                gl.bind_framebuffer(DRAW_FRAMEBUFFER, high.framebuffer[0]);
-                gl.blit_colour((width, height), size, true);
-                0
+        let viewport = pixels(frame.drawn(target, screen));
+        let (framebuffer, colour, size, clear) = match target {
+            Surface::Screen => (self.framebuffer, self.colour, viewport, false),
+            Surface::Small => {
+                let small = self.small.as_mut().expect("made before");
+                let clear = std::mem::replace(&mut small.depth_is_new, false);
+                (small.framebuffer, small.colour, small.size, clear)
             }
-            Some(held) => {
-                let into = 1 - held;
-                gl.bind_framebuffer(FRAMEBUFFER, high.framebuffer[into]);
-                gl.viewport(0, 0, size.0, size.1);
-                self.bind_merge_inputs(held);
-                self.draw_quad(
-                    &self.merge_quad,
-                    true,
-                    Some(Placement {
-                        fit: [0.0, 0.0, 1.0, 1.0],
-                        bars: true,
-                        sharp: true,
-                    }),
-                );
-                into
+            Surface::High(n) => {
+                let high = self.high.as_mut().expect("made before");
+                let clear = std::mem::replace(&mut high.depth_is_new, false);
+                (high.framebuffer[n], high.colour[n], viewport, clear)
             }
         };
         let gl = &self.gl;
-        let high = self.high.as_mut().expect("made above");
-        gl.bind_framebuffer(FRAMEBUFFER, high.framebuffer[into]);
-        gl.viewport(0, 0, size.0, size.1);
-        if std::mem::replace(&mut high.depth_is_new, false) {
+        gl.bind_framebuffer(FRAMEBUFFER, framebuffer);
+        gl.viewport(0, 0, viewport.0, viewport.1);
+        if clear {
             gl.depth_mask(true);
             gl.clear_depth(1.0);
             gl.clear(DEPTH_BIT);
         }
-        let kept_framebuffer = high.kept_framebuffer;
-        let larger = Through {
-            slot: Slot::High,
-            framebuffer: high.framebuffer[into],
-            colour: high.colour[into],
+        let through = Through {
+            slot: target.slot(),
+            framebuffer,
+            colour,
             size,
-            viewport: size,
+            viewport,
             percent,
         };
-        self.draw_batches_through(batches, (width, height), &larger)?;
-        let gl = &self.gl;
-        gl.bind_framebuffer(FRAMEBUFFER, self.framebuffer);
-        gl.viewport(0, 0, width, height);
-        let own = Through {
-            slot: Slot::Screen,
-            framebuffer: self.framebuffer,
-            colour: self.colour,
-            size: (width, height),
-            viewport: (width, height),
-            percent: 100,
-        };
-        self.draw_batches_through(batches, (width, height), &own)?;
-        self.plain_state();
-        let gl = &self.gl;
-        gl.bind_framebuffer(READ_FRAMEBUFFER, self.framebuffer);
-        gl.bind_framebuffer(DRAW_FRAMEBUFFER, kept_framebuffer);
-        gl.blit_colour((width, height), (width, height), false);
-        gl.bind_framebuffer(FRAMEBUFFER, self.framebuffer);
-        self.frame_high = Some(into);
-        Ok(())
+        self.draw_batches_through(batches, pixels(screen), &through)
     }
 
     /// The merge's textures bound: the frame's picture on unit 0, the kept one on 2 and the larger
@@ -310,4 +299,9 @@ impl Gpu {
         self.gl
             .tex_sub_image_2d((0, first as i32), (width, (last - first + 1) as i32), rows);
     }
+}
+
+/// A frame size as the GL's call arguments take it.
+fn pixels(size: FrameSize) -> (i32, i32) {
+    (size.width as i32, size.height as i32)
 }

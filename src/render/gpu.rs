@@ -24,7 +24,7 @@ mod uploads;
 #[cfg(target_os = "android")]
 pub use self::device::probe_early;
 pub use self::device::{make_device, size_targets, software_phone, start, stop, wanted};
-use self::multisample::{MultisampledTargets, Slot};
+use self::multisample::MultisampledTargets;
 use self::pipelines::*;
 
 use super::background::Picture;
@@ -40,6 +40,10 @@ use crate::platform::ffi::sdl_gpu::{
     TextureUsage, Transfer, TransferUsage, VertexAttribute, VertexFormat,
 };
 use crate::program_log::log;
+use rc2k_core::gfx::scaled_frame::{
+    self, Filter, FrameSize, HighFrame, ScaledFrame, Slot, SmallFrame, Step, Surface,
+    scaled_rectangle,
+};
 use rc2k_core::gfx::texture_levels;
 use std::cell::Cell;
 use std::collections::HashMap;

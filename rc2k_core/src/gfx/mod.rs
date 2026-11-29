@@ -21,6 +21,7 @@ pub mod raster;
 pub mod render_scale;
 pub mod resolutions;
 pub mod sampling_levels;
+pub mod scaled_frame;
 pub mod screen_fit;
 pub mod screen_modes;
 pub mod screen_wash;

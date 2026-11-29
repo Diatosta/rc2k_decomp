@@ -35,8 +35,8 @@ pub struct Part {
     /// The percent of the screen's size the part's 3D is drawn at (`FlushPlan::scale`).
     pub scale: u32,
     /// The percent of the frame's size a menu part's 3D is drawn at when that is larger than the
-    /// frame (`FlushPlan::menu_high`); 0 for none.
-    pub high: u32,
+    /// frame (`FlushPlan::menu_high`).
+    pub high: Option<u32>,
 }
 
 /// A part made ready to draw.
@@ -388,7 +388,7 @@ mod tests {
                 background: Underlay::None,
                 size: (320, 240),
                 scale: 100,
-                high: 0,
+                high: None,
             }));
             if numbers.below(2) == 0 {
                 jobs.push(Job::ShowTarget { menu: false });
@@ -519,7 +519,7 @@ mod tests {
             background: Underlay::Held,
             size: (4, 8),
             scale: 100,
-            high: 0,
+            high: None,
         };
         let Job::Draw(b) = batched(&mut opacity, Job::Draw(part), same_size) else {
             panic!("a part not drawn");
@@ -584,7 +584,7 @@ mod tests {
             ),
             size: (8, 8),
             scale: 100,
-            high: 0,
+            high: None,
         };
         let Job::Draw(b) = batched(&mut Opacity::default(), Job::Draw(part), same_size) else {
             panic!("a part not drawn");

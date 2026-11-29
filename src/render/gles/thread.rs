@@ -158,7 +158,7 @@ impl Front {
             background: underlay,
             size: self.size,
             scale,
-            high: menu_high.unwrap_or(0),
+            high: menu_high,
         }));
     }
 

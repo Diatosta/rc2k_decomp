@@ -57,6 +57,30 @@ pub fn covered(at: usize, full: usize, small: usize) -> impl Iterator<Item = (us
     })
 }
 
+/// The most a menu's 3D is drawn at, in percent of the frame's size.
+pub const MENU_HIGH_MOST: u32 = 400;
+
+/// The percent of the screen's size the 3D of a flush takes: the chosen share in a race, the
+/// whole screen elsewhere.
+pub fn flush_share(racing: bool, chosen: u32) -> u32 {
+    if racing { chosen } else { 100 }
+}
+
+/// The percent of a menu's frame its 3D is drawn at so that it is as sharp as the window shows
+/// it: the frame placed `placed_width` pixels wide in the window (the frame is `frame_width`),
+/// times the chosen share.
+pub fn window_share(placed_width: u64, frame_width: u64, chosen: u32) -> u32 {
+    let enlarged = placed_width * 100 / frame_width.max(1);
+    (enlarged * u64::from(chosen) / 100).min(u64::from(MENU_HIGH_MOST)) as u32
+}
+
+/// The percent of the frame's size a menu flush's 3D is drawn at, when the window shows the
+/// frame (`window_share`, 0 when it is shown at its own size or less) larger than it is; none in
+/// a race.
+pub fn menu_high(window_share: u32, racing: bool) -> Option<u32> {
+    (window_share > 100 && !racing).then_some(window_share)
+}
+
 /// Whether `percent` is the default (left out of the options file).
 pub(crate) fn is_default(percent: &u32) -> bool {
     *percent == DEFAULT
@@ -143,6 +167,26 @@ mod tests {
             150
         );
         assert!(toml::from_str::<Display>(&format!("{old}\nrender_scale = 201")).is_err());
+    }
+
+    #[test]
+    fn the_menus_larger_3d_follows_the_window() {
+        // A 640 wide frame shown 1920 wide, at the default share: three times.
+        assert_eq!(window_share(1920, 640, 100), 300);
+        assert_eq!(window_share(1920, 640, 50), 150);
+        assert_eq!(window_share(1920, 640, 200), 400);
+        assert_eq!(window_share(5000, 640, 200), MENU_HIGH_MOST);
+        assert_eq!(window_share(640, 0, 100), MENU_HIGH_MOST);
+        assert_eq!(menu_high(300, false), Some(300));
+        assert_eq!(menu_high(100, false), None);
+        assert_eq!(menu_high(0, false), None);
+        assert_eq!(menu_high(300, true), None);
+    }
+
+    #[test]
+    fn a_race_takes_the_chosen_share_and_the_rest_the_whole_screen() {
+        assert_eq!(flush_share(true, 75), 75);
+        assert_eq!(flush_share(false, 75), 100);
     }
 
     #[test]

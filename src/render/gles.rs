@@ -24,7 +24,7 @@ mod targets;
 mod textures;
 mod thread;
 
-use self::multisample::{Slot, Through};
+use self::multisample::Through;
 use self::sources::*;
 pub use self::thread::Front;
 #[cfg(handheld)]
@@ -45,6 +45,9 @@ use crate::platform::ffi::gl::Gles;
 use crate::program_log::log;
 use rc2k_core::draw_calls::pixel::BlendFactor;
 use rc2k_core::draw_calls::pixel::{Comparison, Mixing};
+use rc2k_core::gfx::scaled_frame::{
+    self, Filter, FrameSize, HighFrame, ScaledFrame, Slot, SmallFrame, Step, Surface,
+};
 use rc2k_core::gfx::texture_levels;
 use std::collections::HashMap;
 use std::ffi::CStr;

@@ -96,18 +96,10 @@ impl Gpu {
         (self.colour, self.targets_made, (self.width, self.height))
     }
 
-    /// Draws the commands over the target: the retained background first if one is noted, then
-    /// the canvas's written rows (`rows`, one flag a row; `None` to look at every row).
-    /// The small targets (at least the screen's size, or the share's when larger), made or made
-    /// again.
-    pub(super) fn ensure_small(&mut self, percent: u32) -> Result<(), String> {
-        // Large enough for the screen's picture too (a share under 100 draws in the corner).
-        let size = (
-            (rc2k_core::gfx::render_scale::scaled(self.width as usize, percent) as u32)
-                .max(self.width),
-            (rc2k_core::gfx::render_scale::scaled(self.height as usize, percent) as u32)
-                .max(self.height),
-        );
+    /// The small targets, made or made again at the frame's target size (at least the screen's,
+    /// for the picture so far).
+    pub(super) fn ensure_small(&mut self, frame: SmallFrame) -> Result<(), String> {
+        let size = (frame.target.width, frame.target.height);
         if self.small.as_ref().is_some_and(|s| s.size == size) {
             return Ok(());
         }
@@ -136,14 +128,9 @@ impl Gpu {
         Ok(())
     }
 
-    /// The written pixels of `layer` (the canvas, or the background) over the target, in an open
-    /// pass.
-    /// The larger targets of a menu's 3D at `percent` of the frame's size, made or made again.
-    pub(super) fn ensure_menu_high(&mut self, percent: u32) -> Result<(), String> {
-        let size = (
-            rc2k_core::gfx::render_scale::scaled(self.width as usize, percent) as u32,
-            rc2k_core::gfx::render_scale::scaled(self.height as usize, percent) as u32,
-        );
+    /// The larger targets of a menu's 3D, made or made again.
+    pub(super) fn ensure_menu_high(&mut self, frame: HighFrame) -> Result<(), String> {
+        let size = (frame.size.width, frame.size.height);
         if self.menu_high.as_ref().is_some_and(|h| h.size == size) {
             return Ok(());
         }
@@ -223,6 +210,8 @@ impl Gpu {
         Ok(())
     }
 
+    /// The written pixels of `layer` (the canvas, or the background) over the target, in an open
+    /// pass.
     pub(in crate::render) fn draw_overlay(&self, pass: &sdl_gpu::RenderPass, layer: Texture) {
         pass.bind_pipeline(self.overlay);
         pass.bind_fragment_sampler(layer, self.nearest);

@@ -19,21 +19,6 @@ const MAX_LOD: u32 = 0x813B;
 const LINEAR_MIPMAP_NEAREST: i32 = 0x2701;
 const LINEAR_MIPMAP_LINEAR: i32 = 0x2703;
 
-/// Which of the 3D's single-sample targets a multisampled one stands in for.
-#[derive(Clone, Copy)]
-pub(super) enum Slot {
-    /// The screen's own target.
-    Screen,
-    /// The target of a 3D drawn at another share of the screen's size.
-    Small,
-    /// The target of a menu's larger 3D.
-    High,
-}
-
-impl Slot {
-    const COUNT: usize = 3;
-}
-
 /// The multisampled frame buffer object of one slot.
 pub(super) struct MultisampledTarget {
     framebuffer: u32,
@@ -136,7 +121,7 @@ impl Gpu {
         self.ensure_multisampled(through.slot, through.size, samples)?;
         let gl = &self.gl;
         gl.disable(SCISSOR_TEST);
-        let target = self.multisampled.slots[through.slot as usize]
+        let target = self.multisampled.slots[through.slot.index()]
             .as_mut()
             .expect("made above");
         let (framebuffer, clear) = (
@@ -196,7 +181,7 @@ impl Gpu {
     ) -> Result<(), String> {
         let gl = &self.gl;
         let target =
-            self.multisampled.slots[slot as usize].get_or_insert_with(|| MultisampledTarget {
+            self.multisampled.slots[slot.index()].get_or_insert_with(|| MultisampledTarget {
                 framebuffer: gl.gen_framebuffer(),
                 colour: gl.gen_renderbuffer(),
                 depth: gl.gen_renderbuffer(),

@@ -25,11 +25,8 @@ pub(super) struct Flush {
     runs: crate::render::canvas_rows::Runs,
     batches: Batches,
     vertex_bytes: u32,
-    /// The 3D's share of the screen's size, and whether it goes through the small targets.
-    percent: u32,
-    smaller: bool,
-    /// A menu's 3D drawn larger, at this percent.
-    high: Option<u32>,
+    /// How the 3D is drawn: whole, at a share of the screen's size, or a menu's larger.
+    frame: ScaledFrame,
     /// The samples a pixel of this flush's 3D has: 1 (the plain passes) or the chosen number.
     samples: u32,
 }
@@ -37,7 +34,7 @@ pub(super) struct Flush {
 impl Flush {
     /// Whether the 3D is drawn in the colour target's own pass, and not through other targets.
     fn draws_in_target_pass(&self) -> bool {
-        !self.smaller && self.high.is_none() && self.samples == 1
+        self.frame == ScaledFrame::Whole && self.samples == 1
     }
 }
 
@@ -134,27 +131,22 @@ impl Gpu {
             stride,
             background_picture.as_ref().map(Picture::rows),
         )?;
-        // The 3D of a race at a share of the screen's size: drawn into the small targets and
-        // enlarged over the screen (the debug cuts and the check draw it whole).
-        let smaller = percent != 100
-            && !batches.batches.is_empty()
-            && !cuts.scene
-            && !cuts.half
-            && self.check.is_none();
-        if smaller {
-            self.ensure_small(percent)?;
-        }
-        // A menu's 3D at the window's size, not the frame's.
-        let high = menu_high.filter(|_| {
-            percent == 100
-                && !batches.batches.is_empty()
+        // The 3D of a race at a share of the screen's size drawn into the small targets, a menu's
+        // at the window's size into the larger ones (the debug cuts and the check draw it whole).
+        let screen = FrameSize::new(self.width, self.height);
+        let frame = ScaledFrame::plan(&scaled_frame::Request {
+            screen,
+            share: percent,
+            menu_high: menu_high.filter(|_| !crate::gfx::draw2d::quad_check::only_2d()),
+            through_targets: !batches.batches.is_empty()
                 && !cuts.scene
                 && !cuts.half
-                && self.check.is_none()
-                && !crate::gfx::draw2d::quad_check::only_2d()
+                && self.check.is_none(),
         });
-        if let Some(high) = high {
-            self.ensure_menu_high(high)?;
+        match frame {
+            ScaledFrame::Whole => {}
+            ScaledFrame::Small(small) => self.ensure_small(small)?,
+            ScaledFrame::High(high) => self.ensure_menu_high(high)?,
         }
         // Multisampling (the debug cuts and the check draw it whole, as the plain passes).
         let samples = if self.samples > 1
@@ -169,7 +161,9 @@ impl Gpu {
             1
         };
         if samples > 1 {
-            self.ensure_multisampled_for(smaller, high)?;
+            for (slot, size) in frame.multisampled(screen) {
+                self.ensure_multisampled(slot, size)?;
+            }
         }
         cuts.apply(&mut batches);
         Ok(Flush {
@@ -181,9 +175,7 @@ impl Gpu {
             runs,
             batches,
             vertex_bytes,
-            percent,
-            smaller,
-            high,
+            frame,
             samples,
         })
     }
@@ -350,8 +342,9 @@ impl Gpu {
         copy.end();
     }
 
-    /// The render passes: the colour target's own (the overlays and the 3D), the menu's larger
-    /// 3D, the small 3D enlarged over it, and the check's second drawing.
+    /// The render passes: the colour target's own (the overlays and the 3D), the scaled frame's
+    /// (a menu's larger 3D, or the small 3D enlarged over the screen), and the check's second
+    /// drawing.
     fn render_passes(
         &mut self,
         buffer: &sdl_gpu::CommandBuffer,
@@ -361,13 +354,8 @@ impl Gpu {
         let clear_depth = std::mem::replace(&mut self.depth_is_new, false);
         let check_targets = self.check_targets();
         self.target_pass(buffer, flush, pipelines, clear_depth);
-        if let Some(percent) = flush.high {
-            self.menu_high_passes(buffer, flush, pipelines, percent);
-        }
-        if flush.smaller {
-            self.small_passes(buffer, flush, pipelines);
-        }
-        if flush.samples > 1 && !flush.smaller && flush.high.is_none() {
+        self.scaled_passes(buffer, flush, pipelines);
+        if flush.samples > 1 && flush.frame == ScaledFrame::Whole {
             let drawn = (Slot::Screen, self.colour, None, 100);
             self.draw_multisampled(buffer, flush, pipelines, drawn);
         }
@@ -388,9 +376,8 @@ impl Gpu {
     ) {
         let cuts = flush.cuts;
         let batches = &flush.batches;
-        let down = |n: i32| (n as i64 * i64::from(percent) / 100) as i32;
-        let up = |n: i32| ((n as i64 * i64::from(percent) + 99) / 100) as i32;
-        let (full_width, full_height) = (up(self.width as i32), up(self.height as i32));
+        let [_, _, full_width, full_height] =
+            scaled_rectangle([0, 0, self.width as i32, self.height as i32], percent);
         buffer.push_vertex_uniform(0, &[self.width as f32, self.height as f32]);
         pass.bind_vertex_buffer(self.vertices);
         let mut last_pipeline = None;
@@ -422,8 +409,9 @@ impl Gpu {
                 last_sampling = Some(sampling);
             }
             if let Some([left, top, right, bottom]) = batch.scissor {
-                let (x0, y0) = (down(left as i32), down(top as i32));
-                pass.set_scissor(x0, y0, up(right as i32) - x0, up(bottom as i32) - y0);
+                let [x0, y0, x1, y1] =
+                    scaled_rectangle([left, top, right, bottom].map(|n| n as i32), percent);
+                pass.set_scissor(x0, y0, x1 - x0, y1 - y0);
                 scissored = true;
             } else if scissored {
                 pass.set_scissor(0, 0, full_width, full_height);
@@ -479,91 +467,115 @@ impl Gpu {
         pass.end();
     }
 
-    /// A menu's 3D drawn larger than the frame: over the picture so far enlarged (or what an
-    /// earlier flush of the frame left), then the same 3D in the frame's own picture.
-    fn menu_high_passes(
+    /// The scaled frame's passes, in the order its plan gives: a race's 3D at a share of the
+    /// screen's size (the picture so far made smaller or larger, the 3D drawn over it, the
+    /// result brought back to the screen's size; the 3D may blend with what the screen held), or
+    /// a menu's 3D larger than the frame (over the picture so far enlarged or what an earlier
+    /// flush of the frame left, then the same 3D in the frame's own picture, which the 2D after
+    /// it is drawn over, and what it then holds kept to tell where that 2D is).
+    fn scaled_passes(
         &mut self,
         buffer: &sdl_gpu::CommandBuffer,
         flush: &Flush,
         pipelines: &[Pipeline],
-        percent: u32,
     ) {
-        let Some(mut high) = self.menu_high.take() else {
+        let steps = flush.frame.steps(self.frame_high);
+        if steps.is_empty() {
             return;
-        };
-        let full = (self.width, self.height);
-        let size = high.size;
-        // The picture so far enlarged (or, when an earlier flush of the frame drew 3D, what
-        // that left, with the 2D drawn since in its place) is what the 3D is drawn over.
-        let into = match self.frame_high {
-            None => {
-                buffer.blit(self.colour, full, high.colour[0], size, true);
-                0
-            }
-            Some(held) => {
-                let into = 1 - held;
-                let inputs = (self.merge, self.colour, self.smooth, self.nearest);
-                Self::merge_into(buffer, inputs, &high, high.colour[held], high.colour[into]);
-                into
-            }
-        };
-        if flush.samples > 1 {
-            let larger = (Slot::High, high.colour[into], Some(size), percent);
-            self.draw_multisampled(buffer, flush, pipelines, larger);
-        } else {
-            let clear = std::mem::replace(&mut high.depth_is_new, false);
-            let pass = buffer.begin_render_pass(high.colour[into], high.depth, clear);
-            pass.set_viewport(size.0 as f32, size.1 as f32);
-            self.draw_batches(buffer, &pass, flush, pipelines, percent);
-            pass.end();
         }
-        // The same 3D in the frame's own picture, which the 2D after it is drawn over, and
-        // what it then holds kept to tell where that 2D is.
-        if flush.samples > 1 {
-            let own = (Slot::Screen, self.colour, None, 100);
-            self.draw_multisampled(buffer, flush, pipelines, own);
-        } else {
-            let pass = buffer.begin_render_pass(self.colour, self.depth, false);
-            self.draw_batches(buffer, &pass, flush, pipelines, 100);
-            pass.end();
+        let full = FrameSize::new(self.width, self.height);
+        let frame = flush.frame;
+        let drawn = |surface| frame.drawn(surface, full);
+        let size = |surface| {
+            let FrameSize { width, height } = drawn(surface);
+            (width, height)
+        };
+        let full_size = size(Surface::Screen);
+        let mut small = self.small.take();
+        let mut high = self.menu_high.take();
+        for step in steps {
+            match step {
+                Step::ScreenInto { into, filter } => {
+                    let (to, _) = self.surface_textures(&small, &high, into);
+                    buffer.blit(
+                        self.colour,
+                        full_size,
+                        to,
+                        size(into),
+                        filter == Filter::Linear,
+                    );
+                }
+                Step::Merge { held, into } => {
+                    let high = high.as_ref().expect("made in the plan");
+                    let inputs = (self.merge, self.colour, self.smooth, self.nearest);
+                    Self::merge_into(buffer, inputs, high, high.colour[held], high.colour[into]);
+                }
+                Step::Draw { target, percent } => {
+                    let (colour, depth) = self.surface_textures(&small, &high, target);
+                    // The whole screen's own target is drawn into without a viewport.
+                    let viewport = (target != Surface::Screen).then(|| size(target));
+                    if flush.samples > 1 {
+                        let multisampled = (target.slot(), colour, viewport, percent);
+                        self.draw_multisampled(buffer, flush, pipelines, multisampled);
+                    } else {
+                        let clear = match target {
+                            Surface::Screen => false,
+                            Surface::Small => std::mem::replace(
+                                &mut small.as_mut().expect("made in the plan").depth_is_new,
+                                false,
+                            ),
+                            Surface::High(_) => std::mem::replace(
+                                &mut high.as_mut().expect("made in the plan").depth_is_new,
+                                false,
+                            ),
+                        };
+                        let pass = buffer.begin_render_pass(colour, depth, clear);
+                        if let Some((width, height)) = viewport {
+                            pass.set_viewport(width as f32, height as f32);
+                        }
+                        self.draw_batches(buffer, &pass, flush, pipelines, percent);
+                        pass.end();
+                    }
+                }
+                Step::ScreenFrom { from, filter } => {
+                    let (from_colour, _) = self.surface_textures(&small, &high, from);
+                    buffer.blit(
+                        from_colour,
+                        size(from),
+                        self.colour,
+                        full_size,
+                        filter == Filter::Linear,
+                    );
+                }
+                Step::Keep { into } => {
+                    let kept = high.as_ref().expect("made in the plan").kept;
+                    buffer.blit(self.colour, full_size, kept, full_size, false);
+                    self.frame_high = Some(into);
+                }
+            }
         }
-        buffer.blit(self.colour, full, high.kept, full, false);
-        self.frame_high = Some(into);
-        self.menu_high = Some(high);
+        self.small = small;
+        self.menu_high = high;
     }
 
-    /// The 3D at a share of the screen's size: the picture so far made smaller (or larger), the
-    /// 3D drawn over it, the result brought back to the screen's size: nearest when enlarging,
-    /// the bilinear filter when reducing (exactly the mean of four pixels at 200 percent). The
-    /// 3D may blend with what the screen held.
-    fn small_passes(
-        &mut self,
-        buffer: &sdl_gpu::CommandBuffer,
-        flush: &Flush,
-        pipelines: &[Pipeline],
-    ) {
-        let percent = flush.percent;
-        let Some(mut small) = self.small.take() else {
-            return;
-        };
-        let full = (self.width, self.height);
-        let part = (
-            rc2k_core::gfx::render_scale::scaled(full.0 as usize, percent) as u32,
-            rc2k_core::gfx::render_scale::scaled(full.1 as usize, percent) as u32,
-        );
-        buffer.blit(self.colour, full, small.colour, part, false);
-        if flush.samples > 1 {
-            let smaller = (Slot::Small, small.colour, Some(part), percent);
-            self.draw_multisampled(buffer, flush, pipelines, smaller);
-        } else {
-            let clear = std::mem::replace(&mut small.depth_is_new, false);
-            let pass = buffer.begin_render_pass(small.colour, small.depth, clear);
-            pass.set_viewport(part.0 as f32, part.1 as f32);
-            self.draw_batches(buffer, &pass, flush, pipelines, percent);
-            pass.end();
+    /// The colour and depth textures of `surface`, among the screen's and the plan's targets.
+    fn surface_textures(
+        &self,
+        small: &Option<Small>,
+        high: &Option<MenuHigh>,
+        surface: Surface,
+    ) -> (Texture, Texture) {
+        match surface {
+            Surface::Screen => (self.colour, self.depth),
+            Surface::Small => {
+                let small = small.as_ref().expect("made in the plan");
+                (small.colour, small.depth)
+            }
+            Surface::High(n) => {
+                let high = high.as_ref().expect("made in the plan");
+                (high.colour[n], high.depth)
+            }
         }
-        buffer.blit(small.colour, part, self.colour, full, percent > 100);
-        self.small = Some(small);
     }
 
     /// The check's second drawing of the frame into its own targets.

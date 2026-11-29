@@ -206,38 +206,42 @@ impl Gpu {
 
     /// The part's 3D: larger than the frame for a menu, at a share of it for a race, else whole
     /// (half under the `half` cut).
-    fn draw_scene(&mut self, batches: &Batches, size: (i32, i32), scale: u32, high: u32) {
+    fn draw_scene(&mut self, batches: &Batches, size: (i32, i32), scale: u32, high: Option<u32>) {
         if batches.batches.is_empty() || self.cuts.scene {
             return;
         }
-        if high > 100 && scale == 100 && !self.cuts.half {
-            if let Err(why) = self.draw_batches_high(batches, size, high) {
-                crate::fatal::raise::end(
-                    "render::gles",
-                    crate::errors::BadInput(Box::leak(why.into_boxed_str())),
-                );
+        let screen = FrameSize::new(size.0 as u32, size.1 as u32);
+        let frame = ScaledFrame::plan(&scaled_frame::Request {
+            screen,
+            share: scale,
+            menu_high: high,
+            through_targets: !self.cuts.half,
+        });
+        let made = match frame {
+            ScaledFrame::Whole => {
+                let through = Through {
+                    slot: Slot::Screen,
+                    framebuffer: self.framebuffer,
+                    colour: self.colour,
+                    size,
+                    viewport: if self.cuts.half {
+                        (size.0 / 2, size.1 / 2)
+                    } else {
+                        size
+                    },
+                    percent: if self.cuts.half { 50 } else { 100 },
+                };
+                self.draw_through_or_fatal(batches, size, &through);
+                return;
             }
-        } else if scale != 100 && !self.cuts.half {
-            if let Err(why) = self.draw_batches_small(batches, size, scale) {
-                crate::fatal::raise::end(
-                    "render::gles",
-                    crate::errors::BadInput(Box::leak(why.into_boxed_str())),
-                );
-            }
-        } else {
-            let through = Through {
-                slot: Slot::Screen,
-                framebuffer: self.framebuffer,
-                colour: self.colour,
-                size,
-                viewport: if self.cuts.half {
-                    (size.0 / 2, size.1 / 2)
-                } else {
-                    size
-                },
-                percent: if self.cuts.half { 50 } else { 100 },
-            };
-            self.draw_through_or_fatal(batches, size, &through);
+            ScaledFrame::Small(small) => self.ensure_small(small),
+            ScaledFrame::High(large) => self.ensure_high(large, screen),
+        };
+        if let Err(why) = made.and_then(|()| self.draw_scaled(batches, screen, frame)) {
+            crate::fatal::raise::end(
+                "render::gles",
+                crate::errors::BadInput(Box::leak(why.into_boxed_str())),
+            );
         }
     }
 

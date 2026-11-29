@@ -4,7 +4,8 @@
 //! frame is larger than the screen and is scaled down with an area filter (every screen pixel
 //! the mean of the pixels it covers).
 
-use rc2k_core::gfx::render_scale::{covered, scaled, source};
+use rc2k_core::gfx::render_scale::{covered, source};
+use rc2k_core::gfx::scaled_frame::FrameSize;
 use std::sync::{Mutex, MutexGuard};
 
 struct SmallBuffers {
@@ -36,7 +37,8 @@ impl Small {
         height: usize,
         percent: u32,
     ) -> Self {
-        let (w, h) = (scaled(width, percent), scaled(height, percent));
+        let drawn = FrameSize::new(width as u32, height as u32).scaled(percent);
+        let (w, h) = (drawn.width as usize, drawn.height as usize);
         let mut b = SMALL
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);

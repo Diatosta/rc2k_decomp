@@ -10,21 +10,6 @@
 
 use super::*;
 
-/// Which of the 3D's target sets a multisampled pair belongs to.
-#[derive(Clone, Copy)]
-pub(super) enum Slot {
-    /// The screen's own colour target.
-    Screen,
-    /// The target of a 3D drawn at another share of the screen's size.
-    Small,
-    /// The target of a menu's larger 3D.
-    High,
-}
-
-impl Slot {
-    const COUNT: usize = 3;
-}
-
 /// The multisampled colour and depth that go with one single-sample colour target.
 pub(super) struct Multisampled {
     colour: Texture,
@@ -92,37 +77,18 @@ impl Gpu {
         });
     }
 
-    /// The multisampled targets the flush's 3D goes through, made or made again (the small
-    /// targets, or the menu's larger ones and the screen's, or the screen's alone).
-    pub(super) fn ensure_multisampled_for(
-        &mut self,
-        smaller: bool,
-        high: Option<u32>,
-    ) -> Result<(), String> {
-        let screen = (self.width, self.height);
-        let small = self.small.as_ref().map(|small| small.size);
-        let large = self.menu_high.as_ref().map(|large| large.size);
-        match (smaller, high.is_some()) {
-            (true, _) => self.ensure_multisampled(Slot::Small, small.expect("made in the plan")),
-            (false, true) => {
-                self.ensure_multisampled(Slot::High, large.expect("made in the plan"))?;
-                self.ensure_multisampled(Slot::Screen, screen)
-            }
-            (false, false) => self.ensure_multisampled(Slot::Screen, screen),
-        }
-    }
-
     /// The multisampled targets of `slot` at `size`, made or made again, and the copy's pipeline.
     pub(super) fn ensure_multisampled(
         &mut self,
         slot: Slot,
-        size: (u32, u32),
+        size: FrameSize,
     ) -> Result<(), String> {
+        let size = (size.width, size.height);
         let samples = self.samples;
         if self.copy.is_none() {
             self.copy = self.make_copy_pipeline()?;
         }
-        if self.multisampled.slots[slot as usize]
+        if self.multisampled.slots[slot.index()]
             .as_ref()
             .is_some_and(|held| held.size == size)
         {
@@ -155,7 +121,7 @@ impl Gpu {
             size,
             depth_is_new: Cell::new(true),
         };
-        if let Some(old) = self.multisampled.slots[slot as usize].replace(made) {
+        if let Some(old) = self.multisampled.slots[slot.index()].replace(made) {
             self.device.release_texture(old.colour);
             self.device.release_texture(old.depth);
         }
@@ -196,7 +162,7 @@ impl Gpu {
         pipelines: &[Pipeline],
         (slot, into, viewport, percent): (Slot, Texture, Option<(u32, u32)>, u32),
     ) {
-        let targets = self.multisampled.slots[slot as usize]
+        let targets = self.multisampled.slots[slot.index()]
             .as_ref()
             .expect("made in the flush's plan");
         let copying = buffer.begin_plain_pass(targets.colour);
