@@ -10,8 +10,8 @@ use rc2k_core::system::time::Millis;
 /// With 5 s gone the learning stops and the control stays as it was. The chosen item's prompt
 /// (string 0x3BE) is drawn while `DrawWork.blink` is 1. The first button, hat direction or (for
 /// accelerate, brake, left and right) axis that moves from the controller's rest goes into the
-/// player's profile. Space stops it with nothing, and
-/// so does a pad's Back held for a second (let go sooner it is learnt as a button).
+/// player's profile. Space stops it with nothing; Delete or Backspace, and a pad's Back held for
+/// a second (let go sooner it is learnt as a button), take the row's binding away.
 /// Refuses a player without its record.
 pub fn learn_axis(
     o: crate::owners::Owners<'static>,
@@ -60,12 +60,14 @@ pub fn learn_axis(
             &mut crate::text::draw_text::GameCanvas::new(gfx),
         )?;
     }
-    // Space cancels; else what moved from the controller's rest is learnt into the player's
-    // profile for the controller.
-    if crate::input::take_key::take_key(input) == rc2k_core::input::scan_codes::SPACE {
+    // Space cancels, Delete and Backspace clear the row; else what moved from the controller's
+    // rest is learnt into the player's profile for the controller.
+    let key_ending = l::key_ending(crate::input::take_key::take_key(input));
+    if key_ending == Some(l::Ending::Stop) {
         controls.learning.set(None);
         return Ok(());
     }
+    let mut clear = key_ending == Some(l::Ending::Clear);
     let Some(row) = rc2k_core::input::profile::Row::of_control(learning.control) else {
         return Err(crate::errors::BadInput("a learned control past the bindings").into());
     };
@@ -80,15 +82,12 @@ pub fn learn_axis(
     let mut now = now;
     let mut found = None;
     if kind == rc2k_core::input::profile::Kind::Pad {
-        // A pad's Back held for a second cancels, as Space does; let go sooner it is a button
-        // like another to learn. While it is down nothing else is looked at.
+        // A pad's Back held for a second clears the row, as Delete does; let go sooner it is a
+        // button like another to learn. While it is down nothing else is looked at.
         let clock = crate::clock::tick_count::tick_count(&o.system.session.picture_clock);
         match back_hold(input, now.buttons >> BACK_BUTTON & 1 != 0, clock) {
             BackHold::Held => return Ok(()),
-            BackHold::Cancelled => {
-                controls.learning.set(None);
-                return Ok(());
-            }
+            BackHold::Cleared => clear = true,
             BackHold::Tapped if row.takes_axis() => {}
             BackHold::Tapped => {
                 found = Some(rc2k_core::input::profile::Learned::Digital(
@@ -100,6 +99,13 @@ pub fn learn_axis(
             BackHold::Up => {}
         }
         now.buttons &= !(1 << BACK_BUTTON);
+    }
+    if clear {
+        crate::input::profiles::with_profile(input, current, controller, |profile| {
+            rc2k_core::input::profile::clear(profile, row);
+        });
+        controls.learning.set(None);
+        return Ok(());
     }
     let rest = crate::input::profiles::learning_rest(input, &now);
     let found =
@@ -116,20 +122,20 @@ pub fn learn_axis(
 /// The pad's Back in the profiles' numbering of a gamepad's buttons.
 const BACK_BUTTON: u8 = 6;
 
-/// How long the pad's Back is held to cancel a learning (ms).
-const BACK_CANCEL_MS: u32 = 1000;
+/// How long the pad's Back is held to clear a row's binding while it is learnt (ms).
+const BACK_CLEAR_MS: u32 = 1000;
 
 /// What the pad's Back is doing in a learning.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum BackHold {
     Up,
     Held,
-    Cancelled,
+    Cleared,
     Tapped,
 }
 
 /// Follows the pad's Back through a learning: `down` now, at the clock's reading `now`. Held for
-/// `BACK_CANCEL_MS` it cancels; let go before that it was a tap.
+/// `BACK_CLEAR_MS` it clears; let go before that it was a tap.
 fn back_hold(input: &Input, down: bool, now: Millis) -> BackHold {
     use std::sync::atomic::Ordering::Relaxed;
     let since = &input.learn_back_since;
@@ -145,9 +151,9 @@ fn back_hold(input: &Input, down: bool, now: Millis) -> BackHold {
             BackHold::Held
         }
         (true, began) => {
-            if now.since(Millis::new((began - 1) as u32)) >= BACK_CANCEL_MS {
+            if now.since(Millis::new((began - 1) as u32)) >= BACK_CLEAR_MS {
                 since.store(0, Relaxed);
-                BackHold::Cancelled
+                BackHold::Cleared
             } else {
                 BackHold::Held
             }
@@ -232,16 +238,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_pad_back_held_a_second_cancels_and_a_tap_is_learnt() {
+    fn a_pad_back_held_a_second_clears_and_a_tap_is_learnt() {
         let input = Input::new();
         assert_eq!(back_hold(&input, false, Millis::new(100)), BackHold::Up);
         assert_eq!(back_hold(&input, true, Millis::new(200)), BackHold::Held);
         assert_eq!(back_hold(&input, true, Millis::new(1199)), BackHold::Held);
         assert_eq!(
             back_hold(&input, true, Millis::new(1200)),
-            BackHold::Cancelled
+            BackHold::Cleared
         );
-        // let go after the cancel: nothing more
+        // let go after the clear: nothing more
         assert_eq!(back_hold(&input, false, Millis::new(1300)), BackHold::Up);
         // a short press and release
         assert_eq!(back_hold(&input, true, Millis::new(2000)), BackHold::Held);
@@ -257,8 +263,8 @@ mod tests {
         let input = Input::new();
         let start = 0xFFFF_FFF0;
         assert_eq!(back_hold(&input, true, Millis::new(start)), BackHold::Held);
-        let later = Millis::new(start).after(BACK_CANCEL_MS);
-        assert_eq!(later.get(), BACK_CANCEL_MS - 0x10);
-        assert_eq!(back_hold(&input, true, later), BackHold::Cancelled);
+        let later = Millis::new(start).after(BACK_CLEAR_MS);
+        assert_eq!(later.get(), BACK_CLEAR_MS - 0x10);
+        assert_eq!(back_hold(&input, true, later), BackHold::Cleared);
     }
 }

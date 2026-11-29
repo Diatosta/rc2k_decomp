@@ -70,6 +70,16 @@ pub fn with_profile<R>(
     Some(f(use_profile(list, &id, info.kind)))
 }
 
+/// Player `player`'s profile for the controller at place `controller` put back to the defaults a
+/// controller of its kind gets (nothing when there is no such controller).
+pub fn reset_to_defaults(input: &Input, player: u32, controller: u32) {
+    let Some((_, info)) = identity(input, controller) else {
+        return;
+    };
+    let reset = |profile: &mut Profile| profile.reset(info.kind);
+    with_profile(input, player, controller, reset);
+}
+
 /// What player `player`'s buttons on the controller at place `controller` are drawn with: the
 /// pictures (none when the player has them as numbers, or the controller is none or unknown to
 /// the program) and the profile's bindings (for the menu controls).

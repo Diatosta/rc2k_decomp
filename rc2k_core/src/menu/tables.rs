@@ -93,7 +93,7 @@ mod tests {
     #[test]
     fn counts() {
         assert_eq!(MENUS.len(), 99);
-        assert_eq!(MENUS.iter().map(|m| m.items.len()).sum::<usize>(), 608);
+        assert_eq!(MENUS.iter().map(|m| m.items.len()).sum::<usize>(), 612);
         assert_eq!(MENUS.iter().filter(|m| !m.referenced).count(), 8);
         assert_eq!(LISTS.len(), 304);
         assert_eq!(LISTS.iter().filter(|l| !l.referenced).count(), 10);
@@ -120,8 +120,9 @@ mod tests {
     // The menus' hash changed with the typed fields (`Behind`, `Link`, `passed_over`: their debug
     // text differs; the list screens' page steps name what the screen is for); every item's words were compared with the numbers the table had before and
     // are the same. It changed again with the graphics page's added items (anisotropic filtering,
-    // anti-aliasing and sharp scaling rows, the button to the page's second part). The lists' hash is as it was.
-    const FROZEN_MENUS: u64 = 0x7c65_4c16_058a_ba3f;
+    // anti-aliasing and sharp scaling rows, the button to the page's second part) and the buttons
+    // pages' default controls item. The lists' hash is as it was.
+    const FROZEN_MENUS: u64 = 0x6751_9b30_5b57_fdef;
     const FROZEN_LISTS: u64 = 0xa9db_5fd8_cdce_a49a;
 
     /// A list screen's page steps know what the screen is for: the menus whose items name a save
@@ -200,13 +201,13 @@ mod tests {
         let items = || MENUS.iter().flat_map(|m| m.items);
         let behind = |b| items().filter(|i| i.behind == b).count();
         assert_eq!(behind(Behind::NothingEither), 273);
-        assert_eq!(behind(Behind::RightButton), 172);
+        assert_eq!(behind(Behind::RightButton), 176);
         assert_eq!(behind(Behind::Nothing), 157);
         assert_eq!(behind(Behind::CentredButton), 6);
         assert_eq!(behind(Behind::OwnButton) + behind(Behind::Sprite), 0);
         let links = |l| items().flat_map(|i| i.links).filter(|&k| k == l).count();
         assert_eq!(links(Link::Ask), 278);
-        assert_eq!(links(Link::None), 644);
+        assert_eq!(links(Link::None), 652);
         assert_eq!(items().filter(|i| i.passed_over).count(), 2);
         assert_eq!(items().filter(|i| i.sprites == ItemSprite::None).count(), 1);
     }

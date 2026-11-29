@@ -172,6 +172,7 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
             axes_items::learn_row(o, slot);
             Ok(())
         }
+        ItemFn::DefaultControls => axes_items::reset_to_default_controls(o),
         ItemFn::AxesLoop => player_axes_loop::run(o),
         ItemFn::AdvancedLoop => crate::menu::advanced_loop::run(o),
         ItemFn::SaveCodeLoop => crate::save_code::page::run(o),

@@ -16,6 +16,7 @@ off = "não"
 h_shifter = "caixa em H"
 button_icons = "ícones dos botões"
 engine_vibration = "vibração do motor"
+default_controls = "controlos por omissão"
 
 [joystick_axis]
 x = "eixo x"

@@ -154,6 +154,19 @@ pub fn toggle_engine_vibration(o: crate::owners::Owners<'static>) -> Result<(), 
     Ok(())
 }
 
+/// The buttons page's "default controls" item: the chosen controller's profile back to what a
+/// newly chosen controller of its kind gets (nothing with no controller chosen).
+pub fn reset_to_default_controls(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
+    let data = o.data;
+    let menus = o.menus;
+    let current = menus.screens.event.read().current_player;
+    let controller = crate::menu::player_settings::current(menus, data)?
+        .get()
+        .controller;
+    crate::input::profiles::reset_to_defaults(o.input, current, controller);
+    Ok(())
+}
+
 /// How many pages of controls the buttons page has.
 fn pages(shifter: bool) -> usize {
     Row::pages(shifter, ROWS_PER_PAGE)

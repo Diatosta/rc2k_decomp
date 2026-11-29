@@ -20,6 +20,7 @@ the switches of the command line are on [Running and options](Running-and-option
 - **Full play with a pad**, with the controller's own button pictures, profiles per controller,
   wheels, an H shifter and rumble: [Controllers and input](#controllers-and-input).
 - **Plain stereo is the one way sound is placed**: the 3D sound and EAX options of the advanced audio page, their reverb rooms and the output's 3D placing are gone; an options file that names them loads as the same sound mode in plain stereo: [Sound](#sound).
+- **Controller bindings that swap, clear and reset**: [Controllers and input](#controllers-and-input).
 - **An on-screen keyboard** for typing with a pad: [Controllers and input](#controllers-and-input).
 - **Auto-saving**: two switches on the advanced page, off at first, write each finished stage's replay and a
   championship's saved game on their own into auto files (twenty replays, ten saved games), shown as an "Auto" page of the
@@ -250,6 +251,11 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
   original; the controller page's "engine vibration" row (on at first, set for each player and
   controller) leaves that out, so a wheel feels
   only the road: [Controllers](Controllers#engine-vibration).
+- **Bindings that swap, clear and reset.** On the buttons page, learning a button or hat direction
+  that another driving action already has swaps the two (as the keyboard page does), so a button
+  never drives two actions; the H shifter's gears and the menu controls swap inside their own
+  groups. Delete or Backspace, or a pad's Back held for a second, clears the row being learnt,
+  and a "default controls" item puts the controller's profile back to what a newly chosen controller gets: [Controllers](Controllers#setting-up-a-controller-for-driving).
 - **On-screen keyboard** for typing with a pad: below or above the field, one tile a key, the
   typed text in a line at the top (stars for a password), pages of symbols and accented letters.
   A system with its own screen keyboard shows that one instead.

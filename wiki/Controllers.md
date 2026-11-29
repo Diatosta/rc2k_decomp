@@ -113,7 +113,11 @@ In the game's options, each player has a controller page, an axes list with a pa
   from where it rests or a side of an axis). Then the rows learnt with a button or a hat
   direction: steer left, steer right, accelerate, brake, gear up, gear down, handbrake, camera,
   pause, lights and reset car (the game has no wipers: the original reads no wipers key). An axis row and a button row of the same control both
-  count. With the H shifter switched on the buttons page has a page of rows for the
+  count. A button or hat direction learnt for one of these rows that another of them already has
+  swaps places with it (the other row gets what the learnt row had, or nothing), so one input never
+  drives two actions; the gears of the H shifter and the menu controls are groups of their own
+  and swap the same way inside them, while a driving action and a menu control may share an
+  input. With the H shifter switched on the buttons page has a page of rows for the
   shifter's gears (see "The H shifter"). The last page, "menus: ...", sets what the menus take from
   this controller: enter, back, up, down, left, right, third answer and Tab. Each row learns a
   button or a hat direction as the others do. A control left unbound keeps the controller's own
@@ -122,7 +126,10 @@ In the game's options, each player has a controller page, an axes list with a pa
   the default for that control stops working. The menus take the profile of whichever player has
   used the controller (a controller in the menus belongs to no player). The left stick of a
   gamepad, Start leaving a race and the keyboard are not changed. "Undo changes" puts the page's profile back as it was
-  when the page was entered.
+  when the page was entered. "Default controls" puts the player's profile for this controller
+  back to what a newly chosen controller of its kind gets (the bindings, axis settings, wheel
+  switch, shifter switch and button pictures of [Profiles](#profiles)); "Undo changes" then brings
+  back what the page was entered with.
 
 The texts of the axes pages and of the new rows are not in the language file: the game reads
 them from a file of its own for each language, `assets/locale/<language>.rc2k.toml`, built into
@@ -211,9 +218,10 @@ Learning a button, a hat direction or an axis (the page asks for the control for
 takes what moves from where the controller rests when the learning starts, so a pedal that rests
 at the end of its travel, a clutch for one, is not taken for the axis you moved. A button held
 when the learning starts (the one that opened it) counts only once it has been let go and
-pressed again. When nothing comes in five seconds, or space is pressed, or a gamepad's Back
-(Select) is held for a second, the control stays as it was; Back let go sooner is learnt like
-another button.
+pressed again. When nothing comes in five seconds, or space is pressed, the control stays as it
+was. Delete or Backspace, or a gamepad's Back (Select) held for a second, clears the row's
+binding instead (a digital row its button or hat direction, an axis row its axis; a cleared menu
+control is the controller's default again); Back let go sooner is learnt like another button.
 
 ### Profiles
 

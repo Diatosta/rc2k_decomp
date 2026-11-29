@@ -71,6 +71,8 @@ pub mod id {
     pub const ICON_STYLES: u32 = FIRST + 0x90;
     /// The controller page's switch for the engine's part of the force feedback.
     pub const ENGINE_VIBRATION: u32 = FIRST + 0x89;
+    /// The buttons page's item that puts the controller's bindings back to the defaults.
+    pub const DEFAULT_CONTROLS: u32 = FIRST + 0x8A;
     /// The hints beside the pictures of a question or the on-screen keyboard: yes, no, type,
     /// delete, cancel, done.
     pub const HINTS: u32 = FIRST + 0x98;
@@ -351,6 +353,7 @@ pub const KEYS: &[(&str, u32)] = &[
     ("network.host_left", id::HOST_LEFT),
     ("button_icons", id::BUTTON_ICONS),
     ("engine_vibration", id::ENGINE_VIBRATION),
+    ("default_controls", id::DEFAULT_CONTROLS),
     ("graphics.frame_limit", id::FRAME_LIMIT),
     ("graphics.no_limit", id::NO_LIMIT),
     ("graphics.display", id::DISPLAY),
