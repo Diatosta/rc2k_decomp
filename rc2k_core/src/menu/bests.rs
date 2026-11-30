@@ -91,6 +91,16 @@ mod tests {
         assert!(takes_record(6, 5) && !takes_record(5, 5) && takes_record(0, u32::MAX));
     }
 
+    /// A player's race with no time (left, or driven by the computer) makes no list whose tenth
+    /// is a real time, and takes no stage record (its figure is 0).
+    #[test]
+    fn no_time_makes_no_list() {
+        use crate::menu::event::NO_TIME;
+        assert!(!makes_time(NO_TIME, NO_TIME - 1));
+        assert!(!makes_time(NO_TIME, 0));
+        assert!(!takes_record(0, 0));
+    }
+
     #[test]
     fn record_entries_entered() {
         struct Log(Vec<String>);

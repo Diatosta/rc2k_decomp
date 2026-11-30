@@ -309,7 +309,9 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
 - **Pause** (a key or a button) asks the same "leave?" question as Escape, where the original
   waited for a key.
 - The developers' debug pages are a window over the game ([The debug window](The-debug-window));
-  not on 32-bit Windows or the handheld.
+  not on 32-bit Windows or the handheld. Its Driving tab puts the computer driver at the players'
+  wheels and runs the game 1x to 16x, at any moment of a race; a race the computer drove does not
+  count for the times and records, and a replay of it plays back as driven.
 
 ## Sound
 

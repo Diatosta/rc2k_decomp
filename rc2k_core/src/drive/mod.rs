@@ -2,6 +2,7 @@
 
 pub mod camera_views;
 pub mod clocks;
+pub mod computer_at_wheel;
 pub mod computer_driver;
 pub mod controls;
 pub mod countdown;

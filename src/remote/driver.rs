@@ -470,60 +470,6 @@ fn chat_lines(o: &Owners<'static>) -> String {
         .join("|")
 }
 
-/// Whether the computer drives the players' cars (`drive on`).
-static AUTODRIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Whether the computer drives the players' cars, as it drives its own
-/// (`drive::read_car_controls`).
-pub fn autodrive() -> bool {
-    AUTODRIVE.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-/// The steps without a new checkpoint after which the computer at a player's wheel asks
-/// for the reset (about 10 s), and how long it holds the reset key (the game resets after
-/// 100 steps held while slow, `drive::reset_request`).
-const STALLED_STEPS: u32 = 1000;
-const RESET_HELD_STEPS: u32 = 150;
-
-/// The computer's progress at a player's wheel: the furthest checkpoint, the steps since
-/// it, the steps the reset key is still held.
-static PROGRESS: std::sync::Mutex<(u32, u32, u32)> = std::sync::Mutex::new((0, 0, 0));
-
-/// The keys the computer at a player's wheel adds this step, the car at `checkpoint`: the
-/// reset key (`RESET_KEY`) while it holds it, after `STALLED_STEPS` without progress (the
-/// computer's own reversing does not always free a car, and its fourth switch, which
-/// would ask for more, is read by nothing).
-pub fn autodrive_keys(race: &Race, checkpoint: u32) -> u32 {
-    let mut p = PROGRESS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let (best, since, held) = &mut *p;
-    if checkpoint > *best || checkpoint + 50 < *best {
-        // On, or a new stage (the checkpoint far behind).
-        (*best, *since) = (checkpoint, 0);
-    } else {
-        *since += 1;
-    }
-    if *held > 0 {
-        *held -= 1;
-        if *held == 0 {
-            crate::program_log::log(&format!(
-                "remote: the reset key let go at checkpoint {checkpoint} (stage time {})",
-                race.shared.car().stage_time
-            ));
-        }
-        return rc2k_core::drive::controls::RESET_KEY;
-    }
-    if *since >= STALLED_STEPS {
-        crate::program_log::log(&format!(
-            "remote: stalled at checkpoint {checkpoint}: the reset key held"
-        ));
-        (*since, *held) = (0, RESET_HELD_STEPS);
-        return rc2k_core::drive::controls::RESET_KEY;
-    }
-    0
-}
-
 /// How many checkpoints ahead `state`'s target is.
 const LOOK_AHEAD: usize = 12;
 /// And its near target, for a slow car in a sharp turn.
@@ -672,9 +618,30 @@ fn run(o: &Owners<'static>, line: &str) {
         ("chat", []) => Some(chat_lines(o)),
         // The game's own computer driver at the player's car's wheel (`tools/remote.py pilot`).
         ("drive", [switch @ ("on" | "off")]) => {
-            AUTODRIVE.store(*switch == "on", std::sync::atomic::Ordering::Relaxed);
+            crate::drive::pilot::set_on(*switch == "on");
             Some("ok".to_string())
         }
+        // The debug window shown or hidden (Ctrl+F11), and the left mouse button pressed or let go
+        // at a place of the window (in separate frames, a click), for tests of its pages.
+        ("debugui", []) => {
+            crate::debug::overlay::toggle_ui();
+            Some("ok".to_string())
+        }
+        ("mouse", [x, y, state @ ("down" | "up")]) => {
+            x.parse().ok().zip(y.parse().ok()).map(|(x, y)| {
+                sdl_input::push_mouse_button(x, y, *state == "down");
+                "ok".to_string()
+            })
+        }
+        // The game's clock speed at any moment (the debug window's game speed, 1 to 16).
+        ("speed", [n]) => n
+            .parse::<u32>()
+            .ok()
+            .filter(|n| (1..=16).contains(n))
+            .map(|n| {
+                crate::clock::game_speed::set_speed(n);
+                "ok".to_string()
+            }),
         // The 3D's renderer swapped in game: `gpu`, `gl` or `software`.
         ("renderer", [name]) => crate::render::choice::parse(name).map(|wish| {
             #[cfg(not(handheld))]
@@ -863,25 +830,17 @@ pub fn shots_loading(
     race.frame.counter_mut().show = 0;
 }
 
-/// The speed asked for with `RC2K_SPEED=N` (1 when unset or not a number from 2 to 100000):
-/// the game's clock runs N times the wall clock and its sleeps and frame waits are N times
-/// shorter, so scripted runs take a fraction of the wall time. Races that must be exactly
-/// repeatable are also held (`RC2K_HELD_RACE`): the simulation then reads the held clock
-/// and does not see the speed.
-pub fn speed() -> u32 {
-    static SPEED: OnceLock<u32> = OnceLock::new();
-    *SPEED.get_or_init(|| {
-        std::env::var("RC2K_SPEED")
-            .ok()
-            .and_then(|s| s.parse::<u32>().ok())
-            .filter(|n| (2..=100_000).contains(n))
-            .unwrap_or(1)
-    })
-}
-
-/// A wait of `milliseconds` of the game's time, in wall microseconds at the asked speed.
-pub fn wall_micros(milliseconds: u32) -> u64 {
-    u64::from(milliseconds) * 1000 / u64::from(speed())
+/// The speed a run starts at, asked for with `RC2K_SPEED=N` (1 when unset or not a number from 2 to
+/// 100000): the game's clock runs N times the wall clock and its sleeps and frame waits are N
+/// times shorter (`clock::game_speed`), so scripted runs take a fraction of the wall time. Races
+/// that must be exactly repeatable are also held (`RC2K_HELD_RACE`): the simulation then reads
+/// the held clock and does not see the speed.
+pub fn starting_speed() -> u32 {
+    std::env::var("RC2K_SPEED")
+        .ok()
+        .and_then(|s| s.parse::<u32>().ok())
+        .filter(|n| (2..=100_000).contains(n))
+        .unwrap_or(1)
 }
 
 /// With `RC2K_HELD_RACE` (a check: two runs of a driven race the same tick for tick,
@@ -922,7 +881,7 @@ pub fn race_loading(race: &Race, effects: &crate::effects::owner::Effects) {
         return;
     }
     reseed(&race.shared.random, effects);
-    AUTODRIVE.store(true, std::sync::atomic::Ordering::Relaxed);
+    crate::drive::pilot::set_on(true);
     HELD_CLOCK.store(0, std::sync::atomic::Ordering::Relaxed);
 }
 
@@ -1211,11 +1170,6 @@ pub fn refresh_rate(real: Option<f64>) -> Option<f64> {
         .ok()
         .and_then(|s| s.parse::<f64>().ok())
         .or(real)
-}
-
-/// `duration` of the wall clock as milliseconds of the game's clock at the asked speed.
-pub fn scaled_millis(duration: std::time::Duration) -> u128 {
-    duration.as_micros() * u128::from(speed()) / 1000
 }
 
 /// The window's picture, when a `wshot` asked for it and this frame is the one to take it from:

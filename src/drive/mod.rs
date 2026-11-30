@@ -38,6 +38,7 @@ mod pack_inputs;
 mod pause_until_key;
 pub(crate) mod pedal_inputs;
 mod pick_replay_camera;
+pub(crate) mod pilot;
 pub(crate) mod play_inputs;
 mod play_inputs_if;
 pub(crate) mod play_race;

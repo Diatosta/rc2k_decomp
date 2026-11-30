@@ -13,6 +13,8 @@ ImGui, and adds a few pages of its own.
 | --- | --- |
 | Ctrl+F11 | shows or hides the window, in a race and in the menus |
 | Ctrl+F12 | freezes the race (the simulation stops, the picture is still drawn) or lets it go |
+| Ctrl+F9 | puts the computer driver at the players' wheels, or gives them back (the Driving tab) |
+| Ctrl+F10 | doubles the game's speed (1x, 2x, 4x, 8x, 16x, then 1x again) |
 
 The freeze is also a tick box in the window. While the window has the keyboard (a filter box
 is being typed in, for example) the game does not see those keys.
@@ -40,6 +42,7 @@ The window's size, place and open tabs are remembered in `var/imgui.ini`.
 | GPU | Tick boxes that each remove one kind of GPU work from the next frames (fog, alpha test, texture lookups, blending ...), to see what it costs in frame rate. The picture is wrong while a box is ticked; that is the point. |
 | Kstar modes | The developers' special display modes, one section each: the car's faces by group, the camera's record, a car's light places, the road's height around the car, the sun's place on the screen, the course seen from above. |
 | Switches | The variables the developers cycled with the numeric keypad, as controls, each with a note on what reads it; also the light switch the developers held the O key for (objects of light kind 2 lit without their strength), which the key no longer does in a race. |
+| Driving | Two switches for any moment of a race: **computer drives** (the game's own computer driver takes the players' cars; off gives the keys back at once) and **game speed** (1x to 16x in whole steps). See below. |
 | Rivals | The table of the other drivers that ended the display page. |
 | Effects | The effects code's own debug page (rain, snow, spray, windscreen). |
 | Dyno | A graph of the current car: drive force by speed for each gear, the drag, the gearbox's shift points and an acceleration test. Measured once per car; the car's state is put back afterwards. |
@@ -52,6 +55,27 @@ While the [stage editor](Stage-editor) is open the window shows its panel instea
 
 Next to the tabs is a "Probe points" box: ticked, it marks in the race where the physics asks
 for the height of the ground under the car.
+
+## Driving: the computer at the wheel and the game's speed
+
+**Computer drives** puts the game's computer driver, the one that drives the rivals, at the
+wheel of every player's car in a race. It can be switched on and off at any moment; off, the
+player's keys, pad or wheel have the car again at once. A car the computer cannot free is reset
+as a player would reset it, with the reset key.
+
+The inputs the computer gives are recorded in the race's replay as a player's would be, so a race
+driven this way, with the switch toggled as often as you like, plays back as it was driven.
+
+**A race the computer drove at any moment does not count.** The car's stage time is dropped as
+if the player had not finished (the results show no time), and its record figure and the times
+at its splits are kept out of it, so no best time, stage record or best line comes from it. The
+replay of the race can still be saved. Rivals' own races in the same event are not changed.
+The tab says which cars the computer has driven in the race.
+
+**Game speed** runs the game's clock faster, from 1x (the default) to 16x, changed at any moment.
+The simulation is the same: the same ticks, only more of them each second, and the game's clock
+goes on from where it was, with no jump. The waits between frames shorten too. Sound plays at its own
+pace. A race played at a faster speed counts as any other.
 
 ## Things to know
 

@@ -52,6 +52,8 @@ pub(crate) mod dev_front_end;
 #[cfg(debug_ui)]
 mod display_rows;
 #[cfg(debug_ui)]
+mod driving;
+#[cfg(debug_ui)]
 mod dyno;
 #[cfg(debug_ui)]
 mod effects_page;
