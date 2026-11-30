@@ -224,4 +224,5 @@ pub fn release_all_textures(gfx: &crate::gfx::owner::Gfx) {
     crate::logfile::write_line::log_text(b"SVM: Release all textures", true, 2);
     release_pool(1, gfx);
     release_pool(0, gfx);
+    crate::render::mirror::forget();
 }
