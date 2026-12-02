@@ -99,13 +99,15 @@ pub fn rows(row: u32, count: u32, on: bool) -> u32 {
     }
 }
 
-/// The stage choice's sub-table on (5 or more, unsigned, to 0) or back (below 1, signed,
-/// to 5).
-pub fn stage_sub(s: u32, up: bool) -> u32 {
+/// The stage choice's sub-table on (the last of the `rallies`, or past it, unsigned, to 0) or
+/// back (below 1, signed, to the last). A group has the game's six rallies and the mods' after
+/// them.
+pub fn stage_sub(s: u32, up: bool, rallies: u32) -> u32 {
+    let last = rallies.wrapping_sub(1);
     if up {
-        if s >= 5 { 0 } else { s + 1 }
+        if s >= last { 0 } else { s + 1 }
     } else if (s as i32) < 1 {
-        5
+        last
     } else {
         s - 1
     }
@@ -248,6 +250,14 @@ mod tests {
     }
 
     #[test]
+    fn the_mods_rallies_follow_the_games_six() {
+        assert_eq!(stage_sub(5, true, 8), 6);
+        assert_eq!(stage_sub(7, true, 8), 0);
+        assert_eq!(stage_sub(0, false, 8), 7);
+        assert_eq!(stage_sub(6, false, 8), 5);
+    }
+
+    #[test]
     fn controllers_and_rows() {
         assert_eq!(
             (
@@ -259,15 +269,15 @@ mod tests {
         );
         assert_eq!(
             (
-                stage_sub(5, true),
-                stage_sub(0, false),
+                stage_sub(5, true, 6),
+                stage_sub(0, false, 6),
                 stage_number(6, true),
                 stage_number(1, false)
             ),
             (0, 5, 1, 6)
         );
         assert_eq!(
-            (stage_sub(u32::MAX, true), stage_number(u32::MAX, false)),
+            (stage_sub(u32::MAX, true, 6), stage_number(u32::MAX, false)),
             (0, 6)
         );
         assert_eq!(

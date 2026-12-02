@@ -132,9 +132,8 @@ pub fn apply(
         for block in &filled.blocks {
             match tables[block.table] {
                 Target::Stages(t) => t.with(|t| {
-                    let all = t.stages.as_flattened_mut();
                     for (n, e) in block.entries.iter().enumerate() {
-                        all.get_mut(block.first + n)
+                        t.entry_mut(block.first + n)
                             .ok_or(BadInput("a made-up time past its table"))?
                             .fill_made_up(e, block.time_at == 0x18);
                     }

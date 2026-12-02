@@ -8,6 +8,7 @@ use super::fingerprint::{Area, Fingerprint, fingerprint};
 use super::looks;
 use super::manifest::Manifest;
 use super::overlay::{ARCHIVE_ENDING, FOLDER, checked_key};
+use super::rally::{Rally, id_of_key};
 
 /// A mod that passed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -20,6 +21,8 @@ pub struct Accepted {
     /// How many files of each kind the mod holds, the kinds in order.
     pub holds: Vec<(Area, usize)>,
     pub fingerprint: Fingerprint,
+    /// The rallies the mod adds (`rallies/<id>.toml`), in the order of their file names.
+    pub rallies: Vec<Rally>,
 }
 
 /// What the overlay's resolved path may hold at most (the game's path buffer).
@@ -130,6 +133,7 @@ pub fn assess(found: &Found<'_>, base_len: usize, read: &mut Read<'_>) -> Result
     looks_files(&pairs, read)?;
     let behaviour = behaviour_files(&pairs, read)?;
     let fingerprint = fingerprint(behaviour.iter().map(|(k, b)| (k.as_str(), b.as_slice())));
+    let rallies = rallies_of(&manifest.id, &behaviour)?;
     let mut holds: Vec<(Area, usize)> = Vec::new();
     for (_, key) in &keyed {
         let area = Area::of(key);
@@ -145,7 +149,28 @@ pub fn assess(found: &Found<'_>, base_len: usize, read: &mut Read<'_>) -> Result
         keys: keyed.into_iter().map(|(_, key)| key).collect(),
         holds,
         fingerprint,
+        rallies,
     })
+}
+
+/// The rallies among the mod's data files; the first reason one is not a rally the game can run.
+fn rallies_of(
+    mod_id: &super::id::ModId,
+    behaviour: &[(String, Vec<u8>)],
+) -> Result<Vec<Rally>, String> {
+    let mut found: Vec<(&str, &[u8])> = behaviour
+        .iter()
+        .filter_map(|(key, bytes)| Some((id_of_key(key)?, bytes.as_slice())))
+        .collect();
+    found.sort_unstable_by_key(|(id, _)| *id);
+    found
+        .into_iter()
+        .map(|(id, bytes)| {
+            let text = std::str::from_utf8(bytes)
+                .map_err(|_| format!("rallies/{id}.toml is not UTF-8 text"))?;
+            Rally::parse(mod_id, id, text)
+        })
+        .collect()
 }
 
 /// "3 pictures, 1 course files": the kinds a mod holds, for a line.
@@ -369,6 +394,53 @@ mod tests {
         let e = assess(&found, 0, &mut |_, _| Err("permission denied".into())).unwrap_err();
         assert!(
             e.contains("cdat00c") && e.contains("permission denied"),
+            "{e}"
+        );
+    }
+
+    const RALLY: &str = "name = \"Tour\"\n[[stage]]\ncourse = 41\n[[stage]]\ncourse = 42\n[[stage]]\ncourse = 43\n[[stage]]\ncourse = 44\n[[stage]]\ncourse = 45\n[[stage]]\ncourse = 46\n";
+
+    fn with_rallies(given: &[(&str, &str)]) -> Result<Accepted, String> {
+        let list = files(&given.iter().map(|(n, _)| *n).collect::<Vec<_>>());
+        let found = Found {
+            folder: "night",
+            archive: false,
+            manifest: Ok(MANIFEST),
+            files: &list,
+        };
+        assess(&found, 0, &mut |path, _| {
+            let text = given.iter().find(|(n, _)| *n == path).map(|(_, t)| *t);
+            Ok(text.map_or_else(|| body(path), |t| t.as_bytes().to_vec()))
+        })
+    }
+
+    #[test]
+    fn rallies_are_read_in_the_order_of_their_names_and_belong_to_the_fingerprint() {
+        let m = with_rallies(&[
+            ("rallies/b.toml", RALLY),
+            ("rallies/a.toml", &RALLY.replace("Tour", "First")),
+        ])
+        .unwrap();
+        let names: Vec<_> = m
+            .rallies
+            .iter()
+            .map(|r| (r.id.as_str(), r.name.as_str()))
+            .collect();
+        assert_eq!(names, [("a", "First"), ("b", "Tour")]);
+        assert_eq!(holds_text(&m.holds), "2 data files");
+        let other = with_rallies(&[
+            ("rallies/b.toml", &RALLY.replace("45", "46")),
+            ("rallies/a.toml", &RALLY.replace("Tour", "First")),
+        ])
+        .unwrap();
+        assert_ne!(m.fingerprint, other.fingerprint);
+    }
+
+    #[test]
+    fn a_bad_rally_refuses_its_whole_mod_naming_the_file() {
+        let e = with_rallies(&[("rallies/b.toml", &RALLY.replace("41", "40"))]).unwrap_err();
+        assert!(
+            e.contains("rallies/b.toml") && e.contains("course 40"),
             "{e}"
         );
     }

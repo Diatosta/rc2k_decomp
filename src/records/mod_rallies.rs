@@ -1,0 +1,207 @@
+//! The rallies the mods in force add, as stage tables: each is a table of the stage choice
+//! (a header and six stages, as the game's twelve) whose records are copies of the original
+//! stages' records, so a stage has its own name, description, map and pictures. What differs is
+//! the record's best-times slot, which is the rally's own (past the game's 36), so the rally's
+//! best times and record holders are its own and the game's are not touched, and the way each
+//! stage is driven.
+//!
+//! They are in none of the game's files: the best times and holders are kept in
+//! `var\rc2k_mods.toml` (`crate::saves::mod_records`).
+
+use crate::memory::session::Run as _;
+use crate::mods::ModRally;
+use crate::records::stages_store::{EventRecords, Record, RecordRef, RecordTable, StageTables};
+use rc2k_core::mods::rally::{Direction, STAGES};
+
+/// The best-times slot of the first stage of the first rally of the mods: the game's stages
+/// have 0 .. 35.
+pub const FIRST_SLOT: u32 = 36;
+
+/// A mod's rally as a table of the stage choice.
+pub struct ModRallyTable {
+    pub rally: ModRally,
+    /// The text id of the rally's name.
+    pub name_id: u32,
+    /// The slot of the rally's first stage in the best times tables.
+    pub first_slot: u32,
+    /// The header record and the six stages.
+    pub events: EventRecords,
+    /// How each stage is driven.
+    pub directions: [Direction; STAGES],
+    /// The stage record's original best-times slot, by stage (the map and the pictures are by
+    /// that slot).
+    pub original_slots: [u32; STAGES],
+}
+
+/// The record words that belong to a stage's two record holders (`HOLDER_WORDS`) are the
+/// rally's own; the rest are the original stage's.
+fn made_words(stages: &StageTables, rally: &ModRally, n: usize, slot: u32) -> [u32; Record::WORDS] {
+    let stage = rally.rally.stages[n];
+    // The game's forward set is events 6 .. 11, its reverse set events 0 .. 5.
+    let event =
+        stage.track as usize / STAGES + usize::from(stage.direction == Direction::Forward) * 6;
+    let original = &stages.events[event].records[1 + stage.track as usize % STAGES];
+    let mut words = std::array::from_fn(|k| original.bits(k));
+    words[15] = slot;
+    for k in rc2k_core::mods::rally_records::HOLDER_WORDS {
+        words[k] = 0;
+    }
+    words
+}
+
+impl StageTables {
+    /// The rallies of the mods in force.
+    pub fn mod_rallies(&self) -> &[ModRallyTable] {
+        self.mod_rallies.get_or_init(|| {
+            crate::mods::rallies()
+                .into_iter()
+                .enumerate()
+                .map(|(place, rally)| build(self, place, rally))
+                .collect()
+        })
+    }
+
+    pub fn mod_rally_count(&self) -> usize {
+        self.mod_rallies().len()
+    }
+
+    /// The best-times slot of the game's own stage whose map and pictures best-times slot
+    /// `slot` shows: a mod rally's stage shows its original stage's; a slot of the game's is
+    /// its own.
+    pub fn map_slot(&self, slot: u32) -> u32 {
+        let past = slot.wrapping_sub(FIRST_SLOT) as usize;
+        self.mod_rallies()
+            .get(past / STAGES)
+            .map_or(slot, |t| t.original_slots[past % STAGES])
+    }
+
+    /// The way the race of `record` is driven (0 forward, 1 reverse): the stage group's for the
+    /// game's rallies, the rally's own for a mod's.
+    pub fn direction_of(&self, record: RecordRef, group: u32) -> u32 {
+        match record.table {
+            RecordTable::Mod(k) => record
+                .index
+                .checked_sub(1)
+                .and_then(|n| self.mod_rallies().get(k)?.directions.get(n))
+                .map_or(group, |d| d.group()),
+            _ => group,
+        }
+    }
+
+    /// Rally `k` of the mods; the tables only ask for those they have.
+    pub fn mod_rally(&self, k: usize) -> &ModRallyTable {
+        &self.mod_rallies()[k]
+    }
+}
+
+fn build(stages: &StageTables, place: usize, rally: ModRally) -> ModRallyTable {
+    let first_slot = FIRST_SLOT + (place * STAGES) as u32;
+    let name_id = crate::mods::rally_name_id(place);
+    let mut rows = [[0; Record::WORDS]; 7];
+    // The header is the forward set's of the first stage's rally, with this rally's name.
+    let header = &stages.events[6 + rally.rally.stages[0].track as usize / STAGES].records[0];
+    rows[0] = std::array::from_fn(|k| header.bits(k));
+    rows[0][14] = name_id;
+    let mut original_slots = [0; STAGES];
+    for n in 0..STAGES {
+        rows[1 + n] = made_words(stages, &rally, n, first_slot + n as u32);
+        original_slots[n] = rally.rally.stages[n].track;
+    }
+    ModRallyTable {
+        directions: std::array::from_fn(|n| rally.rally.stages[n].direction),
+        rally,
+        name_id,
+        first_slot,
+        events: EventRecords::new(rows),
+        original_slots,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rc2k_core::mods::rally::COURSES;
+
+    /// A rally of the first six courses forward.
+    fn table(directions: [Direction; STAGES]) -> ModRallyTable {
+        use rc2k_core::mods::fingerprint::Fingerprint;
+        use rc2k_core::mods::id::ModId;
+        use rc2k_core::mods::rally::{Rally, Stage};
+        let rally = Rally {
+            id: "t".into(),
+            name: "T".into(),
+            stages: std::array::from_fn(|n| Stage {
+                course: COURSES[n],
+                track: n as u32,
+                direction: directions[n],
+            }),
+        };
+        let mod_id = ModId::new("m").unwrap();
+        build(
+            &StageTables::new(),
+            2,
+            ModRally {
+                id: rally.content_id(&mod_id),
+                fingerprint: Fingerprint(1),
+                rally,
+            },
+        )
+    }
+
+    /// The rally's records are the game's stages' own in the direction asked, with slots of
+    /// the rally's own and no record holders.
+    #[test]
+    fn a_made_stage_is_the_original_with_its_own_slot() {
+        let stages = StageTables::new();
+        let t = table([
+            Direction::Forward,
+            Direction::Reverse,
+            Direction::Forward,
+            Direction::Forward,
+            Direction::Forward,
+            Direction::Reverse,
+        ]);
+        assert_eq!(t.first_slot, FIRST_SLOT + 12);
+        assert_eq!(t.name_id, rc2k_core::strings::own::MOD_FIRST + 2);
+        assert_eq!(t.events.records[0].tag(), 5);
+        assert_eq!(t.events.records[0].name(), t.name_id);
+        for n in 0..STAGES {
+            let made = &t.events.records[1 + n];
+            // The original's forward row (event 6) or reverse row (event 0) of the same track.
+            let event = if t.directions[n] == Direction::Forward {
+                6
+            } else {
+                0
+            };
+            let original = &stages.events[event].records[1 + n];
+            assert_eq!(made.tag(), 0);
+            assert_eq!(made.track(), original.track());
+            assert_eq!(made.name(), original.name());
+            assert_eq!(made.number(), original.number());
+            assert_eq!(made.class_times(), original.class_times());
+            assert_eq!(made.markers(), original.markers());
+            assert_eq!(made.event_slot(), t.first_slot + n as u32);
+            assert_eq!(
+                made.holder(crate::records::stages_store::Holder::Fastest)
+                    .speed,
+                0
+            );
+        }
+        assert_eq!(t.events.end.get(), u32::MAX);
+    }
+
+    /// The core's course list is the game's stage table: every course is a track's stage number,
+    /// and every stage is in both sets (the forward set's events 6 .. 11 and the reverse set's
+    /// 0 .. 5), so a mod rally may drive any of them either way.
+    #[test]
+    fn every_course_is_a_track_the_game_runs_both_ways() {
+        let stages = StageTables::new();
+        for (track, course) in COURSES.iter().enumerate() {
+            assert_eq!(stages.trak_pak.tracks[track].stage.get(), *course);
+            for event in [track / 6, 6 + track / 6] {
+                let row = &stages.events[event].records[1 + track % 6];
+                assert_eq!(row.track() as usize, track, "event {event}");
+            }
+        }
+    }
+}

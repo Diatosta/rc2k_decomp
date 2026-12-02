@@ -300,6 +300,50 @@ pub fn records() -> Vec<rc2k_core::mods::record::ModRecord> {
         .collect()
 }
 
+/// A rally a mod in force adds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModRally {
+    /// `mod:rally`.
+    pub id: rc2k_core::mods::id::ContentId,
+    /// The behaviour fingerprint of the mod it comes from.
+    pub fingerprint: Fingerprint,
+    pub rally: rc2k_core::mods::rally::Rally,
+}
+
+/// The rallies of the mods in force, in the mods' order and each mod's rallies by name: the
+/// order the stage choice lists them in after the game's six.
+pub fn rallies() -> Vec<ModRally> {
+    let guard = state();
+    let Some(s) = guard.as_ref() else {
+        return Vec::new();
+    };
+    s.in_force
+        .iter()
+        .filter_map(|id| s.folders.iter().find(|f| &f.id == id)?.result.as_ref().ok())
+        .flat_map(|accepted| {
+            accepted.rallies.iter().map(|rally| ModRally {
+                id: rally.content_id(&accepted.manifest.id),
+                fingerprint: accepted.fingerprint,
+                rally: rally.clone(),
+            })
+        })
+        .collect()
+}
+
+/// The first text id of a rally's name: the rally's place in `rallies()` after it.
+pub fn rally_name_id(place: usize) -> u32 {
+    rc2k_core::strings::own::MOD_FIRST + place as u32
+}
+
+/// The text of a mod's text id (a rally's name, as the game's text is: Windows-1252, ASCII
+/// here as `Rally::parse` demands); nothing for an id no mod gives.
+pub fn text(id: u32) -> Vec<u8> {
+    let place = (id - rc2k_core::strings::own::MOD_FIRST) as usize;
+    rallies()
+        .get(place)
+        .map_or_else(Vec::new, |r| r.rally.name.clone().into_bytes())
+}
+
 /// The list as it is now, for the options file.
 pub fn list() -> ModList {
     state()

@@ -156,6 +156,39 @@ Not replaced:
 A sample (a gradient menu picture, a checker texture, a beep and a cube for a menu object, all made
 by a script from nothing of the game's) is how the tests prove that the files are taken.
 
+## Rallies made of the game's stages
+
+A mod adds a rally with a file `rallies/<id>.toml` (the id: lower-case letters, digits, `_` and `-`; a mod may have
+many, listed in the order of their file names):
+
+```toml
+name = "Grand Tour"          # at most 28 characters, plain ASCII
+
+[[stage]]                    # exactly six, in the order they are driven
+course = 63                  # the number of the stage's files (level63): one of the game's 36
+direction = "reverse"        # or "forward" (left out: forward); the game runs every stage both ways
+
+[[stage]]
+course = 22
+# ... four more
+```
+
+A stage keeps the original's name, description, map, weather and pictures. The file is one of the mod's data files,
+so it is part of the mod's fingerprint, and a file that is not a rally the game can run (a course that is not one of
+the 36, a direction that is neither, not six stages, a name too long or not ASCII) refuses its mod, naming the file
+and the reason. The rally's content id is `<mod id>:<id>`.
+
+Where it shows: in the stage choice of a single rally and of the time trial, after the game's six rallies (the same
+in both stage sets; the stage panel's "stage 3/6" is the original stage's own number in its rally). The stage page's
+direction for each stage is the rally's, not the set's. The arcade's levels and the championship are the game's own:
+they do not list mod rallies.
+
+Records: `var/rc2k_mods.toml` keeps, for each rally, the ten best times of each stage in the four tables the stage
+pages and races use, and the stage's two record holders, under the content id and the mod's fingerprint. A rally of a
+mod with other behaviour files starts with fresh made-up records, as the game does at first; the old ones are
+replaced when the new are saved, and the game's own `hst.dat` and options are never touched. The file is written
+with the game's other records and kept with the web build's saves.
+
 ## Why a mod is refused
 
 A refused mod is switched off whole; none of its files is looked at. The reasons are in words: the

@@ -435,10 +435,14 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
         ItemFn::SimpleSelectPlayersLoop => simple_select_players_loop::run(o),
         ItemFn::SwitchStageGroup => switch_stage_group::run(o),
         ItemFn::NextStageSub => {
-            stage_choice::next_stage_sub(menus, &mut || stage_choice::draw_stage_map(o))
+            stage_choice::next_stage_sub(menus, stage_choice::rallies_in_group(o), &mut || {
+                stage_choice::draw_stage_map(o)
+            })
         }
         ItemFn::PreviousStageSub => {
-            stage_choice::previous_stage_sub(menus, &mut || stage_choice::draw_stage_map(o))
+            stage_choice::previous_stage_sub(menus, stage_choice::rallies_in_group(o), &mut || {
+                stage_choice::draw_stage_map(o)
+            })
         }
         ItemFn::NextStageNumber => {
             stage_choice::next_stage_number(menus, &mut || stage_choice::draw_stage_map(o))

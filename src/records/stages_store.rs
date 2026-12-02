@@ -300,7 +300,7 @@ impl Record {
     }
 
     /// The record of the options file's dwords `v`.
-    const fn new(v: [u32; Record::WORDS]) -> Self {
+    pub(in crate::records) const fn new(v: [u32; Record::WORDS]) -> Self {
         const fn name(v: &[u32; Record::WORDS], first: usize) -> PlainBuffer<HOLDER_NAME_LEN> {
             let mut bytes = [0; HOLDER_NAME_LEN];
             let mut k = 0;
@@ -559,6 +559,9 @@ pub struct StageTables {
     pub events: [EventRecords; 12],
     /// Bytes nothing names.
     pub tail: PlainBuffer<TAIL_LEN>,
+    /// The rallies the mods in force add (made when first asked for: the mods of a run are
+    /// fixed at its start). They are in no file of the game's: `mod_rallies`.
+    pub mod_rallies: std::sync::OnceLock<Vec<crate::records::mod_rallies::ModRallyTable>>,
 }
 
 /// The tail's bytes.
@@ -598,6 +601,8 @@ impl ImageName for RecordTable {
         match self {
             RecordTable::Championship => 0x735576,
             RecordTable::Event(k) => 0x737FC2 + 0x480 * k as u32,
+            // No place in the old image: past all of it.
+            RecordTable::Mod(k) => 0x800000 + 0x480 * k as u32,
         }
     }
 }
@@ -660,6 +665,9 @@ const GROUP_LISTS: [StageList; 4] = [
     StageList::GroupB,
     StageList::GroupA,
 ];
+
+/// The rallies of a stage group.
+pub const RALLIES_IN_GROUP: usize = 6;
 
 /// The event tables `Event(5)` down to `Event(0)` and a -1.
 const EVENTS_DOWN: [Listed<RecordTable>; 7] = [
@@ -863,13 +871,14 @@ impl StageTables {
             championship_end: PlainDword::new(0xffffffff),
             events,
             tail: PlainBuffer::new(TAIL_BYTES),
+            mod_rallies: std::sync::OnceLock::new(),
         }
     }
 }
 
 impl EventRecords {
     /// An event's table of `rows` and the -1 that ends it.
-    const fn new(rows: [[u32; Record::WORDS]; 7]) -> Self {
+    pub(in crate::records) const fn new(rows: [[u32; Record::WORDS]; 7]) -> Self {
         let mut records = [const { Record::new([0; Record::WORDS]) }; 7];
         let mut n = 0;
         while n < 7 {
@@ -1725,6 +1734,12 @@ impl StageTables {
         let list = GROUP_LISTS
             .get(group as usize)
             .ok_or(BadInput("a stage group past the four"))?;
+        // Past the six rallies of a group are the mods' (the same in both groups).
+        if let Some(k) = (sub as usize).checked_sub(RALLIES_IN_GROUP)
+            && k < self.mod_rally_count()
+        {
+            return Ok(RecordTable::Mod(k));
+        }
         let entry = list
             .entry_on(sub as usize)
             .ok_or(BadInput("a stage list read past the lists"))?;
@@ -1765,6 +1780,8 @@ impl StageTables {
 pub enum RecordTable {
     Championship,
     Event(usize),
+    /// The rally `k` of the mods in force (`mod_rallies`).
+    Mod(usize),
 }
 
 /// A record of a table: row `index`, or (at `index` == the rows' count) the -1 that ends
@@ -1780,6 +1797,7 @@ impl RecordTable {
         match self {
             RecordTable::Championship => &stages.championship,
             RecordTable::Event(k) => &stages.events[k].records,
+            RecordTable::Mod(k) => &stages.mod_rally(k).events.records,
         }
     }
 
@@ -1787,6 +1805,7 @@ impl RecordTable {
         match self {
             RecordTable::Championship => &stages.championship_end,
             RecordTable::Event(k) => &stages.events[k].end,
+            RecordTable::Mod(k) => &stages.mod_rally(k).events.end,
         }
     }
 

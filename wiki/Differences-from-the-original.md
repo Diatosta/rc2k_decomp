@@ -42,6 +42,7 @@ the switches of the command line are on [Running and options](Running-and-option
 - **Errors shown on a panel** in the window, and damaged files no longer ending the game:
   [Saves and files](#saves-and-files).
 - **Mods**: folders (or `.zip` archives) in `mods` whose files replace the game's of the same name, switched on and ordered on the advanced page, from the next start: [Mods](Mods).
+- **Rallies from the game's stages in mods**: a mod's `rallies/<id>.toml` adds a rally of six of the game's stages (any order, each way) to the stage choice of single rally and time trial, with records of its own in `var/rc2k_mods.toml`: [Mods](Mods).
 - **Replays and saved games keep their mods**: refused when the mods that change play differ; a replay checker button in the viewer; saved games also in an own-format file: [Mods](Mods).
 - **Linux, macOS, a handheld and (begun) Android** as well as Windows: [Platforms](#platforms). On Android the race has **touch controls** (a steering area, pedals, handbrake, gears, camera, lights, pause) and the menus take taps and drags: [Android](Android).
 

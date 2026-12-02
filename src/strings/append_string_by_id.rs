@@ -63,6 +63,7 @@ pub fn append_string_by_id(
             driver_name_slot(o.strings, id)?,
         )?),
         Source::Own => Some(own_text(o.strings, id)),
+        Source::Mod => Some(crate::mods::text(id)),
         Source::Table => None,
     };
     match direct {

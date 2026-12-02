@@ -12,6 +12,8 @@ pub mod id;
 pub mod looks;
 pub mod manifest;
 pub mod overlay;
+pub mod rally;
+pub mod rally_records;
 pub mod record;
 pub mod settings;
 pub mod zip;

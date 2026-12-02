@@ -26,6 +26,16 @@ pub(crate) fn is_own(id: u32) -> bool {
     (FIRST..=LAST).contains(&id)
 }
 
+/// The first and last id of a text a mod gives (the name of a rally it adds): the program makes
+/// them at start from the mods in force, so they have no file.
+pub const MOD_FIRST: u32 = 0x2200;
+pub const MOD_LAST: u32 = 0x22FF;
+
+/// Whether `id` is a mod's text.
+pub(crate) fn is_mod_text(id: u32) -> bool {
+    (MOD_FIRST..=MOD_LAST).contains(&id)
+}
+
 /// A page's text ids.
 pub mod id {
     use super::FIRST;

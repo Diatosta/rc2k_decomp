@@ -18,6 +18,10 @@ pub trait FileTable: Sized {
     fn read(b: &[u8]) -> Self;
     /// Into its bytes.
     fn write(&self) -> Vec<u8>;
+    /// Made from the file's bytes `b` again, keeping what the file does not hold.
+    fn read_over(&mut self, b: &[u8]) {
+        *self = Self::read(b);
+    }
 }
 
 /// The records with tag 0, up to the table's -1 (`tag` is record n's first dword; the first

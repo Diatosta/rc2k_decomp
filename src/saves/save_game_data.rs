@@ -21,11 +21,13 @@ pub fn save_game_data(
 /// The two parts on the game's files: whether the best times were written (neither caller,
 /// `system::main_loop` and `menu::arcade_level_end`, reads it).
 pub fn save_in_game(o: Owners<'static>, saves: &Saves) -> Result<bool, Refused> {
-    save_game_data(
+    let written = save_game_data(
         o.menus,
         &mut || crate::saves::options_files::save(o),
         &mut || crate::saves::save_best_times::in_game(saves),
-    )
+    )?;
+    crate::saves::mod_records::save(o)?;
+    Ok(written)
 }
 
 /// The options alone (the options files), written when a page that changes them is left. Not

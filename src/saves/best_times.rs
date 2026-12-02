@@ -99,6 +99,6 @@ impl<T: FileTable + Send> Typed for Owned<T> {
     }
 
     fn set_bytes(&self, b: &[u8]) -> Result<(), BadInput> {
-        self.with(|t| *t = T::read(b))
+        self.with(|t| t.read_over(b))
     }
 }

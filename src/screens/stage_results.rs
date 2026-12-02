@@ -125,7 +125,7 @@ pub fn draw_stage_results(o: Owners<'static>, canvas: &mut dyn Canvas) -> Result
         .record(&o.system.records().stage_tables)?
         .event_slot() as usize;
     let ten = table
-        .with(|t| t.stages.get(slot).copied())?
+        .with(|t| t.at(slot).copied())?
         .ok_or(BadInput("a stage past its best times table"))?;
     let count = rows_of(table, slot)?;
     let names = ten[..count]
