@@ -569,7 +569,7 @@ pub(crate) fn texture_as_bgra(note: &TextureNote) -> Vec<u8> {
 
 /// `pixels`, laid out as `note` says, as bytes of 0xAARRGGBB, its rows without gaps. A pixel
 /// past the end of `pixels` counts as zero bits.
-fn pixels_as_bgra(pixels: &[u8], note: &TextureNote) -> Vec<u8> {
+pub(crate) fn pixels_as_bgra(pixels: &[u8], note: &TextureNote) -> Vec<u8> {
     let mut out = Vec::with_capacity(note.width * note.height * 4);
     // How a pixel's raw bits become 0xAARRGGBB (`rasteriser::to_argb`), worked out once.
     enum Convert {

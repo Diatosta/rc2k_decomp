@@ -117,7 +117,9 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
   carousel) are drawn sharp at the window's size on the GPU renderers.
 - **Replacement textures.** A texture can be replaced by a picture of any size: a PCX of the same name
   at a larger size, or a `TX0900.png` beside it (PNG wins), drawn sharp by the GPU renderer on SDL's GPU API; the
-  game keeps a copy at the texture's own size for everything else. [Replacement textures](Replacement-textures).
+  game keeps a copy at the texture's own size for everything else. What the game paints into a texture
+  (mud on a car's body as finer specks, the windscreen's drops, the HUD's pages) is drawn over its big
+  picture. [Replacement textures](Replacement-textures).
   `hires = false` shows the copies on the GPU too.
 - **Skid marks.** A tyre mark is no longer laid twice in one place when the frame rate is above
   the simulation's 100 ticks a second (it showed as dark squares).

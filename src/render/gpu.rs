@@ -81,6 +81,42 @@ struct CachedTexture {
     big_bytes: u64,
     /// The flush that last drew with it (`Gpu::flushes`).
     used: u64,
+    /// What the game has painted into it, drawn over the big picture.
+    layer: Option<PaintTextures>,
+}
+
+/// What the game has painted into a texture with a big picture (`rc2k_core::gfx::paint_layer`),
+/// on the GPU at the game's copy's size, and what was last sent (to send only the rows that
+/// change).
+struct PaintTextures {
+    colour: Texture,
+    cover: Texture,
+    width: usize,
+    height: usize,
+    /// Whether the paint is a tint drawn as specks.
+    tint: bool,
+    sent_colour: Vec<u8>,
+    sent_cover: Vec<u8>,
+}
+
+impl PaintTextures {
+    /// The bits `scene.frag`'s flags take for drawing it over the picture.
+    fn shader_flags(&self) -> u32 {
+        const PAINTED: u32 = 0x10;
+        const TINT: u32 = 0x20;
+        PAINTED | if self.tint { TINT } else { 0 }
+    }
+}
+
+impl CachedTexture {
+    /// Everything the GPU holds for it let go.
+    fn release(self, device: Device) {
+        device.release_texture(self.texture);
+        if let Some(layer) = self.layer {
+            device.release_texture(layer.colour);
+            device.release_texture(layer.cover);
+        }
+    }
 }
 
 /// The targets a frame is drawn into, at the screen's size.
@@ -264,7 +300,7 @@ impl Gpu {
     fn make_fixed_parts(&mut self) -> Result<(), String> {
         let gpu = self;
         gpu.scene_vert = gpu.shader(SCENE_VERT, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1)?;
-        gpu.scene_frag = gpu.shader(SCENE_FRAG, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1)?;
+        gpu.scene_frag = gpu.shader(SCENE_FRAG, SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 1)?;
         let overlay_vert = gpu.shader(OVERLAY_VERT, SDL_GPU_SHADERSTAGE_VERTEX, 0, 0)?;
         let overlay_frag = gpu.shader(OVERLAY_FRAG, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0);
         let overlay_frag = match overlay_frag {
@@ -351,7 +387,7 @@ impl Gpu {
             device.release_pipeline(pipeline);
         }
         for (_, cached) in self.textures.drain() {
-            device.release_texture(cached.texture);
+            cached.release(device);
         }
         for object in [self.scene_vert, self.scene_frag] {
             if !object.is_none() {

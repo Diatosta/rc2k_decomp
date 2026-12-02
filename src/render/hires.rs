@@ -9,9 +9,11 @@
 //! what the memory budget allows.
 //!
 //! An entry follows the level it was noted against: it is dropped when the level is gone or is given
-//! another picture (a replaced texture is never drawn below its own size, so a texture the game
-//! writes into keeps it, `painted`), and `hold_texture` carries a system texture's entry to the
-//! video texture that holds it.
+//! another picture, and `hold_texture` carries a system texture's entry to the video texture that
+//! holds it. A replaced texture is never drawn below its own size, so a texture the game writes
+//! into (mud on a car body, a page of the map) keeps its big picture, and what the game paints is
+//! drawn over it as a layer (`rc2k_core::gfx::paint_layer`): the entry holds the clean copy the
+//! game's own was made as (`baseline`, taken before the first write) to tell what was painted.
 
 use super::TextureId;
 use rc2k_core::gfx::big_picture::{BigPicture, decode};
@@ -31,8 +33,10 @@ pub struct Replacement {
     /// Told apart from every other replacement, so that a cached upload of one is never taken
     /// for another's.
     pub serial: u64,
-    /// Whether a write into the texture has been logged.
-    painted: std::sync::atomic::AtomicBool,
+    /// The raw bytes of the game's copy as it was before the game first wrote into it.
+    baseline: std::sync::OnceLock<Arc<Vec<u8>>>,
+    /// Whether what the game paints is a tint (mud) to be drawn as specks.
+    speckled: AtomicBool,
 }
 
 impl Replacement {
@@ -45,13 +49,29 @@ impl Replacement {
             height,
             file,
             serial: SERIAL.fetch_add(1, Relaxed),
-            painted: AtomicBool::new(false),
+            baseline: std::sync::OnceLock::new(),
+            speckled: AtomicBool::new(false),
         })
     }
 
     /// The picture's pixels.
     pub fn decode(&self) -> Result<BigPicture, rc2k_core::Invalid> {
         decode(&self.file)
+    }
+
+    /// The game's copy as it was loaded, once the game has written into it.
+    pub fn baseline(&self) -> Option<Arc<Vec<u8>>> {
+        self.baseline.get().cloned()
+    }
+
+    /// How what the game paints is drawn over the picture.
+    pub fn paint_kind(&self) -> rc2k_core::gfx::paint_layer::PaintKind {
+        use rc2k_core::gfx::paint_layer::PaintKind;
+        if self.speckled.load(Relaxed) {
+            PaintKind::Speckled
+        } else {
+            PaintKind::Exact
+        }
     }
 
     /// What the picture takes on the GPU with its smaller levels, in bytes.
@@ -131,20 +151,25 @@ pub fn forget(id: TextureId) {
 }
 
 /// The game writes into level `id`. A texture with a big picture keeps it (a replaced texture is
-/// never drawn below its own size), so what the game paints is not drawn over it for now: said
-/// once for the texture.
+/// never drawn below its own size), and what the game paints is drawn over it: the copy as it is
+/// before the first write is kept to tell the painted texels from the clean ones.
 pub fn painted(id: TextureId) {
     if ENTRIES.load(Relaxed) == 0 {
         return;
     }
     if let Some(found) = with_map(|map| map.get(&id).cloned())
-        && !found.painted.swap(true, Relaxed)
+        && found.baseline.get().is_none()
+        && let Some(bytes) = crate::d3d::device::level_copy(id)
     {
-        crate::program_log::log(&format!(
-            "gfx: the game paints into texture level {}.{}, which has a big picture: \
-             what it paints is not drawn over the big picture",
-            id.surface, id.serial
-        ));
+        let _ = found.baseline.set(Arc::new(bytes));
+    }
+}
+
+/// What is painted into level `id` is a tint, which the big picture shows as specks (the mud on a
+/// car body).
+pub fn paints_a_tint(id: TextureId) {
+    if let Some(found) = of(id) {
+        found.speckled.store(true, Relaxed);
     }
 }
 
@@ -164,9 +189,7 @@ pub fn carry(system: TextureId, video: TextureId) {
             map.insert(video, found);
         }
         None => {
-            if map.remove(&video).is_some() {
-                crate::program_log::log(&format!("TMPMUD carry-none {video:?}"));
-            }
+            map.remove(&video);
         }
     });
 }
@@ -199,6 +222,7 @@ mod tests {
         carry(system, video);
         assert_eq!(of(video).map(|r| r.serial), Some(big.serial));
         painted(video);
+        paints_a_tint(video);
         assert!(of(video).is_some());
         forget(video);
         assert!(of(video).is_none());

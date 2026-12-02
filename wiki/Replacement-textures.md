@@ -54,11 +54,23 @@ always, byte for byte; a PNG of any size is read as the picture with its own alp
   windscreen's drops and the connected rally's fade sheets). The copy is made from the file whether
   or not the GPU draws the big picture, so the game is the same on every renderer.
 - **A texture the game paints into keeps its big picture** (a replaced texture is never drawn
-  below its own size). What the game paints into a texture (the mud on a car's body, the
-  windscreen's drops, the HUD's own pages) is painted into the game's copy, so it is **not drawn
-  over the big picture for now**: a car with a big body picture shows no mud. `rc2k.log` says once
-  for each such texture that the game paints into it. The next step draws those effects as layers
-  of their own over the big picture on the GPU.
+  below its own size), and what the game paints is drawn over it as a layer of its own. The game
+  paints into its copy (the mud on a car's body, the windscreen's drops, the HUD's pages such as the
+  map and the car icons); the GPU renderer compares the copy with the picture it was loaded as, and
+  the texels the game has changed are drawn over the big picture, at its sharpness (the
+  game's own texels are as big as they ever were):
+  - **A page the game paints** (drops, maps, icons): the painted texels show as the game painted
+    them, where it wrote them; the rest of the page is the big picture.
+  - **Mud on a car's body** is a tint of the game's texel. The big picture has finer texels, so the
+    tint is drawn as specks of its full colour over part of each of the game's texels, the part
+    that gives the texel's own mean back: as many specks as the picture has texels in the game's
+    texel (4 at 512 x 512, 16 at 1024 x 1024), in a fixed pattern that follows the place, so the mud
+    grows where it grew and does not move. The same coverage and strength as the game's mud, more
+    populated and sharper. Seen from far away the specks are averaged. A body picture at the game's
+    own size is drawn as it always was.
+  - Only the rows of the layer that changed are sent to the GPU, so the mud and the HUD cost
+    little a frame. `rc2k.log` says once for each texture with a layer that it is drawn over its
+    big picture.
 
 Races, replays and every other part of the game's logic are the same with or without big
 pictures: nothing in the game's rules reads the picture's pixels.

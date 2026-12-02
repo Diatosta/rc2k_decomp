@@ -74,7 +74,7 @@ impl Gpu {
         for pixels in changes.gone {
             self.fallen.remove(&pixels);
             if let Some(gone) = self.textures.remove(&pixels) {
-                self.device.release_texture(gone.texture);
+                gone.release(self.device);
             }
         }
     }

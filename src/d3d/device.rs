@@ -209,6 +209,17 @@ pub unsafe fn level_bytes<'a>(id: TextureId) -> Option<&'a [u8]> {
     Some(unsafe { std::slice::from_raw_parts(bytes.as_ptr(), bytes.len()) })
 }
 
+/// A copy of level `id`'s pixels as they are now (its raw bytes, as `level_bytes` reads them),
+/// made under the levels' lock: `None` when the level is gone.
+pub fn level_copy(id: TextureId) -> Option<Vec<u8>> {
+    let memory = LEVELS_MEMORY.lock().unwrap();
+    let level = memory
+        .get(id.surface as usize)?
+        .as_ref()
+        .filter(|l| l.id == id)?;
+    Some(level.pixels.to_vec())
+}
+
 /// The first level of system texture `texture`, if it has memory.
 pub fn system_level_id(texture: u32) -> Option<TextureId> {
     if texture >= MOST {
