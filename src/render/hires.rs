@@ -1,15 +1,16 @@
-//! Replacement pictures of any size for the textures the game draws, kept beside the game's own
-//! 256-sized copies.
+//! Big pictures (bigger than their texture) for the textures the game draws, kept beside the
+//! game's own copies at the texture's size.
 //!
 //! The game keeps its texture as it always was (the 256 copy: what the software renderer, the
-//! painters and the logic read). A replacement picture is noted here against the texture's
+//! painters and the logic read). A big picture is noted here against the texture's
 //! first level, and only the GPU renderer on SDL's GPU API (`taken`) draws it. It is kept as the
 //! file's bytes (a few kilobytes of PNG, not the picture's pixels) and decoded when the GPU
 //! brings it up, so a stage of many large pictures costs memory on the GPU alone, and only for
 //! what the memory budget allows.
 //!
-//! An entry follows the level it was noted against: a texture the game writes (`texture_written`,
-//! `texture_gone`) drops its entry, and `hold_texture` carries a system texture's entry to the
+//! An entry follows the level it was noted against: it is dropped when the level is gone or is given
+//! another picture (a replaced texture is never drawn below its own size, so a texture the game
+//! writes into keeps it, `painted`), and `hold_texture` carries a system texture's entry to the
 //! video texture that holds it.
 
 use super::TextureId;
@@ -30,6 +31,8 @@ pub struct Replacement {
     /// Told apart from every other replacement, so that a cached upload of one is never taken
     /// for another's.
     pub serial: u64,
+    /// Whether a write into the texture has been logged.
+    painted: std::sync::atomic::AtomicBool,
 }
 
 impl Replacement {
@@ -42,6 +45,7 @@ impl Replacement {
             height,
             file,
             serial: SERIAL.fetch_add(1, Relaxed),
+            painted: AtomicBool::new(false),
         })
     }
 
@@ -119,10 +123,28 @@ pub fn of(id: TextureId) -> Option<Arc<Replacement>> {
     with_map(|map| map.get(&id).cloned())
 }
 
-/// Level `id` is written or gone: its replacement no longer shows what it holds.
+/// Level `id` is gone, or is to be made again with another picture: its entry is dropped.
 pub fn forget(id: TextureId) {
     if ENTRIES.load(Relaxed) != 0 {
         with_map(|map| map.remove(&id));
+    }
+}
+
+/// The game writes into level `id`. A texture with a big picture keeps it (a replaced texture is
+/// never drawn below its own size), so what the game paints is not drawn over it for now: said
+/// once for the texture.
+pub fn painted(id: TextureId) {
+    if ENTRIES.load(Relaxed) == 0 {
+        return;
+    }
+    if let Some(found) = with_map(|map| map.get(&id).cloned())
+        && !found.painted.swap(true, Relaxed)
+    {
+        crate::program_log::log(&format!(
+            "gfx: the game paints into texture level {}.{}, which has a big picture: \
+             what it paints is not drawn over the big picture",
+            id.surface, id.serial
+        ));
     }
 }
 
@@ -142,7 +164,9 @@ pub fn carry(system: TextureId, video: TextureId) {
             map.insert(video, found);
         }
         None => {
-            map.remove(&video);
+            if map.remove(&video).is_some() {
+                crate::program_log::log(&format!("TMPMUD carry-none {video:?}"));
+            }
         }
     });
 }
@@ -174,6 +198,8 @@ mod tests {
         note(system, big.clone());
         carry(system, video);
         assert_eq!(of(video).map(|r| r.serial), Some(big.serial));
+        painted(video);
+        assert!(of(video).is_some());
         forget(video);
         assert!(of(video).is_none());
         assert!(of(system).is_some());

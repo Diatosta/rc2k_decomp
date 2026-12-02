@@ -180,10 +180,10 @@ pub struct Gpu {
     textures: super::TextureMap<CachedTexture>,
     /// The flushes drawn (a texture's `used` is the last that drew with it).
     flushes: u64,
-    /// Textures whose replacement picture is not drawn: it did not fit the budget, was let go
-    /// for room, or the GPU would not take it. They draw the game's copy until the texture is
-    /// written or gone.
-    fallen: std::collections::HashSet<super::TextureId>,
+    /// Textures whose big picture (by its serial) is not drawn: it did not fit the budget, was let
+    /// go for room, or the GPU would not take it. They draw the game's copy until the texture
+    /// is gone or has another big picture.
+    fallen: std::collections::HashMap<super::TextureId, u64>,
     vertices: Buffer,
     vertices_room: u32,
     transfer: Transfer,

@@ -127,8 +127,8 @@ each, written in decimal in the file; to read one, turn it into hexadecimal (`32
 | `window_mode` | The graphics page's "screen" row (Alt+Enter toggles between a window and full screen): `"window"` (the default, left out), `"fullscreen"` (the display set to the mode nearest the race's size) or `"borderless"` (over the whole desktop without a mode change, the frame shown scaled in it, its shape kept). |
 | `hud_box` | The graphics page's "HUD area": the box, centred on the screen, the HUD's pieces keep to: `"4:3"`, `"16:9"` or `"21:9"` (never wider than the screen). Left out for the whole screen, the default. The 3D always fills the screen. |
 | `smooth_frames` | The advanced page's "smooth frames" switch: on (the default), the race's frames between two of the simulation's ticks are drawn blended between the last two, so a display faster than 100 Hz shows motion in every frame (the picture is up to a tick, 10 ms, behind the simulation); `false` draws the last tick as it is and holds the frames to 100 a second at most. Left out when on. |
-| `hires` | `false` makes the program not look for [replacement textures](Replacement-textures) (`TX0900.hires.png` beside the original). Left out when on. |
-| `hires_memory` | The memory the GPU may spend on replacement textures, in megabytes. Left out for the program's own figure, 2048. |
+| `hires` | `false` makes the GPU renderer draw the game's copy of a texture whose file is bigger than the texture (see [replacement textures](Replacement-textures)), as the other renderers do. Left out when on. |
+| `hires_memory` | The memory the GPU may spend on big pictures, in megabytes. Left out for the program's own figure, 2048. |
 | `split_layout` | The layout of a split screen of three or four players, as its place in the layouts the F2 key cycles through (with four players quarters, rows, columns; with three one wide view above two, rows, columns, quarters). `0`, the first, is the default and is left out. An older file's `split_many` is read and ignored. |
 
 ### Sound

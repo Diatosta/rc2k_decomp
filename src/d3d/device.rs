@@ -1012,6 +1012,8 @@ pub fn hold_texture(caller: &str, system: u32, video: u32) {
             None => continue,
         };
         if let Some(Some(target)) = memory.get_mut(to) {
+            // The video level takes the system level's picture below, not what it had.
+            crate::render::hires::forget(target.id);
             crate::render::texture_written(target.id);
             let n = pixels.len().min(target.pixels.len());
             let _ = target

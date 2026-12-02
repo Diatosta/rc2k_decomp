@@ -1,61 +1,71 @@
-//! A texture's replacement picture: a PNG or PCX of any size beside the original's name
-//! (`tx0900.pcx` is replaced by `tx0900.hires.png` or `tx0900.hires.pcx`, in the same folder).
+//! A texture's big picture: the file the game loads for it is a picture of any size, or a PNG
+//! (`TX0900.png`, with its own alpha) stands beside or instead of the PCX (`TX0900.pcx`); the PNG
+//! wins when both are there.
 //!
-//! The GPU renderer draws the replacement as it is (`render::hires`); the game keeps a copy at
-//! its own texture's size, which is the original's picture when the original is there, and the
-//! replacement shrunk when it is not. A replacement that cannot be read is shown as missing,
-//! with a notice for the player, as the game's own pictures are.
+//! A file bigger than the texture is the big picture: the GPU renderer draws it as it is
+//! (`render::hires`) and the game keeps a copy shrunk to the texture's own size. A PCX of the
+//! texture's size or less is the game's usual load, byte for byte as before. A PNG of any size is
+//! read here (the game's own PNG reader takes no alpha), its copy at the texture's size. A file
+//! that cannot be read is shown as missing, with a notice for the player, as the game's own
+//! pictures are.
 
 use crate::errors::{BadInput, Refused};
 use crate::gfx::load_picture_to_texture::TexturePicture;
 use crate::gfx::texture_upload::Record;
 use crate::render::hires::Replacement;
-use rc2k_core::gfx::big_picture::{game_copy, replacement_names};
+use rc2k_core::gfx::big_picture::{game_copy, is_bigger, png_name, size_of};
 use rc2k_core::gfx::pixels::KEPT;
 use std::sync::Arc;
 
-/// What a replacement gives a texture's load.
+/// What a texture's load takes from a file the game's own reader does not take.
 pub struct Replaced {
-    /// The game's copy, when there is no original to read.
-    pub game: Option<TexturePicture>,
-    /// The picture the GPU draws, when the renderer draws replacements.
+    /// The game's copy, at the texture's size.
+    pub game: TexturePicture,
+    /// The big picture the GPU draws, when the file is bigger than the texture and the renderer
+    /// draws big pictures.
     pub big: Option<Arc<Replacement>>,
 }
 
-/// The replacement for the picture file `original`, read as far as the load needs: `None` when
-/// there is none (or replacements are off, or nothing wants it).
+/// The file at `path` (a size of 0 and `None` when it cannot be read).
+fn read_all(path: &[u8]) -> Result<Option<Vec<u8>>, Refused> {
+    let (size, ok) = crate::files::file_size::file_size(path)?;
+    let mut file = vec![0u8; size as usize];
+    let read = crate::files::read_file::read_file_into(path, &mut file, 0)?;
+    Ok((ok && read.ok && read.bytes_read == Some(size)).then_some(file))
+}
+
+/// The picture for `texture` from the PNG beside `original`, or from `original` when it is a
+/// PCX bigger than the texture; `None` when the game's usual load is to be made.
 pub fn replacement_for(
     original: &[u8],
     texture: u32,
     gfx: &crate::gfx::owner::Gfx,
 ) -> Result<Option<Replaced>, Refused> {
-    if !crate::render::hires::enabled() {
-        return Ok(None);
-    }
-    let Some(names) = replacement_names(original) else {
-        return Ok(None);
+    let record = Record::of(texture, gfx)?;
+    let size = (record.get().width, record.get().height);
+    let png = match png_name(original) {
+        Some(name) if crate::files::file_exists::file_exists(&name)? => Some(name),
+        _ => None,
     };
-    let mut found = None;
-    for name in names {
-        if crate::files::file_exists::file_exists(&name)? {
-            found = Some(name);
-            break;
+    let path = match png {
+        Some(png) => png,
+        None => {
+            // A PCX is looked at in its head first: most are the texture's size.
+            if !crate::files::file_exists::file_exists(original)? {
+                return Ok(None);
+            }
+            let mut head = [0u8; 0x100];
+            let read = crate::files::read_file::read_file_into(original, &mut head, 0)?;
+            let got = read.bytes_read.unwrap_or(0).min(0x100) as usize;
+            match size_of(&head[..got]) {
+                Ok((width, height)) if is_bigger(width, height, size) => original.to_vec(),
+                _ => return Ok(None),
+            }
         }
-    }
-    let Some(path) = found else {
-        return Ok(None);
     };
-    let wants_game = !crate::files::file_exists::file_exists(original)?;
-    let wants_big = crate::render::hires::wanted();
-    if !wants_game && !wants_big {
-        return Ok(None);
-    }
-    let (size, ok) = crate::files::file_size::file_size(&path)?;
-    let mut file = vec![0u8; size as usize];
-    let read = crate::files::read_file::read_file_into(&path, &mut file, 0)?;
-    if !ok || !read.ok || read.bytes_read != Some(size) {
+    let Some(file) = read_all(&path)? else {
         return damaged(&path, "the file cannot be read");
-    }
+    };
     let replacement = match Replacement::new(file) {
         Ok(replacement) => replacement,
         Err(why) => return damaged(&path, why.0),
@@ -64,18 +74,17 @@ pub fn replacement_for(
         Ok(picture) => picture,
         Err(why) => return damaged(&path, why.0),
     };
-    crate::program_log::log(&format!(
-        "gfx: texture {texture:#x} has a replacement picture {} x {}",
-        replacement.width, replacement.height
-    ));
-    let game = if wants_game {
-        Some(put_game_copy(&picture, texture, gfx)?)
-    } else {
-        None
-    };
+    let bigger = is_bigger(replacement.width, replacement.height, size);
+    if bigger {
+        crate::program_log::log(&format!(
+            "gfx: texture {texture:#x} has a big picture {} x {}",
+            replacement.width, replacement.height
+        ));
+    }
+    let game = put_game_copy(&picture, texture, gfx)?;
     Ok(Some(Replaced {
         game,
-        big: wants_big.then(|| Arc::new(replacement)),
+        big: (bigger && crate::render::hires::wanted()).then(|| Arc::new(replacement)),
     }))
 }
 

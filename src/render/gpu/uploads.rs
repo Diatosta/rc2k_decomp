@@ -67,7 +67,6 @@ impl Gpu {
     pub(super) fn take_changes(&mut self) {
         let changes = crate::render::take_changed_textures();
         for pixels in changes.written {
-            self.fallen.remove(&pixels);
             if let Some(texture) = self.textures.get_mut(&pixels) {
                 texture.stale = true;
             }

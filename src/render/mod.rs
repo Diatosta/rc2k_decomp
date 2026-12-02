@@ -512,7 +512,11 @@ pub(crate) fn take_level_changes() -> Vec<TextureId> {
 }
 
 fn note_texture_change(pixels: TextureId, gone: bool) {
-    hires::forget(pixels);
+    if gone {
+        hires::forget(pixels);
+    } else {
+        hires::painted(pixels);
+    }
     if LEVELS_KEPT.load(Relaxed) {
         LEVEL_CHANGES.lock().unwrap().push(pixels);
     }

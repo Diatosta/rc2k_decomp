@@ -136,11 +136,12 @@ pub struct Display {
     /// Off, a frame shows the last tick, at most a hundred a second.
     #[serde(default = "on", skip_serializing_if = "is_on")]
     pub smooth_frames: bool,
-    /// Replacement pictures of any size drawn by the GPU renderer (`tx0900.hires.png` beside
-    /// the original; only in the new file; on when missing).
+    /// Pictures bigger than their texture drawn as they are by the GPU renderer (a `TX0900.png`
+    /// or a bigger `TX0900.pcx`; only in the new file; on when missing). Off, the GPU draws the
+    /// game's copy at the texture's size, as every renderer does.
     #[serde(default = "on", skip_serializing_if = "is_on")]
     pub hires: bool,
-    /// The memory the GPU may spend on replacement pictures, in megabytes (only in the new
+    /// The memory the GPU may spend on big pictures, in megabytes (only in the new
     /// file; left out for the program's own figure).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hires_memory: Option<u32>,

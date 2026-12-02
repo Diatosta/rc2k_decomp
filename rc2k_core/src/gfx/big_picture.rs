@@ -362,24 +362,25 @@ fn span(at: usize, from: usize, to: usize) -> (usize, usize) {
 
 // ---- the game's copy ----
 
-/// The names a replacement for the picture file `original` may have, in the order they are tried:
-/// the original's name with its four-character ending (`.pcx`) swapped for `.hires.png`, then
-/// `.hires.pcx`. None for a name too short to have an ending.
-pub fn replacement_names(original: &[u8]) -> Option<[Vec<u8>; 2]> {
+/// The PNG that may stand beside (or instead of) the picture file `original`: its name with the
+/// four-character ending (`.pcx`) swapped for `.png`. None for a name too short to have an ending.
+pub fn png_name(original: &[u8]) -> Option<Vec<u8>> {
     let stem = original.len().checked_sub(4).filter(|&n| n > 0)?;
     if original[stem] != b'.' {
         return None;
     }
-    Some(
-        [b".hires.png".as_slice(), b".hires.pcx".as_slice()].map(|ending| {
-            let mut name = original[..stem].to_vec();
-            name.extend_from_slice(ending);
-            name
-        }),
-    )
+    let mut name = original[..stem].to_vec();
+    name.extend_from_slice(b".png");
+    Some(name)
 }
 
-/// A replacement made into what the game keeps of a texture (`width` x `height`, its own size):
+/// Whether a picture of `width` x `height` is bigger than a texture of `texture` size in either
+/// direction: the case where the picture is the big one and the game keeps a shrunk copy.
+pub fn is_bigger(width: u32, height: u32, texture: (u32, u32)) -> bool {
+    width > texture.0 || height > texture.1
+}
+
+/// A picture made into what the game keeps of a texture (`width` x `height`, its own size):
 /// the colours as the game reads a picture's file, and, for a texture whose transparency comes
 /// from a second picture, that picture's pixels (the inverse of the alpha in each pixel's first
 /// byte). For a texture keyed by colour, a transparent pixel (alpha under half) becomes the key,
@@ -607,12 +608,17 @@ mod tests {
     }
 
     #[test]
-    fn replacement_names_swap_the_ending() {
-        let [png, pcx] = replacement_names(b"files\\a\\tx0900.pcx").unwrap();
-        assert_eq!(png, b"files\\a\\tx0900.hires.png");
-        assert_eq!(pcx, b"files\\a\\tx0900.hires.pcx");
-        assert!(replacement_names(b"abc").is_none());
-        assert!(replacement_names(b"noending").is_none());
+    fn the_png_beside_a_picture_swaps_the_ending() {
+        assert_eq!(
+            png_name(b"files\\a\\TX0900.PCX").unwrap(),
+            b"files\\a\\TX0900.png"
+        );
+        assert!(png_name(b"abc").is_none());
+        assert!(png_name(b"noending").is_none());
+        assert!(is_bigger(512, 256, (256, 256)));
+        assert!(is_bigger(256, 257, (256, 256)));
+        assert!(!is_bigger(256, 256, (256, 256)));
+        assert!(!is_bigger(128, 64, (256, 256)));
     }
 
     #[test]

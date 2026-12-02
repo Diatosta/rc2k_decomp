@@ -12,8 +12,8 @@
 //! `RaceVars.car_tyres[0][car]`; with g at 3 or more and the file there, the picture is taken
 //! from `files\b\gravel` instead, and its second name logged.
 //!
-//! A replacement picture of any size beside the file (`gfx::replacement_picture`) goes to the GPU,
-//! and is the game's picture too when the original is missing.
+//! A PNG beside the file, or a PCX bigger than the texture (`gfx::replacement_picture`), is the
+//! texture's big picture for the GPU, and its shrunk copy is the game's picture.
 //!
 //! Then the picture is read for the texture with the name and the second name
 //! (`gfx::load_picture_to_texture::read_picture_for_texture`) and returned; the one caller,
@@ -110,19 +110,18 @@ pub fn load_texture_picture(
         }
     }
     let (name, second) = paths.picture_names()[folder(number, gravel_chosen)];
-    // A replacement picture beside the chosen file (`gfx::replacement_picture`): the GPU draws
-    // it, and the game's copy is made from it when the original is not there.
-    let replaced = crate::gfx::replacement_picture::replacement_for(
+    let mut big = None;
+    // A PNG beside the file, or a PCX bigger than the texture (`gfx::replacement_picture`): the
+    // GPU draws it as it is, and the game's copy is made from it.
+    let picture = match crate::gfx::replacement_picture::replacement_for(
         &name.text("a texture folder")?,
         texture,
         gfx,
-    )?;
-    let (game, big) = match replaced {
-        Some(replaced) => (replaced.game, replaced.big),
-        None => (None, None),
-    };
-    let picture = match game {
-        Some(picture) => picture,
+    )? {
+        Some(replaced) => {
+            big = replaced.big;
+            replaced.game
+        }
         None => read_picture_for_texture(Some(name), Some(second), texture, gfx, system)?,
     };
     Ok((picture, big))

@@ -3,24 +3,22 @@
 *Category: [Data formats](Data-formats)*
 
 Any texture of the game can be replaced by a picture of any size (512, 1024, 2048 or more, and
-not only square ones) to be drawn sharp by the GPU renderer. The original picture stays where it
-is; the replacement is a second file beside it.
+not only square ones), to be drawn sharp by the GPU renderer. A replacement is a drop-in: it has
+the original's own name.
 
 ## Installing a replacement
 
-Put the new picture in the folder of the texture it replaces, named as the original with its
-ending changed:
+Either of these, in the folder of the texture (which folder holds a texture is on
+[Textures and pictures (PCX)](Textures-PCX)):
 
-| The original | The replacement (either) |
-| --- | --- |
-| `files\a\TX0900.PCX` | `files\a\TX0900.hires.png`, or `files\a\TX0900.hires.pcx` |
-| `files\b\TX1234.PCX` | `files\b\TX1234.hires.png`, or `files\b\TX1234.hires.pcx` |
+- **The PCX itself, at any size**: replace `files\a\TX0900.PCX` by a PCX of 1024 x 1024 (or any
+  other size) with the same name.
+- **A PNG beside it, or instead of it**: `files\a\TX0900.png`, with its own transparency. If both
+  the PNG and the PCX are there, the PNG is used.
 
-Which folder holds a texture is on [Textures and pictures (PCX)](Textures-PCX); the replacement
-goes in the same one. If both a `.hires.png` and a `.hires.pcx` are there, the PNG is used. The
-picture of a texture that the game swaps for another (the gravel versions of the cars) is replaced
-by a file beside the one it swaps in (`files\b\gravel\...`). There is nothing else to set up: the
-files are looked for when a stage loads its textures.
+The picture of a texture that the game swaps for another (the gravel versions of the cars) is
+replaced the same way, beside the file it swaps in (`files\b\gravel\...`). There is nothing else
+to set up: the files are looked at when a stage loads its textures.
 
 The replacement covers the whole texture, as the original does: the same picture, only finer. It
 is stretched to the texture, so a replacement should be made from the original's picture at a
@@ -34,45 +32,46 @@ larger size, with the same top, bottom and sides.
 - **PCX**: as the game's own pictures: 8 bits with a palette, or 24 bits in three planes. It is
   keyed as they are: magenta (red and blue over 0xF7, green under 8) is transparent, everything
   else opaque. The original's separate transparency picture (the file one number up) is not used
-  for a replacement.
+  with a bigger PCX; a PNG carries its own alpha.
 
 Any size is read, up to 16384 x 16384. A file that cannot be read (damaged, interlaced, 16 bits)
-is shown as missing, with a notice, and the texture is drawn from the original.
+is shown as missing, with a notice.
 
-## What draws it, and what does not
+## What is the big picture, and what draws it
 
-- **The GPU renderer on SDL's GPU API** (Vulkan on the PC, Metal on a Mac) draws the replacement.
-  The picture is sent to the GPU as it is, with its smaller levels made there. A stage's
-  replacements come up over a few frames, not all at once; until then the original's picture is
-  drawn.
+A file bigger than the texture (wider or higher than the texture's own size, 256 for most) is the
+**big picture**. A PCX that is the texture's size or less is the game's usual picture, loaded as
+always, byte for byte; a PNG of any size is read as the picture with its own alpha.
+
+- **The GPU renderer on SDL's GPU API** (Vulkan on the PC, Metal on a Mac) draws the big picture
+  as it is, with its smaller levels made on the GPU. A stage's big pictures come up over a few
+  frames, not all at once; until then the game's copy is drawn.
 - **The software renderer, the OpenGL renderer, the handheld's GL ES renderer and the web build**
-  draw the original's picture, as before. A replacement is not even read there, unless the
-  original is missing (below).
-- **The game's own copy of every texture stays 256 x 256 or smaller** (the sizes the game made).
-  It is what the software renderer draws, and what the parts of the game that paint into
-  textures use (mud on the cars, the car icons, the maps, the mirror, the windscreen's drops and
-  the connected rally's fade sheets). A texture the game paints into, or copies over, goes back
-  to its own picture: replacing the cars' body textures shows the new picture, but the mud on it
-  is not shown (it is laid on the original's picture).
-- **No original?** A replacement can stand where an original file is missing: the game then makes
-  its own copy by shrinking the replacement to the texture's size. The original's name still
-  decides which file the game looks for (and, for the gravel pictures, whether the gravel
-  version is chosen).
+  draw the game's copy, as before.
+- **The game's own copy of every texture is at the texture's own size** (256 or smaller): the big
+  picture shrunk to it. It is what the software renderer draws, and what the parts of the game
+  that paint into textures use (mud on the cars, the car icons, the maps, the mirror, the
+  windscreen's drops and the connected rally's fade sheets). The copy is made from the file whether
+  or not the GPU draws the big picture, so the game is the same on every renderer.
+- **A texture the game paints into keeps its big picture** (a replaced texture is never drawn
+  below its own size). What the game paints into a texture (the mud on a car's body, the
+  windscreen's drops, the HUD's own pages) is painted into the game's copy, so it is **not drawn
+  over the big picture for now**: a car with a big body picture shows no mud. `rc2k.log` says once
+  for each such texture that the game paints into it. The next step draws those effects as layers
+  of their own over the big picture on the GPU.
 
-Races, replays and every other part of the game's logic are the same with or without
-replacements: nothing in the game's rules reads the picture's pixels.
+Races, replays and every other part of the game's logic are the same with or without big
+pictures: nothing in the game's rules reads the picture's pixels.
 
 ## Memory
 
-The GPU keeps a replacement as a picture with its smaller levels: a 1024 x 1024 one takes 5.5
-MB, a 2048 x 2048 one 22 MB. The program lets the replacements take up to 2048 MB of the GPU's
-memory (`hires_memory` in [Options files](Options-files), in megabytes). When a new one would
-not fit, the replacements not drawn for the longest time are let go and their textures are drawn
-from the game's copy again; a replacement that does not fit at all is drawn from the game's copy
-too, and a line in `rc2k.log` says so. Nothing stops a large replacement set from being used
-except the memory.
+The GPU keeps a big picture with its smaller levels: a 1024 x 1024 one takes 5.5 MB, a 2048 x
+2048 one 22 MB. The program lets them take up to 2048 MB of the GPU's memory (`hires_memory` in
+[Options files](Options-files), in megabytes). When a new one would not fit, the big pictures not
+drawn for the longest time are let go and their textures are drawn from the game's copy again; one
+that does not fit at all is drawn from the game's copy too, and a line in `rc2k.log` says so.
 
-## Turning them off
+## Turning the big pictures off
 
 `hires = false` under `[display]` in `var/rc2k.toml` (see [Options files](Options-files)) makes
-the program not look for replacements at all.
+the GPU draw the game's copies, as the other renderers do. The files are still read for those.

@@ -127,8 +127,9 @@ impl Gpu {
         let mut big_sent = 0u64;
         let mut uploads: Vec<(TextureNote, Vec<u8>)> = Vec::new();
         for note in &flush.batches.textures {
-            let wanted = if crate::render::hires::wanted() && !self.fallen.contains(&note.pixels) {
+            let wanted = if crate::render::hires::wanted() {
                 crate::render::hires::of(note.pixels)
+                    .filter(|b| self.fallen.get(&note.pixels) != Some(&b.serial))
             } else {
                 None
             };
@@ -226,7 +227,7 @@ impl Gpu {
                 "render: the replacement picture of texture {:#x}.{} is not drawn: {why}",
                 note.pixels.surface, note.pixels.serial
             ));
-            gpu.fallen.insert(note.pixels);
+            gpu.fallen.insert(note.pixels, big.serial);
             false
         };
         if !self.make_room_for(cost, note.pixels) {
@@ -292,7 +293,9 @@ impl Gpu {
             if let Some(gone) = self.textures.remove(&id) {
                 total -= gone.big_bytes;
                 self.device.release_texture(gone.texture);
-                self.fallen.insert(id);
+                if let Some(serial) = gone.big {
+                    self.fallen.insert(id, serial);
+                }
             }
         }
         total + cost <= budget
