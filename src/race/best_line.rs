@@ -402,15 +402,15 @@ fn surface_shares(race: &Race, faces: &[u32]) -> Result<[u32; 16], Refused> {
             face_byte(0x25)?,
         ]
         .map(|b| b as u8);
-        let second = face_byte(0x21)?;
+        let (first, second) = crate::race::course_places::face_textures(course.reads(), named)?;
         // `surface_kinds` is indexed by the texture info's kind byte, 0 .. 3 in every record of
         // the shipped texture info files; a byte past them is refused.
         let kind: u32 = *crate::race::view_store::SURFACE_KINDS
             .get(info_byte(second, 0x2C)? as usize)
             .ok_or(BadInput("a texture's surface kind past the four kinds"))?;
-        let second_weight = rc2k_core::race::best_line::second_weight(blend, second as u8, kind);
+        let second_weight = rc2k_core::race::best_line::second_weight(blend, second as u16, kind);
         let first_weight = rc2k_core::race::best_line::first_weight(second_weight);
-        add_four(face_byte(1)?, first_weight)?;
+        add_four(first, first_weight)?;
         add_four(second, second_weight)?;
     }
     Ok(shares.each_ref().map(|share| x87::to_int(share) as u32))

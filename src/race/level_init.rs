@@ -101,14 +101,54 @@ pub(super) fn load_error_list(
 /// (`rc2k_core::race::stage_files::texture_infos`). Refuses a kind whose record lies past the
 /// info, before any is written.
 pub(super) fn build_texture_infos(race: &Race) -> Result<(), Refused> {
+    let kinds: [u32; TEXTURES as usize] = race.course.stage_prefs.borrow().texture_kinds;
+    let infos = made_infos(race, &kinds)?;
+    let Some(infos) = infos else {
+        return Ok(());
+    };
+    let mut tables = race.shared.buffers.polygon_tables.borrow_mut();
+    for (n, t) in infos.iter().enumerate() {
+        fill_record(&mut tables.texture_infos[n].words, t);
+    }
+    Ok(())
+}
+
+/// Builds the records of the textures past the first 256 (the extended course format's, whose kinds
+/// the course file gave: `Course::extra_texture_kinds`), none when the stage has none. As
+/// `build_texture_infos`; made once the course is read, before anything reads a face's texture.
+pub(super) fn build_wide_texture_infos(race: &Race) -> Result<(), Refused> {
+    let extra: Vec<u32> = race.course.extra_texture_kinds().clone();
+    let wide = if extra.is_empty() {
+        Some(Vec::new())
+    } else {
+        made_infos(race, &extra)?
+    };
+    let Some(wide) = wide else {
+        return Ok(());
+    };
+    race.shared.buffers.polygon_tables.borrow_mut().wide_infos = wide
+        .iter()
+        .map(|t| {
+            let mut info = crate::scene::polygon_store::TextureInfo::new();
+            fill_record(&mut info.words, t);
+            info
+        })
+        .collect();
+    Ok(())
+}
+
+/// The texture infos of textures whose kinds are `kinds`, from the course info; `None` without it.
+fn made_infos(
+    race: &Race,
+    kinds: &[u32],
+) -> Result<Option<Vec<rc2k_core::race::stage::TextureInfo>>, Refused> {
     use rc2k_core::race::stage_files::{INFO_SIZE, KIND_RECORD, texture_infos};
     let course = &race.course;
     if !crate::race::course_places::info_held(&course.stage.course) {
-        return Ok(());
+        return Ok(None);
     }
-    let kinds: [u32; TEXTURES as usize] = course.stage_prefs.borrow().texture_kinds;
     let trap = Trap::new();
-    let infos = texture_infos(&kinds, |kind| {
+    let infos = texture_infos(kinds, |kind| {
         if kind as usize >= INFO_SIZE / KIND_RECORD {
             return None;
         }
@@ -122,26 +162,24 @@ pub(super) fn build_texture_infos(race: &Race) -> Result<(), Refused> {
         )
     });
     trap.finish()?;
-    let infos = infos?;
-    let mut tables = race.shared.buffers.polygon_tables.borrow_mut();
-    for (n, t) in infos.iter().enumerate() {
-        let out = &mut tables.texture_infos[n].words;
-        out[9] = t.row;
-        out[8] = t.group;
-        for (k, &value) in t.values.iter().enumerate() {
-            out[4 + k] = value;
-        }
-        // One byte of the record's seventh dword and three of its twelfth are stored inside those
-        // dwords.
-        out[7] = out[7] & !0xFF | u32::from(t.byte);
-        out[11] =
-            out[11] & !0x00FF_FFFF | u32::from_le_bytes([t.bytes[0], t.bytes[1], t.bytes[2], 0]);
-        for (k, &value) in t.first.iter().enumerate() {
-            out[k] = value;
-        }
-        out[10] = t.marked;
+    Ok(Some(infos?))
+}
+
+/// A texture's record made from what its kind's info record gives (`texture_infos`).
+fn fill_record(out: &mut [u32; 16], t: &rc2k_core::race::stage::TextureInfo) {
+    out[9] = t.row;
+    out[8] = t.group;
+    for (k, &value) in t.values.iter().enumerate() {
+        out[4 + k] = value;
     }
-    Ok(())
+    // One byte of the record's seventh dword and three of its twelfth are stored inside those
+    // dwords.
+    out[7] = out[7] & !0xFF | u32::from(t.byte);
+    out[11] = out[11] & !0x00FF_FFFF | u32::from_le_bytes([t.bytes[0], t.bytes[1], t.bytes[2], 0]);
+    for (k, &value) in t.first.iter().enumerate() {
+        out[k] = value;
+    }
+    out[10] = t.marked;
 }
 
 /// Resets `grid_x` and `grid_z`, the course grid's corner (each view keeps its own,

@@ -122,7 +122,7 @@ pub fn turned_order(order: u32, turned: impl FnOnce(u32) -> u8) -> u32 {
 }
 
 /// In a race a face is drawn only with an object on either triangle.
-pub fn has_objects(first: u8, second: u8) -> bool {
+pub fn has_objects(first: u16, second: u16) -> bool {
     first | second != 0
 }
 

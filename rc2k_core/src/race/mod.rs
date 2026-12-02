@@ -7,6 +7,7 @@ pub mod car_parts;
 pub mod cars;
 pub mod checkpoints;
 pub mod credits;
+pub mod extended_course;
 pub mod face_drawing;
 pub mod faces;
 pub mod frame;

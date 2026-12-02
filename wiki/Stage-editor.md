@@ -168,6 +168,24 @@ redo cover it. "Show a face with it" flies the camera to a face that uses the ch
 second texture of its own gets the new one on both of its triangles. The look is saved as a `[[change]]`
 (the old look is kept in the list as the check).
 
+### More than 256 textures
+
+A face names its texture with a byte, so a stage has 256 textures. A stage of a mod may have up to 1024: the panel's
+"Add: stage ... texture ..." (under the texture list) takes texture *n* of the game's stage *s* (its kind: which picture and
+which part of it) and lists it in this stage's table as the next texture past the last (256, 257 ...), unless the stage has that
+kind already. The scene is made again at once with the new texture, which can then be chosen in the list and put on faces or
+used for new faces (undo and redo cover it as any texture). The texture's picture is the stage's own: a kind whose picture the stage does not load
+shows nothing, and so does one that the stage's tables do not have a record for; choose textures of pictures
+the stage already loads (those of a stage with a similar look). The textures past 255 do not animate and have no tint.
+
+**What is saved.** "Save the stage" writes the course in the plain format whenever every texture of its faces is below 256
+(the stage of a mod then reads on the game's own format and the added textures not used are not kept), and in the
+[extended course format](Course-files#the-extended-course-format) when a face uses one of 256 and on (the table's kinds up to
+the highest used go with it). The edit list of a game stage cannot carry such a texture: it names only the stage's own 256,
+and a list that uses one is refused when saved with that reason. The game reads either format from a stage's `cdat00c`; a file of
+the extended format that is not whole is refused with the reason (the mod is refused at start, as for any course that is not
+one the game can run).
+
 ## The scene made again
 
 Some edits cannot be shown by changing the stage's tables in place: faces added or deleted, objects taken
@@ -254,9 +272,9 @@ on in it, loaded again from the saved file: from then on the panel saves the **w
 stage"), with every edit in it (faces taken away left out), and undo starts again from the saved file.
 
 **What a saved stage must be.** The course must be one the game can run: a course file of up to 15 MB
-(the room the game has; there is no extended format yet, a course that is larger is refused with the reason),
+(the room the game has; a course that is larger is refused with the reason),
 both routes (forwards, 0x3E, and backwards, 0x3D) with a first checkpoint and a chain of at least two and at most
-5144 checkpoints, a timed place on each, and every texture of its faces in the stage's texture table. The mod
+5144 checkpoints, a timed place on each, and every texture of its faces in the stage's texture table (the first 256 are the base stage's; a stage of the [extended course format](Course-files#the-extended-course-format) lists more). The mod
 is refused whole at start, naming the file, when its stage is not.
 
 ## The edit list

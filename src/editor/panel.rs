@@ -10,6 +10,7 @@ use super::save;
 use super::state::{self, Drag, Editor, Mode, NewKind, SPEEDS, StageTarget, Target, Tool};
 use crate::owners::Owners;
 use dear_imgui_rs::{Condition, MouseButton, TreeNodeFlags, Ui};
+use rc2k_core::race::faces::BYTE_TEXTURES;
 use rc2k_core::stage_edit::build::{self, Corner, Plan};
 use rc2k_core::stage_edit::check::texture_problem;
 use rc2k_core::stage_edit::describe::surface_name;
@@ -168,20 +169,31 @@ pub(super) fn save_now(editor: &mut Editor) {
 /// stage's table.
 fn save_edits(editor: &mut Editor) -> Result<String, String> {
     let list = editor.session.list().without_unused_points();
-    list.check_textures(&editor.texture_table)
-        .map_err(|e| e.0)?;
+    list.check_textures(&editor.texture_table[..BYTE_TEXTURES])
+        .map_err(|e| {
+            format!(
+                "{} (an edit list names the textures of the stage's own table: a stage of a mod can have more)",
+                e.0
+            )
+        })?;
     let done = save::save(&list, &editor.mod_id)?;
     editor.session.saved();
     Ok(done)
 }
 
-/// The course file the editor's image makes: the faces taken away left out.
-pub(super) fn course_file(editor: &Editor) -> Vec<u8> {
+/// The course file the editor's image makes: the faces taken away left out, in the plain format
+/// when the textures fit a byte and in the extended one when they do not.
+pub(super) fn course_file(editor: &Editor) -> Result<Vec<u8>, String> {
     let removed = &editor.session.list().removed;
     editor
         .image
-        .pack_keeping(|n, _| !removed.contains_key(&(n as u32)))
-        .file
+        .pack_keeping_file(
+            |n, _| !removed.contains_key(&(n as u32)),
+            &editor.texture_table[BYTE_TEXTURES..],
+            false,
+        )
+        .map(|packed| packed.file)
+        .map_err(|e| e.0)
 }
 
 /// The stage `name` saved into the mod named in the panel, as its whole course; the editor then
@@ -195,7 +207,7 @@ pub(super) fn save_stage(
     if let Some(why) = texture_problem(&editor.image, &editor.texture_table) {
         return Err(why);
     }
-    let file = course_file(editor);
+    let file = course_file(editor)?;
     put_stage(editor, name, display, file, new)
 }
 
@@ -892,7 +904,7 @@ fn looks_to_change(editor: &Editor) -> Vec<u32> {
 }
 
 /// The texture put on the selected faces.
-fn retexture_selected(editor: &mut Editor, texture: u8) {
+fn retexture_selected(editor: &mut Editor, texture: u16) {
     let faces = looks_to_change(editor);
     if faces.is_empty() {
         editor.message = "select a drawn face first".to_owned();
@@ -1002,10 +1014,28 @@ fn textures_ui(ui: &Ui, editor: &mut Editor) {
                 .map(|e| e.example);
         }
     }
+    ui.separator();
+    ui.text(format!(
+        "{} texture(s) in the stage's table ({} past the first {BYTE_TEXTURES})",
+        editor.texture_table.iter().filter(|&&k| k != 0).count(),
+        editor.texture_table.len() - BYTE_TEXTURES
+    ));
+    ui.set_next_item_width(ui.current_font_size() * 5.0);
+    ui.input_int("Add: stage", &mut editor.add_from.0);
+    ui.same_line();
+    ui.set_next_item_width(ui.current_font_size() * 5.0);
+    ui.input_int("texture", &mut editor.add_from.1);
+    ui.same_line();
+    if ui.button("Add to the stage") {
+        let (stage, texture) = editor.add_from;
+        editor.add_texture = Some((stage.max(0) as u32, texture.max(0) as u32));
+    }
     let _wrap = ui.push_text_wrap_pos(0.0);
     ui.text_disabled(
         "A face's surface (tarmac, gravel, grass ...) is the one its texture has: put another texture on it to \
-         change it. The scene shows a new texture at once.",
+         change it. The scene shows a new texture at once. A stage of a mod may have more than 256 textures \
+         (it is then saved in the extended course format): add one from another stage's table, then put it on \
+         faces.",
     );
 }
 

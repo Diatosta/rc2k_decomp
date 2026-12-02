@@ -197,8 +197,9 @@ pub struct Editor {
     pub rebase: Option<Vec<u8>>,
     /// The line the panel ends with is to stay through the next load of the scene.
     pub keep_message: bool,
-    /// The stage's texture table (`localdat`'s 256 texture numbers: 0 for none).
-    pub texture_table: [u32; 256],
+    /// The stage's texture table: the kinds of `localdat`'s 256 textures (0 for none), then the
+    /// kinds of the textures past them, which only the extended course format has.
+    pub texture_table: Vec<u32>,
     /// The course file as the game holds it.
     pub image: CourseImage,
     pub session: Session,
@@ -272,7 +273,12 @@ pub struct Editor {
     /// Only the textures with this surface are listed.
     pub surface_filter: Option<u8>,
     /// The texture chosen in the list.
-    pub chosen_texture: Option<u8>,
+    pub chosen_texture: Option<u16>,
+    /// The texture to add to the stage's table (a stage of the game, and the number of the texture
+    /// in its table) as the panel's inputs have it.
+    pub add_from: (i32, i32),
+    /// An adding the panel asked for, to be made by the next frame.
+    pub add_texture: Option<(u32, u32)>,
     /// The camera is to be put before this face.
     pub look_at: Option<u32>,
 }
@@ -280,7 +286,7 @@ pub struct Editor {
 /// A texture the stage's faces use.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TextureEntry {
-    pub texture: u8,
+    pub texture: u16,
     /// How many faces use it.
     pub faces: u32,
     /// A face that does.

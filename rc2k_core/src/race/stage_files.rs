@@ -177,10 +177,10 @@ impl CourseInfo {
     }
 }
 
-/// The 256 textures' infos from their kinds and the info's records (`record(kind)` is the
+/// The textures' infos (256 of a plain stage, more of an extended one) from their kinds and the info's records (`record(kind)` is the
 /// kind's `KIND_RECORD` bytes). Refused: a kind whose record the info does not hold.
 pub fn texture_infos<R: AsRef<[u8]>>(
-    kinds: &[u32; TEXTURE_KINDS],
+    kinds: &[u32],
     mut record: impl FnMut(u32) -> Option<R>,
 ) -> Result<Vec<TextureInfo>, Invalid> {
     let mut out = Vec::with_capacity(TEXTURE_KINDS);

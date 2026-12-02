@@ -106,15 +106,16 @@ blended over the first.
 | Offset | Type | Meaning |
 | --- | --- | --- |
 | `0x00` | u8 | How the first texture is drawn: bits 0 .. 2 are a drawing order figure and bit 3 a back-face switch (the exact effect of each value is not known). |
-| `0x01` | u8 | The first texture: one of the stage's 256 textures, which `LOCALDAT` lists (below). |
+| `0x01` | u8 | The first texture: one of the stage's 256 textures, which `LOCALDAT` lists (below). In the [extended format](#the-extended-course-format) the number runs past 255: this byte is its low eight bits. |
 | `0x02` | u16 | Switches. Bits 1, 3, 4 and 5 hide the face in some views; bit 2 says the face takes light from nearby lamps (the lamp numbers are then at `0x28` and `0x2C`); bit 9 is set by the game at load for a face with two points alike; bit 12 marks one special surface for the wheels. |
 | `0x04` | 4 × u32 | The face's four points. |
 | `0x14` | 4 × u8 | Each corner's light, an index into the stage's light table. |
 | `0x18`, `0x1C` | 2 × u32 | Filled in by the game at load (the x of the two triangles' normals). |
 | `0x20` | u8 | How the second texture is drawn, as `0x00`. |
-| `0x21` | u8 | The second texture; 0 for none. |
+| `0x21` | u8 | The second texture; 0 for none (the low eight bits in the extended format). |
 | `0x22` | 4 × u8 | Each corner's blend: how strongly the second texture shows there. |
-| `0x26` | 2 bytes | Not known. |
+| `0x26` | u8 | Not used by the game's stages (zero in all of them). A [mod's stage](#the-extended-course-format) keeps the high four bits of the first texture's number here (low half) and of the second's (high half). The game clears it when the course is in the plain format. |
+| `0x27` | u8 | Not known. |
 | `0x28` | 4 × u8 | Each corner's light on the back of a two-sided face; or, with switch bit 2, each corner's first lamp. |
 | `0x2C` | 4 × u8 | Each corner's blend on the back; or, with switch bit 2, each corner's second lamp. |
 | `0x30` | 4 × u32 | Filled in by the game at load (the y and z of the two normals). |
@@ -213,6 +214,33 @@ sub-textures the picture is cut into, whose corners are in the picture's texture
 
 For a few stages the game changes one texture after loading the file (a built-in list); a
 tool that reads `LOCALDAT` sees the values before that change.
+
+## The extended course format
+
+A face names its texture with a byte, so a stage's table holds 256 textures. A stage of a [mod](Mods) that needs more
+(up to 1024) is kept in an **extended course file** instead, under the same name (`stages/<name>/cdat00c`); a stage whose
+textures fit a byte stays in the plain format above (the [stage editor](Stage-editor#more-than-256-textures) writes the
+plain format whenever it can). The two are told apart by the file's first four bytes.
+
+| Part | Meaning |
+| --- | --- |
+| `52 43 32 58` (`RC2X`) | Magic. |
+| u32 | Version, 1. |
+| u32 | The number of sections that follow. |
+| each section | A four-byte tag, a u32 length, the bytes. |
+
+Sections: `COUR` (required, once) is the course exactly as the plain format has it, except that each drawn face's byte `0x26`
+holds the high four bits of its two texture numbers (bits 0 .. 3 the first texture's, bits 4 .. 7 the second's), so a face's
+number is `byte 0x01 + 256 x (byte 0x26 & 15)` and the second's is `byte 0x21 + 256 x (byte 0x26 >> 4)`. `TKND` (optional, once)
+is a u32 count *n* and *n* dwords: the kinds (texture numbers, as in `LOCALDAT`) of textures 256 and on, in order. A texture
+past 255 must have a kind there (not 0), and a face may name only textures the table lists. A section the program does not
+know, one met twice, one cut short, bytes after the last section or another version is refused with its reason.
+
+The byte `0x26` was chosen because no drawn face of the game's own 36 stages uses it (it is zero in all 1,034,454 of them), so the
+course stays in the game's own layout and every reader finds a face's texture in the face. A marker face keeps its check
+byte there and is read as before. The textures past 255 are not animated and have no tint (those tables are
+the stage's own, 256 entries); their pictures are the stage's own, so the kind of a texture added must be one whose picture the
+stage loads.
 
 ## A made-up example
 

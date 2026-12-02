@@ -3,6 +3,7 @@
 
 use super::image::{CHAIN, CHAIN_BACK, CourseImage, FaceBytes, MARKER, dword};
 use crate::race::checkpoints::MOST_CHECKS;
+use crate::race::faces::{BYTE_TEXTURES, second_texture_of, texture_of};
 use crate::race::loading::FIRST_PART;
 
 /// The most faces a course file has (the header's count must be below it).
@@ -46,24 +47,28 @@ pub fn route(image: &CourseImage, kind: u8) -> Vec<u32> {
     }
 }
 
-/// How many textures a stage's table lists (a face's texture is a byte).
-pub const TEXTURES: usize = 256;
+/// How many textures a stage's own table lists (`localdat`): the numbers that fit a face's byte. A
+/// stage in the extended format lists more after them (`extended_course`).
+pub const TEXTURES: usize = BYTE_TEXTURES;
 
 /// The reason texture `texture` of a face is not one the stage has, if it is not: a face names a
-/// texture of the stage's table (`localdat`), whose entry for it must not be 0 (none). Texture 0
-/// is no texture at all.
-pub fn texture_problem_of(table: &[u32; TEXTURES], texture: u8) -> Option<String> {
-    (texture != 0 && table[usize::from(texture)] == 0)
-        .then(|| format!("texture {texture}, which the stage's texture table has no entry for"))
+/// texture of the stage's table (`localdat`, then the extended format's kinds), whose entry for it
+/// must not be 0 (none). Texture 0 is no texture at all.
+pub fn texture_problem_of(table: &[u32], texture: u16) -> Option<String> {
+    (texture != 0
+        && table
+            .get(usize::from(texture))
+            .is_none_or(|&kind| kind == 0))
+    .then(|| format!("texture {texture}, which the stage's texture table has no entry for"))
 }
 
 /// The first drawn face of `image` that uses a texture the stage's table has no entry for.
-pub fn texture_problem(image: &CourseImage, table: &[u32; TEXTURES]) -> Option<String> {
+pub fn texture_problem(image: &CourseImage, table: &[u32]) -> Option<String> {
     image.faces.iter().enumerate().find_map(|(n, face)| {
         if !super::image::is_drawn(face) {
             return None;
         }
-        [face[1], face[0x21]]
+        [texture_of(face), second_texture_of(face)]
             .into_iter()
             .find_map(|t| texture_problem_of(table, t))
             .map(|why| format!("face {n} uses {why}"))
@@ -75,15 +80,22 @@ pub fn texture_problem(image: &CourseImage, table: &[u32; TEXTURES]) -> Option<S
 pub fn course_problem(file: &[u8]) -> Option<String> {
     if file.len() > FIRST_PART {
         return Some(format!(
-            "the course is {} bytes, more than the {FIRST_PART} the game has room for (the \
-             extended format that would hold it is not made yet)",
+            "the course is {} bytes, more than the {FIRST_PART} the game has room for",
             file.len()
         ));
     }
-    let image = match CourseImage::parse(file) {
-        Ok(image) => image,
+    let (image, extra_kinds) = match CourseImage::parse_file(file) {
+        Ok(parsed) => parsed,
         Err(e) => return Some(format!("not a course file: {e}")),
     };
+    // The first 256 textures' kinds are the base stage's (`localdat`), not known here: the extra
+    // ones must be listed, each with a kind.
+    let table: Vec<u32> = std::iter::repeat_n(1, BYTE_TEXTURES)
+        .chain(extra_kinds.iter().copied())
+        .collect();
+    if let Some(why) = texture_problem(&image, &table) {
+        return Some(why);
+    }
     if image.faces.is_empty() || image.faces.len() > MOST_FACES {
         return Some(format!(
             "the course has {} faces, the game takes 1 to {MOST_FACES}",
@@ -120,7 +132,9 @@ pub fn course_problem(file: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::race::faces::HIGH_TEXTURES_AT;
     use crate::stage_edit::image::tests::straight;
+    use crate::stage_edit::image::{HEADER, RECORD};
 
     /// A course whose forward chain starts at the first marker and runs to the last, with a timed
     /// place, and the same chain backwards.
@@ -210,5 +224,65 @@ mod tests {
         );
         let big = vec![0u8; FIRST_PART + 1];
         assert!(course_problem(&big).unwrap().contains("room"));
+    }
+
+    /// `with_both_routes(6)` with its first quad on texture `texture`.
+    fn on_texture(texture: u16) -> CourseImage {
+        let mut image = with_both_routes(6);
+        let mut look = crate::stage_edit::look::Look::of(&image.faces[0]);
+        look.texture = texture;
+        look.put(&mut image.faces[0]);
+        image
+    }
+
+    #[test]
+    fn a_course_that_fits_a_byte_is_kept_in_the_plain_format() {
+        let image = on_texture(255);
+        assert_eq!(image.textures_used(), 256);
+        let file = image.to_file(&[]).unwrap();
+        assert!(!crate::race::extended_course::is_extended(&file));
+        assert_eq!(file, image.pack());
+        assert_eq!(course_problem(&file), None);
+    }
+
+    #[test]
+    fn a_course_of_more_textures_is_kept_in_the_container() {
+        let image = on_texture(300);
+        assert_eq!(image.textures_used(), 301);
+        // The kinds of the textures 256 to 300 must be given.
+        assert!(image.to_file(&[7; 10]).is_err());
+        let kinds: Vec<u32> = (0..45).map(|n| 0x100 + n).collect();
+        let file = image.to_file(&kinds).unwrap();
+        assert!(crate::race::extended_course::is_extended(&file));
+        assert_eq!(course_problem(&file), None);
+        let (back, extra) = CourseImage::parse_file(&file).unwrap();
+        assert_eq!(back.pack(), image.pack());
+        assert_eq!(extra, kinds);
+        assert_eq!(
+            crate::stage_edit::look::Look::of(&back.faces[0]).texture,
+            300
+        );
+        // A kind of 0 is no texture; a texture past the kinds is refused.
+        let mut gap = kinds.clone();
+        gap[44] = 0;
+        assert!(
+            course_problem(&image.to_file(&gap).unwrap())
+                .unwrap()
+                .contains("texture 300")
+        );
+        let short = crate::race::extended_course::join(&image.pack(), &kinds[..44]).unwrap();
+        assert!(course_problem(&short).unwrap().contains("texture 300"));
+    }
+
+    #[test]
+    fn a_plain_file_has_no_high_texture_bits() {
+        let mut plain = on_texture(3).pack();
+        // A byte of a drawn face a tool may have left something in.
+        let faces_at = HEADER + dword(&plain, 4) as usize * RECORD;
+        plain[faces_at + HIGH_TEXTURES_AT] = 0x21;
+        let (image, extra) = CourseImage::parse_file(&plain).unwrap();
+        assert_eq!(image.textures_used(), 4);
+        assert!(extra.is_empty());
+        assert_eq!(course_problem(&plain), None);
     }
 }

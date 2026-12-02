@@ -63,6 +63,9 @@ struct CourseMain {
     lights_data: LightsData,
     lights_table: RefCell<LightsTable>,
     league: RefCell<League>,
+    /// The kinds of the loaded stage's textures 256 and on: the extended course file's (none for a
+    /// plain one). The texture records of them are made from these (`race::level_init`).
+    extra_texture_kinds: RefCell<Vec<u32>>,
 }
 
 impl Course {
@@ -83,6 +86,7 @@ impl Course {
                 lights_data: LightsData::new(),
                 lights_table: RefCell::new(LightsTable::new()),
                 league: RefCell::new(League::new()),
+                extra_texture_kinds: RefCell::new(Vec::new()),
             }),
         }
     }
@@ -167,6 +171,16 @@ impl Course {
     /// The league's kept times, read: no write borrow may be held.
     pub fn league(&self) -> Ref<'_, League> {
         self.main.get().league.borrow()
+    }
+
+    /// The kinds of the stage's textures from 256 on (empty: the stage's textures fit a byte).
+    pub fn extra_texture_kinds(&self) -> Ref<'_, Vec<u32>> {
+        self.main.get().extra_texture_kinds.borrow()
+    }
+
+    /// The same, to write: no other borrow may be held.
+    pub fn extra_texture_kinds_mut(&self) -> RefMut<'_, Vec<u32>> {
+        self.main.get().extra_texture_kinds.borrow_mut()
     }
 
     /// The league's kept times, to write: no other borrow may be held.

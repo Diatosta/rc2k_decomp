@@ -347,7 +347,7 @@ fn clear_a_switch(
     if all == 0xFF {
         let texture_b = face.borrow().texture_b as usize;
         let word = tables
-            .read(|t| t.texture_infos.get(texture_b).map(|info| info.words[0xB]))
+            .read(|t| t.texture_info(texture_b).map(|info| info.words[0xB]))
             .ok_or(BadInput("a texture past the records"))?;
         // the third byte of the record's word 0xB
         if word.to_le_bytes()[2] == 0 {

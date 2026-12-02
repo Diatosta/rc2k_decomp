@@ -6,6 +6,8 @@
 //! markers (the next link of a chain marker, the ground face each marker names) follow.
 
 use super::EditError;
+use crate::race::extended_course;
+use crate::race::faces::{BYTE_TEXTURES, HIGH_TEXTURES_AT, second_texture_of, texture_of};
 use std::collections::HashMap;
 
 /// The header's size.
@@ -143,6 +145,68 @@ impl CourseImage {
         })
     }
 
+    /// The lists of a course file of either format: the plain one (its drawn faces' high texture
+    /// bits, which it does not have, cleared) or the extended container, with the kinds of the
+    /// textures past the first 256 (none in a plain file). Refused as `parse`, and a container that
+    /// is not one.
+    pub fn parse_file(file: &[u8]) -> Result<(Self, Vec<u32>), EditError> {
+        let parts = extended_course::split(file).map_err(|e| EditError::new(e.0))?;
+        let mut image = Self::parse(parts.course)?;
+        if !parts.extended {
+            for face in &mut image.faces {
+                if is_drawn(face) {
+                    face[HIGH_TEXTURES_AT] = 0;
+                }
+            }
+        }
+        Ok((image, parts.extra_kinds))
+    }
+
+    /// How many textures the drawn faces name: one more than the highest number.
+    pub fn textures_used(&self) -> usize {
+        self.faces
+            .iter()
+            .filter(|face| is_drawn(face))
+            .map(|face| usize::from(texture_of(face).max(second_texture_of(face))) + 1)
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// The file that holds the course: the plain format when the textures fit a byte, else the
+    /// extended container with the kinds of the textures past the first 256 (`extra_kinds`, which
+    /// must reach the highest used).
+    pub fn to_file(&self, extra_kinds: &[u32]) -> Result<Vec<u8>, EditError> {
+        Self::wrapped(self.pack(), self.textures_used(), extra_kinds, false)
+    }
+
+    /// The plain course file `plain`, whose faces name `used` textures, in the format they need:
+    /// the extended container with `extra_kinds` (all of them with `carry_table`, else those up to
+    /// the highest used) when they do not fit a byte or the table is to be carried.
+    fn wrapped(
+        plain: Vec<u8>,
+        used: usize,
+        extra_kinds: &[u32],
+        carry_table: bool,
+    ) -> Result<Vec<u8>, EditError> {
+        let needed = used.saturating_sub(BYTE_TEXTURES);
+        if needed == 0 && (!carry_table || extra_kinds.is_empty()) {
+            return Ok(plain);
+        }
+        if extra_kinds.len() < needed {
+            return Err(EditError::new(format!(
+                "the faces use texture {}, but the stage lists the kinds of only {} texture(s) past the first {BYTE_TEXTURES}",
+                used - 1,
+                extra_kinds.len()
+            )));
+        }
+        let kinds = if carry_table {
+            extra_kinds
+        } else {
+            &extra_kinds[..needed]
+        };
+        extended_course::join(&plain, kinds).map_err(|e| EditError::new(e.0))
+    }
+
     /// A face's point `k`, if the face names one that is there.
     pub fn corner(&self, face: &FaceBytes, k: usize) -> Option<Point> {
         self.points.get(dword(face, 4 + 4 * k) as usize).copied()
@@ -233,6 +297,23 @@ impl CourseImage {
             faces,
             points: packed.points,
         }
+    }
+
+    /// `pack_keeping` with the file in the format the kept faces' textures need (`to_file`); with
+    /// `carry_table` the extended container carries all of `extra_kinds` even when no face uses
+    /// them yet (what the game is given to show the stage as it is being edited).
+    pub fn pack_keeping_file(
+        &self,
+        keep: impl Fn(usize, &FaceBytes) -> bool,
+        extra_kinds: &[u32],
+        carry_table: bool,
+    ) -> Result<Packed, EditError> {
+        let mut packed = self.pack_keeping(&keep);
+        let mut kept = self.clone();
+        kept.retain_faces(keep);
+        let file = std::mem::take(&mut packed.file);
+        packed.file = Self::wrapped(file, kept.textures_used(), extra_kinds, carry_table)?;
+        Ok(packed)
     }
 
     /// The course file as `pack` makes it, with where each face and point went.

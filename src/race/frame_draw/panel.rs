@@ -235,6 +235,31 @@ pub fn object_bytes(
     Ok(())
 }
 
+/// The four face table bytes of texture `n` of the extended course format (the first 0x100 are
+/// `object_bytes`'s): as an object without faces has them.
+pub(super) fn texture_bytes(
+    reads: crate::scene::workers::DrawReads<'_>,
+    n: u32,
+) -> Result<[u8; 4], BadInput> {
+    let record: [u32; 8] = reads
+        .polygon_tables
+        .read(|tables| {
+            tables
+                .texture_info(n as usize)
+                .map(|info| info.words[8..].try_into().expect("eight words"))
+        })
+        .ok_or(BadInput("a texture past the stage's texture records"))?;
+    let kind = reads
+        .place_slots
+        .place_slot(record[0] as usize)
+        .ok_or(BadInput("an object kind past the kinds' table"))?;
+    Ok(rc2k_core::race::frame::object_bytes(
+        record[3].to_le_bytes()[2],
+        kind,
+        None,
+    ))
+}
+
 /// One view's half of `panel_values_plain`: the car block at `car`'s values into the panel fields
 /// (the rounded engine speed, the engine sound speed, the gear, the distance, the stage time x
 /// 10, the split gaps, and for the first view also its front and back gaps and the two last

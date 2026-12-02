@@ -203,7 +203,7 @@ direction = "forward"
 ```
 
 A stage has either `course` or `stage`. A stage of a mod is driven as its base stage (`base` in its `stage.toml`):
-its name, description, map, weather and pictures are the base's, its course is the mod's. A mod whose rally names a
+its name, description, map, weather and pictures are the base's, its course is the mod's (a course with more than 256 textures is in the [extended course format](Course-files#the-extended-course-format), the same file name). A mod whose rally names a
 stage no mod in force has is refused whole, with the reason; the best times of a rally's stage are the rally's own,
 as for the game's stages. A stage of a mod is part of the mod's fingerprint, and a replay made on one keeps its
 content id (`mod:name`) in its own format's `STGE` section, with the file marked as modded so that a program that

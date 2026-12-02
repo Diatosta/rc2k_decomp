@@ -120,10 +120,14 @@ fn load_log(n: usize) {
 
 /// The course file `data` taken apart and held: the header's figures stored, the scene points, the
 /// faces and the cell records put in their places (everything the ground search, the contacts and the
-/// drawing read the stage from). Refused: a file that is not a course.
-fn take_course_apart(course: &Course, data: &[u8]) -> Result<(), Refused> {
-    let parts =
+/// drawing read the stage from). A course of the plain format (`extended` false) has no high texture
+/// bits: what its drawn faces keep in their byte is cleared. Refused: a file that is not a course.
+fn take_course_apart(course: &Course, data: &[u8], extended: bool) -> Result<(), Refused> {
+    let mut parts =
         rc2k_core::race::loading::read_course(data).map_err(|e| crate::errors::Recover(e.0))?;
+    if !extended {
+        rc2k_core::race::faces::clear_high_textures(&mut parts.faces);
+    }
     store_course_header(course, &parts.header);
     crate::race::scene_points::take(&course.stage.course, &parts.points)?;
     crate::race::course_places::take(&course.stage.course, &parts.faces, &parts.records)?;
@@ -154,9 +158,26 @@ pub(super) fn load_level(race: &Race) -> Result<(), Refused> {
     load_log(2);
     // The stage's edit list of a mod, when it has one.
     let course_path = course.level_paths().cdat_src_text();
-    crate::editor::load::apply(&course_path, &mut data, read.unwrap_or(0) as usize)?;
+    let length = crate::editor::load::apply(&course_path, &mut data, read.unwrap_or(0) as usize)?;
     crate::logfile::load_times::mark("read_course, store header and parts");
-    take_course_apart(course, &data)?;
+    // A stage of a mod may be in the extended format: more textures than a byte names.
+    let parts = rc2k_core::race::extended_course::split(&data[..length]).map_err(|e| {
+        crate::program_log::log(&format!(
+            "race::load_level: the course data \"{}\": {}",
+            String::from_utf8_lossy(&course_path),
+            e.0
+        ));
+        NOT_READ
+    })?;
+    *course.extra_texture_kinds_mut() = parts.extra_kinds;
+    // A plain course is taken from the whole buffer, as the room after its points (where the scene
+    // points the drawing adds go) is what the read left in it; a container's course is its section.
+    let whole = if parts.extended {
+        parts.course
+    } else {
+        &data[..]
+    };
+    take_course_apart(course, whole, parts.extended)?;
     drop(data);
     load_log(3);
     load_log(4);
@@ -176,6 +197,8 @@ pub(super) fn locate_current_course(
     course.stage_prefs.borrow_mut().cdat_number = 0u32;
     crate::logfile::load_times::mark("load_level");
     load_level(race)?;
+    // The records of the textures the course file adds (the best line reads them).
+    crate::race::level_init::build_wide_texture_infos(race)?;
     crate::logfile::load_times::mark("group_records_by_kind");
     group_records_by_kind(course)?;
     crate::logfile::load_times::mark("build_best_line");
@@ -226,7 +249,7 @@ mod tests {
     fn ground_under(file: &[u8], places: &[(f64, f64)]) -> Vec<Option<Found>> {
         let _lock = crate::test_support::test_lock();
         let race = crate::test_support::own::race();
-        take_course_apart(&race.course, file).unwrap();
+        take_course_apart(&race.course, file, false).unwrap();
         // As the stage load goes on: the cell records put in order of kind, which the search reads them by.
         group_records_by_kind(&race.course).unwrap();
         let own = crate::race::scene_points::no_own();
@@ -270,6 +293,54 @@ mod tests {
 
     fn edited(list: &EditList, image: &CourseImage) -> Vec<u8> {
         list.apply_to_file(&image.pack()).unwrap()
+    }
+
+    /// The texture numbers the loaded course gives its first two faces (the first face on texture
+    /// `first`, the second on `second`), as `file` is taken apart for a stage load.
+    fn textures_of_loaded(file: &[u8]) -> Vec<u32> {
+        let _lock = crate::test_support::test_lock();
+        let race = crate::test_support::own::race();
+        let parts = rc2k_core::race::extended_course::split(file).unwrap();
+        take_course_apart(&race.course, parts.course, parts.extended).unwrap();
+        let found = (0..2)
+            .map(|n| {
+                crate::race::course_places::drawn_face_texture(race.course.reads(), n).unwrap()
+            })
+            .collect();
+        crate::race::course_places::give_back(&race.course.stage.course);
+        crate::race::scene_points::give_back(&race.course.stage.course);
+        found
+    }
+
+    #[test]
+    fn a_stage_of_the_extended_format_has_its_wide_texture_numbers_and_a_plain_one_has_none() {
+        use rc2k_core::stage_edit::look::Look;
+        let mut image = two_quads();
+        for (face, texture) in [(0, 300u16), (1, 5)] {
+            let mut look = Look::of(&image.faces[face]);
+            look.texture = texture;
+            look.put(&mut image.faces[face]);
+        }
+        let kinds: Vec<u32> = (0..45).map(|n| 0x100 + n).collect();
+        let extended = image.to_file(&kinds).unwrap();
+        assert!(rc2k_core::race::extended_course::is_extended(&extended));
+        // The faces are numbered as the file packs them.
+        let mut numbers = textures_of_loaded(&extended);
+        numbers.sort_unstable();
+        assert_eq!(numbers, [5, 300]);
+        // A plain file whose drawn faces keep something in the byte has no high bits.
+        let mut plain = image.pack();
+        let faces_at = rc2k_core::stage_edit::image::HEADER
+            + rc2k_core::stage_edit::image::dword(&plain, 4) as usize
+                * rc2k_core::stage_edit::image::RECORD;
+        for n in 0..2 {
+            plain[faces_at + n * FACE + rc2k_core::race::faces::HIGH_TEXTURES_AT] = 0x33;
+        }
+        assert!(!rc2k_core::race::extended_course::is_extended(&plain));
+        let mut numbers = textures_of_loaded(&plain);
+        numbers.sort_unstable();
+        // The low bytes: 300 is 44 in a byte.
+        assert_eq!(numbers, [5, 44]);
     }
 
     #[test]

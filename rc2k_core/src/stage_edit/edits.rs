@@ -407,7 +407,7 @@ impl EditList {
 
     /// The first added or re-textured face that uses a texture the stage's table (`localdat`'s 256
     /// texture numbers) has no entry for.
-    pub fn check_textures(&self, table: &[u32; super::check::TEXTURES]) -> Result<(), EditError> {
+    pub fn check_textures(&self, table: &[u32]) -> Result<(), EditError> {
         let looks = self
             .added_faces
             .iter()

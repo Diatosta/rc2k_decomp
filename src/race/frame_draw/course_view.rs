@@ -151,11 +151,23 @@ pub fn face_depth(ctx: &crate::race::view_scratch::DrawCtx<'_>, face: u32) -> Re
     let kind: u8 = face_field(ctx.reads.course(), face, 0)?;
     let trap = Trap::new();
     let by = depth_by(kind, || {
-        let object = trap.keep_read(face_field::<u8>(ctx.reads.course(), face, 1)) as u32;
-        // A byte of the object's 0x40-byte texture info (`object` a byte: inside the 0x100).
+        let texture = trap.keep_read(crate::race::course_places::drawn_face_texture(
+            ctx.reads.course(),
+            face,
+        ));
+        // A byte of the texture's 0x40-byte info (a texture the stage has: `level_init` makes
+        // the records of all it can name).
         ctx.reads
             .polygon_tables
-            .read(|tables| tables.texture_infos[object as usize].words[11])
+            .read(|tables| {
+                tables
+                    .texture_info(texture as usize)
+                    .map(|info| info.words[11])
+            })
+            .unwrap_or_else(|| {
+                trap.keep(BadInput("a texture past the stage's texture records"));
+                0
+            })
             .to_le_bytes()[2]
     });
     trap.finish()?;
@@ -249,17 +261,14 @@ pub fn course_grid(
     Ok(())
 }
 
-/// Byte `n` of a face table (an object number: one past the 0x100 is refused, where the tables
-/// would otherwise read on into the next table).
-pub(super) fn byte_at(
-    mine: &crate::race::view_course::ViewCourse,
-    which: usize,
-    n: u32,
-) -> Result<u32, BadInput> {
+/// Byte `which` of face table entry `n`, an object or texture number: the tables hold the first
+/// 0x100; a texture of the extended course format has its bytes worked out from its record.
+pub(super) fn byte_at(ctx: &DrawCtx, which: usize, n: u32) -> Result<u32, BadInput> {
     if n >= 0x100 {
-        return Err(BadInput("an object number past the face tables"));
+        // A texture of the extended course format: its four bytes are worked out from its record.
+        return Ok(u32::from(super::panel::texture_bytes(ctx.reads, n)?[which]));
     }
-    Ok(mine.borrow().face_tables[which][n as usize] as u32)
+    Ok(ctx.view.course.borrow().face_tables[which][n as usize] as u32)
 }
 
 /// A course record's faces (its first and last face; -1 none), or None.
@@ -298,12 +307,12 @@ pub fn gather_record_faces(ctx: &DrawCtx, record: u32) -> Result<(), Refused> {
         use rc2k_core::race::faces::{Gathered, face_object, gathered};
         let how = gathered(kind);
         if how != Gathered::No && !face_hidden(ctx, &read)? {
-            let object = face_object(how, read.object(), || read.second_object());
+            let object = face_object(how, read.texture(), || read.second_texture());
             let (depth, kind) = if how == Gathered::Lit { (1, 3) } else { (0, 2) };
-            if byte_at(&view.course, depth, object)? != 0 {
+            if byte_at(ctx, depth, object)? != 0 {
                 add_depth_entry(ctx, face)?;
             } else {
-                add_sort_entry(&view.lists, byte_at(&view.course, kind, object)?, face)?;
+                add_sort_entry(&view.lists, byte_at(ctx, kind, object)?, face)?;
             }
         }
         face = face.wrapping_add(1);

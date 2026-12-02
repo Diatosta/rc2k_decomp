@@ -98,7 +98,7 @@ fn refuse(what: &str, why: &str) -> Refused {
 
 /// The stage's texture table as its settings files give it: the game's `localdat`, then the one in
 /// `srclvls` laid over it, as the stage load reads them.
-fn texture_table(stage: u32) -> Result<[u32; TEXTURES], Refused> {
+pub fn texture_table(stage: u32) -> Result<[u32; TEXTURES], Refused> {
     use rc2k_core::race::stage_files::{PREFS_SIZE, StagePrefsFile, TEXTURE_KINDS_AT};
     let mut prefs = StagePrefsFile::from_held(&[0; PREFS_SIZE])?;
     for folder in ["files\\levels", "srclvls"] {

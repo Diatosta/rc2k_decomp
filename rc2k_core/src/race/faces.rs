@@ -7,6 +7,17 @@ use crate::Invalid;
 
 /// A face record's size.
 pub const FACE_BYTES: usize = 0x40;
+/// How many textures a stage can have: a face's texture number is a byte, and the four high bits of
+/// each of a drawn face's two numbers go in `HIGH_TEXTURES_AT`, so the numbers run to 0xFFF; the
+/// texture tables take `MOST_TEXTURES` (the game's texture slots).
+pub const MOST_TEXTURES: usize = 1024;
+/// How many textures a stage without the extended format has (the numbers that fit a byte).
+pub const BYTE_TEXTURES: usize = 256;
+/// Where a drawn face keeps the high four bits of its texture number (low nibble) and of its
+/// second texture's (high nibble). None of the 1.03 million drawn faces of the game's stages uses
+/// the byte; a marker face keeps its check there, so only drawn faces are read that way.
+pub const HIGH_TEXTURES_AT: usize = 0x26;
+
 /// A corner that is not there (a triangle's fourth).
 pub(crate) const NO_CORNER: u32 = u32::MAX;
 /// The kind byte of the faces whose lights `reset_lights` clears (and of the lit ones).
@@ -64,6 +75,60 @@ impl CourseLayout {
             self.after,
             self.after_offset,
         ]
+    }
+}
+
+/// A drawn face's texture number: its byte and the high bits. A face that is not drawn (its
+/// "texture" is the scene object it shows) has the byte alone.
+pub fn texture_of(face: &[u8; FACE_BYTES]) -> u16 {
+    if takes_normals(face[0]) {
+        u16::from(face[1]) | u16::from(face[HIGH_TEXTURES_AT] & 0xF) << 8
+    } else {
+        u16::from(face[1])
+    }
+}
+
+/// A drawn face's second texture number (as `texture_of`).
+pub fn second_texture_of(face: &[u8; FACE_BYTES]) -> u16 {
+    if takes_normals(face[0]) {
+        u16::from(face[0x21]) | u16::from(face[HIGH_TEXTURES_AT] >> 4) << 8
+    } else {
+        u16::from(face[0x21])
+    }
+}
+
+/// A drawn face's two texture numbers put in its bytes. Refused: a number of `MOST_TEXTURES` or
+/// more.
+pub fn set_textures(face: &mut [u8; FACE_BYTES], first: u16, second: u16) -> Result<(), Invalid> {
+    if usize::from(first) >= MOST_TEXTURES || usize::from(second) >= MOST_TEXTURES {
+        return Err(Invalid("a texture number past the most a stage can have"));
+    }
+    store_textures(face, first, second);
+    Ok(())
+}
+
+/// The byte that holds the high four bits of two texture numbers (below 0x1000).
+pub fn high_textures_byte(first: u16, second: u16) -> u8 {
+    ((first >> 8) & 0xF) as u8 | (((second >> 8) & 0xF) as u8) << 4
+}
+
+/// The two texture numbers (below 0x1000) put in a face's bytes; a face that is not drawn keeps
+/// the high bits' byte as it is.
+pub fn store_textures(face: &mut [u8; FACE_BYTES], first: u16, second: u16) {
+    face[1] = first as u8;
+    face[0x21] = second as u8;
+    if takes_normals(face[0]) {
+        face[HIGH_TEXTURES_AT] = high_textures_byte(first, second);
+    }
+}
+
+/// Every drawn face's high texture bits cleared: a course file of the plain format has none, and
+/// what such a file keeps in the byte is not read as them.
+pub fn clear_high_textures(faces: &mut [u8]) {
+    for face in faces.as_chunks_mut::<FACE_BYTES>().0 {
+        if takes_normals(face[0]) {
+            face[HIGH_TEXTURES_AT] = 0;
+        }
     }
 }
 
@@ -236,9 +301,9 @@ pub fn gathered(kind: u8) -> Gathered {
     }
 }
 
-/// A gathered face's object: its first object, for a plain face the second triangle's when the
-/// first is 0.
-pub fn face_object(how: Gathered, first: u8, second: impl FnOnce() -> u8) -> u32 {
+/// A gathered face's object: its first object (the texture, for a plain face), for a plain face
+/// the second triangle's when the first is 0.
+pub fn face_object(how: Gathered, first: u16, second: impl FnOnce() -> u16) -> u32 {
     if how == Gathered::Plain && first == 0 {
         second() as u32
     } else {
@@ -399,6 +464,16 @@ impl Face {
     /// The object.
     pub fn object(&self) -> u8 {
         self.0[1]
+    }
+
+    /// A drawn face's texture (`texture_of`).
+    pub fn texture(&self) -> u16 {
+        texture_of(&self.0)
+    }
+
+    /// A drawn face's second texture (`second_texture_of`).
+    pub fn second_texture(&self) -> u16 {
+        second_texture_of(&self.0)
     }
 
     /// The switches word (`REPEATED`, `EXTRA_LIGHTS`, 0x1000 for a wheel's surface 5).
@@ -671,5 +746,40 @@ mod tests {
         assert!(depth_entry_room(0xFFF).is_ok() && depth_entry_room(0x1000).is_err());
         assert_eq!(material_bits(0x1F), (7, 8));
         assert_eq!(frame_place(3, 0x1D), (5, 29));
+    }
+
+    #[test]
+    fn texture_numbers_carry_their_high_bits_in_drawn_faces_only() {
+        let mut face = [0u8; FACE_BYTES];
+        set_textures(&mut face, 0x2A5, 0x3FF).unwrap();
+        assert_eq!(
+            (face[1], face[0x21], face[HIGH_TEXTURES_AT]),
+            (0xA5, 0xFF, 0x32)
+        );
+        assert_eq!(texture_of(&face), 0x2A5);
+        assert_eq!(second_texture_of(&face), 0x3FF);
+        assert_eq!(
+            (Face(face).texture(), Face(face).second_texture()),
+            (0x2A5, 0x3FF)
+        );
+        // A byte's numbers set no high bits.
+        set_textures(&mut face, 7, 0).unwrap();
+        assert_eq!(face[HIGH_TEXTURES_AT], 0);
+        assert!(set_textures(&mut face, 1024, 0).is_err());
+        assert!(set_textures(&mut face, 0, 0xFFF).is_err());
+        // A marker's byte is its check, not texture bits.
+        let mut marker = [0u8; FACE_BYTES];
+        marker[0] = 0xFF;
+        marker[1] = 0x3E;
+        marker[HIGH_TEXTURES_AT] = 2;
+        assert_eq!((texture_of(&marker), second_texture_of(&marker)), (0x3E, 0));
+        // A plain file's bytes are cleared in drawn faces and kept in the others.
+        let mut both = [face, marker].concat();
+        both[HIGH_TEXTURES_AT] = 0x11;
+        clear_high_textures(&mut both);
+        assert_eq!(
+            (both[HIGH_TEXTURES_AT], both[FACE_BYTES + HIGH_TEXTURES_AT]),
+            (0, 2)
+        );
     }
 }

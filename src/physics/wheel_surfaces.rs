@@ -81,7 +81,7 @@ fn steps(c: &WheelInputs<'_>, scene: &crate::scene::owner::Scene) -> Result<(), 
                 offset,
             )?))
         };
-        let t1 = face_byte(1)?;
+        let (t1, t2) = crate::race::course_places::face_textures(c.course.reads(), f)?;
         let probes = c.probes.borrow();
         let mut share_v = share_bit(&c.course.numbers, &probes.probe_share_v, point);
         let mut share_u = share_bit(&c.course.numbers, &probes.probe_share_u, point);
@@ -112,7 +112,6 @@ fn steps(c: &WheelInputs<'_>, scene: &crate::scene::owner::Scene) -> Result<(), 
                 t1,
                 e.wrapping_add(0x14),
             )?);
-            let t2 = face_byte(0x21)?;
             let e2 = c.tables.surface_seconds[cc].get();
             c.car.wheel_surface_b[cc].set(info_byte(
                 c.shared.buffers.polygon_tables(),

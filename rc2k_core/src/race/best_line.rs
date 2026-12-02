@@ -54,7 +54,7 @@ pub fn nearest_camera(count: u32, mut distance: impl FnMut(u32) -> u32) -> (u32,
 
 /// The weight of a face's second texture in the surface shares (of 0x100): a quarter of the
 /// face's four blend bytes; 0 without a second texture or when its kind's surface is 4 or 5.
-pub fn second_weight(blend: [u8; 4], second: u8, second_surface: u32) -> u32 {
+pub fn second_weight(blend: [u8; 4], second: u16, second_surface: u32) -> u32 {
     let weight = blend.iter().map(|&b| b as u32).sum::<u32>() >> 2;
     if second == 0 || second_surface == 5 || second_surface == 4 {
         0

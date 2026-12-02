@@ -3,6 +3,7 @@
 //! the record. Both are read from and written into the 64-byte face record.
 
 use super::image::{FACE, FaceBytes, dword};
+use crate::race::faces::{second_texture_of, store_textures, texture_of};
 use serde::{Deserialize, Serialize};
 
 /// The record's bytes: the type byte, the texture (the game calls it the object), the switches
@@ -10,12 +11,10 @@ use serde::{Deserialize, Serialize};
 /// fog.
 mod at {
     pub const KIND: usize = 0;
-    pub const TEXTURE: usize = 1;
     pub const SWITCHES: usize = 2;
     pub const CORNERS: usize = 4;
     pub const LIGHTS: usize = 0x14;
     pub const SECOND_KIND: usize = 0x20;
-    pub const SECOND_TEXTURE: usize = 0x21;
     pub const FOG: usize = 0x22;
     pub const BACK_LIGHTS: usize = 0x28;
     pub const BACK_FOG: usize = 0x2C;
@@ -38,34 +37,33 @@ pub struct Look {
     /// The type byte (low three bits: how the texture is turned).
     pub kind: u8,
     /// The texture of the first triangle (of the whole face when the second has none of its own).
-    pub texture: u8,
+    pub texture: u16,
     pub switches: u16,
     pub second_kind: u8,
-    pub second_texture: u8,
+    pub second_texture: u16,
 }
 
 impl Look {
     pub fn of(face: &FaceBytes) -> Self {
         Self {
             kind: face[at::KIND],
-            texture: face[at::TEXTURE],
+            texture: texture_of(face),
             switches: u16::from_le_bytes([face[at::SWITCHES], face[at::SWITCHES + 1]]),
             second_kind: face[at::SECOND_KIND],
-            second_texture: face[at::SECOND_TEXTURE],
+            second_texture: second_texture_of(face),
         }
     }
 
     pub fn put(&self, face: &mut FaceBytes) {
         face[at::KIND] = self.kind;
-        face[at::TEXTURE] = self.texture;
+        store_textures(face, self.texture, self.second_texture);
         face[at::SWITCHES..at::SWITCHES + 2].copy_from_slice(&self.switches.to_le_bytes());
         face[at::SECOND_KIND] = self.second_kind;
-        face[at::SECOND_TEXTURE] = self.second_texture;
     }
 
     /// The look with the texture changed: both triangles take it when the face has a second
     /// texture of its own.
-    pub fn with_texture(mut self, texture: u8) -> Self {
+    pub fn with_texture(mut self, texture: u16) -> Self {
         self.texture = texture;
         if self.second_texture != 0 {
             self.second_texture = texture;

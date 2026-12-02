@@ -166,6 +166,10 @@ pub(super) fn face_materials(ctx: &DrawCtx<'_>, face: &Face) -> Result<(), BadIn
     let clock: u32 = ctx.reads.frame_cars.car(0)?.step_clock.get();
     let (k1, k2) = (ctx.reads.numbers.ten.get(), ctx.reads.numbers.quarter.get());
     let texture = |object: u32| -> Result<u32, BadInput> {
+        // The textures of the extended course format (256 and on) are not animated.
+        if object >= rc2k_core::race::faces::BYTE_TEXTURES as u32 {
+            return Ok(object);
+        }
         let speed = ctx
             .reads
             .stage_prefs
@@ -187,11 +191,11 @@ pub(super) fn face_materials(ctx: &DrawCtx<'_>, face: &Face) -> Result<(), BadIn
     // The frame's rounding is the x87's (`rc2k_core::race::faces::{frame_place,
     // material_bits}`).
     use rc2k_core::race::faces::material_bits;
-    work.borrow_mut().texture_a = texture(face.object() as u32)?;
+    work.borrow_mut().texture_a = texture(u32::from(face.texture()))?;
     let (order, back) = material_bits(face.kind());
     work.borrow_mut().order_a = order;
     work.borrow_mut().back_a = back;
-    work.borrow_mut().texture_b = texture(face.second_object() as u32)?;
+    work.borrow_mut().texture_b = texture(u32::from(face.second_texture()))?;
     let (order, back) = material_bits(face.second_kind());
     work.borrow_mut().order_b = order;
     work.borrow_mut().back_b = back;
@@ -452,7 +456,7 @@ fn info_bytes<const N: usize>(
     let at = (texture << 6).wrapping_add(offset) as usize;
     let (dword, byte) = (at / 4, at % 4);
     tables.read(|tables| {
-        if let Some(info) = tables.texture_infos.get(dword / 16)
+        if let Some(info) = tables.texture_info(dword / 16)
             && let Some(bytes) = info.words[dword % 16].to_le_bytes().get(byte..byte + N)
         {
             return Ok(bytes.try_into().expect("N bytes"));
@@ -1039,7 +1043,7 @@ fn draw_face_sides(ctx: &DrawCtx<'_>, face: &Face) -> Result<(), Refused> {
             ctx.view.face.borrow().turned[1],
         )
     };
-    if !has_objects(face.object(), face.second_object()) {
+    if !has_objects(face.texture(), face.second_texture()) {
         return Ok(());
     }
     if !two_sided(face.kind()) {
@@ -1086,12 +1090,12 @@ fn draw_course_face(ctx: &DrawCtx<'_>, face: u32) -> Result<(), Refused> {
 pub(super) fn draw_tinted_face(ctx: &DrawCtx<'_>, face: u32) -> Result<(), Refused> {
     use rc2k_core::race::face_drawing::{tinted, tints};
     let colour: u32 = ctx.view.polygon.scalars.borrow().polygon_colour;
-    let object = crate::race::course_places::face_field::<u8>(ctx.reads.course(), face, 1)? as u32;
-    // `object` is a byte: inside the 256 tints.
+    let object = crate::race::course_places::face_textures(ctx.reads.course(), face)?.0;
+    // The textures of the extended course format (256 and on) have no tint.
     let tint = ctx
         .reads
         .stage_prefs
-        .read(|p| p.object_tints[object as usize]);
+        .read(|p| p.object_tints.get(object as usize).copied().unwrap_or(0));
     if tints(tint) {
         ctx.view.polygon.scalars.borrow_mut().polygon_colour = tinted(tint, colour);
     }

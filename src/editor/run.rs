@@ -13,9 +13,13 @@ use crate::errors::Refused;
 use crate::owners::Owners;
 use crate::race::owner::Race;
 use rc2k_core::math::portable;
+use rc2k_core::race::faces::{
+    BYTE_TEXTURES, HIGH_TEXTURES_AT, MOST_TEXTURES, high_textures_byte, second_texture_of,
+    texture_of,
+};
 use rc2k_core::stage_edit::describe::{classify, flatness, surface_name};
 use rc2k_core::stage_edit::edits::{Base, EditList};
-use rc2k_core::stage_edit::image::{CourseImage, MARKER, UNIT, face_cell, switches};
+use rc2k_core::stage_edit::image::{CourseImage, MARKER, UNIT, face_cell, is_drawn, switches};
 use rc2k_core::stage_edit::look::Look;
 use rc2k_core::stage_edit::new_stage::{self, FlatSpec};
 use rc2k_core::stage_edit::pad::{PadActions, PadTracker};
@@ -236,14 +240,17 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
 }
 
 /// The textures the stage's faces use (the first texture of a face, the second's when the first is none), with
-/// the surfaces each has.
-fn stage_textures(race: &Race, image: &CourseImage) -> Vec<TextureEntry> {
-    let mut found: std::collections::BTreeMap<u8, TextureEntry> = std::collections::BTreeMap::new();
+/// the surfaces each has, and the textures the stage's table has past the first 256 (the extended
+/// course format's) even where no face uses them yet.
+fn stage_textures(race: &Race, image: &CourseImage, table: &[u32]) -> Vec<TextureEntry> {
+    let mut found: std::collections::BTreeMap<u16, TextureEntry> =
+        std::collections::BTreeMap::new();
     for (n, face) in image.faces.iter().enumerate() {
-        if face[0] >= 0x10 {
+        if !is_drawn(face) {
             continue;
         }
-        let texture = if face[1] != 0 { face[1] } else { face[0x21] };
+        let (first, second) = (texture_of(face), second_texture_of(face));
+        let texture = if first != 0 { first } else { second };
         if texture == 0 {
             continue;
         }
@@ -254,15 +261,27 @@ fn stage_textures(race: &Race, image: &CourseImage) -> Vec<TextureEntry> {
                 texture,
                 faces: 1,
                 example: n as u32,
-                surfaces: surfaces(race, &[face[0], texture]),
+                surfaces: surfaces(race, face[0], texture),
             });
+    }
+    for texture in BYTE_TEXTURES..table.len() {
+        let texture = texture as u16;
+        found.entry(texture).or_insert_with(|| TextureEntry {
+            texture,
+            faces: 0,
+            example: 0,
+            surfaces: surfaces(race, 0, texture),
+        });
     }
     found.into_values().collect()
 }
 
-/// The stage's texture table as the stage has loaded it.
-fn texture_table(race: &Race) -> [u32; 256] {
-    race.course.stage_prefs.borrow().texture_kinds
+/// The stage's texture table as the stage has loaded it: the 256 of its settings, then the kinds
+/// of the extended course format's textures.
+fn texture_table(race: &Race) -> Vec<u32> {
+    let mut table = race.course.stage_prefs.borrow().texture_kinds.to_vec();
+    table.extend_from_slice(&race.course.extra_texture_kinds());
+    table
 }
 
 /// The editor's own state from the stage as it loaded, with the stage's mod edit list applied to its
@@ -276,7 +295,7 @@ fn begin(
     let raw = load::take_raw().ok_or(crate::errors::BadInput(
         "the stage's course file was not kept for the editor",
     ))?;
-    let mut image = CourseImage::parse(&raw).map_err(|e| {
+    let (mut image, _) = CourseImage::parse_file(&raw).map_err(|e| {
         crate::program_log::log(&format!("editor: the course file: {e}"));
         crate::errors::Recover("The course of the stage cannot be edited (see rc2k.log).")
     })?;
@@ -297,7 +316,8 @@ fn begin(
         }
     };
     let users = image.point_users();
-    let textures = stage_textures(race, &image);
+    let texture_table = texture_table(race);
+    let textures = stage_textures(race, &image, &texture_table);
     let mod_id = mod_id.map_or_else(
         || super::save::holder(stage).unwrap_or_else(|| "stage_edits".to_owned()),
         str::to_owned,
@@ -311,7 +331,7 @@ fn begin(
         form: NewStageForm::default(),
         rebase: None,
         keep_message: false,
-        texture_table: texture_table(race),
+        texture_table,
         image,
         session: Session::new(list, base),
         camera: Camera {
@@ -358,6 +378,8 @@ fn begin(
         textures,
         surface_filter: None,
         chosen_texture: None,
+        add_from: (41, 1),
+        add_texture: None,
         look_at: None,
     };
     if !editor.session.list().is_empty() {
@@ -403,6 +425,7 @@ fn open(
         editor.points_stale = false;
         editor.behind_car = false;
         editor.texture_table = texture_table(race);
+        editor.textures = stage_textures(race, &editor.image, &editor.texture_table);
         if !std::mem::take(&mut editor.keep_message) {
             editor.message = "the scene was made again with the edits".to_owned();
         }
@@ -473,20 +496,17 @@ fn behind_car(race: &Race) -> Camera {
 }
 
 /// The surfaces a texture has (its record's four cells' surface kinds, once each), for a face of
-/// this type byte and texture (`kind_and_texture`).
-fn surfaces(race: &Race, kind_and_texture: &[u8; 2]) -> Vec<u8> {
+/// this type byte and texture.
+fn surfaces(race: &Race, kind: u8, texture: u16) -> Vec<u8> {
     let tables = race.shared.buffers.polygon_tables();
     let mut kinds = Vec::new();
     for (x, y) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-        let (_, _, cell) =
-            rc2k_core::physics::ground::flip_cell_index(u32::from(kind_and_texture[0]), x, y);
-        if let Ok(kind) = crate::scene::polygon::texture_info_byte(
-            tables,
-            u32::from(kind_and_texture[1]),
-            0x10 + cell,
-        ) && !kinds.contains(&kind)
+        let (_, _, cell) = rc2k_core::physics::ground::flip_cell_index(u32::from(kind), x, y);
+        if let Ok(found) =
+            crate::scene::polygon::texture_info_byte(tables, u32::from(texture), 0x10 + cell)
+            && !kinds.contains(&found)
         {
-            kinds.push(kind);
+            kinds.push(found);
         }
     }
     kinds
@@ -496,7 +516,7 @@ fn surfaces(race: &Race, kind_and_texture: &[u8; 2]) -> Vec<u8> {
 fn facts_of(race: &Race, editor: &Editor, face_number: u32) -> Option<Facts> {
     let face = editor.image.faces.get(face_number as usize)?;
     let surface_kinds = if face[0] < 0x10 {
-        surfaces(race, &[face[0], face[1]])
+        surfaces(race, face[0], texture_of(face))
     } else {
         Vec::new()
     };
@@ -526,9 +546,9 @@ fn facts_of(race: &Race, editor: &Editor, face_number: u32) -> Option<Facts> {
         lines.push(format!(
             "Type byte {}, texture {}{}, switches {bits:#06x}{}",
             face[0],
-            face[1],
-            if face[0x21] != 0 {
-                format!(" and {} over it", face[0x21])
+            texture_of(face),
+            if second_texture_of(face) != 0 {
+                format!(" and {} over it", second_texture_of(face))
             } else {
                 String::new()
             },
@@ -629,10 +649,18 @@ fn show_looks(race: &Race, editor: &mut Editor) -> Result<(), Refused> {
         if !editor.hidden.contains(&face) {
             write_face_field::<u8>(course, at, 0, look.kind)?;
         }
-        write_face_field::<u8>(course, at, 1, look.texture)?;
+        write_face_field::<u8>(course, at, 1, look.texture as u8)?;
         write_face_field::<u16>(course, at, 2, look.switches)?;
         write_face_field::<u8>(course, at, 0x20, look.second_kind)?;
-        write_face_field::<u8>(course, at, 0x21, look.second_texture)?;
+        write_face_field::<u8>(course, at, 0x21, look.second_texture as u8)?;
+        if look.kind < 0x10 {
+            write_face_field::<u8>(
+                course,
+                at,
+                HIGH_TEXTURES_AT as u32,
+                high_textures_byte(look.texture, look.second_texture),
+            )?;
+        }
     }
     Ok(())
 }
@@ -698,10 +726,20 @@ fn prepare_reload(editor: &mut Editor) {
                 .is_some_and(|f| f[0] == MARKER)
         })
         .collect();
-    let packed = editor
-        .image
-        .pack_keeping(|n, face| !(face[0] == MARKER && removed.contains_key(&(n as u32))));
     editor.reload = false;
+    // The textures past the first 256 go with the course, used or not: the scene shown has their
+    // records.
+    let packed = match editor.image.pack_keeping_file(
+        |n, face| !(face[0] == MARKER && removed.contains_key(&(n as u32))),
+        &editor.texture_table[BYTE_TEXTURES..],
+        true,
+    ) {
+        Ok(packed) => packed,
+        Err(why) => {
+            editor.message = format!("the edited course is not shown: {why}");
+            return;
+        }
+    };
     if packed.file.len() > rc2k_core::race::loading::FIRST_PART {
         editor.message =
             "the edited course is larger than the game's room for a course: not shown".to_owned();
@@ -729,7 +767,8 @@ fn make_stage(editor: &mut Editor) -> Result<String, String> {
             let span = usize::try_from(form.span).map_err(|_| "the road's length is negative")?;
             let course = new_stage::flat(FlatSpec { road, ground, span })
                 .map_err(|e| e.0)?
-                .pack();
+                .to_file(&editor.texture_table[BYTE_TEXTURES..])
+                .map_err(|e| e.0)?;
             super::panel::put_stage(editor, &form.name, &form.display, course, true)
         }
     }
@@ -740,8 +779,8 @@ fn make_stage(editor: &mut Editor) -> Result<String, String> {
 /// the file, and the stage is loaded again from it. False (and a message) when the file does not
 /// fit the game's room for a course.
 fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
-    let image = match CourseImage::parse(&file) {
-        Ok(image) if file.len() <= rc2k_core::race::loading::FIRST_PART => image,
+    let image = match CourseImage::parse_file(&file) {
+        Ok((image, _)) if file.len() <= rc2k_core::race::loading::FIRST_PART => image,
         _ => {
             editor.message = "the saved course cannot be loaded again".to_owned();
             return false;
@@ -963,6 +1002,51 @@ fn editor_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
     result
 }
 
+/// Texture `texture` of the game's stage `from` added to this stage's table, past the textures it
+/// has: the kind it names there is listed here, and the scene is made again to have its record.
+/// What the picture is, the stage's own pictures decide: a kind whose picture this stage does not
+/// load shows nothing.
+fn add_texture(editor: &mut Editor, from: u32, texture: u32) {
+    editor.message = match try_add_texture(editor, from, texture) {
+        Ok(done) => done,
+        Err(why) => format!("not added: {why}"),
+    };
+    crate::program_log::log(&format!("editor: {}", editor.message));
+}
+
+fn try_add_texture(editor: &mut Editor, from: u32, texture: u32) -> Result<String, String> {
+    if !(1..BYTE_TEXTURES as u32).contains(&texture) {
+        return Err(format!(
+            "a texture of a stage's table is numbered 1 to {}",
+            BYTE_TEXTURES - 1
+        ));
+    }
+    let table = load::texture_table(from)
+        .map_err(|_| format!("the texture table of stage {from} cannot be read"))?;
+    let kind = table[texture as usize];
+    if kind == 0 {
+        return Err(format!("stage {from}'s table has no texture {texture}"));
+    }
+    if let Some(have) = editor.texture_table.iter().skip(1).position(|&k| k == kind) {
+        return Err(format!(
+            "this stage has that texture already: texture {}",
+            have + 1
+        ));
+    }
+    if editor.texture_table.len() >= MOST_TEXTURES {
+        return Err(format!("a stage has room for {MOST_TEXTURES} textures"));
+    }
+    editor.texture_table.push(kind);
+    let number = editor.texture_table.len() - 1;
+    // The scene is made again with the table: the texture's record is made when the stage loads.
+    editor.reload = true;
+    editor.chosen_texture = Some(number as u16);
+    Ok(format!(
+        "texture {number} added: the kind of stage {from}'s texture {texture} (the scene is made again; a picture this \
+         stage does not load shows nothing)"
+    ))
+}
+
 fn frames(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
     let system = o.system;
     for c in 0..8 {
@@ -999,6 +1083,9 @@ fn frames(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
                     Err(why) => format!("not made: {why}"),
                 };
                 crate::program_log::log(&format!("editor: {}", editor.message));
+            }
+            if let Some((from, texture)) = editor.add_texture.take() {
+                add_texture(editor, from, texture);
             }
             if let Some(file) = editor.rebase.take()
                 && rebase(editor, file)
