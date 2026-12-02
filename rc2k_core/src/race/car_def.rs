@@ -85,6 +85,9 @@ pub struct CarDef {
     /// The 38 dwords of the spec record after the title (floats by their bits).
     pub spec: [u32; SPEC_WORDS],
     pub kinds: KindRow,
+    /// The original car whose model, pictures, lights and sounds the car uses: its own number for
+    /// the game's cars, the chosen original for a car a mod adds.
+    pub model: usize,
 }
 
 /// The game's 34 cars.
@@ -92,10 +95,12 @@ pub fn original_cars() -> Vec<CarDef> {
     SPEC_ROWS
         .iter()
         .zip(KIND_ROWS)
-        .map(|((name, spec), kinds)| CarDef {
+        .enumerate()
+        .map(|(model, ((name, spec), kinds))| CarDef {
             name: **name,
             spec: *spec,
             kinds,
+            model,
         })
         .collect()
 }
@@ -271,28 +276,7 @@ impl CarPatch {
             let message = e.message();
             fail(message.lines().next().unwrap_or(message).to_owned())
         })?;
-        let mut edits = Vec::new();
-        for (name, value) in &raw.spec {
-            let Some(field) = SPEC_FIELDS.iter().find(|f| f.name == name) else {
-                let known: Vec<&str> = SPEC_FIELDS.iter().map(|f| f.name).collect();
-                return Err(fail(format!(
-                    "spec.{name} is not a field of a car's spec (the fields are {})",
-                    known.join(", ")
-                )));
-            };
-            let words = field_words(field, value).map_err(|e| fail(format!("spec.{name}: {e}")))?;
-            edits.extend(
-                words
-                    .into_iter()
-                    .enumerate()
-                    .map(|(n, w)| (Place::Spec(field.first + n), w)),
-            );
-        }
-        for (name, value) in &raw.flags {
-            let edit = flag_edit(name, value).map_err(|e| fail(format!("flags.{name}: {e}")))?;
-            edits.push(edit);
-        }
-        edits.sort_unstable();
+        let edits = edits_of(&raw.spec, &raw.flags).map_err(fail)?;
         if edits.is_empty() {
             return Err(fail(
                 "the file changes nothing: it has no `[spec]` or `[flags]` to set".into(),
@@ -303,18 +287,192 @@ impl CarPatch {
 
     /// The patch written into `cars`.
     pub fn apply(&self, cars: &mut [CarDef]) {
-        let def = &mut cars[self.car];
-        for &(place, value) in &self.edits {
-            match place {
-                Place::Spec(n) => def.spec[n] = value,
-                Place::HasViews => def.kinds.has_views = value,
-                Place::GetsMud => def.kinds.gets_mud = value,
-                Place::HitSounds => def.kinds.hit_sounds = value,
-                Place::ShowsParts => def.kinds.shows_parts = value,
-                Place::LightRecord => def.kinds.light_record = value,
-            }
+        write_edits(&mut cars[self.car], &self.edits);
+    }
+}
+
+fn write_edits(def: &mut CarDef, edits: &[(Place, u32)]) {
+    for &(place, value) in edits {
+        match place {
+            Place::Spec(n) => def.spec[n] = value,
+            Place::HasViews => def.kinds.has_views = value,
+            Place::GetsMud => def.kinds.gets_mud = value,
+            Place::HitSounds => def.kinds.hit_sounds = value,
+            Place::ShowsParts => def.kinds.shows_parts = value,
+            Place::LightRecord => def.kinds.light_record = value,
         }
     }
+}
+
+/// The most cars mods add together (the lists of cars the menus walk have room for 14 more).
+pub const MOST_NEW_CARS: usize = 14;
+/// The longest name of a new car (the title is "NN " and the name in 24 bytes).
+pub const NAME_LENGTH: usize = 21;
+/// The longest id of a new car.
+const ID_LENGTH: usize = 32;
+
+/// A car a mod adds: the file `cars/<id>.toml`.
+///
+/// ```toml
+/// # cars/my_rally_car.toml
+/// [car]
+/// name = "My Rally Car"   # up to 21 printable ASCII characters
+/// model = 7               # the original car whose model, pictures, lights and sounds it uses
+///
+/// [spec]                  # the spec of car 7 with these figures written over
+/// engine_top = 9000
+/// ```
+///
+/// The car takes the first free slot from 34 on when the mods are loaded; the id, not the slot,
+/// is what a replay or a saved game names it by.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct NewCar {
+    /// The id: the file's stem.
+    pub id: String,
+    /// The name shown in the menus.
+    pub name: String,
+    /// The original car (0 ..= 33) it is made from.
+    pub model: usize,
+    edits: Vec<(Place, u32)>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawNew {
+    car: RawCar,
+    #[serde(default)]
+    spec: BTreeMap<String, toml::Value>,
+    #[serde(default)]
+    flags: BTreeMap<String, toml::Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawCar {
+    name: String,
+    model: i64,
+}
+
+impl NewCar {
+    /// The car in `text`, the file `cars/<stem>.toml` (a stem that is not two digits); or the reason
+    /// it is not one.
+    pub fn parse(stem: &str, text: &str) -> Result<NewCar, String> {
+        let file = format!("{FOLDER}{stem}{ENDING}");
+        let fail = |why: String| format!("{file}: {why}");
+        let id_ok = !stem.is_empty()
+            && stem.len() <= ID_LENGTH
+            && stem
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+            && !stem.bytes().all(|b| b.is_ascii_digit());
+        if !id_ok {
+            return Err(fail(format!(
+                "a new car's file is named by an id of lower-case letters, digits, _ and - \
+                 (at most {ID_LENGTH}, not only digits: those name the game's cars), e.g. \
+                 cars/my_rally_car.toml"
+            )));
+        }
+        let raw: RawNew = toml::from_str(text).map_err(|e| {
+            let message = e.message();
+            fail(message.lines().next().unwrap_or(message).to_owned())
+        })?;
+        let name = raw.car.name;
+        if name.is_empty()
+            || name.len() > NAME_LENGTH
+            || !name.bytes().all(|b| (b' '..=b'~').contains(&b))
+            || name.starts_with(' ')
+            || name.ends_with(' ')
+        {
+            return Err(fail(format!(
+                "car.name: 1 to {NAME_LENGTH} printable ASCII characters, none of them a space at either end"
+            )));
+        }
+        let model = match usize::try_from(raw.car.model) {
+            Ok(n) if n < CARS => n,
+            _ => {
+                return Err(fail(format!(
+                    "car.model: {} is not an original car's number, 0 to {}",
+                    raw.car.model,
+                    CARS - 1
+                )));
+            }
+        };
+        let edits = edits_of(&raw.spec, &raw.flags).map_err(fail)?;
+        Ok(NewCar {
+            id: stem.to_owned(),
+            name,
+            model,
+            edits,
+        })
+    }
+
+    /// The car as data for slot `slot`: the model's car with the file's figures written over, the
+    /// title "<slot> <name>".
+    fn def(&self, slot: usize, originals: &[CarDef]) -> CarDef {
+        let mut def = originals[self.model];
+        def.model = self.model;
+        let title = format!("{slot:02} {}", self.name);
+        def.name = [b' '; 24];
+        def.name[..title.len()].copy_from_slice(title.as_bytes());
+        write_edits(&mut def, &self.edits);
+        def
+    }
+}
+
+/// The cars with `patches` and then `added` after the game's 34, in the order given: the car of
+/// `added[k]` is car `34 + k`. A list longer than `MOST_NEW_CARS` or two cars of one id are
+/// refused.
+pub fn cars_with_new(patches: &[CarPatch], added: &[NewCar]) -> Result<Vec<CarDef>, String> {
+    if added.len() > MOST_NEW_CARS {
+        return Err(format!(
+            "{} new cars; the game has room for {MOST_NEW_CARS}",
+            added.len()
+        ));
+    }
+    if let Some(twin) = added
+        .iter()
+        .enumerate()
+        .find_map(|(k, a)| added[..k].iter().find(|b| b.id == a.id))
+    {
+        return Err(format!("two new cars have the id {}", twin.id));
+    }
+    let mut cars = cars_with(patches);
+    // A new car starts from the original as the patches left it.
+    let base = cars.clone();
+    for (k, car) in added.iter().enumerate() {
+        cars.push(car.def(CARS + k, &base));
+    }
+    Ok(cars)
+}
+
+/// The places the `[spec]` and `[flags]` tables of a car file write, sorted; or the reason one is
+/// refused.
+fn edits_of(
+    spec: &BTreeMap<String, toml::Value>,
+    flags: &BTreeMap<String, toml::Value>,
+) -> Result<Vec<(Place, u32)>, String> {
+    let mut edits = Vec::new();
+    for (name, value) in spec {
+        let Some(field) = SPEC_FIELDS.iter().find(|f| f.name == name) else {
+            let known: Vec<&str> = SPEC_FIELDS.iter().map(|f| f.name).collect();
+            return Err(format!(
+                "spec.{name} is not a field of a car's spec (the fields are {})",
+                known.join(", ")
+            ));
+        };
+        let words = field_words(field, value).map_err(|e| format!("spec.{name}: {e}"))?;
+        edits.extend(
+            words
+                .into_iter()
+                .enumerate()
+                .map(|(n, w)| (Place::Spec(field.first + n), w)),
+        );
+    }
+    for (name, value) in flags {
+        edits.push(flag_edit(name, value).map_err(|e| format!("flags.{name}: {e}"))?);
+    }
+    edits.sort_unstable();
+    Ok(edits)
 }
 
 /// The original cars with `patches` written in the order given (a later patch of the same place
@@ -491,6 +649,77 @@ mod tests {
         assert!(reason("07", "[flags]\nlights = 34\n").contains("not a car's number"));
         assert!(reason("07", "[flags]\nwings = true\n").contains("flags.wings"));
         assert!(reason("07", "[spec\n").contains("07.toml"));
+    }
+
+    const NEW: &str = "[car]\nname = \"My Rally Car\"\nmodel = 7\n[spec]\nengine_top = 9000\n";
+
+    #[test]
+    fn a_new_car_is_its_model_with_its_own_name_and_figures() {
+        let car = NewCar::parse("my_rally_car", NEW).unwrap();
+        assert_eq!((car.id.as_str(), car.model), ("my_rally_car", 7));
+        let cars = cars_with_new(&[], &[car]).unwrap();
+        let old = original_cars();
+        assert_eq!(&cars[..CARS], &old[..]);
+        assert_eq!(cars.len(), CARS + 1);
+        let new = cars[CARS];
+        assert_eq!(&new.name, b"34 My Rally Car         ");
+        assert_eq!(new.model, 7);
+        assert_eq!(new.kinds, old[7].kinds);
+        assert_eq!(new.spec[23], 9000);
+        assert_eq!(new.spec[24], old[7].spec[24]);
+    }
+
+    #[test]
+    fn a_new_car_starts_from_the_original_as_the_patches_left_it() {
+        let patch = CarPatch::parse("07", "[spec]\ngear_count = 5\n").unwrap();
+        let car = NewCar::parse("x1", NEW).unwrap();
+        let cars = cars_with_new(&[patch], &[car]).unwrap();
+        assert_eq!(cars[CARS].spec[1], 5);
+    }
+
+    #[test]
+    fn new_cars_take_the_slots_in_order_and_are_limited() {
+        let a = NewCar::parse("a", NEW).unwrap();
+        let b = NewCar::parse("b", NEW).unwrap();
+        let cars = cars_with_new(&[], &[a.clone(), b.clone()]).unwrap();
+        assert_eq!(&cars[CARS + 1].name[..5], b"35 My");
+        assert!(
+            cars_with_new(&[], &[a.clone(), a.clone()])
+                .unwrap_err()
+                .contains("id a")
+        );
+        let many: Vec<NewCar> = (0..=MOST_NEW_CARS)
+            .map(|k| NewCar::parse(&format!("c{k}"), NEW).unwrap())
+            .collect();
+        assert!(
+            cars_with_new(&[], &many)
+                .unwrap_err()
+                .contains("room for 14")
+        );
+    }
+
+    #[test]
+    fn a_new_car_is_refused_with_the_reason() {
+        let bad = |stem: &str, text: &str| NewCar::parse(stem, text).unwrap_err();
+        assert!(bad("07", NEW).contains("named by an id"));
+        assert!(bad("My Car", NEW).contains("named by an id"));
+        assert!(bad("", NEW).contains("named by an id"));
+        assert!(bad("x", "[spec]\nengine_top = 9000\n").contains("x.toml"));
+        assert!(bad("x", "[car]\nname = \"\"\nmodel = 1\n").contains("car.name"));
+        assert!(bad("x", "[car]\nname = \"a\\u00e9\"\nmodel = 1\n").contains("car.name"));
+        assert!(bad("x", "[car]\nname = \" a\"\nmodel = 1\n").contains("car.name"));
+        let long = "n".repeat(NAME_LENGTH + 1);
+        assert!(bad("x", &format!("[car]\nname = \"{long}\"\nmodel = 1\n")).contains("car.name"));
+        assert!(bad("x", "[car]\nname = \"a\"\nmodel = 34\n").contains("car.model: 34"));
+        assert!(bad("x", "[car]\nname = \"a\"\nmodel = -1\n").contains("car.model"));
+        assert!(
+            bad(
+                "x",
+                "[car]\nname = \"a\"\nmodel = 1\n[spec]\ngear_count = 9\n"
+            )
+            .contains("spec.gear_count")
+        );
+        assert!(bad("x", "[car]\nname = \"a\"\nmodel = 1\nlook = 2\n").contains("x.toml"));
     }
 
     #[test]
