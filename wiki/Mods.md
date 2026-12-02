@@ -37,8 +37,9 @@ unpacked to the disk. The archive's name without `.zip` is the mod's id.
   folder (`..`, a name that starts with `/`, a drive, a `\`) is refused with the reason.
 - A folder and an archive with the same id (`mods/x` and `mods/x.zip`) are **both refused**: the
   program never guesses which is meant. Remove one.
-- Films cannot be played out of an archive (the player reads a file on the disk): a mod that holds
-  one must be a folder, and an archive that holds one is refused with that reason.
+- A film in an archive is played like any other: the player reads a film whole into memory (the
+  game's own `INTRO.MPG` is 24 MB), from a folder, from the game's folder or, unpacked once when it
+  opens, from an archive. Nothing is written to the disk.
 - The names may use the same letters as a folder's; the archive is read with the same checks.
 
 ### `mod.toml`

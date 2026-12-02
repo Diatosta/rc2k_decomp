@@ -173,6 +173,16 @@ pub fn read_archived(resolved: &[u8]) -> Option<Result<Vec<u8>, String>> {
     Some(archive.read(path))
 }
 
+/// Whether `resolved` names a file inside an archive in force.
+pub fn read_archived_is(resolved: &[u8]) -> bool {
+    ARCHIVES.get().is_some_and(|archives| {
+        resolved
+            .strip_prefix(archives.base.as_slice())
+            .and_then(rc2k_core::mods::overlay::archive_entry)
+            .is_some_and(|(id, _)| archives.by_id.contains_key(id))
+    })
+}
+
 /// The folders of `mods`, each assessed.
 fn scan_folders() -> Result<Vec<scan::Folder>, String> {
     let known =

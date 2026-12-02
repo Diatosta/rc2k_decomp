@@ -105,13 +105,6 @@ pub fn assess(
                 "the files {other} and {path} differ only in case: the game cannot tell them apart"
             ));
         }
-        // The player's films are played from a file on the disk, which an archive's are not.
-        if found.archive && Area::of(&key) == Area::Films {
-            return Err(format!(
-                "the film {path} is in an archive, which films cannot be played from: \
-                 use a folder"
-            ));
-        }
         keyed.push((path, key));
     }
     let pairs: Vec<(&String, &String)> = keyed.iter().map(|(p, k)| (*p, k)).collect();
@@ -239,7 +232,7 @@ mod tests {
     }
 
     #[test]
-    fn an_archive_has_less_room_and_no_films() {
+    fn an_archive_has_less_room() {
         let list = files(&["y".repeat(196).as_str()]);
         let mut found = Found {
             folder: "night",
@@ -253,13 +246,6 @@ mod tests {
         assert!(assess(&found, 45, &mut |_| Ok(vec![])).is_err());
         found.archive = false;
         assert!(assess(&found, 45, &mut |_| Ok(vec![])).is_ok());
-        found.archive = true;
-        let films = files(&["files/fmv/intro.mpg"]);
-        found.files = &films;
-        let e = assess(&found, 0, &mut |_| Ok(vec![])).unwrap_err();
-        assert!(e.contains("film") && e.contains("folder"), "{e}");
-        found.archive = false;
-        assert!(assess(&found, 0, &mut |_| Ok(vec![])).is_ok());
     }
 
     #[test]
