@@ -9,7 +9,7 @@ and a game with no mod in force runs exactly as it did.
 
 This page is the first step: the folder, the manifest, the order, and what can be replaced. Making
 new stages, cars and rallies out of a mod's files comes in later steps. The [stage editor](Stage-editor)
-makes a mod's first kinds of edit: an edit list that takes faces and objects away from one of the game's own stages, moves its points, changes faces' textures and adds faces and walls. Several mods' edit lists for one stage are all applied, in the mods' order, unless two of them change the same thing: the later mod is then refused whole, with the reason shown here and in the Console.
+makes a mod's first kinds of edit: an edit list that takes faces and objects away from one of the game's own stages, moves its points, changes faces' textures and adds faces and walls. Several mods' edit lists for one stage are all applied, in the mods' order, unless two of them change the same thing: the later mod is then left out, with the reason shown here and in the Console (and comes back if the earlier one is switched off).
 
 ## A mod's folder, or its archive
 
@@ -79,8 +79,9 @@ The advanced page (options, Advanced) has a part for the mods, reached with the 
 | `folder missing` | the list names it but its folder (or archive) is not there; it keeps its place for when the folder comes back |
 
 Keys on a row: **Enter** switches the mod on or off, **left** and **right** move it earlier or later
-in the order. The highlight follows the mod. Changes are kept with the other options and count from
-the **next start** (the row has a star until then): the files of a run never change underneath it.
+in the order. The highlight follows the mod. Changes are kept with the other options and take effect **at
+once**, in the menus (see below); while a rally, a time trial, an arcade game or a championship is being played
+the change waits for its end (the row has a star until then), so the files of a race never change underneath it.
 
 The order is the order files are looked in: when two mods hold a file of the same name, the first of
 the two wins; a file no mod holds is the game's.
@@ -92,6 +93,25 @@ The list is kept in `var/rc2k.toml`:
 id = "wales-night"
 enabled = true
 ```
+
+### What is read again when the mods change
+
+Switching a mod swaps the files the game looks in and reads again only what the changed mods have files for; a
+loading picture shows while it happens, and a change of pictures, models or data files reloads the menu's scene.
+
+| Area of the mod's files | Read again |
+| --- | --- |
+| language files | the language: texts, units (the player's choice of units is kept), keyboard, letter cases |
+| pictures | the fonts and the buttons' sprites, and the menu's scene (its textures) |
+| menu models, car models, scenery models, course files, data files | the menu's scene: the menu and car-choice models, the kinds' tables; the course list for course files |
+| sounds | the menus' sounds (the sounds of a race are loaded by the race) |
+| rallies a mod adds (data files) | the stage choice's rallies, their best times and records (the file `var/rc2k_mods.toml` is written first) |
+| tunes, films, maps, unused files | nothing: each is read when it is played or shown |
+| screens (pictures) | read each time the screen is shown, so they are seen at once |
+
+A race loads its course, models, tables and sounds when it starts, so it always sees the mods in force then.
+The rallies of all mods in force may add at most 256 in all (each has a text id of its own for its name): a mod that
+would pass that is left out, shown as refused with the reason.
 
 ## What a mod may hold, and what the game does
 
@@ -188,7 +208,7 @@ stage no mod in force has is refused whole, with the reason; the best times of a
 as for the game's stages. A stage of a mod is part of the mod's fingerprint, and a replay made on one keeps its
 content id (`mod:name`) in its own format's `STGE` section, with the file marked as modded so that a program that
 does not know mods refuses it: played back, the stage's course is the mod's (a replay of a stage whose mod is not
-switched on is refused, naming it).
+switched on, but installed, is played with the set it was made with, as any replay is: the mod of the stage, and its edit lists, are in force for it and the player's own set comes back after; a replay of a stage of a mod that is not installed is refused, naming it).
 
 A stage keeps the original's name, description, map, weather and pictures. The file is one of the mod's data files,
 so it is part of the mod's fingerprint, and a file that is not a rally the game can run (a course that is not one of
@@ -237,13 +257,25 @@ behaviour files and the areas it has files in (nothing is kept of a race made wi
 ever). A mod that **changes play** is one with files in the courses, car models, scenery models or data files; a
 **looks only** mod has pictures, sounds, tunes, films, menu models, maps or language files.
 
-- A replay or a saved game is played again only when the mods that change play are the same (by fingerprint; another
-  version with the same files is the same), in the same order, with no other mod that changes play on. Otherwise it is
-  refused and the reason is shown. Looks never matter.
+- A replay or a saved game is played with **exactly its own mods**: the mods it was made with are switched in for it
+  (even if they are off) and the player's other mods are switched out, in the order the replay has; afterwards the
+  player's own list is back. A replay is watched with the menus as they are (only the files of the race change);
+  a saved game's championship switches the menus too. It is refused, with the mod named, only when a mod that changes
+  play is not installed or its behaviour files differ (by fingerprint; another version with the same files is the
+  same). A mod of looks only that is not installed is simply left out.
+- What a mod's stages and edit lists make is part of the set too: a replay made on a stage of a mod, or on a stage that
+  a mod's edit list changed, is played with that mod in force even if the player's list has it off or has another mod
+  that edits the same stage (the other is switched out for the replay), and the mod's stages and lists are the player's
+  own again afterwards. A mod whose edit lists clash with an earlier mod's, or whose rally names a stage no mod in force
+  has, is left out of the set with the reason on its row, and comes back when the mod before it is switched off.
+- A mod saved into by the [stage editor](Stage-editor) (an edit list, or a stage of its own) is read again when the editor
+  is closed: the saved stage is in the stage choice and can be raced from its rally at once.
 - A replay of a race with a mod that changes play has the version `0x00020001`, so an older program refuses it; it is
   never written in the original's format. A saved game with one is written in the own format only.
+- A race in a rally a mod adds also keeps the rally's content id (`mod:rally`), shown by the checker.
 - The viewer's **mods** button opens the replay checker: "Unmodified", or each mod, its version, looks or play (and
-  which areas), whether this install has the same, and what is missing or different.
+  which areas), whether this install has the same (installed, on or off), the rally of a mod it was made in, and what
+  is missing or different.
 
 See [Replay files](Replay-files) and [Saved games](Saved-games) for the bytes.
 

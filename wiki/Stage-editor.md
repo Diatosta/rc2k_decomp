@@ -23,7 +23,8 @@ the 32-bit Windows build.
 Options, Advanced, the second part: the last row, "stage editor". Its value is the stage's number
 (the courses the game has; the left and right keys step through them) and, after them, the stages the mods in
 force have (`mod:name (41)`: the mod's stage and the game's stage it is driven as); Enter opens it. The stage
-loads as for a race, with its loading picture, then the editor draws it.
+loads as for a race, with its loading picture, then the editor draws it. The last choice, "new stage of a mod", opens the
+editor on the last course of the game the page showed with the panel's new stage form already open (see [New stages](#new-stages)).
 
 Escape, or the Close button, leaves for the menus. Nothing is saved on leaving: the panel's
 button saves.
@@ -199,8 +200,9 @@ wall too, where its other neighbour has the other bit.
 The panel's "Mod" field names the folder `mods/<name>/` the edits are saved into: the mod that
 already holds an edit list of this stage (if one is in force), else `stage_edits`. "Save into the
 mod" writes the stage's edit list there. A folder that is not there is made, with a `mod.toml`; a
-new mod is off until it is switched on on the advanced page (and, like every mod, counts from the
-next start). A mod that is a `.zip` is refused: archives are read, never written. The list is the
+new mod is off until it is switched on on the advanced page. When the editor is closed the game reads the `mods`
+folder again, so what was saved is in force at once, with no restart (a rally of the mod that names a saved stage
+can be raced from the menus; a mod folder made by other means, outside the game, is still found at the next start). A mod that is a `.zip` is refused: archives are read, never written. The list is the
 whole of the stage's edits, so a face put back after an earlier save disappears from the file at the
 next save, and a list with nothing in it removes the file. The saved list says what it holds: faces taken away,
 points moved, faces and points added, looks changed. A point added for a face that was deleted again is left
@@ -237,7 +239,7 @@ files, so they belong to its fingerprint: a replay or a saved game made on the s
 same stage, and a replay made on one says so (the replay checker names the stage).
 
 **Making one.** Open any stage of the game, open the panel's "New stage of a mod from this one", say what it is
-made of, give it a name and a "shown as" and press "Create the stage in the mod" (the mod is the panel's "Mod" field):
+made of (or choose "new stage of a mod" on the advanced page's stage row, which opens the editor with this form open), give it a name and a "shown as" and press "Create the stage in the mod" (the mod is the panel's "Mod" field):
 
 - *Flat ground with a straight road*: tiles of 8 units, six tiles of ground each side of an eight-unit road, a
   route of checkpoints along it both ways (seven checkpoints to the start line, a split about every 30
@@ -247,8 +249,7 @@ made of, give it a name and a "shown as" and press "Create the stage in the mod"
 - *A copy of this stage as it is now*, with the edits made so far in it. The copy holds the game's own course data
   (made from the player's own files): keep it to yourself and do not share a mod that has one.
 
-The stage is written into the mod (a mod that is not there is made, off until it is switched on and the
-game started again, like any new mod), refused if the mod already has a stage of that name, and the editor goes
+The stage is written into the mod (a mod that is not there is made, off until it is switched on on the advanced page), refused if the mod already has a stage of that name, and the editor goes
 on in it, loaded again from the saved file: from then on the panel saves the **whole course** ("Save the
 stage"), with every edit in it (faces taken away left out), and undo starts again from the saved file.
 

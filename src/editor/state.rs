@@ -170,6 +170,8 @@ pub struct NewStageForm {
     pub span: i32,
     /// The stage is to be made now (the run loop does it, where the race is).
     pub create: bool,
+    /// The panel's form is to be shown open (the page's "new stage" choice opened the editor).
+    pub show: bool,
 }
 
 impl Default for NewStageForm {
@@ -180,6 +182,7 @@ impl Default for NewStageForm {
             display: "New Stage".to_owned(),
             span: 120,
             create: false,
+            show: false,
         }
     }
 }

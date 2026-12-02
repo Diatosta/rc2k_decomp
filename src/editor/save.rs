@@ -9,6 +9,16 @@ use rc2k_core::stage_edit::check::course_problem;
 use rc2k_core::stage_edit::edits::{EditList, file_name};
 use rc2k_core::stage_edit::mod_folder::manifest_text;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Whether a file of a mod was written or taken away since the mods were last read.
+static WROTE: AtomicBool = AtomicBool::new(false);
+
+/// Whether the editor changed a mod's files since this was last asked: the mods are read again
+/// then (`mods::rescan`).
+pub fn take_wrote() -> bool {
+    WROTE.swap(false, Ordering::Relaxed)
+}
 
 /// The folder the mods are in.
 fn mods_root() -> Result<PathBuf, String> {
@@ -67,12 +77,12 @@ fn open_mod(mod_id: &str) -> Result<Opened, String> {
     })
 }
 
-/// What the player is told after a save, about the mod being new.
-fn restart_note(made: bool) -> &'static str {
+/// What the player is told after a save, about when the game sees it.
+fn seen_note(made: bool) -> &'static str {
     if made {
-        " (a new mod: switch it on in the advanced options, and start again)"
+        " (a new mod: switch it on in the advanced options; the game sees it when the editor is closed)"
     } else {
-        " (start again for the game to see it)"
+        " (the game sees it when the editor is closed)"
     }
 }
 
@@ -85,6 +95,7 @@ pub fn save(list: &EditList, mod_id: &str) -> Result<String, String> {
     if list.is_empty() {
         if file.exists() {
             std::fs::remove_file(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+            WROTE.store(true, Ordering::Relaxed);
         }
         return Ok(format!(
             "no edits left of stage {}: its list in mods/{id} is gone",
@@ -95,6 +106,7 @@ pub fn save(list: &EditList, mod_id: &str) -> Result<String, String> {
     std::fs::create_dir_all(parent)
         .and_then(|()| std::fs::write(&file, list.to_text()))
         .map_err(|e| format!("{}: {e}", file.display()))?;
+    WROTE.store(true, Ordering::Relaxed);
     Ok(format!(
         "saved the edits of stage {} in mods/{id}: {} face(s) taken away, {} point(s) moved, {} face(s) and {} point(s) added, {} look(s) changed{}",
         list.stage,
@@ -103,7 +115,7 @@ pub fn save(list: &EditList, mod_id: &str) -> Result<String, String> {
         list.added_faces.len(),
         list.added_points.len(),
         list.changed.len(),
-        restart_note(made)
+        seen_note(made)
     ))
 }
 
@@ -142,10 +154,11 @@ pub fn save_stage(
         std::fs::write(&manifest_file, manifest)
             .map_err(|e| format!("{}: {e}", manifest_file.display()))?;
     }
+    WROTE.store(true, Ordering::Relaxed);
     Ok(format!(
         "saved the stage {id}:{name} (made from stage {base}) in mods/{id}, {} bytes{}",
         course.len(),
-        restart_note(made)
+        seen_note(made)
     ))
 }
 

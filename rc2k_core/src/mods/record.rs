@@ -1,14 +1,15 @@
 //! What a replay (or a saved game) remembers of the mods a race was made with, and the check of
-//! it against the mods in force now.
+//! it against the mods installed.
 //!
 //! Each mod in force is kept as a `ModRecord`: its id, version, the fingerprint of its behaviour
 //! files and which areas of the game its files are in. A race made with no mod keeps none, so
-//! its files are as they always were. A mod that changes how the game plays (any area for which
-//! `Area::changes_play`) must be the same, by fingerprint, when the race is played again; one that
-//! changes only looks may differ or be missing.
+//! its files are as they always were. A replay or saved game is played with exactly its own mods
+//! (switched in for it, whatever the player has switched on): a mod that changes how the game
+//! plays (any area for which `Area::changes_play`) must be installed with the same behaviour
+//! files, by fingerprint; one that changes only looks may differ or be missing.
 
 use super::fingerprint::{Area, Fingerprint};
-use super::id::ModId;
+use super::id::{ContentId, ModId};
 use super::manifest::Version;
 
 /// The most mods one file keeps.
@@ -108,17 +109,17 @@ pub fn from_bytes(bytes: &[u8]) -> Option<Vec<ModRecord>> {
         .collect()
 }
 
-/// How one mod of a replay stands against the mods in force now.
+/// How one mod of a replay stands against the mods installed here.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Standing {
     /// The same mod, version and fingerprint.
     Same,
-    /// Not in force here: not installed, switched off or refused.
+    /// Not installed here (or refused by its checks).
     Missing,
-    /// In force, but with other behaviour files (its version `here`).
+    /// Installed, but with other behaviour files (its version `here`).
     Changed { here: Version },
-    /// In force with another version but the same behaviour files, or with other files that only
-    /// change looks: the race plays the same.
+    /// Installed with another version but the same behaviour files, or with other files that
+    /// only change looks: the race plays the same.
     Differs { here: Version },
 }
 
@@ -130,6 +131,11 @@ impl Standing {
             Standing::Missing | Standing::Changed { .. } => !record.changes_play(),
         }
     }
+
+    /// Whether the mod is there to be switched in for the replay.
+    pub fn switchable(&self) -> bool {
+        matches!(self, Standing::Same | Standing::Differs { .. })
+    }
 }
 
 /// A mod of the replay and how it stands.
@@ -139,16 +145,11 @@ pub struct Line {
     pub standing: Standing,
 }
 
-/// What the check of a replay against the mods in force found.
+/// What the check of a replay (or a saved game) against the mods installed here found.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Report {
     /// The replay's mods, in its order.
     pub lines: Vec<Line>,
-    /// Mods in force here that change play and that the replay was made without.
-    pub extra: Vec<ModRecord>,
-    /// The mods that change play are in force here in another order than the replay's, so a file
-    /// they both have may come from the other.
-    pub order_differs: bool,
 }
 
 impl Report {
@@ -158,12 +159,14 @@ impl Report {
     }
 }
 
-/// `replay`'s mods against `here`, the mods in force (in their order).
-pub fn check(replay: &[ModRecord], here: &[ModRecord]) -> Report {
+/// `replay`'s mods against `installed`, the mods this install can switch in (every one that
+/// passed its checks, on or off). The mods switched on now do not matter: a replay is played
+/// with exactly its own set.
+pub fn check(replay: &[ModRecord], installed: &[ModRecord]) -> Report {
     let lines = replay
         .iter()
         .map(|record| {
-            let standing = match here.iter().find(|h| h.id == record.id) {
+            let standing = match installed.iter().find(|h| h.id == record.id) {
                 None => Standing::Missing,
                 Some(h) => {
                     let behaviour = record.changes_play() || h.changes_play();
@@ -182,75 +185,46 @@ pub fn check(replay: &[ModRecord], here: &[ModRecord]) -> Report {
             }
         })
         .collect();
-    let plays = |list: &[ModRecord]| -> Vec<ModId> {
-        list.iter()
-            .filter(|r| r.changes_play())
-            .map(|r| r.id.clone())
-            .collect()
-    };
-    let (mine, there) = (plays(replay), plays(here));
-    let extra = here
-        .iter()
-        .filter(|h| h.changes_play() && !replay.iter().any(|r| r.id == h.id))
-        .cloned()
-        .collect();
-    // The order matters only between the mods both have.
-    let common = |list: &[ModId], other: &[ModId]| -> Vec<ModId> {
-        list.iter()
-            .filter(|id| other.contains(id))
-            .cloned()
-            .collect()
-    };
-    let order_differs = common(&mine, &there) != common(&there, &mine);
-    Report {
-        lines,
-        extra,
-        order_differs,
-    }
+    Report { lines }
 }
 
 impl Report {
-    /// Why the replay cannot be played with the mods in force, in words; none when it can.
+    /// Why the replay cannot be played with the mods installed, in words; none when it can: a
+    /// mod that changes how the game plays must be installed with the same behaviour files (a
+    /// mod of looks only may be missing).
     pub fn refusal(&self) -> Option<String> {
-        for line in &self.lines {
+        self.lines.iter().find_map(|line| {
             let record = &line.record;
             if line.standing.plays_the_same(record) {
-                continue;
+                return None;
             }
-            return Some(match &line.standing {
-                Standing::Missing => format!(
-                    "the replay was made with the mod `{}` {}, which is not on here",
-                    record.id, record.version
-                ),
+            Some(match &line.standing {
                 Standing::Changed { here } => format!(
                     "the replay was made with the mod `{}` {}, but its files here (version {here}) play differently",
                     record.id, record.version
                 ),
-                Standing::Same | Standing::Differs { .. } => continue,
-            });
-        }
-        if let Some(extra) = self.extra.first() {
-            return Some(if self.lines.is_empty() {
-                format!(
-                    "the replay was made without mods, but the mod `{}` is on and changes how the game plays",
-                    extra.id
-                )
-            } else {
-                format!(
-                    "the mod `{}` is on and changes how the game plays, but the replay was made without it",
-                    extra.id
-                )
-            });
-        }
-        self.order_differs.then(|| {
-            "the mods that change how the game plays are in another order than the replay's"
-                .to_string()
+                _ => format!(
+                    "the replay was made with the mod `{}` {}, which is not installed here",
+                    record.id, record.version
+                ),
+            })
         })
     }
 
     /// Whether the replay plays as it was made.
     pub fn playable(&self) -> bool {
         self.refusal().is_none()
+    }
+
+    /// The mods to have in force for the replay, in the replay's order: those of its mods that are
+    /// installed (a mod of looks only that is not is left out). The player's own list is set
+    /// aside meanwhile. Nothing for a replay made with no mod.
+    pub fn switch_in(&self) -> Vec<ModId> {
+        self.lines
+            .iter()
+            .filter(|line| line.standing.switchable())
+            .map(|line| line.record.id.clone())
+            .collect()
     }
 }
 
@@ -263,10 +237,20 @@ pub fn areas_text(areas: &[Area]) -> String {
         .join(", ")
 }
 
+/// The rally a race was made in, when it is a mod's, as a file keeps it: the content id's text.
+pub fn rally_to_bytes(rally: &ContentId) -> Vec<u8> {
+    rally.to_string().into_bytes()
+}
+
+/// The rally of `bytes` (`rally_to_bytes`'s); none when they are not a content id.
+pub fn rally_from_bytes(bytes: &[u8]) -> Option<ContentId> {
+    std::str::from_utf8(bytes).ok()?.parse().ok()
+}
+
 /// The window's text for a replay: one line for each fact, in English like the mods page's
-/// reasons.
-pub fn describe(report: &Report) -> Vec<String> {
-    if report.unmodified() && report.extra.is_empty() {
+/// reasons. `rally` is the mod's rally the race was made in and whether it is installed here.
+pub fn describe(report: &Report, rally: Option<(&ContentId, bool)>) -> Vec<String> {
+    if report.unmodified() && rally.is_none() {
         return vec!["Unmodified: this replay was made with the game's own files.".into()];
     }
     let mut out = Vec::new();
@@ -282,8 +266,8 @@ pub fn describe(report: &Report) -> Vec<String> {
             "looks only".to_string()
         };
         let here = match standing {
-            Standing::Same => "the same here".to_string(),
-            Standing::Missing => "not on here".to_string(),
+            Standing::Same => "installed here, the same".to_string(),
+            Standing::Missing => "not installed here".to_string(),
             Standing::Changed { here } => format!("version {here} here, with other files"),
             Standing::Differs { here } => format!("version {here} here (plays the same)"),
         };
@@ -292,16 +276,18 @@ pub fn describe(report: &Report) -> Vec<String> {
             record.id, record.version
         ));
     }
-    for extra in &report.extra {
+    if let Some((id, installed)) = rally {
         out.push(format!(
-            "Also on here: {} {} ({}), which the replay was made without.",
-            extra.id,
-            extra.version,
-            areas_text(&extra.behaviour_areas())
+            "Rally: {id} ({}).",
+            if installed {
+                "installed here"
+            } else {
+                "not installed here"
+            }
         ));
     }
     match report.refusal() {
-        None => out.push("It plays as it was made.".into()),
+        None => out.push("It is played with exactly these mods, whatever is switched on.".into()),
         Some(why) => out.push(format!("It cannot be played here: {why}.")),
     }
     out
@@ -388,8 +374,8 @@ mod tests {
     fn a_replay_without_mods_plays_with_none() {
         let report = check(&[], &[]);
         assert!(report.unmodified() && report.playable());
-        assert_eq!(describe(&report).len(), 1);
-        assert!(describe(&report)[0].starts_with("Unmodified"));
+        assert_eq!(describe(&report, None).len(), 1);
+        assert!(describe(&report, None)[0].starts_with("Unmodified"));
     }
 
     #[test]
@@ -429,33 +415,57 @@ mod tests {
     }
 
     #[test]
-    fn a_mod_on_that_the_replay_was_made_without_refuses_only_when_it_changes_play() {
+    fn the_mods_switched_on_here_do_not_matter_only_those_installed() {
+        // A vanilla replay plays whatever is installed: it is played with none of them.
         let report = check(&[], &[cars("wales", 7)]);
-        assert!(!report.playable());
-        assert!(report.refusal().unwrap().contains("made without mods"));
-        assert!(check(&[], &[looks("skins", 1)]).playable());
-        let report = check(&[cars("a", 1)], &[cars("a", 1), cars("b", 2)]);
-        assert!(report.refusal().unwrap().contains("`b`"));
+        assert!(report.playable() && report.switch_in().is_empty());
     }
 
     #[test]
-    fn the_order_of_the_mods_that_change_play_counts() {
-        let (a, b) = (cars("a", 1), cars("b", 2));
-        assert!(check(&[a.clone(), b.clone()], &[a.clone(), b.clone()]).playable());
-        let report = check(&[a.clone(), b.clone()], &[b, a]);
-        assert!(report.order_differs && !report.playable());
+    fn the_replays_set_is_its_mods_that_are_installed_in_its_order() {
+        let installed = [cars("b", 2), looks("skins", 2), cars("a", 1)];
+        let report = check(
+            &[
+                cars("a", 1),
+                looks("skins", 1),
+                looks("gone", 1),
+                cars("b", 2),
+            ],
+            &installed,
+        );
+        assert!(report.playable());
+        let ids: Vec<_> = report.switch_in().iter().map(ToString::to_string).collect();
+        assert_eq!(ids, ["a", "skins", "b"]);
+        // A mod that changes play and is missing or changed refuses the replay.
+        let report = check(&[cars("a", 1), cars("b", 9)], &installed);
+        assert!(!report.playable());
+        assert_eq!(report.switch_in().len(), 1);
+    }
+
+    #[test]
+    fn a_rally_is_kept_as_its_content_id_text() {
+        let id: ContentId = "wales:grand_tour".parse().unwrap();
+        assert_eq!(rally_to_bytes(&id), b"wales:grand_tour");
+        assert_eq!(rally_from_bytes(b"wales:grand_tour"), Some(id));
+        assert_eq!(rally_from_bytes(b"wales"), None);
+        assert_eq!(rally_from_bytes(&[0xFF, 0xFE]), None);
     }
 
     #[test]
     fn the_window_says_what_each_mod_is() {
-        let text = describe(&check(
-            &[cars("wales", 7), looks("skins", 1), cars("gone", 3)],
-            &[cars("wales", 7), looks("skins", 2)],
-        ))
+        let rally: ContentId = "wales:tour".parse().unwrap();
+        let text = describe(
+            &check(
+                &[cars("wales", 7), looks("skins", 1), cars("gone", 3)],
+                &[cars("wales", 7), looks("skins", 2)],
+            ),
+            Some((&rally, true)),
+        )
         .join("\n");
-        assert!(text.contains("wales 1.0.0: changes play (car models); the same here"));
+        assert!(text.contains("wales 1.0.0: changes play (car models); installed here, the same"));
         assert!(text.contains("skins 1.1.0: looks only; version 1.2.0 here (plays the same)"));
-        assert!(text.contains("gone 1.0.0: changes play (car models); not on here"));
+        assert!(text.contains("gone 1.0.0: changes play (car models); not installed here"));
+        assert!(text.contains("Rally: wales:tour (installed here)."));
         assert!(text.contains("It cannot be played here"));
     }
 }

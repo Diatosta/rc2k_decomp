@@ -412,6 +412,7 @@ sections. The sections of this version:
 | `BLKS` | 24 | u32s: the block's size when unpacked, the cars whose state the original's part of a block holds (4), the steps in a block (100), a mask of the cars recorded by their motion, the room the motion has in a block (`42000`), the blocks the index holds (5400). A reader checks them and refuses a file made for another layout. |
 | `NEXT` | text | A note for readers: what the sound and the split-screen layout use (see "Sound and the split screen"). |
 | `MODS` | `4 + 0x38` a mod | Only in a race made with [mods](Mods): a u32 count (up to 64), then for each mod in force, in their order: `0x20` bytes of the mod's id (zero padded), u32 major, minor and patch of its version, u64 fingerprint of its behaviour files, u32 set of the areas it has files in (bit 0 course files, 1 car models, 2 scenery models, 3 menu models, 4 unused files, 5 pictures, 6 sounds, 7 tunes, 8 films, 9 maps, 10 language files, 11 data files). A damaged section makes the file unreadable. A race made with no mod has no such section and its bytes are as ever. |
+| `RALY` | the text | Only in a race in a rally a [mod](Mods) adds: its content id as text, `modid:rally` (a damaged one makes the file unreadable). |
 
 **The version** is `0x00020000`. A race made with a mod that changes how the game plays (course files, car
 models, scenery models or data files; not pictures, sounds, tunes, films, maps or language files) is written with the

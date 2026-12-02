@@ -230,7 +230,7 @@ fn draw_mods(
         }
         line.extend(b" - ");
         line.extend(state);
-        // The list says one thing and the run another until the next start: a star (the help
+        // The list says one thing and the set in force another until the game being played ends: a star (the help
         // line says what it means).
         if row.enabled != row.in_force
             && matches!(

@@ -124,7 +124,7 @@ pub fn shown(o: Owners<'static>) -> Values {
 
 /// The item slot `row` of the part shown, stepped one: on the settings' parts the part's rows
 /// start at its first; on the mods' part the mod moves one place earlier (left) or later
-/// (right) in the order they are looked in.
+/// (right) in the order they are looked in, at once.
 pub fn step(o: Owners<'static>, row: u8, up: bool) -> Result<(), Refused> {
     let first = match part(page()) {
         Part::Settings(n) => rows_on_page(n, caps::EXTRA_ROW).start,
@@ -170,7 +170,7 @@ fn move_mod(o: Owners<'static>, place: usize, later: bool) -> Result<(), Refused
     let (page, slot) = mod_row(crate::mods::move_one(place, later));
     PAGE.store(page, Ordering::Relaxed);
     o.menus.screens.loop_flags.write().item = FIRST_ROW_ITEM + slot as u32;
-    Ok(())
+    crate::mods::apply(o)
 }
 
 /// The number of the menu item of the first row slot (the back button is the first item).
@@ -178,7 +178,7 @@ pub const FIRST_ROW_ITEM: u32 = 2;
 
 /// Enter on the item slot `row` of the part shown: on the settings' parts, the deletion row asks
 /// and deletes (the settings' other rows are stepped with the left and right keys, so nothing
-/// here); on the mods' part, the mod is switched on or off from the next start.
+/// here); on the mods' part, the mod is switched on or off at once.
 pub(super) fn choose(o: Owners<'static>, row: u8) -> Result<(), Refused> {
     match part(page()) {
         Part::Settings(n) => {
@@ -197,6 +197,7 @@ pub(super) fn choose(o: Owners<'static>, row: u8) -> Result<(), Refused> {
             let place = mods_on_page(n, crate::mods::rows().len()).start + usize::from(row);
             if place < crate::mods::rows().len() {
                 crate::mods::toggle(place);
+                crate::mods::apply(o)?;
             }
             Ok(())
         }

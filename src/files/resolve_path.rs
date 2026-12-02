@@ -72,7 +72,7 @@ pub fn resolve(path: &[u8]) -> Result<Vec<u8>, BadInput> {
     if let Some(moved) = crate::mods::stage_redirect::redirect(path) {
         return resolve_with(&moved, None);
     }
-    resolve_with(path, crate::files::mod_overlay::get())
+    resolve_with(path, crate::files::mod_overlay::get().as_deref())
 }
 
 /// `resolve` for a path that is written or changed: the game's own place, never a mod's.

@@ -9,7 +9,8 @@
 //!   sections and an older reader skips what it does not know: `GAME` (the saved state, as
 //!   `saves::savegame` has it, `savegame::LEN` bytes), `REST` (what the original's file holds
 //!   after the state, only when any of it is not zero) and `MODS` (the mods in force, only when
-//!   there were any).
+//!   there were any) and `RALY` (the content id of the mod's rally the game was played in, only
+//!   when it was one).
 //!
 //! A game played with no mod that changes play fits the original's format too: the original's
 //! file is written as well and the two hold the same game (`OwnSave::from_original` and
@@ -19,6 +20,7 @@
 
 use super::kept::{SAVEGAME, SAVEGAME_VERSION, slot_head};
 use super::savegame::LEN;
+use crate::mods::id::ContentId;
 use crate::mods::record::{self, ModRecord};
 
 /// The first four bytes of the file.
@@ -42,6 +44,7 @@ pub const SUFFIX: &str = ".rc2s";
 const TAG_GAME: [u8; 4] = *b"GAME";
 const TAG_REST: [u8; 4] = *b"REST";
 const TAG_MODS: [u8; 4] = *b"MODS";
+const TAG_RALLY: [u8; 4] = *b"RALY";
 
 /// A saved game.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,6 +58,8 @@ pub struct OwnSave {
     pub rest: Vec<u8>,
     /// The mods in force while the game was played.
     pub mods: Vec<ModRecord>,
+    /// The rally a mod adds that the game was played in (none: the game's own events).
+    pub rally: Option<ContentId>,
 }
 
 fn put_section(out: &mut Vec<u8>, tag: [u8; 4], body: &[u8]) {
@@ -78,6 +83,7 @@ impl OwnSave {
             state: file[STATE_AT..STATE_AT + LEN].to_vec(),
             rest: file[STATE_AT + LEN..].to_vec(),
             mods: Vec::new(),
+            rally: None,
         })
     }
 
@@ -124,6 +130,9 @@ impl OwnSave {
         if !self.mods.is_empty() {
             put_section(&mut out, TAG_MODS, &record::to_bytes(&self.mods));
         }
+        if let Some(rally) = &self.rally {
+            put_section(&mut out, TAG_RALLY, &record::rally_to_bytes(rally));
+        }
         out
     }
 
@@ -135,7 +144,8 @@ impl OwnSave {
         if head[..4] != MAGIC || !matches!(word(8), VERSION | VERSION_MODDED) {
             return None;
         }
-        let (mut state, mut rest, mut mods) = (None, vec![0u8; REST_LEN], Vec::new());
+        let (mut state, mut rest, mut mods, mut rally) =
+            (None, vec![0u8; REST_LEN], Vec::new(), None);
         let mut at = HEAD_LEN;
         while at + 8 <= bytes.len() {
             let tag: [u8; 4] = bytes[at..at + 4].try_into().ok()?;
@@ -151,6 +161,7 @@ impl OwnSave {
                     rest = body.to_vec();
                 }
                 TAG_MODS => mods = record::from_bytes(body)?,
+                TAG_RALLY => rally = Some(record::rally_from_bytes(body)?),
                 _ => {}
             }
         }
@@ -160,6 +171,7 @@ impl OwnSave {
             state: state?,
             rest,
             mods,
+            rally,
         })
     }
 }
@@ -239,6 +251,18 @@ mod tests {
         assert!(!own.fits_original());
         assert_eq!(own.version(), VERSION_MODDED);
         assert_eq!(OwnSave::parse(&own.to_bytes()), Some(own));
+    }
+
+    #[test]
+    fn the_mods_rally_is_kept_by_its_content_id() {
+        let mut own = OwnSave::from_original(&original(0)).unwrap();
+        assert!(!own.to_bytes().windows(4).any(|w| w == b"RALY"));
+        own.mods = vec![mod_of(&[Area::Tables])];
+        own.rally = Some("wales:tour".parse().unwrap());
+        let bytes = own.to_bytes();
+        let at = bytes.windows(4).position(|w| w == b"RALY").unwrap();
+        assert_eq!(&bytes[at + 8..at + 18], b"wales:tour");
+        assert_eq!(OwnSave::parse(&bytes), Some(own));
     }
 
     #[test]

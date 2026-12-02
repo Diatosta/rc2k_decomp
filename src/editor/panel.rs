@@ -1147,6 +1147,9 @@ fn stage_ui(ui: &Ui, editor: &mut Editor) {
         ));
         return;
     }
+    if std::mem::take(&mut editor.form.show) {
+        ui.set_next_item_open(true);
+    }
     if !ui.collapsing_header("New stage of a mod from this one", TreeNodeFlags::empty()) {
         return;
     }
@@ -1154,7 +1157,7 @@ fn stage_ui(ui: &Ui, editor: &mut Editor) {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_disabled(
             "Makes a stage in the mod named below (its field is further down), with this stage's texts, map, pictures and \
-             settings. It is raced after the game starts again, from a rally of the mod (rallies/<name>.toml).",
+             settings. It is raced from a rally of the mod (rallies/<name>.toml) once the editor is closed.",
         );
     }
     let mut kind = usize::from(editor.form.kind == NewKind::Copy);

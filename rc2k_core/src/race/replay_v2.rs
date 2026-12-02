@@ -8,7 +8,8 @@
 //!   later version can add sections and an older reader skips what it does not know: `CARS`
 //!   (the cars: model, kind, how recorded, name), `BLKS` (the layout of a block), `NEXT` (what
 //!   playback of sound for more than two cars and of a split screen will need), and, only for a
-//!   race made with mods, `MODS` (each mod in force: `rc2k_core::mods::record`). A race made with a
+//!   race made with mods, `MODS` (each mod in force: `rc2k_core::mods::record`) and, when it was a
+//!   rally a mod adds, `RALY` (its content id). A race made with a
 //!   mod that changes how the game plays has the version `VERSION_MODDED`, so a program that
 //!   does not know mods refuses it; a race made with no mod is written as it always was;
 //! - the blocks, one second each, as in the first format's file: the first format's block of
@@ -496,6 +497,9 @@ pub struct Extension {
     /// The stage of a mod the race was driven on (`mod:stage`): the stage is the game's stage of
     /// the header with that stage's course in its place. None for a stage of the game.
     pub stage: Option<ContentId>,
+    /// The rally of a mod the race was made in (none: a rally of the game's, or a stage chosen by
+    /// itself).
+    pub rally: Option<ContentId>,
 }
 
 const TAG_CARS: [u8; 4] = *b"CARS";
@@ -503,6 +507,7 @@ const TAG_BLKS: [u8; 4] = *b"BLKS";
 const TAG_NEXT: [u8; 4] = *b"NEXT";
 const TAG_MODS: [u8; 4] = *b"MODS";
 const TAG_STAGE: [u8; 4] = *b"STGE";
+const TAG_RALLY: [u8; 4] = *b"RALY";
 
 /// What the sound for more than two cars and the split-screen replay use, in words: kept in the
 /// file as the `NEXT` section so that a reader sees it. Every car's engine, gear and speed
@@ -552,6 +557,9 @@ impl Extension {
         if let Some(stage) = &self.stage {
             put_section(&mut out, TAG_STAGE, stage.to_string().as_bytes());
         }
+        if let Some(rally) = &self.rally {
+            put_section(&mut out, TAG_RALLY, &record::rally_to_bytes(rally));
+        }
         out
     }
 
@@ -569,7 +577,8 @@ impl Extension {
     /// cars are missing or damaged, or the block's layout is not this program's.
     pub fn parse(bytes: &[u8]) -> Option<Self> {
         let mut at = 0;
-        let (mut cars, mut layout_ok, mut mods, mut stage) = (None, false, Vec::new(), None);
+        let (mut cars, mut layout_ok, mut mods, mut stage, mut rally) =
+            (None, false, Vec::new(), None, None);
         while at + 8 <= bytes.len() {
             let tag: [u8; 4] = bytes[at..at + 4].try_into().ok()?;
             let len = u32::from_le_bytes(bytes[at + 4..at + 8].try_into().ok()?) as usize;
@@ -579,6 +588,7 @@ impl Extension {
                 TAG_CARS => cars = Some(parse_cars(body)?),
                 TAG_MODS => mods = record::from_bytes(body)?,
                 TAG_STAGE => stage = Some(std::str::from_utf8(body).ok()?.parse().ok()?),
+                TAG_RALLY => rally = Some(record::rally_from_bytes(body)?),
                 TAG_BLKS => {
                     let w = |k: usize| {
                         u32::from_le_bytes(body[4 * k..4 * k + 4].try_into().expect("4"))
@@ -597,6 +607,7 @@ impl Extension {
             cars: cars?,
             mods,
             stage,
+            rally,
         };
         layout_ok.then_some(ext)
     }
@@ -1028,6 +1039,7 @@ mod tests {
         let ext = Extension {
             mods: vec![],
             stage: None,
+            rally: None,
             cars: vec![
                 entry(5, flag::PLAYER | flag::LOCAL | flag::OWN, "Ann"),
                 entry(7, flag::PLAYER | flag::STATES, "Bob"),
@@ -1054,6 +1066,7 @@ mod tests {
         let ext = Extension {
             mods: vec![],
             stage: None,
+            rally: None,
             cars: vec![
                 entry(1, flag::COMPUTER | flag::LOCAL, "C"),
                 entry(2, flag::PLAYER | flag::LOCAL, "A"),
@@ -1070,6 +1083,7 @@ mod tests {
         let three = Extension {
             mods: vec![],
             stage: None,
+            rally: None,
             cars: vec![
                 entry(1, flag::PLAYER, "a"),
                 entry(1, flag::COMPUTER, "x"),
@@ -1099,6 +1113,7 @@ mod tests {
         let local = |players: usize, computers: usize| Extension {
             mods: vec![],
             stage: None,
+            rally: None,
             cars: (0..players)
                 .map(|n| entry(n as u32, flag::PLAYER | flag::LOCAL, "p"))
                 .chain((0..computers).map(|n| entry(n as u32, flag::COMPUTER | flag::LOCAL, "c")))
@@ -1154,6 +1169,7 @@ mod tests {
         let extension = Extension {
             mods: vec![],
             stage: None,
+            rally: None,
             cars: vec![
                 entry(5, flag::PLAYER | flag::LOCAL | flag::OWN, "Ann"),
                 entry(7, flag::PLAYER | flag::STATES, "Bob"),
@@ -1189,6 +1205,7 @@ mod tests {
             extension: Some(Extension {
                 mods: vec![],
                 stage: None,
+                rally: None,
                 cars: vec![entry(5, flag::PLAYER | flag::LOCAL, "Ann")],
             }),
             blocks: vec![vec![0u8; BLOCK_BYTES]],
@@ -1263,11 +1280,33 @@ mod tests {
             cars: vec![entry(5, flag::PLAYER | flag::LOCAL | flag::OWN, "Ann")],
             mods: vec![],
             stage: None,
+            rally: None,
         };
         let bytes = ext.to_bytes();
         assert!(!bytes.windows(4).any(|w| w == b"MODS"));
         assert_eq!(ext.version(), VERSION);
         assert_eq!(Extension::parse(&bytes), Some(ext));
+    }
+
+    #[test]
+    fn the_mods_rally_is_kept_by_its_content_id() {
+        use crate::mods::fingerprint::Area;
+        let mut ext = Extension {
+            cars: vec![entry(5, flag::PLAYER | flag::LOCAL, "Ann")],
+            mods: vec![mod_record("wales", &[Area::Tables])],
+            stage: None,
+            rally: None,
+        };
+        assert!(!ext.to_bytes().windows(4).any(|w| w == b"RALY"));
+        ext.rally = Some("wales:tour".parse().unwrap());
+        let bytes = ext.to_bytes();
+        let at = bytes.windows(4).position(|w| w == b"RALY").unwrap();
+        assert_eq!(&bytes[at + 8..at + 18], b"wales:tour");
+        assert_eq!(Extension::parse(&bytes).unwrap().rally, ext.rally);
+        // A rally that is not a content id damages the extension.
+        let mut bad = bytes.clone();
+        bad[at + 8] = b'W';
+        assert!(Extension::parse(&bad).is_none());
     }
 
     #[test]
@@ -1277,6 +1316,7 @@ mod tests {
             cars: vec![entry(5, flag::PLAYER | flag::LOCAL | flag::OWN, "Ann")],
             mods: vec![mod_record("skins", &[Area::Pictures, Area::Sounds])],
             stage: None,
+            rally: None,
         };
         // Looks only: the first version stays, so an older program still plays it.
         assert_eq!(ext.version(), VERSION);
@@ -1300,6 +1340,7 @@ mod tests {
             cars: vec![entry(5, flag::PLAYER | flag::LOCAL | flag::OWN, "Ann")],
             mods: vec![],
             stage: Some("flats:flat".parse().unwrap()),
+            rally: None,
         };
         assert_eq!(ext.version(), VERSION_MODDED);
         assert!(!ext.fits_old_format());
@@ -1324,6 +1365,7 @@ mod tests {
             cars: vec![entry(5, flag::PLAYER | flag::LOCAL, "Ann")],
             mods: vec![mod_record("wales", &[Area::Courses])],
             stage: None,
+            rally: None,
         };
         let file = ReplayFile {
             format: FileFormat::Own,

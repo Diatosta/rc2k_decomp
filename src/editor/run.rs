@@ -42,6 +42,13 @@ static CHOSEN: AtomicU32 = AtomicU32::new(FIRST_STAGE);
 /// The choice's first number for the stages of mods; the game's courses are below it.
 const MOD_CHOICE: u32 = 1000;
 
+/// The choice that makes a new stage of a mod: the editor opens on the game's stage `LOOK` with
+/// the panel's new stage form open (the new stage takes its road and ground from it).
+const NEW_CHOICE: u32 = 2000;
+
+/// The last course of the game the page showed: the stage a new stage is looked from.
+static LOOK: AtomicU32 = AtomicU32::new(FIRST_STAGE);
+
 /// The lowest course number the editor opens: below it the courses are the game's short test
 /// courses, which have no route notes (the developers' test race refuses them too).
 const FIRST_STAGE: u32 = 0x15;
@@ -114,6 +121,9 @@ pub fn ask() {
 /// content id and its base stage.
 pub fn chosen_label() -> Vec<u8> {
     let chosen = CHOSEN.load(Ordering::Relaxed);
+    if chosen == NEW_CHOICE {
+        return format!("new stage (from {})", LOOK.load(Ordering::Relaxed)).into_bytes();
+    }
     match chosen.checked_sub(MOD_CHOICE) {
         None => chosen.to_string().into_bytes(),
         Some(k) => crate::mods::stages().get(k as usize).map_or_else(
@@ -129,6 +139,7 @@ fn choices(o: Owners<'static>) -> Vec<u32> {
     (FIRST_STAGE..COURSES)
         .filter(|&n| present(n))
         .chain((0..crate::mods::stages().len() as u32).map(|k| MOD_CHOICE + k))
+        .chain(std::iter::once(NEW_CHOICE))
         .collect()
 }
 
@@ -148,6 +159,9 @@ pub fn step_stage(o: Owners<'static>, up: bool) {
         (here + all.len() - 1) % all.len()
     };
     CHOSEN.store(all[next], Ordering::Relaxed);
+    if all[next] < MOD_CHOICE {
+        LOOK.store(all[next], Ordering::Relaxed);
+    }
 }
 
 /// A menu's frame: opens the editor if it was asked for; true if it ran. The stage is loaded again,
@@ -156,8 +170,14 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
     if !WANTED.swap(false, Ordering::Relaxed) {
         return Ok(false);
     }
-    let (stage, target, mod_id) = match CHOSEN.load(Ordering::Relaxed).checked_sub(MOD_CHOICE) {
-        None => (CHOSEN.load(Ordering::Relaxed), Target::Edits, None),
+    let new_stage = CHOSEN.load(Ordering::Relaxed) == NEW_CHOICE;
+    let chosen = if new_stage {
+        LOOK.load(Ordering::Relaxed)
+    } else {
+        CHOSEN.load(Ordering::Relaxed)
+    };
+    let (stage, target, mod_id) = match chosen.checked_sub(MOD_CHOICE) {
+        None => (chosen, Target::Edits, None),
         Some(k) => {
             let Some(made) = crate::mods::stages().into_iter().nth(k as usize) else {
                 crate::program_log::log("editor: the stage chosen is not among the mods' any more");
@@ -183,7 +203,15 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
     let result = loop {
         RELOAD.store(false, Ordering::Relaxed);
         let done = crate::debug::dev_front_end::run_stage(o, stage, &|race, o| {
-            open(race, o, stage, &target, mod_id.as_deref(), resume)
+            open(
+                race,
+                o,
+                stage,
+                &target,
+                mod_id.as_deref(),
+                resume,
+                new_stage,
+            )
         });
         if done.is_err() || !RELOAD.load(Ordering::Relaxed) {
             break done;
@@ -197,7 +225,14 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
     crate::mods::stage_redirect::clear();
     state::close();
     crate::program_log::log("editor: closed");
-    result.map(|()| true)
+    // What the editor saved is in the mods now: they are read again, so a stage saved can be raced
+    // at once (a refusal of the editor's own comes first).
+    let rescanned = if super::save::take_wrote() {
+        crate::mods::rescan(o)
+    } else {
+        Ok(())
+    };
+    result.and(rescanned).map(|()| true)
 }
 
 /// The textures the stage's faces use (the first texture of a face, the second's when the first is none), with
@@ -346,6 +381,7 @@ fn open(
     target: &Target,
     mod_id: Option<&str>,
     resume: bool,
+    new_stage: bool,
 ) -> Result<(), Refused> {
     if resume {
         // The stage has been loaded again from the editor's course: the scene is numbered as that file is.
@@ -371,7 +407,14 @@ fn open(
             editor.message = "the scene was made again with the edits".to_owned();
         }
     } else {
-        state::open(begin(race, stage, target, mod_id)?);
+        let mut editor = begin(race, stage, target, mod_id)?;
+        if new_stage {
+            editor.form.show = true;
+            editor.message = format!(
+                "a new stage of a mod: name it in the panel's form (its road and ground are stage {stage}'s)"
+            );
+        }
+        state::open(editor);
     }
     // The panel is drawn by the debug UI's window.
     if !crate::debug::imgui_sdl::is_open() {

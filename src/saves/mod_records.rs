@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// The file, in the game's own path form.
 const PATH: &[u8] = b"var\\rc2k_mods.toml";
 
-/// Whether the rallies' records are made (once a run).
+/// Whether the rallies' records are made (once for each set of mods in force).
 static MADE: AtomicBool = AtomicBool::new(false);
 
 /// The four tables of times a stage keeps, in the file's order: what the stage page shows for
@@ -148,8 +148,8 @@ fn made_up(o: &Owners<'static>, k: usize, table: &ModRallyTable) -> Result<(), R
     Ok(())
 }
 
-/// Makes the tables' room and the records of every rally of the mods in force, once a run, after
-/// the game's own best times are there.
+/// Makes the tables' room and the records of every rally of the mods in force, once for each set of
+/// mods in force, after the game's own best times are there.
 pub fn set_up(o: Owners<'static>) -> Result<(), Refused> {
     let stages = &o.system.records().stage_tables;
     let rallies = stages.mod_rallies();
@@ -173,6 +173,14 @@ pub fn set_up(o: Owners<'static>) -> Result<(), Refused> {
         }
     }
     Ok(())
+}
+
+/// The tables and the records of the rallies of the mods in force now, after the mods in force
+/// changed: `save` wrote the records of the rallies in force before, so the file has them.
+pub fn set_up_again(o: Owners<'static>) -> Result<(), Refused> {
+    o.system.records().stage_tables.remake_mod_rallies();
+    MADE.store(false, Ordering::Relaxed);
+    set_up(o)
 }
 
 /// Writes the records of the rallies in force into the file (the other rallies' kept).

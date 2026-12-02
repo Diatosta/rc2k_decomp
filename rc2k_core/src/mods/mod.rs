@@ -3,7 +3,8 @@
 //! rule for which files of a mod are looked at first (`overlay`), which of them change how the
 //! game plays (`fingerprint`), the player's list of mods in the options file (`settings`) and
 //! the checks that turn a folder into an accepted or a refused mod (`assess`) and the
-//! look of its pictures, sounds and models (`looks`). Reading the
+//! look of its pictures, sounds and models (`looks`), and what is read again when the
+//! mods in force change (`switch`). Reading the
 //! folders is the program's (`rc2k_decomp::mods`).
 
 pub mod assess;
@@ -17,4 +18,5 @@ pub mod rally_records;
 pub mod record;
 pub mod settings;
 pub mod stage;
+pub mod switch;
 pub mod zip;

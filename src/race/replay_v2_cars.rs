@@ -17,7 +17,12 @@ fn held(name: &[u8]) -> Vec<u8> {
 
 /// The race's cars: the players' (local ones named by the front end, the network's by their
 /// records), then the computer's.
-pub(super) fn cars_of_race(race: &Race, net: &Net, menus: &crate::menu::owner::Menus) -> Extension {
+pub(super) fn cars_of_race(
+    race: &Race,
+    net: &Net,
+    menus: &crate::menu::owner::Menus,
+    stages: &crate::records::stages_store::StageTables,
+) -> Extension {
     let view = race.shared.view.get();
     let cars = (view.race_cars.get() as usize).clamp(1, MAX_CARS);
     let network = net.race_slot.is_on();
@@ -61,5 +66,6 @@ pub(super) fn cars_of_race(race: &Race, net: &Net, menus: &crate::menu::owner::M
         cars: entries,
         mods: crate::mods::records(),
         stage: crate::mods::stage_redirect::current().map(|s| s.content_id),
+        rally: crate::records::mod_rallies::rally_of_event(menus, stages),
     }
 }
