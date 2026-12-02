@@ -20,7 +20,7 @@ kind also has a record of settings in its folder's table
 
 Beside most `.RO3` files lies an `.LWO` file of the same name (the model in LightWave's
 object format), and one front-end object has an `.RO4` copy. The game never opens either:
-only the `.RO3` is read.
+only the `.RO3` is read. A mod that replaces a car's or a piece of scenery's `.RO3` changes how the game plays ([Mods](Mods)): a car's part sizes decide how the parts fall off, a scenery object's points decide what a car hits.
 
 All numbers are little-endian. "u32" is an unsigned 32-bit number, "i32" a signed one,
 "f32" a 32-bit float. File names are matched without regard to case.

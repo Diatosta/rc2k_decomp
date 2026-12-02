@@ -5,6 +5,7 @@
 //! The folder is read by the program (`rc2k_decomp::mods`); this takes what it found.
 
 use super::fingerprint::{Area, Fingerprint, fingerprint};
+use super::looks;
 use super::manifest::Manifest;
 use super::overlay::{ARCHIVE_ENDING, FOLDER, checked_key};
 
@@ -44,15 +45,37 @@ pub fn is_clutter(name: &str) -> bool {
         || name.eq_ignore_ascii_case("desktop.ini")
 }
 
+/// How the program hands a file's bytes over: the file's path from the mod's root and, for a
+/// head only, how many bytes (none: the whole file).
+pub type Read<'a> = dyn FnMut(&str, Option<usize>) -> Result<Vec<u8>, String> + 'a;
+
+/// The pictures, sounds and models of the mod the game could not use: the first reason. A
+/// file that cannot be read is a reason as well.
+fn looks_files(keys: &[(&String, &String)], read: &mut Read<'_>) -> Result<(), String> {
+    for (path, key) in keys {
+        let Some(wanted) = looks::wanted(key) else {
+            continue;
+        };
+        let head = match wanted {
+            looks::Wanted::Head(n) => Some(n),
+            looks::Wanted::Whole => None,
+        };
+        let bytes = read(path, head).map_err(|e| format!("the file {path} cannot be read: {e}"))?;
+        looks::check(path, &bytes)?;
+    }
+    Ok(())
+}
+
 /// `files`' bytes of the files that decide play, read by `read`.
 fn behaviour_files(
     keys: &[(&String, &String)],
-    read: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>,
+    read: &mut Read<'_>,
 ) -> Result<Vec<(String, Vec<u8>)>, String> {
     let mut out = Vec::new();
     for (path, key) in keys {
         if Area::of(key).changes_play() {
-            let bytes = read(path).map_err(|e| format!("the file {path} cannot be read: {e}"))?;
+            let bytes =
+                read(path, None).map_err(|e| format!("the file {path} cannot be read: {e}"))?;
             out.push(((*key).clone(), bytes));
         }
     }
@@ -63,11 +86,7 @@ fn behaviour_files(
 /// game's paths begin with (the folder the game's files are in): a file whose name would not
 /// fit the game's path buffer once moved into the mod's folder is refused here, not when it
 /// is asked for.
-pub fn assess(
-    found: &Found<'_>,
-    base_len: usize,
-    read: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>,
-) -> Result<Accepted, String> {
+pub fn assess(found: &Found<'_>, base_len: usize, read: &mut Read<'_>) -> Result<Accepted, String> {
     let text = found
         .manifest
         .as_ref()
@@ -108,6 +127,7 @@ pub fn assess(
         keyed.push((path, key));
     }
     let pairs: Vec<(&String, &String)> = keyed.iter().map(|(p, k)| (*p, k)).collect();
+    looks_files(&pairs, read)?;
     let behaviour = behaviour_files(&pairs, read)?;
     let fingerprint = fingerprint(behaviour.iter().map(|(k, b)| (k.as_str(), b.as_slice())));
     let mut holds: Vec<(Area, usize)> = Vec::new();
@@ -144,6 +164,19 @@ mod tests {
     const MANIFEST: &str =
         "id = \"night\"\nname = \"Night\"\nversion = \"1.0.0\"\nauthor = \"A\"\n";
 
+    /// What a file of a test mod holds: a picture's head the game can take, else some bytes.
+    fn body(path: &str) -> Vec<u8> {
+        if path.to_ascii_lowercase().ends_with(".pcx") {
+            let mut head = vec![0u8; 0x80];
+            head[0] = 0x0A;
+            head[3] = 8;
+            head[0x41] = 1;
+            head
+        } else {
+            b"bytes".to_vec()
+        }
+    }
+
     fn files(names: &[&str]) -> Vec<String> {
         names.iter().map(|n| (*n).to_owned()).collect()
     }
@@ -156,7 +189,7 @@ mod tests {
             manifest: Ok(manifest),
             files: &list,
         };
-        assess(&found, 0, &mut |_| Ok(b"bytes".to_vec()))
+        assess(&found, 0, &mut |path, _| Ok(body(path)))
     }
 
     #[test]
@@ -181,6 +214,48 @@ mod tests {
         );
         assert_eq!(holds_text(&m.holds), "1 course files, 2 pictures");
         assert_eq!(m.manifest.name, "Night");
+    }
+
+    #[test]
+    fn a_picture_the_game_cannot_use_refuses_the_mod_naming_the_file() {
+        let list = files(&["files/a/tx1.pcx", "files/a/tx2.pcx"]);
+        let found = Found {
+            folder: "night",
+            archive: false,
+            manifest: Ok(MANIFEST),
+            files: &list,
+        };
+        let e = assess(&found, 0, &mut |path, _| {
+            Ok(if path.ends_with("tx2.pcx") {
+                vec![0; 0x80]
+            } else {
+                body(path)
+            })
+        })
+        .unwrap_err();
+        assert!(
+            e.contains("files/a/tx2.pcx") && e.contains("not a PCX"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn the_head_of_a_picture_is_all_that_is_asked_for() {
+        let list = files(&["files/a/tx1.pcx", "srclvls/level05/cdat00c"]);
+        let found = Found {
+            folder: "night",
+            archive: false,
+            manifest: Ok(MANIFEST),
+            files: &list,
+        };
+        let mut asked = Vec::new();
+        let result = assess(&found, 0, &mut |path, head| {
+            asked.push((path.to_owned(), head));
+            Ok(body(path))
+        });
+        assert!(result.is_ok(), "{result:?}");
+        assert!(asked.contains(&("files/a/tx1.pcx".to_owned(), Some(0x80))));
+        assert!(asked.contains(&("srclvls/level05/cdat00c".to_owned(), None)));
     }
 
     #[test]
@@ -210,7 +285,7 @@ mod tests {
             manifest: Err("not found".into()),
             files: &list,
         };
-        let e = assess(&unread, 0, &mut |_| Ok(vec![])).unwrap_err();
+        let e = assess(&unread, 0, &mut |_, _| Ok(vec![])).unwrap_err();
         assert!(e.contains("mod.toml") && e.contains("not found"), "{e}");
         assert!(run("night", "id = ", &["files/x"]).is_err());
     }
@@ -242,10 +317,10 @@ mod tests {
         };
         // `.zip` takes four of the characters a folder would leave: 196 fit at base 44, a folder
         // takes 200 there.
-        assert!(assess(&found, 44, &mut |_| Ok(vec![])).is_ok());
-        assert!(assess(&found, 45, &mut |_| Ok(vec![])).is_err());
+        assert!(assess(&found, 44, &mut |path, _| Ok(body(path))).is_ok());
+        assert!(assess(&found, 45, &mut |_, _| Ok(vec![])).is_err());
         found.archive = false;
-        assert!(assess(&found, 45, &mut |_| Ok(vec![])).is_ok());
+        assert!(assess(&found, 45, &mut |path, _| Ok(body(path))).is_ok());
     }
 
     #[test]
@@ -278,8 +353,8 @@ mod tests {
             manifest: Ok(MANIFEST),
             files: &list,
         };
-        assert!(assess(&found, 44, &mut |_| Ok(vec![])).is_ok());
-        assert!(assess(&found, 45, &mut |_| Ok(vec![])).is_err());
+        assert!(assess(&found, 44, &mut |path, _| Ok(body(path))).is_ok());
+        assert!(assess(&found, 45, &mut |_, _| Ok(vec![])).is_err());
     }
 
     #[test]
@@ -291,7 +366,7 @@ mod tests {
             manifest: Ok(MANIFEST),
             files: &list,
         };
-        let e = assess(&found, 0, &mut |_| Err("permission denied".into())).unwrap_err();
+        let e = assess(&found, 0, &mut |_, _| Err("permission denied".into())).unwrap_err();
         assert!(
             e.contains("cdat00c") && e.contains("permission denied"),
             "{e}"

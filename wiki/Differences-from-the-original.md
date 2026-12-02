@@ -144,7 +144,7 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
 
 - **The installer keeps the folder's case**: a folder typed as `C:\Games\RC2k` is made and recorded
   with that spelling (the original lowered every letter); folders are still compared without case.
-- **Mods** (a part of the advanced page, after the settings' two: the button goes settings, more, mods): one row for each folder in `mods`, with its state (on, off, refused with the reason, folder missing); Enter switches a mod, left and right move it in the order its files are looked in, from the next start: [Mods](Mods).
+- **Mods** (a part of the advanced page, after the settings' two: the button goes settings, more, mods): one row for each folder in `mods`, with its state (on, off, refused with the reason, folder missing); Enter switches a mod, left and right move it in the order its files are looked in, from the next start; a picture, sound or model the game could not use refuses the mod with the file's name: [Mods](Mods).
 - **Advanced** (an item after the original's on the options page, and on the in-race options):
   rows for the renderer, the number of drawing threads, "smooth frames", "buttons in the quit
   question", and the switches that lived in `var/ral.cfg` shown as the feature they control:

@@ -359,7 +359,16 @@ mod tests {
                 files: &files,
             },
             0,
-            &mut |_| Ok(b"b".to_vec()),
+            &mut |path, _| {
+                // A picture's head the game can take.
+                Ok(if path.ends_with(".pcx") {
+                    let mut head = vec![0u8; 0x80];
+                    (head[0], head[3], head[0x41]) = (0x0A, 8, 1);
+                    head
+                } else {
+                    b"b".to_vec()
+                })
+            },
         )
     }
 
