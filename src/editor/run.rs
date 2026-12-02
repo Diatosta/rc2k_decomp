@@ -1,11 +1,11 @@
 //! The editor's run: asked for from the advanced page, opened in the menu loop's next frame as
 //! the developers' test race is (the stage loads as for a race), then its own loop in the
-//! place of the race's: the keys, the free camera, the scene made to show the edits, and the
-//! frame drawn. No physics step runs, so nothing moves, no clock runs, no computer driver
-//! starts and no result is made.
+//! place of the race's: the keys and the gamepad, the free camera, the scene made to show the
+//! edits (faces taken away, points moved), and the frame drawn without the race's HUD. No physics
+//! step runs, so nothing moves, no clock runs, no computer driver starts and no result is made.
 
 use super::load;
-use super::state::{self, Camera, Editor, FIRST_SPEED, Facts, SPEEDS};
+use super::state::{self, Camera, Editor, FIRST_SPEED, Facts, Mode, SPEEDS};
 use crate::errors::Refused;
 use crate::owners::Owners;
 use crate::race::owner::Race;
@@ -13,6 +13,7 @@ use rc2k_core::math::portable;
 use rc2k_core::stage_edit::describe::{classify, flatness, surface_name};
 use rc2k_core::stage_edit::edits::EditList;
 use rc2k_core::stage_edit::image::{CourseImage, FaceBytes, UNIT, switches};
+use rc2k_core::stage_edit::pad::{PadActions, PadTracker};
 use rc2k_core::stage_edit::session::Session;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Instant;
@@ -51,7 +52,19 @@ mod key {
     pub const TAB: usize = 0x0F;
     pub const LEFT_BRACKET: usize = 0x1A;
     pub const RIGHT_BRACKET: usize = 0x1B;
+    pub const UP: usize = 0x66;
+    pub const PAGE_UP: usize = 0x67;
+    pub const LEFT: usize = 0x68;
+    pub const RIGHT: usize = 0x69;
+    pub const DOWN: usize = 0x6B;
+    pub const PAGE_DOWN: usize = 0x6C;
 }
+
+/// How fast the gamepad's right stick turns the camera at full travel, in radians a second.
+const PAD_TURN: f64 = 2.0;
+
+/// The step of a nudge the editor starts with, in units.
+const FIRST_STEP: f32 = 0.5;
 
 /// How much faster the shift key makes the camera fly.
 const SHIFT_FACTOR: f64 = 4.0;
@@ -118,12 +131,28 @@ fn begin(race: &Race, stage: u32) -> Result<Editor, Refused> {
     let raw = load::take_raw().ok_or(crate::errors::BadInput(
         "the stage's course file was not kept for the editor",
     ))?;
-    let image = CourseImage::parse(&raw).map_err(|e| {
+    let mut image = CourseImage::parse(&raw).map_err(|e| {
         crate::program_log::log(&format!("editor: the course file: {e}"));
         crate::errors::Recover("The course of the stage cannot be edited (see rc2k.log).")
     })?;
     let list_path = load::list_path(&race.course.level_paths().cdat_src_text());
     let list = load::read_list(&list_path)?.unwrap_or_else(|| EditList::new(stage));
+    // The points the list already moves are where it puts them.
+    for (&point, moved) in &list.moved {
+        match image.points.get_mut(point as usize) {
+            Some(at) if *at == moved.from => *at = moved.to,
+            _ => {
+                crate::program_log::log(&format!(
+                    "editor: the mod's edit list moves point {point} from a place the course does not have it at"
+                ));
+                return Err(crate::errors::Recover(
+                    "The mod's edit list does not fit the stage (see rc2k.log).",
+                )
+                .into());
+            }
+        }
+    }
+    let users = image.point_users();
     let mod_id = super::save::holder(stage).unwrap_or_else(|| "stage_edits".to_owned());
     let mut editor = Editor {
         stage,
@@ -145,11 +174,23 @@ fn begin(race: &Race, stage: u32) -> Result<Editor, Refused> {
         behind_car: true,
         close: false,
         show_ghosts: true,
+        users,
+        selected: std::collections::BTreeSet::new(),
+        mode: Mode::Faces,
+        corner: None,
+        drag: None,
+        step: FIRST_STEP,
+        snap: false,
+        written: std::collections::BTreeSet::new(),
+        points_stale: true,
+        pad_seen: false,
+        pad: PadTracker::new(),
     };
     if !editor.session.list().is_empty() {
         editor.message = format!(
-            "{} face(s) already taken away by a mod",
-            editor.session.list().removed.len()
+            "{} face(s) already taken away and {} point(s) already moved by a mod",
+            editor.session.list().removed.len(),
+            editor.session.list().moved.len()
         );
     }
     Ok(editor)
@@ -293,7 +334,10 @@ fn facts_of(race: &Race, editor: &Editor, face_number: u32) -> Option<Facts> {
         ));
     } else {
         lines.push(format!("Type byte {}, kind {}", face[0], face[1]));
-        lines.push("Not edited in this version (only drawn faces are taken away).".to_owned());
+        lines.push(
+            "A marker: it can be moved (its point) but not taken away (only drawn faces are)."
+                .to_owned(),
+        );
     }
     Some(Facts {
         face: face_number,
@@ -322,6 +366,106 @@ fn show_edits(race: &Race, editor: &mut Editor) -> Result<(), Refused> {
     Ok(())
 }
 
+/// The scene's points made to show the points as they are now (a drag in progress included).
+fn show_points(race: &Race, editor: &mut Editor) -> Result<(), Refused> {
+    let mut now: std::collections::BTreeSet<u32> =
+        editor.session.list().moved.keys().copied().collect();
+    if let Some(drag) = &editor.drag {
+        now.extend(drag.points.iter().map(|(p, _)| *p));
+    }
+    let course = race.course.reads();
+    for &point in now.union(&editor.written) {
+        let Some(at) = editor.shown(point) else {
+            continue;
+        };
+        for (k, v) in at.iter().enumerate() {
+            crate::race::scene_points::put_point_word(
+                course,
+                &crate::race::scene_points::no_own(),
+                point,
+                k as u32,
+                *v as u32,
+            )?;
+        }
+    }
+    editor.written = now;
+    editor.points_stale = false;
+    Ok(())
+}
+
+/// The gamepad's turn in a frame: the camera flown and turned by the sticks, the buttons doing what
+/// the keys do.
+fn take_pad(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
+    let state = crate::platform::input::editor_pad();
+    editor.pad_seen = state.is_some();
+    let PadActions {
+        fly,
+        look,
+        pick,
+        remove,
+        next_face,
+        mode,
+        undo,
+        redo,
+        nudge,
+        next_speed,
+        save,
+        close,
+    } = editor.pad.update(&state.unwrap_or_default());
+    let speed = SPEEDS[editor.speed] * seconds;
+    let ahead = forward(&editor.camera);
+    let (sy, cy) = portable::sin_cos(editor.camera.yaw);
+    let right = [cy, 0.0, -sy];
+    for k in 0..3 {
+        editor.camera.place[k] += speed
+            * (f64::from(fly[0]) * right[k]
+                + f64::from(fly[2]) * ahead[k]
+                + if k == 1 { f64::from(fly[1]) } else { 0.0 });
+    }
+    editor.camera.yaw += f64::from(look[0]) * PAD_TURN * seconds;
+    editor.camera.pitch += f64::from(look[1]) * PAD_TURN * seconds;
+    if pick && editor.drag.is_none() {
+        let (width, height) = crate::shell::frame::screen_size(o.system);
+        if let Some(projection) = crate::debug::ui::projection() {
+            let centre = [f64::from(width) / 2.0, f64::from(height) / 2.0];
+            let corner = editor.mode == Mode::Corner
+                && super::panel::corner_at_centre(editor, &projection, centre);
+            if corner {
+                editor.message = format!("corner point {} chosen", editor.corner.unwrap_or(0));
+            } else {
+                super::panel::pick_at(editor, &projection, centre, false);
+            }
+        }
+    }
+    if remove {
+        super::panel::toggle_removed(editor);
+    }
+    if next_face {
+        super::panel::next_hit(editor);
+    }
+    if mode {
+        super::panel::switch_mode(editor);
+    }
+    if undo {
+        super::panel::undo(editor);
+    }
+    if redo {
+        super::panel::redo(editor);
+    }
+    if nudge != [0; 3] {
+        super::panel::nudge(editor, nudge, false);
+    }
+    if next_speed {
+        editor.speed = (editor.speed + 1) % SPEEDS.len();
+    }
+    if save {
+        super::panel::save_now(editor);
+    }
+    if close {
+        editor.close = true;
+    }
+}
+
 /// The keys of the editor, once a frame.
 fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
     let devices = &o.input.devices;
@@ -329,7 +473,11 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
     let pressed = |k: usize| devices.keys_pressed.get(k) & 1 != 0;
     let control = down(key::CONTROL);
     if pressed(key::ESCAPE) {
-        editor.close = true;
+        if editor.drag.is_some() {
+            super::panel::cancel_drag(editor);
+        } else {
+            editor.close = true;
+        }
     }
     if !control {
         let speed = SPEEDS[editor.speed] * if down(key::SHIFT) { SHIFT_FACTOR } else { 1.0 };
@@ -369,6 +517,18 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         if pressed(key::TAB) {
             super::panel::next_hit(editor);
         }
+        // The arrow keys nudge in the course's axes (x right and z ahead when the camera looks along z),
+        // Page Up and Down in y; Shift makes it ten steps.
+        let arrow =
+            |plus: usize, minus: usize| i32::from(pressed(plus)) - i32::from(pressed(minus));
+        let nudge = [
+            arrow(key::RIGHT, key::LEFT),
+            arrow(key::PAGE_UP, key::PAGE_DOWN),
+            arrow(key::UP, key::DOWN),
+        ];
+        if nudge != [0; 3] {
+            super::panel::nudge(editor, nudge, down(key::SHIFT));
+        }
     } else {
         if pressed(key::Z) {
             super::panel::undo(editor);
@@ -383,7 +543,16 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
     editor.camera.pitch = editor.camera.pitch.clamp(-MOST_PITCH, MOST_PITCH);
 }
 
+/// The editor's loop with the race's HUD off (the countdown, the clock, the gauges, the map): the
+/// race's own "no place" state, which its panel and mirror are not drawn in, is set for the loop.
 fn editor_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
+    race.replay.finish_mut().no_place = 1;
+    let result = frames(race, o);
+    race.replay.finish_mut().no_place = 0;
+    result
+}
+
+fn frames(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
     let system = o.system;
     for c in 0..8 {
         race.car_blocks().cars[c as usize].reset_marker.set(10);
@@ -408,6 +577,8 @@ fn editor_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
                 return Ok(());
             };
             take_keys(o, editor, seconds);
+            take_pad(o, editor, seconds);
+            editor.camera.pitch = editor.camera.pitch.clamp(-MOST_PITCH, MOST_PITCH);
             if editor.close {
                 return Ok(());
             }
@@ -417,6 +588,9 @@ fn editor_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             }
             if editor.scene_stale {
                 show_edits(race, editor)?;
+            }
+            if editor.points_stale {
+                show_points(race, editor)?;
             }
             editor.facts = editor.picked_face().and_then(|f| facts_of(race, editor, f));
             show_camera(race, &editor.camera);

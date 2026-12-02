@@ -43,6 +43,13 @@ impl Projection {
         })
     }
 
+    /// How long, in the course's units, a line at the point `p` across the view is for it to be
+    /// `pixels` long on the screen; `None` where the point is not ahead.
+    pub fn units_for_pixels(&self, p: [i32; 3], pixels: f64) -> Option<f64> {
+        let [_, _, z] = self.eye(p.map(f64::from));
+        (z >= NEAREST).then(|| pixels * z / self.scale / f64::from(UNIT))
+    }
+
     /// The line of sight through a place on the screen, in the course's units; `None` for a view
     /// whose matrix cannot be turned back.
     pub fn ray(&self, at: [f64; 2]) -> Option<Ray> {

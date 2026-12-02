@@ -14,6 +14,9 @@ use rc2k_core::mods::fingerprint::Fingerprint;
 use rc2k_core::mods::manifest::Version;
 use rc2k_core::mods::overlay::{FOLDER, Overlay};
 use rc2k_core::mods::settings::ModList;
+use rc2k_core::stage_edit::edits::EditList;
+use rc2k_core::stage_edit::merge::{ModLists, merge};
+use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 /// What became of a mod of the list.
@@ -55,6 +58,8 @@ struct Folder {
     result: Result<Accepted, String>,
     /// The directory of an accepted archive.
     archive: Option<scan::Archive>,
+    /// The stage edit lists the mod holds: each file's key and text.
+    edit_lists: Vec<(String, Result<String, String>)>,
 }
 
 struct State {
@@ -112,18 +117,20 @@ pub fn start() {
         log(&format!("no mods: {why}"));
         Vec::new()
     });
-    let folders: Vec<Folder> = found
+    let mut folders: Vec<Folder> = found
         .into_iter()
         .map(|f| Folder {
             id: f.name,
             result: f.result,
             archive: f.archive,
+            edit_lists: f.edit_lists,
         })
         .collect();
     let names: Vec<String> = folders.iter().map(|f| f.id.clone()).collect();
     // The list is kept whole even when nothing could be read, so saving the options never
     // drops the player's list.
     let list = saved_list().arranged(&names);
+    let edits = put_edit_lists_together(&mut folders, &list);
     let (overlay, ids) = in_force(&folders, &list);
     for row in rows_of(&folders, &list, &ids) {
         log(&describe(&row));
@@ -137,11 +144,52 @@ pub fn start() {
     }
     crate::files::mod_overlay::set(overlay);
     set_archives(&folders, &ids);
+    let _ = EDIT_LISTS.set(edits);
     *state() = Some(State {
         folders,
         list,
         in_force: ids,
     });
+}
+
+/// The stages' edit lists of the mods in force, put together (`edit_list`).
+static EDIT_LISTS: std::sync::OnceLock<BTreeMap<u32, EditList>> = std::sync::OnceLock::new();
+
+/// The edit list that stands for `stage`: the lists of the mods in force put together, in the
+/// mods' order. `None` where no mod has one.
+pub fn edit_list(stage: u32) -> Option<&'static EditList> {
+    EDIT_LISTS.get()?.get(&stage)
+}
+
+/// The stage edit lists of the mods switched on, put together in the list's order
+/// (`rc2k_core::stage_edit::merge`). A mod whose lists cannot be read or overlap an earlier mod's
+/// is refused whole, with the reason, like a mod that fails its other checks.
+fn put_edit_lists_together(folders: &mut [Folder], list: &ModList) -> BTreeMap<u32, EditList> {
+    let order: Vec<usize> = list
+        .enabled()
+        .filter_map(|id| {
+            folders
+                .iter()
+                .position(|f| f.id == id && f.result.is_ok() && !f.edit_lists.is_empty())
+        })
+        .collect();
+    let lists: Vec<ModLists<'_>> = order
+        .iter()
+        .map(|&n| ModLists {
+            id: &folders[n].id,
+            files: folders[n].edit_lists.clone(),
+        })
+        .collect();
+    let merged = merge(&lists);
+    let refused: Vec<(usize, String)> = merged
+        .refused
+        .iter()
+        .map(|(place, why)| (order[*place], why.clone()))
+        .collect();
+    for (n, why) in refused {
+        folders[n].result = Err(why);
+    }
+    merged.stages
 }
 
 /// The archives in force, to read files out of (`read_archived`).
@@ -321,6 +369,7 @@ fn set_state_for_test(
             id,
             result,
             archive: None,
+            edit_lists: Vec::new(),
         })
         .collect();
     let (_, ids) = in_force(&folders, &list);
@@ -359,16 +408,19 @@ mod tests {
                 id: "a".into(),
                 result: accepted("a", &["files/x.pcx", "files/y.pcx"]),
                 archive: None,
+                edit_lists: Vec::new(),
             },
             Folder {
                 id: "b".into(),
                 result: accepted("b", &["files/x.pcx"]),
                 archive: None,
+                edit_lists: Vec::new(),
             },
             Folder {
                 id: "bad".into(),
                 result: Err("no manifest".into()),
                 archive: None,
+                edit_lists: Vec::new(),
             },
         ]
     }
@@ -411,6 +463,50 @@ mod tests {
         );
         assert_eq!(rows[1].name, "Name b");
         assert_eq!(rows[1].holds, "1 pictures");
+    }
+
+    fn list_text(stage: u32, faces: &[u32]) -> (String, Result<String, String>) {
+        let mut list = EditList::new(stage);
+        for &f in faces {
+            list.removed.insert(f, 0);
+        }
+        (
+            format!("srclvls/level{stage:02}/cdat00c.edit.toml"),
+            Ok(list.to_text()),
+        )
+    }
+
+    #[test]
+    fn a_later_mod_that_changes_what_an_earlier_one_does_is_refused_in_the_page() {
+        let mut found = folders();
+        let key = "srclvls/level41/cdat00c.edit.toml";
+        found[0].result = accepted("a", &[key]);
+        found[0].edit_lists = vec![list_text(41, &[1, 2])];
+        found[1].result = accepted("b", &[key]);
+        found[1].edit_lists = vec![list_text(41, &[2, 3])];
+        let on = |id: &str| rc2k_core::mods::settings::Entry {
+            id: id.into(),
+            enabled: true,
+        };
+        // Both switched on, `a` first.
+        let list = ModList {
+            list: vec![on("a"), on("b")],
+        };
+        let enabled: Vec<&str> = list.enabled().collect();
+        assert_eq!(enabled, ["a", "b"]);
+        let merged = put_edit_lists_together(&mut found, &list);
+        let why = found[1].result.as_ref().unwrap_err();
+        assert!(why.contains("face 2") && why.contains("mod a"), "{why}");
+        assert!(found[0].result.is_ok());
+        assert_eq!(
+            merged[&41].removed.keys().copied().collect::<Vec<_>>(),
+            [1, 2]
+        );
+        // The page shows it, and the overlay leaves the mod out.
+        let (_, ids) = in_force(&found, &list);
+        assert_eq!(ids, ["a"]);
+        let rows = rows_of(&found, &list, &ids);
+        assert!(matches!(&rows[1].status, Status::Refused(w) if w.contains("face 2")));
     }
 
     #[test]

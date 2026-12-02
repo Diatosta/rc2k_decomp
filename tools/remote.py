@@ -14,6 +14,10 @@
     remote.py joy attach|detach          a plain stand-in stick plugged in or out
     remote.py joy axis n v / button n 0|1   its axes and buttons
     remote.py joy rumble                 its motors as last set (heavy light, 0 .. 65535)
+    remote.py gamepad attach|detach      a stand-in gamepad (SDL's standard layout) plugged in or out
+    remote.py gamepad axis n v / button n 0|1   its axes (0 left x, 1 left y, 2 right x, 3 right y, 4 left trigger, 5 right
+                                         trigger; triggers rest at -32768) and buttons (SDL's gamepad numbers: 0 south, 1 east,
+                                         2 west, 3 north, 4 back, 6 start, 7 / 8 the sticks, 9 / 10 the shoulders, 11 .. 14 up down left right)
     remote.py shot name                  the next frame to <folder>/shots/name.png
     remote.py window W H / wshot name    the window's size set / the window's own pixels (side space of the menus) to shots/name.png
     remote.py time n                     the arcade's countdown set to n
@@ -527,7 +531,7 @@ def main():
         sys.exit(0 if press(rest[0], float(rest[1]) if len(rest) > 1 else 5.0) else 1)
     elif command == 'log':
         log(int(rest[0]) if rest else 30)
-    elif command in ('key', 'text', 'down', 'up', 'pad', 'padaxis', 'mouse', 'joy', 'state', 'cars', 'time', 'chat', 'renderer', 'invite', 'clipset', 'clipget', 'camframe'):
+    elif command in ('key', 'text', 'down', 'up', 'pad', 'padaxis', 'mouse', 'joy', 'gamepad', 'state', 'cars', 'time', 'chat', 'renderer', 'invite', 'clipset', 'clipget', 'camframe'):
         print(ask(' '.join([command] + rest)))
     else:
         sys.exit(__doc__)

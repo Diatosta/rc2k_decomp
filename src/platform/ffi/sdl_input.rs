@@ -301,8 +301,9 @@ pub fn attach_virtual_stick(
 }
 
 /// A virtual gamepad in SDL's standard layout (all its axes and buttons), attached as if
-/// plugged in: the touch screen's controls (`platform::touch`). Its id, or none.
-#[cfg(phone)]
+/// plugged in: the touch screen's controls (`platform::touch`) or the remote driver's stand-in
+/// gamepad. Its id, or none.
+#[cfg(any(phone, feature = "remote"))]
 pub fn attach_virtual_gamepad(
     vendor: u16,
     product: u16,
@@ -316,6 +317,7 @@ pub fn attach_virtual_gamepad(
         product_id: product,
         name: name.as_ptr(),
         // The game's rumble for this pad goes to the phone's motor (`platform::ffi::vibrate`).
+        #[cfg(phone)]
         Rumble: Some(phone_rumble),
         ..SDL_VirtualJoystickDesc::default()
     };

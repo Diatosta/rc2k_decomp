@@ -1,12 +1,16 @@
 //! Editing a stage's course file: the pure rules of the stage editor. The course file in lists
 //! (`image`), the edit list a mod keeps for a stage (`edits`), the editor's state with its undo and
-//! redo (`session`), what a face is in words (`describe`) and which face a ray meets (`pick`).
+//! redo (`session`), several mods' lists put together (`merge`), what a face is in words (`describe`), which
+//! face a ray meets (`pick`), the move handle's geometry (`handle`) and the gamepad's mapping (`pad`).
 //! The program (`rc2k_decomp::editor`) shows the stage and reads and writes the files.
 
 pub mod describe;
 pub mod edits;
+pub mod handle;
 pub mod image;
+pub mod merge;
 pub mod mod_folder;
+pub mod pad;
 pub mod pick;
 pub mod session;
 pub mod view;

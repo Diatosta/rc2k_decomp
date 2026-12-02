@@ -118,6 +118,18 @@ fn load_log(n: usize) {
     crate::logfile::log_write::log_nul(&LOAD_LOG[n], false, 1);
 }
 
+/// The course file `data` taken apart and held: the header's figures stored, the scene points, the
+/// faces and the cell records put in their places (everything the ground search, the contacts and the
+/// drawing read the stage from). Refused: a file that is not a course.
+fn take_course_apart(course: &Course, data: &[u8]) -> Result<(), Refused> {
+    let parts =
+        rc2k_core::race::loading::read_course(data).map_err(|e| crate::errors::Recover(e.0))?;
+    store_course_header(course, &parts.header);
+    crate::race::scene_points::take(&course.stage.course, &parts.points)?;
+    crate::race::course_places::take(&course.stage.course, &parts.faces, &parts.records)?;
+    Ok(())
+}
+
 /// Reads the course data (cdat 0) into a buffer of `FIRST_PART` bytes (a failed read is a trouble
 /// the game goes back to the menu from), takes it apart (`rc2k_core::race::loading::read_course`),
 /// stores the header and the parts, lays the course out and resets the faces' lights, with
@@ -144,12 +156,8 @@ pub(super) fn load_level(race: &Race) -> Result<(), Refused> {
     let course_path = course.level_paths().cdat_src_text();
     crate::editor::load::apply(&course_path, &mut data, read.unwrap_or(0) as usize)?;
     crate::logfile::load_times::mark("read_course, store header and parts");
-    let parts =
-        rc2k_core::race::loading::read_course(&data).map_err(|e| crate::errors::Recover(e.0))?;
+    take_course_apart(course, &data)?;
     drop(data);
-    store_course_header(course, &parts.header);
-    crate::race::scene_points::take(&course.stage.course, &parts.points)?;
-    crate::race::course_places::take(&course.stage.course, &parts.faces, &parts.records)?;
     load_log(3);
     load_log(4);
     crate::logfile::load_times::mark("reset_face_lights");
@@ -172,4 +180,202 @@ pub(super) fn locate_current_course(
     group_records_by_kind(course)?;
     crate::logfile::load_times::mark("build_best_line");
     crate::race::best_line::build_best_line(race, scene)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::physics::ground_query::{GroundEnv, GroundSearch};
+    use rc2k_core::stage_edit::edits::{EditList, PointMove};
+    use rc2k_core::stage_edit::image::{CourseImage, FACE, HEADER, UNIT};
+
+    /// A course of two flat ground quads side by side along x, 8 units each (x 0 .. 16, height 10 units,
+    /// z running from 0 down to -8: the faces wind as the game's own do), the second sharing its left
+    /// edge's points with the first.
+    fn two_quads() -> CourseImage {
+        let at = |x: i32, z: i32| [x * UNIT, 10 * UNIT, -z * UNIT];
+        let mut image = CourseImage {
+            header: [0; HEADER],
+            points: vec![at(0, 0), at(8, 0), at(0, 8), at(8, 8), at(16, 0), at(16, 8)],
+            faces: Vec::new(),
+        };
+        for corners in [[0u32, 1, 2, 3], [1, 4, 3, 5]] {
+            let mut face = [0u8; FACE];
+            for (k, p) in corners.into_iter().enumerate() {
+                face[4 + 4 * k..8 + 4 * k].copy_from_slice(&p.to_le_bytes());
+            }
+            image.faces.push(face);
+        }
+        image
+    }
+
+    /// What the game's own ground search finds under a place.
+    #[derive(Clone, Copy, Debug)]
+    struct Found {
+        /// The ground's height there, in units.
+        height: f64,
+        /// The face, and its switches word (the wall bits are among them).
+        face: u32,
+        switches: u32,
+    }
+
+    /// The ground the game's own search finds under each of the places (x, z in units, z counted
+    /// down the way the test course runs), once the course file `file` has been taken apart as a
+    /// stage load does: `None` where there is none (a car's point there has left the ground: the
+    /// contact the game makes at the edge of the ground).
+    fn ground_under(file: &[u8], places: &[(f64, f64)]) -> Vec<Option<Found>> {
+        let _lock = crate::test_support::test_lock();
+        let race = crate::test_support::own::race();
+        take_course_apart(&race.course, file).unwrap();
+        // As the stage load goes on: the cell records put in order of kind, which the search reads them by.
+        group_records_by_kind(&race.course).unwrap();
+        let own = crate::race::scene_points::no_own();
+        let found: Vec<Option<Found>> = places
+            .iter()
+            .map(|&(x, z)| {
+                let mut q = GroundSearch::new();
+                q.x = (x * f64::from(UNIT)) as i32 as u32;
+                q.z = (-z * f64::from(UNIT)) as i32 as u32;
+                q.last = u32::MAX;
+                let env = GroundEnv {
+                    course: race.course.reads(),
+                    points: &own,
+                    mark: 0x80,
+                };
+                crate::physics::ground::ground_search_at(env, &mut q)
+                    .unwrap()
+                    .then(|| Found {
+                        height: f64::from(q.height as i32) / f64::from(UNIT),
+                        face: q.slot,
+                        switches: u32::from(
+                            crate::race::course_places::face_field::<u16>(
+                                race.course.reads(),
+                                q.slot,
+                                2,
+                            )
+                            .unwrap(),
+                        ),
+                    })
+            })
+            .collect();
+        crate::race::course_places::give_back(&race.course.stage.course);
+        crate::race::scene_points::give_back(&race.course.stage.course);
+        found
+    }
+
+    /// The height of the ground under one place.
+    fn height_at(file: &[u8], x: f64, z: f64) -> Option<f64> {
+        ground_under(file, &[(x, z)])[0].map(|f| f.height)
+    }
+
+    fn edited(list: &EditList, image: &CourseImage) -> Vec<u8> {
+        list.apply_to_file(&image.pack()).unwrap()
+    }
+
+    #[test]
+    fn the_games_ground_search_sees_the_points_the_edit_list_moved() {
+        let image = two_quads();
+        let vanilla = image.pack();
+        // The course as made: ground at height 10 from x 0 to 16, none beyond or before.
+        assert_eq!(height_at(&vanilla, 4.0, 2.0), Some(10.0));
+        assert_eq!(height_at(&vanilla, 12.0, 2.0), Some(10.0));
+        assert_eq!(height_at(&vanilla, 20.0, 2.0), None);
+        assert_eq!(height_at(&vanilla, 30.0, 2.0), None);
+
+        // The right edge's two points (4 and 5) moved to x 28: the ground now reaches x 20 and
+        // not x 30. The edge of the ground, where a car's point leaves it, moved with the points.
+        let mut list = EditList::new(1);
+        let packed = CourseImage::parse(&vanilla).unwrap();
+        for (n, p) in packed.points.iter().enumerate() {
+            if p[0] == 16 * UNIT {
+                let to = [28 * UNIT, p[1], p[2]];
+                list.moved.insert(n as u32, PointMove { from: *p, to });
+            }
+        }
+        assert_eq!(list.moved.len(), 2);
+        let wider = edited(&list, &image);
+        assert_eq!(height_at(&wider, 20.0, 2.0), Some(10.0));
+        assert_eq!(height_at(&wider, 30.0, 2.0), None);
+
+        // The same two points moved in to x 10: x 12, which had ground, has none.
+        for m in list.moved.values_mut() {
+            m.to[0] = 10 * UNIT;
+        }
+        let narrower = edited(&list, &image);
+        assert_eq!(height_at(&narrower, 12.0, 2.0), None);
+        assert_eq!(height_at(&narrower, 9.0, 2.0), Some(10.0));
+    }
+
+    #[test]
+    fn a_raised_ground_point_raises_the_ground_the_search_measures() {
+        let image = two_quads();
+        let vanilla = image.pack();
+        let packed = CourseImage::parse(&vanilla).unwrap();
+        // The point at (8, 8) is shared by both quads; raised by 6 units, the height at it and
+        // near it goes up, and a place far from it stays as it was.
+        let (n, p) = packed
+            .points
+            .iter()
+            .enumerate()
+            .find(|(_, p)| p[0] == 8 * UNIT && p[2] == -8 * UNIT)
+            .unwrap();
+        let mut list = EditList::new(1);
+        list.moved.insert(
+            n as u32,
+            PointMove {
+                from: *p,
+                to: [p[0], p[1] + 6 * UNIT, p[2]],
+            },
+        );
+        let raised = edited(&list, &image);
+        let near = height_at(&raised, 7.9, 7.9).unwrap();
+        assert!(near > 15.0, "{near}");
+        assert_eq!(height_at(&raised, 0.1, 0.1).map(f64::round), Some(10.0));
+        let beyond = height_at(&raised, 12.0, 6.0).unwrap();
+        assert!(beyond > 10.0 && beyond < near, "{beyond}");
+    }
+
+    /// Whether a car's probe point going from one place to another meets a wall, as the game works it
+    /// out (`physics::wall_contacts`: the faces it was on and is on, their switches against the wall
+    /// bits), over the course file `file`.
+    fn meets_wall(file: &[u8], from: (f64, f64), to: (f64, f64)) -> bool {
+        use rc2k_core::physics::walls::{ProbeFaces, Walk, walk};
+        let found = ground_under(file, &[from, to]);
+        let (before, now) = (found[0].unwrap(), found[1].unwrap());
+        let faces = ProbeFaces {
+            now_word: now.switches,
+            before_word: (now.face != before.face).then_some(before.switches),
+        };
+        matches!(walk::<()>(1, |_| Ok(faces)).unwrap(), Walk::Met { .. })
+    }
+
+    #[test]
+    fn a_wall_moved_with_the_edit_list_stops_a_probe_where_it_now_stands() {
+        // The two quads as a wall: the first face has the one wall bit, the second the other, so
+        // the edge they share (x 8) is a wall a probe point meets going from one to the other.
+        let mut image = two_quads();
+        image.faces[0][2..4].copy_from_slice(&0x400u16.to_le_bytes());
+        image.faces[1][2..4].copy_from_slice(&0x800u16.to_le_bytes());
+        let vanilla = image.pack();
+        // From x 4 to x 6: on the first face throughout. From x 6 to x 12: over the wall at x 8.
+        assert!(!meets_wall(&vanilla, (4.0, 2.0), (6.0, 2.0)));
+        assert!(meets_wall(&vanilla, (6.0, 2.0), (12.0, 2.0)));
+
+        // The shared edge's points (x 8) moved to x 14, the wall's two ends together. The
+        // faces keep their other corners, so the first now reaches x 14 and the second is the narrow
+        // sliver from there to x 16.
+        let packed = CourseImage::parse(&vanilla).unwrap();
+        let mut list = EditList::new(1);
+        for (n, p) in packed.points.iter().enumerate() {
+            if p[0] == 8 * UNIT {
+                let to = [14 * UNIT, p[1], p[2]];
+                list.moved.insert(n as u32, PointMove { from: *p, to });
+            }
+        }
+        assert_eq!(list.moved.len(), 2);
+        let moved = edited(&list, &image);
+        // x 6 to x 12 now stays on the first face: no wall. The wall is met going from x 12 to x 15.
+        assert!(!meets_wall(&moved, (6.0, 2.0), (12.0, 2.0)));
+        assert!(meets_wall(&moved, (12.0, 2.0), (15.0, 2.0)));
+    }
 }

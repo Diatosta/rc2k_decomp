@@ -7,6 +7,7 @@
 use rc2k_core::mods::assess::{Accepted, Found, assess, is_clutter};
 use rc2k_core::mods::overlay::{ARCHIVE_ENDING, key};
 use rc2k_core::mods::zip;
+use rc2k_core::stage_edit::merge::stage_of_key;
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -23,6 +24,8 @@ pub struct Folder {
     pub result: Result<Accepted, String>,
     /// The archive's directory, kept for an archive that was accepted.
     pub archive: Option<Archive>,
+    /// The stage edit lists an accepted mod holds: each file's key and its text.
+    pub edit_lists: Vec<(String, Result<String, String>)>,
 }
 
 /// An archive's directory: where each file is, by its key.
@@ -189,6 +192,34 @@ fn one(source: &Source, name: &str, base_len: usize) -> Result<Accepted, String>
     assess(&found, base_len, &mut |path| source.read(path))
 }
 
+/// The stage edit lists of an accepted mod (`rc2k_core::stage_edit::merge`): each file's key and
+/// its text, or why it could not be read.
+fn edit_lists(
+    source: &Source,
+    accepted: &Result<Accepted, String>,
+) -> Vec<(String, Result<String, String>)> {
+    let Ok(accepted) = accepted else {
+        return Vec::new();
+    };
+    if !accepted.keys.iter().any(|k| stage_of_key(k).is_some()) {
+        return Vec::new();
+    }
+    let Ok(files) = source.files() else {
+        return Vec::new();
+    };
+    files
+        .iter()
+        .filter_map(|path| Some((key(path.as_bytes())?, path)))
+        .filter(|(key, _)| stage_of_key(key).is_some())
+        .map(|(key, path)| {
+            let text = source.read(path).and_then(|bytes| {
+                String::from_utf8(bytes).map_err(|_| "it is not UTF-8 text".to_owned())
+            });
+            (key, text)
+        })
+        .collect()
+}
+
 /// Every folder and archive of `root` (a missing `root` has none), by name, each assessed.
 /// Other files beside them are not mods and are not looked at; a name held by both a folder and
 /// an archive is held by neither (both are refused as one mod with the reason); a folder that
@@ -237,16 +268,23 @@ pub fn scan(root: &Path, base_len: usize) -> Result<Vec<Folder>, String> {
                 )),
                 name,
                 archive: None,
+                edit_lists: Vec::new(),
             },
-            (Some(dir), None) => Folder {
-                result: one(&Source::Folder(dir), &name, base_len),
-                name,
-                archive: None,
-            },
+            (Some(dir), None) => {
+                let source = Source::Folder(dir);
+                let result = one(&source, &name, base_len);
+                Folder {
+                    edit_lists: edit_lists(&source, &result),
+                    result,
+                    name,
+                    archive: None,
+                }
+            }
             (None, Some(path)) => match Archive::open(&path) {
                 Ok(archive) => {
                     let source = Source::Archive(archive);
                     let result = one(&source, &name, base_len);
+                    let edit_lists = edit_lists(&source, &result);
                     let Source::Archive(archive) = source else {
                         unreachable!("made an archive above")
                     };
@@ -254,12 +292,14 @@ pub fn scan(root: &Path, base_len: usize) -> Result<Vec<Folder>, String> {
                         archive: result.is_ok().then_some(archive),
                         result,
                         name,
+                        edit_lists,
                     }
                 }
                 Err(why) => Folder {
                     result: Err(why),
                     name,
                     archive: None,
+                    edit_lists: Vec::new(),
                 },
             },
             (None, None) => unreachable!("every name has a folder or an archive"),

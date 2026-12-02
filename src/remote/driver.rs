@@ -11,6 +11,7 @@
 //!     <id> joy axis <n> <value>          its axis n set (-32768 .. 32767)
 //!     <id> joy button <n> <0|1>          its button n let go or pressed
 //!     <id> joy detach                    the stick unplugged
+//!     <id> gamepad attach|axis|button|detach   a stand-in gamepad in SDL's standard layout, set the same way
 //!     <id> shot <name>                   the next frame to <name>.raw, BGRA; answers its size
 //!     <id> window <w> <h>                the window's size set (its frames are shown scaled in it)
 //!     <id> wshot <name>                  the window's own pixels (what the player sees) to <name>.raw, BGRA
@@ -260,6 +261,43 @@ pub fn stick_at_start() {
             "remote: the stand-in stick plugged in at the start: {}",
             answer.unwrap_or_else(|| "failed".to_string())
         ));
+    }
+}
+
+/// The stand-in gamepad (`gamepad attach`): its id and its handle, open for setting its values.
+static GAMEPAD: Mutex<Option<(SDL_JoystickID, sdl_input::Joystick)>> = Mutex::new(None);
+
+/// The stand-in gamepad's commands: `attach`, `axis n v`, `button n 0|1`, `detach` (SDL's gamepad
+/// axis and button numbers; a trigger rests at -32768).
+fn gamepad(words: &[&str]) -> Option<String> {
+    let mut held = GAMEPAD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    match words {
+        ["attach"] if held.is_none() => {
+            let id = sdl_input::attach_virtual_gamepad(0x1209, 0x5254, c"Stand-in gamepad")?;
+            let joystick = sdl_input::Joystick::open(id)?;
+            *held = Some((id, joystick));
+            Some("ok".to_string())
+        }
+        ["axis", n, value] => {
+            let (_, joystick) = held.as_ref()?;
+            joystick
+                .set_virtual_axis(n.parse().ok()?, value.parse().ok()?)
+                .then(|| "ok".to_string())
+        }
+        ["button", n, down @ ("0" | "1")] => {
+            let (_, joystick) = held.as_ref()?;
+            joystick
+                .set_virtual_button(n.parse().ok()?, *down == "1")
+                .then(|| "ok".to_string())
+        }
+        ["detach"] => {
+            let (id, joystick) = held.take()?;
+            drop(joystick);
+            sdl_input::detach_virtual_stick(id).then(|| "ok".to_string())
+        }
+        _ => None,
     }
 }
 
@@ -545,6 +583,7 @@ fn run(o: &Owners<'static>, line: &str) {
             "ok".to_string()
         }),
         ("joy", words) => stick(words),
+        ("gamepad", words) => gamepad(words),
         // The save code page's camera, clipboard: a frame for the stand-in camera (a PGM file),
         // and the clipboard's text set from, or written to, a file.
         ("camframe", [path]) => load_pgm(path).map(|frame| {

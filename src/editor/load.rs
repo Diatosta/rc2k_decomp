@@ -1,10 +1,12 @@
-//! A stage's edit list applied as the stage loads (`race::course_data::load_level`): the file
-//! `srclvls\levelNN\cdat00c.edit.toml` beside the course file, found through the mods like any
-//! file of the game's. A stage with no such file loads as the game has it. The stage editor
-//! asks for the course as the file holds it (`hold_raw`), with the edits left for it to show,
-//! and keeps the bytes it was given (`take_raw`).
+//! A stage's edit lists applied as the stage loads (`race::course_data::load_level`): the files
+//! `srclvls\levelNN\cdat00c.edit.toml` of the mods in force, put together by the mods' registry
+//! (`mods::edit_list`: in the mods' order, a mod that overlaps an earlier one refused at start).
+//! A stage no mod has a list for loads as the game has it. The stage editor asks for the course
+//! as the file holds it (`hold_raw`), with the edits left for it to show, and keeps the bytes it
+//! was given (`take_raw`).
 
-use crate::errors::{Recover, Refused};
+use crate::errors::{BadInput, Recover, Refused};
+#[cfg(debug_ui)]
 use rc2k_core::stage_edit::edits::{EditList, MOST_BYTES};
 #[cfg(debug_ui)]
 use std::sync::Mutex;
@@ -12,6 +14,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The suffix of the edit list's name after the course file's.
+#[cfg(debug_ui)]
 const SUFFIX: &[u8] = b".edit.toml";
 
 /// What the player is told when a stage's edit list cannot be applied.
@@ -47,11 +50,13 @@ pub fn take_raw() -> Option<Vec<u8>> {
 }
 
 /// The path of the edit list of the course at `course_path` (the game's own style of path).
+#[cfg(debug_ui)]
 pub fn list_path(course_path: &[u8]) -> Vec<u8> {
     [course_path, SUFFIX].concat()
 }
 
 /// Reads the edit list at `path`: `None` where there is no file.
+#[cfg(debug_ui)]
 pub fn read_list(path: &[u8]) -> Result<Option<EditList>, Refused> {
     if !crate::files::file_exists::file_exists(path)? {
         return Ok(None);
@@ -59,29 +64,36 @@ pub fn read_list(path: &[u8]) -> Result<Option<EditList>, Refused> {
     let mut bytes = vec![0u8; MOST_BYTES];
     let read = crate::files::read_file::read_file_into(path, &mut bytes, 0)?;
     let (true, Some(count)) = (read.ok, read.bytes_read) else {
-        return Err(refuse(path, "it cannot be read"));
+        return Err(refuse(&String::from_utf8_lossy(path), "it cannot be read"));
     };
     if count as usize >= MOST_BYTES {
-        return Err(refuse(path, "it is too large"));
+        return Err(refuse(&String::from_utf8_lossy(path), "it is too large"));
     }
     let text = std::str::from_utf8(&bytes[..count as usize])
-        .map_err(|_| refuse(path, "it is not UTF-8 text"))?;
+        .map_err(|_| refuse(&String::from_utf8_lossy(path), "it is not UTF-8 text"))?;
     EditList::parse(text)
         .map(Some)
-        .map_err(|e| refuse(path, &e.0))
+        .map_err(|e| refuse(&String::from_utf8_lossy(path), &e.0))
 }
 
-fn refuse(path: &[u8], why: &str) -> Refused {
-    crate::program_log::log(&format!(
-        "editor: the edit list {}: {why}",
-        String::from_utf8_lossy(path)
-    ));
+fn refuse(what: &str, why: &str) -> Refused {
+    crate::program_log::log(&format!("editor: the edit list {what}: {why}"));
     NOT_APPLIED.into()
 }
 
-/// The course file in `file[..length]` with its stage's edit list applied, if it has one: the
+/// The stage a course file's path is of (`srclvls\level41\cdat00c`: 41).
+fn stage_of(course_path: &[u8]) -> Result<u32, Refused> {
+    const AT: usize = 13;
+    let digits = course_path
+        .get(AT..AT + 2)
+        .filter(|d| d.iter().all(u8::is_ascii_digit))
+        .ok_or(BadInput("a course file's path without its stage's number"))?;
+    Ok(u32::from(digits[0] - b'0') * 10 + u32::from(digits[1] - b'0'))
+}
+
+/// The course file in `file[..length]` with its stage's edit list applied, if a mod has one: the
 /// file is changed in place and its new length given. Refused (the stage does not load): a list
-/// that cannot be read or does not fit the course, or the edited file not fitting `file`.
+/// that does not fit the course, or the edited file not fitting `file`.
 pub fn apply(course_path: &[u8], file: &mut [u8], length: usize) -> Result<usize, Refused> {
     #[cfg(debug_ui)]
     if RAW.load(Ordering::Relaxed) {
@@ -90,24 +102,24 @@ pub fn apply(course_path: &[u8], file: &mut [u8], length: usize) -> Result<usize
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(file[..length].to_vec());
         return Ok(length);
     }
-    let path = list_path(course_path);
-    let Some(list) = read_list(&path)? else {
+    let stage = stage_of(course_path)?;
+    let Some(list) = crate::mods::edit_list(stage) else {
         return Ok(length);
     };
+    let what = format!("of stage {stage}");
     let edited = list
         .apply_to_file(&file[..length])
-        .map_err(|e| refuse(&path, &e.0))?;
+        .map_err(|e| refuse(&what, &e.0))?;
     if edited.len() > file.len() {
         return Err(refuse(
-            &path,
+            &what,
             "the edited course is larger than the course's room",
         ));
     }
     crate::program_log::log(&format!(
-        "editor: stage {}: {} face(s) taken away by {}",
-        list.stage,
+        "editor: stage {stage}: {} face(s) taken away, {} point(s) moved by the mods' edit lists",
         list.removed.len(),
-        String::from_utf8_lossy(&path)
+        list.moved.len()
     ));
     file.fill(0);
     file[..edited.len()].copy_from_slice(&edited);

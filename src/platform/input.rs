@@ -76,6 +76,53 @@ pub(super) fn pad_added(id: SDL_JoystickID) {
     DEVICES_CHANGED.store(true, std::sync::atomic::Ordering::Release);
 }
 
+/// The first connected menu gamepad's state as the stage editor reads it: the sticks (y up),
+/// the triggers, the buttons. `None` with no gamepad connected.
+#[cfg(debug_ui)]
+pub fn editor_pad() -> Option<rc2k_core::stage_edit::pad::PadState> {
+    use rc2k_core::stage_edit::pad::{PadState, button};
+    let pads = MENU_PADS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (_, pad) = pads.iter().find(|(_, pad)| pad.connected())?;
+    let stick = |axis| (f32::from(pad.axis(axis)) / 32767.0).clamp(-1.0, 1.0);
+    let trigger = |axis| (f32::from(pad.axis(axis)) / 32767.0).clamp(0.0, 1.0);
+    let mut buttons = 0;
+    for (sdl, bit) in [
+        (SDL_GAMEPAD_BUTTON_SOUTH, button::A),
+        (SDL_GAMEPAD_BUTTON_EAST, button::B),
+        (SDL_GAMEPAD_BUTTON_WEST, button::X),
+        (SDL_GAMEPAD_BUTTON_NORTH, button::Y),
+        (SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, button::LEFT_SHOULDER),
+        (SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, button::RIGHT_SHOULDER),
+        (SDL_GAMEPAD_BUTTON_LEFT_STICK, button::LEFT_STICK),
+        (SDL_GAMEPAD_BUTTON_RIGHT_STICK, button::RIGHT_STICK),
+        (SDL_GAMEPAD_BUTTON_DPAD_UP, button::UP),
+        (SDL_GAMEPAD_BUTTON_DPAD_DOWN, button::DOWN),
+        (SDL_GAMEPAD_BUTTON_DPAD_LEFT, button::LEFT),
+        (SDL_GAMEPAD_BUTTON_DPAD_RIGHT, button::RIGHT),
+        (SDL_GAMEPAD_BUTTON_BACK, button::BACK),
+        (SDL_GAMEPAD_BUTTON_START, button::START),
+    ] {
+        if pad.button(sdl) {
+            buttons |= bit;
+        }
+    }
+    Some(PadState {
+        left: [
+            stick(SDL_GAMEPAD_AXIS_LEFTX),
+            -stick(SDL_GAMEPAD_AXIS_LEFTY),
+        ],
+        right: [
+            stick(SDL_GAMEPAD_AXIS_RIGHTX),
+            -stick(SDL_GAMEPAD_AXIS_RIGHTY),
+        ],
+        left_trigger: trigger(SDL_GAMEPAD_AXIS_LEFT_TRIGGER),
+        right_trigger: trigger(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER),
+        buttons,
+    })
+}
+
 /// A joystick has gone (SDL's event): the menus' gamepad of it closed.
 pub(super) fn pad_removed(id: SDL_JoystickID) {
     let mut pads = MENU_PADS

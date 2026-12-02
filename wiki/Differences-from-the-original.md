@@ -42,7 +42,7 @@ the switches of the command line are on [Running and options](Running-and-option
 - **Errors shown on a panel** in the window, and damaged files no longer ending the game:
   [Saves and files](#saves-and-files).
 - **Mods**: folders (or `.zip` archives) in `mods` whose files replace the game's of the same name, switched on and ordered on the advanced page, from the next start: [Mods](Mods).
-- **Stage editor**: a stage opened on its own with a free camera, its faces picked and described, taken away or put back, the edit saved into a mod as an edit list that the stage loads with: [Stage editor](Stage-editor).
+- **Stage editor**: a stage opened on its own with a free camera (mouse and keyboard, or a gamepad with a cursor at the screen's centre), its faces picked and described, taken away or put back, faces and single corners moved with an on-screen handle or by exact nudges (the faces that share a moved point follow, shown), the edit saved into a mod as an edit list that the stage loads with, collision included; several mods' edit lists for one stage apply together, the later of two that clash refused with the reason: [Stage editor](Stage-editor).
 - **Linux, macOS, a handheld and (begun) Android** as well as Windows: [Platforms](#platforms). On Android the race has **touch controls** (a steering area, pedals, handbrake, gears, camera, lights, pause) and the menus take taps and drags: [Android](Android).
 
 ## What is underneath

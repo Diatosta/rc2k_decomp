@@ -148,16 +148,52 @@ impl CourseImage {
         self.points.get(dword(face, 4 + 4 * k) as usize).copied()
     }
 
-    /// A drawn face's corners: three for a triangle (its fourth names the third or nothing), four
-    /// for a quad.
-    pub fn corners(&self, face: &FaceBytes) -> Vec<Point> {
+    /// The numbers of a drawn face's corner points: three for a triangle (its fourth names the third
+    /// or nothing), four for a quad, in the corners' order.
+    pub fn corner_numbers(&self, face: &FaceBytes) -> Vec<u32> {
         let named = |k: usize| dword(face, 4 + 4 * k);
         let count = if named(3) == named(2) || named(3) as usize >= self.points.len() {
             3
         } else {
             4
         };
-        (0..count).filter_map(|k| self.corner(face, k)).collect()
+        (0..count)
+            .map(named)
+            .filter(|&p| (p as usize) < self.points.len())
+            .collect()
+    }
+
+    /// A drawn face's corners: three for a triangle, four for a quad.
+    pub fn corners(&self, face: &FaceBytes) -> Vec<Point> {
+        self.corner_numbers(face)
+            .into_iter()
+            .map(|p| self.points[p as usize])
+            .collect()
+    }
+
+    /// The numbers of the points a face uses, each once, in the order of its corners: the four of a
+    /// quad, three of a triangle, the one a marker stands at.
+    pub fn face_points(&self, face: &FaceBytes) -> Vec<u32> {
+        let count = if is_drawn(face) { 4 } else { 1 };
+        let mut points: Vec<u32> = Vec::with_capacity(count);
+        for k in 0..count {
+            let p = dword(face, 4 + 4 * k);
+            if (p as usize) < self.points.len() && !points.contains(&p) {
+                points.push(p);
+            }
+        }
+        points
+    }
+
+    /// Which faces use each point.
+    pub fn point_users(&self) -> PointUsers {
+        let mut by_point: HashMap<u32, Vec<u32>> = HashMap::new();
+        for (n, face) in self.faces.iter().enumerate() {
+            for p in self.face_points(face) {
+                by_point.entry(p).or_default().push(n as u32);
+            }
+        }
+        PointUsers { by_point }
     }
 
     /// Keeps the faces `keep` is true of, in order, and numbers the rest anew: the chain links and
@@ -251,6 +287,19 @@ impl CourseImage {
             file.extend(self.points[old].iter().flat_map(|v| v.to_le_bytes()));
         }
         file
+    }
+}
+
+/// The faces that use each point (the course's points are shared: a point moved moves them all).
+#[derive(Clone, Debug, Default)]
+pub struct PointUsers {
+    by_point: HashMap<u32, Vec<u32>>,
+}
+
+impl PointUsers {
+    /// The faces that use `point`, in face order.
+    pub fn of(&self, point: u32) -> &[u32] {
+        self.by_point.get(&point).map_or(&[], Vec::as_slice)
     }
 }
 
@@ -349,6 +398,24 @@ pub(crate) mod tests {
         set_dword(&mut tree, 4, at);
         image.faces.push(tree);
         image
+    }
+
+    #[test]
+    fn faces_name_their_points_once_and_points_know_their_faces() {
+        let image = straight(3, 0, 0);
+        let quad = image.faces[1];
+        assert_eq!(image.face_points(&quad).len(), 4);
+        let marker = image.faces.iter().find(|f| f[0] == MARKER).unwrap();
+        assert_eq!(image.face_points(marker).len(), 1);
+        // A triangle: the fourth corner names the third.
+        let mut triangle = quad;
+        let third = dword(&triangle, 12);
+        set_dword(&mut triangle, 16, third);
+        assert_eq!(image.face_points(&triangle).len(), 3);
+        let users = image.point_users();
+        let corner = dword(&quad, 4);
+        assert_eq!(users.of(corner), &[1]);
+        assert!(users.of(u32::MAX).is_empty());
     }
 
     #[test]
