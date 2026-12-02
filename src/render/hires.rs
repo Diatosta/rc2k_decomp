@@ -3,10 +3,14 @@
 //!
 //! The game keeps its texture as it always was (the 256 copy: what the software renderer, the
 //! painters and the logic read). A big picture is noted here against the texture's
-//! first level, and only the GPU renderer on SDL's GPU API (`taken`) draws it. It is kept as the
+//! first level, and only the GPU renderers (`taken`: the SDL GPU API's and the GL's) draw it. It is kept as the
 //! file's bytes (a few kilobytes of PNG, not the picture's pixels) and decoded when the GPU
 //! brings it up, so a stage of many large pictures costs memory on the GPU alone, and only for
 //! what the memory budget allows.
+//!
+//! The picture is decoded on worker threads (`Replacement::decoded`): the game's thread, which
+//! draws, asks and draws the game's copy until the answer is ready, so a large picture never
+//! holds a frame up. Nothing the game reads depends on it.
 //!
 //! An entry follows the level it was noted against: it is dropped when the level is gone or is given
 //! another picture, and `hold_texture` carries a system texture's entry to the video texture that
@@ -25,6 +29,32 @@ use std::sync::{Arc, Mutex};
 /// nothing.
 pub const DEFAULT_BUDGET_MB: u32 = 2048;
 
+/// How much decoded picture may wait for the GPU (decoding, or decoded and not yet sent), in bytes.
+const AHEAD_BYTES: u64 = 192 << 20;
+
+/// The decoded bytes of pictures decoding or waiting for the GPU.
+static AHEAD: AtomicU64 = AtomicU64::new(0);
+
+/// Where a replacement's decoding stands.
+enum Decoding {
+    /// Not asked for.
+    Idle,
+    /// Asked for: on the queue or being decoded.
+    Pending,
+    /// Decoded: the picture's pixels as bytes of 0xAARRGGBB, little-endian.
+    Ready(Arc<Vec<u8>>),
+    /// Cannot be decoded, and why.
+    Failed(String),
+}
+
+/// What asking for a replacement's decoded picture gets.
+pub enum Decoded {
+    /// Not ready (or no room to start it yet): ask again in a later frame.
+    NotYet,
+    Ready(Arc<Vec<u8>>),
+    Failed(String),
+}
+
 /// A replacement picture: the file as it is, and what its head says it is.
 pub struct Replacement {
     /// The size it is drawn at: the file's, or (a picture smaller than its texture) the page the
@@ -41,6 +71,16 @@ pub struct Replacement {
     baseline: std::sync::OnceLock<Arc<Vec<u8>>>,
     /// Whether what the game paints is a tint (mud) to be drawn as specks.
     speckled: AtomicBool,
+    decoding: Mutex<Decoding>,
+}
+
+impl Drop for Replacement {
+    fn drop(&mut self) {
+        let state = std::mem::replace(self.decoding.get_mut().unwrap(), Decoding::Idle);
+        if matches!(state, Decoding::Pending | Decoding::Ready(_)) {
+            AHEAD.fetch_sub(self.decoded_bytes(), Relaxed);
+        }
+    }
 }
 
 impl Replacement {
@@ -63,6 +103,7 @@ impl Replacement {
             serial: SERIAL.fetch_add(1, Relaxed),
             baseline: std::sync::OnceLock::new(),
             speckled: AtomicBool::new(false),
+            decoding: Mutex::new(Decoding::Idle),
         })
     }
 
@@ -79,6 +120,48 @@ impl Replacement {
         } else {
             picture
         })
+    }
+
+    /// The bytes of the picture as drawn.
+    fn decoded_bytes(&self) -> u64 {
+        u64::from(self.width) * u64::from(self.height) * 4
+    }
+
+    /// The picture decoded on a worker thread: asked for on the first call (when not too many
+    /// pictures wait for the GPU already), and handed over as soon as it is ready; it stays held
+    /// until `release_decoded`.
+    pub fn decoded(self: &Arc<Self>) -> Decoded {
+        let mut state = self.decoding.lock().unwrap();
+        match &*state {
+            Decoding::Ready(bytes) => Decoded::Ready(bytes.clone()),
+            Decoding::Failed(why) => Decoded::Failed(why.clone()),
+            Decoding::Pending => Decoded::NotYet,
+            Decoding::Idle => {
+                let cost = self.decoded_bytes();
+                // The first is always taken, so that a picture bigger than the allowance is too.
+                if AHEAD.load(Relaxed) != 0 && AHEAD.load(Relaxed) + cost > AHEAD_BYTES {
+                    return Decoded::NotYet;
+                }
+                *state = match workers().send(self.clone()) {
+                    Ok(()) => {
+                        AHEAD.fetch_add(cost, Relaxed);
+                        Decoding::Pending
+                    }
+                    Err(why) => Decoding::Failed(why),
+                };
+                Decoded::NotYet
+            }
+        }
+    }
+
+    /// The decoded picture is no longer wanted (it is on the GPU, or never will be): its memory
+    /// is let go.
+    pub fn release_decoded(&self) {
+        let mut state = self.decoding.lock().unwrap();
+        if matches!(*state, Decoding::Ready(_)) {
+            AHEAD.fetch_sub(self.decoded_bytes(), Relaxed);
+            *state = Decoding::Idle;
+        }
     }
 
     /// The game's copy as it was loaded, once the game has written into it.
@@ -103,9 +186,66 @@ impl Replacement {
     }
 }
 
-static ENABLED: AtomicBool = AtomicBool::new(true);
+/// The queue to the decoding threads, started with the first picture asked for.
+struct Workers {
+    queue: std::sync::mpsc::Sender<Arc<Replacement>>,
+}
+
+impl Workers {
+    fn send(&self, big: Arc<Replacement>) -> Result<(), String> {
+        self.queue
+            .send(big)
+            .map_err(|_| "the decoding threads have ended".to_string())
+    }
+}
+
+/// How many threads decode: the game's own and the renderer's keep their cores.
+const DECODING_THREADS: usize = 2;
+
+fn workers() -> &'static Workers {
+    static WORKERS: std::sync::OnceLock<Workers> = std::sync::OnceLock::new();
+    WORKERS.get_or_init(|| {
+        let (queue, jobs) = std::sync::mpsc::channel::<Arc<Replacement>>();
+        let jobs = Arc::new(Mutex::new(jobs));
+        for n in 0..DECODING_THREADS {
+            let jobs = jobs.clone();
+            let started = std::thread::Builder::new()
+                .name(format!("rc2k-hires-{n}"))
+                .spawn(move || {
+                    loop {
+                        // The lock is held while waiting only: the other thread waits its turn
+                        // for it, and decodes while this one does.
+                        let next = jobs.lock().unwrap().recv();
+                        let Ok(big) = next else { break };
+                        let done = match big.decode() {
+                            Ok(picture) => Decoding::Ready(Arc::new(
+                                picture
+                                    .pixels
+                                    .iter()
+                                    .flat_map(|p| p.to_le_bytes())
+                                    .collect(),
+                            )),
+                            Err(why) => Decoding::Failed(why.0.to_string()),
+                        };
+                        let failed = matches!(done, Decoding::Failed(_));
+                        let mut state = big.decoding.lock().unwrap();
+                        *state = done;
+                        if failed {
+                            AHEAD.fetch_sub(big.decoded_bytes(), Relaxed);
+                        }
+                    }
+                });
+            if let Err(why) = started {
+                crate::program_log::log(&format!("render: a decoding thread did not start: {why}"));
+            }
+        }
+        Workers { queue }
+    })
+}
+
+static ENABLED: AtomicBool = AtomicBool::new(on_by_default());
 static BUDGET_MB: AtomicU32 = AtomicU32::new(DEFAULT_BUDGET_MB);
-/// Whether the renderer running draws replacement pictures (the SDL GPU backend).
+/// Whether the renderer running draws replacement pictures (a GPU backend).
 static TAKEN: AtomicBool = AtomicBool::new(false);
 /// How many entries there are (so that a write to a texture, which is common, costs nothing
 /// while there are none).
@@ -118,8 +258,20 @@ pub fn enabled() -> bool {
     ENABLED.load(Relaxed)
 }
 
-pub fn set_enabled(on: bool) {
-    ENABLED.store(on, Relaxed);
+/// Whether big pictures are on when the options say nothing: not on the handheld, whose memory
+/// the game's own pictures take much of.
+pub const fn on_by_default() -> bool {
+    !cfg!(handheld)
+}
+
+/// The options' choice (`None`: the program's own).
+pub fn set_enabled(choice: Option<bool>) {
+    ENABLED.store(choice.unwrap_or(on_by_default()), Relaxed);
+}
+
+/// What the options are to say: the choice, when it is not the program's own.
+pub fn chosen() -> Option<bool> {
+    Some(enabled()).filter(|&on| on != on_by_default())
 }
 
 /// The memory budget in bytes.
@@ -140,11 +292,8 @@ pub fn wanted() -> bool {
     enabled() && TAKEN.load(Relaxed)
 }
 
-/// The SDL GPU backend started (or stopped): the one renderer that draws replacements.
-#[cfg_attr(
-    handheld,
-    allow(dead_code, reason = "the handheld's GL ES renderer takes none")
-)]
+/// A GPU backend (the SDL GPU API's or the GL's) started or stopped: the renderers that draw
+/// replacements.
 pub fn set_taken(taken: bool) {
     TAKEN.store(taken, Relaxed);
 }
@@ -270,6 +419,26 @@ mod tests {
         assert_eq!(page.pixels[15], 0);
         assert_eq!(page.pixels[15 * 16], 0);
         assert_eq!(big.gpu_bytes(), 16 * 16 * 4 * 4 / 3);
+    }
+
+    /// The decoding threads hand a picture over, and what is let go is counted out again.
+    #[test]
+    fn a_picture_is_decoded_on_a_worker_and_let_go() {
+        let big = replacement(16, 16);
+        let started = std::time::Instant::now();
+        let bytes = loop {
+            match big.decoded() {
+                Decoded::Ready(bytes) => break bytes,
+                Decoded::NotYet => {
+                    assert!(started.elapsed().as_secs() < 20, "decoding took too long");
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                }
+                Decoded::Failed(why) => panic!("{why}"),
+            }
+        };
+        assert_eq!(bytes.len(), 16 * 16 * 4);
+        big.release_decoded();
+        assert!(matches!(big.decoded(), Decoded::NotYet | Decoded::Ready(_)));
     }
 
     #[test]

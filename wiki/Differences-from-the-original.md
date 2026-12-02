@@ -116,7 +116,7 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
   darkened. The menus' 3D models (the main menu's key and signpost, the helmets, the car
   carousel) are drawn sharp at the window's size on the GPU renderers.
 - **Replacement textures.** A texture can be replaced by a picture of any size: a PCX of the same name
-  at a larger size, or a `TX0900.png` beside it (PNG wins), drawn sharp by the GPU renderer on SDL's GPU API; the
+  at a larger size, or a `TX0900.png` beside it (PNG wins), drawn sharp by the GPU renderers (SDL's GPU API, OpenGL, GL ES and the web build; off on the handheld unless turned on); the
   game keeps a copy at the texture's own size for everything else. What the game paints into a texture
   (mud on a car's body as finer specks, the windscreen's drops, the HUD's pages) is drawn over its big
   picture. [Replacement textures](Replacement-textures).

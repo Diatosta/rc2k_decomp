@@ -55,7 +55,7 @@ pub fn capture(o: Owners<'static>) -> Result<Options, Refused> {
     let hud_box = crate::hud::box_ratio::get();
     options.display.hud_box = (hud_box != Default::default()).then(|| hud_box.name().to_owned());
     options.display.smooth_frames = crate::race::blend::smooth_on();
-    options.display.hires = crate::render::hires::enabled();
+    options.display.hires = crate::render::hires::chosen();
     options.display.hires_memory = crate::render::hires::budget_mb();
     options.display.split_layout = crate::race::split_layout::index();
     options.display.video = crate::race::render_row::kept();

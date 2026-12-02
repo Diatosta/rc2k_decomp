@@ -52,6 +52,7 @@ impl Gpu {
         };
         let locations = Locations {
             size: self.uniform(program, "size"),
+            paint: self.uniform(program, "paint"),
             first: values(""),
             second: values("2"),
         };
@@ -62,12 +63,17 @@ impl Gpu {
         {
             self.gl.uniform_1i(self.uniform(program, name), unit as i32);
         }
+        for (unit, name) in PAINT_UNITS.into_iter().zip(["paint_colour", "paint_cover"]) {
+            self.gl.uniform_1i(self.uniform(program, name), unit as i32);
+        }
+        self.gl.uniform_1i(locations.paint, 0);
         Ok(SceneProgram {
             name: program,
             locations,
             size: None,
             first: None,
             second: None,
+            paint: 0,
         })
     }
 

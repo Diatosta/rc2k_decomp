@@ -52,11 +52,13 @@ A file bigger than the texture (wider or higher than the texture's own size, 256
 **big picture**. A PCX that is the texture's size or less is the game's usual picture, loaded as
 always, byte for byte; a PNG of any size is read as the picture with its own alpha.
 
-- **The GPU renderer on SDL's GPU API** (Vulkan on the PC, Metal on a Mac) draws the big picture
-  as it is, with its smaller levels made on the GPU. A stage's big pictures come up over a few
-  frames, not all at once; until then the game's copy is drawn.
-- **The software renderer, the OpenGL renderer, the handheld's GL ES renderer and the web build**
-  draw the game's copy, as before.
+- **The GPU renderers** (SDL's GPU API: Vulkan on the PC, Metal on a Mac; OpenGL; the handheld's GL
+  ES; the web build's) draw the big picture as it is, with its smaller levels made on the GPU. A
+  stage's big pictures are decoded on worker threads and come up over a few frames, not all at
+  once, so that no frame waits for a large picture; until then the game's copy is drawn. The GL
+  renderers keep each big picture in an array of its own: a draw reads one big picture, so a
+  stage whose textures are all replaced takes more draws than one that is not.
+- **The software renderer** draws the game's copy, as before.
 - **The game's own copy of every texture is at the texture's own size** (256 or smaller): the big
   picture shrunk to it. It is what the software renderer draws, and what the parts of the game
   that paint into textures use (mud on the cars, the car icons, the maps, the mirror, the
@@ -65,7 +67,7 @@ always, byte for byte; a PNG of any size is read as the picture with its own alp
 - **A texture the game paints into keeps its big picture** (a replaced texture is never drawn
   below its own size), and what the game paints is drawn over it as a layer of its own. The game
   paints into its copy (the mud on a car's body, the windscreen's drops, the HUD's pages such as the
-  map and the car icons); the GPU renderer compares the copy with the picture it was loaded as, and
+  map and the car icons); the GPU renderers compare the copy with the picture it was loaded as, and
   the texels the game has changed are drawn over the big picture, at its sharpness (the
   game's own texels are as big as they ever were):
   - **A page the game paints** (drops, maps, icons): the painted texels show as the game painted
@@ -92,7 +94,11 @@ The GPU keeps a big picture with its smaller levels: a 1024 x 1024 one takes 5.5
 drawn for the longest time are let go and their textures are drawn from the game's copy again; one
 that does not fit at all is drawn from the game's copy too, and a line in `rc2k.log` says so.
 
-## Turning the big pictures off
+## Turning the big pictures off, or on
 
 `hires = false` under `[display]` in `var/rc2k.toml` (see [Options files](Options-files)) makes
 the GPU draw the game's copies, as the other renderers do. The files are still read for those.
+On the handheld the big pictures are off unless `hires = true` is written there: its memory is
+shared with the game's own pictures, and the figure of what a stage's pictures take there (a
+1024 x 1024 one is 5.5 MB with its smaller levels) has not been measured yet; `hires_memory` caps
+what they may take.

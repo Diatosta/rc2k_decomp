@@ -211,10 +211,11 @@ impl Gpu {
         Ok(uploads)
     }
 
-    /// The replacement picture `big` of the texture `note` names, decoded and sent to a texture
-    /// of its own size, with its smaller levels made on the GPU. False (the game's copy is drawn)
-    /// when this flush has sent as much as it may already (`big_sent`; the picture is tried
-    /// again in a later flush), or when the picture cannot be had for good: it does not decode,
+    /// The replacement picture `big` of the texture `note` names, decoded (by a worker thread) and
+    /// sent to a texture of its own size, with its smaller levels made on the GPU. False (the game's
+    /// copy is drawn) when the picture is not decoded yet or this flush has sent as much as it may
+    /// already (`big_sent`; the picture is tried again in a later flush), or when the picture
+    /// cannot be had for good: it does not decode,
     /// it does not fit the memory budget after the pictures not drawn lately are let go, or the
     /// GPU refuses it.
     fn bring_up_big(
@@ -228,26 +229,30 @@ impl Gpu {
         } else {
             u64::from(big.width) * u64::from(big.height) * 4
         };
-        if *big_sent != 0 && *big_sent + cost > FLUSH_BIG_BYTES {
-            return false;
-        }
         let fell = |gpu: &mut Self, why: &str| {
             log(&format!(
                 "render: the replacement picture of texture {:#x}.{} is not drawn: {why}",
                 note.pixels.surface, note.pixels.serial
             ));
             gpu.fallen.insert(note.pixels, big.serial);
+            big.release_decoded();
             false
         };
+        // Decoded on a worker thread: the game's copy is drawn until it is ready.
+        let bytes = match big.decoded() {
+            crate::render::hires::Decoded::NotYet => return false,
+            crate::render::hires::Decoded::Ready(bytes) => bytes,
+            crate::render::hires::Decoded::Failed(why) => return fell(self, &why),
+        };
+        if *big_sent != 0 && *big_sent + cost > FLUSH_BIG_BYTES {
+            return false;
+        }
         if !self.make_room_for(cost, note.pixels) {
             return fell(self, "the memory budget is full");
         }
-        let picture = match big.decode() {
-            Ok(picture) => picture,
-            Err(why) => return fell(self, why.0),
-        };
         let (width, height) = (big.width, big.height);
-        let sent = self.send_big(&picture.pixels, width, height);
+        let sent = self.send_big(&bytes, width, height);
+        big.release_decoded();
         let texture = match sent {
             Ok(texture) => texture,
             Err(why) => return fell(self, &why),
@@ -316,13 +321,12 @@ impl Gpu {
     /// A texture of `width` x `height` holding `pixels` (0xAARRGGBB), sent in a command buffer of
     /// its own with a transfer buffer made for it and let go after, and its smaller levels made
     /// on the GPU.
-    fn send_big(&self, pixels: &[u32], width: u32, height: u32) -> Result<Texture, String> {
+    fn send_big(&self, bytes: &[u8], width: u32, height: u32) -> Result<Texture, String> {
         let levels = if self.mip_levels {
             mip_levels::level_count(width as usize, height as usize) as u32
         } else {
             1
         };
-        let bytes: Vec<u8> = pixels.iter().flat_map(|p| p.to_le_bytes()).collect();
         let texture = self.device.create_texture_levels(
             COLOUR_FORMAT,
             width,
@@ -334,7 +338,7 @@ impl Gpu {
         let sent = (|| {
             let transfer =
                 self.make_transfer(SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, bytes.len() as u32)?;
-            let filled = self.fill_transfer(transfer, 0, &bytes);
+            let filled = self.fill_transfer(transfer, 0, bytes);
             let submitted = filled.and_then(|()| {
                 // The command buffer is submitted at once; the transfer buffer is let go after.
                 let commands = self.device.acquire_command_buffer()?;

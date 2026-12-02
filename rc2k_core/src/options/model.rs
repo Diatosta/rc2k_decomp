@@ -136,11 +136,12 @@ pub struct Display {
     /// Off, a frame shows the last tick, at most a hundred a second.
     #[serde(default = "on", skip_serializing_if = "is_on")]
     pub smooth_frames: bool,
-    /// Pictures bigger than their texture drawn as they are by the GPU renderer (a `TX0900.png`
-    /// or a bigger `TX0900.pcx`; only in the new file; on when missing). Off, the GPU draws the
-    /// game's copy at the texture's size, as every renderer does.
-    #[serde(default = "on", skip_serializing_if = "is_on")]
-    pub hires: bool,
+    /// Pictures bigger than their texture drawn as they are by the GPU renderers (a `TX0900.png`
+    /// or a bigger `TX0900.pcx`; only in the new file; when missing, on, except on the handheld
+    /// where the memory is short). Off, the GPU draws the game's copy at the texture's size, as
+    /// every renderer does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hires: Option<bool>,
     /// The memory the GPU may spend on big pictures, in megabytes (only in the new
     /// file; left out for the program's own figure).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -211,7 +212,7 @@ impl Default for Display {
             draw_threads: None,
             quit_pictures: true,
             smooth_frames: true,
-            hires: true,
+            hires: None,
             hires_memory: None,
             split_layout: 0,
             video: VideoChoices::default(),

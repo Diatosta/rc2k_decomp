@@ -31,6 +31,9 @@ pub struct Front {
     threads: Threads,
     /// The textures up to date on the GPU, with their sizes.
     known: crate::render::TextureMap<(usize, usize)>,
+    /// The big pictures (`render::hires`) the GL has been told of, by texture: the replacement's
+    /// serial and whether the texture is painted over.
+    known_pictures: crate::render::TextureMap<(u64, bool)>,
     size: (i32, i32),
     /// What the GL's background texture holds, at the screen's size.
     background_held: Option<background::Held>,
@@ -82,12 +85,19 @@ impl Front {
             self.known.remove(pixels);
         }
         if !changes.gone.is_empty() {
+            for pixels in &changes.gone {
+                self.known_pictures.remove(pixels);
+            }
             self.send(Job::Forget(changes.gone.into_iter().collect()));
         }
         let (width, _) = self.size;
         let mut uploads = Vec::new();
+        let mut pictures = Vec::new();
         // Each texture the fans read once, in the order they first read them.
         for note in commands.textures() {
+            if let Some(picture) = self.picture_change(note.pixels) {
+                pictures.push(picture);
+            }
             if self.known.get(&note.pixels) != Some(&(note.width, note.height)) {
                 uploads.push((*note, crate::render::texture_as_bgra(note)));
                 self.known.insert(note.pixels, (note.width, note.height));
@@ -109,6 +119,7 @@ impl Front {
         self.send(Job::Draw(Part {
             commands,
             uploads,
+            pictures,
             written,
             quads,
             background,
@@ -116,6 +127,26 @@ impl Front {
             scale: crate::render::flush_scale(),
             high: crate::render::menu_high_percent().unwrap_or(0),
         }));
+    }
+
+    /// Texture `pixels`'s big picture as the GL is to know it, when that is not what it knows.
+    fn picture_change(&mut self, pixels: crate::render::TextureId) -> Option<Picture> {
+        let big = crate::render::hires::wanted()
+            .then(|| crate::render::hires::of(pixels))
+            .flatten();
+        let now = big.as_ref().map(|b| (b.serial, b.baseline().is_some()));
+        if self.known_pictures.get(&pixels).copied() == now {
+            return None;
+        }
+        match now {
+            Some(now) => self.known_pictures.insert(pixels, now),
+            None => self.known_pictures.remove(&pixels),
+        };
+        Some(Picture {
+            texture: pixels,
+            big,
+            painted: now.is_some_and(|(_, painted)| painted),
+        })
     }
 
     /// The noted background (`background`), if there is one, as the part brings it: its picture
@@ -415,7 +446,7 @@ pub(super) fn start_with(open: impl FnOnce() -> Result<Gles, Failed> + Send + 's
         let spawned = std::thread::Builder::new()
             .name("GL batches".into())
             .spawn(move || {
-                crate::render::gl_batching::run(to_batch, batched, same_array, bench::enabled());
+                crate::render::gl_batching::run(to_batch, batched, bench::enabled());
             });
         match spawned {
             Ok(batching) => Ok(Threads { batching, gl }),
@@ -445,6 +476,7 @@ pub(super) fn start_with(open: impl FnOnce() -> Result<Gles, Failed> + Send + 's
                 jobs,
                 threads,
                 known: Default::default(),
+                known_pictures: Default::default(),
                 size: (0, 0),
                 background_held: None,
                 wash_held: 0,

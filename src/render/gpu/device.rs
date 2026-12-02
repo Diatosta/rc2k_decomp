@@ -84,7 +84,6 @@ pub fn start(device: Device) -> bool {
             *crate::render::backend::lock() =
                 Some(crate::render::backend::Running::Vulkan(Box::new(gpu)));
             crate::render::gpu_started();
-            crate::render::hires::set_taken(true);
             true
         }
         Err(why) => {
@@ -110,7 +109,6 @@ pub fn stop() -> Option<Device> {
         }
     };
     crate::render::gpu_stopped();
-    crate::render::hires::set_taken(false);
     let device = gpu.device;
     gpu.release();
     Some(device)
@@ -137,6 +135,5 @@ pub fn size_targets(width: u32, height: u32) {
         ));
         *held = None;
         crate::render::gpu_stopped();
-        crate::render::hires::set_taken(false);
     }
 }

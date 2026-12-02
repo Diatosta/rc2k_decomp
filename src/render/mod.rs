@@ -476,6 +476,7 @@ static GPU_STARTED: AtomicBool = AtomicBool::new(false);
 pub(crate) fn gpu_started() {
     crate::gfx::draw2d::quads::gpu_changed();
     GPU_STARTED.store(true, Relaxed);
+    hires::set_taken(true);
 }
 
 /// Whether a GPU backend is running: what started, not what was asked for.
