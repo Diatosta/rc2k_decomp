@@ -127,7 +127,7 @@ pub fn shown(o: Owners<'static>) -> Values {
 /// (right) in the order they are looked in.
 pub fn step(o: Owners<'static>, row: u8, up: bool) -> Result<(), Refused> {
     let first = match part(page()) {
-        Part::Settings(n) => rows_on_page(n, caps::SHARE_SHEET).start,
+        Part::Settings(n) => rows_on_page(n, caps::EXTRA_ROW).start,
         Part::Mods(n) => {
             let place = mods_on_page(n, crate::mods::rows().len()).start + usize::from(row);
             return move_mod(o, place, up);
@@ -137,9 +137,15 @@ pub fn step(o: Owners<'static>, row: u8, up: bool) -> Result<(), Refused> {
     if usize::from(row) >= ROWS.len() {
         return Ok(());
     }
-    if matches!(ROWS[usize::from(row)].kind, Kind::ShareLog) {
-        // An action: either key, or a tap, opens the share sheet.
-        crate::platform::share_log();
+    if matches!(ROWS[usize::from(row)].kind, Kind::Extra) {
+        if caps::STAGE_EDITOR {
+            // The stage editor's row: the keys choose the stage, Enter opens it.
+            #[cfg(debug_ui)]
+            crate::editor::step_stage(o, up);
+        } else {
+            // An action: either key, or a tap, opens the share sheet.
+            crate::platform::share_log();
+        }
         return Ok(());
     }
     shown(o);
@@ -176,11 +182,16 @@ pub const FIRST_ROW_ITEM: u32 = 2;
 pub(super) fn choose(o: Owners<'static>, row: u8) -> Result<(), Refused> {
     match part(page()) {
         Part::Settings(n) => {
-            let at = rows_on_page(n, caps::SHARE_SHEET).start + usize::from(row);
-            if !matches!(ROWS.get(at).map(|r| r.kind), Some(Kind::DeleteData)) {
-                return Ok(());
+            let at = rows_on_page(n, caps::EXTRA_ROW).start + usize::from(row);
+            match ROWS.get(at).map(|r| r.kind) {
+                Some(Kind::DeleteData) => crate::saves::delete_all::choose(o),
+                #[cfg(debug_ui)]
+                Some(Kind::Extra) if caps::STAGE_EDITOR => {
+                    crate::editor::ask();
+                    Ok(())
+                }
+                _ => Ok(()),
             }
-            crate::saves::delete_all::choose(o)
         }
         Part::Mods(n) => {
             let place = mods_on_page(n, crate::mods::rows().len()).start + usize::from(row);

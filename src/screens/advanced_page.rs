@@ -29,7 +29,8 @@ fn row_name(row: usize) -> u32 {
         Kind::Renderer => first(1),
         Kind::QuitPictures => first(10),
         Kind::DeleteData => id::DELETE_DATA,
-        Kind::ShareLog => id::SHARE_LOG,
+        Kind::Extra if crate::platform::caps::STAGE_EDITOR => id::STAGE_EDITOR,
+        Kind::Extra => id::SHARE_LOG,
         Kind::SmoothFrames => id::SMOOTH_FRAMES,
         Kind::Flag { key, .. } => match key {
             "framecounter" => first(2),
@@ -82,7 +83,7 @@ fn draw_settings(
     let own = |n: u32| own_text(o.strings, n);
     let values = advanced_items::shown(o);
     let mut texts = Vec::new();
-    let shown_rows = rows_on_page(page, crate::platform::caps::SHARE_SHEET);
+    let shown_rows = rows_on_page(page, crate::platform::caps::EXTRA_ROW);
     // The rows of the part shown take the row items in order; the rest are hidden.
     for slot in 0..ROW_SLOTS {
         let row = shown_rows.start + slot;
@@ -100,7 +101,8 @@ fn draw_settings(
         // A setting's row has the left / right arrows; the deletion row is an action, which
         // the buttons' single arrow says (the slots are shared by both parts of the page).
         let sprite = if row < shown_rows.end
-            && matches!(ROWS[row].kind, Kind::DeleteData | Kind::ShareLog)
+            && (matches!(ROWS[row].kind, Kind::DeleteData)
+                || (matches!(ROWS[row].kind, Kind::Extra) && !crate::platform::caps::STAGE_EDITOR))
         {
             ItemSprite::Sprite(ACTION_SPRITE)
         } else {
@@ -164,8 +166,13 @@ fn draw_settings(
                 id::OFF
             }),
             Kind::Flag { .. } => own(if values.flags[n] { id::ON } else { id::OFF }),
+            // The stage editor's row: the stage to open.
+            #[cfg(debug_ui)]
+            Kind::Extra => decimal(crate::editor::chosen_stage(), Pad::None),
             // An action: no value beside the name.
-            Kind::DeleteData | Kind::ShareLog => Vec::new(),
+            #[cfg(not(debug_ui))]
+            Kind::Extra => Vec::new(),
+            Kind::DeleteData => Vec::new(),
         });
     }
     let mut screen = SettingsScreen::new(canvas, o);

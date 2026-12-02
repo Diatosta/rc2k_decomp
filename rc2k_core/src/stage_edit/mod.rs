@@ -1,0 +1,28 @@
+//! Editing a stage's course file: the pure rules of the stage editor. The course file in lists
+//! (`image`), the edit list a mod keeps for a stage (`edits`), the editor's state with its undo and
+//! redo (`session`), what a face is in words (`describe`) and which face a ray meets (`pick`).
+//! The program (`rc2k_decomp::editor`) shows the stage and reads and writes the files.
+
+pub mod describe;
+pub mod edits;
+pub mod image;
+pub mod mod_folder;
+pub mod pick;
+pub mod session;
+pub mod view;
+
+/// Why an edit, a list or a file is refused.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EditError(pub String);
+
+impl EditError {
+    pub(crate) fn new(reason: impl Into<String>) -> Self {
+        Self(reason.into())
+    }
+}
+
+impl std::fmt::Display for EditError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}

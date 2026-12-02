@@ -516,6 +516,39 @@ pub fn push_key_event(scancode: SDL_Scancode, down: bool) {
     }
 }
 
+/// The mouse moved to the window's place `x`, `y`, pushed on SDL's event queue.
+#[cfg(feature = "remote")]
+pub fn push_mouse_motion_event(x: f32, y: f32) {
+    // SAFETY: as `push_key_event`.
+    unsafe {
+        let mut event: SDL_Event = std::mem::zeroed();
+        event.r#type = SDL_EVENT_MOUSE_MOTION.0;
+        event.motion.x = x;
+        event.motion.y = y;
+        SDL_PushEvent(&raw mut event);
+    }
+}
+
+/// A mouse button (1 left, 2 middle, 3 right) pressed or released at the window's place `x`, `y`,
+/// pushed on SDL's event queue.
+#[cfg(feature = "remote")]
+pub fn push_mouse_button_event(button: u8, down: bool, x: f32, y: f32) {
+    // SAFETY: as `push_key_event`.
+    unsafe {
+        let mut event: SDL_Event = std::mem::zeroed();
+        event.r#type = if down {
+            SDL_EVENT_MOUSE_BUTTON_DOWN.0
+        } else {
+            SDL_EVENT_MOUSE_BUTTON_UP.0
+        };
+        event.button.button = button;
+        event.button.down = down;
+        event.button.x = x;
+        event.button.y = y;
+        SDL_PushEvent(&raw mut event);
+    }
+}
+
 /// A gamepad button press or release pushed on SDL's event queue.
 #[cfg(feature = "remote")]
 pub fn push_gamepad_button_event(button: SDL_GamepadButton, down: bool) {

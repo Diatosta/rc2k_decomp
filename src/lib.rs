@@ -10,6 +10,7 @@ mod clock;
 mod d3d;
 mod debug;
 mod drive;
+mod editor;
 mod effects;
 mod error_dialog;
 mod errors;

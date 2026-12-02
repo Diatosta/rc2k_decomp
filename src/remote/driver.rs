@@ -511,6 +511,23 @@ fn run(o: &Owners<'static>, line: &str) {
             crate::input::typed_text::typed_by_keyboard(&words.join(" "));
             Some("ok".to_string())
         }
+        // The mouse at a place of the window, with a button (1 left, 3 right) down or up there.
+        ("mouse", [x, y, tail @ ..]) => {
+            x.parse::<f32>()
+                .ok()
+                .zip(y.parse::<f32>().ok())
+                .and_then(|(x, y)| {
+                    sdl_input::push_mouse_motion_event(x, y);
+                    match tail {
+                        [] => Some("ok".to_string()),
+                        [button, state @ ("down" | "up")] => button.parse::<u8>().ok().map(|b| {
+                            sdl_input::push_mouse_button_event(b, *state == "down", x, y);
+                            "ok".to_string()
+                        }),
+                        _ => None,
+                    }
+                })
+        }
         ("down" | "up", [name]) => scancode(name).map(|code| {
             key(code, *command == "down");
             "ok".to_string()

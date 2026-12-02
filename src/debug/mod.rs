@@ -48,7 +48,7 @@ pub mod imgui_sdl {
 #[cfg(debug_ui)]
 mod console;
 #[cfg(debug_ui)]
-mod dev_front_end;
+pub(crate) mod dev_front_end;
 #[cfg(debug_ui)]
 mod display_rows;
 #[cfg(debug_ui)]
@@ -71,7 +71,7 @@ pub(crate) mod screens;
 mod switches;
 pub(crate) mod timing;
 #[cfg(debug_ui)]
-mod ui;
+pub(crate) mod ui;
 #[cfg(debug_ui)]
 mod ui_plot;
 #[cfg(debug_ui)]

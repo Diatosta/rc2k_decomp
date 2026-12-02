@@ -28,6 +28,12 @@ pub const CAMERA: bool = cfg!(any(
 /// A share sheet to send the log with (Android's).
 pub const SHARE_SHEET: bool = cfg!(target_os = "android");
 
+/// The stage editor (it draws its panel with the debug UI).
+pub const STAGE_EDITOR: bool = cfg!(debug_ui);
+
+/// The advanced page has a last row: the share sheet's or the stage editor's.
+pub const EXTRA_ROW: bool = SHARE_SHEET || STAGE_EDITOR;
+
 /// The OpenGL renderer can be chosen: not on the handheld, whose GPU renderer is GL ES
 /// already, nor on Android, where the one window is the GPU renderer's.
 pub const OPENGL_CHOICE: bool = !cfg!(any(handheld, target_os = "android"));

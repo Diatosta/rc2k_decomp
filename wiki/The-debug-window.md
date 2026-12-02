@@ -46,6 +46,8 @@ The window's size, place and open tabs are remembered in `var/imgui.ini`.
 | Console | The mods found at start (state, what each holds, its fingerprint, the reason a refused one was refused) and the last 400 lines of the program's log: [Mods](Mods). |
 | Developers | The settings and races of the developers' own front end, a quick menu that came before the real menus: a test course, the finish sequence, the credits, the last replay. |
 
+While the [stage editor](Stage-editor) is open the window shows its panel instead of these tabs; they come back when it closes.
+
 Next to the tabs is a "Probe points" box: ticked, it marks in the race where the physics asks
 for the height of the ground under the car.
 

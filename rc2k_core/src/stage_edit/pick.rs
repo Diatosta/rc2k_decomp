@@ -1,0 +1,210 @@
+//! Which face a ray meets: the editor's picking. A drawn face is two triangles (corners 0, 1, 2
+//! and 3, 2, 1, or one where it is a triangle), met from either side; an object's marker is met
+//! within a small sphere about its place.
+
+use super::image::{CourseImage, FaceBytes, MARKER, UNIT, is_drawn};
+
+/// The radius, in units, of the sphere an object marker is met in.
+pub const MARKER_RADIUS: f64 = 1.5;
+
+/// A line of sight: where it starts and which way it goes, in the course's units.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ray {
+    pub origin: [f64; 3],
+    /// Not necessarily of length 1.
+    pub direction: [f64; 3],
+}
+
+/// A face the ray meets.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hit {
+    pub face: u32,
+    /// How many lengths of the ray's direction from its origin.
+    pub distance: f64,
+}
+
+fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+/// A point of the course in units.
+pub fn units(p: [i32; 3]) -> [f64; 3] {
+    p.map(|v| f64::from(v) / f64::from(UNIT))
+}
+
+/// How far along the ray the triangle is met (Moller-Trumbore, both sides), if it is.
+fn triangle(ray: &Ray, a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> Option<f64> {
+    const EPSILON: f64 = 1e-12;
+    let (e1, e2) = (sub(b, a), sub(c, a));
+    let p = cross(ray.direction, e2);
+    let det = dot(e1, p);
+    if det.abs() < EPSILON {
+        return None;
+    }
+    let inverse = 1.0 / det;
+    let t = sub(ray.origin, a);
+    let u = dot(t, p) * inverse;
+    if !(0.0..=1.0).contains(&u) {
+        return None;
+    }
+    let q = cross(t, e1);
+    let v = dot(ray.direction, q) * inverse;
+    if v < 0.0 || u + v > 1.0 {
+        return None;
+    }
+    let distance = dot(e2, q) * inverse;
+    (distance > 0.0).then_some(distance)
+}
+
+/// How far along the ray a sphere is met.
+fn sphere(ray: &Ray, centre: [f64; 3], radius: f64) -> Option<f64> {
+    let to = sub(centre, ray.origin);
+    let length_squared = dot(ray.direction, ray.direction);
+    if length_squared == 0.0 {
+        return None;
+    }
+    let along = dot(to, ray.direction) / length_squared;
+    if along <= 0.0 {
+        return None;
+    }
+    let off = sub(to, ray.direction.map(|d| d * along));
+    (dot(off, off) <= radius * radius).then_some(along)
+}
+
+/// How far along the ray a face is met.
+pub fn hit_face(image: &CourseImage, face: &FaceBytes, ray: &Ray) -> Option<f64> {
+    if is_drawn(face) {
+        let c: Vec<[f64; 3]> = image.corners(face).into_iter().map(units).collect();
+        let first = (c.len() >= 3)
+            .then(|| triangle(ray, c[0], c[1], c[2]))
+            .flatten();
+        let second = (c.len() == 4)
+            .then(|| triangle(ray, c[3], c[2], c[1]))
+            .flatten();
+        match (first, second) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    } else if face[0] == MARKER
+        && (super::image::FIRST_OBJECT..=super::image::LAST_OBJECT).contains(&face[1])
+    {
+        sphere(ray, units(image.corner(face, 0)?), MARKER_RADIUS)
+    } else {
+        None
+    }
+}
+
+/// The faces the ray meets and `wanted` is true of, nearest first.
+pub fn pick(image: &CourseImage, ray: &Ray, wanted: impl Fn(u32) -> bool) -> Vec<Hit> {
+    let mut hits: Vec<Hit> = image
+        .faces
+        .iter()
+        .enumerate()
+        .filter(|(n, _)| wanted(*n as u32))
+        .filter_map(|(n, face)| {
+            hit_face(image, face, ray).map(|distance| Hit {
+                face: n as u32,
+                distance,
+            })
+        })
+        .collect();
+    hits.sort_by(|a, b| a.distance.total_cmp(&b.distance).then(a.face.cmp(&b.face)));
+    hits
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::image::tests::straight;
+    use super::*;
+
+    fn down_at(x: f64, z: f64) -> Ray {
+        Ray {
+            origin: [x, 80.0, z],
+            direction: [0.0, -1.0, 0.0],
+        }
+    }
+
+    #[test]
+    fn a_ray_down_meets_the_quad_under_it() {
+        let image = straight(6, 0, 0);
+        // The quads cover x 0 .. 48 and z -4 .. 4 at height 50.
+        let hits = pick(&image, &down_at(20.0, 1.0), |_| true);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].face, 2);
+        assert!((hits[0].distance - 30.0).abs() < 1e-9);
+        assert!(pick(&image, &down_at(20.0, 9.0), |_| true).is_empty());
+        assert!(pick(&image, &down_at(-1.0, 0.0), |_| true).is_empty());
+    }
+
+    #[test]
+    fn a_ray_up_from_below_meets_it_too_and_one_behind_does_not() {
+        let image = straight(6, 0, 0);
+        let up = Ray {
+            origin: [20.0, 10.0, 1.0],
+            direction: [0.0, 1.0, 0.0],
+        };
+        assert_eq!(pick(&image, &up, |_| true)[0].face, 2);
+        let away = Ray {
+            origin: [20.0, 80.0, 1.0],
+            direction: [0.0, 1.0, 0.0],
+        };
+        assert!(pick(&image, &away, |_| true).is_empty());
+    }
+
+    #[test]
+    fn the_nearest_comes_first_and_the_filter_is_asked() {
+        let mut image = straight(6, 0, 0);
+        // A second quad over the third, a copy 5 units higher.
+        let mut quad = image.faces[2];
+        let base = image.points.len() as u32;
+        for k in 0..4 {
+            let p = image.corner(&image.faces[2], k).unwrap();
+            image.points.push([p[0], p[1] + 5 * UNIT, p[2]]);
+            quad[4 + 4 * k..8 + 4 * k].copy_from_slice(&(base + k as u32).to_le_bytes());
+        }
+        image.faces.push(quad);
+        let top = image.faces.len() as u32 - 1;
+        let hits = pick(&image, &down_at(20.0, 1.0), |_| true);
+        assert_eq!(hits.iter().map(|h| h.face).collect::<Vec<_>>(), [top, 2]);
+        let hits = pick(&image, &down_at(20.0, 1.0), |n| n != top);
+        assert_eq!(hits.len(), 1);
+    }
+
+    #[test]
+    fn an_object_is_met_in_its_sphere_and_a_checkpoint_not_at_all() {
+        let image = straight(2, 0, 0);
+        let tree = image.faces.len() as u32 - 1;
+        // The tree stands at (3, 50, 2).
+        let near = down_at(3.5, 2.0);
+        assert!(
+            pick(&image, &near, |n| n == tree)
+                .iter()
+                .any(|h| h.face == tree)
+        );
+        let far = down_at(10.0, 2.0);
+        assert!(!pick(&image, &far, |_| true).iter().any(|h| h.face == tree));
+        // No checkpoint marker is ever a hit.
+        let chain = image
+            .faces
+            .iter()
+            .position(|f| f[0] == MARKER && f[1] == 0x3E)
+            .unwrap() as u32;
+        assert!(
+            !pick(&image, &down_at(0.0, 0.0), |_| true)
+                .iter()
+                .any(|h| h.face == chain)
+        );
+    }
+}

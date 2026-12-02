@@ -33,9 +33,10 @@ pub enum Kind {
     /// Not a setting: choosing the row asks, then deletes everything the player has saved
     /// (`saves::wipe`). It shows no value and has nothing to step.
     DeleteData,
-    /// Not a setting, and only on phones: choosing the row opens the share sheet with the
-    /// program's log (`rows_on_page`).
-    ShareLog,
+    /// Not a setting: the page's last row, which only some builds have (`rows_on_page`) and
+    /// each gives its own action: on phones the share sheet with the program's log, where the
+    /// debug UI is the stage editor (its value is the stage to open).
+    Extra,
 }
 
 /// One row.
@@ -88,9 +89,9 @@ pub const ROWS: [Row; 13] = [
         kind: Kind::DeleteData,
         when: When::Now,
     },
-    // After the deletion row, whose slot is fixed by the menu; shown on phones only.
+    // After the deletion row, whose slot is fixed by the menu; only some builds have it.
     Row {
-        kind: Kind::ShareLog,
+        kind: Kind::Extra,
         when: When::Now,
     },
 ];
@@ -104,13 +105,13 @@ pub const ROW_SLOTS: usize = 12;
 /// screen.
 pub const PAGE_ROWS: usize = 6;
 
-/// The rows of a part of the page (0 or 1) as a range of `ROWS`; the log's share row ends the
-/// second part on a `phone` and is left out elsewhere.
-pub fn rows_on_page(page: usize, phone: bool) -> std::ops::Range<usize> {
+/// The rows of a part of the page (0 or 1) as a range of `ROWS`; the last row ends the second
+/// part where the build has one (`extra`) and is left out elsewhere.
+pub fn rows_on_page(page: usize, extra: bool) -> std::ops::Range<usize> {
     if page == 0 {
         0..PAGE_ROWS
     } else {
-        PAGE_ROWS..ROWS.len() - usize::from(!phone)
+        PAGE_ROWS..ROWS.len() - usize::from(!extra)
     }
 }
 
@@ -247,7 +248,7 @@ impl Values {
             Kind::QuitPictures => self.quit_pictures = !self.quit_pictures,
             Kind::SmoothFrames => self.smooth_frames = !self.smooth_frames,
             Kind::Flag { .. } => self.flags[row] = !self.flags[row],
-            Kind::DeleteData | Kind::ShareLog => {}
+            Kind::DeleteData | Kind::Extra => {}
         }
     }
 }
@@ -393,14 +394,14 @@ mod tests {
         assert!(matches!(ROWS[3].kind, Kind::SmoothFrames));
         assert!(matches!(ROWS[ROWS.len() - 4].kind, Kind::QuitPictures));
         assert!(matches!(ROWS[ROWS.len() - 2].kind, Kind::DeleteData));
-        assert!(matches!(ROWS[ROWS.len() - 1].kind, Kind::ShareLog));
+        assert!(matches!(ROWS[ROWS.len() - 1].kind, Kind::Extra));
         // Every part fits the menu's row items.
-        for phone in [false, true] {
-            assert!(rows_on_page(0, phone).len() <= ROW_SLOTS);
-            assert!(rows_on_page(1, phone).len() <= ROW_SLOTS);
-            assert_eq!(rows_on_page(0, phone).end, rows_on_page(1, phone).start);
+        for extra in [false, true] {
+            assert!(rows_on_page(0, extra).len() <= ROW_SLOTS);
+            assert!(rows_on_page(1, extra).len() <= ROW_SLOTS);
+            assert_eq!(rows_on_page(0, extra).end, rows_on_page(1, extra).start);
         }
-        // The share row is the phones' alone and the deletion row keeps its slot.
+        // The last row is some builds' alone and the deletion row keeps its slot.
         assert_eq!(rows_on_page(1, true).end, ROWS.len());
         assert_eq!(rows_on_page(1, false).end, ROWS.len() - 1);
         // Each flag key once.

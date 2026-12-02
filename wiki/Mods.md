@@ -8,7 +8,8 @@ would have read its own file of the same name. Nothing of the game's folder is c
 and a game with no mod in force runs exactly as it did.
 
 This page is the first step: the folder, the manifest, the order, and what can be replaced. Making
-new stages, cars and rallies out of a mod's files comes in later steps.
+new stages, cars and rallies out of a mod's files comes in later steps. The [stage editor](Stage-editor)
+makes a mod's first kind of edit: an edit list that takes faces away from one of the game's own stages.
 
 ## A mod's folder, or its archive
 

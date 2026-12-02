@@ -140,6 +140,9 @@ pub(super) fn load_level(race: &Race) -> Result<(), Refused> {
     }
     load_log(1);
     load_log(2);
+    // The stage's edit list of a mod, when it has one.
+    let course_path = course.level_paths().cdat_src_text();
+    crate::editor::load::apply(&course_path, &mut data, read.unwrap_or(0) as usize)?;
     crate::logfile::load_times::mark("read_course, store header and parts");
     let parts =
         rc2k_core::race::loading::read_course(&data).map_err(|e| crate::errors::Recover(e.0))?;

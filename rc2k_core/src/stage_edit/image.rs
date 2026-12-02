@@ -1,0 +1,426 @@
+//! A stage's course file (the header, the 32-byte cell records, the 64-byte faces and the 12-byte
+//! points) taken into plain lists and packed again with its cell records.
+//!
+//! A face belongs to the cell of its first corner and a point to its own cell; a cell's faces are
+//! consecutive numbers. Packing groups them so, and numbers the faces and points anew; the route's
+//! markers (the next link of a chain marker, the ground face each marker names) follow.
+
+use super::EditError;
+use std::collections::HashMap;
+
+/// The header's size.
+pub const HEADER: usize = 0x100;
+/// A cell record's size.
+pub const RECORD: usize = 0x20;
+/// A face's size.
+pub const FACE: usize = 0x40;
+/// A scene point's size.
+pub const POINT: usize = 12;
+/// One unit of length in the points' fixed point (16.16).
+pub const UNIT: i32 = 1 << 16;
+/// The bits a point's coordinate is shifted down by to find its cell.
+const CELL_SHIFT: u32 = 21;
+/// A cell record's number that has none of a kind of thing.
+const NONE: u32 = u32::MAX;
+
+/// A marker's first byte.
+pub const MARKER: u8 = 0xFF;
+/// The object markers' second bytes are `FIRST_OBJECT ..= LAST_OBJECT`.
+pub const FIRST_OBJECT: u8 = 2;
+pub const LAST_OBJECT: u8 = 0x37;
+/// The second replay camera set's marker.
+pub const CAMERA_SECOND: u8 = 0x38;
+/// A lamp's marker.
+pub const LAMP: u8 = 0x3B;
+/// The first replay camera set's marker.
+pub const CAMERA_FIRST: u8 = 0x3C;
+/// A route marker running against the stage.
+pub const CHAIN_BACK: u8 = 0x3D;
+/// A route marker running with the stage.
+pub const CHAIN: u8 = 0x3E;
+/// A sound spot's marker.
+pub const SOUND: u8 = 0x3F;
+/// The first byte of a face below which it is a drawn face.
+pub const DRAWN_BELOW: u8 = 0x10;
+
+/// A face's bytes.
+pub type FaceBytes = [u8; FACE];
+
+/// A scene point: x, y and z in 16.16.
+pub type Point = [i32; 3];
+
+/// The dword at `at`.
+pub fn dword(bytes: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+}
+
+fn set_dword(bytes: &mut [u8], at: usize, value: u32) {
+    bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+}
+
+/// The cell key of a place: the cell row (z) in the high eleven bits and the column (x) in the low.
+pub fn cell_key(x: i32, z: i32) -> u32 {
+    (((z >> CELL_SHIFT) as u32 & 0x7FF) << 11) | ((x >> CELL_SHIFT) as u32 & 0x7FF)
+}
+
+/// Whether a face is drawn (a triangle or quad), not a marker.
+pub fn is_drawn(face: &FaceBytes) -> bool {
+    face[0] < DRAWN_BELOW
+}
+
+/// A face's switches word.
+pub fn switches(face: &FaceBytes) -> u16 {
+    u16::from_le_bytes([face[2], face[3]])
+}
+
+/// Whether a face is a marker of `kind`.
+pub fn is_marker(face: &FaceBytes, kind: u8) -> bool {
+    face[0] == MARKER && face[1] == kind
+}
+
+/// A course file in lists.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CourseImage {
+    /// The header's bytes.
+    pub header: [u8; HEADER],
+    pub points: Vec<Point>,
+    pub faces: Vec<FaceBytes>,
+}
+
+impl CourseImage {
+    /// The lists of a course file (the counts in its header say how many of each). Refused: a file
+    /// shorter than its counts, or a face naming a point that is not there.
+    pub fn parse(file: &[u8]) -> Result<Self, EditError> {
+        if file.len() < HEADER {
+            return Err(EditError::new("a course file shorter than its header"));
+        }
+        let (records, faces, points) = (
+            dword(file, 4) as usize,
+            dword(file, 8) as usize,
+            dword(file, 12) as usize,
+        );
+        let faces_at = records
+            .checked_mul(RECORD)
+            .and_then(|n| n.checked_add(HEADER));
+        let points_at = faces_at.and_then(|at| faces.checked_mul(FACE)?.checked_add(at));
+        let end = points_at.and_then(|at| points.checked_mul(POINT)?.checked_add(at));
+        let (Some(faces_at), Some(points_at), Some(end)) = (faces_at, points_at, end) else {
+            return Err(EditError::new("a course file's counts are too large"));
+        };
+        if file.len() < end {
+            return Err(EditError::new(format!(
+                "a course file of {} bytes holds fewer than its counts ({end} bytes)",
+                file.len()
+            )));
+        }
+        let mut header = [0; HEADER];
+        header.copy_from_slice(&file[..HEADER]);
+        let faces_list: Vec<FaceBytes> = file[faces_at..points_at].as_chunks::<FACE>().0.to_vec();
+        let points_list: Vec<Point> = file[points_at..end]
+            .as_chunks::<POINT>()
+            .0
+            .iter()
+            .map(|c| [dword(c, 0) as i32, dword(c, 4) as i32, dword(c, 8) as i32])
+            .collect();
+        for (n, face) in faces_list.iter().enumerate() {
+            // A drawn face names four corners, any other face its place.
+            let corners = if is_drawn(face) { 4 } else { 1 };
+            let names_missing = (0..corners).any(|k| {
+                let p = dword(face, 4 + 4 * k) as usize;
+                // A triangle's fourth corner repeats the third or is a stray number.
+                p >= points_list.len() && !(k == 3 && is_drawn(face))
+            });
+            if names_missing {
+                return Err(EditError::new(format!(
+                    "face {n} names a point that is not there"
+                )));
+            }
+        }
+        Ok(Self {
+            header,
+            points: points_list,
+            faces: faces_list,
+        })
+    }
+
+    /// A face's point `k`, if the face names one that is there.
+    pub fn corner(&self, face: &FaceBytes, k: usize) -> Option<Point> {
+        self.points.get(dword(face, 4 + 4 * k) as usize).copied()
+    }
+
+    /// A drawn face's corners: three for a triangle (its fourth names the third or nothing), four
+    /// for a quad.
+    pub fn corners(&self, face: &FaceBytes) -> Vec<Point> {
+        let named = |k: usize| dword(face, 4 + 4 * k);
+        let count = if named(3) == named(2) || named(3) as usize >= self.points.len() {
+            3
+        } else {
+            4
+        };
+        (0..count).filter_map(|k| self.corner(face, k)).collect()
+    }
+
+    /// Keeps the faces `keep` is true of, in order, and numbers the rest anew: the chain links and
+    /// the named ground faces follow.
+    pub fn retain_faces(&mut self, keep: impl Fn(usize, &FaceBytes) -> bool) {
+        let mut map = vec![None; self.faces.len()];
+        let mut kept = Vec::with_capacity(self.faces.len());
+        for (n, face) in self.faces.iter().enumerate() {
+            if keep(n, face) {
+                map[n] = Some(kept.len() as u32);
+                kept.push(*face);
+            }
+        }
+        remap_links(&mut kept, &map);
+        self.faces = kept;
+    }
+
+    /// The lists as a course file: faces grouped by the cell of their first corner, points by their
+    /// own cell, each cell's runs in a record.
+    pub fn pack(&self) -> Vec<u8> {
+        let face_keys: Vec<u32> = self
+            .faces
+            .iter()
+            .map(|f| {
+                let p = self.corner(f, 0).unwrap_or([0; 3]);
+                cell_key(p[0], p[2])
+            })
+            .collect();
+        let point_keys: Vec<u32> = self.points.iter().map(|p| cell_key(p[0], p[2])).collect();
+        let (face_order, face_runs) = group(&face_keys);
+        let (point_order, point_runs) = group(&point_keys);
+        let mut face_map = vec![None; self.faces.len()];
+        for (new, &old) in face_order.iter().enumerate() {
+            face_map[old] = Some(new as u32);
+        }
+        let mut point_map = vec![0u32; self.points.len()];
+        for (new, &old) in point_order.iter().enumerate() {
+            point_map[old] = new as u32;
+        }
+        let mut faces: Vec<FaceBytes> = face_order.iter().map(|&old| self.faces[old]).collect();
+        for face in &mut faces {
+            let corners: &[usize] = if is_drawn(face) {
+                &[4, 8, 12, 16]
+            } else {
+                &[4]
+            };
+            for &at in corners {
+                let p = dword(face, at) as usize;
+                // A triangle's fourth corner repeats the third or is a stray number: kept when
+                // it names no point.
+                if p < point_map.len() {
+                    set_dword(face, at, point_map[p]);
+                }
+            }
+        }
+        remap_links(&mut faces, &face_map);
+        // The cells, in the order their first face or point was met.
+        let mut keys: Vec<u32> = Vec::new();
+        let mut seen = HashMap::new();
+        for k in face_runs.iter().chain(point_runs.iter()).map(|(k, _)| *k) {
+            seen.entry(k).or_insert_with(|| keys.push(k));
+        }
+        let ends = |runs: &[Run]| -> HashMap<u32, (u32, u32)> {
+            runs.iter()
+                .map(|&(k, (first, len))| (k, (first as u32, (first + len - 1) as u32)))
+                .collect()
+        };
+        let (face_at, point_at) = (ends(&face_runs), ends(&point_runs));
+        let mut records = Vec::with_capacity((keys.len() + 1) * RECORD);
+        for k in &keys {
+            let (f0, f1) = face_at.get(k).copied().unwrap_or((NONE, NONE));
+            let (p0, p1) = point_at.get(k).copied().unwrap_or((NONE, NONE));
+            for v in [*k, 0, f0, f1, p0, p1, 0, 0] {
+                records.extend_from_slice(&v.to_le_bytes());
+            }
+        }
+        for v in [NONE, 0, NONE, NONE, NONE, NONE, 0, 0] {
+            records.extend_from_slice(&v.to_le_bytes());
+        }
+        let mut header = self.header;
+        set_dword(&mut header, 4, (records.len() / RECORD) as u32);
+        set_dword(&mut header, 8, faces.len() as u32);
+        set_dword(&mut header, 12, self.points.len() as u32);
+        let mut file = Vec::with_capacity(
+            HEADER + records.len() + faces.len() * FACE + self.points.len() * POINT,
+        );
+        file.extend_from_slice(&header);
+        file.extend_from_slice(&records);
+        file.extend(faces.iter().flatten());
+        for &old in &point_order {
+            file.extend(self.points[old].iter().flat_map(|v| v.to_le_bytes()));
+        }
+        file
+    }
+}
+
+/// The new numbers of the faces a chain marker links to and the ground face a marker names.
+fn remap_links(faces: &mut [FaceBytes], map: &[Option<u32>]) {
+    let count = map.len();
+    for face in faces {
+        if face[0] != MARKER {
+            continue;
+        }
+        if face[1] == CHAIN || face[1] == CHAIN_BACK {
+            let next = dword(face, 0x0C) as usize;
+            if next < count {
+                // A link to a face that is gone leaves the chain: a number no face has.
+                set_dword(face, 0x0C, map[next].unwrap_or(NONE));
+            }
+        }
+        let named = dword(face, 0x3C) as usize;
+        if named < count {
+            set_dword(face, 0x3C, map[named].unwrap_or(0));
+        }
+    }
+}
+
+/// A key's run of items: the key, the run's first position and its length.
+type Run = (u32, (usize, usize));
+
+/// The items numbered 0.. grouped by key: their order (each key's items together, the keys in the
+/// order first met) and each key's run (first position, length).
+fn group(keys: &[u32]) -> (Vec<usize>, Vec<Run>) {
+    let mut order_of: HashMap<u32, usize> = HashMap::new();
+    let mut lists: Vec<(u32, Vec<usize>)> = Vec::new();
+    for (n, &k) in keys.iter().enumerate() {
+        let at = *order_of.entry(k).or_insert_with(|| {
+            lists.push((k, Vec::new()));
+            lists.len() - 1
+        });
+        lists[at].1.push(n);
+    }
+    let mut order = Vec::with_capacity(keys.len());
+    let mut runs = Vec::with_capacity(lists.len());
+    for (k, items) in lists {
+        runs.push((k, (order.len(), items.len())));
+        order.extend(items);
+    }
+    (order, runs)
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    /// A course of `n` ground quads in a row along x (8 units each, from x0, z0, at height 50),
+    /// then a chain marker over each, linked in order, naming its quad, then one tree.
+    pub(crate) fn straight(n: usize, x0: i32, z0: i32) -> CourseImage {
+        let mut image = CourseImage {
+            header: [0; HEADER],
+            points: Vec::new(),
+            faces: Vec::new(),
+        };
+        for i in 0..n {
+            let x = (x0 + 8 * i as i32) * UNIT;
+            let z = z0 * UNIT;
+            let base = image.points.len() as u32;
+            image.points.extend([
+                [x, 50 * UNIT, z - 4 * UNIT],
+                [x + 8 * UNIT, 50 * UNIT, z - 4 * UNIT],
+                [x, 50 * UNIT, z + 4 * UNIT],
+                [x + 8 * UNIT, 50 * UNIT, z + 4 * UNIT],
+            ]);
+            let mut quad = [0u8; FACE];
+            quad[1] = 3;
+            for (k, p) in [base, base + 1, base + 2, base + 3].into_iter().enumerate() {
+                set_dword(&mut quad, 4 + 4 * k, p);
+            }
+            image.faces.push(quad);
+        }
+        for i in 0..n {
+            let mut marker = [0u8; FACE];
+            marker[0] = MARKER;
+            marker[1] = CHAIN;
+            let at = image.points.len() as u32;
+            image
+                .points
+                .push([(x0 + 8 * i as i32) * UNIT, 50 * UNIT, z0 * UNIT]);
+            set_dword(&mut marker, 4, at);
+            set_dword(&mut marker, 0x0C, (n + i + 1) as u32);
+            set_dword(&mut marker, 0x3C, i as u32);
+            image.faces.push(marker);
+        }
+        let mut tree = [0u8; FACE];
+        tree[0] = MARKER;
+        tree[1] = 5;
+        let at = image.points.len() as u32;
+        image.points.push([3 * UNIT, 50 * UNIT, 2 * UNIT]);
+        set_dword(&mut tree, 4, at);
+        image.faces.push(tree);
+        image
+    }
+
+    #[test]
+    fn a_course_packs_and_parses_back() {
+        let image = straight(40, -200, 100);
+        let file = image.pack();
+        let again = CourseImage::parse(&file).unwrap();
+        assert_eq!(again.faces.len(), image.faces.len());
+        assert_eq!(again.points.len(), image.points.len());
+        // Packed twice: the same file.
+        assert_eq!(again.pack(), file);
+        // Each marker still names its own ground quad, whose first corner is at its x.
+        for face in again.faces.iter().filter(|f| is_marker(f, CHAIN)) {
+            let named = dword(face, 0x3C) as usize;
+            let quad = &again.faces[named];
+            assert!(is_drawn(quad));
+            let (p, q) = (
+                again.corner(face, 0).unwrap(),
+                again.corner(quad, 0).unwrap(),
+            );
+            assert_eq!(q[0], p[0]);
+        }
+    }
+
+    #[test]
+    fn every_face_is_in_the_cell_of_its_first_corner() {
+        let file = straight(200, -500, -300).pack();
+        let records: Vec<[u32; 8]> = file[HEADER..]
+            .as_chunks::<RECORD>()
+            .0
+            .iter()
+            .take(dword(&file, 4) as usize)
+            .map(|r| std::array::from_fn(|k| dword(r, 4 * k)))
+            .collect();
+        let image = CourseImage::parse(&file).unwrap();
+        let mut met = vec![false; image.faces.len()];
+        for r in records.iter().filter(|r| r[0] != NONE) {
+            if r[2] == NONE {
+                continue;
+            }
+            for n in r[2]..=r[3] {
+                let p = image.corner(&image.faces[n as usize], 0).unwrap();
+                assert_eq!(cell_key(p[0], p[2]), r[0], "face {n}");
+                met[n as usize] = true;
+            }
+        }
+        assert!(met.iter().all(|&m| m), "every face is in a record");
+    }
+
+    #[test]
+    fn taking_a_face_away_keeps_the_links() {
+        let mut image = straight(10, 0, 0);
+        // Quad 3 goes: the markers after it name quads one number lower, the markers' own links
+        // follow the renumbering.
+        image.retain_faces(|n, _| n != 3);
+        assert_eq!(image.faces.len(), 20);
+        let first = 9;
+        let marker = &image.faces[first];
+        assert!(is_marker(marker, CHAIN));
+        // The marker over old quad 4 (old face 14, now 13) names quad 3.
+        let over_four = &image.faces[13];
+        assert_eq!(dword(over_four, 0x3C), 3);
+        // The marker over old quad 2 links to old face 13 (now 12).
+        assert_eq!(dword(&image.faces[11], 0x0C), 12);
+        // The marker that named the quad taken away names face 0.
+        assert_eq!(dword(&image.faces[12], 0x3C), 0);
+    }
+
+    #[test]
+    fn a_file_that_does_not_hold_its_counts_is_refused() {
+        let file = straight(4, 0, 0).pack();
+        assert!(CourseImage::parse(&file[..file.len() - 1]).is_err());
+        assert!(CourseImage::parse(&file[..HEADER - 1]).is_err());
+    }
+}

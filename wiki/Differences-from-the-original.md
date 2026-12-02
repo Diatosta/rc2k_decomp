@@ -42,6 +42,7 @@ the switches of the command line are on [Running and options](Running-and-option
 - **Errors shown on a panel** in the window, and damaged files no longer ending the game:
   [Saves and files](#saves-and-files).
 - **Mods**: folders (or `.zip` archives) in `mods` whose files replace the game's of the same name, switched on and ordered on the advanced page, from the next start: [Mods](Mods).
+- **Stage editor**: a stage opened on its own with a free camera, its faces picked and described, taken away or put back, the edit saved into a mod as an edit list that the stage loads with: [Stage editor](Stage-editor).
 - **Linux, macOS, a handheld and (begun) Android** as well as Windows: [Platforms](#platforms). On Android the race has **touch controls** (a steering area, pedals, handbrake, gears, camera, lights, pause) and the menus take taps and drags: [Android](Android).
 
 ## What is underneath
@@ -145,6 +146,7 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
 - **The installer keeps the folder's case**: a folder typed as `C:\Games\RC2k` is made and recorded
   with that spelling (the original lowered every letter); folders are still compared without case.
 - **Mods** (a part of the advanced page, after the settings' two: the button goes settings, more, mods): one row for each folder in `mods`, with its state (on, off, refused with the reason, folder missing); Enter switches a mod, left and right move it in the order its files are looked in, from the next start: [Mods](Mods).
+- **Stage editor** (the last row of the advanced page's second part, on the builds with the debug window): the stage's number steps with the left and right keys, Enter opens the editor: [Stage editor](Stage-editor).
 - **Advanced** (an item after the original's on the options page, and on the in-race options):
   rows for the renderer, the number of drawing threads, "smooth frames", "buttons in the quit
   question", and the switches that lived in `var/ral.cfg` shown as the feature they control:

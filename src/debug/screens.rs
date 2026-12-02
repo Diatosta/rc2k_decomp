@@ -65,7 +65,7 @@ pub(super) fn section_has_times(saves: &Saves, section: usize) -> bool {
 pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
     let screens = &o.menus.screens;
     #[cfg(debug_ui)]
-    if crate::debug::dev_front_end::serve(o)? {
+    if crate::debug::dev_front_end::serve(o)? || crate::editor::serve(o)? {
         return Ok(true);
     }
     let wanted = WANTED.swap(0, Ordering::Relaxed);

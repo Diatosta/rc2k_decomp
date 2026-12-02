@@ -247,6 +247,7 @@ mods_missing = "pasta em falta"
 mods_none = "Sem mods: ponha a pasta de um mod na pasta mods."
 mods_help = "Enter: ligar ou desligar.  Esquerda, direita: ordem.  * conta a partir do próximo arranque."
 share_log = "partilhar o registo"
+stage_editor = "editor de etapas"
 
 [split_screen]
 three = "3 jogadores no mesmo ecrã"

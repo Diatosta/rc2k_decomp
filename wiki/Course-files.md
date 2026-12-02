@@ -22,7 +22,8 @@ File names are matched without regard to case.
 
 The file is packed with the scheme on [Packed files (.SQ)](Packed-files-SQ). Everything
 below describes the unpacked bytes. (If an unpacked copy exists at
-`srclvls\LEVELnn\CDAT00C`, the game reads that instead.)
+`srclvls\LEVELnn\CDAT00C`, the game reads that instead. A [mod](Mods) may add an edit list beside it,
+`srclvls\LEVELnn\CDAT00C.EDIT.TOML`, which takes faces away as the course loads: [Stage editor](Stage-editor).)
 
 ### Overall layout
 

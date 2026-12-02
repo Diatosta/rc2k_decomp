@@ -28,6 +28,7 @@ pub mod scene;
 pub mod screens;
 pub mod service;
 pub mod sound;
+pub mod stage_edit;
 pub mod strings;
 pub mod system;
 pub mod threading;

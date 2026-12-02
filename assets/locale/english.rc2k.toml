@@ -257,6 +257,7 @@ mods_missing = "folder missing"
 mods_none = "No mods: put a mod's folder in the mods folder."
 mods_help = "Enter: on or off.  Left, right: order.  * counts from the next start."
 share_log = "share log"
+stage_editor = "stage editor"
 
 [split_screen]
 three = "3 players on one screen"

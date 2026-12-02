@@ -151,8 +151,21 @@ fn round_a_race(
 }
 
 fn test_course(o: Owners<'static>) -> Result<(), Refused> {
+    run_stage(o, SETTINGS.course.load(Relaxed), &|race, o| {
+        crate::drive::play_race::play_race(race, o)
+    })
+}
+
+/// A race on `course` as the test race is made, with `play` in the place of the race's play.
+/// The stage editor's way in.
+pub(crate) fn run_stage(
+    o: Owners<'static>,
+    course: u32,
+    play: &dyn Fn(&'static Race, Owners<'static>) -> Result<(), Refused>,
+) -> Result<(), Refused> {
     use crate::race::{race_end, race_shell, replay, stage_loading};
     let race = o.race;
+    SETTINGS.course.store(course, Relaxed);
     round_a_race(o, || {
         race.course.set_replay_mode(1);
         race.shared.tables().noise_seed.set(0x1234_5678);
@@ -173,7 +186,7 @@ fn test_course(o: Owners<'static>) -> Result<(), Refused> {
         race_end::record_replay_header(race);
         replay::open_replay(race, o)?;
         race.shared.view.get().after_credits.set(0);
-        crate::drive::play_race::play_race(race, o)?;
+        play(race, o)?;
         replay::close_replay(race, o.system)?;
         race_end::tidy_everything(race, o)
     })

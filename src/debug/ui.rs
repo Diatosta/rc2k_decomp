@@ -83,6 +83,16 @@ type NotedView = ([f32; 16], f32, [f32; 2]);
 /// drawing (the mirror) changes them, so they are noted here (`note_view`).
 static VIEW: std::sync::Mutex<Option<NotedView>> = std::sync::Mutex::new(None);
 
+/// The view of the first view as it was drawn, for the stage editor's picking and outlines.
+pub(crate) fn projection() -> Option<rc2k_core::stage_edit::view::Projection> {
+    let (matrix, scale, centre) = (*VIEW
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner))?;
+    Some(rc2k_core::stage_edit::view::Projection::new(
+        matrix, scale, centre,
+    ))
+}
+
 pub(super) fn note_view(frame: &Frame, scene: &crate::scene::owner::Scene) {
     let view = (
         frame.view_kept.borrow().view_matrix,
@@ -197,6 +207,11 @@ fn body(ui: &Ui, f: impl FnOnce()) {
 }
 
 pub fn build(o: &Owners<'static>, ui: &Ui) {
+    // The stage editor open: its panel only (the debug window comes back with it closed).
+    if crate::editor::active() {
+        crate::editor::build_panel(o, ui);
+        return;
+    }
     let race = o.race;
     crate::debug::frame_figures::take();
     if PROBES.load(Relaxed) {
