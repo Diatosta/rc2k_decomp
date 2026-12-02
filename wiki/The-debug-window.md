@@ -43,6 +43,7 @@ The window's size, place and open tabs are remembered in `var/imgui.ini`.
 | Dyno | A graph of the current car: drive force by speed for each gear, the drag, the gearbox's shift points and an acceleration test. Measured once per car; the car's state is put back afterwards. |
 | Players | Buttons that write each player's record and each car's state to the game's log, as two of the developers' dumps did. |
 | Screens | Screens of the game that no menu leads to (the best times of each section of a stage), opened at the next menu frame. |
+| Console | The mods found at start (state, what each holds, its fingerprint, the reason a refused one was refused) and the last 400 lines of the program's log: [Mods](Mods). |
 | Developers | The settings and races of the developers' own front end, a quick menu that came before the real menus: a test course, the finish sequence, the credits, the last replay. |
 
 Next to the tabs is a "Probe points" box: ticked, it marks in the race where the physics asks

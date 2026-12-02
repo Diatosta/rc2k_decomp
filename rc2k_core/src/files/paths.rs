@@ -56,11 +56,15 @@ pub struct Bases<'a> {
     pub b: &'a [u8],
     /// What `%` stands for (the locale).
     pub percent: &'a [u8],
+    /// The files of the mods in force, which stand for the game's own of the same name; `None`
+    /// for a path that is written (a mod's files are only read).
+    pub mods: Option<&'a crate::mods::overlay::Overlay>,
 }
 
 /// A path as the game opens it, with its NUL; `None` for one used as it is (`var\`,
 /// `save...` or with a drive). `;3` and `;4` before a path choose the first base and the
-/// installed one; otherwise the media mode chooses. Each `%` becomes the locale.
+/// installed one; otherwise the media mode chooses. Each `%` becomes the locale. A file a mod
+/// holds (`Bases::mods`) is looked for in the mod's folder under the same base.
 pub fn resolve(path: &[u8], bases: &Bases) -> Option<Vec<u8>> {
     if path.starts_with(b"var\\") || path.starts_with(b"save") || path.get(1) == Some(&b':') {
         return None;
@@ -73,13 +77,18 @@ pub fn resolve(path: &[u8], bases: &Bases) -> Option<Vec<u8>> {
     } else {
         path
     };
-    let mut out = base.to_vec();
+    let mut expanded = Vec::with_capacity(rel.len());
     for &c in rel {
         if c == b'%' {
-            out.extend_from_slice(bases.percent);
+            expanded.extend_from_slice(bases.percent);
         } else {
-            out.push(c);
+            expanded.push(c);
         }
+    }
+    let mut out = base.to_vec();
+    match bases.mods.and_then(|mods| mods.moved(&expanded)) {
+        Some(moved) => out.extend_from_slice(&moved),
+        None => out.extend_from_slice(&expanded),
     }
     out.push(0);
     Some(out)
@@ -137,6 +146,7 @@ mod tests {
             a: b"d:\\",
             b: b"c:\\rc\\",
             percent: b"uk",
+            mods: None,
         };
         assert_eq!(resolve(b"var\\ral.cfg", &bases), None);
         assert_eq!(resolve(b"c:\\x", &bases), None);
@@ -154,6 +164,45 @@ mod tests {
         assert_eq!(missing_partner(b"a.png"), Some(b".pcx"));
         assert_eq!(missing_partner(b".png"), None);
         assert_eq!(missing_partner(b"a.PNG"), None);
+    }
+
+    #[test]
+    fn a_mods_file_is_looked_for_in_its_folder_under_the_same_base() {
+        use crate::mods::id::ModId;
+        use crate::mods::overlay::Overlay;
+        let m = ModId::new("m").unwrap();
+        let keys = vec!["files/uk/a.txt".to_owned(), "files/x.pcx".to_owned()];
+        let overlay = Overlay::new([(&m, false, keys.as_slice())]);
+        let bases = Bases {
+            media_mode: 1,
+            a: b"d:\\",
+            b: b"c:\\rc\\",
+            percent: b"uk",
+            mods: Some(&overlay),
+        };
+        // The locale is expanded before the name is looked for.
+        assert_eq!(
+            resolve(b"files\\%\\A.txt", &bases).unwrap(),
+            b"d:\\mods\\m\\files\\uk\\A.txt\0"
+        );
+        assert_eq!(
+            resolve(b";3files\\X.PCX", &bases).unwrap(),
+            b"d:\\mods\\m\\files\\X.PCX\0"
+        );
+        assert_eq!(
+            resolve(b"files\\other", &bases).unwrap(),
+            b"d:\\files\\other\0"
+        );
+        // The saves are never a mod's.
+        assert_eq!(resolve(b"var\\x", &bases), None);
+        let plain = Bases {
+            mods: None,
+            ..bases
+        };
+        assert_eq!(
+            resolve(b"files\\x.pcx", &plain).unwrap(),
+            b"d:\\files\\x.pcx\0"
+        );
     }
 
     #[test]

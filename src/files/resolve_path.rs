@@ -1,5 +1,6 @@
 //! Turns a game-relative path into a full path under one of
-//! the two base directories.
+//! the two base directories. A file a mod holds (`files::mod_overlay`) is found in the mod's
+//! folder instead, for a path that is read; a path that is written is never moved.
 
 use crate::errors::BadInput;
 
@@ -42,12 +43,14 @@ pub fn resolve_path(
     base_a: &[u8],
     base_b: &[u8],
     pct: &[u8],
+    mods: Option<&rc2k_core::mods::overlay::Overlay>,
 ) -> Result<Option<Vec<u8>>, BadInput> {
     let bases = rc2k_core::files::paths::Bases {
         media_mode,
         a: base_a,
         b: base_b,
         percent: pct,
+        mods,
     };
     let Some(out) = rc2k_core::files::paths::resolve(path, &bases) else {
         return Ok(None);
@@ -60,11 +63,24 @@ pub fn resolve_path(
     Ok(Some(out))
 }
 
-/// The path as the game would open it (`path` without its NUL): the path itself if it is used
-/// as it is, else the resolved path, written to this thread's buffer. Without a NUL.
+/// The path as the game would open it to read (`path` without its NUL): the path itself if it
+/// is used as it is, else the resolved path, written to this thread's buffer; in the folder of
+/// the mod that holds the file, if one does. Without a NUL.
 pub fn resolve(path: &[u8]) -> Result<Vec<u8>, BadInput> {
+    resolve_with(path, crate::files::mod_overlay::get())
+}
+
+/// `resolve` for a path that is written or changed: the game's own place, never a mod's.
+pub fn resolve_unmodded(path: &[u8]) -> Result<Vec<u8>, BadInput> {
+    resolve_with(path, None)
+}
+
+fn resolve_with(
+    path: &[u8],
+    mods: Option<&rc2k_core::mods::overlay::Overlay>,
+) -> Result<Vec<u8>, BadInput> {
     let g = globals()?;
-    let Some(resolved) = resolve_path(path, g.mode, &g.a, &g.b, &g.pct)? else {
+    let Some(resolved) = resolve_path(path, g.mode, &g.a, &g.b, &g.pct, mods)? else {
         return Ok(path.to_vec());
     };
     write_out(&resolved)?;

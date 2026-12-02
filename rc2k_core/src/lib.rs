@@ -18,6 +18,7 @@ pub mod install;
 pub mod math;
 pub mod memory;
 pub mod menu;
+pub mod mods;
 pub mod net;
 pub mod options;
 pub mod physics;

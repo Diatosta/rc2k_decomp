@@ -75,7 +75,9 @@ steps:
    prefix, so `files\%speech\m` is `files/speech/m`.
 3. The result is looked up under the game's folder, matching each part without regard to case.
 
-Paths that start `var\` or `save` are used as they are.
+Paths that start `var\` or `save` are used as they are. For the rest, a [mod](Mods) in force that
+holds a file of the same name (the path after the `%` is replaced, without regard to case) has it read
+from its own folder, `mods\<id>\` in front of the path, in place of the game's.
 
 Two endings are swapped when the file is missing: a `.png` that does not exist is looked for
 as `.pcx`, and an `.avi` as `.mpg`.

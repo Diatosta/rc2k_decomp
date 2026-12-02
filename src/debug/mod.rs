@@ -46,6 +46,8 @@ pub mod imgui_sdl {
     }
 }
 #[cfg(debug_ui)]
+mod console;
+#[cfg(debug_ui)]
 mod dev_front_end;
 #[cfg(debug_ui)]
 mod display_rows;

@@ -1,0 +1,458 @@
+//! Reading the `mods` folder: each folder in it, and each `.zip` archive, is one mod, read
+//! whole (its manifest, the list of its files, the bytes of those that decide play) and
+//! assessed by `rc2k_core::mods::assess`. A folder and an archive are read the same way
+//! (`Source`). Nothing here keeps a file open or in memory afterwards, except the directory
+//! of an archive, which the program keeps to read its files out of it.
+
+use rc2k_core::mods::assess::{Accepted, Found, assess, is_clutter};
+use rc2k_core::mods::overlay::{ARCHIVE_ENDING, key};
+use rc2k_core::mods::zip;
+use std::collections::HashMap;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+
+/// The manifest's name inside a mod's folder.
+const MANIFEST: &str = "mod.toml";
+/// How deep a mod's folders go (a mod's tree is a few levels; this stops a runaway).
+const MOST_DEPTH: usize = 16;
+
+/// A folder or an archive of `mods` and what became of it.
+pub struct Folder {
+    /// The folder's name, or the archive's without `.zip`.
+    pub name: String,
+    pub result: Result<Accepted, String>,
+    /// The archive's directory, kept for an archive that was accepted.
+    pub archive: Option<Archive>,
+}
+
+/// An archive's directory: where each file is, by its key.
+#[derive(Clone, Debug)]
+pub struct Archive {
+    path: PathBuf,
+    entries: HashMap<String, zip::Entry>,
+}
+
+impl Archive {
+    /// The directory of the archive at `path`.
+    fn open(path: &Path) -> Result<Archive, String> {
+        let io = |e: std::io::Error| format!("{} cannot be read: {e}", path.display());
+        let mut file = std::fs::File::open(path).map_err(io)?;
+        let len = file.metadata().map_err(io)?.len();
+        let tail_len = len.min(zip::MOST_END_SEARCH as u64);
+        let mut tail = vec![0; tail_len as usize];
+        file.seek(SeekFrom::Start(len - tail_len)).map_err(io)?;
+        file.read_exact(&mut tail).map_err(io)?;
+        let end = zip::find_end(&tail, len)?;
+        let mut directory = vec![0; end.directory_len as usize];
+        file.seek(SeekFrom::Start(end.directory_at)).map_err(io)?;
+        file.read_exact(&mut directory).map_err(io)?;
+        let mut entries = HashMap::new();
+        for entry in zip::directory(&directory, &end)? {
+            let Some(k) = key(entry.name.as_bytes()) else {
+                // Not a name the game could ask for: `assess` says so when it lists the files.
+                continue;
+            };
+            if entries.insert(k, entry.clone()).is_some() {
+                return Err(format!(
+                    "the files {} and another differ only in case",
+                    entry.name
+                ));
+            }
+        }
+        Ok(Archive {
+            path: path.to_path_buf(),
+            entries,
+        })
+    }
+
+    /// The names of the files in the order of the archive's own names, the litter left out.
+    fn names(&self) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .entries
+            .values()
+            .map(|e| e.name.clone())
+            .filter(|n| !n.split('/').any(is_clutter))
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// The file whose key is `wanted` (`overlay::key`), unpacked.
+    pub fn read(&self, wanted: &[u8]) -> Result<Vec<u8>, String> {
+        let entry = key(wanted)
+            .and_then(|k| self.entries.get(&k))
+            .ok_or_else(|| format!("{} holds no such file", self.path.display()))?;
+        let io = |e: std::io::Error| format!("{} cannot be read: {e}", self.path.display());
+        let mut file = std::fs::File::open(&self.path).map_err(io)?;
+        file.seek(SeekFrom::Start(entry.header_at)).map_err(io)?;
+        let mut header = [0; zip::LOCAL_LEN];
+        file.read_exact(&mut header).map_err(io)?;
+        let skip = zip::data_offset(&header)? - zip::LOCAL_LEN as u64;
+        file.seek(SeekFrom::Current(skip as i64)).map_err(io)?;
+        let mut packed = vec![0; entry.packed_len as usize];
+        file.read_exact(&mut packed).map_err(io)?;
+        zip::unpack(entry, &packed)
+    }
+}
+
+/// Where a mod's files are.
+enum Source {
+    Folder(PathBuf),
+    Archive(Archive),
+}
+
+impl Source {
+    /// The mod's files as paths from its root with `/`, the manifest and the litter left out.
+    fn files(&self) -> Result<Vec<String>, String> {
+        match self {
+            Source::Folder(dir) => {
+                let mut files = Vec::new();
+                files_under(dir, dir, 0, &mut files)?;
+                Ok(files)
+            }
+            Source::Archive(archive) => Ok(archive
+                .names()
+                .into_iter()
+                .filter(|name| !name.eq_ignore_ascii_case(MANIFEST))
+                .collect()),
+        }
+    }
+
+    fn read(&self, path: &str) -> Result<Vec<u8>, String> {
+        match self {
+            Source::Folder(dir) => std::fs::read(dir.join(path)).map_err(|e| e.to_string()),
+            Source::Archive(archive) => archive.read(path.as_bytes()),
+        }
+    }
+
+    fn manifest(&self) -> Result<String, String> {
+        let bytes = self.read(MANIFEST)?;
+        String::from_utf8(bytes).map_err(|_| "it is not UTF-8 text".to_owned())
+    }
+}
+
+/// The files under `dir` as paths from `root` with `/`, the litter left out. A link, a file
+/// that is neither a file nor a folder, or a name that is not text is a reason to refuse the
+/// whole mod.
+fn files_under(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>) -> Result<(), String> {
+    if depth > MOST_DEPTH {
+        return Err(format!("folders more than {MOST_DEPTH} deep"));
+    }
+    let mut entries: Vec<_> = std::fs::read_dir(dir)
+        .map_err(|e| format!("the folder {} cannot be listed: {e}", dir.display()))?
+        .collect::<Result<_, _>>()
+        .map_err(|e| format!("the folder {} cannot be listed: {e}", dir.display()))?;
+    entries.sort_by_key(std::fs::DirEntry::file_name);
+    for entry in entries {
+        let name = entry.file_name();
+        let Some(text) = name.to_str() else {
+            return Err(format!("the name {} is not text", name.to_string_lossy()));
+        };
+        if is_clutter(text) {
+            continue;
+        }
+        let path = entry.path();
+        let kind = entry
+            .file_type()
+            .map_err(|e| format!("{} cannot be read: {e}", path.display()))?;
+        if kind.is_dir() {
+            files_under(root, &path, depth + 1, out)?;
+        } else if kind.is_file() {
+            let relative = path.strip_prefix(root).unwrap_or(&path);
+            let parts: Vec<_> = relative.iter().map(|p| p.to_string_lossy()).collect();
+            let relative = parts.join("/");
+            // The manifest is the folder's own file, not one of the mod's.
+            if relative != MANIFEST {
+                out.push(relative);
+            }
+        } else {
+            return Err(format!(
+                "{} is a link or another special file, which a mod cannot hold",
+                path.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The mod `name` in `source` assessed; `base_len` is the length of the text the game's paths
+/// begin with.
+fn one(source: &Source, name: &str, base_len: usize) -> Result<Accepted, String> {
+    let files = source.files()?;
+    let manifest = source.manifest();
+    let found = Found {
+        folder: name,
+        archive: matches!(source, Source::Archive(_)),
+        manifest: manifest.as_deref().map_err(Clone::clone),
+        files: &files,
+    };
+    assess(&found, base_len, &mut |path| source.read(path))
+}
+
+/// Every folder and archive of `root` (a missing `root` has none), by name, each assessed.
+/// Other files beside them are not mods and are not looked at; a name held by both a folder and
+/// an archive is held by neither (both are refused as one mod with the reason); a folder that
+/// cannot be listed is an error.
+pub fn scan(root: &Path, base_len: usize) -> Result<Vec<Folder>, String> {
+    let listing = match std::fs::read_dir(root) {
+        Ok(listing) => listing,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => {
+            return Err(format!(
+                "the folder {} cannot be listed: {e}",
+                root.display()
+            ));
+        }
+    };
+    // Each name with the folder and the archive that carry it.
+    let mut found: std::collections::BTreeMap<String, (Option<PathBuf>, Option<PathBuf>)> =
+        std::collections::BTreeMap::new();
+    for entry in listing.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if is_clutter(&name) {
+            continue;
+        }
+        let path = entry.path();
+        // A link to a folder or a file is followed here: the player's own way of keeping a mod elsewhere.
+        if path.is_dir() {
+            found.entry(name).or_default().0 = Some(path);
+        } else if let Some(stem) = name
+            .len()
+            .checked_sub(ARCHIVE_ENDING.len())
+            .filter(|&at| {
+                name.is_char_boundary(at) && name[at..].eq_ignore_ascii_case(ARCHIVE_ENDING)
+            })
+            .map(|at| name[..at].to_owned())
+        {
+            found.entry(stem).or_default().1 = Some(path);
+        }
+    }
+    Ok(found
+        .into_iter()
+        .map(|(name, (dir, archive))| match (dir, archive) {
+            (Some(_), Some(_)) => Folder {
+                result: Err(format!(
+                    "both the folder {name} and the archive {name}{ARCHIVE_ENDING} are there: the \
+                     program does not choose between them; remove one"
+                )),
+                name,
+                archive: None,
+            },
+            (Some(dir), None) => Folder {
+                result: one(&Source::Folder(dir), &name, base_len),
+                name,
+                archive: None,
+            },
+            (None, Some(path)) => match Archive::open(&path) {
+                Ok(archive) => {
+                    let source = Source::Archive(archive);
+                    let result = one(&source, &name, base_len);
+                    let Source::Archive(archive) = source else {
+                        unreachable!("made an archive above")
+                    };
+                    Folder {
+                        archive: result.is_ok().then_some(archive),
+                        result,
+                        name,
+                    }
+                }
+                Err(why) => Folder {
+                    result: Err(why),
+                    name,
+                    archive: None,
+                },
+            },
+            (None, None) => unreachable!("every name has a folder or an archive"),
+        })
+        .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("rc2k_mods_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn manifest(id: &str) -> String {
+        format!("id = \"{id}\"\nname = \"N\"\nversion = \"1.0.0\"\nauthor = \"A\"\n")
+    }
+
+    fn write(path: &Path, text: &[u8]) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn folders_are_read_in_order_and_assessed() {
+        let root = scratch("order");
+        write(&root.join("b/mod.toml"), manifest("b").as_bytes());
+        write(&root.join("b/Files/A/TX1.PCX"), b"x");
+        write(&root.join("b/.git/config"), b"litter");
+        write(&root.join("a/mod.toml"), manifest("a").as_bytes());
+        write(&root.join("a/srclvls/level05/cdat00c"), b"c");
+        write(&root.join("loose_file.txt"), b"not a mod");
+        write(&root.join("bad/files/x.pcx"), b"no manifest");
+        let found = scan(&root, 0).unwrap();
+        let names: Vec<_> = found.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["a", "b", "bad"]);
+        assert_eq!(
+            found[0].result.as_ref().unwrap().keys,
+            ["srclvls/level05/cdat00c"]
+        );
+        assert_eq!(found[1].result.as_ref().unwrap().keys, ["files/a/tx1.pcx"]);
+        let reason = found[2].result.as_ref().unwrap_err();
+        assert!(reason.contains("mod.toml"), "{reason}");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// A zip of `files` stored whole, as an archiver would write it.
+    fn zip_of(files: &[(&str, &[u8])]) -> Vec<u8> {
+        let (mut out, mut directory) = (Vec::new(), Vec::new());
+        for (name, data) in files {
+            let at = out.len() as u32;
+            let crc = zip::crc32(data);
+            let sizes = [
+                crc.to_le_bytes(),
+                (data.len() as u32).to_le_bytes(),
+                (data.len() as u32).to_le_bytes(),
+            ]
+            .concat();
+            out.extend([0x50, 0x4B, 3, 4, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+            out.extend(&sizes);
+            out.extend((name.len() as u16).to_le_bytes());
+            out.extend([0, 0]);
+            out.extend(name.as_bytes());
+            out.extend(*data);
+            directory.extend([0x50, 0x4B, 1, 2, 20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+            directory.extend(&sizes);
+            directory.extend((name.len() as u16).to_le_bytes());
+            directory.extend([0; 12]);
+            directory.extend(at.to_le_bytes());
+            directory.extend(name.as_bytes());
+        }
+        let from = out.len() as u32;
+        out.extend(&directory);
+        out.extend([0x50, 0x4B, 5, 6, 0, 0, 0, 0]);
+        out.extend((files.len() as u16).to_le_bytes());
+        out.extend((files.len() as u16).to_le_bytes());
+        out.extend((directory.len() as u32).to_le_bytes());
+        out.extend(from.to_le_bytes());
+        out.extend([0, 0]);
+        out
+    }
+
+    #[test]
+    fn an_archive_is_read_like_a_folder() {
+        let root = scratch("zip");
+        let m = manifest("z");
+        write(
+            &root.join("z.ZIP"),
+            &zip_of(&[
+                ("mod.toml", m.as_bytes()),
+                ("Files/A/TX1.PCX", b"x"),
+                ("srclvls/level05/cdat00c", b"course"),
+            ]),
+        );
+        let found = scan(&root, 0).unwrap();
+        assert_eq!(found.len(), 1);
+        let accepted = found[0].result.as_ref().unwrap();
+        assert!(accepted.archive);
+        assert_eq!(
+            accepted.keys,
+            ["files/a/tx1.pcx", "srclvls/level05/cdat00c"]
+        );
+        let archive = found[0].archive.as_ref().unwrap();
+        assert_eq!(archive.read(b"FILES\\a\\tx1.pcx").unwrap(), b"x");
+        assert!(archive.read(b"files/a/none.pcx").is_err());
+        // The same files in a folder have the same fingerprint.
+        write(&root.join("f/mod.toml"), manifest("f").as_bytes());
+        write(&root.join("f/srclvls/level05/cdat00c"), b"course");
+        let folder = scan(&root, 0).unwrap();
+        let by = |n: &str| {
+            folder
+                .iter()
+                .find(|f| f.name == n)
+                .unwrap()
+                .result
+                .as_ref()
+                .unwrap()
+                .fingerprint
+        };
+        assert_eq!(by("f"), by("z"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_folder_and_an_archive_of_one_name_are_both_refused() {
+        let root = scratch("both");
+        write(&root.join("z/mod.toml"), manifest("z").as_bytes());
+        write(&root.join("z/files/x.pcx"), b"x");
+        write(
+            &root.join("z.zip"),
+            &zip_of(&[
+                ("mod.toml", manifest("z").as_bytes()),
+                ("files/x.pcx", b"y"),
+            ]),
+        );
+        let found = scan(&root, 0).unwrap();
+        assert_eq!(found.len(), 1);
+        let why = found[0].result.as_ref().unwrap_err();
+        assert!(why.contains("both") && why.contains("z.zip"), "{why}");
+        assert!(found[0].archive.is_none());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_broken_archive_is_refused_with_its_reason() {
+        let root = scratch("broken");
+        write(
+            &root.join("z.zip"),
+            b"this is not a zip file at all, it is only text",
+        );
+        write(
+            &root.join("e.zip"),
+            &zip_of(&[("mod.toml", manifest("e").as_bytes()), ("../x.pcx", b"x")]),
+        );
+        write(&root.join("n.zip"), &zip_of(&[("files/x.pcx", b"x")]));
+        let found = scan(&root, 0).unwrap();
+        let why = |n: &str| {
+            found
+                .iter()
+                .find(|f| f.name == n)
+                .unwrap()
+                .result
+                .as_ref()
+                .unwrap_err()
+                .clone()
+        };
+        assert!(why("z").contains("zip"), "{}", why("z"));
+        assert!(why("e").contains(".."), "{}", why("e"));
+        assert!(why("n").contains("mod.toml"), "{}", why("n"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn no_mods_folder_is_no_mods() {
+        let root = scratch("none");
+        assert!(scan(&root.join("missing"), 0).unwrap().is_empty());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_inside_a_mod_refuses_the_mod() {
+        let root = scratch("link");
+        write(&root.join("m/mod.toml"), manifest("m").as_bytes());
+        write(&root.join("m/files/x.pcx"), b"x");
+        std::os::unix::fs::symlink("/etc/hostname", root.join("m/files/y.pcx")).unwrap();
+        let found = scan(&root, 0).unwrap();
+        let reason = found[0].result.as_ref().unwrap_err();
+        assert!(reason.contains("link"), "{reason}");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}

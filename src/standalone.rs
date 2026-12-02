@@ -363,6 +363,8 @@ fn start(o: Owners<'static>) {
     seed_clock_and_random(o.system, &o.race.shared.random);
     check_machine(o.system);
     read_settings_and_start_log(o);
+    // Before any file of the game is read.
+    crate::mods::start();
     make_save_folders();
     read_command_line_and_install_state(o);
     load_language_and_game_data(o);

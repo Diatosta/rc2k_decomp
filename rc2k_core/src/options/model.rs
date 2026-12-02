@@ -368,6 +368,8 @@ pub struct Options {
     pub players: Players,
     pub records: Records,
     pub kept: Kept,
+    /// The mods the player has and which are on, in order (only in the new file).
+    pub mods: crate::mods::settings::ModList,
 }
 
 impl Options {

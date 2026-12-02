@@ -1,0 +1,314 @@
+//! The checks that make a folder in `mods` an accepted mod or a refused one, with the reason
+//! in words. A refused mod is switched off whole: it is never half loaded, and its files are
+//! not looked in.
+//!
+//! The folder is read by the program (`rc2k_decomp::mods`); this takes what it found.
+
+use super::fingerprint::{Area, Fingerprint, fingerprint};
+use super::manifest::Manifest;
+use super::overlay::{ARCHIVE_ENDING, FOLDER, checked_key};
+
+/// A mod that passed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Accepted {
+    pub manifest: Manifest,
+    /// Whether the mod is a `.zip` and not a folder.
+    pub archive: bool,
+    /// The key of each file the mod holds, in the order of the folder.
+    pub keys: Vec<String>,
+    /// How many files of each kind the mod holds, the kinds in order.
+    pub holds: Vec<(Area, usize)>,
+    pub fingerprint: Fingerprint,
+}
+
+/// What the overlay's resolved path may hold at most (the game's path buffer).
+pub const PATH_ROOM: usize = 0x100;
+
+/// What a mod's folder gave: its name, its manifest's text (or why it could not be read) and
+/// its files as paths from the folder with `/`, the manifest not among them.
+pub struct Found<'a> {
+    /// The folder's name, or the archive's without `.zip`: the mod's id is meant to be it.
+    pub folder: &'a str,
+    /// Whether it is an archive.
+    pub archive: bool,
+    pub manifest: Result<&'a str, String>,
+    pub files: &'a [String],
+}
+
+/// Whether a file or folder name is the system's own litter and not the mod's: names that
+/// begin with a dot (`.DS_Store`, `.git`) and the two files Windows leaves in folders. They
+/// are not looked at, so they cannot refuse a mod or change its fingerprint.
+pub fn is_clutter(name: &str) -> bool {
+    name.starts_with('.')
+        || name.eq_ignore_ascii_case("thumbs.db")
+        || name.eq_ignore_ascii_case("desktop.ini")
+}
+
+/// `files`' bytes of the files that decide play, read by `read`.
+fn behaviour_files(
+    keys: &[(&String, &String)],
+    read: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>,
+) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let mut out = Vec::new();
+    for (path, key) in keys {
+        if Area::of(key).changes_play() {
+            let bytes = read(path).map_err(|e| format!("the file {path} cannot be read: {e}"))?;
+            out.push(((*key).clone(), bytes));
+        }
+    }
+    Ok(out)
+}
+
+/// The mod `found` is, or the reason it is not one. `base_len` is the length of the text the
+/// game's paths begin with (the folder the game's files are in): a file whose name would not
+/// fit the game's path buffer once moved into the mod's folder is refused here, not when it
+/// is asked for.
+pub fn assess(
+    found: &Found<'_>,
+    base_len: usize,
+    read: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>,
+) -> Result<Accepted, String> {
+    let text = found
+        .manifest
+        .as_ref()
+        .map_err(|e| format!("mod.toml cannot be read: {e}"))?;
+    let manifest = Manifest::parse(text)?;
+    if manifest.id.as_str() != found.folder {
+        return Err(format!(
+            "the folder is named {} but the manifest's id is {}: the folder is named by the id",
+            found.folder, manifest.id
+        ));
+    }
+    if found.files.is_empty() {
+        return Err("the mod holds no files besides its manifest".into());
+    }
+    // Room for the path of a file in the mod's folder: `<base>mods\<id>\<path>` and the NUL.
+    let ending = if found.archive {
+        ARCHIVE_ENDING.len()
+    } else {
+        0
+    };
+    let room =
+        PATH_ROOM.saturating_sub(base_len + FOLDER.len() + 1 + found.folder.len() + ending + 1 + 1);
+    let mut keyed: Vec<(&String, String)> = Vec::new();
+    for path in found.files {
+        let key = checked_key(path).map_err(|e| e.to_string())?;
+        if key.len() > room {
+            return Err(format!(
+                "the file {path} has a name too long for the game's path buffer \
+                 ({} characters, {room} at most)",
+                key.len()
+            ));
+        }
+        if let Some((other, _)) = keyed.iter().find(|(_, k)| *k == key) {
+            return Err(format!(
+                "the files {other} and {path} differ only in case: the game cannot tell them apart"
+            ));
+        }
+        // The player's films are played from a file on the disk, which an archive's are not.
+        if found.archive && Area::of(&key) == Area::Films {
+            return Err(format!(
+                "the film {path} is in an archive, which films cannot be played from: \
+                 use a folder"
+            ));
+        }
+        keyed.push((path, key));
+    }
+    let pairs: Vec<(&String, &String)> = keyed.iter().map(|(p, k)| (*p, k)).collect();
+    let behaviour = behaviour_files(&pairs, read)?;
+    let fingerprint = fingerprint(behaviour.iter().map(|(k, b)| (k.as_str(), b.as_slice())));
+    let mut holds: Vec<(Area, usize)> = Vec::new();
+    for (_, key) in &keyed {
+        let area = Area::of(key);
+        match holds.iter_mut().find(|(a, _)| *a == area) {
+            Some((_, n)) => *n += 1,
+            None => holds.push((area, 1)),
+        }
+    }
+    holds.sort_by_key(|(area, _)| *area);
+    Ok(Accepted {
+        manifest,
+        archive: found.archive,
+        keys: keyed.into_iter().map(|(_, key)| key).collect(),
+        holds,
+        fingerprint,
+    })
+}
+
+/// "3 pictures, 1 course files": the kinds a mod holds, for a line.
+pub fn holds_text(holds: &[(Area, usize)]) -> String {
+    holds
+        .iter()
+        .map(|(area, n)| format!("{n} {}", area.plural()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MANIFEST: &str =
+        "id = \"night\"\nname = \"Night\"\nversion = \"1.0.0\"\nauthor = \"A\"\n";
+
+    fn files(names: &[&str]) -> Vec<String> {
+        names.iter().map(|n| (*n).to_owned()).collect()
+    }
+
+    fn run(folder: &str, manifest: &str, names: &[&str]) -> Result<Accepted, String> {
+        let list = files(names);
+        let found = Found {
+            folder,
+            archive: false,
+            manifest: Ok(manifest),
+            files: &list,
+        };
+        assess(&found, 0, &mut |_| Ok(b"bytes".to_vec()))
+    }
+
+    #[test]
+    fn a_good_mod_is_accepted_with_what_it_holds() {
+        let m = run(
+            "night",
+            MANIFEST,
+            &[
+                "Files/A/TX0001.PCX",
+                "files/a/tx0002.pcx",
+                "srclvls/level05/cdat00c",
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            m.keys,
+            [
+                "files/a/tx0001.pcx",
+                "files/a/tx0002.pcx",
+                "srclvls/level05/cdat00c"
+            ]
+        );
+        assert_eq!(holds_text(&m.holds), "1 course files, 2 pictures");
+        assert_eq!(m.manifest.name, "Night");
+    }
+
+    #[test]
+    fn the_fingerprint_is_of_the_behaviour_files_read() {
+        let a = run(
+            "night",
+            MANIFEST,
+            &["srclvls/level05/cdat00c", "files/a/tx1.pcx"],
+        )
+        .unwrap();
+        let b = run(
+            "night",
+            MANIFEST,
+            &["files/a/tx2.pcx", "SRCLVLS/LEVEL05/CDAT00C"],
+        )
+        .unwrap();
+        // The texture's name does not count, the course's case does not either.
+        assert_eq!(a.fingerprint, b.fingerprint);
+    }
+
+    #[test]
+    fn a_manifest_that_cannot_be_read_or_is_wrong_refuses_the_mod() {
+        let list = files(&["files/x.pcx"]);
+        let unread = Found {
+            folder: "night",
+            archive: false,
+            manifest: Err("not found".into()),
+            files: &list,
+        };
+        let e = assess(&unread, 0, &mut |_| Ok(vec![])).unwrap_err();
+        assert!(e.contains("mod.toml") && e.contains("not found"), "{e}");
+        assert!(run("night", "id = ", &["files/x"]).is_err());
+    }
+
+    #[test]
+    fn the_folder_is_named_by_the_id() {
+        let e = run("other", MANIFEST, &["files/x.pcx"]).unwrap_err();
+        assert!(e.contains("other") && e.contains("night"), "{e}");
+    }
+
+    #[test]
+    fn the_systems_litter_is_not_the_mods() {
+        for name in [".DS_Store", ".git", "Thumbs.db", "DESKTOP.INI"] {
+            assert!(is_clutter(name), "{name}");
+        }
+        for name in ["mod.toml", "thumbs.png", "a.db", "files"] {
+            assert!(!is_clutter(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn an_archive_has_less_room_and_no_films() {
+        let list = files(&["y".repeat(196).as_str()]);
+        let mut found = Found {
+            folder: "night",
+            archive: true,
+            manifest: Ok(MANIFEST),
+            files: &list,
+        };
+        // `.zip` takes four of the characters a folder would leave: 196 fit at base 44, a folder
+        // takes 200 there.
+        assert!(assess(&found, 44, &mut |_| Ok(vec![])).is_ok());
+        assert!(assess(&found, 45, &mut |_| Ok(vec![])).is_err());
+        found.archive = false;
+        assert!(assess(&found, 45, &mut |_| Ok(vec![])).is_ok());
+        found.archive = true;
+        let films = files(&["files/fmv/intro.mpg"]);
+        found.files = &films;
+        let e = assess(&found, 0, &mut |_| Ok(vec![])).unwrap_err();
+        assert!(e.contains("film") && e.contains("folder"), "{e}");
+        found.archive = false;
+        assert!(assess(&found, 0, &mut |_| Ok(vec![])).is_ok());
+    }
+
+    #[test]
+    fn a_mod_with_no_files_is_refused() {
+        assert!(run("night", MANIFEST, &[]).is_err());
+    }
+
+    #[test]
+    fn names_the_game_cannot_ask_for_are_refused() {
+        assert!(run("night", MANIFEST, &["files/caf\u{e9}.pcx"]).is_err());
+        let e = run("night", MANIFEST, &["var/rc2k.toml"]).unwrap_err();
+        assert!(e.contains("saves"), "{e}");
+    }
+
+    #[test]
+    fn names_that_differ_only_in_case_are_refused() {
+        let e = run("night", MANIFEST, &["files/A.pcx", "files/a.PCX"]).unwrap_err();
+        assert!(e.contains("A.pcx") && e.contains("a.PCX"), "{e}");
+    }
+
+    #[test]
+    fn a_name_too_long_for_the_path_buffer_is_refused() {
+        let long = format!("files/{}.pcx", "x".repeat(300));
+        assert!(run("night", MANIFEST, &[&long]).is_err());
+        // Room is what the game's own folder leaves: 0x100 - base - `mods\night\` - NUL.
+        let list = files(&["y".repeat(200).as_str()]);
+        let found = Found {
+            folder: "night",
+            archive: false,
+            manifest: Ok(MANIFEST),
+            files: &list,
+        };
+        assert!(assess(&found, 44, &mut |_| Ok(vec![])).is_ok());
+        assert!(assess(&found, 45, &mut |_| Ok(vec![])).is_err());
+    }
+
+    #[test]
+    fn a_behaviour_file_that_cannot_be_read_refuses_the_mod() {
+        let list = files(&["srclvls/level05/cdat00c"]);
+        let found = Found {
+            folder: "night",
+            archive: false,
+            manifest: Ok(MANIFEST),
+            files: &list,
+        };
+        let e = assess(&found, 0, &mut |_| Err("permission denied".into())).unwrap_err();
+        assert!(
+            e.contains("cdat00c") && e.contains("permission denied"),
+            "{e}"
+        );
+    }
+}

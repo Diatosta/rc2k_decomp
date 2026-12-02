@@ -1,0 +1,14 @@
+//! Mods: folders of the player's own files, laid over the game's. The pure rules: the names a
+//! mod and its content go by (`id`), the manifest every mod folder holds (`manifest`), the
+//! rule for which files of a mod are looked at first (`overlay`), which of them change how the
+//! game plays (`fingerprint`), the player's list of mods in the options file (`settings`) and
+//! the checks that turn a folder into an accepted or a refused mod (`assess`). Reading the
+//! folders is the program's (`rc2k_decomp::mods`).
+
+pub mod assess;
+pub mod fingerprint;
+pub mod id;
+pub mod manifest;
+pub mod overlay;
+pub mod settings;
+pub mod zip;

@@ -292,6 +292,16 @@ pub mod id {
     pub const DELETE_FAILED: u32 = FIRST + 0x1A6;
     /// The advanced page's row (phones) that opens the share sheet with the program's log.
     pub const SHARE_LOG: u32 = FIRST + 0x1A7;
+    /// The advanced page's mods part: its button (and the one to the next part of the list),
+    /// the label of each row, the words for a refused mod and one whose folder is gone, the line
+    /// when there is none, and what the keys do.
+    pub const MODS_BUTTON: u32 = FIRST + 0x1C0;
+    pub const MODS_MORE: u32 = FIRST + 0x1C1;
+    pub const MODS_ROW: u32 = FIRST + 0x1C2;
+    pub const MODS_REFUSED: u32 = FIRST + 0x1C3;
+    pub const MODS_MISSING: u32 = FIRST + 0x1C4;
+    pub const MODS_NONE: u32 = FIRST + 0x1C5;
+    pub const MODS_HELP: u32 = FIRST + 0x1C6;
     /// The error dialog's last line on a touch screen, where a tap on a way chooses it.
     pub const DIALOG_KEYS_TOUCH: u32 = FIRST + 0x1B0;
     /// The replay viewer's names of its buttons, shown when the highlight moves to one: the 26
@@ -434,6 +444,13 @@ pub const KEYS: &[(&str, u32)] = &[
     ("advanced.no_gpu", id::NO_GPU),
     ("advanced.apply", id::APPLY),
     ("advanced.delete_data", id::DELETE_DATA),
+    ("advanced.mods_button", id::MODS_BUTTON),
+    ("advanced.mods_more", id::MODS_MORE),
+    ("advanced.mods_row", id::MODS_ROW),
+    ("advanced.mods_refused", id::MODS_REFUSED),
+    ("advanced.mods_missing", id::MODS_MISSING),
+    ("advanced.mods_none", id::MODS_NONE),
+    ("advanced.mods_help", id::MODS_HELP),
     ("advanced.share_log", id::SHARE_LOG),
     ("dialog.delete", id::DELETE_ASK),
     ("dialog.delete_title", id::DELETE_TITLE),

@@ -57,6 +57,7 @@ pub fn capture(o: Owners<'static>) -> Result<Options, Refused> {
     options.display.smooth_frames = crate::race::blend::smooth_on();
     options.display.split_layout = crate::race::split_layout::index();
     options.display.video = crate::race::render_row::kept();
+    options.mods = crate::mods::list();
     Ok(options)
 }
 

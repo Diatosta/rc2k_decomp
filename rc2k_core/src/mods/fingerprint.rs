@@ -1,0 +1,219 @@
+//! What a mod's files are, and which of them change how the game plays. A replay or a saved
+//! game made with a mod is played back only with the same behaviour, so the files that decide
+//! it are hashed (the fingerprint); the looks (pictures, sounds, music, films, scenery models,
+//! maps, language texts) are not, so a different texture does not spoil a replay.
+//!
+//! A file is behaviour unless it is known to be looks: a kind of file this program does not
+//! know yet counts, so it can only make a replay refused too soon, never too late.
+
+/// The kind of a mod's file, by where it is and what it is called.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Area {
+    /// Courses and their stage lists (`srclvls`, `files/levels`).
+    Courses,
+    /// The models of the cars and their parts (`files/b`): the parts' sizes decide how they
+    /// fall off.
+    CarModels,
+    /// Scenery and menu models.
+    Models,
+    /// Textures, sprites, screens, fonts.
+    Pictures,
+    Sounds,
+    Music,
+    Films,
+    Maps,
+    /// The language's files.
+    Language,
+    /// Record tables, car and stage data, times, effects: anything else.
+    Tables,
+}
+
+impl Area {
+    /// The area of the file with this key (`overlay::key`).
+    pub fn of(key: &str) -> Area {
+        let under = |folder: &str| key.starts_with(folder);
+        let ext = key.rsplit_once('.').map_or("", |(_, e)| e);
+        if under("srclvls/") || under("files/levels/") {
+            Area::Courses
+        } else if under("files/music/") {
+            Area::Music
+        } else if under("files/maps/") {
+            Area::Maps
+        } else if under("files/locale/") {
+            Area::Language
+        } else if under("files/b/") && matches!(ext, "ro3" | "lwo") {
+            Area::CarModels
+        } else {
+            match ext {
+                "ro3" | "lwo" => Area::Models,
+                "pcx" | "png" | "bun" => Area::Pictures,
+                "wav" => Area::Sounds,
+                "mpg" | "avi" => Area::Films,
+                _ => Area::Tables,
+            }
+        }
+    }
+
+    /// Whether a file of this kind changes how the game plays.
+    pub fn changes_play(self) -> bool {
+        matches!(self, Area::Courses | Area::CarModels | Area::Tables)
+    }
+
+    /// What the mods page calls them, in the plural.
+    pub fn plural(self) -> &'static str {
+        match self {
+            Area::Courses => "course files",
+            Area::CarModels => "car models",
+            Area::Models => "models",
+            Area::Pictures => "pictures",
+            Area::Sounds => "sounds",
+            Area::Music => "tunes",
+            Area::Films => "films",
+            Area::Maps => "maps",
+            Area::Language => "language files",
+            Area::Tables => "data files",
+        }
+    }
+}
+
+/// A hash of the behaviour files of a mod: 64-bit FNV-1a over each file's key and bytes in
+/// the order of the keys, with their lengths, so neither the order the folder was read in nor
+/// where one file ends and the next begins matters. The same on every system.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Fingerprint(pub u64);
+
+impl std::fmt::Display for Fingerprint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:016x}", self.0)
+    }
+}
+
+/// The running hash.
+struct Fnv(u64);
+
+impl Fnv {
+    const OFFSET: u64 = 0xCBF2_9CE4_8422_2325;
+    const PRIME: u64 = 0x0100_0000_01B3;
+
+    fn put(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = (self.0 ^ u64::from(b)).wrapping_mul(Self::PRIME);
+        }
+    }
+
+    fn put_length(&mut self, length: usize) {
+        self.put(&(length as u64).to_le_bytes());
+    }
+}
+
+/// The fingerprint of `files`, each a key and its bytes; only the behaviour files count, in
+/// any order. A mod with none has the fingerprint of nothing.
+pub fn fingerprint<'a>(files: impl IntoIterator<Item = (&'a str, &'a [u8])>) -> Fingerprint {
+    let mut counted: Vec<(&str, &[u8])> = files
+        .into_iter()
+        .filter(|(key, _)| Area::of(key).changes_play())
+        .collect();
+    counted.sort_by_key(|(key, _)| *key);
+    let mut hash = Fnv(Fnv::OFFSET);
+    for (key, bytes) in counted {
+        hash.put_length(key.len());
+        hash.put(key.as_bytes());
+        hash.put_length(bytes.len());
+        hash.put(bytes);
+    }
+    Fingerprint(hash.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn files_fall_in_their_areas() {
+        for (key, area) in [
+            ("srclvls/level05/cdat00c", Area::Courses),
+            ("srclvls/level05/localdat", Area::Courses),
+            ("files/levels/level05/cdat00c.sq", Area::Courses),
+            ("files/b/obj0400.ro3", Area::CarModels),
+            ("files/b/mudfile.001", Area::Tables),
+            ("files/a/obj0012.ro3", Area::Models),
+            ("files/s/extr/obj0800.lwo", Area::Models),
+            ("files/a/tx0900.pcx", Area::Pictures),
+            ("files/g/slides/x.png", Area::Pictures),
+            ("files/d/snd/misc/move.wav", Area::Sounds),
+            ("files/music/01.wav", Area::Music),
+            ("files/fmv/intro.mpg", Area::Films),
+            ("files/maps/map05.sq", Area::Maps),
+            ("files/locale/english.loc", Area::Language),
+            ("files/a/textinfo", Area::Tables),
+            ("files/s/data/ldata", Area::Tables),
+            ("files/s/time/times.0", Area::Tables),
+            ("whatever", Area::Tables),
+        ] {
+            assert_eq!(Area::of(key), area, "{key}");
+        }
+    }
+
+    #[test]
+    fn only_the_files_that_decide_play_are_behaviour() {
+        let behaviour = [Area::Courses, Area::CarModels, Area::Tables];
+        for area in [
+            Area::Courses,
+            Area::CarModels,
+            Area::Models,
+            Area::Pictures,
+            Area::Sounds,
+            Area::Music,
+            Area::Films,
+            Area::Maps,
+            Area::Language,
+            Area::Tables,
+        ] {
+            assert_eq!(area.changes_play(), behaviour.contains(&area), "{area:?}");
+        }
+    }
+
+    const A: (&str, &[u8]) = ("srclvls/level01/cdat00c", b"course");
+    const B: (&str, &[u8]) = ("files/a/textinfo", b"table");
+
+    #[test]
+    fn the_fingerprint_does_not_depend_on_the_order() {
+        assert_eq!(fingerprint([A, B]), fingerprint([B, A]));
+    }
+
+    #[test]
+    fn looks_do_not_change_it_and_behaviour_does() {
+        let base = fingerprint([A, B]);
+        assert_eq!(
+            base,
+            fingerprint([
+                A,
+                B,
+                ("files/a/tx0001.pcx", b"pixels"),
+                ("files/d/snd/x.wav", b"s")
+            ])
+        );
+        assert_ne!(base, fingerprint([A]));
+        assert_ne!(base, fingerprint([A, ("files/a/textinfo", b"tablf")]));
+        assert_ne!(base, fingerprint([A, ("files/a/textinfp", b"table")]));
+    }
+
+    #[test]
+    fn where_a_file_ends_matters() {
+        let one = fingerprint([("files/a/textinfo", b"ab".as_slice()), ("files/a/x1", b"c")]);
+        let two = fingerprint([("files/a/textinfo", b"a".as_slice()), ("files/a/x1", b"bc")]);
+        assert_ne!(one, two);
+    }
+
+    /// The value is part of replays and saves: it must never change.
+    #[test]
+    fn the_fingerprint_is_the_same_value_always() {
+        assert_eq!(fingerprint([]).to_string(), "cbf29ce484222325");
+        assert_eq!(fingerprint([A, B]).to_string(), "82c48015da828a96");
+        // A texture only: nothing counted.
+        assert_eq!(
+            fingerprint([("files/a/tx1.pcx", b"x".as_slice())]),
+            fingerprint([])
+        );
+    }
+}

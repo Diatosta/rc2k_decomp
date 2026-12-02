@@ -114,7 +114,7 @@ pub fn copy_file(from: &[u8], to: &[u8]) -> Result<bool, Refused> {
 
 /// The path the game opens (without its NUL).
 pub fn resolve_path(path: &[u8]) -> Result<Vec<u8>, Refused> {
-    Ok(crate::files::resolve_path::resolve(path)?)
+    Ok(crate::files::resolve_path::resolve_unmodded(path)?)
 }
 
 /// Starts a file search on `pattern`, passing over the `skipped` attributes; whether a file was

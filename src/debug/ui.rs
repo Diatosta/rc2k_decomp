@@ -289,6 +289,9 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
                 if let Some(_tab) = ui.tab_item("Screens") {
                     body(ui, || screens(o.saves, ui));
                 }
+                if let Some(_tab) = ui.tab_item("Console") {
+                    body(ui, || crate::debug::console::tab(ui));
+                }
                 if let Some(_tab) = ui.tab_item("Developers") {
                     body(ui, || crate::debug::dev_front_end::tab(race, o.scene, ui));
                 }

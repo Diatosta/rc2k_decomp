@@ -132,6 +132,19 @@ pub fn advanced<S: Screen<Font = Font, Work = Work>>(
     Ok(last)
 }
 
+/// The advanced page's notes (mods: why one was refused, what the keys do): `lines` (no NUL) in
+/// the small font from the left, under the six rows.
+pub fn advanced_notes<S: Screen<Font = Font, Work = Work>>(
+    s: &mut S,
+    lines: &[Vec<u8>],
+) -> Result<Drawn, S::Error> {
+    let mut last = Drawn::default();
+    for (n, text) in lines.iter().enumerate() {
+        last = s.line(Font::Small, text, 0x190, 0x170 + 0x16 * n as i32)?;
+    }
+    Ok(last)
+}
+
 /// The visual preferences page: nine names from y 0xC8 every 0x1D. Returns the last name's
 /// `too_wide`.
 pub fn visual_preferences<S: Screen<Font = Font, Work = Work>>(

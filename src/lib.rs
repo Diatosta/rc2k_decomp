@@ -25,6 +25,7 @@ mod logfile;
 mod math;
 mod memory;
 mod menu;
+mod mods;
 mod net;
 mod owners;
 mod physics;

@@ -12,6 +12,7 @@ pub(crate) mod file_exists;
 pub(crate) mod file_size;
 pub(crate) mod handle;
 pub(crate) mod instance;
+pub(crate) mod mod_overlay;
 pub(crate) mod numbered_path;
 pub(crate) mod open_stream;
 pub(crate) mod read_file;

@@ -1,0 +1,174 @@
+//! The names mods and their content go by: a mod's id (`wales`) and a piece of content's id
+//! (`wales:night_rally`, the mod's id, a colon and the content's name inside the mod). Content
+//! of the original game is not named this way: it keeps its numbers.
+//!
+//! Both are lower-case letters, digits, `_` and `-`, so that a mod's folder is named by its id
+//! on every system (whatever the case rules of its files) and the id is written the same in
+//! the options file, a replay and a saved game.
+
+use std::fmt;
+
+/// The most characters of a mod's id.
+pub const MOST_ID_LEN: usize = 32;
+/// The most characters of a content name.
+pub const MOST_NAME_LEN: usize = 48;
+
+/// Why a text is not an id or a name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BadName(pub &'static str);
+
+impl fmt::Display for BadName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl std::error::Error for BadName {}
+
+/// `text` if it is one to `most` characters of the allowed ones.
+fn checked(text: &str, most: usize, what: &'static str) -> Result<(), BadName> {
+    if text.is_empty() {
+        return Err(BadName(match what {
+            "id" => "an id cannot be empty",
+            _ => "a content name cannot be empty",
+        }));
+    }
+    if text.len() > most {
+        return Err(BadName(match what {
+            "id" => "an id is at most 32 characters",
+            _ => "a content name is at most 48 characters",
+        }));
+    }
+    if !text
+        .bytes()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+    {
+        return Err(BadName(
+            "ids and names hold only lower-case letters, digits, `_` and `-`",
+        ));
+    }
+    Ok(())
+}
+
+/// A mod's id, which is also the name of its folder.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ModId(String);
+
+impl ModId {
+    /// The id `text` names.
+    pub fn new(text: &str) -> Result<Self, BadName> {
+        checked(text, MOST_ID_LEN, "id")?;
+        Ok(Self(text.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for ModId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::str::FromStr for ModId {
+    type Err = BadName;
+    fn from_str(text: &str) -> Result<Self, BadName> {
+        Self::new(text)
+    }
+}
+
+/// A piece of a mod's content: the mod's id and the content's name inside the mod.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ContentId {
+    pub mod_id: ModId,
+    name: String,
+}
+
+impl ContentId {
+    /// The content `name` of the mod `mod_id`.
+    pub fn new(mod_id: ModId, name: &str) -> Result<Self, BadName> {
+        checked(name, MOST_NAME_LEN, "name")?;
+        Ok(Self {
+            mod_id,
+            name: name.to_owned(),
+        })
+    }
+
+    /// The name inside the mod.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+}
+
+/// `modid:name`, as it is written in files.
+impl fmt::Display for ContentId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}:{}", self.mod_id, self.name)
+    }
+}
+
+impl std::str::FromStr for ContentId {
+    type Err = BadName;
+    fn from_str(text: &str) -> Result<Self, BadName> {
+        let Some((mod_id, name)) = text.split_once(':') else {
+            return Err(BadName("a content id is `modid:name`; there is no colon"));
+        };
+        Self::new(mod_id.parse()?, name)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ids_take_lower_case_digits_and_two_signs() {
+        for good in ["wales", "a", "night-2_x", &"x".repeat(MOST_ID_LEN)] {
+            assert_eq!(ModId::new(good).unwrap().as_str(), good);
+        }
+        for bad in [
+            "",
+            "Wales",
+            "a b",
+            "a:b",
+            "a/b",
+            "\u{e9}",
+            &"x".repeat(MOST_ID_LEN + 1),
+        ] {
+            assert!(ModId::new(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_content_id_is_written_and_read_the_same() {
+        let id: ContentId = "wales:night_rally".parse().unwrap();
+        assert_eq!(id.mod_id.as_str(), "wales");
+        assert_eq!(id.name(), "night_rally");
+        assert_eq!(id.to_string(), "wales:night_rally");
+        assert_eq!(id.to_string().parse::<ContentId>().unwrap(), id);
+    }
+
+    #[test]
+    fn a_content_id_has_one_colon_and_two_good_halves() {
+        for bad in [
+            "wales",
+            ":x",
+            "wales:",
+            "wales:a:b",
+            "Wales:x",
+            "wales:X",
+            "wales: x",
+        ] {
+            assert!(bad.parse::<ContentId>().is_err(), "{bad:?}");
+        }
+        let long = format!("m:{}", "n".repeat(MOST_NAME_LEN + 1));
+        assert!(long.parse::<ContentId>().is_err());
+        assert!(
+            format!("m:{}", "n".repeat(MOST_NAME_LEN))
+                .parse::<ContentId>()
+                .is_ok()
+        );
+    }
+}

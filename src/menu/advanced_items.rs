@@ -10,12 +10,14 @@ use crate::errors::Refused;
 use crate::owners::Owners;
 use crate::platform::caps;
 use rc2k_core::options::advanced::{
-    Kind, ROWS, Renderer, Values, When, flag_number, flag_shown, set_key,
+    Kind, Part, ROWS, Renderer, Values, When, flag_number, flag_shown, mod_row, mods_on_page,
+    next_part, part, rows_on_page, set_key,
 };
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// The part of the page shown: 0 the first `PAGE_ROWS` rows, 1 the rest.
+/// The part of the page shown (`options::advanced::part`): 0 the first `PAGE_ROWS` rows, 1 the
+/// rest, 2 on the mods.
 static PAGE: AtomicUsize = AtomicUsize::new(0);
 
 /// The part of the page shown.
@@ -23,9 +25,12 @@ pub fn page() -> usize {
     PAGE.load(Ordering::Relaxed)
 }
 
-/// The page shows its other part.
+/// The page shows its next part (the first after the last).
 pub(super) fn turn_page() -> Result<(), Refused> {
-    PAGE.store(1 - page().min(1), Ordering::Relaxed);
+    PAGE.store(
+        next_part(page(), crate::mods::rows().len()),
+        Ordering::Relaxed,
+    );
     Ok(())
 }
 
@@ -117,10 +122,18 @@ pub fn shown(o: Owners<'static>) -> Values {
         .shown
 }
 
-/// The item slot `row` of the part shown, stepped one: the part's rows start at its first.
+/// The item slot `row` of the part shown, stepped one: on the settings' parts the part's rows
+/// start at its first; on the mods' part the mod moves one place earlier (left) or later
+/// (right) in the order they are looked in.
 pub fn step(o: Owners<'static>, row: u8, up: bool) -> Result<(), Refused> {
-    let row =
-        rc2k_core::options::advanced::rows_on_page(page(), caps::SHARE_SHEET).start as u8 + row;
+    let first = match part(page()) {
+        Part::Settings(n) => rows_on_page(n, caps::SHARE_SHEET).start,
+        Part::Mods(n) => {
+            let place = mods_on_page(n, crate::mods::rows().len()).start + usize::from(row);
+            return move_mod(o, place, up);
+        }
+    };
+    let row = first as u8 + row;
     if usize::from(row) >= ROWS.len() {
         return Ok(());
     }
@@ -142,20 +155,42 @@ pub fn step(o: Owners<'static>, row: u8, up: bool) -> Result<(), Refused> {
     Ok(())
 }
 
-/// Enter on a row of the part shown: the last row (the deletion of all saved data) asks
-/// and deletes; the settings' rows are stepped with the left and right keys, so nothing here.
-pub(super) fn delete_saved_data(o: Owners<'static>) -> Result<(), Refused> {
-    let row =
-        rc2k_core::options::advanced::rows_on_page(page(), caps::SHARE_SHEET).start + DELETE_SLOT;
-    if !matches!(ROWS.get(row).map(|r| r.kind), Some(Kind::DeleteData)) {
+/// The mod at `place` one place later (`later`) or earlier; the page and the highlight go with
+/// it, so a key pressed again moves the same mod.
+fn move_mod(o: Owners<'static>, place: usize, later: bool) -> Result<(), Refused> {
+    if place >= crate::mods::rows().len() {
         return Ok(());
     }
-    crate::saves::delete_all::choose(o)
+    let (page, slot) = mod_row(crate::mods::move_one(place, later));
+    PAGE.store(page, Ordering::Relaxed);
+    o.menus.screens.loop_flags.write().item = FIRST_ROW_ITEM + slot as u32;
+    Ok(())
 }
 
-/// The item slot of the part shown that holds the deletion row (on the second part, the one
-/// after the settings).
-const DELETE_SLOT: usize = ROWS.len() - 2 - rc2k_core::options::advanced::PAGE_ROWS;
+/// The number of the menu item of the first row slot (the back button is the first item).
+pub const FIRST_ROW_ITEM: u32 = 2;
+
+/// Enter on the item slot `row` of the part shown: on the settings' parts, the deletion row asks
+/// and deletes (the settings' other rows are stepped with the left and right keys, so nothing
+/// here); on the mods' part, the mod is switched on or off from the next start.
+pub(super) fn choose(o: Owners<'static>, row: u8) -> Result<(), Refused> {
+    match part(page()) {
+        Part::Settings(n) => {
+            let at = rows_on_page(n, caps::SHARE_SHEET).start + usize::from(row);
+            if !matches!(ROWS.get(at).map(|r| r.kind), Some(Kind::DeleteData)) {
+                return Ok(());
+            }
+            crate::saves::delete_all::choose(o)
+        }
+        Part::Mods(n) => {
+            let place = mods_on_page(n, crate::mods::rows().len()).start + usize::from(row);
+            if place < crate::mods::rows().len() {
+                crate::mods::toggle(place);
+            }
+            Ok(())
+        }
+    }
+}
 
 /// The renderer swapped for `renderer` at once where the platform can (the desktop's); the
 /// swap's failure is logged and the page keeps saying "next start" beside the renderer, as the

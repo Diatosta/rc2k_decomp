@@ -110,7 +110,7 @@ mod tests {
         );
     }
 
-    const FROZEN_MENUS: u64 = 0xba44_a6b1_311c_0434;
+    const FROZEN_MENUS: u64 = 0x8712_6bad_86cb_927f;
     const FROZEN_LISTS: u64 = 0xa9db_5fd8_cdce_a49a;
 
     /// The options menu: its items from advanced to back follow in both directions.

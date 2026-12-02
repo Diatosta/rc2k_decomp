@@ -249,6 +249,13 @@ next_start = "next start"
 no_gpu = "no GPU"
 apply = "apply"
 delete_data = "delete all saved data"
+mods_button = "mods"
+mods_more = "more mods"
+mods_row = "mod"
+mods_refused = "refused"
+mods_missing = "folder missing"
+mods_none = "No mods: put a mod's folder in the mods folder."
+mods_help = "Enter: on or off.  Left, right: order.  * counts from the next start."
 share_log = "share log"
 
 [split_screen]

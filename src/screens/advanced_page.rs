@@ -8,7 +8,9 @@ use crate::menu::axes_items::{set_look, shown_look};
 use crate::menu::item_sprites_store::ItemSprite;
 use crate::strings::append_string_by_id::own_text;
 use crate::text::draw_text::Canvas;
-use rc2k_core::options::advanced::{Kind, ROW_SLOTS, ROWS, Renderer, rows_on_page};
+use rc2k_core::options::advanced::{
+    Kind, Part, ROW_SLOTS, ROWS, Renderer, mods_on_page, part, part_count, rows_on_page, shorten,
+};
 use rc2k_core::strings::format::{Pad, decimal};
 use rc2k_core::strings::own::id;
 
@@ -56,11 +58,30 @@ pub fn draw_advanced(
     o: crate::owners::Owners<'static>,
     canvas: &mut dyn Canvas,
 ) -> Result<(), Refused> {
+    match part(advanced_items::page()) {
+        Part::Settings(n) => draw_settings(o, canvas, n),
+        Part::Mods(n) => draw_mods(o, canvas, n),
+    }
+}
+
+/// The button between the parts: its text says where it goes.
+fn set_turn_button(o: crate::owners::Owners<'static>, text: u32) -> Result<(), Refused> {
+    crate::menu::item_at::item_at(o.menus, 2 + ROW_SLOTS as u32 + 1)?
+        .string_id()
+        .set(text);
+    Ok(())
+}
+
+/// The settings' part `page` (0 or 1).
+fn draw_settings(
+    o: crate::owners::Owners<'static>,
+    canvas: &mut dyn Canvas,
+    page: usize,
+) -> Result<(), Refused> {
     use crate::screens::game_screen::SettingsScreen;
     let own = |n: u32| own_text(o.strings, n);
     let values = advanced_items::shown(o);
     let mut texts = Vec::new();
-    let page = advanced_items::page();
     let shown_rows = rows_on_page(page, crate::platform::caps::SHARE_SHEET);
     // The rows of the part shown take the row items in order; the rest are hidden.
     for slot in 0..ROW_SLOTS {
@@ -88,15 +109,15 @@ pub fn draw_advanced(
         crate::menu::item_at::item_at(o.menus, 2 + slot as u32)?
             .update(|item| item.sprites = sprite);
     }
-    let turn = if page == 0 {
-        id::ADVANCED_MORE
-    } else {
-        id::ADVANCED_FIRST
-    };
     // A button: only its text changes.
-    crate::menu::item_at::item_at(o.menus, 2 + ROW_SLOTS as u32 + 1)?
-        .string_id()
-        .set(turn);
+    set_turn_button(
+        o,
+        if page == 0 {
+            id::ADVANCED_MORE
+        } else {
+            id::MODS_BUTTON
+        },
+    )?;
     for n in shown_rows {
         let row = &ROWS[n];
         texts.push(match row.kind {
@@ -149,5 +170,81 @@ pub fn draw_advanced(
     }
     let mut screen = SettingsScreen::new(canvas, o);
     rc2k_core::screens::settings_pages::advanced(&mut screen, &texts)?;
+    Ok(())
+}
+
+/// The most characters of a mod's name and of a note under the rows (the page is 800 pixels
+/// wide).
+const NAME_CHARS: usize = 14;
+const NOTE_CHARS: usize = 78;
+
+/// The mods' part `n`: each mod's place, name and version with its state in the names' column;
+/// under the rows the reasons of the refused ones, then what the keys do.
+fn draw_mods(
+    o: crate::owners::Owners<'static>,
+    canvas: &mut dyn Canvas,
+    n: usize,
+) -> Result<(), Refused> {
+    use crate::screens::game_screen::SettingsScreen;
+    let own = |n: u32| own_text(o.strings, n);
+    let rows = crate::mods::rows();
+    let shown = mods_on_page(n, rows.len());
+    for slot in 0..ROW_SLOTS {
+        let hidden = shown.start + slot >= shown.end;
+        let name = if hidden { id::BLANK } else { id::MODS_ROW };
+        set_look(o.menus, 2 + slot as u32, shown_look(name), hidden)?;
+        crate::menu::item_at::item_at(o.menus, 2 + slot as u32)?
+            .update(|item| item.sprites = ItemSprite::Sprite(SETTING_SPRITE));
+    }
+    let last = n + 1 == part_count(rows.len()) - 2;
+    set_turn_button(
+        o,
+        if last {
+            id::ADVANCED_FIRST
+        } else {
+            id::MODS_MORE
+        },
+    )?;
+    let mut values = Vec::new();
+    let mut notes = Vec::new();
+    for place in shown.clone() {
+        let row = &rows[place];
+        let state = match &row.status {
+            crate::mods::Status::On => own(id::ON),
+            crate::mods::Status::Off => own(id::OFF),
+            crate::mods::Status::Refused(_) => own(id::MODS_REFUSED),
+            crate::mods::Status::Missing => own(id::MODS_MISSING),
+        };
+        let mut line = decimal(place as u32 + 1, Pad::None);
+        line.extend(b" ");
+        line.extend(crate::files::ansi_bytes(&shorten(&row.name, NAME_CHARS)));
+        if let Some(version) = row.version {
+            line.extend(format!(" {version}").bytes());
+        }
+        line.extend(b" - ");
+        line.extend(state);
+        // The list says one thing and the run another until the next start: a star (the help
+        // line says what it means).
+        if row.enabled != row.in_force
+            && matches!(
+                row.status,
+                crate::mods::Status::On | crate::mods::Status::Off
+            )
+        {
+            line.push(b'*');
+        }
+        values.push(line);
+        if let crate::mods::Status::Refused(why) = &row.status {
+            let note = format!("{}: {why}", row.id);
+            notes.push(crate::files::ansi_bytes(&shorten(&note, NOTE_CHARS)));
+        }
+    }
+    if rows.is_empty() {
+        notes.push(own(id::MODS_NONE));
+    }
+    notes.push(own(id::MODS_HELP));
+    let mut screen = SettingsScreen::new(canvas, o);
+    rc2k_core::screens::settings_pages::advanced(&mut screen, &values)?;
+    rc2k_core::screens::settings_pages::advanced_notes(&mut screen, &notes)?;
     Ok(())
 }

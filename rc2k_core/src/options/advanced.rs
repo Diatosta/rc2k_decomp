@@ -114,6 +114,66 @@ pub fn rows_on_page(page: usize, phone: bool) -> std::ops::Range<usize> {
     }
 }
 
+/// The parts of the page: the two of settings, then the mods, `MODS_PER_PAGE` to a part.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Part {
+    /// The settings' first (0) or second (1) part.
+    Settings(usize),
+    /// The mods' part `n` (0 ..): the mods from place `n * MODS_PER_PAGE`.
+    Mods(usize),
+}
+
+/// How many mods a part of the page lists (as many as the settings' first part has rows, so
+/// the same row items serve and the lines under them are free for the reasons).
+pub const MODS_PER_PAGE: usize = PAGE_ROWS;
+
+/// How many parts of settings the page has before the mods'.
+const SETTINGS_PARTS: usize = 2;
+
+/// The part page number `page` (counted from 0) shows.
+pub fn part(page: usize) -> Part {
+    if page < SETTINGS_PARTS {
+        Part::Settings(page)
+    } else {
+        Part::Mods(page - SETTINGS_PARTS)
+    }
+}
+
+/// How many parts the page has with `mods` mods listed (the mods' part is there to say so
+/// even when there is none).
+pub fn part_count(mods: usize) -> usize {
+    SETTINGS_PARTS + mods.div_ceil(MODS_PER_PAGE).max(1)
+}
+
+/// The part the button after part `page` shows: the next, and after the last the first.
+pub fn next_part(page: usize, mods: usize) -> usize {
+    (page + 1) % part_count(mods)
+}
+
+/// The places of the mods listed in the mods' part `n`, of `mods` in all.
+pub fn mods_on_page(n: usize, mods: usize) -> std::ops::Range<usize> {
+    let first = (n * MODS_PER_PAGE).min(mods);
+    first..(first + MODS_PER_PAGE).min(mods)
+}
+
+/// The page number and row slot that show the mod at `place`.
+pub fn mod_row(place: usize) -> (usize, usize) {
+    (
+        SETTINGS_PARTS + place / MODS_PER_PAGE,
+        place % MODS_PER_PAGE,
+    )
+}
+
+/// `text` cut to `most` characters, with `..` at the end of a cut one: a name that has to fit a
+/// line of the page.
+pub fn shorten(text: &str, most: usize) -> String {
+    if text.chars().count() <= most {
+        return text.to_owned();
+    }
+    let kept: String = text.chars().take(most.saturating_sub(2)).collect();
+    format!("{kept}..")
+}
+
 /// The renderers the page offers.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Renderer {
@@ -243,6 +303,72 @@ fn line_key(line: &[u8]) -> Option<&str> {
         .position(|&b| b <= b' ' || b == b'=')
         .unwrap_or(rest.len());
     std::str::from_utf8(&rest[..end]).ok()
+}
+
+#[cfg(test)]
+mod mods_part_tests {
+    use super::*;
+
+    #[test]
+    fn a_long_name_is_cut_with_two_dots() {
+        assert_eq!(shorten("short", 16), "short");
+        assert_eq!(shorten("exactly sixteen!!", 17), "exactly sixteen!!");
+        assert_eq!(shorten("abcdefghij", 6), "abcd..");
+        assert_eq!(
+            shorten("\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}", 4),
+            "\u{e9}\u{e9}.."
+        );
+        assert_eq!(shorten("abc", 0), "..");
+    }
+
+    #[test]
+    fn the_settings_come_first_then_the_mods() {
+        assert_eq!(part(0), Part::Settings(0));
+        assert_eq!(part(1), Part::Settings(1));
+        assert_eq!(part(2), Part::Mods(0));
+        assert_eq!(part(4), Part::Mods(2));
+    }
+
+    #[test]
+    fn the_mods_part_is_there_even_with_no_mod() {
+        assert_eq!(part_count(0), 3);
+        assert_eq!(part_count(1), 3);
+        assert_eq!(part_count(MODS_PER_PAGE), 3);
+        assert_eq!(part_count(MODS_PER_PAGE + 1), 4);
+    }
+
+    #[test]
+    fn the_button_goes_round() {
+        assert_eq!(next_part(0, 0), 1);
+        assert_eq!(next_part(1, 0), 2);
+        assert_eq!(next_part(2, 0), 0);
+        assert_eq!(next_part(2, 7), 3);
+        assert_eq!(next_part(3, 7), 0);
+    }
+
+    #[test]
+    fn a_part_lists_its_mods() {
+        assert_eq!(mods_on_page(0, 0), 0..0);
+        assert_eq!(mods_on_page(0, 4), 0..4);
+        assert_eq!(mods_on_page(0, 8), 0..MODS_PER_PAGE);
+        assert_eq!(mods_on_page(1, 8), MODS_PER_PAGE..8);
+        // A part past the mods is empty, not a range backwards.
+        assert_eq!(mods_on_page(5, 8), 8..8);
+    }
+
+    #[test]
+    fn a_mod_is_shown_where_its_place_says() {
+        assert_eq!(mod_row(0), (2, 0));
+        assert_eq!(mod_row(MODS_PER_PAGE - 1), (2, MODS_PER_PAGE - 1));
+        assert_eq!(mod_row(MODS_PER_PAGE), (3, 0));
+        for place in 0..20 {
+            let (page, slot) = mod_row(place);
+            let Part::Mods(n) = part(page) else {
+                panic!("not a mods part");
+            };
+            assert_eq!(n * MODS_PER_PAGE + slot, place);
+        }
+    }
 }
 
 #[cfg(test)]

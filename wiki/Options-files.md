@@ -77,6 +77,7 @@ car_number = 12
 | `[cars]` | `first_numbers`, `second_numbers`: the cars the player can choose, and the arcade's secret cars still to be won: [Cars](#cars). |
 | `[players.player_1]` .. `[players.player_4]` | One table for each player: name, nationality, car, views, keys, controller and its bindings, the car's set-up and wear, the results so far. |
 | `[records]` | The tyre-change record, `championship`, `events` and `rallies`. |
+| `[[mods.list]]` | The mods of the `mods` folder in the order their files are looked in, each with its `id` and whether it is `enabled`; left out when there is no list: [Mods](Mods). |
 | `[kept]` | Values the old file carries that nothing uses; kept so that the old file can be written back exactly. |
 
 The values are written readably:
