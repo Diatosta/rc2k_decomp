@@ -70,7 +70,9 @@ pub fn init_mark_step(
         );
         race.effects_settings().mark_car_file_number.set(file);
         for n in 0..count {
-            let kind = race.shared.race_car_or_end(n as usize).car_kind.get() as i32;
+            let kind = crate::race::active_cars::model_of(
+                race.shared.race_car_or_end(n as usize).car_kind.get(),
+            ) as i32;
             let bad = crate::effects::Sticky::default();
             let fields = race::car_fields(n, |group| {
                 bad.take(kind_row_word(race.light_records(), kind, group))

@@ -179,7 +179,10 @@ fn cars(
             if car == u32::MAX {
                 break;
             }
-            let first = crate::menu::cars_store::description(&parts.cars.table, car)?.car;
+            // A car a mod adds is shown as its model.
+            let first = crate::race::active_cars::model_of(
+                crate::menu::cars_store::description(&parts.cars.table, car)?.car,
+            );
             // `car_kinds` has 35 entries; a number past them is refused (fixed: "Four tables
             // read past their end" in `wiki/Fixed-bugs.md`).
             let kind = *parts

@@ -221,8 +221,9 @@ with the game's other records and kept with the web build's saves.
 
 ## Cars
 
-A mod's `cars/<NN>.toml` changes figures of one of the game's cars (power, grip, gears, lights, mud): [Car files](Car-files).
-It changes play, so it is part of the fingerprint.
+A mod's `cars/<NN>.toml` changes figures of one of the game's cars (power, grip, gears, lights, mud), and a `cars/<id>.toml`
+adds a car made from one of the game's (its name, its figures): [Car files](Car-files). Both change play, so they are part
+of the fingerprint. A mod's new cars are up to 14 in all, with the rallies' limit of 256 as the texts' room.
 
 ## Why a mod is refused
 

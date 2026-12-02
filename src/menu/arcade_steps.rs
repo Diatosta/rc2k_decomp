@@ -148,7 +148,7 @@ fn new_best(
         player: 1,
         nationality: player.get().nationality,
         name_id,
-        car: player.get().car_number,
+        car: crate::race::active_cars::model_of(player.get().car_number),
         group: player.get().class,
         name: name_of(&menus.play, &player.get())?,
         entered: None,

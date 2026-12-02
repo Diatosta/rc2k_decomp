@@ -97,7 +97,8 @@ pub fn car_number_textures(
         let side = lamp_side(float(&block.drive_speed_b), limit);
         marks.mark(2).set(side);
         marks.mark(3).set(side);
-        let name = cars.car(car)?.car_kind.get().wrapping_mul(0x30);
+        let name =
+            crate::race::active_cars::model_of(cars.car(car)?.car_kind.get()).wrapping_mul(0x30);
         let n = crate::math::x87::to_int(&parts.cars[car].shown_engine_speed);
         let (place, _) = letter_place(n);
         let letter = letter_number(number_name_byte(work, name.wrapping_add(place))?) as u32;
@@ -249,7 +250,7 @@ pub fn draw_car(ctx: &crate::race::view_scratch::DrawCtx<'_>, car: usize) -> Res
     }
     ctx.view.matrices.borrow_mut().body_turn_matrix = matrix_of(&c.body_matrix);
     ctx.view.cars.borrow_mut().groups_which = ctx.reads.car_parts.cars[car].mode_on.get();
-    let model = ctx.reads.frame_cars.car(car)?.car_kind.get();
+    let model = crate::race::active_cars::model_of(ctx.reads.frame_cars.car(car)?.car_kind.get());
     ctx.view.matrices.borrow_mut().known_object = model;
     set_group_masks(ctx.reads.light_records, &ctx.view.cars, model)?;
     let switches = ctx.reads.frame_cars.car(car)?.parts_present.get();

@@ -55,10 +55,41 @@ cannot be changed.
 | `shows_parts` | true or false | its parts show (and so can fall off) |
 | `lights` | a car's number, 0 to 33 | the light record the car's lights are drawn with |
 
+## New cars
+
+A file `cars/<id>.toml` whose name is an id and not two digits adds a car after the game's 34. The id is lower-case
+letters, digits, `_` and `-` (at most 32 characters, not only digits: those name the game's cars).
+
+```toml
+# cars/fast_clone.toml
+[car]
+name = "Fast Clone"   # up to 21 printable ASCII characters, shown in the menus after its number
+model = 3             # the game's car whose model, pictures, lights, sounds and descriptions it uses
+
+[spec]                # the spec of car 3 with these figures written over (as above)
+engine_top = 12000
+
+[flags]               # likewise
+gets_mud = false
+```
+
+A new car is its model's car with its own name and the figures of its file written over the model's (as the patches
+of the mod before it, and of the mods before it, left them). It has no model, pictures or sounds of its own yet: a mod
+that wants them replaces the files of the model. Its number is 34 and its place among the new cars of the mods in force
+(the mods' order, the files by name), so up to 14 new cars at one time; a mod whose cars do not fit after the mods
+before it is left out with the reason. The number is what the menus and the race use; a replay or a saved game keeps
+the car by its id with the mod's (`mod:car`) and is played with exactly those mods, as for a rally.
+
+New cars are in the car choices of every game but the network's (a network game has the game's cars; a player whose
+car is a new one joins as the car it is made from), in the spec pages and in the carousel, after the game's cars, and
+in the "Unlock Cars" list. The computer drivers never take one. Times and scores set with a new car are kept in the
+game's files as its model's car. If the mod is switched off, a player who had a new car gets the game's first car again.
+
 ## Checks
 
 A file is checked when the mod is assessed, and a bad one refuses the whole mod, naming the file, the field and the
-range: a file not named by a number from 00 to 33, a section other than `[spec]` and `[flags]`, a field that is not
+range: a file not named by a number from 00 to 33 or by an id, a new car without its `[car]` (a name, a model from 0 to 33),
+a section other than `[car]`, `[spec]` and `[flags]`, a field that is not
 there (the reason lists them), a figure out of its range, a list of the wrong length, a whole number written with
 a fraction, a file that changes nothing. If two mods in force change the same field of a car, the later one in the
 list wins.
@@ -67,6 +98,11 @@ list wins.
 
 `rc2k_core::race::car_def` holds a car as data (`CarDef`: its spec record and its row of the kind tables) and the
 patch's rules; the game's 34 cars are `car_data` there, bit for bit what the game's tables held (tests compare their
-checksums). `src/race/active_cars.rs` keeps the cars in force as the tables the race reads (`CarSpecs`, `KindTables`).
-Not yet data: the car lists of each mode, the grades, the descriptions and spec page texts, the sounds, the
-pictures and the models of a car (the models are replaced by file, see [Mods](Mods)); new cars are not possible yet.
+checksums). `src/race/active_cars.rs` keeps the cars in force as the tables the race reads (`CarSpecs`, `KindTables`,
+48 rows: the game's and the room for the new cars) and says each car's model (`model_of`): the tables are read by a
+car's number, what is the model's (pictures, sounds, lights, the Clio's special cases, the parts that fall off) by its
+model. The car lists the player chooses from are read with the new cars after the stored ones (`menu::lists_store`); the
+description of a new car is its model's, with its own number and a name that is a mod text (`strings::own::MOD_CAR_FIRST`).
+A replay of the own format keeps a new car by its model in the car's entry and its content id in the `CARX` section.
+Not yet data: the grades, the sounds and the pictures and models of a car (the models are replaced by file, see
+[Mods](Mods)).

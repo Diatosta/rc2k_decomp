@@ -466,8 +466,11 @@ pub mod flag {
 /// One car of the replay.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CarEntry {
-    /// The car model (0 .. 33).
+    /// The car model (0 .. 33): for a car a mod adds, the game's car it is made from.
     pub kind: u32,
+    /// The car a mod adds that this is (`kind` is its model), kept in the `CARX` section; none for
+    /// one of the game's cars.
+    pub added: Option<ContentId>,
     pub flags: u32,
     /// The driver's name, at most `NAME_LEN` bytes.
     pub name: Vec<u8>,
@@ -504,6 +507,10 @@ const TAG_BLKS: [u8; 4] = *b"BLKS";
 const TAG_NEXT: [u8; 4] = *b"NEXT";
 const TAG_MODS: [u8; 4] = *b"MODS";
 const TAG_RALLY: [u8; 4] = *b"RALY";
+const TAG_ADDED: [u8; 4] = *b"CARX";
+/// A car a mod adds in the `CARX` section: its place among the cars, then its content id padded
+/// with zeros.
+const ADDED_ID_LEN: usize = 96;
 
 /// What the sound for more than two cars and the split-screen replay use, in words: kept in the
 /// file as the `NEXT` section so that a reader sees it. Every car's engine, gear and speed
@@ -553,6 +560,22 @@ impl Extension {
         if let Some(rally) = &self.rally {
             put_section(&mut out, TAG_RALLY, &record::rally_to_bytes(rally));
         }
+        let added: Vec<(usize, &ContentId)> = self
+            .cars
+            .iter()
+            .enumerate()
+            .filter_map(|(n, c)| Some((n, c.added.as_ref()?)))
+            .collect();
+        if !added.is_empty() {
+            let mut body = (added.len() as u32).to_le_bytes().to_vec();
+            for (n, id) in added {
+                body.extend((n as u32).to_le_bytes());
+                let mut text = id.to_string().into_bytes();
+                text.resize(ADDED_ID_LEN, 0);
+                body.extend(text);
+            }
+            put_section(&mut out, TAG_ADDED, &body);
+        }
         out
     }
 
@@ -571,6 +594,7 @@ impl Extension {
     pub fn parse(bytes: &[u8]) -> Option<Self> {
         let mut at = 0;
         let (mut cars, mut layout_ok, mut mods, mut rally) = (None, false, Vec::new(), None);
+        let mut added = Vec::new();
         while at + 8 <= bytes.len() {
             let tag: [u8; 4] = bytes[at..at + 4].try_into().ok()?;
             let len = u32::from_le_bytes(bytes[at + 4..at + 8].try_into().ok()?) as usize;
@@ -580,6 +604,7 @@ impl Extension {
                 TAG_CARS => cars = Some(parse_cars(body)?),
                 TAG_MODS => mods = record::from_bytes(body)?,
                 TAG_RALLY => rally = Some(record::rally_from_bytes(body)?),
+                TAG_ADDED => added = parse_added(body)?,
                 TAG_BLKS => {
                     let w = |k: usize| {
                         u32::from_le_bytes(body[4 * k..4 * k + 4].try_into().expect("4"))
@@ -594,11 +619,11 @@ impl Extension {
                 _ => {}
             }
         }
-        let ext = Extension {
-            cars: cars?,
-            mods,
-            rally,
-        };
+        let mut cars: Vec<CarEntry> = cars?;
+        for (n, id) in added {
+            cars.get_mut(n)?.added = Some(id);
+        }
+        let ext = Extension { cars, mods, rally };
         layout_ok.then_some(ext)
     }
 
@@ -709,6 +734,24 @@ pub fn layout_of_player(k: u32) -> u32 {
     if k < 2 { k } else { k + 2 }
 }
 
+/// The cars a mod adds in a `CARX` section: each car's place and content id.
+fn parse_added(body: &[u8]) -> Option<Vec<(usize, ContentId)>> {
+    let n = u32::from_le_bytes(body.get(..4)?.try_into().ok()?) as usize;
+    if n > MAX_CARS || body.len() != 4 + n * (4 + ADDED_ID_LEN) {
+        return None;
+    }
+    (0..n)
+        .map(|k| {
+            let at = 4 + k * (4 + ADDED_ID_LEN);
+            let place = u32::from_le_bytes(body[at..at + 4].try_into().ok()?) as usize;
+            let text = &body[at + 4..at + 4 + ADDED_ID_LEN];
+            let end = text.iter().position(|&b| b == 0).unwrap_or(ADDED_ID_LEN);
+            let id = std::str::from_utf8(&text[..end]).ok()?.parse().ok()?;
+            (text[end..].iter().all(|&b| b == 0) && place < MAX_CARS).then_some((place, id))
+        })
+        .collect()
+}
+
 fn parse_cars(body: &[u8]) -> Option<Vec<CarEntry>> {
     let n = u32::from_le_bytes(body.get(..4)?.try_into().ok()?) as usize;
     if n > MAX_CARS {
@@ -722,6 +765,7 @@ fn parse_cars(body: &[u8]) -> Option<Vec<CarEntry>> {
         let name = name[..name.iter().position(|&b| b == 0).unwrap_or(NAME_LEN)].to_vec();
         cars.push(CarEntry {
             kind: dword(0),
+            added: None,
             flags: dword(4),
             name,
         });
@@ -885,6 +929,7 @@ mod tests {
     fn entry(kind: u32, flags: u32, name: &str) -> CarEntry {
         CarEntry {
             kind,
+            added: None,
             flags,
             name: name.as_bytes().to_vec(),
         }
@@ -1288,6 +1333,37 @@ mod tests {
         // A rally that is not a content id damages the extension.
         let mut bad = bytes.clone();
         bad[at + 8] = b'W';
+        assert!(Extension::parse(&bad).is_none());
+    }
+
+    #[test]
+    fn a_car_a_mod_adds_is_kept_beside_its_model_by_its_content_id() {
+        use crate::mods::fingerprint::Area;
+        let mut ext = Extension {
+            cars: vec![
+                entry(5, flag::PLAYER | flag::LOCAL, "Ann"),
+                entry(7, flag::COMPUTER | flag::LOCAL, "Computer 1"),
+            ],
+            mods: vec![mod_record("wales", &[Area::Tables])],
+            rally: None,
+        };
+        // Nothing but the game's cars: no section, so the file is as it always was.
+        assert!(!ext.to_bytes().windows(4).any(|w| w == b"CARX"));
+        ext.cars[0].added = Some("wales:fast_one".parse().unwrap());
+        let bytes = ext.to_bytes();
+        let at = bytes.windows(4).position(|w| w == b"CARX").unwrap();
+        assert_eq!(&bytes[at + 8 + 8..at + 8 + 8 + 14], b"wales:fast_one");
+        let back = Extension::parse(&bytes).unwrap();
+        assert_eq!(back, ext);
+        // The model stays where the game keeps it.
+        assert_eq!(back.cars[0].kind, 5);
+        assert_eq!(back.cars[1].added, None);
+        // A car that does not exist, or an id that is none, damages the extension.
+        let mut bad = bytes.clone();
+        bad[at + 8 + 4] = 9;
+        assert!(Extension::parse(&bad).is_none());
+        let mut bad = bytes.clone();
+        bad[at + 8 + 8] = b'W';
         assert!(Extension::parse(&bad).is_none());
     }
 

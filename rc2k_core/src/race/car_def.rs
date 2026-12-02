@@ -13,12 +13,16 @@
 //! gets_mud = false
 //! ```
 //!
-//! A patch changes how the car drives, so the file is one of the mod's data files: part of the
-//! mod's fingerprint, and a replay or a saved game made with it is played back only with the same
+//! A car a mod adds is a file `cars/<id>.toml` (`NewCar`, `CarFile`): its model, its name and the
+//! figures it changes in its model's spec and flags. It takes the first free number from 34 on.
+//!
+//! A patch or a new car changes how the game plays, so the file is one of the mod's data files: part
+//! of the mod's fingerprint, and a replay or a saved game made with it is played back only with the same
 //! file. Every figure is held to a range the game's own code can use; the reason names the file,
 //! the field and the range.
 
 use super::car_data::{KIND_ROWS, SPEC_ROWS};
+use crate::mods::id::{ContentId, ModId};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -306,6 +310,8 @@ fn write_edits(def: &mut CarDef, edits: &[(Place, u32)]) {
 
 /// The most cars mods add together (the lists of cars the menus walk have room for 14 more).
 pub const MOST_NEW_CARS: usize = 14;
+/// The most cars there can be in force: the game's and the new ones.
+pub const MAX_CARS: usize = CARS + MOST_NEW_CARS;
 /// The longest name of a new car (the title is "NN " and the name in 24 bytes).
 pub const NAME_LENGTH: usize = 21;
 /// The longest id of a new car.
@@ -353,7 +359,33 @@ struct RawCar {
     model: i64,
 }
 
+/// What a file of the folder `cars/` is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CarFile {
+    /// A change to one of the game's cars (`cars/<NN>.toml`).
+    Patch(CarPatch),
+    /// A car the mod adds (`cars/<id>.toml`).
+    New(NewCar),
+}
+
+impl CarFile {
+    /// The file `cars/<stem>.toml` in `text`: a patch when its stem is two digits, else a new car.
+    pub fn parse(stem: &str, text: &str) -> Result<CarFile, String> {
+        if stem.len() == 2 && stem.bytes().all(|b| b.is_ascii_digit()) {
+            CarPatch::parse(stem, text).map(CarFile::Patch)
+        } else {
+            NewCar::parse(stem, text).map(CarFile::New)
+        }
+    }
+}
+
 impl NewCar {
+    /// The car's id as a content id of the mod `mod_id` (`mod:car`), the name a replay or a saved
+    /// game keeps it by.
+    pub fn content_id(&self, mod_id: &ModId) -> ContentId {
+        ContentId::new(mod_id.clone(), &self.id).expect("a car id is a content name")
+    }
+
     /// The car in `text`, the file `cars/<stem>.toml` (a stem that is not two digits); or the reason
     /// it is not one.
     pub fn parse(stem: &str, text: &str) -> Result<NewCar, String> {
@@ -419,10 +451,17 @@ impl NewCar {
     }
 }
 
+/// A car a mod in force adds: the car's file and its content id (`mod:car`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModCar {
+    pub id: ContentId,
+    pub car: NewCar,
+}
+
 /// The cars with `patches` and then `added` after the game's 34, in the order given: the car of
-/// `added[k]` is car `34 + k`. A list longer than `MOST_NEW_CARS` or two cars of one id are
-/// refused.
-pub fn cars_with_new(patches: &[CarPatch], added: &[NewCar]) -> Result<Vec<CarDef>, String> {
+/// `added[k]` is car `34 + k`. A list longer than `MOST_NEW_CARS` or two cars of one content id
+/// are refused.
+pub fn cars_with_new(patches: &[CarPatch], added: &[ModCar]) -> Result<Vec<CarDef>, String> {
     if added.len() > MOST_NEW_CARS {
         return Err(format!(
             "{} new cars; the game has room for {MOST_NEW_CARS}",
@@ -440,7 +479,7 @@ pub fn cars_with_new(patches: &[CarPatch], added: &[NewCar]) -> Result<Vec<CarDe
     // A new car starts from the original as the patches left it.
     let base = cars.clone();
     for (k, car) in added.iter().enumerate() {
-        cars.push(car.def(CARS + k, &base));
+        cars.push(car.car.def(CARS + k, &base));
     }
     Ok(cars)
 }
@@ -559,6 +598,13 @@ fn flag_edit(name: &str, value: &toml::Value) -> Result<(Place, u32), String> {
 mod tests {
     use super::*;
 
+    fn mod_car(mod_id: &str, car: NewCar) -> ModCar {
+        ModCar {
+            id: car.content_id(&mod_id.parse().unwrap()),
+            car,
+        }
+    }
+
     fn fnv(words: impl IntoIterator<Item = u32>) -> u64 {
         let mut hash = 0xcbf2_9ce4_8422_2325_u64;
         for b in words.into_iter().flat_map(u32::to_le_bytes) {
@@ -657,7 +703,7 @@ mod tests {
     fn a_new_car_is_its_model_with_its_own_name_and_figures() {
         let car = NewCar::parse("my_rally_car", NEW).unwrap();
         assert_eq!((car.id.as_str(), car.model), ("my_rally_car", 7));
-        let cars = cars_with_new(&[], &[car]).unwrap();
+        let cars = cars_with_new(&[], &[mod_car("m", car)]).unwrap();
         let old = original_cars();
         assert_eq!(&cars[..CARS], &old[..]);
         assert_eq!(cars.len(), CARS + 1);
@@ -673,7 +719,7 @@ mod tests {
     fn a_new_car_starts_from_the_original_as_the_patches_left_it() {
         let patch = CarPatch::parse("07", "[spec]\ngear_count = 5\n").unwrap();
         let car = NewCar::parse("x1", NEW).unwrap();
-        let cars = cars_with_new(&[patch], &[car]).unwrap();
+        let cars = cars_with_new(&[patch], &[mod_car("m", car)]).unwrap();
         assert_eq!(cars[CARS].spec[1], 5);
     }
 
@@ -681,15 +727,17 @@ mod tests {
     fn new_cars_take_the_slots_in_order_and_are_limited() {
         let a = NewCar::parse("a", NEW).unwrap();
         let b = NewCar::parse("b", NEW).unwrap();
-        let cars = cars_with_new(&[], &[a.clone(), b.clone()]).unwrap();
+        let cars = cars_with_new(&[], &[mod_car("m", a.clone()), mod_car("m", b.clone())]).unwrap();
         assert_eq!(&cars[CARS + 1].name[..5], b"35 My");
         assert!(
-            cars_with_new(&[], &[a.clone(), a.clone()])
+            cars_with_new(&[], &[mod_car("m", a.clone()), mod_car("m", a.clone())])
                 .unwrap_err()
-                .contains("id a")
+                .contains("id m:a")
         );
-        let many: Vec<NewCar> = (0..=MOST_NEW_CARS)
-            .map(|k| NewCar::parse(&format!("c{k}"), NEW).unwrap())
+        // The same file name in two mods is two cars.
+        assert!(cars_with_new(&[], &[mod_car("m", a.clone()), mod_car("n", a)]).is_ok());
+        let many: Vec<ModCar> = (0..=MOST_NEW_CARS)
+            .map(|k| mod_car("m", NewCar::parse(&format!("c{k}"), NEW).unwrap()))
             .collect();
         assert!(
             cars_with_new(&[], &many)

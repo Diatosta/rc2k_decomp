@@ -44,7 +44,7 @@ fn log_text(text: &std::ffi::CStr, newline: bool) {
     crate::logfile::log_write::log_nul(text.to_bytes(), newline, 1);
 }
 
-pub(super) fn read_replay_header(race: &Race) {
+pub(super) fn read_replay_header(race: &Race) -> Result<(), crate::errors::BadInput> {
     // Logic in `rc2k_core::race::replay::{HEADER_SETTINGS, read_logged}`.
     log_text(TITLE, true);
     for s in HEADER_SETTINGS {
@@ -56,12 +56,14 @@ pub(super) fn read_replay_header(race: &Race) {
     // extension, and the cars after the fourth are built from those.
     if let Some(ext) = race.replay.v2().lock().ext.as_ref() {
         for (n, car) in ext.cars.iter().enumerate().take(MAX_CARS) {
-            race.shared.vars.get().race_car_kinds[n].set(car.kind);
-            race.car_blocks().cars[n].car_kind.set(car.kind);
+            let number = crate::race::replay_v2_cars::number_of_entry(car)?;
+            race.shared.vars.get().race_car_kinds[n].set(number);
+            race.car_blocks().cars[n].car_kind.set(number);
         }
     }
     for (&text, &s) in NAMES.iter().zip(read_logged()) {
         log_text(text, false);
         crate::logfile::log_int::log_int(header_word(race, s) as i32, true, 1);
     }
+    Ok(())
 }

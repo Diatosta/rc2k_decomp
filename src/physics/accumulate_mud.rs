@@ -1,7 +1,7 @@
 //! Mud thrown up by the car's speed: adds to the per-texture mud amounts (`mud_thrown_in`,
 //! `mud_splashes_in`) that `race::update_mud_texture` reads and empties.
 //!
-//! Only cars whose kind is below 0x22 and flagged in `kind_gets_mud` take part. With no wheel off
+//! Only cars whose kind is a car of the tables and flagged in `kind_gets_mud` take part. With no wheel off
 //! the ground, the drive speed (clamped at 0) times the scale pair is added to the four thrown
 //! amounts; the drive speed less the car speed (clamped at 0) times the second pair is added to
 //! the four splash amounts.
@@ -40,7 +40,9 @@ fn add_mud(speed: Option<u32>, f1: &PlainFloat, f2: &PlainFloat, to: &[PlainFloa
 /// The exact version, for `physics::car_physics_step`.
 pub fn accumulate_mud(car: &Car, vars: &RaceVars, kinds: &KindTables) {
     let kind = car.car_kind.get();
-    if kind >= 0x22 || kinds.kind_gets_mud[kind as usize] == 0 {
+    if kind as usize >= rc2k_core::race::car_def::MAX_CARS
+        || kinds.kind_gets_mud[kind as usize] == 0
+    {
         return;
     }
     let still = car.all_wheels_off.get() != 0;

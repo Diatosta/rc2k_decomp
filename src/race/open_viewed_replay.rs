@@ -225,6 +225,12 @@ pub fn open_viewed_replay(
     // From here the race's files are read: the replay's own mods are in force until the viewer
     // is tidied away (`viewer_tidy_stage`).
     crate::mods::enter_race(&made_with)?;
+    // A car a mod adds is there, in the mods the replay brought.
+    if let Some(ext) = replay.v2().lock().ext.as_ref() {
+        for car in &ext.cars {
+            crate::race::replay_v2_cars::number_of_entry(car)?;
+        }
+    }
     Ok(Opened::Yes)
 }
 

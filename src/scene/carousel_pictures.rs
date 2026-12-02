@@ -39,7 +39,10 @@ pub fn update(
         if record == 0 {
             return Err(BadInput("a carousel entry without its record"));
         }
-        wanted[n] = crate::menu::cars_store::description(cars, record)?.car;
+        // A car a mod adds shows the pictures of its model.
+        wanted[n] = crate::race::active_cars::model_of(
+            crate::menu::cars_store::description(cars, record)?.car,
+        );
     }
     let first_slot: u32 = scene_textures.kinds.borrow().kind_first_slots[KIND];
     if first_slot.checked_add(32).is_none_or(|end| end > SLOTS) {

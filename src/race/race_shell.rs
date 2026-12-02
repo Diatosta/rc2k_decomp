@@ -4,6 +4,7 @@ use crate::race::owner::Race;
 use crate::race::owner_physics::Physics;
 use crate::race::owner_shared::RaceShared;
 use crate::race::trap::Trap;
+use rc2k_core::race::car_def::MAX_CARS;
 
 pub const KIND_ORDER_LEN: u32 = rc2k_core::race::cars::KIND_ORDER_LEN;
 
@@ -121,9 +122,9 @@ fn start_value(physics: &Physics, kind: u32) -> u32 {
     start_state_value(record.engine_top, || record.drive_kind)
 }
 
-/// Whether a kind is one with its flag (`kind_has_views`) set (below 0x22).
+/// Whether a kind is one with its flag (`kind_has_views`) set (a car of the tables).
 fn flagged(race: &Race, kind: u32) -> bool {
-    kind < 0x22 && race.kind_tables().kind_has_views[kind as usize] != 0
+    (kind as usize) < MAX_CARS && race.kind_tables().kind_has_views[kind as usize] != 0
 }
 
 /// A block's camera view (`camera_view`) of 2 or 3 made 4.
@@ -154,6 +155,28 @@ pub fn set_start_states(
         let chosen: u32 = net_race.map_or(0, |n| n.player);
         if one && chosen > 7 {
             return Err(BadInput("a chosen car past the eight").into());
+        }
+        // A car a mod adds is a car of this race only while the mod is in force, and never in a
+        // network game (the other machines do not have it).
+        let (cars, limit) = if one {
+            let race_cars = shared.view.get().race_cars.get() as usize;
+            (race_cars.clamp(1, 8), rc2k_core::race::car_def::CARS as u32)
+        } else {
+            (
+                crate::race::race_cars::seats(race),
+                crate::race::active_cars::count() as u32,
+            )
+        };
+        if shared.vars.get().race_car_kinds[..cars]
+            .iter()
+            .any(|kind| kind.get() >= limit)
+        {
+            return Err(BadInput(if one {
+                "a car a mod adds in a network game"
+            } else {
+                "a car that is not one of the cars in force"
+            })
+            .into());
         }
         let first_kind: u32 = if one {
             shared.vars.get().race_car_kinds[chosen as usize].get()

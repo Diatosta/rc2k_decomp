@@ -19,7 +19,9 @@ pub fn take_player_settings(race: &Race, slots: &PlayerSlots) {
 /// The record's fields into the state's settings and results.
 fn copy_player_settings(p: &Player, state: &RaceState) {
     let s = &state.settings;
-    s.car_kind_current.set(p.car_number);
+    // As the other machines see it: a car a mod adds is its model.
+    s.car_kind_current
+        .set(crate::race::active_cars::model_of(p.car_number));
     let car = &s.cars[0];
     car.tyre.set(p.tyre);
     car.brake_balance.set(p.brake_balance);

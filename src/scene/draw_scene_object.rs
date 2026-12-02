@@ -41,13 +41,16 @@ fn texture_set(
             |object| reads.object_tables.object_kind(object),
             |car| {
                 reads.work.has_car_block(car as usize).then(|| {
-                    crate::race::owner_shared::RaceShared::race_car_or_end_in(
-                        reads.work,
-                        reads.car_blocks,
-                        car as usize,
+                    // The Clio's texture set goes with the Clio's model.
+                    crate::race::active_cars::model_of(
+                        crate::race::owner_shared::RaceShared::race_car_or_end_in(
+                            reads.work,
+                            reads.car_blocks,
+                            car as usize,
+                        )
+                        .car_kind
+                        .get(),
                     )
-                    .car_kind
-                    .get()
                 })
             },
         )

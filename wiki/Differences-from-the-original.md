@@ -43,7 +43,7 @@ the switches of the command line are on [Running and options](Running-and-option
   [Saves and files](#saves-and-files).
 - **Mods**: folders (or `.zip` archives) in `mods` whose files replace the game's of the same name, switched on and ordered on the advanced page, at once with no restart; a replay or saved game plays with exactly its own mods: [Mods](Mods).
 - **Rallies from the game's stages in mods**: a mod's `rallies/<id>.toml` adds a rally of six of the game's stages (any order, each way) to the stage choice of single rally and time trial, with records of its own in `var/rc2k_mods.toml`: [Mods](Mods).
-- **Mod rallies in the arcade, and cars changed by mods**: the arcade's level choice lists the first six rallies of the mods after the game's six levels, with scores of their own; a mod's `cars/<NN>.toml` changes figures of one of the game's cars: [Mods](Mods), [Car files](Car-files).
+- **Mod rallies in the arcade, and cars changed by mods**: the arcade's level choice lists the first six rallies of the mods after the game's six levels, with scores of their own; a mod's `cars/<NN>.toml` changes figures of one of the game's cars, and a `cars/<id>.toml` adds a car (up to 14, in every car choice but the network game's, in a replay or a saved game by its id): [Mods](Mods), [Car files](Car-files).
 - **Replays and saved games keep their mods**: refused when the mods that change play differ; a replay checker button in the viewer; saved games also in an own-format file: [Mods](Mods).
 - **Linux, macOS, a handheld and (begun) Android** as well as Windows: [Platforms](#platforms). On Android the race has **touch controls** (a steering area, pedals, handbrake, gears, camera, lights, pause) and the menus take taps and drags: [Android](Android).
 

@@ -35,7 +35,7 @@ pub(super) fn enter_time_trial_best(
         player: 1,
         nationality: p.get().nationality,
         name_id,
-        car: p.get().car_number,
+        car: crate::race::active_cars::model_of(p.get().car_number),
         group: p.get().class,
         name: name_of(&menus.play, &p.get())?,
         entered: None,

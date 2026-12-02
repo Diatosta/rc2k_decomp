@@ -140,9 +140,9 @@ pub fn parts_left(bits: u32) -> u32 {
 }
 
 /// The car kinds with a hit-sound table.
-pub(crate) const SOUND_KINDS: u32 = 0x22;
+pub(crate) const SOUND_KINDS: u32 = crate::race::car_def::MAX_CARS as u32;
 
-/// Whether a car kind has sounds for its hit parts: below `SOUND_KINDS` and its entry not 0.
+/// Whether a car kind has sounds for its hit parts: a car of the tables and its entry not 0.
 pub fn has_hit_sounds(kind: u32, entry: impl FnOnce(u32) -> u32) -> bool {
     kind < SOUND_KINDS && entry(kind) != 0
 }

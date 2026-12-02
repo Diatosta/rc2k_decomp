@@ -47,7 +47,7 @@ fn car_part_matrices(
     let block_number = race.shared.work.get().block_number(car)?;
     let p = race.frame.cars.car(block_number)?;
     let part = &race.car_parts().cars[block_number];
-    let Some(ax) = axles(race, p.car_kind.get())? else {
+    let Some(ax) = axles(race, crate::race::active_cars::model_of(p.car_kind.get()))? else {
         return Err(BadInput("a car model whose axle scaling would fault").into());
     };
     let shown = &part.shown_engine_speed;

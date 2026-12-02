@@ -31,9 +31,14 @@ pub(crate) fn is_own(id: u32) -> bool {
 pub const MOD_FIRST: u32 = 0x2200;
 pub const MOD_LAST: u32 = 0x22FF;
 
+/// The first and last id of a text a mod's new car has: the car in slot `34 + k` of the cars in
+/// force has its name at `MOD_CAR_FIRST + k`.
+pub const MOD_CAR_FIRST: u32 = 0x2300;
+pub const MOD_CAR_LAST: u32 = 0x23FF;
+
 /// Whether `id` is a mod's text.
 pub(crate) fn is_mod_text(id: u32) -> bool {
-    (MOD_FIRST..=MOD_LAST).contains(&id)
+    (MOD_FIRST..=MOD_LAST).contains(&id) || (MOD_CAR_FIRST..=MOD_CAR_LAST).contains(&id)
 }
 
 /// A page's text ids.

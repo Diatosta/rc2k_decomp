@@ -75,6 +75,8 @@ pub fn run_front_end(o: Owners<'static>) -> Result<(), Refused> {
         .general_volume
         .set(audio.state.master_volume.get());
     crate::menu::drop_missing_controllers::drop_missing_controllers(menus, o.input)?;
+    // The options may have been saved with a car a mod adds, and the mod may be gone.
+    crate::mods::reset_stale_cars(o)?;
     crate::gfx::build_fonts::build_fonts_in(gfx, o.system, o.strings)?;
     // What the start-up found wrong and mended (the options file's bad values): the screen and
     // the fonts are there now.

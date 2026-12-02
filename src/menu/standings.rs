@@ -173,7 +173,7 @@ pub(super) fn as_holder(
 > {
     let row = crate::records::stages_store::HolderRow {
         nation: p.nationality,
-        car: p.car_number,
+        car: crate::race::active_cars::model_of(p.car_number),
         speed: p.figure,
     };
     Ok((row, name_of(play, p)?))
@@ -336,7 +336,7 @@ pub fn enter_best(
         player: n + 1,
         score: score(&p.get()),
         nation: p.get().nationality,
-        car: p.get().car_number,
+        car: crate::race::active_cars::model_of(p.get().car_number),
         group: p.get().class,
         name_id,
         name: name_of(play, &p.get())?,

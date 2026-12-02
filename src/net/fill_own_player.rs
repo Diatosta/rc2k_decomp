@@ -69,8 +69,10 @@ pub fn fill_own_player(
         .write_at(0, &printable, "a printable name")?;
     // The logic is in `rc2k_core::net::record::own_record`.
     let player = slots.records[0].get();
+    // A car a mod adds joins a network game as the car it is made from: the other machines
+    // have not got it.
     let own = record::own_record(
-        player.car_number as u8,
+        crate::race::active_cars::model_of(player.car_number) as u8,
         player.gearing as u8,
         player.nationality as u8,
         race.shared.state.settings.stage.get() as u8,

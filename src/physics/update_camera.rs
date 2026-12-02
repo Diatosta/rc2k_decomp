@@ -113,11 +113,17 @@ pub fn steps(c: &CameraInputs<'_>, scene: &crate::scene::owner::Scene) -> Result
         c.frame_work.borrow_mut().camera_car[k] = c.car.position.bits_at(k);
     }
     let car = c.car.car_kind.get();
-    // The car kind's light record (a kind one past the 34 would read on into the gear figures:
-    // refused).
+    // The light record of the car's model (a model one past the 34 would read on into the gear
+    // figures: refused).
+    let model = crate::race::active_cars::model_of(car);
     let head = c
         .light_records
-        .read(|records| records.records.get(car as usize).map(|record| record.head))
+        .read(|records| {
+            records
+                .records
+                .get(model as usize)
+                .map(|record| record.head)
+        })
         .ok_or(crate::errors::BadInput(
             "a car kind past the 34 light records",
         ))?;

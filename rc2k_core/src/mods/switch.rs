@@ -87,6 +87,17 @@ pub fn room_for_rallies(have: usize, adds: usize) -> Result<(), String> {
     ))
 }
 
+/// Whether a mod adding `adds` cars fits after the `have` already in force; else why not.
+pub fn room_for_cars(have: usize, adds: usize) -> Result<(), String> {
+    let most = crate::race::car_def::MOST_NEW_CARS;
+    if have + adds <= most {
+        return Ok(());
+    }
+    Err(format!(
+        "its {adds} new cars do not fit: the mods before it add {have} and the game has room for {most} in all"
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -181,5 +192,15 @@ mod tests {
         assert!(room_for_rallies(250, 6).is_ok());
         let why = room_for_rallies(250, 7).unwrap_err();
         assert!(why.contains("256") && why.contains("250") && why.contains('7'));
+    }
+
+    #[test]
+    fn the_new_cars_have_room_for_their_slots_and_names() {
+        assert!(room_for_cars(10, 4).is_ok());
+        let why = room_for_cars(10, 5).unwrap_err();
+        assert!(why.contains("14") && why.contains("10") && why.contains('5'));
+        // Each has a text id for its name.
+        let ids = crate::strings::own::MOD_CAR_LAST - crate::strings::own::MOD_CAR_FIRST + 1;
+        assert!(ids as usize >= crate::race::car_def::MOST_NEW_CARS);
     }
 }

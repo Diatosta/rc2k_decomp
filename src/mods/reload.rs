@@ -9,6 +9,7 @@
 //! - the front end's scene (`scene::set_up_front_end_scene`: the menu models and the car models
 //!   the car choice shows, their textures, the kinds' tables `objsinfo`, `carsinfo`, `frntinfo`,
 //!   `extrinfo`);
+//! - the players' cars, which were one of a mod that is gone;
 //! - the rallies' tables and records (`saves::mod_records`).
 //!
 //! What a screen, a film, a tune, a map or a race loads when it is shown or starts needs no
@@ -24,6 +25,7 @@ pub(super) fn run(o: Owners<'static>, reloads: Reloads, rallies: bool) -> Result
     crate::program_log::log(&format!(
         "mods: reading again {reloads:?}, rallies {rallies}"
     ));
+    super::reset_stale_cars(o)?;
     if reloads.language {
         language(o)?;
     }

@@ -148,10 +148,10 @@ pub fn mode_after_switch(before: u32) -> u32 {
 
 pub const SWITCH_HOLD: u32 = 8;
 
-/// Whether the light record keeps its first figure rather than the second: a car below 0x22
+/// Whether the light record keeps its first figure rather than the second: a car of the tables
 /// that `marked` approves (asked only then).
 pub fn keeps_light_figure(car: u32, marked: impl FnOnce() -> u32) -> bool {
-    car < 0x22 && marked() != 0
+    car < crate::race::car_def::MAX_CARS as u32 && marked() != 0
 }
 
 /// Whether the camera shakes: modes 1 ..= 3 with a wheel on the ground.
@@ -172,7 +172,8 @@ mod tests {
         assert!(switch_over(10, 2, 8) && !switch_over(10, 2, 9));
         assert_eq!(mode_after_switch(7), 0);
         assert_eq!(mode_after_switch(6), 6);
-        assert!(!keeps_light_figure(0x22, || panic!()));
+        assert!(!keeps_light_figure(0x30, || panic!()));
+        assert!(keeps_light_figure(0x22, || 1));
         assert!(keeps_light_figure(3, || 1));
         assert!(shakes(2, 0) && !shakes(2, 1) && !shakes(4, 0));
     }

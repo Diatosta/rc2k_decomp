@@ -57,9 +57,11 @@ pub struct CarSpec {
 #[cfg(test)]
 const _: () = assert!(core::mem::size_of::<CarSpec>() == 0xB0);
 
+use rc2k_core::race::car_def::MAX_CARS;
+
 /// The car kinds' records.
 pub struct CarSpecs {
-    pub cars: [CarSpec; 34],
+    pub cars: [CarSpec; MAX_CARS],
 }
 
 impl CarSpec {
@@ -99,9 +101,9 @@ impl CarSpec {
 }
 
 impl CarSpecs {
-    /// The records of `cars`, which are the game's 34.
+    /// The records of `cars`: the game's 34 and the cars mods add.
     pub fn of(cars: &[rc2k_core::race::car_def::CarDef]) -> Self {
-        let mut records = [const { CarSpec::from_row(&[0; 24], &[0; 38]) }; 34];
+        let mut records = [const { CarSpec::from_row(&[0; 24], &[0; 38]) }; MAX_CARS];
         for (record, car) in records.iter_mut().zip(cars) {
             *record = CarSpec::from_row(&car.name, &car.spec);
         }
@@ -141,6 +143,7 @@ mod tests {
         let bytes: Vec<u8> = CarSpecs::of(&rc2k_core::race::car_def::original_cars())
             .cars
             .iter()
+            .take(34)
             .flat_map(record_bytes)
             .collect();
         let mut hash = 0xcbf2_9ce4_8422_2325_u64;
