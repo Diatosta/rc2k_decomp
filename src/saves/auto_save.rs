@@ -287,6 +287,10 @@ pub fn save_replay(o: Owners<'static>) -> Result<(), Refused> {
         return Ok(());
     }
     let race = o.race;
+    if crate::drive::teleport::teleported() {
+        crate::program_log::log("saves: no auto replay: a car was teleported in the race");
+        return Ok(());
+    }
     let recorded = !race.shared.state.data().settings.no_replay_set()
         && race.shared.replay_file().replay_closed == 1;
     if !recorded

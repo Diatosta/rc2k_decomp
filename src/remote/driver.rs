@@ -642,6 +642,11 @@ fn run(o: &Owners<'static>, line: &str) {
                 crate::clock::game_speed::set_speed(n);
                 "ok".to_string()
             }),
+        // The first player's car put on a checkpoint (the debug window's teleport).
+        ("teleport", [n]) => n.parse::<u32>().ok().map(|n| {
+            crate::drive::teleport::request(n);
+            "ok".to_string()
+        }),
         // The 3D's renderer swapped in game: `gpu`, `gl` or `software`.
         ("renderer", [name]) => crate::render::choice::parse(name).map(|wish| {
             #[cfg(not(handheld))]

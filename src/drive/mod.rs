@@ -82,6 +82,7 @@ mod start_cars_behind;
 pub(crate) mod steer_inputs;
 pub(crate) mod store_car;
 mod store_first_car;
+pub(crate) mod teleport;
 mod two_car_order;
 pub(crate) mod tyre_change_screen;
 mod tyre_parts;

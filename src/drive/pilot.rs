@@ -52,6 +52,7 @@ pub fn direct() -> bool {
 
 /// A new race: no car driven yet.
 pub fn new_race() {
+    crate::drive::teleport::new_race();
     *DRIVEN
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = DrivenCars::NONE;
@@ -65,13 +66,14 @@ pub fn counts(car: u32) -> bool {
         .counts(car)
 }
 
-fn note_driven(car: u32) {
+/// Car `car`'s race does not count for the records from now on, for `why` (logged the first time).
+pub fn note_uncounted(car: u32, why: &str) {
     let mut driven = DRIVEN
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     if driven.counts(car) {
         crate::program_log::log(&format!(
-            "drive: the computer drove car {car}: its race does not count for the records"
+            "drive: {why} car {car}: its race does not count for the records"
         ));
     }
     driven.note(car);
@@ -148,7 +150,7 @@ pub fn take_wheel(
         return Err(BadInput("no checkpoints for the computer's driving").into());
     }
     let car = shared.work().current_car;
-    note_driven(car);
+    note_uncounted(car, "the computer drove");
     shared.work_mut().driver_slot = car;
     crate::drive::start_blend::start_blend(race, scene);
     // A player's car has no computer's skill (its blend near 0 holds the wanted speed down), so

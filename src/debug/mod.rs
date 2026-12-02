@@ -71,6 +71,8 @@ mod row_cells;
 pub(crate) mod screens;
 #[cfg(debug_ui)]
 mod switches;
+#[cfg(debug_ui)]
+mod teleport_page;
 pub(crate) mod timing;
 #[cfg(debug_ui)]
 pub(crate) mod ui;

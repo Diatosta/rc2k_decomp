@@ -288,6 +288,9 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
                 if let Some(_tab) = ui.tab_item("Driving") {
                     body(ui, || crate::debug::driving::tab(ui));
                 }
+                if let Some(_tab) = ui.tab_item("Teleport") {
+                    body(ui, || crate::debug::teleport_page::tab(race, ui));
+                }
                 if let Some(_tab) = ui.tab_item("Rivals") {
                     body(ui, || rivals((*o).string_owners(), &race.physics, ui));
                 }

@@ -311,7 +311,10 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
 - The developers' debug pages are a window over the game ([The debug window](The-debug-window));
   not on 32-bit Windows or the handheld. Its Driving tab puts the computer driver at the players'
   wheels and runs the game 1x to 16x, at any moment of a race; a race the computer drove does not
-  count for the times and records, and a replay of it plays back as driven.
+  count for the times and records, and a replay of it plays back as driven. Its Teleport tab puts
+  the first player's car on a checkpoint (a click on the plan of the line, a number, the stage's
+  start); a race with a teleport does not count either and its replay is not saved
+  by itself.
 
 ## Sound
 
