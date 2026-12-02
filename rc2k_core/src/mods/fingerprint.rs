@@ -35,6 +35,28 @@ pub enum Area {
 }
 
 impl Area {
+    /// Every area, in the order that numbers them (`bit`): never reordered, replays and saved games
+    /// keep the numbers.
+    pub const ALL: [Area; 12] = [
+        Area::Courses,
+        Area::CarModels,
+        Area::SceneryModels,
+        Area::Models,
+        Area::Unread,
+        Area::Pictures,
+        Area::Sounds,
+        Area::Music,
+        Area::Films,
+        Area::Maps,
+        Area::Language,
+        Area::Tables,
+    ];
+
+    /// The area's bit in a set of areas kept in a file.
+    pub fn bit(self) -> u32 {
+        1 << Area::ALL.iter().position(|&a| a == self).unwrap_or(0)
+    }
+
     /// The area of the file with this key (`overlay::key`).
     pub fn of(key: &str) -> Area {
         let under = |folder: &str| key.starts_with(folder);

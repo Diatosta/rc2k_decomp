@@ -20,7 +20,7 @@ use crate::race::replay_path::replay_path;
 use rc2k_core::race::viewer_flow::{HEADER_LEN, INDEX_LEN};
 
 /// How opening a replay went.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Opened {
     /// The replay is open.
     Yes,
@@ -28,12 +28,15 @@ pub enum Opened {
     Missing,
     /// The file exists but cannot be used.
     Damaged,
+    /// The replay was made with mods that play differently from those in force (the reason, in
+    /// words).
+    Refused(String),
 }
 
 impl Opened {
     /// Whether the replay did not open.
-    pub fn failed(self) -> bool {
-        self != Opened::Yes
+    pub fn failed(&self) -> bool {
+        *self != Opened::Yes
     }
 }
 
@@ -117,7 +120,7 @@ pub fn open_viewed_replay(
         rc2k_core::race::replay::read_version(shared.replays().header.get_u32(8)) == Some(true),
     );
     // A replay of the own format has its cars after the header and a tail to each block.
-    let own = shared.replays().header.get_u32(8) == rc2k_core::race::replay_v2::VERSION;
+    let own = rc2k_core::race::replay_v2::is_own_version(shared.replays().header.get_u32(8));
     race.viewer_buffers().v2.set(own);
     {
         let mut v2 = replay.v2().lock();
@@ -138,6 +141,20 @@ pub fn open_viewed_replay(
             return failed();
         };
         replay.v2().lock().ext = Some(extension);
+    }
+    // The mods the replay was made with must play as they did.
+    let made_with = replay
+        .v2()
+        .lock()
+        .ext
+        .as_ref()
+        .map(|e| e.mods.clone())
+        .unwrap_or_default();
+    if let Some(why) = rc2k_core::mods::record::check(&made_with, &crate::mods::records()).refusal()
+    {
+        crate::program_log::log(&format!("replay refused: {why}"));
+        crate::race::close_viewed_replay::close_viewed_replay(race)?;
+        return Ok(Opened::Refused(why));
     }
     // The index is the file's last bytes: 0x3850 bytes in the old format, larger in the own one.
     let (index_len, most) = if own {

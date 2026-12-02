@@ -42,6 +42,7 @@ the switches of the command line are on [Running and options](Running-and-option
 - **Errors shown on a panel** in the window, and damaged files no longer ending the game:
   [Saves and files](#saves-and-files).
 - **Mods**: folders (or `.zip` archives) in `mods` whose files replace the game's of the same name, switched on and ordered on the advanced page, from the next start: [Mods](Mods).
+- **Replays and saved games keep their mods**: refused when the mods that change play differ; a replay checker button in the viewer; saved games also in an own-format file: [Mods](Mods).
 - **Linux, macOS, a handheld and (begun) Android** as well as Windows: [Platforms](#platforms). On Android the race has **touch controls** (a steering area, pedals, handbrake, gears, camera, lights, pause) and the menus take taps and drags: [Android](Android).
 
 ## What is underneath
@@ -286,6 +287,11 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
   [--fps N] [--quality low|medium|high|best] [--no-sound] [--from SECONDS] [--to SECONDS]` does it
   without a window (the part ends at the whole second after `--to`). The video is written through an
   `ffmpeg` on the path (H.264 with AAC sound when it has them).
+- **Replays and saved games made with mods** (see [Mods](Mods)) keep the mods they were made with and are refused,
+  with the reason, when the mods that change how the game plays are not the same. The viewer has a **mods** button
+  (a replay checker) that says what a replay was made with. **Saved games** are also written in a file of the
+  project's own format (`svgameNN.rc2s`, read back first); the original's file is still written beside it for a game
+  played with no mod that changes play, byte for byte as before.
 - **`--replay <slot|file>`** starts a saved replay at once, `--then menus` or `--then quit`.
 - **Every race is recorded in a replay format of its own** (see [Replay files](Replay-files)): up to eight cars,
   all of them recorded, the computer's cars and the other machines' cars of a network race too (their motion is

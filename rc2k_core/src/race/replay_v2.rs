@@ -7,7 +7,10 @@
 //! - the extension at 0x430: sections of (tag, length, bytes), each padded to a dword, so that a
 //!   later version can add sections and an older reader skips what it does not know: `CARS`
 //!   (the cars: model, kind, how recorded, name), `BLKS` (the layout of a block), `NEXT` (what
-//!   playback of sound for more than two cars and of a split screen will need);
+//!   playback of sound for more than two cars and of a split screen will need), and, only for a
+//!   race made with mods, `MODS` (each mod in force: `rc2k_core::mods::record`). A race made with a
+//!   mod that changes how the game plays has the version `VERSION_MODDED`, so a program that
+//!   does not know mods refuses it; a race made with no mod is written as it always was;
 //! - the blocks, one second each, as in the first format's file: the first format's block of
 //!   `EXTENDED_FRAME_BYTES` (cars 0 .. 3 as their state at the second's start, the loose parts, the
 //!   computer driver's state, and the inputs of cars 0 .. 3 for the second's hundred steps), then
@@ -20,12 +23,21 @@
 //! The blocks are packed by runs and indexed as the first format's are, so the viewer's cutting,
 //! pasting and camera editing work on them unchanged.
 
+use crate::mods::record::{self, ModRecord};
 use crate::race::replay::HEADER_MAGIC;
 
 /// The header's first dword of a replay of this format, "RC2R".
 pub const MAGIC: u32 = 0x5232_4352;
 /// The header's version (the first format's are 0x50400 and 0x50401).
 pub const VERSION: u32 = 0x0002_0000;
+/// The header's version of a replay made with a mod that changes how the game plays: a program that
+/// does not know mods refuses the file instead of playing it with the wrong content.
+pub const VERSION_MODDED: u32 = 0x0002_0001;
+
+/// Whether `version` is one of this format's.
+pub fn is_own_version(version: u32) -> bool {
+    version == VERSION || version == VERSION_MODDED
+}
 /// Where the header keeps the extension's length (the first format's header has zero there).
 pub const EXT_LEN_AT: usize = 0x1B0;
 /// The header's bytes before the extension.
@@ -478,11 +490,14 @@ impl CarEntry {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Extension {
     pub cars: Vec<CarEntry>,
+    /// The mods in force when the race was made, in their order (none: the game's own files).
+    pub mods: Vec<ModRecord>,
 }
 
 const TAG_CARS: [u8; 4] = *b"CARS";
 const TAG_BLKS: [u8; 4] = *b"BLKS";
 const TAG_NEXT: [u8; 4] = *b"NEXT";
+const TAG_MODS: [u8; 4] = *b"MODS";
 
 /// What the sound for more than two cars and the split-screen replay use, in words: kept in the
 /// file as the `NEXT` section so that a reader sees it. Every car's engine, gear and speed
@@ -526,14 +541,27 @@ impl Extension {
         }
         put_section(&mut out, TAG_BLKS, &blks);
         put_section(&mut out, TAG_NEXT, NEXT_TEXT);
+        if !self.mods.is_empty() {
+            put_section(&mut out, TAG_MODS, &record::to_bytes(&self.mods));
+        }
         out
+    }
+
+    /// The header's version a file with this extension has: `VERSION_MODDED` when a mod changed how
+    /// the game plays.
+    pub fn version(&self) -> u32 {
+        if self.mods.iter().any(ModRecord::changes_play) {
+            VERSION_MODDED
+        } else {
+            VERSION
+        }
     }
 
     /// The extension from its bytes: the sections it knows, the others skipped; none when the
     /// cars are missing or damaged, or the block's layout is not this program's.
     pub fn parse(bytes: &[u8]) -> Option<Self> {
         let mut at = 0;
-        let (mut cars, mut layout_ok) = (None, false);
+        let (mut cars, mut layout_ok, mut mods) = (None, false, Vec::new());
         while at + 8 <= bytes.len() {
             let tag: [u8; 4] = bytes[at..at + 4].try_into().ok()?;
             let len = u32::from_le_bytes(bytes[at + 4..at + 8].try_into().ok()?) as usize;
@@ -541,6 +569,7 @@ impl Extension {
             at += 8 + len.next_multiple_of(4);
             match tag {
                 TAG_CARS => cars = Some(parse_cars(body)?),
+                TAG_MODS => mods = record::from_bytes(body)?,
                 TAG_BLKS => {
                     let w = |k: usize| {
                         u32::from_le_bytes(body[4 * k..4 * k + 4].try_into().expect("4"))
@@ -555,7 +584,7 @@ impl Extension {
                 _ => {}
             }
         }
-        let ext = Extension { cars: cars? };
+        let ext = Extension { cars: cars?, mods };
         layout_ok.then_some(ext)
     }
 
@@ -608,6 +637,13 @@ impl Extension {
     /// elsewhere, and no car recorded by its states.
     pub fn old_format_holds(&self) -> bool {
         self.player_cars().len() <= 2 && self.state_mask() == 0
+    }
+
+    /// Whether the first format's file can hold the race and what it was made with: as
+    /// `old_format_holds`, and made with no mod (that format has no place for them, and its files
+    /// are read by programs that do not know mods).
+    pub fn fits_old_format(&self) -> bool {
+        self.old_format_holds() && self.mods.is_empty()
     }
 
     /// Whether the viewer has more than one layout to choose from: two players or more.
@@ -721,7 +757,7 @@ impl ReplayFile {
                 FileFormat::Original { extra_tape: true },
                 crate::drive::replay_frames::EXTENDED_FRAME_BYTES,
             ),
-            (MAGIC, VERSION) => (FileFormat::Own, BLOCK_BYTES),
+            (MAGIC, v) if is_own_version(v) => (FileFormat::Own, BLOCK_BYTES),
             _ => return None,
         };
         let extension = if format == FileFormat::Own {
@@ -977,6 +1013,7 @@ mod tests {
     #[test]
     fn the_extension_round_trips_and_skips_what_it_does_not_know() {
         let ext = Extension {
+            mods: vec![],
             cars: vec![
                 entry(5, flag::PLAYER | flag::LOCAL | flag::OWN, "Ann"),
                 entry(7, flag::PLAYER | flag::STATES, "Bob"),
@@ -1001,6 +1038,7 @@ mod tests {
     #[test]
     fn a_layout_names_the_player_never_a_computer_car() {
         let ext = Extension {
+            mods: vec![],
             cars: vec![
                 entry(1, flag::COMPUTER | flag::LOCAL, "C"),
                 entry(2, flag::PLAYER | flag::LOCAL, "A"),
@@ -1015,6 +1053,7 @@ mod tests {
         assert_eq!(ext.layout_player(5), None);
         // Three players: each alone, then the first two together, round and round.
         let three = Extension {
+            mods: vec![],
             cars: vec![
                 entry(1, flag::PLAYER, "a"),
                 entry(1, flag::COMPUTER, "x"),
@@ -1042,6 +1081,7 @@ mod tests {
     #[test]
     fn a_local_split_screen_race_has_a_layout_that_shows_every_player() {
         let local = |players: usize, computers: usize| Extension {
+            mods: vec![],
             cars: (0..players)
                 .map(|n| entry(n as u32, flag::PLAYER | flag::LOCAL, "p"))
                 .chain((0..computers).map(|n| entry(n as u32, flag::COMPUTER | flag::LOCAL, "c")))
@@ -1095,6 +1135,7 @@ mod tests {
     #[test]
     fn a_file_of_the_own_format_round_trips_with_every_section() {
         let extension = Extension {
+            mods: vec![],
             cars: vec![
                 entry(5, flag::PLAYER | flag::LOCAL | flag::OWN, "Ann"),
                 entry(7, flag::PLAYER | flag::STATES, "Bob"),
@@ -1128,6 +1169,7 @@ mod tests {
             format: FileFormat::Own,
             header: header(MAGIC, VERSION),
             extension: Some(Extension {
+                mods: vec![],
                 cars: vec![entry(5, flag::PLAYER | flag::LOCAL, "Ann")],
             }),
             blocks: vec![vec![0u8; BLOCK_BYTES]],
@@ -1180,5 +1222,71 @@ mod tests {
         assert!(is_replay_magic(HEADER_MAGIC) && is_replay_magic(MAGIC));
         assert_eq!(&MAGIC.to_le_bytes(), b"RC2R");
         assert_eq!(BLOCK_BYTES, 0x2E50 + TAIL_BYTES);
+    }
+
+    fn mod_record(id: &str, areas: &[crate::mods::fingerprint::Area]) -> ModRecord {
+        ModRecord {
+            id: crate::mods::id::ModId::new(id).unwrap(),
+            version: crate::mods::manifest::Version {
+                major: 1,
+                minor: 2,
+                patch: 3,
+            },
+            fingerprint: crate::mods::fingerprint::Fingerprint(0x0123_4567_89AB_CDEF),
+            areas: ModRecord::area_bits(areas.iter().copied()),
+        }
+    }
+
+    /// A race made with no mod is written as it always was (no section, the first version).
+    #[test]
+    fn a_vanilla_extension_has_no_mods_section_and_the_old_version() {
+        let ext = Extension {
+            cars: vec![entry(5, flag::PLAYER | flag::LOCAL | flag::OWN, "Ann")],
+            mods: vec![],
+        };
+        let bytes = ext.to_bytes();
+        assert!(!bytes.windows(4).any(|w| w == b"MODS"));
+        assert_eq!(ext.version(), VERSION);
+        assert_eq!(Extension::parse(&bytes), Some(ext));
+    }
+
+    #[test]
+    fn the_mods_section_round_trips_and_the_version_follows_the_behaviour() {
+        use crate::mods::fingerprint::Area;
+        let mut ext = Extension {
+            cars: vec![entry(5, flag::PLAYER | flag::LOCAL | flag::OWN, "Ann")],
+            mods: vec![mod_record("skins", &[Area::Pictures, Area::Sounds])],
+        };
+        // Looks only: the first version stays, so an older program still plays it.
+        assert_eq!(ext.version(), VERSION);
+        assert_eq!(Extension::parse(&ext.to_bytes()), Some(ext.clone()));
+        ext.mods.push(mod_record("wales", &[Area::Courses]));
+        assert_eq!(ext.version(), VERSION_MODDED);
+        let back = Extension::parse(&ext.to_bytes()).expect("reads");
+        assert_eq!(back, ext);
+        // A damaged section refuses the whole extension.
+        let mut bytes = ext.to_bytes();
+        let at = bytes.windows(4).position(|w| w == b"MODS").unwrap();
+        bytes[at + 8] = 200;
+        assert_eq!(Extension::parse(&bytes), None);
+    }
+
+    #[test]
+    fn a_modded_file_has_its_own_version_and_reads_back() {
+        use crate::mods::fingerprint::Area;
+        let extension = Extension {
+            cars: vec![entry(5, flag::PLAYER | flag::LOCAL, "Ann")],
+            mods: vec![mod_record("wales", &[Area::Courses])],
+        };
+        let file = ReplayFile {
+            format: FileFormat::Own,
+            header: header(MAGIC, extension.version()),
+            extension: Some(extension),
+            blocks: vec![block(BLOCK_BYTES, 1)],
+        };
+        let back = ReplayFile::parse(&file.to_bytes()).expect("reads");
+        assert_eq!(dword_at(&back.header, 8), Some(VERSION_MODDED));
+        assert_eq!(back.extension, file.extension);
+        assert!(is_own_version(VERSION_MODDED) && !is_own_version(0x0002_0002));
     }
 }

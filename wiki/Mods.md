@@ -180,12 +180,29 @@ films, the menus' models, maps and language files are looks and do not count, so
 names (in lower case, `/`) and bytes, in the order of the names, so the order a folder is read in
 does not matter and it is the same on every system. The Console tab of the debug window shows it.
 
+## Replays and saved games made with mods
+
+A replay or a saved game made with mods keeps them: each mod in force with its id, version, the fingerprint of its
+behaviour files and the areas it has files in (nothing is kept of a race made with no mod, so those files are as
+ever). A mod that **changes play** is one with files in the courses, car models, scenery models or data files; a
+**looks only** mod has pictures, sounds, tunes, films, menu models, maps or language files.
+
+- A replay or a saved game is played again only when the mods that change play are the same (by fingerprint; another
+  version with the same files is the same), in the same order, with no other mod that changes play on. Otherwise it is
+  refused and the reason is shown. Looks never matter.
+- A replay of a race with a mod that changes play has the version `0x00020001`, so an older program refuses it; it is
+  never written in the original's format. A saved game with one is written in the own format only.
+- The viewer's **mods** button opens the replay checker: "Unmodified", or each mod, its version, looks or play (and
+  which areas), whether this install has the same, and what is missing or different.
+
+See [Replay files](Replay-files) and [Saved games](Saved-games) for the bytes.
+
 ## The debug window's Console tab
 
 The tab lists each mod with its state, what it holds, its fingerprint and, for a refused one, the
 reason; under it are the last 400 lines of the program's log (`rc2k.log`), where the load is
 written too.
 
-Code: `rc2k_core/src/mods/` (the rules, `looks.rs` the checks of pictures, sounds and models, `zip.rs` the archive reader on `miniz_oxide`: no new library, so it builds on every platform including the web), `src/mods/` (reading the folders and archives), `src/files/resolve_path.rs`
+Code: `rc2k_core/src/mods/` (the rules, `record.rs` what replays and saves keep and the check, `looks.rs` the checks of pictures, sounds and models, `zip.rs` the archive reader on `miniz_oxide`: no new library, so it builds on every platform including the web), `src/mods/` (reading the folders and archives), `src/files/resolve_path.rs`
 and `rc2k_core/src/files/paths.rs` (the overlay), `src/menu/advanced_items.rs`,
 `src/screens/advanced_page.rs` (the page), `src/debug/console.rs`.

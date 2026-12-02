@@ -273,6 +273,33 @@ pub fn rows() -> Vec<Row> {
         .map_or_else(Vec::new, |s| rows_of(&s.folders, &s.list, &s.in_force))
 }
 
+/// The mods in force this run, in their order, as a replay or a saved game keeps them.
+pub fn records() -> Vec<rc2k_core::mods::record::ModRecord> {
+    use rc2k_core::mods::record::ModRecord;
+    let guard = state();
+    let Some(s) = guard.as_ref() else {
+        return Vec::new();
+    };
+    s.in_force
+        .iter()
+        .filter_map(|id| {
+            let Some(Folder {
+                result: Ok(accepted),
+                ..
+            }) = s.folders.iter().find(|f| &f.id == id)
+            else {
+                return None;
+            };
+            Some(ModRecord {
+                id: accepted.manifest.id.clone(),
+                version: accepted.manifest.version,
+                fingerprint: accepted.fingerprint,
+                areas: ModRecord::area_bits(accepted.holds.iter().map(|&(area, _)| area)),
+            })
+        })
+        .collect()
+}
+
 /// The list as it is now, for the options file.
 pub fn list() -> ModList {
     state()
@@ -310,7 +337,7 @@ pub fn move_one(place: usize, later: bool) -> usize {
 
 /// Puts the registry back to nothing when a test that made one ends (the options tests read it).
 #[cfg(test)]
-struct ResetOnDrop;
+pub(crate) struct ResetOnDrop;
 
 #[cfg(test)]
 impl Drop for ResetOnDrop {
@@ -321,7 +348,7 @@ impl Drop for ResetOnDrop {
 
 /// A registry of `folders` and `list` for a test, with the guard that clears it again.
 #[cfg(test)]
-fn set_state_for_test(
+pub(crate) fn set_state_for_test(
     folders: Vec<(String, Result<Accepted, String>)>,
     list: ModList,
 ) -> ResetOnDrop {
@@ -343,11 +370,12 @@ fn set_state_for_test(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use rc2k_core::mods::assess::{Found, assess};
 
-    fn accepted(id: &str, files: &[&str]) -> Result<Accepted, String> {
+    /// A mod of the folder `id` holding `files` (keys), accepted.
+    pub(crate) fn accepted(id: &str, files: &[&str]) -> Result<Accepted, String> {
         let manifest =
             format!("id = \"{id}\"\nname = \"Name {id}\"\nversion = \"1.0.0\"\nauthor = \"A\"\n");
         let files: Vec<String> = files.iter().map(|f| (*f).to_owned()).collect();
@@ -476,5 +504,36 @@ mod tests {
         assert_eq!(move_one(1, true), 2);
         let order: Vec<_> = rows().into_iter().map(|r| r.id).collect();
         assert_eq!(order, ["b", "c", "a"]);
+    }
+
+    #[test]
+    fn the_records_are_the_mods_in_force_in_order_with_their_areas() {
+        use rc2k_core::mods::fingerprint::Area;
+        let _lock = crate::test_support::test_lock();
+        let ids: Vec<String> = ["a", "b", "c"].iter().map(|s| (*s).to_owned()).collect();
+        let folders = vec![
+            ("a".to_owned(), accepted("a", &["files/x.pcx"])),
+            ("b".to_owned(), accepted("b", &["srclvls/level05/cdat00c"])),
+            ("c".to_owned(), accepted("c", &["files/z.pcx"])),
+        ];
+        // `b` first, `c` left off.
+        let list = ModList::default()
+            .arranged(&ids)
+            .toggled(0)
+            .toggled(1)
+            .moved_earlier(1);
+        let _reset = set_state_for_test(folders, list);
+        let records = records();
+        let seen: Vec<_> = records
+            .iter()
+            .map(|r| (r.id.as_str(), r.areas(), r.changes_play()))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                ("b", vec![Area::Courses], true),
+                ("a", vec![Area::Pictures], false)
+            ]
+        );
     }
 }

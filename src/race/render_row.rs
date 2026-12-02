@@ -6,7 +6,12 @@ use crate::errors::Refused;
 use crate::owners::Owners;
 use crate::race::owner::Race;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed};
+
+/// Which button of the row has the highlight.
+const NONE: u8 = 0;
+const RENDER: u8 = 1;
+const MODS: u8 = 2;
 
 /// The render row's state, one per race (`Replay::render_row`).
 pub struct RenderRow {
@@ -14,8 +19,8 @@ pub struct RenderRow {
     /// progress).
     from_block: AtomicU32,
     end_block: AtomicU32,
-    /// The row has the highlight (the lower row's button is not lit then).
-    selected: AtomicBool,
+    /// The button of the row that has the highlight (the lower row's button is not lit then).
+    selected: AtomicU8,
 }
 
 impl RenderRow {
@@ -23,17 +28,37 @@ impl RenderRow {
         RenderRow {
             from_block: AtomicU32::new(0),
             end_block: AtomicU32::new(0),
-            selected: AtomicBool::new(false),
+            selected: AtomicU8::new(NONE),
         }
     }
 }
 
+/// Whether a button of the row has the highlight.
 pub fn selected(race: &Race) -> bool {
-    race.replay.render_row.selected.load(Relaxed)
+    race.replay.render_row.selected.load(Relaxed) != NONE
 }
 
+/// Whether the "render to video" button has it.
+pub fn render_selected(race: &Race) -> bool {
+    race.replay.render_row.selected.load(Relaxed) == RENDER
+}
+
+/// Whether the "mods" button has it.
+pub fn mods_selected(race: &Race) -> bool {
+    race.replay.render_row.selected.load(Relaxed) == MODS
+}
+
+/// The highlight on the "render to video" button, or off the row.
 pub fn select(race: &Race, on: bool) {
-    race.replay.render_row.selected.store(on, Relaxed);
+    race.replay
+        .render_row
+        .selected
+        .store(if on { RENDER } else { NONE }, Relaxed);
+}
+
+/// The highlight on the "mods" button.
+pub fn select_mods(race: &Race) {
+    race.replay.render_row.selected.store(MODS, Relaxed);
 }
 
 /// The render dialog's choices as last made (and read from the options file).

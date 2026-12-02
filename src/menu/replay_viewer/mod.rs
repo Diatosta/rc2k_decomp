@@ -38,6 +38,7 @@ mod list_clear_marks;
 mod list_item_unusable;
 mod list_step;
 mod mark_items;
+pub(crate) mod mods_window;
 mod panel;
 pub(crate) mod render_dialog;
 mod render_progress;
@@ -247,8 +248,10 @@ fn view(race: &'static Race, o: Owners<'static>, start: Start) -> Result<Viewed,
     race.shared.replay_file().viewer_stopped.set(true);
     let opened = open_viewed_replay::open_viewed_replay(race, o.system, slot)?;
     if opened.failed() {
-        if opened == open_viewed_replay::Opened::Damaged {
-            tell_damaged(slot);
+        match &opened {
+            open_viewed_replay::Opened::Damaged => tell_damaged(slot),
+            open_viewed_replay::Opened::Refused(why) => tell_refused(why),
+            _ => {}
         }
         return Ok(Viewed::Nothing);
     }
@@ -381,15 +384,20 @@ fn stopped_key(
             _ => Next::Sound,
         });
     }
-    // The "render to video" row under the buttons: the down arrow from the lower row reaches
-    // it, up or left leaves it, Enter renders.
+    // The row under the buttons ("render to video", then "mods"): the down arrow from the lower row
+    // reaches it, up leaves it, left and right go between its buttons, Enter does what the
+    // button does.
     use crate::menu::replay_viewer::render_row::{
-        KEY_DOWN, KEY_ENTER, KEY_LEFT, KEY_UP, LOWER_ROW,
+        KEY_DOWN, KEY_ENTER, KEY_LEFT, KEY_RIGHT, KEY_UP, LOWER_ROW, OFFERED,
     };
-    if crate::race::render_row::selected(race) {
+    if crate::race::render_row::render_selected(race) {
         return Ok(match key {
             KEY_UP | KEY_LEFT => {
                 crate::race::render_row::select(race, false);
+                Next::Mark
+            }
+            KEY_RIGHT => {
+                crate::race::render_row::select_mods(race);
                 Next::Mark
             }
             KEY_ENTER => {
@@ -400,16 +408,36 @@ fn stopped_key(
             _ => Next::Sound,
         });
     }
+    if crate::race::render_row::mods_selected(race) {
+        return Ok(match key {
+            KEY_UP => {
+                crate::race::render_row::select(race, false);
+                Next::Mark
+            }
+            KEY_LEFT => {
+                crate::race::render_row::select(race, OFFERED);
+                Next::Mark
+            }
+            KEY_ENTER => {
+                crate::menu::replay_viewer::mods_window::show(race);
+                Next::Mark
+            }
+            _ => Next::Sound,
+        });
+    }
     // Down from the lower row, or from an upper-row button whose way down is not open (the table
-    // has none, or the button under it is greyed): the render button, before the list moves the
-    // highlight sideways to some other button.
+    // has none, or the button under it is greyed): the row's first button, before the list moves
+    // the highlight sideways to some other button.
     if key == KEY_DOWN
-        && crate::menu::replay_viewer::render_row::OFFERED
         && race.shared.replay_file().index.block_count.get() != 0
         && (LOWER_ROW.contains(&list_state.read().choice)
             || way_down_closed(list, list_state.read().choice)?)
     {
-        crate::race::render_row::select(race, true);
+        if OFFERED {
+            crate::race::render_row::select(race, true);
+        } else {
+            crate::race::render_row::select_mods(race);
+        }
         return Ok(Next::Mark);
     }
     let stepped = crate::menu::replay_viewer::list_step::list_step(
@@ -520,4 +548,9 @@ pub(super) fn tell_damaged(slot: u32) {
             &(slot + 1).to_string(),
         );
     }
+}
+
+/// Tells the player why a replay cannot be played with the mods in force.
+pub(super) fn tell_refused(why: &str) {
+    crate::error_dialog::notice(&format!("This replay cannot be played here: {why}."));
 }

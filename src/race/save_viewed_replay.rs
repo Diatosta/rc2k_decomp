@@ -73,7 +73,7 @@ enum Format {
 }
 
 /// Whether it was saved. A replay of the own format is saved in it and, when the old format can
-/// hold the race (`Extension::old_format_holds`), also in the old format beside it, each in the
+/// hold the race (`Extension::fits_old_format`: no mod either), also in the old format beside it, each in the
 /// slot's file of its kind (`race::replay_path`); the other kind of file the slot may have is
 /// taken away, so that the slot holds what was saved. A replay of the old format is saved
 /// as it was.
@@ -94,7 +94,7 @@ fn save(race: &Race, system: &System, slot: u32) -> Result<bool, Refused> {
         .lock()
         .ext
         .as_ref()
-        .is_some_and(rc2k_core::race::replay_v2::Extension::old_format_holds);
+        .is_some_and(rc2k_core::race::replay_v2::Extension::fits_old_format);
     if !save_file(race, system, slot, &own_format(&path), Format::Own)? {
         return Ok(false);
     }
@@ -127,7 +127,16 @@ fn save_file(
     let header = &shared.replays().header;
     // The saved file has the version of the blocks it is made of.
     let words = match format {
-        Format::Own => [MAGIC, 0, VERSION],
+        Format::Own => [
+            MAGIC,
+            0,
+            replay
+                .v2()
+                .lock()
+                .ext
+                .as_ref()
+                .map_or(VERSION, rc2k_core::race::replay_v2::Extension::version),
+        ],
         Format::Old { extra_tape } => rc2k_core::race::viewer_flow::saved_header(extra_tape),
     };
     for (k, word) in words.into_iter().enumerate() {

@@ -6,6 +6,7 @@ pub mod defaults;
 pub mod entries;
 pub mod kept;
 pub mod name_id;
+pub mod own_savegame;
 pub mod rankings;
 pub mod savegame;
 pub mod scores;
