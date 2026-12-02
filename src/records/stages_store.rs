@@ -1746,9 +1746,15 @@ impl StageTables {
         listed_table(entry)
     }
 
-    /// Arcade level `level`'s event table; refused for a level past the six (the -1 ends the
-    /// list).
+    /// Arcade level `level`'s event table: the game's six levels', then the mods' rallies';
+    /// refused for a level past those (the -1 ends the game's list).
     pub fn level_table(&self, level: u32) -> Result<RecordTable, BadInput> {
+        // Past the game's levels are the mods' rallies, a level each.
+        if let Some(k) = rc2k_core::menu::arcade::mod_rally_of_level(level)
+            && k < self.mod_rally_count()
+        {
+            return Ok(RecordTable::Mod(k));
+        }
         let entry = LEVEL_TABLES
             .get(level as usize)
             .ok_or(BadInput("an arcade level past the list"))?;

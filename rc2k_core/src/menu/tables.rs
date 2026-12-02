@@ -84,7 +84,7 @@ mod tests {
     #[test]
     fn counts() {
         assert_eq!(MENUS.len(), 99);
-        assert_eq!(MENUS.iter().map(|m| m.items.len()).sum::<usize>(), 606);
+        assert_eq!(MENUS.iter().map(|m| m.items.len()).sum::<usize>(), 612);
         assert_eq!(MENUS.iter().filter(|m| !m.referenced).count(), 8);
         assert_eq!(LISTS.len(), 304);
         assert_eq!(LISTS.iter().filter(|l| !l.referenced).count(), 10);
@@ -110,7 +110,8 @@ mod tests {
         );
     }
 
-    const FROZEN_MENUS: u64 = 0x8712_6bad_86cb_927f;
+    // The arcade menu has six more items, for the mods' rallies; the rest is as it was.
+    const FROZEN_MENUS: u64 = 0xe3df_d22d_732b_b919;
     const FROZEN_LISTS: u64 = 0xa9db_5fd8_cdce_a49a;
 
     /// The options menu: its items from advanced to back follow in both directions.

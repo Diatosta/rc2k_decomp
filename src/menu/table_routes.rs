@@ -194,6 +194,7 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
             player_actions::player_car_specs(menus, u32::from(n), &Entry::new(o))
         }
         ItemFn::ArcadeLevel(level) => arcade_levels::arcade_level(o, u32::from(level)),
+        ItemFn::ModArcade(n) => arcade_levels::mod_arcade(o, u32::from(n)),
         ItemFn::StartEvent(event, seats) => start_events::start_event_item(o, event, seats),
         ItemFn::FlipCodriver => flip_codriver::flip_codriver(menus).map(|_| ()),
         ItemFn::BeginPlayerName => begin_player_name::begin_player_name(menus).map(|_| ()),

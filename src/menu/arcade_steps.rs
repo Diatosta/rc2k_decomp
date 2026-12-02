@@ -14,7 +14,7 @@
 //!   car list (the added car gets no new end mark, kept as is); `secret_car_list`.
 //!
 //! The entries' logic is `rc2k_core::menu::bests` and `rc2k_core::menu::standings`; this file
-//! reads and writes the game's memory for it. Refusals (before anything): a level past 5, a
+//! reads and writes the game's memory for it. Refusals (before anything): a level past the game's and the mods', a
 //! stage past 6, a missing record or table, a current player past 3 or missing, a null name, a
 //! list without its end in 0x28 (0x30 for the carousel's list) entries, a shown car past the
 //! list.
@@ -33,11 +33,12 @@ use rc2k_core::menu::{bests, standings};
 const CARS_LEN: u32 = 0x28;
 const SHOWN_LIST_LEN: u32 = 0x30;
 
-/// The stage's record: the level's table row for the stage.
+/// The stage's record: the level's table row for the stage (the level is the game's 0 .. 5 or a
+/// mod rally's).
 fn stage_record(play: &Play, system: &System) -> Result<RecordRef, Refused> {
     let (level, stage) = play.arcade.position();
-    if level > 5 || stage > 6 {
-        return Err(BadInput("an arcade level past 5 or stage past 6").into());
+    if stage > 6 {
+        return Err(BadInput("an arcade stage past 6").into());
     }
     let stages = &system.records().stage_tables;
     Ok(crate::records::stages_store::row(
@@ -60,7 +61,7 @@ fn with_course_times<R>(
         .event_slot() as usize;
     Ok(tables
         .course_times
-        .with(|t| t.stages.get_mut(course).map(f))?
+        .with(|t| t.at_mut(course).map(f))?
         .ok_or(BadInput("a course past the best times"))?)
 }
 
@@ -71,14 +72,13 @@ fn with_level_scores<R>(
     f: impl FnOnce(&mut rc2k_core::saves::entries::List) -> R,
 ) -> Result<R, Refused> {
     let level = play.arcade.read().level;
-    if level > 5 {
-        return Err(BadInput("an arcade level past 5").into());
-    }
     let scores = &tables.level_scores;
     if !scores.is_taken() {
         return Err(BadInput("no best scores").into());
     }
-    Ok(scores.with(|t| f(&mut t.levels[level as usize]))?)
+    scores
+        .with(|t| t.level_mut(level as usize).map(f))?
+        .ok_or_else(|| BadInput("an arcade level past the scores' lists").into())
 }
 
 fn current(menus: &Menus) -> Result<(u32, crate::menu::standings::PlayerCell<'_>), Refused> {

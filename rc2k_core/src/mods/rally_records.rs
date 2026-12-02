@@ -12,6 +12,8 @@
 //! id = "tours:grand"
 //! fingerprint = "0123456789abcdef"
 //!
+//! scores = "<hex>"              # the rally's ten best arcade scores (absent: not kept yet)
+//!
 //! [[rally.stage]]               # six, in the rally's order
 //! times = ["<hex>", ...]       # four times ten best times, one per table of times
 //! holders = [ ... ]             # the record holders' words (`HOLDER_WORDS` of the stage's record)
@@ -19,7 +21,7 @@
 
 use super::fingerprint::Fingerprint;
 use super::rally::STAGES;
-use crate::saves::entries::STAGE_LEN;
+use crate::saves::entries::{ENTRY_LEN, PER_LIST, STAGE_LEN};
 use serde::{Deserialize, Serialize};
 
 /// The file's version.
@@ -41,12 +43,18 @@ pub struct StageRecords {
     pub holders: [u32; HOLDER_WORDS.len()],
 }
 
+/// The bytes of a rally's ten best arcade scores, as the game's file holds them.
+pub const SCORES_LEN: usize = PER_LIST * ENTRY_LEN;
+
 /// One rally's records.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RallyRecords {
     pub id: String,
     pub fingerprint: Fingerprint,
     pub stages: [StageRecords; STAGES],
+    /// The ten best arcade scores (`SCORES_LEN` bytes); none when the rally was never put in the
+    /// arcade's records (a file of an earlier version).
+    pub scores: Option<Vec<u8>>,
 }
 
 /// The file.
@@ -67,6 +75,8 @@ struct RawStage {
 struct RawRally {
     id: String,
     fingerprint: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    scores: Option<String>,
     stage: Vec<RawStage>,
 }
 
@@ -128,10 +138,19 @@ impl RecordsFile {
             }
             let stages = <[StageRecords; STAGES]>::try_from(stages)
                 .map_err(|_| bad("it does not have six stages"))?;
+            let scores = match &r.scores {
+                None => None,
+                Some(text) => Some(
+                    unhex(text)
+                        .filter(|b| b.len() == SCORES_LEN)
+                        .ok_or_else(|| bad("the arcade scores are not ten entries"))?,
+                ),
+            };
             rallies.push(RallyRecords {
                 id: r.id.clone(),
                 fingerprint,
                 stages,
+                scores,
             });
         }
         Ok(RecordsFile { rallies })
@@ -147,6 +166,7 @@ impl RecordsFile {
                 .map(|r| RawRally {
                     id: r.id.clone(),
                     fingerprint: format!("{}", r.fingerprint),
+                    scores: r.scores.as_deref().map(hex),
                     stage: r
                         .stages
                         .iter()
@@ -197,6 +217,7 @@ mod tests {
             id: id.to_owned(),
             fingerprint: Fingerprint(fp),
             stages: std::array::from_fn(|k| stage(k as u8)),
+            scores: Some(vec![seed; SCORES_LEN]),
         }
     }
 
@@ -251,6 +272,12 @@ mod tests {
             RecordsFile::parse(&short)
                 .unwrap_err()
                 .contains("four sets")
+        );
+        let short = good.replacen("scores = \"", "scores = \"00", 1);
+        assert!(
+            RecordsFile::parse(&short)
+                .unwrap_err()
+                .contains("arcade scores")
         );
         let twice = format!("{good}\n{}", good.replacen("version = 1\n", "", 1));
         assert!(RecordsFile::parse(&twice).unwrap_err().contains("twice"));

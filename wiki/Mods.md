@@ -200,14 +200,29 @@ and the reason. The rally's content id is `<mod id>:<id>`.
 
 Where it shows: in the stage choice of a single rally and of the time trial, after the game's six rallies (the same
 in both stage sets; the stage panel's "stage 3/6" is the original stage's own number in its rally). The stage page's
-direction for each stage is the rally's, not the set's. The arcade's levels and the championship are the game's own:
-they do not list mod rallies.
+direction for each stage is the rally's, not the set's. The championship is the game's own: it does not list mod
+rallies.
+
+**In the arcade**: the level choice has an object for each of the first six rallies of the mods in force, after the
+game's six (the numbers 1 to 6 again, the rally's name under them). Such a level is open from the start, sets no "level
+won" mark and gives no secret car; its six stages are played in the order and direction the rally has (the cheat that
+turns the arcade's stages round turns them round too), and winning or losing it ends the event, as the game's last
+level does (a lost one can be retried first). Its rivals and start shares are those of the game's arcade level of the
+rally its first stage is in. Its ten best arcade scores are kept, with the rally's stage times, in `var/rc2k_mods.toml`
+(see below); the stage times are the rally's own, shared with the single rally and the time trial. More than six
+rallies are in the stage choice but not in the arcade.
 
 Records: `var/rc2k_mods.toml` keeps, for each rally, the ten best times of each stage in the four tables the stage
-pages and races use, and the stage's two record holders, under the content id and the mod's fingerprint. A rally of a
+pages and races use, and the stage's two record holders, and the ten best arcade scores (`scores`, a file without them
+makes them up), under the content id and the mod's fingerprint. A rally of a
 mod with other behaviour files starts with fresh made-up records, as the game does at first; the old ones are
 replaced when the new are saved, and the game's own `hst.dat` and options are never touched. The file is written
 with the game's other records and kept with the web build's saves.
+
+## Cars
+
+A mod's `cars/<NN>.toml` changes figures of one of the game's cars (power, grip, gears, lights, mud): [Car files](Car-files).
+It changes play, so it is part of the fingerprint.
 
 ## Why a mod is refused
 

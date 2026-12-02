@@ -193,6 +193,7 @@ pub fn start() {
     }
     crate::files::mod_overlay::set(chosen.overlay);
     set_archives(&folders, &chosen.ids);
+    crate::race::active_cars::put_in_force(&car_patches_of(&folders, &chosen.ids));
     *state() = Some(State {
         folders,
         list,
@@ -442,6 +443,26 @@ fn rallies_of(folders: &[Folder], ids: &[String]) -> Vec<ModRally> {
         .collect()
 }
 
+/// The changes to the game's cars the mods `ids` bring, in the mods' order.
+fn car_patches_of(folders: &[Folder], ids: &[String]) -> Vec<rc2k_core::race::car_def::CarPatch> {
+    ids.iter()
+        .filter_map(|id| accepted_of(folders, id))
+        .flat_map(|accepted| accepted.cars.iter().cloned())
+        .collect()
+}
+
+/// How many rallies the mods in force in the menus add.
+pub fn rally_count() -> usize {
+    let guard = state();
+    guard.as_ref().map_or(0, |s| {
+        s.menus
+            .iter()
+            .filter_map(|id| accepted_of(&s.folders, id))
+            .map(|m| m.rallies.len())
+            .sum()
+    })
+}
+
 /// The first text id of a rally's name: the rally's place in `rallies()` after it.
 pub fn rally_name_id(place: usize) -> u32 {
     rc2k_core::strings::own::MOD_FIRST + place as u32
@@ -637,6 +658,7 @@ fn put_in_force(reach: Reach, chosen: Chosen) -> Result<(), Refused> {
         };
         crate::files::mod_overlay::set(chosen.overlay);
         set_archives(&s.folders, &chosen.ids);
+        crate::race::active_cars::put_in_force(&car_patches_of(&s.folders, &chosen.ids));
         log(&format!(
             "{} mod(s) in force: {}",
             chosen.ids.len(),
@@ -742,6 +764,42 @@ pub(crate) mod tests {
                 archive: None,
             },
         ]
+    }
+
+    /// A mod of the folder `id` with the car patch `cars/<stem>.toml` of `text`.
+    fn with_car_patch(id: &str, stem: &str, text: &str) -> Folder {
+        let manifest =
+            format!("id = \"{id}\"\nname = \"Name {id}\"\nversion = \"1.0.0\"\nauthor = \"A\"\n");
+        let files = vec![format!("cars/{stem}.toml")];
+        let result = assess(
+            &Found {
+                folder: id,
+                archive: false,
+                manifest: Ok(&manifest),
+                files: &files,
+            },
+            0,
+            &mut |_, _| Ok(text.as_bytes().to_vec()),
+        );
+        Folder {
+            id: id.into(),
+            result,
+            archive: None,
+        }
+    }
+
+    #[test]
+    fn the_car_patches_of_the_mods_in_force_come_in_the_mods_order() {
+        let folders = vec![
+            with_car_patch("a", "03", "[spec]\nengine_top = 9000\n"),
+            with_car_patch("b", "03", "[spec]\nengine_top = 8000\n"),
+        ];
+        let ids = |l: &[&str]| l.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let patches = car_patches_of(&folders, &ids(&["b", "a"]));
+        let cars = rc2k_core::race::car_def::cars_with(&patches);
+        assert_eq!(patches.len(), 2);
+        assert_eq!(cars[3].spec[23], 9000);
+        assert!(car_patches_of(&folders, &[]).is_empty());
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! The arcade start menu's five level items: a level not yet open (the unlock cheat off and its
+//! The arcade start menu's level items (five of the game's, six for the mods' rallies): a level not yet open (the unlock cheat off and its
 //! opened byte not 1) plays the closed sound; an open one is started at its first stage and the
 //! arcade event runs.
 
@@ -25,4 +25,55 @@ pub fn arcade_level(o: Owners<'static>, level: u32) -> Result<(), Refused> {
     play.arcade.start_level(level);
     crate::menu::take_player1_units::take_player1_units(menus, o.strings)?;
     crate::menu::arcade_event::arcade_event(o)
+}
+
+/// Whether the level item `item` (7 to 12) is one of the mods' that has no rally.
+pub(super) fn mod_level_hidden(item: u32) -> bool {
+    item - rc2k_core::menu::arcade::FIRST_MOD_LEVEL
+        > crate::mods::rally_count().min(rc2k_core::menu::arcade::MOST_MOD_LEVELS) as u32
+}
+
+/// The level of the mods' rally `n` (1 .. 6, the menu's items 7 to 12): open from the start, with
+/// no secret car. Refused when there is no such rally (the item is left out of the menu, so no
+/// move reaches it).
+pub fn mod_arcade(o: Owners<'static>, n: u32) -> Result<(), Refused> {
+    use rc2k_core::menu::arcade::FIRST_MOD_LEVEL;
+    if mod_level_hidden(n + FIRST_MOD_LEVEL) {
+        return Err(
+            crate::errors::BadInput("an arcade level of a mod rally that is not there").into(),
+        );
+    }
+    o.menus.play.arcade.start_level(FIRST_MOD_LEVEL + n - 1);
+    crate::menu::take_player1_units::take_player1_units(o.menus, o.strings)?;
+    crate::menu::arcade_event::arcade_event(o)
+}
+
+/// The level whose rival and start-share tables the race of arcade level `level` is read by: the
+/// game's own, or for a mod's level the game's level of its first stage's rally.
+pub(super) fn race_level(o: Owners<'static>, level: u32) -> u32 {
+    let Some(k) = rc2k_core::menu::arcade::mod_rally_of_level(level) else {
+        return level;
+    };
+    // The level was started from a rally of the mods in force, which cannot change during the event.
+    let stages = &o.system.records().stage_tables;
+    rc2k_core::menu::arcade::rival_level(stages.mod_rally(k).original_slots[0])
+}
+
+/// Before a mod level's race: each stage is driven the way its rally says, the other way round
+/// with the cheat that turns the arcade's stages round.
+pub(super) fn set_mod_direction(o: Owners<'static>) -> Result<(), Refused> {
+    let (level, stage) = o.menus.play.arcade.position();
+    if rc2k_core::menu::arcade::mod_rally_of_level(level).is_none() {
+        return Ok(());
+    }
+    let stages = &o.system.records().stage_tables;
+    let record = crate::records::stages_store::row(stages, stages.level_table(level)?, stage)?;
+    let cheat = o.menus.play.cheats.read().cheats & rc2k_core::menu::arcade_event::CHEAT != 0;
+    o.race
+        .shared
+        .state
+        .settings
+        .direction
+        .set(stages.direction_of(record, 1) ^ u32::from(cheat));
+    Ok(())
 }

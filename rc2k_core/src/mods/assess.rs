@@ -9,6 +9,7 @@ use super::looks;
 use super::manifest::Manifest;
 use super::overlay::{ARCHIVE_ENDING, FOLDER, checked_key};
 use super::rally::{Rally, id_of_key};
+use crate::race::car_def::{CarPatch, stem_of_key};
 
 /// A mod that passed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,6 +24,8 @@ pub struct Accepted {
     pub fingerprint: Fingerprint,
     /// The rallies the mod adds (`rallies/<id>.toml`), in the order of their file names.
     pub rallies: Vec<Rally>,
+    /// The changes to the game's cars (`cars/<NN>.toml`), in the order of their file names.
+    pub cars: Vec<CarPatch>,
 }
 
 /// What the overlay's resolved path may hold at most (the game's path buffer).
@@ -134,6 +137,7 @@ pub fn assess(found: &Found<'_>, base_len: usize, read: &mut Read<'_>) -> Result
     let behaviour = behaviour_files(&pairs, read)?;
     let fingerprint = fingerprint(behaviour.iter().map(|(k, b)| (k.as_str(), b.as_slice())));
     let rallies = rallies_of(&manifest.id, &behaviour)?;
+    let cars = cars_of(&behaviour)?;
     let mut holds: Vec<(Area, usize)> = Vec::new();
     for (_, key) in &keyed {
         let area = Area::of(key);
@@ -150,6 +154,7 @@ pub fn assess(found: &Found<'_>, base_len: usize, read: &mut Read<'_>) -> Result
         holds,
         fingerprint,
         rallies,
+        cars,
     })
 }
 
@@ -169,6 +174,23 @@ fn rallies_of(
             let text = std::str::from_utf8(bytes)
                 .map_err(|_| format!("rallies/{id}.toml is not UTF-8 text"))?;
             Rally::parse(mod_id, id, text)
+        })
+        .collect()
+}
+
+/// The car patches among the mod's data files; the first reason one is not a patch the game can use.
+fn cars_of(behaviour: &[(String, Vec<u8>)]) -> Result<Vec<CarPatch>, String> {
+    let mut found: Vec<(&str, &[u8])> = behaviour
+        .iter()
+        .filter_map(|(key, bytes)| Some((stem_of_key(key)?, bytes.as_slice())))
+        .collect();
+    found.sort_unstable_by_key(|(stem, _)| *stem);
+    found
+        .into_iter()
+        .map(|(stem, bytes)| {
+            let text = std::str::from_utf8(bytes)
+                .map_err(|_| format!("cars/{stem}.toml is not UTF-8 text"))?;
+            CarPatch::parse(stem, text)
         })
         .collect()
 }
@@ -441,6 +463,32 @@ mod tests {
         let e = with_rallies(&[("rallies/b.toml", &RALLY.replace("41", "40"))]).unwrap_err();
         assert!(
             e.contains("rallies/b.toml") && e.contains("course 40"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn car_patches_are_read_in_the_order_of_their_names_and_belong_to_the_fingerprint() {
+        let m = with_rallies(&[
+            ("cars/12.toml", "[spec]\nengine_top = 9000\n"),
+            ("cars/03.toml", "[flags]\ngets_mud = false\n"),
+        ])
+        .unwrap();
+        let cars: Vec<_> = m.cars.iter().map(|c| c.car).collect();
+        assert_eq!(cars, [3, 12]);
+        let other = with_rallies(&[
+            ("cars/12.toml", "[spec]\nengine_top = 9001\n"),
+            ("cars/03.toml", "[flags]\ngets_mud = false\n"),
+        ])
+        .unwrap();
+        assert_ne!(m.fingerprint, other.fingerprint);
+    }
+
+    #[test]
+    fn a_bad_car_patch_refuses_its_whole_mod_naming_the_file() {
+        let e = with_rallies(&[("cars/12.toml", "[spec]\ngear_count = 9\n")]).unwrap_err();
+        assert!(
+            e.contains("cars/12.toml") && e.contains("gear_count"),
             "{e}"
         );
     }

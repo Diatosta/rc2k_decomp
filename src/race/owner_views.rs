@@ -84,7 +84,7 @@ impl Race {
 
     /// The surface kinds' tables.
     pub fn kind_tables(&self) -> &'static KindTables {
-        &crate::race::kind_store::KIND_TABLES
+        crate::race::active_cars::kinds()
     }
 
     /// The checkpoints.

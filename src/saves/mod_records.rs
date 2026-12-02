@@ -10,8 +10,10 @@ use crate::owners::Owners;
 use crate::records::mod_rallies::ModRallyTable;
 use crate::records::stages_store::RecordTable;
 use rc2k_core::mods::rally::STAGES;
-use rc2k_core::mods::rally_records::{HOLDER_WORDS, RallyRecords, RecordsFile, SETS, StageRecords};
-use rc2k_core::saves::entries::{BestTime, PER_LIST, TIME_LEN, Times};
+use rc2k_core::mods::rally_records::{
+    HOLDER_WORDS, RallyRecords, RecordsFile, SCORES_LEN, SETS, StageRecords,
+};
+use rc2k_core::saves::entries::{BestTime, ENTRY_LEN, Entry, PER_LIST, TIME_LEN, Times};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The file, in the game's own path form.
@@ -74,6 +76,33 @@ fn gather(o: &Owners<'static>, k: usize, table: &ModRallyTable, n: usize) -> Sta
         times,
         holders: HOLDER_WORDS.map(|w| record.bits(w)),
     }
+}
+
+/// Rally `k`'s ten best arcade scores as the file keeps them.
+fn gather_scores(o: &Owners<'static>, k: usize) -> Option<Vec<u8>> {
+    let list = o
+        .saves
+        .best_tables
+        .level_scores
+        .with(|t| t.made.get(k).copied())
+        .ok()
+        .flatten()?;
+    let mut bytes = vec![0; SCORES_LEN];
+    for (e, at) in list.iter().zip(bytes.as_chunks_mut::<ENTRY_LEN>().0) {
+        e.write(at);
+    }
+    Some(bytes)
+}
+
+/// Rally `k`'s arcade scores put into the table.
+fn apply_scores(o: &Owners<'static>, k: usize, bytes: &[u8]) {
+    let _ = o.saves.best_tables.level_scores.with(|t| {
+        if let Some(list) = t.made.get_mut(k) {
+            for (e, from) in list.iter_mut().zip(bytes.as_chunks::<ENTRY_LEN>().0) {
+                *e = Entry::read(from);
+            }
+        }
+    });
 }
 
 /// `records` put into the tables and the records of rally `k`.
@@ -148,6 +177,28 @@ fn made_up(o: &Owners<'static>, k: usize, table: &ModRallyTable) -> Result<(), R
     Ok(())
 }
 
+/// Made-up arcade scores for rally `k`, as the game makes its levels' (from 100,000 down, a random
+/// driver each). The arcade has room for the first six rallies of the mods.
+fn made_up_scores(o: &Owners<'static>, k: usize) -> Result<(), Refused> {
+    use crate::saves::default_times::{GameSource, to_nowhere};
+    if k >= rc2k_core::menu::arcade::MOST_MOD_LEVELS {
+        return Ok(());
+    }
+    let so = crate::strings::append_string_by_id::StringOwners::of(*o);
+    let entries = rc2k_core::saves::defaults::class_times(&mut GameSource {
+        log: &mut to_nowhere,
+        so,
+        menus: o.menus,
+        race: o.race,
+    })?;
+    o.saves.best_tables.level_scores.with(|t| {
+        if let Some(list) = t.made.get_mut(k) {
+            rc2k_core::saves::entries::fill_made_up_level(list, &entries);
+        }
+    })?;
+    Ok(())
+}
+
 /// Makes the tables' room and the records of every rally of the mods in force, once for each set of
 /// mods in force, after the game's own best times are there.
 pub fn set_up(o: Owners<'static>) -> Result<(), Refused> {
@@ -163,12 +214,19 @@ pub fn set_up(o: Owners<'static>) -> Result<(), Refused> {
     for (k, table) in rallies.iter().enumerate() {
         let id = table.rally.id.to_string();
         match file.of(&id, table.rally.fingerprint) {
-            Some(records) => apply(&o, k, table, records),
+            Some(records) => {
+                apply(&o, k, table, records);
+                match &records.scores {
+                    Some(bytes) => apply_scores(&o, k, bytes),
+                    None => made_up_scores(&o, k)?,
+                }
+            }
             None => {
                 crate::program_log::log(&format!(
                     "mods: no records of the rally {id} for this version of its mod: made up"
                 ));
                 made_up(&o, k, table)?;
+                made_up_scores(&o, k)?;
             }
         }
     }
@@ -196,6 +254,7 @@ pub fn save(o: Owners<'static>) -> Result<(), Refused> {
             id: table.rally.id.to_string(),
             fingerprint: table.rally.fingerprint,
             stages: std::array::from_fn(|n| gather(&o, k, table, n)),
+            scores: gather_scores(&o, k),
         });
     }
     let path = crate::files::host_path(PATH);

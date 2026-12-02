@@ -273,6 +273,27 @@ pub(crate) const LEVELS_LEN: usize = LEVELS * PER_LIST * ENTRY_LEN;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LevelScores {
     pub levels: [List; LEVELS],
+    /// The scores of the mods' arcade levels (`menu::arcade::MOST_MOD_LEVELS`): in no file's bytes.
+    pub made: [List; crate::menu::arcade::MOST_MOD_LEVELS],
+}
+
+impl LevelScores {
+    /// The ten scores of arcade level `level`, to read: the game's (the file's), or a mod rally's.
+    pub fn arcade_list(&self, level: usize) -> Option<&List> {
+        match crate::menu::arcade::mod_rally_of_level(level as u32) {
+            Some(k) => self.made.get(k),
+            None => self.levels.get(level),
+        }
+    }
+
+    /// The ten scores of arcade level `level`, to change: the game's (the file's) up to the last
+    /// level, or a mod rally's.
+    pub fn level_mut(&mut self, level: usize) -> Option<&mut List> {
+        match crate::menu::arcade::mod_rally_of_level(level as u32) {
+            Some(k) => self.made.get_mut(k),
+            None => self.levels.get_mut(level).filter(|_| level < LEVELS - 1),
+        }
+    }
 }
 
 impl crate::saves::tables::FileTable for LevelScores {
@@ -288,6 +309,14 @@ impl crate::saves::tables::FileTable for LevelScores {
         t
     }
 
+    fn read_over(&mut self, b: &[u8]) {
+        let made = self.made;
+        *self = Self {
+            made,
+            ..Self::read(b)
+        };
+    }
+
     fn write(&self) -> Vec<u8> {
         let mut b = vec![0; LEVELS_LEN];
         for (n, e) in self.levels.as_flattened().iter().enumerate() {
@@ -301,13 +330,24 @@ impl crate::saves::tables::FileTable for LevelScores {
 /// `t`: each its score, group, nationality, car, name id and name.
 pub fn fill_made_up(t: &mut LevelScores, entries: &[(u32, crate::saves::defaults::Driver)]) {
     for (e, (key, d)) in t.levels.as_flattened_mut().iter_mut().zip(entries) {
-        e.key = *key;
-        e.group = d.fields[0];
-        e.nation = d.fields[1];
-        e.car = d.fields[2];
-        e.name_id = d.name_id;
-        e.name[..d.name.len()].copy_from_slice(&d.name);
+        made_up_score(e, *key, d);
     }
+}
+
+/// A mod rally's ten scores made up: the first ten of `entries` (as `fill_made_up`'s first group).
+pub fn fill_made_up_level(list: &mut List, entries: &[(u32, crate::saves::defaults::Driver)]) {
+    for (e, (key, d)) in list.iter_mut().zip(entries) {
+        made_up_score(e, *key, d);
+    }
+}
+
+fn made_up_score(e: &mut Entry, key: u32, d: &crate::saves::defaults::Driver) {
+    e.key = key;
+    e.group = d.fields[0];
+    e.nation = d.fields[1];
+    e.car = d.fields[2];
+    e.name_id = d.name_id;
+    e.name[..d.name.len()].copy_from_slice(&d.name);
 }
 
 /// A best time (156 bytes): the head, then the seal and the checkpoints.
@@ -583,6 +623,24 @@ impl crate::saves::tables::FileTable for StageTimes {
 mod tests {
     use super::*;
     use crate::saves::tables::FileTable;
+
+    #[test]
+    fn a_mods_level_scores_are_apart_from_the_file_and_kept_when_the_file_is_read() {
+        let mut t = LevelScores::default();
+        t.level_mut(6).unwrap()[0].key = 77;
+        t.level_mut(5).unwrap()[0].key = 55;
+        // The game's last level is 5: the file's seventh list is no level; past the mods' six
+        // there is no list.
+        assert!(t.level_mut(12).is_none());
+        assert_eq!(t.arcade_list(6).unwrap()[0].key, 77);
+        let bytes = t.write();
+        assert_eq!(LevelScores::read(&bytes).made[0][0].key, 0);
+        assert_eq!(LevelScores::read(&bytes).levels[5][0].key, 55);
+        let mut other = t;
+        other.read_over(&LevelScores::default().write());
+        assert_eq!(other.made[0][0].key, 77);
+        assert_eq!(other.levels[5][0].key, 0);
+    }
 
     #[test]
     fn bytes_round_trip_at_the_originals_offsets() {

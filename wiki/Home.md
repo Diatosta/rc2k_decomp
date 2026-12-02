@@ -23,7 +23,7 @@ read and write the game's files.
 - [Controllers](Controllers): keyboard, pads, wheels, force feedback.
 - [Network play](Network-play): a game between machines.
 - [The debug window](The-debug-window): the developers' pages as a window over the game.
-- [Mods](Mods): folders of files that replace the game's, switched on and ordered on the advanced page.
+- [Mods](Mods): folders of files that replace the game's, switched on and ordered on the advanced page; [Car files](Car-files): a mod changes a car's figures.
 - [Platforms](Platforms): what runs where.
 - [Android](Android): the phone and tablet build: installing the app, putting the game's files in, the touch controls, building it.
 - [iOS](iOS): the iPhone and iPad build: installing it with AltStore (or from Linux), the game's files through the Files app.

@@ -25,13 +25,14 @@ pub fn item_3(cheats: u32, item: u32, switch: u32) -> Note {
     }
 }
 
-/// `note_locked_stage`: items 1 and 7 are not stages; item n's stage is open when
-/// `open(n - 2)` (`Arcade.levels_won`, wrapping) is 1.
+/// `note_locked_stage`: item 1 is not a stage, nor are item 7 on (the mods' levels, open from
+/// the start, and Back); item n's stage is open when `open(n - 2)` (`Arcade.levels_won`,
+/// wrapping) is 1.
 pub fn stage(cheats: u32, item: u32, open: impl FnOnce(u32) -> u8) -> Note {
     if cheat(cheats, STAGES_CHEAT) {
         return Note { show: false };
     }
-    if item == 1 || item == 7 {
+    if item == 1 || item >= 7 {
         return Note { show: false };
     }
     let index = item.wrapping_sub(2);
@@ -52,6 +53,8 @@ mod tests {
         assert!(!item_3(0, 2, 0).show);
         assert_eq!(stage(1, 4, |_| 0), Note { show: false });
         assert_eq!(stage(0, 7, |_| 0), Note { show: false });
+        assert_eq!(stage(0, 12, |_| 0), Note { show: false });
+        assert_eq!(stage(0, 13, |_| 0), Note { show: false });
         assert_eq!(stage(0, 4, |i| (i == 2) as u8), Note { show: false });
         assert_eq!(stage(0, 5, |i| (i == 2) as u8), Note { show: true });
     }

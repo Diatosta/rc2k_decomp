@@ -1,4 +1,5 @@
-//! The known-kind tables: the per-kind tables of 34 known cars (pictures, object kinds, file and
+//! The known-kind tables: the per-kind tables of 34 known cars, made from the cars' data
+//! (`rc2k_core::race::car_def`; `mods::cars` holds the ones in force) (pictures, object kinds, file and
 //! icon numbers, view, wheel, hit and part flags).
 
 #[derive(Clone, Copy)]
@@ -33,63 +34,27 @@ pub struct KindTables {
 }
 
 impl KindTables {
-    /// The known kinds' tables, which nothing writes.
-    pub const fn new() -> Self {
+    /// The tables of `cars`, which are the game's 34.
+    pub fn of(cars: &[rc2k_core::race::car_def::CarDef]) -> Self {
+        let column = |read: fn(&rc2k_core::race::car_def::KindRow) -> u32| {
+            let mut column = [0; 34];
+            for (to, car) in column.iter_mut().zip(cars) {
+                *to = read(&car.kinds);
+            }
+            column
+        };
         KindTables {
-            known_kind_pictures: ([
-                0x3E8, 0x3F0, 0x3F8, 0x400, 0x408, 0x410, 0x4D0, 0x420, 0x428, 0x430, 0x438, 0x440,
-                0x448, 0x450, 0x458, 0x460, 0x468, 0x470, 0x478, 0x480, 0x488, 0x490, 0x498, 0x4A0,
-                0x418, 0x4A8, 0x4CB, 0x4CA, 0x4C9, 0x4C9, 0x4C3, 0x4C3, 0x4CC, 0x4F0,
-            ]),
-            known_object_kinds: ([
-                0x191, 0x193, 0x195, 0x197, 0x199, 0x19B, 0x1C3, 0x19F, 0x1A1, 0x1A3, 0x1A5, 0x1A7,
-                0x1A9, 0x1AB, 0x1AD, 0x1AF, 0x1B1, 0x1B3, 0x1B5, 0x1B7, 0x1B9, 0x1BB, 0x1BD, 0x1BF,
-                0x19D, 0x1C1, 0x1C5, 0x1C7, 0x1C9, 0x1CB, 0x1CF, 0x1CF, 0x1D1, 0x23A,
-            ]),
-            kind_10_table: ([
-                0x192, 0x194, 0x196, 0x198, 0x19A, 0x19C, 0x1C4, 0x1A0, 0x1A2, 0x1A4, 0x1A6, 0x1A8,
-                0x1AA, 0x1AC, 0x1AE, 0x1B0, 0x1B2, 0x1B4, 0x1B6, 0x1B8, 0x1BA, 0x1BC, 0x1BE, 0x1C0,
-                0x19E, 0x1C2, 0x1C6, 0x1C8, 0x1CA, 0x1CC, 0x1D0, 0x1D0, 0x1D1, 0x23A,
-            ]),
-            kind_11_table: ([
-                0x1F5, 0x1F7, 0x1F9, 0x1FB, 0x1FD, 0x1FF, 0x227, 0x203, 0x205, 0x207, 0x209, 0x20B,
-                0x20D, 0x20F, 0x211, 0x213, 0x215, 0x217, 0x219, 0x21B, 0x21D, 0x21F, 0x221, 0x223,
-                0x201, 0x225, 0x229, 0x22B, 0x22D, 0x22F, 0x233, 0x233, 0x235, 0x23B,
-            ]),
-            car_file_numbers: ([
-                0, 1, 2, 3, 4, 5, 0xB, 7, 8, 9, 0xA, 0xB, 0xC, 0xD, 0xE, 0xF, 0x10, 0x11, 0x12,
-                0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1E, 0x1F,
-                0x21,
-            ]),
-            kind_light_records: ([
-                0, 1, 2, 3, 4, 5, 0xB, 7, 8, 9, 0xA, 0xB, 0xC, 0xD, 0xE, 0xF, 0x10, 0x11, 0x12,
-                0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1E, 0x1F,
-                0x21,
-            ]),
-            car_icon_numbers: ([
-                0, 1, 2, 3, 4, 5, 0x19, 7, 8, 9, 0xA, 0xB, 0xC, 0xD, 0xE, 0xF, 0x10, 0x11, 0x12,
-                0x13, 0x14, 0x15, 0x16, 0x17, 6, 0x18, 0x1A, 0x1B, 0x1C, 0x1D, 0x1F, 0x1F, 0x20,
-                0x21,
-            ]),
-            kind_has_views: ([
-                1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0,
-                0, 0, 0, 0, 0, 1,
-            ]),
-            kind_gets_mud: ([
-                1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0,
-                0, 0, 0, 0, 0, 1,
-            ]),
-            kind_hit_sounds: ([
-                1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0,
-                0, 0, 0, 0, 0, 1,
-            ]),
-            kind_shows_parts: ([
-                1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0,
-                0, 0, 0, 0, 0, 1,
-            ]),
+            known_kind_pictures: column(|k| k.picture),
+            known_object_kinds: column(|k| k.object),
+            kind_10_table: column(|k| k.table_10),
+            kind_11_table: column(|k| k.table_11),
+            car_file_numbers: column(|k| k.file_number),
+            kind_light_records: column(|k| k.light_record),
+            car_icon_numbers: column(|k| k.icon),
+            kind_has_views: column(|k| k.has_views),
+            kind_gets_mud: column(|k| k.gets_mud),
+            kind_hit_sounds: column(|k| k.hit_sounds),
+            kind_shows_parts: column(|k| k.shows_parts),
         }
     }
 }
-
-/// The tables of the game's 34 known kinds.
-pub static KIND_TABLES: KindTables = KindTables::new();

@@ -92,24 +92,27 @@ pub(super) fn move_highlight(o: Owners<'static>, direction: Direction) -> Result
     Ok(())
 }
 
-/// The item a sideways move lands on: the one its link names, but an item hidden in this build
-/// (the network item without network play) is passed by along the same link (`None`: nothing
-/// beyond it).
+/// The item a sideways move lands on: the one its link names, but an item left out of its menu
+/// (`web_limits::hidden`: the network item without network play, the arcade levels past the mods'
+/// rallies) is passed by along the same link (`None`: nothing beyond it).
 fn passing_hidden(
     menus: &crate::menu::owner::Menus,
     n: u32,
     way: usize,
 ) -> Result<Option<u32>, Refused> {
     use rc2k_core::menu::navigation::{Link, link};
-    if crate::platform::caps::NETWORK {
-        return Ok(Some(n));
+    /// More items than a menu has in a row: a ring of items left out ends here.
+    const MOST_PASSED: usize = 16;
+    let mut at = n;
+    for _ in 0..MOST_PASSED {
+        let it = item_at(menus, at)?;
+        if !crate::menu::web_limits::hidden(it.fixed()) {
+            return Ok(Some(at));
+        }
+        match link(it.fixed().links[way]) {
+            Link::To(over) => at = over,
+            _ => return Ok(None),
+        }
     }
-    let it = item_at(menus, n)?;
-    if !crate::menu::web_limits::hidden(it.fixed()) {
-        return Ok(Some(n));
-    }
-    Ok(match link(it.fixed().links[way]) {
-        Link::To(over) => Some(over),
-        _ => None,
-    })
+    Ok(None)
 }

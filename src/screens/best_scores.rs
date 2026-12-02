@@ -154,7 +154,15 @@ pub(super) fn draw_scores(
                 .saves
                 .best_tables
                 .level_scores
-                .with(|s| s.levels.get(group as usize).copied())?
+                .with(|s| {
+                    // The page of an arcade level's own scores (`MARKED_CLASS_TIMES`) is the only
+                    // one with a group of its own: a mod's rally has its list apart from the file's.
+                    if t.group_at.is_some() {
+                        s.arcade_list(group as usize).copied()
+                    } else {
+                        s.levels.get(group as usize).copied()
+                    }
+                })?
                 .ok_or(BadInput("a group past the levels' seven"))?
                 .map(|e| HeldRow {
                     name: e.name_text(),

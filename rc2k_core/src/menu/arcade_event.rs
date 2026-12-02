@@ -1,5 +1,6 @@
 //! The arcade event: from the car choice on, a level after another, six stages a level; a failed
-//! race retries the level from its first stage. Its steps, on `Arcade`.
+//! race retries the level from its first stage. A level past the game's last (a mod's rally) is
+//! played alone: the event ends with it. Its steps, on `Arcade`.
 
 use super::leaving::Switch;
 use crate::Invalid;
@@ -225,7 +226,7 @@ pub fn arcade_event<A: Arcade>(e: &mut A) -> Result<(), A::Error> {
                 e.step(Step::LevelEnd)?;
                 if e.get(Var::Failed) == 1 {
                     At::Retry
-                } else if e.get(Var::Level) == LAST_LEVEL || review_ends(e, Step::NextLevelReview)?
+                } else if e.get(Var::Level) >= LAST_LEVEL || review_ends(e, Step::NextLevelReview)?
                 {
                     At::End
                 } else {
@@ -342,6 +343,18 @@ mod tests {
         assert_eq!(count(&log, "LevelEnd"), 1);
         assert!(log.flag(Switch::EventOver));
         assert_eq!(log.steps.last().unwrap(), "ShowInGameOptions");
+    }
+
+    #[test]
+    fn a_mods_level_is_six_stages_and_ends_the_event() {
+        let mut log = Log::default();
+        log.set(Var::Level, 6);
+        arcade_event(&mut log).unwrap();
+        assert_eq!(count(&log, "Race"), 6);
+        assert_eq!(count(&log, "LevelEnd"), 1);
+        // No level after it is offered.
+        assert_eq!(count(&log, "NextLevelReview"), 0);
+        assert!(log.flag(Switch::EventOver));
     }
 
     #[test]

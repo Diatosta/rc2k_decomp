@@ -1,5 +1,6 @@
 //! The race: the stage's loading (`race::load_stage`) and the race's run.
 
+pub(crate) mod active_cars;
 #[cfg(test)]
 pub(crate) mod asm_test;
 pub(crate) mod best_line;
