@@ -57,5 +57,8 @@ pub(super) fn cars_of_race(race: &Race, net: &Net, menus: &crate::menu::owner::M
         };
         entries.push(CarEntry { kind, flags, name });
     }
-    Extension { cars: entries }
+    Extension {
+        cars: entries,
+        mods: crate::mods::records(),
+    }
 }

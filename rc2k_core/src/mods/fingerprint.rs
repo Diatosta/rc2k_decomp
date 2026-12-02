@@ -1,6 +1,6 @@
 //! What a mod's files are, and which of them change how the game plays. A replay or a saved
 //! game made with a mod is played back only with the same behaviour, so the files that decide
-//! it are hashed (the fingerprint); the looks (pictures, sounds, music, films, scenery models,
+//! it are hashed (the fingerprint); the looks (pictures, sounds, music, films, menu models,
 //! maps, language texts) are not, so a different texture does not spoil a replay.
 //!
 //! A file is behaviour unless it is known to be looks: a kind of file this program does not
@@ -14,8 +14,14 @@ pub enum Area {
     /// The models of the cars and their parts (`files/b`): the parts' sizes decide how they
     /// fall off.
     CarModels,
-    /// Scenery and menu models.
+    /// The models of the road's scenery and extras (`files/a`, `files/s/extr`): their points
+    /// are what a car hits, and their sizes decide how near it must be to hit them.
+    SceneryModels,
+    /// The menu's models (`files/g/frnt`): only drawn.
     Models,
+    /// Files the game never opens (the `.lwo` and `.ro4` copies of models): they change
+    /// nothing.
+    Unread,
     /// Textures, sprites, screens, fonts.
     Pictures,
     Sounds,
@@ -29,6 +35,28 @@ pub enum Area {
 }
 
 impl Area {
+    /// Every area, in the order that numbers them (`bit`): never reordered, replays and saved games
+    /// keep the numbers.
+    pub const ALL: [Area; 12] = [
+        Area::Courses,
+        Area::CarModels,
+        Area::SceneryModels,
+        Area::Models,
+        Area::Unread,
+        Area::Pictures,
+        Area::Sounds,
+        Area::Music,
+        Area::Films,
+        Area::Maps,
+        Area::Language,
+        Area::Tables,
+    ];
+
+    /// The area's bit in a set of areas kept in a file.
+    pub fn bit(self) -> u32 {
+        1 << Area::ALL.iter().position(|&a| a == self).unwrap_or(0)
+    }
+
     /// The area of the file with this key (`overlay::key`).
     pub fn of(key: &str) -> Area {
         let under = |folder: &str| key.starts_with(folder);
@@ -41,11 +69,15 @@ impl Area {
             Area::Maps
         } else if under("files/locale/") {
             Area::Language
-        } else if under("files/b/") && matches!(ext, "ro3" | "lwo") {
+        } else if matches!(ext, "lwo" | "ro4") {
+            Area::Unread
+        } else if under("files/b/") && ext == "ro3" {
             Area::CarModels
+        } else if (under("files/a/") || under("files/s/extr/")) && ext == "ro3" {
+            Area::SceneryModels
         } else {
             match ext {
-                "ro3" | "lwo" => Area::Models,
+                "ro3" => Area::Models,
                 "pcx" | "png" | "bun" => Area::Pictures,
                 "wav" => Area::Sounds,
                 "mpg" | "avi" => Area::Films,
@@ -56,7 +88,10 @@ impl Area {
 
     /// Whether a file of this kind changes how the game plays.
     pub fn changes_play(self) -> bool {
-        matches!(self, Area::Courses | Area::CarModels | Area::Tables)
+        matches!(
+            self,
+            Area::Courses | Area::CarModels | Area::SceneryModels | Area::Tables
+        )
     }
 
     /// What the mods page calls them, in the plural.
@@ -64,7 +99,9 @@ impl Area {
         match self {
             Area::Courses => "course files",
             Area::CarModels => "car models",
-            Area::Models => "models",
+            Area::SceneryModels => "scenery models",
+            Area::Models => "menu models",
+            Area::Unread => "unused files",
             Area::Pictures => "pictures",
             Area::Sounds => "sounds",
             Area::Music => "tunes",
@@ -135,9 +172,13 @@ mod tests {
             ("srclvls/level05/localdat", Area::Courses),
             ("files/levels/level05/cdat00c.sq", Area::Courses),
             ("files/b/obj0400.ro3", Area::CarModels),
+            ("files/b/obj0400.lwo", Area::Unread),
+            ("files/g/frnt/obj0619.ro4", Area::Unread),
+            ("files/g/frnt/obj0601.ro3", Area::Models),
+            ("files/s/extr/obj0800.ro3", Area::SceneryModels),
             ("files/b/mudfile.001", Area::Tables),
-            ("files/a/obj0012.ro3", Area::Models),
-            ("files/s/extr/obj0800.lwo", Area::Models),
+            ("files/a/obj0012.ro3", Area::SceneryModels),
+            ("files/a/obj0012.lwo", Area::Unread),
             ("files/a/tx0900.pcx", Area::Pictures),
             ("files/g/slides/x.png", Area::Pictures),
             ("files/d/snd/misc/move.wav", Area::Sounds),
@@ -156,11 +197,18 @@ mod tests {
 
     #[test]
     fn only_the_files_that_decide_play_are_behaviour() {
-        let behaviour = [Area::Courses, Area::CarModels, Area::Tables];
+        let behaviour = [
+            Area::Courses,
+            Area::CarModels,
+            Area::SceneryModels,
+            Area::Tables,
+        ];
         for area in [
             Area::Courses,
             Area::CarModels,
+            Area::SceneryModels,
             Area::Models,
+            Area::Unread,
             Area::Pictures,
             Area::Sounds,
             Area::Music,
@@ -196,6 +244,27 @@ mod tests {
         assert_ne!(base, fingerprint([A]));
         assert_ne!(base, fingerprint([A, ("files/a/textinfo", b"tablf")]));
         assert_ne!(base, fingerprint([A, ("files/a/textinfp", b"table")]));
+    }
+
+    /// What a car hits is a scenery model's points, so a replaced one is behaviour; the menu's
+    /// models and the copies the game never opens are not.
+    #[test]
+    fn a_scenery_model_counts_and_a_menu_model_or_an_unread_copy_does_not() {
+        let base = fingerprint([A]);
+        assert_ne!(base, fingerprint([A, ("files/a/obj0012.ro3", b"shape")]));
+        assert_ne!(
+            base,
+            fingerprint([A, ("files/s/extr/obj0800.ro3", b"shape")])
+        );
+        assert_ne!(base, fingerprint([A, ("files/b/obj0400.ro3", b"shape")]));
+        for key in [
+            "files/g/frnt/obj0601.ro3",
+            "files/a/obj0012.lwo",
+            "files/b/obj0400.lwo",
+            "files/g/frnt/obj0619.ro4",
+        ] {
+            assert_eq!(base, fingerprint([A, (key, b"shape")]), "{key}");
+        }
     }
 
     #[test]

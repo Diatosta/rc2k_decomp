@@ -183,7 +183,7 @@ pub(super) fn best_of(
         return Err(crate::errors::BadInput("no best times table"));
     }
     table
-        .with(|t| t.stages.get(stage as usize).map(|s| s[0]))?
+        .with(|t| t.at(stage as usize).map(|s| s[0]))?
         .ok_or(crate::errors::BadInput("a stage past its best times table"))
 }
 

@@ -124,5 +124,7 @@ pub(super) fn set_up_front_end(o: crate::owners::Owners<'static>) -> Result<(), 
             )?;
         }
     }
+    // After the game's own, so what they draw by lot is what it always was.
+    crate::saves::mod_records::set_up(o)?;
     Ok(())
 }

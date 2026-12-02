@@ -317,6 +317,7 @@ fn another_replay(race: &'static Race, o: Owners<'static>) -> Result<(), Refused
             // An empty slot: the slot list is shown again.
             Opened::Missing => {}
             Opened::Damaged => crate::menu::replay_viewer::tell_damaged(slot),
+            Opened::Refused(why) => crate::menu::replay_viewer::tell_refused(&why),
         }
     }
 }

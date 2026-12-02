@@ -1,0 +1,203 @@
+//! The best times and record holders of the rallies the mods in force add, kept in
+//! `var\rc2k_mods.toml` (`rc2k_core::mods::rally_records`) by the rally's content id and the
+//! fingerprint of its mod. The game's own files hold the game's 36 stages only, so these are
+//! made when the front end is set up: from the file when it has the rally as set with this
+//! mod, else made up as the game makes up its own (a random driver at the class's time).
+
+use crate::errors::{BadInput, Refused};
+use crate::memory::session::Run as _;
+use crate::owners::Owners;
+use crate::records::mod_rallies::ModRallyTable;
+use crate::records::stages_store::RecordTable;
+use rc2k_core::mods::rally::STAGES;
+use rc2k_core::mods::rally_records::{HOLDER_WORDS, RallyRecords, RecordsFile, SETS, StageRecords};
+use rc2k_core::saves::entries::{BestTime, PER_LIST, TIME_LEN, Times};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// The file, in the game's own path form.
+const PATH: &[u8] = b"var\\rc2k_mods.toml";
+
+/// Whether the rallies' records are made (once a run).
+static MADE: AtomicBool = AtomicBool::new(false);
+
+/// The four tables of times a stage keeps, in the file's order: what the stage page shows for
+/// the first group (the championship's stages), for the second (the arcade's courses), then the
+/// times a race of the first group and of the second group set.
+fn tables<'a>(
+    o: &'a Owners<'static>,
+) -> [&'a crate::memory::owned::Owned<rc2k_core::saves::entries::StageTimes>; SETS] {
+    [
+        &o.saves.best_tables.stage_times,
+        &o.saves.best_tables.course_times,
+        &o.saves.best_tables.time_trial_times,
+        &o.saves.best_tables.stage_times_alt,
+    ]
+}
+
+/// The file as it is: empty when there is none; refused when it cannot be read.
+fn read_file() -> Result<RecordsFile, Refused> {
+    let path = crate::files::host_path(PATH);
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(RecordsFile::default()),
+        Err(e) => {
+            crate::program_log::log(&format!("mods: var/rc2k_mods.toml cannot be read: {e}"));
+            return Err(BadInput("var/rc2k_mods.toml cannot be read").into());
+        }
+    };
+    RecordsFile::parse(&text).map_err(|why| {
+        crate::program_log::log(&format!(
+            "mods: var/rc2k_mods.toml is not a records file: {why}"
+        ));
+        BadInput("var/rc2k_mods.toml is not a records file this program reads").into()
+    })
+}
+
+/// Rally `table`'s stage `n` as the file keeps it.
+fn gather(o: &Owners<'static>, k: usize, table: &ModRallyTable, n: usize) -> StageRecords {
+    let stages = &o.system.records().stage_tables;
+    let slot = table.first_slot as usize + n;
+    let times = tables(o).map(|t| {
+        let ten: Times = t
+            .with(|t| t.at(slot).copied())
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        let mut bytes = vec![0; PER_LIST * TIME_LEN];
+        for (e, at) in ten.iter().zip(bytes.as_chunks_mut::<TIME_LEN>().0) {
+            e.write(at);
+        }
+        bytes
+    });
+    let record = &RecordTable::Mod(k).rows(stages)[1 + n];
+    StageRecords {
+        times,
+        holders: HOLDER_WORDS.map(|w| record.bits(w)),
+    }
+}
+
+/// `records` put into the tables and the records of rally `k`.
+fn apply(o: &Owners<'static>, k: usize, table: &ModRallyTable, records: &RallyRecords) {
+    let stages = &o.system.records().stage_tables;
+    for (n, stage) in records.stages.iter().enumerate() {
+        let slot = table.first_slot as usize + n;
+        for (t, bytes) in tables(o).into_iter().zip(&stage.times) {
+            let _ = t.with(|t| {
+                if let Some(ten) = t.at_mut(slot) {
+                    for (e, from) in ten.iter_mut().zip(bytes.as_chunks::<TIME_LEN>().0) {
+                        *e = BestTime::read(from);
+                    }
+                }
+            });
+        }
+        let record = &RecordTable::Mod(k).rows(stages)[1 + n];
+        for (&w, &v) in HOLDER_WORDS.iter().zip(&stage.holders) {
+            record.set_bits(w, v);
+        }
+    }
+}
+
+/// Made-up records for rally `k`, as the game makes its own: holders from random drivers and ten
+/// times at the stage's class time.
+fn made_up(o: &Owners<'static>, k: usize, table: &ModRallyTable) -> Result<(), Refused> {
+    use crate::saves::default_times::{GameSource, apply as put, read_record, to_nowhere};
+    let stages = &o.system.records().stage_tables;
+    let so = crate::strings::append_string_by_id::StringOwners::of(*o);
+    let rally = RecordTable::Mod(k);
+    crate::records::default_stage_records::default_stage_records(
+        so,
+        o.menus,
+        &o.race.shared.random,
+        stages,
+        rally,
+    )?;
+    // The times are made as for the original stage (the maker knows the game's 36 only), then
+    // put in the rally's own slots.
+    let six = (0..STAGES)
+        .map(|n| {
+            let mut record = read_record(stages, rally.row(stages, n as u32 + 1)?)?;
+            record.picked = table.original_slots[n];
+            Ok(record)
+        })
+        .collect::<Result<Vec<_>, BadInput>>()?;
+    let six: [_; STAGES] = six
+        .try_into()
+        .map_err(|_| BadInput("a mod rally without its six stages"))?;
+    let mut filled = rc2k_core::saves::defaults::stage_times(
+        &mut GameSource {
+            log: &mut to_nowhere,
+            so,
+            menus: o.menus,
+            race: o.race,
+        },
+        &[six],
+        Some(0),
+        false,
+    )?;
+    for (n, block) in filled.blocks.iter_mut().enumerate() {
+        block.first = (table.first_slot as usize + n) * PER_LIST;
+    }
+    for t in tables(o) {
+        put(
+            &o.menus.screens,
+            o.race,
+            &filled,
+            &[crate::saves::default_times::Target::Stages(t)],
+        )?;
+    }
+    Ok(())
+}
+
+/// Makes the tables' room and the records of every rally of the mods in force, once a run, after
+/// the game's own best times are there.
+pub fn set_up(o: Owners<'static>) -> Result<(), Refused> {
+    let stages = &o.system.records().stage_tables;
+    let rallies = stages.mod_rallies();
+    if rallies.is_empty() || MADE.swap(true, Ordering::Relaxed) {
+        return Ok(());
+    }
+    for t in tables(&o) {
+        t.with(|t| t.make_room(rallies.len() * STAGES))?;
+    }
+    let file = read_file()?;
+    for (k, table) in rallies.iter().enumerate() {
+        let id = table.rally.id.to_string();
+        match file.of(&id, table.rally.fingerprint) {
+            Some(records) => apply(&o, k, table, records),
+            None => {
+                crate::program_log::log(&format!(
+                    "mods: no records of the rally {id} for this version of its mod: made up"
+                ));
+                made_up(&o, k, table)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Writes the records of the rallies in force into the file (the other rallies' kept).
+pub fn save(o: Owners<'static>) -> Result<(), Refused> {
+    let stages = &o.system.records().stage_tables;
+    let rallies = stages.mod_rallies();
+    if rallies.is_empty() || !MADE.load(Ordering::Relaxed) {
+        return Ok(());
+    }
+    let mut file = read_file()?;
+    for (k, table) in rallies.iter().enumerate() {
+        file.put(RallyRecords {
+            id: table.rally.id.to_string(),
+            fingerprint: table.rally.fingerprint,
+            stages: std::array::from_fn(|n| gather(&o, k, table, n)),
+        });
+    }
+    let path = crate::files::host_path(PATH);
+    let mut temporary = path.as_os_str().to_owned();
+    temporary.push(".tmp");
+    let temporary = std::path::PathBuf::from(temporary);
+    std::fs::write(&temporary, file.to_text())
+        .and_then(|()| std::fs::rename(&temporary, &path))
+        .map_err(|e| {
+            crate::program_log::log(&format!("mods: var/rc2k_mods.toml was not written: {e}"));
+            BadInput("var/rc2k_mods.toml could not be written").into()
+        })
+}

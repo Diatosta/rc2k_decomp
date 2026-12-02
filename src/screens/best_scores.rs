@@ -400,7 +400,7 @@ fn draw_time_rows(
 ) -> Result<bool, Refused> {
     let (ten, after) = table.with(|t| {
         (
-            t.stages.get(stage).copied(),
+            t.at(stage).copied(),
             t.first_at((stage + 1) * rc2k_core::saves::entries::PER_LIST),
         )
     })?;

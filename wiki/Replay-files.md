@@ -411,6 +411,24 @@ sections. The sections of this version:
 | `CARS` | `4 + 0x30` a car | A u32 count (up to 8), then for each car: u32 car model, u32 flags, `0x20` bytes of the driver's name (zero padded), then `0x10` reserved zero bytes. The flags: 1 a human player's car, 2 a computer car, 4 driven on the machine that recorded (its inputs and its driver's state are in the file), 8 not driven there: its motion is recorded at each step, 16 the car of the machine that recorded. |
 | `BLKS` | 24 | u32s: the block's size when unpacked, the cars whose state the original's part of a block holds (4), the steps in a block (100), a mask of the cars recorded by their motion, the room the motion has in a block (`42000`), the blocks the index holds (5400). A reader checks them and refuses a file made for another layout. |
 | `NEXT` | text | A note for readers: what the sound and the split-screen layout use (see "Sound and the split screen"). |
+| `MODS` | `4 + 0x38` a mod | Only in a race made with [mods](Mods): a u32 count (up to 64), then for each mod in force, in their order: `0x20` bytes of the mod's id (zero padded), u32 major, minor and patch of its version, u64 fingerprint of its behaviour files, u32 set of the areas it has files in (bit 0 course files, 1 car models, 2 scenery models, 3 menu models, 4 unused files, 5 pictures, 6 sounds, 7 tunes, 8 films, 9 maps, 10 language files, 11 data files). A damaged section makes the file unreadable. A race made with no mod has no such section and its bytes are as ever. |
+
+**The version** is `0x00020000`. A race made with a mod that changes how the game plays (course files, car
+models, scenery models or data files; not pictures, sounds, tunes, films, maps or language files) is written with the
+version `0x00020001`, so that a program that does not know mods refuses the file instead of playing it with the
+wrong content; one made with mods of looks only keeps `0x00020000` and an older program plays it with the original's
+looks. A replay with such a mod is never also written in the original's format.
+
+### Mods and the replay checker
+
+When a replay is opened, the mods it was made with are compared to the mods in force now, by id, version and
+fingerprint (`rc2k_core/src/mods/record.rs`). It is refused, with the reason shown, when a mod that changes play is
+missing here or has other behaviour files (another version with the same files plays the same), when a mod that
+changes play is on here that the replay was made without (a replay of the original's files too), or when the mods
+that change play are in another order. Differences in looks never refuse. In the viewer, the **mods** button at
+the right of the render button (the down arrow reaches the row, the right arrow goes to it, Enter opens it) opens a
+window: "Unmodified" for a replay made with no mod, else each mod with its version, whether it changes looks only
+or play (and in which areas) and whether this install has the same, and what is missing or different.
 
 **A block** is, in order: the original's block with the extra tape (cars 0 .. 3: state at the second's start,
 the loose parts, the computer driver's state, the inputs of cars 0 .. 3 for the hundred steps); then the tail:

@@ -475,16 +475,51 @@ pub fn sort_arcade_times(list: &mut Times, kept: &mut [u8; NAME_MOVED]) {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StageTimes {
     pub stages: Vec<Times>,
+    /// The stages past the file's, which the mods' rallies have (the file is of the game's
+    /// stages only): they come after `stages` in the stage numbers and are in no file's bytes.
+    pub made: Vec<Times>,
 }
 
 /// A stage's ten entries in the file, in bytes.
 pub(crate) const STAGE_LEN: usize = PER_LIST * TIME_LEN;
 
 impl StageTimes {
+    /// The ten times of stage `slot`: the file's stages, then the made ones.
+    pub fn at(&self, slot: usize) -> Option<&Times> {
+        match slot.checked_sub(self.stages.len()) {
+            None => self.stages.get(slot),
+            Some(k) => self.made.get(k),
+        }
+    }
+
+    /// `at`, to change.
+    pub fn at_mut(&mut self, slot: usize) -> Option<&mut Times> {
+        match slot.checked_sub(self.stages.len()) {
+            None => self.stages.get_mut(slot),
+            Some(k) => self.made.get_mut(k),
+        }
+    }
+
+    /// Entry `n` of the stages' entries one after the other (the file's, then the made ones).
+    pub fn entry_mut(&mut self, n: usize) -> Option<&mut BestTime> {
+        let file = self.stages.len() * PER_LIST;
+        match n.checked_sub(file) {
+            None => self.stages.as_flattened_mut().get_mut(n),
+            Some(k) => self.made.as_flattened_mut().get_mut(k),
+        }
+    }
+
+    /// Room for `count` made stages (new ones are zeros); more is never taken away.
+    pub fn make_room(&mut self, count: usize) {
+        if self.made.len() < count {
+            self.made.resize(count, Times::default());
+        }
+    }
+
     /// The zero bytes the block holds past the table (its pages less its header): what a read
     /// just past the table finds.
     fn slack(&self) -> usize {
-        let len = self.stages.len() * STAGE_LEN;
+        let len = (self.stages.len() + self.made.len()) * STAGE_LEN;
         let header = crate::memory::HEADER_LEN as usize;
         (len + header).next_multiple_of(0x1000) - header - len
     }
@@ -492,10 +527,15 @@ impl StageTimes {
     /// The first dword of entry `n` counted from the first stage's, for the lists' look past
     /// their ten: zeros past the stages. None: past the block.
     pub fn first_at(&self, n: usize) -> Option<u32> {
-        match self.stages.as_flattened().get(n) {
+        let file = self.stages.len() * PER_LIST;
+        let found = match n.checked_sub(file) {
+            None => self.stages.as_flattened().get(n),
+            Some(k) => self.made.as_flattened().get(k),
+        };
+        match found {
             Some(e) => Some(e.head.first),
             None => {
-                let past = (n + 1) * TIME_LEN - self.stages.len() * STAGE_LEN;
+                let past = (n + 1) * TIME_LEN - (self.stages.len() + self.made.len()) * STAGE_LEN;
                 (past <= self.slack()).then_some(0)
             }
         }
@@ -506,6 +546,7 @@ impl crate::saves::tables::FileTable for StageTimes {
     fn zeroed(bytes: usize) -> Option<Self> {
         bytes.is_multiple_of(STAGE_LEN).then(|| Self {
             stages: vec![Times::default(); bytes / STAGE_LEN],
+            made: Vec::new(),
         })
     }
 
@@ -517,7 +558,16 @@ impl crate::saves::tables::FileTable for StageTimes {
                 .iter()
                 .map(|s| std::array::from_fn(|n| BestTime::read(&s[n * TIME_LEN..])))
                 .collect(),
+            made: Vec::new(),
         }
+    }
+
+    fn read_over(&mut self, b: &[u8]) {
+        let made = std::mem::take(&mut self.made);
+        *self = Self {
+            made,
+            ..Self::read(b)
+        };
     }
 
     fn write(&self) -> Vec<u8> {

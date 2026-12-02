@@ -26,6 +26,16 @@ pub(crate) fn is_own(id: u32) -> bool {
     (FIRST..=LAST).contains(&id)
 }
 
+/// The first and last id of a text a mod gives (the name of a rally it adds): the program makes
+/// them at start from the mods in force, so they have no file.
+pub const MOD_FIRST: u32 = 0x2200;
+pub const MOD_LAST: u32 = 0x22FF;
+
+/// Whether `id` is a mod's text.
+pub(crate) fn is_mod_text(id: u32) -> bool {
+    (MOD_FIRST..=MOD_LAST).contains(&id)
+}
+
 /// A page's text ids.
 pub mod id {
     use super::FIRST;
@@ -304,6 +314,10 @@ pub mod id {
     pub const MODS_MISSING: u32 = FIRST + 0x1C4;
     pub const MODS_NONE: u32 = FIRST + 0x1C5;
     pub const MODS_HELP: u32 = FIRST + 0x1C6;
+    /// The replay viewer's button that opens the window saying which mods the replay was made with,
+    /// and the name it shows when it has the highlight.
+    pub const VIEWER_MODS: u32 = FIRST + 0x1C7;
+    pub const VIEWER_TIP_MODS: u32 = FIRST + 0x1C8;
     /// The error dialog's last line on a touch screen, where a tap on a way chooses it.
     pub const DIALOG_KEYS_TOUCH: u32 = FIRST + 0x1B0;
     /// The replay viewer's names of its buttons, shown when the highlight moves to one: the 26
@@ -453,6 +467,8 @@ pub const KEYS: &[(&str, u32)] = &[
     ("advanced.mods_missing", id::MODS_MISSING),
     ("advanced.mods_none", id::MODS_NONE),
     ("advanced.mods_help", id::MODS_HELP),
+    ("viewer.mods", id::VIEWER_MODS),
+    ("viewer.tip_mods", id::VIEWER_TIP_MODS),
     ("advanced.share_log", id::SHARE_LOG),
     ("advanced.stage_editor", id::STAGE_EDITOR),
     ("dialog.delete", id::DELETE_ASK),

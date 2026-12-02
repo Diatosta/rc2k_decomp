@@ -227,6 +227,43 @@ pub fn unpack(entry: &Entry, packed: &[u8]) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// The first `limit` bytes of a file (all of a shorter one) from its packed bytes. Only the
+/// part of the data that makes them is unpacked, so the directory's checksum cannot be
+/// checked: `unpack` does that when the whole file is read.
+pub fn unpack_head(entry: &Entry, packed: &[u8], limit: usize) -> Result<Vec<u8>, String> {
+    use miniz_oxide::inflate::TINFLStatus;
+    use miniz_oxide::inflate::core::inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF;
+    use miniz_oxide::inflate::core::{DecompressorOxide, decompress};
+    let wanted = usize::try_from(entry.len).unwrap_or(usize::MAX).min(limit);
+    if wanted == 0 {
+        return Ok(Vec::new());
+    }
+    match entry.packing {
+        Packing::Stored => Ok(packed[..wanted.min(packed.len())].to_vec()),
+        Packing::Deflated => {
+            let mut out = vec![0u8; wanted];
+            let mut state = DecompressorOxide::new();
+            let (status, _, written) = decompress(
+                &mut state,
+                packed,
+                &mut out,
+                0,
+                TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF,
+            );
+            match status {
+                TINFLStatus::Done | TINFLStatus::HasMoreOutput => {
+                    out.truncate(written);
+                    Ok(out)
+                }
+                other => Err(format!(
+                    "the file {} cannot be unpacked: {other:?}",
+                    entry.name
+                )),
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -314,6 +351,37 @@ mod tests {
         assert_eq!(files.len(), 3 - 1);
         assert_eq!(files[0], ("mod.toml".to_owned(), b"id = 1".to_vec()));
         assert_eq!(files[1], ("files/a/x.pcx".to_owned(), big));
+    }
+
+    #[test]
+    fn a_head_is_unpacked_without_the_rest() {
+        let big: Vec<u8> = (0..20000u32).map(|n| (n * 7 % 251) as u8).collect();
+        let zip = build(
+            &[("a", &big, true), ("b", &big, false), ("c", b"ab", true)],
+            0,
+            b"",
+        );
+        let tail = &zip[zip.len().saturating_sub(MOST_END_SEARCH)..];
+        let end = find_end(tail, zip.len() as u64).unwrap();
+        let dir = &zip[end.directory_at as usize..(end.directory_at + end.directory_len) as usize];
+        for (entry, whole) in directory(dir, &end)
+            .unwrap()
+            .iter()
+            .zip([&big[..], &big, b"ab"])
+        {
+            let at = entry.header_at as usize;
+            let data = at + data_offset(&zip[at..]).unwrap() as usize;
+            let packed = &zip[data..data + entry.packed_len as usize];
+            for limit in [0, 1, 128, 4096, 30000] {
+                let head = unpack_head(entry, packed, limit).unwrap();
+                assert_eq!(
+                    head,
+                    whole[..limit.min(whole.len())],
+                    "{} {limit}",
+                    entry.name
+                );
+            }
+        }
     }
 
     #[test]

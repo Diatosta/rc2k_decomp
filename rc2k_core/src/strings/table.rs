@@ -108,6 +108,9 @@ pub enum Source {
     Pointer,
     /// `own::FIRST ..= own::LAST`: the texts of the pages this game adds (`strings::own`).
     Own,
+    /// `own::MOD_FIRST ..= own::MOD_LAST`: the names the mods in force give (a rally's), made
+    /// when the program starts.
+    Mod,
     /// Every other id: the string table.
     Table,
 }
@@ -117,6 +120,8 @@ impl Source {
     pub fn of(id: u32, pointer_set: impl FnOnce() -> bool) -> Self {
         if crate::strings::own::is_own(id) {
             Source::Own
+        } else if crate::strings::own::is_mod_text(id) {
+            Source::Mod
         } else if id & 0x1000 != 0 {
             Source::Made
         } else if POINTER_IDS.contains(&id) && pointer_set() {
@@ -177,6 +182,9 @@ mod tests {
         assert_eq!(nth_string(b"one\0", 5), b"");
         assert_eq!(Source::of(0x1001, || false), Source::Made);
         assert_eq!(Source::of(0x2001, || true), Source::Own);
+        assert_eq!(Source::of(0x2200, || true), Source::Mod);
+        assert_eq!(Source::of(0x22FF, || false), Source::Mod);
+        assert_eq!(Source::of(0x2300, || false), Source::Table);
         assert_eq!(Source::of(0x5A5, || true), Source::Pointer);
         assert_eq!(Source::of(0x5A5, || false), Source::Table);
         assert_eq!(Source::of(0x10, || true), Source::Table);

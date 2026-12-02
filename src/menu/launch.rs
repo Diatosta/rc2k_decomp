@@ -546,7 +546,7 @@ fn find_stage(o: Owners<'static>, launch: &Launch) -> Result<Place, Refused> {
     };
     let mut places = Vec::new();
     let mut names = Vec::new();
-    for sub in 0..RALLIES {
+    for sub in 0..RALLIES + stages.mod_rally_count() as u32 {
         let table = stages.group_event_table(group, sub)?;
         for number in 1..=STAGES {
             // The stage's name is its track's (the record's own is the event's title).
@@ -696,7 +696,13 @@ impl GameAnswers<'_> {
             .set(track.get(stages, TrackField::Stage)?);
         // The direction: the arcade's set runs each stage the other way (the screen writes it as
         // it draws the chosen stage, as it does the stage).
-        self.o.race.shared.state.settings.direction.set(place.group);
+        self.o
+            .race
+            .shared
+            .state
+            .settings
+            .direction
+            .set(stages.direction_of(selection.record, place.group));
         Ok(())
     }
 }

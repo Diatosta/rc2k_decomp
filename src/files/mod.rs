@@ -55,6 +55,25 @@ pub fn host_path(path: &[u8]) -> std::path::PathBuf {
     }
 }
 
+/// The whole file the game opens as `resolved` (a path from `resolve_path`, without its NUL):
+/// out of the mod's archive when a mod in force holds it there, else from the disk.
+pub fn read_game_file(resolved: &[u8]) -> Result<Vec<u8>, String> {
+    match crate::mods::read_archived(resolved) {
+        Some(inside) => inside,
+        None => std::fs::read(host_path(resolved)).map_err(|e| e.to_string()),
+    }
+}
+
+/// Where `resolved` is, for a log line or a message: the disk path, or the archive's path
+/// inside it for a file in a mod's archive.
+pub fn shown_path(resolved: &[u8]) -> String {
+    if crate::mods::read_archived_is(resolved) {
+        ansi_text(resolved)
+    } else {
+        host_path(resolved).to_string_lossy().into_owned()
+    }
+}
+
 /// `host_path` for a path the instance does not redirect (the folder's own).
 pub fn shared_host_path(path: &[u8]) -> std::path::PathBuf {
     host_path_of(path)

@@ -378,7 +378,7 @@ pub fn open_replay(race: &Race, o: crate::owners::Owners<'static>) -> Result<(),
     // Logic in `rc2k_core::race::replay::{replays_on, room_for_replay}` and the header's and the
     // index's words.
     use rc2k_core::race::replay::{HEADER_NAME, INDEX_MAGIC, replays_on, room_for_replay};
-    use rc2k_core::race::replay_v2::{EXT_LEN_AT, MAGIC, VERSION};
+    use rc2k_core::race::replay_v2::{EXT_LEN_AT, MAGIC};
     shared.replay_file().replay_closed.set(0);
     // Every race is recorded in the own format (`rc2k_core::race::replay_v2`): the old format's
     // block with the extra tape for cars 2 and 3, and the tail for the other cars.
@@ -406,7 +406,7 @@ pub fn open_replay(race: &Race, o: crate::owners::Owners<'static>) -> Result<(),
         header.set_u32(4 * k, 0);
     }
     header.set_u32(0, MAGIC);
-    header.set_u32(8, VERSION);
+    header.set_u32(8, extension.version());
     header.set_u32(0xC, crate::clock::packed_local_time::packed_local_time());
     for (k, &w) in HEADER_NAME.iter().enumerate() {
         header.set_u32(0x10 + 4 * k, w);

@@ -43,6 +43,7 @@ pub(super) fn viewer_frame(o: Owners<'static>) -> Result<bool, Refused> {
         crate::d3d::device::end_layer(&o.gfx.d3d);
         // The highlighted button's name goes over the finished frame; a render has none.
         if stopped_now && !crate::video::active() {
+            crate::menu::replay_viewer::render_row::draw_mods_label(o)?;
             crate::menu::replay_viewer::tip::draw(o)?;
         }
     }

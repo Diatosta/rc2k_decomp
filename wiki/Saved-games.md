@@ -13,6 +13,7 @@ All numbers are little-endian. "u32" is an unsigned 32-bit number, "i32" a signe
 | File | What it is |
 | --- | --- |
 | `savedata/savegame/svgameNN` | A saved game, `NN` = slot `00` .. `99`. |
+| `savedata/savegame/svgameNN.rc2s` | The same game in this project's own format (below); the one read back. |
 
 The files have no extension. Each is exactly `0x8000` (32768) bytes. At start-up the game reads
 all hundred slots to list their names.
@@ -167,7 +168,27 @@ in the second rally:
 | `0x3C` | `01 00 00 00` | section 1 |
 | `0x4C` | 652 bytes | player 1's record; its name at `0x4C` + `0x124` = `0x170` |
 
+## The own format
+
+Every saved game is written in this project's own format as well, beside the original's file, and the own file is the
+one read back (a slot with only the original's file, one saved by an older version or copied in, loads that as it
+was; when both exist and the original's was written in a later minute, by a program that does not know the own
+format, the original's is the game). The own file is a head and sections, so that what a game needs besides the
+state has a place:
+
+| Part | Offset | Notes |
+| --- | --- | --- |
+| Head | `0x00` | `0x30` bytes as the original's: `RC2S`, 0, version (`0x00010000`, or `0x00010001` for a game played with a mod that changes how the game plays), the time written, the name. |
+| Sections | `0x30` | Each `tag` (4 letters), `length` (u32) and the bytes padded to a dword; a reader skips a tag it does not know. `GAME`: the state, the `0x725C` bytes the original holds from `0x30`. `REST`: the original's last `0xD74` bytes, only when any is not zero. `MODS`: the mods in force when it was saved, as in a [replay](Replay-files) (only when there were any). |
+
+Moving between the two is lossless: the original's file made from an own file of a game with no mod is byte for byte
+the file the original format would have held, and a file read from the original's turns into an own file that gives it
+back. A game played with a mod that changes play (course files, car models, scenery models, data files) does not fit
+the original's file: only the own file is written and the slot's original file is taken away, so no program that does
+not know mods loads it with the wrong content. Loading such a game, or any game while a mod that changes play is on
+that it was made without, is refused with the reason, as for a replay.
+
 Code: `src/saves/write_savegame_slot.rs`, `src/saves/gather_savegame.rs`,
 `src/saves/read_savegame_slot.rs`, `src/saves/load_savegame.rs`,
-`rc2k_core/src/saves/savegame.rs`, `rc2k_core/src/menu/player.rs` (the player record),
+`rc2k_core/src/saves/savegame.rs`, `rc2k_core/src/saves/own_savegame.rs` (the own format), `rc2k_core/src/menu/player.rs` (the player record),
 `src/menu/drivers_store.rs` (the driver record).

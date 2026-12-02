@@ -35,7 +35,8 @@ pub(crate) fn header_version(extra_tape: bool) -> u32 {
 pub fn read_version(version: u32) -> Option<bool> {
     match version {
         HEADER_VERSION => Some(false),
-        HEADER_VERSION_EXTRA_TAPE | crate::race::replay_v2::VERSION => Some(true),
+        HEADER_VERSION_EXTRA_TAPE => Some(true),
+        v if crate::race::replay_v2::is_own_version(v) => Some(true),
         _ => None,
     }
 }

@@ -57,9 +57,10 @@ pub(super) fn draw_stage_map(o: Owners<'static>) -> Result<(), Refused> {
     };
     let overlay = crate::menu::texts_store::text_at(
         &menus.texts,
-        menus
-            .lists
-            .map_overlay(menus, record.record(stages)?.event_slot() as usize)?,
+        menus.lists.map_overlay(
+            menus,
+            stages.map_slot(record.record(stages)?.event_slot()) as usize,
+        )?,
     )?;
     if load_picture_with_overlay_in(&menus.texts.ukmap_png, &overlay, gfx, system, o.strings)? {
         return Err(NO_MAP.into());
@@ -83,6 +84,12 @@ pub(super) fn draw_stage_map(o: Owners<'static>) -> Result<(), Refused> {
 
 /// How a setting draws the map: the game's drawing, or a counter in the tests.
 pub type Draw<'a> = &'a mut dyn FnMut() -> Result<(), Refused>;
+/// The rallies of a stage group: the game's six and the mods' after them.
+pub(super) fn rallies_in_group(o: Owners<'static>) -> u32 {
+    (crate::records::stages_store::RALLIES_IN_GROUP
+        + o.system.records().stage_tables.mod_rally_count()) as u32
+}
+
 /// The choice's settings (the rules are `rc2k_core::menu::steps::stage_sub` and
 /// `stage_number`): the variable stepped, then the map drawn again (`draw`). When the map
 /// refuses, the variable is put back first.
@@ -102,22 +109,22 @@ pub fn switch_stage_group(menus: &Menus, draw: Draw) -> Result<(), Refused> {
     step(&menus.screens.event, EventWord::StageGroup, |g| g ^ 1, draw)
 }
 
-/// `menu::next_stage_sub`: 5 or more (unsigned) to 0, else on.
-pub(super) fn next_stage_sub(menus: &Menus, draw: Draw) -> Result<(), Refused> {
+/// `menu::next_stage_sub`: the last of the group's `rallies` or more (unsigned) to 0, else on.
+pub(super) fn next_stage_sub(menus: &Menus, rallies: u32, draw: Draw) -> Result<(), Refused> {
     step(
         &menus.screens.event,
         EventWord::StageSub,
-        |s| rc2k_core::menu::steps::stage_sub(s, true),
+        |s| rc2k_core::menu::steps::stage_sub(s, true, rallies),
         draw,
     )
 }
 
-/// `menu::previous_stage_sub`: below 1 (signed) to 5, else back.
-pub(super) fn previous_stage_sub(menus: &Menus, draw: Draw) -> Result<(), Refused> {
+/// `menu::previous_stage_sub`: below 1 (signed) to the last of the group's `rallies`, else back.
+pub(super) fn previous_stage_sub(menus: &Menus, rallies: u32, draw: Draw) -> Result<(), Refused> {
     step(
         &menus.screens.event,
         EventWord::StageSub,
-        |s| rc2k_core::menu::steps::stage_sub(s, false),
+        |s| rc2k_core::menu::steps::stage_sub(s, false, rallies),
         draw,
     )
 }

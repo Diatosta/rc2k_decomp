@@ -43,6 +43,8 @@ the switches of the command line are on [Running and options](Running-and-option
   [Saves and files](#saves-and-files).
 - **Mods**: folders (or `.zip` archives) in `mods` whose files replace the game's of the same name, switched on and ordered on the advanced page, from the next start: [Mods](Mods).
 - **Stage editor**: a stage opened on its own with a free camera (mouse and keyboard, or a gamepad with a cursor at the screen's centre), its faces picked and described, taken away or put back, faces and single corners moved with an on-screen handle or by exact nudges (the faces that share a moved point follow, shown), new faces and walls added (a wall is solid to the car, its ground carrying the game's wall bits), textures changed from a list of the stage's with their surfaces, objects taken away, the edit saved into a mod as an edit list that the stage loads with, collision included; several mods' edit lists for one stage apply together, the later of two that clash (or that both add) refused with the reason: [Stage editor](Stage-editor).
+- **Rallies from the game's stages in mods**: a mod's `rallies/<id>.toml` adds a rally of six of the game's stages (any order, each way) to the stage choice of single rally and time trial, with records of its own in `var/rc2k_mods.toml`: [Mods](Mods).
+- **Replays and saved games keep their mods**: refused when the mods that change play differ; a replay checker button in the viewer; saved games also in an own-format file: [Mods](Mods).
 - **Linux, macOS, a handheld and (begun) Android** as well as Windows: [Platforms](#platforms). On Android the race has **touch controls** (a steering area, pedals, handbrake, gears, camera, lights, pause) and the menus take taps and drags: [Android](Android).
 
 ## What is underneath
@@ -145,7 +147,7 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
 
 - **The installer keeps the folder's case**: a folder typed as `C:\Games\RC2k` is made and recorded
   with that spelling (the original lowered every letter); folders are still compared without case.
-- **Mods** (a part of the advanced page, after the settings' two: the button goes settings, more, mods): one row for each folder in `mods`, with its state (on, off, refused with the reason, folder missing); Enter switches a mod, left and right move it in the order its files are looked in, from the next start: [Mods](Mods).
+- **Mods** (a part of the advanced page, after the settings' two: the button goes settings, more, mods): one row for each folder in `mods`, with its state (on, off, refused with the reason, folder missing); Enter switches a mod, left and right move it in the order its files are looked in, from the next start; a picture, sound or model the game could not use refuses the mod with the file's name: [Mods](Mods).
 - **Stage editor** (the last row of the advanced page's second part, on the builds with the debug window): the stage's number steps with the left and right keys, Enter opens the editor: [Stage editor](Stage-editor).
 - **Advanced** (an item after the original's on the options page, and on the in-race options):
   rows for the renderer, the number of drawing threads, "smooth frames", "buttons in the quit
@@ -288,6 +290,11 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
   [--fps N] [--quality low|medium|high|best] [--no-sound] [--from SECONDS] [--to SECONDS]` does it
   without a window (the part ends at the whole second after `--to`). The video is written through an
   `ffmpeg` on the path (H.264 with AAC sound when it has them).
+- **Replays and saved games made with mods** (see [Mods](Mods)) keep the mods they were made with and are refused,
+  with the reason, when the mods that change how the game plays are not the same. The viewer has a **mods** button
+  (a replay checker) that says what a replay was made with. **Saved games** are also written in a file of the
+  project's own format (`svgameNN.rc2s`, read back first); the original's file is still written beside it for a game
+  played with no mod that changes play, byte for byte as before.
 - **`--replay <slot|file>`** starts a saved replay at once, `--then menus` or `--then quit`.
 - **Every race is recorded in a replay format of its own** (see [Replay files](Replay-files)): up to eight cars,
   all of them recorded, the computer's cars and the other machines' cars of a network race too (their motion is

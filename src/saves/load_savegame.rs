@@ -69,6 +69,19 @@ fn load_and_run(o: Owners<'static>) -> Result<(), Refused> {
         return Ok(());
     }
 
+    // A game played with mods plays only with the same ones.
+    if let Some(why) = rc2k_core::mods::record::check(
+        &crate::saves::read_savegame_slot::last_read_mods(),
+        &crate::mods::records(),
+    )
+    .refusal()
+    {
+        crate::program_log::log(&format!("saves::load_savegame: slot {slot} refused: {why}"));
+        crate::error_dialog::notice(&format!("This saved game cannot be loaded here: {why}."));
+        go_back::go_back(menus);
+        return Ok(());
+    }
+
     let restored = restore(o);
     match restored {
         Ok(Resume::NextSection) => {

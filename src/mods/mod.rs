@@ -221,6 +221,16 @@ pub fn read_archived(resolved: &[u8]) -> Option<Result<Vec<u8>, String>> {
     Some(archive.read(path))
 }
 
+/// Whether `resolved` names a file inside an archive in force.
+pub fn read_archived_is(resolved: &[u8]) -> bool {
+    ARCHIVES.get().is_some_and(|archives| {
+        resolved
+            .strip_prefix(archives.base.as_slice())
+            .and_then(rc2k_core::mods::overlay::archive_entry)
+            .is_some_and(|(id, _)| archives.by_id.contains_key(id))
+    })
+}
+
 /// The folders of `mods`, each assessed.
 fn scan_folders() -> Result<Vec<scan::Folder>, String> {
     let known =
@@ -311,6 +321,77 @@ pub fn rows() -> Vec<Row> {
         .map_or_else(Vec::new, |s| rows_of(&s.folders, &s.list, &s.in_force))
 }
 
+/// The mods in force this run, in their order, as a replay or a saved game keeps them.
+pub fn records() -> Vec<rc2k_core::mods::record::ModRecord> {
+    use rc2k_core::mods::record::ModRecord;
+    let guard = state();
+    let Some(s) = guard.as_ref() else {
+        return Vec::new();
+    };
+    s.in_force
+        .iter()
+        .filter_map(|id| {
+            let Some(Folder {
+                result: Ok(accepted),
+                ..
+            }) = s.folders.iter().find(|f| &f.id == id)
+            else {
+                return None;
+            };
+            Some(ModRecord {
+                id: accepted.manifest.id.clone(),
+                version: accepted.manifest.version,
+                fingerprint: accepted.fingerprint,
+                areas: ModRecord::area_bits(accepted.holds.iter().map(|&(area, _)| area)),
+            })
+        })
+        .collect()
+}
+
+/// A rally a mod in force adds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModRally {
+    /// `mod:rally`.
+    pub id: rc2k_core::mods::id::ContentId,
+    /// The behaviour fingerprint of the mod it comes from.
+    pub fingerprint: Fingerprint,
+    pub rally: rc2k_core::mods::rally::Rally,
+}
+
+/// The rallies of the mods in force, in the mods' order and each mod's rallies by name: the
+/// order the stage choice lists them in after the game's six.
+pub fn rallies() -> Vec<ModRally> {
+    let guard = state();
+    let Some(s) = guard.as_ref() else {
+        return Vec::new();
+    };
+    s.in_force
+        .iter()
+        .filter_map(|id| s.folders.iter().find(|f| &f.id == id)?.result.as_ref().ok())
+        .flat_map(|accepted| {
+            accepted.rallies.iter().map(|rally| ModRally {
+                id: rally.content_id(&accepted.manifest.id),
+                fingerprint: accepted.fingerprint,
+                rally: rally.clone(),
+            })
+        })
+        .collect()
+}
+
+/// The first text id of a rally's name: the rally's place in `rallies()` after it.
+pub fn rally_name_id(place: usize) -> u32 {
+    rc2k_core::strings::own::MOD_FIRST + place as u32
+}
+
+/// The text of a mod's text id (a rally's name, as the game's text is: Windows-1252, ASCII
+/// here as `Rally::parse` demands); nothing for an id no mod gives.
+pub fn text(id: u32) -> Vec<u8> {
+    let place = (id - rc2k_core::strings::own::MOD_FIRST) as usize;
+    rallies()
+        .get(place)
+        .map_or_else(Vec::new, |r| r.rally.name.clone().into_bytes())
+}
+
 /// The list as it is now, for the options file.
 pub fn list() -> ModList {
     state()
@@ -348,7 +429,7 @@ pub fn move_one(place: usize, later: bool) -> usize {
 
 /// Puts the registry back to nothing when a test that made one ends (the options tests read it).
 #[cfg(test)]
-struct ResetOnDrop;
+pub(crate) struct ResetOnDrop;
 
 #[cfg(test)]
 impl Drop for ResetOnDrop {
@@ -359,7 +440,7 @@ impl Drop for ResetOnDrop {
 
 /// A registry of `folders` and `list` for a test, with the guard that clears it again.
 #[cfg(test)]
-fn set_state_for_test(
+pub(crate) fn set_state_for_test(
     folders: Vec<(String, Result<Accepted, String>)>,
     list: ModList,
 ) -> ResetOnDrop {
@@ -382,11 +463,12 @@ fn set_state_for_test(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use rc2k_core::mods::assess::{Found, assess};
 
-    fn accepted(id: &str, files: &[&str]) -> Result<Accepted, String> {
+    /// A mod of the folder `id` holding `files` (keys), accepted.
+    pub(crate) fn accepted(id: &str, files: &[&str]) -> Result<Accepted, String> {
         let manifest =
             format!("id = \"{id}\"\nname = \"Name {id}\"\nversion = \"1.0.0\"\nauthor = \"A\"\n");
         let files: Vec<String> = files.iter().map(|f| (*f).to_owned()).collect();
@@ -398,7 +480,16 @@ mod tests {
                 files: &files,
             },
             0,
-            &mut |_| Ok(b"b".to_vec()),
+            &mut |path, _| {
+                // A picture's head the game can take.
+                Ok(if path.ends_with(".pcx") {
+                    let mut head = vec![0u8; 0x80];
+                    (head[0], head[3], head[0x41]) = (0x0A, 8, 1);
+                    head
+                } else {
+                    b"b".to_vec()
+                })
+            },
         )
     }
 
@@ -553,5 +644,36 @@ mod tests {
         assert_eq!(move_one(1, true), 2);
         let order: Vec<_> = rows().into_iter().map(|r| r.id).collect();
         assert_eq!(order, ["b", "c", "a"]);
+    }
+
+    #[test]
+    fn the_records_are_the_mods_in_force_in_order_with_their_areas() {
+        use rc2k_core::mods::fingerprint::Area;
+        let _lock = crate::test_support::test_lock();
+        let ids: Vec<String> = ["a", "b", "c"].iter().map(|s| (*s).to_owned()).collect();
+        let folders = vec![
+            ("a".to_owned(), accepted("a", &["files/x.pcx"])),
+            ("b".to_owned(), accepted("b", &["srclvls/level05/cdat00c"])),
+            ("c".to_owned(), accepted("c", &["files/z.pcx"])),
+        ];
+        // `b` first, `c` left off.
+        let list = ModList::default()
+            .arranged(&ids)
+            .toggled(0)
+            .toggled(1)
+            .moved_earlier(1);
+        let _reset = set_state_for_test(folders, list);
+        let records = records();
+        let seen: Vec<_> = records
+            .iter()
+            .map(|r| (r.id.as_str(), r.areas(), r.changes_play()))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                ("b", vec![Area::Courses], true),
+                ("a", vec![Area::Pictures], false)
+            ]
+        );
     }
 }

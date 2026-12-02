@@ -38,8 +38,9 @@ unpacked to the disk. The archive's name without `.zip` is the mod's id.
   folder (`..`, a name that starts with `/`, a drive, a `\`) is refused with the reason.
 - A folder and an archive with the same id (`mods/x` and `mods/x.zip`) are **both refused**: the
   program never guesses which is meant. Remove one.
-- Films cannot be played out of an archive (the player reads a file on the disk): a mod that holds
-  one must be a folder, and an archive that holds one is refused with that reason.
+- A film in an archive is played like any other: the player reads a film whole into memory (the
+  game's own `INTRO.MPG` is 24 MB), from a folder, from the game's folder or, unpacked once when it
+  opens, from an archive. Nothing is written to the disk.
 - The names may use the same letters as a folder's; the archive is read with the same checks.
 
 ### `mod.toml`
@@ -94,18 +95,100 @@ enabled = true
 
 ## What a mod may hold, and what the game does
 
-A mod's file replaces **any file the game reads by name** that is read as a file by its path:
-textures and pictures (`.pcx`, `.png`: the game's rule that a missing `.png` is looked for as `.pcx`
-holds, so a mod that holds the `.png` of a screen replaces it, and one that holds only a `.pcx` does
-not replace a `.png` the game has), models, sounds, music, films, maps, language files, the course
-files of a stage (`files/levels/...`, and the raw `srclvls/levelNN/cdat00c` and `localdat` the
-game reads first), and the data tables.
+A mod's file replaces **any file the game reads by name** that is read as a file by its path. What
+each kind of file is, where it lies in the tree, and whether replacing it is a *look* (a replay made
+without the mod still plays the same) or *behaviour* (it changes how the game plays, so it is part of
+the mod's fingerprint):
+
+| Kind | Where | Replaced | Counts as |
+| --- | --- | --- | --- |
+| Textures (cars, scenery, menu objects, sprites, fonts) | `files/a`, `files/b`, `files/g/frnt`, `files/d/gfx`, `files/d/fnt`, ... `.pcx` | yes | look |
+| Menu screens, stage maps, car pages, slides | `files/g/graphics/screens`, `files/g/slides` `.png` | yes | look |
+| Sounds and speech | `files/d/snd`, `files/speech` `.wav` | yes | look |
+| Music | `files/music` `.wav` | yes | look |
+| Films | `files/fmv` `.mpg`, `.avi` | yes | look |
+| Models of the cars and their parts | `files/b/objNNNN.ro3` | yes | **behaviour** |
+| Models of the scenery and the extras | `files/a/objNNNN.ro3`, `files/s/extr/objNNNN.ro3` | yes | **behaviour** |
+| Models of the menus | `files/g/frnt/objNNNN.ro3` | yes | look |
+| The other copies of models (`.lwo`, `.ro4`) | beside the `.ro3` files | yes, but the game never opens them | nothing |
+| Language texts | `files/locale/*.txt`, `.loc`, `.kim` | by the same name only | look |
+| In-race maps | `files/maps/mapNN.sq` | yes | look |
+| Courses | `files/levels/...`, `srclvls/levelNN/...` | yes | **behaviour** |
+| Tables and any other file (`TEXTINFO`, `CARSINFO`, `LDATA`, mud and mark data, ...) | anywhere else | yes | **behaviour** |
+
+Why a model counts: the game reads a car model's part sizes to decide how the parts fall off, and
+a scenery model's points and size to decide whether a car has hit it (a tree, a post, a sign), so a
+different shape is a different race. A menu model, a texture, a sound, a picture is only drawn or
+heard. A file whose kind the program does not know counts as behaviour, so a replay is only ever
+refused too soon, never too late.
+
+A mod that holds only looks has the empty fingerprint (`cbf29ce484222325`), and a replay made with it
+plays with or without it.
+
+### What the game takes, and the checks
+
+A mod is looked at when it is found, and a **picture, sound or model the game could not use refuses
+the whole mod**, with the file's name and the reason, instead of a missing picture, a silence or the
+program ending later with no word of which file it was:
+
+- **PCX**: the first byte 10, 8 bits a pixel, 1 plane (a palette at the end) or 3 planes (full
+  colour), a right edge not before the left. The game takes at most 800 x 600 pixels of one and
+  cuts the rest.
+- **PNG**: 8 bits a channel, grey, RGB or palette (a picture with alpha is refused: the game would
+  read it as one byte a pixel), not interlaced, at most 800 x 600, one data chunk. The rule that a
+  missing `.png` is looked for as `.pcx` holds, so a mod that holds the `.png` of a screen replaces
+  it, and one that holds only a `.pcx` does not replace a `.png` the game has.
+- **WAV** (sounds and music): a RIFF WAVE file in PCM, 1 or 2 channels, 8 or 16 bits, its `fmt `
+  chunk in the first 4 KB. Any other bytes the game would play as raw samples; that is never meant,
+  so it is refused.
+- **RO3** (models): at most 262144 bytes, and every count in the head, the points, the faces and
+  the normals fitting inside the file ([Object files](Object-files)).
+
+The sizes are the game's own limits (a texture is 256 x 256: a smaller picture fills its top left
+corner). Films are not looked at when the mod is found; the player reads them when they play.
 
 Not replaced:
 
 - `var/` and `savedata/`: a mod that holds a file there is refused. These are the player's own.
 - Files the game looks for by a wildcard (a list of the language files, the screenshot numbers): the
-  game's own folder is searched.
+  game's own folder is searched, so a mod can replace a language file of the game's name but not add
+  a language. The built-in texts of the pages this game adds are in the program, not in a file.
+
+A sample (a gradient menu picture, a checker texture, a beep and a cube for a menu object, all made
+by a script from nothing of the game's) is how the tests prove that the files are taken.
+
+## Rallies made of the game's stages
+
+A mod adds a rally with a file `rallies/<id>.toml` (the id: lower-case letters, digits, `_` and `-`; a mod may have
+many, listed in the order of their file names):
+
+```toml
+name = "Grand Tour"          # at most 28 characters, plain ASCII
+
+[[stage]]                    # exactly six, in the order they are driven
+course = 63                  # the number of the stage's files (level63): one of the game's 36
+direction = "reverse"        # or "forward" (left out: forward); the game runs every stage both ways
+
+[[stage]]
+course = 22
+# ... four more
+```
+
+A stage keeps the original's name, description, map, weather and pictures. The file is one of the mod's data files,
+so it is part of the mod's fingerprint, and a file that is not a rally the game can run (a course that is not one of
+the 36, a direction that is neither, not six stages, a name too long or not ASCII) refuses its mod, naming the file
+and the reason. The rally's content id is `<mod id>:<id>`.
+
+Where it shows: in the stage choice of a single rally and of the time trial, after the game's six rallies (the same
+in both stage sets; the stage panel's "stage 3/6" is the original stage's own number in its rally). The stage page's
+direction for each stage is the rally's, not the set's. The arcade's levels and the championship are the game's own:
+they do not list mod rallies.
+
+Records: `var/rc2k_mods.toml` keeps, for each rally, the ten best times of each stage in the four tables the stage
+pages and races use, and the stage's two record holders, under the content id and the mod's fingerprint. A rally of a
+mod with other behaviour files starts with fresh made-up records, as the game does at first; the old ones are
+replaced when the new are saved, and the game's own `hst.dat` and options are never touched. The file is written
+with the game's other records and kept with the web build's saves.
 
 ## Why a mod is refused
 
@@ -113,7 +196,8 @@ A refused mod is switched off whole; none of its files is looked at. The reasons
 manifest cannot be read or is wrong (an unknown or reserved key, a bad id or version, a folder named
 other than the id), the mod holds no files, a folder and an archive of one name, a file name the game cannot ask for (non-ASCII letters,
 `: * ? " < > |`, `..`), two files that differ only in case, a name too long for the game's path buffer
-once the mod's folder is in front of it, a link in the folder, a file that cannot be read. Names that
+once the mod's folder is in front of it, a link in the folder, a file that cannot be read, a picture, sound
+or model the game could not use (the file is named, see the checks above). Names that
 begin with a dot, `Thumbs.db` and `desktop.ini` are not looked at.
 
 ## Names of content and fingerprints
@@ -124,11 +208,28 @@ Content of the original game keeps its numbers. Content a mod makes (later steps
 not by a slot.
 
 A mod's **fingerprint** is a 64-bit hash of the files that decide how the game plays: its courses,
-the models of cars (the parts' sizes decide how they fall off) and every data file that is not known
-to be a look. Pictures, sounds, music, films, scenery models, maps and language files are looks and
-do not count, so a different texture does not spoil a replay of a race. The hash is of the files'
+the models of cars (the parts' sizes decide how they fall off), the models of the scenery (their
+points are what a car hits) and every data file that is not known to be a look. Pictures, sounds, music,
+films, the menus' models, maps and language files are looks and do not count, so a different texture does not spoil a replay of a race. The hash is of the files'
 names (in lower case, `/`) and bytes, in the order of the names, so the order a folder is read in
 does not matter and it is the same on every system. The Console tab of the debug window shows it.
+
+## Replays and saved games made with mods
+
+A replay or a saved game made with mods keeps them: each mod in force with its id, version, the fingerprint of its
+behaviour files and the areas it has files in (nothing is kept of a race made with no mod, so those files are as
+ever). A mod that **changes play** is one with files in the courses, car models, scenery models or data files; a
+**looks only** mod has pictures, sounds, tunes, films, menu models, maps or language files.
+
+- A replay or a saved game is played again only when the mods that change play are the same (by fingerprint; another
+  version with the same files is the same), in the same order, with no other mod that changes play on. Otherwise it is
+  refused and the reason is shown. Looks never matter.
+- A replay of a race with a mod that changes play has the version `0x00020001`, so an older program refuses it; it is
+  never written in the original's format. A saved game with one is written in the own format only.
+- The viewer's **mods** button opens the replay checker: "Unmodified", or each mod, its version, looks or play (and
+  which areas), whether this install has the same, and what is missing or different.
+
+See [Replay files](Replay-files) and [Saved games](Saved-games) for the bytes.
 
 ## The debug window's Console tab
 
@@ -136,6 +237,6 @@ The tab lists each mod with its state, what it holds, its fingerprint and, for a
 reason; under it are the last 400 lines of the program's log (`rc2k.log`), where the load is
 written too.
 
-Code: `rc2k_core/src/mods/` (the rules, `zip.rs` the archive reader on `miniz_oxide`: no new library, so it builds on every platform including the web), `src/mods/` (reading the folders and archives), `src/files/resolve_path.rs`
+Code: `rc2k_core/src/mods/` (the rules, `record.rs` what replays and saves keep and the check, `looks.rs` the checks of pictures, sounds and models, `zip.rs` the archive reader on `miniz_oxide`: no new library, so it builds on every platform including the web), `src/mods/` (reading the folders and archives), `src/files/resolve_path.rs`
 and `rc2k_core/src/files/paths.rs` (the overlay), `src/menu/advanced_items.rs`,
 `src/screens/advanced_page.rs` (the page), `src/debug/console.rs`.

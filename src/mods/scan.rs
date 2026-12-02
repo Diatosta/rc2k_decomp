@@ -82,6 +82,11 @@ impl Archive {
 
     /// The file whose key is `wanted` (`overlay::key`), unpacked.
     pub fn read(&self, wanted: &[u8]) -> Result<Vec<u8>, String> {
+        self.read_up_to(wanted, None)
+    }
+
+    /// The same, or only its first `head` bytes (the rest is not unpacked).
+    fn read_up_to(&self, wanted: &[u8], head: Option<usize>) -> Result<Vec<u8>, String> {
         let entry = key(wanted)
             .and_then(|k| self.entries.get(&k))
             .ok_or_else(|| format!("{} holds no such file", self.path.display()))?;
@@ -94,7 +99,10 @@ impl Archive {
         file.seek(SeekFrom::Current(skip as i64)).map_err(io)?;
         let mut packed = vec![0; entry.packed_len as usize];
         file.read_exact(&mut packed).map_err(io)?;
-        zip::unpack(entry, &packed)
+        match head {
+            Some(limit) => zip::unpack_head(entry, &packed, limit),
+            None => zip::unpack(entry, &packed),
+        }
     }
 }
 
@@ -121,15 +129,23 @@ impl Source {
         }
     }
 
-    fn read(&self, path: &str) -> Result<Vec<u8>, String> {
+    /// The file's bytes, or only its first `head` when asked.
+    fn read(&self, path: &str, head: Option<usize>) -> Result<Vec<u8>, String> {
         match self {
-            Source::Folder(dir) => std::fs::read(dir.join(path)).map_err(|e| e.to_string()),
-            Source::Archive(archive) => archive.read(path.as_bytes()),
+            Source::Folder(dir) => {
+                let file = std::fs::File::open(dir.join(path)).map_err(|e| e.to_string())?;
+                let mut bytes = Vec::new();
+                file.take(head.map_or(u64::MAX, |n| n as u64))
+                    .read_to_end(&mut bytes)
+                    .map_err(|e| e.to_string())?;
+                Ok(bytes)
+            }
+            Source::Archive(archive) => archive.read_up_to(path.as_bytes(), head),
         }
     }
 
     fn manifest(&self) -> Result<String, String> {
-        let bytes = self.read(MANIFEST)?;
+        let bytes = self.read(MANIFEST, None)?;
         String::from_utf8(bytes).map_err(|_| "it is not UTF-8 text".to_owned())
     }
 }
@@ -189,7 +205,7 @@ fn one(source: &Source, name: &str, base_len: usize) -> Result<Accepted, String>
         manifest: manifest.as_deref().map_err(Clone::clone),
         files: &files,
     };
-    assess(&found, base_len, &mut |path| source.read(path))
+    assess(&found, base_len, &mut |path, head| source.read(path, head))
 }
 
 /// The stage edit lists of an accepted mod (`rc2k_core::stage_edit::merge`): each file's key and
@@ -212,7 +228,7 @@ fn edit_lists(
         .filter_map(|path| Some((key(path.as_bytes())?, path)))
         .filter(|(key, _)| stage_of_key(key).is_some())
         .map(|(key, path)| {
-            let text = source.read(path).and_then(|bytes| {
+            let text = source.read(path, None).and_then(|bytes| {
                 String::from_utf8(bytes).map_err(|_| "it is not UTF-8 text".to_owned())
             });
             (key, text)
@@ -322,6 +338,13 @@ mod tests {
         format!("id = \"{id}\"\nname = \"N\"\nversion = \"1.0.0\"\nauthor = \"A\"\n")
     }
 
+    /// The head of a PCX picture the game can take.
+    fn pcx_head() -> Vec<u8> {
+        let mut head = vec![0u8; 0x80];
+        (head[0], head[3], head[0x41]) = (0x0A, 8, 1);
+        head
+    }
+
     fn write(path: &Path, text: &[u8]) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
@@ -331,7 +354,7 @@ mod tests {
     fn folders_are_read_in_order_and_assessed() {
         let root = scratch("order");
         write(&root.join("b/mod.toml"), manifest("b").as_bytes());
-        write(&root.join("b/Files/A/TX1.PCX"), b"x");
+        write(&root.join("b/Files/A/TX1.PCX"), &pcx_head());
         write(&root.join("b/.git/config"), b"litter");
         write(&root.join("a/mod.toml"), manifest("a").as_bytes());
         write(&root.join("a/srclvls/level05/cdat00c"), b"c");
@@ -394,7 +417,7 @@ mod tests {
             &root.join("z.ZIP"),
             &zip_of(&[
                 ("mod.toml", m.as_bytes()),
-                ("Files/A/TX1.PCX", b"x"),
+                ("Files/A/TX1.PCX", &pcx_head()),
                 ("srclvls/level05/cdat00c", b"course"),
             ]),
         );
@@ -407,7 +430,7 @@ mod tests {
             ["files/a/tx1.pcx", "srclvls/level05/cdat00c"]
         );
         let archive = found[0].archive.as_ref().unwrap();
-        assert_eq!(archive.read(b"FILES\\a\\tx1.pcx").unwrap(), b"x");
+        assert_eq!(archive.read(b"FILES\\a\\tx1.pcx").unwrap(), pcx_head());
         assert!(archive.read(b"files/a/none.pcx").is_err());
         // The same files in a folder have the same fingerprint.
         write(&root.join("f/mod.toml"), manifest("f").as_bytes());
@@ -473,6 +496,30 @@ mod tests {
         assert!(why("z").contains("zip"), "{}", why("z"));
         assert!(why("e").contains(".."), "{}", why("e"));
         assert!(why("n").contains("mod.toml"), "{}", why("n"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_file_the_game_cannot_use_refuses_a_folder_and_an_archive_by_name() {
+        let root = scratch("looks");
+        write(&root.join("f/mod.toml"), manifest("f").as_bytes());
+        write(&root.join("f/files/d/snd/x.wav"), b"ID3 an mp3 renamed");
+        write(
+            &root.join("z.zip"),
+            &zip_of(&[
+                ("mod.toml", manifest("z").as_bytes()),
+                ("files/a/tx1.pcx", &pcx_head()),
+                ("files/g/frnt/obj0601.ro3", &[1; 60]),
+            ]),
+        );
+        let found = scan(&root, 0).unwrap();
+        let reason = found[0].result.as_ref().unwrap_err();
+        assert!(
+            reason.contains("files/d/snd/x.wav") && reason.contains("WAVE"),
+            "{reason}"
+        );
+        let reason = found[1].result.as_ref().unwrap_err();
+        assert!(reason.contains("obj0601.ro3"), "{reason}");
         std::fs::remove_dir_all(root).unwrap();
     }
 

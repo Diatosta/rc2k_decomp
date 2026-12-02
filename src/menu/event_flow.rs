@@ -113,7 +113,7 @@ pub fn stage_times<'t>(
         &tables.time_trial_times
     };
     let stage = record.record(&system.records().stage_tables)?.event_slot() as usize;
-    if !table.with(|t| stage < t.stages.len())? {
+    if !table.with(|t| t.at(stage).is_some())? {
         return Err(BadInput("a stage past its best times table"));
     }
     Ok((table, stage))
@@ -127,5 +127,7 @@ pub(super) fn with_stage_times<R>(
     f: impl FnOnce(&mut rc2k_core::saves::entries::Times) -> R,
 ) -> Result<R, BadInput> {
     let (table, stage) = stage_times(menus, system, tables)?;
-    table.with(|t| f(&mut t.stages[stage]))
+    table
+        .with(|t| t.at_mut(stage).map(f))?
+        .ok_or(BadInput("a stage past its best times table"))
 }

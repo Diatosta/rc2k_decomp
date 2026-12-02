@@ -2,8 +2,9 @@
 // storage (OPFS) as one zip, and back. The folder is the one the installed game uses
 // (`home/.local/share/rally-championship`, see `src/platform/web.rs`).
 //
-// Kept: everything under `savedata/` and the files `var/hst.dat`, `var/ral.dat`, `var/ral.cfg`
-// and `var/rc2k.toml`. Nothing else is read from or written into a zip, so a zip from elsewhere
+// Kept: everything under `savedata/` and the files `var/hst.dat`, `var/ral.dat`, `var/ral.cfg`,
+// `var/rc2k.toml` and `var/rc2k_mods.toml` (the mods' rally records; the own-format saved games
+// are in `savedata`). Nothing else is read from or written into a zip, so a zip from elsewhere
 // cannot place a file outside them.
 //
 // Messages in: {op: "export"} -> {exported: Uint8Array, files}; {op: "import", bytes: Uint8Array}
@@ -16,7 +17,7 @@
 // `files/locale`, else in any folder of `files/`, named ":lexicon": the drivers' names are in it).
 
 const INSTALLED = ["home", ".local", "share", "rally-championship"];
-const VAR_FILES = ["hst.dat", "ral.dat", "ral.cfg", "rc2k.toml"];
+const VAR_FILES = ["hst.dat", "ral.dat", "ral.cfg", "rc2k.toml", "rc2k_mods.toml"];
 const MAX_TOTAL = 512 * 1024 * 1024;
 const text = new TextDecoder();
 const utf8 = new TextEncoder();
