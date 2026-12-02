@@ -41,7 +41,7 @@ the switches of the command line are on [Running and options](Running-and-option
 - **Straight into a race, a replay or the lobby** from the command line: [Running](#running).
 - **Errors shown on a panel** in the window, and damaged files no longer ending the game:
   [Saves and files](#saves-and-files).
-- **Mods**: folders (or `.zip` archives) in `mods` whose files replace the game's of the same name, switched on and ordered on the advanced page, from the next start: [Mods](Mods).
+- **Mods**: folders (or `.zip` archives) in `mods` whose files replace the game's of the same name, switched on and ordered on the advanced page, at once with no restart; a replay or saved game plays with exactly its own mods: [Mods](Mods).
 - **Rallies from the game's stages in mods**: a mod's `rallies/<id>.toml` adds a rally of six of the game's stages (any order, each way) to the stage choice of single rally and time trial, with records of its own in `var/rc2k_mods.toml`: [Mods](Mods).
 - **Replays and saved games keep their mods**: refused when the mods that change play differ; a replay checker button in the viewer; saved games also in an own-format file: [Mods](Mods).
 - **Linux, macOS, a handheld and (begun) Android** as well as Windows: [Platforms](#platforms). On Android the race has **touch controls** (a steering area, pedals, handbrake, gears, camera, lights, pause) and the menus take taps and drags: [Android](Android).
@@ -146,7 +146,7 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
 
 - **The installer keeps the folder's case**: a folder typed as `C:\Games\RC2k` is made and recorded
   with that spelling (the original lowered every letter); folders are still compared without case.
-- **Mods** (a part of the advanced page, after the settings' two: the button goes settings, more, mods): one row for each folder in `mods`, with its state (on, off, refused with the reason, folder missing); Enter switches a mod, left and right move it in the order its files are looked in, from the next start; a picture, sound or model the game could not use refuses the mod with the file's name: [Mods](Mods).
+- **Mods** (a part of the advanced page, after the settings' two: the button goes settings, more, mods): one row for each folder in `mods`, with its state (on, off, refused with the reason, folder missing); Enter switches a mod, left and right move it in the order its files are looked in, at once (what the mod's files were read for is read again); a picture, sound or model the game could not use refuses the mod with the file's name: [Mods](Mods).
 - **Advanced** (an item after the original's on the options page, and on the in-race options):
   rows for the renderer, the number of drawing threads, "smooth frames", "buttons in the quit
   question", and the switches that lived in `var/ral.cfg` shown as the feature they control:

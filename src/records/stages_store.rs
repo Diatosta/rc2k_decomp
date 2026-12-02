@@ -559,9 +559,9 @@ pub struct StageTables {
     pub events: [EventRecords; 12],
     /// Bytes nothing names.
     pub tail: PlainBuffer<TAIL_LEN>,
-    /// The rallies the mods in force add (made when first asked for: the mods of a run are
-    /// fixed at its start). They are in no file of the game's: `mod_rallies`.
-    pub mod_rallies: std::sync::OnceLock<Vec<crate::records::mod_rallies::ModRallyTable>>,
+    /// The rallies the mods in force add, made when first asked for and again after the mods in
+    /// force change (`remake_mod_rallies`). They are in no file of the game's: `mod_rallies`.
+    pub mod_rallies: crate::records::mod_rallies::Generations,
 }
 
 /// The tail's bytes.
@@ -871,7 +871,7 @@ impl StageTables {
             championship_end: PlainDword::new(0xffffffff),
             events,
             tail: PlainBuffer::new(TAIL_BYTES),
-            mod_rallies: std::sync::OnceLock::new(),
+            mod_rallies: crate::records::mod_rallies::Generations::new(),
         }
     }
 }

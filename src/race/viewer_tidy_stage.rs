@@ -6,6 +6,8 @@
 //! `scene::set_up_engine`, `scene::set_up_front_end_scene` and `scene::set_up_engine`. In every
 //! case the pending key is taken last (`input::take_key`).
 //!
+//! The mods the replay was played with (`mods::enter_race`) are put back to the player's first.
+//!
 //! `viewer_fonts_built` is never cleared: a 1999 slip kept as is.
 
 use crate::errors::Refused;
@@ -14,6 +16,8 @@ use crate::race::owner::Race;
 
 pub fn viewer_tidy_stage(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
     let shared = &race.shared;
+    // The player's own mods are back before the front end is set up again.
+    crate::mods::leave_race()?;
     // The fonts' switch is read after the first steps.
     use rc2k_core::race::viewer_flow::{TIDY_AFTER, TIDY_FIRST, TidyStep, frees_fonts, tidies};
     if tidies(shared.replay_file().viewer_stage_loaded.get()) {

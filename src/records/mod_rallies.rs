@@ -17,6 +17,39 @@ use rc2k_core::mods::rally::{Direction, STAGES};
 /// have 0 .. 35.
 pub const FIRST_SLOT: u32 = 36;
 
+/// The tables of the rallies in force, one generation for each set of mods put in force. A table
+/// is lent out by reference (`StageTables::mod_rallies`), so a generation that a change of the
+/// mods replaces is kept to the end of the program: the menus change the set between screens, a
+/// few small tables each time, and nothing that was lent out can dangle.
+pub struct Generations {
+    current: std::sync::Mutex<Option<&'static [ModRallyTable]>>,
+}
+
+impl Generations {
+    pub const fn new() -> Self {
+        Self {
+            current: std::sync::Mutex::new(None),
+        }
+    }
+
+    /// The tables of the generation in force: made by `make` when there is none.
+    fn get(&self, make: impl FnOnce() -> Vec<ModRallyTable>) -> &[ModRallyTable] {
+        let mut current = self
+            .current
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        current.get_or_insert_with(|| Box::leak(make().into_boxed_slice()))
+    }
+
+    /// The next `get` makes the tables again from the mods then in force.
+    fn forget(&self) {
+        *self
+            .current
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    }
+}
+
 /// A mod's rally as a table of the stage choice.
 pub struct ModRallyTable {
     pub rally: ModRally,
@@ -52,13 +85,19 @@ fn made_words(stages: &StageTables, rally: &ModRally, n: usize, slot: u32) -> [u
 impl StageTables {
     /// The rallies of the mods in force.
     pub fn mod_rallies(&self) -> &[ModRallyTable] {
-        self.mod_rallies.get_or_init(|| {
+        self.mod_rallies.get(|| {
             crate::mods::rallies()
                 .into_iter()
                 .enumerate()
                 .map(|(place, rally)| build(self, place, rally))
                 .collect()
         })
+    }
+
+    /// The tables are made again, from the mods in force now, when next asked for: the mods in
+    /// force changed (`mods::apply`).
+    pub fn remake_mod_rallies(&self) {
+        self.mod_rallies.forget();
     }
 
     pub fn mod_rally_count(&self) -> usize {
@@ -91,6 +130,22 @@ impl StageTables {
     /// Rally `k` of the mods; the tables only ask for those they have.
     pub fn mod_rally(&self, k: usize) -> &ModRallyTable {
         &self.mod_rallies()[k]
+    }
+}
+
+/// The rally of a mod the event being played is, when it is one: the stage choice's group and
+/// rally of the event.
+pub fn rally_of_event(
+    menus: &crate::menu::owner::Menus,
+    stages: &StageTables,
+) -> Option<rc2k_core::mods::id::ContentId> {
+    let (group, sub) = {
+        let event = menus.screens.event.read();
+        (event.stage.group, event.stage.sub)
+    };
+    match stages.group_event_table(group, sub).ok()? {
+        RecordTable::Mod(k) => Some(stages.mod_rally(k).rally.id.clone()),
+        _ => None,
     }
 }
 

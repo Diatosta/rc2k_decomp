@@ -9,8 +9,8 @@ use dear_imgui_rs::{TableFlags, Ui};
 fn state(row: &Row) -> &'static str {
     match row.status {
         Status::On if row.in_force => "in force",
-        Status::On => "on from the next start",
-        Status::Off if row.in_force => "off from the next start",
+        Status::On => "on when the game ends",
+        Status::Off if row.in_force => "off when the game ends",
         Status::Off => "off",
         Status::Refused(_) => "refused",
         Status::Missing => "folder missing",

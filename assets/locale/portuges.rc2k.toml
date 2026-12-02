@@ -247,7 +247,7 @@ mods_row = "mod"
 mods_refused = "recusado"
 mods_missing = "pasta em falta"
 mods_none = "Sem mods: ponha a pasta de um mod na pasta mods."
-mods_help = "Enter: ligar ou desligar.  Esquerda, direita: ordem.  * conta a partir do próximo arranque."
+mods_help = "Enter: ligar ou desligar.  Esquerda, direita: ordem.  * espera o fim do jogo."
 share_log = "partilhar o registo"
 
 [split_screen]

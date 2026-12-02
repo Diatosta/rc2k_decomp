@@ -142,7 +142,7 @@ pub fn open_viewed_replay(
         };
         replay.v2().lock().ext = Some(extension);
     }
-    // The mods the replay was made with must play as they did.
+    // The mods the replay was made with must be installed as they were: it plays with exactly those.
     let made_with = replay
         .v2()
         .lock()
@@ -150,8 +150,7 @@ pub fn open_viewed_replay(
         .as_ref()
         .map(|e| e.mods.clone())
         .unwrap_or_default();
-    if let Some(why) = rc2k_core::mods::record::check(&made_with, &crate::mods::records()).refusal()
-    {
+    if let Some(why) = crate::mods::refusal(&made_with) {
         crate::program_log::log(&format!("replay refused: {why}"));
         crate::race::close_viewed_replay::close_viewed_replay(race)?;
         return Ok(Opened::Refused(why));
@@ -223,6 +222,9 @@ pub fn open_viewed_replay(
             .read_at(0x30, CAR_HEADER_LEN, "the replay header's stage")?;
     put_header_stage(race, &stage);
     crate::race::replay_patches::apply_replay_patches(race)?;
+    // From here the race's files are read: the replay's own mods are in force until the viewer
+    // is tidied away (`viewer_tidy_stage`).
+    crate::mods::enter_race(&made_with)?;
     Ok(Opened::Yes)
 }
 

@@ -2,19 +2,28 @@
 //! `files::mod_overlay`). At start the player's list (`var\rc2k.toml`, `[[mods.list]]`) and the
 //! folders found are put together: each mod switched on that passes its checks has its files
 //! looked in before the game's, in the list's order; a mod that does not pass is switched off
-//! with its reason, whole. The mods of a run are fixed at its start: the mods page changes the
-//! list, which counts from the next start.
+//! with its reason, whole.
+//!
+//! The mods in force change while the menus are up, never during a race: the mods page's
+//! changes take effect at once (`apply`), and a replay or a saved game is played with exactly its
+//! own mods, switched in for it and out again after (`enter`, `leave`). A change swaps the
+//! overlay and reads again what the changed mods' files can have been read for (`reload`).
 //!
 //! The rules are `rc2k_core::mods`; this reads the folders and keeps the result.
 
+mod reload;
 mod scan;
 
+use crate::errors::Refused;
+use crate::owners::Owners;
 use rc2k_core::mods::assess::{Accepted, holds_text};
 use rc2k_core::mods::fingerprint::Fingerprint;
 use rc2k_core::mods::manifest::Version;
 use rc2k_core::mods::overlay::{FOLDER, Overlay};
+use rc2k_core::mods::record::ModRecord;
 use rc2k_core::mods::settings::ModList;
-use std::sync::Mutex;
+use rc2k_core::mods::switch::{Reloads, changed_areas, room_for_rallies};
+use std::sync::{Arc, Mutex, RwLock};
 
 /// What became of a mod of the list.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,7 +54,7 @@ pub struct Row {
     /// The list's switch.
     pub enabled: bool,
     pub status: Status,
-    /// Whether the mod's files are looked in during this run.
+    /// Whether the mod's files are looked in now.
     pub in_force: bool,
 }
 
@@ -61,8 +70,36 @@ struct State {
     folders: Vec<Folder>,
     /// The list as the page has it now; saved with the options.
     list: ModList,
-    /// The ids in force this run, in order.
+    /// The ids in force now, in order.
     in_force: Vec<String>,
+    /// The mods the list switches on that are left out, with why: the mods before them already
+    /// add the most rallies the game has room for.
+    left_out: Vec<(String, String)>,
+    /// Whether the set of a replay or a saved game is in force instead of the list's, and if so
+    /// whether it reached the menus; none while the list's is.
+    aside: Option<bool>,
+    /// An event (a rally, a time trial, an arcade game, a championship) is being played: its
+    /// rally and tables are in use, so the list's changes wait for its end (`around_event`).
+    playing: bool,
+    /// The mods the menus (the stage choice's rallies, the records) are made for: the list's
+    /// mods in force, whatever a replay of the race level has in force.
+    menus: Vec<String>,
+}
+
+/// How far a change of the mods in force reaches.
+#[derive(Clone, Copy)]
+enum Reach {
+    /// The files a race reads: the overlay only (a replay is watched from the menus as they are).
+    Race,
+    /// The menus too: what they read at the front end's start is read again (`reload`).
+    Menus(Owners<'static>),
+}
+
+/// The mods chosen to be in force: their overlay, ids in order and those left out with why.
+struct Chosen {
+    overlay: Overlay,
+    ids: Vec<String>,
+    left_out: Vec<(String, String)>,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -86,19 +123,38 @@ fn saved_list() -> ModList {
     }
 }
 
-/// The overlay of the accepted mods that `list` switches on, with their ids in order.
-fn in_force(folders: &[Folder], list: &ModList) -> (Overlay, Vec<String>) {
+/// The mods of `wanted` (ids, in order) that passed their checks and have room for their rallies,
+/// as an overlay.
+fn choose<'a>(folders: &[Folder], wanted: impl IntoIterator<Item = &'a str>) -> Chosen {
     let mut held = Vec::new();
-    for id in list.enabled() {
-        if let Some(Folder {
+    let mut left_out = Vec::new();
+    let mut rallies = 0;
+    for id in wanted {
+        let Some(Folder {
             result: Ok(mod_), ..
         }) = folders.iter().find(|f| f.id == id)
-        {
-            held.push((&mod_.manifest.id, mod_.archive, mod_.keys.as_slice()));
+        else {
+            continue;
+        };
+        match room_for_rallies(rallies, mod_.rallies.len()) {
+            Ok(()) => {
+                rallies += mod_.rallies.len();
+                held.push((&mod_.manifest.id, mod_.archive, mod_.keys.as_slice()));
+            }
+            Err(why) => left_out.push((id.to_owned(), why)),
         }
     }
     let ids = held.iter().map(|(id, _, _)| id.to_string()).collect();
-    (Overlay::new(held), ids)
+    Chosen {
+        overlay: Overlay::new(held),
+        ids,
+        left_out,
+    }
+}
+
+/// What `list` switches on, chosen.
+fn chosen_by(folders: &[Folder], list: &ModList) -> Chosen {
+    choose(folders, list.enabled())
 }
 
 fn log(text: &str) {
@@ -124,23 +180,27 @@ pub fn start() {
     // The list is kept whole even when nothing could be read, so saving the options never
     // drops the player's list.
     let list = saved_list().arranged(&names);
-    let (overlay, ids) = in_force(&folders, &list);
-    for row in rows_of(&folders, &list, &ids) {
+    let chosen = chosen_by(&folders, &list);
+    for row in rows_of(&folders, &list, &chosen.ids, &chosen.left_out) {
         log(&describe(&row));
     }
-    if !overlay.is_empty() {
+    if !chosen.overlay.is_empty() {
         log(&format!(
             "{} mod(s) in force: {}",
-            ids.len(),
-            ids.join(", ")
+            chosen.ids.len(),
+            chosen.ids.join(", ")
         ));
     }
-    crate::files::mod_overlay::set(overlay);
-    set_archives(&folders, &ids);
+    crate::files::mod_overlay::set(chosen.overlay);
+    set_archives(&folders, &chosen.ids);
     *state() = Some(State {
         folders,
         list,
-        in_force: ids,
+        menus: chosen.ids.clone(),
+        in_force: chosen.ids,
+        left_out: chosen.left_out,
+        aside: None,
+        playing: false,
     });
 }
 
@@ -151,7 +211,14 @@ struct Archives {
     by_id: std::collections::HashMap<String, scan::Archive>,
 }
 
-static ARCHIVES: std::sync::OnceLock<Archives> = std::sync::OnceLock::new();
+static ARCHIVES: RwLock<Option<Arc<Archives>>> = RwLock::new(None);
+
+fn archives() -> Option<Arc<Archives>> {
+    ARCHIVES
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
 
 fn set_archives(folders: &[Folder], in_force: &[String]) {
     let by_id = folders
@@ -160,13 +227,16 @@ fn set_archives(folders: &[Folder], in_force: &[String]) {
         .filter_map(|f| Some((f.id.clone(), f.archive.clone()?)))
         .collect();
     let base = crate::files::resolve_path::resolve_unmodded(b"").unwrap_or_default();
-    let _ = ARCHIVES.set(Archives { base, by_id });
+    *ARCHIVES
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) =
+        Some(Arc::new(Archives { base, by_id }));
 }
 
 /// The bytes of a file in an archive in force, when `resolved` (the path the game opens, `base`
 /// first) names one (`mods\<id>.zip\<path>`): `None` for any other path.
 pub fn read_archived(resolved: &[u8]) -> Option<Result<Vec<u8>, String>> {
-    let archives = ARCHIVES.get()?;
+    let archives = archives()?;
     let moved = resolved.strip_prefix(archives.base.as_slice())?;
     let (id, path) = rc2k_core::mods::overlay::archive_entry(moved)?;
     let archive = archives.by_id.get(id)?;
@@ -175,7 +245,7 @@ pub fn read_archived(resolved: &[u8]) -> Option<Result<Vec<u8>, String>> {
 
 /// Whether `resolved` names a file inside an archive in force.
 pub fn read_archived_is(resolved: &[u8]) -> bool {
-    ARCHIVES.get().is_some_and(|archives| {
+    archives().is_some_and(|archives| {
         resolved
             .strip_prefix(archives.base.as_slice())
             .and_then(rc2k_core::mods::overlay::archive_entry)
@@ -210,7 +280,12 @@ fn describe(row: &Row) -> String {
     }
 }
 
-fn rows_of(folders: &[Folder], list: &ModList, in_force: &[String]) -> Vec<Row> {
+fn rows_of(
+    folders: &[Folder],
+    list: &ModList,
+    in_force: &[String],
+    left_out: &[(String, String)],
+) -> Vec<Row> {
     list.list
         .iter()
         .map(|entry| {
@@ -243,10 +318,10 @@ fn rows_of(folders: &[Folder], list: &ModList, in_force: &[String]) -> Vec<Row> 
                     m.manifest.description.clone(),
                     holds_text(&m.holds),
                     Some(m.fingerprint),
-                    if entry.enabled {
-                        Status::On
-                    } else {
-                        Status::Off
+                    match left_out.iter().find(|(id, _)| *id == entry.id) {
+                        Some((_, why)) if entry.enabled => Status::Refused(why.clone()),
+                        _ if entry.enabled => Status::On,
+                        _ => Status::Off,
                     },
                 ),
             };
@@ -268,36 +343,69 @@ fn rows_of(folders: &[Folder], list: &ModList, in_force: &[String]) -> Vec<Row> 
 
 /// The mods of the list in order, as the page shows them.
 pub fn rows() -> Vec<Row> {
-    state()
-        .as_ref()
-        .map_or_else(Vec::new, |s| rows_of(&s.folders, &s.list, &s.in_force))
+    state().as_ref().map_or_else(Vec::new, |s| {
+        rows_of(&s.folders, &s.list, &s.in_force, &s.left_out)
+    })
 }
 
-/// The mods in force this run, in their order, as a replay or a saved game keeps them.
-pub fn records() -> Vec<rc2k_core::mods::record::ModRecord> {
-    use rc2k_core::mods::record::ModRecord;
+/// The mod `accepted` as a replay or a saved game keeps it.
+fn record_of(accepted: &Accepted) -> ModRecord {
+    ModRecord {
+        id: accepted.manifest.id.clone(),
+        version: accepted.manifest.version,
+        fingerprint: accepted.fingerprint,
+        areas: ModRecord::area_bits(accepted.holds.iter().map(|&(area, _)| area)),
+    }
+}
+
+/// The accepted mod of the folder `id`.
+fn accepted_of<'a>(folders: &'a [Folder], id: &str) -> Option<&'a Accepted> {
+    folders.iter().find(|f| f.id == id)?.result.as_ref().ok()
+}
+
+/// The mods in force now, in their order, as a replay or a saved game keeps them.
+pub fn records() -> Vec<ModRecord> {
     let guard = state();
     let Some(s) = guard.as_ref() else {
         return Vec::new();
     };
     s.in_force
         .iter()
-        .filter_map(|id| {
-            let Some(Folder {
-                result: Ok(accepted),
-                ..
-            }) = s.folders.iter().find(|f| &f.id == id)
-            else {
-                return None;
-            };
-            Some(ModRecord {
-                id: accepted.manifest.id.clone(),
-                version: accepted.manifest.version,
-                fingerprint: accepted.fingerprint,
-                areas: ModRecord::area_bits(accepted.holds.iter().map(|&(area, _)| area)),
-            })
-        })
+        .filter_map(|id| accepted_of(&s.folders, id))
+        .map(record_of)
         .collect()
+}
+
+/// Every mod that passed its checks, switched on or off, as a replay or a saved game keeps a mod:
+/// what a replay's mods are looked for among.
+pub fn installed() -> Vec<ModRecord> {
+    let guard = state();
+    let Some(s) = guard.as_ref() else {
+        return Vec::new();
+    };
+    s.folders
+        .iter()
+        .filter_map(|f| f.result.as_ref().ok())
+        .map(record_of)
+        .collect()
+}
+
+/// What the mods installed say about a replay or a saved game made with `made_with`: why it
+/// cannot be played here, or nothing when it can (it is played with its own mods, `enter`).
+pub fn refusal(made_with: &[ModRecord]) -> Option<String> {
+    rc2k_core::mods::record::check(made_with, &installed()).refusal()
+}
+
+/// Whether the rally `id` is among the rallies of the mods installed.
+pub fn rally_installed(id: &rc2k_core::mods::id::ContentId) -> bool {
+    let guard = state();
+    guard.as_ref().is_some_and(|s| {
+        accepted_of(&s.folders, id.mod_id.as_str()).is_some_and(|m| {
+            m.rallies
+                .iter()
+                .any(|r| r.content_id(&m.manifest.id) == *id)
+        })
+    })
 }
 
 /// A rally a mod in force adds.
@@ -310,16 +418,20 @@ pub struct ModRally {
     pub rally: rc2k_core::mods::rally::Rally,
 }
 
-/// The rallies of the mods in force, in the mods' order and each mod's rallies by name: the
+/// The rallies of the mods in force in the menus, in the mods' order and each mod's rallies by name: the
 /// order the stage choice lists them in after the game's six.
 pub fn rallies() -> Vec<ModRally> {
     let guard = state();
     let Some(s) = guard.as_ref() else {
         return Vec::new();
     };
-    s.in_force
-        .iter()
-        .filter_map(|id| s.folders.iter().find(|f| &f.id == id)?.result.as_ref().ok())
+    rallies_of(&s.folders, &s.menus)
+}
+
+/// The rallies of the mods `ids`, in order.
+fn rallies_of(folders: &[Folder], ids: &[String]) -> Vec<ModRally> {
+    ids.iter()
+        .filter_map(|id| accepted_of(folders, id))
         .flat_map(|accepted| {
             accepted.rallies.iter().map(|rally| ModRally {
                 id: rally.content_id(&accepted.manifest.id),
@@ -351,15 +463,15 @@ pub fn list() -> ModList {
         .map_or_else(ModList::default, |s| s.list.clone())
 }
 
-/// Switches the mod at `place` of the list on or off, from the next start.
+/// Switches the mod at `place` of the list on or off; `apply` makes it so.
 pub fn toggle(place: usize) {
     if let Some(s) = state().as_mut() {
         s.list = s.list.toggled(place);
     }
 }
 
-/// Moves the mod at `place` one place earlier (`later`: later) in the list, from the next
-/// start; the place it is at after (the same when it cannot move).
+/// Moves the mod at `place` one place earlier (`later`: later) in the list; `apply` makes it so.
+/// The place it is at after (the same when it cannot move).
 pub fn move_one(place: usize, later: bool) -> usize {
     let mut guard = state();
     let Some(s) = guard.as_mut() else {
@@ -377,6 +489,169 @@ pub fn move_one(place: usize, later: bool) -> usize {
     };
     s.list = moved;
     new
+}
+
+/// The mods the list switches on put in force, in the menus: the overlay is swapped and what the
+/// changed mods' files were read for is read again (`reload`). Called after the mods page changed
+/// the list. Nothing while a replay's or a saved game's mods are in force (the list counts again
+/// when they are left, `leave_menus`) or an event is played (`around_event`).
+pub fn apply(o: Owners<'static>) -> Result<(), Refused> {
+    let chosen = {
+        let guard = state();
+        let Some(s) = guard.as_ref() else {
+            return Ok(());
+        };
+        if s.aside.is_some() || s.playing {
+            return Ok(());
+        }
+        chosen_by(&s.folders, &s.list)
+    };
+    put_in_force(Reach::Menus(o), chosen)
+}
+
+/// `event` run with the mods in force kept as they are, even if the player changes the list in
+/// the options between its races; the list's changes are made when it ends, whether it ends, is
+/// left or refuses.
+pub fn around_event(
+    o: Owners<'static>,
+    event: impl FnOnce() -> Result<(), Refused>,
+) -> Result<(), Refused> {
+    if let Some(s) = state().as_mut() {
+        s.playing = true;
+    }
+    let result = event();
+    if let Some(s) = state().as_mut() {
+        s.playing = false;
+    }
+    result.and(apply(o))
+}
+
+/// Exactly the mods a replay was `made_with` put in force for its race, whatever the list
+/// switches on: the overlay only, as the menus stay as they are; `leave_race` puts the list's
+/// back. The caller has seen that `refusal` has nothing to say.
+pub fn enter_race(made_with: &[ModRecord]) -> Result<(), Refused> {
+    enter(Reach::Race, made_with)
+}
+
+/// Exactly the mods a saved game was `made_with` put in force, the menus included; `leave_menus`
+/// puts the list's back. The caller has seen that `refusal` has nothing to say.
+pub fn enter_menus(o: Owners<'static>, made_with: &[ModRecord]) -> Result<(), Refused> {
+    enter(Reach::Menus(o), made_with)
+}
+
+fn enter(reach: Reach, made_with: &[ModRecord]) -> Result<(), Refused> {
+    let report = rc2k_core::mods::record::check(made_with, &installed());
+    if let Some(why) = report.refusal() {
+        log(&format!("a set that cannot be put in force: {why}"));
+        return Err(crate::errors::BadInput("a set of mods that is not installed").into());
+    }
+    let ids: Vec<String> = report.switch_in().iter().map(ToString::to_string).collect();
+    let chosen = {
+        let guard = state();
+        let Some(s) = guard.as_ref() else {
+            return Ok(());
+        };
+        choose(&s.folders, ids.iter().map(String::as_str))
+    };
+    put_in_force(reach, chosen)?;
+    if let Some(s) = state().as_mut() {
+        s.aside = Some(matches!(reach, Reach::Menus(_)));
+    }
+    Ok(())
+}
+
+/// The list's mods back in force after `enter_race`; nothing when none was entered.
+pub fn leave_race() -> Result<(), Refused> {
+    leave(None)
+}
+
+/// The list's mods back in force after `enter_menus`; nothing when none was entered.
+pub fn leave_menus(o: Owners<'static>) -> Result<(), Refused> {
+    leave(Some(o))
+}
+
+fn leave(o: Option<Owners<'static>>) -> Result<(), Refused> {
+    let (chosen, reach) = {
+        let mut guard = state();
+        let Some(s) = guard.as_mut() else {
+            return Ok(());
+        };
+        let reach = match (s.aside, o) {
+            (Some(true), Some(o)) => Reach::Menus(o),
+            (Some(false), _) => Reach::Race,
+            // Entered for the menus and left with no owners, or not entered: nothing to leave.
+            _ => return Ok(()),
+        };
+        s.aside = None;
+        (chosen_by(&s.folders, &s.list), reach)
+    };
+    put_in_force(reach, chosen)
+}
+
+/// The mods of `ids` with their areas, for what changed between two sets.
+fn with_areas(folders: &[Folder], ids: &[String]) -> Vec<(rc2k_core::mods::id::ModId, u32)> {
+    ids.iter()
+        .filter_map(|id| accepted_of(folders, id))
+        .map(|m| (m.manifest.id.clone(), record_of(m).areas))
+        .collect()
+}
+
+/// `chosen` in force in the place of the mods in force now: the overlay and the archives swapped,
+/// and for `Reach::Menus` the rallies' records kept and made again, and what the changed mods'
+/// files were read for read again.
+fn put_in_force(reach: Reach, chosen: Chosen) -> Result<(), Refused> {
+    let (reloads, rallies_differ) = {
+        let guard = state();
+        let Some(s) = guard.as_ref() else {
+            return Ok(());
+        };
+        if chosen.ids == s.in_force && chosen.left_out == s.left_out {
+            return Ok(());
+        }
+        let areas = changed_areas(
+            &with_areas(&s.folders, &s.in_force),
+            &with_areas(&s.folders, &chosen.ids),
+        );
+        let key = |r: &ModRally| (r.id.clone(), r.fingerprint);
+        let before: Vec<_> = rallies_of(&s.folders, &s.menus).iter().map(key).collect();
+        let after: Vec<_> = rallies_of(&s.folders, &chosen.ids)
+            .iter()
+            .map(key)
+            .collect();
+        (Reloads::for_areas(areas), before != after)
+    };
+    let menus = match reach {
+        Reach::Menus(o) => Some(o),
+        Reach::Race => None,
+    };
+    // The records of the rallies in force now are written before they are not.
+    if let Some(o) = menus
+        && rallies_differ
+    {
+        crate::saves::mod_records::save(o)?;
+    }
+    {
+        let mut guard = state();
+        let Some(s) = guard.as_mut() else {
+            return Ok(());
+        };
+        crate::files::mod_overlay::set(chosen.overlay);
+        set_archives(&s.folders, &chosen.ids);
+        log(&format!(
+            "{} mod(s) in force: {}",
+            chosen.ids.len(),
+            chosen.ids.join(", ")
+        ));
+        if menus.is_some() {
+            s.menus.clone_from(&chosen.ids);
+        }
+        s.in_force = chosen.ids;
+        s.left_out = chosen.left_out;
+    }
+    if let Some(o) = menus {
+        reload::run(o, reloads, rallies_differ)?;
+    }
+    Ok(())
 }
 
 /// Puts the registry back to nothing when a test that made one ends (the options tests read it).
@@ -404,11 +679,15 @@ pub(crate) fn set_state_for_test(
             archive: None,
         })
         .collect();
-    let (_, ids) = in_force(&folders, &list);
+    let chosen = chosen_by(&folders, &list);
     *state() = Some(State {
         folders,
         list,
-        in_force: ids,
+        menus: chosen.ids.clone(),
+        in_force: chosen.ids,
+        left_out: chosen.left_out,
+        aside: None,
+        playing: false,
     });
     ResetOnDrop
 }
@@ -417,6 +696,7 @@ pub(crate) fn set_state_for_test(
 pub(crate) mod tests {
     use super::*;
     use rc2k_core::mods::assess::{Found, assess};
+    use rc2k_core::mods::fingerprint::Fingerprint;
 
     /// A mod of the folder `id` holding `files` (keys), accepted.
     pub(crate) fn accepted(id: &str, files: &[&str]) -> Result<Accepted, String> {
@@ -484,9 +764,9 @@ pub(crate) mod tests {
             ],
         };
         let list = saved.arranged(&names);
-        let (_, ids) = in_force(&folders(), &list);
-        assert_eq!(ids, ["b"]);
-        let rows = rows_of(&folders(), &list, &ids);
+        let chosen = chosen_by(&folders(), &list);
+        assert_eq!(chosen.ids, ["b"]);
+        let rows = rows_of(&folders(), &list, &chosen.ids, &chosen.left_out);
         let status: Vec<_> = rows
             .iter()
             .map(|r| (r.id.as_str(), r.status.clone(), r.in_force))
@@ -511,14 +791,14 @@ pub(crate) mod tests {
             .toggled(0)
             .toggled(1)
             .moved_earlier(1);
-        let (overlay, ids) = in_force(&folders(), &list);
+        let Chosen { overlay, ids, .. } = chosen_by(&folders(), &list);
         assert_eq!(ids, ["b", "a"]);
         assert_eq!(overlay.holder(b"files\\x.pcx").unwrap().as_str(), "b");
         assert_eq!(overlay.holder(b"files\\y.pcx").unwrap().as_str(), "a");
     }
 
     #[test]
-    fn a_change_of_the_list_counts_from_the_next_start() {
+    fn a_change_of_the_list_waits_for_apply() {
         let _lock = crate::test_support::test_lock();
         let _reset = set_state_for_test(
             vec![("a".into(), accepted("a", &["files/x.pcx"]))],
@@ -579,5 +859,87 @@ pub(crate) mod tests {
                 ("a", vec![Area::Pictures], false)
             ]
         );
+    }
+
+    #[test]
+    fn a_replay_is_played_with_exactly_its_own_mods_and_the_list_comes_back() {
+        let _lock = crate::test_support::test_lock();
+        let ids: Vec<String> = ["a", "b"].iter().map(|s| (*s).to_owned()).collect();
+        let folders = vec![
+            ("a".to_owned(), accepted("a", &["srclvls/level05/cdat00c"])),
+            ("b".to_owned(), accepted("b", &["files/y.pcx"])),
+        ];
+        // `a` is on, `b` off.
+        let list = ModList::default().arranged(&ids).toggled(0);
+        let _reset = set_state_for_test(folders, list);
+        let in_force = || -> Vec<String> { records().iter().map(|r| r.id.to_string()).collect() };
+        assert_eq!(in_force(), ["a"]);
+        // A replay made with no mod: none of the list's mods are in force for it.
+        enter_race(&[]).unwrap();
+        assert!(in_force().is_empty());
+        leave_race().unwrap();
+        assert_eq!(in_force(), ["a"]);
+        // A replay made with `b` (looks only): `b` is switched in though it is off, `a` is out.
+        let b = installed()
+            .into_iter()
+            .find(|r| r.id.as_str() == "b")
+            .unwrap();
+        assert_eq!(refusal(std::slice::from_ref(&b)), None);
+        enter_race(std::slice::from_ref(&b)).unwrap();
+        assert_eq!(in_force(), ["b"]);
+        leave_race().unwrap();
+        assert_eq!(in_force(), ["a"]);
+        // Leaving with nothing entered changes nothing.
+        leave_race().unwrap();
+        assert_eq!(in_force(), ["a"]);
+    }
+
+    #[test]
+    fn a_replay_that_needs_a_mod_not_installed_or_changed_is_refused_by_name() {
+        let _lock = crate::test_support::test_lock();
+        let _reset = set_state_for_test(
+            vec![("a".to_owned(), accepted("a", &["srclvls/level05/cdat00c"]))],
+            ModList::default().arranged(&["a".to_owned()]),
+        );
+        let mut gone = installed().remove(0);
+        gone.id = rc2k_core::mods::id::ModId::new("gone").unwrap();
+        gone.areas = ModRecord::area_bits([rc2k_core::mods::fingerprint::Area::Courses]);
+        assert!(refusal(&[gone.clone()]).unwrap().contains("`gone`"));
+        assert!(enter_race(&[gone]).is_err());
+        let mut changed = installed().remove(0);
+        changed.fingerprint = Fingerprint(changed.fingerprint.0 ^ 1);
+        assert!(refusal(&[changed]).unwrap().contains("`a`"));
+    }
+
+    #[test]
+    fn mods_past_the_rallies_the_game_has_room_for_are_left_out_with_the_reason() {
+        use rc2k_core::mods::rally::Rally;
+        let id = rc2k_core::mods::id::ModId::new("big").unwrap();
+        let text = format!("name = \"R\"\n{}", "[[stage]]\ncourse = 75\n".repeat(6));
+        let one = Rally::parse(&id, "r", &text).unwrap();
+        let mut big = accepted("big", &["files/x.pcx"]).unwrap();
+        big.rallies = vec![one; rc2k_core::mods::switch::MOST_RALLIES];
+        let small = {
+            let mut m = accepted("small", &["files/y.pcx"]).unwrap();
+            m.rallies = big.rallies[..1].to_vec();
+            m
+        };
+        let folders = vec![
+            Folder {
+                id: "big".into(),
+                result: Ok(big),
+                archive: None,
+            },
+            Folder {
+                id: "small".into(),
+                result: Ok(small),
+                archive: None,
+            },
+        ];
+        let chosen = choose(&folders, ["big", "small"]);
+        assert_eq!(chosen.ids, ["big"]);
+        assert_eq!(chosen.left_out.len(), 1);
+        assert_eq!(chosen.left_out[0].0, "small");
+        assert!(chosen.left_out[0].1.contains("256"));
     }
 }

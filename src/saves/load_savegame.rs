@@ -42,7 +42,12 @@ fn highlighted_slot(pages: &MenuPages, loop_flags: &LoopFlags) -> u32 {
 /// The players' own records and names come back when the loaded championship is over or left
 /// (`menu::own_settings`).
 pub fn load_savegame(o: Owners<'static>) -> Result<(), Refused> {
-    crate::menu::own_settings::around_championship(o.menus, || load_and_run(o))
+    let played = crate::mods::around_event(o, || {
+        crate::menu::own_settings::around_championship(o.menus, || load_and_run(o))
+    });
+    // Whether the game was played or not, the player's own mods are in force again.
+    let back = crate::mods::leave_menus(o);
+    played.and(back)
 }
 
 fn load_and_run(o: Owners<'static>) -> Result<(), Refused> {
@@ -69,19 +74,17 @@ fn load_and_run(o: Owners<'static>) -> Result<(), Refused> {
         return Ok(());
     }
 
-    // A game played with mods plays only with the same ones.
-    if let Some(why) = rc2k_core::mods::record::check(
-        &crate::saves::read_savegame_slot::last_read_mods(),
-        &crate::mods::records(),
-    )
-    .refusal()
-    {
+    // A game played with mods plays with exactly those, whatever is switched on: they are put in
+    // force for it (`load_savegame` puts the player's back).
+    let made_with = crate::saves::read_savegame_slot::last_read_mods();
+    if let Some(why) = crate::mods::refusal(&made_with) {
         crate::program_log::log(&format!("saves::load_savegame: slot {slot} refused: {why}"));
         crate::error_dialog::notice(&format!("This saved game cannot be loaded here: {why}."));
         go_back::go_back(menus);
         return Ok(());
     }
 
+    crate::mods::enter_menus(o, &made_with)?;
     let restored = restore(o);
     match restored {
         Ok(Resume::NextSection) => {

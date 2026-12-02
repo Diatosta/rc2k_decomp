@@ -67,7 +67,7 @@ pub fn resolve_path(
 /// is used as it is, else the resolved path, written to this thread's buffer; in the folder of
 /// the mod that holds the file, if one does. Without a NUL.
 pub fn resolve(path: &[u8]) -> Result<Vec<u8>, BadInput> {
-    resolve_with(path, crate::files::mod_overlay::get())
+    resolve_with(path, crate::files::mod_overlay::get().as_deref())
 }
 
 /// `resolve` for a path that is written or changed: the game's own place, never a mod's.
