@@ -42,50 +42,62 @@ pub fn replacement_for(
     gfx: &crate::gfx::owner::Gfx,
 ) -> Result<Option<Replaced>, Refused> {
     let record = Record::of(texture, gfx)?;
-    let size = (record.get().width, record.get().height);
+    let texture_size = (record.get().width, record.get().height);
+    // The game's own picture: the original file's size when it is smaller than the texture (it
+    // sits in the texture's corner, as the HUD's dials do), else the texture's.
+    let original_size = original_picture_size(original)?;
+    let picture_size = match original_size {
+        Some((width, height)) if width <= texture_size.0 && height <= texture_size.1 => {
+            (width, height)
+        }
+        _ => texture_size,
+    };
     let png = match png_name(original) {
         Some(name) if crate::files::file_exists::file_exists(&name)? => Some(name),
         _ => None,
     };
     let path = match png {
         Some(png) => png,
-        None => {
-            // A PCX is looked at in its head first: most are the texture's size.
-            if !crate::files::file_exists::file_exists(original)? {
-                return Ok(None);
-            }
-            let mut head = [0u8; 0x100];
-            let read = crate::files::read_file::read_file_into(original, &mut head, 0)?;
-            let got = read.bytes_read.unwrap_or(0).min(0x100) as usize;
-            match size_of(&head[..got]) {
-                Ok((width, height)) if is_bigger(width, height, size) => original.to_vec(),
-                _ => return Ok(None),
-            }
-        }
+        None => match original_size {
+            Some((width, height)) if is_bigger(width, height, texture_size) => original.to_vec(),
+            _ => return Ok(None),
+        },
     };
     let Some(file) = read_all(&path)? else {
         return damaged(&path, "the file cannot be read");
     };
-    let replacement = match Replacement::new(file) {
+    let replacement = match Replacement::new(file, picture_size, texture_size) {
         Ok(replacement) => replacement,
         Err(why) => return damaged(&path, why.0),
     };
-    let picture = match replacement.decode() {
+    let picture = match replacement.decode_file() {
         Ok(picture) => picture,
         Err(why) => return damaged(&path, why.0),
     };
-    let bigger = is_bigger(replacement.width, replacement.height, size);
+    let bigger = is_bigger(replacement.width, replacement.height, texture_size);
     if bigger {
         crate::program_log::log(&format!(
             "gfx: texture {texture:#x} has a big picture {} x {}",
             replacement.width, replacement.height
         ));
     }
-    let game = put_game_copy(&picture, texture, gfx)?;
+    let game = put_game_copy(&picture, picture_size, texture, gfx)?;
     Ok(Some(Replaced {
         game,
         big: (bigger && crate::render::hires::wanted()).then(|| Arc::new(replacement)),
     }))
+}
+
+/// The size of the original picture file `original`, when it is there and its head is readable.
+fn original_picture_size(original: &[u8]) -> Result<Option<(u32, u32)>, Refused> {
+    if !crate::files::file_exists::file_exists(original)? {
+        return Ok(None);
+    }
+    // A PCX is looked at in its head only: most are the texture's size.
+    let mut head = [0u8; 0x100];
+    let read = crate::files::read_file::read_file_into(original, &mut head, 0)?;
+    let got = read.bytes_read.unwrap_or(0).min(0x100) as usize;
+    Ok(size_of(&head[..got]).ok())
 }
 
 fn damaged(path: &[u8], why: &str) -> Result<Option<Replaced>, Refused> {
@@ -101,11 +113,11 @@ fn damaged(path: &[u8], why: &str) -> Result<Option<Replaced>, Refused> {
 /// The replacement made into the game's picture of `texture`, in the picture buffer.
 fn put_game_copy(
     picture: &rc2k_core::gfx::big_picture::BigPicture,
+    (width, height): (u32, u32),
     texture: u32,
     gfx: &crate::gfx::owner::Gfx,
 ) -> Result<TexturePicture, Refused> {
     let record = Record::of(texture, gfx)?;
-    let (width, height) = (record.get().width, record.get().height);
     let copy = game_copy(picture, width, height, record.keeps_alpha());
     let pictures = &gfx.pictures;
     if !crate::gfx::picture::has_picture(pictures) {

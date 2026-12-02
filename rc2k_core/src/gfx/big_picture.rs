@@ -380,6 +380,44 @@ pub fn is_bigger(width: u32, height: u32, texture: (u32, u32)) -> bool {
     width > texture.0 || height > texture.1
 }
 
+/// How big the page a big picture of `file` size is drawn on, when the game's own picture is
+/// `picture` and its texture `texture`: a picture smaller than its texture sits in the texture's
+/// top-left corner (a dial of 128 x 128 in a texture of 256 x 256), so the big picture, at the
+/// same scale, takes the same share of a page as much bigger than itself as the texture is than
+/// the game's picture.
+pub fn page_size(file: (u32, u32), picture: (u32, u32), texture: (u32, u32)) -> (u32, u32) {
+    let scaled = |file: u32, picture: u32, texture: u32| {
+        (u64::from(file) * u64::from(texture)).div_ceil(u64::from(picture.max(1))) as u32
+    };
+    (
+        scaled(file.0, picture.0, texture.0),
+        scaled(file.1, picture.1, texture.1),
+    )
+}
+
+/// `picture` put in the top-left corner of a page of `page` size (what the game leaves outside
+/// its picture in the texture is blank: transparent black).
+pub fn on_page(picture: BigPicture, page: (u32, u32)) -> BigPicture {
+    if (picture.width, picture.height) == page {
+        return picture;
+    }
+    let mut pixels = vec![0u32; page.0 as usize * page.1 as usize];
+    let width = picture.width.min(page.0) as usize;
+    for (y, row) in picture
+        .pixels
+        .chunks_exact(picture.width.max(1) as usize)
+        .take(page.1 as usize)
+        .enumerate()
+    {
+        pixels[y * page.0 as usize..][..width].copy_from_slice(&row[..width]);
+    }
+    BigPicture {
+        width: page.0,
+        height: page.1,
+        pixels,
+    }
+}
+
 /// A picture made into what the game keeps of a texture (`width` x `height`, its own size):
 /// the colours as the game reads a picture's file, and, for a texture whose transparency comes
 /// from a second picture, that picture's pixels (the inverse of the alpha in each pixel's first
@@ -456,6 +494,21 @@ mod tests {
         file.extend(chunk(b"IDAT", b));
         file.extend(chunk(b"IEND", &[]));
         file
+    }
+
+    #[test]
+    fn a_picture_smaller_than_its_texture_sits_in_the_corner_of_a_scaled_page() {
+        assert_eq!(page_size((512, 512), (128, 128), (256, 256)), (1024, 1024));
+        assert_eq!(page_size((512, 512), (256, 256), (256, 256)), (512, 512));
+        assert_eq!(page_size((300, 100), (100, 50), (200, 50)), (600, 100));
+        let picture = BigPicture {
+            width: 2,
+            height: 1,
+            pixels: vec![7, 8],
+        };
+        let page = on_page(picture, (3, 2));
+        assert_eq!((page.width, page.height), (3, 2));
+        assert_eq!(page.pixels, [7, 8, 0, 0, 0, 0]);
     }
 
     #[test]

@@ -27,8 +27,12 @@ pub const DEFAULT_BUDGET_MB: u32 = 2048;
 
 /// A replacement picture: the file as it is, and what its head says it is.
 pub struct Replacement {
+    /// The size it is drawn at: the file's, or (a picture smaller than its texture) the page the
+    /// file sits in the corner of.
     pub width: u32,
     pub height: u32,
+    /// The file sits in the corner of a bigger page (a picture smaller than its texture).
+    in_corner: bool,
     file: Vec<u8>,
     /// Told apart from every other replacement, so that a cached upload of one is never taken
     /// for another's.
@@ -40,13 +44,21 @@ pub struct Replacement {
 }
 
 impl Replacement {
-    /// A replacement from a file's bytes; refused when the file is not a picture the readers take.
-    pub fn new(file: Vec<u8>) -> Result<Self, rc2k_core::Invalid> {
+    /// A replacement from a file's bytes, for a texture of `texture` size whose own picture is
+    /// `picture` big (the texture's, unless the picture is smaller and sits in its corner);
+    /// refused when the file is not a picture the readers take.
+    pub fn new(
+        file: Vec<u8>,
+        picture: (u32, u32),
+        texture: (u32, u32),
+    ) -> Result<Self, rc2k_core::Invalid> {
         static SERIAL: AtomicU64 = AtomicU64::new(1);
-        let (width, height) = rc2k_core::gfx::big_picture::size_of(&file)?;
+        let size = rc2k_core::gfx::big_picture::size_of(&file)?;
+        let (width, height) = rc2k_core::gfx::big_picture::page_size(size, picture, texture);
         Ok(Self {
             width,
             height,
+            in_corner: picture != texture,
             file,
             serial: SERIAL.fetch_add(1, Relaxed),
             baseline: std::sync::OnceLock::new(),
@@ -54,9 +66,19 @@ impl Replacement {
         })
     }
 
-    /// The picture's pixels.
-    pub fn decode(&self) -> Result<BigPicture, rc2k_core::Invalid> {
+    /// The file's picture as it is.
+    pub fn decode_file(&self) -> Result<BigPicture, rc2k_core::Invalid> {
         decode(&self.file)
+    }
+
+    /// The picture's pixels as it is drawn: on its page, when it sits in the corner of one.
+    pub fn decode(&self) -> Result<BigPicture, rc2k_core::Invalid> {
+        let picture = self.decode_file()?;
+        Ok(if self.in_corner {
+            rc2k_core::gfx::big_picture::on_page(picture, (self.width, self.height))
+        } else {
+            picture
+        })
     }
 
     /// The game's copy as it was loaded, once the game has written into it.
@@ -208,7 +230,7 @@ mod tests {
     fn replacement(width: u32, height: u32) -> Arc<Replacement> {
         let rgb = vec![0x40u8; (width * height * 3) as usize];
         let file = rc2k_core::gfx::png_write::encode_rgb(width, height, &rgb);
-        Arc::new(Replacement::new(file).unwrap())
+        Arc::new(Replacement::new(file, (width, height), (width, height)).unwrap())
     }
 
     /// An entry follows its system level to the video level that holds it, is dropped by a
@@ -235,12 +257,27 @@ mod tests {
         assert!(of(other).is_none());
     }
 
+    /// A picture smaller than its texture is drawn on a page scaled to the texture, in its corner.
+    #[test]
+    fn a_picture_in_a_corner_is_decoded_onto_its_page() {
+        let rgb = vec![0x40u8; 8 * 8 * 3];
+        let file = rc2k_core::gfx::png_write::encode_rgb(8, 8, &rgb);
+        let big = Replacement::new(file, (4, 4), (8, 8)).unwrap();
+        assert_eq!((big.width, big.height), (16, 16));
+        let page = big.decode().unwrap();
+        assert_eq!((page.width, page.height), (16, 16));
+        assert_ne!(page.pixels[0], 0);
+        assert_eq!(page.pixels[15], 0);
+        assert_eq!(page.pixels[15 * 16], 0);
+        assert_eq!(big.gpu_bytes(), 16 * 16 * 4 * 4 / 3);
+    }
+
     #[test]
     fn a_replacement_is_decoded_from_its_file_and_costs_its_levels() {
         let big = replacement(16, 16);
         let picture = big.decode().unwrap();
         assert_eq!(picture.pixels.len(), 256);
         assert_eq!(big.gpu_bytes(), 16 * 16 * 4 * 4 / 3);
-        assert!(Replacement::new(b"not a picture at all".to_vec()).is_err());
+        assert!(Replacement::new(b"not a picture at all".to_vec(), (1, 1), (1, 1)).is_err());
     }
 }

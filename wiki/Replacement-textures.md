@@ -24,6 +24,15 @@ The replacement covers the whole texture, as the original does: the same picture
 is stretched to the texture, so a replacement should be made from the original's picture at a
 larger size, with the same top, bottom and sides.
 
+**Pictures smaller than their texture.** A few textures (the dial, the digits and the map's page of the
+race's HUD) have a picture smaller than the texture: the original file is 128 x 128 and sits in the
+corner of a 256 x 256 texture, the rest being blank. A replacement is the original file's picture
+made finer, so it is as much bigger than the original *file* as it is wide: a 512 x 512 replacement for
+a 128 x 128 file is four times as fine, and is drawn in the same corner of its texture, at the same
+size on the screen. This needs the original file to be beside the replacement (it is read for its
+size only); with the original gone, a replacement is taken to cover the whole texture. A texture whose
+transparency is a second picture (the file one number up) takes it from the replacement's alpha channel.
+
 ### The formats
 
 - **PNG**: 8 bits a channel (grey, grey and alpha, colour, colour and alpha, or a palette), not
