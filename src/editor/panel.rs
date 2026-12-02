@@ -1,18 +1,25 @@
 //! The editor's panel and what it draws over the scene, with the debug UI's toolkit: what the
 //! face under the cursor is, the buttons that take it away and put it back, undo and redo, the
-//! save, the move tool; the picked face's outline and the faint wireframes of the faces taken
-//! away, the faces that follow a move, the move handle. Mouse: a click picks (Shift adds a face
-//! to the selection), the handle's axes drag, the right button held turns the camera.
+//! save, the tools (move, new face, new wall), the textures of the stage; the picked face's outline
+//! and the faint wireframes of the faces taken away, the faces that follow a move, the move handle,
+//! the corners picked for what is new. Mouse: a click picks (Shift adds a face to the selection) or,
+//! with the new-face and wall tools, picks a corner; the handle's axes drag, the right button held
+//! turns the camera.
 
 use super::save;
-use super::state::{self, Drag, Editor, Mode, SPEEDS};
+use super::state::{self, Drag, Editor, Mode, SPEEDS, Tool};
 use crate::owners::Owners;
 use dear_imgui_rs::{Condition, MouseButton, TreeNodeFlags, Ui};
+use rc2k_core::stage_edit::build::{self, Corner, Plan};
+use rc2k_core::stage_edit::describe::surface_name;
+use rc2k_core::stage_edit::edits::can_remove;
 use rc2k_core::stage_edit::handle::{self, Axis};
-use rc2k_core::stage_edit::image::{FaceBytes, Point, UNIT};
-use rc2k_core::stage_edit::pick::pick;
-use rc2k_core::stage_edit::session::{Changed, can_remove};
+use rc2k_core::stage_edit::image::{FaceBytes, Point, UNIT, is_drawn};
+use rc2k_core::stage_edit::look::Look;
+use rc2k_core::stage_edit::pick::{Ray, pick};
+use rc2k_core::stage_edit::session::Changed;
 use rc2k_core::stage_edit::view::Projection;
+use std::time::Instant;
 
 /// How far the mouse turns the camera, in radians for a pixel.
 const LOOK: f64 = 0.004;
@@ -39,6 +46,12 @@ const PAD_REACH: f64 = 40.0;
 /// The most followers the panel lists by number.
 const MOST_LISTED: usize = 12;
 
+/// How near, in units, a place picked for a new corner must be to a point the stage has to join it.
+const SNAP_REACH: f64 = 1.0;
+
+/// The rows the texture list shows without scrolling.
+const TEXTURE_ROWS: f32 = 7.0;
+
 /// The smallest step the panel's field takes, in units.
 const SMALLEST_STEP: f32 = 0.001;
 
@@ -51,11 +64,16 @@ const AXIS_COLOURS: [[f32; 4]; 3] = [
 ];
 const CORNER: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 const CORNER_CHOSEN: [f32; 4] = [1.0, 0.9, 0.1, 1.0];
+const NEW: [f32; 4] = [0.4, 1.0, 0.5, 0.9];
 const GHOST: [f32; 4] = [0.5, 0.8, 1.0, 0.35];
 const GHOST_PICKED: [f32; 4] = [0.5, 0.9, 1.0, 1.0];
 
 /// What a step did, said in a line.
 fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
+    if did.is_some() {
+        editor.last_edit = Instant::now();
+        editor.check_structure = true;
+    }
     match did {
         Some(Changed::Face { face, removed }) => {
             editor.scene_stale = true;
@@ -66,11 +84,31 @@ fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
         }
         Some(Changed::Points(points)) => {
             editor.points_stale = true;
+            editor.touched.extend(points.iter().copied());
             editor.message = format!(
                 "{} point(s) moved ({} other face(s) follow)",
                 points.len(),
                 editor.followers().len()
             );
+        }
+        Some(Changed::Structure) => {
+            // Faces were added or deleted: their numbers may have changed, so what was picked is let go.
+            editor.users = editor.image.point_users();
+            editor.scene_stale = true;
+            editor.points_stale = true;
+            editor.hits.clear();
+            editor.picked = 0;
+            editor.selected.clear();
+            editor.corner = None;
+            editor.message = format!(
+                "{} face(s) and {} point(s) added so far",
+                editor.session.list().added_faces.len(),
+                editor.session.list().added_points.len()
+            );
+        }
+        Some(Changed::Looks(faces)) => {
+            editor.looks_dirty.extend(faces.iter().copied());
+            editor.message = format!("{} face(s) look different", faces.len());
         }
         None => editor.message = nothing.to_owned(),
     }
@@ -94,7 +132,7 @@ pub(super) fn toggle_removed(editor: &mut Editor) {
         let did = editor.session.remove(&mut editor.image, face);
         said(editor, did, "nothing taken away");
     } else {
-        editor.message = "only drawn faces are taken away in this version".to_owned();
+        editor.message = "only drawn faces and objects are taken away".to_owned();
     }
 }
 
@@ -373,6 +411,52 @@ fn overlay(ui: &Ui, screen: &Screen, editor: &Editor) {
             }
         }
     }
+    // The faces added that the scene does not show yet.
+    for face in editor.session.base().faces..editor.image.faces.len() as u32 {
+        if editor.scene_face(face).is_none()
+            && let Some(bytes) = editor.image.faces.get(face as usize)
+        {
+            outline(ui, screen, editor, bytes, NEW);
+        }
+    }
+    let picks = |ui: &Ui, places: &[Point], closed: bool| {
+        let list = ui.get_foreground_draw_list();
+        let r = ui.current_font_size() * 0.4;
+        let at: Vec<Option<[f32; 2]>> = places.iter().map(|&p| screen.on_window(p)).collect();
+        for k in 1..at.len() {
+            if let (Some(a), Some(b)) = (at[k - 1], at[k]) {
+                list.add_line(a, b, NEW).thickness(2.0).build();
+            }
+        }
+        if closed
+            && at.len() > 2
+            && let (Some(a), Some(b)) = (at[at.len() - 1], at[0])
+        {
+            list.add_line(a, b, NEW).thickness(1.0).build();
+        }
+        for p in at.into_iter().flatten() {
+            list.add_circle(p, r, NEW).filled(true).build();
+        }
+    };
+    if !editor.new_corners.is_empty() {
+        let places: Vec<Point> = editor
+            .new_corners
+            .iter()
+            .filter_map(|c| match c {
+                Corner::New(p) => Some(*p),
+                Corner::Point(n) => editor.shown(*n),
+            })
+            .collect();
+        picks(ui, &places, true);
+    }
+    if !editor.wall_run.is_empty() {
+        let places: Vec<Point> = editor
+            .wall_run
+            .iter()
+            .filter_map(|&n| editor.shown(n))
+            .collect();
+        picks(ui, &places, false);
+    }
     for face in editor.followers() {
         if let Some(bytes) = editor.image.faces.get(face as usize) {
             outline(ui, screen, editor, bytes, FOLLOWS);
@@ -406,7 +490,9 @@ fn overlay(ui: &Ui, screen: &Screen, editor: &Editor) {
             }
         }
     }
-    if let Some(view) = handle_view(screen, editor) {
+    if editor.tool == Tool::Move
+        && let Some(view) = handle_view(screen, editor)
+    {
         let lit = editor.drag.as_ref().map(|d| d.axis).or_else(|| {
             let mouse = ui.mouse_pos();
             let at = [f64::from(mouse[0]), f64::from(mouse[1])];
@@ -535,6 +621,14 @@ fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
     }
     if ui.is_mouse_clicked(MouseButton::Left) {
         let reach = GRAB * ui.current_font_size() / 13.0;
+        if editor.tool != Tool::Move {
+            let game = [
+                f64::from(at[0] / screen.scale[0]),
+                f64::from(at[1] / screen.scale[1]),
+            ];
+            add_corner(editor, &screen.projection, game);
+            return;
+        }
         if let Some(view) = handle_view(screen, editor) {
             let ends = view.ends.map(|e| [f64::from(e[0]), f64::from(e[1])]);
             let grabbed = handle::grabbed(
@@ -561,6 +655,425 @@ fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
             return;
         }
         click(editor, screen, at, ui.io().key_shift());
+    }
+}
+
+/// The place on a line of sight `distance` along it, in the points' fixed point.
+fn along(ray: &Ray, distance: f64) -> Point {
+    std::array::from_fn(|k| {
+        ((ray.origin[k] + ray.direction[k] * distance) * f64::from(UNIT)).round() as i32
+    })
+}
+
+/// A corner picked for what is new: the drawn face under a place of the game's screen (not one taken
+/// away) gives the place; a wall's takes the face's nearest corner point, a face's joins a point the
+/// stage has within reach or makes a new one.
+pub(super) fn add_corner(
+    editor: &mut Editor,
+    projection: &rc2k_core::stage_edit::view::Projection,
+    game: [f64; 2],
+) {
+    let Some(ray) = projection.ray(game) else {
+        editor.message = "the view cannot be turned back".to_owned();
+        return;
+    };
+    let hits = pick(&editor.image, &ray, |f| {
+        !editor.session.is_removed(f) && editor.image.faces.get(f as usize).is_some_and(is_drawn)
+    });
+    let Some(hit) = hits.first() else {
+        editor.message = "no face there: click the ground or a wall".to_owned();
+        return;
+    };
+    let at = along(&ray, hit.distance);
+    if editor.tool == Tool::Wall {
+        let nearest = editor
+            .image
+            .faces
+            .get(hit.face as usize)
+            .map(|f| editor.image.face_points(f))
+            .unwrap_or_default()
+            .into_iter()
+            .min_by_key(|&p| {
+                let q = editor.image.points[p as usize];
+                (0..3)
+                    .map(|k| {
+                        let d = i128::from(q[k]) - i128::from(at[k]);
+                        d * d
+                    })
+                    .sum::<i128>()
+            });
+        match nearest {
+            Some(p) if editor.wall_run.last() == Some(&p) => {
+                editor.message = format!("point {p} is the wall's last point already");
+            }
+            Some(p) => {
+                editor.wall_run.push(p);
+                editor.message = format!(
+                    "point {p} added to the wall ({} points)",
+                    editor.wall_run.len()
+                );
+            }
+            None => editor.message = "that face has no point to run a wall along".to_owned(),
+        }
+    } else if editor.new_corners.len() >= 4 {
+        editor.message = "four corners: make the face, or clear the corners".to_owned();
+    } else {
+        let reach = (SNAP_REACH * f64::from(UNIT)) as i32;
+        let corner =
+            build::nearest_point(&editor.image, at, reach).map_or(Corner::New(at), Corner::Point);
+        editor.message = match corner {
+            Corner::Point(p) => format!(
+                "corner {}: the stage's point {p}",
+                editor.new_corners.len() + 1
+            ),
+            Corner::New(p) => format!(
+                "corner {}: a new point at {}",
+                editor.new_corners.len() + 1,
+                units_text(p)
+            ),
+        };
+        editor.new_corners.push(corner);
+    }
+}
+
+/// What the new face or wall is made as, or why it cannot be.
+fn new_look(editor: &mut Editor) -> Option<Look> {
+    if editor.new_look.texture == 0 {
+        editor.message =
+            "choose a texture for what is new (the Textures list) or copy the picked face's look"
+                .to_owned();
+        return None;
+    }
+    Some(editor.new_look)
+}
+
+/// A plan added to the course as one step; what it made is selected.
+fn apply_plan(editor: &mut Editor, plan: &Plan, what: &str) {
+    let before = editor.image.faces.len();
+    match editor
+        .session
+        .add_with_looks(&mut editor.image, &plan.points, &plan.faces, &plan.looks)
+    {
+        Ok(changed) => {
+            editor
+                .looks_dirty
+                .extend(plan.looks.iter().map(|(f, _)| *f));
+            said(editor, Some(changed), "");
+            editor.selected = (before as u32..editor.image.faces.len() as u32).collect();
+            editor.new_corners.clear();
+            editor.wall_run.clear();
+            let notes = if plan.notes.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", plan.notes.join("; "))
+            };
+            editor.message = format!(
+                "{what}: {} face(s), {} new point(s), {} ground face(s) made solid{notes}",
+                plan.faces.len(),
+                plan.points.len(),
+                plan.looks.len()
+            );
+        }
+        Err(why) => editor.message = format!("not added: {why}"),
+    }
+}
+
+/// The new face made of the corners picked, or the new wall of the points picked (whichever tool is up).
+pub(super) fn make_new(editor: &mut Editor) {
+    match editor.tool {
+        Tool::Move => editor.message = "pick the new-face or the wall tool first".to_owned(),
+        Tool::Face => {
+            let Some(look) = new_look(editor) else {
+                return;
+            };
+            // The face the corners are picked on first lends its lights.
+            let like = editor
+                .selected
+                .iter()
+                .next()
+                .and_then(|&f| editor.image.faces.get(f as usize))
+                .filter(|f| is_drawn(f))
+                .copied();
+            match build::ground_face(&editor.image, &editor.new_corners, look, like.as_ref()) {
+                Ok(plan) => apply_plan(editor, &plan, "a face added"),
+                Err(why) => editor.message = format!("not added: {why}"),
+            }
+        }
+        Tool::Wall => {
+            let Some(look) = new_look(editor) else {
+                return;
+            };
+            match build::wall(
+                &editor.image,
+                &editor.users,
+                &editor.wall_run,
+                f64::from(editor.wall_height),
+                look,
+                editor.wall_solid,
+            ) {
+                Ok(plan) => apply_plan(editor, &plan, "a wall added"),
+                Err(why) => editor.message = format!("not added: {why}"),
+            }
+        }
+    }
+}
+
+/// The faces selected that a look can be changed on (drawn, there).
+fn looks_to_change(editor: &Editor) -> Vec<u32> {
+    editor
+        .selected
+        .iter()
+        .copied()
+        .filter(|&f| {
+            !editor.session.is_removed(f)
+                && editor.image.faces.get(f as usize).is_some_and(is_drawn)
+        })
+        .collect()
+}
+
+/// The texture put on the selected faces.
+fn retexture_selected(editor: &mut Editor, texture: u8) {
+    let faces = looks_to_change(editor);
+    if faces.is_empty() {
+        editor.message = "select a drawn face first".to_owned();
+        return;
+    }
+    match editor
+        .session
+        .change_looks(&mut editor.image, &faces, |l| l.with_texture(texture))
+    {
+        Ok(changed) => said(editor, Some(changed), ""),
+        Err(why) => editor.message = format!("not changed: {why}"),
+    }
+}
+
+/// The surfaces the stage's textures have, once each in order.
+fn stage_surfaces(editor: &Editor) -> Vec<u8> {
+    let mut kinds: Vec<u8> = editor
+        .textures
+        .iter()
+        .flat_map(|t| t.surfaces.iter().copied())
+        .collect();
+    kinds.sort_unstable();
+    kinds.dedup();
+    kinds
+}
+
+/// The surfaces as words.
+fn surface_words(kinds: &[u8]) -> String {
+    if kinds.is_empty() {
+        "unknown".to_owned()
+    } else {
+        kinds
+            .iter()
+            .map(|&k| surface_name(k))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
+/// The texture picker: the textures the stage's faces use, filtered by surface (a face's surface is the
+/// one its texture has, so a surface is chosen by choosing a texture of it).
+fn textures_ui(ui: &Ui, editor: &mut Editor) {
+    let kinds = stage_surfaces(editor);
+    let mut names: Vec<String> = vec!["every surface".to_owned()];
+    names.extend(kinds.iter().map(|&k| surface_name(k).to_owned()));
+    let mut at = editor
+        .surface_filter
+        .and_then(|k| kinds.iter().position(|&x| x == k))
+        .map_or(0, |p| p + 1);
+    ui.set_next_item_width(ui.current_font_size() * 9.0);
+    if ui.combo_simple_string("Surface", &mut at, &names) {
+        editor.surface_filter = at.checked_sub(1).map(|p| kinds[p]);
+    }
+    let shown: Vec<_> = editor
+        .textures
+        .iter()
+        .filter(|t| {
+            editor
+                .surface_filter
+                .is_none_or(|k| t.surfaces.contains(&k))
+        })
+        .cloned()
+        .collect();
+    ui.child_window("textures")
+        .size([0.0, ui.text_line_height_with_spacing() * TEXTURE_ROWS])
+        .border(true)
+        .build(ui, || {
+            for t in &shown {
+                let label = format!(
+                    "texture {}: {}, {} face(s)##texture{}",
+                    t.texture,
+                    surface_words(&t.surfaces),
+                    t.faces,
+                    t.texture
+                );
+                if ui
+                    .selectable_config(&label)
+                    .selected(editor.chosen_texture == Some(t.texture))
+                    .build()
+                {
+                    editor.chosen_texture = Some(t.texture);
+                }
+            }
+        });
+    let chosen = editor.chosen_texture;
+    let selected = looks_to_change(editor).len();
+    {
+        let _off = ui.begin_disabled_with_cond(chosen.is_none() || selected == 0);
+        if ui.button(format!("Put on the {selected} selected face(s)"))
+            && let Some(t) = chosen
+        {
+            retexture_selected(editor, t);
+        }
+    }
+    ui.same_line();
+    {
+        let _off = ui.begin_disabled_with_cond(chosen.is_none());
+        if ui.button("Use for new faces")
+            && let Some(t) = chosen
+        {
+            editor.new_look.texture = t;
+        }
+        ui.same_line();
+        if ui.button("Show a face with it") {
+            editor.look_at = chosen
+                .and_then(|t| editor.textures.iter().find(|e| e.texture == t))
+                .map(|e| e.example);
+        }
+    }
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    ui.text_disabled(
+        "A face's surface (tarmac, gravel, grass ...) is the one its texture has: put another texture on it to \
+         change it. The scene shows a new texture at once.",
+    );
+}
+
+/// What new faces look like, and the buttons that set it.
+fn new_look_ui(ui: &Ui, editor: &mut Editor) {
+    let look = editor.new_look;
+    let surfaces = editor
+        .textures
+        .iter()
+        .find(|t| t.texture == look.texture)
+        .map(|t| surface_words(&t.surfaces));
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    ui.text(if look.texture == 0 {
+        "New faces: no texture chosen yet".to_owned()
+    } else {
+        format!(
+            "New faces: texture {} ({}), type {}, switches {:#06x}",
+            look.texture,
+            surfaces.unwrap_or_else(|| "its surface is not known".to_owned()),
+            look.kind,
+            look.switches
+        )
+    });
+    let picked = editor
+        .picked_face()
+        .and_then(|f| editor.image.faces.get(f as usize))
+        .filter(|f| is_drawn(f))
+        .map(Look::of);
+    let _off = ui.begin_disabled_with_cond(picked.is_none());
+    if ui.button("Copy the picked face's look")
+        && let Some(l) = picked
+    {
+        editor.new_look = l;
+    }
+}
+
+/// The new-face tool's part of the window.
+fn face_tool(ui: &Ui, editor: &mut Editor) {
+    {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_disabled(
+            "Click the ground for each corner in turn, round the edge (three or four). A corner within a unit of a \
+             point the stage has joins it; the first face selected lends its lights.",
+        );
+    }
+    new_look_ui(ui, editor);
+    for (k, corner) in editor.new_corners.iter().enumerate() {
+        ui.text(match corner {
+            Corner::Point(p) => format!("corner {}: point {p}", k + 1),
+            Corner::New(p) => format!("corner {}: new, at {}", k + 1, units_text(*p)),
+        });
+    }
+    let count = editor.new_corners.len();
+    {
+        let _off = ui.begin_disabled_with_cond(!(3..=4).contains(&count));
+        if ui.button("Make the face") {
+            make_new(editor);
+        }
+    }
+    ui.same_line();
+    let _off = ui.begin_disabled_with_cond(count == 0);
+    if ui.button("Take the last corner back") {
+        editor.new_corners.pop();
+    }
+    ui.same_line();
+    if ui.button("Clear the corners") {
+        editor.new_corners.clear();
+    }
+}
+
+/// The wall tool's part of the window.
+fn wall_tool(ui: &Ui, editor: &mut Editor) {
+    {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_disabled(
+            "Click the ground near each point the wall runs along, in order (the nearest corner of the face is taken). \
+             The wall is upright two-sided faces from the points up to the height; solid, it also marks the ground \
+             faces on its two sides, so that a car crossing the line meets a wall.",
+        );
+    }
+    new_look_ui(ui, editor);
+    ui.set_next_item_width(ui.current_font_size() * 6.0);
+    if ui.input_float("Height (units)", &mut editor.wall_height) {
+        editor.wall_height = editor.wall_height.max(SMALLEST_STEP);
+    }
+    ui.same_line();
+    ui.checkbox("Solid", &mut editor.wall_solid);
+    let run: Vec<String> = editor.wall_run.iter().map(u32::to_string).collect();
+    ui.text(if run.is_empty() {
+        "No points picked yet".to_owned()
+    } else {
+        format!("Points: {}", run.join(", "))
+    });
+    let count = editor.wall_run.len();
+    {
+        let _off = ui.begin_disabled_with_cond(count < 2);
+        if ui.button("Make the wall") {
+            make_new(editor);
+        }
+    }
+    ui.same_line();
+    let _off = ui.begin_disabled_with_cond(count == 0);
+    if ui.button("Take the last point back") {
+        editor.wall_run.pop();
+    }
+    ui.same_line();
+    if ui.button("Clear the points") {
+        editor.wall_run.clear();
+    }
+}
+
+/// The tools' radio buttons and the part of the window of the tool that is up.
+fn tools(ui: &Ui, editor: &mut Editor) {
+    ui.text("Tool");
+    for (tool, name) in [
+        (Tool::Move, "Move"),
+        (Tool::Face, "New face"),
+        (Tool::Wall, "New wall"),
+    ] {
+        ui.same_line();
+        if ui.radio_button_bool(name, editor.tool == tool) && editor.tool != tool {
+            editor.tool = tool;
+        }
+    }
+    match editor.tool {
+        Tool::Move => move_tool(ui, editor),
+        Tool::Face => face_tool(ui, editor),
+        Tool::Wall => wall_tool(ui, editor),
     }
 }
 
@@ -677,12 +1190,29 @@ fn window(ui: &Ui, editor: &mut Editor) {
         .position([20.0, 20.0], Condition::FirstUseEver)
         .bg_alpha(0.7)
         .build(|| {
-            ui.text(format!(
-                "Stage {} - {} face(s) taken away, {} point(s) moved",
-                editor.stage,
-                editor.session.list().removed.len(),
-                editor.session.list().moved.len()
-            ));
+            let list = editor.session.list();
+            {
+                let _wrap = ui.push_text_wrap_pos(0.0);
+                ui.text(format!(
+                    "Stage {} - {} taken away, {} point(s) moved, {} face(s) and {} point(s) added, {} look(s) changed",
+                    editor.stage,
+                    list.removed.len(),
+                    list.moved.len(),
+                    list.added_faces.len(),
+                    list.added_points.len(),
+                    list.changed.len()
+                ));
+            }
+            if editor.stale {
+                let _wrap = ui.push_text_wrap_pos(0.0);
+                ui.text_colored(
+                    NEW,
+                    "The scene shows some of these edits after the stage is loaded again (a moment after the last edit).",
+                );
+                if ui.button("Load it again now (R)") {
+                    editor.reload = true;
+                }
+            }
             ui.separator();
             match &editor.facts {
                 Some(facts) => {
@@ -719,7 +1249,11 @@ fn window(ui: &Ui, editor: &mut Editor) {
                 }
             }
             ui.separator();
-            move_tool(ui, editor);
+            tools(ui, editor);
+            ui.separator();
+            if ui.collapsing_header("Textures of the stage", TreeNodeFlags::empty()) {
+                textures_ui(ui, editor);
+            }
             ui.separator();
             ui.checkbox("Show the faces taken away", &mut editor.show_ghosts);
             if ui.button("Camera behind the car (C)") {
@@ -741,6 +1275,10 @@ fn window(ui: &Ui, editor: &mut Editor) {
                 ui.text(
                     "Move: drag a handle axis, or nudge by the step with the arrow keys (x, z) and Page Up / Down (y), \
                      Shift for ten steps. Shift+click adds a face to the selection.",
+                );
+                ui.text(
+                    "New faces and walls: pick the tool, click the ground for each corner or point, then make it; \
+                     undo takes it away again. Taking an object away shows after the stage is loaded again.",
                 );
                 ui.text(
                     "Gamepad: the left stick flies, the right stick turns, the triggers go down / up, A picks at the cross, \

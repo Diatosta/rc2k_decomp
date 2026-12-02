@@ -378,4 +378,52 @@ mod tests {
         assert!(!meets_wall(&moved, (6.0, 2.0), (12.0, 2.0)));
         assert!(meets_wall(&moved, (12.0, 2.0), (15.0, 2.0)));
     }
+
+    #[test]
+    fn a_wall_the_editor_added_stops_a_probe_where_the_course_had_none() {
+        use rc2k_core::stage_edit::build::wall;
+        use rc2k_core::stage_edit::edits::Base;
+        use rc2k_core::stage_edit::look::Look;
+        use rc2k_core::stage_edit::session::Session;
+        // The two quads with no wall bits: a probe crosses their shared edge (x 8) freely.
+        let packed = CourseImage::parse(&two_quads().pack()).unwrap();
+        let vanilla = packed.pack();
+        assert!(!meets_wall(&vanilla, (6.0, 2.0), (12.0, 2.0)));
+        assert!(!meets_wall(&vanilla, (12.0, 2.0), (6.0, 2.0)));
+        // The editor's wall along the shared edge (the two points at x 8), 3 units high and solid,
+        // added to the list as its panel does it: one step of new points, faces and looks.
+        let mut image = packed.clone();
+        let mut session = Session::new(EditList::new(1), Base::of(&image));
+        let edge: Vec<u32> = (0..image.points.len() as u32)
+            .filter(|&p| image.points[p as usize][0] == 8 * UNIT)
+            .collect();
+        assert_eq!(edge.len(), 2);
+        let users = image.point_users();
+        let plan = wall(&image, &users, &edge, 3.0, Look::default(), true).unwrap();
+        assert_eq!(plan.looks.len(), 2);
+        session
+            .add_with_looks(&mut image, &plan.points, &plan.faces, &plan.looks)
+            .unwrap();
+        // The list as a mod would save it and the game would read it back.
+        let list = EditList::parse(&session.list().to_text()).unwrap();
+        assert_eq!(list.added_faces.len(), 1);
+        assert_eq!(list.changed.len(), 2);
+        let walled = list.apply_to_file(&vanilla).unwrap();
+        // Across the edge either way the probe meets the wall; along either side it does not.
+        assert!(meets_wall(&walled, (6.0, 2.0), (12.0, 2.0)));
+        assert!(meets_wall(&walled, (12.0, 2.0), (6.0, 2.0)));
+        assert!(!meets_wall(&walled, (2.0, 2.0), (6.0, 2.0)));
+        assert!(!meets_wall(&walled, (10.0, 2.0), (14.0, 2.0)));
+        // The ground under the probe is the same as before: the upright face does not take its place.
+        for x in [2.0, 6.0, 10.0, 14.0] {
+            assert_eq!(height_at(&walled, x, 2.0), height_at(&vanilla, x, 2.0));
+        }
+        // The list's file is not the wall without the ground's bits: only the fence stops nothing.
+        let fence_only = {
+            let mut list = list.clone();
+            list.changed.clear();
+            list.apply_to_file(&vanilla).unwrap()
+        };
+        assert!(!meets_wall(&fence_only, (6.0, 2.0), (12.0, 2.0)));
+    }
 }

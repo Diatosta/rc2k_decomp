@@ -197,8 +197,8 @@ impl CourseImage {
     }
 
     /// Keeps the faces `keep` is true of, in order, and numbers the rest anew: the chain links and
-    /// the named ground faces follow.
-    pub fn retain_faces(&mut self, keep: impl Fn(usize, &FaceBytes) -> bool) {
+    /// the named ground faces follow. Gives each old face's new number (`None` for a face gone).
+    pub fn retain_faces(&mut self, keep: impl Fn(usize, &FaceBytes) -> bool) -> Vec<Option<u32>> {
         let mut map = vec![None; self.faces.len()];
         let mut kept = Vec::with_capacity(self.faces.len());
         for (n, face) in self.faces.iter().enumerate() {
@@ -209,19 +209,35 @@ impl CourseImage {
         }
         remap_links(&mut kept, &map);
         self.faces = kept;
+        map
     }
 
     /// The lists as a course file: faces grouped by the cell of their first corner, points by their
     /// own cell, each cell's runs in a record.
     pub fn pack(&self) -> Vec<u8> {
-        let face_keys: Vec<u32> = self
-            .faces
+        self.pack_mapped().file
+    }
+
+    /// The course file of the faces `keep` is true of, with where each face and point of the lists
+    /// went in it.
+    pub fn pack_keeping(&self, keep: impl Fn(usize, &FaceBytes) -> bool) -> Packed {
+        let mut kept = self.clone();
+        let by_keep = kept.retain_faces(keep);
+        let packed = kept.pack_mapped();
+        let faces = by_keep
             .iter()
-            .map(|f| {
-                let p = self.corner(f, 0).unwrap_or([0; 3]);
-                cell_key(p[0], p[2])
-            })
+            .map(|n| n.map(|n| packed.faces[n as usize]))
             .collect();
+        Packed {
+            file: packed.file,
+            faces,
+            points: packed.points,
+        }
+    }
+
+    /// The course file as `pack` makes it, with where each face and point went.
+    pub fn pack_mapped(&self) -> Packed<u32> {
+        let face_keys: Vec<u32> = self.faces.iter().map(|f| face_cell(self, f)).collect();
         let point_keys: Vec<u32> = self.points.iter().map(|p| cell_key(p[0], p[2])).collect();
         let (face_order, face_runs) = group(&face_keys);
         let (point_order, point_runs) = group(&point_keys);
@@ -286,8 +302,27 @@ impl CourseImage {
         for &old in &point_order {
             file.extend(self.points[old].iter().flat_map(|v| v.to_le_bytes()));
         }
-        file
+        Packed {
+            file,
+            faces: face_map.iter().map(|n| n.unwrap_or(NONE)).collect(),
+            points: point_map,
+        }
     }
+}
+
+/// A course file packed from lists, with the numbers its faces and points have in it: for each face
+/// and point of the lists, where it went.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Packed<F = Option<u32>> {
+    pub file: Vec<u8>,
+    pub faces: Vec<F>,
+    pub points: Vec<u32>,
+}
+
+/// The cell key of a face (the cell of its first corner).
+pub fn face_cell(image: &CourseImage, face: &FaceBytes) -> u32 {
+    let p = image.corner(face, 0).unwrap_or([0; 3]);
+    cell_key(p[0], p[2])
 }
 
 /// The faces that use each point (the course's points are shared: a point moved moves them all).
@@ -489,5 +524,61 @@ pub(crate) mod tests {
         let file = straight(4, 0, 0).pack();
         assert!(CourseImage::parse(&file[..file.len() - 1]).is_err());
         assert!(CourseImage::parse(&file[..HEADER - 1]).is_err());
+    }
+
+    #[test]
+    fn packing_says_where_each_face_and_point_went() {
+        let image = straight(40, -200, 100);
+        let packed = image.pack_mapped();
+        let again = CourseImage::parse(&packed.file).unwrap();
+        for (old, face) in image.faces.iter().enumerate() {
+            let new = &again.faces[packed.faces[old] as usize];
+            // The face is the same one: its type and its first corner's place.
+            assert_eq!(new[..4], face[..4]);
+            if is_drawn(face) {
+                assert_eq!(
+                    again.corner(new, 0).unwrap(),
+                    image.corner(face, 0).unwrap()
+                );
+            }
+        }
+        for (old, place) in image.points.iter().enumerate() {
+            assert_eq!(&again.points[packed.points[old] as usize], place);
+        }
+    }
+
+    #[test]
+    fn packing_keeping_some_faces_maps_the_ones_gone_to_nothing() {
+        let image = straight(10, 0, 0);
+        let tree = image
+            .faces
+            .iter()
+            .position(|f| f[0] == MARKER && f[1] == 5)
+            .unwrap();
+        let packed = image.pack_keeping(|n, _| n != tree && n != 2);
+        assert_eq!(packed.faces[tree], None);
+        assert_eq!(packed.faces[2], None);
+        assert_eq!(packed.faces.iter().flatten().count(), image.faces.len() - 2);
+        let again = CourseImage::parse(&packed.file).unwrap();
+        assert_eq!(again.faces.len(), image.faces.len() - 2);
+        assert!(!again.faces.iter().any(|f| f[0] == MARKER && f[1] == 5));
+        // The kept faces are where the map says, and the markers still name their ground faces.
+        let at = packed.faces[11].unwrap() as usize;
+        assert!(is_marker(&again.faces[at], CHAIN));
+        let named = dword(&again.faces[at], 0x3C) as usize;
+        assert!(is_drawn(&again.faces[named]));
+        assert_eq!(
+            again.corner(&again.faces[named], 0),
+            image.corner(&image.faces[1], 0),
+            "the marker over old quad 1 names its quad"
+        );
+    }
+
+    #[test]
+    fn a_face_is_in_the_cell_of_its_first_corner() {
+        let image = straight(2, 0, 0);
+        let face = &image.faces[0];
+        let p = image.corner(face, 0).unwrap();
+        assert_eq!(face_cell(&image, face), cell_key(p[0], p[2]));
     }
 }

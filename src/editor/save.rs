@@ -68,10 +68,13 @@ pub fn save(list: &EditList, mod_id: &str) -> Result<String, String> {
         " (start again for the game to see it)"
     };
     Ok(format!(
-        "saved the edits of stage {} in mods/{id}: {} face(s) taken away, {} point(s) moved{note}",
+        "saved the edits of stage {} in mods/{id}: {} face(s) taken away, {} point(s) moved, {} face(s) and {} point(s) added, {} look(s) changed{note}",
         list.stage,
         list.removed.len(),
-        list.moved.len()
+        list.moved.len(),
+        list.added_faces.len(),
+        list.added_points.len(),
+        list.changed.len()
     ))
 }
 

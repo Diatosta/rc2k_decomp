@@ -9,7 +9,7 @@ and a game with no mod in force runs exactly as it did.
 
 This page is the first step: the folder, the manifest, the order, and what can be replaced. Making
 new stages, cars and rallies out of a mod's files comes in later steps. The [stage editor](Stage-editor)
-makes a mod's first kinds of edit: an edit list that takes faces away from one of the game's own stages and moves its points. Several mods' edit lists for one stage are all applied, in the mods' order, unless two of them change the same thing: the later mod is then refused whole, with the reason shown here and in the Console.
+makes a mod's first kinds of edit: an edit list that takes faces and objects away from one of the game's own stages, moves its points, changes faces' textures and adds faces and walls. Several mods' edit lists for one stage are all applied, in the mods' order, unless two of them change the same thing: the later mod is then refused whole, with the reason shown here and in the Console.
 
 ## A mod's folder, or its archive
 

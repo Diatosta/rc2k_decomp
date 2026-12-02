@@ -5,12 +5,13 @@
 The stage editor opens one of the game's stages with the car on the start line, a free camera and
 no race: no clock, no computer drivers, no results, and none of the race's HUD (countdown, clock,
 gauges, map). You pick faces of the stage with the mouse or a gamepad, read what they are, take them
-away or put them back, move them (or a single corner), and save the changes into a [mod](Mods) as an
-edit list. The stage with that mod switched on loads with those faces gone and those points moved;
-with the mod off, or with no mod, it loads as the game has it, byte for byte.
+away or put them back, move them (or a single corner), add faces and walls, change their textures, and
+save the changes into a [mod](Mods) as an edit list. The stage with that mod switched on loads with
+those faces gone, those points moved, those faces and walls added and those textures changed; with the
+mod off, or with no mod, it loads as the game has it, byte for byte.
 
-The editor's steps so far are taking faces away and moving faces and corners. Adding faces, textures
-and surface kinds, and new stages come in later steps. The editor is part of the builds that have the
+The editor's steps so far are taking faces and objects away, moving faces and corners, adding faces
+and walls, and changing textures. New stages come in later steps. The editor is part of the builds that have the
 [debug window](The-debug-window) (the 64-bit desktop builds: it draws its panel with the same
 toolkit); the advanced page has no stage editor row on the handheld, the phones, the web build and
 the 32-bit Windows build.
@@ -34,6 +35,7 @@ button saves.
 | `[`, `]` | Slower, faster (5, 15, 40, 100, 300 units a second) |
 | Right mouse button held, mouse moved | Turn the camera |
 | C, or the panel's button | Put the camera behind the car again |
+| R, or the panel's button | Load the stage again now, when the panel says the scene shows edits late |
 
 A unit is a metre of the stage.
 
@@ -46,7 +48,7 @@ With a gamepad connected a cross is drawn at the middle of the screen: it is the
 | Left stick | Fly forward / back and sideways |
 | Right stick | Turn the camera |
 | Right / left trigger | Up / down |
-| A | Pick the face (in the corner mode, the corner) under the cross |
+| A | Pick the face (in the corner mode, the corner; with the new-face or wall tool, the corner or point) under the cross |
 | X | The next face under the cross |
 | B | Take the face away, or put it back |
 | Y | The move tool's mode: faces selected / one corner |
@@ -87,9 +89,12 @@ stage at once and is drawn as a faint blue wireframe, a ghost, which can be clic
 with the same key or button. The ghosts can be hidden with the checkbox. Ctrl+Z undoes and Ctrl+Y
 redoes, any number of steps.
 
-Only drawn faces (ground, road, walls, fences) are taken away. Objects, checkpoints, cameras, lamps
-and sound spots are picked and described, and can be moved (an object's marker has one point), but
-not taken away.
+Drawn faces (ground, road, walls, fences) and **objects** (the signs, trees and the like that stand
+on the stage: their marker) are taken away. Checkpoints, cameras, lamps and sound spots are picked and
+described, and can be moved (a marker has one point), but not taken away: the route and the replay
+cameras depend on them. A drawn face goes at once; an object goes when the scene is made again (see
+"The scene made again" below), because the game makes its objects as the stage loads. A face the
+editor added is not taken away but deleted: it is gone from the list, and undo brings it back.
 
 ## Moving
 
@@ -117,10 +122,56 @@ panel's x-, x+, y-, y+, z-, z+ buttons do the same. The directions are the cours
 panel shows the place of the point (x, y up, z). Each nudge is one step, and Ctrl+Z / Ctrl+Y undo
 and redo moves with the rest. A point moved back to where the stage has it leaves the list.
 
-A face moved far from where it was is drawn from the place of its first corner's cell as the
-stage is loaded: while the editor shows it live the cells are the stage's own, so a face that was
-taken a whole cell (32 units) or more may be hidden early in the editor's view; saved and raced, the
-stage rebuilds its cells from the moved points and shows it right.
+A face moved a whole cell (32 units) or more is drawn from its new cell once the scene has been
+made again (see below): the editor does that by itself a moment after the last edit, so the face is
+shown right in the editor too, and saved and raced the stage rebuilds its cells from the moved points.
+
+## Adding faces and walls
+
+The tool radio buttons choose what a click in the scene does: **Move** (picking and moving, as above),
+**New face** and **New wall**. Both new tools pick on the stage's drawn faces, nearest first (a face taken
+away is not picked), and show what is picked in green.
+
+- **New face**: click for each corner in turn, round the edge: a triangle (three corners) or a quad
+  (four). A corner within a unit of a point the stage already has joins that point, so the new face meets
+  its neighbours exactly; else a new point is made at the place clicked. "Make the face" adds it. A flat face
+  is turned to face up (the game's own ground faces wind that way). The first face selected lends its
+  light bytes; the rest of its look is the "new faces" look below.
+- **New wall**: click near each point the wall runs along, in order (the nearest corner of the face
+  clicked is taken), two or more, then give the height in units and "Make the wall". The wall is a run of
+  **upright, two-sided faces** from the points up to the height, one new point above each point of the run
+  shared by the two faces at it. Two-sided is the type byte's bit 3, which is how the game's own fences
+  are made (drawn from both sides); their switches say "the car does not drive on it". With **Solid** on, the
+  ground faces on the two sides of each edge get the game's wall bits (one face the one bit, the other the
+  other), because that is what a wall of the game is (see "Collision follows ..." below); an edge that does not
+  have a ground face on each side is left a fence, and the panel says so.
+
+New faces and walls look like **the new faces' look**: a texture (the picker below), a type byte and switches.
+"Copy the picked face's look" takes all three from the face picked; "Use for new faces" in the texture
+list sets the texture. The panel names the texture's surface. A face or wall cannot be made before a
+texture is chosen. What was made is selected, and one undo takes a face or wall away again whole
+(its points, faces and the ground's wall bits together). The new points and faces are numbered after the
+stage file's own, which the edit list keeps (see "The edit list").
+
+## Textures and surfaces
+
+"Textures of the stage" lists the textures the stage's faces use, each with the surfaces it has (tarmac,
+gravel, grass, rough, ...) and how many faces use it; the surface box above the list narrows it to one surface.
+A face's **surface is the one its texture has** (the game keeps the surface kind with the texture, one per
+cell of it, not with the face), so a surface is changed by putting a texture of that surface on the face:
+select faces, choose a texture, "Put on the selected faces". The scene shows the new texture at once; undo and
+redo cover it. "Show a face with it" flies the camera to a face that uses the chosen texture. A face with a
+second texture of its own gets the new one on both of its triangles. The look is saved as a `[[change]]`
+(the old look is kept in the list as the check).
+
+## The scene made again
+
+Some edits cannot be shown by changing the stage's tables in place: faces added or deleted, objects taken
+away or put back, a face moved into another cell. The panel then says so, and about a second after the last
+edit (or at once with R or the button) the editor loads the stage again, with the edits in its course, and goes
+on where it was: the camera, the selection and the undo steps stay. It takes a stage's loading time, with the
+loading picture. Faces added in the meantime are drawn as green outlines. Edits of a look, a texture, a switch, a place
+and taking a drawn face away are shown at once without it.
 
 ## Collision follows the moved geometry
 
@@ -133,7 +184,12 @@ applied to the file before any of that, so the game builds the ground, the walls
 from the moved points exactly as for a stage that had been made so: a wall moved in the editor stops
 the car where it now stands. (A "wall" of the game is the shared edge between a ground face whose
 switches have the one wall bit and another that has the other; the edge of the ground itself acts as
-a wall too.) The editor does not run physics, so its own view does not show it; race the stage with the mod on.
+a wall too.) The wall the editor adds is made so: its ground faces get the wall bits, and the game's own code
+(`rc2k_decomp`'s test) finds a probe crossing the line stopped by it, in either direction, and finds the same
+ground under it as before. The upright fence faces above only draw. The editor does not run physics, so its own view does not
+show collision; race the stage with the mod on. A ground face given a wall bit stops a car at every edge it
+shares with a face that has the other bit (or both): marking a face for one wall can make another edge of it a
+wall too, where its other neighbour has the other bit.
 
 ## Saving
 
@@ -143,14 +199,18 @@ mod" writes the stage's edit list there. A folder that is not there is made, wit
 new mod is off until it is switched on on the advanced page (and, like every mod, counts from the
 next start). A mod that is a `.zip` is refused: archives are read, never written. The list is the
 whole of the stage's edits, so a face put back after an earlier save disappears from the file at the
-next save, and a list with nothing in it removes the file.
+next save, and a list with nothing in it removes the file. The saved list says what it holds: faces taken away,
+points moved, faces and points added, looks changed.
 
 If several mods hold an edit list for the same stage they are all applied, in the mods' order,
 as long as no two of them change the same thing: every face number and point number is the stage
 file's own, so lists that touch different faces and points give the same stage whichever comes
 first. A mod whose list takes away a face, or moves a point, that an earlier mod's list already
 does is **refused whole** at start, with the reason on the Mods page and in the Console ("its edit
-list of stage 41 and the mod a's both take away face 12 ..."): there is no silent first-wins. The
+list of stage 41 and the mod a's both take away face 12 ..."): there is no silent first-wins. The same
+holds for a face whose look two lists both change, and for two lists that both **add** faces or points (the
+added ones are numbered after the file's own, so two lists that add would number them alike): the later mod
+is refused. A list that adds can sit beside lists that only take away, move or change. The
 editor itself starts from the list of the one mod it saves into.
 
 ## The edit list
@@ -166,10 +226,39 @@ stage = 41
 face = 40775
 kind = 8
 
+[[remove]]               # an object: its marker's type byte 255 with the object it stands for
+face = 40805
+kind = 255
+object = 25
+
 [[move]]
 point = 8123
 from = [99877888, 3247276, 90234880]
 to = [99877888, 3378348, 90234880]
+
+[[change]]               # a face's look, checked by the look the file has
+face = 40763
+from = { kind = 4, texture = 85, switches = 0, second_kind = 3, second_texture = 0 }
+to = { kind = 4, texture = 8, switches = 2048, second_kind = 3, second_texture = 0 }
+
+file_faces = 41502       # when the list adds: the file's own counts
+file_points = 47185
+
+[[add_point]]            # numbered 47185, 47186 ...
+place = [99910409, 3533108, 90123741]
+
+[[add_face]]             # numbered 41502, 41503 ...
+points = [47185, 47186, 1610, 46367]   # four corners; a triangle names its third corner twice
+lights = [255, 255, 255, 255]
+fog = [0, 0, 0, 0]
+back_lights = [255, 255, 255, 255]
+back_fog = [0, 0, 0, 0]
+[add_face.look]
+kind = 12                # bit 3: two-sided
+texture = 85
+switches = 128
+second_kind = 3
+second_texture = 0
 ```
 
 `face` is the face's number in the course file (as the game or the mod's own `cdat00c` holds it),
@@ -179,12 +268,18 @@ stage does not load (the game goes back to the menus and the reason is in `rc2k.
 point's number in the course file and `from` its place there (x, y, z as the file's 16.16 whole
 numbers: 65536 is one unit, y is up, x and z may be negative), the same kind of check: a point that
 is not there, or not at `from`, refuses the list. `to` is where it goes. A list with `[[move]]` only,
-or `[[remove]]` only, is as good. The file is
+or `[[remove]]` only, is as good. A marker's entry also names the object (`object`), as the
+face's first byte alone does not tell objects apart. `[[change]]` checks the face's whole look (type
+byte, texture, switches, the second triangle's type and texture) as the file has it and refuses the list when
+another look is there. `[[add_point]]` and `[[add_face]]` are appended after the file's own points and faces, in
+the list's order; a corner names the file's points or the added ones. A list that adds names the counts of the file it
+is for (`file_faces`, `file_points`) and refuses a stage whose file has other counts (a mod that replaced the stage's
+file); an added face must be a drawn face (type byte below 16) with corners at different points that are there. The file is
 in the course area of a mod, so it counts in the mod's fingerprint: a replay made with it is played
 back only with the same edit.
 
 The list is applied as the course file is read, before the game takes it apart: the points are
-moved, the faces taken out, the cells' records rebuilt (a face belongs to the cell of its first
+added, the faces added, the looks changed, the points moved, the faces taken out, the cells' records rebuilt (a face belongs to the cell of its first
 corner, a point to its own) and the faces' and points' numbers made anew, so the route's markers keep
 to their faces. A stage with no list is not touched.
 
@@ -192,4 +287,5 @@ Code: `rc2k_core/src/stage_edit/` (the rules: the course file in lists, the edit
 several mods' lists put together (`merge`), the move handle's geometry (`handle`), the gamepad's
 mapping (`pad`), the words, picking and the view's projection), `src/mods/` (reads the mods' lists at
 start), `src/editor/` (`load`: applying the list as a stage loads;
-`run`: opening it and the loop; `panel`: the panel and the overlay; `save`: writing into the mod).
+`run`: opening it, the loop and loading the stage again; `panel`: the panel, the tools and the overlay; `state`: what the scene was made from;
+`save`: writing into the mod). `rc2k_core::stage_edit::build` makes the new faces and walls, `look` is a face's look and an added face.

@@ -4,10 +4,12 @@
 //! face a ray meets (`pick`), the move handle's geometry (`handle`) and the gamepad's mapping (`pad`).
 //! The program (`rc2k_decomp::editor`) shows the stage and reads and writes the files.
 
+pub mod build;
 pub mod describe;
 pub mod edits;
 pub mod handle;
 pub mod image;
+pub mod look;
 pub mod merge;
 pub mod mod_folder;
 pub mod pad;

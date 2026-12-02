@@ -1,13 +1,92 @@
 //! The editor's state while it is open: what the run loop (`run`) and the panel (`panel`) share.
 //! The pure rules are `rc2k_core::stage_edit`.
 
+use rc2k_core::stage_edit::build::Corner;
+use rc2k_core::stage_edit::edits::Base;
 use rc2k_core::stage_edit::handle::Axis;
-use rc2k_core::stage_edit::image::{CourseImage, FaceBytes, Point, PointUsers};
+use rc2k_core::stage_edit::image::{
+    CourseImage, FaceBytes, MARKER, Packed, Point, PointUsers, face_cell,
+};
+use rc2k_core::stage_edit::look::Look;
 use rc2k_core::stage_edit::pad::PadTracker;
 use rc2k_core::stage_edit::pick::Hit;
 use rc2k_core::stage_edit::session::Session;
 use std::collections::BTreeSet;
 use std::sync::{Mutex, MutexGuard};
+
+/// What a click in the scene does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tool {
+    /// Pick faces, move them.
+    Move,
+    /// Pick the corners of a new face.
+    Face,
+    /// Pick the points a new wall runs along.
+    Wall,
+}
+
+/// What the scene was made from: how the course file the stage was loaded from numbers the editor's
+/// faces and points, and what of the editor's structure is in it. The scene shows the edits that
+/// change a face's look or a point's place without a new load; the others show after one (`stale`).
+#[derive(Clone, Debug)]
+pub struct Built {
+    /// Each face's number in the scene (`None`: not in it).
+    pub faces: Vec<Option<u32>>,
+    /// Each point's number in the scene.
+    pub points: Vec<u32>,
+    /// Each face's cell when the scene was made.
+    pub cells: Vec<u32>,
+    /// What structure the scene has.
+    pub signature: Signature,
+}
+
+/// The parts of the editor's structure that only a new load can show: the added faces' corners, how many
+/// points there are, and the objects taken away (their markers are not in the course the scene is made from).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Signature {
+    pub added_faces: Vec<[u32; 4]>,
+    pub points: usize,
+    pub markers_away: BTreeSet<u32>,
+}
+
+impl Signature {
+    pub fn of(image: &CourseImage, base: Base, removed: impl Iterator<Item = u32>) -> Self {
+        Self {
+            added_faces: image
+                .faces
+                .iter()
+                .skip(base.faces as usize)
+                .map(|f| std::array::from_fn(|k| rc2k_core::stage_edit::image::dword(f, 4 + 4 * k)))
+                .collect(),
+            points: image.points.len(),
+            markers_away: removed
+                .filter(|&n| image.faces.get(n as usize).is_some_and(|f| f[0] == MARKER))
+                .collect(),
+        }
+    }
+}
+
+impl Built {
+    /// The scene made from the course file as the stage has it: the numbers are the file's own.
+    pub fn of_file(image: &CourseImage) -> Self {
+        Self {
+            faces: (0..image.faces.len() as u32).map(Some).collect(),
+            points: (0..image.points.len() as u32).collect(),
+            cells: image.faces.iter().map(|f| face_cell(image, f)).collect(),
+            signature: Signature::of(image, Base::of(image), std::iter::empty()),
+        }
+    }
+
+    /// The scene made from `packed`, the editor's `image` as a course file.
+    pub fn of_packed(image: &CourseImage, base: Base, packed: &Packed, removed: &[u32]) -> Self {
+        Self {
+            faces: packed.faces.clone(),
+            points: packed.points.clone(),
+            cells: image.faces.iter().map(|f| face_cell(image, f)).collect(),
+            signature: Signature::of(image, base, removed.iter().copied()),
+        }
+    }
+}
 
 /// What the move tool moves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,17 +170,73 @@ pub struct Editor {
     /// The step of a nudge and of snapping, in units.
     pub step: f32,
     pub snap: bool,
-    /// The points whose place in the scene may differ from the course file's (to be written back
-    /// when they move again).
+    /// The points a drag had moved in the scene at the last frame (to be written back as they are
+    /// if the drag is given up).
     pub written: BTreeSet<u32>,
+    /// The points whose place the scene is to be made to show (a step moved them).
+    pub touched: BTreeSet<u32>,
     /// The scene's points are to be made to show the points as they are now.
     pub points_stale: bool,
     /// A gamepad is connected: the cursor at the middle of the screen is drawn.
     pub pad_seen: bool,
     pub pad: PadTracker,
+    /// What a click does.
+    pub tool: Tool,
+    /// How the scene numbers the editor's faces and points.
+    pub built: Built,
+    /// What the scene will be made from at the next load, kept for after the stage has loaded.
+    pub pending: Option<Built>,
+    /// The scene has to be made again to show the edits (a new load).
+    pub stale: bool,
+    /// The structure is to be looked at again (a step was taken).
+    pub check_structure: bool,
+    /// The scene is to be made again now.
+    pub reload: bool,
+    /// When the last edit was made (the scene is made again once the player stops).
+    pub last_edit: std::time::Instant,
+    /// The faces whose look the scene is to be made to show.
+    pub looks_dirty: BTreeSet<u32>,
+    /// The corners picked for a new face.
+    pub new_corners: Vec<Corner>,
+    /// The points picked for a new wall.
+    pub wall_run: Vec<u32>,
+    pub wall_height: f32,
+    pub wall_solid: bool,
+    /// What new faces look like (the texture is chosen from the stage's).
+    pub new_look: Look,
+    /// The textures the stage's faces use.
+    pub textures: Vec<TextureEntry>,
+    /// Only the textures with this surface are listed.
+    pub surface_filter: Option<u8>,
+    /// The texture chosen in the list.
+    pub chosen_texture: Option<u8>,
+    /// The camera is to be put before this face.
+    pub look_at: Option<u32>,
+}
+
+/// A texture the stage's faces use.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextureEntry {
+    pub texture: u8,
+    /// How many faces use it.
+    pub faces: u32,
+    /// A face that does.
+    pub example: u32,
+    /// The surfaces it has.
+    pub surfaces: Vec<u8>,
 }
 
 impl Editor {
+    /// The face's number in the scene, if it is there.
+    pub fn scene_face(&self, face: u32) -> Option<u32> {
+        self.built.faces.get(face as usize).copied().flatten()
+    }
+
+    /// The point's number in the scene.
+    pub fn scene_point(&self, point: u32) -> Option<u32> {
+        self.built.points.get(point as usize).copied()
+    }
+
     /// The face picked, if any.
     pub fn picked_face(&self) -> Option<u32> {
         self.hits.get(self.picked).map(|h| h.face)

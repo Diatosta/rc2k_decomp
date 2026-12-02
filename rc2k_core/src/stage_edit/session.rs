@@ -1,10 +1,13 @@
-//! The editor's state apart from the screen: which faces are taken away and which points moved now,
-//! and the steps to undo and redo. Face and point numbers are those of the stage's course file as
-//! it was loaded; the image the session works on holds the points where the edits put them.
+//! The editor's state apart from the screen: which faces are taken away, which points moved, which
+//! faces and points added and which faces changed now, and the steps to undo and redo. Face and
+//! point numbers are those of the stage's course file as it was loaded, the added ones numbered
+//! after them; the image the session works on holds the points where the edits put them, the added
+//! faces and points at its end and the faces' looks as changed (the faces taken away stay in it).
 
 use super::EditError;
-use super::edits::{EditList, PointMove};
+use super::edits::{Base, EditList, LookChange, PointMove, can_remove, removal_key};
 use super::image::{CourseImage, FaceBytes, Point, is_drawn};
+use super::look::{AddedFace, Look};
 
 /// One point a step moved: where it was and where it went.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,6 +17,14 @@ struct PointStep {
     after: Point,
 }
 
+/// One face's look a step changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct LookStep {
+    face: u32,
+    before: Look,
+    after: Look,
+}
+
 /// One step the editor took.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Step {
@@ -21,6 +32,30 @@ enum Step {
     Restore(u32),
     /// Some points moved together (a drag, a nudge).
     Move(Vec<PointStep>),
+    /// Points and faces added at the end of the lists.
+    Append {
+        points: Vec<Point>,
+        faces: Vec<FaceBytes>,
+    },
+    /// The last of each taken off again (what an `Append` undone does).
+    Truncate {
+        points: Vec<Point>,
+        faces: Vec<FaceBytes>,
+    },
+    /// An added face deleted (its number, and the faces after it number one lower).
+    DeleteAdded {
+        face: u32,
+        bytes: FaceBytes,
+    },
+    /// An added face put back at its number.
+    InsertAdded {
+        face: u32,
+        bytes: FaceBytes,
+    },
+    /// Some faces' looks changed together.
+    Looks(Vec<LookStep>),
+    /// Steps done together, in order (undone together, last first).
+    Group(Vec<Step>),
 }
 
 impl Step {
@@ -38,6 +73,33 @@ impl Step {
                     })
                     .collect(),
             ),
+            Step::Append { points, faces } => Step::Truncate {
+                points: points.clone(),
+                faces: faces.clone(),
+            },
+            Step::Truncate { points, faces } => Step::Append {
+                points: points.clone(),
+                faces: faces.clone(),
+            },
+            Step::DeleteAdded { face, bytes } => Step::InsertAdded {
+                face: *face,
+                bytes: *bytes,
+            },
+            Step::InsertAdded { face, bytes } => Step::DeleteAdded {
+                face: *face,
+                bytes: *bytes,
+            },
+            Step::Looks(faces) => Step::Looks(
+                faces
+                    .iter()
+                    .map(|l| LookStep {
+                        face: l.face,
+                        before: l.after,
+                        after: l.before,
+                    })
+                    .collect(),
+            ),
+            Step::Group(steps) => Step::Group(steps.iter().rev().map(Step::inverse).collect()),
         }
     }
 }
@@ -49,18 +111,18 @@ pub enum Changed {
     Face { face: u32, removed: bool },
     /// These points are somewhere else now (their places are in the image).
     Points(Vec<u32>),
-}
-
-/// Whether a face can be taken away: a drawn face (the markers, objects among them, are shown
-/// and described but not taken away in this version).
-pub fn can_remove(face: &FaceBytes) -> bool {
-    is_drawn(face)
+    /// Faces and points were added or taken off the end, or an added face deleted: the numbers
+    /// of the added faces may have changed, so the scene is made again.
+    Structure,
+    /// These faces look different now (their records are in the image).
+    Looks(Vec<u32>),
 }
 
 /// The editing of one stage.
 #[derive(Clone, Debug)]
 pub struct Session {
     list: EditList,
+    base: Base,
     undo: Vec<Step>,
     redo: Vec<Step>,
     /// How many steps were done when the edits were last saved (or the session began).
@@ -68,11 +130,14 @@ pub struct Session {
 }
 
 impl Session {
-    /// A session over `stage` that starts from the edits it already has (the mod folder's list).
-    /// The image it works on must hold the points as that list puts them (`EditList::apply`'s).
-    pub fn new(list: EditList) -> Self {
+    /// A session over a stage whose own course file has `base` faces and points, that starts from the
+    /// edits it already has (the mod folder's list). The image it works on must hold the stage as that
+    /// list makes it (`EditList::apply_keeping_removed`'s).
+    pub fn new(mut list: EditList, base: Base) -> Self {
+        list.base = Some(base);
         Self {
             list,
+            base,
             undo: Vec::new(),
             redo: Vec::new(),
             saved_at: 0,
@@ -84,6 +149,11 @@ impl Session {
         &self.list
     }
 
+    /// The stage's own file's counts.
+    pub fn base(&self) -> Base {
+        self.base
+    }
+
     pub fn is_removed(&self, face: u32) -> bool {
         self.list.removed.contains_key(&face)
     }
@@ -91,6 +161,11 @@ impl Session {
     /// Whether a point is somewhere other than the stage's file has it.
     pub fn is_moved(&self, point: u32) -> bool {
         self.list.moved.contains_key(&point)
+    }
+
+    /// Whether a face is one the edits added.
+    pub fn is_added_face(&self, face: u32) -> bool {
+        face >= self.base.faces
     }
 
     pub fn can_undo(&self) -> bool {
@@ -106,17 +181,25 @@ impl Session {
         self.undo.len() != self.saved_at
     }
 
-    /// Takes a face away (a new step: what could be redone is forgotten). `None` where it is
-    /// not a drawn face of the course, or is taken away already.
+    fn push(&mut self, image: &mut CourseImage, step: Step) -> Changed {
+        self.redo.clear();
+        self.undo.push(step.clone());
+        self.take(image, &step)
+    }
+
+    /// Takes a face away (a new step: what could be redone is forgotten); an added face is deleted.
+    /// `None` where it is not a face that can be taken away (drawn or an object), or is away already.
     pub fn remove(&mut self, image: &mut CourseImage, face: u32) -> Option<Changed> {
-        let bytes = image.faces.get(face as usize)?;
-        if !can_remove(bytes) || self.is_removed(face) {
+        let bytes = *image.faces.get(face as usize)?;
+        if !can_remove(&bytes) || self.is_removed(face) {
             return None;
         }
-        self.redo.clear();
-        let step = Step::Remove(face);
-        self.undo.push(step.clone());
-        Some(self.take(image, &step))
+        let step = if self.is_added_face(face) {
+            Step::DeleteAdded { face, bytes }
+        } else {
+            Step::Remove(face)
+        };
+        Some(self.push(image, step))
     }
 
     /// Puts a face back (a new step). `None` where it is not taken away.
@@ -124,10 +207,7 @@ impl Session {
         if !self.is_removed(face) {
             return None;
         }
-        self.redo.clear();
-        let step = Step::Restore(face);
-        self.undo.push(step.clone());
-        Some(self.take(image, &step))
+        Some(self.push(image, Step::Restore(face)))
     }
 
     /// Moves points to the places given, together, as one step (a new step). Refused, with nothing
@@ -155,10 +235,7 @@ impl Session {
         if steps.is_empty() {
             return Err(EditError::new("nothing moves"));
         }
-        self.redo.clear();
-        let step = Step::Move(steps);
-        self.undo.push(step.clone());
-        Ok(self.take(image, &step))
+        Ok(self.push(image, Step::Move(steps)))
     }
 
     /// Moves points by `delta` (a nudge). Refused as `move_points`, and where a place would pass
@@ -190,6 +267,113 @@ impl Session {
         self.move_points(image, &targets)
     }
 
+    /// Adds points and faces at the end of the course (one step). The faces' corners name points as
+    /// the course will number them: the existing ones, or the new ones from `image.points.len()` on.
+    /// Refused, with nothing changed: nothing to add, a face that is not a drawn one, a corner at a
+    /// point that is not there, two corners of a face at one point.
+    pub fn add(
+        &mut self,
+        image: &mut CourseImage,
+        points: &[Point],
+        faces: &[AddedFace],
+    ) -> Result<Changed, EditError> {
+        self.add_with_looks(image, points, faces, &[])
+    }
+
+    /// As `add`, with the looks of some of the course's faces changed in the same step (the ground
+    /// made solid beside a wall): `looks` gives each face its new look. Refused as `add`, and for a
+    /// face that is not a drawn face of the course.
+    pub fn add_with_looks(
+        &mut self,
+        image: &mut CourseImage,
+        points: &[Point],
+        faces: &[AddedFace],
+        looks: &[(u32, Look)],
+    ) -> Result<Changed, EditError> {
+        if points.is_empty() && faces.is_empty() {
+            return Err(EditError::new("nothing to add"));
+        }
+        let total = image.points.len() + points.len();
+        for face in faces {
+            let corners = if face.is_triangle() { 3 } else { 4 };
+            let named = &face.points[..corners];
+            if face.look.kind >= 0x10
+                || named.iter().any(|&p| p as usize >= total)
+                || named[0] == named[1]
+                || named[0] == named[2]
+                || named[1] == named[2]
+            {
+                return Err(EditError::new(
+                    "a new face must be a drawn face of corners at different points that are there",
+                ));
+            }
+        }
+        let mut steps = vec![Step::Append {
+            points: points.to_vec(),
+            faces: faces.iter().map(AddedFace::to_bytes).collect(),
+        }];
+        let mut changes = Vec::new();
+        for &(face, after) in looks {
+            let bytes = image
+                .faces
+                .get(face as usize)
+                .filter(|f| is_drawn(f))
+                .ok_or_else(|| {
+                    EditError::new(format!("face {face} is not a drawn face of the course"))
+                })?;
+            let before = Look::of(bytes);
+            if before != after && !changes.iter().any(|l: &LookStep| l.face == face) {
+                changes.push(LookStep {
+                    face,
+                    before,
+                    after,
+                });
+            }
+        }
+        if !changes.is_empty() {
+            steps.push(Step::Looks(changes));
+        }
+        Ok(self.push(image, Step::Group(steps)))
+    }
+
+    /// Changes faces' looks together (one step), each by `change` of its present look. Refused,
+    /// with nothing changed: a face that is not a drawn face of the course or is taken away, or
+    /// nothing that changes.
+    pub fn change_looks(
+        &mut self,
+        image: &mut CourseImage,
+        faces: &[u32],
+        change: impl Fn(Look) -> Look,
+    ) -> Result<Changed, EditError> {
+        let mut steps = Vec::new();
+        for &face in faces {
+            let Some(bytes) = image.faces.get(face as usize) else {
+                return Err(EditError::new(format!("face {face} is not in the course")));
+            };
+            if !is_drawn(bytes) || self.is_removed(face) {
+                return Err(EditError::new(format!(
+                    "face {face} is not a drawn face that is there"
+                )));
+            }
+            let before = Look::of(bytes);
+            let after = change(before);
+            if after.kind >= 0x10 {
+                return Err(EditError::new("a drawn face's type byte stays below 0x10"));
+            }
+            if before != after && !steps.iter().any(|l: &LookStep| l.face == face) {
+                steps.push(LookStep {
+                    face,
+                    before,
+                    after,
+                });
+            }
+        }
+        if steps.is_empty() {
+            return Err(EditError::new("nothing changes"));
+        }
+        Ok(self.push(image, Step::Looks(steps)))
+    }
+
     pub fn undo(&mut self, image: &mut CourseImage) -> Option<Changed> {
         let step = self.undo.pop()?;
         self.redo.push(step.clone());
@@ -202,12 +386,22 @@ impl Session {
         Some(self.take(image, &step))
     }
 
+    /// Makes the list say what the added end of the image holds.
+    fn sync_added(&mut self, image: &CourseImage) {
+        let (faces, points) = (self.base.faces as usize, self.base.points as usize);
+        self.list.added_points = image.points[points.min(image.points.len())..].to_vec();
+        self.list.added_faces = image.faces[faces.min(image.faces.len())..]
+            .iter()
+            .map(AddedFace::of)
+            .collect();
+    }
+
     /// Does a step to the list and the image.
     fn take(&mut self, image: &mut CourseImage, step: &Step) -> Changed {
         match step {
             Step::Remove(face) => {
-                let kind = image.faces.get(*face as usize).map_or(0, |f| f[0]);
-                self.list.removed.insert(*face, kind);
+                let key = image.faces.get(*face as usize).map_or(0, removal_key);
+                self.list.removed.insert(*face, key);
                 Changed::Face {
                     face: *face,
                     removed: true,
@@ -222,10 +416,13 @@ impl Session {
             }
             Step::Move(points) => {
                 for p in points {
+                    image.points[p.point as usize] = p.after;
+                    if p.point >= self.base.points {
+                        continue;
+                    }
                     // The place the stage's file has it: the list's, or the one it is at now when
                     // the list does not move it yet.
                     let from = self.list.moved.get(&p.point).map_or(p.before, |m| m.from);
-                    image.points[p.point as usize] = p.after;
                     if p.after == from {
                         self.list.moved.remove(&p.point);
                     } else {
@@ -234,7 +431,57 @@ impl Session {
                             .insert(p.point, PointMove { from, to: p.after });
                     }
                 }
+                self.sync_added(image);
                 Changed::Points(points.iter().map(|p| p.point).collect())
+            }
+            Step::Append { points, faces } => {
+                image.points.extend_from_slice(points);
+                image.faces.extend_from_slice(faces);
+                self.sync_added(image);
+                Changed::Structure
+            }
+            Step::Truncate { points, faces } => {
+                image.points.truncate(image.points.len() - points.len());
+                image.faces.truncate(image.faces.len() - faces.len());
+                self.sync_added(image);
+                Changed::Structure
+            }
+            Step::DeleteAdded { face, .. } => {
+                image.faces.remove(*face as usize);
+                self.sync_added(image);
+                Changed::Structure
+            }
+            Step::InsertAdded { face, bytes } => {
+                image.faces.insert(*face as usize, *bytes);
+                self.sync_added(image);
+                Changed::Structure
+            }
+            Step::Group(steps) => {
+                for step in steps {
+                    self.take(image, step);
+                }
+                Changed::Structure
+            }
+            Step::Looks(faces) => {
+                for l in faces {
+                    if let Some(bytes) = image.faces.get_mut(l.face as usize) {
+                        l.after.put(bytes);
+                    }
+                    if l.face < self.base.faces {
+                        // The look the file has: the list's, or the one the face has now when the
+                        // list does not change it yet.
+                        let from = self.list.changed.get(&l.face).map_or(l.before, |c| c.from);
+                        if l.after == from {
+                            self.list.changed.remove(&l.face);
+                        } else {
+                            self.list
+                                .changed
+                                .insert(l.face, LookChange { from, to: l.after });
+                        }
+                    }
+                }
+                self.sync_added(image);
+                Changed::Looks(faces.iter().map(|l| l.face).collect())
             }
         }
     }
@@ -252,7 +499,11 @@ mod tests {
     use super::*;
 
     fn session() -> (CourseImage, Session) {
-        (straight(6, 10, 10), Session::new(EditList::new(3)))
+        {
+            let image = straight(6, 10, 10);
+            let base = Base::of(&image);
+            (image, Session::new(EditList::new(3), base))
+        }
     }
 
     #[test]
@@ -297,13 +548,22 @@ mod tests {
     }
 
     #[test]
-    fn markers_and_faces_past_the_course_are_not_removed() {
+    fn markers_but_objects_and_faces_past_the_course_are_not_removed() {
         let (mut image, mut s) = session();
         let marker = image.faces.iter().position(|f| f[0] == 0xFF).unwrap() as u32;
+        // A route marker stays; the tree (an object marker) can go and come back.
         assert!(s.remove(&mut image, marker).is_none());
+        let tree = image
+            .faces
+            .iter()
+            .position(|f| f[0] == 0xFF && f[1] == 5)
+            .unwrap() as u32;
+        assert!(s.remove(&mut image, tree).is_some());
+        assert_eq!(s.list().removed[&tree], 0x05FF);
+        assert!(s.restore(&mut image, tree).is_some());
         assert!(s.remove(&mut image, 9999).is_none());
         assert!(s.restore(&mut image, 0).is_none());
-        assert!(!s.changed());
+        assert!(s.list().is_empty());
     }
 
     #[test]
@@ -311,7 +571,7 @@ mod tests {
         let mut image = straight(6, 10, 10);
         let mut list = EditList::new(3);
         list.removed.insert(1, 0);
-        let mut s = Session::new(list);
+        let mut s = Session::new(list, Base::of(&image));
         assert!(s.is_removed(1));
         assert!(!s.changed());
         s.restore(&mut image, 1).unwrap();
@@ -384,12 +644,159 @@ mod tests {
         list.moved.insert(4, PointMove { from, to });
         let mut moved_image = image.clone();
         moved_image.points[4] = to;
-        let mut s = Session::new(list);
+        let mut s = Session::new(list, Base::of(&moved_image));
         s.translate(&mut moved_image, &[4], [0, -UNIT, 0]).unwrap();
         assert!(s.list().is_empty());
         assert_eq!(moved_image.points[4], from);
         s.undo(&mut moved_image).unwrap();
         assert_eq!(s.list().moved[&4].from, from);
         assert_eq!(moved_image.points[4], to);
+    }
+
+    /// A quad over four new points beside the course's first quad.
+    fn new_quad(image: &CourseImage) -> (Vec<Point>, AddedFace) {
+        let n = image.points.len() as u32;
+        let at = |x: i32, z: i32| [x * UNIT, 60 * UNIT, z * UNIT];
+        (
+            vec![at(0, 0), at(4, 0), at(0, 4), at(4, 4)],
+            AddedFace::new(
+                Look {
+                    texture: 7,
+                    ..Look::default()
+                },
+                [n, n + 1, n + 2, n + 3],
+                None,
+            ),
+        )
+    }
+
+    #[test]
+    fn faces_and_points_are_added_moved_deleted_and_undone() {
+        let (mut image, mut s) = session();
+        let base = s.base();
+        let (points, face) = new_quad(&image);
+        assert_eq!(
+            s.add(&mut image, &points, &[face]).unwrap(),
+            Changed::Structure
+        );
+        assert_eq!(image.faces.len() as u32, base.faces + 1);
+        assert_eq!(image.points.len() as u32, base.points + 4);
+        assert_eq!(s.list().added_faces, [face]);
+        assert_eq!(s.list().added_points, points);
+        assert!(s.is_added_face(base.faces) && !s.is_added_face(0));
+        // An added point moved is folded into the added points, not into the moves.
+        let added_point = base.points + 1;
+        s.translate(&mut image, &[added_point], [0, UNIT, 0])
+            .unwrap();
+        assert!(s.list().moved.is_empty());
+        assert_eq!(s.list().added_points[1][1], 61 * UNIT);
+        // The new face looks different: it is rewritten in the list.
+        s.change_looks(&mut image, &[base.faces], |l| l.with_texture(9))
+            .unwrap();
+        assert_eq!(s.list().added_faces[0].look.texture, 9);
+        assert!(s.list().changed.is_empty());
+        // Deleting it takes it out of the image and the list; undoing puts it back.
+        assert_eq!(s.remove(&mut image, base.faces), Some(Changed::Structure));
+        assert_eq!(image.faces.len() as u32, base.faces);
+        assert!(s.list().added_faces.is_empty());
+        assert_eq!(s.list().added_points.len(), 4);
+        s.undo(&mut image).unwrap();
+        assert_eq!(s.list().added_faces[0].look.texture, 9);
+        // Undo all the way: the course as it was, an empty list.
+        while s.undo(&mut image).is_some() {}
+        assert_eq!(image, straight(6, 10, 10));
+        assert!(s.list().is_empty());
+        // Redo all the way: the same edits again.
+        while s.redo(&mut image).is_some() {}
+        assert_eq!(s.list().added_faces.len(), 0);
+        assert_eq!(s.list().added_points.len(), 4);
+    }
+
+    #[test]
+    fn a_wrong_add_changes_nothing() {
+        let (mut image, mut s) = session();
+        let before = image.clone();
+        let (points, face) = new_quad(&image);
+        assert!(s.add(&mut image, &[], &[]).is_err());
+        // A corner at a point that is not there; two corners at one point; not a drawn face.
+        let mut far = face;
+        far.points[3] = 99_999;
+        let mut twice = face;
+        twice.points[1] = twice.points[0];
+        let mut marker = face;
+        marker.look.kind = 0xFF;
+        for bad in [far, twice, marker] {
+            assert!(s.add(&mut image, &points, &[bad]).is_err());
+        }
+        assert_eq!(image, before);
+        assert!(!s.can_undo());
+        // A triangle names its third corner for its fourth.
+        let mut triangle = face;
+        triangle.points[3] = triangle.points[2];
+        assert!(s.add(&mut image, &points, &[triangle]).is_ok());
+    }
+
+    #[test]
+    fn a_look_changes_with_the_list_checking_the_files_own() {
+        let (mut image, mut s) = session();
+        let vanilla = Look::of(&image.faces[2]);
+        s.change_looks(&mut image, &[2, 3], |l| {
+            l.with_texture(8).with_switches(0x400, 0)
+        })
+        .unwrap();
+        assert_eq!(s.list().changed.len(), 2);
+        assert_eq!(s.list().changed[&2].from, vanilla);
+        assert_eq!(Look::of(&image.faces[2]).texture, 8);
+        // One undo step for both faces.
+        s.undo(&mut image).unwrap();
+        assert!(s.list().changed.is_empty());
+        assert_eq!(Look::of(&image.faces[2]), vanilla);
+        s.redo(&mut image).unwrap();
+        // Changed back by hand: out of the list.
+        s.change_looks(&mut image, &[2], |_| vanilla).unwrap();
+        assert_eq!(s.list().changed.len(), 1);
+        // A marker, a taken-away face, nothing that changes: refused.
+        let marker = image.faces.iter().position(|f| f[0] == 0xFF).unwrap() as u32;
+        assert!(
+            s.change_looks(&mut image, &[marker], |l| l.with_texture(1))
+                .is_err()
+        );
+        s.remove(&mut image, 4).unwrap();
+        assert!(
+            s.change_looks(&mut image, &[4], |l| l.with_texture(1))
+                .is_err()
+        );
+        assert!(s.change_looks(&mut image, &[0], |l| l).is_err());
+        assert!(
+            s.change_looks(&mut image, &[0], |l| Look { kind: 0x20, ..l })
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn a_wall_is_one_step_of_new_faces_and_the_looks_beside_it() {
+        let (mut image, mut s) = session();
+        let (points, face) = new_quad(&image);
+        let vanilla = Look::of(&image.faces[1]);
+        let walled = vanilla.with_switches(0x400, 0);
+        s.add_with_looks(&mut image, &points, &[face], &[(1, walled), (2, walled)])
+            .unwrap();
+        assert_eq!(s.list().added_faces.len(), 1);
+        assert_eq!(s.list().changed.len(), 2);
+        assert_eq!(Look::of(&image.faces[1]), walled);
+        s.undo(&mut image).unwrap();
+        assert!(s.list().is_empty());
+        assert_eq!(image, straight(6, 10, 10));
+        s.redo(&mut image).unwrap();
+        assert_eq!(s.list().changed.len(), 2);
+        assert_eq!(s.list().added_points.len(), 4);
+        // A look for something that is not a drawn face of the course refuses the whole step.
+        let before = image.clone();
+        let marker = image.faces.iter().position(|f| f[0] == 0xFF).unwrap() as u32;
+        assert!(
+            s.add_with_looks(&mut image, &[], &[], &[(marker, walled)])
+                .is_err()
+        );
+        assert_eq!(image, before);
     }
 }

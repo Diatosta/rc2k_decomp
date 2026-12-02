@@ -210,4 +210,49 @@ mod tests {
         assert!(merged.refused[2].1.contains("not of stage 41"));
         assert!(merged.stages.is_empty());
     }
+
+    #[test]
+    fn two_mods_that_add_to_a_stage_refuse_the_later_one_and_a_look_change_applies_beside_an_add() {
+        use super::super::look::{AddedFace, Look};
+        let adding = |stage: u32| {
+            let mut list = EditList::new(stage);
+            list.base = Some(super::super::edits::Base {
+                faces: 10,
+                points: 20,
+            });
+            list.added_points = vec![[0, 0, 0]];
+            list.added_faces = vec![AddedFace::new(Look::default(), [0, 1, 2, 3], None)];
+            list.to_text()
+        };
+        let changing = |stage: u32, face: u32| {
+            let mut list = EditList::new(stage);
+            let from = Look::default();
+            list.changed.insert(
+                face,
+                super::super::edits::LookChange {
+                    from,
+                    to: from.with_texture(2),
+                },
+            );
+            list.to_text()
+        };
+        let a = one("a", &[(41, adding(41))]);
+        let b = one("b", &[(41, adding(41))]);
+        let c = one("c", &[(41, changing(41, 5))]);
+        let d = one("d", &[(41, changing(41, 5))]);
+        let merged = merge(&[a, b, c, d]);
+        assert_eq!(merged.refused.len(), 2);
+        assert_eq!(merged.refused[0].0, 1);
+        assert!(
+            merged.refused[0].1.contains("add"),
+            "{}",
+            merged.refused[0].1
+        );
+        assert_eq!(merged.refused[1].0, 3);
+        assert!(merged.refused[1].1.contains("look of face 5"));
+        let s41 = &merged.stages[&41];
+        assert_eq!(s41.added_faces.len(), 1);
+        assert_eq!(s41.changed.len(), 1);
+        assert!(s41.base.is_some());
+    }
 }

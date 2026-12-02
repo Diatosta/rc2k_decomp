@@ -18,7 +18,18 @@
 //! point = 5678
 //! from = [2097152, 3276800, 4194304]
 //! to = [2097152, 3342336, 4194304]
+//!
+//! [[change]]            # a face's look, checked by the look the file has
+//! face = 99
+//! from = { kind = 0, texture = 4, switches = 0, second_kind = 0, second_texture = 0 }
+//! to = { kind = 0, texture = 9, switches = 1024, second_kind = 0, second_texture = 0 }
 //! ```
+//!
+//! A list may add: `file_faces` and `file_points` say how many faces and points the stage's file has
+//! (a list that adds is for that file only), each `[[add_point]]` (`place = [x, y, z]`) is appended
+//! after the file's points and each `[[add_face]]` (a look, four corner point numbers, the light
+//! bytes) after the file's faces, so that the first added point has the number `file_points`.
+//! Corners name the file's points or the added ones.
 //!
 //! It lives in the mod at `srclvls/levelNN/cdat00c.edit.toml` (`file_name`), beside where the
 //! stage's own course file would be, and is applied when the stage loads. Face and point numbers
@@ -26,7 +37,10 @@
 //! the faces that meet at them, so a moved point moves every face that uses it.
 
 use super::EditError;
-use super::image::{CourseImage, Point, is_drawn};
+use super::image::{
+    CourseImage, DRAWN_BELOW, FIRST_OBJECT, FaceBytes, LAST_OBJECT, MARKER, Point, is_drawn,
+};
+use super::look::{AddedFace, Look};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -38,6 +52,12 @@ pub const MOST_REMOVALS: usize = 0x10_0000;
 
 /// The most points a list may move.
 pub const MOST_MOVES: usize = 0x10_0000;
+
+/// The most faces and the most points a list may add.
+pub const MOST_ADDED: usize = 0x1_0000;
+
+/// The most faces a list may change.
+pub const MOST_CHANGES: usize = 0x10_0000;
 
 /// The most bytes a list's file may have.
 pub const MOST_BYTES: usize = 1 << 24;
@@ -56,6 +76,30 @@ struct FileText {
     remove: Vec<RemoveText>,
     #[serde(default, rename = "move", skip_serializing_if = "Vec::is_empty")]
     moves: Vec<MoveText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    file_faces: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    file_points: Option<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    add_point: Vec<AddPointText>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    add_face: Vec<AddedFace>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    change: Vec<ChangeText>,
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+struct AddPointText {
+    place: Point,
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+struct ChangeText {
+    face: u32,
+    from: Look,
+    to: Look,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -71,6 +115,25 @@ struct MoveText {
 struct RemoveText {
     face: u32,
     kind: u8,
+    /// A marker's second byte (which object it stands for): only for a marker.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    object: Option<u8>,
+}
+
+/// What a face taken away is checked by: its type byte, and for a marker (an object standing on the
+/// course) the object it stands for in the high byte.
+pub fn removal_key(face: &FaceBytes) -> u16 {
+    u16::from(face[0])
+        | if face[0] == MARKER {
+            u16::from(face[1]) << 8
+        } else {
+            0
+        }
+}
+
+/// Whether a face can be taken away: a drawn face or the marker of an object.
+pub fn can_remove(face: &FaceBytes) -> bool {
+    is_drawn(face) || (face[0] == MARKER && (FIRST_OBJECT..=LAST_OBJECT).contains(&face[1]))
 }
 
 /// A point moved: where the stage's file has it and where it goes.
@@ -80,11 +143,39 @@ pub struct PointMove {
     pub to: Point,
 }
 
+/// A face's look changed: what the file has and what the list makes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LookChange {
+    pub from: Look,
+    pub to: Look,
+}
+
+/// How many faces and points a stage's own course file has: what a list that adds is written for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Base {
+    pub faces: u32,
+    pub points: u32,
+}
+
+impl Base {
+    pub fn of(image: &CourseImage) -> Self {
+        Self {
+            faces: image.faces.len() as u32,
+            points: image.points.len() as u32,
+        }
+    }
+}
+
 /// A thing two edit lists both change, so that they cannot both apply.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Overlap {
     Face(u32),
     Point(u32),
+    /// Both change the look of a face.
+    Look(u32),
+    /// Both add faces or points (the added ones are numbered after the file's own, so two lists
+    /// that add would number them alike).
+    Added,
 }
 
 impl std::fmt::Display for Overlap {
@@ -92,6 +183,8 @@ impl std::fmt::Display for Overlap {
         match self {
             Overlap::Face(n) => write!(f, "both take away face {n}"),
             Overlap::Point(n) => write!(f, "both move point {n}"),
+            Overlap::Look(n) => write!(f, "both change the look of face {n}"),
+            Overlap::Added => f.write_str("both add faces or points"),
         }
     }
 }
@@ -100,10 +193,18 @@ impl std::fmt::Display for Overlap {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EditList {
     pub stage: u32,
-    /// The faces taken away, each with its type byte, by face number.
-    pub removed: BTreeMap<u32, u8>,
+    /// The faces taken away, each with what it is checked by (`removal_key`), by face number.
+    pub removed: BTreeMap<u32, u16>,
     /// The points moved, by point number.
     pub moved: BTreeMap<u32, PointMove>,
+    /// The faces whose look changes, by face number (the file's own faces).
+    pub changed: BTreeMap<u32, LookChange>,
+    /// The file the added things are numbered after: kept with them.
+    pub base: Option<Base>,
+    /// The points added, numbered from `base.points`.
+    pub added_points: Vec<Point>,
+    /// The faces added, numbered from `base.faces`.
+    pub added_faces: Vec<AddedFace>,
 }
 
 impl EditList {
@@ -112,11 +213,20 @@ impl EditList {
             stage,
             removed: BTreeMap::new(),
             moved: BTreeMap::new(),
+            changed: BTreeMap::new(),
+            base: None,
+            added_points: Vec::new(),
+            added_faces: Vec::new(),
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.removed.is_empty() && self.moved.is_empty()
+        self.removed.is_empty() && self.moved.is_empty() && self.changed.is_empty() && !self.adds()
+    }
+
+    /// Whether the list adds faces or points.
+    pub fn adds(&self) -> bool {
+        !self.added_points.is_empty() || !self.added_faces.is_empty()
     }
 
     /// The first thing this list and `other` both change, if there is one: a face both take away
@@ -134,6 +244,13 @@ impl EditList {
                 .find(|p| other.moved.contains_key(p))
                 .map(|&p| Overlap::Point(p))
         })
+        .or_else(|| {
+            self.changed
+                .keys()
+                .find(|f| other.changed.contains_key(f))
+                .map(|&f| Overlap::Look(f))
+        })
+        .or_else(|| (self.adds() && other.adds()).then_some(Overlap::Added))
     }
 
     /// `other`'s edits added to this list's (they must not overlap: the first of an overlap stays).
@@ -143,6 +260,14 @@ impl EditList {
         }
         for (&point, &moved) in &other.moved {
             self.moved.entry(point).or_insert(moved);
+        }
+        for (&face, &change) in &other.changed {
+            self.changed.entry(face).or_insert(change);
+        }
+        if other.adds() && !self.adds() {
+            self.base = other.base;
+            self.added_points.clone_from(&other.added_points);
+            self.added_faces.clone_from(&other.added_faces);
         }
     }
 
@@ -157,14 +282,50 @@ impl EditList {
                 file.format
             )));
         }
-        if file.remove.len() > MOST_REMOVALS || file.moves.len() > MOST_MOVES {
+        if file.remove.len() > MOST_REMOVALS
+            || file.moves.len() > MOST_MOVES
+            || file.change.len() > MOST_CHANGES
+            || file.add_point.len() > MOST_ADDED
+            || file.add_face.len() > MOST_ADDED
+        {
             return Err(EditError::new(
                 "the edit list names too many faces or points",
             ));
         }
         let mut list = Self::new(file.stage);
+        match (file.file_faces, file.file_points) {
+            (Some(faces), Some(points)) => list.base = Some(Base { faces, points }),
+            (None, None) if file.add_point.is_empty() && file.add_face.is_empty() => {}
+            _ => {
+                return Err(EditError::new(
+                    "an edit list that adds says how many faces and points the stage's file has \
+                     (file_faces and file_points), and one that does not add leaves them out",
+                ));
+            }
+        }
+        list.added_points = file.add_point.into_iter().map(|p| p.place).collect();
+        list.added_faces = file.add_face;
+        for c in file.change {
+            if c.from == c.to {
+                return Err(EditError::new(format!(
+                    "the edit list changes face {} to the look it has",
+                    c.face
+                )));
+            }
+            let change = LookChange {
+                from: c.from,
+                to: c.to,
+            };
+            if list.changed.insert(c.face, change).is_some() {
+                return Err(EditError::new(format!(
+                    "the edit list changes face {} twice",
+                    c.face
+                )));
+            }
+        }
         for r in file.remove {
-            if list.removed.insert(r.face, r.kind).is_some() {
+            let key = u16::from(r.kind) | r.object.map_or(0, |o| u16::from(o) << 8);
+            if list.removed.insert(r.face, key).is_some() {
                 return Err(EditError::new(format!(
                     "the edit list removes face {} twice",
                     r.face
@@ -200,7 +361,11 @@ impl EditList {
             remove: self
                 .removed
                 .iter()
-                .map(|(&face, &kind)| RemoveText { face, kind })
+                .map(|(&face, &key)| RemoveText {
+                    face,
+                    kind: key as u8,
+                    object: (key >> 8 != 0).then_some((key >> 8) as u8),
+                })
                 .collect(),
             moves: self
                 .moved
@@ -211,62 +376,156 @@ impl EditList {
                     to: m.to,
                 })
                 .collect(),
+            file_faces: self.base.filter(|_| self.adds()).map(|b| b.faces),
+            file_points: self.base.filter(|_| self.adds()).map(|b| b.points),
+            add_point: self
+                .added_points
+                .iter()
+                .map(|&place| AddPointText { place })
+                .collect(),
+            add_face: self.added_faces.clone(),
+            change: self
+                .changed
+                .iter()
+                .map(|(&face, c)| ChangeText {
+                    face,
+                    from: c.from,
+                    to: c.to,
+                })
+                .collect(),
         };
         let mut text = String::from(
             "# A stage edit list (the stage editor writes it): faces of the stage's own course\n\
-             # file taken away, each checked by its type byte, and points moved, each checked by\n\
-             # the place it has in the file (16.16 fixed point: 65536 is one unit; y is up).\n",
+             # file taken away, each checked by its type byte, points moved, each checked by the\n\
+             # place it has in the file (16.16 fixed point: 65536 is one unit; y is up), faces\n\
+             # whose look changes (checked by the look the file has), and faces and points added\n\
+             # after the file's own.\n",
         );
         // Serialising plain numbers cannot fail.
         text.push_str(&toml::to_string(&file).unwrap_or_default());
         text
     }
 
-    /// Moves the named points and takes the named faces out of `image`. Refused, with nothing
-    /// changed: a face that is not in the course, or whose type byte is not the one the list names
-    /// (the list is for another course file), or a face that is not a drawn one; a point that is not
-    /// there or is not where the list says it is.
+    /// The list applied to `image`, the course file's lists, for a race: faces and points added,
+    /// looks changed, points moved, faces taken away (gone from the lists). Refused, with nothing
+    /// changed, where the list is not for this course file: counts that differ from the ones it
+    /// says it adds to, a face that is not there or whose type byte or look is not the one the list
+    /// names, a face that is not a drawn one, a point that is not there or not where the list says,
+    /// an added face that names a point that is not there.
     pub fn apply(&self, image: &mut CourseImage) -> Result<(), EditError> {
+        self.apply_as(image, true)
+    }
+
+    /// The list applied as `apply` does but the faces taken away stay in the lists (the editor shows
+    /// them as taken away).
+    pub fn apply_keeping_removed(&self, image: &mut CourseImage) -> Result<(), EditError> {
+        self.apply_as(image, false)
+    }
+
+    fn apply_as(&self, image: &mut CourseImage, drop_removed: bool) -> Result<(), EditError> {
+        let stage = self.stage;
+        if let Some(base) = self.base {
+            let have = Base::of(image);
+            if have != base {
+                return Err(EditError::new(format!(
+                    "the edit list for stage {stage} adds to a course file of {} faces and {} points, \
+                     but the course has {} faces and {} points",
+                    base.faces, base.points, have.faces, have.points
+                )));
+            }
+        } else if self.adds() {
+            return Err(EditError::new(format!(
+                "the edit list for stage {stage} adds without saying which course file it is for"
+            )));
+        }
         for (&point, m) in &self.moved {
             let Some(found) = image.points.get(point as usize) else {
                 return Err(EditError::new(format!(
-                    "the edit list for stage {} moves point {point}, but the course has only {} points",
-                    self.stage,
+                    "the edit list for stage {stage} moves point {point}, but the course has only {} points",
                     image.points.len()
                 )));
             };
             if *found != m.from {
                 return Err(EditError::new(format!(
-                    "the edit list for stage {} moves point {point} from {:?}, but the course has it at {found:?}",
-                    self.stage, m.from
+                    "the edit list for stage {stage} moves point {point} from {:?}, but the course has it at {found:?}",
+                    m.from
                 )));
             }
         }
-        for (&face, &kind) in &self.removed {
+        for (&face, &key) in &self.removed {
             let Some(found) = image.faces.get(face as usize) else {
                 return Err(EditError::new(format!(
-                    "the edit list for stage {} removes face {face}, but the course has only {} faces",
-                    self.stage,
+                    "the edit list for stage {stage} removes face {face}, but the course has only {} faces",
                     image.faces.len()
                 )));
             };
-            if found[0] != kind {
+            if removal_key(found) != key {
                 return Err(EditError::new(format!(
-                    "the edit list for stage {} removes face {face} as type {kind}, but the course's face is type {}",
-                    self.stage, found[0]
+                    "the edit list for stage {stage} removes face {face} as {key:#06x}, but the course's face is {:#06x}",
+                    removal_key(found)
                 )));
             }
-            if !is_drawn(found) {
+            if !can_remove(found) {
                 return Err(EditError::new(format!(
-                    "the edit list for stage {} removes face {face}, which is not a drawn face",
-                    self.stage
+                    "the edit list for stage {stage} removes face {face}, which is neither a drawn face nor an object"
                 )));
             }
+        }
+        for (&face, change) in &self.changed {
+            let Some(found) = image.faces.get(face as usize) else {
+                return Err(EditError::new(format!(
+                    "the edit list for stage {stage} changes face {face}, but the course has only {} faces",
+                    image.faces.len()
+                )));
+            };
+            if !is_drawn(found) || Look::of(found) != change.from {
+                return Err(EditError::new(format!(
+                    "the edit list for stage {stage} changes face {face} from {:?}, but the course's face is {:?}",
+                    change.from,
+                    Look::of(found)
+                )));
+            }
+            if change.to.kind >= DRAWN_BELOW {
+                return Err(EditError::new(format!(
+                    "the edit list for stage {stage} makes face {face} of type {}, which is not a drawn face",
+                    change.to.kind
+                )));
+            }
+        }
+        let total_points = image.points.len() + self.added_points.len();
+        for (n, face) in self.added_faces.iter().enumerate() {
+            if face.look.kind >= DRAWN_BELOW {
+                return Err(EditError::new(format!(
+                    "the edit list for stage {stage} adds face {n} of type {}, which is not a drawn face",
+                    face.look.kind
+                )));
+            }
+            let corners = if face.is_triangle() { 3 } else { 4 };
+            let named = &face.points[..corners];
+            if named.iter().any(|&p| p as usize >= total_points) {
+                return Err(EditError::new(format!(
+                    "the edit list for stage {stage} adds face {n} with a corner that names a point that is not there"
+                )));
+            }
+            if named[0] == named[1] || named[0] == named[2] || named[1] == named[2] {
+                return Err(EditError::new(format!(
+                    "the edit list for stage {stage} adds face {n} with two corners at one point"
+                )));
+            }
+        }
+        image.points.extend_from_slice(&self.added_points);
+        image
+            .faces
+            .extend(self.added_faces.iter().map(AddedFace::to_bytes));
+        for (&face, change) in &self.changed {
+            change.to.put(&mut image.faces[face as usize]);
         }
         for (&point, m) in &self.moved {
             image.points[point as usize] = m.to;
         }
-        image.retain_faces(|n, _| !self.removed.contains_key(&(n as u32)));
+        if drop_removed {
+            image.retain_faces(|n, _| !self.removed.contains_key(&(n as u32)));
+        }
         Ok(())
     }
 
@@ -464,5 +723,210 @@ mod tests {
     fn an_empty_list_leaves_the_file_as_it_is() {
         let file = straight(3, 0, 0).pack();
         assert_eq!(EditList::new(1).apply_to_file(&file).unwrap(), file);
+    }
+
+    fn course() -> (Vec<u8>, CourseImage) {
+        let file = straight(4, 0, 0).pack();
+        let image = CourseImage::parse(&file).unwrap();
+        (file, image)
+    }
+
+    fn added(image: &CourseImage) -> EditList {
+        let n = image.points.len() as u32;
+        let mut list = EditList::new(1);
+        list.base = Some(Base::of(image));
+        list.added_points = vec![
+            [0, 90 * UNIT, 0],
+            [UNIT, 90 * UNIT, 0],
+            [0, 90 * UNIT, UNIT],
+        ];
+        list.added_faces = vec![AddedFace::new(
+            Look {
+                kind: 8,
+                texture: 4,
+                switches: 0x80,
+                ..Look::default()
+            },
+            [n, n + 1, n + 2, n + 2],
+            None,
+        )];
+        list
+    }
+
+    #[test]
+    fn adds_and_looks_round_trip_through_the_text() {
+        let (_, image) = course();
+        let mut list = added(&image);
+        let from = Look::of(&image.faces[1]);
+        list.changed.insert(
+            1,
+            LookChange {
+                from,
+                to: from.with_texture(9),
+            },
+        );
+        list.removed.insert(0, 0);
+        let text = list.to_text();
+        assert!(
+            text.contains("[[add_face]]") && text.contains("[[add_point]]"),
+            "{text}"
+        );
+        assert!(
+            text.contains("file_faces") && text.contains("[[change]]"),
+            "{text}"
+        );
+        assert_eq!(EditList::parse(&text).unwrap(), list);
+        assert!(!list.is_empty());
+        // A list that does not add does not name counts.
+        assert!(!EditList::new(1).to_text().contains("file_faces"));
+    }
+
+    #[test]
+    fn a_list_that_adds_names_the_file_it_adds_to() {
+        let (_, image) = course();
+        let mut list = added(&image);
+        let text = list.to_text();
+        assert!(EditList::parse(&text.replace("file_faces", "other")).is_err());
+        let without = text
+            .lines()
+            .filter(|l| !l.starts_with("file_points"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(EditList::parse(&without).is_err());
+        // Only one of the counts is refused.
+        assert!(EditList::parse("format = 1\nstage = 1\nfile_faces = 3\n").is_err());
+        // The counts are checked against the file.
+        let mut other = course().1;
+        other.faces.pop();
+        assert!(list.apply(&mut other).is_err());
+        list.base = None;
+        assert!(list.apply(&mut course().1).is_err());
+    }
+
+    #[test]
+    fn added_faces_and_points_are_numbered_after_the_files_and_packed() {
+        let (file, image) = course();
+        let list = added(&image);
+        let edited = CourseImage::parse(&list.apply_to_file(&file).unwrap()).unwrap();
+        assert_eq!(edited.faces.len(), image.faces.len() + 1);
+        assert_eq!(edited.points.len(), image.points.len() + 3);
+        // The new triangle is in the file with its texture and its three corners at their places.
+        let triangle = edited
+            .faces
+            .iter()
+            .find(|f| f[0] == 8 && f[1] == 4)
+            .unwrap();
+        let corners = edited.corners(triangle);
+        assert_eq!(corners.len(), 3);
+        assert!(corners.iter().all(|p| p[1] == 90 * UNIT));
+        // Kept in the editor's lists the added faces stay at the end, numbered after the file's.
+        let mut shown = image.clone();
+        list.apply_keeping_removed(&mut shown).unwrap();
+        assert_eq!(shown.faces.len(), image.faces.len() + 1);
+        assert_eq!(shown.faces.last().unwrap()[1], 4);
+    }
+
+    #[test]
+    fn an_added_face_that_is_wrong_is_refused() {
+        let (file, image) = course();
+        let n = image.points.len() as u32;
+        for change in [
+            // A corner at a point that is not there.
+            |l: &mut EditList, n: u32| l.added_faces[0].points[0] = n + 50,
+            // Two corners at one point.
+            |l: &mut EditList, n: u32| l.added_faces[0].points[1] = n,
+            // Not a drawn face.
+            |l: &mut EditList, _| l.added_faces[0].look.kind = 0xFF,
+        ] {
+            let mut list = added(&image);
+            change(&mut list, n);
+            assert!(list.apply_to_file(&file).is_err());
+        }
+    }
+
+    #[test]
+    fn a_look_is_changed_where_the_file_has_the_look_the_list_names() {
+        let (file, image) = course();
+        let quad = image.faces.iter().position(|f| f[0] == 0).unwrap();
+        let from = Look::of(&image.faces[quad]);
+        let to = from.with_texture(33).with_switches(0x400, 0);
+        let mut list = EditList::new(1);
+        list.changed.insert(quad as u32, LookChange { from, to });
+        let edited = CourseImage::parse(&list.apply_to_file(&file).unwrap()).unwrap();
+        assert_eq!(edited.faces.iter().filter(|f| Look::of(f) == to).count(), 1);
+        // Another file (the look is not the one named), a face past the end, a marker, a type that is
+        // not drawn: refused.
+        let mut wrong = list.clone();
+        wrong.changed.get_mut(&(quad as u32)).unwrap().from.texture = 99;
+        assert!(wrong.apply_to_file(&file).is_err());
+        let mut past = list.clone();
+        past.changed.insert(9999, LookChange { from, to });
+        assert!(past.apply_to_file(&file).is_err());
+        let marker = image.faces.iter().position(|f| f[0] == 0xFF).unwrap() as u32;
+        let mut on_marker = EditList::new(1);
+        on_marker.changed.insert(marker, LookChange { from, to });
+        assert!(on_marker.apply_to_file(&file).is_err());
+        let mut undrawn = list.clone();
+        undrawn.changed.get_mut(&(quad as u32)).unwrap().to.kind = 0x20;
+        assert!(undrawn.apply_to_file(&file).is_err());
+        // The same look twice, a change to the look it has: refused when read.
+        assert!(EditList::parse("format = 1\nstage = 1\n[[change]]\nface = 1\nfrom = {kind=0,texture=1,switches=0,second_kind=0,second_texture=0}\nto = {kind=0,texture=1,switches=0,second_kind=0,second_texture=0}\n").is_err());
+    }
+
+    #[test]
+    fn an_object_marker_is_taken_away_and_checked_by_the_object_it_is() {
+        let (file, image) = course();
+        let tree = image
+            .faces
+            .iter()
+            .position(|f| f[0] == 0xFF && f[1] == 5)
+            .unwrap() as u32;
+        let mut list = EditList::new(1);
+        list.removed
+            .insert(tree, removal_key(&image.faces[tree as usize]));
+        let edited = CourseImage::parse(&list.apply_to_file(&file).unwrap()).unwrap();
+        assert_eq!(edited.faces.len(), image.faces.len() - 1);
+        assert!(!edited.faces.iter().any(|f| f[0] == 0xFF && f[1] == 5));
+        assert_eq!(EditList::parse(&list.to_text()).unwrap(), list);
+        assert!(list.to_text().contains("object = 5"));
+        // Another object kind at the face, or a route marker: refused.
+        let mut other = list.clone();
+        other.removed.insert(tree, 0x06FF);
+        assert!(other.apply_to_file(&file).is_err());
+        let route = image
+            .faces
+            .iter()
+            .position(|f| f[0] == 0xFF && f[1] == 0x3E)
+            .unwrap() as u32;
+        let mut chain = EditList::new(1);
+        chain
+            .removed
+            .insert(route, removal_key(&image.faces[route as usize]));
+        assert!(chain.apply_to_file(&file).is_err());
+    }
+
+    #[test]
+    fn lists_that_add_or_change_the_same_thing_overlap() {
+        let (_, image) = course();
+        let (a, b) = (added(&image), added(&image));
+        assert_eq!(a.overlap(&b), Some(Overlap::Added));
+        assert!(Overlap::Added.to_string().contains("add"));
+        let mut c = EditList::new(1);
+        let from = Look::of(&image.faces[0]);
+        c.changed.insert(
+            0,
+            LookChange {
+                from,
+                to: from.with_texture(3),
+            },
+        );
+        let mut d = c.clone();
+        assert_eq!(c.overlap(&d), Some(Overlap::Look(0)));
+        d.changed.clear();
+        // A list that adds and one that only changes apply together.
+        assert_eq!(a.overlap(&c), None);
+        let mut both = c.clone();
+        both.absorb(&a);
+        assert!(both.adds() && !both.changed.is_empty());
     }
 }

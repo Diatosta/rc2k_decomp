@@ -24,7 +24,7 @@ read and write the game's files.
 - [Network play](Network-play): a game between machines.
 - [The debug window](The-debug-window): the developers' pages as a window over the game.
 - [Mods](Mods): folders of files that replace the game's, switched on and ordered on the advanced page.
-- [Stage editor](Stage-editor): open a stage with a free camera, pick faces, take them away or move them and save the edit into a mod.
+- [Stage editor](Stage-editor): open a stage with a free camera, pick faces, take them and objects away, move them, add faces and walls, change textures and save the edit into a mod.
 - [Platforms](Platforms): what runs where.
 - [Android](Android): the phone and tablet build: installing the app, putting the game's files in, the touch controls, building it.
 - [iOS](iOS): the iPhone and iPad build: installing it with AltStore (or from Linux), the game's files through the Files app.

@@ -29,6 +29,19 @@ static RAW: AtomicBool = AtomicBool::new(false);
 #[cfg(debug_ui)]
 static LOADED: Mutex<Option<Vec<u8>>> = Mutex::new(None);
 
+/// The course file the editor has made for the next load (its edits in it): loaded in the place of the
+/// stage's own while `RAW` is on.
+#[cfg(debug_ui)]
+static ENGINE_FILE: Mutex<Option<Vec<u8>>> = Mutex::new(None);
+
+/// The next stage load, while the editor is open, reads this course file in place of the stage's own.
+#[cfg(debug_ui)]
+pub fn give_engine_file(file: Option<Vec<u8>>) {
+    *ENGINE_FILE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = file;
+}
+
 /// The courses load as their files hold them (the editor is open), or as the game plays them.
 #[cfg(debug_ui)]
 pub fn hold_raw(on: bool) {
@@ -37,6 +50,7 @@ pub fn hold_raw(on: bool) {
         *LOADED
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        give_engine_file(None);
     }
 }
 
@@ -100,7 +114,22 @@ pub fn apply(course_path: &[u8], file: &mut [u8], length: usize) -> Result<usize
         *LOADED
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(file[..length].to_vec());
-        return Ok(length);
+        let given = ENGINE_FILE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        let Some(given) = given else {
+            return Ok(length);
+        };
+        if given.len() > file.len() {
+            return Err(refuse(
+                &format!("of stage {}", stage_of(course_path)?),
+                "the edited course is larger than the course's room",
+            ));
+        }
+        file.fill(0);
+        file[..given.len()].copy_from_slice(&given);
+        return Ok(given.len());
     }
     let stage = stage_of(course_path)?;
     let Some(list) = crate::mods::edit_list(stage) else {
@@ -117,9 +146,13 @@ pub fn apply(course_path: &[u8], file: &mut [u8], length: usize) -> Result<usize
         ));
     }
     crate::program_log::log(&format!(
-        "editor: stage {stage}: {} face(s) taken away, {} point(s) moved by the mods' edit lists",
+        "editor: stage {stage}: by the mods' edit lists {} face(s) taken away, {} point(s) moved, \
+         {} face(s) and {} point(s) added, {} face(s) changed",
         list.removed.len(),
-        list.moved.len()
+        list.moved.len(),
+        list.added_faces.len(),
+        list.added_points.len(),
+        list.changed.len()
     ));
     file.fill(0);
     file[..edited.len()].copy_from_slice(&edited);

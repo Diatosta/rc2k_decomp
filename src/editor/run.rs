@@ -5,14 +5,17 @@
 //! step runs, so nothing moves, no clock runs, no computer driver starts and no result is made.
 
 use super::load;
-use super::state::{self, Camera, Editor, FIRST_SPEED, Facts, Mode, SPEEDS};
+use super::state::{
+    self, Built, Camera, Editor, FIRST_SPEED, Facts, Mode, SPEEDS, Signature, TextureEntry, Tool,
+};
 use crate::errors::Refused;
 use crate::owners::Owners;
 use crate::race::owner::Race;
 use rc2k_core::math::portable;
 use rc2k_core::stage_edit::describe::{classify, flatness, surface_name};
-use rc2k_core::stage_edit::edits::EditList;
-use rc2k_core::stage_edit::image::{CourseImage, FaceBytes, UNIT, switches};
+use rc2k_core::stage_edit::edits::{Base, EditList};
+use rc2k_core::stage_edit::image::{CourseImage, MARKER, UNIT, face_cell, switches};
+use rc2k_core::stage_edit::look::Look;
 use rc2k_core::stage_edit::pad::{PadActions, PadTracker};
 use rc2k_core::stage_edit::session::Session;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -20,6 +23,15 @@ use std::time::Instant;
 
 /// The editor is asked for.
 static WANTED: AtomicBool = AtomicBool::new(false);
+
+/// The stage is to be loaded again with the edits in its course (the editor's loop has ended for that).
+static RELOAD: AtomicBool = AtomicBool::new(false);
+
+/// How long after the last edit the scene is made again, when the edits need it, in seconds.
+const RELOAD_AFTER: f64 = 1.2;
+
+/// The wall's height the panel starts with, in units.
+const FIRST_WALL_HEIGHT: f32 = 4.0;
 
 /// The stage the advanced page has chosen.
 static CHOSEN: AtomicU32 = AtomicU32::new(FIRST_STAGE);
@@ -46,6 +58,7 @@ mod key {
     pub const Q: usize = 0x10;
     pub const E: usize = 0x12;
     pub const C: usize = 0x2E;
+    pub const R: usize = 0x13;
     pub const Z: usize = 0x2C;
     pub const Y: usize = 0x15;
     pub const DELETE: usize = 0x6E;
@@ -72,6 +85,9 @@ const SHIFT_FACTOR: f64 = 4.0;
 /// How far behind the car and how high above it "behind the car" puts the camera, in units.
 const BEHIND: f64 = 14.0;
 const ABOVE: f64 = 5.0;
+
+/// How far from a face "show me" puts the camera, in units.
+const LOOK_AT_DISTANCE: f64 = 14.0;
 
 /// The most a frame's time counts for in the camera's flying, so that a stall does not throw
 /// the camera.
@@ -111,7 +127,8 @@ pub fn step_stage(o: Owners<'static>, up: bool) {
     }
 }
 
-/// A menu's frame: opens the editor if it was asked for; true if it ran.
+/// A menu's frame: opens the editor if it was asked for; true if it ran. The stage is loaded again,
+/// with the edits in its course, whenever the editor asks for it (`prepare_reload`).
 pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
     if !WANTED.swap(false, Ordering::Relaxed) {
         return Ok(false);
@@ -119,14 +136,52 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
     let stage = chosen_stage();
     crate::program_log::log(&format!("editor: stage {stage} opened"));
     load::hold_raw(true);
-    let result = crate::debug::dev_front_end::run_stage(o, stage, &|race, o| open(race, o, stage));
+    let mut resume = false;
+    let result = loop {
+        RELOAD.store(false, Ordering::Relaxed);
+        let done = crate::debug::dev_front_end::run_stage(o, stage, &|race, o| {
+            open(race, o, stage, resume)
+        });
+        if done.is_err() || !RELOAD.load(Ordering::Relaxed) {
+            break done;
+        }
+        crate::program_log::log(&format!(
+            "editor: stage {stage} loaded again with the edits"
+        ));
+        resume = true;
+    };
     load::hold_raw(false);
     state::close();
     crate::program_log::log("editor: closed");
     result.map(|()| true)
 }
 
-/// The editor's own state from the stage as it loaded.
+/// The textures the stage's faces use (the first texture of a face, the second's when the first is none), with
+/// the surfaces each has.
+fn stage_textures(race: &Race, image: &CourseImage) -> Vec<TextureEntry> {
+    let mut found: std::collections::BTreeMap<u8, TextureEntry> = std::collections::BTreeMap::new();
+    for (n, face) in image.faces.iter().enumerate() {
+        if face[0] >= 0x10 {
+            continue;
+        }
+        let texture = if face[1] != 0 { face[1] } else { face[0x21] };
+        if texture == 0 {
+            continue;
+        }
+        found
+            .entry(texture)
+            .and_modify(|e| e.faces += 1)
+            .or_insert_with(|| TextureEntry {
+                texture,
+                faces: 1,
+                example: n as u32,
+                surfaces: surfaces(race, &[face[0], texture]),
+            });
+    }
+    found.into_values().collect()
+}
+
+/// The editor's own state from the stage as it loaded, with the stage's mod edit list applied to its image.
 fn begin(race: &Race, stage: u32) -> Result<Editor, Refused> {
     let raw = load::take_raw().ok_or(crate::errors::BadInput(
         "the stage's course file was not kept for the editor",
@@ -135,29 +190,25 @@ fn begin(race: &Race, stage: u32) -> Result<Editor, Refused> {
         crate::program_log::log(&format!("editor: the course file: {e}"));
         crate::errors::Recover("The course of the stage cannot be edited (see rc2k.log).")
     })?;
+    let base = Base::of(&image);
+    let built = Built::of_file(&image);
     let list_path = load::list_path(&race.course.level_paths().cdat_src_text());
     let list = load::read_list(&list_path)?.unwrap_or_else(|| EditList::new(stage));
-    // The points the list already moves are where it puts them.
-    for (&point, moved) in &list.moved {
-        match image.points.get_mut(point as usize) {
-            Some(at) if *at == moved.from => *at = moved.to,
-            _ => {
-                crate::program_log::log(&format!(
-                    "editor: the mod's edit list moves point {point} from a place the course does not have it at"
-                ));
-                return Err(crate::errors::Recover(
-                    "The mod's edit list does not fit the stage (see rc2k.log).",
-                )
-                .into());
-            }
-        }
-    }
+    // The list's moves, additions and looks are where it puts them; the faces it takes away stay, shown as away.
+    list.apply_keeping_removed(&mut image).map_err(|e| {
+        crate::program_log::log(&format!("editor: the mod's edit list: {e}"));
+        crate::errors::Recover("The mod's edit list does not fit the stage (see rc2k.log).")
+    })?;
     let users = image.point_users();
+    let textures = stage_textures(race, &image);
     let mod_id = super::save::holder(stage).unwrap_or_else(|| "stage_edits".to_owned());
+    let looks_dirty = list.changed.keys().copied().collect();
+    // The scene is the stage's own file: the points the list moves are to be shown where it puts them.
+    let touched = list.moved.keys().copied().collect();
     let mut editor = Editor {
         stage,
         image,
-        session: Session::new(list),
+        session: Session::new(list, base),
         camera: Camera {
             place: [0.0; 3],
             yaw: 0.0,
@@ -182,22 +233,66 @@ fn begin(race: &Race, stage: u32) -> Result<Editor, Refused> {
         step: FIRST_STEP,
         snap: false,
         written: std::collections::BTreeSet::new(),
+        touched,
         points_stale: true,
         pad_seen: false,
         pad: PadTracker::new(),
+        tool: Tool::Move,
+        built,
+        pending: None,
+        stale: false,
+        check_structure: true,
+        reload: false,
+        last_edit: Instant::now(),
+        looks_dirty,
+        new_corners: Vec::new(),
+        wall_run: Vec::new(),
+        wall_height: FIRST_WALL_HEIGHT,
+        wall_solid: true,
+        new_look: Look::default(),
+        textures,
+        surface_filter: None,
+        chosen_texture: None,
+        look_at: None,
     };
     if !editor.session.list().is_empty() {
+        let list = editor.session.list();
         editor.message = format!(
-            "{} face(s) already taken away and {} point(s) already moved by a mod",
-            editor.session.list().removed.len(),
-            editor.session.list().moved.len()
+            "a mod's edits are in: {} face(s) taken away, {} point(s) moved, {} face(s) and {} point(s) added, {} face(s) changed",
+            list.removed.len(),
+            list.moved.len(),
+            list.added_faces.len(),
+            list.added_points.len(),
+            list.changed.len()
         );
     }
     Ok(editor)
 }
 
-fn open(race: &Race, o: Owners<'static>, stage: u32) -> Result<(), Refused> {
-    state::open(begin(race, stage)?);
+fn open(race: &Race, o: Owners<'static>, stage: u32, resume: bool) -> Result<(), Refused> {
+    if resume {
+        // The stage has been loaded again from the editor's course: the scene is numbered as that file is.
+        let mut guard = state::lock();
+        let editor = guard.as_mut().ok_or(crate::errors::BadInput(
+            "the editor was closed while the stage loaded again",
+        ))?;
+        editor.built = editor.pending.take().ok_or(crate::errors::BadInput(
+            "the editor loaded the stage again without its course",
+        ))?;
+        editor.hidden.clear();
+        editor.written.clear();
+        editor.touched.clear();
+        editor.looks_dirty.clear();
+        editor.reload = false;
+        editor.stale = false;
+        editor.check_structure = true;
+        editor.scene_stale = true;
+        editor.points_stale = false;
+        editor.behind_car = false;
+        editor.message = "the scene was made again with the edits".to_owned();
+    } else {
+        state::open(begin(race, stage)?);
+    }
     // The panel is drawn by the debug UI's window.
     if !crate::debug::imgui_sdl::is_open() {
         crate::debug::overlay::toggle_ui();
@@ -254,15 +349,19 @@ fn behind_car(race: &Race) -> Camera {
     camera
 }
 
-/// The surfaces the face's texture has (its record's four cells' surface kinds, once each).
-fn surfaces(race: &Race, face: &FaceBytes) -> Vec<u8> {
+/// The surfaces a texture has (its record's four cells' surface kinds, once each), for a face of
+/// this type byte and texture (`kind_and_texture`).
+fn surfaces(race: &Race, kind_and_texture: &[u8; 2]) -> Vec<u8> {
     let tables = race.shared.buffers.polygon_tables();
     let mut kinds = Vec::new();
     for (x, y) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-        let (_, _, cell) = rc2k_core::physics::ground::flip_cell_index(u32::from(face[0]), x, y);
-        if let Ok(kind) =
-            crate::scene::polygon::texture_info_byte(tables, u32::from(face[1]), 0x10 + cell)
-            && !kinds.contains(&kind)
+        let (_, _, cell) =
+            rc2k_core::physics::ground::flip_cell_index(u32::from(kind_and_texture[0]), x, y);
+        if let Ok(kind) = crate::scene::polygon::texture_info_byte(
+            tables,
+            u32::from(kind_and_texture[1]),
+            0x10 + cell,
+        ) && !kinds.contains(&kind)
         {
             kinds.push(kind);
         }
@@ -274,7 +373,7 @@ fn surfaces(race: &Race, face: &FaceBytes) -> Vec<u8> {
 fn facts_of(race: &Race, editor: &Editor, face_number: u32) -> Option<Facts> {
     let face = editor.image.faces.get(face_number as usize)?;
     let surface_kinds = if face[0] < 0x10 {
-        surfaces(race, face)
+        surfaces(race, &[face[0], face[1]])
     } else {
         Vec::new()
     };
@@ -335,8 +434,12 @@ fn facts_of(race: &Race, editor: &Editor, face_number: u32) -> Option<Facts> {
     } else {
         lines.push(format!("Type byte {}, kind {}", face[0], face[1]));
         lines.push(
-            "A marker: it can be moved (its point) but not taken away (only drawn faces are)."
-                .to_owned(),
+            if rc2k_core::stage_edit::edits::can_remove(face) {
+                "An object: it can be moved (its point) and taken away."
+            } else {
+                "A marker: it can be moved (its point) but not taken away (only drawn faces and objects are)."
+            }
+            .to_owned(),
         );
     }
     Some(Facts {
@@ -348,49 +451,171 @@ fn facts_of(race: &Race, editor: &Editor, face_number: u32) -> Option<Facts> {
 /// The scene made to show the edits: a face taken away is given the type byte nothing draws,
 /// a face put back its own.
 fn show_edits(race: &Race, editor: &mut Editor) -> Result<(), Refused> {
-    let away: std::collections::BTreeSet<u32> =
-        editor.session.list().removed.keys().copied().collect();
+    // The faces that are in the scene and taken away (an object's marker is not in the scene at all
+    // once the scene has been made again; before, it is shown).
+    let away: std::collections::BTreeSet<u32> = editor
+        .session
+        .list()
+        .removed
+        .keys()
+        .copied()
+        .filter(|&f| {
+            editor.scene_face(f).is_some()
+                && editor
+                    .image
+                    .faces
+                    .get(f as usize)
+                    .is_some_and(|b| b[0] < 0x10)
+        })
+        .collect();
     let course = race.course.reads();
     let write = |face: u32, byte: u8| {
         crate::race::course_places::write_face_field::<u8>(course, face, 0, byte)
     };
     for &face in away.difference(&editor.hidden) {
-        write(face, HIDDEN)?;
+        if let Some(at) = editor.scene_face(face) {
+            write(at, HIDDEN)?;
+        }
     }
     for &face in editor.hidden.difference(&away) {
         let original = editor.image.faces.get(face as usize).map_or(0, |f| f[0]);
-        write(face, original)?;
+        if let Some(at) = editor.scene_face(face) {
+            write(at, original)?;
+        }
     }
     editor.hidden = away;
     editor.scene_stale = false;
     Ok(())
 }
 
-/// The scene's points made to show the points as they are now (a drag in progress included).
-fn show_points(race: &Race, editor: &mut Editor) -> Result<(), Refused> {
-    let mut now: std::collections::BTreeSet<u32> =
-        editor.session.list().moved.keys().copied().collect();
-    if let Some(drag) = &editor.drag {
-        now.extend(drag.points.iter().map(|(p, _)| *p));
+/// The scene's faces made to look as the editor's do (the texture, the type byte, the switches), for
+/// the faces whose look a step changed.
+fn show_looks(race: &Race, editor: &mut Editor) -> Result<(), Refused> {
+    let course = race.course.reads();
+    let dirty = std::mem::take(&mut editor.looks_dirty);
+    for face in dirty {
+        let (Some(at), Some(bytes)) = (
+            editor.scene_face(face),
+            editor.image.faces.get(face as usize),
+        ) else {
+            continue;
+        };
+        let look = Look::of(bytes);
+        use crate::race::course_places::write_face_field;
+        // A face that is away keeps the type byte nothing draws.
+        if !editor.hidden.contains(&face) {
+            write_face_field::<u8>(course, at, 0, look.kind)?;
+        }
+        write_face_field::<u8>(course, at, 1, look.texture)?;
+        write_face_field::<u16>(course, at, 2, look.switches)?;
+        write_face_field::<u8>(course, at, 0x20, look.second_kind)?;
+        write_face_field::<u8>(course, at, 0x21, look.second_texture)?;
     }
+    Ok(())
+}
+
+/// The scene's points made to show the points as they are now: the ones a step moved and the ones a
+/// drag in progress is moving (and the ones it moved in the last frame, if it has ended).
+fn show_points(race: &Race, editor: &mut Editor) -> Result<(), Refused> {
+    let mut now = std::mem::take(&mut editor.touched);
+    let mut dragging = std::collections::BTreeSet::new();
+    if let Some(drag) = &editor.drag {
+        dragging.extend(drag.points.iter().map(|(p, _)| *p));
+    }
+    now.extend(dragging.iter().copied());
     let course = race.course.reads();
     for &point in now.union(&editor.written) {
-        let Some(at) = editor.shown(point) else {
+        let (Some(at), Some(in_scene)) = (editor.shown(point), editor.scene_point(point)) else {
             continue;
         };
         for (k, v) in at.iter().enumerate() {
             crate::race::scene_points::put_point_word(
                 course,
                 &crate::race::scene_points::no_own(),
-                point,
+                in_scene,
                 k as u32,
                 *v as u32,
             )?;
         }
     }
-    editor.written = now;
+    editor.written = dragging;
     editor.points_stale = false;
     Ok(())
+}
+
+/// Whether the scene needs a new load to show the editor's structure: faces added or deleted, objects
+/// taken away or put back, a face that now stands in another cell than the scene has it in.
+fn needs_reload(editor: &Editor) -> bool {
+    let signature = Signature::of(
+        &editor.image,
+        editor.session.base(),
+        editor.session.list().removed.keys().copied(),
+    );
+    if signature != editor.built.signature {
+        return true;
+    }
+    editor.image.faces.iter().enumerate().any(|(n, face)| {
+        editor.scene_face(n as u32).is_some()
+            && editor.built.cells.get(n) != Some(&face_cell(&editor.image, face))
+    })
+}
+
+/// The course file the next load reads, and how it numbers the editor's faces and points: made from the
+/// editor's image, with the objects taken away left out.
+fn prepare_reload(editor: &mut Editor) {
+    let removed = editor.session.list().removed.clone();
+    let away: Vec<u32> = removed
+        .keys()
+        .copied()
+        .filter(|&n| {
+            editor
+                .image
+                .faces
+                .get(n as usize)
+                .is_some_and(|f| f[0] == MARKER)
+        })
+        .collect();
+    let packed = editor
+        .image
+        .pack_keeping(|n, face| !(face[0] == MARKER && removed.contains_key(&(n as u32))));
+    editor.reload = false;
+    if packed.file.len() > rc2k_core::race::loading::FIRST_PART {
+        editor.message =
+            "the edited course is larger than the game's room for a course: not shown".to_owned();
+        return;
+    }
+    editor.pending = Some(Built::of_packed(
+        &editor.image,
+        editor.session.base(),
+        &packed,
+        &away,
+    ));
+    load::give_engine_file(Some(packed.file));
+    RELOAD.store(true, Ordering::Relaxed);
+}
+
+/// The camera put in front of a face, looking the way it looks now.
+fn look_at_face(editor: &mut Editor, face: u32) {
+    let Some(bytes) = editor.image.faces.get(face as usize) else {
+        return;
+    };
+    let places = editor.shown_corners(bytes);
+    let places = if places.is_empty() {
+        editor.shown_place(bytes).into_iter().collect()
+    } else {
+        places
+    };
+    if places.is_empty() {
+        return;
+    }
+    let n = places.len() as f64;
+    let middle: [f64; 3] = std::array::from_fn(|k| {
+        places.iter().map(|p| f64::from(p[k])).sum::<f64>() / n / f64::from(UNIT)
+    });
+    let ahead = forward(&editor.camera);
+    for k in 0..3 {
+        editor.camera.place[k] = middle[k] - ahead[k] * LOOK_AT_DISTANCE;
+    }
 }
 
 /// The gamepad's turn in a frame: the camera flown and turned by the sticks, the buttons doing what
@@ -428,9 +653,12 @@ fn take_pad(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         let (width, height) = crate::shell::frame::screen_size(o.system);
         if let Some(projection) = crate::debug::ui::projection() {
             let centre = [f64::from(width) / 2.0, f64::from(height) / 2.0];
-            let corner = editor.mode == Mode::Corner
+            let corner = editor.tool == Tool::Move
+                && editor.mode == Mode::Corner
                 && super::panel::corner_at_centre(editor, &projection, centre);
-            if corner {
+            if editor.tool != Tool::Move {
+                super::panel::add_corner(editor, &projection, centre);
+            } else if corner {
                 editor.message = format!("corner point {} chosen", editor.corner.unwrap_or(0));
             } else {
                 super::panel::pick_at(editor, &projection, centre, false);
@@ -504,6 +732,9 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         }
         if pressed(key::C) {
             editor.behind_car = true;
+        }
+        if pressed(key::R) {
+            editor.reload = editor.stale;
         }
         if pressed(key::RIGHT_BRACKET) && editor.speed + 1 < SPEEDS.len() {
             editor.speed += 1;
@@ -582,15 +813,37 @@ fn frames(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             if editor.close {
                 return Ok(());
             }
+            if editor.check_structure {
+                editor.check_structure = false;
+                editor.stale = needs_reload(editor);
+            }
+            if editor.stale
+                && editor.drag.is_none()
+                && editor.last_edit.elapsed().as_secs_f64() > RELOAD_AFTER
+            {
+                editor.reload = true;
+            }
+            if editor.reload {
+                prepare_reload(editor);
+                if RELOAD.load(Ordering::Relaxed) {
+                    return Ok(());
+                }
+            }
             if editor.behind_car {
                 editor.camera = behind_car(race);
                 editor.behind_car = false;
+            }
+            if let Some(face) = editor.look_at.take() {
+                look_at_face(editor, face);
             }
             if editor.scene_stale {
                 show_edits(race, editor)?;
             }
             if editor.points_stale {
                 show_points(race, editor)?;
+            }
+            if !editor.looks_dirty.is_empty() {
+                show_looks(race, editor)?;
             }
             editor.facts = editor.picked_face().and_then(|f| facts_of(race, editor, f));
             show_camera(race, &editor.camera);

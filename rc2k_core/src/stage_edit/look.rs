@@ -1,0 +1,196 @@
+//! What a drawn face looks and acts like apart from its corners (`Look`), and a face the editor
+//! adds (`AddedFace`): its look, its corner points and the per-corner light bytes the game keeps in
+//! the record. Both are read from and written into the 64-byte face record.
+
+use super::image::{FACE, FaceBytes, dword};
+use serde::{Deserialize, Serialize};
+
+/// The record's bytes: the type byte, the texture (the game calls it the object), the switches
+/// word, the corners, the second triangle's type and texture, and the four-byte rows of light and
+/// fog.
+mod at {
+    pub const KIND: usize = 0;
+    pub const TEXTURE: usize = 1;
+    pub const SWITCHES: usize = 2;
+    pub const CORNERS: usize = 4;
+    pub const LIGHTS: usize = 0x14;
+    pub const SECOND_KIND: usize = 0x20;
+    pub const SECOND_TEXTURE: usize = 0x21;
+    pub const FOG: usize = 0x22;
+    pub const BACK_LIGHTS: usize = 0x28;
+    pub const BACK_FOG: usize = 0x2C;
+}
+
+/// The light bytes of a corner that has none.
+pub const NO_LIGHT: u8 = 0xFF;
+
+/// The switches bit of a face the car does not drive on.
+pub const NOT_DRIVEN_ON: u16 = 0x80;
+/// The switches bits that make the border between two faces a wall: a probe passing between two
+/// faces that have both bits between them has met a wall.
+pub const WALL_A: u16 = 0x400;
+pub const WALL_B: u16 = 0x800;
+
+/// A drawn face's look: what an edit can change without moving its corners.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Look {
+    /// The type byte (low three bits: how the texture is turned).
+    pub kind: u8,
+    /// The texture of the first triangle (of the whole face when the second has none of its own).
+    pub texture: u8,
+    pub switches: u16,
+    pub second_kind: u8,
+    pub second_texture: u8,
+}
+
+impl Look {
+    pub fn of(face: &FaceBytes) -> Self {
+        Self {
+            kind: face[at::KIND],
+            texture: face[at::TEXTURE],
+            switches: u16::from_le_bytes([face[at::SWITCHES], face[at::SWITCHES + 1]]),
+            second_kind: face[at::SECOND_KIND],
+            second_texture: face[at::SECOND_TEXTURE],
+        }
+    }
+
+    pub fn put(&self, face: &mut FaceBytes) {
+        face[at::KIND] = self.kind;
+        face[at::TEXTURE] = self.texture;
+        face[at::SWITCHES..at::SWITCHES + 2].copy_from_slice(&self.switches.to_le_bytes());
+        face[at::SECOND_KIND] = self.second_kind;
+        face[at::SECOND_TEXTURE] = self.second_texture;
+    }
+
+    /// The look with the texture changed: both triangles take it when the face has a second
+    /// texture of its own.
+    pub fn with_texture(mut self, texture: u8) -> Self {
+        self.texture = texture;
+        if self.second_texture != 0 {
+            self.second_texture = texture;
+        }
+        self
+    }
+
+    /// The look with `bits` of the switches set.
+    pub fn with_switches(mut self, set: u16, clear: u16) -> Self {
+        self.switches = (self.switches & !clear) | set;
+        self
+    }
+}
+
+/// A face the editor adds: its look, the numbers of its corner points (a triangle's fourth names
+/// the third) and the light bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AddedFace {
+    pub look: Look,
+    pub points: [u32; 4],
+    pub lights: [u8; 4],
+    pub fog: [u8; 4],
+    pub back_lights: [u8; 4],
+    pub back_fog: [u8; 4],
+}
+
+impl AddedFace {
+    /// A face with `look` over `points`, taking the light rows of `like` (a face of the stage
+    /// that is lit the way the new one should be) or the game's plain ones.
+    pub fn new(look: Look, points: [u32; 4], like: Option<&FaceBytes>) -> Self {
+        let row = |from: usize, plain: u8| -> [u8; 4] {
+            like.map_or([plain; 4], |f| {
+                [f[from], f[from + 1], f[from + 2], f[from + 3]]
+            })
+        };
+        Self {
+            look,
+            points,
+            lights: row(at::LIGHTS, NO_LIGHT),
+            fog: row(at::FOG, 0),
+            back_lights: row(at::BACK_LIGHTS, 0),
+            back_fog: row(at::BACK_FOG, 0),
+        }
+    }
+
+    /// Whether the face is a triangle (its fourth corner names its third).
+    pub fn is_triangle(&self) -> bool {
+        self.points[3] == self.points[2]
+    }
+
+    /// The face's record.
+    pub fn to_bytes(&self) -> FaceBytes {
+        let mut face = [0u8; FACE];
+        self.look.put(&mut face);
+        for (k, p) in self.points.iter().enumerate() {
+            face[at::CORNERS + 4 * k..at::CORNERS + 4 * k + 4].copy_from_slice(&p.to_le_bytes());
+        }
+        for (from, row) in [
+            (at::LIGHTS, self.lights),
+            (at::FOG, self.fog),
+            (at::BACK_LIGHTS, self.back_lights),
+            (at::BACK_FOG, self.back_fog),
+        ] {
+            face[from..from + 4].copy_from_slice(&row);
+        }
+        face
+    }
+
+    /// The added face a record is.
+    pub fn of(face: &FaceBytes) -> Self {
+        let row = |from: usize| [face[from], face[from + 1], face[from + 2], face[from + 3]];
+        Self {
+            look: Look::of(face),
+            points: std::array::from_fn(|k| dword(face, at::CORNERS + 4 * k)),
+            lights: row(at::LIGHTS),
+            fog: row(at::FOG),
+            back_lights: row(at::BACK_LIGHTS),
+            back_fog: row(at::BACK_FOG),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_look_is_read_and_put_back() {
+        let mut face = [0u8; FACE];
+        let look = Look {
+            kind: 8,
+            texture: 157,
+            switches: 0x0480,
+            second_kind: 3,
+            second_texture: 9,
+        };
+        look.put(&mut face);
+        assert_eq!(Look::of(&face), look);
+        assert_eq!(face[2..4], [0x80, 0x04]);
+        // A texture change follows the second triangle only where it has one.
+        assert_eq!(look.with_texture(5).second_texture, 5);
+        let plain = Look {
+            second_texture: 0,
+            ..look
+        };
+        assert_eq!(plain.with_texture(5).second_texture, 0);
+        assert_eq!(look.with_switches(WALL_A, 0x80).switches, 0x0400);
+    }
+
+    #[test]
+    fn an_added_face_round_trips_through_its_record() {
+        let look = Look {
+            kind: 8,
+            texture: 3,
+            switches: NOT_DRIVEN_ON,
+            ..Look::default()
+        };
+        let face = AddedFace::new(look, [10, 11, 12, 13], None);
+        assert!(!face.is_triangle());
+        assert_eq!(face.lights, [NO_LIGHT; 4]);
+        let bytes = face.to_bytes();
+        assert_eq!(AddedFace::of(&bytes), face);
+        let triangle = AddedFace::new(look, [10, 11, 12, 12], Some(&bytes));
+        assert!(triangle.is_triangle());
+        assert_eq!(triangle.lights, face.lights);
+    }
+}
