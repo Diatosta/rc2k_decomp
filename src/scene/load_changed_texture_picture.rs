@@ -35,8 +35,12 @@ pub fn load_changed_texture_picture(
     ) else {
         return Ok(());
     };
-    let loaded = load_texture_picture(race, gfx, wanted, texture, scene, system)?;
+    let (loaded, big) = load_texture_picture(race, gfx, wanted, texture, scene, system)?;
     upload_picture(&loaded, gfx)?;
+    // After the upload, whose writes drop the picture the texture had before.
+    if let (Some(big), Some(level)) = (big, crate::d3d::device::system_level_id(texture)) {
+        crate::render::hires::note(level, big);
+    }
     scene.texture_places_mut().loaded_pictures[at] = wanted;
     Ok(())
 }

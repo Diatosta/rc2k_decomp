@@ -2,6 +2,7 @@
 
 pub mod atlas;
 pub mod bars;
+pub mod big_picture;
 pub mod blit;
 pub mod camera_frame;
 pub mod frame_limit;

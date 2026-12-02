@@ -14,6 +14,7 @@ pub(crate) mod dev;
 mod frame_end;
 mod gl_batching;
 pub(crate) mod gles;
+pub(crate) mod hires;
 pub(crate) mod wash;
 // The handheld has no Vulkan: its GPU is reached through `gles`, by the same name here.
 #[cfg(handheld)]
@@ -511,6 +512,7 @@ pub(crate) fn take_level_changes() -> Vec<TextureId> {
 }
 
 fn note_texture_change(pixels: TextureId, gone: bool) {
+    hires::forget(pixels);
     if LEVELS_KEPT.load(Relaxed) {
         LEVEL_CHANGES.lock().unwrap().push(pixels);
     }

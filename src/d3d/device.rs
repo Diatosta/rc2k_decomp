@@ -209,6 +209,18 @@ pub unsafe fn level_bytes<'a>(id: TextureId) -> Option<&'a [u8]> {
     Some(unsafe { std::slice::from_raw_parts(bytes.as_ptr(), bytes.len()) })
 }
 
+/// The first level of system texture `texture`, if it has memory.
+pub fn system_level_id(texture: u32) -> Option<TextureId> {
+    if texture >= MOST {
+        return None;
+    }
+    let memory = LEVELS_MEMORY.lock().unwrap();
+    memory
+        .get(surface_number(0, texture, 0))?
+        .as_ref()
+        .map(|l| l.id)
+}
+
 /// A level of the tests' own, past the surfaces of the pools: its id.
 #[cfg(test)]
 pub fn test_level(bytes: Vec<u8>) -> TextureId {
@@ -995,8 +1007,8 @@ pub fn hold_texture(caller: &str, system: u32, video: u32) {
     for level in 0..levels {
         let from = surface_number(0, system, level);
         let to = surface_number(1, video, level);
-        let pixels = match memory.get(from).and_then(|l| l.as_ref()) {
-            Some(level) => level.pixels.to_vec(),
+        let (pixels, source) = match memory.get(from).and_then(|l| l.as_ref()) {
+            Some(level) => (level.pixels.to_vec(), level.id),
             None => continue,
         };
         if let Some(Some(target)) = memory.get_mut(to) {
@@ -1005,6 +1017,11 @@ pub fn hold_texture(caller: &str, system: u32, video: u32) {
             let _ = target
                 .pixels
                 .write_at(0, &pixels[..n], "the video texture's pixels");
+            if level == 0 {
+                // After the write, which drops what the level had: the picture that goes
+                // with the system texture's copy goes with this one.
+                crate::render::hires::carry(source, target.id);
+            }
         }
     }
 }

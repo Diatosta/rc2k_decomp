@@ -2,6 +2,10 @@
 
 use super::*;
 
+/// The most replacement pictures a flush sends (in bytes on the GPU), the first of a flush always
+/// excepted: a stage's many large pictures come up over several frames instead of one long one.
+const FLUSH_BIG_BYTES: u64 = 48 << 20;
+
 /// Each texture sent in a flush with where its bytes lie in the transfer buffer.
 type Placed = Vec<(TextureNote, u32)>;
 
@@ -117,26 +121,50 @@ impl Gpu {
 
     /// The textures the batches use that the GPU does not hold up to date, as the bytes to send
     /// (with their smaller levels), and the room for them; a texture of another size is made.
+    /// A texture with a replacement picture is brought up whole at once (`bring_up_big`).
     fn stage_textures(&mut self, flush: &Flush) -> Result<Vec<(TextureNote, Vec<u8>)>, String> {
+        self.flushes += 1;
+        let mut big_sent = 0u64;
         let mut uploads: Vec<(TextureNote, Vec<u8>)> = Vec::new();
         for note in &flush.batches.textures {
-            let up_to_date = self
-                .textures
-                .get(&note.pixels)
-                .is_some_and(|t| !t.stale && (t.width, t.height) == (note.width, note.height));
-            if !up_to_date {
-                let mut bytes = crate::render::texture_as_bgra(note);
-                if self.mip_levels {
-                    // The smaller levels follow the full picture, largest first.
-                    let whole = bytes.len();
-                    for (_, _, level) in
-                        mip_levels::lower_levels(&bytes[..whole], note.width, note.height)
-                    {
-                        bytes.extend_from_slice(&level);
+            let wanted = if crate::render::hires::wanted() && !self.fallen.contains(&note.pixels) {
+                crate::render::hires::of(note.pixels)
+            } else {
+                None
+            };
+            let held = self.textures.get_mut(&note.pixels);
+            if let Some(held) = held {
+                held.used = self.flushes;
+                // A texture holding the picture wanted is current whatever was written to the
+                // game's copy since.
+                let current = match &wanted {
+                    Some(wanted) => held.big == Some(wanted.serial),
+                    None => {
+                        held.big.is_none()
+                            && !held.stale
+                            && (held.width, held.height) == (note.width, note.height)
                     }
+                };
+                if current {
+                    continue;
                 }
-                uploads.push((*note, bytes));
             }
+            if let Some(wanted) = &wanted
+                && self.bring_up_big(note, wanted, &mut big_sent)
+            {
+                continue;
+            }
+            let mut bytes = crate::render::texture_as_bgra(note);
+            if self.mip_levels {
+                // The smaller levels follow the full picture, largest first.
+                let whole = bytes.len();
+                for (_, _, level) in
+                    mip_levels::lower_levels(&bytes[..whole], note.width, note.height)
+                {
+                    bytes.extend_from_slice(&level);
+                }
+            }
+            uploads.push((*note, bytes));
         }
         let upload_bytes: usize = uploads.iter().map(|(_, b)| b.len()).sum();
         self.ensure_room(
@@ -144,10 +172,9 @@ impl Gpu {
             (flush.vertex_bytes as usize + upload_bytes).max(1) as u32,
         )?;
         for (note, _) in &uploads {
-            let fits = self
-                .textures
-                .get(&note.pixels)
-                .is_some_and(|t| (t.width, t.height) == (note.width, note.height));
+            let fits = self.textures.get(&note.pixels).is_some_and(|t| {
+                t.big.is_none() && (t.width, t.height) == (note.width, note.height)
+            });
             if !fits {
                 let texture = self.make_picture_texture(note.width as u32, note.height as u32)?;
                 if let Some(old) = self.textures.insert(
@@ -162,6 +189,9 @@ impl Gpu {
                         } else {
                             1
                         },
+                        big: None,
+                        big_bytes: 0,
+                        used: self.flushes,
                     },
                 ) {
                     self.device.release_texture(old.texture);
@@ -169,6 +199,148 @@ impl Gpu {
             }
         }
         Ok(uploads)
+    }
+
+    /// The replacement picture `big` of the texture `note` names, decoded and sent to a texture
+    /// of its own size, with its smaller levels made on the GPU. False (the game's copy is drawn)
+    /// when this flush has sent as much as it may already (`big_sent`; the picture is tried
+    /// again in a later flush), or when the picture cannot be had for good: it does not decode,
+    /// it does not fit the memory budget after the pictures not drawn lately are let go, or the
+    /// GPU refuses it.
+    fn bring_up_big(
+        &mut self,
+        note: &TextureNote,
+        big: &std::sync::Arc<crate::render::hires::Replacement>,
+        big_sent: &mut u64,
+    ) -> bool {
+        let cost = if self.mip_levels {
+            big.gpu_bytes()
+        } else {
+            u64::from(big.width) * u64::from(big.height) * 4
+        };
+        if *big_sent != 0 && *big_sent + cost > FLUSH_BIG_BYTES {
+            return false;
+        }
+        let fell = |gpu: &mut Self, why: &str| {
+            log(&format!(
+                "render: the replacement picture of texture {:#x}.{} is not drawn: {why}",
+                note.pixels.surface, note.pixels.serial
+            ));
+            gpu.fallen.insert(note.pixels);
+            false
+        };
+        if !self.make_room_for(cost, note.pixels) {
+            return fell(self, "the memory budget is full");
+        }
+        let picture = match big.decode() {
+            Ok(picture) => picture,
+            Err(why) => return fell(self, why.0),
+        };
+        let (width, height) = (big.width, big.height);
+        let sent = self.send_big(&picture.pixels, width, height);
+        let texture = match sent {
+            Ok(texture) => texture,
+            Err(why) => return fell(self, &why),
+        };
+        *big_sent += cost;
+        let levels = if self.mip_levels {
+            mip_levels::level_count(width as usize, height as usize) as u32
+        } else {
+            1
+        };
+        if let Some(old) = self.textures.insert(
+            note.pixels,
+            CachedTexture {
+                texture,
+                width: width as usize,
+                height: height as usize,
+                stale: false,
+                levels,
+                big: Some(big.serial),
+                big_bytes: cost,
+                used: self.flushes,
+            },
+        ) {
+            self.device.release_texture(old.texture);
+        }
+        crate::render::UPLOADS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        crate::render::UPLOAD_BYTES.fetch_add(cost, std::sync::atomic::Ordering::Relaxed);
+        true
+    }
+
+    /// Room in the budget for `cost` more bytes of replacement pictures: the ones not drawn in
+    /// this flush are let go, the least recently drawn first (they are drawn from the game's
+    /// copy from then on). False when that would not make room.
+    fn make_room_for(&mut self, cost: u64, keep: crate::render::TextureId) -> bool {
+        let budget = crate::render::hires::budget_bytes();
+        let held = |gpu: &Self| gpu.textures.values().map(|t| t.big_bytes).sum::<u64>();
+        let mut total = held(self);
+        if total + cost <= budget {
+            return true;
+        }
+        let mut idle: Vec<(u64, crate::render::TextureId)> = self
+            .textures
+            .iter()
+            .filter(|(id, t)| t.big.is_some() && t.used != self.flushes && **id != keep)
+            .map(|(id, t)| (t.used, *id))
+            .collect();
+        idle.sort_unstable();
+        for (_, id) in idle {
+            if total + cost <= budget {
+                break;
+            }
+            if let Some(gone) = self.textures.remove(&id) {
+                total -= gone.big_bytes;
+                self.device.release_texture(gone.texture);
+                self.fallen.insert(id);
+            }
+        }
+        total + cost <= budget
+    }
+
+    /// A texture of `width` x `height` holding `pixels` (0xAARRGGBB), sent in a command buffer of
+    /// its own with a transfer buffer made for it and let go after, and its smaller levels made
+    /// on the GPU.
+    fn send_big(&self, pixels: &[u32], width: u32, height: u32) -> Result<Texture, String> {
+        let levels = if self.mip_levels {
+            mip_levels::level_count(width as usize, height as usize) as u32
+        } else {
+            1
+        };
+        let bytes: Vec<u8> = pixels.iter().flat_map(|p| p.to_le_bytes()).collect();
+        let texture = self.device.create_texture_levels(
+            COLOUR_FORMAT,
+            width,
+            height,
+            // Both usages: the smaller levels are made by drawing into them.
+            SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET,
+            levels,
+        )?;
+        let sent = (|| {
+            let transfer =
+                self.make_transfer(SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, bytes.len() as u32)?;
+            let filled = self.fill_transfer(transfer, 0, &bytes);
+            let submitted = filled.and_then(|()| {
+                // The command buffer is submitted at once; the transfer buffer is let go after.
+                let commands = self.device.acquire_command_buffer()?;
+                let copy = commands.begin_copy_pass();
+                copy.upload_texture(transfer, 0, texture, width, height);
+                copy.end();
+                if levels > 1 {
+                    commands.generate_mipmaps(texture);
+                }
+                commands.submit()
+            });
+            self.device.release_transfer(transfer);
+            submitted
+        })();
+        match sent {
+            Ok(()) => Ok(texture),
+            Err(why) => {
+                self.device.release_texture(texture);
+                Err(why)
+            }
+        }
     }
 
     /// The pipelines the batches need, and the vertices, the textures' bytes and the canvas's

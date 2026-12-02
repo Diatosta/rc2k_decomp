@@ -136,6 +136,14 @@ pub struct Display {
     /// Off, a frame shows the last tick, at most a hundred a second.
     #[serde(default = "on", skip_serializing_if = "is_on")]
     pub smooth_frames: bool,
+    /// Replacement pictures of any size drawn by the GPU renderer (`tx0900.hires.png` beside
+    /// the original; only in the new file; on when missing).
+    #[serde(default = "on", skip_serializing_if = "is_on")]
+    pub hires: bool,
+    /// The memory the GPU may spend on replacement pictures, in megabytes (only in the new
+    /// file; left out for the program's own figure).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hires_memory: Option<u32>,
     /// The layout of a split screen of three or four players, by its place in the layouts the
     /// race cycles through (only in the new file; the first when missing).
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -202,6 +210,8 @@ impl Default for Display {
             draw_threads: None,
             quit_pictures: true,
             smooth_frames: true,
+            hires: true,
+            hires_memory: None,
             split_layout: 0,
             video: VideoChoices::default(),
         }

@@ -65,6 +65,7 @@ mod read_png;
 pub(crate) mod read_sheet;
 pub(crate) mod read_texture_picture;
 pub(crate) mod rect;
+pub(crate) mod replacement_picture;
 mod rescale_picture;
 mod rescale_to_surface;
 mod rgb_pixels_to_dwords;

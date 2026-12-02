@@ -75,6 +75,12 @@ struct CachedTexture {
     stale: bool,
     /// The levels it was made with (1 until a batch asks for mipmapping).
     levels: u32,
+    /// The replacement picture it holds instead of the game's copy (`render::hires`): its serial.
+    big: Option<u64>,
+    /// What the replacement takes of the GPU's memory (0 for the game's copy).
+    big_bytes: u64,
+    /// The flush that last drew with it (`Gpu::flushes`).
+    used: u64,
 }
 
 /// The targets a frame is drawn into, at the screen's size.
@@ -172,6 +178,12 @@ pub struct Gpu {
     nearest: Sampler,
     white: Texture,
     textures: super::TextureMap<CachedTexture>,
+    /// The flushes drawn (a texture's `used` is the last that drew with it).
+    flushes: u64,
+    /// Textures whose replacement picture is not drawn: it did not fit the budget, was let go
+    /// for room, or the GPU would not take it. They draw the game's copy until the texture is
+    /// written or gone.
+    fallen: std::collections::HashSet<super::TextureId>,
     vertices: Buffer,
     vertices_room: u32,
     transfer: Transfer,
@@ -224,6 +236,8 @@ impl Gpu {
             nearest: Sampler::NONE,
             white: Texture::NONE,
             textures: Default::default(),
+            flushes: 0,
+            fallen: Default::default(),
             vertices: Buffer::NONE,
             vertices_room: 0,
             transfer: Transfer::NONE,

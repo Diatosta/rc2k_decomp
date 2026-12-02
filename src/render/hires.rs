@@ -1,0 +1,196 @@
+//! Replacement pictures of any size for the textures the game draws, kept beside the game's own
+//! 256-sized copies.
+//!
+//! The game keeps its texture as it always was (the 256 copy: what the software renderer, the
+//! painters and the logic read). A replacement picture is noted here against the texture's
+//! first level, and only the GPU renderer on SDL's GPU API (`taken`) draws it. It is kept as the
+//! file's bytes (a few kilobytes of PNG, not the picture's pixels) and decoded when the GPU
+//! brings it up, so a stage of many large pictures costs memory on the GPU alone, and only for
+//! what the memory budget allows.
+//!
+//! An entry follows the level it was noted against: a texture the game writes (`texture_written`,
+//! `texture_gone`) drops its entry, and `hold_texture` carries a system texture's entry to the
+//! video texture that holds it.
+
+use super::TextureId;
+use rc2k_core::gfx::big_picture::{BigPicture, decode};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed};
+use std::sync::{Arc, Mutex};
+
+/// The memory the GPU may spend on replacement pictures, in megabytes, when the options say
+/// nothing.
+pub const DEFAULT_BUDGET_MB: u32 = 2048;
+
+/// A replacement picture: the file as it is, and what its head says it is.
+pub struct Replacement {
+    pub width: u32,
+    pub height: u32,
+    file: Vec<u8>,
+    /// Told apart from every other replacement, so that a cached upload of one is never taken
+    /// for another's.
+    pub serial: u64,
+}
+
+impl Replacement {
+    /// A replacement from a file's bytes; refused when the file is not a picture the readers take.
+    pub fn new(file: Vec<u8>) -> Result<Self, rc2k_core::Invalid> {
+        static SERIAL: AtomicU64 = AtomicU64::new(1);
+        let (width, height) = rc2k_core::gfx::big_picture::size_of(&file)?;
+        Ok(Self {
+            width,
+            height,
+            file,
+            serial: SERIAL.fetch_add(1, Relaxed),
+        })
+    }
+
+    /// The picture's pixels.
+    pub fn decode(&self) -> Result<BigPicture, rc2k_core::Invalid> {
+        decode(&self.file)
+    }
+
+    /// What the picture takes on the GPU with its smaller levels, in bytes.
+    pub fn gpu_bytes(&self) -> u64 {
+        let base = u64::from(self.width) * u64::from(self.height) * 4;
+        base + base / 3
+    }
+}
+
+static ENABLED: AtomicBool = AtomicBool::new(true);
+static BUDGET_MB: AtomicU32 = AtomicU32::new(DEFAULT_BUDGET_MB);
+/// Whether the renderer running draws replacement pictures (the SDL GPU backend).
+static TAKEN: AtomicBool = AtomicBool::new(false);
+/// How many entries there are (so that a write to a texture, which is common, costs nothing
+/// while there are none).
+static ENTRIES: AtomicUsize = AtomicUsize::new(0);
+
+static BY_LEVEL: Mutex<Option<HashMap<TextureId, Arc<Replacement>>>> = Mutex::new(None);
+
+/// Whether replacement pictures are looked for (the options' switch).
+pub fn enabled() -> bool {
+    ENABLED.load(Relaxed)
+}
+
+pub fn set_enabled(on: bool) {
+    ENABLED.store(on, Relaxed);
+}
+
+/// The memory budget in bytes.
+pub fn budget_bytes() -> u64 {
+    u64::from(BUDGET_MB.load(Relaxed)) << 20
+}
+
+pub fn set_budget_mb(megabytes: Option<u32>) {
+    BUDGET_MB.store(megabytes.unwrap_or(DEFAULT_BUDGET_MB), Relaxed);
+}
+
+pub fn budget_mb() -> Option<u32> {
+    Some(BUDGET_MB.load(Relaxed)).filter(|&mb| mb != DEFAULT_BUDGET_MB)
+}
+
+/// Whether the renderer running draws replacement pictures, and they are wanted.
+pub fn wanted() -> bool {
+    enabled() && TAKEN.load(Relaxed)
+}
+
+/// The SDL GPU backend started (or stopped): the one renderer that draws replacements.
+#[cfg_attr(
+    handheld,
+    allow(dead_code, reason = "the handheld's GL ES renderer takes none")
+)]
+pub fn set_taken(taken: bool) {
+    TAKEN.store(taken, Relaxed);
+}
+
+fn with_map<R>(f: impl FnOnce(&mut HashMap<TextureId, Arc<Replacement>>) -> R) -> R {
+    let mut held = BY_LEVEL.lock().unwrap();
+    let map = held.get_or_insert_default();
+    let result = f(map);
+    ENTRIES.store(map.len(), Relaxed);
+    result
+}
+
+/// The replacement noted against level `id`.
+pub fn of(id: TextureId) -> Option<Arc<Replacement>> {
+    if ENTRIES.load(Relaxed) == 0 {
+        return None;
+    }
+    with_map(|map| map.get(&id).cloned())
+}
+
+/// Level `id` is written or gone: its replacement no longer shows what it holds.
+pub fn forget(id: TextureId) {
+    if ENTRIES.load(Relaxed) != 0 {
+        with_map(|map| map.remove(&id));
+    }
+}
+
+/// Replacement `replacement` noted against level `id` (it holds the picture's 256 copy).
+pub fn note(id: TextureId, replacement: Arc<Replacement>) {
+    with_map(|map| map.insert(id, replacement));
+}
+
+/// A video level made from a system level: it draws what the system level's entry says, or
+/// nothing special when it has none.
+pub fn carry(system: TextureId, video: TextureId) {
+    if ENTRIES.load(Relaxed) == 0 {
+        return;
+    }
+    with_map(|map| match map.get(&system).cloned() {
+        Some(found) => {
+            map.insert(video, found);
+        }
+        None => {
+            map.remove(&video);
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn level(surface: u32) -> TextureId {
+        TextureId {
+            surface,
+            serial: 900_000 + surface,
+        }
+    }
+
+    fn replacement(width: u32, height: u32) -> Arc<Replacement> {
+        let rgb = vec![0x40u8; (width * height * 3) as usize];
+        let file = rc2k_core::gfx::png_write::encode_rgb(width, height, &rgb);
+        Arc::new(Replacement::new(file).unwrap())
+    }
+
+    /// An entry follows its system level to the video level that holds it, is dropped by a
+    /// write, and a video level made from a system level with none has none.
+    #[test]
+    fn an_entry_is_carried_and_dropped_with_its_level() {
+        let (system, video, other) = (level(9_001), level(9_002), level(9_003));
+        let big = replacement(8, 4);
+        assert_eq!((big.width, big.height), (8, 4));
+        note(system, big.clone());
+        carry(system, video);
+        assert_eq!(of(video).map(|r| r.serial), Some(big.serial));
+        forget(video);
+        assert!(of(video).is_none());
+        assert!(of(system).is_some());
+        note(other, replacement(2, 2));
+        carry(system, other);
+        assert_eq!(of(other).map(|r| r.serial), Some(big.serial));
+        forget(system);
+        carry(system, other);
+        assert!(of(other).is_none());
+    }
+
+    #[test]
+    fn a_replacement_is_decoded_from_its_file_and_costs_its_levels() {
+        let big = replacement(16, 16);
+        let picture = big.decode().unwrap();
+        assert_eq!(picture.pixels.len(), 256);
+        assert_eq!(big.gpu_bytes(), 16 * 16 * 4 * 4 / 3);
+        assert!(Replacement::new(b"not a picture at all".to_vec()).is_err());
+    }
+}
