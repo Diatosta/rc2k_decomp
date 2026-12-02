@@ -7,16 +7,28 @@ use crate::race::owner::Race;
 
 /// The window's text for the replay being viewed.
 fn text(race: &Race) -> String {
-    let made_with = race
+    let (made_with, stage) = race
         .replay
         .v2()
         .lock()
         .ext
         .as_ref()
-        .map(|e| e.mods.clone())
+        .map(|e| (e.mods.clone(), e.stage.clone()))
         .unwrap_or_default();
     let report = rc2k_core::mods::record::check(&made_with, &crate::mods::records());
-    rc2k_core::mods::record::describe(&report).join("\n")
+    let mut lines = rc2k_core::mods::record::describe(&report);
+    if let Some(stage) = stage {
+        let here = crate::mods::stage(&stage).is_some();
+        lines.push(format!(
+            "Made on the stage {stage} of a mod ({}).",
+            if here {
+                "this install has it"
+            } else {
+                "this install does not have it"
+            }
+        ));
+    }
+    lines.join("\n")
 }
 
 /// Shows the window and waits for it to be dismissed.

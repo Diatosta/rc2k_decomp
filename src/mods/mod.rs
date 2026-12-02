@@ -8,12 +8,16 @@
 //! The rules are `rc2k_core::mods`; this reads the folders and keeps the result.
 
 mod scan;
+pub mod stage_redirect;
 
 use rc2k_core::mods::assess::{Accepted, holds_text};
 use rc2k_core::mods::fingerprint::Fingerprint;
+use rc2k_core::mods::id::ContentId;
 use rc2k_core::mods::manifest::Version;
 use rc2k_core::mods::overlay::{FOLDER, Overlay};
+use rc2k_core::mods::rally::{Direction, Place, STAGES};
 use rc2k_core::mods::settings::ModList;
+use rc2k_core::mods::stage::StageDef;
 use rc2k_core::stage_edit::edits::EditList;
 use rc2k_core::stage_edit::merge::{ModLists, merge};
 use std::collections::BTreeMap;
@@ -131,6 +135,7 @@ pub fn start() {
     // drops the player's list.
     let list = saved_list().arranged(&names);
     let edits = put_edit_lists_together(&mut folders, &list);
+    refuse_rallies_without_their_stages(&mut folders, &list);
     let (overlay, ids) = in_force(&folders, &list);
     for row in rows_of(&folders, &list, &ids) {
         log(&describe(&row));
@@ -190,6 +195,40 @@ fn put_edit_lists_together(folders: &mut [Folder], list: &ModList) -> BTreeMap<u
         folders[n].result = Err(why);
     }
     merged.stages
+}
+
+/// Refuses, whole and with the reason, each mod in force that has a rally naming a stage of a
+/// mod that is not in force (not installed, switched off or refused itself). A refusal takes the
+/// refused mod's own stages away from the rallies of others, so it goes on until nothing changes.
+fn refuse_rallies_without_their_stages(folders: &mut [Folder], list: &ModList) {
+    loop {
+        let held: Vec<ContentId> = list
+            .enabled()
+            .filter_map(|id| folders.iter().find(|f| f.id == id)?.result.as_ref().ok())
+            .flat_map(|m| m.stages.iter().map(|s| s.content_id(&m.manifest.id)))
+            .collect();
+        let missing = list.enabled().find_map(|id| {
+            let folder = folders.iter().find(|f| f.id == id)?;
+            let accepted = folder.result.as_ref().ok()?;
+            accepted.rallies.iter().find_map(|rally| {
+                rally.first_missing_stage(&held).map(|(place, named)| {
+                    (
+                        folder.id.clone(),
+                        format!(
+                            "rallies/{}.toml: stage {place}: the stage {named} is not in a mod in force",
+                            rally.id
+                        ),
+                    )
+                })
+            })
+        });
+        let Some((id, why)) = missing else {
+            return;
+        };
+        if let Some(folder) = folders.iter_mut().find(|f| f.id == id) {
+            folder.result = Err(why);
+        }
+    }
 }
 
 /// The archives in force, to read files out of (`read_archived`).
@@ -348,6 +387,63 @@ pub fn records() -> Vec<rc2k_core::mods::record::ModRecord> {
         .collect()
 }
 
+/// A stage a mod in force adds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModStage {
+    /// `mod:stage`.
+    pub content_id: ContentId,
+    pub def: StageDef,
+    /// The behaviour fingerprint of the mod it comes from.
+    pub fingerprint: Fingerprint,
+    /// Whether the mod is an archive (its files are inside the `.zip`).
+    pub archive: bool,
+    /// Whether the stage has settings of its own (`localdat`) to lay over its base stage's.
+    pub has_prefs: bool,
+}
+
+/// The stages of the mods in force, in the mods' order and each mod's by name.
+pub fn stages() -> Vec<ModStage> {
+    let guard = state();
+    let Some(s) = guard.as_ref() else {
+        return Vec::new();
+    };
+    stages_in(&s.folders, &s.in_force)
+}
+
+fn stages_in(folders: &[Folder], in_force: &[String]) -> Vec<ModStage> {
+    in_force
+        .iter()
+        .filter_map(|id| folders.iter().find(|f| &f.id == id)?.result.as_ref().ok())
+        .flat_map(|accepted| {
+            accepted.stages.iter().map(|def| ModStage {
+                content_id: def.content_id(&accepted.manifest.id),
+                def: def.clone(),
+                fingerprint: accepted.fingerprint,
+                archive: accepted.archive,
+                has_prefs: accepted.keys.contains(&rc2k_core::mods::stage::key(
+                    &def.id,
+                    rc2k_core::mods::stage::PREFS,
+                )),
+            })
+        })
+        .collect()
+}
+
+/// The stage of a mod in force that `id` names.
+pub fn stage(id: &ContentId) -> Option<ModStage> {
+    stages().into_iter().find(|s| s.content_id == *id)
+}
+
+/// How a stage of a rally is driven: the game's stage it is (a stage of a mod: its base), which
+/// way, and the stage of a mod it stands for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RallyStage {
+    /// The place in the game's stage table.
+    pub track: u32,
+    pub direction: Direction,
+    pub mod_stage: Option<ModStage>,
+}
+
 /// A rally a mod in force adds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModRally {
@@ -356,6 +452,8 @@ pub struct ModRally {
     /// The behaviour fingerprint of the mod it comes from.
     pub fingerprint: Fingerprint,
     pub rally: rc2k_core::mods::rally::Rally,
+    /// Each stage as it is driven.
+    pub stages: [RallyStage; STAGES],
 }
 
 /// The rallies of the mods in force, in the mods' order and each mod's rallies by name: the
@@ -365,14 +463,34 @@ pub fn rallies() -> Vec<ModRally> {
     let Some(s) = guard.as_ref() else {
         return Vec::new();
     };
+    let stages = stages_in(&s.folders, &s.in_force);
     s.in_force
         .iter()
         .filter_map(|id| s.folders.iter().find(|f| &f.id == id)?.result.as_ref().ok())
         .flat_map(|accepted| {
-            accepted.rallies.iter().map(|rally| ModRally {
+            let stages = &stages;
+            accepted.rallies.iter().map(move |rally| ModRally {
                 id: rally.content_id(&accepted.manifest.id),
                 fingerprint: accepted.fingerprint,
                 rally: rally.clone(),
+                stages: std::array::from_fn(|n| {
+                    let stage = &rally.stages[n];
+                    let (track, mod_stage) = match &stage.place {
+                        Place::Game { track, .. } => (*track, None),
+                        Place::Mod(named) => {
+                            let found = stages
+                                .iter()
+                                .find(|m| m.content_id == *named)
+                                .expect("checked when the mods were put together");
+                            (found.def.base_track, Some(found.clone()))
+                        }
+                    };
+                    RallyStage {
+                        track,
+                        direction: stage.direction,
+                        mod_stage,
+                    }
+                }),
             })
         })
         .collect()

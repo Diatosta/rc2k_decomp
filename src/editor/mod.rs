@@ -16,6 +16,6 @@ mod state;
 #[cfg(debug_ui)]
 pub use panel::build as build_panel;
 #[cfg(debug_ui)]
-pub use run::{ask, chosen_stage, serve, step_stage};
+pub use run::{ask, chosen_label, serve, step_stage};
 #[cfg(debug_ui)]
 pub use state::active;

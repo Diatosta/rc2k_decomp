@@ -1,9 +1,11 @@
 //! Saving the edits into a mod: the folder `mods/<id>/` (made, with its manifest, when it is not
-//! there) gets the stage's edit list. A mod that is an archive is refused: archives are read,
-//! never written.
+//! there) gets the stage's edit list, or, for a stage of the mod's own, its course file. A mod that
+//! is an archive is refused: archives are read, never written.
 
 use rc2k_core::mods::id::ModId;
 use rc2k_core::mods::overlay::FOLDER;
+use rc2k_core::mods::stage::{self, StageDef};
+use rc2k_core::stage_edit::check::course_problem;
 use rc2k_core::stage_edit::edits::{EditList, file_name};
 use rc2k_core::stage_edit::mod_folder::manifest_text;
 use std::path::PathBuf;
@@ -22,10 +24,19 @@ fn list_file(root: &std::path::Path, id: &ModId, stage: u32) -> PathBuf {
     path
 }
 
-/// Writes `list` into the mod `mod_id`: the line to tell the player. A list with nothing in it
-/// takes the mod's file away. Refused, with the reason: a name that is not a mod's, an archive,
-/// a folder that is not a mod's, a file that cannot be written.
-pub fn save(list: &EditList, mod_id: &str) -> Result<String, String> {
+/// A mod folder the editor may write into.
+struct Opened {
+    id: ModId,
+    root: PathBuf,
+    folder: PathBuf,
+    /// The folder was made now, with its manifest.
+    made: bool,
+}
+
+/// The mod `mod_id`'s folder, made with a manifest when it is not there. Refused, with the
+/// reason: a name that is not a mod's, an archive, a folder that is not a mod's, a folder that
+/// cannot be made.
+fn open_mod(mod_id: &str) -> Result<Opened, String> {
     let id = ModId::new(mod_id).map_err(|e| format!("the mod's name: {e}"))?;
     let root = mods_root()?;
     let folder = root.join(id.to_string());
@@ -48,6 +59,28 @@ pub fn save(list: &EditList, mod_id: &str) -> Result<String, String> {
             .map_err(|e| format!("mods/{id} cannot be made: {e}"))?;
         made = true;
     }
+    Ok(Opened {
+        id,
+        root,
+        folder,
+        made,
+    })
+}
+
+/// What the player is told after a save, about the mod being new.
+fn restart_note(made: bool) -> &'static str {
+    if made {
+        " (a new mod: switch it on in the advanced options, and start again)"
+    } else {
+        " (start again for the game to see it)"
+    }
+}
+
+/// Writes `list` into the mod `mod_id`: the line to tell the player. A list with nothing in it
+/// takes the mod's file away. Refused, with the reason: a name that is not a mod's, an archive,
+/// a folder that is not a mod's, a file that cannot be written.
+pub fn save(list: &EditList, mod_id: &str) -> Result<String, String> {
+    let Opened { id, root, made, .. } = open_mod(mod_id)?;
     let file = list_file(&root, &id, list.stage);
     if list.is_empty() {
         if file.exists() {
@@ -62,19 +95,57 @@ pub fn save(list: &EditList, mod_id: &str) -> Result<String, String> {
     std::fs::create_dir_all(parent)
         .and_then(|()| std::fs::write(&file, list.to_text()))
         .map_err(|e| format!("{}: {e}", file.display()))?;
-    let note = if made {
-        " (a new mod: switch it on in the advanced options, and start again)"
-    } else {
-        " (start again for the game to see it)"
-    };
     Ok(format!(
-        "saved the edits of stage {} in mods/{id}: {} face(s) taken away, {} point(s) moved, {} face(s) and {} point(s) added, {} look(s) changed{note}",
+        "saved the edits of stage {} in mods/{id}: {} face(s) taken away, {} point(s) moved, {} face(s) and {} point(s) added, {} look(s) changed{}",
         list.stage,
         list.removed.len(),
         list.moved.len(),
         list.added_faces.len(),
         list.added_points.len(),
-        list.changed.len()
+        list.changed.len(),
+        restart_note(made)
+    ))
+}
+
+/// A whole stage written into the mod `mod_id`: `stages/<name>/cdat00c` is `course`, and the
+/// manifest `stages/<name>/stage.toml` is made when the stage is not there (`display` and `base`
+/// are for it). With `new` the stage must not be there yet. Refused, with the reason, a course the
+/// game cannot run as a stage or a stage that is there when it is to be new.
+pub fn save_stage(
+    mod_id: &str,
+    name: &str,
+    display: &str,
+    base: u32,
+    course: &[u8],
+    new: bool,
+) -> Result<String, String> {
+    let id = ModId::new(mod_id).map_err(|e| format!("the mod's name: {e}"))?;
+    // Checked before anything is written: the manifest as the game will read it, the course as the
+    // game will run it.
+    let manifest = StageDef::manifest_text(display, base);
+    StageDef::parse(&id, name, &manifest)?;
+    if let Some(why) = course_problem(course) {
+        return Err(why);
+    }
+    let Opened { folder, made, .. } = open_mod(mod_id)?;
+    let stage_folder = folder.join("stages").join(name);
+    if new && stage_folder.exists() {
+        return Err(format!(
+            "mods/{id} has a stage {name} already: open it to change it, or give the new one another name"
+        ));
+    }
+    std::fs::create_dir_all(&stage_folder)
+        .and_then(|()| std::fs::write(stage_folder.join(stage::COURSE), course))
+        .map_err(|e| format!("{}: {e}", stage_folder.display()))?;
+    let manifest_file = stage_folder.join(stage::MANIFEST);
+    if !manifest_file.exists() {
+        std::fs::write(&manifest_file, manifest)
+            .map_err(|e| format!("{}: {e}", manifest_file.display()))?;
+    }
+    Ok(format!(
+        "saved the stage {id}:{name} (made from stage {base}) in mods/{id}, {} bytes{}",
+        course.len(),
+        restart_note(made)
     ))
 }
 

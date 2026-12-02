@@ -153,7 +153,10 @@ impl arcade::Arcade for Game<'_> {
             }
             Step::RepairCar => crate::service::repair_parts::repair_car_in(menus)?,
             // The repair's result is not used: the race starts from 0.
-            Step::Race => crate::race::single_rally_race::single_rally_race(self.owners, 0, 2)?,
+            Step::Race => {
+                crate::mods::stage_redirect::clear();
+                crate::race::single_rally_race::single_rally_race(self.owners, 0, 2)?;
+            }
             Step::ScoreStage => a::score_arcade_stage(menus)?,
             Step::ResultsLoop => self.screen(ScreenId::ArcadeResults)?,
             Step::KeepStageBest => {

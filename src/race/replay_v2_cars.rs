@@ -60,5 +60,6 @@ pub(super) fn cars_of_race(race: &Race, net: &Net, menus: &crate::menu::owner::M
     Extension {
         cars: entries,
         mods: crate::mods::records(),
+        stage: crate::mods::stage_redirect::current().map(|s| s.content_id),
     }
 }

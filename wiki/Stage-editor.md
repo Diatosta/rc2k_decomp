@@ -8,10 +8,12 @@ gauges, map). You pick faces of the stage with the mouse or a gamepad, read what
 away or put them back, move them (or a single corner), add faces and walls, change their textures, and
 save the changes into a [mod](Mods) as an edit list. The stage with that mod switched on loads with
 those faces gone, those points moved, those faces and walls added and those textures changed; with the
-mod off, or with no mod, it loads as the game has it, byte for byte.
+mod off, or with no mod, it loads as the game has it, byte for byte. It can also make a **new stage** into a
+mod, flat ground with a straight road or a copy of a stage, and open and save the stages a mod has, as whole
+courses ([New stages](#new-stages)).
 
-The editor's steps so far are taking faces and objects away, moving faces and corners, adding faces
-and walls, and changing textures. New stages come in later steps. The editor is part of the builds that have the
+The editor's steps are taking faces and objects away, moving faces and corners, adding faces
+and walls, changing textures, and new stages. The editor is part of the builds that have the
 [debug window](The-debug-window) (the 64-bit desktop builds: it draws its panel with the same
 toolkit); the advanced page has no stage editor row on the handheld, the phones, the web build and
 the 32-bit Windows build.
@@ -19,7 +21,8 @@ the 32-bit Windows build.
 ## Opening it
 
 Options, Advanced, the second part: the last row, "stage editor". Its value is the stage's number
-(the courses the game has; the left and right keys step through them) and Enter opens it. The stage
+(the courses the game has; the left and right keys step through them) and, after them, the stages the mods in
+force have (`mod:name (41)`: the mod's stage and the game's stage it is driven as); Enter opens it. The stage
 loads as for a race, with its loading picture, then the editor draws it.
 
 Escape, or the Close button, leaves for the menus. Nothing is saved on leaving: the panel's
@@ -51,7 +54,7 @@ With a gamepad connected a cross is drawn at the middle of the screen: it is the
 | A | Pick the face (in the corner mode, the corner; with the new-face or wall tool, the corner or point) under the cross |
 | X | The next face under the cross |
 | B | Take the face away, or put it back |
-| Y | The move tool's mode: faces selected / one corner |
+| Y | The move tool's mode: faces selected / one corner; with the new-face or wall tool, makes the face or the wall of the corners or points picked |
 | Left / right shoulder | Undo / redo |
 | D-pad | Nudge the selection: left / right along x, up / down along z |
 | Left / right stick press | Nudge down / up (y) |
@@ -200,7 +203,9 @@ new mod is off until it is switched on on the advanced page (and, like every mod
 next start). A mod that is a `.zip` is refused: archives are read, never written. The list is the
 whole of the stage's edits, so a face put back after an earlier save disappears from the file at the
 next save, and a list with nothing in it removes the file. The saved list says what it holds: faces taken away,
-points moved, faces and points added, looks changed.
+points moved, faces and points added, looks changed. A point added for a face that was deleted again is left
+out of the saved list (the others numbered anew), and a face that uses a texture the stage's table has no entry
+for is refused when saved and when the stage loads.
 
 If several mods hold an edit list for the same stage they are all applied, in the mods' order,
 as long as no two of them change the same thing: every face number and point number is the stage
@@ -212,6 +217,46 @@ holds for a face whose look two lists both change, and for two lists that both *
 added ones are numbered after the file's own, so two lists that add would number them alike): the later mod
 is refused. A list that adds can sit beside lists that only take away, move or change. The
 editor itself starts from the list of the one mod it saves into.
+
+## New stages
+
+A new stage is a **stage of a mod**: the folder `stages/<name>/` of the mod holds
+
+| File | What it is |
+| --- | --- |
+| `stage.toml` | `name = "Flat Test"` (what the stage is called, at most 28 plain ASCII characters) and `base = 41`, one of the game's 36 stages. |
+| `cdat00c` | The course, unpacked, in the game's own file format ([Course files](Course-files)). |
+| `localdat` | (Optional.) Settings laid over the base stage's, as `srclvls/levelNN/localdat` is. |
+
+The new stage is driven **as its base stage**: its texts, map, pictures, co-driver, class times, light, fog,
+sky, textures and objects (`localdat`) are the base stage's, and only the course is the mod's. A
+stage of a mod is raced from a [rally of the mod](Mods#rallies-made-of-the-games-stages) that names it
+(`stage = "name"`, or `stage = "mod:name"` for another mod's), or opened again in the editor (the stage choice
+lists the stages of the mods after the game's courses, `mod:name (41)`). The files are the mod's data
+files, so they belong to its fingerprint: a replay or a saved game made on the stage is played back only with the
+same stage, and a replay made on one says so (the replay checker names the stage).
+
+**Making one.** Open any stage of the game, open the panel's "New stage of a mod from this one", say what it is
+made of, give it a name and a "shown as" and press "Create the stage in the mod" (the mod is the panel's "Mod" field):
+
+- *Flat ground with a straight road*: tiles of 8 units, six tiles of ground each side of an eight-unit road, a
+  route of checkpoints along it both ways (seven checkpoints to the start line, a split about every 30
+  checkpoints, a finish, seven after it) and a replay camera every 24 checkpoints. The road's and the ground's
+  look are the opened stage's (its road, the commonest ground beside it). The number of checkpoints of road is
+  the field's (8 to 4000, about eight units each).
+- *A copy of this stage as it is now*, with the edits made so far in it. The copy holds the game's own course data
+  (made from the player's own files): keep it to yourself and do not share a mod that has one.
+
+The stage is written into the mod (a mod that is not there is made, off until it is switched on and the
+game started again, like any new mod), refused if the mod already has a stage of that name, and the editor goes
+on in it, loaded again from the saved file: from then on the panel saves the **whole course** ("Save the
+stage"), with every edit in it (faces taken away left out), and undo starts again from the saved file.
+
+**What a saved stage must be.** The course must be one the game can run: a course file of up to 15 MB
+(the room the game has; there is no extended format yet, a course that is larger is refused with the reason),
+both routes (forwards, 0x3E, and backwards, 0x3D) with a first checkpoint and a chain of at least two and at most
+5144 checkpoints, a timed place on each, and every texture of its faces in the stage's texture table. The mod
+is refused whole at start, naming the file, when its stage is not.
 
 ## The edit list
 

@@ -1,0 +1,164 @@
+//! The stage of a mod the next race, or the stage the editor has open, is driven on. The game
+//! names a stage by its number and finds its course and settings by that number
+//! (`srclvls\level41\cdat00c`); a stage of a mod is driven as its base stage (so everything the
+//! game keeps by stage number is the base stage's) and only these files are the mod's: while a
+//! stage of a mod is selected, a read of the base stage's course (and of its settings laid over
+//! the stage's own, when the mod has them) finds the mod's file.
+//!
+//! The selection is made where the stage choice shows a stage (`select`), taken away where a race
+//! of another kind begins or ends (`clear`), and put by a replay that was made on a stage of a mod
+//! (`select` again, by its content id). Nothing else about a stage's number is changed.
+
+use super::ModStage;
+use rc2k_core::mods::overlay::{ARCHIVE_ENDING, FOLDER, key};
+use rc2k_core::mods::stage::{self, StageDef};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// A stage of a mod selected for the next load.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Selected {
+    pub content_id: rc2k_core::mods::id::ContentId,
+    pub def: StageDef,
+    /// The game's path of the course file the base stage's is read as.
+    base_course: String,
+    /// The same for the settings the stage lays over the base's, when it has them.
+    base_prefs: Option<String>,
+    /// Where the mod's files are, as a path from the game's folder: `mods\<id>\stages\<name>\`.
+    folder: String,
+}
+
+/// Whether anything is selected: read by every path the game resolves, so a lock is taken only
+/// while it is.
+static ANY: AtomicBool = AtomicBool::new(false);
+
+static SELECTED: Mutex<Option<Selected>> = Mutex::new(None);
+
+fn lock() -> std::sync::MutexGuard<'static, Option<Selected>> {
+    SELECTED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The key the game reads a course by (`srclvls/level41/cdat00c`) and its settings by.
+fn base_key(course: u32, file: &str) -> String {
+    format!("srclvls/level{course:02}/{file}")
+}
+
+impl Selected {
+    pub fn of(stage: &ModStage) -> Selected {
+        let ending = if stage.archive { ARCHIVE_ENDING } else { "" };
+        Selected {
+            content_id: stage.content_id.clone(),
+            def: stage.def.clone(),
+            base_course: base_key(stage.def.base_course, stage::COURSE),
+            base_prefs: stage
+                .has_prefs
+                .then(|| base_key(stage.def.base_course, stage::PREFS)),
+            folder: format!(
+                "{FOLDER}\\{}{ending}\\{}\\{}\\",
+                stage.content_id.mod_id,
+                stage::FOLDER.trim_end_matches('/'),
+                stage.def.id
+            ),
+        }
+    }
+
+    /// The path of the mod's file that stands for the game's `path`, if one does.
+    fn replaced(&self, path: &[u8]) -> Option<Vec<u8>> {
+        let asked = key(path)?;
+        let file = if asked == self.base_course {
+            stage::COURSE
+        } else if self.base_prefs.as_deref() == Some(asked.as_str()) {
+            stage::PREFS
+        } else {
+            return None;
+        };
+        // The file's name as the game wrote it, after the folder it is in.
+        let name = &path[path.len() - file.len()..];
+        Some([self.folder.as_bytes(), name].concat())
+    }
+}
+
+/// Selects the stage `stage` of a mod (none: the game's own), whatever was selected before.
+pub fn select(stage: Option<&ModStage>) {
+    let selected = stage.map(Selected::of);
+    ANY.store(selected.is_some(), Ordering::Release);
+    *lock() = selected;
+}
+
+/// Nothing selected.
+pub fn clear() {
+    select(None);
+}
+
+/// The stage selected, if one is.
+pub fn current() -> Option<Selected> {
+    if !ANY.load(Ordering::Acquire) {
+        return None;
+    }
+    lock().clone()
+}
+
+/// The path the mod's file has when `path`, as the game asks for it, is one the selected stage
+/// replaces; `None` for every other path (the usual case, which costs a flag's read).
+pub fn redirect(path: &[u8]) -> Option<Vec<u8>> {
+    if !ANY.load(Ordering::Acquire) {
+        return None;
+    }
+    lock().as_ref()?.replaced(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rc2k_core::mods::fingerprint::Fingerprint;
+
+    fn flat(archive: bool, has_prefs: bool) -> ModStage {
+        let id: rc2k_core::mods::id::ModId = "flats".parse().unwrap();
+        let def = StageDef::parse(&id, "flat", "name = \"Flat\"\nbase = 41\n").unwrap();
+        ModStage {
+            content_id: def.content_id(&id),
+            def,
+            fingerprint: Fingerprint(1),
+            archive,
+            has_prefs,
+        }
+    }
+
+    #[test]
+    fn the_base_stages_course_is_the_mods_while_it_is_selected() {
+        let s = Selected::of(&flat(false, false));
+        assert_eq!(
+            s.replaced(b"srclvls\\Level41\\CDAT00C").unwrap(),
+            b"mods\\flats\\stages\\flat\\CDAT00C"
+        );
+        // Another stage's course, the packed copy and the settings (it has none) are the game's.
+        assert_eq!(s.replaced(b"srclvls\\level42\\cdat00c"), None);
+        assert_eq!(s.replaced(b"files\\levels\\level41\\cdat00c.sq"), None);
+        assert_eq!(s.replaced(b"srclvls\\level41\\localdat"), None);
+    }
+
+    #[test]
+    fn the_settings_are_laid_over_only_when_the_mod_has_them_and_an_archives_are_inside_it() {
+        let s = Selected::of(&flat(true, true));
+        assert_eq!(
+            s.replaced(b"srclvls\\level41\\localdat").unwrap(),
+            b"mods\\flats.zip\\stages\\flat\\localdat"
+        );
+        // The game's own settings of the base stage are still read first.
+        assert_eq!(s.replaced(b"files\\levels\\level41\\localdat"), None);
+    }
+
+    #[test]
+    fn selecting_and_clearing() {
+        let _lock = crate::test_support::test_lock();
+        assert_eq!(redirect(b"srclvls\\level41\\cdat00c"), None);
+        select(Some(&flat(false, false)));
+        assert!(redirect(b"srclvls\\level41\\cdat00c").is_some());
+        assert_eq!(current().unwrap().content_id.to_string(), "flats:flat");
+        clear();
+        assert_eq!(redirect(b"srclvls\\level41\\cdat00c"), None);
+        assert_eq!(current(), None);
+    }
+}

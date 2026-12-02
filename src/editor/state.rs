@@ -133,9 +133,69 @@ pub struct Facts {
     pub lines: Vec<String>,
 }
 
+/// What the editor's edits are saved as.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Target {
+    /// An edit list of a stage of the game, in a mod.
+    Edits,
+    /// A whole stage of a mod: its course file, with every edit in it.
+    Stage(StageTarget),
+}
+
+/// The stage of a mod the editor works on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StageTarget {
+    /// The stage's name in its mod (its folder `stages/<name>`).
+    pub name: String,
+    /// What the stage choice shows it as.
+    pub display: String,
+}
+
+/// How a new stage is made from the stage open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NewKind {
+    /// The course as it is in the editor now.
+    Copy,
+    /// Flat ground with a straight road, in the look of this stage's road and ground.
+    Flat,
+}
+
+/// What the panel asks for a new stage.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewStageForm {
+    pub kind: NewKind,
+    pub name: String,
+    pub display: String,
+    /// The checkpoints between the start line and the finish line, for a flat stage.
+    pub span: i32,
+    /// The stage is to be made now (the run loop does it, where the race is).
+    pub create: bool,
+}
+
+impl Default for NewStageForm {
+    fn default() -> Self {
+        Self {
+            kind: NewKind::Flat,
+            name: "new-stage".to_owned(),
+            display: "New Stage".to_owned(),
+            span: 120,
+            create: false,
+        }
+    }
+}
+
 /// The stage being edited.
 pub struct Editor {
+    /// The game's stage the scene is of: for a stage of a mod, its base stage.
     pub stage: u32,
+    pub target: Target,
+    pub form: NewStageForm,
+    /// The course file the editor is to begin again from (a stage of a mod just saved or made).
+    pub rebase: Option<Vec<u8>>,
+    /// The line the panel ends with is to stay through the next load of the scene.
+    pub keep_message: bool,
+    /// The stage's texture table (`localdat`'s 256 texture numbers: 0 for none).
+    pub texture_table: [u32; 256],
     /// The course file as the game holds it.
     pub image: CourseImage,
     pub session: Session,

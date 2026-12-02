@@ -168,7 +168,7 @@ fn draw_settings(
             Kind::Flag { .. } => own(if values.flags[n] { id::ON } else { id::OFF }),
             // The stage editor's row: the stage to open.
             #[cfg(debug_ui)]
-            Kind::Extra => decimal(crate::editor::chosen_stage(), Pad::None),
+            Kind::Extra => crate::editor::chosen_label(),
             // An action: no value beside the name.
             #[cfg(not(debug_ui))]
             Kind::Extra => Vec::new(),

@@ -16,4 +16,5 @@ pub mod rally;
 pub mod rally_records;
 pub mod record;
 pub mod settings;
+pub mod stage;
 pub mod zip;

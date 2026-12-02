@@ -51,6 +51,34 @@ pub fn every_car_kinds(race: &Race) -> Option<Vec<u32>> {
         .and_then(rc2k_core::race::replay_v2::Extension::heard_kinds)
 }
 
+/// The stage of a mod the replay was made on, in force for its load; the game's own stage when it
+/// was made on one. Refused, naming it, when the replay was made on a stage of a mod this
+/// install does not have switched on: its course would be another stage's.
+fn select_replays_stage(race: &Race) -> Result<(), Refused> {
+    let named = race
+        .replay
+        .v2()
+        .lock()
+        .ext
+        .as_ref()
+        .and_then(|e| e.stage.clone());
+    let Some(named) = named else {
+        crate::mods::stage_redirect::clear();
+        return Ok(());
+    };
+    let Some(stage) = crate::mods::stage(&named) else {
+        crate::program_log::log(&format!(
+            "replay: made on the stage {named} of a mod that is not in force"
+        ));
+        return Err(crate::errors::Recover(
+            "This replay was made on a stage of a mod that is not switched on (see rc2k.log).",
+        )
+        .into());
+    };
+    crate::mods::stage_redirect::select(Some(&stage));
+    Ok(())
+}
+
 pub fn viewer_load_stage(race: &'static Race, o: Owners<'static>) -> Result<(), Refused> {
     let (gfx, sound, scene) = (o.gfx, o.sound, o.scene);
     let shared = &race.shared;
@@ -104,6 +132,7 @@ pub fn viewer_load_stage(race: &'static Race, o: Owners<'static>) -> Result<(), 
             shared.replay_file().viewer_fonts_built.set(1);
         }
         crate::race::read_replay_header::read_replay_header(race);
+        select_replays_stage(race)?;
         { stage_loading::load_stage(race, o) }?;
         race_end::reset_race_sounds(&race_end::SoundVars::game(sound), o)?;
         crate::race::viewer_palettes::viewer_palettes(shared, scene, gfx, o.system)?;

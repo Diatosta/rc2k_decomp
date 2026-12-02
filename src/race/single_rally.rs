@@ -315,7 +315,10 @@ pub fn single_rally_race(
     start: u32,
     kind: u32,
 ) -> Result<(), Refused> {
-    guarded(o, start, kind, &mut |call| step(o, call))?;
+    let result = guarded(o, start, kind, &mut |call| step(o, call));
+    // The stage of a mod was for this race: the stage choice selects it again for the next.
+    crate::mods::stage_redirect::clear();
+    result?;
     crate::menu::launch::race_over(o);
     Ok(())
 }

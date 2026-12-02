@@ -7,10 +7,11 @@
 //! turns the camera.
 
 use super::save;
-use super::state::{self, Drag, Editor, Mode, SPEEDS, Tool};
+use super::state::{self, Drag, Editor, Mode, NewKind, SPEEDS, StageTarget, Target, Tool};
 use crate::owners::Owners;
 use dear_imgui_rs::{Condition, MouseButton, TreeNodeFlags, Ui};
 use rc2k_core::stage_edit::build::{self, Corner, Plan};
+use rc2k_core::stage_edit::check::texture_problem;
 use rc2k_core::stage_edit::describe::surface_name;
 use rc2k_core::stage_edit::edits::can_remove;
 use rc2k_core::stage_edit::handle::{self, Axis};
@@ -146,16 +147,75 @@ pub(super) fn redo(editor: &mut Editor) {
     said(editor, did, "nothing to redo");
 }
 
-/// The edits saved into the mod named in the panel.
+/// The edits saved into the mod named in the panel: the edit list of a stage of the game, or the
+/// whole course of a stage of the mod's.
 pub(super) fn save_now(editor: &mut Editor) {
-    editor.message = match save::save(editor.session.list(), &editor.mod_id) {
-        Ok(done) => {
-            editor.session.saved();
-            done
+    let saved = match &editor.target {
+        Target::Edits => save_edits(editor),
+        Target::Stage(stage) => {
+            let (name, display) = (stage.name.clone(), stage.display.clone());
+            save_stage(editor, &name, &display, false)
         }
+    };
+    editor.message = match saved {
+        Ok(done) => done,
         Err(why) => format!("not saved: {why}"),
     };
     crate::program_log::log(&format!("editor: {}", editor.message));
+}
+
+/// The edit list saved: without the points no added face uses, with every texture it names in the
+/// stage's table.
+fn save_edits(editor: &mut Editor) -> Result<String, String> {
+    let list = editor.session.list().without_unused_points();
+    list.check_textures(&editor.texture_table)
+        .map_err(|e| e.0)?;
+    let done = save::save(&list, &editor.mod_id)?;
+    editor.session.saved();
+    Ok(done)
+}
+
+/// The course file the editor's image makes: the faces taken away left out.
+pub(super) fn course_file(editor: &Editor) -> Vec<u8> {
+    let removed = &editor.session.list().removed;
+    editor
+        .image
+        .pack_keeping(|n, _| !removed.contains_key(&(n as u32)))
+        .file
+}
+
+/// The stage `name` saved into the mod named in the panel, as its whole course; the editor then
+/// goes on from the file saved (`run`'s rebase). `new`: the stage must not be in the mod yet.
+pub(super) fn save_stage(
+    editor: &mut Editor,
+    name: &str,
+    display: &str,
+    new: bool,
+) -> Result<String, String> {
+    if let Some(why) = texture_problem(&editor.image, &editor.texture_table) {
+        return Err(why);
+    }
+    let file = course_file(editor);
+    put_stage(editor, name, display, file, new)
+}
+
+/// The course `file` saved as the stage `name` of the mod named in the panel, the editor going on
+/// from it.
+pub(super) fn put_stage(
+    editor: &mut Editor,
+    name: &str,
+    display: &str,
+    file: Vec<u8>,
+    new: bool,
+) -> Result<String, String> {
+    let done = save::save_stage(&editor.mod_id, name, display, editor.stage, &file, new)?;
+    editor.target = Target::Stage(StageTarget {
+        name: name.to_owned(),
+        display: display.to_owned(),
+    });
+    editor.rebase = Some(file);
+    editor.keep_message = true;
+    Ok(done)
 }
 
 /// The next face the last click met, farther along its line of sight.
@@ -1077,6 +1137,51 @@ fn tools(ui: &Ui, editor: &mut Editor) {
     }
 }
 
+/// The stage of a mod: what the editor saves as, and the form for a new stage from the one open.
+fn stage_ui(ui: &Ui, editor: &mut Editor) {
+    if let Target::Stage(stage) = &editor.target {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text(format!(
+            "A stage of the mod {}: {} (the game's stage {}). Saving writes its whole course.",
+            editor.mod_id, stage.name, editor.stage
+        ));
+        return;
+    }
+    if !ui.collapsing_header("New stage of a mod from this one", TreeNodeFlags::empty()) {
+        return;
+    }
+    {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_disabled(
+            "Makes a stage in the mod named below (its field is further down), with this stage's texts, map, pictures and \
+             settings. It is raced after the game starts again, from a rally of the mod (rallies/<name>.toml).",
+        );
+    }
+    let mut kind = usize::from(editor.form.kind == NewKind::Copy);
+    if ui.combo_simple_string(
+        "Made of",
+        &mut kind,
+        &[
+            "Flat ground with a straight road",
+            "A copy of this stage as it is now",
+        ],
+    ) {
+        editor.form.kind = if kind == 0 {
+            NewKind::Flat
+        } else {
+            NewKind::Copy
+        };
+    }
+    ui.input_text("Stage name", &mut editor.form.name).build();
+    ui.input_text("Shown as", &mut editor.form.display).build();
+    if editor.form.kind == NewKind::Flat {
+        ui.input_int("Checkpoints of road", &mut editor.form.span);
+    }
+    if ui.button("Create the stage in the mod") {
+        editor.form.create = true;
+    }
+}
+
 /// A place in units as the panel writes it.
 fn units_text(p: Point) -> String {
     let u = |v: i32| f64::from(v) / f64::from(UNIT);
@@ -1251,6 +1356,8 @@ fn window(ui: &Ui, editor: &mut Editor) {
             ui.separator();
             tools(ui, editor);
             ui.separator();
+            stage_ui(ui, editor);
+            ui.separator();
             if ui.collapsing_header("Textures of the stage", TreeNodeFlags::empty()) {
                 textures_ui(ui, editor);
             }
@@ -1262,8 +1369,8 @@ fn window(ui: &Ui, editor: &mut Editor) {
             if editor.pad_seen {
                 let _wrap = ui.push_text_wrap_pos(0.0);
                 ui.text_disabled(
-                    "Pad: A pick, B take away / put back, X next face, Y faces / corner, shoulders undo / redo, \
-                     D-pad and stick presses nudge, Start saves, Back and Start close.",
+                    "Pad: A pick, B take away / put back, X next face, Y faces / corner (with the new face or wall tool: make it), \
+                     shoulders undo / redo, D-pad and stick presses nudge, Start saves, Back and Start close.",
                 );
             }
             if ui.collapsing_header("Keys and gamepad", TreeNodeFlags::empty()) {
@@ -1282,16 +1389,20 @@ fn window(ui: &Ui, editor: &mut Editor) {
                 );
                 ui.text(
                     "Gamepad: the left stick flies, the right stick turns, the triggers go down / up, A picks at the cross, \
-                     B takes away, X next face, Y faces / corner, the shoulders undo / redo, the D-pad nudges x / z, \
+                     B takes away, X next face, Y faces / corner (or makes the new face or wall), the shoulders undo / redo, the D-pad nudges x / z, \
                      the stick presses y, Back the speed, Start saves, Back and Start together close.",
                 );
             }
             ui.separator();
             ui.input_text("Mod", &mut editor.mod_id).build();
+            let what = match editor.target {
+                Target::Edits => "Save into the mod",
+                Target::Stage(_) => "Save the stage",
+            };
             if ui.button(if editor.session.changed() {
-                "Save into the mod (Ctrl+S) *"
+                format!("{what} (Ctrl+S) *")
             } else {
-                "Save into the mod (Ctrl+S)"
+                format!("{what} (Ctrl+S)")
             }) {
                 save_now(editor);
             }

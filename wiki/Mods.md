@@ -174,6 +174,22 @@ course = 22
 # ... four more
 ```
 
+A stage may instead be one a mod adds (`stages/<name>/`, made in the [Stage editor](Stage-editor#new-stages)):
+
+```toml
+[[stage]]
+stage = "flat"               # a stage of this mod, or `othermod:flat` of another in force
+direction = "forward"
+```
+
+A stage has either `course` or `stage`. A stage of a mod is driven as its base stage (`base` in its `stage.toml`):
+its name, description, map, weather and pictures are the base's, its course is the mod's. A mod whose rally names a
+stage no mod in force has is refused whole, with the reason; the best times of a rally's stage are the rally's own,
+as for the game's stages. A stage of a mod is part of the mod's fingerprint, and a replay made on one keeps its
+content id (`mod:name`) in its own format's `STGE` section, with the file marked as modded so that a program that
+does not know mods refuses it: played back, the stage's course is the mod's (a replay of a stage whose mod is not
+switched on is refused, naming it).
+
 A stage keeps the original's name, description, map, weather and pictures. The file is one of the mod's data files,
 so it is part of the mod's fingerprint, and a file that is not a rally the game can run (a course that is not one of
 the 36, a direction that is neither, not six stages, a name too long or not ASCII) refuses its mod, naming the file

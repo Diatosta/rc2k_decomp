@@ -65,8 +65,13 @@ pub fn resolve_path(
 
 /// The path as the game would open it to read (`path` without its NUL): the path itself if it
 /// is used as it is, else the resolved path, written to this thread's buffer; in the folder of
-/// the mod that holds the file, if one does. Without a NUL.
+/// the mod that holds the file, if one does (or the stage of a mod selected, `mods::stage_redirect`).
+/// Without a NUL.
 pub fn resolve(path: &[u8]) -> Result<Vec<u8>, BadInput> {
+    // A file the stage of a mod selected stands for is the mod's, under the same base.
+    if let Some(moved) = crate::mods::stage_redirect::redirect(path) {
+        return resolve_with(&moved, None);
+    }
     resolve_with(path, crate::files::mod_overlay::get())
 }
 

@@ -23,6 +23,7 @@
 //! The blocks are packed by runs and indexed as the first format's are, so the viewer's cutting,
 //! pasting and camera editing work on them unchanged.
 
+use crate::mods::id::ContentId;
 use crate::mods::record::{self, ModRecord};
 use crate::race::replay::HEADER_MAGIC;
 
@@ -492,12 +493,16 @@ pub struct Extension {
     pub cars: Vec<CarEntry>,
     /// The mods in force when the race was made, in their order (none: the game's own files).
     pub mods: Vec<ModRecord>,
+    /// The stage of a mod the race was driven on (`mod:stage`): the stage is the game's stage of
+    /// the header with that stage's course in its place. None for a stage of the game.
+    pub stage: Option<ContentId>,
 }
 
 const TAG_CARS: [u8; 4] = *b"CARS";
 const TAG_BLKS: [u8; 4] = *b"BLKS";
 const TAG_NEXT: [u8; 4] = *b"NEXT";
 const TAG_MODS: [u8; 4] = *b"MODS";
+const TAG_STAGE: [u8; 4] = *b"STGE";
 
 /// What the sound for more than two cars and the split-screen replay use, in words: kept in the
 /// file as the `NEXT` section so that a reader sees it. Every car's engine, gear and speed
@@ -544,13 +549,16 @@ impl Extension {
         if !self.mods.is_empty() {
             put_section(&mut out, TAG_MODS, &record::to_bytes(&self.mods));
         }
+        if let Some(stage) = &self.stage {
+            put_section(&mut out, TAG_STAGE, stage.to_string().as_bytes());
+        }
         out
     }
 
     /// The header's version a file with this extension has: `VERSION_MODDED` when a mod changed how
     /// the game plays.
     pub fn version(&self) -> u32 {
-        if self.mods.iter().any(ModRecord::changes_play) {
+        if self.stage.is_some() || self.mods.iter().any(ModRecord::changes_play) {
             VERSION_MODDED
         } else {
             VERSION
@@ -561,7 +569,7 @@ impl Extension {
     /// cars are missing or damaged, or the block's layout is not this program's.
     pub fn parse(bytes: &[u8]) -> Option<Self> {
         let mut at = 0;
-        let (mut cars, mut layout_ok, mut mods) = (None, false, Vec::new());
+        let (mut cars, mut layout_ok, mut mods, mut stage) = (None, false, Vec::new(), None);
         while at + 8 <= bytes.len() {
             let tag: [u8; 4] = bytes[at..at + 4].try_into().ok()?;
             let len = u32::from_le_bytes(bytes[at + 4..at + 8].try_into().ok()?) as usize;
@@ -570,6 +578,7 @@ impl Extension {
             match tag {
                 TAG_CARS => cars = Some(parse_cars(body)?),
                 TAG_MODS => mods = record::from_bytes(body)?,
+                TAG_STAGE => stage = Some(std::str::from_utf8(body).ok()?.parse().ok()?),
                 TAG_BLKS => {
                     let w = |k: usize| {
                         u32::from_le_bytes(body[4 * k..4 * k + 4].try_into().expect("4"))
@@ -584,7 +593,11 @@ impl Extension {
                 _ => {}
             }
         }
-        let ext = Extension { cars: cars?, mods };
+        let ext = Extension {
+            cars: cars?,
+            mods,
+            stage,
+        };
         layout_ok.then_some(ext)
     }
 
@@ -643,7 +656,7 @@ impl Extension {
     /// `old_format_holds`, and made with no mod (that format has no place for them, and its files
     /// are read by programs that do not know mods).
     pub fn fits_old_format(&self) -> bool {
-        self.old_format_holds() && self.mods.is_empty()
+        self.old_format_holds() && self.mods.is_empty() && self.stage.is_none()
     }
 
     /// Whether the viewer has more than one layout to choose from: two players or more.
@@ -1014,6 +1027,7 @@ mod tests {
     fn the_extension_round_trips_and_skips_what_it_does_not_know() {
         let ext = Extension {
             mods: vec![],
+            stage: None,
             cars: vec![
                 entry(5, flag::PLAYER | flag::LOCAL | flag::OWN, "Ann"),
                 entry(7, flag::PLAYER | flag::STATES, "Bob"),
@@ -1039,6 +1053,7 @@ mod tests {
     fn a_layout_names_the_player_never_a_computer_car() {
         let ext = Extension {
             mods: vec![],
+            stage: None,
             cars: vec![
                 entry(1, flag::COMPUTER | flag::LOCAL, "C"),
                 entry(2, flag::PLAYER | flag::LOCAL, "A"),
@@ -1054,6 +1069,7 @@ mod tests {
         // Three players: each alone, then the first two together, round and round.
         let three = Extension {
             mods: vec![],
+            stage: None,
             cars: vec![
                 entry(1, flag::PLAYER, "a"),
                 entry(1, flag::COMPUTER, "x"),
@@ -1082,6 +1098,7 @@ mod tests {
     fn a_local_split_screen_race_has_a_layout_that_shows_every_player() {
         let local = |players: usize, computers: usize| Extension {
             mods: vec![],
+            stage: None,
             cars: (0..players)
                 .map(|n| entry(n as u32, flag::PLAYER | flag::LOCAL, "p"))
                 .chain((0..computers).map(|n| entry(n as u32, flag::COMPUTER | flag::LOCAL, "c")))
@@ -1136,6 +1153,7 @@ mod tests {
     fn a_file_of_the_own_format_round_trips_with_every_section() {
         let extension = Extension {
             mods: vec![],
+            stage: None,
             cars: vec![
                 entry(5, flag::PLAYER | flag::LOCAL | flag::OWN, "Ann"),
                 entry(7, flag::PLAYER | flag::STATES, "Bob"),
@@ -1170,6 +1188,7 @@ mod tests {
             header: header(MAGIC, VERSION),
             extension: Some(Extension {
                 mods: vec![],
+                stage: None,
                 cars: vec![entry(5, flag::PLAYER | flag::LOCAL, "Ann")],
             }),
             blocks: vec![vec![0u8; BLOCK_BYTES]],
@@ -1243,6 +1262,7 @@ mod tests {
         let ext = Extension {
             cars: vec![entry(5, flag::PLAYER | flag::LOCAL | flag::OWN, "Ann")],
             mods: vec![],
+            stage: None,
         };
         let bytes = ext.to_bytes();
         assert!(!bytes.windows(4).any(|w| w == b"MODS"));
@@ -1256,6 +1276,7 @@ mod tests {
         let mut ext = Extension {
             cars: vec![entry(5, flag::PLAYER | flag::LOCAL | flag::OWN, "Ann")],
             mods: vec![mod_record("skins", &[Area::Pictures, Area::Sounds])],
+            stage: None,
         };
         // Looks only: the first version stays, so an older program still plays it.
         assert_eq!(ext.version(), VERSION);
@@ -1271,12 +1292,38 @@ mod tests {
         assert_eq!(Extension::parse(&bytes), None);
     }
 
+    /// A race on a mod's stage keeps the stage's content id, and its file is of the modded version,
+    /// which a program that does not know the section refuses.
+    #[test]
+    fn the_stage_of_a_mod_round_trips_and_makes_the_file_modded() {
+        let mut ext = Extension {
+            cars: vec![entry(5, flag::PLAYER | flag::LOCAL | flag::OWN, "Ann")],
+            mods: vec![],
+            stage: Some("flats:flat".parse().unwrap()),
+        };
+        assert_eq!(ext.version(), VERSION_MODDED);
+        assert!(!ext.fits_old_format());
+        assert_eq!(Extension::parse(&ext.to_bytes()), Some(ext.clone()));
+        ext.stage = None;
+        assert_eq!(ext.version(), VERSION);
+        // A stage name that is not an id damages the section.
+        let mut bytes = Extension {
+            stage: Some("flats:flat".parse().unwrap()),
+            ..ext
+        }
+        .to_bytes();
+        let at = bytes.windows(4).position(|w| w == b"STGE").unwrap();
+        bytes[at + 8] = b'F';
+        assert_eq!(Extension::parse(&bytes), None);
+    }
+
     #[test]
     fn a_modded_file_has_its_own_version_and_reads_back() {
         use crate::mods::fingerprint::Area;
         let extension = Extension {
             cars: vec![entry(5, flag::PLAYER | flag::LOCAL, "Ann")],
             mods: vec![mod_record("wales", &[Area::Courses])],
+            stage: None,
         };
         let file = ReplayFile {
             format: FileFormat::Own,

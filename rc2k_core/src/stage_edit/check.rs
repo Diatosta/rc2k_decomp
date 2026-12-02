@@ -1,0 +1,214 @@
+//! Whether a course file is one the game can run as a stage: what a mod's whole stage is checked
+//! for when the mods are read (`mods::assess`), and the route's chain as the game follows it.
+
+use super::image::{CHAIN, CHAIN_BACK, CourseImage, FaceBytes, MARKER, dword};
+use crate::race::checkpoints::MOST_CHECKS;
+use crate::race::loading::FIRST_PART;
+
+/// The most faces a course file has (the header's count must be below it).
+pub const MOST_FACES: usize = 0xF_FFFF;
+
+/// The marker byte of a route's first checkpoint (offset `CHECK`).
+pub const FIRST: u8 = 1;
+/// The marker byte of a timed place: the start line, a split or the finish.
+pub const TIMED: u8 = 2;
+/// Where a route marker keeps its kind (0 an ordinary checkpoint, 1 the first, 2 a timed place).
+pub const CHECK: usize = 0x26;
+/// Where a route marker keeps the face number of the next in its chain.
+pub const NEXT: usize = 0x0C;
+
+/// The faces of the route of marker kind `kind` (`CHAIN` or `CHAIN_BACK`) in the order the game
+/// follows them: from the one marked first, each the next the last names, until a link names no
+/// marker of the kind or one already met.
+pub fn route(image: &CourseImage, kind: u8) -> Vec<u32> {
+    let is_route = |n: usize| {
+        image
+            .faces
+            .get(n)
+            .is_some_and(|f: &FaceBytes| f[0] == MARKER && f[1] == kind)
+    };
+    let Some(first) = image
+        .faces
+        .iter()
+        .position(|f| f[0] == MARKER && f[1] == kind && f[CHECK] == FIRST)
+    else {
+        return Vec::new();
+    };
+    let mut chain = vec![first as u32];
+    let mut seen = std::collections::HashSet::from([first as u32]);
+    loop {
+        let last = *chain.last().expect("the chain starts with one");
+        let next = dword(&image.faces[last as usize], NEXT);
+        if !is_route(next as usize) || !seen.insert(next) {
+            return chain;
+        }
+        chain.push(next);
+    }
+}
+
+/// How many textures a stage's table lists (a face's texture is a byte).
+pub const TEXTURES: usize = 256;
+
+/// The reason texture `texture` of a face is not one the stage has, if it is not: a face names a
+/// texture of the stage's table (`localdat`), whose entry for it must not be 0 (none). Texture 0
+/// is no texture at all.
+pub fn texture_problem_of(table: &[u32; TEXTURES], texture: u8) -> Option<String> {
+    (texture != 0 && table[usize::from(texture)] == 0)
+        .then(|| format!("texture {texture}, which the stage's texture table has no entry for"))
+}
+
+/// The first drawn face of `image` that uses a texture the stage's table has no entry for.
+pub fn texture_problem(image: &CourseImage, table: &[u32; TEXTURES]) -> Option<String> {
+    image.faces.iter().enumerate().find_map(|(n, face)| {
+        if !super::image::is_drawn(face) {
+            return None;
+        }
+        [face[1], face[0x21]]
+            .into_iter()
+            .find_map(|t| texture_problem_of(table, t))
+            .map(|why| format!("face {n} uses {why}"))
+    })
+}
+
+/// The first reason `file` is not a course the game can run as a stage, or `None`. The game's own
+/// files are all right; the reasons are what a made file can get wrong.
+pub fn course_problem(file: &[u8]) -> Option<String> {
+    if file.len() > FIRST_PART {
+        return Some(format!(
+            "the course is {} bytes, more than the {FIRST_PART} the game has room for (the \
+             extended format that would hold it is not made yet)",
+            file.len()
+        ));
+    }
+    let image = match CourseImage::parse(file) {
+        Ok(image) => image,
+        Err(e) => return Some(format!("not a course file: {e}")),
+    };
+    if image.faces.is_empty() || image.faces.len() > MOST_FACES {
+        return Some(format!(
+            "the course has {} faces, the game takes 1 to {MOST_FACES}",
+            image.faces.len()
+        ));
+    }
+    for (kind, name) in [(CHAIN, "forwards"), (CHAIN_BACK, "backwards")] {
+        let chain = route(&image, kind);
+        if chain.len() < 2 {
+            return Some(format!(
+                "the route {name} has {} checkpoint(s); it needs a first one (marked 1) and a \
+                 chain of at least two",
+                chain.len()
+            ));
+        }
+        if chain.len() > MOST_CHECKS as usize {
+            return Some(format!(
+                "the route {name} has {} checkpoints, more than the game's {MOST_CHECKS}",
+                chain.len()
+            ));
+        }
+        if !chain
+            .iter()
+            .any(|&n| image.faces[n as usize][CHECK] == TIMED)
+        {
+            return Some(format!(
+                "the route {name} has no timed place (start or finish)"
+            ));
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stage_edit::image::tests::straight;
+
+    /// A course whose forward chain starts at the first marker and runs to the last, with a timed
+    /// place, and the same chain backwards.
+    fn with_both_routes(n: usize) -> CourseImage {
+        let mut image = straight(n, 0, 0);
+        let markers: Vec<usize> = (0..image.faces.len())
+            .filter(|&k| image.faces[k][0] == MARKER && image.faces[k][1] == CHAIN)
+            .collect();
+        image.faces[markers[0]][CHECK] = FIRST;
+        image.faces[markers[1]][CHECK] = TIMED;
+        // The last marker links to itself in `straight`: it ends the chain by being seen.
+        let back: Vec<_> = markers
+            .iter()
+            .map(|&k| {
+                let mut f = image.faces[k];
+                f[1] = CHAIN_BACK;
+                f
+            })
+            .collect();
+        let base = image.faces.len();
+        for (k, mut f) in back.into_iter().enumerate() {
+            let next = if k + 1 < markers.len() {
+                base + k + 1
+            } else {
+                base + k
+            };
+            f[NEXT..NEXT + 4].copy_from_slice(&(next as u32).to_le_bytes());
+            image.faces.push(f);
+        }
+        image
+    }
+
+    #[test]
+    fn a_course_with_both_routes_passes() {
+        let image = with_both_routes(6);
+        assert_eq!(route(&image, CHAIN).len(), 6);
+        assert_eq!(route(&image, CHAIN_BACK).len(), 6);
+        assert_eq!(course_problem(&image.pack()), None);
+    }
+
+    #[test]
+    fn a_face_must_use_a_texture_the_stage_lists() {
+        let image = with_both_routes(3);
+        let mut table = [0u32; TEXTURES];
+        // `straight`'s quads use texture 3.
+        let why = texture_problem(&image, &table).unwrap();
+        assert!(
+            why.contains("uses texture 3") && why.contains("face 0"),
+            "{why}"
+        );
+        table[3] = 0x30;
+        assert_eq!(texture_problem(&image, &table), None);
+        assert_eq!(texture_problem_of(&table, 0), None);
+        assert!(texture_problem_of(&table, 9).is_some());
+    }
+
+    #[test]
+    fn a_course_that_is_not_a_stage_says_why() {
+        let image = with_both_routes(6);
+        let cut = |f: &dyn Fn(&mut CourseImage)| {
+            let mut image = image.clone();
+            f(&mut image);
+            course_problem(&image.pack()).unwrap()
+        };
+        assert!(course_problem(&[0; 10]).unwrap().contains("not a course"));
+        assert!(
+            cut(&|i| i.faces.retain(|f| !(f[0] == MARKER && f[1] == CHAIN_BACK)))
+                .contains("backwards")
+        );
+        assert!(
+            cut(&|i| {
+                for f in &mut i.faces {
+                    if f[0] == MARKER && f[1] == CHAIN {
+                        f[CHECK] = 0;
+                    }
+                }
+            })
+            .contains("forwards")
+        );
+        assert!(
+            cut(&|i| {
+                for f in &mut i.faces {
+                    f[CHECK] = if f[CHECK] == TIMED { 0 } else { f[CHECK] };
+                }
+            })
+            .contains("no timed place")
+        );
+        let big = vec![0u8; FIRST_PART + 1];
+        assert!(course_problem(&big).unwrap().contains("room"));
+    }
+}

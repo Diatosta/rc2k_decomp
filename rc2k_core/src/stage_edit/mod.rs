@@ -5,6 +5,7 @@
 //! The program (`rc2k_decomp::editor`) shows the stage and reads and writes the files.
 
 pub mod build;
+pub mod check;
 pub mod describe;
 pub mod edits;
 pub mod handle;
@@ -12,6 +13,7 @@ pub mod image;
 pub mod look;
 pub mod merge;
 pub mod mod_folder;
+pub mod new_stage;
 pub mod pad;
 pub mod pick;
 pub mod session;

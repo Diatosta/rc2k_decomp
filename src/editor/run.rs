@@ -6,7 +6,8 @@
 
 use super::load;
 use super::state::{
-    self, Built, Camera, Editor, FIRST_SPEED, Facts, Mode, SPEEDS, Signature, TextureEntry, Tool,
+    self, Built, Camera, Editor, FIRST_SPEED, Facts, Mode, NewKind, NewStageForm, SPEEDS,
+    Signature, StageTarget, Target, TextureEntry, Tool,
 };
 use crate::errors::Refused;
 use crate::owners::Owners;
@@ -16,6 +17,7 @@ use rc2k_core::stage_edit::describe::{classify, flatness, surface_name};
 use rc2k_core::stage_edit::edits::{Base, EditList};
 use rc2k_core::stage_edit::image::{CourseImage, MARKER, UNIT, face_cell, switches};
 use rc2k_core::stage_edit::look::Look;
+use rc2k_core::stage_edit::new_stage::{self, FlatSpec};
 use rc2k_core::stage_edit::pad::{PadActions, PadTracker};
 use rc2k_core::stage_edit::session::Session;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -33,8 +35,12 @@ const RELOAD_AFTER: f64 = 1.2;
 /// The wall's height the panel starts with, in units.
 const FIRST_WALL_HEIGHT: f32 = 4.0;
 
-/// The stage the advanced page has chosen.
+/// The stage the advanced page has chosen: a course number of the game's below `MOD_CHOICE`, else
+/// `MOD_CHOICE` and the place of a stage among the mods' (`mods::stages`).
 static CHOSEN: AtomicU32 = AtomicU32::new(FIRST_STAGE);
+
+/// The choice's first number for the stages of mods; the game's courses are below it.
+const MOD_CHOICE: u32 = 1000;
 
 /// The lowest course number the editor opens: below it the courses are the game's short test
 /// courses, which have no route notes (the developers' test race refuses them too).
@@ -104,27 +110,44 @@ pub fn ask() {
     WANTED.store(true, Ordering::Relaxed);
 }
 
-/// The stage the page shows.
-pub fn chosen_stage() -> u32 {
-    CHOSEN.load(Ordering::Relaxed)
+/// The stage the page shows, in words: the game's course number, or a stage of a mod by its
+/// content id and its base stage.
+pub fn chosen_label() -> Vec<u8> {
+    let chosen = CHOSEN.load(Ordering::Relaxed);
+    match chosen.checked_sub(MOD_CHOICE) {
+        None => chosen.to_string().into_bytes(),
+        Some(k) => crate::mods::stages().get(k as usize).map_or_else(
+            || b"-".to_vec(),
+            |s| format!("{} ({})", s.content_id, s.def.base_course).into_bytes(),
+        ),
+    }
 }
 
-/// The next (`up`) or previous course there is, from the page's keys.
-pub fn step_stage(o: Owners<'static>, up: bool) {
+/// The choices there are in order: the game's courses the editor opens, then the stages of the mods.
+fn choices(o: Owners<'static>) -> Vec<u32> {
     let present = |n: u32| o.race.shared.switches.borrow().course_present[n as usize] != 0;
-    let now = chosen_stage();
-    let found = (1..COURSES)
-        .map(|k| {
-            if up {
-                (now + k) % COURSES
-            } else {
-                (now + COURSES - k) % COURSES
-            }
-        })
-        .find(|&n| n >= FIRST_STAGE && present(n));
-    if let Some(n) = found {
-        CHOSEN.store(n, Ordering::Relaxed);
+    (FIRST_STAGE..COURSES)
+        .filter(|&n| present(n))
+        .chain((0..crate::mods::stages().len() as u32).map(|k| MOD_CHOICE + k))
+        .collect()
+}
+
+/// The next (`up`) or previous choice, from the page's keys.
+pub fn step_stage(o: Owners<'static>, up: bool) {
+    let all = choices(o);
+    if all.is_empty() {
+        return;
     }
+    let here = all
+        .iter()
+        .position(|&c| c == CHOSEN.load(Ordering::Relaxed))
+        .unwrap_or(0);
+    let next = if up {
+        (here + 1) % all.len()
+    } else {
+        (here + all.len() - 1) % all.len()
+    };
+    CHOSEN.store(all[next], Ordering::Relaxed);
 }
 
 /// A menu's frame: opens the editor if it was asked for; true if it ran. The stage is loaded again,
@@ -133,14 +156,34 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
     if !WANTED.swap(false, Ordering::Relaxed) {
         return Ok(false);
     }
-    let stage = chosen_stage();
+    let (stage, target, mod_id) = match CHOSEN.load(Ordering::Relaxed).checked_sub(MOD_CHOICE) {
+        None => (CHOSEN.load(Ordering::Relaxed), Target::Edits, None),
+        Some(k) => {
+            let Some(made) = crate::mods::stages().into_iter().nth(k as usize) else {
+                crate::program_log::log("editor: the stage chosen is not among the mods' any more");
+                CHOSEN.store(FIRST_STAGE, Ordering::Relaxed);
+                return Ok(true);
+            };
+            // The mod's course is read where the game's base stage's would be.
+            crate::mods::stage_redirect::select(Some(&made));
+            let target = Target::Stage(StageTarget {
+                name: made.def.id.clone(),
+                display: made.def.name.clone(),
+            });
+            (
+                made.def.base_course,
+                target,
+                Some(made.content_id.mod_id.to_string()),
+            )
+        }
+    };
     crate::program_log::log(&format!("editor: stage {stage} opened"));
     load::hold_raw(true);
     let mut resume = false;
     let result = loop {
         RELOAD.store(false, Ordering::Relaxed);
         let done = crate::debug::dev_front_end::run_stage(o, stage, &|race, o| {
-            open(race, o, stage, resume)
+            open(race, o, stage, &target, mod_id.as_deref(), resume)
         });
         if done.is_err() || !RELOAD.load(Ordering::Relaxed) {
             break done;
@@ -151,6 +194,7 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
         resume = true;
     };
     load::hold_raw(false);
+    crate::mods::stage_redirect::clear();
     state::close();
     crate::program_log::log("editor: closed");
     result.map(|()| true)
@@ -181,8 +225,19 @@ fn stage_textures(race: &Race, image: &CourseImage) -> Vec<TextureEntry> {
     found.into_values().collect()
 }
 
-/// The editor's own state from the stage as it loaded, with the stage's mod edit list applied to its image.
-fn begin(race: &Race, stage: u32) -> Result<Editor, Refused> {
+/// The stage's texture table as the stage has loaded it.
+fn texture_table(race: &Race) -> [u32; 256] {
+    race.course.stage_prefs.borrow().texture_kinds
+}
+
+/// The editor's own state from the stage as it loaded, with the stage's mod edit list applied to its
+/// image (a whole stage of a mod has none: its course file has everything).
+fn begin(
+    race: &Race,
+    stage: u32,
+    target: &Target,
+    mod_id: Option<&str>,
+) -> Result<Editor, Refused> {
     let raw = load::take_raw().ok_or(crate::errors::BadInput(
         "the stage's course file was not kept for the editor",
     ))?;
@@ -192,21 +247,36 @@ fn begin(race: &Race, stage: u32) -> Result<Editor, Refused> {
     })?;
     let base = Base::of(&image);
     let built = Built::of_file(&image);
-    let list_path = load::list_path(&race.course.level_paths().cdat_src_text());
-    let list = load::read_list(&list_path)?.unwrap_or_else(|| EditList::new(stage));
-    // The list's moves, additions and looks are where it puts them; the faces it takes away stay, shown as away.
-    list.apply_keeping_removed(&mut image).map_err(|e| {
-        crate::program_log::log(&format!("editor: the mod's edit list: {e}"));
-        crate::errors::Recover("The mod's edit list does not fit the stage (see rc2k.log).")
-    })?;
+    let list = match target {
+        Target::Stage(_) => EditList::new(stage),
+        Target::Edits => {
+            let list_path = load::list_path(&race.course.level_paths().cdat_src_text());
+            let list = load::read_list(&list_path)?.unwrap_or_else(|| EditList::new(stage));
+            // The list's moves, additions and looks are where it puts them; the faces it takes away
+            // stay, shown as away.
+            list.apply_keeping_removed(&mut image).map_err(|e| {
+                crate::program_log::log(&format!("editor: the mod's edit list: {e}"));
+                crate::errors::Recover("The mod's edit list does not fit the stage (see rc2k.log).")
+            })?;
+            list
+        }
+    };
     let users = image.point_users();
     let textures = stage_textures(race, &image);
-    let mod_id = super::save::holder(stage).unwrap_or_else(|| "stage_edits".to_owned());
+    let mod_id = mod_id.map_or_else(
+        || super::save::holder(stage).unwrap_or_else(|| "stage_edits".to_owned()),
+        str::to_owned,
+    );
     let looks_dirty = list.changed.keys().copied().collect();
     // The scene is the stage's own file: the points the list moves are to be shown where it puts them.
     let touched = list.moved.keys().copied().collect();
     let mut editor = Editor {
         stage,
+        target: target.clone(),
+        form: NewStageForm::default(),
+        rebase: None,
+        keep_message: false,
+        texture_table: texture_table(race),
         image,
         session: Session::new(list, base),
         camera: Camera {
@@ -269,7 +339,14 @@ fn begin(race: &Race, stage: u32) -> Result<Editor, Refused> {
     Ok(editor)
 }
 
-fn open(race: &Race, o: Owners<'static>, stage: u32, resume: bool) -> Result<(), Refused> {
+fn open(
+    race: &Race,
+    o: Owners<'static>,
+    stage: u32,
+    target: &Target,
+    mod_id: Option<&str>,
+    resume: bool,
+) -> Result<(), Refused> {
     if resume {
         // The stage has been loaded again from the editor's course: the scene is numbered as that file is.
         let mut guard = state::lock();
@@ -289,9 +366,12 @@ fn open(race: &Race, o: Owners<'static>, stage: u32, resume: bool) -> Result<(),
         editor.scene_stale = true;
         editor.points_stale = false;
         editor.behind_car = false;
-        editor.message = "the scene was made again with the edits".to_owned();
+        editor.texture_table = texture_table(race);
+        if !std::mem::take(&mut editor.keep_message) {
+            editor.message = "the scene was made again with the edits".to_owned();
+        }
     } else {
-        state::open(begin(race, stage)?);
+        state::open(begin(race, stage, target, mod_id)?);
     }
     // The panel is drawn by the debug UI's window.
     if !crate::debug::imgui_sdl::is_open() {
@@ -594,6 +674,57 @@ fn prepare_reload(editor: &mut Editor) {
     RELOAD.store(true, Ordering::Relaxed);
 }
 
+/// A stage of the mod made of the stage open, as the panel's form says; the line to tell the player.
+fn make_stage(editor: &mut Editor) -> Result<String, String> {
+    let form = editor.form.clone();
+    match form.kind {
+        NewKind::Copy => super::panel::save_stage(editor, &form.name, &form.display, true),
+        NewKind::Flat => {
+            let (road, ground) = new_stage::looks_of(&editor.image).ok_or(
+                "this stage has no road with ground beside it for the new stage to take its look from",
+            )?;
+            let span = usize::try_from(form.span).map_err(|_| "the road's length is negative")?;
+            let course = new_stage::flat(FlatSpec { road, ground, span })
+                .map_err(|e| e.0)?
+                .pack();
+            super::panel::put_stage(editor, &form.name, &form.display, course, true)
+        }
+    }
+}
+
+/// The editor made to work on `file`, the course of the stage of a mod it has just saved: the
+/// image, the session (nothing to undo) and everything that numbers the faces and points are of
+/// the file, and the stage is loaded again from it. False (and a message) when the file does not
+/// fit the game's room for a course.
+fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
+    let image = match CourseImage::parse(&file) {
+        Ok(image) if file.len() <= rc2k_core::race::loading::FIRST_PART => image,
+        _ => {
+            editor.message = "the saved course cannot be loaded again".to_owned();
+            return false;
+        }
+    };
+    let base = Base::of(&image);
+    editor.users = image.point_users();
+    editor.pending = Some(Built::of_file(&image));
+    editor.session = Session::new(EditList::new(editor.stage), base);
+    editor.image = image;
+    editor.hits.clear();
+    editor.picked = 0;
+    editor.facts = None;
+    editor.selected.clear();
+    editor.corner = None;
+    editor.drag = None;
+    editor.new_corners.clear();
+    editor.wall_run.clear();
+    editor.reload = false;
+    editor.stale = false;
+    editor.chosen_texture = None;
+    load::give_engine_file(Some(file));
+    RELOAD.store(true, Ordering::Relaxed);
+    true
+}
+
 /// The camera put in front of a face, looking the way it looks now.
 fn look_at_face(editor: &mut Editor, face: u32) {
     let Some(bytes) = editor.image.faces.get(face as usize) else {
@@ -672,7 +803,13 @@ fn take_pad(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         super::panel::next_hit(editor);
     }
     if mode {
-        super::panel::switch_mode(editor);
+        // The move tool's mode; with the new face or wall tool the same button makes what the
+        // corners or points picked make (those tools have no use for a mode).
+        if editor.tool == Tool::Move {
+            super::panel::switch_mode(editor);
+        } else {
+            super::panel::make_new(editor);
+        }
     }
     if undo {
         super::panel::undo(editor);
@@ -811,6 +948,18 @@ fn frames(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             take_pad(o, editor, seconds);
             editor.camera.pitch = editor.camera.pitch.clamp(-MOST_PITCH, MOST_PITCH);
             if editor.close {
+                return Ok(());
+            }
+            if std::mem::take(&mut editor.form.create) {
+                editor.message = match make_stage(editor) {
+                    Ok(done) => done,
+                    Err(why) => format!("not made: {why}"),
+                };
+                crate::program_log::log(&format!("editor: {}", editor.message));
+            }
+            if let Some(file) = editor.rebase.take()
+                && rebase(editor, file)
+            {
                 return Ok(());
             }
             if editor.check_structure {

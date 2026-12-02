@@ -6,6 +6,7 @@
 //! was given (`take_raw`).
 
 use crate::errors::{BadInput, Recover, Refused};
+use rc2k_core::stage_edit::check::TEXTURES;
 #[cfg(debug_ui)]
 use rc2k_core::stage_edit::edits::{EditList, MOST_BYTES};
 #[cfg(debug_ui)]
@@ -95,6 +96,24 @@ fn refuse(what: &str, why: &str) -> Refused {
     NOT_APPLIED.into()
 }
 
+/// The stage's texture table as its settings files give it: the game's `localdat`, then the one in
+/// `srclvls` laid over it, as the stage load reads them.
+fn texture_table(stage: u32) -> Result<[u32; TEXTURES], Refused> {
+    use rc2k_core::race::stage_files::{PREFS_SIZE, StagePrefsFile, TEXTURE_KINDS_AT};
+    let mut prefs = StagePrefsFile::from_held(&[0; PREFS_SIZE])?;
+    for folder in ["files\\levels", "srclvls"] {
+        let path = format!("{folder}\\level{stage:02}\\localdat").into_bytes();
+        let mut file = vec![0u8; PREFS_SIZE];
+        let read = crate::files::read_whole_file::read_whole_file_len(&path, &mut file)?;
+        prefs.overlay(&file[..read]);
+    }
+    let bytes = prefs.bytes();
+    Ok(std::array::from_fn(|n| {
+        let at = TEXTURE_KINDS_AT + 4 * n;
+        u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+    }))
+}
+
 /// The stage a course file's path is of (`srclvls\level41\cdat00c`: 41).
 fn stage_of(course_path: &[u8]) -> Result<u32, Refused> {
     const AT: usize = 13;
@@ -131,11 +150,17 @@ pub fn apply(course_path: &[u8], file: &mut [u8], length: usize) -> Result<usize
         file[..given.len()].copy_from_slice(&given);
         return Ok(given.len());
     }
+    // A stage of a mod is a course of its own: the lists are for the game's stage of that number.
+    if crate::mods::stage_redirect::current().is_some() {
+        return Ok(length);
+    }
     let stage = stage_of(course_path)?;
     let Some(list) = crate::mods::edit_list(stage) else {
         return Ok(length);
     };
     let what = format!("of stage {stage}");
+    list.check_textures(&texture_table(stage)?)
+        .map_err(|e| refuse(&what, &e.0))?;
     let edited = list
         .apply_to_file(&file[..length])
         .map_err(|e| refuse(&what, &e.0))?;

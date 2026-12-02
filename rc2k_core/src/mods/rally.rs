@@ -6,9 +6,13 @@
 //! [[stage]]                    # exactly six, in the order they are driven
 //! course = 41                  # the stage's number in the game's files (level41)
 //! direction = "forward"        # or "reverse"; forward when left out
+//!
+//! [[stage]]
+//! stage = "flat"               # or a stage a mod adds: its own (`stages/flat/`) or `mod:flat`
 //! ```
 //!
-//! The stage's own texts, map and pictures are the original stage's. The file is one of the
+//! The stage's own texts, map and pictures are the original stage's (a mod's stage has the ones
+//! of its base stage, `super::stage`). The file is one of the
 //! mod's data files, so it is part of the mod's fingerprint: a replay or a saved game made in
 //! the rally is played back only with the same rally.
 
@@ -53,12 +57,23 @@ impl Direction {
     }
 }
 
+/// Which stage a rally's stage is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// One of the game's 36.
+    Game {
+        course: u32,
+        /// The place in the game's stage table (`track_of_course`).
+        track: u32,
+    },
+    /// A stage a mod adds (`super::stage`): which one is known when the mods are put together.
+    Mod(ContentId),
+}
+
 /// One stage of a rally.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stage {
-    pub course: u32,
-    /// The place in the game's stage table (`track_of_course`).
-    pub track: u32,
+    pub place: Place,
     pub direction: Direction,
 }
 
@@ -74,7 +89,8 @@ pub struct Rally {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawStage {
-    course: u32,
+    course: Option<u32>,
+    stage: Option<String>,
     direction: Option<String>,
 }
 
@@ -126,13 +142,34 @@ impl Rally {
         }
         let mut stages = Vec::with_capacity(STAGES);
         for (n, s) in raw.stage.iter().enumerate() {
-            let track = track_of_course(s.course).ok_or_else(|| {
-                fail(format!(
-                    "stage {}: course {} is not one of the game's 36 stages",
-                    n + 1,
-                    s.course
-                ))
-            })?;
+            let place = match (s.course, &s.stage) {
+                (Some(course), None) => Place::Game {
+                    course,
+                    track: track_of_course(course).ok_or_else(|| {
+                        fail(format!(
+                            "stage {}: course {course} is not one of the game's 36 stages",
+                            n + 1
+                        ))
+                    })?,
+                },
+                (None, Some(name)) => {
+                    let named = match name.split_once(':') {
+                        Some(_) => name.parse::<ContentId>(),
+                        None => ContentId::new(mod_id.clone(), name),
+                    };
+                    Place::Mod(
+                        named.map_err(|e| {
+                            fail(format!("stage {}: the stage `{name}`: {e}", n + 1))
+                        })?,
+                    )
+                }
+                _ => {
+                    return Err(fail(format!(
+                        "stage {}: it has either `course` (a stage of the game) or `stage` (a stage of a mod), not both and not neither",
+                        n + 1
+                    )));
+                }
+            };
             let direction = match s.direction.as_deref() {
                 None | Some("forward") => Direction::Forward,
                 Some("reverse") => Direction::Reverse,
@@ -143,17 +180,25 @@ impl Rally {
                     )));
                 }
             };
-            stages.push(Stage {
-                course: s.course,
-                track,
-                direction,
-            });
+            stages.push(Stage { place, direction });
         }
         Ok(Rally {
             id: id.to_owned(),
             name,
             stages: stages.try_into().expect("six stages"),
         })
+    }
+
+    /// The first stage of the rally that is a stage of a mod not among `held`: its place in the
+    /// rally (from 1) and its content id.
+    pub fn first_missing_stage(&self, held: &[ContentId]) -> Option<(usize, &ContentId)> {
+        self.stages
+            .iter()
+            .enumerate()
+            .find_map(|(n, stage)| match &stage.place {
+                Place::Mod(named) if !held.contains(named) => Some((n + 1, named)),
+                _ => None,
+            })
     }
 
     /// The rally's content id.
@@ -196,7 +241,10 @@ mod tests {
         let seen: Vec<_> = r
             .stages
             .iter()
-            .map(|s| (s.course, s.track, s.direction.group()))
+            .map(|s| match s.place {
+                Place::Game { course, track } => (course, track, s.direction.group()),
+                Place::Mod(_) => unreachable!("the good rally has the game's stages only"),
+            })
             .collect();
         assert_eq!(
             seen,
@@ -232,6 +280,48 @@ mod tests {
         }
         let e = Rally::parse(&modid(), "Grand", GOOD).unwrap_err();
         assert!(e.contains("rally's name"), "{e}");
+    }
+
+    #[test]
+    fn a_stage_of_a_mod_is_named_by_its_content_id() {
+        let text = GOOD
+            .replacen("course = 41", "stage = \"flat\"", 1)
+            .replacen("course = 66", "stage = \"other:hills\"", 1);
+        let r = Rally::parse(&modid(), "grand", &text).unwrap();
+        assert_eq!(
+            r.stages[0].place,
+            Place::Mod(ContentId::new(modid(), "flat").unwrap())
+        );
+        assert_eq!(
+            r.stages[1].place,
+            Place::Mod("other:hills".parse::<ContentId>().unwrap())
+        );
+        assert_eq!(r.stages[1].direction, Direction::Reverse);
+        let held = [ContentId::new(modid(), "flat").unwrap()];
+        assert_eq!(r.first_missing_stage(&held[..0]).unwrap().0, 1);
+        let hills: ContentId = "other:hills".parse().unwrap();
+        assert_eq!(r.first_missing_stage(&held), Some((2, &hills)));
+        assert_eq!(
+            r.first_missing_stage(&[held[0].clone(), hills.clone()]),
+            None
+        );
+        for (bad, want) in [
+            (
+                GOOD.replacen("course = 41", "course = 41\nstage = \"a\"", 1),
+                "not both",
+            ),
+            (
+                GOOD.replacen("course = 41", "direction = \"forward\"", 1),
+                "not neither",
+            ),
+            (
+                GOOD.replacen("course = 41", "stage = \"Flat\"", 1),
+                "the stage `Flat`",
+            ),
+        ] {
+            let e = Rally::parse(&modid(), "grand", &bad).unwrap_err();
+            assert!(e.contains(want), "{e}");
+        }
     }
 
     #[test]

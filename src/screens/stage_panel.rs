@@ -113,6 +113,17 @@ pub(super) fn draw_stage_body_in(
     canvas: &mut dyn Canvas,
 ) -> Result<(), Refused> {
     let menus = o.menus;
+    if keep_entry_34 {
+        // The stage this panel keeps as the race's is the one the race is driven on: a stage of a
+        // mod's rally is the base stage with the mod's course (`mods::stage_redirect`).
+        crate::mods::stage_redirect::select(
+            o.system
+                .records()
+                .stage_tables
+                .mod_stage_of(record)
+                .as_ref(),
+        );
+    }
     // The logic is in `rc2k_core::screens::stage_panel::body`.
     use rc2k_core::screens::stage_panel::{Entry, Font};
     // The two markers on the map.

@@ -353,6 +353,84 @@ impl EditList {
         Ok(list)
     }
 
+    /// The list without the points it adds that no face it adds uses, the others numbered anew
+    /// (and the faces' corners with them): a face deleted after it was made leaves no point behind.
+    pub fn without_unused_points(&self) -> EditList {
+        let Some(base) = self.base else {
+            return self.clone();
+        };
+        let first = base.points;
+        let named = |face: &AddedFace| -> Vec<u32> {
+            let corners = if face.is_triangle() { 3 } else { 4 };
+            face.points[..corners].to_vec()
+        };
+        let mut used = vec![false; self.added_points.len()];
+        for face in &self.added_faces {
+            for p in named(face) {
+                if let Some(k) = p.checked_sub(first).filter(|&k| (k as usize) < used.len()) {
+                    used[k as usize] = true;
+                }
+            }
+        }
+        // Each kept point's new number: the base's, then the kept in order.
+        let mut next = first;
+        let new_number: Vec<Option<u32>> = used
+            .iter()
+            .map(|&u| {
+                u.then(|| {
+                    next += 1;
+                    next - 1
+                })
+            })
+            .collect();
+        let renumber = |p: u32| match p.checked_sub(first) {
+            Some(k) => new_number.get(k as usize).copied().flatten().unwrap_or(p),
+            None => p,
+        };
+        let mut list = self.clone();
+        list.added_points = self
+            .added_points
+            .iter()
+            .zip(&used)
+            .filter(|(_, u)| **u)
+            .map(|(p, _)| *p)
+            .collect();
+        for face in &mut list.added_faces {
+            let triangle = face.is_triangle();
+            face.points = face.points.map(renumber);
+            if triangle {
+                face.points[3] = face.points[2];
+            }
+        }
+        list
+    }
+
+    /// The first added or re-textured face that uses a texture the stage's table (`localdat`'s 256
+    /// texture numbers) has no entry for.
+    pub fn check_textures(&self, table: &[u32; super::check::TEXTURES]) -> Result<(), EditError> {
+        let looks = self
+            .added_faces
+            .iter()
+            .enumerate()
+            .map(|(n, f)| (format!("added face {n}"), f.look))
+            .chain(
+                self.changed
+                    .iter()
+                    .map(|(face, c)| (format!("face {face}, changed,"), c.to)),
+            );
+        for (what, look) in looks {
+            for texture in [look.texture, look.second_texture] {
+                if let Some(why) = super::check::texture_problem_of(table, texture) {
+                    return Err(EditError::new(format!(
+                        "the edit list for stage {}: {what} uses {why}",
+                        self.stage
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// The list as its file's text (faces and points in order).
     pub fn to_text(&self) -> String {
         let file = FileText {
@@ -779,6 +857,58 @@ mod tests {
         assert!(!list.is_empty());
         // A list that does not add does not name counts.
         assert!(!EditList::new(1).to_text().contains("file_faces"));
+    }
+
+    #[test]
+    fn the_points_no_added_face_uses_are_left_out_and_the_rest_numbered_anew() {
+        let (_, image) = course();
+        let n = image.points.len() as u32;
+        let mut list = added(&image);
+        // Nothing unused: the list is the same.
+        assert_eq!(list.without_unused_points(), list);
+        // A point in front of the used ones, and one after, that no face uses (a face made
+        // there was deleted): the used three follow each other from the file's last.
+        list.added_points.insert(0, [5 * UNIT, 90 * UNIT, 0]);
+        list.added_points.push([6 * UNIT, 90 * UNIT, 0]);
+        let corners = [n + 1, n + 2, n + 3, n + 3];
+        list.added_faces[0].points = corners;
+        let pruned = list.without_unused_points();
+        assert_eq!(pruned.added_points, added(&image).added_points);
+        assert_eq!(pruned.added_faces, added(&image).added_faces);
+        // A quad keeps its fourth corner; a list that adds nothing is untouched.
+        list.added_points.push([7 * UNIT, 90 * UNIT, 0]);
+        list.added_faces[0].points = [n + 1, n + 2, n + 3, n + 5];
+        let quad = list.without_unused_points();
+        assert_eq!(quad.added_points.len(), 4);
+        assert_eq!(quad.added_faces[0].points, [n, n + 1, n + 2, n + 3]);
+        let none = EditList::new(1);
+        assert_eq!(none.without_unused_points(), none);
+    }
+
+    #[test]
+    fn added_and_changed_looks_use_only_textures_the_stage_lists() {
+        let (_, image) = course();
+        let mut list = added(&image);
+        let mut table = [0u32; super::super::check::TEXTURES];
+        let e = list.check_textures(&table).unwrap_err().0;
+        assert!(e.contains("added face 0") && e.contains("texture 4"), "{e}");
+        table[4] = 0x40;
+        assert!(list.check_textures(&table).is_ok());
+        let from = Look::of(&image.faces[1]);
+        list.changed.insert(
+            1,
+            LookChange {
+                from,
+                to: from.with_texture(9),
+            },
+        );
+        let e = list.check_textures(&table).unwrap_err().0;
+        assert!(
+            e.contains("face 1, changed") && e.contains("texture 9"),
+            "{e}"
+        );
+        table[9] = 0x90;
+        assert!(list.check_textures(&table).is_ok());
     }
 
     #[test]

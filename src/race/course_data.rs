@@ -379,6 +379,50 @@ mod tests {
         assert!(meets_wall(&moved, (12.0, 2.0), (15.0, 2.0)));
     }
 
+    /// The stage the editor makes flat has ground under its whole route and its verges, at the one
+    /// height, and none past them: what the game's own ground search says, over the file as the
+    /// stage load takes it apart.
+    #[test]
+    fn a_flat_stage_has_ground_under_its_route_and_none_beyond_its_verges() {
+        use rc2k_core::stage_edit::look::Look;
+        use rc2k_core::stage_edit::new_stage::{
+            FlatSpec, HEIGHT, RUN_OUT, RUN_UP, TILE, VERGE_TILES, flat,
+        };
+        let look = Look {
+            kind: 4,
+            texture: 3,
+            ..Look::default()
+        };
+        let span = 40;
+        let file = flat(FlatSpec {
+            road: look,
+            ground: look,
+            span,
+        })
+        .unwrap()
+        .pack();
+        let last = f64::from((RUN_UP + span + RUN_OUT) as i32 * TILE);
+        let verge = f64::from(VERGE_TILES * TILE);
+        let on_road: Vec<(f64, f64)> = (0..=(last as i32 / TILE))
+            .map(|k| (f64::from(k * TILE) + 0.5, 0.5))
+            .collect();
+        let found = ground_under(&file, &on_road);
+        assert!(
+            found
+                .iter()
+                .all(|f| f.map(|f| f.height) == Some(f64::from(HEIGHT)))
+        );
+        // The edge of the ground: the road's half width and the verge each side of it, and none
+        // past that; along the road from a verge before the first checkpoint to one after the last.
+        let side = verge + f64::from(TILE) / 2.0;
+        assert!(height_at(&file, 40.0, side - 1.0).is_some());
+        assert!(height_at(&file, 40.0, -(side - 1.0)).is_some());
+        assert_eq!(height_at(&file, 40.0, side + 1.0), None);
+        assert_eq!(height_at(&file, 40.0, -(side + 1.0)), None);
+        assert_eq!(height_at(&file, -verge - 1.0, 0.5), None);
+        assert_eq!(height_at(&file, last + verge + 1.0, 0.5), None);
+    }
+
     #[test]
     fn a_wall_the_editor_added_stops_a_probe_where_the_course_had_none() {
         use rc2k_core::stage_edit::build::wall;

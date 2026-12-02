@@ -694,6 +694,7 @@ impl GameAnswers<'_> {
             .settings
             .stage
             .set(track.get(stages, TrackField::Stage)?);
+        crate::mods::stage_redirect::select(stages.mod_stage_of(selection.record).as_ref());
         // The direction: the arcade's set runs each stage the other way (the screen writes it as
         // it draws the chosen stage, as it does the stage).
         self.o

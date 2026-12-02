@@ -9,7 +9,7 @@
 //! `var\rc2k_mods.toml` (`crate::saves::mod_records`).
 
 use crate::memory::session::Run as _;
-use crate::mods::ModRally;
+use crate::mods::{ModRally, ModStage};
 use crate::records::stages_store::{EventRecords, Record, RecordRef, RecordTable, StageTables};
 use rc2k_core::mods::rally::{Direction, STAGES};
 
@@ -31,12 +31,14 @@ pub struct ModRallyTable {
     /// The stage record's original best-times slot, by stage (the map and the pictures are by
     /// that slot).
     pub original_slots: [u32; STAGES],
+    /// The stage of a mod each stage is driven on, where it is not the game's.
+    pub mod_stages: [Option<ModStage>; STAGES],
 }
 
 /// The record words that belong to a stage's two record holders (`HOLDER_WORDS`) are the
 /// rally's own; the rest are the original stage's.
 fn made_words(stages: &StageTables, rally: &ModRally, n: usize, slot: u32) -> [u32; Record::WORDS] {
-    let stage = rally.rally.stages[n];
+    let stage = &rally.stages[n];
     // The game's forward set is events 6 .. 11, its reverse set events 0 .. 5.
     let event =
         stage.track as usize / STAGES + usize::from(stage.direction == Direction::Forward) * 6;
@@ -88,6 +90,18 @@ impl StageTables {
         }
     }
 
+    /// The stage of a mod that the race of `record` is driven on, when it is a stage of a rally of
+    /// a mod and that stage is one a mod adds.
+    pub fn mod_stage_of(&self, record: RecordRef) -> Option<ModStage> {
+        match record.table {
+            RecordTable::Mod(k) => record
+                .index
+                .checked_sub(1)
+                .and_then(|n| self.mod_rallies().get(k)?.mod_stages.get(n)?.clone()),
+            _ => None,
+        }
+    }
+
     /// Rally `k` of the mods; the tables only ask for those they have.
     pub fn mod_rally(&self, k: usize) -> &ModRallyTable {
         &self.mod_rallies()[k]
@@ -99,16 +113,17 @@ fn build(stages: &StageTables, place: usize, rally: ModRally) -> ModRallyTable {
     let name_id = crate::mods::rally_name_id(place);
     let mut rows = [[0; Record::WORDS]; 7];
     // The header is the forward set's of the first stage's rally, with this rally's name.
-    let header = &stages.events[6 + rally.rally.stages[0].track as usize / STAGES].records[0];
+    let header = &stages.events[6 + rally.stages[0].track as usize / STAGES].records[0];
     rows[0] = std::array::from_fn(|k| header.bits(k));
     rows[0][14] = name_id;
     let mut original_slots = [0; STAGES];
     for n in 0..STAGES {
         rows[1 + n] = made_words(stages, &rally, n, first_slot + n as u32);
-        original_slots[n] = rally.rally.stages[n].track;
+        original_slots[n] = rally.stages[n].track;
     }
     ModRallyTable {
-        directions: std::array::from_fn(|n| rally.rally.stages[n].direction),
+        directions: std::array::from_fn(|n| rally.stages[n].direction),
+        mod_stages: std::array::from_fn(|n| rally.stages[n].mod_stage.clone()),
         rally,
         name_id,
         first_slot,
@@ -131,8 +146,10 @@ mod tests {
             id: "t".into(),
             name: "T".into(),
             stages: std::array::from_fn(|n| Stage {
-                course: COURSES[n],
-                track: n as u32,
+                place: rc2k_core::mods::rally::Place::Game {
+                    course: COURSES[n],
+                    track: n as u32,
+                },
                 direction: directions[n],
             }),
         };
@@ -143,6 +160,11 @@ mod tests {
             ModRally {
                 id: rally.content_id(&mod_id),
                 fingerprint: Fingerprint(1),
+                stages: std::array::from_fn(|n| crate::mods::RallyStage {
+                    track: n as u32,
+                    direction: directions[n],
+                    mod_stage: None,
+                }),
                 rally,
             },
         )

@@ -32,7 +32,7 @@ pub const WALL_A: u16 = 0x400;
 pub const WALL_B: u16 = 0x800;
 
 /// A drawn face's look: what an edit can change without moving its corners.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Look {
     /// The type byte (low three bits: how the texture is turned).

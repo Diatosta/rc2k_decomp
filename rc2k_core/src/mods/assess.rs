@@ -8,7 +8,8 @@ use super::fingerprint::{Area, Fingerprint, fingerprint};
 use super::looks;
 use super::manifest::Manifest;
 use super::overlay::{ARCHIVE_ENDING, FOLDER, checked_key};
-use super::rally::{Rally, id_of_key};
+use super::rally::{Place, Rally, id_of_key};
+use super::stage::{self, StageDef};
 
 /// A mod that passed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,6 +24,8 @@ pub struct Accepted {
     pub fingerprint: Fingerprint,
     /// The rallies the mod adds (`rallies/<id>.toml`), in the order of their file names.
     pub rallies: Vec<Rally>,
+    /// The stages the mod adds (`stages/<id>/`), in the order of their names.
+    pub stages: Vec<StageDef>,
 }
 
 /// What the overlay's resolved path may hold at most (the game's path buffer).
@@ -133,7 +136,11 @@ pub fn assess(found: &Found<'_>, base_len: usize, read: &mut Read<'_>) -> Result
     looks_files(&pairs, read)?;
     let behaviour = behaviour_files(&pairs, read)?;
     let fingerprint = fingerprint(behaviour.iter().map(|(k, b)| (k.as_str(), b.as_slice())));
-    let rallies = rallies_of(&manifest.id, &behaviour)?;
+    if let Some(why) = stage::files_problem(keyed.iter().map(|(_, k)| k.as_str())) {
+        return Err(why);
+    }
+    let stages = stages_of(&manifest.id, &behaviour)?;
+    let rallies = rallies_of(&manifest.id, &behaviour, &stages)?;
     let mut holds: Vec<(Area, usize)> = Vec::new();
     for (_, key) in &keyed {
         let area = Area::of(key);
@@ -150,13 +157,47 @@ pub fn assess(found: &Found<'_>, base_len: usize, read: &mut Read<'_>) -> Result
         holds,
         fingerprint,
         rallies,
+        stages,
     })
+}
+
+/// The stages among the mod's data files, each with its course checked; the first reason one is
+/// not a stage the game can run.
+fn stages_of(
+    mod_id: &super::id::ModId,
+    behaviour: &[(String, Vec<u8>)],
+) -> Result<Vec<StageDef>, String> {
+    let mut found: Vec<(&str, &[u8])> = behaviour
+        .iter()
+        .filter_map(|(key, bytes)| Some((stage::id_of_manifest_key(key)?, bytes.as_slice())))
+        .collect();
+    found.sort_unstable_by_key(|(id, _)| *id);
+    found
+        .into_iter()
+        .map(|(id, bytes)| {
+            let manifest = stage::key(id, stage::MANIFEST);
+            let text =
+                std::str::from_utf8(bytes).map_err(|_| format!("{manifest} is not UTF-8 text"))?;
+            let def = StageDef::parse(mod_id, id, text)?;
+            let course_key = stage::key(id, stage::COURSE);
+            let course = behaviour
+                .iter()
+                .find(|(key, _)| *key == course_key)
+                .map(|(_, bytes)| bytes.as_slice())
+                .ok_or_else(|| format!("the stage {id} has no {}", stage::COURSE))?;
+            if let Some(why) = crate::stage_edit::check::course_problem(course) {
+                return Err(format!("{course_key}: {why}"));
+            }
+            Ok(def)
+        })
+        .collect()
 }
 
 /// The rallies among the mod's data files; the first reason one is not a rally the game can run.
 fn rallies_of(
     mod_id: &super::id::ModId,
     behaviour: &[(String, Vec<u8>)],
+    stages: &[StageDef],
 ) -> Result<Vec<Rally>, String> {
     let mut found: Vec<(&str, &[u8])> = behaviour
         .iter()
@@ -168,7 +209,22 @@ fn rallies_of(
         .map(|(id, bytes)| {
             let text = std::str::from_utf8(bytes)
                 .map_err(|_| format!("rallies/{id}.toml is not UTF-8 text"))?;
-            Rally::parse(mod_id, id, text)
+            let rally = Rally::parse(mod_id, id, text)?;
+            // A stage of this mod must be one it has; another mod's is looked for when the mods
+            // are put together.
+            for (n, s) in rally.stages.iter().enumerate() {
+                if let Place::Mod(named) = &s.place
+                    && named.mod_id == *mod_id
+                    && !stages.iter().any(|d| d.id == named.name())
+                {
+                    return Err(format!(
+                        "rallies/{id}.toml: stage {}: the mod has no stage `{}`",
+                        n + 1,
+                        named.name()
+                    ));
+                }
+            }
+            Ok(rally)
         })
         .collect()
 }
@@ -443,5 +499,80 @@ mod tests {
             e.contains("rallies/b.toml") && e.contains("course 40"),
             "{e}"
         );
+    }
+    /// A mod with a stage `flat` (a made course) and the files `given` (path, bytes), which add
+    /// to its files or replace the one of the same path.
+    fn with_stage(given: &[(&str, Vec<u8>)]) -> Result<Accepted, String> {
+        use crate::stage_edit::new_stage::{FlatSpec, flat};
+        let look = crate::stage_edit::look::Look {
+            texture: 3,
+            ..Default::default()
+        };
+        let course = flat(FlatSpec {
+            road: look,
+            ground: look,
+            span: 20,
+        })
+        .unwrap()
+        .pack();
+        let mut all: Vec<(&str, Vec<u8>)> = vec![
+            (
+                "stages/flat/stage.toml",
+                b"name = \"Flat\"\nbase = 41\n".to_vec(),
+            ),
+            ("stages/flat/cdat00c", course),
+        ];
+        all.retain(|(n, _)| !given.iter().any(|(g, _)| g == n));
+        all.extend(given.iter().cloned());
+        let list = files(&all.iter().map(|(n, _)| *n).collect::<Vec<_>>());
+        let found = Found {
+            folder: "night",
+            archive: false,
+            manifest: Ok(MANIFEST),
+            files: &list,
+        };
+        assess(&found, 0, &mut |path, _| {
+            Ok(all
+                .iter()
+                .find(|(n, _)| *n == path)
+                .map_or_else(|| body(path), |(_, b)| b.clone()))
+        })
+    }
+
+    #[test]
+    fn a_stage_is_read_and_its_files_belong_to_the_fingerprint() {
+        let m = with_stage(&[]).unwrap();
+        assert_eq!(m.stages.len(), 1);
+        assert_eq!(
+            (m.stages[0].id.as_str(), m.stages[0].base_course),
+            ("flat", 41)
+        );
+        assert_eq!(holds_text(&m.holds), "2 course files");
+        let other = with_stage(&[("stages/flat/localdat", vec![1, 2, 3])]).unwrap();
+        assert_ne!(m.fingerprint, other.fingerprint);
+    }
+
+    #[test]
+    fn a_bad_stage_refuses_its_whole_mod_naming_the_file() {
+        let e = with_stage(&[("stages/flat/notes.txt", vec![])]).unwrap_err();
+        assert!(
+            e.contains("stages/flat/notes.txt") && e.contains("not a file"),
+            "{e}"
+        );
+        let e = with_stage(&[("stages/flat/cdat00c", b"short".to_vec())]).unwrap_err();
+        assert!(
+            e.contains("stages/flat/cdat00c") && e.contains("not a course"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn a_rally_may_name_a_stage_of_its_own_mod_only_when_it_has_it() {
+        let rally = RALLY.replacen("course = 41", "stage = \"flat\"", 1);
+        let m = with_stage(&[("rallies/r.toml", rally.clone().into_bytes())]).unwrap();
+        assert_eq!(m.rallies.len(), 1);
+        let rally = rally.replace("\"flat\"", "\"hills\"");
+        let e = with_stage(&[("rallies/r.toml", rally.into_bytes())]).unwrap_err();
+        assert!(e.contains("no stage `hills`"), "{e}");
     }
 }

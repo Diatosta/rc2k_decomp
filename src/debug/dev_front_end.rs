@@ -251,6 +251,8 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
         REPLAY => last_replay,
         _ => return Ok(false),
     };
+    // A test race is on the game's own stage, whatever the menus last showed.
+    crate::mods::stage_redirect::clear();
     run(o)?;
     Ok(true)
 }

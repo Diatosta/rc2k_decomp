@@ -9,7 +9,7 @@
 /// The kind of a mod's file, by where it is and what it is called.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Area {
-    /// Courses and their stage lists (`srclvls`, `files/levels`).
+    /// Courses and their stage lists (`srclvls`, `files/levels`, the stages a mod adds).
     Courses,
     /// The models of the cars and their parts (`files/b`): the parts' sizes decide how they
     /// fall off.
@@ -61,7 +61,7 @@ impl Area {
     pub fn of(key: &str) -> Area {
         let under = |folder: &str| key.starts_with(folder);
         let ext = key.rsplit_once('.').map_or("", |(_, e)| e);
-        if under("srclvls/") || under("files/levels/") {
+        if under("srclvls/") || under("files/levels/") || under(super::stage::FOLDER) {
             Area::Courses
         } else if under("files/music/") {
             Area::Music

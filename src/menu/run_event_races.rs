@@ -121,6 +121,8 @@ impl races::EventRaces for Game<'_> {
                 crate::menu::copy_standings_summary::copy_standings_summary(screens, tables)?;
             }
             Step::RaceInfo => {
+                // An event's stage is the game's own, whatever the stage choice last showed.
+                crate::mods::stage_redirect::clear();
                 // The summary's variable: 1 while it is there (the race reads it:
                 // `RACE_STATE.settings.rivals`).
                 race.shared
