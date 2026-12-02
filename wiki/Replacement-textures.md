@@ -11,10 +11,12 @@ the original's own name.
 Either of these, in the folder of the texture (which folder holds a texture is on
 [Textures and pictures (PCX)](Textures-PCX)):
 
-- **The PCX itself, at any size**: replace `files\a\TX0900.PCX` by a PCX of 1024 x 1024 (or any
-  other size) with the same name.
-- **A PNG beside it, or instead of it**: `files\a\TX0900.png`, with its own transparency. If both
-  the PNG and the PCX are there, the PNG is used.
+- **A PNG beside it** (the way to use): `files\a\TX0900.png`, at any size, with its own
+  transparency. The original stays where it is; if both are there, the PNG is used.
+- **A PCX of another size in its place**: possible for a texture whose picture covers the whole
+  texture, but not the way to use: the original is lost, and for the few pictures smaller than their
+  texture (below) the game needs it. Replacements are kept apart from the game's files, beside them
+  as a PNG or, with mods, in a mod's own folder, never written over the originals.
 
 The picture of a texture that the game swaps for another (the gravel versions of the cars) is
 replaced the same way, beside the file it swaps in (`files\b\gravel\...`). There is nothing else
@@ -29,8 +31,8 @@ race's HUD) have a picture smaller than the texture: the original file is 128 x 
 corner of a 256 x 256 texture, the rest being blank. A replacement is the original file's picture
 made finer, so it is as much bigger than the original *file* as it is wide: a 512 x 512 replacement for
 a 128 x 128 file is four times as fine, and is drawn in the same corner of its texture, at the same
-size on the screen. This needs the original file to be beside the replacement (it is read for its
-size only); with the original gone, a replacement is taken to cover the whole texture. A texture whose
+size on the screen. This needs the original file (it is read for its size only), which a replacement
+beside it keeps; with the original gone, a replacement is taken to cover the whole texture. A texture whose
 transparency is a second picture (the file one number up) takes it from the replacement's alpha channel.
 
 ### The formats
