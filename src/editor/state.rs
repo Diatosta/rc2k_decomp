@@ -111,6 +111,39 @@ pub struct Drag {
     pub amount: f64,
 }
 
+/// What the editor's keys asked for since the panel last looked (the panel has the mouse and the
+/// view they need).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Asks {
+    /// G: grab the selection.
+    pub grab: bool,
+    /// H (true) or Alt+H (false): hide the picked faces, or show the hidden ones.
+    pub hide: Option<bool>,
+    /// X, Y or Z while grabbing: lock the grab to the axis.
+    pub lock: Option<Axis>,
+    /// Enter while grabbing: keep the move.
+    pub keep: bool,
+    /// Ctrl+J: the merge menu.
+    pub merge: bool,
+}
+
+/// A grab (G) in progress: the selection follows the mouse on a plane facing the camera, or only along
+/// an axis once one is locked (X, Y, Z). Nothing is in the session until it is kept.
+#[derive(Clone, Debug)]
+pub struct Grab {
+    /// The points being moved, with the place each had when the grab began.
+    pub points: Vec<(u32, Point)>,
+    /// The middle of the points, in units: the plane goes through it.
+    pub origin: [f64; 3],
+    /// The plane's normal (the way the camera looks).
+    pub normal: [f64; 3],
+    /// Where the mouse met the plane when the grab began.
+    pub start: [f64; 3],
+    pub lock: Option<Axis>,
+    /// How far the points have been moved, in units.
+    pub offset: [f64; 3],
+}
+
 /// The camera's flying speeds, in units a second (the keys step through them).
 pub const SPEEDS: [f64; 5] = [5.0, 15.0, 40.0, 100.0, 300.0];
 
@@ -291,6 +324,17 @@ pub struct Editor {
     pub look_at: Option<u32>,
     /// The whole-stage view, while it is open.
     pub map: Option<super::overview::Map>,
+    /// A grab (G) in progress.
+    pub grab: Option<Grab>,
+    /// The corners picked to merge, at most two, the first first.
+    pub merge_picks: Vec<rc2k_core::stage_edit::weld::Corner>,
+    /// The merge menu (Ctrl+J) is to be opened by the next frame, and whether it is open.
+    pub merge_ask: bool,
+    pub merge_open: bool,
+    /// What the keys asked for.
+    pub asks: Asks,
+    /// The faces hidden from view (H), which edits nothing: the scene does not show them.
+    pub view_hidden: BTreeSet<u32>,
     /// The mouse wheel's values not yet taken for a step of the flying speed.
     pub wheel_sum: f32,
     /// Why the last attempt to make a new face or wall (or to pick for one) was refused; shown
@@ -330,6 +374,14 @@ impl Editor {
             "the camera is at {:.1}, {:.1}, {:.1} (M for the whole stage again)",
             place[0], place[1], place[2]
         );
+    }
+
+    /// A grab given up: the points go back where they were.
+    pub fn cancel_grab(&mut self) {
+        if self.grab.take().is_some() {
+            self.points_stale = true;
+            self.message = "grab cancelled".to_owned();
+        }
     }
 
     /// An attempt that did not happen: the reason is shown beside the buttons, and in the message.
@@ -426,6 +478,12 @@ impl Editor {
             at[drag.axis.index()] = at[drag.axis.index()]
                 .saturating_add(rc2k_core::stage_edit::handle::to_fixed(drag.amount));
             return Some(at);
+        }
+        if let Some(grab) = &self.grab
+            && let Some(&(_, base)) = grab.points.iter().find(|(p, _)| *p == point)
+        {
+            let fixed = grab.offset.map(rc2k_core::stage_edit::handle::to_fixed);
+            return Some(std::array::from_fn(|k| base[k].saturating_add(fixed[k])));
         }
         self.image.points.get(point as usize).copied()
     }

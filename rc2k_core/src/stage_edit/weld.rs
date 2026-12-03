@@ -1,0 +1,239 @@
+//! Merging two corners of the stage into one place (the editor's "join"): the first corner picked,
+//! the second, and where the merged corner goes: at the first, at the second or at the middle.
+//!
+//! The merge is a move of points: both corners go to the merged place, and the faces that use either
+//! one follow (a face names its points, so a moved point moves every face that uses it), which
+//! leaves the faces meeting exactly there. Two upright faces whose end edges the two corners are on
+//! (a wall's end is a vertical edge) are merged along the whole edge: top with top, foot with foot.
+
+use super::EditError;
+use super::image::{CourseImage, Point};
+
+/// How far apart, in the course's fixed point, the two ends of an upright edge may be across (x and z).
+const UPRIGHT: i32 = 1 << 8;
+
+/// Where the merged corner goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// At the first corner picked.
+    First,
+    /// At the second corner picked.
+    Second,
+    /// Halfway between the two.
+    Middle,
+}
+
+impl Place {
+    /// The three, in the order the menu lists them.
+    pub const ALL: [Place; 3] = [Place::First, Place::Second, Place::Middle];
+
+    /// The menu's words for it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Place::First => "At first",
+            Place::Second => "At second",
+            Place::Middle => "At middle",
+        }
+    }
+}
+
+/// A corner picked: the face under the mouse and its corner (a point of the course) nearest to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Corner {
+    pub face: u32,
+    pub point: u32,
+}
+
+/// The place the merged corner has, from the places of the first and the second.
+pub fn merged_place(first: Point, second: Point, at: Place) -> Point {
+    match at {
+        Place::First => first,
+        Place::Second => second,
+        Place::Middle => std::array::from_fn(|k| {
+            // Halfway, rounded toward the first (sums past the numbers of a point fit an i64).
+            (i64::from(first[k]) + (i64::from(second[k]) - i64::from(first[k])) / 2) as i32
+        }),
+    }
+}
+
+/// The other end of the upright edge of `face` that `point` is an end of: a corner of the face over or
+/// under it (the same place across, another height).
+fn upright_partner(image: &CourseImage, face: u32, point: u32) -> Option<u32> {
+    let bytes = image.faces.get(face as usize)?;
+    let here = *image.points.get(point as usize)?;
+    image
+        .face_points(bytes)
+        .into_iter()
+        .filter(|&p| p != point)
+        .find(|&p| {
+            let there = image.points[p as usize];
+            (there[0] - here[0]).abs() <= UPRIGHT
+                && (there[2] - here[2]).abs() <= UPRIGHT
+                && there[1] != here[1]
+        })
+}
+
+/// The points to move, and where to, to merge `first` and `second` as `at` says. Refused: a corner
+/// that is not in the course, the two corners the same point.
+pub fn plan(
+    image: &CourseImage,
+    first: Corner,
+    second: Corner,
+    at: Place,
+) -> Result<Vec<(u32, Point)>, EditError> {
+    let place = |point: u32| {
+        image
+            .points
+            .get(point as usize)
+            .copied()
+            .ok_or_else(|| EditError::new(format!("point {point} is not in the course")))
+    };
+    place(first.point)?;
+    place(second.point)?;
+    if first.point == second.point {
+        return Err(EditError::new("the two corners are the same point"));
+    }
+    let mut pairs = vec![(first.point, second.point)];
+    // Two upright faces at their end edges: top with top, foot with foot, whichever corners were picked.
+    if let (Some(a_other), Some(b_other)) = (
+        upright_partner(image, first.face, first.point),
+        upright_partner(image, second.face, second.point),
+    ) {
+        let height = |p: u32| image.points[p as usize][1];
+        let (a_foot, a_top) = if height(first.point) < height(a_other) {
+            (first.point, a_other)
+        } else {
+            (a_other, first.point)
+        };
+        let (b_foot, b_top) = if height(second.point) < height(b_other) {
+            (second.point, b_other)
+        } else {
+            (b_other, second.point)
+        };
+        pairs = vec![(a_foot, b_foot), (a_top, b_top)];
+    }
+    let mut moves: Vec<(u32, Point)> = Vec::new();
+    for (p, q) in pairs {
+        if p == q {
+            continue;
+        }
+        let merged = merged_place(place(p)?, place(q)?, at);
+        for point in [p, q] {
+            if !moves.iter().any(|&(m, _)| m == point) {
+                moves.push((point, merged));
+            }
+        }
+    }
+    Ok(moves)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::image::{FACE, HEADER, UNIT, set_dword_for_tests};
+    use super::*;
+
+    fn quad(image: &mut CourseImage, corners: [u32; 4]) -> u32 {
+        let mut face = [0u8; FACE];
+        face[1] = 3;
+        for (k, p) in corners.into_iter().enumerate() {
+            set_dword_for_tests(&mut face, 4 + 4 * k, p);
+        }
+        image.faces.push(face);
+        image.faces.len() as u32 - 1
+    }
+
+    fn at(x: i32, y: i32, z: i32) -> Point {
+        [x * UNIT, y * UNIT, z * UNIT]
+    }
+
+    /// Two ground quads side by side that do not meet, and two upright quads (walls) end to end.
+    fn course() -> CourseImage {
+        let mut image = CourseImage {
+            header: [0; HEADER],
+            points: Vec::new(),
+            faces: Vec::new(),
+        };
+        // 0 .. 3: a wall along x from 0 to 10, foot at y 0, top at 4 (points: foot 0, top 1 at x 0;
+        // foot 2, top 3 at x 10).
+        image
+            .points
+            .extend([at(0, 0, 0), at(0, 4, 0), at(10, 0, 0), at(10, 4, 0)]);
+        // 4 .. 7: another wall from x 12 to 20 (foot 4, top 5 at x 12; foot 6, top 7 at x 20).
+        image
+            .points
+            .extend([at(12, 1, 0), at(12, 5, 0), at(20, 1, 0), at(20, 5, 0)]);
+        quad(&mut image, [0, 1, 2, 3]);
+        quad(&mut image, [4, 5, 6, 7]);
+        image
+    }
+
+    #[test]
+    fn the_merged_place_is_one_of_the_two_or_between() {
+        let (a, b) = (at(0, 0, 0), at(10, 4, -6));
+        assert_eq!(merged_place(a, b, Place::First), a);
+        assert_eq!(merged_place(a, b, Place::Second), b);
+        assert_eq!(merged_place(a, b, Place::Middle), at(5, 2, -3));
+    }
+
+    #[test]
+    fn two_corners_of_flat_faces_go_to_the_place_chosen() {
+        let mut image = course();
+        // Ground faces: points 8 .. 11 flat at one height, so no corner has an upright partner.
+        image
+            .points
+            .extend([at(0, 0, 5), at(3, 0, 5), at(3, 0, 8), at(0, 0, 8)]);
+        let a = quad(&mut image, [8, 9, 11, 10]);
+        let b = quad(&mut image, [8, 9, 11, 10]);
+        let plan = plan(
+            &image,
+            Corner { face: a, point: 8 },
+            Corner { face: b, point: 9 },
+            Place::Middle,
+        )
+        .unwrap();
+        let middle = [3 * UNIT / 2, 0, 5 * UNIT];
+        assert_eq!(plan, vec![(8, middle), (9, middle)]);
+    }
+
+    #[test]
+    fn the_end_edges_of_two_walls_join_top_with_top_and_foot_with_foot() {
+        let image = course();
+        // The first wall's end foot (2) with the second wall's start TOP (5): the edges still join
+        // foot to foot and top to top.
+        let plan = plan(
+            &image,
+            Corner { face: 0, point: 2 },
+            Corner { face: 1, point: 5 },
+            Place::First,
+        )
+        .unwrap();
+        assert_eq!(
+            plan,
+            vec![
+                (2, at(10, 0, 0)),
+                (4, at(10, 0, 0)),
+                (3, at(10, 4, 0)),
+                (5, at(10, 4, 0))
+            ]
+        );
+    }
+
+    #[test]
+    fn the_same_point_or_a_missing_one_is_refused() {
+        let image = course();
+        let same = plan(
+            &image,
+            Corner { face: 0, point: 1 },
+            Corner { face: 1, point: 1 },
+            Place::First,
+        );
+        assert!(same.is_err());
+        let missing = plan(
+            &image,
+            Corner { face: 0, point: 1 },
+            Corner { face: 1, point: 99 },
+            Place::First,
+        );
+        assert!(missing.is_err());
+    }
+}

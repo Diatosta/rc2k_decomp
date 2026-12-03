@@ -7,7 +7,7 @@
 //! turns the camera.
 
 use super::save;
-use super::state::{self, Drag, Editor, Mode, NewKind, SPEEDS, StageTarget, Target, Tool};
+use super::state::{self, Drag, Editor, Grab, Mode, NewKind, SPEEDS, StageTarget, Target, Tool};
 use crate::owners::Owners;
 use dear_imgui_rs::{Condition, MouseButton, TreeNodeFlags, Ui};
 use rc2k_core::race::faces::BYTE_TEXTURES;
@@ -105,6 +105,7 @@ fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
             editor.picked = 0;
             editor.selected.clear();
             editor.corner = None;
+            editor.merge_picks.clear();
             editor.message = format!(
                 "{} face(s) and {} point(s) added so far",
                 editor.session.list().added_faces.len(),
@@ -269,6 +270,14 @@ pub(super) fn switch_mode(editor: &mut Editor) {
         Mode::Corner => Mode::Faces,
     };
     editor.corner = None;
+    editor.merge_picks.clear();
+    editor.message = match editor.mode {
+        Mode::Faces => "picking faces (Tab for corners)".to_owned(),
+        Mode::Corner => {
+            "picking corners: click the first, then the second (Ctrl+J merges them; Tab for faces)"
+                .to_owned()
+        }
+    };
 }
 
 /// A drag that is not finished is given up.
@@ -325,7 +334,7 @@ pub(super) fn pick_at(editor: &mut Editor, projection: &Projection, game: [f64; 
     editor.message = if hits.is_empty() {
         "nothing there".to_owned()
     } else {
-        format!("{} face(s) under the cursor (Tab for the next)", hits.len())
+        format!("{} face(s) under the cursor (N for the next)", hits.len())
     };
     editor.hits = hits;
     editor.corner = None;
@@ -673,9 +682,261 @@ fn end_drag(editor: &mut Editor) {
     }
 }
 
+/// The game's screen place of a place in the window's pixels.
+fn game_place(screen: &Screen, at: [f32; 2]) -> [f64; 2] {
+    [
+        f64::from(at[0] / screen.scale[0]),
+        f64::from(at[1] / screen.scale[1]),
+    ]
+}
+
+/// A click in the corner-picking mode: the face under the mouse is picked and its corner nearest the
+/// mouse is the corner chosen; it is also the first or the second of the two corners to merge (a
+/// third click starts again).
+fn pick_merge_corner(editor: &mut Editor, screen: &Screen, at: [f32; 2]) {
+    pick_at(editor, &screen.projection, game_place(screen, at), false);
+    let Some(face) = editor.picked_face() else {
+        editor.refuse("not picked: no face there, click the ground or a wall");
+        return;
+    };
+    let nearest = editor
+        .image
+        .faces
+        .get(face as usize)
+        .map(|f| editor.image.face_points(f))
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|p| {
+            let on = screen.on_window(editor.shown(p)?)?;
+            let d = (on[0] - at[0]).powi(2) + (on[1] - at[1]).powi(2);
+            Some((p, d))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1));
+    let Some((point, _)) = nearest else {
+        editor.refuse("not picked: that face has no corner in view");
+        return;
+    };
+    editor.corner = Some(point);
+    if editor.merge_picks.len() >= 2 {
+        editor.merge_picks.clear();
+    }
+    editor
+        .merge_picks
+        .push(rc2k_core::stage_edit::weld::Corner { face, point });
+    editor.refusal = None;
+    editor.message = match editor.merge_picks.len() {
+        1 => format!("corner 1: point {point} of face {face}; click the second corner"),
+        _ => format!("corner 2: point {point} of face {face}; Ctrl+J merges the two"),
+    };
+}
+
+/// The merge menu's choice made: the two corners go to the merged place, one step of the session.
+fn apply_merge(editor: &mut Editor, at: rc2k_core::stage_edit::weld::Place) {
+    let [first, second] = editor.merge_picks[..] else {
+        editor.refuse("not merged: pick two corners first (Tab for corners, click the first, then the second)");
+        return;
+    };
+    let did = rc2k_core::stage_edit::weld::plan(&editor.image, first, second, at)
+        .and_then(|moves| editor.session.move_points(&mut editor.image, &moves));
+    match did {
+        Ok(changed) => {
+            said(editor, Some(changed), "");
+            editor.merge_picks.clear();
+            editor.corner = None;
+            editor.refusal = None;
+            editor.message = format!(
+                "merged points {} and {}: {}",
+                first.point,
+                second.point,
+                at.name()
+            );
+        }
+        Err(why) => editor.refuse(format!("not merged: {why}")),
+    }
+}
+
+/// G: the selection (the corner or the faces) grabbed at the mouse.
+fn begin_grab(editor: &mut Editor, screen: &Screen, at: [f32; 2]) {
+    let points: Vec<(u32, Point)> = editor
+        .moving_points()
+        .into_iter()
+        .filter_map(|p| Some((p, *editor.image.points.get(p as usize)?)))
+        .collect();
+    let places: Vec<Point> = points.iter().map(|(_, at)| *at).collect();
+    let Some(middle) = handle::centre(&places) else {
+        editor.refuse("nothing to grab: pick a face (or, picking corners, a corner) first");
+        return;
+    };
+    let origin = handle::in_units(middle);
+    let normal = super::run::forward(&editor.camera);
+    let start = screen
+        .projection
+        .ray(game_place(screen, at))
+        .and_then(|ray| handle::on_plane(&ray, origin, normal));
+    let Some(start) = start else {
+        editor.refuse("cannot grab: the selection is behind the view");
+        return;
+    };
+    editor.grab = Some(Grab {
+        points,
+        origin,
+        normal,
+        start,
+        lock: None,
+        offset: [0.0; 3],
+    });
+    editor.message =
+        "grab: move the mouse; X, Y, Z lock an axis; a click or Enter keeps it, Escape or a right click cancels"
+            .to_owned();
+}
+
+/// The grab followed to the mouse.
+fn follow_grab(editor: &mut Editor, screen: &Screen, at: [f32; 2]) {
+    let Some(grab) = editor.grab.as_mut() else {
+        return;
+    };
+    let hit = screen
+        .projection
+        .ray(game_place(screen, at))
+        .and_then(|ray| handle::on_plane(&ray, grab.origin, grab.normal));
+    if let Some(hit) = hit {
+        grab.offset = handle::grab_offset(grab.start, hit, grab.lock);
+        editor.points_stale = true;
+    }
+}
+
+/// The grab kept: the move is a step of the session.
+fn keep_grab(editor: &mut Editor) {
+    let Some(grab) = editor.grab.take() else {
+        return;
+    };
+    editor.points_stale = true;
+    let points: Vec<u32> = grab.points.iter().map(|(p, _)| *p).collect();
+    let delta: Point = grab.offset.map(handle::to_fixed);
+    if delta == [0; 3] {
+        editor.message = "not moved".to_owned();
+        return;
+    }
+    match editor.session.translate(&mut editor.image, &points, delta) {
+        Ok(changed) => said(editor, Some(changed), ""),
+        Err(why) => editor.refuse(format!("not moved: {why}")),
+    }
+}
+
+/// H hides the picked faces from view (it edits nothing), Alt+H shows them again.
+fn hide_faces(editor: &mut Editor, hide: bool) {
+    if hide {
+        let faces: Vec<u32> = editor
+            .selected
+            .iter()
+            .copied()
+            .chain(editor.picked_face())
+            .collect();
+        if faces.is_empty() {
+            editor.refuse("nothing to hide: pick a face first");
+            return;
+        }
+        editor.view_hidden.extend(faces.iter().copied());
+        editor.message = format!(
+            "{} face(s) hidden from view (Alt+H shows them)",
+            faces.len()
+        );
+    } else {
+        editor.message = format!("{} face(s) shown again", editor.view_hidden.len());
+        editor.view_hidden.clear();
+    }
+    editor.scene_stale = true;
+}
+
+/// What the editor's keys asked for (G grab, X Y Z, Enter, H, Ctrl+J), done where the mouse and the view are.
+fn blender_keys(ui: &Ui, screen: &Screen, editor: &mut Editor) {
+    let asks = std::mem::take(&mut editor.asks);
+    if let Some(axis) = asks.lock
+        && let Some(grab) = editor.grab.as_mut()
+    {
+        // The same key again lets the lock go.
+        grab.lock = (grab.lock != Some(axis)).then_some(axis);
+        follow_grab(editor, screen, ui.mouse_pos());
+    }
+    if asks.keep {
+        keep_grab(editor);
+    }
+    if asks.grab {
+        begin_grab(editor, screen, ui.mouse_pos());
+    }
+    if let Some(hide) = asks.hide {
+        hide_faces(editor, hide);
+    }
+    if asks.merge {
+        if editor.merge_picks.len() == 2 {
+            editor.merge_ask = true;
+        } else {
+            editor.refuse("not merged: pick two corners first (Tab for corners, click the first, then the second)");
+        }
+    }
+}
+
+/// The merge menu (Ctrl+J), at the mouse: where the merged corner goes. Escape or a click outside closes it.
+fn merge_menu(ui: &Ui, editor: &mut Editor) {
+    const MENU: &str = "merge corners";
+    if std::mem::take(&mut editor.merge_ask) {
+        ui.open_popup(MENU);
+    }
+    let mut chosen = None;
+    ui.popup(MENU, || {
+        for place in rc2k_core::stage_edit::weld::Place::ALL {
+            if ui.selectable(place.name()) {
+                chosen = Some(place);
+            }
+        }
+    });
+    editor.merge_open = ui.is_popup_open(MENU);
+    if let Some(place) = chosen {
+        apply_merge(editor, place);
+    }
+}
+
+/// The mode of picking and the corners picked to merge, drawn over the scene.
+fn picking_marks(ui: &Ui, screen: &Screen, editor: &Editor) {
+    let list = ui.get_foreground_draw_list();
+    let size = ui.current_font_size();
+    let [w, _] = ui.io().display_size();
+    list.add_text(
+        [w - size * 22.0, size * 0.5],
+        STATUS,
+        match editor.mode {
+            Mode::Faces => "Picking: faces (Tab for corners)",
+            Mode::Corner => "Picking: corners (Tab for faces)",
+        },
+    );
+    for (n, pick) in editor.merge_picks.iter().enumerate() {
+        let Some(at) = editor.shown(pick.point).and_then(|p| screen.on_window(p)) else {
+            continue;
+        };
+        list.add_circle(at, size * 0.7, CORNER_CHOSEN)
+            .thickness(2.0)
+            .build();
+        list.add_text(
+            [at[0] + size * 0.8, at[1] - size * 0.8],
+            CORNER_CHOSEN,
+            (n + 1).to_string(),
+        );
+    }
+}
+
 /// The mouse's work on the handle, the camera and the picking.
 fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
     let at = ui.mouse_pos();
+    if editor.grab.is_some() {
+        if ui.is_mouse_clicked(MouseButton::Right) {
+            editor.cancel_grab();
+        } else if ui.is_mouse_clicked(MouseButton::Left) {
+            keep_grab(editor);
+        } else {
+            follow_grab(editor, screen, at);
+        }
+        return;
+    }
     if editor.drag.is_some() {
         if ui.is_mouse_clicked(MouseButton::Right) {
             cancel_drag(editor);
@@ -722,16 +983,8 @@ fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                 return;
             }
         }
-        if editor.mode == Mode::Corner
-            && let Some(p) = corner_nearest(
-                editor,
-                |p| screen.on_window(p).map(|w| w.map(f64::from)),
-                [f64::from(at[0]), f64::from(at[1])],
-                f64::from(reach),
-            )
-        {
-            editor.corner = Some(p);
-            editor.message = format!("corner point {p} chosen");
+        if editor.mode == Mode::Corner {
+            pick_merge_corner(editor, screen, at);
             return;
         }
         click(editor, screen, at, ui.io().key_shift());
@@ -1451,7 +1704,7 @@ const HOW_TO: [(&str, &str); 10] = [
     ),
     (
         "Pick",
-        "Click a face: the panel says what it is (type, texture, surface). Shift+click adds to the selection, Tab picks the next face under the cursor.",
+        "Click a face: the panel says what it is (type, texture, surface). Shift+click adds to the selection, N picks the next face under the cursor, Tab switches between picking faces and corners.",
     ),
     (
         "Take away",
@@ -1544,7 +1797,7 @@ fn window(ui: &Ui, editor: &mut Editor) {
                     toggle_removed(editor);
                 }
                 ui.same_line();
-                if ui.button("Next face under cursor (Tab)") {
+                if ui.button("Next face under cursor (N)") {
                     next_hit(editor);
                 }
             }
@@ -1608,6 +1861,14 @@ fn window(ui: &Ui, editor: &mut Editor) {
                      Q E zoom, the arrows turn and tilt, R fits the stage again.",
                 );
                 ui.text(
+                    "Blender keys: Tab switches picking faces and corners (shown at the top right); G grabs the \
+                     selection and moves it with the mouse (X, Y, Z lock an axis, the same key lets it go; a click or \
+                     Enter keeps the move, Escape or a right click cancels it; one undo step); H hides the picked faces, \
+                     Alt+H shows them; Shift+click adds to the selection; N picks the next face under the cursor. \
+                     Merge: picking corners, click the first corner and then the second, press Ctrl+J and choose At \
+                     first, At second or At middle (the end edges of two walls merge top with top, foot with foot).",
+                );
+                ui.text(
                     "Move: drag a handle axis, or nudge by the step with the arrow keys (x, z) and Page Up / Down (y), \
                      Shift for ten steps. Shift+click adds a face to the selection.",
                 );
@@ -1656,8 +1917,11 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
             None => {}
         }
     } else if let Some(screen) = Screen::of(o, ui) {
+        blender_keys(ui, &screen, editor);
         mouse(ui, &screen, editor);
         overlay(ui, &screen, editor);
+        picking_marks(ui, &screen, editor);
     }
     window(ui, editor);
+    merge_menu(ui, editor);
 }

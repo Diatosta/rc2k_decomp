@@ -26,7 +26,7 @@ The same steps are in the panel under "How to use the editor".
    in force, then "new stage") and choose one.
 2. **Fly.** W A S D, E up, Q down, Shift four times faster; the mouse wheel or the keypad + and - change the speed (shown in the panel); hold the right mouse button and move the mouse to turn.
 3. **The whole stage.** M (or the button) shows every face of the stage at once from above; a click on the map puts the camera there; M again goes back to the camera.
-4. **Pick.** Click a face: the panel says what it is. Shift+click adds to the selection, Tab picks the next face under the cursor.
+4. **Pick.** Click a face: the panel says what it is. Shift+click adds to the selection, N picks the next face under the cursor, Tab switches between picking faces and corners.
 5. **Take away.** With a face picked, Del (or the button) takes it away and puts it back.
 6. **Move.** Drag an axis of the handle, or nudge with the arrow keys and Page Up / Down (Shift: ten steps).
 7. **Add a face.** Pick the New face tool, choose a texture, click the ground for each corner round the edge, then click the
@@ -135,7 +135,7 @@ wall; one the car does not drive on is a fence when it stands upright and scener
 drives on is a road where its texture's surface is a hard one (tarmac, gravel, dust, cattle grid)
 and ground elsewhere.
 
-Several faces may lie along the line of sight: Tab (or the panel's button) steps to the next one,
+Several faces may lie along the line of sight: N (or the panel's button) steps to the next one,
 farther along it. Objects are picked within a small sphere about where they stand. Shift+click adds
 the face under the cursor to the selection (or takes it out again): the move tool moves all of the
 selected faces.
@@ -183,6 +183,30 @@ and redo moves with the rest. A point moved back to where the stage has it leave
 A face moved a whole cell (32 units) or more is drawn from its new cell once the scene has been
 made again (see below): the editor does that by itself a moment after the last edit, so the face is
 shown right in the editor too, and saved and raced the stage rebuilds its cells from the moved points.
+
+## Blender-style keys
+
+The same words and keys as the join editor's.
+
+| Key | Does |
+| --- | --- |
+| Tab | Switches between picking faces and picking corners; the mode is shown at the top right of the screen (the panel's "faces selected / one corner" is the same switch) |
+| Click, Shift+click | Pick; Shift adds to the selection. Picking corners, a click takes the nearest corner of the face under the mouse |
+| G | Grabs the selection (the faces, or the corner) and moves it with the mouse, on a plane facing the camera |
+| X, Y, Z (while grabbing) | Lock the grab to that axis; the same key again lets it go |
+| Click or Enter (while grabbing) | Keeps the move: one step of the session, with undo |
+| Escape or right click (while grabbing) | Cancels the move |
+| H, Alt+H | Hide the picked faces from view (nothing is edited, so nothing is saved); show them again |
+| N | Picks the next face under the cursor (what Tab did before) |
+| Ctrl+J | Opens the merge menu at the mouse, once two corners are picked |
+
+**Merging corners.** With corners being picked, click the first corner, then the second; both are marked on screen
+and numbered 1 and 2 (a third click starts again). Ctrl+J opens a small menu at the mouse: "At first", "At second" and
+"At middle" say where the merged corner goes. Escape or a click outside closes it. The choice is one step of the session
+(one undo): both points move to the merged place, and every face that uses either of them follows, so the faces meet
+exactly there. (The two points stay two points of the course, at one place.) When both corners are on upright faces
+and are the ends of their vertical edges (the end edges of two walls), the whole edges are merged: top with top and foot
+with foot, whichever two corners were picked. Two corners that are one point are refused, with the reason.
 
 ## Adding faces and walls
 

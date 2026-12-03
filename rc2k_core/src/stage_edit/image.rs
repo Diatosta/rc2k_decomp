@@ -80,6 +80,12 @@ pub fn is_marker(face: &FaceBytes, kind: u8) -> bool {
     face[0] == MARKER && face[1] == kind
 }
 
+/// `set_dword` for the tests of other modules.
+#[cfg(test)]
+pub(crate) fn set_dword_for_tests(bytes: &mut [u8], at: usize, value: u32) {
+    set_dword(bytes, at, value);
+}
+
 /// A course file in lists.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CourseImage {

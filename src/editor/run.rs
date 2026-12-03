@@ -75,6 +75,13 @@ pub(super) mod key {
     pub const Y: usize = 0x15;
     pub const DELETE: usize = 0x6E;
     pub const TAB: usize = 0x0F;
+    pub const N: usize = 0x31;
+    pub const G: usize = 0x22;
+    pub const H: usize = 0x23;
+    pub const J: usize = 0x24;
+    pub const X: usize = 0x2D;
+    pub const ENTER: usize = 0x1C;
+    pub const ALT: usize = 0x38;
     pub const KEYPAD_PLUS: usize = 0x4E;
     pub const KEYPAD_MINUS: usize = 0x4A;
     pub const RIGHT_SHIFT: usize = 0x36;
@@ -373,6 +380,12 @@ fn begin(
         map: None,
         refusal: None,
         wheel_sum: 0.0,
+        grab: None,
+        merge_picks: Vec::new(),
+        merge_ask: false,
+        merge_open: false,
+        asks: super::state::Asks::default(),
+        view_hidden: std::collections::BTreeSet::new(),
     };
     if !editor.session.list().is_empty() {
         let list = editor.session.list();
@@ -607,6 +620,7 @@ fn show_edits(race: &Race, editor: &mut Editor) -> Result<(), Refused> {
         .removed
         .keys()
         .copied()
+        .chain(editor.view_hidden.iter().copied())
         .filter(|&f| {
             editor.scene_face(f).is_some()
                 && editor
@@ -677,6 +691,9 @@ fn show_points(race: &Race, editor: &mut Editor) -> Result<(), Refused> {
     let mut dragging = std::collections::BTreeSet::new();
     if let Some(drag) = &editor.drag {
         dragging.extend(drag.points.iter().map(|(p, _)| *p));
+    }
+    if let Some(grab) = &editor.grab {
+        dragging.extend(grab.points.iter().map(|(p, _)| *p));
     }
     now.extend(dragging.iter().copied());
     let course = race.course.reads();
@@ -937,6 +954,10 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
     if pressed(key::ESCAPE) {
         if editor.drag.is_some() {
             super::panel::cancel_drag(editor);
+        } else if editor.grab.is_some() {
+            editor.cancel_grab();
+        } else if editor.merge_open {
+            // The merge menu closes by itself.
         } else {
             editor.close = true;
         }
@@ -990,7 +1011,27 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             super::panel::toggle_removed(editor);
         }
         if pressed(key::TAB) {
+            super::panel::switch_mode(editor);
+        }
+        if pressed(key::N) {
             super::panel::next_hit(editor);
+        }
+        if pressed(key::G) && editor.grab.is_none() {
+            editor.asks.grab = true;
+        }
+        if pressed(key::H) {
+            editor.asks.hide = Some(!down(key::ALT));
+        }
+        if editor.grab.is_some() {
+            use rc2k_core::stage_edit::handle::Axis;
+            for (code, axis) in [(key::X, Axis::X), (key::Y, Axis::Y), (key::Z, Axis::Z)] {
+                if pressed(code) {
+                    editor.asks.lock = Some(axis);
+                }
+            }
+            if pressed(key::ENTER) {
+                editor.asks.keep = true;
+            }
         }
         // The arrow keys nudge in the course's axes (x right and z ahead when the camera looks along z),
         // Page Up and Down in y; Shift makes it ten steps.
@@ -1010,6 +1051,9 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         }
         if pressed(key::Y) {
             super::panel::redo(editor);
+        }
+        if pressed(key::J) {
+            editor.asks.merge = true;
         }
         if pressed(key::S) {
             super::panel::save_now(editor);

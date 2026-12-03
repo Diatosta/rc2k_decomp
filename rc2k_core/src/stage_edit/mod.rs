@@ -21,6 +21,7 @@ pub mod pick;
 pub mod picture;
 pub mod session;
 pub mod view;
+pub mod weld;
 pub mod wheel;
 
 /// Why an edit, a list or a file is refused.

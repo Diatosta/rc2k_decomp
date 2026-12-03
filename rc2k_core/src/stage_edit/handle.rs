@@ -99,6 +99,26 @@ pub fn to_fixed(units: f64) -> i32 {
         .clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
 }
 
+/// Where the ray meets the plane through `origin` with the normal `normal` (units), if it does, in front
+/// of the ray's start.
+pub fn on_plane(ray: &Ray, origin: [f64; 3], normal: [f64; 3]) -> Option<[f64; 3]> {
+    let across = dot(ray.direction, normal);
+    if across.abs() < 1e-9 {
+        return None;
+    }
+    let along = dot(sub(origin, ray.origin), normal) / across;
+    (along > 0.0).then(|| std::array::from_fn(|k| ray.origin[k] + ray.direction[k] * along))
+}
+
+/// How far a grab has moved what it holds, from the place the mouse met the plane when it began
+/// (`start`) to the place it meets it now (`hit`): all three ways, or only along `lock`.
+pub fn grab_offset(start: [f64; 3], hit: [f64; 3], lock: Option<Axis>) -> [f64; 3] {
+    std::array::from_fn(|k| match lock {
+        Some(axis) if axis.index() != k => 0.0,
+        _ => hit[k] - start[k],
+    })
+}
+
 /// The way a place moves for `amount` units along `axis`.
 pub fn delta(axis: Axis, amount: f64) -> Point {
     let mut d = [0; 3];
@@ -129,6 +149,41 @@ pub fn centre(places: &[Point]) -> Option<Point> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_ray_meets_the_plane_it_faces() {
+        let ray = Ray {
+            origin: [0.0, 0.0, 0.0],
+            direction: [0.0, 0.0, 2.0],
+        };
+        assert_eq!(
+            super::on_plane(&ray, [5.0, 5.0, 10.0], [0.0, 0.0, 1.0]),
+            Some([0.0, 0.0, 10.0])
+        );
+        // Behind the ray, or along the plane.
+        assert_eq!(
+            super::on_plane(&ray, [0.0, 0.0, -3.0], [0.0, 0.0, 1.0]),
+            None
+        );
+        assert_eq!(
+            super::on_plane(&ray, [0.0, 0.0, 3.0], [1.0, 0.0, 0.0]),
+            None
+        );
+    }
+
+    #[test]
+    fn a_grab_follows_the_mouse_or_only_along_its_lock() {
+        let (start, hit) = ([1.0, 2.0, 3.0], [4.0, 6.0, 9.0]);
+        assert_eq!(super::grab_offset(start, hit, None), [3.0, 4.0, 6.0]);
+        assert_eq!(
+            super::grab_offset(start, hit, Some(Axis::Y)),
+            [0.0, 4.0, 0.0]
+        );
+        assert_eq!(
+            super::grab_offset(start, hit, Some(Axis::Z)),
+            [0.0, 0.0, 6.0]
+        );
+    }
+
     use super::*;
 
     #[test]
