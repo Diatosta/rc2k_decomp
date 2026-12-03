@@ -6,9 +6,11 @@
 //! version = "1.2.0"             # major.minor.patch
 //! author = "A. Driver"
 //! description = "Night versions of the Welsh stages."
+//! game = ">= 0.1"               # the program's version the mod needs (optional)
+//! depends = { wales = ">= 1.0" }  # mods that must be in force, loaded before this one (optional)
 //! ```
 //!
-//! Every field is needed except `description`. A field this program does not know is refused,
+//! Every field is needed except `description`, `game` and `depends`. A field this program does not know is refused,
 //! so a manifest written for a later program is not half understood; `wasm` and `settings` are
 //! named because later programs will use them (a mod's code, and the options it offers): a mod
 //! that sets them is refused now, for what it needs is not here.
@@ -56,6 +58,49 @@ impl std::str::FromStr for Version {
     }
 }
 
+/// What a mod asks of a version: at least `min`, written `>= 1.2` or `>= 1.2.3` (a missing part
+/// is 0). Only "at least" is asked for: a later version is taken to keep what an earlier one
+/// had.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Requirement {
+    pub min: Version,
+}
+
+impl Requirement {
+    /// Whether `version` is what it asks for.
+    pub fn met_by(self, version: Version) -> bool {
+        version >= self.min
+    }
+}
+
+impl fmt::Display for Requirement {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, ">= {}", self.min)
+    }
+}
+
+impl std::str::FromStr for Requirement {
+    type Err = String;
+    fn from_str(text: &str) -> Result<Self, String> {
+        let bad = || {
+            format!(
+                "the requirement `{text}` is not `>= major.minor` or `>= major.minor.patch` \
+                 (at least that version)"
+            )
+        };
+        let number = text.trim().strip_prefix(">=").ok_or_else(bad)?.trim();
+        // A missing patch (and minor) is 0.
+        let parts = number.split('.').count();
+        if !(1..=3).contains(&parts) {
+            return Err(bad());
+        }
+        let padded = format!("{number}{}", ".0".repeat(3 - parts));
+        Ok(Requirement {
+            min: padded.parse().map_err(|_| bad())?,
+        })
+    }
+}
+
 /// The text fields as the file has them.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -66,6 +111,11 @@ struct Raw {
     author: String,
     #[serde(default)]
     description: String,
+    /// The program's version the mod needs.
+    game: Option<String>,
+    /// The other mods this one needs, by id, with the version each must have.
+    #[serde(default)]
+    depends: std::collections::BTreeMap<String, String>,
     /// Reserved: a mod's code.
     wasm: Option<toml::Value>,
     /// Reserved: the options a mod offers.
@@ -80,6 +130,20 @@ pub struct Manifest {
     pub version: Version,
     pub author: String,
     pub description: String,
+    /// The version of this program the mod needs, if it says.
+    pub game: Option<Requirement>,
+    /// The mods that must be in force for this one, each with the version it needs, in the order of
+    /// their ids.
+    pub depends: Vec<(ModId, Requirement)>,
+}
+
+impl Manifest {
+    /// The reason the program of version `game` is not what the mod needs, if so.
+    pub fn game_problem(&self, game: Version) -> Option<String> {
+        let need = self.game?;
+        (!need.met_by(game))
+            .then(|| format!("the mod needs the game {need}, this is the game {game}"))
+    }
 }
 
 /// The longest name, author and description kept (a page shows them in a line).
@@ -119,12 +183,31 @@ impl Manifest {
             plain(&raw.description, "description")?;
         }
         let version = raw.version.parse().map_err(|e| format!("mod.toml: {e}"))?;
+        let game = raw
+            .game
+            .map(|text| text.parse::<Requirement>())
+            .transpose()
+            .map_err(|e| format!("mod.toml: game: {e}"))?;
+        let mut depends = Vec::new();
+        for (other, text) in &raw.depends {
+            let named =
+                ModId::new(other).map_err(|e| format!("mod.toml: depends: id `{other}`: {e}"))?;
+            if named == id {
+                return Err("mod.toml: depends: a mod cannot depend on itself".into());
+            }
+            let need = text
+                .parse::<Requirement>()
+                .map_err(|e| format!("mod.toml: depends: `{other}`: {e}"))?;
+            depends.push((named, need));
+        }
         Ok(Manifest {
             id,
             name: raw.name,
             version,
             author: raw.author,
             description: raw.description,
+            game,
+            depends,
         })
     }
 }
@@ -222,5 +305,69 @@ mod tests {
         assert!(Manifest::parse(&with("name", &"n".repeat(MOST_TEXT_LEN + 1))).is_err());
         assert!(Manifest::parse(&with("version", "1.2")).is_err());
         assert!(Manifest::parse("not toml at all =").is_err());
+    }
+
+    fn version(text: &str) -> Version {
+        text.parse().unwrap()
+    }
+
+    #[test]
+    fn a_requirement_is_at_least_a_version() {
+        let r: Requirement = ">= 1.2".parse().unwrap();
+        assert_eq!(r.min, version("1.2.0"));
+        assert_eq!(r.to_string(), ">= 1.2.0");
+        assert_eq!(">=3".parse::<Requirement>().unwrap().min, version("3.0.0"));
+        assert!(r.met_by(version("1.2.0")) && r.met_by(version("2.0.0")));
+        assert!(!r.met_by(version("1.1.9")));
+        for bad in [
+            "",
+            "1.2",
+            "> 1.2",
+            "= 1.2",
+            ">= ",
+            ">= a.b",
+            ">= 1.2.3.4",
+            "<= 1.0",
+            "^1.0",
+        ] {
+            assert!(bad.parse::<Requirement>().is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn game_and_depends_are_read_and_checked() {
+        let m = Manifest::parse(&format!(
+            "{GOOD}game = \">= 0.1\"\ndepends = {{ zeta = \">= 1.0\", alpha = \">= 2.1.3\" }}"
+        ))
+        .unwrap();
+        assert_eq!(m.game.unwrap().min, version("0.1.0"));
+        let ids: Vec<_> = m.depends.iter().map(|(id, _)| id.as_str()).collect();
+        assert_eq!(ids, ["alpha", "zeta"]);
+        assert_eq!(m.depends[0].1.min, version("2.1.3"));
+        assert_eq!(Manifest::parse(GOOD).unwrap().game, None);
+        assert!(Manifest::parse(GOOD).unwrap().depends.is_empty());
+        for bad in [
+            "game = \"0.1\"",
+            "depends = { night = \">= 1.0\" }",
+            "depends = { Other = \">= 1.0\" }",
+            "depends = { other = \"1.0\" }",
+            "depends = { other = 1 }",
+        ] {
+            assert!(Manifest::parse(&format!("{GOOD}{bad}")).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_game_that_is_too_old_is_named_with_both_versions() {
+        let m = Manifest::parse(&format!("{GOOD}game = \">= 2.0\"")).unwrap();
+        let why = m.game_problem(version("1.9.9")).unwrap();
+        assert!(why.contains(">= 2.0.0") && why.contains("1.9.9"), "{why}");
+        assert_eq!(m.game_problem(version("2.0.0")), None);
+        assert_eq!(
+            Manifest::parse(GOOD)
+                .unwrap()
+                .game_problem(version("0.0.1")),
+            None
+        );
     }
 }

@@ -11,6 +11,7 @@ use super::overlay::{ARCHIVE_ENDING, FOLDER, checked_key};
 use super::rally::{Place, Rally, id_of_key};
 use super::stage::{self, StageDef};
 use crate::race::car_def::{CarFile, CarPatch, NewCar, stem_of_key};
+use crate::stage_edit::image::CourseImage;
 
 /// A mod that passed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -144,7 +145,7 @@ pub fn assess(found: &Found<'_>, base_len: usize, read: &mut Read<'_>) -> Result
     if let Some(why) = stage::files_problem(keyed.iter().map(|(_, k)| k.as_str())) {
         return Err(why);
     }
-    let stages = stages_of(&manifest.id, &behaviour)?;
+    let stages = stages_of(&manifest.id, &behaviour, &keyed)?;
     let rallies = rallies_of(&manifest.id, &behaviour, &stages)?;
     let (cars, new_cars) = cars_of(&behaviour)?;
     let mut holds: Vec<(Area, usize)> = Vec::new();
@@ -174,6 +175,7 @@ pub fn assess(found: &Found<'_>, base_len: usize, read: &mut Read<'_>) -> Result
 fn stages_of(
     mod_id: &super::id::ModId,
     behaviour: &[(String, Vec<u8>)],
+    keyed: &[(&String, String)],
 ) -> Result<Vec<StageDef>, String> {
     let mut found: Vec<(&str, &[u8])> = behaviour
         .iter()
@@ -196,9 +198,37 @@ fn stages_of(
             if let Some(why) = crate::stage_edit::check::course_problem(course) {
                 return Err(format!("{course_key}: {why}"));
             }
+            if let Some(why) = own_picture_problem(id, course, keyed) {
+                return Err(format!("{course_key}: {why}"));
+            }
             Ok(def)
         })
         .collect()
+}
+
+/// The first picture of the stage's own (`stage::PICTURES`) that its course names, in the
+/// pictures it lists or in the kinds of its textures past 255, that the stage's folder does not
+/// hold: the game would find nothing to draw there.
+fn own_picture_problem(id: &str, course: &[u8], keyed: &[(&String, String)]) -> Option<String> {
+    let (_, extras) = CourseImage::parse_file(course).ok()?;
+    let named = extras
+        .pictures
+        .iter()
+        .copied()
+        .chain(extras.pictures_of_kinds());
+    for picture in named {
+        if !stage::PICTURES.contains(&picture) || !picture.is_multiple_of(2) {
+            continue;
+        }
+        let file = stage::picture_file(picture);
+        let key = stage::key(id, &file);
+        if !keyed.iter().any(|(_, k)| *k == key) {
+            return Some(format!(
+                "the course names the stage's own picture {picture}, but the stage's folder has no {file}"
+            ));
+        }
+    }
+    None
 }
 
 /// The rallies among the mod's data files; the first reason one is not a rally the game can run.
@@ -591,6 +621,49 @@ mod tests {
         assert!(
             e.contains("stages/flat/cdat00c") && e.contains("not a course"),
             "{e}"
+        );
+    }
+
+    #[test]
+    fn a_picture_of_its_own_the_course_names_must_be_in_the_stage_folder() {
+        use crate::race::extended_course::{ExtraTexture, Extras, join};
+        use crate::stage_edit::new_stage::{FlatSpec, flat};
+        let look = crate::stage_edit::look::Look {
+            texture: 3,
+            ..Default::default()
+        };
+        let plain = flat(FlatSpec {
+            road: look,
+            ground: look,
+            span: 20,
+        })
+        .unwrap()
+        .pack();
+        // A texture past 255 whose picture (902) is the stage's own.
+        let extras = Extras {
+            textures: vec![ExtraTexture {
+                kind: 902 << 4,
+                ..ExtraTexture::default()
+            }],
+            pictures: vec![902],
+        };
+        let course = join(&plain, &extras).unwrap();
+        let e = with_stage(&[("stages/flat/cdat00c", course.clone())]).unwrap_err();
+        assert!(
+            e.contains("stages/flat/cdat00c")
+                && e.contains("picture 902")
+                && e.contains("tx0902.pcx"),
+            "{e}"
+        );
+        let with_picture = with_stage(&[
+            ("stages/flat/cdat00c", course),
+            ("stages/flat/tx0902.pcx", vec![1, 2, 3]),
+        ]);
+        // The file is a picture the looks check reads, so it is judged there, not as missing.
+        assert!(
+            !with_picture
+                .err()
+                .is_some_and(|e| e.contains("has no tx0902.pcx")),
         );
     }
 

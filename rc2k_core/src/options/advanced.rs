@@ -140,16 +140,25 @@ pub fn part(page: usize) -> Part {
     }
 }
 
-/// How many parts the page has with `mods` mods listed (the mods' part is there to say so
-/// even when there is none).
-pub fn part_count(mods: usize) -> usize {
-    SETTINGS_PARTS + mods.div_ceil(MODS_PER_PAGE).max(1)
+/// How many parts the mods' page has with `mods` mods listed (it is there to say so even when
+/// there is none).
+pub fn mods_parts(mods: usize) -> usize {
+    mods.div_ceil(MODS_PER_PAGE).max(1)
 }
 
-/// The part the button after part `page` shows: the next, and after the last the first.
-pub fn next_part(page: usize, mods: usize) -> usize {
-    (page + 1) % part_count(mods)
+/// The part the button after part `page` shows: the next of the same page, and after the last
+/// the first. The advanced page has the two parts of settings, the mods' page (`mods_page`,
+/// opened from the options menu) the parts of the list of `mods`.
+pub fn next_part(mods_page: bool, page: usize, mods: usize) -> usize {
+    if mods_page {
+        SETTINGS_PARTS + (page.saturating_sub(SETTINGS_PARTS) + 1) % mods_parts(mods)
+    } else {
+        (page + 1) % SETTINGS_PARTS
+    }
 }
+
+/// The number of the first part of the mods' page.
+pub const FIRST_MODS_PART: usize = SETTINGS_PARTS;
 
 /// The places of the mods listed in the mods' part `n`, of `mods` in all.
 pub fn mods_on_page(n: usize, mods: usize) -> std::ops::Range<usize> {
@@ -332,19 +341,21 @@ mod mods_part_tests {
 
     #[test]
     fn the_mods_part_is_there_even_with_no_mod() {
-        assert_eq!(part_count(0), 3);
-        assert_eq!(part_count(1), 3);
-        assert_eq!(part_count(MODS_PER_PAGE), 3);
-        assert_eq!(part_count(MODS_PER_PAGE + 1), 4);
+        assert_eq!(mods_parts(0), 1);
+        assert_eq!(mods_parts(1), 1);
+        assert_eq!(mods_parts(MODS_PER_PAGE), 1);
+        assert_eq!(mods_parts(MODS_PER_PAGE + 1), 2);
     }
 
     #[test]
-    fn the_button_goes_round() {
-        assert_eq!(next_part(0, 0), 1);
-        assert_eq!(next_part(1, 0), 2);
-        assert_eq!(next_part(2, 0), 0);
-        assert_eq!(next_part(2, 7), 3);
-        assert_eq!(next_part(3, 7), 0);
+    fn the_button_goes_round_in_its_own_page() {
+        // The advanced page: its two parts of settings.
+        assert_eq!(next_part(false, 0, 7), 1);
+        assert_eq!(next_part(false, 1, 7), 0);
+        // The mods' page: the parts of the list.
+        assert_eq!(next_part(true, FIRST_MODS_PART, 0), FIRST_MODS_PART);
+        assert_eq!(next_part(true, FIRST_MODS_PART, 7), FIRST_MODS_PART + 1);
+        assert_eq!(next_part(true, FIRST_MODS_PART + 1, 7), FIRST_MODS_PART);
     }
 
     #[test]

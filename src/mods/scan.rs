@@ -205,7 +205,18 @@ fn one(source: &Source, name: &str, base_len: usize) -> Result<Accepted, String>
         manifest: manifest.as_deref().map_err(Clone::clone),
         files: &files,
     };
-    assess(&found, base_len, &mut |path, head| source.read(path, head))
+    let accepted = assess(&found, base_len, &mut |path, head| source.read(path, head))?;
+    match accepted.manifest.game_problem(game_version()) {
+        Some(why) => Err(why),
+        None => Ok(accepted),
+    }
+}
+
+/// This program's version, as the mods' `game` asks for it.
+fn game_version() -> rc2k_core::mods::manifest::Version {
+    env!("CARGO_PKG_VERSION")
+        .parse()
+        .expect("the package version is three numbers")
 }
 
 /// The stage edit lists of an accepted mod (`rc2k_core::stage_edit::merge`): each file's key and

@@ -9,7 +9,7 @@ use crate::menu::item_sprites_store::ItemSprite;
 use crate::strings::append_string_by_id::own_text;
 use crate::text::draw_text::Canvas;
 use rc2k_core::options::advanced::{
-    Kind, Part, ROW_SLOTS, ROWS, Renderer, mods_on_page, part, part_count, rows_on_page, shorten,
+    Kind, Part, ROW_SLOTS, ROWS, Renderer, mods_on_page, mods_parts, part, rows_on_page, shorten,
 };
 use rc2k_core::strings::format::{Pad, decimal};
 use rc2k_core::strings::own::id;
@@ -117,7 +117,7 @@ fn draw_settings(
         if page == 0 {
             id::ADVANCED_MORE
         } else {
-            id::MODS_BUTTON
+            id::ADVANCED_FIRST
         },
     )?;
     for n in shown_rows {
@@ -203,7 +203,7 @@ fn draw_mods(
         crate::menu::item_at::item_at(o.menus, 2 + slot as u32)?
             .update(|item| item.sprites = ItemSprite::Sprite(SETTING_SPRITE));
     }
-    let last = n + 1 == part_count(rows.len()) - 2;
+    let last = n + 1 == mods_parts(rows.len());
     set_turn_button(
         o,
         if last {

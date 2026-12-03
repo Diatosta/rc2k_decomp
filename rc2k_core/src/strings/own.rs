@@ -312,8 +312,8 @@ pub mod id {
     pub const SHARE_LOG: u32 = FIRST + 0x1A7;
     /// The advanced page's row (where the debug UI is) that opens the stage editor; its value is the stage.
     pub const STAGE_EDITOR: u32 = FIRST + 0x1A8;
-    /// The advanced page's mods part: its button (and the one to the next part of the list),
-    /// the label of each row, the words for a refused mod and one whose folder is gone, the line
+    /// The mods' page (the options menu's last item before back): the item's name and the page's
+    /// title, the button to the next part of the list, the label of each row, the words for a refused mod and one whose folder is gone, the line
     /// when there is none, and what the keys do.
     pub const MODS_BUTTON: u32 = FIRST + 0x1C0;
     pub const MODS_MORE: u32 = FIRST + 0x1C1;

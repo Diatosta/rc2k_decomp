@@ -4,10 +4,11 @@
 //! game plays (`fingerprint`), the player's list of mods in the options file (`settings`) and
 //! the checks that turn a folder into an accepted or a refused mod (`assess`) and the
 //! look of its pictures, sounds and models (`looks`), and what is read again when the
-//! mods in force change (`switch`). Reading the
+//! mods in force change (`switch`), and the mods a mod needs (`depends`). Reading the
 //! folders is the program's (`rc2k_decomp::mods`).
 
 pub mod assess;
+pub mod depends;
 pub mod fingerprint;
 pub mod id;
 pub mod looks;

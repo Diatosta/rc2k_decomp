@@ -192,6 +192,8 @@ pub enum ItemFn {
     AdvancedLoop,
     /// The options menu's item that opens the save code page.
     SaveCodeLoop,
+    /// The options menu's item that opens the mods page.
+    ModsLoop,
     /// The advanced page's row `row` (index into `options::advanced::ROWS`) one step.
     AdvancedStep {
         row: u8,
@@ -387,6 +389,7 @@ impl ItemFn {
         ItemFn::TurnControlsPage,
         ItemFn::AdvancedLoop,
         ItemFn::SaveCodeLoop,
+        ItemFn::ModsLoop,
         ItemFn::ApplyAdvanced,
         ItemFn::AdvancedTurnPage,
         ItemFn::AdvancedChoose { row: 0 },
@@ -8086,7 +8089,7 @@ pub static MENUS: [Menu; 99] = [
                 font: MenuFont::StageTitle,
                 behind: 0xFFFFFFA7,
                 sprites: ItemSprite::List(7),
-                links: [0x9, 0x2, 0x6F, 0x6F],
+                links: [0xA, 0x2, 0x6F, 0x6F],
                 on_key: [
                     ItemFn::Nothing,
                     ItemFn::Nothing,
@@ -8270,15 +8273,39 @@ pub static MENUS: [Menu; 99] = [
             },
             MenuItem {
                 x: 747,
+                y: 351,
+                width_or_text_x: 747,
+                alignment_or_text_y: 349,
+                id: 0x9,
+                string: 0x21C0,
+                font: MenuFont::StageTitle,
+                behind: 0xFFFFFFA7,
+                sprites: ItemSprite::List(7),
+                links: [0x8, 0xA, 0x6F, 0x6F],
+                on_key: [
+                    ItemFn::Nothing,
+                    ItemFn::Nothing,
+                    ItemFn::Nothing,
+                    ItemFn::Nothing,
+                ],
+                action: ItemFn::ModsLoop,
+                skip_mark: 0xFFFFFC1B,
+                measuring_font: MenuFont::Measure,
+                highlight_font: MenuFont::StageItemB,
+                action_value: 0x1,
+                spaced: 0x0,
+            },
+            MenuItem {
+                x: 747,
                 y: 551,
                 width_or_text_x: 747,
                 alignment_or_text_y: 549,
-                id: 0x9,
+                id: 0xA,
                 string: 0x138,
                 font: MenuFont::StageTitle,
                 behind: 0xFFFFFFA7,
                 sprites: ItemSprite::List(6),
-                links: [0x8, 0x1, 0x6F, 0x6F],
+                links: [0x9, 0x1, 0x6F, 0x6F],
                 on_key: [
                     ItemFn::Nothing,
                     ItemFn::Nothing,

@@ -18,8 +18,9 @@ pub mod stage_redirect;
 use crate::errors::Refused;
 use crate::owners::Owners;
 use rc2k_core::mods::assess::{Accepted, holds_text};
+use rc2k_core::mods::depends::{self, Info};
 use rc2k_core::mods::fingerprint::Fingerprint;
-use rc2k_core::mods::id::ContentId;
+use rc2k_core::mods::id::{ContentId, ModId};
 use rc2k_core::mods::manifest::Version;
 use rc2k_core::mods::overlay::{FOLDER, Overlay};
 use rc2k_core::mods::play_set::PlaySet;
@@ -145,21 +146,44 @@ fn accepted(folder: &Folder) -> &Accepted {
 /// The mods of `wanted` (ids, in order) that can be in force together, as an overlay. A mod is
 /// left out, whole and with the reason, when it passed its checks but: its rallies do not fit in
 /// the room the game has for them after the mods before it, its stage edit lists overlap those of
-/// an earlier mod, or a rally of it names a stage of a mod that is not in force. A mod left out
-/// takes its own stages and lists away from the others, so the checks go on, one mod out at a
+/// an earlier mod, a rally of it names a stage of a mod that is not in force, or a mod it needs
+/// (`depends`) is not in force or is too old; the mods are loaded each after the mods it needs. A
+/// mod left out takes its own stages and lists away from the others, so the checks go on, one mod out at a
 /// time, until nothing changes.
 fn choose<'a>(folders: &[Folder], wanted: impl IntoIterator<Item = &'a str>) -> Chosen {
     let mut left_out: Vec<(String, String)> = Vec::new();
+    let wanted: Vec<&str> = wanted.into_iter().collect();
     let candidates: Vec<&Folder> = wanted
-        .into_iter()
-        .filter_map(|id| folders.iter().find(|f| f.id == id && f.result.is_ok()))
+        .iter()
+        .filter_map(|id| folders.iter().find(|f| f.id == *id && f.result.is_ok()))
         .collect();
     loop {
-        let kept: Vec<&Folder> = candidates
+        let mut kept: Vec<&Folder> = candidates
             .iter()
             .copied()
             .filter(|f| !left_out.iter().any(|(id, _)| *id == f.id))
             .collect();
+        // The mods a mod needs: one that cannot have them is left out, then the others are put
+        // in an order that has each after what it needs.
+        let absent = |id: &ModId| -> String {
+            match folders.iter().find(|f| f.id == id.as_str()) {
+                None => "is not installed".to_owned(),
+                Some(Folder {
+                    result: Err(why), ..
+                }) => format!("is refused ({why})"),
+                Some(f) => match left_out.iter().find(|(out, _)| *out == f.id) {
+                    Some((_, why)) => format!("is left out ({why})"),
+                    None if wanted.contains(&f.id.as_str()) => "is left out".to_owned(),
+                    None => "is off".to_owned(),
+                },
+            }
+        };
+        if let Some((place, why)) = depends::problem(&infos_of(&kept), &absent) {
+            left_out.push((kept[place].id.clone(), why));
+            continue;
+        }
+        let order = depends::order(&infos_of(&kept));
+        kept = order.into_iter().map(|n| kept[n]).collect();
         // The first mod whose rallies do not fit.
         let (mut rallies, mut cars) = (0, 0);
         let no_room = kept.iter().find_map(|f| {
@@ -236,6 +260,20 @@ fn choose<'a>(folders: &[Folder], wanted: impl IntoIterator<Item = &'a str>) -> 
             edits: merged.stages,
         };
     }
+}
+
+/// What the dependencies of the mods `kept` are decided by.
+fn infos_of<'a>(kept: &[&'a Folder]) -> Vec<Info<'a>> {
+    kept.iter()
+        .map(|f| {
+            let m = accepted(f);
+            Info {
+                id: &m.manifest.id,
+                version: m.manifest.version,
+                depends: &m.manifest.depends,
+            }
+        })
+        .collect()
 }
 
 /// What `list` switches on, chosen.

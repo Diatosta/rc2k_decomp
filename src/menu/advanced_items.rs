@@ -10,15 +10,19 @@ use crate::errors::Refused;
 use crate::owners::Owners;
 use crate::platform::caps;
 use rc2k_core::options::advanced::{
-    Kind, Part, ROWS, Renderer, Values, When, flag_number, flag_shown, mod_row, mods_on_page,
-    next_part, part, rows_on_page, set_key,
+    FIRST_MODS_PART, Kind, Part, ROWS, Renderer, Values, When, flag_number, flag_shown, mod_row,
+    mods_on_page, next_part, part, rows_on_page, set_key,
 };
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 /// The part of the page shown (`options::advanced::part`): 0 the first `PAGE_ROWS` rows, 1 the
 /// rest, 2 on the mods.
 static PAGE: AtomicUsize = AtomicUsize::new(0);
+
+/// Whether the screen is the mods' page (opened from the options menu) and not the advanced
+/// page: the two share the screen and tell apart by this.
+static MODS_PAGE: AtomicBool = AtomicBool::new(false);
 
 /// The part of the page shown.
 pub fn page() -> usize {
@@ -28,7 +32,11 @@ pub fn page() -> usize {
 /// The page shows its next part (the first after the last).
 pub(super) fn turn_page() -> Result<(), Refused> {
     PAGE.store(
-        next_part(page(), crate::mods::rows().len()),
+        next_part(
+            MODS_PAGE.load(Ordering::Relaxed),
+            page(),
+            crate::mods::rows().len(),
+        ),
         Ordering::Relaxed,
     );
     Ok(())
@@ -98,9 +106,20 @@ pub fn applied_renderer(o: Owners<'static>) -> Renderer {
         .map_or(Renderer::Gpu, |state| state.applied.renderer)
 }
 
-/// Drops what was stepped and not applied (the page is opened).
-pub(super) fn forget_changes() {
-    PAGE.store(0, Ordering::Relaxed);
+/// Drops what was stepped and not applied (the page is opened), and sets the screen to the
+/// advanced page or, with `mods`, the mods' page: its first part and its title.
+pub(super) fn open(o: Owners<'static>, mods: bool) {
+    MODS_PAGE.store(mods, Ordering::Relaxed);
+    PAGE.store(if mods { FIRST_MODS_PART } else { 0 }, Ordering::Relaxed);
+    let title = &o.menus.tables.menus.labels.advanced_labels;
+    title.set(crate::menu::menus_store::LabelData {
+        string: if mods {
+            rc2k_core::strings::own::id::MODS_BUTTON
+        } else {
+            rc2k_core::strings::own::id::ADVANCED
+        },
+        ..title.get()
+    });
     if let Ok(mut state) = STATE.lock() {
         *state = None;
     }
@@ -170,7 +189,20 @@ fn move_mod(o: Owners<'static>, place: usize, later: bool) -> Result<(), Refused
     let (page, slot) = mod_row(crate::mods::move_one(place, later));
     PAGE.store(page, Ordering::Relaxed);
     o.menus.screens.loop_flags.write().item = FIRST_ROW_ITEM + slot as u32;
-    crate::mods::apply(o)
+    apply_mods(o)
+}
+
+/// The mods' list put in force. Reading the front end's scene again leaves the picture buffer
+/// with the scene's own pictures, so the page's background is loaded again after it.
+fn apply_mods(o: Owners<'static>) -> Result<(), Refused> {
+    crate::mods::apply(o)?;
+    crate::menu::load_background::load_background_in(
+        &o.menus.texts.visual_options_picture,
+        &mut crate::text::draw_text::GameCanvas::new(o.gfx),
+        o.menus,
+        o.gfx,
+        o.system,
+    )
 }
 
 /// The number of the menu item of the first row slot (the back button is the first item).
@@ -197,7 +229,7 @@ pub(super) fn choose(o: Owners<'static>, row: u8) -> Result<(), Refused> {
             let place = mods_on_page(n, crate::mods::rows().len()).start + usize::from(row);
             if place < crate::mods::rows().len() {
                 crate::mods::toggle(place);
-                crate::mods::apply(o)?;
+                apply_mods(o)?;
             }
             Ok(())
         }

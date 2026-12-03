@@ -172,6 +172,7 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
         }
         ItemFn::AxesLoop => player_axes_loop::run(o),
         ItemFn::AdvancedLoop => crate::menu::advanced_loop::run(o),
+        ItemFn::ModsLoop => crate::menu::advanced_loop::run_mods(o),
         ItemFn::SaveCodeLoop => crate::save_code::page::run(o),
         ItemFn::AdvancedStep { row, up } => crate::menu::advanced_items::step(o, row, up),
         ItemFn::ApplyAdvanced => crate::menu::advanced_items::apply(o),

@@ -84,7 +84,7 @@ mod tests {
     #[test]
     fn counts() {
         assert_eq!(MENUS.len(), 99);
-        assert_eq!(MENUS.iter().map(|m| m.items.len()).sum::<usize>(), 612);
+        assert_eq!(MENUS.iter().map(|m| m.items.len()).sum::<usize>(), 613);
         assert_eq!(MENUS.iter().filter(|m| !m.referenced).count(), 8);
         assert_eq!(LISTS.len(), 304);
         assert_eq!(LISTS.iter().filter(|l| !l.referenced).count(), 10);
@@ -110,32 +110,35 @@ mod tests {
         );
     }
 
-    // The arcade menu has six more items, for the mods' rallies; the rest is as it was.
-    const FROZEN_MENUS: u64 = 0xe3df_d22d_732b_b919;
+    // The arcade menu has six more items, for the mods' rallies, and the options menu one, the mods'
+    // page; the rest is as it was.
+    const FROZEN_MENUS: u64 = 0xc30c_7db4_062a_cd90;
     const FROZEN_LISTS: u64 = 0xa9db_5fd8_cdce_a49a;
 
     /// The options menu: its items from advanced to back follow in both directions.
     #[test]
-    fn the_options_menu_runs_advanced_save_code_back() {
+    fn the_options_menu_runs_advanced_save_code_mods_back() {
         let menu = MENUS
             .iter()
             .find(|m| m.items.iter().any(|i| i.action == ItemFn::SaveCodeLoop))
             .unwrap();
         let by = |action| menu.items.iter().find(|i| i.action == action).unwrap();
-        let (advanced, save, back) = (
+        let (advanced, save, mods, back) = (
             by(ItemFn::AdvancedLoop),
             by(ItemFn::SaveCodeLoop),
+            by(ItemFn::ModsLoop),
             by(ItemFn::GoBack),
         );
         assert_eq!(advanced.links[..2], [advanced.id - 1, save.id]);
-        assert_eq!(save.links[..2], [advanced.id, back.id]);
-        assert_eq!(back.links[..2], [save.id, 1]);
+        assert_eq!(save.links[..2], [advanced.id, mods.id]);
+        assert_eq!(mods.links[..2], [save.id, back.id]);
+        assert_eq!(back.links[..2], [mods.id, 1]);
         assert_eq!(menu.items[0].links[0], back.id);
         // Items are named by their place in the menu (item `n` is the nth).
-        assert_eq!([advanced.id, save.id, back.id], [7, 8, 9]);
+        assert_eq!([advanced.id, save.id, mods.id, back.id], [7, 8, 9, 10]);
         for (n, item) in menu.items.iter().enumerate() {
             assert_eq!(item.id as usize, n + 1);
-            assert!(item.links[..2].iter().all(|&l| (1..=9).contains(&l)));
+            assert!(item.links[..2].iter().all(|&l| (1..=10).contains(&l)));
         }
         // Up from an item is the one above it, down the one below, with the ends joined.
         for (n, item) in menu.items.iter().enumerate() {
