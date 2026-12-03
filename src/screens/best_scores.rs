@@ -259,6 +259,7 @@ pub fn best_scores_caption(
 static LIST_PAGES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// Makes the replays' screen a list of `pages` pages (none: the replays' five ranges again).
+#[cfg(debug_ui)]
 pub fn set_list_pages(pages: Option<u32>) {
     LIST_PAGES.store(pages.unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
 }
