@@ -49,8 +49,8 @@ fn compared() {
 
 #[test]
 fn tracked() {
-    assert!(check_tracked(0x1418, 0x40).is_ok());
-    assert!(check_tracked(0x1419, 0).is_err());
+    assert!(check_tracked(LAST_CHECKPOINT, 0x40).is_ok());
+    assert!(check_tracked(LAST_CHECKPOINT + 1, 0).is_err());
     assert!(check_tracked(0, 0x41).is_err());
     assert!(at_split_end(3, 2) && !at_split_end(0, 0));
     assert!(split_ahead(1, 2) && !split_ahead(2, 2));

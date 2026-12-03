@@ -73,9 +73,9 @@ pub fn spread(a: u32, b: u32) -> u32 {
     if (d as i32) < 0 { d.wrapping_neg() } else { d }
 }
 
-/// The highest checkpoint the warnings take (the angles table holds 0x1418 entries; index
-/// 0x1418 itself passes the check, one past the table: kept).
-pub const LAST_CHECKPOINT: u32 = 0x1418;
+/// The highest checkpoint the warnings take (the angles table holds `MOST_CHECKS` entries; index
+/// `MOST_CHECKS` itself passes the check, one past the table: kept).
+pub const LAST_CHECKPOINT: u32 = crate::race::checkpoints::MOST_CHECKS;
 
 /// The next checkpoint, when the car's checkpoint has one below the count; one past
 /// `LAST_CHECKPOINT` is refused then.
@@ -85,7 +85,7 @@ pub fn checkpoint_ahead(checkpoint: u32, count: u32) -> Result<Option<u32>, Inva
         return Ok(None);
     }
     if checkpoint > LAST_CHECKPOINT {
-        return Err(Invalid("a checkpoint below 0 or past 0x1418"));
+        return Err(Invalid("a checkpoint below 0 or past the tables"));
     }
     Ok(Some(next))
 }
@@ -171,7 +171,7 @@ pub fn check_split_point(split: u32, checkpoint: impl FnOnce() -> u32) -> Result
     }
     let cp = checkpoint();
     if cp > LAST_CHECKPOINT {
-        return Err(Invalid("a checkpoint past 0x1418"));
+        return Err(Invalid("a checkpoint past the tables"));
     }
     Ok(cp)
 }

@@ -258,6 +258,10 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
   pauses until a key when its window stops being the active one.
 - The race's **leave question** is drawn at the timer's size on a dark plate, with the pictures of
   the buttons that answer it.
+- A **course may be longer** than the game's own stages: up to 24576 checkpoints (the game's
+  longest has about 5100), 2048 replay camera faces to a set (1024) and 524287 faces (the game's
+  room was about 262000), and the panel's distance goes on past 65.5 km along the line instead of
+  starting again. The game's own stages, replays and saves are unchanged.
 - The **windscreen Pong** can be played: the bat follows player 1's steering.
 - The **computer drivers are shuffled** at a championship's start as the game meant, and a
   race's other **hidden slips** were put right ([Fixed bugs](Fixed-bugs)).

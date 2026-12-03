@@ -5,7 +5,7 @@
 //! `physics::passed_split_point` is true, `reset_checkpoint` and `checkpoint` become the split's
 //! checkpoint (`SplitTables.checkpoints[1][splits_passed]`) and `splits_passed` goes up by one.
 //!
-//! Refuses (before writing) a checkpoint past 0x1418 or a split past 0x40, and what the calls
+//! Refuses (before writing) a checkpoint past the checkpoint tables or a split past 0x40, and what the calls
 //! refuse.
 
 use crate::errors::Refused;

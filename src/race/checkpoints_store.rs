@@ -1,4 +1,4 @@
-//! The checkpoint tables: for each checkpoint of the stage (up to 5146) its face, its face count,
+//! The checkpoint tables: for each checkpoint of the stage (up to `TABLE_ROOM`) its face, its face count,
 //! its angle, its distance, its map place and its nearest replay cameras, then the two replay camera
 //! lists. A plain record (`session::DrawArc`): written on the game's thread when the stage's best
 //! line is stored and read there and, shared copy-on-write when a drawing scope opens, by the
@@ -12,7 +12,12 @@
 use crate::memory::session::{ArcRead, DrawArc};
 
 /// How many checkpoints a table has room for.
-const ROOM: usize = 5146;
+const ROOM: usize = rc2k_core::race::checkpoints::TABLE_ROOM;
+/// The replay cameras a set lists.
+const CAMERAS: usize = rc2k_core::race::best_line::MOST_CAMERAS as usize;
+/// The cameras the hash covers: those a game stage's sets were laid out with.
+#[cfg(feature = "remote")]
+const LEGACY_CAMERAS: usize = rc2k_core::race::best_line::LEGACY_CAMERAS;
 /// The words the angle table and the distance table are apart: nothing reads or writes them, but a
 /// number read on from the angles or the counts reaches them (they read 0).
 const GAP: usize = 5148;
@@ -45,10 +50,14 @@ pub struct Checkpoints {
     pub nearest_camera_2: [u32; ROOM],
     /// The line's length (`race::best_line`).
     pub line_length: u32,
-    /// The first set's faces, 0x400 (`physics::update_camera`, `race::best_line`).
-    pub replay_cameras_1: [u32; 1024],
-    /// The second set's faces, 0x400 (section "replaycam2"; see `nearest_camera_2`).
-    pub replay_cameras_2: [u32; 1024],
+    /// The first set's faces (`physics::update_camera`, `race::best_line`).
+    pub replay_cameras_1: [u32; CAMERAS],
+    /// The second set's faces (section "replaycam2"; see `nearest_camera_2`).
+    pub replay_cameras_2: [u32; CAMERAS],
+    /// Each checkpoint's distance along the line without the 32-bit wrap `distances` has, for a
+    /// course longer than the engine's distances reach (`race::frame_draw`'s distance figure).
+    /// Not one of the tables: nothing reads past it and a replay check does not hash it.
+    pub wide_distances: Vec<u64>,
 }
 
 impl Checkpoints {
@@ -63,9 +72,25 @@ impl Checkpoints {
             nearest_camera_1: [0; ROOM],
             nearest_camera_2: [0; ROOM],
             line_length: 0,
-            replay_cameras_1: [0; 1024],
-            replay_cameras_2: [0; 1024],
+            replay_cameras_1: [0; CAMERAS],
+            replay_cameras_2: [0; CAMERAS],
+            wide_distances: Vec::new(),
         }
+    }
+
+    /// Takes the line's distances (each as the engine's table holds it, wrapped past 32 bits) and
+    /// keeps them unwrapped as well: a step along the line is far below the wrap.
+    pub fn set_wide_distances(&mut self, wrapped: &[u32]) {
+        let mut sum = 0u64;
+        let mut before = 0u32;
+        self.wide_distances = wrapped
+            .iter()
+            .map(|&d| {
+                sum += u64::from(d.wrapping_sub(before));
+                before = d;
+                sum
+            })
+            .collect();
     }
 
     /// The tables' words in the order they lie, the gap between the angles and the distances a
@@ -118,19 +143,27 @@ impl Checkpoints {
     #[cfg(feature = "remote")]
     pub fn hash(&self) -> u64 {
         use crate::drive::sim_hash::dword_run_hash;
+        // The entries a game stage's tables had, as the replay check always hashed them.
+        let old = rc2k_core::race::checkpoints::LEGACY_ROOM;
         [
-            (".checkpoint_faces[0]", &self.checkpoint_faces[..]),
-            (".check_counts[0]", &self.check_counts),
-            (".angles[0]", &self.angles),
+            (".checkpoint_faces[0]", &self.checkpoint_faces[..old]),
+            (".check_counts[0]", &self.check_counts[..old - 2]),
+            (".angles[0]", &self.angles[..old]),
             (".reserved_f130[0]", &[0; GAP]),
-            (".distances[0]", &self.distances),
-            (".map_x[0]", &self.map_x),
-            (".map_y[0]", &self.map_y),
-            (".nearest_camera_1[0]", &self.nearest_camera_1),
-            (".nearest_camera_2[0]", &self.nearest_camera_2),
+            (".distances[0]", &self.distances[..old]),
+            (".map_x[0]", &self.map_x[..old]),
+            (".map_y[0]", &self.map_y[..old]),
+            (".nearest_camera_1[0]", &self.nearest_camera_1[..old]),
+            (".nearest_camera_2[0]", &self.nearest_camera_2[..old]),
             (".line_length", core::slice::from_ref(&self.line_length)),
-            (".replay_cameras_1[0]", &self.replay_cameras_1),
-            (".replay_cameras_2[0]", &self.replay_cameras_2),
+            (
+                ".replay_cameras_1[0]",
+                &self.replay_cameras_1[..LEGACY_CAMERAS],
+            ),
+            (
+                ".replay_cameras_2[0]",
+                &self.replay_cameras_2[..LEGACY_CAMERAS],
+            ),
         ]
         .iter()
         .fold(0, |sum, (path, run)| {
@@ -163,7 +196,7 @@ impl<'a> From<&'a ArcRead<Checkpoints>> for CheckpointsRef<'a> {
     }
 }
 
-/// Entry `n` of `table`, which the callers hold below `MOST_CHECKS` (0x1418): inside every one of
+/// Entry `n` of `table`, which the callers hold below `MOST_CHECKS`: inside every one of
 /// the tables. A number past the table ends the program.
 fn in_table(table: &[u32], n: usize) -> u32 {
     table.get(n).copied().unwrap_or_else(|| {
@@ -214,6 +247,15 @@ pub fn distance_run_on(table: CheckpointsRef, n: usize) -> u32 {
     table.read(|t| t.run_on(DISTANCES_AT, n))
 }
 
+/// Checkpoint `n`'s distance without the table's 32-bit wrap; past the line's last checkpoint the
+/// table's own word (run on past the table).
+pub fn wide_distance_run_on(table: CheckpointsRef, n: usize) -> u64 {
+    table.read(|t| match t.wide_distances.get(n) {
+        Some(&wide) => wide,
+        None => u64::from(t.run_on(DISTANCES_AT, n)),
+    })
+}
+
 /// Checkpoint `n`'s map x (`map_x[n]`), run on past the table.
 pub fn map_x_run_on(table: CheckpointsRef, n: usize) -> u32 {
     table.read(|t| t.run_on(MAP_X_AT, n))
@@ -254,8 +296,8 @@ mod tests {
         nearest_camera_1: [PlainDword; ROOM],
         nearest_camera_2: [PlainDword; ROOM],
         line_length: PlainDword,
-        replay_cameras_1: [PlainDword; 1024],
-        replay_cameras_2: [PlainDword; 1024],
+        replay_cameras_1: [PlainDword; CAMERAS],
+        replay_cameras_2: [PlainDword; CAMERAS],
     }
 
     /// Both records with a different nonzero value in every word but the gap's zeros.

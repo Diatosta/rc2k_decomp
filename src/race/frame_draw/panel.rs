@@ -265,7 +265,7 @@ pub(super) fn texture_bytes(
 /// 10, the split gaps, and for the first view also its front and back gaps and the two last
 /// ones).
 pub(super) fn panel_half(race: &Race, car: usize, first: bool) -> Result<(), BadInput> {
-    use rc2k_core::race::panel::{distance_shown, shown_whole, travelled};
+    use rc2k_core::race::panel::shown_whole;
     let view = if first { 0 } else { 1 };
     // Each write is its own short borrow: the network helpers below borrow the panel too.
     let put = |k: usize, value: u32| put_shown(&mut race.frame.panel.borrow_mut(), first, k, value);
@@ -275,15 +275,12 @@ pub(super) fn panel_half(race: &Race, car: usize, first: bool) -> Result<(), Bad
     put(0, whole as u32);
     put(1, car.engine_sound_speed_int.get());
     put(2, car.gear.get());
-    let at =
-        |n: u32| crate::race::checkpoints_store::distance_run_on(race.checkpoints(), n as usize);
     let from: u32 = race.physics.split_tables().checkpoints[0];
-    let d = travelled(at(car.checkpoint.get()), at(from));
     let (unit, miles) = (
         race.course.numbers.k65536.get(),
         race.course.numbers.metres_in_mile.get(),
     );
-    let shown = distance_shown(d as i32, unit, miles).to_bits();
+    let shown = distance_bits(race, car.checkpoint.get(), from, unit, miles);
     race.frame.panel.borrow_mut().distance[view] = shown;
     if first {
         network_car_distances(race, unit, miles, from)?;
@@ -447,17 +444,23 @@ fn car_distances(
     miles: f32,
     from: u32,
 ) -> Result<(), BadInput> {
-    use rc2k_core::race::panel::{distance_shown, travelled};
     for n in 0..count.min(8) {
         let car = race.frame.cars.car(n)?;
-        let at = |n: u32| {
-            crate::race::checkpoints_store::distance_run_on(race.checkpoints(), n as usize)
-        };
-        let d = travelled(at(car.checkpoint.get()), at(from));
         race.frame.panel.borrow_mut().car_distances[n] =
-            distance_shown(d as i32, unit, miles).to_bits();
+            distance_bits(race, car.checkpoint.get(), from, unit, miles);
     }
     Ok(())
+}
+
+/// The distance shown (as float bits) for a car at checkpoint `checkpoint`, from checkpoint `from`:
+/// along the line without the 32-bit wrap of the engine's distance table, which a course past
+/// 65.5 km would overrun. The game's stages are far inside it and show the engine's figure.
+fn distance_bits(race: &Race, checkpoint: u32, from: u32, unit: f32, miles: f32) -> u32 {
+    use rc2k_core::race::panel::{distance_shown_wide, travelled_wide};
+    let at = |n: u32| {
+        crate::race::checkpoints_store::wide_distance_run_on(race.checkpoints(), n as usize)
+    };
+    distance_shown_wide(travelled_wide(at(checkpoint), at(from)), unit, miles).to_bits()
 }
 
 /// Both view blocks' values into the panel (see `panel_half`).

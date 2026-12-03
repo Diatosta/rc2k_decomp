@@ -6,8 +6,8 @@ use crate::race::checkpoints::MOST_CHECKS;
 use crate::race::faces::{BYTE_TEXTURES, second_texture_of, texture_of};
 use crate::race::loading::FIRST_PART;
 
-/// The most faces a course file has (the header's count must be below it).
-pub const MOST_FACES: usize = 0xF_FFFF;
+/// The most faces a course has (the header's count must be below the room faces are held in).
+pub const MOST_FACES: usize = crate::race::faces::ROOM_FACES - 1;
 
 /// The marker byte of a route's first checkpoint (offset `CHECK`).
 pub const FIRST: u8 = 1;

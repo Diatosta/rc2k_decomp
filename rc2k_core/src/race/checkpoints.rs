@@ -4,8 +4,16 @@
 
 use crate::Invalid;
 
-/// The entries the checkpoint-face table and the lists after it have room for.
-pub const MOST_CHECKS: u32 = 0x1418;
+/// The entries the checkpoint-face table and the lists after it have room for: a course of up to
+/// this many checkpoints works (the game's own stages have at most `LEGACY_ROOM`).
+pub const MOST_CHECKS: u32 = 0x6000;
+
+/// The entries each of the checkpoint tables holds.
+pub const TABLE_ROOM: usize = MOST_CHECKS as usize + 2;
+
+/// The entries the game's own stages' tables were laid out with (their longest route is well
+/// inside it): a replay check hashes these, so a replay's check stays what it was.
+pub const LEGACY_ROOM: usize = 0x1418 + 2;
 
 /// The kind of the line's faces by direction: 0x3E forwards (0), 0x3D backwards (1), else 0.
 pub fn line_face_kind(direction: u32) -> u32 {

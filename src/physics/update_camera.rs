@@ -48,8 +48,8 @@ fn fixed_camera(c: &CameraInputs<'_>, second: bool) -> Result<(), crate::errors:
         } else {
             (&tables.nearest_camera_1, &tables.replay_cameras_1)
         };
-        // The car's checkpoint is held to the line's count (5144 at most; the tables hold 5146),
-        // its nearest camera is a number of the list (0x400 at most; the table holds 0x400).
+        // The car's checkpoint is held to the line's count (`MOST_CHECKS` at most; the tables hold two more),
+        // its nearest camera is a number of the list (`MOST_CAMERAS` at most; the table holds as many).
         let camera =
             *nearest
                 .get(c.car.checkpoint.get() as usize)
