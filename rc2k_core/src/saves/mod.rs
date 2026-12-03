@@ -8,6 +8,7 @@ pub mod kept;
 pub mod name_id;
 pub mod own_savegame;
 pub mod rankings;
+pub mod records_aside;
 pub mod savegame;
 pub mod scores;
 pub mod tables;

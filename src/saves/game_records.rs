@@ -162,7 +162,8 @@ fn from_file(records: &GameRecords) -> Snapshot {
 /// `save` has written already when it is a set of mods): the game's own for no mods, the file's for
 /// a set it has, made up for a new one. Nothing when the stores hold them already.
 pub fn enter(o: Owners<'static>, wanted: &PlaySet) -> Result<(), Refused> {
-    let (leaving_game, back) = {
+    use rc2k_core::saves::records_aside::{Aside, on_switch};
+    let (step, back) = {
         let mut guard = held();
         let h = guard.get_or_insert_with(|| Held {
             active: PlaySet::default(),
@@ -171,9 +172,15 @@ pub fn enter(o: Owners<'static>, wanted: &PlaySet) -> Result<(), Refused> {
         if h.active == *wanted {
             return Ok(());
         }
-        (h.active.is_vanilla(), h.game.take())
+        let step = on_switch(h.active.is_vanilla(), wanted.is_vanilla());
+        // Only the way back takes the game's records out; between two sets of mods they stay.
+        let back = match step {
+            Some(Aside::BringBack) => h.game.take(),
+            _ => None,
+        };
+        (step, back)
     };
-    if leaving_game {
+    if step == Some(Aside::KeepAside) {
         let game = capture(o)?;
         if let Some(h) = held().as_mut() {
             h.game = Some(game);
