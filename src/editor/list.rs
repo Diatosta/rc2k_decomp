@@ -1,0 +1,150 @@
+//! The editor's stage list: every stage the editor opens, shown at once on the replay slots'
+//! screen (the screen, its pages, keys, pad and mouse are the replays' own), one name to a slot.
+//! While the list is up the screen's name table and title hold the stages, put back after.
+
+use crate::errors::{BadInput, Refused};
+use crate::menu::name_lists::NAME_LEN;
+use crate::owners::Owners;
+use crate::race::replay::{SLOT_NONE, SLOTS};
+use crate::strings::append_string_by_id::{StringOwners, own_text, push_string};
+use rc2k_core::mods::rally::COURSES;
+use rc2k_core::stage_edit::list::{game_label, mod_label};
+use rc2k_core::strings::own::id;
+
+/// The names a slot's page shows (twenty to a page).
+const PER_PAGE: usize = 20;
+
+/// A stage of the list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Choice {
+    /// One of the game's stages, by course number.
+    Game(u32),
+    /// The place of a stage among the mods' (`mods::stages`).
+    Mod(usize),
+    /// A new stage of a mod.
+    New,
+}
+
+/// What the list shows for the stage the player took last: its page.
+fn page_of(all: &[Choice], last: Choice) -> u32 {
+    all.iter()
+        .position(|&c| c == last)
+        .map_or(0, |at| (at / PER_PAGE) as u32)
+}
+
+/// The text of string `string`.
+fn game_text(o: Owners<'static>, string: u32) -> Result<Vec<u8>, BadInput> {
+    let mut text = Vec::new();
+    push_string(StringOwners::of(o), &mut text, string)?;
+    Ok(text)
+}
+
+/// The game's stage `course`: its number and name.
+fn game_name(o: Owners<'static>, course: u32) -> Result<Vec<u8>, BadInput> {
+    use crate::records::stages_store::TrackField;
+    let not_found =
+        BadInput("a course of the editor's list that is in no track of the stage tables");
+    let track = rc2k_core::mods::rally::track_of_course(course).ok_or(not_found)?;
+    let entry = o
+        .system
+        .records()
+        .stage_tables
+        .trak_pak
+        .tracks
+        .get(track as usize)
+        .ok_or(not_found)?;
+    let name = game_text(o, entry.get(TrackField::Name))?;
+    Ok(game_label(course, &name))
+}
+
+/// The list, in order: the game's stages the program found, the mods' stages, a new one.
+fn choices(present: impl Fn(u32) -> bool) -> Vec<Choice> {
+    COURSES
+        .iter()
+        .copied()
+        .filter(|&course| present(course))
+        .map(Choice::Game)
+        .chain((0..crate::mods::stages().len()).map(Choice::Mod))
+        .chain(std::iter::once(Choice::New))
+        .collect()
+}
+
+/// The slot names of `all`.
+fn names(o: Owners<'static>, all: &[Choice]) -> Result<Vec<Vec<u8>>, BadInput> {
+    let mods = crate::mods::stages();
+    all.iter()
+        .map(|&choice| {
+            Ok(match choice {
+                Choice::Game(course) => game_name(o, course)?,
+                Choice::Mod(k) => {
+                    let stage = mods
+                        .get(k)
+                        .ok_or(BadInput("a mod's stage that has gone from the list"))?;
+                    mod_label(
+                        &crate::files::ansi_bytes(&stage.def.name),
+                        &crate::files::ansi_bytes(&stage.content_id.mod_id.to_string()),
+                    )
+                }
+                Choice::New => own_text(o.strings, id::STAGE_LIST_NEW),
+            })
+        })
+        .collect()
+}
+
+/// The stage chosen from the list (`present` says which of the game's courses the program has), or
+/// `None` when the player left it; the list opens on the page of `last`.
+pub fn pick(
+    o: Owners<'static>,
+    present: impl Fn(u32) -> bool,
+    last: Choice,
+) -> Result<Option<Choice>, Refused> {
+    let all = choices(present);
+    if all.len() > SLOTS {
+        return Err(BadInput("more stages than the list has slots").into());
+    }
+    let shown = names(o, &all)?;
+    let replays = o.race.shared.replays();
+    let labels = &o.menus.tables.menus.labels.load_replay_labels;
+    let pages = &o.menus.tables.pages;
+    // What the replays' screen holds, put back whatever the list ends in.
+    let held = (
+        replays.names.read(),
+        replays.kinds.read(),
+        labels.get(),
+        pages.read().replay_page,
+    );
+    let mut table = [0u8; SLOTS * NAME_LEN];
+    for (slot, name) in shown.iter().enumerate() {
+        // A slot holds a name and its closing zero.
+        let len = name.len().min(NAME_LEN - 1);
+        table[slot * NAME_LEN..][..len].copy_from_slice(&name[..len]);
+    }
+    replays.names.write(&table);
+    replays.kinds.write(&[SLOT_NONE; SLOTS]);
+    labels.set(crate::menu::menus_store::LabelData {
+        string: id::STAGE_LIST_TITLE,
+        ..held.2
+    });
+    pages.write().replay_page = page_of(&all, last);
+    let slot = crate::menu::replay_slot_loop::replay_slot_loop(o, false);
+    replays.names.write(&held.0);
+    replays.kinds.write(&held.1);
+    labels.set(held.2);
+    pages.write().replay_page = held.3;
+    Ok(all.get(slot? as usize).copied())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_list_opens_on_the_page_of_the_last_stage() {
+        let all: Vec<Choice> = (0..45).map(Choice::Mod).collect();
+        assert_eq!(page_of(&all, Choice::Mod(0)), 0);
+        assert_eq!(page_of(&all, Choice::Mod(19)), 0);
+        assert_eq!(page_of(&all, Choice::Mod(20)), 1);
+        assert_eq!(page_of(&all, Choice::Mod(44)), 2);
+        assert_eq!(page_of(&all, Choice::New), 0);
+    }
+}

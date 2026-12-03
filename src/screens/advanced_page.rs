@@ -9,7 +9,8 @@ use crate::menu::item_sprites_store::ItemSprite;
 use crate::strings::append_string_by_id::own_text;
 use crate::text::draw_text::Canvas;
 use rc2k_core::options::advanced::{
-    Kind, Part, ROW_SLOTS, ROWS, Renderer, mods_on_page, mods_parts, part, rows_on_page, shorten,
+    Kind, Part, ROW_SLOTS, ROWS, Renderer, mod_name_room, mods_on_page, mods_parts, part,
+    rows_on_page, shorten,
 };
 use rc2k_core::strings::format::{Pad, decimal};
 use rc2k_core::strings::own::id;
@@ -100,14 +101,12 @@ fn draw_settings(
         )?;
         // A setting's row has the left / right arrows; the deletion row is an action, which
         // the buttons' single arrow says (the slots are shared by both parts of the page).
-        let sprite = if row < shown_rows.end
-            && (matches!(ROWS[row].kind, Kind::DeleteData)
-                || (matches!(ROWS[row].kind, Kind::Extra) && !crate::platform::caps::STAGE_EDITOR))
-        {
-            ItemSprite::Sprite(ACTION_SPRITE)
-        } else {
-            ItemSprite::Sprite(SETTING_SPRITE)
-        };
+        let sprite =
+            if row < shown_rows.end && matches!(ROWS[row].kind, Kind::DeleteData | Kind::Extra) {
+                ItemSprite::Sprite(ACTION_SPRITE)
+            } else {
+                ItemSprite::Sprite(SETTING_SPRITE)
+            };
         crate::menu::item_at::item_at(o.menus, 2 + slot as u32)?
             .update(|item| item.sprites = sprite);
     }
@@ -166,11 +165,7 @@ fn draw_settings(
                 id::OFF
             }),
             Kind::Flag { .. } => own(if values.flags[n] { id::ON } else { id::OFF }),
-            // The stage editor's row: the stage to open.
-            #[cfg(debug_ui)]
-            Kind::Extra => crate::editor::chosen_label(),
             // An action: no value beside the name.
-            #[cfg(not(debug_ui))]
             Kind::Extra => Vec::new(),
             Kind::DeleteData => Vec::new(),
         });
@@ -180,9 +175,7 @@ fn draw_settings(
     Ok(())
 }
 
-/// The most characters of a mod's name and of a note under the rows (the page is 800 pixels
-/// wide).
-const NAME_CHARS: usize = 14;
+/// The most characters of a note under the rows (the page is 800 pixels wide).
 const NOTE_CHARS: usize = 78;
 
 /// The mods' part `n`: each mod's place, name and version with its state in the names' column;
@@ -222,22 +215,34 @@ fn draw_mods(
             crate::mods::Status::Refused(_) => own(id::MODS_REFUSED),
             crate::mods::Status::Missing => own(id::MODS_MISSING),
         };
-        let mut line = decimal(place as u32 + 1, Pad::None);
-        line.extend(b" ");
-        line.extend(crate::files::ansi_bytes(&shorten(&row.name, NAME_CHARS)));
-        if let Some(version) = row.version {
-            line.extend(format!(" {version}").bytes());
-        }
-        line.extend(b" - ");
-        line.extend(state);
         // The list says one thing and the set in force another until the game being played ends: a star (the help
         // line says what it means).
-        if row.enabled != row.in_force
+        let starred = row.enabled != row.in_force
             && matches!(
                 row.status,
                 crate::mods::Status::On | crate::mods::Status::Off
-            )
-        {
+            );
+        let number = decimal(place as u32 + 1, Pad::None);
+        let version = row.version.map(|version| format!(" {version}"));
+        // The name takes what the rest of the line leaves.
+        let rest = number.len()
+            + 1
+            + version.as_ref().map_or(0, String::len)
+            + 3
+            + state.len()
+            + usize::from(starred);
+        let mut line = number;
+        line.extend(b" ");
+        line.extend(crate::files::ansi_bytes(&shorten(
+            &row.name,
+            mod_name_room(rest),
+        )));
+        if let Some(version) = version {
+            line.extend(version.bytes());
+        }
+        line.extend(b" - ");
+        line.extend(state);
+        if starred {
             line.push(b'*');
         }
         values.push(line);

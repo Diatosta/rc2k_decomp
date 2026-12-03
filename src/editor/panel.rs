@@ -1366,7 +1366,7 @@ const HOW_TO: [(&str, &str); 9] = [
     ),
     (
         "New stage",
-        "On the advanced page choose \"new stage\", name it in the form, and create it: flat ground with a straight road, or a copy of the stage it was looked from. It is saved in the mod at once.",
+        "On the advanced page open the list of stages and choose \"new stage\", name it in the form, and create it: flat ground with a straight road, or a copy of the stage it was looked from. It is saved in the mod at once.",
     ),
     (
         "Race it",

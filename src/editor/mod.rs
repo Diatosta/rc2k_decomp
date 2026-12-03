@@ -3,6 +3,8 @@
 //! list (`rc2k_core::stage_edit`). `load` applies a stage's edit list as the stage loads (all
 //! builds); the rest needs the debug UI's window.
 
+#[cfg(debug_ui)]
+mod list;
 pub mod load;
 #[cfg(debug_ui)]
 mod panel;
@@ -16,6 +18,6 @@ mod state;
 #[cfg(debug_ui)]
 pub use panel::build as build_panel;
 #[cfg(debug_ui)]
-pub use run::{ask, chosen_label, serve, step_stage};
+pub use run::{ask, serve};
 #[cfg(debug_ui)]
 pub use state::active;

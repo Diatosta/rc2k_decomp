@@ -22,8 +22,8 @@ the 32-bit Windows build.
 
 The same steps are in the panel under "How to use the editor".
 
-1. **Open it.** Options, Advanced, the last row: choose a stage with the left and right keys (the game's stages, then
-   those of the mods in force, then "new stage of a mod") and press Enter.
+1. **Open it.** Options, Advanced, the last row: press Enter for the list of stages (the game's, then those of the mods
+   in force, then "new stage") and choose one.
 2. **Fly.** W A S D, E up, Q down, Shift faster, `[` `]` the speed; hold the right mouse button and move the mouse to turn.
 3. **Pick.** Click a face: the panel says what it is. Shift+click adds to the selection, Tab picks the next face under the cursor.
 4. **Take away.** With a face picked, Del (or the button) takes it away and puts it back.
@@ -31,16 +31,20 @@ The same steps are in the panel under "How to use the editor".
 6. **Add a face or a wall.** Choose the tool, click the corners on the ground, choose a texture, make it. Undo takes it away whole.
 7. **Textures.** Under "Textures of the stage" choose one and put it on the selected faces or use it for new faces.
 8. **Save.** Name the mod and press Save (Ctrl+S).
-9. **New stage.** Choose "new stage of a mod" on the page, name it in the form and create it.
+9. **New stage.** Choose "new stage" in the list, name it in the form and create it.
 10. **Race it.** Close the editor (Esc), switch the mod on, and choose the stage (or a rally of the mod) in the stage choice.
 
 ## Opening it
 
-Options, Advanced, the second part: the last row, "stage editor". Its value is the stage's number
-(the courses the game has; the left and right keys step through them) and, after them, the stages the mods in
-force have (`mod:name (41)`: the mod's stage and the game's stage it is driven as); Enter opens it. The stage
-loads as for a race, with its loading picture, then the editor draws it. The last choice, "new stage of a mod", opens the
-editor on the last course of the game the page showed with the panel's new stage form already open (see [New stages](#new-stages)).
+Options, Advanced, the second part: the last row, "stage editor". Enter (or the left or right key, or a tap) shows
+the list of stages, on the screen of the replay slots: every stage at once, twenty to a page, in two columns. The
+game's stages come first, each with its course number (the first digit is the rally, `41 Clocaenog centro`), then the
+stages the mods in force have (`Flat (sample)`: the stage and its mod), then "new stage". The up and down keys, the
+pad's stick and the mouse move the highlight; the range between the arrows (`0-19`) pages with the left and right
+keys; Enter, a click or the pad's confirm button opens the editor on the highlighted stage, and Escape (or "back")
+leaves the list without opening it. The list opens on the page of the stage chosen last. The stage loads as for a
+race, with its loading picture, then the editor draws it. "New stage" opens the editor on the last course of the game
+opened from the list with the panel's new stage form already open (see [New stages](#new-stages)).
 
 Escape, or the Close button, leaves for the menus and closes the panel's window (the [debug window](The-debug-window)
 stays as it was: open if it was open before the editor, closed if the editor opened it). Nothing is saved on leaving: the panel's
@@ -280,7 +284,7 @@ files, so they belong to its fingerprint: a replay or a saved game made on the s
 same stage, and a replay made on one says so (the replay checker names the stage).
 
 **Making one.** Open any stage of the game, open the panel's "New stage of a mod from this one", say what it is
-made of (or choose "new stage of a mod" on the advanced page's stage row, which opens the editor with this form open), give it a name and a "shown as" and press "Create the stage in the mod" (the mod is the panel's "Mod" field):
+made of (or choose "new stage" in the list the advanced page's stage row shows, which opens the editor with this form open), give it a name and a "shown as" and press "Create the stage in the mod" (the mod is the panel's "Mod" field):
 
 - *Flat ground with a straight road*: tiles of 8 units, six tiles of ground each side of an eight-unit road, a
   route of checkpoints along it both ways (seven checkpoints to the start line, a split about every 30

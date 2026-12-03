@@ -158,9 +158,9 @@ pub fn step(o: Owners<'static>, row: u8, up: bool) -> Result<(), Refused> {
     }
     if matches!(ROWS[usize::from(row)].kind, Kind::Extra) {
         if caps::STAGE_EDITOR {
-            // The stage editor's row: the keys choose the stage, Enter opens it.
+            // The stage editor's row: either key, as Enter, opens the list of stages.
             #[cfg(debug_ui)]
-            crate::editor::step_stage(o, up);
+            crate::editor::ask();
         } else {
             // An action: either key, or a tap, opens the share sheet.
             crate::platform::share_log();

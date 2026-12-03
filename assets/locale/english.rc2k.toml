@@ -260,6 +260,8 @@ mods_none = "No mods: put a mod's folder in the mods folder."
 mods_help = "Enter: on or off.  Left, right: order.  * waits for the end of the game."
 share_log = "share log"
 stage_editor = "stage editor"
+stage_list_title = "choose a stage"
+stage_list_new = "new stage"
 
 [split_screen]
 three = "3 players on one screen"

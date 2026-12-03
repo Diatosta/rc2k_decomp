@@ -310,8 +310,11 @@ pub mod id {
     pub const DELETE_FAILED: u32 = FIRST + 0x1A6;
     /// The advanced page's row (phones) that opens the share sheet with the program's log.
     pub const SHARE_LOG: u32 = FIRST + 0x1A7;
-    /// The advanced page's row (where the debug UI is) that opens the stage editor; its value is the stage.
+    /// The advanced page's row (where the debug UI is) that opens the stage editor's list of stages.
     pub const STAGE_EDITOR: u32 = FIRST + 0x1A8;
+    /// The stage editor's list of stages: its title and the entry that makes a new stage.
+    pub const STAGE_LIST_TITLE: u32 = FIRST + 0x1A9;
+    pub const STAGE_LIST_NEW: u32 = FIRST + 0x1AA;
     /// The mods' page (the options menu's last item before back): the item's name and the page's
     /// title, the button to the next part of the list, the label of each row, the words for a refused mod and one whose folder is gone, the line
     /// when there is none, and what the keys do.
@@ -485,6 +488,8 @@ pub const KEYS: &[(&str, u32)] = &[
     ("viewer.tip_mods", id::VIEWER_TIP_MODS),
     ("advanced.share_log", id::SHARE_LOG),
     ("advanced.stage_editor", id::STAGE_EDITOR),
+    ("advanced.stage_list_title", id::STAGE_LIST_TITLE),
+    ("advanced.stage_list_new", id::STAGE_LIST_NEW),
     ("dialog.delete", id::DELETE_ASK),
     ("dialog.delete_title", id::DELETE_TITLE),
     ("dialog.yes", id::DIALOG_YES),

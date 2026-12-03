@@ -3,9 +3,11 @@
 *Category: [Mods](Mods)*
 
 Three small mods show the three kinds of content a mod can add, and how they fit together: the folders
-`sample_track`, `sample_car` and `sample_rally`. A mod is used by copying its folder into the game's `mods` folder (or
-zipping it: the files at the zip's root, the zip named as the folder), starting the game and switching it on at
-options, **mods**. [Mods](Mods) is the reference: the folder, the manifest, the order, the checks.
+`sample_track`, `sample_car` and `sample_rally`. The game does not come with them: this page says how to make each (the
+track with the stage editor, the other two by writing the files shown below), so that they are made from your own copy
+of the game. A mod is used by having its folder in the game's `mods` folder (or zipping it: the files at the zip's root,
+the zip named as the folder), starting the game and switching it on at options, **mods**. [Mods](Mods) is the
+reference: the folder, the manifest, the order, the checks.
 
 ```
 mods/
@@ -30,8 +32,8 @@ the game's stages it is driven as, and any pictures of its own ([Mods](Mods#a-st
 
 Made with the [stage editor](Stage-editor):
 
-1. Options, advanced, the last row: step to "new stage of a mod" and press Enter. The editor opens with the form to
-   make a stage in.
+1. Options, advanced, the last row: press Enter, and choose "new stage" in the list of stages. The editor opens with
+   the form to make a stage in.
 2. Name the mod (`sample_track`), the stage (`flat`) and the game stage it is shown as (21), and create it: a flat
    ground with a straight road, in the mod's `stages/flat/`. A mod that is not there is made, off.
 3. Open the textures, choose a texture in the list for the new one to be like (its surface), type the name of a PNG or a

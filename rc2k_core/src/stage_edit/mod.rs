@@ -10,6 +10,7 @@ pub mod describe;
 pub mod edits;
 pub mod handle;
 pub mod image;
+pub mod list;
 pub mod look;
 pub mod merge;
 pub mod mod_folder;

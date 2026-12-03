@@ -150,7 +150,7 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
 - **The installer keeps the folder's case**: a folder typed as `C:\Games\RC2k` is made and recorded
   with that spelling (the original lowered every letter); folders are still compared without case.
 - **Mods** (the options menu's last item, before "back": its own page, with the advanced page's look): one row for each folder in `mods`, with its state (on, off, refused with the reason, folder missing); Enter switches a mod, left and right move it in the order its files are looked in, at once (what the mod's files were read for is read again); a picture, sound or model the game could not use refuses the mod with the file's name: [Mods](Mods).
-- **Stage editor** (the last row of the advanced page's second part, on the builds with the debug window): the stage's number steps with the left and right keys (after the game's courses, the stages of the mods), Enter opens the editor: [Stage editor](Stage-editor).
+- **Stage editor** (the last row of the advanced page's second part, on the builds with the debug window): Enter shows a list of the stages (the game's, the mods', "new stage") on the replay slots' screen, and the one chosen opens in the editor: [Stage editor](Stage-editor).
 - **Advanced** (an item after the original's on the options page, and on the in-race options):
   rows for the renderer, the number of drawing threads, "smooth frames", "buttons in the quit
   question", and the switches that lived in `var/ral.cfg` shown as the feature they control:

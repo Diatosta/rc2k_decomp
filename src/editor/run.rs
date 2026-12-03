@@ -4,6 +4,7 @@
 //! edits (faces taken away, points moved), and the frame drawn without the race's HUD. No physics
 //! step runs, so nothing moves, no clock runs, no computer driver starts and no result is made.
 
+use super::list;
 use super::load;
 use super::state::{
     self, Built, Camera, Editor, FIRST_SPEED, Facts, Mode, NewKind, NewStageForm, SPEEDS,
@@ -42,26 +43,16 @@ const RELOAD_AFTER: f64 = 1.2;
 /// The wall's height the panel starts with, in units.
 const FIRST_WALL_HEIGHT: f32 = 4.0;
 
-/// The stage the advanced page has chosen: a course number of the game's below `MOD_CHOICE`, else
-/// `MOD_CHOICE` and the place of a stage among the mods' (`mods::stages`).
-static CHOSEN: AtomicU32 = AtomicU32::new(FIRST_STAGE);
+/// The stage the list was left on last: where it opens next time.
+static LAST: std::sync::Mutex<list::Choice> =
+    std::sync::Mutex::new(list::Choice::Game(FIRST_STAGE));
 
-/// The choice's first number for the stages of mods; the game's courses are below it.
-const MOD_CHOICE: u32 = 1000;
-
-/// The choice that makes a new stage of a mod: the editor opens on the game's stage `LOOK` with
-/// the panel's new stage form open (the new stage takes its road and ground from it).
-const NEW_CHOICE: u32 = 2000;
-
-/// The last course of the game the page showed: the stage a new stage is looked from.
+/// The last course of the game opened: the stage a new stage takes its road and ground from.
 static LOOK: AtomicU32 = AtomicU32::new(FIRST_STAGE);
 
-/// The lowest course number the editor opens: below it the courses are the game's short test
+/// The course the list and a new stage start from: the courses below it are the game's short test
 /// courses, which have no route notes (the developers' test race refuses them too).
 const FIRST_STAGE: u32 = 0x15;
-
-/// The courses there are (`course_present` has a hundred).
-const COURSES: u32 = 100;
 
 /// The face type byte nothing draws or uses: how a face taken away is hidden in the scene.
 const HIDDEN: u8 = 0x80;
@@ -124,32 +115,18 @@ pub fn ask() {
     WANTED.store(true, Ordering::Relaxed);
 }
 
-/// The stage the page shows, in words: the game's course number, or a stage of a mod by its
-/// content id and its base stage.
-pub fn chosen_label() -> Vec<u8> {
-    let chosen = CHOSEN.load(Ordering::Relaxed);
-    if chosen == NEW_CHOICE {
-        return format!("new stage (from {})", LOOK.load(Ordering::Relaxed)).into_bytes();
-    }
-    match chosen.checked_sub(MOD_CHOICE) {
-        None => chosen.to_string().into_bytes(),
-        Some(k) => crate::mods::stages().get(k as usize).map_or_else(
-            || b"-".to_vec(),
-            |s| format!("{} ({})", s.content_id, s.def.base_course).into_bytes(),
-        ),
-    }
-}
-
 /// Whether any of the game's courses the editor opens is known to be there (the menus do not look
 /// for them: a race's start does).
 fn courses_known(o: Owners<'static>) -> bool {
     let switches = o.race.shared.switches.borrow();
-    (FIRST_STAGE..COURSES).any(|n| switches.course_present[n as usize] != 0)
+    rc2k_core::mods::rally::COURSES
+        .iter()
+        .any(|&n| switches.course_present[n as usize] != 0)
 }
 
-/// The choices there are in order: the game's courses the editor opens, then the stages of the mods.
-/// The courses are looked for first when no race has yet, so the page reaches the game's stages.
-fn choices(o: Owners<'static>) -> Vec<u32> {
+/// Whether the game has course `n`. The courses are looked for first when no race has yet, so
+/// the list reaches the game's stages.
+fn present_courses(o: Owners<'static>) -> impl Fn(u32) -> bool {
     if !courses_known(o)
         && let Err(why) = crate::race::find_present_courses::find_present_courses(o.race, o.scene)
     {
@@ -157,35 +134,7 @@ fn choices(o: Owners<'static>) -> Vec<u32> {
             "editor: the courses cannot be looked for: {why:?}"
         ));
     }
-    let present = |n: u32| o.race.shared.switches.borrow().course_present[n as usize] != 0;
-    (FIRST_STAGE..COURSES)
-        .filter(|&n| present(n))
-        .chain((0..crate::mods::stages().len() as u32).map(|k| MOD_CHOICE + k))
-        .chain(std::iter::once(NEW_CHOICE))
-        .collect()
-}
-
-/// The choice after (`up`) or before `here` among `all`, going round; the first when `here` is
-/// not among them. `None` for no choices.
-fn stepped(all: &[u32], here: u32, up: bool) -> Option<u32> {
-    let at = all.iter().position(|&c| c == here).unwrap_or(0);
-    let next = if up {
-        (at + 1) % all.len().max(1)
-    } else {
-        (at + all.len().max(1) - 1) % all.len().max(1)
-    };
-    all.get(next).copied()
-}
-
-/// The next (`up`) or previous choice, from the page's keys.
-pub fn step_stage(o: Owners<'static>, up: bool) {
-    let Some(next) = stepped(&choices(o), CHOSEN.load(Ordering::Relaxed), up) else {
-        return;
-    };
-    CHOSEN.store(next, Ordering::Relaxed);
-    if next < MOD_CHOICE {
-        LOOK.store(next, Ordering::Relaxed);
-    }
+    move |n| o.race.shared.switches.borrow().course_present[n as usize] != 0
 }
 
 /// A menu's frame: opens the editor if it was asked for; true if it ran. The stage is loaded again,
@@ -194,18 +143,25 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
     if !WANTED.swap(false, Ordering::Relaxed) {
         return Ok(false);
     }
-    let new_stage = CHOSEN.load(Ordering::Relaxed) == NEW_CHOICE;
-    let chosen = if new_stage {
-        LOOK.load(Ordering::Relaxed)
-    } else {
-        CHOSEN.load(Ordering::Relaxed)
+    let last = *LAST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(choice) = list::pick(o, present_courses(o), last)? else {
+        return Ok(true);
     };
-    let (stage, target, mod_id) = match chosen.checked_sub(MOD_CHOICE) {
-        None => (chosen, Target::Edits, None),
-        Some(k) => {
-            let Some(made) = crate::mods::stages().into_iter().nth(k as usize) else {
+    *LAST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = choice;
+    let new_stage = choice == list::Choice::New;
+    let (stage, target, mod_id) = match choice {
+        list::Choice::Game(course) => {
+            LOOK.store(course, Ordering::Relaxed);
+            (course, Target::Edits, None)
+        }
+        list::Choice::New => (LOOK.load(Ordering::Relaxed), Target::Edits, None),
+        list::Choice::Mod(k) => {
+            let Some(made) = crate::mods::stages().into_iter().nth(k) else {
                 crate::program_log::log("editor: the stage chosen is not among the mods' any more");
-                CHOSEN.store(FIRST_STAGE, Ordering::Relaxed);
                 return Ok(true);
             };
             // The mod's course is read where the game's base stage's would be.
@@ -1325,25 +1281,5 @@ fn silence_controls(o: Owners<'static>) {
         devices.keys_down.set(key, 0);
         devices.keys_now.set(key, 0);
         devices.keys_pressed.set(key, 0);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The page's keys go through the game's stages, the mods' and the new stage, round and back (the
-    /// page once stuck on "new stage" because no course had been looked for).
-    #[test]
-    fn the_choices_go_round_in_both_directions() {
-        let all = [0x15, 0x16, MOD_CHOICE, NEW_CHOICE];
-        assert_eq!(stepped(&all, NEW_CHOICE, true), Some(0x15));
-        assert_eq!(stepped(&all, NEW_CHOICE, false), Some(MOD_CHOICE));
-        assert_eq!(stepped(&all, 0x15, false), Some(NEW_CHOICE));
-        assert_eq!(stepped(&all, 0x16, true), Some(MOD_CHOICE));
-        // A choice that is gone: the next is taken from the first.
-        assert_eq!(stepped(&all, 0x99, true), Some(0x16));
-        assert_eq!(stepped(&[], 5, true), None);
-        assert_eq!(stepped(&[NEW_CHOICE], NEW_CHOICE, true), Some(NEW_CHOICE));
     }
 }

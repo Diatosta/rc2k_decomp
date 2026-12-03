@@ -35,7 +35,7 @@ pub enum Kind {
     DeleteData,
     /// Not a setting: the page's last row, which only some builds have (`rows_on_page`) and
     /// each gives its own action: on phones the share sheet with the program's log, where the
-    /// debug UI is the stage editor (its value is the stage to open).
+    /// debug UI is the stage editor (it opens its list of stages).
     Extra,
 }
 
@@ -182,6 +182,21 @@ pub fn shorten(text: &str, most: usize) -> String {
     }
     let kept: String = text.chars().take(most.saturating_sub(2)).collect();
     format!("{kept}..")
+}
+
+/// The most characters of a mod's name on the mods page, the characters a row's text has room for
+/// in the page's names column (the page is 800 pixels wide), and the fewest a name is cut to.
+pub const MOD_NAME_CHARS: usize = 14;
+pub const MOD_LINE_CHARS: usize = 27;
+const MOD_MIN_NAME_CHARS: usize = 4;
+
+/// The room for a mod's name in a row whose other parts (its place, version, state and star, with
+/// the spaces and the dash between them) are `rest` characters: what the line leaves, so a long
+/// state ("folder missing", in Portuguese "recusado") is not cut at the page's edge.
+pub fn mod_name_room(rest: usize) -> usize {
+    MOD_LINE_CHARS
+        .saturating_sub(rest)
+        .clamp(MOD_MIN_NAME_CHARS, MOD_NAME_CHARS)
 }
 
 /// The renderers the page offers.
@@ -386,6 +401,19 @@ mod mods_part_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_state_leaves_the_name_less_room() {
+        // "1 " and " 1.0.0 - sim" beside the name.
+        assert_eq!(mod_name_room(2 + 6 + 3 + 3), 13);
+        assert_eq!(mod_name_room(2 + 3 + 3), MOD_NAME_CHARS);
+        // The same with "recusado".
+        assert_eq!(mod_name_room(2 + 6 + 3 + 8), 8);
+        // A mod with no version whose folder is gone.
+        assert_eq!(mod_name_room(2 + 3 + 14), 8);
+        // The name keeps a few letters however long the rest is.
+        assert_eq!(mod_name_room(40), 4);
+    }
 
     #[test]
     fn switches_show_the_feature_not_its_absence() {
