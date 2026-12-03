@@ -72,7 +72,6 @@ id = "blue"
 label = "Blue texture"
 kind = "switch"
 default = false
-changes_play = true      # a stage's pictures are part of the stage, so they count as play
 
 [[files_if]]
 setting = "blue"

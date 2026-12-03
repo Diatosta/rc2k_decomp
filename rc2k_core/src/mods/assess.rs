@@ -117,7 +117,7 @@ pub fn assess(found: &Found<'_>, base_len: usize, read: &mut Read<'_>) -> Result
         .manifest
         .as_ref()
         .map_err(|e| format!("mod.toml cannot be read: {e}"))?;
-    let manifest = Manifest::parse(text)?;
+    let mut manifest = Manifest::parse(text)?;
     if manifest.id.as_str() != found.folder {
         return Err(format!(
             "the folder is named {} but the manifest's id is {}: the folder is named by the id",
@@ -182,7 +182,7 @@ pub fn assess(found: &Found<'_>, base_len: usize, read: &mut Read<'_>) -> Result
     }
     let own_keyed: Vec<(&String, String)> = own.iter().map(|(p, k)| (*p, (*k).clone())).collect();
     let stages = stages_of(&manifest.id, &behaviour, &own_keyed)?;
-    let fingerprint = with_variants(&manifest, &stages, &in_variants, base_fingerprint, read)?;
+    let fingerprint = with_variants(&mut manifest, &stages, &in_variants, base_fingerprint, read)?;
     let variant_files: Vec<VariantFile> = in_variants.into_iter().map(|(_, _, f)| f).collect();
     let rallies = rallies_of(&manifest.id, &behaviour, &stages)?;
     let (cars, new_cars) = cars_of(&behaviour)?;
@@ -224,19 +224,11 @@ fn variant_problem(
     let stage_picture = stage::split_key(stands).is_some_and(|(id, file)| {
         stage::picture_number(file).is_some() && stages.iter().any(|d| d.id == id)
     });
-    if !game_file && !stage_picture {
-        return Some(format!(
+    (!game_file && !stage_picture).then(|| {
+        format!(
             "the file {path} in the folder of the variant `{}` stands for `{stands}`, which is not a file \
              the game reads (files/.., srclvls/.. or a picture of one of the mod's stages)",
             v.folder
-        ));
-    }
-    let def = manifest.settings.iter().find(|d| d.id == v.setting)?;
-    (Area::of(stands).changes_play() && !def.changes_play).then(|| {
-        format!(
-            "the file {path} stands for `{stands}`, which decides how the game plays, but the setting \
-             `{}` does not say `changes_play = true`",
-            def.id
         )
     })
 }
@@ -245,7 +237,7 @@ fn variant_problem(
 /// play and the declarations of the settings that change play are folded into the files' own
 /// (a mod with none keeps the files' fingerprint).
 fn with_variants(
-    manifest: &Manifest,
+    manifest: &mut Manifest,
     stages: &[StageDef],
     in_variants: &[(&String, &String, VariantFile)],
     base: Fingerprint,
@@ -257,6 +249,11 @@ fn with_variants(
             return Err(why);
         }
         if Area::of(&file.key).changes_play() {
+            // The setting whose folder holds it decides play.
+            let setting = &manifest.variants[file.variant].setting;
+            if let Some(def) = manifest.settings.iter_mut().find(|d| d.id == *setting) {
+                def.changes_play = true;
+            }
             let bytes =
                 read(path, None).map_err(|e| format!("the file {path} cannot be read: {e}"))?;
             counted[file.variant].push((&file.key, bytes));
@@ -528,7 +525,6 @@ mod tests {
 
     const NIGHT: &str =
         "[[settings]]\nid = \"night\"\nlabel = \"Night\"\nkind = \"switch\"\ndefault = false\n";
-    const NIGHT_PLAY: &str = "[[settings]]\nid = \"night\"\nlabel = \"Night\"\nkind = \"switch\"\ndefault = false\nchanges_play = true\n";
     const NIGHT_FILES: &str =
         "[[files_if]]\nsetting = \"night\"\nvalue = true\nfolder = \"v/night\"\n";
 
@@ -587,41 +583,49 @@ mod tests {
     }
 
     #[test]
-    fn a_variant_that_decides_play_needs_a_setting_that_says_so() {
+    fn a_setting_changes_play_when_a_folder_of_its_variants_holds_a_file_that_decides_play() {
         let names = ["srclvls/level05/cdat00c", "v/night/files/a/textinfo"];
-        let e = run("night", &with(&format!("{NIGHT}{NIGHT_FILES}")), &names).unwrap_err();
-        assert!(
-            e.contains("changes_play") && e.contains("files/a/textinfo"),
-            "{e}"
-        );
-        let m = run(
-            "night",
-            &with(&format!("{NIGHT_PLAY}{NIGHT_FILES}")),
-            &names,
-        )
-        .unwrap();
-        let without = run(
-            "night",
-            &with(&format!("{NIGHT_PLAY}{NIGHT_FILES}")),
-            &["srclvls/level05/cdat00c"],
-        )
-        .unwrap();
+        let manifest = with(&format!("{NIGHT}{NIGHT_FILES}"));
+        let m = run("night", &manifest, &names).unwrap();
+        assert!(m.manifest.settings[0].changes_play);
+        let without = run("night", &manifest, &["srclvls/level05/cdat00c"]).unwrap();
+        assert!(!without.manifest.settings[0].changes_play);
         // The variant's file and the declaration are in the fingerprint.
         assert_ne!(m.fingerprint, without.fingerprint);
         let plain = run("night", MANIFEST, &["srclvls/level05/cdat00c"]).unwrap();
-        assert_ne!(without.fingerprint, plain.fingerprint);
+        assert_eq!(without.fingerprint, plain.fingerprint);
+        // A looks-only variant leaves it a setting of looks.
+        let looks = run(
+            "night",
+            &manifest,
+            &["files/a/tx0001.pcx", "v/night/files/a/tx0001.pcx"],
+        )
+        .unwrap();
+        assert!(!looks.manifest.settings[0].changes_play);
     }
 
     #[test]
-    fn a_setting_that_changes_play_changes_the_fingerprint_with_its_declaration() {
+    fn a_setting_no_variant_uses_changes_play_and_the_declaration_is_in_the_fingerprint() {
         let names = ["srclvls/level05/cdat00c"];
         let plain = run("night", MANIFEST, &names).unwrap();
-        let looks = run("night", &with(NIGHT), &names).unwrap();
-        let play = run("night", &with(NIGHT_PLAY), &names).unwrap();
-        let other = run("night", &with(&NIGHT_PLAY.replace("false", "true")), &names).unwrap();
+        let looks = run("night", &with(&format!("{NIGHT}{NIGHT_FILES}")), &names).unwrap();
+        let play = run("night", &with(NIGHT), &names).unwrap();
+        let other = run("night", &with(&NIGHT.replace("false", "true")), &names).unwrap();
+        assert!(play.manifest.settings[0].changes_play);
         assert_eq!(plain.fingerprint, looks.fingerprint);
         assert_ne!(plain.fingerprint, play.fingerprint);
         assert_ne!(play.fingerprint, other.fingerprint);
+    }
+
+    #[test]
+    fn a_changes_play_key_is_an_unknown_key() {
+        let e = run(
+            "night",
+            &with(&format!("{NIGHT}changes_play = true\n{NIGHT_FILES}")),
+            &["files/a/tx0001.pcx"],
+        )
+        .unwrap_err();
+        assert!(e.contains("changes_play"), "{e}");
     }
 
     #[test]
@@ -639,7 +643,7 @@ mod tests {
         // The mod's own stage files cannot be varied but a stage's pictures can.
         let e = run(
             "night",
-            &with(&format!("{NIGHT_PLAY}{NIGHT_FILES}")),
+            &with(&format!("{NIGHT}{NIGHT_FILES}")),
             &["files/a/tx0001.pcx", "v/night/stages/flat/cdat00c"],
         )
         .unwrap_err();

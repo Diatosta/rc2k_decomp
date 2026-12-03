@@ -1953,7 +1953,7 @@ pub(crate) mod tests {
     /// whose pictures `files/x.pcx` has a variant in `v/night/`.
     fn with_settings(id: &str, play: bool) -> Folder {
         let play_setting = if play {
-            "[[settings]]\nid = \"grip\"\nlabel = \"Grip\"\nkind = \"slider\"\nmin = 0\nmax = 10\ndefault = 5\nchanges_play = true\n"
+            "[[settings]]\nid = \"grip\"\nlabel = \"Grip\"\nkind = \"slider\"\nmin = 0\nmax = 10\ndefault = 5\n"
         } else {
             ""
         };

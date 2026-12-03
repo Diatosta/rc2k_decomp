@@ -173,8 +173,9 @@ mod tests {
         Manifest::parse(
             "id = \"m\"\nname = \"M\"\nversion = \"1.0.0\"\nauthor = \"A\"\n\
              [[settings]]\nid = \"night\"\nlabel = \"Night\"\nkind = \"switch\"\ndefault = false\n\
-             [[settings]]\nid = \"grip\"\nlabel = \"Grip\"\nkind = \"slider\"\nmin = 0\nmax = 10\ndefault = 5\nchanges_play = true\n\
-             [[settings]]\nid = \"sky\"\nlabel = \"Sky\"\nkind = \"choice\"\nchoices = [{ id = \"dry\", label = \"Dry\" }, { id = \"wet\", label = \"Wet\" }]\ndefault = \"dry\"\nchanges_play = true\n",
+             [[settings]]\nid = \"grip\"\nlabel = \"Grip\"\nkind = \"slider\"\nmin = 0\nmax = 10\ndefault = 5\n\
+             [[settings]]\nid = \"sky\"\nlabel = \"Sky\"\nkind = \"choice\"\nchoices = [{ id = \"dry\", label = \"Dry\" }, { id = \"wet\", label = \"Wet\" }]\ndefault = \"dry\"\n\
+             [[files_if]]\nsetting = \"night\"\nvalue = true\nfolder = \"v/night\"\n",
         )
         .unwrap()
         .settings

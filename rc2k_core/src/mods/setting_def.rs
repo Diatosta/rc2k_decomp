@@ -6,7 +6,6 @@
 //! label = "Night texture"      # what the settings page shows
 //! kind = "switch"              # a switch, a slider or a choice
 //! default = false
-//! changes_play = false         # whether the value decides how the game plays (optional)
 //!
 //! [[settings]]
 //! id = "grip"
@@ -83,7 +82,9 @@ pub struct Def {
     pub kind: Kind,
     pub default: Value,
     /// Whether the value decides how the game plays: it is kept with a replay or a saved game
-    /// and counts in the mod's fingerprint.
+    /// and counts in the mod's fingerprint. Worked out from the files, not declared: a setting
+    /// changes play when a folder of its `files_if` holds a file of a kind that decides play
+    /// (the manifest sets it for a setting no `files_if` uses, and `assess` for the rest).
     pub changes_play: bool,
 }
 
@@ -214,8 +215,6 @@ pub(super) struct RawSetting {
     label: String,
     kind: String,
     default: toml::Value,
-    #[serde(default)]
-    changes_play: bool,
     min: Option<i64>,
     max: Option<i64>,
     step: Option<i64>,
@@ -340,7 +339,7 @@ fn def_of(raw: RawSetting) -> Result<Def, String> {
         label: raw.label,
         kind,
         default,
-        changes_play: raw.changes_play,
+        changes_play: false,
     };
     if !def.allows(&def.default) {
         return Err(format!(
@@ -414,6 +413,15 @@ pub(super) fn variants_of(raw: Vec<RawVariant>, defs: &[Def]) -> Result<Vec<Vari
         });
     }
     Ok(variants)
+}
+
+/// Marks the settings no variant uses as changing play: nothing says what they do, and a
+/// script a later host runs may read them. The rest start as looks only; `assess` marks each
+/// one whose variants' folders hold a file that decides play.
+pub(super) fn mark_unused_as_play(defs: &mut [Def], variants: &[Variant]) {
+    for def in defs {
+        def.changes_play = !variants.iter().any(|v| v.setting == def.id);
+    }
 }
 
 #[cfg(test)]

@@ -81,7 +81,6 @@ id = "night"                # what the saved values and the replays call it (as 
 label = "Night texture"     # what the settings page shows
 kind = "switch"             # "switch", "slider" or "choice"
 default = false
-changes_play = false        # optional: whether the value decides how the game plays (see below)
 
 [[settings]]
 id = "grip"
@@ -116,8 +115,7 @@ folder = "variants/night"   # lower case, `/`; `variants/night/files/a/tx0001.pc
 The folder holds files laid out as the mod's own tree (`files/...`, `srclvls/...`, or a picture of one of the mod's
 stages: `stages/<name>/tx0902.pcx`); a file of it that stands for another kind of file is refused. Of two files for a name
 the variant's comes first. A variant file is counted as the kind of file it stands for, so one that decides how the game
-plays needs a setting that says `changes_play = true`; a stage's own pictures are among the files that decide play
-(they are part of the stage), so a switch for one says so.
+plays (a stage's own pictures are among them, being part of the stage) makes its setting one that changes play.
 
 **The page.** On the mods page, Enter on a mod that offers settings opens its page (a mod without settings is switched on
 or off by Enter, as ever). The first row is the mod itself (Enter or left and right switch it), then a row for each
@@ -135,7 +133,7 @@ A value the mod no longer allows is not used (the setting has its default; the p
 file; a file that is not values is kept as `rc2k_mod_settings.toml.bad` and every setting has its default until a value
 is changed.
 
-**Settings that change play.** `changes_play = true` says the value decides how the game plays. It counts three ways: the
+**Settings that change play.** A setting changes play when a folder of its `files_if` holds a file that decides how the game plays (textures, sounds and films do not; anything else does), or when no `files_if` uses it (a setting with no files to switch is taken to decide play). It is worked out from the files; a manifest does not say it. It counts three ways: the
 declaration (kind, range, choices, default) is in the mod's [fingerprint](#names-of-content-and-fingerprints), so a mod
 whose options changed is not the mod a replay was made with; the value is kept with a replay or a saved game, which is played
 with that value whatever the player has chosen (set for it, the others unchanged, and the player's own back afterwards);
