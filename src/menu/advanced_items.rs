@@ -90,7 +90,7 @@ pub(super) fn turn_page(o: Owners<'static>) -> Result<(), Refused> {
         let (page, slot) = mod_row(place);
         PAGE.store(page, Ordering::Relaxed);
         OPEN_MOD.store(NO_MOD, Ordering::Relaxed);
-        o.menus.screens.loop_flags.write().item = FIRST_ROW_ITEM + slot as u32;
+        highlight(o, FIRST_ROW_ITEM + slot as u32);
         return Ok(());
     }
     PAGE.store(
@@ -111,8 +111,19 @@ fn close_hud(o: Owners<'static>) -> bool {
         return false;
     }
     let row = open_mod().map_or(0, |place| 1 + crate::mods::settings_of(place).len());
-    o.menus.screens.loop_flags.write().item = FIRST_ROW_ITEM + row as u32;
+    highlight(o, FIRST_ROW_ITEM + row as u32);
     true
+}
+
+/// The highlight put on item `item`. The screen's loop keeps the highlight in its saved item
+/// around an item's action and puts it back after it, so an action that moves the highlight (a mod's
+/// page opens on its first row) has to move the saved one too.
+fn highlight(o: Owners<'static>, item: u32) {
+    o.menus.screens.loop_flags.write().item = item;
+    o.menus
+        .screens
+        .items
+        .set_current(crate::menu::screen_items_store::slot::ADVANCED, item);
 }
 
 /// What the page shows and what the game and the files have been given so far.
@@ -273,7 +284,7 @@ fn mods_action_row(o: Owners<'static>, row: u8) -> Result<(), Refused> {
             // The mod to remove is chosen in the list: the page goes back to it.
             if !REMOVING.fetch_xor(true, Ordering::Relaxed) {
                 PAGE.store(FIRST_MODS_PART, Ordering::Relaxed);
-                o.menus.screens.loop_flags.write().item = FIRST_ROW_ITEM;
+                highlight(o, FIRST_ROW_ITEM);
             }
             Ok(())
         }
@@ -287,7 +298,7 @@ pub(super) fn show_mod(o: Owners<'static>, place: usize) -> Result<(), Refused> 
     let (page, slot) = mod_row(place);
     PAGE.store(page, Ordering::Relaxed);
     reload_background(o)?;
-    o.menus.screens.loop_flags.write().item = FIRST_ROW_ITEM + slot as u32;
+    highlight(o, FIRST_ROW_ITEM + slot as u32);
     Ok(())
 }
 
@@ -304,7 +315,7 @@ fn move_mod(o: Owners<'static>, place: usize, later: bool) -> Result<(), Refused
     }
     let (page, slot) = mod_row(crate::mods::move_one(place, later));
     PAGE.store(page, Ordering::Relaxed);
-    o.menus.screens.loop_flags.write().item = FIRST_ROW_ITEM + slot as u32;
+    highlight(o, FIRST_ROW_ITEM + slot as u32);
     apply_mods(o)
 }
 
@@ -324,7 +335,7 @@ fn step_open_mod(o: Owners<'static>, row: u8, up: bool) -> Result<(), Refused> {
     if usize::from(row) == 1 + settings && !crate::mods::hud_pieces_at(place).is_empty() {
         // The row of the HUD pieces opens their page.
         HUD_OPEN.store(true, Ordering::Relaxed);
-        o.menus.screens.loop_flags.write().item = FIRST_ROW_ITEM;
+        highlight(o, FIRST_ROW_ITEM);
         return Ok(());
     }
     crate::mods::step_setting(place, usize::from(row) - 1, up);
@@ -402,7 +413,7 @@ pub(super) fn choose(o: Owners<'static>, row: u8) -> Result<(), Refused> {
                 // A mod with settings opens its page, where it is switched with the first row.
                 Some(mod_row) if mod_row.settings > 0 || mod_row.hud_pieces > 0 => {
                     OPEN_MOD.store(place, Ordering::Relaxed);
-                    o.menus.screens.loop_flags.write().item = FIRST_ROW_ITEM;
+                    highlight(o, FIRST_ROW_ITEM);
                 }
                 Some(_) => {
                     crate::mods::toggle(place);

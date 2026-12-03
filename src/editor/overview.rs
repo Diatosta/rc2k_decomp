@@ -51,7 +51,7 @@ pub struct Map {
 
 /// What a face is drawn as: the colour, and how early it goes in (the faces that say most go last
 /// and are the ones kept when there are too many).
-fn paint(class: Class) -> Option<([f32; 3], u8)> {
+pub(super) fn paint(class: Class) -> Option<([f32; 3], u8)> {
     Some(match class {
         Class::Road => ([0.62, 0.62, 0.66], 0),
         Class::Wall => ([0.85, 0.5, 0.35], 1),
@@ -153,7 +153,7 @@ fn mouse(ui: &Ui, map: &mut Map, size: [f64; 2]) {
 
 /// A face's colour from its class, its height in the stage (higher is lighter) and how upright
 /// it is.
-fn shade(base: [f32; 3], height: f64) -> [f32; 4] {
+pub(super) fn shade(base: [f32; 3], height: f64) -> [f32; 4] {
     let k = (0.62 + 0.5 * height.clamp(0.0, 1.0)) as f32;
     [base[0] * k, base[1] * k, base[2] * k, 1.0]
 }

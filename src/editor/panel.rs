@@ -64,6 +64,9 @@ const AXIS_COLOURS: [[f32; 4]; 3] = [
     [0.3, 1.0, 0.3, 1.0],
     [0.35, 0.55, 1.0, 1.0],
 ];
+const WARNING: [f32; 4] = [1.0, 0.75, 0.25, 1.0];
+const REFUSED: [f32; 4] = [1.0, 0.45, 0.4, 1.0];
+const STATUS: [f32; 4] = [0.75, 0.95, 0.8, 1.0];
 const CORNER: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 const CORNER_CHOSEN: [f32; 4] = [1.0, 0.9, 0.1, 1.0];
 const NEW: [f32; 4] = [0.4, 1.0, 0.5, 0.9];
@@ -73,6 +76,7 @@ const GHOST_PICKED: [f32; 4] = [0.5, 0.9, 1.0, 1.0];
 /// What a step did, said in a line.
 fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
     if did.is_some() {
+        editor.far_faces = None;
         editor.last_edit = Instant::now();
         editor.check_structure = true;
     }
@@ -313,7 +317,7 @@ fn click(editor: &mut Editor, screen: &Screen, at: [f32; 2], add: bool) {
 /// The faces under a place of the game's screen are listed; the nearest is picked and selected.
 pub(super) fn pick_at(editor: &mut Editor, projection: &Projection, game: [f64; 2], add: bool) {
     let Some(ray) = projection.ray(game) else {
-        editor.message = "the view cannot be turned back".to_owned();
+        editor.refuse("not picked: the view cannot be turned back into a place on the ground");
         return;
     };
     let mut hits = pick(&editor.image, &ray, |_| true);
@@ -686,6 +690,11 @@ fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
     if ui.io().want_capture_mouse() {
         return;
     }
+    let wheel = ui.io().mouse_wheel();
+    if wheel != 0.0 {
+        // The wheel sets the flying speed, a step a notch.
+        editor.step_speed(if wheel > 0.0 { 1 } else { -1 });
+    }
     if ui.is_mouse_down(MouseButton::Right) {
         let [dx, dy] = ui.io().mouse_delta();
         editor.camera.yaw += f64::from(dx) * LOOK;
@@ -746,14 +755,14 @@ pub(super) fn add_corner(
     game: [f64; 2],
 ) {
     let Some(ray) = projection.ray(game) else {
-        editor.message = "the view cannot be turned back".to_owned();
+        editor.refuse("not picked: the view cannot be turned back into a place on the ground");
         return;
     };
     let hits = pick(&editor.image, &ray, |f| {
         !editor.session.is_removed(f) && editor.image.faces.get(f as usize).is_some_and(is_drawn)
     });
     let Some(hit) = hits.first() else {
-        editor.message = "no face there: click the ground or a wall".to_owned();
+        editor.refuse("not picked: no face there, click the ground or a wall");
         return;
     };
     let at = along(&ray, hit.distance);
@@ -776,44 +785,101 @@ pub(super) fn add_corner(
             });
         match nearest {
             Some(p) if editor.wall_run.last() == Some(&p) => {
-                editor.message = format!("point {p} is the wall's last point already");
+                editor.refuse(format!(
+                    "not picked: point {p} is the wall's last point already, click another place"
+                ));
             }
             Some(p) => {
                 editor.wall_run.push(p);
+                editor.refusal = None;
                 editor.message = format!(
-                    "point {p} added to the wall ({} points)",
+                    "point {p} added to the wall ({} points); click the next, or make the wall",
                     editor.wall_run.len()
                 );
             }
-            None => editor.message = "that face has no point to run a wall along".to_owned(),
+            None => editor.refuse("not picked: that face has no point to run a wall along"),
         }
-    } else if editor.new_corners.len() >= 4 {
-        editor.message = "four corners: make the face, or clear the corners".to_owned();
     } else {
         let reach = (SNAP_REACH * f64::from(UNIT)) as i32;
         let corner =
             build::nearest_point(&editor.image, at, reach).map_or(Corner::New(at), Corner::Point);
-        editor.message = match corner {
-            Corner::Point(p) => format!(
-                "corner {}: the stage's point {p}",
-                editor.new_corners.len() + 1
-            ),
-            Corner::New(p) => format!(
-                "corner {}: a new point at {}",
-                editor.new_corners.len() + 1,
-                units_text(p)
-            ),
-        };
-        editor.new_corners.push(corner);
+        pick_corner(editor, corner, reach);
     }
+}
+
+/// Where a corner picked for a new face lies.
+fn corner_place(editor: &Editor, corner: Corner) -> Option<Point> {
+    match corner {
+        Corner::New(p) => Some(p),
+        Corner::Point(n) => editor.shown(n),
+    }
+}
+
+/// Whether two corners are the same place, within the reach a pick joins a point by.
+fn same_corner(editor: &Editor, a: Corner, b: Corner, reach: i32) -> bool {
+    if a == b {
+        return true;
+    }
+    let (Some(a), Some(b)) = (corner_place(editor, a), corner_place(editor, b)) else {
+        return false;
+    };
+    let square: i128 = (0..3)
+        .map(|k| {
+            let d = i128::from(a[k]) - i128::from(b[k]);
+            d * d
+        })
+        .sum();
+    square <= i128::from(reach) * i128::from(reach)
+}
+
+/// A corner picked for the new face: it joins the corners, unless it is the first one again (the
+/// face is then closed and made, from three corners or four), or one that is in the face already
+/// (refused, with the reason).
+fn pick_corner(editor: &mut Editor, corner: Corner, reach: i32) {
+    let count = editor.new_corners.len();
+    if count >= 3 && same_corner(editor, editor.new_corners[0], corner, reach) {
+        make_new(editor);
+        return;
+    }
+    if let Some(at) =
+        (0..count).find(|&k| same_corner(editor, editor.new_corners[k], corner, reach))
+    {
+        editor.refuse(format!(
+            "not picked: that is corner {} already, click another place{}",
+            at + 1,
+            if count >= 3 {
+                " (or the first corner again to close the face)"
+            } else {
+                ""
+            }
+        ));
+        return;
+    }
+    if count >= 4 {
+        editor.refuse(
+            "not picked: a face has four corners at most: click the first corner to close it, or clear the corners",
+        );
+        return;
+    }
+    editor.refusal = None;
+    editor.message = match corner {
+        Corner::Point(p) => format!("corner {}: the stage's point {p}", count + 1),
+        Corner::New(p) => format!("corner {}: a new point at {}", count + 1, units_text(p)),
+    };
+    editor.message.push_str(match count + 1 {
+        1 | 2 => "; click the next corner",
+        3 => "; click the first corner again to close a triangle, or a fourth corner",
+        _ => "; click the first corner again to close the face",
+    });
+    editor.new_corners.push(corner);
 }
 
 /// What the new face or wall is made as, or why it cannot be.
 fn new_look(editor: &mut Editor) -> Option<Look> {
     if editor.new_look.texture == 0 {
-        editor.message =
-            "choose a texture for what is new (the Textures list) or copy the picked face's look"
-                .to_owned();
+        editor.refuse(
+            "not made: choose a texture for what is new first (the Textures list, or \"Copy the picked face's look\")",
+        );
         return None;
     }
     Some(editor.new_look)
@@ -834,6 +900,7 @@ fn apply_plan(editor: &mut Editor, plan: &Plan, what: &str) {
             editor.selected = (before as u32..editor.image.faces.len() as u32).collect();
             editor.new_corners.clear();
             editor.wall_run.clear();
+            editor.refusal = None;
             let notes = if plan.notes.is_empty() {
                 String::new()
             } else {
@@ -846,15 +913,22 @@ fn apply_plan(editor: &mut Editor, plan: &Plan, what: &str) {
                 plan.looks.len()
             );
         }
-        Err(why) => editor.message = format!("not added: {why}"),
+        Err(why) => editor.refuse(format!("not added: {why}")),
     }
 }
 
 /// The new face made of the corners picked, or the new wall of the points picked (whichever tool is up).
 pub(super) fn make_new(editor: &mut Editor) {
     match editor.tool {
-        Tool::Move => editor.message = "pick the new-face or the wall tool first".to_owned(),
+        Tool::Move => editor.refuse("nothing made: pick the New face or the New wall tool first"),
         Tool::Face => {
+            let count = editor.new_corners.len();
+            if !(3..=4).contains(&count) {
+                editor.refuse(format!(
+                    "not made: a face needs three or four corners, {count} picked: click the ground for each corner"
+                ));
+                return;
+            }
             let Some(look) = new_look(editor) else {
                 return;
             };
@@ -868,10 +942,17 @@ pub(super) fn make_new(editor: &mut Editor) {
                 .copied();
             match build::ground_face(&editor.image, &editor.new_corners, look, like.as_ref()) {
                 Ok(plan) => apply_plan(editor, &plan, "a face added"),
-                Err(why) => editor.message = format!("not added: {why}"),
+                Err(why) => editor.refuse(format!("not added: {why}")),
             }
         }
         Tool::Wall => {
+            let count = editor.wall_run.len();
+            if count < 2 {
+                editor.refuse(format!(
+                    "not made: a wall needs two points at least, {count} picked: click the ground along the wall"
+                ));
+                return;
+            }
             let Some(look) = new_look(editor) else {
                 return;
             };
@@ -884,7 +965,7 @@ pub(super) fn make_new(editor: &mut Editor) {
                 editor.wall_solid,
             ) {
                 Ok(plan) => apply_plan(editor, &plan, "a wall added"),
-                Err(why) => editor.message = format!("not added: {why}"),
+                Err(why) => editor.refuse(format!("not added: {why}")),
             }
         }
     }
@@ -1062,17 +1143,20 @@ fn new_look_ui(ui: &Ui, editor: &mut Editor) {
         .find(|t| t.texture == look.texture)
         .map(|t| surface_words(&t.surfaces));
     let _wrap = ui.push_text_wrap_pos(0.0);
-    ui.text(if look.texture == 0 {
-        "New faces: no texture chosen yet".to_owned()
+    if look.texture == 0 {
+        ui.text_colored(
+            WARNING,
+            "New faces: no texture chosen yet (open \"Textures of the stage\" and choose one, or copy the picked face's look)",
+        );
     } else {
-        format!(
+        ui.text(format!(
             "New faces: texture {} ({}), type {}, switches {:#06x}",
             look.texture,
             surfaces.unwrap_or_else(|| "its surface is not known".to_owned()),
             look.kind,
             look.switches
-        )
-    });
+        ));
+    }
     let picked = editor
         .picked_face()
         .and_then(|f| editor.image.faces.get(f as usize))
@@ -1091,8 +1175,9 @@ fn face_tool(ui: &Ui, editor: &mut Editor) {
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_disabled(
-            "Click the ground for each corner in turn, round the edge (three or four). A corner within a unit of a \
-             point the stage has joins it; the first face selected lends its lights.",
+            "1. Choose a texture (below). 2. Click the ground for each corner in turn, round the edge. 3. Click the \
+             first corner again to close the face (three corners make a triangle), or press Make the face. A corner \
+             within a unit of a point the stage has joins it; the first face selected lends its lights.",
         );
     }
     new_look_ui(ui, editor);
@@ -1103,20 +1188,23 @@ fn face_tool(ui: &Ui, editor: &mut Editor) {
         });
     }
     let count = editor.new_corners.len();
+    if ui.button("Make the face") {
+        make_new(editor);
+    }
+    ui.same_line();
     {
-        let _off = ui.begin_disabled_with_cond(!(3..=4).contains(&count));
-        if ui.button("Make the face") {
-            make_new(editor);
+        let _off = ui.begin_disabled_with_cond(count == 0);
+        if ui.button("Take the last corner back") {
+            editor.new_corners.pop();
+            editor.refusal = None;
+            editor.message = format!("{} corner(s) picked", editor.new_corners.len());
         }
-    }
-    ui.same_line();
-    let _off = ui.begin_disabled_with_cond(count == 0);
-    if ui.button("Take the last corner back") {
-        editor.new_corners.pop();
-    }
-    ui.same_line();
-    if ui.button("Clear the corners") {
-        editor.new_corners.clear();
+        ui.same_line();
+        if ui.button("Clear the corners") {
+            editor.new_corners.clear();
+            editor.refusal = None;
+            editor.message = "the corners are cleared".to_owned();
+        }
     }
 }
 
@@ -1125,9 +1213,10 @@ fn wall_tool(ui: &Ui, editor: &mut Editor) {
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_disabled(
-            "Click the ground near each point the wall runs along, in order (the nearest corner of the face is taken). \
-             The wall is upright two-sided faces from the points up to the height; solid, it also marks the ground \
-             faces on its two sides, so that a car crossing the line meets a wall.",
+            "1. Choose a texture (below). 2. Click the ground near each point the wall runs along, in order (the \
+             nearest corner of the face is taken). 3. Set the height, then press Make the wall. The wall is upright \
+             two-sided faces from the points up to the height; solid, it also marks the ground faces on its two sides, \
+             so that a car crossing the line meets a wall.",
         );
     }
     new_look_ui(ui, editor);
@@ -1144,20 +1233,21 @@ fn wall_tool(ui: &Ui, editor: &mut Editor) {
         format!("Points: {}", run.join(", "))
     });
     let count = editor.wall_run.len();
-    {
-        let _off = ui.begin_disabled_with_cond(count < 2);
-        if ui.button("Make the wall") {
-            make_new(editor);
-        }
+    if ui.button("Make the wall") {
+        make_new(editor);
     }
     ui.same_line();
     let _off = ui.begin_disabled_with_cond(count == 0);
     if ui.button("Take the last point back") {
         editor.wall_run.pop();
+        editor.refusal = None;
+        editor.message = format!("{} point(s) picked", editor.wall_run.len());
     }
     ui.same_line();
     if ui.button("Clear the points") {
         editor.wall_run.clear();
+        editor.refusal = None;
+        editor.message = "the points are cleared".to_owned();
     }
 }
 
@@ -1178,6 +1268,22 @@ fn tools(ui: &Ui, editor: &mut Editor) {
         Tool::Move => move_tool(ui, editor),
         Tool::Face => face_tool(ui, editor),
         Tool::Wall => wall_tool(ui, editor),
+    }
+    status_ui(ui, editor);
+}
+
+/// What the last action did, or why it was refused: under the tool's buttons, where it is seen.
+fn status_ui(ui: &Ui, editor: &Editor) {
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    // A refusal shows until something else is said (the message then differs from it).
+    if let Some(why) = editor
+        .refusal
+        .as_ref()
+        .filter(|why| **why == editor.message)
+    {
+        ui.text_colored(REFUSED, why);
+    } else if !editor.message.is_empty() {
+        ui.text_colored(STATUS, &editor.message);
     }
 }
 
@@ -1338,7 +1444,7 @@ fn move_tool(ui: &Ui, editor: &mut Editor) {
 const HOW_TO: [(&str, &str); 10] = [
     (
         "Fly",
-        "W A S D fly, E up, Q down, Shift faster, [ ] the speed; hold the right mouse button and move the mouse to turn. C puts the camera behind the car.",
+        "W A S D fly, E up, Q down, Shift four times faster; the mouse wheel or the keypad + and - change the speed (it is shown in the keys list below); hold the right mouse button and move the mouse to turn. C puts the camera behind the car.",
     ),
     (
         "The whole stage",
@@ -1358,7 +1464,7 @@ const HOW_TO: [(&str, &str); 10] = [
     ),
     (
         "Add a face or a wall",
-        "Choose the tool, click the ground for each corner (a wall: its points), choose a texture, then make it. Undo (Ctrl+Z) takes it away whole.",
+        "New face: 1. pick the New face tool. 2. Choose a texture (Textures of the stage, or copy the picked face's look). 3. Click the ground for each corner round the edge. 4. Click the first corner again to close the face (or press Make the face); three corners make a triangle. New wall: 1. pick the New wall tool. 2. Choose a texture and a height. 3. Click the ground along the wall, point after point. 4. Press Make the wall. The line under the buttons says what each click did, or why it was refused. Undo (Ctrl+Z) takes a new face or wall away whole.",
     ),
     (
         "Textures",
@@ -1387,6 +1493,63 @@ fn how_to_ui(ui: &Ui) {
     for (n, (heading, text)) in HOW_TO.iter().enumerate() {
         ui.text(format!("{}. {heading}: {text}", n + 1));
     }
+}
+
+/// The option that draws the whole stage in the camera's view, and what it costs.
+fn far_view_ui(ui: &Ui, editor: &mut Editor) {
+    if ui.checkbox("Draw the whole stage in this view", &mut editor.far_view) {
+        editor.far_faces = None;
+        editor.message = if editor.far_view {
+            "the whole stage is drawn in this view".to_owned()
+        } else {
+            "the game's own draw distance".to_owned()
+        };
+    }
+    if !editor.far_view {
+        return;
+    }
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    ui.text_disabled(
+        "The game's own scene (textured and lit) reaches as far as the graphics page's draw distance says, at most about \
+         500 units round the camera. Past it the editor draws every face of the stage flat, in the colour of what it is, fading into haze, over \
+         the scene: a near hill or tree does not hide them, and it costs a little time a frame.",
+    );
+    let far = editor.far_drawn;
+    ui.text_disabled(format!(
+        "{} far faces drawn{}",
+        far.drawn,
+        if far.candidates > far.drawn {
+            format!(
+                " (the nearest of {} in front of the camera)",
+                far.candidates
+            )
+        } else {
+            String::new()
+        }
+    ));
+}
+
+/// The stage past the game's draw distance, drawn over the scene (`far`).
+fn far_overlay(o: &Owners<'static>, ui: &Ui, screen: &Screen, editor: &mut Editor) {
+    if editor.far_faces.is_none() {
+        let faces = super::far::gather(editor, &mut |face| super::run::first_surface(o.race, face));
+        editor.far_faces = Some(faces);
+    }
+    let Some(far) = editor.far_faces.as_deref() else {
+        return;
+    };
+    // The grid the game draws reaches this many cells each side of the camera.
+    let reach = o.race.course.stage_prefs.borrow().grid_reach.max(1);
+    let inside = (f64::from(reach) + 1.0) * super::far::CELL;
+    let drawn = super::far::draw(
+        ui,
+        far,
+        editor.camera.place,
+        super::run::forward(&editor.camera),
+        inside,
+        &|p| screen.on_window(p),
+    );
+    editor.far_drawn = drawn;
 }
 
 fn window(ui: &Ui, editor: &mut Editor) {
@@ -1477,6 +1640,15 @@ fn window(ui: &Ui, editor: &mut Editor) {
             }) {
                 editor.toggle_map();
             }
+            {
+                let _wrap = ui.push_text_wrap_pos(0.0);
+                let [x, y, z] = editor.camera.place;
+                ui.text(format!(
+                    "Flying speed {} units/s (mouse wheel, or keypad + and -; Shift four times faster). Camera at {x:.1}, {y:.1}, {z:.1}",
+                    SPEEDS[editor.speed]
+                ));
+            }
+            far_view_ui(ui, editor);
             if editor.pad_seen {
                 let _wrap = ui.push_text_wrap_pos(0.0);
                 ui.text_disabled(
@@ -1487,7 +1659,7 @@ fn window(ui: &Ui, editor: &mut Editor) {
             if ui.collapsing_header("Keys and gamepad", TreeNodeFlags::empty()) {
                 let _wrap = ui.push_text_wrap_pos(0.0);
                 ui.text(format!(
-                    "Fly: W A S D, Q down, E up, Shift faster; the right mouse button turns. Speed {} units/s ([ ]).",
+                    "Fly: W A S D, Q down, E up, Shift four times faster; the right mouse button turns. Speed {} units/s (mouse wheel, or keypad + and -).",
                     SPEEDS[editor.speed]
                 ));
                 ui.text(
@@ -1525,10 +1697,6 @@ fn window(ui: &Ui, editor: &mut Editor) {
             if ui.button("Close (Esc)") {
                 editor.close = true;
             }
-            if !editor.message.is_empty() {
-                let _wrap = ui.push_text_wrap_pos(0.0);
-                ui.text_disabled(&editor.message);
-            }
         });
 }
 
@@ -1543,6 +1711,9 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
             super::run::first_surface(o.race, face)
         });
     } else if let Some(screen) = Screen::of(o, ui) {
+        if editor.far_view {
+            far_overlay(o, ui, &screen, editor);
+        }
         mouse(ui, &screen, editor);
         overlay(ui, &screen, editor);
     }

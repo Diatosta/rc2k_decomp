@@ -22,6 +22,7 @@ mod effects;
 mod end_effects;
 mod end_force;
 mod guids;
+pub(crate) mod held_keys;
 pub(crate) mod input_thread;
 mod input_tick;
 mod joystick_found;

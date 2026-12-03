@@ -122,7 +122,8 @@ plays (a stage's own pictures are among them, being part of the stage) makes its
 **The page.** On the mods page, Enter on a mod that offers settings opens its page (a mod without settings is switched on
 or off by Enter, as ever). The first row is the mod itself (Enter or left and right switch it), then a row for each
 setting: left and right (or Enter) step the value, a switch turning over, a slider stopping at its ends, a choice going
-round. The button under the rows, or Escape, goes back to the list. A value takes effect at once: what the mod's files were read for
+round. A mod that draws HUD has a last row, "HUD pieces", whose value says how many of its pieces are shown ("1 of 1 shown");
+Enter opens their page (who sees each piece, its size and its place), and the help line under the rows says so. The page opens with its first row highlighted. The button under the rows, or Escape, goes back to the list. A value takes effect at once: what the mod's files were read for
 is read again, as when a mod is switched. Values are kept for each mod in `var/rc2k_mod_settings.toml`, a table for each
 mod:
 

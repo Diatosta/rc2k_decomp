@@ -288,6 +288,16 @@ pub struct Editor {
     pub look_at: Option<u32>,
     /// The whole-stage view, while it is open.
     pub map: Option<super::overview::Map>,
+    /// The stage is drawn in the camera's view as far as it goes: the faces past the game's draw
+    /// distance are drawn by the editor (`far`), and the game's own distance is its longest.
+    pub far_view: bool,
+    /// The faces the far view draws, made when it is first wanted and again after an edit.
+    pub far_faces: Option<Vec<super::far::Far>>,
+    /// What the last frame of the far view drew.
+    pub far_drawn: super::far::Drawn,
+    /// Why the last attempt to make a new face or wall (or to pick for one) was refused; shown
+    /// beside the buttons until something else is done.
+    pub refusal: Option<String>,
 }
 
 /// A texture the stage's faces use.
@@ -303,6 +313,25 @@ pub struct TextureEntry {
 }
 
 impl Editor {
+    /// The flying speed one step faster or slower (`by` is 1 or -1), said in the panel.
+    pub fn step_speed(&mut self, by: i32) {
+        let next = self
+            .speed
+            .saturating_add_signed(by as isize)
+            .min(SPEEDS.len() - 1);
+        if next != self.speed {
+            self.speed = next;
+        }
+        self.message = format!("flying speed {} units/s", SPEEDS[self.speed]);
+    }
+
+    /// An attempt that did not happen: the reason is shown beside the buttons, and in the message.
+    pub fn refuse(&mut self, why: impl Into<String>) {
+        let why = why.into();
+        self.message = why.clone();
+        self.refusal = Some(why);
+    }
+
     /// The stage's texture table: the kinds of its 256 textures, then those of the textures past
     /// them.
     pub fn texture_table(&self) -> Vec<u32> {

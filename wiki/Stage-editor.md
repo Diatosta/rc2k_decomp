@@ -24,12 +24,16 @@ The same steps are in the panel under "How to use the editor".
 
 1. **Open it.** Options, Advanced, the first part's last row: press Enter for the list of stages (the game's, then those of the mods
    in force, then "new stage") and choose one.
-2. **Fly.** W A S D, E up, Q down, Shift faster, `[` `]` the speed; hold the right mouse button and move the mouse to turn.
+2. **Fly.** W A S D, E up, Q down, Shift four times faster; the mouse wheel or the keypad + and - change the speed (shown in the panel); hold the right mouse button and move the mouse to turn.
 3. **The whole stage.** M (or the button) shows every face of the stage at once from above; M again goes back to the camera.
 4. **Pick.** Click a face: the panel says what it is. Shift+click adds to the selection, Tab picks the next face under the cursor.
 5. **Take away.** With a face picked, Del (or the button) takes it away and puts it back.
 6. **Move.** Drag an axis of the handle, or nudge with the arrow keys and Page Up / Down (Shift: ten steps).
-7. **Add a face or a wall.** Choose the tool, click the corners on the ground, choose a texture, make it. Undo takes it away whole.
+7. **Add a face.** Pick the New face tool, choose a texture, click the ground for each corner round the edge, then click the
+   first corner again to close the face (or press "Make the face"; three corners make a triangle). The line under the buttons
+   says what each click did, or why it was refused.
+   **Add a wall.** Pick the New wall tool, choose a texture and a height, click the ground along the wall point after point,
+   press "Make the wall". Undo takes either away whole.
 8. **Textures.** Under "Textures of the stage" choose one and put it on the selected faces or use it for new faces.
 9. **Save.** Name the mod and press Save (Ctrl+S).
 10. **New stage.** Choose "new stage" in the list, name it in the form and create it.
@@ -58,12 +62,25 @@ button saves. The car stands still with its engine idling: the keys that fly the
 | W A S D | Fly forward, left, back, right along the way the camera looks |
 | E, Q | Up, down |
 | Shift | Four times faster |
-| `[`, `]` | Slower, faster (5, 15, 40, 100, 300 units a second) |
+| Mouse wheel, keypad `+` and `-` | Faster, slower (5, 15, 40, 100, 300 units a second; the panel shows it) |
 | Right mouse button held, mouse moved | Turn the camera |
 | C, or the panel's button | Put the camera behind the car again |
 | R, or the panel's button | Load the stage again now, when the panel says the scene shows edits late |
 
+Holding a key moves the camera by the time of each frame, as the pad's stick does, and Shift counts
+while it is held.
+
 A unit is a metre of the stage.
+
+### The whole stage in the camera's view
+
+The panel's "Draw the whole stage in this view" draws the faces past the game's own draw distance in the
+camera's view. The game's scene reaches at most 16 cells (512 units) each side of the camera (a grid of 32 by 32
+cells, a few thousand faces in its sorting tables), as far as the player's draw distance setting says. Past
+that the editor draws every face of the stage itself, flat in the colour of what it is (road, wall, fence, ground,
+scenery), back to front and fading into haze, over the scene. It costs: no textures or lights on the far faces,
+a near hill or tree does not hide them, up to 40,000 of the nearest faces are drawn a frame, and a little time. The
+panel says how many are drawn. The whole-stage view (M) is the other way to see all of it, with no draw distance.
 
 ## The whole stage
 
@@ -183,7 +200,8 @@ The tool radio buttons choose what a click in the scene does: **Move** (picking 
 away is not picked), and show what is picked in green.
 
 - **New face**: click for each corner in turn, round the edge: a triangle (three corners) or a quad
-  (four). A corner within a unit of a point the stage already has joins that point, so the new face meets
+  (four); a click on the first corner again closes the face and makes it (a corner already in the face
+  is refused, with the reason). A corner within a unit of a point the stage already has joins that point, so the new face meets
   its neighbours exactly; else a new point is made at the place clicked. "Make the face" adds it. A flat face
   is turned to face up (the game's own ground faces wind that way). The first face selected lends its
   light bytes; the rest of its look is the "new faces" look below.

@@ -380,6 +380,22 @@ fn draw_mod_hud(
     Ok(())
 }
 
+/// `text` with each "{}" put for the next of `numbers`.
+fn filled(text: &[u8], numbers: &[usize]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len() + 8);
+    let mut numbers = numbers.iter();
+    let mut rest = text;
+    while let Some(at) = rest.windows(2).position(|pair| pair == b"{}") {
+        out.extend_from_slice(&rest[..at]);
+        if let Some(number) = numbers.next() {
+            out.extend(number.to_string().bytes());
+        }
+        rest = &rest[at + 2..];
+    }
+    out.extend_from_slice(rest);
+    out
+}
+
 /// The state of a mod as the list words it.
 fn state_text(o: crate::owners::Owners<'static>, status: &crate::mods::Status) -> Vec<u8> {
     let own = |n: u32| own_text(o.strings, n);
@@ -450,7 +466,7 @@ fn draw_mod_settings(
             .count();
         values.push((
             own(id::MODS_HUD),
-            format!("{on}/{}", pieces.len()).into_bytes(),
+            filled(&own(id::MODS_HUD_COUNT), &[on, pieces.len()]),
         ));
     }
     let mut notes = Vec::new();
@@ -464,9 +480,25 @@ fn draw_mod_settings(
         let note = format!("{}: {why}", row.id);
         notes.push(crate::files::ansi_bytes(&shorten(&note, NOTE_CHARS)));
     }
-    notes.push(own(id::MODS_SETTINGS_HELP));
+    notes.push(own(if pieces.is_empty() {
+        id::MODS_SETTINGS_HELP
+    } else {
+        id::MODS_SETTINGS_HELP_HUD
+    }));
     let mut screen = SettingsScreen::new(canvas, o);
     rc2k_core::screens::settings_pages::advanced_split(&mut screen, &values)?;
     rc2k_core::screens::settings_pages::advanced_notes(&mut screen, &notes)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::filled;
+
+    #[test]
+    fn numbers_go_where_the_braces_are() {
+        assert_eq!(filled(b"{} of {} shown", &[1, 3]), b"1 of 3 shown");
+        assert_eq!(filled(b"no braces", &[1]), b"no braces");
+        assert_eq!(filled(b"{} and {}", &[7]), b"7 and ");
+    }
 }

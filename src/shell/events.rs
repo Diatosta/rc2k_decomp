@@ -120,6 +120,9 @@ pub fn pump(o: crate::owners::Owners<'static>) {
             }
             Event::Focus(focused) => {
                 system.session.flags.window_focused.set(focused as u32);
+                if !focused {
+                    crate::input::held_keys::release_all();
+                }
                 // Fingers on the screen when the app is sent away or comes back may never
                 // be lifted for it (a system gesture took them).
                 #[cfg(touch_screen)]
@@ -138,6 +141,7 @@ pub fn pump(o: crate::owners::Owners<'static>) {
                 // The key-down table starts at the pending key and is indexed by the game's key
                 // code (0xFF: down); a key that goes down, or repeats, is the pending key, as the
                 // key thread makes it.
+                crate::input::held_keys::set(key, down);
                 if down {
                     input.devices.set_key_state(key, 0xFF);
                     crate::input::take_key::pending_key(input)

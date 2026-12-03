@@ -75,8 +75,10 @@ pub(super) mod key {
     pub const Y: usize = 0x15;
     pub const DELETE: usize = 0x6E;
     pub const TAB: usize = 0x0F;
-    pub const LEFT_BRACKET: usize = 0x1A;
-    pub const RIGHT_BRACKET: usize = 0x1B;
+    pub const KEYPAD_PLUS: usize = 0x4E;
+    pub const KEYPAD_MINUS: usize = 0x4A;
+    pub const RIGHT_SHIFT: usize = 0x36;
+    pub const RIGHT_CONTROL: usize = 0x61;
     pub const UP: usize = 0x66;
     pub const PAGE_UP: usize = 0x67;
     pub const LEFT: usize = 0x68;
@@ -369,6 +371,10 @@ fn begin(
         add_texture: None,
         look_at: None,
         map: None,
+        far_view: false,
+        far_faces: None,
+        far_drawn: super::far::Drawn::default(),
+        refusal: None,
     };
     if !editor.session.list().is_empty() {
         let list = editor.session.list();
@@ -917,7 +923,17 @@ fn take_pad(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
 /// The keys of the editor, once a frame.
 fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
     let devices = &o.input.devices;
-    let down = |k: usize| devices.keys_now.get(k) != 0;
+    // What is held comes from the window's own record, not the game's key table, which is cleared
+    // every frame (`silence_controls`): a held key would otherwise act only when the keyboard
+    // repeats it (in jerks, after a delay) and a modifier not at all.
+    let down = |k: usize| {
+        let held = crate::input::held_keys::is_down;
+        match k {
+            key::SHIFT => held(key::SHIFT) || held(key::RIGHT_SHIFT),
+            key::CONTROL => held(key::CONTROL) || held(key::RIGHT_CONTROL),
+            k => held(k),
+        }
+    };
     let pressed = |k: usize| devices.keys_pressed.get(k) & 1 != 0;
     let control = down(key::CONTROL);
     if pressed(key::ESCAPE) {
@@ -966,11 +982,11 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         if pressed(key::R) {
             editor.reload = editor.stale;
         }
-        if pressed(key::RIGHT_BRACKET) && editor.speed + 1 < SPEEDS.len() {
-            editor.speed += 1;
+        if pressed(key::KEYPAD_PLUS) {
+            editor.step_speed(1);
         }
-        if pressed(key::LEFT_BRACKET) && editor.speed > 0 {
-            editor.speed -= 1;
+        if pressed(key::KEYPAD_MINUS) {
+            editor.step_speed(-1);
         }
         if pressed(key::DELETE) {
             super::panel::toggle_removed(editor);

@@ -5,7 +5,7 @@
 use crate::menu::draw_lists_store::DRAW_LISTS;
 use crate::menu::screen_id::ScreenId;
 use crate::menu::screen_items_store::slot;
-use crate::menu::screen_loop::{Callee, List, Screen, Step, screen_entry};
+use crate::menu::screen_loop::{Callee, List, Screen, ScreenFlag, Step, screen_entry};
 
 pub const SCREEN: Screen = Screen {
     lists: &[
@@ -24,6 +24,12 @@ pub const SCREEN: Screen = Screen {
             table: |_| DRAW_LISTS.visual_options_overlay.id(),
             run: false,
         },
+    ],
+    // The page leaves only by its own buttons: what an earlier screen left set (a race left, a
+    // question answered yes) would otherwise end it at the first key that acts on a row.
+    before: &[
+        Step::WriteFlag(ScreenFlag::EventLeft, false),
+        Step::WriteFlag(ScreenFlag::LeaveScreen, false),
     ],
     background: &[Step::Call(Callee::LoadBackground(|m| {
         &m.texts.visual_options_picture

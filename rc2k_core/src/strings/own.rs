@@ -362,6 +362,10 @@ pub mod id {
     pub const MODS_HUD_DOWN: u32 = FIRST + 0x1E0;
     /// The button that leads to the part of the mods' page with the actions (add, look again, remove).
     pub const MODS_ACTIONS: u32 = FIRST + 0x1E1;
+    /// A mod's page, on a mod that draws HUD: the value of the HUD pieces row ("{}" of "{}" shown)
+    /// and the help line that says what the row opens.
+    pub const MODS_HUD_COUNT: u32 = FIRST + 0x1E2;
+    pub const MODS_SETTINGS_HELP_HUD: u32 = FIRST + 0x1E3;
     pub const VIEWER_MODS: u32 = FIRST + 0x1C7;
     pub const VIEWER_TIP_MODS: u32 = FIRST + 0x1C8;
     /// The error dialog's last line on a touch screen, where a tap on a way chooses it.
@@ -532,6 +536,11 @@ pub const KEYS: &[(&str, u32)] = &[
     ("advanced.mods_hud_across", id::MODS_HUD_ACROSS),
     ("advanced.mods_hud_down", id::MODS_HUD_DOWN),
     ("advanced.mods_actions", id::MODS_ACTIONS),
+    ("advanced.mods_hud_count", id::MODS_HUD_COUNT),
+    (
+        "advanced.mods_settings_help_hud",
+        id::MODS_SETTINGS_HELP_HUD,
+    ),
     ("network.mods_ask", id::NET_MODS_ASK),
     ("network.mods_not_joined", id::NET_MODS_NOT_JOINED),
     ("network.mods_taking", id::NET_MODS_TAKING),
