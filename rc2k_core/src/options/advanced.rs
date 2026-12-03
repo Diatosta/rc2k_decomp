@@ -166,6 +166,33 @@ pub fn mods_on_page(n: usize, mods: usize) -> std::ops::Range<usize> {
     first..(first + MODS_PER_PAGE).min(mods)
 }
 
+/// The actions of the mods' page, in the row slots under the mods' (from `MODS_PER_PAGE`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ModsAction {
+    /// Add a mod from a zip file.
+    Add,
+    /// Add a mod from a folder (where the system has a dialog for one).
+    AddFolder,
+    /// Remove a mod: the next mod chosen is the one removed.
+    Remove,
+}
+
+/// The actions the page has, in the order of their rows; the folder one only where `folders`.
+pub fn mods_actions(folders: bool) -> &'static [ModsAction] {
+    if folders {
+        &[ModsAction::Add, ModsAction::AddFolder, ModsAction::Remove]
+    } else {
+        &[ModsAction::Add, ModsAction::Remove]
+    }
+}
+
+/// The action of the row slot `slot` of the mods' part, if it is one.
+pub fn mods_action(slot: usize, folders: bool) -> Option<ModsAction> {
+    mods_actions(folders)
+        .get(slot.checked_sub(MODS_PER_PAGE)?)
+        .copied()
+}
+
 /// The page number and row slot that show the mod at `place`.
 pub fn mod_row(place: usize) -> (usize, usize) {
     (
@@ -371,6 +398,26 @@ mod mods_part_tests {
         assert_eq!(next_part(true, FIRST_MODS_PART, 0), FIRST_MODS_PART);
         assert_eq!(next_part(true, FIRST_MODS_PART, 7), FIRST_MODS_PART + 1);
         assert_eq!(next_part(true, FIRST_MODS_PART + 1, 7), FIRST_MODS_PART);
+    }
+
+    #[test]
+    fn the_actions_follow_the_mods_rows() {
+        assert_eq!(mods_action(MODS_PER_PAGE - 1, true), None);
+        assert_eq!(mods_action(MODS_PER_PAGE, true), Some(ModsAction::Add));
+        assert_eq!(
+            mods_action(MODS_PER_PAGE + 1, true),
+            Some(ModsAction::AddFolder)
+        );
+        assert_eq!(
+            mods_action(MODS_PER_PAGE + 2, true),
+            Some(ModsAction::Remove)
+        );
+        assert_eq!(
+            mods_action(MODS_PER_PAGE + 1, false),
+            Some(ModsAction::Remove)
+        );
+        assert_eq!(mods_action(MODS_PER_PAGE + 2, false), None);
+        const { assert!(MODS_PER_PAGE + 3 <= ROW_SLOTS) };
     }
 
     #[test]

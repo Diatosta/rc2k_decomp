@@ -138,9 +138,19 @@ pub fn advanced_notes<S: Screen<Font = Font, Work = Work>>(
     s: &mut S,
     lines: &[Vec<u8>],
 ) -> Result<Drawn, S::Error> {
+    advanced_notes_below(s, lines, 0)
+}
+
+/// The same, `rows` rows of the page lower (the mods' page has rows of actions under the mods).
+pub fn advanced_notes_below<S: Screen<Font = Font, Work = Work>>(
+    s: &mut S,
+    lines: &[Vec<u8>],
+    rows: usize,
+) -> Result<Drawn, S::Error> {
     let mut last = Drawn::default();
+    let shift = 0x1B * rows as i32;
     for (n, text) in lines.iter().enumerate() {
-        last = s.line(Font::Small, text, 0x190, 0x170 + 0x16 * n as i32)?;
+        last = s.line(Font::Small, text, 0x190, 0x170 + shift + 0x16 * n as i32)?;
     }
     Ok(last)
 }

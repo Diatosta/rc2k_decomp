@@ -166,6 +166,7 @@ mod made_texts;
 mod main_menu_loop;
 mod mark_stage_choice;
 pub(crate) mod menus_store;
+pub(crate) mod mods_install;
 pub(crate) mod name_lists;
 mod names_store;
 mod navigation;

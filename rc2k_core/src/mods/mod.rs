@@ -12,6 +12,7 @@ pub mod assess;
 pub mod depends;
 pub mod fingerprint;
 pub mod id;
+pub mod install;
 pub mod looks;
 pub mod manifest;
 pub mod overlay;

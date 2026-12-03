@@ -58,6 +58,19 @@ const SOURCE = ["source"];
 const INSTALLED = ["home", ".local", "share", "rally-championship"];
 const $ = (id) => document.getElementById(id);
 
+// While the game runs, a zip dropped on the page waits in `window.rc2kPicked` for the mods page's
+// "add a mod" (`library.js`), which checks it as a mod. Bigger than a mod may be, it is not kept.
+const DROP_MOST = 40 << 20;
+window.addEventListener("dragover", (e) => { if (document.body.classList.contains("playing")) e.preventDefault(); });
+window.addEventListener("drop", async (e) => {
+  if (!document.body.classList.contains("playing")) return;
+  e.preventDefault();
+  const file = [...(e.dataTransfer ? e.dataTransfer.files : [])].find((f) => /\.zip$/i.test(f.name));
+  if (!file || file.size > DROP_MOST) return;
+  window.rc2kPicked = { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) };
+  window.rc2kPickState = 1;
+});
+
 async function has(parts, file) {
   try {
     let d = await navigator.storage.getDirectory();

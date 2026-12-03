@@ -241,6 +241,9 @@ and the game's folder or a zip of it.
    the page again afterwards. An installed game's folder is played as it is, with its saved
    games, best times and settings.
 
+Mods: the mods page's "add a mod" row opens the browser's file dialog for a mod's zip, or takes a zip dropped on the
+page first, checks it as a mod and keeps it in the page's storage with the game ([Mods](Mods#adding-and-removing-a-mod-from-the-page)).
+
 The saved games live in the browser's storage, which a browser may clear. The link "Export or
 import the saves and settings" on the start page (`saves.html`) saves them as a zip and takes
 one back ([Platforms](Platforms)).

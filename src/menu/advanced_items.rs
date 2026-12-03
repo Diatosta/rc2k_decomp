@@ -10,8 +10,8 @@ use crate::errors::Refused;
 use crate::owners::Owners;
 use crate::platform::caps;
 use rc2k_core::options::advanced::{
-    FIRST_MODS_PART, Kind, Part, ROWS, Renderer, Values, When, flag_number, flag_shown, mod_row,
-    mods_on_page, next_part, part, rows_on_page, set_key,
+    FIRST_MODS_PART, Kind, ModsAction, Part, ROWS, Renderer, Values, When, flag_number, flag_shown,
+    mod_row, mods_action, mods_on_page, next_part, part, rows_on_page, set_key,
 };
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -29,6 +29,15 @@ static MODS_PAGE: AtomicBool = AtomicBool::new(false);
 static OPEN_MOD: AtomicUsize = AtomicUsize::new(NO_MOD);
 const NO_MOD: usize = usize::MAX;
 
+/// The mods' page waits for the mod to remove: the next mod chosen (Enter) is removed, after the
+/// question.
+static REMOVING: AtomicBool = AtomicBool::new(false);
+
+/// Whether the mods' page waits for the mod to remove.
+pub fn removing() -> bool {
+    REMOVING.load(Ordering::Relaxed)
+}
+
 /// The part of the page shown.
 pub fn page() -> usize {
     PAGE.load(Ordering::Relaxed)
@@ -42,6 +51,9 @@ pub fn open_mod() -> Option<usize> {
 /// Escape: on a mod's settings page, back to the list (true: the key is used); anywhere else it
 /// is the screen's own (false).
 pub(super) fn escape_goes_back(o: Owners<'static>) -> Result<bool, Refused> {
+    if REMOVING.swap(false, Ordering::Relaxed) {
+        return Ok(true);
+    }
     if open_mod().is_none() {
         return Ok(false);
     }
@@ -52,11 +64,13 @@ pub(super) fn escape_goes_back(o: Owners<'static>) -> Result<bool, Refused> {
 /// The screen has been left: no mod's page stays open for the next screen's Escape.
 pub(super) fn close() {
     OPEN_MOD.store(NO_MOD, Ordering::Relaxed);
+    REMOVING.store(false, Ordering::Relaxed);
 }
 
 /// The page shows its next part (the first after the last); on a mod's settings, the list again,
 /// on the part the mod is on.
 pub(super) fn turn_page(o: Owners<'static>) -> Result<(), Refused> {
+    REMOVING.store(false, Ordering::Relaxed);
     if let Some(place) = open_mod() {
         let (page, slot) = mod_row(place);
         PAGE.store(page, Ordering::Relaxed);
@@ -145,6 +159,7 @@ pub(super) fn open(o: Owners<'static>, mods: bool) {
     MODS_PAGE.store(mods, Ordering::Relaxed);
     PAGE.store(if mods { FIRST_MODS_PART } else { 0 }, Ordering::Relaxed);
     OPEN_MOD.store(NO_MOD, Ordering::Relaxed);
+    REMOVING.store(false, Ordering::Relaxed);
     let title = &o.menus.tables.menus.labels.advanced_labels;
     title.set(crate::menu::menus_store::LabelData {
         string: if mods {
@@ -182,6 +197,9 @@ pub fn step(o: Owners<'static>, row: u8, up: bool) -> Result<(), Refused> {
     let first = match part(page()) {
         Part::Settings(n) => rows_on_page(n, caps::EXTRA_ROW).start,
         Part::Mods(_) if open_mod().is_some() => return step_open_mod(o, row, up),
+        Part::Mods(_) if mods_action(usize::from(row), folder_picker()).is_some() => {
+            return mods_action_row(o, row);
+        }
         Part::Mods(n) => {
             let place = mods_on_page(n, crate::mods::rows().len()).start + usize::from(row);
             return move_mod(o, place, up);
@@ -213,6 +231,40 @@ pub fn step(o: Owners<'static>, row: u8, up: bool) -> Result<(), Refused> {
             .step(usize::from(row), up, most, caps::OPENGL_CHOICE);
     }
     Ok(())
+}
+
+/// Whether the mods' page has the row that adds a folder.
+fn folder_picker() -> bool {
+    crate::mods::pick::CAN_PICK_FOLDER
+}
+
+/// A key on the row slot `row` of the mods' page's actions: add a mod, or the start (or the end) of
+/// the removal of one.
+fn mods_action_row(o: Owners<'static>, row: u8) -> Result<(), Refused> {
+    match mods_action(usize::from(row), folder_picker()) {
+        Some(ModsAction::Add) => crate::menu::mods_install::add(o, false),
+        Some(ModsAction::AddFolder) => crate::menu::mods_install::add(o, true),
+        Some(ModsAction::Remove) => {
+            REMOVING.fetch_xor(true, Ordering::Relaxed);
+            Ok(())
+        }
+        None => Ok(()),
+    }
+}
+
+/// The page and the highlight put on the mod at `place` (it was just added), and the page's
+/// background loaded again after the scene's reading.
+pub(super) fn show_mod(o: Owners<'static>, place: usize) -> Result<(), Refused> {
+    let (page, slot) = mod_row(place);
+    PAGE.store(page, Ordering::Relaxed);
+    reload_background(o)?;
+    o.menus.screens.loop_flags.write().item = FIRST_ROW_ITEM + slot as u32;
+    Ok(())
+}
+
+/// The page's background loaded again after the scene was read again.
+pub(super) fn background_again(o: Owners<'static>) -> Result<(), Refused> {
+    reload_background(o)
 }
 
 /// The mod at `place` one place later (`later`) or earlier; the page and the highlight go with
@@ -280,8 +332,15 @@ pub(super) fn choose(o: Owners<'static>, row: u8) -> Result<(), Refused> {
             }
         }
         Part::Mods(_) if open_mod().is_some() => step_open_mod(o, row, true),
+        Part::Mods(_) if mods_action(usize::from(row), folder_picker()).is_some() => {
+            mods_action_row(o, row)
+        }
         Part::Mods(n) => {
             let place = mods_on_page(n, crate::mods::rows().len()).start + usize::from(row);
+            if removing() && place < crate::mods::rows().len() {
+                REMOVING.store(false, Ordering::Relaxed);
+                return crate::menu::mods_install::remove(o, place);
+            }
             match crate::mods::rows().get(place) {
                 // A mod with settings opens its page, where it is switched with the first row.
                 Some(mod_row) if mod_row.settings > 0 => {

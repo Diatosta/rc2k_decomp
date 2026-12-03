@@ -11,7 +11,9 @@
 //!
 //! The rules are `rc2k_core::mods`; this reads the folders and keeps the result.
 
+pub mod install;
 pub mod online;
+pub mod pick;
 mod reload;
 mod scan;
 pub mod stage_redirect;
@@ -1055,6 +1057,54 @@ pub fn move_one(place: usize, later: bool) -> usize {
     new
 }
 
+/// Whether the list cannot change now: a replay's or a saved game's mods are in force, or an
+/// event is being played (`apply` waits for the end of both).
+pub fn changes_wait() -> bool {
+    state()
+        .as_ref()
+        .is_some_and(|s| s.aside.is_some() || s.playing)
+}
+
+/// Each mod of the list that passes its checks with the ids of the mods it needs, for the mods
+/// page to say which mods a removal switches off.
+pub fn needs() -> Vec<(String, Vec<String>)> {
+    let guard = state();
+    let Some(s) = guard.as_ref() else {
+        return Vec::new();
+    };
+    s.list
+        .list
+        .iter()
+        .filter_map(|e| {
+            let m = accepted_of(&s.folders, &e.id)?;
+            Some((
+                e.id.clone(),
+                m.manifest
+                    .depends
+                    .iter()
+                    .map(|(id, _)| id.to_string())
+                    .collect(),
+            ))
+        })
+        .collect()
+}
+
+/// The mods of `ids` switched off in the list and put in force so (a removal's first step).
+pub fn switch_off(o: Owners<'static>, ids: &[String]) -> Result<(), Refused> {
+    if let Some(s) = state().as_mut() {
+        s.list = s.list.switched_off(ids);
+    }
+    apply(o)
+}
+
+/// The mod `id` gone from the list (its files were removed): the folders are read again.
+pub fn forget(o: Owners<'static>, id: &str) -> Result<(), Refused> {
+    if let Some(s) = state().as_mut() {
+        s.list = s.list.without(id);
+    }
+    rescan(o)
+}
+
 /// The mods the list switches on put in force, in the menus: the overlay is swapped and what the
 /// changed mods' files were read for is read again (`reload`). Called after the mods page changed
 /// the list. Nothing while a replay's or a saved game's mods are in force (the list counts again
@@ -1188,7 +1238,6 @@ pub fn apply_values(o: Owners<'static>) -> Result<(), Refused> {
 /// gained while the program ran (the editor saved a stage or an edit list). Whatever the mods'
 /// files were read for is read again, those of a mod whose files are not what they were included.
 /// Nothing while a replay's or a saved game's mods are in force or an event is played.
-#[cfg(debug_ui)]
 pub fn rescan(o: Owners<'static>) -> Result<(), Refused> {
     {
         let guard = state();
@@ -1232,7 +1281,6 @@ pub fn rescan(o: Owners<'static>) -> Result<(), Refused> {
 
 /// What differs between the mods `before` and `after` that are both there (a mod that is only in
 /// one is `changed_areas`'): the areas of those whose files are not the same.
-#[cfg(any(debug_ui, test))]
 fn changed_content(before: &[Folder], after: &[Folder]) -> Changed {
     let mut changed = Changed::default();
     for new in after {

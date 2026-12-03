@@ -1,0 +1,125 @@
+//! The mods' page's "add a mod" and "remove a mod": what the player is asked and told, around the
+//! file work of `mods::install` and the live reading of `mods::rescan`. A mod is added switched
+//! off, like any mod found in the folder; the page then shows the new mod with the highlight on it.
+
+use crate::errors::Refused;
+use crate::mods::install;
+use crate::mods::pick::{self, Pick};
+use crate::owners::Owners;
+use rc2k_core::mods::install::{dependents, replace_line, unmet_need};
+use rc2k_core::strings::own::id;
+use std::path::Path;
+
+/// A notice made of the own text `text` with `with` in it.
+fn notice(text: u32, with: &str) {
+    crate::error_dialog::notice(&crate::error_dialog::text_with(text, with));
+}
+
+/// "The mod was not added" with the reason.
+fn not_added(why: &str) {
+    notice(id::MODS_NOT_ADDED, why);
+}
+
+/// The copy of a picked file made for this is deleted when it is not used.
+fn drop_copy(path: &Path, moved: bool) {
+    if moved {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+/// The row "add a mod" (`folder`: "add a mod folder") chosen: the dialog, the checks, the question
+/// when the id is installed, the copy, and the folder read again with the new mod on the page.
+pub fn add(o: Owners<'static>, folder: bool) -> Result<(), Refused> {
+    if crate::mods::changes_wait() {
+        notice(id::MODS_BUSY, "");
+        return Ok(());
+    }
+    if !pick::CAN_PICK_FILE {
+        let at = install::root().map_or_else(|why| why, |root| root.display().to_string());
+        notice(id::MODS_NO_PICKER, &at);
+        return Ok(());
+    }
+    let (path, moved) = match pick::pick(o, folder) {
+        Pick::Chosen { path, moved } => (path, moved),
+        Pick::Nothing => return Ok(()),
+        Pick::Failed(why) => {
+            not_added(&why);
+            return Ok(());
+        }
+    };
+    let result = add_picked(&path, folder, moved);
+    drop_copy(&path, moved);
+    match result {
+        Ok(Some(mod_id)) => {
+            crate::mods::rescan(o)?;
+            match crate::mods::rows().iter().position(|row| row.id == mod_id) {
+                Some(place) => crate::menu::advanced_items::show_mod(o, place),
+                None => crate::menu::advanced_items::background_again(o),
+            }
+        }
+        Ok(None) => Ok(()),
+        Err(why) => {
+            not_added(&why);
+            Ok(())
+        }
+    }
+}
+
+/// The picked mod checked, asked about when it replaces one, and put into the `mods` folder: its
+/// id, or none when the player did not want it replaced.
+fn add_picked(path: &Path, folder: bool, moved: bool) -> Result<Option<String>, String> {
+    let accepted = install::check(path, folder)?;
+    let manifest = &accepted.manifest;
+    if let Some(why) = unmet_need(&manifest.depends, &install::installed_versions()) {
+        return Err(why);
+    }
+    let rows = crate::mods::rows();
+    if let Some(row) = rows
+        .iter()
+        .find(|row| row.id == manifest.id.as_str() && row.status != crate::mods::Status::Missing)
+    {
+        let line = replace_line(&manifest.id, row.version, manifest.version);
+        let text = crate::error_dialog::text_with(id::MODS_REPLACE_ASK, &line);
+        if !crate::error_dialog::ask_yes_text(id::MODS_BUTTON, &text, 0) {
+            return Ok(None);
+        }
+    }
+    install::put_in(path, folder, moved, &manifest.id)?;
+    Ok(Some(manifest.id.to_string()))
+}
+
+/// The mod at `place` of the list removed after the player says yes: the mods that need it are
+/// switched off, its files deleted, and it leaves the list.
+pub fn remove(o: Owners<'static>, place: usize) -> Result<(), Refused> {
+    if crate::mods::changes_wait() {
+        notice(id::MODS_BUSY, "");
+        return Ok(());
+    }
+    let rows = crate::mods::rows();
+    let Some(row) = rows.get(place) else {
+        return Ok(());
+    };
+    let needing = dependents(&row.id, &crate::mods::needs());
+    let mut text = crate::error_dialog::text_with(id::MODS_REMOVE_ASK, &row.name);
+    if !needing.is_empty() {
+        text.push('\n');
+        text.push_str(&crate::error_dialog::text_with(
+            id::MODS_REMOVE_NEEDED,
+            &needing.join(", "),
+        ));
+    }
+    if !crate::error_dialog::ask_yes_text(id::MODS_BUTTON, &text, 0) {
+        return Ok(());
+    }
+    // Out of force first, so the game reads again what the mods changed, then the files go.
+    let mut off = needing;
+    off.push(row.id.clone());
+    crate::mods::switch_off(o, &off)?;
+    if let Err(why) = install::remove(&row.id) {
+        notice(id::MODS_REMOVE_FAILED, &why);
+        return crate::menu::advanced_items::background_again(o);
+    }
+    crate::mods::forget(o, &row.id)?;
+    let shown = place.min(crate::mods::rows().len().saturating_sub(1));
+    crate::menu::advanced_items::show_mod(o, shown)
+}

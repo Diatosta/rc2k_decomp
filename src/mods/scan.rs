@@ -260,12 +260,15 @@ fn open_source(root: &Path, name: &str) -> Result<Source, String> {
 /// How many bytes the files of the mod `name` of `root` hold (its manifest too) and how many files
 /// that is, read from the folder's or the archive's directory: nothing is read.
 pub fn measure(root: &Path, name: &str) -> Result<(u64, usize), String> {
-    let source = open_source(root, name)?;
+    measure_source(&open_source(root, name)?)
+}
+
+fn measure_source(source: &Source) -> Result<(u64, usize), String> {
     let mut files = source.files()?;
     files.push(MANIFEST.to_owned());
     let mut bytes = 0u64;
     for path in &files {
-        bytes += match &source {
+        bytes += match source {
             Source::Folder(dir) => std::fs::metadata(dir.join(path))
                 .map_err(|e| format!("{path}: {e}"))?
                 .len(),
@@ -276,6 +279,39 @@ pub fn measure(root: &Path, name: &str) -> Result<(u64, usize), String> {
         };
     }
     Ok((bytes, files.len()))
+}
+
+/// The mod a player picked, a `.zip` or (`folder`) a folder at `path` anywhere on the machine,
+/// checked as a mod of the `mods` folder would be, under the id its manifest gives: the reason
+/// when it is not one. Nothing is copied.
+pub fn assess_picked(path: &Path, folder: bool, base_len: usize) -> Result<Accepted, String> {
+    use rc2k_core::mods::install::{BYTES_MOST, FILES_MOST};
+    let source = if folder {
+        if !path.is_dir() {
+            return Err(format!("{} is not a folder", path.display()));
+        }
+        Source::Folder(path.to_path_buf())
+    } else {
+        Source::Archive(
+            Archive::open(path)
+                .map_err(|e| format!("it is not a zip file that can be read ({e})"))?,
+        )
+    };
+    let kind = if folder { "folder" } else { "zip file" };
+    let manifest = source.manifest().map_err(|e| {
+        format!("it is not a mod: the {kind} has no readable mod.toml at its top ({e})")
+    })?;
+    let id = rc2k_core::mods::manifest::Manifest::parse(&manifest)
+        .map_err(|e| format!("mod.toml is not right: {e}"))?
+        .id;
+    let (bytes, files) = measure_source(&source)?;
+    if files > FILES_MOST {
+        return Err(format!("it holds more than {FILES_MOST} files"));
+    }
+    if bytes > BYTES_MOST {
+        return Err(format!("it holds more than {} MB", BYTES_MOST >> 20));
+    }
+    one(&source, id.as_str(), base_len)
 }
 
 /// Every file of the mod `name` of `root`, the manifest included (as `mod.toml`), each as its
@@ -513,6 +549,42 @@ mod tests {
                 .fingerprint
         };
         assert_eq!(by("f"), by("z"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_picked_file_or_folder_is_checked_under_the_id_of_its_manifest() {
+        let root = scratch("picked");
+        // A zip with any name, a folder with any name: the id is the manifest's.
+        write(
+            &root.join("whatever.zip"),
+            &zip_of(&[
+                ("mod.toml", manifest("zed").as_bytes()),
+                ("files/a/tx1.pcx", &pcx_head()),
+            ]),
+        );
+        let accepted = assess_picked(&root.join("whatever.zip"), false, 0).unwrap();
+        assert_eq!(accepted.manifest.id.as_str(), "zed");
+        assert!(accepted.archive);
+        write(&root.join("any/mod.toml"), manifest("eff").as_bytes());
+        write(&root.join("any/files/a/tx1.pcx"), &pcx_head());
+        let accepted = assess_picked(&root.join("any"), true, 0).unwrap();
+        assert_eq!(accepted.manifest.id.as_str(), "eff");
+        // What is no mod says so: text, a zip with no manifest at its top, a folder given as a file.
+        write(&root.join("text.zip"), b"only text");
+        let why = assess_picked(&root.join("text.zip"), false, 0).unwrap_err();
+        assert!(why.contains("zip"), "{why}");
+        write(
+            &root.join("deep.zip"),
+            &zip_of(&[("m/mod.toml", b"x"), ("m/f.pcx", b"x")]),
+        );
+        let why = assess_picked(&root.join("deep.zip"), false, 0).unwrap_err();
+        assert!(
+            why.contains("not a mod") && why.contains("mod.toml"),
+            "{why}"
+        );
+        assert!(assess_picked(&root.join("any"), false, 0).is_err());
+        assert!(assess_picked(&root.join("deep.zip"), true, 0).is_err());
         std::fs::remove_dir_all(root).unwrap();
     }
 

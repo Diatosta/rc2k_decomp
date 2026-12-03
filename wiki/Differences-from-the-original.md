@@ -27,6 +27,7 @@ the switches of the command line are on [Running and options](Running-and-option
 - **Delete all saved data**, a row on the advanced page (asked once, with a delay on Yes) for starting fresh where the folders are out of reach: [Menus and settings](#menus-and-settings).
 - **Finding hosts over Tailscale**: [Network play](#network-play).
 - **Playing through Steam** (in progress): [Network play](#network-play).
+- **Add and remove mods from the mods page**: a zip (or a folder) picked with the system's file dialog, the browser's on the web, is checked as a mod and put into `mods`, listed off at once; a mod is removed after a question that names the mods needing it: [Mods](Mods#adding-and-removing-a-mod-from-the-page).
 - **Mods in a network game**: the host's mods that change play are the session's; a machine that lacks them takes them from the host if its player agrees: [Mods](Mods#mods-in-a-network-game).
 - **Replays rendered to a video**, from the viewer's camera button in a third row and from the command line:
   [Replays](#replays).
@@ -150,7 +151,7 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
 
 - **The installer keeps the folder's case**: a folder typed as `C:\Games\RC2k` is made and recorded
   with that spelling (the original lowered every letter); folders are still compared without case.
-- **Mods** (the options menu's last item, before "back": its own page, with the advanced page's look): one row for each folder in `mods`, with its state (on, off, refused with the reason, folder missing); Enter switches a mod (one that offers settings opens their page instead: a row for the mod itself and one for each setting, left and right step a value, at once), left and right move it in the order its files are looked in, at once (what the mod's files were read for is read again); a picture, sound or model the game could not use refuses the mod with the file's name: [Mods](Mods).
+- **Mods** (the options menu's last item, before "back": its own page, with the advanced page's look): one row for each folder in `mods`, with its state (on, off, refused with the reason, folder missing), and rows under them that add a mod from a zip or a folder and remove one; Enter switches a mod (one that offers settings opens their page instead: a row for the mod itself and one for each setting, left and right step a value, at once), left and right move it in the order its files are looked in, at once (what the mod's files were read for is read again); a picture, sound or model the game could not use refuses the mod with the file's name: [Mods](Mods).
 - **Stage editor** (the last row of the advanced page's second part, on the builds with the debug window): Enter shows a list of the stages (the game's, the mods', "new stage") on the replay slots' screen, and the one chosen opens in the editor: [Stage editor](Stage-editor).
 - **Advanced** (an item after the original's on the options page, and on the in-race options):
   rows for the renderer, the number of drawing threads, "smooth frames", "buttons in the quit

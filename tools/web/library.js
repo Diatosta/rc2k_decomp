@@ -63,4 +63,56 @@ mergeInto(LibraryManager.library, {
     link.remove();
     setTimeout(() => URL.revokeObjectURL(link.href), 10000);
   },
+
+  // A file picked by the player (the mods page's "add a mod"): `rc2k_web_pick_start` opens the
+  // browser's file dialog for a zip, unless a zip was dropped on the page already (`index.html`
+  // keeps it in `window.rc2kPicked`). `rc2k_web_pick_state`: 0 waiting, 1 a file is there,
+  // 2 the dialog was closed with none. The file's name is written NUL-ended at `out` (room for
+  // `cap` bytes), its length is `rc2k_web_pick_len`, its bytes are copied to `dst` by
+  // `rc2k_web_pick_read`, and `rc2k_web_pick_clear` forgets it.
+  rc2k_web_pick_start__proxy: 'sync',
+  rc2k_web_pick_start__sig: 'v',
+  rc2k_web_pick_start: () => {
+    if (window.rc2kPicked) { window.rc2kPickState = 1; return; }
+    window.rc2kPickState = 0;
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.zip,application/zip';
+    input.onchange = async () => {
+      const file = input.files[0];
+      if (!file) { window.rc2kPickState = 2; return; }
+      try {
+        window.rc2kPicked = { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) };
+        window.rc2kPickState = 1;
+      } catch (e) {
+        window.rc2kPickState = 2;
+      }
+    };
+    input.oncancel = () => { window.rc2kPickState = 2; };
+    input.click();
+  },
+
+  rc2k_web_pick_state__proxy: 'sync',
+  rc2k_web_pick_state__sig: 'i',
+  rc2k_web_pick_state: () => window.rc2kPickState || 0,
+
+  rc2k_web_pick_len__proxy: 'sync',
+  rc2k_web_pick_len__sig: 'i',
+  rc2k_web_pick_len: () => (window.rc2kPicked ? window.rc2kPicked.bytes.length : -1),
+
+  rc2k_web_pick_name__proxy: 'sync',
+  rc2k_web_pick_name__sig: 'vpi',
+  rc2k_web_pick_name: (out, cap) => {
+    if (window.rc2kPicked) stringToUTF8(window.rc2kPicked.name, out, cap);
+  },
+
+  rc2k_web_pick_read__proxy: 'sync',
+  rc2k_web_pick_read__sig: 'vp',
+  rc2k_web_pick_read: (dst) => {
+    if (window.rc2kPicked) HEAPU8.set(window.rc2kPicked.bytes, dst);
+  },
+
+  rc2k_web_pick_clear__proxy: 'sync',
+  rc2k_web_pick_clear__sig: 'v',
+  rc2k_web_pick_clear: () => { window.rc2kPicked = null; window.rc2kPickState = 0; },
 });

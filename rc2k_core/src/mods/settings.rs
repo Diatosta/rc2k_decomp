@@ -83,6 +83,24 @@ impl ModList {
         }
     }
 
+    /// The list without the mod `id` (a mod that was removed).
+    pub fn without(&self, id: &str) -> ModList {
+        ModList {
+            list: self.list.iter().filter(|e| e.id != id).cloned().collect(),
+        }
+    }
+
+    /// The list with every mod of `ids` switched off.
+    pub fn switched_off(&self, ids: &[String]) -> ModList {
+        let mut out = self.clone();
+        for entry in &mut out.list {
+            if ids.contains(&entry.id) {
+                entry.enabled = false;
+            }
+        }
+        out
+    }
+
     /// The ids switched on, in order.
     pub fn enabled(&self) -> impl Iterator<Item = &str> {
         self.list
@@ -126,6 +144,17 @@ mod tests {
     fn a_mod_whose_folder_is_gone_keeps_its_place() {
         let saved = list(&[("gone", true), ("a", true)]);
         assert_eq!(saved.arranged(&ids(&["a"])), saved);
+    }
+
+    #[test]
+    fn a_removed_mod_leaves_the_list_and_others_are_switched_off() {
+        let l = list(&[("a", true), ("b", true), ("c", false)]);
+        assert_eq!(l.without("b"), list(&[("a", true), ("c", false)]));
+        assert_eq!(l.without("x"), l);
+        assert_eq!(
+            l.switched_off(&ids(&["a", "c"])),
+            list(&[("a", false), ("b", true), ("c", false)])
+        );
     }
 
     #[test]

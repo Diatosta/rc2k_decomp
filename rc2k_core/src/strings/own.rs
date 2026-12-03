@@ -338,6 +338,21 @@ pub mod id {
     pub const NET_MODS_TAKING: u32 = FIRST + 0x1CC;
     pub const NET_MODS_LOBBY: u32 = FIRST + 0x1CD;
     pub const NET_MODS_NONE: u32 = FIRST + 0x1CE;
+    /// The mods' page's rows that add a mod from a zip or a folder and remove one (the next mod chosen), the row's name
+    /// while removing, and the line that says what Enter does then; the notices and questions of adding and removing ("{}" is
+    /// the reason, the folder, the versions, the mod or the mods).
+    pub const MODS_ADD: u32 = FIRST + 0x1D0;
+    pub const MODS_ADD_FOLDER: u32 = FIRST + 0x1D1;
+    pub const MODS_REMOVE: u32 = FIRST + 0x1D2;
+    pub const MODS_REMOVE_CANCEL: u32 = FIRST + 0x1D3;
+    pub const MODS_REMOVE_HINT: u32 = FIRST + 0x1D4;
+    pub const MODS_BUSY: u32 = FIRST + 0x1D5;
+    pub const MODS_NO_PICKER: u32 = FIRST + 0x1D6;
+    pub const MODS_NOT_ADDED: u32 = FIRST + 0x1D7;
+    pub const MODS_REPLACE_ASK: u32 = FIRST + 0x1D8;
+    pub const MODS_REMOVE_ASK: u32 = FIRST + 0x1D9;
+    pub const MODS_REMOVE_NEEDED: u32 = FIRST + 0x1DA;
+    pub const MODS_REMOVE_FAILED: u32 = FIRST + 0x1DB;
     pub const VIEWER_MODS: u32 = FIRST + 0x1C7;
     pub const VIEWER_TIP_MODS: u32 = FIRST + 0x1C8;
     /// The error dialog's last line on a touch screen, where a tap on a way chooses it.
@@ -490,6 +505,18 @@ pub const KEYS: &[(&str, u32)] = &[
     ("advanced.mods_none", id::MODS_NONE),
     ("advanced.mods_help", id::MODS_HELP),
     ("advanced.mods_settings_help", id::MODS_SETTINGS_HELP),
+    ("advanced.mods_add", id::MODS_ADD),
+    ("advanced.mods_add_folder", id::MODS_ADD_FOLDER),
+    ("advanced.mods_remove", id::MODS_REMOVE),
+    ("advanced.mods_remove_cancel", id::MODS_REMOVE_CANCEL),
+    ("advanced.mods_remove_hint", id::MODS_REMOVE_HINT),
+    ("advanced.mods_busy", id::MODS_BUSY),
+    ("advanced.mods_no_picker", id::MODS_NO_PICKER),
+    ("advanced.mods_not_added", id::MODS_NOT_ADDED),
+    ("advanced.mods_replace_ask", id::MODS_REPLACE_ASK),
+    ("advanced.mods_remove_ask", id::MODS_REMOVE_ASK),
+    ("advanced.mods_remove_needed", id::MODS_REMOVE_NEEDED),
+    ("advanced.mods_remove_failed", id::MODS_REMOVE_FAILED),
     ("network.mods_ask", id::NET_MODS_ASK),
     ("network.mods_not_joined", id::NET_MODS_NOT_JOINED),
     ("network.mods_taking", id::NET_MODS_TAKING),

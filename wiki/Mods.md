@@ -143,7 +143,7 @@ and rallies and stages of the mod keep their records for each combination of val
 
 ## Switching mods on, and their order
 
-A new folder or archive is found at the next start and listed **off**: a mod is never switched on by itself.
+A new folder or archive is found at the next start (or is added from the page, see below) and listed **off**: a mod is never switched on by itself.
 The **mods** page is the last item of the options menu, before "back". Its button goes through the parts of the list
 (more mods, first page). Each row reads `number name version - state`:
 
@@ -161,6 +161,31 @@ the change waits for its end (the row has a star until then), so the files of a 
 
 The order is the order files are looked in: when two mods hold a file of the same name, the first of
 the two wins; a file no mod holds is the game's.
+
+### Adding and removing a mod from the page
+
+Under the rows of mods the page has three rows (two where the system has no dialog for a folder):
+
+- **add a mod** opens the system's file dialog for a `.zip` (Windows, Linux, macOS, the Steam Deck,
+  Android's picker; on the web, the browser's file dialog, or a zip dropped on the page before the row is
+  chosen). **add a mod folder** does the same for a folder, where the system has a dialog for one (the desktop
+  systems; not Android, iOS, the handheld nor the web). The handheld and iOS have no dialog: the row says
+  where to put the mod by hand (the `mods` folder, in Files on iOS) and to start the game again.
+- The mod picked is **checked as a mod of the folder would be** (a readable `mod.toml` at its top, its
+  files, at most 32 MB and 2048 files, the program's version it asks for), and every mod it `depends` on must be
+  installed already (a missing or too old one is named). If it passes, an archive is copied as it is to
+  `mods/<id>.zip` and a folder to `mods/<id>` (the id is the manifest's, whatever the picked file is called), and the
+  mod is on the page at once, **off**, with the highlight on it; switch it on as any mod. Anything else gets a
+  message with the reason and nothing is copied.
+- If a mod of the same id is installed, the page asks, showing both versions (and whether the one picked is
+  newer or older); on yes it replaces the installed one (which keeps its place and its switch, and is read again if it
+  is in force), on no nothing happens.
+- **remove a mod** makes the next mod chosen with Enter the one to remove (Escape, the row again, or the page's button
+  stops it). The page asks, naming the mod and the mods that need it, which are **switched off** with it; on yes the
+  mod is switched off, its folder or archive is deleted from `mods` and it leaves the page, at once. The mods a
+  network game received (`mods/.received`) are not on the page and are not touched.
+- While a replay's or a saved game's mods are in force, or an event is being played, mods are neither added nor
+  removed (the page says so): the files of a race never change underneath it.
 
 ### Mods that need other mods
 

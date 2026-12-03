@@ -46,6 +46,10 @@ it there and goes on into the game. (Folders cannot be picked on Android, and th
 so.) A zip larger than 4 GB, or an encrypted one, is not read. If it fails, the second way is the one to fall
 back on.
 
+**Mods.** The options menu's mods page has a row "add a mod": it opens the same picker for a mod's zip, checks it as a mod,
+copies it into the app's `mods` folder and lists it (off) at once; "remove a mod" deletes one ([Mods](Mods#adding-and-removing-a-mod-from-the-page)).
+Folders cannot be picked, so a mod is a zip.
+
 **From a computer, with `adb`.** This is the way the project's automated tests use. It needs a package
 made debuggable, which the released one is not (so that no other app with `adb` rights can read
 its storage): build one with `tools/android/build.sh arm64 --debuggable` ([Building](#building)),

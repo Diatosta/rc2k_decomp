@@ -9,8 +9,8 @@ use crate::menu::item_sprites_store::ItemSprite;
 use crate::strings::append_string_by_id::own_text;
 use crate::text::draw_text::Canvas;
 use rc2k_core::options::advanced::{
-    Kind, MOD_LINE_CHARS, Part, ROW_SLOTS, ROWS, Renderer, mod_name_room, mods_on_page, mods_parts,
-    part, rows_on_page, shorten,
+    Kind, MOD_LINE_CHARS, ModsAction, Part, ROW_SLOTS, ROWS, Renderer, mod_name_room, mods_action,
+    mods_actions, mods_on_page, mods_parts, part, rows_on_page, shorten,
 };
 use rc2k_core::strings::format::{Pad, decimal};
 use rc2k_core::strings::own::id;
@@ -178,6 +178,10 @@ fn draw_settings(
 /// The fewest characters a setting's label is cut to.
 const MOD_MIN_LABEL: usize = 6;
 
+/// The most reasons of refused mods the page lists under its rows (the actions' rows take the
+/// room of the rest).
+const REFUSED_NOTES: usize = 3;
+
 /// The most characters of a note under the rows (the page is 800 pixels wide).
 const NOTE_CHARS: usize = 78;
 
@@ -195,12 +199,27 @@ fn draw_mods(
         return draw_mod_settings(o, canvas, place, &rows[place]);
     }
     let shown = mods_on_page(n, rows.len());
+    let folders = crate::mods::pick::CAN_PICK_FOLDER;
+    let removing = advanced_items::removing();
     for slot in 0..ROW_SLOTS {
-        let hidden = shown.start + slot >= shown.end;
-        let name = if hidden { id::BLANK } else { id::MODS_ROW };
+        let action = mods_action(slot, folders);
+        let hidden = action.is_none() && shown.start + slot >= shown.end;
+        let name = match action {
+            Some(ModsAction::Add) => id::MODS_ADD,
+            Some(ModsAction::AddFolder) => id::MODS_ADD_FOLDER,
+            Some(ModsAction::Remove) if removing => id::MODS_REMOVE_CANCEL,
+            Some(ModsAction::Remove) => id::MODS_REMOVE,
+            None if hidden => id::BLANK,
+            None => id::MODS_ROW,
+        };
         set_look(o.menus, 2 + slot as u32, shown_look(name), hidden)?;
+        let sprite = if action.is_some() {
+            ACTION_SPRITE
+        } else {
+            SETTING_SPRITE
+        };
         crate::menu::item_at::item_at(o.menus, 2 + slot as u32)?
-            .update(|item| item.sprites = ItemSprite::Sprite(SETTING_SPRITE));
+            .update(|item| item.sprites = ItemSprite::Sprite(sprite));
     }
     let last = n + 1 == mods_parts(rows.len());
     set_turn_button(
@@ -252,7 +271,9 @@ fn draw_mods(
             line.push(b'*');
         }
         values.push(line);
-        if let crate::mods::Status::Refused(why) = &row.status {
+        if let crate::mods::Status::Refused(why) = &row.status
+            && notes.len() < REFUSED_NOTES
+        {
             let note = format!("{}: {why}", row.id);
             notes.push(crate::files::ansi_bytes(&shorten(&note, NOTE_CHARS)));
         }
@@ -260,10 +281,19 @@ fn draw_mods(
     if rows.is_empty() {
         notes.push(own(id::MODS_NONE));
     }
-    notes.push(own(id::MODS_HELP));
+    notes.push(own(if removing {
+        id::MODS_REMOVE_HINT
+    } else {
+        id::MODS_HELP
+    }));
     let mut screen = SettingsScreen::new(canvas, o);
     rc2k_core::screens::settings_pages::advanced(&mut screen, &values)?;
-    rc2k_core::screens::settings_pages::advanced_notes(&mut screen, &notes)?;
+    // The notes begin under the rows of actions, which come after the six rows of mods.
+    rc2k_core::screens::settings_pages::advanced_notes_below(
+        &mut screen,
+        &notes,
+        mods_actions(folders).len(),
+    )?;
     Ok(())
 }
 
