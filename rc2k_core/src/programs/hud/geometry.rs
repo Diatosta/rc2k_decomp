@@ -1,9 +1,11 @@
-//! A checked draw list as filled shapes in screen pixels: every command put where its anchor, the
-//! view and the player's style say, cut to its clips and to the view's part of the screen. Each
-//! shape is one convex polygon with one colour; the game turns them into triangles.
+//! A checked draw list as filled shapes and texts in screen pixels: every command put where its
+//! anchor, the view and the player's style say, cut to its clips and to the view's part of the
+//! screen. Each shape is one convex polygon with one colour; the game turns them into triangles.
+//! A text is kept whole, with the area it is cut to (`text::TextRun`).
 //!
 //! Angles are in radians, 0 along +x and growing towards +y (clockwise on the screen).
 
+use super::text::{GameFont, TextRun, font_bytes};
 use super::view::{PxRect, Style, ViewBox};
 use crate::math::portable;
 use rc2k_program::draw::{
@@ -26,13 +28,14 @@ pub struct Fill {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct NotDrawn {
     pub sprites: u32,
-    pub texts: u32,
 }
 
 /// A list as shapes.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Shapes {
     pub fills: Vec<Fill>,
+    /// The texts, in the order of the list; the game draws them over the fills.
+    pub texts: Vec<TextRun>,
     pub not_drawn: NotDrawn,
 }
 
@@ -197,7 +200,14 @@ impl Builder<'_> {
                 color,
             } => self.arc(*centre, *r0, *r1, *a0, *a1, *color),
             DrawCmd::Sprite { .. } => self.out.not_drawn.sprites += 1,
-            DrawCmd::Text { .. } => self.out.not_drawn.texts += 1,
+            DrawCmd::Text {
+                font,
+                text,
+                at,
+                size,
+                align,
+                color,
+            } => self.text(*font, text, *at, *size, *align, *color),
             DrawCmd::Clip(rect) => {
                 let corners = rect_points(rect).map(|p| self.px(p));
                 let (mut low, mut high) = (corners[0], corners[0]);
@@ -223,6 +233,33 @@ impl Builder<'_> {
             }
             DrawCmd::Meta { .. } => {}
         }
+    }
+
+    fn text(
+        &mut self,
+        font: u8,
+        text: &str,
+        at: Point,
+        size: f32,
+        align: rc2k_program::draw::TextAlign,
+        colour: Rgba,
+    ) {
+        let (Some(font), Some(clip)) = (GameFont::of_number(font), self.clip()) else {
+            return;
+        };
+        let height = self.view.length(self.style, size);
+        if colour[3] == 0 || text.is_empty() || height <= 0.0 {
+            return;
+        }
+        self.out.texts.push(TextRun {
+            font,
+            text: font_bytes(text),
+            at: self.px(at),
+            height,
+            align,
+            colour,
+            clip,
+        });
     }
 
     fn arc(&mut self, centre: Point, r0: f32, r1: f32, a0: f32, a1: f32, colour: Rgba) {
@@ -260,7 +297,7 @@ impl Builder<'_> {
     }
 }
 
-/// The shapes of `commands` on `view`, put by `style`. Sprites and texts are counted, not drawn.
+/// The shapes of `commands` on `view`, put by `style`. Sprites are counted, not drawn.
 pub fn shapes_of(commands: &[DrawCmd], view: &ViewBox, style: &Style) -> Shapes {
     let mut builder = Builder {
         view,
@@ -425,7 +462,7 @@ mod tests {
     }
 
     #[test]
-    fn invisible_and_empty_things_make_no_shape_and_sprites_and_texts_are_counted() {
+    fn invisible_and_empty_things_make_no_shape_and_sprites_are_counted() {
         let list = [
             DrawCmd::Rect {
                 rect: rect(0.0, 0.0, 10.0, 10.0),
@@ -452,8 +489,9 @@ mod tests {
                 font: 0,
                 text: "x".into(),
                 at: Point { x: 0.0, y: 0.0 },
+                size: 10.0,
                 align: rc2k_program::draw::TextAlign::Left,
-                color: [255; 4],
+                color: [255, 255, 255, 0],
             },
             DrawCmd::Meta {
                 valid: rc2k_program::draw::Valid::Static,
@@ -462,13 +500,59 @@ mod tests {
         ];
         let shapes = shapes_of(&list, &view(), &Style::PLAIN);
         assert!(shapes.fills.is_empty());
-        assert_eq!(
-            shapes.not_drawn,
-            NotDrawn {
-                sprites: 1,
-                texts: 1
-            }
+        assert!(shapes.texts.is_empty());
+        assert_eq!(shapes.not_drawn, NotDrawn { sprites: 1 });
+    }
+
+    #[test]
+    fn a_text_is_put_by_its_anchor_style_and_clips() {
+        let text = |at_x: f32| DrawCmd::Text {
+            font: 1,
+            text: "Hi 5".into(),
+            at: Point { x: at_x, y: 10.0 },
+            size: 20.0,
+            align: rc2k_program::draw::TextAlign::Centre,
+            color: [9, 8, 7, 200],
+        };
+        let list = [
+            DrawCmd::Anchor(Anchor {
+                h: HAnchor::Right,
+                v: VAnchor::Top,
+            }),
+            text(-50.0),
+            DrawCmd::Clip(rect(-100.0, 0.0, 30.0, 100.0)),
+            text(-10.0),
+            DrawCmd::EndClip,
+        ];
+        let style = Style {
+            scale: 2.0,
+            dx: 0.0,
+            dy: 4.0,
+        };
+        let shapes = shapes_of(&list, &view(), &style);
+        assert!(shapes.fills.is_empty());
+        assert_eq!(shapes.texts.len(), 2);
+        let run = &shapes.texts[0];
+        assert_eq!(run.text, b"HI 5");
+        assert_eq!(run.font, GameFont::Bright);
+        assert_eq!(run.at, [700.0, 24.0]);
+        assert_eq!(run.height, 40.0);
+        assert_eq!(run.colour, [9, 8, 7, 200]);
+        assert_eq!(run.clip.w, 800.0);
+        // The second lies in a clip: x from 600 to 660.
+        let clipped = &shapes.texts[1];
+        assert_eq!((clipped.clip.x, clipped.clip.w), (600.0, 60.0));
+        // A clip with nothing in it hides its texts.
+        let hidden = shapes_of(
+            &[
+                DrawCmd::Clip(rect(0.0, 0.0, 10.0, 10.0)),
+                DrawCmd::Clip(rect(50.0, 50.0, 10.0, 10.0)),
+                text(0.0),
+            ],
+            &view(),
+            &Style::PLAIN,
         );
+        assert!(hidden.texts.is_empty());
     }
 
     #[test]

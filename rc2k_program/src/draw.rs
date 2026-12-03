@@ -125,10 +125,13 @@ pub enum DrawCmd {
         tint: Rgba,
         flip: u8,
     },
+    /// A line of text in one of the game's fonts: `at` is the point of the line's top the text
+    /// is aligned to, `size` the height of the line in units.
     Text {
         font: u8,
         text: String,
         at: Point,
+        size: f32,
         align: TextAlign,
         color: Rgba,
     },
@@ -259,12 +262,13 @@ impl DrawCmd {
                 font,
                 text,
                 at,
+                size,
                 align,
                 color,
             } => {
                 out.u8(*font).text(text);
                 write_point(out, at);
-                out.u8(*align as u8);
+                out.f32(*size).u8(*align as u8);
                 write_color(out, color);
             }
             DrawCmd::Clip(rect) => write_rect(out, rect),
@@ -347,6 +351,7 @@ impl DrawCmd {
                 font: f.u8()?,
                 text: String::from(f.text()?),
                 at: read_point(f)?,
+                size: f.f32()?,
                 align: match f.u8()? {
                     0 => TextAlign::Left,
                     1 => TextAlign::Centre,
@@ -460,6 +465,7 @@ mod tests {
                 font: 1,
                 text: "Damage".into(),
                 at: p(4.0, 5.0),
+                size: 14.0,
                 align: TextAlign::Centre,
                 color: [7; 4],
             },

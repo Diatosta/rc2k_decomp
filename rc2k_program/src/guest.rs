@@ -21,6 +21,7 @@ use crate::api::log_level;
 use crate::block::BlockWriter;
 use crate::error::Error;
 use crate::kind::Kind;
+use crate::registration::InitOut;
 use crate::tags::general::OUT_HANDLER;
 use std::string::String;
 use std::vec::Vec;
@@ -256,17 +257,54 @@ pub fn export_call(
     }
 }
 
-/// Exports what the game calls: `rc2k_api`, `rc2k_alloc`, `rc2k_free`, `rc2k_init` and `rc2k_call`.
-/// `$init` is `fn() -> Result<Vec<Kind>, Failure>` (the handlers to register); `$call` is
-/// `fn(Kind, &[u8]) -> Result<Vec<u8>, Failure>` (one handler: its input block in, its output block
-/// out). The instance lives for the session: statics keep what the program wants between calls.
+/// `rc2k_init` of an interface program: its registrations and pictures as the output block.
+#[doc(hidden)]
+pub fn export_init_interface(init: fn() -> Result<InitOut, Failure>, out: *mut u8) -> i32 {
+    set_panic_hook();
+    let answer = init().and_then(|registrations| {
+        let mut block = BlockWriter::new();
+        registrations
+            .write(&mut block)
+            .map_err(|e| Failure(std::format!("the registrations do not fit a block: {e}")))?;
+        Ok(block.finish())
+    });
+    match answer {
+        Ok(bytes) => export_answer(bytes, out),
+        Err(Failure(text)) => {
+            fail(&text);
+            STATUS_FAILED
+        }
+    }
+}
+
+/// `rc2k_call` of an interface program: the handler is the number it registered.
+#[doc(hidden)]
+pub fn export_call_interface(
+    call: fn(u32, &[u8]) -> Result<Vec<u8>, Failure>,
+    handler: u32,
+    input: *const u8,
+    len: usize,
+    out: *mut u8,
+) -> i32 {
+    match call(handler, input_of(input, len)) {
+        Ok(bytes) => export_answer(bytes, out),
+        Err(Failure(text)) => {
+            fail(&text);
+            STATUS_FAILED
+        }
+    }
+}
+
+/// The five exports, whatever the kind of program is: `$api` the version the module is built
+/// for, `$init` and `$call` the bodies of `rc2k_init` and `rc2k_call`.
+#[doc(hidden)]
 #[macro_export]
-macro_rules! program {
-    ($init:path, $call:path) => {
+macro_rules! __program_exports {
+    ($api:expr, $init:expr, $call:expr) => {
         #[allow(unsafe_code, reason = "an export the game calls")]
         #[unsafe(no_mangle)]
         pub extern "C" fn rc2k_api() -> u32 {
-            $crate::api::GUEST_API_VERSION
+            $api
         }
 
         #[allow(unsafe_code, reason = "an export the game calls")]
@@ -285,7 +323,8 @@ macro_rules! program {
         #[allow(unsafe_code, reason = "an export the game calls")]
         #[unsafe(no_mangle)]
         pub extern "C" fn rc2k_init(_input: *const u8, _len: usize, out: *mut u8) -> i32 {
-            $crate::guest::export_init($init, out)
+            let init: fn(*mut u8) -> i32 = $init;
+            init(out)
         }
 
         #[allow(unsafe_code, reason = "an export the game calls")]
@@ -296,7 +335,41 @@ macro_rules! program {
             len: usize,
             out: *mut u8,
         ) -> i32 {
-            $crate::guest::export_call($call, handler, input, len, out)
+            let call: fn(u32, *const u8, usize, *mut u8) -> i32 = $call;
+            call(handler, input, len, out)
         }
+    };
+}
+
+/// Exports what the game calls: `rc2k_api`, `rc2k_alloc`, `rc2k_free`, `rc2k_init` and `rc2k_call`.
+/// `$init` is `fn() -> Result<Vec<Kind>, Failure>` (the handlers to register); `$call` is
+/// `fn(Kind, &[u8]) -> Result<Vec<u8>, Failure>` (one handler: its input block in, its output block
+/// out). The instance lives for the session: statics keep what the program wants between calls.
+#[macro_export]
+macro_rules! program {
+    ($init:path, $call:path) => {
+        $crate::__program_exports!(
+            $crate::api::GUEST_API_VERSION,
+            |out| $crate::guest::export_init($init, out),
+            |handler, input, len, out| $crate::guest::export_call($call, handler, input, len, out)
+        );
+    };
+}
+
+/// The exports of an interface program (API 2: menus, pages and the HUD). `$init` is
+/// `fn() -> Result<InitOut, Failure>` (what the program registers and the pictures it lists);
+/// `$call` is `fn(u32, &[u8]) -> Result<Vec<u8>, Failure>`: the handler number the program
+/// registered and the call's input block in, the output block out. The instance lives for the
+/// session, as for `program!`.
+#[macro_export]
+macro_rules! interface_program {
+    ($init:path, $call:path) => {
+        $crate::__program_exports!(
+            $crate::api::API_VERSION,
+            |out| $crate::guest::export_init_interface($init, out),
+            |handler, input, len, out| {
+                $crate::guest::export_call_interface($call, handler, input, len, out)
+            }
+        );
     };
 }

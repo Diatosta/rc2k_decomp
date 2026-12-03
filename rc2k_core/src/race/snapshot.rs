@@ -419,6 +419,45 @@ mod tests {
         assert_eq!(GAUGES[22].name, "gearbox");
     }
 
+    /// The places a program is told to read (`rc2k_program::hud::gauge`) are the named gauges.
+    #[test]
+    fn the_places_programs_read_are_the_named_gauges() {
+        use rc2k_program::hud::gauge as g;
+        let named = |at: usize, name: &str| assert_eq!(GAUGES[at].name, name, "place {at}");
+        named(g::ENGINE_HEAT, "engine_heat");
+        named(g::ENGINE, "engine");
+        named(g::EXHAUST, "exhaust");
+        named(g::TURBO, "turbo");
+        named(g::COOLING, "cooling");
+        named(g::CLUTCH, "clutch");
+        named(g::DIFFERENTIAL, "differential");
+        named(g::GEARBOX, "gearbox");
+        named(g::BODY, "body");
+        named(g::ELECTRICS, "electrics");
+        named(g::LIGHTS, "lights");
+        named(g::STEERING, "steering");
+        named(g::BRAKES, "brakes");
+        for (k, wheel) in [
+            Wheel::FrontLeft,
+            Wheel::FrontRight,
+            Wheel::RearLeft,
+            Wheel::RearRight,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            for (first, part) in [
+                (g::WHEEL_HIT, Part::WheelHit),
+                (g::LIGHT, Part::Light),
+                (g::SUSPENSION, Part::Suspension),
+                (g::TYRE, Part::Tyre),
+            ] {
+                assert_eq!(GAUGES[first + k].part, part);
+                assert_eq!(GAUGES[first + k].wheel, Some(wheel));
+            }
+        }
+    }
+
     #[test]
     fn a_blocks_figures_become_the_huds_numbers() {
         let car = CarSnapshot::from_raw(&raw()).unwrap();

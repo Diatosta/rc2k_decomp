@@ -3,7 +3,8 @@
 //! the Rust side adds over the race frame (the replay viewer's button names, the players-left
 //! messages). The text is drawn at the font's size into a picture of its own whose unwritten
 //! pixels stay see-through, then copied to the screen scaled by the screen's height over 600,
-//! blended with `strength` over what is there.
+//! blended with `strength` over what is there. A mod's texts (`draw_run`) are the same, at the
+//! height the mod asks, in the colour it asks, cut to an area.
 
 use crate::errors::Refused;
 use crate::owners::Owners;
@@ -13,6 +14,12 @@ use rc2k_core::strings::text::{MODE_AT_X, MODE_MEASURE};
 const MARGIN: i32 = 4;
 /// The colour no glyph has: a picture pixel of it is not written.
 const SEE_THROUGH: u32 = 0xFF00FF;
+/// The font object of the race's own notices.
+const NOTICE_FONT: usize = 2;
+/// What a font's brightest letter is (see `peak`) is read from a text with every letter in it.
+const ALL_LETTERS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+/// The texts' pictures kept for the next frame: a mod's text is the same one for many frames.
+const KEPT_PICTURES: usize = 96;
 
 /// The text drawn into a picture of its own, glyph by glyph at the font's own size.
 struct Capture {
@@ -131,7 +138,7 @@ impl Picture {
 
 /// The text drawn into a picture of its own at the font's size; none when the screen is not of
 /// 32 or 16 bits or the text has no width.
-fn capture_picture(o: Owners<'static>, text: &[u8]) -> Option<Picture> {
+fn capture_picture(o: Owners<'static>, text: &[u8], object: usize) -> Option<Picture> {
     let real = crate::gfx::surface::surface(o.gfx);
     let bpp = real.bytes_per_pixel;
     if !(bpp == 2 || bpp == 4) {
@@ -139,8 +146,8 @@ fn capture_picture(o: Owners<'static>, text: &[u8]) -> Option<Picture> {
     }
     let mut bytes = text.to_vec();
     bytes.push(0);
-    // The race's notice font, drawn from x as given.
-    let mut font = o.gfx.fonts.font_block.game_fonts[2].get();
+    // The font object (the notice font for the game's own notices), drawn from x as given.
+    let mut font = o.gfx.fonts.font_block.game_fonts[object].get();
     font.mode = MODE_AT_X;
     let mut canvas = crate::text::draw_text::GameCanvas::new(o.gfx);
     let mut measure = font;
@@ -202,7 +209,7 @@ pub fn draw_in(o: Owners<'static>, text: &[u8], area: [i32; 4], top: i32, streng
     if !(bpp == 2 || bpp == 4) || real.pitch <= 0 || strength == 0 {
         return;
     }
-    let Some(picture) = capture_picture(o, text) else {
+    let Some(picture) = capture_picture(o, text, NOTICE_FONT) else {
         return;
     };
     let (cw, ch) = (picture.width, picture.height);
@@ -214,6 +221,55 @@ pub fn draw_in(o: Owners<'static>, text: &[u8], area: [i32; 4], top: i32, streng
     );
     let left = area_left + (area_w - dw) / 2;
     let top = area_top + ((top - MARGIN) as f32 * scale).round() as i32;
+    blit_scaled(
+        real,
+        handle,
+        &picture,
+        Placed {
+            left,
+            top,
+            dw,
+            dh,
+            scale,
+        },
+        [0, 0, w, h],
+        strength,
+        None,
+    );
+}
+
+/// Where a picture goes on the screen: its corner and size in pixels, and the factor from its own
+/// pixels.
+#[derive(Clone, Copy)]
+struct Placed {
+    left: i32,
+    top: i32,
+    dw: i32,
+    dh: i32,
+    scale: f32,
+}
+
+/// The picture on the screen's rows as `place` says, cut to `clip` (left, top, right, bottom in
+/// pixels, the right and bottom ones past the last), blended with `strength`. With `tint` the
+/// picture's brightness (against the brightest of the font's, the first of `tint`) is the tint's: the letters take its colour
+/// and the outline stays dark.
+fn blit_scaled(
+    real: crate::gfx::surface::Surface,
+    handle: u32,
+    picture: &Picture,
+    place: Placed,
+    clip: [i32; 4],
+    strength: u8,
+    tint: Option<(u32, [u8; 3])>,
+) {
+    let Placed {
+        left,
+        top,
+        dw,
+        dh,
+        scale,
+    } = place;
+    let bpp = real.bytes_per_pixel;
     let place = crate::gfx::locked_pixels::Place::start(handle);
     // Smaller than the font's size: four taps cover what a screen pixel does.
     let spread = if scale < 1.0 { 0.25 / scale } else { 0.0 };
@@ -224,8 +280,8 @@ pub fn draw_in(o: Owners<'static>, text: &[u8], area: [i32; 4], top: i32, streng
     };
     for dy in 0..dh {
         let y = top + dy;
-        let (from, to) = (left.max(0), (left + dw).min(w));
-        if !(0..h).contains(&y) || to <= from {
+        let (from, to) = (left.max(clip[0]), (left + dw).min(clip[2]));
+        if !(clip[1]..clip[3]).contains(&y) || to <= from {
             continue;
         }
         let at = (y * real.pitch + from * bpp) as u32;
@@ -246,7 +302,7 @@ pub fn draw_in(o: Owners<'static>, text: &[u8], area: [i32; 4], top: i32, streng
             }
             let (mut sum, mut share) = ([0f32; 3], 0f32);
             for &(ox, oy) in taps {
-                let (s, c) = tap(&picture, sx + ox * spread, sy + oy * spread);
+                let (s, c) = tap(picture, sx + ox * spread, sy + oy * spread);
                 for (a, b) in sum.iter_mut().zip(s) {
                     *a += b;
                 }
@@ -259,7 +315,15 @@ pub fn draw_in(o: Owners<'static>, text: &[u8], area: [i32; 4], top: i32, streng
             }
             let own = {
                 let c = |i: usize| ((sum[i] / (share * taps.len() as f32)).round() as u32).min(255);
-                c(0) << 16 | c(1) << 8 | c(2)
+                match tint {
+                    None => c(0) << 16 | c(1) << 8 | c(2),
+                    Some((peak, rgb)) => {
+                        // The letter's brightness against the brightest the font has.
+                        let luma = luma([c(0), c(1), c(2)]);
+                        let level = |t: u8| (u32::from(t) * luma / peak.max(1)).min(255);
+                        level(rgb[0]) << 16 | level(rgb[1]) << 8 | level(rgb[2])
+                    }
+                }
             };
             let under = u32::from_le_bytes([row[k], row[k + 1], row[k + 2], row[k + 3]]);
             let px = rc2k_core::race::viewer_tip::over(own, under, alpha);
@@ -285,7 +349,7 @@ pub fn runs(o: Owners<'static>, text: &[u8]) -> Option<(Vec<Run>, i32, i32)> {
     if crate::gfx::surface::surface(o.gfx).bytes_per_pixel != 4 {
         return None;
     }
-    let picture = capture_picture(o, text)?;
+    let picture = capture_picture(o, text, NOTICE_FONT)?;
     let mut runs: Vec<Run> = Vec::new();
     for y in 0..picture.height {
         let mut x = 0;
@@ -308,4 +372,117 @@ pub fn runs(o: Owners<'static>, text: &[u8]) -> Option<(Vec<Run>, i32, i32)> {
         }
     }
     Some((runs, picture.width, picture.height))
+}
+
+/// The pictures of texts already made: (font object, bits per pixel, text) to the picture.
+type Kept = std::collections::HashMap<(usize, i32, Vec<u8>), std::sync::Arc<Picture>>;
+
+static KEPT: std::sync::Mutex<Option<Kept>> = std::sync::Mutex::new(None);
+/// The brightest a font's letters are, for each font object (0 until measured).
+static PEAKS: [std::sync::atomic::AtomicU32; 8] =
+    [const { std::sync::atomic::AtomicU32::new(0) }; 8];
+
+/// The picture of `text` in font object `object`, made once and kept.
+fn picture_of(o: Owners<'static>, text: &[u8], object: usize) -> Option<std::sync::Arc<Picture>> {
+    let bpp = crate::gfx::surface::surface(o.gfx).bytes_per_pixel;
+    let key = (object, bpp, text.to_vec());
+    if let Some(kept) = KEPT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .as_ref()
+        .and_then(|kept| kept.get(&key))
+    {
+        return Some(kept.clone());
+    }
+    let picture = std::sync::Arc::new(capture_picture(o, text, object)?);
+    let mut guard = KEPT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let kept = guard.get_or_insert_with(Kept::new);
+    if kept.len() >= KEPT_PICTURES {
+        kept.clear();
+    }
+    kept.insert(key, picture.clone());
+    Some(picture)
+}
+
+/// The brightness of a pixel (0 to 255).
+fn luma(rgb: [u32; 3]) -> u32 {
+    (299 * rgb[0] + 587 * rgb[1] + 114 * rgb[2]) / 1000
+}
+
+/// The brightest a letter of font object `object` is.
+fn peak(o: Owners<'static>, object: usize) -> Option<u32> {
+    let known = PEAKS[object].load(std::sync::atomic::Ordering::Relaxed);
+    if known != 0 {
+        return Some(known);
+    }
+    let picture = capture_picture(o, ALL_LETTERS, object)?;
+    let brightest = (0..picture.height)
+        .flat_map(|y| (0..picture.width).map(move |x| (x, y)))
+        .filter_map(|(x, y)| picture.written(x, y))
+        .map(luma)
+        .max()?
+        .max(1);
+    PEAKS[object].store(brightest, std::sync::atomic::Ordering::Relaxed);
+    Some(brightest)
+}
+
+/// Draws a mod's text `run` (`rc2k_core::programs::hud::text`) in the game's font, `run.height`
+/// pixels to a line, in the run's colour and strength, cut to its clip. A screen that is not 32 bits
+/// draws the font's own colours, whole. The surface must be locked.
+pub fn draw_run(o: Owners<'static>, run: &rc2k_core::programs::hud::text::TextRun) {
+    use crate::gfx::surface::Target;
+    let real = crate::gfx::surface::surface(o.gfx);
+    let Some(Target::Locked(handle)) = real.target else {
+        return;
+    };
+    let bpp = real.bytes_per_pixel;
+    if !(bpp == 2 || bpp == 4) || real.pitch <= 0 || run.colour[3] == 0 {
+        return;
+    }
+    let object = run.font.object();
+    let line = o.gfx.fonts.font_block.game_fonts[object].get().line_height;
+    let Some(picture) = picture_of(o, &run.text, object) else {
+        return;
+    };
+    if line <= 0 {
+        return;
+    }
+    // The letters' own size to the run's height.
+    let scale = run.height / line as f32;
+    let text_width = (picture.width - 2 * MARGIN) as f32 * scale;
+    let margin = MARGIN as f32 * scale;
+    let left = (run.left(text_width) - margin).round() as i32;
+    let top = (run.at[1] - margin).round() as i32;
+    let (dw, dh) = (
+        (picture.width as f32 * scale).round() as i32,
+        (picture.height as f32 * scale).round() as i32,
+    );
+    let clip = [
+        run.clip.x.ceil() as i32,
+        run.clip.y.ceil() as i32,
+        run.clip.right().floor() as i32,
+        run.clip.bottom().floor() as i32,
+    ];
+    let tint = if bpp == 4 {
+        peak(o, object).map(|p| (p, [run.colour[0], run.colour[1], run.colour[2]]))
+    } else {
+        None
+    };
+    blit_scaled(
+        real,
+        handle,
+        &picture,
+        Placed {
+            left,
+            top,
+            dw,
+            dh,
+            scale,
+        },
+        clip,
+        run.colour[3],
+        tint,
+    );
 }

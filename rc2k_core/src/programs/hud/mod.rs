@@ -1,5 +1,5 @@
 //! A mod's HUD, the rules that need no screen: where a view's HUD units lie on the real screen
-//! (`view`), what a checked draw list is as filled shapes on it (`geometry`), when a list is
+//! (`view`), what a checked draw list is as filled shapes and texts on it (`geometry`, `text`), when a list is
 //! called for again (`timing`) and what the player chose for each piece (`options`).
 //!
 //! The program never learns the real resolution. Each player's view (the whole screen, or a part of
@@ -9,5 +9,6 @@
 
 pub mod geometry;
 pub mod options;
+pub mod text;
 pub mod timing;
 pub mod view;

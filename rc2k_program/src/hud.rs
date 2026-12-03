@@ -211,6 +211,48 @@ impl HudFrameIn {
     }
 }
 
+impl HudFrameIn {
+    /// The input a `hud.frame` call got, read back (a program's side). `None` for a block that is
+    /// not one: no view, a car that does not read, more cars than a view may show.
+    pub fn parse(bytes: &[u8]) -> Option<HudFrameIn> {
+        let block = crate::block::Block::parse(bytes).ok()?;
+        let mut rec = crate::wire::Rec::open(block.required(tag::IN_HUD_VIEW).ok()?)?;
+        let view = HudView::read(&mut rec.fields)?;
+        let viewed = rec.fields.u8()?;
+        let mut cars = Vec::new();
+        for record in block.all(tag::IN_HUD_CAR) {
+            if cars.len() == MAX_HUD_CARS {
+                return None;
+            }
+            cars.push(CarState::read(&mut crate::wire::Rec::open(record)?.fields)?);
+        }
+        Some(HudFrameIn { view, viewed, cars })
+    }
+}
+
+/// The places of the damage gauges a program reads in a car's `damage`, in the game's own order
+/// (a part's gauge goes from 0, whole, towards 100, gone).
+pub mod gauge {
+    pub const ENGINE_HEAT: usize = 6;
+    pub const ENGINE: usize = 7;
+    pub const EXHAUST: usize = 8;
+    pub const TURBO: usize = 9;
+    pub const COOLING: usize = 10;
+    pub const CLUTCH: usize = 11;
+    pub const DIFFERENTIAL: usize = 12;
+    pub const GEARBOX: usize = 22;
+    /// A wheel's gauges are in the order front left, front right, rear left, rear right.
+    pub const WHEEL_HIT: usize = 23;
+    pub const BODY: usize = 28;
+    pub const ELECTRICS: usize = 29;
+    pub const LIGHT: usize = 30;
+    pub const LIGHTS: usize = 36;
+    pub const STEERING: usize = 37;
+    pub const SUSPENSION: usize = 38;
+    pub const BRAKES: usize = 45;
+    pub const TYRE: usize = 46;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -323,6 +365,9 @@ mod tests {
         assert_eq!(HudView::read(&mut rec.fields), Some(view));
         assert_eq!(rec.fields.u8(), Some(2));
         assert_eq!(block.all(tag::IN_HUD_CAR).count(), 2);
+        assert_eq!(HudFrameIn::parse(&bytes), Some(input.clone()));
+        assert_eq!(HudFrameIn::parse(&bytes[..bytes.len() - 3]), None);
+        assert_eq!(HudFrameIn::parse(&[]), None);
         let too_many = HudFrameIn {
             cars: alloc::vec![sample_car(); MAX_HUD_CARS + 1],
             ..input

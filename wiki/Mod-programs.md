@@ -219,9 +219,14 @@ no handler, or a handler for a piece the manifest does not list, stops the progr
   keeps to its corner at any width. Nothing is drawn outside the player's part. Angles are radians, 0 along +x and
   growing downwards on the screen.
 - **What.** Rectangles, lines (with a width), convex polygons and ring segments are drawn, in order, as flat colours
-  with alpha (or added to what is behind, with `Blend`), cut to the clips; the vertex budget is 512 a view. Pictures
-  and texts are checked and counted but **not drawn yet** (they need texture slots of their own); the log says so once
-  for each piece.
+  with alpha (or added to what is behind, with `Blend`), cut to the clips; the vertex budget is 512 a view. **Texts**
+  are drawn in the game's own letters: `Text` names a font (0 the race's notice font, 1 the same letters in its brighter
+  palette), the point of the line's top the text is aligned to (left, centre or right), the height of the line in units
+  (6 to 200) and a colour; the letters take the colour (the outline stays dark) and its alpha. The fonts have capitals,
+  digits and punctuation, so a letter is drawn as a capital and any other character than ASCII is refused with the
+  list. A text costs 4 vertices a letter of the budget, is cut to the view's part and its clips, and is drawn over
+  the shapes of every piece, under the game's own notices. **Pictures** are checked and counted but **not drawn yet**
+  (they need texture slots of their own); the log says so once for each piece.
 - **How often.** A list says how long it is good for (`Meta`): `Static` (never called again until the view's size, the
   player's choices or the mods change), `UntilChange(parts)` (called when a figure of those parts of the race
   changes), `Frames(n)`, or every frame. A program may ask for a slower rate (`rate_divisor`). Whatever it asks, the game

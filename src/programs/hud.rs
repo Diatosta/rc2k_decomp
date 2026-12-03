@@ -8,8 +8,10 @@
 //! game's. The program never learns the real resolution. With no mod that has a piece, nothing
 //! here runs and the frame is the game's alone.
 //!
-//! Sprites and texts of a list are checked and counted but not drawn yet (they need texture slots
-//! of their own); the log says so once for each piece.
+//! A list's texts are drawn in the game's fonts over the frame once the 3D scene is done
+//! (`draw_texts`, from the frame's end), so over the shapes of every piece. Its sprites are checked
+//! and counted but not drawn yet (they need texture slots of their own); the log says so once for
+//! each piece.
 
 use super::interface::{CallResult, EventCall};
 use crate::errors::Refused;
@@ -31,11 +33,11 @@ use rc2k_program::registration::Param;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
-/// The fonts a program's text may name: the race's notice font only, for now.
-const FONTS: u8 = 1;
+/// The fonts a program's text may name.
+const FONTS: u8 = rc2k_core::programs::hud::text::FONTS;
 
 /// Whether a render of a replay shows the mods' HUD (`--mod-hud`).
 static IN_RENDERS: AtomicBool = AtomicBool::new(false);
@@ -67,6 +69,9 @@ struct Engine {
 }
 
 static ENGINE: Mutex<Option<Engine>> = Mutex::new(None);
+
+/// The texts of this frame's pieces, for the frame's end.
+static TEXTS: Mutex<Vec<Arc<Shapes>>> = Mutex::new(Vec::new());
 
 fn engine() -> MutexGuard<'static, Option<Engine>> {
     ENGINE
@@ -203,6 +208,7 @@ pub(crate) fn draw(
     hud: &mut Hud,
     pen: Pen,
 ) -> Result<(), Refused> {
+    TEXTS.lock().unwrap_or_else(PoisonError::into_inner).clear();
     if crate::video::active() && !IN_RENDERS.load(Ordering::Relaxed) {
         return Ok(());
     }
@@ -332,12 +338,10 @@ pub(crate) fn draw(
                     CallResult::Reply(Decoded::Draw(list)) => {
                         let shapes = shapes_of(&list.commands, &view, &options.style());
                         let name = format!("{}:{}", piece.mod_id, piece.def.id);
-                        if (shapes.not_drawn.sprites > 0 || shapes.not_drawn.texts > 0)
-                            && engine.said.insert(name.clone())
-                        {
+                        if shapes.not_drawn.sprites > 0 && engine.said.insert(name.clone()) {
                             log(&format!(
-                                "the piece {name} draws {} pictures and {} texts, which are not drawn yet",
-                                shapes.not_drawn.sprites, shapes.not_drawn.texts
+                                "the piece {name} draws {} pictures, which are not drawn yet",
+                                shapes.not_drawn.sprites
                             ));
                         }
                         engine.entries.insert(
@@ -387,10 +391,24 @@ pub(crate) fn draw(
         }
     }
     drop(guard);
-    for shapes in shown {
+    for shapes in &shown {
         crate::hud::mod_batch::draw_fills(&race.frame, hud, pen, &shapes.fills)?;
     }
+    // A frame that is not shown leaves its texts to be replaced by the next one's.
+    shown.retain(|shapes| !shapes.texts.is_empty());
+    *TEXTS.lock().unwrap_or_else(PoisonError::into_inner) = shown;
     Ok(())
+}
+
+/// Draws the texts of the frame's pieces on the frame (its surface locked), at the frame's end,
+/// and forgets them.
+pub(crate) fn draw_texts(o: Owners<'static>) {
+    let shown = std::mem::take(&mut *TEXTS.lock().unwrap_or_else(PoisonError::into_inner));
+    for shapes in shown {
+        for run in &shapes.texts {
+            crate::gfx::notice_text::draw_run(o, run);
+        }
+    }
 }
 
 #[cfg(test)]

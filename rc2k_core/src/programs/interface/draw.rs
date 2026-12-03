@@ -10,7 +10,8 @@ use rc2k_program::draw::{DrawCmd, Point, RectF, Valid, arc_vertices};
 use rc2k_program::hud::INPUT_ALL;
 use rc2k_program::limits::{
     MAX_CLIP_DEPTH, MAX_COORDINATE, MAX_DRAW_COMMANDS, MAX_DRAW_TEXT_CHARS, MAX_HUD_OUTPUT_BYTES,
-    MAX_POLY_POINTS, MAX_RATE_DIVISOR, MAX_VALID_FRAMES, MAX_VERTICES_PER_VIEW, MIN_POLY_POINTS,
+    MAX_POLY_POINTS, MAX_RATE_DIVISOR, MAX_TEXT_SIZE, MAX_VALID_FRAMES, MAX_VERTICES_PER_VIEW,
+    MIN_POLY_POINTS, MIN_TEXT_SIZE,
 };
 use rc2k_program::tags::interface as tag;
 
@@ -236,7 +237,13 @@ fn check_command(
             rect(dst)?;
             4
         }
-        DrawCmd::Text { font, text, at, .. } => {
+        DrawCmd::Text {
+            font,
+            text,
+            at,
+            size: height,
+            ..
+        } => {
             if *font >= context.fonts {
                 return Err(Refusal::new(format!(
                     "draws in font {font}, of the {} there are",
@@ -244,7 +251,18 @@ fn check_command(
                 )));
             }
             check_text("drawn text", text, MAX_DRAW_TEXT_CHARS, false, false)?;
+            if let Some(c) = text.chars().find(|c| !(c.is_ascii_graphic() || *c == ' ')) {
+                return Err(Refusal::new(format!(
+                    "draws the character U+{:04X}, which the game's fonts have not (letters, digits, punctuation and spaces of ASCII)",
+                    u32::from(c)
+                )));
+            }
             point(at)?;
+            if !(MIN_TEXT_SIZE..=MAX_TEXT_SIZE).contains(height) {
+                return Err(Refusal::new(format!(
+                    "draws text {height} units high, not {MIN_TEXT_SIZE} to {MAX_TEXT_SIZE}"
+                )));
+            }
             4 * text.chars().count() as u32
         }
         DrawCmd::Clip(r) => {
@@ -331,6 +349,7 @@ mod tests {
                 font: 2,
                 text: "Hi!".into(),
                 at: p(1.0, 1.0),
+                size: 20.0,
                 align: TextAlign::Left,
                 color: [9; 4],
             },
@@ -498,6 +517,7 @@ mod tests {
             font,
             text: t.into(),
             at: p(0.0, 0.0),
+            size: 20.0,
             align: TextAlign::Right,
             color: [0; 4],
         };
@@ -505,6 +525,20 @@ mod tests {
         assert!(refused(&[text(3, "ok")]));
         assert!(refused(&[text(0, "")]));
         assert!(refused(&[text(0, "a\u{202E}")]));
+        assert!(refused(&[text(0, "caf\u{e9}")]));
+        assert!(!refused(&[text(0, "ENGINE 100% (ok)")]));
+        let sized = |size| DrawCmd::Text {
+            font: 0,
+            text: "ok".into(),
+            at: p(0.0, 0.0),
+            size,
+            align: TextAlign::Left,
+            color: [0; 4],
+        };
+        assert!(!refused(&[sized(MIN_TEXT_SIZE), sized(MAX_TEXT_SIZE)]));
+        assert!(refused(&[sized(MIN_TEXT_SIZE - 1.0)]));
+        assert!(refused(&[sized(MAX_TEXT_SIZE + 1.0)]));
+        assert!(refused(&[sized(f32::NAN)]));
         assert!(refused(&[text(0, "a\nb")]));
         assert!(refused(&[text(0, &"x".repeat(MAX_DRAW_TEXT_CHARS + 1))]));
     }
@@ -539,6 +573,7 @@ mod tests {
             font: 0,
             text: "x".repeat(MAX_DRAW_TEXT_CHARS),
             at: p(0.0, 0.0),
+            size: 20.0,
             align: TextAlign::Left,
             color: [0; 4],
         };

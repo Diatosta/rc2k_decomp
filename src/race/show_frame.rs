@@ -34,6 +34,8 @@ pub fn show_frame(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), 
             o.gfx,
         )
     }?;
+    // A mod's texts, under the game's own notices.
+    crate::programs::hud::draw_texts(o);
     crate::race::part_notices::draw(race, o)?;
     crate::net::left::draw(o)?;
     crate::programs::session::draw(o);
