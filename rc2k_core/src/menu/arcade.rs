@@ -6,6 +6,28 @@ use crate::Invalid;
 /// The arcade's levels, 1 .. 5.
 pub const LEVELS: u32 = 5;
 
+/// The first level of the mods' rallies: the game's levels are 0 .. 5 (the arcade's first is the
+/// menu's "start" item, the others its levels 1 .. 5).
+pub const FIRST_MOD_LEVEL: u32 = 6;
+
+/// The most mod rallies the arcade's level choice has room for (items 7 to 12 of its menu).
+pub const MOST_MOD_LEVELS: usize = 6;
+
+/// The mod rally (its place among the mods' rallies) an arcade level is, if it is one.
+pub fn mod_rally_of_level(level: u32) -> Option<usize> {
+    level
+        .checked_sub(FIRST_MOD_LEVEL)
+        .map(|k| k as usize)
+        .filter(|&k| k < MOST_MOD_LEVELS)
+}
+
+/// The arcade level of the game that has the rally of a track (its place in the game's stage
+/// table, six to a rally): a mod rally's rivals and start shares are that level's. The levels
+/// run from the sixth rally (level 0) down to the first (level 5).
+pub fn rival_level(track: u32) -> u32 {
+    LEVELS.saturating_sub((track / 6).min(LEVELS))
+}
+
 /// The cheat "Unlock Arcade": bit 0 of the cheats.
 pub(crate) const UNLOCK_ARCADE: u32 = 1;
 
@@ -61,5 +83,24 @@ mod tests {
         assert!(first_win(0) && !first_win(1));
         assert_eq!(levels_left(1), 4);
         assert_eq!(levels_left(6), u32::MAX);
+    }
+
+    #[test]
+    fn the_mods_levels_follow_the_games() {
+        assert_eq!(mod_rally_of_level(5), None);
+        assert_eq!(mod_rally_of_level(6), Some(0));
+        assert_eq!(mod_rally_of_level(11), Some(5));
+        assert_eq!(mod_rally_of_level(12), None);
+    }
+
+    #[test]
+    fn a_mod_rallys_rivals_are_those_of_the_level_of_its_first_stages_rally() {
+        // Track 0 is in the stage table's first rally, which is the arcade's level 5; the sixth
+        // rally (tracks 30 .. 35) is its level 0.
+        assert_eq!(rival_level(0), 5);
+        assert_eq!(rival_level(5), 5);
+        assert_eq!(rival_level(6), 4);
+        assert_eq!(rival_level(30), 0);
+        assert_eq!(rival_level(35), 0);
     }
 }

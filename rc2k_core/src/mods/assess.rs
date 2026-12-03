@@ -10,6 +10,7 @@ use super::manifest::Manifest;
 use super::overlay::{ARCHIVE_ENDING, FOLDER, checked_key};
 use super::rally::{Place, Rally, id_of_key};
 use super::stage::{self, StageDef};
+use crate::race::car_def::{CarFile, CarPatch, NewCar, stem_of_key};
 
 /// A mod that passed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,6 +27,10 @@ pub struct Accepted {
     pub rallies: Vec<Rally>,
     /// The stages the mod adds (`stages/<id>/`), in the order of their names.
     pub stages: Vec<StageDef>,
+    /// The changes to the game's cars (`cars/<NN>.toml`), in the order of their file names.
+    pub cars: Vec<CarPatch>,
+    /// The cars the mod adds (`cars/<id>.toml`), in the order of their file names.
+    pub new_cars: Vec<NewCar>,
 }
 
 /// What the overlay's resolved path may hold at most (the game's path buffer).
@@ -141,6 +146,7 @@ pub fn assess(found: &Found<'_>, base_len: usize, read: &mut Read<'_>) -> Result
     }
     let stages = stages_of(&manifest.id, &behaviour)?;
     let rallies = rallies_of(&manifest.id, &behaviour, &stages)?;
+    let (cars, new_cars) = cars_of(&behaviour)?;
     let mut holds: Vec<(Area, usize)> = Vec::new();
     for (_, key) in &keyed {
         let area = Area::of(key);
@@ -158,6 +164,8 @@ pub fn assess(found: &Found<'_>, base_len: usize, read: &mut Read<'_>) -> Result
         fingerprint,
         rallies,
         stages,
+        cars,
+        new_cars,
     })
 }
 
@@ -227,6 +235,26 @@ fn rallies_of(
             Ok(rally)
         })
         .collect()
+}
+
+/// The car patches and the new cars among the mod's data files; the first reason one is not a
+/// file the game can use.
+fn cars_of(behaviour: &[(String, Vec<u8>)]) -> Result<(Vec<CarPatch>, Vec<NewCar>), String> {
+    let mut found: Vec<(&str, &[u8])> = behaviour
+        .iter()
+        .filter_map(|(key, bytes)| Some((stem_of_key(key)?, bytes.as_slice())))
+        .collect();
+    found.sort_unstable_by_key(|(stem, _)| *stem);
+    let (mut patches, mut added) = (Vec::new(), Vec::new());
+    for (stem, bytes) in found {
+        let text = std::str::from_utf8(bytes)
+            .map_err(|_| format!("cars/{stem}.toml is not UTF-8 text"))?;
+        match CarFile::parse(stem, text)? {
+            CarFile::Patch(patch) => patches.push(patch),
+            CarFile::New(car) => added.push(car),
+        }
+    }
+    Ok((patches, added))
 }
 
 /// "3 pictures, 1 course files": the kinds a mod holds, for a line.
@@ -574,5 +602,62 @@ mod tests {
         let rally = rally.replace("\"flat\"", "\"hills\"");
         let e = with_stage(&[("rallies/r.toml", rally.into_bytes())]).unwrap_err();
         assert!(e.contains("no stage `hills`"), "{e}");
+    }
+
+    #[test]
+    fn car_patches_are_read_in_the_order_of_their_names_and_belong_to_the_fingerprint() {
+        let m = with_rallies(&[
+            ("cars/12.toml", "[spec]\nengine_top = 9000\n"),
+            ("cars/03.toml", "[flags]\ngets_mud = false\n"),
+        ])
+        .unwrap();
+        let cars: Vec<_> = m.cars.iter().map(|c| c.car).collect();
+        assert_eq!(cars, [3, 12]);
+        let other = with_rallies(&[
+            ("cars/12.toml", "[spec]\nengine_top = 9001\n"),
+            ("cars/03.toml", "[flags]\ngets_mud = false\n"),
+        ])
+        .unwrap();
+        assert_ne!(m.fingerprint, other.fingerprint);
+    }
+
+    #[test]
+    fn a_bad_car_patch_refuses_its_whole_mod_naming_the_file() {
+        let e = with_rallies(&[("cars/12.toml", "[spec]\ngear_count = 9\n")]).unwrap_err();
+        assert!(
+            e.contains("cars/12.toml") && e.contains("gear_count"),
+            "{e}"
+        );
+    }
+
+    const NEW_CAR: &str = "[car]\nname = \"Fast Clone\"\nmodel = 3\n[spec]\nengine_top = 9000\n";
+
+    #[test]
+    fn new_cars_are_read_beside_the_patches_and_belong_to_the_fingerprint() {
+        let m = with_rallies(&[
+            ("cars/b_car.toml", NEW_CAR),
+            ("cars/03.toml", "[flags]\ngets_mud = false\n"),
+            ("cars/a_car.toml", NEW_CAR),
+        ])
+        .unwrap();
+        assert_eq!(m.cars.len(), 1);
+        let ids: Vec<_> = m.new_cars.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(ids, ["a_car", "b_car"]);
+        let other = with_rallies(&[
+            ("cars/b_car.toml", &NEW_CAR.replace("9000", "9100")),
+            ("cars/03.toml", "[flags]\ngets_mud = false\n"),
+            ("cars/a_car.toml", NEW_CAR),
+        ])
+        .unwrap();
+        assert_ne!(m.fingerprint, other.fingerprint);
+    }
+
+    #[test]
+    fn a_bad_new_car_refuses_its_whole_mod_naming_the_file() {
+        let e = with_rallies(&[("cars/a_car.toml", &NEW_CAR.replace("3", "40"))]).unwrap_err();
+        assert!(
+            e.contains("cars/a_car.toml") && e.contains("car.model"),
+            "{e}"
+        );
     }
 }

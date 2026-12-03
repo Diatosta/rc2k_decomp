@@ -79,11 +79,11 @@ fn run(o: Owners<'static>) -> Result<(), Refused> {
     if session.flags.quitting.is_set() {
         // Saved on this way out too (fixed: `wiki/Fixed-bugs.md`, "Options lost when the game
         // is closed by its window").
-        crate::saves::save_game_data::save_in_game(o, saves)?;
+        crate::saves::save_game_data::save_in_game(o)?;
         log_line(c"Leaving main loop...");
         return Ok(());
     }
-    crate::saves::save_game_data::save_in_game(o, saves)?;
+    crate::saves::save_game_data::save_in_game(o)?;
     crate::saves::free_best_times::free_in_game(saves)?;
     quit_and_leave(SlotOwners::of(o))
 }

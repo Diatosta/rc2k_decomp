@@ -8,6 +8,7 @@ use crate::audio::names_store::NameList;
 use crate::memory::session::{GameThread, Run};
 use crate::menu::cars_store::car_handle;
 use crate::menu::texts_store::{MenuText, SpeechRow};
+use rc2k_core::menu::car_lists;
 pub use rc2k_core::menu::car_lists::CarList;
 use std::cell::{Ref, RefCell, RefMut};
 
@@ -729,11 +730,64 @@ impl MenuLists {
     }
 }
 
+/// The most entries a list of cars is read through before its end mark.
+const MOST_LIST_ENTRIES: u32 = 0x100;
+
 impl MenuLists {
     /// A list of cars, from its first entry to the end of these lists: a list is read on to its
     /// end mark, and a list of one shown twice (menu 0xE) is read on past its field into the
-    /// next.
+    /// next. The lists the player chooses a car from also hold the cars the mods in the menus
+    /// add, after the game's: they are read here, not kept in the lists, which the saved games
+    /// and the options keep as the game's.
     pub fn car_entry(
+        &self,
+        parts: CarListParts,
+        list: CarList,
+        n: u32,
+    ) -> Result<u32, crate::errors::BadInput> {
+        let added = Self::added_cars(list);
+        if added == 0 {
+            return self.stored_car_entry(parts, list, n);
+        }
+        let own = self.stored_list_len(parts, list)?;
+        match car_lists::entry_among(own, added, n) {
+            car_lists::Entry::Kept(n) => self.stored_car_entry(parts, list, n),
+            car_lists::Entry::Added(k) => Ok(crate::menu::cars_store::car_handle(
+                rc2k_core::race::car_def::CARS + k as usize,
+            )),
+            car_lists::Entry::End => Ok(u32::MAX),
+        }
+    }
+
+    /// How many cars the mods in the menus add to `list`: none to the lists that are not a choice
+    /// of the player's car (the A8 championship's, the cars shown, the cars won).
+    fn added_cars(list: CarList) -> u32 {
+        match list {
+            CarList::First
+            | CarList::Second
+            | CarList::WithClio
+            | CarList::Championship
+            | CarList::Cheat => crate::mods::menu_new_car_count() as u32,
+            CarList::A8 | CarList::Shown | CarList::NetFirst | CarList::NetWithClio => 0,
+        }
+    }
+
+    /// The entries of `list` before its first end mark.
+    fn stored_list_len(
+        &self,
+        parts: CarListParts,
+        list: CarList,
+    ) -> Result<u32, crate::errors::BadInput> {
+        for n in 0..MOST_LIST_ENTRIES {
+            if self.stored_car_entry(parts, list, n)? == u32::MAX {
+                return Ok(n);
+            }
+        }
+        Err(crate::errors::BadInput("a list of cars without its end"))
+    }
+
+    /// Entry `n` of a list of cars as it is kept.
+    fn stored_car_entry(
         &self,
         parts: CarListParts,
         list: CarList,
@@ -769,9 +823,9 @@ impl MenuLists {
     /// Where a list of cars is among `runs_from_map_overlays`.
     fn car_list_start(list: CarList) -> usize {
         match list {
-            CarList::First => 18,
+            CarList::First | CarList::NetFirst => 18,
             CarList::Second => 22,
-            CarList::WithClio => 19,
+            CarList::WithClio | CarList::NetWithClio => 19,
             CarList::Championship => 16,
             CarList::A8 => 17,
             CarList::Cheat => 34,

@@ -106,6 +106,7 @@ loading picture shows while it happens, and a change of pictures, models or data
 | menu models, car models, scenery models, course files, data files | the menu's scene: the menu and car-choice models, the kinds' tables; the course list for course files |
 | sounds | the menus' sounds (the sounds of a race are loaded by the race) |
 | rallies a mod adds (data files) | the stage choice's rallies, their best times and records (the file `var/rc2k_mods.toml` is written first) |
+| car patches, new cars, other behaviour files | the game's records in use (see below) |
 | tunes, films, maps, unused files | nothing: each is read when it is played or shown |
 | screens (pictures) | read each time the screen is shown, so they are seen at once |
 
@@ -225,14 +226,44 @@ and the reason. The rally's content id is `<mod id>:<id>`.
 
 Where it shows: in the stage choice of a single rally and of the time trial, after the game's six rallies (the same
 in both stage sets; the stage panel's "stage 3/6" is the original stage's own number in its rally). The stage page's
-direction for each stage is the rally's, not the set's. The arcade's levels and the championship are the game's own:
-they do not list mod rallies.
+direction for each stage is the rally's, not the set's. The championship is the game's own: it does not list mod
+rallies.
+
+**In the arcade**: the level choice has an object for each of the first six rallies of the mods in force, after the
+game's six (the numbers 1 to 6 again, the rally's name under them). Such a level is open from the start, sets no "level
+won" mark and gives no secret car; its six stages are played in the order and direction the rally has (the cheat that
+turns the arcade's stages round turns them round too), and winning or losing it ends the event, as the game's last
+level does (a lost one can be retried first). Its rivals and start shares are those of the game's arcade level of the
+rally its first stage is in. Its ten best arcade scores are kept, with the rally's stage times, in `var/rc2k_mods.toml`
+(see below); the stage times are the rally's own, shared with the single rally and the time trial. More than six
+rallies are in the stage choice but not in the arcade.
 
 Records: `var/rc2k_mods.toml` keeps, for each rally, the ten best times of each stage in the four tables the stage
-pages and races use, and the stage's two record holders, under the content id and the mod's fingerprint. A rally of a
+pages and races use, and the stage's two record holders, and the ten best arcade scores (`scores`, a file without them
+makes them up), under the content id and the mod's fingerprint. A rally of a
 mod with other behaviour files starts with fresh made-up records, as the game does at first; the old ones are
 replaced when the new are saved, and the game's own `hst.dat` and options are never touched. The file is written
 with the game's other records and kept with the web build's saves.
+
+## Records while mods change play
+
+A mod changes how the game's own stages and cars play when it has a car patch, a new car, or any file of the kinds
+that decide play (courses, scenery and car models, data files) other than its rally files. While such mods are in
+force, nothing is written into the game's own record files (`var/hst.dat` and the record tables of the options): the
+best times, scores, championship rally times and record holders of the stages are the set's own, kept in
+`var/rc2k_mods.toml` (one `[[game]]` for each set: the mods in force that change play, in order, with their
+fingerprints) and shown in place of the game's. A set that was never played starts with made-up records, as the game's
+did at its first run; a mod with other behaviour files is another set. The game's own records come back, as they were,
+when the set is empty. A mod's rally keeps its records under its own fingerprint mixed with those of the other mods
+in force that change play. Codes of the save-code page carry the game's own records. A mod that only adds rallies or
+changes looks and sounds leaves the game's records in use. The table of a time keeps the car that set it, a new car
+included; its picture is its model's.
+
+## Cars
+
+A mod's `cars/<NN>.toml` changes figures of one of the game's cars (power, grip, gears, lights, mud), and a `cars/<id>.toml`
+adds a car made from one of the game's (its name, its figures): [Car files](Car-files). Both change play, so they are part
+of the fingerprint. A mod's new cars are up to 14 in all, with the rallies' limit of 256 as the texts' room.
 
 ## Why a mod is refused
 

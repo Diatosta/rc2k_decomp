@@ -15,7 +15,11 @@ use crate::saves::owner::Saves;
 const WRITTEN: [usize; 6] = [1, 2, 3, 4, 7, 8];
 
 /// On the game's own file and tables: true if the file was opened and every write worked.
-pub fn in_game(saves: &Saves) -> Result<bool, Refused> {
+pub fn in_game(o: crate::owners::Owners<'static>) -> Result<bool, Refused> {
+    crate::saves::game_records::as_the_game(o, || write_tables(o.saves))
+}
+
+fn write_tables(saves: &Saves) -> Result<bool, Refused> {
     let best_times = &saves.best_times;
     if [best_times.allocated.get(), best_times.loaded.get()] != [1, 1] {
         return Ok(false);

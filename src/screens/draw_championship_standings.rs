@@ -45,7 +45,7 @@ pub fn draw_championship_standings(
                 name: held_name(e.name_text())?,
                 points: e.overall,
                 nation: e.nation,
-                car: e.car,
+                car: crate::race::active_cars::model_of(e.car),
             })
         })
         .collect::<Result<_, BadInput>>()?;

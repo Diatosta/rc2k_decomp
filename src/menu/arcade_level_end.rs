@@ -24,6 +24,13 @@ pub fn arcade_level_end(
         play.arcade.write().retry = 1u32;
         return Ok(());
     }
+    // A mod's level opens nothing and gives no car: it ends with its results.
+    if play.arcade.read().level >= rc2k_core::menu::arcade::FIRST_MOD_LEVEL {
+        crate::sound::play_tune_6::play_tune_6(entry.owners);
+        run_screen(ScreenId::ArcadeLevelEndResults, entry)?;
+        crate::saves::save_game_data::save_in_game(entry.owners)?;
+        return Ok(());
+    }
     let level = won_level(play.arcade.read().level)?;
     crate::sound::play_tune_6::play_tune_6(entry.owners);
     crate::menu::arcade_finale::arcade_finale(entry.owners)?;
@@ -36,6 +43,6 @@ pub fn arcade_level_end(
             crate::saves::list_car_numbers::list_car_numbers_in(menus).map_err(Refused::from)
         })?;
     }
-    crate::saves::save_game_data::save_in_game(entry.owners, entry.owners.saves)?;
+    crate::saves::save_game_data::save_in_game(entry.owners)?;
     Ok(())
 }

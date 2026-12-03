@@ -264,6 +264,8 @@ failed = "Não foi possível expulsar o jogador."
 # A palavra-passe da rede: a linha no ecrã das definições, a recusa mostrada a quem entra e a
 # marca antes do nome de uma sessão trancada.
 [network]
+mod_car = "O seu carro, {}, vem de um mod e não pode entrar num jogo em rede: as outras máquinas não o têm. Escolha um dos carros do jogo."
+mods = "Um jogo em rede usa os percursos e carros do próprio jogo, e estes mods ligados mudam o jogo: {}. Desligue-os na página dos mods (Opções, Avançadas) para jogar em rede."
 password = "palavra-passe do anfitrião"
 password_refused = "Sessão trancada: palavra-passe errada ou em falta."
 lock_mark = "[trancada] "

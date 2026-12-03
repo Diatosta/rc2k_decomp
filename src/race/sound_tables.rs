@@ -265,12 +265,14 @@ fn set_up_objects(
         let player_cars = sound.race.sounds().player_cars;
         let first = crate::sound::store::SoundObject::of(sound, player_cars[0])?;
         first.borrow_mut().sound_offset = 0;
-        first.borrow_mut().kind = shared.state.settings.car_kind_current.get();
+        first.borrow_mut().kind =
+            crate::race::active_cars::model_of(shared.state.settings.car_kind_current.get());
         first.borrow_mut().cue_queue.first = shared.state.settings.cars[0].codriver_sex.get();
         if sound.threads.shared.one_player.get() != 1 {
             let second = crate::sound::store::SoundObject::of(sound, player_cars[1])?;
             second.borrow_mut().sound_offset = 1;
-            second.borrow_mut().kind = shared.state.settings.car_kind_first.get();
+            second.borrow_mut().kind =
+                crate::race::active_cars::model_of(shared.state.settings.car_kind_first.get());
             second.borrow_mut().cue_queue.first = shared.state.settings.cars[1].codriver_sex.get();
         }
         for k in 2..heard as usize {
@@ -279,10 +281,11 @@ fn set_up_objects(
             if let Some(kinds) = every_car {
                 // The replay's cars past the first two have no settings of their own: their
                 // models are the file's, their co-driver is not heard.
-                extra.borrow_mut().kind = kinds[k];
+                extra.borrow_mut().kind = crate::race::active_cars::model_of(kinds[k]);
                 extra.borrow_mut().cue_queue.first = 0;
             } else {
-                extra.borrow_mut().kind = shared.state.car_kind(k).get();
+                extra.borrow_mut().kind =
+                    crate::race::active_cars::model_of(shared.state.car_kind(k).get());
                 extra.borrow_mut().cue_queue.first = shared.state.car(k).codriver_sex.get();
             }
         }

@@ -22,12 +22,10 @@ pub fn arcade_finale(o: Owners<'static>) -> Result<(), Refused> {
         .results
         .finish_player
         .set(first.race_number);
-    race.shared.state.results.finish_kind.set(first.car_number);
-    race.shared
-        .state
-        .settings
-        .car_kind_current
-        .set(first.car_number);
+    // The finale shows the car as its model: a mod's car may not be there later.
+    let car = crate::race::active_cars::model_of(first.car_number);
+    race.shared.state.results.finish_kind.set(car);
+    race.shared.state.settings.car_kind_current.set(car);
     race.shared.state.settings.kept.set(0);
     let level = play.arcade.read().level;
     race.shared

@@ -8,7 +8,7 @@ use super::x87::{fistp64, hold_low, loaded};
 use crate::Invalid;
 
 /// The highest kind with a record.
-pub const LAST_KIND: u32 = 0x21;
+pub const LAST_KIND: u32 = crate::race::car_def::MAX_CARS as u32 - 1;
 /// A record's size in bytes.
 pub const RECORD_LEN: u32 = 0xB0;
 /// The kinds below which the whole figures come from the constants.

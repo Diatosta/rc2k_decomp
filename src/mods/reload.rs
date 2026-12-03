@@ -9,7 +9,9 @@
 //! - the front end's scene (`scene::set_up_front_end_scene`: the menu models and the car models
 //!   the car choice shows, their textures, the kinds' tables `objsinfo`, `carsinfo`, `frntinfo`,
 //!   `extrinfo`);
-//! - the rallies' tables and records (`saves::mod_records`).
+//! - the players' cars, which were one of a mod that is gone;
+//! - the records in use: the rallies' tables and records, and the game's own records while mods
+//!   that change its play are in force (`saves::mod_records`, `saves::game_records`).
 //!
 //! What a screen, a film, a tune, a map or a race loads when it is shown or starts needs no
 //! reading here: its file is looked for in the overlay then. The sounds, models, courses and
@@ -19,11 +21,13 @@ use crate::errors::Refused;
 use crate::owners::Owners;
 use rc2k_core::mods::switch::Reloads;
 
-/// What changed read again. `rallies`: the rallies the mods in force add are not the same.
-pub(super) fn run(o: Owners<'static>, reloads: Reloads, rallies: bool) -> Result<(), Refused> {
+/// What changed read again. `records`: the rallies the mods in force add, or the mods in force
+/// that change the game's play, are not the same, so the records in use are not.
+pub(super) fn run(o: Owners<'static>, reloads: Reloads, records: bool) -> Result<(), Refused> {
     crate::program_log::log(&format!(
-        "mods: reading again {reloads:?}, rallies {rallies}"
+        "mods: reading again {reloads:?}, records {records}"
     ));
+    super::reset_stale_cars(o)?;
     if reloads.language {
         language(o)?;
     }
@@ -33,7 +37,7 @@ pub(super) fn run(o: Owners<'static>, reloads: Reloads, rallies: bool) -> Result
     if reloads.sounds {
         sounds(o)?;
     }
-    if rallies {
+    if records {
         crate::saves::mod_records::set_up_again(o)?;
     }
     if reloads.scene {

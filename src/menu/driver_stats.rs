@@ -52,14 +52,17 @@ fn player_and_table<'a>(
     Ok((p, car_table(menus, p)?))
 }
 
-/// The player `p`'s car's table (the car table's row for the car; car 0x21 as 0x17).
+/// The player `p`'s car's table (the car table's row for the car; the Clio as car 0x17).
 pub fn car_table(
     menus: &Menus,
     p: PlayerCell,
 ) -> Result<crate::menu::cars_store::DescriptionTable, BadInput> {
-    let car = match p.get().car_number {
-        0x21 => 0x17,
-        c => c,
+    // The Clio, and a car a mod makes from it, has the rally car's table.
+    let car = p.get().car_number;
+    let car = if crate::race::active_cars::model_of(car) == 0x21 {
+        0x17
+    } else {
+        car
     };
     // Entries up to 0xFF are possible, past the table's 34: refused there.
     crate::menu::cars_store::description_table(

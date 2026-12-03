@@ -11,10 +11,12 @@ use crate::menu::load_background::load_background_in;
 use crate::menu::owner::Menus;
 use crate::text::draw_text::GameCanvas;
 
-/// The car of the entry shown, 0x21 counting as 0x17.
+/// The car of the entry shown, 0x21 counting as 0x17; a car a mod adds shows its model's pictures.
 pub fn shown_car(menus: &Menus) -> Result<u32, Refused> {
     let car = read(menus, shown_description(menus)?)?.car;
-    Ok(rc2k_core::menu::slides::picture_car(car))
+    Ok(rc2k_core::menu::slides::picture_car(
+        crate::race::active_cars::model_of(car),
+    ))
 }
 
 pub fn load_car_background(

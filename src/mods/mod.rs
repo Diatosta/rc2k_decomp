@@ -22,11 +22,12 @@ use rc2k_core::mods::fingerprint::Fingerprint;
 use rc2k_core::mods::id::ContentId;
 use rc2k_core::mods::manifest::Version;
 use rc2k_core::mods::overlay::{FOLDER, Overlay};
+use rc2k_core::mods::play_set::PlaySet;
 use rc2k_core::mods::rally::{Direction, Place, STAGES};
 use rc2k_core::mods::record::ModRecord;
 use rc2k_core::mods::settings::ModList;
 use rc2k_core::mods::stage::StageDef;
-use rc2k_core::mods::switch::{Reloads, changed_areas, room_for_rallies};
+use rc2k_core::mods::switch::{Reloads, changed_areas, room_for_cars, room_for_rallies};
 use rc2k_core::stage_edit::edits::EditList;
 use rc2k_core::stage_edit::merge::{ModLists, merge};
 use std::collections::BTreeMap;
@@ -160,17 +161,20 @@ fn choose<'a>(folders: &[Folder], wanted: impl IntoIterator<Item = &'a str>) -> 
             .filter(|f| !left_out.iter().any(|(id, _)| *id == f.id))
             .collect();
         // The first mod whose rallies do not fit.
-        let mut rallies = 0;
-        let no_room =
-            kept.iter().find_map(
-                |f| match room_for_rallies(rallies, accepted(f).rallies.len()) {
-                    Ok(()) => {
-                        rallies += accepted(f).rallies.len();
-                        None
-                    }
-                    Err(why) => Some((f.id.clone(), why)),
-                },
-            );
+        let (mut rallies, mut cars) = (0, 0);
+        let no_room = kept.iter().find_map(|f| {
+            let m = accepted(f);
+            match room_for_rallies(rallies, m.rallies.len())
+                .and_then(|()| room_for_cars(cars, m.new_cars.len()))
+            {
+                Ok(()) => {
+                    rallies += m.rallies.len();
+                    cars += m.new_cars.len();
+                    None
+                }
+                Err(why) => Some((f.id.clone(), why)),
+            }
+        });
         // The mods whose edit lists clash with an earlier mod's.
         let lists: Vec<(usize, ModLists<'_>)> = kept
             .iter()
@@ -276,6 +280,10 @@ pub fn start() {
     }
     crate::files::mod_overlay::set(chosen.overlay);
     set_archives(&folders, &chosen.ids);
+    crate::race::active_cars::put_in_force(
+        &car_patches_of(&folders, &chosen.ids),
+        &new_cars_of(&folders, &chosen.ids),
+    );
     *state() = Some(State {
         folders,
         list,
@@ -569,7 +577,8 @@ pub struct RallyStage {
 pub struct ModRally {
     /// `mod:rally`.
     pub id: rc2k_core::mods::id::ContentId,
-    /// The behaviour fingerprint of the mod it comes from.
+    /// The behaviour fingerprint of the mod it comes from, mixed with those of the other mods in
+    /// force that change the game's play: what its records are kept under.
     pub fingerprint: Fingerprint,
     pub rally: rc2k_core::mods::rally::Rally,
     /// Each stage as it is driven.
@@ -586,16 +595,43 @@ pub fn rallies() -> Vec<ModRally> {
     rallies_of(&s.folders, &s.menus)
 }
 
-/// The rallies of the mods `ids`, in order.
+/// Whether the mod changes how the game's own stages and cars play (`play_set`).
+fn alters_game(accepted: &Accepted) -> bool {
+    rc2k_core::mods::play_set::alters_game_play(accepted.keys.iter().map(String::as_str))
+}
+
+/// The mods of `ids` that change the game's own play, with their fingerprints.
+fn play_set_of(folders: &[Folder], ids: &[String]) -> PlaySet {
+    PlaySet::new(
+        ids.iter()
+            .filter_map(|id| accepted_of(folders, id))
+            .filter(|m| alters_game(m))
+            .map(|m| (m.manifest.id.clone(), m.fingerprint))
+            .collect(),
+    )
+}
+
+/// The mods in force in the menus that change the game's own play: while there are any, the
+/// game's own records are left alone (`saves::game_records`).
+pub fn play_set() -> PlaySet {
+    let guard = state();
+    guard
+        .as_ref()
+        .map_or_else(PlaySet::default, |s| play_set_of(&s.folders, &s.menus))
+}
+
+/// The rallies of the mods `ids`, in order. A rally keeps its records under its mod's fingerprint,
+/// mixed with those of the other mods of `ids` that change the game's play.
 fn rallies_of(folders: &[Folder], ids: &[String]) -> Vec<ModRally> {
     let stages = stages_in(folders, ids);
+    let set = play_set_of(folders, ids);
     ids.iter()
         .filter_map(|id| accepted_of(folders, id))
         .flat_map(|accepted| {
-            let stages = &stages;
+            let (stages, set) = (&stages, &set);
             accepted.rallies.iter().map(move |rally| ModRally {
                 id: rally.content_id(&accepted.manifest.id),
-                fingerprint: accepted.fingerprint,
+                fingerprint: set.rally_fingerprint(&accepted.manifest.id, accepted.fingerprint),
                 rally: rally.clone(),
                 stages: std::array::from_fn(|n| {
                     let stage = &rally.stages[n];
@@ -620,18 +656,119 @@ fn rallies_of(folders: &[Folder], ids: &[String]) -> Vec<ModRally> {
         .collect()
 }
 
+/// The changes to the game's cars the mods `ids` bring, in the mods' order.
+fn car_patches_of(folders: &[Folder], ids: &[String]) -> Vec<rc2k_core::race::car_def::CarPatch> {
+    ids.iter()
+        .filter_map(|id| accepted_of(folders, id))
+        .flat_map(|accepted| accepted.cars.iter().cloned())
+        .collect()
+}
+
+/// The cars the mods `ids` add, in the mods' order: the car numbered `34 + k` is the `k`th.
+fn new_cars_iter<'a>(
+    folders: &'a [Folder],
+    ids: &'a [String],
+) -> impl Iterator<Item = rc2k_core::race::car_def::ModCar> + 'a {
+    ids.iter()
+        .filter_map(|id| accepted_of(folders, id))
+        .flat_map(|accepted| {
+            accepted
+                .new_cars
+                .iter()
+                .map(|car| rc2k_core::race::car_def::ModCar {
+                    id: car.content_id(&accepted.manifest.id),
+                    car: car.clone(),
+                })
+        })
+}
+
+fn new_cars_of(folders: &[Folder], ids: &[String]) -> Vec<rc2k_core::race::car_def::ModCar> {
+    new_cars_iter(folders, ids).collect()
+}
+
+/// How many cars the mods in force in the menus add.
+pub fn menu_new_car_count() -> usize {
+    let guard = state();
+    guard.as_ref().map_or(0, |s| {
+        s.menus
+            .iter()
+            .filter_map(|id| accepted_of(&s.folders, id))
+            .map(|m| m.new_cars.len())
+            .sum()
+    })
+}
+
+/// The `place`th car the mods in force in the menus add, in the mods' order: the car numbered
+/// `34 + place` (the same as the cars in force when nothing aside is played).
+pub fn menu_new_car(place: usize) -> Option<rc2k_core::race::car_def::ModCar> {
+    let guard = state();
+    let s = guard.as_ref()?;
+    new_cars_iter(&s.folders, &s.menus).nth(place)
+}
+
+/// A player whose car is one a mod added that is not in force (the mod is switched off or gone,
+/// or the options were saved with it) has the game's first car again, with its class.
+pub fn reset_stale_cars(o: Owners<'static>) -> Result<(), Refused> {
+    let count = crate::race::active_cars::count() as u32;
+    for record in &o.menus.play.slots.records {
+        if record.get().car_number < count {
+            continue;
+        }
+        let first = crate::menu::cars_store::car_entry(o.menus, 0)?;
+        let car = crate::menu::cars_store::description(&o.menus.cars.table, first)?;
+        record.update(|p| p.take_car(car.car, car.class));
+    }
+    Ok(())
+}
+
+/// How many rallies the mods in force in the menus add.
+pub fn rally_count() -> usize {
+    let guard = state();
+    guard.as_ref().map_or(0, |s| {
+        s.menus
+            .iter()
+            .filter_map(|id| accepted_of(&s.folders, id))
+            .map(|m| m.rallies.len())
+            .sum()
+    })
+}
+
 /// The first text id of a rally's name: the rally's place in `rallies()` after it.
 pub fn rally_name_id(place: usize) -> u32 {
     rc2k_core::strings::own::MOD_FIRST + place as u32
 }
 
-/// The text of a mod's text id (a rally's name, as the game's text is: Windows-1252, ASCII
-/// here as `Rally::parse` demands); nothing for an id no mod gives.
+/// The text of a mod's text id (a rally's or a new car's name, as the game's text is:
+/// Windows-1252, ASCII here as `Rally::parse` and `NewCar::parse` demand); nothing for an id no
+/// mod gives.
 pub fn text(id: u32) -> Vec<u8> {
-    let place = (id - rc2k_core::strings::own::MOD_FIRST) as usize;
+    use rc2k_core::race::car_def::DESCRIPTION_LINES;
+    use rc2k_core::strings::own::{MOD_CAR_DESCRIPTION, MOD_CAR_FIRST, MOD_CAR_LAST, MOD_FIRST};
+    if (MOD_CAR_DESCRIPTION..=MOD_CAR_LAST).contains(&id) {
+        let (place, line) = (
+            (id - MOD_CAR_DESCRIPTION) as usize / DESCRIPTION_LINES,
+            (id - MOD_CAR_DESCRIPTION) as usize % DESCRIPTION_LINES,
+        );
+        // Each line ends its row, as the text of the game's lines do when they are put together.
+        let mut text = menu_new_car(place)
+            .and_then(|c| c.car.description.get(line).cloned())
+            .map_or_else(Vec::new, String::into_bytes);
+        text.push(b'\n');
+        return text;
+    }
+    if (MOD_CAR_FIRST..=MOD_CAR_LAST).contains(&id) {
+        let place = (id - MOD_CAR_FIRST) as usize;
+        return menu_new_car(place).map_or_else(Vec::new, |c| c.car.name.into_bytes());
+    }
+    let place = (id - MOD_FIRST) as usize;
     rallies()
         .get(place)
         .map_or_else(Vec::new, |r| r.rally.name.clone().into_bytes())
+}
+
+/// The text id of the name of the new car numbered `number` (34 or more).
+pub fn car_name_id(number: u32) -> u32 {
+    rc2k_core::strings::own::MOD_CAR_FIRST + (number - rc2k_core::race::car_def::CARS as u32)
 }
 
 /// The list as it is now, for the options file.
@@ -850,7 +987,7 @@ struct Changed {
 /// and for `Reach::Menus` the rallies' records kept and made again, and what the changed mods'
 /// files were read for read again.
 fn put_in_force(reach: Reach, chosen: Chosen, content: Changed) -> Result<(), Refused> {
-    let (reloads, rallies_differ) = {
+    let (reloads, records_differ) = {
         let guard = state();
         let Some(s) = guard.as_ref() else {
             return Ok(());
@@ -872,9 +1009,11 @@ fn put_in_force(reach: Reach, chosen: Chosen, content: Changed) -> Result<(), Re
             .iter()
             .map(key)
             .collect();
+        // The game's own records change hands with the mods that change its play.
+        let sets_differ = play_set_of(&s.folders, &s.menus) != play_set_of(&s.folders, &chosen.ids);
         (
             Reloads::for_areas(areas),
-            content.rallies || before != after,
+            content.rallies || before != after || sets_differ,
         )
     };
     let menus = match reach {
@@ -884,7 +1023,7 @@ fn put_in_force(reach: Reach, chosen: Chosen, content: Changed) -> Result<(), Re
     // The records of the rallies in force now are written before they are not (a rescan wrote
     // them already, while the folders were as they had been).
     if let Some(o) = menus
-        && rallies_differ
+        && records_differ
         && content == Changed::default()
     {
         crate::saves::mod_records::save(o)?;
@@ -896,6 +1035,10 @@ fn put_in_force(reach: Reach, chosen: Chosen, content: Changed) -> Result<(), Re
         };
         crate::files::mod_overlay::set(chosen.overlay);
         set_archives(&s.folders, &chosen.ids);
+        crate::race::active_cars::put_in_force(
+            &car_patches_of(&s.folders, &chosen.ids),
+            &new_cars_of(&s.folders, &chosen.ids),
+        );
         log(&format!(
             "{} mod(s) in force: {}",
             chosen.ids.len(),
@@ -917,7 +1060,7 @@ fn put_in_force(reach: Reach, chosen: Chosen, content: Changed) -> Result<(), Re
         }
     }
     if let Some(o) = menus {
-        reload::run(o, reloads, rallies_differ)?;
+        reload::run(o, reloads, records_differ)?;
     }
     Ok(())
 }
@@ -1015,6 +1158,60 @@ pub(crate) mod tests {
                 edit_lists: Vec::new(),
             },
         ]
+    }
+
+    /// A mod of the folder `id` with the car patch `cars/<stem>.toml` of `text`.
+    fn with_car_patch(id: &str, stem: &str, text: &str) -> Folder {
+        let manifest =
+            format!("id = \"{id}\"\nname = \"Name {id}\"\nversion = \"1.0.0\"\nauthor = \"A\"\n");
+        let files = vec![format!("cars/{stem}.toml")];
+        let result = assess(
+            &Found {
+                folder: id,
+                archive: false,
+                manifest: Ok(&manifest),
+                files: &files,
+            },
+            0,
+            &mut |_, _| Ok(text.as_bytes().to_vec()),
+        );
+        Folder {
+            id: id.into(),
+            result,
+            archive: None,
+            edit_lists: Vec::new(),
+        }
+    }
+
+    const NEW_CAR: &str = "[car]\nname = \"Fast Clone\"\nmodel = 3\n[spec]\nengine_top = 9000\n";
+
+    #[test]
+    fn the_new_cars_of_the_mods_in_force_are_numbered_in_the_mods_order() {
+        let folders = vec![
+            with_car_patch("a", "one", NEW_CAR),
+            with_car_patch("b", "two", &NEW_CAR.replace("Fast Clone", "Slow Clone")),
+        ];
+        let ids = |l: &[&str]| l.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let cars = new_cars_of(&folders, &ids(&["b", "a"]));
+        let names: Vec<_> = cars.iter().map(|c| c.id.to_string()).collect();
+        assert_eq!(names, ["b:two", "a:one"]);
+        assert!(new_cars_of(&folders, &[]).is_empty());
+        // The room: four fit after ten, five do not.
+        assert!(room_for_cars(10, 4).is_ok() && room_for_cars(10, 5).is_err());
+    }
+
+    #[test]
+    fn the_car_patches_of_the_mods_in_force_come_in_the_mods_order() {
+        let folders = vec![
+            with_car_patch("a", "03", "[spec]\nengine_top = 9000\n"),
+            with_car_patch("b", "03", "[spec]\nengine_top = 8000\n"),
+        ];
+        let ids = |l: &[&str]| l.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let patches = car_patches_of(&folders, &ids(&["b", "a"]));
+        let cars = rc2k_core::race::car_def::cars_with(&patches);
+        assert_eq!(patches.len(), 2);
+        assert_eq!(cars[3].spec[23], 9000);
+        assert!(car_patches_of(&folders, &[]).is_empty());
     }
 
     #[test]

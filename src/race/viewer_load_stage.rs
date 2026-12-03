@@ -41,7 +41,8 @@ fn settings(race: &Race) -> [(&dyn DwordLike, u32); 5] {
 }
 
 /// The car models of the viewed replay when it has more than two cars (and so every car is
-/// heard), as `rc2k_core::race::replay_v2::Extension::heard_cars` says.
+/// heard), as `rc2k_core::race::replay_v2::Extension::heard_cars` says: the original car each
+/// car's pictures and sounds are those of (a replay keeps a mod's car by its model).
 pub fn every_car_kinds(race: &Race) -> Option<Vec<u32>> {
     race.replay
         .v2()
@@ -131,7 +132,7 @@ pub fn viewer_load_stage(race: &'static Race, o: Owners<'static>) -> Result<(), 
             crate::gfx::build_fonts::build_fonts_in(gfx, o.system, o.strings)?;
             shared.replay_file().viewer_fonts_built.set(1);
         }
-        crate::race::read_replay_header::read_replay_header(race);
+        crate::race::read_replay_header::read_replay_header(race)?;
         select_replays_stage(race)?;
         { stage_loading::load_stage(race, o) }?;
         race_end::reset_race_sounds(&race_end::SoundVars::game(sound), o)?;

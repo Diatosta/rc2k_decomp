@@ -65,7 +65,7 @@ pub fn draw_class_ranking(
                 },
                 time: e.head.rally_time,
                 nation: e.head.nation,
-                car: e.head.car,
+                car: crate::race::active_cars::model_of(e.head.car),
             })
         })
         .collect::<Result<_, BadInput>>()?;

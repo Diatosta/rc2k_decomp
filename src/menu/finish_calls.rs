@@ -54,7 +54,7 @@ impl Game<'_> {
         let p = p.get();
         match v {
             Var::RacerNumber => p.race_number,
-            _ => p.car_number,
+            _ => crate::race::active_cars::model_of(p.car_number),
         }
     }
 }

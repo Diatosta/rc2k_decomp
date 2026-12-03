@@ -1,6 +1,6 @@
 //! Unless the block's view is held (`camera_switch_active`), the next view:
 //! `camera_view` + 1, but views 2 and 3 become 4 when the car has none (`kind_has_views`[car]` 0, or the car
-//! number `car_kind` past 0x21) or with two players (`players` 2); 7 and above wrap to 0; into
+//! number `car_kind` past the cars of the tables) or with two players (`players` 2); 7 and above wrap to 0; into
 //! `camera_blend_view`, then `drive::set_camera_view`. It is the change-view key's action.
 
 use crate::drive::set_camera_view::set_view_at;
@@ -23,7 +23,7 @@ pub(super) fn next_view_at(
     let view = next_view(
         car.camera_view.get(),
         || car.car_kind.get(),
-        |car| kinds.kind_has_views[car as usize] != 0, /* by car (0x22) */
+        |car| kinds.kind_has_views[car as usize] != 0, /* by car */
         || players.get(),
     );
     car.camera_blend_view.set(view);

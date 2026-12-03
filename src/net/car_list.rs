@@ -1,7 +1,8 @@
 //! The car list the network game's car screen shows: the list with the secret cars when any of
-//! the cars won is in the secret list, else the one without. Each won car is compared with the
-//! secret list's first entry before its end is looked for, so an empty secret list's -1 end can
-//! match a -1 entry (kept). Lists with no end are refused.
+//! the cars won is in the secret list, else the one without. Neither has a car a mod adds (a
+//! network game has the game's cars only: the other machines have not the mod's). Each won car is
+//! compared with the secret list's first entry before its end is looked for, so an empty secret
+//! list's -1 end can match a -1 entry (kept). Lists with no end are refused.
 
 use crate::errors::Refused;
 use crate::memory::session::CarEntries;
@@ -41,8 +42,8 @@ pub fn any_won(secret: &dyn CarEntries, won: &dyn CarEntries) -> Result<bool, Re
 }
 pub(super) fn car_list(lists: &CarLists) -> Result<CarList, Refused> {
     Ok(if any_won(&lists.cars_second, &lists.secret_cars)? {
-        CarList::WithClio
+        CarList::NetWithClio
     } else {
-        CarList::First
+        CarList::NetFirst
     })
 }

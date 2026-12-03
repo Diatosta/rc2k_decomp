@@ -125,6 +125,7 @@ fn load_and_run(o: Owners<'static>) -> Result<(), Refused> {
 fn restore(o: Owners<'static>) -> Result<Resume, Refused> {
     let (menus, saves) = (o.menus, o.saves);
     let cars = cars(&menus.play)?;
+    let made_with = crate::saves::read_savegame_slot::last_read_mods();
     let file = &saves.save_games.file;
     let mut cursor = PAYLOAD_OFFSET;
     for at in head(menus) {
@@ -144,6 +145,14 @@ fn restore(o: Owners<'static>) -> Result<Resume, Refused> {
             .try_into()
             .map_err(|_| BadInput("a saved car of another length"))?;
         car.set(rc2k_core::menu::player::Player::from_file_bytes(saved));
+        // A game made with mods names the cars they add by their place among the cars in force,
+        // which the mods put in force are exactly those it was made with: a car that is not there
+        // is a damaged file's, as a replay's car that is not in force is.
+        if !made_with.is_empty()
+            && car.get().car_number as usize >= crate::race::active_cars::count()
+        {
+            return Err(BadInput("a saved game's car is not among the cars in force").into());
+        }
         // The file's own pointer is not to be trusted: the game's stays (a save's holds the
         // same place, unless the file was damaged).
         car.update(|p| p.name_number = name);

@@ -22,7 +22,7 @@ pub struct CameraView {
 /// The views (0 .. 6); 2 and 3 only for cars that have them.
 pub const VIEWS: u32 = 7;
 /// The cars with an entry in the table of who has views 2 and 3.
-pub(crate) const CARS_WITH_ENTRY: u32 = 0x22;
+pub(crate) const CARS_WITH_ENTRY: u32 = crate::race::car_def::MAX_CARS as u32;
 
 impl CameraView {
     /// Takes the wanted view at step count `step` and gives `step` back.
@@ -73,7 +73,7 @@ mod tests {
         assert_eq!(next_view(1, || 3, |_| true, || 2), 4);
         assert_eq!(next_view(2, || 3, |_| false, || unreachable!()), 4);
         assert_eq!(
-            next_view(2, || 0x22, |_| unreachable!(), || unreachable!()),
+            next_view(2, || 0x30, |_| unreachable!(), || unreachable!()),
             4
         );
         assert_eq!(next_view(6, || 0, |_| true, || 1), 0);

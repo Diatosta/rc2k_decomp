@@ -107,6 +107,11 @@ fn now_packed() -> u32 {
 /// Writes the plan: the options as the options pages save them, the best times' file, the
 /// set-up and saved game files, then the lists of their names read again.
 pub fn commit(o: Owners<'static>, plan: Plan) -> Result<(), Refused> {
+    // A code's records are the game's own, whatever mods are in force.
+    crate::saves::game_records::as_the_game(o, || commit_stores(o, plan))
+}
+
+fn commit_stores(o: Owners<'static>, plan: Plan) -> Result<(), Refused> {
     if let Some(options) = &plan.options {
         crate::saves::options_files::apply_and_save(o, options)?;
     }
@@ -114,7 +119,7 @@ pub fn commit(o: Owners<'static>, plan: Plan) -> Result<(), Refused> {
         for (bytes, n) in tables.iter().zip(gather::FILE_TABLES) {
             o.saves.best_tables.typed(n).set_bytes(bytes)?;
         }
-        if !crate::saves::save_best_times::in_game(o.saves)? {
+        if !crate::saves::save_best_times::in_game(o)? {
             return Err(BadInput("the best times file could not be written").into());
         }
     }

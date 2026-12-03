@@ -18,9 +18,13 @@ fn set_up_first(set_up: &SetUp) -> Result<(), Refused> {
     screens.flow.write().turning = 0x1u32;
     screens.carousel.write().menu = 0x5u32;
     set_up.carousel_with(None)?;
-    let item = screens.items.current(slot::ARCADE_SELECT_LEVEL);
+    let mut item = screens.items.current(slot::ARCADE_SELECT_LEVEL);
+    // A mod's level that was the last one chosen may not be there any more.
+    if (7..13).contains(&item) && crate::menu::arcade_levels::mod_level_hidden(item) {
+        item = 1;
+    }
     screens.loop_flags.write().item = item;
-    screens.carousel.write().front = item.wrapping_sub(1);
+    screens.carousel.write().front = crate::menu::web_limits::arcade_entry(item);
     Ok(())
 }
 

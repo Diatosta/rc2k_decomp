@@ -1,6 +1,7 @@
-//! The best times and record holders of the rallies the mods in force add, kept in
+//! The best times and record holders of the rallies the mods in force add, and the game's own
+//! records while mods that change its play are in force (`saves::game_records`), kept in
 //! `var\rc2k_mods.toml` (`rc2k_core::mods::rally_records`) by the rally's content id and the
-//! fingerprint of its mod. The game's own files hold the game's 36 stages only, so these are
+//! fingerprint of its mod (with those of the other mods that change play). The game's own files hold the game's 36 stages only, so these are
 //! made when the front end is set up: from the file when it has the rally as set with this
 //! mod, else made up as the game makes up its own (a random driver at the class's time).
 
@@ -10,8 +11,10 @@ use crate::owners::Owners;
 use crate::records::mod_rallies::ModRallyTable;
 use crate::records::stages_store::RecordTable;
 use rc2k_core::mods::rally::STAGES;
-use rc2k_core::mods::rally_records::{HOLDER_WORDS, RallyRecords, RecordsFile, SETS, StageRecords};
-use rc2k_core::saves::entries::{BestTime, PER_LIST, TIME_LEN, Times};
+use rc2k_core::mods::rally_records::{
+    HOLDER_WORDS, RallyRecords, RecordsFile, SCORES_LEN, SETS, StageRecords,
+};
+use rc2k_core::saves::entries::{BestTime, ENTRY_LEN, Entry, PER_LIST, TIME_LEN, Times};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The file, in the game's own path form.
@@ -35,7 +38,7 @@ fn tables<'a>(
 }
 
 /// The file as it is: empty when there is none; refused when it cannot be read.
-fn read_file() -> Result<RecordsFile, Refused> {
+pub(super) fn read_file() -> Result<RecordsFile, Refused> {
     let path = crate::files::host_path(PATH);
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
@@ -74,6 +77,33 @@ fn gather(o: &Owners<'static>, k: usize, table: &ModRallyTable, n: usize) -> Sta
         times,
         holders: HOLDER_WORDS.map(|w| record.bits(w)),
     }
+}
+
+/// Rally `k`'s ten best arcade scores as the file keeps them.
+fn gather_scores(o: &Owners<'static>, k: usize) -> Option<Vec<u8>> {
+    let list = o
+        .saves
+        .best_tables
+        .level_scores
+        .with(|t| t.made.get(k).copied())
+        .ok()
+        .flatten()?;
+    let mut bytes = vec![0; SCORES_LEN];
+    for (e, at) in list.iter().zip(bytes.as_chunks_mut::<ENTRY_LEN>().0) {
+        e.write(at);
+    }
+    Some(bytes)
+}
+
+/// Rally `k`'s arcade scores put into the table.
+fn apply_scores(o: &Owners<'static>, k: usize, bytes: &[u8]) {
+    let _ = o.saves.best_tables.level_scores.with(|t| {
+        if let Some(list) = t.made.get_mut(k) {
+            for (e, from) in list.iter_mut().zip(bytes.as_chunks::<ENTRY_LEN>().0) {
+                *e = Entry::read(from);
+            }
+        }
+    });
 }
 
 /// `records` put into the tables and the records of rally `k`.
@@ -148,12 +178,38 @@ fn made_up(o: &Owners<'static>, k: usize, table: &ModRallyTable) -> Result<(), R
     Ok(())
 }
 
+/// Made-up arcade scores for rally `k`, as the game makes its levels' (from 100,000 down, a random
+/// driver each). The arcade has room for the first six rallies of the mods.
+fn made_up_scores(o: &Owners<'static>, k: usize) -> Result<(), Refused> {
+    use crate::saves::default_times::{GameSource, to_nowhere};
+    if k >= rc2k_core::menu::arcade::MOST_MOD_LEVELS {
+        return Ok(());
+    }
+    let so = crate::strings::append_string_by_id::StringOwners::of(*o);
+    let entries = rc2k_core::saves::defaults::class_times(&mut GameSource {
+        log: &mut to_nowhere,
+        so,
+        menus: o.menus,
+        race: o.race,
+    })?;
+    o.saves.best_tables.level_scores.with(|t| {
+        if let Some(list) = t.made.get_mut(k) {
+            rc2k_core::saves::entries::fill_made_up_level(list, &entries);
+        }
+    })?;
+    Ok(())
+}
+
 /// Makes the tables' room and the records of every rally of the mods in force, once for each set of
 /// mods in force, after the game's own best times are there.
 pub fn set_up(o: Owners<'static>) -> Result<(), Refused> {
+    if MADE.swap(true, Ordering::Relaxed) {
+        return Ok(());
+    }
+    crate::saves::game_records::enter(o, &crate::mods::play_set())?;
     let stages = &o.system.records().stage_tables;
     let rallies = stages.mod_rallies();
-    if rallies.is_empty() || MADE.swap(true, Ordering::Relaxed) {
+    if rallies.is_empty() {
         return Ok(());
     }
     for t in tables(&o) {
@@ -163,12 +219,19 @@ pub fn set_up(o: Owners<'static>) -> Result<(), Refused> {
     for (k, table) in rallies.iter().enumerate() {
         let id = table.rally.id.to_string();
         match file.of(&id, table.rally.fingerprint) {
-            Some(records) => apply(&o, k, table, records),
+            Some(records) => {
+                apply(&o, k, table, records);
+                match &records.scores {
+                    Some(bytes) => apply_scores(&o, k, bytes),
+                    None => made_up_scores(&o, k)?,
+                }
+            }
             None => {
                 crate::program_log::log(&format!(
                     "mods: no records of the rally {id} for this version of its mod: made up"
                 ));
                 made_up(&o, k, table)?;
+                made_up_scores(&o, k)?;
             }
         }
     }
@@ -187,7 +250,8 @@ pub fn set_up_again(o: Owners<'static>) -> Result<(), Refused> {
 pub fn save(o: Owners<'static>) -> Result<(), Refused> {
     let stages = &o.system.records().stage_tables;
     let rallies = stages.mod_rallies();
-    if rallies.is_empty() || !MADE.load(Ordering::Relaxed) {
+    let game = crate::saves::game_records::to_keep(o)?;
+    if (rallies.is_empty() && game.is_none()) || !MADE.load(Ordering::Relaxed) {
         return Ok(());
     }
     let mut file = read_file()?;
@@ -196,7 +260,11 @@ pub fn save(o: Owners<'static>) -> Result<(), Refused> {
             id: table.rally.id.to_string(),
             fingerprint: table.rally.fingerprint,
             stages: std::array::from_fn(|n| gather(&o, k, table, n)),
+            scores: gather_scores(&o, k),
         });
+    }
+    if let Some(game) = game {
+        file.put_game(game);
     }
     let path = crate::files::host_path(PATH);
     let mut temporary = path.as_os_str().to_owned();

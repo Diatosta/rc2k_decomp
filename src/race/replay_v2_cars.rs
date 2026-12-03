@@ -33,7 +33,12 @@ pub(super) fn cars_of_race(
     };
     let mut entries = Vec::with_capacity(cars);
     for car in 0..cars {
-        let kind = race.shared.vars.get().race_car_kinds[car].get();
+        let number = race.shared.vars.get().race_car_kinds[car].get();
+        // A car a mod adds is kept by its model and its content id.
+        let (kind, added) = match crate::race::active_cars::active().added_car(number) {
+            Some(added) => (added.car.model as u32, Some(added.id.clone())),
+            None => (number, None),
+        };
         let player = car < players;
         let (flags, name) = if player && network {
             let own = car as u32 == net.race_slot.player();
@@ -60,12 +65,32 @@ pub(super) fn cars_of_race(
                 format!("Computer {}", car + 1 - players).into_bytes(),
             )
         };
-        entries.push(CarEntry { kind, flags, name });
+        entries.push(CarEntry {
+            kind,
+            added,
+            flags,
+            name,
+        });
     }
     Extension {
         cars: entries,
         mods: crate::mods::records(),
         stage: crate::mods::stage_redirect::current().map(|s| s.content_id),
         rally: crate::records::mod_rallies::rally_of_event(menus, stages),
+    }
+}
+
+/// The number a replay's car has among the cars in force: its own for one of the game's, the
+/// place of the car a mod adds. Refused when the car a replay names is not in force.
+pub(super) fn number_of_entry(car: &CarEntry) -> Result<u32, crate::errors::BadInput> {
+    match &car.added {
+        None => Ok(car.kind),
+        Some(id) => {
+            crate::race::active_cars::active()
+                .number_of(id)
+                .ok_or(crate::errors::BadInput(
+                    "a car of the replay that the mods in force do not have",
+                ))
+        }
     }
 }

@@ -100,6 +100,15 @@ impl arcade::Arcade for Game<'_> {
             Var::Current => EventWord::CurrentPlayer.set(&menus.screens.event, value),
             Var::EventMode => EventWord::EventKind.set(&menus.screens.event, value),
             Var::PlayerCount => EventWord::PlayerCount.set(&menus.screens.event, value),
+            // A mod's level races against the rivals of the game's level of its rally.
+            Var::RaceLevel => self
+                .owners
+                .race
+                .shared
+                .state
+                .results
+                .race_level
+                .set(crate::menu::arcade_levels::race_level(self.owners, value)),
             _ => match cell(self.owners.race, v) {
                 Some(cell) => cell.set(value),
                 None => *figure(&mut menus.play.results.write(), v) = value,
@@ -155,6 +164,7 @@ impl arcade::Arcade for Game<'_> {
             // The repair's result is not used: the race starts from 0.
             Step::Race => {
                 crate::mods::stage_redirect::clear();
+                crate::menu::arcade_levels::set_mod_direction(self.owners)?;
                 crate::race::single_rally_race::single_rally_race(self.owners, 0, 2)?;
             }
             Step::ScoreStage => a::score_arcade_stage(menus)?,

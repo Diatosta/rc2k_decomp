@@ -47,7 +47,8 @@ pub(super) fn drop_hit_parts(
     car: &Car,
     scene: &crate::scene::owner::Scene,
 ) -> Result<(), Refused> {
-    if car.car_kind.get() >= 0x17 {
+    // By the car's model: a new car loses its parts as the car it is made from does.
+    if crate::race::active_cars::model_of(car.car_kind.get()) >= 0x17 {
         return Ok(());
     }
     hit_tests(

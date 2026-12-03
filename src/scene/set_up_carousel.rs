@@ -98,6 +98,11 @@ const CARS_TAIL: [Op; 9] = [
     ),
 ];
 
+/// The arcade's level choice.
+const ARCADE_LEVELS_MENU: u32 = 5;
+/// The objects of its levels: the numbers 1 to 6.
+const LEVEL_KINDS: [u32; 6] = [0x259, 0x25A, 0x25B, 0x25C, 0x25D, 0x25E];
+
 /// The six kinds of menu 0xC.
 const FIXED_KINDS: [u32; 6] = [0x195, 0x199, 0x19F, 0x1A5, 0x1AD, 0x1BD];
 
@@ -174,7 +179,10 @@ fn cars(
             if car == u32::MAX {
                 break;
             }
-            let first = crate::menu::cars_store::description(&parts.cars.table, car)?.car;
+            // A car a mod adds is shown as its model.
+            let first = crate::race::active_cars::model_of(
+                crate::menu::cars_store::description(&parts.cars.table, car)?.car,
+            );
             // `car_kinds` has 35 entries; a number past them is refused (fixed: "Four tables
             // read past their end" in `wiki/Fixed-bugs.md`).
             let kind = *parts
@@ -257,6 +265,20 @@ pub fn set_up_carousel(
                     carousel.kinds[2] = carousel.kinds[3];
                     carousel.kinds[3] = carousel.kinds[4];
                     carousel.count = 4u32;
+                }
+                // The arcade's level choice has an object for each of the mods' rallies, a number
+                // like the game's levels', before the way back's.
+                if menu == ARCADE_LEVELS_MENU {
+                    let mut carousel = parts.carousel.write();
+                    let first = carousel.count as usize - 1;
+                    let rallies =
+                        crate::mods::rally_count().min(rc2k_core::menu::arcade::MOST_MOD_LEVELS);
+                    let back = carousel.kinds[first];
+                    for k in 0..rallies {
+                        carousel.kinds[first + k] = LEVEL_KINDS[k % LEVEL_KINDS.len()];
+                    }
+                    carousel.kinds[first + rallies] = back;
+                    carousel.count += rallies as u32;
                 }
             }
         }
