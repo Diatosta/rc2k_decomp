@@ -4,9 +4,9 @@
 //! The game keeps its texture as it always was (the 256 copy: what the software renderer, the
 //! painters and the logic read). A big picture is noted here against the texture's
 //! first level, and only the GPU renderers (`taken`: the SDL GPU API's and the GL's) draw it. It is kept as the
-//! file's bytes (a few kilobytes of PNG, not the picture's pixels) and decoded when the GPU
-//! brings it up, so a stage of many large pictures costs memory on the GPU alone, and only for
-//! what the memory budget allows.
+//! file's place on the disk (or, for a picture made in memory, its bytes), not the picture's
+//! pixels, and read and decoded when the GPU brings it up, so a stage of many large pictures
+//! costs memory on the GPU alone, and only for what the memory budget allows.
 //!
 //! The picture is decoded on worker threads (`Replacement::decoded`): the game's thread, which
 //! draws, asks and draws the game's copy until the answer is ready, so a large picture never
@@ -20,7 +20,7 @@
 //! game's own was made as (`baseline`, taken before the first write) to tell what was painted.
 
 use super::TextureId;
-use rc2k_core::gfx::big_picture::{BigPicture, decode};
+use rc2k_core::gfx::big_picture::{AlphaMask, BigPicture, decode_masked};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
@@ -55,7 +55,16 @@ pub enum Decoded {
     Failed(String),
 }
 
-/// A replacement picture: the file as it is, and what its head says it is.
+/// Where a replacement's picture file is.
+enum Source {
+    /// A file on the disk, read when the picture is decoded.
+    Path(std::path::PathBuf),
+    /// The file's bytes in memory (what the tests make pictures of).
+    #[cfg(test)]
+    Bytes(Vec<u8>),
+}
+
+/// A replacement picture: its file, and what its head says it is.
 pub struct Replacement {
     /// The size it is drawn at: the file's, or (a picture smaller than its texture) the page the
     /// file sits in the corner of.
@@ -63,7 +72,10 @@ pub struct Replacement {
     pub height: u32,
     /// The file sits in the corner of a bigger page (a picture smaller than its texture).
     in_corner: bool,
-    file: Vec<u8>,
+    file: Source,
+    /// The alpha a texture whose transparency is a second picture takes, for a file with no alpha
+    /// of its own.
+    mask: Option<Arc<AlphaMask>>,
     /// Told apart from every other replacement, so that a cached upload of one is never taken
     /// for another's.
     pub serial: u64,
@@ -87,29 +99,67 @@ impl Replacement {
     /// A replacement from a file's bytes, for a texture of `texture` size whose own picture is
     /// `picture` big (the texture's, unless the picture is smaller and sits in its corner);
     /// refused when the file is not a picture the readers take.
+    #[cfg(test)]
     pub fn new(
         file: Vec<u8>,
         picture: (u32, u32),
         texture: (u32, u32),
     ) -> Result<Self, rc2k_core::Invalid> {
-        static SERIAL: AtomicU64 = AtomicU64::new(1);
         let size = rc2k_core::gfx::big_picture::size_of(&file)?;
+        Ok(Self::with_source(
+            Source::Bytes(file),
+            size,
+            picture,
+            texture,
+            None,
+        ))
+    }
+
+    /// A replacement from the file at `path`, whose picture is `size` big (as the cache or the
+    /// file's head tells), for a texture as `new`'s.
+    pub fn on_disk(
+        path: std::path::PathBuf,
+        size: (u32, u32),
+        picture: (u32, u32),
+        texture: (u32, u32),
+        mask: Option<Arc<AlphaMask>>,
+    ) -> Self {
+        Self::with_source(Source::Path(path), size, picture, texture, mask)
+    }
+
+    fn with_source(
+        file: Source,
+        size: (u32, u32),
+        picture: (u32, u32),
+        texture: (u32, u32),
+        mask: Option<Arc<AlphaMask>>,
+    ) -> Self {
+        static SERIAL: AtomicU64 = AtomicU64::new(1);
         let (width, height) = rc2k_core::gfx::big_picture::page_size(size, picture, texture);
-        Ok(Self {
+        Self {
             width,
             height,
             in_corner: picture != texture,
             file,
+            mask,
             serial: SERIAL.fetch_add(1, Relaxed),
             baseline: std::sync::OnceLock::new(),
             speckled: AtomicBool::new(false),
             decoding: Mutex::new(Decoding::Idle),
-        })
+        }
     }
 
-    /// The file's picture as it is.
+    /// The file's picture as it is (its alpha, or the mask's where it has none).
     pub fn decode_file(&self) -> Result<BigPicture, rc2k_core::Invalid> {
-        decode(&self.file)
+        match &self.file {
+            #[cfg(test)]
+            Source::Bytes(bytes) => decode_masked(bytes, self.mask.as_deref()),
+            Source::Path(path) => {
+                let bytes = std::fs::read(path)
+                    .map_err(|_| rc2k_core::Invalid("a picture file that cannot be read"))?;
+                decode_masked(&bytes, self.mask.as_deref())
+            }
+        }
     }
 
     /// The picture's pixels as it is drawn: on its page, when it sits in the corner of one.
@@ -199,15 +249,22 @@ impl Workers {
     }
 }
 
-/// How many threads decode: the game's own and the renderer's keep their cores.
-const DECODING_THREADS: usize = 2;
+/// The most threads that decode: the game's own and the renderer's keep their cores.
+const MOST_DECODING_THREADS: usize = 6;
+
+/// How many threads decode: a third of the processors, at least two.
+fn decoding_threads() -> usize {
+    std::thread::available_parallelism()
+        .map_or(2, |n| n.get() / 3)
+        .clamp(2, MOST_DECODING_THREADS)
+}
 
 fn workers() -> &'static Workers {
     static WORKERS: std::sync::OnceLock<Workers> = std::sync::OnceLock::new();
     WORKERS.get_or_init(|| {
         let (queue, jobs) = std::sync::mpsc::channel::<Arc<Replacement>>();
         let jobs = Arc::new(Mutex::new(jobs));
-        for n in 0..DECODING_THREADS {
+        for n in 0..decoding_threads() {
             let jobs = jobs.clone();
             let started = std::thread::Builder::new()
                 .name(format!("rc2k-hires-{n}"))

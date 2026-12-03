@@ -3,12 +3,11 @@
 //!
 //! A PNG is 8 bits a channel (grey, grey and alpha, colour, colour and alpha, or a palette whose
 //! `tRNS` chunk gives its alphas), not interlaced, with any number of data chunks; it keeps its
-//! own alpha. A PCX is as the game's own pictures are (one plane with a palette at the end, or
+//! own alpha, and a PNG with none is keyed as a PCX is (`has_alpha` tells which it is). A PCX is as the game's own pictures are (one plane with a palette at the end, or
 //! three planes of red, green and blue) and is keyed as they are: magenta (by the top five bits
 //! of each colour) is transparent, anything else opaque. Check sums are not looked at.
 
 use crate::Invalid;
-use miniz_oxide::inflate::decompress_to_vec_zlib_with_limit;
 
 /// The most pixels a picture may have (a side of 16384 squared): what a width and a height in a
 /// header may ask for before any memory is made.
@@ -67,6 +66,31 @@ pub fn size_of(file: &[u8]) -> Result<(u32, u32), Invalid> {
     }
 }
 
+/// Whether the PNG whose first bytes are `head` has an alpha of its own: a colour type with an
+/// alpha channel, or a palette with a `tRNS` chunk (found among the chunks `head` holds, which
+/// come before the picture's data). A PCX, or a head that ends before it can be told, has none.
+pub fn has_alpha(head: &[u8]) -> bool {
+    if !head.starts_with(&super::png::SIGNATURE) {
+        return false;
+    }
+    let mut at = 8usize;
+    let mut colour_type = None;
+    while let Some(chunk) = head.get(at..at + 8) {
+        let length = be(chunk, 0) as usize;
+        match &chunk[4..8] {
+            b"IHDR" => colour_type = head.get(at + 8 + 9).copied(),
+            b"tRNS" => return colour_type == Some(3),
+            b"IDAT" | b"IEND" => break,
+            _ => {}
+        }
+        at = match (at + 12).checked_add(length) {
+            Some(next) => next,
+            None => break,
+        };
+    }
+    matches!(colour_type, Some(4 | 6))
+}
+
 fn be(bytes: &[u8], at: usize) -> u32 {
     u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
 }
@@ -84,59 +108,100 @@ fn checked_pixels(width: u32, height: u32) -> Result<usize, Invalid> {
 
 // ---- PNG ----
 
+/// The Paeth predictor, without branches (the data decides which of the three it is, and
+/// photographs make that unpredictable).
 fn paeth(a: u8, b: u8, c: u8) -> u8 {
-    let p = i32::from(a) + i32::from(b) - i32::from(c);
-    let (pa, pb, pc) = (
-        (p - i32::from(a)).abs(),
-        (p - i32::from(b)).abs(),
-        (p - i32::from(c)).abs(),
-    );
-    if pa <= pb && pa <= pc {
+    let (a, b, c) = (i16::from(a), i16::from(b), i16::from(c));
+    // |p - a|, |p - b|, |p - c| for p = a + b - c.
+    let (pa, pb, pc) = ((b - c).abs(), (a - c).abs(), (a + b - 2 * c).abs());
+    let take_a = pa <= pb && pa <= pc;
+    let take_b = !take_a && pb <= pc;
+    let picked = if take_a {
         a
-    } else if pb <= pc {
+    } else if take_b {
         b
     } else {
         c
-    }
+    };
+    picked as u8
 }
 
-/// `rows` rows of `row_bytes` (each after its filter byte) in `data` unfiltered, `step` bytes
-/// being a pixel; the rows without their filter bytes.
-fn unfilter(data: &[u8], row_bytes: usize, rows: usize, step: usize) -> Result<Vec<u8>, Invalid> {
-    if data.len() < (row_bytes + 1) * rows {
+/// One row of `B`-byte pixels unfiltered in `cur`, given the row above it (`prev`, already
+/// unfiltered; zeros for the first row).
+fn unfilter_row<const B: usize>(filter: u8, cur: &mut [u8], prev: &[u8]) -> Result<(), Invalid> {
+    let mut left = [0u8; B];
+    let mut up_left = [0u8; B];
+    match filter {
+        0 => {}
+        1 => {
+            for pixel in cur.as_chunks_mut::<B>().0.iter_mut() {
+                for c in 0..B {
+                    pixel[c] = pixel[c].wrapping_add(left[c]);
+                }
+                left = *pixel;
+            }
+        }
+        2 => {
+            for (c, u) in cur.iter_mut().zip(prev) {
+                *c = c.wrapping_add(*u);
+            }
+        }
+        3 => {
+            for (pixel, up) in cur
+                .as_chunks_mut::<B>()
+                .0
+                .iter_mut()
+                .zip(prev.as_chunks::<B>().0)
+            {
+                for c in 0..B {
+                    let mean = ((u16::from(left[c]) + u16::from(up[c])) >> 1) as u8;
+                    pixel[c] = pixel[c].wrapping_add(mean);
+                }
+                left = *pixel;
+            }
+        }
+        4 => {
+            for (pixel, up) in cur
+                .as_chunks_mut::<B>()
+                .0
+                .iter_mut()
+                .zip(prev.as_chunks::<B>().0)
+            {
+                for c in 0..B {
+                    pixel[c] = pixel[c].wrapping_add(paeth(left[c], up[c], up_left[c]));
+                }
+                left = *pixel;
+                up_left = *up;
+            }
+        }
+        _ => return Err(Invalid("a PNG row filter above 4")),
+    }
+    Ok(())
+}
+
+/// `rows` rows of `row_bytes` (each after its filter byte) in `data` unfiltered in place, `step`
+/// bytes being a pixel; the rows stay where they are, each with its filter byte before it.
+fn unfilter(data: &mut [u8], row_bytes: usize, rows: usize, step: usize) -> Result<(), Invalid> {
+    let stride = row_bytes + 1;
+    if data.len() < stride * rows {
         return Err(Invalid("a PNG with fewer rows than its header says"));
     }
-    let mut out = vec![0u8; row_bytes * rows];
+    let zeros = vec![0u8; row_bytes];
     for row in 0..rows {
-        let line = &data[row * (row_bytes + 1)..(row + 1) * (row_bytes + 1)];
-        let filter = line[0];
-        let (before, now) = out.split_at_mut(row * row_bytes);
-        let above: &[u8] = if row == 0 {
-            &[]
-        } else {
-            &before[(row - 1) * row_bytes..]
+        let (done, rest) = data.split_at_mut(row * stride);
+        let prev = match row {
+            0 => &zeros[..],
+            _ => &done[(row - 1) * stride + 1..],
         };
-        let now = &mut now[..row_bytes];
-        for i in 0..row_bytes {
-            let raw = line[1 + i];
-            let left = if i >= step { now[i - step] } else { 0 };
-            let up = above.get(i).copied().unwrap_or(0);
-            let up_left = if i >= step {
-                above.get(i - step).copied().unwrap_or(0)
-            } else {
-                0
-            };
-            now[i] = match filter {
-                0 => raw,
-                1 => raw.wrapping_add(left),
-                2 => raw.wrapping_add(up),
-                3 => raw.wrapping_add(((u32::from(left) + u32::from(up)) >> 1) as u8),
-                4 => raw.wrapping_add(paeth(left, up, up_left)),
-                _ => return Err(Invalid("a PNG row filter above 4")),
-            };
+        let (filter, cur) = (rest[0], &mut rest[1..stride]);
+        match step {
+            1 => unfilter_row::<1>(filter, cur, prev)?,
+            2 => unfilter_row::<2>(filter, cur, prev)?,
+            3 => unfilter_row::<3>(filter, cur, prev)?,
+            _ => unfilter_row::<4>(filter, cur, prev)?,
         }
     }
-    Ok(out)
+    Ok(())
 }
 
 /// A PNG file read.
@@ -198,32 +263,61 @@ pub fn decode_png(file: &[u8]) -> Result<BigPicture, Invalid> {
         _ => return Err(Invalid("a PNG colour type that is not known")),
     };
     let row_bytes = step * width as usize;
-    let expected = (row_bytes + 1) * height as usize;
-    let raw = decompress_to_vec_zlib_with_limit(&data, expected)
-        .map_err(|_| Invalid("PNG data that does not inflate cleanly"))?;
-    let rows = unfilter(&raw, row_bytes, height as usize, step)?;
-    let mut pixels = Vec::with_capacity(count);
+    let stride = row_bytes + 1;
+    let expected = stride * height as usize;
+    let Ok(mut raw) = fdeflate::decompress_to_vec_bounded(&data, expected + 1) else {
+        return Err(Invalid("PNG data that does not inflate cleanly"));
+    };
+    if raw.len() > expected {
+        return Err(Invalid("PNG data with more rows than its header says"));
+    }
+    unfilter(&mut raw, row_bytes, height as usize, step)?;
     let argb = |a: u8, r: u8, g: u8, b: u8| {
         u32::from(a) << 24 | u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b)
     };
-    for p in rows.chunks_exact(step) {
-        pixels.push(match colour_type {
-            0 => argb(255, p[0], p[0], p[0]),
-            4 => argb(p[1], p[0], p[0], p[0]),
-            2 => argb(255, p[0], p[1], p[2]),
-            6 => argb(p[3], p[0], p[1], p[2]),
+    // A PNG without alpha is keyed as a PCX is: magenta is the picture's transparent colour.
+    let opaque = transparency.is_empty();
+    let mut pixels = Vec::with_capacity(count);
+    for row in raw.chunks_exact(stride) {
+        let row = &row[1..];
+        match colour_type {
+            0 => pixels.extend(row.iter().map(|&g| argb(255, g, g, g))),
+            4 => pixels.extend(
+                row.as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|p| argb(p[1], p[0], p[0], p[0])),
+            ),
+            2 => pixels.extend(
+                row.as_chunks::<3>()
+                    .0
+                    .iter()
+                    .map(|p| keyed(p[0], p[1], p[2])),
+            ),
+            6 => pixels.extend(
+                row.as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|p| argb(p[3], p[0], p[1], p[2])),
+            ),
             _ => {
-                let [r, g, b] = *palette
-                    .get(p[0] as usize)
-                    .ok_or(Invalid("a PNG pixel past its palette"))?;
-                argb(
-                    transparency.get(p[0] as usize).copied().unwrap_or(255),
-                    r,
-                    g,
-                    b,
-                )
+                for &index in row {
+                    let [r, g, b] = *palette
+                        .get(index as usize)
+                        .ok_or(Invalid("a PNG pixel past its palette"))?;
+                    pixels.push(if opaque {
+                        keyed(r, g, b)
+                    } else {
+                        argb(
+                            transparency.get(index as usize).copied().unwrap_or(255),
+                            r,
+                            g,
+                            b,
+                        )
+                    });
+                }
             }
-        });
+        }
     }
     Ok(BigPicture {
         width,
@@ -430,11 +524,32 @@ pub struct GameCopy {
 }
 
 pub fn game_copy(picture: &BigPicture, width: u32, height: u32, second_picture: bool) -> GameCopy {
-    let mut colours = if (picture.width, picture.height) == (width, height) {
+    finish_game_copy(shrink(picture, width, height), second_picture)
+}
+
+/// `picture`'s pixels at `width` x `height`: as they are when it is that size, else resampled.
+pub fn shrink(picture: &BigPicture, width: u32, height: u32) -> Vec<u32> {
+    if (picture.width, picture.height) == (width, height) {
         picture.pixels.clone()
     } else {
         resample(picture, width, height)
-    };
+    }
+}
+
+/// A picture file read, with the alpha of `mask` when the file has none of its own (a PNG with
+/// alpha keeps it; a PNG without, or a PCX, takes the mask's, where there is one).
+pub fn decode_masked(file: &[u8], mask: Option<&AlphaMask>) -> Result<BigPicture, Invalid> {
+    let mut picture = decode(file)?;
+    if let Some(mask) = mask
+        && !has_alpha(file)
+    {
+        mask.apply(&mut picture);
+    }
+    Ok(picture)
+}
+
+/// `game_copy` of a picture already shrunk to the texture's size (`colours`, 0xAARRGGBB).
+pub fn finish_game_copy(mut colours: Vec<u32>, second_picture: bool) -> GameCopy {
     if second_picture {
         let second = colours
             .iter()
@@ -462,6 +577,59 @@ pub fn game_copy(picture: &BigPicture, width: u32, height: u32, second_picture: 
         colours,
         second: None,
     }
+}
+
+// ---- the second picture's alpha ----
+
+/// The transparency of a texture whose alpha is a second picture (the HUD's pages), as a plane
+/// of alphas.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AlphaMask {
+    pub width: u32,
+    pub height: u32,
+    pub alpha: Vec<u8>,
+}
+
+impl AlphaMask {
+    /// The mask a second picture makes: the inverse of each pixel's blue (the picture is grey).
+    pub fn from_second_picture(picture: &BigPicture) -> Self {
+        Self {
+            width: picture.width,
+            height: picture.height,
+            alpha: picture.pixels.iter().map(|p| !(*p as u8)).collect(),
+        }
+    }
+
+    /// `picture`'s alpha made the mask's, stretched to the picture's size (a bilinear stretch,
+    /// so that the edge of a shape stays soft at any size).
+    pub fn apply(&self, picture: &mut BigPicture) {
+        let (w, h) = (picture.width as usize, picture.height as usize);
+        let (mw, mh) = (self.width as usize, self.height as usize);
+        if w == 0 || h == 0 || mw == 0 || mh == 0 || self.alpha.len() < mw * mh {
+            return;
+        }
+        let columns: Vec<(usize, usize, u32)> = (0..w).map(|x| taps(x, w, mw)).collect();
+        for (y, row) in picture.pixels.chunks_exact_mut(w).enumerate() {
+            let (y0, y1, fy) = taps(y, h, mh);
+            for (pixel, &(x0, x1, fx)) in row.iter_mut().zip(&columns) {
+                let at = |sx: usize, sy: usize| u32::from(self.alpha[sy * mw + sx]);
+                let top = at(x0, y0) * (256 - fx) + at(x1, y0) * fx;
+                let bottom = at(x0, y1) * (256 - fx) + at(x1, y1) * fx;
+                let alpha = (top * (256 - fy) + bottom * fy + (1 << 15)) >> 16;
+                *pixel = (*pixel & 0xFF_FFFF) | alpha.min(255) << 24;
+            }
+        }
+    }
+}
+
+/// The two source cells and the weight (of the second, out of 256) of destination cell `at` of
+/// `to`, stretching `from` cells over them.
+fn taps(at: usize, to: usize, from: usize) -> (usize, usize, u32) {
+    // The cell's centre, in 1/256 of a source cell, measured from the first cell's centre.
+    let centre = (((2 * at + 1) * from * 256) / (2 * to)) as i64 - 128;
+    let centre = centre.clamp(0, ((from - 1) * 256) as i64) as usize;
+    let first = centre / 256;
+    (first, (first + 1).min(from - 1), (centre % 256) as u32)
 }
 
 #[cfg(test)]
@@ -688,5 +856,128 @@ mod tests {
         assert_eq!(kept.second, Some(vec![0xEF, 0x00]));
         // Shrunk to the texture's size first.
         assert_eq!(game_copy(&p, 1, 1, true).colours.len(), 1);
+    }
+
+    /// The PNG specification's own definition of the filters, a byte at a time.
+    fn reference_unfilter(data: &[u8], row_bytes: usize, rows: usize, step: usize) -> Vec<u8> {
+        let mut out = vec![0u8; row_bytes * rows];
+        for row in 0..rows {
+            let line = &data[row * (row_bytes + 1)..][..row_bytes + 1];
+            for i in 0..row_bytes {
+                let at = |r: usize, j: isize| -> u8 {
+                    if j < 0 {
+                        0
+                    } else {
+                        out[r * row_bytes + j as usize]
+                    }
+                };
+                let left = at(row, i as isize - step as isize);
+                let (up, up_left) = if row == 0 {
+                    (0, 0)
+                } else {
+                    (
+                        at(row - 1, i as isize),
+                        at(row - 1, i as isize - step as isize),
+                    )
+                };
+                let predicted = match line[0] {
+                    0 => 0,
+                    1 => left,
+                    2 => up,
+                    3 => ((u32::from(left) + u32::from(up)) / 2) as u8,
+                    _ => paeth(left, up, up_left),
+                };
+                out[row * row_bytes + i] = line[1 + i].wrapping_add(predicted);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn every_filter_at_every_pixel_size_is_undone_as_the_specification_says() {
+        let mut seed = 0x1234_5678u32;
+        let mut next = move || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 24) as u8
+        };
+        for step in 1..=4usize {
+            let (width, rows) = (7usize, 9usize);
+            let row_bytes = width * step;
+            let mut data = Vec::new();
+            for row in 0..rows {
+                data.push((row % 5) as u8);
+                data.extend((0..row_bytes).map(|_| next()));
+            }
+            let want = reference_unfilter(&data, row_bytes, rows, step);
+            let mut got = data.clone();
+            unfilter(&mut got, row_bytes, rows, step).unwrap();
+            let rows_only: Vec<u8> = got
+                .chunks_exact(row_bytes + 1)
+                .flat_map(|r| r[1..].to_vec())
+                .collect();
+            assert_eq!(rows_only, want, "pixels of {step} bytes");
+        }
+    }
+
+    #[test]
+    fn a_png_without_alpha_is_keyed_and_one_with_alpha_is_not() {
+        // Two colour pixels: magenta and a blue.
+        let rows = [0, 0xFF, 0x00, 0xFF, 1, 2, 3];
+        let opaque = png(2, 1, 2, &rows, &[]);
+        assert!(!has_alpha(&opaque));
+        assert_eq!(decode(&opaque).unwrap().pixels, [0, 0xFF_010203]);
+        let with = png(1, 1, 6, &[0, 0xFF, 0, 0xFF, 0xFF], &[]);
+        assert!(has_alpha(&with));
+        assert_eq!(decode(&with).unwrap().pixels, [0xFF_FF00FF]);
+        let palette = [chunk(b"PLTE", &[0xFF, 0, 0xFF, 4, 5, 6])];
+        let plain = png(2, 1, 3, &[0, 0, 1], &palette);
+        assert!(!has_alpha(&plain));
+        assert_eq!(decode(&plain).unwrap().pixels, [0, 0xFF_040506]);
+        let tinted = png(
+            2,
+            1,
+            3,
+            &[0, 0, 1],
+            &[palette[0].clone(), chunk(b"tRNS", &[0x40])],
+        );
+        assert!(has_alpha(&tinted));
+        assert_eq!(decode(&tinted).unwrap().pixels, [0x40_FF00FF, 0xFF_040506]);
+        assert!(!has_alpha(&png(1, 1, 2, &[0, 1, 2, 3], &[])[..20]));
+        assert!(!has_alpha(b"not a picture"));
+    }
+
+    #[test]
+    fn a_second_picture_makes_the_alpha_of_a_bigger_picture() {
+        // A mask of two columns: opaque on the left (grey 0), transparent on the right (255).
+        let second = BigPicture {
+            width: 2,
+            height: 1,
+            pixels: vec![0xFF_000000, 0xFF_FFFFFF],
+        };
+        let mask = AlphaMask::from_second_picture(&second);
+        assert_eq!(mask.alpha, [255, 0]);
+        let mut big = BigPicture {
+            width: 8,
+            height: 2,
+            pixels: vec![0xFF_102030; 16],
+        };
+        mask.apply(&mut big);
+        let row = &big.pixels[..8];
+        assert!(row.iter().all(|p| p & 0xFF_FFFF == 0x10_2030));
+        assert_eq!(row[0] >> 24, 255);
+        assert_eq!(row[7] >> 24, 0);
+        // Soft in between, and never rising from left to right.
+        let alphas: Vec<u32> = row.iter().map(|p| p >> 24).collect();
+        assert!(alphas.windows(2).all(|w| w[0] >= w[1]));
+        assert!(alphas.iter().any(|&a| a > 0 && a < 255));
+        assert_eq!(big.pixels[8..], big.pixels[..8]);
+        // A mask the picture's own size changes nothing but the alpha.
+        let mut same = BigPicture {
+            width: 2,
+            height: 1,
+            pixels: vec![0xFF_010101, 0xFF_020202],
+        };
+        mask.apply(&mut same);
+        assert_eq!(same.pixels, [0xFF_010101, 0x00_020202]);
     }
 }

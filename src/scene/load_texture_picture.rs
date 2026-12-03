@@ -115,6 +115,7 @@ pub fn load_texture_picture(
     // GPU draws it as it is, and the game's copy is made from it.
     let picture = match crate::gfx::replacement_picture::replacement_for(
         &name.text("a texture folder")?,
+        &second.text("a texture folder's second name")?,
         texture,
         gfx,
     )? {

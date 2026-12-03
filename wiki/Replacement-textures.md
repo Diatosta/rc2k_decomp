@@ -33,13 +33,18 @@ made finer, so it is as much bigger than the original *file* as it is wide: a 51
 a 128 x 128 file is four times as fine, and is drawn in the same corner of its texture, at the same
 size on the screen. This needs the original file (it is read for its size only), which a replacement
 beside it keeps; with the original gone, a replacement is taken to cover the whole texture. A texture whose
-transparency is a second picture (the file one number up) takes it from the replacement's alpha channel.
+transparency is a second picture (the file one number up) takes it from the replacement's alpha channel,
+or, when the PNG has none, from that second picture.
 
 ### The formats
 
 - **PNG**: 8 bits a channel (grey, grey and alpha, colour, colour and alpha, or a palette), not
   interlaced. It keeps its own transparency: the alpha channel, or the palette's `tRNS` chunk.
-  A PNG without alpha is opaque.
+  A PNG **without** alpha is keyed as the game's PCX are (magenta is transparent), and, for a
+  texture whose transparency is a second picture (the HUD's countdown digits, the backfire, the
+  map's page), it takes that picture's alpha, stretched to its size (the original's second file
+  must be there). A replacement made for such a texture should carry its own alpha, as the
+  original's transparency is not a colour.
 - **PCX**: as the game's own pictures: 8 bits with a palette, or 24 bits in three planes. It is
   keyed as they are: magenta (red and blue over 0xF7, green under 8) is transparent, everything
   else opaque. The original's separate transparency picture (the file one number up) is not used
@@ -104,3 +109,18 @@ On the handheld the big pictures are off unless `hires = true` is written there:
 shared with the game's own pictures, and the figure of what a stage's pictures take there (a
 1024 x 1024 one is 5.5 MB with its smaller levels) has not been measured yet; `hires_memory` caps
 what they may take.
+
+## Load time: the cache of copies
+
+The game's copy of a replacement (the big picture shrunk to the texture's size) is made from the
+whole file, which takes about 30 ms for a 2048 x 2048 PNG. It is saved in `var\hires_cache` the first
+time and read back afterwards (a few tenths of a millisecond), as long as the file's place, size and
+time of last change, and the size it was shrunk to, are the same; a picture that is changed is
+made again, and the folder can be deleted at any time. The big picture itself is read and decoded
+on several threads (a third of the processors, at most six) when the GPU brings it up, so the game
+holds no picture's file in memory.
+
+On the first start, with no cache, the copies of every replacement picture under `files` are made
+on up to six threads in the background, the front end's pictures first; the game takes what is
+ready and makes the rest itself, never the same copy twice. A stage load with a warm cache takes
+about as long as without replacements.

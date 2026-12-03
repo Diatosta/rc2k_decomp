@@ -35,6 +35,7 @@ pub(crate) mod free_picture_buffer;
 mod glyph_builder;
 pub(crate) mod glyph_store;
 mod glyph_tables;
+pub(crate) mod hires_cache;
 mod jade_store;
 mod lay_out_pcx;
 mod lay_out_png;

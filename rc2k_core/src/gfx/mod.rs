@@ -13,6 +13,7 @@ pub mod nv12;
 pub mod paint_layer;
 pub mod pcx;
 pub mod picture;
+pub mod picture_cache;
 pub mod picture_size;
 pub mod pixels;
 pub mod png;
