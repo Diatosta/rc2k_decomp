@@ -7,7 +7,9 @@
 //!
 //! A file bigger than the texture is the big picture: the GPU renderer draws it as it is
 //! (`render::hires`) and the game keeps a copy shrunk to the texture's own size. A PCX of the
-//! texture's size or less is the game's usual load, byte for byte as before. A PNG of any size is
+//! texture's size or less, or any PCX in the game's own folders, is the game's usual load, byte
+//! for byte as before (some of the game's pictures are bigger than their texture); only a mod's
+//! bigger PCX is a replacement. A PNG of any size is
 //! read here (the game's own PNG reader takes no alpha), its copy at the texture's size. A
 //! replacement's transparency is its own alpha, or, with none, the keying of the game's own
 //! pictures (magenta) or the texture's second picture. A file
@@ -66,7 +68,14 @@ pub fn replacement_for(
     let path = match png {
         Some(png) => png,
         None => match original_size {
-            Some((width, height)) if is_bigger(width, height, texture_size) => original.to_vec(),
+            // A bigger PCX is a replacement only in a mod: some of the game's own pictures are
+            // bigger than their texture and are loaded as the game always has.
+            Some((width, height))
+                if is_bigger(width, height, texture_size)
+                    && matches!(layer_of(original)?, Layer::Mod(_)) =>
+            {
+                original.to_vec()
+            }
             _ => return Ok(None),
         },
     };

@@ -13,10 +13,10 @@ Either of these, in the folder of the texture (which folder holds a texture is o
 
 - **A PNG beside it** (the way to use): `files\a\TX0900.png`, at any size, with its own
   transparency. The original stays where it is; if both are there, the PNG is used.
-- **A PCX of another size in its place**: possible for a texture whose picture covers the whole
-  texture, but not the way to use: the original is lost, and for the few pictures smaller than their
-  texture (below) the game needs it. Replacements are kept apart from the game's files, beside them
-  as a PNG or, with mods, in a mod's own folder, never written over the originals.
+- **A PCX of another size, in a mod** (not the way to use): a mod's PCX bigger than its texture is a
+  replacement. In the game's own folders a PCX is always the game's usual load, whatever its size (some of
+  the game's own pictures are bigger than their texture). Replacements are kept apart from the game's
+  files, beside them as a PNG or, with mods, in a mod's own folder, never written over the originals.
 
 **With mods.** A mod ([Mods](Mods)) may hold the texture's PNG or PCX, in its folder or its archive, and it is
 above the game's files: a mod's PCX is used even where the game has a PNG of the same texture, a mod's PNG is used
