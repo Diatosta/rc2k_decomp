@@ -85,6 +85,9 @@ pub enum ItemFn {
     /// The graphics page's HUD box and window mode one choice back / on.
     PreviousHudBox,
     NextHudBox,
+    /// The graphics page's video card one choice back / on (`render::gpu_choice`).
+    PreviousGpu,
+    NextGpu,
     PreviousWindowMode,
     NextWindowMode,
     NextAudioQuality,
@@ -539,6 +542,8 @@ impl ItemFn {
         ItemFn::ToggleSharpScaling,
         ItemFn::PreviousHudBox,
         ItemFn::NextHudBox,
+        ItemFn::PreviousGpu,
+        ItemFn::NextGpu,
         ItemFn::PreviousWindowMode,
         ItemFn::NextWindowMode,
         ItemFn::OptionSwitch(OptionSwitch::Headlights),
@@ -15371,8 +15376,8 @@ pub static MENUS: [Menu; 99] = [
                 on_key: [
                     ItemFn::Nothing,
                     ItemFn::Nothing,
-                    ItemFn::OptionSwitch(OptionSwitch::ScreenModeCard),
-                    ItemFn::OptionSwitch(OptionSwitch::ScreenModeCard),
+                    ItemFn::PreviousGpu,
+                    ItemFn::NextGpu,
                 ],
                 action: ItemFn::Nothing,
                 passed_over: false,

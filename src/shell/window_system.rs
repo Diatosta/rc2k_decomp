@@ -150,6 +150,27 @@ pub fn swap_renderer(
     }
     Err(format!("{wish:?} does not start here"))
 }
+/// The GPU renderer made again as it is, on a device made as the graphics card chosen asks
+/// (`render::gpu_choice`); the frame, the targets and the textures go as a swap's do
+/// (`swap_renderer`). `Err` when the GPU renderer does not run again.
+///
+/// On the game's thread, outside a frame's showing.
+pub fn remake_gpu(o: &crate::owners::Owners<'static>) -> Result<(), String> {
+    let wish = crate::render::choice::Wish::GpuFirst;
+    log("render: making the GPU renderer again");
+    crate::draw_calls::fans::noted::flush();
+    let screen_now = o.system.session.screen.copied();
+    let size = (screen_now.width, screen_now.height);
+    let target = crate::draw_calls::fans::noted::screen(&screen_now);
+    rebuild_renderer(wish, target.as_ref(), size)?;
+    if crate::render::running_wish() == wish {
+        return Ok(());
+    }
+    Err(format!(
+        "the GPU renderer does not start again: {:?} runs",
+        crate::render::running_wish()
+    ))
+}
 /// Stops what draws the 3D and shows the frame, and starts the renderers the choice `wish`
 /// names (`render::session::start`).
 pub(super) fn rebuild_renderer(

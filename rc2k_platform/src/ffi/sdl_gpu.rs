@@ -46,6 +46,59 @@ fn began<T>(pass: *mut T) -> *mut T {
 
 pub use super::sdl::error;
 
+/// How the next devices are made to get the card the player chose (`set_selection`).
+static SELECTION: std::sync::Mutex<rc2k_core::gfx::gpu_choice::Selection> =
+    std::sync::Mutex::new(rc2k_core::gfx::gpu_choice::Selection {
+        prefer_low_power: false,
+        only: None,
+    });
+
+/// The card the devices made from now on are to get; the default (`Selection::default`) leaves
+/// the choice to SDL.
+pub fn set_selection(selection: rc2k_core::gfx::gpu_choice::Selection) {
+    *SELECTION
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = selection;
+}
+
+/// The selection, with the driver loader shown only one card while `make` runs, where the system
+/// has the Mesa device selection layer to do it (Linux and the other Unix systems; elsewhere
+/// the preference is all there is).
+fn with_selection<T>(make: impl FnOnce(bool) -> T) -> T {
+    let selection = *SELECTION
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    #[cfg(unix)]
+    if let Some((vendor, device)) = selection.only {
+        const VARIABLE: &str = "MESA_VK_DEVICE_SELECT";
+        let before = std::env::var_os(VARIABLE);
+        // SAFETY: the game's thread, while it waits for the device: nothing else reads or
+        // writes this variable, and it is put back before the thread goes on.
+        unsafe { std::env::set_var(VARIABLE, format!("{vendor:04x}:{device:04x}!")) };
+        let made = make(selection.prefer_low_power);
+        // SAFETY: as above.
+        unsafe {
+            match before {
+                Some(value) => std::env::set_var(VARIABLE, value),
+                None => std::env::remove_var(VARIABLE),
+            }
+        }
+        return made;
+    }
+    make(selection.prefer_low_power)
+}
+
+/// What a device says of itself (SDL's text for it, empty where it gives none).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DeviceFacts {
+    /// The card's name.
+    pub name: String,
+    /// The driver's name, version and own description.
+    pub driver_name: String,
+    pub driver_version: String,
+    pub driver_info: String,
+}
+
 /// SDL's video subsystem started (the test's: the application starts it elsewhere).
 #[cfg(any(test, feature = "test-support"))]
 pub fn init_video() {
@@ -584,6 +637,10 @@ impl Device {
     }
 
     fn create_with(depth_clamp: bool, anisotropy: bool) -> Option<Device> {
+        with_selection(|low_power| Self::create_preferring(depth_clamp, anisotropy, low_power))
+    }
+
+    fn create_preferring(depth_clamp: bool, anisotropy: bool, low_power: bool) -> Option<Device> {
         // SAFETY: the properties are made, filled with names that are NUL-ended constants and
         // plain values, used by one call and destroyed after it.
         let device = unsafe {
@@ -592,6 +649,11 @@ impl Device {
             // program at its first complaint); the plain device, as `SDL_CreateGPUDevice`'s
             // `debug_mode` false gave.
             SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, false);
+            SDL_SetBooleanProperty(
+                props,
+                SDL_PROP_GPU_DEVICE_CREATE_PREFERLOWPOWER_BOOLEAN,
+                low_power,
+            );
             SDL_SetBooleanProperty(
                 props,
                 SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN,
@@ -658,6 +720,25 @@ impl Device {
         unsafe { std::ffi::CStr::from_ptr(SDL_GetGPUDeviceDriver(self.0)) }
             .to_string_lossy()
             .into_owned()
+    }
+
+    /// The card and driver the device runs on, as SDL tells them.
+    pub fn facts(self) -> DeviceFacts {
+        let text = |name: *const std::ffi::c_char| {
+            // SAFETY: the device is alive; the property's text (or null) is SDL's own, valid
+            // until the property changes, copied at once.
+            unsafe {
+                let props = SDL_GetGPUDeviceProperties(self.0);
+                let value = SDL_GetStringProperty(props, name, c"".as_ptr());
+                CStr::from_ptr(value).to_string_lossy().into_owned()
+            }
+        };
+        DeviceFacts {
+            name: text(SDL_PROP_GPU_DEVICE_NAME_STRING),
+            driver_name: text(SDL_PROP_GPU_DEVICE_DRIVER_NAME_STRING),
+            driver_version: text(SDL_PROP_GPU_DEVICE_DRIVER_VERSION_STRING),
+            driver_info: text(SDL_PROP_GPU_DEVICE_DRIVER_INFO_STRING),
+        }
     }
 
     /// The most samples a pixel of the colour and depth targets can have on this device (1 when

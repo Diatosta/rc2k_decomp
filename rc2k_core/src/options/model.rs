@@ -163,6 +163,11 @@ pub struct Display {
     /// for the whole screen).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hud_box: Option<String>,
+    /// The graphics card the GPU renderer runs on, by its identity ("vendor:device" in hex, as
+    /// `gfx::gpu_choice::GpuInfo::id` has it); only in the new file, left out for the driver's
+    /// own pick.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu: Option<String>,
     /// How many parts of a frame may be drawn at once (1 = one after another); only in the new
     /// file, left out for as many as the machine has cores.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -270,6 +275,7 @@ impl Default for Display {
             custom_height: None,
             window_mode: None,
             hud_box: None,
+            gpu: None,
             renderer: None,
             pointer: None,
             draw_threads: None,

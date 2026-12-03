@@ -88,6 +88,12 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
   and snow, frame limit, 3D resolution, HUD area, anisotropic filtering, anti-aliasing, sharp scaling); there
   the same button reads "first page" and comes back, as on the advanced page; "test new mode" is on both,
   and "back" leaves the page from either. Pad, keyboard and mouse move through both like the other pages.
+- **Video card** (graphics page 1): the row, greyed in the original, names the graphics card the
+  GPU renderer runs on and, where the system lists more than one (a laptop's integrated and
+  discrete cards, two discrete cards), steps through them with the left and right keys; "test new
+  mode" then makes the renderer again on the card chosen, and it is kept in `var/rc2k.toml`. With one
+  card the row only names it, greyed; with the software rasteriser it says so. The log's `render:`
+  lines name every card the system lists and the one the renderer got.
 - **Rain and snow** (graphics page 2): on or off
   for the next race, kept in `var/ral.cfg` as before.
 - **3D resolution** (graphics page 2): the race's 3D is drawn at 50, 75, 100 (the default), 125, 150,

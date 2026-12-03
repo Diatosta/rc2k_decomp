@@ -129,6 +129,10 @@ pub mod id {
     pub const FULL_SCREEN: u32 = FIRST + 0xE3;
     pub const BORDERLESS: u32 = FIRST + 0xE4;
     pub const CUSTOM: u32 = FIRST + 0xE5;
+    /// The graphics page's video card row where the 3D runs on the software rasteriser, and
+    /// where no card can be listed.
+    pub const GPU_SOFTWARE: u32 = FIRST + 0x1C0;
+    pub const GPU_AUTOMATIC: u32 = FIRST + 0x1C1;
     /// The advanced page's row for frames drawn between the ticks.
     pub const SMOOTH_FRAMES: u32 = FIRST + 0xB9;
     /// The advanced page's row for the controls a loaded saved game brings.
@@ -455,6 +459,8 @@ pub const KEYS: &[(&str, u32)] = &[
     ("graphics.full_screen", id::FULL_SCREEN),
     ("graphics.borderless", id::BORDERLESS),
     ("graphics.custom", id::CUSTOM),
+    ("graphics.gpu_software", id::GPU_SOFTWARE),
+    ("graphics.gpu_automatic", id::GPU_AUTOMATIC),
     ("lobby.save_replay", id::SAVE_REPLAY),
     ("lobby.settings", id::LOBBY_SETTINGS),
     ("lobby.replay_not_saved", id::REPLAY_NOT_SAVED),

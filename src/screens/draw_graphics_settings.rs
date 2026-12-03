@@ -1,11 +1,11 @@
-//! The graphics page: item 2 (the video card) is never choosable, as only the primary card is
-//! listed; each setting's name is a string picked by its value, with the screen mode
+//! The graphics page: item 2 (the video card) is choosable where the system lists more than one
+//! card (`render::gpu_choice`), and says the card's name; each setting's name is a string picked by its value, with the screen mode
 //! ("w x h x bits") on row 1. The page has two parts (`menu::graphics_page`): the game's own
 //! rows and the screen mode, then the rows added since. Refuses what `menu::enable_item` refuses (no current menu).
 
 use crate::errors::Refused;
 use crate::gfx::owner::Gfx;
-use crate::menu::disable_item::{disable_item, set_item};
+use crate::menu::disable_item::set_item;
 use crate::menu::owner::Menus;
 use crate::text::draw_text::Canvas;
 
@@ -206,11 +206,12 @@ pub fn draw_graphics_settings(
     // The logic is in `rc2k_core::screens::settings_pages::graphics`.
     use crate::screens::game_screen::SettingsScreen;
     {
-        // The video card's row is never choosable: only the primary card is listed.
-        disable_item(menus, 2)?;
+        let own = |n: u32| crate::strings::append_string_by_id::own_text(o.strings, n);
+        // The video card's row can be stepped where the system lists several cards.
+        let card = crate::render::gpu_choice::row(&own);
+        set_item(menus, 2, card.enabled)?;
         let place = display.choices.resolution.get();
         let size = |i: usize| display.choices.list.dword(place, i, "a screen mode");
-        let own = |n: u32| crate::strings::append_string_by_id::own_text(o.strings, n);
         let resolution = if crate::gfx::monitor_sizes::is_window_listed(size(0)?, size(1)?) {
             rc2k_core::gfx::resolutions::window_label(
                 size(0)?,
@@ -258,7 +259,12 @@ pub fn draw_graphics_settings(
             graphics_value(&mut screen, 6, &own(sharp))?;
         } else {
             let ids = NAMES.map(|(setting, first, _)| setting(menus, gfx).wrapping_add(first));
-            rc2k_core::screens::settings_pages::graphics(&mut screen, ids, &resolution)?;
+            rc2k_core::screens::settings_pages::graphics(
+                &mut screen,
+                ids,
+                Some(&card.text),
+                &resolution,
+            )?;
             let window = own(match crate::platform::window_mode::get() {
                 crate::platform::window_mode::WindowMode::Window => id::WINDOW,
                 crate::platform::window_mode::WindowMode::FullScreen => id::FULL_SCREEN,

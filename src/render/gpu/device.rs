@@ -29,6 +29,7 @@ pub fn make_device() -> Option<Device> {
     {
         return Some(device);
     }
+    crate::render::gpu_choice::prepare();
     let device = Device::create();
     if device.is_none() {
         log(&format!("render: no GPU device: {}", sdl_error()));
@@ -81,6 +82,7 @@ pub fn start(device: Device) -> bool {
     match made {
         Ok(gpu) => {
             log(&format!("render: the GPU backend on {}", device.driver()));
+            crate::render::gpu_choice::note_started(device);
             *crate::render::backend::lock() =
                 Some(crate::render::backend::Running::Vulkan(Box::new(gpu)));
             crate::render::gpu_started();
@@ -113,6 +115,7 @@ pub fn stop() -> Option<Device> {
         }
     };
     crate::render::gpu_stopped();
+    crate::render::gpu_choice::note_stopped();
     let device = gpu.device;
     gpu.release();
     Some(device)

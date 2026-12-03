@@ -47,15 +47,20 @@ pub fn sound<S: Screen<Font = Font, Work = Work>>(
 const GRAPHICS_TOP: i32 = 0xDC - 3 * 0x1B;
 
 /// The graphics page: eight names at rows 0, 2 .. 8 (y 0xDC every 0x1B); after the first,
-/// the screen mode "w x h x depth" in the text buffer at (0x1D1, 0xF7).
+/// the screen mode "w x h x depth" in the text buffer at (0x1D1, 0xF7). The first name is
+/// `card` (the video card's own name, no NUL) where given, else its string.
 pub fn graphics<S: Screen<Font = Font, Work = Work>>(
     s: &mut S,
     ids: [u32; 8],
+    card: Option<&[u8]>,
     mode: &[u8],
 ) -> Result<Drawn, S::Error> {
     let mut last = Drawn::default();
     for (n, (id, row)) in ids.into_iter().zip([0, 2, 3, 4, 5, 6, 7, 8]).enumerate() {
-        last = names(s, [(id, GRAPHICS_TOP + 0x1B * row)])?;
+        last = match card {
+            Some(text) if n == 0 => s.line(Font::Value, text, 0x1D1, GRAPHICS_TOP + 0x1B * row)?,
+            _ => names(s, [(id, GRAPHICS_TOP + 0x1B * row)])?,
+        };
         if n == 0 {
             let mut line = mode.to_vec();
             line.push(0);
@@ -315,9 +320,13 @@ mod tests {
         sound(&mut s, [1, 2, 3, 4]).unwrap();
         assert_eq!(s.0[3], "Value s4 0x1d1 0x15c");
         let mut s = Record::default();
-        graphics(&mut s, [1, 2, 3, 4, 5, 6, 7, 8], b"640 x 480 (4:3)").unwrap();
+        graphics(&mut s, [1, 2, 3, 4, 5, 6, 7, 8], None, b"640 x 480 (4:3)").unwrap();
         assert_eq!(s.0[1], "Value \"640 x 480 (4:3)\\0\" 0x1d1 0xa6");
         assert_eq!(s.0[2], "Value s2 0x1d1 0xc1");
+        // The card's own name takes the first row in place of its string.
+        let mut s = Record::default();
+        graphics(&mut s, [1, 2, 3, 4, 5, 6, 7, 8], Some(b"GeForce"), b"640").unwrap();
+        assert_eq!(s.0[0], "Value \"GeForce\\0\" 0x1d1 0x8b");
         let mut s = Record::default();
         volume(&mut s, 0x56D, [0x40, 0, 0x20, 0, 0, 0, 0, 1, 0x10]).unwrap();
         assert!(s.0.contains(&"bar 218 100".to_string()));

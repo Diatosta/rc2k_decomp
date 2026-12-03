@@ -17,6 +17,9 @@ use crate::owners::Owners;
 pub fn apply_screen_mode(o: Owners<'static>) -> Result<(), Refused> {
     let (screens, system, gfx) = (&o.menus.screens, o.system, o.gfx);
     use rc2k_core::menu::steps::{BACK_TO_MODE, TRY_CHOSEN_MODE, applied_mode};
+    // A graphics card chosen on the page: the renderer is made again on it, before the mode.
+    #[cfg(not(handheld))]
+    crate::render::gpu_choice::apply(&o);
     // `gfx::screen_mode_choices` answers whether the chosen mode was taken.
     let taken = crate::gfx::screen_mode_choices::screen_mode_choices(
         gfx,

@@ -136,6 +136,8 @@ window = "window"
 full_screen = "full screen"
 borderless = "borderless"
 custom = "custom"
+gpu_software = "not used (software)"
+gpu_automatic = "automatic"
 
 # The replay viewer's row that renders the replay to a video file.
 [viewer]
