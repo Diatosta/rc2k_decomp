@@ -265,6 +265,16 @@ pub mod id {
     pub const RENDER_ENCODER_FAILED: u32 = FIRST + 0x179;
     pub const RENDER_ENCODER_REDONE: u32 = FIRST + 0x17A;
     pub const RENDER_SOUND_FAILED: u32 = FIRST + 0x17B;
+    /// The question asked before a render with no `ffmpeg` (its title; its text, "{}" the
+    /// megabytes a second of the replay takes; how to get `ffmpeg` on Linux, Windows and macOS;
+    /// the button that saves the pictures anyway) and the progress panel's name for that sink.
+    pub const RENDER_PICTURES_TITLE: u32 = FIRST + 0x1E6;
+    pub const RENDER_PICTURES_ASK: u32 = FIRST + 0x1E7;
+    pub const RENDER_INSTALL_LINUX: u32 = FIRST + 0x1E8;
+    pub const RENDER_INSTALL_WINDOWS: u32 = FIRST + 0x1E9;
+    pub const RENDER_INSTALL_MAC: u32 = FIRST + 0x1EA;
+    pub const RENDER_PICTURES_SAVE: u32 = FIRST + 0x1EB;
+    pub const RENDER_SINK_PICTURES: u32 = FIRST + 0x1EC;
     /// The lead-in of the dialog that goes back to the main menu ("{}" the trouble).
     pub const BACK_TO_MENU: u32 = FIRST + 0xFF;
     /// The save code page (`save_code`): its texts follow each other from the options menu's
@@ -512,6 +522,13 @@ pub const KEYS: &[(&str, u32)] = &[
     ("viewer.render_encoder_failed", id::RENDER_ENCODER_FAILED),
     ("viewer.render_encoder_redone", id::RENDER_ENCODER_REDONE),
     ("viewer.render_sound_failed", id::RENDER_SOUND_FAILED),
+    ("viewer.render_pictures_title", id::RENDER_PICTURES_TITLE),
+    ("viewer.render_pictures_ask", id::RENDER_PICTURES_ASK),
+    ("viewer.render_install_linux", id::RENDER_INSTALL_LINUX),
+    ("viewer.render_install_windows", id::RENDER_INSTALL_WINDOWS),
+    ("viewer.render_install_mac", id::RENDER_INSTALL_MAC),
+    ("viewer.render_pictures_save", id::RENDER_PICTURES_SAVE),
+    ("viewer.render_sink_pictures", id::RENDER_SINK_PICTURES),
     ("dialog.error", id::DIALOG_ERROR),
     ("dialog.notice", id::DIALOG_NOTICE),
     ("dialog.quit", id::DIALOG_QUIT),

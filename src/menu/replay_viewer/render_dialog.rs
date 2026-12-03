@@ -159,6 +159,17 @@ pub fn ask(o: Owners<'static>, marks: bool, target: &Target) -> Option<Settings>
             Outcome::Stay => {}
             Outcome::Render => {
                 let chosen = dialog.settings;
+                // With no `ffmpeg` the render makes pictures: the player is asked first.
+                if !encoder {
+                    let screen = o.system.session.screen.copied();
+                    let size = chosen.size.unwrap_or((screen.width, screen.height));
+                    if !super::pictures_notice::ask(o, size, chosen.fps) {
+                        // Back to the dialog, which can be changed or cancelled.
+                        crate::input::take_key::take_key(o.input);
+                        was_down = true;
+                        continue;
+                    }
+                }
                 crate::race::render_row::set_kept(chosen.to_kept());
                 return Some(chosen);
             }

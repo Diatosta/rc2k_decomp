@@ -34,6 +34,8 @@ pub struct Render {
     pub to: Option<u32>,
     /// The first two cars' HUD pieces as the viewer shows them.
     pub hud_bits: [u32; 2],
+    /// There is no `ffmpeg`: the frames are saved as numbered pictures (the panel says so).
+    pub pictures: bool,
 }
 
 impl Render {
@@ -435,6 +437,15 @@ fn draw(
         y + line_h / 2,
         &mut canvas,
     );
+    // Under the title, in the room its two lines leave: what the frames are written to.
+    if render.pictures {
+        put(
+            &own(id::RENDER_SINK_PICTURES),
+            left + MARGIN,
+            y + line_h / 2 + line_h,
+            &mut canvas,
+        );
+    }
     y += line_h * 2;
     let name = render.out.file_name().unwrap_or_default().to_string_lossy();
     let size = format!(
@@ -527,6 +538,7 @@ mod tests {
             from: Some(1250),
             to: None,
             hud_bits: [31, 0],
+            pictures: false,
         }
     }
 

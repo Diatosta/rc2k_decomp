@@ -52,7 +52,9 @@ A PNG file of the screen's size, 8 bits for each of red, green and blue (colour 
 alpha, no interlacing, every row stored unfiltered, the pixels deflated in one `IDAT` chunk
 (`rc2k_core/src/gfx/png_write.rs`, with tests). There is no palette: the three colours of every
 pixel are stored. The pixels are the ones the game's pixel conversion gives for the screen's
-format, as the original's were (a 16-bit screen mode keeps the 5-6-5 rounding).
+format, as the original's were (a 16-bit screen mode keeps the 5-6-5 rounding). The numbered pictures of a
+replay render with no `ffmpeg` (see [Running and options](Running-and-options)) use the same writer with its
+Sub row filter and a faster deflate level.
 
 Code: `src/gfx/take_screenshot.rs`, `src/gfx/write_screen_pcx.rs`, `src/gfx/shots.rs`,
 `rc2k_core/src/gfx/png_write.rs`,

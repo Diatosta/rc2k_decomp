@@ -261,7 +261,10 @@ video. `--encoder software` never uses the card's. On a Radeon RX 9070 XT a 1920
 at 60 frames a second took about a quarter of the time with the card's encoder (and a fifth of
 the processor time); the log's last `video:` line says where the time of a render went (read-back
 from the card, copy, waiting for the encoder, sound, simulation and drawing). With no `ffmpeg` the frames are written as numbered PNG files in a folder named
-after the video (`run_frames/frame_000001.png`, ...) and the log says so; `ffmpeg -framerate 60
+after the video (`run_frames/frame_000001.png`, ...) and the log says so (the viewer's render dialog asks first:
+see [Differences from the original](Differences-from-the-original)); they are filtered (Sub) and deflated
+at level 2 on the processors less one threads, each frame keeping its number, which is about 200 frames a second at 1920 x 1080
+on 16 threads (a single thread at the former level took 170 ms a frame) and 1.3 MB a frame instead of 1.7; `ffmpeg -framerate 60
 -i run_frames/frame_%06d.png run.mp4` makes the video from them; the sound is
 `run_frames/audio.wav` (16-bit stereo, 44100 Hz).
 `--renderer` chooses the renderer as always: the software renderer needs no graphics card, and

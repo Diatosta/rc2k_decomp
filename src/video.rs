@@ -920,9 +920,14 @@ fn start_writer(job: &Job, width: u32, height: u32) -> Writer {
             None
         }
     });
-    // A few frames wait, so drawing goes on while the last ones are being encoded.
-    let (frames, queue) = sync_channel::<Vec<u8>>(4);
-    let thread = std::thread::spawn(move || write_frames(sink, &queue, width, height));
+    // A few frames wait, so drawing goes on while the last ones are being encoded: with pictures
+    // as many as there are threads to encode them.
+    let waiting = match sink {
+        Sink::Pngs(_) => picture_threads(width, height),
+        Sink::Ffmpeg(_) => 4,
+    };
+    let (frames, queue) = sync_channel::<Vec<u8>>(waiting);
+    let thread = std::thread::spawn(move || write_frames(sink, queue, width, height));
     Writer {
         frames,
         thread,
@@ -941,7 +946,7 @@ fn start_writer(job: &Job, width: u32, height: u32) -> Writer {
 /// The frames from `queue` into the sink until the queue's end; how many were written.
 fn write_frames(
     sink: Sink,
-    queue: &std::sync::mpsc::Receiver<Vec<u8>>,
+    queue: std::sync::mpsc::Receiver<Vec<u8>>,
     width: u32,
     height: u32,
 ) -> u32 {
@@ -951,7 +956,7 @@ fn write_frames(
             let Some(mut input) = child.stdin.take() else {
                 return 0;
             };
-            for pixels in queue {
+            for pixels in &queue {
                 // The frame is 32 bits a pixel whatever the video's size.
                 if let Err(e) = input.write_all(&pixels) {
                     log(&format!("ffmpeg stopped taking frames ({e})"));
@@ -986,37 +991,87 @@ fn write_frames(
                 Err(e) => log(&format!("ffmpeg could not be waited for ({e})")),
             }
         }
-        Sink::Pngs(folder) => {
-            if let Err(e) = std::fs::create_dir_all(&folder) {
-                log(&format!("{}: {e}", folder.display()));
-                return 0;
-            }
-            for pixels in queue {
-                // A frame the card converted (an encoder was expected) is NV12 at the even size.
-                let (rgb, (width, height)): (Vec<u8>, _) =
-                    if pixels.len() == width as usize * height as usize * 4 {
-                        let rgb = pixels
-                            .as_chunks::<4>()
-                            .0
-                            .iter()
-                            .flat_map(|p| [p[2], p[1], p[0]])
-                            .collect();
-                        (rgb, (width, height))
-                    } else {
-                        let size = even_size(width, height);
-                        (to_rgb(&pixels, size), size)
-                    };
-                let png = rc2k_core::gfx::png_write::encode_rgb(width, height, &rgb);
-                count += 1;
-                if let Err(e) = std::fs::write(folder.join(format!("frame_{count:06}.png")), png) {
-                    log(&format!("{}: {e}", folder.display()));
-                    break;
-                }
-                keep_buffer(pixels);
-            }
-        }
+        Sink::Pngs(folder) => count = write_pictures(&folder, queue, width, height),
     }
     count
+}
+
+/// How many threads encode the numbered pictures of frames of `width` x `height` pixels.
+fn picture_threads(width: u32, height: u32) -> usize {
+    let processors = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    rc2k_core::race::render_pictures::picture_workers(
+        processors,
+        width as usize * height as usize * 4,
+    )
+}
+
+/// The frames from `queue` as numbered PNG files in `folder` (`frame_000001.png`, ...), the
+/// numbers following the frames' order, until the queue's end; how many were written. Several
+/// threads encode at once, each taking the next frame with its number, so the files come out as
+/// they would one at a time, whichever thread writes which.
+fn write_pictures(
+    folder: &Path,
+    queue: std::sync::mpsc::Receiver<Vec<u8>>,
+    width: u32,
+    height: u32,
+) -> u32 {
+    if let Err(e) = std::fs::create_dir_all(folder) {
+        log(&format!("{}: {e}", folder.display()));
+        return 0;
+    }
+    // The frames not yet taken and the number the next one gets.
+    let waiting = Mutex::new((queue, 0u32));
+    let written = AtomicU32::new(0);
+    let failed = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        for _ in 0..picture_threads(width, height) {
+            scope.spawn(|| {
+                while !failed.load(Relaxed) {
+                    let (number, pixels) = {
+                        let mut waiting = waiting
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        let Ok(pixels) = waiting.0.recv() else { break };
+                        waiting.1 += 1;
+                        (waiting.1, pixels)
+                    };
+                    let png = frame_png(&pixels, width, height);
+                    keep_buffer(pixels);
+                    if let Err(e) = std::fs::write(folder.join(picture_name(number)), png) {
+                        log(&format!("{}: {e}", folder.display()));
+                        failed.store(true, Relaxed);
+                        break;
+                    }
+                    written.fetch_add(1, Relaxed);
+                }
+            });
+        }
+    });
+    written.load(Relaxed)
+}
+
+/// The name of the picture of frame `number` (counted from 1).
+fn picture_name(number: u32) -> String {
+    format!("frame_{number:06}.png")
+}
+
+/// A frame as a PNG file's bytes. A frame the card converted (an encoder was expected) is NV12 at
+/// the even size; any other is 32 bits a pixel, blue first.
+fn frame_png(pixels: &[u8], width: u32, height: u32) -> Vec<u8> {
+    let (rgb, (width, height)): (Vec<u8>, _) =
+        if pixels.len() == width as usize * height as usize * 4 {
+            let rgb = pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .flat_map(|p| [p[2], p[1], p[0]])
+                .collect();
+            (rgb, (width, height))
+        } else {
+            let size = even_size(width, height);
+            (to_rgb(pixels, size), size)
+        };
+    rc2k_core::gfx::png_write::encode_rgb_fast(width, height, &rgb)
 }
 
 #[cfg(test)]
@@ -1146,5 +1201,44 @@ mod tests {
             frames_folder(Path::new("out/run.mp4")),
             Path::new("out/run_frames")
         );
+    }
+
+    #[test]
+    fn the_pictures_are_numbered_in_the_order_of_the_frames() {
+        let folder =
+            std::env::temp_dir().join(format!("rc2k_pictures_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let (width, height) = (6u32, 4u32);
+        // Each frame one colour of its own, blue first.
+        let frame = |n: u8| -> Vec<u8> {
+            (0..width * height)
+                .flat_map(|_| [n, n.wrapping_mul(3), n.wrapping_mul(7), 255])
+                .collect()
+        };
+        let (send, queue) = sync_channel(2);
+        let writer = {
+            let folder = folder.clone();
+            std::thread::spawn(move || write_pictures(&folder, queue, width, height))
+        };
+        for n in 1..=40u8 {
+            send.send(frame(n)).unwrap();
+        }
+        drop(send);
+        assert_eq!(writer.join().unwrap(), 40);
+        for n in 1..=40u8 {
+            let written = std::fs::read(folder.join(picture_name(u32::from(n)))).unwrap();
+            assert_eq!(written, frame_png(&frame(n), width, height), "frame {n}");
+        }
+        assert!(!folder.join(picture_name(41)).exists());
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn the_picture_has_the_colours_the_other_way_round() {
+        // Blue first in the frame, red first in the picture.
+        let png = frame_png(&[1, 2, 3, 255], 1, 1);
+        let plain = rc2k_core::gfx::png_write::encode_rgb_fast(1, 1, &[3, 2, 1]);
+        assert_eq!(png, plain);
+        assert_eq!(picture_name(7), "frame_000007.png");
     }
 }
