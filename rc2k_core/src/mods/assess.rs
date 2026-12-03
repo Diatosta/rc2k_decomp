@@ -4,7 +4,7 @@
 //!
 //! The folder is read by the program (`rc2k_decomp::mods`); this takes what it found.
 
-use super::fingerprint::{Area, Fingerprint, fingerprint};
+use super::fingerprint::{Area, Fingerprint, combined, fingerprint};
 use super::looks;
 use super::manifest::Manifest;
 use super::overlay::{ARCHIVE_ENDING, FOLDER, checked_key};
@@ -19,10 +19,16 @@ pub struct Accepted {
     pub manifest: Manifest,
     /// Whether the mod is a `.zip` and not a folder.
     pub archive: bool,
-    /// The key of each file the mod holds, in the order of the folder.
+    /// The key of each file the mod holds, in the order of the folder; the files of its variants'
+    /// folders are not among them (`variant_files`).
     pub keys: Vec<String>,
-    /// How many files of each kind the mod holds, the kinds in order.
+    /// The files of the variants' folders (`manifest.variants`), in the order of the folder.
+    pub variant_files: Vec<VariantFile>,
+    /// How many files of each kind the mod holds, the kinds in order (a variant's file is of
+    /// the kind of the file it stands for).
     pub holds: Vec<(Area, usize)>,
+    /// Of the files that decide play (those of every variant too, and the declaration of the
+    /// settings that change play): the same whatever values the settings have.
     pub fingerprint: Fingerprint,
     /// The rallies the mod adds (`rallies/<id>.toml`), in the order of their file names.
     pub rallies: Vec<Rally>,
@@ -32,6 +38,14 @@ pub struct Accepted {
     pub cars: Vec<CarPatch>,
     /// The cars the mod adds (`cars/<id>.toml`), in the order of their file names.
     pub new_cars: Vec<NewCar>,
+}
+
+/// A file in the folder of a variant: the variant (its place in the manifest's) and the key of
+/// the file it stands for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VariantFile {
+    pub variant: usize,
+    pub key: String,
 }
 
 /// What the overlay's resolved path may hold at most (the game's path buffer).
@@ -140,16 +154,41 @@ pub fn assess(found: &Found<'_>, base_len: usize, read: &mut Read<'_>) -> Result
     }
     let pairs: Vec<(&String, &String)> = keyed.iter().map(|(p, k)| (*p, k)).collect();
     looks_files(&pairs, read)?;
-    let behaviour = behaviour_files(&pairs, read)?;
-    let fingerprint = fingerprint(behaviour.iter().map(|(k, b)| (k.as_str(), b.as_slice())));
-    if let Some(why) = stage::files_problem(keyed.iter().map(|(_, k)| k.as_str())) {
+    // The files of the variants' folders stand for other files; the rest are the mod's own.
+    let mut own: Vec<(&String, &String)> = Vec::new();
+    let mut in_variants: Vec<(&String, &String, VariantFile)> = Vec::new();
+    for &(path, key) in &pairs {
+        let standing = manifest
+            .variants
+            .iter()
+            .enumerate()
+            .find_map(|(n, v)| Some((n, v.stands_for(key)?)));
+        match standing {
+            Some((variant, stands)) => in_variants.push((
+                path,
+                key,
+                VariantFile {
+                    variant,
+                    key: stands.to_owned(),
+                },
+            )),
+            None => own.push((path, key)),
+        }
+    }
+    let behaviour = behaviour_files(&own, read)?;
+    let base_fingerprint = fingerprint(behaviour.iter().map(|(k, b)| (k.as_str(), b.as_slice())));
+    if let Some(why) = stage::files_problem(own.iter().map(|(_, k)| k.as_str())) {
         return Err(why);
     }
-    let stages = stages_of(&manifest.id, &behaviour, &keyed)?;
+    let own_keyed: Vec<(&String, String)> = own.iter().map(|(p, k)| (*p, (*k).clone())).collect();
+    let stages = stages_of(&manifest.id, &behaviour, &own_keyed)?;
+    let fingerprint = with_variants(&manifest, &stages, &in_variants, base_fingerprint, read)?;
+    let variant_files: Vec<VariantFile> = in_variants.into_iter().map(|(_, _, f)| f).collect();
     let rallies = rallies_of(&manifest.id, &behaviour, &stages)?;
     let (cars, new_cars) = cars_of(&behaviour)?;
     let mut holds: Vec<(Area, usize)> = Vec::new();
-    for (_, key) in &keyed {
+    let stand_for = variant_files.iter().map(|f| &f.key);
+    for key in own.iter().map(|(_, k)| *k).chain(stand_for) {
         let area = Area::of(key);
         match holds.iter_mut().find(|(a, _)| *a == area) {
             Some((_, n)) => *n += 1,
@@ -160,7 +199,8 @@ pub fn assess(found: &Found<'_>, base_len: usize, read: &mut Read<'_>) -> Result
     Ok(Accepted {
         manifest,
         archive: found.archive,
-        keys: keyed.into_iter().map(|(_, key)| key).collect(),
+        keys: own.into_iter().map(|(_, key)| key.clone()).collect(),
+        variant_files,
         holds,
         fingerprint,
         rallies,
@@ -168,6 +208,77 @@ pub fn assess(found: &Found<'_>, base_len: usize, read: &mut Read<'_>) -> Result
         cars,
         new_cars,
     })
+}
+
+/// Why the file at `path`, in the folder of the variant `variant`, cannot stand for the file
+/// with the key `stands`.
+fn variant_problem(
+    manifest: &Manifest,
+    stages: &[StageDef],
+    path: &str,
+    variant: usize,
+    stands: &str,
+) -> Option<String> {
+    let v = &manifest.variants[variant];
+    let game_file = stands.starts_with("files/") || stands.starts_with("srclvls/");
+    let stage_picture = stage::split_key(stands).is_some_and(|(id, file)| {
+        stage::picture_number(file).is_some() && stages.iter().any(|d| d.id == id)
+    });
+    if !game_file && !stage_picture {
+        return Some(format!(
+            "the file {path} in the folder of the variant `{}` stands for `{stands}`, which is not a file \
+             the game reads (files/.., srclvls/.. or a picture of one of the mod's stages)",
+            v.folder
+        ));
+    }
+    let def = manifest.settings.iter().find(|d| d.id == v.setting)?;
+    (Area::of(stands).changes_play() && !def.changes_play).then(|| {
+        format!(
+            "the file {path} stands for `{stands}`, which decides how the game plays, but the setting \
+             `{}` does not say `changes_play = true`",
+            def.id
+        )
+    })
+}
+
+/// The mod's fingerprint with its variants and settings in it: the variants' files that decide
+/// play and the declarations of the settings that change play are folded into the files' own
+/// (a mod with none keeps the files' fingerprint).
+fn with_variants(
+    manifest: &Manifest,
+    stages: &[StageDef],
+    in_variants: &[(&String, &String, VariantFile)],
+    base: Fingerprint,
+    read: &mut Read<'_>,
+) -> Result<Fingerprint, String> {
+    let mut counted: Vec<Vec<(&str, Vec<u8>)>> = vec![Vec::new(); manifest.variants.len()];
+    for (path, _, file) in in_variants {
+        if let Some(why) = variant_problem(manifest, stages, path, file.variant, &file.key) {
+            return Err(why);
+        }
+        if Area::of(&file.key).changes_play() {
+            let bytes =
+                read(path, None).map_err(|e| format!("the file {path} cannot be read: {e}"))?;
+            counted[file.variant].push((&file.key, bytes));
+        }
+    }
+    let mut folded: Vec<(String, Fingerprint)> = Vec::new();
+    for (v, files) in manifest.variants.iter().zip(&counted) {
+        if !files.is_empty() {
+            let print = fingerprint(files.iter().map(|(k, b)| (*k, b.as_slice())));
+            folded.push((
+                format!("variant {} {} {}", v.setting, v.value, v.folder),
+                print,
+            ));
+        }
+    }
+    for def in manifest.settings.iter().filter(|d| d.changes_play) {
+        folded.push((format!("setting {}", def.declaration()), Fingerprint(0)));
+    }
+    if folded.is_empty() {
+        return Ok(base);
+    }
+    Ok(combined(base, folded.iter().map(|(k, f)| (k.as_str(), *f))))
 }
 
 /// The stages among the mod's data files, each with its course checked; the first reason one is
@@ -413,6 +524,126 @@ mod tests {
         .unwrap();
         // The texture's name does not count, the course's case does not either.
         assert_eq!(a.fingerprint, b.fingerprint);
+    }
+
+    const NIGHT: &str =
+        "[[settings]]\nid = \"night\"\nlabel = \"Night\"\nkind = \"switch\"\ndefault = false\n";
+    const NIGHT_PLAY: &str = "[[settings]]\nid = \"night\"\nlabel = \"Night\"\nkind = \"switch\"\ndefault = false\nchanges_play = true\n";
+    const NIGHT_FILES: &str =
+        "[[files_if]]\nsetting = \"night\"\nvalue = true\nfolder = \"v/night\"\n";
+
+    fn with(extra: &str) -> String {
+        format!("{MANIFEST}{extra}")
+    }
+
+    #[test]
+    fn a_variants_files_are_kept_apart_and_counted_as_what_they_stand_for() {
+        let m = run(
+            "night",
+            &with(&format!("{NIGHT}{NIGHT_FILES}")),
+            &[
+                "files/a/tx0001.pcx",
+                "v/night/files/a/tx0001.pcx",
+                "V/Night/files/a/tx0002.pcx",
+            ],
+        )
+        .unwrap();
+        assert_eq!(m.keys, ["files/a/tx0001.pcx"]);
+        assert_eq!(
+            m.variant_files,
+            [
+                VariantFile {
+                    variant: 0,
+                    key: "files/a/tx0001.pcx".into()
+                },
+                VariantFile {
+                    variant: 0,
+                    key: "files/a/tx0002.pcx".into()
+                },
+            ]
+        );
+        assert_eq!(holds_text(&m.holds), "3 pictures");
+    }
+
+    #[test]
+    fn a_looks_variant_leaves_the_fingerprint_alone() {
+        let plain = run(
+            "night",
+            MANIFEST,
+            &["files/a/tx0001.pcx", "srclvls/level05/cdat00c"],
+        )
+        .unwrap();
+        let m = run(
+            "night",
+            &with(&format!("{NIGHT}{NIGHT_FILES}")),
+            &[
+                "files/a/tx0001.pcx",
+                "srclvls/level05/cdat00c",
+                "v/night/files/a/tx0001.pcx",
+            ],
+        )
+        .unwrap();
+        assert_eq!(m.fingerprint, plain.fingerprint);
+    }
+
+    #[test]
+    fn a_variant_that_decides_play_needs_a_setting_that_says_so() {
+        let names = ["srclvls/level05/cdat00c", "v/night/files/a/textinfo"];
+        let e = run("night", &with(&format!("{NIGHT}{NIGHT_FILES}")), &names).unwrap_err();
+        assert!(
+            e.contains("changes_play") && e.contains("files/a/textinfo"),
+            "{e}"
+        );
+        let m = run(
+            "night",
+            &with(&format!("{NIGHT_PLAY}{NIGHT_FILES}")),
+            &names,
+        )
+        .unwrap();
+        let without = run(
+            "night",
+            &with(&format!("{NIGHT_PLAY}{NIGHT_FILES}")),
+            &["srclvls/level05/cdat00c"],
+        )
+        .unwrap();
+        // The variant's file and the declaration are in the fingerprint.
+        assert_ne!(m.fingerprint, without.fingerprint);
+        let plain = run("night", MANIFEST, &["srclvls/level05/cdat00c"]).unwrap();
+        assert_ne!(without.fingerprint, plain.fingerprint);
+    }
+
+    #[test]
+    fn a_setting_that_changes_play_changes_the_fingerprint_with_its_declaration() {
+        let names = ["srclvls/level05/cdat00c"];
+        let plain = run("night", MANIFEST, &names).unwrap();
+        let looks = run("night", &with(NIGHT), &names).unwrap();
+        let play = run("night", &with(NIGHT_PLAY), &names).unwrap();
+        let other = run("night", &with(&NIGHT_PLAY.replace("false", "true")), &names).unwrap();
+        assert_eq!(plain.fingerprint, looks.fingerprint);
+        assert_ne!(plain.fingerprint, play.fingerprint);
+        assert_ne!(play.fingerprint, other.fingerprint);
+    }
+
+    #[test]
+    fn a_variant_must_stand_for_a_file_the_game_reads() {
+        let e = run(
+            "night",
+            &with(&format!("{NIGHT}{NIGHT_FILES}")),
+            &["files/a/tx0001.pcx", "v/night/music/x.txt"],
+        )
+        .unwrap_err();
+        assert!(
+            e.contains("v/night/music/x.txt") && e.contains("not a file the game reads"),
+            "{e}"
+        );
+        // The mod's own stage files cannot be varied but a stage's pictures can.
+        let e = run(
+            "night",
+            &with(&format!("{NIGHT_PLAY}{NIGHT_FILES}")),
+            &["files/a/tx0001.pcx", "v/night/stages/flat/cdat00c"],
+        )
+        .unwrap_err();
+        assert!(e.contains("not a file the game reads"), "{e}");
     }
 
     #[test]

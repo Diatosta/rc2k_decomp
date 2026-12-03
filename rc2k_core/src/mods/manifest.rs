@@ -10,12 +10,14 @@
 //! depends = { wales = ">= 1.0" }  # mods that must be in force, loaded before this one (optional)
 //! ```
 //!
-//! Every field is needed except `description`, `game` and `depends`. A field this program does not know is refused,
-//! so a manifest written for a later program is not half understood; `wasm` and `settings` are
-//! named because later programs will use them (a mod's code, and the options it offers): a mod
-//! that sets them is refused now, for what it needs is not here.
+//! Every field is needed except `description`, `game`, `depends`, `settings` and `files_if`.
+//! The options a mod offers and the files that depend on them are `[[settings]]` and `[[files_if]]`
+//! (`setting_def`). A field this program does not know is refused, so a manifest written for a later
+//! program is not half understood; `wasm` is named because a later program will use it (a mod's
+//! code): a mod that sets it is refused now, for what it needs is not here.
 
 use super::id::ModId;
+use super::setting_def::{self, Def, RawSetting, RawVariant, Variant};
 use serde::Deserialize;
 use std::fmt;
 
@@ -118,8 +120,12 @@ struct Raw {
     depends: std::collections::BTreeMap<String, String>,
     /// Reserved: a mod's code.
     wasm: Option<toml::Value>,
-    /// Reserved: the options a mod offers.
-    settings: Option<toml::Value>,
+    /// The options the mod offers.
+    #[serde(default)]
+    settings: Vec<RawSetting>,
+    /// The files that stand in for the mod's own while a setting has a value.
+    #[serde(default)]
+    files_if: Vec<RawVariant>,
 }
 
 /// A mod's manifest, checked.
@@ -135,6 +141,11 @@ pub struct Manifest {
     /// The mods that must be in force for this one, each with the version it needs, in the order of
     /// their ids.
     pub depends: Vec<(ModId, Requirement)>,
+    /// The options the mod offers, in the order the settings page lists them.
+    pub settings: Vec<Def>,
+    /// The folders of files that stand in for the mod's own, with the setting and value each
+    /// goes with.
+    pub variants: Vec<Variant>,
 }
 
 impl Manifest {
@@ -169,12 +180,8 @@ impl Manifest {
     /// The manifest `text` holds; the reason in words when it is not one this program accepts.
     pub fn parse(text: &str) -> Result<Manifest, String> {
         let raw: Raw = toml::from_str(text).map_err(|e| format!("mod.toml: {}", one_line(&e)))?;
-        for (field, reserved) in [("wasm", &raw.wasm), ("settings", &raw.settings)] {
-            if reserved.is_some() {
-                return Err(format!(
-                    "mod.toml: `{field}` is not supported by this program yet"
-                ));
-            }
+        if raw.wasm.is_some() {
+            return Err("mod.toml: `wasm` is not supported by this program yet".into());
         }
         let id = ModId::new(&raw.id).map_err(|e| format!("mod.toml: id `{}`: {e}", raw.id))?;
         plain(&raw.name, "name")?;
@@ -200,6 +207,9 @@ impl Manifest {
                 .map_err(|e| format!("mod.toml: depends: `{other}`: {e}"))?;
             depends.push((named, need));
         }
+        let settings = setting_def::defs_of(raw.settings).map_err(|e| format!("mod.toml: {e}"))?;
+        let variants = setting_def::variants_of(raw.files_if, &settings)
+            .map_err(|e| format!("mod.toml: {e}"))?;
         Ok(Manifest {
             id,
             name: raw.name,
@@ -208,6 +218,8 @@ impl Manifest {
             description: raw.description,
             game,
             depends,
+            settings,
+            variants,
         })
     }
 }
@@ -251,11 +263,23 @@ mod tests {
     }
 
     #[test]
-    fn reserved_fields_are_refused_with_their_names() {
-        for field in ["wasm", "settings"] {
-            let e = Manifest::parse(&format!("{GOOD}{field} = \"x\"")).unwrap_err();
-            assert!(e.contains(field) && e.contains("yet"), "{e}");
-        }
+    fn the_reserved_field_is_refused_with_its_name() {
+        let e = Manifest::parse(&format!("wasm = \"x\"\n{GOOD}")).unwrap_err();
+        assert!(e.contains("wasm") && e.contains("yet"), "{e}");
+    }
+
+    #[test]
+    fn settings_and_the_files_that_depend_on_them_are_read() {
+        let m = Manifest::parse(&format!(
+            "{GOOD}\n[[settings]]\nid = \"night\"\nlabel = \"Night\"\nkind = \"switch\"\ndefault = false\n\
+             [[files_if]]\nsetting = \"night\"\nvalue = true\nfolder = \"v/night\"\n"
+        ))
+        .unwrap();
+        assert_eq!(m.settings.len(), 1);
+        assert_eq!(m.variants[0].folder, "v/night");
+        assert!(Manifest::parse(GOOD).unwrap().settings.is_empty());
+        let e = Manifest::parse(&format!("{GOOD}\n[[settings]]\nid = \"n\"")).unwrap_err();
+        assert!(e.starts_with("mod.toml:"), "{e}");
     }
 
     #[test]

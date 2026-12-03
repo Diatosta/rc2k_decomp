@@ -24,13 +24,31 @@ static PAGE: AtomicUsize = AtomicUsize::new(0);
 /// page: the two share the screen and tell apart by this.
 static MODS_PAGE: AtomicBool = AtomicBool::new(false);
 
+/// The place in the list of the mod whose settings the mods' page shows, or `NO_MOD` while it shows
+/// the list.
+static OPEN_MOD: AtomicUsize = AtomicUsize::new(NO_MOD);
+const NO_MOD: usize = usize::MAX;
+
 /// The part of the page shown.
 pub fn page() -> usize {
     PAGE.load(Ordering::Relaxed)
 }
 
-/// The page shows its next part (the first after the last).
-pub(super) fn turn_page() -> Result<(), Refused> {
+/// The place of the mod whose settings the mods' page shows, if it shows them.
+pub fn open_mod() -> Option<usize> {
+    Some(OPEN_MOD.load(Ordering::Relaxed)).filter(|&place| place != NO_MOD)
+}
+
+/// The page shows its next part (the first after the last); on a mod's settings, the list again,
+/// on the part the mod is on.
+pub(super) fn turn_page(o: Owners<'static>) -> Result<(), Refused> {
+    if let Some(place) = open_mod() {
+        let (page, slot) = mod_row(place);
+        PAGE.store(page, Ordering::Relaxed);
+        OPEN_MOD.store(NO_MOD, Ordering::Relaxed);
+        o.menus.screens.loop_flags.write().item = FIRST_ROW_ITEM + slot as u32;
+        return Ok(());
+    }
     PAGE.store(
         next_part(
             MODS_PAGE.load(Ordering::Relaxed),
@@ -111,6 +129,7 @@ pub fn applied_renderer(o: Owners<'static>) -> Renderer {
 pub(super) fn open(o: Owners<'static>, mods: bool) {
     MODS_PAGE.store(mods, Ordering::Relaxed);
     PAGE.store(if mods { FIRST_MODS_PART } else { 0 }, Ordering::Relaxed);
+    OPEN_MOD.store(NO_MOD, Ordering::Relaxed);
     let title = &o.menus.tables.menus.labels.advanced_labels;
     title.set(crate::menu::menus_store::LabelData {
         string: if mods {
@@ -143,10 +162,11 @@ pub fn shown(o: Owners<'static>) -> Values {
 
 /// The item slot `row` of the part shown, stepped one: on the settings' parts the part's rows
 /// start at its first; on the mods' part the mod moves one place earlier (left) or later
-/// (right) in the order they are looked in, at once.
+/// (right) in the order they are looked in, at once; on a mod's own page, a setting is stepped.
 pub fn step(o: Owners<'static>, row: u8, up: bool) -> Result<(), Refused> {
     let first = match part(page()) {
         Part::Settings(n) => rows_on_page(n, caps::EXTRA_ROW).start,
+        Part::Mods(_) if open_mod().is_some() => return step_open_mod(o, row, up),
         Part::Mods(n) => {
             let place = mods_on_page(n, crate::mods::rows().len()).start + usize::from(row);
             return move_mod(o, place, up);
@@ -192,10 +212,29 @@ fn move_mod(o: Owners<'static>, place: usize, later: bool) -> Result<(), Refused
     apply_mods(o)
 }
 
+/// A key on a row of the open mod's page: the first row switches the mod, the others step a setting.
+fn step_open_mod(o: Owners<'static>, row: u8, up: bool) -> Result<(), Refused> {
+    let Some(place) = open_mod() else {
+        return Ok(());
+    };
+    if row == 0 {
+        crate::mods::toggle(place);
+        return apply_mods(o);
+    }
+    crate::mods::step_setting(place, usize::from(row) - 1, up);
+    crate::mods::apply_values(o)?;
+    reload_background(o)
+}
+
 /// The mods' list put in force. Reading the front end's scene again leaves the picture buffer
 /// with the scene's own pictures, so the page's background is loaded again after it.
 fn apply_mods(o: Owners<'static>) -> Result<(), Refused> {
     crate::mods::apply(o)?;
+    reload_background(o)
+}
+
+/// The page's background loaded again.
+fn reload_background(o: Owners<'static>) -> Result<(), Refused> {
     crate::menu::load_background::load_background_in(
         &o.menus.texts.visual_options_picture,
         &mut crate::text::draw_text::GameCanvas::new(o.gfx),
@@ -225,11 +264,20 @@ pub(super) fn choose(o: Owners<'static>, row: u8) -> Result<(), Refused> {
                 _ => Ok(()),
             }
         }
+        Part::Mods(_) if open_mod().is_some() => step_open_mod(o, row, true),
         Part::Mods(n) => {
             let place = mods_on_page(n, crate::mods::rows().len()).start + usize::from(row);
-            if place < crate::mods::rows().len() {
-                crate::mods::toggle(place);
-                apply_mods(o)?;
+            match crate::mods::rows().get(place) {
+                // A mod with settings opens its page, where it is switched with the first row.
+                Some(mod_row) if mod_row.settings > 0 => {
+                    OPEN_MOD.store(place, Ordering::Relaxed);
+                    o.menus.screens.loop_flags.write().item = FIRST_ROW_ITEM;
+                }
+                Some(_) => {
+                    crate::mods::toggle(place);
+                    apply_mods(o)?;
+                }
+                None => {}
             }
             Ok(())
         }

@@ -50,6 +50,11 @@ fn checked(text: &str, most: usize, what: &'static str) -> Result<(), BadName> {
     Ok(())
 }
 
+/// Whether `text` is a content name (a setting's id inside its mod is one too).
+pub fn check_name(text: &str) -> Result<(), BadName> {
+    checked(text, MOST_NAME_LEN, "name")
+}
+
 /// A mod's id, which is also the name of its folder.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ModId(String);

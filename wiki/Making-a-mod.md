@@ -61,6 +61,27 @@ base = 21                # the game's stage it is driven as: its texts, map, wea
 A stage that is only added leaves the game's own stages and records alone; what is raced on it is raced in a rally of
 a mod (next).
 
+**A switch for the texture.** The sample offers its texture in two pictures, chosen on the mods page: Enter on the mod
+opens its settings, and the "Blue texture" row turns the blue picture on. The manifest declares the switch and the folder
+whose picture stands in for the stage's own while it is on ([Mods](Mods#a-mods-settings)):
+
+```toml
+# mods/sample_track/mod.toml (after the lines above)
+[[settings]]
+id = "blue"
+label = "Blue texture"
+kind = "switch"
+default = false
+changes_play = true      # a stage's pictures are part of the stage, so they count as play
+
+[[files_if]]
+setting = "blue"
+value = true
+folder = "variants/blue"   # variants/blue/stages/flat/tx0902.pcx stands for stages/flat/tx0902.pcx
+```
+
+A race and its replay made with the switch on are played with it on, even if it is off when the replay is watched.
+
 ## 2. A car mod
 
 `cars/<id>.toml` adds a car (up to 14 at a time); `cars/<NN>.toml` changes one of the game's ([Car files](Car-files)):

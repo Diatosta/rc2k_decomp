@@ -64,10 +64,82 @@ depends = { wales = ">= 1.0" }                        # optional: mods it needs,
 | `description` | What it holds, in a line (optional). |
 | `game` | `">= 0.1"` or `">= 0.1.2"`: the least version of this program (the number in its `Cargo.toml`) the mod needs. A mod that asks for more than the running program is refused, with both versions. Optional. |
 | `depends` | A table of mod ids and what each must be: `{ wales = ">= 1.0" }`: that mod, at that version or later, must be in force for this one to be. Optional; see below. |
-| `wasm`, `settings` | Reserved for later versions (a mod's code, and the options a mod offers). A mod that sets them is refused. |
+| `settings`, `files_if` | The options the mod offers and the files that go with a value of one: see [A mod's settings](#a-mods-settings). Optional. |
+| `wasm` | Reserved for a later version (a mod's code). A mod that sets it is refused. |
 
 A key the program does not know is refused, so a manifest written for a later version is never half
 understood.
+
+### A mod's settings
+
+A mod may offer up to five options, shown on a page of their own and kept for each mod. Each is a `[[settings]]` table
+in `mod.toml`:
+
+```toml
+[[settings]]
+id = "night"                # what the saved values and the replays call it (as a content name)
+label = "Night texture"     # what the settings page shows
+kind = "switch"             # "switch", "slider" or "choice"
+default = false
+changes_play = false        # optional: whether the value decides how the game plays (see below)
+
+[[settings]]
+id = "grip"
+label = "Grip"
+kind = "slider"
+min = 0
+max = 10
+step = 2                    # optional, 1 when missing; `max` is a whole number of steps from `min`
+default = 4
+
+[[settings]]
+id = "sky"
+label = "Sky"
+kind = "choice"             # 2 to 16 choices, stepped through in this order
+choices = [{ id = "dry", label = "Dry" }, { id = "wet", label = "Wet" }]
+default = "dry"
+```
+
+A setting that is not like this is refused with its id and the reason: an unknown kind, a field the kind does not have,
+a default that is not one of its values, a repeated id, more than five settings.
+
+**Files that go with a value.** A `[[files_if]]` table names a folder of the mod whose files stand in for the mod's own
+(and for the game's) while a setting has a value:
+
+```toml
+[[files_if]]
+setting = "night"
+value = true                # true / false for a switch, a number for a slider, a choice's id
+folder = "variants/night"   # lower case, `/`; `variants/night/files/a/tx0001.pcx` stands for `files/a/tx0001.pcx`
+```
+
+The folder holds files laid out as the mod's own tree (`files/...`, `srclvls/...`, or a picture of one of the mod's
+stages: `stages/<name>/tx0902.pcx`); a file of it that stands for another kind of file is refused. Of two files for a name
+the variant's comes first. A variant file is counted as the kind of file it stands for, so one that decides how the game
+plays needs a setting that says `changes_play = true`; a stage's own pictures are among the files that decide play
+(they are part of the stage), so a switch for one says so.
+
+**The page.** On the mods page, Enter on a mod that offers settings opens its page (a mod without settings is switched on
+or off by Enter, as ever). The first row is the mod itself (Enter or left and right switch it), then a row for each
+setting: left and right (or Enter) step the value, a switch turning over, a slider stopping at its ends, a choice going
+round. The button under the rows goes back to the list. A value takes effect at once: what the mod's files were read for
+is read again, as when a mod is switched. Values are kept for each mod in `var/rc2k_mod_settings.toml`, a table for each
+mod:
+
+```toml
+[sample_track]
+blue = true
+```
+
+A value the mod no longer allows is not used (the setting has its default; the program log says so) and stays in the
+file; a file that is not values is kept as `rc2k_mod_settings.toml.bad` and every setting has its default until a value
+is changed.
+
+**Settings that change play.** `changes_play = true` says the value decides how the game plays. It counts three ways: the
+declaration (kind, range, choices, default) is in the mod's [fingerprint](#names-of-content-and-fingerprints), so a mod
+whose options changed is not the mod a replay was made with; the value is kept with a replay or a saved game, which is played
+with that value whatever the player has chosen (set for it, the others unchanged, and the player's own back afterwards);
+and rallies and stages of the mod keep their records for each combination of values.
 
 ## Switching mods on, and their order
 
@@ -317,15 +389,19 @@ does not matter and it is the same on every system. The Console tab of the debug
 
 A replay or a saved game made with mods keeps them: each mod in force with its id, version, the fingerprint of its
 behaviour files and the areas it has files in (nothing is kept of a race made with no mod, so those files are as
-ever). A mod that **changes play** is one with files in the courses, car models, scenery models or data files; a
-**looks only** mod has pictures, sounds, tunes, films, menu models, maps or language files.
+ever), and, for a mod with settings that change play, their values as text after the records (`<mod id> <setting>=<value>`
+lines; a file without any is as it was). A mod that **changes play** is one with files in the courses, car models, scenery
+models or data files, or with a setting that changes play; a **looks only** mod has pictures, sounds, tunes, films, menu
+models, maps or language files.
 
 - A replay or a saved game is played with **exactly its own mods**: the mods it was made with are switched in for it
   (even if they are off) and the player's other mods are switched out, in the order the replay has; afterwards the
   player's own list is back. A replay is watched with the menus as they are (only the files of the race change);
   a saved game's championship switches the menus too. It is refused, with the mod named, only when a mod that changes
   play is not installed or its behaviour files differ (by fingerprint; another version with the same files is the
-  same). A mod of looks only that is not installed is simply left out.
+  same). A mod of looks only that is not installed is simply left out. The values of a mod's settings that change play
+  are the replay's own while it is played, whatever the player chose; a value the installed mod does not allow refuses it
+  with the mod and setting named. The checker lists them: `set to blue = true for the replay`.
 - What a mod's stages and edit lists make is part of the set too: a replay made on a stage of a mod, or on a stage that
   a mod's edit list changed, is played with that mod in force even if the player's list has it off or has another mod
   that edits the same stage (the other is switched out for the replay), and the mod's stages and lists are the player's

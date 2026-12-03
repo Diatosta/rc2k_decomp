@@ -207,6 +207,7 @@ mod tests {
             },
             fingerprint: Fingerprint(5),
             areas: ModRecord::area_bits(areas.iter().copied()),
+            settings: Vec::new(),
         }
     }
 

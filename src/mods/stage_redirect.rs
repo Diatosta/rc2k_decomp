@@ -26,6 +26,9 @@ pub struct Selected {
     base_prefs: Option<String>,
     /// Where the mod's files are, as a path from the game's folder: `mods\<id>\stages\<name>\`.
     folder: String,
+    /// The pictures a variant in force stands in for: each picture's file name and the folder it
+    /// is in, as a path from the game's folder, ending with `\`.
+    pictures: Vec<(String, String)>,
 }
 
 /// Whether anything is selected: read by every path the game resolves, so a lock is taken only
@@ -61,6 +64,20 @@ impl Selected {
                 stage::FOLDER.trim_end_matches('/'),
                 stage.def.id
             ),
+            pictures: stage
+                .pictures
+                .iter()
+                .map(|(file, folder)| {
+                    (
+                        file.clone(),
+                        format!(
+                            "{FOLDER}\\{}{ending}\\{}\\",
+                            stage.content_id.mod_id,
+                            folder.replace('/', "\\")
+                        ),
+                    )
+                })
+                .collect(),
         }
     }
 
@@ -68,14 +85,15 @@ impl Selected {
     fn replaced(&self, path: &[u8]) -> Option<Vec<u8>> {
         let asked = key(path)?;
         if let Some(number) = stage::picture_number_of_key(&asked) {
-            // The stage's own picture: the file is in the stage's folder (none there: no picture).
-            return Some(
-                [
-                    self.folder.as_bytes(),
-                    stage::picture_file(number).as_bytes(),
-                ]
-                .concat(),
-            );
+            // The stage's own picture: the file is in the stage's folder, or in the variant's
+            // that stands in for it (none there: no picture).
+            let file = stage::picture_file(number);
+            let folder = self
+                .pictures
+                .iter()
+                .find(|(name, _)| *name == file)
+                .map_or(self.folder.as_str(), |(_, folder)| folder.as_str());
+            return Some([folder.as_bytes(), file.as_bytes()].concat());
         }
         let file = if asked == self.base_course {
             stage::COURSE
@@ -133,6 +151,7 @@ mod tests {
             fingerprint: Fingerprint(1),
             archive,
             has_prefs,
+            pictures: Vec::new(),
         }
     }
 
@@ -165,6 +184,30 @@ mod tests {
         ] {
             assert_eq!(s.replaced(other), None);
         }
+    }
+
+    #[test]
+    fn a_variants_picture_stands_in_for_the_stages_own() {
+        let mut stage = flat(false, false);
+        stage.pictures = vec![("tx0902.pcx".into(), "variants/night/stages/flat".into())];
+        let s = Selected::of(&stage);
+        assert_eq!(
+            s.replaced(b"files\\a\\tx0902.pcx").unwrap(),
+            b"mods\\flats\\variants\\night\\stages\\flat\\tx0902.pcx"
+        );
+        // The stage's other pictures are its own.
+        assert_eq!(
+            s.replaced(b"files\\a\\tx0904.pcx").unwrap(),
+            b"mods\\flats\\stages\\flat\\tx0904.pcx"
+        );
+        // In an archive the variant's folder is inside it.
+        stage.archive = true;
+        assert_eq!(
+            Selected::of(&stage)
+                .replaced(b"files\\a\\tx0902.pcx")
+                .unwrap(),
+            b"mods\\flats.zip\\variants\\night\\stages\\flat\\tx0902.pcx"
+        );
     }
 
     #[test]

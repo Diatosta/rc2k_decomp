@@ -79,23 +79,73 @@ pub fn checked_key(path: &str) -> Result<String, BadPath> {
     Ok(key)
 }
 
+/// A mod as the overlay takes it.
+pub struct Held<'a> {
+    pub id: &'a ModId,
+    /// Whether the mod is an archive.
+    pub archive: bool,
+    /// The keys of its files.
+    pub keys: &'a [String],
+    /// The files that stand in for others while a setting has a value: the key each stands for
+    /// and the folder it is in (a key, `variants/night`); the file is `<folder>/<key>`. They
+    /// are looked at before the mod's own files of the same keys.
+    pub variants: Vec<(String, &'a str)>,
+}
+
+impl<'a> Held<'a> {
+    /// A mod whose files all stand for themselves.
+    pub fn plain(id: &'a ModId, archive: bool, keys: &'a [String]) -> Held<'a> {
+        Held {
+            id,
+            archive,
+            keys,
+            variants: Vec::new(),
+        }
+    }
+}
+
 /// The files of the mods in force, by key, each with the mod that holds it.
 #[derive(Clone, Debug, Default)]
 pub struct Overlay {
     /// Each mod and whether it is an archive.
     mods: Vec<(ModId, bool)>,
-    files: HashMap<String, usize>,
+    /// The folders files of the mods stand in instead of the mod's own: the first is none.
+    folders: Vec<String>,
+    /// The mod (a place in `mods`) and folder (a place in `folders`) of each key.
+    files: HashMap<String, (usize, usize)>,
 }
 
 impl Overlay {
     /// The overlay of `mods` in order, each with whether it is an archive and the keys of its
     /// files.
     pub fn new<'a>(mods: impl IntoIterator<Item = (&'a ModId, bool, &'a [String])>) -> Overlay {
-        let mut overlay = Overlay::default();
-        for (n, (id, archive, keys)) in mods.into_iter().enumerate() {
-            overlay.mods.push((id.clone(), archive));
-            for key in keys {
-                overlay.files.entry(key.clone()).or_insert(n);
+        Overlay::with_variants(
+            mods.into_iter()
+                .map(|(id, archive, keys)| Held::plain(id, archive, keys)),
+        )
+    }
+
+    /// The overlay of `mods` in order. Of two files for a key the first counts: a mod's variants
+    /// before its own files, an earlier mod before a later one.
+    pub fn with_variants<'a>(mods: impl IntoIterator<Item = Held<'a>>) -> Overlay {
+        let mut overlay = Overlay {
+            folders: vec![String::new()],
+            ..Overlay::default()
+        };
+        for (n, held) in mods.into_iter().enumerate() {
+            overlay.mods.push((held.id.clone(), held.archive));
+            for (key, folder) in &held.variants {
+                let place = match overlay.folders.iter().position(|f| f == folder) {
+                    Some(place) => place,
+                    None => {
+                        overlay.folders.push((*folder).to_owned());
+                        overlay.folders.len() - 1
+                    }
+                };
+                overlay.files.entry(key.clone()).or_insert((n, place));
+            }
+            for key in held.keys {
+                overlay.files.entry(key.clone()).or_insert((n, 0));
             }
         }
         overlay
@@ -108,25 +158,31 @@ impl Overlay {
 
     /// The mod whose file stands for the game's `path`, if one does.
     pub fn holder(&self, path: &[u8]) -> Option<&ModId> {
-        self.held(path).map(|(id, _)| id)
+        self.held(path).map(|(id, _, _)| id)
     }
 
-    fn held(&self, path: &[u8]) -> Option<(&ModId, bool)> {
+    fn held(&self, path: &[u8]) -> Option<(&ModId, bool, &str)> {
         if self.files.is_empty() {
             return None;
         }
-        let found = self.files.get(&key(path)?)?;
-        self.mods.get(*found).map(|(id, archive)| (id, *archive))
+        let (n, folder) = self.files.get(&key(path)?)?;
+        let (id, archive) = self.mods.get(*n)?;
+        Some((id, *archive, self.folders.get(*folder)?))
     }
 
     /// The path as the game asks for it, moved into the folder of the mod that holds it
-    /// (`files\a\b` -> `mods\<id>\files\a\b`), or into the archive's name, which is no folder
+    /// (`files\a\b` -> `mods\<id>\files\a\b`; a file of a variant: `mods\<id>\<folder>\files\a\b`),
+    /// or into the archive's name, which is no folder
     /// on the disk (`mods\<id>.zip\files\a\b`: `archive_entry` reads it); `None` when no mod
     /// holds it. The separators the game used stay.
     pub fn moved(&self, path: &[u8]) -> Option<Vec<u8>> {
-        let (holder, archive) = self.held(path)?;
+        let (holder, archive, folder) = self.held(path)?;
         let ending = if archive { ARCHIVE_ENDING } else { "" };
         let mut out = format!("{FOLDER}\\{holder}{ending}\\").into_bytes();
+        if !folder.is_empty() {
+            out.extend(folder.replace('/', "\\").bytes());
+            out.push(b'\\');
+        }
         out.extend_from_slice(path);
         Some(out)
     }
@@ -226,6 +282,51 @@ mod tests {
         );
         assert_eq!(overlay.moved(b"files\\y.pcx"), None);
         assert!(!overlay.is_empty());
+    }
+
+    #[test]
+    fn a_variants_file_stands_in_for_the_mods_own_and_moves_into_its_folder() {
+        let keys = vec!["files/x.pcx".to_owned(), "files/y.pcx".to_owned()];
+        let (m, other) = (id("m"), id("other"));
+        let theirs = vec!["files/x.pcx".to_owned()];
+        let held = || {
+            [
+                Held {
+                    id: &m,
+                    archive: false,
+                    keys: keys.as_slice(),
+                    variants: vec![("files/x.pcx".to_owned(), "v/night")],
+                },
+                Held::plain(&other, false, theirs.as_slice()),
+            ]
+        };
+        let overlay = Overlay::with_variants(held());
+        assert_eq!(
+            overlay.moved(b"Files\\X.pcx").unwrap(),
+            b"mods\\m\\v\\night\\Files\\X.pcx"
+        );
+        // A key the variant does not hold is the mod's own.
+        assert_eq!(
+            overlay.moved(b"files\\y.pcx").unwrap(),
+            b"mods\\m\\files\\y.pcx"
+        );
+        assert_eq!(overlay.holder(b"files\\x.pcx"), Some(&m));
+        // With none in force the mod's own file is the one.
+        let plain = Overlay::with_variants([Held::plain(&m, false, keys.as_slice())]);
+        assert_eq!(
+            plain.moved(b"files\\x.pcx").unwrap(),
+            b"mods\\m\\files\\x.pcx"
+        );
+        // In an archive the folder is inside it.
+        let zipped = Overlay::with_variants([Held {
+            archive: true,
+            ..held().into_iter().next().unwrap()
+        }]);
+        let moved = zipped.moved(b"files\\x.pcx").unwrap();
+        assert_eq!(
+            archive_entry(&moved),
+            Some(("m", &b"v\\night\\files\\x.pcx"[..]))
+        );
     }
 
     #[test]

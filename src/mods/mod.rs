@@ -22,10 +22,12 @@ use rc2k_core::mods::depends::{self, Info};
 use rc2k_core::mods::fingerprint::Fingerprint;
 use rc2k_core::mods::id::{ContentId, ModId};
 use rc2k_core::mods::manifest::Version;
-use rc2k_core::mods::overlay::{FOLDER, Overlay};
+use rc2k_core::mods::overlay::{FOLDER, Held, Overlay};
 use rc2k_core::mods::play_set::PlaySet;
 use rc2k_core::mods::rally::{Direction, Place, STAGES};
 use rc2k_core::mods::record::ModRecord;
+use rc2k_core::mods::setting_def::{Kind as SettingKind, Value};
+use rc2k_core::mods::setting_values::{self, Resolved, Saved};
 use rc2k_core::mods::settings::ModList;
 use rc2k_core::mods::stage::StageDef;
 use rc2k_core::mods::switch::{Reloads, changed_areas, room_for_cars, room_for_rallies};
@@ -65,7 +67,13 @@ pub struct Row {
     pub status: Status,
     /// Whether the mod's files are looked in now.
     pub in_force: bool,
+    /// How many settings the mod offers.
+    pub settings: usize,
 }
+
+/// The values the settings of the accepted mods have, by the mod's id (a mod with no settings
+/// has no entry).
+type Values = BTreeMap<String, Resolved>;
 
 /// A folder or an archive of `mods` assessed.
 struct Folder {
@@ -81,6 +89,13 @@ struct State {
     folders: Vec<Folder>,
     /// The list as the page has it now; saved with the options.
     list: ModList,
+    /// The values the player chose for the mods' settings; saved in their own file.
+    saved: Saved,
+    /// The values the settings of the mods in force have now: the player's, or a replay's or
+    /// saved game's while that is in force.
+    values: Values,
+    /// The same for the mods the menus are made for.
+    menu_values: Values,
     /// The ids in force now, in order.
     in_force: Vec<String>,
     /// The mods the list switches on that are left out, with why: the mods before them already
@@ -112,6 +127,8 @@ enum Reach {
 /// stages' edit lists they hold together.
 struct Chosen {
     overlay: Overlay,
+    /// The values the settings have in it.
+    values: Values,
     ids: Vec<String>,
     left_out: Vec<(String, String)>,
     edits: BTreeMap<u32, EditList>,
@@ -138,6 +155,38 @@ fn saved_list() -> ModList {
     }
 }
 
+/// The player's values of the mods' settings, from their file: none when there is no file. A file
+/// that is not values is put aside as `.bad` (the next change writes a new one) and said in the log.
+fn read_saved() -> Saved {
+    let path = crate::files::host_path(setting_values::FILE.as_bytes());
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return Saved::default();
+    };
+    Saved::parse(&text).unwrap_or_else(|why| {
+        let bad = path.with_extension("toml.bad");
+        let kept = match std::fs::copy(&path, &bad) {
+            Ok(_) => format!("kept as {}", bad.display()),
+            Err(e) => format!("and could not be kept: {e}"),
+        };
+        log(&format!(
+            "{} is not a file of values ({why}); every setting has its default ({kept})",
+            setting_values::FILE
+        ));
+        Saved::default()
+    })
+}
+
+/// Writes the player's values of the mods' settings.
+fn write_saved(saved: &Saved) {
+    let path = crate::files::host_path(setting_values::FILE.as_bytes());
+    if let Err(e) = std::fs::write(&path, saved.to_text()) {
+        log(&format!(
+            "{} could not be written: {e}",
+            setting_values::FILE
+        ));
+    }
+}
+
 /// The accepted mod of a folder `choose` kept.
 fn accepted(folder: &Folder) -> &Accepted {
     folder.result.as_ref().expect("only accepted mods are kept")
@@ -150,7 +199,11 @@ fn accepted(folder: &Folder) -> &Accepted {
 /// (`depends`) is not in force or is too old; the mods are loaded each after the mods it needs. A
 /// mod left out takes its own stages and lists away from the others, so the checks go on, one mod out at a
 /// time, until nothing changes.
-fn choose<'a>(folders: &[Folder], wanted: impl IntoIterator<Item = &'a str>) -> Chosen {
+fn choose<'a>(
+    folders: &[Folder],
+    wanted: impl IntoIterator<Item = &'a str>,
+    values: &Values,
+) -> Chosen {
     let mut left_out: Vec<(String, String)> = Vec::new();
     let wanted: Vec<&str> = wanted.into_iter().collect();
     let candidates: Vec<&Folder> = wanted
@@ -249,17 +302,75 @@ fn choose<'a>(folders: &[Folder], wanted: impl IntoIterator<Item = &'a str>) -> 
             .iter()
             .map(|f| {
                 let m = accepted(f);
-                (&m.manifest.id, m.archive, m.keys.as_slice())
+                Held {
+                    id: &m.manifest.id,
+                    archive: m.archive,
+                    keys: m.keys.as_slice(),
+                    variants: variant_files_in(m, values),
+                }
             })
             .collect();
-        let ids = held.iter().map(|(id, _, _)| id.to_string()).collect();
+        let ids = held.iter().map(|h| h.id.to_string()).collect();
         return Chosen {
-            overlay: Overlay::new(held),
+            overlay: Overlay::with_variants(held),
+            values: values.clone(),
             ids,
             left_out,
             edits: merged.stages,
         };
     }
+}
+
+/// The files of the mod's variants that its settings' values switch in: the key each stands for
+/// and the folder it is in.
+fn variant_files_in<'a>(accepted: &'a Accepted, values: &Values) -> Vec<(String, &'a str)> {
+    let Some(resolved) = values.get(accepted.manifest.id.as_str()) else {
+        return Vec::new();
+    };
+    let variants = &accepted.manifest.variants;
+    let in_force = setting_values::active(variants, resolved);
+    accepted
+        .variant_files
+        .iter()
+        .filter(|f| in_force.contains(&&variants[f.variant]))
+        .map(|f| (f.key.clone(), variants[f.variant].folder.as_str()))
+        .collect()
+}
+
+/// The values the settings of the accepted mods of `folders` have in `saved`; the notes tell
+/// the saved values that were not used.
+fn resolved_values(folders: &[Folder], saved: &Saved) -> (Values, Vec<String>) {
+    let mut values = Values::new();
+    let mut notes = Vec::new();
+    for folder in folders {
+        let Ok(m) = &folder.result else { continue };
+        if m.manifest.settings.is_empty() {
+            continue;
+        }
+        let (resolved, why) = saved.resolve(&folder.id, &m.manifest.settings);
+        notes.extend(why.into_iter().map(|w| format!("{}: {w}", folder.id)));
+        values.insert(folder.id.clone(), resolved);
+    }
+    (values, notes)
+}
+
+/// `values` with the values a replay or a saved game kept (`made_with`) for the settings that change
+/// play; the reason when one cannot be used.
+fn values_for(
+    folders: &[Folder],
+    values: &Values,
+    made_with: &[ModRecord],
+) -> Result<Values, String> {
+    let mut out = values.clone();
+    for record in made_with.iter().filter(|r| !r.settings.is_empty()) {
+        let m = accepted_of(folders, record.id.as_str())
+            .ok_or_else(|| format!("the mod `{}` is not installed", record.id))?;
+        let here = values.get(record.id.as_str()).cloned().unwrap_or_default();
+        let used = setting_values::with_recorded(&m.manifest.settings, &here, &record.settings)
+            .map_err(|why| format!("the mod `{}`: {why}", record.id))?;
+        out.insert(record.id.to_string(), used);
+    }
+    Ok(out)
 }
 
 /// What the dependencies of the mods `kept` are decided by.
@@ -277,12 +388,24 @@ fn infos_of<'a>(kept: &[&'a Folder]) -> Vec<Info<'a>> {
 }
 
 /// What `list` switches on, chosen.
-fn chosen_by(folders: &[Folder], list: &ModList) -> Chosen {
-    choose(folders, list.enabled())
+fn chosen_by(folders: &[Folder], list: &ModList, values: &Values) -> Chosen {
+    choose(folders, list.enabled(), values)
 }
 
 fn log(text: &str) {
     crate::program_log::log(&format!("mods: {text}"));
+}
+
+/// The values of the settings of the mods `ids` in force, in the log.
+fn log_settings(ids: &[String], values: &Values) {
+    let set: Vec<String> = ids
+        .iter()
+        .filter_map(|id| Some((id, values.get(id)?)))
+        .flat_map(|(id, values)| values.iter().map(move |(k, v)| format!("{id}.{k}={v}")))
+        .collect();
+    if !set.is_empty() {
+        log(&format!("settings in force: {}", set.join(", ")));
+    }
 }
 
 /// Finds the mods, puts those switched on in force and says so in the log. Once, at start,
@@ -305,7 +428,12 @@ pub fn start() {
     // The list is kept whole even when nothing could be read, so saving the options never
     // drops the player's list.
     let list = saved_list().arranged(&names);
-    let chosen = chosen_by(&folders, &list);
+    let saved = read_saved();
+    let (values, notes) = resolved_values(&folders, &saved);
+    for note in notes {
+        log(&note);
+    }
+    let chosen = chosen_by(&folders, &list, &values);
     for row in rows_of(&folders, &list, &chosen.ids, &chosen.left_out) {
         log(&describe(&row));
     }
@@ -316,6 +444,7 @@ pub fn start() {
             chosen.ids.join(", ")
         ));
     }
+    log_settings(&chosen.ids, &chosen.values);
     crate::files::mod_overlay::set(chosen.overlay);
     set_archives(&folders, &chosen.ids);
     crate::race::active_cars::put_in_force(
@@ -325,6 +454,9 @@ pub fn start() {
     *state() = Some(State {
         folders,
         list,
+        saved,
+        menu_values: chosen.values.clone(),
+        values: chosen.values,
         menus: chosen.ids.clone(),
         in_force: chosen.ids,
         left_out: chosen.left_out,
@@ -455,7 +587,12 @@ fn rows_of(
                     },
                 ),
             };
+            let settings = match folder {
+                Some(Folder { result: Ok(m), .. }) => m.manifest.settings.len(),
+                _ => 0,
+            };
             Row {
+                settings,
                 id: entry.id.clone(),
                 name,
                 version,
@@ -478,14 +615,40 @@ pub fn rows() -> Vec<Row> {
     })
 }
 
-/// The mod `accepted` as a replay or a saved game keeps it.
-fn record_of(accepted: &Accepted) -> ModRecord {
+/// The bits of the areas the files of `accepted` are in.
+fn area_bits_of(accepted: &Accepted) -> u32 {
+    ModRecord::area_bits(accepted.holds.iter().map(|&(area, _)| area))
+}
+
+/// The mod `accepted` as a replay or a saved game keeps it, with the values its settings have in
+/// `values`.
+fn record_of(accepted: &Accepted, values: &Values) -> ModRecord {
+    let settings = values
+        .get(accepted.manifest.id.as_str())
+        .map_or_else(Vec::new, |resolved| {
+            setting_values::play_values(&accepted.manifest.settings, resolved)
+        });
     ModRecord {
         id: accepted.manifest.id.clone(),
         version: accepted.manifest.version,
         fingerprint: accepted.fingerprint,
-        areas: ModRecord::area_bits(accepted.holds.iter().map(|&(area, _)| area)),
+        areas: area_bits_of(accepted),
+        settings,
     }
+}
+
+/// The fingerprint the records of what `accepted` adds are kept under: its own, with the values
+/// of its settings that change play.
+fn fingerprint_in(accepted: &Accepted, values: &Values) -> Fingerprint {
+    values
+        .get(accepted.manifest.id.as_str())
+        .map_or(accepted.fingerprint, |resolved| {
+            setting_values::fingerprint_with(
+                accepted.fingerprint,
+                &accepted.manifest.settings,
+                resolved,
+            )
+        })
 }
 
 /// The accepted mod of the folder `id`.
@@ -502,7 +665,7 @@ pub fn records() -> Vec<ModRecord> {
     s.in_force
         .iter()
         .filter_map(|id| accepted_of(&s.folders, id))
-        .map(record_of)
+        .map(|m| record_of(m, &s.values))
         .collect()
 }
 
@@ -516,14 +679,22 @@ pub fn installed() -> Vec<ModRecord> {
     s.folders
         .iter()
         .filter_map(|f| f.result.as_ref().ok())
-        .map(record_of)
+        .map(|m| record_of(m, &s.values))
         .collect()
 }
 
 /// What the mods installed say about a replay or a saved game made with `made_with`: why it
 /// cannot be played here, or nothing when it can (it is played with its own mods, `enter`).
 pub fn refusal(made_with: &[ModRecord]) -> Option<String> {
-    rc2k_core::mods::record::check(made_with, &installed()).refusal()
+    if let Some(why) = rc2k_core::mods::record::check(made_with, &installed()).refusal() {
+        return Some(why);
+    }
+    // The values it was made with must be values the mods installed allow.
+    let guard = state();
+    let s = guard.as_ref()?;
+    values_for(&s.folders, &s.values, made_with)
+        .err()
+        .map(|why| format!("the replay's settings of the mods cannot be used: {why}"))
 }
 
 /// Whether the rally `id` is among the rallies of the mods installed.
@@ -559,6 +730,26 @@ pub struct ModStage {
     pub archive: bool,
     /// Whether the stage has settings of its own (`localdat`) to lay over its base stage's.
     pub has_prefs: bool,
+    /// The pictures of the stage that a variant in force stands in for: the picture's file name
+    /// and the folder it is in instead of the stage's own, as a path from the mod's folder
+    /// (`variants/night/stages/flat/`).
+    pub pictures: Vec<(String, String)>,
+}
+
+/// The pictures of the stage `def` that the variants in force of `accepted` replace.
+fn stage_pictures(accepted: &Accepted, def: &StageDef, values: &Values) -> Vec<(String, String)> {
+    variant_files_in(accepted, values)
+        .into_iter()
+        .filter_map(|(key, folder)| {
+            let (id, file) = rc2k_core::mods::stage::split_key(&key)?;
+            (id == def.id).then(|| {
+                (
+                    file.to_owned(),
+                    format!("{folder}/{}{id}", rc2k_core::mods::stage::FOLDER),
+                )
+            })
+        })
+        .collect()
 }
 
 /// The stages of the mods in force, in the mods' order and each mod's by name.
@@ -567,10 +758,10 @@ pub fn stages() -> Vec<ModStage> {
     let Some(s) = guard.as_ref() else {
         return Vec::new();
     };
-    stages_in(&s.folders, &s.in_force)
+    stages_in(&s.folders, &s.in_force, &s.values)
 }
 
-fn stages_in(folders: &[Folder], in_force: &[String]) -> Vec<ModStage> {
+fn stages_in(folders: &[Folder], in_force: &[String], values: &Values) -> Vec<ModStage> {
     in_force
         .iter()
         .filter_map(|id| accepted_of(folders, id))
@@ -578,12 +769,13 @@ fn stages_in(folders: &[Folder], in_force: &[String]) -> Vec<ModStage> {
             accepted.stages.iter().map(|def| ModStage {
                 content_id: def.content_id(&accepted.manifest.id),
                 def: def.clone(),
-                fingerprint: accepted.fingerprint,
+                fingerprint: fingerprint_in(accepted, values),
                 archive: accepted.archive,
                 has_prefs: accepted.keys.contains(&rc2k_core::mods::stage::key(
                     &def.id,
                     rc2k_core::mods::stage::PREFS,
                 )),
+                pictures: stage_pictures(accepted, def, values),
             })
         })
         .collect()
@@ -630,7 +822,7 @@ pub fn rallies() -> Vec<ModRally> {
     let Some(s) = guard.as_ref() else {
         return Vec::new();
     };
-    rallies_of(&s.folders, &s.menus)
+    rallies_of(&s.folders, &s.menus, &s.menu_values)
 }
 
 /// Whether the mod changes how the game's own stages and cars play (`play_set`).
@@ -639,12 +831,12 @@ fn alters_game(accepted: &Accepted) -> bool {
 }
 
 /// The mods of `ids` that change the game's own play, with their fingerprints.
-fn play_set_of(folders: &[Folder], ids: &[String]) -> PlaySet {
+fn play_set_of(folders: &[Folder], ids: &[String], values: &Values) -> PlaySet {
     PlaySet::new(
         ids.iter()
             .filter_map(|id| accepted_of(folders, id))
             .filter(|m| alters_game(m))
-            .map(|m| (m.manifest.id.clone(), m.fingerprint))
+            .map(|m| (m.manifest.id.clone(), fingerprint_in(m, values)))
             .collect(),
     )
 }
@@ -653,23 +845,24 @@ fn play_set_of(folders: &[Folder], ids: &[String]) -> PlaySet {
 /// game's own records are left alone (`saves::game_records`).
 pub fn play_set() -> PlaySet {
     let guard = state();
-    guard
-        .as_ref()
-        .map_or_else(PlaySet::default, |s| play_set_of(&s.folders, &s.menus))
+    guard.as_ref().map_or_else(PlaySet::default, |s| {
+        play_set_of(&s.folders, &s.menus, &s.menu_values)
+    })
 }
 
 /// The rallies of the mods `ids`, in order. A rally keeps its records under its mod's fingerprint,
 /// mixed with those of the other mods of `ids` that change the game's play.
-fn rallies_of(folders: &[Folder], ids: &[String]) -> Vec<ModRally> {
-    let stages = stages_in(folders, ids);
-    let set = play_set_of(folders, ids);
+fn rallies_of(folders: &[Folder], ids: &[String], values: &Values) -> Vec<ModRally> {
+    let stages = stages_in(folders, ids, values);
+    let set = play_set_of(folders, ids, values);
     ids.iter()
         .filter_map(|id| accepted_of(folders, id))
         .flat_map(|accepted| {
             let (stages, set) = (&stages, &set);
             accepted.rallies.iter().map(move |rally| ModRally {
                 id: rally.content_id(&accepted.manifest.id),
-                fingerprint: set.rally_fingerprint(&accepted.manifest.id, accepted.fingerprint),
+                fingerprint: set
+                    .rally_fingerprint(&accepted.manifest.id, fingerprint_in(accepted, values)),
                 rally: rally.clone(),
                 stages: std::array::from_fn(|n| {
                     let stage = &rally.stages[n];
@@ -857,9 +1050,120 @@ pub fn apply(o: Owners<'static>) -> Result<(), Refused> {
         if s.aside.is_some() || s.playing {
             return Ok(());
         }
-        chosen_by(&s.folders, &s.list)
+        chosen_by(
+            &s.folders,
+            &s.list,
+            &resolved_values(&s.folders, &s.saved).0,
+        )
     };
     put_in_force(Reach::Menus(o), chosen, Changed::default())
+}
+
+/// What the page shows of a setting's value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Shown {
+    /// A switch: on or off (the program's words).
+    Switch(bool),
+    /// A slider's number or a choice's label.
+    Text(String),
+}
+
+/// A line of a mod's settings page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SettingRow {
+    pub label: String,
+    pub shown: Shown,
+}
+
+/// The settings of the mod at `place` of the list with the values the player chose, in the order
+/// the mod declares them; none for a mod that has none (or is refused or missing).
+pub fn settings_of(place: usize) -> Vec<SettingRow> {
+    let guard = state();
+    let Some(s) = guard.as_ref() else {
+        return Vec::new();
+    };
+    let Some(entry) = s.list.list.get(place) else {
+        return Vec::new();
+    };
+    let Some(m) = accepted_of(&s.folders, &entry.id) else {
+        return Vec::new();
+    };
+    let (resolved, _) = s.saved.resolve(&entry.id, &m.manifest.settings);
+    m.manifest
+        .settings
+        .iter()
+        .zip(&resolved)
+        .map(|(def, (_, value))| SettingRow {
+            label: def.label.clone(),
+            shown: match (&def.kind, value) {
+                (SettingKind::Switch, Value::Switch(on)) => Shown::Switch(*on),
+                _ => Shown::Text(def.shown(value).unwrap_or_default()),
+            },
+        })
+        .collect()
+}
+
+/// The setting `index` of the mod at `place` of the list one step up (`up`) or down, kept at
+/// once in the player's values; `apply_values` puts it in force. Nothing when the value cannot
+/// go further.
+pub fn step_setting(place: usize, index: usize, up: bool) {
+    let mut guard = state();
+    let Some(s) = guard.as_mut() else {
+        return;
+    };
+    let Some(entry) = s.list.list.get(place) else {
+        return;
+    };
+    let Some(m) = accepted_of(&s.folders, &entry.id) else {
+        return;
+    };
+    let Some(def) = m.manifest.settings.get(index) else {
+        return;
+    };
+    let (resolved, _) = s.saved.resolve(&entry.id, &m.manifest.settings);
+    let new = def.stepped(&resolved[index].1, up);
+    if new == resolved[index].1 {
+        return;
+    }
+    log(&format!("{}: setting {} is {new}", entry.id, def.id));
+    let (id, setting) = (entry.id.clone(), def.id.clone());
+    s.saved.set(&id, &setting, &new);
+    write_saved(&s.saved);
+}
+
+/// The values the player chose put in force, in the menus: what the mods whose values changed
+/// have files for is read again. Called after the settings page changed a value. Nothing while a
+/// replay's or a saved game's mods are in force or an event is played (the values count again
+/// when those end).
+pub fn apply_values(o: Owners<'static>) -> Result<(), Refused> {
+    let (chosen, content, records) = {
+        let guard = state();
+        let Some(s) = guard.as_ref() else {
+            return Ok(());
+        };
+        if s.aside.is_some() || s.playing {
+            return Ok(());
+        }
+        let values = resolved_values(&s.folders, &s.saved).0;
+        let mut content = Changed::default();
+        let mut play = false;
+        for id in s
+            .in_force
+            .iter()
+            .filter(|id| values.get(*id) != s.values.get(*id))
+        {
+            if let Some(m) = accepted_of(&s.folders, id) {
+                content.areas |= area_bits_of(m);
+                play |= m.manifest.settings.iter().any(|d| d.changes_play);
+            }
+        }
+        (chosen_by(&s.folders, &s.list, &values), content, play)
+    };
+    // The records of the rallies are written while the values are as they were.
+    if records && content != Changed::default() {
+        crate::saves::mod_records::save(o)?;
+    }
+    put_in_force(Reach::Menus(o), chosen, content)
 }
 
 /// The `mods` folder read again and what the list switches on put in force: for files a mod
@@ -901,7 +1205,8 @@ pub fn rescan(o: Owners<'static>) -> Result<(), Refused> {
         let content = changed_content(&s.folders, &folders);
         s.list = s.list.arranged(&names);
         s.folders = folders;
-        (chosen_by(&s.folders, &s.list), content)
+        let values = resolved_values(&s.folders, &s.saved).0;
+        (chosen_by(&s.folders, &s.list, &values), content)
     };
     put_in_force(Reach::Menus(o), chosen, content)
 }
@@ -919,7 +1224,7 @@ fn changed_content(before: &[Folder], after: &[Folder]) -> Changed {
             && old.keys == new_mod.keys
             && old.manifest.version == new_mod.manifest.version;
         if !same {
-            changed.areas |= record_of(old).areas | record_of(new_mod).areas;
+            changed.areas |= area_bits_of(old) | area_bits_of(new_mod);
             changed.rallies |= !old.rallies.is_empty() || !new_mod.rallies.is_empty();
         }
     }
@@ -968,7 +1273,13 @@ fn enter(reach: Reach, made_with: &[ModRecord]) -> Result<(), Refused> {
         let Some(s) = guard.as_ref() else {
             return Ok(());
         };
-        choose(&s.folders, ids.iter().map(String::as_str))
+        // The values it kept are set for it, the player's others stay.
+        let own = resolved_values(&s.folders, &s.saved).0;
+        let values = values_for(&s.folders, &own, made_with).map_err(|why| {
+            log(&format!("a set that cannot be put in force: {why}"));
+            crate::errors::BadInput("a set of mods whose settings cannot be used")
+        })?;
+        choose(&s.folders, ids.iter().map(String::as_str), &values)
     };
     put_in_force(reach, chosen, Changed::default())?;
     if let Some(s) = state().as_mut() {
@@ -1000,7 +1311,8 @@ fn leave(o: Option<Owners<'static>>) -> Result<(), Refused> {
             _ => return Ok(()),
         };
         s.aside = None;
-        (chosen_by(&s.folders, &s.list), reach)
+        let values = resolved_values(&s.folders, &s.saved).0;
+        (chosen_by(&s.folders, &s.list, &values), reach)
     };
     put_in_force(reach, chosen, Changed::default())
 }
@@ -1009,7 +1321,7 @@ fn leave(o: Option<Owners<'static>>) -> Result<(), Refused> {
 fn with_areas(folders: &[Folder], ids: &[String]) -> Vec<(rc2k_core::mods::id::ModId, u32)> {
     ids.iter()
         .filter_map(|id| accepted_of(folders, id))
-        .map(|m| (m.manifest.id.clone(), record_of(m).areas))
+        .map(|m| (m.manifest.id.clone(), area_bits_of(m)))
         .collect()
 }
 
@@ -1032,6 +1344,7 @@ fn put_in_force(reach: Reach, chosen: Chosen, content: Changed) -> Result<(), Re
         };
         if chosen.ids == s.in_force
             && chosen.left_out == s.left_out
+            && chosen.values == s.values
             && content == Changed::default()
         {
             return Ok(());
@@ -1042,13 +1355,17 @@ fn put_in_force(reach: Reach, chosen: Chosen, content: Changed) -> Result<(), Re
                 &with_areas(&s.folders, &chosen.ids),
             );
         let key = |r: &ModRally| (r.id.clone(), r.fingerprint);
-        let before: Vec<_> = rallies_of(&s.folders, &s.menus).iter().map(key).collect();
-        let after: Vec<_> = rallies_of(&s.folders, &chosen.ids)
+        let before: Vec<_> = rallies_of(&s.folders, &s.menus, &s.menu_values)
+            .iter()
+            .map(key)
+            .collect();
+        let after: Vec<_> = rallies_of(&s.folders, &chosen.ids, &chosen.values)
             .iter()
             .map(key)
             .collect();
         // The game's own records change hands with the mods that change its play.
-        let sets_differ = play_set_of(&s.folders, &s.menus) != play_set_of(&s.folders, &chosen.ids);
+        let sets_differ = play_set_of(&s.folders, &s.menus, &s.menu_values)
+            != play_set_of(&s.folders, &chosen.ids, &chosen.values);
         (
             Reloads::for_areas(areas),
             content.rallies || before != after || sets_differ,
@@ -1082,19 +1399,22 @@ fn put_in_force(reach: Reach, chosen: Chosen, content: Changed) -> Result<(), Re
             chosen.ids.len(),
             chosen.ids.join(", ")
         ));
+        log_settings(&chosen.ids, &chosen.values);
         if menus.is_some() {
             s.menus.clone_from(&chosen.ids);
+            s.menu_values.clone_from(&chosen.values);
         }
+        s.values = chosen.values;
         s.in_force = chosen.ids;
         s.left_out = chosen.left_out;
         s.edits = chosen.edits;
-        // A stage of a mod that is not in force any more cannot be the one selected.
-        if let Some(selected) = stage_redirect::current()
-            && !stages_in(&s.folders, &s.in_force)
-                .iter()
-                .any(|m| m.content_id == selected.content_id)
-        {
-            stage_redirect::clear();
+        // A stage of a mod that is not in force any more cannot be the one selected; one that is
+        // is selected again, with the pictures its mod's settings give it now.
+        if let Some(selected) = stage_redirect::current() {
+            let now = stages_in(&s.folders, &s.in_force, &s.values)
+                .into_iter()
+                .find(|m| m.content_id == selected.content_id);
+            stage_redirect::select(now.as_ref());
         }
     }
     if let Some(o) = menus {
@@ -1129,10 +1449,15 @@ pub(crate) fn set_state_for_test(
             edit_lists: Vec::new(),
         })
         .collect();
-    let chosen = chosen_by(&folders, &list);
+    let saved = Saved::default();
+    let (values, _) = resolved_values(&folders, &saved);
+    let chosen = chosen_by(&folders, &list, &values);
     *state() = Some(State {
         folders,
         list,
+        saved,
+        menu_values: chosen.values.clone(),
+        values: chosen.values,
         menus: chosen.ids.clone(),
         in_force: chosen.ids,
         left_out: chosen.left_out,
@@ -1272,7 +1597,7 @@ pub(crate) mod tests {
             ],
         };
         let list = saved.arranged(&names);
-        let chosen = chosen_by(&folders(), &list);
+        let chosen = chosen_by(&folders(), &list, &Values::new());
         assert_eq!(chosen.ids, ["b"]);
         let rows = rows_of(&folders(), &list, &chosen.ids, &chosen.left_out);
         let status: Vec<_> = rows
@@ -1314,7 +1639,7 @@ pub(crate) mod tests {
         found[1].edit_lists = vec![list_text(41, &[2, 3])];
         // Both switched on, `a` first.
         let both = ["a", "b"];
-        let chosen = choose(&found, both);
+        let chosen = choose(&found, both, &Values::new());
         assert_eq!(chosen.ids, ["a"]);
         let (id, why) = &chosen.left_out[0];
         assert_eq!(id, "b");
@@ -1340,7 +1665,7 @@ pub(crate) mod tests {
         let rows = rows_of(&found, &list, &chosen.ids, &chosen.left_out);
         assert!(matches!(&rows[1].status, Status::Refused(w) if w.contains("face 2")));
         // With `a` off, `b` is in force with its own list: nothing was refused for good.
-        let alone = choose(&found, ["b"]);
+        let alone = choose(&found, ["b"], &Values::new());
         assert_eq!(alone.ids, ["b"]);
         assert!(alone.left_out.is_empty());
         assert_eq!(
@@ -1386,7 +1711,7 @@ pub(crate) mod tests {
             .toggled(0)
             .toggled(1)
             .moved_earlier(1);
-        let Chosen { overlay, ids, .. } = chosen_by(&folders(), &list);
+        let Chosen { overlay, ids, .. } = chosen_by(&folders(), &list, &Values::new());
         assert_eq!(ids, ["b", "a"]);
         assert_eq!(overlay.holder(b"files\\x.pcx").unwrap().as_str(), "b");
         assert_eq!(overlay.holder(b"files\\y.pcx").unwrap().as_str(), "a");
@@ -1533,10 +1858,151 @@ pub(crate) mod tests {
                 edit_lists: Vec::new(),
             },
         ];
-        let chosen = choose(&folders, ["big", "small"]);
+        let chosen = choose(&folders, ["big", "small"], &Values::new());
         assert_eq!(chosen.ids, ["big"]);
         assert_eq!(chosen.left_out.len(), 1);
         assert_eq!(chosen.left_out[0].0, "small");
         assert!(chosen.left_out[0].1.contains("256"));
+    }
+
+    /// A mod `id` with a switch `night` (and, with `play`, a slider `grip` that changes play),
+    /// whose pictures `files/x.pcx` has a variant in `v/night/`.
+    fn with_settings(id: &str, play: bool) -> Folder {
+        let play_setting = if play {
+            "[[settings]]\nid = \"grip\"\nlabel = \"Grip\"\nkind = \"slider\"\nmin = 0\nmax = 10\ndefault = 5\nchanges_play = true\n"
+        } else {
+            ""
+        };
+        let manifest = format!(
+            "id = \"{id}\"\nname = \"Name {id}\"\nversion = \"1.0.0\"\nauthor = \"A\"\n\
+             [[settings]]\nid = \"night\"\nlabel = \"Night\"\nkind = \"switch\"\ndefault = false\n{play_setting}\
+             [[files_if]]\nsetting = \"night\"\nvalue = true\nfolder = \"v/night\"\n"
+        );
+        let files = vec!["files/x.pcx".to_owned(), "v/night/files/x.pcx".to_owned()];
+        let result = assess(
+            &Found {
+                folder: id,
+                archive: false,
+                manifest: Ok(&manifest),
+                files: &files,
+            },
+            0,
+            &mut |_, _| {
+                let mut head = vec![0u8; 0x80];
+                (head[0], head[3], head[0x41]) = (0x0A, 8, 1);
+                Ok(head)
+            },
+        );
+        Folder {
+            id: id.into(),
+            result,
+            archive: None,
+            edit_lists: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_files_of_a_variant_are_looked_at_while_its_setting_has_the_value() {
+        let found = vec![with_settings("m", false)];
+        let mut saved = Saved::default();
+        let moved = |saved: &Saved| {
+            let (values, notes) = resolved_values(&found, saved);
+            assert!(notes.is_empty(), "{notes:?}");
+            choose(&found, ["m"], &values)
+                .overlay
+                .moved(b"files\\x.pcx")
+                .unwrap()
+        };
+        assert_eq!(moved(&saved), b"mods\\m\\files\\x.pcx");
+        saved.set("m", "night", &Value::Switch(true));
+        assert_eq!(moved(&saved), b"mods\\m\\v\\night\\files\\x.pcx");
+    }
+
+    #[test]
+    fn the_records_keep_the_values_that_change_play_and_the_fingerprint_the_files() {
+        let found = vec![with_settings("m", true)];
+        let m = accepted_of(&found, "m").unwrap();
+        let (values, _) = resolved_values(&found, &Saved::default());
+        let record = record_of(m, &values);
+        assert_eq!(record.settings, [("grip".to_owned(), "5".to_owned())]);
+        assert_eq!(record.fingerprint, m.fingerprint);
+        assert!(record.changes_play());
+        // Other values keep their records apart.
+        let mut saved = Saved::default();
+        saved.set("m", "grip", &Value::Number(7));
+        let (other, _) = resolved_values(&found, &saved);
+        assert_ne!(fingerprint_in(m, &values), fingerprint_in(m, &other));
+        assert_eq!(record_of(m, &other).fingerprint, record.fingerprint);
+        // A mod without settings that change play is as it was.
+        let plain = vec![with_settings("p", false)];
+        let (pv, _) = resolved_values(&plain, &Saved::default());
+        let p = accepted_of(&plain, "p").unwrap();
+        assert_eq!(fingerprint_in(p, &pv), p.fingerprint);
+        assert!(record_of(p, &pv).settings.is_empty());
+    }
+
+    #[test]
+    fn a_replays_values_are_set_for_it_and_one_that_cannot_be_used_is_said() {
+        let found = vec![with_settings("m", true)];
+        let (here, _) = resolved_values(&found, &Saved::default());
+        let mut record = record_of(accepted_of(&found, "m").unwrap(), &here);
+        record.settings = vec![("grip".into(), "9".into())];
+        let used = values_for(&found, &here, std::slice::from_ref(&record)).unwrap();
+        assert_eq!(used["m"][1].1, Value::Number(9));
+        assert_eq!(here["m"][1].1, Value::Number(5));
+        record.settings = vec![("grip".into(), "11".into())];
+        let why = values_for(&found, &here, std::slice::from_ref(&record)).unwrap_err();
+        assert!(why.contains("`m`") && why.contains("grip"), "{why}");
+        // A record that kept none (a mod made before it had settings) leaves the values as they are:
+        // its fingerprint, which holds the declarations, tells the two apart.
+        record.settings = Vec::new();
+        assert_eq!(values_for(&found, &here, &[record]).unwrap(), here);
+    }
+
+    #[test]
+    fn the_rows_say_how_many_settings_a_mod_offers() {
+        let found = vec![
+            with_settings("m", true),
+            Folder {
+                id: "p".into(),
+                result: accepted("p", &["files/x.pcx"]),
+                archive: None,
+                edit_lists: Vec::new(),
+            },
+        ];
+        let list = ModList::default().arranged(&["m".to_owned(), "p".to_owned()]);
+        let rows = rows_of(&found, &list, &[], &[]);
+        assert_eq!((rows[0].settings, rows[1].settings), (2, 0));
+    }
+
+    #[test]
+    fn a_stages_pictures_come_from_the_variant_in_force() {
+        let mut m = with_settings("m", false).result.unwrap();
+        m.stages = vec![
+            rc2k_core::mods::stage::StageDef::parse(
+                &"m".parse().unwrap(),
+                "flat",
+                "name = \"Flat\"\nbase = 41\n",
+            )
+            .unwrap(),
+        ];
+        m.variant_files = vec![rc2k_core::mods::assess::VariantFile {
+            variant: 0,
+            key: "stages/flat/tx0902.pcx".into(),
+        }];
+        let def = m.stages[0].clone();
+        let off = Values::from([(
+            "m".to_owned(),
+            vec![("night".to_owned(), Value::Switch(false))],
+        )]);
+        let on = Values::from([(
+            "m".to_owned(),
+            vec![("night".to_owned(), Value::Switch(true))],
+        )]);
+        assert!(stage_pictures(&m, &def, &off).is_empty());
+        assert_eq!(
+            stage_pictures(&m, &def, &on),
+            [("tx0902.pcx".to_owned(), "v/night/stages/flat".to_owned())]
+        );
     }
 }

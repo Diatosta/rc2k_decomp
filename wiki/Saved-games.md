@@ -179,7 +179,7 @@ state has a place:
 | Part | Offset | Notes |
 | --- | --- | --- |
 | Head | `0x00` | `0x30` bytes as the original's: `RC2S`, 0, version (`0x00010000`, or `0x00010001` for a game played with a mod that changes how the game plays), the time written, the name. |
-| Sections | `0x30` | Each `tag` (4 letters), `length` (u32) and the bytes padded to a dword; a reader skips a tag it does not know. `GAME`: the state, the `0x725C` bytes the original holds from `0x30`. `REST`: the original's last `0xD74` bytes, only when any is not zero. `MODS`: the mods in force when it was saved, as in a [replay](Replay-files) (only when there were any). `RALY`: the content id of the mod's rally, as in a replay (the format has room for it; the championship's events are the game's own). |
+| Sections | `0x30` | Each `tag` (4 letters), `length` (u32) and the bytes padded to a dword; a reader skips a tag it does not know. `GAME`: the state, the `0x725C` bytes the original holds from `0x30`. `REST`: the original's last `0xD74` bytes, only when any is not zero. `MODS`: the mods in force when it was saved, as in a [replay](Replay-files) (only when there were any; with the values of their settings that change play). `RALY`: the content id of the mod's rally, as in a replay (the format has room for it; the championship's events are the game's own). |
 
 Moving between the two is lossless: the original's file made from an own file of a game with no mod is byte for byte
 the file the original format would have held, and a file read from the original's turns into an own file that gives it

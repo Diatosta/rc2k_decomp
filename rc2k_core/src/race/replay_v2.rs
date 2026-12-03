@@ -1319,6 +1319,7 @@ mod tests {
             },
             fingerprint: crate::mods::fingerprint::Fingerprint(0x0123_4567_89AB_CDEF),
             areas: ModRecord::area_bits(areas.iter().copied()),
+            settings: Vec::new(),
         }
     }
 

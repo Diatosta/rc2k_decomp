@@ -7,6 +7,10 @@
 //! (switched in for it, whatever the player has switched on): a mod that changes how the game
 //! plays (any area for which `Area::changes_play`) must be installed with the same behaviour
 //! files, by fingerprint; one that changes only looks may differ or be missing.
+//!
+//! A mod's settings that change play (`setting_def::Def::changes_play`) are kept with it, as
+//! text, and the replay or saved game is played with those values: they are set for it, whatever
+//! the player has chosen, as its mods are switched in.
 
 use super::fingerprint::{Area, Fingerprint};
 use super::id::{ContentId, ModId};
@@ -27,6 +31,10 @@ pub struct ModRecord {
     pub fingerprint: Fingerprint,
     /// The bits (`Area::bit`) of the areas the mod has files in.
     pub areas: u32,
+    /// The values of the mod's settings that change play, by the setting's id and the value as
+    /// text (`Value`'s `Display`), in the order the mod declares them: none for a mod with no
+    /// such setting.
+    pub settings: Vec<(String, String)>,
 }
 
 impl ModRecord {
@@ -51,9 +59,9 @@ impl ModRecord {
             .collect()
     }
 
-    /// Whether the mod changes how the game plays.
+    /// Whether the mod changes how the game plays: it has files that do, or settings that do.
     pub fn changes_play(&self) -> bool {
-        !self.behaviour_areas().is_empty()
+        !self.behaviour_areas().is_empty() || !self.settings.is_empty()
     }
 }
 
@@ -71,18 +79,53 @@ pub fn to_bytes(records: &[ModRecord]) -> Vec<u8> {
         out.extend(r.fingerprint.0.to_le_bytes());
         out.extend(r.areas.to_le_bytes());
     }
+    // The settings follow as text, a line for each: `<mod id> <setting id>=<value>`. Nothing
+    // follows for records with none, so a file without settings is as it always was.
+    for r in records {
+        for (id, value) in &r.settings {
+            out.extend(format!("{} {id}={value}\n", r.id).bytes());
+        }
+    }
     out
+}
+
+/// The most bytes of settings a file keeps after the records.
+const MOST_SETTINGS_TEXT: usize = 16 * 1024;
+
+/// The settings lines `text` holds, put into `records`; `None` when a line is not well made, names
+/// a mod the records do not have or repeats a setting.
+fn put_settings(records: &mut [ModRecord], text: &[u8]) -> Option<()> {
+    if text.len() > MOST_SETTINGS_TEXT {
+        return None;
+    }
+    let text = std::str::from_utf8(text).ok()?;
+    for line in text.strip_suffix('\n')?.split('\n') {
+        let (id, rest) = line.split_once(' ')?;
+        let (setting, value) = rest.split_once('=')?;
+        crate::mods::id::check_name(setting).ok()?;
+        let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-');
+        if value.is_empty() || !value.chars().all(plain) {
+            return None;
+        }
+        let record = records.iter_mut().find(|r| r.id.as_str() == id)?;
+        if record.settings.iter().any(|(s, _)| s == setting) {
+            return None;
+        }
+        record.settings.push((setting.to_owned(), value.to_owned()));
+    }
+    Some(())
 }
 
 /// The records of `bytes` (`to_bytes`'s); none when they are not whole and well made.
 pub fn from_bytes(bytes: &[u8]) -> Option<Vec<ModRecord>> {
     let count = u32::from_le_bytes(bytes.get(..4)?.try_into().ok()?) as usize;
-    if count > MOST_RECORDS || bytes.len() != 4 + RECORD_LEN * count {
+    let end = 4 + RECORD_LEN * count;
+    if count > MOST_RECORDS || bytes.len() < end {
         return None;
     }
     let all_areas = Area::ALL.iter().fold(0, |bits, a| bits | a.bit());
     let word = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().expect("4 bytes"));
-    (0..count)
+    let mut records = (0..count)
         .map(|k| {
             let at = 4 + RECORD_LEN * k;
             let id = &bytes[at..at + 32];
@@ -104,9 +147,14 @@ pub fn from_bytes(bytes: &[u8]) -> Option<Vec<ModRecord>> {
                     bytes[at + 44..at + 52].try_into().expect("8 bytes"),
                 )),
                 areas,
+                settings: Vec::new(),
             })
         })
-        .collect()
+        .collect::<Option<Vec<_>>>()?;
+    if bytes.len() > end {
+        put_settings(&mut records, &bytes[end..])?;
+    }
+    Some(records)
 }
 
 /// How one mod of a replay stands against the mods installed here.
@@ -261,7 +309,14 @@ pub fn describe(report: &Report, rally: Option<(&ContentId, bool)>) -> Vec<Strin
     }
     for Line { record, standing } in &report.lines {
         let kind = if record.changes_play() {
-            format!("changes play ({})", areas_text(&record.behaviour_areas()))
+            let mut what = areas_text(&record.behaviour_areas());
+            if !record.settings.is_empty() {
+                if !what.is_empty() {
+                    what.push_str(", ");
+                }
+                what.push_str("settings");
+            }
+            format!("changes play ({what})")
         } else {
             "looks only".to_string()
         };
@@ -275,6 +330,14 @@ pub fn describe(report: &Report, rally: Option<(&ContentId, bool)>) -> Vec<Strin
             "- {} {}: {kind}; {here}",
             record.id, record.version
         ));
+        if !record.settings.is_empty() {
+            let values: Vec<String> = record
+                .settings
+                .iter()
+                .map(|(id, value)| format!("{id} = {value}"))
+                .collect();
+            out.push(format!("  set to {} for the replay", values.join(", ")));
+        }
     }
     if let Some((id, installed)) = rally {
         out.push(format!(
@@ -307,6 +370,7 @@ mod tests {
             },
             fingerprint: Fingerprint(fingerprint),
             areas: ModRecord::area_bits(areas.iter().copied()),
+            settings: Vec::new(),
         }
     }
 
@@ -347,6 +411,83 @@ mod tests {
         // CarModels is area 1, Pictures area 5.
         assert_eq!(&bytes[56..60], &[0b10_0010, 0, 0, 0]);
         assert_eq!(from_bytes(&to_bytes(&[])), Some(vec![]));
+    }
+
+    fn with_settings(mut r: ModRecord, settings: &[(&str, &str)]) -> ModRecord {
+        r.settings = settings
+            .iter()
+            .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+            .collect();
+        r
+    }
+
+    #[test]
+    fn settings_follow_the_records_as_text_and_a_file_without_them_is_unchanged() {
+        let plain = vec![cars("wales", 7), looks("skins", 2)];
+        assert_eq!(to_bytes(&plain).len(), 4 + 2 * RECORD_LEN);
+        let list = vec![
+            with_settings(looks("skins", 2), &[("grip", "6"), ("sky", "wet")]),
+            cars("wales", 7),
+            with_settings(cars("other", 1), &[("night", "true")]),
+        ];
+        let bytes = to_bytes(&list);
+        assert_eq!(
+            &bytes[4 + 3 * RECORD_LEN..],
+            b"skins grip=6\nskins sky=wet\nother night=true\n"
+        );
+        assert_eq!(from_bytes(&bytes), Some(list));
+    }
+
+    #[test]
+    fn damaged_settings_are_not_read() {
+        let base = to_bytes(&[cars("wales", 7)]);
+        let with = |tail: &[u8]| [base.clone(), tail.to_vec()].concat();
+        assert!(from_bytes(&with(b"wales grip=6\n")).is_some());
+        for bad in [
+            &b"wales grip=6"[..],
+            b"gone grip=6\n",
+            b"wales grip=6\nwales grip=7\n",
+            b"wales grip\n",
+            b"wales =6\n",
+            b"wales Grip=6\n",
+            b"wales grip=\n",
+            b"wales grip=6 7\n",
+            b"wales grip=\xFF\n",
+            b"\n",
+        ] {
+            assert!(from_bytes(&with(bad)).is_none(), "{bad:?}");
+        }
+        assert!(from_bytes(&with(&vec![b'a'; MOST_SETTINGS_TEXT + 1])).is_none());
+    }
+
+    #[test]
+    fn a_setting_that_changes_play_makes_the_mod_one_that_changes_play() {
+        let looks_only = looks("skins", 1);
+        assert!(!looks_only.changes_play());
+        let set = with_settings(looks("skins", 1), &[("grip", "6")]);
+        assert!(set.changes_play());
+        // So a replay made with one is refused where the mod is missing or its files differ.
+        assert!(!check(std::slice::from_ref(&set), &[]).playable());
+        let mut other = set.clone();
+        other.fingerprint = Fingerprint(5);
+        assert!(!check(std::slice::from_ref(&set), &[other]).playable());
+        // The same mod with other values is the same mod: the values are set for the replay.
+        let here = with_settings(looks("skins", 1), &[("grip", "2")]);
+        let report = check(std::slice::from_ref(&set), &[here]);
+        assert_eq!(report.lines[0].standing, Standing::Same);
+        assert_eq!(report.switch_in().len(), 1);
+    }
+
+    #[test]
+    fn the_window_says_which_values_a_replay_is_played_with() {
+        let set = with_settings(looks("skins", 1), &[("grip", "6"), ("sky", "wet")]);
+        let text = describe(
+            &check(std::slice::from_ref(&set), std::slice::from_ref(&set)),
+            None,
+        )
+        .join("\n");
+        assert!(text.contains("skins 1.1.0: changes play (settings); installed here, the same"));
+        assert!(text.contains("set to grip = 6, sky = wet for the replay"));
     }
 
     #[test]

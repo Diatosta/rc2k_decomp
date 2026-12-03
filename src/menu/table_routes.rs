@@ -176,7 +176,7 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
         ItemFn::SaveCodeLoop => crate::save_code::page::run(o),
         ItemFn::AdvancedStep { row, up } => crate::menu::advanced_items::step(o, row, up),
         ItemFn::ApplyAdvanced => crate::menu::advanced_items::apply(o),
-        ItemFn::AdvancedTurnPage => crate::menu::advanced_items::turn_page(),
+        ItemFn::AdvancedTurnPage => crate::menu::advanced_items::turn_page(o),
         ItemFn::AdvancedChoose { row } => crate::menu::advanced_items::choose(o, row),
         ItemFn::TurnControlsPage => {
             axes_items::turn_controls_page(

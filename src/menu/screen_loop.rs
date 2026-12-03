@@ -1248,11 +1248,11 @@ impl ScreenHost for MenuHost<'_> {
             self.invited = Some(invite);
             return Ok(Pressed::Enter);
         }
-        // The handler is handed the time since set-up, as noted for this frame.
-        handle_keys(
-            self.entry.owners,
-            self.entry.owners.race.shared.run().scene_clock,
-        )
+        // The handler is handed the time since set-up, as noted for this frame. It is read first:
+        // a borrow of the clocks held while the keys are handled would stop a key's action from
+        // setting the engine up again (a mod's setting that changes its courses).
+        let scene_clock = self.entry.owners.race.shared.run().scene_clock;
+        handle_keys(self.entry.owners, scene_clock)
     }
 
     fn action_pending(&self) -> bool {

@@ -1,0 +1,321 @@
+//! The values the player has chosen for the settings of mods, kept in their own file
+//! (`var\rc2k_mod_settings.toml`), a table for each mod:
+//!
+//! ```toml
+//! [wales-night]
+//! night = true
+//! grip = 6
+//! sky = "wet"
+//! ```
+//!
+//! A value that the mod's declaration no longer allows (the mod was changed, or the file was)
+//! is not used: the setting has its default, which the caller is told of. What the file holds
+//! for a mod or a setting that is not there stays, so a mod put back brings its values back.
+
+use super::fingerprint::{Fingerprint, combined};
+use super::setting_def::{Def, Value, Variant};
+use std::collections::BTreeMap;
+
+/// The file, as a path from the game's folder.
+pub const FILE: &str = "var\\rc2k_mod_settings.toml";
+
+/// The settings of one mod with the value each has, in the order the mod declares them.
+pub type Resolved = Vec<(String, Value)>;
+
+/// The file's content: for each mod, its settings' values as written.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Saved {
+    mods: BTreeMap<String, BTreeMap<String, toml::Value>>,
+}
+
+impl Saved {
+    /// The values `text` holds, or why it is not a file of values.
+    pub fn parse(text: &str) -> Result<Saved, String> {
+        let mods: BTreeMap<String, BTreeMap<String, toml::Value>> =
+            toml::from_str(text).map_err(|e| {
+                let message = e.message();
+                message.lines().next().unwrap_or(message).to_owned()
+            })?;
+        Ok(Saved { mods })
+    }
+
+    /// The file's text.
+    pub fn to_text(&self) -> String {
+        // A table of tables of plain values always serializes.
+        toml::to_string(&self.mods).expect("tables of plain values are written")
+    }
+
+    /// Whether nothing is kept (no file is needed).
+    pub fn is_empty(&self) -> bool {
+        self.mods.is_empty()
+    }
+
+    /// The value `value` of the setting `setting` of the mod `mod_id` kept.
+    pub fn set(&mut self, mod_id: &str, setting: &str, value: &Value) {
+        let written = match value {
+            Value::Switch(on) => toml::Value::Boolean(*on),
+            Value::Number(n) => toml::Value::Integer(*n),
+            Value::Choice(id) => toml::Value::String(id.clone()),
+        };
+        self.mods
+            .entry(mod_id.to_owned())
+            .or_default()
+            .insert(setting.to_owned(), written);
+    }
+
+    /// The settings `defs` of the mod `mod_id` with the values the file gives them; the notes
+    /// say which values the file holds that the declaration does not allow.
+    pub fn resolve(&self, mod_id: &str, defs: &[Def]) -> (Resolved, Vec<String>) {
+        let kept = self.mods.get(mod_id);
+        let mut notes = Vec::new();
+        let resolved = defs
+            .iter()
+            .map(|def| {
+                let value = kept.and_then(|k| k.get(&def.id)).and_then(|written| {
+                    let value = match (&def.kind, written) {
+                        (super::setting_def::Kind::Switch, toml::Value::Boolean(on)) => {
+                            Some(Value::Switch(*on))
+                        }
+                        (super::setting_def::Kind::Slider { .. }, toml::Value::Integer(n)) => {
+                            Some(Value::Number(*n))
+                        }
+                        (super::setting_def::Kind::Choice(_), toml::Value::String(id)) => {
+                            Some(Value::Choice(id.clone()))
+                        }
+                        _ => None,
+                    };
+                    match value.filter(|v| def.allows(v)) {
+                        Some(v) => Some(v),
+                        None => {
+                            notes.push(format!(
+                                "the saved value of `{}` ({written}) is not one of its values",
+                                def.id
+                            ));
+                            None
+                        }
+                    }
+                });
+                (def.id.clone(), value.unwrap_or_else(|| def.default.clone()))
+            })
+            .collect();
+        (resolved, notes)
+    }
+}
+
+/// The value `id` has in `values`.
+pub fn value_of<'a>(values: &'a Resolved, id: &str) -> Option<&'a Value> {
+    values.iter().find(|(k, _)| k == id).map(|(_, v)| v)
+}
+
+/// The variants of a mod that its settings' values switch in, in the order declared.
+pub fn active<'a>(variants: &'a [Variant], values: &Resolved) -> Vec<&'a Variant> {
+    variants
+        .iter()
+        .filter(|v| value_of(values, &v.setting) == Some(&v.value))
+        .collect()
+}
+
+/// The settings that change play with their values as text, for a replay or a saved game; in
+/// the order the mod declares them.
+pub fn play_values(defs: &[Def], values: &Resolved) -> Vec<(String, String)> {
+    defs.iter()
+        .filter(|d| d.changes_play)
+        .filter_map(|d| Some((d.id.clone(), value_of(values, &d.id)?.to_string())))
+        .collect()
+}
+
+/// The fingerprint a mod's rallies and stages keep their records under: the mod's own, mixed with
+/// the values of its settings that change play (the mod's own when it has none), so other values
+/// have records of their own.
+pub fn fingerprint_with(base: Fingerprint, defs: &[Def], values: &Resolved) -> Fingerprint {
+    let play = play_values(defs, values);
+    if play.is_empty() {
+        return base;
+    }
+    let texts: Vec<String> = play.iter().map(|(id, v)| format!("{id}={v}")).collect();
+    combined(base, texts.iter().map(|t| (t.as_str(), Fingerprint(0))))
+}
+
+/// `current` with the values a replay or a saved game kept (`play_values`) in the place of
+/// those of the settings that change play; the reason when it names a setting the mod does not
+/// have (or one that does not change play) or a value it does not allow, or leaves one out.
+pub fn with_recorded(
+    defs: &[Def],
+    current: &Resolved,
+    recorded: &[(String, String)],
+) -> Result<Resolved, String> {
+    for (id, _) in recorded {
+        if !defs.iter().any(|d| d.id == *id && d.changes_play) {
+            return Err(format!("the mod has no setting `{id}` that changes play"));
+        }
+    }
+    defs.iter()
+        .map(|def| {
+            if !def.changes_play {
+                let kept = value_of(current, &def.id).unwrap_or(&def.default);
+                return Ok((def.id.clone(), kept.clone()));
+            }
+            let (_, text) = recorded
+                .iter()
+                .find(|(id, _)| *id == def.id)
+                .ok_or_else(|| format!("no value is kept for the setting `{}`", def.id))?;
+            Ok((def.id.clone(), def.parse_value(text)?))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mods::manifest::Manifest;
+
+    fn defs() -> Vec<Def> {
+        Manifest::parse(
+            "id = \"m\"\nname = \"M\"\nversion = \"1.0.0\"\nauthor = \"A\"\n\
+             [[settings]]\nid = \"night\"\nlabel = \"Night\"\nkind = \"switch\"\ndefault = false\n\
+             [[settings]]\nid = \"grip\"\nlabel = \"Grip\"\nkind = \"slider\"\nmin = 0\nmax = 10\ndefault = 5\nchanges_play = true\n\
+             [[settings]]\nid = \"sky\"\nlabel = \"Sky\"\nkind = \"choice\"\nchoices = [{ id = \"dry\", label = \"Dry\" }, { id = \"wet\", label = \"Wet\" }]\ndefault = \"dry\"\nchanges_play = true\n",
+        )
+        .unwrap()
+        .settings
+    }
+
+    #[test]
+    fn a_file_without_the_mod_gives_the_defaults() {
+        let (values, notes) = Saved::default().resolve("m", &defs());
+        assert!(notes.is_empty());
+        assert_eq!(
+            values,
+            vec![
+                ("night".into(), Value::Switch(false)),
+                ("grip".into(), Value::Number(5)),
+                ("sky".into(), Value::Choice("dry".into())),
+            ]
+        );
+    }
+
+    #[test]
+    fn values_are_written_and_read_back() {
+        let mut saved = Saved::default();
+        saved.set("m", "night", &Value::Switch(true));
+        saved.set("m", "grip", &Value::Number(7));
+        saved.set("m", "sky", &Value::Choice("wet".into()));
+        saved.set("other", "x", &Value::Number(1));
+        let text = saved.to_text();
+        assert!(
+            text.contains("[m]") && text.contains("grip = 7") && text.contains("sky = \"wet\"")
+        );
+        let back = Saved::parse(&text).unwrap();
+        assert_eq!(back, saved);
+        let (values, notes) = back.resolve("m", &defs());
+        assert!(notes.is_empty());
+        assert_eq!(values[0].1, Value::Switch(true));
+        assert_eq!(values[1].1, Value::Number(7));
+        assert_eq!(values[2].1, Value::Choice("wet".into()));
+        assert!(Saved::default().is_empty() && !saved.is_empty());
+    }
+
+    #[test]
+    fn a_value_the_declaration_does_not_allow_is_not_used() {
+        let saved = Saved::parse("[m]\nnight = 3\ngrip = 11\nsky = \"fog\"\nold = 1\n").unwrap();
+        let (values, notes) = saved.resolve("m", &defs());
+        assert_eq!(notes.len(), 3, "{notes:?}");
+        assert_eq!(values, Saved::default().resolve("m", &defs()).0);
+        // The entry of a setting no longer declared stays in the file.
+        assert!(saved.to_text().contains("old = 1"));
+    }
+
+    #[test]
+    fn a_file_that_is_not_values_is_refused() {
+        assert!(Saved::parse("m = 3").is_err());
+        assert!(Saved::parse("not toml =").is_err());
+        assert_eq!(Saved::parse("").unwrap(), Saved::default());
+    }
+
+    #[test]
+    fn the_variants_in_force_are_those_of_the_values() {
+        let manifest = Manifest::parse(
+            "id = \"m\"\nname = \"M\"\nversion = \"1.0.0\"\nauthor = \"A\"\n\
+             [[settings]]\nid = \"night\"\nlabel = \"Night\"\nkind = \"switch\"\ndefault = false\n\
+             [[files_if]]\nsetting = \"night\"\nvalue = true\nfolder = \"v/n\"\n\
+             [[files_if]]\nsetting = \"night\"\nvalue = false\nfolder = \"v/d\"\n",
+        )
+        .unwrap();
+        let values = vec![("night".to_owned(), Value::Switch(true))];
+        let on = active(&manifest.variants, &values);
+        assert_eq!(on.len(), 1);
+        assert_eq!(on[0].folder, "v/n");
+        let off = vec![("night".to_owned(), Value::Switch(false))];
+        assert_eq!(active(&manifest.variants, &off)[0].folder, "v/d");
+    }
+
+    #[test]
+    fn only_the_settings_that_change_play_are_kept_for_a_replay() {
+        let d = defs();
+        let (values, _) = Saved::default().resolve("m", &d);
+        assert_eq!(
+            play_values(&d, &values),
+            [
+                ("grip".to_owned(), "5".to_owned()),
+                ("sky".to_owned(), "dry".to_owned())
+            ]
+        );
+    }
+
+    #[test]
+    fn records_are_kept_apart_by_the_values_that_change_play() {
+        let d = defs();
+        let base = Fingerprint(7);
+        let (here, _) = Saved::default().resolve("m", &d);
+        assert_eq!(fingerprint_with(base, &d[..1], &here[..1].to_vec()), base);
+        let mut other = here.clone();
+        other[1].1 = Value::Number(9);
+        assert_ne!(fingerprint_with(base, &d, &here), base);
+        assert_ne!(
+            fingerprint_with(base, &d, &here),
+            fingerprint_with(base, &d, &other)
+        );
+        // A value that only changes looks does not count.
+        let mut looks = here.clone();
+        looks[0].1 = Value::Switch(true);
+        assert_eq!(
+            fingerprint_with(base, &d, &here),
+            fingerprint_with(base, &d, &looks)
+        );
+    }
+
+    #[test]
+    fn a_replays_values_replace_those_that_change_play_and_nothing_else() {
+        let d = defs();
+        let mut saved = Saved::default();
+        saved.set("m", "night", &Value::Switch(true));
+        let (here, _) = saved.resolve("m", &d);
+        let kept = [
+            ("grip".to_owned(), "9".to_owned()),
+            ("sky".to_owned(), "wet".to_owned()),
+        ];
+        let used = with_recorded(&d, &here, &kept).unwrap();
+        assert_eq!(used[0].1, Value::Switch(true));
+        assert_eq!(used[1].1, Value::Number(9));
+        assert_eq!(used[2].1, Value::Choice("wet".into()));
+        for bad in [
+            vec![("grip".to_owned(), "9".to_owned())],
+            vec![
+                ("grip".to_owned(), "11".to_owned()),
+                ("sky".to_owned(), "wet".to_owned()),
+            ],
+            vec![
+                ("night".to_owned(), "true".to_owned()),
+                ("grip".to_owned(), "9".to_owned()),
+                ("sky".to_owned(), "wet".to_owned()),
+            ],
+            vec![
+                ("fog".to_owned(), "true".to_owned()),
+                ("grip".to_owned(), "9".to_owned()),
+                ("sky".to_owned(), "wet".to_owned()),
+            ],
+        ] {
+            assert!(with_recorded(&d, &here, &bad).is_err(), "{bad:?}");
+        }
+    }
+}

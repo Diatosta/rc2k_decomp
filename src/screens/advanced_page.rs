@@ -9,8 +9,8 @@ use crate::menu::item_sprites_store::ItemSprite;
 use crate::strings::append_string_by_id::own_text;
 use crate::text::draw_text::Canvas;
 use rc2k_core::options::advanced::{
-    Kind, Part, ROW_SLOTS, ROWS, Renderer, mod_name_room, mods_on_page, mods_parts, part,
-    rows_on_page, shorten,
+    Kind, MOD_LINE_CHARS, Part, ROW_SLOTS, ROWS, Renderer, mod_name_room, mods_on_page, mods_parts,
+    part, rows_on_page, shorten,
 };
 use rc2k_core::strings::format::{Pad, decimal};
 use rc2k_core::strings::own::id;
@@ -175,6 +175,9 @@ fn draw_settings(
     Ok(())
 }
 
+/// The fewest characters a setting's label is cut to.
+const MOD_MIN_LABEL: usize = 6;
+
 /// The most characters of a note under the rows (the page is 800 pixels wide).
 const NOTE_CHARS: usize = 78;
 
@@ -188,6 +191,9 @@ fn draw_mods(
     use crate::screens::game_screen::SettingsScreen;
     let own = |n: u32| own_text(o.strings, n);
     let rows = crate::mods::rows();
+    if let Some(place) = advanced_items::open_mod().filter(|&place| place < rows.len()) {
+        return draw_mod_settings(o, canvas, place, &rows[place]);
+    }
     let shown = mods_on_page(n, rows.len());
     for slot in 0..ROW_SLOTS {
         let hidden = shown.start + slot >= shown.end;
@@ -255,6 +261,89 @@ fn draw_mods(
         notes.push(own(id::MODS_NONE));
     }
     notes.push(own(id::MODS_HELP));
+    let mut screen = SettingsScreen::new(canvas, o);
+    rc2k_core::screens::settings_pages::advanced(&mut screen, &values)?;
+    rc2k_core::screens::settings_pages::advanced_notes(&mut screen, &notes)?;
+    Ok(())
+}
+
+/// The state of a mod as the list words it.
+fn state_text(o: crate::owners::Owners<'static>, status: &crate::mods::Status) -> Vec<u8> {
+    let own = |n: u32| own_text(o.strings, n);
+    match status {
+        crate::mods::Status::On => own(id::ON),
+        crate::mods::Status::Off => own(id::OFF),
+        crate::mods::Status::Refused(_) => own(id::MODS_REFUSED),
+        crate::mods::Status::Missing => own(id::MODS_MISSING),
+    }
+}
+
+/// The settings page of the mod at `place` (`row`): the mod's own line first (Enter switches
+/// it), then a line for each setting with its value; the button leads back to the list, and under
+/// the rows are the mod's description and what the keys do.
+fn draw_mod_settings(
+    o: crate::owners::Owners<'static>,
+    canvas: &mut dyn Canvas,
+    place: usize,
+    row: &crate::mods::Row,
+) -> Result<(), Refused> {
+    use crate::screens::game_screen::SettingsScreen;
+    let own = |n: u32| own_text(o.strings, n);
+    let settings = crate::mods::settings_of(place);
+    let lines = 1 + settings.len();
+    for slot in 0..ROW_SLOTS {
+        let hidden = slot >= lines;
+        let name = if hidden { id::BLANK } else { id::MODS_ROW };
+        set_look(o.menus, 2 + slot as u32, shown_look(name), hidden)?;
+        crate::menu::item_at::item_at(o.menus, 2 + slot as u32)?
+            .update(|item| item.sprites = ItemSprite::Sprite(SETTING_SPRITE));
+    }
+    set_turn_button(o, id::MODS_BUTTON)?;
+    // The mod's line: its name and its state, as in the list.
+    let state = state_text(o, &row.status);
+    let starred = row.enabled != row.in_force
+        && matches!(
+            row.status,
+            crate::mods::Status::On | crate::mods::Status::Off
+        );
+    let mut first = crate::files::ansi_bytes(&shorten(
+        &row.name,
+        MOD_LINE_CHARS.saturating_sub(state.len() + 3 + usize::from(starred)),
+    ));
+    first.extend(b" - ");
+    first.extend(state);
+    if starred {
+        first.push(b'*');
+    }
+    let mut values = vec![first];
+    for setting in &settings {
+        let value = match &setting.shown {
+            crate::mods::Shown::Switch(true) => own(id::ON),
+            crate::mods::Shown::Switch(false) => own(id::OFF),
+            crate::mods::Shown::Text(text) => crate::files::ansi_bytes(text),
+        };
+        let mut line = crate::files::ansi_bytes(&shorten(
+            &setting.label,
+            MOD_LINE_CHARS
+                .saturating_sub(value.len() + 3)
+                .max(MOD_MIN_LABEL),
+        ));
+        line.extend(b" - ");
+        line.extend(value);
+        values.push(line);
+    }
+    let mut notes = Vec::new();
+    if !row.description.is_empty() {
+        notes.push(crate::files::ansi_bytes(&shorten(
+            &row.description,
+            NOTE_CHARS,
+        )));
+    }
+    if let crate::mods::Status::Refused(why) = &row.status {
+        let note = format!("{}: {why}", row.id);
+        notes.push(crate::files::ansi_bytes(&shorten(&note, NOTE_CHARS)));
+    }
+    notes.push(own(id::MODS_SETTINGS_HELP));
     let mut screen = SettingsScreen::new(canvas, o);
     rc2k_core::screens::settings_pages::advanced(&mut screen, &values)?;
     rc2k_core::screens::settings_pages::advanced_notes(&mut screen, &notes)?;

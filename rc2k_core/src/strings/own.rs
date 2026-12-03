@@ -325,6 +325,8 @@ pub mod id {
     pub const MODS_MISSING: u32 = FIRST + 0x1C4;
     pub const MODS_NONE: u32 = FIRST + 0x1C5;
     pub const MODS_HELP: u32 = FIRST + 0x1C6;
+    /// What the keys do on a mod's settings page (the page of a mod that offers settings).
+    pub const MODS_SETTINGS_HELP: u32 = FIRST + 0x1CB;
     /// The replay viewer's button that opens the window saying which mods the replay was made with,
     /// and the name it shows when it has the highlight.
     /// The notices of a network game that cannot start: the player's car is one a mod adds ("{}"
@@ -482,6 +484,7 @@ pub const KEYS: &[(&str, u32)] = &[
     ("advanced.mods_missing", id::MODS_MISSING),
     ("advanced.mods_none", id::MODS_NONE),
     ("advanced.mods_help", id::MODS_HELP),
+    ("advanced.mods_settings_help", id::MODS_SETTINGS_HELP),
     ("network.mod_car", id::NET_MOD_CAR),
     ("network.mods", id::NET_MODS),
     ("viewer.mods", id::VIEWER_MODS),
