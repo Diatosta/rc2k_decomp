@@ -23,7 +23,7 @@ use std::sync::{Condvar, Mutex};
 const FOLDER: &[u8] = b"var\\hires_cache";
 
 /// How much of a PNG's start tells whether it has alpha of its own.
-const HEAD_BYTES: usize = 4096;
+pub const HEAD_BYTES: usize = 4096;
 
 /// The most threads that make copies ahead.
 const MOST_WARMING_THREADS: usize = 6;

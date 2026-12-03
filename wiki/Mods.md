@@ -268,10 +268,17 @@ program ending later with no word of which file it was:
 - **PCX**: the first byte 10, 8 bits a pixel, 1 plane (a palette at the end) or 3 planes (full
   colour), a right edge not before the left. The game takes at most 800 x 600 pixels of one and
   cuts the rest.
-- **PNG**: 8 bits a channel, grey, RGB or palette (a picture with alpha is refused: the game would
-  read it as one byte a pixel), not interlaced, at most 800 x 600, one data chunk. The rule that a
+- **PNG of a screen** (the menus' screens, the slides, the maps): 8 bits a channel, grey, RGB or
+  palette (a picture with alpha is refused: the game would read it as one byte a pixel), not
+  interlaced, at most 800 x 600, one data chunk. The rule that a
   missing `.png` is looked for as `.pcx` holds, so a mod that holds the `.png` of a screen replaces
   it, and one that holds only a `.pcx` does not replace a `.png` the game has.
+- **PNG of a texture** (`tx0900.png`, any folder): read as the [replacement textures](Replacement-textures) are, so
+  of any size and with its own alpha, and a PCX of a texture may be bigger than the texture too. Which of a
+  texture's files is used is decided by layers: a mod's file is above the game's (a replacement PNG installed
+  beside the game's pictures included), an earlier mod's above a later one's, and a PNG above the PCX of its own
+  layer. So a mod's `tx0005.pcx` replaces a texture even when the game has a `tx0005.png` beside the original, and a
+  mod may bring its own PNGs. A mod's pictures may be in its archive.
 - **WAV** (sounds and music): a RIFF WAVE file in PCM, 1 or 2 channels, 8 or 16 bits, its `fmt `
   chunk in the first 4 KB. Any other bytes the game would play as raw samples; that is never meant,
   so it is refused.

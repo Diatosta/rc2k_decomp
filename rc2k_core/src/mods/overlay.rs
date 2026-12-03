@@ -168,6 +168,13 @@ impl Overlay {
         self.held(path).map(|(id, _, _)| id)
     }
 
+    /// The place in the order of the mods of the mod that holds `path` (0 is the first, which
+    /// wins over the later ones); `None` when no mod holds it, so the game's own file stands.
+    pub fn rank(&self, path: &[u8]) -> Option<usize> {
+        let (n, _) = self.files.get(&key(path)?)?;
+        Some(*n)
+    }
+
     fn held(&self, path: &[u8]) -> Option<(&ModId, bool, &str)> {
         let (id, archive, folder, _) = self.held_in(path)?;
         Some((id, archive, folder))
@@ -229,6 +236,17 @@ mod tests {
 
     fn id(text: &str) -> ModId {
         ModId::new(text).unwrap()
+    }
+
+    #[test]
+    fn a_files_rank_is_its_mods_place() {
+        let (ia, ib) = (ModId::new("a").unwrap(), ModId::new("b").unwrap());
+        let a = vec!["files/x.pcx".to_owned()];
+        let b = vec!["files/x.pcx".to_owned(), "files/y.png".to_owned()];
+        let overlay = Overlay::new([(&ia, false, a.as_slice()), (&ib, false, b.as_slice())]);
+        assert_eq!(overlay.rank(b"files\\X.pcx"), Some(0));
+        assert_eq!(overlay.rank(b"files\\y.png"), Some(1));
+        assert_eq!(overlay.rank(b"files\\z.png"), None);
     }
 
     #[test]

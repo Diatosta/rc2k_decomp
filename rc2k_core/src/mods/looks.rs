@@ -48,12 +48,31 @@ pub fn wanted(key: &str) -> Option<Wanted> {
 pub fn check(key: &str, bytes: &[u8]) -> Result<(), String> {
     match extension(key).as_str() {
         "pcx" => picture_pcx(bytes),
+        "png" if is_texture(key) => texture_png(bytes),
         "png" => picture_png(bytes),
         "wav" => sound(bytes),
         "ro3" => model(bytes),
         _ => Ok(()),
     }
     .map_err(|why| format!("the file {key} cannot be used: {why}"))
+}
+
+/// Whether the file is a texture's picture (`tx0900.png`): those are read by the replacement
+/// pictures' reader, any size and with alpha, and not by the game's own walk, which is for screens.
+fn is_texture(path: &str) -> bool {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    name.get(..2)
+        .is_some_and(|start| start.eq_ignore_ascii_case("tx"))
+        && name[2..].split_once('.').is_some_and(|(digits, _)| {
+            !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+        })
+}
+
+/// A texture's PNG: whatever the replacement pictures' reader takes, of any size.
+fn texture_png(file: &[u8]) -> Result<(), String> {
+    crate::gfx::big_picture::decode_png(file)
+        .map(|_| ())
+        .map_err(|e| e.0.to_owned())
 }
 
 fn picture_pcx(head: &[u8]) -> Result<(), String> {
@@ -183,6 +202,43 @@ mod tests {
         head[0xA] = 255;
         head[0x41] = planes;
         head
+    }
+
+    /// A PNG of `width` x 2 pixels, RGBA, all one pixel.
+    fn rgba_png(width: u32) -> Vec<u8> {
+        let chunk = |kind: &[u8; 4], body: &[u8]| {
+            let mut c = (body.len() as u32).to_be_bytes().to_vec();
+            c.extend_from_slice(kind);
+            c.extend_from_slice(body);
+            c.extend_from_slice(&[0; 4]);
+            c
+        };
+        let mut head = width.to_be_bytes().to_vec();
+        head.extend_from_slice(&2u32.to_be_bytes());
+        head.extend_from_slice(&[8, 6, 0, 0, 0]);
+        let row = std::iter::once(0u8)
+            .chain(std::iter::repeat_n(7u8, width as usize * 4))
+            .collect::<Vec<_>>();
+        let rows = [row.clone(), row].concat();
+        let mut file = png::SIGNATURE.to_vec();
+        file.extend(chunk(b"IHDR", &head));
+        file.extend(chunk(
+            b"IDAT",
+            &miniz_oxide::deflate::compress_to_vec_zlib(&rows, 6),
+        ));
+        file.extend(chunk(b"IEND", &[]));
+        file
+    }
+
+    #[test]
+    fn a_textures_png_is_read_as_any_size_with_alpha_and_a_screens_is_not() {
+        let big = rgba_png(2048);
+        assert!(check("files/a/tx0900.png", &big).is_ok());
+        assert!(check("files\\a\\TX0900.PNG", &big).is_ok());
+        assert!(check("files/g/graphics/screens/a.png", &big).is_err());
+        assert!(check("files/a/tx0900.png", b"not a png").is_err());
+        assert!(!is_texture("files/g/tx.png"));
+        assert!(!is_texture("files/g/text0.png"));
     }
 
     #[test]

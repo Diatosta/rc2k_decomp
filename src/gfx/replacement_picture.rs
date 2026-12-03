@@ -1,6 +1,9 @@
 //! A texture's big picture: the file the game loads for it is a picture of any size, or a PNG
 //! (`TX0900.png`, with its own alpha) stands beside or instead of the PCX (`TX0900.pcx`); the PNG
-//! wins when both are there.
+//! wins when both are there. With mods, the file of the upper layer wins: a mod's PCX is above the
+//! game's PNG, a mod's PNG above the game's PCX, an earlier mod's file above a later one's, and a
+//! PNG above the PCX of its own layer (`big_picture::png_wins`). A mod's files may be in its
+//! archive; they are read from there.
 //!
 //! A file bigger than the texture is the big picture: the GPU renderer draws it as it is
 //! (`render::hires`) and the game keeps a copy shrunk to the texture's own size. A PCX of the
@@ -16,7 +19,7 @@ use crate::gfx::load_picture_to_texture::TexturePicture;
 use crate::gfx::texture_upload::Record;
 use crate::render::hires::Replacement;
 use rc2k_core::gfx::big_picture::{
-    AlphaMask, decode, finish_game_copy, has_alpha, is_bigger, png_name, size_of,
+    AlphaMask, Layer, decode, finish_game_copy, has_alpha, is_bigger, png_name, png_wins, size_of,
 };
 use rc2k_core::gfx::picture_cache::{Identity, Key};
 use rc2k_core::gfx::pixels::KEPT;
@@ -57,7 +60,7 @@ pub fn replacement_for(
         _ => texture_size,
     };
     let png = match png_name(original) {
-        Some(name) if crate::files::file_exists::file_exists(&name)? => Some(name),
+        Some(name) if png_wins(layer_of(&name)?, layer_of(original)?) => Some(name),
         _ => None,
     };
     let path = match png {
@@ -67,23 +70,23 @@ pub fn replacement_for(
             _ => return Ok(None),
         },
     };
-    let host = crate::files::host_path(&path);
-    let Some(file) = crate::gfx::hires_cache::identity(&host) else {
+    let Some(located) = locate(&path)? else {
         return damaged(&path, "the file cannot be read");
     };
     // The alpha a second picture gives, for a file with none of its own.
-    let (mask, mask_file) = if record.keeps_alpha() && !has_own_alpha(&host) {
+    let (mask, mask_file) = if record.keeps_alpha() && !has_own_alpha(&located) {
         second_picture_mask(second)?
     } else {
         (None, None)
     };
     let key = Key {
-        file,
+        file: located.identity.clone(),
         mask: mask_file,
         target: picture_size,
     };
     let copy = crate::gfx::hires_cache::copy_for(&key, || {
-        let bytes = std::fs::read(&host)
+        let bytes = located
+            .bytes()
             .map_err(|_| rc2k_core::Invalid("a picture file that cannot be read"))?;
         crate::gfx::hires_cache::make_copy(&bytes, picture_size, mask.as_deref())
     });
@@ -91,7 +94,14 @@ pub fn replacement_for(
         Ok(copy) => copy,
         Err(why) => return damaged(&path, why.0),
     };
-    let replacement = Replacement::on_disk(host, copy.size, picture_size, texture_size, mask);
+    let replacement = match located.place {
+        Place::Disk(host) => {
+            Replacement::on_disk(host, copy.size, picture_size, texture_size, mask)
+        }
+        Place::Archived(bytes) => {
+            Replacement::in_memory(bytes, copy.size, picture_size, texture_size, mask)
+        }
+    };
     let bigger = is_bigger(replacement.width, replacement.height, texture_size);
     if bigger {
         crate::program_log::log(&format!(
@@ -106,9 +116,93 @@ pub fn replacement_for(
     }))
 }
 
-/// Whether the picture file at `host` has an alpha of its own.
-fn has_own_alpha(host: &std::path::Path) -> bool {
-    crate::gfx::hires_cache::head_of(host).is_some_and(|head| has_alpha(&head))
+/// Where a picture file is: a file on the disk, or the bytes of one read out of a mod's archive.
+enum Place {
+    Disk(std::path::PathBuf),
+    Archived(Arc<[u8]>),
+}
+
+/// A picture file the game would open for a path, and what makes it that file (for the cache).
+struct Located {
+    place: Place,
+    identity: Identity,
+}
+
+impl Located {
+    /// The file's bytes.
+    fn bytes(&self) -> std::io::Result<Vec<u8>> {
+        match &self.place {
+            Place::Disk(host) => std::fs::read(host),
+            Place::Archived(bytes) => Ok(bytes.to_vec()),
+        }
+    }
+
+    /// The file's first bytes.
+    fn head(&self) -> Option<Vec<u8>> {
+        match &self.place {
+            Place::Disk(host) => crate::gfx::hires_cache::head_of(host),
+            Place::Archived(bytes) => {
+                Some(bytes[..bytes.len().min(crate::gfx::hires_cache::HEAD_BYTES)].to_vec())
+            }
+        }
+    }
+}
+
+/// The file the game opens for `path` (as a mod holds it, or the game's own): on the disk, or
+/// out of the archive of the mod that holds it. `None` when it cannot be read.
+fn locate(path: &[u8]) -> Result<Option<Located>, Refused> {
+    let resolved = crate::files::resolve_path::resolve(path)?;
+    if !crate::mods::read_archived_is(&resolved) {
+        let host = crate::files::host_path(&resolved);
+        return Ok(
+            crate::gfx::hires_cache::identity(&host).map(|identity| Located {
+                place: Place::Disk(host),
+                identity,
+            }),
+        );
+    }
+    let Some(Ok(bytes)) = crate::mods::read_archived(&resolved) else {
+        return Ok(None);
+    };
+    // The archive's own time of last change stands for its files'.
+    let Some(mut identity) = archive_of(&resolved)
+        .and_then(|archive| crate::gfx::hires_cache::identity(&crate::files::host_path(archive)))
+    else {
+        return Ok(None);
+    };
+    identity.path = crate::files::shown_path(&resolved);
+    identity.bytes = bytes.len() as u64;
+    Ok(Some(Located {
+        place: Place::Archived(bytes.into()),
+        identity,
+    }))
+}
+
+/// The path of the archive that holds the file at `resolved`.
+fn archive_of(resolved: &[u8]) -> Option<&[u8]> {
+    let base = crate::files::resolve_path::resolve_unmodded(b"").ok()?;
+    let (_, entry) =
+        rc2k_core::mods::overlay::archive_entry(resolved.strip_prefix(base.as_slice())?)?;
+    resolved.get(..resolved.len().checked_sub(entry.len() + 1)?)
+}
+
+/// Which layer holds the picture file `path`.
+fn layer_of(path: &[u8]) -> Result<Layer, Refused> {
+    if !crate::files::file_exists::file_exists(path)? {
+        return Ok(Layer::Missing);
+    }
+    let plain = path
+        .strip_prefix(b";3")
+        .or_else(|| path.strip_prefix(b";4"))
+        .unwrap_or(path);
+    Ok(crate::files::mod_overlay::get()
+        .and_then(|overlay| overlay.rank(plain))
+        .map_or(Layer::Game, Layer::Mod))
+}
+
+/// Whether the picture file has an alpha of its own.
+fn has_own_alpha(file: &Located) -> bool {
+    file.head().is_some_and(|head| has_alpha(&head))
 }
 
 /// The alpha of the second picture named `second`, and its file's identity (for the cache's
@@ -119,17 +213,16 @@ fn second_picture_mask(
     if !crate::files::file_exists::file_exists(second)? {
         return Ok((None, None));
     }
-    let host = crate::files::host_path(second);
-    let (Some(identity), Ok(bytes)) = (
-        crate::gfx::hires_cache::identity(&host),
-        std::fs::read(&host),
-    ) else {
+    let Some(file) = locate(second)? else {
+        return Ok((None, None));
+    };
+    let Ok(bytes) = file.bytes() else {
         return Ok((None, None));
     };
     Ok(match decode(&bytes) {
         Ok(picture) => (
             Some(Arc::new(AlphaMask::from_second_picture(&picture))),
-            Some(identity),
+            Some(file.identity),
         ),
         Err(_) => (None, None),
     })

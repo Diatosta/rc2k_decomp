@@ -18,6 +18,11 @@ Either of these, in the folder of the texture (which folder holds a texture is o
   texture (below) the game needs it. Replacements are kept apart from the game's files, beside them
   as a PNG or, with mods, in a mod's own folder, never written over the originals.
 
+**With mods.** A mod ([Mods](Mods)) may hold the texture's PNG or PCX, in its folder or its archive, and it is
+above the game's files: a mod's PCX is used even where the game has a PNG of the same texture, a mod's PNG is used
+over the game's PCX, an earlier mod's file wins over a later one's, and within one layer the PNG wins. A mod's
+texture PNGs are checked when the mod is found with these rules (any size, alpha allowed).
+
 The picture of a texture that the game swaps for another (the gravel versions of the cars) is
 replaced the same way, beside the file it swaps in (`files\b\gravel\...`). There is nothing else
 to set up: the files are looked at when a stage loads its textures.

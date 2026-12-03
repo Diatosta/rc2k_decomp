@@ -468,6 +468,31 @@ pub fn png_name(original: &[u8]) -> Option<Vec<u8>> {
     Some(name)
 }
 
+/// Where a picture file of a texture comes from, for `png_wins`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layer {
+    /// There is no such file.
+    Missing,
+    /// The game's own folders (the replacement PNGs installed beside the originals included).
+    Game,
+    /// A mod in force, by its place in the order of the mods (0 first, which wins).
+    Mod(usize),
+}
+
+/// Whether the PNG of a texture is the file to use rather than its PCX: the one from the upper
+/// layer wins (a mod's file over the game's, an earlier mod's over a later one's), and a PNG wins
+/// over the PCX of the same layer.
+pub fn png_wins(png: Layer, pcx: Layer) -> bool {
+    match (png, pcx) {
+        (Layer::Missing, _) => false,
+        (_, Layer::Missing) => true,
+        (Layer::Game, Layer::Game) => true,
+        (Layer::Game, Layer::Mod(_)) => false,
+        (Layer::Mod(_), Layer::Game) => true,
+        (Layer::Mod(png), Layer::Mod(pcx)) => png <= pcx,
+    }
+}
+
 /// Whether a picture of `width` x `height` is bigger than a texture of `texture` size in either
 /// direction: the case where the picture is the big one and the game keeps a shrunk copy.
 pub fn is_bigger(width: u32, height: u32, texture: (u32, u32)) -> bool {
@@ -662,6 +687,20 @@ mod tests {
         file.extend(chunk(b"IDAT", b));
         file.extend(chunk(b"IEND", &[]));
         file
+    }
+
+    #[test]
+    fn the_upper_layers_file_wins_and_a_png_wins_a_tie() {
+        use Layer::{Game, Missing, Mod};
+        assert!(png_wins(Game, Game));
+        assert!(png_wins(Game, Missing));
+        assert!(!png_wins(Missing, Game));
+        // A mod's PCX is above the game's PNG; a mod's PNG above the game's PCX.
+        assert!(!png_wins(Game, Mod(2)));
+        assert!(png_wins(Mod(2), Game));
+        assert!(png_wins(Mod(1), Mod(1)));
+        assert!(png_wins(Mod(0), Mod(1)));
+        assert!(!png_wins(Mod(1), Mod(0)));
     }
 
     #[test]

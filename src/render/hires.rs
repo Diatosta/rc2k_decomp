@@ -59,9 +59,8 @@ pub enum Decoded {
 enum Source {
     /// A file on the disk, read when the picture is decoded.
     Path(std::path::PathBuf),
-    /// The file's bytes in memory (what the tests make pictures of).
-    #[cfg(test)]
-    Bytes(Vec<u8>),
+    /// The file's bytes in memory (a file out of a mod's archive; what the tests make pictures of).
+    Bytes(Arc<[u8]>),
 }
 
 /// A replacement picture: its file, and what its head says it is.
@@ -107,7 +106,7 @@ impl Replacement {
     ) -> Result<Self, rc2k_core::Invalid> {
         let size = rc2k_core::gfx::big_picture::size_of(&file)?;
         Ok(Self::with_source(
-            Source::Bytes(file),
+            Source::Bytes(file.into()),
             size,
             picture,
             texture,
@@ -125,6 +124,18 @@ impl Replacement {
         mask: Option<Arc<AlphaMask>>,
     ) -> Self {
         Self::with_source(Source::Path(path), size, picture, texture, mask)
+    }
+
+    /// A replacement from a file's bytes already read (out of a mod's archive), `size` big as
+    /// the cache or the file's head tells, for a texture as `new`'s.
+    pub fn in_memory(
+        bytes: Arc<[u8]>,
+        size: (u32, u32),
+        picture: (u32, u32),
+        texture: (u32, u32),
+        mask: Option<Arc<AlphaMask>>,
+    ) -> Self {
+        Self::with_source(Source::Bytes(bytes), size, picture, texture, mask)
     }
 
     fn with_source(
@@ -152,7 +163,6 @@ impl Replacement {
     /// The file's picture as it is (its alpha, or the mask's where it has none).
     pub fn decode_file(&self) -> Result<BigPicture, rc2k_core::Invalid> {
         match &self.file {
-            #[cfg(test)]
             Source::Bytes(bytes) => decode_masked(bytes, self.mask.as_deref()),
             Source::Path(path) => {
                 let bytes = std::fs::read(path)
