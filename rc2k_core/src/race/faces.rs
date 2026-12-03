@@ -26,6 +26,10 @@ pub const LIT_KIND: u8 = 0xFF;
 /// The faces the course memory's count may give.
 pub const MOST_FACES: u32 = 0x10_0000;
 
+/// The faces a course held in memory has room for (0x40 bytes each, 32 MB): a course file's room is
+/// smaller (`loading::FIRST_PART`).
+pub const ROOM_FACES: usize = 0x8_0000;
+
 /// Refuses a face count of none (a loop over it would count round) or 0x100000 or more.
 pub fn check_face_count(count: u32) -> Result<(), Invalid> {
     if count == 0 || count >= MOST_FACES {

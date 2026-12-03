@@ -507,6 +507,7 @@ fn store_best_line(
             write_n(&mut tables.distances, k as u32, distance)?;
         }
         tables.line_length = along.distances[along.distances.len() - 1];
+        tables.set_wide_distances(&along.distances);
         vars.map_anchor_count.set(along.map_anchors);
         for place in &along.map {
             write_n(&mut tables.map_x, place.checkpoint, place.x)?;

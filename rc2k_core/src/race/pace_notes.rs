@@ -1,7 +1,7 @@
 //! The pace notes' tables and texts. `Notes` works on an image of the tables; the stage
 //! (checkpoint faces, distances, angles, slot offsets, distance words, face bytes) comes
 //! through `Stage`. Every place read is checked; an out-of-image table place, a checkpoint at
-//! 0x1418 or more, or a face outside the course window is refused. The tables lie one after
+//! `MOST_CHECKPOINTS` or more, or a face outside the course window is refused. The tables lie one after
 //! the other in the image, so an entry past a table's end reads the next table's.
 //!
 //! Slips kept as is:
@@ -18,7 +18,7 @@ use crate::race::pace::{
 };
 
 /// Room for checkpoints (faces, distances and angles).
-pub(crate) const MOST_CHECKPOINTS: u32 = 0x1418;
+pub(crate) const MOST_CHECKPOINTS: u32 = crate::race::checkpoints::MOST_CHECKS;
 
 /// The tables' places in their image (byte offsets).
 pub(crate) const IMAGE_END: u32 = 0xA008;

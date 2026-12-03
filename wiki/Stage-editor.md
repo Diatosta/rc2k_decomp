@@ -366,9 +366,9 @@ on in it, loaded again from the saved file: from then on the panel saves the **w
 stage"), with every edit in it (faces taken away left out), and undo starts again from the saved file.
 
 **What a saved stage must be.** The course must be one the game can run: a course file of up to 15 MB
-(the room the game has; a course that is larger is refused with the reason),
+(the room a file has; a course that is larger is refused with the reason),
 both routes (forwards, 0x3E, and backwards, 0x3D) with a first checkpoint and a chain of at least two and at most
-5144 checkpoints, a timed place on each, and every texture of its faces in the stage's texture table (the first 256 are the base stage's; a stage of the [extended course format](Course-files#the-extended-course-format) lists more). The mod
+24576 checkpoints, a timed place on each, and every texture of its faces in the stage's texture table (the first 256 are the base stage's; a stage of the [extended course format](Course-files#the-extended-course-format) lists more). The mod
 is refused whole at start, naming the file, when its stage is not.
 
 ## The edit list

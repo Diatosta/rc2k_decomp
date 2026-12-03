@@ -136,14 +136,14 @@ pub fn split_figure(mode: u32) -> SplitFigure {
 }
 
 /// The highest checkpoint.
-pub const LAST_CHECKPOINT: u32 = 0x1418;
+pub const LAST_CHECKPOINT: u32 = crate::race::checkpoints::MOST_CHECKS;
 /// The highest split.
 pub(crate) const LAST_SPLIT: u32 = 0x40;
 
 /// The checkpoint found and the car's split, checked before anything is written.
 pub fn check_tracked(checkpoint: u32, split: u32) -> Result<(), Invalid> {
     if checkpoint > LAST_CHECKPOINT {
-        return Err(Invalid("a checkpoint past 0x1418"));
+        return Err(Invalid("a checkpoint past the tables"));
     }
     if split > LAST_SPLIT {
         return Err(Invalid("a split past 0x40"));

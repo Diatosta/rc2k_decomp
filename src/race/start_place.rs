@@ -125,7 +125,7 @@ pub struct Nearest {
 
 /// `race::nearest_checkpoint_in`: measures checkpoints `from` up to `to` (once at least, whatever
 /// `to`) with `distance_to_checkpoint` and returns the nearest (unsigned, the later of equals)
-/// and its distance (-1 and 0 for none). Refuses more than 0x1418 measures or checkpoints, before
+/// and its distance (-1 and 0 for none). Refuses more than `MOST_CHECKS` measures or checkpoints, before
 /// anything.
 pub fn nearest_checkpoint_in(
     physics: &Physics,

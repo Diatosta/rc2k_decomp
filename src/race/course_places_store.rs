@@ -3,8 +3,15 @@
 use crate::memory::shared_table::SharedTable;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Each part's room; a course file's room (`rc2k_core::race::loading::FIRST_PART`) is smaller.
+/// Each part's room (but the faces', `FACES_ROOM`); a course file's room
+/// (`rc2k_core::race::loading::FIRST_PART`) is smaller.
 pub const ROOM: u32 = 0x100_0000;
+
+/// The faces' room: a course built in memory (a mod's new stage, a program's course) may hold
+/// more faces than a course file does. The scene points' places begin `2 * ROOM` after face 0's,
+/// so this is not more than that.
+pub const FACES_ROOM: u32 = rc2k_core::race::faces::ROOM_FACES as u32 * 0x40;
+const _: () = assert!(FACES_ROOM <= 2 * ROOM);
 
 /// One stage's course data. A part is taken from the stage's files and given back with the
 /// stage; the tables are shared with the drawing threads (`SharedTable`).
@@ -29,7 +36,7 @@ pub struct CourseData {
 impl CourseData {
     pub const fn new() -> Self {
         Self {
-            faces: SharedTable::new(ROOM as usize, "no course faces"),
+            faces: SharedTable::new(FACES_ROOM as usize, "no course faces"),
             records: SharedTable::new(ROOM as usize, "no course records"),
             points: SharedTable::new(ROOM as usize, "no scene points"),
             info: SharedTable::new(ROOM as usize, "no course info"),

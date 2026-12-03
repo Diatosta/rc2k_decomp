@@ -210,7 +210,7 @@ pub fn listed_checkpoints(race: &Race) -> Result<Option<Vec<u32>>, Refused> {
     let trap = Trap::new();
     let listed = rc2k_core::race::checkpoints::listed_checkpoints(end, |n| {
         // n < `last_checkpoint`, one less than the chain's length, which `race::best_line`
-        // wrote into the table's 5146 entries: inside the table.
+        // wrote into the table's entries: inside the table.
         let face = trap.keep_read(
             table
                 .read(|tables| tables.checkpoint_faces.get(n as usize).copied())
