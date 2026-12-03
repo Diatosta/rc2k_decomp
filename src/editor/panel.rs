@@ -7,7 +7,9 @@
 //! turns the camera.
 
 use super::save;
-use super::state::{self, Drag, Editor, Grab, Mode, NewKind, SPEEDS, StageTarget, Target, Tool};
+use super::state::{
+    self, Drag, Editor, Grab, MOST_WIRE, Mode, NewKind, SPEEDS, StageTarget, Target, Tool,
+};
 use crate::owners::Owners;
 use dear_imgui_rs::{Condition, MouseButton, TreeNodeFlags, Ui};
 use rc2k_core::race::faces::BYTE_TEXTURES;
@@ -70,6 +72,8 @@ const STATUS: [f32; 4] = [0.75, 0.95, 0.8, 1.0];
 const CORNER: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 const CORNER_CHOSEN: [f32; 4] = [1.0, 0.9, 0.1, 1.0];
 const NEW: [f32; 4] = [0.4, 1.0, 0.5, 0.9];
+const WIRE: [f32; 4] = [0.85, 0.85, 0.85, 0.55];
+const GAP: [f32; 4] = [1.0, 0.1, 0.1, 1.0];
 const GHOST: [f32; 4] = [0.5, 0.8, 1.0, 0.35];
 const GHOST_PICKED: [f32; 4] = [0.5, 0.9, 1.0, 1.0];
 
@@ -78,6 +82,7 @@ fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
     if did.is_some() {
         editor.last_edit = Instant::now();
         editor.check_structure = true;
+        editor.nearby_stale = true;
     }
     match did {
         Some(Changed::Face { face, removed }) => {
@@ -479,10 +484,52 @@ fn draw_handle(ui: &Ui, view: &HandleView, lit: Option<Axis>) {
         .build();
 }
 
+/// The wireframe of the faces round the camera and the gaps among them in red.
+fn draw_nearby(ui: &Ui, screen: &Screen, editor: &Editor) {
+    let Some(nearby) = &editor.nearby else {
+        return;
+    };
+    let list = ui.get_foreground_draw_list();
+    if editor.wireframe {
+        for &n in nearby
+            .wire
+            .iter()
+            .filter(|n| !editor.view_hidden.contains(n))
+            .take(MOST_WIRE)
+        {
+            let Some(bytes) = editor.image.faces.get(n as usize) else {
+                continue;
+            };
+            let mut corners = editor.shown_corners(bytes);
+            if corners.len() == 4 {
+                corners.swap(2, 3);
+            }
+            let at: Vec<Option<[f32; 2]>> = corners.iter().map(|&p| screen.on_window(p)).collect();
+            for k in 0..at.len() {
+                if let (Some(a), Some(b)) = (at[k], at[(k + 1) % at.len()]) {
+                    list.add_line(a, b, WIRE).build();
+                }
+            }
+        }
+    }
+    if editor.show_gaps {
+        let fixed = |m: [f64; 3]| -> Point { m.map(|v| (v * f64::from(UNIT)) as i32) };
+        for g in &nearby.gaps {
+            if let (Some(a), Some(b)) = (
+                screen.on_window(fixed(g.from)),
+                screen.on_window(fixed(g.to)),
+            ) {
+                list.add_line(a, b, GAP).thickness(3.0).build();
+            }
+        }
+    }
+}
+
 /// The overlay: the faces taken away as ghosts, the selection outlined, the faces that follow a
 /// move, the corners, the handle, the pad's cursor.
 fn overlay(ui: &Ui, screen: &Screen, editor: &Editor) {
     let picked = editor.picked_face();
+    draw_nearby(ui, screen, editor);
     if editor.show_ghosts {
         for &face in editor.session.list().removed.keys() {
             if let Some(bytes) = editor.image.faces.get(face as usize) {
@@ -1824,6 +1871,13 @@ fn window(ui: &Ui, editor: &mut Editor) {
             }
             ui.separator();
             ui.checkbox("Show the faces taken away", &mut editor.show_ghosts);
+            if ui.checkbox("Wireframe (Z)", &mut editor.wireframe) {
+                editor.nearby_stale = true;
+            }
+            ui.same_line();
+            if ui.checkbox("Gaps (red) (V)", &mut editor.show_gaps) {
+                editor.nearby = None;
+            }
             if ui.button("Camera behind the car (C)") {
                 editor.behind_car = true;
             }
@@ -1864,7 +1918,7 @@ fn window(ui: &Ui, editor: &mut Editor) {
                     "Blender keys: Tab switches picking faces and corners (shown at the top right); G grabs the \
                      selection and moves it with the mouse (X, Y, Z lock an axis, the same key lets it go; a click or \
                      Enter keeps the move, Escape or a right click cancels it; one undo step); H hides the picked faces, \
-                     Alt+H shows them; Shift+click adds to the selection; N picks the next face under the cursor. \
+                     Alt+H shows them; Z shows the wireframe round the camera, V the gaps in red (edges no other face covers); Shift+click adds to the selection; N picks the next face under the cursor. \
                      Merge: picking corners, click the first corner and then the second, press Ctrl+J and choose At \
                      first, At second or At middle (the end edges of two walls merge top with top, foot with foot).",
                 );

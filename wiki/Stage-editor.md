@@ -197,8 +197,12 @@ The same words and keys as the join editor's.
 | Click or Enter (while grabbing) | Keeps the move: one step of the session, with undo |
 | Escape or right click (while grabbing) | Cancels the move |
 | H, Alt+H | Hide the picked faces from view (nothing is edited, so nothing is saved); show them again |
+| Z | Shows or hides the wireframe: the outlines of the faces within about 70 m of the camera (the faces taken away and the hidden ones are left out); also a checkbox in the panel |
+| V | Shows or hides the gaps in red: stretches of a face's edge that no other face covers, so the sky may show; also a checkbox in the panel |
 | N | Picks the next face under the cursor (what Tab did before) |
 | Ctrl+J | Opens the merge menu at the mouse, once two corners are picked |
+
+**Gaps.** A flat face's edge is covered when a flat face lies within a quarter of a metre of a point 0.3 m outside it, or when a wall goes down from the edge; an upright face (a wall, a fence) is only looked at along its foot, which is covered by any face under it. The red stretches are found within 60 m of the camera and found again after every edit (and when the camera has moved 12 m), not every frame.
 
 **Merging corners.** With corners being picked, click the first corner, then the second; both are marked on screen
 and numbered 1 and 2 (a third click starts again). Ctrl+J opens a small menu at the mouse: "At first", "At second" and

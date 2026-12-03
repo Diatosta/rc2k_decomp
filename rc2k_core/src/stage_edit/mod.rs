@@ -8,6 +8,7 @@ pub mod build;
 pub mod check;
 pub mod describe;
 pub mod edits;
+pub mod gaps;
 pub mod handle;
 pub mod image;
 pub mod list;

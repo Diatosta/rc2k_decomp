@@ -3,6 +3,7 @@
 
 use rc2k_core::stage_edit::build::Corner;
 use rc2k_core::stage_edit::edits::Base;
+use rc2k_core::stage_edit::gaps::{self, Gap};
 use rc2k_core::stage_edit::handle::Axis;
 use rc2k_core::stage_edit::image::{
     CourseImage, FaceBytes, MARKER, Packed, Point, PointUsers, face_cell,
@@ -340,6 +341,75 @@ pub struct Editor {
     /// Why the last attempt to make a new face or wall (or to pick for one) was refused; shown
     /// beside the buttons until something else is done.
     pub refusal: Option<String>,
+    /// The wireframe (Z) is drawn round the camera.
+    pub wireframe: bool,
+    /// The gaps (V) are drawn in red round the camera.
+    pub show_gaps: bool,
+    /// The faces and gaps found round `Nearby::centre`; made again after an edit and when the
+    /// camera has moved away.
+    pub nearby: Option<Nearby>,
+    /// An edit was made: the faces and gaps near the camera are found again.
+    pub nearby_stale: bool,
+}
+
+/// The faces drawn as the wireframe lie within this many metres of the camera on the plan, and
+/// the gaps are looked for within `GAP_RADIUS`.
+const WIRE_RADIUS: f64 = 70.0;
+const GAP_RADIUS: f64 = 60.0;
+
+/// The metres the camera may move before the faces near it are found again.
+const REFRESH_AFTER: f64 = 12.0;
+
+/// The most faces the wireframe draws.
+pub const MOST_WIRE: usize = 6000;
+
+/// What the wireframe and the gaps show, found for a camera place.
+#[derive(Clone, Debug)]
+pub struct Nearby {
+    /// Where the camera was on the plan.
+    pub centre: (f64, f64),
+    /// The drawn faces not taken away round the camera.
+    pub wire: Vec<u32>,
+    /// The gaps among them, when they are shown.
+    pub gaps: Vec<Gap>,
+    /// The gaps were looked for (an empty list is then an answer).
+    pub gaps_looked: bool,
+}
+
+impl Editor {
+    /// The faces and gaps near the camera found again when an edit or the camera's moving has made
+    /// them stale, or a view has just been turned on.
+    pub fn refresh_nearby(&mut self) {
+        if !self.wireframe && !self.show_gaps {
+            self.nearby = None;
+            return;
+        }
+        let centre = (self.camera.place[0], self.camera.place[2]);
+        let stale = self.nearby_stale
+            || self.nearby.as_ref().is_none_or(|n| {
+                let (dx, dz) = (n.centre.0 - centre.0, n.centre.1 - centre.1);
+                dx * dx + dz * dz > REFRESH_AFTER * REFRESH_AFTER
+                    || (self.show_gaps && n.gaps.is_empty() && !n.gaps_looked)
+            });
+        if !stale {
+            return;
+        }
+        self.nearby_stale = false;
+        let wire = gaps::faces_near(&self.image, centre, WIRE_RADIUS, |n| {
+            !self.session.is_removed(n)
+        });
+        let found = if self.show_gaps {
+            gaps::gaps(&self.image, centre, GAP_RADIUS, &wire)
+        } else {
+            Vec::new()
+        };
+        self.nearby = Some(Nearby {
+            centre,
+            wire,
+            gaps: found,
+            gaps_looked: self.show_gaps,
+        });
+    }
 }
 
 /// A texture the stage's faces use.

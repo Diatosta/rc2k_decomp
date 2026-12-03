@@ -1,0 +1,475 @@
+//! Where a stage's surface has gaps: the edge of a face that no other face covers, so the sky may
+//! show through. The stage editor shows them in red; they are found from the faces and points of
+//! the course image alone.
+//!
+//! A flat face's edge is covered when a flat face lies within `COVER_TOLERANCE` of a probe a little
+//! outside it, or when a wall goes down from the edge. Only the foot of an upright face is looked at
+//! (the top of a wall or a fence is open by its nature), and it is covered by any face under it.
+
+use super::image::{CourseImage, UNIT, is_drawn};
+use std::collections::HashMap;
+
+/// A face with a height share of its normal below this stands upright.
+const UPRIGHT_BELOW: f64 = 0.5;
+
+/// An edge's samples are this many metres apart.
+const SAMPLE_STEP: f64 = 0.5;
+
+/// A point is covered by a face lying within this many metres of it (in all three directions: the
+/// tolerance is the vertical one for a face over or under the point).
+pub const COVER_TOLERANCE: f64 = 0.25;
+
+/// How far under a flat face's edge an upright face is looked for, in metres: a wall that goes down
+/// from the edge closes the surface there.
+const WALL_BELOW: f64 = 0.4;
+
+/// How far outside a flat face's edge the surface is looked for, in metres: the edge is open unless
+/// a flat face lies there.
+const PROBE_OUT: f64 = 0.3;
+
+/// The shortest open stretch of an edge worth showing, in metres.
+const SHORTEST_GAP: f64 = 0.5;
+
+/// The side of a cell of the grid the faces are kept in, in metres.
+const GRID: f64 = 4.0;
+
+/// The edges of an upright face shorter than this on the plan are not its foot, in metres.
+const SHORTEST_FOOT: f64 = 0.5;
+
+/// A point in metres.
+pub type Metres = [f64; 3];
+
+/// A stretch of a face's edge that no other face covers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Gap {
+    /// The face whose edge it is.
+    pub face: u32,
+    pub from: Metres,
+    pub to: Metres,
+}
+
+fn metres(units: i32) -> f64 {
+    f64::from(units) / f64::from(UNIT)
+}
+
+/// A drawn face's corners in metres, in the corners' order.
+pub fn face_metres(image: &CourseImage, face: u32) -> Vec<Metres> {
+    image
+        .faces
+        .get(face as usize)
+        .filter(|f| is_drawn(f))
+        .map(|f| {
+            image
+                .corners(f)
+                .iter()
+                .map(|p| p.map(metres))
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default()
+}
+
+/// The drawn faces `wanted` says yes to with a corner within `radius` metres of `centre` on the plan.
+pub fn faces_near(
+    image: &CourseImage,
+    centre: (f64, f64),
+    radius: f64,
+    wanted: impl Fn(u32) -> bool,
+) -> Vec<u32> {
+    (0..image.faces.len() as u32)
+        .filter(|&n| wanted(n))
+        .filter(|&n| {
+            face_metres(image, n).iter().any(|c| {
+                let (dx, dz) = (c[0] - centre.0, c[2] - centre.1);
+                dx * dx + dz * dz <= radius * radius
+            })
+        })
+        .collect()
+}
+
+/// The corners in the order round the outline: a quad's run 0, 1, 3, 2.
+pub fn ring(corners: &[Metres]) -> Vec<Metres> {
+    if corners.len() == 4 {
+        vec![corners[0], corners[1], corners[3], corners[2]]
+    } else {
+        corners.to_vec()
+    }
+}
+
+fn sub(a: Metres, b: Metres) -> Metres {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn cross(a: Metres, b: Metres) -> Metres {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+fn dot(a: Metres, b: Metres) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn length(a: Metres) -> f64 {
+    dot(a, a).sqrt()
+}
+
+/// The share of the normal of the polygon (from its first three corners) that points up; `None`
+/// for a line.
+fn flatness(corners: &[Metres]) -> Option<f64> {
+    if corners.len() < 3 {
+        return None;
+    }
+    let normal = cross(sub(corners[1], corners[0]), sub(corners[2], corners[0]));
+    let l = length(normal);
+    (l > 0.0).then(|| normal[1].abs() / l)
+}
+
+/// The distance from `p` to the triangle `a b c`.
+pub fn point_triangle_distance(p: Metres, a: Metres, b: Metres, c: Metres) -> f64 {
+    // Ericson, Real-Time Collision Detection: the closest point of the triangle to p.
+    let (ab, ac, ap) = (sub(b, a), sub(c, a), sub(p, a));
+    let (d1, d2) = (dot(ab, ap), dot(ac, ap));
+    let closest = if d1 <= 0.0 && d2 <= 0.0 {
+        a
+    } else {
+        let bp = sub(p, b);
+        let (d3, d4) = (dot(ab, bp), dot(ac, bp));
+        if d3 >= 0.0 && d4 <= d3 {
+            b
+        } else {
+            let vc = d1 * d4 - d3 * d2;
+            if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+                let v = d1 / (d1 - d3);
+                std::array::from_fn(|k| a[k] + v * ab[k])
+            } else {
+                let cp = sub(p, c);
+                let (d5, d6) = (dot(ab, cp), dot(ac, cp));
+                if d6 >= 0.0 && d5 <= d6 {
+                    c
+                } else {
+                    let vb = d5 * d2 - d1 * d6;
+                    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+                        let w = d2 / (d2 - d6);
+                        std::array::from_fn(|k| a[k] + w * ac[k])
+                    } else {
+                        let va = d3 * d6 - d5 * d4;
+                        if va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0 {
+                            let w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+                            std::array::from_fn(|k| b[k] + w * (c[k] - b[k]))
+                        } else {
+                            let denom = 1.0 / (va + vb + vc);
+                            let (v, w) = (vb * denom, vc * denom);
+                            std::array::from_fn(|k| a[k] + ab[k] * v + ac[k] * w)
+                        }
+                    }
+                }
+            }
+        }
+    };
+    length(sub(p, closest))
+}
+
+/// The triangles of a face (a quad's are 0, 1, 2 and 3, 2, 1).
+fn triangles(corners: &[Metres]) -> Vec<[Metres; 3]> {
+    let mut out = Vec::with_capacity(2);
+    if corners.len() >= 3 {
+        out.push([corners[0], corners[1], corners[2]]);
+    }
+    if corners.len() == 4 {
+        out.push([corners[3], corners[2], corners[1]]);
+    }
+    out
+}
+
+fn cell_of(x: f64, z: f64) -> (i32, i32) {
+    ((x / GRID).floor() as i32, (z / GRID).floor() as i32)
+}
+
+/// The faces' triangles kept by the cells of the plan they touch.
+struct Cover {
+    /// Each triangle with its face and whether the face lies about flat (not upright).
+    triangles: Vec<(u32, bool, [Metres; 3])>,
+    cells: HashMap<(i32, i32), Vec<usize>>,
+}
+
+impl Cover {
+    fn new(faces: &[(u32, Vec<Metres>)]) -> Self {
+        let mut cover = Cover {
+            triangles: Vec::new(),
+            cells: HashMap::new(),
+        };
+        for (face, corners) in faces {
+            let flat = flatness(corners).is_some_and(|f| f >= UPRIGHT_BELOW);
+            for t in triangles(corners) {
+                let n = cover.triangles.len();
+                cover.triangles.push((*face, flat, t));
+                let low = cell_of(
+                    t.iter().map(|c| c[0]).fold(f64::MAX, f64::min) - COVER_TOLERANCE,
+                    t.iter().map(|c| c[2]).fold(f64::MAX, f64::min) - COVER_TOLERANCE,
+                );
+                let high = cell_of(
+                    t.iter().map(|c| c[0]).fold(f64::MIN, f64::max) + COVER_TOLERANCE,
+                    t.iter().map(|c| c[2]).fold(f64::MIN, f64::max) + COVER_TOLERANCE,
+                );
+                for x in low.0..=high.0 {
+                    for z in low.1..=high.1 {
+                        cover.cells.entry((x, z)).or_default().push(n);
+                    }
+                }
+            }
+        }
+        cover
+    }
+
+    /// Whether a face other than `owner` that `fits` (given whether it is flat) lies within the
+    /// tolerance of `p`.
+    fn near(&self, p: Metres, owner: u32, fits: impl Fn(bool) -> bool) -> bool {
+        self.cells.get(&cell_of(p[0], p[2])).is_some_and(|list| {
+            list.iter().any(|&n| {
+                let (face, flat, t) = &self.triangles[n];
+                fits(*flat)
+                    && *face != owner
+                    && point_triangle_distance(p, t[0], t[1], t[2]) <= COVER_TOLERANCE
+            })
+        })
+    }
+
+    /// Whether a face other than `owner` lies at `p`: any face when `any_face` (ground or a lower
+    /// wall under an upright face's foot), else a flat face only (the surface under or over a point
+    /// beyond an edge: a fence standing on the edge does not make the surface go on).
+    fn covered(&self, p: Metres, owner: u32, any_face: bool) -> bool {
+        self.near(p, owner, |flat| flat || any_face)
+    }
+
+    /// Whether an upright face other than `owner` lies below `p` (the edge goes on down).
+    fn wall_below(&self, p: Metres, owner: u32) -> bool {
+        self.near([p[0], p[1] - WALL_BELOW, p[2]], owner, |flat| !flat)
+    }
+}
+
+/// The point a little outside `edge` of the polygon with these corners, in the face's own plane and
+/// away from the face: where the surface must go on for the edge not to be a gap.
+fn probe_outside(corners: &[Metres], edge: &[Metres; 2], at: Metres) -> Metres {
+    let n = corners.len() as f64;
+    let centre: Metres = std::array::from_fn(|k| corners.iter().map(|c| c[k]).sum::<f64>() / n);
+    let along = sub(edge[1], edge[0]);
+    let long = length(along);
+    if long < 1e-9 {
+        return at;
+    }
+    let along = along.map(|v| v / long);
+    // The way out: from the centre to the edge, without its part along the edge.
+    let out = sub(at, centre);
+    let out = sub(out, along.map(|v| v * dot(out, along)));
+    let l = length(out);
+    if l < 1e-9 {
+        return at;
+    }
+    std::array::from_fn(|k| at[k] + out[k] / l * PROBE_OUT)
+}
+
+/// The edges of a face the gap finder looks at: all of a flat face's, and only the foot (the
+/// lowest) of an upright one's: the top of a wall or a fence is open by its nature.
+fn edges_to_check(corners: &[Metres], flat: Option<f64>) -> Vec<[Metres; 2]> {
+    let ring = ring(corners);
+    let n = ring.len();
+    let all: Vec<[Metres; 2]> = (0..n).map(|k| [ring[k], ring[(k + 1) % n]]).collect();
+    if flat.is_none_or(|f| f >= UPRIGHT_BELOW) {
+        return all;
+    }
+    let level = |e: &[Metres; 2]| (e[0][1] + e[1][1]) / 2.0;
+    let plan = |e: &[Metres; 2]| {
+        let (dx, dz) = (e[1][0] - e[0][0], e[1][2] - e[0][2]);
+        (dx * dx + dz * dz).sqrt()
+    };
+    all.into_iter()
+        .filter(|e| plan(e) > SHORTEST_FOOT)
+        .min_by(|a, b| level(a).total_cmp(&level(b)))
+        .into_iter()
+        .collect()
+}
+
+/// The stretches of face edges within `radius` metres of `centre` (on the plan) that no other face
+/// lies against: where the surface has a gap and the sky may show. `faces` are the faces to look at
+/// (`faces_near`, with a little more than `radius` so that their neighbours are known).
+pub fn gaps(image: &CourseImage, centre: (f64, f64), radius: f64, faces: &[u32]) -> Vec<Gap> {
+    let corners: Vec<(u32, Vec<Metres>)> = faces
+        .iter()
+        .map(|&n| (n, face_metres(image, n)))
+        .filter(|(_, c)| c.len() >= 3)
+        .collect();
+    let cover = Cover::new(&corners);
+    let mut out = Vec::new();
+    for (face, c) in &corners {
+        let flat = flatness(c);
+        let upright = flat.is_some_and(|f| f < UPRIGHT_BELOW);
+        for edge in edges_to_check(c, flat) {
+            let long = length(sub(edge[1], edge[0]));
+            let steps = (long / SAMPLE_STEP).ceil().max(1.0) as usize;
+            let mut open_from: Option<Metres> = None;
+            let mut last_open: Option<Metres> = None;
+            for s in 0..=steps {
+                let t = s as f64 / steps as f64;
+                let p: Metres = std::array::from_fn(|k| edge[0][k] + t * (edge[1][k] - edge[0][k]));
+                let near = {
+                    let (dx, dz) = (p[0] - centre.0, p[2] - centre.1);
+                    dx * dx + dz * dz <= radius * radius
+                };
+                // A flat face's edge is covered where the surface goes on past it; an upright
+                // face's foot where ground lies under it.
+                let probe = if upright {
+                    p
+                } else {
+                    probe_outside(c, &edge, p)
+                };
+                if near
+                    && !cover.covered(probe, *face, upright)
+                    && (upright || !cover.wall_below(p, *face))
+                {
+                    open_from.get_or_insert(p);
+                    last_open = Some(p);
+                } else if let (Some(from), Some(to)) = (open_from.take(), last_open.take()) {
+                    push_gap(&mut out, *face, from, to);
+                }
+            }
+            if let (Some(from), Some(to)) = (open_from, last_open) {
+                push_gap(&mut out, *face, from, to);
+            }
+        }
+    }
+    out
+}
+
+fn push_gap(out: &mut Vec<Gap>, face: u32, from: Metres, to: Metres) {
+    if length(sub(to, from)) >= SHORTEST_GAP - 1e-9 {
+        out.push(Gap { face, from, to });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::image::{set_dword_for_tests as set_dword, tests::straight};
+    use super::*;
+
+    #[test]
+    fn an_edge_touching_another_face_is_covered_and_a_free_one_is_a_gap() {
+        // Two ground quads side by side along x: their shared edge is covered, the rim is not.
+        let image = straight(2, 0, 0);
+        let found = gaps(&image, (8.0, 0.0), 40.0, &[0, 1]);
+        assert!(
+            found
+                .iter()
+                .all(|g| !(g.from[0] == 8.0 && g.to[0] == 8.0 && g.face <= 1)),
+            "{found:?}"
+        );
+        assert!(
+            found
+                .iter()
+                .any(|g| g.face == 0 && g.from[0] == 0.0 && g.to[0] == 0.0)
+        );
+        assert!(
+            found
+                .iter()
+                .any(|g| g.face == 1 && g.from[0] == 16.0 && g.to[0] == 16.0)
+        );
+    }
+
+    #[test]
+    fn an_upright_face_on_an_edge_does_not_cover_it_and_ground_beyond_does() {
+        let rim = |found: &[Gap]| {
+            found
+                .iter()
+                .any(|g| g.face == 0 && g.from[0] == 0.0 && g.to[0] == 0.0)
+        };
+        // A fence standing on the rim of the first quad (x = 0, z -4 .. 4, 4 m high).
+        let mut image = straight(2, 0, 0);
+        let base = image.points.len() as u32;
+        let wall = [[0, 50, -4], [0, 50, 4], [0, 54, -4], [0, 54, 4]];
+        image
+            .points
+            .extend(wall.map(|[x, y, z]| [x * UNIT, y * UNIT, z * UNIT]));
+        let mut fence = image.faces[0];
+        for k in 0..4 {
+            set_dword(&mut fence, 4 + 4 * k, base + k as u32);
+        }
+        image.faces.push(fence);
+        let fence_at = image.faces.len() as u32 - 1;
+        let found = gaps(&image, (8.0, 0.0), 40.0, &[0, 1, fence_at]);
+        assert!(rim(&found), "the fence is no surface: {found:?}");
+        // The fence's own foot lies on the ground: no gap there.
+        assert!(found.iter().all(|g| g.face != fence_at), "{found:?}");
+        // A neighbour a metre away leaves the edge open; one against it covers it.
+        let mut apart = straight(2, 0, 0);
+        for p in &mut apart.points[4..8] {
+            p[0] += UNIT;
+        }
+        let found = gaps(&apart, (8.0, 0.0), 40.0, &[0, 1]);
+        assert!(
+            found
+                .iter()
+                .any(|g| g.face == 0 && g.from[0] == 8.0 && g.to[0] == 8.0),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn the_top_of_an_upright_face_is_not_a_gap_but_its_foot_is() {
+        let mut image = straight(1, 0, 0);
+        // Stand the quad up: raise its two far-z corners 40 m.
+        for p in [2usize, 3] {
+            image.points[p][1] += 40 * UNIT;
+        }
+        let corners = face_metres(&image, 0);
+        let flat = flatness(&corners);
+        assert!(flat.unwrap() < UPRIGHT_BELOW);
+        let edges = edges_to_check(&corners, flat);
+        assert_eq!(edges.len(), 1);
+        assert!((edges[0][0][1] - 50.0).abs() < 1e-9 && (edges[0][1][1] - 50.0).abs() < 1e-9);
+        // Its foot is open (no ground under it): found.
+        let found = gaps(&image, (4.0, 0.0), 40.0, &[0]);
+        assert!(found.iter().all(|g| g.from[1] == 50.0 && g.to[1] == 50.0));
+        assert!(!found.is_empty());
+    }
+
+    #[test]
+    fn a_wall_down_from_a_flat_edge_closes_it() {
+        let mut image = straight(1, 0, 0);
+        let base = image.points.len() as u32;
+        // A wall hanging from the x = 0 edge, 3 m down.
+        let wall = [[0, 47, -4], [0, 47, 4], [0, 50, -4], [0, 50, 4]];
+        image
+            .points
+            .extend(wall.map(|[x, y, z]| [x * UNIT, y * UNIT, z * UNIT]));
+        let mut face = image.faces[0];
+        for k in 0..4 {
+            set_dword(&mut face, 4 + 4 * k, base + k as u32);
+        }
+        image.faces.push(face);
+        let wall_at = image.faces.len() as u32 - 1;
+        let found = gaps(&image, (4.0, 0.0), 40.0, &[0, wall_at]);
+        assert!(
+            found
+                .iter()
+                .all(|g| !(g.face == 0 && g.from[0] == 0.0 && g.to[0] == 0.0)),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn faces_near_leaves_out_markers_and_the_unwanted() {
+        let image = straight(2, 0, 0);
+        assert_eq!(faces_near(&image, (4.0, 0.0), 8.0, |_| true), vec![0, 1]);
+        assert_eq!(faces_near(&image, (4.0, 0.0), 8.0, |n| n != 1), vec![0]);
+        assert!(faces_near(&image, (400.0, 0.0), 8.0, |_| true).is_empty());
+    }
+
+    #[test]
+    fn a_point_over_a_triangle_is_that_far_from_it() {
+        let (a, b, c) = ([0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [0.0, 0.0, 4.0]);
+        assert!((point_triangle_distance([1.0, 2.0, 1.0], a, b, c) - 2.0).abs() < 1e-9);
+        assert!((point_triangle_distance([-3.0, 0.0, 0.0], a, b, c) - 3.0).abs() < 1e-9);
+        assert!((point_triangle_distance([4.0, 0.0, 4.0], a, b, c) - 8f64.sqrt()).abs() < 1e-9);
+    }
+}

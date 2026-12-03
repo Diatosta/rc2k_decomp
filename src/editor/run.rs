@@ -72,6 +72,7 @@ pub(super) mod key {
     pub const M: usize = 0x32;
     pub const R: usize = 0x13;
     pub const Z: usize = 0x2C;
+    pub const V: usize = 0x2F;
     pub const Y: usize = 0x15;
     pub const DELETE: usize = 0x6E;
     pub const TAB: usize = 0x0F;
@@ -386,6 +387,10 @@ fn begin(
         merge_open: false,
         asks: super::state::Asks::default(),
         view_hidden: std::collections::BTreeSet::new(),
+        wireframe: false,
+        show_gaps: false,
+        nearby: None,
+        nearby_stale: true,
     };
     if !editor.session.list().is_empty() {
         let list = editor.session.list();
@@ -426,6 +431,7 @@ fn open(
         editor.reload = false;
         editor.stale = false;
         editor.check_structure = true;
+        editor.nearby_stale = true;
         editor.scene_stale = true;
         editor.points_stale = false;
         editor.behind_car = false;
@@ -1019,6 +1025,22 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         if pressed(key::G) && editor.grab.is_none() {
             editor.asks.grab = true;
         }
+        if pressed(key::Z) && editor.grab.is_none() {
+            editor.wireframe = !editor.wireframe;
+            editor.message = format!("wireframe {}", if editor.wireframe { "on" } else { "off" });
+        }
+        if pressed(key::V) {
+            editor.show_gaps = !editor.show_gaps;
+            editor.nearby = None;
+            editor.message = format!(
+                "gaps {}",
+                if editor.show_gaps {
+                    "shown in red"
+                } else {
+                    "hidden"
+                }
+            );
+        }
         if pressed(key::H) {
             editor.asks.hide = Some(!down(key::ALT));
         }
@@ -1319,6 +1341,7 @@ fn frames(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             {
                 return Ok(());
             }
+            editor.refresh_nearby();
             if editor.check_structure {
                 editor.check_structure = false;
                 editor.stale = needs_reload(editor);
