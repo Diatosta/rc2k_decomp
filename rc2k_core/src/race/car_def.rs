@@ -339,8 +339,16 @@ pub struct NewCar {
     pub name: String,
     /// The original car (0 ..= 33) it is made from.
     pub model: usize,
+    /// The lines of the car's description on its spec page (`DESCRIPTION_LINES` at most); none:
+    /// the model's own.
+    pub description: Vec<String>,
     edits: Vec<(Place, u32)>,
 }
+
+/// The lines of a car's description on its spec page.
+pub const DESCRIPTION_LINES: usize = 7;
+/// The longest line of a new car's description, in characters.
+pub const DESCRIPTION_WIDTH: usize = 48;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -357,6 +365,8 @@ struct RawNew {
 struct RawCar {
     name: String,
     model: i64,
+    #[serde(default)]
+    description: Vec<String>,
 }
 
 /// What a file of the folder `cars/` is.
@@ -429,11 +439,22 @@ impl NewCar {
                 )));
             }
         };
+        let description = raw.car.description;
+        if description.len() > DESCRIPTION_LINES
+            || description.iter().any(|l| {
+                l.len() > DESCRIPTION_WIDTH || !l.bytes().all(|b| (b' '..=b'~').contains(&b))
+            })
+        {
+            return Err(fail(format!(
+                "car.description: at most {DESCRIPTION_LINES} lines of at most {DESCRIPTION_WIDTH}                  printable ASCII characters"
+            )));
+        }
         let edits = edits_of(&raw.spec, &raw.flags).map_err(fail)?;
         Ok(NewCar {
             id: stem.to_owned(),
             name,
             model,
+            description,
             edits,
         })
     }
@@ -744,6 +765,20 @@ mod tests {
                 .unwrap_err()
                 .contains("room for 14")
         );
+    }
+
+    #[test]
+    fn a_new_car_may_have_its_own_description_lines() {
+        let with = |lines: &str| format!("[car]\nname = \"X\"\nmodel = 3\ndescription = {lines}\n");
+        assert!(NewCar::parse("x1", NEW).unwrap().description.is_empty());
+        let car = NewCar::parse("x1", &with("[\"One\", \"Two\"]")).unwrap();
+        assert_eq!(car.description, ["One", "Two"]);
+        let eight = format!("[{}]", ["\"a\""; 8].join(","));
+        let long = format!("[\"{}\"]", "a".repeat(DESCRIPTION_WIDTH + 1));
+        for bad in [eight.as_str(), long.as_str(), "[\"caf\u{e9}\"]"] {
+            let why = NewCar::parse("x1", &with(bad)).unwrap_err();
+            assert!(why.contains("car.description"), "{why}");
+        }
     }
 
     #[test]

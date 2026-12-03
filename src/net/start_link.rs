@@ -151,6 +151,37 @@ pub fn start_link_invited(
     run(o, 2, How::Invited(invite))
 }
 
+/// Whether the player's car and the mods in force can take part in a network game: the other
+/// machines have the game's own cars and play, so a car a mod adds is not taken as its model (the
+/// player is told and chooses one of the game's), and mods that change play are named in a notice
+/// and the game does not start. Nothing is joined or hosted when this says no.
+fn fits_a_network_game(o: crate::owners::Owners<'static>) -> Result<bool, Refused> {
+    let menus = o.menus;
+    let car = menus.play.slots.records[0].get().car_number;
+    if car >= rc2k_core::race::car_def::CARS as u32 {
+        let name = crate::mods::text(crate::mods::car_name_id(car));
+        crate::error_dialog::notice(&crate::error_dialog::text_with(
+            rc2k_core::strings::own::id::NET_MOD_CAR,
+            &String::from_utf8_lossy(&name),
+        ));
+        crate::net::choose_car::choose_car(o, &o.net.vars)?;
+        if menus.play.slots.records[0].get().car_number >= rc2k_core::race::car_def::CARS as u32 {
+            why("the car is a mod's and no car of the game was chosen");
+            return Ok(false);
+        }
+    }
+    let set = crate::mods::play_set();
+    if !set.is_vanilla() {
+        why(&format!("mods that change play are in force: {set}"));
+        crate::error_dialog::notice(&crate::error_dialog::text_with(
+            rc2k_core::strings::own::id::NET_MODS,
+            &set.to_string(),
+        ));
+        return Ok(false);
+    }
+    Ok(true)
+}
+
 fn run(o: crate::owners::Owners<'static>, mode: u32, how: How) -> Result<(), Refused> {
     let (net, race) = (o.net, o.race);
     let vars = &net.vars;
@@ -160,8 +191,11 @@ fn run(o: crate::owners::Owners<'static>, mode: u32, how: How) -> Result<(), Ref
         true,
         2,
     );
-    net.lobby().mode.set(mode);
     let menus = o.menus;
+    if !fits_a_network_game(o)? {
+        return Ok(());
+    }
+    net.lobby().mode.set(mode);
     take_player_settings::take_player_settings(race, &menus.play.slots);
     // The first car took the first player's controls.
     o.input.race_players[0].store(0, std::sync::atomic::Ordering::Relaxed);

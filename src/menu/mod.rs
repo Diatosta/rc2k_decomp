@@ -236,7 +236,7 @@ mod select_car_loop;
 mod select_stage_loop;
 mod service_pass;
 mod set_player_entry_kind;
-mod set_up_front_end;
+pub(crate) mod set_up_front_end;
 mod show_car_specs;
 mod show_championship_standings;
 mod show_class_championship_standings;

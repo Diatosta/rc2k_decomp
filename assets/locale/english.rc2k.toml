@@ -273,6 +273,8 @@ failed = "The player could not be put out."
 # The network's password: its row on the settings screen, the refusal a joiner is shown and the
 # mark before a locked session's name.
 [network]
+mod_car = "Your car, {}, comes from a mod and cannot join a network game: the other machines do not have it. Choose one of the game's cars."
+mods = "A network game is played with the game's own stages and cars, and these mods in force change how it plays: {}. Switch them off on the mods page (Options, Advanced) to play online."
 password = "host password"
 password_refused = "Locked session: wrong or missing password."
 lock_mark = "[locked] "

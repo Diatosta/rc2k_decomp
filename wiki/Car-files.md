@@ -64,7 +64,11 @@ letters, digits, `_` and `-` (at most 32 characters, not only digits: those name
 # cars/fast_clone.toml
 [car]
 name = "Fast Clone"   # up to 21 printable ASCII characters, shown in the menus after its number
-model = 3             # the game's car whose model, pictures, lights, sounds and descriptions it uses
+model = 3             # the game's car whose model, pictures, lights and sounds it uses
+description = [      # optional: up to 7 lines of at most 48 printable ASCII characters for its spec page
+  "A clone of car 3",
+  "with a bigger engine.",
+]
 
 [spec]                # the spec of car 3 with these figures written over (as above)
 engine_top = 12000
@@ -80,10 +84,16 @@ that wants them replaces the files of the model. Its number is 34 and its place 
 before it is left out with the reason. The number is what the menus and the race use; a replay or a saved game keeps
 the car by its id with the mod's (`mod:car`) and is played with exactly those mods, as for a rally.
 
-New cars are in the car choices of every game but the network's (a network game has the game's cars; a player whose
-car is a new one joins as the car it is made from), in the spec pages and in the carousel, after the game's cars, and
-in the "Unlock Cars" list. The computer drivers never take one. Times and scores set with a new car are kept in the
-game's files as its model's car. If the mod is switched off, a player who had a new car gets the game's first car again.
+A new car's spec page has its own lines when the file gives `description` (a line it does not give is blank); else
+the model's. New cars are in the car choices of every game but the network's, in the spec pages and in the carousel, after
+the game's cars, and in the "Unlock Cars" list. A network game has the game's cars and play only: starting one with a new
+car as the player's car tells the player why and asks for one of the game's cars (the network's car screen shows those
+only), and starting one with any mod in force that changes play names the mods in a notice and does not start (switch
+them off on the mods page). The computer drivers never take one. If the mod is switched off, a player who had a new car
+gets the game's first car again.
+
+Times, scores and record holders set while a car patch or a new car is in force are not the game's: see
+[Mods](Mods#records-while-mods-change-play).
 
 ## Checks
 
@@ -102,7 +112,7 @@ checksums). `src/race/active_cars.rs` keeps the cars in force as the tables the 
 48 rows: the game's and the room for the new cars) and says each car's model (`model_of`): the tables are read by a
 car's number, what is the model's (pictures, sounds, lights, the Clio's special cases, the parts that fall off) by its
 model. The car lists the player chooses from are read with the new cars after the stored ones (`menu::lists_store`); the
-description of a new car is its model's, with its own number and a name that is a mod text (`strings::own::MOD_CAR_FIRST`).
+description of a new car is its model's, with its own number, a name that is a mod text (`strings::own::MOD_CAR_FIRST`) and, when its file has lines, seven lines that are mod texts too (`MOD_CAR_DESCRIPTION`, seven ids for each car).
 A replay of the own format keeps a new car by its model in the car's entry and its content id in the `CARX` section.
 Not yet data: the grades, the sounds and the pictures and models of a car (the models are replaced by file, see
 [Mods](Mods)).

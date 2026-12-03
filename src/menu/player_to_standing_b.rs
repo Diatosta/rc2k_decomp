@@ -21,7 +21,7 @@ pub fn player_to_standing_b(
         index,
         name: name_of(&menus.play, &p.get())?,
         nationality: p.get().nationality,
-        car: crate::race::active_cars::model_of(p.get().car_number),
+        car: p.get().car_number,
         group: p.get().class,
         total: p.get().total,
         b4: std::array::from_fn(|k| p.get().overall_points[k]),

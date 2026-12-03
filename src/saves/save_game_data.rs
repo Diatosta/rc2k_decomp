@@ -3,7 +3,6 @@
 use crate::errors::Refused;
 use crate::menu::owner::Menus;
 use crate::owners::Owners;
-use crate::saves::owner::Saves;
 
 /// The two parts, each saying whether it wrote its file. Returns what the second said.
 pub fn save_game_data(
@@ -20,11 +19,11 @@ pub fn save_game_data(
 
 /// The two parts on the game's files: whether the best times were written (neither caller,
 /// `system::main_loop` and `menu::arcade_level_end`, reads it).
-pub fn save_in_game(o: Owners<'static>, saves: &Saves) -> Result<bool, Refused> {
+pub fn save_in_game(o: Owners<'static>) -> Result<bool, Refused> {
     let written = save_game_data(
         o.menus,
         &mut || crate::saves::options_files::save(o),
-        &mut || crate::saves::save_best_times::in_game(saves),
+        &mut || crate::saves::save_best_times::in_game(o),
     )?;
     crate::saves::mod_records::save(o)?;
     Ok(written)

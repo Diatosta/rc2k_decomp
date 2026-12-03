@@ -202,5 +202,15 @@ mod tests {
         // Each has a text id for its name.
         let ids = crate::strings::own::MOD_CAR_LAST - crate::strings::own::MOD_CAR_FIRST + 1;
         assert!(ids as usize >= crate::race::car_def::MOST_NEW_CARS);
+        // And the seven lines of its description, past the names.
+        let names_end =
+            crate::strings::own::MOD_CAR_FIRST + crate::race::car_def::MOST_NEW_CARS as u32;
+        assert!(crate::strings::own::MOD_CAR_DESCRIPTION >= names_end);
+        let lines =
+            (crate::race::car_def::MOST_NEW_CARS * crate::race::car_def::DESCRIPTION_LINES) as u32;
+        assert!(
+            crate::strings::own::MOD_CAR_DESCRIPTION + lines - 1
+                <= crate::strings::own::MOD_CAR_LAST
+        );
     }
 }

@@ -40,7 +40,7 @@ pub fn draw_section_best_times(
             name: names[n],
             time: e.rally_time.get(),
             nation: e.nation.get(),
-            car: e.car.get(),
+            car: crate::race::active_cars::model_of(e.car.get()),
             player: e.is_player.get() == 1,
         }
     });

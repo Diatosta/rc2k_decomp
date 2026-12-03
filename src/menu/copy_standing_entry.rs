@@ -26,7 +26,7 @@ pub fn copy_standing_entry(
         name_id,
         name: name_of(play, &p.get())?,
         nationality: p.get().nationality,
-        car: crate::race::active_cars::model_of(p.get().car_number),
+        car: p.get().car_number,
         entered: p.get().entry,
     };
     with_a(tables, |t| {

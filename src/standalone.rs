@@ -257,7 +257,7 @@ pub fn leave_on_close(o: Owners<'static>) -> ! {
     if !crate::video::active()
         && !crate::saves::delete_all::deleted()
         && [tables.allocated.get(), tables.loaded.get()] == [1, 1]
-        && let Err(e) = crate::saves::save_game_data::save_in_game(o, saves)
+        && let Err(e) = crate::saves::save_game_data::save_in_game(o)
     {
         log(&format!(
             "standalone: the game's data was not saved on closing: {e:?}"

@@ -36,7 +36,7 @@ pub fn enter_record_entry(
         player: n + 1,
         nationality: p.get().nationality,
         name_id,
-        car: crate::race::active_cars::model_of(p.get().car_number),
+        car: p.get().car_number,
         group: p.get().class,
         name: name_of(&menus.play, &p.get())?,
         entered: Some(p.get().entry),

@@ -26,7 +26,7 @@ pub(super) fn sealed_player_time(
             race,
             p.get().time,
             [
-                crate::race::active_cars::model_of(p.get().car_number) as u8,
+                p.get().car_number as u8,
                 race.shared.state.settings.run_kind.get() as u8,
                 byte as u8,
             ],

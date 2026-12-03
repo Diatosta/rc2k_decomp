@@ -16,6 +16,7 @@ pub(crate) mod default_times;
 pub(crate) mod delete_all;
 pub(crate) mod drivers;
 pub(crate) mod free_best_times;
+pub(crate) mod game_records;
 pub(crate) mod gather_savegame;
 mod keep_player_settings;
 pub(crate) mod list_car_numbers;

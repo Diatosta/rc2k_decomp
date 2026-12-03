@@ -143,6 +143,22 @@ impl Fnv {
     }
 }
 
+/// `own` mixed with the ids and fingerprints of other mods, in their order: what a mod's rally
+/// keeps its records under while the other mods are in force.
+pub fn combined<'a>(
+    own: Fingerprint,
+    others: impl IntoIterator<Item = (&'a str, Fingerprint)>,
+) -> Fingerprint {
+    let mut hash = Fnv(Fnv::OFFSET);
+    hash.put(&own.0.to_le_bytes());
+    for (id, fingerprint) in others {
+        hash.put_length(id.len());
+        hash.put(id.as_bytes());
+        hash.put(&fingerprint.0.to_le_bytes());
+    }
+    Fingerprint(hash.0)
+}
+
 /// The fingerprint of `files`, each a key and its bytes; only the behaviour files count, in
 /// any order. A mod with none has the fingerprint of nothing.
 pub fn fingerprint<'a>(files: impl IntoIterator<Item = (&'a str, &'a [u8])>) -> Fingerprint {

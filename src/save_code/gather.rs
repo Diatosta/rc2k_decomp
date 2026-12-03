@@ -13,7 +13,7 @@ use rc2k_core::saves::code::{
 use rc2k_core::saves::kept;
 
 /// The tables of `var\hst.dat` the code carries, in the file's order (`BestTables::typed`).
-pub const FILE_TABLES: [usize; 6] = [1, 2, 3, 4, 7, 8];
+pub const FILE_TABLES: [usize; 6] = crate::saves::game_records::FILE_TABLES;
 /// A saved game's file.
 const GAME_FILE_LEN: usize = 0x8000;
 const GAME_HEAD_LEN: usize = 0x30;
@@ -104,6 +104,11 @@ pub fn games(o: Owners<'static>) -> Result<Vec<Game>, Refused> {
 
 /// The whole state now.
 pub fn gather(o: Owners<'static>) -> Result<PlayerState, Refused> {
+    // A code carries the game's own records, whatever mods are in force.
+    crate::saves::game_records::as_the_game(o, || gather_stores(o))
+}
+
+fn gather_stores(o: Owners<'static>) -> Result<PlayerState, Refused> {
     let options = crate::saves::options_state::capture(o)?;
     let names = driver_names(o)?;
     let best = match current_tables(o)? {

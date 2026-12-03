@@ -1,6 +1,7 @@
-//! The best times and record holders of the rallies the mods in force add, kept in
+//! The best times and record holders of the rallies the mods in force add, and the game's own
+//! records while mods that change its play are in force (`saves::game_records`), kept in
 //! `var\rc2k_mods.toml` (`rc2k_core::mods::rally_records`) by the rally's content id and the
-//! fingerprint of its mod. The game's own files hold the game's 36 stages only, so these are
+//! fingerprint of its mod (with those of the other mods that change play). The game's own files hold the game's 36 stages only, so these are
 //! made when the front end is set up: from the file when it has the rally as set with this
 //! mod, else made up as the game makes up its own (a random driver at the class's time).
 
@@ -37,7 +38,7 @@ fn tables<'a>(
 }
 
 /// The file as it is: empty when there is none; refused when it cannot be read.
-fn read_file() -> Result<RecordsFile, Refused> {
+pub(super) fn read_file() -> Result<RecordsFile, Refused> {
     let path = crate::files::host_path(PATH);
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
@@ -202,9 +203,13 @@ fn made_up_scores(o: &Owners<'static>, k: usize) -> Result<(), Refused> {
 /// Makes the tables' room and the records of every rally of the mods in force, once for each set of
 /// mods in force, after the game's own best times are there.
 pub fn set_up(o: Owners<'static>) -> Result<(), Refused> {
+    if MADE.swap(true, Ordering::Relaxed) {
+        return Ok(());
+    }
+    crate::saves::game_records::enter(o, &crate::mods::play_set())?;
     let stages = &o.system.records().stage_tables;
     let rallies = stages.mod_rallies();
-    if rallies.is_empty() || MADE.swap(true, Ordering::Relaxed) {
+    if rallies.is_empty() {
         return Ok(());
     }
     for t in tables(&o) {
@@ -245,7 +250,8 @@ pub fn set_up_again(o: Owners<'static>) -> Result<(), Refused> {
 pub fn save(o: Owners<'static>) -> Result<(), Refused> {
     let stages = &o.system.records().stage_tables;
     let rallies = stages.mod_rallies();
-    if rallies.is_empty() || !MADE.load(Ordering::Relaxed) {
+    let game = crate::saves::game_records::to_keep(o)?;
+    if (rallies.is_empty() && game.is_none()) || !MADE.load(Ordering::Relaxed) {
         return Ok(());
     }
     let mut file = read_file()?;
@@ -256,6 +262,9 @@ pub fn save(o: Owners<'static>) -> Result<(), Refused> {
             stages: std::array::from_fn(|n| gather(&o, k, table, n)),
             scores: gather_scores(&o, k),
         });
+    }
+    if let Some(game) = game {
+        file.put_game(game);
     }
     let path = crate::files::host_path(PATH);
     let mut temporary = path.as_os_str().to_owned();

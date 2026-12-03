@@ -22,6 +22,14 @@ pub(super) fn save_options(
     o: Owners<'static>,
     path: &crate::memory::plain_buffer::PlainBuffer<12>,
 ) -> Result<bool, Refused> {
+    // The file holds the game's own records, not those of mods that change play.
+    crate::saves::game_records::as_the_game(o, || write_options(o, path))
+}
+
+fn write_options(
+    o: Owners<'static>,
+    path: &crate::memory::plain_buffer::PlainBuffer<12>,
+) -> Result<bool, Refused> {
     let file = &o.system.work().files.buffer;
     let owned = capture(o)?.to_pieces();
     let pieces: Vec<&[u8]> = owned.iter().map(std::vec::Vec::as_slice).collect();

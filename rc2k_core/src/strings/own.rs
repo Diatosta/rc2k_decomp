@@ -34,10 +34,13 @@ pub const MOD_LAST: u32 = 0x22FF;
 /// The first and last id of a text a mod's new car has: the car in slot `34 + k` of the cars in
 /// force has its name at `MOD_CAR_FIRST + k`.
 pub const MOD_CAR_FIRST: u32 = 0x2300;
+/// The first id of the seven lines of the description of the new car in slot `34 + k`:
+/// `MOD_CAR_DESCRIPTION + 7 * k` and the six after it (after the room for the names).
+pub const MOD_CAR_DESCRIPTION: u32 = MOD_CAR_FIRST + 0x20;
 pub const MOD_CAR_LAST: u32 = 0x23FF;
 
 /// Whether `id` is a mod's text.
-pub(crate) fn is_mod_text(id: u32) -> bool {
+pub fn is_mod_text(id: u32) -> bool {
     (MOD_FIRST..=MOD_LAST).contains(&id) || (MOD_CAR_FIRST..=MOD_CAR_LAST).contains(&id)
 }
 
@@ -319,6 +322,10 @@ pub mod id {
     pub const MODS_HELP: u32 = FIRST + 0x1C6;
     /// The replay viewer's button that opens the window saying which mods the replay was made with,
     /// and the name it shows when it has the highlight.
+    /// The notices of a network game that cannot start: the player's car is one a mod adds ("{}"
+    /// its name), and mods that change the game's play are in force ("{}" their ids).
+    pub const NET_MOD_CAR: u32 = FIRST + 0x1C9;
+    pub const NET_MODS: u32 = FIRST + 0x1CA;
     pub const VIEWER_MODS: u32 = FIRST + 0x1C7;
     pub const VIEWER_TIP_MODS: u32 = FIRST + 0x1C8;
     /// The error dialog's last line on a touch screen, where a tap on a way chooses it.
@@ -470,6 +477,8 @@ pub const KEYS: &[(&str, u32)] = &[
     ("advanced.mods_missing", id::MODS_MISSING),
     ("advanced.mods_none", id::MODS_NONE),
     ("advanced.mods_help", id::MODS_HELP),
+    ("network.mod_car", id::NET_MOD_CAR),
+    ("network.mods", id::NET_MODS),
     ("viewer.mods", id::VIEWER_MODS),
     ("viewer.tip_mods", id::VIEWER_TIP_MODS),
     ("advanced.share_log", id::SHARE_LOG),

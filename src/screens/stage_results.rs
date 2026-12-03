@@ -174,7 +174,7 @@ pub fn draw_stage_results(o: Owners<'static>, canvas: &mut dyn Canvas) -> Result
             Entry {
                 name: HeldText::Held(names[n]),
                 nation: e.head.nation,
-                car: e.head.car,
+                car: crate::race::active_cars::model_of(e.head.car),
                 time: e.head.key,
                 seal: (e.sealed[0], e.sealed[1]),
             }
@@ -187,7 +187,7 @@ pub fn draw_stage_results(o: Owners<'static>, canvas: &mut dyn Canvas) -> Result
     let fastest = Fastest {
         nation: held.nation,
         name: HeldText::Held(fastest.holder_text(&o.system.records().stage_tables, holder)?),
-        car: held.car,
+        car: crate::race::active_cars::model_of(held.car),
         speed,
     };
     let seal_fault = crate::errors::Fault::default();

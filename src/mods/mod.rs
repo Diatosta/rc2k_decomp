@@ -20,6 +20,7 @@ use rc2k_core::mods::assess::{Accepted, holds_text};
 use rc2k_core::mods::fingerprint::Fingerprint;
 use rc2k_core::mods::manifest::Version;
 use rc2k_core::mods::overlay::{FOLDER, Overlay};
+use rc2k_core::mods::play_set::PlaySet;
 use rc2k_core::mods::record::ModRecord;
 use rc2k_core::mods::settings::ModList;
 use rc2k_core::mods::switch::{Reloads, changed_areas, room_for_cars, room_for_rallies};
@@ -421,7 +422,8 @@ pub fn rally_installed(id: &rc2k_core::mods::id::ContentId) -> bool {
 pub struct ModRally {
     /// `mod:rally`.
     pub id: rc2k_core::mods::id::ContentId,
-    /// The behaviour fingerprint of the mod it comes from.
+    /// The behaviour fingerprint of the mod it comes from, mixed with those of the other mods in
+    /// force that change the game's play: what its records are kept under.
     pub fingerprint: Fingerprint,
     pub rally: rc2k_core::mods::rally::Rally,
 }
@@ -436,14 +438,42 @@ pub fn rallies() -> Vec<ModRally> {
     rallies_of(&s.folders, &s.menus)
 }
 
-/// The rallies of the mods `ids`, in order.
+/// Whether the mod changes how the game's own stages and cars play (`play_set`).
+fn alters_game(accepted: &Accepted) -> bool {
+    rc2k_core::mods::play_set::alters_game_play(accepted.keys.iter().map(String::as_str))
+}
+
+/// The mods of `ids` that change the game's own play, with their fingerprints.
+fn play_set_of(folders: &[Folder], ids: &[String]) -> PlaySet {
+    PlaySet::new(
+        ids.iter()
+            .filter_map(|id| accepted_of(folders, id))
+            .filter(|m| alters_game(m))
+            .map(|m| (m.manifest.id.clone(), m.fingerprint))
+            .collect(),
+    )
+}
+
+/// The mods in force in the menus that change the game's own play: while there are any, the
+/// game's own records are left alone (`saves::game_records`).
+pub fn play_set() -> PlaySet {
+    let guard = state();
+    guard
+        .as_ref()
+        .map_or_else(PlaySet::default, |s| play_set_of(&s.folders, &s.menus))
+}
+
+/// The rallies of the mods `ids`, in order. A rally keeps its records under its mod's fingerprint,
+/// mixed with those of the other mods of `ids` that change the game's play.
 fn rallies_of(folders: &[Folder], ids: &[String]) -> Vec<ModRally> {
+    let set = play_set_of(folders, ids);
     ids.iter()
         .filter_map(|id| accepted_of(folders, id))
         .flat_map(|accepted| {
-            accepted.rallies.iter().map(|rally| ModRally {
+            let set = &set;
+            accepted.rallies.iter().map(move |rally| ModRally {
                 id: rally.content_id(&accepted.manifest.id),
-                fingerprint: accepted.fingerprint,
+                fingerprint: set.rally_fingerprint(&accepted.manifest.id, accepted.fingerprint),
                 rally: rally.clone(),
             })
         })
@@ -536,7 +566,20 @@ pub fn rally_name_id(place: usize) -> u32 {
 /// Windows-1252, ASCII here as `Rally::parse` and `NewCar::parse` demand); nothing for an id no
 /// mod gives.
 pub fn text(id: u32) -> Vec<u8> {
-    use rc2k_core::strings::own::{MOD_CAR_FIRST, MOD_CAR_LAST, MOD_FIRST};
+    use rc2k_core::race::car_def::DESCRIPTION_LINES;
+    use rc2k_core::strings::own::{MOD_CAR_DESCRIPTION, MOD_CAR_FIRST, MOD_CAR_LAST, MOD_FIRST};
+    if (MOD_CAR_DESCRIPTION..=MOD_CAR_LAST).contains(&id) {
+        let (place, line) = (
+            (id - MOD_CAR_DESCRIPTION) as usize / DESCRIPTION_LINES,
+            (id - MOD_CAR_DESCRIPTION) as usize % DESCRIPTION_LINES,
+        );
+        // Each line ends its row, as the text of the game's lines do when they are put together.
+        let mut text = menu_new_car(place)
+            .and_then(|c| c.car.description.get(line).cloned())
+            .map_or_else(Vec::new, String::into_bytes);
+        text.push(b'\n');
+        return text;
+    }
     if (MOD_CAR_FIRST..=MOD_CAR_LAST).contains(&id) {
         let place = (id - MOD_CAR_FIRST) as usize;
         return menu_new_car(place).map_or_else(Vec::new, |c| c.car.name.into_bytes());
@@ -696,7 +739,7 @@ fn with_areas(folders: &[Folder], ids: &[String]) -> Vec<(rc2k_core::mods::id::M
 /// and for `Reach::Menus` the rallies' records kept and made again, and what the changed mods'
 /// files were read for read again.
 fn put_in_force(reach: Reach, chosen: Chosen) -> Result<(), Refused> {
-    let (reloads, rallies_differ) = {
+    let (reloads, records_differ) = {
         let guard = state();
         let Some(s) = guard.as_ref() else {
             return Ok(());
@@ -714,7 +757,9 @@ fn put_in_force(reach: Reach, chosen: Chosen) -> Result<(), Refused> {
             .iter()
             .map(key)
             .collect();
-        (Reloads::for_areas(areas), before != after)
+        // The game's own records change hands with the mods that change its play.
+        let sets_differ = play_set_of(&s.folders, &s.menus) != play_set_of(&s.folders, &chosen.ids);
+        (Reloads::for_areas(areas), before != after || sets_differ)
     };
     let menus = match reach {
         Reach::Menus(o) => Some(o),
@@ -722,7 +767,7 @@ fn put_in_force(reach: Reach, chosen: Chosen) -> Result<(), Refused> {
     };
     // The records of the rallies in force now are written before they are not.
     if let Some(o) = menus
-        && rallies_differ
+        && records_differ
     {
         crate::saves::mod_records::save(o)?;
     }
@@ -749,7 +794,7 @@ fn put_in_force(reach: Reach, chosen: Chosen) -> Result<(), Refused> {
         s.left_out = chosen.left_out;
     }
     if let Some(o) = menus {
-        reload::run(o, reloads, rallies_differ)?;
+        reload::run(o, reloads, records_differ)?;
     }
     Ok(())
 }

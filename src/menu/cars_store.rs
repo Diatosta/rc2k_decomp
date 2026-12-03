@@ -421,7 +421,7 @@ pub fn car_of(handle: u32) -> Result<usize, BadInput> {
 }
 
 /// The description a handle names (`car_of`). A car a mod adds has its model's description with
-/// its own number and name.
+/// its own number, name and, when its file has them, lines.
 pub fn description(table: &CarTable, handle: u32) -> Result<CarDescription, BadInput> {
     let n = car_of(handle)?;
     let held = table.read();
@@ -433,6 +433,11 @@ pub fn description(table: &CarTable, handle: u32) -> Result<CarDescription, BadI
     let mut description = held.descriptions[car.car.model];
     description.car = n as u32;
     description.name = crate::mods::car_name_id(n as u32);
+    // Its own lines when the car has them; else the model's.
+    if !car.car.description.is_empty() {
+        description.description = rc2k_core::strings::own::MOD_CAR_DESCRIPTION
+            + (added * rc2k_core::race::car_def::DESCRIPTION_LINES) as u32;
+    }
     Ok(description)
 }
 

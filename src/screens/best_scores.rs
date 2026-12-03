@@ -146,7 +146,7 @@ pub(super) fn draw_scores(
                     name: e.name_text(),
                     figure: e.score,
                     nation: e.nation,
-                    car: e.car,
+                    car: crate::race::active_cars::model_of(e.car),
                     marked: e.new == 1,
                     ends: e.name_id == rc2k_core::saves::name_id::NameId::LIST_END,
                 }),
@@ -168,7 +168,7 @@ pub(super) fn draw_scores(
                     name: e.name_text(),
                     figure: e.key,
                     nation: e.nation,
-                    car: e.car,
+                    car: crate::race::active_cars::model_of(e.car),
                     marked: e.mark == 1,
                     ends: e.first == u32::MAX,
                 }),
@@ -203,7 +203,7 @@ fn held_row(fault: &Fault, e: &HeldRow, highlight: bool) -> Row<HeldText> {
         name: HeldText::Held(name.unwrap_or(Held::EMPTY)),
         figure: e.figure,
         nation: e.nation,
-        car: e.car,
+        car: crate::race::active_cars::model_of(e.car),
         marked: highlight && e.marked,
     }
 }
@@ -418,7 +418,7 @@ fn draw_time_rows(
             name: e.name_text(),
             figure: e.head.key,
             nation: e.head.nation,
-            car: e.head.car,
+            car: crate::race::active_cars::model_of(e.head.car),
             marked: e.head.mark == 1,
             ends: e.head.first == u32::MAX,
         });
@@ -531,7 +531,7 @@ pub fn draw_record_times(
         fastest.speed,
         record.record(&system.records().stage_tables)?.event_slot(),
         fastest.nation,
-        fastest.car,
+        crate::race::active_cars::model_of(fastest.car),
     );
     let speed = crate::strings::append_speed::append_speed(
         crate::strings::append_string_by_id::StringOwners::of(o),
