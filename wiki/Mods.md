@@ -51,6 +51,8 @@ name = "Wales at night"
 version = "1.2.0"
 author = "A. Driver"
 description = "Night versions of the Welsh stages."   # optional
+game = ">= 0.1"                                       # optional: the program's version it needs
+depends = { wales = ">= 1.0" }                        # optional: mods it needs, with their versions
 ```
 
 | Key | Meaning |
@@ -60,6 +62,8 @@ description = "Night versions of the Welsh stages."   # optional
 | `version` | `major.minor.patch`, three numbers. |
 | `author` | Who made it. |
 | `description` | What it holds, in a line (optional). |
+| `game` | `">= 0.1"` or `">= 0.1.2"`: the least version of this program (the number in its `Cargo.toml`) the mod needs. A mod that asks for more than the running program is refused, with both versions. Optional. |
+| `depends` | A table of mod ids and what each must be: `{ wales = ">= 1.0" }`: that mod, at that version or later, must be in force for this one to be. Optional; see below. |
 | `wasm`, `settings` | Reserved for later versions (a mod's code, and the options a mod offers). A mod that sets them is refused. |
 
 A key the program does not know is refused, so a manifest written for a later version is never half
@@ -68,8 +72,8 @@ understood.
 ## Switching mods on, and their order
 
 A new folder or archive is found at the next start and listed **off**: a mod is never switched on by itself.
-The advanced page (options, Advanced) has a part for the mods, reached with the page's button
-(settings, more, mods, ...). Each row reads `number name version - state`:
+The **mods** page is the last item of the options menu, before "back". Its button goes through the parts of the list
+(more mods, first page). Each row reads `number name version - state`:
 
 | State | Meaning |
 | --- | --- |
@@ -85,6 +89,18 @@ the change waits for its end (the row has a star until then), so the files of a 
 
 The order is the order files are looked in: when two mods hold a file of the same name, the first of
 the two wins; a file no mod holds is the game's.
+
+### Mods that need other mods
+
+`depends = { sample_track = ">= 1.0" }` in a mod's `mod.toml` says that the mod needs `sample_track`, at version 1.0.0 or
+later, switched on. The requirement is "at least" (`>= major.minor` or `>= major.minor.patch`; a part left out is 0).
+When the mod is switched on and a mod it needs is not installed, is off, is refused, is older than asked for or was itself
+left out, **the mod is left out** (it shows as refused on the page, with the reason: `needs the mod sample_track (>= 1.0.0),
+which is off`), and it comes back when the need is met. A mod is always **loaded after the mods it needs**, whatever the
+list's order is (the list's order decides the rest), so its files come after theirs and its rallies can name their stages.
+Mods that need each other in a ring are all left out, with the ring named (`a -> b -> a`). A mod cannot need itself.
+The manifest is not part of a mod's fingerprint: `game` and `depends` decide whether a mod is in force, and what it
+holds decides how it plays.
 
 The list is kept in `var/rc2k.toml`:
 
@@ -247,12 +263,19 @@ with the game's other records and kept with the web build's saves.
 
 ## Records while mods change play
 
+(A stage a mod adds, `stages/<name>/`, does not change how the game's own stages play: a mod that has only stages and
+rallies leaves the game's records in use.)
+
 A mod changes how the game's own stages and cars play when it has a car patch, a new car, or any file of the kinds
 that decide play (courses, scenery and car models, data files) other than its rally files. While such mods are in
 force, nothing is written into the game's own record files (`var/hst.dat` and the record tables of the options): the
 best times, scores, championship rally times and record holders of the stages are the set's own, kept in
 `var/rc2k_mods.toml` (one `[[game]]` for each set: the mods in force that change play, in order, with their
-fingerprints) and shown in place of the game's. A set that was never played starts with made-up records, as the game's
+fingerprints) and shown in place of the game's. The file's tables of bytes are text of the form `z:` and base 64 of
+the deflated bytes (or `b:` and base 64 of the bytes, when deflating would not make them shorter): one set of the game's
+records is some 260 KB, which as hexadecimal digits (the first form of the file, still read) made the file over 500 KB
+for each set; a text file in one piece is written in one go, so a binary file beside it, which could be left half
+written, was not chosen. A set that was never played starts with made-up records, as the game's
 did at its first run; a mod with other behaviour files is another set. The game's own records come back, as they were,
 when the set is empty. A mod's rally keeps its records under its own fingerprint mixed with those of the other mods
 in force that change play. Codes of the save-code page carry the game's own records. A mod that only adds rallies or
@@ -268,8 +291,9 @@ of the fingerprint. A mod's new cars are up to 14 in all, with the rallies' limi
 ## Why a mod is refused
 
 A refused mod is switched off whole; none of its files is looked at. The reasons are in words: the
-manifest cannot be read or is wrong (an unknown or reserved key, a bad id or version, a folder named
-other than the id), the mod holds no files, a folder and an archive of one name, a file name the game cannot ask for (non-ASCII letters,
+manifest cannot be read or is wrong (an unknown or reserved key, a bad id or version, a bad `game` or `depends`, a folder named
+other than the id), it needs a newer program than this one (`game`), a stage whose course names a picture of its own that
+its folder does not hold, the mod holds no files, a folder and an archive of one name, a file name the game cannot ask for (non-ASCII letters,
 `: * ? " < > |`, `..`), two files that differ only in case, a name too long for the game's path buffer
 once the mod's folder is in front of it, a link in the folder, a file that cannot be read, a picture, sound
 or model the game could not use (the file is named, see the checks above). Names that

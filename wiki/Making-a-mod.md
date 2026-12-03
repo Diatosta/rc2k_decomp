@@ -1,0 +1,125 @@
+# Making a mod
+
+*Category: [Mods](Mods)*
+
+Three small mods show the three kinds of content a mod can add, and how they fit together: the folders
+`sample_track`, `sample_car` and `sample_rally`. A mod is used by copying its folder into the game's `mods` folder (or
+zipping it: the files at the zip's root, the zip named as the folder), starting the game and switching it on at
+options, **mods**. [Mods](Mods) is the reference: the folder, the manifest, the order, the checks.
+
+```
+mods/
+  sample_track/                 a stage, made with the stage editor
+    mod.toml
+    stages/flat/stage.toml
+    stages/flat/cdat00c         its course
+    stages/flat/tx0902.pcx      its own texture
+  sample_car/                   a new car and a stronger engine for one of the game's
+    mod.toml
+    cars/sunrise.toml
+    cars/07.toml
+  sample_rally/                 a rally of the track's stage and five of the game's
+    mod.toml
+    rallies/mixed.toml
+```
+
+## 1. A track mod
+
+A mod's stage is a folder `stages/<name>/` with the stage's course, a `stage.toml` that names it and says which of
+the game's stages it is driven as, and any pictures of its own ([Mods](Mods#a-stages-own-pictures)).
+
+Made with the [stage editor](Stage-editor):
+
+1. Options, advanced, the last row: step to "new stage of a mod" and press Enter. The editor opens with the form to
+   make a stage in.
+2. Name the mod (`sample_track`), the stage (`flat`) and the game stage it is shown as (21), and create it: a flat
+   ground with a straight road, in the mod's `stages/flat/`. A mod that is not there is made, off.
+3. Open the textures, choose a texture in the list for the new one to be like (its surface), type the name of a PNG or a
+   PCX (64 x 64 here) in "Picture file" and press "Add it as a texture": the editor writes it as `tx0902.pcx` in the
+   stage's folder (a number from 902, even, the game has no picture for) and gives the stage a texture of it. Click
+   faces and put the texture on some of them.
+4. Save. Close the editor, switch the mod on at options, mods.
+
+```toml
+# mods/sample_track/mod.toml
+id = "sample_track"
+name = "Sample track"
+version = "1.0.0"
+author = "Sample"
+description = "One short flat stage made with the stage editor, with a texture of its own."
+game = ">= 0.1"          # the program's version it needs
+```
+
+```toml
+# mods/sample_track/stages/flat/stage.toml
+name = "Flat Sample"
+base = 21                # the game's stage it is driven as: its texts, map, weather and class times
+```
+
+A stage that is only added leaves the game's own stages and records alone; what is raced on it is raced in a rally of
+a mod (next).
+
+## 2. A car mod
+
+`cars/<id>.toml` adds a car (up to 14 at a time); `cars/<NN>.toml` changes one of the game's ([Car files](Car-files)):
+
+```toml
+# mods/sample_car/cars/sunrise.toml
+[car]
+name = "Sunrise"
+model = 3                # looks, sounds and lights of the game's car 3
+description = ["A clone of car 3", "with a bigger engine", "and no mud."]
+
+[spec]
+engine_top = 9500
+
+[flags]
+gets_mud = false
+```
+
+```toml
+# mods/sample_car/cars/07.toml: the game's car 07, with more power and grip
+[spec]
+engine_top = 9000
+grip_scale = 1.1
+```
+
+"Sunrise" is in every car choice but the network's, after the game's cars, with its own spec page. Both files change how
+the game plays, so the game's own records are left alone while this mod is on: times go to the set of mods in
+`var/rc2k_mods.toml`.
+
+## 3. A rally mod that needs the track mod
+
+```toml
+# mods/sample_rally/mod.toml
+id = "sample_rally"
+name = "Sample rally"
+version = "1.0.0"
+author = "Sample"
+game = ">= 0.1"
+depends = { sample_track = ">= 1.0" }     # the track mod must be on, version 1.0 or later
+```
+
+```toml
+# mods/sample_rally/rallies/mixed.toml
+name = "Sample Mix"
+
+[[stage]]
+stage = "sample_track:flat"    # a stage of another mod: its id, a colon, the stage's name
+
+[[stage]]
+course = 41                    # one of the game's stages
+# ... four more, in the order they are driven; `direction = "reverse"` drives one backwards
+```
+
+The rally is in the stage choice of a single rally and the time trial, and in the arcade's level choice, after the
+game's own. With `sample_track` switched off, or older than 1.0, `sample_rally` is left out, with the reason on the
+page: `needs the mod sample_track (>= 1.0.0), which is off`. A mod is always loaded after the mods it needs, whatever
+the list's order is. A `game` newer than the program's (`game = ">= 9.0"`) refuses the mod: `the mod needs the game >=
+9.0.0, this is the game 0.1.0`.
+
+## Giving a mod away
+
+Zip the folder's contents (`mod.toml` at the zip's root) and name the zip as the mod's id: `sample_track.zip`. The
+mod's checks run when the program starts and when the folder changes: whatever is wrong is shown with the file's name
+and the reason, and a bad mod is switched off whole.

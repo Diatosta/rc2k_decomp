@@ -18,18 +18,25 @@
 //! id = "tours:grand"
 //! fingerprint = "0123456789abcdef"
 //!
-//! scores = "<hex>"              # the rally's ten best arcade scores (absent: not kept yet)
+//! scores = "<bytes>"            # the rally's ten best arcade scores (absent: not kept yet)
 //!
 //! [[rally.stage]]               # six, in the rally's order
-//! times = ["<hex>", ...]       # four times ten best times, one per table of times
+//! times = ["<bytes>", ...]     # four times ten best times, one per table of times
 //! holders = [ ... ]             # the record holders' words (`HOLDER_WORDS` of the stage's record)
 //!
 //! [[game]]
 //! mods = ["tuning:0123456789abcdef"]   # the mods in force that change play, in order
-//! tables = ["<hex>", ...]       # the best times file's six tables, as the file holds them
-//! rally_times = "<hex>"         # the six championship rallies' best times (`RALLY_TIMES_LEN` bytes)
+//! tables = ["<bytes>", ...]     # the best times file's six tables, as the file holds them
+//! rally_times = "<bytes>"       # the six championship rallies' best times (`RALLY_TIMES_LEN` bytes)
 //! holders = [ ... ]             # every stage record's holder words, table by table
 //! ```
+//!
+//! Every `<bytes>` is text for the bytes the game's own files hold: `z:` and the base 64 of the
+//! bytes deflated, `b:` and the base 64 of the bytes as they are (when deflating does not make
+//! them shorter), or plain hexadecimal digits (read, never written). A set of the game's own
+//! records is some 260 KB, which as hexadecimal made the file over 500 KB for each set of mods;
+//! deflated and in base 64 the tables, which are mostly made-up entries of a few kinds, take a
+//! small part of that, and the file stays one text file written in one go.
 
 use super::fingerprint::Fingerprint;
 use super::play_set::PlaySet;
@@ -132,8 +139,63 @@ struct Raw {
     game: Vec<RawGame>,
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+/// The most bytes a field may inflate to (the game's own tables are 260 KB).
+const MOST_BYTES: usize = 1 << 20;
+
+const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+fn base64(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let word = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |w, (k, b)| w | u32::from(*b) << (16 - 8 * k));
+        for k in 0..=chunk.len() {
+            out.push(char::from(BASE64[(word >> (18 - 6 * k) & 63) as usize]));
+        }
+    }
+    out
+}
+
+/// The bytes of base 64 text without padding; none for a character that is not one, or a length
+/// no bytes make.
+fn unbase64(text: &str) -> Option<Vec<u8>> {
+    if text.len() % 4 == 1 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(text.len() / 4 * 3 + 2);
+    for chunk in text.as_bytes().chunks(4) {
+        let mut word = 0u32;
+        for (k, c) in chunk.iter().enumerate() {
+            let digit = BASE64.iter().position(|d| d == c)? as u32;
+            word |= digit << (18 - 6 * k);
+        }
+        let bytes = word.to_be_bytes();
+        out.extend_from_slice(&bytes[1..chunk.len()]);
+    }
+    Some(out)
+}
+
+/// The text a field of bytes is written as (see the module's text).
+fn pack(bytes: &[u8]) -> String {
+    let deflated = miniz_oxide::deflate::compress_to_vec(bytes, 9);
+    if deflated.len() < bytes.len() {
+        format!("z:{}", base64(&deflated))
+    } else {
+        format!("b:{}", base64(bytes))
+    }
+}
+
+/// The bytes a field's text stands for; none when it is not one of the forms.
+fn unpack(text: &str) -> Option<Vec<u8>> {
+    if let Some(rest) = text.strip_prefix("z:") {
+        miniz_oxide::inflate::decompress_to_vec_with_limit(&unbase64(rest)?, MOST_BYTES).ok()
+    } else if let Some(rest) = text.strip_prefix("b:") {
+        unbase64(rest).filter(|b| b.len() <= MOST_BYTES)
+    } else {
+        unhex(text)
+    }
 }
 
 fn unhex(text: &str) -> Option<Vec<u8>> {
@@ -172,7 +234,7 @@ impl RecordsFile {
                 let times = s
                     .times
                     .iter()
-                    .map(|t| unhex(t).filter(|b| b.len() == STAGE_LEN))
+                    .map(|t| unpack(t).filter(|b| b.len() == STAGE_LEN))
                     .collect::<Option<Vec<_>>>()
                     .and_then(|t| <[Vec<u8>; SETS]>::try_from(t).ok())
                     .ok_or_else(|| bad("a stage's times are not four sets of ten"))?;
@@ -185,7 +247,7 @@ impl RecordsFile {
             let scores = match &r.scores {
                 None => None,
                 Some(text) => Some(
-                    unhex(text)
+                    unpack(text)
                         .filter(|b| b.len() == SCORES_LEN)
                         .ok_or_else(|| bad("the arcade scores are not ten entries"))?,
                 ),
@@ -216,11 +278,11 @@ impl RecordsFile {
             let tables = g
                 .tables
                 .iter()
-                .map(|t| unhex(t).filter(|b| !b.is_empty()))
+                .map(|t| unpack(t).filter(|b| !b.is_empty()))
                 .collect::<Option<Vec<_>>>()
                 .and_then(|t| <[Vec<u8>; GAME_TABLES]>::try_from(t).ok())
                 .ok_or_else(|| bad("the tables are not six"))?;
-            let rally_times = unhex(&g.rally_times)
+            let rally_times = unpack(&g.rally_times)
                 .filter(|b| b.len() == RALLY_TIMES_LEN)
                 .ok_or_else(|| bad("the rallies' times are not six tables of twenty"))?;
             games.push(GameRecords {
@@ -243,12 +305,12 @@ impl RecordsFile {
                 .map(|r| RawRally {
                     id: r.id.clone(),
                     fingerprint: format!("{}", r.fingerprint),
-                    scores: r.scores.as_deref().map(hex),
+                    scores: r.scores.as_deref().map(pack),
                     stage: r
                         .stages
                         .iter()
                         .map(|s| RawStage {
-                            times: s.times.iter().map(|t| hex(t)).collect(),
+                            times: s.times.iter().map(|t| pack(t)).collect(),
                             holders: s.holders.to_vec(),
                         })
                         .collect(),
@@ -259,8 +321,8 @@ impl RecordsFile {
                 .iter()
                 .map(|g| RawGame {
                     mods: g.set.to_names(),
-                    tables: g.tables.iter().map(|t| hex(t)).collect(),
-                    rally_times: hex(&g.rally_times),
+                    tables: g.tables.iter().map(|t| pack(t)).collect(),
+                    rally_times: pack(&g.rally_times),
                     holders: g.holders.clone(),
                 })
                 .collect(),
@@ -434,5 +496,95 @@ mod tests {
         );
         let twice = format!("{good}\n{}", good.replacen("version = 1\n", "", 1));
         assert!(RecordsFile::parse(&twice).unwrap_err().contains("twice"));
+    }
+
+    #[test]
+    fn base_64_round_trips_every_length() {
+        for len in 0..40usize {
+            let bytes: Vec<u8> = (0..len).map(|n| (n * 37 + 11) as u8).collect();
+            assert_eq!(
+                unbase64(&base64(&bytes)).as_deref(),
+                Some(&bytes[..]),
+                "{len}"
+            );
+        }
+        assert_eq!(base64(b"Man"), "TWFu");
+        assert_eq!(base64(b"Ma"), "TWE");
+        assert!(unbase64("T").is_none() && unbase64("TW!u").is_none());
+    }
+
+    #[test]
+    fn a_field_is_deflated_when_that_is_shorter_and_read_back_either_way() {
+        let big: Vec<u8> = (0..4000usize).map(|n| (n / 40) as u8).collect();
+        let text = pack(&big);
+        assert!(
+            text.starts_with("z:") && text.len() < big.len() / 4,
+            "{}",
+            text.len()
+        );
+        assert_eq!(unpack(&text), Some(big));
+        // Bytes that deflate does not shrink are kept as they are.
+        let noise: Vec<u8> = (0..64u32)
+            .map(|n| n.wrapping_mul(2_654_435_761) as u8)
+            .collect();
+        let text = pack(&noise);
+        assert!(text.starts_with("b:"), "{text}");
+        assert_eq!(unpack(&text), Some(noise));
+        // The hexadecimal text an earlier file has is read as before.
+        assert_eq!(unpack("00ff10"), Some(vec![0, 255, 16]));
+        assert_eq!(unpack("z:!!"), None);
+        assert_eq!(unpack("zz"), None);
+    }
+
+    #[test]
+    fn the_games_records_of_a_set_take_a_small_part_of_their_hexadecimal() {
+        let mut file = RecordsFile::default();
+        let mut records = game(&[("tune", 1)], 1);
+        records.tables =
+            std::array::from_fn(|k| (0..40_000usize).map(|n| ((n / 50 + k) % 7) as u8).collect());
+        file.put_game(records);
+        let text = file.to_text();
+        assert!(text.len() < 240_000 / 8, "{}", text.len());
+        assert_eq!(RecordsFile::parse(&text).unwrap(), file);
+    }
+
+    #[test]
+    fn a_file_with_hexadecimal_fields_is_read_and_written_compactly() {
+        let mut file = RecordsFile::default();
+        file.put(records("a:one", 1, 1));
+        let compact = file.to_text();
+        // The same file with its fields as hexadecimal text.
+        let hexed = {
+            let mut raw: toml::Table = toml::from_str(&compact).unwrap();
+            let unhexed = |v: &toml::Value| {
+                let text = v.as_str().unwrap();
+                unpack(text)
+                    .unwrap()
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect::<String>()
+            };
+            let rally = raw["rally"].as_array_mut().unwrap();
+            let scores = unhexed(&rally[0]["scores"]);
+            rally[0]
+                .as_table_mut()
+                .unwrap()
+                .insert("scores".into(), scores.into());
+            for stage in rally[0]["stage"].as_array_mut().unwrap() {
+                let times: Vec<toml::Value> = stage["times"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|t| unhexed(t).into())
+                    .collect();
+                stage
+                    .as_table_mut()
+                    .unwrap()
+                    .insert("times".into(), times.into());
+            }
+            toml::to_string(&raw).unwrap()
+        };
+        assert!(hexed.len() > compact.len() * 2);
+        assert_eq!(RecordsFile::parse(&hexed).unwrap().to_text(), compact);
     }
 }

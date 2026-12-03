@@ -19,10 +19,15 @@ use std::fmt;
 const RALLIES: &str = "rallies/";
 
 /// Whether a mod holding the files `keys` (mod-relative, as the overlay keys them) changes how the
-/// game's own stages and cars play: it has a file that decides play and is not a rally file.
+/// game's own stages and cars play: it has a file that decides play and is neither a rally file
+/// nor a file of a stage the mod adds (that stage is the mod's own, and the game's stages play as
+/// they did).
 pub fn alters_game_play<'a>(keys: impl IntoIterator<Item = &'a str>) -> bool {
-    keys.into_iter()
-        .any(|key| super::fingerprint::Area::of(key).changes_play() && !key.starts_with(RALLIES))
+    keys.into_iter().any(|key| {
+        super::fingerprint::Area::of(key).changes_play()
+            && !key.starts_with(RALLIES)
+            && !key.starts_with(super::stage::FOLDER)
+    })
 }
 
 /// The mods in force that change the game's own play, in their order, each with its fingerprint.
@@ -101,6 +106,17 @@ mod tests {
     fn only_files_that_decide_play_outside_the_rallies_alter_the_game() {
         assert!(!alters_game_play([]));
         assert!(!alters_game_play(["rallies/a.toml", "files/a/tx0900.pcx"]));
+        // A stage the mod adds does not change the game's own.
+        assert!(!alters_game_play([
+            "stages/flat/cdat00c",
+            "stages/flat/stage.toml",
+            "stages/flat/tx0902.pcx",
+            "rallies/a.toml"
+        ]));
+        assert!(alters_game_play([
+            "stages/flat/cdat00c",
+            "srclvls/level41/cdat00c.edit.toml"
+        ]));
         assert!(alters_game_play(["rallies/a.toml", "cars/03.toml"]));
         assert!(alters_game_play(["cars/new_one.toml"]));
         assert!(alters_game_play(["files/a/textinfo"]));

@@ -23,7 +23,7 @@ read and write the game's files.
 - [Controllers](Controllers): keyboard, pads, wheels, force feedback.
 - [Network play](Network-play): a game between machines.
 - [The debug window](The-debug-window): the developers' pages as a window over the game.
-- [Mods](Mods): folders of files that replace the game's, switched on and ordered on the options menu's mods page; [Car files](Car-files): a mod changes a car's figures.
+- [Mods](Mods): folders of files that replace the game's, switched on and ordered on the options menu's mods page; [Car files](Car-files): a mod changes a car's figures; [Making a mod](Making-a-mod): a walkthrough with three samples.
 - [Stage editor](Stage-editor): open a stage with a free camera, pick faces, take them and objects away, move them, add faces and walls, change textures, make new stages, and save the edit into a mod.
 - [Platforms](Platforms): what runs where.
 - [Android](Android): the phone and tablet build: installing the app, putting the game's files in, the touch controls, building it.

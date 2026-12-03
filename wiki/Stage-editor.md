@@ -241,7 +241,7 @@ wall too, where its other neighbour has the other bit.
 The panel's "Mod" field names the folder `mods/<name>/` the edits are saved into: the mod that
 already holds an edit list of this stage (if one is in force), else `stage_edits`. "Save into the
 mod" writes the stage's edit list there. A folder that is not there is made, with a `mod.toml`; a
-new mod is off until it is switched on on the advanced page. When the editor is closed the game reads the `mods`
+new mod is off until it is switched on on the mods page (options, mods). When the editor is closed the game reads the `mods`
 folder again, so what was saved is in force at once, with no restart (a rally of the mod that names a saved stage
 can be raced from the menus; a mod folder made by other means, outside the game, is still found at the next start). A mod that is a `.zip` is refused: archives are read, never written. The list is the
 whole of the stage's edits, so a face put back after an earlier save disappears from the file at the
@@ -290,7 +290,7 @@ made of (or choose "new stage of a mod" on the advanced page's stage row, which 
 - *A copy of this stage as it is now*, with the edits made so far in it. The copy holds the game's own course data
   (made from the player's own files): keep it to yourself and do not share a mod that has one.
 
-The stage is written into the mod (a mod that is not there is made, off until it is switched on on the advanced page), refused if the mod already has a stage of that name, and the editor goes
+The stage is written into the mod (a mod that is not there is made, off until it is switched on on the mods page (options, mods)), refused if the mod already has a stage of that name, and the editor goes
 on in it, loaded again from the saved file: from then on the panel saves the **whole course** ("Save the
 stage"), with every edit in it (faces taken away left out), and undo starts again from the saved file.
 
