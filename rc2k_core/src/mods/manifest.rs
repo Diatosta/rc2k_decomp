@@ -14,8 +14,11 @@
 //! The options a mod offers and the files that depend on them are `[[settings]]` and `[[files_if]]`
 //! (`setting_def`). A mod's programs (WebAssembly modules the game runs in a sandbox) are
 //! `[[programs]]`: `file` (the module's place in the mod), `api` (the version of the program API it
-//! was built for) and `kind` (`course_builder`, the default, or `interface`, which needs api 2). A field this program does not know is refused, so a manifest written for a
-//! later program is not half understood.
+//! was built for), `kind` (`course_builder`, the default, or `interface`, which needs api 2) and, for an
+//! interface program, `hud_inputs` (which parts of the race its HUD pieces are told of: `damage`,
+//! `speed`, `times`, `position`). Its HUD pieces are `[[hud_pieces]]`: `id`, `name`, `per_player` (drawn
+//! once for each player's view) and `default_on`. A field this program does not know is refused, so a
+//! manifest written for a later program is not half understood.
 
 use super::id::ModId;
 use super::overlay::checked_key;
@@ -114,6 +117,8 @@ struct RawProgram {
     file: String,
     api: u32,
     kind: Option<String>,
+    #[serde(default)]
+    hud_inputs: Vec<String>,
 }
 
 /// A program of a mod: a WebAssembly module in the mod and the version of the API it was built for.
@@ -124,6 +129,67 @@ pub struct ProgramDef {
     pub api: u32,
     /// What the module is started for.
     pub kind: Kind,
+    /// The parts of the race its HUD pieces are told of (`rc2k_program::hud::INPUT_*`).
+    pub hud_inputs: u32,
+}
+
+/// The names `hud_inputs` takes and the part of the race each is.
+const HUD_INPUTS: [(&str, u32); 4] = [
+    ("damage", rc2k_program::hud::INPUT_DAMAGE),
+    ("speed", rc2k_program::hud::INPUT_SPEED),
+    ("times", rc2k_program::hud::INPUT_TIMES),
+    ("position", rc2k_program::hud::INPUT_POSITION),
+];
+
+/// A `[[hud_pieces]]` entry as the file has it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawHudPiece {
+    id: String,
+    name: String,
+    #[serde(default)]
+    per_player: bool,
+    #[serde(default = "yes")]
+    default_on: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// A piece of HUD the mod's interface program draws; the player switches it and places it (the mod's
+/// page).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HudPieceDef {
+    pub id: String,
+    pub name: String,
+    /// Drawn once for each player's view (else once, over the whole screen).
+    pub per_player: bool,
+    pub default_on: bool,
+}
+
+/// The longest piece id.
+pub const MOST_PIECE_ID_BYTES: usize = 32;
+
+/// The rows a piece has on the mod's HUD page: its switch, its scale and its two offsets.
+pub const HUD_ROWS_PER_PIECE: usize = 4;
+
+/// The most pieces a mod has: the HUD page's rows hold this many.
+pub const MOST_HUD_PIECES: usize = crate::options::advanced::ROW_SLOTS / HUD_ROWS_PER_PIECE;
+
+impl RawHudPiece {
+    fn checked(self) -> Result<HudPieceDef, String> {
+        let bad = |why: &str| format!("mod.toml: hud_pieces: `{}`: {why}", self.id);
+        crate::programs::interface::text::check_id("piece id", &self.id, MOST_PIECE_ID_BYTES)
+            .map_err(|e| bad(&e.to_string()))?;
+        plain(&self.name, "hud_pieces name")?;
+        Ok(HudPieceDef {
+            id: self.id,
+            name: self.name,
+            per_player: self.per_player,
+            default_on: self.default_on,
+        })
+    }
 }
 
 impl RawProgram {
@@ -152,10 +218,26 @@ impl RawProgram {
         if kind == Kind::Interface && self.api < 2 {
             return Err(bad("an interface program is built for api 2 or later"));
         }
+        let mut hud_inputs = 0;
+        for name in &self.hud_inputs {
+            let (_, bit) = HUD_INPUTS
+                .iter()
+                .find(|(known, _)| known == name)
+                .ok_or_else(|| {
+                    bad(&format!(
+                        "`hud_inputs` has `{name}`, which is none of damage, speed, times or position"
+                    ))
+                })?;
+            hud_inputs |= bit;
+        }
+        if hud_inputs != 0 && kind != Kind::Interface {
+            return Err(bad("only an interface program has `hud_inputs`"));
+        }
         Ok(ProgramDef {
             file,
             api: self.api,
             kind,
+            hud_inputs,
         })
     }
 }
@@ -178,6 +260,9 @@ struct Raw {
     /// The mod's programs.
     #[serde(default)]
     programs: Vec<RawProgram>,
+    /// The pieces of HUD the mod's interface program draws.
+    #[serde(default)]
+    hud_pieces: Vec<RawHudPiece>,
     /// The options the mod offers.
     #[serde(default)]
     settings: Vec<RawSetting>,
@@ -206,6 +291,8 @@ pub struct Manifest {
     pub variants: Vec<Variant>,
     /// The mod's programs, in the manifest's order.
     pub programs: Vec<ProgramDef>,
+    /// The pieces of HUD the mod's interface program draws, in the order the page lists them.
+    pub hud_pieces: Vec<HudPieceDef>,
 }
 
 impl Manifest {
@@ -288,6 +375,36 @@ impl Manifest {
             }
             programs.push(program);
         }
+        let mut hud_pieces: Vec<HudPieceDef> = Vec::new();
+        for piece in raw.hud_pieces {
+            let piece = piece.checked()?;
+            if hud_pieces.iter().any(|p| p.id == piece.id) {
+                return Err(format!(
+                    "mod.toml: hud_pieces: `{}` is listed twice",
+                    piece.id
+                ));
+            }
+            hud_pieces.push(piece);
+        }
+        if !hud_pieces.is_empty() && !programs.iter().any(|p| p.kind == Kind::Interface) {
+            return Err("mod.toml: hud_pieces: the pieces are drawn by an interface program, which the mod has none of".to_owned());
+        }
+        // The mod's page shows its own line, its settings and, with pieces, the row that opens the
+        // HUD page; that page has the rows of the pieces.
+        if hud_pieces.len() > MOST_HUD_PIECES {
+            return Err(format!(
+                "mod.toml: hud_pieces: the HUD page has room for {MOST_HUD_PIECES} pieces, the mod lists {}",
+                hud_pieces.len()
+            ));
+        }
+        let rows = 1 + settings.len() + usize::from(!hud_pieces.is_empty());
+        if rows > crate::options::advanced::ROW_SLOTS {
+            return Err(format!(
+                "mod.toml: the mod's page has room for {} rows; its {} settings and the HUD row need {rows}",
+                crate::options::advanced::ROW_SLOTS,
+                settings.len()
+            ));
+        }
         Ok(Manifest {
             id,
             name: raw.name,
@@ -299,6 +416,7 @@ impl Manifest {
             settings,
             variants,
             programs,
+            hud_pieces,
         })
     }
 }
@@ -531,6 +649,66 @@ mod tests {
                 .unwrap()
                 .game_problem(version("0.0.1")),
             None
+        );
+    }
+
+    const UI: &str = "[[programs]]\nfile = \"ui.wasm\"\napi = 2\nkind = \"interface\"\n";
+
+    #[test]
+    fn hud_pieces_and_inputs_are_read_and_checked() {
+        let m = Manifest::parse(&format!(
+            "{GOOD}[[programs]]\nfile = \"ui.wasm\"\napi = 2\nkind = \"interface\"\n\
+             hud_inputs = [\"damage\", \"speed\"]\n\
+             [[hud_pieces]]\nid = \"damage\"\nname = \"Damage\"\nper_player = true\n\
+             [[hud_pieces]]\nid = \"clock\"\nname = \"Clock\"\ndefault_on = false\n"
+        ))
+        .unwrap();
+        assert_eq!(
+            m.programs[0].hud_inputs,
+            rc2k_program::hud::INPUT_DAMAGE | rc2k_program::hud::INPUT_SPEED
+        );
+        let pieces: Vec<_> = m
+            .hud_pieces
+            .iter()
+            .map(|p| (p.id.as_str(), p.per_player, p.default_on))
+            .collect();
+        assert_eq!(pieces, [("damage", true, true), ("clock", false, false)]);
+        assert!(Manifest::parse(GOOD).unwrap().hud_pieces.is_empty());
+    }
+
+    #[test]
+    fn hud_pieces_need_an_interface_program_and_fit_the_pages() {
+        let piece = |id: &str| format!("[[hud_pieces]]\nid = \"{id}\"\nname = \"N\"\n");
+        for bad in [
+            // No interface program.
+            piece("a"),
+            // Twice.
+            format!("{UI}{}{}", piece("a"), piece("a")),
+            // An id the game does not take.
+            format!("{UI}{}", piece("A b")),
+            // An input that is none.
+            "[[programs]]\nfile = \"ui.wasm\"\napi = 2\nkind = \"interface\"\nhud_inputs = [\"fuel\"]\n"
+                .to_owned(),
+            // Inputs of a course builder.
+            "[[programs]]\nfile = \"b.wasm\"\napi = 1\nhud_inputs = [\"damage\"]\n".to_owned(),
+            // Four pieces do not fit the HUD page's twelve rows.
+            format!(
+                "{UI}{}{}{}{}",
+                piece("a"),
+                piece("b"),
+                piece("c"),
+                piece("d")
+            ),
+        ] {
+            assert!(Manifest::parse(&format!("{GOOD}{bad}")).is_err(), "{bad}");
+        }
+        let three = format!("{UI}{}{}{}", piece("a"), piece("b"), piece("c"));
+        assert_eq!(
+            Manifest::parse(&format!("{GOOD}{three}"))
+                .unwrap()
+                .hud_pieces
+                .len(),
+            3
         );
     }
 }

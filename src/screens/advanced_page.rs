@@ -205,6 +205,9 @@ fn draw_mods(
     let own = |n: u32| own_text(o.strings, n);
     let rows = crate::mods::rows();
     if let Some(place) = advanced_items::open_mod().filter(|&place| place < rows.len()) {
+        if advanced_items::hud_open() {
+            return draw_mod_hud(o, canvas, place);
+        }
         return draw_mod_settings(o, canvas, place, &rows[place]);
     }
     let shown = mods_on_page(n, rows.len());
@@ -307,6 +310,51 @@ fn draw_mods(
     Ok(())
 }
 
+/// The HUD page of the mod at `place`: four rows for each of its pieces (who sees it, its size and
+/// how far it is moved across and down), the piece's name on the first.
+fn draw_mod_hud(
+    o: crate::owners::Owners<'static>,
+    canvas: &mut dyn Canvas,
+    place: usize,
+) -> Result<(), Refused> {
+    use crate::screens::game_screen::SettingsScreen;
+    use rc2k_core::programs::hud::options::Row;
+    let own = |n: u32| own_text(o.strings, n);
+    let pieces = crate::mods::hud_pieces_at(place);
+    let lines = pieces.len() * Row::ALL.len();
+    for slot in 0..ROW_SLOTS {
+        let hidden = slot >= lines;
+        let name = if hidden { id::BLANK } else { id::MODS_ROW };
+        set_look(o.menus, 2 + slot as u32, shown_look(name), hidden)?;
+        crate::menu::item_at::item_at(o.menus, 2 + slot as u32)?
+            .update(|item| item.sprites = ItemSprite::Sprite(SETTING_SPRITE));
+    }
+    set_turn_button(o, id::MODS_BUTTON)?;
+    let mut values = Vec::new();
+    for piece in &pieces {
+        let choice = crate::programs::hud::choice(piece);
+        for row in Row::ALL {
+            let label = match row {
+                Row::Players => shorten(&piece.def.name, MOD_LINE_CHARS - 8),
+                Row::Scale => String::from_utf8_lossy(&own(id::MODS_HUD_SIZE)).into_owned(),
+                Row::X => String::from_utf8_lossy(&own(id::MODS_HUD_ACROSS)).into_owned(),
+                Row::Y => String::from_utf8_lossy(&own(id::MODS_HUD_DOWN)).into_owned(),
+            };
+            let mut line = crate::files::ansi_bytes(&shorten(&label, MOD_LINE_CHARS - 8));
+            line.extend(b" - ");
+            line.extend(crate::files::ansi_bytes(
+                &choice.shown(row, piece.def.per_player),
+            ));
+            values.push(line);
+        }
+    }
+    let notes = vec![own(id::MODS_HUD_HELP)];
+    let mut screen = SettingsScreen::new(canvas, o);
+    rc2k_core::screens::settings_pages::advanced(&mut screen, &values)?;
+    rc2k_core::screens::settings_pages::advanced_notes(&mut screen, &notes)?;
+    Ok(())
+}
+
 /// The state of a mod as the list words it.
 fn state_text(o: crate::owners::Owners<'static>, status: &crate::mods::Status) -> Vec<u8> {
     let own = |n: u32| own_text(o.strings, n);
@@ -330,7 +378,8 @@ fn draw_mod_settings(
     use crate::screens::game_screen::SettingsScreen;
     let own = |n: u32| own_text(o.strings, n);
     let settings = crate::mods::settings_of(place);
-    let lines = 1 + settings.len();
+    let pieces = crate::mods::hud_pieces_at(place);
+    let lines = 1 + settings.len() + usize::from(!pieces.is_empty());
     for slot in 0..ROW_SLOTS {
         let hidden = slot >= lines;
         let name = if hidden { id::BLANK } else { id::MODS_ROW };
@@ -370,6 +419,16 @@ fn draw_mod_settings(
         ));
         line.extend(b" - ");
         line.extend(value);
+        values.push(line);
+    }
+    // The row that opens the pieces of HUD, and how many there are.
+    if !pieces.is_empty() {
+        let on = pieces
+            .iter()
+            .filter(|piece| crate::programs::hud::choice(piece).is_on())
+            .count();
+        let mut line = own(id::MODS_HUD);
+        line.extend(format!(" - {on}/{}", pieces.len()).bytes());
         values.push(line);
     }
     let mut notes = Vec::new();

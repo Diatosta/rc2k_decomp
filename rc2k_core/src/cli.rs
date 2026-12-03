@@ -305,6 +305,12 @@ pub const SWITCHES: &[Switch] = &[
         Group::Machine,
     ),
     switch(
+        "--mod-hud",
+        None,
+        "draw the mods' HUD in the video of --render-replay (without it the video has none, as it always had)",
+        Group::Machine,
+    ),
+    switch(
         "--instance",
         Some("<1 .. 8>"),
         "run as that instance of this folder, beside the others: its own var and savedata folders (instances/<n>/, the first start copying var), log and lock; --instance 1 is the folder's own",

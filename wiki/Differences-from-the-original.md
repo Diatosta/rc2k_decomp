@@ -16,6 +16,7 @@ the switches of the command line are on [Running and options](Running-and-option
 - **Wide screens and any resolution**, 32:9 included, a window you can resize freely, with full
   screen and borderless modes (Alt+Enter): [Graphics and the screen](#graphics-and-the-screen).
 - **Replacement textures of any size**: a texture's picture replaced by a larger one (`TX0900.png`, or the PCX itself at a larger size) drawn by the GPU renderer: [Graphics and the screen](#graphics-and-the-screen).
+- **Mods can draw HUD pieces** over the race for each player (flat shapes, anchored to the screen's corners and edges at any width, switched, scaled and moved on the mod's page): [Racing and the HUD](#racing-and-the-hud).
 - **The GPU renderer and a 3D resolution up to 200 %**: [Graphics and the screen](#graphics-and-the-screen).
 - **Frame rates above 100** (smooth frames), a frame limit: [Frame rate](#frame-rate).
 - **Full play with a pad**, with the controller's own button pictures, profiles per controller,
@@ -260,6 +261,7 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
 - The **computer drivers are shuffled** at a championship's start as the game meant, and a
   race's other **hidden slips** were put right ([Fixed bugs](Fixed-bugs)).
 - A race can start straight from the command line ([Running and options](Running-and-options)).
+- A **mod's HUD pieces** are drawn after the game's own HUD, for each player's view (the whole screen, or the player's part of a split screen), anchored to the view's corners, edges and middle so they keep to them on any screen; the mod's page lists each piece with who sees it, its size and its place ([Mod programs](Mod-programs#the-mods-hud)). Without such a mod the frame is the game's alone.
 
 ## Replays
 

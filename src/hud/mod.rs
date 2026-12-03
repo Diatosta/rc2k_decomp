@@ -33,6 +33,7 @@ mod layout_1;
 mod layout_2;
 pub(crate) mod layout_common;
 mod layout_many;
+pub(crate) mod mod_batch;
 pub(crate) mod overlay_pass;
 pub(crate) mod overlay_states;
 pub(crate) mod owner;

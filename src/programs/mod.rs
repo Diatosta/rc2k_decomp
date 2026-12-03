@@ -18,6 +18,7 @@
 pub(crate) mod answers;
 pub(crate) mod content;
 pub(crate) mod game_files;
+pub(crate) mod hud;
 pub(crate) mod interface;
 #[cfg(test)]
 mod interface_tests;

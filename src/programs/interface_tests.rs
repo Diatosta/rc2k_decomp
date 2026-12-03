@@ -107,8 +107,13 @@ const ANSWER_AT: usize = 32768;
 
 /// An answer that is `reply` at `REPLY_AT`.
 fn gives(reply: &[u8]) -> String {
+    gives_at(REPLY_AT, reply)
+}
+
+/// An answer that is `reply` kept at `at`.
+fn gives_at(at: usize, reply: &[u8]) -> String {
     format!(
-        "(i32.store (local.get $out) (i32.const {REPLY_AT}))
+        "(i32.store (local.get $out) (i32.const {at}))
          (i32.store offset=4 (local.get $out) (i32.const {}))
          (i32.const 0)",
         reply.len()
@@ -118,7 +123,26 @@ fn gives(reply: &[u8]) -> String {
 /// An API 2 module: the init block, the reply, the arguments of a query; `init` and `call` are
 /// bodies (`$in $len $out`, `call` also `$handler`).
 fn module(init_block: &[u8], reply: &[u8], init: &str, call: &str) -> Vec<u8> {
+    module_with(init_block, reply, None, init, call)
+}
+
+/// Where a second reply is kept.
+const SECOND_REPLY_AT: usize = 12288;
+
+/// `module` with a second reply at `SECOND_REPLY_AT`.
+fn module_with(
+    init_block: &[u8],
+    reply: &[u8],
+    second: Option<&[u8]>,
+    init: &str,
+    call: &str,
+) -> Vec<u8> {
     let init_len = init_block.len();
+    // The stub mod of the second reply never frees what the game gives it: room for a long race.
+    let pages = if second.is_some() { 64 } else { 2 };
+    let second_data = second.map_or_else(String::new, |bytes| {
+        format!(r#"(data (i32.const {SECOND_REPLY_AT}) "{}")"#, lit(bytes))
+    });
     let text = format!(
         r#"(module
   (import "rc2k" "read" (func $read (param i32 i32 i64 i32 i32) (result i32)))
@@ -127,10 +151,11 @@ fn module(init_block: &[u8], reply: &[u8], init: &str, call: &str) -> Vec<u8> {
   (import "rc2k" "progress" (func $progress (param i32 i32) (result i32)))
   (import "rc2k" "fail" (func $fail (param i32 i32) (result i32)))
   (import "rc2k" "query" (func $query (param i32 i32 i32 i32 i32 i32) (result i32)))
-  (memory (export "memory") 2)
+  (memory (export "memory") {pages})
   (data (i32.const {INIT_AT}) "{init_data}")
   (data (i32.const {REPLY_AT}) "{reply_data}")
   (data (i32.const {ARGS_AT}) "{args_data}")
+  {second_data}
   (global $brk (mut i32) (i32.const 65536))
   (func (export "rc2k_api") (result i32) i32.const 2)
   (func (export "rc2k_alloc") (param $n i32) (result i32) (local $p i32)
@@ -166,6 +191,7 @@ fn hud_registered() -> Vec<u8> {
 }
 
 fn spec(id: &str, wasm: Vec<u8>) -> Spec {
+    let wasm_has_piece = wasm.windows(6).any(|w| w == b"damage");
     Spec {
         mod_id: id.to_owned(),
         mod_name: format!("The {id} mod"),
@@ -176,6 +202,13 @@ fn spec(id: &str, wasm: Vec<u8>) -> Spec {
         world: 0,
         files: || Box::new(NoFiles),
         watch: None,
+        // The manifest of the tests' mods lists the piece their programs register, if any (its
+        // name is in the module's registration data).
+        pieces: if wasm_has_piece {
+            vec!["damage".to_owned()]
+        } else {
+            Vec::new()
+        },
     }
 }
 
@@ -330,6 +363,38 @@ fn a_program_that_registers_for_another_kinds_event_is_stopped_at_its_start_nami
     // Off stays off, with no further notice.
     assert_eq!(host.call("bad", &hud_call(), &mut sources), CallResult::Off);
     assert!(host.take_notices().is_empty());
+}
+
+#[test]
+fn the_programs_hud_handlers_are_the_manifests_pieces() {
+    for (name, pieces, expect) in [
+        ("extra handler", vec![], "does not list"),
+        (
+            "missing handler",
+            vec!["damage".to_owned(), "clock".to_owned()],
+            "no handler",
+        ),
+    ] {
+        let mut s = spec(
+            "p",
+            module(
+                &hud_registered(),
+                &empty_block(),
+                "",
+                &gives(&empty_block()),
+            ),
+        );
+        s.pieces = pieces;
+        let mut host = InterfaceHost::new(Arc::new(Interpreter::new()));
+        host.reload(vec![s]);
+        assert_eq!(
+            host.call("p", &hud_call(), &mut sources),
+            CallResult::Off,
+            "{name}"
+        );
+        let why = stopped(&host, "p");
+        assert!(why.contains(expect), "{name}: {why}");
+    }
 }
 
 #[test]
@@ -537,4 +602,218 @@ fn a_watched_file_that_changes_drops_the_instance_and_a_failed_build_stops_it() 
     assert_eq!(host.call("w", &hud_call(), &mut sources), CallResult::Off);
     assert_eq!(host.take_notices().len(), 1);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The draw list of `n` rectangles.
+fn rects(n: usize) -> Vec<u8> {
+    let commands: Vec<DrawCmd> = (0..n)
+        .map(|k| DrawCmd::Rect {
+            rect: RectF {
+                x: (k % 20) as f32 * 8.0,
+                y: (k / 20) as f32 * 8.0,
+                w: 6.0,
+                h: 6.0,
+            },
+            color: [200, 40, 40, 255],
+        })
+        .collect();
+    let mut block = BlockWriter::new();
+    write_draw_list(&commands, &mut block).unwrap();
+    block.finish()
+}
+
+/// The cost of a HUD frame's call of a program that does nothing, per size of its list, with a
+/// guest that also spends `spin` loop turns first (the call's allowance ends somewhere
+/// between 20 000 and 40 000 turns): the numbers of the table in the wiki's "Mod programs" page. Run with
+/// `cargo test --release -p rc2k_decomp --lib -- --ignored --nocapture measure_hud_call`.
+#[test]
+#[ignore = "a measurement, not a check"]
+fn measure_hud_call_costs() {
+    use rc2k_core::programs::hud::geometry::shapes_of;
+    use rc2k_core::programs::hud::view::{Style, ViewBox};
+    println!("rects  spin    call us   shapes us");
+    for (count, spin) in [
+        (1, 0),
+        (40, 0),
+        (120, 0),
+        (40, 20_000),
+        (40, 30_000),
+        (40, 40_000),
+    ] {
+        let reply = rects(count);
+        let call = format!(
+            "(local $i i32) (local.set $i (i32.const {spin}))
+             (block (loop (br_if 1 (i32.eqz (local.get $i)))
+               (local.set $i (i32.sub (local.get $i) (i32.const 1))) (br 0)))
+             {}",
+            gives(&reply)
+        );
+        let mut host = host("m", module(&hud_registered(), &reply, "(nop)", &call));
+        // The first call makes the instance; one over the allowance is refused.
+        if !matches!(
+            host.call("m", &hud_call(), &mut sources),
+            CallResult::Reply(_)
+        ) {
+            println!("{count:5}  {spin:6}  over the allowance of a frame");
+            continue;
+        }
+        let turns = 2000;
+        let began = Instant::now();
+        let mut last = None;
+        for _ in 0..turns {
+            last = Some(host.call("m", &hud_call(), &mut sources));
+        }
+        let call_us = began.elapsed().as_secs_f64() * 1e6 / f64::from(turns);
+        let Some(CallResult::Reply(Decoded::Draw(list))) = last else {
+            panic!("no list");
+        };
+        let view = ViewBox::new(
+            [0, 0, 1920, 1080],
+            [0, 0, 1920, 1080],
+            rc2k_core::hud::anchor::BoxRatio::Full,
+        )
+        .unwrap();
+        let began = Instant::now();
+        for _ in 0..turns {
+            std::hint::black_box(shapes_of(&list.commands, &view, &Style::PLAIN));
+        }
+        let shapes_us = began.elapsed().as_secs_f64() * 1e6 / f64::from(turns);
+        println!("{count:5}  {spin:6}  {call_us:8.1}  {shapes_us:9.1}");
+    }
+}
+
+/// The folder of a stub HUD mod, for looking at what the game draws from a program: one piece for
+/// each player with a mark at the nine anchors, one over the whole screen with a bar, an arc, a
+/// line, a clip and an added-up rectangle. Written where `A3_STUB_MOD` says; run with
+/// `A3_STUB_MOD=/some/folder cargo test --release -p rc2k_decomp --lib -- --ignored write_stub_hud_mod`.
+#[test]
+#[ignore = "writes a mod for a look at the screen, not a check"]
+fn write_stub_hud_mod() {
+    use rc2k_program::draw::{Anchor, Blend, HAnchor, Point, VAnchor, Valid};
+    let Some(folder) = std::env::var_os("A3_STUB_MOD") else {
+        panic!("A3_STUB_MOD names the folder to write the mod in");
+    };
+    let rect = |x: f32, y: f32, w: f32, h: f32, color: [u8; 4]| DrawCmd::Rect {
+        rect: RectF { x, y, w, h },
+        color,
+    };
+    let mut marks = Vec::new();
+    let colours = [
+        [255, 0, 0, 255],
+        [0, 255, 0, 255],
+        [0, 0, 255, 255],
+        [255, 255, 0, 255],
+        [255, 255, 255, 255],
+        [0, 255, 255, 255],
+        [255, 0, 255, 255],
+        [255, 128, 0, 255],
+        [128, 128, 128, 255],
+    ];
+    for (n, (h, v)) in [HAnchor::Left, HAnchor::Centre, HAnchor::Right]
+        .into_iter()
+        .flat_map(|h| {
+            [VAnchor::Top, VAnchor::Middle, VAnchor::Bottom]
+                .into_iter()
+                .map(move |v| (h, v))
+        })
+        .enumerate()
+    {
+        // The mark lies inside the view whichever side its anchor is on.
+        let x = match h {
+            HAnchor::Left => 4.0,
+            HAnchor::Centre => -15.0,
+            HAnchor::Right => -34.0,
+        };
+        let y = match v {
+            VAnchor::Top => 4.0,
+            VAnchor::Middle => -15.0,
+            VAnchor::Bottom => -34.0,
+        };
+        marks.push(DrawCmd::Anchor(Anchor { h, v }));
+        marks.push(rect(x, y, 30.0, 30.0, colours[n]));
+    }
+    marks.push(DrawCmd::Meta {
+        valid: Valid::Static,
+        rate_divisor: 1,
+    });
+    let bar = vec![
+        DrawCmd::Anchor(Anchor {
+            h: HAnchor::Centre,
+            v: VAnchor::Bottom,
+        }),
+        rect(-100.0, -60.0, 200.0, 16.0, [0, 200, 0, 160]),
+        DrawCmd::Arc {
+            centre: Point { x: 0.0, y: -110.0 },
+            r0: 30.0,
+            r1: 50.0,
+            a0: 0.0,
+            a1: core::f32::consts::PI,
+            color: [40, 80, 255, 220],
+        },
+        DrawCmd::Line {
+            from: Point {
+                x: -120.0,
+                y: -150.0,
+            },
+            to: Point {
+                x: 120.0,
+                y: -190.0,
+            },
+            width: 6.0,
+            color: [255, 255, 255, 255],
+        },
+        DrawCmd::Poly {
+            points: vec![
+                Point { x: 130.0, y: -80.0 },
+                Point { x: 170.0, y: -80.0 },
+                Point {
+                    x: 150.0,
+                    y: -120.0,
+                },
+            ],
+            color: [255, 200, 0, 255],
+        },
+        DrawCmd::Clip(RectF {
+            x: -200.0,
+            y: -40.0,
+            w: 100.0,
+            h: 30.0,
+        }),
+        rect(-260.0, -60.0, 300.0, 100.0, [255, 0, 0, 200]),
+        DrawCmd::EndClip,
+        DrawCmd::Blend(Blend::Add),
+        rect(100.0, -40.0, 90.0, 30.0, [80, 80, 80, 255]),
+        DrawCmd::Meta {
+            valid: Valid::Every,
+            rate_divisor: 1,
+        },
+    ];
+    let block = |commands: &[DrawCmd]| {
+        let mut block = BlockWriter::new();
+        write_draw_list(commands, &mut block).unwrap();
+        block.finish()
+    };
+    let (marks, bar) = (block(&marks), block(&bar));
+    assert!(marks.len() < SECOND_REPLY_AT - REPLY_AT && bar.len() < 8000);
+    let init = registrations(&[
+        (Event::HudFrame, 1, Param::Piece("corners".into())),
+        (Event::HudFrame, 2, Param::Piece("bar".into())),
+    ]);
+    let call = format!(
+        "(if (result i32) (i32.eq (local.get $handler) (i32.const 1)) (then {}) (else {}))",
+        gives(&marks),
+        gives_at(SECOND_REPLY_AT, &bar)
+    );
+    let wasm = module_with(&init, &marks, Some(&bar), "(nop)", &call);
+    let folder = std::path::PathBuf::from(folder);
+    std::fs::create_dir_all(folder.join("programs")).unwrap();
+    std::fs::write(folder.join("programs/ui.wasm"), wasm).unwrap();
+    std::fs::write(
+        folder.join("mod.toml"),
+        "id = \"stubhud\"\nname = \"Stub HUD\"\nversion = \"1.0.0\"\nauthor = \"test\"\n\
+         [[programs]]\nfile = \"programs/ui.wasm\"\napi = 2\nkind = \"interface\"\nhud_inputs = [\"speed\"]\n\
+         [[hud_pieces]]\nid = \"corners\"\nname = \"Corners\"\nper_player = true\n\
+         [[hud_pieces]]\nid = \"bar\"\nname = \"Bar\"\n",
+    )
+    .unwrap();
 }

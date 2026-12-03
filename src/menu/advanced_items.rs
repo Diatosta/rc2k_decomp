@@ -29,6 +29,14 @@ static MODS_PAGE: AtomicBool = AtomicBool::new(false);
 static OPEN_MOD: AtomicUsize = AtomicUsize::new(NO_MOD);
 const NO_MOD: usize = usize::MAX;
 
+/// Whether the open mod's page shows its HUD pieces instead of its settings.
+static HUD_OPEN: AtomicBool = AtomicBool::new(false);
+
+/// Whether the open mod's page shows its HUD pieces.
+pub fn hud_open() -> bool {
+    HUD_OPEN.load(Ordering::Relaxed)
+}
+
 /// The mods' page waits for the mod to remove: the next mod chosen (Enter) is removed, after the
 /// question.
 static REMOVING: AtomicBool = AtomicBool::new(false);
@@ -54,6 +62,9 @@ pub(super) fn escape_goes_back(o: Owners<'static>) -> Result<bool, Refused> {
     if REMOVING.swap(false, Ordering::Relaxed) {
         return Ok(true);
     }
+    if close_hud(o) {
+        return Ok(true);
+    }
     if open_mod().is_none() {
         return Ok(false);
     }
@@ -63,6 +74,7 @@ pub(super) fn escape_goes_back(o: Owners<'static>) -> Result<bool, Refused> {
 
 /// The screen has been left: no mod's page stays open for the next screen's Escape.
 pub(super) fn close() {
+    HUD_OPEN.store(false, Ordering::Relaxed);
     OPEN_MOD.store(NO_MOD, Ordering::Relaxed);
     REMOVING.store(false, Ordering::Relaxed);
 }
@@ -71,6 +83,9 @@ pub(super) fn close() {
 /// on the part the mod is on.
 pub(super) fn turn_page(o: Owners<'static>) -> Result<(), Refused> {
     REMOVING.store(false, Ordering::Relaxed);
+    if close_hud(o) {
+        return Ok(());
+    }
     if let Some(place) = open_mod() {
         let (page, slot) = mod_row(place);
         PAGE.store(page, Ordering::Relaxed);
@@ -87,6 +102,17 @@ pub(super) fn turn_page(o: Owners<'static>) -> Result<(), Refused> {
         Ordering::Relaxed,
     );
     Ok(())
+}
+
+/// The HUD page of the open mod, if it shows, goes back to the mod's page with the HUD row
+/// highlighted (true: it was open).
+fn close_hud(o: Owners<'static>) -> bool {
+    if !HUD_OPEN.swap(false, Ordering::Relaxed) {
+        return false;
+    }
+    let row = open_mod().map_or(0, |place| 1 + crate::mods::settings_of(place).len());
+    o.menus.screens.loop_flags.write().item = FIRST_ROW_ITEM + row as u32;
+    true
 }
 
 /// What the page shows and what the game and the files have been given so far.
@@ -159,6 +185,7 @@ pub(super) fn open(o: Owners<'static>, mods: bool) {
     MODS_PAGE.store(mods, Ordering::Relaxed);
     PAGE.store(if mods { FIRST_MODS_PART } else { 0 }, Ordering::Relaxed);
     OPEN_MOD.store(NO_MOD, Ordering::Relaxed);
+    HUD_OPEN.store(false, Ordering::Relaxed);
     REMOVING.store(false, Ordering::Relaxed);
     let title = &o.menus.tables.menus.labels.advanced_labels;
     title.set(crate::menu::menus_store::LabelData {
@@ -280,12 +307,37 @@ fn step_open_mod(o: Owners<'static>, row: u8, up: bool) -> Result<(), Refused> {
     let Some(place) = open_mod() else {
         return Ok(());
     };
+    if hud_open() {
+        return step_hud(o, place, row, up);
+    }
     if row == 0 {
         crate::mods::toggle(place);
         return apply_mods(o);
     }
+    let settings = crate::mods::settings_of(place).len();
+    if usize::from(row) == 1 + settings && !crate::mods::hud_pieces_at(place).is_empty() {
+        // The row of the HUD pieces opens their page.
+        HUD_OPEN.store(true, Ordering::Relaxed);
+        o.menus.screens.loop_flags.write().item = FIRST_ROW_ITEM;
+        return Ok(());
+    }
     crate::mods::step_setting(place, usize::from(row) - 1, up);
     crate::mods::apply_values(o)?;
+    reload_background(o)
+}
+
+/// A key on a row of the HUD page of the mod at `place`: four rows for each piece, in the order of
+/// `Row::ALL`.
+fn step_hud(o: Owners<'static>, place: usize, row: u8, up: bool) -> Result<(), Refused> {
+    use rc2k_core::programs::hud::options::Row;
+    let pieces = crate::mods::hud_pieces_at(place);
+    let (piece, field) = (
+        usize::from(row) / Row::ALL.len(),
+        usize::from(row) % Row::ALL.len(),
+    );
+    if let Some(piece) = pieces.get(piece) {
+        crate::programs::hud::step_choice(piece, Row::ALL[field], up);
+    }
     reload_background(o)
 }
 
@@ -339,7 +391,7 @@ pub(super) fn choose(o: Owners<'static>, row: u8) -> Result<(), Refused> {
             }
             match crate::mods::rows().get(place) {
                 // A mod with settings opens its page, where it is switched with the first row.
-                Some(mod_row) if mod_row.settings > 0 => {
+                Some(mod_row) if mod_row.settings > 0 || mod_row.hud_pieces > 0 => {
                     OPEN_MOD.store(place, Ordering::Relaxed);
                     o.menus.screens.loop_flags.write().item = FIRST_ROW_ITEM;
                 }

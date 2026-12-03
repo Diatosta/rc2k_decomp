@@ -8,6 +8,7 @@ pub mod answers;
 pub mod control;
 pub mod course;
 pub mod host;
+pub mod hud;
 pub mod interface;
 pub mod key;
 pub mod limits;

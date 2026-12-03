@@ -688,6 +688,7 @@ pub fn draw_race_scene(race: &Race, o: crate::owners::Owners<'static>) -> Result
             o.scene,
             o.gfx,
             o.net,
+            o,
         )?;
     }
     crate::race::skid_laying::lay_skidmarks_if_on(race)?;

@@ -32,14 +32,17 @@ pub enum Area {
     Language,
     /// Record tables, car and stage data, times, effects: anything else.
     Tables,
-    /// A mod's programs (WebAssembly modules): what they build is play, so they are hashed.
+    /// A mod's programs that build courses (WebAssembly modules): what they build is play, so
+    /// they are hashed.
     Programs,
+    /// A mod's interface programs (menus, pages, HUD): presentation only, never hashed.
+    Interface,
 }
 
 impl Area {
     /// Every area, in the order that numbers them (`bit`): never reordered, replays and saved games
     /// keep the numbers.
-    pub const ALL: [Area; 13] = [
+    pub const ALL: [Area; 14] = [
         Area::Courses,
         Area::CarModels,
         Area::SceneryModels,
@@ -53,6 +56,7 @@ impl Area {
         Area::Language,
         Area::Tables,
         Area::Programs,
+        Area::Interface,
     ];
 
     /// The area's bit in a set of areas kept in a file.
@@ -114,6 +118,7 @@ impl Area {
             Area::Language => "language files",
             Area::Tables => "data files",
             Area::Programs => "programs",
+            Area::Interface => "interface programs",
         }
     }
 }

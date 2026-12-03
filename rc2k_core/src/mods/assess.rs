@@ -242,7 +242,20 @@ pub fn assess(found: &Found<'_>, base_len: usize, read: &mut Read<'_>) -> Result
         }
     }
     let behaviour = behaviour_files(&own, read)?;
-    let base_fingerprint = fingerprint(behaviour.iter().map(|(k, b)| (k.as_str(), b.as_slice())));
+    // An interface program only draws and offers menus: it is no play data, so it is not hashed.
+    let interface_files: Vec<String> = manifest
+        .programs
+        .iter()
+        .filter(|p| p.kind == Kind::Interface)
+        .map(|p| p.file.clone())
+        .collect();
+    let interface = |key: &str| interface_files.iter().any(|f| f == key);
+    let base_fingerprint = fingerprint(
+        behaviour
+            .iter()
+            .filter(|(k, _)| !interface(k))
+            .map(|(k, b)| (k.as_str(), b.as_slice())),
+    );
     if let Some(why) = stage::files_problem(own.iter().map(|(_, k)| k.as_str())) {
         return Err(why);
     }
@@ -256,7 +269,11 @@ pub fn assess(found: &Found<'_>, base_len: usize, read: &mut Read<'_>) -> Result
     let mut holds: Vec<(Area, usize)> = Vec::new();
     let stand_for = variant_files.iter().map(|f| &f.key);
     for key in own.iter().map(|(_, k)| *k).chain(stand_for) {
-        let area = Area::of(key);
+        let area = if interface(key) {
+            Area::Interface
+        } else {
+            Area::of(key)
+        };
         match holds.iter_mut().find(|(a, _)| *a == area) {
             Some((_, n)) => *n += 1,
             None => holds.push((area, 1)),
@@ -553,6 +570,34 @@ mod tests {
         let none = run("night", MANIFEST, &["files/a/tx1.pcx"]).unwrap();
         assert_ne!(with.fingerprint, none.fingerprint);
         assert!(none.programs.is_empty());
+    }
+
+    #[test]
+    fn an_interface_program_is_no_play_data() {
+        let manifest = "id = \"night\"\nname = \"Night\"\nversion = \"1.0.0\"\nauthor = \"A\"\n\
+             [[programs]]\nfile = \"programs/ui.wasm\"\napi = 2\nkind = \"interface\"\n";
+        let ui = run("night", manifest, &["programs/ui.wasm", "files/a/tx1.pcx"]).unwrap();
+        let none = run("night", MANIFEST, &["files/a/tx1.pcx"]).unwrap();
+        // The same fingerprint as a mod with the pictures alone; the module is still hashed.
+        assert_eq!(ui.fingerprint, none.fingerprint);
+        assert_eq!(ui.programs.len(), 1);
+        assert_eq!(holds_text(&ui.holds), "1 pictures, 1 interface programs");
+        assert!(
+            !ui.holds
+                .iter()
+                .any(|(area, _)| area.changes_play() || *area == Area::Programs)
+        );
+        // A course builder next to it still counts.
+        let both = "id = \"night\"\nname = \"Night\"\nversion = \"1.0.0\"\nauthor = \"A\"\n\
+             [[programs]]\nfile = \"programs/ui.wasm\"\napi = 2\nkind = \"interface\"\n\
+             [[programs]]\nfile = \"programs/build.wasm\"\napi = 2\nkind = \"course_builder\"\n";
+        let mixed = run(
+            "night",
+            both,
+            &["programs/ui.wasm", "programs/build.wasm", "files/a/tx1.pcx"],
+        )
+        .unwrap();
+        assert_ne!(mixed.fingerprint, none.fingerprint);
     }
 
     #[test]

@@ -191,8 +191,66 @@ What the queries are answered from is in place, still unused by any program:
   hashed, its instance dropped (its memory is lost, the mod's store is not) and made again from the new file at the
   next call, in a menu or in a race; a build that does not load or start shows its own notice and the mod's programs
   stay off until the file changes again.
-- **Not yet:** the HUD's rate limits and the 1.5 ms average cap, drawing the notice in the menus, and the hash of a
-  program that only presents leaving the mod's fingerprint (it counts as play data today).
+- **Not yet:** drawing the notice in the menus.
+- **Presentation is not play.** A mod whose programs are all `interface` (and that has no other play data) has the
+  fingerprint of a mod with its pictures alone: its records, replays and saved games are those of the game, a replay
+  made with it plays without it, and it does not change who can play together. A `course_builder` program still counts
+  as play data. (The module's hash is still shown on the mods page.)
+
+### The mods' HUD
+
+A mod lists its pieces of HUD in `mod.toml` (`[[hud_pieces]]`, at most three: an `id`, a `name`, `per_player`,
+`default_on`) and its interface program registers a `hud.frame` handler for each piece, and for no other: a piece with
+no handler, or a handler for a piece the manifest does not list, stops the program at its start. A program's
+`[[programs]]` entry says which parts of the race the pieces are told of (`hud_inputs`: `damage`, `speed`, `times`,
+`position`); a part it did not ask for is empty.
+
+- **When.** Each frame of a race or a replay, after the game's own HUD and before the notice strips of the cars, for
+  each player's view: a piece with `per_player` is called for each view it is on for, any other piece once, drawn over
+  the whole screen. The call is made on the game's thread; the render thread only sees the checked list.
+- **Told.** One `IN_HUD_VIEW` record (`rc2k_program::hud::HudView`: the player, the view's size in units, its part and safe
+  inset, the aspect, the frame number, the milliseconds since the piece was last called, replay or race, the camera and
+  the weather, then the slot of the car the view follows) and one `IN_HUD_CAR` record for each car of the race
+  (`CarState`, with the parts the program asked for in `hud_inputs`).
+- **Where.** The program never learns the real resolution. Each view (the whole screen, or a player's part of a split
+  screen) is 600 units high; its width follows the part's shape inside the HUD box the player chose (800 at 4:3, about
+  1067 at 16:9) and inside the area a phone's notch leaves free. A list's `Anchor` command says whether its
+  coordinates are measured from the left, centre or right and the top, middle or bottom of that view, so a piece
+  keeps to its corner at any width. Nothing is drawn outside the player's part. Angles are radians, 0 along +x and
+  growing downwards on the screen.
+- **What.** Rectangles, lines (with a width), convex polygons and ring segments are drawn, in order, as flat colours
+  with alpha (or added to what is behind, with `Blend`), cut to the clips; the vertex budget is 512 a view. Pictures
+  and texts are checked and counted but **not drawn yet** (they need texture slots of their own); the log says so once
+  for each piece.
+- **How often.** A list says how long it is good for (`Meta`): `Static` (never called again until the view's size, the
+  player's choices or the mods change), `UntilChange(parts)` (called when a figure of those parts of the race
+  changes), `Frames(n)`, or every frame. A program may ask for a slower rate (`rate_divisor`). Whatever it asks, the game
+  keeps the average time of a mod's HUD calls over 60 frames: past 1.5 ms it halves the rate the mod is called at (to
+  a least of every 8th frame) and shows a notice once. A frame that is refused is not drawn and the earlier list is not
+  put in its place; the third in 120 stops the mod's programs (as above).
+- **The player's choices**, on the mod's page (Enter on a mod with pieces; the row "HUD" opens a page of four rows for
+  each piece): who sees it (off, all players, or one player), its size (50 to 200 %) and how far it is moved across and
+  down (up to 400 units either way). They are kept in `var/rc2k_mod_hud.toml`, a table for each `mod:piece`; nothing
+  of them is in a replay.
+- **Replays.** The HUD is presentation only: it is not in a replay, and a replay is watched with the HUD of the mods
+  the list has on, whether or not it was made with them. `--render-replay` leaves it out unless `--mod-hud` is given, so
+  a render is what it was.
+- **What a call costs** (a program that draws nothing itself, so the figures are the game's side: the call, the checks of
+  the list and its shapes; measured with a stub program, `measure_hud_call_costs` in the host's tests, 2026-12-03):
+
+  | List | Call and checks | Shapes | Machine |
+  | --- | --- | --- | --- |
+  | 1 rectangle | 0.5 us | 0.1 us | Dell (i5-1335U) |
+  | 40 rectangles | 1.4 us | 3.6 us | Dell |
+  | 120 rectangles (480 vertices) | 3.4 us | 10.8 us | Dell |
+  | 40 rectangles, the program spending 20 000 loop turns | 45 us | 3.6 us | Dell |
+  | the same, 40 000 turns (near the 400 000 instruction allowance) | 89 us | 3.5 us | Dell |
+  | the same on the PC (Ryzen 7 5800X, busy) | 80 to 160 us | 8 us | PC |
+
+  So a piece that uses its whole allowance costs about 0.1 ms a call and the game's own work for a full list about
+  0.02 ms: four views of the heaviest piece stay under the 1.5 ms soft cap with room to spare. The work laptop and the
+  handheld could not be reached for this lane.
+- **Not drawn:** while the race is waiting on a key (the pause), the game draws no race frame.
 
 Every check lives in `rc2k_core::programs::interface` (one decoder per reply) with the fuzz targets
 `program_registration`, `program_entries`, `program_action`, `program_page`, `program_draw`, `program_query` and

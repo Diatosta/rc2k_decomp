@@ -1,7 +1,7 @@
 //! The race frame's 2D pass: the players (`split`); `scene::depth_buffer_off`;
 //! `hud::overlay_states`; with `views` 2, a player whose car block's `view_covered` is set
 //! keeps only bit 0x40 of its HUD flags (put back after) and its start lights' icon width 0;
-//! `hud::draw_hud`; `scene::depth_buffer_on`; `scene::full_view_window`; render state 3 = 3;
+//! `hud::draw_hud`; the mods' HUD (`programs::hud`); `scene::depth_buffer_on`; `scene::full_view_window`; render state 3 = 3;
 //! `plain_first` and `plain_second` 1; `hud::draw_view_strips`; `scene::depth_buffer_off`;
 //! `scene::set_filters`.
 
@@ -35,6 +35,7 @@ pub fn overlay_pass(
     scene: &crate::scene::owner::Scene,
     gfx: &crate::gfx::owner::Gfx,
     net: &crate::net::owner::Net,
+    o: crate::owners::Owners<'static>,
 ) -> Result<(), Refused> {
     use crate::scene::depth_buffer_on::depth_buffer;
     race.frame.panel.borrow_mut().players = shown_layout(&race.shared);
@@ -69,6 +70,9 @@ pub fn overlay_pass(
     race.frame.panel.borrow_mut().hud_flags[1] = kept[1];
     race.frame.panel.borrow_mut().hud_flags[0] = kept[0];
     done?;
+    // The mods' pieces come after the game's own HUD, before the views' notice strips: a notice of
+    // the game is never under a mod's drawing.
+    crate::programs::hud::draw(o, race, hud, pen)?;
     depth_buffer(part, true);
     crate::scene::full_view_window::full_view_window(race, scene, system);
     crate::scene::set_render_state::set_render_state(part, 3, 3);

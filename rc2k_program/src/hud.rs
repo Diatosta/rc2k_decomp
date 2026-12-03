@@ -3,8 +3,9 @@
 //! The program gets only the parts of the snapshot it asked for (`INPUT_*`), so the copy stays
 //! small; what it did not ask for is empty or zero. Nothing here says anything of the machine.
 
-use crate::block::Fields;
-use crate::limits::{DAMAGE_GAUGES, MAX_SPLITS};
+use crate::block::{BlockError, BlockWriter, Fields};
+use crate::limits::{DAMAGE_GAUGES, MAX_HUD_CARS, MAX_SPLITS};
+use crate::tags::interface as tag;
 use crate::wire::Out;
 use alloc::vec::Vec;
 
@@ -180,6 +181,36 @@ impl CarState {
     }
 }
 
+/// Everything a `hud.frame` call is told: the view (one `IN_HUD_VIEW` record: the view's fields,
+/// then the slot of the car it follows) and each car it may show (one `IN_HUD_CAR` record each).
+#[derive(Clone, Debug, PartialEq)]
+pub struct HudFrameIn {
+    pub view: HudView,
+    /// The slot of the car the view follows.
+    pub viewed: u8,
+    pub cars: Vec<CarState>,
+}
+
+impl HudFrameIn {
+    /// The input block. Refused: more cars than a view may show.
+    pub fn block(&self) -> Result<Vec<u8>, BlockError> {
+        if self.cars.len() > MAX_HUD_CARS {
+            return Err(BlockError::TooLong);
+        }
+        let mut block = BlockWriter::new();
+        let mut view = Out::new(1);
+        self.view.write(&mut view);
+        view.u8(self.viewed);
+        block.record(tag::IN_HUD_VIEW, &view.finish()?)?;
+        for car in &self.cars {
+            let mut out = Out::new(1);
+            car.write(&mut out);
+            block.record(tag::IN_HUD_CAR, &out.finish()?)?;
+        }
+        Ok(block.finish())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -259,5 +290,43 @@ mod tests {
             None
         );
         assert_eq!(ViewMode::from_code(3), None);
+    }
+
+    #[test]
+    fn a_frame_input_is_a_view_and_a_record_for_each_car() {
+        use crate::block::Block;
+        let view = HudView {
+            player: 0,
+            width: 800.0,
+            height: 600.0,
+            part_x: 0.0,
+            part_y: 0.0,
+            part_width: 800.0,
+            part_height: 600.0,
+            safe_inset: 0.0,
+            aspect: 1.333,
+            frame: 1,
+            delta_ms: 16,
+            mode: ViewMode::Race,
+            camera: 0,
+            weather: 0,
+        };
+        let input = HudFrameIn {
+            view,
+            viewed: 2,
+            cars: alloc::vec![sample_car(), sample_car()],
+        };
+        let bytes = input.block().unwrap();
+        let block = Block::parse(&bytes).unwrap();
+        assert_eq!(block.len(), 3);
+        let mut rec = crate::wire::Rec::open(block.required(tag::IN_HUD_VIEW).unwrap()).unwrap();
+        assert_eq!(HudView::read(&mut rec.fields), Some(view));
+        assert_eq!(rec.fields.u8(), Some(2));
+        assert_eq!(block.all(tag::IN_HUD_CAR).count(), 2);
+        let too_many = HudFrameIn {
+            cars: alloc::vec![sample_car(); MAX_HUD_CARS + 1],
+            ..input
+        };
+        assert!(too_many.block().is_err());
     }
 }

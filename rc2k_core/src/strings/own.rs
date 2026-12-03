@@ -353,6 +353,13 @@ pub mod id {
     pub const MODS_REMOVE_ASK: u32 = FIRST + 0x1D9;
     pub const MODS_REMOVE_NEEDED: u32 = FIRST + 0x1DA;
     pub const MODS_REMOVE_FAILED: u32 = FIRST + 0x1DB;
+    /// A mod's page: the row that opens its HUD pieces, the HUD page's help line, and the names of a
+    /// piece's size and its two shifts.
+    pub const MODS_HUD: u32 = FIRST + 0x1DC;
+    pub const MODS_HUD_HELP: u32 = FIRST + 0x1DD;
+    pub const MODS_HUD_SIZE: u32 = FIRST + 0x1DE;
+    pub const MODS_HUD_ACROSS: u32 = FIRST + 0x1DF;
+    pub const MODS_HUD_DOWN: u32 = FIRST + 0x1E0;
     pub const VIEWER_MODS: u32 = FIRST + 0x1C7;
     pub const VIEWER_TIP_MODS: u32 = FIRST + 0x1C8;
     /// The error dialog's last line on a touch screen, where a tap on a way chooses it.
@@ -517,6 +524,11 @@ pub const KEYS: &[(&str, u32)] = &[
     ("advanced.mods_remove_ask", id::MODS_REMOVE_ASK),
     ("advanced.mods_remove_needed", id::MODS_REMOVE_NEEDED),
     ("advanced.mods_remove_failed", id::MODS_REMOVE_FAILED),
+    ("advanced.mods_hud", id::MODS_HUD),
+    ("advanced.mods_hud_help", id::MODS_HUD_HELP),
+    ("advanced.mods_hud_size", id::MODS_HUD_SIZE),
+    ("advanced.mods_hud_across", id::MODS_HUD_ACROSS),
+    ("advanced.mods_hud_down", id::MODS_HUD_DOWN),
     ("network.mods_ask", id::NET_MODS_ASK),
     ("network.mods_not_joined", id::NET_MODS_NOT_JOINED),
     ("network.mods_taking", id::NET_MODS_TAKING),

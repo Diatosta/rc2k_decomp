@@ -70,6 +70,9 @@ pub(crate) struct Spec {
     pub files: fn() -> Box<dyn Files>,
     /// The file to watch for changes (a developer's reload), if it is a plain file.
     pub watch: Option<PathBuf>,
+    /// The HUD pieces the mod's manifest lists: the program registers a `hud.frame` handler for
+    /// each of these and for no other.
+    pub pieces: Vec<String>,
 }
 
 /// A program that runs.
@@ -294,6 +297,7 @@ impl InterfaceHost {
         write_log(&spec.mod_id, &mut kept, &lines);
         let registered = decode_registrations(&output.bytes, Kind::Interface)
             .map_err(|why| format!("it registered what the game does not take: it {why}"))?;
+        check_pieces(&spec.pieces, &registered)?;
         log(&format!(
             "{}: interface program {} {} registered {} handlers, {} pictures ({} instructions, {} KB)",
             spec.mod_id,
@@ -443,6 +447,31 @@ impl InterfaceHost {
         }
         changed
     }
+}
+
+/// The program's `hud.frame` handlers are the manifest's pieces: a piece with no handler or a
+/// handler for a piece the manifest does not list is a refusal at the start.
+fn check_pieces(pieces: &[String], registered: &Registered) -> Result<(), String> {
+    let handled: Vec<&str> = registered
+        .registrations
+        .iter()
+        .filter(|r| r.event == Event::HudFrame)
+        .filter_map(|r| match &r.param {
+            Param::Piece(id) => Some(id.as_str()),
+            _ => None,
+        })
+        .collect();
+    if let Some(piece) = handled.iter().find(|id| !pieces.iter().any(|p| p == **id)) {
+        return Err(format!(
+            "it registered a HUD handler for the piece `{piece}`, which the mod's manifest does not list"
+        ));
+    }
+    if let Some(piece) = pieces.iter().find(|p| !handled.contains(&p.as_str())) {
+        return Err(format!(
+            "the mod's manifest lists the HUD piece `{piece}`, which the program has no handler for"
+        ));
+    }
+    Ok(())
 }
 
 /// The size and time of the file, to tell whether it changed.

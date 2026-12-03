@@ -72,6 +72,8 @@ pub struct Row {
     pub in_force: bool,
     /// How many settings the mod offers.
     pub settings: usize,
+    /// How many HUD pieces the mod's interface program draws.
+    pub hud_pieces: usize,
     /// The mod's programs, in words ("interface", "course builder"); an interface program that
     /// was stopped says so and why (`programs::session`).
     pub programs: Vec<String>,
@@ -621,6 +623,10 @@ fn rows_of(
                 Some(Folder { result: Ok(m), .. }) => m.manifest.settings.len(),
                 _ => 0,
             };
+            let hud_pieces = match folder {
+                Some(Folder { result: Ok(m), .. }) => m.manifest.hud_pieces.len(),
+                _ => 0,
+            };
             let programs = match folder {
                 Some(Folder { result: Ok(m), .. }) => m
                     .programs
@@ -631,6 +637,7 @@ fn rows_of(
             };
             Row {
                 settings,
+                hud_pieces,
                 programs,
                 id: entry.id.clone(),
                 name,
@@ -661,6 +668,64 @@ pub fn rows() -> Vec<Row> {
         }
     }
     rows
+}
+
+/// A piece of HUD a mod's interface program draws.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HudPiece {
+    pub mod_id: String,
+    pub mod_name: String,
+    pub def: rc2k_core::mods::manifest::HudPieceDef,
+    /// The parts of the race the program asked its pieces to be told of.
+    pub inputs: u32,
+}
+
+fn hud_pieces_of(accepted: &Accepted) -> Vec<HudPiece> {
+    let inputs = accepted
+        .manifest
+        .programs
+        .iter()
+        .find(|p| p.kind == rc2k_program::kind::Kind::Interface)
+        .map_or(0, |p| p.hud_inputs);
+    accepted
+        .manifest
+        .hud_pieces
+        .iter()
+        .map(|def| HudPiece {
+            mod_id: accepted.manifest.id.as_str().to_owned(),
+            mod_name: accepted.manifest.name.clone(),
+            def: def.clone(),
+            inputs,
+        })
+        .collect()
+}
+
+/// The HUD pieces of the mods the list has in force, in the mods' order (not a replay's set: a
+/// replay is watched with the HUD the player has on).
+pub fn hud_pieces() -> Vec<HudPiece> {
+    let guard = state();
+    let Some(s) = guard.as_ref() else {
+        return Vec::new();
+    };
+    s.menus
+        .iter()
+        .filter_map(|id| accepted_of(&s.folders, id))
+        .flat_map(hud_pieces_of)
+        .collect()
+}
+
+/// The HUD pieces of the mod at `place` of the list, whether it is switched on or not (the page
+/// shows what the player can choose).
+pub fn hud_pieces_at(place: usize) -> Vec<HudPiece> {
+    let guard = state();
+    let Some(s) = guard.as_ref() else {
+        return Vec::new();
+    };
+    s.list
+        .list
+        .get(place)
+        .and_then(|entry| accepted_of(&s.folders, &entry.id))
+        .map_or_else(Vec::new, hud_pieces_of)
 }
 
 /// The module `file` of the folder `folder`, read: out of its archive, or from its folder.
@@ -736,6 +801,12 @@ fn interface_specs(
                 world,
                 files: || Box::new(crate::programs::game_files::GameFiles),
                 watch,
+                pieces: accepted
+                    .manifest
+                    .hud_pieces
+                    .iter()
+                    .map(|p| p.id.clone())
+                    .collect(),
             });
         }
     }
@@ -1632,7 +1703,9 @@ fn put_in_force(reach: Reach, chosen: Chosen, content: Changed) -> Result<(), Re
                 .find(|m| m.content_id == selected.content_id);
             stage_redirect::select(now.as_ref());
         }
-        interface_specs(&s.folders, &s.in_force, &s.values)
+        // The list's mods, not a replay's: an interface program is presentation, so a replay is
+        // watched with the HUD of the mods the player has on.
+        interface_specs(&s.folders, &s.menus, &s.menu_values)
     };
     // The programs of the mods now in force: those of a mod that is gone are dropped with it.
     crate::programs::session::reload(specs);

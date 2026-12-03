@@ -5,12 +5,14 @@
 use super::interface::{CallResult, EventCall, InterfaceHost, Spec, Status};
 use super::interpreter::Interpreter;
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 static HOST: Mutex<Option<InterfaceHost>> = Mutex::new(None);
 static WATCH: AtomicBool = AtomicBool::new(false);
+/// How many times the mods' programs were put again (a new mod set, or the mods read again).
+static RELOADS: AtomicU64 = AtomicU64::new(0);
 
 /// How long a notice stays on the screen.
 const SHOWN: Duration = Duration::from_secs(8);
@@ -57,11 +59,30 @@ pub(crate) fn call(
 
 /// The mods in force changed or were read again: `specs` are the programs now.
 pub(crate) fn reload(specs: Vec<Spec>) {
+    RELOADS.fetch_add(1, Ordering::Relaxed);
     // Nothing to make when there never was a program.
     if specs.is_empty() && host().is_none() {
         return;
     }
     with(|host| host.reload(specs));
+}
+
+/// Changes whenever the mods' programs were put again: what was made for the programs before (a
+/// HUD piece's last list) is old.
+pub(crate) fn generation() -> u64 {
+    RELOADS.load(Ordering::Relaxed)
+}
+
+/// A notice for the player, shown over the race like the host's own, and in the log.
+pub(crate) fn notice(text: &str) {
+    crate::program_log::log(&format!("mods: notice: {text}"));
+    NOTICES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push_back(Shown {
+            lines: wrap(text),
+            since: None,
+        });
 }
 
 /// The player read the mods again: a program that was stopped is made again at its next call.
