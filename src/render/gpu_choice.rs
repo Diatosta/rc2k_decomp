@@ -50,7 +50,7 @@ pub fn cards() -> &'static [GpuInfo] {
     static CARDS: OnceLock<Vec<GpuInfo>> = OnceLock::new();
     CARDS.get_or_init(|| {
         #[cfg(not(any(handheld, web, apple)))]
-        let cards = crate::platform::ffi::gpu_list::list();
+        let cards = rules::offered(crate::platform::ffi::gpu_list::list());
         #[cfg(any(handheld, web, apple))]
         let cards: Vec<GpuInfo> = Vec::new();
         for (n, card) in cards.iter().enumerate() {

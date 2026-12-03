@@ -64,6 +64,16 @@ impl GpuInfo {
     }
 }
 
+/// The cards offered to the player of the ones the system lists: its software (CPU) devices left
+/// out, for the game has its own software renderer, and such a device never outranks a real card
+/// in the driver's pick.
+pub fn offered(cards: Vec<GpuInfo>) -> Vec<GpuInfo> {
+    cards
+        .into_iter()
+        .filter(|card| card.kind != GpuKind::Cpu)
+        .collect()
+}
+
 /// The weight SDL's ranking gives a kind, per card the ranking has seen.
 const KIND_WEIGHT: u64 = 1_000_000;
 
@@ -215,6 +225,16 @@ mod tests {
         ];
         assert_eq!(driver_pick(&two, false), Some(0));
         assert_eq!(driver_pick(&two, true), Some(1));
+    }
+
+    #[test]
+    fn software_devices_are_not_offered() {
+        let list = vec![
+            card("Intel", GpuKind::Integrated, 0x8086, 1, 100),
+            card("llvmpipe", GpuKind::Cpu, 0x10005, 0, 0),
+        ];
+        let offered = offered(list.clone());
+        assert_eq!(offered, list[..1].to_vec());
     }
 
     #[test]
