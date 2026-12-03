@@ -197,7 +197,7 @@ pub fn step(o: Owners<'static>, row: u8, up: bool) -> Result<(), Refused> {
     let first = match part(page()) {
         Part::Settings(n) => rows_on_page(n, caps::EXTRA_ROW).start,
         Part::Mods(_) if open_mod().is_some() => return step_open_mod(o, row, up),
-        Part::Mods(_) if mods_action(usize::from(row), folder_picker()).is_some() => {
+        Part::Mods(_) if mods_action(usize::from(row), crate::mods::pick::PICKERS).is_some() => {
             return mods_action_row(o, row);
         }
         Part::Mods(n) => {
@@ -233,17 +233,13 @@ pub fn step(o: Owners<'static>, row: u8, up: bool) -> Result<(), Refused> {
     Ok(())
 }
 
-/// Whether the mods' page has the row that adds a folder.
-fn folder_picker() -> bool {
-    crate::mods::pick::CAN_PICK_FOLDER
-}
-
 /// A key on the row slot `row` of the mods' page's actions: add a mod, or the start (or the end) of
 /// the removal of one.
 fn mods_action_row(o: Owners<'static>, row: u8) -> Result<(), Refused> {
-    match mods_action(usize::from(row), folder_picker()) {
+    match mods_action(usize::from(row), crate::mods::pick::PICKERS) {
         Some(ModsAction::Add) => crate::menu::mods_install::add(o, false),
         Some(ModsAction::AddFolder) => crate::menu::mods_install::add(o, true),
+        Some(ModsAction::Rescan) => crate::menu::mods_install::look_again(o),
         Some(ModsAction::Remove) => {
             REMOVING.fetch_xor(true, Ordering::Relaxed);
             Ok(())
@@ -332,7 +328,7 @@ pub(super) fn choose(o: Owners<'static>, row: u8) -> Result<(), Refused> {
             }
         }
         Part::Mods(_) if open_mod().is_some() => step_open_mod(o, row, true),
-        Part::Mods(_) if mods_action(usize::from(row), folder_picker()).is_some() => {
+        Part::Mods(_) if mods_action(usize::from(row), crate::mods::pick::PICKERS).is_some() => {
             mods_action_row(o, row)
         }
         Part::Mods(n) => {

@@ -347,7 +347,7 @@ pub mod id {
     pub const MODS_REMOVE_CANCEL: u32 = FIRST + 0x1D3;
     pub const MODS_REMOVE_HINT: u32 = FIRST + 0x1D4;
     pub const MODS_BUSY: u32 = FIRST + 0x1D5;
-    pub const MODS_NO_PICKER: u32 = FIRST + 0x1D6;
+    pub const MODS_RESCAN: u32 = FIRST + 0x1D6;
     pub const MODS_NOT_ADDED: u32 = FIRST + 0x1D7;
     pub const MODS_REPLACE_ASK: u32 = FIRST + 0x1D8;
     pub const MODS_REMOVE_ASK: u32 = FIRST + 0x1D9;
@@ -511,7 +511,7 @@ pub const KEYS: &[(&str, u32)] = &[
     ("advanced.mods_remove_cancel", id::MODS_REMOVE_CANCEL),
     ("advanced.mods_remove_hint", id::MODS_REMOVE_HINT),
     ("advanced.mods_busy", id::MODS_BUSY),
-    ("advanced.mods_no_picker", id::MODS_NO_PICKER),
+    ("advanced.mods_rescan", id::MODS_RESCAN),
     ("advanced.mods_not_added", id::MODS_NOT_ADDED),
     ("advanced.mods_replace_ask", id::MODS_REPLACE_ASK),
     ("advanced.mods_remove_ask", id::MODS_REMOVE_ASK),

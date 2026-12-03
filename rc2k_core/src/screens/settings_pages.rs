@@ -148,7 +148,12 @@ pub fn advanced_notes_below<S: Screen<Font = Font, Work = Work>>(
     rows: usize,
 ) -> Result<Drawn, S::Error> {
     let mut last = Drawn::default();
-    let shift = 0x1B * rows as i32;
+    // Under the last row, which ends a little above the next row's place.
+    let shift = if rows == 0 {
+        0
+    } else {
+        0x1B * rows as i32 - 0x14
+    };
     for (n, text) in lines.iter().enumerate() {
         last = s.line(Font::Small, text, 0x190, 0x170 + shift + 0x16 * n as i32)?;
     }

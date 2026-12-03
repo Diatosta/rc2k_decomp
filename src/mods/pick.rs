@@ -25,6 +25,12 @@ pub const CAN_PICK_FILE: bool = !cfg!(any(target_os = "ios", handheld));
 pub const CAN_PICK_FOLDER: bool =
     !cfg!(any(target_os = "ios", handheld, web, target_os = "android"));
 
+/// What the system can pick with a dialog.
+pub const PICKERS: rc2k_core::options::advanced::Pickers = rc2k_core::options::advanced::Pickers {
+    file: CAN_PICK_FILE,
+    folder: CAN_PICK_FOLDER,
+};
+
 /// The name the copy of a picked file has in the `mods` folder (a dot first: no mod to the scan).
 #[cfg(any(web, target_os = "android"))]
 const PICKED_COPY: &str = ".adding-picked.zip";

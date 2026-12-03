@@ -80,8 +80,8 @@ from a PC) is the case that has been tried.
    level inside the zip. A zip larger than 4 GB, or an encrypted one, is not read.
 4. Start the app again. A zip is unpacked first, which takes a moment.
 
-Mods go in the same folder, in a `mods` folder of its own (a mod's zip or folder): iOS has no file dialog for the
-mods page's "add a mod" row, which says so, and the mods are found at the next start ([Mods](Mods#adding-and-removing-a-mod-from-the-page)).
+Mods go in the same folder, in a `mods` folder of its own (a mod's zip or folder): iOS has no file dialog, so the
+mods page has no "add a mod" row there; its row "look in the mods folder again" lists the mods copied there at once, no restart ([Mods](Mods#adding-and-removing-a-mod-from-the-page)).
 
 `var` and `savedata` are written there too, so saved games stay when the app is installed
 again or refreshed. Deleting the app from the home screen deletes them.

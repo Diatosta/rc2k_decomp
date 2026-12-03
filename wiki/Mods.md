@@ -164,13 +164,15 @@ the two wins; a file no mod holds is the game's.
 
 ### Adding and removing a mod from the page
 
-Under the rows of mods the page has three rows (two where the system has no dialog for a folder):
+Under the rows of mods the page has its action rows (add a zip, add a folder where there is a dialog for one, look again, remove):
 
 - **add a mod** opens the system's file dialog for a `.zip` (Windows, Linux, macOS, the Steam Deck,
   Android's picker; on the web, the browser's file dialog, or a zip dropped on the page before the row is
   chosen). **add a mod folder** does the same for a folder, where the system has a dialog for one (the desktop
-  systems; not Android, iOS, the handheld nor the web). The handheld and iOS have no dialog: the row says
-  where to put the mod by hand (the `mods` folder, in Files on iOS) and to start the game again.
+  systems; not Android, iOS, the handheld nor the web). The handheld and iOS have no dialog and so no add rows: a mod is put in the `mods` folder by hand
+  (in Files on iOS) and found with the next row.
+- **look in the mods folder again** (every system) reads `mods` again at once, no restart: mods copied there by hand are listed (off),
+  those whose files are gone leave the list (switched off first, cleanly), and a mod whose files changed is read again.
 - The mod picked is **checked as a mod of the folder would be** (a readable `mod.toml` at its top, its
   files, at most 32 MB and 2048 files, the program's version it asks for), and every mod it `depends` on must be
   installed already (a missing or too old one is named). If it passes, an archive is copied as it is to
@@ -178,7 +180,7 @@ Under the rows of mods the page has three rows (two where the system has no dial
   mod is on the page at once, **off**, with the highlight on it; switch it on as any mod. Anything else gets a
   message with the reason and nothing is copied.
 - If a mod of the same id is installed, the page asks, showing both versions (and whether the one picked is
-  newer or older); on yes it replaces the installed one (which keeps its place and its switch, and is read again if it
+  newer or older); on yes it replaces the installed one (the old files are put aside and deleted only once the new ones are in place; it keeps its place and its switch, and is read again if it
   is in force), on no nothing happens.
 - **remove a mod** makes the next mod chosen with Enter the one to remove (Escape, the row again, or the page's button
   stops it). The page asks, naming the mod and the mods that need it, which are **switched off** with it; on yes the

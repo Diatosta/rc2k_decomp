@@ -34,11 +34,6 @@ pub fn add(o: Owners<'static>, folder: bool) -> Result<(), Refused> {
         notice(id::MODS_BUSY, "");
         return Ok(());
     }
-    if !pick::CAN_PICK_FILE {
-        let at = install::root().map_or_else(|why| why, |root| root.display().to_string());
-        notice(id::MODS_NO_PICKER, &at);
-        return Ok(());
-    }
     let (path, moved) = match pick::pick(o, folder) {
         Pick::Chosen { path, moved } => (path, moved),
         Pick::Nothing => return Ok(()),
@@ -63,6 +58,29 @@ pub fn add(o: Owners<'static>, folder: bool) -> Result<(), Refused> {
             Ok(())
         }
     }
+}
+
+/// The row "look in the mods folder again": mods put there by hand are listed (off), those whose
+/// files are gone leave the list, switched off first (a mod in force is read out cleanly).
+pub fn look_again(o: Owners<'static>) -> Result<(), Refused> {
+    if crate::mods::changes_wait() {
+        notice(id::MODS_BUSY, "");
+        return Ok(());
+    }
+    // A mod whose files were found missing by an earlier look is gone from the list too.
+    crate::mods::rescan(o)?;
+    let gone: Vec<String> = crate::mods::rows()
+        .into_iter()
+        .filter(|row| row.status == crate::mods::Status::Missing)
+        .map(|row| row.id)
+        .collect();
+    if !gone.is_empty() {
+        crate::mods::switch_off(o, &gone)?;
+        for id in &gone {
+            crate::mods::forget(o, id)?;
+        }
+    }
+    crate::menu::advanced_items::background_again(o)
 }
 
 /// The picked mod checked, asked about when it replaces one, and put into the `mods` folder: its

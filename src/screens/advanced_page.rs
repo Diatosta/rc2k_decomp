@@ -178,9 +178,18 @@ fn draw_settings(
 /// The fewest characters a setting's label is cut to.
 const MOD_MIN_LABEL: usize = 6;
 
-/// The most reasons of refused mods the page lists under its rows (the actions' rows take the
-/// room of the rest).
-const REFUSED_NOTES: usize = 3;
+/// The most reasons of refused mods the page lists under its rows, with the most rows of
+/// actions that leave room for that many above the buttons.
+const REFUSED_NOTES: [(usize, usize); 2] = [(3, 3), (4, 1)];
+
+/// How many reasons of refused mods are listed when the page has `actions` rows of actions.
+fn refused_most(actions: usize) -> usize {
+    REFUSED_NOTES
+        .iter()
+        .rev()
+        .find(|(rows, _)| actions >= *rows)
+        .map_or(REFUSED_NOTES[0].1, |&(_, most)| most)
+}
 
 /// The most characters of a note under the rows (the page is 800 pixels wide).
 const NOTE_CHARS: usize = 78;
@@ -199,14 +208,15 @@ fn draw_mods(
         return draw_mod_settings(o, canvas, place, &rows[place]);
     }
     let shown = mods_on_page(n, rows.len());
-    let folders = crate::mods::pick::CAN_PICK_FOLDER;
+    let pickers = crate::mods::pick::PICKERS;
     let removing = advanced_items::removing();
     for slot in 0..ROW_SLOTS {
-        let action = mods_action(slot, folders);
+        let action = mods_action(slot, pickers);
         let hidden = action.is_none() && shown.start + slot >= shown.end;
         let name = match action {
             Some(ModsAction::Add) => id::MODS_ADD,
             Some(ModsAction::AddFolder) => id::MODS_ADD_FOLDER,
+            Some(ModsAction::Rescan) => id::MODS_RESCAN,
             Some(ModsAction::Remove) if removing => id::MODS_REMOVE_CANCEL,
             Some(ModsAction::Remove) => id::MODS_REMOVE,
             None if hidden => id::BLANK,
@@ -272,7 +282,7 @@ fn draw_mods(
         }
         values.push(line);
         if let crate::mods::Status::Refused(why) = &row.status
-            && notes.len() < REFUSED_NOTES
+            && notes.len() < refused_most(mods_actions(pickers).len())
         {
             let note = format!("{}: {why}", row.id);
             notes.push(crate::files::ansi_bytes(&shorten(&note, NOTE_CHARS)));
@@ -292,7 +302,7 @@ fn draw_mods(
     rc2k_core::screens::settings_pages::advanced_notes_below(
         &mut screen,
         &notes,
-        mods_actions(folders).len(),
+        mods_actions(pickers).len(),
     )?;
     Ok(())
 }

@@ -173,22 +173,37 @@ pub enum ModsAction {
     Add,
     /// Add a mod from a folder (where the system has a dialog for one).
     AddFolder,
+    /// Read the `mods` folder again (mods copied there by hand).
+    Rescan,
     /// Remove a mod: the next mod chosen is the one removed.
     Remove,
 }
 
-/// The actions the page has, in the order of their rows; the folder one only where `folders`.
-pub fn mods_actions(folders: bool) -> &'static [ModsAction] {
-    if folders {
-        &[ModsAction::Add, ModsAction::AddFolder, ModsAction::Remove]
-    } else {
-        &[ModsAction::Add, ModsAction::Remove]
+/// What the system can pick with a dialog: a zip file, a folder.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Pickers {
+    pub file: bool,
+    pub folder: bool,
+}
+
+/// The actions the page has, in the order of their rows: those that add by a dialog only where the
+/// system has one.
+pub fn mods_actions(pick: Pickers) -> Vec<ModsAction> {
+    let mut actions = Vec::new();
+    if pick.file {
+        actions.push(ModsAction::Add);
     }
+    if pick.folder {
+        actions.push(ModsAction::AddFolder);
+    }
+    actions.push(ModsAction::Rescan);
+    actions.push(ModsAction::Remove);
+    actions
 }
 
 /// The action of the row slot `slot` of the mods' part, if it is one.
-pub fn mods_action(slot: usize, folders: bool) -> Option<ModsAction> {
-    mods_actions(folders)
+pub fn mods_action(slot: usize, pick: Pickers) -> Option<ModsAction> {
+    mods_actions(pick)
         .get(slot.checked_sub(MODS_PER_PAGE)?)
         .copied()
 }
@@ -402,22 +417,41 @@ mod mods_part_tests {
 
     #[test]
     fn the_actions_follow_the_mods_rows() {
-        assert_eq!(mods_action(MODS_PER_PAGE - 1, true), None);
-        assert_eq!(mods_action(MODS_PER_PAGE, true), Some(ModsAction::Add));
+        let all = Pickers {
+            file: true,
+            folder: true,
+        };
+        assert_eq!(mods_action(MODS_PER_PAGE - 1, all), None);
+        assert_eq!(mods_action(MODS_PER_PAGE, all), Some(ModsAction::Add));
         assert_eq!(
-            mods_action(MODS_PER_PAGE + 1, true),
+            mods_action(MODS_PER_PAGE + 1, all),
             Some(ModsAction::AddFolder)
         );
         assert_eq!(
-            mods_action(MODS_PER_PAGE + 2, true),
-            Some(ModsAction::Remove)
+            mods_action(MODS_PER_PAGE + 2, all),
+            Some(ModsAction::Rescan)
         );
         assert_eq!(
-            mods_action(MODS_PER_PAGE + 1, false),
+            mods_action(MODS_PER_PAGE + 3, all),
             Some(ModsAction::Remove)
         );
-        assert_eq!(mods_action(MODS_PER_PAGE + 2, false), None);
-        const { assert!(MODS_PER_PAGE + 3 <= ROW_SLOTS) };
+        assert_eq!(mods_action(MODS_PER_PAGE + 4, all), None);
+        let file = Pickers {
+            file: true,
+            folder: false,
+        };
+        assert_eq!(
+            mods_action(MODS_PER_PAGE + 1, file),
+            Some(ModsAction::Rescan)
+        );
+        // No dialog at all (iOS, the handheld): the folder is looked in again, or a mod is removed.
+        let none = Pickers {
+            file: false,
+            folder: false,
+        };
+        assert_eq!(mods_actions(none), [ModsAction::Rescan, ModsAction::Remove]);
+        assert_eq!(mods_action(MODS_PER_PAGE, none), Some(ModsAction::Rescan));
+        const { assert!(MODS_PER_PAGE + 4 <= ROW_SLOTS) };
     }
 
     #[test]
