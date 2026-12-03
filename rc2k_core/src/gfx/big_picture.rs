@@ -360,8 +360,12 @@ pub fn decode_pcx(file: &[u8]) -> Result<BigPicture, Invalid> {
         (1, _) => return Err(Invalid("a PCX of one plane without its palette")),
         _ => None,
     };
-    let data =
-        &file[super::pcx::HEADER_LEN..palette_at.unwrap_or(file.len()).max(super::pcx::HEADER_LEN)];
+    // The picture's data ends where a palette begins; a file of three planes has none.
+    let data_end = match palette {
+        Some(_) => palette_at.unwrap_or(file.len()),
+        None => file.len(),
+    };
+    let data = &file[super::pcx::HEADER_LEN..data_end.max(super::pcx::HEADER_LEN)];
     let total = line * planes * height;
     let mut raw = Vec::with_capacity(total);
     let mut bytes = data.iter().copied();
@@ -833,6 +837,14 @@ mod tests {
         assert_eq!(decode(&file).unwrap().pixels, [0xFF010305, 0xFF020406]);
         assert!(decode(&pcx(2, 1, 3, &[1, 2, 3], None)).is_err());
         assert!(decode(&pcx(2, 1, 1, &[1, 2], None)).is_err());
+    }
+
+    #[test]
+    fn a_three_plane_pcx_longer_than_a_palette_is_read_to_its_end() {
+        // 300 pixels of one colour, a file longer than the 769 bytes a palette takes.
+        let rows: Vec<u8> = (0..900).map(|at| if at < 600 { 1 } else { 7 }).collect();
+        let picture = decode(&pcx(300, 1, 3, &rows, None)).unwrap();
+        assert!(picture.pixels.iter().all(|&p| p == 0xFF_010107));
     }
 
     #[test]
